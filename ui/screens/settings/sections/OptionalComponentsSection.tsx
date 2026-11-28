@@ -55,7 +55,7 @@ export default function OptionalComponentsSection() {
           {status ? <span className="st-hint"> · version {status.version} · {sizeLabel(status.sizeBytes)}</span> : null}
         </p>
         <p className="st-hint">{MERMAID_TEXT.hint}</p>
-        <p className="st-hint">{status ? `Download host: ${status.host}` : "Reading the component state..."}</p>
+        <p className="st-hint">{status ? `Download host: ${status.host}` : error ? "Could not check" : "Reading the component state..."}</p>
         <div className="st-row">
           {installed ? (
             <Button tone="danger" disabled={busy !== null} onClick={() => void run("remove")}>

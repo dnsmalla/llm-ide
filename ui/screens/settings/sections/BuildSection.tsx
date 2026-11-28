@@ -26,7 +26,7 @@ export default function BuildSection() {
         setStored(validateFeatures(p.stored.length ? p.stored : FEATURES.map((f) => f.id)));
         setLaunch(validateFeatures(p.launch.length ? p.launch : FEATURES.map((f) => f.id)));
       },
-      () => undefined,
+      (e) => setError(e instanceof Error ? e.message : "The build profile could not be read."),
     );
   }, [host]);
   useEffect(() => {
@@ -34,7 +34,7 @@ export default function BuildSection() {
   }, [load]);
 
   if (!host.getFeatureProfile) return <NeedsHost what="The build profile" />;
-  if (!stored || !launch) return <p className="st-hint" role="status">Reading the build profile...</p>;
+  if (!stored || !launch) return error ? <ErrorText text={error} /> : <p className="st-hint" role="status">Reading the build profile...</p>;
 
   const drift = [...stored].sort().join(",") !== [...compiled].sort().join(",");
   const removed = FEATURES.filter((f) => compiled.has(f.id) && !stored.has(f.id));
@@ -74,12 +74,7 @@ export default function BuildSection() {
       <div className="st-stack">
         <span className="st-label">Apply &amp; Rebuild</span>
         <p className="st-hint">
-          Builds this app again from the source checkout with only your enabled features compiled in, then restarts it.
-          Disabled screens are left out of the frontend bundle; the shared core disables their routes at runtime.
-          A rebuild runs Rust and Vite, so it can take a few minutes, and the app restarts when it is ready.
-        </p>
-        <p className="st-hint">
-          Manual: <code>LLMIDE_BUILD_FEATURES={[...stored].join(",")} scripts/build-desktop-mac.sh</code>
+          Rebuilds the app with only your enabled features, then restarts it. This can take a few minutes.
         </p>
         {host.rebuildFeatures ? (
           confirming ? (
@@ -100,17 +95,9 @@ export default function BuildSection() {
         ) : (
           <NeedsHost what="Rebuilding from inside the app" />
         )}
+        <p className="st-hint">Needs a source checkout and the Rust and Node toolchains.</p>
         {message ? <p className="st-ok" role="status">{message}</p> : null}
         <ErrorText text={error} />
-      </div>
-
-      <div className="st-stack">
-        <span className="st-label">What changes per feature</span>
-        <ul>
-          {FEATURES.filter((f) => f.excludable).map((f) => (
-            <li key={f.id}><strong>{f.label}</strong>: {f.removes}.</li>
-          ))}
-        </ul>
       </div>
     </div>
   );

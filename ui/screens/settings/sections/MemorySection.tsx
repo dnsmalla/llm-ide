@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import type { ProjectMemory } from "../host.ts";
-import { MEMORY_TEXT, bytesLabel, projectError } from "../project-model.ts";
+import { MEMORY_TEXT, bytesLabel, fileManagerLabel, projectError } from "../project-model.ts";
 import { useEnv, useRefreshOnFocus } from "../context.tsx";
 import { shellBus } from "../../shell/bus";
 import { inSshMode } from "../../shell/host.ts";
@@ -32,7 +32,7 @@ export default function MemorySection({ initial }: { initial?: { data: ProjectMe
   const ssh = inSshMode();
   const revealPath = host.revealPath;
   const action = fileManagerActionFor(ssh, data?.root ?? null, revealPath ? (rel) => revealPath.call(host, rel) : undefined);
-  const revealLabel = ssh ? COPY_SERVER_PATH_LABEL : MEMORY_TEXT.reveal;
+  const revealLabel = ssh ? COPY_SERVER_PATH_LABEL : fileManagerLabel();
 
   const reveal = async (rel: string) => {
     if (!action) return;

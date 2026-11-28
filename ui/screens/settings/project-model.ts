@@ -95,6 +95,13 @@ export function syncProviderFor(path: string): string | null {
   return null;
 }
 
+/** The file manager's name on this computer, for "Show in ..." buttons. */
+export function fileManagerLabel(platform: string = typeof navigator === "undefined" ? "" : navigator.platform || ""): string {
+  if (/mac|darwin/i.test(platform)) return "Show in Finder";
+  if (/win/i.test(platform)) return "Show in File Explorer";
+  return "Show in file manager";
+}
+
 /** The Mac Paths panel's one-line explanation per canonical folder. */
 export function folderNote(name: string): string | null {
   switch (name) {
@@ -107,9 +114,9 @@ export function folderNote(name: string): string | null {
     case "llm-doc": return "Generated LLM docs";
     case "llm-doc/plans": return "KB plans as Markdown (auto-generated)";
     case "llm-doc/generated": return "Generated documents";
-    case "templates": return "Doc Gen templates";
-    case "commands": return "Doc Gen commands";
-    case "system": return "Settings, faults, graph, index (managed)";
+    case "templates": return "Templates for generated documents";
+    case "commands": return "Commands for generated documents";
+    case "system": return "Managed by the app: settings, graph and search index";
     default: return null;
   }
 }
@@ -118,9 +125,6 @@ export const PATHS_TEXT = {
   hint: "The folders the project uses on disk. The layout is read-only: it is fixed by the project. Changing it from Settings is not supported. Missing folders can be re-created here.",
   missing: "Missing",
   present: "Present",
-  reveal: "Show in Finder",
-  partial:
-    "The layout is read-only here. This group shows the folders, opens them in Finder, re-creates missing folders, and links to Library for the index rebuild.",
   noProject: "Open a project to see its folders.",
   // NOTE: only a server helper from before the 2026-11-27 change still answers the host code `not_a_project`.
   serverOutdated:
@@ -128,13 +132,12 @@ export const PATHS_TEXT = {
 } as const;
 
 export const MEMORY_TEXT = {
-  hint: "The project's system folder: the knowledge graph (when generated) and the agent memory files. Read-only.",
-  graph: "Knowledge graph",
+  hint: "This project's code graph and agent memory files. Read-only.",
+  graph: "Code graph",
   generated: "Generated",
   notGenerated: "Not generated",
   files: "Memory files",
   empty: "No memory files yet. They appear after graph generation or an agent run.",
-  reveal: "Show in Finder",
   noProject: "Open a project to see its memory files.",
 } as const;
 

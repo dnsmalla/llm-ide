@@ -103,13 +103,13 @@ export const SIGN_OUT_TEXT = {
   message: "You will be signed out of this app. Your chats, notes and settings stay on this computer and are there when you sign in again.",
 } as const;
 
-export function accountLine(me: Me | null): string {
-  return me ? `${me.displayName} (${me.email})` : "Not signed in";
+export function accountLine(me: Me | null, unreachable = false): string {
+  return me ? `${me.displayName} (${me.email})` : unreachable ? "Could not reach the backend" : "Not signed in";
 }
 
 /** Plain-text diagnostics for support. Contains versions, states and paths only; every line also
  *  goes through the credential scrubber, and the account line carries no token. */
-export function buildDiagnostics(info: DiagnosticsInfo, health: Health | null, me: Me | null, now: Date = new Date()): string {
+export function buildDiagnostics(info: DiagnosticsInfo, health: Health | null, now: Date = new Date()): string {
   const lines = [
     `LLM-IDE diagnostics, ${now.toISOString()}`,
     `App version: ${info.appVersion}`,
@@ -121,7 +121,6 @@ export function buildDiagnostics(info: DiagnosticsInfo, health: Health | null, m
     `Schema version: ${health?.schemaVersion ?? "unknown"}`,
     `Features: ${health ? (health.features === null ? "all" : health.features.join(", ") || "none") : "unknown"}`,
     `Checks: ${health ? Object.entries(health.checks).map(([k, v]) => `${k}=${v ? "ok" : "fail"}`).join(", ") || "none" : "unknown"}`,
-    `Signed in: ${me ? "yes" : "no"}`,
   ];
   return scrubSecrets(lines.join("\n"));
 }

@@ -6,7 +6,6 @@ import type { ThemeChoice } from "../host.ts";
 import { ErrorText, Field, NeedsHost, Switch } from "../ui.tsx";
 import { TerminalToggle } from "./SimpleSections.tsx";
 import AccountSection from "./AccountSection.tsx";
-import { PartialNote } from "./NoticeSections.tsx";
 
 /**
  * The synced preferences (Mac: "Preferences (synced)"). Controls stay disabled while unloaded or saving. "Saving…"
@@ -94,7 +93,7 @@ export default function GeneralSection() {
         <div className="st-stack">
           <Switch
             label="Show developer tools"
-            hint="Adds the developer-only Spike item (Phase 0 benchmarks) to the toolbar. Kept on this computer."
+            hint="Shows the Spike developer section in the toolbar. Kept on this computer."
             checked={devTools}
             onChange={(v) => { setDevToolsState(v); host.setDevTools!(v); }}
           />
@@ -103,7 +102,6 @@ export default function GeneralSection() {
       <div className="st-stack">
         <AccountSection />
       </div>
-      <PartialNote id="general" />
     </div>
   );
 }

@@ -1,4 +1,4 @@
-// Built-in providers (the Mac's always-present rows): Claude on the user's `claude login` subscription, and the
+// Built-in providers (the Mac's always-present rows): Claude on the user's claude login subscription, and the
 // keyless CLI fallbacks for OpenAI (codex) and Gemini. No key is involved here; the only calls are the core's
 // `/kb/providers/verify` CLI probe and the keyless Anthropic model listing.
 import { call, type CoreClient } from "./core-api.ts";
@@ -19,7 +19,7 @@ export const BUILTIN_PROVIDERS: readonly BuiltinProvider[] = [
     name: "Claude (subscription / CLI login)",
     cli: "claude",
     hint:
-      "Uses the `claude login` subscription on this computer — no API key needed. The Claude Agent engine runs on this " +
+      "Uses the claude login subscription on this computer — no API key needed. The Claude Agent engine runs on this " +
       "login when no key is set, and its model list comes from the account itself.",
   },
   {
@@ -27,7 +27,7 @@ export const BUILTIN_PROVIDERS: readonly BuiltinProvider[] = [
     name: "OpenAI (Codex CLI)",
     cli: "codex",
     hint:
-      "With an API key (Add from catalog) chats get this app's tools. The check below confirms whether `codex` is " +
+      "With an API key (Add from catalog) chats get this app's tools. The check below confirms whether codex is " +
       "installed and signed in; a keyless CLI turn is not offered in the desktop chat picker yet.",
   },
   {
@@ -35,7 +35,7 @@ export const BUILTIN_PROVIDERS: readonly BuiltinProvider[] = [
     name: "Google Gemini (Gemini CLI)",
     cli: "gemini",
     hint:
-      "With an API key (Add from catalog) chats get this app's tools. The check below confirms whether `gemini` is " +
+      "With an API key (Add from catalog) chats get this app's tools. The check below confirms whether gemini is " +
       "installed and signed in; a keyless CLI turn is not offered in the desktop chat picker yet.",
   },
   {
@@ -90,7 +90,7 @@ export async function checkClaudeModels(client: CoreClient, signal?: AbortSignal
 export function claudeStatusLabel(cli: CliResult | null, models: ModelCount | null): string {
   if (!cli) return "Checking...";
   if (!cli.ok) return "CLI not found";
-  return models && models.count > 0 ? `Signed in · ${models.count} models` : "CLI found";
+  return models && models.count > 0 ? `CLI found · ${models.count} models` : "CLI found";
 }
 
 export function cliStatusLabel(r: CliResult | null): string {

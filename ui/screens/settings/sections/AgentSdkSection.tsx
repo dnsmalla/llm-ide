@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AgentSdkModel, SDK_TEXT, busyCounts, busyNote, sdkLogText } from "../app-model.ts";
+import { AgentSdkModel, SDK_TEXT, busyNote, sdkLogText } from "../app-model.ts";
 import { useEnv, useModel, useRefreshOnFocus, useStore } from "../context.tsx";
 import { Button, ErrorText, TypedConfirm } from "../ui.tsx";
 
@@ -7,29 +7,14 @@ const v = (x: string | null | undefined): string => x ?? "Unknown";
 
 /** The Mac's "Claude Agent SDK" group: running / installed / latest version and the in-place update. */
 export default function AgentSdkSection() {
-  const { client, host } = useEnv();
+  const { client } = useEnv();
   const m = useModel(() => new AgentSdkModel(client));
   const s = useStore(m);
   const [confirming, setConfirming] = useState(false);
-  const [restarting, setRestarting] = useState(false);
-  const [restartNotice, setRestartNotice] = useState<string[]>([]);
-  const [confirmRestart, setConfirmRestart] = useState(false);
   useRefreshOnFocus(() => void m.load(false));
   const st = s.status;
   const log = sdkLogText(s.result?.log ?? null);
   const busy = st?.busy ?? null;
-  // The Restart click re-reads busy (checkBusy), so the dialog names the work running at that moment.
-  const restartBody = busy && busy.total > 0 ? `${SDK_TEXT.restartBody} ${busyCounts(busy)} still running.` : SDK_TEXT.restartBody;
-  // Restarts only after the user confirms; the busy count is re-read before this dialog opens.
-  const restartNow = () => {
-    setConfirmRestart(false);
-    setRestarting(true);
-    setRestartNotice([]);
-    void host.coreRestart!().then(
-      () => setRestartNotice((n) => [...n, "Backend restart requested; the app will reconnect."]),
-      () => setRestartNotice((n) => [...n, "The backend could not be restarted."]),
-    ).finally(() => setRestarting(false));
-  };
   return (
     <div className="st-stack">
       <p className="st-hint">{SDK_TEXT.hint}</p>
@@ -44,28 +29,10 @@ export default function AgentSdkSection() {
       {st?.error ? <p className="st-hint">Could not check for updates: {st.error}</p> : null}
       {st && !st.canUpdate ? <p className="st-hint">{SDK_TEXT.remoteOff}</p> : null}
       {st?.restartNeeded || s.result?.restartNeeded ? (
-        <div className="st-row">
-          <p className="st-hint" role="status">{busy && busy.total > 0 ? busyNote(busy) : SDK_TEXT.restartNote}</p>
-          {host.coreRestart ? (
-            <Button disabled={restarting} onClick={() => void m.checkBusy().then(() => setConfirmRestart(true))}>
-              {restarting ? "Restarting…" : "Restart backend"}
-            </Button>
-          ) : null}
-        </div>
+        <p className="st-hint" role="status">{busy && busy.total > 0 ? busyNote(busy) : SDK_TEXT.restartNote} Use Kill &amp; Restart under Server &amp; Backend to restart it.</p>
       ) : null}
-      {confirmRestart ? (
-        <div className="st-dialog" role="alertdialog" aria-label={SDK_TEXT.restartTitle}>
-          <strong>{SDK_TEXT.restartTitle}</strong>
-          <p>{restartBody}</p>
-          <div className="st-row">
-            <Button tone="danger" onClick={() => restartNow()}>Restart backend</Button>
-            <Button onClick={() => setConfirmRestart(false)}>Cancel</Button>
-          </div>
-        </div>
-      ) : null}
-      {restartNotice.map((line) => <p key={line} className="st-hint" role="status">{line}</p>)}
       {s.result ? <p className={s.result.ok ? "st-ok" : "st-error"} role="status">{s.result.ok ? (s.result.rolledBack ? "The update did not load and was rolled back." : `Updated to ${v(s.result.to)}.`) : "The update did not run."}</p> : null}
-      {log ? <pre className="st-pre" aria-label="Update log">{log}</pre> : null}
+      {log && s.result && !s.result.ok ? <pre className="st-pre" aria-label="Update log">{log}</pre> : null}
       {s.updating ? <p className="st-hint" role="status">Updating. Downloading can take a few minutes...</p> : null}
       <div className="st-row">
         <Button label="Check now" disabled={s.checking || s.updating} onClick={() => void m.load(true)}>Check now</Button>

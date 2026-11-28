@@ -152,7 +152,10 @@ export default function TeamProjectsSection() {
     }
   };
 
+  const lastFocusLoad = useRef(0);
   useRefreshOnFocus(() => {
+    if (Date.now() - lastFocusLoad.current < 30_000) return; // window focus must not refetch five lists each time
+    lastFocusLoad.current = Date.now();
     void load();
   });
 

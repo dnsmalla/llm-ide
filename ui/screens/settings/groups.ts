@@ -2,13 +2,9 @@
 // Pure: no React, no DOM. The page renders these as collapsible rows; a group's body comes from the registry.
 import type { IconName } from "@llmide/ui-kit";
 
-/** What the desktop does for a group today. Drives the honest notice and the mirror map. */
+/** Whether a group always shows, or only when the host reports Self-Heal on. */
 export type GroupStatus =
-  | "works" //          fully usable on the desktop
-  | "partial" //        part of the Mac group works; the rest says so
-  | "host" //           needs a desktop host command that does not exist yet
-  | "core-route" //     needs a core route that does not exist yet
-  | "mac-only" //       a Swift-app feature with no desktop counterpart
+  | "works" //          always shown
   | "dev-only"; //      shown only when the host reports a build that records (Self-Heal: debug by default, or a release build with LLMIDE_SELF_HEAL=1)
 
 export interface GroupDef {
@@ -28,14 +24,14 @@ export interface GroupDef {
 }
 
 export const APP_GROUPS: readonly GroupDef[] = [
-  { id: "workspace", title: "Workspace", sf: "slider.horizontal.3", icon: "sliders-horizontal", status: "partial", band: "app", keywords: "project home features build toolbar" },
-  { id: "server", title: "Server & Backend", sf: "server.rack", icon: "server", status: "partial", band: "app", keywords: "core backend server log sdk agent engine restart" },
-  { id: "updates", title: "Updates & About", sf: "arrow.down.circle", icon: "circle-arrow-down", status: "partial", band: "app", keywords: "about version update release" },
+  { id: "workspace", title: "Workspace", sf: "slider.horizontal.3", icon: "sliders-horizontal", status: "works", band: "app", keywords: "project home features build toolbar" },
+  { id: "server", title: "Server & Backend", sf: "server.rack", icon: "server", status: "works", band: "app", keywords: "core backend server log sdk agent engine restart" },
+  { id: "updates", title: "Updates & About", sf: "arrow.down.circle", icon: "circle-arrow-down", status: "works", band: "app", keywords: "about version update release" },
   { id: "mobile", title: "Phone and browser", sf: "iphone", icon: "smartphone", status: "works", band: "app", keywords: "phone browser pairing device" },
-  // Team Hub (ADR 0021 H2 local part): members and invites over API 123. SettingsScreen hides this row
-  // unless `/auth/me.member.teamRole` is admin or owner; the body re-checks the same role.
+  // Team Hub (ADR 0021 H2 local part): members and invites over API 123. SettingsScreen shows this row
+  // to every signed-in member (the project picker is per project); the body re-checks the enforced role for the team-wide panels.
   { id: "team", title: "Team", sf: "person.3", icon: "circle-user", status: "works", band: "app", keywords: "members roles invites team" },
-  { id: "general", title: "General", sf: "globe", icon: "globe", status: "partial", band: "app", keywords: "theme appearance language tray account terminal developer" },
+  { id: "general", title: "General", sf: "globe", icon: "globe", status: "works", band: "app", keywords: "theme appearance language tray account terminal developer" },
   { id: "providers", title: "Providers", sf: "key.horizontal", icon: "key-round", status: "works", band: "app", keywords: "provider key api model connection" },
   { id: "model-routing", title: "Model routing", sf: "dial.medium", icon: "gauge", status: "works", band: "app", keywords: "model routing image video decision limits tiers roles" },
   { id: "agent-history", title: "Agent history", sf: "clock.arrow.circlepath", icon: "rotate-ccw-clock", status: "works", band: "app", keywords: "history storage retention clear compact archive" },
@@ -45,9 +41,9 @@ export const APP_GROUPS: readonly GroupDef[] = [
 ];
 
 export const PROJECT_GROUPS: readonly GroupDef[] = [
-  { id: "paths", title: "Paths", sf: "folder.badge.gearshape", icon: "folder-cog", status: "partial", band: "project", keywords: "paths folders notes export project" },
-  { id: "repositories", title: "Repositories", sf: "arrow.triangle.branch", icon: "git-branch", status: "partial", band: "project", keywords: "repositories git github gitlab tokens issues" },
-  { id: "memory", title: "Memory & graph", sf: "brain", icon: "brain", status: "partial", band: "project", keywords: "memory facts graph brain code graph generate refresh index" },
+  { id: "paths", title: "Paths", sf: "folder.badge.gearshape", icon: "folder-cog", status: "works", band: "project", keywords: "paths folders notes export project" },
+  { id: "repositories", title: "Repositories", sf: "arrow.triangle.branch", icon: "git-branch", status: "works", band: "project", keywords: "repositories git github gitlab tokens issues" },
+  { id: "memory", title: "Memory & graph", sf: "brain", icon: "brain", status: "works", band: "project", keywords: "memory facts graph brain code graph generate refresh index" },
 ];
 
 export const ALL_GROUPS: readonly GroupDef[] = [...APP_GROUPS, ...PROJECT_GROUPS];
@@ -60,7 +56,7 @@ export function settingsMatch(title: string, keywords: string | undefined, query
 }
 
 /** Settings groups that read the local filesystem or run local host processes: hidden in remote mode. */
-export const REMOTE_GROUP_HIDDEN: readonly string[] = ["workspace", "paths", "repositories", "memory", "optional-components", "self-heal", "trust"];
+export const REMOTE_GROUP_HIDDEN: readonly string[] = ["workspace", "paths", "repositories", "memory", "optional-components", "self-heal"];
 
 
 /** Anchors the app used before the Mac layout (and short forms the shell may send) -> group id. */

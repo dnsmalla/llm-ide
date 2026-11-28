@@ -300,7 +300,7 @@ test("Assigned to me: count badge, project/plan context and the empty state", ()
   assert.match(out, /aria-label="2 assignments"/);
   assert.match(out, /Task A/);
   assert.match(out, /One · Plan One/);
-  assert.match(out, /planned · due 2026-11-20 · M1 · plan owner: planner/);
+  assert.match(out, /planned · due 2026-11-20 · M1 · from the plan: planner/);
 
   const empty = html(h(m.view.MyAssignmentsView, { rows: [], loaded: true, error: null }));
   assert.match(empty, /No plan tasks are assigned to you\./);
@@ -353,5 +353,5 @@ test("project plan tasks: empty and loading states are honest", () => {
     tasks: [], members: [], role: "member", selfId: ENGINEER_MEMBER.userId,
     busy: false, error: null, onAssign() {}, onUnassign() {},
   }));
-  assert.match(empty, /No plan tasks are tagged with this project yet/);
+  assert.match(empty, /No plan tasks yet/);
 });

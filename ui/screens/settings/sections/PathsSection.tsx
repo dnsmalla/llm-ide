@@ -3,13 +3,12 @@ import { shellBus } from "../../shell/bus";
 import { inSshMode } from "../../shell/host.ts";
 import { COPY_SERVER_PATH_LABEL, fileManagerActionFor } from "../../shell/server-path.ts";
 import type { ProjectPaths } from "../host.ts";
-import { PATHS_TEXT, folderNote, projectError, syncProviderFor } from "../project-model.ts";
+import { PATHS_TEXT, fileManagerLabel, folderNote, projectError, syncProviderFor } from "../project-model.ts";
 import { useEnv, useRefreshOnFocus } from "../context.tsx";
 import { createHostFs } from "../../explorer/fs.ts";
 import { call } from "../core-api.ts";
 import { decodeExportBundle, runProjectExport } from "../export-project.ts";
 import { Button, ErrorText, NeedsHost } from "../ui.tsx";
-import { PartialNote } from "./NoticeSections.tsx";
 
 /**
  * The Mac's "Paths" project group: the project root and canonical folders with their explanations and Show in
@@ -21,6 +20,7 @@ export default function PathsSection({ initial }: { initial?: ProjectPaths | nul
   // NOTE: `initial` seeds the first render for tests (server rendering runs no effects); the app never passes it.
   const [data, setData] = useState<ProjectPaths | null>(initial ?? null);
   const [notes, setNotes] = useState<string | null>(null);
+  const [notesError, setNotesError] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [rebuilding, setRebuilding] = useState(false);
@@ -33,7 +33,7 @@ export default function PathsSection({ initial }: { initial?: ProjectPaths | nul
       (p) => { setData(p); setError(null); },
       (e) => { setData(null); setError(projectError(e)); },
     );
-    host.notesFolderPath?.().then((p) => setNotes(p), () => setNotes(null));
+    host.notesFolderPath?.().then((p) => { setNotes(p); setNotesError(false); }, () => { setNotes(null); setNotesError(true); });
   }, [host]);
   useRefreshOnFocus(load);
   useEffect(load, [load]);
@@ -126,16 +126,16 @@ export default function PathsSection({ initial }: { initial?: ProjectPaths | nul
           <div className="st-row">
             <span className="st-label">Project root</span>
             <span className="st-pre st-grow" title={data.root}>{data.root}</span>
-            {action ? <Button disabled={busy !== null} onClick={() => void reveal("")}>{revealLabel("Reveal in Finder")}</Button> : null}
+            {action ? <Button disabled={busy !== null} onClick={() => void reveal("")}>{revealLabel(fileManagerLabel())}</Button> : null}
           </div>
           <ul className="st-stack" aria-label="Project folders">
             {data.folders.map((f) => (
-              <li key={f.name} className="st-row" title={folderNote(f.name) ?? undefined}>
+              <li key={f.name} className="st-row">
                 <span className="st-pre st-grow">{f.name}</span>
                 {folderNote(f.name) ? <span className="st-hint">{folderNote(f.name)}</span> : null}
                 <span className="st-status" data-tone={f.exists ? "ok" : "warning"}>{f.exists ? PATHS_TEXT.present : PATHS_TEXT.missing}</span>
                 {action ? (
-                  <Button disabled={busy !== null || !f.exists} onClick={() => void reveal(f.name)}>{revealLabel(PATHS_TEXT.reveal)}</Button>
+                  <Button disabled={busy !== null || !f.exists} onClick={() => void reveal(f.name)}>{revealLabel(fileManagerLabel())}</Button>
                 ) : null}
               </li>
             ))}
@@ -147,11 +147,11 @@ export default function PathsSection({ initial }: { initial?: ProjectPaths | nul
               <div className="st-row">
                 <span className="st-pre st-grow" title={notes}>{notes}</span>
                 {sync ? <span className="st-status" data-tone="ok">{sync}</span> : null}
-                {notesInProject && action && notesRel ? <Button disabled={busy !== null} onClick={() => void reveal(notesRel)}>{revealLabel("Reveal")}</Button> : null}
+                {notesInProject && action && notesRel ? <Button disabled={busy !== null} onClick={() => void reveal(notesRel)}>{revealLabel(fileManagerLabel())}</Button> : null}
                 <Button onClick={() => shellBus.publish({ type: "goto-section", section: "library" })}>Open Library</Button>
               </div>
-            ) : <p className="st-hint">No notes folder is configured in this project.</p>}
-            <p className="st-hint">The search index is rebuilt from Library (its notes list owns the records).</p>
+            ) : notesError ? <p className="st-error" role="alert">Could not read the notes folder.</p> : <p className="st-hint">No notes folder is configured in this project.</p>}
+            <p className="st-hint">The search index is rebuilt from Library.</p>
           </div>
 
           {host.rebuildProjectFolders ? (
@@ -169,13 +169,12 @@ export default function PathsSection({ initial }: { initial?: ProjectPaths | nul
           <div className="st-row">
             <Button disabled={exporting !== null || !data.isProject} onClick={() => void exportProject("data")}>{exporting === "data" ? "Exporting…" : "Export Project Data"}</Button>
             <Button disabled={exporting !== null || !data.isProject} onClick={() => void exportProject("plans")}>{exporting === "plans" ? "Exporting…" : "Export Plans"}</Button>
-            <span className="st-hint">{data.isProject ? "Writes the canonical source/meetings, llm-doc/plans, README badge and system/sync.json. Plans-only writes llm-doc/plans." : "Press Rebuild missing folders first: this folder is not a project yet."}</span>
+            <span className="st-hint">{data.isProject ? "Writes this project's meetings and plans into its folders. Export Plans writes only the plans." : "Press Rebuild missing folders first: this folder is not a project yet."}</span>
           </div>
           {exportNotice ? <p className="st-ok" role="status">{exportNotice}</p> : null}
           {rebuilt ? <p className="st-ok" role="status">{rebuilt}</p> : null}
         </>
       ) : null}
-      <PartialNote id="paths" />
     </div>
   );
 }

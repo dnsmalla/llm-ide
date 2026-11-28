@@ -6,7 +6,7 @@ export default function MemoryGroup() {
   return (
     <div className="st-stack">
       <MemorySection />
-      <div className="st-stack"><span className="st-label">Graph refresh</span><CodeGraphSection /></div>
+      <div className="st-stack"><span className="st-label">Code graph refresh</span><CodeGraphSection /></div>
     </div>
   );
 }

@@ -198,18 +198,17 @@ export function HostApiPairingView({ devices, pin, now, busy, error, notice, con
       {live ? (
         <div className="st-stack" role="status">
           <p className="st-pre" aria-label="Pairing PIN"><strong>{live.pin}</strong></p>
-          <p className="st-hint">{live.fingerprint ? "wss://<this computer>" : "ws://127.0.0.1"}:{live.port}/host-api/v1 · expires in {remaining(live.expiresAt - now)} · one use</p>
+          <p className="st-hint">{live.fingerprint ? (live.addresses[0] ? `wss://${live.addresses[0]}:${live.port}/host-api/v1 · ` : "") : `ws://127.0.0.1:${live.port}/host-api/v1 · `}expires in {remaining(live.expiresAt - now)} · one use</p>
           {qr ? (
             <>
               <PairingQr payload={qr} />
-              <p className="st-hint">Scan with the LLM-IDE iPhone app. The phone pins the certificate fingerprint below.</p>
-              <p className="st-pre" aria-label="Pairing link" style={{ userSelect: "text", wordBreak: "break-all" }}>{qr}</p>
+              <p className="st-hint">Scan with the LLM-IDE iPhone app. The phone pins the certificate itself.</p>
               <CopyLinkButton link={qr} />
             </>
           ) : null}
           {live.fingerprint ? <BrowserCertGuide pin={live} /> : null}
           {live.fingerprint
-            ? <p className="st-pre" aria-label="Certificate fingerprint" style={{ userSelect: "text" }}>Fingerprint: {live.fingerprint}</p>
+            ? null
             : <p className="st-hint">Development only: the listener is plaintext on 127.0.0.1 and serves this computer alone.</p>}
         </div>
       ) : null}
@@ -293,7 +292,7 @@ export function HostApiSettingsView({ prefs, onSave }: { prefs: HostApiPrefs; on
     <div className="st-stack" role="group" aria-label="Host API settings">
       <span className="st-label">Host API</span>
       <Switch label="Serve the pairing listener (TLS)" checked={prefs.hostApiTls}
-        hint="Pinned TLS on all interfaces (port 3016+), so a phone or browser on your network can pair." onChange={(v) => onSave({ hostApiTls: v })} />
+        hint="Pinned TLS on all network interfaces, so a phone or browser on your network can pair." onChange={(v) => onSave({ hostApiTls: v })} />
       <Switch label="Let paired devices read chats, history and usage" checked={prefs.hostApiRead} onChange={(v) => onSave({ hostApiRead: v })} />
       <Switch label="Let paired devices compose chats (modes, models, new chat)" checked={prefs.hostApiCompose} onChange={(v) => onSave({ hostApiCompose: v })} />
       <Switch label="Send push notifications to paired devices" checked={prefs.hostApiPush} onChange={(v) => onSave({ hostApiPush: v })} />
@@ -328,6 +327,7 @@ export default function HostApiPairing(): ReactNode {
   const [also, setAlso] = useState<AlsoState | null>(null);
   const [alsoChecked, setAlsoChecked] = useState<string[]>([]);
   const askSeq = useRef(0);
+  const syncKind = useRef<string | null>(null);
 
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
@@ -335,7 +335,7 @@ export default function HostApiPairing(): ReactNode {
     let live = true;
     void host.getExtraPrefs?.().then((p) => {
       if (live) setPrefs({ hostApiTls: p.hostApiTls, hostApiRead: p.hostApiRead, hostApiCompose: p.hostApiCompose, hostApiPush: p.hostApiPush, hostApiToolApprovals: p.hostApiToolApprovals, hostApiWorkspaceWrite: p.hostApiWorkspaceWrite === true, hostApiShell: p.hostApiShell === true, hostApiWebOrigins: p.hostApiWebOrigins ?? [] });
-    });
+    }, (e) => { if (live) setError(describeError(e)); });
     return () => { live = false; };
   }, [host]);
   const savePrefs = async (patch: Partial<HostApiPrefs>) => {
@@ -377,6 +377,7 @@ export default function HostApiPairing(): ReactNode {
     setConfirming(id); setAlso(null); setAlsoChecked([]); setNotice(null);
     const device = devices?.find((d) => d.deviceId === id);
     void loadSyncStatus(client).catch(() => null).then((status) => {
+      syncKind.current = status?.storeKind ?? null;
       if (!alive.current || askSeq.current !== seq || !device) return;
       const candidates = status ? offlineCandidates(device, status.devices) : [];
       setAlso({ candidates, unavailable: status === null });
@@ -390,7 +391,7 @@ export default function HostApiPairing(): ReactNode {
     const outcomes = await runRevokes([
       { label: device?.name ?? "this device", run: () => revokeDevice(client, id) },
       ...extras.map((c) => ({ label: `${c.label} (offline sync)`, run: async () => { await revokeSyncDevice(client, c.deviceId); return true; } })),
-    ], (e) => describeSyncError(e) ?? describeError(e));
+    ], (e) => describeSyncError(e, syncKind.current) ?? describeError(e));
     const summary = summarizeRevokes(outcomes);
     if (outcomes[0].ok) { closeConfirm(); await refresh(); }
     if (summary.ok) setNotice(extras.length ? `${summary.text} Change the sync storage password too (Phone and web sync).` : null);

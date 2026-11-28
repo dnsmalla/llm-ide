@@ -22,14 +22,14 @@ export const FIX_PROMPT = [
 ].join(" ");
 
 export const COST_TEXT =
-  "Try to fix runs one agent (your normal Loop agent model, up to 30 minutes) on up to 5 new incidents in a separate git worktree of this source checkout, then make test and make regression there (up to 90 minutes). It costs tokens like one Loop agent step. Nothing changes in your checkout until you review a fix and apply it. Apply never commits.";
+  "Try to fix runs one agent (your normal Loop agent model, up to 30 minutes) on up to 5 new incidents in a separate git worktree of this source checkout, then runs the project's regression check there (up to 90 minutes). It costs tokens like one Loop agent step. Nothing changes in your checkout until you review a fix and apply it. Apply never commits.";
 
 export type RunStep = "starting" | "preparing" | "fixing" | "verifying" | "saving";
 export const STEP_TEXT: Readonly<Record<RunStep, string>> = {
   starting: "Picking incidents...",
   preparing: "Making a git worktree...",
   fixing: "The agent is investigating (up to 30 minutes)...",
-  verifying: "Running make regression in the worktree (up to 90 minutes)...",
+  verifying: "Running the regression check in the worktree (up to 90 minutes)...",
   saving: "Saving the outcome...",
 };
 

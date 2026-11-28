@@ -76,13 +76,7 @@ function TestResult({ m, s }: { m: RemoteServerModel; s: RemoteServerState }): R
       <dl className="st-stack">
         <div className="st-row"><dt className="st-label">Host key</dt><dd><span className="st-status" data-tone="ok">{r.hostKeyType}</span></dd></div>
         <div className="st-row"><dt className="st-label">Fingerprint</dt><dd><code className="st-pre" style={{ userSelect: "text", wordBreak: "break-all" }}>{r.fingerprint}</code></dd></div>
-        <div className="st-row"><dt className="st-label">uname</dt><dd>{r.uname}</dd></div>
-        <div className="st-row">
-          <dt className="st-label">Node</dt>
-          <dd>{r.node ? <span className="st-status" data-tone="ok">{r.nodeVersion ?? r.nodePath ?? "found"}</span> : <span className="st-status" data-tone="warning">not found</span>}</dd>
-        </div>
       </dl>
-      {!r.node ? <p className="st-hint">Node is not on the remote host's PATH; the deploy ships its own pinned Node, so this is informational.</p> : null}
       <div className="st-row">
         <button type="button" className="st-btn" data-tone={s.confirmed ? undefined : "primary"} disabled={s.confirming || s.confirmed} onClick={() => void m.confirm()}>
           {s.confirmed ? "Fingerprint confirmed" : s.confirming ? "Confirming…" : "Confirm fingerprint"}
@@ -308,7 +302,7 @@ export default function RemoteServerCard({ chosen, onChoose, live, modeSettings 
 
       {s.hubCheck ? (
         <p className="st-ok" role="status" aria-label="Connection test result">
-          Reachable: {s.hubCheck.hub ? "hub" : "server"} API {s.hubCheck.apiVersion}, database {s.hubCheck.dbOk ? "OK" : "not ready"}. {s.hubCheck.webPki ? "Certificate trusted by a public CA; no pin needed." : "Using your saved certificate pin."}
+          Reachable.{s.hubCheck.dbOk ? "" : " The server's database is not ready."} {s.hubCheck.webPki ? "Certificate trusted by a public CA; no pin needed." : "Using your saved certificate pin."}
         </p>
       ) : null}
       <ErrorText text={s.hubError} />

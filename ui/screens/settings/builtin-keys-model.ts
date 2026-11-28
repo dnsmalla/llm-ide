@@ -27,7 +27,7 @@ export const BUILTIN_KEYS: readonly BuiltinKey[] = [
     vaultKey: "claude.apiKey",
     // The Mac shows "sk-ant-…"; the page keeps key-looking text out of the DOM (components.test.mjs guard).
     placeholder: "Paste your Anthropic API key",
-    hint: "claude-* models. Also works with no key via your logged-in `claude` CLI (subscription). The only provider the Claude Agent engine can run.",
+    hint: "claude-* models. Also works with no key via your logged-in claude CLI (subscription). The only provider the Claude Agent engine can run.",
     verifyAs: "anthropic",
   },
   {
@@ -35,7 +35,7 @@ export const BUILTIN_KEYS: readonly BuiltinKey[] = [
     label: "Jev (decisions)",
     vaultKey: "jev.apiKey",
     placeholder: "Jev API key",
-    hint: "Decision-only: answers yes/no, pick-one and score questions with calibrated probabilities. Used by the Decisions role in Model routing and by the agent's `decide` tool — not a chat model, so it never appears in the chat composer. Key required.",
+    hint: "Decision-only: answers yes/no, pick-one and score questions with calibrated probabilities. Used by the Decision role in Model routing — not a chat model, so it never appears in the chat composer. Key required.",
     verifyAs: "jev",
     minApiVersion: 73,
   },

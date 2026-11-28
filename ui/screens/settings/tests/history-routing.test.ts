@@ -321,7 +321,7 @@ test("history health: the store's raw, rolled and dropped counts and a reset aft
   ]);
   assert.equal(report.agentStoreHealth, "ok");
   const damaged = healthLines({ rawFromDay: null, rawRows: 0, rolledDays: 0, oldestDay: null, quarantinedAt: "2026-10-30T10:00:00Z", droppedRows: 2 }, "ok");
-  assert.equal(damaged[0]!.text, "2 rows were dropped by the write queue since the store was created.");
+  assert.equal(damaged[0]!.text, "2 history entries could not be saved.");
   assert.equal(damaged[1]!.warn, true);
   assert.match(damaged[1]!.text, /reset after damage on /);
   assert.deepEqual(healthLines(null, "down"), [{ text: "The agent history store is down. Restart the backend to reopen it.", warn: true }]);

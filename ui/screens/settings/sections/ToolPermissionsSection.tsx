@@ -32,6 +32,7 @@ export default function ToolPermissionsSection() {
       {s.perms.legacy.length > 0 ? (
         <div className="st-stack" role="group" aria-label={TOOL_PERMISSIONS_TEXT.legacyTitle}>
           <span className="st-label">{TOOL_PERMISSIONS_TEXT.legacyTitle}</span>
+          <p className="st-hint">{TOOL_PERMISSIONS_TEXT.legacyHint}</p>
           {s.perms.legacy.map((g) => (
             <div key={g.toolName} className="st-row">
               <span className="st-grow">{g.toolName}</span>

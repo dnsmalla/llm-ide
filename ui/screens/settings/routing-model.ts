@@ -110,7 +110,7 @@ export const ROLES: readonly { id: string; label: string }[] = [
 export const EXTRA_TIERS: readonly { id: string; label: string; hint: string }[] = [
   { id: "image", label: "Image", hint: "Image generation. None by default." },
   { id: "video", label: "Video", hint: "Video generation. None by default." },
-  { id: "decision", label: "Decision", hint: "Calibrated yes/no and pick-one calls. None by default." },
+  { id: "decision", label: "Decision model", hint: "Calibrated yes/no and pick-one calls. None by default." },
 ];
 
 /** Notes next to switches that only apply when the backend next starts (a restart would end a running turn). */
@@ -118,7 +118,6 @@ export const NEXT_START_NOTE = "Applies the next time the backend starts.";
 /** The upgrade-path words, as the Mac's ProviderMigrationText says them (Core/Platform/ProviderMigrationText.swift). */
 export const MIGRATION_TEXT = {
   created: (names: string[]) => `Your existing ${names.join(", ")} ${names.length === 1 ? "key was" : "keys were"} added as catalog connections. The old keys are kept.`,
-  review: (name: string, reason: string) => `${name} needs review: it was not carried over (${reason}). Connect it in Providers once the address is fixed.`,
   /** The Providers list's own wording (ProviderMigrationText.reviewLine): the connect form is right there. */
   reviewHere: (name: string, reason: string) => `${name} needs review: it was not carried over (${reason}). Connect it below once the address is fixed.`,
   routerNeeded: "Chat on these models runs through the session router. Turning it on applies the next time the backend starts.",
@@ -178,7 +177,7 @@ export function dropReasonText(reason: string): string {
 
 // Same pattern as MODEL_RE in extension/server/tier-routing.mjs: the server drops any other id.
 const MODEL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}(\[1m\])?$/;
-export const MODEL_ID_HELP = "Model id can only contain letters, digits, . _ : / - (no spaces), start with a letter or digit, and be at most 128 characters; [1m] is allowed at the end.";
+export const MODEL_ID_HELP = "Model id can only contain letters, digits, . _ : / - (no spaces), start with a letter or digit, and be at most 128 characters; a 1M-context suffix ([1m]) is allowed at the end.";
 
 /** null when the id is one the server accepts, else the plain reason. The server trims first, so does this. */
 export function modelIdProblem(model: string): string | null {
@@ -212,7 +211,7 @@ export function roleFallbackWarning(d: RoutingDraft): string | null {
 /** One sentence for a role row when its tier is not set, else null. */
 export function roleStatusText(role: string, d: RoutingDraft): string | null {
   const tier = d.features[role];
-  if (!tier && role === "decisions") return "Decisions use the default model until you choose a Decision model.";
+  if (!tier && role === "decisions") return "Decision uses the default model until you choose a Decision model.";
   // Loop and Auto Tasks leave the answer to the server: an unsaved one runs on Standard there.
   if (!tier && (role === "subagents" || role === "internal")) return "No tier saved; the built-in default runs.";
   if (!tier || tier in d.tiers) return null;

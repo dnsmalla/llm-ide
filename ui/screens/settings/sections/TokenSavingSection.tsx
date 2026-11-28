@@ -54,7 +54,7 @@ export default function TokenSavingSection() {
       <div className="st-row">
         <span className="st-label">rtk</span>
         <span className="st-status" data-tone={status?.installed ? "ok" : status ? "warning" : undefined}>
-          {status === null ? RTK_TEXT.checking : status.installed ? status.version ?? "Installed" : RTK_TEXT.absent}
+          {status === null ? (error ? "Could not check" : RTK_TEXT.checking) : status.installed ? status.version ?? "Installed" : RTK_TEXT.absent}
         </span>
         <Button disabled={busy} onClick={load}>Check again</Button>
       </div>

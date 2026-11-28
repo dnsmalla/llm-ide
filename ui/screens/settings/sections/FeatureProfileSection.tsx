@@ -50,7 +50,7 @@ export function FeatureProfileSection() {
   }, [host, load]);
 
   if (!host.getFeatureProfile || !host.setFeatureProfile) return <NeedsHost what="The feature profile" />;
-  if (!stored || !launch) return <p className="st-hint" role="status">Reading the feature profile...</p>;
+  if (!stored || !launch) return error ? <ErrorText text={error} /> : <p className="st-hint" role="status">Reading the feature profile...</p>;
 
   // `dropped` is shown with the confirmation: setting it separately was overwritten by the "Saved" notice after the await.
   const save = async (next: Set<AppFeature>, dropped: readonly AppFeature[] = []) => {
@@ -132,14 +132,14 @@ export function FeatureProfileSection() {
         })}
       </div>
 
-      <p className="st-hint">{FEATURE_TEXT.pending}: the core starts with the saved set, so a change takes effect at the next start. This build compiled in {FEATURES.filter((f) => compiled.has(f.id)).map((f) => f.label).join(", ")}.</p>
+      <p className="st-hint">{FEATURE_TEXT.pending}: the core starts with the saved set, so a change takes effect at the next start.</p>
       <div className="st-row">
         <button type="button" className="st-btn" onClick={() => shellBus.publish({ type: "goto-section", section: "settings", anchor: "build" })}>
           Compile a smaller build…
         </button>
         <button type="button" className="st-btn" disabled={saving} onClick={load}>Reload</button>
       </div>
-      {pending ? <p className="st-ok" role="status">Saved — restart to apply.</p> : null}
+      {pending ? <p className="st-ok" role="status">{notice ? "Saved — restart to apply." : "Applies the next time the app opens."}</p> : null}
       {notice ? <p className="st-ok" role="status">{notice}</p> : null}
       <ErrorText text={error} />
       <p className="st-hint">Running now: {FEATURES.filter((f) => launch.has(f.id)).map((f) => f.label).join(", ")}.</p>

@@ -133,3 +133,21 @@ function text(e: unknown): string {
   if (isRecord(e) && typeof e.message === "string") return e.message;
   return e instanceof Error ? e.message : "The deploy failed.";
 }
+
+const DEPLOY_CODE_TEXT: Record<string, string> = {
+  external_security_review_required: "tick the security review box above",
+  bundle_missing: "the hub package for this app version is missing",
+  arch_unsupported: "the server must be x86_64 Linux",
+  systemd_missing: "the server has no systemd",
+  nginx_missing: "nginx is not installed on the server",
+  certbot_missing: "certbot is not installed on the server",
+  sudo_requires_password: "the SSH user needs passwordless sudo",
+  disk_below_2gb: "the server has less than 2 GB free disk",
+  domain_invalid: "the hub domain is not a valid name",
+  domain_not_resolving: "the hub domain does not point at this server yet",
+  os_not_ubuntu_or_debian: "this is not Ubuntu or Debian, so it is less tested",
+  claude_not_found_use_vault_keys: "Claude is not installed on the server; use API keys in the vault",
+  existing_install_will_be_backed_up: "an existing install will be backed up first",
+};
+/** A preflight blocker or warning code as a sentence; an unknown code is shown as it is. */
+export const describeDeployCode = (code: string): string => DEPLOY_CODE_TEXT[code] ?? code;

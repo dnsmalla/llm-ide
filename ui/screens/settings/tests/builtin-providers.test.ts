@@ -29,7 +29,7 @@ test("model counts read entries or models; labels describe the state", () => {
   assert.deepEqual(decodeModelCount({}), { count: 0, detail: "" });
   assert.equal(claudeStatusLabel(null, null), "Checking...");
   assert.equal(claudeStatusLabel({ ok: false, detail: "x" }, null), "CLI not found");
-  assert.equal(claudeStatusLabel({ ok: true, detail: "" }, { count: 4, detail: "" }), "Signed in · 4 models");
+  assert.equal(claudeStatusLabel({ ok: true, detail: "" }, { count: 4, detail: "" }), "CLI found · 4 models");
   assert.equal(claudeStatusLabel({ ok: true, detail: "" }, { count: 0, detail: "" }), "CLI found");
   assert.equal(cliStatusLabel(null), "Checking...");
   assert.equal(cliStatusLabel({ ok: true, detail: "" }), "CLI found");

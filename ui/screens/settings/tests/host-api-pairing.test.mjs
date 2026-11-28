@@ -85,7 +85,7 @@ test("a TLS PIN shows the certificate fingerprint; a dev PIN shows none", async 
   const tls = await m.mintPin(fake({ "POST /host-api/pin": reply("post-host-api-pin-200-tls") }));
   assert.match(tls.fingerprint, /^sha256:/);
   const html = view({ pin: tls, now: tls.expiresAt - 1000 });
-  assert.ok(html.includes(`Fingerprint: ${tls.fingerprint}`));
+  assert.ok(html.includes(tls.fingerprint));
   assert.match(html, /wss:\/\//);
   const dev = await m.mintPin(fake({ "POST /host-api/pin": reply("post-host-api-pin-200") }));
   assert.equal(dev.fingerprint, null);
@@ -104,7 +104,7 @@ test("a TLS PIN with an address shows the llmide://pair QR, its payload and alt 
   const html = view({ pin: tls, now: tls.expiresAt - 1000 });
   assert.match(html, /<svg[^>]*role="img"[^>]*aria-label="Pairing QR code for this computer"/);
   assert.match(html, /<path d="M\d/, "dark modules drawn");
-  assert.ok(html.includes(payload.replaceAll("&", "&amp;")), "payload shown as copyable text");
+  assert.ok(!html.includes(payload.replaceAll("&", "&amp;")), "the raw link is not printed as text (QR and Copy link remain)");
   const dev = await m.mintPin(fake({ "POST /host-api/pin": reply("post-host-api-pin-200") }));
   assert.equal(m.pairingPayload(dev), null);
   assert.doesNotMatch(view({ pin: dev, now: dev.expiresAt - 1000 }), /<svg|llmide:\/\/pair/);

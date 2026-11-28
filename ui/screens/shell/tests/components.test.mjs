@@ -159,7 +159,7 @@ test("status-bar project menu: Reveal in Finder only with a project open, and it
   const acts = { openRecent: async () => {}, openFolder: async () => {}, closeProject: async () => {}, reveal: () => {} };
   const withProject = projectSwitcherItems(demo, [demo], acts);
   assert.deepEqual(withProject.map((i) => i.id), ["recent-0", "new", "open", "reveal", "close"], "the Mac order: Open Folder, Reveal, then Close");
-  assert.equal(withProject.find((i) => i.id === "reveal")?.label, "Reveal in Finder");
+  assert.equal(withProject.find((i) => i.id === "reveal")?.label, "Show in Finder");
   assert.equal(projectSwitcherItems(null, [], acts).some((i) => i.id === "reveal"), false, "no project, no reveal (the Mac hides it too)");
 
   const calls = [];

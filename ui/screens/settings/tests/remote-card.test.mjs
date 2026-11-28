@@ -70,12 +70,12 @@ test("the mode chooser is always shown, and only the selected mode's settings re
       for (const re of remoteOnly) assert.match(html, re, `remote: ${re}`);
       assert.match(html, /aria-label="Remote server"/);
       assert.doesNotMatch(html, /MODE-SLOT/, "remote: the local and SSH settings are hidden");
-      assert.doesNotMatch(html, /MEGA sync/, "remote: the Local hint is hidden");
+      assert.doesNotMatch(html, /sync works while this desktop is off/, "remote: the Local hint is hidden");
     } else {
       for (const re of remoteOnly) assert.doesNotMatch(html, re, `${chosen}: hub fields hidden (${re})`);
       assert.doesNotMatch(html, /aria-label="Remote server"/, `${chosen}: no Remote server group`);
       assert.match(html, /MODE-SLOT/, `${chosen}: the host-provided settings render`);
-      assert.equal(/MEGA sync/.test(html), chosen === "local", `${chosen}: the Local hint shows only for Local`);
+      assert.equal(/sync works while this desktop is off/.test(html), chosen === "local", `${chosen}: the Local hint shows only for Local`);
     }
   }
 });

@@ -24,7 +24,8 @@ import { Store } from "./store.ts";
 export const TOOL_PERMISSIONS_TEXT = {
   hint: 'Commands and tools you chose "Always allow" for, per project. Revoking one does not block it: the assistant just asks you again. File edits allowed "in this chat" last only for that chat and are not listed.',
   empty: "Nothing is always allowed. Anything that needs approval asks you each time.",
-  legacyTitle: "Legacy approvals (safe to remove)",
+  legacyTitle: "Older approvals",
+  legacyHint: "Approvals saved by an earlier version, not tied to a project. Removing one just means the assistant asks you again.",
   revokeAllBody: "The assistant will ask for your approval again the next time. Nothing is blocked and no work is lost.",
 } as const;
 
@@ -216,7 +217,7 @@ export const isLanguage = (v: unknown): v is string => typeof v === "string" && 
 export const PREFS_TEXT = {
   languageHint: "Language drives every LLM output (notes, plans, agent questions) and applies on this app and the Chrome extension once signed in.",
   nativeTitle: "Let plugins load natively",
-  nativeHint: "Claude-format plugins are loaded by the agent engine itself, which then runs their hooks (and background monitors, language servers and bin/ commands) as their author wrote them. Their skills, commands and agents are offered through LLM-IDE's own paths either way. Turn this off to fall back to LLM-IDE's own hook handling. Either way, those parts only run once you trust the plugin, and its MCP servers still need your consent.",
+  nativeHint: "Off makes LLM-IDE handle plugin hooks itself instead of the agent engine. Plugin hooks only run once you trust the plugin, and its MCP servers still need your consent.",
 } as const;
 
 export interface PrefsState {

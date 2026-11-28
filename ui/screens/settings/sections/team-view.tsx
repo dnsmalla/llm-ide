@@ -14,7 +14,7 @@ export function TeamAccessNotice({ teamRole }: { teamRole: TeamRole | null }) {
   if (canManageTeam(teamRole)) return null;
   return (
     <p className="st-hint" role="status">
-      Only the team owner and admins can see members and invites.{teamRole ? ` Your team role is ${roleLabel(teamRole)}.` : ""}
+      Project roles are below. Only the team owner and admins can see members and invites.{teamRole ? ` Your team role is ${roleLabel(teamRole)}.` : ""}
     </p>
   );
 }

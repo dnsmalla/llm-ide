@@ -75,7 +75,7 @@ export function ModelLimitsPanel({ onClose, embedded = false }: { onClose: () =>
         {saved ? <p className="atn-notice" role="status">{saved}</p> : null}
         {Object.entries(rows).map(([provider, list]) => (
           <section key={provider}>
-            <h3 className="atn-group">{provider}{summary?.providers[provider]?.active.model ? ` · active ${summary.providers[provider].active.model}` : ""}</h3>
+            <h3 className="atn-group">{provider === "anthropic" ? "Claude" : provider}{summary?.providers[provider]?.active.model ? ` · active ${summary.providers[provider].active.model}` : ""}</h3>
             {list.length === 0 ? <p className="atn-hint">No models configured.</p> : null}
             {list.map((r, i) => {
               const s = summary?.providers[provider]?.models.find((m) => m.model === r.model);

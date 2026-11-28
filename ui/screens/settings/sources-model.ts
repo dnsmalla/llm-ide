@@ -77,11 +77,9 @@ export function repoTitle(r: RepoEntry): string {
 
 
 export const REPOS_TEXT = {
-  hint: "GitLab and GitHub tokens, the automation allow-list, and saved repositories.",
-  empty: "No repositories are approved yet.",
   removeConfirm: "Remove this folder from the allow-list? Its files and history are untouched.",
   saveOnly:
-    "Stored write-only; Check token verifies the saved token against the provider without storing or showing it again.",
+    "Check token verifies the saved token against the provider without storing or showing it again.",
   cloneGap:
     "Clone repository copies it into the active project's code/ folder and registers that folder with the core. A private repository needs a token: the one saved in this session is used, or paste one for this clone; it is not stored.",
 } as const;

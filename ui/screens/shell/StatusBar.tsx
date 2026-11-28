@@ -6,6 +6,7 @@ import { BusInbox } from "./approvals/BusInbox";
 import { MenuButton, type MenuItem } from "./MenuButton";
 import { shellBus } from "./bus";
 import { host, type ProjectInfo } from "./host";
+import { fileManagerLabel } from "../settings/project-model.ts";
 import { COPY_SERVER_PATH_LABEL, copyText } from "./server-path.ts";
 import { DiagnosticsPanel } from "./DiagnosticsPanel";
 import { useActiveProject, useCoreSession, useCoreStatusView, useFeatures } from "./use-shell";
@@ -55,7 +56,7 @@ export function projectSwitcherItems(project: ProjectInfo | null, recent: readon
     })),
     { id: "new", label: "New project…", onSelect: () => shellBus.publish({ type: "goto-section", section: "welcome", anchor: "new" }) },
     { id: "open", label: "Open Folder…", onSelect: () => void a.openFolder() },
-    ...(project ? [{ id: "reveal", label: "Reveal in Finder", title: "Show the project folder in the file manager.", onSelect: a.reveal }] : []),
+    ...(project ? [{ id: "reveal", label: fileManagerLabel(), title: "Show the project folder in the file manager.", onSelect: a.reveal }] : []),
     { id: "close", label: "Close project", title: "Back to the Welcome page. Nothing is deleted.", disabled: !project, onSelect: () => void a.closeProject() },
   ];
 }

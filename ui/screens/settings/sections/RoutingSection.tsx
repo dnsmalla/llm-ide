@@ -6,6 +6,7 @@ import { sharedProvidersModel, useEnv, useModel, useRefreshOnFocus, useStore } f
 import type { CatalogMigration, ProviderSettings, TierChoice } from "../decoders.ts";
 import type { SettingsHost } from "../host.ts";
 import { Button, ErrorText, NeedsHost, Switch } from "../ui.tsx";
+import { describeError } from "../errors.ts";
 import { StatusBanner } from "@llmide/ui-kit";
 
 const ANTHROPIC = "anthropic";
@@ -34,6 +35,15 @@ export default function RoutingSection() {
   const setProvider = (tier: string, current: TierChoice | undefined, provider: string) =>
     routing.setTier(tier, provider ? { provider, model: current && current.provider === provider ? current.model : "" } : null);
   const dirty = isDirty(r.loaded, r.draft) || r.pendingDecision;
+  const { getRoutePrefs, setRoutePrefs } = host;
+  const [routePrefs, setRouteLocal] = useState<{ router: boolean; cap: boolean } | null>(null);
+  const [prefsError, setPrefsError] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    void getRoutePrefs?.call(host).then((x) => { if (live) setRouteLocal(x); }, (e) => { if (live) setPrefsError(describeError(e)); });
+    return () => { live = false; };
+  }, [host, getRoutePrefs]);
+  const saveRoutePrefs = (next: { router: boolean; cap: boolean }) => { setRouteLocal(next); void setRoutePrefs?.call(host, next); };
   const settings = p.catalog?.settings;
 
   return (
@@ -55,7 +65,7 @@ export default function RoutingSection() {
                     <td>
                       <select className="st-select" aria-label={`${t.label} provider`} value={c?.provider ?? ""} onChange={(e) => setProvider(t.id, c, e.target.value)}>
                         <option value="">None</option>
-                        {c && !options.some((o) => o.id === c.provider) ? <option value={c.provider}>{c.provider}</option> : null}
+                        {c && !options.some((o) => o.id === c.provider) ? <option value={c.provider}>{`Not connected (${c.provider})`}</option> : null}
                         {options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
                       </select>
                     </td>
@@ -78,7 +88,7 @@ export default function RoutingSection() {
                     <td>
                       <select className="st-select" aria-label={`${t.label} provider`} value={c?.provider ?? ""} onChange={(e) => setProvider(t.id, c, e.target.value)}>
                         <option value="">None</option>
-                        {c && !options.some((o) => o.id === c.provider) ? <option value={c.provider}>{c.provider}</option> : null}
+                        {c && !options.some((o) => o.id === c.provider) ? <option value={c.provider}>{`Not connected (${c.provider})`}</option> : null}
                         {options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
                       </select>
                     </td>
@@ -129,14 +139,17 @@ export default function RoutingSection() {
         <p className="st-hint">{SWITCH_TEXT.noConnections}</p>
       ) : (
         <>
-          <Switch label="Allow tools on provider models" checked={settings.toolsEnabled} hint={SWITCH_TEXT.tools} onChange={(v) => void providers.saveSettings({ toolsEnabled: v })} />
+          <Switch label="Allow tools on provider models" checked={settings.toolsEnabled} hint={`${SWITCH_TEXT.tools} This is the master switch: the per-model tool switches in Providers only apply while it is on.`} onChange={(v) => void providers.saveSettings({ toolsEnabled: v })} />
           <Switch label="Let these models fetch URLs and search the web without asking" checked={settings.egressAutoApprove} hint={SWITCH_TEXT.egress} onChange={(v) => void providers.saveSettings({ egressAutoApprove: v })} />
           <Switch label="Fall back to the next provider when one is rate-limited" checked={settings.fallbackEnabled} hint={SWITCH_TEXT.fallback} onChange={(v) => void providers.saveSettings({ fallbackEnabled: v })} />
           {settings.fallbackEnabled ? <FallbackOrder settings={settings} onSave={(order) => void providers.saveSettings({ fallbackOrder: order })} rows={rows.map((x) => ({ provider: x.provider, name: x.name }))} /> : null}
         </>
       )}
-      <RoutePrefs getPrefs={host.getRoutePrefs?.bind(host)} setPrefs={host.setRoutePrefs?.bind(host)} migration={p.catalog?.migration} toolsOn={settings?.toolsEnabled} />
-      <ExtraPrefs host={host} />
+      <MigrationNotice migration={p.catalog?.migration} toolsOn={settings?.toolsEnabled}
+        routerState={routePrefs ? (routePrefs.router ? "on" : "off") : "unknown"}
+        onTurnOnRouter={setRoutePrefs && routePrefs ? () => saveRoutePrefs({ router: true, cap: routePrefs.cap }) : undefined} />
+      <RoutePrefs prefs={routePrefs} error={prefsError} hasHost={!!host.getRoutePrefs && !!host.setRoutePrefs} save={saveRoutePrefs} />
+      <ExtraPrefs host={host} router={routePrefs?.router ?? false} />
     </div>
   );
 }
@@ -236,41 +249,24 @@ function FallbackOrder({ settings, rows, onSave }: { settings: ProviderSettings;
   );
 }
 
-function RoutePrefs({ getPrefs, setPrefs, migration, toolsOn }: { getPrefs: (() => Promise<{ router: boolean; cap: boolean }>) | undefined; setPrefs: ((p: { router: boolean; cap: boolean }) => Promise<void>) | undefined; migration: CatalogMigration | undefined; toolsOn: boolean | undefined }) {
-  const [prefs, setLocal] = useState<{ router: boolean; cap: boolean } | null>(null);
-  useEffect(() => {
-    let live = true;
-    void getPrefs?.().then((p) => { if (live) setLocal(p); });
-    return () => { live = false; };
-  }, [getPrefs]);
-  const save = (next: { router: boolean; cap: boolean }) => { setLocal(next); void setPrefs?.(next); };
-  const notice = (
-    <MigrationNotice
-      migration={migration}
-      toolsOn={toolsOn}
-      routerState={prefs ? (prefs.router ? "on" : "off") : "unknown"}
-      onTurnOnRouter={setPrefs && prefs ? () => save({ router: true, cap: prefs.cap }) : undefined}
-    />
-  );
-  if (!getPrefs || !setPrefs) return <>{notice}<NeedsHost what="The per-chat model and token limit switches" /></>;
-  if (!prefs) return notice;
+function RoutePrefs({ prefs, error, hasHost, save }: { prefs: { router: boolean; cap: boolean } | null; error: string | null; hasHost: boolean; save: (p: { router: boolean; cap: boolean }) => void }) {
+  if (!hasHost) return <NeedsHost what="The per-chat model and token limit switches" />;
+  if (error) return <ErrorText text={`Couldn't load the per-chat switches: ${error}`} />;
+  if (!prefs) return null;
   return (
     <>
-      {notice}
       <Switch label="Per-chat model and token limit (beta)" checked={prefs.router} hint={SWITCH_TEXT.router} onChange={(v) => save({ router: v, cap: v ? prefs.cap : false })} />
       {prefs.router ? <Switch label="Enforce the token limit" checked={prefs.cap} hint={SWITCH_TEXT.cap} onChange={(v) => save({ ...prefs, cap: v })} /> : null}
     </>
   );
 }
 
-/** The one-time key carry-over: what was added, what needs review, and the session router the catalog chat needs. */
+/** After the one-time key carry-over (listed on Providers): the tools and session-router steps the new connections need. */
 export function MigrationNotice({ migration, toolsOn, routerState, onTurnOnRouter }: { migration: CatalogMigration | undefined; toolsOn: boolean | undefined; routerState: "on" | "off" | "unknown"; onTurnOnRouter: (() => void) | undefined }) {
-  if (!migration || (migration.created.length === 0 && migration.needsReview.length === 0)) return null;
-  const created = migration.created.map((c) => c.name);
+  if (!migration || migration.created.length === 0) return null;
+  const created = migration.created;
   return (
     <div className="st-stack" role="group" aria-label="Provider upgrade">
-      {created.length > 0 ? <p className="st-hint">{MIGRATION_TEXT.created(created)}</p> : null}
-      {migration.needsReview.map((r) => <StatusBanner key={r.provider} severity="warning" message={MIGRATION_TEXT.review(r.name, r.reason)} />)}
       {created.length > 0 && migration.toolsSuggested && toolsOn === false ? <p className="st-hint">{MIGRATION_TEXT.tools}</p> : null}
       {created.length > 0 && routerState === "on" ? <p className="st-hint">{MIGRATION_TEXT.routerPending}</p> : null}
       {created.length > 0 && routerState === "off" ? (
@@ -283,17 +279,17 @@ export function MigrationNotice({ migration, toolsOn, routerState, onTurnOnRoute
   );
 }
 
-function ExtraPrefs({ host }: { host: SettingsHost }) {
-  const { getExtraPrefs, setExtraPrefs, getRoutePrefs } = host;
+function ExtraPrefs({ host, router }: { host: SettingsHost; router: boolean }) {
+  const { getExtraPrefs, setExtraPrefs } = host;
   const [prefs, setLocal] = useState<{ compress: boolean; learn: boolean; terminal: boolean; continueSummary: boolean } | null>(null);
-  const [router, setRouter] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
-    void getExtraPrefs?.().then((p) => { if (live) setLocal(p); });
-    void getRoutePrefs?.().then((p) => { if (live) setRouter(p.router); });
+    void getExtraPrefs?.().then((p) => { if (live) setLocal(p); }, (e) => { if (live) setError(describeError(e)); });
     return () => { live = false; };
-  }, [getExtraPrefs, getRoutePrefs]);
+  }, [getExtraPrefs]);
   if (!getExtraPrefs || !setExtraPrefs) return null; // the router block above already shows the host placeholder
+  if (error) return <ErrorText text={`Couldn't load the extra switches: ${error}`} />;
   if (!prefs) return null;
   const save = (patch: Partial<typeof prefs>) => { setLocal({ ...prefs, ...patch }); void setExtraPrefs(patch); };
   return (

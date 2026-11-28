@@ -25,8 +25,8 @@ import { SecretField, scrubSecrets } from "./secret-field.ts";
 import { Store } from "./store.ts";
 import { connectBaseUrlIssue } from "./base-url-rule.ts";
 
-export const OPENAI_KIND_LABEL = "OpenAI-compatible (adapter)";
-export const CLAUDE_KIND_LABEL = "Claude-compatible (Claude engine)";
+export const OPENAI_KIND_LABEL = "OpenAI-compatible";
+export const CLAUDE_KIND_LABEL = "Claude-compatible";
 
 export interface ProviderRow {
   id: string;
@@ -134,7 +134,7 @@ export function addChoices(catalog: Catalog, claudeSupported = false): AddChoice
     id: CLAUDE_COMPATIBLE_ID,
     name: "Claude-compatible endpoint",
     available: claudeSupported,
-    ...(claudeSupported ? {} : { unavailableReason: "This core is too old to save Anthropic-style endpoints. Update the app's core (API 99), or add it as a custom provider." }),
+    ...(claudeSupported ? {} : { unavailableReason: "This app's backend is too old to save Claude-compatible endpoints. Update the app." }),
     kindLabel: CLAUDE_KIND_LABEL,
   });
   return out;

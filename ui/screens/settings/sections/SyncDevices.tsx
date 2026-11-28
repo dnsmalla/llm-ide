@@ -39,8 +39,8 @@ export default function SyncDevices({ status, onStatus }: { status: SyncStatus; 
 
   const run = useCallback(async (fn: () => Promise<void>) => {
     setBusy(true); setError(null);
-    try { await fn(); } catch (e) { setError(describeSyncError(e) ?? describeError(e)); } finally { setBusy(false); }
-  }, []);
+    try { await fn(); } catch (e) { setError(describeSyncError(e, status.storeKind) ?? describeError(e)); } finally { setBusy(false); }
+  }, [status.storeKind]);
   useEffect(() => {
     if (!start) return;
     return pollEnrollSerially(client, setPoll, (e) => setError(describeError(e)));
@@ -77,7 +77,7 @@ export default function SyncDevices({ status, onStatus }: { status: SyncStatus; 
     const outcomes = await runRevokes([
       { label: d.name, run: async () => { latest = await revokeSyncDevice(client, d.deviceId); return true; } },
       ...extras.map((c) => ({ label: `${c.label} (Live Chat)`, run: () => revokeDevice(client, c.deviceId) })),
-    ], (e) => describeSyncError(e) ?? describeError(e));
+    ], (e) => describeSyncError(e, status.storeKind) ?? describeError(e));
     const summary = summarizeRevokes(outcomes);
     if (latest) onStatus(latest);
     if (outcomes[0].ok) { closeConfirm(); setPasswordNotice(true); }
@@ -183,7 +183,7 @@ export default function SyncDevices({ status, onStatus }: { status: SyncStatus; 
           </label>
         </div>
       ) : null}
-      <p className="st-hint">Lost a device while this computer is off? Delete its folder (it starts with the letters shown above) inside the sync folder in the MEGA web app. This desktop removes the device when it next starts.</p>
+      <p className="st-hint">Lost a device while this computer is off? Delete its folder (it starts with the letters shown above) inside the sync folder in {status.storeKind === "mega" ? "the MEGA web app" : status.storeKind === "box" ? "Box" : "your server's sync folder"}. This desktop removes the device when it next starts.</p>
       <div className="st-row">
         <Button disabled={busy} onClick={() => void run(async () => { onStatus(await rotateSyncKeys(client)); })}>Rotate keys</Button>
         {status.rotationPending ? <span className="st-hint" aria-live="polite">Key rotation runs after the current sync cycle.</span> : null}

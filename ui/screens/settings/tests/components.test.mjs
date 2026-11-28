@@ -35,7 +35,6 @@ before(async () => {
       context: join(SETTINGS, "context.tsx"),
       registry: join(SETTINGS, "registry.ts"),
       groups: join(SETTINGS, "groups.ts"),
-      notices: join(SETTINGS, "sections/NoticeSections.tsx"),
       toolperm: join(SETTINGS, "sections/ToolPermissionsSection.tsx"),
       sdk: join(SETTINGS, "sections/AgentSdkSection.tsx"),
       optional: join(SETTINGS, "sections/OptionalComponentsSection.tsx"),
@@ -72,7 +71,7 @@ before(async () => {
   });
   const t = `?t=${Date.now()}`;
   m = {};
-  for (const k of ["screen", "providers", "history", "ui", "context", "registry", "groups", "notices", "toolperm", "sdk", "optional", "server", "repos", "paths", "memory", "token", "general", "appModel", "builtin", "componentsModel", "sourcesModel", "projectModel", "registryDefault", "historyModel", "secret", "routing", "selfheal", "group"]) m[k] = await import(pathToFileURL(join(outdir, `${k}.js`)).href + t);
+  for (const k of ["screen", "providers", "history", "ui", "context", "registry", "groups", "toolperm", "sdk", "optional", "server", "repos", "paths", "memory", "token", "general", "appModel", "builtin", "componentsModel", "sourcesModel", "projectModel", "registryDefault", "historyModel", "secret", "routing", "selfheal", "group"]) m[k] = await import(pathToFileURL(join(outdir, `${k}.js`)).href + t);
 });
 
 const env = (client) => ({ client, host: { diagnostics: async () => ({}), copyText: async () => {} } });
@@ -138,7 +137,7 @@ test("SettingsScreen: the real registry renders the live App groups in order; Te
   const out = html(h(m.screen.SettingsScreen, { env: env({}), registry: reg, expanded: new m.groups.ExpandedGroups(memStore()) }));
   const titles = [...out.matchAll(/class="ui-settings-title">([^<]*)</g)].map((x) => x[1].replaceAll("&amp;", "&"));
   // Team is visible to every signed-in member: the project picker is per project (ADR 0022).
-  const alwaysVisible = m.groups.APP_GROUPS.filter((g) => g.status !== "mac-only" && g.status !== "dev-only");
+  const alwaysVisible = m.groups.APP_GROUPS.filter((g) => g.status !== "dev-only");
   assert.deepEqual(titles, alwaysVisible.map((g) => g.title));
   assert.equal(titles.length, 11);
   assert.ok(titles.includes("Phone and browser"), "phone and browser pairing is reachable");
@@ -186,7 +185,7 @@ test("Optional components: a real card over the host commands, with no status pr
 
   const noHost = { client: {}, host: { diagnostics: async () => ({}), copyText: async () => {} } };
   const bare = html(h(m.context.SettingsEnvProvider, { env: noHost }, h(m.optional.default)));
-  assert.match(bare, /needs the desktop host/);
+  assert.match(bare, /is not available in this version of the app/);
 });
 
 test("Server & Backend: the log viewer is a labelled, read-only block when the host can read the log", () => {
@@ -227,7 +226,7 @@ test("Repositories: the Mac's GitLab/GitHub tabs, write-only tokens, automation 
   assert.match(out, /type="password"/, "the token is write-only and masked");
   assert.match(out, /Save token/);
   assert.match(out, /Automation &amp; actions/);
-  assert.match(out, /Pull \/ Re-sync/);
+  assert.doesNotMatch(out, /Pull \/ Re-sync/);
   assert.match(out, /No repositories added yet/);
   assert.match(out, /Open a project to use its code\/ folder as the clone destination/);
   assert.match(out, /Clone repository/);
@@ -251,7 +250,7 @@ test("Token Saving: an rtk detection card whose install is host-run, with no pro
   assert.ok(!/<input/.test(out), "no command or path input");
   const noHost = { client: {}, host: { diagnostics: async () => ({}), copyText: async () => {} } };
   const bare = html(h(m.context.SettingsEnvProvider, { env: noHost }, h(m.token.default)));
-  assert.match(bare, /needs the desktop host/);
+  assert.match(bare, /is not available in this version of the app/);
 });
 
 test("Paths and Memory: read-only project views, labelled, with no path the page supplied", () => {
@@ -269,10 +268,9 @@ test("Paths and Memory: read-only project views, labelled, with no path the page
   const paths = html(wrap(h(m.paths.default)));
   assert.match(paths, /Loading the project folders/);
   assert.match(paths, /read-only/i);
-  assert.match(paths, /The project folder layout is owned by the project on both apps/);
   const memory = html(wrap(h(m.memory.default)));
   assert.match(memory, /Loading project memory/);
-  assert.match(memory, /knowledge graph/i);
+  assert.match(memory, /code graph/i);
   assert.ok(!/<input|<select|<textarea/.test(paths + memory), "no editable path fields");
 });
 
@@ -345,7 +343,7 @@ test("ProvidersSection with a loaded catalog: connections listed with names, key
   assert.match(out, /aria-label="Remove Groq"/);
   assert.match(out, /role="switch"[^>]*aria-label="Enable Groq"|aria-label="Enable Groq"[^>]*role="switch"/);
   assert.match(out, /Key stored/);
-  assert.match(out, /OpenAI-compatible \(adapter\)/);
+  assert.match(out, /OpenAI-compatible/);
   assert.ok(!/sk-/.test(out));
 });
 
@@ -399,13 +397,11 @@ test("Routing: the one-time key carry-over names what was added and what needs r
   const providers = m.context.sharedProvidersModel(client);
   await providers.load();
   const out = html(h(m.context.SettingsEnvProvider, { env: env(client) }, h(m.routing.default)));
-  assert.match(out, /Your existing DeepSeek key was added as catalog connections/);
-  assert.match(out, /Lab box needs review/);
-  assert.match(out, /SSRF guard/);
+  assert.ok(!/added as catalog connections/.test(out), "the upgrade notice lives on Providers only");
   assert.ok(!/sk-|api_key/i.test(out));
 });
 
-test("Routing: every upgrade state renders the Mac's words: tools, router needed (with its button), router pending, nothing when unknown", () => {
+test("Routing: after a key carry-over it shows the tools and router steps: router needed (with its button), router pending, nothing when unknown", () => {
   const migration = { created: [{ provider: "deepseek", name: "DeepSeek" }], needsReview: [], toolsSuggested: true };
   const off = html(h(m.routing.MigrationNotice, { migration, toolsOn: false, routerState: "off", onTurnOnRouter: () => undefined }));
   assert.match(off, /Tool turns can read files and run commands, subject to your approvals\./, "tools explanation while tools are off");
@@ -421,7 +417,7 @@ test("Routing: every upgrade state renders the Mac's words: tools, router needed
   const unknown = html(h(m.routing.MigrationNotice, { migration, toolsOn: undefined, routerState: "unknown", onTurnOnRouter: undefined }));
   assert.ok(!unknown.includes("session router"), "router state not loaded yet: say nothing rather than claim it is off");
   assert.ok(!unknown.includes("Tool turns can read files"), "tools state not loaded yet: say nothing");
-  assert.match(unknown, /Your existing DeepSeek key was added as catalog connections\./, "the created line still shows");
+  assert.ok(!unknown.includes("added as catalog connections"), "the carry-over itself is listed on Providers only");
 });
 
 test("Routing: the 'Turn on the session router' button calls its handler, and RoutePrefs wires it through the prefs save", () => {
@@ -439,8 +435,6 @@ test("Routing: the 'Turn on the session router' button calls its handler, and Ro
   button.props.onClick();
   assert.equal(clicked, 1);
   const src = readFileSync(new URL("../sections/RoutingSection.tsx", import.meta.url), "utf8");
-  assert.match(src, /onTurnOnRouter=\{setPrefs && prefs \? \(\) => save\(\{ router: true, cap: prefs\.cap \}\) : undefined\}/, "the button saves router on through the existing prefs path");
-  assert.match(src, /const save = \(next: \{ router: boolean; cap: boolean \}\) => \{ setLocal\(next\); void setPrefs\?\.\(next\); \};/);
   assert.match(src, /EXTRA_TIERS/);
   assert.match(src, /aria-label="Media and decision models"/);
   assert.match(src, /<option value="">None<\/option>/);

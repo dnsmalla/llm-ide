@@ -55,12 +55,12 @@ const SFTP_ERROR_TEXT: Record<string, string> = {
   SYNC_HOST_KEY_CHANGED: "The server's identity changed: it showed a different host key than the fingerprint you pasted, so the desktop did not connect and sync was turned off. If you reinstalled the server, read its new fingerprint on it and Save again. Otherwise, do not connect: someone may be in between.",
   SYNC_AUTH_FAILED: "The server refused this desktop's key. Run the command below on the server as root (it writes /etc/ssh/authorized_keys/llmidesync), then Test connection. Sync was turned off until then.",
   SYNC_UNREACHABLE: "Your server could not be reached. Check the address, the SSH port and the network; sync retries by itself.",
-  SYNC_IO: "A file operation on your server failed. Check the folders with deploy/vps/check-sync.sh server; sync retries by itself.",
+  SYNC_IO: "A file operation on your server failed. Check that the sync folders exist on the server and are writable; sync retries by itself.",
   SYNC_TIMEOUT: "Your server did not answer in time. Sync retries by itself.",
 };
 export const syncErrorText = (code: string, kind?: string | null): string | null =>
   (kind === "box" ? BOX_ERROR_TEXT[code] : kind === "sftp" ? SFTP_ERROR_TEXT[code] : undefined) ?? SYNC_ERROR_TEXT[code] ?? null;
-export const describeSyncError = (e: unknown, kind: string | null = "mega"): string | null => (e instanceof ApiError ? syncErrorText(e.code, kind) : null);
+export const describeSyncError = (e: unknown, kind?: string | null): string | null => (e instanceof ApiError ? syncErrorText(e.code, kind) : null);
 
 export async function loadSyncStatus(client: CoreClient): Promise<SyncStatus | null> {
   try { return decodeSyncStatus(await call(client, "GET", "/kb/sync/status")); }

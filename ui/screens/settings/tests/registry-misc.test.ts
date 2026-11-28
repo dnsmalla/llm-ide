@@ -4,7 +4,7 @@ import { SettingsRegistry } from "../registry.ts";
 import {
   LTA_MODES, LTA_TEXT, buildDiagnostics, coreTrustLabel, coreTrustTone, featureRows, isLtaMode, ltaNeedsRestart, ltaRestartText, needsOffConfirm,
 } from "../misc-model.ts";
-import { decodeHealth, decodeMe } from "../decoders.ts";
+import { decodeHealth } from "../decoders.ts";
 import { PREFS_TEXT, SDK_TEXT } from "../app-model.ts";
 import { fixture } from "./helpers.ts";
 
@@ -73,15 +73,13 @@ test("core trust states are told apart", () => {
 
 test("diagnostics carry versions and states but no secrets, even if a path or field held one", () => {
   const h = decodeHealth(fixture("health-auth/get-health-200.json").response);
-  const me = decodeMe(fixture("health-auth/get-auth-me-200.json").response);
   const text = buildDiagnostics(
     { appVersion: "0.1.0", coreTrust: "adopted-unverified", coreLogPath: "/Users/x/Library/Logs/core.log?token=abcd1234efgh", platform: "darwin" },
-    h, me, new Date("2026-10-31T00:00:00Z"),
+    h, new Date("2026-10-31T00:00:00Z"),
   );
   assert.match(text, /App version: 0.1.0/);
   assert.match(text, /Adopted \(unverified\)/);
   assert.match(text, /API version: 80/);
-  assert.match(text, /Signed in: yes/);
   assert.ok(!text.includes("abcd1234efgh"));
   assert.ok(!text.includes("capture-user@example.com"), "no e-mail address in diagnostics");
   assert.ok(!/accessToken|refreshToken|password/i.test(text));

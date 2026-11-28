@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { SettingsSectionCard, RefreshIcon, PlusIcon, StatusBanner } from "@llmide/ui-kit";
 import { sharedProvidersModel, useEnv, useModel, useRefreshOnFocus, useStore } from "../context.tsx";
-import { CLAUDE_COMPATIBLE_ID, CLAUDE_COMPATIBLE_LIMITS, CLAUDE_COMPATIBLE_PROVIDER, ProvidersApi, ProvidersModel, addChoices, contextText, hasLegacyKeyNote, newConnectForm, rowDetail, sortModels, toolsBadge, overrideKey, type ConnectForm, type ProviderRow } from "../providers-model.ts";
+import { CLAUDE_COMPATIBLE_ID, CLAUDE_COMPATIBLE_LIMITS, CLAUDE_COMPATIBLE_PROVIDER, COPYABLE_LEGACY_KEYS, ProvidersApi, ProvidersModel, addChoices, contextText, newConnectForm, rowDetail, sortModels, toolsBadge, overrideKey, type ConnectForm, type ProviderRow } from "../providers-model.ts";
 import { keyStatusLabel } from "../secret-field.ts";
 import { describeError } from "../errors.ts";
 import { filterBy } from "../virtual.ts";
@@ -54,7 +54,7 @@ export default function ProvidersSection() {
           </div>
         </div>
       ) : null}
-      {s.custom.length > 0 ? <ClaudeLimits /> : null}
+      {s.custom.length > 0 && !adding ? <ClaudeLimits /> : null}
       {s.phase === "loading" ? <p className="st-hint" role="status">Loading connections...</p> : null}
       {s.phase === "ready" && s.rows.length === 0 ? <p className="st-hint">No connections yet. Choose Add from catalog to connect a provider.</p> : null}
       {rows.length > 0 ? (
@@ -71,12 +71,11 @@ export default function ProvidersSection() {
                 <div className="st-item-text">
                   <strong>{r.name}</strong>
                   <span className="st-hint">{r.kindLabel} · {rowDetail(r)}</span>
-                  {hasLegacyKeyNote(r, s.storedKeyNames) ? <span className="st-hint">An older key for this provider is also stored. It is kept, not deleted.</span> : null}
                   {t ? <span className={t.ok ? "st-ok" : "st-error"} title={t.detail || undefined}>{t.summary}</span> : null}
                 </div>
                 <span className="st-status" data-tone={r.hasKey || !r.keyRequired ? "ok" : "warning"}>{keyStatusLabel(r.hasKey, r.keyRequired)}</span>
                 {r.readOnly ? (
-                  <span className="st-hint" title="This endpoint was imported from older settings. Change or remove it here.">Imported (read-only)</span>
+                  <span className="st-hint" title="This endpoint was imported from older settings. Change or remove it where it came from.">Imported (read-only)</span>
                 ) : (
                   <>
                     <Button label={`Test ${r.name}`} disabled={busy} onClick={() => void model.test(r)}>Test</Button>
@@ -159,7 +158,7 @@ function AddPanel({ model, onDone }: { model: ProvidersModel; onDone: () => void
           {provider.allowPrivate ? (
             <Switch label="This address is on my own network (allow a private-network address)" checked={form.allowPrivate} onChange={(v) => patch({ allowPrivate: v })} />
           ) : null}
-          {["openai", "google", "deepseek"].includes(provider.id) ? (
+          {COPYABLE_LEGACY_KEYS.includes(provider.id) && s.storedKeyNames.includes(`${provider.id}.apiKey`) ? (
             <Switch label="Copy the key I already stored for this provider" checked={form.copyKey} onChange={(v) => patch({ copyKey: v })} hint="The older key stays where it is; nothing is shown." />
           ) : null}
           <div className="st-row">

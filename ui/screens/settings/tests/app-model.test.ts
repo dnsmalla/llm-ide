@@ -119,8 +119,9 @@ test("preferences: a failed load stays unloaded and cannot save; a save sends th
 test("server rows: running, identity and log path; no answer is a warning, never 'running'", () => {
   const rows = serverRows({ appVersion: "1", coreTrust: "spawned", coreLogPath: "/l/core.log", platform: "mac" }, { status: "ok", apiVersion: 80, schemaVersion: 1, features: null, checks: { db: true, fts: false } });
   assert.equal(rows.find((x) => x.label === "Backend")!.value, "Running");
-  assert.match(rows.find((x) => x.label === "Health checks")!.value, /Failing: fts/);
-  assert.equal(rows.find((x) => x.label === "Log file")!.value, "/l/core.log");
+  assert.match(rows.find((x) => x.label === "Health checks")!.value, /Needs attention/);
+  assert.equal(rows.find((x) => x.label === "Log file"), undefined);
+  assert.equal(rows.find((x) => x.label === "API version"), undefined);
   const none = serverRows(null, null);
   assert.equal(none[0]!.tone, "warning");
   assert.equal(none[0]!.value, "No answer");

@@ -30,7 +30,7 @@ export default function SyncSection(): ReactNode {
     else if (s?.storeKind === "box") setKind("box");
     else if (s?.store && !isSftpStore(s.store)) { const folder = s.store.folder; setForm((f) => ({ ...f, folder })); }
   }, (e) => setError(describeError(e))); }, [client]);
-  if (status === null) return null;
+  if (status === null) return <p className="st-hint">Phone and browser sync is not available here: this core is a team server, or its sync backend is not ready.</p>;
   const configured = status?.storeKind === "mega" || status?.storeKind === "sftp" || status?.storeKind === "box" ? status.storeKind : null;
   /** Saving another kind than the configured one unlinks every device: ask first. */
   const guarded = (fn: () => Promise<void>) => { if (configured && configured !== kind) setPending(() => fn); else void fn(); };
@@ -94,14 +94,13 @@ export default function SyncSection(): ReactNode {
       {status?.store && configured === kind && (
         <div className="st-stack">
           <p className="st-hint">{storeSummary(status)}</p>
-          <p className="st-hint">Desktop signing key fingerprint: <code>{status.signingFingerprint}</code></p>
           <div className="st-actions-inline">
             <Button onClick={() => run(() => testSync(client), working)}>Test connection</Button>
             <label className="st-switch"><input type="checkbox" checked={status.enabled} onChange={(e) => run(() => setSyncEnabled(client, e.target.checked))} /> Sync on</label>
             <Button onClick={() => run(() => publishNow(client), "Published.")} disabled={!status.enabled}>Publish now</Button>
           </div>
           {status.enabled ? <SyncDevices status={status} onStatus={(s) => setStatus(s)} /> : <p className="st-hint">Turn sync on to add a phone or browser.</p>}
-          <p className="st-hint" aria-live="polite">{status.lastError ? `Last error: ${syncErrorText(status.lastError, status.storeKind) ?? status.lastError}` : status.lastPublishAt ? `Last published ${new Date(status.lastPublishAt).toLocaleString()}` : "Not published yet."} · {status.devices.length} device(s)</p>
+          <p className="st-hint" aria-live="polite">{status.lastError ? `Last error: ${syncErrorText(status.lastError, status.storeKind) ?? "Sync failed; it retries by itself."}` : status.lastPublishAt ? `Last published ${new Date(status.lastPublishAt).toLocaleString()}` : "Not published yet."}</p>
         </div>
       )}
       {note && <p className="st-hint" aria-live="polite">{note}</p>}

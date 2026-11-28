@@ -39,7 +39,7 @@ function io(over: Partial<RemoteServerIo> = {}): RemoteServerIo & { saved: Remot
 }
 
 test("the local copy is the required sentence", () => {
-  assert.equal(LOCAL_COPY, "Desktop uses MEGA sync for web/mobile while it is online.");
+  assert.equal(LOCAL_COPY, "Phone and browser sync works while this desktop is off, using your sync storage.");
 });
 
 test("mode switch keeps the typed fields and clears a stale test result", async () => {

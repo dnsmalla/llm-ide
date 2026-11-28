@@ -177,7 +177,6 @@ export default function TeamSection() {
     return (
       <div className="st-stack">
         <TeamAccessNotice teamRole={gate.teamRole} />
-        <p className="st-hint">Project roles are below. Team-wide members and invites stay with the team owner and admins.</p>
         <TeamProjectsSection />
       </div>
     );

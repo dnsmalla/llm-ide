@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { StatusBanner } from "@llmide/ui-kit";
-import { AgentHistoryModel, CLEAR_AGES, CLEAR_CONFIRM_WORD, clearSuccess, formatBytes, healthLines, rowLabel, scopeSentence, whenText, type ClearAge } from "../agent-history-model.ts";
+import { AgentHistoryModel, CLEAR_AGES, CLEAR_CONFIRM_WORD, clearSuccess, formatBytes, healthLines, rowLabel, scopeSentence, storeStateSentence, whenText, type ClearAge } from "../agent-history-model.ts";
 import { LTA_MODES, LTA_TEXT, isLtaMode, ltaRestartText, needsOffConfirm, type LtaMode } from "../misc-model.ts";
+import { describeError } from "../errors.ts";
 import { useEnv, useModel, useRefreshOnFocus, useStore } from "../context.tsx";
 import type { ClearScope } from "../decoders.ts";
 import { Button, ErrorText, Field, NeedsHost, TypedConfirm } from "../ui.tsx";
@@ -14,6 +15,8 @@ export default function AgentHistorySection() {
   useEffect(() => () => m.dispose(), [m]);
   const history = s.report?.groups.find((g) => g.key === "agent_history");
   const range = m.retentionRange;
+  const [text, setText] = useState<string | null>(null);
+  const [textError, setTextError] = useState<string | null>(null);
 
   return (
     <div className="st-stack">
@@ -21,33 +24,30 @@ export default function AgentHistorySection() {
       <h3 className="st-label">Storage</h3>
       <ErrorText text={s.loadError} />
       {s.report ? (
-        <table className="st-table" aria-label="Storage by group">
-          <thead><tr><th scope="col">Group</th><th scope="col">Rows</th><th scope="col">Size</th></tr></thead>
-          <tbody>
-            {s.report.groups.map((g) => (
-              <tr key={g.key}>
-                <th scope="row">
-                  {g.label}
-                  {g.actions.includes("clear") && g.lastCleanedAt ? <div className="st-hint">Last cleaned {whenText(g.lastCleanedAt)}</div> : null}
-                </th>
-                <td>{g.rows.toLocaleString()}</td>
-                <td>{g.bytes === null ? "n/a" : `${g.bytesApprox ? "about " : ""}${formatBytes(g.bytes)}`}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <p className="st-hint">
+          {history
+            ? `${history.rows.toLocaleString()} rows${history.bytes === null ? "" : `, ${history.bytesApprox ? "about " : ""}${formatBytes(history.bytes)}`}.${history.lastCleanedAt ? ` Last cleaned ${whenText(history.lastCleanedAt)}.` : ""}`
+            : "No agent history yet."}
+        </p>
       ) : <p className="st-hint" role="status">Loading storage numbers...</p>}
-      {s.report?.agentStoreState && s.report.agentStoreState !== "ok" ? <StatusBanner severity="warning" message={`The agent history store reports: ${s.report.agentStoreState}.`} /> : null}
+      {s.report?.agentStoreState && s.report.agentStoreState !== "ok" ? <StatusBanner severity="warning" message={storeStateSentence(s.report.agentStoreState)} /> : null}
       {s.report ? healthLines(s.report.agentHistory, s.report.agentStoreHealth).map((l) => (
         <p key={l.text} className={l.warn ? "st-error" : "st-hint"}>{l.text}</p>
       )) : null}
 
       <Field label={`Keep raw history for (days, ${range.min} to ${range.max})`}>
         <div className="st-row">
-          <input className="st-input" type="number" min={range.min} max={range.max} step={1} value={s.retentionDraft} onChange={(e) => m.setRetentionDraft(Math.round(Number(e.target.value) || range.min))} aria-label="Retention in days" />
-          <Button tone="primary" disabled={!m.retentionChanged || s.savingRetention} onClick={() => void m.saveRetention()}>Save</Button>
+          <input className="st-input" type="number" min={range.min} max={range.max} step={1} value={text ?? String(s.retentionDraft)} onChange={(e) => { setText(e.target.value); setTextError(null); }} aria-label="Retention in days" />
+          <Button tone="primary" disabled={(text === null && !m.retentionChanged) || s.savingRetention} onClick={() => {
+            const n = text === null ? s.retentionDraft : Number(text);
+            if (text !== null && (text.trim() === "" || !Number.isInteger(n) || n < range.min || n > range.max)) { setTextError(`Enter a whole number of days from ${range.min} to ${range.max}.`); return; }
+            m.setRetentionDraft(n);
+            setText(null);
+            void m.saveRetention();
+          }}>Save</Button>
         </div>
       </Field>
+      <ErrorText text={textError} />
       {s.retentionMessage ? <p className="st-hint" role="status">{s.retentionMessage}</p> : null}
 
       <div className="st-row">
@@ -106,12 +106,14 @@ function LtaControl() {
   const { host } = useEnv();
   const [selected, setSelected] = useState<LtaMode | null>(null);
   const [pendingOff, setPendingOff] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
-    void host.getLtaMode?.().then((m) => { if (live && isLtaMode(m)) setSelected(m); });
+    void host.getLtaMode?.().then((m) => { if (live && isLtaMode(m)) setSelected(m); }, (e) => { if (live) setLoadError(describeError(e)); });
     return () => { live = false; };
   }, [host]);
   if (!host.getLtaMode || !host.setLtaMode) return <NeedsHost what="The chat archiving mode" />;
+  if (loadError) return <ErrorText text={`Couldn't load the chat archiving mode: ${loadError}`} />;
   if (!selected) return null;
   const launch = host.launchLtaMode?.() ?? selected;
   const choose = (m: LtaMode) => {

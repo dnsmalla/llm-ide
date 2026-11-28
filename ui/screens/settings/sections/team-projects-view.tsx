@@ -257,7 +257,7 @@ export function MyAssignmentsView({
       <p className="st-label">
         Assigned to me <span className="st-badge" aria-label={`${rows.length} assignments`}>{rows.length}</span>
       </p>
-      <p className="st-hint">Plan tasks across every project you belong to. Change an assignee on the project board below.</p>
+      <p className="st-hint">Plan tasks across every project you belong to. Change an assignee in the Plan tasks list below.</p>
       {error ? (
         <div className="st-stack">
           <p className="st-error" role="alert">{error}</p>
@@ -273,10 +273,10 @@ export function MyAssignmentsView({
             <li className="st-team-row" key={row.taskId} role="listitem">
               <div className="st-item-text">
                 <strong>{row.title}</strong>
-                <span className="st-hint">{row.projectName ?? row.projectId} · {row.planTitle}</span>
+                <span className="st-hint">{row.projectName ?? "Unnamed project"} · {row.planTitle}</span>
                 <span className="st-hint">
                   {row.status}{row.due ? ` · due ${row.due}` : ""}{row.milestone ? ` · ${row.milestone}` : ""}
-                  {row.owner ? ` · plan owner: ${row.owner}` : ""}
+                  {row.owner ? ` · from the plan: ${row.owner}` : ""}
                 </span>
               </div>
             </li>
@@ -307,7 +307,7 @@ export function ProjectPlanTasksView({
       {tasks === null ? (
         <p className="st-hint" role="status">Loading plan tasks…</p>
       ) : tasks.length === 0 ? (
-        <p className="st-hint">No plan tasks are tagged with this project yet. A plan with <code>meta.projectId</code> set appears here.</p>
+        <p className="st-hint">No plan tasks yet. Plans made for this project appear here.</p>
       ) : (
         <ul className="st-team-list" aria-label="Plan tasks">
           {tasks.map((row) => {

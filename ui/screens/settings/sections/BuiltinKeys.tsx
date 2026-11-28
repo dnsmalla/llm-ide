@@ -6,6 +6,7 @@ import { call } from "../core-api.ts";
 import { decodeHealth } from "../decoders.ts";
 import { describeError } from "../errors.ts";
 import {
+  BUILTIN_KEYS,
   KeyError,
   clearBuiltinKey,
   keyStateLabel,
@@ -41,9 +42,10 @@ function ClearConfirm({ row, busy, onCancel, onClear }: { row: BuiltinKey; busy:
 }
 
 /** One key row. Presentational: the parent owns the field, the busy flag and the confirmation. */
-export function BuiltinKeyRow({ row, stored, resetKey, field, busy, message, confirming, onSave, onAskClear, onCancelClear, onClear }: {
+export function BuiltinKeyRow({ row, stored, checkFailed = false, resetKey, field, busy, message, confirming, onSave, onAskClear, onCancelClear, onClear }: {
   row: BuiltinKey;
   stored: boolean | null;
+  checkFailed?: boolean;
   resetKey: number;
   field: SecretField;
   busy: boolean;
@@ -58,7 +60,7 @@ export function BuiltinKeyRow({ row, stored, resetKey, field, busy, message, con
     <div className="st-stack" data-builtin-key={row.id}>
       <div className="st-row">
         <strong className="st-grow">{row.label}</strong>
-        <span className="st-status" data-tone={stored ? "ok" : undefined}>{keyStateLabel(stored)}</span>
+        <span className="st-status" data-tone={stored ? "ok" : undefined}>{stored === null && checkFailed ? "Could not check" : keyStateLabel(stored)}</span>
       </div>
       <p className="st-hint">{row.hint}</p>
       <SecretInput
@@ -85,6 +87,7 @@ export function BuiltinKeys() {
   const [names, setNames] = useState<Set<string> | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [apiVersion, setApiVersion] = useState<number | null>(null);
+  const [healthFailed, setHealthFailed] = useState(false);
   const [messages, setMessages] = useState<Record<string, KeyMessage>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
@@ -115,7 +118,7 @@ export function BuiltinKeys() {
   useEffect(() => {
     call(client, "GET", "/health").then(
       (b) => setApiVersion(decodeHealth(b).apiVersion),
-      () => setApiVersion(null),
+      () => { setApiVersion(null); setHealthFailed(true); },
     );
   }, [client]);
 
@@ -171,6 +174,7 @@ export function BuiltinKeys() {
           key={row.id}
           row={row}
           stored={names === null ? null : names.has(row.vaultKey)}
+          checkFailed={loadError !== null}
           resetKey={resets[row.id] ?? 0}
           field={fieldFor(row.id)}
           busy={busyId === row.id}
@@ -182,6 +186,7 @@ export function BuiltinKeys() {
           onClear={() => clear(row)}
         />
       ))}
+      {healthFailed ? <ErrorText text="Could not check the backend version, so some key rows are hidden." /> : apiVersion !== null && visibleBuiltinKeys(apiVersion).length < BUILTIN_KEYS.length ? <p className="st-hint">Jev (decisions) needs a newer backend.</p> : null}
     </div>
   );
 }

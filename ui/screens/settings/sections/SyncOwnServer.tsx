@@ -21,7 +21,7 @@ export default function SyncOwnServer({ status, onSave }: { status: SyncStatus |
   const save = () => onSave({ host: form.host.trim(), port: Number(form.port), username: form.username.trim(), hostFingerprint: form.hostFingerprint.trim(), webHost: form.webHost.trim() });
   return (
     <div className="st-stack">
-      <p className="st-hint">Your own server keeps the encrypted files. The desktop writes them over SFTP, and each phone or browser reaches only its own folder over HTTPS. Set the server up once with <code>deploy/vps/sync-sftp.md</code>.</p>
+      <p className="st-hint">Your own server keeps the encrypted files. The desktop writes them over SFTP, and each phone or browser reaches only its own folder over HTTPS. The server needs a restricted sync user and an HTTPS front end for the encrypted folders, set up once by whoever runs it.</p>
       {input("host", "Server address")}
       {input("port", "SSH port")}
       {input("username", "SFTP user")}
@@ -31,9 +31,7 @@ export default function SyncOwnServer({ status, onSave }: { status: SyncStatus |
       <div className="st-row"><Button onClick={save} disabled={!form.host.trim() || !form.hostFingerprint.trim()}>Save</Button></div>
       {cur && command && (
         <div className="st-stack">
-          <p className="st-hint">This desktop's SSH public key. The private key stays in this computer's encrypted vault.</p>
-          <pre className="st-pre" aria-label="SSH public key">{cur.publicKey}</pre>
-          <p className="st-hint">Install it on the server as root (this replaces any earlier key for the sync user), then press Test connection:</p>
+          <p className="st-hint">Install this desktop's SSH key on the server as root (this replaces any earlier key for the sync user), then press Test connection. The private key stays in this computer's encrypted vault.</p>
           <pre className="st-pre" aria-label="Command that installs the key">{command}</pre>
           <div className="st-row"><Button onClick={() => void host.copyText(command).then(() => setCopied(true), () => setCopied(false))}>{copied ? "Copied" : "Copy command"}</Button></div>
         </div>

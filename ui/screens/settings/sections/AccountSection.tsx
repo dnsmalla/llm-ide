@@ -11,6 +11,7 @@ import { SavedLoginRow } from "./SavedLoginRow.tsx";
 export default function AccountSection() {
   const { client, host, serverMode } = useEnv();
   const [me, setMe] = useState<Me | null>(null);
+  const [unreachable, setUnreachable] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [email, setEmail] = useState("");
   const [confirmOut, setConfirmOut] = useState(false);
@@ -20,7 +21,7 @@ export default function AccountSection() {
   const password = useModel(() => new SecretField());
 
   const load = () => {
-    call(client, "GET", "/auth/me").then((b) => { setMe(decodeMe(b)); setError(null); }, (e) => { setMe(null); setError(e && (e as { status?: number }).status === 401 ? null : describeError(e)); });
+    call(client, "GET", "/auth/me").then((b) => { setMe(decodeMe(b)); setError(null); setUnreachable(false); }, (e) => { const unauth = Boolean(e) && (e as { status?: number }).status === 401; setMe(null); setUnreachable(!unauth); setError(unauth ? null : describeError(e)); });
   };
   useRefreshOnFocus(load);
 
@@ -55,7 +56,7 @@ export default function AccountSection() {
   return (
     <div className="st-stack">
       <ErrorText text={error} />
-      <p><span className="st-label">Account </span>{accountLine(me)}</p>
+      <p><span className="st-label">Account </span>{accountLine(me, unreachable)}</p>
       {me ? (
         <>
           {host.signOut ? <Button tone="danger" onClick={() => setConfirmOut(true)}>Sign out...</Button> : <NeedsHost what="Signing out" />}

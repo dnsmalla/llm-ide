@@ -237,7 +237,7 @@ test("roles: unset Sub-agents/Internal say no tier is saved; Decision says it us
   assert.equal(roleStatusText("subagents", draft), "No tier saved; the built-in default runs.");
   assert.equal(roleStatusText("internal", draft), "No tier saved; the built-in default runs.");
   assert.equal(roleStatusText("loop", draft), null);
-  assert.equal(roleStatusText("decisions", draft), "Decisions use the default model until you choose a Decision model.");
+  assert.equal(roleStatusText("decisions", draft), "Decision uses the default model until you choose a Decision model.");
 });
 
 const STD = { provider: "anthropic", model: "x" };

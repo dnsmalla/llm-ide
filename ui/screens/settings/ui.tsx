@@ -87,5 +87,5 @@ export function VirtualList<T>({ items, rowHeight, height = 360, label, keyOf, r
 
 /** Shown where a host command has not landed yet. */
 export function NeedsHost({ what }: { what: string }) {
-  return <p className="st-hint">{what} needs the desktop host, which is not connected in this build yet.</p>;
+  return <p className="st-hint">{what} is not available in this version of the app.</p>;
 }

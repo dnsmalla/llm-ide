@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import AboutSection from "./AboutSection.tsx";
-import { PartialNote } from "./NoticeSections.tsx";
 import { useEnv } from "../context.tsx";
 import { Button, Switch, ErrorText } from "../ui.tsx";
 import { updateErrorText, updateSummary, type UpdateStatusView } from "../updates-model.ts";
@@ -14,8 +13,8 @@ export default function UpdatesSection() {
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
-    host.getUpdateChecks?.().then((v) => { if (live) setOn(v); }, () => {});
-    host.updateStatus?.().then((s) => { if (live) setStatus(s); }, () => {});
+    host.getUpdateChecks?.().then((v) => { if (live) setOn(v); }, (e) => { if (live) setErr(updateErrorText(e)); });
+    host.updateStatus?.().then((s) => { if (live) setStatus(s); }, (e) => { if (live) setErr(updateErrorText(e)); });
     return () => { live = false; };
   }, [host]);
   const run = async (f: () => Promise<void>) => {
@@ -45,7 +44,6 @@ export default function UpdatesSection() {
         </div>
       ) : null}
       <AboutSection />
-      <PartialNote id="updates" />
     </div>
   );
 }

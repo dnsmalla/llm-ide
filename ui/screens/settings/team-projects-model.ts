@@ -46,7 +46,6 @@ export interface ProjectMember {
   role: TeamRole;
   maxMode: MaxMode;
   usdCapMonth: number;
-  updatedAt: string;
 }
 
 export interface ProjectMemberDraft {
@@ -108,7 +107,6 @@ export function decodeProjectMember(v: unknown): ProjectMember {
     role: v.role,
     maxMode: v.maxMode,
     usdCapMonth: readCap(v.usdCapMonth),
-    updatedAt: readStr(v.updatedAt),
   };
 }
 

@@ -44,8 +44,8 @@ export default function SelfHealSection() {
     try {
       await call(client, method, path);
       await load();
-    } catch {
-      setError("That did not work. Try again.");
+    } catch (e) {
+      setError(`That did not work: ${why(e)}`);
     } finally {
       setBusy(false);
       setArmed(null);
@@ -122,7 +122,11 @@ export default function SelfHealSection() {
     );
   const busyRow = (i: IncidentView) => i.status === "fixing" || i.status === "proposed";
   const proposals = items ? proposalsOf(items) : [];
-  const canFix = !busy && !autoRunning && items !== null && items.some((i) => i.status === "new" && i.environmental === null);
+  const fixable = items !== null && items.some((i) => i.status === "new" && i.environmental === null);
+  const canFix = !busy && !autoRunning && fixable;
+  const noFixReason = items === null || busy || autoRunning ? null
+    : items.some((i) => i.status === "new") ? "Try to fix is off: the new incidents look like environment problems (network, permissions, missing tools), not code."
+    : "Try to fix is off: there are no new incidents.";
 
   return (
     <div className="st-stack">
@@ -133,6 +137,8 @@ export default function SelfHealSection() {
         {confirm("clear", "Clear all", () => void act("DELETE", BASE), "danger", !items || items.length === 0)}
       </div>
       {sh ? null : <p className="st-hint">Try to fix needs the desktop app.</p>}
+      {sh && !fixable && noFixReason ? <p className="st-hint">{noFixReason}</p> : null}
+      {armed === "clear" ? <p className="st-hint">Incidents being fixed or with a proposal are kept.</p> : null}
       {sh ? <SelfHealAutoControls /> : null}
       {step ? <p className="st-hint" role="status">{STEP_TEXT[step]}</p> : null}
       {result ? <p className="st-hint" role="status">{result}</p> : null}

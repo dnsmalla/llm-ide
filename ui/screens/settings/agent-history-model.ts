@@ -58,9 +58,16 @@ export function healthLines(h: AgentHistoryHealth | null, storeHealth: string | 
   if (!h) return storeHealth === "down" ? [{ text: "The agent history store is down. Restart the backend to reopen it.", warn: true }] : [];
   const out: { text: string; warn: boolean }[] = [];
   if (h.rawFromDay) out.push({ text: `Raw rows from ${h.rawFromDay}: ${h.rawRows}. Rolled-up days: ${h.rolledDays}${h.oldestDay ? `, oldest ${h.oldestDay}` : ""}.`, warn: false });
-  if (h.droppedRows > 0) out.push({ text: `${h.droppedRows} rows were dropped by the write queue since the store was created.`, warn: false });
+  if (h.droppedRows > 0) out.push({ text: `${h.droppedRows} history entries could not be saved.`, warn: false });
   if (h.quarantinedAt) out.push({ text: `The store was reset after damage on ${whenText(h.quarantinedAt)}.`, warn: true });
   return out;
+}
+
+/** A sentence for a non-ok agent store state; a word this app does not know is not shown. */
+export function storeStateSentence(state: string): string {
+  if (state === "down") return "The history store is not running. Restart the backend to reopen it.";
+  if (state === "degraded") return "The history store is running with problems.";
+  return "The history store reported a problem.";
 }
 
 export function formatBytes(n: number): string {

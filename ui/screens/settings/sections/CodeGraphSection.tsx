@@ -1,9 +1,8 @@
-// Code Graph auto-update: a host timer regenerates the code+memory graph on project open/switch and every N
+// Code graph auto-update: a host timer regenerates the code+memory graph on project open/switch and every N
 // minutes. File-watch debouncing is still Mac-only; this card says so instead of claiming full parity.
 import { useEffect, useState } from "react";
 import { useEnv } from "../context.tsx";
 import { Button, ErrorText, Field, NeedsHost } from "../ui.tsx";
-import { PartialNote } from "./NoticeSections.tsx";
 
 export default function CodeGraphSection() {
   const { host } = useEnv();
@@ -16,12 +15,12 @@ export default function CodeGraphSection() {
   useEffect(() => {
     if (!host.getGraphAutoUpdate) return;
     let live = true;
-    host.getGraphAutoUpdate().then((v) => { if (live) { setMinutes(v); setDraft(String(v)); } }, () => { if (live) setError("The host could not read the Code Graph setting."); });
+    host.getGraphAutoUpdate().then((v) => { if (live) { setMinutes(v); setDraft(String(v)); } }, () => { if (live) setError("The host could not read the Code graph setting."); });
     return () => { live = false; };
   }, [host]);
 
-  if (!host.getGraphAutoUpdate || !host.setGraphAutoUpdate) return <NeedsHost what="The Code Graph timer, stored on this computer" />;
-  if (minutes === null) return error ? <ErrorText text={error} /> : <p className="st-hint" role="status">Reading the Code Graph setting...</p>;
+  if (!host.getGraphAutoUpdate || !host.setGraphAutoUpdate) return <NeedsHost what="The Code graph timer, stored on this computer" />;
+  if (minutes === null) return error ? <ErrorText text={error} /> : <p className="st-hint" role="status">Reading the Code graph setting...</p>;
 
   const normalize = (raw: string): number => {
     const v = Number(raw);
@@ -38,7 +37,7 @@ export default function CodeGraphSection() {
       setMinutes(await host.setGraphAutoUpdate!(target));
       setSaved(true);
     } catch {
-      setError("The Code Graph setting could not be saved.");
+      setError("The Code graph setting could not be saved.");
     } finally {
       setBusy(false);
     }
@@ -48,17 +47,17 @@ export default function CodeGraphSection() {
     <div className="st-stack">
       <p className="st-hint">The host refreshes the code graph when a project opens or switches, then on this interval while the app runs. 0 turns it off. File edits are not watched yet; use Generate in Graph for an immediate refresh.</p>
       <Field label="Refresh every (minutes)" hint="0 = off, otherwise 5-1440">
-        <input className="st-input" type="text" inputMode="numeric" value={draft} aria-label="Code Graph refresh interval in minutes" onChange={(e) => {
+        <input className="st-input" type="text" inputMode="numeric" value={draft} aria-label="Code graph refresh interval in minutes" onChange={(e) => {
           setDraft(e.target.value.replace(/[^0-9]/g, "").slice(0, 4));
           setSaved(false);
-        }} onBlur={() => { const v = normalize(draft); setDraft(String(v)); setMinutes(v); }} />
+        }} />
       </Field>
       <div className="st-row">
         <Button tone="primary" disabled={busy} onClick={() => void save()}>{busy ? "Saving…" : "Save"}</Button>
+        {draft !== String(minutes) ? <span className="st-hint" role="status">Not saved yet.</span> : null}
         {saved ? <span className="st-ok" role="status">Saved; the running timer uses it from now on.</span> : null}
       </div>
       {error ? <ErrorText text={error} /> : null}
-      <PartialNote id="code-graph" />
     </div>
   );
 }

@@ -1,16 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ALL_GROUPS, ExpandedGroups, NO_SEARCH_TOGGLES, expandedKey, keepMounted, resolveAnchor, settingsMatch, toggleSearchMatch } from "../groups.ts";
-import { NOTICES, PARTIAL_NOTES } from "../notices.ts";
-test("group ids are unique and storage-safe; every non-working group has a notice, every partial one a note", () => {
+test("group ids are unique and storage-safe", () => {
   const ids = ALL_GROUPS.map((g) => g.id);
   assert.equal(new Set(ids).size, ids.length);
   for (const id of ids) assert.match(id, /^[a-z][a-z0-9-]*$/);
-  for (const g of ALL_GROUPS) {
-    if (g.status === "host" || g.status === "mac-only") assert.ok(NOTICES[g.id], `notice for ${g.id}`);
-    if (g.status === "partial") assert.ok(PARTIAL_NOTES[g.id], `partial note for ${g.id}`);
-  }
-  for (const id of Object.keys(NOTICES)) assert.ok(ids.includes(id), `notice for unknown group ${id}`);
 });
 
 test("resolveAnchor: ids, settings:<id>, old anchors; hostile or unknown input is null", () => {

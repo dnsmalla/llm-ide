@@ -2,7 +2,6 @@
 // The host updater's status (desktop/src-tauri/src/updater.rs UpdateStatus), decoded defensively, and its one-line text.
 export interface UpdateStatusView {
   configured: boolean;
-  reason: string | null;
   installKind: "self" | "package";
   available: { version: string; notes: string } | null;
   lastCheckedMs: number | null;
@@ -19,7 +18,6 @@ export function decodeUpdateStatus(raw: unknown): UpdateStatusView | null {
   const version = a ? str(a.version, 40) : null;
   return {
     configured: r.configured,
-    reason: str(r.reason, 40),
     installKind: r.installKind === "package" ? "package" : "self",
     available: version ? { version, notes: str(a!.notes, 2000) ?? "" } : null,
     lastCheckedMs: typeof r.lastCheckedMs === "number" && Number.isFinite(r.lastCheckedMs) ? r.lastCheckedMs : null,

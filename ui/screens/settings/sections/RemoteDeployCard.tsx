@@ -5,7 +5,7 @@ import { useState, type ReactNode } from "react";
 import { useEnv, useModel, useStore } from "../context.tsx";
 import { Button, ErrorText } from "../ui.tsx";
 import type { RemoteServerConfig } from "../host.ts";
-import { canDeploy, deployReady, RemoteDeployModel, type DeployIo } from "../remote-deploy-model.ts";
+import { canDeploy, deployReady, describeDeployCode, RemoteDeployModel, type DeployIo } from "../remote-deploy-model.ts";
 import { AgentSdkModel, busyNote } from "../app-model.ts";
 
 export default function RemoteDeployCard({ config }: { config: RemoteServerConfig }): ReactNode {
@@ -23,6 +23,7 @@ export default function RemoteDeployCard({ config }: { config: RemoteServerConfi
   const [updateConfirm, setUpdateConfirm] = useState("");
   const [ops, setOps] = useState<{ busy: string | null; note: string | null; error: string | null; logs: string; diag: string }>({ busy: null, note: null, error: null, logs: "", diag: "" });
   const [forceBusy, setForceBusy] = useState(false);
+  const [uninstallConfirm, setUninstallConfirm] = useState("");
   const sdk = useModel(() => new AgentSdkModel(client));
   // R-034 #17: update/rollback restart the only core process; refuse while a turn or Loop is live
   // unless the operator explicitly forces it. The busy counts come from GET /kb/agent-sdk.
@@ -45,10 +46,8 @@ export default function RemoteDeployCard({ config }: { config: RemoteServerConfi
       else if (what === "logs") { if (!host.remoteLogs) throw new Error("Logs need the desktop host."); setOps({ busy: null, note: null, error: null, logs: await host.remoteLogs(target, 200), diag: ops.diag }); return; }
       else {
         if (!host.remoteUninstall) throw new Error("Uninstall needs the desktop host.");
-        const typed = globalThis.prompt?.(`Type ${config.host} to uninstall the hub (data is kept).`) ?? null;
-        if (typed === null) { setOps({ busy: null, note: null, error: null, logs: ops.logs, diag: ops.diag }); return; }
-        if (typed !== config.host) throw new Error("The hostname did not match; nothing was removed.");
-        await host.remoteUninstall(target, typed, purge);
+        if (uninstallConfirm !== config.host) throw new Error("The hostname did not match; nothing was removed.");
+        await host.remoteUninstall(target, uninstallConfirm, purge);
       }
       setOps({ busy: null, note: what === "update" ? `Updated to ${version}.` : what === "backup" ? "Backup started." : "Hub removed; data kept.", error: null, logs: ops.logs, diag: ops.diag });
     } catch (e) { setOps({ busy: null, note: null, error: e instanceof Error ? e.message : "The operation failed.", logs: ops.logs, diag: ops.diag }); }
@@ -59,7 +58,7 @@ export default function RemoteDeployCard({ config }: { config: RemoteServerConfi
   return (
     <div className="st-note" role="group" aria-label="Deploy the hub">
       <span className="st-label">Deploy the hub</span>
-      <p className="st-hint">The deploy creates a service user, installs the pinned Linux core and a systemd unit, writes the secret env file over stdin, and starts nginx/TLS. It affects the server; nothing is written until you confirm.</p>
+      <p className="st-hint">The deploy adds a dedicated service user and installs the hub as a background service on the server, generates its secrets, and serves it over HTTPS through nginx. An existing hub is backed up first. Nothing changes until you confirm.</p>
       <label className="st-field">
         <span className="st-label">Hub domain</span>
         <input className="st-input" value={s.domain} onChange={(e) => m.setDomain(e.currentTarget.value)} placeholder="hub.example.com" spellCheck={false} />
@@ -76,8 +75,8 @@ export default function RemoteDeployCard({ config }: { config: RemoteServerConfi
       {s.bootstrap && !s.bootstrap.installed ? <p className="st-hint" role="alert">{s.bootstrap.command}</p> : null}
       {s.plan ? (
         <div className="st-stack">
-          <p className="st-hint">Plan {s.plan.version} on {s.plan.arch}. {s.plan.blockers.length ? `Blockers: ${s.plan.blockers.join(", ")}.` : "No blockers."}</p>
-          {s.plan.warnings.length ? <p className="st-hint">Warnings: {s.plan.warnings.join(", ")}.</p> : null}
+          <p className="st-hint">{s.plan.blockers.length ? `Cannot deploy yet: ${s.plan.blockers.map(describeDeployCode).join("; ")}.` : "Nothing blocks this deploy."}</p>
+          {s.plan.warnings.length ? <p className="st-hint">Note: {s.plan.warnings.map(describeDeployCode).join("; ")}.</p> : null}
           <ol className="st-hint">{s.plan.stages.map((st) => <li key={st.id}>{st.title} — {st.detail}</li>)}</ol>
           <label className="st-field">
             <span className="st-label">Type {s.plan.confirmation} to confirm</span>
@@ -93,7 +92,7 @@ export default function RemoteDeployCard({ config }: { config: RemoteServerConfi
         <div className="st-note" role="status">
           <p>{s.report.failedStage
             ? `Deploy failed at ${s.report.failedStage}; ${s.report.rolledBack ? "the previous release was restored." : "nothing was restored (first install)."}`
-            : `Hub is live at ${s.report.url} (API ${s.report.apiVersion}).`}</p>
+            : `Hub is live at ${s.report.url}.`}</p>
           {s.report.ownerWindowOpen && s.report.setupUrl ? (
             <>
               <p className="st-hint">Create the owner in this one-time window:</p>
@@ -122,7 +121,10 @@ export default function RemoteDeployCard({ config }: { config: RemoteServerConfi
           <Button disabled={ops.busy !== null} onClick={() => void run("backup")}>{ops.busy === "backup" ? "Backing up…" : "Backup now"}</Button>
           <Button disabled={ops.busy !== null} onClick={() => void run("logs")}>{ops.busy === "logs" ? "Reading…" : "Show logs"}</Button>
           <Button disabled={ops.busy !== null} onClick={() => void run("diag")}>{ops.busy === "diag" ? "Checking…" : "Diagnostics"}</Button>
-          <Button tone="danger" disabled={ops.busy !== null} onClick={() => void run("uninstall")}>{ops.busy === "uninstall" ? "Removing…" : "Uninstall…"}</Button>
+        </div>
+        <div className="st-row">
+          <input className="st-input" value={uninstallConfirm} onChange={(e) => setUninstallConfirm(e.currentTarget.value)} placeholder={`Type ${config.host} to uninstall (data is kept)`} />
+          <Button tone="danger" disabled={ops.busy !== null || uninstallConfirm !== config.host} onClick={() => void run("uninstall")}>{ops.busy === "uninstall" ? "Removing…" : "Uninstall"}</Button>
         </div>
         {ops.note ? <p className="st-ok" role="status">{ops.note}</p> : null}
         <ErrorText text={ops.error} />

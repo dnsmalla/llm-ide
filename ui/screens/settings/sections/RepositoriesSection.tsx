@@ -33,7 +33,10 @@ import {
 } from "../repo-config.ts";
 import { REPOS_TEXT, sourcesError } from "../sources-model.ts";
 import { Button, ErrorText } from "../ui.tsx";
-import { PartialNote } from "./NoticeSections.tsx";
+
+// "Pull / Re-sync" is hidden: nothing reads the "sync" operation yet. Stored configs still decode it.
+const CHECK_URL_HINT = "Enter a valid GitLab instance URL first";
+const VISIBLE_OP_GROUPS = REPO_OP_GROUPS.map((g) => ({ ...g, ops: g.ops.filter((o) => o.id !== "sync") })).filter((g) => g.ops.length > 0);
 
 /**
  * The Mac's Repositories settings card: GitLab / GitHub tabs, a write-only access token per provider, the
@@ -50,6 +53,8 @@ export default function RepositoriesSection() {
   const [cfg, setCfg] = useState<RepoConfig>(() => readRepoConfig());
   const [tab, setTab] = useState<RepoProvider>("gitlab");
   const [secrets, setSecrets] = useState<Set<string> | null>(null);
+  // A failed token-name read is not "no token": say so instead of showing an empty state.
+  const [secretsError, setSecretsError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
@@ -68,6 +73,7 @@ export default function RepositoriesSection() {
 
   // The project's own code/ path (Settings → Paths); saved repos default their clone destination here.
   const [codeDir, setCodeDir] = useState<string | null>(null);
+  const [projectOpen, setProjectOpen] = useState(false);
 
   const edit = (fn: (c: RepoConfig) => RepoConfig) => {
     setCfg((prev) => {
@@ -82,15 +88,14 @@ export default function RepositoriesSection() {
       (b) => {
         try {
           setSecrets(new Set(decodeSecretNames(b)));
+          setSecretsError(null);
           setError(null);
         } catch (e) {
-          setSecrets(new Set());
-          setError(sourcesError(e));
+          setSecretsError(`Could not read saved tokens: ${sourcesError(e)}`);
         }
       },
       (e) => {
-        setSecrets(new Set());
-        setError(sourcesError(e));
+        setSecretsError(`Could not read saved tokens: ${sourcesError(e)}`);
       },
     );
   }, [client]);
@@ -98,8 +103,8 @@ export default function RepositoriesSection() {
 
   useEffect(() => {
     host.projectPaths?.().then(
-      (p) => setCodeDir(codeDirOf(p)),
-      () => setCodeDir(null),
+      (p) => { setCodeDir(codeDirOf(p)); setProjectOpen(true); },
+      () => { setCodeDir(null); setProjectOpen(false); },
     );
   }, [host]);
 
@@ -192,6 +197,14 @@ export default function RepositoriesSection() {
 
   const ssh = inSshMode();
   const cloneDestination = (r: SavedRepo): string | null => cloneDestinationOf(r, codeDir, ssh);
+  const noCodeReason = projectOpen
+    ? "This project has no code/ folder; create it in Settings → Paths."
+    : "Open a project to use its code/ folder as the clone destination.";
+  // Shown per repository only when it differs from the group-level destination.
+  const elsewhere = (r: SavedRepo): string | null => {
+    const d = cloneDestination(r);
+    return d !== null && codeDir !== null && !d.startsWith(`${codeDir}/`) ? d : null;
+  };
   const addRepo = () => edit((c) => addSavedRepo(c, provider.id));
 
   /** Import a repository's open issues into the core cache, so Issues and Gantt show them with no extra step. */
@@ -222,7 +235,7 @@ export default function RepositoriesSection() {
     if (!host.cloneRepository) return false;
     const dest = cloneDestination(r);
     if (!dest) {
-      setError("Save a repository URL first.");
+      setError(codeDir ? "Save a repository URL first." : noCodeReason);
       return false;
     }
     setCloning(r.id);
@@ -234,11 +247,12 @@ export default function RepositoriesSection() {
       const result = await host.cloneRepository({ provider: provider.id, url: r.url, token: token.trim() || undefined, grant: grant ?? undefined });
       edit((c) => applyCloneResult(c, provider.id, r.id, result.path, ssh));
       // Register the clone with the core so issues/graph may read it; Library → Sources owns this allow-list.
-      await call(client, "POST", "/auth/me/repos", { path: result.path }).catch(() => undefined);
+      let registered = true;
+      await call(client, "POST", "/auth/me/repos", { path: result.path }).catch(() => { registered = false; });
       setCloneFor(null);
       setCloneToken("");
       shellBus.publish({ type: "project-changed" });
-      setCloneNotice(`Cloned ${result.name} into code/. Open Library or Explorer to browse it.`);
+      setCloneNotice(`Cloned ${result.name} into code/. Open Library or Explorer to browse it.${registered ? "" : " Issues and the graph may not see it until you add it under Library → Sources."}`);
       // Make the same repository visible in Issues/Gantt: import its open issues into the core cache.
       await importIssuesFor(r, true);
       return true;
@@ -347,13 +361,15 @@ export default function RepositoriesSection() {
               <Button onClick={() => setVisible((v) => !v)}>{visible ? "Hide" : "Show"}</Button>
             ) : null}
             <Button tone="primary" disabled={busy || draft.trim() === ""} onClick={() => void saveToken()}>{busy ? "Saving…" : "Save token"}</Button>
-            {connected ? <Button disabled={busy || checking || !checkSupported} label={checkSupported ? "Check token" : "Enter a valid GitLab instance URL first"} onClick={() => void checkToken()}>{checking ? "Checking…" : "Check token"}</Button> : null}
+            {connected ? <Button disabled={busy || checking || !checkSupported} label={checkSupported ? "Check token" : CHECK_URL_HINT} onClick={() => void checkToken()}>{checking ? "Checking…" : "Check token"}</Button> : null}
             {connected ? <Button tone="danger" disabled={busy || checking} onClick={() => void clearToken()}>Clear token</Button> : null}
           </div>
+          {connected && !checkSupported ? <span className="st-hint">{CHECK_URL_HINT}</span> : null}
           <span className="st-hint">
             Stored write-only in the core vault; the saved value is never shown again. {REPOS_TEXT.saveOnly}
           </span>
         </label>
+        {secretsError ? <p className="st-error" role="alert">{secretsError}</p> : null}
         {connected ? <p className="st-ok" role="status">Connected · {provider.id === "gitlab" ? hostOf(cfg.gitlabBaseUrl) || "custom instance" : "github.com"}</p> : null}
         {status ? <p className="st-ok" role="status">{status}</p> : null}
         {cloneNotice ? <p className="st-ok" role="status">{cloneNotice} <Button onClick={() => shellBus.publish({ type: "goto-section", section: "library" })}>Open Library</Button></p> : null}
@@ -361,7 +377,7 @@ export default function RepositoriesSection() {
         <div className="st-stack">
           <span className="st-label">Automation &amp; actions</span>
           <p className="st-hint">Unchecked operations are skipped automatically and disabled in the UI.</p>
-          {REPO_OP_GROUPS.map((g) => (
+          {VISIBLE_OP_GROUPS.map((g) => (
             <fieldset key={g.title} className="st-op-group">
               <legend className="st-label">{g.title}</legend>
               {g.ops.map((op) => (
@@ -386,7 +402,7 @@ export default function RepositoriesSection() {
           <p className="st-hint">
             {codeDir
               ? <>Clone destination: <code>{codeDir}/&lt;repo&gt;</code> — the <code>code/</code> path from Settings → Paths.</>
-              : "Open a project to use its code/ folder as the clone destination."}
+              : noCodeReason}
           </p>
           {saved.length === 0 ? (
             <p className="st-hint">No repositories added yet.{connected ? "" : ` Add a ${provider.label} token first.`}</p>
@@ -425,14 +441,10 @@ export default function RepositoriesSection() {
                     <div className="st-field">
                       <span className="st-label">Local clone</span>
                       <span className="st-pre">{r.clonePath.trim() || "Not cloned"}</span>
-                      {codeDir && cloneDestination(r) ? <span className="st-hint">Clone destination: <code>{cloneDestination(r)}</code></span> : null}
                     </div>
                   )}
-                  {ssh && codeDir && cloneDestination(r) ? (
-                    <div className="st-field">
-                      <span className="st-hint">Clone destination: <code>{cloneDestination(r)}</code></span>
-                    </div>
-                  ) : null}
+                  {elsewhere(r) ? <span className="st-hint">Clone destination: <code>{elsewhere(r)}</code></span> : null}
+                  {host.cloneRepository && !codeDir ? <p className="st-hint">{noCodeReason}</p> : null}
                   {host.cloneRepository && codeDir && cloneDestination(r) ? (
                     cloneFor === r.id ? (
                       <div className="st-row">
@@ -466,7 +478,6 @@ export default function RepositoriesSection() {
       </div>
 
       <ErrorText text={error} />
-      <PartialNote id="repositories" />
     </div>
   );
 }

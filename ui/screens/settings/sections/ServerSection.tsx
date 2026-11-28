@@ -8,7 +8,6 @@ import { parseBackendUrl } from "../project-model.ts";
 import { serverRows } from "../notices.ts";
 import { useEnv, useRefreshOnFocus } from "../context.tsx";
 import { Button, ErrorText } from "../ui.tsx";
-import { PartialNote } from "./NoticeSections.tsx";
 import RemoteServerCard from "./RemoteServerCard.tsx";
 import SshServerCard from "./SshServerCard.tsx";
 import type { ServerMode } from "../host.ts";
@@ -200,8 +199,6 @@ export default function ServerSection() {
           <ErrorText text={logError} />
         </div>
       ) : null}
-
-      <PartialNote id="server" />
     </div>
   );
 }
@@ -219,11 +216,11 @@ function BackendForm({ host, onSaved }: { host: SettingsHost; onSaved: () => voi
     host.getBackendConfig?.().then((c) => {
       setCfg(c);
       setUrl(c.port > 0 ? `http://127.0.0.1:${c.port}` : "http://127.0.0.1:3457");
-    }, () => setCfg(null));
+    }, (e) => { setCfg(null); setError(componentError(e)); });
   }, [host]);
   useEffect(load, [load]);
 
-  if (!cfg) return <p className="st-hint" role="status">Reading the backend settings...</p>;
+  if (!cfg) return error ? <ErrorText text={error} /> : <p className="st-hint" role="status">Reading the backend settings...</p>;
 
   const parsePort = (): number | string => {
     if (!cfg.source) return 0;
@@ -238,7 +235,7 @@ function BackendForm({ host, onSaved }: { host: SettingsHost; onSaved: () => voi
     try {
       const next = await host.setBackendConfig!({ source: cfg.source, port, autoStart: cfg.autoStart });
       setCfg(next);
-      setNotice("Backend settings saved. They apply on the next app start.");
+      setNotice("Backend settings saved. The launch toggle applies on the next app start; changed paths and port apply on Kill & Restart.");
       onSaved();
     } catch (e) {
       setError(componentError(e));
@@ -258,7 +255,7 @@ function BackendForm({ host, onSaved }: { host: SettingsHost; onSaved: () => voi
           <label className="st-field">
             <span className="st-label">Node binary</span>
             <div className="st-row">
-              <input className="st-input st-grow" value={cfg.node} placeholder="Auto-detect (/opt/homebrew/bin/node)" spellCheck={false} readOnly />
+              <input className="st-input st-grow" value={cfg.node} placeholder="Auto-detect" spellCheck={false} readOnly />
               {host.pickNode ? <Button onClick={() => void host.pickNode!().then((p) => p && load())}>Browse…</Button> : null}
             </div>
           </label>
@@ -272,7 +269,7 @@ function BackendForm({ host, onSaved }: { host: SettingsHost; onSaved: () => voi
           <label className="st-field">
             <span className="st-label">Server URL</span>
             <input className="st-input" value={url} spellCheck={false} onChange={(e) => setUrl(e.target.value)} placeholder="http://127.0.0.1:3457" />
-            <span className="st-hint">Loopback only. The source backend listens on this port; the bundled core uses 3456-3459.</span>
+            <span className="st-hint">Loopback only. The source backend listens on this port.</span>
           </label>
         </>
       ) : null}

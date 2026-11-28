@@ -17,7 +17,7 @@ import type { RemoteServerConfig, RemoteSshResult, ServerMode } from "./host.ts"
 import { Store } from "./store.ts";
 import { isRecord } from "../../kit/src/decode.ts";
 
-export const LOCAL_COPY = "Desktop uses MEGA sync for web/mobile while it is online.";
+export const LOCAL_COPY = "Phone and browser sync works while this desktop is off, using your sync storage.";
 
 export const REMOTE_TEXT = {
   hint: "Use a hub that is already running. Enter its https URL and your hub email/password; the desktop stores a refresh token in the OS keychain and talks to the hub after a restart. No SSH or deploy step is needed.",

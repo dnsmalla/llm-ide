@@ -22,7 +22,7 @@ export const DEFAULT_INVITE_TTL_HOURS = 24;
 
 /** The one warning every token panel shows, verbatim (the core keeps only the token's SHA-256). */
 export const TOKEN_ONCE_WARNING =
-  "Copy this token now. It is shown once and cannot be shown again: the hub stores only its hash.";
+  "Copy this token now. It is shown once and cannot be shown again: the server stores only a hash of it.";
 
 export interface TeamMember {
   userId: string;
@@ -33,7 +33,6 @@ export interface TeamMember {
   teamRole: TeamRole;
   maxMode: MaxMode;
   usdCapMonth: number;
-  updatedAt: string;
 }
 
 export interface TeamInvite {
@@ -133,7 +132,6 @@ export function decodeMember(v: unknown): TeamMember {
     teamRole: v.teamRole,
     maxMode: v.maxMode,
     usdCapMonth: readCap(v.usdCapMonth),
-    updatedAt: readStr(v.updatedAt),
   };
 }
 
