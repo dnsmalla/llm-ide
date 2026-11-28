@@ -10,7 +10,9 @@ import { core } from "../shell/runtime";
 import { projectStore } from "../shell/project-store";
 import { readHome } from "../shell/landing";
 import { useActiveProject } from "../shell/use-shell";
-import { registerNewProject } from "./model";
+import { registerNewProject, rememberClonedRepo, repoProjectName } from "./model";
+import { readRepoConfig, repoKeyOf, writeRepoConfig } from "../settings/repo-config";
+import { safeText } from "../shell/safe-text";
 import { WelcomeScreen, type WelcomeActions } from "./WelcomeScreen";
 import type { WelcomeSsh } from "./SshWelcome.tsx";
 import { invokeHost, switchToSshMode } from "../shell/host";
@@ -56,6 +58,26 @@ export default function WelcomeSection({ mode, onOpenServerFolder }: SectionProp
   const actions = useMemo<WelcomeActions>(
     () => ({
       createProject: (name) => projectStore.createProject(name, (project) => registerNewProject(project, { core })),
+      createFromRepo: async ({ provider, url, token }) => {
+        const named = repoProjectName(url);
+        if (!named.ok) throw new Error(named.error);
+        // The project is made first (folder dialog); a failed clone leaves it open with the reason in the project notice.
+        return projectStore.createProject(named.name, async (project) => {
+          const warnings = await registerNewProject(project, { core });
+          try {
+            const raw = await invokeHost<{ path?: unknown }>("repo_clone", { provider, url, token: token || undefined });
+            if (typeof raw?.path !== "string") throw new Error("the host returned no cloned path");
+            writeRepoConfig(rememberClonedRepo(readRepoConfig(), provider, url, raw.path));
+            // As Settings → Repositories does: register the clone with the core, then import its open issues (best effort).
+            await core.request("/auth/me/repos", { method: "POST", body: { path: raw.path } }).catch(() => undefined);
+            const slug = repoKeyOf(provider, url);
+            if (slug) await core.request("/kb/connect-github-issues", { method: "POST", body: { provider, repo: slug, state: "open" } }).catch(() => undefined);
+          } catch (e) {
+            warnings.push(`The repository was not cloned (${safeText(e instanceof Error ? e.message : String(e), 200)}). Clone it from Settings → Repositories.`);
+          }
+          return warnings;
+        });
+      },
       openFolder: () => projectStore.openFolder(),
       openRecent: (i) => projectStore.openRecent(i),
       forgetRecent: (e) => projectStore.forgetRecent(e),

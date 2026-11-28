@@ -3,6 +3,7 @@
 import { projectIdFor } from "../docgen/docs-api";
 import { safeText } from "../shell/safe-text";
 import type { ProjectInfo } from "../shell/host";
+import { addSavedRepo, cloneFolderName, repoKeyOf, setActiveRepo, updateSavedRepo, validateRepoUrl, type RepoConfig, type RepoProvider } from "../settings/repo-config";
 
 export const NAME_MAX = 80;
 /** Language written into a new project's files (the Mac seeds it from the user's preference; the desktop has none yet). */
@@ -23,6 +24,29 @@ export function validateProjectName(raw: string): NameCheck {
   if (BAD_CHARS.test(name)) return { ok: false, error: "The name cannot contain / \\ : * ? \" < > | or control characters." };
   if (RESERVED.has(name.split(".")[0]!.toLowerCase())) return { ok: false, error: "That name is reserved by the operating system." };
   return { ok: true, name };
+}
+
+/** The project a repository starts: named after its last path segment (`owner/repo` → `repo`), checked like a typed name. */
+export function repoProjectName(url: string): NameCheck {
+  const bad = validateRepoUrl(url);
+  if (bad) return { ok: false, error: bad };
+  const folder = cloneFolderName({ url, displayName: "" });
+  return folder ? validateProjectName(folder.replace(/\.git$/i, "")) : { ok: false, error: "Use https://host/owner/repo or owner/repo." };
+}
+
+/** Records a repository cloned at the start as the provider's active saved repository (an existing row for the same URL is reused). */
+export function rememberClonedRepo(c: RepoConfig, provider: RepoProvider, url: string, clonePath: string): RepoConfig {
+  const key = repoKeyOf(provider, url);
+  let next = c;
+  let row = next.saved[provider].find((r) => key !== null && repoKeyOf(provider, r.url) === key);
+  if (!row) {
+    next = addSavedRepo(next, provider);
+    row = next.saved[provider].at(-1);
+    // The list is full (addSavedRepo refused): the clone still worked, it is just not listed.
+    if (!row || next === c) return c;
+  }
+  next = updateSavedRepo(next, provider, row.id, { url: url.trim(), clonePath });
+  return setActiveRepo(next, provider, row.id);
 }
 
 export interface RegisterDeps {

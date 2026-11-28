@@ -3,7 +3,8 @@ import { FolderIcon, ChatIcon } from "@llmide/ui-kit";
 import type { ProjectInfo, RecentEntry, RecentList } from "../shell/host";
 import { safeText } from "../shell/safe-text";
 import { openedAgo } from "../shell/relative-time";
-import { NAME_MAX, PROJECT_EXPLAINER, validateProjectName } from "./model";
+import { NAME_MAX, PROJECT_EXPLAINER, repoProjectName, validateProjectName } from "./model";
+import type { RepoProvider } from "../settings/repo-config";
 import { GuideDialog } from "./HelpGuide";
 import { SshWelcome, type WelcomeSsh } from "./SshWelcome.tsx";
 
@@ -19,6 +20,11 @@ export interface WelcomeActions {
   closeProject(): Promise<unknown>;
   /** Switch to the project home after a project was opened or created. */
   goHome(): void;
+  /**
+   * Starts a project from a GitHub/GitLab repository: the folder dialog, then the clone into its code/ folder. Null when
+   * the dialog was cancelled. Absent where it cannot run (the step is then not offered).
+   */
+  createFromRepo?(req: { provider: RepoProvider; url: string; token: string }): Promise<ProjectInfo | null>;
 }
 
 export interface WelcomeProps {
@@ -68,7 +74,13 @@ function RecentRow({ entry, busy, onOpen, onForget }: { entry: RecentEntry; busy
 export function WelcomeScreen({ project, recent, error, actions, focusNew = 0, guideOpen = false, guideSignal = 0, ssh, serverHome }: WelcomeProps) {
   const [name, setName] = useState("");
   const [nameError, setNameError] = useState<string | null>(null);
-  const [busy, setBusy] = useState<"create" | "open" | null>(null);
+  const [busy, setBusy] = useState<"create" | "open" | "repo" | null>(null);
+  // No project open: the first step is a GitHub/GitLab repository; "Other ways to start" shows the local options.
+  const [otherWays, setOtherWays] = useState(false);
+  const [provider, setProvider] = useState<RepoProvider>("github");
+  const [repoUrl, setRepoUrl] = useState("");
+  const [repoToken, setRepoToken] = useState("");
+  const [repoError, setRepoError] = useState<string | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
   const [guide, setGuide] = useState(guideOpen);
   const [resetDismissed, setResetDismissed] = useState(false);
@@ -76,13 +88,13 @@ export function WelcomeScreen({ project, recent, error, actions, focusNew = 0, g
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
   useEffect(() => {
-    if (focusNew > 0) nameInput.current?.focus();
+    if (focusNew > 0) { setOtherWays(true); nameInput.current?.focus(); }
   }, [focusNew]);
   useEffect(() => {
     if (guideSignal > 0) setGuide(true);
   }, [guideSignal]);
 
-  const run = async (kind: "create" | "open", fn: () => Promise<boolean>) => {
+  const run = async (kind: "create" | "open" | "repo", fn: () => Promise<boolean>) => {
     setBusy(kind);
     setLocalError(null);
     try {
@@ -106,6 +118,20 @@ export function WelcomeScreen({ project, recent, error, actions, focusNew = 0, g
     void run("create", async () => (await actions.createProject(check.name)) !== null);
   };
 
+  const onCreateFromRepo = (e: FormEvent) => {
+    e.preventDefault();
+    const check = repoProjectName(repoUrl);
+    if (!check.ok) { setRepoError(check.error); return; }
+    setRepoError(null);
+    const from = actions.createFromRepo;
+    if (!from) return;
+    void run("repo", async () => {
+      const created = await from({ provider, url: repoUrl.trim(), token: repoToken.trim() });
+      if (created) setRepoToken("");
+      return created !== null;
+    });
+  };
+
   // Hooks are all above this point: the server page replaces the local content without changing the hook order.
   if (serverHome !== undefined) {
     return (
@@ -117,6 +143,26 @@ export function WelcomeScreen({ project, recent, error, actions, focusNew = 0, g
 
   const shownError = localError ?? (error ? safeText(error, 240) : null);
   const disabled = busy !== null;
+  const recentsList = (
+      <section className="wc-recents" aria-labelledby="wc-recent-title">
+        <div className="wc-recents-head">
+          <h2 id="wc-recent-title" className="wc-eyebrow">Recent projects</h2>
+          <span className="wc-muted">{recent.entries.length}</span>
+        </div>
+        {recent.entries.length === 0 ? (
+          <p className="wc-text wc-muted">No recent projects yet.</p>
+        ) : (
+          <ul className="wc-recent-list">
+            {recent.entries.map((e) => (
+              <RecentRow key={`${e.storedIndex}:${e.root}`} entry={e} busy={disabled}
+                onOpen={() => e.openIndex !== null && void run("open", async () => (await actions.openRecent(e.openIndex!)) !== false)}
+                onForget={() => void actions.forgetRecent(e).catch((err: unknown) => setLocalError(safeText(err instanceof Error ? err.message : String(err), 240)))} />
+            ))}
+          </ul>
+        )}
+      </section>
+  );
+  const repoFirst = !project && !otherWays && actions.createFromRepo !== undefined;
   return (
     <div className="wc" data-testid="welcome">
       <div className="wc-inner">
@@ -154,6 +200,34 @@ export function WelcomeScreen({ project, recent, error, actions, focusNew = 0, g
           </section>
         )}
 
+        {repoFirst ? (
+          <form className="wc-card wc-card-create wc-card-repo" onSubmit={onCreateFromRepo} aria-labelledby="wc-repo-title" aria-busy={busy === "repo"} noValidate>
+            <span className="wc-card-kicker">Start from a repository</span>
+            <h2 id="wc-repo-title" className="wc-h2">Add a project from GitHub or GitLab</h2>
+            <p className="wc-text wc-muted">Choose where the project should live. LLM-IDE creates the folder, clones the repository into its code/ folder and opens it.</p>
+            <div className="wc-provider" role="radiogroup" aria-label="Provider">
+              {(["github", "gitlab"] as const).map((p) => (
+                <label key={p} className="wc-provider-option">
+                  <input type="radio" name="repoProvider" value={p} checked={provider === p} disabled={disabled} onChange={() => setProvider(p)} />
+                  {p === "github" ? "GitHub" : "GitLab"}
+                </label>
+              ))}
+            </div>
+            <label className="sh-field">
+              <span>Repository</span>
+              <input name="repoUrl" type="text" value={repoUrl} maxLength={500} autoComplete="off" spellCheck={false} disabled={disabled}
+                aria-invalid={repoError ? true : undefined} aria-describedby={repoError ? "wc-repo-error" : undefined}
+                onChange={(e) => { setRepoUrl(e.target.value); if (repoError) setRepoError(null); }} placeholder={provider === "github" ? "owner/repo or https://github.com/owner/repo" : "group/project or https://gitlab.com/group/project"} />
+            </label>
+            <label className="sh-field">
+              <span>Access token (private repositories only)</span>
+              <input name="repoToken" type="password" value={repoToken} autoComplete="off" spellCheck={false} disabled={disabled} onChange={(e) => setRepoToken(e.target.value)} />
+            </label>
+            <p className="wc-open-hint">The token is used for this clone only. To keep it, save it in Settings → Repositories.</p>
+            {repoError && <div id="wc-repo-error" role="alert" className="sh-form-error">{repoError}</div>}
+            <button type="submit" className="sh-button sh-button-primary" disabled={disabled}>{busy === "repo" ? "Cloning…" : "Choose location and clone…"}</button>
+          </form>
+        ) : <>
         <div className="wc-cards wc-cards-three">
           <form className="wc-card wc-card-create" onSubmit={onCreate} aria-labelledby="wc-new-title" aria-busy={busy === "create"} noValidate>
             <span className="wc-card-kicker">Start fresh</span>
@@ -186,25 +260,19 @@ export function WelcomeScreen({ project, recent, error, actions, focusNew = 0, g
           <strong>What counts as a project folder?</strong>
           <p className="wc-text wc-muted">{PROJECT_EXPLAINER}</p>
         </aside>
+        </>}
 
-        <section className="wc-recents" aria-labelledby="wc-recent-title">
-          <div className="wc-recents-head">
-            <h2 id="wc-recent-title" className="wc-eyebrow">Recent projects</h2>
-            <span className="wc-muted">{recent.entries.length}</span>
-          </div>
-          {recent.entries.length === 0 ? (
-            <p className="wc-text wc-muted">No recent projects yet.</p>
-          ) : (
-            <ul className="wc-recent-list">
-              {recent.entries.map((e) => (
-                <RecentRow key={`${e.storedIndex}:${e.root}`} entry={e} busy={disabled}
-                  onOpen={() => e.openIndex !== null && void run("open", async () => (await actions.openRecent(e.openIndex!)) !== false)}
-                  onForget={() => void actions.forgetRecent(e).catch((err: unknown) => setLocalError(safeText(err instanceof Error ? err.message : String(err), 240)))} />
-              ))}
-            </ul>
-          )}
-        </section>
+        {recentsList}
 
+        {repoFirst ? (
+          <p className="wc-guide-link">
+            <button type="button" className="wc-link" disabled={disabled} onClick={() => setOtherWays(true)}>Other ways to start: a new local project, an existing folder or a server</button>
+          </p>
+        ) : !project && actions.createFromRepo ? (
+          <p className="wc-guide-link">
+            <button type="button" className="wc-link" disabled={disabled} onClick={() => setOtherWays(false)}>Add a project from GitHub or GitLab instead</button>
+          </p>
+        ) : null}
         <p className="wc-guide-link">
           <button type="button" className="wc-link" onClick={() => setGuide(true)}>New here? Open the guide</button>
         </p>

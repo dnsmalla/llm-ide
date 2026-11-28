@@ -148,3 +148,50 @@ test("Welcome is always compiled, so it never imports an excludable screen (issu
   const src = readFileSync(new URL("../WelcomeScreen.tsx", import.meta.url), "utf8");
   assert.doesNotMatch(src, /from "\.\.\/(issues|gantt|explorer|graph|docgen|autotasks|terminal)\//);
 });
+
+test("repoProjectName: the project is named after the repository's last segment, checked like a typed name", () => {
+  assert.deepEqual(model.repoProjectName("octo/hello-world"), { ok: true, name: "hello-world" });
+  assert.deepEqual(model.repoProjectName("https://github.com/octo/app.git"), { ok: true, name: "app" });
+  assert.deepEqual(model.repoProjectName(" https://gitlab.com/g/sub/proj "), { ok: true, name: "proj" });
+  assert.match(model.repoProjectName("").error, /Enter a repository/);
+  assert.match(model.repoProjectName("just-a-name").error, /owner\/repo/);
+  assert.equal(model.repoProjectName("octo/CON").ok, false, "a reserved name is refused before the folder dialog");
+});
+
+test("rememberClonedRepo: adds the clone as the active saved repository, reusing a row for the same repository", async () => {
+  const rc = await load("../settings/repo-config.ts");
+  const empty = rc.defaultRepoConfig();
+  const one = model.rememberClonedRepo(empty, "github", "octo/app", "/p/code/app");
+  assert.equal(one.saved.github.length, 1);
+  assert.deepEqual({ ...one.saved.github[0], id: "x" }, { id: "x", displayName: "", url: "octo/app", clonePath: "/p/code/app", active: true });
+  const other = model.rememberClonedRepo(one, "github", "octo/other", "/q/code/other");
+  assert.equal(other.saved.github.length, 2);
+  assert.deepEqual(other.saved.github.map((r) => r.active), [false, true], "the new clone becomes the active repository");
+  const again = model.rememberClonedRepo(other, "github", "https://github.com/octo/app", "/r/code/app");
+  assert.equal(again.saved.github.length, 2, "the same repository is not listed twice");
+  assert.equal(again.saved.github[0].clonePath, "/r/code/app");
+  assert.equal(again.saved.github[0].active, true);
+  assert.equal(empty.saved.github.length, 0, "the input config is not changed");
+});
+
+test("Welcome (no project, can clone): the GitHub/GitLab step comes first, with recents and a way to the other options", () => {
+  const out = welcome({ actions: actions({ createFromRepo: async () => null }), recent: { entries: [entry()], reset: false } });
+  assert.match(out, /Add a project from GitHub or GitLab/);
+  assert.match(out, /GitHub/);
+  assert.match(out, /GitLab/);
+  assert.match(out, /type="password"/);
+  assert.match(out, /Choose location and clone/);
+  assert.match(out, /Recent projects/);
+  assert.match(out, /alpha/);
+  assert.match(out, /Other ways to start/);
+  assert.doesNotMatch(out, /Open existing project/, "the local cards wait behind Other ways to start");
+});
+
+test("Welcome: an open project, or no clone action, keeps today's page", () => {
+  const withProject = welcome({ project: { name: "p", root: "/r/p" }, actions: actions({ createFromRepo: async () => null }) });
+  assert.doesNotMatch(withProject, /Add a project from GitHub or GitLab/);
+  assert.match(withProject, /Open existing project/);
+  const noClone = welcome();
+  assert.doesNotMatch(noClone, /Add a project from GitHub or GitLab/);
+  assert.match(noClone, /Open existing project/);
+});
