@@ -1,7 +1,33 @@
 // Renders the markdown AST (markdown.ts) as React elements. No HTML strings, no <img>.
 // Links call `onOpenLink` (the host opener) and never navigate the webview.
-import { memo, useCallback, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useState, type ReactNode } from "react";
 import { parseBlocks, type Block, type Inline } from "./markdown";
+import { codeHighlighter, HIGHLIGHT_MAX_CHARS, lineSegments, type CodeToken } from "./highlight";
+
+/** Tokens for `text` once the injected highlighter answers; null (plain text) until then or without one. */
+function useCodeTokens(text: string, lang: string): CodeToken[][] | null {
+  const [found, setFound] = useState<{ text: string; lang: string; lines: CodeToken[][] } | null>(null);
+  useEffect(() => {
+    const highlight = codeHighlighter();
+    if (!highlight || !lang || text.length > HIGHLIGHT_MAX_CHARS) return;
+    let live = true;
+    // A block still streaming changes every chunk: wait for a pause instead of tokenizing each one.
+    const timer = setTimeout(() => {
+      highlight(text, lang).then((lines) => { if (live && lines) setFound({ text, lang, lines }); }).catch(() => undefined);
+    }, 120);
+    return () => { live = false; clearTimeout(timer); };
+  }, [text, lang]);
+  return found && found.text === text && found.lang === lang ? found.lines : null;
+}
+
+function HighlightedCode({ text, lines }: { text: string; lines: CodeToken[][] }) {
+  return text.split("\n").map((line, i) => (
+    <span key={i}>
+      {i > 0 ? "\n" : null}
+      {lineSegments(line, lines[i] ?? []).map((seg, j) => seg.family ? <span key={j} className={`chat-tk-${seg.family}`}>{seg.text}</span> : seg.text)}
+    </span>
+  ));
+}
 
 export interface MarkdownProps {
   text: string;
@@ -31,6 +57,7 @@ function Inlines({ nodes, onOpenLink }: { nodes: Inline[]; onOpenLink?: (href: s
 
 function CodeBlock({ lang, text, onCopy }: { lang: string; text: string; onCopy?: (t: string) => void }) {
   const [copied, setCopied] = useState(false);
+  const tokens = useCodeTokens(text, lang);
   const copy = useCallback(() => {
     onCopy?.(text);
     setCopied(true);
@@ -42,7 +69,7 @@ function CodeBlock({ lang, text, onCopy }: { lang: string; text: string; onCopy?
         <span>{lang || "text"}</span>
         {onCopy && <button type="button" className="chat-link-btn" onClick={copy} aria-label="Copy code">{copied ? "Copied" : "Copy"}</button>}
       </figcaption>
-      <pre tabIndex={0}><code>{text}</code></pre>
+      <pre tabIndex={0}><code>{tokens ? <HighlightedCode text={text} lines={tokens} /> : text}</code></pre>
     </figure>
   );
 }

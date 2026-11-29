@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { StatusBanner } from "@llmide/ui-kit";
 import { shellBus } from "../shell/bus";
 import { Composer, type ComposerProps } from "./Composer";
+import type { SendExtra } from "./slash/extras";
 import { ComposerWithExtras } from "./slash/ComposerWithExtras";
 import { createAttachmentRegistry, type AttachmentRegistry } from "./attach/registry";
 import type { ComposeServices } from "./slash/extras";
@@ -512,6 +513,27 @@ export function ChatScreen({ controller, store, core, host, initialSessionId = n
     store.deleteSession(id).then(() => { controller.forget(id); setSessions((cur) => cur.filter((s) => s.id !== id)); if (activeId === id) setActiveId(null); bumpSessions(); })
       .catch(reportStoreError);
   };
+
+  /** One message from the composer (or Resend) with the picked mode, model, permission and effort. */
+  const sendText = (text: string, extra?: SendExtra) => {
+    if (!activeId) return;
+    delete autoPicked.current[activeId]; // sent: the model that runs turn 1 is never swapped afterwards
+    if (!busy) setPlanRunChat(null);
+    void (busy ? Promise.resolve() : ensureBypass()).then(() => controller.send(activeId, text, { mode: current.mode || AUTO_MODE, model: current.model, provider: current.provider, permissionMode: permission, skills: extra?.skills, attachments: extra?.attachments, effort: turnEffort(effortPick, effortLevels) }));
+    touchSession(activeId);
+  };
+  // Stable identities for the message rows (they stay memoised while a reply streams); each reads the latest state.
+  const sendTextRef = useRef(sendText);
+  sendTextRef.current = sendText;
+  const sendBlockRef = useRef(sendBlock);
+  sendBlockRef.current = sendBlock;
+  const onRetry = useCallback(() => { if (activeId) controller.retry(activeId); }, [activeId, controller]);
+  const onEditMessage = useCallback((text: string) => {
+    if (!activeId) return;
+    controller.setView(activeId, { draft: text });
+    setRefineNonce((n) => n + 1);
+  }, [activeId, controller]);
+  const onResendMessage = useCallback((text: string) => { if (!sendBlockRef.current) sendTextRef.current(text); }, []);
   return (
     <div className={dock ? "chat-screen chat-dock-mode" : "chat-screen"} data-dock={dock ? "" : undefined}>
       <section className="chat-main" aria-label={dock ? "Code Assistant" : "Chat"}>
@@ -548,8 +570,8 @@ export function ChatScreen({ controller, store, core, host, initialSessionId = n
             <MessageList
               key={activeId} messages={state.messages} hasMoreOlder={state.hasMoreOlder} onLoadOlder={onLoadOlder}
               initialScrollTop={controller.getView(activeId).stickToBottom ? null : controller.getView(activeId).scrollTop}
-              onScrollState={onScrollState} onOpenLink={host.openLink} onCopy={host.copy} files={host.files} onRetry={() => controller.retry(activeId)}
-              onFullHistoryNext={onFullHistoryNext}
+              onScrollState={onScrollState} onOpenLink={host.openLink} onCopy={host.copy} files={host.files} onRetry={onRetry}
+              onFullHistoryNext={onFullHistoryNext} onEdit={onEditMessage} onResend={onResendMessage}
               empty={<EmptyChat readOnly={["ask", "review", "document", "plan", "assist_plan"].includes(current.mode)} onPick={(text) => { controller.setView(activeId, { draft: text }); setRefineNonce((n) => n + 1); }} />}
             />
             {showsPlanProgress(planRunChat, activeId, state.tasks) && <PlanProgress tasks={state.tasks} />}
@@ -593,7 +615,7 @@ export function ChatScreen({ controller, store, core, host, initialSessionId = n
                 {memoryOpen ? <Floating anchor={memoryChip.current} placement="above-start" onDismiss={() => setMemoryOpen(false)} role="dialog" aria-label="Session memory" className="chat-popover chat-memory-popover" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setMemoryOpen(false); } }}>{state.memory && <p className="chat-muted">{state.memory.sessionFacts.toLocaleString()} session fact{state.memory.sessionFacts === 1 ? "" : "s"} from {state.memory.chars.toLocaleString()} characters (~{state.memory.approxTokens.toLocaleString()} tokens) are injected into this chat.</p>}<button type="button" className="chat-btn" onClick={() => void addMemoryToDraft()}>Add memory to prompt</button>
                   <button type="button" className="chat-btn" onClick={() => { setMemoryOpen(false); setProjectMemoryOpen(true); }}>Project memory</button></Floating> : null}
               </>}
-              onSend={(text, extra) => { delete autoPicked.current[activeId]; /* sent: the model that runs turn 1 is never swapped afterwards */ if (!busy) setPlanRunChat(null); void (busy ? Promise.resolve() : ensureBypass()).then(() => controller.send(activeId, text, { mode: current.mode || AUTO_MODE, model: current.model, provider: current.provider, permissionMode: permission, skills: extra?.skills, attachments: extra?.attachments, effort: turnEffort(effortPick, effortLevels) })); touchSession(activeId); }}
+              onSend={sendText}
               onStop={() => controller.abort(activeId)} onDropQueued={(i) => controller.dropQueued(activeId, i)} onAttach={host.attachFiles} disabledReason={sendBlock}
             />
           </>

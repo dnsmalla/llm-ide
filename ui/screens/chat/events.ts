@@ -13,6 +13,7 @@ export interface Question { question: string; header?: string; multiSelect: bool
 export type AgentEvent =
   | { type: "init"; sessionId: string | null; model: string | null; claudeCodeVersion: string | null; tools: string[]; capabilities: string[] }
   | { type: "delta"; text: string }
+  | { type: "thinking"; text: string }
   | { type: "tool_use_start"; index: number; id: string | null; name: string | null }
   | { type: "tool_args_delta"; index: number; partialJson: string }
   | { type: "tool_result"; toolUseId: string | null; isError: boolean; text: string; truncated: boolean }
@@ -37,7 +38,7 @@ export type DecodeResult =
   | { ok: false; reason: "unknown_type" | "malformed" | "not_object"; type?: string };
 
 export const KNOWN_EVENT_TYPES: readonly AgentEventType[] = [
-  "init", "delta", "tool_use_start", "tool_args_delta", "tool_result", "usage", "memory", "context_usage",
+  "init", "delta", "thinking", "tool_use_start", "tool_args_delta", "tool_result", "usage", "memory", "context_usage",
   "result", "sdk", "notice", "approval_request", "approval_resolved", "mode_set", "tasks", "tasks_progress", "error",
 ];
 
@@ -114,6 +115,8 @@ export function decodeEvent(raw: unknown): DecodeResult {
       });
     case "delta":
       return str(raw.text) ? good({ type: "delta", text: raw.text }) : bad();
+    case "thinking":
+      return str(raw.text) ? good({ type: "thinking", text: raw.text }) : bad();
     case "tool_use_start":
       if (!num(raw.index) || !strOrNull(raw.id) || !strOrNull(raw.name)) return bad();
       return good({ type: "tool_use_start", index: raw.index, id: raw.id, name: raw.name });

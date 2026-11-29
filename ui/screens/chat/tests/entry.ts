@@ -61,3 +61,5 @@ export * from "../usage";
 export * from "../tauri-store";
 export * from "../self-heal-report";
 export * from "../PromptNotices";
+export * from "../tool-steps";
+export * from "../highlight";

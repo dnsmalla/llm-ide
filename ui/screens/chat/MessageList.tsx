@@ -41,7 +41,7 @@ export function jumpPillVisible(messages: readonly Message[], scrollTop: number,
   return tail?.role === "assistant" && tail.status === "streaming" && showJumpToLatest(scrollTop, viewport, total);
 }
 
-export function MessageList({ messages, hasMoreOlder, onLoadOlder, initialScrollTop, onScrollState, onOpenLink, onCopy, files, onFullHistoryNext, empty }: Props) {
+export function MessageList({ messages, hasMoreOlder, onLoadOlder, initialScrollTop, onScrollState, onOpenLink, onCopy, files, onFullHistoryNext, onRetry, onEdit, onResend, empty }: Props) {
   const keyOf = useCallback((i: number) => messages[i]?.id ?? String(i), [messages]);
   const { scrollRef, range, measure, offsets, scrollTop, viewport } = useVirtualList(messages.length, keyOf, MESSAGE_ESTIMATE_PX);
   const stick = useRef(initialScrollTop === null);
@@ -50,7 +50,7 @@ export function MessageList({ messages, hasMoreOlder, onLoadOlder, initialScroll
   const [olderError, setOlderError] = useState<string | null>(null);
   const firstId = useRef<string | null>(null);
   const lastCount = useRef(0);
-  const host = useMemo<MessageHost>(() => ({ onOpenLink, onCopy, files, onFullHistoryNext }), [onOpenLink, onCopy, files, onFullHistoryNext]);
+  const host = useMemo<MessageHost>(() => ({ onOpenLink, onCopy, files, onFullHistoryNext, onRetry, onEdit, onResend }), [onOpenLink, onCopy, files, onFullHistoryNext, onRetry, onEdit, onResend]);
   // The Mac folds every assistant reply except the latest into a preview; the reader expands the ones they want.
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const lastAssistantId = useMemo(() => { for (let i = messages.length - 1; i >= 0; i--) if (messages[i]!.role === "assistant") return messages[i]!.id; return null; }, [messages]);

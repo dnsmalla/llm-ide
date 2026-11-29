@@ -11,6 +11,8 @@ import { addUsage, type UsageCounts } from "./usage";
 
 export const TOOL_STATE_CAP = 20_000;
 export const TOOL_ARGS_CAP = 8_000;
+/** Summarized thinking kept per reply (live turns only; history does not store it). */
+export const THINKING_CAP = 20_000;
 export const MAX_MESSAGES_IN_MEMORY = 1_500;
 export const MAX_NOTICES_PER_MESSAGE = 20;
 export const MAX_QUEUE = 20;
@@ -64,6 +66,8 @@ export interface AssistantMessage {
   model?: string;
   /** The stream died mid-reply (core restart, engine death); the text is what arrived before it. */
   interrupted?: boolean;
+  /** The model's summarized thinking for this reply (`thinking` events, API 165). Live turns only. */
+  thinking?: string;
 }
 export type Message = UserMessage | AssistantMessage;
 
@@ -409,6 +413,12 @@ function applyEvents(state: ChatState, batch: readonly AgentEvent[], malformed: 
           const tail = target.parts[target.parts.length - 1];
           if (tail && tail.kind === "text") target.parts[target.parts.length - 1] = appendText(tail, ev.text);
           else target.parts.push(appendText(emptyText(), ev.text));
+        }
+        break;
+      case "thinking":
+        if (target) {
+          const prev = target.thinking ?? "";
+          if (prev.length < THINKING_CAP) target.thinking = (prev + ev.text).slice(0, THINKING_CAP);
         }
         break;
       case "tool_use_start":

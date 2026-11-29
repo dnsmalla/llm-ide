@@ -22,6 +22,11 @@ import type { ChatState } from "./state";
 import { createBypassGate, type BypassGate } from "./bypass";
 import { createCatalogLoader } from "./slash/loader";
 import { createHostAttach } from "./attach/host";
+import { setCodeHighlighter } from "./highlight";
+
+// Desktop only (the web app never loads this module): code blocks are coloured by the Monaco the app already ships,
+// loaded on the first code block, never on the chat's boot path.
+setCodeHighlighter((text, lang) => import("../../../desktop/src/editor/tokenize").then((m) => m.tokenizeCode(text, lang)));
 import { createHostProjectFs } from "./mentions/project-fs";
 import { createMentionSearch } from "./mentions";
 import type { ComposeServices } from "./slash/extras";
