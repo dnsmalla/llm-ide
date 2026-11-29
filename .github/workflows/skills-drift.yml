@@ -29,7 +29,8 @@ jobs:
           # Until that secret exists, notice-and-pass rather than fail with a
           # cryptic clone error — the drift check is advisory infrastructure.
           if [ -z "${{ secrets.CENTRAL_SKILLS_TOKEN }}" ]; then
-            echo "::notice::skills-drift skipped: set the CENTRAL_SKILLS_TOKEN repo secret (a PAT with read access to dnsmalla/agent-kit) to enable it."
+            echo "::warning::skills-drift SKIPPED, nothing was checked: set the CENTRAL_SKILLS_TOKEN repo secret (a PAT with read access to dnsmalla/agent-kit) to enable it."
+            echo "### skills-drift SKIPPED: no drift check ran (CENTRAL_SKILLS_TOKEN is unset)" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           ref="$(cat ../.skills-lock 2>/dev/null || echo main)"

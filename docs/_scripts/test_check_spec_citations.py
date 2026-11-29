@@ -2,10 +2,10 @@ from check_spec_citations import extract_citations, is_placeholder
 
 
 def test_extracts_real_repo_paths():
-    md = "See `extension/server.mjs:33` and `mac/Sources/LlmIdeMac/App.swift`."
+    md = "See `extension/server.mjs:33` and `extension/kb/db.mjs`."
     assert extract_citations(md) == {
         "extension/server.mjs",
-        "mac/Sources/LlmIdeMac/App.swift",
+        "extension/kb/db.mjs",
     }
 
 

@@ -279,4 +279,8 @@ Next steps:
      Enter https://$DOMAIN and the owner email/password, then press Connect.
   4. Web: open https://$DOMAIN/app/ and pair with the hub. iPhone: scan the hub pairing QR.
 Model key: stored in /etc/llmide/core.env (0600 root:root); it is never printed by this installer.
+Backups (do these now):
+  - Off-host backups are not set up. Set LLMIDE_BACKUP_REMOTE in /etc/llmide/core.env (then redeploy or restart).
+  - Copy /etc/llmide/vault.key (and core.env) somewhere offline. Losing the vault key makes the
+    stored keys and sync secrets unreadable.
 NEXT

@@ -208,7 +208,7 @@ LLMIDE_LOG
     # Re-deploy must never rotate the JWT/vault keys. R-034 #1: split both out of the environment
     # into root-owned credential files; the unit's LoadCredential= reads them, so the core's
     # /proc/<pid>/environ never carries a secret a same-uid agent Bash could read.
-    if [ -f "$CONF" ]; then cp -p "$CONF" "$CONF.prev"; fi
+    if [ -f "$CONF" ]; then cp -p "$CONF" "$CONF.prev"; chmod 0600 "$CONF.prev"; fi
     for spec in jwt-secret:LLMIDE_JWT_SECRET:/etc/llmide/jwt.secret vault-key:LLMIDE_VAULT_KEY:/etc/llmide/vault.key; do
       key=${spec#*:}; key=${key%%:*}
       file=${spec##*:}
@@ -229,13 +229,12 @@ LLMIDE_LOG
         mv "${tmp}.clean" "$tmp"
       fi
     done
-    # R-034 #16: the off-host backup target is operator-set by hand; a redeploy must not drop it.
-    if ! grep -q '^LLMIDE_BACKUP_REMOTE=' "$tmp" && [ -f "$CONF" ]; then
-      grep '^LLMIDE_BACKUP_REMOTE=' "$CONF" | head -1 >> "$tmp" || true
-    fi
-    # The one-command installer stores the model key here; a later desktop update must not drop it.
-    if ! grep -q '^ANTHROPIC_API_KEY=' "$tmp" && [ -f "$CONF" ]; then
-      grep '^ANTHROPIC_API_KEY=' "$CONF" | head -1 >> "$tmp" || true
+    # A redeploy keeps only the two values set outside the deploy input: the off-host backup target and the model
+    # key. Every switch (Host API shell, workspace write, ...) is re-stated by each deploy, so omitting one turns it off.
+    if [ -f "$CONF" ]; then
+      for key in LLMIDE_BACKUP_REMOTE ANTHROPIC_API_KEY; do
+        grep -q "^${key}=" "$tmp" || { grep "^${key}=" "$CONF" | head -1 >> "$tmp" || true; }
+      done
     fi
     chown root:root "$tmp"; chmod 0600 "$tmp"
     mv "$tmp" "$CONF"

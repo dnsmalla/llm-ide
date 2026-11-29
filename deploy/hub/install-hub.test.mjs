@@ -63,7 +63,8 @@ test("the domain must be a public DNS name, and a bundle is required", { skip },
 test("the helper accepts the model key and preserves it across a redeploy", { skip }, () => {
   const helper = read("llmide-deploy");
   assert.match(helper, /ANTHROPIC_API_KEY/);
-  assert.match(helper, /grep '\^ANTHROPIC_API_KEY=' "\$CONF"/);
+  assert.match(helper, /for key in LLMIDE_BACKUP_REMOTE ANTHROPIC_API_KEY; do/);
+  assert.match(helper, /grep "\^\$\{key\}=" "\$CONF"/);
 });
 
 test("the hub env serves Host API read but never compose or tool approvals", () => {
