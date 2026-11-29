@@ -223,7 +223,7 @@ mod tests {
     fn adopts_a_clone_of_the_same_repository() {
         let root = project_with_clone("same", "smart-input", "git@gitlab.com:Grid/Smart-Input.git");
         let got = adopt_existing(&root, &request("gitlab", "https://gitlab.com/grid/smart-input"), &git());
-        let dest = root.join("code/smart-input");
+        let dest = root.join("code").join("smart-input");
         assert_eq!(got, Some(CloneResult { path: dest.to_string_lossy().into_owned(), name: "smart-input".into() }));
         let _ = std::fs::remove_dir_all(&root);
     }

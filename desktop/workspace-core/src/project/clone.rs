@@ -749,6 +749,8 @@ mod tests {
         assert!(p.dest.is_dir(), "the anonymous retry cloned the repository");
     }
 
+    // Unix only: the PATH strings here use ':' and the dirs are macOS ones (with_git_lfs_dirs joins with the platform separator).
+    #[cfg(unix)]
     #[test]
     fn git_lfs_dirs_are_appended_on_macos_only() {
         let env = |path: &str| vec![(OsString::from("PATH"), OsString::from(path))];

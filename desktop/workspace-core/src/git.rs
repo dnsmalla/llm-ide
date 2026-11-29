@@ -935,7 +935,10 @@ mod tests {
         // Nothing that can run a program is ever taken from the user's config.
         let h3 = scratch("user-data-home3");
         fs::write(h3.join(".gitconfig"), "[core]\n\tfsmonitor = /bin/false\n\tpager = /bin/false\n\thooksPath = /tmp\n[alias]\n\tstatus = !false\n").unwrap();
-        assert!(user_data_args(&r, &Some(h3.to_path_buf())).is_empty());
+        // Only the allow-listed data keys may come through (Git for Windows' own system config sets core.autocrlf).
+        let a3 = user_data_args(&r, &Some(h3.to_path_buf()));
+        assert!(a3.iter().step_by(2).all(|a| a == "-c"), "only -c pairs: {a3:?}");
+        assert!(a3.iter().skip(1).step_by(2).all(|a| ["core.autocrlf=", "core.eol=", "core.safecrlf="].iter().any(|k| a.starts_with(k))), "{a3:?}");
         assert!(untracked(&Opts { user_data_home: Some(h3.to_path_buf()), ..Opts::default() }).contains(".env"));
         for d in [&r, &h1, &h2, &h3] {
             let _ = fs::remove_dir_all(d);
