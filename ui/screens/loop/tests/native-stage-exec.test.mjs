@@ -1471,3 +1471,15 @@ test("Factory deps expose gateLoopback: only the Review gate, reading REVIEW.md 
   assert.equal(await createStageDeps(ctxOf().ctx, loopOf(stages)).gateLoopback(gateStage), null);
   assert.equal(createStageDeps(ctx, { ...loopOf(stages), defaultKey: "tests" }).gateLoopback, undefined);
 });
+
+test("a test writer's edit to an existing test the user had already changed is not reverted", async () => {
+  const { host, calls } = fakeHost({ loop_changed_paths: () => ["tests/test_old.py"] });
+  const { core } = fakeCore({ reply: "edited", resultSubtype: "success", changedPaths: ["tests/test_old.py"], createdPaths: [] });
+  const { ctx } = ctxOf({ host, core });
+  const loop = { ...loopOf([stage()]), defaultKey: "regression" };
+  const gaps = stage({ id: "g1", name: "Test gaps", kind: "skill", command: null, skillId: "skills/test-gap-writer" });
+  const deps = createStageDeps(ctx, loop);
+  await deps.runStage(gaps, []);
+  assert.equal(calls.some(([c]) => c === "loop_revert_paths"), false, "the user's uncommitted edit is never discarded");
+  assert.notEqual(deps.halt(), null, "the guard judges what could not be reverted");
+});

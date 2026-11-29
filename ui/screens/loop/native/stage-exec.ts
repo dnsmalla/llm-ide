@@ -20,7 +20,7 @@ import { INPUT_PATH_SKILLS, pathInside } from "./input-path.ts";
 import type { LoopDefinition, LoopStage } from "./model.ts";
 import { isPytestIniPath, isTestFileName, protectedPaths, revertPlan } from "./protected.ts";
 import { runRegression } from "./regression.ts";
-import type { RunnerDeps, StageOutcome, StageRunResult } from "./runner.ts";
+import { capByBudget, type RunnerDeps, type StageOutcome, type StageRunResult } from "./runner.ts";
 import { noteUnresolvedStep, readRunFile, reviewStepOnce, takeStepSnapshot } from "./step-review-exec.ts";
 import { checkSkillResult, planFiles } from "./step-contract.ts";
 import { AGENT_TRANSPORT_GRACE_MS, changedPathsNow, dirtyBefore, guardProtected, haltOn, normaliseRel, runChangesNow, stopReason, wroteReport } from "./stage-guard.ts";
@@ -150,7 +150,7 @@ async function importOnlyTests(ctx: StageExecContext, target: LoopDefinition, s:
  * doubt (a host error, a truncated diff, a main-tree run) marks none, so the contract fails them.
  */
 async function outsideInputPath(ctx: StageExecContext, inputPath: string, paths: readonly string[], plannedFiles: readonly string[]): Promise<{ path: string; importOnly: boolean }[]> {
-  const candidates = [...new Set(paths.map(normaliseRel))].filter((p) => !pathInside(inputPath, p) && !(p.startsWith("llm-doc/loop/") || p.startsWith("system/") || p.startsWith(".factory/")));
+  const candidates = [...new Set(paths.map(normaliseRel))].filter((p) => !pathInside(inputPath, p) && !(p.startsWith("llm-doc/loop/") || p.startsWith("system/loop/") || p.startsWith(".factory/")));
   if (candidates.length === 0) return [];
   let importOnly: string[] = [];
   if (ctx.runId !== null) {
@@ -166,7 +166,7 @@ async function runShell(ctx: StageExecContext, s: LoopStage, target: LoopDefinit
   const approvalToken = await ctx.approvalToken(s);
   const r = await ctx.host<ShellRun>("loop_run_stage", { stageId: s.id, loopId: target.id, approvalToken, timeoutSecs: s.timeoutSeconds, ...stageHostArgs(ctx.runId) });
   if (r.cancelled) ctx.markCancelled();
-  return { ok: !r.timedOut && !r.cancelled && r.exitCode === 0, output: r.cancelled ? "Stage cancelled." : [r.stdout, r.stderr].filter(Boolean).join("\n") };
+  return { ok: !r.timedOut && !r.cancelled && r.exitCode === 0, output: r.cancelled ? "Stage cancelled." : [r.stdout, r.stderr, ...(r.timedOut ? [`Timed out after ${s.timeoutSeconds ?? "?"} s.`] : [])].filter(Boolean).join("\n") };
 }
 
 async function runRegressionStage(ctx: StageExecContext, s: LoopStage, prefix: string): Promise<StageRunResult> {
@@ -273,6 +273,8 @@ async function runSkill(ctx: StageExecContext, s: LoopStage, target: LoopDefinit
     if (writesTests) parts.push(testFixRoundNote([...(halt.createdTestsByStage?.get(s.id) ?? [])]));
     parts.push(findingsSection(loopback.findings));
   }
+  // Tests this stage created earlier in the run are untracked, so they look dirty but are not the user's edits.
+  const earlierOwn = new Set(halt.createdTestsByStage?.get(s.id) ?? []);
   if (writesTests && !loopback) halt.createdTestsByStage?.delete(s.id);
   const own = writesTests ? halt.createdTestsByStage?.get(s.id) ?? new Set<string>() : new Set<string>();
   const before = await dirtyBefore(ctx);
@@ -286,7 +288,7 @@ async function runSkill(ctx: StageExecContext, s: LoopStage, target: LoopDefinit
   if (moves && remembered === undefined) (halt.plannedByStage ??= new Map()).set(s.id, plannedFiles);
   // Only Intake also reads the project's llm-doc/ (a split layout keeps it outside the run's worktree).
   const llmDocExists = s.skillId === FACTORY_INTAKE_SKILL && ctx.projectRoot ? await ctx.fs.list("llm-doc").then(() => true, () => false) : false;
-  const timeoutMs = (s.timeoutSeconds ?? 1800) * 1000;
+  const timeoutMs = capByBudget(s, (s.timeoutSeconds ?? 1800) * 1000);
   let skippedProtected: string[] = [];
   const g = await guardedAgentCall<AgentRunReply>({
     before,
@@ -304,8 +306,11 @@ async function runSkill(ctx: StageExecContext, s: LoopStage, target: LoopDefinit
       let notReverted: string[] = [];
       if (skipped.length) {
         try {
-          await ctx.host("loop_revert_paths", { paths: skipped, created: [], ...changedPathArgs(ctx.runId, ctx.projectRoot) });
-          ctx.log(`skipped existing test file(s): ${skipped.join(", ")}`);
+          // A path with uncommitted changes before the call holds the user's edit: never discard it.
+          const sp = revertPlan(skipped, b && new Set([...b].filter((p) => !earlierOwn.has(p))), []);
+          if (!sp.revert) throw new Error(sp.reason);
+          await ctx.host("loop_revert_paths", { paths: sp.paths, created: [], ...changedPathArgs(ctx.runId, ctx.projectRoot) });
+          ctx.log(`skipped existing test file(s): ${sp.paths.join(", ")}`);
         } catch (e) {
           notReverted = skipped;
           ctx.log(`could not revert existing test file(s) ${skipped.join(", ")}: ${e instanceof Error ? e.message : String(e)}; the guard will judge them`);
@@ -385,8 +390,11 @@ async function postAgentRun(ctx: StageExecContext, body: ReturnType<typeof agent
   }
 }
 
+/** `agentRunSucceeded` counts a missing result subtype as success; with no reply either, nothing ran to completion. */
+const agentCompleted = (r: AgentRunReply): boolean => agentRunSucceeded(r) && !(r.resultSubtype == null && (r.reply ?? "").trim() === "");
+
 function skillResult(r: AgentRunReply): StageRunResult {
-  const ok = agentRunSucceeded(r);
+  const ok = agentCompleted(r);
   const why = ok ? [] : r.unresolvedSkills?.length ? ["the skill could not be found, so it did not run"] : r.ran === false ? ["the skill did not run"] : [`the agent run did not finish (${r.resultSubtype ?? "no result"})`];
   return { ok, output: [...why, r.reply ?? "(no reply)", ...(r.changedPaths?.length ? [`changed: ${r.changedPaths.join(", ")}`] : []), ...(r.unresolvedSkills?.length ? [`unresolved skills: ${r.unresolvedSkills.join(", ")}`] : [])].join("\n"), ...(typeof r.usage?.costUsd === "number" ? { usage: { costUsd: r.usage.costUsd } } : {}) };
 }
@@ -619,12 +627,14 @@ async function repairStage(ctx: StageExecContext, s: LoopStage, output: string, 
   message.push(...runCommandLines(ctx.runCommand));
   // NOTE: kept out of FACTORY_REPAIR_HINT, which a generated registry pins byte for byte.
   if (isFactoryLoop(target)) message.push(FACTORY_REPAIR_HINT, "If .factory/HUMAN-REVIEW.md exists, read it first.");
+  const repairMs = capByBudget(s, REPAIR_TIMEOUT_MS);
   const before = await dirtyBefore(ctx);
   const g: GuardedCallOutcome<AgentRunReply> = await guardedAgentCall<AgentRunReply>({
     before,
     call: () => ctx.core.request<AgentRunReply>("/kb/loop/agent-run", {
-      method: "POST", body: { message: message.join("\n\n"), skills: [], repoRoot: ctx.runRoot, timeoutMs: REPAIR_TIMEOUT_MS, model: target.config.repairModel ?? undefined, ...(isFactoryLoop(target) ? { denyWrite: ".factory" as const } : {}) },
-      timeoutMs: REPAIR_TIMEOUT_MS + AGENT_TRANSPORT_GRACE_MS,
+      // agentRunBody carries the stage's write scope (a refactor's input path), which the repair must keep to.
+      method: "POST", body: { ...agentRunBody({ message: message.join("\n\n"), stage: s, repoRoot: ctx.runRoot, timeoutMs: repairMs, projectRoot: ctx.projectRoot, llmDocExists: false }), skills: [], model: target.config.repairModel ?? undefined, ...(isFactoryLoop(target) ? { denyWrite: ".factory" as const } : {}) },
+      timeoutMs: repairMs + AGENT_TRANSPORT_GRACE_MS,
       signal: ctx.signal,
     }),
     changedNow: () => changedPathsNow(ctx),
@@ -638,7 +648,7 @@ async function repairStage(ctx: StageExecContext, s: LoopStage, output: string, 
   for (const line of [`↻ repair ${s.name}`, r.reply ?? (g.error !== null ? `(agent call failed: ${g.error})` : "(no reply)"), ...(g.writes.length ? [`changed: ${g.writes.join(", ")}`] : []), ""]) ctx.log(line);
   const stop = stopReason(g);
   if (g.result === null || stop !== null) return haltOn(ctx, halt, g.violation, stop);
-  return { ok: agentRunSucceeded(g.result), output: g.result.reply ?? "", ...(typeof g.result.usage?.costUsd === "number" ? { usage: { costUsd: g.result.usage.costUsd } } : {}) };
+  return { ok: agentCompleted(g.result), output: g.result.reply ?? "", ...(typeof g.result.usage?.costUsd === "number" ? { usage: { costUsd: g.result.usage.costUsd } } : {}) };
 }
 
 type ExistingFile = { state: "ok"; text: string } | { state: "missing" } | { state: "error"; message: string };

@@ -120,7 +120,8 @@ export function stoppedSummary(rounds: number, reason: "tests" | "review", uncha
 export function failureSignature(source: "tests" | "review", text: string): string {
   // Digits are replaced because timings, counts and timestamps differ on every run of the same failure.
   const normalised = text.trim().replace(/\d+/g, "#");
-  return `${source}:${normalised.slice(0, SIGNATURE_MAX_CHARS)}`;
+  // Head and tail: test tools print the failure at the end, so a head-only cut makes different failures look alike.
+  return `${source}:${normalised.length <= SIGNATURE_MAX_CHARS ? normalised : `${normalised.slice(0, SIGNATURE_MAX_CHARS / 2)}|${normalised.slice(-SIGNATURE_MAX_CHARS / 2)}`}`;
 }
 
 /** Spread into a run record; nothing is written for a run that never looped back, so old readers see no new key. */

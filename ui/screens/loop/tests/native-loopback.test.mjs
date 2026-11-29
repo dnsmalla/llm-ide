@@ -63,7 +63,9 @@ test("stoppedSummary and failureSignature", () => {
   assert.equal(lb.stoppedSummary(2, "tests", true), "Stopped after 2 rounds: tests still failing (no change since the previous round)");
   assert.equal(lb.failureSignature("tests", "  boom "), "tests:boom");
   assert.equal(lb.failureSignature("tests", "ran 3 in 12ms at 10:41:07"), lb.failureSignature("tests", "ran 4 in 15ms at 10:42:09"));
-  assert.equal(lb.failureSignature("review", "a".repeat(5000)), "review:" + "a".repeat(2000));
+  const head = "setup ".repeat(400);
+  assert.notEqual(lb.failureSignature("tests", `${head}FAIL a`), lb.failureSignature("tests", `${head}FAIL b`));
+  assert.equal(lb.failureSignature("tests", `${head}took 12 ms`), lb.failureSignature("tests", `${head}took 345 ms`));
 });
 
 test("loopbackRecord and loopbackLogLine", () => {

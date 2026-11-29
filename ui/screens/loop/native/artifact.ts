@@ -42,7 +42,8 @@ function trimPath(p: string): string {
 }
 
 /** Expands a glob under a project-relative directory. Hidden/build dirs are skipped like the Mac. */
-async function expand(fs: ArtifactFs, base: string, glob: string, limit = 2000): Promise<string[]> {
+const EXPAND_LIMIT = 2000;
+async function expand(fs: ArtifactFs, base: string, glob: string, limit = EXPAND_LIMIT): Promise<string[]> {
   const cleanBase = base === "." ? "" : trimPath(base);
   const re = globRe(trimPath(glob));
   const out: string[] = [];
@@ -68,8 +69,10 @@ async function exists(fs: ArtifactFs, path: string): Promise<boolean> {
   try { return ["ok", "too_large", "binary"].includes((await fs.read(path, 1)).status); } catch { return false; }
 }
 
-async function lineCount(fs: ArtifactFs, path: string): Promise<number> {
+/** null = too large to read: the caller fails the check instead of counting 0 lines. */
+async function lineCount(fs: ArtifactFs, path: string): Promise<number | null> {
   const r = await fs.read(path, 8_000_000);
+  if (r.status === "too_large") return null;
   return r.text === null ? 0 : r.text.split("\n").length;
 }
 
@@ -106,6 +109,12 @@ export interface ArtifactResult { passed: boolean; failures: string[] }
 
 export async function evaluateArtifact(fs: ArtifactFs, check: ArtifactCheck, stages: readonly LoopStage[], roots: ArtifactRoots): Promise<ArtifactResult> {
   const failures: string[] = [];
+  // expand() stops at its limit: a cut listing must fail the check, not pass on the files it never saw.
+  const expandAll = async (base: string, glob: string): Promise<string[]> => {
+    const r = await expand(fs, base, glob);
+    if (r.length >= EXPAND_LIMIT) failures.push(`${glob}: more than ${EXPAND_LIMIT} files matched, the listing was cut`);
+    return r;
+  };
   const citationGlobs = [...(check.citationGlobs ?? [])];
   const required = [...(check.requiredPaths ?? [])];
   const limits = [...(check.lineLimits ?? [])];
@@ -141,22 +150,24 @@ export async function evaluateArtifact(fs: ArtifactFs, check: ArtifactCheck, sta
   }
   if (check.verdict !== undefined) failures.push(...(await verdictFailures(fs, check.verdict, prefix)));
   for (const limit of limits) {
-    const files = await expand(fs, roots.repoPrefix || ".", limit.glob);
+    const files = await expandAll(roots.repoPrefix || ".", limit.glob);
     if (check.projectRootFallback && roots.projectPrefix !== roots.repoPrefix) {
-      for (const f of await expand(fs, roots.projectPrefix || ".", limit.glob)) if (!files.includes(f)) files.push(f);
+      for (const f of await expandAll(roots.projectPrefix || ".", limit.glob)) if (!files.includes(f)) files.push(f);
     }
     for (const file of files) {
       const rel = roots.repoPrefix ? file.slice(roots.repoPrefix.length + 1) : file;
       if ((limit.excludes ?? []).some((ex) => globRe(trimPath(ex)).test(rel))) continue;
       const n = await lineCount(fs, file);
-      if (n > limit.maxLines) failures.push(`${rel}: ${n} lines (limit ${limit.maxLines})`);
+      if (n === null) failures.push(`${rel}: too large to check (limit ${limit.maxLines} lines)`);
+      else if (n > limit.maxLines) failures.push(`${rel}: ${n} lines (limit ${limit.maxLines})`);
     }
   }
   for (const s of sections) {
     for (const target of sectionTargets) {
-      const files = target.endsWith(".md") ? await expand(fs, roots.repoPrefix || ".", target) : [];
+      const files = target.endsWith(".md") ? await expandAll(roots.repoPrefix || ".", target) : [];
       for (const file of files) {
         const r = await fs.read(file, 8_000_000);
+        if (r.status === "too_large") { failures.push(`${file}: too large to check`); continue; }
         const lines = r.text?.split("\n") ?? [];
         let i = 0;
         while (i < lines.length) {
@@ -172,8 +183,8 @@ export async function evaluateArtifact(fs: ArtifactFs, check: ArtifactCheck, sta
   }
   const seen = new Set<string>();
   for (const glob of citationGlobs) {
-    const candidates = await expand(fs, roots.repoPrefix || ".", glob);
-    if (check.projectRootFallback && roots.projectPrefix !== roots.repoPrefix) for (const f of await expand(fs, roots.projectPrefix || ".", glob)) if (!candidates.includes(f)) candidates.push(f);
+    const candidates = await expandAll(roots.repoPrefix || ".", glob);
+    if (check.projectRootFallback && roots.projectPrefix !== roots.repoPrefix) for (const f of await expandAll(roots.projectPrefix || ".", glob)) if (!candidates.includes(f)) candidates.push(f);
     for (const file of candidates) {
       if (!file.endsWith(".md") || seen.has(file)) continue;
       seen.add(file);

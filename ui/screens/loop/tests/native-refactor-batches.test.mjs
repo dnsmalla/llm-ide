@@ -129,12 +129,13 @@ test("batch 2 retakes the graph baseline before its batch stages, batch 1 does n
   assert.deepEqual(state.ran, ["test", "plan", "snap", "write", "apply", "test", "check", "snap", "write", "apply", "test", "check"], "the preflight Refactor Test leads");
 });
 
-test("a batch that passed but is still todo stops the run instead of applying it again", async () => {
+test("a batch that passed but is still todo is rolled back, so it is not applied twice", async () => {
   const { state, deps, opts } = fakeRun({ plan: TODO("R1") + "\n" + TODO("R2") });
   deps.runStage = async (s) => { state.ran.push(s.id); if (s.id === "plan") state.plan = TODO("R1") + "\n" + TODO("R2"); return { ok: true, output: "" }; };
   const out = await runRefactorBatches(config(ALL), deps, opts);
   assert.equal(out.passed, false);
-  assert.match(out.statusSummary, /R1 is still todo after its run; stopped/);
+  assert.match(out.statusSummary, /R1 rolled back: R1 is still todo after its run/);
+  assert.deepEqual(state.restores, ["tree1"]);
 });
 
 test("splitRefactorPhases keeps a user stage in the phase its position falls in", () => {

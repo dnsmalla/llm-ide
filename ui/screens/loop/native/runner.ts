@@ -153,7 +153,51 @@ interface StepReviewState {
   hasGroups: boolean;
 }
 
-export async function runNativeLoop(config: LoopEngineConfig, deps: RunnerDeps): Promise<LoopRunOutcome> {
+/** The longest an agent call may run in `defaultMs` terms, given a stage that `runNativeLoop` clamped to the remaining wall clock. */
+export function capByBudget(stage: LoopStage, defaultMs: number): number {
+  const left = (stage as { budgetLeftSeconds?: number }).budgetLeftSeconds;
+  return left === undefined ? defaultMs : Math.min(defaultMs, left * 1000);
+}
+
+/** What the run may still spend on one agent call, set by `runNativeLoop` when the loop has a cost ceiling (else undefined). */
+export function runUsdLeft(stage: LoopStage): number | undefined {
+  return (stage as { budgetLeftUsd?: number }).budgetLeftUsd;
+}
+
+/** Never below this: a call that is cut at once only wastes the attempt. */
+const MIN_CALL_SECONDS = 30;
+
+/**
+ * Each agent call must not outlast the run's wall-clock budget: the stage handed to `runStage`, `repair` and
+ * `reviewStep` carries a timeout clamped to what is left, and `budgetLeftSeconds` for calls with their own default.
+ */
+function withBudgetTimeouts(config: LoopEngineConfig, deps: RunnerDeps): RunnerDeps {
+  if (config.wallClockBudgetSeconds === null && config.maxCostUsd === null) return deps;
+  const started = Date.now();
+  // The run's spend so far, from every call's reported usage: the next agent call is capped at what is left.
+  let spent = 0;
+  const count = <T extends { usage?: { costUsd?: number } }>(r: T): T => { spent += r.usage?.costUsd ?? 0; return r; };
+  const clamp = (s: LoopStage): LoopStage => {
+    let out = s;
+    if (config.wallClockBudgetSeconds !== null) {
+      const left = Math.max(MIN_CALL_SECONDS, Math.floor(config.wallClockBudgetSeconds - (Date.now() - started) / 1000));
+      const own = s.timeoutSeconds ?? 1800;
+      out = { ...out, ...(left < own ? { timeoutSeconds: left } : {}), budgetLeftSeconds: left } as LoopStage;
+    }
+    // A call is never sent with nothing left (the runner stops at the ceiling); 1 cent keeps the core's check valid.
+    if (config.maxCostUsd !== null) out = { ...out, budgetLeftUsd: Math.max(0.01, config.maxCostUsd - spent) } as LoopStage;
+    return out;
+  };
+  return {
+    ...deps,
+    runStage: (s, prior, lb) => deps.runStage(clamp(s), prior, lb).then(count),
+    repair: (s, out, attempt, o) => deps.repair(clamp(s), out, attempt, o).then(count),
+    ...(deps.reviewStep ? { reviewStep: (s, snap, attempt) => deps.reviewStep!(clamp(s), snap, attempt).then(count) } : {}),
+  };
+}
+
+export async function runNativeLoop(config: LoopEngineConfig, rawDeps: RunnerDeps): Promise<LoopRunOutcome> {
+  const deps = withBudgetTimeouts(config, rawDeps);
   const reviews: StepReviewState = { outcomes: [], closed: new Set(), repairs: new Map(), findings: [], hasGroups: false };
   let outcome = await runLoopInner(config, deps, reviews);
   // A budget that ends a looping run (cost, wall clock) is the same warning state as running out of rounds, so it never ships.

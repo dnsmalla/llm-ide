@@ -148,3 +148,14 @@ test("F3: a binary file counts as present", async () => {
   const fs = { async read(path) { if (path !== "img/logo.png") throw Object.assign(new Error("not found"), { code: "not_found" }); return { status: "binary", text: null }; }, async list() { return { entries: [] }; } };
   assert.deepEqual((await evaluateArtifact(fs, { requiredPaths: ["img/logo.png"] }, [], ROOTS)).failures, []);
 });
+
+test("artifact check fails a file too large to count and a listing that was cut", async () => {
+  const fs = mem({ "docs/a.md": "x" });
+  const big = { ...fs, async read(p, n) { return n > 1 ? { status: "too_large", text: null } : fs.read(p, n); } };
+  const r = await evaluateArtifact(big, { lineLimits: [{ glob: "**/*.md", maxLines: 5 }] }, [], { repoPrefix: "", projectPrefix: "" });
+  assert.equal(r.passed, false);
+  assert.match(r.failures[0], /too large/);
+  const many = mem(Object.fromEntries(Array.from({ length: 2001 }, (_, i) => [`docs/f${i}.md`, "x"])));
+  const cut = await evaluateArtifact(many, { lineLimits: [{ glob: "**/*.md", maxLines: 5 }] }, [], { repoPrefix: "", projectPrefix: "" });
+  assert.match(cut.failures.join("\n"), /listing was cut/);
+});

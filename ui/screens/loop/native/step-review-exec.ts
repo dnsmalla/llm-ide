@@ -10,7 +10,7 @@ import { ensureDir } from "./codegraph.ts";
 import type { LoopDefinition, LoopStage } from "./model.ts";
 import { revertPlan } from "./protected.ts";
 import { parseStepVerdict, STEP_REVIEW_SKILL, STEP_REVIEWS_FILE, stepReviewPath } from "./review.ts";
-import type { StepReviewResult, StepSnapshot } from "./runner.ts";
+import { capByBudget, type StepReviewResult, type StepSnapshot } from "./runner.ts";
 import { AGENT_TRANSPORT_GRACE_MS, changedPathsNow, dirtyBefore, haltOn, stopReason, wroteReport } from "./stage-guard.ts";
 import { type AgentRunReply, type HaltState, type StageExecContext } from "./stage-exec.ts";
 import { changedPathArgs, repoPrefixFor } from "./worktree-run.ts";
@@ -112,13 +112,14 @@ export async function reviewStepOnce(ctx: StageExecContext, loop: LoopDefinition
   // Without this the skill turns "no diff" into a [high] finding, which would pay for a review and then a repair loop over nothing.
   if (diff.changedFiles === 0 || diff.text.trim() === "") return skipped("the step changed no files");
   const message = reviewMessage(loop, stage, outputPath, ctx.runCommand, diff);
+  const reviewMs = capByBudget(stage, STEP_REVIEW_TIMEOUT_MS);
   const before = await dirtyBefore(ctx);
   const g: GuardedCallOutcome<AgentRunReply> = await guardedAgentCall<AgentRunReply>({
     before,
     call: () => ctx.core.request<AgentRunReply>("/kb/loop/agent-run", {
       method: "POST",
-      body: agentRunBody({ message, stage: { kind: "skill", skillId: STEP_REVIEW_SKILL, outputPath: null }, repoRoot: ctx.runRoot, timeoutMs: STEP_REVIEW_TIMEOUT_MS, projectRoot: ctx.projectRoot, llmDocExists: false }),
-      timeoutMs: STEP_REVIEW_TIMEOUT_MS + AGENT_TRANSPORT_GRACE_MS,
+      body: agentRunBody({ message, stage: { kind: "skill", skillId: STEP_REVIEW_SKILL, outputPath: null, budgetLeftUsd: (stage as { budgetLeftUsd?: number }).budgetLeftUsd }, repoRoot: ctx.runRoot, timeoutMs: reviewMs, projectRoot: ctx.projectRoot, llmDocExists: false }),
+      timeoutMs: reviewMs + AGENT_TRANSPORT_GRACE_MS,
       signal: ctx.signal,
     }),
     changedNow: () => changedPathsNow(ctx),

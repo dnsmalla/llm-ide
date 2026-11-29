@@ -216,6 +216,18 @@ test("native runner stops at the per-run USD ceiling and keeps the spent amount"
   assert.equal(out.stages.length, 1, "it stops before the next stage");
 });
 
+test("each stage is told what the run may still spend, so one agent call cannot pass the ceiling", async () => {
+  const seen = [];
+  await runNativeLoop(cfg([stage("a", "A"), stage("b", "B"), stage("c", "C")], { maxCostUsd: 3 }), {
+    async runStage(s) { seen.push(s.budgetLeftUsd); return { ok: true, output: "", usage: { costUsd: 1 } }; },
+    async repair() { throw new Error("no repair"); }, log() {},
+  });
+  assert.deepEqual(seen, [3, 2, 1]);
+  const none = [];
+  await runNativeLoop(cfg([stage("a", "A")]), { async runStage(s) { none.push(s.budgetLeftUsd); return { ok: true, output: "" }; }, async repair() { throw new Error("no"); }, log() {} });
+  assert.deepEqual(none, [undefined], "no ceiling, no cap");
+});
+
 test("repairs count toward the USD ceiling", async () => {
   const out = await runNativeLoop(cfg([stage("a", "A")], { maxCostUsd: 5 }), {
     async runStage() { return { ok: false, output: "boom", usage: { costUsd: 0.1 } }; },

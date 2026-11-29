@@ -219,6 +219,7 @@ export async function runSteps(r: StepRecipe, config: LoopEngineConfig, deps: Ru
 
   try {
   for (let k = 1; ; k++) {
+    let unmarked = false;
     const planText = await opts.readPlan();
     if (planText === null) { note = "the plan file is missing after planning"; failed = true; break; }
     let todo = nextTodo(r, planText);
@@ -315,9 +316,13 @@ export async function runSteps(r: StepRecipe, config: LoopEngineConfig, deps: Ru
         continue;
       }
       // The batch passed but the plan does not say it was applied: stop rather than apply the same batch again.
-      note = `${todo.id} is still ${status ?? "missing"} after its run; stopped`;
-      failed = true;
-      break;
+      // A still-todo batch is rolled back below (the changes must not stay and be applied twice).
+      if (status !== "todo") {
+        note = `${todo.id} is still ${status ?? "missing"} after its run; stopped`;
+        failed = true;
+        break;
+      }
+      unmarked = true;
     }
 
     failed = true;
@@ -325,7 +330,7 @@ export async function runSteps(r: StepRecipe, config: LoopEngineConfig, deps: Ru
     // Blocked reason says which test failed (a shell stage) or which contract check refused the reply (an agent stage).
     const failedOut = r.noRepair ? [...sub.stages].reverse().find((o) => !o.ok) : undefined;
     const failing = failedOut?.output.split("\n").find((l) => (failedOut.stage.kind === "shellCommand" ? /^\s*(not ok\b|FAIL\b|FAILED\b|✖|E\s{2,}|\w*Error\b)/.test(l) : l.trim() !== ""));
-    const reason = oneLine(sub.statusSummary) + (failing ? ` (${oneLine(failing).slice(0, 160)})` : "");
+    const reason = (unmarked ? `${todo.id} is still todo after its run` : oneLine(sub.statusSummary)) + (failing ? ` (${oneLine(failing).slice(0, 160)})` : "");
     // A red Test Baseline or a failed agent/transport call says nothing about the step itself: it is restored and left
     // todo to be retried as-is. Anything else blocks it, so the next plan works around it.
     const suiteWasRed = redBefore && r.baselineKeys.includes(sub.failedStage?.defaultKey ?? "");
