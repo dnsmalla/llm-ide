@@ -241,6 +241,14 @@ test('/auth/reset-request writes the token to a 0600 file, never to the log or r
     assert.ok(!JSON.stringify(logs).includes(token) && !out.includes(token));
     assert.equal(logs[0][0], 'password_reset_token_issued');
     assert.match(out, /password-reset\//);
+    // A spent token's file is removed; an expired one is swept at the next request.
+    const { sweepResetFiles } = await import('../server/auth-routes.mjs');
+    fs.writeFileSync(path.join(dir, 'old.txt'), 'email: x\ntoken: t\nexpiresAt: 2000-01-01T00:00:00.000Z\n');
+    sweepResetFiles(dir);
+    assert.ok(!fs.existsSync(path.join(dir, 'old.txt')), 'an expired token file is removed');
+    assert.ok(fs.existsSync(file), 'a live token file stays');
+    sweepResetFiles(dir, { usedToken: token });
+    assert.ok(!fs.existsSync(file), 'the used token file is removed');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

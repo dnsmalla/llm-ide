@@ -89,6 +89,23 @@ export function isAuthRoute(url) {
       || path === '/auth/slack/status';
 }
 
+const resetDir = () => path.join(config.dataDir ?? path.dirname(config.dbPath), 'password-reset');
+
+/** Removes reset-token files that expired, or that hold `usedToken`, so a spent token is not left in the data folder (and its backups). */
+export function sweepResetFiles(dir = resetDir(), { usedToken = null, now = Date.now() } = {}) {
+  let names = [];
+  try { names = fs.readdirSync(dir).filter((n) => n.endsWith('.txt')); } catch { return; }
+  for (const name of names) {
+    const file = path.join(dir, name);
+    try {
+      const text = fs.readFileSync(file, 'utf8');
+      const token = /^token: (.*)$/m.exec(text)?.[1];
+      const expires = Date.parse(/^expiresAt: (.*)$/m.exec(text)?.[1] ?? '');
+      if ((usedToken && token === usedToken) || !(expires > now)) fs.unlinkSync(file);
+    } catch { /* gone or unreadable: the next sweep tries again */ }
+  }
+}
+
 export async function handleAuth(req, res, { db, logger, requestId }) {
   const url = req.url || '';
   const method = req.method;
@@ -291,9 +308,10 @@ export async function handleAuth(req, res, { db, logger, requestId }) {
     catch (err) { send(res, 400, { error: { code: 'VALIDATION_FAILED', message: err.message } }); return; }
     try {
       const result = createPasswordResetToken(db, { email: body.email });
+      sweepResetFiles();
       if (result.token) {
         // The token never goes to the (disk-persisted, unredacted) log: a 0600 file in the data dir.
-        const dir = path.join(config.dataDir ?? path.dirname(config.dbPath), 'password-reset');
+        const dir = resetDir();
         fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
         const name = crypto.createHash('sha256').update(String(result.email)).digest('hex').slice(0, 16);
         fs.writeFileSync(path.join(dir, `${name}.txt`),
@@ -319,6 +337,7 @@ export async function handleAuth(req, res, { db, logger, requestId }) {
     catch (err) { send(res, 400, { error: { code: 'VALIDATION_FAILED', message: err.message } }); return; }
     try {
       consumePasswordResetToken(db, { token: body.token, newPassword: body.newPassword });
+      sweepResetFiles(undefined, { usedToken: typeof body.token === 'string' ? body.token : null });
       safeAudit(db, { userId: null, requestId, ip, userAgent: ua, action: 'auth.password_reset', outcome: 'success' });
       send(res, 200, { ok: true });
     } catch (err) {
