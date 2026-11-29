@@ -44,6 +44,7 @@ export const PROJECT_GROUPS: readonly GroupDef[] = [
   { id: "paths", title: "Paths", sf: "folder.badge.gearshape", icon: "folder-cog", status: "works", band: "project", keywords: "paths folders notes export project" },
   { id: "repositories", title: "Repositories", sf: "arrow.triangle.branch", icon: "git-branch", status: "works", band: "project", keywords: "repositories git github gitlab tokens issues" },
   { id: "memory", title: "Memory & graph", sf: "brain", icon: "brain", status: "works", band: "project", keywords: "memory facts graph brain code graph generate refresh index" },
+  { id: "self-improvement", title: "Self-improvement", sf: "arrow.triangle.2.circlepath", icon: "refresh-cw", status: "works", band: "project", keywords: "self improvement lessons changes self-heal notes regression checks memory add learned" },
 ];
 
 export const ALL_GROUPS: readonly GroupDef[] = [...APP_GROUPS, ...PROJECT_GROUPS];

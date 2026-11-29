@@ -1,0 +1,111 @@
+import { useCallback, useMemo, useState } from "react";
+import { createHostFs } from "../../explorer/fs.ts";
+import { AddFact } from "../../explorer/memory/ProjectMemoryView.tsx";
+import { saveProjectFact } from "../../explorer/memory/memory-model.ts";
+import { call } from "../core-api.ts";
+import { bytesLabel, fileManagerLabel, projectError } from "../project-model.ts";
+import { useEnv, useRefreshOnFocus } from "../context.tsx";
+import { inSshMode } from "../../shell/host.ts";
+import { COPY_SERVER_PATH_LABEL, fileManagerActionFor } from "../../shell/server-path.ts";
+import { Button, ErrorText, Field, NeedsHost } from "../ui.tsx";
+import { MAX_CHECK_COMMAND, MAX_CHECK_TITLE, addRegressionCheck, checkProblem, loadFolder, type CheckDraft, type SiFolder } from "../self-improvement-model.ts";
+
+const EMPTY_DRAFT: CheckDraft = { title: "", verify: "", why: "" };
+
+/**
+ * The project's `system/self-improvement/` folder: each learned file, Show in Finder, and the two hand additions
+ * (a memory fact, a Loop regression check). Lessons, changes and Self-Heal notes are written by their own flows.
+ */
+export default function SelfImprovementSection() {
+  const { host, client } = useEnv();
+  const fs = useMemo(() => createHostFs(), []);
+  const [root, setRoot] = useState<string | null>(null);
+  const [data, setData] = useState<SiFolder | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [draft, setDraft] = useState<CheckDraft>(EMPTY_DRAFT);
+
+  const load = useCallback(() => {
+    host.projectMemory?.().then(
+      async (m) => { setRoot(m.root); setData(await loadFolder(fs)); setError(null); },
+      (e) => { setData(null); setError(projectError(e)); },
+    );
+  }, [host, fs]);
+  useRefreshOnFocus(load);
+
+  if (!host.projectMemory) return <NeedsHost what="The self-improvement folder" />;
+
+  const ssh = inSshMode();
+  const revealPath = host.revealPath;
+  const action = fileManagerActionFor(ssh, root, revealPath ? (rel) => revealPath.call(host, rel) : undefined);
+  const revealLabel = ssh ? COPY_SERVER_PATH_LABEL : fileManagerLabel();
+
+  const run = async (work: () => Promise<string | null>) => {
+    setBusy(true); setError(null); setNotice(null);
+    try { setNotice(await work()); load(); } catch (e) { setError(e instanceof Error ? e.message : projectError(e)); } finally { setBusy(false); }
+  };
+  const addFact = (text: string) => void run(async () => {
+    if (!root) throw new Error("Open a project first.");
+    await saveProjectFact(client, { workspaceRoot: root }, root, text);
+    return "Saved to project memory.";
+  });
+  const claim = () => (root ? call(client, "POST", "/kb/agent/self-improvement/claim", { workspaceRoot: root }) : Promise.resolve());
+  const addCheck = () => void run(async () => {
+    const path = await addRegressionCheck(fs, draft, claim);
+    setDraft(EMPTY_DRAFT);
+    return `Added ${path}. The Loop asks you to approve its command before the next Regression step runs it.`;
+  });
+  const reveal = (rel: string) => void run(async () => { await action?.run(rel); return null; });
+  const problem = draft.title || draft.verify ? checkProblem(draft) : null;
+
+  return (
+    <div className="st-stack">
+      <p className="st-hint">What this project learned, in <span className="st-pre">system/self-improvement/</span>. Copy the folder into another repository and that repository offers each item for review.</p>
+      <ErrorText text={error} />
+      {notice ? <p className="st-hint" role="status">{notice}</p> : null}
+      {data === null && !error ? <p className="st-hint" role="status">Loading...</p> : null}
+      {data ? (
+        <>
+          <ul className="st-stack" aria-label="Self-improvement files">
+            {data.files.map((f) => (
+              <li key={f.name} className="st-row">
+                <span className="st-grow"><span className="st-pre">{f.name}</span><br /><span className="st-hint">{f.what}</span></span>
+                <span className="st-hint">{!f.exists ? "not yet" : f.name === "regressions" ? `${data.checks.length} check(s)` : bytesLabel(f.sizeBytes)}</span>
+                {f.exists && action ? <Button disabled={busy} onClick={() => reveal(f.path)}>{revealLabel}</Button> : null}
+              </li>
+            ))}
+          </ul>
+          <AddFact busy={busy || !root} onAdd={addFact} />
+          <div className="st-stack" role="group" aria-label="Add a regression check">
+            <span className="st-label">Regression checks</span>
+            {data.checks.length > 0 ? (
+              <ul className="st-stack" aria-label="Regression checks">
+                {data.checks.map((c) => (
+                  <li key={c.path} className="st-row">
+                    <span className="st-grow">{c.title}<br /><span className="st-pre st-hint">{c.verify}</span></span>
+                    {action ? <Button disabled={busy} onClick={() => reveal(c.path)}>{revealLabel}</Button> : null}
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="st-hint">None yet. Add one when you fix something that must stay fixed.</p>}
+            <Field label="Check name">
+              <input className="st-input" value={draft.title} maxLength={MAX_CHECK_TITLE} placeholder="e.g. Login keeps the session after a restart"
+                onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
+            </Field>
+            <Field label="Command" hint={problem ?? "Runs in the project folder. It must exit 0 while the behaviour still works."}>
+              <input className="st-input st-pre" value={draft.verify} maxLength={MAX_CHECK_COMMAND} placeholder="e.g. npm test -- --test-name-pattern=session"
+                onChange={(e) => setDraft({ ...draft, verify: e.target.value })} />
+            </Field>
+            <Field label="Why it matters (optional)">
+              <input className="st-input" value={draft.why} maxLength={500} onChange={(e) => setDraft({ ...draft, why: e.target.value })} />
+            </Field>
+            <div className="st-row">
+              <Button tone="primary" disabled={busy || !draft.title || !draft.verify || problem !== null} onClick={addCheck}>Add regression check</Button>
+            </div>
+          </div>
+        </>
+      ) : null}
+    </div>
+  );
+}

@@ -67,6 +67,7 @@ const UI_PINNED = {
   "library/local-actions.ts": { sinks: 0, entries: 1 },
   "loop/native/NativeLoopScreen.tsx": { sinks: 1, entries: 1 },
   "settings/sections/MemorySection.tsx": { sinks: 2, entries: 1 },
+  "settings/sections/SelfImprovementSection.tsx": { sinks: 2, entries: 1 },
   "settings/sections/PathsSection.tsx": { sinks: 2, entries: 1 },
 };
 // Host plumbing: the command wrappers and the method type. Not buttons; pinned per site.

@@ -25,6 +25,7 @@ const BODIES: Readonly<Record<string, Loader<SectionComponent>>> = {
   paths: dflt(() => import("./sections/PathsSection.tsx")),
   repositories: dflt(() => import("./sections/RepositoriesSection.tsx")),
   memory: dflt(() => import("./sections/MemoryGroup.tsx")),
+  "self-improvement": dflt(() => import("./sections/SelfImprovementSection.tsx")),
 };
 
 export function createSettingsRegistry(): SettingsRegistry<SectionComponent> {
