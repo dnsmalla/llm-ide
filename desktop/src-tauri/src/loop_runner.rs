@@ -626,7 +626,8 @@ pub fn strip_git_env(c: &mut Command) {
 fn is_credential_env_name(name: &str) -> bool {
     let n = if cfg!(windows) { name.to_ascii_uppercase() } else { name.to_string() };
     const EXACT: [&str; 7] = ["GITHUB_TOKEN", "GH_TOKEN", "GITLAB_TOKEN", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"];
-    const SUFFIX: [&str; 7] = ["_TOKEN", "_SECRET", "_PASSWORD", "_API_KEY", "_ACCESS_KEY", "_PRIVATE_KEY", "_CREDENTIALS"];
+    // `_KEY` covers `_API_KEY`, `_ACCESS_KEY`, `_PRIVATE_KEY` and bare ones (`STRIPE_KEY`); `_PAT` is a personal access token.
+    const SUFFIX: [&str; 8] = ["_TOKEN", "_SECRET", "_PASSWORD", "_KEY", "_APIKEY", "_PAT", "_AUTH", "_CREDENTIALS"];
     // The private-registry tokens an install step (npm ci, yarn, pnpm via .npmrc) needs are kept.
     const KEEP: [&str; 2] = ["NPM_TOKEN", "NODE_AUTH_TOKEN"];
     if KEEP.contains(&n.as_str()) { return false; }
@@ -1486,11 +1487,11 @@ mod tests {
 
     #[test]
     fn credential_env_names_are_recognised() {
-        for n in ["GITHUB_TOKEN", "MY_SERVICE_SECRET", "DB_PASSWORD", "STRIPE_API_KEY", "AWS_ACCESS_KEY", "X_PRIVATE_KEY", "GCP_CREDENTIALS", "AWS_SESSION_TOKEN", "LLMIDE_JWT", "ANTHROPIC_API_KEY"] {
+        for n in ["GITHUB_TOKEN", "MY_SERVICE_SECRET", "DB_PASSWORD", "STRIPE_API_KEY", "AWS_ACCESS_KEY", "X_PRIVATE_KEY", "GCP_CREDENTIALS", "AWS_SESSION_TOKEN", "LLMIDE_JWT", "ANTHROPIC_API_KEY", "STRIPE_KEY", "SENTRY_AUTH", "GITLAB_PAT", "MAPS_APIKEY"] {
             assert!(is_credential_env_name(n), "{n}");
         }
         // NPM_TOKEN / NODE_AUTH_TOKEN stay: an install step needs them for a private registry.
-        for n in ["PATH", "HOME", "JAVA_HOME", "TOKEN_COUNT", "NODE_ENV", "LLMIDEX", "NPM_TOKEN", "NODE_AUTH_TOKEN"] {
+        for n in ["PATH", "HOME", "JAVA_HOME", "TOKEN_COUNT", "NODE_ENV", "LLMIDEX", "NPM_TOKEN", "NODE_AUTH_TOKEN", "KEYCHAIN_PATH", "SSH_AUTH_SOCK"] {
             assert!(!is_credential_env_name(n), "{n}");
         }
         let mut c = Command::new("x");
