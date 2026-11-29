@@ -1,7 +1,7 @@
 // Project and session memory for the memory viewer. Two GET routes and two DELETE routes on the Node core
 // (extension/routes/agent.mjs): /kb/agent/project-memory and /kb/agent/session-memory. Facts are text the model
 // wrote, so they are returned as plain strings and rendered as text only. The writes are explicit, one fact or one section at a time.
-import { call, type CoreClient } from "../../settings/core-api.ts";
+import { ApiError, call, type CoreClient } from "../../settings/core-api.ts";
 import { displayLine } from "../scm/model.ts";
 import { isRecord } from "../../../kit/src/decode.ts";
 
@@ -113,6 +113,35 @@ export async function deleteProjectFact(client: CoreClient, target: Pick<MemoryT
   const body: Record<string, unknown> = { repo, fact };
   if (target.workspaceRoot) body.workspaceRoot = target.workspaceRoot;
   return decodeProjectFacts(await call(client, "DELETE", "/kb/agent/project-memory", body, signal));
+}
+
+/** The longest fact a person may add by hand (the core's limit). */
+export const MAX_HAND_FACT = 500;
+
+/** Why `text` cannot be saved as a fact, or null. Mirrors the core's check (it is the authority). */
+export function handFactProblem(text: string): string | null {
+  const t = text.replace(/\s+/g, " ").trim();
+  if (t.length < 3) return "Write at least 3 characters.";
+  if (t.length > MAX_HAND_FACT) return `Keep it under ${MAX_HAND_FACT} characters.`;
+  return null;
+}
+
+/** Adds a fact by hand, or changes `replace` into it; returns every fact after the write (the core refuses secrets). */
+export async function saveProjectFact(client: CoreClient, target: Pick<MemoryTarget, "workspaceRoot">, repo: string, fact: string, replace?: string, signal?: AbortSignal): Promise<string[]> {
+  const problem = handFactProblem(fact);
+  if (problem) throw new Error(problem);
+  const body: Record<string, unknown> = { repo, fact };
+  if (replace !== undefined) body.replace = replace;
+  if (target.workspaceRoot) body.workspaceRoot = target.workspaceRoot;
+  try {
+    return decodeProjectFacts(await call(client, "POST", "/kb/agent/project-memory", body, signal));
+  } catch (e) {
+    // The client keeps codes, not the core's text. The length was checked above, so a 400 is the secret refusal.
+    if (e instanceof ApiError && e.status === 400) throw new Error("that looks like a password or key, and memory is shared with the project");
+    if (e instanceof ApiError && e.code === "NOT_FOUND") throw new Error("that fact changed since Memory was opened; reopen it");
+    if (e instanceof ApiError && e.code === "REPO_NOT_ALLOWED") throw new Error("this folder is not on your allowed repository list");
+    throw e;
+  }
 }
 
 /** Clears every project fact; returns the remaining facts (normally []). */

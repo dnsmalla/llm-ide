@@ -8,7 +8,8 @@ export type BuiltinAction =
   | { kind: "clearChat" }
   | { kind: "openSection"; section: string }
   | { kind: "switchModel" }
-  | { kind: "selfHeal" };
+  | { kind: "selfHeal" }
+  | { kind: "remember" };
 
 export interface Builtin {
   label: string;
@@ -27,6 +28,7 @@ export const BUILTINS: readonly Builtin[] = [
   b("/model", "Switch the model for the current provider", { kind: "switchModel" }, { insert: "/model " }),
   b("/config", "Open Settings", { kind: "openSection", section: "settings" }, { aliases: ["/settings"] }),
   b("/self-heal", "Report this problem to Self-Heal so the app can try to fix it (debug builds)", { kind: "selfHeal" }, { aliases: ["/heal"], insert: "/self-heal " }),
+  b("/remember", "Save a fact to this project's memory, recalled in later chats", { kind: "remember" }, { insert: "/remember " }),
   // `section` is a section id, optionally `:<pane>` for the Library pane to open (see chat/surface.tsx).
   b("/loop", "Open the Loop", { kind: "openSection", section: "loop" }),
   b("/mcp", "Open your MCP servers", { kind: "openSection", section: "library:mcp-plugins" }),
@@ -50,7 +52,8 @@ export type BuiltinCall =
   | { kind: "clearChat" }
   | { kind: "openSection"; section: string }
   | { kind: "switchModel"; argument: string }
-  | { kind: "selfHeal"; argument: string };
+  | { kind: "selfHeal"; argument: string }
+  | { kind: "remember"; argument: string };
 
 /** Recognises a built-in in text as typed (whole-message, case/whitespace tolerant, like the Mac). */
 export function parseBuiltin(text: string): BuiltinCall | null {
@@ -60,6 +63,8 @@ export function parseBuiltin(text: string): BuiltinCall | null {
   if (lower === "/model" || lower.startsWith("/model ")) return { kind: "switchModel", argument: t.slice("/model".length).trim() };
   const heal = /^\/(?:self-heal|heal)(?:\s+([\s\S]*))?$/i.exec(t);
   if (heal) return { kind: "selfHeal", argument: (heal[1] ?? "").trim() };
+  const remember = /^\/remember(?:\s+([\s\S]*))?$/i.exec(t);
+  if (remember) return { kind: "remember", argument: (remember[1] ?? "").trim() };
   const hit = BY_NAME.get(lower);
   if (!hit) return null;
   if (hit.action.kind === "clearChat") return { kind: "clearChat" };

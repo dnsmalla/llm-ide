@@ -44,6 +44,15 @@
     }
   },
   {
+    "label": "/remember",
+    "aliases": [],
+    "description": "Save a fact to this project's memory, recalled in later chats",
+    "insert": "/remember ",
+    "action": {
+      "kind": "remember"
+    }
+  },
+  {
     "label": "/loop",
     "aliases": [],
     "description": "Open the Loop",

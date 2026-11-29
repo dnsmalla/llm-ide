@@ -2,13 +2,17 @@
 // ProjectMemoryView wording and its explicit prune actions: one project fact, all project facts, or this chat's
 // session memory. Fact text is untrusted model output and is always rendered as text (React escapes it).
 import { useEffect, useState } from "react";
-import { StatusBanner } from "@llmide/ui-kit";
+import { Button, Field, StatusBanner } from "@llmide/ui-kit";
+import "../../settings/settings.css"; // the kit's Field and Button styles (as the SSH dialog does)
 import type { CoreClient } from "../../settings/core-api.ts";
 import {
   clearProjectFacts,
   decideInbox,
   deleteProjectFact,
+  handFactProblem,
   loadInbox,
+  MAX_HAND_FACT,
+  saveProjectFact,
   noteTitle,
   type Inbox,
   factLearned,
@@ -30,6 +34,61 @@ export type MemoryState = { status: "loading" } | { status: "ready"; data: Memor
 export interface MemoryActions {
   onDeleteFact(fact: string): void;
   onForgetSession(): void;
+  /** Change one fact's text (absent: no Edit action). */
+  onEditFact?(fact: string, text: string): void;
+}
+
+/** One project fact; Edit turns it into a field (kept local, so typing never re-renders the list). */
+function FactRow({ fact, stale, busy, actions }: { fact: string; stale: boolean; busy: boolean; actions?: MemoryActions }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const learned = factLearned(fact);
+  if (draft !== null && actions?.onEditFact) {
+    const problem = handFactProblem(draft);
+    const save = () => { if (!problem) { actions.onEditFact!(fact, draft); setDraft(null); } };
+    return (
+      <li className="mem-fact mem-fact-edit">
+        <Field label="Edit this fact" hint={problem ?? undefined}>
+          <input className="st-input" value={draft} maxLength={MAX_HAND_FACT} autoFocus
+            onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") save(); if (e.key === "Escape") setDraft(null); }} />
+        </Field>
+        <span className="mem-inbox-actions">
+          <Button tone="primary" disabled={busy || problem !== null} onClick={save}>Save</Button>
+          <Button onClick={() => setDraft(null)}>Cancel</Button>
+        </span>
+      </li>
+    );
+  }
+  return (
+    <li className="mem-fact mem-fact-row">
+      <div>
+        <span>{factText(fact)}</span>
+        {learned && <span className="mem-learned">{`Learned ${learned}`}</span>}
+        {stale && <span className="mem-learned" role="note">May be outdated: every file this mentions is gone from the project</span>}
+      </div>
+      {actions && (
+        <span className="mem-inbox-actions">
+          {actions.onEditFact && <button type="button" className="mem-link" aria-label={`Edit ${factText(fact)}`} disabled={busy} onClick={() => setDraft(factText(fact))}>Edit</button>}
+          <button type="button" className="mem-trash" aria-label={`Forget ${factText(fact)}`} title="Forget this fact" disabled={busy} onClick={() => actions.onDeleteFact(fact)}>×</button>
+        </span>
+      )}
+    </li>
+  );
+}
+
+/** Add a fact by hand: it is saved to the project memory and recalled in later chats like a learned one. */
+export function AddFact({ busy, onAdd }: { busy: boolean; onAdd: (text: string) => void }) {
+  const [text, setText] = useState("");
+  const problem = text.trim() === "" ? null : handFactProblem(text);
+  const add = () => { if (text.trim() && !problem) { onAdd(text); setText(""); } };
+  return (
+    <div className="mem-add" role="group" aria-label="Add a project fact">
+      <Field label="Remember a fact about this project" hint={problem ?? "Recalled in later chats. Never put a password or key here: memory is shared with the project."}>
+        <input className="st-input" value={text} maxLength={MAX_HAND_FACT} placeholder="e.g. Run the tests with make test, never npm test."
+          onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") add(); }} />
+      </Field>
+      <Button tone="primary" disabled={busy || text.trim() === "" || problem !== null} onClick={add}>Add</Button>
+    </div>
+  );
 }
 
 const EMPTY_NO_PROJECT = "Open a project folder (or index a repo) to capture memory.";
@@ -74,19 +133,7 @@ export function MemoryBody({ state, busy = false, actions }: { state: MemoryStat
               </div>
             </div>
             <ul className="mem-list" aria-label="Project facts">
-              {facts.map((f, i) => {
-                const learned = factLearned(f);
-                return (
-                  <li key={`p${i}`} className="mem-fact mem-fact-row">
-                    <div>
-                      <span>{factText(f)}</span>
-                      {learned && <span className="mem-learned">{`Learned ${learned}`}</span>}
-                      {stale.has(f) && <span className="mem-learned" role="note">May be outdated: every file this mentions is gone from the project</span>}
-                    </div>
-                    {actions && <button type="button" className="mem-trash" aria-label={`Forget ${factText(f)}`} title="Forget this fact" disabled={busy} onClick={() => actions.onDeleteFact(f)}>×</button>}
-                  </li>
-                );
-              })}
+              {facts.map((f, i) => <FactRow key={`p${i}:${f}`} fact={f} stale={stale.has(f)} busy={busy} actions={actions} />)}
             </ul>
           </section>
         )}
@@ -175,6 +222,17 @@ export function ProjectMemoryView({ client, repos, workspaceRoot, sessionId, onC
     }).finally(() => setBusy(false));
   };
 
+  // The core answers with every fact after the write, and says why it refused (too short, a secret).
+  const saveFact = (text: string, replace?: string) => {
+    const repo = ready?.project?.repo;
+    if (!repo || busy) return;
+    setBusy(true);
+    setActionError(null);
+    void saveProjectFact(client, { workspaceRoot }, repo, text, replace).then(setFacts).catch((e: unknown) => {
+      setActionError(`Couldn't save the fact${e instanceof Error && e.message ? `: ${e.message}` : "."}`);
+    }).finally(() => setBusy(false));
+  };
+
   const clearAll = () => {
     const repo = ready?.project?.repo;
     setConfirm(null);
@@ -225,7 +283,8 @@ export function ProjectMemoryView({ client, repos, workspaceRoot, sessionId, onC
         </div>
       </header>
       {actionError && <StatusBanner severity="error" message={actionError} />}
-      <MemoryBody state={state} busy={busy} actions={{ onDeleteFact: deleteFact, onForgetSession: () => setConfirm("session") }} />
+      <MemoryBody state={state} busy={busy} actions={{ onDeleteFact: deleteFact, onForgetSession: () => setConfirm("session"), onEditFact: (fact, text) => saveFact(text, fact) }} />
+      {ready?.project?.repo ? <AddFact busy={busy} onAdd={(text) => saveFact(text)} /> : null}
       {inbox && <InboxSection inbox={inbox} busy={busy} onDecide={decide} />}
       {confirm && (
         <div className="mem-confirm" role="alertdialog" aria-label={confirm === "project" ? "Clear all project memory?" : "Forget this chat's memory?"}>

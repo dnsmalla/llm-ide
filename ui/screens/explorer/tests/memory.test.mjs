@@ -192,3 +192,39 @@ test("a fact the core flags as stale is labelled in the viewer; an older core wi
   assert.equal(out.match(/May be outdated/g).length, 1);
   assert.match(out, /src\/worker\.ts<\/span>.*May be outdated: every file this mentions is gone/s);
 });
+
+test("add and edit by hand send the documented POST body; the fixture reply decodes", async () => {
+  const added = fixture("post-kb-agent-project-memory-200-add.json");
+  const client = fakeClient({ "POST /kb/agent/project-memory": added.response });
+  assert.deepEqual(await model.saveProjectFact(client, { workspaceRoot: "/w" }, "/r", "Run the tests with make test."), added.response.facts);
+  await model.saveProjectFact(client, {}, "/r", "New text.", "[db|x] old (t:2026-10-01)");
+  assert.deepEqual(client.calls.map((c) => [c.method, c.path, c.body]), [
+    ["POST", "/kb/agent/project-memory", { repo: "/r", fact: "Run the tests with make test.", workspaceRoot: "/w" }],
+    ["POST", "/kb/agent/project-memory", { repo: "/r", fact: "New text.", replace: "[db|x] old (t:2026-10-01)" }],
+  ]);
+  assert.equal(model.handFactProblem("ok"), "Write at least 3 characters.");
+  assert.match(model.handFactProblem("y".repeat(501)), /under 500/);
+  assert.equal(model.handFactProblem("  Run   the tests  "), null);
+});
+
+test("each project fact offers Edit only when the viewer can save; the Add box is its own component", async () => {
+  const { AddFact } = await load("memory/ProjectMemoryView.tsx");
+  const data = { project: { facts: ["Run the tests with make test. (t:2026-11-29)"], stale: [], repo: "/r" }, projectFailed: false, session: [] };
+  const withEdit = html(h(MemoryBody, { state: { status: "ready", data }, actions: { onDeleteFact: () => {}, onForgetSession: () => {}, onEditFact: () => {} } }));
+  assert.match(withEdit, /aria-label="Edit Run the tests with make test\."/);
+  assert.doesNotMatch(html(h(MemoryBody, { state: { status: "ready", data }, actions: { onDeleteFact: () => {}, onForgetSession: () => {} } })), /aria-label="Edit /);
+  const add = html(h(AddFact, { busy: false, onAdd: () => {} }));
+  assert.match(add, /Remember a fact about this project/);
+  assert.match(add, /Never put a password or key here/);
+  assert.match(add, /<button[^>]*disabled=""[^>]*>Add<\/button>/, "Add waits for text");
+});
+
+test("saving a fact says why in plain words: too short before sending, a secret or a changed fact after", async () => {
+  const { ApiError } = await load("../settings/core-api.ts");
+  const refuse = (status, code) => () => { throw new ApiError(status, code); };
+  await assert.rejects(model.saveProjectFact(fakeClient({}), {}, "/r", "ok"), /at least 3 characters/);
+  const client = fakeClient({ "POST /kb/agent/project-memory": refuse(400, "VALIDATION_FAILED") });
+  await assert.rejects(model.saveProjectFact(client, {}, "/r", "the key is abc"), /password or key/);
+  assert.equal(client.calls.length, 1, "the short one was never sent");
+  await assert.rejects(model.saveProjectFact(fakeClient({ "POST /kb/agent/project-memory": refuse(404, "NOT_FOUND") }), {}, "/r", "new text", "old"), /reopen it/);
+});

@@ -303,3 +303,15 @@ test("/self-heal and /heal carry what the user typed as the problem description"
   assert.equal(c.parseBuiltin("please /self-heal this"), null);
   assert.ok(c.RESERVED_NAMES.has("/self-heal") && c.RESERVED_NAMES.has("/heal"));
 });
+
+test("/remember carries the fact to the remember handler; it is a client command, never sent to the model", () => {
+  assert.deepEqual(c.parseBuiltin("/remember Run the tests with make test."), { kind: "remember", argument: "Run the tests with make test." });
+  assert.deepEqual(c.parseBuiltin("  /REMEMBER   the core binds 127.0.0.1 "), { kind: "remember", argument: "the core binds 127.0.0.1" });
+  assert.deepEqual(c.parseBuiltin("/remember"), { kind: "remember", argument: "" });
+  assert.equal(c.parseBuiltin("/remembering things"), null);
+  assert.equal(c.parseBuiltin("please /remember this"), null);
+  assert.ok(c.RESERVED_NAMES.has("/remember"));
+  const saved = [];
+  c.runBuiltin({ kind: "remember", argument: "Use pnpm." }, [], { clearChat() {}, openSection() {}, setModel() {}, say() {}, selfHeal() {}, remember: (f) => saved.push(f) });
+  assert.deepEqual(saved, ["Use pnpm."]);
+});

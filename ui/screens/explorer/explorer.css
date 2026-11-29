@@ -135,3 +135,10 @@
 .chat-dock-mode .chat-composer-bar > * { min-width: 0; }
 .chat-dock-mode .chat-composer-bar .chat-pick { flex: 1 1 145px; max-width: 100%; }
 .chat-dock-mode .chat-ghost { white-space: normal; overflow-wrap: anywhere; }
+
+/* Memory viewer: add or edit a fact by hand. */
+.mem-add { display: flex; align-items: flex-end; gap: 8px; margin-top: 12px; }
+.mem-add .st-field { flex: 1; min-width: 0; }
+.mem-add .st-input, .mem-fact-edit .st-input { width: 100%; }
+.mem-fact-edit { display: flex; align-items: flex-end; gap: 8px; }
+.mem-fact-edit .st-field { flex: 1; min-width: 0; }

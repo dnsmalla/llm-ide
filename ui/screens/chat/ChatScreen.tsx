@@ -39,6 +39,7 @@ import {
 import { memoryClient } from "./memory-client";
 import { factText, loadMemory } from "../explorer/memory/memory-model.ts";
 import { ProjectMemoryView } from "../explorer/memory/ProjectMemoryView";
+import { saveProjectFact } from "../explorer/memory/memory-model";
 import type { ChatState } from "./state";
 import { createChatUiStore, type ChatPrefs, type ChatUiStore } from "./ui-state";
 import { DockHeader } from "./DockHeader";
@@ -117,6 +118,16 @@ export function ChatScreen({ controller, store, core, host, initialSessionId = n
   useEffect(() => subscribeRemoteProject(() => setRemoteId(remoteProjectId())), []);
   const [projectMemoryOpen, setProjectMemoryOpen] = useState(false);
   const memoryCore = useMemo(() => memoryClient(core), [core]);
+  // `/remember <fact>`: the open project's memory, the same root the memory viewer resolves.
+  // The root is read at call time through a ref, so this stays one function (the composer rebuilds on a new one).
+  const projectRootRef = useRef(host.projectRoot);
+  projectRootRef.current = host.projectRoot;
+  const rememberFact = useCallback(async (fact: string): Promise<string> => {
+    const root = projectRootRef.current?.() ?? null;
+    if (!root) throw new Error("open a project first");
+    const facts = await saveProjectFact(memoryCore, { workspaceRoot: root }, root, fact);
+    return `Saved to this project's memory (${facts.length} fact${facts.length === 1 ? "" : "s"}). Later chats will recall it.`;
+  }, [memoryCore]);
   const memoryChip = useRef<HTMLButtonElement>(null);
   // Closing the viewer hands focus back to the chip that opened it.
   const closeProjectMemory = useCallback(() => { setProjectMemoryOpen(false); memoryChip.current?.focus(); }, []);
@@ -595,7 +606,7 @@ export function ChatScreen({ controller, store, core, host, initialSessionId = n
             {approvals?.(state)}
             <DraftComposer
               key={`${activeId}:${refineNonce}:${controller.getView(activeId).draftRev}`} controller={controller} id={activeId} active={active} collapsible
-              compose={host.compose} registry={attachmentRegistry} models={groups} mode={current.mode} setMode={(mode) => setCurrent({ mode })} clearChat={() => void newChat()}
+              compose={host.compose} registry={attachmentRegistry} rememberFact={noProject ? undefined : rememberFact} models={groups} mode={current.mode} setMode={(mode) => setCurrent({ mode })} clearChat={() => void newChat()}
               setModel={(provider, model) => { setCurrent({ provider, model }); if (route?.enabled) putRoute(core, activeId, { provider, model }).then(setRoute).catch(() => undefined); }}
               busy={busy} aborting={state.phase === "aborting"} queue={state.queue} history={history}
               notices={<PromptNotices items={promptNotices} onClose={closeNotice} />}
@@ -630,15 +641,15 @@ export function ChatScreen({ controller, store, core, host, initialSessionId = n
 }
 
 /** Owns the draft text locally (typing never re-renders the conversation) and saves it per chat on every change. */
-function DraftComposer({ controller, id, compose, registry, models, mode, setMode, setModel, clearChat, active, ...rest }: { controller: ChatController; id: string; compose?: ComposeServices; registry: AttachmentRegistry; models: ModelGroup[]; mode: string; setMode: (id: string) => void; setModel: (provider: string, model: string) => void; clearChat: () => void; active: boolean } & Omit<ComposerProps, "draft" | "onDraft" | "extras" | "active">) {
+function DraftComposer({ controller, id, compose, registry, models, mode, setMode, setModel, clearChat, active, rememberFact, ...rest }: { controller: ChatController; id: string; compose?: ComposeServices; registry: AttachmentRegistry; models: ModelGroup[]; mode: string; setMode: (id: string) => void; setModel: (provider: string, model: string) => void; clearChat: () => void; active: boolean; rememberFact?: (fact: string) => Promise<string> } & Omit<ComposerProps, "draft" | "onDraft" | "extras" | "active">) {
   const [draft, setDraft] = useState(() => controller.getView(id).draft);
   const onDraft = (t: string) => { setDraft(t); controller.setView(id, { draft: t }); };
   const notice = <PlanSwitchNotice draft={draft} mode={mode} onSwitch={() => setMode("plan")} />;
   // `/self-heal …` reports this chat's last exchange; the screen owns the messages, the composer only the command.
   // Memoised: the composer rebuilds its model whenever the services object changes identity.
   const withReport = useMemo<ComposeServices | undefined>(
-    () => (compose ? { ...compose, reportProblem: (d) => reportFromChat({ report: reportChatProblem, pending: pendingCount }, d, controller.getState(id).messages) } : undefined),
-    [compose, controller, id],
+    () => (compose ? { ...compose, reportProblem: (d) => reportFromChat({ report: reportChatProblem, pending: pendingCount }, d, controller.getState(id).messages), ...(rememberFact ? { rememberFact } : {}) } : undefined),
+    [compose, controller, id, rememberFact],
   );
   if (!withReport) return <>{notice}<Composer {...rest} active={active} draft={draft} onDraft={onDraft} /></>;
   return <>{notice}<ComposerWithExtras {...rest} active={active} draft={draft} onDraft={onDraft} compose={withReport} registry={registry} models={models} setMode={setMode} setModel={setModel} clearChat={clearChat} chatId={id} /></>;

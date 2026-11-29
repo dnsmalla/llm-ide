@@ -30,6 +30,8 @@ export interface ComposeServices {
   openSection?: (section: string) => boolean;
   /** `/self-heal <description>`: records the problem (with this chat's last exchange) and answers what to do next. */
   reportProblem?: (description: string) => Promise<string>;
+  /** `/remember <fact>`: saves the fact to the open project's memory; resolves to the line to show. */
+  rememberFact?: (fact: string) => Promise<string>;
 }
 
 export interface SendExtra { skills?: string[]; attachments?: WireAttachment[] }
@@ -119,6 +121,12 @@ export function useComposerExtras(o: ExtrasOptions): ComposerExtras {
           const report = services.reportProblem;
           if (!report) return setFlash("Self-Heal is not available in this build.");
           void report(description).then(setFlash, () => setFlash("Could not record the problem. Try again."));
+        },
+        remember: (fact) => {
+          const save = services.rememberFact;
+          if (!save) return setFlash("Open a project to save to its memory.");
+          if (!fact) return setFlash("Type the fact after /remember, e.g. /remember Run the tests with make test.");
+          void save(fact).then(setFlash, (e: unknown) => setFlash(`Not saved: ${e instanceof Error && e.message ? e.message : "try again"}`));
         },
       });
       return null;
