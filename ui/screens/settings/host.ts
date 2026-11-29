@@ -117,6 +117,21 @@ export interface ComponentStatus {
   host: string;
 }
 
+/** One thing the desktop keeps on disk (Settings > Storage). Clear is by id; the page never supplies a path. */
+export interface StorageItem {
+  id: string;
+  label: string;
+  location: string;
+  bytes: number;
+  kind: "data" | "cache" | "log" | "work";
+  clearable: boolean;
+  note: string;
+}
+export interface StorageDiskReport {
+  items: StorageItem[];
+  totalBytes: number;
+}
+
 /** The core's log tail as the Server & Backend group shows it. Paths come from the host, never the page. */
 export interface CoreLogText {
   path: string;
@@ -323,6 +338,9 @@ export interface SettingsHost {
   /** The core's log tail for the Server & Backend group (fixed paths under the app data dir, bounded). */
   coreLog?(): Promise<CoreLogText>;
   clearCoreLog?(): Promise<void>;
+  /** Real disk use of everything the desktop keeps, and a clear (by item id) for the safe-to-delete parts; returns bytes freed. */
+  storageReport?(): Promise<StorageDiskReport>;
+  clearStorage?(id: string): Promise<number>;
   /** The open project's layout and memory files (read-only, host-resolved; the page never supplies a path). */
   projectPaths?(): Promise<ProjectPaths>;
   /** Re-create the active project's missing canonical folders (never overwrites existing files). */

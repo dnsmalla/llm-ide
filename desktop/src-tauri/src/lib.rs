@@ -22,6 +22,7 @@ mod docgen_dest;
 mod core_env;
 mod core_host;
 mod core_log;
+mod storage;
 mod feature_rebuild;
 mod foreign_core;
 mod fs_ops;
@@ -378,6 +379,8 @@ macro_rules! product_handlers {
                 feature_rebuild::feature_rebuild,
                 core_log::core_log_read,
                 core_log::core_log_clear,
+                storage::storage_report,
+                storage::storage_clear,
                 read_graph_file,
                 project::project_open,
                 project::project_open_recent,

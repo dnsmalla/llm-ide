@@ -34,7 +34,7 @@ export const APP_GROUPS: readonly GroupDef[] = [
   { id: "general", title: "General", sf: "globe", icon: "globe", status: "works", band: "app", keywords: "theme appearance language tray account terminal developer" },
   { id: "providers", title: "Providers", sf: "key.horizontal", icon: "key-round", status: "works", band: "app", keywords: "provider key api model connection" },
   { id: "model-routing", title: "Model routing", sf: "dial.medium", icon: "gauge", status: "works", band: "app", keywords: "model routing image video decision limits tiers roles" },
-  { id: "agent-history", title: "Agent history", sf: "clock.arrow.circlepath", icon: "rotate-ccw-clock", status: "works", band: "app", keywords: "history storage retention clear compact archive" },
+  { id: "agent-history", title: "Storage & history", sf: "clock.arrow.circlepath", icon: "rotate-ccw-clock", status: "works", band: "app", keywords: "history storage retention clear compact archive cache disk size logs" },
   { id: "trust", title: "Security", sf: "lock.shield", icon: "shield-check", status: "works", band: "app", keywords: "security tool permissions tools always allow trust folders extensions sources allowlist" },
   { id: "optional-components", title: "Optional components", sf: "puzzlepiece.extension", icon: "puzzle", status: "works", band: "app", keywords: "mermaid diagram rtk token saving install" },
   { id: "self-heal", title: "Self-Heal", sf: "stethoscope", icon: "stethoscope", status: "dev-only", band: "app" },

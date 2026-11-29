@@ -9,6 +9,7 @@
 // Still not provided: nothing blocks a macOS build; Windows/Linux hosts share the same commands.
 import type { CoreClient as SettingsCoreClient, CoreResponse } from "../settings/core-api";
 import { switchToSshMode } from "./host.ts";
+import { decodeStorageDisk } from "../settings/storage-model";
 import { decodeComponentStatus, decodeCoreLog, decodeRtkStatus } from "../settings/components-model";
 import { decodeMemory, decodePaths } from "../settings/project-model";
 import { decodeHubCheck, decodeHubLogin, decodeRemoteServerConfig, decodeRemoteSshResult } from "../settings/remote-model";
@@ -304,6 +305,15 @@ export function createSettingsEnv(d: SettingsAdapterDeps): SettingsEnv {
         },
         async clearCoreLog() {
           await d.invoke<unknown>("core_log_clear");
+        },
+        async storageReport() {
+          const r = decodeStorageDisk(await d.invoke<unknown>("storage_report"));
+          if (!r) throw new Error("the desktop host returned a storage report this app cannot read");
+          return r;
+        },
+        async clearStorage(id: string) {
+          const n = await d.invoke<unknown>("storage_clear", { id });
+          return typeof n === "number" && Number.isFinite(n) ? n : 0;
         },
         async projectPaths() {
           const p = decodePaths(await d.invoke<unknown>("project_paths"));

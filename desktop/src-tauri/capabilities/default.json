@@ -50,6 +50,8 @@
     "allow-feature-rebuild",
     "allow-core-log-read",
     "allow-core-log-clear",
+    "allow-storage-report",
+    "allow-storage-clear",
     "allow-capture-status",
     "allow-capture-request-permission",
     "allow-start-system-dictation",

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { StatusBanner } from "@llmide/ui-kit";
 import { AgentHistoryModel, CLEAR_AGES, CLEAR_CONFIRM_WORD, clearSuccess, formatBytes, healthLines, rowLabel, scopeSentence, storeStateSentence, whenText, type ClearAge } from "../agent-history-model.ts";
 import { LTA_MODES, LTA_TEXT, isLtaMode, ltaRestartText, needsOffConfirm, type LtaMode } from "../misc-model.ts";
@@ -6,6 +6,8 @@ import { describeError } from "../errors.ts";
 import { useEnv, useModel, useRefreshOnFocus, useStore } from "../context.tsx";
 import type { ClearScope } from "../decoders.ts";
 import { Button, ErrorText, Field, NeedsHost, TypedConfirm } from "../ui.tsx";
+import { KIND_LABEL, confirmText, offersClear } from "../storage-model.ts";
+import type { StorageDiskReport } from "../host.ts";
 
 export default function AgentHistorySection() {
   const { client } = useEnv();
@@ -20,6 +22,7 @@ export default function AgentHistorySection() {
 
   return (
     <div className="st-stack">
+      <DiskUsage />
       <LtaControl />
       <h3 className="st-label">Storage</h3>
       <ErrorText text={s.loadError} />
@@ -143,6 +146,65 @@ function LtaControl() {
           </div>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+function DiskUsage() {
+  const { host } = useEnv();
+  const [report, setReport] = useState<StorageDiskReport | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [freed, setFreed] = useState<string | null>(null);
+  const load = useCallback(() => {
+    if (!host.storageReport) return;
+    setLoading(true);
+    setError(null);
+    host.storageReport().then((r) => setReport(r), (e) => setError(describeError(e))).finally(() => setLoading(false));
+  }, [host]);
+  useEffect(load, [load]);
+  if (!host.storageReport || !host.clearStorage) return <NeedsHost what="The disk usage view" />;
+  const clear = (id: string) => {
+    setBusy(true);
+    setError(null);
+    host.clearStorage!(id).then((n) => { setFreed(`Freed ${formatBytes(n)}.`); setConfirming(null); load(); }, (e) => setError(describeError(e))).finally(() => setBusy(false));
+  };
+  return (
+    <div className="st-stack" role="group" aria-label="Disk usage">
+      <h3 className="st-label">Disk usage</h3>
+      {report ? <p className="st-hint">{`This app uses ${formatBytes(report.totalBytes)} on this computer.`}</p> : loading ? <p className="st-hint" role="status">Measuring disk use...</p> : null}
+      <ErrorText text={error} />
+      {freed ? <p className="st-ok" role="status">{freed}</p> : null}
+      {report ? (
+        <table className="st-table" aria-label="Disk usage">
+          <thead><tr><th>Item</th><th>Location</th><th>Size</th><th /></tr></thead>
+          <tbody>
+            {report.items.map((i) => (
+              <tr key={i.id}>
+                <td>{i.label} <span className="st-badge">{KIND_LABEL[i.kind]}</span></td>
+                <td>{i.location}</td>
+                <td>{formatBytes(i.bytes)}</td>
+                <td>
+                  {offersClear(i) ? (
+                    confirming === i.id ? (
+                      <div className="st-dialog" role="alertdialog" aria-label={`Clear ${i.label}`}>
+                        <p>{confirmText(i, formatBytes)}</p>
+                        <div className="st-row">
+                          <Button onClick={() => setConfirming(null)} disabled={busy}>Cancel</Button>
+                          <Button tone="danger" disabled={busy} onClick={() => clear(i.id)}>{busy ? "Clearing..." : "Clear"}</Button>
+                        </div>
+                      </div>
+                    ) : <Button disabled={busy} onClick={() => { setFreed(null); setConfirming(i.id); }}>Clear...</Button>
+                  ) : <span className="st-hint">{i.note}</span>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : null}
+      <div className="st-row"><Button disabled={loading || busy} onClick={load}>Refresh</Button></div>
     </div>
   );
 }

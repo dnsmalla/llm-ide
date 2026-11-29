@@ -44,6 +44,8 @@ const COMMANDS: &[&str] = &[
     "feature_rebuild",
     "core_log_read",
     "core_log_clear",
+    "storage_report",
+    "storage_clear",
     "capture_status",
     "capture_request_permission",
     "start_system_dictation",
