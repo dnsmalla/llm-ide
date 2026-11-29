@@ -159,11 +159,6 @@ export function capByBudget(stage: LoopStage, defaultMs: number): number {
   return left === undefined ? defaultMs : Math.min(defaultMs, left * 1000);
 }
 
-/** What the run may still spend on one agent call, set by `runNativeLoop` when the loop has a cost ceiling (else undefined). */
-export function runUsdLeft(stage: LoopStage): number | undefined {
-  return (stage as { budgetLeftUsd?: number }).budgetLeftUsd;
-}
-
 /**
  * Each agent call must not outlast the run's wall-clock budget: the stage handed to `runStage`, `repair` and
  * `reviewStep` carries a timeout clamped to what is left, and `budgetLeftSeconds` for calls with their own default.

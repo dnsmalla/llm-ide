@@ -1,5 +1,4 @@
 // The built-in sections. Register more from anywhere that runs before first render (see registry.ts).
-import { Card, EmptyState, Button } from "../ui/index.ts";
 import { ReadPanel } from "../screens/ReadPanel.tsx";
 import { SettingsScreen } from "../screens/SettingsScreen.tsx";
 import { ComposeBar } from "../screens/ComposeBar.tsx";
@@ -33,18 +32,6 @@ function HistorySection({ ctx }: SectionProps) {
   return (
     <div className="web-page">
       <ReadPanel capabilities={ctx.capabilities} state={ctx.read} onOpen={a.readOpen} onOlder={a.readOlder} onClose={a.readClose} onMore={a.readMore} />
-    </div>
-  );
-}
-
-/** A "coming next" page that keeps the nav honest until the screen is registered for real. */
-export function ComingNext({ icon, title, children, ctx }: { icon: Parameters<typeof EmptyState>[0]["icon"]; title: string; children: string; ctx?: ShellContext }) {
-  return (
-    <div className="web-page web-page-center">
-      <Card>
-        <EmptyState icon={icon} title={title}
-          action={ctx ? <Button variant="secondary" onClick={() => ctx.navigate("ask")}>Back to Ask</Button> : undefined}>{children}</EmptyState>
-      </Card>
     </div>
   );
 }
