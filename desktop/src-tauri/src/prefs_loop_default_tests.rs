@@ -36,6 +36,14 @@ fn loop_defaults_clamp_every_bound() {
 }
 
 #[test]
+fn build_clean_gb_defaults_to_20_clamps_and_never_needs_a_restart() {
+    assert_eq!(Prefs::default().build_clean_gb, 20);
+    let big = Prefs::default().patched(&PrefsPatch { build_clean_gb: Some(9999), ..Default::default() });
+    assert_eq!(big.build_clean_gb, 500);
+    assert_eq!(parse(r#"{"ltaMode":"off"}"#).build_clean_gb, 20);
+}
+
+#[test]
 fn update_checks_default_on_patchable_and_never_need_a_restart() {
     assert!(Prefs::default().update_checks);
     let off = Prefs::default().patched(&PrefsPatch { update_checks: Some(false), ..Default::default() });

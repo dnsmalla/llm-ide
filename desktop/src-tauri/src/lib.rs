@@ -724,6 +724,7 @@ pub fn run() {
             // SSH lasts one session: this launch runs in SSH and the saved mode goes back to local (see take_launch_mode).
             setup_host.set_mode(prefs::take_launch_mode());
             graph_gen::start_auto(app.handle().clone());
+            std::thread::spawn(storage::auto_clean_build_output);
             if let Ok(res) = app.path().resource_dir() {
                 core_host::set_resource_dir(res);
             }

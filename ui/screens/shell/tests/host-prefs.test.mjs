@@ -23,7 +23,7 @@ before(async () => {
 
 const LOOP = { maxIterations: 3, consecutiveFailureStop: 2, wallClockMinutes: 0, maxRepairsPerStage: 3, pauseTimeoutMinutes: 30, protectedPathPolicy: "revert", writeSummaryNote: false };
 const REMOTE = { mode: "local", host: "", port: 22, user: "", keyPath: "", label: "", hubUrl: "", tlsPin: "" };
-const P = { ltaMode: "off", router: false, cap: false, compress: false, learn: false, continueSummary: false, terminal: true, theme: "dark", features: [], backendSource: false, backendNode: "", backendDir: "", backendPort: 0, backendAutoStart: true, remoteServer: { ...REMOTE, sshAuth: "key", sshHostPin: "" }, hostApiTls: false, hostApiRead: false, hostApiCompose: false, hostApiPush: false, hostApiToolApprovals: false, hostApiWorkspaceWrite: false, hostApiShell: false, hostApiWebOrigins: [], hostApiCapsMigrated: true, loopDefaults: LOOP, graphAutoUpdateMinutes: 0, updateChecks: true, notifications: { approvals: true, tasks: true, sync: true, updates: true, core: true }, bypassSkipConfirm: false };
+const P = { ltaMode: "off", router: false, cap: false, compress: false, learn: false, continueSummary: false, terminal: true, theme: "dark", features: [], backendSource: false, backendNode: "", backendDir: "", backendPort: 0, backendAutoStart: true, remoteServer: { ...REMOTE, sshAuth: "key", sshHostPin: "" }, hostApiTls: false, hostApiRead: false, hostApiCompose: false, hostApiPush: false, hostApiToolApprovals: false, hostApiWorkspaceWrite: false, hostApiShell: false, hostApiWebOrigins: [], hostApiCapsMigrated: true, loopDefaults: LOOP, graphAutoUpdateMinutes: 0, updateChecks: true, buildCleanGb: 20, notifications: { approvals: true, tasks: true, sync: true, updates: true, core: true }, bypassSkipConfirm: false };
 const view = (stored = P, launch = P) => ({ stored, launch, restartNeeded: JSON.stringify(stored) !== JSON.stringify(launch), persisted: true });
 
 function env(over = {}) {
@@ -205,6 +205,15 @@ test("updateChecks decodes, defaults on for older files, and is written through 
   assert.equal(m.decodePrefs({ ...P, updateChecks: false }).updateChecks, false);
   const { updateChecks, ...old } = P;
   assert.equal(m.decodePrefs(old).updateChecks, true);
+});
+
+test("buildCleanGb decodes, defaults to 20 and rejects out-of-range values", () => {
+  assert.equal(m.decodePrefs({ ...P, buildCleanGb: 0 }).buildCleanGb, 0);
+  assert.equal(m.decodePrefs({ ...P, buildCleanGb: 500 }).buildCleanGb, 500);
+  assert.equal(m.decodePrefs({ ...P, buildCleanGb: 501 }).buildCleanGb, 20);
+  assert.equal(m.decodePrefs({ ...P, buildCleanGb: -1 }).buildCleanGb, 20);
+  const { buildCleanGb, ...old } = P;
+  assert.equal(m.decodePrefs(old).buildCleanGb, 20);
 });
 
 test("notification switches decode with every missing or bad value on", () => {

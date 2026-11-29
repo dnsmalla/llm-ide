@@ -314,6 +314,9 @@ export interface SettingsHost {
   /** Minutes between automatic Code Graph refreshes (0 = off; 5-1440 otherwise). */
   getGraphAutoUpdate?(): Promise<number>;
   setGraphAutoUpdate?(minutes: number): Promise<number>;
+  /** GB the Rust debug build output may reach before the app clears it at start (0 = never; 0-500). */
+  getBuildCleanGb?(): Promise<number>;
+  setBuildCleanGb?(gb: number): Promise<number>;
   /** Daily signed-update check (host pref, applies at once). */
   getUpdateChecks?(): Promise<boolean>;
   setUpdateChecks?(on: boolean): Promise<boolean>;

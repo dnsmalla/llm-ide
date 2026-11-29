@@ -84,6 +84,9 @@ fn clear_in(specs: &[Spec], id: &str) -> Result<u64, String> {
     if id == "loop-env-cache" && crate::loop_runner::refuse_if_stage_running().is_err() {
         return Err("A Loop step is running; clear the environment cache when it ends.".into());
     }
+    if (id == "rust-debug-build" || id == "rust-release-build") && s.paths.iter().any(|p| cargo_building(p)) {
+        return Err("A Rust build is running in this folder; clear it when the build finishes.".into());
+    }
     s.paths.iter().try_fold(0u64, |n, p| Ok(n + clear_path(p)?))
 }
 
@@ -181,6 +184,35 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Sen
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| format!("task failed: {e}"))?
 }
 
+/// Cargo never removes old artefacts, so the checkout's debug build output only grows. 0 = never; strictly greater.
+fn should_clean(bytes: u64, cap_gb: u32) -> bool {
+    cap_gb > 0 && bytes > u64::from(cap_gb) * (1 << 30)
+}
+
+/// At app start: clear the checkout's Rust debug build output when it passes the `buildCleanGb` pref. Local files only.
+/// True while a Cargo build holds `<target profile dir>/.cargo-lock` (Cargo locks it for the whole build). Clearing then
+/// would delete a running build's files, so it is skipped or refused.
+fn cargo_building(profile_dir: &Path) -> bool {
+    let Ok(f) = std::fs::OpenOptions::new().read(true).write(true).open(profile_dir.join(".cargo-lock")) else { return false };
+    matches!(f.try_lock(), Err(std::fs::TryLockError::WouldBlock))
+}
+
+pub fn auto_clean_build_output() {
+    let Ok(checkout) = std::fs::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")) else { return };
+    let p = checkout.join("desktop/src-tauri/target/debug");
+    let cap = crate::prefs::stored().build_clean_gb;
+    if cap == 0 || !p.is_dir() || !should_clean(size_of(&p), cap) {
+        return;
+    }
+    if cargo_building(&p) {
+        eprintln!("Rust debug build output is over its limit, but a build is running; it is cleared at a later start");
+        return;
+    }
+    if let Ok(freed) = clear_path(&p) {
+        eprintln!("cleared Rust debug build output: freed {freed} bytes");
+    }
+}
+
 #[tauri::command]
 pub async fn storage_report() -> Result<StorageReport, String> {
     blocking(|| Ok(report_of(&specs()?))).await
@@ -204,6 +236,15 @@ mod tests {
     }
     fn spec(id: &'static str, clearable: bool, paths: Vec<PathBuf>) -> Spec {
         Spec { id, label: "x", kind: "cache", clearable, note: "n", paths }
+    }
+
+    #[test]
+    fn should_clean_is_off_at_zero_and_strictly_above_the_cap() {
+        let gb = 1u64 << 30;
+        assert!(!should_clean(100 * gb, 0));
+        assert!(!should_clean(20 * gb, 20));
+        assert!(should_clean(20 * gb + 1, 20));
+        assert!(!should_clean(0, 1));
     }
 
     #[cfg(unix)]
@@ -248,4 +289,20 @@ mod tests {
         assert_eq!(fs::metadata(&log).unwrap().len(), 0);
         let _ = fs::remove_file(&log);
     }
+
+    #[test]
+    fn a_held_cargo_lock_means_a_build_is_running() {
+        let d = tmp("cargo-lock");
+        assert!(!cargo_building(&d), "no lock file: not building");
+        let lock = d.join(".cargo-lock");
+        fs::write(&lock, b"").unwrap();
+        assert!(!cargo_building(&d), "an unlocked lock file: not building");
+        let held = fs::OpenOptions::new().read(true).write(true).open(&lock).unwrap();
+        held.lock().unwrap();
+        assert!(cargo_building(&d), "a held lock: a build is running");
+        drop(held);
+        assert!(!cargo_building(&d));
+        let _ = fs::remove_dir_all(&d);
+    }
+
 }

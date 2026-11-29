@@ -122,6 +122,8 @@ export function createSettingsEnv(d: SettingsAdapterDeps): SettingsEnv {
         setLoopDefaults: async (loopDefaults) => { const p = (await writePrefs({ loopDefaults })).stored; return p.loopDefaults; },
         getGraphAutoUpdate: async () => (await readPrefs()).stored.graphAutoUpdateMinutes,
         setGraphAutoUpdate: async (graphAutoUpdateMinutes) => (await writePrefs({ graphAutoUpdateMinutes })).stored.graphAutoUpdateMinutes,
+        getBuildCleanGb: async () => (await readPrefs()).stored.buildCleanGb,
+        setBuildCleanGb: async (buildCleanGb) => (await writePrefs({ buildCleanGb })).stored.buildCleanGb,
         getUpdateChecks: async () => (await readPrefs()).stored.updateChecks,
         setUpdateChecks: async (updateChecks) => (await writePrefs({ updateChecks })).stored.updateChecks,
         getBypassSkipConfirm: async () => (await readPrefs()).stored.bypassSkipConfirm,

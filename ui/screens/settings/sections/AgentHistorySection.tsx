@@ -158,6 +158,8 @@ function DiskUsage() {
   const [confirming, setConfirming] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [freed, setFreed] = useState<string | null>(null);
+  const [gbDraft, setGbDraft] = useState("20");
+  useEffect(() => { host.getBuildCleanGb?.().then((v) => setGbDraft(String(v)), () => setError("The Rust build clean-up limit could not be read.")); }, [host]);
   const load = useCallback(() => {
     if (!host.storageReport) return;
     setLoading(true);
@@ -203,6 +205,15 @@ function DiskUsage() {
             ))}
           </tbody>
         </table>
+      ) : null}
+      {report?.items.some((i) => i.id === "rust-debug-build") && host.getBuildCleanGb && host.setBuildCleanGb ? (
+        <Field label="Clear Rust build output automatically when it passes (GB)" hint="0 = never. Checked when the app starts; the next build then recompiles once.">
+          <input className="st-input" type="text" inputMode="numeric" value={gbDraft} aria-label="Clear Rust build output automatically past this many GB" onChange={(e) => {
+            const v = e.target.value.replace(/[^0-9]/g, "").slice(0, 3);
+            setGbDraft(v);
+            if (v !== "" && Number(v) <= 500) host.setBuildCleanGb!(Number(v)).then(() => setError(null), () => setError("The Rust build clean-up limit could not be saved."));
+          }} />
+        </Field>
       ) : null}
       <div className="st-row"><Button disabled={loading || busy} onClick={load}>Refresh</Button></div>
     </div>
