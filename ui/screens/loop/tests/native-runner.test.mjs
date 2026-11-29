@@ -1099,3 +1099,11 @@ test("failures that differ only in digits (timings) count as non-improving", asy
   });
   assert.match(out.statusSummary, /A failed 2 times without improvement/);
 });
+
+test("an agent call never gets more time than the run's wall-clock budget has left", async () => {
+  const seen = [];
+  await runNativeLoop(cfg([stage("a", "A", { timeoutSeconds: 1800 })], { wallClockBudgetSeconds: 10 }), {
+    async runStage(s) { seen.push(s.timeoutSeconds); return { ok: true, output: "" }; }, async repair() { throw new Error("no repair"); }, log() {},
+  });
+  assert.ok(seen.length === 1 && seen[0] <= 10, `timeout ${seen[0]} must fit the 10 s budget`);
+});

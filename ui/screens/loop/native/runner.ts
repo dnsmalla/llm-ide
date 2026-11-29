@@ -164,9 +164,6 @@ export function runUsdLeft(stage: LoopStage): number | undefined {
   return (stage as { budgetLeftUsd?: number }).budgetLeftUsd;
 }
 
-/** Never below this: a call that is cut at once only wastes the attempt. */
-const MIN_CALL_SECONDS = 30;
-
 /**
  * Each agent call must not outlast the run's wall-clock budget: the stage handed to `runStage`, `repair` and
  * `reviewStep` carries a timeout clamped to what is left, and `budgetLeftSeconds` for calls with their own default.
@@ -180,11 +177,14 @@ function withBudgetTimeouts(config: LoopEngineConfig, deps: RunnerDeps): RunnerD
   const clamp = (s: LoopStage): LoopStage => {
     let out = s;
     if (config.wallClockBudgetSeconds !== null) {
-      const left = Math.max(MIN_CALL_SECONDS, Math.floor(config.wallClockBudgetSeconds - (Date.now() - started) / 1000));
+      // Never past the budget: with little time left the call is cut short rather than given more (the runner stops
+      // before starting one once the budget is spent).
+      const left = Math.max(1, Math.floor(config.wallClockBudgetSeconds - (Date.now() - started) / 1000));
       const own = s.timeoutSeconds ?? 1800;
       out = { ...out, ...(left < own ? { timeoutSeconds: left } : {}), budgetLeftSeconds: left } as LoopStage;
     }
-    // A call is never sent with nothing left (the runner stops at the ceiling); 1 cent keeps the core's check valid.
+    // A call is never sent with nothing left (the runner stops at the ceiling). The core needs a positive cap, so a
+    // run with less than a cent left may still spend up to that cent: the most a run can go over its ceiling.
     if (config.maxCostUsd !== null) out = { ...out, budgetLeftUsd: Math.max(0.01, config.maxCostUsd - spent) } as LoopStage;
     return out;
   };
