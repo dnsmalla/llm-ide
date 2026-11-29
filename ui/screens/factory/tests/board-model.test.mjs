@@ -164,9 +164,11 @@ test("cleanup keeps a live Loop-page run and an orphan with unshipped changes", 
     [{ runIds: ["r-merged"] }], worktrees,
     [{ runId: "r-live" }], new Set(),
     new Set(["r-merged"]),
-    new Map([["r-live", { changedFiles: 0, localCommits: 0 }], ["r-dirty", { changedFiles: 2, localCommits: 0 }], ["r-clean", { changedFiles: 0, localCommits: 0 }], ["r-merged", { changedFiles: 1, localCommits: 1 }]]),
+    new Map([["r-live", { changedFiles: 0, localCommits: 0 }], ["r-dirty", { changedFiles: 2, localCommits: 0 }], ["r-clean", { changedFiles: 0, localCommits: 0 }], ["r-merged", { changedFiles: 0, localCommits: 1 }]]),
   );
   assert.deepEqual(plan.remove.sort(), ["r-clean", "r-merged"]);
+  const dirtyMerged = cleanupPlan([], new Map([["m", {}]]), [], new Set(), new Set(["m"]), new Map([["m", { changedFiles: 1, localCommits: 0 }]]));
+  assert.deepEqual(dirtyMerged.remove, []);
   assert.ok(plan.keep.some((k) => k.runId === "r-live"));
   const marked = cleanupPlan([], new Map([["r-loop", {}]]), [], new Set(["r-loop"]), new Set(), new Map([["r-loop", { changedFiles: 0, localCommits: 0 }]]));
   assert.equal(marked.remove.length, 0);

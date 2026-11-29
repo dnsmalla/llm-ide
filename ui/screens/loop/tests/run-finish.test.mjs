@@ -161,7 +161,16 @@ test("no project means no signal; a failed append is logged, not thrown", async 
   deps.appendRecord = async () => { throw new Error("disk full"); };
   await finishLoopRun(deps, finishInput({ loop: humanLoop }));
   assert.equal(calls.includes("signal"), false);
-  assert.ok(calls.includes("log:run record not written: disk full"));
+  assert.ok(calls.some((c) => c.startsWith("log:run record not written: disk full")));
+});
+
+test("a record that could not be saved posts no signal and ships nothing", async () => {
+  const { calls, deps } = harness();
+  deps.appendRecord = async () => { throw new Error("disk full"); };
+  const r = await finishLoopRun(deps, finishInput());
+  assert.equal(calls.includes("signal"), false);
+  assert.equal(calls.includes("ship"), false);
+  assert.ok(r.manualShip, "the branch is kept for a person");
 });
 
 test("cancelled run keeps the branch: no panel, no ship, no removal", async () => {

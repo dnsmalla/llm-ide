@@ -96,7 +96,10 @@ async function post(deps: BusRunnerDeps, path: string, body: unknown): Promise<{
 }
 
 /** Finishes one claim whose runs have all reported (or whose claim outlived the timeout). */
-async function finishClaim(deps: BusRunnerDeps, claim: Claim): Promise<boolean> {
+async function finishClaim(deps: BusRunnerDeps, claim: Claim, live: readonly { runId: string }[]): Promise<boolean> {
+  // A run that is neither live nor finished was refused or threw before it had a record: it will never report.
+  const gone = claim.runIds.filter((id) => !finished.has(id) && !live.some((r) => r.runId === id));
+  for (const id of gone) finished.set(id, { statusCode: "failed", statusSummary: "The run did not start or ended without a result." });
   const mine = claim.runIds.map((id) => finished.get(id) ?? null);
   const done = claim.runIds.length > 0 && mine.every((f) => f !== null);
   const expired = deps.now() - claim.lastProgressAt > CLAIM_TIMEOUT_MS;
@@ -187,7 +190,7 @@ export async function pollOnce(deps: BusRunnerDeps): Promise<{ claimed: number; 
   const out = { claimed: 0, progressed: 0, finished: 0 };
   const live = deps.live();
   for (const claim of [...claims.values()]) {
-    if (await finishClaim(deps, claim)) { out.finished += 1; continue; }
+    if (await finishClaim(deps, claim, live)) { out.finished += 1; continue; }
     if (await reportProgress(deps, claim, live)) out.progressed += 1;
   }
   const projectRoot = deps.activeProject();

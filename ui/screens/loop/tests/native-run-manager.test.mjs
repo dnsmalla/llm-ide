@@ -767,6 +767,13 @@ test("shipHeldRun of a failed hold keeps the failed status and the stored kind",
   assert.equal(shipped[0].kind, "testsFailing");
 });
 
+test("shipHeldRun from another project tells the user to open that project", async () => {
+  setup({ autoShip: async () => "never" });
+  world.list = [];
+  world.active = "/other";
+  assert.equal(await rm.shipHeldRun("/p", item(9), { runId: "r9", entry: { id: "e1", startedAt: "x" }, awaiting: { held: "success", kind: "passed", failedStage: null } }), "Open its project to approve this run.");
+});
+
 test("shipHeldRun without an autoShip dep, or without the worktree, returns a line and throws nothing", async () => {
   setup({ autoShip: undefined });
   assert.equal(await rm.shipHeldRun("/p", item(9), { runId: "r9", entry: { id: "e1", startedAt: "x" }, awaiting: { held: "success", kind: "passed", failedStage: null } }), "");

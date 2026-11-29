@@ -117,7 +117,7 @@ export interface RunManagerDeps {
 
 /** The host's RunInfo (Phase A Task 4), camelCase on the wire. */
 interface WorktreeInfo { runId: string; project: string; repo: string; worktree: string; branch: string; baseCommit: string }
-interface ManagedRun { /** Non-Factory loop runs: the worktree id host calls carry (null = no worktree), undefined until the worktree is prepared. */ loopRunId?: string | null; live: LiveRun; item: RunItem; reuse: boolean; cancelled: boolean; abort: AbortController; /** Where the run marker was written; execute clears it when the run throws before a record exists. */ markerPath?: string; /** Set while the run holds for its project; cancelRun calls it. */ wake?: () => void; /** Mirrors the log to system/loop-runs/logs/<runId>.log once the worktree exists; execute flushes it before the run is dropped. */ logWriter?: RunLogWriter; /** A loop run's Pause: it holds at the next step boundary until resumed. */ userPaused?: boolean; /** Set when the manager is torn down, so a hold that ignores Cancel still ends. */ dropped?: boolean }
+interface ManagedRun { /** Non-Factory loop runs: the worktree id host calls carry (null = no worktree), undefined until the worktree is prepared. */ loopRunId?: string | null; live: LiveRun; item: RunItem; reuse: boolean; cancelled: boolean; abort: AbortController; /** Where the run marker was written; execute clears it when the run throws before a record exists. */ markerPath?: string; /** Set while the run holds for its project; cancelRun calls it. */ wake?: () => void; /** Mirrors the log to system/loop-runs/logs/<runId>.log once the worktree exists; execute flushes it before the run is dropped. */ logWriter?: RunLogWriter; /** A loop run's Pause: it holds at the next step boundary until resumed. */ userPaused?: boolean; /** Set when the manager is torn down, so a hold that ignores Cancel still ends. */ dropped?: boolean; /** Set when the run's project was closed while a step ran (its file calls then fail for that reason). */ leftProject?: boolean }
 interface Finished { loop: LoopDefinition; info: WorktreeInfo; config: LoopEngineConfig; outcome: LoopRunOutcome }
 
 export const CONCURRENCY_KEY = "llmide.factory.concurrency";
@@ -129,12 +129,15 @@ const REQUIRED = ["host", "core", "fsFor", "approve", "activeProject", "subscrib
 async function ensureFactoryLoop(fs: FsApi): Promise<LoopDefinition | null> {
   let r = await loadLoops(fs);
   if (r.kind === "corrupt") return null;
-  const command = (await detectProjectTestCommand(fs).catch(() => null))?.command ?? null;
+  const env = await detectProjectTestCommand(fs).catch(() => null);
+  const command = env?.command ?? null;
+  // The install command matches the project's lockfile (npm ci / pnpm / yarn / npm install).
+  const setup = env?.setup ?? null;
   if (r.kind === "missing") {
-    const store = initialProjectStore(command);
+    const store = initialProjectStore(command, undefined, setup);
     r = { kind: "ok", store, hash: (await saveLoops(fs, store, null)).hash };
   } else {
-    const ensured = await persistEnsuredDefaults(fs, r, command);
+    const ensured = await persistEnsuredDefaults(fs, r, command, undefined, setup);
     // An unsaved Factory loop cannot be approved or run by the host, which reads loop.json.
     if (ensured.error !== null) throw new Error(`The Factory loop could not be added to system/loop.json (${ensured.error}); the run did not start.`);
     r = ensured.load;
@@ -556,7 +559,20 @@ async function execute(run: ManagedRun): Promise<void> {
   const d = requireDeps();
   const started = d.now();
   const fs = d.fsFor(run.live.projectRoot);
-  if (run.item.loop) { await executeLoopRun(d, run, fs, run.item.loop); return; }
+  const offProject = d.subscribeProject(() => { if (d.activeProject() !== run.live.projectRoot) run.leftProject = true; });
+  try {
+    if (run.item.loop) { await executeLoopRun(d, run, fs, run.item.loop); return; }
+    await executeFactoryRun(d, run, fs, started);
+  } finally { offProject(); }
+}
+
+/** A step that failed because its project was closed under it is interrupted, not a test or stage failure. */
+const PROJECT_CLOSED_SUMMARY = "Interrupted: its project was closed during this step.";
+function interruptedIfProjectLeft(run: ManagedRun, o: LoopRunOutcome): LoopRunOutcome {
+  return run.leftProject && !o.passed && !o.cancelled ? { ...o, cancelled: true, statusSummary: PROJECT_CLOSED_SUMMARY } : o;
+}
+
+async function executeFactoryRun(d: RunManagerDeps, run: ManagedRun, fs: FsApi, started: Date): Promise<void> {
   let finished: Finished | null = null;
   try {
     finished = await runInWorktree(d, run, fs);
@@ -657,6 +673,7 @@ async function executeLoopRun(d: RunManagerDeps, run: ManagedRun, fs: FsApi, req
       // A loop's refusal belongs to the page or board that asked, not to the Factory board's one-shot notice.
       refuse: (message) => { refused = true; notice = message; appendLog(run, message); },
       isCancelled: () => run.cancelled,
+      projectLeft: () => run.leftProject === true,
       markCancelled: () => { run.cancelled = true; },
       signal: run.abort.signal,
       holdWhilePaused: holdForProject(d, run),
@@ -763,7 +780,7 @@ async function runInWorktree(d: RunManagerDeps, run: ManagedRun, fs: FsApi): Pro
     applyProgress(progress, e);
     emit();
   };
-  const outcome = await d.runLoop(config, { ...withBaselineFor(d.createStageDeps(ctx, loop), run.reuse), log, isCancelled: () => run.cancelled, holdWhilePaused: holdForProject(d, run), onProgress }).finally(() => markerWrites);
+  const outcome = interruptedIfProjectLeft(run, await d.runLoop(config, { ...withBaselineFor(d.createStageDeps(ctx, loop), run.reuse), log, isCancelled: () => run.cancelled, holdWhilePaused: holdForProject(d, run), onProgress }).finally(() => markerWrites));
   log(outcome.cancelled ? "Loop cancelled." : outcome.passed ? "Loop passed." : `Loop failed: ${outcome.statusSummary}`);
   // Human review mode: a finished run that would auto-ship waits for a person instead. runStatusCode reads the flag.
   const held = holdsForHuman(config, { mode: run.live.mode, statusCode: runStatusCode(outcome), needsDecision: needsDecisionSummary(outcome) !== null, failedRole: outcome.failedStage ? factoryRole(outcome.failedStage) : null });
@@ -814,7 +831,7 @@ export async function shipHeldRun(projectRoot: string, item: RunItem, facts: { r
   if (shippingHeld.has(facts.runId)) return "Already opening the MR for this run.";
   shippingHeld.add(facts.runId);
   const info = await findWorktree(d, facts.runId).catch(() => null);
-  if (!info) { shippingHeld.delete(facts.runId); return "MR not opened: the run's worktree was removed."; }
+  if (!info) { shippingHeld.delete(facts.runId); return d.activeProject() !== projectRoot ? "Open its project to approve this run." : "MR not opened: the run's worktree was removed."; }
   return d.autoShip({ runId: facts.runId, projectRoot, mode: "full", item, info, entry: facts.entry, statusCode: facts.awaiting.held, needsDecision: false, failedStage: null, kind: facts.awaiting.kind, runPrefix: repoPrefixFor(projectRoot, info.worktree), ...(facts.processName ? { processName: facts.processName } : {}), ...(facts.mergedMr ? { mergedMr: facts.mergedMr } : {}) })
       .catch((e: unknown) => `MR not opened: ${e instanceof Error ? e.message : String(e)}`)
       .finally(() => { shippingHeld.delete(facts.runId); });
@@ -1035,6 +1052,8 @@ function holdForProject(d: RunManagerDeps, run: ManagedRun): (timeoutSeconds?: n
   return (timeoutSeconds = 0) => holdAt(d, run, false, timeoutSeconds);
 }
 
+const STOPPED_WAITING_NOTE = "Stopped; it ends when its project opens.";
+
 /** `ignoreCancel`: the wait for the project is not cut short by Cancel (the end of a run writes into its project, cancelled or not). */
 async function holdAt(d: RunManagerDeps, run: ManagedRun, ignoreCancel: boolean, timeoutSeconds = 0): Promise<"ok" | "timedOut"> {
   const since = Date.now();
@@ -1066,7 +1085,7 @@ async function holdAt(d: RunManagerDeps, run: ManagedRun, ignoreCancel: boolean,
     if (run.live.note === USER_PAUSE_NOTE) { run.live.state = "running"; run.live.note = null; emit(); }
     if (!away()) return "ok";
     run.live.state = "paused";
-    run.live.note = "Waiting for its project";
+    run.live.note = run.cancelled ? STOPPED_WAITING_NOTE : "Waiting for its project";
     emit();
     pump(); // its slot is free now: a queued run of the open project may start
     while (away()) {
@@ -1075,7 +1094,10 @@ async function holdAt(d: RunManagerDeps, run: ManagedRun, ignoreCancel: boolean,
         run.wake = () => { off(); resolve(); };
       });
       run.wake = undefined;
+      // Stop does not cut this wait short (the end writes into its project), so say what it does.
+      if (away() && run.cancelled && run.live.note !== STOPPED_WAITING_NOTE) { run.live.note = STOPPED_WAITING_NOTE; emit(); }
     }
+    run.leftProject = false;
     run.live.state = "running";
     run.live.note = null;
     emit();

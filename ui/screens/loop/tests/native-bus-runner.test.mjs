@@ -33,9 +33,9 @@ function world(over = {}) {
         return { status: 200, body: {} };
       },
       activeProject: () => w.active,
-      live: () => w.liveRuns,
+      live: () => [...w.liveRuns, ...(w.started ?? []).filter((id) => !(w.ended ?? []).includes(id)).map((runId) => ({ runId, projectRoot: "/p", log: [] }))],
       concurrency: () => w.cap,
-      sendItems: async (root, ids) => { w.sent = [...(w.sent ?? []), [root, ids]]; return w.sendResult(ids); },
+      sendItems: async (root, ids) => { w.sent = [...(w.sent ?? []), [root, ids]]; const r = w.sendResult(ids); w.started = [...(w.started ?? []), ...r.runIds]; return r; },
       now: () => w.nowMs,
       notice: (m) => w.notices.push(m),
       ...over,
@@ -114,6 +114,17 @@ test("a cancelled run is an interruption; a failed run is a failure", async () =
   assert.equal(fin.state, "failed");
   assert.equal(fin.result.readyToShip, false);
   assert.match(fin.result.summary, /Verify failed/);
+});
+
+test("a claimed run that is neither live nor finished fails the command", async () => {
+  const w = world();
+  w.claimable = [command("c9")];
+  await pollOnce(w.deps);
+  w.ended = ["run-i-c9"]; // refused or threw before a record: the run manager dropped it without reporting
+  const out = await pollOnce(w.deps);
+  assert.equal(out.finished, 1);
+  assert.equal(posts(w, "/finish").at(-1).state, "failed");
+  assert.deepEqual(activeClaims(), []);
 });
 
 test("a command whose issues cannot be found fails with a notice instead of holding the lease", async () => {

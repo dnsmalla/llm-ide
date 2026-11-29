@@ -645,7 +645,7 @@ export default function Board({ active, projectRoot, focus }: BoardProps): React
                     .then(() => loadFacts())
                     .then(() => refreshStatus(true));
                 }}
-                onDiscarded={() => { void act(async () => { await removeItem(fs, selected.key); setSelectedKey(null); }); }}
+                onDiscarded={() => { void act(async () => { await removeItem(fs, selected.key); if (projectRoot) dropHeldRecords(projectRoot, selected.runIds); setSelectedKey(null); }); }}
                 onClose={() => setSelectedKey(null)}
               />
             ) : null}

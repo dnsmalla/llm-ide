@@ -484,8 +484,12 @@ export function cleanupPlan(
     const branch = typeof (wt as { branch?: unknown } | null)?.branch === "string" ? (wt as { branch: string }).branch : "";
     if (branch.startsWith("loop/")) { keep.push({ runId, reason: "it is a loop's own branch with its draft MR; discard it from that loop's History" }); continue; }
     if (busy.has(runId) || interrupted.has(runId)) { keep.push({ runId, reason: "a run is still active or was interrupted" }); continue; }
-    if (merged.has(runId)) { remove.push(runId); continue; }
     const status = statuses.get(runId);
+    // A merged branch's commits are safe, but uncommitted files are not: check them before removing.
+    if (merged.has(runId)) {
+      if (status && status.changedFiles === 0) remove.push(runId); else keep.push({ runId, reason: status ? "it has uncommitted changes; use Discard" : "its status could not be read; use Discard" });
+      continue;
+    }
     if (!status) { keep.push({ runId, reason: "its status could not be read; use Discard" }); continue; }
     if (referenced.has(runId)) { keep.push({ runId, reason: "it belongs to a card waiting for Ship; use Discard" }); continue; }
     if (status.changedFiles > 0 || status.localCommits > 0) { keep.push({ runId, reason: "it has unshipped changes; use Discard" }); continue; }

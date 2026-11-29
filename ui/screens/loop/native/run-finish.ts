@@ -127,10 +127,11 @@ export async function finishLoopRun(d: FinishDeps, i: FinishInput): Promise<Fini
     activeRun, start: i.start, end, heldReason, mergedMr: i.mergedMr, changedPaths: i.changedPaths, summaryPath: i.summaryPath, needsDecision: i.needsDecision, diffSummary, gitRoot: i.gitRoot(),
   });
   // Awaited: Ship's record update (setRunRecordShip) needs the record on disk, so the panel opens only after it.
-  const saveRecord = () => d.appendRecord(entry, record)
+  // Resolves false when the record could not be written: no run_finished signal and no ship then.
+  const saveRecord = (): Promise<boolean> => d.appendRecord(entry, record)
     .then(() => (d.removeMarker ? d.removeMarker().catch(() => undefined) : undefined))
     .then(() => d.readRuns()).then(d.setRuns)
-    .catch((e: unknown) => { d.log(`run record not written: ${e instanceof Error ? e.message : String(e)}`); });
+    .then(() => true, (e: unknown) => { d.log(`run record not written: ${e instanceof Error ? e.message : String(e)}; no signal was posted and nothing was shipped.`); return false; });
   const afterRecord = () => {
     // Not awaited and fail-open: a signal never delays or fails the run.
     if (d.postRunFinished) void d.postRunFinished(entry, record).then(() => d.onSignalPosted());
@@ -139,11 +140,12 @@ export async function finishLoopRun(d: FinishDeps, i: FinishInput): Promise<Fini
   if (activeRun && end) {
     // Every loop but the Factory: saved state back, then the record, then the end rule (run-end.ts).
     const item: WorkItem = { source: "text", id: null, title: `${loop.name} run ${activeRun.runId}`, body: "", repo: null };
+    let recorded = true;
     const done = await endWorktreeRun({
       syncStateBack: d.syncStateBack,
-      saveRecord: async () => { await saveRecord(); afterRecord(); },
+      saveRecord: async () => { recorded = await saveRecord(); if (recorded) afterRecord(); },
       removeIfEmpty: () => d.host<boolean>("loop_worktree_remove_if_empty", { runId: activeRun.runId }),
-      ship: () => d.ship({ runId: activeRun.runId, projectRoot: i.projectRoot, mode: "full", item: { ...item, key: `loop:${activeRun.runId}`, provider: null }, info: activeRun, entry, statusCode: "success", needsDecision: false, failedStage: null, kind: "passed", processName: loop.name, mergedMr: i.mergedMr, runPrefix: i.runPrefix }),
+      ship: () => !recorded ? Promise.resolve("MR not opened: the run record was not saved.") : d.ship({ runId: activeRun.runId, projectRoot: i.projectRoot, mode: "full", item: { ...item, key: `loop:${activeRun.runId}`, provider: null }, info: activeRun, entry, statusCode: "success", needsDecision: false, failedStage: null, kind: "passed", processName: loop.name, mergedMr: i.mergedMr, runPrefix: i.runPrefix }),
       log: d.log,
     }, end, { branch: activeRun.branch, passed: outcome.passed });
     if (done.line !== null) {
@@ -153,8 +155,7 @@ export async function finishLoopRun(d: FinishDeps, i: FinishInput): Promise<Fini
     // Held for review, or the shipper was blocked (secret scan, CI/hook files, large diff, no repository set up): the Ship panel is the manual path.
     return { manualShip: done.panel ? manualShip(item) : null };
   }
-  await saveRecord();
-  afterRecord();
+  if (await saveRecord()) afterRecord();
   // A Factory run started here offers Ship for its work item.
   if (activeRun && i.start && isFactory && outcome.passed && !outcome.cancelled && loop.config.openMergeRequest) return { manualShip: manualShip(i.start.item) };
   return { manualShip: null };

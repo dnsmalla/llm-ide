@@ -105,6 +105,8 @@ export interface LoopRunContext {
   refuse(message: string): void;
   isCancelled(): boolean;
   markCancelled(): void;
+  /** True when the run's project was closed during a step (a failure then is an interruption, not a stage failure). */
+  projectLeft?(): boolean;
   signal: AbortSignal;
   holdWhilePaused(timeoutSeconds?: number): Promise<"ok" | "timedOut">;
   /** The worktree run id host calls carry (null: no worktree); lets Stop reach `loop_cancel`. */
@@ -243,6 +245,7 @@ async function runPrepared(d: LoopRunDeps, host: LoopRunHost, c: LoopRunContext,
     const followLog = (line: string) => { archiveLog.push(line); c.log(line); };
     const models = createModelTracker(d.core, runConfig.repairModel);
     models.onChange(() => c.onModel(models.label()));
+    const ran = await (async (): Promise<LoopRunOutcome> => {
     const stageCtx: StageExecContext = {
       projectRoot, runId: activeRun?.runId ?? null, runRoot: runRoot(projectRoot, activeRun, p.workRoot), fs, host: d.host, core: d.core, log: followLog,
       approvalToken: async () => p.approvalToken, signal: c.signal, isCancelled: c.isCancelled, markCancelled: c.markCancelled,
@@ -261,9 +264,17 @@ async function runPrepared(d: LoopRunDeps, host: LoopRunHost, c: LoopRunContext,
         else if (e.type === "stage-skipped") trail.post(stepCommentBody({ process: target.name, stageName: e.stage.name, ok: true, skipped: true, runId, mode: "loop", iteration: e.iteration }));
       },
     };
-    const outcome = await runLoopWithDriver({
+    // A runner that throws still ends through the record, so the run shows a card and its branch is kept.
+    return runLoopWithDriver({
       target, runConfig, runDeps, activeRun, oneItem: p.oneItem, projectRoot, fs, host: d.host, batchLog: c.log, passesLog: followLog,
     }, { ...DEFAULT_DRIVERS, plain: d.runLoop, ...host.drivers });
+    })().catch((e: unknown): LoopRunOutcome => {
+      const message = e instanceof Error ? e.message : String(e);
+      followLog(message);
+      try { host.reportIncident?.(message); host.notify?.(false); } catch { /* a listener must not stop the run's end */ }
+      return { passed: false, iterationsUsed: 0, stages: [], iterations: [], failedStage: null, statusSummary: message, errored: true };
+    });
+    const outcome: LoopRunOutcome = c.projectLeft?.() && !ran.passed && !ran.cancelled ? { ...ran, cancelled: true, statusSummary: "Interrupted: its project was closed during this step." } : ran;
     // The record, archive and state copy-back need the run's project open, and a cancelled run needs it too.
     await c.holdForProject();
     const settled = await settleOutcome(d, c, target, p, outcome, archiveLog, started, trail);

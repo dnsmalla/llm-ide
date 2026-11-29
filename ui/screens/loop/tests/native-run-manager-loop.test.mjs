@@ -278,6 +278,28 @@ test("the loop-run lock is released by a cancel and by a run that throws", async
   assert.equal(stateOf(d), undefined);
 });
 
+test("a runner that throws still ends with a failed record and a kept branch", async () => {
+  setup({ createStageDeps: () => { throw new Error("runner broke"); } });
+  start(byKey("test"));
+  await settle();
+  assert.deepEqual(world.incidents, ["runner broke"]);
+  assert.equal(world.records.length, 1);
+  assert.equal(world.records[0].record.statusCode, "error");
+  assert.match(world.records[0].record.statusSummary, /runner broke/);
+});
+
+test("a step that fails after its project was closed and reopened is an interruption, not a stage failure", async () => {
+  setup();
+  start(byKey("test"));
+  await settle();
+  await switchProject("/other");
+  await switchProject("/p");
+  await finish(0, FAILED);
+  assert.equal(world.records.length, 1);
+  assert.equal(world.records[0].record.statusCode, "aborted");
+  assert.match(world.records[0].record.statusSummary, /project was closed during this step/);
+});
+
 test("the run end waits for the run's project: no record while another project is open", async () => {
   setup();
   start(byKey("test"));
@@ -315,7 +337,7 @@ test("the run end waits for the run's project even when the run was cancelled wh
   await settle();
   assert.equal(world.records.length, 0, "no record is written into another project");
   assert.equal(stateOf(runId), "paused");
-  assert.equal(rm.liveRuns().find((r) => r.runId === runId).note, "Waiting for its project");
+  assert.equal(rm.liveRuns().find((r) => r.runId === runId).note, "Stopped; it ends when its project opens.");
   await switchProject("/p");
   assert.equal(world.records.length, 1);
   assert.deepEqual(rm.liveRuns(), []);
