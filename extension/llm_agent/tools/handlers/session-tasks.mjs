@@ -3,6 +3,7 @@
 // No persistence needed: if the backend restarts the user starts a new conversation anyway.
 
 const store = new Map(); // key → Task[]
+const MAX_SESSIONS = 500;
 
 function key(userId, sessionId) {
   return `${userId ?? 'anon'}:${sessionId ?? 'default'}`;
@@ -37,6 +38,7 @@ export function sessionTaskStore() {
       };
       tasks.push(task);
       store.set(k, tasks);
+      if (store.size > MAX_SESSIONS) store.delete(store.keys().next().value); // oldest-inserted
       return task;
     },
 

@@ -215,3 +215,33 @@ test('purgeExpiredResetTokens leaves unexpired rows intact', () => {
   assert.equal(n, 0, 'fresh token should not be pruned');
   assert.equal(getHandle().prepare('SELECT COUNT(*) AS n FROM password_reset_tokens').get().n, 1);
 });
+
+test('/auth/reset-request writes the token to a 0600 file, never to the log or response', async () => {
+  reset();
+  provision();
+  const { handleAuth } = await import('../server/auth-routes.mjs');
+  const { config } = await import('../core/config.mjs');
+  const { Readable } = await import('node:stream');
+  const crypto = await import('node:crypto');
+  const req = Object.assign(Readable.from([Buffer.from('{"email":"alice@example.com"}')]), {
+    url: '/auth/reset-request', method: 'POST', headers: {}, socket: { remoteAddress: '127.0.0.1' },
+  });
+  let out = '';
+  const res = { headersSent: false, setHeader() {}, writeHead() { this.headersSent = true; }, end(s) { out = s; } };
+  const logs = [];
+  const logger = { warn: (...a) => logs.push(a), info() {}, error() {}, debug() {} };
+  await handleAuth(req, res, { db: getHandle(), logger, requestId: 'r' });
+  const dir = path.join(config.dataDir ?? path.dirname(config.dbPath), 'password-reset');
+  const name = crypto.createHash('sha256').update('alice@example.com').digest('hex').slice(0, 16);
+  const file = path.join(dir, `${name}.txt`);
+  try {
+    const text = fs.readFileSync(file, 'utf8');
+    const token = /token: (\S+)/.exec(text)[1];
+    assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+    assert.ok(!JSON.stringify(logs).includes(token) && !out.includes(token));
+    assert.equal(logs[0][0], 'password_reset_token_issued');
+    assert.match(out, /password-reset\//);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

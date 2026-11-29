@@ -50,3 +50,11 @@ test('taskStatusIcon maps every status to its legend glyph', () => {
   assert.equal(taskStatusIcon('failed'), '[!]');
   assert.equal(taskStatusIcon('something-unknown'), '[ ]');
 });
+
+test('the session store is capped: the oldest session is evicted', () => {
+  const store = sessionTaskStore();
+  store.createTask('cap', 'first', 'x');
+  for (let i = 0; i < 500; i++) store.createTask('cap', `s${i}`, 'x');
+  assert.equal(store.hasPendingWork('cap', 'first'), false);
+  assert.equal(store.hasPendingWork('cap', 's499'), true);
+});

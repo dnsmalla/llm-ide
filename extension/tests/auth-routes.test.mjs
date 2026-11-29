@@ -682,6 +682,14 @@ test('POST /auth/reset-confirm passes the authenticate() gate with no Authorizat
   assert.ok(res.ended, 'the reset-confirm handler must have run and produced a response');
 });
 
+/** The reset token the route wrote for `email`: a 0600 file under <data dir>/password-reset/ (never the log). */
+async function resetTokenFile(email) {
+  const { config } = await import('../core/config.mjs');
+  const { createHash } = await import('node:crypto');
+  const file = path.join(config.dataDir ?? path.dirname(config.dbPath), 'password-reset', `${createHash('sha256').update(String(email).trim().toLowerCase()).digest('hex').slice(0, 16)}.txt`);
+  return { file, text: fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null };
+}
+
 test('password reset flow (request → confirm) works end-to-end through the real gate with no auth', async () => {
   const { email } = await registerAndLogin();
 
@@ -689,9 +697,11 @@ test('password reset flow (request → confirm) works end-to-end through the rea
   const reqRes = await callThroughGate({ method: 'POST', url: '/auth/reset-request', body: { email } }, logger);
   assert.equal(reqRes.authError, undefined);
   assert.equal(reqRes.res.statusCode, 200, reqRes.res._body);
-  const logged = logger.lines.find((line) => line.msg === 'password_reset_token');
-  assert.ok(logged?.token, 'the reset token must reach the operator through the log line');
-  const token = logged.token;
+  const { file, text } = await resetTokenFile(email);
+  const token = /^token: (\S+)$/m.exec(text ?? '')?.[1];
+  assert.ok(token, 'the reset token must reach the operator through the data-folder file');
+  if (process.platform !== 'win32') assert.equal(fs.statSync(file).mode & 0o777, 0o600, 'the token file is owner-only');
+  assert.ok(!JSON.stringify(logger.lines).includes(token), 'the token never reaches the log');
 
   const newPassword = 'NewCorrectHorse1';
   const confirmRes = await callThroughGate({
@@ -718,7 +728,8 @@ test('reset-request never returns the token and a known email looks like an unkn
   assert.equal(known.res.statusCode, 200, known.res._body);
   assert.equal('token' in known.res.json(), false, 'the response must never carry a reset token');
   assert.equal('expiresAt' in known.res.json(), false);
-  assert.ok(logger.lines.some((line) => line.msg === 'password_reset_token'), 'the known email was logged');
+  assert.ok(logger.lines.some((line) => line.msg === 'password_reset_token_issued'), 'a known email notes that a token was issued');
+  assert.ok(!JSON.stringify(logger.lines).includes(email), 'the log does not name the email');
   assert.equal(known.res.statusCode, unknown.res.statusCode);
   assert.deepEqual(known.res.json(), unknown.res.json());
   assert.equal(known.res._body, unknown.res._body);

@@ -131,7 +131,7 @@ export function applyMigrations(db, { logger, dir = MIGRATIONS_DIR, table = 'sch
         // real risk — refuse to start.  In dev / test, a warning lets
         // contributors edit migrations during iteration without losing
         // their data.
-        if (process.env.NODE_ENV === 'production') {
+        if (process.env.NODE_ENV === 'production' || process.env.LLMIDE_HUB === '1') {
           throw new Error(
             `Migration ${file} (v${version}) has been edited after it was applied. ` +
             `Stored checksum=${prev} current=${sum}. ` +

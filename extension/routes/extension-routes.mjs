@@ -291,6 +291,7 @@ export async function handleExtensionRoute(req, res, { db, logger, requestId }) 
       zipBytes = await readRawBody(req, 5 * 1024 * 1024);
     } catch (err) {
       send(res, err.status || 413, { error: { code: err.code || 'PAYLOAD_TOO_LARGE', message: err.message } });
+      res.once('finish', () => req.destroy()); // stop the oversized upload once the 413 is out
       return;
     }
     // Header/query errors are reported only after the body is drained, so a 400

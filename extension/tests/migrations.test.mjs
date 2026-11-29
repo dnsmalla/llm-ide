@@ -141,3 +141,13 @@ test('trg_meetings_au keeps FTS index current after title update', () => {
   const afterOld = db.prepare("SELECT title FROM search WHERE search MATCH 'Old'").all();
   assert.equal(afterOld.length, 0, 'old title must be gone from FTS after update');
 });
+
+test('an edited, already-applied migration is refused in hub mode, tolerated on desktop', () => {
+  const db = fresh();
+  applyMigrations(db);
+  db.prepare('UPDATE schema_migrations SET checksum = ? WHERE version = (SELECT MIN(version) FROM schema_migrations)').run('edited');
+  applyMigrations(db); // desktop/dev default: warn only
+  process.env.LLMIDE_HUB = '1';
+  try { assert.throws(() => applyMigrations(db), /edited after it was applied/); }
+  finally { delete process.env.LLMIDE_HUB; }
+});

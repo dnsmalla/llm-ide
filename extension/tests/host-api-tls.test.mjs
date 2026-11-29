@@ -143,7 +143,7 @@ test('connections past the cap are refused', async () => {
   assert.equal(gateway.openedCount, undefined);
   for (const s of held) s.destroy();
   await l.close();
-  assert.equal(LISTENER_LIMITS.maxConnections, 32);
+  assert.equal(LISTENER_LIMITS.maxConnections, 128);
   assert.equal(LISTENER_LIMITS.handshakeTimeoutMs, 10_000);
   assert.equal(LISTENER_LIMITS.requestTimeoutMs, 10_000);
 });

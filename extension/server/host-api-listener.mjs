@@ -11,9 +11,9 @@ const PATH = '/host-api/v1';
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 
 /** Bounds for the TLS listener, which an unpaired LAN peer can reach in the same process as the main server and
- *  SQLite: a socket must finish TLS and send its upgrade within 10 s, and at most 32 sockets are open at once
+ *  SQLite: a socket must finish TLS and send its upgrade within 10 s, and at most 128 sockets (above the gateway's 64 sessions: behind a hub proxy this is team-wide) are open at once
  *  (the gateway's 4-session cap and 10 s auth timeout only start after the upgrade). */
-export const LISTENER_LIMITS = Object.freeze({ handshakeTimeoutMs: 10_000, maxConnections: 32, requestTimeoutMs: 10_000 });
+export const LISTENER_LIMITS = Object.freeze({ handshakeTimeoutMs: 10_000, maxConnections: 128, requestTimeoutMs: 10_000 });
 
 /** Liveness: every open connection is pinged this often, and closed once nothing (pong or frame) arrived for
  *  LIVENESS_MISSED_INTERVALS intervals, so a peer gone without a FIN (phone off Wi-Fi) frees its gateway session. */

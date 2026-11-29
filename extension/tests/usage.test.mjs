@@ -387,3 +387,10 @@ test('a row with no token data is reported as unknown, not as zero', async () =>
   assert.equal(b.unknownRows, 1,
     'a summary that hid this would present a partial total as a complete one');
 });
+
+test('recordUsage returns null (and logs) when the ledger write fails', async () => {
+  const { userId } = await setup();
+  const { recordUsage } = await import('../kb/usage.mjs');
+  const broken = { prepare() { throw Object.assign(new Error('disk full'), { code: 'SQLITE_FULL' }); } };
+  assert.equal(recordUsage(broken, { userId, provider: 'anthropic', model: 'claude-opus-5-5' }), null);
+});

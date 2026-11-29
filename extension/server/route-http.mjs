@@ -55,7 +55,7 @@ export async function readRawBody(req, max) {
     req.on('data', (chunk) => {
       size += chunk.length;
       if (size > max) {
-        try { req.pause(); } catch { /* ignore */ }
+        try { req.resume(); } catch { /* ignore */ } // drain: a paused body leaves the socket half-open
         const err = new Error('Request body too large');
         err.status = 413;
         err.code = 'PAYLOAD_TOO_LARGE';

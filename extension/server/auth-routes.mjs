@@ -4,6 +4,7 @@
 // through the kb facade.
 
 import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import { config } from '../core/config.mjs';
 import { errAuth, errInternal, errNotFound, errValidation } from '../core/errors.mjs';
@@ -272,7 +273,7 @@ export async function handleAuth(req, res, { db, logger, requestId }) {
   //   email (prevents enumeration).  The raw token is NEVER in a response: this
   //   route is public and a desktop/SSH core is not NODE_ENV=production, so a
   //   token in the body let anything that reaches the port take over the owner
-  //   account.  It goes only to the server log; the operator delivers it OOB.
+  //   account.  It goes only to a 0600 file under <data dir>/password-reset/; the operator delivers it OOB.
   //
   // POST /auth/reset-confirm { token, newPassword }
   //   Consumes the token (single-use, 1-hour TTL) and sets the new
@@ -291,15 +292,15 @@ export async function handleAuth(req, res, { db, logger, requestId }) {
     try {
       const result = createPasswordResetToken(db, { email: body.email });
       if (result.token) {
-        // Replace this block with your SMTP / SES / SendGrid call.
-        logger.warn('password_reset_token', {
-          email: result.email,
-          token: result.token,
-          expiresAt: result.expiresAt,
-          note: 'Deliver this token OOB to the user requesting the reset.',
-        });
+        // The token never goes to the (disk-persisted, unredacted) log: a 0600 file in the data dir.
+        const dir = path.join(config.dataDir ?? path.dirname(config.dbPath), 'password-reset');
+        fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+        const name = crypto.createHash('sha256').update(String(result.email)).digest('hex').slice(0, 16);
+        fs.writeFileSync(path.join(dir, `${name}.txt`),
+          `email: ${result.email}\ntoken: ${result.token}\nexpiresAt: ${result.expiresAt}\n`, { mode: 0o600 });
+        logger.warn('password_reset_token_issued', {});
       }
-      send(res, 200, { ok: true, message: 'If that email is registered, check the server logs for the reset token.' });
+      send(res, 200, { ok: true, message: "If that email is registered, a reset token was written to the server's data folder (password-reset/). Ask the person who runs this server." });
     } catch (err) {
       send(res, err.status || 400, { error: { code: err.code || 'VALIDATION_FAILED', message: err.message } });
     }

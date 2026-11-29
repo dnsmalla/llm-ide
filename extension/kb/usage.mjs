@@ -20,6 +20,7 @@ import { emitOsEvent } from '../core/os-events.mjs';
 import { mirrorUsageCall } from './agent-usage.mjs';
 import { learnFromSnapshot } from './learned-limits.mjs';
 import { getMember } from './members.mjs';
+import { logger } from '../core/logger.mjs';
 
 // ---------------------------------------------------------------------------
 // Built-in fallback chains. Order = default priority (lower index tried first).
@@ -464,7 +465,10 @@ export function recordUsage(db, {
     maybePruneLedger(db);
     emitOsEvent(userId, 'usage');
     return ledgerId;
-  } catch {
+  } catch (err) {
+    try {
+      logger.warn('usage_record_failed', { userId, model: String(model), reason: String(err?.code || err?.message).slice(0, 200) });
+    } catch { /* logging must not break the turn */ }
     return null;
   }
 }
@@ -679,7 +683,8 @@ export function usdCapForModel(db, userId, provider, model) {
     const remaining = remainingMonthlyUsd(db, userId);
     if (modelCap != null && remaining != null) return Math.min(modelCap, remaining);
     return modelCap ?? remaining;
-  } catch {
+  } catch (err) {
+    try { logger.warn('usd_cap_read_failed', { userId, model, reason: String(err?.code || err?.message).slice(0, 200) }); } catch { /* ignore */ }
     return null; // best-effort — a limits read must never fail the turn
   }
 }

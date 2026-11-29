@@ -118,12 +118,6 @@ test('testStableIDIsStableAndDistinctFromTemplates', () => {
   assert.notEqual(a, T.stableId('my-command', 'template'));
 });
 
-test.skip('testSeedIDsAreUsedForSeedFolders', () => {
-  // ported from DocCommandTests:testSeedIDsAreUsedForSeedFolders
-  // SKIPPED, as in Swift: DocCommand.seedDefinitions is empty (every seeded
-  // command comes from the kit, and kit folders get stableId by folder name).
-});
-
 test('testMarkdownBodyRoundTrips', () => {
   // ported from DocCommandTests:testMarkdownBodyRoundTrips
   const md = T.renderCommandBody('Terse', 'Be brief.');
