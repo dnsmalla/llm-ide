@@ -48,6 +48,21 @@ function make(over = {}) {
 const input = (over = {}) => ({ target: plain, scheduled: false, start: null, command: undefined, oneItem: false, useWorktree: true, projectRoot: ROOT, workRoot: ROOT, workRelative: "", ...over });
 const hostCalls = (calls) => calls.filter((c) => c.startsWith("host:"));
 
+test("a loop with no enabled step (the empty Main Loop) is refused before approval and any host call", async () => {
+  const main = store.loops.find((l) => l.defaultKey === null);
+  assert.equal(main.config.stages.length, 0, "the default Main Loop starts empty");
+  const { deps, calls, state } = make();
+  const r = await prepareLoopRun(deps, input({ target: main }));
+  assert.equal(r.ok, false);
+  assert.match(r.notice, /has no enabled steps/);
+  assert.deepEqual(hostCalls(calls), []);
+  assert.ok(!calls.some((c) => c.startsWith("approve")), "no approval dialog for a loop that cannot run");
+  assert.equal(state.starting, false);
+  const off = make();
+  const disabled = { ...plain, config: { ...plain.config, stages: plain.config.stages.map((st) => ({ ...st, enabled: false })) } };
+  assert.match((await prepareLoopRun(off.deps, input({ target: disabled }))).notice, /has no enabled steps/);
+});
+
 test("a missing input folder refuses before any worktree call and releases the guard", async () => {
   const { deps, calls, state } = make({ folderExists: () => false });
   const r = await prepareLoopRun(deps, input({ target: { ...plain, inputPath: "tools" } }));

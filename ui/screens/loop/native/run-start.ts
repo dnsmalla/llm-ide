@@ -155,6 +155,10 @@ function headerLines(i: StartInput, info: RunInfo | null, leftoverFiles: number 
  * releases the guard itself. On success the guard is still held: the screen clears it when the run begins.
  */
 export async function prepareLoopRun(d: StartDeps, i: StartInput): Promise<StartResult> {
+  // A loop with no enabled step (the empty Main Loop) is refused before the approval dialog and before any worktree.
+  if (!i.target.config.stages.some((s) => s.enabled)) {
+    return refuse(d, `“${i.target.name}” has no enabled steps. Add or turn on a step on the Loop page, then run it.`, false);
+  }
   const approval = await approve(d, i);
   if ("notice" in approval) return refuse(d, approval.notice, false);
   // The approval dialog is modal and can outlive the screen: a leave while it was open must not start the loop.
