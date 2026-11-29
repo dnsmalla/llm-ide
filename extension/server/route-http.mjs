@@ -48,6 +48,8 @@ export async function readJson(req, max) {
 // req.pause() instead of req.destroy() on overflow so the route
 // handler still has a writable `res` to send the 413 envelope — same
 // fix we applied to core/utils.mjs#readBody.
+const DRAIN_CAP = 8 * 1024 * 1024;
+
 export async function readRawBody(req, max) {
   return await new Promise((resolve, reject) => {
     const chunks = [];
@@ -55,7 +57,10 @@ export async function readRawBody(req, max) {
     req.on('data', (chunk) => {
       size += chunk.length;
       if (size > max) {
-        try { req.resume(); } catch { /* ignore */ } // drain: a paused body leaves the socket half-open
+        // Drain so the 413 can be sent (a paused body leaves the socket half-open), but only so far: past the cap
+        // the sender is cut off instead of streaming forever.
+        if (size > max + DRAIN_CAP) { try { req.destroy(); } catch { /* ignore */ } }
+        else { try { req.resume(); } catch { /* ignore */ } }
         const err = new Error('Request body too large');
         err.status = 413;
         err.code = 'PAYLOAD_TOO_LARGE';
