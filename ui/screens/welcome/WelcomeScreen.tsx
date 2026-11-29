@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { FolderIcon, ChatIcon } from "@llmide/ui-kit";
+import { FolderIcon, ChatIcon, CodeIcon, InfoIcon, PlusIcon, TerminalIcon } from "@llmide/ui-kit";
 import type { ProjectInfo, RecentEntry, RecentList } from "../shell/host";
 import { safeText } from "../shell/safe-text";
 import { openedAgo } from "../shell/relative-time";
@@ -118,6 +118,13 @@ export function WelcomeScreen({ project, recent, error, actions, focusNew = 0, g
     void run("create", async () => (await actions.createProject(check.name)) !== null);
   };
 
+  // The local options live behind "other ways": open that view, then bring the asked-for card into reach.
+  const startLocal = () => { setOtherWays(true); requestAnimationFrame(() => nameInput.current?.focus()); };
+  const showServer = () => {
+    setOtherWays(true);
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(".wc-ssh-card")?.scrollIntoView({ behavior: "smooth", block: "center" }));
+  };
+
   const onCreateFromRepo = (e: FormEvent) => {
     e.preventDefault();
     const check = repoProjectName(repoUrl);
@@ -170,8 +177,17 @@ export function WelcomeScreen({ project, recent, error, actions, focusNew = 0, g
           <span className="wc-logo" aria-hidden="true"><ChatIcon /></span>
           <h1 className="wc-h1">LLM-IDE</h1>
           <p className="wc-lead">Meeting intelligence and project control. Each project lives in its own folder: meetings, notes, plans and code, side by side.</p>
-          <div className="wc-features" aria-label="What the workspace includes">
-            <span>Meetings & notes</span><span>Code & graph</span><span>AI runs & factory</span>
+          <div className="wc-hero-actions" role="group" aria-label="Ways to start">
+            {repoFirst ? (
+              <>
+                <button type="button" className="wc-action" disabled={disabled} onClick={startLocal}><PlusIcon /><span>New local project</span></button>
+                <button type="button" className="wc-action" disabled={disabled} onClick={() => void run("open", async () => (await actions.openFolder()) !== false)}><FolderIcon /><span>{busy === "open" ? "Opening…" : "Open a folder…"}</span></button>
+                <button type="button" className="wc-action" disabled={disabled} onClick={showServer}><TerminalIcon /><span>Connect to a server</span></button>
+              </>
+            ) : !project && actions.createFromRepo ? (
+              <button type="button" className="wc-action wc-action-primary" disabled={disabled} onClick={() => setOtherWays(false)}><CodeIcon /><span>From GitHub or GitLab</span></button>
+            ) : null}
+            <button type="button" className="wc-action wc-action-quiet" onClick={() => setGuide(true)}><InfoIcon /><span>Guide</span></button>
           </div>
         </header>
 
@@ -264,18 +280,6 @@ export function WelcomeScreen({ project, recent, error, actions, focusNew = 0, g
 
         {recentsList}
 
-        {repoFirst ? (
-          <p className="wc-guide-link">
-            <button type="button" className="wc-link" disabled={disabled} onClick={() => setOtherWays(true)}>Other ways to start: a new local project, an existing folder or a server</button>
-          </p>
-        ) : !project && actions.createFromRepo ? (
-          <p className="wc-guide-link">
-            <button type="button" className="wc-link" disabled={disabled} onClick={() => setOtherWays(false)}>Add a project from GitHub or GitLab instead</button>
-          </p>
-        ) : null}
-        <p className="wc-guide-link">
-          <button type="button" className="wc-link" onClick={() => setGuide(true)}>New here? Open the guide</button>
-        </p>
       </div>
       {guide && <GuideDialog onClose={() => setGuide(false)} />}
     </div>

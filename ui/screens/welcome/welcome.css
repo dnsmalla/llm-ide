@@ -35,7 +35,6 @@
 .wc-recent-path { font-family: var(--tok-font-mono, monospace); font-size: 10px; color: var(--tok-color-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
 .wc-recent-reason { font-size: 12px; color: var(--tok-color-warning); }
 .wc-forget { align-self: center; }
-.wc-guide-link { margin: 0; text-align: center; }
 .wc-link { border: 0; background: transparent; color: var(--tok-color-accent); cursor: pointer; font: inherit; text-decoration: underline; }
 .wc-modal { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: var(--tok-space-lg, 16px); background: color-mix(in srgb, var(--tok-color-body) 70%, transparent); }
 .wc-modal-card { width: min(640px, 100%); max-height: 86vh; display: flex; flex-direction: column; border: 1px solid var(--tok-color-border); border-radius: 12px; background: var(--tok-color-surface); box-shadow: 0 12px 40px color-mix(in srgb, var(--tok-color-body) 60%, transparent); }
@@ -150,8 +149,27 @@
 .wc-logo svg { width: 34px; height: 34px; }
 .wc-h1 { font-size: 34px; letter-spacing: -0.03em; }
 .wc-lead { max-width: 620px; font-size: 14px; line-height: 1.65; }
-.wc-features { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 8px; }
-.wc-features span { padding: 5px 10px; border: 1px solid var(--tok-color-border); border-radius: 999px; background: color-mix(in srgb, var(--tok-color-surface2) 80%, transparent); color: var(--tok-color-text-muted); font-size: 11px; }
+/* The hero's ways to start: glass buttons with an accent icon; the primary one is filled. */
+.wc-hero-actions { position: relative; z-index: 1; display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 18px; }
+.wc-action {
+  display: inline-flex; align-items: center; gap: 9px; padding: 11px 18px; min-height: 44px;
+  border: 1px solid color-mix(in srgb, var(--tok-color-accent) 24%, var(--tok-color-border)); border-radius: 12px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--tok-color-surface2) 92%, transparent), color-mix(in srgb, var(--tok-color-surface) 88%, transparent));
+  box-shadow: 0 1px 0 color-mix(in srgb, white 6%, transparent) inset, 0 6px 18px color-mix(in srgb, var(--tok-color-body) 45%, transparent);
+  color: var(--tok-color-text); font: inherit; font-size: 13px; font-weight: 600; letter-spacing: 0.01em; cursor: pointer;
+  backdrop-filter: blur(8px); transition: transform 140ms ease, border-color 140ms ease, box-shadow 140ms ease, background 140ms ease;
+}
+.wc-action svg { width: 16px; height: 16px; color: var(--tok-color-accent); flex: none; }
+.wc-action:hover:not(:disabled) { transform: translateY(-1px); border-color: color-mix(in srgb, var(--tok-color-accent) 55%, var(--tok-color-border)); box-shadow: 0 1px 0 color-mix(in srgb, white 8%, transparent) inset, 0 10px 26px color-mix(in srgb, var(--tok-color-accent) 16%, transparent); }
+.wc-action:active:not(:disabled) { transform: translateY(0); }
+.wc-action:focus-visible { outline: 2px solid var(--tok-color-accent); outline-offset: 2px; }
+.wc-action:disabled { opacity: 0.55; cursor: default; }
+.wc-action-primary { border-color: transparent; background: linear-gradient(135deg, var(--tok-color-accent), color-mix(in srgb, var(--tok-color-accent) 70%, var(--tok-color-accent2))); color: var(--tok-color-body); }
+.wc-action-primary svg { color: var(--tok-color-body); }
+.wc-action-quiet { background: transparent; box-shadow: none; border-color: color-mix(in srgb, var(--tok-color-border) 80%, transparent); color: var(--tok-color-text-muted); }
+.wc-action-quiet svg { color: var(--tok-color-text-muted); }
+@media (max-width: 560px) { .wc-hero-actions { flex-direction: column; align-items: stretch; } .wc-action { justify-content: center; } }
+@media (prefers-reduced-motion: reduce) { .wc-action { transition: none; } .wc-action:hover:not(:disabled) { transform: none; } }
 .wc-cards { gap: 14px; }
 .wc-card { padding: 18px; border-radius: 14px; background: linear-gradient(160deg, var(--tok-color-surface2), var(--tok-color-surface)); box-shadow: 0 1px 0 color-mix(in srgb, var(--tok-color-text) 4%, transparent); transition: border-color .14s ease, transform .14s ease, box-shadow .14s ease; }
 .wc-card:hover, .wc-card:focus-within { transform: translateY(-1px); box-shadow: 0 10px 28px color-mix(in srgb, var(--tok-color-body) 45%, transparent); }

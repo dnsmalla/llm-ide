@@ -68,7 +68,8 @@ test("Welcome (no project): hero, both paths, explainer, empty recents, guide li
   assert.match(out, /Open folder/);
   assert.match(out, /system\/ holds the data LLM-IDE manages and llm-doc\/ holds the notes/);
   assert.match(out, /No recent projects yet/);
-  assert.match(out, /New here\? Open the guide/);
+  assert.match(out, /class="wc-action wc-action-quiet"[^>]*>.*Guide/, "the guide is a button in the top card");
+  assert.doesNotMatch(out, /Meetings &amp; notes|wc-features/, "the old tag row is gone");
   assert.doesNotMatch(out, /data-testid="guide"/, "the guide is closed until asked for");
   assert.doesNotMatch(out, /Current project/);
   assert.doesNotMatch(out, /Delete|Remove project/i, "Welcome offers no destructive action");
@@ -183,8 +184,10 @@ test("Welcome (no project, can clone): the GitHub/GitLab step comes first, with 
   assert.match(out, /Choose location and clone/);
   assert.match(out, /Recent projects/);
   assert.match(out, /alpha/);
-  assert.match(out, /Other ways to start/);
-  assert.doesNotMatch(out, /Open existing project/, "the local cards wait behind Other ways to start");
+  // The top card offers the other ways to start as buttons; the bottom links are gone.
+  for (const label of ["New local project", "Open a folder…", "Connect to a server", "Guide"]) assert.match(out, new RegExp(`class="wc-action[^"]*"[^>]*>.*?${label}`), label);
+  assert.doesNotMatch(out, /wc-guide-link|Other ways to start/, "no bottom links");
+  assert.doesNotMatch(out, /Open existing project/, "the local cards wait behind the other ways");
 });
 
 test("Welcome: an open project, or no clone action, keeps today's page", () => {

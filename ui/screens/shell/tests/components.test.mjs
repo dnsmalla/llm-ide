@@ -22,7 +22,10 @@ test("Shell renders landmarks, skip link, top toolbar and a visible starting sta
   const out = html(h(Shell, { spike: () => null }));
   assert.match(out, /<a class="sh-skip" href="#shell-main">Skip to content/);
   assert.match(out, /<header[^>]*data-tauri-drag-region/);
-  assert.match(out, /<div[^>]*class="sh-toolbar"[^>]*role="toolbar"[^>]*aria-label="Sections"/, "the Mac's top toolbar replaces the left nav");
+  // The first look (Welcome, no project) shows no section menu; any section shows the top toolbar.
+  assert.doesNotMatch(out, /class="sh-toolbar"/, "Welcome with no project hides the section menu");
+  const explorer = html(h(Shell, { initialSection: "explorer", spike: () => null }));
+  assert.match(explorer, /<div[^>]*class="sh-toolbar"[^>]*role="toolbar"[^>]*aria-label="Sections"/, "the Mac's top toolbar replaces the left nav");
   assert.doesNotMatch(out, /class="sh-nav"|Hide sidebar/, "no sidebar");
   assert.match(out, /<main id="shell-main"[^>]*tabindex="-1"/);
   assert.doesNotMatch(out, /<footer class="sh-statusbar"/, "the Mac hides status-bar chrome before sign-in");
@@ -30,9 +33,9 @@ test("Shell renders landmarks, skip link, top toolbar and a visible starting sta
   assert.match(out, /aria-label="Home"/, "Home button");
   assert.doesNotMatch(out, /aria-label="Toggle Code Assistant"/, "the Code Assistant button belongs to Explorer, not every section");
   assert.match(html(h(Shell, { initialSection: "explorer", spike: () => null })), /aria-label="Toggle Code Assistant"[^>]*aria-controls="ex-chat-dock"[^>]*aria-expanded="false"/, "Code Assistant is reachable from Explorer's top right and announces its state");
-  for (const l of ["Explorer", "Graph", "Auto Tasks", "Issues", "Gantt", "Loop", "Doc Gen", "Visual", "Library"]) assert.match(out, new RegExp(`>${l}<`));
-  for (const l of ["Chat", "Settings"]) assert.doesNotMatch(out, new RegExp(`class="sh-tool-label">${l}<`), `${l} is not a toolbar item (Mac: status bar / account menu)`);
-  assert.doesNotMatch(out, />Spike</, "the developer-only item is hidden by default");
+  for (const l of ["Explorer", "Graph", "Auto Tasks", "Issues", "Gantt", "Loop", "Doc Gen", "Visual", "Library"]) assert.match(explorer, new RegExp(`>${l}<`));
+  for (const l of ["Chat", "Settings"]) assert.doesNotMatch(explorer, new RegExp(`class="sh-tool-label">${l}<`), `${l} is not a toolbar item (Mac: status bar / account menu)`);
+  assert.doesNotMatch(explorer, />Spike</, "the developer-only item is hidden by default");
   assert.match(out, /aria-current="page"/);
   assert.doesNotMatch(out, /aria-disabled="true"[^>]*>[\s\S]*?Auto Tasks/, "Auto Tasks is a real screen");
   assert.match(out, /data-platform="(macos|windows|linux|other)"/);

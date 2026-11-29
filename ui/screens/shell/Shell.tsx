@@ -458,7 +458,9 @@ export function Shell({ initialSection, themeOverride, spike }: ShellProps) {
         >
           <HomeIcon />
         </button>
-        <SectionToolbar active={nav.active === "conflicts" ? "loop" : nav.active} onSelect={onSelect} devTools={devToolsEnabled()} mode={navMode} />
+        {/* The first look (Welcome, no project open) shows no section menu: nothing there works before a project is open.
+            Remote (hub) mode keeps it: its sections work from the hub without a local project. */}
+        {nav.active === "welcome" && !projectRoot && !remoteMode ? null : <SectionToolbar active={nav.active === "conflicts" ? "loop" : nav.active} onSelect={onSelect} devTools={devToolsEnabled()} mode={navMode} />}
         <SshBadge />
         {nav.active === "explorer" && (
           <button
