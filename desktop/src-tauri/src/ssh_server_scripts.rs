@@ -1400,8 +1400,7 @@ mod tests {
 
     #[cfg(unix)]
     fn sha_hex(bytes: &[u8]) -> String {
-        use sha2::{Digest, Sha256};
-        crate::fsutil::hex(&Sha256::digest(bytes))
+        crate::fsutil::sha256_hex(bytes)
     }
 
     #[cfg(unix)]

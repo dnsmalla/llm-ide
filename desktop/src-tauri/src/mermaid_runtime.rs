@@ -20,7 +20,6 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use crate::confirm::{ask, herr, OpenFlag, RateLimit};
 use crate::fs_ops::FsError;
@@ -85,9 +84,7 @@ pub fn validate_url(url: &str, version: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub fn sha256_hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
-}
+pub use crate::fsutil::sha256_hex;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum FetchError {

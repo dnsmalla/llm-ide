@@ -175,8 +175,7 @@ fn read_back(run: &GitRun, target: &Target) -> Result<Option<String>, String> {
 }
 
 fn digest(secret: &str) -> String {
-    use sha2::Digest;
-    sha2::Sha256::digest(secret.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect()
+    crate::fsutil::sha256_hex(secret.as_bytes())
 }
 
 /// Constant-time over equal-length digests; the values compared are hex digests, never the secrets.

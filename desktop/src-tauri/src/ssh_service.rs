@@ -375,8 +375,8 @@ pub fn connect(deps: &Deps, host: &CoreHost, target: &SshServerTarget, password:
 /// stop or uninstall can run between them.
 ///
 /// Errors: the codes of [`connect`], plus those of the stop (`SSH_STOP_UNKNOWN`, `SSH_STOP_FAILED`).
-// The command now holds the lock itself and calls the `_locked` form; this wrapper is for callers that do not.
-#[cfg_attr(not(test), allow(dead_code))]
+// The command now holds the lock itself and calls the `_locked` form; this wrapper is for tests.
+#[cfg(test)]
 pub fn connect_with_options(
     deps: &Deps,
     host: &CoreHost,

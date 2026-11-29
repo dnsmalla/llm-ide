@@ -245,10 +245,15 @@ fn generate(app: &tauri::AppHandle, mode: &str, target: Option<&str>, out: Optio
     let dest = out_dir.join(file);
     // One graph per mode: a memory graph never replaces the code graph. Write a sibling then rename so
     // a reader never sees half a graph.
-    let partial = dest.with_extension("json.partial");
+    // The sibling's name is unique per write, so two concurrent generators never share (and rename away) one temp.
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let partial = dest.with_extension(format!("json.{}.{}.partial", std::process::id(), SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     let _ = std::fs::remove_file(&partial); // a planted symlink here is removed, never followed
     std::fs::write(&partial, text.as_bytes()).map_err(|e| format!("cannot write {rel}: {e}"))?;
-    std::fs::rename(&partial, &dest).map_err(|e| format!("cannot install {rel}: {e}"))?;
+    std::fs::rename(&partial, &dest).map_err(|e| {
+        let _ = std::fs::remove_file(&partial);
+        format!("cannot install {rel}: {e}")
+    })?;
     Ok(GraphGenerated { path: rel, nodes, edges })
 }
 

@@ -20,6 +20,12 @@ pub fn hex(bytes: &[u8]) -> String {
     })
 }
 
+/// Lower-case hex of the SHA-256 of `bytes`.
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::Digest;
+    hex(&sha2::Sha256::digest(bytes))
+}
+
 /// `bytes` random bytes from the OS, as hex (so `2 * bytes` characters). A failing OS source is an error:
 /// callers use this for nonces, tokens and ids, which must never fall back to zeros.
 pub fn random_hex(bytes: usize) -> Result<String, String> {
@@ -229,7 +235,6 @@ mod tests {
         }
     }
 
-    #[allow(dead_code)]
     fn scratch(name: &str) -> TempDirGuard {
         let d = std::env::temp_dir().join(format!("llmide-fs-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);

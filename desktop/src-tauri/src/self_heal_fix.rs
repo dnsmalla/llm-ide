@@ -23,7 +23,6 @@ use std::process::Stdio;
 use std::sync::atomic::AtomicBool;
 
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 
 pub const BATCH_REL: &str = ".self-heal/BATCH.md";
 const BATCH_MAX: usize = 1024 * 1024;
@@ -278,9 +277,7 @@ pub fn remove_in(main: &Path, dir: &Path, run_id: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
-}
+use crate::fsutil::sha256_hex;
 
 /// Stages once; the shown text and the applicable patch come from that one index state (the Mac's reviewedPatch).
 pub fn diff_in(main: &Path, dir: &Path, run_id: &str) -> Result<ProposalDiff, String> {

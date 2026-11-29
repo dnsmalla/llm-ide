@@ -16,7 +16,6 @@ use std::sync::{LazyLock, Mutex, MutexGuard};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use sha2::{Digest, Sha256};
 
 use crate::loop_approval::ApprovalStore;
 use crate::proc_tree::ManagedChild;
@@ -413,9 +412,7 @@ pub(crate) fn normalized_rel(rel: &str) -> Result<String, String> {
 
 /// SHA-256 of the EXACT command bytes. An approval is valid only for this hash; editing the command changes it.
 pub(crate) fn command_hash(command: &str) -> String {
-    let mut h = Sha256::new();
-    h.update(command.as_bytes());
-    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+    crate::fsutil::sha256_hex(command.as_bytes())
 }
 
 /// The canonical project root and the Loop working folder an approval is bound to.

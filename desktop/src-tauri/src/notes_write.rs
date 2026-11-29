@@ -30,7 +30,6 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use crate::fs_ops;
 use crate::notes_fs;
@@ -49,9 +48,7 @@ fn from_fs(e: fs_ops::FsError) -> String {
     err(e.code, e.message)
 }
 
-fn sha_hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
-}
+use crate::fsutil::sha256_hex as sha_hex;
 
 // ---- types -----------------------------------------------------------------------------------
 

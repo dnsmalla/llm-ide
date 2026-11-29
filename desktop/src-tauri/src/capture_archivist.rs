@@ -212,7 +212,7 @@ impl Slot {
         g.0 += 1;
         g.1 = None;
     }
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub fn generation(&self) -> u64 {
         self.lock().0
     }

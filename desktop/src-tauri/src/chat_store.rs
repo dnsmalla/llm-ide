@@ -1012,8 +1012,7 @@ impl ChatStore {
 
     /// One copy per distinct content (named by a digest prefix), at most 10 kept.
     fn copy_pending_aside(&self, bytes: &[u8]) {
-        use sha2::{Digest, Sha256};
-        let digest: String = Sha256::digest(bytes).iter().take(8).map(|b| format!("{b:02x}")).collect();
+        let digest = crate::fsutil::sha256_hex(bytes)[..16].to_string();
         let dir = &self.inner.layout.base;
         let prefix = format!("{PENDING_FILE}.corrupt-");
         let existing = std::fs::read_dir(dir).map(|rd| rd.flatten().filter(|e| e.file_name().to_string_lossy().starts_with(&prefix)).count()).unwrap_or(0);
@@ -1244,7 +1243,7 @@ impl ChatStore {
     // -- save --
 
     /// Validates and writes a chat. See the module docs for the conflict rules.
-    #[allow(dead_code)] // kept for tests and callers that never shrink a chat
+    #[cfg(test)]
     pub fn save(&self, session: Value, mode: SaveMode, expected_revision: Option<&str>, touch: bool) -> Result<SaveOutcome> {
         self.save_with(session, mode, expected_revision, touch, false)
     }

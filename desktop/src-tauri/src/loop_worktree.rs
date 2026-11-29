@@ -18,7 +18,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 
 pub const TASK_REL: &str = ".factory/TASK.md";
 const FACTORY_DIR: &str = ".factory";
@@ -199,9 +198,7 @@ fn text(bytes: Vec<u8>) -> String {
     String::from_utf8_lossy(&bytes).trim().to_string()
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
-}
+use crate::fsutil::sha256_hex;
 
 fn git(dir: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
     let mut cmd = crate::loop_runner::git_command();
