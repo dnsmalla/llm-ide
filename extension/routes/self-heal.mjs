@@ -64,7 +64,8 @@ const notesFile = (repo) => join(selfImprovementDir(repo), 'self-heal.md');
 
 function readNotes(repo) {
   ensureOwnFolder(repo);
-  try { return readFileSync(notesFile(repo), 'utf8').slice(-NOTES_MAX); } catch { return ''; }
+  // Whole file: appendNotes drops the oldest sections itself, keeping the top (a tail cut would lose the header).
+  try { return readFileSync(notesFile(repo), 'utf8'); } catch { return ''; }
 }
 
 /**

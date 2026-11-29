@@ -40,9 +40,13 @@ export function renderNote({ at, outcome, incident }) {
   return out;
 }
 
-/** `existing` with `notes` appended; the oldest sections are dropped to stay under NOTES_MAX. */
+/**
+ * `existing` with `notes` appended; the oldest `## ` sections are dropped to stay under NOTES_MAX. Whatever the file
+ * already holds is kept (a person may edit it by hand); only an empty file gets the header.
+ */
 export function appendNotes(existing, notes) {
-  const body = String(existing ?? '').startsWith('# Self-Heal notes') ? String(existing) : NOTES_HEADER;
+  const prev = String(existing ?? '');
+  const body = prev.trim() === '' ? NOTES_HEADER : prev.endsWith('\n') ? prev : `${prev}\n`;
   let text = body + notes.join('');
   while (text.length > NOTES_MAX) {
     const first = text.indexOf('\n## ');

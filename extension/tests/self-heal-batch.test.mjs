@@ -54,3 +54,16 @@ test('notes: one section per outcome, the newest of the same category first, cap
   assert.ok(big.length <= NOTES_MAX && big.startsWith('# Self-Heal notes'), 'the oldest sections go first');
   assert.match(big, /Error: z+ 1999\n/);
 });
+
+test('appendNotes keeps a hand-edited notes file; only an empty one gets the header', async () => {
+  const { renderNote, appendNotes, NOTES_MAX } = await import('../core/self-heal-batch.mjs');
+  const note = renderNote({ at: 0, outcome: 'fixed', incident: { category: 'chat', message: 'Error: a', hypothesis: 'guard it', history: [] } });
+  const own = appendNotes('# Our notes\n\nHand-written: keep the retry policy at 3.', [note]);
+  assert.ok(own.startsWith('# Our notes\n\nHand-written: keep the retry policy at 3.\n'), 'the person\'s text is kept');
+  assert.match(own, /## 1970-01-01 · fixed · chat/);
+  assert.ok(appendNotes('', [note]).startsWith('# Self-Heal notes'));
+  // Over the cap, the oldest sections go and the top of the file stays.
+  const many = Array.from({ length: 3000 }, (_, k) => renderNote({ at: 0, outcome: 'fixed', incident: { category: 'chat', message: `Error: ${'z'.repeat(200)} ${k}`, history: [] } }));
+  const big = appendNotes('# Our notes\n\nKeep me.\n', many);
+  assert.ok(big.length <= NOTES_MAX && big.startsWith('# Our notes\n\nKeep me.\n'));
+});
