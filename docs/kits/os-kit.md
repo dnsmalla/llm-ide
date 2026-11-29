@@ -2,6 +2,8 @@
 
 Status: **K0 Map**, written 2026-10-31. No code was changed. Citations are `path:line` or path only; read on 2026-10-31 at `main` (`de7d1f38`), graph-kit checkout `51ff372`. Counts say how they were taken (`wc -l`, `grep -c`, `ls`). Section 9 lists where the migration plan's premises do not match the code; section 10 lists what was not verified.
 
+> **Note (2026-11-30):** the Swift Mac app (`mac/`) was removed on 2026-11-06; the desktop app replaced it. `mac/…` citations below describe the code at this page's snapshot commit and are only in git history now.
+
 ## 1. Purpose
 
 os-kit is the **System page**: one read-only screen that shows what the system is doing and has done, with no model call. The Mac app shows it as the default page of the Graph section; the data comes from one server aggregate and one change stream. Its plan row (kit-by-kit migration plan, kit 1) is `GET /kb/os/state` plus a live stream, a Mac web panel and "the Agentic OS view". Its own plan (steps OS-1 to OS-4, then revisions 2 and 3) is no longer in the repo.

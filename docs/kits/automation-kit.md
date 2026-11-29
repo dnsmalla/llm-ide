@@ -2,6 +2,8 @@
 
 Status: **K0 Map**, written 2026-10-31. No code was changed. Citations are paths and `path:line` where a line was read; read on 2026-10-31 at `main` (`de8d51e8`). Counts say how they were taken (`wc -l`, `find`, grep). Section 9 lists where the migration plan's premises do not match the code; section 10 lists what was not verified.
 
+> **Note (2026-11-30):** the Swift Mac app (`mac/`) was removed on 2026-11-06; the desktop app replaced it. `mac/…` citations below describe the code at this page's snapshot commit and are only in git history now.
+
 ## 1. Purpose
 
 automation-kit is **unattended work**: the Loop (a verifiable harness of stages that run, detect failures, repair them with a confined agent, and journal every run) and the Auto Tasks (scheduled and on-demand jobs: source update, review, regression, issue creation, plan-status refresh, Loop Engineering sweep). It is the **workflow** and **observability** half of the plan's owned table for anything that runs while the user is away, and it is the **largest and riskiest** kit: almost all of it is Swift today.

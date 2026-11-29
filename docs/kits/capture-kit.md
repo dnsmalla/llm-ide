@@ -2,6 +2,8 @@
 
 Status: **K0 Map**, written 2026-10-31. No code was changed. Citations are paths and `path:line` where a line was read; read on 2026-10-31 at `main` (`de8d51e8`). Counts say how they were taken (`wc -l`, `find`, grep). Section 9 lists where the migration plan's premises do not match the code; section 10 lists what was not verified.
 
+> **Note (2026-11-30):** the Swift Mac app (`mac/`) was removed on 2026-11-06; the desktop app replaced it. `mac/…` citations below describe the code at this page's snapshot commit and are only in git history now.
+
 ## 1. Purpose
 
 capture-kit gets a **meeting into the system** and turns it into notes: live caption capture (Mac Accessibility API, Chrome extension content scripts), the live caption stream the two share, the finalize and acknowledge handshake, summarization and meeting notes, follow-up questions and entity extraction. It is the **input** side of the meeting loop: what is said becomes a transcript, a note and (through knowledge-kit) a Library entry.

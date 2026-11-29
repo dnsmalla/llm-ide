@@ -2,6 +2,8 @@
 
 Status: **K0 Map**, written 2026-10-31. No code was changed. Citations are `path:line` or path only; read on 2026-10-31 at `main` (`de8d51e8`). Counts say how they were taken (`wc -l`, `find`, grep). Section 9 lists where the migration plan's premises do not match the code; section 10 lists what was not verified.
 
+> **Note (2026-11-30):** the Swift Mac app (`mac/`) was removed on 2026-11-06; the desktop app replaced it. `mac/…` citations below describe the code at this page's snapshot commit and are only in git history now.
+
 ## 1. Purpose
 
 work-kit is the **plan-to-ship pipeline**: it turns a meeting or a goal into a plan (milestones, tasks, risks), puts the plan through a review queue, generates a guardrail-scanned diff for a task, dispatches approved tasks to GitHub, GitLab, Backlog or Linear, and reads the outcome (issue or PR state) back for the next plan. It also owns the **Issues board and Gantt** on the Mac (GitHub and GitLab issues, kanban, schedule overlay). It is the **workflow** and **permission** half of the plan's owned table: plans, review queue, dispatch, guardrails.

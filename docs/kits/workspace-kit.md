@@ -2,6 +2,8 @@
 
 Status: **K0 Map**, written 2026-10-31. No code was changed. Citations are paths (and `path:line` where one was read); read on 2026-10-31 at `main` (`de8d51e8`). Counts say how they were taken (`wc -l`, `find`). Section 9 lists where the migration plan's premises do not match the code; section 10 lists what was not verified.
 
+> **Note (2026-11-30):** the Swift Mac app (`mac/`) was removed on 2026-11-06; the desktop app replaced it. `mac/…` citations below describe the code at this page's snapshot commit and are only in git history now.
+
 ## 1. Purpose
 
 workspace-kit is the **editor-side workspace** of the Mac app: the file tree and file operations (Explorer), project-wide text search (Search), git status, staging, diff and commit (Source Control), and the PTY terminal dock (Terminal). It is the part of LLM-IDE that behaves like a small IDE around the user's project folder. It has **no server routes**: it works on local files, local git and local processes.

@@ -2,6 +2,8 @@
 
 Status: **K0 Map**, written 2026-10-28. No code was changed. Citations are `path:line`, read on 2026-10-28 at `main` (`84b35166`). Counts say how they were taken (grep or run). Section 11 lists what could not be verified; section 10 lists where the migration plan's premises do not match the code.
 
+> **Note (2026-11-30):** the Swift Mac app (`mac/`) was removed on 2026-11-06; the desktop app replaced it. `mac/…` citations below describe the code at this page's snapshot commit and are only in git history now.
+
 ## 1. Purpose
 
 knowledge-kit is what the product *knows*: the **Library** (meeting transcripts, ingested mail, Slack and MCP-backed items, generated LLM docs, code and data files), the server **knowledge base** (SQLite + FTS5 over meetings, entities and non-meeting `sources`), the **connectors** that bring outside content in, and the **search** over it. It is the hub that capture, chat, planning, docs and automation all read.

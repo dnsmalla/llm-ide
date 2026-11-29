@@ -2,6 +2,8 @@
 
 Status: **K0 Map** written 2026-10-31; **K1 done 2026-10-31** (section 11 records what changed). Sections 1 to 10 describe the tree before K1 and are kept as the K0 record. Citations are `path:line` or path only; read on 2026-10-31 at `main` (`de7d1f38`). Counts say how they were taken (`wc -l`, `ls`, `git ls-files`). Section 9 lists where the migration plan's premises do not match the code; section 10 lists what was not verified.
 
+> **Note (2026-11-30):** the Swift Mac app (`mac/`) was removed on 2026-11-06; the desktop app replaced it. `mac/…` citations below describe the code at this page's snapshot commit and are only in git history now.
+
 ## 1. Purpose
 
 ui-kit is "one look": the design tokens and the shared presentational pieces every screen of every surface is built from. It is **not** a feature and has no server route, no data and no feature key. The plan's kit row (kit-by-kit migration plan, kit 0) is `schema/design/tokens.json` to Swift `ThemeTokens` and CSS, shared React components, and `Core/DesignSystem`. Every K3 (kit screen in Tauri) depends on it ("ui-kit unblocks every K3 and one look", plan, Order item 2).

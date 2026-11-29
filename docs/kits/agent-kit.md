@@ -2,6 +2,8 @@
 
 Status: **K0 Map**, written 2026-10-29. No code was changed. Citations are `path:line`, read on 2026-10-29 at `main` (`16358bcf`). Counts say how they were taken (grep, `wc`, or run). Section 11 lists where the migration plan's premises do not match the code; section 12 lists what could not be verified.
 
+> **Note (2026-11-30):** the Swift Mac app (`mac/`) was removed on 2026-11-06; the desktop app replaced it. `mac/…` citations below describe the code at this page's snapshot commit and are only in git history now.
+
 ## 1. Purpose
 
 agent-kit is the **north-star kit**: the model-facing half of LLM-IDE. It is the chat the user talks to (Mac Code Assistant panel, menu-bar quick chat, phone chat through the Mac, extension side-panel chat), the server engines that answer it, the provider layer that reaches the models, and the extension surface (plugins, MCP servers, LLM sources, skills) that is delivered into a turn. Its job under the plan's principle (*skeleton for ever-improving LLMs*) is to stay a thin adapter over the Claude Agent SDK and own only project control: permission, budget, routing, memory, contract.

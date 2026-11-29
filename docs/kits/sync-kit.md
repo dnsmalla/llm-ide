@@ -2,6 +2,8 @@
 
 Status: **K0 Map**, written 2026-10-31. No code was changed. Citations are paths and `path:line` where a line was read; read on 2026-10-31 at `main` (`de8d51e8`). Counts say how they were taken (`wc -l`, `find`, `ls`, grep). Section 9 lists where the migration plan's premises do not match the code; section 10 lists what was not verified. The relay itself is designed in [ADR 0018](../decisions/0018-tauri-desktop-node-core-relay.md) (its design plan is no longer in the repo); this page maps what exists today.
 
+> **Note (2026-11-30):** the Swift Mac app (`mac/`) was removed on 2026-11-06; the desktop app replaced it. `mac/…` citations below describe the code at this page's snapshot commit and are only in git history now.
+
 ## 1. Purpose
 
 sync-kit is how **the phone (and later any browser) reaches the system**. Today that is Mobile Control: a WebSocket server inside the Mac app, Bonjour discovery, PIN pairing, and the native iPhone client. The target (ADR 0018, plan kit 10) replaces it with a **relay** plus a phone web view (PWA), so the phone works with the Mac off. sync-kit is last in the kit order because it **mirrors every other kit**: each kit's screens and requests reach the phone through it.
