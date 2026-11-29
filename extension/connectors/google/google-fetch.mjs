@@ -12,6 +12,7 @@
 // real Google host.
 import { makePinnedFetch } from '../../server/pinned-fetch.mjs';
 import { GOOGLE_HOSTS } from './google-scopes.mjs';
+import { readCappedText } from '../../core/capped-body.mjs';
 
 const MAX_REDIRECTS = 3;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
@@ -63,26 +64,7 @@ function transport() {
 
 const refuse = (msg) => new GoogleApiError('GOOGLE_FETCH_REFUSED', `Google fetch refused: ${msg}`);
 
-async function readCapped(res, max) {
-  const len = Number(res.headers?.get?.('content-length'));
-  if (Number.isFinite(len) && len > max) { try { await res.body?.cancel?.(); } catch { /* ignore */ } throw refuse(`response larger than ${max} bytes`); }
-  const reader = res.body?.getReader?.();
-  if (!reader) {
-    const t = await res.text();
-    if (Buffer.byteLength(t) > max) throw refuse(`response larger than ${max} bytes`);
-    return t;
-  }
-  const chunks = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > max) { try { await reader.cancel(); } catch { /* ignore */ } throw refuse(`response larger than ${max} bytes`); }
-    chunks.push(value);
-  }
-  return Buffer.concat(chunks).toString('utf8');
-}
+const readCapped = (res, max) => readCappedText(res, max, () => refuse(`response larger than ${max} bytes`));
 
 function retryAfterMs(res) {
   const h = res.headers?.get?.('retry-after');

@@ -12,6 +12,8 @@
 import { chunkLines, } from './git.mjs';
 import { makePinnedFetch } from '../server/pinned-fetch.mjs';
 import { ingestSources, deleteSourcesByPrefix, getDb, MAX_INGEST_BATCH } from '../kb/db.mjs';
+import { readCappedBuffer as readCappedBytes } from '../core/capped-body.mjs';
+import { sleep } from '../providers/backoff.mjs';
 
 const TOKEN_URL = 'https://api.box.com/oauth2/token';
 export const API = 'https://api.box.com/2.0';
@@ -84,25 +86,7 @@ function checkLength(res, max) {
   if (Number.isFinite(len) && len > max) { try { void res.body?.cancel?.(); } catch { /* ignore */ } throw refuse(`response larger than ${max} bytes`); }
 }
 /** A body as a Buffer with a hard byte cap; an absent body is empty. */
-export async function readCappedBuffer(res, max) {
-  checkLength(res, max);
-  const reader = res.body?.getReader?.();
-  if (!reader) {
-    if (res.body === null || res.body === undefined) return Buffer.alloc(0);
-    const b = Buffer.from(await res.arrayBuffer());
-    if (b.length > max) throw refuse(`response larger than ${max} bytes`);
-    return b;
-  }
-  const chunks = []; let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > max) { try { await reader.cancel(); } catch { /* ignore */ } throw refuse(`response larger than ${max} bytes`); }
-    chunks.push(value);
-  }
-  return Buffer.concat(chunks);
-}
+export const readCappedBuffer = (res, max) => readCappedBytes(res, max, () => refuse(`response larger than ${max} bytes`));
 async function readCapped(res, max) {
   if (!res.body?.getReader) { checkLength(res, max); return null; }
   return (await readCappedBuffer(res, max)).toString('utf8');
@@ -125,8 +109,6 @@ function retryAfterMs(res) {
   const secs = Number(h);
   return Number.isFinite(secs) ? Math.max(0, secs * 1000) : null;
 }
-
-const sleep = (ms) => (ms > 0 ? new Promise((r) => setTimeout(r, ms)) : Promise.resolve());
 
 // Map `fn` over `items` with at most `limit` concurrent in-flight calls,
 // preserving input order in the results. Errors propagate (the caller's fn

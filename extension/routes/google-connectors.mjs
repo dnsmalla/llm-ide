@@ -32,6 +32,7 @@ import { fetchGmail, normalizeGmailOptions } from '../connectors/google/gmail.mj
 import { syncCalendars, normalizeCalendarOptions, listCalendars } from '../connectors/google/gcal.mjs';
 import { syncDrive, normalizeDriveOptions, listFolders } from '../connectors/google/gdrive.mjs';
 import { driveContentGranted, productsEnabledBy } from '../connectors/google/google-scopes.mjs';
+import { nowIso } from '../core/values.mjs';
 
 const ACCOUNT_ID_RE = /^[a-f0-9]{12}$/;
 const PRODUCTS = new Set(['gmail', 'gcal', 'gdrive']);
@@ -87,7 +88,6 @@ function publicAccount(acct, userId) {
   return { accountId: acct.accountId, email: acct.email, status: acct.status, products: acct.products, driveContent: acct.driveContent, scopes: acct.scopes, connectors };
 }
 
-const nowIso = () => new Date().toISOString();
 
 async function guarded(res, userId, product, accountId, fn) {
   const k = key(userId, product, accountId);

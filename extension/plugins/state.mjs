@@ -22,7 +22,7 @@
 // Writes are atomic (tmp file + rename) so a crash mid-save can't
 // corrupt the file.
 
-import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync } from 'node:fs';
+import { readJsonObjectFile, writeJsonFile } from '../core/json-state.mjs';
 import { dirname, join } from 'node:path';
 import { defaultPluginDir } from './loader.mjs';
 
@@ -30,26 +30,9 @@ function stateFilePath() {
   return join(dirname(defaultPluginDir()), 'plugin-state.json');
 }
 
-function readAll() {
-  const path = stateFilePath();
-  if (!existsSync(path)) return {};
-  try {
-    const data = JSON.parse(readFileSync(path, 'utf8'));
-    return (data && typeof data === 'object') ? data : {};
-  } catch {
-    // Corrupt file — return empty rather than crash. Operator can
-    // inspect; next write will overwrite cleanly.
-    return {};
-  }
-}
+const readAll = () => readJsonObjectFile(stateFilePath());
 
-function writeAll(state) {
-  const path = stateFilePath();
-  mkdirSync(dirname(path), { recursive: true });
-  const tmp = `${path}.tmp`;
-  writeFileSync(tmp, JSON.stringify(state, null, 2), 'utf8');
-  renameSync(tmp, path);
-}
+const writeAll = (state) => writeJsonFile(stateFilePath(), state);
 
 /**
  * Return the Set of plugin names this user has enabled. Empty Set

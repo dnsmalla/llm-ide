@@ -45,7 +45,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { randomBytes } from 'node:crypto';
+import { writeFileAtomic } from '../core/atomic-write.mjs';
 import { ROLE_ORDER, MAX_MODES, MAX_USD_CAP_MONTH, getMember, ownerCount } from './members.mjs';
 import { PROJECT_ID_RE, listProjectAssignmentRows } from './projects.mjs';
 
@@ -544,7 +544,7 @@ export function applyTeamYaml(db, dir, { logger = null, audit = null } = {}) {
     projectAssignments = listTeamProjectAssignments(db);
     const text = serializeTeamYaml(assignments, { projects: projectAssignments });
     try {
-      writeFileAtomic(file, text);
+      writeFileAtomic(file, text, { mode: 0o600, mkdir: true });
     } catch (err) {
       throw invalid(`cannot write ${file}: ${err.message}`, null, 'write_failed');
     }
@@ -967,7 +967,7 @@ export function persistTeamYaml(db, dir, { logger = null, audit = null, trigger 
     projects: mergedProjects,
   });
   try {
-    writeFileAtomic(file, text);
+    writeFileAtomic(file, text, { mode: 0o600, mkdir: true });
   } catch (err) {
     report(audit, {
       action: 'team.yaml.write',
@@ -1025,16 +1025,4 @@ function capIsTighter(fromCap, toCap) {
 function report(audit, entry) {
   if (typeof audit !== 'function') return;
   try { audit(entry); } catch { /* the caller owns audit failure */ }
-}
-
-function writeFileAtomic(file, text) {
-  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  const tmp = `${file}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
-  try {
-    fs.writeFileSync(tmp, text, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
-    fs.renameSync(tmp, file);
-  } catch (err) {
-    try { fs.unlinkSync(tmp); } catch { /* already gone */ }
-    throw err;
-  }
 }

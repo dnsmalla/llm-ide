@@ -156,7 +156,7 @@ interface StreamOpts {
 }
 
 /** One attempt: stream a turn and return its text. Throws V2TurnError. */
-export async function streamV2Turn(opts: StreamOpts): Promise<V2TurnResult> {
+async function streamV2Turn(opts: StreamOpts): Promise<V2TurnResult> {
   const { fetchFn, serverUrl, request, signal } = opts;
   const res = await fetchFn(`${serverUrl}/agent/v2/stream`, {
     method: 'POST',

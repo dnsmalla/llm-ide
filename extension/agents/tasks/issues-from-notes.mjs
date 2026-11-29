@@ -3,15 +3,14 @@
 // called and completed after it, so a re-run, a core restart or a crash after the provider answered cannot file the same
 // action twice inside the writer's idempotency window. No model is called, so no usage row and no USD cap applies. The
 // result carries counts and issue numbers only, never a URL or a title.
-import { createHash } from 'node:crypto';
 import * as kb from '../../kb/db.mjs';
 import { getSecret } from '../../server/vault.mjs';
 import { findIssueLink, claimIssueLink, completeIssueLink, releaseIssueLink } from '../../kb/issue-source-links.mjs';
 import { createIssue, repoOnBoard, parseIssueWrite, ISSUE_LIMITS, IDEM_TTL_MS, NAME } from '../issue-writer.mjs';
+import { sha256Hex } from '../../core/values.mjs';
 
 export const MAX_CREATES_PER_RUN = 20; // the bus `issueIds` cap (schema/bus/registry.json)
 const SINCE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const sha = (s) => createHash('sha256').update(s).digest('hex');
 
 // The collaborators; a test replaces them through `deps`, the route and the bus use these.
 const DEFAULT_DEPS = Object.freeze({
@@ -53,7 +52,7 @@ export async function runIssuesFromNotes({ userId, projectId = null, args = {}, 
     const date = typeof a.date === 'string' ? a.date.slice(0, 10) : '';
     if (!text || (since && date < since)) continue;
     const sourceRef = `meeting:${a.meetingId}/action:${a.entityId}`;
-    const key = { provider, repo, sourceRef, textHash: sha(text) };
+    const key = { provider, repo, sourceRef, textHash: sha256Hex(text) };
     if (findIssueLink(userId, key)?.status === 'filed') { skipped += 1; continue; }
     if (created >= MAX_CREATES_PER_RUN) { deferred += 1; continue; }
     const now = new Date();
@@ -61,7 +60,7 @@ export async function runIssuesFromNotes({ userId, projectId = null, args = {}, 
     if (claim !== 'claimed') { skipped += 1; continue; }
     const title = text.split('\n')[0].slice(0, ISSUE_LIMITS.title);
     const body = `${text}\n\nSource: ${a.meetingTitle ?? 'meeting'} (${date || 'undated'}), ${sourceRef}`.slice(0, ISSUE_LIMITS.body);
-    const idem = sha(['issues.from_notes', provider, repo, sourceRef, key.textHash].join('\0')).slice(0, 32);
+    const idem = sha256Hex(['issues.from_notes', provider, repo, sourceRef, key.textHash].join('\0')).slice(0, 32);
     const res = await d.createIssue({ userId, provider, repo, title, body, idem, token });
     if (res.status !== 200) {
       releaseIssueLink(userId, key); // refused: nothing was filed, so the next run may try again

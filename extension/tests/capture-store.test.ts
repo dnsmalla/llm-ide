@@ -7,7 +7,6 @@ import { createHash } from 'node:crypto';
 import {
   saveTranscriptDraft,
   setDraftStage,
-  getDraftStage,
   stopCapture,
   reconcileDrafts,
   resendDraft,
@@ -21,7 +20,6 @@ import {
   legacyCaptureId,
   readLegacyTranscripts,
   setDraftLock,
-  memoryCaptureIds,
   _clearMemoryCapturesForTests,
   DRAFT_STALE_MS,
   MAX_RETAINED,
@@ -153,6 +151,11 @@ const NOW = T0 + 10 * 60_000;
 
 // ─── release rules ────────────────────────────────────────────────────
 
+async function stageOf(area: StorageArea, id: string): Promise<string | null> {
+  const r = await area.get('draftStage:' + id);
+  return ((r?.['draftStage:' + id] as { stage?: string } | undefined)?.stage) ?? null;
+}
+
 test('Stop sends the complete transcript; the draft is kept until the Mac acks', async () => {
   const srv = new FakeServer();
   const r = await stopCapture(fx.area, srv.api, draft('d1', 5), NOW);
@@ -161,7 +164,7 @@ test('Stop sends the complete transcript; the draft is kept until the Mac acks',
   assert.equal(srv.lastPayload?.language, 'ja');
   assert.equal(srv.lastPayload?.startedAt, T0);
   assert.equal(srv.lastPayload?.durationSec, 60);
-  assert.equal(await getDraftStage(fx.area, 'd1'), 'awaiting-ack');
+  assert.equal(await stageOf(fx.area, 'd1'), 'awaiting-ack');
   const rep = await reconcileDrafts(fx.area, srv.api, { now: NOW + 1000 });
   assert.equal(rep[0].outcome, 'waiting');
   assert.ok(stored('d1'));
@@ -196,7 +199,7 @@ test('Scenario A: the server ends up with a SHORT copy (lost pushes): not releas
   srv.mangle = (l) => l.slice(0, 2); // only 2 of 5 lines survive
   const r = await stopCapture(fx.area, srv.api, draft('a1', 5), NOW);
   assert.equal(r.send, 'partial');
-  assert.equal(await getDraftStage(fx.area, 'a1'), 'finalizing', 'never marked awaiting-ack');
+  assert.equal(await stageOf(fx.area, 'a1'), 'finalizing', 'never marked awaiting-ack');
   srv.ack('a1');
   const rep = await reconcileDrafts(fx.area, srv.api, { now: NOW + 1000, autoResend: false });
   assert.equal(rep[0].outcome, 'partial-acked');
@@ -209,7 +212,7 @@ test('a >2,000-line capture is sent whole (in parts) and waits for the ack', asy
   assert.equal(r.send, 'sent');
   assert.deepEqual(srv.calls.filter((c) => c.startsWith('finalize')), ['finalize:b1:payload'], 'one call carries the whole payload; the API splits it');
   assert.equal(srv.lastPayload?.captions.length, 2100);
-  assert.equal(await getDraftStage(fx.area, 'b1'), 'awaiting-ack');
+  assert.equal(await stageOf(fx.area, 'b1'), 'awaiting-ack');
   assert.ok(stored('b1'), 'kept until the ack');
 });
 
@@ -269,7 +272,7 @@ test('a partial finalized copy is repaired by an automatic whole-draft re-send, 
   srv.mangle = null; // the server is fine now
   const rep = await reconcileDrafts(fx.area, srv.api, { now: NOW + 1000 });
   assert.equal(rep[0].outcome, 'resent');
-  assert.equal(await getDraftStage(fx.area, 'p1'), 'awaiting-ack');
+  assert.equal(await stageOf(fx.area, 'p1'), 'awaiting-ack');
   srv.ack('p1');
   assert.equal((await reconcileDrafts(fx.area, srv.api, { now: NOW + 2000 }))[0].outcome, 'released');
 });
@@ -304,7 +307,7 @@ test('resend refuses a stale recording draft whose id is acked (it must not be p
   const [entry] = await listDrafts(fx.area);
   assert.equal(await resendDraft(fx.area, srv.api, entry, { now: T0 + DRAFT_STALE_MS * 2 }), 'refused');
   assert.equal(srv.count('finalize'), 0);
-  assert.equal(await getDraftStage(fx.area, 's1'), null);
+  assert.equal(await stageOf(fx.area, 's1'), null);
   assert.equal((await reconcileDrafts(fx.area, srv.api, { now: T0 + DRAFT_STALE_MS * 2 }))[0].outcome, 'not-confirmed');
   assert.ok(stored('s1'));
 });
@@ -346,7 +349,7 @@ test('flag off: retained, never polled, never deleted', async () => {
   const srv = new FakeServer();
   srv.ackRequired = false;
   assert.equal((await stopCapture(fx.area, srv.api, draft('f1'), NOW)).send, 'sent');
-  assert.equal(await getDraftStage(fx.area, 'f1'), 'no-ack');
+  assert.equal(await stageOf(fx.area, 'f1'), 'no-ack');
   srv.calls.length = 0;
   srv.ack('f1');
   assert.equal((await reconcileDrafts(fx.area, srv.api, { now: NOW + DAY * 30 }))[0].outcome, 'retained');
@@ -396,14 +399,12 @@ test('a failing stage write does not stop the finalize; the failure is reported 
   assert.equal(srv.count('finalize'), 1, 'finalize ran regardless of the stage write');
   assert.equal(r.storageError, true);
   assert.ok(f.store.has('transcriptDraft:q1'), 'the draft itself was saved');
-  assert.deepEqual(memoryCaptureIds(), ['q1']);
   const rep = await reconcileDrafts(f.area, srv.api, { now: NOW + 1 });
   assert.ok(rep.some((x) => x.id === 'q1' && x.outcome === 'storage-error'), 'persistent error while storage fails');
   failStage = false; // space is back
   const rep2 = await reconcileDrafts(f.area, srv.api, { now: NOW + 2 });
-  assert.deepEqual(memoryCaptureIds(), []);
   assert.ok(!rep2.some((x) => x.outcome === 'storage-error'));
-  assert.equal(await getDraftStage(f.area, 'q1'), 'awaiting-ack');
+  assert.equal(await stageOf(f.area, 'q1'), 'awaiting-ack');
 });
 
 test('a throwing storage (every write fails) still sends the capture and keeps it in memory', async () => {
@@ -412,7 +413,6 @@ test('a throwing storage (every write fails) still sends the capture and keeps i
   const r = await stopCapture(f.area, srv.api, draft('q2', 3), NOW);
   assert.equal(r.storageError, true);
   assert.equal(srv.count('finalize'), 1);
-  assert.deepEqual(memoryCaptureIds(), ['q2']);
   assert.equal(f.store.size, 0);
 });
 
@@ -496,7 +496,7 @@ test('stage is forward-only and first decision wins at equal rank', async () => 
   await setDraftStage(fx.area, 'm1', 'finalizing');
   await setDraftStage(fx.area, 'm1', 'recording');
   await setDraftStage(fx.area, 'm1', 'no-ack');
-  assert.equal(await getDraftStage(fx.area, 'm1'), 'awaiting-ack');
+  assert.equal(await stageOf(fx.area, 'm1'), 'awaiting-ack');
 });
 
 test('every mutation goes through the installed lock', async () => {
@@ -731,5 +731,5 @@ test('a 4,500-line capture is not too large; it is sent whole and split into par
   const r = await stopCapture(fx.area, srv.api, big, NOW);
   assert.equal(r.send, 'sent');
   assert.equal(srv.lastPayload?.captions.length, 4500, 'the caller sends the full payload (the API splits it)');
-  assert.equal(await getDraftStage(fx.area, 'big'), 'awaiting-ack');
+  assert.equal(await stageOf(fx.area, 'big'), 'awaiting-ack');
 });

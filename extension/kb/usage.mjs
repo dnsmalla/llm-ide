@@ -21,6 +21,7 @@ import { mirrorUsageCall } from './agent-usage.mjs';
 import { learnFromSnapshot } from './learned-limits.mjs';
 import { getMember } from './members.mjs';
 import { logger } from '../core/logger.mjs';
+import { clampStr } from '../core/values.mjs';
 
 // ---------------------------------------------------------------------------
 // Built-in fallback chains. Order = default priority (lower index tried first).
@@ -146,11 +147,6 @@ function clampInt(v, lo, hi, dflt) {
   if (!Number.isFinite(n)) return dflt;
   return Math.max(lo, Math.min(hi, Math.trunc(n)));
 }
-function clampStr(s, cap) {
-  if (typeof s !== 'string' || !s) return null;
-  return s.length > cap ? s.slice(0, cap) : s;
-}
-
 // ---------------------------------------------------------------------------
 // Reads / aggregation
 // ---------------------------------------------------------------------------

@@ -102,7 +102,7 @@ export interface LiveApi {
 
 /** C7: the server's finalize limits (2,000 lines, 3 MB of JSON per request). */
 export const FINALIZE_PART_LINES = 2000;
-export const FINALIZE_PART_BYTES = 3 * 1024 * 1024;
+const FINALIZE_PART_BYTES = 3 * 1024 * 1024;
 
 /** Split captions into sequential parts under both limits; always at least one (possibly empty) part. */
 export function splitFinalizeParts(captions: readonly unknown[]): unknown[][] {
@@ -124,23 +124,23 @@ export function splitFinalizeParts(captions: readonly unknown[]): unknown[][] {
   return parts;
 }
 
-export const DRAFT_PREFIX = 'transcriptDraft:';
-export const STAGE_PREFIX = 'draftStage:';
+const DRAFT_PREFIX = 'transcriptDraft:';
+const STAGE_PREFIX = 'draftStage:';
 // A live panel rewrites its draft every few seconds; one untouched this long
 // belongs to a panel that is gone and is safe to recover.
 export const DRAFT_STALE_MS = 2 * 60 * 1000;
 /** Flag-off (no-ack) local copies kept. At the cap NOTHING is dropped: finalizing is refused until the user exports or deletes one. */
 export const MAX_RETAINED = 50;
 /** A 'released' marker is only a guard against a late write; drop it after a week. */
-export const RELEASED_MARKER_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const RELEASED_MARKER_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 /** The server's per-request line limit (a bigger capture is sent in parts). */
 export const SERVER_MAX_CAPTIONS = 2000;
 /** The assembled limit the multi-part finalize allows (R-023 #8: the old 2,000-line `tooLarge` made that path dead). */
-export const MAX_FINALIZE_LINES = 50_000;
+const MAX_FINALIZE_LINES = 50_000;
 /** The server's finalize body limit is 4 MB; stay well under it. */
 export const MAX_BODY_BYTES = 3 * 1024 * 1024;
 /** An automatic re-send of the same draft is attempted at most this often. */
-export const RESEND_BACKOFF_MS = 5 * 60 * 1000;
+const RESEND_BACKOFF_MS = 5 * 60 * 1000;
 
 interface StageRecord {
   stage: DraftStage;
@@ -291,11 +291,6 @@ function readStage(all: Record<string, unknown>, id: string): StageRecord | null
     : null;
 }
 
-export async function getDraftStage(area: StorageArea, id: string): Promise<DraftStage | null> {
-  const r = await area.get(STAGE_PREFIX + id);
-  return readStage(r ?? {}, id)?.stage ?? null;
-}
-
 /** Forward-only compare-and-set under the lock (a stage never moves back; equal rank: first decision wins). */
 export function setDraftStage(area: StorageArea, id: string, stage: DraftStage, now = Date.now()): Promise<void> {
   return locked(async () => {
@@ -422,7 +417,6 @@ interface MemoryCapture {
   stage: DraftStage;
 }
 const memoryCaptures = new Map<string, MemoryCapture>();
-export const memoryCaptureIds = () => [...memoryCaptures.keys()];
 export function _clearMemoryCapturesForTests(): void {
   memoryCaptures.clear();
 }

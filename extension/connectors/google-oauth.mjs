@@ -1,6 +1,5 @@
 // Google OAuth2 (PKCE) for Gmail IMAP via XOAUTH2. Bring-your-own Desktop
 // client. Network goes through the pinned fixed-host fetch (one Google host per call, no redirects, capped).
-import crypto from 'node:crypto';
 import { fixedHostFetch } from '../server/fixed-host-fetch.mjs';
 
 const OAUTH_MAX_BYTES = 64 * 1024;
@@ -11,11 +10,7 @@ const USERINFO = 'https://openidconnect.googleapis.com/v1/userinfo';
 const SCOPE = 'https://mail.google.com/';
 const STATE_TTL_MS = 10 * 60 * 1000;
 
-export function pkcePair() {
-  const verifier = crypto.randomBytes(48).toString('base64url'); // 64 chars, URL-safe
-  const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
-  return { verifier, challenge };
-}
+export { pkcePair } from './google/google-auth.mjs';
 
 export function buildAuthUrl({ clientId, redirectUri, state, challenge }) {
   const u = new URL(AUTH_ENDPOINT);

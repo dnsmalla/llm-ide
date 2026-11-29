@@ -37,7 +37,7 @@ import path from 'node:path';
 import { query, tool, createSdkMcpServer, SYSTEM_PROMPT_DYNAMIC_BOUNDARY } from '@anthropic-ai/claude-agent-sdk';
 import { requireClaudeExecutable } from '../../providers/claude-path.mjs';
 import { z } from 'zod';
-import { handleFindCode, STALE_HINT } from '../tools/handlers/find-code.mjs';
+import { handleFindCode, samePath, STALE_HINT } from '../tools/handlers/find-code.mjs';
 import { resolveRepoScope } from '../../kb/db.mjs';
 import {
   AGENT_SDK_PROVIDER, resolveAgentEngineAuth, agentEngineHomeFor, agentEngineEnv, normalizeModelUsage,
@@ -209,11 +209,6 @@ export function validateLoopExtraRoots(extraRoots, repoRoot) {
     if (!roots.includes(real)) roots.push(real);
   }
   return { ok: true, roots };
-}
-
-function samePath(a, b) {
-  const ci = process.platform === 'darwin' || process.platform === 'win32';
-  return ci ? a.toLowerCase() === b.toLowerCase() : a === b;
 }
 
 // Glob patterns are resolved against `path` (or cwd); an absolute or

@@ -8,19 +8,18 @@
 // of bytes, a 7-day expiry, and 90-day retention of ack rows. Every helper takes
 // the owning userId, except the system jobs (expireCrashRows, pruneLiveAcks)
 // which run over all rows and are not wired to a timer yet.
-import crypto from 'node:crypto';
 import { getDb, requireUser, lazyPrepare } from './db.mjs';
 import { checkNoteKey } from './note-index.mjs';
 import { errValidation } from '../core/errors.mjs';
+import { sha256Hex } from '../core/values.mjs';
 
 export const UNACKED_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const MAX_UNACKED_PER_USER = 200;
 export const MAX_UNACKED_BYTES_PER_USER = 64 * 1024 * 1024;
 export const ACK_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 
-const sha256 = (text) => crypto.createHash('sha256').update(String(text), 'utf8').digest('hex');
-export const transcriptHash = sha256;
-export const noteKeyHash = (key) => sha256(key);
+export const transcriptHash = (text) => sha256Hex(String(text));
+export const noteKeyHash = (key) => sha256Hex(String(key));
 const iso = (ms) => new Date(ms).toISOString();
 
 export function getLiveAck(userId, sessionId) {

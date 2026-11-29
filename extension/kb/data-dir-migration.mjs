@@ -44,6 +44,8 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import { writeFileAtomic as writeAtomic } from '../core/atomic-write.mjs';
+import { readJsonOrNull as readJson } from '../core/json-state.mjs';
 import Database from 'better-sqlite3';
 import { setDataDirOverride, setDataMigrationReport } from '../core/data-dir.mjs';
 import { legacyTripwire, MOVED_NOTICE } from '../core/legacy-tripwire.mjs';
@@ -598,17 +600,9 @@ function readMarker(dataDir) {
   return readJson(path.join(dataDir, MARKER));
 }
 
-function readJson(file) {
-  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
-}
-
 // Write to a temp file, fsync it, rename over the target, fsync the directory.
 function writeFileAtomic(file, text, mode = 0o600) {
-  const tmp = `${file}.tmp-${process.pid}`;
-  const fd = fs.openSync(tmp, 'w', mode);
-  try { fs.writeSync(fd, text); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
-  fs.renameSync(tmp, file);
-  fsyncPath(path.dirname(file));
+  writeAtomic(file, text, { mode, fsync: true });
 }
 
 // fsync a file or a directory. Node has no F_FULLFSYNC: on macOS this is a plain fsync.

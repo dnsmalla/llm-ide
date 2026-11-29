@@ -14,6 +14,7 @@ import { deleteRoute } from './chat-route.mjs';
 import { deleteContinuation } from './chat-continuations.mjs';
 import { deleteSessionMemory } from './session-memory.mjs';
 import { errValidation } from '../core/errors.mjs';
+import { nowIso } from '../core/values.mjs';
 
 export const SESSION_PURGE_REASONS = new Set(['user_delete', 'meeting_end']);
 export const MAX_PURGE_IDS = 500;
@@ -21,7 +22,6 @@ export const ARCHIVE_PAGE_DEFAULT = 200;
 export const ARCHIVE_PAGE_MAX = 500;
 export const ARCHIVE_PAGE_BYTES = 8 * 1024 * 1024;
 
-const nowIso = () => new Date().toISOString();
 
 function feedMessage(h, role, content) {
   const r = Buffer.from(String(role), 'utf8');

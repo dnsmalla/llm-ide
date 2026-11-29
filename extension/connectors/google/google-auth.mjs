@@ -27,6 +27,7 @@ import { googleOnce, parseJsonBody, GoogleApiError } from './google-fetch.mjs';
 import {
   scopesFor, checkGranted, productsEnabledBy, driveContentGranted, describeScopes, PRODUCT_IDS,
 } from './google-scopes.mjs';
+import { escapeHtml } from '../../core/values.mjs';
 
 export const AUTH_ENDPOINT = 'https://accounts.google.com/o/oauth2/v2/auth';
 export const TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token';
@@ -176,10 +177,9 @@ export function _resetGoogleAuthForTests() {
   refreshing.clear();
 }
 
-const escHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function page(res, status, msg) {
   res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Connection': 'close', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'" });
-  res.end(`<!doctype html><meta charset=utf-8><body style="font-family:system-ui;padding:2rem"><p>${escHtml(msg)}</p><p>You can close this tab and return to LLM-IDE.</p>`);
+  res.end(`<!doctype html><meta charset=utf-8><body style="font-family:system-ui;padding:2rem"><p>${escapeHtml(msg)}</p><p>You can close this tab and return to LLM-IDE.</p>`);
 }
 
 // ---- starting a flow --------------------------------------------------------------------------------------------

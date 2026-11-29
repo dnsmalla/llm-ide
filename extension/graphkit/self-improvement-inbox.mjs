@@ -4,8 +4,9 @@
 // facts and Self-Heal notes; the Loop page decides lessons and Loop changes itself (ui/screens/loop/native/improve).
 // Adopt writes the item into this project's own file through the same writer (and caps) as a local one; both Adopt
 // and Dismiss then remove it from the inbox file.
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
+import { writeFileAtomic } from '../core/atomic-write.mjs';
 import { selfImprovementDir } from './paths.mjs';
 import { ensureOwnFolder, INBOX, MANIFEST, noteAppWrite, SOURCE_RE } from './self-improvement-folder.mjs';
 import { appendChatMemory, factIndex, parseChatMemoryFacts, readChatMemoryFacts, renderChatMemoryFile } from './memory-writer.mjs';
@@ -13,11 +14,6 @@ import { appendNotes } from '../core/self-heal-batch.mjs';
 
 const NOTE_MAX = 4000;
 const readText = (p) => { try { return readFileSync(p, 'utf8'); } catch { return null; } };
-
-function writeAtomic(path, text) {
-  const tmp = `${path}.tmp-${process.pid}`;
-  try { writeFileSync(tmp, text, 'utf8'); renameSync(tmp, path); } catch (err) { try { unlinkSync(tmp); } catch { /* gone */ } throw err; }
-}
 
 /** The `## …` sections of a notes file, each trimmed and capped. */
 export function noteSections(text) {
@@ -93,7 +89,7 @@ export function decideInboxItem(root, { source, kind, key, action }) {
       const kept = readChatMemoryFacts(root).some((f) => factIndex(f) === factIndex(fact));
       if (!kept) throw Object.assign(new Error('The fact could not be written to project memory'), { code: 'WRITE_FAILED' });
     }
-    writeAtomic(file, renderChatMemoryFile(facts.filter((f) => f !== fact)));
+    writeFileAtomic(file, renderChatMemoryFile(facts.filter((f) => f !== fact)));
     return true;
   }
   if (kind === 'regression') {
@@ -122,10 +118,10 @@ export function decideInboxItem(root, { source, kind, key, action }) {
     if (at < 0) return false;
     if (action === 'adopt') {
       const own = join(selfImprovementDir(root), 'self-heal.md');
-      writeAtomic(own, appendNotes(readText(own) ?? '', [`\n${sections[at]}\n`]));
+      writeFileAtomic(own, appendNotes(readText(own) ?? '', [`\n${sections[at]}\n`]));
     }
     const rest = sections.filter((_, k) => k !== at);
-    writeAtomic(file, appendNotes('', rest.map((s) => `\n${s}\n`)));
+    writeFileAtomic(file, appendNotes('', rest.map((s) => `\n${s}\n`)));
     return true;
   }
   return false;

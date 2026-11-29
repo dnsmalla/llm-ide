@@ -12,7 +12,6 @@
 // The result carries MCP server configs (they may hold a vault-resolved
 // credential): never log it. `summarizeActiveSet` is the loggable view.
 
-import { createHash } from 'node:crypto';
 import {
   buildUserPluginDelivery, buildPerUserSkillSet, listSkillLibrary, loadedPlugins,
 } from '../skills/index.mjs';
@@ -20,8 +19,10 @@ import { buildUserMcpServers } from './mcp-servers.mjs';
 import { importCatalogItems } from './importer.mjs';
 import { makeGate } from './gate.mjs';
 import { activeInstalled } from './installed-runtime.mjs';
+import { sha256Hex } from '../../core/values.mjs';
 
-const sha = (v) => createHash('sha256').update(typeof v === 'string' ? v : JSON.stringify(v)).digest('hex');
+const shaOf = (v) => sha256Hex(typeof v === 'string' ? v : JSON.stringify(v));
+
 
 /**
  * @param {string} userId
@@ -57,7 +58,7 @@ export function computeActiveSet(userId, mode = 'execute', o = {}) {
   ];
 
   // What identifies "this exact set of loaded things", never their text or secrets.
-  const fingerprint = sha({
+  const fingerprint = shaOf({
     items: activeItems.map((i) => [i.id, i.source?.commit ?? i.version ?? null, i.state.disabledMembers]),
     skills: skills.map((s) => s.id).sort(),
     pluginSkills: pluginSkills.map((s) => `${s.plugin}/${s.name}`).sort(),
@@ -65,7 +66,7 @@ export function computeActiveSet(userId, mode = 'execute', o = {}) {
     subagents: subagents.map((s) => `${s.plugin}/${s.name}`).sort(),
     native: [...delivery.native].sort(),
     translated: [...delivery.translated].sort(),
-    mcp: Object.entries(mcp.servers).map(([id, cfg]) => [id, sha(cfg)]).sort((a, b) => a[0].localeCompare(b[0])),
+    mcp: Object.entries(mcp.servers).map(([id, cfg]) => [id, shaOf(cfg)]).sort((a, b) => a[0].localeCompare(b[0])),
   });
 
   return {

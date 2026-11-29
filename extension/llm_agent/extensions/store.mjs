@@ -18,7 +18,7 @@
 // Writes are atomic (tmp + rename), mode 0o600. Every writer merges into the
 // existing entry.
 
-import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync } from 'node:fs';
+import { readUsersFile, writeJsonFile } from '../../core/json-state.mjs';
 import { dirname, join } from 'node:path';
 import { defaultPluginDir } from '../../plugins/loader.mjs';
 import { parseItemId, parseMemberId } from './model.mjs';
@@ -31,30 +31,9 @@ const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const safeUser = (userId) => typeof userId === 'string' && userId && !UNSAFE_KEYS.has(userId);
 
 /** @returns {{ corrupt: boolean, users: Record<string, any> }} */
-function readAll() {
-  const path = storeFilePath();
-  if (!existsSync(path)) return { corrupt: false, users: Object.create(null) };
-  try {
-    const data = JSON.parse(readFileSync(path, 'utf8'));
-    if (!data || typeof data !== 'object' || Array.isArray(data) || typeof data.users !== 'object' || data.users === null
-        || Array.isArray(data.users)) {
-      return { corrupt: true, users: Object.create(null) };
-    }
-    const users = Object.create(null);
-    for (const [k, v] of Object.entries(data.users)) if (!UNSAFE_KEYS.has(k)) users[k] = v;
-    return { corrupt: false, users };
-  } catch {
-    return { corrupt: true, users: Object.create(null) };
-  }
-}
+const readAll = () => readUsersFile(storeFilePath());
 
-function writeAll(users) {
-  const path = storeFilePath();
-  mkdirSync(dirname(path), { recursive: true });
-  const tmp = `${path}.tmp`;
-  writeFileSync(tmp, JSON.stringify({ version: 1, users }, null, 2), { encoding: 'utf8', mode: 0o600 });
-  renameSync(tmp, path);
-}
+const writeAll = (users) => writeJsonFile(storeFilePath(), { version: 1, users }, 0o600);
 
 /**
  * One user's overlay: Map<itemId, { enabled?: boolean, disabledMembers: Set<string> }>.

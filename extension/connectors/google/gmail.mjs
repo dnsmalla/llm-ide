@@ -15,6 +15,7 @@
 import { googleCall, apiUrl, GoogleApiError } from './google-fetch.mjs';
 import { htmlToMarkdown, escapeMarkdownText } from './html-to-markdown.mjs';
 import { redactSecretsForStorage } from '../../core/redact-secrets.mjs';
+import { pMap } from '../../core/p-map.mjs';
 
 export const GMAIL_API = 'https://gmail.googleapis.com/gmail/v1/users/me';
 
@@ -236,15 +237,6 @@ export function threadToNote(thread, { accountId, accountEmail, options }) {
 
 // ---- API -------------------------------------------------------------------------------------------------------
 
-async function mapLimit(items, limit, fn) {
-  const out = new Array(items.length);
-  let next = 0;
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => {
-    for (;;) { const i = next++; if (i >= items.length) return; out[i] = await fn(items[i], i); }
-  }));
-  return out;
-}
-
 const THREAD_FIELDS = 'id,historyId,messages(id,threadId,labelIds,internalDate,sizeEstimate,payload)';
 
 function listQuery(options, now) {
@@ -281,14 +273,14 @@ export async function fetchGmail({ session, accountId, accountEmail, cursor, opt
   };
 
   const fetchThreads = async (ids) => {
-    const res = await mapLimit(ids, lim.concurrency, async (id) => {
+    const res = await pMap(ids, async (id) => {
       try {
         return { id, thread: await call(apiUrl(`${GMAIL_API}/threads/${encodeURIComponent(id)}`, { format: 'full', fields: THREAD_FIELDS }), { allow404: true }) };
       } catch (e) {
         if (e?.code === 'GOOGLE_FETCH_REFUSED') return { id, oversize: true };
         throw e;
       }
-    });
+    }, lim.concurrency);
     for (const r of res) {
       if (r.oversize) { stats.oversize += 1; continue; }
       if (!r.thread) { tombstones.push({ threadId: r.id, noteFile: noteFileName(accountId, r.id), line: `deleted upstream ${day(now)}` }); continue; }

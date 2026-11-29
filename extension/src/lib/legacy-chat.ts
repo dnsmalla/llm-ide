@@ -16,8 +16,8 @@ export interface LegacyChatArea {
   remove(keys: string | string[]): Promise<void>;
 }
 
-export const LEGACY_CHAT_KEY = 'chatMessages';
-export const LEGACY_SESSION_POINTER_KEY = 'unifiedChatSessionId';
+const LEGACY_CHAT_KEY = 'chatMessages';
+const LEGACY_SESSION_POINTER_KEY = 'unifiedChatSessionId';
 
 /**
  * Returns the messages that are still only local (to offer Export), or [] when

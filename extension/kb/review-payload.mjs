@@ -24,7 +24,7 @@ export const REVIEW_PAYLOAD_KEYS = Object.freeze({
 // are listed for the same reason.
 export const REVIEW_SECRET_KEY_RE = /token|apikey|api_key|secret|password|credential|auth|bearer/i;
 
-const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+import { isPlainObject } from '../core/values.mjs';
 
 // Keys that would reach the copy's prototype instead of becoming an own
 // property (a JSON payload can carry "__proto__" as an ordinary key).

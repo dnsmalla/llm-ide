@@ -9,6 +9,7 @@
 // hops, and only to the SAME host (re-validated each hop). The body is read under a streaming cap (5 MiB), the whole
 // request has a 20 s deadline. Conditional GET with ETag / Last-Modified. 429 and 5xx back off and retry.
 import { makePinnedFetch } from '../../server/pinned-fetch.mjs';
+import { readCappedText } from '../../core/capped-body.mjs';
 
 export const ICAL_FETCH_LIMITS = Object.freeze({ maxBytes: 5 * 1024 * 1024, deadlineMs: 20_000, maxRedirects: 2, maxRetries: 3, maxUrlChars: 2048 });
 export const DEFAULT_ICAL_HOSTS = Object.freeze(['calendar.google.com']);
@@ -89,25 +90,7 @@ function transport() {
   return makePinnedFetch();
 }
 
-async function readCapped(res, max) {
-  const len = Number(res.headers?.get?.('content-length'));
-  if (Number.isFinite(len) && len > max) { try { await res.body?.cancel?.(); } catch { /* ignore */ } throw new IcalError('ICAL_TOO_LARGE', 'The calendar feed is larger than the 5 MB limit.'); }
-  const reader = res.body?.getReader?.();
-  if (!reader) {
-    const t = await res.text();
-    if (Buffer.byteLength(t) > max) throw new IcalError('ICAL_TOO_LARGE', 'The calendar feed is larger than the 5 MB limit.');
-    return t;
-  }
-  const chunks = []; let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > max) { try { await reader.cancel(); } catch { /* ignore */ } throw new IcalError('ICAL_TOO_LARGE', 'The calendar feed is larger than the 5 MB limit.'); }
-    chunks.push(value);
-  }
-  return Buffer.concat(chunks).toString('utf8');
-}
+const readCapped = (res, max) => readCappedText(res, max, () => new IcalError('ICAL_TOO_LARGE', 'The calendar feed is larger than the 5 MB limit.'));
 
 function retryAfter(res) {
   const h = res.headers?.get?.('retry-after');

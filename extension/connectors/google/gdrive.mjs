@@ -19,6 +19,7 @@ import { chunkLines } from '../git.mjs';
 import { ingestSources, deleteSourcesByRef, deleteSourcesOlderThan } from '../../kb/sources.mjs';
 import { getDb } from '../../kb/db.mjs';
 import { redactSecretsForStorage } from '../../core/redact-secrets.mjs';
+import { pMap } from '../../core/p-map.mjs';
 
 export const DRIVE_API = 'https://www.googleapis.com/drive/v3';
 export const LIMITS = Object.freeze({
@@ -78,13 +79,6 @@ function fileToRows(file, { accountId, path, content, contentNote, csv = false }
 }
 
 const parseCursor = (c) => { try { const v = JSON.parse(c); return v && typeof v === 'object' ? v : null; } catch { return null; } };
-
-async function mapLimit(items, limit, fn) {
-  const out = new Array(items.length);
-  let next = 0;
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => { for (;;) { const i = next++; if (i >= items.length) return; out[i] = await fn(items[i]); } }));
-  return out;
-}
 
 /**
  * One capped Drive run.
@@ -171,11 +165,11 @@ export async function syncDrive({ session, userId, accountId, cursor, options: r
     }
     const placed = [];
     for (const t of todo) placed.push(await place(t.file)); // sequential: shares the folder cache and the lookup budget
-    const contents = await mapLimit(todo, lim.contentConcurrency, async (t) => {
+    const contents = await pMap(todo, async (t) => {
       const i = todo.indexOf(t);
       if (!contentEnabled || !placed[i].ticked) return null;
       return fetchContent(t.file);
-    });
+    }, lim.contentConcurrency);
     todo.forEach((t, i) => {
       const c = contents[i];
       const content = c?.content ?? null;

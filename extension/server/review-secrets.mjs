@@ -12,11 +12,11 @@
 import { getSecret } from './vault.mjs';
 
 import { REVIEW_SECRET_KEY_RE, UNSAFE_OBJECT_KEYS, scrubSecretKeysDeep } from '../kb/review-payload.mjs';
+import { isPlainObject } from '../core/values.mjs';
 
 // payload sections whose top-level credential leaves are held for approval
 const SECRET_SECTIONS = ['config', 'pr'];
 
-const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /**
  * Split `payload` into { payload: <without credentials>, secrets: {config, pr} }.

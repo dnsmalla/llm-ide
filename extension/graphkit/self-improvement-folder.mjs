@@ -3,9 +3,10 @@
 // root) must never steer this project's prompts unreviewed, so before anything reads it its learned files are moved
 // into `inbox/<project>-<date>/`, where they wait for an Adopt or Dismiss, and a manifest for this project is written.
 // Depends only on paths.mjs, so every reader and writer can call ensureOwnFolder without an import cycle.
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { basename, join } from 'node:path';
+import { writeFileAtomic } from '../core/atomic-write.mjs';
 import { config } from '../core/config.mjs';
 import { projectRootOf, selfImprovementDir } from './paths.mjs';
 
@@ -26,17 +27,6 @@ export function lastAppWriteAt(dir) { return appWrites.get(dir) ?? 0; }
 
 const realOrResolved = (p) => { try { return realpathSync(p); } catch { return p; } };
 const samePath = (a, b) => (process.platform === 'linux' ? a === b : String(a).toLowerCase() === String(b).toLowerCase());
-
-function writeAtomic(path, text) {
-  const tmp = `${path}.tmp-${process.pid}`;
-  try {
-    writeFileSync(tmp, text, 'utf8');
-    renameSync(tmp, path);
-  } catch (err) {
-    try { unlinkSync(tmp); } catch { /* gone */ }
-    throw err;
-  }
-}
 
 function readManifest(dir) {
   try {
@@ -62,7 +52,7 @@ function remember(folderId, root) {
   const r = readRegistry();
   if (r[folderId] === root) return;
   r[folderId] = root;
-  try { writeAtomic(registryFile(), `${JSON.stringify(r, null, 2)}\n`); } catch { /* the next claim tries again */ }
+  try { writeFileAtomic(registryFile(), `${JSON.stringify(r, null, 2)}\n`); } catch { /* the next claim tries again */ }
 }
 
 /** A folder-name-safe label for an inbox source. */
@@ -85,7 +75,7 @@ export function ensureOwnFolder(root, now = new Date()) {
   if (!existsSync(dir)) return { moved: null };
   const project = realOrResolved(projectRootOf(root));
   const own = (folderId) => ({ format: 1, folderId, root: project, projectName: basename(project), createdAt: now.toISOString() });
-  const claim = (folderId) => { writeAtomic(join(dir, MANIFEST), `${JSON.stringify(own(folderId), null, 2)}\n`); remember(folderId, project); };
+  const claim = (folderId) => { writeFileAtomic(join(dir, MANIFEST), `${JSON.stringify(own(folderId), null, 2)}\n`); remember(folderId, project); };
   try {
     const m = readManifest(dir);
     const known = m !== null && m !== 'corrupt';
@@ -109,7 +99,7 @@ export function ensureOwnFolder(root, now = new Date()) {
     const target = join(dir, INBOX, name);
     mkdirSync(target, { recursive: true });
     for (const f of learned) renameSync(join(dir, f), join(target, f));
-    if (known) writeAtomic(join(target, MANIFEST), `${JSON.stringify(m, null, 2)}\n`);
+    if (known) writeFileAtomic(join(target, MANIFEST), `${JSON.stringify(m, null, 2)}\n`);
     if (m === 'corrupt') renameSync(join(dir, MANIFEST), join(target, `${MANIFEST}.bak`));
     claim(randomUUID()); // this project's folder from now on, under an id of its own
     return { moved: name };

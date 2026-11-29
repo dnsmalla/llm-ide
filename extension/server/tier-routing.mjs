@@ -17,6 +17,7 @@
 
 import { getDb } from '../kb/db.mjs';
 import { readBody, parseJSON, sendJSON } from '../core/utils.mjs';
+import { isPlainObject } from '../core/values.mjs';
 
 const FLAG = 'routing.tiers';
 const MAX_BODY_BYTES = 20_000;
@@ -54,7 +55,6 @@ function cacheFor(db) {
   return c;
 }
 
-const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /**
  * Normalize a client config into `{ tiers, features }`, dropping anything

@@ -23,6 +23,7 @@ import { setSecret, getSecret } from '../server/vault.mjs';
 import { IcalError, validateIcalUrl, redactIcalSecrets } from '../connectors/ical/ical-fetch.mjs';
 import { syncIcalSource, normalizeIcalOptions, purgeIcalRows } from '../connectors/ical/ical.mjs';
 import { cleanText } from '../connectors/ical/ics-parse.mjs';
+import { nowIso } from '../core/values.mjs';
 
 const BODY_LIMIT = 16 * 1024;
 const vaultKey = (sourceId) => `ical.src.${sourceId}.url`;
@@ -62,7 +63,6 @@ export function _setIcalClockForTests(fn) {
   if (process.env.NODE_ENV !== 'test') throw new Error('_setIcalClockForTests is test-only');
   clock = fn || (() => Date.now());
 }
-const nowIso = () => new Date().toISOString();
 
 function source(res, userId, sourceId) {
   if (typeof sourceId !== 'string' || !SOURCE_ID_RE.test(sourceId)) { fail(res, 400, 'VALIDATION_FAILED', 'sourceId is required'); return null; }

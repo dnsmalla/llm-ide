@@ -12,7 +12,7 @@
 // Same file discipline as store.mjs: atomic tmp+rename, mode 0600, an unreadable
 // file is `corrupt` (writers refuse to overwrite it).
 
-import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync } from 'node:fs';
+import { readUsersFile, writeJsonFile } from '../../core/json-state.mjs';
 import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { defaultPluginDir } from '../../plugins/loader.mjs';
@@ -30,27 +30,9 @@ export function userStoreDir(userId) {
 const itemDirName = (id) => id.replace(/[:/]/g, '__');
 export const itemStoreDir = (userId, id) => join(userStoreDir(userId), itemDirName(id));
 
-function readAll() {
-  const path = installedFilePath();
-  if (!existsSync(path)) return { corrupt: false, users: Object.create(null) };
-  try {
-    const data = JSON.parse(readFileSync(path, 'utf8'));
-    if (!data || typeof data !== 'object' || Array.isArray(data) || !data.users || typeof data.users !== 'object' || Array.isArray(data.users)) {
-      return { corrupt: true, users: Object.create(null) };
-    }
-    const users = Object.create(null);
-    for (const [k, v] of Object.entries(data.users)) if (!UNSAFE.has(k)) users[k] = v;
-    return { corrupt: false, users };
-  } catch { return { corrupt: true, users: Object.create(null) }; }
-}
+const readAll = () => readUsersFile(installedFilePath());
 
-function writeAll(users) {
-  const path = installedFilePath();
-  mkdirSync(dirname(path), { recursive: true });
-  const tmp = `${path}.tmp`;
-  writeFileSync(tmp, JSON.stringify({ version: 1, users }, null, 2), { encoding: 'utf8', mode: 0o600 });
-  renameSync(tmp, path);
-}
+const writeAll = (users) => writeJsonFile(installedFilePath(), { version: 1, users }, 0o600);
 
 /** @returns {{ corrupt: boolean, items: Map<string, any> }} */
 export function readInstalled(userId) {

@@ -8,7 +8,7 @@ export type QuestionType = 'conflict' | 'confirm' | 'explain';
 export const DEFAULT_QUESTION_TYPES: QuestionType[] = ['conflict', 'confirm'];
 
 /** chrome.storage.local keys older builds used for meeting content (speaker id -> name). */
-export const LEGACY_MEETING_STORAGE_KEYS = ['speakerNames'];
+const LEGACY_MEETING_STORAGE_KEYS = ['speakerNames'];
 
 export interface PrefsStorageArea {
   remove(keys: string | string[]): Promise<void>;

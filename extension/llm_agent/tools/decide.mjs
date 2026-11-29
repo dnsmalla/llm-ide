@@ -45,6 +45,7 @@ import { markRouteFailed, ROUTE_TRANSIENT_TTL_MS } from '../../providers/route-h
 import { jevDecide as defaultJevDecide, validateJevQuestions, validateJevState } from '../../providers/jev.mjs';
 import { neutralizePromptFences } from '../../core/utils.mjs';
 import { logger } from '../../core/logger.mjs';
+import { isPlainObject, clamp01 } from '../../core/values.mjs';
 
 const log = logger.child({ component: 'decide' });
 
@@ -59,9 +60,7 @@ const BASE_MAX_TOKENS = 512;
 const PER_QUESTION_TOKENS = 160;
 const MAX_TOKENS_CAP = 8192;
 
-const clamp01 = (n) => Math.min(1, Math.max(0, n));
 const isNum = (n) => typeof n === 'number' && Number.isFinite(n);
-const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 function stateText(state) {
   return typeof state === 'string' ? state : JSON.stringify(state, null, 2);

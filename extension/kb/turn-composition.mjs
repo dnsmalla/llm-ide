@@ -4,9 +4,9 @@
 import { requireUser } from './db.mjs';
 import { flushAgentQueue, getAgentDb, localDay } from './agent-db.mjs';
 import { enqueueTurnComposition } from './agent-store.mjs';
+import { clampStr } from '../core/values.mjs';
 
 const clampInt = (v) => (Number.isFinite(Number(v)) ? Math.max(0, Math.min(1_000_000_000, Math.trunc(Number(v)))) : null);
-const clampStr = (v, n) => (typeof v === 'string' && v ? v.slice(0, n) : null);
 // Nullable variant for the 0044 columns: a missing value stays NULL (not 0),
 // so "not measured" never reads as "measured as nothing".
 const intOrNull = (v) => (v == null ? null : clampInt(v));

@@ -6,12 +6,12 @@
 // is never committed; so is the Loop's generated machine data (`system/loop/`, `llm-doc/loop/test/`). Provider calls go to fixed hosts with no redirects, and a provider's
 // own answer text never reaches an error message (it can echo token fragments).
 import { execFile } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fixedHostFetch } from '../server/fixed-host-fetch.mjs';
 import { sanitizeLine } from '../core/utils.mjs';
 import { scanForSecretsDetailed, scanForSecretsHits } from './github-pr.mjs';
+import { sha256Hex } from '../core/values.mjs';
 
 const RUN_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 // `factory/<run id>` (the Factory) or `loop/<loop slug>` (every other Loop: one branch, one worktree and one draft MR per
@@ -159,10 +159,6 @@ export async function stageWorktree(worktree) {
 /** The `git diff` args whose stdout bytes are hashed into the run's patch id; `{base}` is the run's base commit. */
 export function stagedDiffArgs(base, binary = true) {
   return ['diff', '--cached', '--no-ext-diff', '--no-textconv', ...(binary ? ['--binary'] : []), base, '--', '.', ...STAGED_PATCH_EXCLUDES];
-}
-
-function sha256Hex(bytes) {
-  return createHash('sha256').update(bytes).digest('hex');
 }
 
 // Never rejects: callers branch on `code`. stdout is raw, because a `-z` list must keep its bytes.

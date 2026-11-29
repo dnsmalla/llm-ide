@@ -18,6 +18,7 @@
 import { runClaude, tryParseJSON, languageDirective } from '../providers/runtime.mjs';
 import { sanitizePersonaSuffix, personaConfigBlock } from '../providers/prompt-utils.mjs';
 import { routeOpts } from '../providers/tier-routing.mjs';
+import { clamp01 } from '../core/values.mjs';
 
 const MAX_TRANSCRIPT_CHARS = 6000;          // ~1500 tokens of context
 const MAX_RECENT_QUESTIONS = 5;
@@ -232,9 +233,3 @@ function extractLastJSONLine(raw) {
   return raw;
 }
 
-function clamp01(n) {
-  if (!Number.isFinite(n)) return 0;
-  if (n < 0) return 0;
-  if (n > 1) return 1;
-  return n;
-}

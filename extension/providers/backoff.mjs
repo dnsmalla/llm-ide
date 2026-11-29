@@ -6,7 +6,7 @@
 // attempt 1 → 2 (after ~1s), attempt 2 → 3 (after ~3s): 3 attempts total.
 export const RETRY_DELAYS_MS = [1_000, 3_000];
 
-export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export const sleep = (ms) => (ms > 0 ? new Promise((r) => setTimeout(r, ms)) : Promise.resolve());
 
 // ±25% jitter so concurrent retries from many callers don't thundering-herd.
 export function jittered(ms) {

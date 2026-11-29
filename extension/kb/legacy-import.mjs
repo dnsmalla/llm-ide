@@ -44,6 +44,8 @@
 
 import fs from 'fs';
 import path from 'path';
+import { writeFileAtomic as writeAtomic } from '../core/atomic-write.mjs';
+import { readJsonOrNull as readJson } from '../core/json-state.mjs';
 import { fileURLToPath, pathToFileURL } from 'url';
 import Database from 'better-sqlite3';
 
@@ -805,26 +807,12 @@ function mb(bytes) {
   return Math.round((bytes / 1024 ** 2) * 10) / 10;
 }
 
-function readJson(file) {
-  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
-}
-
 function writeJsonAtomic(file, value) {
   writePrivate(file, `${JSON.stringify(value, null, 2)}\n`);
 }
 
 function writePrivate(file, body, mode = 0o600) {
-  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  const tmp = `${file}.tmp-${process.pid}`;
-  const fd = fs.openSync(tmp, 'w', mode);
-  try {
-    fs.writeFileSync(fd, body);
-    fs.fsyncSync(fd);
-  } finally {
-    fs.closeSync(fd);
-  }
-  fs.renameSync(tmp, file);
-  fsyncPath(path.dirname(file));
+  writeAtomic(file, body, { mode, mkdir: true, fsync: true });
 }
 
 function fsyncPath(p) {

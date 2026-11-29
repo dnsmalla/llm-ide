@@ -7,6 +7,7 @@ import { config } from '../core/config.mjs';
 import { readBody, parseJSON } from '../core/utils.mjs';
 import { isVaultError } from './vault.mjs';
 import { recordAudit } from './audit.mjs';
+import { escapeHtml } from '../core/values.mjs';
 
 // Map any error (including VaultError) to a client-safe message.
 // VaultError carries a `publicMessage` precisely so its internal
@@ -107,7 +108,6 @@ export function safeAudit(db, fields) {
 }
 
 export function oauthCallbackHtml(res, msg, status = 200) {
-  const escHtml = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
   res.writeHead(status, { 'Content-Type': 'text/html' });
-  res.end(`<!doctype html><meta charset=utf-8><body style="font-family:system-ui;padding:2rem"><p>${escHtml(msg)}</p><p>You can close this tab and return to LLM-IDE.</p><script>setTimeout(()=>window.close(),1500)</script>`);
+  res.end(`<!doctype html><meta charset=utf-8><body style="font-family:system-ui;padding:2rem"><p>${escapeHtml(msg)}</p><p>You can close this tab and return to LLM-IDE.</p><script>setTimeout(()=>window.close(),1500)</script>`);
 }

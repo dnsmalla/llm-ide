@@ -11,6 +11,7 @@
 import { getDb, requireUser, lazyPrepare, buildSearchFilter, searchFilterSql } from './db.mjs';
 import { redactSecretsForStorage } from '../core/redact-secrets.mjs';
 import { AppError, errValidation } from '../core/errors.mjs';
+import { nowIso } from '../core/values.mjs';
 
 export const BODY_CAP_BYTES = 200 * 1024;   // Q12 default: full redacted text, capped
 export const TITLE_MAX = 500;
@@ -25,7 +26,6 @@ const META_MAX_CHARS = 4096;
 // so no migration is needed). An unknown kind is refused, never stored.
 export const KINDS = new Set(['meeting', 'note', 'email', 'slack', 'document', 'repo', 'plan', 'other']);
 
-const nowIso = () => new Date().toISOString();
 
 /** Cap a string to `cap` UTF-8 bytes without splitting a character. */
 function capUtf8(text, cap = BODY_CAP_BYTES) {

@@ -13,6 +13,7 @@ import {
   agentDbFile, agentStoreStatus, checkStorageSize, dropQueuedForUser, enqueueAgentWrite, flushAgentQueue,
   getAgentDb, localDay, localDayBefore, readMeta, writeMeta,
 } from './agent-db.mjs';
+import { clampStr } from '../core/values.mjs';
 // Local, not imported from db.mjs: db.mjs imports this module (user purge), so
 // importing back would be a cycle. Same rule as db.mjs requireUser.
 function requireUser(userId) {
@@ -37,7 +38,6 @@ export const AGENT_USER_TABLES = Object.freeze([
 ]);
 
 const clampInt = (v) => Math.max(0, Math.min(1_000_000_000, Math.trunc(Number(v) || 0)));
-const clampStr = (v, n) => (typeof v === 'string' && v ? v.slice(0, n) : null);
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const STATUSES = new Set(['ok', 'error', 'cancelled', 'aborted']);
 

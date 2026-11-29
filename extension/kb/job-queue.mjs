@@ -3,10 +3,10 @@
 // operations (claim, boot sweep) and are never reachable from a request.
 import crypto from 'node:crypto';
 import { getDb } from './db.mjs';
+import { nowIso } from '../core/values.mjs';
 
 export const JOB_STATES = ['queued', 'running', 'succeeded', 'failed', 'cancelled', 'interrupted'];
 const TERMINAL = new Set(['succeeded', 'failed', 'cancelled', 'interrupted']);
-const nowIso = () => new Date().toISOString();
 
 const parse = (s) => { try { return s == null ? null : JSON.parse(s); } catch { return null; } };
 const shape = (r) => !r ? null : ({

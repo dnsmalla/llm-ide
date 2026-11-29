@@ -9,8 +9,8 @@ import crypto from 'node:crypto';
 import { getDb } from './db.mjs';
 import { enqueueJob, getJob, finishJobSystem } from './job-queue.mjs';
 import { redactSecrets } from '../core/redact-secrets.mjs';
+import { nowIso } from '../core/values.mjs';
 
-const nowIso = () => new Date().toISOString();
 const jparse = (s, d = null) => { try { return s == null ? d : JSON.parse(s); } catch { return d; } };
 const busError = (code, message, details) => Object.assign(new Error(message), { code, details });
 

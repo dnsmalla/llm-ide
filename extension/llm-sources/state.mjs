@@ -15,7 +15,7 @@
 // updates. Every writer below keeps both fields; rewriting an entry as
 // `{ enabled }` alone would silently re-check everything the user turned off.
 
-import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync } from 'node:fs';
+import { readJsonObjectFile, writeJsonFile } from '../core/json-state.mjs';
 import { dirname, join } from 'node:path';
 import { defaultSourcesDir, BUILTIN_ID, LEGACY_DEFAULT_SOURCES_ID } from './registry.mjs';
 
@@ -23,22 +23,9 @@ function stateFilePath() {
   return join(dirname(defaultSourcesDir()), 'llm-sources-state.json');
 }
 
-function readAll() {
-  const path = stateFilePath();
-  if (!existsSync(path)) return {};
-  try {
-    const data = JSON.parse(readFileSync(path, 'utf8'));
-    return (data && typeof data === 'object') ? data : {};
-  } catch { return {}; }
-}
+const readAll = () => readJsonObjectFile(stateFilePath());
 
-function writeAll(state) {
-  const path = stateFilePath();
-  mkdirSync(dirname(path), { recursive: true });
-  const tmp = `${path}.tmp`;
-  writeFileSync(tmp, JSON.stringify(state, null, 2), 'utf8');
-  renameSync(tmp, path);
-}
+const writeAll = (state) => writeJsonFile(stateFilePath(), state);
 
 export function listEnabled(userId) {
   if (!userId) return new Set();

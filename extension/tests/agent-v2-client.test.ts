@@ -8,7 +8,6 @@ import {
   dropV2Session,
   readSseEvents,
   runV2Turn,
-  streamV2Turn,
   V2TurnError,
   type FetchFn,
 } from '../src/lib/agent-v2-client.ts';
@@ -113,7 +112,7 @@ test('a second side panel: 409 TURN_IN_PROGRESS is a clear message and nothing w
   let accepted = 0;
   const fetchFn: FetchFn = async () => json(409, { error: { code: 'TURN_IN_PROGRESS', message: 'A turn is already in progress' } });
   await assert.rejects(
-    streamV2Turn({ fetchFn, serverUrl: 'http://x', request: req, onAccepted: () => accepted++ }),
+    runV2Turn({ fetchFn, serverUrl: 'http://x', request: req, onAccepted: () => accepted++ }),
     (e: V2TurnError) => e.code === 'TURN_IN_PROGRESS' && e.status === 409 && /still answering/.test(e.message),
   );
   assert.equal(accepted, 0, 'a refused turn stores nothing');
@@ -121,23 +120,23 @@ test('a second side panel: 409 TURN_IN_PROGRESS is a clear message and nothing w
 
 test('auth expired (401 after the refresh) and a stopped server (503) surface the server message', async () => {
   await assert.rejects(
-    streamV2Turn({ fetchFn: async () => json(401, { error: { code: 'AUTH_REQUIRED', message: 'Missing access token' } }), serverUrl: 'http://x', request: req }),
+    runV2Turn({ fetchFn: async () => json(401, { error: { code: 'AUTH_REQUIRED', message: 'Missing access token' } }), serverUrl: 'http://x', request: req }),
     (e: V2TurnError) => e.code === 'AUTH_REQUIRED' && e.status === 401,
   );
   await assert.rejects(
-    streamV2Turn({ fetchFn: async () => json(503, { error: { code: 'SDK_UPDATING', message: 'updating' } }), serverUrl: 'http://x', request: req }),
+    runV2Turn({ fetchFn: async () => json(503, { error: { code: 'SDK_UPDATING', message: 'updating' } }), serverUrl: 'http://x', request: req }),
     (e: V2TurnError) => e.code === 'SDK_UPDATING',
   );
   // authFetch's own breaker answer uses the older string error form.
   await assert.rejects(
-    streamV2Turn({ fetchFn: async () => json(503, { error: 'Server is temporarily unreachable.' }), serverUrl: 'http://x', request: req }),
+    runV2Turn({ fetchFn: async () => json(503, { error: 'Server is temporarily unreachable.' }), serverUrl: 'http://x', request: req }),
     (e: V2TurnError) => e.message === 'Server is temporarily unreachable.',
   );
 });
 
 test('server down before any answer: the fetch rejection passes through (the hook shows offline)', async () => {
   await assert.rejects(
-    streamV2Turn({ fetchFn: async () => { throw new TypeError('Failed to fetch'); }, serverUrl: 'http://x', request: req }),
+    runV2Turn({ fetchFn: async () => { throw new TypeError('Failed to fetch'); }, serverUrl: 'http://x', request: req }),
     TypeError,
   );
 });
@@ -153,7 +152,7 @@ test('connection lost mid-answer keeps the partial text on the error', async () 
   });
   const fetchFn: FetchFn = async () => new Response(stream, { status: 200 });
   await assert.rejects(
-    streamV2Turn({ fetchFn, serverUrl: 'http://x', request: req }),
+    runV2Turn({ fetchFn, serverUrl: 'http://x', request: req }),
     (e: V2TurnError) => e.code === 'CONNECTION_LOST' && e.partialText === 'par',
   );
 });
@@ -161,18 +160,18 @@ test('connection lost mid-answer keeps the partial text on the error', async () 
 test('a stream that closes with no result is an error, with the partial text', async () => {
   const fetchFn: FetchFn = async () => sse([{ type: 'init', sessionId: 's' }, { type: 'delta', text: 'half' }]);
   await assert.rejects(
-    streamV2Turn({ fetchFn, serverUrl: 'http://x', request: req }),
+    runV2Turn({ fetchFn, serverUrl: 'http://x', request: req }),
     (e: V2TurnError) => e.code === 'STREAM_ENDED' && e.partialText === 'half',
   );
 });
 
 test('a failed result subtype and an engine error are failures', async () => {
   await assert.rejects(
-    streamV2Turn({ fetchFn: async () => sse([{ type: 'delta', text: 'x' }, { type: 'result', subtype: 'error_max_turns' }]), serverUrl: 'http://x', request: req }),
+    runV2Turn({ fetchFn: async () => sse([{ type: 'delta', text: 'x' }, { type: 'result', subtype: 'error_max_turns' }]), serverUrl: 'http://x', request: req }),
     (e: V2TurnError) => e.code === 'error_max_turns' && e.partialText === 'x',
   );
   await assert.rejects(
-    streamV2Turn({ fetchFn: async () => sse([{ type: 'error', code: 'PROVIDER_UNAVAILABLE', message: 'no key', retryable: false }]), serverUrl: 'http://x', request: req }),
+    runV2Turn({ fetchFn: async () => sse([{ type: 'error', code: 'PROVIDER_UNAVAILABLE', message: 'no key', retryable: false }]), serverUrl: 'http://x', request: req }),
     (e: V2TurnError) => e.code === 'PROVIDER_UNAVAILABLE' && e.message === 'no key',
   );
 });
@@ -191,7 +190,7 @@ test('an approval request is declined at once with the SDK session id', async ()
       { type: 'result', subtype: 'success' },
     ]);
   };
-  const out = await streamV2Turn({ fetchFn, serverUrl: 'http://x', request: req });
+  const out = await runV2Turn({ fetchFn, serverUrl: 'http://x', request: req });
   assert.equal(out.text, 'ok');
   await new Promise((r) => setTimeout(r, 0));
   assert.deepEqual(calls[0].body, { requestId: 'r1', sdkSessionId: 'sdk-9', action: 'deny' });
@@ -209,7 +208,7 @@ test('stopping (abort) mid-answer rejects with the abort, not a V2TurnError', as
     },
   });
   await assert.rejects(
-    streamV2Turn({ fetchFn: async () => new Response(stream, { status: 200 }), serverUrl: 'http://x', request: req, signal: ac.signal }),
+    runV2Turn({ fetchFn: async () => new Response(stream, { status: 200 }), serverUrl: 'http://x', request: req, signal: ac.signal }),
     (e: unknown) => e instanceof DOMException && e.name === 'AbortError',
   );
 });

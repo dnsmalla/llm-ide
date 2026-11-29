@@ -21,6 +21,7 @@ import { recordUsage } from '../kb/usage.mjs';
 import { redactWithKey } from '../core/redact-secrets.mjs';
 import { jevBaseUrl } from './providers.mjs';
 import { fixedHostFetch } from '../server/fixed-host-fetch.mjs';
+import { isPlainObject } from '../core/values.mjs';
 
 // One decision reply (answers for at most the asked questions plus usage); far below this in practice.
 const MAX_JEV_REPLY_BYTES = 4 * 1024 * 1024;
@@ -64,7 +65,6 @@ function validationError(message) {
   return Object.assign(new Error(message), { code: 'VALIDATION_FAILED', status: 400 });
 }
 
-const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 function checkDescription(value, where) {
   if (value === null || value === undefined) return null;

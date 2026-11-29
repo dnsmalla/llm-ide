@@ -15,7 +15,7 @@
 // mcp/state.mjs — connectors may not import plugins/ or mcp/ (ESLint
 // layer rules), and the duplication is three lines.
 
-import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync } from 'node:fs';
+import { readJsonObjectFile, writeJsonFile } from '../core/json-state.mjs';
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import { catalogEntry } from './connector-catalog.mjs';
@@ -33,24 +33,9 @@ function statePath() {
   return join(dirname(baseDir()), 'connector-state.json');
 }
 
-function readAll() {
-  const p = statePath();
-  if (!existsSync(p)) return {};
-  try {
-    const data = JSON.parse(readFileSync(p, 'utf8'));
-    return (data && typeof data === 'object') ? data : {};
-  } catch {
-    return {}; // corrupt — next write overwrites cleanly
-  }
-}
+const readAll = () => readJsonObjectFile(statePath());
 
-function writeAll(data) {
-  const p = statePath();
-  mkdirSync(dirname(p), { recursive: true });
-  const tmp = `${p}.tmp-${process.pid}-${Date.now()}`;
-  writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
-  renameSync(tmp, p);
-}
+const writeAll = (data) => writeJsonFile(statePath(), data);
 
 function selectedArray(userId) {
   const all = readAll();

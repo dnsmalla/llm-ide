@@ -88,7 +88,7 @@ function canonical(p) {
   try { return realpathSync(expanded); } catch { return expanded; }
 }
 
-function samePath(a, b) {
+export function samePath(a, b) {
   if (!a || !b) return false;
   return CASE_INSENSITIVE ? a.toLowerCase() === b.toLowerCase() : a === b;
 }
