@@ -1078,3 +1078,12 @@ test("review gate: no hook, or a hook that returns null, keeps the repair path",
     assert.equal(out.loopback, undefined);
   }
 });
+
+test("failures that differ only in digits (timings) count as non-improving", async () => {
+  let runs = 0;
+  const out = await runNativeLoop(cfg([stage("a", "A")], { maxIterations: 5, maxRepairsPerStage: 5, consecutiveFailureStop: 2 }), {
+    async runStage() { runs += 1; return { ok: false, output: `1 failed in ${runs}.${runs}s` }; },
+    async repair() { return { ok: true, output: "tried" }; }, log() {},
+  });
+  assert.match(out.statusSummary, /A failed 2 times without improvement/);
+});

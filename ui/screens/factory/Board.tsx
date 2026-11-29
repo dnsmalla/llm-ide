@@ -148,6 +148,8 @@ export default function Board({ active, projectRoot, focus }: BoardProps): React
   // The last column each card had (memory only, never written): kept while the PR/MR status is unavailable.
   const lastKnown = useRef<Map<string, Column>>(new Map());
   const liveIds = useRef("");
+  const liveShape = useRef("");
+  const selectedRef = useRef<string | null>(null);
   const lastStatusAt = useRef(0);
   // run id -> newest foreign commit already reported as an output_edited signal (memory only; the core does not dedupe).
   const editSignalRef = useRef<UserSignalFn>(() => undefined);
@@ -248,7 +250,10 @@ export default function Board({ active, projectRoot, focus }: BoardProps): React
   // The run manager notifies on every log line; facts are re-read only when the set of runs or a run's state changes.
   useEffect(() => subscribeRuns(() => {
     const now = factoryLiveRuns();
-    setLive(now);
+    // Log batches arrive every 50 ms: the board is re-rendered only when a run's identity, state or step changes
+    // (or its log, for the run whose card is open).
+    const shape = now.map((r) => `${r.runId}:${r.state}:${r.note}:${r.pauseRequested ?? ""}:${r.progress?.stageName}:${r.progress?.stageIndex}:${r.progress?.iteration}:${r.progress?.repairs}:${r.itemKey === selectedRef.current ? r.log.length : ""}`).join("|");
+    if (shape !== liveShape.current) { liveShape.current = shape; setLive(now); }
     const why = takeRunNotice();
     if (why) setNotice(why);
     const ids = now.map((r) => `${r.runId}:${r.state}`).join(",");
@@ -264,6 +269,12 @@ export default function Board({ active, projectRoot, focus }: BoardProps): React
   useEffect(() => {
     if (focus.key) setSelectedKey(focus.key);
   }, [focus.key, focus.n]);
+
+  useEffect(() => {
+    selectedRef.current = selectedKey;
+    liveShape.current = "";
+    setLive(factoryLiveRuns());
+  }, [selectedKey]);
 
   useEffect(() => {
     if (!selectedKey) return;
@@ -291,11 +302,12 @@ export default function Board({ active, projectRoot, focus }: BoardProps): React
     for (const item of items) m.set(item.key, assembleFacts(item, { projectRoot: projectRoot ?? "", live, records, worktrees, interrupted, recordPending, recordStuck, interruptedStages, ship, lastKnown: lastKnown.current }));
     return m;
   }, [items, live, records, worktrees, interrupted, recordPending, recordStuck, interruptedStages, ship, projectRoot]);
+  const anyRunning = live.some((r) => r.state === "running" || r.state === "paused");
   useEffect(() => {
-    if (!active || (!live.some((r) => r.state === "running" || r.state === "paused") && retryAt === null)) return;
+    if (!active || (!anyRunning && retryAt === null)) return;
     const t = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(t);
-  }, [active, live, retryAt]);
+  }, [active, anyRunning, retryAt]);
 
   const board = useMemo(() => buildBoard(items, facts, nowMs, { intake: hasIntake ?? undefined, steps }), [items, facts, nowMs, hasIntake, steps]);
   // Open issues not on the board yet, keyed like a stored issue item so a started one becomes the same card.
@@ -410,8 +422,8 @@ export default function Board({ active, projectRoot, focus }: BoardProps): React
         return;
       case "discard":
         void act(async () => {
-          dropHeldRecords(root, item.runIds);
           for (const runId of item.runIds) if (worktrees.has(runId)) await invokeHost("loop_worktree_remove", { runId });
+          dropHeldRecords(root, item.runIds);
           await removeItem(fs, item.key);
           setSelectedKey((k) => (k === item.key ? null : k));
         });

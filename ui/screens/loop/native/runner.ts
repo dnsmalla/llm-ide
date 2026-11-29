@@ -304,7 +304,7 @@ async function runLoopInner(config: LoopEngineConfig, deps: RunnerDeps, reviews:
       if (expired()) return { passed: false, costUsd: spentUsd, iterationsUsed, stages: outcomes, iterations, failedStage: null, statusSummary: "wall-clock budget reached" };
       if (!fix.ok) { await endStepReview(stage, "unresolved", attempts, review.findings, "repair did not complete"); return null; }
       // Same non-improving rule as a stage repair: findings that repeat across repairs mean the repair is not working.
-      const signature = review.findings.trim().slice(0, 2000);
+      const signature = failureSignature("review", review.findings);
       nonImproving = signature === lastSignature ? nonImproving + 1 : 1;
       lastSignature = signature;
       if (nonImproving >= Math.max(1, config.consecutiveFailureStop)) {
@@ -524,7 +524,7 @@ async function runLoopInner(config: LoopEngineConfig, deps: RunnerDeps, reviews:
     if (!repair.ok) {
       return { passed: false, costUsd: spentUsd, iterationsUsed, stages: outcomes, iterations, failedStage: failed.stage, statusSummary: `${failed.stage.name} failed; repair did not complete` };
     }
-    const signature = failed.output.trim().slice(0, 2000);
+    const signature = failureSignature("tests", failed.output);
     if (signature === lastFailure) nonImproving += 1; else nonImproving = 1;
     lastFailure = signature;
     if (nonImproving >= Math.max(1, config.consecutiveFailureStop)) {

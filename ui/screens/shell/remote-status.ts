@@ -1,5 +1,4 @@
-// Remote-mode status and the explicit offline fallback. The app never silently starts a local core:
-// only `remoteFallbackAction` writes the local mode and asks the host to restart.
+// Remote-mode status. The app never silently starts a local core.
 export type RemoteState = "connecting" | "online" | "offline";
 
 export function remoteBanner(state: RemoteState, hasSession: boolean, errorCode: string | null = null): { title: string; body: string } | null {
@@ -14,8 +13,8 @@ export function remoteBanner(state: RemoteState, hasSession: boolean, errorCode:
   return {
     title: "Hub unreachable",
     body: hasSession
-      ? "No new data until the hub is back. You can keep this window open and retry, or work offline with the local core."
-      : "The hub did not answer. Check the address and certificate, or work offline with the local core.",
+      ? "No new data until the hub is back. You can keep this window open and retry."
+      : "The hub did not answer. Check the address and certificate.",
   };
 }
 
@@ -33,9 +32,4 @@ export function getHubError(): string | null { return hubError; }
 export function subscribeHubError(l: () => void): () => void {
   hubErrorListeners.add(l);
   return () => { hubErrorListeners.delete(l); };
-}
-
-export async function remoteFallbackAction(deps: { setMode(mode: "local"): Promise<void>; restart(): Promise<void> }): Promise<void> {
-  await deps.setMode("local");
-  await deps.restart();
 }

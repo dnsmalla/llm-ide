@@ -28,6 +28,7 @@ export function Card({ view, selected, onOpen, onAction, onDiscardStatus, reques
   const [checking, setChecking] = useState(false);
   const [discardStatus, setDiscardStatus] = useState<WorktreeStatus | null>(null);
   const [readingDiscard, setReadingDiscard] = useState(false);
+  const [discardError, setDiscardError] = useState<string | null>(null);
   const [noteFor, setNoteFor] = useState<"sendBack" | "requestChanges" | null>(null);
   const [note, setNote] = useState("");
   const [answer, setAnswer] = useState("");
@@ -56,6 +57,7 @@ export function Card({ view, selected, onOpen, onAction, onDiscardStatus, reques
       {view.changed ? <p className="fx-hint">{view.changed.files}{view.changed.truncated ? "+" : ""} file{view.changed.files === 1 ? "" : "s"}{view.changed.additions != null ? ` · +${view.changed.additions}/−${view.changed.deletions ?? 0}` : ""}</p> : null}
       {view.test ? <p className="fx-hint">Test: {view.test.ok === null ? "unknown" : view.test.ok ? "passed" : "failed"}{view.test.command ? ` · ${view.test.command}` : ""}</p> : null}
       {view.loopback ? <div className="fx-failure" role="alert"><strong>{loopbackTitle(view.loopback)}</strong>{view.loopback.findings.trim() ? <pre>{view.loopback.findings}</pre> : null}</div> : null}
+      {discardError ? <div className="fx-failure" role="alert">{discardError}</div> : null}
       {view.failingStage ? <div className="fx-failure"><strong>{view.failingStage.name}</strong><pre>{view.failingStage.error}</pre></div> : null}
       {view.readiness ? (
         <form className="fx-form" aria-label="Answer the decision" onSubmit={(e) => { e.preventDefault(); if (!answer.trim()) return; onAction("answer", answer); setAnswer(""); }}>
@@ -90,13 +92,14 @@ export function Card({ view, selected, onOpen, onAction, onDiscardStatus, reques
                 };
                 if (discardCheck) {
                   setChecking(true);
+                  setDiscardError(null);
                   void discardCheck().then((r) => {
                     if (r.kind === "stop") return;
                     setCustom(r);
                     setConfirmDiscard(true);
                     setDiscardStatus(null);
                     if (r.readStatus) readStatus(r.readStatus);
-                  }).catch(() => undefined).finally(() => setChecking(false));
+                  }).catch((e: unknown) => setDiscardError(`Discard could not start: ${e instanceof Error ? e.message : String(e)}`)).finally(() => setChecking(false));
                   return;
                 }
                 setConfirmDiscard(true);
