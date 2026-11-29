@@ -417,8 +417,8 @@ function applyEvents(state: ChatState, batch: readonly AgentEvent[], malformed: 
         break;
       case "thinking":
         if (target) {
-          const prev = target.thinking ?? "";
-          if (prev.length < THINKING_CAP) target.thinking = (prev + ev.text).slice(0, THINKING_CAP);
+          // Past the cap the oldest text goes, so the live tail keeps showing what the model thinks now.
+          target.thinking = ((target.thinking ?? "") + ev.text).slice(-THINKING_CAP);
         }
         break;
       case "tool_use_start":
