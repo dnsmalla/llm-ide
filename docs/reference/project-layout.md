@@ -62,7 +62,9 @@ truth for these paths; its header comment states the same rule.
 │   │                    out and kept here as chat-memory.md.bak)
 │   ├── self-improvement/ everything the system learned, shareable as one folder:
 │   │                    memory.md (project memory, rewritten in place); lessons,
-│   │                    accepted Loop changes and Self-Heal notes follow.
+│   │                    accepted Loop changes and Self-Heal notes follow;
+│   │                    regressions/ holds the regression checks the Loop's
+│   │                    Regression step runs every time (Settings → Self-improvement).
 │   │                    Agents cannot edit it.
 │   │                    manifest.json names the project it belongs to; a folder
 │   │                    copied from another project is moved to inbox/<name>/

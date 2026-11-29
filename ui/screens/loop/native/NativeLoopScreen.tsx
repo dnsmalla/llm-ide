@@ -70,7 +70,7 @@ function stageCheck(s: LoopStage): string {
   if (s.skillId) return s.skillId;
   if (s.testOp) return `test ${s.testOp}`;
   if (s.graphOp) return `graph ${s.graphOp}`;
-  if (s.kind === "regressionSweep") return "system/faults/";
+  if (s.kind === "regressionSweep") return "system/faults/ + system/self-improvement/regressions/";
   return stageKindLabel[s.kind] ?? s.kind;
 }
 

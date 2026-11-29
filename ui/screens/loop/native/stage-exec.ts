@@ -19,7 +19,7 @@ import { graphDigest, rulesDigest } from "./graph-digest.ts";
 import { INPUT_PATH_SKILLS, pathInside } from "./input-path.ts";
 import type { LoopDefinition, LoopStage } from "./model.ts";
 import { isPytestIniPath, isTestFileName, protectedPaths, revertPlan } from "./protected.ts";
-import { runRegression } from "./regression.ts";
+import { REGRESSIONS_DIR, runRegression } from "./regression.ts";
 import { capByBudget, type RunnerDeps, type StageOutcome, type StageRunResult } from "./runner.ts";
 import { noteUnresolvedStep, readRunFile, reviewStepOnce, takeStepSnapshot } from "./step-review-exec.ts";
 import { checkSkillResult, planFiles } from "./step-contract.ts";
@@ -172,6 +172,7 @@ async function runShell(ctx: StageExecContext, s: LoopStage, target: LoopDefinit
 async function runRegressionStage(ctx: StageExecContext, s: LoopStage, prefix: string): Promise<StageRunResult> {
   const approvalToken = await ctx.approvalToken(s);
   const faultsRoot = prefix ? `${prefix}/system/faults` : "system/faults";
+  // The checks live in the project's self-improvement folder (beside lessons.json), never in a code/<repo> tree.
   const r = await runRegression(ctx.fs, faultsRoot, {
     async verify(f) {
       const v = await ctx.host<ShellRun>("loop_run_fault_verify", { rel: f.rel, approvalToken, timeoutSecs: s.timeoutSeconds });
@@ -188,8 +189,8 @@ async function runRegressionStage(ctx: StageExecContext, s: LoopStage, prefix: s
       if (!m) return false;
       try { return (JSON.parse(m[0]) as { same?: unknown }).same === true; } catch { return false; }
     },
-  });
-  return { ok: r.passed, output: r.checked === 0 ? "No fixed faults to re-check." : [...r.notes, ...r.failures].join("\n") };
+  }, REGRESSIONS_DIR);
+  return { ok: r.passed, output: r.checked === 0 ? "No fixed faults or regression checks to re-check." : [...r.notes, ...r.failures].join("\n") };
 }
 
 /** A `.factory/` report path a stage must write, else null. Only these are cleared before the stage runs. */

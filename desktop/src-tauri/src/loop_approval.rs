@@ -494,7 +494,7 @@ fn approval_text(req: &ApprovalRequest) -> Result<String, String> {
     if !req.faults.is_empty() {
         let verb = if req.stages.is_empty() { "wants to run" } else { "will also run" };
         body.push_str(&format!(
-            "Loop \u{201C}{}\u{201D} {} {} fault verify command(s) from system/faults. Each is pinned to its exact command hash:\n\n",
+            "Loop \u{201C}{}\u{201D} {} {} fault verify command(s) from system/faults and system/self-improvement/regressions. Each is pinned to its exact command hash:\n\n",
             display_text(&req.loop_name, 120),
             verb,
             req.faults.len(),
@@ -802,6 +802,21 @@ mod tests {
         let (project, work) = canonical_roots(&root).unwrap();
         assert!(store.authorize_fault_at(&out.token, &project, &work, "system/faults/f.md", "printf fault-ok", 2_000).is_ok());
         assert!(store.authorize_fault_at(&out.token, &project, &work, "system/faults/f.md", "printf changed", 2_000).is_err());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_regression_stage_also_binds_the_users_regression_checks() {
+        let root = project("checks", "printf ok", r#",{"id":"r1","name":"Regression","kind":"regressionSweep","enabled":true}"#);
+        std::fs::create_dir_all(root.join("system/self-improvement/regressions")).unwrap();
+        std::fs::write(root.join("system/self-improvement/regressions/login.md"), "---\ntitle: \"Login\"\nverify: \"printf check-ok\"\n---\n").unwrap();
+        let store = ApprovalStore::new();
+        let out = approve_loop_with(&store, &root, "l1", 1_000, |_, _| true).unwrap().expect("accepted");
+        assert_eq!(out.fault_count, 1);
+        let (project, work) = canonical_roots(&root).unwrap();
+        let rel = "system/self-improvement/regressions/login.md";
+        assert!(store.authorize_fault_at(&out.token, &project, &work, rel, "printf check-ok", 2_000).is_ok());
+        assert!(store.authorize_fault_at(&out.token, &project, &work, rel, "printf changed", 2_000).is_err());
         let _ = std::fs::remove_dir_all(&root);
     }
 

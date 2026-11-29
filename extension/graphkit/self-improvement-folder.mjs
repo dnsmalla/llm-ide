@@ -11,8 +11,11 @@ import { projectRootOf, selfImprovementDir } from './paths.mjs';
 
 export const MANIFEST = 'manifest.json';
 export const INBOX = 'inbox';
-/** The learned files a foreign folder may bring; anything else in it is left where it is. */
-export const LEARNED_FILES = Object.freeze(['memory.md', 'lessons.json', 'changes.jsonl', 'self-heal.md']);
+/**
+ * The learned files a foreign folder may bring; anything else in it is left where it is. `regressions` is a folder of
+ * Loop regression checks whose `verify:` commands run in this project, so a copied-in one waits in the inbox too.
+ */
+export const LEARNED_FILES = Object.freeze(['memory.md', 'lessons.json', 'changes.jsonl', 'self-heal.md', 'regressions']);
 export const SOURCE_RE = /^[A-Za-z0-9._-]{1,100}$/;
 
 // When this process last wrote each folder (ms). The shell guard (llm_agent/sdk/learned-guard.mjs) leaves a folder

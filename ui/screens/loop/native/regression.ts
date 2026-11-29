@@ -14,6 +14,13 @@ export interface RegressionDeps {
 }
 export interface RegressionResult { passed: boolean; checked: number; failures: string[]; notes: string[] }
 
+/**
+ * Regression checks the user added (Settings → Self-improvement): one `.md` per check, frontmatter `title` and `verify`
+ * (a shell command that exits 0 when the behaviour still holds). Unlike a fault they have no `status`, so a failed
+ * sweep never reopens them and they are checked on every Regression run until the file is removed.
+ */
+export const REGRESSIONS_DIR = "system/self-improvement/regressions";
+
 function unquote(v: string): string {
   const t = v.trim();
   if (t.startsWith('"') && t.endsWith('"')) {
@@ -22,32 +29,45 @@ function unquote(v: string): string {
   return t;
 }
 
-export function parseFault(text: string): Omit<FaultReport, "rel"> | null {
+function frontmatter(text: string): Record<string, string> | null {
   if (!text.startsWith("---")) return null;
   const end = text.indexOf("\n---", 3);
   if (end < 0) return null;
-  const fm = text.slice(3, end).split("\n");
   const fields: Record<string, string> = {};
-  for (const line of fm) {
+  for (const line of text.slice(3, end).split("\n")) {
     const m = /^([A-Za-z_][A-Za-z0-9_]*):\s*(.*)$/.exec(line);
     if (m) fields[m[1]] = unquote(m[2]);
   }
+  return fields;
+}
+
+/** A regression check (see REGRESSIONS_DIR), or null without a verify command. */
+export function parseCheck(text: string): Omit<FaultReport, "rel"> | null {
+  const fields = frontmatter(text);
+  const verify = fields?.verify?.trim();
+  if (!fields || !verify) return null;
+  return { prompt: fields.title?.trim() || verify, response: "", verify };
+}
+
+export function parseFault(text: string): Omit<FaultReport, "rel"> | null {
+  const fields = frontmatter(text);
+  if (!fields) return null;
   if (fields.status !== "fixed") return null;
   if (!fields.prompt || !fields.response) return null;
   return { prompt: fields.prompt, response: fields.response, verify: fields.verify?.trim() || null };
 }
 
-async function fixedFaults(fs: RegressionFs, base: string, out: FaultReport[] = []): Promise<FaultReport[]> {
+async function fixedFaults(fs: RegressionFs, base: string, out: FaultReport[] = [], parse = parseFault): Promise<FaultReport[]> {
   let entries;
   try { entries = (await fs.list(base)).entries; } catch { return out; }
   for (const e of entries) {
     if (e.name.startsWith(".")) continue;
-    if (e.kind === "dir") await fixedFaults(fs, e.path, out);
+    if (e.kind === "dir") await fixedFaults(fs, e.path, out, parse);
     else if (e.kind === "file" && e.name.endsWith(".md")) {
       try {
         const r = await fs.read(e.path, 2_000_000);
         if (r.status === "ok" && r.text) {
-          const f = parseFault(r.text);
+          const f = parse(r.text);
           if (f) out.push({ rel: e.path, ...f });
         }
       } catch { /* unreadable fault is skipped */ }
@@ -58,8 +78,10 @@ async function fixedFaults(fs: RegressionFs, base: string, out: FaultReport[] = 
 
 const norm = (s: string) => s.replace(/\s+/g, " ").trim();
 
-export async function runRegression(fs: RegressionFs, faultsRoot: string, deps: RegressionDeps): Promise<RegressionResult> {
+/** `checksRoot`: the user's regression checks folder (REGRESSIONS_DIR), checked after the fixed faults. */
+export async function runRegression(fs: RegressionFs, faultsRoot: string, deps: RegressionDeps, checksRoot?: string): Promise<RegressionResult> {
   const faults = await fixedFaults(fs, faultsRoot);
+  if (checksRoot) await fixedFaults(fs, checksRoot, faults, parseCheck);
   const failures: string[] = [];
   const notes: string[] = [];
   for (const f of faults) {

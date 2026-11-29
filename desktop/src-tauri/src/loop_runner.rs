@@ -377,6 +377,9 @@ fn walk_faults(dir: &Path, rel_prefix: &str, depth: usize, out: &mut Vec<FaultSp
     Ok(())
 }
 
+/// The project's regression checks folder: `.md` files whose `verify:` the Regression stage runs every time.
+pub(crate) const REGRESSIONS_DIR: &str = "system/self-improvement/regressions";
+
 /// Most fault text one approval scans, so a huge faults folder cannot make the dialog allocate without bound.
 const FAULT_SCAN_BYTES: usize = 8_000_000;
 
@@ -389,6 +392,8 @@ pub(crate) fn fault_commands(root: &Path) -> Result<Vec<FaultSpec>, String> {
     let mut out = Vec::new();
     let mut budget = 0usize;
     walk_faults(&project.join("system").join("faults"), "system/faults", 0, &mut out, &mut budget)?;
+    // The user's regression checks (Settings → Self-improvement): project root only, beside lessons.json.
+    walk_faults(&project.join(REGRESSIONS_DIR), REGRESSIONS_DIR, 0, &mut out, &mut budget)?;
     if let Ok(rel) = work.strip_prefix(&project) {
         let rel = rel.to_string_lossy().replace('\\', "/");
         if !rel.is_empty() {
@@ -463,6 +468,10 @@ fn has_fixed_faults(dir: &Path, depth: usize) -> bool {
 fn run_regression(root: &Path) -> Result<StageRun, String> {
     if has_fixed_faults(&root.join("system").join("faults"), 0) {
         return Err("the Regression sweep has fixed faults to re-ask; the native regression/agent slice is not ported yet".into());
+    }
+    let (mut checks, mut budget) = (Vec::new(), 0usize);
+    if walk_faults(&root.join(REGRESSIONS_DIR), REGRESSIONS_DIR, 0, &mut checks, &mut budget).map_or(true, |_| !checks.is_empty()) {
+        return Err("the Regression sweep has regression checks to run; run it from the Loop page".into());
     }
     Ok(StageRun {
         exit_code: Some(0), stdout: "No fixed faults to re-check.".into(), stderr: String::new(),

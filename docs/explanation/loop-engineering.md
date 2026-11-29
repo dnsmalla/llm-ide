@@ -633,8 +633,11 @@ tagged `test:<id>`, whose `verify` command runs that single test through
 `go test`. A `package.json` test script counts as `node --test` only when it is plain `node --test [path]`; any flags or globs make the root `npm`. Cargo, npm and make have no portable single-test form and fall back
 to the suite command. The Mac Loop pre-approves only these natively built commands
 in `VerifyApprovalStore`; the desktop host instead binds its native approval to
-every fault `verify:` command it read from `system/faults`, so a changed command
-is refused before it can run. A
+every fault `verify:` command it read from `system/faults` and every regression check in
+`system/self-improvement/regressions/`, so a changed command is refused before it can run.
+A regression check is one `.md` file the user adds in Settings → Self-improvement (frontmatter
+`title` and `verify`, no `status`): the Regression stage runs it after the fixed faults on every sweep,
+and a failed sweep never reopens it, so it stays active until the file is removed. A
 test that passes again marks its fault `fixed`. Two faults created in the same
 second get a hash suffix so neither overwrites the other. The run journal
 records them as `LoopStageAttempt.newFaults`, and the change in each map counter

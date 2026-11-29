@@ -72,3 +72,25 @@ test("F1: a fault edited between the read and the write is not clobbered", async
   assert.match(files["system/faults/a.md"], /status: fixed/);
   assert.match(files["system/faults/a.md"], /a colleague's note/);
 });
+
+test("regression checks from the self-improvement folder run every sweep and are never reopened", async () => {
+  const { REGRESSIONS_DIR, parseCheck } = await import("../native/regression.ts");
+  assert.deepEqual(parseCheck('---\ntitle: "Login works"\nverify: "npm test -- login"\n---\nwhy\n'), { prompt: "Login works", response: "", verify: "npm test -- login" });
+  assert.equal(parseCheck('---\ntitle: "No command"\n---\n'), null);
+  const files = {
+    "system/faults/a.md": '---\nprompt: "P"\nresponse: "R"\nstatus: fixed\nverify: "npm test"\n---\n',
+    [`${REGRESSIONS_DIR}/login.md`]: '---\ntitle: "Login works"\nverify: "npm test -- login"\n---\n',
+  };
+  const fs = {
+    async list(dir) { const prefix = `${dir}/`; const names = new Map(); for (const p of Object.keys(files)) { if (!p.startsWith(prefix)) continue; const rest = p.slice(prefix.length); names.set(rest.split("/")[0], rest.includes("/") ? "dir" : "file"); } if (names.size === 0) throw new Error("not_found"); return { entries: [...names].map(([name, kind]) => ({ name, kind, path: `${prefix}${name}` })) }; },
+    async read(p) { return { status: "ok", text: files[p], hash: "h" }; },
+    async write() { throw new Error("must not write"); },
+  };
+  const seen = [];
+  const r = await runRegression(fs, "system/faults", { async verify(f) { seen.push(f.rel); return { ok: !f.rel.includes("login"), output: "boom" }; }, async ask() { return ""; } }, REGRESSIONS_DIR);
+  assert.deepEqual(seen, ["system/faults/a.md", `${REGRESSIONS_DIR}/login.md`]);
+  assert.equal(r.passed, false);
+  const failed = faultPathsFromOutput(r.failures.join("\n"));
+  assert.deepEqual(failed, [`${REGRESSIONS_DIR}/login.md`]);
+  assert.equal(await reopenFault(fs, failed[0]), false, "a check has no status, so it stays active");
+});
