@@ -87,7 +87,9 @@ export async function appendChangeLines(fs: LoopFs, lines: readonly ChangeLine[]
     } catch (e) {
       if (codeOf(e) !== "missing" && codeOf(e) !== "not_found") throw e;
     }
-    const next = text === "" || text.endsWith("\n") ? text + add : `${text}\n${add}`;
+    let next = text === "" || text.endsWith("\n") ? text + add : `${text}\n${add}`;
+    if (next.length > MAX_FILE) next = compactChangeLog(next);
+    if (next.length > MAX_FILE) throw new Error("system/self-improvement/changes.jsonl is over 4 MB even after compaction; move old lines out of it");
     try {
       await fs.write(CHANGES_FILE, next, { expected_hash: hash, encoding: "utf-8", bom: false });
       return;
@@ -100,6 +102,31 @@ export async function appendChangeLines(fs: LoopFs, lines: readonly ChangeLine[]
       throw e;
     }
   }
+}
+
+/**
+ * The log with only what every reader uses: per id its newest decision line (it carries the change text the core and
+ * the panel read back) and its newest outcome line. Older superseded lines go; order is kept; an unparseable line is
+ * kept (it may be a person's). Run when an append would pass MAX_FILE, so a long-lived project keeps logging.
+ */
+export function compactChangeLog(text: string): string {
+  const raws = text.split("\n").filter((r) => r.trim() !== "");
+  const lastDecision = new Map<string, number>();
+  const lastOutcome = new Map<string, number>();
+  const parsed = raws.map((raw, i) => {
+    try {
+      const v = JSON.parse(raw) as ChangeLine;
+      if (typeof v?.id !== "string" || typeof v.action !== "string") return null;
+      (v.action === "outcome" ? lastOutcome : lastDecision).set(v.id, i);
+      return v;
+    } catch { return null; }
+  });
+  const kept = raws.filter((_, i) => {
+    const v = parsed[i];
+    if (!v) return true;
+    return (v.action === "outcome" ? lastOutcome : lastDecision).get(v.id) === i;
+  });
+  return kept.length ? `${kept.join("\n")}\n` : "";
 }
 
 /** The newest decision line per improvement id (accept/adopt/revert), ignoring outcome lines. */

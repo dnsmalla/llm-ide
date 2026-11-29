@@ -1,7 +1,7 @@
 // The accepted-changes log, system/self-improvement/changes.jsonl (plan 2026-11-19, phase 3).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendChangeLines, newOutcomeLines, parseChangeLog, readChangeLog, unrecordedDecisions, CHANGES_FILE } from "../native/improve/changes-log.ts";
+import { appendChangeLines, compactChangeLog, newOutcomeLines, parseChangeLog, readChangeLog, unrecordedDecisions, CHANGES_FILE } from "../native/improve/changes-log.ts";
 import { syncChangeLog } from "../native/improve/panel-model.ts";
 
 function memFs(files = {}) {
@@ -62,4 +62,29 @@ test("syncChangeLog re-sends a missed decision and logs new outcomes", async () 
   assert.equal(resent, true);
   assert.deepEqual(calls, [["/kb/loop/improve/decide", { projectRoot: "/p", action: "accept", id: "1", scope: "project" }]]);
   assert.deepEqual(parseChangeLog(fs.map.get(CHANGES_FILE)).map((l) => [l.id, l.action]), [["1", "accept"], ["9", "outcome"]]);
+});
+
+test("compaction keeps each id's newest decision and outcome (what the core and the panel read), in order", () => {
+  const change = { op: "setConfig", field: "maxIterations", before: 3, after: 2 };
+  const text = [
+    { ...line("1", "accept"), change }, { ...line("1", "revert"), change }, { ...line("1", "accept"), change, rationale: "again" },
+    { id: "1", action: "outcome", at: "t", loopId: "L", verdict: "worse" }, { id: "1", action: "outcome", at: "t", loopId: "L", verdict: "better" },
+    { ...line("2", "adopt"), change },
+  ].map((l) => JSON.stringify(l)).join("\n") + "\n{hand note\n";
+  const kept = parseChangeLog(compactChangeLog(text));
+  assert.deepEqual(kept.map((l) => [l.id, l.action, l.rationale ?? l.verdict ?? null]), [["1", "accept", "again"], ["1", "outcome", "better"], ["2", "adopt", null]]);
+  assert.match(compactChangeLog(text), /\{hand note\n$/, "an unparseable line is a person's and stays");
+});
+
+test("an append past 4 MB compacts the log instead of failing every accept", async () => {
+  const change = { op: "setConfig", field: "maxIterations", before: 3, after: 2 };
+  const pad = "x".repeat(1900);
+  // One id decided thousands of times: superseded lines are what fills a long-lived log.
+  const big = Array.from({ length: 2200 }, (_, k) => JSON.stringify({ ...line("same", k % 2 ? "revert" : "accept"), change, rationale: pad })).join("\n") + "\n";
+  assert.ok(big.length > 4_000_000);
+  const fs = memFs({ [CHANGES_FILE]: big });
+  await appendChangeLines(fs, [{ ...line("new", "accept", { action: "accept", id: "new" }), change }]);
+  const after = fs.map.get(CHANGES_FILE);
+  assert.ok(after.length < 100_000, "superseded lines were dropped");
+  assert.deepEqual(parseChangeLog(after).map((l) => [l.id, l.action]), [["same", "revert"], ["new", "accept"]]);
 });
