@@ -39,11 +39,11 @@ export function applyTemplate(t: LoopTemplate, detected: string | null, keepUnde
 
 /** The project's Factory loop, a default loop. Without a detected test command Verify keeps an empty command, so the
  *  loop exists everywhere and a run names the missing command (`factoryVerifyProblem`) instead of skipping the tests. */
-export function factoryLoop(testCommand: string | null, defaults?: LoopDefaults): LoopDefinition {
+export function factoryLoop(testCommand: string | null, defaults?: LoopDefaults, setup?: string | null): LoopDefinition {
   return {
     id: crypto.randomUUID(), name: FACTORY_TEMPLATE.name, isPrimary: false, goal: null, acceptanceCriteria: null, scopeGlobs: [], inputPath: "",
     defaultKey: FACTORY_DEFAULT_KEY, runsOnSchedule: false,
-    config: applyLoopDefaults(withSetupCommand(applyTemplate(FACTORY_TEMPLATE, testCommand, true), testCommand), defaults),
+    config: applyLoopDefaults(withSetupCommand(applyTemplate(FACTORY_TEMPLATE, testCommand, true), testCommand, setup), defaults),
   };
 }
 
@@ -130,14 +130,14 @@ export function deleteCustomTemplate(id: string, storage: Storage | undefined = 
 /** Initial loops for a project that has no `system/loop.json`: the Mac's six starter loops, with fresh stage ids and
  *  the project's detected test command. A test-command stage is dropped when this project has none; skills remain
  *  editable but still need the core agent/skills to run. */
-export function initialProjectStore(testCommand: string | null, defaults?: LoopDefaults) {
+export function initialProjectStore(testCommand: string | null, defaults?: LoopDefaults, setup?: string | null) {
   const loops: LoopDefinition[] = DEFAULT_LOOP_SPECS.map((spec) => {
     const loop = starterLoop(spec, testCommand);
     loop.config = applyLoopDefaults(loop.config, defaults);
     // A worktree starts without dependencies: loops that run the tests get the Factory's install step first.
-    return withSetupStage(loop, testCommand);
+    return withSetupStage(loop, testCommand, setup);
   });
-  loops.push(factoryLoop(testCommand, defaults));
+  loops.push(factoryLoop(testCommand, defaults, setup));
   const first = loops.find((l) => l.defaultKey === "regression") ?? loops[0];
   if (first && !loops.some((l) => l.isPrimary)) first.isPrimary = true;
   return { schemaVersion: 2 as const, loops };
@@ -199,7 +199,9 @@ export function repairDefaultLoop(loop: LoopDefinition, testCommand: string | nu
   // A starter loop now keeps those stages disabled instead of removing them; once a command exists they are enabled.
   const byKey = new Map(spec.config.stages.map((s) => [s.defaultKey, s]));
   const toEnable = new Set(testCommand ? loop.config.stages.filter((s) => s.disabledByDetection && s.defaultKey && needsTest(byKey.get(s.defaultKey) ?? { defaultKey: null } as never)).map((s) => s.defaultKey) : []);
-  if (missing.length === 0 && toEnable.size === 0) return null;
+  // Refactoring's isolation switch applies even when no stage is missing.
+  const isolate = isRefactor && !loop.config.alwaysUseWorktree;
+  if (missing.length === 0 && toEnable.size === 0) return isolate ? { ...loop, config: { ...loop.config, alwaysUseWorktree: true } } : null;
   // Other loops still need a test command; Refactoring can restore its disabled tail immediately.
   if (!testCommand && !isRefactor) return null;
   const order = spec.config.stages.map((s) => s.defaultKey);
@@ -239,7 +241,7 @@ export function applyLoopDefaults(config: LoopEngineConfig, defaults: LoopDefaul
 
 /** The Mac re-ensures its default loops on every load: a starter loop whose defaultKey is missing from the file is
  *  added back, and nothing that exists is changed. Returns the names added so the caller can ask for a save. */
-export function ensureDefaultLoops(store: LoopProjectStore, testCommand: string | null, defaults?: LoopDefaults): { store: LoopProjectStore; added: string[]; upgraded: string[] } {
+export function ensureDefaultLoops(store: LoopProjectStore, testCommand: string | null, defaults?: LoopDefaults, setup?: string | null): { store: LoopProjectStore; added: string[]; upgraded: string[] } {
   const have = new Set(store.loops.map((l) => l.defaultKey).filter((k): k is string => k !== null));
   const added: string[] = [];
   const loops = [...store.loops];
@@ -253,7 +255,7 @@ export function ensureDefaultLoops(store: LoopProjectStore, testCommand: string 
     added.push(spec.name);
   }
   if (!have.has(FACTORY_DEFAULT_KEY)) {
-    loops.push(factoryLoop(testCommand, defaults));
+    loops.push(factoryLoop(testCommand, defaults, setup));
     added.push(FACTORY_TEMPLATE.name);
   }
   // An unedited built-in stage that is behind the registry takes the registry prompt; an edited one is left alone.
@@ -261,7 +263,7 @@ export function ensureDefaultLoops(store: LoopProjectStore, testCommand: string 
   const current = loops.map((loop) => {
     const repaired = repairDefaultLoop(loop, testCommand);
     if (repaired) { upgraded.push(loop.name); loop = repaired; }
-    const withSetup = withSetupStage(loop, testCommand);
+    const withSetup = withSetupStage(loop, testCommand, setup);
     if (withSetup !== loop) { if (!upgraded.includes(loop.name)) upgraded.push(loop.name); loop = withSetup; }
     let changed = false;
     const stages = loop.config.stages.map((s) => {

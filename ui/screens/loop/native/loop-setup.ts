@@ -13,6 +13,9 @@ export const isSetupStage = (s: Pick<LoopStage, "id">): boolean => s.id.startsWi
 /** Where each install step puts its result and which file pins its inputs. */
 const INSTALLS: Record<string, { dir: string; lockfile: string }> = {
   "npm ci": { dir: "node_modules", lockfile: "package-lock.json" },
+  "npm install --no-audit --no-fund": { dir: "node_modules", lockfile: "package-lock.json" },
+  "pnpm install --frozen-lockfile": { dir: "node_modules", lockfile: "pnpm-lock.yaml" },
+  "yarn install --frozen-lockfile": { dir: "node_modules", lockfile: "yarn.lock" },
   "swift build": { dir: ".build", lockfile: "Package.resolved" },
 };
 
@@ -21,9 +24,10 @@ const INSTALLS: Record<string, { dir: string; lockfile: string }> = {
  * implies an install step. A loop that already has the step, the Factory (own Set up stage) and a loop that works in
  * the main tree (an install there would change the user's folder) come back unchanged.
  */
-export function withSetupStage(loop: LoopDefinition, testCommand: string | null): LoopDefinition {
-  const command = setupCommandFor(testCommand);
-  if (!command || isFactoryLoop(loop) || !loopRunsInWorktree(loop, false)) return loop;
+export function withSetupStage(loop: LoopDefinition, testCommand: string | null, detected?: string | null): LoopDefinition {
+  const command = setupCommandFor(testCommand, detected);
+  // Only built-in loops get the step; a custom loop is the user's own list of steps.
+  if (!command || !loop.defaultKey || isFactoryLoop(loop) || !loopRunsInWorktree(loop, false)) return loop;
   const stages = [...loop.config.stages].sort((a, b) => a.order - b.order);
   if (stages.some(isSetupStage) || stages.some((s) => s.kind === "shellCommand" && s.command === command)) return loop;
   if (!stages.some((s) => s.enabled && s.kind === "shellCommand" && s.command === testCommand)) return loop;

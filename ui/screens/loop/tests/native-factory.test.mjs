@@ -142,7 +142,8 @@ test("applying the factory template keeps runOnce, resolves Verify, keeps custom
   assert.equal(npm.stages[4].command, "npm test");
   assert.equal(npm.stages[3].command, "<detected-structure-command>", "Verify detection never fills Structure verify");
   assert.deepEqual(npm.stages.filter((x) => x.id.startsWith("custom/")).map((x) => x.name), ["Structure verify", "Test gaps", "Doc review"], "a custom step keeps its custom/ id");
-  assert.equal(npm.stages[0].command, "npm ci");
+  assert.equal(npm.stages[0].command, "npm install --no-audit --no-fund");
+  assert.equal(f.setupCommandFor("npm test", "pnpm install --frozen-lockfile"), "pnpm install --frozen-lockfile");
   assert.equal(npm.stages[0].enabled, true);
   const py = f.withSetupCommand(applyTemplate(f.FACTORY_TEMPLATE, "pytest"), "pytest");
   assert.equal(py.stages[0].command, "");
@@ -553,4 +554,18 @@ test("agentRunBody: only plan-writing skills carry role plan", () => {
   for (const skillId of [f.FACTORY_IMPLEMENT_SKILL, f.FACTORY_INTAKE_SKILL, f.FACTORY_REVIEW_SKILL, "skills/step-review", "skills/refactor-apply"]) {
     assert.equal("role" in f.agentRunBody({ ...base, stage: { kind: "skill", skillId } }), false, skillId);
   }
+});
+
+test("factoryVerifyProblem also refuses an enabled shell stage still holding a placeholder", () => {
+  const stages = [{ id: "x", name: "Structure verify", kind: "shellCommand", command: "<detected-structure-command>", enabled: true }];
+  assert.match(f.factoryVerifyProblem({ stages }) ?? "", /Structure verify/);
+  assert.equal(f.factoryVerifyProblem({ stages: [{ ...stages[0], enabled: false }] }), null);
+});
+
+test("an agent call carries the run's remaining budget only when the loop has a cost ceiling", async () => {
+  const { agentRunBody } = await import("../native/factory.ts");
+  const base = { message: "m", repoRoot: "/r", timeoutMs: 1000, projectRoot: "/p", llmDocExists: false };
+  const stage = { kind: "skill", skillId: "skills/refactor-apply", outputPath: null };
+  assert.equal(agentRunBody({ ...base, stage }).remainingRunUsd, undefined, "no ceiling, no cap");
+  assert.equal(agentRunBody({ ...base, stage: { ...stage, budgetLeftUsd: 1.5 } }).remainingRunUsd, 1.5);
 });

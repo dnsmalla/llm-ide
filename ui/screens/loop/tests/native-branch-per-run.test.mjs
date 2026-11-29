@@ -183,7 +183,7 @@ test("a worktree run never works in the main tree: every stage and file read goe
 });
 
 test("the Set up stage reuses the Factory's install step and goes in only for a loop that tests in a worktree", () => {
-  const store = initialProjectStore("npm test");
+  const store = initialProjectStore("npm test", undefined, "npm ci");
   const test = store.loops.find((l) => l.defaultKey === "test");
   const first = [...test.config.stages].sort((a, b) => a.order - b.order)[0];
   assert.deepEqual([first.name, first.command, first.kind, first.runOnce, isSetupStage(first)], ["Set up", "npm ci", "shellCommand", true, true]);

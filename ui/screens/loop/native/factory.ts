@@ -107,6 +107,10 @@ export function withDetectedStructure(loop: LoopDefinition, detected: string | n
 export function factoryVerifyProblem(config: Pick<LoopEngineConfig, "stages">): string | null {
   // The template placeholder left in place (no test command was detected) is as good as empty: bash would run it literally.
   const empty = config.stages.find((s) => s.enabled && factoryRole(s) === "verify" && (!s.command?.trim() || s.command.trim() === DETECTED_TEST));
+  if (!empty) {
+    const left = config.stages.find((s) => s.enabled && s.kind === "shellCommand" && (s.command?.trim() === DETECTED_TEST || s.command?.trim() === DETECTED_STRUCTURE));
+    if (left) return `The Factory's “${left.name}” stage still has a placeholder command. Open Loop → Factory → ${left.name}, enter the command to run, and save.`;
+  }
   return empty ? `The Factory's “${empty.name}” stage has no test command. Open Loop → Factory → ${empty.name}, enter the command that runs this repository's tests, and save.` : null;
 }
 
@@ -160,6 +164,8 @@ export interface AgentRunBody {
   denyWrite?: ".factory";
   extraRoots?: string[];
   role?: "plan";
+  /** What the run may still spend (its cost ceiling minus spend so far); the core caps the call's SDK budget at it. */
+  remainingRunUsd?: number;
 }
 
 /**
@@ -170,7 +176,7 @@ export interface AgentRunBody {
  */
 export function agentRunBody(a: {
   message: string;
-  stage: Pick<LoopStage, "kind" | "skillId" | "outputPath"> & { id?: string | null };
+  stage: Pick<LoopStage, "kind" | "skillId" | "outputPath"> & { id?: string | null; budgetLeftUsd?: number };
   repoRoot: string;
   timeoutMs: number;
   projectRoot: string;
@@ -190,6 +196,8 @@ export function agentRunBody(a: {
     ...(implement ? { denyWrite: ".factory" as const } : {}),
     ...(a.stage.kind === "skill" && isPlanSkill(a.stage.skillId) ? { role: "plan" as const } : {}),
     ...(wantsDocs ? { extraRoots: [`${project}/llm-doc`] } : {}),
+    // Set by runNativeLoop when the loop has a cost ceiling, so one call cannot spend past it.
+    ...(typeof a.stage.budgetLeftUsd === "number" && a.stage.budgetLeftUsd > 0 ? { remainingRunUsd: a.stage.budgetLeftUsd } : {}),
   };
 }
 
@@ -242,16 +250,17 @@ export function needsDecisionSummary(outcome: Pick<LoopRunOutcome, "passed" | "f
   return verdict && verdict.path === READINESS_PATH ? NEEDS_DECISION_SUMMARY : null;
 }
 
-const SETUP_FOR_TEST = new Map<string, string>([["npm test", "npm ci"], ["swift test", "swift build"]]);
+// Without a detected `setup` (the lockfile-matched install), npm test falls back to the install that works with any lockfile state.
+const SETUP_FOR_TEST = new Map<string, string>([["npm test", "npm install --no-audit --no-fund"], ["swift test", "swift build"]]);
 
-/** The install step the Factory runs for a detected test command (null when none applies). Every worktree run reuses it. */
-export function setupCommandFor(testCommand: string | null): string | null {
-  return testCommand ? SETUP_FOR_TEST.get(testCommand) ?? null : null;
+/** The install step the Factory runs for a detected test command (null when none applies). `setup` is the detected one. */
+export function setupCommandFor(testCommand: string | null, setup?: string | null): string | null {
+  return testCommand ? (testCommand === "npm test" && setup) || SETUP_FOR_TEST.get(testCommand) || null : null;
 }
 
 /** Fills and enables the Set up stage when the detected test command implies an install step. */
-export function withSetupCommand(config: LoopEngineConfig, testCommand: string | null): LoopEngineConfig {
-  const setup = setupCommandFor(testCommand);
+export function withSetupCommand(config: LoopEngineConfig, testCommand: string | null, detectedSetup?: string | null): LoopEngineConfig {
+  const setup = setupCommandFor(testCommand, detectedSetup);
   if (!setup) return config;
   return {
     ...config,

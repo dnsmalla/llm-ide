@@ -12,9 +12,9 @@ export interface EnsuredDefaults {
   error: string | null;
 }
 
-export async function persistEnsuredDefaults(fs: LoopFs, load: LoopLoad, testCommand: string | null, defaults?: LoopDefaults): Promise<EnsuredDefaults> {
+export async function persistEnsuredDefaults(fs: LoopFs, load: LoopLoad, testCommand: string | null, defaults?: LoopDefaults, setup?: string | null): Promise<EnsuredDefaults> {
   if (load.kind !== "ok") return { load, added: [], saved: false, error: null };
-  const ensured = ensureDefaultLoops(load.store, testCommand, defaults);
+  const ensured = ensureDefaultLoops(load.store, testCommand, defaults, setup);
   if (ensured.added.length === 0 && ensured.upgraded.length === 0) return { load, added: [], saved: false, error: null };
   try {
     const r = await saveLoops(fs, ensured.store, load.hash);

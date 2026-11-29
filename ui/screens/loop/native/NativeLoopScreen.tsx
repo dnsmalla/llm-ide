@@ -145,6 +145,8 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
   const [inputDraft, setInputDraft] = useState<{ loopId: string; text: string; error: string | null } | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [testCommand, setTestCommand] = useState<string | null>(null);
+  // The install command that matches the project's lockfile, found with the test command.
+  const [setupCommand, setSetupCommand] = useState<string | null>(null);
   const [envReason, setEnvReason] = useState("Checking the project environment…");
   const [checkingEnv, setCheckingEnv] = useState(false);
   const [envVersions, setEnvVersions] = useState<{ python: string | null; node: string | null; git: string | null } | null>(null);
@@ -260,9 +262,9 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
       let saveError: string | null = null;
       if (r.kind === "ok") {
         if (r.lessonsProblem) setNotice(r.lessonsProblem);
-        const env = await detectProjectTestCommand(fs).catch(() => ({ command: null, reason: "", prefix: "" }));
+        const env = await detectProjectTestCommand(fs).catch(() => ({ command: null, reason: "", prefix: "", setup: undefined }));
         if (!live) return;
-        const persisted = await persistEnsuredDefaults(fs, r, env.command, defaults);
+        const persisted = await persistEnsuredDefaults(fs, r, env.command, defaults, env.setup ?? null);
         if (!live) return;
         next = persisted.load;
         if (next.kind === "ok" && env.command) {
@@ -430,6 +432,7 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
     try {
       const r = await detectTestCommand(fs);
       setTestCommand(r.command);
+      setSetupCommand(r.setup ?? null);
       setEnvReason(r.reason);
     } finally { setCheckingEnv(false); }
   };
@@ -516,7 +519,7 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
         setNotice(factoryVerifyProblem(existing.config) ?? "This project already has its Factory loop.");
         return;
       }
-      const added = factoryLoop(testCommand, loopDefaults);
+      const added = factoryLoop(testCommand, loopDefaults, setupCommand);
       mutateStore((s) => { s.loops.push(added); });
       setSelectedLoopId(added.id);
       setSelectedStageId(null);
@@ -976,7 +979,7 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
       setSaving(true);
       try {
         const env = await detectTestCommand(fs);
-        const store = initialProjectStore(env.command, loopDefaults);
+        const store = initialProjectStore(env.command, loopDefaults, env.setup ?? null);
         const r = await saveLoops(fs, store, null);
         setLoad({ kind: "ok", store, hash: r.hash });
         setSelectedLoopId(store.loops[0].id);
@@ -1132,7 +1135,7 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
             <label className="loop-field"><span>Extra protected globs (comma separated)</span><input value={loop.config.extraProtectedGlobs.join(", ")} onChange={(e) => patchLoop((l) => { l.config.extraProtectedGlobs = e.target.value.split(",").map((x) => x.trim()).filter(Boolean); })} /></label>
             <label className="loop-check"><input type="checkbox" checked={loop.config.writeSummaryNote} onChange={(e) => patchLoop((l) => { l.config.writeSummaryNote = e.target.checked; })} /> Write a run-summary note into the Library</label>
             <button type="button" className="loop-btn" onClick={() => { void revokeApprovals().then(() => { setApprovalState(null); if (loop) void refreshApproval(loop.id); setNotice("Revoked every host Loop command approval."); }).catch((e: unknown) => setNotice(e instanceof Error ? e.message : "The approvals could not be revoked.")); }}>Revoke command approvals</button>
-            <label className="loop-check"><input type="checkbox" disabled={isCheckOnlyLoop(loop)} checked={opensMergeRequest(loop)} title={isCheckOnlyLoop(loop) ? CHECK_ONLY_REASON : undefined} onChange={(e) => patchLoop((l) => { l.config.openMergeRequest = e.target.checked; })} /> Open a draft merge request automatically after a passed run</label>
+            <label className="loop-check"><input type="checkbox" disabled={isCheckOnlyLoop(loop) || !loopRunsInWorktree(loop, isFactoryLoop(loop))} checked={opensMergeRequest(loop)} title={isCheckOnlyLoop(loop) ? CHECK_ONLY_REASON : !loopRunsInWorktree(loop, isFactoryLoop(loop)) ? "This loop runs in your working tree, so it never opens a merge request." : undefined} onChange={(e) => patchLoop((l) => { l.config.openMergeRequest = e.target.checked; })} /> Open a draft merge request automatically after a passed run</label>
             {isCheckOnlyLoop(loop) ? <p className="loop-native-hint">{CHECK_ONLY_REASON}</p> : null}
             <label className="loop-check"><input type="checkbox" checked={loop.config.issueTrail === true} onChange={(e) => patchLoop((l) => { l.config.issueTrail = e.target.checked; })} /> Open an issue per run and comment each step on it</label>
             <label className="loop-check"><input type="checkbox" disabled checked={loop.config.useWorktreesForConcurrentRuns} onChange={() => undefined} /> Isolated worktree for concurrent runs (not ported)</label>
@@ -1156,8 +1159,8 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
         <section className="loop-card">
           <h2>Schedule</h2>
           <label className="loop-field"><span>Cron</span><input value={scheduleCron} placeholder="0 2 * * *" onChange={(e) => saveScheduleCron(e.target.value)} /></label>
-          <p className="loop-native-hint">{serverFiles ? "Schedules do not run in SSH server mode." : scheduleCron && validateCron(scheduleCron) ? `${describeCron(scheduleCron)}. Fires in the background while the app is open, with or without this page.` : "No valid schedule. The schedule runs in the background while the app is open."}</p>
-          <p className="loop-native-hint">Loops marked “Run on schedule” are queued when the cron fires.</p>
+          <p className="loop-native-hint">{serverFiles ? "Schedules do not run in SSH server mode." : scheduleCron && validateCron(scheduleCron) ? `${describeCron(scheduleCron)}. Fires in the background while the app is open and this project is the open one, with or without this page.` : "No valid schedule. The schedule runs in the background while the app is open."}</p>
+          <p className="loop-native-hint">Loops marked “Run on schedule” start when the cron fires; if a run of this project is active, the whole pass is skipped.</p>
           <button type="button" className="loop-btn" onClick={runScheduledNow}>Run scheduled loops now</button>
         </section>
 

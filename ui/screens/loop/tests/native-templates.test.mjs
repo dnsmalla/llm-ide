@@ -156,3 +156,23 @@ test("pytest runs through the interpreter: python3 on macOS and Linux, python on
   assert.equal(pytestCommand("Linux x86_64"), "python3 -m pytest");
   assert.equal(pytestCommand("Win32"), "python -m pytest");
 });
+
+test("detection picks the install from the lockfile and ignores the npm init placeholder test script", async () => {
+  const mk = (pkg, files) => ({ async read(path) { if (path === "package.json") return { status: "ok", text: pkg }; if (files.includes(path)) return { status: "ok", text: "" }; throw Object.assign(new Error("missing"), { code: "missing" }); } });
+  const pkg = '{"scripts":{"test":"vitest"}}';
+  assert.equal((await e.detectTestCommand(mk(pkg, ["package-lock.json"]))).setup, "npm ci");
+  assert.equal((await e.detectTestCommand(mk(pkg, ["pnpm-lock.yaml"]))).setup, "pnpm install --frozen-lockfile");
+  assert.equal((await e.detectTestCommand(mk(pkg, ["yarn.lock"]))).setup, "yarn install --frozen-lockfile");
+  assert.equal((await e.detectTestCommand(mk(pkg, []))).setup, "npm install --no-audit --no-fund");
+  const placeholder = '{"scripts":{"test":"echo \\"Error: no test specified\\" && exit 1"}}';
+  assert.equal((await e.detectTestCommand(mk(placeholder, []))).command, null);
+});
+
+test("only built-in loops get the Set up step; a custom loop is left alone", () => {
+  const store = t.initialProjectStore("npm test", undefined, "pnpm install --frozen-lockfile");
+  const builtin = store.loops.find((l) => l.defaultKey === "test");
+  assert.equal(builtin.config.stages.some((s) => s.command === "pnpm install --frozen-lockfile"), true);
+  const custom = { ...builtin, defaultKey: null, config: { ...builtin.config, stages: builtin.config.stages.filter((s) => s.command !== "pnpm install --frozen-lockfile") } };
+  const again = t.ensureDefaultLoops({ ...store, loops: [...store.loops.filter((l) => l.defaultKey !== "test"), custom] }, "npm test", undefined, "pnpm install --frozen-lockfile");
+  assert.equal(again.store.loops.find((l) => l.id === custom.id).config.stages.length, custom.config.stages.length);
+});

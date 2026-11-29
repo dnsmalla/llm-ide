@@ -5,7 +5,7 @@ import { loopBranchSlug } from "../native/worktree-run.ts";
 import { configWithSetup } from "../native/loop-setup.ts";
 import { factoryLoop, initialProjectStore } from "../native/templates.ts";
 
-const store = initialProjectStore("npm test");
+const store = initialProjectStore("npm test", undefined, "npm ci");
 const plain = store.loops.find((l) => l.defaultKey === "refactor");
 const factory = factoryLoop("npm test");
 const ROOT = "/p";
@@ -69,7 +69,8 @@ test("a missing input folder refuses before any worktree call and releases the g
   assert.deepEqual(r, { ok: false, notice: "The input path “tools” does not exist in this repository, so the run did not start." });
   assert.deepEqual(hostCalls(calls), []);
   assert.equal(state.starting, false);
-  assert.deepEqual(calls.slice(-3), ["closePicker", "folder:tools", "end"]);
+  assert.deepEqual(calls.slice(0, 1), ["folder:tools"], "checked before the approval dialog");
+  assert.ok(!calls.includes("approveLoop"));
 });
 
 test("the input folder is resolved against the picked work item's repo, else the work root", async () => {
@@ -277,4 +278,13 @@ test("a loop without a worktree takes no host call and keeps the guard", async (
   assert.equal(r.info, null);
   assert.deepEqual(hostCalls(calls), []);
   assert.deepEqual(r.logLines, [`▶ ${plain.name}`, ""]);
+});
+
+test("a Test loop with no enabled shell step is refused before approval", async () => {
+  const { deps, calls } = make();
+  const target = { ...plain, defaultKey: "test", config: { ...plain.config, stages: plain.config.stages.map((s) => ({ ...s, kind: "skill" })) } };
+  const r = await prepareLoopRun(deps, input({ target }));
+  assert.equal(r.ok, false);
+  assert.match(r.notice, /has no test command/);
+  assert.ok(!calls.includes("approveLoop"));
 });

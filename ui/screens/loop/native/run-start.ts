@@ -159,6 +159,15 @@ export async function prepareLoopRun(d: StartDeps, i: StartInput): Promise<Start
   if (!i.target.config.stages.some((s) => s.enabled)) {
     return refuse(d, `“${i.target.name}” has no enabled steps. Add or turn on a step on the Loop page, then run it.`, false);
   }
+  if (i.target.defaultKey === "test" && !i.target.config.stages.some((s) => s.enabled && s.kind === "shellCommand")) {
+    return refuse(d, `“${i.target.name}” has no test command, so the tests it writes would never run. Add a test script (package.json, Makefile test target, Python config) or a test step, then run it.`, false);
+  }
+  // A missing input folder would leave the stages with nothing to work on; no side effects, so it refuses before approval.
+  if (i.target.inputPath) {
+    const repoRel = i.start ? i.start.repoRel : i.workRelative;
+    const folder = repoRel ? `${repoRel}/${i.target.inputPath}` : i.target.inputPath;
+    if (!(await d.folderExists(folder))) return refuse(d, `The input path “${i.target.inputPath}” does not exist in this repository, so the run did not start.`, false);
+  }
   const approval = await approve(d, i);
   if ("notice" in approval) return refuse(d, approval.notice, false);
   // The approval dialog is modal and can outlive the screen: a leave while it was open must not start the loop.
@@ -176,16 +185,10 @@ export async function prepareLoopRun(d: StartDeps, i: StartInput): Promise<Start
 }
 
 async function startGuarded(d: StartDeps, i: StartInput, approvalToken: string | null): Promise<StartResult> {
-  const { target, start } = i;
+  const { target } = i;
   const isFactory = isFactoryLoop(target);
   // Any run start (Run, queue, schedule, picker) closes the picker so a stale card cannot linger over it.
   d.closePicker();
-  // A missing input folder would leave the stages with nothing to work on, so refuse before any worktree exists.
-  if (target.inputPath) {
-    const repoRel = start ? start.repoRel : i.workRelative;
-    const folder = repoRel ? `${repoRel}/${target.inputPath}` : target.inputPath;
-    if (!(await d.folderExists(folder))) return refuse(d, `The input path “${target.inputPath}” does not exist in this repository, so the run did not start.`);
-  }
   let info: RunInfo | null = null;
   let reusedWorktree = false;
   // The previous draft MR of a loop restarted after it merged: the core checks with the provider before it lets the first push replace that head.
