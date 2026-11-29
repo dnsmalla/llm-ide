@@ -26,6 +26,9 @@ test('GET /kb/tasks lists the catalog and never returns a prompt', async () => {
   const sources = tasks.find((t) => t.id === 'sources.update');
   assert.ok(sources);
   assert.equal(Object.hasOwn(sources.runner, 'prompt'), false);
+  // Loop-stage agent tasks have no runner in this route; listing them would only offer a refusal.
+  assert.equal(tasks.some((t) => t.id === 'loop.refactor_apply' || t.id === 'factory.intake'), false);
+  assert.ok(tasks.find((t) => t.id === 'review.code'));
 });
 
 test('POST /kb/tasks/:id/run refuses a caller without the host proof before reading the body', async () => {

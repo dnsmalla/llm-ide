@@ -121,7 +121,11 @@ export async function handleTaskRoutes(req, res, ctx) {
   if (!path.startsWith('/kb/tasks')) return false;
 
   if (req.method === 'GET' && path === '/kb/tasks') {
-    const tasks = TASKS.filter(taskEnabled).filter((t) => t.availability.status === 'available' || t.availability.status === 'unported').map(publicTask);
+    const tasks = TASKS.filter(taskEnabled)
+      .filter((t) => t.availability.status === 'available' || t.availability.status === 'unported')
+      // A Loop-stage agent task (no busKind) runs only inside a Loop; this route could only refuse it.
+      .filter((t) => t.runner?.kind !== 'agent' || Object.hasOwn(AGENT_PORTS, t.runner.busKind ?? ''))
+      .map(publicTask);
     sendJSON(res, 200, { tasks });
     return true;
   }

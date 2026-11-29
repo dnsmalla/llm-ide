@@ -20,6 +20,14 @@ test("Tasks the desktop cannot run are not runnable; the registry decides", () =
   assert.equal(m.desktopRunnable("regression"), true, "the alias resolves to the runnable registry task");
 });
 
+test("Loop-stage agent tasks are not Auto Tasks rows (the core task route cannot run them)", () => {
+  assert.equal(m.AUTO_TASK_ROWS.some((t) => t.id.startsWith("loop.") && t.id !== "loop.regression"), false);
+  assert.equal(m.AUTO_TASK_ROWS.some((t) => t.id.startsWith("factory.")), false);
+  for (const id of ["loop.regression", "review.code", "review.doc", "review.conflicts", "sources.update", "plan.status"]) {
+    assert.ok(m.AUTO_TASK_BY_ID[id], id);
+  }
+});
+
 test("a schedule never fires a Mac-only task, even when armed and enabled", () => {
   const armed = { enabled: true, scheduleActive: true };
   assert.equal(m.scheduledRunAllowed("sourcesToIssue", armed, true), false, "a tracker-writing task is manual only (D17)");

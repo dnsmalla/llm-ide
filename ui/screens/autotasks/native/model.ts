@@ -22,6 +22,8 @@ export const GROUPS: readonly AutoTaskGroup[] = ["Pipeline", "Review", "Automati
 /** The screen's rows are a view of the generated registry; nothing here is a second catalog. */
 function toAutoTask(t: TaskDef): AutoTaskDef | null {
   if (t.availability.status === "retired" || t.availability.status === "alias") return null;
+  // A Loop-stage agent task (no busKind) runs only inside a Loop; the core's task route cannot run it.
+  if (t.runner?.kind === "agent" && !t.runner.busKind) return null;
   return {
     id: t.id as AutoTaskId,
     label: t.label,
