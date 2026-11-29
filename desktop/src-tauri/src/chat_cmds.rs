@@ -556,6 +556,13 @@ mod tests {
         let allowed = 12 - limited;
         let spacing_allows = 1 + (started.elapsed().as_millis() / 1_500) as u32;
         assert!(allowed <= spacing_allows, "a loop over chat_list cannot wipe everything quickly: {allowed} of 12 got through in {:?}", started.elapsed());
+        // Speed-independent: right after a recorded delete, the next one is refused before it reaches the core.
+        while !svc.0.delete_limit.allow() { std::thread::sleep(Duration::from_millis(100)); }
+        let id = "AAAAAAAA-0000-4000-8000-999999999999";
+        let mut body = crate::chat_store::tests::session(id, 1);
+        body["ownerUserId"] = serde_json::json!("user-42");
+        std::fs::write(t.0.join("chats/user-42/sessions").join(format!("{id}.json")), serde_json::to_vec(&body).unwrap()).unwrap();
+        assert!(svc.delete_confirmed(id, &yes, Some(&url), "tok").is_err_and(|e| e.code == "rate_limited"), "deletes go through the limiter");
     }
 
     #[test]
