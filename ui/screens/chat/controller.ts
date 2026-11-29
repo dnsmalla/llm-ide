@@ -97,7 +97,11 @@ interface Runtime {
   partialPersisted: boolean;
   /** dispose() stopped reading this running turn; the next re-attach replays it from its first event. */
   detached: boolean;
+  /** Skills and attachments of the newest sent messages, by user-message id, so Resend sends them again (memory only). */
+  extras: Map<string, Pick<SendOptions, "skills" | "attachments">>;
 }
+
+const EXTRAS_KEPT = 20;
 
 /** Micro-batching of stream events. */
 export const BATCH_MS = 12;
@@ -135,7 +139,7 @@ export class ChatController {
     let r = this.runtimes.get(id);
     if (r) { if (this.runtimes.size > 1) { this.runtimes.delete(id); this.runtimes.set(id, r); } } // most recently used last
     else {
-      r = { state: initialState(id), view: { draft: "", scrollTop: null, stickToBottom: true, draftRev: 0 }, ac: null, lastSend: null, queued: [], loaded: false, userAborted: false, seq: 0, gap: false, reattached: false, attachedTurn: null, fullHistoryNext: false, partialPersisted: false, detached: false };
+      r = { state: initialState(id), view: { draft: "", scrollTop: null, stickToBottom: true, draftRev: 0 }, ac: null, lastSend: null, queued: [], loaded: false, userAborted: false, seq: 0, gap: false, reattached: false, attachedTurn: null, fullHistoryNext: false, partialPersisted: false, detached: false, extras: new Map() };
       this.runtimes.set(id, r);
       this.evictIdle(id);
     }
@@ -326,7 +330,12 @@ export class ChatController {
     const wasBusy = r.state.phase === "streaming" || r.state.phase === "aborting";
     const workspaceRoot = this.deps.workspaceRoot();
     const before = r.state.queue.length;
-    this.dispatch(id, { type: "send", id: (this.deps.newId ?? defaultId)(), text: trimmed, replaceFailed: isRetry, workspaceRoot });
+    const sendId = (this.deps.newId ?? defaultId)();
+    this.dispatch(id, { type: "send", id: sendId, text: trimmed, replaceFailed: isRetry, workspaceRoot });
+    if (opts.skills !== undefined || opts.attachments?.length) {
+      r.extras.set(`${sendId}-u`, { skills: opts.skills, attachments: opts.attachments });
+      while (r.extras.size > EXTRAS_KEPT) r.extras.delete(r.extras.keys().next().value as string);
+    }
     if (wasBusy) {
       // Snapshot everything now: the entry is sent later with ITS OWN options and project, never the next message's.
       if (r.state.queue.length > before) r.queued.push({ text: trimmed, opts: { ...opts }, workspaceRoot });
@@ -334,6 +343,11 @@ export class ChatController {
       return;
     }
     void this.runTurn(id, trimmed, opts, workspaceRoot, !isRetry);
+  }
+
+  /** The skills and attachments a message was sent with, when this window sent it recently; else null. */
+  sentExtras(id: string, messageId: string): Pick<SendOptions, "skills" | "attachments"> | null {
+    return this.rt(id).extras.get(messageId) ?? null;
   }
 
   /** Retries the last message of a failed turn (fresh SDK session when the error asks for it). */

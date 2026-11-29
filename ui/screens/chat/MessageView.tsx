@@ -28,7 +28,7 @@ export interface MessageHost {
   /** Put one of your messages back into the composer to change and send it. */
   onEdit?: (text: string) => void;
   /** Send one of your messages again as a new turn. */
-  onResend?: (text: string) => void;
+  onResend?: (text: string, messageId: string) => void;
 }
 
 const PATH_KEYS = ["file_path", "path", "filePath", "notebook_path"] as const;
@@ -286,7 +286,7 @@ export const MessageView = memo(function MessageView({ m, host, collapsed, colla
           <header className="chat-msg-head">
             <span className="chat-actions" role="group" aria-label="Message actions">
               {host.onEdit ? <button type="button" className="chat-copy" onClick={() => host.onEdit!(m.text)} aria-label="Edit your message">Edit</button> : null}
-              {host.onResend ? <button type="button" className="chat-copy" onClick={() => host.onResend!(m.text)} aria-label="Send your message again">Resend</button> : null}
+              {host.onResend ? <button type="button" className="chat-copy" onClick={() => host.onResend!(m.text, m.id)} aria-label="Send your message again">Resend</button> : null}
               {host.onCopy ? <button type="button" className="chat-copy" onClick={() => host.onCopy!(m.text)} aria-label="Copy your message">Copy</button> : null}
             </span>
             <span className="chat-role">You</span>

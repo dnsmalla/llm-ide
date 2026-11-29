@@ -56,6 +56,7 @@ test("summarized thinking is kept on the reply (capped) and shown as a folded bl
   let big = c.reduce(c.reduce(c.initialState("s"), { type: "send", id: "u1", text: "hi" }), { type: "events", events: [{ type: "thinking", text: "x".repeat(c.THINKING_CAP + 50) }], malformed: 0 });
   big = c.reduce(big, { type: "events", events: [{ type: "thinking", text: "more" }], malformed: 0 });
   assert.equal(big.messages[big.messages.length - 1].thinking.length, c.THINKING_CAP);
+  assert.ok(big.messages[big.messages.length - 1].thinking.endsWith("more"), "the live tail keeps moving past the cap");
 
   const live = html(h(c.MessageView, { m: asst({ status: "streaming", thinking: "Weighing two fixes" }), host: {} }));
   assert.match(live, /class="chat-thinking" data-live="true"/);
@@ -101,4 +102,18 @@ test("without a registered highlighter a code block stays plain text", () => {
   const out = html(h(c.Markdown, { text: "```ts\nconst a = 1;\n```" }));
   assert.match(out, /<code>const a = 1;<\/code>/);
   assert.doesNotMatch(out, /chat-tk-/);
+});
+
+test("Resend gets a recent message's own attachments and skills back from the controller", async () => {
+  const { fakeCore, hangingStream, sse } = await import("./helpers.mjs");
+  const store = new c.MemoryChatStore();
+  store.seed("a", "A");
+  let n = 0;
+  const ctl = new c.ChatController({ core: fakeCore({ streams: [hangingStream(sse())], json: { "POST /agent/v2/cancel": { cancelled: true } } }), store, workspaceRoot: () => "/proj", newId: () => `t${++n}` });
+  const attachments = [{ path: "notes.md", content: "the spec" }];
+  ctl.send("a", "read this", { mode: "auto", attachments, skills: ["s1"] });
+  const user = ctl.getState("a").messages.find((m) => m.role === "user");
+  assert.deepEqual(ctl.sentExtras("a", user.id), { skills: ["s1"], attachments });
+  assert.equal(ctl.sentExtras("a", "unknown-u"), null, "a message from history has none");
+  ctl.abort("a");
 });
