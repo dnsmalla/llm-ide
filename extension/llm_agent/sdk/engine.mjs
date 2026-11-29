@@ -868,6 +868,7 @@ export function buildEngineOptions(
     requested: effort, mode: resolvedMode, message,
     modelLevels: effortLevels(userId, typeof model === 'string' && model ? model : null),
   });
+  const fallback = fallbackModelOption(userId, typeof model === 'string' ? model : '');
   const queryOptions = {
     // Live token + tool-args deltas — the stream a chat UI needs.
     includePartialMessages: true,
@@ -913,7 +914,7 @@ export function buildEngineOptions(
     ...(compactWindow ? { settings: { autoCompactWindow: compactWindow } } : {}),
     // The SDK's own refusal fallback (A6), fed from the user's same-provider
     // model chain. Off by default: it can change which model answers.
-    ...(() => { const fb = fallbackModelOption(userId, typeof model === 'string' ? model : ''); return fb ? { fallbackModel: fb } : {}; })(),
+    ...(fallback ? { fallbackModel: fallback } : {}),
     // Explicit command sandbox (A11); absent under the default `inherit`.
     ...(sandboxOptionFromEnv(undefined, { denyWrite: workspaceRoot ? [selfImprovementDir(workspaceRoot)] : [] }) ? { sandbox: sandboxOptionFromEnv(undefined, { denyWrite: workspaceRoot ? [selfImprovementDir(workspaceRoot)] : [] }) } : {}),
     ...(typeof model === 'string' && model ? { model } : {}),
@@ -921,7 +922,9 @@ export function buildEngineOptions(
     ...(turnEffort ? { effort: turnEffort } : {}),
     // Show the thinking the model already does (adaptive is these models' default). `display` changes visibility
     // only: the same thinking is billed either way. Unknown models keep the SDK default. Dropped on a gateway turn.
+    // Not with a refusal fallback: the same option would go to the fallback model, which may not take it.
     ...(adaptiveThinking(userId, typeof model === 'string' && model ? model : null)
+      && !fallback
       ? { thinking: { type: 'adaptive', display: 'summarized' } } : {}),
   };
 
