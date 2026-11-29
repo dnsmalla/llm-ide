@@ -88,3 +88,20 @@ test("an append past 4 MB compacts the log instead of failing every accept", asy
   assert.ok(after.length < 100_000, "superseded lines were dropped");
   assert.deepEqual(parseChangeLog(after).map((l) => [l.id, l.action]), [["same", "revert"], ["new", "accept"]]);
 });
+
+test("a log of many distinct changes past 4 MB moves its oldest lines to an archive instead of failing", async () => {
+  const change = { op: "setConfig", field: "maxIterations", before: 3, after: 2 };
+  const pad = "x".repeat(1900);
+  // Thousands of different ids: compaction alone cannot shrink this.
+  const big = Array.from({ length: 2200 }, (_, k) => JSON.stringify({ ...line(`id${k}`, "accept", { id: `id${k}` }), change, rationale: pad })).join("\n") + "\n";
+  const fs = memFs({ [CHANGES_FILE]: big });
+  await appendChangeLines(fs, [{ ...line("new", "accept", { action: "accept", id: "new" }), change }]);
+  const live = fs.map.get(CHANGES_FILE);
+  assert.ok(live.length <= 3_000_000, "the live log is back under the cap");
+  assert.equal(parseChangeLog(live).at(-1).id, "new", "the new decision is in the live log");
+  const archives = [...fs.map.keys()].filter((k) => k.startsWith("system/self-improvement/changes-archive-"));
+  assert.equal(archives.length, 1);
+  const all = [...parseChangeLog(fs.map.get(archives[0])), ...parseChangeLog(live)].map((l) => l.id);
+  assert.equal(all.length, 2201, "every line is kept, in the archive or the live log");
+  assert.equal(all[0], "id0");
+});

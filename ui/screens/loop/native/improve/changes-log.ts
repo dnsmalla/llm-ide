@@ -81,7 +81,8 @@ export async function appendChangeLines(fs: LoopFs, lines: readonly ChangeLine[]
     let text = "";
     let hash: string | null = null;
     try {
-      const read = await fs.read(CHANGES_FILE, MAX_FILE);
+      // Read past the cap, so a log an older version let grow over it can still be compacted or archived here.
+      const read = await fs.read(CHANGES_FILE, MAX_FILE * 4);
       if (read.status !== "ok" || read.text === null || read.hash === null) throw new Error("system/self-improvement/changes.jsonl is not readable text; fix or remove it");
       text = read.text; hash = read.hash;
     } catch (e) {
@@ -89,7 +90,13 @@ export async function appendChangeLines(fs: LoopFs, lines: readonly ChangeLine[]
     }
     let next = text === "" || text.endsWith("\n") ? text + add : `${text}\n${add}`;
     if (next.length > MAX_FILE) next = compactChangeLog(next);
-    if (next.length > MAX_FILE) throw new Error("system/self-improvement/changes.jsonl is over 4 MB even after compaction; move old lines out of it");
+    if (next.length > MAX_FILE) {
+      // Still too big: the oldest lines move to a dated archive beside it (written first, so nothing is lost), and
+      // the live log keeps the newest three quarters of the cap.
+      const { kept, moved } = splitOldest(next, Math.floor(MAX_FILE * 0.75));
+      await writeArchive(fs, moved);
+      next = kept;
+    }
     try {
       await fs.write(CHANGES_FILE, next, { expected_hash: hash, encoding: "utf-8", bom: false });
       return;
@@ -100,6 +107,28 @@ export async function appendChangeLines(fs: LoopFs, lines: readonly ChangeLine[]
       }
       if ((codeOf(e) === "conflict" || codeOf(e) === "exists") && attempt < 2) continue;
       throw e;
+    }
+  }
+}
+
+/** `text` split at a line boundary: the newest lines that fit `room` characters stay, the older ones move. */
+export function splitOldest(text: string, room: number): { kept: string; moved: string } {
+  const lines = text.split("\n").filter((r) => r.trim() !== "");
+  let size = 0;
+  let at = lines.length;
+  while (at > 0 && size + lines[at - 1].length + 1 <= room) { at -= 1; size += lines[at].length + 1; }
+  const join = (l: string[]) => (l.length ? `${l.join("\n")}\n` : "");
+  return { kept: join(lines.slice(at)), moved: join(lines.slice(0, at)) };
+}
+
+/** A new `changes-archive-<time>.jsonl` beside the log (never over an existing one). */
+async function writeArchive(fs: LoopFs, text: string): Promise<void> {
+  if (!text) return;
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  for (let k = 0; ; k++) {
+    const path = `system/self-improvement/changes-archive-${stamp}${k ? `-${k}` : ""}.jsonl`;
+    try { await fs.write(path, text, { expected_hash: null, encoding: "utf-8", bom: false }); return; } catch (e) {
+      if (codeOf(e) !== "exists" && codeOf(e) !== "conflict" || k >= 5) throw e;
     }
   }
 }
