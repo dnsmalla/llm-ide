@@ -112,3 +112,21 @@ test("a verify step that cannot run is no attempt: the outcome is aborted, never
   assert.equal(body.verifyPassed, false);
   assert.equal(f.log.at(-1), `remove ${RUN}`, "the worktree is still removed");
 });
+
+test("finishProposal: apply then record; a failed record says the fix is in the checkout and a retry only records", async () => {
+  const { finishProposal, AppliedNotRecorded } = await import("../self-heal-run.ts");
+  const calls: string[] = [];
+  let failResolve = true;
+  const client: CoreClient = { async request(method, path, body) { calls.push(`${method} ${path} ${JSON.stringify(body)}`); if (path.endsWith("/resolve") && failResolve) throw new Error("core offline"); return { status: 200, body: { ok: true } }; } };
+  const f = fakes();
+  const applied: string[] = [];
+  f.sh.apply = async (runId) => { applied.push(runId); };
+  await assert.rejects(finishProposal(client, f.sh, "apply", RUN, "p".repeat(64)), (e: unknown) => e instanceof AppliedNotRecorded && /in your checkout/.test((e as Error).message));
+  assert.deepEqual(applied, [RUN]);
+  await assert.rejects(finishProposal(client, f.sh, "discard", RUN, null, true), /already in your checkout/, "Discard is refused once the patch is in");
+  failResolve = false;
+  await finishProposal(client, f.sh, "apply", RUN, null, true);
+  assert.deepEqual(applied, [RUN], "the retry does not apply twice");
+  assert.match(calls.at(-1)!, /resolve \{"result":"applied"\}/);
+  await assert.rejects(finishProposal(client, f.sh, "apply", RUN, null), /Review first/);
+});

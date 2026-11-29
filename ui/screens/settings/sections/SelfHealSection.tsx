@@ -8,7 +8,7 @@ import { ApiError, call } from "../core-api.ts";
 import type { SelfHealDiff } from "../host.ts";
 import { Button, ErrorText } from "../ui.tsx";
 import { SOURCE_TEXT, STATUS_TEXT, decodeIncidents, incidentSummary, isTestFile, proposalsOf, type IncidentView } from "../self-heal-model.ts";
-import { COST_TEXT, STEP_TEXT, resetSelfHealRun, runSelfHealFix, type RunStep } from "../self-heal-run.ts";
+import { AppliedNotRecorded, COST_TEXT, STEP_TEXT, finishProposal, resetSelfHealRun, runSelfHealFix, type RunStep } from "../self-heal-run.ts";
 import SelfHealAutoControls from "./SelfHealAutoControls.tsx";
 import { autoRunInProgress, subscribeAutoRun } from "../self-heal-auto.ts";
 
@@ -26,6 +26,8 @@ export default function SelfHealSection() {
   const [result, setResult] = useState<string | null>(null);
   const [stuckRun, setStuckRun] = useState<string | null>(null);
   const [review, setReview] = useState<(SelfHealDiff & { runId: string }) | null>(null);
+  // A run whose patch is in the checkout but whose record failed: Apply only records it, Discard is refused.
+  const [appliedRun, setAppliedRun] = useState<string | null>(null);
   // The daily automatic run in progress: Try to fix would collide with it and Reset would delete its worktree.
   const autoRunning = useSyncExternalStore(subscribeAutoRun, autoRunInProgress, () => false);
   const load = useCallback(async () => {
@@ -97,17 +99,13 @@ export default function SelfHealSection() {
     if (!sh) return;
     setBusy(true);
     try {
-      if (kind === "apply") {
-        if (!review || review.runId !== runId) throw new Error("Open the fix with Review first.");
-        await sh.apply(runId, review.patchId);
-      } else {
-        await sh.remove(runId);
-      }
-      await call(client, "POST", `/kb/self-heal/runs/${runId}/resolve`, { result: kind === "apply" ? "applied" : "discarded" });
+      await finishProposal(client, sh, kind, runId, review?.runId === runId ? review.patchId : null, appliedRun === runId);
+      setAppliedRun(null);
       setResult(kind === "apply" ? "Applied to your checkout, not committed. Review and commit it in Source Control." : "Proposal discarded.");
       setReview(null);
     } catch (e) {
-      setError(`${kind === "apply" ? "Apply" : "Discard"} did not work: ${why(e)}`);
+      if (e instanceof AppliedNotRecorded) setAppliedRun(runId);
+      setError(e instanceof AppliedNotRecorded ? e.message : `${kind === "apply" ? "Apply" : "Discard"} did not work: ${why(e)}`);
     } finally {
       setArmed(null);
       setBusy(false);

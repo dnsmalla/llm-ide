@@ -138,3 +138,33 @@ export async function resetSelfHealRun(client: CoreClient, sh: SelfHealHost, run
   await sh.remove(runId).catch(() => undefined);
 }
 
+/** The patch is in the checkout but the core did not record it: Apply again records it, Discard must not run. */
+export class AppliedNotRecorded extends Error {
+  constructor(reason: string) {
+    super(`The fix is in your checkout, but it could not be recorded (${reason}). Press Apply again to record it; do not Discard.`);
+    this.name = "AppliedNotRecorded";
+  }
+}
+
+/**
+ * Apply (or discard) a proposal, then record it. `alreadyApplied`: an earlier Apply changed the checkout but its
+ * record failed, so only the record is sent again (the worktree is gone; applying twice would fail).
+ */
+export async function finishProposal(client: CoreClient, sh: SelfHealHost, kind: "apply" | "discard", runId: string, patchId: string | null, alreadyApplied = false): Promise<void> {
+  if (!RUN_ID.test(runId)) throw new Error("invalid run id");
+  if (kind === "discard") {
+    if (alreadyApplied) throw new Error("This fix is already in your checkout. Press Apply to record it, or undo it in Source Control.");
+    await sh.remove(runId);
+    await call(client, "POST", `/kb/self-heal/runs/${runId}/resolve`, { result: "discarded" });
+    return;
+  }
+  if (!alreadyApplied) {
+    if (!patchId) throw new Error("Open the fix with Review first.");
+    await sh.apply(runId, patchId);
+  }
+  try {
+    await call(client, "POST", `/kb/self-heal/runs/${runId}/resolve`, { result: "applied" });
+  } catch (e) {
+    throw new AppliedNotRecorded(msg(e));
+  }
+}
