@@ -84,7 +84,7 @@ test("primary provider and automation switches round-trip per provider", () => {
 
 test("URL validation accepts owner/repo and http(s), rejects spaces and empty paths", () => {
   for (const ok of ["owner/repo", "https://github.com/owner/repo", "https://gitlab.com/g/owner/repo", "git.example.com/o/r".replace("git.example.com/", "https://git.example.com/")]) assert.equal(validateRepoUrl(ok), null, ok);
-  for (const bad of ["", "   ", "no slash", "https://github.com/", "https://github.com/o/r extra"]) assert.notEqual(validateRepoUrl(bad), null, bad);
+  for (const bad of ["", "   ", "no slash", "https://github.com/", "https://github.com/o/r extra", "https://user:ghp_token@github.com/o/r", "https://ghp_token@github.com/o/r"]) assert.notEqual(validateRepoUrl(bad), null, bad);
 });
 
 test("the stored blob round-trips through localStorage and a broken blob is ignored", () => {

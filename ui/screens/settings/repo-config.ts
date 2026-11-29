@@ -260,6 +260,8 @@ export function validateRepoUrl(raw: string): string | null {
   if (/^https?:\/\//i.test(t)) {
     try {
       const u = new URL(t);
+      // The URL is saved in the project's repo config: a token in it would sit on disk in plain text.
+      if (u.username || u.password) return "Remove the name or token from the URL; add the token in Settings → Repositories.";
       return u.pathname.replace(/^\/+|\/+$/g, "") ? null : "The URL needs an owner/repo path.";
     } catch {
       return "That is not a valid URL.";
