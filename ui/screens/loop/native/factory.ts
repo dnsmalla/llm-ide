@@ -105,7 +105,8 @@ export function withDetectedStructure(loop: LoopDefinition, detected: string | n
 
 /** Why these Factory stages cannot run: an enabled Verify stage has no command (none was detected for the project). */
 export function factoryVerifyProblem(config: Pick<LoopEngineConfig, "stages">): string | null {
-  const empty = config.stages.find((s) => s.enabled && factoryRole(s) === "verify" && !s.command?.trim());
+  // The template placeholder left in place (no test command was detected) is as good as empty: bash would run it literally.
+  const empty = config.stages.find((s) => s.enabled && factoryRole(s) === "verify" && (!s.command?.trim() || s.command.trim() === DETECTED_TEST));
   return empty ? `The Factory's “${empty.name}” stage has no test command. Open Loop → Factory → ${empty.name}, enter the command that runs this repository's tests, and save.` : null;
 }
 

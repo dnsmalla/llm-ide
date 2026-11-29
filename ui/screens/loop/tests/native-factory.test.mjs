@@ -39,6 +39,9 @@ test("a Factory whose Verify has no command names the stage instead of running w
   const none = factoryLoop(null).config;
   assert.match(f.factoryVerifyProblem(none), /“Verify” stage has no test command/);
   assert.equal(f.factoryVerifyProblem(factoryLoop("npm test").config), null);
+  // The template placeholder left in place (nothing detected) must not reach bash: it is refused like an empty command.
+  const placeholder = { stages: none.stages.map((s) => (f.factoryRole(s) === "verify" ? { ...s, command: "<detected-test-command>" } : s)) };
+  assert.match(f.factoryVerifyProblem(placeholder), /“Verify” stage has no test command/);
   // intakeOnly never runs Verify, so it may start; a Verify the user switched off is their choice.
   assert.equal(f.factoryVerifyProblem(configFor("intakeOnly", none)), null);
   assert.equal(f.factoryVerifyProblem({ stages: none.stages.map((s) => (f.factoryRole(s) === "verify" ? { ...s, enabled: false } : s)) }), null);

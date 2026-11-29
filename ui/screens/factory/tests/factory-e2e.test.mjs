@@ -23,7 +23,7 @@ const ROOT = "/p";
 const REPO = "grid-devs/personal/dinesh/smart-input";
 const MR = `https://gitlab.com/${REPO}/-/merge_requests/9`;
 // The default process, with Structure verify's command already detected (a project with a lint script).
-const FACTORY_LOOP = { id: "F", name: "Factory", isPrimary: false, goal: null, acceptanceCriteria: null, scopeGlobs: [], defaultKey: "factory", runsOnSchedule: false, config: { ...structuredClone(FACTORY_TEMPLATE.config), stages: structuredClone(FACTORY_TEMPLATE.config.stages).map((s) => (s.name === "Structure verify" ? { ...s, command: "npm run lint", enabled: true, disabledByDetection: false } : s)) } };
+const FACTORY_LOOP = { id: "F", name: "Factory", isPrimary: false, goal: null, acceptanceCriteria: null, scopeGlobs: [], defaultKey: "factory", runsOnSchedule: false, config: { ...structuredClone(FACTORY_TEMPLATE.config), stages: structuredClone(FACTORY_TEMPLATE.config.stages).map((s) => (s.name === "Structure verify" ? { ...s, command: "npm run lint", enabled: true, disabledByDetection: false } : s.id === "factory/verify" ? { ...s, command: "npm test" } : s)) } };
 const config = decodeRepoConfig({ saved: { gitlab: [{ id: "g", url: `https://gitlab.com/${REPO}`, clonePath: `${ROOT}/code/smart-input`, active: true }] } });
 
 function world(outcome) {

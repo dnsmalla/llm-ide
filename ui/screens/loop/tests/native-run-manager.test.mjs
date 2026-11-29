@@ -13,9 +13,11 @@ function memoryStorage(init = {}) {
 }
 
 const PASSED = { passed: true, iterationsUsed: 1, stages: [], iterations: [], failedStage: null, statusSummary: "passed after 1 iteration" };
-const FACTORY_LOOP = { id: "F", name: "Factory", isPrimary: false, goal: null, acceptanceCriteria: null, scopeGlobs: [], defaultKey: "factory", runsOnSchedule: false, config: structuredClone(FACTORY_TEMPLATE.config) };
+// The template's Verify holds the "<detected-test-command>" placeholder, which a run refuses; give it a real command.
+const withTestCommand = (config) => ({ ...config, stages: config.stages.map((st) => (st.id === "factory/verify" ? { ...st, command: "npm test" } : st)) });
+const FACTORY_LOOP = { id: "F", name: "Factory", isPrimary: false, goal: null, acceptanceCriteria: null, scopeGlobs: [], defaultKey: "factory", runsOnSchedule: false, config: withTestCommand(structuredClone(FACTORY_TEMPLATE.config)) };
 // A process that still has Intake (the default leaves it out; a person can add it back).
-const WITH_INTAKE = { ...FACTORY_LOOP, config: { ...structuredClone(FACTORY_TEMPLATE.config), stageDelaySeconds: 0, stages: structuredClone(FACTORY_BUILT_IN_STAGES) } };
+const WITH_INTAKE = { ...FACTORY_LOOP, config: withTestCommand({ ...structuredClone(FACTORY_TEMPLATE.config), stageDelaySeconds: 0, stages: structuredClone(FACTORY_BUILT_IN_STAGES) }) };
 const item = (n) => ({ key: `issue:${n}`, source: "issue", id: String(n), title: `Issue ${n}`, body: "Do it", repo: "", provider: null });
 
 let world;
@@ -75,7 +77,7 @@ test("the run opens its MR right after its record is written, and never from a r
   assert.equal(calls.length, 1, "a held record has no MR yet");
 });
 
-const ENV_LOOP = { ...FACTORY_LOOP, config: { ...structuredClone(FACTORY_TEMPLATE.config), envCache: { keyFiles: ["requirements.txt"], setup: "make env", paths: [".venv"] } } };
+const ENV_LOOP = { ...FACTORY_LOOP, config: withTestCommand({ ...structuredClone(FACTORY_TEMPLATE.config), envCache: { keyFiles: ["requirements.txt"], setup: "make env", paths: [".venv"] } }) };
 
 test("a loop with an envCache prepares the environment in the worktree before its first step; one without never calls the host", async () => {
   setup({ loadFactoryLoop: async () => ENV_LOOP });
