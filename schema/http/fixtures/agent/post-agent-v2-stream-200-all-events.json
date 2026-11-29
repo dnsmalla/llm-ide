@@ -35,6 +35,10 @@
       ]
     },
     {
+      "type": "thinking",
+      "text": "Checking how the parser handles an empty fence before changing it."
+    },
+    {
       "type": "mode_set",
       "mode": "execute"
     },

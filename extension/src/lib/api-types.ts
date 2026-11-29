@@ -300,6 +300,9 @@ export type AgentV2Event = {
   type: "delta";
   text: string;
 } | {
+  type: "thinking";
+  text: string;
+} | {
   type: "tool_use_start";
   index: number;
   id: string | null;

@@ -80,7 +80,7 @@ import { mapSdkMessage, mapContextUsage } from './events.mjs';
 import { adoptEnabled } from './adopt.mjs';
 import { readMcpServerStatus, mcpStatusNotice } from './mcp-status.mjs';
 import { workspaceTrustForTurn, workspaceTrustNotice } from '../extensions/workspace-trust.mjs';
-import { cachedEffortLevels } from './models.mjs';
+import { cachedAdaptiveThinking, cachedEffortLevels } from './models.mjs';
 import { buildLlmIdeServer, v2ToolDefinitionChars } from './tools.mjs';
 import { registerDecision, abortDecisionsForSession } from './decisions.mjs';
 import { get as registryGet, entries as registryEntries } from '../tools/registry.mjs';
@@ -577,6 +577,7 @@ export function buildEngineOptions(
     // The SDK listing's levels for the model this turn runs on. Injected
     // like readSkill so composition stays testable without the SDK.
     effortLevels = cachedEffortLevels,
+    adaptiveThinking = cachedAdaptiveThinking,
   } = {},
 ) {
   const resolvedMode = typeof mode === 'string' && mode ? mode : 'execute';
@@ -901,6 +902,10 @@ export function buildEngineOptions(
     ...(typeof model === 'string' && model ? { model } : {}),
     // See effortForTurn. The runner drops it on a gateway turn.
     ...(turnEffort ? { effort: turnEffort } : {}),
+    // Show the thinking the model already does (adaptive is these models' default). `display` changes visibility
+    // only: the same thinking is billed either way. Unknown models keep the SDK default. Dropped on a gateway turn.
+    ...(adaptiveThinking(userId, typeof model === 'string' && model ? model : null)
+      ? { thinking: { type: 'adaptive', display: 'summarized' } } : {}),
   };
 
   return {
@@ -1323,7 +1328,7 @@ export function approvalArgsFor(toolName, input) {
  */
 // Mapped events that mean a turn is doing real work rather than still
 // resuming (`init`, `usage` and passthrough `sdk` events don't count).
-const TURN_PROGRESS_EVENTS = new Set(['delta', 'tool_use_start', 'tool_args_delta', 'tool_result']);
+const TURN_PROGRESS_EVENTS = new Set(['delta', 'thinking', 'tool_use_start', 'tool_args_delta', 'tool_result']);
 
 /**
  * Whether a turn runs with the CLI's MCP discovery disabled. An untrusted folder is always strict; on a HUB every
@@ -1844,6 +1849,7 @@ export async function runAgentV2Turn(
     // A gateway (Anthropic-compatible custom provider) may not accept the
     // effort parameter; leave that turn at its backend's own default.
     ...(gatewayBaseUrl && queryOptions.effort ? { effort: undefined } : {}),
+    ...(gatewayBaseUrl && queryOptions.thinking ? { thinking: undefined } : {}),
     ...(userMcp.allowedTools.length
       ? { allowedTools: [...(queryOptions.allowedTools || []), ...userMcp.allowedTools] }
       : {}),

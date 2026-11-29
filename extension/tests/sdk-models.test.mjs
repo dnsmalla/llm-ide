@@ -196,3 +196,20 @@ test('listSdkModels: no `claude` found is an error the route reports, not an emp
   const resolveExe = () => { throw Object.assign(new Error('Claude Code is not installed'), { code: 'CLAUDE_NOT_FOUND' }); };
   await assert.rejects(listSdkModels('u-none', { queryFn, resolveExe }), /not installed/);
 });
+
+test('cachedAdaptiveThinking: true only for a listed model the SDK marks adaptive; false when unknown or uncached', async () => {
+  const { cachedAdaptiveThinking, __clearSdkModelsCacheForTest } = await import('../llm_agent/sdk/models.mjs');
+  __clearSdkModelsCacheForTest();
+  assert.equal(cachedAdaptiveThinking('u-ad', 'claude-opus-5-5'), false, 'nothing cached yet');
+  const rows = [
+    { value: 'default', resolvedModel: 'claude-opus-5-5' },
+    { value: 'opus', resolvedModel: 'claude-opus-5-5', supportsAdaptiveThinking: true },
+    { value: 'haiku', resolvedModel: 'claude-haiku-4-5-20251001', supportsAdaptiveThinking: false },
+  ];
+  const models = await listSdkModels('u-ad', { queryFn: () => ({ supportedModels: async () => rows, close() {} }) });
+  assert.equal(cachedAdaptiveThinking('u-ad', 'claude-opus-5-5'), true);
+  assert.equal(cachedAdaptiveThinking('u-ad', null), true, 'null = the SDK default, listed first');
+  assert.equal(cachedAdaptiveThinking('u-ad', 'claude-haiku-4-5'), false);
+  assert.equal(cachedAdaptiveThinking('u-ad', 'claude-unknown-9'), false);
+  assert.equal(Object.hasOwn(models[0], 'adaptiveThinking'), false, 'the /kb/providers/models row shape is unchanged');
+});

@@ -72,6 +72,10 @@ export function mapSdkMessage(msg) {
       if (d?.type === 'text_delta' && typeof d.text === 'string') {
         return [{ type: 'delta', text: d.text }];
       }
+      // Summarized thinking (display "summarized"); an omitted display streams empty text, which is dropped.
+      if (d?.type === 'thinking_delta' && typeof d.thinking === 'string' && d.thinking) {
+        return [{ type: 'thinking', text: d.thinking }];
+      }
       // Block index disambiguates concurrent tool calls in one assistant
       // turn (the Mac buffers partial args per index).
       if (d?.type === 'input_json_delta' && typeof d.partial_json === 'string') {

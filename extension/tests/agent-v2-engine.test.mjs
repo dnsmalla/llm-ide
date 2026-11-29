@@ -2108,3 +2108,17 @@ test('every turn installs the tool-output cap as a PostToolUse hook', async () =
   assert.ok(entry, 'PostToolUse carries the cap');
   assert.equal(typeof entry.hooks[0], 'function');
 });
+
+test('buildEngineOptions: summarized thinking is asked for only on a model the SDK lists as adaptive-thinking', () => {
+  const seen = [];
+  const thinkingFor = (model, adaptive) => buildEngineOptions(
+    { userId: 'u', mode: 'execute', model, message: 'fix the build', agentContext: {} },
+    { readSkill: () => null, roots: () => [], effortLevels: () => null, adaptiveThinking: (uid, m) => { seen.push([uid, m]); return adaptive; } },
+  ).queryOptions.thinking;
+  // display only changes what is shown: adaptive is already these models' default, so no extra tokens are spent.
+  assert.deepEqual(thinkingFor('claude-opus-5-5', true), { type: 'adaptive', display: 'summarized' });
+  assert.equal(thinkingFor('claude-haiku-4-5', false), undefined, 'unknown or non-adaptive models keep the SDK default');
+  assert.deepEqual(seen, [['u', 'claude-opus-5-5'], ['u', 'claude-haiku-4-5']]);
+  thinkingFor(undefined, true);
+  assert.deepEqual(seen.at(-1), ['u', null], 'no model = the SDK default');
+});

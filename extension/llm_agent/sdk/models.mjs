@@ -84,9 +84,14 @@ function effortLevelsOf(row) {
   return row.supportedEffortLevels.filter((l) => typeof l === 'string' && l.length > 0);
 }
 
+const idOf = (r) => (typeof r?.resolvedModel === 'string' && r.resolvedModel) || (typeof r?.value === 'string' ? r.value : '');
+
+// Models the SDK says support adaptive thinking, per listing. Kept beside the listing (not in its rows) so the
+// /kb/providers/models wire shape does not change.
+const ADAPTIVE = new WeakMap();
+
 export function mapSupportedModels(rows) {
   if (!Array.isArray(rows)) return [];
-  const idOf = (r) => (typeof r?.resolvedModel === 'string' && r.resolvedModel) || (typeof r?.value === 'string' ? r.value : '');
   const defaultId = idOf(rows.find((r) => r?.value === 'default'));
   const out = [];
   const seen = new Set();
@@ -151,6 +156,21 @@ export async function listSdkModels(userId, { queryFn = null, now = Date.now, re
  * default, which the listing puts first; an unlisted model = [].
  */
 export function cachedEffortLevels(userId, modelId) {
+  const found = cachedRow(userId, modelId);
+  if (!found) return null;
+  return found.row ? [...found.row.effortLevels] : [];
+}
+
+/**
+ * Whether the last SDK listing says `modelId` (null = the SDK default) supports adaptive thinking. Cache only;
+ * false when unknown, so a caller never sends a thinking config a model might refuse.
+ */
+export function cachedAdaptiveThinking(userId, modelId) {
+  const found = cachedRow(userId, modelId);
+  return Boolean(found?.row && ADAPTIVE.get(found.models)?.has(found.row.id));
+}
+
+function cachedRow(userId, modelId) {
   const { key } = resolveAnthropicKey(userId);
   const models = cache.get(cacheKeyFor(key, userId))?.models;
   if (!Array.isArray(models)) return null;
@@ -160,7 +180,7 @@ export function cachedEffortLevels(userId, modelId) {
     ? models.find((m) => m.id === modelId) ?? models.find((m) => baseId(m.id) === baseId(modelId))
       ?? models.find((m) => normalizedId(m.id) === normalizedId(modelId))
     : models[0];
-  return row ? [...row.effortLevels] : [];
+  return { models, row: row ?? null };
 }
 
 async function askSdk(userId, key, queryFn, resolveExe) {
@@ -198,6 +218,7 @@ async function askSdk(userId, key, queryFn, resolveExe) {
     ]);
     const models = mapSupportedModels(rows);
     if (!models.length) throw new Error('the SDK reported no Claude models');
+    ADAPTIVE.set(models, new Set(rows.filter((r) => r?.supportsAdaptiveThinking === true).map(idOf)));
     return models;
   } finally {
     clearTimeout(timer);

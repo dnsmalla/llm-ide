@@ -87,6 +87,7 @@ const NON_WIRE_TYPE_LITERALS = new Set([
   'replay_truncated',         // routes/turn-replay.mjs — stands in for an event over 256 KB
   'local',                    // sdk/engine.mjs — plugin mount descriptor
   'preset',                   // sdk/engine.mjs — systemPrompt: { type: 'preset' }
+  'adaptive',                 // sdk/engine.mjs — SDK option thinking: { type: 'adaptive', display: 'summarized' }
   'custom',                   // sdk/engine.mjs — systemPrompt: { type: 'custom' } (LLMIDE_V2_COMPACT_PROMPT)
   'function',                 // runtime/openai-tools.mjs — OpenAI tool definition
   'web_fetch_tool_result',    // tools/handlers/fetch-url.mjs — Anthropic content block

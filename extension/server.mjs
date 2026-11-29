@@ -532,7 +532,10 @@ const isSelfHealRoute = (url) => { const p = String(url || '').split('?')[0]; re
 //          stages of the Refactor, Test, Plan and Docs loops (Refactor Plan, Refactor/Test Setup, Plan Director,
 //          Structure Index, Doc Index, Doc Writer) may write only under llm-doc/, the same confinement Factory's
 //          Intake/Plan/Review already had.
-const SERVER_API_VERSION = 164;
+//   v165 — agent/v2 stream, additive: a `thinking` event { type, text } carries the model's summarized thinking. The engine
+//          asks for `thinking: { type: "adaptive", display: "summarized" }` only on models the SDK lists as adaptive-thinking
+//          (their default mode already); display changes visibility only, so no extra tokens. Gateway turns send no thinking config.
+const SERVER_API_VERSION = 165;
 // Every endpoint this server can serve. ENDPOINTS (below) is what /health
 // advertises: this list minus the paths of features LLMIDE_FEATURES disabled.
 const ALL_ENDPOINTS = [

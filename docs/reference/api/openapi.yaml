@@ -9,7 +9,7 @@ info:
   description: "Multi-user, self-hostable backend for the LLM-IDE conversation-driven\nproject system.  Every state-mutating endpoint requires a JWT access\ntoken; data is scoped per user (tenant) at the SQL layer.\n"
   license:
     name: "MIT"
-  x-api-version: 164
+  x-api-version: 165
 servers:
   - url: "https://{host}"
     variables:
@@ -17081,6 +17081,17 @@ components:
           properties:
             type:
               const: "delta"
+            text:
+              type: "string"
+        - title: "thinking"
+          description: "API 165: a chunk of the model's summarized thinking (display summarized; only models the SDK lists as adaptive-thinking). Shown to the user, never part of the reply text."
+          additionalProperties: false
+          required:
+            - "type"
+            - "text"
+          properties:
+            type:
+              const: "thinking"
             text:
               type: "string"
         - title: "tool_use_start"

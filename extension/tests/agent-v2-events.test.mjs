@@ -168,3 +168,11 @@ test('mapContextUsage: fractional SDK numbers are rounded (the wire schema and t
   assert.equal(ev.percentage, 1);
   assert.equal(ev.categories[0].tokens, 2);
 });
+
+test('summarized thinking deltas become `thinking` events; an omitted display (empty text) and thinking blocks emit nothing', () => {
+  const delta = (d) => ({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: d } });
+  assert.deepEqual(mapSdkMessage(delta({ type: 'thinking_delta', thinking: 'Checking the parser' })), [{ type: 'thinking', text: 'Checking the parser' }]);
+  assert.deepEqual(mapSdkMessage(delta({ type: 'thinking_delta', thinking: '' })), []);
+  assert.deepEqual(mapSdkMessage(delta({ type: 'signature_delta', signature: 'abc' })), []);
+  assert.deepEqual(mapSdkMessage({ type: 'stream_event', event: { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } } }), []);
+});
