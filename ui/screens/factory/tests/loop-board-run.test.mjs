@@ -278,3 +278,15 @@ test("a held check-only run offers Done instead of Approve", () => {
   assert.deepEqual(view(true).actions, ["done", "openLog", "discard"]);
   assert.deepEqual(view(false).actions, ["approve", "openLog", "discard"]);
 });
+
+test("the loop board shows every step of the loop in order, a switched-off one labelled off (same steps as the Loop page)", async () => {
+  const { loopRunLanes, offLaneLabel } = await import("../loop-board-run.ts");
+  const all = [{ name: "Plan", off: false }, { name: "Apply", off: true }, { name: "Test", off: true }];
+  const lanes = loopRunLanes(["Plan"], [], all);
+  assert.deepEqual(lanes.map((l) => l.label), ["Plan", offLaneLabel("Apply"), offLaneLabel("Test")]);
+  assert.equal(offLaneLabel("Apply"), "Apply · off");
+  // Lane ids stay the step's own, so a card that stopped at a step still lands in its lane.
+  assert.deepEqual(lanes.map((l) => l.id), loopRunLanes(["Plan", "Apply", "Test"], []).map((l) => l.id));
+  // Without the full list (older callers) only the enabled steps are drawn, as before.
+  assert.deepEqual(loopRunLanes(["Plan"], []).map((l) => l.label), ["Plan"]);
+});

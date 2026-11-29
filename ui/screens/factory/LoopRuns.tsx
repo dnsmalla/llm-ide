@@ -46,6 +46,8 @@ const STATUS_MIN_GAP_MS = 10_000;
 export function LoopRuns({ projectRoot, scope, scopeId = null, active }: LoopRunsProps): ReactNode {
   const fs = useMemo(() => createHostFs(), []);
   const [steps, setSteps] = useState<string[]>([]);
+  // Every step of the loop in order (the Loop page lists them all); `steps` above holds only the enabled ones that run.
+  const [laneSteps, setLaneSteps] = useState<{ name: string; off: boolean }[]>([]);
   const [cards, setCards] = useState<RunCard[]>([]);
   const [error, setError] = useState<string | null>(null);
   // Bumped only by the Refresh button; the 5 s interval refreshes inside the effect without re-running it.
@@ -100,6 +102,7 @@ export function LoopRuns({ projectRoot, scope, scopeId = null, active }: LoopRun
         setAmbiguous(found.same > 1);
         const names = loop ? loop.config.stages.filter((s) => s.enabled).map((s) => s.name) : [];
         setSteps(names);
+        setLaneSteps(loop ? loop.config.stages.map((s) => ({ name: s.name, off: !s.enabled })) : []);
         setLoop(loop);
         const shown = rows.filter((r) => (loop && r.loopId ? r.loopId === loop.id : r.loopName === scope)).slice(0, 40);
         const loaded = await Promise.all(shown.map(async (r) => {
@@ -267,7 +270,7 @@ export function LoopRuns({ projectRoot, scope, scopeId = null, active }: LoopRun
   const runById = new Map<string, LoopRunIndexEntry>([...(liveRun ? [liveRun] : []), ...listed.map((i) => i.card.run)].map((r) => [r.id, r]));
   const liveView = liveRun && live ? loopRunCardView({ run: liveRun, record: null, steps, held: null, live: { lane: live.stageName || steps[0] || "Running", note: liveCardNote(live), progress: live.progress } }) : null;
   const views = [...(liveView ? [liveView] : []), ...listed.map((i) => loopRunCardView({ ...i.card, steps, done: i.done, checkOnly }))];
-  const lanes = loopRunLanes(steps, views);
+  const lanes = loopRunLanes(steps, views, laneSteps);
 
   const openRun = async (id: string, startedAt: string) => {
     try {

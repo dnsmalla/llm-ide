@@ -319,11 +319,20 @@ export function loopRunCardView(input: LoopRunCardInput): CardView {
   };
 }
 
-/** The board's lanes for a loop: its steps, other lanes, Waiting for you, Done last, each holding its cards in order. */
-export function loopRunLanes(steps: readonly string[], cards: readonly CardView[]): Lane[] {
-  return orderLanes(steps, cards.map((c) => laneNameOf(c.lane))).map((name) => {
+/** Label of a step lane whose step is switched off: it stays on the board (the Loop page lists it too), but no run stops there. */
+export const offLaneLabel = (name: string): string => `${name} · off`;
+
+/**
+ * The board's lanes for a loop: its steps, other lanes, Waiting for you, Done last, each holding its cards in order.
+ * `allSteps` (every step of the loop, in order) keeps switched-off steps as labelled lanes, so the board shows the same
+ * steps as the Loop page; without it only `steps` (the enabled ones) are drawn.
+ */
+export function loopRunLanes(steps: readonly string[], cards: readonly CardView[], allSteps?: readonly { name: string; off: boolean }[]): Lane[] {
+  const order = allSteps && allSteps.length > 0 ? allSteps.map((s) => s.name) : steps;
+  const off = new Set((allSteps ?? []).filter((s) => s.off).map((s) => s.name));
+  return orderLanes(order, cards.map((c) => laneNameOf(c.lane))).map((name) => {
     const id = laneIdOf(name);
-    return { id, label: name, cards: cards.filter((c) => c.lane === id) };
+    return { id, label: off.has(name) ? offLaneLabel(name) : name, cards: cards.filter((c) => c.lane === id) };
   });
 }
 
