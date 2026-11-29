@@ -316,8 +316,9 @@ export async function runSteps(r: StepRecipe, config: LoopEngineConfig, deps: Ru
         continue;
       }
       // The batch passed but the plan does not say it was applied: stop rather than apply the same batch again.
-      // A still-todo batch is rolled back below (the changes must not stay and be applied twice).
-      if (status !== "todo") {
+      // A still-todo batch is rolled back below (the changes must not stay and be applied twice), except one whose
+      // review asked for changes: its tests pass, so it is kept (see reviewOnly) and the run stops here instead.
+      if (status !== "todo" || reviewOnly) {
         note = `${todo.id} is still ${status ?? "missing"} after its run; stopped`;
         failed = true;
         break;
