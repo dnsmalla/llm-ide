@@ -405,7 +405,8 @@ mod tests {
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
             let file = dir.join("gitconfig");
-            std::fs::write(&file, config.replace("{creds}", &dir.join("creds").display().to_string())).unwrap();
+            // Forward slashes: a backslash is an escape in a git config value, so a Windows path would not parse.
+            std::fs::write(&file, config.replace("{creds}", &dir.join("creds").display().to_string().replace('\\', "/"))).unwrap();
             let env = vec![
                 ("HOME".into(), dir.clone().into()),
                 ("PATH".into(), std::env::var_os("PATH").unwrap_or_default()),

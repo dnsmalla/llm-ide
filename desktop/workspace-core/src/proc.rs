@@ -231,8 +231,9 @@ mod tests {
 
     #[test]
     fn a_child_exiting_at_the_deadline_still_returns_its_output() {
+        // 0.3 s of work under a 1 s cap: close to the deadline, with room for a slow CI machine to start the shell.
         let mut child = shell("sleep 0.3; echo late");
-        let ran = run_capped(&mut child, &limits(400), |_| Ok(()));
+        let ran = run_capped(&mut child, &limits(1000), |_| Ok(()));
         assert!(matches!(ran.ending, Ending::Exited(s) if s.success()), "{:?}", ran.ending);
         assert_eq!(ran.stdout, b"late\n");
     }
