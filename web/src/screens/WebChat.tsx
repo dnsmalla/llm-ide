@@ -12,6 +12,7 @@ import type { ProjectsState } from "../projects/controller.ts";
 import { Banner, Button, EmptyState, Sheet, UiIcon, growTextarea } from "../ui/index.ts";
 import { ToolApprovalCard } from "./ToolApprovalCard.tsx";
 import { ChangeAddress } from "./ChangeAddress.tsx";
+import { copyText } from "../../../ui/kit/src/clipboard.ts";
 
 export const DELETE_CHAT_CONFIRM = "Delete on this browser and the desktop \u2014 the Ask chat is not affected.";
 export const EXECUTE_EMPTY_TITLE = "Run a code change";
@@ -61,7 +62,6 @@ export interface WebChatProps {
 const PAGE = 50;
 const NEAR_BOTTOM_PX = 96;
 const openLink = (href: string) => { if (/^https?:\/\//.test(href)) window.open(href, "_blank", "noopener,noreferrer"); };
-const copyText = (text: string) => { void globalThis.navigator?.clipboard?.writeText(text).catch(() => undefined); };
 export const EXAMPLE_PROMPTS = [
   "Summarize what changed in this project recently",
   "Explain how the main modules fit together",

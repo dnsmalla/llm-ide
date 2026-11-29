@@ -8,6 +8,7 @@ import type { LoopFs } from "../store.ts";
 import { beforeLearnedWrite, createSelfImprovementFolder } from "../lessons.ts";
 import type { ImprovementChange } from "./change.ts";
 import type { ImproveRow, ImproveState } from "./panel-model.ts";
+import { hostErrorCode } from "../../../../kit/src/host-error.ts";
 
 export const CHANGES_FILE = "system/self-improvement/changes.jsonl";
 const MAX_FILE = 4_000_000;
@@ -47,13 +48,11 @@ export function changeLine(action: Exclude<ChangeAction, "outcome">, row: Pick<I
   };
 }
 
-const codeOf = (e: unknown): string => (typeof e === "object" && e !== null && typeof (e as { code?: unknown }).code === "string" ? (e as { code: string }).code : "");
-
 /** Every well-formed line, oldest first. A missing file is empty; a malformed line is skipped, never dropped from disk. */
 export async function readChangeLog(fs: LoopFs): Promise<ChangeLine[]> {
   let read;
   try { read = await fs.read(CHANGES_FILE, MAX_FILE); } catch (e) {
-    if (codeOf(e) === "missing" || codeOf(e) === "not_found") return [];
+    if (hostErrorCode(e) === "missing" || hostErrorCode(e) === "not_found") return [];
     throw e;
   }
   if (read.status !== "ok" || read.text === null) return [];
@@ -86,7 +85,7 @@ export async function appendChangeLines(fs: LoopFs, lines: readonly ChangeLine[]
       if (read.status !== "ok" || read.text === null || read.hash === null) throw new Error("system/self-improvement/changes.jsonl is not readable text; fix or remove it");
       text = read.text; hash = read.hash;
     } catch (e) {
-      if (codeOf(e) !== "missing" && codeOf(e) !== "not_found") throw e;
+      if (hostErrorCode(e) !== "missing" && hostErrorCode(e) !== "not_found") throw e;
     }
     let next = text === "" || text.endsWith("\n") ? text + add : `${text}\n${add}`;
     if (next.length > MAX_FILE) next = compactChangeLog(next);
@@ -101,11 +100,11 @@ export async function appendChangeLines(fs: LoopFs, lines: readonly ChangeLine[]
       await fs.write(CHANGES_FILE, next, { expected_hash: hash, encoding: "utf-8", bom: false });
       return;
     } catch (e) {
-      if (hash === null && fs.create && attempt === 0 && codeOf(e) !== "conflict" && codeOf(e) !== "exists") {
+      if (hash === null && fs.create && attempt === 0 && hostErrorCode(e) !== "conflict" && hostErrorCode(e) !== "exists") {
         await createSelfImprovementFolder(fs);
         continue;
       }
-      if ((codeOf(e) === "conflict" || codeOf(e) === "exists") && attempt < 2) continue;
+      if ((hostErrorCode(e) === "conflict" || hostErrorCode(e) === "exists") && attempt < 2) continue;
       throw e;
     }
   }
@@ -128,7 +127,7 @@ async function writeArchive(fs: LoopFs, text: string): Promise<void> {
   for (let k = 0; ; k++) {
     const path = `system/self-improvement/changes-archive-${stamp}${k ? `-${k}` : ""}.jsonl`;
     try { await fs.write(path, text, { expected_hash: null, encoding: "utf-8", bom: false }); return; } catch (e) {
-      if (codeOf(e) !== "exists" && codeOf(e) !== "conflict" || k >= 5) throw e;
+      if (hostErrorCode(e) !== "exists" && hostErrorCode(e) !== "conflict" || k >= 5) throw e;
     }
   }
 }

@@ -1,6 +1,7 @@
 // What mentions and plan saving need from the host's root-confined fs commands (desktop/src-tauri/src/fs_ops.rs),
 // behind a small interface so tests use an in-memory project. Chat owns this thin wrapper instead of importing the
 // Explorer screen (screens never import each other); argument shapes match the Explorer's own client.
+import { hostErrorCode } from "../../../kit/src/host-error.ts";
 
 export interface DirEntry { name: string; path: string; kind: "dir" | "file" | "other"; size: number }
 export interface DirPage { entries: DirEntry[]; nextOffset: number | null }
@@ -22,8 +23,6 @@ export interface ProjectFs {
 
 type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
 
-const codeOf = (e: unknown): string => (e && typeof e === "object" && typeof (e as { code?: unknown }).code === "string" ? (e as { code: string }).code : "");
-
 export function createHostProjectFs(invoke: Invoke): ProjectFs {
   return {
     async list(path, offset, limit) {
@@ -42,7 +41,7 @@ export function createHostProjectFs(invoke: Invoke): ProjectFs {
       return { text: typeof r?.text === "string" ? r.text : "", truncated: typeof r?.next_offset === "number", binary: r?.binary === true };
     },
     async ensureDir(path) {
-      try { await invoke("fs_create", { req: { path, kind: "dir" } }); } catch (e) { if (codeOf(e) !== "exists") throw e; }
+      try { await invoke("fs_create", { req: { path, kind: "dir" } }); } catch (e) { if (hostErrorCode(e) !== "exists") throw e; }
     },
     async writeText(path, text, expectedHash = null) {
       const r = await invoke<{ hash?: unknown }>("fs_write_file", { req: { path, text, encoding: "utf-8", bom: false, expected_hash: expectedHash, force: false } });

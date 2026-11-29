@@ -5,6 +5,7 @@ import { Markdown } from "../MarkdownView";
 import type { PlanActionState } from "./controller";
 import type { PlanCard as Card } from "./card";
 import { safeLine } from "../slash/sanitize";
+import { plural } from "../../../kit/src/format.ts";
 
 export const PREVIEW_LINES_COLLAPSED = 12;
 
@@ -54,7 +55,7 @@ export function PlanCardView(p: PlanCardProps) {
     <section className="chat-plan" aria-label={`Plan: ${heading}`}>
       <header className="chat-plan-head">
         <strong>{heading}</strong>
-        <span className="chat-muted">{nSteps > 0 ? `${nSteps} step${nSteps === 1 ? "" : "s"}` : "no numbered steps"}</span>
+        <span className="chat-muted">{nSteps > 0 ? `${nSteps} step${plural(nSteps)}` : "no numbered steps"}</span>
         {saved && <span className="chat-muted" role="status">Saved to {saved}</span>}
         {saved && p.onOpenFile && !p.state.executed && (
           <button type="button" className="chat-link-btn" aria-label="Open the saved plan file" title="Open the saved plan file" onClick={() => p.onOpenFile!(saved)}>Open</button>

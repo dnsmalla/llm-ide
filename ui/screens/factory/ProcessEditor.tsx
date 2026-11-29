@@ -6,8 +6,7 @@ import { StatusBanner } from "@llmide/ui-kit";
 import { createHostFs } from "../explorer/fs";
 import { TEMPLATE_FILE, defaultFactoryTemplate, formatFactoryTemplate, lineDiff, lineStart, parseFactoryTemplate, problemCountLabel, readTemplateFile } from "../loop/native/factory-template.ts";
 import { loadOrCreateFactoryLoop } from "../loop/native/run-manager.ts";
-
-const codeOf = (e: unknown): string => (typeof e === "object" && e !== null && typeof (e as { code?: unknown }).code === "string" ? (e as { code: string }).code : "");
+import { hostErrorCode } from "../../kit/src/host-error.ts";
 
 export default function ProcessEditor({ active, projectRoot }: { active: boolean; projectRoot: string | null }): ReactNode {
   const fs = useMemo(() => createHostFs(), []);
@@ -90,7 +89,7 @@ export default function ProcessEditor({ active, projectRoot }: { active: boolean
       setHash(r.hash);
       setNotice("Saved. The next Factory run uses these steps.");
     } catch (e) {
-      if (codeOf(e) === "conflict") {
+      if (hostErrorCode(e) === "conflict") {
         setNotice("The file changed on disk since it was opened, so it was reloaded. Make your change again.");
         await load();
       } else setLoadError(e instanceof Error ? e.message : String(e));

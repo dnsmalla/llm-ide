@@ -16,6 +16,7 @@ import RemoteDeployCard from "./RemoteDeployCard.tsx";
 import { SSH_LOCAL_CONFIRM } from "../ssh-server-model.ts";
 import { projectStore } from "../../shell/project-store.ts";
 import { closeServerConnection } from "../../shell/close-server.ts";
+import { plural } from "../../../kit/src/format.ts";
 
 /**
  * The mode this launch actually runs. In an SSH or hub session the live mode is the truth: a launch in SSH mode writes
@@ -93,7 +94,7 @@ export function ConnectionState({ s, me, applied }: { s: RemoteServerState; me: 
   if (applied === "ssh") return <p className="st-hint" role="status">Using the <strong>SSH server</strong>. Connecting to a hub switches the backend after a restart.</p>;
   if (applied !== "remote") return <p className="st-hint" role="status">Using <strong>Local desktop</strong>. Connecting to a hub switches the backend after a restart.</p>;
   const user = me ? `${me.email} (${me.role})` : s.hubLogin ? `${s.hubLogin.user.email} (${s.hubLogin.role})` : null;
-  if (user) return <p className="st-ok" role="status">Connected as {user}. {s.hubLogin ? `${s.hubLogin.projects.length} project${s.hubLogin.projects.length === 1 ? "" : "s"} available.` : ""}</p>;
+  if (user) return <p className="st-ok" role="status">Connected as {user}. {s.hubLogin ? `${s.hubLogin.projects.length} project${plural(s.hubLogin.projects.length)} available.` : ""}</p>;
   return <p className="st-hint" role="status">Remote mode is selected. Sign in under Remote server if you are not connected.</p>;
 }
 

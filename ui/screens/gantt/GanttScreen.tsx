@@ -35,6 +35,7 @@ import {
 import { GanttChart, type RowTarget } from "./GanttChart.tsx";
 import { ScheduleEditor } from "./ScheduleEditor.tsx";
 import "./gantt.css";
+import { plural } from "../../kit/src/format.ts";
 
 export interface GanttReply {
   status: number;
@@ -217,7 +218,7 @@ export function GanttScreen({ active, deps }: SectionProps & { deps: GanttDeps }
         }
         setNotice(savedDays === 0
           ? `Restored ${issueLabel(item.row.issue)} to its original dates.`
-          : `Moved ${issueLabel(item.row.issue)} ${savedDays > 0 ? "+" : ""}${savedDays} day${Math.abs(savedDays) === 1 ? "" : "s"}.`);
+          : `Moved ${issueLabel(item.row.issue)} ${savedDays > 0 ? "+" : ""}${savedDays} day${plural(Math.abs(savedDays))}.`);
         // Keep the item until the reload finishes: a compensating shift during the load must merge into the
         // SAME queued target, not start a new one from the stale pre-save row.
         await load();

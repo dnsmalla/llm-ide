@@ -11,6 +11,7 @@ import { openMegaStore, SyncStoreError, type OpenedStore } from "./mega-store.ts
 import { openHttpsStore, WEB_HOST_RE } from "./https-store.ts";
 import { openBoxStore } from "./box-store.ts";
 import { takePairLink } from "./pair-fragment.ts";
+import { hostErrorCode } from "../../../ui/kit/src/host-error.ts";
 
 export const POLL_MS = 30_000;
 export const MAX_BACKOFF_MS = 15 * 60_000;
@@ -82,9 +83,8 @@ const BOX_TEXT: Record<string, string> = {
   SYNC_POPUP_BLOCKED: "Allow pop-ups for this site, then try again: Box signs in in a small window.",
   SYNC_AUTH_CANCELLED: "Box sign-in was cancelled.",
 };
-const codeOf = (e: unknown): string => (e && typeof e === "object" && typeof (e as { code?: unknown }).code === "string" ? (e as { code: string }).code : "");
 export function textOf(e: unknown, kind: "mega" | "box" = "mega"): string {
-  const code = codeOf(e);
+  const code = hostErrorCode(e);
   if (kind === "box" && BOX_TEXT[code]) return BOX_TEXT[code];
   if (TEXT[code]) return TEXT[code];
   if (e instanceof SyncCryptoError) return `Storage returned data that failed verification (${code}). Nothing from it was used.`;
@@ -237,7 +237,7 @@ export function createSyncController(deps: Partial<SyncDeps> = {}) {
     try {
       let snap: Snapshot | null;
       try { snap = await readSnapshot(s, dev, d.now(), cache); }
-      catch (e) { if (codeOf(e) !== "updating") throw e; snap = await readSnapshot(s, dev, d.now(), cache); }
+      catch (e) { if (hostErrorCode(e) !== "updating") throw e; snap = await readSnapshot(s, dev, d.now(), cache); }
       const answered: Answered[] = [];
       let problem: unknown = null;
       let replyNotice: string | null = null;
@@ -265,7 +265,7 @@ export function createSyncController(deps: Partial<SyncDeps> = {}) {
       set({ busy: false, snapshot: shown, stale: !!shown && d.now() > shown.validUntil, checkedAt: d.now(), error: problem ? t(problem) : null,
         notice: replyNotice ?? (shown ? null : "Waiting for the desktop's first snapshot."), pending: pendingView(), answered: [...answered, ...state.answered].slice(0, MAX_ANSWERED) });
     } catch (e) {
-      const code = codeOf(e);
+      const code = hostErrorCode(e);
       await save();
       if (code === "removed") { await closeStore(); set({ busy: false, phase: "removed", snapshot: null, error: null }); return; }
       if (code === "SYNC_SESSION_EXPIRED" || code === "SYNC_AUTH_FAILED") {

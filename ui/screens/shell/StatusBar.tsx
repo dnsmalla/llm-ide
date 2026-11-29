@@ -7,13 +7,14 @@ import { MenuButton, type MenuItem } from "./MenuButton";
 import { shellBus } from "./bus";
 import { host, type ProjectInfo } from "./host";
 import { fileManagerLabel } from "../settings/project-model.ts";
-import { COPY_SERVER_PATH_LABEL, copyText } from "./server-path.ts";
+import { COPY_SERVER_PATH_LABEL } from "./server-path.ts";
 import { DiagnosticsPanel } from "./DiagnosticsPanel";
 import { useActiveProject, useCoreSession, useCoreStatusView, useFeatures } from "./use-shell";
 import { HOME_CHOICES, readHome, selectHome, storeHome } from "./landing";
 import { SECTIONS, type SectionId } from "./sections";
 import { isSectionEnabled } from "./features";
 import { safeText } from "./safe-text";
+import { copyText } from "../../kit/src/clipboard.ts";
 
 export interface ProjectMenuActions {
   openRecent(index: number): Promise<unknown>;
@@ -42,7 +43,7 @@ export function projectSwitcherItems(project: ProjectInfo | null, recent: readon
     return [
       ...(openServer ? [{ id: "open", label: "Open server folder…", onSelect: openServer }] : []),
       // The project is on the server: Reveal in Finder becomes Copy server path, which copies the server root.
-      ...(project ? [{ id: "copy-path", label: COPY_SERVER_PATH_LABEL, title: "Copy the project folder's path on the server.", onSelect: () => copyText(project.root) }] : []),
+      ...(project ? [{ id: "copy-path", label: COPY_SERVER_PATH_LABEL, title: "Copy the project folder's path on the server.", onSelect: () => void copyText(project.root) }] : []),
       { id: "close", label: "Close project", title: "Back to the Welcome page. Nothing is deleted.", disabled: !project, onSelect: () => void a.closeProject() },
     ];
   }

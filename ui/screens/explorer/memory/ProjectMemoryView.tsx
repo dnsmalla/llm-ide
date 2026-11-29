@@ -23,6 +23,7 @@ import {
   type MemoryLoad,
   type MemoryTarget,
 } from "./memory-model";
+import { plural } from "../../../kit/src/format.ts";
 
 export interface ProjectMemoryViewProps extends MemoryTarget {
   client: CoreClient;
@@ -171,7 +172,7 @@ export function InboxSection({ inbox, busy = false, onDecide }: { inbox: Inbox; 
             {s.notes.map((n) => <li key={`n${n}`} className="mem-fact mem-fact-row"><span>{`Self-Heal note: ${noteTitle(n)}`}</span>{buttons(s.name, "note", n, noteTitle(n))}</li>)}
             {s.regressions.map((r) => <li key={`r${r.file}`} className="mem-fact mem-fact-row"><span>{`Regression check: ${r.title}`}<br /><code>{r.verify}</code></span>{buttons(s.name, "regression", r.file, r.title)}</li>)}
           </ul>
-          {s.lessons + s.changes > 0 && <p className="mem-sub">{`${s.lessons} Loop lesson${s.lessons === 1 ? "" : "s"} and ${s.changes} Loop change${s.changes === 1 ? "" : "s"} wait on the Loop page.`}</p>}
+          {s.lessons + s.changes > 0 && <p className="mem-sub">{`${s.lessons} Loop lesson${plural(s.lessons)} and ${s.changes} Loop change${plural(s.changes)} wait on the Loop page.`}</p>}
         </section>
       ))}
     </div>

@@ -5,6 +5,7 @@ import { feedbackMarkdown, neutralizeFences } from "../loop/native/factory.ts";
 import type { RunMode } from "../loop/native/run-manager.ts";
 import type { ShipStatus } from "./columns.ts";
 import type { WorkItemRecord } from "./items.ts";
+import { hostErrorCode } from "../../kit/src/host-error.ts";
 
 export type StartRunFn = (projectRoot: string, item: WorkItemRecord, mode: RunMode, opts?: { runId?: string }) => string;
 /** Reports a user's correction of a finished run to the improvement log; the caller decides where it goes. */
@@ -15,10 +16,6 @@ export type SendBackFs = Pick<FsApi, "read" | "write" | "create">;
 
 const RUN_ID = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_NOTE = 4000;
-function codeOf(e: unknown): string {
-  return typeof e === "object" && e !== null && typeof (e as { code?: unknown }).code === "string" ? (e as { code: string }).code : "";
-}
-
 const MAX_COMMENT = 4000;
 const MAX_COMMENTS_TOTAL = 20000;
 /** Each body capped; when the total is over the cap the oldest comments are dropped (the list is oldest first). */
@@ -56,9 +53,9 @@ export async function prepareSendBack(fs: SendBackFs, runRootPrefix: string, sta
   // The user's own note is not untrusted data: it is placed first and not fenced. Provider text is fenced by feedbackMarkdown.
   const head = note ? `# Feedback\n\n## Note from the user\n\n${note}\n\n` : "# Feedback\n\n";
   const text = head + feedbackMarkdown(feedbackInput(status));
-  try { await fs.create(dir, "dir"); } catch (e) { if (codeOf(e) !== "exists") throw e; }
+  try { await fs.create(dir, "dir"); } catch (e) { if (hostErrorCode(e) !== "exists") throw e; }
   let hash: string | null = null;
-  try { hash = (await fs.read(path, 1_000_000)).hash; } catch (e) { if (codeOf(e) !== "not_found") throw e; }
+  try { hash = (await fs.read(path, 1_000_000)).hash; } catch (e) { if (hostErrorCode(e) !== "not_found") throw e; }
   await fs.write(path, text, { expected_hash: hash });
 }
 
@@ -79,10 +76,10 @@ export async function prepareAnswer(fs: SendBackFs, runRootPrefix: string, answe
   if (!text) throw new Error("An empty answer cannot continue the run.");
   const dir = `${runRootPrefix}/.factory`;
   const path = `${dir}/DECISIONS.md`;
-  try { await fs.create(dir, "dir"); } catch (e) { if (codeOf(e) !== "exists") throw e; }
+  try { await fs.create(dir, "dir"); } catch (e) { if (hostErrorCode(e) !== "exists") throw e; }
   let previous = "";
   let hash: string | null = null;
-  try { const r = await fs.read(path, 1_000_000); previous = r.text ?? ""; hash = r.hash; } catch (e) { if (codeOf(e) !== "not_found") throw e; }
+  try { const r = await fs.read(path, 1_000_000); previous = r.text ?? ""; hash = r.hash; } catch (e) { if (hostErrorCode(e) !== "not_found") throw e; }
   const block = `\n## ${new Date().toISOString()}\n\n\`\`\`text\n${text}\n\`\`\`\n`;
   await fs.write(path, (previous || "# Decisions\n") + block, { expected_hash: hash });
 }

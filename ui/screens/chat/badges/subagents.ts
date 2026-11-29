@@ -2,6 +2,7 @@
 // through the `ask-subagent` tool, MCP-prefixed on the v2 engine (`mcp__llmide__ask-subagent`).
 import type { AssistantMessage, ToolPart } from "../state";
 import { safeLine } from "../slash/sanitize";
+import { plural } from "../../../kit/src/format.ts";
 
 export type SubagentState = "running" | "done" | "error" | "stopped";
 export interface SubagentRun { id: number; name: string | null; state: SubagentState }
@@ -26,6 +27,6 @@ export function summarizeSubagents(m: AssistantMessage | undefined): SubagentSum
   }
   const running = runs.filter((r) => r.state === "running").length;
   const n = runs.length;
-  const label = n === 0 ? "" : running > 0 ? `${running} of ${n} agent${n === 1 ? "" : "s"} running` : `${n} agent${n === 1 ? "" : "s"}`;
+  const label = n === 0 ? "" : running > 0 ? `${running} of ${n} agent${plural(n)} running` : `${n} agent${plural(n)}`;
   return { runs, running, label };
 }

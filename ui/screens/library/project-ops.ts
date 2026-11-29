@@ -3,6 +3,7 @@
 // commands fs_delete (trash only), fs_create, fs_write_file (no expected hash = no-replace create) and the
 // attach_* commands. Nothing here deletes permanently and nothing writes outside the project root.
 import { safeProjectPath } from "./project-files.ts";
+import { hostErrorCode } from "../../kit/src/host-error.ts";
 
 export const CATEGORY_ROOTS = ["code", "data"] as const;
 export const MAX_ADD_BYTES = 25 * 1024 * 1024;
@@ -25,8 +26,6 @@ export interface Mutations {
   writeNew(path: string, text: string): Promise<void>;
   trash(path: string): Promise<void>;
 }
-
-const codeOf = (e: unknown): string => (typeof e === "object" && e !== null && typeof (e as { code?: unknown }).code === "string" ? (e as { code: string }).code : "");
 
 // ---- paths ------------------------------------------------------------------------------------
 
@@ -102,7 +101,7 @@ export async function runRemove(plan: RemovePlan, trash: (path: string) => Promi
     await trash(plan.path);
     return { ok: true };
   } catch (e) {
-    return { ok: false, message: trashMessage(codeOf(e)) };
+    return { ok: false, message: trashMessage(hostErrorCode(e)) };
   }
 }
 
@@ -234,7 +233,7 @@ async function writeFree(m: Mutations, folder: string, name: string, text: strin
       await m.writeNew(path, text);
       return path;
     } catch (e) {
-      if (codeOf(e) !== "exists") throw new AddError("The file could not be written. Nothing was added.");
+      if (hostErrorCode(e) !== "exists") throw new AddError("The file could not be written. Nothing was added.");
     }
   }
   throw new AddError("No free name was found for this file.");
@@ -247,7 +246,7 @@ export async function createFolder(create: (path: string, kind: "file" | "dir") 
   try {
     return await create(`${folder}/${name}`, "dir");
   } catch (e) {
-    if (codeOf(e) === "exists") throw new Error("A file or folder with that name already exists.");
+    if (hostErrorCode(e) === "exists") throw new Error("A file or folder with that name already exists.");
     throw new Error("The folder could not be created here.");
   }
 }

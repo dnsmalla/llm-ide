@@ -9,6 +9,7 @@ import { FACTORY_BUILT_IN_STAGES, FACTORY_TEMPLATE, factoryRole, isCustomStage, 
 import { MAX_ITERATIONS, MIN_ITERATIONS, clampIterations, type LoopDefinition, type LoopEngineConfig, type LoopStage } from "./model.ts";
 import { HUMAN_REVIEW_FILE, STEP_REVIEW_DIR, STEP_REVIEWS_FILE } from "./review.ts";
 import { isRecord } from "../../../kit/src/decode.ts";
+import { hostErrorCode } from "../../../kit/src/host-error.ts";
 
 export const TEMPLATE_FILE = "system/factory-template.json";
 
@@ -607,8 +608,6 @@ export function problemCountLabel(n: number): string {
 
 // ---- the file ------------------------------------------------------------------------------------------------------
 
-const codeOf = (e: unknown): string => (typeof e === "object" && e !== null && typeof (e as { code?: unknown }).code === "string" ? (e as { code: string }).code : "");
-
 export type TemplateFile = { kind: "missing" } | { kind: "ok"; text: string; hash: string; parse: TemplateParse };
 
 export async function readTemplateFile(fs: Pick<FsApi, "read">): Promise<TemplateFile> {
@@ -616,7 +615,7 @@ export async function readTemplateFile(fs: Pick<FsApi, "read">): Promise<Templat
   try {
     r = await fs.read(TEMPLATE_FILE, MAX_TEXT + 1);
   } catch (e) {
-    if (codeOf(e) === "not_found" || codeOf(e) === "missing") return { kind: "missing" };
+    if (hostErrorCode(e) === "not_found" || hostErrorCode(e) === "missing") return { kind: "missing" };
     throw e;
   }
   const text = r.status === "ok" && typeof r.text === "string" ? r.text : "";
@@ -629,7 +628,7 @@ export async function writeTemplateIfMissing(fs: Pick<FsApi, "write">, t: Factor
   try {
     await fs.write(TEMPLATE_FILE, formatFactoryTemplate(t), { expected_hash: null });
   } catch (e) {
-    if (codeOf(e) !== "exists" && codeOf(e) !== "conflict") throw e;
+    if (hostErrorCode(e) !== "exists" && hostErrorCode(e) !== "conflict") throw e;
   }
 }
 

@@ -7,6 +7,7 @@
 //  * Memory is bounded: tool output kept in state is capped (TOOL_STATE_CAP), the in-memory message
 //    window is capped (MAX_MESSAGES_IN_MEMORY, oldest dropped on append and `hasMoreOlder` set).
 import type { AgentEvent, ApprovalSuggestion, ContextCategory, Question, TaskItem } from "./events";
+import { isFenceClose, isFenceOpen } from "./markdown";
 import { addUsage, type UsageCounts } from "./usage";
 
 export const TOOL_STATE_CAP = 20_000;
@@ -164,12 +165,6 @@ export type Action =
 
 // --- text -----------------------------------------------------------------------------------
 
-const FENCE_OPEN_RE = /^\s{0,3}```\s*[\w+.#-]*\s*$/;
-const FENCE_CLOSE_RE = /^\s{0,3}```\s*$/;
-/** A fence line is short; the patterns never see a longer one (a whitespace-padded line would backtrack quadratically). */
-const FENCE_LINE_MAX = 2000;
-const FENCE_OPEN = { test: (l: string): boolean => l.length <= FENCE_LINE_MAX && FENCE_OPEN_RE.test(l) };
-const FENCE_CLOSE = { test: (l: string): boolean => l.length <= FENCE_LINE_MAX && FENCE_CLOSE_RE.test(l) };
 /**
  * Sealing a block copies the `sealed` array (state is immutable), which is O(n) per paragraph and O(n²) for a long
  * reply. Past SEAL_MERGE_AFTER blocks a new block is folded into the last one while that one is still small, so the
@@ -206,8 +201,8 @@ export function appendText(part: TextPart, delta: string): TextPart {
     line = "";
     open += done + "\n";
     if (inFence) {
-      if (FENCE_CLOSE.test(done)) inFence = false;
-    } else if (FENCE_OPEN.test(done)) {
+      if (isFenceClose(done)) inFence = false;
+    } else if (isFenceOpen(done)) {
       inFence = true; openHasContent = true;
     } else if (done.trim() === "") {
       if (openHasContent) { sealed = seal(sealed, open); open = ""; openHasContent = false; }

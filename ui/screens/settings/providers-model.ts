@@ -24,6 +24,7 @@ import { describeError } from "./errors.ts";
 import { SecretField, scrubSecrets } from "./secret-field.ts";
 import { Store } from "./store.ts";
 import { connectBaseUrlIssue } from "./base-url-rule.ts";
+import { plural } from "../../kit/src/format.ts";
 
 export const OPENAI_KIND_LABEL = "OpenAI-compatible";
 export const CLAUDE_KIND_LABEL = "Claude-compatible";
@@ -270,7 +271,7 @@ export function describeTest(t: TestResult): { ok: boolean; summary: string; det
   const detail = scrubSecrets(t.detail).slice(0, 300);
   if (t.ok) {
     const n = t.modelCount;
-    return { ok: true, summary: n === undefined ? "Connected." : `Connected. ${n} chat model${n === 1 ? "" : "s"} available.`, detail };
+    return { ok: true, summary: n === undefined ? "Connected." : `Connected. ${n} chat model${plural(n)} available.`, detail };
   }
   return { ok: false, summary: "The provider did not accept the check. The key may be wrong or expired, or the address cannot be reached.", detail };
 }

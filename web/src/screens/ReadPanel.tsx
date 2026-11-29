@@ -3,6 +3,7 @@ import { Markdown } from "@llmide/screens/chat/MarkdownView.tsx";
 import type { HostApiCapability } from "../host-api/types.generated.ts";
 import type { ReadState } from "../read/controller.ts";
 import { Badge, Banner, Button, Card, EmptyState, ListRow, RowList, Skeleton } from "../ui/index.ts";
+import { copyText } from "../../../ui/kit/src/clipboard.ts";
 
 export interface ReadPanelProps {
   capabilities: ReadonlySet<HostApiCapability>;
@@ -18,7 +19,6 @@ type Model = NonNullable<ReadState["usage"]>[number]["models"][number];
 const meter = (m: Model) =>
   `${m.label ?? m.model}: ${m.limit > 0 ? `${m.used} of ${m.limit}` : m.used} ${m.unit} · ${m.window}${m.limit > 0 ? "" : ", no cap"}`;
 
-const copyText = (text: string) => { void globalThis.navigator?.clipboard?.writeText(text).catch(() => undefined); };
 const pctOf = (m: Model) => (m.limit > 0 ? Math.min(100, Math.round((m.used / m.limit) * 100)) : null);
 
 export function ReadPanel(p: ReadPanelProps) {

@@ -9,6 +9,7 @@ import { createHostFs } from "../../explorer/fs.ts";
 import { call } from "../core-api.ts";
 import { decodeExportBundle, runProjectExport } from "../export-project.ts";
 import { Button, ErrorText, NeedsHost } from "../ui.tsx";
+import { plural } from "../../../kit/src/format.ts";
 
 /**
  * The Mac's "Paths" project group: the project root and canonical folders with their explanations and Show in
@@ -103,8 +104,8 @@ export default function PathsSection({ initial }: { initial?: ProjectPaths | nul
       const fs = createHostFs();
       const r = await runProjectExport({ bundle, projectId: id, fs, nowIso: new Date().toISOString(), plansOnly: kind === "plans" });
       setExportNotice(kind === "plans"
-        ? r.plans === 0 ? "No plans to export." : `Exported ${r.plans} plan${r.plans === 1 ? "" : "s"} to llm-doc/plans.`
-        : `Exported ${r.meetings} meeting${r.meetings === 1 ? "" : "s"} and ${r.plans} plan${r.plans === 1 ? "" : "s"}.${r.plansWriteFailed ? " The plans side-export failed; the meetings were written." : ""}`);
+        ? r.plans === 0 ? "No plans to export." : `Exported ${r.plans} plan${plural(r.plans)} to llm-doc/plans.`
+        : `Exported ${r.meetings} meeting${plural(r.meetings)} and ${r.plans} plan${plural(r.plans)}.${r.plansWriteFailed ? " The plans side-export failed; the meetings were written." : ""}`);
     } catch (e) {
       setError(projectError(e));
     } finally {

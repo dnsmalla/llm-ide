@@ -11,6 +11,7 @@ import { SOURCE_TEXT, STATUS_TEXT, decodeIncidents, incidentSummary, isTestFile,
 import { AppliedNotRecorded, COST_TEXT, STEP_TEXT, finishProposal, resetSelfHealRun, runSelfHealFix, type RunStep } from "../self-heal-run.ts";
 import SelfHealAutoControls from "./SelfHealAutoControls.tsx";
 import { autoRunInProgress, subscribeAutoRun } from "../self-heal-auto.ts";
+import { plural } from "../../../kit/src/format.ts";
 
 const BASE = "/kb/self-heal/incidents";
 const why = (e: unknown): string => (e instanceof ApiError ? e.code : e instanceof Error ? e.message : String(e)).slice(0, 300);
@@ -147,7 +148,7 @@ export default function SelfHealSection() {
         <section className="st-stack" aria-label="Proposed fixes">
           {proposals.map((p) => (
             <div key={p.runId} className="st-note">
-              <p className="st-label">Fix proposed for {p.incidentIds.length} incident{p.incidentIds.length === 1 ? "" : "s"}</p>
+              <p className="st-label">Fix proposed for {p.incidentIds.length} incident{plural(p.incidentIds.length)}</p>
               {p.notes.map((n, k) => <p key={k}>{n}</p>)}
               <div className="st-row">
                 <Button disabled={busy} onClick={() => void openReview(p.runId)}>Review fix</Button>
@@ -173,11 +174,11 @@ export default function SelfHealSection() {
               <p className="st-label">
                 {SOURCE_TEXT[i.source]} · {i.category} · {STATUS_TEXT[i.status]}
                 {i.environmental ? ` · environmental (${i.environmental})` : ""}
-                {i.attempts > 0 ? ` · ${i.attempts} attempt${i.attempts === 1 ? "" : "s"}` : ""}
+                {i.attempts > 0 ? ` · ${i.attempts} attempt${plural(i.attempts)}` : ""}
               </p>
               <p>{i.message}</p>
               {i.note ? <p className="st-hint">{i.note}</p> : null}
-              <p className="st-hint">Seen {i.count} time{i.count === 1 ? "" : "s"}, last {new Date(i.lastSeen).toLocaleString()}</p>
+              <p className="st-hint">Seen {i.count} time{plural(i.count)}, last {new Date(i.lastSeen).toLocaleString()}</p>
               {i.history.length > 0 ? (
                 <details>
                   <summary>Earlier attempts ({i.history.length})</summary>

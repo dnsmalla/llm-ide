@@ -32,6 +32,7 @@ import { Card } from "./Card.tsx";
 import { LaneBoard } from "./LaneBoard.tsx";
 import { LoopRuns } from "./LoopRuns.tsx";
 import { FinalReviewToggle } from "./FinalReviewToggle.tsx";
+import { plural } from "../../kit/src/format.ts";
 
 
 // Wire the run manager to the real host once, when this chunk loads: startRun throws without it, and runs must
@@ -512,13 +513,13 @@ export default function Board({ active, projectRoot, focus }: BoardProps): React
       </header>
       {cleanup ? (
         <div className="loop-confirm" role="alertdialog" aria-label="Confirm worktree clean-up">
-          <p>Remove {cleanup.remove.length} worktree{cleanup.remove.length === 1 ? "" : "s"}? Kept: {cleanup.keep.length} (a loop's own branch with its draft MR, unshipped changes, a card waiting for Ship, a live run or an unreadable status).</p>
+          <p>Remove {cleanup.remove.length} worktree{plural(cleanup.remove.length)}? Kept: {cleanup.keep.length} (a loop's own branch with its draft MR, unshipped changes, a card waiting for Ship, a live run or an unreadable status).</p>
           <ul>{cleanup.remove.map((id) => <li key={id}><code>{worktrees.get(id)?.branch ?? id}</code></li>)}</ul>
           <div className="fx-actions">
             <button type="button" className="fx-btn" onClick={() => setCleanup(null)}>Cancel</button>
             <button type="button" className="fx-btn fx-primary" disabled={cleanup.remove.length === 0} onClick={() => void act(async () => {
               for (const runId of cleanup.remove) await invokeHost("loop_worktree_remove", { runId });
-              setNotice(`Removed ${cleanup.remove.length} worktree${cleanup.remove.length === 1 ? "" : "s"}; kept ${cleanup.keep.length}.`);
+              setNotice(`Removed ${cleanup.remove.length} worktree${plural(cleanup.remove.length)}; kept ${cleanup.keep.length}.`);
               setCleanup(null);
               await loadFacts();
             })}>Remove</button>

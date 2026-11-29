@@ -4,6 +4,7 @@
 // existing plan file.
 import type { ProjectFs } from "../mentions/project-fs";
 import { PLANS_DIR, planFilePath } from "./detect";
+import { hostErrorCode } from "../../../kit/src/host-error.ts";
 
 export type PlanSaveState =
   | { status: "idle" }
@@ -17,8 +18,6 @@ export interface PlanActionState {
   /** The user's edited title and text (Execute and later saves use them instead of the reply). */
   edited: { title: string; content: string } | null;
 }
-
-const codeOf = (e: unknown): string => (e && typeof e === "object" && typeof (e as { code?: unknown }).code === "string" ? (e as { code: string }).code : "");
 
 const IDLE: PlanActionState = { save: { status: "idle" }, executed: false, edited: null };
 
@@ -63,7 +62,7 @@ export class PlanController {
       this.set(chatId, messageId, { save: { status: "saved", path } });
       return path;
     } catch (e) {
-      const code = codeOf(e);
+      const code = hostErrorCode(e);
       const message = code === "no_project" ? "Open a project to save a plan." : code === "conflict" ? "The plan file changed on disk. Reload and save again." : "The plan could not be saved.";
       this.set(chatId, messageId, { save: { status: "error", message } });
       return null;
@@ -84,7 +83,7 @@ export class PlanController {
         this.remember(chatId, target, r.hash);
         return target;
       } catch (e) {
-        if (codeOf(e) !== "conflict") throw e;
+        if (hostErrorCode(e) !== "conflict") throw e;
         if (own !== null) throw e; // the user's own revision of a saved plan: tell them, never fork silently
         // the chat's earlier plan file was edited since: leave it alone and save this plan as a new file
       }
@@ -98,7 +97,7 @@ export class PlanController {
         this.remember(chatId, path, r.hash);
         return path;
       } catch (e) {
-        if (codeOf(e) !== "exists") throw e;
+        if (hostErrorCode(e) !== "exists") throw e;
       }
     }
     throw Object.assign(new Error("too many plans with this name"), { code: "exists" });

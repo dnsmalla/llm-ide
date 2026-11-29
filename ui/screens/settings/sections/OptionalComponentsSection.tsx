@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ComponentStatus } from "../host.ts";
-import { MERMAID_TEXT, componentError, componentStateLabel, sizeLabel } from "../components-model.ts";
+import { formatBytes } from "../../../kit/src/format.ts";
+import { MERMAID_TEXT, componentError, componentStateLabel } from "../components-model.ts";
 import { useEnv } from "../context.tsx";
 import { Button, ErrorText, NeedsHost } from "../ui.tsx";
 import TokenSavingSection from "./TokenSavingSection.tsx";
@@ -52,7 +53,7 @@ export default function OptionalComponentsSection() {
         <span className="st-label">{MERMAID_TEXT.title}</span>
         <p>
           <span className="st-status" data-tone={installed ? "ok" : "warning"}>{componentStateLabel(status)}</span>
-          {status ? <span className="st-hint"> · version {status.version} · {sizeLabel(status.sizeBytes)}</span> : null}
+          {status ? <span className="st-hint"> · version {status.version} · {formatBytes(status.sizeBytes)}</span> : null}
         </p>
         <p className="st-hint">{MERMAID_TEXT.hint}</p>
         <p className="st-hint">{status ? `Download host: ${status.host}` : error ? "Could not check" : "Reading the component state..."}</p>

@@ -19,9 +19,10 @@ import { DocGenStore } from "./store.ts";
 import type { Surface } from "./model.ts";
 import { safeRelativePath } from "../shell/bus";
 import { REVEAL_FAILED } from "./reveal.ts";
-import { COPY_SERVER_PATH_LABEL, copyText, serverPathOf } from "../shell/server-path.ts";
+import { COPY_SERVER_PATH_LABEL, serverPathOf } from "../shell/server-path.ts";
 import { pickTemplateFile } from "./template-file.ts";
 import type { ExternalSaver } from "./save.ts";
+import { copyText } from "../../kit/src/clipboard.ts";
 
 const stores = new Map<Surface, DocGenStore>();
 
@@ -122,7 +123,7 @@ export function GenerationSection({ surface, active, projectRoot, mode }: Sectio
     const rel = safeRelativePath(path);
     if (!rel) { setRevealNotice(REVEAL_FAILED); return; }
     if (serverFiles) {
-      if (projectRoot) copyText(serverPathOf(projectRoot, rel));
+      if (projectRoot) void copyText(serverPathOf(projectRoot, rel));
       return;
     }
     // A failure is shown, not swallowed: the screen's banner says the file could not be shown.

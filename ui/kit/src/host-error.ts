@@ -22,3 +22,10 @@ export function hostErrorText(e: unknown, table: HostErrorTable, fallback: strin
   }
   return message.slice(0, 300) || fallback;
 }
+
+/** The host's message alone: a string, an Error's message, or a `{ message }` object, trimmed. Empty when there is none. */
+export function hostErrorMessage(e: unknown): string {
+  if (typeof e === "string") return e.trim();
+  if (e instanceof Error) return e.message.trim();
+  return isRecord(e) && typeof e.message === "string" ? e.message.trim() : "";
+}

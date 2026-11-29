@@ -2,6 +2,7 @@
 // subscription with the desktop, which pushes only a kind and a count while it runs. The worker (public/sw-push.js)
 // shows the words. No React here.
 import type { HostLink } from "../host-api/connection.ts";
+import { messageOf as sharedMessageOf } from "../message-of.ts";
 
 export interface SubLike {
   readonly endpoint: string;
@@ -41,7 +42,7 @@ export function browserPushEnv(): PushEnv {
   };
 }
 
-const messageOf = (e: unknown) => (e instanceof Error && e.message ? e.message.slice(0, 500) : "Push notifications could not be set up.");
+const messageOf = (e: unknown) => sharedMessageOf(e, "Push notifications could not be set up.");
 
 export function createPushController(link: HostLink, env: PushEnv = browserPushEnv()) {
   let state: PushState = { kind: "unavailable", error: null };

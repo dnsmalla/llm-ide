@@ -1,10 +1,11 @@
 // Source selection: Library notes, project files, pasted text, and the list of what is selected. Selection holds
 // descriptors only; nothing is read until Generate. Every long list is windowed.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { formatBytes } from "../../kit/src/format.ts";
 import { StatusBanner } from "@llmide/ui-kit";
 import type { FsApi } from "../explorer/fs";
 import { describeFailure, isCancel } from "./errors.ts";
-import { estimateFit, formatBytes, MAX_SELECTED_SOURCES } from "./model.ts";
+import { estimateFit, MAX_SELECTED_SOURCES } from "./model.ts";
 import { filterNotes, loadNotes, type NotesIndexState } from "./notes-source.ts";
 import { looksTextual, MAX_SOURCE_FILE_BYTES, walkFolder, type WalkProgress } from "./project-files.ts";
 import { estimateChars, fileItem, isImageFile, noteItem, sendOrder, type SourceItem, type SourceSelection } from "./sources.ts";

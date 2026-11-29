@@ -5,6 +5,7 @@
 import { call, type CoreClient, type CoreResponse } from "./core-api.ts";
 import type { SelfHealHost, SelfHealPrepared } from "./host.ts";
 import { isRecord } from "../../kit/src/decode.ts";
+import { plural } from "../../kit/src/format.ts";
 
 /** The agent step's own bound (the core enforces it); the client waits a minute longer for the answer. */
 export const AGENT_TIMEOUT_MS = 30 * 60_000;
@@ -127,7 +128,7 @@ export async function runSelfHealFix(client: CoreClient, sh: SelfHealHost, onSte
     problem = `The outcome was not saved (${msg(e)}); the incidents go back to New when the core restarts.`;
   }
   if (proposed === 0 && prepared) await sh.remove(runId).catch(() => undefined);
-  if (proposed > 0) return { proposed, message: `${proposed} fix${proposed === 1 ? "" : "es"} proposed. Review below.` };
+  if (proposed > 0) return { proposed, message: `${proposed} fix${plural(proposed, "", "es")} proposed. Review below.` };
   return { proposed: 0, message: problem ?? "No fix proposed. An incident the agent could not fix counts an attempt (after 3 it needs you)." };
 }
 

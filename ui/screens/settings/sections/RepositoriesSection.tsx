@@ -33,6 +33,7 @@ import {
 } from "../repo-config.ts";
 import { REPOS_TEXT, sourcesError } from "../sources-model.ts";
 import { Button, ErrorText } from "../ui.tsx";
+import { plural } from "../../../kit/src/format.ts";
 
 // "Pull / Re-sync" is hidden: nothing reads the "sync" operation yet. Stored configs still decode it.
 const CHECK_URL_HINT = "Enter a valid GitLab instance URL first";
@@ -218,7 +219,7 @@ export default function RepositoriesSection() {
       const body = await call(client, "POST", "/kb/connect-github-issues", { provider: provider.id, repo: slug, state: "open" });
       const n = body && typeof body === "object" && typeof (body as { count?: unknown }).count === "number" ? (body as { count: number }).count : null;
       shellBus.publish({ type: "project-changed" });
-      if (!quiet) setStatus(n === null ? `Imported ${slug} issues.` : `Imported ${n} issue${n === 1 ? "" : "s"} from ${slug}.`);
+      if (!quiet) setStatus(n === null ? `Imported ${slug} issues.` : `Imported ${n} issue${plural(n)} from ${slug}.`);
       return n;
     } catch (e) {
       imported.current.delete(key);

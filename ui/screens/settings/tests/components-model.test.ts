@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { formatBytes } from "../../../kit/src/format.ts";
 import assert from "node:assert/strict";
 import {
   LOG_POLL_MS,
@@ -12,7 +13,6 @@ import {
   decodeRtkStatus,
   shortPath,
   singleFlight,
-  sizeLabel,
 } from "../components-model.ts";
 
 const status = { installed: true, version: "11.17.2", sizeBytes: 40_053, host: "cdn.jsdelivr.net" };
@@ -56,11 +56,11 @@ test("core log: decodes, drops NULs and keeps only a bounded tail", () => {
 });
 
 test("labels: sizes, state and the short path for the log header", () => {
-  assert.equal(sizeLabel(0), "0 B");
-  assert.equal(sizeLabel(512), "512 B");
-  assert.equal(sizeLabel(40_053), "39 KB");
-  assert.equal(sizeLabel(1_258_291), "1.2 MB");
-  assert.equal(sizeLabel(Number.NaN), "0 B");
+  assert.equal(formatBytes(0), "0 B");
+  assert.equal(formatBytes(512), "512 B");
+  assert.equal(formatBytes(40_053), "39 KB");
+  assert.equal(formatBytes(1_258_291), "1.2 MB");
+  assert.equal(formatBytes(Number.NaN), "0 B");
   assert.equal(componentStateLabel(null), "Not installed");
   assert.equal(componentStateLabel({ ...status, installed: false }), "Not installed");
   assert.equal(componentStateLabel(status), "Installed");

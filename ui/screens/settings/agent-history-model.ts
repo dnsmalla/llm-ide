@@ -2,6 +2,7 @@
 // small state machine (preview = dry run, confirm = real clear with the preview's signed
 // id) and a stale preview is counted again, never deleted on.
 import { call, type CoreClient } from "./core-api.ts";
+import { formatBytes } from "../../kit/src/format.ts";
 import {
   decodeAgentHistorySettings,
   decodeClearResult,
@@ -70,17 +71,6 @@ export function storeStateSentence(state: string): string {
   return "The history store reported a problem.";
 }
 
-export function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  const units = ["KB", "MB", "GB", "TB"];
-  let v = n / 1024;
-  let i = 0;
-  while (v >= 1024 && i < units.length - 1) {
-    v /= 1024;
-    i++;
-  }
-  return `${v.toFixed(v >= 100 ? 0 : 1)} ${units[i]}`;
-}
 
 export function compactSuccess(r: CompactResult): string {
   return `Compacted (${r.mode}): freed ${r.pagesFreed} pages, ${formatBytes(r.bytesBefore)} to ${formatBytes(r.bytesAfter)}.`;

@@ -20,6 +20,7 @@ import { autoChecksOnOpen, healthKey, itemHasMcp, linkedSignal, withKey, without
 import type { ActiveSummary, CatalogEntry, CatalogPage, CatalogSource, HealthResult, InstalledItem, ItemResult, UpdatePreview } from "./decoders.ts";
 import { ExtApiError, errorText, isRetryable } from "./errors.ts";
 import { consentLines, catalogNeverFetched, hasUpdate, orderKinds, outcomeText, refreshSummary, repairText, validateInstallPath, validateInstallUrl, type ConsentLine } from "./presentation.ts";
+import { plural } from "../../../kit/src/format.ts";
 
 export type Tab = "installed" | "browse" | "install";
 
@@ -541,7 +542,7 @@ export class ExtensionsModel {
       }
       this.set({ browseChecked: [] });
       if (failed.length) this.info(`Installed ${done} of ${a.entries.length}. Not installed: ${describeFailures(failed)}.`);
-      else this.succeed(`Installed ${done} item${done === 1 ? "" : "s"}. They are off until you switch them on.`);
+      else this.succeed(`Installed ${done} item${plural(done)}. They are off until you switch them on.`);
       return;
     }
     const item = this.item(a.itemId);
@@ -657,7 +658,7 @@ export class ExtensionsModel {
       await this.loadInstalled();
       const n = r.results.filter((x) => x.updateAvailable).length;
       const errors = r.results.filter((x) => x.error).length;
-      let text = n === 0 ? "Everything checked is up to date." : `${n} update${n === 1 ? "" : "s"} available.`;
+      let text = n === 0 ? "Everything checked is up to date." : `${n} update${plural(n)} available.`;
       if (errors > 0) text += ` ${errors} could not be checked.`;
       this.succeed(text);
     } catch (e) {

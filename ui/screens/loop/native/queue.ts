@@ -2,6 +2,7 @@
 // manager (one loop run per project at a time, the rest wait in FIFO order). This file only reads and removes what an
 // older build persisted, so that queue is answered once and never silently restarted.
 import type { LoopDefinition } from "./model.ts";
+import { plural } from "../../../kit/src/format.ts";
 
 /** One entry of the retired persisted queue. */
 export interface QueuedRun { loopId: string; scheduled: boolean; at: string; command?: string; inputPath?: string }
@@ -31,5 +32,5 @@ export function takeLegacyQueue(root: string, loops: readonly Pick<LoopDefinitio
   clearQueue(root, storage);
   if (entries.length === 0) return null;
   const names = [...new Set(entries.map((q) => loops.find((l) => l.id === q.loopId)?.name).filter((n): n is string => n !== undefined))];
-  return `${entries.length} run${entries.length === 1 ? "" : "s"} queued by an older version ${entries.length === 1 ? "was" : "were"} not restarted${names.length ? ` (${names.map((n) => `“${n}”`).join(", ")})` : ""}. Start ${entries.length === 1 ? "it" : "them"} again with ▶ Run.`;
+  return `${entries.length} run${plural(entries.length)} queued by an older version ${entries.length === 1 ? "was" : "were"} not restarted${names.length ? ` (${names.map((n) => `“${n}”`).join(", ")})` : ""}. Start ${entries.length === 1 ? "it" : "them"} again with ▶ Run.`;
 }

@@ -53,6 +53,7 @@ import { coreStatusStore } from "../shell/runtime";
 import { allowedModes, chatBlockReason, permissionsFromMe } from "../shell/permissions";
 import { projectIdFor } from "../docgen/docs-api";
 import { projectsFromMe } from "../settings/team-projects-model";
+import { plural } from "../../kit/src/format.ts";
 
 export interface ChatHost {
   /** Opens an allowlisted URL with the system handler. */
@@ -130,7 +131,7 @@ export function ChatScreen({ controller, store, core, host, initialSessionId = n
     const root = projectRootRef.current?.() ?? null;
     if (!root) throw new Error("open a project first");
     const facts = await saveProjectFact(memoryCore, { workspaceRoot: root }, root, fact);
-    return `Saved to this project's memory (${facts.length} fact${facts.length === 1 ? "" : "s"}). Later chats will recall it.`;
+    return `Saved to this project's memory (${facts.length} fact${plural(facts.length)}). Later chats will recall it.`;
   }, [memoryCore]);
   const memoryChip = useRef<HTMLButtonElement>(null);
   // Closing the viewer hands focus back to the chip that opened it.
@@ -570,7 +571,7 @@ export function ChatScreen({ controller, store, core, host, initialSessionId = n
       <section className="chat-main" aria-label={dock ? "Code Assistant" : "Chat"}>
         <DockHeader
           sessions={sessions} activeId={activeId} busyIds={busyIds} approvalIds={approvalIds} route={route} routeDisabled={busy || !activeId}
-          meta={`${turnCount} turn${turnCount === 1 ? "" : "s"}${sessionTotal ? ` · ${sessionTotal.text}` : ""}`}
+          meta={`${turnCount} turn${plural(turnCount)}${sessionTotal ? ` · ${sessionTotal.text}` : ""}`}
           onSelect={setActiveId} onNew={() => void newChat()} onCollapse={dock ? onCollapse : undefined}
           onRename={(title) => activeId && renameSession(activeId, title)}
           onDelete={() => activeId && deleteSession(activeId)} hasMessages={state.messages.length > 0}
@@ -643,7 +644,7 @@ export function ChatScreen({ controller, store, core, host, initialSessionId = n
                 <button ref={memoryChip} type="button" className="chat-icon-btn" aria-label={state.memory ? `Session memory ${state.memory.approxTokens} tokens` : "Memory"} aria-haspopup="dialog" aria-expanded={memoryOpen} title="Session memory" onClick={() => setMemoryOpen((v) => !v)}>
                   <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="2" fill="none" stroke="currentColor" strokeWidth="1.3"/><path d="M6 1.5v2M10 1.5v2M6 12.5v2M10 12.5v2M1.5 6h2M1.5 10h2M12.5 6h2M12.5 10h2" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"/></svg>
                 </button>
-                {memoryOpen ? <Floating anchor={memoryChip.current} placement="above-start" onDismiss={() => setMemoryOpen(false)} role="dialog" aria-label="Session memory" className="chat-popover chat-memory-popover" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setMemoryOpen(false); } }}>{state.memory && <p className="chat-muted">{state.memory.sessionFacts.toLocaleString()} session fact{state.memory.sessionFacts === 1 ? "" : "s"} from {state.memory.chars.toLocaleString()} characters (~{state.memory.approxTokens.toLocaleString()} tokens) are injected into this chat.</p>}<button type="button" className="chat-btn" onClick={() => void addMemoryToDraft()}>Add memory to prompt</button>
+                {memoryOpen ? <Floating anchor={memoryChip.current} placement="above-start" onDismiss={() => setMemoryOpen(false)} role="dialog" aria-label="Session memory" className="chat-popover chat-memory-popover" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setMemoryOpen(false); } }}>{state.memory && <p className="chat-muted">{state.memory.sessionFacts.toLocaleString()} session fact{plural(state.memory.sessionFacts)} from {state.memory.chars.toLocaleString()} characters (~{state.memory.approxTokens.toLocaleString()} tokens) are injected into this chat.</p>}<button type="button" className="chat-btn" onClick={() => void addMemoryToDraft()}>Add memory to prompt</button>
                   <button type="button" className="chat-btn" onClick={() => { setMemoryOpen(false); setProjectMemoryOpen(true); }}>Project memory</button></Floating> : null}
               </>}
               onSend={sendText}

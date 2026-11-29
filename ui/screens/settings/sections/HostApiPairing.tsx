@@ -16,6 +16,7 @@ import AlsoRevoke, { ALSO_LOADING_NOTE, isAlsoLoading, type AlsoState } from "./
 import { OFFLINE_UNAVAILABLE_NOTE, SEPARATE_LISTS_HINT, offlineCandidates, runRevokes, summarizeRevokes } from "../device-link-model.ts";
 import { describeSyncError, loadSyncStatus, revokeSyncDevice } from "../sync-model.ts";
 import { isRecord } from "../../../kit/src/decode.ts";
+import { copyText } from "../../../kit/src/clipboard.ts";
 
 /** `fingerprint`: the TLS listener's certificate pin (`sha256:` + 43 base64url characters); null for the dev listener.
  *  `addresses`: this computer's IPv4s for the pairing QR, best first; [] for the dev listener (or an older core). */
@@ -139,24 +140,6 @@ export function BrowserCertGuide({ pin }: { pin: HostPin }): ReactNode {
       <p className="st-hint">iPhones that scan the QR do not need this: the app pins the certificate itself.</p>
     </div>
   );
-}
-
-/** Writes `text` to the clipboard; falls back to selecting the link element so the user can copy it by hand. */
-export async function copyText(text: string, fallbackEl?: Element | null): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch (e) {
-    void e;
-    if (fallbackEl) {
-      const selection = window.getSelection();
-      const range = document.createRange();
-      range.selectNodeContents(fallbackEl);
-      selection?.removeAllRanges();
-      selection?.addRange(range);
-    }
-    return false;
-  }
 }
 
 export function CopyLinkButton({ link }: { link: string }): ReactNode {
@@ -416,3 +399,5 @@ export default function HostApiPairing(): ReactNode {
     </div>
   );
 }
+
+export { copyText };

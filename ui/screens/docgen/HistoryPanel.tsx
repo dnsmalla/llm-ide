@@ -1,10 +1,10 @@
 // History of generated documents (the files in llm-doc/generated), newest first, windowed.
 import { useEffect, useState, type ReactNode } from "react";
+import { formatBytes } from "../../kit/src/format.ts";
 import { StatusBanner } from "@llmide/ui-kit";
 import type { FsApi } from "../explorer/fs";
 import { describeFailure, isCancel } from "./errors.ts";
 import { loadHistory, type HistoryItem, type HistoryResult } from "./history.ts";
-import { formatBytes } from "./model.ts";
 import { VirtualList } from "./VirtualList";
 
 export interface HistoryPanelProps {

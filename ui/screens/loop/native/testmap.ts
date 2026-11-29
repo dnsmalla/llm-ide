@@ -6,6 +6,7 @@ import { pathInside } from "./input-path.ts";
 import { isTestFileName, isTestPath } from "./protected.ts";
 import { pytestCommand } from "./environment.ts";
 import { GRAPH_READ_MAX } from "./codegraph.ts";
+import { plural } from "../../../kit/src/format.ts";
 
 export interface TestRoot { packageDir: string; testDir: string; runner: string; command: string; languages: string[] }
 export interface TestStructure { generatedAt: string; roots: TestRoot[]; status: "ok" | "missing"; notes: string[] }
@@ -229,7 +230,7 @@ function renderTestMap(m: TestMap, plan?: TestPlanInfo): string {
   for (const e of m.entries.filter((x) => x.testedBy.length === 0).slice(0, 80)) lines.push(`- ${e.path}:${e.line} ${e.function}`);
   // The sections the Test Write and Refactor Planner prompts read: the step plan's todo files, in its order.
   lines.push("", "## Unit-test candidates", "");
-  for (const t of (plan?.todo ?? []).slice(0, 80)) lines.push(`- ${t.path}${t.functions ? ` (${t.functions} untested function${t.functions === 1 ? "" : "s"})` : ""}`);
+  for (const t of (plan?.todo ?? []).slice(0, 80)) lines.push(`- ${t.path}${t.functions ? ` (${t.functions} untested function${plural(t.functions)})` : ""}`);
   if ((plan?.todo.length ?? 0) > 80) lines.push(`- +${plan!.todo.length - 80} more in TEST-PLAN.md`);
   lines.push("", "## Refactor first", "");
   for (const r of plan?.refactorFirst ?? []) lines.push(`- ${r.path} (${r.loc} lines)`);

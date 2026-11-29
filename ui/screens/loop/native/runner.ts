@@ -5,6 +5,7 @@
 import { clampIterations, type LoopEngineConfig, type LoopStage } from "./model.ts";
 import { effectiveReviewAfter } from "./review.ts";
 import { LOOPBACK_IDENTICAL_STOP, LOOPBACK_MAX_ROUNDS, LOOPBACK_STOPPED_CODE, failureSignature, findingsText, headAndTail, groupOfCode, groupOfVerify, loopbackGroups, stoppedSummary, unchangedSummary, baselineSummary, type FindingsEntry, type LoopbackContext, type LoopbackGroup, type LoopbackSummary } from "./loopback.ts";
+import { plural } from "../../../kit/src/format.ts";
 
 export interface StageRunResult { ok: boolean; output: string; durationMs?: number; usage?: { costUsd?: number } }
 
@@ -427,7 +428,7 @@ async function runLoopInner(config: LoopEngineConfig, deps: RunnerDeps, reviews:
       // go on keeps its Verify loopback and its review order.
       if (result.ok && deps.endAfter && (await deps.endAfter(stage))) {
         iterations.push({ index: iteration, stages: iterationOutcomes, repair: null });
-        return { passed: true, iterationsUsed, stages: outcomes, iterations, failedStage: null, costUsd: spentUsd, statusSummary: `passed after ${iterationsUsed} iteration${iterationsUsed === 1 ? "" : "s"}` };
+        return { passed: true, iterationsUsed, stages: outcomes, iterations, failedStage: null, costUsd: spentUsd, statusSummary: `passed after ${iterationsUsed} iteration${plural(iterationsUsed)}` };
       }
       if (result.ok && runsOncePerRun(stage)) passedOnce.add(stage.id);
       if (result.ok && codeGroup && groupHead && deps.reviewStep && !reviews.closed.has(groupHead.id)) reviewDue.add(codeGroup.closerId);
@@ -528,7 +529,7 @@ async function runLoopInner(config: LoopEngineConfig, deps: RunnerDeps, reviews:
     }
     if (!failed) {
       iterations.push({ index: iteration, stages: iterationOutcomes, repair: null });
-      return { passed: true, iterationsUsed, stages: outcomes, iterations, failedStage: null, costUsd: spentUsd, statusSummary: `passed after ${iterationsUsed} iteration${iterationsUsed === 1 ? "" : "s"}` };
+      return { passed: true, iterationsUsed, stages: outcomes, iterations, failedStage: null, costUsd: spentUsd, statusSummary: `passed after ${iterationsUsed} iteration${plural(iterationsUsed)}` };
     }
     // A halt raised by the blocking stage itself (its agent call wrote something it must not) ends the run before any repair.
     const haltAfterFailure = haltedOutcome();

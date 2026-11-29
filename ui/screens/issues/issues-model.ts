@@ -1,4 +1,5 @@
 import { isRecord } from "../../kit/src/decode.ts";
+import { plural } from "../../kit/src/format.ts";
 // The Issues data as the core returns it (`GET /kb/issues`) plus the board's column derivation. The Mac's board
 // uses the label namespace shared by the most issues as its columns, falling back to Open/Closed; the same rule is
 // applied here so the desktop board cannot invent a different shape from the same rows.
@@ -367,7 +368,7 @@ export function createKeyAfter<K>(prev: K | null, outcome: CreateOutcome): K | n
 export function importSummary(body: unknown): string {
   const b = body && typeof body === "object" ? body as Record<string, unknown> : {};
   const n = typeof b.count === "number" ? b.count : typeof b.imported === "number" ? b.imported : null;
-  const head = n !== null ? `Imported ${n.toLocaleString("en")} issue${n === 1 ? "" : "s"}` : "Issues imported";
+  const head = n !== null ? `Imported ${n.toLocaleString("en")} issue${plural(n)}` : "Issues imported";
   if (b.truncated !== true) return `${head}.`;
   const wait = typeof b.retryAfter === "number" && Number.isFinite(b.retryAfter) && b.retryAfter > 0
     ? ` GitHub asked to wait ${Math.ceil(b.retryAfter)} s before more requests.`

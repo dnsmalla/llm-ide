@@ -5,6 +5,7 @@ import type { FsApi } from "../../explorer/fs";
 import { loopRunsInWorktree } from "./worktree-run.ts";
 import { decodeProjectStore, encodeProjectStore, type LoopProjectStore } from "./model.ts";
 import { beforeLearnedWrite, createSelfImprovementFolder, decodeLessons, encodeLessons, LESSONS_FILE, lessonsOf, overlayLessons, withoutLessons, type LessonEntry } from "./lessons.ts";
+import { hostErrorCode } from "../../../kit/src/host-error.ts";
 
 export const LOOP_FILE = "system/loop.json";
 
@@ -17,16 +18,12 @@ export type LoopLoad =
   | { kind: "missing" }
   | { kind: "corrupt"; message: string };
 
-function codeOf(e: unknown): string {
-  return typeof e === "object" && e !== null && typeof (e as { code?: unknown }).code === "string" ? (e as { code: string }).code : "";
-}
-
 export async function loadLoops(fs: LoopFs, path = LOOP_FILE): Promise<LoopLoad> {
   let read;
   try {
     read = await fs.read(path, 4_000_000);
   } catch (e) {
-    if (codeOf(e) === "missing" || codeOf(e) === "not_found") return { kind: "missing" };
+    if (hostErrorCode(e) === "missing" || hostErrorCode(e) === "not_found") return { kind: "missing" };
     throw e;
   }
   if (read.status !== "ok" || read.text === null || read.hash === null) {
@@ -75,7 +72,7 @@ async function readLessons(fs: LoopFs): Promise<LessonsRead> {
   try {
     read = await fs.read(LESSONS_FILE, 4_000_000);
   } catch (e) {
-    if (codeOf(e) === "missing" || codeOf(e) === "not_found") return { kind: "missing" };
+    if (hostErrorCode(e) === "missing" || hostErrorCode(e) === "not_found") return { kind: "missing" };
     throw e;
   }
   if (read.status !== "ok" || read.text === null || read.hash === null) return { kind: "corrupt" };

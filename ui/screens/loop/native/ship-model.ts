@@ -6,6 +6,7 @@ import type { LoopEngineConfig } from "./model.ts";
 import { reviewModeOf } from "./review.ts";
 import type { RunInfo } from "./worktree-run.ts";
 import { isCiHookPath } from "./protected.ts";
+import { plural } from "../../../kit/src/format.ts";
 
 /** The `POST /kb/loop/ship` body. `repo` is the provider slug (owner/name), never a path. */
 export interface ShipBody { worktree: string; branch: string; provider: "github" | "gitlab"; repo: string; base: string; title: string; body: string; patchId: string; allowSecret?: boolean; /** The loop's previous MR, only on the first ship of a branch restarted after it merged. */ mergedMr?: string }
@@ -236,8 +237,8 @@ export function discardWarning(status: WorktreeStatus | null, request: { provide
   } else {
     const files = status.changedFiles;
     const commits = status.localCommits;
-    const fileText = `${files} changed file${files === 1 ? "" : "s"}`;
-    const commitText = `${commits} commit${commits === 1 ? "" : "s"} that ${commits === 1 ? "was" : "were"} never pushed`;
+    const fileText = `${files} changed file${plural(files)}`;
+    const commitText = `${commits} commit${plural(commits)} that ${commits === 1 ? "was" : "were"} never pushed`;
     if (files > 0 && commits > 0) local = `${fileText} and ${commitText} will be deleted.`;
     else if (files > 0) local = `${fileText} will be deleted.`;
     else if (commits > 0) local = `${commitText} will be deleted.`;

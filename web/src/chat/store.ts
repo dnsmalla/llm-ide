@@ -1,6 +1,7 @@
 // The web chat as a pure reducer over Host API v1 events. Host text is data: clamped here, rendered as text by React.
 import type { HostApiCapability, HostApiEventMap } from "../host-api/types.generated.ts";
 import type { HostEvent } from "../host-api/connection.ts";
+import { strClip as str } from "../../../ui/kit/src/decode.ts";
 
 export const MAX_MESSAGES = 500;
 export const MAX_REPLY_CHARS = 1_000_000;
@@ -44,7 +45,6 @@ export type ChatAction =
 
 export const initialChatState: ChatState = { messages: [], turn: null, waiting: false, approvals: [], notice: null, loaded: false, seq: 0, capabilities: null };
 
-const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
 const cap = (m: WebMessage[]) => (m.length > MAX_MESSAGES ? m.slice(-MAX_MESSAGES) : m);
 const lastIndex = <T>(a: readonly T[], p: (x: T) => boolean) => { for (let i = a.length - 1; i >= 0; i--) if (p(a[i])) return i; return -1; };
 const isLive = (m: WebMessage) => m.role === "assistant" && m.status === "streaming";

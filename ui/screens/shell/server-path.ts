@@ -1,6 +1,8 @@
 // SSH server mode: the project lives on the server, so "Reveal in Finder" (this computer's file manager cannot open a
 // server file) becomes "Copy server path", which copies the absolute path on the server. One rule for every reveal button.
 
+import { copyText } from "../../kit/src/clipboard.ts";
+
 export const REVEAL_LABEL = "Reveal in Finder";
 export const COPY_SERVER_PATH_LABEL = "Copy server path";
 
@@ -13,15 +15,6 @@ export function serverPathOf(root: string, relPath: string): string {
   const rel = relPath.replace(/^\/+/, "");
   if (rel) return `${base}/${rel}`;
   return base || "/";
-}
-
-/** Puts text on the clipboard. A refused or missing clipboard is not an error worth showing: the copy just does not happen. */
-export function copyText(text: string): void {
-  try {
-    void navigator.clipboard?.writeText(text).catch(() => undefined);
-  } catch {
-    /* clipboard unavailable */
-  }
 }
 
 /** The file-manager button for a project-relative path: its label and what it does. */

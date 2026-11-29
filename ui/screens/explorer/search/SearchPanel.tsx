@@ -6,6 +6,7 @@ import { baseName, parentOf } from "../../../kit/src/paths.ts";
 import type { SearchController } from "./controller";
 import { skippedNotice, summaryText, scrollToReveal, truncationNotice, visibleFiles, windowRows, type FileHits, type Hit, type Row, type SearchOptions } from "./model";
 import { listedTargets, type ReplaceAllSummary, type ReplaceTarget } from "./replace";
+import { plural } from "../../../kit/src/format.ts";
 
 export const ROW_HEIGHT = 22;
 const DEFAULT_VIEWPORT = 400;
@@ -63,7 +64,7 @@ export function replaceAllRequest(snap: { files: readonly FileHits[]; dismissed:
   const paths = targets.map((t) => t.path);
   const n = snap.dismissed.size;
   const prompt = n === 0
-    ? `Replace all matches in ${paths.length.toLocaleString()} file${paths.length === 1 ? "" : "s"}?`
+    ? `Replace all matches in ${paths.length.toLocaleString()} file${plural(paths.length)}?`
     : `Replace all matches except the ${n.toLocaleString()} you dismissed?`;
   return { paths, targets, dismissed: snap.dismissed, prompt };
 }
@@ -169,7 +170,7 @@ export function SearchPanel({ controller, focusSignal = 0, initialViewport = DEF
     setReplaceNotice(null);
     void onReplaceAll(snap.query, snap.opts, targets, replacement, preserveCase).then(
       (r) => {
-        const parts = [`Replaced ${r.replacements.toLocaleString()} match${r.replacements === 1 ? "" : "es"} in ${r.files.toLocaleString()} file${r.files === 1 ? "" : "s"}`];
+        const parts = [`Replaced ${r.replacements.toLocaleString()} match${plural(r.replacements, "", "es")} in ${r.files.toLocaleString()} file${plural(r.files)}`];
         if (r.changed.length) parts.push(`${r.changed.length.toLocaleString()} skipped as changed since the search: ${r.changed.join(", ")}`);
         if (r.failed.length) parts.push(`${r.failed.length.toLocaleString()} could not be written: ${r.failed.join(", ")}`);
         setReplaceNotice(`${parts.join("; ")}.`);
@@ -216,7 +217,7 @@ export function SearchPanel({ controller, focusSignal = 0, initialViewport = DEF
     const common = { id: rowId(i), role: "option" as const, "aria-selected": snap.selected === i, "aria-posinset": i + 1, "aria-setsize": rows.length, style: { height: ROW_HEIGHT } };
     if (r.kind === "file") {
       return (
-        <div key={`f:${r.path}`} {...common} aria-expanded={!r.collapsed} aria-label={`${r.path}, ${r.count} result${r.count === 1 ? "" : "s"}${r.more ? " or more" : ""}`} className="sx-row sx-file" data-selected={snap.selected === i} title={r.path} onClick={() => controller.activate(i)}>
+        <div key={`f:${r.path}`} {...common} aria-expanded={!r.collapsed} aria-label={`${r.path}, ${r.count} result${plural(r.count)}${r.more ? " or more" : ""}`} className="sx-row sx-file" data-selected={snap.selected === i} title={r.path} onClick={() => controller.activate(i)}>
           <span className="sx-chevron" aria-hidden="true">{r.collapsed ? "▸" : "▾"}</span>
           <span className="sx-fname">{baseName(r.path)}</span>
           <span className="sx-fdir">{parentOf(r.path)}</span>

@@ -1,6 +1,6 @@
 // Pure parts of the project "Paths" and "Memory" groups (read-only host listings of the active project).
 import type { ProjectFolder, ProjectMemory, ProjectMemoryFile, ProjectPaths } from "./host.ts";
-import { hostErrorCode, hostErrorText } from "../shell/host-error.ts";
+import { hostErrorCode, hostErrorMessage } from "../../kit/src/host-error.ts";
 import { isRecord } from "../../kit/src/decode.ts";
 
 const clean = (v: unknown, max: number): string => {
@@ -62,14 +62,6 @@ export function decodeMemory(v: unknown): ProjectMemory | null {
     }
   }
   return { root: clean(v.root, 4096), graph, files };
-}
-
-/** 0 B, 812 B, 12 KB, 3.4 MB — the same scale Settings uses elsewhere. */
-export function bytesLabel(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
-  if (bytes < 1024) return `${Math.round(bytes)} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 /** A loopback backend URL -> its port, or a sentence explaining what is wrong. */
@@ -143,7 +135,7 @@ export const MEMORY_TEXT = {
 
 export function projectError(e: unknown): string {
   if (hostErrorCode(e) === "not_a_project") return PATHS_TEXT.serverOutdated;
-  const text = hostErrorText(e);
+  const text = hostErrorMessage(e);
   if (/no project is open/i.test(text) || hostErrorCode(e) === "no_project") return PATHS_TEXT.noProject;
   return text ? text.slice(0, 200) : "The project folders could not be read.";
 }
@@ -172,7 +164,7 @@ function cutAtWord(text: string, max: number): string {
 export function cloneError(e: unknown): string {
   if (hostErrorCode(e) === "no_project") return PATHS_TEXT.noProject;
   if (hostErrorCode(e) === "not_a_project") return PATHS_TEXT.serverOutdated;
-  const text = hostErrorText(e);
+  const text = hostErrorMessage(e);
   if (!text) return "The clone failed.";
   // Checked on the full text, before cutting, so a marker past the limit still counts.
   if (CLONE_AUTH_FAILURE.test(text)) return CLONE_AUTH_TEXT;

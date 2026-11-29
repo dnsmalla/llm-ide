@@ -7,7 +7,7 @@ import { ExecuteSection, OtherTurnHint } from "../screens/ExecuteScreen.tsx";
 import { TasksSection } from "../screens/TasksSection.tsx";
 import { LoopSection } from "../screens/LoopSection.tsx";
 import { WorkspaceScreen } from "../workspace/Workspace.tsx";
-import { registerSection, type SectionProps, type ShellContext } from "./registry.ts";
+import { registerSection, type SectionProps } from "./registry.ts";
 
 function AskSection({ ctx }: SectionProps) {
   const { actions: a, capabilities: caps, conn, chat, compose } = ctx;

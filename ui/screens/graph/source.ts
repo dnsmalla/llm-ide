@@ -3,7 +3,7 @@
 // builds absolute candidate paths from the project root the shell gave it; the host re-checks every one
 // and refuses anything outside the root or not named graph.json.
 import { relativePath } from "./decode.ts";
-import { hostErrorCode, hostErrorText } from "../shell/host-error.ts";
+import { hostErrorCode, hostErrorMessage } from "../../kit/src/host-error.ts";
 
 /** Where graph-kit writes it (ProjectLayout.graphDir = system/graph), then the flat legacy spot. */
 export const GRAPH_CANDIDATES: readonly string[] = ["system/graph/graph.json", "system/graph.json"];
@@ -49,7 +49,7 @@ export async function readProjectGraph(invoke: Invoke, root: string | null, rels
       if (typeof text !== "string") return { ok: false, kind: "error", message: "The host returned something that is not text.", tried };
       return { ok: true, text, path: rel };
     } catch (e) {
-      const message = hostErrorText(e) || "read failed";
+      const message = hostErrorMessage(e) || "read failed";
       const kind = classifyReadError(message, hostErrorCode(e));
       last = { ok: false, kind, message, tried };
       if (kind !== "not-found") return last; // a real failure (too large, host refusal) must not be masked by the next candidate

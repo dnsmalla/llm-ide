@@ -3,10 +3,10 @@ import type { SendExtras } from "./compose.ts";
 import type { HostLink } from "../host-api/connection.ts";
 import { HOST_API_LIMITS } from "../host-api/types.generated.ts";
 import { initialChatState, reduce, type ChatAction, type ChatState } from "./store.ts";
+import { messageOf } from "../message-of.ts";
 
 export const MAX_SEND_CHARS = 100_000; // chat.send.text maxLength
 const FRAME_OVERHEAD_BYTES = 1024; // the envelope around the payload: version, id, type, command, ts
-const messageOf = (e: unknown) => (e instanceof Error && e.message ? e.message.slice(0, 500) : "Something went wrong.");
 
 export interface ChatControllerOptions {
   historyLimit?: number;

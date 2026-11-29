@@ -101,6 +101,9 @@ const RULE = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/;
 /** Lines longer than this are never block syntax (fence, rule, table): the patterns below only see short lines. */
 export const MAX_SYNTAX_LINE = 2000;
 const short = (re: RegExp, line: string): boolean => line.length <= MAX_SYNTAX_LINE && re.test(line);
+/** True for a fence line (short enough for the pattern, so a padded line cannot backtrack). */
+export const isFenceOpen = (line: string): boolean => short(FENCE_OPEN, line);
+export const isFenceClose = (line: string): boolean => short(FENCE_CLOSE, line);
 const shortExec = (re: RegExp, line: string): RegExpExecArray | null => (line.length <= MAX_SYNTAX_LINE ? re.exec(line) : null);
 
 /** `| --- | :-: |` without a nested-quantifier pattern: split on `|`, every cell is dashes with optional colons. */

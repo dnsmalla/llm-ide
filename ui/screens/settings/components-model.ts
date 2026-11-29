@@ -109,14 +109,6 @@ export function decodeCoreLog(v: unknown): CoreLogText | null {
   return { path, text, exists };
 }
 
-/** 0 B, 81 KB, 1.2 MB — approximate is fine for a component size. */
-export function sizeLabel(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
-  if (bytes < 1024) return `${Math.round(bytes)} B`;
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
 /** What the Optional components card says about the renderer right now. */
 export function componentStateLabel(s: ComponentStatus | null): string {
   return !s || !s.installed ? MERMAID_TEXT.absent : MERMAID_TEXT.installed;

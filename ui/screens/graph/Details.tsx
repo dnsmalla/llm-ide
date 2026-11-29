@@ -1,6 +1,7 @@
 // Node details: everything the model knows about one node, as text. Labels and metadata come from an
 // untrusted file, so they are only ever rendered as React text children.
 import { useEffect, useState } from "react";
+import { formatBytes } from "../../kit/src/format.ts";
 import { invokeHost } from "../shell/host";
 import { shellBus } from "../shell/bus";
 import { MarkdownView } from "../library/MarkdownView";
@@ -10,12 +11,6 @@ import { communityColor } from "./colors.ts";
 import { CONFIDENCE_NAMES, edgeWeight } from "./weights.ts";
 
 export const MAX_NEIGHBOURS = 50;
-
-function formatBytes(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
-  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
-}
 
 export interface DetailsProps {
   model: GraphModel;

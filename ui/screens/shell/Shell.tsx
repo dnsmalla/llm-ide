@@ -54,6 +54,7 @@ import { quickSwitchRows } from "./menu-model";
 import { coreApiWarning } from "./core-api-floor";
 import { installGlobalErrorCapture, startSelfHealPump } from "./self-heal";
 import { startSelfHealAuto } from "./self-heal-auto-host";
+import { plural } from "../../kit/src/format.ts";
 declare const __FEATURE_AUTO_TASKS__: boolean | undefined;
 
 export interface ShellProps {
@@ -584,8 +585,8 @@ function ApprovalBadge({ onReveal }: { onReveal: () => void }) {
   const count = useSyncExternalStore(chatApprovalStore.subscribe, chatApprovalStore.get, chatApprovalStore.get);
   if (count <= 0) return null;
   return (
-    <button type="button" className="sh-approval-badge" aria-label={`${count} pending approval${count === 1 ? "" : "s"}. Open chat`} title="A chat is waiting for your approval" onClick={onReveal}>
-      {count} approval{count === 1 ? "" : "s"}
+    <button type="button" className="sh-approval-badge" aria-label={`${count} pending approval${plural(count)}. Open chat`} title="A chat is waiting for your approval" onClick={onReveal}>
+      {count} approval{plural(count)}
     </button>
   );
 }

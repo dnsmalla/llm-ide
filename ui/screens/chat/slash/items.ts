@@ -6,6 +6,7 @@ import { BUILTINS, RESERVED_NAMES, builtinDetail } from "./builtins";
 import { ownedDetail, safeDirectiveName, safeLine, safeToken } from "./sanitize";
 import type { Rankable } from "./rank";
 import { isRecord } from "../../../kit/src/decode.ts";
+import { plural } from "../../../kit/src/format.ts";
 
 export type ItemKind = "command" | "skill" | "subagent" | "librarySkill" | "hook" | "mcp" | "mode" | "model" | "file" | "note";
 
@@ -130,7 +131,7 @@ export function buildHookItems(raw: unknown): MenuItem[] {
     if (!isRecord(p) || typeof p.name !== "string") continue;
     const n = typeof p.hookCount === "number" ? p.hookCount : 0;
     if (!(n > 0 || p.declaresHooks === true) || out.length >= MAX_ITEMS_PER_SOURCE) continue;
-    out.push(item("hook", `hook:${safeLine(p.name, 80)}`, safeLine(p.displayName, 80) || p.name, `${n} hook${n === 1 ? "" : "s"}`, { target: { kind: "plugin", id: p.name } }));
+    out.push(item("hook", `hook:${safeLine(p.name, 80)}`, safeLine(p.displayName, 80) || p.name, `${n} hook${plural(n)}`, { target: { kind: "plugin", id: p.name } }));
   }
   return out;
 }

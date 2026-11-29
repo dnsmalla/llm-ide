@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 import { ACTION_LABELS, SOURCE_LABELS, cardTone, formatDuration, loopbackTitle, type CardAction, type CardView } from "./board-model.ts";
 import { decodeWorktreeStatus, discardWarning, type WorktreeStatus } from "../loop/native/ship-model.ts";
 import { formatStepReviews } from "../loop/native/issue-trail.ts";
+import { plural } from "../../kit/src/format.ts";
 
 /** A board's own answer to "may this card be discarded?": confirm with its text, or stop (the board said why itself). */
 export type DiscardCheck = () => Promise<
@@ -54,7 +55,7 @@ export function Card({ view, selected, onOpen, onAction, onDiscardStatus, reques
       {view.stepReviews ? <p className="fx-hint">Step reviews: {formatStepReviews(view.stepReviews)}</p> : null}
       {view.notShipped ? <p className="fx-hint" role="note">Not shipped: {view.notShipped}</p> : null}
       {view.shipOverride ? <p className="fx-hint">Shipped past a secret hit: {view.shipOverride.rule}{view.shipOverride.file ? ` at ${view.shipOverride.file}${view.shipOverride.line ? `:${view.shipOverride.line}` : ""}` : ""}.</p> : null}
-      {view.changed ? <p className="fx-hint">{view.changed.files}{view.changed.truncated ? "+" : ""} file{view.changed.files === 1 ? "" : "s"}{view.changed.additions != null ? ` · +${view.changed.additions}/−${view.changed.deletions ?? 0}` : ""}</p> : null}
+      {view.changed ? <p className="fx-hint">{view.changed.files}{view.changed.truncated ? "+" : ""} file{plural(view.changed.files)}{view.changed.additions != null ? ` · +${view.changed.additions}/−${view.changed.deletions ?? 0}` : ""}</p> : null}
       {view.test ? <p className="fx-hint">Test: {view.test.ok === null ? "unknown" : view.test.ok ? "passed" : "failed"}{view.test.command ? ` · ${view.test.command}` : ""}</p> : null}
       {view.loopback ? <div className="fx-failure" role="alert"><strong>{loopbackTitle(view.loopback)}</strong>{view.loopback.findings.trim() ? <pre>{view.loopback.findings}</pre> : null}</div> : null}
       {discardError ? <div className="fx-failure" role="alert">{discardError}</div> : null}

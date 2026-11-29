@@ -9,6 +9,7 @@ import type { RunInfo } from "../loop/native/worktree-run.ts";
 import type { WorktreeStatus } from "../loop/native/ship-model.ts";
 import { LANE_DONE, LANE_WAITING, stepLane, type CardAction, type CardView, type Lane } from "./board-model.ts";
 import { decodeRunRecordFacts, type ShipStatus } from "./columns.ts";
+import { plural } from "../../kit/src/format.ts";
 
 export type BoardRunLoop = Pick<LoopDefinition, "id" | "config" | "inputPath">;
 
@@ -38,13 +39,13 @@ export function loopReadTargets(loop: BoardRunLoop): string[] {
 /** True when the loop has an enabled Regression step (it reads the regression checks and fixed faults). */
 export const loopRunsRegression = (loop: BoardRunLoop): boolean => loop.config.stages.some((s) => s.enabled && s.kind === "regressionSweep");
 
-const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+const counted = (n: number, one: string) => `${n} ${one}${plural(n)}`;
 
 /** What a Regression step reads: the counts when known, else the two folders. */
 export function regressionReads(inputs: { checks: number; faults: number } | null): string {
   if (!inputs) return "Reads: regression checks (system/self-improvement/regressions/) and fixed faults (system/faults/)";
   if (inputs.checks + inputs.faults === 0) return "No regression checks yet: add one in Settings → Self-improvement";
-  return `Re-checks ${plural(inputs.checks, "regression check")} and ${plural(inputs.faults, "fixed fault")}`;
+  return `Re-checks ${counted(inputs.checks, "regression check")} and ${counted(inputs.faults, "fixed fault")}`;
 }
 
 export function runBarState(loop: BoardRunLoop, input: RunBarInput, inputs: { checks: number; faults: number } | null = null): RunBarState {
@@ -324,7 +325,7 @@ export function loopRunCardView(input: LoopRunCardInput): CardView {
     actions,
     durationSeconds: run.durationSeconds > 0 ? run.durationSeconds : null,
     costUsd: cost,
-    progressLabel: `${run.iterationsUsed} iteration${run.iterationsUsed === 1 ? "" : "s"}`,
+    progressLabel: `${run.iterationsUsed} iteration${plural(run.iterationsUsed)}`,
     ...(live?.progress != null ? { progress: live.progress } : {}),
     ...(changed ? { changed } : {}),
     ...(facts?.stepReviews ? { stepReviews: facts.stepReviews } : {}),

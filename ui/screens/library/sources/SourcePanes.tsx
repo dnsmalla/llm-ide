@@ -25,6 +25,7 @@ import { linkState, linkStateText, listSecretKeys, mapThrown, saveSecret, Source
 import * as T from "./source-text.ts";
 import { GooglePane } from "./google/GooglePane";
 import { GuideCard } from "./google/GuideCard";
+import { Field } from "./google/shared";
 import * as EZ from "./google/easy.ts";
 
 export interface PaneEnv {
@@ -91,20 +92,6 @@ function Badge({ state }: { state: LinkState }): ReactNode {
     <span className="lib-badge" data-state={state === "linked" ? "ok" : "off"}>
       {linkStateText(state)}
     </span>
-  );
-}
-
-function Field({ label, error, children }: { label: string; error?: string; children: ReactNode }): ReactNode {
-  return (
-    <label className="lib-field">
-      <span>{label}</span>
-      {children}
-      {error && (
-        <span className="lib-muted" role="alert">
-          {error}
-        </span>
-      )}
-    </label>
   );
 }
 

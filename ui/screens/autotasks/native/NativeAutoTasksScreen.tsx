@@ -25,6 +25,7 @@ import { releaseAutoTask, tryAcquireAutoTask } from "./lock.ts";
 import { getScheduledRun, stopScheduledRun, subscribeScheduledRun } from "./scheduled-run.ts";
 import { appendCustomRun, CUSTOM_RUNS_EVENT, readCustomRuns, type CustomTaskRun } from "./custom-schedule.ts";
 import "./native-autotasks.css";
+import { plural } from "../../../kit/src/format.ts";
 
 /** Paths git reports as changed right now; null when git cannot say. */
 async function changedPathsNow(projectRoot: string | null): Promise<string[] | null> {
@@ -214,7 +215,7 @@ export function NativeAutoTasksScreen({ projectRoot }: SectionProps): ReactNode 
         if (!runAllRef.current || abort.signal.aborted) break;
         if (await executeTask(id, abort.signal)) ok += 1;
       }
-      setNotice(abort.signal.aborted || !runAllRef.current ? `Run all stopped after ${ok} task${ok === 1 ? "" : "s"}.` : `Run all finished: ${ok} of ${ids.length} passed.`);
+      setNotice(abort.signal.aborted || !runAllRef.current ? `Run all stopped after ${ok} task${plural(ok)}.` : `Run all finished: ${ok} of ${ids.length} passed.`);
     } finally {
       runAllRef.current = false;
       runAbortRef.current = null;

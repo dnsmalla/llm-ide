@@ -4,6 +4,7 @@
 import { safeText } from "../shell/safe-text.ts";
 import type { SelfHealDiff, SelfHealPrepared, SelfHealVerified } from "./host.ts";
 import { isRecord } from "../../kit/src/decode.ts";
+import { plural } from "../../kit/src/format.ts";
 
 export type IncidentStatus = "new" | "fixing" | "proposed" | "ignored" | "needsHuman" | "fixed";
 export type IncidentSource = "ui" | "log" | "crash" | "server";
@@ -110,7 +111,7 @@ export function decodeIncidents(raw: unknown): IncidentView[] {
 export function incidentSummary(list: readonly IncidentView[]): string {
   if (list.length === 0) return "No incidents recorded.";
   const env = list.filter((i) => i.environmental !== null).length;
-  const n = `${list.length} incident${list.length === 1 ? "" : "s"}`;
+  const n = `${list.length} incident${plural(list.length)}`;
   return env > 0 ? `${n}, ${env} environmental (not app bugs).` : `${n}.`;
 }
 

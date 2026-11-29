@@ -1,5 +1,7 @@
 // ui/screens/settings/updates-model.ts
 // The host updater's status (desktop/src-tauri/src/updater.rs UpdateStatus), decoded defensively, and its one-line text.
+import { strOrNull as str } from "../../kit/src/decode.ts";
+
 export interface UpdateStatusView {
   configured: boolean;
   installKind: "self" | "package";
@@ -7,8 +9,6 @@ export interface UpdateStatusView {
   lastCheckedMs: number | null;
   error: string | null;
 }
-
-const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : null);
 
 export function decodeUpdateStatus(raw: unknown): UpdateStatusView | null {
   if (typeof raw !== "object" || raw === null) return null;

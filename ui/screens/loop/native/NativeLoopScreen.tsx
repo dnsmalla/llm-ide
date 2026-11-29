@@ -58,6 +58,7 @@ import { SCHEDULE_NOTICE_EVENT, loadSchedule, markPageRun, saveSchedule } from "
 import { unsavedWork } from "../../shell/unsaved-work.ts";
 import "./native-loop.css";
 import { isRecord } from "../../../kit/src/decode.ts";
+import { plural } from "../../../kit/src/format.ts";
 
 const stageKindLabel: Record<string, string> = {
   regressionSweep: "Regression sweep", shellCommand: "Shell command", skill: "Skill", artifactCheck: "Artifact check",
@@ -1097,7 +1098,7 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
           <label className="loop-field"><span>Acceptance criteria — what observable condition means done?</span><textarea rows={2} value={loop.acceptanceCriteria ?? ""} placeholder="Optional; included in repair/skill prompts." onChange={(e) => patchLoop((l) => { l.acceptanceCriteria = e.target.value || null; })} /></label>
           <label className="loop-field"><span>Scope globs (comma separated)</span><input value={loop.scopeGlobs.join(", ")} placeholder="src/**, tests/**" onChange={(e) => patchLoop((l) => { l.scopeGlobs = e.target.value.split(",").map((x) => x.trim()).filter(Boolean); })} /></label>
           <div className="loop-gates">
-            <h3>{enabledGates.length} gating check{enabledGates.length === 1 ? "" : "s"}.</h3>
+            <h3>{enabledGates.length} gating check{plural(enabledGates.length)}.</h3>
             <p className="loop-native-hint">Every iteration re-runs all stages from the top until each gating check passes.</p>
             <ol>{loop.config.stages.filter((s) => s.enabled).map((s, i) => <li key={s.id}><span>{i + 1}</span> {s.name} <code>{s.severity === "blocking" ? "verify" : "advisory"}</code> <code>{stageCheck(s)}</code></li>)}</ol>
           </div>
@@ -1209,7 +1210,7 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
         {selectedRun ? (
           <div className="loop-past-run loop-log-body" tabIndex={0} aria-label="Past run details">
             <div className="loop-inline"><h3>{selectedRun.loopName}</h3><span className="loop-spacer" />{runRecord ? <button type="button" className="loop-btn" onClick={() => revealRunRecord(selectedRun)}>{revealText("Reveal JSON")}</button> : null}<button type="button" className="loop-btn" onClick={closeRun}>Back</button></div>
-            <p className="loop-native-hint">{selectedRun.statusCode} · {new Date(selectedRun.startedAt).toLocaleString()} · {selectedRun.iterationsUsed} iteration{selectedRun.iterationsUsed === 1 ? "" : "s"}</p>
+            <p className="loop-native-hint">{selectedRun.statusCode} · {new Date(selectedRun.startedAt).toLocaleString()} · {selectedRun.iterationsUsed} iteration{plural(selectedRun.iterationsUsed)}</p>
             <p>{selectedRun.statusSummary}</p>
             {!runRecordLoaded ? <p className="loop-native-hint" role="status">Loading the run record…</p> : runRecord === null ? <p className="loop-native-hint">Could not load this run&apos;s record. It may have been removed or edited by hand.</p> : <>
               <p className="loop-native-hint">{budgetsLine(runRecord.config)}</p>

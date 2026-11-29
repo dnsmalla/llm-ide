@@ -4,6 +4,7 @@ import type { FsApi } from "../../explorer/fs";
 import type { LoopIterationOutcome } from "./runner.ts";
 import { ensureDir, parseTestResults } from "./testmap.ts";
 import { isRecord } from "../../../kit/src/decode.ts";
+import { hostErrorCode } from "../../../kit/src/host-error.ts";
 
 export interface LoopRunIndexEntry {
   id: string;
@@ -76,7 +77,7 @@ export async function appendRunRecord(fs: WriteHistoryFs, entry: LoopRunIndexEnt
   await ensureDir(fs, dir);
   // Idempotent and never an overwrite: a retry (possibly from a stored, truncated copy) after the first attempt died
   // past this write finds the record there already, and that one stays.
-  try { await fs.write(`${dir}/${entry.id}.json`, JSON.stringify(record, null, 2) + "\n", { expected_hash: null }); } catch (e) { if (errorCode(e) !== "exists") throw e; }
+  try { await fs.write(`${dir}/${entry.id}.json`, JSON.stringify(record, null, 2) + "\n", { expected_hash: null }); } catch (e) { if (hostErrorCode(e) !== "exists") throw e; }
   const idx = `system/loop-runs/index-${month}.jsonl`;
   for (let attempt = 1; ; attempt++) {
     let prior = "";
@@ -87,7 +88,7 @@ export async function appendRunRecord(fs: WriteHistoryFs, entry: LoopRunIndexEnt
       prior = r.text; hash = r.hash;
     } catch (e) {
       // Only a missing index is a new one; any other failure would surface later as a misleading "already exists".
-      if (!["not_found", "missing"].includes(errorCode(e))) throw e;
+      if (!["not_found", "missing"].includes(hostErrorCode(e))) throw e;
     }
     if (prior.split("\n").some((l) => indexLineHasId(l, entry.id))) return;
     const lines = (prior + JSON.stringify(entry) + "\n").split("\n").filter((l) => l.trim() !== "");
@@ -97,15 +98,11 @@ export async function appendRunRecord(fs: WriteHistoryFs, entry: LoopRunIndexEnt
       return;
     } catch (e) {
       // Another run finished at the same time and changed the index between this read and write: re-read and re-apply.
-      const code = errorCode(e);
+      const code = hostErrorCode(e);
       if ((code === "conflict" || code === "exists") && attempt < 5) continue;
       throw e;
     }
   }
-}
-
-function errorCode(e: unknown): string {
-  return typeof e === "object" && e !== null && typeof (e as { code?: unknown }).code === "string" ? (e as { code: string }).code : "";
 }
 
 function indexLineHasId(line: string, id: string): boolean {

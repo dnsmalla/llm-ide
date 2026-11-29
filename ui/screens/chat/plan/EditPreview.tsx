@@ -4,6 +4,7 @@
 import { useMemo, useState } from "react";
 import { callStats, diffRows, editFromTool, hunkView, type EditCall } from "./diff";
 import { safeLine } from "../slash/sanitize";
+import { plural } from "../../../kit/src/format.ts";
 
 export function displayPath(raw: string, resolve?: (raw: string) => string | null): string {
   const rel = resolve?.(raw) ?? null;
@@ -36,7 +37,7 @@ function DiffBody({ id, call }: { id: string; call: EditCall }) {
       {views.map((v, i) => (
         <pre key={i} className="chat-diff" aria-label={call.edits.length > 1 ? `Change ${i + 1}` : "Diff"}>
           {v.rows.map((r, j) => r.op === "skip"
-            ? <span key={j} className="chat-diff-skip">{`… ${r.count} unchanged line${r.count === 1 ? "" : "s"}\n`}</span>
+            ? <span key={j} className="chat-diff-skip">{`… ${r.count} unchanged line${plural(r.count)}\n`}</span>
             : <span key={j} data-op={r.op}>{`${r.op} ${r.text.length > 300 ? `${r.text.slice(0, 300)}…` : r.text}\n`}</span>)}
           {v.hiddenChanges > 0 && <span className="chat-diff-skip">{`… ${v.hiddenChanges} more changed lines not shown`}</span>}
         </pre>

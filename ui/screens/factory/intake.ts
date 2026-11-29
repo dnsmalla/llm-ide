@@ -10,6 +10,7 @@ import { safeRelativePath } from "../shell/bus.ts";
 import type { ItemFacts } from "./columns.ts";
 import { addItem, attachRun, newWorkItem, type ItemsFs, type WorkItemRecord } from "./items.ts";
 import type { StartRunFn } from "./send-back.ts";
+import { plural } from "../../kit/src/format.ts";
 
 export const SPEC_ROOT = "llm-doc";
 const SPEC_SKIP = `${SPEC_ROOT}/factory`; // the app's own readiness copies (Phase A Task 12)
@@ -115,7 +116,7 @@ export async function interruptedRunPlan(
 export function sendSummary(added: number, existing: number): string {
   if (added === 0 && existing === 0) return "Nothing to send.";
   if (added === 0) return existing === 1 ? "Already in the Factory." : `All ${existing} are already in the Factory.`;
-  const base = `Sent ${added} item${added === 1 ? "" : "s"} to the Factory`;
+  const base = `Sent ${added} item${plural(added)} to the Factory`;
   return existing > 0 ? `${base} (${existing} already there).` : `${base}.`;
 }
 

@@ -4,6 +4,7 @@
 // app already wrote uses the hash of what it wrote (compare-and-swap), so an edit made elsewhere is never lost.
 import type { FsApi } from "../explorer/fs";
 import { candidateName, GENERATED_DIR } from "./naming.ts";
+import { hostErrorCode } from "../../kit/src/host-error.ts";
 
 export type SaveFs = Pick<FsApi, "create" | "write">;
 
@@ -24,8 +25,6 @@ export interface Saved {
 
 const MAX_SUFFIX = 200;
 
-const codeOf = (e: unknown): string => (typeof e === "object" && e !== null && typeof (e as { code?: unknown }).code === "string" ? (e as { code: string }).code : "");
-
 /** Documents are plain UTF-8, LF, one trailing newline. */
 export function normalizeDocument(text: string): string {
   return text.replace(/\r\n?/g, "\n").replace(/\n*$/, "\n");
@@ -38,7 +37,7 @@ async function ensureDir(fs: SaveFs, dir: string): Promise<void> {
     try {
       await fs.create(at, "dir");
     } catch (e) {
-      if (codeOf(e) !== "exists") throw e; // an existing folder is what we want
+      if (hostErrorCode(e) !== "exists") throw e; // an existing folder is what we want
     }
   }
 }
@@ -53,7 +52,7 @@ export async function saveNewDocument(fs: SaveFs, stem: string, text: string, di
       const r = await fs.write(path, body, { expected_hash: null });
       return { path: r.path, hash: r.hash, size: r.size };
     } catch (e) {
-      if (codeOf(e) === "exists") continue;
+      if (hostErrorCode(e) === "exists") continue;
       throw e;
     }
   }
@@ -76,7 +75,7 @@ export async function saveNewExternal(saver: ExternalSaver, stem: string, text: 
       const r = await saver.save(name, body, null);
       return { path: `external:${r.name}`, hash: r.hash, size: r.size, external: true };
     } catch (e) {
-      if (codeOf(e) === "exists") continue;
+      if (hostErrorCode(e) === "exists") continue;
       throw e;
     }
   }

@@ -1,22 +1,19 @@
 // Project environment checks used by the Loop template/environment cards. This slice only DETECTS a test command
 // from the project's manifest; it never runs a command. Running is a separate approval-gated host feature.
 import type { FsApi } from "../../explorer/fs";
+import { hostErrorCode } from "../../../kit/src/host-error.ts";
 
 export type DetectFs = Pick<FsApi, "read"> & Partial<Pick<FsApi, "list">>;
 export const DETECTED_TEST = "<detected-test-command>";
 /** The Factory's Structure verify command until detection fills it; never the test command's placeholder. */
 export const DETECTED_STRUCTURE = "<detected-structure-command>";
 
-function codeOf(e: unknown): string {
-  return typeof e === "object" && e !== null && typeof (e as { code?: unknown }).code === "string" ? (e as { code: string }).code : "";
-}
-
 async function exists(fs: DetectFs, path: string, limit = 200_000): Promise<boolean> {
   try {
     const r = await fs.read(path, limit);
     return r.status === "ok";
   } catch (e) {
-    if (codeOf(e) === "missing" || codeOf(e) === "not_found") return false;
+    if (hostErrorCode(e) === "missing" || hostErrorCode(e) === "not_found") return false;
     return false;
   }
 }

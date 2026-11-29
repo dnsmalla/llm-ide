@@ -11,6 +11,7 @@ import { loopBranchSlug, repoPrefixFor, type RunInfo } from "./worktree-run.ts";
 import type { LoopApproval, LoopApprovalStatus } from "./approvals.ts";
 import { beforeLearnedWrite } from "./lessons.ts";
 import type { RepoConfig } from "../../settings/repo-config.ts";
+import { plural } from "../../../kit/src/format.ts";
 
 export interface StartDeps {
   host<T>(command: string, args?: Record<string, unknown>): Promise<T>;
@@ -209,7 +210,7 @@ async function startGuarded(d: StartDeps, i: StartInput, approvalToken: string |
     : 0;
   const notice = leftoverFiles === null
     ? "The worktree's state could not be read, so this run's changes will wait for your review instead of opening a merge request."
-    : leftoverFiles > 0 ? `${leftoverFiles} uncommitted file${leftoverFiles === 1 ? "" : "s"} from an earlier run on this loop's branch. This run's changes will wait for your review instead of opening a merge request.` : null;
+    : leftoverFiles > 0 ? `${leftoverFiles} uncommitted file${plural(leftoverFiles)} from an earlier run on this loop's branch. This run's changes will wait for your review instead of opening a merge request.` : null;
   let runConfig = target.config;
   if (!isFactory) {
     let needed = false;

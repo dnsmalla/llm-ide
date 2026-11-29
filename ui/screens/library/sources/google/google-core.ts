@@ -14,7 +14,7 @@
 // Pure apart from the injected `SourcesCore` (the shell's core client wrapped in adapter.ts, which holds the token).
 
 import type { SourcesCore } from "../source-core.ts";
-import { isRecord } from "../../../../kit/src/decode.ts";
+import { isRecord, strClip as clip } from "../../../../kit/src/decode.ts";
 
 export type Product = "gmail" | "gcal" | "gdrive";
 export const PRODUCTS: readonly Product[] = ["gmail", "gcal", "gdrive"];
@@ -228,7 +228,6 @@ export async function callGoogle<T = unknown>(core: SourcesCore, method: "GET" |
 
 // ---- decoders --------------------------------------------------------------------------------
 
-const clip = (v: unknown, n: number): string => (typeof v === "string" ? v.slice(0, n) : "");
 const int = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
 const strList = (v: unknown, max: number, len: number): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, max).map((x) => x.slice(0, len)) : []);
 function mustRecord(v: unknown): Record<string, unknown> {

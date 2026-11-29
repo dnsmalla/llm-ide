@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import type { ProjectMemory } from "../host.ts";
-import { MEMORY_TEXT, bytesLabel, fileManagerLabel, projectError } from "../project-model.ts";
+import { formatBytes } from "../../../kit/src/format.ts";
+import { MEMORY_TEXT, fileManagerLabel, projectError } from "../project-model.ts";
 import { useEnv, useRefreshOnFocus } from "../context.tsx";
 import { shellBus } from "../../shell/bus";
 import { inSshMode } from "../../shell/host.ts";
@@ -61,7 +62,7 @@ export default function MemorySection({ initial }: { initial?: { data: ProjectMe
             <span className="st-label">{MEMORY_TEXT.graph}</span>
             <div className="st-row">
               <span className="st-status" data-tone={data.graph ? "ok" : "warning"}>
-                {data.graph ? `${MEMORY_TEXT.generated} · ${bytesLabel(data.graph.sizeBytes)}` : MEMORY_TEXT.notGenerated}
+                {data.graph ? `${MEMORY_TEXT.generated} · ${formatBytes(data.graph.sizeBytes)}` : MEMORY_TEXT.notGenerated}
               </span>
               {data.graph && action ? (
                 <Button disabled={busy !== null} onClick={() => void reveal(data.graph!.path)}>{revealLabel}</Button>
@@ -77,7 +78,7 @@ export default function MemorySection({ initial }: { initial?: { data: ProjectMe
                 {data.files.map((f) => (
                   <li key={f.path} className="st-row">
                     <span className="st-pre st-grow">{f.name}</span>
-                    <span className="st-hint">{bytesLabel(f.sizeBytes)}</span>
+                    <span className="st-hint">{formatBytes(f.sizeBytes)}</span>
                     {action ? (
                       <Button disabled={busy !== null} onClick={() => void reveal(f.path)}>{revealLabel}</Button>
                     ) : null}

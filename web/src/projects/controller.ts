@@ -4,6 +4,7 @@
 import type { HostLink } from "../host-api/connection.ts";
 import type { HostApiResult } from "../host-api/types.generated.ts";
 import type { ProjectListStore, ProjectStore } from "../host-api/storage.ts";
+import { messageOf } from "../message-of.ts";
 
 export type Project = HostApiResult<"projects.list">["projects"][number];
 export type ProjectRole = Project["role"];
@@ -24,7 +25,6 @@ export const initialProjectsState: ProjectsState = {
 };
 
 const MAX_PROJECTS = 500; // projects.list maxItems
-const messageOf = (e: unknown) => (e instanceof Error && e.message ? e.message.slice(0, 500) : "Something went wrong.");
 const errorCode = (e: unknown): string | null =>
   e && typeof e === "object" && typeof (e as { code?: unknown }).code === "string" ? (e as { code: string }).code : null;
 

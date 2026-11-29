@@ -3,15 +3,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { load } from "./helpers.mjs";
 
-const { hostErrorText, hostErrorCode } = await load("host-error.ts");
+const { hostErrorMessage, hostErrorCode } = await load("../../kit/src/host-error.ts");
 
-test("hostErrorText: string, Error and { message } give the message; anything else gives empty", () => {
-  assert.equal(hostErrorText("  boom  "), "boom");
-  assert.equal(hostErrorText(new Error("bang")), "bang");
-  assert.equal(hostErrorText({ code: "x", message: "from the host" }), "from the host");
-  assert.equal(hostErrorText({ code: "x" }), "");
-  assert.equal(hostErrorText(null), "");
-  assert.equal(hostErrorText(42), "");
+test("hostErrorMessage: string, Error and { message } give the message; anything else gives empty", () => {
+  assert.equal(hostErrorMessage("  boom  "), "boom");
+  assert.equal(hostErrorMessage(new Error("bang")), "bang");
+  assert.equal(hostErrorMessage({ code: "x", message: "from the host" }), "from the host");
+  assert.equal(hostErrorMessage({ code: "x" }), "");
+  assert.equal(hostErrorMessage(null), "");
+  assert.equal(hostErrorMessage(42), "");
 });
 
 test("hostErrorCode: only a string code on an object", () => {

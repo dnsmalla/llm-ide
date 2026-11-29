@@ -3,12 +3,14 @@ import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from
 import { StatusBanner } from "@llmide/ui-kit";
 import { ContextMenu, type MenuItem } from "../ContextMenu";
 import { invokeHost } from "../../shell/host";
-import { COPY_SERVER_PATH_LABEL, REVEAL_LABEL, copyText, serverPathOf } from "../../shell/server-path.ts";
+import { COPY_SERVER_PATH_LABEL, REVEAL_LABEL, serverPathOf } from "../../shell/server-path.ts";
 import type { ScmController, ScmSnapshot } from "./controller";
 import {
   GROUP_LABEL, HOOKS_NOTE, MAX_MESSAGE_BYTES, ROW_HEIGHT, TOO_MANY_NOTICE, displayLine, letterWord, rowKey, scrollToReveal, splitPath, validateAmend,
   validateCommit, windowRows, type FileItem, type Row,
 } from "./model";
+import { plural } from "../../../kit/src/format.ts";
+import { copyText } from "../../../kit/src/clipboard.ts";
 
 export interface ChangesProps {
   controller: ScmController;
@@ -101,7 +103,7 @@ export function ChangesView({ controller, snap, onOpenFile, onOpenDiff, initialV
           </>
         )}
         <span className="ex-spacer" />
-        <span className="scm-count" aria-live="polite">{total === 0 ? "No changes" : `${total.toLocaleString()} change${total === 1 ? "" : "s"}`}</span>
+        <span className="scm-count" aria-live="polite">{total === 0 ? "No changes" : `${total.toLocaleString()} change${plural(total)}`}</span>
         <label className="scm-help">
           <input type="checkbox" aria-label="Include untracked files in Discard all" checked={withUntracked} disabled={busy} onChange={(e) => setWithUntracked(e.target.checked)} /> Untracked too
         </label>
@@ -151,7 +153,7 @@ export function ChangesView({ controller, snap, onOpenFile, onOpenDiff, initialV
             else if (id === "discard") void controller.discard([item]);
             else if (id === "copy") void navigator.clipboard?.writeText(item.entry.path).catch(() => undefined);
             else if (id === "reveal" && serverFiles) {
-              if (projectRoot) copyText(serverPathOf(projectRoot, item.entry.path));
+              if (projectRoot) void copyText(serverPathOf(projectRoot, item.entry.path));
             }
             else if (id === "reveal") void invokeHost("reveal_in_os", { relPath: item.entry.path }).catch(() => undefined);
           }}
@@ -199,7 +201,7 @@ function ScmRow({ row, index, size, snap, controller, busy, onOpen, onOpenFile, 
         aria-expanded={!row.collapsed}
         aria-posinset={index + 1}
         aria-setsize={size}
-        aria-label={`${GROUP_LABEL[row.group]}, ${row.count} file${row.count === 1 ? "" : "s"}`}
+        aria-label={`${GROUP_LABEL[row.group]}, ${row.count} file${plural(row.count)}`}
         data-group={row.group}
         data-focused={focused}
         style={{ height: ROW_HEIGHT }}

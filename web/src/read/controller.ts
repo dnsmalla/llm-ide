@@ -4,6 +4,7 @@
 import type { HostLink } from "../host-api/connection.ts";
 import type { HostApiResult } from "../host-api/types.generated.ts";
 import type { MeetingItem, PlanItem } from "../sync/kinds.ts";
+import { messageOf } from "../message-of.ts";
 
 export const MAX_SESSIONS = 500;
 export const MAX_OPEN_MESSAGES = 2000;
@@ -19,7 +20,6 @@ export interface ReadState {
   meetings: MeetingItem[] | null; plans: PlanItem[] | null; // filled only by the offline sync tier (read/snapshot.ts)
 }
 export const initialReadState: ReadState = { sessions: [], nextOffset: null, open: null, usage: null, loading: false, error: null, meetings: null, plans: null };
-const messageOf = (e: unknown) => (e instanceof Error && e.message ? e.message.slice(0, 500) : "Something went wrong.");
 
 export interface ReadControllerOptions {
   /** The project every read names; null/absent keeps the legacy/global (no-project) chat list. */

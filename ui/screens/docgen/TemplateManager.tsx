@@ -5,6 +5,7 @@ import { StatusBanner, useDialogFocus } from "@llmide/ui-kit";
 import type { Failure } from "./errors.ts";
 import { settlePick, type PickedTemplateFile } from "./template-file.ts";
 import { MAX_SECTIONS, type DocTemplate } from "./model.ts";
+import { plural } from "../../kit/src/format.ts";
 
 export interface TemplateManagerProps {
   templates: readonly DocTemplate[];
@@ -77,7 +78,7 @@ export function TemplateManager({ templates, busy, error, onSave, onDelete, onCl
             {importing ? (
               <form className="dg-tform" onSubmit={(e) => { e.preventDefault(); if (!imported) return; void onSave({ folder: null, name: imported.name, sections: imported.sections }).then((t) => { if (t) { setImporting(false); setImportText(""); } }); }}>
                 <label className="dg-field"><span>Paste a Markdown template</span><textarea rows={10} value={importText} placeholder={"# Template name\n\n## Section one\n\n## Section two"} onChange={(e) => setImportText(e.target.value)} /></label>
-                <p className="dg-muted">{imported ? `${imported.sections.length} section${imported.sections.length === 1 ? "" : "s"}: ${imported.sections.join(", ")}` : "Use # for the name and ## for each section."}</p>
+                <p className="dg-muted">{imported ? `${imported.sections.length} section${plural(imported.sections.length)}: ${imported.sections.join(", ")}` : "Use # for the name and ## for each section."}</p>
                 <div className="dg-actions"><button type="submit" className="dg-btn dg-primary" disabled={!imported || busy}>Import template</button><button type="button" className="dg-btn" onClick={() => setImporting(false)}>Cancel</button></div>
               </form>
             ) : (

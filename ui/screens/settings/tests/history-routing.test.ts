@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AgentHistoryModel, CLEAR_CONFIRM_WORD, clearConfirmed, compactSuccess, formatBytes, healthLines, scopeSentence, whenText } from "../agent-history-model.ts";
+import { formatBytes } from "../../../kit/src/format.ts";
+import { AgentHistoryModel, CLEAR_CONFIRM_WORD, clearConfirmed, compactSuccess, healthLines, scopeSentence, whenText } from "../agent-history-model.ts";
 import { RoutingModel, TIERS, draftFromLoaded, dropReasonText, isDirty, tierStatusText, validateDraft } from "../routing-model.ts";
 import { decodeCompactResult, decodeRoutingTiers, type RoutingTiers } from "../decoders.ts";
 import { deferred, fakeClient, fixture, reply } from "./helpers.ts";

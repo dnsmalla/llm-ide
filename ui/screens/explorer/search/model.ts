@@ -1,3 +1,4 @@
+import { plural } from "../../../kit/src/format.ts";
 // Search panel state: query/options, streamed results, flattened rows and windowing. Pure.
 
 export interface Hit {
@@ -205,7 +206,7 @@ export function summaryText(s: SearchState): string {
   if (s.phase === "idle") return "";
   if (s.phase === "error") return s.error ?? "Search failed";
   const files = s.files.length;
-  const base = `${s.matchCount} result${s.matchCount === 1 ? "" : "s"} in ${files} file${files === 1 ? "" : "s"}`;
+  const base = `${s.matchCount} result${plural(s.matchCount)} in ${files} file${plural(files)}`;
   if (s.phase === "searching") return s.matchCount === 0 ? "Searching…" : `${base}… searching`;
   const d = s.done;
   if (d?.cancelled) return `${base} (stopped)`;
@@ -227,7 +228,7 @@ export function truncationNotice(d: DoneInfo | null): string | null {
 export function skippedNotice(d: DoneInfo | null): string | null {
   if (!d) return null;
   const parts: string[] = [];
-  if (d.skippedLarge) parts.push(`${d.skippedLarge} large file${d.skippedLarge === 1 ? "" : "s"} (over 2 MB)`);
-  if (d.skippedBinary) parts.push(`${d.skippedBinary} binary file${d.skippedBinary === 1 ? "" : "s"}`);
+  if (d.skippedLarge) parts.push(`${d.skippedLarge} large file${plural(d.skippedLarge)} (over 2 MB)`);
+  if (d.skippedBinary) parts.push(`${d.skippedBinary} binary file${plural(d.skippedBinary)}`);
   return parts.length ? `Skipped ${parts.join(" and ")}.` : null;
 }

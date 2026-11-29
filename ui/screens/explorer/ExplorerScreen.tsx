@@ -35,6 +35,7 @@ import { setTerminalDockOpen, useTerminalDockOpen } from "./terminal/dock-state"
 import { TERMINAL_BUILT as SHARED_TERMINAL_BUILT, loadTerminalRuntime as sharedLoadRuntime, sharedTerminalManager } from "./terminal/shared";
 import { TerminalDock, DOCK_DEFAULT, clampDock } from "./terminal/TerminalDock";
 import type { TerminalRuntime } from "./terminal/runtime-types";
+import { plural } from "../../kit/src/format.ts";
 
 const ScmPanelLazy = lazy(() => import("./scm"));
 
@@ -209,7 +210,7 @@ export function ExplorerScreen({ active, projectRoot, mode, onOpenServerFolder, 
   // Tells the shell what a project change would lose here, so it can ask first (this screen remounts on a change).
   useEffect(() => unsavedWork.register(() => {
     const n = controller.getSnapshot().tabs.tabs.filter((t) => t.dirty).length;
-    return n === 0 ? null : `${n} unsaved file${n === 1 ? "" : "s"} in Explorer`;
+    return n === 0 ? null : `${n} unsaved file${plural(n)} in Explorer`;
   }), [controller]);
 
   useEffect(() => {

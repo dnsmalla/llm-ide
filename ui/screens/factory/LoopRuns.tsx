@@ -25,6 +25,7 @@ import type { ShipStatus } from "./columns.ts";
 import { core } from "../shell/runtime";
 import { isCheckOnlyLoop } from "../loop/native/check-only.ts";
 import { decodeWorktreeStatus } from "../loop/native/ship-model.ts";
+import { plural } from "../../kit/src/format.ts";
 
 export interface LoopRunsProps {
   projectRoot: string;
@@ -479,7 +480,7 @@ export function LoopRuns({ projectRoot, scope, scopeId = null, active }: LoopRun
       <header className="fx-head">
         <div className="fx-head-title">
           <h2>{scope} board</h2>
-          <p className="fx-summary">{shownCards.length} run{shownCards.length === 1 ? "" : "s"}</p>
+          <p className="fx-summary">{shownCards.length} run{plural(shownCards.length)}</p>
         </div>
         <span className="fx-spacer" />
         <FinalReviewToggle mode={boardLoop ? (boardLoop.config.reviewMode === "human" ? "human" : "auto") : null} busy={modeBusy} onChoose={(mode) => void chooseReviewMode(mode)} />
@@ -502,7 +503,7 @@ export function LoopRuns({ projectRoot, scope, scopeId = null, active }: LoopRun
           <button type="submit" className="fx-btn fx-primary" disabled={bar.blocked !== null || pending} title={bar.blocked ?? undefined}>▶ Run</button>
           {bar.blocked && !bar.inputError ? <p className="fx-hint">{bar.blocked}</p> : null}
           {runNote ? <p className="fx-hint" role="status">{runNote}</p> : null}
-          {queuedBehind > 0 ? <p className="fx-hint" role="status">{queuedBehind} run{queuedBehind === 1 ? "" : "s"} of this loop waiting for its turn.</p> : null}
+          {queuedBehind > 0 ? <p className="fx-hint" role="status">{queuedBehind} run{plural(queuedBehind)} of this loop waiting for its turn.</p> : null}
         </form>
       ) : ambiguous && !scopeId ? <p className="fx-hint">Two loops share this name; select one on the Loop page.</p> : null}
       {error ? <p className="fx-error" role="status">{error}</p> : null}

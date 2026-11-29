@@ -12,6 +12,7 @@ import { emptyTabs, requestClose, restoreTabs, serializeTabs, tabsReduce, type C
 import { beginSave, keepMine, newDoc, onDiskProbe, reloaded, saveFailed, saveSucceeded, type DocState } from "./conflict";
 import { languageFor } from "./lang";
 import { defaultKv, loadSession, saveSession, type KV } from "./session";
+import { plural } from "../../kit/src/format.ts";
 
 export type DocStatus = "loading" | "ready" | "binary" | "too_large" | "range" | "error";
 
@@ -729,7 +730,7 @@ export class ExplorerController {
   setClipboard(mode: "copy" | "cut"): void {
     const paths = topLevel(this.snap.selection.paths);
     this.clipboard = paths.length ? { mode, paths } : null;
-    this.set({ notice: this.clipboard ? { severity: "info", message: `${this.clipboard.paths.length} item${this.clipboard.paths.length === 1 ? "" : "s"} ${mode === "copy" ? "copied" : "cut"}.` } : null });
+    this.set({ notice: this.clipboard ? { severity: "info", message: `${this.clipboard.paths.length} item${plural(this.clipboard.paths.length)} ${mode === "copy" ? "copied" : "cut"}.` } : null });
   }
 
   /**
@@ -773,7 +774,7 @@ export class ExplorerController {
     this.set({
       notice: failures.length
         ? { severity: "warning", message: `${copied} copied; ${failures.length} could not be copied: ${failures.slice(0, 3).join(", ")}` }
-        : copied ? { severity: "info", message: `${copied} item${copied === 1 ? "" : "s"} copied.` } : null,
+        : copied ? { severity: "info", message: `${copied} item${plural(copied)} copied.` } : null,
     });
     this.queueGit();
   }
@@ -816,7 +817,7 @@ export class ExplorerController {
     await this.refreshDir(destDir);
     for (const p of clip.paths) await this.refreshDir(parentOf(p));
     const parts: string[] = [];
-    if (moved.length) parts.push(`${moved.length} item${moved.length === 1 ? "" : "s"} pasted`);
+    if (moved.length) parts.push(`${moved.length} item${plural(moved.length)} pasted`);
     if (conflicts.length) parts.push(`${conflicts.length} skipped because the destination exists or could not be written: ${conflicts.slice(0, 3).join(", ")}`);
     if (missing.length) parts.push(`${missing.length} no longer exist${missing.length === 1 ? "s" : ""}`);
     this.set({

@@ -23,6 +23,7 @@ import { missingChoices, repoChoices, resolveScope, syncRepos, type SyncOutcome 
 import "./issues.css";
 import { readRepoConfig } from "../settings/repo-config.ts";
 import { IssueDetail, type IssueDetailDeps } from "./IssueDetail.tsx";
+import { plural } from "../../kit/src/format.ts";
 
 const COLUMN_PAGE = 100;
 
@@ -124,7 +125,7 @@ export function IssuesScreen({ active, deps }: SectionProps & { deps: IssuesDeps
     };
     const report = (out: SyncOutcome) => {
       if (out.problems.length > 0) setError(out.problems.join(" · "));
-      else if (out.imported > 0) setNotice(`Imported ${out.imported} issue${out.imported === 1 ? "" : "s"}.`);
+      else if (out.imported > 0) setNotice(`Imported ${out.imported} issue${plural(out.imported)}.`);
     };
     // Refresh brings the saved repositories up to date first.
     if (opts.sync && inView.length > 0) {
@@ -242,7 +243,7 @@ export function IssuesScreen({ active, deps }: SectionProps & { deps: IssuesDeps
           <span>Search</span>
           <input type="search" value={filters.query} placeholder="Title, label, #number" onChange={(e) => setFilters((f) => ({ ...f, query: e.target.value }))} />
         </label>
-        <span className="iss-count" role="status">{visible.length.toLocaleString("en")} issue{visible.length === 1 ? "" : "s"}</span>
+        <span className="iss-count" role="status">{visible.length.toLocaleString("en")} issue{plural(visible.length)}</span>
         {pageNote ? <span className="iss-hint" role="status">{pageNote}</span> : null}
         <button type="button" className="iss-btn" onClick={() => void load({ sync: true })} disabled={phase === "loading" || busy} title="Fetch the latest issues from the provider">Refresh</button>
         <button type="button" className="iss-btn iss-primary" onClick={openCreate} disabled={busy || choices.length === 0}>New issue</button>

@@ -8,6 +8,7 @@ import { ExtApiError, shellCode, errorText, toExtApiError, type ExtResponse } fr
 import { checkHealth, type ExtCore, type HealthKind } from "./api.ts";
 import { autoChecksOnOpen, healthKey, linkedSignal, withKey, withoutKey } from "./health-model.ts";
 import { isRecord } from "../../../kit/src/decode.ts";
+import { plural } from "../../../kit/src/format.ts";
 
 type Rec = Record<string, unknown>;
 const rec = (v: unknown, at: string): Rec => {
@@ -857,7 +858,7 @@ export class LegacyModel {
           const next: Discovery = { ...data, [key]: data[key].map((it) => (picked.has(it.name) ? { ...it, enabled } : it)) };
           this.set({ discovery: { id, data: next, error: null, loading: false } });
         }
-        this.set({ notice: { text: `${names.length} ${kind}${names.length === 1 ? "" : "s"} ${enabled ? "on" : "off"}.`, error: false } });
+        this.set({ notice: { text: `${names.length} ${kind}${plural(names.length)} ${enabled ? "on" : "off"}.`, error: false } });
       } catch (e) {
         this.fail(e);
       }

@@ -1,4 +1,4 @@
-import { hostErrorText } from "../shell/host-error.ts";
+import { hostErrorMessage } from "../../kit/src/host-error.ts";
 import { isRecord } from "../../kit/src/decode.ts";
 // Pure parts of the "Connections" and "Repositories" groups: decode the core's catalog and repo allow-list,
 // keep untrusted text inert, and turn error codes into plain sentences. Selection is a visibility setting
@@ -117,6 +117,6 @@ export function sourcesError(e: unknown): string {
     case "TOKEN_RESPONSE_INVALID":
       return "The provider answered, but without a user for this token.";
     default:
-      return hostErrorText(e) ? hostErrorText(e).slice(0, 200) : "The action failed.";
+      return hostErrorMessage(e) ? hostErrorMessage(e).slice(0, 200) : "The action failed.";
   }
 }

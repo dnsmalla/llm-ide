@@ -8,7 +8,7 @@
 // Incident text is data: capture never hands it to a model. Only a Self-Heal fix run (Try to fix, or the daily run the
 // user turned on) shows it to the agent, fenced in BATCH.md. Pure apart from the injected deps, so it is tested with node.
 
-import { hostErrorCode, hostErrorText } from "./host-error.ts";
+import { hostErrorCode, hostErrorMessage } from "../../kit/src/host-error.ts";
 
 export type IncidentSource = "ui" | "log" | "crash" | "server";
 export interface IncidentReport {
@@ -88,7 +88,7 @@ export function reportUiIncident(category: "chat" | "loop", message: unknown): v
  */
 export function reportAppError(category: string, error: unknown, extraStack?: string): void {
   if (!enabled) return;
-  const raw = typeof error === "number" || typeof error === "boolean" ? String(error) : hostErrorText(error);
+  const raw = typeof error === "number" || typeof error === "boolean" ? String(error) : hostErrorMessage(error);
   const message = text(raw);
   if (message === null) return;
   if (pending.some((p) => p.category === category && p.message === message)) return;
@@ -112,7 +112,7 @@ export function hostErrorWorthReporting(command: string, error: unknown): boolea
   // An uncoded string is the host's own wording of an expected refusal (168 of them, e.g. "a graph generation is
   // still running"): recording them filled the daily automatic run with non-bugs. A thrown Error is the bridge itself
   // failing on this side, which is a bug.
-  return error instanceof Error && hostErrorText(error) !== "";
+  return error instanceof Error && hostErrorMessage(error) !== "";
 }
 
 type ErrorTarget = Pick<EventTarget, "addEventListener" | "removeEventListener">;

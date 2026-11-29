@@ -1,7 +1,7 @@
 // The desktop's client for the command-bus approval and schedule routes (docs/spec/command-bus.md sections 3 and 9).
 // Every server answer is decoded defensively; a nonce is kept in memory only and never rendered or logged.
 import type { RawResponse } from "../core";
-import { isRecord } from "../../../kit/src/decode.ts";
+import { isRecord, strClip as str, strOrNull as clipOrNull } from "../../../kit/src/decode.ts";
 
 export type Raw = (path: string, init?: { method?: "GET" | "POST" | "DELETE"; body?: unknown }) => Promise<RawResponse>;
 
@@ -22,8 +22,6 @@ export class BusCallError extends Error {
 
 const ID = /^[A-Za-z0-9_-]{8,64}$/;
 const NONCE = /^[0-9a-f]{64}$/;
-const str = (v: unknown, max: number): string => (typeof v === "string" ? v.slice(0, max) : "");
-const strOrNull = (v: unknown): string | null => (typeof v === "string" ? v.slice(0, 40) : null);
 
 export function decodeApprovals(b: unknown): PendingApproval[] {
   if (!isRecord(b) || !Array.isArray(b.items)) return [];
@@ -49,7 +47,7 @@ export function decodeSchedules(b: unknown): BusSchedule[] {
     if (h < 1 || h > 168) continue;
     out.push({
       id: s.id, kind: str(s.kind, 64), args: isRecord(s.args) ? s.args : {}, intervalHours: h, standing: s.standing === true,
-      standingUntil: strOrNull(s.standingUntil), createdAt: str(s.createdAt, 40), lastRunAt: strOrNull(s.lastRunAt),
+      standingUntil: clipOrNull(s.standingUntil, 40), createdAt: str(s.createdAt, 40), lastRunAt: clipOrNull(s.lastRunAt, 40),
     });
   }
   return out;

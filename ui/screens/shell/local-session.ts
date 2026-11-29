@@ -14,6 +14,7 @@ import {
   setSavedLoginNote,
   setSavedLoginRejected,
 } from "./saved-login-state";
+import { hostErrorCode } from "../../kit/src/host-error.ts";
 
 export interface LocalSessionHost {
   localLoginSession(): Promise<string | null>;
@@ -46,11 +47,6 @@ function statusOf(e: unknown): number {
   return typeof (e as { status?: unknown })?.status === "number" ? (e as { status: number }).status : 0;
 }
 
-function codeOf(e: unknown): string {
-  const code = (e as { code?: unknown })?.code;
-  return typeof code === "string" ? code : "";
-}
-
 /**
  * Testable binder: no singleton access, so a fake host and core can drive every branch.
  * `onRejected(true)` means the saved password was refused; `onRejected(false)` means a session was restored.
@@ -78,7 +74,7 @@ export function createLocalSessionBinder(
     try {
       return await sessionHost.localLoginSession();
     } catch (e) {
-      if (codeOf(e) !== "untrusted_core" || !isTrustedCore()) throw e;
+      if (hostErrorCode(e) !== "untrusted_core" || !isTrustedCore()) throw e;
       await pause(RESTORE_RETRY_MS);
       return await sessionHost.localLoginSession();
     }
@@ -111,7 +107,7 @@ export function createLocalSessionBinder(
       fresh = await sessionHost.localLoginRelogin();
     } catch (e) {
       // An untrusted core (adopted, or not verified right now) simply gets no automatic sign-in: no error is shown.
-      if (!stopped && codeOf(e) === "login_rejected") onRejected(true);
+      if (!stopped && hostErrorCode(e) === "login_rejected") onRejected(true);
       return;
     }
     if (!fresh || stopped) return;

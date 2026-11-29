@@ -7,6 +7,7 @@ import type { StepReviewCounts } from "../loop/native/issue-trail.ts";
 import { COLUMNS, COLUMN_LABELS, NOTE, columnFor, decodeRunRecordFacts, type Column, type ItemFacts, type LoopbackFacts, type RunRecordFacts, type ShipStatus } from "./columns.ts";
 import type { WorkItemRecord } from "./items.ts";
 import { isRecord } from "../../kit/src/decode.ts";
+import { plural } from "../../kit/src/format.ts";
 
 export { factoryAnchor, focusKeyFromAnchor } from "./anchor.ts";
 
@@ -428,7 +429,7 @@ export async function latestRecords(fs: HistoryFs, runIds: ReadonlySet<string>):
 /** "2 runs live in other projects": the board shows only the open project's cards, never another project's. */
 export function otherProjectsNote(live: readonly LiveRun[], projectRoot: string | null): string | null {
   const n = live.filter((r) => r.projectRoot !== projectRoot).length;
-  return n === 0 ? null : `${n} run${n === 1 ? "" : "s"} live in other projects`;
+  return n === 0 ? null : `${n} run${plural(n)} live in other projects`;
 }
 
 /** Phase A's `WorkItem` view of a card, for the Ship panel (it takes the five work-item fields only). */

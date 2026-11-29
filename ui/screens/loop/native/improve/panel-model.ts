@@ -7,6 +7,7 @@ import { loadLoops, saveLoops, type LoopFs } from "../store.ts";
 import { appendChangeLines, changeLine, newOutcomeLines, readChangeLog, unrecordedDecisions } from "./changes-log.ts";
 import type { CoreFetch } from "../stage-exec.ts";
 import { applyChange, invertChange, type ImprovementChange } from "./change.ts";
+import { plural } from "../../../../kit/src/format.ts";
 
 type LoadState = { store: LoopProjectStore; hash: string };
 export interface ApplyDeps {
@@ -198,5 +199,5 @@ export function reviewStatusLine(r: { saved: number; dropped: { reason: string }
   if ("failed" in r) return `Review failed: ${r.failed}. Nothing was changed; try again.`;
   if ("skipped" in r) return `No review: ${r.skipped}`;
   const dropped = r.dropped.length ? ` ${r.dropped.length} dropped: ${[...new Set(r.dropped.map((d) => d.reason))].join("; ")}` : "";
-  return `${r.saved} new suggestion${r.saved === 1 ? "" : "s"}.${dropped}`;
+  return `${r.saved} new suggestion${plural(r.saved)}.${dropped}`;
 }

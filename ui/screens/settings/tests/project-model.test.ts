@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PATHS_TEXT, bytesLabel, cloneError, codeDirOf, decodeMemory, decodePaths, folderNote, parseBackendUrl, projectError, safeRelativePath, syncProviderFor } from "../project-model.ts";
+import { formatBytes } from "../../../kit/src/format.ts";
+import { PATHS_TEXT, cloneError, codeDirOf, decodeMemory, decodePaths, folderNote, parseBackendUrl, projectError, safeRelativePath, syncProviderFor } from "../project-model.ts";
 
 const CLONE_AUTH_SENTENCE =
   "The repository refused access. If it is private, paste a personal access token with read access (GitHub: repo scope; GitLab: read_repository) and press Clone again.";
@@ -93,10 +94,10 @@ test("memory: graph optional, files validated and bounded, database rows ignored
 });
 
 test("labels and errors: sizes, and a missing project becomes a sentence", () => {
-  assert.equal(bytesLabel(0), "0 B");
-  assert.equal(bytesLabel(812), "812 B");
-  assert.equal(bytesLabel(12 * 1024), "12 KB");
-  assert.equal(bytesLabel(3.4 * 1024 * 1024), "3.4 MB");
+  assert.equal(formatBytes(0), "0 B");
+  assert.equal(formatBytes(812), "812 B");
+  assert.equal(formatBytes(12 * 1024), "12 KB");
+  assert.equal(formatBytes(3.4 * 1024 * 1024), "3.4 MB");
   assert.equal(projectError("no project is open"), PATHS_TEXT.noProject);
   assert.equal(projectError({ code: "no_project" }), PATHS_TEXT.noProject);
   assert.equal(projectError("boom"), "boom");

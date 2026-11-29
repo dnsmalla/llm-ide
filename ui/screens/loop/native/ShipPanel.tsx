@@ -14,6 +14,7 @@ import type { WorkItem } from "./factory.ts";
 import { sensitiveChangedFiles } from "./protected.ts";
 import { decodeWorktreeDiff, decodeWorktreeStatus, diffLineKind, discardWarning, reviewedPatchIdWarning, shipBlockedReason, shipCopy, shipRequest, shipState, shipTarget, splitDiffByFile, type ShipResult, type WorktreeDiff, type WorktreeStatus } from "./ship-model.ts";
 import type { RunInfo } from "./worktree-run.ts";
+import { plural } from "../../../kit/src/format.ts";
 
 const PREVIEW_LINES = 400;
 
@@ -228,7 +229,7 @@ export function ShipPanel({ info, item, initialDiff, passed, reviewedPatchId = n
       ) : null}
       {confirming === "anyway" && secretHit ? (
         <div className="loop-confirm" role="alertdialog" aria-label="Confirm ship anyway" ref={confirmRef}>
-          <p className="loop-warn">Ship anyway despite {secretHit.total} secret hit{secretHit.total === 1 ? "" : "s"}? This is logged in the run record. Remove them instead when possible.</p>
+          <p className="loop-warn">Ship anyway despite {secretHit.total} secret hit{plural(secretHit.total)}? This is logged in the run record. Remove them instead when possible.</p>
           <ul>{secretHit.hits.map((h, i) => <li key={i}><code>{h.rule}{h.file ? ` at ${h.file}${h.line ? `:${h.line}` : ""}` : ""}</code></li>)}</ul>
           <div className="loop-inline">
             <button type="button" className="loop-btn loop-btn-primary" disabled={busy} onClick={() => void ship(true)}>Ship anyway</button>

@@ -3,6 +3,7 @@
 import type { HostLink } from "../host-api/connection.ts";
 import type { HostApiRequest, HostApiResult } from "../host-api/types.generated.ts";
 import { ATTACH_LIMITS, readTextAttachment, type FileLike, type WebAttachment } from "./attachments.ts";
+import { messageOf } from "../message-of.ts";
 
 type Options = HostApiResult<"chat.options">;
 export type ComposeMode = Options["modes"][number];
@@ -30,7 +31,6 @@ export function decodeOptions(r: unknown): { modes: ComposeMode[]; models: Compo
   }
   return { modes, models };
 }
-const messageOf = (e: unknown) => (e instanceof Error && e.message ? e.message.slice(0, 500) : "Something went wrong.");
 
 export function createComposeController(link: HostLink, { projectId, onProjectRefused, surface = "ask" }: {
   projectId?: () => string | null;

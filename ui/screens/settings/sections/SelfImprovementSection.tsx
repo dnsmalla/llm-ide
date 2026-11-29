@@ -1,9 +1,10 @@
 import { useCallback, useMemo, useState } from "react";
 import { createHostFs } from "../../explorer/fs.ts";
+import { formatBytes } from "../../../kit/src/format.ts";
 import { AddFact } from "../../explorer/memory/ProjectMemoryView.tsx";
 import { saveProjectFact } from "../../explorer/memory/memory-model.ts";
 import { call } from "../core-api.ts";
-import { bytesLabel, fileManagerLabel, projectError } from "../project-model.ts";
+import { fileManagerLabel, projectError } from "../project-model.ts";
 import { useEnv, useRefreshOnFocus } from "../context.tsx";
 import { inSshMode } from "../../shell/host.ts";
 import { COPY_SERVER_PATH_LABEL, fileManagerActionFor } from "../../shell/server-path.ts";
@@ -71,7 +72,7 @@ export default function SelfImprovementSection() {
             {data.files.map((f) => (
               <li key={f.name} className="st-row">
                 <span className="st-grow"><span className="st-pre">{f.name}</span><br /><span className="st-hint">{f.what}</span></span>
-                <span className="st-hint">{!f.exists ? "not yet" : f.name === "regressions" ? `${data.checks.length} check(s)` : bytesLabel(f.sizeBytes)}</span>
+                <span className="st-hint">{!f.exists ? "not yet" : f.name === "regressions" ? `${data.checks.length} check(s)` : formatBytes(f.sizeBytes)}</span>
                 {f.exists && action ? <Button disabled={busy} onClick={() => reveal(f.path)}>{revealLabel}</Button> : null}
               </li>
             ))}

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { StatusBanner } from "@llmide/ui-kit";
 import type { ScmController, ScmSnapshot } from "./controller";
 import { displayLine } from "./model";
+import { plural } from "../../../kit/src/format.ts";
 
 const PREVIEW_LINES = 40;
 
@@ -29,7 +30,7 @@ export function HunkPane({ controller, snap }: { controller: ScmController; snap
       {h.status === "ready" && h.diff && !h.diff.truncated && count > 0 && (
         <>
           <div className="scm-hunks-bar" role="toolbar" aria-label="Hunk actions">
-            <button type="button" className="ex-btn" disabled={busy || picked === 0} onClick={() => void controller.applyHunks()}>{`${verb} ${picked} hunk${picked === 1 ? "" : "s"}`}</button>
+            <button type="button" className="ex-btn" disabled={busy || picked === 0} onClick={() => void controller.applyHunks()}>{`${verb} ${picked} hunk${plural(picked)}`}</button>
             <button type="button" className="ex-tool" onClick={() => controller.selectAllHunksNow()}>Select all</button>
             <button type="button" className="ex-tool" disabled={picked === 0} onClick={() => controller.clearHunks()}>Clear</button>
           </div>

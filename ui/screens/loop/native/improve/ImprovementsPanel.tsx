@@ -12,6 +12,7 @@ import {
   acceptImprovement, decideSimple, syncChangeLog, improveErrorLine, loadImproveState, outcomeLabel, revertImprovement, reviewStatusLine, shouldAutoReview,
   type ApplyResult, type ImproveRow, type ImproveState,
 } from "./panel-model.ts";
+import { plural } from "../../../../kit/src/format.ts";
 
 export interface ImprovementsPanelProps {
   fs: LoopFs;
@@ -67,7 +68,7 @@ function ProposalCard({ row, loop, busy, blocked, onAccept, onReject }: { row: I
       <ChangeView change={row.change} />
       {row.rationale ? <p className="loop-native-hint">{row.rationale}</p> : null}
       {excerpts.length ? <ul className="loop-imp-evidence" aria-label="Evidence">{excerpts.map((e, i) => <li key={i}>{e}</li>)}</ul> : null}
-      {row.evidence?.signalIds.length ? <p className="loop-native-hint">Based on {row.evidence.signalIds.length} recorded signal{row.evidence.signalIds.length === 1 ? "" : "s"}.</p> : null}
+      {row.evidence?.signalIds.length ? <p className="loop-native-hint">Based on {row.evidence.signalIds.length} recorded signal{plural(row.evidence.signalIds.length)}.</p> : null}
       <div className="loop-imp-scope" role="radiogroup" aria-label="Where to keep this">
         <label><input type="radio" name={`scope-${row.id}`} checked={scope === "project"} onChange={() => setScope("project")} /> This project only</label>
         <label title={projectOnly ? "This step is not shared between projects" : undefined}><input type="radio" name={`scope-${row.id}`} disabled={projectOnly} checked={scope === "general"} onChange={() => setScope("general")} /> All my projects</label>
@@ -185,7 +186,7 @@ export function ImprovementsPanel(props: ImprovementsPanelProps): ReactNode {
         <h2>Improvements</h2>
         <button type="button" className="loop-btn" disabled={reviewing} onClick={() => void review(true)}>{reviewing ? "Reviewing…" : "Review now"}</button>
       </div>
-      <p className="loop-native-hint" role="status">{status ?? (mine ? `${mine.finishedRunsSinceReview} finished run${mine.finishedRunsSinceReview === 1 ? "" : "s"} since the last review.` : "")}</p>
+      <p className="loop-native-hint" role="status">{status ?? (mine ? `${mine.finishedRunsSinceReview} finished run${plural(mine.finishedRunsSinceReview)} since the last review.` : "")}</p>
       {errorText ? <p className="loop-native-hint loop-imp-error">{errorText}</p> : null}
 
       <h3>Suggestions</h3>

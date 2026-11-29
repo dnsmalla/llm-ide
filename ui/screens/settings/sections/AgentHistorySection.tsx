@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { StatusBanner } from "@llmide/ui-kit";
-import { AgentHistoryModel, CLEAR_AGES, CLEAR_CONFIRM_WORD, clearSuccess, formatBytes, healthLines, rowLabel, scopeSentence, storeStateSentence, whenText, type ClearAge } from "../agent-history-model.ts";
+import { formatBytes } from "../../../kit/src/format.ts";
+import { AgentHistoryModel, CLEAR_AGES, CLEAR_CONFIRM_WORD, clearSuccess, healthLines, rowLabel, scopeSentence, storeStateSentence, whenText, type ClearAge } from "../agent-history-model.ts";
 import { LTA_MODES, LTA_TEXT, isLtaMode, ltaRestartText, needsOffConfirm, type LtaMode } from "../misc-model.ts";
 import { describeError } from "../errors.ts";
 import { useEnv, useModel, useRefreshOnFocus, useStore } from "../context.tsx";

@@ -1,4 +1,5 @@
 import { invokeHost } from "../shell/host.ts";
+import { strOrNull as str } from "../../kit/src/decode.ts";
 export type CaptureStateName = "recording" | "no_source" | "permission_lost" | "full" | "stopped" | "error";
 export type CaptureEvent = { type: "state"; state: CaptureStateName; platform: string | null; detail: string | null } | { type: "append"; row: number; time: string; speaker: string; text: string } | { type: "replace"; row: number; text: string } | { type: "closed"; row: number };
 export interface CaptureStatus { supported: boolean; trusted: boolean; recording: boolean; sessionId: string | null; startedAtMs: number | null; notesRoot: boolean; macAppRunning: boolean; devBuild: boolean }
@@ -8,7 +9,6 @@ export interface StopResult { note: FinalizedNote | null; keptPartial: boolean; 
 export interface PartialSummary { id: string; startedAtMs: number; rows: number }
 const STATES: readonly CaptureStateName[] = ["recording", "no_source", "permission_lost", "full", "stopped", "error"];
 const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : null);
-const str = (v: unknown, max: number): string | null => (typeof v === "string" ? (v.length > max ? v.slice(0, max) : v) : null);
 const nat = (v: unknown): number | null => (typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : null);
 const bool = (v: unknown) => v === true;
 export function decodeEvent(v: unknown): CaptureEvent | null { const r = obj(v); if (!r) return null; switch (r.type) {

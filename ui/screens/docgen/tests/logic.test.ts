@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildGenerateBody, estimateFit, fitNotice, formatBytes, MAX_BODY_CHARS, MAX_COMMAND, MAX_PROMPT, MAX_SOURCE_CONTENT, MAX_TOTAL_SOURCE_CHARS, validateDocRequest, type DocTemplate } from "../model.ts";
+import { formatBytes } from "../../../kit/src/format.ts";
+import { buildGenerateBody, estimateFit, fitNotice, MAX_BODY_CHARS, MAX_COMMAND, MAX_PROMPT, MAX_SOURCE_CONTENT, MAX_TOTAL_SOURCE_CHARS, validateDocRequest, type DocTemplate } from "../model.ts";
 import { candidateName, documentStem, slugify } from "../naming.ts";
 import { describeFailure, isCancel } from "../errors.ts";
 import { INITIAL_RUN, replacesUnsavedDocument } from "../run.ts";

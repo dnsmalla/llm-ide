@@ -13,6 +13,8 @@ import {
 } from "./saved-login-state";
 import type { StatusHint, StatusView } from "./status-view";
 import type { TrustGate } from "./trust-gate";
+import { copyText } from "../../kit/src/clipboard.ts";
+import { hostErrorCode } from "../../kit/src/host-error.ts";
 
 /** Shown when the core is not the one this app started: the login is used for this sign-in only, not saved. */
 const NOTE_NOT_SAVED_ADOPTED = "This core is not the one the app started, so your login was not saved.";
@@ -21,14 +23,9 @@ const NOTE_NOT_SAVED_SSH = "Signed in, but the login was not kept: the connectio
 /** Shown when an unticked sign-in could not clear a login saved earlier. */
 const NOTE_FORGET_FAILED = "Could not remove the saved login; open Settings → Account to forget it.";
 
-function codeOf(e: unknown): string {
-  const code = (e as { code?: unknown })?.code;
-  return typeof code === "string" ? code : "";
-}
-
 /** Text for a host command failure (the host sends `{code, message}`); anything else reads as a generic failure. */
 function hostErrorText(e: unknown): string {
-  const code = codeOf(e);
+  const code = hostErrorCode(e);
   if (code === "keychain_unavailable") return "Could not save your login on this computer. Untick “Keep me signed in” to sign in without saving.";
   if (code === "login_rejected") return "The email or password is incorrect.";
   if (code === "untrusted_core") return NOTE_NOT_SAVED_ADOPTED;
@@ -52,15 +49,6 @@ export function UntrustedCoreNotice({ url, onConfirm }: { url: string | null; on
   );
 }
 
-/** Copies text to the clipboard when the webview allows it; never throws. The app never runs the command. */
-function copyText(text: string): void {
-  try {
-    void navigator.clipboard?.writeText(text);
-  } catch {
-    /* clipboard unavailable: the command is shown on screen anyway */
-  }
-}
-
 /** One explanation with a copyable command. Text only: there is deliberately no button that runs anything. */
 export function HintNote({ hint }: { hint: StatusHint }) {
   return (
@@ -69,7 +57,7 @@ export function HintNote({ hint }: { hint: StatusHint }) {
       {hint.command && (
         <p className="sh-panel-text">
           <code>{hint.command}</code>{" "}
-          <button type="button" className="sh-button" aria-label={`Copy command: ${hint.command}`} onClick={() => copyText(hint.command ?? "")}>
+          <button type="button" className="sh-button" aria-label={`Copy command: ${hint.command}`} onClick={() => void copyText(hint.command ?? "")}>
             Copy
           </button>
         </p>
@@ -201,7 +189,7 @@ export function LoginPanel({ client, gate, getStatus }: { client: CoreClient; ga
         try {
           refresh = await host.localLoginSave(email, password);
         } catch (err) {
-          if (codeOf(err) !== "untrusted_core") throw err;
+          if (hostErrorCode(err) !== "untrusted_core") throw err;
           // An adopted (dev) core, or an ssh server not verified just now, cannot hold the login: sign in normally,
           // and say the login was not kept.
           setSavedLoginNote(sshMode ? NOTE_NOT_SAVED_SSH : NOTE_NOT_SAVED_ADOPTED);

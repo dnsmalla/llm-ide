@@ -1,6 +1,7 @@
 // Doc Gen and Visual: one screen, two surfaces (the surface only picks which templates and commands are offered,
 // the title and the wording; both generate through the same core route, like the Mac app).
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { formatBytes, plural } from "../../kit/src/format.ts";
 import { StatusBanner } from "@llmide/ui-kit";
 import { NoProjectCard } from "../shell/NoProjectCard";
 import { unsavedWork } from "../shell/unsaved-work.ts";
@@ -15,7 +16,7 @@ import type { Failure } from "./errors.ts";
 import { replacesUnsavedDocument, type RunState } from "./run.ts";
 import { SourcePanel, type SourceEnv } from "./SourcePanel";
 import { checklistSteps } from "./checklist.ts";
-import { MAX_COMMAND, MAX_PROMPT, formatBytes } from "./model.ts";
+import { MAX_COMMAND, MAX_PROMPT } from "./model.ts";
 import { estimateChars, sendOrder } from "./sources.ts";
 import type { DocGenStore } from "./store.ts";
 import { TemplateManager } from "./TemplateManager";
@@ -337,7 +338,7 @@ function PromptBar(p: { surface: "doc" | "visual"; prompt: string; sourceCount: 
   return (
     <section className="dg-prompt" aria-label="Prompt">
       <label className="dg-field"><span className="dg-sr">Prompt</span><textarea rows={2} value={p.prompt} maxLength={MAX_PROMPT} placeholder="Add a short prompt (optional)" onChange={(e) => p.onPrompt(e.target.value)} /></label>
-      <div className="dg-prompt-actions"><span className="dg-muted">{p.missing ?? `${p.sourceCount} source${p.sourceCount === 1 ? "" : "s"}${p.fit ? ` · ${p.fit.tokens.toLocaleString("en")} tokens` : ""}`}</span>{busy ? <button type="button" className="dg-btn" onClick={p.onCancel}>Cancel</button> : confirmReplace ? <><button type="button" className="dg-btn" onClick={() => setConfirmReplace(false)}>Keep document</button><button type="button" className="dg-btn dg-primary" disabled={p.missing !== null} onClick={generate}>Replace it</button></> : <button type="button" className="dg-btn dg-primary" disabled={p.missing !== null} aria-describedby={p.missing ? "dg-prompt-missing" : undefined} onClick={generate}>Generate</button>}</div>{confirmReplace ? <p className="dg-muted" role="alert">The current document is not saved. Generating again replaces it.</p> : null}{p.missing ? <p id="dg-prompt-missing" className="dg-muted">{p.missing}</p> : null}
+      <div className="dg-prompt-actions"><span className="dg-muted">{p.missing ?? `${p.sourceCount} source${plural(p.sourceCount)}${p.fit ? ` · ${p.fit.tokens.toLocaleString("en")} tokens` : ""}`}</span>{busy ? <button type="button" className="dg-btn" onClick={p.onCancel}>Cancel</button> : confirmReplace ? <><button type="button" className="dg-btn" onClick={() => setConfirmReplace(false)}>Keep document</button><button type="button" className="dg-btn dg-primary" disabled={p.missing !== null} onClick={generate}>Replace it</button></> : <button type="button" className="dg-btn dg-primary" disabled={p.missing !== null} aria-describedby={p.missing ? "dg-prompt-missing" : undefined} onClick={generate}>Generate</button>}</div>{confirmReplace ? <p className="dg-muted" role="alert">The current document is not saved. Generating again replaces it.</p> : null}{p.missing ? <p id="dg-prompt-missing" className="dg-muted">{p.missing}</p> : null}
       {p.useChat ? (
         <div className="dg-chat-save">
           <button type="button" className="dg-btn" disabled={p.chatReply === null || chatSavedNow} title={p.chatReply === null ? "No finished assistant reply yet. Send a message in the chat first." : chatSavedNow ? "Already saved this reply. Send another message to save again." : "Save the chat's latest reply to the output folder (does not change the document)."} onClick={p.onSaveChat}>
