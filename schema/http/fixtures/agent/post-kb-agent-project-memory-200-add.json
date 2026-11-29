@@ -1,0 +1,17 @@
+{
+  "endpoint": "POST /kb/agent/project-memory",
+  "status": 200,
+  "request": {
+    "body": {
+      "repo": "/example/workspace",
+      "workspaceRoot": "/example/workspace",
+      "fact": "Run the tests with make test."
+    }
+  },
+  "response": {
+    "facts": [
+      "[perf|store] The project keeps its cache in memory.",
+      "Run the tests with make test. (t:2026-11-29)"
+    ]
+  }
+}

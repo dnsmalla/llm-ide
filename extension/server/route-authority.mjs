@@ -382,6 +382,7 @@ export const ROUTE_POLICY = Object.freeze([
   ]),
   ...rules('fs.write', 'POST', [
     '/auth/me/repos',
+    '/kb/agent/project-memory',
     '/kb/agent/self-improvement/inbox',
     '/kb/agent/self-improvement/claim',
     '/kb/docs/seed',

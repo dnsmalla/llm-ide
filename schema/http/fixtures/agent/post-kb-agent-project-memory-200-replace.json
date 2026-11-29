@@ -1,0 +1,16 @@
+{
+  "endpoint": "POST /kb/agent/project-memory",
+  "status": 200,
+  "request": {
+    "body": {
+      "repo": "/example/workspace",
+      "fact": "The cache lives in SQLite now.",
+      "replace": "[perf|store] The project keeps its cache in memory."
+    }
+  },
+  "response": {
+    "facts": [
+      "The cache lives in SQLite now. (t:2026-11-29)"
+    ]
+  }
+}

@@ -2840,6 +2840,27 @@ export type DeleteKbAgentProjectMemoryResponse200 = {
 
 export type DeleteKbAgentProjectMemoryResponse404 = CommonError;
 
+/** Request parts for `POST /kb/agent/project-memory` (schema/http/agent.schema.json). */
+export type PostKbAgentProjectMemoryRequest = {
+  body: {
+    /** Absolute root from the GET above */
+    repo: string;
+    workspaceRoot?: string;
+    /** the fact to add (whitespace collapsed) */
+    fact: string;
+    /** an existing fact to change into `fact`, by its identity */
+    replace?: string;
+  };
+};
+
+export type PostKbAgentProjectMemoryResponse200 = {
+  facts: string[];
+};
+
+export type PostKbAgentProjectMemoryResponse400 = CommonError;
+
+export type PostKbAgentProjectMemoryResponse404 = CommonError;
+
 /** Request parts for `GET /kb/agent/self-improvement/inbox` (schema/http/agent.schema.json). */
 export type GetKbAgentSelfImprovementInboxRequest = {
   query: {
@@ -9170,6 +9191,14 @@ export interface ApiEndpoints {
     responses: {
       200: DeleteKbAgentProjectMemoryResponse200;
       404: DeleteKbAgentProjectMemoryResponse404;
+    };
+  };
+  "POST /kb/agent/project-memory": {
+    request: PostKbAgentProjectMemoryRequest;
+    responses: {
+      200: PostKbAgentProjectMemoryResponse200;
+      400: PostKbAgentProjectMemoryResponse400;
+      404: PostKbAgentProjectMemoryResponse404;
     };
   };
   "GET /kb/agent/self-improvement/inbox": {

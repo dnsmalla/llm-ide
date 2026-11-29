@@ -535,7 +535,9 @@ const isSelfHealRoute = (url) => { const p = String(url || '').split('?')[0]; re
 //   v165 — agent/v2 stream, additive: a `thinking` event { type, text } carries the model's summarized thinking. The engine
 //          asks for `thinking: { type: "adaptive", display: "summarized" }` only on models the SDK lists as adaptive-thinking
 //          (their default mode already); display changes visibility only, so no extra tokens. Gateway turns send no thinking config.
-const SERVER_API_VERSION = 165;
+//   v166 — POST /kb/agent/project-memory { repo, workspaceRoot?, fact, replace? } → 200 { facts }: a fact added by hand
+//          (memory viewer, chat /remember) or `replace`d by identity; 3-500 chars, one line, secret-looking refused (400).
+const SERVER_API_VERSION = 166;
 // Every endpoint this server can serve. ENDPOINTS (below) is what /health
 // advertises: this list minus the paths of features LLMIDE_FEATURES disabled.
 const ALL_ENDPOINTS = [

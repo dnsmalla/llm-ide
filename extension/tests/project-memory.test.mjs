@@ -1494,3 +1494,25 @@ test('sessionProjectFacts: the most relevant curated facts of the open project, 
     assert.equal(memory.sessionProjectFacts({ workspaceRoot: ws }, null, 'x'), '', 'no anonymous reads');
   } finally { fs.rmSync(ws, { recursive: true, force: true }); }
 });
+
+test('POST /kb/agent/project-memory adds a fact by hand, changes one in place of another, and refuses bad input', async () => {
+  reset();
+  const u = provision();
+  const root = tmpRepo(u, 'http-add');
+  writer.appendChatMemory({ root, facts: ['The cache lives in memory.'] });
+  const post = async (body) => { const res = mkRes(); await handleAgentRoutes(mkReq('POST', '/kb/agent/project-memory', body), res, { userId: u, url: '/kb/agent/project-memory' }); return res; };
+  let res = await post({ repo: root, fact: '  Run the tests\n with make test.  ' });
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.body.facts.map(stripFactStamp), ['The cache lives in memory.', 'Run the tests with make test.'], 'one line, whitespace collapsed');
+  res = await post({ repo: root, fact: 'The cache lives in SQLite now.', replace: 'The cache lives in memory.' });
+  assert.deepEqual(res.body.facts.map(stripFactStamp), ['Run the tests with make test.', 'The cache lives in SQLite now.']);
+  assert.equal((await post({ repo: root, fact: 'x', })).statusCode, 400, 'too short');
+  assert.equal((await post({ repo: root, fact: 'y'.repeat(501) })).statusCode, 400, 'too long');
+  const secret = await post({ repo: root, fact: 'The deploy key is sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGH' });
+  assert.equal(secret.statusCode, 400, 'a secret is never written to the shared folder');
+  assert.match(secret.body.error.message, /secret/);
+  assert.equal((await post({ repo: root, fact: 'New text here.', replace: 'not in memory' })).statusCode, 404);
+  assert.equal((await post({ repo: '/tmp/nope', fact: 'x is y' })).statusCode, 404);
+  assert.deepEqual(writer.readChatMemoryFacts(root).map(stripFactStamp), ['Run the tests with make test.', 'The cache lives in SQLite now.'], 'refusals wrote nothing');
+  fs.rmSync(root, { recursive: true, force: true });
+});

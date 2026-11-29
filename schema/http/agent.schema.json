@@ -1507,6 +1507,57 @@
         }
       }
     },
+    "POST /kb/agent/project-memory": {
+      "description": "API 166: add one fact by hand (memory viewer, chat /remember), or change one: `replace` names it by identity, as DELETE does. One line, 3-500 characters; a secret-looking fact is refused (the memory folder is shared).",
+      "request": {
+        "body": {
+          "type": "object",
+          "required": [
+            "repo",
+            "fact"
+          ],
+          "properties": {
+            "repo": {
+              "type": "string",
+              "description": "Absolute root from the GET above"
+            },
+            "workspaceRoot": {
+              "type": "string"
+            },
+            "fact": {
+              "type": "string",
+              "description": "the fact to add (whitespace collapsed)"
+            },
+            "replace": {
+              "type": "string",
+              "description": "an existing fact to change into `fact`, by its identity"
+            }
+          }
+        }
+      },
+      "responses": {
+        "200": {
+          "type": "object",
+          "required": [
+            "facts"
+          ],
+          "properties": {
+            "facts": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "400": {
+          "$ref": "_common#/$defs/Error"
+        },
+        "404": {
+          "$ref": "_common#/$defs/Error"
+        }
+      }
+    },
     "GET /kb/agent/self-improvement/inbox": {
       "request": {
         "query": {

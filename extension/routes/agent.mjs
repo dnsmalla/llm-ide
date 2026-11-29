@@ -18,7 +18,12 @@ import {
   readChatMemoryFacts,
   writeChatMemoryFacts,
   factIndex,
+  appendChatMemory,
 } from '../graphkit/index.mjs';
+import { redactSecrets } from '../core/redact-secrets.mjs';
+
+/** A fact a person adds by hand: one line, 3-500 characters. */
+const MAX_HAND_FACT = 500;
 import { decideInboxItem, readInbox } from '../graphkit/self-improvement-inbox.mjs';
 import { ensureOwnFolder, noteAppWrite } from '../graphkit/self-improvement-folder.mjs';
 import { staleFactChecker } from '../graphkit/memory-check.mjs';
@@ -338,6 +343,42 @@ export async function handleAgentRoutes(req, res, ctx) {
     const target = factIndex(body.fact);
     const remaining = readChatMemoryFacts(root).filter((f) => factIndex(f) !== target);
     sendJSON(res, 200, { facts: writeChatMemoryFacts(root, remaining) });
+    return true;
+  }
+
+  // POST /kb/agent/project-memory   body: { repo, workspaceRoot?, fact, replace? }
+  //   A fact the user adds by hand (memory viewer, chat /remember), or `replace` names one to change (by identity, as
+  //   DELETE does). Same gate as DELETE. A secret-looking fact is refused: the folder is meant to be shared.
+  //   { facts: string[] }  (all facts after the write)
+  if (req.method === 'POST' && new URL(url, 'http://127.0.0.1').pathname === '/kb/agent/project-memory') {
+    const body = parseJSON(await readBody(req, 8 * 1024)) || {};
+    const allowed = buildAllowedRoots(userId, typeof body.workspaceRoot === 'string' ? body.workspaceRoot : undefined);
+    const root = allowed ? resolveAllowedRepoRoot(body.repo, allowed) : null;
+    if (!root) {
+      sendJSON(res, 404, { error: { code: 'REPO_NOT_ALLOWED', message: 'repo not in allow-list' } });
+      return true;
+    }
+    const fact = typeof body.fact === 'string' ? body.fact.replace(/\s+/g, ' ').trim() : '';
+    if (fact.length < 3 || fact.length > MAX_HAND_FACT) {
+      sendJSON(res, 400, { error: { code: 'VALIDATION_FAILED', message: `fact must be 3-${MAX_HAND_FACT} characters` } });
+      return true;
+    }
+    if (redactSecrets(fact) !== fact) {
+      sendJSON(res, 400, { error: { code: 'VALIDATION_FAILED', message: 'that looks like a secret; memory is shared with the project, so it was not saved' } });
+      return true;
+    }
+    if (typeof body.replace === 'string') {
+      const target = factIndex(body.replace);
+      const current = readChatMemoryFacts(root);
+      if (!current.some((f) => factIndex(f) === target)) {
+        sendJSON(res, 404, { error: { code: 'NOT_FOUND', message: 'that fact is no longer in memory' } });
+        return true;
+      }
+      writeChatMemoryFacts(root, current.filter((f) => factIndex(f) !== target));
+    }
+    noteAppWrite(selfImprovementDir(root));
+    appendChatMemory({ root, facts: [fact] });
+    sendJSON(res, 200, { facts: readChatMemoryFacts(root) });
     return true;
   }
 

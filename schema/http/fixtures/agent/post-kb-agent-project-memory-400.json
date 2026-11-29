@@ -1,0 +1,16 @@
+{
+  "endpoint": "POST /kb/agent/project-memory",
+  "status": 400,
+  "request": {
+    "body": {
+      "repo": "/example/workspace",
+      "fact": "ok"
+    }
+  },
+  "response": {
+    "error": {
+      "code": "VALIDATION_FAILED",
+      "message": "fact must be 3-500 characters"
+    }
+  }
+}
