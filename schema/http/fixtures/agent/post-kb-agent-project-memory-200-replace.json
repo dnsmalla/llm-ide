@@ -4,6 +4,7 @@
   "request": {
     "body": {
       "repo": "/example/workspace",
+      "workspaceRoot": "/example/workspace",
       "fact": "The cache lives in SQLite now.",
       "replace": "[perf|store] The project keeps its cache in memory."
     }

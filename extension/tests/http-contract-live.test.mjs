@@ -281,6 +281,12 @@ const SKIP_RULES = [
     when: (fx) => (fx.endpoint === 'POST /kb/agent/self-improvement/inbox' || fx.endpoint === 'POST /kb/agent/self-improvement/claim') && fx.status === 200,
   },
   {
+    // Hand-edited memory (API 166): a replace needs the fact it replaces already in memory, which a fresh replay account
+    // does not have. The add, 400 and 404 replay live; tests/project-memory.test.mjs runs the replace.
+    why: 'replace needs a stored fact (covered by tests/project-memory.test.mjs)',
+    when: (fx) => fx.endpoint === 'POST /kb/agent/project-memory' && fx.status === 200 && fx.request?.body?.replace !== undefined,
+  },
+  {
     why: 'handler parses structured JSON from the model; the canned stub replies in plain text',
     when: (fx) => fx.status === 200 && (fx.endpoint === 'POST /extract-entities' || fx.endpoint === 'POST /generate-docx'),
   },

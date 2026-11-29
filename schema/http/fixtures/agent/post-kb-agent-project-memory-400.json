@@ -4,6 +4,7 @@
   "request": {
     "body": {
       "repo": "/example/workspace",
+      "workspaceRoot": "/example/workspace",
       "fact": "ok"
     }
   },
