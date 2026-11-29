@@ -109,10 +109,14 @@ export interface ChatScreenProps {
 
 const SESSION_PAGE = 100;
 
+const EDIT_REPLACED = "Edit replaced the text you had not sent yet.";
+
 export function ChatScreen({ controller, store, core, host, initialSessionId = null, approvals, banner, noProject = false, shared, active = false, dock = false, onCollapse, surface = "chat", readOnly = false }: ChatScreenProps) {
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [listError, setListError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  /** What Edit replaced in the composer, so it can be put back (one level, cleared on restore or close). */
+  const [editUndo, setEditUndo] = useState<{ chatId: string; text: string } | null>(null);
   const [memoryOpen, setMemoryOpen] = useState(false);
   const [remoteId, setRemoteId] = useState<string | null>(remoteProjectId);
   useEffect(() => subscribeRemoteProject(() => setRemoteId(remoteProjectId())), []);
@@ -510,6 +514,11 @@ export function ChatScreen({ controller, store, core, host, initialSessionId = n
       : { id: "router", tone: "info", text: ROUTER_NOTICE.text, action: { label: "Open Model routing", run: () => openModelRouting() } })),
     route?.pending ? { id: "pending", tone: "info", text: `Applies to your next message: ${route.pending.model || "Not pinned"}` } : null,
     notice ? { id: "notice", tone: "info", text: notice, onClose: () => setNotice(null) } : null,
+    editUndo && editUndo.chatId === activeId ? { id: "edit-undo", tone: "info", text: EDIT_REPLACED, onClose: () => setEditUndo(null), action: { label: "Restore it", run: () => {
+      controller.setView(editUndo.chatId, { draft: editUndo.text });
+      setRefineNonce((n) => n + 1);
+      setEditUndo(null);
+    } } } : null,
   ], closedNotices);
   const closeNotice = (n: PromptNotice) => { n.onClose?.(); setClosedNotices((c) => new Set(c).add(noticeKey(n))); };
 
@@ -541,10 +550,21 @@ export function ChatScreen({ controller, store, core, host, initialSessionId = n
   const onRetry = useCallback(() => { if (activeId) controller.retry(activeId); }, [activeId, controller]);
   const onEditMessage = useCallback((text: string) => {
     if (!activeId) return;
+    const typed = controller.getView(activeId).draft;
+    if (typed.trim() && typed !== text) {
+      setEditUndo({ chatId: activeId, text: typed });
+      // A notice closed before must show again for this new replacement.
+      setClosedNotices((c) => { const n = new Set(c); n.delete(noticeKey({ id: "edit-undo", text: EDIT_REPLACED })); return n; });
+    }
     controller.setView(activeId, { draft: text });
     setRefineNonce((n) => n + 1);
   }, [activeId, controller]);
-  const onResendMessage = useCallback((text: string) => { if (!sendBlockRef.current) sendTextRef.current(text); }, []);
+  // Resend sends the message's own attachments and skills again when this window sent it (history keeps text only).
+  const onResendMessage = useCallback((text: string, messageId: string) => {
+    if (sendBlockRef.current || !activeId) return;
+    const extras = controller.sentExtras(activeId, messageId);
+    sendTextRef.current(text, extras ? { skills: extras.skills, attachments: extras.attachments } as SendExtra : undefined);
+  }, [activeId, controller]);
   return (
     <div className={dock ? "chat-screen chat-dock-mode" : "chat-screen"} data-dock={dock ? "" : undefined}>
       <section className="chat-main" aria-label={dock ? "Code Assistant" : "Chat"}>
