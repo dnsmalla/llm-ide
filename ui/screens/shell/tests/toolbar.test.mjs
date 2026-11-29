@@ -201,3 +201,11 @@ test("the toolbar lists no local-only section in remote mode", () => {
   assert.ok(ids.every((id) => ["welcome","issues","gantt","library","chat","settings"].includes(id)));
   assert.ok(tb.toolbarSections(false, undefined, new Set(), "local").some((d) => d.id === "explorer"));
 });
+
+test("an update install or rebuild waits while a Loop run is live or queued (the host only sees a step that executes)", async () => {
+  const { loopWorkRunning, LOOP_BUSY_RESTART } = await load("settings-adapter.ts");
+  assert.equal(await loopWorkRunning(async () => ({ liveRuns: () => [{ runId: "r" }] })), true);
+  assert.equal(await loopWorkRunning(async () => ({ liveRuns: () => [] })), false);
+  assert.equal(await loopWorkRunning(async () => { throw new Error("chunk failed"); }), true, "unknown counts as busy");
+  assert.match(LOOP_BUSY_RESTART, /Loop run is in progress/);
+});

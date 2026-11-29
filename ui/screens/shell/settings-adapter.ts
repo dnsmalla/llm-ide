@@ -18,6 +18,16 @@ import { createSelfHealHost } from "./self-heal-host";
 import type { CoreTrust, DiagnosticsInfo, RemoteServerConfig, SettingsEnv, SettingsHost, ThemeChoice } from "../settings/host";
 import { decodeUpdateStatus, type UpdateStatusView } from "../settings/updates-model";
 import { CoreError, type CoreClient } from "./core";
+
+/**
+ * True while a Loop run is live or queued in this window. The host refuses only while a step's command executes; an
+ * update install or rebuild restarts the app, so it must also wait out the gap between steps. Loaded lazily (as Welcome
+ * does) so Settings does not pull the run manager into its chunk; an unreadable answer counts as busy.
+ */
+export async function loopWorkRunning(load: () => Promise<{ liveRuns: () => readonly unknown[] }> = () => import("../loop/native/run-manager")): Promise<boolean> {
+  try { return (await load()).liveRuns().length > 0; } catch { return true; }
+}
+export const LOOP_BUSY_RESTART = "A Loop run is in progress; it would be stopped by the restart. Try again when it ends, or stop it on the Loop page.";
 import { createSshServerIo } from "../settings/ssh-server-model";
 import { decodePickedChoice, decodePickedFolder, decodePrefsView, type HostPrefsPatch, type HostPrefsView } from "./host-prefs";
 import type { CoreStatus } from "./host";
@@ -118,7 +128,10 @@ export function createSettingsEnv(d: SettingsAdapterDeps): SettingsEnv {
         setBypassSkipConfirm: async (on) => (await d.invoke<unknown>("bypass_skip_confirm_set", { enabled: on })) === true,
         updateStatus: async () => mustDecode(decodeUpdateStatus(await d.invoke<unknown>("update_status"))),
         checkForUpdate: async () => mustDecode(decodeUpdateStatus(await d.invoke<unknown>("update_check"))),
-        installUpdate: async () => (await d.invoke<unknown>("update_install")) === true,
+        installUpdate: async () => {
+          if (await loopWorkRunning()) throw new Error(LOOP_BUSY_RESTART);
+          return (await d.invoke<unknown>("update_install")) === true;
+        },
         async pickFolder(title) {
           const choice = decodePickedChoice(await d.invoke<unknown>("pick_folder", { title }));
           if (!choice) return null;
@@ -260,6 +273,7 @@ export function createSettingsEnv(d: SettingsAdapterDeps): SettingsEnv {
           return decodeGitCredential(await d.invoke<unknown>("git_credential_erase", { provider: args.provider, baseUrl: args.baseUrl }));
         },
         async rebuildFeatures(features) {
+          if (await loopWorkRunning()) return { started: false, message: LOOP_BUSY_RESTART };
           const raw = await d.invoke<unknown>("feature_rebuild", { features });
           const o = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
           return {
