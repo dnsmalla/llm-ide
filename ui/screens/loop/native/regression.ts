@@ -86,7 +86,8 @@ export async function runRegression(fs: RegressionFs, faultsRoot: string, deps: 
   const notes: string[] = [];
   for (const f of faults) {
     if (f.verify) {
-      const r = await deps.verify(f);
+      let r: { ok: boolean; output: string };
+      try { r = await deps.verify(f); } catch (e) { r = { ok: false, output: e instanceof Error ? e.message : String(e) }; }
       if (!r.ok) failures.push(`${f.rel}: verify failed${r.output ? ` — ${r.output.slice(0, 300)}` : ""}`);
       else notes.push(`${f.rel}: verify passed`);
     } else {
@@ -106,6 +107,7 @@ export async function runRegression(fs: RegressionFs, faultsRoot: string, deps: 
 
 /** Marks a fixed fault open again after a run exhausted repair. Keeps the notes body untouched. */
 export async function reopenFault(fs: RegressionFs & { write: FsApi["write"] }, rel: string): Promise<boolean> {
+  if (rel.startsWith(`${REGRESSIONS_DIR}/`)) return false; // a regression check stays active, whatever its text says
   let text: string;
   let hash: string | null;
   try { const r = await fs.read(rel, 2_000_000); if (r.status !== "ok" || !r.text) return false; text = r.text; hash = r.hash; } catch { return false; }

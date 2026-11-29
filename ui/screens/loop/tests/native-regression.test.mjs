@@ -93,4 +93,9 @@ test("regression checks from the self-improvement folder run every sweep and are
   const failed = faultPathsFromOutput(r.failures.join("\n"));
   assert.deepEqual(failed, [`${REGRESSIONS_DIR}/login.md`]);
   assert.equal(await reopenFault(fs, failed[0]), false, "a check has no status, so it stays active");
+  files[`${REGRESSIONS_DIR}/odd.md`] = '---\nstatus: fixed\nverify: "x"\n---\n';
+  assert.equal(await reopenFault(fs, `${REGRESSIONS_DIR}/odd.md`), false, "even one that says status: fixed");
+  const refused = await runRegression(fs, "system/faults", { async verify() { throw new Error("needs a native host approval"); }, async ask() { return ""; } }, REGRESSIONS_DIR);
+  assert.equal(refused.passed, false);
+  assert.ok(refused.failures.every((f) => /needs a native host approval/.test(f)), "a refused check is one failure, not a crashed step");
 });

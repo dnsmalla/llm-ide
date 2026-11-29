@@ -9,6 +9,7 @@ import { providerSaysMerged } from "./loop-branch.ts";
 import { decodeWorktreeStatus, shipTarget } from "./ship-model.ts";
 import { loopBranchSlug, repoPrefixFor, type RunInfo } from "./worktree-run.ts";
 import type { LoopApproval, LoopApprovalStatus } from "./approvals.ts";
+import { beforeLearnedWrite } from "./lessons.ts";
 import type { RepoConfig } from "../../settings/repo-config.ts";
 
 export interface StartDeps {
@@ -71,6 +72,9 @@ const refuse = (d: StartDeps, notice: string | null, release = true): StartResul
 /** Approval: a scheduled run reuses a grant or skips, so the app cannot self-approve. */
 async function approve(d: StartDeps, i: StartInput): Promise<{ token: string | null } | { notice: string }> {
   const { target } = i;
+  // The core moves a copied-in self-improvement folder (its regression checks too) to the inbox first, so another
+  // project's checks are never offered for approval as this project's.
+  await beforeLearnedWrite();
   try {
     let token: string | null;
     if (i.scheduled) {
