@@ -51,6 +51,7 @@ pub async fn feature_rebuild(features: Vec<String>) -> Result<RebuildStarted, St
         "This app was not built from a source checkout, so it cannot rebuild itself. Use a distributed update instead."
             .to_string()
     })?;
+    crate::loop_runner::refuse_if_stage_running().map_err(|_| "A Loop step is running; rebuild when it finishes.".to_string())?;
     let list = normalized(&features);
     let script = root.join(SCRIPT_REL);
     let mut cmd = Command::new("bash");

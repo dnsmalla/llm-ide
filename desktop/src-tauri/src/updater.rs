@@ -149,6 +149,7 @@ pub async fn update_install(app: tauri::AppHandle, host: tauri::State<'_, crate:
         return Err(herr("busy", "an update install is already running"));
     }
     let _guard = InstallGuard;
+    crate::loop_runner::refuse_if_stage_running().map_err(|m| herr("busy", &m))?;
     let text = format!("Install LLM-IDE {}?\n\nThe app downloads the update, checks its signature, closes, installs it and opens again. Unsaved terminal output is lost.", confirm::sanitize_line(&update.version, 40));
     let ok = tauri::async_runtime::spawn_blocking(move || confirm::ask("Install update", &text, "Install and Restart", false)).await.unwrap_or(false);
     if !ok { return Ok(false); }

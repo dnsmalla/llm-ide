@@ -108,7 +108,11 @@ pub fn build_path(
     }
     let mut seen = std::collections::HashSet::new();
     let kept: Vec<PathBuf> = dirs.into_iter().filter(|d| d.is_absolute() && seen.insert(d.clone())).collect();
-    std::env::join_paths(kept).unwrap_or_default()
+    // A dir containing the separator cannot be joined: keep the parent's PATH rather than an empty one.
+    std::env::join_paths(kept).unwrap_or_else(|_| {
+        eprintln!("core_env: could not join PATH entries; using the parent PATH");
+        OsString::from(parent_path)
+    })
 }
 
 /// Origins of the packaged webview, per OS: macOS/Linux `tauri://localhost`, Windows `http(s)://tauri.localhost`.
@@ -163,6 +167,14 @@ pub fn core_env(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn an_unjoinable_path_dir_falls_back_to_the_parent_path() {
+        let get = |_: &str| None;
+        let out = build_path(Os::Mac, "/a:/b", &get, Some(Path::new("/x:y")));
+        assert_eq!(out, OsString::from("/a:/b"));
+    }
 
     #[test]
     fn the_extension_pin_names_only_our_extension_and_is_private() {

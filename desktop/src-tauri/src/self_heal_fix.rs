@@ -317,6 +317,21 @@ pub fn apply_in(main: &Path, dir: &Path, run_id: &str, patch_id: &str) -> Result
     if sha256_hex(&patch) != patch_id {
         return Err("The proposal changed since you opened it. Close it and review it again.".into());
     }
+    // The patch must not mix into the user's uncommitted edits.
+    let numstat = String::from_utf8_lossy(&git(main, &["apply", "--numstat", "-z", "-"], Some(&patch))?).into_owned();
+    let files: Vec<String> = numstat
+        .split('\0')
+        .filter_map(|r| r.splitn(3, '\t').nth(2).map(str::to_string))
+        .filter(|f| !f.is_empty())
+        .collect();
+    if !files.is_empty() {
+        let mut args = vec!["status", "--porcelain", "--"];
+        args.extend(files.iter().map(String::as_str));
+        let dirty = String::from_utf8_lossy(&git(main, &args, None)?).lines().filter(|l| !l.is_empty()).count();
+        if dirty > 0 {
+            return Err(format!("Commit or stash your changes to {dirty} file(s) this fix touches, then Apply again."));
+        }
+    }
     // All or nothing: a partial apply would leave the checkout half changed.
     git(main, &["apply", "--check", "-"], Some(&patch))?;
     git(main, &["apply", "-"], Some(&patch))?;
@@ -536,6 +551,21 @@ mod tests {
         assert_eq!(sh_git(&main, &["rev-parse", "HEAD"]).trim(), p.base_commit);
         assert!(!wt.exists(), "the worktree is removed after apply");
         assert_eq!(self_heal_branches(&main), "");
+        let _ = std::fs::remove_dir_all(main.parent().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn apply_refuses_when_the_checkout_has_uncommitted_edits_to_a_touched_file() {
+        let (main, dir) = checkout("dirty", 0);
+        let p = prepare_in(&main, &dir, RUN, "batch").unwrap();
+        std::fs::write(PathBuf::from(&p.worktree_path).join("extension/server.mjs"), "export const v = 2;\n").unwrap();
+        let d = diff_in(&main, &dir, RUN).unwrap();
+        std::fs::write(main.join("extension/server.mjs"), "export const v = 9;\n").unwrap();
+        let e = apply_in(&main, &dir, RUN, &d.patch_id).unwrap_err();
+        assert!(e.contains("Commit or stash your changes to 1 file(s)"), "{e}");
+        assert_eq!(std::fs::read_to_string(main.join("extension/server.mjs")).unwrap(), "export const v = 9;\n");
+        let _ = remove_in(&main, &dir, RUN);
         let _ = std::fs::remove_dir_all(main.parent().unwrap());
     }
 

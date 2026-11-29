@@ -98,6 +98,14 @@ pub(crate) fn stop_all_for_exit() -> usize {
     EXIT_GATE.stop_all(Duration::from_millis(3500))
 }
 
+/// Refuses while a stage command runs: an update install or rebuild would stop it mid-work.
+pub(crate) fn refuse_if_stage_running() -> Result<(), String> {
+    if EXIT_GATE.live.load(Ordering::SeqCst) > 0 {
+        return Err("A Loop step is running; install the update when it finishes.".into());
+    }
+    Ok(())
+}
+
 /// Non-blocking form for the panic hook: running stages stop on their own threads' next poll.
 pub(crate) fn request_stop_all_for_exit() {
     EXIT_GATE.kill_now();
