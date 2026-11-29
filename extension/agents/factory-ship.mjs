@@ -306,7 +306,9 @@ export function parseShipBody(raw) {
  * records its patch id in `factory.patchid-<sha>`, so a re-ship of that exact commit is accepted even when the client's
  * id is the one the user reviewed before the commit existed.
  */
-const SECRET_FILE_NAME_RE = /^(\.env(\..*)?|id_(rsa|dsa|ecdsa|ed25519)|.*\.(pem|p12|pfx|key))$/i;
+// `.env.example` / `.sample` / `.template` are committed on purpose (no values), so they are not secret files.
+const SECRET_FILE_NAME_RE = /^(\.env(?!\.(example|sample|template|dist)$)(\..*)?|id_(rsa|dsa|ecdsa|ed25519)|.*\.(pem|p12|pfx|key))$/i;
+export const isSecretFileName = (name) => SECRET_FILE_NAME_RE.test(name);
 
 export async function commitAndPush({ worktree, branch, message, author = null, patchId, allowSecret = false, leaseSha = null, providerName = 'the provider', provider = null, repo = null, token = null }) {
   if (typeof branch !== 'string' || !FACTORY_BRANCH_RE.test(branch)) {

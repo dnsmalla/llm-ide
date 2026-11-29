@@ -844,3 +844,9 @@ test('staging works in a repository that ignores the excluded folders', async ()
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('secret file names: real env files and keys are caught, committed env templates are not', async () => {
+  const { isSecretFileName } = await import('../agents/factory-ship.mjs');
+  for (const n of ['.env', '.env.local', '.env.production', 'id_rsa', 'server.key', 'cert.pem']) assert.equal(isSecretFileName(n), true, n);
+  for (const n of ['.env.example', '.env.sample', '.env.template', '.env.dist', 'README.md']) assert.equal(isSecretFileName(n), false, n);
+});
