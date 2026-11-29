@@ -1479,3 +1479,18 @@ test('GET /kb/agent/project-memory flags the facts whose cited files are all gon
   assert.deepEqual(res.body.stale.map(stripFactStamp), ['The old worker was src/worker.ts']);
   fs.rmSync(root, { recursive: true, force: true });
 });
+
+test('sessionProjectFacts: the most relevant curated facts of the open project, within the room; none without facts', () => {
+  reset();
+  const u = provision();
+  const ws = path.join(__dirname, `_pm-facts-${process.pid}`);
+  fs.mkdirSync(ws, { recursive: true });
+  try {
+    assert.equal(memory.sessionProjectFacts({ workspaceRoot: ws }, u, 'tests'), '', 'no memory file yet');
+    writer.appendChatMemory({ root: ws, facts: ['Run the tests with make test.', 'The core binds 127.0.0.1 only.', 'Releases are signed with minisign.'] });
+    const out = memory.sessionProjectFacts({ workspaceRoot: ws }, u, 'how do I run the tests?', 2000);
+    assert.match(out.split('\n')[0], /make test/, 'the fact that matches the question comes first');
+    assert.ok(memory.sessionProjectFacts({ workspaceRoot: ws }, u, '', 40).length <= 40, 'the room is a hard cap');
+    assert.equal(memory.sessionProjectFacts({ workspaceRoot: ws }, null, 'x'), '', 'no anonymous reads');
+  } finally { fs.rmSync(ws, { recursive: true, force: true }); }
+});

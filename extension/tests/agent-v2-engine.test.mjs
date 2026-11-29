@@ -40,7 +40,7 @@ const agentSdkRoot = path.join(path.dirname(tmpDb), 'agent-sdk');
 try { fs.rmSync(agentSdkRoot, { recursive: true, force: true }); } catch { /* ok */ }
 
 const {
-  buildEngineOptions, resolveAnthropicKey, resolveAgentEngineAuth, runAgentV2Turn, agentSdkHomeFor, resolveMaxBudgetUsd,
+  buildEngineOptions, PROJECT_FACTS_CHARS, resolveAnthropicKey, resolveAgentEngineAuth, runAgentV2Turn, agentSdkHomeFor, resolveMaxBudgetUsd,
   approvalArgsFor, v2ToolPolicyForMode, buildPromptInput, holdOpenPrompt, readContextUsage,
 } = await import('../llm_agent/sdk/engine.mjs');
 const { answerDecision, abortDecisionsForSession } = await import('../llm_agent/sdk/decisions.mjs');
@@ -2121,4 +2121,26 @@ test('buildEngineOptions: summarized thinking is asked for only on a model the S
   assert.deepEqual(seen, [['u', 'claude-opus-5-5'], ['u', 'claude-haiku-4-5']]);
   thinkingFor(undefined, true);
   assert.deepEqual(seen.at(-1), ['u', null], 'no model = the SDK default');
+});
+
+test('buildEngineOptions: project facts ride once per SDK session, capped, and not on a resumed one', () => {
+  const asked = [];
+  const projectFacts = (ctx, uid, message, room) => { asked.push({ uid, message, room }); return '- Tests run with make test, never npm test.\n- The core binds 127.0.0.1.'; };
+  const turn = (delivered) => buildEngineOptions(
+    { userId: 'u', mode: 'execute', message: 'how do I run the tests?', agentContext: {}, delivered },
+    { readSkill: () => null, roots: () => [], effortLevels: () => null, renderMemory: () => '', projectFacts },
+  );
+  const first = turn(undefined);
+  assert.match(first.prompt, /## Project facts\n\(What earlier chats in this project learned/);
+  assert.match(first.prompt, /- Tests run with make test, never npm test\./);
+  assert.deepEqual(asked, [{ uid: 'u', message: 'how do I run the tests?', room: PROJECT_FACTS_CHARS }]);
+  assert.ok(PROJECT_FACTS_CHARS <= 2_000, 'about 500 tokens at most, once per session');
+  const resumed = turn(first.meta.delivered);
+  assert.doesNotMatch(resumed.prompt, /## Project facts/, 'a resumed session already holds them');
+  assert.equal(asked.length, 1, 'not even read on a resumed session');
+  const none = buildEngineOptions(
+    { userId: 'u', mode: 'execute', message: 'hi there', agentContext: {} },
+    { readSkill: () => null, roots: () => [], effortLevels: () => null, renderMemory: () => '', projectFacts: () => '' },
+  );
+  assert.doesNotMatch(none.prompt, /## Project facts/, 'no facts, no section');
 });

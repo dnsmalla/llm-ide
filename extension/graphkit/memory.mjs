@@ -521,6 +521,32 @@ export function repoMemoryBlock(repo, budget, allowedRoots, stats, userMessage, 
 // because its result stays in the chat transcript for every later turn.
 // The per-repo blocks fill by priority, so a smaller budget keeps the
 // highest-signal parts (hand-authored repo facts, relevant chat facts).
+/**
+ * The chat facts most relevant to `userMessage` from the first project memory the user may read (indexed repos, then
+ * the workspace folder), as `- fact` bullets within `room` characters; '' when there are none. The v2 engine sends
+ * this once when a session starts, so curated facts reach the model without a tool call or a per-turn cost.
+ */
+export function sessionProjectFacts(agentContext, userId, userMessage = '', room = 2000) {
+  if (!userId || room <= 0) return '';
+  const wsRoot = agentContext?.workspaceRoot;
+  const indexed = Array.isArray(agentContext?.indexedRepos) ? agentContext.indexedRepos : [];
+  const candidates = [...indexed, ...(typeof wsRoot === 'string' && wsRoot ? [{ path: wsRoot }] : [])];
+  const allowed = buildAllowedRoots(userId, wsRoot);
+  if (!allowed || allowed.size === 0) return '';
+  for (const c of candidates.slice(0, MAX_REPOS)) {
+    const root = typeof c?.path === 'string' ? resolveAllowedRepoRoot(c.path, allowed) : null;
+    if (!root) continue;
+    ensureOwnFolder(root); // copied-in learned files wait in the inbox, never reach a prompt unreviewed
+    const content = chatMemoryReadPaths(root).reduce((found, path) => found ?? safeRead(path, CHAT_STORE_CHARS), null);
+    if (!content) continue;
+    let ledger = null;
+    try { ledger = memoryLedgerFor(userId, root); } catch { ledger = null; }
+    const body = selectChatMemoryFacts(content, { userMessage, room, ledger, isStale: staleFactChecker(root) });
+    if (body) return body;
+  }
+  return '';
+}
+
 export function renderGraphifyMemory(agentContext, userId, stats, userMessage = '', { totalChars = TOTAL_CHARS, stableOnly = false } = {}) {
   if (!userId) return '';   // no anonymous reads
   const indexed = Array.isArray(agentContext?.indexedRepos) ? agentContext.indexedRepos : [];
