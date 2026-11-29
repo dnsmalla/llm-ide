@@ -171,3 +171,32 @@ test('a review run is metered in the usage ledger under its task id, with the mo
     source: 'auto-task', endpoint: 'auto-task:review.code', provider: 'anthropic', model: 'claude-x', cost_usd: 0.5, turns: 3, input_tokens: 100,
   });
 });
+
+test('with no model named, a review runs on the Settings → Model routing → Auto Tasks tier', async () => {
+  const u = user('owner', 'execute');
+  let asked = null;
+  let routedFor = null;
+  const ports = {
+    ...portsWith(async (opts) => { asked = opts; return { text: 'No findings.', stopReason: 'end', engine: 'claude' }; }),
+    agentRoute: (userId) => { routedFor = userId; return { provider: 'anthropic', model: 'claude-tier-model', tier: 'cheap' }; },
+  };
+  const res = makeRes();
+  await handleTaskRoutes(makeReq(RUN, { projectId: 'p-tier', args: {} }), res, { userId: u.id, url: RUN, taskPorts: ports });
+  assert.equal(res.out.body.ok, true);
+  assert.equal(routedFor, u.id);
+  assert.deepEqual(asked.engine, { provider: 'anthropic', model: 'claude-tier-model' });
+});
+
+test('a model the desktop names (a usage-cap fallback) wins over the tier; no tier keeps the engine default', async () => {
+  const u = user('owner', 'execute');
+  const seen = [];
+  const engine = async (opts) => { seen.push(opts.engine); return { text: 'No findings.', stopReason: 'end', engine: 'claude' }; };
+  const tier = () => ({ provider: 'anthropic', model: 'claude-tier-model', tier: 'cheap' });
+  await handleTaskRoutes(makeReq(RUN, { projectId: 'p-cap-model', args: { model: 'claude-fallback' } }), makeRes(), {
+    userId: u.id, url: RUN, taskPorts: { ...portsWith(engine), agentRoute: tier },
+  });
+  await handleTaskRoutes(makeReq(RUN, { projectId: 'p-default', args: {} }), makeRes(), {
+    userId: u.id, url: RUN, taskPorts: { ...portsWith(engine), agentRoute: () => null },
+  });
+  assert.deepEqual(seen, [{ provider: 'anthropic', model: 'claude-fallback' }, { provider: 'anthropic' }]);
+});

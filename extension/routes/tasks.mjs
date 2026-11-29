@@ -20,6 +20,7 @@ import { runGit } from './bus/git-safe.mjs';
 import { scopedProjectRoot, scopedRepoRoot, defaultProjectAllowed } from './bus/project-scope.mjs';
 import { runReviewTask } from '../agents/tasks/review.mjs';
 import { runGrouped } from '../core/process-group.mjs';
+import { resolveAgentRoute } from '../providers/tier-routing.mjs';
 
 const BODY_KEYS = new Set(['projectId', 'args']);
 
@@ -42,6 +43,8 @@ const DEFAULT_PORTS = Object.freeze({
   spawn: (cmd, argv, opts = {}) => runGrouped(cmd, argv, opts),
   resolveProjectRoot,
   projectAllowed: defaultProjectAllowed,
+  // Settings → Model routing → Auto Tasks: the tier an agent task runs on when the desktop names no model.
+  agentRoute: (userId) => resolveAgentRoute(userId, 'autoTasks'),
 });
 
 const MODEL_RE = /^[A-Za-z0-9._:/[\]-]{1,128}$/;
@@ -53,13 +56,16 @@ const AGENT_PORTS = Object.freeze({
     if (model !== undefined && !MODEL_RE.test(model)) throw Object.assign(new Error('model is not valid'), { code: 'TASK_BAD_ARG' });
     // A clone folder inside the project (the linked repo) is what the review reads; it must pass the same checks.
     const cwd = repo === undefined ? projectRoot : scopedRepoRoot(userId, projectRoot, repo, { allowed: ports.projectAllowed });
+    // A model the desktop names (a usage-cap fallback) wins; otherwise the Auto Tasks tier; else the engine default.
+    const route = model === undefined ? ports.agentRoute(userId) : null;
+    const engine = model !== undefined ? { provider: 'anthropic', model } : route ? { provider: route.provider, model: route.model } : null;
     let run = null;
     const r = await runReviewTask({
       userId,
       args: {
         ...task.runner.busArgs,
         ...(focusText !== undefined ? { focusText } : {}),
-        ...(model !== undefined ? { engine: { provider: 'anthropic', model } } : {}),
+        ...(engine ? { engine } : {}),
       },
       cwd,
       signal,
