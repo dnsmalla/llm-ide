@@ -137,6 +137,18 @@ function scriptedAgent(workTree, calls, opts = {}) {
     } else if (skill === "skills/refactor-conform") {
       write("llm-doc/loop/refactor/RULE-REVIEW.md", "No rule violations in R1.\n");
       reply = "Conformed: R1 — 0 fixes";
+    } else if (skill === "skills/plan-structure-index") {
+      write("llm-doc/loop/plan/INDEX.md", "# Plan index\n\n| Area | Files |\n|---|---|\n| shop | shop.py, utils.py |\n");
+      reply = "Indexed: 1 area";
+    } else if (skill === "skills/plan-director") {
+      write("llm-doc/loop/plan/PLAN.md", "# Master plan\n\n## shop\n\n- T1 Keep the JP tax rate covered by tests.\n");
+      reply = "Planned: 1 task";
+    } else if (skill === "skills/doc-structure-index") {
+      write("llm-doc/loop/docs/INDEX.md", `# Doc index\n\n- shop: \`${opts.badCitation ?? "tests/test_golden.py"}\`\n`);
+      reply = "Indexed: 1 page";
+    } else if (skill === "skills/doc-writer") {
+      write("llm-doc/loop/docs/shop.md", "# Shop\n\nThe golden report is checked by `tests/test_golden.py`.\n");
+      reply = "Wrote: llm-doc/loop/docs/shop.md";
     } else if (skill === "repair") {
       // An unrepairable batch: the repair agent runs and does not finish, so the stage stays failed.
       if (opts.unrepairable) return { ran: true, resultSubtype: "error_during_execution", reply: "Could not make the tests pass", changedPaths: [], createdPaths: [] };
@@ -476,4 +488,36 @@ test("a 2,500-module repo: the graph snapshot passes, the test map counts its fu
   const elapsed = Date.now() - started;
   console.log(`scale: ${files} file(s), ${functions} function(s), GRAPH.md ${lines} lines, ${(elapsed / 1000).toFixed(1)} s`);
   assert.ok(elapsed < 60_000, `the scenario took ${elapsed} ms`);
+});
+
+/** A default loop (by its built-in key) on the sample repo, run in the main checkout. */
+async function runDefault(key, agentOpts = {}) {
+  const p = makeProject();
+  const loop = initialProjectStore("python3 -m pytest -q -p no:cacheprovider").loops.find((l) => l.defaultKey === key);
+  return { loop, ...(await runRefactoring({ ...p, loop }, null, agentOpts)) };
+}
+
+test("a full Regression run passes: the regression sweep, then the real tests", { skip, timeout: 240_000 }, async () => {
+  const { outcome, agentCalls } = await runDefault("regression");
+  assert.equal(outcome.passed, true, outcome.statusSummary);
+  assert.deepEqual(agentCalls, [], "nothing to repair, so no model call");
+});
+
+test("a full Plan run passes: index, master plan, and the plan check", { skip, timeout: 240_000 }, async () => {
+  const { outcome, agentCalls } = await runDefault("plan");
+  assert.equal(outcome.passed, true, outcome.statusSummary);
+  assert.deepEqual(agentCalls, ["skills/plan-structure-index", "skills/plan-director"]);
+});
+
+test("a full Doc Optimization run passes: index, pages, and the citation check", { skip, timeout: 240_000 }, async () => {
+  const { outcome, agentCalls } = await runDefault("docs");
+  assert.equal(outcome.passed, true, outcome.statusSummary);
+  assert.deepEqual(agentCalls, ["skills/doc-structure-index", "skills/doc-writer"]);
+});
+
+test("a doc whose citation names a missing file fails the Doc Check, and the failure names it", { skip, timeout: 240_000 }, async () => {
+  const { outcome, log } = await runDefault("docs", { badCitation: "src/missing.py" });
+  assert.equal(outcome.passed, false);
+  assert.equal(outcome.failedStage?.name, "Doc Check");
+  assert.ok(log.join("\n").includes("citation does not resolve: `src/missing.py`"), log.slice(-6).join("\n"));
 });

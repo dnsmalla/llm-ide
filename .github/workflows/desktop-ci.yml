@@ -63,6 +63,16 @@ jobs:
       - name: Check out graph-kit submodule
         run: git submodule update --init graph-kit
 
+      # The Loop end-to-end tests (ui/screens/loop/tests/native-loop-e2e.test.mjs) run every default loop on the
+      # system-tests sample with real pytest; without both they SKIP. Linux only: one OS is enough for them.
+      - name: Loop end-to-end prerequisites (system-tests sample + pytest)
+        if: runner.os == 'Linux'
+        run: |
+          git submodule update --init system-tests
+          # Ubuntu's system Python refuses `pip install` (PEP 668); apt carries pytest.
+          sudo apt-get update -qq && sudo apt-get install -y -qq python3-pytest
+          python3 -m pytest --version
+
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
@@ -176,7 +186,10 @@ jobs:
         working-directory: desktop/workspace-core
         run: cargo test --locked
 
+      # The helper is a static Linux binary for SSH server mode (Cargo.toml) and uses Unix-only APIs; it never runs on
+      # Windows, so it is tested on Linux and macOS only.
       - name: cargo test (workspace-helper)
+        if: runner.os != 'Windows'
         working-directory: desktop/workspace-helper
         run: cargo test --locked
 
