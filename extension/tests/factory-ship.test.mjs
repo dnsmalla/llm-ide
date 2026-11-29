@@ -205,6 +205,22 @@ test('ship refuses a planted fake token and creates no commit', async () => {
   }
 });
 
+test('ship refuses a file NAMED like a secret store even when its content scans clean', async () => {
+  fs.writeFileSync(path.join(WT, 'src', 'deploy.pem'), 'not a recognisable token\n');
+  const before = git(['rev-parse', 'HEAD'], WT);
+  const seen = fakeProvider(() => json(500, {}));
+  try {
+    const r = await ship(shipBody());
+    assert.equal(r.status, 422, r.raw);
+    assert.equal(r.body.error.code, 'secret_detected');
+    assert.equal(git(['rev-parse', 'HEAD'], WT), before, 'no commit');
+    assert.equal(seen.length, 0, 'no provider call');
+  } finally {
+    _setPinnedFetchForTests(null);
+    fs.rmSync(path.join(WT, 'src', 'deploy.pem'));
+  }
+});
+
 test('ship anyway commits and pushes the reviewed diff when the user explicitly allows a secret hit', async () => {
   const fake = `ghp_${'Ab1'.repeat(12)}`;
   fs.writeFileSync(path.join(WT, 'src', 'leak2.txt'), `token = "${fake}"\n`);

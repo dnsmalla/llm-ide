@@ -283,6 +283,14 @@ function resolveWriteTarget(filePath, base) {
 // not a file to write). The first segment is compared case-insensitively: on a case-insensitive
 // filesystem `.FACTORY/x` is the same file as `.factory/x`, and `realpathNearest` may not fold a
 // path that does not exist yet, so the spelling alone must not slip past a deny rule.
+// Host-owned Loop control files: loop.json (stage commands), loop-env-cache/ (restored with no command run, then on PATH), faults.
+const LOOP_CONTROL_SEGMENT = /(^|[\\/])system[\\/]+(loop\.json|loop-env-cache([\\/]|$)|faults([\\/]|$))/i;
+function isLoopControlPath(filePath, root) {
+  if (typeof filePath !== 'string' || !filePath) return false;
+  const landing = resolveWriteTarget(filePath, root) ?? path.resolve(root, filePath);
+  return LOOP_CONTROL_SEGMENT.test(landing) || LOOP_CONTROL_SEGMENT.test(filePath);
+}
+
 function insideWriteScope(filePath, root, scope) {
   let realRoot;
   try { realRoot = fs.realpathSync.native(root); } catch { return false; }
@@ -333,6 +341,9 @@ export function loopToolRefusal(toolName, input, roots, { readOnly = false, writ
     // Learned knowledge steers later prompts: a run never writes it (the Loop UI also reverts it after the run).
     if (WRITE_TOOLS.has(toolName) && isLearnedKnowledgePath(input?.file_path, allowed[0])) {
       return `${toolName} refused: system/self-improvement/ (memory, lessons, accepted changes) changes only through the app.`;
+    }
+    if (WRITE_TOOLS.has(toolName) && isLoopControlPath(input?.file_path, allowed[0])) {
+      return `${toolName} refused: system/loop.json, system/loop-env-cache/ and system/faults are written only by the app.`;
     }
     // A scoped run (Factory Intake / Plan / Review) may write only its own reports under <git root>/<writeScope>/.
     if (writeScope && WRITE_TOOLS.has(toolName) && !insideWriteScope(input?.file_path, allowed[0], writeScope)) {
@@ -558,7 +569,7 @@ export async function runLoopAgent(
   {
     message, skills, root, extraRoots = [], userId, language, model, provider, abortController,
     authorityCheck = null, allowAmbientAuth = false, queryFactory = sdkQueryFactory, readOnly = false, writeScope = null, denyWrite = null,
-    projectId = null, budget = resolveMaxBudgetUsd,
+    projectId = null, budget = resolveMaxBudgetUsd, remainingRunUsd = null,
   } = {},
   { readSkill = readSkillInstructions } = {},
 ) {
@@ -716,6 +727,8 @@ export async function runLoopAgent(
       throw e;
     }
   }
+  // The Loop run's own remaining USD ceiling can only tighten the per-call cap.
+  if (Number.isFinite(remainingRunUsd) && remainingRunUsd > 0) maxBudgetUsd = maxBudgetUsd == null ? remainingRunUsd : Math.min(maxBudgetUsd, remainingRunUsd);
   const q = queryFactory(safeMessage, {
     cwd: root,
     additionalDirectories: roots.slice(1),

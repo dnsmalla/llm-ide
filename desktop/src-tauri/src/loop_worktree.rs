@@ -370,11 +370,13 @@ pub fn prepare_loop_in(project: &Path, repo: &Path, slug: &str, base: Option<&st
         return Err("system/loop-worktrees must be a plain folder inside the project, not a link".into());
     }
     let wt_s = lossy(&wt);
+    // git gets the plain path: on Windows `wt` may be a verbatim `\\?\` path.
+    let wt_git = lossy(&crate::fsutil::plain_path(&wt));
     let still_there = !merged && branch_exists;
     if still_there {
-        git(&repo, &["worktree", "add", "--quiet", &wt_s, &branch])?;
+        git(&repo, &["worktree", "add", "--quiet", &wt_git, &branch])?;
     } else {
-        git(&repo, &["worktree", "add", "--quiet", "-b", &branch, &wt_s, &base_commit])?;
+        git(&repo, &["worktree", "add", "--quiet", "-b", &branch, &wt_git, &base_commit])?;
     }
     if !still_there {
         git(&repo, &["update-ref", &base_ref(slug), &base_commit])?;
@@ -441,7 +443,9 @@ pub fn prepare_in(project: &Path, repo: &Path, run_id: &str, base: Option<&str>,
     }
     let branch = format!("factory/{run_id}");
     let wt_s = lossy(&wt);
-    git(&repo, &["worktree", "add", "--quiet", "-b", &branch, &wt_s, &base_commit])?;
+    // git gets the plain path: on Windows `wt` may be a verbatim `\\?\` path.
+    let wt_git = lossy(&crate::fsutil::plain_path(&wt));
+    git(&repo, &["worktree", "add", "--quiet", "-b", &branch, &wt_git, &base_commit])?;
     let info = RunInfo { run_id: run_id.to_string(), project: lossy(&project), repo: lossy(&repo), worktree: wt_s, branch, base_commit };
     if let Err(e) = write_task_file(&wt, task) {
         let _ = remove_in(&info);

@@ -130,10 +130,13 @@ pub struct StageRun {
 }
 
 const MAX_CAPTURE: usize = 400_000;
+/// Of `MAX_CAPTURE`, the part kept from the start; the rest is the most recent tail (test summaries print last).
+const CAPTURE_HEAD: usize = MAX_CAPTURE / 2;
 const DEFAULT_TIMEOUT_SECS: u64 = 600;
 
 fn clipped(mut s: String) -> String {
-    if s.len() > MAX_CAPTURE {
+    // Slack for the head/tail marker `Kept::text` adds, so a capture already cut that way is not cut again.
+    if s.len() > MAX_CAPTURE + 128 {
         let mut cut = MAX_CAPTURE;
         while !s.is_char_boundary(cut) { cut -= 1; }
         s.truncate(cut);
@@ -144,8 +147,33 @@ fn clipped(mut s: String) -> String {
 
 /// What a reader thread has captured so far. The bytes live in a shared buffer (not sent at EOF) so a stage that
 /// leaves a background process holding the pipe open still returns what it printed.
+/// The first `CAPTURE_HEAD` bytes and the most recent `MAX_CAPTURE - CAPTURE_HEAD`, with a count of what lay between.
+#[derive(Default)]
+struct Kept {
+    head: Vec<u8>,
+    tail: std::collections::VecDeque<u8>,
+    omitted: usize,
+}
+
+impl Kept {
+    fn push(&mut self, bytes: &[u8]) {
+        let room = CAPTURE_HEAD.saturating_sub(self.head.len()).min(bytes.len());
+        self.head.extend_from_slice(&bytes[..room]);
+        self.tail.extend(&bytes[room..]);
+        let over = self.tail.len().saturating_sub(MAX_CAPTURE - CAPTURE_HEAD);
+        if over > 0 { self.tail.drain(..over); self.omitted += over; }
+    }
+
+    fn text(&self) -> String {
+        let mut all = self.head.clone();
+        if self.omitted > 0 { all.extend_from_slice(format!("\n[… {} bytes omitted …]\n", self.omitted).as_bytes()); }
+        all.extend(self.tail.iter());
+        String::from_utf8_lossy(&all).into_owned()
+    }
+}
+
 struct Capture {
-    buf: Arc<Mutex<Vec<u8>>>,
+    buf: Arc<Mutex<Kept>>,
     done: mpsc::Receiver<()>,
 }
 
@@ -153,14 +181,13 @@ impl Capture {
     /// Waits until `deadline` for EOF, then returns whatever was captured either way.
     fn collect(self, deadline: Instant) -> String {
         let _ = self.done.recv_timeout(deadline.saturating_duration_since(Instant::now()));
-        let bytes = self.buf.lock().unwrap_or_else(|p| p.into_inner());
-        String::from_utf8_lossy(&bytes).into_owned()
+        self.buf.lock().unwrap_or_else(|p| p.into_inner()).text()
     }
 }
 
 fn read_capped_stream<R: Read + Send + 'static>(mut reader: R, sink: Option<Arc<dyn Fn(&str, bool) + Send + Sync>>, stdout: bool) -> Capture {
     let (tx, rx) = mpsc::channel();
-    let buf = Arc::new(Mutex::new(Vec::new()));
+    let buf = Arc::new(Mutex::new(Kept::default()));
     let shared = Arc::clone(&buf);
     std::thread::spawn(move || {
         let mut chunk = [0u8; 4096];
@@ -170,7 +197,7 @@ fn read_capped_stream<R: Read + Send + 'static>(mut reader: R, sink: Option<Arc<
                 Ok(n) => {
                     {
                         let mut kept = shared.lock().unwrap_or_else(|p| p.into_inner());
-                        if kept.len() < MAX_CAPTURE { let room = (MAX_CAPTURE - kept.len()).min(n); kept.extend_from_slice(&chunk[..room]); }
+                        kept.push(&chunk[..n]);
                     }
                     if let Some(cb) = &sink { cb(&String::from_utf8_lossy(&chunk[..n]), stdout); }
                 }
@@ -243,6 +270,7 @@ pub(crate) fn resolve_stage(root: &Path, stage_id: &str, loop_id: Option<&str>) 
         let Some(stages) = l.get("config").and_then(|c| c.get("stages")).and_then(|s| s.as_array()) else { continue };
         for s in stages {
             if s.get("id").and_then(|x| x.as_str()) != Some(stage_id) { continue; }
+            if s.get("enabled").and_then(|x| x.as_bool()) != Some(true) { return Err("that stage is switched off in system/loop.json".into()); }
             return Ok(StageSpec {
                 loop_id: lid.to_string(),
                 stage_id: stage_id.to_string(),
@@ -584,6 +612,29 @@ pub fn strip_git_env(c: &mut Command) {
     }
 }
 
+/// True when an environment variable NAME looks like a credential (or is one of the core's own `LLMIDE_*` secrets).
+/// Case-insensitive on Windows, where names are.
+fn is_credential_env_name(name: &str) -> bool {
+    let n = if cfg!(windows) { name.to_ascii_uppercase() } else { name.to_string() };
+    const EXACT: [&str; 7] = ["GITHUB_TOKEN", "GH_TOKEN", "GITLAB_TOKEN", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"];
+    const SUFFIX: [&str; 7] = ["_TOKEN", "_SECRET", "_PASSWORD", "_API_KEY", "_ACCESS_KEY", "_PRIVATE_KEY", "_CREDENTIALS"];
+    // The private-registry tokens an install step (npm ci, yarn, pnpm via .npmrc) needs are kept.
+    const KEEP: [&str; 2] = ["NPM_TOKEN", "NODE_AUTH_TOKEN"];
+    if KEEP.contains(&n.as_str()) { return false; }
+    n.starts_with("LLMIDE_") || EXACT.contains(&n.as_str()) || SUFFIX.iter().any(|s| n.ends_with(s))
+}
+
+/// Removes inherited credential-named variables (and any the shell setup added) from a stage command, so agent-written
+/// test code run by Verify cannot read tokens exported where the app was launched. Not an `env_clear`: user test setups
+/// still get the rest of their environment.
+fn strip_credential_env(c: &mut Command) {
+    let mut names: Vec<std::ffi::OsString> = std::env::vars_os().map(|(k, _)| k).collect();
+    names.extend(c.get_envs().map(|(k, _)| k.to_os_string()));
+    for k in names {
+        if k.to_str().is_some_and(is_credential_env_name) { c.env_remove(&k); }
+    }
+}
+
 /// `git` with the inherited repo overrides removed and the same command-line config overrides the Explorer uses.
 /// Run it through `run_git_guarded` (or `guard_repo` first): the repo's own `.git/config` is untrusted.
 pub fn git_command() -> Command {
@@ -651,6 +702,7 @@ fn run_command_at_gated(work: &Path, command: &str, timeout_secs: Option<u64>, s
     }
     let mut cmd = stage_shell(command);
     strip_git_env(&mut cmd);
+    strip_credential_env(&mut cmd);
     crate::loop_env_cache::apply_env(work, &mut cmd);
     cmd
         // cmd.exe cannot start in a `\\?\` folder (it falls back to the Windows folder).
@@ -884,7 +936,7 @@ const MAX_CHANGED_PATHS: usize = 20_000;
 /// or the list is too long, so a caller never reads "unknown" as "clean" (the revert snapshot depends on that).
 pub fn changed_paths_in(work: &Path) -> Result<Vec<String>, String> {
     let mut st = git_command();
-    st.args(["status", "--porcelain", "-z"]);
+    st.args(["status", "--porcelain", "-z", "--untracked-files=all"]);
     let out = run_git_guarded(work, st)?;
     if out.code != Some(0) { return Err("git status failed; the changed paths are unknown".into()); }
     parse_porcelain_z(&String::from_utf8_lossy(&out.stdout))
@@ -1410,6 +1462,36 @@ mod tests {
     }
 
     #[test]
+    fn capture_keeps_the_head_and_the_tail() {
+        let mut k = Kept::default();
+        for i in 0..1000 { k.push(format!("line {i:04}\n").repeat(100).as_bytes()); }
+        let t = k.text();
+        assert!(t.starts_with("line 0000"));
+        assert!(t.ends_with("line 0999\n"));
+        assert!(t.contains("bytes omitted"));
+        assert!(t.len() <= MAX_CAPTURE + 128);
+        let mut small = Kept::default();
+        small.push(b"short");
+        assert_eq!(small.text(), "short");
+    }
+
+    #[test]
+    fn credential_env_names_are_recognised() {
+        for n in ["GITHUB_TOKEN", "MY_SERVICE_SECRET", "DB_PASSWORD", "STRIPE_API_KEY", "AWS_ACCESS_KEY", "X_PRIVATE_KEY", "GCP_CREDENTIALS", "AWS_SESSION_TOKEN", "LLMIDE_JWT", "ANTHROPIC_API_KEY"] {
+            assert!(is_credential_env_name(n), "{n}");
+        }
+        // NPM_TOKEN / NODE_AUTH_TOKEN stay: an install step needs them for a private registry.
+        for n in ["PATH", "HOME", "JAVA_HOME", "TOKEN_COUNT", "NODE_ENV", "LLMIDEX", "NPM_TOKEN", "NODE_AUTH_TOKEN"] {
+            assert!(!is_credential_env_name(n), "{n}");
+        }
+        let mut c = Command::new("x");
+        c.env("ZZ_SECRET", "1").env("KEEP", "1");
+        strip_credential_env(&mut c);
+        let removed: Vec<_> = c.get_envs().filter(|(_, v)| v.is_none()).map(|(k, _)| k.to_string_lossy().into_owned()).collect();
+        assert!(removed.contains(&"ZZ_SECRET".to_string()) && !removed.contains(&"KEEP".to_string()));
+    }
+
+    #[test]
     fn clipped_cuts_on_a_char_boundary() {
         // 3 bytes per character: the 400 KB cut would land inside one.
         let out = clipped("あ".repeat(170_000));
@@ -1583,7 +1665,7 @@ mod tests {
         assert_ne!(work, work_root(&root), "not the project's main work root");
         // The main tree is edited; the run's stage and changed paths see only the worktree.
         std::fs::write(root.join("a.txt"), "main edit\n").unwrap();
-        assert_eq!(changed_paths_for(Some("t5-root"), None).unwrap(), vec![".factory/".to_string()]);
+        assert_eq!(changed_paths_for(Some("t5-root"), None).unwrap(), vec![".factory/TASK.md".to_string()]);
         let store = ApprovalStore::new();
         let token = approve_stage(&store, &root, "s1"); // minted for the project, as the Loop page does today
         let r = run_stage_gated_at(&project, Some((work.as_path(), "t5-root")), "s1", Some("l1"), Some(10), &store, Some(&token)).unwrap();

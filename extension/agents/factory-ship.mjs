@@ -306,6 +306,8 @@ export function parseShipBody(raw) {
  * records its patch id in `factory.patchid-<sha>`, so a re-ship of that exact commit is accepted even when the client's
  * id is the one the user reviewed before the commit existed.
  */
+const SECRET_FILE_NAME_RE = /^(\.env(\..*)?|id_(rsa|dsa|ecdsa|ed25519)|.*\.(pem|p12|pfx|key))$/i;
+
 export async function commitAndPush({ worktree, branch, message, author = null, patchId, allowSecret = false, leaseSha = null, providerName = 'the provider', provider = null, repo = null, token = null }) {
   if (typeof branch !== 'string' || !FACTORY_BRANCH_RE.test(branch)) {
     throw shipError('invalid_worktree', 'The branch must be factory/<run id> or loop/<loop>.');
@@ -355,6 +357,9 @@ export async function commitAndPush({ worktree, branch, message, author = null, 
   let secretOverride = null;
   if (paths.length > 0) {
     const found = scanForSecretsHits(diff.stdout, 20);
+    // A secret-looking file NAME ships no matter how its content scans (not gitignored, so it reached the index).
+    const nameHit = paths.find((p) => SECRET_FILE_NAME_RE.test(p.split('/').pop()));
+    if (nameHit && found.hits.length === 0) { found.hits.push({ rule: 'secret-file-name', file: nameHit, line: 0 }); found.total = 1; }
     const hit = found.hits[0] ?? null;
     if (hit && !allowSecret) {
       await runGit(worktree, ['reset', '-q']);

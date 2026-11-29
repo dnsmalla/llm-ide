@@ -5,7 +5,7 @@
 // metering and the response shape.
 //
 // Request  { message, skills?: [id], repoRoot, extraRoots?: [abs], language?,
-//            model?, provider?, role?: "loop"|"autoTasks"|"plan", timeoutMs?, writeScope?: ".factory"|"llm-doc", denyWrite?: ".factory",
+//            remainingRunUsd?: number > 0 (caps this call's spend), model?, provider?, role?: "loop"|"autoTasks"|"plan", timeoutMs?, writeScope?: ".factory"|"llm-doc", denyWrite?: ".factory",
 //            readOnly?: true (API 150: no Edit/Write at all; the self-improvement review) }
 //
 // `role` (API v147): with neither model nor provider, the run takes that Settings → Model routing role's tier
@@ -184,6 +184,10 @@ export async function handleLoopAgentRoutes(req, res, { userId } = {}, deps = {}
   if (skills.length > MAX_SKILL_IDS || skills.some((s) => typeof s !== 'string' || !s)) {
     return validationError(res, `skills must be at most ${MAX_SKILL_IDS} non-empty id strings`);
   }
+  if (body.remainingRunUsd != null && !(typeof body.remainingRunUsd === 'number' && Number.isFinite(body.remainingRunUsd) && body.remainingRunUsd > 0)) {
+    return validationError(res, 'remainingRunUsd must be a positive number');
+  }
+  const remainingRunUsd = body.remainingRunUsd ?? undefined;
   const timeoutMs = resolveTimeoutMs(body.timeoutMs);
   if (timeoutMs == null) return validationError(res, 'timeoutMs must be a positive number of milliseconds');
   let model = typeof body.model === 'string' && body.model.trim() ? body.model.trim().slice(0, 128) : undefined;
@@ -287,6 +291,18 @@ export async function handleLoopAgentRoutes(req, res, { userId } = {}, deps = {}
     }
   }
 
+  // Same guards as /agent/v2/stream: replacing the SDK or plugin tree under a
+  // running Loop step would launch its CLI from a half-installed package. The
+  // updater's own busy check catches a run that is already active; this closes
+  // the opposite race, a run that starts while the update is installing.
+  if (sdkUpdating()) {
+    sendJSON(res, 503, { error: { code: 'SDK_UPDATING', message: 'The Claude Agent SDK is being updated — try again in a moment.' } });
+    return true;
+  }
+  if (pluginUpdating()) {
+    sendJSON(res, 503, { error: { code: 'PLUGIN_UPDATING', message: 'A plugin is being updated — try again in a moment.' } });
+    return true;
+  }
   // One controller for both ways a run ends early: the timeout, and the
   // client going away (Loop Stop / app quit). `abortController` is the shape
   // the SDK needs to kill its CLI subprocess.
@@ -300,18 +316,6 @@ export async function handleLoopAgentRoutes(req, res, { userId } = {}, deps = {}
   let timedOut = false;
   const timer = setTimeout(() => { timedOut = true; ac.abort(); }, timeoutMs);
   onClientDisconnect(req, res, () => ac.abort());
-  // Same guards as /agent/v2/stream: replacing the SDK or plugin tree under a
-  // running Loop step would launch its CLI from a half-installed package. The
-  // updater's own busy check catches a run that is already active; this closes
-  // the opposite race, a run that starts while the update is installing.
-  if (sdkUpdating()) {
-    sendJSON(res, 503, { error: { code: 'SDK_UPDATING', message: 'The Claude Agent SDK is being updated — try again in a moment.' } });
-    return true;
-  }
-  if (pluginUpdating()) {
-    sendJSON(res, 503, { error: { code: 'PLUGIN_UPDATING', message: 'A plugin is being updated — try again in a moment.' } });
-    return true;
-  }
   // Counted for GET /kb/agent-sdk's busy summary: the SDK updater must not run under it.
   const endBusy = beginLoopRun();
 
@@ -338,6 +342,7 @@ export async function handleLoopAgentRoutes(req, res, { userId } = {}, deps = {}
       readOnly,
       authorityCheck,
       projectId,
+      remainingRunUsd,
       abortController: ac,
       // The same auth ladder as /agent/v2/stream: vault key → env key →
       // the operator's ambient `claude login`.

@@ -205,6 +205,13 @@ test('validateLoopRepoRoot: a Loop worktree of an allowed repo is accepted; a fo
 
 // --- confinement ----------------------------------------------------------------
 
+test('loopToolRefusal: host-owned system/loop.json, loop-env-cache/ and faults are never written, reads stay allowed', () => {
+  for (const rel of ['loop.json', 'loop-env-cache/k/files/bin/x', 'Loop-Env-Cache/k/x', 'faults/a.json']) {
+    assert.match(loopToolRefusal('Write', { file_path: path.join(REPO, 'system', rel) }, REPO), /written only by the app/, rel);
+  }
+  assert.equal(loopToolRefusal('Read', { file_path: path.join(REPO, 'system', 'loop.json') }, REPO), null);
+});
+
 test('loopToolRefusal: file tools inside the root pass; outside, symlink escapes, secrets and shells are refused', () => {
   assert.equal(loopToolRefusal('Edit', { file_path: path.join(REPO, 'src', 'a.txt') }, REPO), null);
   assert.equal(loopToolRefusal('Write', { file_path: path.join(REPO, 'src', 'new.txt') }, REPO), null);
@@ -393,6 +400,34 @@ test('R-034 #6: a Loop run stores its project and a cost; a zero reported cost i
 test('route: other paths fall through', async () => {
   assert.equal(await handleLoopAgentRoutes(makeReq({ body: {}, url: '/kb/other' }), makeRes(), { userId: user.id }), false);
 });
+
+test('route: an SDK/plugin update refuses before any run row or counter is opened; remainingRunUsd is validated and forwarded', async () => {
+  const { agentRunsInFlight } = await import('../kb/agent-runs.mjs');
+  const before = agentRunsInFlight();
+  for (const [dep, code] of [['isSdkUpdating', 'SDK_UPDATING'], ['isPluginUpdating', 'PLUGIN_UPDATING']]) {
+    const res = makeRes();
+    await handleLoopAgentRoutes(makeReq({ body: { message: 'x', repoRoot: REPO }, user }), res, { userId: user.id }, { [dep]: () => true, runAgent: async () => ({}) });
+    assert.equal(res.statusCode, 503);
+    assert.equal(res.json().error.code, code);
+    assert.equal(agentRunsInFlight(), before, 'no leaked running run');
+  }
+  for (const bad of [0, -1, '2']) {
+    const res = makeRes();
+    await handleLoopAgentRoutes(makeReq({ body: { message: 'x', repoRoot: REPO, remainingRunUsd: bad }, user }), res, { userId: user.id }, { runAgent: async () => ({}) });
+    assert.equal(res.statusCode, 400, String(bad));
+  }
+  let seen = null;
+  await handleLoopAgentRoutes(makeReq({ body: { message: 'x', repoRoot: REPO, remainingRunUsd: 0.25 }, user }), makeRes(), { userId: user.id }, { runAgent: async (a) => { seen = a; return { reply: '', changedPaths: [], usage: {}, ran: true, denied: [], byModel: [] }; } });
+  assert.equal(seen.remainingRunUsd, 0.25);
+});
+
+test('runLoopAgent: remainingRunUsd tightens the per-call budget, never loosens it', () => withKey(async () => {
+  const run = async (cap, rem) => { const c = {}; await runLoopAgent({ message: 'x', root: REPO, userId: user.id, budget: () => cap, remainingRunUsd: rem, queryFactory: toolPlayingQuery(c, []) }, noSkill); return c.options.maxBudgetUsd; };
+  assert.equal(await run(0.5, 0.2), 0.2);
+  assert.equal(await run(0.5, 2), 0.5);
+  assert.equal(await run(null, 0.3), 0.3);
+  assert.equal(await run(0.5, undefined), 0.5);
+}));
 
 test('route: 200 carries the contract fields and the validated root reaches the engine', async () => {
   let seen = null;
