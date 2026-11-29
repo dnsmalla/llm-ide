@@ -198,6 +198,8 @@ fn cargo_building(profile_dir: &Path) -> bool {
 }
 
 pub fn auto_clean_build_output() {
+    // A release build still carries its build machine's checkout path; only a developer's own debug build cleans it.
+    if !cfg!(debug_assertions) { return; }
     let Ok(checkout) = std::fs::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")) else { return };
     let p = checkout.join("desktop/src-tauri/target/debug");
     let cap = crate::prefs::stored().build_clean_gb;
