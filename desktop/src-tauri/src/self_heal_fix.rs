@@ -304,6 +304,28 @@ pub fn diff_in(main: &Path, dir: &Path, run_id: &str) -> Result<ProposalDiff, St
     Ok(ProposalDiff { text, truncated, patch_id: sha256_hex(&patch), files })
 }
 
+/// Every path a patch touches: `git apply --numstat -z` (which names only the target of a rename) plus each
+/// `rename from` / `copy from` source, so a rename never deletes a source file the user has edited. A quoted
+/// (unusual) source name is refused rather than guessed at.
+fn patch_paths(numstat: &str, patch: &[u8]) -> Result<Vec<String>, String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut tokens = numstat.split('\0');
+    while let Some(record) = tokens.next() {
+        let Some(path) = record.splitn(3, '\t').nth(2) else { continue };
+        if path.is_empty() {
+            out.extend(tokens.next().into_iter().chain(tokens.next()).filter(|p| !p.is_empty()).map(str::to_string));
+        } else {
+            out.push(path.to_string());
+        }
+    }
+    for line in String::from_utf8_lossy(patch).lines() {
+        let Some(src) = line.strip_prefix("rename from ").or_else(|| line.strip_prefix("copy from ")) else { continue };
+        if src.starts_with('"') { return Err("This fix renames a file with an unusual name; apply it by hand.".into()); }
+        out.push(src.to_string());
+    }
+    Ok(out)
+}
+
 /// Applies exactly the reviewed patch to the source checkout, never a commit, then removes the worktree.
 pub fn apply_in(main: &Path, dir: &Path, run_id: &str, patch_id: &str) -> Result<(), String> {
     let wt = worktree_of(main, dir, run_id)?;
@@ -319,11 +341,7 @@ pub fn apply_in(main: &Path, dir: &Path, run_id: &str, patch_id: &str) -> Result
     }
     // The patch must not mix into the user's uncommitted edits.
     let numstat = String::from_utf8_lossy(&git(main, &["apply", "--numstat", "-z", "-"], Some(&patch))?).into_owned();
-    let files: Vec<String> = numstat
-        .split('\0')
-        .filter_map(|r| r.splitn(3, '\t').nth(2).map(str::to_string))
-        .filter(|f| !f.is_empty())
-        .collect();
+    let files = patch_paths(&numstat, &patch)?;
     if !files.is_empty() {
         let mut args = vec!["status", "--porcelain", "--"];
         args.extend(files.iter().map(String::as_str));
@@ -565,6 +583,30 @@ mod tests {
         let e = apply_in(&main, &dir, RUN, &d.patch_id).unwrap_err();
         assert!(e.contains("Commit or stash your changes to 1 file(s)"), "{e}");
         assert_eq!(std::fs::read_to_string(main.join("extension/server.mjs")).unwrap(), "export const v = 9;\n");
+        let _ = remove_in(&main, &dir, RUN);
+        let _ = std::fs::remove_dir_all(main.parent().unwrap());
+    }
+
+    #[test]
+    fn patch_paths_lists_both_sides_of_a_rename() {
+        assert_eq!(patch_paths("1\t0\ta.txt\0-\t-\tbin.png\0", b"").unwrap(), ["a.txt", "bin.png"]);
+        assert_eq!(patch_paths("0\t0\t\0old.txt\0new.txt\0", b"").unwrap(), ["old.txt", "new.txt"]);
+        assert_eq!(patch_paths("0\t0\tnew.txt\0", b"diff --git a/old.txt b/new.txt\nrename from old.txt\nrename to new.txt\n").unwrap(), ["new.txt", "old.txt"]);
+        assert!(patch_paths("", b"rename from \"a\\tb\"\n").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn apply_refuses_a_rename_whose_source_has_uncommitted_edits() {
+        let (main, dir) = checkout("rename", 0);
+        let p = prepare_in(&main, &dir, RUN, "batch").unwrap();
+        let wt = PathBuf::from(&p.worktree_path);
+        std::fs::rename(wt.join("extension/server.mjs"), wt.join("extension/server2.mjs")).unwrap();
+        let d = diff_in(&main, &dir, RUN).unwrap();
+        std::fs::write(main.join("extension/server.mjs"), "export const v = 9; // mine\n").unwrap();
+        let e = apply_in(&main, &dir, RUN, &d.patch_id).unwrap_err();
+        assert!(e.contains("Commit or stash your changes"), "{e}");
+        assert_eq!(std::fs::read_to_string(main.join("extension/server.mjs")).unwrap(), "export const v = 9; // mine\n");
         let _ = remove_in(&main, &dir, RUN);
         let _ = std::fs::remove_dir_all(main.parent().unwrap());
     }
