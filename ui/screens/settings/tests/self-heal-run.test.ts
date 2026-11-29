@@ -8,7 +8,7 @@ const RUN = "6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b";
 const prepared = { mainRepo: "/src/llm-ide", worktreePath: `/data/self-heal/loop-worktrees/${RUN}`, branch: `self-heal/${RUN}`, baseCommit: "a".repeat(40) };
 const passed: SelfHealVerified = { batch: "## Results\n- 3f9a1c0b7d2e4a65: fixed — x\n", passed: true, timedOut: false, hasChanges: true, reverted: [], output: "" };
 
-function fakes(o: { start?: unknown; agent?: CoreResponse | Error; verify?: SelfHealVerified; prepare?: Error; proposed?: number } = {}) {
+function fakes(o: { start?: unknown; agent?: CoreResponse | Error; verify?: SelfHealVerified | Error; prepare?: Error; proposed?: number } = {}) {
   const log: string[] = [];
   const bodies: Record<string, unknown> = {};
   const client: CoreClient = {
@@ -24,7 +24,7 @@ function fakes(o: { start?: unknown; agent?: CoreResponse | Error; verify?: Self
     source: async () => { log.push("source"); return "/src/llm-ide"; },
     prepare: async (runId, batch) => { log.push(`prepare ${runId} ${batch.length}`); if (o.prepare) throw o.prepare; return prepared; },
     agentRun: async (body) => { log.push("agent"); bodies.agent = body; if (o.agent instanceof Error) throw o.agent; return o.agent ?? { status: 200, body: { ran: true, reply: "done" } }; },
-    verify: async (runId) => { log.push(`verify ${runId}`); return o.verify ?? passed; },
+    verify: async (runId) => { log.push(`verify ${runId}`); if (o.verify instanceof Error) throw o.verify; return o.verify ?? passed; },
     diff: async () => ({ text: "", truncated: false, patchId: "0".repeat(64), files: [] }),
     apply: async () => undefined,
     remove: async (runId) => { log.push(`remove ${runId}`); },
@@ -101,4 +101,14 @@ test("an automatic run asks the core to leave uncaught errors for a manual run",
   const auto = fakes({ start: { runId: null, incidentIds: [], batch: null } });
   await runSelfHealFix(auto.client, auto.sh, undefined, { auto: true });
   assert.deepEqual(auto.bodies["/kb/self-heal/runs"], { repoRoot: "/src/llm-ide", auto: true });
+});
+
+test("a verify step that cannot run is no attempt: the outcome is aborted, never a failed make regression", async () => {
+  const f = fakes({ verify: new Error("Self-Heal verify runs bash, which is not available here") });
+  const r = await runSelfHealFix(f.client, f.sh);
+  assert.match(r.message, /bash/);
+  const body = f.bodies[OUTCOME] as { aborted: boolean; verifyPassed: boolean };
+  assert.equal(body.aborted, true, "the incidents go back to New instead of counting an attempt");
+  assert.equal(body.verifyPassed, false);
+  assert.equal(f.log.at(-1), `remove ${RUN}`, "the worktree is still removed");
 });

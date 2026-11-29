@@ -102,7 +102,14 @@ export async function runSelfHealFix(client: CoreClient, sh: SelfHealHost, onSte
       throw new Error(down);
     }
     onStep("verifying");
-    const v = await sh.verify(runId);
+    let v: Awaited<ReturnType<SelfHealHost["verify"]>>;
+    try {
+      v = await sh.verify(runId);
+    } catch (e) {
+      // The check could not run here (no bash, a host error): that says nothing about the fix, so it is no attempt.
+      outcome.aborted = true;
+      throw e;
+    }
     Object.assign(outcome, { batch: v.batch, verifyPassed: v.passed, hasChanges: v.hasChanges, proposal: prepared, verifyOutput: v.passed ? "" : v.output });
     if (!v.passed) problem = v.timedOut ? "make regression timed out in the worktree." : "make regression failed in the worktree.";
     else if (!v.hasChanges) problem = "The agent left no change to propose.";
@@ -130,3 +137,4 @@ export async function resetSelfHealRun(client: CoreClient, sh: SelfHealHost, run
   await call(client, "POST", `/kb/self-heal/runs/${runId}/outcome`, { ...EMPTY, aborted: true });
   await sh.remove(runId).catch(() => undefined);
 }
+
