@@ -40,28 +40,40 @@ export function renderNote({ at, outcome, incident }) {
   return out;
 }
 
+// A section the app wrote (renderNote): only these are ever dropped, never a person's own text or headings.
+const APP_SECTION = /\n## \d{4}-\d{2}-\d{2} · (?:fixed|needs a person) · /g;
+
 /**
- * `existing` with `notes` appended; the oldest `## ` sections are dropped to stay under NOTES_MAX. Whatever the file
- * already holds is kept (a person may edit it by hand); only an empty file gets the header.
+ * `existing` with `notes` appended; the oldest app-written sections are dropped to stay under NOTES_MAX. Whatever a
+ * person wrote is kept (the file may then stay over the cap); only an empty file gets the header.
  */
 export function appendNotes(existing, notes) {
   const prev = String(existing ?? '');
   const body = prev.trim() === '' ? NOTES_HEADER : prev.endsWith('\n') ? prev : `${prev}\n`;
-  let text = body + notes.join('');
-  while (text.length > NOTES_MAX) {
-    const first = text.indexOf('\n## ');
-    const second = first < 0 ? -1 : text.indexOf('\n## ', first + 1);
-    if (second < 0) { text = text.slice(-NOTES_MAX); break; }
-    text = text.slice(0, first) + text.slice(second);
+  const text = body + notes.join('');
+  if (text.length <= NOTES_MAX) return text;
+  // Each app section runs to the next `## ` heading of any kind; drop the oldest until under the cap, in one pass.
+  const drop = [];
+  let over = text.length - NOTES_MAX;
+  for (const m of text.matchAll(APP_SECTION)) {
+    if (over <= 0) break;
+    const next = text.indexOf('\n## ', m.index + 1);
+    const end = next < 0 ? text.length : next;
+    drop.push([m.index, end]);
+    over -= end - m.index;
   }
-  return text;
+  let out = '';
+  let at = 0;
+  for (const [a, b] of drop) { out += text.slice(at, a); at = b; }
+  return out + text.slice(at);
 }
 
 /** The newest note sections whose category is one of `categories`, newest first, at most `max`. */
 export function notesFor(text, categories, max = NOTES_PER_BATCH) {
   const want = new Set([...categories].map((c) => oneLine(c).slice(0, 200)));
   const sections = String(text ?? '').split('\n## ').slice(1).map((s) => `## ${s.trim()}`);
-  return sections.filter((s) => want.has((s.split('\n')[0].split(' · ')[2] ?? '').trim())).reverse().slice(0, max);
+  // Capped per section: a long hand-edited section must not swell the batch prompt.
+  return sections.filter((s) => want.has((s.split('\n')[0].split(' · ')[2] ?? '').trim())).reverse().slice(0, max).map((s) => s.slice(0, 2000));
 }
 
 export function renderBatch(incidents, { notes = [] } = {}) {

@@ -66,4 +66,8 @@ test('appendNotes keeps a hand-edited notes file; only an empty one gets the hea
   const many = Array.from({ length: 3000 }, (_, k) => renderNote({ at: 0, outcome: 'fixed', incident: { category: 'chat', message: `Error: ${'z'.repeat(200)} ${k}`, history: [] } }));
   const big = appendNotes('# Our notes\n\nKeep me.\n', many);
   assert.ok(big.length <= NOTES_MAX && big.startsWith('# Our notes\n\nKeep me.\n'));
+  // A person's own `## ` section is never the one dropped, even when it is the oldest.
+  const mine = appendNotes('# Our notes\n\n## Retry policy\n\nKeep it at 3.\n', many);
+  assert.ok(mine.length <= NOTES_MAX && mine.includes('## Retry policy\n\nKeep it at 3.\n'));
+  assert.match(mine, /Error: z+ 2999\n/, 'the newest note stays');
 });
