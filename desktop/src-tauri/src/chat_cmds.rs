@@ -541,6 +541,7 @@ mod tests {
         svc.bind(fixed(&url), "tok", &layout(&t), None).unwrap();
         let yes = |_: &str| true;
         let mut limited = 0;
+        let started = std::time::Instant::now();
         for i in 0..12u32 {
             let id = format!("AAAAAAAA-0000-4000-8000-{i:012}");
             let mut body = crate::chat_store::tests::session(&id, 1);
@@ -550,7 +551,11 @@ mod tests {
                 limited += 1;
             }
         }
-        assert!(limited >= 10, "a loop over chat_list cannot wipe everything quickly: {limited} limited");
+        // The limit is one delete per 1.5 s (RateLimit::new(1_500, 10)), so how many get through depends on how long the
+        // loop took (a slow CI runner spends time in each fake-core call): never more than that spacing allows.
+        let allowed = 12 - limited;
+        let spacing_allows = 1 + (started.elapsed().as_millis() / 1_500) as u32;
+        assert!(allowed <= spacing_allows, "a loop over chat_list cannot wipe everything quickly: {allowed} of 12 got through in {:?}", started.elapsed());
     }
 
     #[test]
