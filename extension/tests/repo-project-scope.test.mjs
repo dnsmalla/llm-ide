@@ -153,4 +153,10 @@ test('project memory on a hub: a workspaceRoot in an ungranted project is not an
   assert.equal(resolveAllowedRepoRoot(B, asEngineer), null, 'naming B does not open its memory');
   assert.ok(resolveAllowedRepoRoot(A, buildAllowedRoots(engineer, A)), 'the granted project still resolves');
   assert.ok(resolveAllowedRepoRoot(B, buildAllowedRoots(owner, B)), 'a team owner still reaches every project');
+  const other = path.join(ROOT, 'not-a-project');
+  fs.mkdirSync(other, { recursive: true });
+  assert.equal(resolveAllowedRepoRoot(other, buildAllowedRoots(engineer, other)), null, 'an unregistered folder on the hub host is not a member\'s');
+  assert.equal(resolveAllowedRepoRoot(ROOT, buildAllowedRoots(engineer, ROOT)), null, 'a folder enclosing projects is not opened by a grant inside it');
+  const inside = path.join(A, 'src');
+  assert.ok(resolveAllowedRepoRoot(inside, buildAllowedRoots(engineer, inside)), 'a folder inside the granted project still resolves');
 });

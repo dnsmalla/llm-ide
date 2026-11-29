@@ -247,6 +247,24 @@ export function repoRootRefusal(db, userId, folder, { hub = config.hub } = {}) {
 }
 
 /**
+ * Whether a client-named folder may be used as a hub caller's root: on a hub it must be a registered project root the
+ * caller holds a grant on, or lie inside one (team owners/admins: any folder). Off a hub: always. Stricter than
+ * `repoRootRefusal`, which lets an unregistered folder through.
+ */
+export function repoRootGranted(db, userId, folder, { hub = config.hub } = {}) {
+  if (!hub) return true;
+  const key = canonicalRoot(folder);
+  if (!key) return false;
+  const member = getMember(db, userId);
+  if (member && (member.teamRole === 'owner' || member.teamRole === 'admin')) return true;
+  for (const row of db.prepare('SELECT id, root FROM projects WHERE root IS NOT NULL').all()) {
+    const root = canonicalRoot(row.root);
+    if (root && (key === root || key.startsWith(root + path.sep)) && getProjectMember(db, userId, row.id)) return true;
+  }
+  return false;
+}
+
+/**
  * The per-user repo allow-list with R-034 #2 applied: on a hub, roots that overlap a registered project
  * the caller has no grant on are dropped for every read AND write (chat tools, codegen, review, SCIP,
  * connect-git, code graph). Always a fresh DB read — never a client payload.

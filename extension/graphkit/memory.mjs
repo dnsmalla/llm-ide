@@ -26,7 +26,7 @@ import { readFileSync, statSync, readdirSync, openSync, readSync, closeSync } fr
 import { join, isAbsolute, normalize, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { getDb } from '../kb/db.mjs';
-import { filteredRepoAllowlist, repoRootRefusal } from '../kb/projects.mjs';
+import { filteredRepoAllowlist, repoRootGranted } from '../kb/projects.mjs';
 import { config } from '../core/config.mjs';
 import { parseChatMemoryFacts } from './memory-writer.mjs';
 import { factStamp } from '../core/fact-key.mjs';
@@ -209,7 +209,8 @@ function isSafeWorkspaceRoot(p) {
 // fallback, so callers can fail closed.
 function hubRefusesRoot(userId, workspaceRoot) {
   if (!config.hub) return false;
-  try { return Boolean(repoRootRefusal(getDb(), userId, workspaceRoot, { hub: true })); } catch { return true; } // fail closed
+  // Only a granted project (or a folder inside one): an unregistered folder on the hub host is no member's.
+  try { return !repoRootGranted(getDb(), userId, workspaceRoot, { hub: true }); } catch { return true; } // fail closed
 }
 
 export function buildAllowedRoots(userId, workspaceRoot) {
