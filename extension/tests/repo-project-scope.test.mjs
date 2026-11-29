@@ -146,3 +146,11 @@ test('R-034 #2: POST /auth/me/repos is still refused for a hub member (and the p
   // returns, or on a local install that later points at a hub DB).
   assert.equal(repoRootRefusal(db, engineer, B).projectId, 'p-b');
 });
+
+test('project memory on a hub: a workspaceRoot in an ungranted project is not an allowed root', async () => {
+  const { buildAllowedRoots, resolveAllowedRepoRoot } = await import('../graphkit/memory.mjs');
+  const asEngineer = buildAllowedRoots(engineer, B);
+  assert.equal(resolveAllowedRepoRoot(B, asEngineer), null, 'naming B does not open its memory');
+  assert.ok(resolveAllowedRepoRoot(A, buildAllowedRoots(engineer, A)), 'the granted project still resolves');
+  assert.ok(resolveAllowedRepoRoot(B, buildAllowedRoots(owner, B)), 'a team owner still reaches every project');
+});

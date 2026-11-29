@@ -26,7 +26,7 @@ import { readFileSync, statSync, readdirSync, openSync, readSync, closeSync } fr
 import { join, isAbsolute, normalize, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { getDb } from '../kb/db.mjs';
-import { filteredRepoAllowlist } from '../kb/projects.mjs';
+import { filteredRepoAllowlist, repoRootRefusal } from '../kb/projects.mjs';
 import { config } from '../core/config.mjs';
 import { parseChatMemoryFacts } from './memory-writer.mjs';
 import { factStamp } from '../core/fact-key.mjs';
@@ -207,6 +207,11 @@ function isSafeWorkspaceRoot(p) {
 // A user with no registered repos and no workspace gets an empty set → every
 // repo fails the gate. Returns null on a DB error with no usable workspace
 // fallback, so callers can fail closed.
+function hubRefusesRoot(userId, workspaceRoot) {
+  if (!config.hub) return false;
+  try { return Boolean(repoRootRefusal(getDb(), userId, workspaceRoot, { hub: true })); } catch { return true; } // fail closed
+}
+
 export function buildAllowedRoots(userId, workspaceRoot) {
   if (!userId) return null;
   const set = new Set();
@@ -220,7 +225,9 @@ export function buildAllowedRoots(userId, workspaceRoot) {
     // DB hiccup — a valid workspace root can still seed the set; otherwise fail closed.
     if (!isSafeWorkspaceRoot(workspaceRoot)) return null;
   }
-  if (isSafeWorkspaceRoot(workspaceRoot)) {
+  // The client names workspaceRoot. On a hub it must pass the same project-grant rule as the allow-list entries
+  // above, or a member could read, adopt into or delete another project's memory by naming its folder.
+  if (isSafeWorkspaceRoot(workspaceRoot) && !hubRefusesRoot(userId, workspaceRoot)) {
     set.add(normalizeForCompare(resolve(normalize(expandTilde(workspaceRoot)))));
   }
   return set;
