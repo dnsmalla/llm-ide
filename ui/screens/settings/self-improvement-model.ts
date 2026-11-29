@@ -2,7 +2,7 @@
 // hand there: a project memory fact (through the core, which refuses secrets) and a Loop regression check (a file in
 // `regressions/` whose `verify` command the Regression stage runs on every sweep). Pure apart from the fs it is given.
 import type { FsApi } from "../explorer/fs.ts";
-import { REGRESSIONS_DIR, parseCheck } from "../loop/native/regression.ts";
+import { REGRESSIONS_DIR, listRegressionChecks, type RegressionCheck } from "../loop/native/regression.ts";
 import { SELF_IMPROVEMENT_DIR, createSelfImprovementFolder } from "../loop/native/lessons.ts";
 
 export type SiFs = Pick<FsApi, "list" | "read" | "write" | "create">;
@@ -17,7 +17,7 @@ export const SI_FILES: readonly { name: string; what: string }[] = [
 ];
 
 export interface SiFile { name: string; what: string; path: string; exists: boolean; sizeBytes: number }
-export interface RegressionCheck { path: string; title: string; verify: string }
+export type { RegressionCheck };
 export interface SiFolder { files: SiFile[]; checks: RegressionCheck[] }
 
 export async function loadFolder(fs: Pick<FsApi, "list" | "read">): Promise<SiFolder> {
@@ -27,18 +27,7 @@ export async function loadFolder(fs: Pick<FsApi, "list" | "read">): Promise<SiFo
     const e = entries.find((x) => x.name === f.name);
     return { ...f, path: `${SELF_IMPROVEMENT_DIR}/${f.name}`, exists: !!e, sizeBytes: e?.kind === "file" ? e.size : 0 };
   });
-  const checks: RegressionCheck[] = [];
-  let names: typeof entries = [];
-  try { names = (await fs.list(REGRESSIONS_DIR)).entries; } catch { /* none yet */ }
-  for (const e of names) {
-    if (e.kind !== "file" || !e.name.endsWith(".md") || e.name.startsWith(".")) continue;
-    try {
-      const r = await fs.read(e.path, 200_000);
-      const c = r.status === "ok" && r.text ? parseCheck(r.text) : null;
-      if (c?.verify) checks.push({ path: e.path, title: c.prompt, verify: c.verify });
-    } catch { /* unreadable: not listed */ }
-  }
-  checks.sort((a, b) => a.title.localeCompare(b.title));
+  const checks = await listRegressionChecks(fs);
   return { files, checks };
 }
 

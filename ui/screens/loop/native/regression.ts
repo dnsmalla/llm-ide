@@ -78,6 +78,20 @@ async function fixedFaults(fs: RegressionFs, base: string, out: FaultReport[] = 
 
 const norm = (s: string) => s.replace(/\s+/g, " ").trim();
 
+export interface RegressionCheck { path: string; title: string; verify: string }
+
+/** The project's regression checks (REGRESSIONS_DIR), sorted by title: what Settings lists and the board counts. */
+export async function listRegressionChecks(fs: RegressionFs): Promise<RegressionCheck[]> {
+  const found = await fixedFaults(fs, REGRESSIONS_DIR, [], parseCheck);
+  return found.map((f) => ({ path: f.rel, title: f.prompt, verify: f.verify ?? "" })).sort((a, b) => a.title.localeCompare(b.title));
+}
+
+/** How many regression checks and fixed faults a Regression step would re-check now. */
+export async function regressionInputs(fs: RegressionFs, faultsRoot = "system/faults"): Promise<{ checks: number; faults: number }> {
+  const [checks, faults] = await Promise.all([listRegressionChecks(fs), fixedFaults(fs, faultsRoot)]);
+  return { checks: checks.length, faults: faults.length };
+}
+
 /** `checksRoot`: the user's regression checks folder (REGRESSIONS_DIR), checked after the fixed faults. */
 export async function runRegression(fs: RegressionFs, faultsRoot: string, deps: RegressionDeps, checksRoot?: string): Promise<RegressionResult> {
   const faults = await fixedFaults(fs, faultsRoot);

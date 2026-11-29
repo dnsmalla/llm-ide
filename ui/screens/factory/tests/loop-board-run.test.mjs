@@ -290,3 +290,30 @@ test("the loop board shows every step of the loop in order, a switched-off one l
   // Without the full list (older callers) only the enabled steps are drawn, as before.
   assert.deepEqual(loopRunLanes(["Plan"], []).map((l) => l.label), ["Plan"]);
 });
+
+test("a Regression loop's run bar says what it re-checks, not 'shell steps only'", () => {
+  const reg = loop([stage({ kind: "regressionSweep", skillId: null }), stage({ id: "t", kind: "shellCommand", skillId: null, order: 1 })]);
+  const at = (inputs) => runBarState(reg, { inputPath: "", task: "" }, inputs).reads;
+  assert.match(at(null), /regression checks \(system\/self-improvement\/regressions\/\) and fixed faults/);
+  assert.equal(at({ checks: 3, faults: 1 }), "Re-checks 3 regression checks and 1 fixed fault");
+  assert.match(at({ checks: 0, faults: 0 }), /No regression checks yet: add one in Settings → Self-improvement/);
+  const off = loop([stage({ kind: "regressionSweep", skillId: null, enabled: false }), stage({ id: "t", kind: "shellCommand", skillId: null })]);
+  assert.equal(runBarState(off, { inputPath: "", task: "" }, { checks: 3, faults: 0 }).reads, "No input file: shell steps only", "a switched-off Regression step reads nothing");
+});
+
+test("regressionInputs counts the project's checks and fixed faults", async () => {
+  const { regressionInputs, listRegressionChecks, REGRESSIONS_DIR } = await import("../../loop/native/regression.ts");
+  const files = {
+    [`${REGRESSIONS_DIR}/b.md`]: '---\ntitle: "B check"\nverify: "make b"\n---\n',
+    [`${REGRESSIONS_DIR}/a.md`]: '---\ntitle: "A check"\nverify: "make a"\n---\n',
+    [`${REGRESSIONS_DIR}/broken.md`]: "no frontmatter",
+    "system/faults/f.md": '---\nprompt: "P"\nresponse: "R"\nstatus: fixed\n---\n',
+    "system/faults/open.md": '---\nprompt: "P"\nresponse: "R"\nstatus: open\n---\n',
+  };
+  const fs = {
+    async list(dir) { const prefix = `${dir}/`; const names = new Map(); for (const p of Object.keys(files)) { if (!p.startsWith(prefix)) continue; const rest = p.slice(prefix.length); names.set(rest.split("/")[0], rest.includes("/") ? "dir" : "file"); } if (!names.size) throw new Error("not_found"); return { entries: [...names].map(([name, kind]) => ({ name, kind, path: `${prefix}${name}` })) }; },
+    async read(p) { return { status: "ok", text: files[p] }; },
+  };
+  assert.deepEqual(await regressionInputs(fs), { checks: 2, faults: 1 });
+  assert.deepEqual((await listRegressionChecks(fs)).map((c) => c.title), ["A check", "B check"]);
+});

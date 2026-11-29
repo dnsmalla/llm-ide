@@ -35,10 +35,24 @@ export function loopReadTargets(loop: BoardRunLoop): string[] {
   return out;
 }
 
-export function runBarState(loop: BoardRunLoop, input: RunBarInput): RunBarState {
+/** True when the loop has an enabled Regression step (it reads the regression checks and fixed faults). */
+export const loopRunsRegression = (loop: BoardRunLoop): boolean => loop.config.stages.some((s) => s.enabled && s.kind === "regressionSweep");
+
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+/** What a Regression step reads: the counts when known, else the two folders. */
+export function regressionReads(inputs: { checks: number; faults: number } | null): string {
+  if (!inputs) return "Reads: regression checks (system/self-improvement/regressions/) and fixed faults (system/faults/)";
+  if (inputs.checks + inputs.faults === 0) return "No regression checks yet: add one in Settings → Self-improvement";
+  return `Re-checks ${plural(inputs.checks, "regression check")} and ${plural(inputs.faults, "fixed fault")}`;
+}
+
+export function runBarState(loop: BoardRunLoop, input: RunBarInput, inputs: { checks: number; faults: number } | null = null): RunBarState {
   const showInputPath = loopUsesInputPath(loop);
   const targets = loopReadTargets(loop);
-  const reads = showInputPath ? null : targets.length ? `Reads: ${targets.join(", ")}` : "No input file: shell steps only";
+  const reads = showInputPath ? null
+    : loopRunsRegression(loop) ? regressionReads(inputs)
+    : targets.length ? `Reads: ${targets.join(", ")}` : "No input file: shell steps only";
   let inputError: string | null = null;
   if (showInputPath) {
     const n = normalizeInputPath(input.inputPath);

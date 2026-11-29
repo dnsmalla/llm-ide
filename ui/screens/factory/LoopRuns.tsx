@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { shellBus } from "../shell/bus";
 import { invokeHost } from "../shell/host";
 import { pickInputPath } from "../loop/native/pick-input-path.ts";
+import { regressionInputs } from "../loop/native/regression.ts";
 import { createHostFs } from "../explorer/fs";
 import { loadLoops, saveLoops } from "../loop/native/store.ts";
 import { setReviewMode } from "../loop/native/review-ui.ts";
@@ -14,7 +15,7 @@ import { FinalReviewToggle } from "./FinalReviewToggle.tsx";
 import { decodeFactoryFields, loadRunRecord, readRecentRuns, type LoopRunIndexEntry } from "../loop/native/history.ts";
 import type { RunInfo } from "../loop/native/worktree-run.ts";
 import type { LoopDefinition } from "../loop/native/model.ts";
-import { afterSend, buildRunEvent, discardTarget, doneState, doneStep, UNSHIPPED_MESSAGE, LOOP_BUSY_MESSAGE, CHECK_ONLY_APPROVE_MESSAGE, heldState, loopRunCardView, loopRunLanes, type HeldState, loadHiddenRunIds, loadRunBarInput, runBarState, saveHiddenRunIds, saveRunBarInput, type RunBarInput } from "./loop-board-run.ts";
+import { afterSend, buildRunEvent, discardTarget, doneState, doneStep, UNSHIPPED_MESSAGE, LOOP_BUSY_MESSAGE, CHECK_ONLY_APPROVE_MESSAGE, heldState, loopRunCardView, loopRunLanes, type HeldState, loadHiddenRunIds, loadRunBarInput, loopRunsRegression, runBarState, saveHiddenRunIds, saveRunBarInput, type RunBarInput } from "./loop-board-run.ts";
 import { RUN_COMMAND_MAX } from "../loop/native/run-command.ts";
 import { liveCardNote, liveLoopCard, queuedLoopRuns } from "../loop/native/live-card.ts";
 import { LaneBoard } from "./LaneBoard.tsx";
@@ -170,7 +171,16 @@ export function LoopRuns({ projectRoot, scope, scopeId = null, active }: LoopRun
     if ("error" in r) { setPickError(r.error); return; }
     edit({ ...inputRef.current, inputPath: r.path });
   };
-  const bar = boardLoop ? runBarState(boardLoop, input) : null;
+  // A Regression loop's run bar says how many checks it will re-check (refreshed with the board).
+  const [regInputs, setRegInputs] = useState<{ checks: number; faults: number } | null>(null);
+  const regression = boardLoop ? loopRunsRegression(boardLoop) : false;
+  useEffect(() => {
+    if (!regression || !active) return;
+    let live = true;
+    regressionInputs(fs).then((n) => { if (live) setRegInputs(n); }, () => { if (live) setRegInputs(null); });
+    return () => { live = false; };
+  }, [fs, regression, active, reload]);
+  const bar = boardLoop ? runBarState(boardLoop, input, regression ? regInputs : null) : null;
   const sendRun = () => {
     const ev = boardLoop ? buildRunEvent(boardLoop, input) : null;
     if (!ev) return;
@@ -485,7 +495,7 @@ export function LoopRuns({ projectRoot, scope, scopeId = null, active }: LoopRun
               </div>
               {bar.inputError ?? pickError ? <small className="fx-error">{bar.inputError ?? pickError}</small> : null}
             </div>
-          ) : <p className="fx-hint">{bar.reads}</p>}
+          ) : <p className="fx-hint">{bar.reads}{regression ? <> <button type="button" className="fx-btn" onClick={() => shellBus.publish({ type: "goto-section", section: "settings", anchor: "self-improvement" })}>Add a check</button></> : null}</p>}
           <label className="fx-field fx-grow"><span>Task{bar.taskRequired ? " (required)" : " (optional)"}</span>
             <textarea rows={2} value={input.task} maxLength={RUN_COMMAND_MAX} placeholder="One item, one line" onChange={(e) => edit({ ...input, task: e.target.value })} />
           </label>
