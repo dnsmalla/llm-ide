@@ -51,6 +51,11 @@ fn size_of(p: &Path) -> u64 {
 
 /// Empties a folder (keeping it) or truncates a file; returns the bytes freed. Symlinks are unlinked, never followed.
 fn clear_path(p: &Path) -> Result<u64, String> {
+    clear_path_keeping(p, None)
+}
+
+/// `clear_path`, leaving the folder's entry named `keep` (a build lock this call holds) in place.
+fn clear_path_keeping(p: &Path, keep: Option<&str>) -> Result<u64, String> {
     let Ok(m) = std::fs::symlink_metadata(p) else { return Ok(0) };
     let before = size_of(p);
     if m.file_type().is_symlink() {
@@ -60,6 +65,7 @@ fn clear_path(p: &Path) -> Result<u64, String> {
         // Keep going past an entry that cannot be removed (a running program is locked on Windows): free the rest.
         let mut failed: Option<String> = None;
         for e in std::fs::read_dir(p).map_err(|e| format!("cannot read {}: {e}", p.display()))?.flatten() {
+            if keep.is_some_and(|k| e.file_name() == k) { continue; }
             let ep = e.path();
             let Ok(em) = std::fs::symlink_metadata(&ep) else { continue };
             let r = if em.is_dir() && !em.file_type().is_symlink() { std::fs::remove_dir_all(&ep) } else { std::fs::remove_file(&ep) };
@@ -84,10 +90,15 @@ fn clear_in(specs: &[Spec], id: &str) -> Result<u64, String> {
     if id == "loop-env-cache" && crate::loop_runner::refuse_if_stage_running().is_err() {
         return Err("A Loop step is running; clear the environment cache when it ends.".into());
     }
-    if (id == "rust-debug-build" || id == "rust-release-build") && s.paths.iter().any(|p| cargo_building(p)) {
-        return Err("A Rust build is running in this folder; clear it when the build finishes.".into());
+    let lock = match id {
+        "rust-debug-build" | "rust-release-build" => Some(".cargo-lock"),
+        "swift-build" => Some(".lock"),
+        _ => None,
+    };
+    match lock {
+        Some(name) => s.paths.iter().try_fold(0u64, |n, p| Ok(n + clear_build_dir(p, name)?.ok_or("A build is running in this folder; clear it when the build finishes.")?)),
+        None => s.paths.iter().try_fold(0u64, |n, p| Ok(n + clear_path(p)?)),
     }
-    s.paths.iter().try_fold(0u64, |n, p| Ok(n + clear_path(p)?))
 }
 
 fn with_suffixes(p: PathBuf) -> Vec<PathBuf> {
@@ -192,9 +203,20 @@ fn should_clean(bytes: u64, cap_gb: u32) -> bool {
 /// At app start: clear the checkout's Rust debug build output when it passes the `buildCleanGb` pref. Local files only.
 /// True while a Cargo build holds `<target profile dir>/.cargo-lock` (Cargo locks it for the whole build). Clearing then
 /// would delete a running build's files, so it is skipped or refused.
-fn cargo_building(profile_dir: &Path) -> bool {
-    let Ok(f) = std::fs::OpenOptions::new().read(true).write(true).open(profile_dir.join(".cargo-lock")) else { return false };
-    matches!(f.try_lock(), Err(std::fs::TryLockError::WouldBlock))
+/// Clears a build folder while holding the build tool's own lock file (cargo's `.cargo-lock`, SwiftPM's `.lock`), so a
+/// build can neither be running nor start part-way through. `None`: a build holds the lock, nothing was touched.
+fn clear_build_dir(dir: &Path, lock_name: &str) -> Result<Option<u64>, String> {
+    let held = match std::fs::OpenOptions::new().read(true).write(true).open(dir.join(lock_name)) {
+        Ok(f) => match f.try_lock() {
+            Ok(()) => Some(f),
+            Err(std::fs::TryLockError::WouldBlock) => return Ok(None),
+            Err(std::fs::TryLockError::Error(e)) => return Err(format!("cannot check the build lock: {e}")),
+        },
+        Err(_) => None, // no lock file: no build has run here since it was last cleared
+    };
+    let freed = clear_path_keeping(dir, Some(lock_name))?;
+    drop(held);
+    Ok(Some(freed))
 }
 
 pub fn auto_clean_build_output() {
@@ -206,12 +228,10 @@ pub fn auto_clean_build_output() {
     if cap == 0 || !p.is_dir() || !should_clean(size_of(&p), cap) {
         return;
     }
-    if cargo_building(&p) {
-        eprintln!("Rust debug build output is over its limit, but a build is running; it is cleared at a later start");
-        return;
-    }
-    if let Ok(freed) = clear_path(&p) {
-        eprintln!("cleared Rust debug build output: freed {freed} bytes");
+    match clear_build_dir(&p, ".cargo-lock") {
+        Ok(Some(freed)) => eprintln!("cleared Rust debug build output: freed {freed} bytes"),
+        Ok(None) => eprintln!("Rust debug build output is over its limit, but a build is running; it is cleared at a later start"),
+        Err(_) => {}
     }
 }
 
@@ -293,18 +313,21 @@ mod tests {
     }
 
     #[test]
-    fn a_held_cargo_lock_means_a_build_is_running() {
-        let d = tmp("cargo-lock");
-        assert!(!cargo_building(&d), "no lock file: not building");
+    fn a_build_folder_is_cleared_only_while_its_lock_is_free_and_keeps_the_lock_file() {
+        let d = tmp("build-lock");
+        fs::write(d.join("artifact.o"), b"1234").unwrap();
+        assert_eq!(clear_build_dir(&d, ".cargo-lock").unwrap(), Some(4), "no lock file: cleared");
+        fs::write(d.join("artifact.o"), b"1234").unwrap();
         let lock = d.join(".cargo-lock");
         fs::write(&lock, b"").unwrap();
-        assert!(!cargo_building(&d), "an unlocked lock file: not building");
         let held = fs::OpenOptions::new().read(true).write(true).open(&lock).unwrap();
         held.lock().unwrap();
-        assert!(cargo_building(&d), "a held lock: a build is running");
+        assert_eq!(clear_build_dir(&d, ".cargo-lock").unwrap(), None, "a held lock: a build is running");
+        assert!(d.join("artifact.o").exists(), "nothing touched while building");
         drop(held);
-        assert!(!cargo_building(&d));
+        assert_eq!(clear_build_dir(&d, ".cargo-lock").unwrap(), Some(4));
+        assert!(lock.exists(), "the lock file stays, so a later build locks the same file");
+        assert!(!d.join("artifact.o").exists());
         let _ = fs::remove_dir_all(&d);
     }
-
 }
