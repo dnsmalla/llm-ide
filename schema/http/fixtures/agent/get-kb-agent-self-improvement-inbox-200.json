@@ -21,7 +21,14 @@
           "## 2026-11-18 · fixed · server\n\n- error: Error: db is locked\n- fix: retry the write once"
         ],
         "lessons": 1,
-        "changes": 2
+        "changes": 2,
+        "regressions": [
+          {
+            "file": "login.md",
+            "title": "Login works",
+            "verify": "npm test -- login"
+          }
+        ]
       }
     ]
   }

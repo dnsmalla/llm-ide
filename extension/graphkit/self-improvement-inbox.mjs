@@ -4,7 +4,7 @@
 // facts and Self-Heal notes; the Loop page decides lessons and Loop changes itself (ui/screens/loop/native/improve).
 // Adopt writes the item into this project's own file through the same writer (and caps) as a local one; both Adopt
 // and Dismiss then remove it from the inbox file.
-import { readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { selfImprovementDir } from './paths.mjs';
 import { ensureOwnFolder, INBOX, MANIFEST, noteAppWrite, SOURCE_RE } from './self-improvement-folder.mjs';
@@ -22,6 +22,24 @@ function writeAtomic(path, text) {
 /** The `## …` sections of a notes file, each trimmed and capped. */
 export function noteSections(text) {
   return String(text ?? '').split('\n## ').slice(1).map((s) => `## ${s.trim()}`.slice(0, NOTE_MAX));
+}
+
+const CHECK_FILE_RE = /^[A-Za-z0-9._-]{1,100}\.md$/;
+const field = (text, name) => {
+  const v = new RegExp(`^${name}:\\s*(.*)$`, 'm').exec(text)?.[1]?.trim() ?? '';
+  if (v.startsWith('"')) { try { return String(JSON.parse(v)); } catch { return v.slice(1, -1); } }
+  return v;
+};
+
+/** The regression checks a source brings (`regressions/*.md`): file, title and the command it would run. */
+function inboxChecks(dir) {
+  let names = [];
+  try { names = readdirSync(join(dir, 'regressions')).filter((n) => CHECK_FILE_RE.test(n)).sort().slice(0, 100); } catch { return []; }
+  return names.flatMap((file) => {
+    const text = (readText(join(dir, 'regressions', file)) ?? '').slice(0, 20_000);
+    const verify = field(text, 'verify').slice(0, 2000);
+    return verify ? [{ file, title: field(text, 'title').slice(0, 200) || file, verify }] : [];
+  });
 }
 
 function sourceDirs(root) {
@@ -50,6 +68,7 @@ export function readInbox(root) {
       memory: parseChatMemoryFacts(readText(join(dir, 'memory.md')) ?? ''),
       notes: noteSections(readText(join(dir, 'self-heal.md'))),
       lessons, changes,
+      regressions: inboxChecks(dir),
     };
   });
   return { moved, sources };
@@ -75,6 +94,25 @@ export function decideInboxItem(root, { source, kind, key, action }) {
       if (!kept) throw Object.assign(new Error('The fact could not be written to project memory'), { code: 'WRITE_FAILED' });
     }
     writeAtomic(file, renderChatMemoryFile(facts.filter((f) => f !== fact)));
+    return true;
+  }
+  if (kind === 'regression') {
+    // key = the check's file name. Adopt moves it into this project's regressions/ (never over an existing check);
+    // from then on the Loop's Regression step offers its command for approval like any other check.
+    const name = String(key ?? '');
+    const file = join(dir, 'regressions', name);
+    let regular = false;
+    try { regular = lstatSync(file).isFile(); } catch { /* gone */ }
+    if (!CHECK_FILE_RE.test(name) || !regular) return false; // never a symlink
+    if (action === 'adopt') {
+      const own = join(selfImprovementDir(root), 'regressions');
+      mkdirSync(own, { recursive: true });
+      let target = join(own, name);
+      for (let k = 2; existsSync(target); k++) target = join(own, name.replace(/\.md$/, `-${k}.md`));
+      renameSync(file, target);
+    } else {
+      unlinkSync(file);
+    }
     return true;
   }
   if (kind === 'note') {

@@ -15,6 +15,7 @@ import {
   saveProjectFact,
   noteTitle,
   type Inbox,
+  type InboxKind,
   factLearned,
   factText,
   forgetSessionMemory,
@@ -146,10 +147,10 @@ export function MemoryBody({ state, busy = false, actions }: { state: MemoryStat
  * Learned knowledge another project brought (a copied self-improvement folder): nothing of it is used until adopted.
  * Lessons and Loop changes are decided on the Loop page, so they are only counted here.
  */
-export function InboxSection({ inbox, busy = false, onDecide }: { inbox: Inbox; busy?: boolean; onDecide?: (source: string, kind: "memory" | "note", key: string, action: "adopt" | "dismiss") => void }) {
-  const shown = inbox.sources.filter((s) => s.memory.length + s.notes.length + s.lessons + s.changes > 0);
+export function InboxSection({ inbox, busy = false, onDecide }: { inbox: Inbox; busy?: boolean; onDecide?: (source: string, kind: InboxKind, key: string, action: "adopt" | "dismiss") => void }) {
+  const shown = inbox.sources.filter((s) => s.memory.length + s.notes.length + s.regressions.length + s.lessons + s.changes > 0);
   if (shown.length === 0) return null;
-  const buttons = (source: string, kind: "memory" | "note", key: string, label: string) => onDecide && (
+  const buttons = (source: string, kind: InboxKind, key: string, label: string) => onDecide && (
     <span className="mem-inbox-actions">
       <button type="button" className="mem-link" aria-label={`Adopt ${label}`} disabled={busy} onClick={() => onDecide(source, kind, key, "adopt")}>Adopt</button>
       <button type="button" className="mem-link" aria-label={`Dismiss ${label}`} disabled={busy} onClick={() => onDecide(source, kind, key, "dismiss")}>Dismiss</button>
@@ -168,6 +169,7 @@ export function InboxSection({ inbox, busy = false, onDecide }: { inbox: Inbox; 
           <ul className="mem-list" aria-label={`Waiting from ${s.projectName}`}>
             {s.memory.map((f) => <li key={`m${f}`} className="mem-fact mem-fact-row"><span>{factText(f)}</span>{buttons(s.name, "memory", f, factText(f))}</li>)}
             {s.notes.map((n) => <li key={`n${n}`} className="mem-fact mem-fact-row"><span>{`Self-Heal note: ${noteTitle(n)}`}</span>{buttons(s.name, "note", n, noteTitle(n))}</li>)}
+            {s.regressions.map((r) => <li key={`r${r.file}`} className="mem-fact mem-fact-row"><span>{`Regression check: ${r.title}`}<br /><code>{r.verify}</code></span>{buttons(s.name, "regression", r.file, r.title)}</li>)}
           </ul>
           {s.lessons + s.changes > 0 && <p className="mem-sub">{`${s.lessons} Loop lesson${s.lessons === 1 ? "" : "s"} and ${s.changes} Loop change${s.changes === 1 ? "" : "s"} wait on the Loop page.`}</p>}
         </section>
@@ -244,7 +246,7 @@ export function ProjectMemoryView({ client, repos, workspaceRoot, sessionId, onC
     }).finally(() => setBusy(false));
   };
 
-  const decide = (source: string, kind: "memory" | "note", key: string, action: "adopt" | "dismiss") => {
+  const decide = (source: string, kind: InboxKind, key: string, action: "adopt" | "dismiss") => {
     const repo = inbox?.repo;
     if (!repo || busy) return;
     setBusy(true);

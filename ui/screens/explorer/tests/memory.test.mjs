@@ -180,6 +180,9 @@ test("the inbox decodes the contract fixture, posts one decision, and renders it
   assert.match(out, /Self-Heal note: 2026-11-18 · fixed · server/);
   assert.match(out, /aria-label="Adopt .*>Adopt<\/button>/);
   assert.match(out, /1 Loop lesson and 2 Loop changes wait on the Loop page/);
+  assert.deepEqual(inbox.sources[0].regressions, [{ file: "login.md", title: "Login works", verify: "npm test -- login" }]);
+  assert.match(out, /Regression check: Login works<br\/><code>npm test -- login<\/code>/, "the command is shown for review");
+  assert.match(out, /aria-label="Adopt Login works"/);
   assert.equal(html(h(InboxSection, { inbox: { repo: null, moved: null, sources: [] } })), "");
 });
 

@@ -1639,6 +1639,31 @@
                   "changes": {
                     "type": "integer",
                     "description": "Loop change lines waiting (decided on the Loop page)"
+                  },
+                  "regressions": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "file",
+                        "title",
+                        "verify"
+                      ],
+                      "properties": {
+                        "file": {
+                          "type": "string",
+                          "description": "the check file name (the decide key)"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "verify": {
+                          "type": "string",
+                          "description": "the command the check would run; shown for review, never run from the inbox"
+                        }
+                      }
+                    },
+                    "description": "Loop regression checks waiting for review (API 167; absent from an older core)"
                   }
                 }
               }
@@ -1672,11 +1697,11 @@
             },
             "kind": {
               "type": "string",
-              "description": "memory | note"
+              "description": "memory | note | regression"
             },
             "key": {
               "type": "string",
-              "description": "the fact, or the whole note section, as the GET listed it"
+              "description": "the fact, the whole note section, or the check file name, as the GET listed it"
             },
             "action": {
               "type": "string",
@@ -1750,6 +1775,31 @@
                   "changes": {
                     "type": "integer",
                     "description": "Loop change lines waiting (decided on the Loop page)"
+                  },
+                  "regressions": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "file",
+                        "title",
+                        "verify"
+                      ],
+                      "properties": {
+                        "file": {
+                          "type": "string",
+                          "description": "the check file name (the decide key)"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "verify": {
+                          "type": "string",
+                          "description": "the command the check would run; shown for review, never run from the inbox"
+                        }
+                      }
+                    },
+                    "description": "Loop regression checks waiting for review (API 167; absent from an older core)"
                   }
                 }
               }

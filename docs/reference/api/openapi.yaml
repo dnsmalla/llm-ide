@@ -9,7 +9,7 @@ info:
   description: "Multi-user, self-hostable backend for the LLM-IDE conversation-driven\nproject system.  Every state-mutating endpoint requires a JWT access\ntoken; data is scoped per user (tenant) at the SQL layer.\n"
   license:
     name: "MIT"
-  x-api-version: 166
+  x-api-version: 167
 servers:
   - url: "https://{host}"
     variables:
@@ -6955,6 +6955,24 @@ paths:
                         changes:
                           type: "integer"
                           description: "Loop change lines waiting (decided on the Loop page)"
+                        regressions:
+                          type: "array"
+                          items:
+                            type: "object"
+                            required:
+                              - "file"
+                              - "title"
+                              - "verify"
+                            properties:
+                              file:
+                                type: "string"
+                                description: "the check file name (the decide key)"
+                              title:
+                                type: "string"
+                              verify:
+                                type: "string"
+                                description: "the command the check would run; shown for review, never run from the inbox"
+                          description: "Loop regression checks waiting for review (API 167; absent from an older core)"
     post:
       tags:
         - "agent"
@@ -6981,10 +6999,10 @@ paths:
                   description: "the inbox folder name"
                 kind:
                   type: "string"
-                  description: "memory | note"
+                  description: "memory | note | regression"
                 key:
                   type: "string"
-                  description: "the fact, or the whole note section, as the GET listed it"
+                  description: "the fact, the whole note section, or the check file name, as the GET listed it"
                 action:
                   type: "string"
                   description: "adopt | dismiss"
@@ -7044,6 +7062,24 @@ paths:
                         changes:
                           type: "integer"
                           description: "Loop change lines waiting (decided on the Loop page)"
+                        regressions:
+                          type: "array"
+                          items:
+                            type: "object"
+                            required:
+                              - "file"
+                              - "title"
+                              - "verify"
+                            properties:
+                              file:
+                                type: "string"
+                                description: "the check file name (the decide key)"
+                              title:
+                                type: "string"
+                              verify:
+                                type: "string"
+                                description: "the command the check would run; shown for review, never run from the inbox"
+                          description: "Loop regression checks waiting for review (API 167; absent from an older core)"
         "400":
           description: "Bad Request"
           content:

@@ -215,7 +215,7 @@ export async function handleAgentRoutes(req, res, ctx) {
   // GET /kb/agent/self-improvement/inbox?repo=<path>[&repo=…][&workspaceRoot=…]
   //   Learned knowledge from another project waiting for review (plan 2026-11-19 phase 5). Resolves the same root as
   //   the project-memory GET; listing first moves a folder copied from another project into the inbox, so nothing of
-  //   it reaches a prompt. { repo, moved, sources: [{ name, projectName, memory, notes, lessons, changes }] }
+  //   it reaches a prompt. { repo, moved, sources: [{ name, projectName, memory, notes, lessons, changes, regressions }] }
   if (req.method === 'GET' && new URL(url, 'http://127.0.0.1').pathname === '/kb/agent/self-improvement/inbox') {
     const params = new URL(url, 'http://127.0.0.1').searchParams;
     const workspaceRoot = params.get('workspaceRoot') || undefined;
@@ -230,13 +230,13 @@ export async function handleAgentRoutes(req, res, ctx) {
     return true;
   }
 
-  // POST /kb/agent/self-improvement/inbox   body: { repo, workspaceRoot?, source, kind: memory|note, key, action: adopt|dismiss }
+  // POST /kb/agent/self-improvement/inbox   body: { repo, workspaceRoot?, source, kind: memory|note|regression, key, action: adopt|dismiss }
   //   Adopt writes the fact or note into this project's own file (same writer and caps as a local one); both remove it
   //   from the inbox. 404 INBOX_ITEM_NOT_FOUND when it was already decided. Returns the inbox like the GET.
   if (req.method === 'POST' && new URL(url, 'http://127.0.0.1').pathname === '/kb/agent/self-improvement/inbox') {
     const body = parseJSON(await readBody(req, 64 * 1024)) || {};
-    if (!['memory', 'note'].includes(body.kind) || !['adopt', 'dismiss'].includes(body.action) || typeof body.source !== 'string' || typeof body.key !== 'string') {
-      sendJSON(res, 400, { error: { code: 'VALIDATION_FAILED', message: 'source, key, kind (memory|note) and action (adopt|dismiss) are required' } });
+    if (!['memory', 'note', 'regression'].includes(body.kind) || !['adopt', 'dismiss'].includes(body.action) || typeof body.source !== 'string' || typeof body.key !== 'string') {
+      sendJSON(res, 400, { error: { code: 'VALIDATION_FAILED', message: 'source, key, kind (memory|note|regression) and action (adopt|dismiss) are required' } });
       return true;
     }
     const allowed = buildAllowedRoots(userId, typeof body.workspaceRoot === 'string' ? body.workspaceRoot : undefined);

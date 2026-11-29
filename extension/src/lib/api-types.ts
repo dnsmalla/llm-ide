@@ -2889,6 +2889,14 @@ export type GetKbAgentSelfImprovementInboxResponse200 = {
     lessons: number;
     /** Loop change lines waiting (decided on the Loop page) */
     changes: number;
+    /** Loop regression checks waiting for review (API 167; absent from an older core) */
+    regressions?: {
+      /** the check file name (the decide key) */
+      file: string;
+      title: string;
+      /** the command the check would run; shown for review, never run from the inbox */
+      verify: string;
+    }[];
   }[];
 };
 
@@ -2900,9 +2908,9 @@ export type PostKbAgentSelfImprovementInboxRequest = {
     workspaceRoot?: string;
     /** the inbox folder name */
     source: string;
-    /** memory | note */
+    /** memory | note | regression */
     kind: string;
-    /** the fact, or the whole note section, as the GET listed it */
+    /** the fact, the whole note section, or the check file name, as the GET listed it */
     key: string;
     /** adopt | dismiss */
     action: string;
@@ -2927,6 +2935,14 @@ export type PostKbAgentSelfImprovementInboxResponse200 = {
     lessons: number;
     /** Loop change lines waiting (decided on the Loop page) */
     changes: number;
+    /** Loop regression checks waiting for review (API 167; absent from an older core) */
+    regressions?: {
+      /** the check file name (the decide key) */
+      file: string;
+      title: string;
+      /** the command the check would run; shown for review, never run from the inbox */
+      verify: string;
+    }[];
   }[];
 };
 

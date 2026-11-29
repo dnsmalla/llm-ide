@@ -537,7 +537,9 @@ const isSelfHealRoute = (url) => { const p = String(url || '').split('?')[0]; re
 //          (their default mode already); display changes visibility only, so no extra tokens. Gateway turns send no thinking config.
 //   v166 — POST /kb/agent/project-memory { repo, workspaceRoot?, fact, replace? } → 200 { facts }: a fact added by hand
 //          (memory viewer, chat /remember) or `replace`d by identity; 3-500 chars, one line, secret-looking refused (400).
-const SERVER_API_VERSION = 166;
+//   v167 — self-improvement inbox, additive: each source lists `regressions` [{ file, title, verify }], and the POST takes
+//          kind `regression` (key = file name): adopt moves the check into regressions/ (never over one), dismiss deletes it.
+const SERVER_API_VERSION = 167;
 // Every endpoint this server can serve. ENDPOINTS (below) is what /health
 // advertises: this list minus the paths of features LLMIDE_FEATURES disabled.
 const ALL_ENDPOINTS = [

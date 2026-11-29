@@ -198,3 +198,21 @@ test('regression checks copied from another project wait in the inbox, never whe
   assert.ok(!fs.existsSync(si(root, 'regressions')), 'the foreign checks left the folder the Loop reads');
   assert.ok(fs.existsSync(si(root, 'inbox', moved, 'regressions', 'login.md')));
 });
+
+test('a regression check in the inbox is listed with its command, then adopted into regressions/ or dismissed', () => {
+  const root = project(null, 'regr-adopt');
+  copyForeign(root);
+  fs.mkdirSync(si(root, 'regressions'), { recursive: true });
+  fs.writeFileSync(si(root, 'regressions', 'login.md'), '---\ntitle: "Login works"\nverify: "npm test -- login"\n---\n');
+  fs.writeFileSync(si(root, 'regressions', 'other.md'), '---\ntitle: "Other"\nverify: "make other"\n---\n');
+  const [src] = readInbox(root).sources;
+  assert.deepEqual(src.regressions, [{ file: 'login.md', title: 'Login works', verify: 'npm test -- login' }, { file: 'other.md', title: 'Other', verify: 'make other' }]);
+  fs.mkdirSync(si(root, 'regressions'), { recursive: true });
+  fs.writeFileSync(si(root, 'regressions', 'login.md'), 'mine');
+  assert.equal(decideInboxItem(root, { source: src.name, kind: 'regression', key: 'login.md', action: 'adopt' }), true);
+  assert.equal(fs.readFileSync(si(root, 'regressions', 'login.md'), 'utf8'), 'mine', 'an existing check is never overwritten');
+  assert.match(fs.readFileSync(si(root, 'regressions', 'login-2.md'), 'utf8'), /npm test -- login/);
+  assert.equal(decideInboxItem(root, { source: src.name, kind: 'regression', key: 'other.md', action: 'dismiss' }), true);
+  assert.deepEqual(readInbox(root).sources[0].regressions, []);
+  assert.equal(decideInboxItem(root, { source: src.name, kind: 'regression', key: '../manifest.json', action: 'adopt' }), false);
+});

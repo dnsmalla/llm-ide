@@ -167,7 +167,10 @@ export interface InboxSource {
   /** Waiting on the Loop page. */
   lessons: number;
   changes: number;
+  /** Loop regression checks (API 167): the command is shown for review and never run from here. */
+  regressions: { file: string; title: string; verify: string }[];
 }
+export type InboxKind = "memory" | "note" | "regression";
 export interface Inbox { repo: string | null; moved: string | null; sources: InboxSource[] }
 
 const MAX_NOTE_CHARS = 4_000;
@@ -181,6 +184,8 @@ export function decodeInbox(raw: unknown): Inbox {
     memory: Array.isArray(s.memory) ? factList(s.memory) : [],
     notes: Array.isArray(s.notes) ? s.notes.filter((n): n is string => typeof n === "string").slice(0, 200).map((n) => n.slice(0, MAX_NOTE_CHARS)) : [],
     lessons: count(s.lessons), changes: count(s.changes),
+    regressions: Array.isArray(s.regressions) ? s.regressions.filter(isRecord).slice(0, 100).flatMap((r) => (typeof r.file === "string" && typeof r.verify === "string"
+      ? [{ file: r.file.slice(0, 100), title: displayLine(typeof r.title === "string" ? r.title.slice(0, 200) : r.file), verify: displayLine(r.verify.slice(0, 2000)) }] : [])) : [],
   }] : []));
   return { repo: typeof raw.repo === "string" ? raw.repo : null, moved: typeof raw.moved === "string" ? raw.moved : null, sources };
 }
@@ -194,7 +199,7 @@ export async function loadInbox(client: CoreClient, target: Pick<MemoryTarget, "
 }
 
 export async function decideInbox(client: CoreClient, target: Pick<MemoryTarget, "workspaceRoot">, repo: string,
-  item: { source: string; kind: "memory" | "note"; key: string; action: "adopt" | "dismiss" }, signal?: AbortSignal): Promise<Inbox> {
+  item: { source: string; kind: InboxKind; key: string; action: "adopt" | "dismiss" }, signal?: AbortSignal): Promise<Inbox> {
   const body: Record<string, unknown> = { repo, ...item };
   if (target.workspaceRoot) body.workspaceRoot = target.workspaceRoot;
   return decodeInbox(await call(client, "POST", "/kb/agent/self-improvement/inbox", body, signal));

@@ -1,0 +1,35 @@
+{
+  "endpoint": "POST /kb/agent/self-improvement/inbox",
+  "status": 200,
+  "request": {
+    "body": {
+      "repo": "/example/workspace",
+      "workspaceRoot": "/example/workspace",
+      "source": "web-shop-2026-11-19",
+      "kind": "regression",
+      "key": "login.md",
+      "action": "adopt"
+    }
+  },
+  "response": {
+    "repo": "/example/workspace",
+    "moved": null,
+    "sources": [
+      {
+        "name": "web-shop-2026-11-19",
+        "projectName": "web-shop",
+        "memory": [],
+        "notes": [],
+        "lessons": 0,
+        "changes": 0,
+        "regressions": [
+          {
+            "file": "checkout.md",
+            "title": "Checkout keeps the cart",
+            "verify": "npm test -- checkout"
+          }
+        ]
+      }
+    ]
+  }
+}

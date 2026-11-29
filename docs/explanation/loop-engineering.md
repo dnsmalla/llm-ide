@@ -637,7 +637,8 @@ every fault `verify:` command it read from `system/faults` and every regression 
 `system/self-improvement/regressions/`, so a changed command is refused before it can run.
 A regression check is one `.md` file the user adds in Settings → Self-improvement (frontmatter
 `title` and `verify`, no `status`): the Regression stage runs it after the fixed faults on every sweep,
-and a failed sweep never reopens it, so it stays active until the file is removed. A
+and a failed sweep never reopens it, so it stays active until the file is removed. Checks in a folder copied from
+another project wait in the inbox; the memory viewer shows each one's command with Adopt and Dismiss. A
 test that passes again marks its fault `fixed`. Two faults created in the same
 second get a hash suffix so neither overwrites the other. The run journal
 records them as `LoopStageAttempt.newFaults`, and the change in each map counter
