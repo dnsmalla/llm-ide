@@ -98,3 +98,22 @@ test("inbox sources come from the core; an older core or a bad name lists none",
   assert.deepEqual(await inboxSources(core, "/p"), [{ name: SRC, projectName: "web-shop" }]);
   assert.deepEqual(await inboxSources({ request: async () => { throw new Error("404"); } }, "/p"), []);
 });
+
+test("a lesson of the source's own custom step (no stage key) never lands on this project's custom step", async () => {
+  const { fs, load, loop } = await setup();
+  // This project has a custom step too: its defaultKey is null, like the source lesson's stageKey.
+  const store = structuredClone(load.store);
+  const target = store.loops.find((l) => l.id === loop.id);
+  target.config.stages.push({ ...target.config.stages[0], id: "my-custom", name: "My custom check", defaultKey: null, isDefault: false, promptAddendum: null });
+  const saved = await saveLoops(fs, store, load.hash);
+  fs.map.set(`${IN}/lessons.json`, JSON.stringify({ format: 1, lessons: [
+    { loopId: "their-loop", loopKey: "plan", stageId: "their-custom", stageKey: null, text: "Only for their step.", updatedAt: "x" },
+  ] }));
+  const [item] = await readLoopInbox(fs, store, [{ name: SRC, projectName: "web-shop" }]);
+  assert.equal(item.loopId, null, "no step here to land on");
+  assert.equal(item.stageName, null);
+  await assert.rejects(adoptInboxItem({ fs, load: { store, hash: saved.hash }, runningLoopIds: new Set() }, item), /no matching/);
+  await assert.rejects(adoptInboxItem({ fs, load: { store, hash: saved.hash }, runningLoopIds: new Set() }, { ...item, loopId: loop.id }), /no matching step/, "even with a loop id forced, a null key matches nothing");
+  const after = await loadLoops(fs);
+  assert.equal(after.store.loops.find((l) => l.id === loop.id).config.stages.find((s) => s.id === "my-custom").promptAddendum ?? null, null);
+});

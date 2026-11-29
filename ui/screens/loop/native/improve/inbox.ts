@@ -62,8 +62,9 @@ export async function readLoopInbox(fs: LoopFs, store: LoopProjectStore, sources
     let lessons: LessonEntry[] = [];
     try { lessons = lessonsFile ? decodeLessons(JSON.parse(lessonsFile.text)) ?? [] : []; } catch { /* unreadable: nothing listed */ }
     for (const l of lessons) {
-      const loop = localLoopFor(store, l.loopKey, l.stageKey);
-      const stage = loop?.config.stages.find((s) => s.defaultKey === l.stageKey) ?? null;
+      // A lesson of the source's own custom step (no shared stage key) has no step here to land on: shown, not adoptable.
+      const loop = l.stageKey ? localLoopFor(store, l.loopKey, l.stageKey) : null;
+      const stage = l.stageKey ? loop?.config.stages.find((s) => s.defaultKey === l.stageKey) ?? null : null;
       out.push({ source: src.name, projectName: src.projectName, kind: "lesson", key: `${l.loopId}/${l.stageId}`, loopId: loop?.id ?? null, stageName: stage?.name ?? null, text: l.text, lesson: l });
     }
     const changesFile = await readOptional(fs, `${dir(src.name)}/changes.jsonl`).catch(() => null);
@@ -129,7 +130,9 @@ export async function adoptInboxItem(deps: InboxDeps, item: InboxLoopItem): Prom
   if (!loop) throw new Error("This project has no matching loop or step");
   const origin = `imported:${item.projectName}`;
   if (item.kind === "lesson" && item.lesson) {
-    const stage = loop.config.stages.find((s) => s.defaultKey === item.lesson?.stageKey);
+    const key = item.lesson.stageKey;
+    // Never match on a missing key: null would pick this project's first custom step.
+    const stage = key ? loop.config.stages.find((s) => s.defaultKey === key) : undefined;
     const text = boundedLesson(item.lesson.text);
     if (!stage || text === "") throw new Error("This project has no matching step");
     stage.promptAddendum = stage.promptAddendum ? `${stage.promptAddendum.trim()}\n${text}`.slice(0, 2000) : text;
