@@ -55,3 +55,49 @@ function truncated(p: PendingRecord): PendingRecord {
 export function writePending(storage: Pick<Storage, "setItem"> | undefined, all: readonly PendingRecord[]): void {
   try { storage?.setItem(PENDING_KEY, JSON.stringify(all.map(truncated))); } catch { /* per-viewer convenience; memory still holds the record */ }
 }
+
+
+// ---- loop runs in flight -----------------------------------------------------------------------------------------
+// A loop run lives only in this window's memory. Each one is noted here while it runs and removed when it ends, so a
+// note still present at the next launch is a run the app's quit cut short: it becomes a held "interrupted" record.
+
+export const INFLIGHT_KEY = "llmide.loop.inflightRuns";
+export const INTERRUPTED_SUMMARY = "Interrupted: the app was closed during this run; its branch is kept.";
+
+export interface InflightLoopRun {
+  projectRoot: string;
+  entry: LoopRunIndexEntry;
+  /** The run's worktree (`{ runId, branch, baseCommit, repo }`), so its card can open or discard the branch; null in the main tree. */
+  worktree: Record<string, unknown> | null;
+}
+
+function readInflight(storage: Pick<Storage, "getItem"> | undefined): InflightLoopRun[] {
+  try {
+    const parsed: unknown = JSON.parse(storage?.getItem(INFLIGHT_KEY) ?? "[]");
+    return Array.isArray(parsed)
+      ? parsed.filter((v): v is InflightLoopRun => isRecord(v) && typeof v.projectRoot === "string" && v.projectRoot !== "" && isRecord(v.entry) && typeof v.entry.id === "string")
+      : [];
+  } catch { return []; }
+}
+const writeInflight = (storage: Pick<Storage, "setItem"> | undefined, all: readonly InflightLoopRun[]) => {
+  try { storage?.setItem(INFLIGHT_KEY, JSON.stringify(all)); } catch { /* storage blocked: the run still ends normally */ }
+};
+
+export function noteInflight(storage: Pick<Storage, "getItem" | "setItem"> | undefined, run: InflightLoopRun): void {
+  writeInflight(storage, [...readInflight(storage).filter((r) => r.entry.id !== run.entry.id), run]);
+}
+export function clearInflight(storage: Pick<Storage, "getItem" | "setItem"> | undefined, id: string): void {
+  writeInflight(storage, readInflight(storage).filter((r) => r.entry.id !== id));
+}
+/** At launch: every noted run was interrupted (nothing runs yet). Returns them as held records and clears the notes. */
+export function takeInterrupted(storage: Pick<Storage, "getItem" | "setItem"> | undefined, now: Date): PendingRecord[] {
+  const runs = readInflight(storage);
+  if (runs.length > 0) writeInflight(storage, []);
+  return runs.map((r) => ({
+    projectRoot: r.projectRoot,
+    entry: { ...r.entry, statusCode: "aborted", statusSummary: INTERRUPTED_SUMMARY },
+    record: { endedAt: now.toISOString(), statusSummary: INTERRUPTED_SUMMARY, ...(r.worktree ? { worktree: r.worktree } : {}) },
+    copy: null,
+    marker: "",
+  }));
+}

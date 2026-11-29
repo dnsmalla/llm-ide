@@ -10,7 +10,7 @@ import { TEMPLATE_FILE, applyTemplate, droppedMessage, formatFactoryTemplate, pa
 import { appendRunRecord, iterationRecordsWithScores, type LoopRunIndexEntry } from "./history.ts";
 import { clampIterations, type LoopDefinition, type LoopEngineConfig, type LoopStage } from "./model.ts";
 import { copyReadiness } from "./readiness-copy.ts";
-import { readPending, writePending, type PendingRecord } from "./pending-records.ts";
+import { readPending, takeInterrupted, writePending, type PendingRecord } from "./pending-records.ts";
 import { LOOPBACK_STOPPED_CODE, loopbackRecord } from "./loopback.ts";
 import { runNativeLoop, runStatusCode, type LoopRunOutcome, type ProgressEvent as RunProgressEvent } from "./runner.ts";
 import { autoShipKind, holdsForHuman, type AutoShipKind } from "./ship-model.ts";
@@ -228,6 +228,8 @@ export function configureRunManager(next: Partial<RunManagerDeps>): void {
   if (next.subscribeProject) {
     unsubscribeProject?.();
     unsubscribeProject = next.subscribeProject(onProjectChange);
+    // Loop runs a quit cut short become held "interrupted" records, written when their project is open (below or later).
+    if (deps.fsFor) for (const held of takeInterrupted(storage(), new Date())) holdRecord(deps as RunManagerDeps, deps.fsFor(held.projectRoot), held, 0);
     // A record left by a quit is stored, and no project change will announce a project that is already open at launch.
     const root = deps.activeProject?.() ?? null;
     if (root !== null && deps.fsFor && deps.appendRecord) void flushPending(root);
@@ -731,12 +733,15 @@ async function runInWorktree(d: RunManagerDeps, run: ManagedRun, fs: FsApi): Pro
   const info = run.reuse ? await findWorktree(d, run.live.runId) : await prepareWorktree(d, run);
   if (!info) { fail(run, `The worktree of run ${run.live.runId} no longer exists; the run did not start.`); return null; }
   run.logWriter = createRunLogWriter(fs, runLogPath(run.live.runId), run.live.log);
+  // A refusal before the first step removes the worktree this run just cut (a Factory run id is new each run, so only a
+  // resumed run's worktree existed before); otherwise every refused start would leave a worktree and branch behind.
+  const dropFresh = async () => { if (!run.reuse) await d.host("loop_worktree_remove", { runId: run.live.runId }).catch(() => undefined); };
   // NOTE: loop_env_prepare clears the host's cancel flag on entry (so a Stop from an earlier attempt can't cancel a
   // Resume), which would also swallow a Stop pressed while the worktree was being cut; check it here first.
-  if (run.cancelled) { log("Run cancelled before it started."); return null; }
+  if (run.cancelled) { log("Run cancelled before it started."); await dropFresh(); return null; }
   const envProblem = await prepareEnvironment(d, run.live.runId, loop, token, log);
-  if (envProblem) { fail(run, `${envProblem} The run did not start.`); return null; }
-  if (run.cancelled) { log("Run cancelled before it started."); return null; }
+  if (envProblem) { fail(run, `${envProblem} The run did not start.`); await dropFresh(); return null; }
+  if (run.cancelled) { log("Run cancelled before it started."); await dropFresh(); return null; }
   // The project root often holds the clone under code/<name>, so detect the test command in the run worktree, not only at the project root.
   const runPrefix = repoPrefixFor(run.live.projectRoot, info.worktree);
   const detected = await detectTestCommand(fs, runPrefix).catch(() => null);
@@ -745,7 +750,7 @@ async function runInWorktree(d: RunManagerDeps, run: ManagedRun, fs: FsApi): Pro
   const filled = withDetectedStructure(verifyFilled.loop, structure?.command ?? null);
   if (verifyFilled.changed || filled.changed) config = configFor(run.live.mode, filled.loop.config);
   const verifyProblem = factoryVerifyProblem(config);
-  if (verifyProblem) { fail(run, `${verifyProblem} The run did not start.`); return null; }
+  if (verifyProblem) { fail(run, `${verifyProblem} The run did not start.`); await dropFresh(); return null; }
   const marker = `${repoPrefixFor(run.live.projectRoot, info.worktree)}/.factory/RUN.json`;
   const markerBase = { runId: run.live.runId, mode: run.live.mode, startedAt: new Date().toISOString(), itemKey: run.item.key };
   // The marker also names the step the run is on, so an interrupted run's card sits in that step. Writes are chained
@@ -1033,14 +1038,15 @@ function noteFlushFailure(root: string, id: string, e: unknown): void {
 async function writeHeld(d: RunManagerDeps, fs: FsApi, held: PendingRecord): Promise<void> {
   if (held.markerOnly) {
     // A throw keeps the entry stored for the next flush.
-    if (!(await clearMarker(fs, held.marker))) throw new Error("the run marker could not be removed");
+    if (held.marker && !(await clearMarker(fs, held.marker))) throw new Error("the run marker could not be removed");
     return;
   }
   await d.appendRecord(fs, held.entry, held.record);
   // Fire-and-forget and fail-open: the core also counts a repeated run_finished for the same run once.
   void postSignal(d.core, { projectRoot: held.projectRoot, loopId: held.entry.loopId, kind: "run_finished", runId: held.entry.id, payload: () => runSignalPayload(held.entry, held.record) });
   if (held.copy) await d.copyReadiness(fs, held.copy.prefix, held.copy.runId, new Date(held.copy.endedAt));
-  await clearMarker(fs, held.marker);
+  // An interrupted loop run has no marker file ("").
+  if (held.marker) await clearMarker(fs, held.marker);
 }
 
 /**

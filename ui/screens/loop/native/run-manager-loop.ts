@@ -1,6 +1,7 @@
 // A non-Factory loop run inside the run manager: the same steps the Loop page runs today (start, driver, issue trail,
 // archive, finish), through the same functions (run-start.ts, loop-drivers.ts, run-finish.ts). Nothing here owns state:
 // the manager passes a `LoopRunContext` (its log, cancel flag and worktree id) and a subset of its deps.
+import { noteInflight, clearInflight } from "./pending-records.ts";
 import type { FsApi } from "../../explorer/fs";
 import { isManualOnly, loadLoops, batchRollbackReason } from "./store.ts";
 import { readRecentRuns, runTrigger } from "./history.ts";
@@ -224,6 +225,13 @@ async function runPrepared(d: LoopRunDeps, host: LoopRunHost, c: LoopRunContext,
   const { fs, projectRoot, runId } = c;
   const { activeRun, runConfig } = p;
   const started = d.now().getTime();
+  // Noted while it runs and cleared at its end: a note left by a quit becomes an "interrupted" record at the next launch.
+  const store = (() => { try { return globalThis.localStorage; } catch { return undefined; } })();
+  noteInflight(store, {
+    projectRoot,
+    entry: { id: runId, loopId: target.id, loopName: target.name, startedAt: new Date(started).toISOString(), durationSeconds: 0, iterationsUsed: 0, statusCode: "aborted", statusSummary: "", trigger: runTrigger(c.request.scheduled === true) },
+    worktree: activeRun ? { runId: activeRun.runId, branch: activeRun.branch, baseCommit: activeRun.baseCommit, repo: activeRun.repo } : null,
+  });
   const archiveLog: string[] = p.oneItem ? [`Task: ${p.command}`] : [];
   const prefix = activeRun ? repoPrefixFor(projectRoot, activeRun.worktree) : "";
   const marker = activeRun ? `${prefix}/.factory/RUN.json` : null;
@@ -302,6 +310,7 @@ async function runPrepared(d: LoopRunDeps, host: LoopRunHost, c: LoopRunContext,
     if (ship) c.log("Waiting for review: open this run on the Loop page to review its diff and ship it.");
     c.onFinished({ outcome, manualShip: ship && activeRun ? manualShipOf(ship, activeRun, target.name) : null });
   } finally {
+    clearInflight(store, runId);
     if (activeRun) await copyStateBackIfMissed({ syncStateBack: async () => { await d.host("loop_worktree_state_sync", { runId: activeRun.runId, direction: "out" }); } }, stateSavedBack);
     void host.refreshApproval(target.id).catch(() => undefined);
   }

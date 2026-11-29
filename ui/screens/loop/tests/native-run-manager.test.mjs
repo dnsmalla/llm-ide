@@ -386,6 +386,10 @@ test("a Factory loop whose Verify has no command does not start and says where t
   await settle();
   assert.match(rm.takeRunNotice(), /“Verify” stage has no test command.*did not start/);
   assert.equal(world.configs.length, 0, "the loop never starts");
+  // The worktree it had just cut is removed, so a refused start leaves no worktree or branch behind.
+  const prepared = world.hostCalls.find(([cmd]) => cmd === "loop_worktree_prepare");
+  const removed = world.hostCalls.filter(([cmd]) => cmd === "loop_worktree_remove").map(([, args]) => args.runId);
+  assert.deepEqual(removed, [prepared[1].runId]);
 });
 
 test("a project without a Factory loop leaves a notice", async () => {
