@@ -123,7 +123,7 @@ export interface StorageItem {
   label: string;
   location: string;
   bytes: number;
-  kind: "data" | "cache" | "log" | "work";
+  kind: "data" | "cache" | "log" | "work" | "build";
   clearable: boolean;
   note: string;
 }

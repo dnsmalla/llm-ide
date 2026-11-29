@@ -1,9 +1,9 @@
 // Settings > Storage & history, "Disk usage": decode the host's storage report and describe its rows.
 import type { StorageDiskReport, StorageItem } from "./host.ts";
 
-const KINDS = ["data", "cache", "log", "work"] as const;
+const KINDS = ["data", "cache", "log", "work", "build"] as const;
 
-export const KIND_LABEL: Record<StorageItem["kind"], string> = { data: "Your data", cache: "Cache", log: "Logs", work: "Work in progress" };
+export const KIND_LABEL: Record<StorageItem["kind"], string> = { data: "Your data", cache: "Cache", log: "Logs", work: "Work in progress", build: "Build output" };
 
 /** The report, or null when its shape is wrong (the answer crosses the IPC boundary). Totals are recomputed, not trusted. */
 export function decodeStorageDisk(v: unknown): StorageDiskReport | null {

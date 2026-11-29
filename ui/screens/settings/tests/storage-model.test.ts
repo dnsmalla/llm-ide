@@ -19,3 +19,12 @@ test("rejects wrong shapes", () => {
 test("confirm text names the note, size and place", () => {
   assert.equal(confirmText(item({}) as never, (n) => `${n} B`), "Rebuilt. This deletes 10 B from ~/a.");
 });
+
+test("developer build output decodes as its own kind and can be cleared", async () => {
+  const { decodeStorageDisk, KIND_LABEL, offersClear } = await import("../storage-model.ts");
+  const r = decodeStorageDisk({ items: [{ id: "rust-debug-build", label: "Rust build output (debug)", location: "~/llm-ide/desktop/src-tauri/target/debug", bytes: 13e9, kind: "build", clearable: true, note: "Compiled Rust." }] });
+  assert.ok(r);
+  assert.equal(KIND_LABEL[r.items[0].kind], "Build output");
+  assert.equal(offersClear(r.items[0]), true);
+  assert.equal(r.totalBytes, 13e9);
+});

@@ -57,12 +57,19 @@ fn clear_path(p: &Path) -> Result<u64, String> {
         return Ok(0);
     }
     if m.is_dir() {
+        // Keep going past an entry that cannot be removed (a running program is locked on Windows): free the rest.
+        let mut failed: Option<String> = None;
         for e in std::fs::read_dir(p).map_err(|e| format!("cannot read {}: {e}", p.display()))?.flatten() {
             let ep = e.path();
-            let em = std::fs::symlink_metadata(&ep).map_err(|e| format!("cannot stat {}: {e}", ep.display()))?;
+            let Ok(em) = std::fs::symlink_metadata(&ep) else { continue };
             let r = if em.is_dir() && !em.file_type().is_symlink() { std::fs::remove_dir_all(&ep) } else { std::fs::remove_file(&ep) };
-            r.map_err(|e| format!("cannot remove {}: {e}", ep.display()))?;
+            if let Err(err) = r { failed.get_or_insert_with(|| format!("{} could not be removed ({err}); it may be in use", ep.display())); }
         }
+        let freed = before.saturating_sub(size_of(p));
+        if let Some(why) = failed {
+            if freed == 0 { return Err(why); }
+        }
+        return Ok(freed);
     } else if m.is_file() {
         std::fs::OpenOptions::new().write(true).truncate(true).open(p).map_err(|e| format!("cannot clear {}: {e}", p.display()))?;
     }
@@ -126,6 +133,20 @@ fn specs() -> Result<Vec<Spec>, String> {
         let sys = root.join("system");
         v.push(Spec { id: "loop-env-cache", label: "Loop test environments", kind: "cache", clearable: true, note: "Installed test environments for Loop runs; rebuilt on the next run (the first one is slower).", paths: vec![sys.join("loop-env-cache")] });
         v.push(Spec { id: "loop-worktrees", label: "Loop work branches", kind: "work", clearable: false, note: "Loop and Factory work branches; they can hold changes that were never shipped. Use Clean up… on the Factory board.", paths: vec![sys.join("loop-worktrees")] });
+    }
+    // Developer build output: shown only when this app runs from a source checkout (the build folders exist there).
+    // CARGO_MANIFEST_DIR is desktop/src-tauri of the checkout this binary was built from.
+    if let Ok(checkout) = std::fs::canonicalize(Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")) {
+        for (id, label, rel, note) in [
+            ("rust-debug-build", "Rust build output (debug)", "desktop/src-tauri/target/debug", "Compiled Rust from development builds and tests; it only grows. The next build recompiles everything once (several minutes). Close running builds first."),
+            ("rust-release-build", "Rust build output (release)", "desktop/src-tauri/target/release", "Release builds and the app packaged from this checkout; the next release build recreates them. Close running builds first."),
+            ("swift-build", "Swift build output (graph-kit)", "graph-kit/.build", "Compiled graph-kit Swift tools; rebuilt the next time graph-kit is built."),
+        ] {
+            let p = checkout.join(rel);
+            if p.is_dir() {
+                v.push(Spec { id, label, kind: "build", clearable: true, note, paths: vec![p] });
+            }
+        }
     }
     v.push(Spec { id: "self-heal-worktrees", label: "Self-Heal proposals", kind: "work", clearable: false, note: "Self-Heal fix proposals; apply or discard them in Settings → Self-Heal.", paths: vec![data.join("self-heal").join("loop-worktrees")] });
     Ok(v)
