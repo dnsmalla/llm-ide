@@ -62,6 +62,8 @@ test("summarized thinking is kept on the reply (capped) and shown as a folded bl
   assert.match(live, />Thinking</);
   assert.match(live, /Weighing two fixes/);
   assert.doesNotMatch(live, /Thinking…/, "the placeholder gives way to the real thinking");
+  const stepping = html(h(c.MessageView, { m: asst({ status: "streaming", thinking: "Weighing two fixes", parts: [tool("t1", "Read", {}, null)] }), host: {} }));
+  assert.doesNotMatch(stepping, /data-live/, "once a step runs, the thinking row folds and the step says what is happening");
   const done = html(h(c.MessageView, { m: asst({ thinking: "Weighing two fixes", parts: [c.appendText(c.emptyText(), "Answer")] }), host: {} }));
   assert.match(done, />Thought process</);
   assert.match(done, /aria-expanded="false"/);

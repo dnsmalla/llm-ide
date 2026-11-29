@@ -246,7 +246,8 @@ function Assistant({ m, host, collapsed, collapsible, onToggle }: { m: Assistant
         </span>
       </header>
       <div className="chat-assistant-body">
-        {m.thinking ? <ThinkingBlock text={m.thinking} live={live && text === ""} /> : null}
+        {/* Live only until the first step or reply text: after that the steps say what is happening. */}
+        {m.thinking ? <ThinkingBlock text={m.thinking} live={live && m.parts.length === 0} /> : null}
         {fold
           ? <>
               {renderSegments(segments, host, settled, null, true)}
