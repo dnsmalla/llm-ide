@@ -391,7 +391,7 @@ async function postAgentRun(ctx: StageExecContext, body: ReturnType<typeof agent
 }
 
 /** `agentRunSucceeded` counts a missing result subtype as success; with no reply either, nothing ran to completion. */
-const agentCompleted = (r: AgentRunReply): boolean => agentRunSucceeded(r) && !(r.resultSubtype == null && (r.reply ?? "").trim() === "");
+export const agentCompleted = (r: AgentRunReply): boolean => agentRunSucceeded(r) && !(r.resultSubtype == null && (r.reply ?? "").trim() === "");
 
 function skillResult(r: AgentRunReply): StageRunResult {
   const ok = agentCompleted(r);

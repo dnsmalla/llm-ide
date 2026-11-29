@@ -3,7 +3,6 @@
 // skipped baseline, never a throw, so a review problem cannot take the run down. Only a write outside .factory/ halts
 // the run, as it does for any other agent stage.
 import { runCommandLines } from "./run-command.ts";
-import { agentRunSucceeded } from "../../autotasks/native/model.ts";
 import { guardedAgentCall, type GuardedCallOutcome } from "./agent-call.ts";
 import { agentRunBody, stepDiffSection } from "./factory.ts";
 import { ensureDir } from "./codegraph.ts";
@@ -12,7 +11,7 @@ import { revertPlan } from "./protected.ts";
 import { parseStepVerdict, STEP_REVIEW_SKILL, STEP_REVIEWS_FILE, stepReviewPath } from "./review.ts";
 import { capByBudget, type StepReviewResult, type StepSnapshot } from "./runner.ts";
 import { AGENT_TRANSPORT_GRACE_MS, changedPathsNow, dirtyBefore, haltOn, stopReason, wroteReport } from "./stage-guard.ts";
-import { type AgentRunReply, type HaltState, type StageExecContext } from "./stage-exec.ts";
+import { agentCompleted, type AgentRunReply, type HaltState, type StageExecContext } from "./stage-exec.ts";
 import { changedPathArgs, repoPrefixFor } from "./worktree-run.ts";
 
 /** One review pass reads one step's diff and writes a verdict: far shorter than a build stage. */
@@ -132,7 +131,7 @@ export async function reviewStepOnce(ctx: StageExecContext, loop: LoopDefinition
   if (g.result === null) return skipped(`the review agent call failed (${g.error})`);
   const r = g.result;
   const cost = typeof r.usage?.costUsd === "number" ? { usage: { costUsd: r.usage.costUsd } } : {};
-  if (!agentRunSucceeded(r)) return { ...skipped(`the review agent run did not finish (${r.resultSubtype ?? "no result"})`), ...cost };
+  if (!agentCompleted(r)) return { ...skipped(`the review agent run did not finish (${r.resultSubtype ?? "no result"})`), ...cost };
   if (!wroteReport(r, outputPath)) return { ...skipped(`the step reviewer wrote no verdict file (${outputPath} not reported)`), ...cost };
   const text = await readRunFile(ctx, outputPath);
   const verdict = parseStepVerdict(text);
