@@ -19,7 +19,7 @@ import { dirname, isAbsolute, join } from 'node:path';
 import { send, readJson } from '../server/route-http.mjs';
 import { verifyBusHostProof } from '../core/host-approval.mjs';
 import { redactIncidentText } from '../core/incident.mjs';
-import { appendNotes, BATCH_MAX, NOTES_MAX, notesFor, parseResults, renderBatch, renderNote } from '../core/self-heal-batch.mjs';
+import { appendNotes, BATCH_MAX, notesFor, parseResults, renderBatch, renderNote } from '../core/self-heal-batch.mjs';
 import { buildTrustedRoots } from '../llm_agent/tools/handlers/repo-files.mjs';
 import { ensureOwnFolder, noteAppWrite } from '../graphkit/self-improvement-folder.mjs';
 import { selfImprovementDir } from '../graphkit/paths.mjs';
