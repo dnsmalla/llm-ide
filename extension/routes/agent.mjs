@@ -367,17 +367,18 @@ export async function handleAgentRoutes(req, res, ctx) {
       sendJSON(res, 400, { error: { code: 'VALIDATION_FAILED', message: 'that looks like a secret; memory is shared with the project, so it was not saved' } });
       return true;
     }
-    if (typeof body.replace === 'string') {
-      const target = factIndex(body.replace);
-      const current = readChatMemoryFacts(root);
-      if (!current.some((f) => factIndex(f) === target)) {
-        sendJSON(res, 404, { error: { code: 'NOT_FOUND', message: 'that fact is no longer in memory' } });
-        return true;
-      }
-      writeChatMemoryFacts(root, current.filter((f) => factIndex(f) !== target));
+    const target = typeof body.replace === 'string' ? factIndex(body.replace) : null;
+    if (target !== null && !readChatMemoryFacts(root).some((f) => factIndex(f) === target)) {
+      sendJSON(res, 404, { error: { code: 'NOT_FOUND', message: 'that fact is no longer in memory' } });
+      return true;
     }
     noteAppWrite(selfImprovementDir(root));
     appendChatMemory({ root, facts: [fact] });
+    // The new fact is written first, so a failure below leaves both, never neither. Same identity: the append above
+    // already changed it in place.
+    if (target !== null && factIndex(fact) !== target && readChatMemoryFacts(root).some((f) => factIndex(f) === factIndex(fact))) {
+      writeChatMemoryFacts(root, readChatMemoryFacts(root).filter((f) => factIndex(f) !== target));
+    }
     sendJSON(res, 200, { facts: readChatMemoryFacts(root) });
     return true;
   }
