@@ -288,26 +288,27 @@ export function Shell({ initialSection, themeOverride, spike }: ShellProps) {
   // The one desktop scheduler for the open project (built-in and custom tasks), so a schedule fires while any section is
   // open. Loaded lazily and only for a usable Auto Tasks feature so an auto_tasks-off build does not ship or run it.
   // Not in ssh mode: there the loops would run their files on the server while their revert guard is local.
-  const loopRoot = backgroundRoot(serverMode, projectRoot);
+  const autoTasksRoot = backgroundRoot(serverMode, projectRoot, "autotasks");
+  const loopRoot = backgroundRoot(serverMode, projectRoot, "loop");
   useEffect(() => {
-    if (!loopRoot || !session.signedIn || gate !== "open" || !features.usable || !isSectionEnabled("autotasks", features.usable)) return undefined;
+    if (!autoTasksRoot || !session.signedIn || gate !== "open" || !features.usable || !isSectionEnabled("autotasks", features.usable)) return undefined;
     if (typeof __FEATURE_AUTO_TASKS__ === "boolean" && !__FEATURE_AUTO_TASKS__) return undefined;
     let live = true;
     let stop: (() => void) | undefined;
     void import("../tasks/scheduler-host.ts").then((m) => {
-      if (live) stop = m.startDesktopScheduler(loopRoot);
+      if (live) stop = m.startDesktopScheduler(autoTasksRoot);
     });
     return () => { live = false; stop?.(); };
-  }, [loopRoot, session.signedIn, gate, features.usable]);
+  }, [autoTasksRoot, session.signedIn, gate, features.usable]);
   // Factory runs and the phone-command poller start with the app, not only when the Factory/Issues screen is opened.
   useEffect(() => {
-    if (!loopRoot || !session.signedIn || gate !== "open" || !features.usable || !isSectionEnabled("conflicts", features.usable)) return undefined;
+    if (!autoTasksRoot || !session.signedIn || gate !== "open" || !features.usable || !isSectionEnabled("conflicts", features.usable)) return undefined;
     if (typeof __FEATURE_AUTO_TASKS__ === "boolean" && !__FEATURE_AUTO_TASKS__) return undefined;
     void import("../loop/native/run-manager-host.ts").then((m) => m.installRunManagerHost());
     return undefined;
-  }, [loopRoot, session.signedIn, gate, features.usable]);
+  }, [autoTasksRoot, session.signedIn, gate, features.usable]);
   // The loop cron schedule fires from here, so scheduled loops run without the Loop page open (one timer per app).
-  // loopRoot is null in ssh mode, so schedules never run there; turning Auto Tasks off stops them.
+  // The Loop schedule runs in ssh mode too: its stages run on the server through the Loop host commands (Auto Tasks does not).
   useEffect(() => {
     if (!loopRoot || !session.signedIn || gate !== "open" || !features.usable || !isSectionEnabled("loop", features.usable)) return undefined;
     if (typeof __FEATURE_AUTO_TASKS__ === "boolean" && !__FEATURE_AUTO_TASKS__) return undefined;

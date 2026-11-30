@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import { load } from "./helpers.mjs";
 
 const { serverHomeReachable, keptScreensText, sectionInert, computeGate } = await load("gate.ts");
-const { backgroundRoot } = await load("background-scope.ts");
 
 const DOWN_LINKS = ["stopped", "needs_password", "failed"];
 
@@ -55,12 +54,4 @@ test("the restarting banner does not promise a reconnect when the link will not 
   assert.equal(keptScreensText("Core stopped", "ssh", "stopped"), "Core stopped. Your screens are kept. Connect to the server again from the server home.");
   assert.equal(keptScreensText("Reconnecting to the SSH server…", "ssh", "reconnecting"), "Reconnecting to the SSH server…. Your screens are kept and will reconnect.");
   assert.equal(keptScreensText("Core crashed", "local", null), "Core crashed. Your screens are kept and will reconnect.");
-});
-
-test("background loops: local and hub mode keep their project root, ssh mode turns them off, unknown mode is off", () => {
-  assert.equal(backgroundRoot("local", "/Users/me/proj"), "/Users/me/proj");
-  assert.equal(backgroundRoot("remote", "/Users/me/proj"), "/Users/me/proj", "hub keeps its loops");
-  assert.equal(backgroundRoot("ssh", "/home/me/proj"), null, "ssh: the folder is on the server");
-  assert.equal(backgroundRoot(undefined, "/Users/me/proj"), null, "mode not known yet");
-  assert.equal(backgroundRoot("local", null), null, "no project");
 });

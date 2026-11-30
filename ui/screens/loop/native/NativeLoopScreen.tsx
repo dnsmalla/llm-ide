@@ -1081,15 +1081,16 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
                   setInputDraft({ loopId: loop.id, text, error: null });
                   patchLoop((l) => { l.inputPath = r.path; });
                 }} />
-                <button type="button" className="loop-btn" title="Choose the folder to refactor" onClick={() => { void (async () => {
+                {/* The native folder picker shows this Mac's dialog, so in ssh mode only the typed path is offered. */}
+                {serverFiles ? null : <button type="button" className="loop-btn" title="Choose the folder to refactor" onClick={() => { void (async () => {
                   const r = await pickInputPath(workRoot ?? projectRoot, "Choose the folder to refactor");
                   if (!r) return;
                   if ("error" in r) { setInputDraft({ loopId: loop.id, text: '', error: r.error }); return; }
                   setInputDraft({ loopId: loop.id, text: r.path, error: null });
                   patchLoop((l) => { l.inputPath = r.path; });
-                })(); }}>+</button>
+                })(); }}>+</button>}
               </div>
-              <span className="loop-native-hint">Choose a folder, or type a repository-relative path. Empty means the whole repository.</span>
+              <span className="loop-native-hint">{serverFiles ? "Type a repository-relative path. Empty means the whole repository." : "Choose a folder, or type a repository-relative path. Empty means the whole repository."}</span>
               {inputDraft?.loopId === loop.id && inputDraft.error ? <span className="loop-warn">{inputDraft.error}</span> : null}
             </div>
           ) : null}
@@ -1160,7 +1161,7 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
         <section className="loop-card">
           <h2>Schedule</h2>
           <label className="loop-field"><span>Cron</span><input value={scheduleCron} placeholder="0 2 * * *" onChange={(e) => saveScheduleCron(e.target.value)} /></label>
-          <p className="loop-native-hint">{serverFiles ? "Schedules do not run in SSH server mode." : scheduleCron && validateCron(scheduleCron) ? `${describeCron(scheduleCron)}. Fires in the background while the app is open and this project is the open one, with or without this page.` : "No valid schedule. The schedule runs in the background while the app is open."}</p>
+          <p className="loop-native-hint">{scheduleCron && validateCron(scheduleCron) ? `${describeCron(scheduleCron)}. Fires in the background while the app is open and this project is the open one, with or without this page.` : "No valid schedule. The schedule runs in the background while the app is open."}</p>
           <p className="loop-native-hint">Loops marked “Run on schedule” start when the cron fires; if a run of this project is active, the whole pass is skipped.</p>
           <button type="button" className="loop-btn" onClick={runScheduledNow}>Run scheduled loops now</button>
         </section>
