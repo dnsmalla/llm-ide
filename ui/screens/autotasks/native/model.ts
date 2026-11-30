@@ -55,6 +55,14 @@ export function takeMergedNotice(storage: Storage | undefined = globalThis.local
 
 const DEFAULT_TASK_ENV: TaskEnv = { features: null, coreFeatures: null, hasRepo: true, localHost: true, mode: "local" };
 
+/**
+ * The env the Auto Tasks screen judges its tasks with. The mode is the shell's: an ssh server runs the tasks whose
+ * runners route there, so judging them as "local" would hide working tasks and judging a hub as "ssh" would be wrong.
+ */
+export function taskEnvFor(mode: "local" | "remote" | "ssh" | undefined, hasRepo: boolean): TaskEnv {
+  return { features: null, coreFeatures: null, hasRepo, localHost: true, mode: mode === "remote" || mode === "ssh" ? mode : "local" };
+}
+
 /** Whether the desktop may run this task at all: the registry's one availability function decides. */
 export function desktopRunnable(id: string, env: TaskEnv = DEFAULT_TASK_ENV): boolean {
   const registered = taskById(id);

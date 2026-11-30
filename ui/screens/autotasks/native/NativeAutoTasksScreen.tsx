@@ -9,7 +9,7 @@ import { invokeHost } from "../../shell/host";
 import { changedPathArgs } from "../../loop/native/worktree-run.ts";
 import { unsavedWork } from "../../shell/unsaved-work.ts";
 import { createHostFs } from "../../explorer/fs";
-import { GROUPS, RESET_TEMPLATE_MESSAGE, resetTemplateTitle, AUTO_TASK_ROWS, enabledTaskOrder, AUTO_TASK_BY_ID, composeTaskMessage, desktopRunnable, isSchedulable, takeMergedNotice, taskUnavailableReason, scheduleStatusLine, normalizeProjectPath, requiresLinkedRepo, type AutoTaskId } from "./model.ts";
+import { GROUPS, RESET_TEMPLATE_MESSAGE, resetTemplateTitle, AUTO_TASK_ROWS, enabledTaskOrder, AUTO_TASK_BY_ID, composeTaskMessage, desktopRunnable, isSchedulable, takeMergedNotice, taskEnvFor, taskUnavailableReason, scheduleStatusLine, normalizeProjectPath, requiresLinkedRepo, type AutoTaskId } from "./model.ts";
 import { describeCron, validateCron } from "./cron.ts";
 import { addTemplate, loadTemplates, removeTemplate, saveTemplates, type PromptTemplate } from "./prompt-templates.ts";
 import { scanLibraryFolders, type LibraryFolder } from "./folders.ts";
@@ -35,7 +35,7 @@ async function changedPathsNow(projectRoot: string | null): Promise<string[] | n
 /** The focus text a task runs with: the user's own when it is set, else the registry's. */
 const promptText = (c: TaskConfig, id: string): string => c.promptOverride ?? taskFocus(id) ?? "";
 
-export function NativeAutoTasksScreen({ projectRoot }: SectionProps): ReactNode {
+export function NativeAutoTasksScreen({ projectRoot, mode }: SectionProps): ReactNode {
   const fs = useMemo(() => createHostFs(), []);
   const [skills, setSkills] = useState<ProjectSkill[]>([]);
   /** False until the project's skills have been read, so a saved skill is not marked "not installed" too early. */
@@ -121,7 +121,7 @@ export function NativeAutoTasksScreen({ projectRoot }: SectionProps): ReactNode 
     return () => window.removeEventListener(CUSTOM_RUNS_EVENT, onRuns);
   }, [projectRoot]);
   const hasRepo = hasLinkedRepo();
-  const taskEnv = { features: null, coreFeatures: null, hasRepo, localHost: true, mode: "local" as const };
+  const taskEnv = taskEnvFor(mode, hasRepo);
   const selectedReason = taskUnavailableReason(selected, taskEnv);
   const iconFor = (id: AutoTaskId): string => ({ "sources.update": "↻", "issues.from_notes": "◫", "issues.implement": "⌘", reviewMerge: "⇄", "review.code": "✓", "review.doc": "▤", "review.conflicts": "⚠", "plan.status": "▥", "loop.regression": "↺" } as Record<string, string>)[id] ?? "•";
   const grouped = useMemo(() => GROUPS.map((g) => [g, AUTO_TASK_ROWS.filter((t) => t.group === g && (!onlyEnabled || state.configs[t.id]?.enabled))] as const).filter(([, list]) => list.length > 0), [state, onlyEnabled]);
