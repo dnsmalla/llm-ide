@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { join, resolve, dirname } from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL, fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SETTINGS = resolve(HERE, "..");
@@ -80,6 +81,25 @@ test("the permission table names the GitLab scopes and the GitHub classic repo s
   for (const word of ["read_repository", "write_repository", "api", "Copy the token right after you create it"]) assert.ok(gitlab.includes(word), word);
   const github = renderToStaticMarkup(h(m.tokenHelp.TokenPermissionsBox, { provider: "github" }));
   assert.ok(github.includes("repo scope"), github);
+});
+
+test("a fine-grained token shows its provider-check note once, not once per feature", () => {
+  const out = renderToStaticMarkup(h(m.tokenHelp.TokenCheckResult, { provider: "github", facts: { kind: "fine-grained" } }));
+  assert.equal(out.split("Fine-grained token — check its repository permissions on GitHub.").length - 1, 1, out);
+});
+
+test("the SSH note names the real server and falls back only without a name", () => {
+  const named = renderToStaticMarkup(h(m.tokenHelp.SshTokenNote, { server: "Lab box" }));
+  assert.ok(named.includes("You are connected to Lab box. This token is saved on that server, separately from this Mac."), named);
+  const generic = renderToStaticMarkup(h(m.tokenHelp.SshTokenNote, { server: "the SSH server" }));
+  assert.ok(generic.includes("You are connected to the SSH server."), generic);
+});
+
+test("changing the GitLab instance URL forgets the GitLab check result", () => {
+  const src = readFileSync(join(SETTINGS, "sections/RepositoriesSection.tsx"), "utf8");
+  const at = src.indexOf("value={cfg.gitlabBaseUrl}");
+  const inputProps = src.slice(at, src.indexOf("onBlur=", at));
+  assert.ok(at > 0 && inputProps.includes('forgetFacts(f, "gitlab")'), "the instance URL input clears the GitLab result");
 });
 
 test("the section offers Create a token and, in ssh mode, the one-line server note", () => {

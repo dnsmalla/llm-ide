@@ -25,18 +25,24 @@ export function TokenPermissionsBox({ provider }: { provider: RepoProvider }) {
   );
 }
 
-/** The per-feature ✓ / ✗ line and the expiry after Check token. */
+/** The per-feature ✓ / ✗ line and the expiry after Check token. The provider-check note is shown once, not per row. */
 export function TokenCheckResult({ provider, facts }: { provider: RepoProvider; facts: TokenFacts }) {
   const rows = featureAccess(provider, facts);
   const expiry = expiryLine(facts.expiresAt);
-  const text = rows.map((r) => {
-    if (r.ok === null) return `${r.label}: ${r.note ?? "not stated"}`;
-    return r.ok ? `${r.label} ✓` : `${r.label} ✗ (needs ${r.needs})`;
-  });
+  const note = rows.find((r) => r.note)?.note;
+  const verdicts = rows
+    .filter((r) => r.ok !== null)
+    .map((r) => (r.ok ? `${r.label} ✓` : `${r.label} ✗ (needs ${r.needs})`));
+  const line = [...verdicts, ...(expiry ? [expiry] : [])].join(" · ");
   return (
-    <p className="st-ok" role="status">
-      {text.join(" · ")}
-      {expiry ? ` · ${expiry}` : ""}
-    </p>
+    <>
+      {line ? <p className="st-ok" role="status">{line}</p> : null}
+      {note ? <p className="st-hint">{note}</p> : null}
+    </>
   );
+}
+
+/** One line near the token field in SSH server mode: the token is saved on that server, not on this Mac. */
+export function SshTokenNote({ server }: { server: string }) {
+  return <span className="st-hint">{`You are connected to ${server}. This token is saved on that server, separately from this Mac.`}</span>;
 }

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { expiryLine, featureAccess, tokenPageUrl } from "../repo-token-help.ts";
+import { expiryLine, featureAccess, forgetFacts, sshServerName, tokenPageUrl } from "../repo-token-help.ts";
 
 test("the GitHub classic token page is pre-filled with the description and the repo scope", () => {
   assert.equal(
@@ -65,4 +65,17 @@ test("expiry line: a date, 'No expiry' for a known non-expiring token, nothing w
   assert.equal(expiryLine("2026-12-31T23:59:59.000Z"), "Expires on 2026-12-31.");
   assert.equal(expiryLine(null), "No expiry.");
   assert.equal(expiryLine(undefined), null);
+});
+
+test("forgetFacts drops one provider's check result and keeps the other's", () => {
+  const facts = { gitlab: { scopes: ["api"] }, github: { kind: "classic" as const, scopes: ["repo"] } };
+  assert.deepEqual(forgetFacts(facts, "gitlab"), { gitlab: null, github: { kind: "classic", scopes: ["repo"] } });
+  assert.equal(facts.gitlab.scopes[0], "api", "the input is not mutated");
+});
+
+test("the SSH server is named by its label, then its host, then the generic fallback", () => {
+  assert.equal(sshServerName({ label: "Lab box", host: "10.0.0.5" }), "Lab box");
+  assert.equal(sshServerName({ label: "  ", host: "build.example.com" }), "build.example.com");
+  assert.equal(sshServerName({ label: "", host: "" }), "the SSH server");
+  assert.equal(sshServerName(null), "the SSH server");
 });

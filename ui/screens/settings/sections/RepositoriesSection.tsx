@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { shellBus } from "../../shell/bus";
 import { inRemoteMode, inSshMode, invokeHost, isHostAvailable } from "../../shell/host.ts";
+import { decodePrefsView } from "../../shell/host-prefs.ts";
 import { call } from "../core-api.ts";
 import { decodeSecretNames } from "../decoders.ts";
 import { cloneError, codeDirOf } from "../project-model.ts";
@@ -32,9 +33,9 @@ import {
   type SavedRepo,
 } from "../repo-config.ts";
 import { REPOS_TEXT, sourcesError } from "../sources-model.ts";
-import { tokenPageUrl, type TokenFacts } from "../repo-token-help.ts";
+import { forgetFacts, sshServerName, tokenPageUrl, type TokenFacts } from "../repo-token-help.ts";
 import { Button, ErrorText } from "../ui.tsx";
-import { TokenCheckResult, TokenPermissionsBox } from "./TokenHelp.tsx";
+import { SshTokenNote, TokenCheckResult, TokenPermissionsBox } from "./TokenHelp.tsx";
 import { plural } from "../../../kit/src/format.ts";
 
 // "Pull / Re-sync" is hidden: nothing reads the "sync" operation yet. Stored configs still decode it.
@@ -64,7 +65,8 @@ export default function RepositoriesSection() {
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(false);
-  // What the last Check token said about the saved token; cleared when the tab changes or the token is replaced/cleared.
+  // What the last Check token said, per provider. Kept while switching tabs; forgotten when that provider's token is
+  // saved or cleared, or its GitLab instance URL changes, because then it no longer describes the saved token.
   const [facts, setFacts] = useState<Record<RepoProvider, TokenFacts | null>>({ gitlab: null, github: null });
   // Tokens saved in this session are also kept in memory because the vault never returns them; they make Clone one
   // click even where git has no stored credential (SSH mode, no credential helper).
@@ -153,7 +155,7 @@ export default function RepositoriesSection() {
       loadSecrets();
       edit((c) => ({ ...c, gitlabBaseUrl: normalizeBase(c.gitlabBaseUrl) }));
       setMemoryTokens((m) => ({ ...m, [provider.id]: value }));
-      setFacts((f) => ({ ...f, [provider.id]: null }));
+      setFacts((f) => forgetFacts(f, provider.id));
       setDraft("");
       setVisible(false);
       setStatus(gitCredentialStatus(true, await storeGitCredential(value), provider.id, tokenHost));
@@ -196,7 +198,7 @@ export default function RepositoriesSection() {
       await call(client, "POST", "/auth/me/secrets", { key: provider.tokenKey, value: null });
       loadSecrets();
       setMemoryTokens((m) => ({ ...m, [provider.id]: null }));
-      setFacts((f) => ({ ...f, [provider.id]: null }));
+      setFacts((f) => forgetFacts(f, provider.id));
       setDraft("");
       setStatus(gitCredentialStatus("cleared", await eraseGitCredential(), provider.id, tokenHost));
     } catch (e) {
@@ -207,7 +209,15 @@ export default function RepositoriesSection() {
   };
 
   const ssh = inSshMode();
-  const sshServerLabel = "the SSH server";
+  // The server's own name (its label, else host) from the saved SSH settings; the generic phrase until it is read.
+  const [sshServer, setSshServer] = useState("the SSH server");
+  useEffect(() => {
+    if (!ssh) return;
+    invokeHost<unknown>("get_prefs").then(
+      (raw) => setSshServer(sshServerName(decodePrefsView(raw)?.stored.remoteServer)),
+      () => setSshServer("the SSH server"),
+    );
+  }, [ssh]);
   const tokenUrl = tokenPageUrl(provider.id, normalizeBase(cfg.gitlabBaseUrl));
   const openTokenPage = async () => {
     if (!tokenUrl) return;
@@ -355,7 +365,10 @@ export default function RepositoriesSection() {
               className="st-input"
               value={cfg.gitlabBaseUrl}
               spellCheck={false}
-              onChange={(e) => edit((c) => ({ ...c, gitlabBaseUrl: e.target.value }))}
+              onChange={(e) => {
+                edit((c) => ({ ...c, gitlabBaseUrl: e.target.value }));
+                setFacts((f) => forgetFacts(f, "gitlab"));
+              }}
               onBlur={() => edit((c) => ({ ...c, gitlabBaseUrl: normalizeBase(c.gitlabBaseUrl) }))}
               placeholder="https://gitlab.com"
               aria-label="GitLab instance URL"
@@ -387,7 +400,7 @@ export default function RepositoriesSection() {
           </div>
           {connected && !checkSupported ? <span className="st-hint">{CHECK_URL_HINT}</span> : null}
           {tokenUrl ? <Button onClick={() => void openTokenPage()}>Create a token</Button> : null}
-          {ssh ? <span className="st-hint">{`You are connected to ${sshServerLabel}. This token is saved on that server, separately from this Mac.`}</span> : null}
+          {ssh ? <SshTokenNote server={sshServer} /> : null}
           <span className="st-hint">
             Stored write-only in the core vault; the saved value is never shown again. {REPOS_TEXT.saveOnly}
           </span>

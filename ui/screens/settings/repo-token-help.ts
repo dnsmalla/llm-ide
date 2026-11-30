@@ -99,3 +99,25 @@ export function expiryLine(expiresAt: string | null | undefined): string | null 
   if (expiresAt === null) return "No expiry.";
   return `Expires on ${expiresAt.slice(0, 10)}.`;
 }
+
+/**
+ * The check result of one provider after its token or its GitLab instance changed: it no longer describes the token
+ * that is saved, so it is dropped. The other provider's result is kept.
+ *
+ * @param facts The check results per provider.
+ * @param provider The provider whose result is no longer valid.
+ * @returns A new record with that provider's result cleared.
+ */
+export function forgetFacts(facts: Record<RepoProvider, TokenFacts | null>, provider: RepoProvider): Record<RepoProvider, TokenFacts | null> {
+  return { ...facts, [provider]: null };
+}
+
+/**
+ * The name the SSH note shows: the server's label the user gave it, else its host, else a generic phrase.
+ *
+ * @param remote The saved remote-server block, when the desktop host has one.
+ * @returns The display name, never empty.
+ */
+export function sshServerName(remote: { label: string; host: string } | null | undefined): string {
+  return remote?.label.trim() || remote?.host.trim() || "the SSH server";
+}
