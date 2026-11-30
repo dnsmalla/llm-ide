@@ -225,6 +225,9 @@ pub fn is_mutating(cmd: &str) -> bool {
             | "loop_worktree_restore"
             | "loop_revert_paths"
             | "loop_clear_factory_output"
+            // A revision compares the hash of the saved file and then renames over it, so a second revision must not
+            // run between those two steps.
+            | "docgen_write"
     )
 }
 
@@ -422,6 +425,7 @@ mod tests {
             "loop_worktree_restore",
             "loop_revert_paths",
             "loop_clear_factory_output",
+            "docgen_write",
         ] {
             assert!(is_mutating(cmd), "{cmd} must be serialised");
         }

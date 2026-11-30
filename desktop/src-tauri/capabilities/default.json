@@ -116,6 +116,7 @@
     "allow-export-note",
     "allow-docgen-destination-status",
     "allow-docgen-destination-pick",
+    "allow-docgen-destination-set-server",
     "allow-docgen-destination-clear",
     "allow-docgen-save-external",
     "allow-git-commit-files",

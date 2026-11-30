@@ -44,7 +44,9 @@ test("the Cmd+N shortcut only resolves to sections the mode can show", () => {
 });
 
 test("sections: ssh mode lists the hub screens plus the Explorer, which runs on the server", () => {
-  assert.deepEqual(visibleSectionsFor("ssh").map((s) => s.id), ["welcome", "explorer", "autotasks", "conflicts", "issues", "gantt", "loop", "library", "chat", "settings"]);
+  assert.deepEqual(visibleSectionsFor("ssh").map((s) => s.id), ["welcome", "explorer", "autotasks", "conflicts", "issues", "gantt", "loop", "docgen", "visual", "library", "chat", "settings"]);
+  assert.equal(isSelectableFor("docgen", "ssh"), true);
+  assert.equal(isSelectableFor("visual", "ssh"), true);
   assert.equal(isSelectableFor("chat", "ssh"), true);
   assert.equal(isSelectableFor("explorer", "ssh"), true);
   // A hub has no server folder to browse: its list is unchanged.

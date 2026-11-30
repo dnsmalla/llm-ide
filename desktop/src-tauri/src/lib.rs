@@ -439,6 +439,7 @@ macro_rules! product_handlers {
                 export_note::export_note,
                 docgen_dest::docgen_destination_status,
                 docgen_dest::docgen_destination_pick,
+                docgen_dest::docgen_destination_set_server,
                 docgen_dest::docgen_destination_clear,
                 docgen_dest::docgen_save_external,
                 git_scm::git_commit_files,

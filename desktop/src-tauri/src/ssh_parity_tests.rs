@@ -126,6 +126,10 @@ const ROUTE_EXCEPTIONS: &[(&str, &str)] = &[
     ("project_active", "routes via workspace_backend::project_info, which calls remote()"),
     ("project_close", "routes via workspace_backend::reset, which calls remote()"),
     ("remote_ssh_workspace_close", "routes via workspace_backend::reset, which calls remote()"),
+    // Doc Gen's folder is kept on this computer, keyed by the link's identity; reading or forgetting it never calls the
+    // server, so a helper that is down still shows and clears the folder.
+    ("docgen_destination_status", "reads the folder kept for this server link on this computer, no server call"),
+    ("docgen_destination_clear", "forgets the folder kept for this server link on this computer, no server call"),
 ];
 
 /// True when the code after the signature routes to the server, by the Ruling 6 markers.

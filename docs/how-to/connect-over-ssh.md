@@ -361,8 +361,8 @@ the server. Loop does not read or write this computer's project files in SSH mod
   that folder again to continue it; from another server folder, the run cannot be reached.
 - **Factory runs the same way.** The Factory board runs on the server through the same Loop backend, with the same
   approvals and link-loss behaviour as Loop. Its folder picker is hidden in SSH mode, so type the input path.
-- **Still local only.** Graph, Doc Gen, Visual and Live stay on this computer in SSH mode. Auto Tasks is on the server,
-  see below.
+- **Still local only.** Graph and Live stay on this computer in SSH mode. Auto Tasks, Doc Gen and Visual are on the
+  server, see below.
 
 ### Auto Tasks on the server
 
@@ -378,6 +378,22 @@ Auto Tasks runs against the server folder that is open. Its agent tasks run in t
   computer its own server folder, or turn the schedule off on one of them.
 - **Repositories are cloned on the server.** A task that needs a linked repository counts one only when its clone is
   inside the server folder (see Clone a repository on the server). A clone that exists only on this Mac does not count.
+
+### Doc Gen and Visual on the server
+
+Doc Gen and Visual generate on the server, with the server's core and the server's Claude CLI. The documents are
+written to a folder on the server, not to this computer.
+
+- **Log in to Claude on the server.** Generation runs `claude` as your server user. Run `claude login` on the server
+  once; without it, generation cannot finish on the server.
+- **Choose the output folder on the server.** In the Output folder section, choose **Choose server folder…** and type
+  its full path (for example `/home/me/reports`). It can be any folder the server user can write, as the local
+  picker allows any folder on this computer. The server checks the path and keeps it for this server only, so a
+  folder chosen for one server never receives documents from another. A folder chosen on this computer is not used
+  in SSH mode.
+- **Reveal copies the server path.** This computer's file manager cannot show a server file, so Reveal copies the path.
+- **Mermaid diagrams render on this computer.** The diagram renderer is kept in this Mac's data folder and drawn by
+  this Mac's window, so the server does not need it.
 
 ### The helper
 
