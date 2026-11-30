@@ -7,6 +7,7 @@ use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
+use llmide_workspace_core::loops::exec::{LIVE_CUT_NOTE, MAX_LIVE_BYTES};
 use llmide_workspace_core::loops::spec::command_hash;
 use serde_json::{json, Value};
 
@@ -262,4 +263,50 @@ fn hangup_kills_a_running_stage() {
     assert_eq!(unsafe { libc::kill(helper.child.id() as i32, libc::SIGHUP) }, 0);
     assert!(helper.wait_exit(Duration::from_secs(6)).success());
     assert!(process_gone(stage_pid, Duration::from_secs(5)), "the stage {stage_pid} outlived the hang-up");
+}
+
+/// A chatty stage sends only the capped live output over the link: about `MAX_LIVE_BYTES` of `loop_output`, one cut
+/// line, and nothing after it, while the Explorer keeps answering. The stage then sleeps, so the Explorer's answer is
+/// certain to arrive while the job still runs.
+#[test]
+fn a_chatty_stage_sends_capped_live_output() {
+    let home = TempHome::new("chatty");
+    let command = r"head -c 6000000 /dev/zero | tr '\0' 'a'; sleep 2";
+    let project = project_with_stage(&home.path, command);
+    let mut helper = Helper::start(&home.path);
+    helper.send(&open_line(1, &project));
+    assert!(helper.reply(1, Duration::from_secs(10))["ok"].is_object());
+    helper.send(&job_start_line(2, command));
+    assert_eq!(helper.reply(2, Duration::from_secs(10))["ok"]["key"], ":s1");
+    helper.send(&json!({"id": 3, "cmd": "fs_list_dir", "args": {"req": {"path": ""}}}));
+
+    // Collect every line until the job's end, so the output and the Explorer answer can be counted together.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut output_bytes = 0usize;
+    let mut cut_notes = 0usize;
+    let mut explorer_answer_before_end = None;
+    let mut ended = false;
+    while !ended || explorer_answer_before_end.is_none() {
+        let left = deadline.checked_duration_since(Instant::now()).expect("the job ends in time");
+        let value = helper.replies.recv_timeout(left).expect("a line from the helper");
+        if value.get("id") == Some(&json!(3)) {
+            assert!(value["ok"]["entries"].is_array(), "{value}");
+            explorer_answer_before_end = Some(!ended);
+        } else if value["event"] == "loop_output" {
+            let text = value["data"]["text"].as_str().expect("output text");
+            output_bytes += text.len();
+            if text == LIVE_CUT_NOTE {
+                cut_notes += 1;
+            }
+        } else if value["event"] == "loop_done" {
+            ended = true;
+        }
+    }
+    assert_eq!(explorer_answer_before_end, Some(true), "the Explorer answered only after the stage ended");
+    assert_eq!(cut_notes, 1, "the cut line is sent exactly once");
+    // The cap is reached, and the last 4 KiB chunk that crossed it is the only overshoot.
+    assert!(output_bytes >= MAX_LIVE_BYTES, "{output_bytes} bytes of live output is less than the cap");
+    assert!(output_bytes <= MAX_LIVE_BYTES + 4096 + LIVE_CUT_NOTE.len(), "{output_bytes} bytes of live output went over the link");
+    helper.close_input();
+    assert!(helper.wait_exit(Duration::from_secs(10)).success());
 }

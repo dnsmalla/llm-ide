@@ -32,6 +32,28 @@ pub struct StageRun {
 /// Receives the output of a running stage as it arrives: the text, and whether it came from stdout.
 pub type OutputSink = Arc<dyn Fn(&str, bool) + Send + Sync>;
 
+/// Most live output sent to the screen for one stage. The full output (up to `MAX_CAPTURE`) still comes back in the
+/// stage result; this only keeps a very chatty command from flooding the webview, or the SSH channel that carries it.
+pub const MAX_LIVE_BYTES: usize = 256 * 1024;
+
+/// The line sent once in place of the output that the cap stopped.
+pub const LIVE_CUT_NOTE: &str = "\n[live output is cut here; the full output is shown when the stage ends]\n";
+
+/// Wraps `send` so it stops after `MAX_LIVE_BYTES`, sending `LIVE_CUT_NOTE` once. The desktop and the SSH helper both
+/// use this one function, so a chatty stage costs the same over either path.
+pub fn capped_sink(send: impl Fn(&str, bool) + Send + Sync + 'static) -> OutputSink {
+    let sent = std::sync::atomic::AtomicUsize::new(0);
+    Arc::new(move |text: &str, stdout: bool| {
+        let before = sent.fetch_add(text.len(), std::sync::atomic::Ordering::SeqCst);
+        if before < MAX_LIVE_BYTES {
+            send(text, stdout);
+            if before + text.len() >= MAX_LIVE_BYTES {
+                send(LIVE_CUT_NOTE, stdout);
+            }
+        }
+    })
+}
+
 /// The environment a stage's shell starts with. Unix only; Windows runs stages in `cmd.exe` and ignores it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ShellEnv {

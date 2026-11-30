@@ -26,7 +26,7 @@ use crate::loop_approval::ApprovalStore;
 pub(crate) use llmide_workspace_core::loops::spec::*;
 // The one stage runner and the one git runner also live in workspace-core: the host adds only its exit gate, its
 // cancel registry, its live-output sink and its environment, and passes them in through `StageHooks`.
-pub(crate) use llmide_workspace_core::loops::exec::{run_stage_with, OutputSink, ShellEnv, StageHooks, StageRun};
+pub(crate) use llmide_workspace_core::loops::exec::{capped_sink, run_stage_with, OutputSink, ShellEnv, StageHooks, StageRun};
 pub(crate) use llmide_workspace_core::loops::exec_git::{git_command, guard_repo};
 #[cfg(test)]
 pub(crate) use llmide_workspace_core::loops::exec_git::run_git_guarded;
@@ -231,24 +231,6 @@ impl Drop for OutputSinkGuard {
 pub(crate) fn watch_output(key: &str, sink: OutputSink) -> OutputSinkGuard {
     OUTPUT_SINKS.lock().unwrap_or_else(|p| p.into_inner()).insert(key.to_string(), sink);
     OutputSinkGuard(key.to_string())
-}
-
-/// Most live output sent to the screen for one stage. The full output (up to `MAX_CAPTURE`) still comes back in the
-/// stage result; this only keeps a very chatty command from flooding the webview with events.
-const MAX_LIVE_BYTES: usize = 256 * 1024;
-
-/// Wraps `send` so it stops after `MAX_LIVE_BYTES`, saying once that the live view was cut.
-pub(crate) fn capped_sink(send: impl Fn(&str, bool) + Send + Sync + 'static) -> OutputSink {
-    let sent = std::sync::atomic::AtomicUsize::new(0);
-    Arc::new(move |text: &str, stdout: bool| {
-        let before = sent.fetch_add(text.len(), Ordering::SeqCst);
-        if before < MAX_LIVE_BYTES {
-            send(text, stdout);
-            if before + text.len() >= MAX_LIVE_BYTES {
-                send("\n[live output is cut here; the full output is shown when the stage ends]\n", stdout);
-            }
-        }
-    })
 }
 
 /// `run_command_at`, stopped only by a cancel for `key` (a run id, or `""` for the legacy run).

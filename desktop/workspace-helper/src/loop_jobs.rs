@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use llmide_workspace_core::loops::exec::{OutputSink, ShellEnv};
+use llmide_workspace_core::loops::exec::{capped_sink, OutputSink, ShellEnv};
 use llmide_workspace_core::loops::jobs::{job_key, run_job, JobReq};
 use llmide_workspace_core::wire::{event, BUSY_CODE, EVENT_LOOP_DONE, EVENT_LOOP_OUTPUT, LOOP_IDLE_CANCEL_SECS};
 use llmide_workspace_core::{err, FsError, R};
@@ -282,11 +282,13 @@ pub fn start(jobs: &Arc<Jobs>, out: &Arc<Out>, root: &Path, req: JobReq) -> R<Va
     Ok(json!({ "key": key }))
 }
 
-/// The sink that turns the job's output into `loop_output` events, one per chunk, tagged with the job's key.
+/// The sink that turns the job's output into `loop_output` events, one per chunk, tagged with the job's key. It is the
+/// core's capped sink, so the SSH channel carries at most what the desktop's live view shows: a stage that prints for
+/// minutes must not stream its whole output over the link.
 fn output_sink(out: &Arc<Out>, key: &str) -> OutputSink {
     let out = Arc::clone(out);
     let key = key.to_string();
-    Arc::new(move |text: &str, is_stdout: bool| {
+    capped_sink(move |text: &str, is_stdout: bool| {
         let stream = if is_stdout { "stdout" } else { "stderr" };
         out.send(&event(EVENT_LOOP_OUTPUT, json!({ "key": key, "stream": stream, "text": text })));
     })
