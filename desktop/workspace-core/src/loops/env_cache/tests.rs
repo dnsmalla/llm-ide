@@ -5,7 +5,7 @@ use std::process::Command;
 use std::sync::atomic::AtomicBool;
 
 use super::*;
-use crate::loops::exec::{run_stage_with, StageHooks};
+use crate::loops::exec::{run_command_cancellable, run_stage_with, ShellEnv, StageHooks, StageRun};
 
 static COUNTER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
@@ -61,15 +61,18 @@ fn run_in(work: &Path, command: &str) -> StageRun {
 
 #[cfg(unix)]
 #[test]
-fn prepare_builds_on_a_miss_and_puts_the_environment_on_path() {
-    let project = temp("prepare");
-    write_loop(&project, "mkdir -p .venv/bin && printf '#!/bin/sh\\necho built-here\\n' > .venv/bin/envtool && chmod +x .venv/bin/envtool");
+fn prepare_with_runs_no_setup_when_authorize_refuses() {
+    let project = temp("gate");
+    let marker = temp("gate-marker").join("ran");
+    write_loop(&project, &format!("mkdir -p .venv && touch {}", marker.display()));
     let wt = worktree(&project, "a", "x\n");
-    let cancel = AtomicBool::new(true);
-    let got = prepare(&project, &wt, "a", "l1", Some(60), &test_env(), &cancel).unwrap();
-    assert_eq!(got.status, "built", "{got:?}");
-    assert!(!cancel.load(std::sync::atomic::Ordering::SeqCst), "prepare clears a stale stop before it runs");
-    assert!(run_in(&wt, "envtool").stdout.contains("built-here"));
+    let begin = || {};
+    let authorize = |_: &EnvCacheSpec, _: &Path, _: &Path| -> Result<(), String> { Err("no approval".into()) };
+    let run = |work: &Path, command: &str, timeout: Option<u64>| run_command_cancellable(work, command, &test_env(), timeout, None, &AtomicBool::new(false));
+    let hooks = SetupHooks { begin: &begin, authorize: &authorize, run: &run };
+    let err = prepare_with(&project, &wt, "l1", Some(60), &hooks).unwrap_err();
+    assert_eq!(err, "no approval");
+    assert!(!marker.exists(), "the setup command never runs without authorize passing");
     let _ = std::fs::remove_dir_all(project);
 }
 

@@ -11,7 +11,7 @@
 //!   command), and it runs only on a cache miss.
 //! - `paths`: what `setup` produces, relative to the worktree (`.venv`, `node_modules`).
 //!
-//! A hit is a plain file copy made by the host itself (no shell, no approval needed). Each run gets its OWN copy, never
+//! A hit is a plain file copy made by the core itself (no shell, no approval needed). Each run gets its OWN copy, never
 //! a link to one shared folder, so two runs in parallel cannot disturb each other's environment. Text files that name
 //! the folder the environment was built in (a venv's script shebangs, `pyvenv.cfg`, `.pth` files) are rewritten to the
 //! new worktree, because a venv is not relocatable without it.
@@ -24,12 +24,11 @@
 //! keys are kept (least recently used go first).
 
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use crate::loops::exec::{run_command_cancellable, ShellEnv, StageRun};
+use crate::loops::exec::StageRun;
 use crate::loops::spec::{read_loop_json, work_root};
 use crate::paths::checked_root;
 
@@ -279,8 +278,6 @@ fn prepare_inner(root: &Path, worktree: &Path, loop_id: &str, timeout_secs: Opti
     }
 }
 
-
-
 /// Makes the run's environment ready before its first stage: restored from the cache on a hit, built by the setup
 /// command on a miss (after `hooks.authorize`), and put to use for the run's stage commands. The setup command is
 /// never run without `hooks.authorize` passing.
@@ -299,16 +296,6 @@ pub fn prepare_with(root: &Path, worktree: &Path, loop_id: &str, timeout_secs: O
         _ => forget_env_use(worktree),
     }
     Ok(prepared)
-}
-
-/// `prepare_with` with the core's own stage runner and no approval check: the setup command runs on a miss, and the
-/// caller must have approved it already. The desktop host does not use this; it goes through `prepare_with` and its
-/// gate. `_run_id` is kept so the signature matches the host's keyed runs; the core keys nothing by run id.
-pub fn prepare(root: &Path, worktree: &Path, _run_id: &str, loop_id: &str, timeout_secs: Option<u64>, env: &ShellEnv, cancel: &AtomicBool) -> Result<EnvPrepare, String> {
-    let begin = || cancel.store(false, Ordering::SeqCst);
-    let authorize = |_: &EnvCacheSpec, _: &Path, _: &Path| -> Result<(), String> { Ok(()) };
-    let run = |work: &Path, command: &str, timeout: Option<u64>| run_command_cancellable(work, command, env, timeout, None, cancel);
-    prepare_with(root, worktree, loop_id, timeout_secs, &SetupHooks { begin: &begin, authorize: &authorize, run: &run })
 }
 
 #[cfg(test)]
