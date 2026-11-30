@@ -296,7 +296,8 @@ exchange in a file in its data folder, readable only by your server user.
 
 ### Explorer and terminal
 
-With a server folder open, the sidebar lists Home, Issues, Gantt, Library, Chat, Settings and Explorer. Explorer
+With a server folder open, the sidebar lists Home, Issues, Gantt, Library, Chat, Settings, Explorer, Loop, Factory,
+Auto Tasks, Graph, Doc Gen and Visual. Explorer
 reads and writes files, searches, watches for changes and shows **Changes** (git) on the server. Its terminal
 opens your login shell on the server, in the open folder. Each terminal tab is its own SSH session, so a
 tab keeps running while the file commands reconnect. The terminal closes when you disconnect, stop the server,
@@ -363,8 +364,8 @@ the server. Loop does not read or write this computer's project files in SSH mod
   that folder again to continue it; from another server folder, the run cannot be reached.
 - **Factory runs the same way.** The Factory board runs on the server through the same Loop backend, with the same
   approvals and link-loss behaviour as Loop. Its folder picker is hidden in SSH mode, so type the input path.
-- **Still local only.** Live stays on this computer in SSH mode. Graph, Auto Tasks, Doc Gen and Visual run on the
-  server, see below.
+- **Still local only.** Live is the only section that stays on this computer in SSH mode. Graph, Auto Tasks, Doc Gen and
+  Visual also run on the server; see their sections below.
 
 ### Auto Tasks on the server
 
@@ -513,9 +514,9 @@ work until `claude login` succeeds on the server.
 - **Non-empty folders are set up only on request.** Opening an empty server folder sets it up as a project. A folder
   that already has files is not written on open. It becomes a project only when you press Rebuild missing folders.
   A clone into it adds only `code/<name>`.
-- **Notes folder, Auto Tasks and Reveal stay local.** Your local notes folder is not on the server, and
-  Auto Tasks does not run in SSH server mode. Reveal buttons show Copy server path instead. Loop and Factory do run on
-  the server, see [Loop on the server](#loop-on-the-server).
+- **The local notes folder and Reveal stay local.** SSH mode keeps Library notes in the server folder's `llm-doc`, not
+  in this computer's notes folder. Reveal buttons show Copy server path instead. Loop, Factory, Auto Tasks, Graph, Doc Gen
+  and Visual run on the server, see [Loop on the server](#loop-on-the-server).
 - **No push, fetch or pull in Changes.** Push and pull run from the terminal on the server.
 - **Linux x86_64 only.** Other systems are refused before anything is installed.
 - **2 GB of free disk.** Test shows the free space, and Connect refuses a server with less than 2048 MB free.
@@ -528,11 +529,9 @@ work until `claude login` succeeds on the server.
   there. It is not downloaded and it is not shipped inside the installer. A build without a bundle says
   `This build does not include the server files that SSH mode needs.` beside the form, and Test and Connect stay off.
   A development build that can find the repository still shows the command that builds the bundle.
-- **Sections.** In SSH server mode the app shows Home, Issues, Gantt, Library, Chat, Settings, Explorer, Loop and
-  Factory. Explorer's files, search, Changes (git), watching and terminal run on the server. Loop and Factory run on
-  the server too.
-  Auto Tasks does not run in SSH server mode yet, and neither do the other screens that read this computer's files
-  or run its processes.
+- **Sections.** In SSH server mode the app shows Home, Issues, Gantt, Library, Chat, Settings, Explorer, Loop, Factory,
+  Auto Tasks, Graph, Doc Gen and Visual. Explorer's files, search, Changes (git), watching and terminal run on the
+  server, and so do the others, each in its own section above. Live is the only screen that stays on this computer.
 - **Explorer on the server.** Deletes go to the server's Trash, and nothing is deleted permanently. Opening a
   PDF in this computer's viewer is refused. Local project create and clone are refused too: in SSH mode use New
   project and the clone on the server instead. Explorer has no `git init`.
