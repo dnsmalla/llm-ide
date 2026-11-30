@@ -18,9 +18,9 @@ use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
 use crate::ssh_folder::{self, SshFolder};
-use crate::ssh_workspace::VERSION_MESSAGE;
+use crate::ssh_workspace::{VERSION_CODE, VERSION_MESSAGE};
 use crate::loop_backend::decode;
-use crate::workspace_backend::{is_ssh_mode, on_remote};
+use crate::workspace_backend::{is_ssh_mode, older_helper, on_remote};
 
 const ROOT_FILE_MAX_BYTES: u64 = 16 * 1024;
 /// The notes folder chosen on each SSH server. Its own file, so choosing one never changes this computer's folder.
@@ -102,15 +102,12 @@ fn with_chosen_root(mut args: Value, chosen: Option<&str>) -> Value {
     args
 }
 
-/// A notes command's error as the screen's `code: detail` text. An older server part answers `unsupported`, which
-/// becomes the `server_outdated` code here, because the Library has its own wording for it (the generic
-/// `workspace_version` text would be dropped as an unknown code).
+/// A notes command's error as the screen's `code: detail` text. Both an older server part's `unsupported` answer and
+/// the connection-time `workspace_version` refusal become `server_outdated`: the Library has its own wording for it,
+/// and the generic version code would reach the screen as a bare message it cannot map.
 fn notes_error(error: FsError) -> String {
-    let error = if error.code == "unsupported" {
-        FsError { code: "server_outdated", message: VERSION_MESSAGE.into() }
-    } else {
-        error
-    };
+    let error = older_helper(error);
+    let error = if error.code == VERSION_CODE { FsError { code: "server_outdated", message: error.message } } else { error };
     wire_text(&error)
 }
 
@@ -332,6 +329,12 @@ mod tests {
     fn a_project_without_llm_doc_gets_its_own_code() {
         assert_eq!(missing_llm_doc("no_root: the project has no llm-doc folder".into()), "no_llm_doc: the project has no llm-doc folder");
         assert_eq!(missing_llm_doc("conflict: x".into()), "conflict: x");
+    }
+
+    #[test]
+    fn a_connection_time_version_refusal_is_the_outdated_server_text() {
+        let refused = FsError { code: VERSION_CODE, message: VERSION_MESSAGE.into() };
+        assert_eq!(notes_error(refused), format!("server_outdated: {VERSION_MESSAGE}"));
     }
 
     #[test]
