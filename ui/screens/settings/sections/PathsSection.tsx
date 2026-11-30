@@ -3,7 +3,7 @@ import { shellBus } from "../../shell/bus";
 import { inSshMode } from "../../shell/host.ts";
 import { COPY_SERVER_PATH_LABEL, fileManagerActionFor } from "../../shell/server-path.ts";
 import type { ProjectPaths } from "../host.ts";
-import { PATHS_TEXT, fileManagerLabel, folderNote, projectError, syncProviderFor } from "../project-model.ts";
+import { PATHS_TEXT, fileManagerLabel, folderNote, notesFolderFailure, projectError, syncProviderFor } from "../project-model.ts";
 import { useEnv, useRefreshOnFocus } from "../context.tsx";
 import { createHostFs } from "../../explorer/fs.ts";
 import { call } from "../core-api.ts";
@@ -21,7 +21,8 @@ export default function PathsSection({ initial }: { initial?: ProjectPaths | nul
   // NOTE: `initial` seeds the first render for tests (server rendering runs no effects); the app never passes it.
   const [data, setData] = useState<ProjectPaths | null>(initial ?? null);
   const [notes, setNotes] = useState<string | null>(null);
-  const [notesError, setNotesError] = useState(false);
+  // The raw rejection, kept so the reason is worded against the current project when it is shown.
+  const [notesError, setNotesError] = useState<{ failure: unknown } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [rebuilding, setRebuilding] = useState(false);
@@ -34,7 +35,7 @@ export default function PathsSection({ initial }: { initial?: ProjectPaths | nul
       (p) => { setData(p); setError(null); },
       (e) => { setData(null); setError(projectError(e)); },
     );
-    host.notesFolderPath?.().then((p) => { setNotes(p); setNotesError(false); }, () => { setNotes(null); setNotesError(true); });
+    host.notesFolderPath?.().then((p) => { setNotes(p); setNotesError(null); }, (e) => { setNotes(null); setNotesError({ failure: e }); });
   }, [host]);
   useRefreshOnFocus(load);
   useEffect(load, [load]);
@@ -151,7 +152,7 @@ export default function PathsSection({ initial }: { initial?: ProjectPaths | nul
                 {notesInProject && action && notesRel ? <Button disabled={busy !== null} onClick={() => void reveal(notesRel)}>{revealLabel(fileManagerLabel())}</Button> : null}
                 <Button onClick={() => shellBus.publish({ type: "goto-section", section: "library" })}>Open Library</Button>
               </div>
-            ) : notesError ? <p className="st-error" role="alert">Could not read the notes folder.</p> : <p className="st-hint">No notes folder is configured in this project.</p>}
+            ) : notesError ? <p className="st-error" role="alert">Could not read the notes folder. {notesFolderFailure(notesError.failure, Boolean(data?.isProject))}</p> : <p className="st-hint">No notes folder is configured in this project.</p>}
             <p className="st-hint">The search index is rebuilt from Library.</p>
           </div>
 
