@@ -359,7 +359,9 @@ the server. Loop does not read or write this computer's project files in SSH mod
   server mode yet.` The rest of the run continues.
 - **Runs belong to a server folder.** A Loop run belongs to the server folder that was open when it started. Open
   that folder again to continue it; from another server folder, the run cannot be reached.
-- **Still local only.** Factory, Auto Tasks, Graph, Doc Gen, Visual and Live stay on this computer in SSH mode.
+- **Factory runs the same way.** The Factory board runs on the server through the same Loop backend, with the same
+  approvals and link-loss behaviour as Loop. Its folder picker is hidden in SSH mode, so type the input path.
+- **Still local only.** Auto Tasks, Graph, Doc Gen, Visual and Live stay on this computer in SSH mode.
 
 ### The helper
 
@@ -477,9 +479,9 @@ work until `claude login` succeeds on the server.
 - **Non-empty folders are set up only on request.** Opening an empty server folder sets it up as a project. A folder
   that already has files is not written on open. It becomes a project only when you press Rebuild missing folders.
   A clone into it adds only `code/<name>`.
-- **Notes folder, Factory, Auto Tasks and Reveal stay local.** Your local notes folder is not on the server, and
-  Auto Tasks does not run in SSH server mode. Reveal buttons show Copy server path instead. Loop does run on the
-  server, see [Loop on the server](#loop-on-the-server).
+- **Notes folder, Auto Tasks and Reveal stay local.** Your local notes folder is not on the server, and
+  Auto Tasks does not run in SSH server mode. Reveal buttons show Copy server path instead. Loop and Factory do run on
+  the server, see [Loop on the server](#loop-on-the-server).
 - **No push, fetch or pull in Changes.** Push and pull run from the terminal on the server.
 - **Linux x86_64 only.** Other systems are refused before anything is installed.
 - **2 GB of free disk.** Test shows the free space, and Connect refuses a server with less than 2048 MB free.
@@ -492,8 +494,9 @@ work until `claude login` succeeds on the server.
   there. It is not downloaded and it is not shipped inside the installer. A build without a bundle says
   `This build does not include the server files that SSH mode needs.` beside the form, and Test and Connect stay off.
   A development build that can find the repository still shows the command that builds the bundle.
-- **Sections.** In SSH server mode the app shows Home, Issues, Gantt, Library, Chat, Settings and Explorer.
-  Explorer's files, search, Changes (git), watching and terminal run on the server. Loop runs on the server too.
+- **Sections.** In SSH server mode the app shows Home, Issues, Gantt, Library, Chat, Settings, Explorer, Loop and
+  Factory. Explorer's files, search, Changes (git), watching and terminal run on the server. Loop and Factory run on
+  the server too.
   Auto Tasks does not run in SSH server mode yet, and neither do the other screens that read this computer's files
   or run its processes.
 - **Explorer on the server.** Deletes go to the server's Trash, and nothing is deleted permanently. Opening a
