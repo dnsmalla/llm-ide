@@ -22,6 +22,7 @@ mod confirm;
 mod crash_report;
 mod export_note;
 mod docgen_dest;
+mod ssh_folder;
 mod core_env;
 mod core_host;
 mod core_log;
