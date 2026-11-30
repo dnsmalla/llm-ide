@@ -7,12 +7,17 @@
 //! - `spec`: the stage and fault-report readers and the `command_hash` an approval is bound to.
 //! - `exec`: the one stage runner (timeout, cancel, output cap, process-group kill).
 //! - `exec_git`: the one git runner (repo overrides stripped, repo config guarded, deadline).
+//! - `table`: the Loop's short commands (worktree, changes, environment, spec) behind one entry point, with the argument
+//!   objects the UI sends; `commands::run` routes to it.
+//! - `jobs`: the long jobs (stage, fault verify, environment setup), each re-checked against its approved command hash.
 
 pub mod changes;
 pub mod env_cache;
 pub mod exec;
 pub mod exec_git;
+pub mod jobs;
 pub mod spec;
+pub mod table;
 pub mod worktree;
 pub mod worktree_git;
 pub mod worktree_state;

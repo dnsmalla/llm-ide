@@ -45,6 +45,11 @@ const FS_COMMANDS: [&str; 9] = [
     "fs_delete",
 ];
 
+/// Whether `cmd` is one of the Loop's short commands (`loops::table`).
+pub fn is_loop_command(cmd: &str) -> bool {
+    crate::loops::table::is_loop_command(cmd)
+}
+
 pub fn is_fs_command(cmd: &str) -> bool {
     FS_COMMANDS.contains(&cmd)
 }
@@ -86,6 +91,10 @@ fn unsupported<T>(cmd: &str) -> R<T> {
 /// Runs one fs or git command against `root`. Git commands resolve the repository with `scm_root` and map every path
 /// between the project and the repository. `ask` is called only by the commands in `CONFIRMED_COMMANDS`.
 pub fn run(root: &Path, cmd: &str, args: &Value, ask: Ask<'_>, trasher: &dyn Trasher) -> R<Value> {
+    // The Loop's short commands have no dialog and no trash: they resolve against `root` and need only the args.
+    if is_loop_command(cmd) {
+        return crate::loops::table::run(root, cmd, args);
+    }
     if is_fs_command(cmd) {
         return run_fs(root, cmd, args, trasher);
     }
