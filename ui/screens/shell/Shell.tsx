@@ -290,6 +290,7 @@ export function Shell({ initialSection, themeOverride, spike }: ShellProps) {
   // Not in ssh mode: there the loops would run their files on the server while their revert guard is local.
   const autoTasksRoot = backgroundRoot(serverMode, projectRoot, "autotasks");
   const loopRoot = backgroundRoot(serverMode, projectRoot, "loop");
+  const factoryRoot = backgroundRoot(serverMode, projectRoot, "factory");
   useEffect(() => {
     if (!autoTasksRoot || !session.signedIn || gate !== "open" || !features.usable || !isSectionEnabled("autotasks", features.usable)) return undefined;
     if (typeof __FEATURE_AUTO_TASKS__ === "boolean" && !__FEATURE_AUTO_TASKS__) return undefined;
@@ -301,12 +302,14 @@ export function Shell({ initialSection, themeOverride, spike }: ShellProps) {
     return () => { live = false; stop?.(); };
   }, [autoTasksRoot, session.signedIn, gate, features.usable]);
   // Factory runs and the phone-command poller start with the app, not only when the Factory/Issues screen is opened.
+  // Runs in ssh mode too (the same Loop backend on the server). installRunManagerHost is idempotent, so a Local <-> SSH
+  // switch that re-runs this effect installs nothing twice.
   useEffect(() => {
-    if (!autoTasksRoot || !session.signedIn || gate !== "open" || !features.usable || !isSectionEnabled("conflicts", features.usable)) return undefined;
+    if (!factoryRoot || !session.signedIn || gate !== "open" || !features.usable || !isSectionEnabled("conflicts", features.usable)) return undefined;
     if (typeof __FEATURE_AUTO_TASKS__ === "boolean" && !__FEATURE_AUTO_TASKS__) return undefined;
     void import("../loop/native/run-manager-host.ts").then((m) => m.installRunManagerHost());
     return undefined;
-  }, [autoTasksRoot, session.signedIn, gate, features.usable]);
+  }, [factoryRoot, session.signedIn, gate, features.usable]);
   // The loop cron schedule fires from here, so scheduled loops run without the Loop page open (one timer per app).
   // The Loop schedule runs in ssh mode too: its stages run on the server through the Loop host commands (Auto Tasks does not).
   useEffect(() => {

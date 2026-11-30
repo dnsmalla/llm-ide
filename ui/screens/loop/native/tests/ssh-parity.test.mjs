@@ -1,5 +1,6 @@
-// Every host command the Loop native screen calls must work in SSH server mode, be an explicit Mac-only action, or be
-// proven to sit behind the ssh guard. The lists are read from desktop/src-tauri/src/ssh_parity.rs, the one classification.
+// Every host command the Loop native screen and the Factory screens call must work in SSH server mode, be an explicit
+// Mac-only action, or be proven to sit behind the ssh guard. The lists are read from desktop/src-tauri/src/ssh_parity.rs,
+// the one classification.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
@@ -8,6 +9,10 @@ import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const NATIVE_DIR = join(HERE, "..");
+// Factory runs on the Loop backend, so its screens are scanned too. Keys are paths relative to ui/screens, so a file
+// name that exists in both folders cannot be mistaken for the other.
+const SCREENS_DIR = join(HERE, "../../..");
+const SCAN_DIRS = [NATIVE_DIR, join(SCREENS_DIR, "factory")];
 const PARITY_RS = join(HERE, "../../../../../desktop/src-tauri/src/ssh_parity.rs");
 
 /**
@@ -19,13 +24,17 @@ const PARITY_RS = join(HERE, "../../../../../desktop/src-tauri/src/ssh_parity.rs
 const SSH_GUARDED = new Map([
   ["graph_generate", {
     reason: "graph generation is not available in ssh mode yet (Ruling 13); the Graph stage is skipped and Test Map falls back",
-    calls: [{ file: "stage-exec.ts", count: 2 }],
-    guards: [{ file: "stage-exec.ts", locate: /ctx\.host\("graph_generate"/, count: 2, guard: /if \(ctx\.serverFiles\)|!ctx\.serverFiles/, window: 12 }],
+    calls: [{ file: "loop/native/stage-exec.ts", count: 2 }],
+    guards: [{ file: "loop/native/stage-exec.ts", locate: /ctx\.host\("graph_generate"/, count: 2, guard: /if \(ctx\.serverFiles\)|!ctx\.serverFiles/, window: 12 }],
   }],
   ["pick_folder_redeem", {
     reason: "reached only through pickInputPath, and the \"+\" button that calls it is hidden in ssh mode",
-    calls: [{ file: "pick-input-path.ts", count: 1 }],
-    guards: [{ file: "NativeLoopScreen.tsx", locate: /pickInputPath\(/, count: 1, guard: /\{serverFiles \? null : </, window: 3 }],
+    calls: [{ file: "loop/native/pick-input-path.ts", count: 1 }],
+    guards: [
+      { file: "loop/native/NativeLoopScreen.tsx", locate: /pickInputPath\(/, count: 1, guard: /\{serverFiles \? null : </, window: 3 },
+      // The Factory's run bar has no JSX guard of its own: the picker runs from pickFolder, which returns first in ssh mode.
+      { file: "factory/LoopRuns.tsx", locate: /pickInputPath\(/, count: 1, guard: /if \(serverFiles\) return;/, window: 6 },
+    ],
   }],
 ]);
 
@@ -54,8 +63,8 @@ function sourceFiles(dir) {
   return out;
 }
 
-/** Source text of every Loop native file, keyed by its path relative to the native folder. */
-const SOURCES = new Map(sourceFiles(NATIVE_DIR).map((file) => [file.slice(NATIVE_DIR.length + 1), readFileSync(file, "utf8")]));
+/** Source text of every scanned file, keyed by its path relative to ui/screens (e.g. `loop/native/stage-exec.ts`). */
+const SOURCES = new Map(SCAN_DIRS.flatMap((dir) => sourceFiles(dir)).map((file) => [file.slice(SCREENS_DIR.length + 1), readFileSync(file, "utf8")]));
 
 /**
  * Each host command name the Loop native folder mentions, with its file. Two passes so the scan cannot go vacuous:
@@ -98,9 +107,16 @@ test("parity lists are parsed from ssh_parity.rs", () => {
 
 test("the scan sees the Loop's known host calls, including ones through a ctx wrapper", () => {
   const found = commandOccurrences();
-  assert.ok(found.some((o) => o.name === "loop_worktree_list" && o.file === "NativeLoopScreen.tsx"), "a direct invokeHost call");
-  assert.ok(found.some((o) => o.name === "graph_generate" && o.file === "stage-exec.ts"), "a ctx.host wrapper call");
-  assert.ok(found.some((o) => o.name === "pick_folder_redeem" && o.file === "pick-input-path.ts"), "a host call in a helper");
+  assert.ok(found.some((o) => o.name === "loop_worktree_list" && o.file === "loop/native/NativeLoopScreen.tsx"), "a direct invokeHost call");
+  assert.ok(found.some((o) => o.name === "graph_generate" && o.file === "loop/native/stage-exec.ts"), "a ctx.host wrapper call");
+  assert.ok(found.some((o) => o.name === "pick_folder_redeem" && o.file === "loop/native/pick-input-path.ts"), "a host call in a helper");
+});
+
+test("the scan covers the Factory screens: their host calls are found and classified", () => {
+  const found = commandOccurrences();
+  assert.ok(found.some((o) => o.name === "loop_worktree_list" && o.file === "factory/Board.tsx"), "the Factory board lists worktrees");
+  assert.ok(found.some((o) => o.name === "loop_worktree_list" && o.file === "factory/LoopRuns.tsx"), "the run bar's loop board lists worktrees");
+  for (const { name, file } of found) if (file.startsWith("factory/")) assert.ok(SHARED.has(name) || MAC_ONLY.has(name), `${name} (${file}) is classified`);
 });
 
 test("every host command the Loop screen calls is SHARED, MAC_ONLY, or proven ssh-guarded", () => {

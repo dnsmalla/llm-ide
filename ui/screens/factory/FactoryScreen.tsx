@@ -12,7 +12,7 @@ const ProcessEditor = typeof __FEATURE_AUTO_TASKS__ === "undefined" || __FEATURE
 
 type FactoryTab = "board" | "process";
 
-export function FactoryScreen({ active, projectRoot, focus }: SectionProps & { focus: { key: string | null; n: number } }): ReactNode {
+export function FactoryScreen({ active, projectRoot, focus, mode }: SectionProps & { focus: { key: string | null; n: number } }): ReactNode {
   const features = useFeatures();
   const boardUsable = Board !== null && features.usable.has("auto_tasks");
   const [tab, setTab] = useState<FactoryTab>("board");
@@ -36,7 +36,7 @@ export function FactoryScreen({ active, projectRoot, focus }: SectionProps & { f
       <div className="fx-tabpanel" role="tabpanel" hidden={shown !== "board"}>
         {boardUsable && Board ? (
           <Suspense fallback={<p className="fx-hint" role="status">Loading the board…</p>}>
-            <Board active={active && shown === "board"} projectRoot={projectRoot} focus={focus} />
+            <Board active={active && shown === "board"} projectRoot={projectRoot} focus={focus} serverFiles={mode === "ssh"} />
           </Suspense>
         ) : <p className="fx-hint" role="status">The Board needs the Loop feature. Enable it in Settings → Workspace → Features.</p>}
       </div>
