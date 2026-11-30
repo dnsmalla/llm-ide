@@ -9,8 +9,9 @@ import { invokeHost } from "../../shell/host";
 import { changedPathArgs } from "../../loop/native/worktree-run.ts";
 import { unsavedWork } from "../../shell/unsaved-work.ts";
 import { createHostFs } from "../../explorer/fs";
-import { GROUPS, RESET_TEMPLATE_MESSAGE, resetTemplateTitle, AUTO_TASK_ROWS, enabledTaskOrder, AUTO_TASK_BY_ID, composeTaskMessage, desktopRunnable, isSchedulable, takeMergedNotice, taskEnvFor, taskUnavailableReason, scheduleStatusLine, normalizeProjectPath, requiresLinkedRepo, type AutoTaskId } from "./model.ts";
+import { GROUPS, RESET_TEMPLATE_MESSAGE, resetTemplateTitle, AUTO_TASK_ROWS, enabledTaskOrder, AUTO_TASK_BY_ID, composeTaskMessage, desktopRunnable, isSchedulable, takeMergedNotice, taskEnvFor, taskUnavailableReason, scheduleStatusLine, normalizeProjectPath, requiresLinkedRepo, SSH_READ_ONLY_SCHEDULE_WARNING, sshReadOnlyScheduleWarning, type AutoTaskId } from "./model.ts";
 import { describeCron, validateCron } from "./cron.ts";
+import { StatusBanner } from "@llmide/ui-kit";
 import { addTemplate, loadTemplates, removeTemplate, saveTemplates, type PromptTemplate } from "./prompt-templates.ts";
 import { scanLibraryFolders, type LibraryFolder } from "./folders.ts";
 import { scanProjectSkills, skillOptionLabel, skillRunId, type ProjectSkill } from "./skills.ts";
@@ -423,6 +424,7 @@ export function NativeAutoTasksScreen({ projectRoot, mode }: SectionProps): Reac
             <label className="atn-field"><span>Mode</span><select value={customDraft.mode} onChange={(e) => setCustomDraft((d) => ({ ...d, mode: e.target.value as CustomTaskMode }))}><option value="review">Review — edits are reverted</option><option value="implement">Implement — Mac only</option></select><em>{customDraft.mode === "implement" ? CUSTOM_IMPLEMENT_MESSAGE : "The task runs against the whole project and every file it changes is reverted."}</em></label>
             <label className="atn-field"><span>Schedule</span><input className="atn-cron" value={customDraft.cron} spellCheck={false} placeholder="0 * * * * — empty for manual only" onChange={(e) => setCustomDraft((d) => ({ ...d, cron: e.target.value }))} /><em>{customDraft.cron.trim() ? (validateCron(customDraft.cron) ? describeCron(customDraft.cron) : "Invalid five-field cron expression.") : "Manual only."}</em></label>
             <label className="atn-field"><span>Prompt</span><textarea rows={8} value={customDraft.prompt} onChange={(e) => setCustomDraft((d) => ({ ...d, prompt: e.target.value }))} /></label>
+            {sshReadOnlyScheduleWarning(mode, customDraft.mode === "review", customDraft.enabled && customDraft.cron.trim() !== "") ? <StatusBanner severity="warning" message={SSH_READ_ONLY_SCHEDULE_WARNING} /> : null}
             {customError ? <p className="atn-notice" role="alert">{customError}</p> : null}
             {customEdit !== "new" ? <p className="atn-hint">{customTaskStatus(customEdit, state.masterEnabled, new Date())}</p> : null}
             {customEdit !== "new" && customDeleteOpen ? <p className="atn-notice" role="alert">Delete “{customEdit.name}”? This cannot be undone.</p> : null}
@@ -480,6 +482,7 @@ export function NativeAutoTasksScreen({ projectRoot, mode }: SectionProps): Reac
             <label className="atn-inline"><input type="checkbox" checked={scheduleActiveDraft} onChange={(e) => setScheduleActiveDraft(e.target.checked)} /> Run on schedule</label>
             <label className="atn-field"><span>Cron expression</span><input className="atn-cron" value={cronDraft} spellCheck={false} placeholder="0 * * * *" onChange={(e) => { setCronDraft(e.target.value); setScheduleError(!validateCron(e.target.value)); }} /><em>{scheduleError ? "Invalid five-field cron expression." : describeCron(cronDraft)}</em></label>
             <p className="atn-hint">Schedules run while the app is open; missed runs are not backfilled.</p>
+            {sshReadOnlyScheduleWarning(mode, task.readOnlyOutput === true, scheduleActiveDraft) ? <StatusBanner severity="warning" message={SSH_READ_ONLY_SCHEDULE_WARNING} /> : null}
             <div className="atn-modal-actions"><button type="button" className="atn-btn" onClick={() => setScheduleOpen(false)}>Cancel</button><button type="button" className="atn-btn atn-primary" disabled={!validateCron(cronDraft)} onClick={() => { if (!validateCron(cronDraft)) { setScheduleError(true); return; } update({ cron: cronDraft.trim(), scheduleActive: scheduleActiveDraft }); setScheduleOpen(false); setNotice(scheduleActiveDraft ? "Schedule saved and active while the app is open." : "Schedule saved; turn on Run on schedule to arm it."); }}>Save</button></div>
           </div>
         </div>

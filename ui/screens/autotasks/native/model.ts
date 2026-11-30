@@ -155,3 +155,16 @@ export function enabledTaskOrder(
 ): AutoTaskId[] {
   return rows.filter((id) => configs[id]?.enabled === true && canRun(id));
 }
+
+/** Shown in SSH mode next to a scheduled read-only task: the schedule fires from this Mac, not from the server. */
+export const SSH_READ_ONLY_SCHEDULE_WARNING =
+  "This schedule runs from this Mac. If another computer works in this server folder at the same time, a read-only task can undo its uncommitted changes.";
+
+/**
+ * The warning for a schedule that is armed on a read-only task in SSH mode, or null when none applies.
+ * NOTE: a read-only task reverts every uncommitted edit it finds in the folder, so the warning is about the
+ * other computers that share that folder, not about this Mac.
+ */
+export function sshReadOnlyScheduleWarning(mode: string | undefined, readOnly: boolean, scheduled: boolean): string | null {
+  return mode === "ssh" && readOnly && scheduled ? SSH_READ_ONLY_SCHEDULE_WARNING : null;
+}
