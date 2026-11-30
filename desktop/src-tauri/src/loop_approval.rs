@@ -931,6 +931,60 @@ mod tests {
         cleanup(&file);
     }
 
+    #[test]
+    fn fault_grant_refused_for_another_backend() {
+        let root = PathBuf::from("/proj");
+        let store = ApprovalStore::new();
+        let d = GrantData {
+            project: root.clone(),
+            work: root.clone(),
+            backend: Some(SSH_AA.into()),
+            stages: HashMap::new(),
+            faults: HashMap::from([("system/faults/f.md".to_string(), command_hash("printf ok"))]),
+        };
+        let (token, _) = store.insert_at(d, 1_000).unwrap();
+        assert!(store.authorize_fault_at(&token, &root, &root, "system/faults/f.md", "printf ok", Some(SSH_AA), 2_000).is_ok());
+        assert!(store.authorize_fault_at(&token, &root, &root, "system/faults/f.md", "printf ok", None, 2_000).is_err(), "not for this computer");
+        assert!(store.authorize_fault_at(&token, &root, &root, "system/faults/f.md", "printf ok", Some(SSH_BB), 2_000).is_err(), "not for another host key");
+    }
+
+    #[test]
+    fn status_shows_no_approval_for_another_backend() {
+        let root = project("status-backend", "printf ok", "");
+        let store = ApprovalStore::new();
+        approve_loop_with(&store, &root, "l1", Some(SSH_AA), 1_000, |_, _| true).unwrap().unwrap();
+        let local = status_with(&store, &root, "l1", None, 2_000).unwrap();
+        assert!(!local.approved && local.token.is_none(), "{local:?}");
+        assert_eq!(local.pending, 1);
+        let ssh = status_with(&store, &root, "l1", Some(SSH_AA), 2_000).unwrap();
+        assert!(ssh.approved && ssh.token.is_some(), "{ssh:?}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn ssh_grant_survives_a_restart_for_its_own_backend_only() {
+        let file = temp_file("ssh-restart");
+        let root = PathBuf::from("/proj");
+        let d = GrantData { backend: Some(SSH_AA.into()), ..data(&root, &root, "s1", "printf ok") };
+        let now = now_ms();
+        ApprovalStore::with_file(file.clone()).insert_at(d.clone(), now).unwrap();
+        let second = ApprovalStore::with_file(file.clone());
+        let (token, _) = second.find_at(&d, now + 1_000).expect("the SSH grant is remembered");
+        assert!(second.authorize_stage_at(&token, &root, &root, "l1", "s1", "printf ok", Some(SSH_AA), now + 1_000).is_ok());
+        assert!(second.find_at(&data(&root, &root, "s1", "printf ok"), now + 1_000).is_none(), "a local lookup does not find it");
+        cleanup(&file);
+    }
+
+    #[test]
+    fn ssh_approval_does_not_supersede_a_local_grant_for_the_same_folder() {
+        let root = PathBuf::from("/proj");
+        let store = ApprovalStore::new();
+        let (local_token, _) = store.insert_at(data(&root, &root, "s1", "printf old"), 1_000).unwrap();
+        let ssh = GrantData { backend: Some(SSH_AA.into()), ..data(&root, &root, "s1", "printf new") };
+        store.insert_at(ssh, 2_000).unwrap();
+        assert!(store.authorize_stage_at(&local_token, &root, &root, "l1", "s1", "printf old", None, 3_000).is_ok(), "the local grant survives an SSH approval");
+    }
+
     fn temp_file(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("llmide-approvals-file-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

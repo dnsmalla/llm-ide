@@ -105,9 +105,18 @@ fn update_index_in(dir: &Path, change: impl FnOnce(&mut BTreeMap<String, IndexEn
     }
 }
 
+/// The index form of one run. A local run keeps the version-1 bare-path form, so a local index file is byte-identical to
+/// the one written before backends existed and an older app can still read it.
+fn index_entry(project: &str, backend: Option<&str>) -> IndexEntry {
+    match backend {
+        None => IndexEntry::Legacy(project.to_string()),
+        Some(b) => IndexEntry::Full { project: project.to_string(), backend: Some(b.to_string()) },
+    }
+}
+
 fn remember_project(run_id: &str, project: &str, backend: Option<&str>) {
     if let Some(dir) = index_dir() {
-        let entry = IndexEntry::Full { project: project.to_string(), backend: backend.map(str::to_string) };
+        let entry = index_entry(project, backend);
         update_index_in(&dir, |m| { m.insert(run_id.to_string(), entry); });
     }
 }
@@ -154,6 +163,11 @@ fn resolve_via(run_id: &str, backend: Option<&str>, dir: Option<&Path>, active: 
             register(info.clone(), backend);
             return Ok(info);
         }
+    }
+    // The active project is this computer's folder: only a local caller may claim a run found there. An SSH caller
+    // resolving it would re-register a local worktree as an SSH run.
+    if backend.is_some() {
+        return Err(RUN_BACKEND_MISMATCH.into());
     }
     let project = active().ok_or_else(|| "open a project first".to_string())?;
     let info = resolve_in(&project, run_id)?;
@@ -494,6 +508,29 @@ mod tests {
         assert!(resolve_via("ibk1", Some(a), Some(&data), || None).is_err());
         remove_in(&info).unwrap();
         for d in [p, data] { let _ = std::fs::remove_dir_all(&d); }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ssh_caller_cannot_claim_a_local_run_found_in_the_active_project() {
+        let p = project_repo("fallback-backend");
+        let info = prepare_in(&p, &p, "fb1", None, "task").unwrap();
+        runs().remove("fb1"); // not in the registry, not in the index: only the active project can find it
+        let a = "ssh:u@h:22#aa";
+        let err = resolve_via("fb1", Some(a), None, || Some(p.clone())).unwrap_err();
+        assert_eq!(err, "This run belongs to another server or to this computer.");
+        assert!(registered("fb1").is_none(), "a refused SSH caller must not register the local worktree");
+        assert_eq!(resolve_via("fb1", None, None, || Some(p.clone())).unwrap(), info, "a local caller still finds it");
+        remove_in(&info).unwrap();
+        let _ = std::fs::remove_dir_all(&p);
+    }
+
+    #[test]
+    fn local_index_entry_is_the_bare_path() {
+        // A local run keeps the version-1 bare-path form, so an older app still reads the file.
+        assert_eq!(serde_json::to_string(&index_entry("/proj", None)).unwrap(), "\"/proj\"");
+        let ssh = serde_json::to_string(&index_entry("/proj", Some("ssh:u@h:22#aa"))).unwrap();
+        assert_eq!(ssh, r#"{"project":"/proj","backend":"ssh:u@h:22#aa"}"#);
     }
 
     #[cfg(unix)]
