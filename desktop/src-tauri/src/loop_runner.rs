@@ -24,7 +24,10 @@ pub(crate) use llmide_workspace_core::loops::spec::*;
 // The one stage runner and the one git runner also live in workspace-core: the host adds only its exit gate, its
 // cancel registry, its live-output sink and its environment, and passes them in through `StageHooks`.
 pub(crate) use llmide_workspace_core::loops::exec::{run_stage_with, OutputSink, ShellEnv, StageHooks, StageRun};
-pub(crate) use llmide_workspace_core::loops::exec_git::{git_command, guard_repo, run_git_guarded};
+pub(crate) use llmide_workspace_core::loops::exec_git::{git_command, guard_repo};
+#[cfg(test)]
+pub(crate) use llmide_workspace_core::loops::exec_git::run_git_guarded;
+pub(crate) use llmide_workspace_core::loops::changes::{changed_paths_in, revert_paths_in};
 
 /// Cancel requests keyed by run id; `""` is the legacy run that has no id. Stop on one run never stops another.
 static CANCEL: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
@@ -357,61 +360,6 @@ fn version_of(program: &str, args: &[&str]) -> Option<String> {
     if text.is_empty() { None } else { Some(text.chars().take(160).collect()) }
 }
 
-/// Reverts a bounded set of repo-relative paths in the resolved worktree. The page supplies paths only; the host
-/// rejects absolute/parent traversal and never accepts a command. Used by the protected-path and scope guard.
-/// Tracked paths are restored from the index (`git checkout --`). An untracked path is removed only when it is in
-/// `created` (the agent run's own `createdPaths`: absent before its Write), as the Mac's `revertUnlisted` does. Any
-/// other untracked path (a user's file, an ignored file the agent overwrote) or an untracked directory refuses the whole
-/// call before anything changes. Paths are literal pathspecs; a removal never follows a symlink out of `work`.
-pub fn revert_paths_in(work: &Path, paths: &[String], created: &[String]) -> Result<(), String> {
-    if paths.len() > 100 { return Err("too many paths to revert".into()); }
-    for p in paths {
-        let rel = std::path::Path::new(p);
-        if p.is_empty() || rel.is_absolute() || rel.components().any(|c| matches!(c, std::path::Component::ParentDir | std::path::Component::RootDir | std::path::Component::Prefix(_))) {
-            return Err(format!("unsafe path: {p}"));
-        }
-        // Git metadata (`.git/index`, a worktree's `.git` pointer) is never the agent's to delete or restore.
-        if llmide_workspace_core::fs::deny_git_rel(&p.replace('\\', "/")).is_err() {
-            return Err(format!("unsafe path: {p}"));
-        }
-    }
-    let mut ls = git_command();
-    ls.arg("--literal-pathspecs").args(["ls-files", "-z", "--"]).args(paths);
-    let listed = run_git_guarded(work, ls)?;
-    if listed.code != Some(0) { return Err("git ls-files failed; nothing was reverted".into()); }
-    let tracked: HashSet<String> = String::from_utf8_lossy(&listed.stdout).split('\0').map(|s| s.to_string()).collect();
-    let (tracked_paths, untracked): (Vec<&String>, Vec<&String>) = paths.iter().partition(|p| tracked.contains(p.as_str()));
-    let created: HashSet<&str> = created.iter().map(|s| s.as_str()).collect();
-    let canon_work = work.canonicalize().map_err(|e| format!("cannot resolve the worktree: {e}"))?;
-    for p in &untracked {
-        let full = work.join(p.as_str());
-        if full.is_dir() { return Err(format!("cannot revert untracked directory {p}; nothing was reverted")); }
-        if !created.contains(p.as_str()) {
-            return Err(format!("{p} is not tracked and the agent did not create it, so it may be your own file; nothing was reverted"));
-        }
-        let parent_ok = full.parent().and_then(|d| d.canonicalize().ok()).is_some_and(|d| d.starts_with(&canon_work));
-        if !parent_ok { return Err(format!("{p} is not inside the worktree; nothing was reverted")); }
-    }
-    if !tracked_paths.is_empty() {
-        let mut cmd = git_command();
-        cmd.arg("--literal-pathspecs").arg("checkout").arg("--");
-        for p in &tracked_paths { cmd.arg(p.as_str()); }
-        let out = run_git_guarded(work, cmd)?;
-        if out.code != Some(0) {
-            let err = String::from_utf8_lossy(&out.stderr);
-            return Err(format!("git checkout failed: {}", err.lines().next().unwrap_or("unknown error")));
-        }
-    }
-    for p in &untracked {
-        let full = work.join(p.as_str());
-        // symlink_metadata: a symlink the agent created is removed itself, never its target.
-        if std::fs::symlink_metadata(&full).is_ok_and(|m| m.is_file() || m.file_type().is_symlink()) {
-            std::fs::remove_file(&full).map_err(|e| format!("cannot remove {p}: {e}"))?;
-        }
-    }
-    Ok(())
-}
-
 /// True when `expected` (the project root the UI was given when the run started) names `active`. Separators are
 /// compared as one kind: the Auto Task scheduler sends its root with `\` turned into `/`, and a false mismatch would
 /// refuse every scheduled call on Windows (`\\?\C:\p` against `//?/C:/p`).
@@ -447,42 +395,6 @@ pub async fn loop_revert_paths(paths: Vec<String>, created: Option<Vec<String>>,
         .await.map_err(|e| format!("revert task failed: {e}"))?
 }
 
-/// Most paths the snapshot reads. Over this it errors rather than truncating: a cut-off list would make a dirty path
-/// look clean, and the revert would then discard its uncommitted edits.
-const MAX_CHANGED_PATHS: usize = 20_000;
-
-/// Paths `git status --porcelain -z` reports in `work`, raw (no C-quoting, so spaces, " -> " and non-ASCII names come
-/// back exactly as the agent run reports them). Both sides of a rename/copy are listed. Errors when git cannot answer
-/// or the list is too long, so a caller never reads "unknown" as "clean" (the revert snapshot depends on that).
-pub fn changed_paths_in(work: &Path) -> Result<Vec<String>, String> {
-    let mut st = git_command();
-    st.args(["status", "--porcelain", "-z", "--untracked-files=all"]);
-    let out = run_git_guarded(work, st)?;
-    if out.code != Some(0) { return Err("git status failed; the changed paths are unknown".into()); }
-    parse_porcelain_z(&String::from_utf8_lossy(&out.stdout))
-}
-
-/// Parses `git status --porcelain -z` output into sorted, unique paths. Split from `changed_paths_in` so a
-/// crafted listing can be tested without a repository.
-fn parse_porcelain_z(text: &str) -> Result<Vec<String>, String> {
-    let mut paths: Vec<String> = Vec::new();
-    let mut fields = text.split('\0');
-    while let Some(entry) = fields.next() {
-        if entry.len() < 4 { continue; }
-        // Byte-indexed `get` rather than slicing: a non-ASCII byte at 3 must not panic the host.
-        let (Some(status), Some(path)) = (entry.get(..3), entry.get(3..)) else { continue; };
-        if !path.is_empty() { paths.push(path.to_string()); }
-        let worktree_status = status.get(1..).unwrap_or("");
-        // `-z` puts a rename/copy source in the next field, with no status of its own.
-        if status.starts_with('R') || status.starts_with('C') || worktree_status.starts_with('R') || worktree_status.starts_with('C') {
-            if let Some(src) = fields.next() { if !src.is_empty() { paths.push(src.to_string()); } }
-        }
-        if paths.len() > MAX_CHANGED_PATHS { return Err(format!("more than {MAX_CHANGED_PATHS} changed paths; the list is incomplete")); }
-    }
-    paths.sort(); paths.dedup();
-    Ok(paths)
-}
-
 /// `loop_changed_paths` without Tauri: the legacy work root, or the run's worktree when `run_id` is given.
 pub(crate) fn changed_paths_for(run_id: Option<&str>, expected_root: Option<&str>) -> Result<Vec<String>, String> {
     let (project, work) = root_for(run_id)?;
@@ -507,7 +419,6 @@ pub async fn loop_changed_paths(run_id: Option<String>, expected_root: Option<St
     tauri::async_runtime::spawn_blocking(move || run_changes_for(run_id.as_deref(), expected_root.as_deref(), since_base.unwrap_or(false)))
         .await.map_err(|e| format!("changed paths task failed: {e}"))?
 }
-
 
 #[tauri::command]
 pub async fn loop_environment_check() -> Result<EnvironmentStatus, String> {
@@ -710,121 +621,6 @@ mod tests {
 
     // Unix only for now: these use file names Windows cannot create ('>', '*', '?') and the Loop revert belongs to the Windows
     // port (shell stages cannot start there yet; MASTER-PLAN S2 'Windows cargo test').
-    #[cfg(unix)]
-    #[test]
-    fn revert_restores_tracked_files_and_removes_only_files_the_agent_created() {
-        let dir = repo("revert");
-        std::fs::write(dir.join("a.txt"), "agent edit\n").unwrap();
-        std::fs::write(dir.join("new.txt"), "agent new\n").unwrap();
-        let both = ["a.txt".to_string(), "new.txt".to_string()];
-        assert!(revert_paths_in(&dir, &both, &[]).is_err());
-        assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "agent edit\n", "a refused call changes nothing");
-        assert!(dir.join("new.txt").exists());
-        revert_paths_in(&dir, &both, &["new.txt".to_string()]).unwrap();
-        assert!(!dir.join("new.txt").exists(), "a file the agent created is removed");
-        assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "committed\n");
-        assert_eq!(std::fs::read_to_string(dir.join("b.txt")).unwrap(), "committed\n");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn revert_refuses_unsafe_paths_and_untracked_directories_without_changing_anything() {
-        let dir = repo("refuse");
-        std::fs::write(dir.join("a.txt"), "agent edit\n").unwrap();
-        std::fs::create_dir_all(dir.join("newdir")).unwrap();
-        std::fs::write(dir.join("newdir/x.txt"), "x\n").unwrap();
-        assert!(revert_paths_in(&dir, &["../etc/passwd".to_string()], &[]).is_err());
-        assert!(revert_paths_in(&dir, &["/abs".to_string()], &[]).is_err());
-        assert!(revert_paths_in(&dir, &["a.txt".to_string(), "newdir".to_string()], &[]).is_err());
-        assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "agent edit\n");
-        assert!(dir.join("newdir/x.txt").exists());
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn revert_never_removes_an_untracked_or_ignored_file_the_agent_did_not_create() {
-        let dir = repo("keep-untracked");
-        std::fs::write(dir.join(".gitignore"), ".env\n").unwrap();
-        std::fs::write(dir.join("user notes.txt"), "mine\n").unwrap();
-        std::fs::write(dir.join(".env"), "SECRET=1\n").unwrap();
-        std::fs::write(dir.join("a.txt"), "agent edit\n").unwrap();
-        // The agent overwrote these, but they existed before (not in createdPaths): refused, nothing changed.
-        assert!(revert_paths_in(&dir, &["a.txt".to_string(), "user notes.txt".to_string()], &[]).is_err());
-        assert!(revert_paths_in(&dir, &[".env".to_string()], &[]).is_err());
-        assert_eq!(std::fs::read_to_string(dir.join("user notes.txt")).unwrap(), "mine\n");
-        assert_eq!(std::fs::read_to_string(dir.join(".env")).unwrap(), "SECRET=1\n");
-        assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "agent edit\n");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    // Unix only for now: these use file names Windows cannot create ('>', '*', '?') and the Loop revert belongs to the Windows
-    // port (shell stages cannot start there yet; MASTER-PLAN S2 'Windows cargo test').
-    #[cfg(unix)]
-    #[test]
-    fn revert_handles_names_with_spaces_and_glob_characters_literally() {
-        let dir = repo("spaces");
-        std::fs::write(dir.join("my file.txt"), "committed\n").unwrap();
-        std::fs::write(dir.join("x[1].txt"), "committed\n").unwrap();
-        std::fs::write(dir.join("x1.txt"), "committed\n").unwrap();
-        git(&dir, &["add", "."]);
-        git(&dir, &["commit", "-q", "-m", "more"]);
-        std::fs::write(dir.join("my file.txt"), "agent\n").unwrap();
-        std::fs::write(dir.join("x1.txt"), "user edit\n").unwrap();
-        revert_paths_in(&dir, &["my file.txt".to_string(), "x[1].txt".to_string()], &[]).unwrap();
-        assert_eq!(std::fs::read_to_string(dir.join("my file.txt")).unwrap(), "committed\n");
-        // "x[1].txt" is a literal name, never a pattern that also matches x1.txt.
-        assert_eq!(std::fs::read_to_string(dir.join("x1.txt")).unwrap(), "user edit\n");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn revert_never_removes_through_a_symlinked_directory() {
-        let dir = repo("symlink");
-        let outside = std::env::temp_dir().join(format!("llmide-loop-outside-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&outside);
-        std::fs::create_dir_all(&outside).unwrap();
-        std::fs::write(outside.join("victim.txt"), "keep\n").unwrap();
-        std::os::unix::fs::symlink(&outside, dir.join("link")).unwrap();
-        assert!(revert_paths_in(&dir, &["link/victim.txt".to_string()], &["link/victim.txt".to_string()]).is_err(), "created or not, never through a symlinked folder");
-        assert!(outside.join("victim.txt").exists());
-        let _ = std::fs::remove_dir_all(&dir);
-        let _ = std::fs::remove_dir_all(&outside);
-    }
-
-    // Unix only for now: these use file names Windows cannot create ('>', '*', '?') and the Loop revert belongs to the Windows
-    // port (shell stages cannot start there yet; MASTER-PLAN S2 'Windows cargo test').
-    #[cfg(unix)]
-    #[test]
-    fn changed_paths_reads_raw_names_for_spaces_arrows_unicode_and_renames() {
-        let dir = repo("names");
-        for n in ["my file.txt", "a -> b.txt", "日本.txt", "old.txt"] { std::fs::write(dir.join(n), "c\n").unwrap(); }
-        git(&dir, &["add", "."]);
-        git(&dir, &["commit", "-q", "-m", "names"]);
-        for n in ["my file.txt", "a -> b.txt", "日本.txt"] { std::fs::write(dir.join(n), "user edit\n").unwrap(); }
-        git(&dir, &["mv", "old.txt", "new.txt"]);
-        let got = changed_paths_in(&dir).unwrap();
-        for want in ["my file.txt", "a -> b.txt", "日本.txt", "new.txt", "old.txt"] {
-            assert!(got.iter().any(|p| p == want), "{want} missing from {got:?}");
-        }
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    /// A repo whose config makes git run a program is refused before git starts: the marker must not appear.
-    #[cfg(unix)]
-    #[test]
-    fn loop_git_refuses_a_repo_config_that_runs_a_program() {
-        let dir = repo("fsmonitor");
-        let marker = dir.join("ran.marker");
-        let hook = dir.join("hook.sh");
-        std::fs::write(&hook, format!("#!/bin/sh\ntouch '{}'\n", marker.display())).unwrap();
-        git(&dir, &["config", "core.fsmonitor", hook.to_str().unwrap()]);
-        let e = changed_paths_in(&dir).unwrap_err();
-        assert!(e.contains("Loop will not run git"), "{e}");
-        assert!(revert_paths_in(&dir, &["a.txt".to_string()], &[]).unwrap_err().contains("Loop will not run git"));
-        assert!(!marker.exists(), "the fsmonitor program ran");
-        let _ = std::fs::remove_dir_all(&dir);
-    }
 
     /// Git output is hashed (a patch id), so bytes that are not UTF-8 must come back unchanged.
     #[cfg(unix)]
@@ -853,41 +649,6 @@ mod tests {
         git(&dir, &["config", "filter.lfs.clean", "touch x"]);
         assert!(guard_repo(&dir).unwrap_err().contains("Loop will not run git"));
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn revert_refuses_git_metadata_paths() {
-        let dir = repo("gitmeta");
-        std::fs::create_dir_all(dir.join("sub/.git")).unwrap();
-        std::fs::write(dir.join("sub/.git/config"), "x").unwrap();
-        for p in [".git/index", ".git", "sub/.git/config", ".GIT/index"] {
-            let e = revert_paths_in(&dir, &[p.to_string()], &[p.to_string()]).unwrap_err();
-            assert_eq!(e, format!("unsafe path: {p}"));
-        }
-        assert!(dir.join(".git/index").exists() && dir.join("sub/.git/config").exists());
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn changed_paths_lists_dirty_files_and_errors_outside_a_repo() {
-        let dir = repo("changed");
-        std::fs::write(dir.join("a.txt"), "edit\n").unwrap();
-        std::fs::write(dir.join("new.txt"), "new\n").unwrap();
-        assert_eq!(changed_paths_in(&dir).unwrap(), vec!["a.txt".to_string(), "new.txt".to_string()]);
-        let _ = std::fs::remove_dir_all(&dir);
-        let plain = std::env::temp_dir().join(format!("llmide-loop-plain-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&plain);
-        std::fs::create_dir_all(&plain).unwrap();
-        assert!(changed_paths_in(&plain).is_err(), "a non-repo must not read as clean");
-        let _ = std::fs::remove_dir_all(&plain);
-    }
-
-    #[test]
-    fn porcelain_parse_skips_an_entry_whose_status_ends_inside_a_character() {
-        // "ab日x" puts byte 3 inside the three-byte "日": the old split_at(3) panicked there.
-        let listing = " M a.txt\0ab日x\0?? 日本.txt\0R  new.txt\0old.txt\0";
-        let want: Vec<String> = ["a.txt", "new.txt", "old.txt", "日本.txt"].iter().map(|s| s.to_string()).collect();
-        assert_eq!(parse_porcelain_z(listing).unwrap(), want);
     }
 
     #[cfg(windows)]
