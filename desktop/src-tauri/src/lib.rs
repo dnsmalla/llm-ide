@@ -479,6 +479,7 @@ macro_rules! product_handlers {
                 notes_fs::notes_root_get,
                 notes_fs::notes_root_choose,
                 notes_fs::notes_root_clear,
+                notes_fs::notes_root_set_server,
                 notes_fs::notes_list,
                 notes_fs::notes_read,
                 notes_fs::notes_heads,
