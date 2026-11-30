@@ -137,7 +137,6 @@ export function shipCopy(result: ShipResult): string {
   }
 }
 
-/** The saved repository whose clone folder is the run's repo: its provider and owner/name slug. */
 /**
  * The repository a run worked in. A run's `repo` is an absolute path on whichever machine ran it, so it matches the
  * Mac clone or any clone made on an SSH server.
