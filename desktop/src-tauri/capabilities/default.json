@@ -147,6 +147,7 @@
     "allow-notes-root-get",
     "allow-notes-root-choose",
     "allow-notes-root-clear",
+    "allow-notes-root-set-server",
     "allow-notes-list",
     "allow-notes-read",
     "allow-notes-heads",

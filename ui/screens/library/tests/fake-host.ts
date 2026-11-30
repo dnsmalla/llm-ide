@@ -33,6 +33,13 @@ export class FakeHost implements NotesHost {
   async rootClear(): Promise<void> {
     this.root = null;
   }
+  /** The error the host gives for a refused server folder; null accepts it. */
+  serverRefuse: NotesError | null = null;
+  async rootSetServer(path: string): Promise<NotesRoot> {
+    if (this.serverRefuse) throw this.serverRefuse;
+    this.root = { name: path.split("/").pop() || "notes", root: path };
+    return this.root;
+  }
   async list(cursor: string | null, limit: number): Promise<ListPage> {
     this.calls.list += 1;
     if (this.failList) throw this.failList;

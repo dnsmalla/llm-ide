@@ -155,6 +155,20 @@ fn display_name(root: &Path) -> String {
     n.chars().filter(|c| !c.is_control()).take(NAME_MAX_CHARS).collect()
 }
 
+/// Checks a folder the user chose on this server as the notes folder, and returns its canonical path. Run on every
+/// notes call that names the folder, so a folder replaced or re-pointed after it was chosen is checked again then.
+///
+/// The rule is this computer's own (`paths::validate_root`): a link is followed and its real target is checked for
+/// existence, folder kind and breadth, so the server and this computer accept and refuse the same folders.
+///
+/// Errors: `invalid_path` for a relative path; `invalid_root` for a missing, non-folder or too-broad folder.
+pub fn check_chosen_root(chosen: &Path) -> Result<PathBuf, String> {
+    if !chosen.is_absolute() {
+        return Err(err("invalid_path", "the notes folder must be a full path"));
+    }
+    crate::paths::validate_root(chosen, &crate::paths::home_or_empty()).map_err(|e| err("invalid_root", e))
+}
+
 /// The active project's `llm-doc` (the Mac's ProjectLayout.notesDir), refused when it resolves outside the
 /// project (a symlinked `llm-doc`). Settings -> Paths owns that layout.
 pub fn project_notes_dir(project: &Path) -> Result<PathBuf, String> {
@@ -168,4 +182,65 @@ pub fn project_notes_dir(project: &Path) -> Result<PathBuf, String> {
         return Err(err("outside_root", "the project's llm-doc folder is outside the project"));
     }
     Ok(real)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("llmide-notes-access-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::canonicalize(&d).unwrap()
+    }
+
+    #[test]
+    fn a_good_folder_is_checked_to_its_canonical_path() {
+        let base = scratch("good");
+        let notes = base.join("reports");
+        std::fs::create_dir_all(&notes).unwrap();
+        assert_eq!(check_chosen_root(&notes).unwrap(), notes);
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn a_file_missing_or_relative_path_is_refused() {
+        let base = scratch("refused");
+        let file = base.join("a.txt");
+        std::fs::write(&file, "x").unwrap();
+        assert!(check_chosen_root(&file).unwrap_err().starts_with("invalid_root:"));
+        assert!(check_chosen_root(&base.join("gone")).unwrap_err().starts_with("invalid_root:"));
+        assert!(check_chosen_root(Path::new("reports")).unwrap_err().starts_with("invalid_path:"));
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn a_too_broad_folder_is_refused() {
+        assert!(check_chosen_root(Path::new("/")).unwrap_err().starts_with("invalid_root:"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_an_allowed_folder_is_accepted_as_its_target() {
+        // Why: this computer follows a link to its target and uses the target's real path; the server must match it.
+        let base = scratch("link");
+        let target = base.join("data-notes");
+        std::fs::create_dir_all(&target).unwrap();
+        let link = base.join("notes");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        assert_eq!(check_chosen_root(&link).unwrap(), target, "the canonical target is what the notes use");
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_a_too_broad_target_is_refused() {
+        // Why: the breadth rule applies to the real folder behind a link, as it does on this computer.
+        let base = scratch("link-broad");
+        let link = base.join("root-link");
+        std::os::unix::fs::symlink("/", &link).unwrap();
+        assert!(check_chosen_root(&link).unwrap_err().starts_with("invalid_root:"));
+        std::fs::remove_dir_all(&base).unwrap();
+    }
 }

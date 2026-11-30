@@ -3,7 +3,7 @@
 //! an `internal` error so one bad request cannot stop the helper.
 
 use std::cell::RefCell;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Arc;
 
@@ -133,6 +133,8 @@ fn run_command(session: &mut Session, req: &Request) -> R<Value> {
         }),
         // Doc Gen's output folder is an absolute server path the user picked, so these need no open folder.
         "docgen_dir_check" => commands::to_value(&docgen::check_dir(Path::new(&arg::<String>(args, "path")?))?),
+        // The Library's folder on this server, chosen in the folder picker. Like Doc Gen's, it needs no open folder.
+        "notes_root_check" => notes_table::check_root(args),
         "docgen_write" => docgen_write(args),
         "fs_open_pdf" => err("unsupported", "opening a PDF in this computer's viewer is not available for a server folder"),
         "reveal_in_os" => err("unsupported", "showing a file in this computer's file manager is not available for a server folder"),
@@ -145,16 +147,25 @@ fn run_command(session: &mut Session, req: &Request) -> R<Value> {
         // Why: the Library's notes are files in the open folder's `llm-doc`, read and written by the same core code
         // the desktop runs for a local project, so the server's notes obey the same root, hash and trash rules.
         _ if notes_table::is_notes_command(cmd) => {
-            let root = session.root()?;
+            let project = notes_project(session)?;
             // Why: a note write runs here on the worker, while a Doc Gen revision can run on its own thread in the same
             // llm-doc folder. Both take the mutation guard, so one cannot rename between the other's steps. The delete
             // takes it here too, because the session's trasher cannot move to a thread.
             let _serial = loop_jobs::is_mutating(cmd).then(|| session.jobs.mutation_guard());
-            notes_table::run(&root, cmd, args, session.trasher())
+            notes_table::run(project.as_deref(), cmd, args, session.trasher())
         }
         _ if is_fs_command(cmd) || is_git_command(cmd) => table_command(session, req),
         _ => err("unsupported", format!("the helper does not run `{cmd}`")),
     }
+}
+
+/// The open folder a notes command works in. The open folder comes first, as on the desktop, so a folder chosen on
+/// this server applies only when none is open (`None`, and the call then names that folder in its `root` argument).
+fn notes_project(session: &Session) -> R<Option<PathBuf>> {
+    if session.has_open_folder() {
+        return session.root().map(Some);
+    }
+    Ok(None)
 }
 
 /// Writes one Doc Gen document into a server folder. Relative folders are refused before the core sees them.
@@ -183,12 +194,16 @@ pub fn runs_in_background(req: &Request) -> bool {
 const BACKGROUND_NOTES: [&str; 3] = ["notes_list", "notes_read", "notes_heads"];
 
 /// The body of a background command. Only the Loop table and `BACKGROUND_NOTES` reach here, and none of the notes
-/// reads trashes anything, so the OS trasher is never used for a note here.
-fn run_background_command(root: &std::path::Path, req: &Request) -> R<Value> {
+/// reads trashes anything, so the OS trasher is never used for a note here. `project` is `None` for a notes read of a
+/// chosen folder, which needs no open folder.
+fn run_background_command(project: Option<&Path>, req: &Request) -> R<Value> {
     if notes_table::is_notes_command(&req.cmd) {
-        return notes_table::run(root, &req.cmd, &req.args, &OsTrash);
+        return notes_table::run(project, &req.cmd, &req.args, &OsTrash);
     }
-    table::run(root, &req.cmd, &req.args)
+    match project {
+        Some(root) => table::run(root, &req.cmd, &req.args),
+        None => err("no_project", "no project is open"),
+    }
 }
 
 /// Runs a background command on its own thread and sends its answer with the request's id. The host matches answers by
@@ -196,7 +211,8 @@ fn run_background_command(root: &std::path::Path, req: &Request) -> R<Value> {
 /// here on the worker; a Doc Gen write names its own server folder and needs none.
 pub fn run_in_background(session: &Session, req: Request) {
     let id = req.id;
-    let root = if table::is_loop_command(&req.cmd) || BACKGROUND_NOTES.contains(&req.cmd.as_str()) {
+    let needs_open_folder = table::is_loop_command(&req.cmd) || (BACKGROUND_NOTES.contains(&req.cmd.as_str()) && session.has_open_folder());
+    let root = if needs_open_folder {
         match session.root() {
             Ok(root) => Some(root),
             Err(e) => {
@@ -216,8 +232,9 @@ pub fn run_in_background(session: &Session, req: Request) {
         let _in_flight = in_flight;
         let serial = loop_jobs::is_mutating(&req.cmd).then(|| jobs.mutation_guard());
         let outcome = catch_unwind(AssertUnwindSafe(|| match &root {
-            Some(root) => run_background_command(root, &req),
+            Some(root) => run_background_command(Some(root.as_path()), &req),
             None if req.cmd == "docgen_write" => docgen_write(&req.args),
+            None if notes_table::is_notes_command(&req.cmd) => run_background_command(None, &req),
             None => err("unsupported", format!("the helper does not run `{}` in the background", req.cmd)),
         }));
         drop(serial);
@@ -279,7 +296,7 @@ fn confirmed<T>(req: &Request, run: impl FnOnce(&dyn Fn(&str) -> bool) -> R<T>) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
     use std::sync::{Arc, Mutex};
 
     use crate::protocol::{parse_request, Capture, Out, PROTOCOL};
@@ -1383,4 +1400,5 @@ mod tests {
 
     include!("dispatch_loop_tests.rs");
     include!("dispatch_docgen_tests.rs");
+    include!("dispatch_notes_tests.rs");
 }

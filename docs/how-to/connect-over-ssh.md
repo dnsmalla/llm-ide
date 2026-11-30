@@ -389,11 +389,11 @@ written to a folder on the server, not to this computer.
 
 - **Log in to Claude on the server.** Generation runs `claude` as your server user. Run `claude login` on the server
   once; without it, generation cannot finish on the server.
-- **Choose the output folder on the server.** In the Output folder section, choose **Choose server folder…** and type
-  its full path (for example `/home/me/reports`). It can be any folder the server user can write, as the local
-  picker allows any folder on this computer. The server checks the path and keeps it for this server only, so a
-  folder chosen for one server never receives documents from another. A folder chosen on this computer is not used
-  in SSH mode.
+- **Choose the output folder on the server.** In the Output folder section, choose **Choose server folder…**. The
+  same folder picker as **Open a folder on this server** opens, in choose mode: browse the server's folders, use
+  **New folder** if needed, and press **Choose this folder**. The server checks the folder (it must exist, be a folder
+  and not be too broad) and keeps it for this server only, so a folder chosen for one server never receives documents
+  from another. A folder chosen on this computer is not used in SSH mode.
 - **Reveal copies the server path.** This computer's file manager cannot show a server file, so Reveal copies the path.
 - **Mermaid diagrams render on this computer.** The diagram renderer is kept in this Mac's data folder and drawn by
   this Mac's window, so the server does not need it.
@@ -514,9 +514,11 @@ work until `claude login` succeeds on the server.
 - **Non-empty folders are set up only on request.** Opening an empty server folder sets it up as a project. A folder
   that already has files is not written on open. It becomes a project only when you press Rebuild missing folders.
   A clone into it adds only `code/<name>`.
-- **Library notes are the server project's `llm-doc`.** SSH mode reads and writes Library notes in the `llm-doc`
-  folder of the open server project, not in a notes folder on this computer. **Choose folder…** is not available
-  over SSH. If the open server folder has no project or no `llm-doc` folder, the Library card says so.
+- **Library notes come from a folder on the server.** With a server project open, SSH mode reads and writes Library
+  notes in the project's `llm-doc` folder, as on this computer. With no project open, the Library uses the folder you
+  choose: **Choose folder…** in the Library opens the server folder picker, and the server checks the folder and keeps
+  it for this server only. **Change notes folder** and **Clear folder** appear only with no project open; **Clear
+  folder** forgets the chosen folder. The folder on this computer is never used in SSH mode.
 - **Reveal copies the server path.** Reveal buttons show **Copy server path** instead, because this computer cannot
   open a server folder.
 - **Auto Tasks run on the server.** Their agent and Loop-based tasks run in the server core. The schedule itself

@@ -5,13 +5,13 @@
 //! keep the `code: detail` text the Library shows, carried as a code and a message on the wire, so the host can
 //! rebuild the same text (see [`wire_text`]).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::de::DeserializeOwned;
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{json, Value};
 
-use super::access::{canonical_root, project_notes_dir, root_info};
+use super::access::{canonical_root, check_chosen_root, project_notes_dir, root_info};
 use super::read::{list_page, read_chunk, read_heads, MAX_PAGE, READ_DEFAULT_BYTES};
 use super::write::{create_note, delete_many, open_note, rename_note, save_note, CreateReq, SaveReq, Trasher};
 use crate::commands::arg;
@@ -63,55 +63,56 @@ pub fn is_notes_command(cmd: &str) -> bool {
     NOTE_COMMANDS.contains(&cmd)
 }
 
-/// Runs one notes command against the open project `project`. `trasher` moves a deleted note to the OS trash.
-pub fn run(project: &Path, cmd: &str, args: &Value, trasher: &dyn Trasher) -> R<Value> {
+/// Runs one notes command. `project` is the open folder, or `None` when none is open; `trasher` moves a deleted note to
+/// the OS trash. A `root` argument names a folder the user chose on this server, and then the open folder is not needed.
+pub fn run(project: Option<&Path>, cmd: &str, args: &Value, trasher: &dyn Trasher) -> R<Value> {
     match cmd {
         "notes_root_get" => {
-            let root = project_root(project)?;
-            to_value(root_info(&root, true))
+            let found = notes_root(project, args)?;
+            to_value(root_info(&found.root, found.from_project))
         }
         "notes_list" => {
-            let root = project_root(project)?;
+            let root = notes_root(project, args)?.root;
             let cursor: Option<String> = opt(args, "cursor")?;
             let limit: Option<usize> = opt(args, "limit")?;
             to_value(from_text(list_page(&root, cursor.as_deref(), limit.unwrap_or(MAX_PAGE)))?)
         }
         "notes_read" => {
-            let root = project_root(project)?;
+            let root = notes_root(project, args)?.root;
             let rel: String = arg(args, "rel")?;
             let offset: Option<u64> = opt(args, "offset")?;
             let max_bytes: Option<usize> = opt(args, "max_bytes")?;
             to_value(from_text(read_chunk(&root, &rel, offset.unwrap_or(0), max_bytes.unwrap_or(READ_DEFAULT_BYTES)))?)
         }
         "notes_heads" => {
-            let root = project_root(project)?;
+            let root = notes_root(project, args)?.root;
             let rels: Vec<String> = arg(args, "rels")?;
             let max_bytes: Option<usize> = opt(args, "max_bytes")?;
             to_value(from_text(read_heads(&root, &rels, max_bytes.unwrap_or(2048)))?)
         }
         "note_open" => {
-            let root = project_root(project)?;
+            let root = notes_root(project, args)?.root;
             let rel: String = arg(args, "rel")?;
             to_value(from_text(open_note(&root, &rel))?)
         }
         "note_save" => {
-            let root = project_root(project)?;
+            let root = notes_root(project, args)?.root;
             let req: SaveReq = arg(args, "req")?;
             to_value(from_text(save_note(&root, &req))?)
         }
         "note_create" => {
-            let root = project_root(project)?;
+            let root = notes_root(project, args)?.root;
             let req: CreateReq = arg(args, "req")?;
             to_value(from_text(create_note(&root, &req))?)
         }
         "note_rename" => {
-            let root = project_root(project)?;
+            let root = notes_root(project, args)?.root;
             let from: String = arg(args, "from")?;
             let to: String = arg(args, "to")?;
             to_value(from_text(rename_note(&root, &from, &to))?)
         }
         "notes_delete_many" => {
-            let root = project_root(project)?;
+            let root = notes_root(project, args)?.root;
             let rels: Vec<String> = arg(args, "rels")?;
             to_value(from_text(delete_many(&root, &rels, trasher))?)
         }
@@ -119,10 +120,32 @@ pub fn run(project: &Path, cmd: &str, args: &Value, trasher: &dyn Trasher) -> R<
     }
 }
 
-/// The notes root for the open project: its `llm-doc`, canonical and inside the project.
-fn project_root(project: &Path) -> R<std::path::PathBuf> {
-    let notes = from_text(project_notes_dir(project))?;
-    from_text(canonical_root(&notes))
+/// Where the notes are, in the same order as the desktop's own root. An open project's `llm-doc` comes first and never
+/// falls back to a chosen folder. Only with no project open does the folder chosen on this server (`root`, re-checked
+/// on every call) apply. Refused as `no_project` when neither is given.
+fn notes_root(project: Option<&Path>, args: &Value) -> R<NotesRoot> {
+    if let Some(project) = project {
+        let notes = from_text(project_notes_dir(project))?;
+        return Ok(NotesRoot { root: from_text(canonical_root(&notes))?, from_project: true });
+    }
+    if let Some(chosen) = opt::<String>(args, "root")? {
+        return Ok(NotesRoot { root: from_text(check_chosen_root(Path::new(&chosen)))?, from_project: false });
+    }
+    Err(FsError { code: "no_project", message: "no project is open".into() })
+}
+
+/// The notes folder a command works in, and whether it is the open project's `llm-doc`.
+struct NotesRoot {
+    root: PathBuf,
+    from_project: bool,
+}
+
+/// `notes_root_check {path}`: checks a folder the user picked on this server and answers its canonical path. Needs no
+/// open folder, because the user is choosing the folder the notes will live in.
+pub fn check_root(args: &Value) -> R<Value> {
+    let path: String = arg(args, "path")?;
+    let root = from_text(check_chosen_root(Path::new(&path)))?;
+    Ok(json!({ "root": root.to_string_lossy() }))
 }
 
 /// The text a note error has always shown (`code: detail`), rebuilt from a wire error. A code outside
@@ -197,7 +220,7 @@ mod tests {
     #[test]
     fn other_commands_are_unsupported_here() {
         let trash = crate::trash::tests::FakeTrash::refusing();
-        let e = run(Path::new("/"), "fs_list_dir", &Value::Null, &trash).unwrap_err();
+        let e = run(Some(Path::new("/")), "fs_list_dir", &Value::Null, &trash).unwrap_err();
         assert_eq!(e.code, "unsupported");
     }
 
@@ -207,8 +230,76 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let trash = crate::trash::tests::FakeTrash::refusing();
-        let e = run(&dir, "notes_list", &Value::Null, &trash).unwrap_err();
+        let e = run(Some(&dir), "notes_list", &Value::Null, &trash).unwrap_err();
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(e.code, "no_root");
+    }
+
+    /// A folder under the real temp dir (never "too broad") holding `reports`, canonical so it compares directly.
+    fn chosen_folder(name: &str) -> std::path::PathBuf {
+        let base = std::env::temp_dir().join(format!("llmide-notes-chosen-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("reports")).unwrap();
+        std::fs::canonicalize(&base).unwrap()
+    }
+
+    #[test]
+    fn check_command_answers_the_canonical_folder() {
+        let base = chosen_folder("check");
+        let reply = check_root(&json!({"path": base.join("reports").to_string_lossy()})).unwrap();
+        assert_eq!(reply["root"], base.join("reports").to_string_lossy().as_ref());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_chosen_root_serves_notes_without_an_open_project() {
+        let base = chosen_folder("serve");
+        let notes = base.join("reports");
+        std::fs::write(notes.join("a.md"), "hi").unwrap();
+        let trash = crate::trash::tests::FakeTrash::refusing();
+        let args = json!({"root": notes.to_string_lossy()});
+        assert!(run(None, "notes_list", &args, &trash).unwrap().to_string().contains("a.md"));
+        let info = run(None, "notes_root_get", &args, &trash).unwrap();
+        assert_eq!(info["root"], notes.to_string_lossy().as_ref());
+        assert_eq!(info["project"], false, "a chosen folder is not the project's llm-doc");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_chosen_root_is_checked_again_on_every_call() {
+        let base = chosen_folder("recheck");
+        let notes = base.join("reports");
+        let trash = crate::trash::tests::FakeTrash::refusing();
+        let args = json!({"root": notes.to_string_lossy()});
+        assert!(run(None, "notes_list", &args, &trash).is_ok());
+        std::fs::remove_dir_all(&notes).unwrap();
+        assert_eq!(run(None, "notes_list", &args, &trash).unwrap_err().code, "invalid_root", "a root deleted after it was chosen");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn an_open_projects_llm_doc_wins_over_a_chosen_root() {
+        // Why: the desktop's own order (local current_root): an open project's llm-doc comes first and never falls back.
+        let base = chosen_folder("order");
+        let project = base.join("project");
+        std::fs::create_dir_all(project.join("llm-doc")).unwrap();
+        let chosen = base.join("reports");
+        std::fs::write(chosen.join("chosen.md"), "x").unwrap();
+        let trash = crate::trash::tests::FakeTrash::refusing();
+        let args = json!({"root": chosen.to_string_lossy()});
+        let info = run(Some(&project), "notes_root_get", &args, &trash).unwrap();
+        assert_eq!(info["root"], std::fs::canonicalize(project.join("llm-doc")).unwrap().to_string_lossy().as_ref());
+        assert_eq!(info["project"], true);
+        assert!(!run(Some(&project), "notes_list", &args, &trash).unwrap().to_string().contains("chosen.md"));
+        std::fs::remove_dir_all(&project).unwrap();
+        // No llm-doc in the open project: refused, and the chosen folder is NOT used as a fallback.
+        assert_eq!(run(Some(&project), "notes_list", &args, &trash).unwrap_err().code, "no_root");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn no_open_project_and_no_chosen_root_is_no_project() {
+        let trash = crate::trash::tests::FakeTrash::refusing();
+        assert_eq!(run(None, "notes_list", &Value::Null, &trash).unwrap_err().code, "no_project");
     }
 }

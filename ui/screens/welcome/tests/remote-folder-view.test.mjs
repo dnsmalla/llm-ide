@@ -13,6 +13,8 @@ const plain = (html) => html.replace(/<!-- -->/g, "").replaceAll("&#x27;", "'").
 const HOME = "/home/dev";
 
 const state = (over = {}) => ({
+  purpose: "open",
+  title: "Open a folder on this server",
   home: HOME,
   path: `${HOME}/projects`,
   entries: [
@@ -132,4 +134,27 @@ test("the view shows a listing error inline, and Cancel closes the dialog", () =
   const tree = view.FolderPickerView({ state: state(), ...handlers(log) });
   findNode(tree, (n) => n.props.children === "Cancel" && n.props.onClick).props.onClick();
   assert.deepEqual(log, [["onClose"]]);
+});
+
+test("choose mode: shows its title and Choose this folder; Open, Open this folder and New project are not drawn", () => {
+  const choose = state({ purpose: "choose", title: "Choose the notes folder" });
+  const log = [];
+  const tree = view.FolderPickerView({ state: choose, ...handlers(log), onChooseCurrent: () => log.push(["onChooseCurrent"]) });
+  const html = render(choose);
+  assert.match(html, /Choose the notes folder/);
+  assert.match(html, />Choose this folder</);
+  assert.doesNotMatch(html, />Open this folder</);
+  assert.doesNotMatch(html, />Open</);
+  assert.doesNotMatch(html, /New project/);
+  findNode(tree, (n) => n.props.children === "Choose this folder" && n.props.onClick).props.onClick();
+  assert.deepEqual(log, [["onChooseCurrent"]]);
+});
+
+test("choose mode: Choose this folder is off at the home folder only while nothing is listed or busy", () => {
+  const none = view.FolderPickerView({ state: state({ purpose: "choose", title: "t", path: null }), ...handlers([]) });
+  assert.equal(findNode(none, (n) => n.props.children === "Choose this folder").props.disabled, true);
+  const busy = view.FolderPickerView({ state: state({ purpose: "choose", title: "t", busy: true }), ...handlers([]) });
+  assert.equal(findNode(busy, (n) => n.props.children === "Choose this folder").props.disabled, true);
+  const ok = view.FolderPickerView({ state: state({ purpose: "choose", title: "t" }), ...handlers([]) });
+  assert.equal(findNode(ok, (n) => n.props.children === "Choose this folder").props.disabled, false);
 });

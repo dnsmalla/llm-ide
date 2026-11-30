@@ -70,12 +70,21 @@ test("extension reveal: a location inside the project reveals outside ssh mode; 
 });
 
 // SSH server mode: "Choose folder…" and "Export" act on this computer, so the Library does not offer them.
-import { libraryChooseFor, exportFileFor } from "../local-actions.ts";
+import { exportFileFor, chooseServerNotesFolder } from "../local-actions.ts";
+import { currentServerFolderChooser } from "../../remote-folder/chooser.ts";
 
-test("Library folder choice: offered outside ssh mode; ssh mode offers none", () => {
-  const choose = () => undefined;
-  assert.equal(libraryChooseFor(false, choose), choose);
-  assert.equal(libraryChooseFor(true, choose), null);
+test("Library folder choice over ssh: the picker answers a server folder, which is stored; a cancel stores nothing", async () => {
+  const stored = [];
+  const store = { setServerRoot: async (path) => { stored.push(path); } };
+  const chosen = chooseServerNotesFolder(store);
+  assert.match(currentServerFolderChooser().title, /notes folder/);
+  currentServerFolderChooser().resolve("/srv/notes");
+  await chosen;
+  assert.deepEqual(stored, ["/srv/notes"]);
+  const cancelled = chooseServerNotesFolder(store);
+  currentServerFolderChooser().resolve(null);
+  await cancelled;
+  assert.deepEqual(stored, ["/srv/notes"]);
 });
 
 test("Library export: offered outside ssh mode; ssh mode offers none", () => {
@@ -94,7 +103,8 @@ test("no-folder card: the Choose folder button is drawn only when a choice is of
 test("no-folder card in ssh mode points at the server project, not this computer", () => {
   // Why: in ssh mode the notes are the open server project's llm-doc; naming this computer would send the user to a folder the app never reads.
   const ssh = html(h(L.NoFolder, { onChoose: undefined, error: null, hostAvailable: true, ssh: true }));
-  assert.match(ssh, /Open a project on the server/);
+  assert.match(ssh, /Open a project on the server, or choose a notes folder on the server\./);
+  assert.match(html(h(L.NoFolder, { onChoose: () => undefined, error: null, hostAvailable: true, ssh: true })), />Choose folder…</);
   assert.doesNotMatch(ssh, /on this computer/);
   const local = html(h(L.NoFolder, { onChoose: undefined, error: null, hostAvailable: true }));
   assert.match(local, /on this computer/);

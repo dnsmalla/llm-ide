@@ -17,10 +17,14 @@ use llmide_workspace_core::{FsError, R};
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
+use crate::ssh_folder::{self, SshFolder};
 use crate::ssh_workspace::VERSION_MESSAGE;
+use crate::loop_backend::decode;
 use crate::workspace_backend::{is_ssh_mode, older_helper, on_remote};
 
 const ROOT_FILE_MAX_BYTES: u64 = 16 * 1024;
+/// The notes folder chosen on each SSH server. Its own file, so choosing one never changes this computer's folder.
+const SSH_FILE: &str = "notes-root-ssh.json";
 /// What the app shows when the server answers with something it cannot read.
 const BAD_ANSWER: &str = "bad_response: The server sent an answer this app does not understand.";
 
@@ -83,9 +87,27 @@ pub(crate) fn current_root() -> Result<PathBuf, String> {
 
 // ---- SSH routing -----------------------------------------------------------------------------
 
+/// The notes folder chosen on the link this computer is on, if one is chosen.
+fn server_folder() -> R<Option<SshFolder>> {
+    let identity = ssh_folder::identity()?;
+    Ok(ssh_folder::for_backend(ssh_folder::read_at(&ssh_folder::store_file(SSH_FILE)?), &identity))
+}
+
+/// Adds the chosen folder to a call as `root`. The helper uses the open folder first and this one only when none is
+/// open, the same order as this computer; `null` when no folder is chosen.
+fn with_chosen_root(mut args: Value, chosen: Option<&str>) -> Value {
+    if let Some(object) = args.as_object_mut() {
+        object.insert("root".into(), chosen.map_or(Value::Null, |dir| Value::String(dir.to_string())));
+    }
+    args
+}
+
 /// Runs one notes command on the SSH server's open folder. The helper answers with the same JSON the local path
 /// returns, so the screen cannot tell the two apart. Its errors are rebuilt as the local `code: detail` text.
 pub(crate) async fn notes_remote<T: DeserializeOwned + Send + 'static>(cmd: &'static str, args: Value) -> Result<T, String> {
+    // Why: a folder that cannot be read (no pinned key yet) is simply not sent, so the call uses the open folder as before.
+    let chosen = server_folder().ok().flatten();
+    let args = with_chosen_root(args, chosen.as_ref().map(|folder| folder.dir.as_str()));
     let value = on_remote(move |remote, connector| remote.call(connector, cmd, args, &no_ask))
         .await
         .map_err(|e| wire_text(&older_helper(e)))?;
@@ -114,9 +136,10 @@ where
 #[tauri::command]
 pub async fn notes_root_get() -> Result<Option<NotesRootInfo>, String> {
     if is_ssh_mode() {
-        // Why: without an open server folder there is no llm-doc to ask about; answering here keeps the card's
-        // "open a project" text without a round trip to a server that has nothing open.
-        if crate::workspace_backend::project_info().is_none() {
+        // Why: with neither an open server folder nor a chosen one there is nothing to ask about; answering here keeps
+        // the card's "open a project" text without a round trip to a server that has nothing to show.
+        let chosen = server_folder().ok().flatten();
+        if chosen.is_none() && crate::workspace_backend::project_info().is_none() {
             return Ok(None);
         }
         let found: Result<NotesRootInfo, String> = notes_remote("notes_root_get", json!({})).await;
@@ -152,18 +175,59 @@ pub async fn notes_root_choose() -> Result<Option<NotesRootInfo>, String> {
     Ok(Some(root_info(&root, false)))
 }
 
-/// Forgets the notes folder (the files are untouched).
+/// Chooses the notes folder on the SSH server. The helper checks it with the same rule every call uses; the canonical
+/// path is kept for this server link only, so another server or host key never gets it.
+#[tauri::command]
+pub async fn notes_root_set_server(path: String) -> Result<NotesRootInfo, String> {
+    if !is_ssh_mode() {
+        return Err(err("no_server", "the server folder needs an SSH server connection"));
+    }
+    let root = on_remote(move |remote, connector| {
+        let identity = ssh_folder::identity()?;
+        let answer = remote.call(connector, "notes_root_check", json!({ "path": path }), &no_ask)?;
+        let checked: RootCheck = decode(answer)?;
+        let name = root_info(Path::new(&checked.root), false).name;
+        let stored = SshFolder { backend: identity, dir: checked.root.clone(), name };
+        ssh_folder::write_at(&ssh_folder::store_file(SSH_FILE)?, &stored).map_err(|message| FsError { code: "io", message })?;
+        Ok(checked.root)
+    })
+    .await
+    .map_err(|e| wire_text(&older_helper(e)))?;
+    Ok(root_info(Path::new(&root), false))
+}
+
+/// The helper's answer to `notes_root_check`: the canonical folder.
+#[derive(serde::Deserialize)]
+struct RootCheck {
+    root: String,
+}
+
+/// Forgets the notes folder (the files are untouched). In SSH mode only the folder chosen for this server link is
+/// forgotten; this computer's folder stays.
 #[tauri::command]
 pub async fn notes_root_clear() -> Result<(), String> {
-    // Why: the setting it forgets is this Mac's notes folder; in SSH mode clearing it would silently drop the local root
-    // the user chose for when they disconnect.
-    crate::workspace_backend::refuse_in_ssh_mode().map_err(|e| e.message)?;
+    if is_ssh_mode() {
+        return notes_root_clear_remote().await;
+    }
     blocking(|| {
         if let Ok(mut g) = ROOT.lock() {
             *g = None;
         }
         if let Ok(dir) = crate::fsutil::desktop_data_dir() {
             let _ = std::fs::remove_file(root_file(&dir));
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// Clears only the folder chosen for this server link, so another server's folder stays as it was.
+async fn notes_root_clear_remote() -> Result<(), String> {
+    blocking(|| {
+        let identity = ssh_folder::identity().map_err(|e| err(e.code, e.message))?;
+        let file = ssh_folder::store_file(SSH_FILE).map_err(|e| err(e.code, e.message))?;
+        if ssh_folder::for_backend(ssh_folder::read_at(&file), &identity).is_some() {
+            ssh_folder::clear_at(&file)?;
         }
         Ok(())
     })
@@ -222,18 +286,34 @@ mod tests {
     }
 
     #[test]
-    fn root_clear_refuses_in_ssh_mode_and_keeps_the_local_root() {
-        // Why: clearing from an SSH session must not forget this Mac's folder (the setting survives the session).
+    fn root_clear_in_ssh_mode_keeps_this_computers_root() {
+        // Why: clearing the server folder from an SSH session must not forget this Mac's folder. The test link has no
+        // server, so the server-side clear itself may refuse; what matters is that this Mac's folder is untouched.
         let _g = ROOT_TESTS.lock().unwrap_or_else(|p| p.into_inner());
         let _mode = crate::core_host::process_mode_guard();
         let kept = PathBuf::from("/tmp/llmide-kept-root");
         *ROOT.lock().unwrap() = Some(kept.clone());
         crate::core_host::set_process_mode(2);
-        let cleared = tauri::async_runtime::block_on(notes_root_clear());
+        let _ = tauri::async_runtime::block_on(notes_root_clear());
         crate::core_host::set_process_mode(0);
-        assert!(cleared.unwrap_err().contains("SSH server mode"));
         assert_eq!(ROOT.lock().unwrap().clone(), Some(kept));
         *ROOT.lock().unwrap() = None;
+    }
+
+    #[test]
+    fn the_chosen_server_root_is_added_to_a_remote_call_only_when_set() {
+        // Why: the helper uses the folder named in `root` and falls back to the open project only without it, so a
+        // call with no chosen folder must send null, which the helper reads as no argument.
+        let with = with_chosen_root(json!({"cursor": null}), Some("/srv/reports"));
+        assert_eq!(with["root"], "/srv/reports");
+        assert_eq!(with["cursor"], Value::Null, "the call's own arguments are kept");
+        assert_eq!(with_chosen_root(json!({}), None)["root"], Value::Null);
+    }
+
+    #[test]
+    fn an_older_helper_is_the_version_message_for_the_folder_check() {
+        let old = FsError { code: "unsupported", message: "the helper does not run `notes_root_check`".into() };
+        assert_eq!(wire_text(&older_helper(old)), VERSION_MESSAGE);
     }
 
     #[test]

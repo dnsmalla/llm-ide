@@ -160,6 +160,7 @@ const COMMANDS: &[&str] = &[
     "notes_root_get",
     "notes_root_choose",
     "notes_root_clear",
+    "notes_root_set_server",
     "notes_list",
     "notes_read",
     "notes_heads",

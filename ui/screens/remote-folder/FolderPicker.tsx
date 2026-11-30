@@ -6,7 +6,7 @@ import "../welcome/welcome.css";
 import "./remote-folder.css";
 import { useModel, useStore } from "../settings/context.tsx";
 import { Button, ErrorText } from "@llmide/ui-kit";
-import { breadcrumbsFor, FolderPickerModel, type PickerDeps, type PickerState, type RemoteProject, type WorkspaceIo } from "./model.ts";
+import { breadcrumbsFor, FolderPickerModel, type PickerDeps, type PickerOptions, type PickerState, type RemoteProject, type WorkspaceIo } from "./model.ts";
 
 export const OUTSIDE_HOME_TEXT = "Outside your home folder";
 
@@ -27,6 +27,8 @@ export interface FolderPickerViewProps {
   onCreate(): void;
   onOpenSelected(): void;
   onOpenCurrent(): void;
+  /** Choose mode: answers the listed folder to the caller. */
+  onChooseCurrent(): void;
   onStartNewProject(): void;
   onCancelNewProject(): void;
   onNewProjectName(value: string): void;
@@ -45,11 +47,13 @@ export function FolderPickerView(p: FolderPickerViewProps): ReactNode {
   const selectedEntry = s.entries.find((e) => e.name === s.selected) ?? null;
   // A created project whose registration warned is open already: the other actions wait for Try again or Continue.
   const pending = s.pending ?? null;
+  // Choose mode only answers a folder: no project to create, open or register.
+  const choosing = s.purpose === "choose";
   return (
     <div className="wc-modal rf-modal">
       <div className="wc-modal-card rf-card" role="dialog" aria-modal="true" aria-labelledby="rf-title">
         <div className="wc-modal-head">
-          <h2 id="rf-title" className="wc-h2">Open a folder on this server</h2>
+          <h2 id="rf-title" className="wc-h2">{s.title}</h2>
         </div>
         <div className="wc-modal-body rf-body">
           {/* st-root gives the settings scale (gaps, rows, buttons). It sets height: 100%, so it is only used here, on an inner wrapper that remote-folder.css resets. */}
@@ -70,7 +74,7 @@ export function FolderPickerView(p: FolderPickerViewProps): ReactNode {
               </label>
               <div className="rf-actions-row">
                 <Button disabled={busy || s.path === null || s.creating || pending !== null} onClick={p.onStartNew}>New folder</Button>
-                <Button disabled={busy || s.path === null || s.creatingProject || pending !== null} onClick={p.onStartNewProject}>New project…</Button>
+                {choosing ? null : <Button disabled={busy || s.path === null || s.creatingProject || pending !== null} onClick={p.onStartNewProject}>New project…</Button>}
               </div>
             </div>
 
@@ -162,9 +166,15 @@ export function FolderPickerView(p: FolderPickerViewProps): ReactNode {
         </div>
         <div className="wc-modal-foot rf-foot">
           <div className="st-root rf-actions">
-            <Button disabled={busy || pending !== null || selectedEntry === null || selectedEntry.outsideHome} onClick={p.onOpenSelected}>Open</Button>
-            {/* The home folder is not a project: the host refuses it, so the button is off there rather than failing. */}
-            <Button tone="primary" disabled={busy || pending !== null || s.path === null || s.path === s.home} onClick={p.onOpenCurrent}>Open this folder</Button>
+            {choosing ? (
+              <Button tone="primary" disabled={busy || pending !== null || s.path === null} onClick={p.onChooseCurrent}>Choose this folder</Button>
+            ) : (
+              <>
+                <Button disabled={busy || pending !== null || selectedEntry === null || selectedEntry.outsideHome} onClick={p.onOpenSelected}>Open</Button>
+                {/* The home folder is not a project: the host refuses it, so the button is off there rather than failing. */}
+                <Button tone="primary" disabled={busy || pending !== null || s.path === null || s.path === s.home} onClick={p.onOpenCurrent}>Open this folder</Button>
+              </>
+            )}
             <Button disabled={busy || pending !== null} onClick={p.onClose}>Cancel</Button>
           </div>
         </div>
@@ -176,13 +186,17 @@ export function FolderPickerView(p: FolderPickerViewProps): ReactNode {
 export interface FolderPickerProps {
   io: WorkspaceIo;
   deps: PickerDeps;
-  /** The folder is open as the project; the shell closes the picker and goes home. */
-  onOpened(project: RemoteProject): void;
+  /** Purpose and heading. Omitted: the open-a-project picker. */
+  options?: PickerOptions;
+  /** Open mode: the folder is open as the project; the shell closes the picker and goes home. */
+  onOpened?(project: RemoteProject): void;
+  /** Choose mode: the absolute path of the chosen folder. The caller stores it. */
+  onChosen?(path: string): void;
   onClose(): void;
 }
 
-export function FolderPicker({ io, deps, onOpened, onClose }: FolderPickerProps): ReactNode {
-  const m = useModel(() => new FolderPickerModel(io, deps));
+export function FolderPicker({ io, deps, options, onOpened, onChosen, onClose }: FolderPickerProps): ReactNode {
+  const m = useModel(() => new FolderPickerModel(io, deps, options));
   const s = useStore(m);
   const listRef = useRef<HTMLUListElement>(null);
   useEffect(() => {
@@ -207,14 +221,15 @@ export function FolderPicker({ io, deps, onOpened, onClose }: FolderPickerProps)
       onCancelNew={() => m.cancelNewFolder()}
       onNewName={(value) => m.setNewName(value)}
       onCreate={() => void m.createFolder()}
-      onOpenSelected={() => void m.openSelected().then((project) => { if (project) onOpened(project); })}
-      onOpenCurrent={() => void m.openCurrent().then((project) => { if (project) onOpened(project); })}
+      onOpenSelected={() => void m.openSelected().then((project) => { if (project) onOpened?.(project); })}
+      onOpenCurrent={() => void m.openCurrent().then((project) => { if (project) onOpened?.(project); })}
+      onChooseCurrent={() => { const path = m.chooseCurrent(); if (path !== null) onChosen?.(path); }}
       onStartNewProject={() => m.startNewProject()}
       onCancelNewProject={() => m.cancelNewProject()}
       onNewProjectName={(value) => m.setNewProjectName(value)}
-      onCreateProject={() => void m.createProject().then((project) => { if (project) onOpened(project); })}
-      onRetryRegistration={() => void m.retryRegistration().then((project) => { if (project) onOpened(project); })}
-      onKeepPending={() => { const project = m.keepPendingProject(); if (project) onOpened(project); }}
+      onCreateProject={() => void m.createProject().then((project) => { if (project) onOpened?.(project); })}
+      onRetryRegistration={() => void m.retryRegistration().then((project) => { if (project) onOpened?.(project); })}
+      onKeepPending={() => { const project = m.keepPendingProject(); if (project) onOpened?.(project); }}
       onClose={onClose}
       listRef={listRef}
     />

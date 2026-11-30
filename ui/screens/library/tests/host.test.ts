@@ -44,5 +44,20 @@ test("createNotesHost maps command names and arguments, and wraps failures", asy
   assert.deepEqual(calls[1]![1], { cursor: "c", limit: 10 });
   assert.deepEqual(calls[2]![1], { rel: "a.md", offset: 0, maxBytes: 4096 });
   // No write command is reachable through the typed host.
-  assert.deepEqual(Object.keys(host).sort(), ["heads", "list", "read", "rootChoose", "rootClear", "rootGet"]);
+  assert.deepEqual(Object.keys(host).sort(), ["heads", "list", "read", "rootChoose", "rootClear", "rootGet", "rootSetServer"]);
+});
+
+test("rootSetServer sends the chosen server path and decodes the stored root", async () => {
+  const calls: [string, unknown][] = [];
+  const host = createNotesHost(async <T,>(cmd: string, args?: Record<string, unknown>) => {
+    calls.push([cmd, args]);
+    return { name: "notes", root: "/home/me/notes" } as T;
+  });
+  assert.deepEqual(await host.rootSetServer("/home/me/notes"), { name: "notes", root: "/home/me/notes", project: false });
+  assert.deepEqual(calls, [["notes_root_set_server", { path: "/home/me/notes" }]]);
+});
+
+test("rootSetServer: a refused folder reaches the screen as its code", async () => {
+  const host = createNotesHost(async () => { throw "invalid_root: too broad"; });
+  await assert.rejects(host.rootSetServer("/"), (e: unknown) => e instanceof NotesError && e.code === "invalid_root");
 });

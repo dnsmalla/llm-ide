@@ -350,3 +350,24 @@ test("a note written during a scan at a path the cursor already passed survives 
   assert.ok(s.record("a/renamed.md"));
   assert.equal(s.record("a/new.md"), undefined);
 });
+
+test("setServerRoot stores a server folder and lists it; a refused folder shows its code; clearServerRoot falls back", async () => {
+  const host = new FakeHost();
+  host.add("a.md", meetingText(1));
+  const s = mk(host);
+  await s.init();
+  await settle(s);
+  host.files.clear();
+  host.add("z.md", meetingText(9));
+  await s.setServerRoot("/srv/notes");
+  await settle(s);
+  assert.equal(s.getSnapshot().root?.root, "/srv/notes");
+  assert.deepEqual(s.getSnapshot().records.map((r) => r.rel), ["z.md"]);
+  host.serverRefuse = new NotesError("invalid_root");
+  await s.setServerRoot("/");
+  assert.equal(s.getSnapshot().error, "invalid_root");
+  host.serverRefuse = null;
+  await s.clearServerRoot();
+  assert.equal(s.getSnapshot().rootStatus, "none", "the fake has no project folder to fall back to");
+  assert.equal(host.root, null);
+});

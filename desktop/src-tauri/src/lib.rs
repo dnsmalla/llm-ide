@@ -22,6 +22,7 @@ mod confirm;
 mod crash_report;
 mod export_note;
 mod docgen_dest;
+mod ssh_folder;
 mod core_env;
 mod core_host;
 mod core_log;
@@ -478,6 +479,7 @@ macro_rules! product_handlers {
                 notes_fs::notes_root_get,
                 notes_fs::notes_root_choose,
                 notes_fs::notes_root_clear,
+                notes_fs::notes_root_set_server,
                 notes_fs::notes_list,
                 notes_fs::notes_read,
                 notes_fs::notes_heads,

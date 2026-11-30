@@ -178,6 +178,12 @@ impl Session {
         loop_jobs::start(&self.jobs, &self.out, &root, req)
     }
 
+    /// Whether a folder is open. A notes command uses the open folder before a folder chosen on this server, as the
+    /// desktop does, so it asks this before it reads the folder.
+    pub fn has_open_folder(&self) -> bool {
+        self.root.is_some()
+    }
+
     pub fn trasher(&self) -> &dyn Trasher {
         self.trasher.as_ref()
     }

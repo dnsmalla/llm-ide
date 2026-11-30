@@ -3,10 +3,32 @@
 import { projectRelativeOf, type LocationReveal } from "./extensions/legacy-labels.ts";
 import { COPY_SERVER_PATH_LABEL, fileManagerActionFor } from "../shell/server-path.ts";
 import { copyText } from "../../kit/src/clipboard.ts";
+import type { NotesRoot } from "./host.ts";
+import { chooseServerFolder } from "../remote-folder/chooser.ts";
 
-/** The Library's "Choose folder…" action, or null in ssh mode: the notes folder is on this computer. */
-export function libraryChooseFor(ssh: boolean, choose: () => void): (() => void) | null {
-  return ssh ? null : choose;
+/**
+ * "Change notes folder" is offered only when no project is open: with a project open its llm-doc is the notes folder, in SSH
+ * mode as on this computer.
+ */
+export function changeFolderFor(projectOpen: boolean, choose: (() => void) | null): (() => void) | null {
+  return projectOpen || choose === null ? null : choose;
+}
+
+/**
+ * ssh mode: "Clear folder" forgets the folder chosen on the server. The project's own llm-doc is not a chosen folder, so it
+ * has nothing to clear; local mode clears through its own chooser.
+ */
+export function clearFolderFor(ssh: boolean, root: NotesRoot | null, clear: () => void): (() => void) | null {
+  return ssh && root !== null && root.project !== true ? clear : null;
+}
+
+/**
+ * ssh mode: "Choose folder…" asks the server folder picker for a folder on the server and stores it. The notes folder is
+ * a folder on the server here, so the picker (not the save panel on this computer) is the chooser.
+ */
+export async function chooseServerNotesFolder(store: { setServerRoot(path: string): Promise<void> }): Promise<void> {
+  const path = await chooseServerFolder({ title: "Choose the notes folder on this server" });
+  if (path !== null) await store.setServerRoot(path);
 }
 
 /** Export a note through the save panel, or undefined in ssh mode: the save panel and its file are this computer's. */

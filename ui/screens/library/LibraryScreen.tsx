@@ -10,6 +10,7 @@ import type { NoteRecord } from "./notes-model.ts";
 import { entryFor } from "./extensions/anchors.ts";
 import { problemStore } from "./extensions/problems.ts";
 import { EXTENSION_PLACEHOLDERS, LibraryNav, type LibraryExtension } from "./LibraryNav";
+import { changeFolderFor, clearFolderFor } from "./local-actions.ts";
 import { NoteList } from "./NoteList";
 import { ProjectFilesNav, ProjectFileView, type ProjectFilesDeps } from "./ProjectFiles.tsx";
 import { MEETINGS_REVEAL_PATHS, revealFirst } from "./project-files.ts";
@@ -67,6 +68,8 @@ export interface LibraryScreenProps {
   onExportFile?: (name: string, text: string) => Promise<string | null>;
   /** "Choose folder…": undefined keeps the notes-folder chooser; null hides it (ssh mode: the folder is on this computer). */
   chooseFolder?: (() => void) | null;
+  /** ssh mode: forgets the folder chosen on the server. */
+  onClearFolder?: (() => void);
   /** False in ssh mode: the Export action would write to this computer, so it is not offered. */
   exportAvailable?: boolean;
   /** ssh mode: the notes are the server project's llm-doc, so the empty card points at opening a server project. */
@@ -74,7 +77,7 @@ export interface LibraryScreenProps {
   initialHeight?: number;
 }
 
-export function LibraryScreen({ openPane = null, store, host, write = null, connections, files, runRebuild = null, onOpenExternal, extensions = EXTENSION_PLACEHOLDERS, loadExtensionCounts, active = true, hostAvailable = true, projectOpen = false, onCopyPath, onRevealPath, revealLabel, onExportFile, chooseFolder, exportAvailable = true, ssh = false, initialHeight }: LibraryScreenProps): ReactNode {
+export function LibraryScreen({ openPane = null, store, host, write = null, connections, files, runRebuild = null, onOpenExternal, extensions = EXTENSION_PLACEHOLDERS, loadExtensionCounts, active = true, hostAvailable = true, projectOpen = false, onCopyPath, onRevealPath, revealLabel, onExportFile, chooseFolder, onClearFolder, exportAvailable = true, ssh = false, initialHeight }: LibraryScreenProps): ReactNode {
   const chooseAction = chooseFolder === undefined ? () => void store.chooseRoot() : chooseFolder;
   const state = useLibraryState(store);
   const [extensionId, setExtensionId] = useState<string | null>(null);
@@ -294,7 +297,8 @@ export function LibraryScreen({ openPane = null, store, host, write = null, conn
                   else open();
                 }}
                 onRefresh={refresh}
-                onChangeFolder={projectOpen || chooseAction === null ? null : chooseAction}
+                onChangeFolder={changeFolderFor(projectOpen, chooseAction)}
+                onClearFolder={onClearFolder ? clearFolderFor(ssh, state.root, onClearFolder) : null}
                 onRevealMeetings={onRevealPath ? () => void revealMeetings() : undefined}
                 revealMeetingsLabel={revealLabel === COPY_SERVER_PATH_LABEL ? COPY_SERVER_PATH_LABEL : undefined}
                 rebuild={rebuild}

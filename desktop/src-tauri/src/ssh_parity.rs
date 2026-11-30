@@ -110,6 +110,8 @@ pub const SHARED: &[&str] = &[
     "docgen_destination_set_server",
     "docgen_save_external",
     "notes_root_get",
+    "notes_root_set_server",
+    "notes_root_clear",
     "notes_list",
     "notes_read",
     "notes_heads",
@@ -226,8 +228,7 @@ pub const MAC_ONLY: &[(&str, &str)] = &[
     ("mermaid_runtime_remove", "the Mermaid renderer is kept in this Mac's data dir and drawn by this Mac's webview"),
     ("mermaid_runtime_read", "the Mermaid renderer is kept in this Mac's data dir and drawn by this Mac's webview"),
     ("host_bus_proof", "the secret is kept in this Mac's keychain"),
-    ("notes_root_choose", "the folder dialog is shown on this Mac; SSH uses the server project's llm-doc"),
-    ("notes_root_clear", "forgets this Mac's notes folder setting; SSH has no such setting"),
+    ("notes_root_choose", "the folder dialog is shown on this Mac; SSH picks the server folder with notes_root_set_server"),
     ("graph_path_override", "reads this Mac's LLMIDE_POC_GRAPH spike override, a dev-only path on this Mac"),
 ];
 
