@@ -138,12 +138,17 @@ export function shipCopy(result: ShipResult): string {
 }
 
 /** The saved repository whose clone folder is the run's repo: its provider and owner/name slug. */
+/**
+ * The repository a run worked in. A run's `repo` is an absolute path on whichever machine ran it, so it matches the
+ * Mac clone or any clone made on an SSH server.
+ */
 export function shipTarget(info: Pick<RunInfo, "repo">, config: RepoConfig): { provider: RepoProvider; slug: string } | null {
   const want = info.repo.trim().replace(/\/+$/, "");
   if (!want) return null;
   for (const provider of ["github", "gitlab"] as const) {
     for (const r of config.saved[provider]) {
-      if (r.clonePath.trim().replace(/\/+$/, "") !== want) continue;
+      const paths = [r.clonePath, ...r.serverClonePaths].map((p) => p.trim().replace(/\/+$/, ""));
+      if (!paths.includes(want)) continue;
       const slug = repoKeyOf(provider, r.url);
       if (slug) return { provider, slug };
     }

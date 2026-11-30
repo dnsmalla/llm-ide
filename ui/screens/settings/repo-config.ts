@@ -1,5 +1,7 @@
-import { host, isHostAvailable } from "../shell/host.ts";
+import { host, inSshMode, isHostAvailable } from "../shell/host.ts";
 import { isRecord } from "../../kit/src/decode.ts";
+// repo-link.ts imports repo-config only for types, so this runtime import is not a cycle.
+import { linkedFolderOf } from "../tasks/repo-link.ts";
 
 // The Mac's Repositories card (Features/SourceControl/Views/RepoSettingsSection.swift) for the desktop:
 // GitLab/GitHub tabs, a write-only token per provider, the per-provider automation allow-list and the saved
@@ -254,12 +256,24 @@ export async function hydrateRepoConfig(
   return "unchanged";
 }
 
-/** The active saved clone's absolute path when it lives inside `projectRoot`; otherwise the project root. */
+/**
+ * The active saved clone's absolute path when it lives inside `projectRoot`; otherwise the project root. In ssh mode
+ * the clone is the server clone inside the server project (the Mac path is not a path on the server).
+ */
 export function terminalCwd(projectRoot: string | null): string | null {
   if (!projectRoot) return null;
   const root = projectRoot.replace(/\/+$/, "");
   try {
+    const ssh = inSshMode();
     const c = readRepoConfig();
+    if (ssh) {
+      for (const r of [...c.saved.github, ...c.saved.gitlab]) {
+        if (!r.active) continue;
+        const folder = linkedFolderOf(r, true, root);
+        if (folder !== null) return folder === "" ? root : `${root}/${folder}`;
+      }
+      return projectRoot;
+    }
     const repo = [...c.saved.github, ...c.saved.gitlab].find((r) => r.active && r.clonePath.trim() !== "");
     const path = repo?.clonePath.trim();
     return path && path.startsWith(`${root}/`) ? path : projectRoot;
@@ -438,7 +452,12 @@ export function updateSavedRepo(c: RepoConfig, provider: RepoProvider, id: strin
   const row = n.saved[provider].find((r) => r.id === id);
   if (!row) return c;
   if (patch.displayName !== undefined) row.displayName = patch.displayName.slice(0, MAX_NAME);
-  if (patch.url !== undefined) row.url = patch.url.slice(0, MAX_URL);
+  if (patch.url !== undefined) {
+    const url = patch.url.slice(0, MAX_URL);
+    // NOTE: a server clone is recorded for one repository; after a URL change it would link the wrong one.
+    if (url !== row.url) row.serverClonePaths = [];
+    row.url = url;
+  }
   if (patch.clonePath !== undefined) row.clonePath = patch.clonePath.slice(0, MAX_PATH);
   return n;
 }

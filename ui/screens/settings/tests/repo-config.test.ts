@@ -21,8 +21,10 @@ import {
   toggleAllowedOp,
   updateSavedRepo,
   validateRepoUrl,
+  terminalCwd,
   writeRepoConfig,
 } from "../repo-config.ts";
+import { setSshModeProvider } from "../../shell/host.ts";
 
 const mem = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k), m }; };
 
@@ -36,6 +38,35 @@ test("serverClonePaths: a stored config without the field decodes to []; junk is
   assert.deepEqual(capped.saved.github[0]!.serverClonePaths, many.slice(-8), "only the newest 8 are kept");
   const notList = decodeRepoConfig({ saved: { github: [{ id: "a", url: "u", active: true, serverClonePaths: "/srv/a" }] } });
   assert.deepEqual(notList.saved.github[0]!.serverClonePaths, []);
+});
+
+test("serverClonePaths: a different URL drops the paths recorded for the old repository; the same URL keeps them", () => {
+  const c = decodeRepoConfig({ saved: { github: [{ id: "a", url: "https://github.com/o/old", clonePath: "", serverClonePaths: ["/srv/a"], active: true }] } });
+  const same = updateSavedRepo(c, "github", "a", { url: "https://github.com/o/old" });
+  assert.deepEqual(same.saved.github[0]!.serverClonePaths, ["/srv/a"], "unchanged URL keeps the clone");
+  const moved = updateSavedRepo(c, "github", "a", { url: "https://github.com/o/new" });
+  assert.deepEqual(moved.saved.github[0]!.serverClonePaths, [], "a new repository is not linked to the old clone");
+  assert.deepEqual(c.saved.github[0]!.serverClonePaths, ["/srv/a"], "the input is not mutated");
+});
+
+test("terminalCwd: ssh mode opens the server clone inside the server project; local mode keeps the Mac path rule", () => {
+  const realStorage = globalThis.localStorage;
+  const data = mem();
+  globalThis.localStorage = data as unknown as Storage;
+  try {
+    const cfg = decodeRepoConfig({ saved: { github: [{ id: "a", url: "https://github.com/o/r", clonePath: "/Users/me/r", serverClonePaths: ["/srv/p/code/r"], active: true }] } });
+    writeRepoConfig(cfg, data as unknown as Storage);
+    setSshModeProvider(() => true);
+    assert.equal(terminalCwd("/srv/p"), "/srv/p/code/r", "ssh: the server clone");
+    assert.equal(terminalCwd("/srv/q"), "/srv/q", "ssh: no server clone inside this project falls back to the root");
+    assert.equal(terminalCwd(null), null);
+    setSshModeProvider(() => false);
+    assert.equal(terminalCwd("/Users/me"), "/Users/me/r", "local: the Mac clone inside the project");
+    assert.equal(terminalCwd("/srv/p"), "/srv/p", "local: a Mac path outside the project falls back to the root");
+  } finally {
+    globalThis.localStorage = realStorage;
+    setSshModeProvider(() => false);
+  }
 });
 
 test("serverClonePaths: copies never share the array with the config they came from", () => {
