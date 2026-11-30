@@ -208,16 +208,47 @@ export class LibraryStore {
     try {
       const root = await this.host.rootChoose();
       if (this.disposed || !root) return; // cancelled in the dialog
-      this.resetRecords();
-      // The query and its hits were for the previous folder.
-      this.rawHits = [];
-      this.search?.clear();
-      this.patch({ rootStatus: "ready", root, error: null, selectedRel: null });
-      this.loadHiddenFor(root.root);
-      await this.scan();
+      await this.useRoot(root);
     } catch (e) {
       this.fail(toNotesError(e));
     }
+  }
+
+  /**
+   * ssh mode: the folder the server picker chose. The host checks it; a refused folder shows its code and the current
+   * notes stay as they were.
+   */
+  async setServerRoot(path: string): Promise<void> {
+    try {
+      const root = await this.host.rootSetServer(path);
+      if (this.disposed) return;
+      await this.useRoot(root);
+    } catch (e) {
+      this.fail(toNotesError(e));
+    }
+  }
+
+  /** ssh mode: forgets the chosen server folder. The project folder, when one is open, takes over again. */
+  async clearServerRoot(): Promise<void> {
+    this.gen += 1;
+    this.stopHeads();
+    try {
+      await this.host.rootClear();
+    } catch {
+      // Nothing to undo: init reads what the host still has and shows that.
+    }
+    await this.init();
+  }
+
+  /** Shows a root the host has accepted: its notes are listed; a different folder drops the old records. */
+  private async useRoot(root: NotesRoot): Promise<void> {
+    this.resetRecords();
+    // The query and its hits were for the previous folder.
+    this.rawHits = [];
+    this.search?.clear();
+    this.patch({ rootStatus: "ready", root, error: null, selectedRel: null });
+    this.loadHiddenFor(root.root);
+    await this.scan();
   }
 
   async clearRoot(): Promise<void> {

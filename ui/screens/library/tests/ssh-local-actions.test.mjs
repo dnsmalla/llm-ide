@@ -70,12 +70,21 @@ test("extension reveal: a location inside the project reveals outside ssh mode; 
 });
 
 // SSH server mode: "Choose folder…" and "Export" act on this computer, so the Library does not offer them.
-import { libraryChooseFor, exportFileFor } from "../local-actions.ts";
+import { exportFileFor, chooseServerNotesFolder } from "../local-actions.ts";
+import { currentServerFolderChooser } from "../../remote-folder/chooser.ts";
 
-test("Library folder choice: offered outside ssh mode; ssh mode offers none", () => {
-  const choose = () => undefined;
-  assert.equal(libraryChooseFor(false, choose), choose);
-  assert.equal(libraryChooseFor(true, choose), null);
+test("Library folder choice over ssh: the picker answers a server folder, which is stored; a cancel stores nothing", async () => {
+  const stored = [];
+  const store = { setServerRoot: async (path) => { stored.push(path); } };
+  const chosen = chooseServerNotesFolder(store);
+  assert.match(currentServerFolderChooser().title, /notes folder/);
+  currentServerFolderChooser().resolve("/srv/notes");
+  await chosen;
+  assert.deepEqual(stored, ["/srv/notes"]);
+  const cancelled = chooseServerNotesFolder(store);
+  currentServerFolderChooser().resolve(null);
+  await cancelled;
+  assert.deepEqual(stored, ["/srv/notes"]);
 });
 
 test("Library export: offered outside ssh mode; ssh mode offers none", () => {

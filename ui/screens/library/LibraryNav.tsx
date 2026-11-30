@@ -39,6 +39,8 @@ export interface LibraryNavProps {
   onRefresh: () => void;
   /** Null when the project's Paths layout owns the folders (no separate notes-folder chooser). */
   onChangeFolder: (() => void) | null;
+  /** ssh mode: forgets the folder chosen on the server; absent or null when there is none to clear. */
+  onClearFolder?: (() => void) | null;
   /** Reveals the meetings folder in the OS file manager (Mac "Reveal Folder in Finder"); absent when the host cannot. */
   onRevealMeetings?: () => void;
   /** The meetings button's label; absent means "Reveal meetings folder" (ssh mode passes "Copy server path"). */
@@ -175,6 +177,11 @@ export function LibraryNav(p: LibraryNavProps): ReactNode {
         {p.onChangeFolder ? (
           <button type="button" className="lib-btn" onClick={p.onChangeFolder}>
             Change notes folder
+          </button>
+        ) : null}
+        {p.onClearFolder ? (
+          <button type="button" className="lib-btn" onClick={p.onClearFolder}>
+            Clear folder
           </button>
         ) : null}
         {p.onRevealMeetings ? (

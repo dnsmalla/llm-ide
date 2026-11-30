@@ -93,6 +93,8 @@ export interface NotesHost {
   rootGet(): Promise<NotesRoot | null>;
   rootChoose(): Promise<NotesRoot | null>;
   rootClear(): Promise<void>;
+  /** ssh mode: stores a folder the server picker chose; the host checks it and answers the root it stored. */
+  rootSetServer(path: string): Promise<NotesRoot>;
   list(cursor: string | null, limit: number): Promise<ListPage>;
   read(rel: string, offset: number, maxBytes: number): Promise<ReadChunk>;
   heads(rels: string[], maxBytes: number): Promise<NoteHeadResult[]>;
@@ -155,6 +157,11 @@ export function createNotesHost(invoke: Invoke): NotesHost {
     rootChoose: async () => decodeRoot(await call<unknown>("notes_root_choose")),
     rootClear: async () => {
       await call<unknown>("notes_root_clear");
+    },
+    rootSetServer: async (path) => {
+      const root = decodeRoot(await call<unknown>("notes_root_set_server", { path }));
+      if (root === null) throw new NotesError("io");
+      return root;
     },
     list: async (cursor, limit) => decodeListPage(await call<unknown>("notes_list", { cursor, limit })),
     read: async (rel, offset, maxBytes) => decodeReadChunk(await call<unknown>("notes_read", { rel, offset, maxBytes })),

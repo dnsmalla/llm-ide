@@ -23,7 +23,7 @@ import { withCreatedHook } from "./sources/created-hook.ts";
 import { sourceConnections } from "./sources/SourcePanes";
 import { createWriteHost } from "./write/write-host.ts";
 import { projectMutations } from "./project-ops.ts";
-import { exportFileFor, libraryChooseFor } from "./local-actions.ts";
+import { chooseServerNotesFolder, exportFileFor } from "./local-actions.ts";
 import { fileManagerActionFor } from "../shell/server-path.ts";
 
 export { LibraryScreen, type LibraryScreenProps } from "./LibraryScreen";
@@ -152,7 +152,8 @@ export default function Library({ active, projectRoot, mode }: SectionProps) {
     revealLabel={revealAction?.label}
     onExportFile={exportNote}
     exportAvailable={exportNote !== undefined}
-    chooseFolder={libraryChooseFor(mode === "ssh", () => void store.chooseRoot())}
+    chooseFolder={mode === "ssh" ? () => void chooseServerNotesFolder(store) : () => void store.chooseRoot()}
+    onClearFolder={mode === "ssh" ? () => void store.clearServerRoot() : undefined}
     ssh={mode === "ssh"}
   />;
 }
