@@ -263,6 +263,10 @@ fn run_loop() {
     let mut archivist = Archivist::default();
     loop {
         std::thread::sleep(TICK);
+        // Why: the archivist writes captured meetings into this Mac's notes root; in SSH mode the captures wait instead.
+        if crate::workspace_backend::is_ssh_mode() {
+            continue;
+        }
         let Some((gen, url, remote)) = SLOT.remote() else { continue };
         let Ok(root) = crate::notes_fs::current_root() else { continue }; // no notes folder: captures wait, nothing is acked
         if let Ok(r) = archivist.tick(&remote, &root, &|| SLOT.still_serves(gen, &url)) {

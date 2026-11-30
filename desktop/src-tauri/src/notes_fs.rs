@@ -10,7 +10,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use llmide_workspace_core::notes::access::{canonical_root, project_notes_dir, root_info, NotesRootInfo};
+use llmide_workspace_core::notes::access::{project_notes_dir, root_info, NotesRootInfo};
 use llmide_workspace_core::notes::read::{list_page, read_chunk, read_heads, ListPage, NoteHead, ReadChunk, MAX_PAGE, READ_DEFAULT_BYTES};
 use llmide_workspace_core::notes::table::wire_text;
 use llmide_workspace_core::{FsError, R};
@@ -108,13 +108,29 @@ where
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| err("io", format!("notes task failed: {e}")))?
 }
 
-/// The configured notes folder, if any (re-validated). In SSH mode it is the server's open project `llm-doc`.
+/// The configured notes folder, if any (re-validated). In SSH mode it is the server's open project `llm-doc`:
+/// `None` when no server folder is open, and `no_llm_doc` when the open project has no `llm-doc` folder, so the
+/// Library can say what to do instead of showing an empty card.
 #[tauri::command]
-pub async fn notes_root_get() -> Option<NotesRootInfo> {
+pub async fn notes_root_get() -> Result<Option<NotesRootInfo>, String> {
     if is_ssh_mode() {
-        return notes_remote("notes_root_get", json!({})).await.ok();
+        // Why: without an open server folder there is no llm-doc to ask about; answering here keeps the card's
+        // "open a project" text without a round trip to a server that has nothing open.
+        if crate::workspace_backend::project_info().is_none() {
+            return Ok(None);
+        }
+        let found: Result<NotesRootInfo, String> = notes_remote("notes_root_get", json!({})).await;
+        return found.map(Some).map_err(missing_llm_doc);
     }
-    current_root().ok().map(|r| root_info(&r, crate::project::active_root().is_some()))
+    Ok(current_root().ok().map(|r| root_info(&r, crate::project::active_root().is_some())))
+}
+
+/// Gives a project without an `llm-doc` folder its own code, so the card names the fix instead of "no folder chosen".
+fn missing_llm_doc(text: String) -> String {
+    match text.strip_prefix("no_root:") {
+        Some(detail) => format!("no_llm_doc:{detail}"),
+        None => text,
+    }
 }
 
 /// Opens the native folder dialog and stores the choice; `None` when cancelled.
@@ -139,6 +155,9 @@ pub async fn notes_root_choose() -> Result<Option<NotesRootInfo>, String> {
 /// Forgets the notes folder (the files are untouched).
 #[tauri::command]
 pub async fn notes_root_clear() -> Result<(), String> {
+    // Why: the setting it forgets is this Mac's notes folder; in SSH mode clearing it would silently drop the local root
+    // the user chose for when they disconnect.
+    crate::workspace_backend::refuse_in_ssh_mode().map_err(|e| e.message)?;
     blocking(|| {
         if let Ok(mut g) = ROOT.lock() {
             *g = None;
@@ -199,7 +218,28 @@ mod tests {
         crate::core_host::set_process_mode(2);
         let root = tauri::async_runtime::block_on(notes_root_get());
         crate::core_host::set_process_mode(0);
-        assert!(root.is_none());
+        assert!(matches!(root, Ok(None)));
+    }
+
+    #[test]
+    fn root_clear_refuses_in_ssh_mode_and_keeps_the_local_root() {
+        // Why: clearing from an SSH session must not forget this Mac's folder (the setting survives the session).
+        let _g = ROOT_TESTS.lock().unwrap_or_else(|p| p.into_inner());
+        let _mode = crate::core_host::process_mode_guard();
+        let kept = PathBuf::from("/tmp/llmide-kept-root");
+        *ROOT.lock().unwrap() = Some(kept.clone());
+        crate::core_host::set_process_mode(2);
+        let cleared = tauri::async_runtime::block_on(notes_root_clear());
+        crate::core_host::set_process_mode(0);
+        assert!(cleared.unwrap_err().contains("SSH server mode"));
+        assert_eq!(ROOT.lock().unwrap().clone(), Some(kept));
+        *ROOT.lock().unwrap() = None;
+    }
+
+    #[test]
+    fn a_project_without_llm_doc_gets_its_own_code() {
+        assert_eq!(missing_llm_doc("no_root: the project has no llm-doc folder".into()), "no_llm_doc: the project has no llm-doc folder");
+        assert_eq!(missing_llm_doc("conflict: x".into()), "conflict: x");
     }
 
     #[test]
