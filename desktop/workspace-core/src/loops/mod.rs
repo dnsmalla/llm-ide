@@ -9,6 +9,7 @@
 //! - `exec_git`: the one git runner (repo overrides stripped, repo config guarded, deadline).
 
 pub mod changes;
+pub mod env_cache;
 pub mod exec;
 pub mod exec_git;
 pub mod spec;
