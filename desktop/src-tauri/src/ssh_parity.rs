@@ -208,6 +208,12 @@ pub const MAC_ONLY: &[(&str, &str)] = &[
     ("bypass_confirm_signed", "the native dialog is shown on this Mac"),
     ("bypass_skip_confirm_set", "the native dialog is shown on this Mac"),
     ("trust_confirm", "the native dialog is shown on this Mac"),
+    ("attach_read", "reads a file this Mac's dialog picked as data; nothing is written into the project"),
+    ("attach_release", "releases a file this Mac's dialog picked; nothing is written into the project"),
+    ("mermaid_runtime_status", "the Mermaid renderer is kept in this Mac's data dir and drawn by this Mac's webview"),
+    ("mermaid_runtime_install", "the Mermaid renderer is kept in this Mac's data dir and drawn by this Mac's webview"),
+    ("mermaid_runtime_remove", "the Mermaid renderer is kept in this Mac's data dir and drawn by this Mac's webview"),
+    ("mermaid_runtime_read", "the Mermaid renderer is kept in this Mac's data dir and drawn by this Mac's webview"),
     ("host_bus_proof", "the secret is kept in this Mac's keychain"),
 ];
 
@@ -255,12 +261,6 @@ pub const SSH_NOT_YET: &[&str] = &[
     "pick_folder_redeem",
     "repo_config_load",
     "repo_config_save",
-    "attach_read",
-    "attach_release",
-    "mermaid_runtime_status",
-    "mermaid_runtime_install",
-    "mermaid_runtime_remove",
-    "mermaid_runtime_read",
     "rtk_status",
     "rtk_install",
 ];
