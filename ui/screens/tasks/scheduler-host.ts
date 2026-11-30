@@ -71,11 +71,15 @@ async function run(item: ScheduledItem, root: string): Promise<ScheduledOutcome>
   } finally { endScheduledRun(abort); }
 }
 
-/** Starts the scheduler for `projectRoot`; the returned function stops it. */
-export function startDesktopScheduler(projectRoot: string): () => void {
+/**
+ * Starts the scheduler for `projectRoot`; the returned function stops it. `sshMode` says the project is a folder on an
+ * ssh server, so the task env refuses what has no server path. Hub mode keeps the local env it always had.
+ */
+export function startDesktopScheduler(projectRoot: string, sshMode = false): () => void {
   const normalised = normaliseProjectRoot(projectRoot);
   return startTaskScheduler(projectRoot, {
     now: () => new Date(),
+    mode: sshMode ? "ssh" : "local",
     hasRepo: hasLinkedRepo,
     // A Loop-page run is external to the manager but still writes this project; it counts too.
     writeRunLive: () => liveRuns().some((r) => normaliseProjectRoot(r.projectRoot) === normalised),

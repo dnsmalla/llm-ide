@@ -23,6 +23,8 @@ export interface SchedulerDeps {
   storage?: Storage;
   now(): Date;
   hasRepo(): boolean;
+  /** "ssh" when the project is a folder on an ssh server: the task env then refuses local-host tasks with no server path. */
+  mode?: "local" | "ssh";
   /** A Factory or Loop run is writing in this project; a scheduled task waits for the next slot. */
   writeRunLive(projectRoot: string): boolean;
   /** The shared Auto Task lock: one run at a time across the page, the custom modal and this scheduler. */
@@ -108,7 +110,7 @@ function takeDueItems(root: string, deps: SchedulerDeps): ScheduledItem[] {
   const state = loadTaskState(root, storage);
   if (!state.masterEnabled) return [];
   const now = deps.now();
-  const env: TaskEnv = { features: null, coreFeatures: null, hasRepo: deps.hasRepo(), localHost: true, mode: "local" };
+  const env: TaskEnv = { features: null, coreFeatures: null, hasRepo: deps.hasRepo(), localHost: true, mode: deps.mode ?? "local" };
   const fired = loadFired(storage, memory);
   const items: ScheduledItem[] = [
     ...dueTasks(state, now, fired, env, root).map((id): ScheduledItem => ({ kind: "task", id })),
