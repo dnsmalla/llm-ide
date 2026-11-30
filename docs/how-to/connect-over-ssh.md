@@ -361,7 +361,23 @@ the server. Loop does not read or write this computer's project files in SSH mod
   that folder again to continue it; from another server folder, the run cannot be reached.
 - **Factory runs the same way.** The Factory board runs on the server through the same Loop backend, with the same
   approvals and link-loss behaviour as Loop. Its folder picker is hidden in SSH mode, so type the input path.
-- **Still local only.** Auto Tasks, Graph, Doc Gen, Visual and Live stay on this computer in SSH mode.
+- **Still local only.** Graph, Doc Gen, Visual and Live stay on this computer in SSH mode. Auto Tasks is on the server,
+  see below.
+
+### Auto Tasks on the server
+
+Auto Tasks runs against the server folder that is open. Its agent tasks run in the server core, its Loop-based tasks
+(such as Regression) run their stages on the server, and the revert guard reverts only edits in that server folder.
+
+- **The schedule lives on this Mac.** Auto Task schedules fire from this app, while the app is open and the link is up.
+  A run that fires while the link is down does not run.
+- **Two computers, one server folder.** Each computer fires its own schedule. Auto Tasks does not see a run another
+  computer started in the same server folder, or work that outlived a reconnect. A scheduled read-only task (the Review
+  tasks and Plan Status) reverts the uncommitted edits it finds in the folder, so it can revert another computer's work.
+  Do not run scheduled read-only tasks on a folder that another computer is working in at the same time. Give each
+  computer its own server folder, or turn the schedule off on one of them.
+- **Repositories are cloned on the server.** A task that needs a linked repository counts one only when its clone is
+  inside the server folder (see Clone a repository on the server). A clone that exists only on this Mac does not count.
 
 ### The helper
 

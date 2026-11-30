@@ -82,6 +82,10 @@ export function startDesktopScheduler(projectRoot: string, sshMode = false): () 
     mode: sshMode ? "ssh" : "local",
     hasRepo: () => hasLinkedRepo(projectRoot, sshMode),
     // A Loop-page run is external to the manager but still writes this project; it counts too.
+    // NOTE: liveRuns() sees only runs this app started or tracks. In ssh mode a run another computer started in the same
+    // server folder, or work left there after a reconnect, is invisible here, so a scheduled read-only task
+    // (revertWrites) can revert it. A known limit, documented in docs/how-to/connect-over-ssh.md ("Auto Tasks on the
+    // server"); a cross-client lock is not built.
     writeRunLive: () => liveRuns().some((r) => normaliseProjectRoot(r.projectRoot) === normalised),
     acquire: () => { const ok = tryAcquireAutoTask(); if (ok) beginScheduledPass(); return ok; },
     release: releaseAutoTask,
