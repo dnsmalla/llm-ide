@@ -1,4 +1,7 @@
 mod attach;
+mod ssh_parity;
+#[cfg(test)]
+mod ssh_parity_tests;
 #[cfg(feature = "spike")]
 mod ax_probe;
 mod capture_validate;
@@ -37,6 +40,7 @@ mod mermaid_runtime;
 mod menu;
 mod retired_leftovers;
 mod loop_approval;
+mod loop_backend;
 mod loop_env_cache;
 mod loop_runner;
 mod loop_worktree;
@@ -738,10 +742,11 @@ pub fn run() {
             let signal_chat = app.state::<chat_cmds::ChatService>().inner().clone();
             if let Err(e) = ctrlc::set_handler(move || {
                 let _ = signal_chat.quit_archive(std::time::Duration::from_secs(3));
+                // The server's stages are stopped over the link, so they go before the link is taken down.
+                loop_runner::stop_all_for_exit();
                 // The link's known_hosts folder is owned by ssh_service, so it is removed before the host stops.
                 ssh_service::disconnect(&signal_host);
                 signal_host.shutdown();
-                loop_runner::stop_all_for_exit();
                 graph_gen::graph_cancel();
                 pty::kill_all();
                 std::process::exit(0);
@@ -785,12 +790,13 @@ pub(crate) fn exit_cleanup(app: &tauri::AppHandle) {
     capture_host::shutdown();
     let _ = app.state::<chat_cmds::ChatService>().quit_archive_default();
     let host = app.state::<CoreHost>();
+    // Loop and Self-Heal stage commands lead their own process groups: without this they outlive the app on unix. This
+    // runs while the SSH link is still up, because a stage on the server is stopped by a `loop_cancel` sent over it.
+    loop_runner::stop_all_for_exit();
     // Before shutdown: the link's known_hosts folder is owned by ssh_service, which shutdown does not touch.
     // The server core is not stopped here; SSH mode only drops the forward to it.
     ssh_service::disconnect(&host);
     host.shutdown();
-    // Loop and Self-Heal stage commands lead their own process groups: without this they outlive the app on unix.
-    loop_runner::stop_all_for_exit();
     pty::kill_all();
     #[cfg(feature = "spike")]
     sse_replay::stop();

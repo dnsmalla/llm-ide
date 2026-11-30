@@ -7,6 +7,7 @@ import type { Issue } from "../issues/issues-model.ts";
 import type { CoreClient } from "../shell/core";
 import type { LoopDefinition, LoopStage, LoopStageKind } from "../loop/native/model.ts";
 import { faultPathsFromOutput, reopenFault } from "../loop/native/regression.ts";
+import { inSshMode } from "../shell/host.ts";
 import { runOneStage, type StageExecContext } from "../loop/native/stage-exec.ts";
 import { resolveTaskId, taskById } from "./model.ts";
 import { selectNextReadyIssue } from "./select-issues.ts";
@@ -129,6 +130,7 @@ async function runShell(task: TaskDef, ctx: TaskRunContext): Promise<TaskResult>
   let runRoot = ctx.projectRoot;
   try { runRoot = (await ctx.host<string>("loop_work_root")) || ctx.projectRoot; } catch { runRoot = ctx.projectRoot; }
   const exec: StageExecContext = {
+    serverFiles: inSshMode(),
     projectRoot: ctx.projectRoot,
     runId: null,
     runRoot,

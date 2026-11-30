@@ -3,6 +3,7 @@
 // line goes through the StageExecContext. Host commands the host scopes by run carry the run id, so a run keeps
 // working in its own worktree after the user opens another project.
 import { runCommandLines } from "./run-command.ts";
+import { LINK_LOST_SUMMARY } from "./pending-records.ts";
 import type { FsApi } from "../../explorer/fs";
 import type { CoreClient } from "../../shell/core";
 import { agentRunSucceeded } from "../../autotasks/native/model.ts";
@@ -40,7 +41,14 @@ export type CoreFetch = Pick<CoreClient, "request">;
 /** The `/kb/loop/agent-run` answer fields the Loop reads. */
 export type AgentRunReply = AgentWrites & { reply?: string; ran?: boolean; unresolvedSkills?: string[]; resultSubtype?: string | null; usage?: { costUsd?: number } };
 
+/** Shown as a skipped graph stage's reason in ssh server mode (the graph is built on this Mac; SSH graphs are not built yet). */
+export const GRAPH_UNAVAILABLE_IN_SSH = "Graph generation is not available in SSH server mode yet.";
+/** The Test Map log line when its graph refresh is skipped in ssh server mode: the map uses the existing graph or file matching. */
+export const GRAPH_REFRESH_SKIPPED_IN_SSH = "graph not refreshed: not available in SSH server mode yet; the map uses the last graph or file matching";
+
 export interface StageExecContext {
+  /** True in ssh server mode: the project is a folder on the server, so stages that need a graph on this Mac are skipped. */
+  serverFiles: boolean;
   /** Absolute root of the project the run started in. */
   projectRoot: string;
   /** The worktree run's id, or null for a run in the main working tree (host calls then carry no runId). */
@@ -58,6 +66,8 @@ export interface StageExecContext {
   isCancelled(): boolean;
   /** The host reported a shell stage as cancelled. */
   markCancelled(): void;
+  /** A host call lost the server link (SSH mode): the run ends as interrupted, not failed. Optional for callers that never reach the server. */
+  markLinkLost?(): void;
   /** "One item I name": the user's task for this run, added to every agent prompt. */
   runCommand?: string;
 }
@@ -162,9 +172,31 @@ async function outsideInputPath(ctx: StageExecContext, inputPath: string, paths:
   return candidates.map((path) => ({ path, importOnly: importOnly.includes(path) }));
 }
 
+/** The host's code when the SSH channel to the server is gone (desktop/workspace-core). */
+export function isLostConnection(e: unknown): boolean {
+  return typeof e === "object" && e !== null && (e as { code?: unknown }).code === "lost_connection";
+}
+
+/**
+ * Ends the run as interrupted after a lost server link. The marker is kept by the caller (see run-manager), so the
+ * run offers Resume once the app reconnects to the same server folder, exactly as after an app quit.
+ */
+export function stopForLostLink(ctx: StageExecContext): StageRunResult {
+  ctx.markLinkLost?.();
+  ctx.markCancelled();
+  ctx.log(LINK_LOST_SUMMARY);
+  return { ok: false, output: "Stage stopped: the connection to the server was lost." };
+}
+
 async function runShell(ctx: StageExecContext, s: LoopStage, target: LoopDefinition): Promise<StageRunResult> {
   const approvalToken = await ctx.approvalToken(s);
-  const r = await ctx.host<ShellRun>("loop_run_stage", { stageId: s.id, loopId: target.id, approvalToken, timeoutSecs: s.timeoutSeconds, ...stageHostArgs(ctx.runId) });
+  let r: ShellRun;
+  try {
+    r = await ctx.host<ShellRun>("loop_run_stage", { stageId: s.id, loopId: target.id, approvalToken, timeoutSecs: s.timeoutSeconds, ...stageHostArgs(ctx.runId) });
+  } catch (e) {
+    if (!isLostConnection(e)) throw e;
+    return stopForLostLink(ctx);
+  }
   if (r.cancelled) ctx.markCancelled();
   return { ok: !r.timedOut && !r.cancelled && r.exitCode === 0, output: r.cancelled ? "Stage cancelled." : [r.stdout, r.stderr, ...(r.timedOut ? [`Timed out after ${s.timeoutSeconds ?? "?"} s.`] : [])].filter(Boolean).join("\n") };
 }
@@ -175,7 +207,13 @@ async function runRegressionStage(ctx: StageExecContext, s: LoopStage, prefix: s
   // The checks live in the project's self-improvement folder (beside lessons.json), never in a code/<repo> tree.
   const r = await runRegression(ctx.fs, faultsRoot, {
     async verify(f) {
-      const v = await ctx.host<ShellRun>("loop_run_fault_verify", { rel: f.rel, approvalToken, timeoutSecs: s.timeoutSeconds });
+      let v: ShellRun;
+      try {
+        v = await ctx.host<ShellRun>("loop_run_fault_verify", { rel: f.rel, approvalToken, timeoutSecs: s.timeoutSeconds });
+      } catch (e) {
+        if (!isLostConnection(e)) throw e;
+        return stopForLostLink(ctx);
+      }
       return { ok: !v.timedOut && v.exitCode === 0, output: [v.stdout, v.stderr].filter(Boolean).join("\n") };
     },
     async ask(prompt) {
@@ -480,11 +518,16 @@ async function runTestMap(ctx: StageExecContext, s: LoopStage, prefix: string, p
   if (s.testOp === "map" && !prior.some((o) => o.stage.kind === "codeGraph")) {
     // A main-tree run maps into a folder of its own too: the project's graph may cover more repos than this run's one.
     const out = runGraphOut(ctx.runId) ?? "system/loop-runs/main-tree/graph";
-    try {
-      await ctx.host("graph_generate", { mode: "code", target: prefix || undefined, out });
-      graphPath = `${out}/graph-code.json`;
-    } catch (e) {
-      ctx.log(`graph not refreshed: ${e instanceof Error ? e.message : String(e)}; the map uses the last graph or file matching`);
+    if (ctx.serverFiles) {
+      // Graph generation is not available in ssh mode yet: go straight to the fallback, never call the host command.
+      ctx.log(GRAPH_REFRESH_SKIPPED_IN_SSH);
+    } else {
+      try {
+        await ctx.host("graph_generate", { mode: "code", target: prefix || undefined, out });
+        graphPath = `${out}/graph-code.json`;
+      } catch (e) {
+        ctx.log(`graph not refreshed: ${e instanceof Error ? e.message : String(e)}; the map uses the last graph or file matching`);
+      }
     }
   }
   const map = await buildTestMap(ctx.fs, prefix, structure, graphPath, new Date(), target.inputPath ?? "");
@@ -540,6 +583,8 @@ async function writeRefactorDigests(ctx: StageExecContext, prefix: string, scope
 }
 
 async function runGraph(ctx: StageExecContext, s: LoopStage, prefix: string, target: LoopDefinition): Promise<StageRunResult> {
+  // Shown as skipped, not failed: an ssh run goes on without a graph, like a once-per-run stage that already passed.
+  if (ctx.serverFiles) return { ok: true, output: GRAPH_UNAVAILABLE_IN_SSH, skipped: GRAPH_UNAVAILABLE_IN_SSH };
   if (s.graphOp !== "snapshot" && s.graphOp !== "verify") return { ok: false, output: "this graph stage has no operation chosen" };
   const out = runGraphOut(ctx.runId);
   const graphPath = graphPathFor(ctx.runId);

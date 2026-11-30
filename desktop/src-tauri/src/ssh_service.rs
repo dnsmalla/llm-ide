@@ -506,6 +506,21 @@ pub(crate) fn remove_live_check_folders(deps: &Deps, password: Option<&str>) -> 
     run_pinned(deps, &endpoint, &pinned, password, REMOVE).map(|_| ())
 }
 
+/// The state of the live Loop check's `sleep` stage process: `missing` (no pid file yet), `alive` or `gone`. The stage
+/// writes its pid to `$HOME/llmide-live-sleep.pid`; `remove` deletes that file after the read. Test-only, with a
+/// constant script over the pinned transport, because the transport takes only static script text.
+#[cfg(test)]
+pub(crate) fn live_sleep_state(deps: &Deps, password: Option<&str>, remove: bool) -> Result<String, FsError> {
+    const STATE: &str = r#"f="$HOME/llmide-live-sleep.pid"; if [ ! -f "$f" ]; then echo missing; elif kill -0 "$(cat "$f")" 2>/dev/null; then echo alive; else echo gone; fi"#;
+    const STATE_AND_REMOVE: &str = r#"f="$HOME/llmide-live-sleep.pid"; if [ ! -f "$f" ]; then echo missing; elif kill -0 "$(cat "$f")" 2>/dev/null; then echo alive; else echo gone; fi; rm -f -- "$f""#;
+    let endpoint = saved_endpoint(password)?;
+    let pin = require_pin(&endpoint)?;
+    let pinned = pinned_dir(&endpoint, &pin)?;
+    let script = if remove { STATE_AND_REMOVE } else { STATE };
+    let output = run_pinned(deps, &endpoint, &pinned, password, script)?;
+    Ok(output.stdout.trim().to_string())
+}
+
 /// The bundle sha the server's current release was installed from, read with the constant PROBE script over the
 /// pinned transport. Test-only, for the live check, which compares it with the bundle this build holds. The
 /// production path reads it inside connect.

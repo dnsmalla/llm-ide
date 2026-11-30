@@ -1,0 +1,19 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { load } from "./helpers.mjs";
+
+const { backgroundRoot } = await load("background-scope.ts");
+
+test("background loops: local and hub mode keep their project root, unknown mode is off", () => {
+  assert.equal(backgroundRoot("local", "/Users/me/proj", "loop"), "/Users/me/proj");
+  assert.equal(backgroundRoot("remote", "/Users/me/proj", "loop"), "/Users/me/proj", "hub keeps its loops");
+  assert.equal(backgroundRoot("local", "/Users/me/proj", "autotasks"), "/Users/me/proj");
+  assert.equal(backgroundRoot(undefined, "/Users/me/proj", "loop"), null, "mode not known yet");
+  assert.equal(backgroundRoot("local", null, "loop"), null, "no project");
+});
+
+test("ssh mode: the Loop schedule runs against the server folder, Auto Tasks stays off", () => {
+  assert.equal(backgroundRoot("ssh", "/srv/p", "loop"), "/srv/p");
+  assert.equal(backgroundRoot("ssh", "/srv/p", "autotasks"), null, "Auto Tasks stays off in ssh mode");
+  assert.equal(backgroundRoot("ssh", null, "loop"), null, "no project");
+});

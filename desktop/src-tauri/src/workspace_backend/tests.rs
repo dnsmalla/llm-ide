@@ -74,6 +74,10 @@ impl WorkspaceApi for FakeApi {
     fn close(&self) {
         self.closed.store(true, Ordering::SeqCst);
     }
+
+    fn protocol(&self) -> u64 {
+        LOOP_PROTOCOL
+    }
 }
 
 /// Hands out one fake per connect. `factory` gets the connect's index, so a test can make the second channel

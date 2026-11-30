@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 
 /// Version of this wire format, reported by `hello`. The host refuses a helper that reports another value, and the
 /// helper's build version is deliberately not compared. Bump it when a message changes shape.
-pub const PROTOCOL: u64 = 2;
+pub const PROTOCOL: u64 = 3;
 
 /// The longest line either side accepts. The largest legitimate message is a 64 MB file inside one JSON line.
 pub const MAX_LINE_BYTES: usize = 64 * 1024 * 1024;
@@ -24,9 +24,22 @@ pub const MAX_LINE_BYTES: usize = 64 * 1024 * 1024;
 pub const EVENT_SEARCH: &str = "search";
 pub const EVENT_WATCH: &str = "watch";
 pub const EVENT_CLONE: &str = "clone";
+pub const EVENT_LOOP_OUTPUT: &str = "loop_output";
+pub const EVENT_LOOP_DONE: &str = "loop_done";
 
 /// The command that opens a channel; a helper that predates it answers `unsupported` or `bad_request`.
 pub const CMD_HELLO: &str = "hello";
+pub const CMD_LOOP_JOB_START: &str = "loop_job_start";
+pub const CMD_LOOP_CANCEL: &str = "loop_cancel";
+/// Sent by the host every `LOOP_PING_SECS` while a remote job waits, so the helper can tell a silent network drop from
+/// a job that is simply quiet. The helper answers it at once, so it never waits behind a queued request.
+pub const CMD_LOOP_PING: &str = "loop_ping";
+
+/// How often the host pings the helper while at least one Loop job runs on it.
+pub const LOOP_PING_SECS: u64 = 15;
+/// How long the helper lets its running jobs go without hearing any line from the host before it cancels them. Four
+/// missed pings, so one slow round trip does not stop a healthy stage, while a dead link stops the stage within a minute.
+pub const LOOP_IDLE_CANCEL_SECS: u64 = 60;
 
 /// Codes the two sides must agree on. The desktop branches on each.
 pub const ROOT_MISSING_CODE: &str = "root_missing";
@@ -246,7 +259,7 @@ mod tests {
     #[test]
     fn typed_replies_serialise_to_the_historic_json() {
         let hello = Hello { git: true, protocol: PROTOCOL, version: "1.2.3".into() };
-        assert_eq!(serde_json::to_string(&hello).unwrap(), r#"{"git":true,"protocol":2,"version":"1.2.3"}"#);
+        assert_eq!(serde_json::to_string(&hello).unwrap(), r#"{"git":true,"protocol":3,"version":"1.2.3"}"#);
         let opened = Opened { name: "p".into(), root: "/h/p".into() };
         assert_eq!(serde_json::to_string(&opened).unwrap(), r#"{"name":"p","root":"/h/p"}"#);
         assert_eq!(serde_json::to_string(&MadeDir { path: "/h/x".into() }).unwrap(), r#"{"path":"/h/x"}"#);
