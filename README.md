@@ -3,7 +3,7 @@
 > A local-first AI workspace. Capture meetings and sources, plan in a searchable library, automate code review and implementation, and send work to GitHub or GitLab when you approve it. Everything runs on your computer unless you allow an outbound action.
 
 [![Version](https://img.shields.io/badge/version-2.0.0-blue.svg)](./extension/package.json)
-[![API](https://img.shields.io/badge/wire%20API-v145-green.svg)](./extension/server.mjs)
+[![API](https://img.shields.io/badge/wire%20API-v167-green.svg)](./extension/server.mjs)
 [![Manifest](https://img.shields.io/badge/manifest-V3-orange.svg)](./extension/manifest.json)
 [![License](https://img.shields.io/badge/license-MIT-lightgrey.svg)](#license)
 
@@ -50,6 +50,19 @@ For the Chrome extension, also run `cd extension && npm run build && npm run ser
 **Team and roles:** Settings → Team (owners and admins on a hub): [members](docs/how-to/manage-team-members.md) and [project roles](docs/how-to/project-roles.md).
 
 **Integrations:** GitHub · GitLab (gitlab.com, nested groups) · Backlog · Linear · Slack · Box · MCP connectors · user plugins.
+
+**Build a macOS DMG:** builds on your own Mac; no CI involved.
+
+```bash
+node desktop/scripts/stage-hub-core.mjs                                   # fresh SSH bundle
+LLMIDE_OMIT_SOURCE_ROOT=1 LLMIDE_ADHOC_SIGN=1 scripts/build-desktop-mac.sh --dmg
+```
+
+The `.dmg` lands next to the `.app` in `desktop/src-tauri/target/release/bundle/macos/`, named
+`LLM-IDE-<version>-<arch>.dmg`. `LLMIDE_OMIT_SOURCE_ROOT=1` keeps your checkout path out of the
+app you hand out; `LLMIDE_ADHOC_SIGN=1` signs ad-hoc instead of with a personal certificate from
+your keychain. Details and other platforms: [desktop/PACKAGING.md](desktop/PACKAGING.md) ·
+[desktop/RUN-ON-MAC.md](desktop/RUN-ON-MAC.md).
 
 ## How it fits together
 
