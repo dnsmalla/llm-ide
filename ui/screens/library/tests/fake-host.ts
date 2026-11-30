@@ -14,6 +14,7 @@ export class FakeHost implements NotesHost {
   calls = { list: 0, heads: 0, read: 0, headFiles: 0 };
   failList: NotesError | null = null;
   failHeads = false;
+  failRoot: NotesError | null = null;
   headDelay: () => Promise<void> = async () => {};
   chunk = 256 * 1024;
 
@@ -22,6 +23,7 @@ export class FakeHost implements NotesHost {
   }
 
   async rootGet(): Promise<NotesRoot | null> {
+    if (this.failRoot) throw this.failRoot;
     return this.root;
   }
   async rootChoose(): Promise<NotesRoot | null> {
