@@ -32,7 +32,7 @@ pub const NOTE_COMMANDS: [&str; 9] = [
 
 /// Every code a note error can carry. A code outside this list is not rebuilt, so it could not be shown as the
 /// same text; [`from_text`] reports such a text as `io` with its whole message.
-pub const NOTE_CODES: [&str; 23] = [
+pub const NOTE_CODES: [&str; 22] = [
     "no_root",
     "invalid_root",
     "outside_root",
@@ -54,8 +54,9 @@ pub const NOTE_CODES: [&str; 23] = [
     "changed",
     "not_a_directory",
     "protected_path",
-    "unsupported",
     "unsupported_encoding",
+    // NOTE: "unsupported" is not a note code. The SSH client rewrites that code to "the server part is older", so a
+    // note error carrying it would be misreported as a version mismatch.
 ];
 
 pub fn is_notes_command(cmd: &str) -> bool {
@@ -184,6 +185,13 @@ mod tests {
     fn a_link_fault_keeps_only_its_message() {
         let fault = FsError { code: "lost", message: "The link to the server dropped.".into() };
         assert_eq!(wire_text(&fault), "The link to the server dropped.");
+    }
+
+    #[test]
+    fn a_note_text_starting_unsupported_is_not_rewritten_as_an_older_server() {
+        assert!(!NOTE_CODES.contains(&"unsupported"));
+        let mapped = from_text::<()>(Err("unsupported: a stray note message".into())).unwrap_err();
+        assert_eq!(mapped.code, "io", "only the server's own unsupported answer means an older server");
     }
 
     #[test]
