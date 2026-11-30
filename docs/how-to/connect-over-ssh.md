@@ -359,7 +359,22 @@ the server. Loop does not read or write this computer's project files in SSH mod
   server mode yet.` The rest of the run continues.
 - **Runs belong to a server folder.** A Loop run belongs to the server folder that was open when it started. Open
   that folder again to continue it; from another server folder, the run cannot be reached.
-- **Still local only.** Factory, Auto Tasks, Graph, Doc Gen, Visual and Live stay on this computer in SSH mode.
+- **Still local only.** Factory, Auto Tasks, Graph and Live stay on this computer in SSH mode.
+
+### Doc Gen and Visual on the server
+
+Doc Gen and Visual generate on the server, with the server's core and the server's Claude CLI. The documents are
+written to a folder on the server, not to this computer.
+
+- **Log in to Claude on the server.** Generation runs `claude` as your server user. Run `claude login` on the server
+  once; without it, generation cannot finish on the server.
+- **Choose the output folder on the server.** In the Output folder section, choose **Choose server folder…** and type
+  its full path (for example `/home/me/reports`). The server checks the path and keeps it for this server only, so a
+  folder chosen for one server never receives documents from another. A folder chosen on this computer is not used
+  in SSH mode.
+- **Reveal copies the server path.** This computer's file manager cannot show a server file, so Reveal copies the path.
+- **Mermaid diagrams render on this computer.** The diagram renderer is kept in this Mac's data folder and drawn by
+  this Mac's window, so the server does not need it.
 
 ### The helper
 
