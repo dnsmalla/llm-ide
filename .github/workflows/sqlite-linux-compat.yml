@@ -17,6 +17,10 @@ jobs:
     # manylinux_2_28 is AlmaLinux 8 (glibc 2.28), so anything linked here runs on the 2.31 servers.
     container:
       image: quay.io/pypa/manylinux_2_28_x86_64
+    # A container job runs steps with `sh -e` by default; the steps use bash (process substitution, here-strings).
+    defaults:
+      run:
+        shell: bash
     env:
       # Must match desktop/scripts/node-pin.json; the first step fails if they differ.
       NODE_VERSION: '22.23.4'
