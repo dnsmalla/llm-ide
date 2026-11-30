@@ -1,5 +1,7 @@
-import { host, isHostAvailable } from "../shell/host.ts";
+import { host, inSshMode, isHostAvailable } from "../shell/host.ts";
 import { isRecord } from "../../kit/src/decode.ts";
+// repo-link.ts imports repo-config only for types, so this runtime import is not a cycle.
+import { linkedFolderOf } from "../tasks/repo-link.ts";
 
 // The Mac's Repositories card (Features/SourceControl/Views/RepoSettingsSection.swift) for the desktop:
 // GitLab/GitHub tabs, a write-only token per provider, the per-provider automation allow-list and the saved
@@ -39,12 +41,17 @@ const MAX_REPOS = 50;
 const MAX_URL = 500;
 const MAX_NAME = 120;
 const MAX_PATH = 4096;
+// NOTE: one repository can be cloned on several servers over time; the cap keeps the stored list small.
+const MAX_SERVER_CLONES = 8;
 
 export interface SavedRepo {
   id: string;
   displayName: string;
   url: string;
+  /** The Mac's clone path. Local mode only: a server clone never writes it (see applyCloneResult). */
   clonePath: string;
+  /** Absolute clone paths made on SSH servers, oldest first, at most MAX_SERVER_CLONES. */
+  serverClonePaths: string[];
   active: boolean;
 }
 
@@ -67,6 +74,23 @@ export function defaultRepoConfig(): RepoConfig {
   };
 }
 
+/**
+ * Keeps the usable paths from a stored or new list: strings only, trimmed, no empties, no duplicates (a repeat moves
+ * to the newest position), and only the most recent MAX_SERVER_CLONES.
+ */
+function keepRecentServerClonePaths(paths: readonly unknown[]): string[] {
+  const out: string[] = [];
+  for (const x of paths) {
+    if (typeof x !== "string") continue;
+    const p = x.trim().slice(0, MAX_PATH);
+    if (p === "") continue;
+    const at = out.indexOf(p);
+    if (at >= 0) out.splice(at, 1);
+    out.push(p);
+  }
+  return out.slice(-MAX_SERVER_CLONES);
+}
+
 function decodeRepos(v: unknown): SavedRepo[] {
   if (!Array.isArray(v)) return [];
   const out: SavedRepo[] = [];
@@ -78,7 +102,8 @@ function decodeRepos(v: unknown): SavedRepo[] {
     const clonePath = text(row.clonePath, MAX_PATH);
     const active = row.active === true && !activeSeen;
     if (active) activeSeen = true;
-    out.push({ id: text(row.id, 80) || newId(), displayName: name, url, clonePath, active });
+    const serverClonePaths = keepRecentServerClonePaths(Array.isArray(row.serverClonePaths) ? row.serverClonePaths : []);
+    out.push({ id: text(row.id, 80) || newId(), displayName: name, url, clonePath, serverClonePaths, active });
     if (out.length >= MAX_REPOS) break;
   }
   // There is always at most one active row; a blob with none activates the first (the Mac's delete rule).
@@ -231,12 +256,24 @@ export async function hydrateRepoConfig(
   return "unchanged";
 }
 
-/** The active saved clone's absolute path when it lives inside `projectRoot`; otherwise the project root. */
+/**
+ * The active saved clone's absolute path when it lives inside `projectRoot`; otherwise the project root. In ssh mode
+ * the clone is the server clone inside the server project (the Mac path is not a path on the server).
+ */
 export function terminalCwd(projectRoot: string | null): string | null {
   if (!projectRoot) return null;
   const root = projectRoot.replace(/\/+$/, "");
   try {
+    const ssh = inSshMode();
     const c = readRepoConfig();
+    if (ssh) {
+      for (const r of [...c.saved.github, ...c.saved.gitlab]) {
+        if (!r.active) continue;
+        const folder = linkedFolderOf(r, true, root);
+        if (folder !== null) return folder === "" ? root : `${root}/${folder}`;
+      }
+      return projectRoot;
+    }
     const repo = [...c.saved.github, ...c.saved.gitlab].find((r) => r.active && r.clonePath.trim() !== "");
     const path = repo?.clonePath.trim();
     return path && path.startsWith(`${root}/`) ? path : projectRoot;
@@ -266,8 +303,10 @@ export function validateRepoUrl(raw: string, provider?: RepoProvider): string | 
       // The URL is saved in the project's repo config: a token in it would sit on disk in plain text.
       if (u.username || u.password) return "Remove the name or token from the URL; add the token in Settings → Repositories.";
       // Mirrors parse_repo's provider check in desktop/workspace-core/src/project/clone.rs: one rule on each side.
-      if (provider === "github" && u.hostname === "gitlab.com") return "This is a GitLab URL. Add it on the GitLab tab.";
-      if (provider === "gitlab" && u.hostname === "github.com") return "This is a GitHub URL. Add it on the GitHub tab.";
+      // URL() lowercases the host; a leading www. is the same host, as parse_repo treats it.
+      const host = u.hostname.replace(/^www\./, "");
+      if (provider === "github" && host === "gitlab.com") return "This is a GitLab URL. Add it on the GitLab tab.";
+      if (provider === "gitlab" && host === "github.com") return "This is a GitHub URL. Add it on the GitHub tab.";
       return u.pathname.replace(/^\/+|\/+$/g, "") ? null : "The URL needs an owner/repo path.";
     } catch {
       return "That is not a valid URL.";
@@ -371,11 +410,17 @@ export async function resolveCloneGrant(
 }
 
 /**
- * Records a finished clone. Local mode keeps the path for the Loop, Factory and Review; a server clone leaves the
- * saved repository alone so the Mac path that local mode uses is not overwritten.
+ * Records a finished clone. Local mode keeps the path for the Loop, Factory and Review. A server clone never touches
+ * `clonePath` (that is the Mac's path, which local mode still uses); it is listed in `serverClonePaths` instead, so
+ * the Auto Tasks and Factory gates can find the clone that lives on the server.
  */
 export function applyCloneResult(c: RepoConfig, provider: RepoProvider, id: string, clonedPath: string, sshMode: boolean): RepoConfig {
-  return sshMode ? c : updateSavedRepo(c, provider, id, { clonePath: clonedPath });
+  if (!sshMode) return updateSavedRepo(c, provider, id, { clonePath: clonedPath });
+  if (!c.saved[provider].some((r) => r.id === id) || clonedPath.trim() === "") return c;
+  const n = copy(c);
+  const row = n.saved[provider].find((r) => r.id === id)!;
+  row.serverClonePaths = keepRecentServerClonePaths([...row.serverClonePaths, clonedPath]);
+  return n;
 }
 
 export function newId(): string {
@@ -386,18 +431,21 @@ export function newId(): string {
   }
 }
 
+// Arrays are copied too: a shared serverClonePaths array would let an edit to one config change the other.
+const copyRepo = (r: SavedRepo): SavedRepo => ({ ...r, serverClonePaths: [...r.serverClonePaths] });
+
 function copy(c: RepoConfig): RepoConfig {
   return {
     ...c,
     operations: { gitlab: [...c.operations.gitlab], github: [...c.operations.github] },
-    saved: { gitlab: c.saved.gitlab.map((r) => ({ ...r })), github: c.saved.github.map((r) => ({ ...r })) },
+    saved: { gitlab: c.saved.gitlab.map(copyRepo), github: c.saved.github.map(copyRepo) },
   };
 }
 
 export function addSavedRepo(c: RepoConfig, provider: RepoProvider): RepoConfig {
   if (c.saved[provider].length >= MAX_REPOS) return c;
   const n = copy(c);
-  n.saved[provider].push({ id: newId(), displayName: "", url: "", clonePath: "", active: n.saved[provider].length === 0 });
+  n.saved[provider].push({ id: newId(), displayName: "", url: "", clonePath: "", serverClonePaths: [], active: n.saved[provider].length === 0 });
   return n;
 }
 
@@ -406,7 +454,12 @@ export function updateSavedRepo(c: RepoConfig, provider: RepoProvider, id: strin
   const row = n.saved[provider].find((r) => r.id === id);
   if (!row) return c;
   if (patch.displayName !== undefined) row.displayName = patch.displayName.slice(0, MAX_NAME);
-  if (patch.url !== undefined) row.url = patch.url.slice(0, MAX_URL);
+  if (patch.url !== undefined) {
+    const url = patch.url.slice(0, MAX_URL);
+    // NOTE: a server clone is recorded for one repository; after a URL change it would link the wrong one.
+    if (url !== row.url) row.serverClonePaths = [];
+    row.url = url;
+  }
   if (patch.clonePath !== undefined) row.clonePath = patch.clonePath.slice(0, MAX_PATH);
   return n;
 }

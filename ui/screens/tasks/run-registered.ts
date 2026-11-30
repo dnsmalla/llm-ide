@@ -3,7 +3,7 @@
 // here; the caller shows and records the outcome. A refusal that is not a failure carries a code in SKIP_CODES.
 import { readRepoConfig } from "../settings/repo-config.ts";
 import { createHostFs, type FsApi } from "../explorer/fs";
-import { invokeHost } from "../shell/host";
+import { inSshMode, invokeHost } from "../shell/host";
 import { changedPathArgs } from "../loop/native/worktree-run.ts";
 import { shellBus } from "../shell/bus";
 import type { CoreClient } from "../shell/core";
@@ -47,7 +47,7 @@ async function changedPathsNow(projectRoot: string): Promise<string[] | null> {
 const taskActions: TaskActions = {
   startFactory: async (ids, root) => (await import("../loop/native/run-manager-host.ts")).startIssueRuns(root, ids),
   factoryItemKeys: async (root) => (await import("../loop/native/run-manager-host.ts")).factoryItemKeys(root),
-  issueRunnableHere: (issue, root) => repoForIssue(issue, readRepoConfig().saved, root) !== null,
+  issueRunnableHere: (issue, root) => repoForIssue(issue, readRepoConfig().saved, root, inSshMode()) !== null,
   // Opens the pending card on the Factory board (goto-section, as Issues → Send to Factory does); never ships.
   reviewPendingMerge: async () => {
     const [review, anchor] = await Promise.all([import("./ship-review.ts"), import("../factory/anchor.ts")]);

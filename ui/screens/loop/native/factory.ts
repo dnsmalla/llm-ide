@@ -10,7 +10,7 @@ import { STEP_REVIEW_SKILL } from "./review.ts";
 import type { LoopRunOutcome } from "./runner.ts";
 import type { LoopTemplate } from "./templates.ts";
 import { PROMPTS } from "../../tasks/prompts.generated.ts";
-import { clonePathInProject } from "../../tasks/repo-link.ts";
+import { clonePathsFor, linkedFolderOf } from "../../tasks/repo-link.ts";
 import { isRecord } from "../../../kit/src/decode.ts";
 
 export const FACTORY_DEFAULT_KEY = "factory";
@@ -411,14 +411,17 @@ export function workItemFromText(text: string): WorkItem {
   return { source: "text", id: null, title: oneLine(first, 120) || "Untitled work item", body: text.slice(0, MAX_BODY_CHARS), repo: null };
 }
 
-/** The project-relative folder of the saved clone an issue was imported from; null when none lies inside the project. */
-export function repoForIssue(issue: { provider: string; repo: string }, saved: RepoConfig["saved"], projectRoot: string): string | null {
+/**
+ * The project-relative folder of the saved clone an issue was imported from; null when none lies inside the project.
+ * `ssh` picks the clones that live on the server (serverClonePaths) instead of this Mac's clonePath.
+ */
+export function repoForIssue(issue: { provider: string; repo: string }, saved: RepoConfig["saved"], projectRoot: string, ssh: boolean): string | null {
   const provider = issue.provider === "gitlab" ? "gitlab" : issue.provider === "github" ? "github" : null;
   if (!provider || !issue.repo) return null;
   const want = issue.repo.toLowerCase();
-  const hit = saved[provider].find((r) => r.clonePath.trim() !== "" && repoKeyOf(provider, r.url)?.toLowerCase() === want);
+  const hit = saved[provider].find((r) => clonePathsFor(r, ssh).length > 0 && repoKeyOf(provider, r.url)?.toLowerCase() === want);
   if (!hit) return null;
-  return clonePathInProject(hit.clonePath, projectRoot);
+  return linkedFolderOf(hit, ssh, projectRoot);
 }
 
 const SKIP_SPEC_DIRS = new Set(["llm-doc/factory", "llm-doc/loop"]);

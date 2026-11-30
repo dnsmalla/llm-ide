@@ -52,6 +52,13 @@ test("shipRequest words a non-Factory run as its loop and keeps the Factory defa
   assert.doesNotMatch(refactor.body, /Factory/);
 });
 
+test("shipTarget: a run in a server clone matches; a Mac clone still matches; an unrelated path does not", () => {
+  const config = decodeRepoConfig({ saved: { github: [{ id: "h", url: "https://github.com/acme/web", clonePath: "/Users/me/web/", serverClonePaths: ["/srv/p/code/web"], active: true }] } });
+  assert.deepEqual(m.shipTarget({ ...info, repo: "/srv/p/code/web/" }, config), { provider: "github", slug: "acme/web" }, "server path, trailing slash ignored");
+  assert.deepEqual(m.shipTarget({ ...info, repo: "/Users/me/web" }, config), { provider: "github", slug: "acme/web" }, "Mac path");
+  assert.equal(m.shipTarget({ ...info, repo: "/srv/p/code/other" }, config), null, "unrelated path");
+});
+
 test("shipRequest picks gitlab for a gitlab saved repo", () => {
   const config = decodeRepoConfig({ saved: {
     github: [{ id: "h", url: "https://github.com/acme/other", clonePath: "/p/code/other", active: true }],

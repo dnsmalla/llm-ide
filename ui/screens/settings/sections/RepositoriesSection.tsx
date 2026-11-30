@@ -282,7 +282,6 @@ export default function RepositoriesSection() {
       await call(client, "POST", "/auth/me/repos", { path: result.path }).catch(() => { registered = false; });
       setCloneFor(null);
       setCloneToken("");
-      shellBus.publish({ type: "project-changed" });
       setCloneNotice(`Cloned ${result.name} into code/. Open Library or Explorer to browse it.${registered ? "" : " Issues and the graph may not see it until you add it under Library → Sources."}`);
       // Make the same repository visible in Issues/Gantt: import its open issues into the core cache.
       await importIssuesFor(r, true);
@@ -294,6 +293,8 @@ export default function RepositoriesSection() {
       return false;
     } finally {
       setCloning(null);
+      // The host removes code/<name> when a clone fails, so the Explorer must refresh on failure too, not only on success.
+      shellBus.publish({ type: "project-changed" });
     }
   };
 

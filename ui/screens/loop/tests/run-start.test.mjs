@@ -12,7 +12,7 @@ const ROOT = "/p";
 const slug = loopBranchSlug(plain.name, plain.id, []);
 const infoFor = (runId) => ({ runId, project: ROOT, repo: "/p/code/app", worktree: `${ROOT}/system/loop-worktrees/${runId}`, branch: `loop/${runId}`, baseCommit: "0123456789abcdef" });
 const MERGED = { url: "https://gitlab.com/g/r/-/merge_requests/7", since: "2026-01-01T00:00:00.000Z" };
-const repoConfig = { saved: { github: [], gitlab: [{ id: "1", displayName: "r", url: "https://gitlab.com/g/r", clonePath: "/p/code/app", active: true }] } };
+const repoConfig = { saved: { github: [], gitlab: [{ id: "1", displayName: "r", url: "https://gitlab.com/g/r", clonePath: "/p/code/app", serverClonePaths: [], active: true }] } };
 
 /** Fakes that record every call in order; `over` replaces any of them. */
 function make(over = {}) {

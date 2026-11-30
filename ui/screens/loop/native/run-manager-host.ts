@@ -24,7 +24,7 @@ import { NOTE } from "../../factory/columns.ts";
 import { isFactoryLoop } from "./factory.ts";
 import { isManualOnly, loadLoops } from "./store.ts";
 import { coreStatusStore } from "../../shell/runtime";
-import { isHostAvailable } from "../../shell/host";
+import { inSshMode, isHostAvailable } from "../../shell/host";
 import { chunkShipRequests, decodeShipResults, decodeWorktreeList } from "../../factory/board-model.ts";
 import type { ShipStatus } from "../../factory/columns.ts";
 import { cancelRun, configureRunManager, concurrency, liveRuns, postRunNotice, projectGuardedFs, setRunNote, startRun } from "./run-manager.ts";
@@ -121,7 +121,7 @@ export function installRunManagerHost(): void {
       reportIncident: (message) => reportUiIncident("loop", message),
     },
     // An issue runs in the clone Settings → Repositories maps its owner/name slug to (null = not mapped).
-    repoForSlug: (provider, slug, projectRoot) => repoForIssue({ provider, repo: slug }, readRepoConfig().saved, projectRoot),
+    repoForSlug: (provider, slug, projectRoot) => repoForIssue({ provider, repo: slug }, readRepoConfig().saved, projectRoot, inSshMode()),
     activeProject,
     // A stage boundary renews the phone command's lease instead of waiting for the 60 s tick.
     onStage: () => { if (busDeps) kickPoll(busDeps); },

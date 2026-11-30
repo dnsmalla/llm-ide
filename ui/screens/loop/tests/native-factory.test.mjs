@@ -237,15 +237,21 @@ test("work items come from issues, specs and free text", async () => {
   assert.equal(f.workItemFromText("   ").title, "Untitled work item");
 
   const saved = decodeRepoConfig({ saved: { github: [{ id: "a", url: "https://github.com/acme/web", clonePath: "/p/code/web/", active: true }], gitlab: [{ id: "b", url: "grp/proj", clonePath: "/elsewhere/proj", active: true }] } }).saved;
-  assert.equal(f.repoForIssue({ provider: "github", repo: "acme/web" }, saved, "/p"), "code/web");
-  assert.equal(f.repoForIssue({ provider: "gitlab", repo: "grp/proj" }, saved, "/p"), null, "a clone outside the project is not used");
-  assert.equal(f.repoForIssue({ provider: "github", repo: "acme/other" }, saved, "/p"), null);
+  assert.equal(f.repoForIssue({ provider: "github", repo: "acme/web" }, saved, "/p", false), "code/web");
+  assert.equal(f.repoForIssue({ provider: "gitlab", repo: "grp/proj" }, saved, "/p", false), null, "a clone outside the project is not used");
+  assert.equal(f.repoForIssue({ provider: "github", repo: "acme/other" }, saved, "/p", false), null);
+
+  // In ssh mode the Mac clonePath is ignored: only a server clone inside the server project counts.
+  const serverSaved = decodeRepoConfig({ saved: { github: [{ id: "s", url: "https://github.com/acme/web", clonePath: "/Users/me/web", serverClonePaths: ["/p/code/web"], active: true }] } }).saved;
+  assert.equal(f.repoForIssue({ provider: "github", repo: "acme/web" }, serverSaved, "/p", true), "code/web", "ssh: the server clone links");
+  assert.equal(f.repoForIssue({ provider: "github", repo: "acme/web" }, serverSaved, "/p", false), null, "local: the Mac path is outside /p");
+  assert.equal(f.repoForIssue({ provider: "github", repo: "acme/web" }, saved, "/p", true), null, "ssh: a Mac-only clone does not link");
 
   // GitLab issues are imported under the full nested-group path, so the saved row must match on that path.
   const nested = decodeRepoConfig({ saved: { gitlab: [{ id: "n", url: "https://gitlab.com/grid-devs/personal/dinesh/smart-input", clonePath: "/p/code/smart-input", active: true }] } }).saved;
-  assert.equal(f.repoForIssue({ provider: "gitlab", repo: "grid-devs/personal/dinesh/smart-input" }, nested, "/p"), "code/smart-input");
-  assert.equal(f.repoForIssue({ provider: "gitlab", repo: "Grid-Devs/Personal/Dinesh/Smart-Input" }, nested, "/p"), "code/smart-input");
-  assert.equal(f.repoForIssue({ provider: "gitlab", repo: "dinesh/smart-input" }, nested, "/p"), null, "a different project with the same tail is not a match");
+  assert.equal(f.repoForIssue({ provider: "gitlab", repo: "grid-devs/personal/dinesh/smart-input" }, nested, "/p", false), "code/smart-input");
+  assert.equal(f.repoForIssue({ provider: "gitlab", repo: "Grid-Devs/Personal/Dinesh/Smart-Input" }, nested, "/p", false), "code/smart-input");
+  assert.equal(f.repoForIssue({ provider: "gitlab", repo: "dinesh/smart-input" }, nested, "/p", false), null, "a different project with the same tail is not a match");
 
   const files = ["llm-doc/c.md", "llm-doc/specs/a.md", "llm-doc/b.txt", "llm-doc/factory/2026/01/r-readiness.md", "llm-doc/loop/x.md"];
   const fs = {

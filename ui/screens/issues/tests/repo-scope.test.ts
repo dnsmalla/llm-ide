@@ -6,7 +6,7 @@ import { defaultRepoConfig } from "../../settings/repo-config.ts";
 
 const cfg = (github: string[], gitlab: string[]) => {
   const c = defaultRepoConfig();
-  const row = (url: string, displayName = "") => ({ id: url, displayName, url, clonePath: "", active: true });
+  const row = (url: string, displayName = "") => ({ id: url, displayName, url, clonePath: "", serverClonePaths: [], active: true });
   c.saved.github = github.map((u) => row(u));
   c.saved.gitlab = gitlab.map((u) => row(u, u.endsWith("project") ? "Main project" : ""));
   return c;

@@ -21,10 +21,60 @@ import {
   toggleAllowedOp,
   updateSavedRepo,
   validateRepoUrl,
+  terminalCwd,
   writeRepoConfig,
 } from "../repo-config.ts";
+import { setSshModeProvider } from "../../shell/host.ts";
 
 const mem = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k), m }; };
+
+test("serverClonePaths: a stored config without the field decodes to []; junk is dropped; the newest 8 are kept", () => {
+  const older = decodeRepoConfig({ saved: { github: [{ id: "a", url: "https://github.com/o/r", clonePath: "/m", active: true }] } });
+  assert.deepEqual(older.saved.github[0]!.serverClonePaths, []);
+  const junk = decodeRepoConfig({ saved: { github: [{ id: "a", url: "u", active: true, serverClonePaths: [" /srv/a ", "", 7, null, "/srv/a", "/srv/b"] }] } });
+  assert.deepEqual(junk.saved.github[0]!.serverClonePaths, ["/srv/a", "/srv/b"], "trimmed, no empties or non-strings, a repeat moves to the newest slot");
+  const many = Array.from({ length: 12 }, (_, i) => `/srv/${i}`);
+  const capped = decodeRepoConfig({ saved: { github: [{ id: "a", url: "u", active: true, serverClonePaths: many }] } });
+  assert.deepEqual(capped.saved.github[0]!.serverClonePaths, many.slice(-8), "only the newest 8 are kept");
+  const notList = decodeRepoConfig({ saved: { github: [{ id: "a", url: "u", active: true, serverClonePaths: "/srv/a" }] } });
+  assert.deepEqual(notList.saved.github[0]!.serverClonePaths, []);
+});
+
+test("serverClonePaths: a different URL drops the paths recorded for the old repository; the same URL keeps them", () => {
+  const c = decodeRepoConfig({ saved: { github: [{ id: "a", url: "https://github.com/o/old", clonePath: "", serverClonePaths: ["/srv/a"], active: true }] } });
+  const same = updateSavedRepo(c, "github", "a", { url: "https://github.com/o/old" });
+  assert.deepEqual(same.saved.github[0]!.serverClonePaths, ["/srv/a"], "unchanged URL keeps the clone");
+  const moved = updateSavedRepo(c, "github", "a", { url: "https://github.com/o/new" });
+  assert.deepEqual(moved.saved.github[0]!.serverClonePaths, [], "a new repository is not linked to the old clone");
+  assert.deepEqual(c.saved.github[0]!.serverClonePaths, ["/srv/a"], "the input is not mutated");
+});
+
+test("terminalCwd: ssh mode opens the server clone inside the server project; local mode keeps the Mac path rule", () => {
+  const realStorage = globalThis.localStorage;
+  const data = mem();
+  globalThis.localStorage = data as unknown as Storage;
+  try {
+    const cfg = decodeRepoConfig({ saved: { github: [{ id: "a", url: "https://github.com/o/r", clonePath: "/Users/me/r", serverClonePaths: ["/srv/p/code/r"], active: true }] } });
+    writeRepoConfig(cfg, data as unknown as Storage);
+    setSshModeProvider(() => true);
+    assert.equal(terminalCwd("/srv/p"), "/srv/p/code/r", "ssh: the server clone");
+    assert.equal(terminalCwd("/srv/q"), "/srv/q", "ssh: no server clone inside this project falls back to the root");
+    assert.equal(terminalCwd(null), null);
+    setSshModeProvider(() => false);
+    assert.equal(terminalCwd("/Users/me"), "/Users/me/r", "local: the Mac clone inside the project");
+    assert.equal(terminalCwd("/srv/p"), "/srv/p", "local: a Mac path outside the project falls back to the root");
+  } finally {
+    globalThis.localStorage = realStorage;
+    setSshModeProvider(() => false);
+  }
+});
+
+test("serverClonePaths: copies never share the array with the config they came from", () => {
+  const c = decodeRepoConfig({ saved: { github: [{ id: "a", url: "u", active: true, serverClonePaths: ["/srv/a"] }] } });
+  const next = setActiveRepo(c, "github", "a");
+  next.saved.github[0]!.serverClonePaths.push("/srv/x");
+  assert.deepEqual(c.saved.github[0]!.serverClonePaths, ["/srv/a"]);
+});
 
 test("defaults: every operation allowed, no repos, gitlab.com, no primary", () => {
   const d = defaultRepoConfig();
@@ -100,7 +150,7 @@ test("the stored blob round-trips through localStorage and a broken blob is igno
 });
 
 test("repo title: display name, else owner/repo from the URL, else a placeholder", () => {
-  const base = { id: "1", displayName: "", url: "", clonePath: "", active: true };
+  const base = { id: "1", displayName: "", url: "", clonePath: "", serverClonePaths: [], active: true };
   assert.equal(repoTitle(base), "Untitled repository");
   assert.equal(repoTitle({ ...base, url: "https://github.com/owner/repo.git" }), "owner/repo");
   assert.equal(repoTitle({ ...base, displayName: "Mine", url: "o/r" }), "Mine");
@@ -268,4 +318,8 @@ test("URL validation refuses a full URL from the other provider and names its ta
   assert.equal(validateRepoUrl("https://gitlab.com/group/sub/repo", "gitlab"), null);
   assert.equal(validateRepoUrl("owner/repo", "github"), null);
   assert.equal(validateRepoUrl("https://gitlab.com/group/repo"), null);
+  // www. and host case name the same host as the clone, so the other tab's message still applies to them.
+  assert.equal(validateRepoUrl("https://www.gitlab.com/group/repo", "github"), "This is a GitLab URL. Add it on the GitLab tab.");
+  assert.equal(validateRepoUrl("HTTPS://WWW.GitHub.com/owner/repo", "gitlab"), "This is a GitHub URL. Add it on the GitHub tab.");
+  assert.equal(validateRepoUrl("https://www.github.com/owner/repo", "github"), null);
 });
