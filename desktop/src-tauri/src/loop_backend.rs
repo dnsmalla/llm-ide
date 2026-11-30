@@ -16,19 +16,24 @@
 mod tests;
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{LazyLock, Mutex, MutexGuard};
 use std::time::Duration;
 
-use llmide_workspace_core::loops::exec::OutputSink;
-use llmide_workspace_core::loops::jobs::{job_key, JobReq};
+use llmide_workspace_core::loops::env_cache::{EnvPrepare, ENV_CACHE_STAGE_ID};
+use llmide_workspace_core::loops::exec::{OutputSink, StageRun};
+use llmide_workspace_core::loops::jobs::{job_key, JobKind, JobReq};
+use llmide_workspace_core::loops::spec::normalized_rel;
 use llmide_workspace_core::wire::{BUSY_CODE, CMD_LOOP_CANCEL, CMD_LOOP_JOB_START};
 use serde::de::DeserializeOwned;
+use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::confirm::herr;
-use crate::fs_ops::FsError;
+use crate::fs_ops::{FsError, R};
+use crate::loop_approval::ApprovalStore;
 use crate::loop_runner::request_cancel;
 use crate::ssh_workspace::{decode_error, lost};
 use crate::workspace_backend::{is_ssh_mode, on_blocking, on_remote, Connector, Remote};
@@ -102,9 +107,111 @@ pub(crate) async fn switch<T: Send + 'static>(
 }
 
 /// One short Loop command on the helper, its answer decoded as `T`.
-pub(crate) fn remote_short<T: DeserializeOwned>(remote: &Remote, connector: &dyn Connector, cmd: &str, args: Value) -> Result<T, FsError> {
-    let value = remote.loop_call(connector, cmd, args)?;
+pub(crate) fn remote_short<T: DeserializeOwned>(remote: &Remote, connector: &dyn Connector, cmd: &str, args: Value) -> R<T> {
+    decode(remote.loop_call(connector, cmd, args)?)
+}
+
+/// Decodes a helper answer; one that does not fit the expected shape is the app's `bad_response`.
+pub(crate) fn decode<T: DeserializeOwned>(value: Value) -> R<T> {
     serde_json::from_value(value).map_err(|_| herr(BAD_ANSWER_CODE, BAD_ANSWER_MESSAGE))
+}
+
+/// The host's approval inputs for one remote run: the store, the token the user's dialog minted, the identity the
+/// grant is bound to (`None` on this computer), and the time the grant is checked against.
+pub(crate) struct Grant<'a> {
+    pub store: &'a ApprovalStore,
+    pub token: Option<&'a str>,
+    pub backend: Option<&'a str>,
+    pub now: u64,
+}
+
+/// A saved command as the helper reads it from the project's files: its text and hash, and the names the approval
+/// dialog shows. The names are optional so an older helper that omits them still decodes.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RemoteSpec {
+    pub command: String,
+    pub hash: String,
+    #[serde(default)]
+    pub loop_id: Option<String>,
+    #[serde(default)]
+    pub loop_name: Option<String>,
+    #[serde(default)]
+    pub stage_name: Option<String>,
+}
+
+/// Turns a grant check's text into the error a Loop run returns.
+pub(crate) fn approval_error(message: String) -> FsError {
+    herr("loop_failed", message)
+}
+
+/// The two paths an approval is bound to, named by the server: the open project and the Loop's work folder. The
+/// host never reads them from its own disk in SSH mode.
+pub(crate) fn approval_roots(remote: &Remote, connector: &dyn Connector) -> R<(PathBuf, PathBuf)> {
+    let folder = remote.folder().ok_or_else(|| herr("no_project", "no project is open"))?;
+    let work: String = remote_short(remote, connector, "loop_work_root", json!({}))?;
+    Ok((PathBuf::from(folder.root), PathBuf::from(work)))
+}
+
+/// Runs one saved shell stage on the server after the host approved its exact command. The grant is checked here,
+/// before anything is sent; the helper then refuses with `approval_stale` if the file changed since.
+pub(crate) fn remote_stage(remote: &Remote, connector: &dyn Connector, grant: &Grant<'_>, stage_id: &str, loop_id: Option<&str>, run_id: Option<&str>, timeout_secs: Option<u64>, sink: Option<OutputSink>) -> R<StageRun> {
+    let saved: RemoteSpec = remote_short(remote, connector, "loop_spec", json!({"kind": "stage", "stageId": stage_id, "loopId": loop_id}))?;
+    if saved.command.is_empty() {
+        return Err(herr("loop_failed", "this stage has no command"));
+    }
+    let token = grant.token.ok_or_else(|| herr("loop_failed", "this shell stage needs a native host approval before it can run"))?;
+    let loop_id = saved.loop_id.clone().ok_or_else(|| herr("loop_failed", "this stage's loop could not be read on the server"))?;
+    let (project, work) = approval_roots(remote, connector)?;
+    grant.store.authorize_stage_at(token, &project, &work, &loop_id, stage_id, &saved.command, grant.backend, grant.now).map_err(approval_error)?;
+    let req = JobReq {
+        kind: JobKind::Stage,
+        stage_id: stage_id.to_string(),
+        loop_id,
+        rel: String::new(),
+        run_id: run_id.map(str::to_string),
+        expected_hash: saved.hash,
+        timeout_secs,
+    };
+    decode(remote_job(remote, connector, &req, sink)?)
+}
+
+/// Runs one fault report's `verify:` command on the server after the host approved it for this path.
+pub(crate) fn remote_fault(remote: &Remote, connector: &dyn Connector, grant: &Grant<'_>, rel: &str, run_id: Option<&str>, timeout_secs: Option<u64>) -> R<StageRun> {
+    let saved: RemoteSpec = remote_short(remote, connector, "loop_spec", json!({"kind": "fault", "rel": rel}))?;
+    let token = grant.token.ok_or_else(|| herr("loop_failed", "this fault verify command needs a native host approval before it can run"))?;
+    let key = normalized_rel(rel).map_err(approval_error)?;
+    let (project, work) = approval_roots(remote, connector)?;
+    grant.store.authorize_fault_at(token, &project, &work, &key, &saved.command, grant.backend, grant.now).map_err(approval_error)?;
+    let req = JobReq {
+        kind: JobKind::Fault,
+        stage_id: String::new(),
+        loop_id: String::new(),
+        rel: rel.to_string(),
+        run_id: run_id.map(str::to_string),
+        expected_hash: saved.hash,
+        timeout_secs,
+    };
+    decode(remote_job(remote, connector, &req, None)?)
+}
+
+/// Makes a run's environment ready on the server. The host's approval is required up front, even when the cache
+/// would hit, because the helper cannot ask the host mid-run; a run without a token is refused before anything starts.
+pub(crate) fn remote_env(remote: &Remote, connector: &dyn Connector, grant: &Grant<'_>, loop_id: &str, run_id: &str, timeout_secs: Option<u64>) -> R<EnvPrepare> {
+    let saved: RemoteSpec = remote_short(remote, connector, "loop_spec", json!({"kind": "env", "loopId": loop_id}))?;
+    let token = grant.token.ok_or_else(|| herr("loop_failed", "the environment setup needs a native host approval before it can run"))?;
+    let (project, work) = approval_roots(remote, connector)?;
+    grant.store.authorize_stage_at(token, &project, &work, loop_id, ENV_CACHE_STAGE_ID, &saved.command, grant.backend, grant.now).map_err(approval_error)?;
+    let req = JobReq {
+        kind: JobKind::Env,
+        stage_id: String::new(),
+        loop_id: loop_id.to_string(),
+        rel: String::new(),
+        run_id: Some(run_id.to_string()),
+        expected_hash: saved.hash,
+        timeout_secs,
+    };
+    decode(remote_job(remote, connector, &req, None)?)
 }
 
 /// The payload the screen gets for one line of a stage's output. Its shape is the `loop-stage-output` event's.
@@ -115,7 +222,7 @@ pub(crate) fn output_payload(stage_id: &str, run_id: Option<&str>, stdout: bool,
 /// Runs one job on the helper and waits for its result. `sink` gets each output line as it arrives. The result is the
 /// job's `StageRun` or `EnvPrepare` JSON, or the helper's error. A job whose key is already running is refused, so
 /// two waiters never share one result.
-pub(crate) fn remote_job(remote: &Remote, connector: &dyn Connector, req: &JobReq, sink: Option<OutputSink>) -> Result<Value, FsError> {
+pub(crate) fn remote_job(remote: &Remote, connector: &dyn Connector, req: &JobReq, sink: Option<OutputSink>) -> R<Value> {
     let client = remote.loop_client(connector)?;
     let key = job_key(req);
     let (done, outcome) = mpsc::channel();

@@ -308,11 +308,13 @@ fn only_an_environment_this_host_prepared_goes_on_path_when_it_is_already_there(
     let _ = std::fs::remove_dir_all(project);
 }
 
+/// In SSH mode the setup runs on the server. With no attached link there is no pinned identity to bind an approval
+/// to, so it is refused with the reconnect text before any server call, and this computer's project is never read.
 #[test]
-fn loop_env_prepare_refuses_in_ssh_mode() {
+fn loop_env_prepare_in_ssh_mode_without_a_link_asks_to_reconnect() {
     let _mode = crate::core_host::process_mode_guard();
     crate::core_host::set_process_mode(2);
     let out = tauri::async_runtime::block_on(loop_env_prepare("l".into(), "run-1".into(), None, None));
     crate::core_host::set_process_mode(0);
-    assert!(out.unwrap_err().contains("SSH server mode"));
+    assert_eq!(out.unwrap_err(), "Connect to the server again before running a Loop.");
 }
