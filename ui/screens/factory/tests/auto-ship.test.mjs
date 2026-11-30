@@ -77,3 +77,13 @@ test("a server refusal (secret found, push rejected) is recorded without echoing
   assert.doesNotMatch(out.blocked + w.comments.join(""), /ghp_/);
   assert.equal(w.saved.length, 0);
 });
+
+test("a passed run whose step reviews were left open says so at the top of the MR", async () => {
+  const w = world();
+  await autoShipRun(w.d, ctx({ stepReviewNote: " · step reviews: 2 unresolved, 1 skipped" }));
+  assert.equal(w.shipped[0].title, "Make buttons more colorful");
+  assert.match(w.shipped[0].body, /^> \*\*Step reviews left open: 2 unresolved, 1 skipped\.\*\*/);
+  const clean = world();
+  await autoShipRun(clean.d, ctx({ stepReviewNote: "" }));
+  assert.doesNotMatch(clean.shipped[0].body, /Step reviews left open/);
+});

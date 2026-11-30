@@ -97,7 +97,7 @@ async function shipFinishedRunOnce(e: FinishedRunShip): Promise<string> {
     // Queued behind this run's step comments, so the Ship comment lands after them.
     comment: async (text) => { trail?.post(text); await trail?.idle(); },
     now: () => new Date(),
-  }, { info: e.info, item: e.item, entry: e.entry, kind, failedStage: e.failedStage?.name ?? null, runPrefix: e.runPrefix, ...(e.processName ? { processName: e.processName } : {}), ...(e.mergedMr ? { mergedMr: e.mergedMr } : {}) });
+  }, { info: e.info, item: e.item, entry: e.entry, kind, failedStage: e.failedStage?.name ?? null, runPrefix: e.runPrefix, ...(e.stepReviewNote ? { stepReviewNote: e.stepReviewNote } : {}), ...(e.processName ? { processName: e.processName } : {}), ...(e.mergedMr ? { mergedMr: e.mergedMr } : {}) });
   return "shipped" in out ? `Draft MR: ${out.shipped}` : `MR not opened: ${out.blocked}`;
 }
 

@@ -21,7 +21,13 @@ export interface AutoShipDeps {
 }
 
 export interface RunEntry { id: string; startedAt: string }
-export interface AutoShipContext { info: RunInfo; item: WorkItem; entry: RunEntry; kind: AutoShipKind; failedStage: string | null; runPrefix: string; /** The loop that ran, when it is not the Factory: it names the MR text. */ processName?: string; /** The loop's previous MR (see the ship route's `mergedMr`). */ mergedMr?: string | null }
+export interface AutoShipContext { info: RunInfo; item: WorkItem; entry: RunEntry; kind: AutoShipKind; failedStage: string | null; runPrefix: string; /** Non-empty when step reviews ended unresolved or skipped. */ stepReviewNote?: string; /** The loop that ran, when it is not the Factory: it names the MR text. */ processName?: string; /** The loop's previous MR (see the ship route's `mergedMr`). */ mergedMr?: string | null }
+
+/** The MR's warning line when step reviews were left open; the run still passed its final review. */
+export function stepReviewLead(note: string | undefined): string {
+  const what = (note ?? "").replace(/^\s*·\s*step reviews:\s*/, "").trim();
+  return what ? `> **Step reviews left open: ${what}.** The final review approved, but check those steps before merging.` : "";
+}
 
 const quiet = async <T>(p: () => Promise<T>): Promise<T | null> => { try { return await p(); } catch { return null; } };
 
@@ -43,7 +49,7 @@ export async function autoShipRun(d: AutoShipDeps, c: AutoShipContext): Promise<
   const base = (await quiet(() => d.repoBranch(c.info.runId))) ?? "main";
   const review = (await quiet(() => d.readText(`${c.runPrefix}/.factory/REVIEW.md`))) ?? "";
   const req = shipRequest(c.info, c.item, { provider: target.provider, slug: target.slug, base }, review, diff.patchId, c.processName);
-  const lead = autoShipNote(c.kind, c.failedStage);
+  const lead = [autoShipNote(c.kind, c.failedStage), stepReviewLead(c.stepReviewNote)].filter(Boolean).join("\n\n");
   const body: ShipBody = { ...req, title: autoShipTitle(req.title, c.kind), body: (lead ? `${lead}\n\n${req.body}` : req.body).slice(0, 20_000), ...(c.mergedMr ? { mergedMr: c.mergedMr } : {}) };
   const result = (await quiet(() => d.ship(body))) ?? { ok: false as const, code: "error" };
   if (!result.ok) return stop(shipCopy(result));
