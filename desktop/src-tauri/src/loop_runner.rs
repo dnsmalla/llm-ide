@@ -7,22 +7,24 @@
 //! Output is captured with bounded buffers; the process is killed on timeout or when the caller cancels by dropping
 //! the task (the async command is blocking, so cancellation is bounded by the timeout).
 use std::collections::HashSet;
-use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::mpsc;
+use std::process::Command;
 use std::sync::Arc;
 use std::sync::{LazyLock, Mutex, MutexGuard};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use serde::Serialize;
 
 use crate::loop_approval::ApprovalStore;
-use crate::proc_tree::ManagedChild;
 
 // The Loop readers of loop.json and the fault reports live in workspace-core, so the SSH helper runs the same code.
 // The host keeps the approval, process and project wrappers below; these names stay reachable as `loop_runner::X`.
 pub(crate) use llmide_workspace_core::loops::spec::*;
+// The one stage runner and the one git runner also live in workspace-core: the host adds only its exit gate, its
+// cancel registry, its live-output sink and its environment, and passes them in through `StageHooks`.
+pub(crate) use llmide_workspace_core::loops::exec::{run_stage_with, OutputSink, ShellEnv, StageHooks, StageRun};
+pub(crate) use llmide_workspace_core::loops::exec_git::{git_command, guard_repo, run_git_guarded};
 
 /// Cancel requests keyed by run id; `""` is the legacy run that has no id. Stop on one run never stops another.
 static CANCEL: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
@@ -95,10 +97,11 @@ impl ExitGate {
 
 static EXIT_GATE: ExitGate = ExitGate::new();
 
-/// Called from the app's exit paths (`exit_cleanup`, the signal handler). A stage gets 2 s to end after SIGTERM before
+/// Called from the app's exit paths (`exit_cleanup`, the signal handler). A stage gets 3 s to end after SIGTERM before
 /// it is killed, so the wait covers that and a little more.
 pub(crate) fn stop_all_for_exit() -> usize {
-    EXIT_GATE.stop_all(Duration::from_millis(3500))
+    // Covers the stage's KILL_GRACE (3 s after TERM) plus a little, so the group is gone before the app returns.
+    EXIT_GATE.stop_all(Duration::from_millis(4000))
 }
 
 /// Refuses while a stage command runs: an update install or rebuild would stop it mid-work.
@@ -117,98 +120,6 @@ pub(crate) fn request_stop_all_for_exit() {
 /// The app did not exit after all (see `ExitGate::reopen`).
 pub(crate) fn resume_after_cancelled_exit() {
     EXIT_GATE.reopen();
-}
-
-use serde::Serialize;
-
-#[derive(Serialize, Clone, Debug, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct StageRun {
-    pub exit_code: Option<i32>,
-    pub stdout: String,
-    pub stderr: String,
-    pub timed_out: bool,
-    pub cancelled: bool,
-    pub duration_ms: u64,
-}
-
-const MAX_CAPTURE: usize = 400_000;
-/// Of `MAX_CAPTURE`, the part kept from the start; the rest is the most recent tail (test summaries print last).
-const CAPTURE_HEAD: usize = MAX_CAPTURE / 2;
-const DEFAULT_TIMEOUT_SECS: u64 = 600;
-
-fn clipped(mut s: String) -> String {
-    // Slack for the head/tail marker `Kept::text` adds, so a capture already cut that way is not cut again.
-    if s.len() > MAX_CAPTURE + 128 {
-        let mut cut = MAX_CAPTURE;
-        while !s.is_char_boundary(cut) { cut -= 1; }
-        s.truncate(cut);
-        s.push_str("\n… output truncated by the desktop host");
-    }
-    s
-}
-
-/// What a reader thread has captured so far. The bytes live in a shared buffer (not sent at EOF) so a stage that
-/// leaves a background process holding the pipe open still returns what it printed.
-/// The first `CAPTURE_HEAD` bytes and the most recent `MAX_CAPTURE - CAPTURE_HEAD`, with a count of what lay between.
-#[derive(Default)]
-struct Kept {
-    head: Vec<u8>,
-    tail: std::collections::VecDeque<u8>,
-    omitted: usize,
-}
-
-impl Kept {
-    fn push(&mut self, bytes: &[u8]) {
-        let room = CAPTURE_HEAD.saturating_sub(self.head.len()).min(bytes.len());
-        self.head.extend_from_slice(&bytes[..room]);
-        self.tail.extend(&bytes[room..]);
-        let over = self.tail.len().saturating_sub(MAX_CAPTURE - CAPTURE_HEAD);
-        if over > 0 { self.tail.drain(..over); self.omitted += over; }
-    }
-
-    fn text(&self) -> String {
-        let mut all = self.head.clone();
-        if self.omitted > 0 { all.extend_from_slice(format!("\n[… {} bytes omitted …]\n", self.omitted).as_bytes()); }
-        all.extend(self.tail.iter());
-        String::from_utf8_lossy(&all).into_owned()
-    }
-}
-
-struct Capture {
-    buf: Arc<Mutex<Kept>>,
-    done: mpsc::Receiver<()>,
-}
-
-impl Capture {
-    /// Waits until `deadline` for EOF, then returns whatever was captured either way.
-    fn collect(self, deadline: Instant) -> String {
-        let _ = self.done.recv_timeout(deadline.saturating_duration_since(Instant::now()));
-        self.buf.lock().unwrap_or_else(|p| p.into_inner()).text()
-    }
-}
-
-fn read_capped_stream<R: Read + Send + 'static>(mut reader: R, sink: Option<Arc<dyn Fn(&str, bool) + Send + Sync>>, stdout: bool) -> Capture {
-    let (tx, rx) = mpsc::channel();
-    let buf = Arc::new(Mutex::new(Kept::default()));
-    let shared = Arc::clone(&buf);
-    std::thread::spawn(move || {
-        let mut chunk = [0u8; 4096];
-        loop {
-            match reader.read(&mut chunk) {
-                Ok(0) | Err(_) => break,
-                Ok(n) => {
-                    {
-                        let mut kept = shared.lock().unwrap_or_else(|p| p.into_inner());
-                        kept.push(&chunk[..n]);
-                    }
-                    if let Some(cb) = &sink { cb(&String::from_utf8_lossy(&chunk[..n]), stdout); }
-                }
-            }
-        }
-        let _ = tx.send(());
-    });
-    Capture { buf, done: rx }
 }
 
 /// The canonical project root and the Loop working folder an approval is bound to.
@@ -296,8 +207,6 @@ fn run_command_at(work: &Path, command: &str, timeout_secs: Option<u64>) -> Resu
     run_command_keyed(work, command, timeout_secs, "")
 }
 
-type OutputSink = Arc<dyn Fn(&str, bool) + Send + Sync>;
-
 /// Where a run's stage output is sent while the stage is still running, keyed like `CANCEL` (a run id, or `""`).
 /// A stage's output used to reach the screen only when the command had finished, so a 20-minute test stage showed
 /// nothing and looked frozen.
@@ -341,123 +250,6 @@ pub(crate) fn run_command_keyed(work: &Path, command: &str, timeout_secs: Option
     run_command_at_cancellable(work, command, timeout_secs, sink, &|| is_cancelled(key))
 }
 
-/// The shell a saved stage command runs in: `/bin/sh -lc`, like the Mac app's Loop. Windows has no `/bin/sh`, so
-/// there it is the system `cmd.exe /D /S /C` (`/D` skips AutoRun hooks; `/S` takes the quoted command verbatim).
-/// Unix: a Finder/Dock launch gives the app a minimal PATH, and `-l` reads only /etc/profile and ~/.profile, so tools
-/// from ~/.zshrc (conda, pyenv, nvm, Homebrew) are missing. When the user's login-shell PATH can be read it is used
-/// with `-c`, not `-lc`: on macOS a login `sh` runs `path_helper`, which puts /usr/bin back first and so picks Xcode's
-/// `python3` over the user's. That PATH already holds what the login shell sets up. Otherwise `-lc` as before.
-#[cfg(not(windows))]
-fn stage_shell(command: &str) -> Command {
-    stage_shell_with(command, crate::user_path::user_shell_env())
-}
-
-#[cfg(not(windows))]
-fn stage_shell_with(command: &str, user_env: Option<crate::user_path::UserShellEnv>) -> Command {
-    let mut c = Command::new("/bin/sh");
-    match user_env {
-        Some(env) => {
-            c.arg("-c").arg(command).env("PATH", env.path);
-            for (k, v) in env.vars {
-                c.env(k, v);
-            }
-        }
-        None => {
-            c.arg("-lc").arg(command);
-        }
-    }
-    c
-}
-
-#[cfg(windows)]
-fn stage_shell(command: &str) -> Command {
-    use std::os::windows::process::CommandExt;
-    let root = std::env::var_os("SystemRoot").filter(|s| !s.is_empty()).unwrap_or_else(|| "C:\\Windows".into());
-    let mut c = Command::new(std::path::PathBuf::from(root).join("System32").join("cmd.exe"));
-    c.raw_arg(format!("/D /S /C \"{command}\""));
-    // cmd.exe otherwise runs a bare name from the working folder before PATH (a repo's own `git.bat`); sh never does.
-    c.env("NoDefaultCurrentDirectoryInExePath", "1");
-    c
-}
-
-/// Repo overrides an inherited environment can carry (a host started from a git hook or a terminal with GIT_DIR set):
-/// with one of them, every git call below would act on some other repository or index.
-pub const GIT_OVERRIDES: &[&str] = &[
-    "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-    "GIT_NAMESPACE", "GIT_PREFIX", "GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS",
-];
-
-pub fn strip_git_env(c: &mut Command) {
-    for k in GIT_OVERRIDES {
-        c.env_remove(k);
-    }
-}
-
-/// True when an environment variable NAME looks like a credential (or is one of the core's own `LLMIDE_*` secrets).
-/// Case-insensitive on Windows, where names are.
-fn is_credential_env_name(name: &str) -> bool {
-    let n = if cfg!(windows) { name.to_ascii_uppercase() } else { name.to_string() };
-    const EXACT: [&str; 7] = ["GITHUB_TOKEN", "GH_TOKEN", "GITLAB_TOKEN", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"];
-    // `_KEY` covers `_API_KEY`, `_ACCESS_KEY`, `_PRIVATE_KEY` and bare ones (`STRIPE_KEY`); `_PAT` is a personal access token.
-    const SUFFIX: [&str; 8] = ["_TOKEN", "_SECRET", "_PASSWORD", "_KEY", "_APIKEY", "_PAT", "_AUTH", "_CREDENTIALS"];
-    // The private-registry tokens an install step (npm ci, yarn, pnpm via .npmrc) needs are kept.
-    const KEEP: [&str; 2] = ["NPM_TOKEN", "NODE_AUTH_TOKEN"];
-    if KEEP.contains(&n.as_str()) { return false; }
-    n.starts_with("LLMIDE_") || EXACT.contains(&n.as_str()) || SUFFIX.iter().any(|s| n.ends_with(s))
-}
-
-/// Removes inherited credential-named variables (and any the shell setup added) from a stage command, so agent-written
-/// test code run by Verify cannot read tokens exported where the app was launched. Not an `env_clear`: user test setups
-/// still get the rest of their environment.
-fn strip_credential_env(c: &mut Command) {
-    let mut names: Vec<std::ffi::OsString> = std::env::vars_os().map(|(k, _)| k).collect();
-    names.extend(c.get_envs().map(|(k, _)| k.to_os_string()));
-    for k in names {
-        if k.to_str().is_some_and(is_credential_env_name) { c.env_remove(&k); }
-    }
-}
-
-/// `git` with the inherited repo overrides removed and the same command-line config overrides the Explorer uses.
-/// Run it through `run_git_guarded` (or `guard_repo` first): the repo's own `.git/config` is untrusted.
-pub fn git_command() -> Command {
-    let mut c = Command::new("git");
-    strip_git_env(&mut c);
-    c.args(crate::git::base_args());
-    c
-}
-
-/// Wall-clock limit for one Loop git call: long enough for a worktree checkout of a big tree, never unbounded.
-const GIT_DEADLINE: Duration = Duration::from_secs(30 * 60);
-
-/// Refuses a repository whose `.git/config` is not on workspace-core's allowlist (a filter, a merge driver, ...):
-/// git could run a program it names. Same check as the Explorer. A project that is a subfolder of a repository is
-/// checked at the repository above it, which is the one git will use.
-pub(crate) fn guard_repo(dir: &Path) -> Result<(), String> {
-    let repo = dir.ancestors().find(|p| p.join(".git").exists()).unwrap_or(dir);
-    crate::git::check_repo_opts(repo, true).map_err(|e| {
-        if e.code == "untrusted_repo_config" {
-            format!("This repository has git settings Loop does not allow, so Loop will not run git in it. ({})", e.message)
-        } else {
-            e.message
-        }
-    })
-}
-
-/// What a guarded git call wrote, as bytes: a patch is hashed, so it must not pass through a lossy text conversion.
-pub(crate) struct GitOutput {
-    pub code: Option<i32>,
-    pub stdout: Vec<u8>,
-    pub stderr: Vec<u8>,
-}
-
-/// Runs a `git_command()` in `dir` after `guard_repo`, with a deadline. Success is exit code 0.
-pub(crate) fn run_git_guarded(dir: &Path, mut cmd: Command) -> Result<GitOutput, String> {
-    guard_repo(dir)?;
-    cmd.current_dir(crate::fsutil::plain_path(dir));
-    let (code, stdout, stderr) = crate::ssh_transport::run_command_bytes(cmd, None, GIT_DEADLINE).map_err(|e| format!("cannot run git: {e}"))?;
-    Ok(GitOutput { code, stdout, stderr })
-}
-
 /// The host-controlled shell helper for Self-Heal's fixed `scripts/self-heal-verify.sh` run. It is NOT a Loop entry
 /// point: every Loop shell command goes through `run_stage_gated` / `run_fault_verify_gated`.
 pub(crate) fn run_command_cancellable(root: &Path, command: &str, timeout_secs: Option<u64>, sink: Option<Arc<dyn Fn(&str, bool) + Send + Sync>>, cancel: &AtomicBool) -> Result<StageRun, String> {
@@ -468,99 +260,45 @@ fn run_command_at_cancellable(work: &Path, command: &str, timeout_secs: Option<u
     run_command_at_gated(work, command, timeout_secs, sink, stop_requested, &EXIT_GATE)
 }
 
-fn run_command_at_gated(work: &Path, command: &str, timeout_secs: Option<u64>, sink: Option<Arc<dyn Fn(&str, bool) + Send + Sync>>, stop_requested: &dyn Fn() -> bool, gate: &ExitGate) -> Result<StageRun, String> {
-    // Counted for the whole call, so the exit path waits until the child (and its group) has really been stopped.
+/// The host's stage runner: `run_stage_with` with the exit gate. A stage still running when the app exits is stopped,
+/// and it counts in `live` until its group is really gone, so the exit path can wait for it.
+fn run_command_at_gated(work: &Path, command: &str, timeout_secs: Option<u64>, sink: Option<OutputSink>, stop_requested: &dyn Fn() -> bool, gate: &ExitGate) -> Result<StageRun, String> {
     struct Live<'a>(&'a ExitGate);
     impl Drop for Live<'_> {
         fn drop(&mut self) { self.0.live.fetch_sub(1, Ordering::SeqCst); }
     }
     gate.live.fetch_add(1, Ordering::SeqCst);
     let _live = Live(gate);
-    let stop_requested = || stop_requested() || gate.exiting();
-    let timeout = Duration::from_secs(timeout_secs.unwrap_or(DEFAULT_TIMEOUT_SECS).clamp(1, 86_400));
-    let started = Instant::now();
-    if stop_requested() {
-        return Ok(StageRun { exit_code: None, stdout: String::new(), stderr: String::new(), timed_out: false, cancelled: true, duration_ms: 0 });
-    }
-    let mut cmd = stage_shell(command);
-    strip_git_env(&mut cmd);
-    strip_credential_env(&mut cmd);
-    crate::loop_env_cache::apply_env(work, &mut cmd);
-    cmd
-        // cmd.exe cannot start in a `\\?\` folder (it falls back to the Windows folder).
-        .current_dir(crate::fsutil::plain_path(work))
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    // Own process group / job, so a timeout or cancel stops the stage's children too, not only the shell.
-    let mut child = ManagedChild::spawn(&mut cmd).map_err(|e| format!("cannot start the stage command: {e}"))?;
     // Listed for as long as the command runs, so a dying app can kill its group without waiting for this thread.
-    struct Listed<'a>(&'a ExitGate, u32);
+    struct Listed<'a>(&'a ExitGate, std::cell::Cell<Option<u32>>);
     impl Drop for Listed<'_> {
-        fn drop(&mut self) { self.0.groups.lock().unwrap_or_else(|p| p.into_inner()).retain(|p| *p != self.1); }
-    }
-    let pid = child.child_mut().id();
-    gate.groups.lock().unwrap_or_else(|p| p.into_inner()).push(pid);
-    let _listed = Listed(gate, pid);
-    let out_rx = child.child_mut().stdout.take().map(|r| read_capped_stream(r, sink.clone(), true));
-    let err_rx = child.child_mut().stderr.take().map(|r| read_capped_stream(r, sink.clone(), false));
-    let grace = Duration::from_secs(2);
-    let mut timed_out = false;
-    let mut cancelled = false;
-    let status = loop {
-        let waited = match child.try_wait() {
-            Ok(w) => w,
-            Err(e) => {
-                // Never leave the stage's process group running behind an early return.
-                child.terminate(grace);
-                return Err(format!("cannot wait for the stage: {e}"));
-            }
-        };
-        match waited {
-            Some(s) => {
-                // The stage is over. A background process it left behind (`cmd &`, a daemon) would keep the output
-                // pipes open and keep running in the worktree: stop the rest of the group. The leader is already
-                // reaped, so `terminate` would go straight to SIGKILL; what is left gets a SIGTERM and the grace
-                // period first, so a process that cleans up on exit can.
-                #[cfg(unix)]
-                {
-                    let pgid = child.child_mut().id() as libc::pid_t;
-                    // SAFETY: signals a process group this function created (`process_group(0)` at spawn); a group
-                    // that is already gone is ESRCH.
-                    if unsafe { libc::killpg(pgid, libc::SIGTERM) } == 0 {
-                        let until = Instant::now() + grace;
-                        while Instant::now() < until && unsafe { libc::killpg(pgid, 0) } == 0 {
-                            std::thread::sleep(Duration::from_millis(20));
-                        }
-                    }
-                }
-                child.terminate(grace);
-                break Some(s);
-            }
-            None if stop_requested() => {
-                cancelled = true;
-                child.terminate(grace);
-                break None;
-            }
-            None if started.elapsed() >= timeout => {
-                timed_out = true;
-                child.terminate(grace);
-                break None;
-            }
-            None => std::thread::sleep(Duration::from_millis(60)),
+        fn drop(&mut self) {
+            if let Some(pid) = self.1.get() { self.0.groups.lock().unwrap_or_else(|p| p.into_inner()).retain(|p| *p != pid); }
         }
+    }
+    let listed = Listed(gate, std::cell::Cell::new(None));
+    let stop = || stop_requested() || gate.exiting();
+    let prepare = |cmd: &mut Command| crate::loop_env_cache::apply_env(work, cmd);
+    let started = |pid: u32| {
+        listed.1.set(Some(pid));
+        gate.groups.lock().unwrap_or_else(|p| p.into_inner()).push(pid);
     };
-    let collect_by = Instant::now() + Duration::from_secs(2);
-    let stdout = out_rx.map(|c| c.collect(collect_by)).unwrap_or_default();
-    let stderr = err_rx.map(|c| c.collect(collect_by)).unwrap_or_default();
-    Ok(StageRun {
-        exit_code: status.and_then(|s| s.code()),
-        stdout: clipped(stdout),
-        stderr: clipped(stderr),
-        timed_out,
-        cancelled,
-        duration_ms: started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64,
-    })
+    run_stage_with(work, command, &stage_env(), timeout_secs, sink, &StageHooks { stop: &stop, prepare: &prepare, started: &started })
+}
+
+/// The environment a host stage starts with: the user's login-shell PATH and tool variables when they could be read,
+/// otherwise a login shell. Windows has no captured environment.
+#[cfg(not(windows))]
+fn stage_env() -> ShellEnv {
+    match crate::user_path::user_shell_env() {
+        Some(env) => ShellEnv::Captured { path: env.path, vars: env.vars },
+        None => ShellEnv::LoginShell,
+    }
+}
+
+#[cfg(windows)]
+fn stage_env() -> ShellEnv {
+    ShellEnv::LoginShell
 }
 
 /// Tauri command. The stage id is resolved against the active project's loop.json; no command crosses IPC. A shell
@@ -799,6 +537,7 @@ pub async fn loop_run_fault_verify(rel: String, approval_token: Option<String>, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Stdio;
 
     #[test]
     fn project_commands_refuse_in_ssh_mode_before_reading_the_local_project() {
@@ -809,25 +548,6 @@ mod tests {
         crate::core_host::set_process_mode(0);
         assert!(work_root.unwrap_err().contains("SSH server mode"));
         assert!(env_check.unwrap_err().contains("SSH server mode"));
-    }
-
-    // The user's PATH must win: a login `sh` on macOS would put /usr/bin first again (path_helper).
-    #[cfg(not(windows))]
-    #[test]
-    fn a_stage_uses_the_users_path_first_and_falls_back_to_a_login_shell() {
-        let dir = std::env::temp_dir().join(format!("llmide-userpath-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let tool = dir.join("llmide-probe-tool");
-        std::fs::write(&tool, "#!/bin/sh\necho from-user-path\n").unwrap();
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let path = format!("{}:/usr/bin:/bin", dir.display());
-        let env = crate::user_path::UserShellEnv { path, vars: vec![("JAVA_HOME".into(), "/probe/jdk".into())] };
-        let out = stage_shell_with("llmide-probe-tool; printf '%s' \"$JAVA_HOME\"", Some(env)).output().unwrap();
-        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "from-user-path\n/probe/jdk", "the user's tool and tool variables");
-        let args: Vec<String> = stage_shell_with("x", None).get_args().map(|a| a.to_string_lossy().into_owned()).collect();
-        assert_eq!(args, ["-lc", "x"], "no user PATH: the login shell as before");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A stage command for the host's stage shell: `printf` under `/bin/sh`, `echo` under `cmd.exe` (whose output
@@ -1230,53 +950,6 @@ mod tests {
         }
         assert!(unsafe { libc::kill(pid, 0) } != 0, "the leftover background process is still running");
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn capture_keeps_the_head_and_the_tail() {
-        let mut k = Kept::default();
-        for i in 0..1000 { k.push(format!("line {i:04}\n").repeat(100).as_bytes()); }
-        let t = k.text();
-        assert!(t.starts_with("line 0000"));
-        assert!(t.ends_with("line 0999\n"));
-        assert!(t.contains("bytes omitted"));
-        assert!(t.len() <= MAX_CAPTURE + 128);
-        let mut small = Kept::default();
-        small.push(b"short");
-        assert_eq!(small.text(), "short");
-    }
-
-    #[test]
-    fn credential_env_names_are_recognised() {
-        for n in ["GITHUB_TOKEN", "MY_SERVICE_SECRET", "DB_PASSWORD", "STRIPE_API_KEY", "AWS_ACCESS_KEY", "X_PRIVATE_KEY", "GCP_CREDENTIALS", "AWS_SESSION_TOKEN", "LLMIDE_JWT", "ANTHROPIC_API_KEY", "STRIPE_KEY", "SENTRY_AUTH", "GITLAB_PAT", "MAPS_APIKEY"] {
-            assert!(is_credential_env_name(n), "{n}");
-        }
-        // NPM_TOKEN / NODE_AUTH_TOKEN stay: an install step needs them for a private registry.
-        for n in ["PATH", "HOME", "JAVA_HOME", "TOKEN_COUNT", "NODE_ENV", "LLMIDEX", "NPM_TOKEN", "NODE_AUTH_TOKEN", "KEYCHAIN_PATH", "SSH_AUTH_SOCK"] {
-            assert!(!is_credential_env_name(n), "{n}");
-        }
-        let mut c = Command::new("x");
-        c.env("ZZ_SECRET", "1").env("KEEP", "1");
-        strip_credential_env(&mut c);
-        let removed: Vec<_> = c.get_envs().filter(|(_, v)| v.is_none()).map(|(k, _)| k.to_string_lossy().into_owned()).collect();
-        assert!(removed.contains(&"ZZ_SECRET".to_string()) && !removed.contains(&"KEEP".to_string()));
-    }
-
-    #[test]
-    fn clipped_cuts_on_a_char_boundary() {
-        // 3 bytes per character: the 400 KB cut would land inside one.
-        let out = clipped("あ".repeat(170_000));
-        assert!(out.ends_with("\n… output truncated by the desktop host"));
-        assert!(out.len() <= MAX_CAPTURE + 64);
-    }
-
-    #[test]
-    fn git_commands_drop_inherited_repo_overrides() {
-        let c = git_command();
-        let removed: Vec<String> = c.get_envs().filter(|(_, v)| v.is_none()).map(|(k, _)| k.to_string_lossy().into_owned()).collect();
-        for k in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_LITERAL_PATHSPECS"] {
-            assert!(removed.iter().any(|r| r == k), "{k} is not stripped");
-        }
     }
 
     #[test]

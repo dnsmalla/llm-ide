@@ -28,6 +28,7 @@ pub mod loops;
 pub mod scm;
 pub mod paths;
 pub mod proc;
+pub mod proc_group;
 pub mod project;
 pub mod search;
 pub mod text;

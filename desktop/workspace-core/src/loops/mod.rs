@@ -1,11 +1,15 @@
-//! Loop host logic that needs no Tauri: reading `system/loop.json` and the fault reports.
+//! Loop host logic that needs no Tauri: reading `system/loop.json`, the fault reports, and running stages and git.
 //!
-//! The desktop host and the SSH workspace helper both run these readers, so the approval a command is bound to
-//! is derived by the same code on either side. The host keeps what is specific to it (the active project, the
-//! approval store, the process spawning).
+//! The desktop host and the SSH workspace helper both run these, so the approval a command is bound to is derived by
+//! the same code on either side, and a stage or git call behaves the same on either side. The host keeps what is
+//! specific to it (the active project, the approval store, the cancel registry, the live-output sink).
 //!
 //! - `spec`: the stage and fault-report readers and the `command_hash` an approval is bound to.
+//! - `exec`: the one stage runner (timeout, cancel, output cap, process-group kill).
+//! - `exec_git`: the one git runner (repo overrides stripped, repo config guarded, deadline).
 
+pub mod exec;
+pub mod exec_git;
 pub mod spec;
 
 /// Lower-case hex SHA-256 of `bytes`. An approval is bound to this digest of the exact command text, so the
