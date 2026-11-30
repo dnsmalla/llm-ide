@@ -25,6 +25,7 @@ pub mod fs;
 pub mod git;
 pub mod git_config;
 pub mod loops;
+pub mod notes;
 pub mod scm;
 pub mod paths;
 pub mod proc;

@@ -10,7 +10,6 @@ use serde_json::json;
 use crate::workspace_backend::{self, Connector, Remote};
 
 
-pub(crate) use llmide_workspace_core::paths::fd_path;
 pub(crate) use llmide_workspace_core::project::graph::read_within;
 
 /// Used when neither `LLMIDE_POC_PROJECT_ROOT` nor `LLMIDE_POC_GRAPH` is set: the
