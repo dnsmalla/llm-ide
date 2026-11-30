@@ -7,17 +7,20 @@ const { setHostBridge, setRemoteModeProvider, setSshModeProvider, invokeHost, ho
 
 // Every command the Explorer, its search, watch, source control and terminal send to the host.
 const FS = ["fs_list_dir", "fs_read_file", "fs_read_image", "fs_read_range", "fs_write_file", "fs_create", "fs_rename", "fs_copy", "fs_delete", "fs_watch_start", "fs_watch_set", "fs_watch_stop"];
-const GIT = ["git_status", "git_diff", "git_diff_hunks", "git_stage", "git_stage_all", "git_stage_hunks", "git_discard", "git_discard_all", "git_identity", "git_commit", "git_commit_amend", "git_branches", "git_checkout", "git_create_branch", "git_log", "git_commit_files", "git_commit_diff", "git_tags", "git_tag_create", "git_branch_delete", "git_stash_list", "git_stash_push", "git_stash_apply", "git_stash_pop", "git_stash_drop", "git_merge", "git_merge_abort", "git_show", "git_config"];
+const GIT = ["git_status", "git_diff", "git_diff_hunks", "git_stage", "git_stage_all", "git_stage_hunks", "git_discard", "git_discard_all", "git_identity", "git_commit", "git_commit_amend", "git_branches", "git_checkout", "git_create_branch", "git_log", "git_commit_files", "git_commit_diff", "git_tags", "git_tag_create", "git_branch_delete", "git_stash_list", "git_stash_push", "git_stash_apply", "git_stash_pop", "git_stash_drop", "git_merge", "git_merge_abort", "git_show"];
 const SEARCH_AND_PROJECT = ["project_search_start", "project_search_cancel", "project_active", "project_close"];
-const PTY = ["pty_spawn", "pty_write", "pty_ack", "pty_resize", "pty_kill", "pty_status", "pty_retry_consent"];
+const PTY = ["pty_spawn", "pty_write", "pty_ack", "pty_resize", "pty_kill"];
 const PROJECT_SETUP = ["project_paths", "project_memory", "project_rebuild_folders", "read_graph_file", "repo_clone"];
-const ADMITTED_IN_SSH = [...FS, ...GIT, ...SEARCH_AND_PROJECT, ...PTY, ...PROJECT_SETUP];
+const NOTES = ["notes_list"]; // Library notes run on the server in ssh mode (SHARED).
+const ADMITTED_IN_SSH = [...FS, ...GIT, ...SEARCH_AND_PROJECT, ...PTY, ...PROJECT_SETUP, ...NOTES];
 
 // Each of these touches this computer (native dialogs, the OS file manager or viewer, local project lists) or is not an Explorer command.
 const REFUSED_IN_SSH = [
   "fs_open_pdf", "reveal_in_os", "project_open", "project_create", "project_open_recent", "project_recent", "project_recent_all",
   "project_forget_recent", "project_layout", "project_root", "project_scaffold",
-  "read_file", "notes_list", "chat_list", "self_heal_prepare", "source_pick_folder",
+  "read_file", "chat_list", "self_heal_prepare", "source_pick_folder",
+  // Not shared with the server (ssh_parity.rs): the status poll and the consent re-arm stay local, as the gate test pins.
+  "pty_status", "pty_retry_consent",
 ];
 
 function bridge() {

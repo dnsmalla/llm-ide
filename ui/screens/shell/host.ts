@@ -197,37 +197,68 @@ function remoteSafe(command: string): boolean {
 }
 
 /**
- * Commands ssh mode admits on top of the remote-safe set: the Explorer's files, git, search, watch, project and terminal
- * commands, which the host runs on the server while a server folder is open. `fs_open_pdf` stays refused: it opens the
- * file in this computer's viewer. Everything else that touches this computer stays refused, as in hub mode.
+ * The host commands the server shares in ssh mode: a mirror of `SHARED` in desktop/src-tauri/src/ssh_parity.rs. Each one
+ * runs on the server through a route, so the UI must not refuse it. Exact names only, no prefixes: a new command reaches
+ * ssh mode only once it is classified SHARED. `ui/screens/shell/tests/ssh-shared-gate.test.mjs` fails on any drift.
  */
-const SSH_EXPLORER_EXACT = new Set([
-  "project_search_start", "project_search_cancel", "project_active", "project_close",
-  "fs_watch_start", "fs_watch_set", "fs_watch_stop",
+export const SSH_SHARED_COMMANDS: ReadonlySet<string> = new Set([
+  "ping", "repo_clone", "read_graph_file", "project_active", "project_close", "project_paths", "project_rebuild_folders",
+  "project_memory", "fs_list_dir", "fs_read_file", "fs_read_image", "fs_read_range", "fs_write_file", "fs_create",
+  "fs_rename", "fs_delete", "fs_copy", "fs_watch_start", "fs_watch_set", "fs_watch_stop", "project_search_start",
+  "project_search_cancel", "git_status", "git_diff", "git_show", "git_stage", "git_diff_hunks", "git_stage_hunks",
+  "git_stage_all", "git_discard", "git_identity", "git_commit", "git_branches", "git_checkout", "git_create_branch",
+  "git_log", "git_tags", "git_commit_files", "git_commit_diff", "git_branch_delete", "git_tag_create", "git_stash_list",
+  "git_stash_push", "git_stash_apply", "git_stash_pop", "git_stash_drop", "git_merge", "git_merge_abort",
+  "git_commit_amend", "git_discard_all", "pty_spawn", "pty_write", "pty_resize", "pty_ack", "pty_kill",
+  "remote_ssh_workspace_list_dirs", "remote_ssh_workspace_mkdir", "remote_ssh_workspace_open", "remote_ssh_workspace_close",
+  "remote_ssh_project_create", "loop_run_stage", "loop_env_prepare", "loop_work_root", "loop_run_fault_verify",
+  "loop_environment_check", "loop_cancel", "loop_changed_paths", "loop_revert_paths", "loop_worktree_prepare",
+  "loop_worktree_diff", "loop_worktree_remove", "loop_worktree_remove_if_empty", "loop_worktree_state_sync",
+  "loop_worktree_list", "loop_worktree_status", "loop_worktree_checkpoint", "loop_worktree_restore", "loop_repo_branch",
+  "loop_clear_factory_output", "loop_approve_loop", "loop_approve_stage", "loop_approval_status",
+  "docgen_destination_status", "docgen_destination_clear", "docgen_destination_set_server", "docgen_save_external",
+  "notes_root_get", "notes_root_set_server", "notes_root_clear", "notes_list", "notes_read", "notes_heads", "note_open",
+  "note_save", "note_create", "note_rename", "notes_delete_many", "graph_generate", "graph_cancel",
 ]);
+
 /**
- * Project setup on the server folder: the Paths and Memory cards, the graph and chat reads of the folder's own files, and
- * the clone into `<root>/code`. The host confines each of them to the server folder. `project_create` (New project) and
- * the reveal commands stay refused: they are local dialogs or write the layout in the user's home.
+ * Mac-only commands that ssh mode admits anyway, because their state is this Mac's by design and the SSH screens need
+ * it. Every other MAC_ONLY command stays refused. Each entry is reviewed: a MAC_ONLY name here must have a reason, and the
+ * gate test checks that. `remote_safe` commands are not listed here (they are already admitted in every remote mode).
  */
-const SSH_PROJECT_SETUP_EXACT = new Set([
-  "project_paths", "project_memory", "project_rebuild_folders", "read_graph_file", "repo_clone",
+export const SSH_MAC_LOCAL_ADMITTED: ReadonlyMap<string, string> = new Map([
+  // "Keep me signed in": the login is kept per server and pinned host key, and released only to the verified forward.
+  ["local_login_save", "saved login kept in this Mac's keychain, released only to the verified SSH forward"],
+  ["local_login_session", "saved login kept in this Mac's keychain, released only to the verified SSH forward"],
+  ["local_login_relogin", "saved login kept in this Mac's keychain, released only to the verified SSH forward"],
+  ["local_login_store_refresh", "saved login kept in this Mac's keychain, released only to the verified SSH forward"],
+  ["local_login_status", "saved login kept in this Mac's keychain, released only to the verified SSH forward"],
+  ["local_login_forget", "saved login kept in this Mac's keychain, released only to the verified SSH forward"],
+  // Admitted before this list existed (through the git_ prefix); removing it would break saving a repository token.
+  ["git_credential_save", "repository token kept in this Mac's keychain, as before the shared-command gate"],
+  ["git_credential_erase", "repository token kept in this Mac's keychain, as before the shared-command gate"],
+  // Loop approvals are kept on this Mac (local and SSH runs); the Loop screen clears them in ssh mode too.
+  ["loop_revoke_approvals", "clears the Loop approvals kept on this Mac, which the Loop screen also manages in ssh mode"],
+  // The preferences file is this Mac's; the Notifications card and Settings write it in ssh mode as well.
+  ["set_prefs", "the preferences file is this Mac's, and Settings and Notifications write it in ssh mode too"],
+  // The Mermaid renderer lives in this Mac's data dir and is drawn by this Mac's webview, so Doc Gen needs it here.
+  ["mermaid_runtime_status", "the Mermaid renderer is kept in this Mac's data dir and drawn by this Mac's webview"],
+  ["mermaid_runtime_install", "the Mermaid renderer is kept in this Mac's data dir and drawn by this Mac's webview"],
+  ["mermaid_runtime_read", "the Mermaid renderer is kept in this Mac's data dir and drawn by this Mac's webview"],
+  ["mermaid_runtime_remove", "the Mermaid renderer is kept in this Mac's data dir and drawn by this Mac's webview"],
+  // Files the Mac dialog picked are read here as data; the content reaches the server only through the normal upload.
+  ["attach_pick_files", "the Mac dialog picks the file and the webview reads it as data; nothing is written on this Mac"],
+  ["attach_read", "reads a file the Mac dialog picked, as data; nothing is written on this Mac"],
+  ["attach_release", "releases a file the Mac dialog picked"],
 ]);
+
 /**
- * The saved-login commands ("Keep me signed in"). Safe to admit in ssh mode: the host keeps the login per server and
- * pinned host key and releases a credential only to the server core behind its own verified forward. Hub mode is refused
- * by the host (`untrusted_core`) and stays refused here. Exact names on purpose: no prefix match, so a future
- * `local_login_*` command is not admitted by accident.
+ * Whether ssh mode admits `command` beyond the remote-safe set: exactly the SHARED commands and the reviewed Mac-local
+ * list. `fs_open_pdf` is refused explicitly: it opens the file in this Mac's viewer, whatever list it might be on later.
  */
-const SSH_SAVED_LOGIN_EXACT = new Set([
-  "local_login_save", "local_login_session", "local_login_relogin",
-  "local_login_store_refresh", "local_login_status", "local_login_forget",
-]);
-/** Whether ssh mode admits `command` beyond the remote-safe set: Explorer, project setup and saved-login commands. */
 function sshExplorerAdmitted(command: string): boolean {
   if (command === "fs_open_pdf") return false;
-  return SSH_EXPLORER_EXACT.has(command) || SSH_PROJECT_SETUP_EXACT.has(command) || SSH_SAVED_LOGIN_EXACT.has(command)
-    || command.startsWith("fs_") || command.startsWith("git_") || command.startsWith("pty_");
+  return SSH_SHARED_COMMANDS.has(command) || SSH_MAC_LOCAL_ADMITTED.has(command);
 }
 
 // The server folder vanished (ssh mode): listeners return the app to the server home. One hook here covers every
