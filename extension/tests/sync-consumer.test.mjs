@@ -167,3 +167,16 @@ test('startup sweep answers turn_failed for a request left running by a crash', 
   assert.deepEqual(await t.reply(requestId), { v: 1, requestId, ok: false, code: 'turn_failed' });
   assert.equal(st.countRequestsSince(t.u, 'h1-dev-' + n, 0), 1);
 });
+
+test('a long turn that keeps streaming is never cut off; only a silent one is cancelled', async () => {
+  const t = setup();
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const id = await t.send({});
+  const live = { ...t.deps(), idleMs: 40, turn: async (args) => { for (let i = 0; i < 6; i++) { await sleep(20); args.onEvent({ type: 'delta', text: 'a' }); } } };
+  await drainOnce({ userId: t.u, store: t.store, now: NOW + 1000, deps: live });
+  assert.deepEqual(await t.reply(id), { v: 1, requestId: id, ok: true, text: 'aaaaaa', finishedAt: NOW + 1000 }, 'runs past idleMs in total');
+  const id2 = await t.send({}, { issuedAt: NOW + 1 });
+  const silent = { ...t.deps(), idleMs: 30, turn: async () => { await sleep(80); } };
+  await drainOnce({ userId: t.u, store: t.store, now: NOW + 2000, deps: silent });
+  assert.deepEqual(await t.reply(id2), { v: 1, requestId: id2, ok: false, code: 'turn_failed' });
+});

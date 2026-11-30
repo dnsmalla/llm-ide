@@ -18,7 +18,7 @@ import { folderPresent } from './registry.mjs';
 // replies (7 days), so a prompt queued while the desktop was away is still answered (F10).
 const OUTBOX_DAYS = 7;
 
-export const LIMITS = Object.freeze({ maxFileBytes: 65536, maxText: 4000, maxAgeMs: OUTBOX_DAYS * 86_400_000, maxSkewMs: 600_000, perDrain: 5, perDay: 50, turnMs: 600_000, outboxDays: OUTBOX_DAYS });
+export const LIMITS = Object.freeze({ maxFileBytes: 65536, maxText: 4000, maxAgeMs: OUTBOX_DAYS * 86_400_000, maxSkewMs: 600_000, perDrain: 5, perDay: 50, idleMs: 1_800_000, outboxDays: OUTBOX_DAYS });
 const NAME_RE = /^([0-9]{13})-([A-Za-z0-9_-]{22})\.bin$/;
 const ID_RE = /^[A-Za-z0-9_-]{22}$/;
 const REQUEST_KEYS = ['class', 'requestId', 'text', 'v'];
@@ -67,10 +67,17 @@ async function runTurn(userId, text, deps, projectId = null) {
   const chatSessionId = projectId ? await deps.phoneChatId(userId, projectId) : await deps.phoneChatId(userId);
   let reply = '';
   let failure = null;
-  const timer = setTimeout(() => { failure ??= 'turn_failed'; void deps.cancel(userId, chatSessionId); }, LIMITS.turnMs);
-  timer.unref?.();
+  // A hang breaker, not a deadline (invariants: no wall clock on agent work): only a turn silent for idleMs is cancelled.
+  let timer = null;
+  const arm = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => { failure ??= 'turn_failed'; void deps.cancel(userId, chatSessionId); }, deps.idleMs ?? LIMITS.idleMs);
+    timer.unref?.();
+  };
+  arm();
   try {
     await deps.turn({ userId, chatSessionId, message: text, ...(projectId ? { projectId } : {}), onEvent: (e) => {
+      arm();
       if (e?.type === 'delta' && typeof e.text === 'string') reply += e.text;
       else if (e?.type === 'approval_request') { failure ??= 'needs_approval'; void deps.cancel(userId, chatSessionId); }
       else if (e?.type === 'error') failure ??= 'turn_failed';
