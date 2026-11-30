@@ -106,8 +106,11 @@ This ensures:
 ## Optional: token-saving tools
 
 These cut how many tokens Claude Code spends while you work in this repo.
-`./setup.sh` checks for rtk and prints the commands below; it never installs
-or enables anything, because each tool changes your global AI-tool config.
+`./setup.sh` never installs anything itself, but if rtk is already installed
+with its Claude Code hook off, it offers to enable the hook (default yes;
+say no to skip). That hook writes to your global `~/.claude/settings.json`,
+not just this repo — the other tools below are not offered and stay
+install-and-enable-it-yourself.
 
 | Tool | What it cuts | Status |
 |------|--------------|--------|

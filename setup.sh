@@ -160,15 +160,32 @@ if [ -f "$REPO_ROOT/scripts/sync-skills.sh" ]; then
     bash "$REPO_ROOT/scripts/sync-skills.sh" 2>/dev/null && echo "✅ Agent tool definitions synced from .skills" || echo "⚠️  sync-skills skipped (central repo unavailable)"
 fi
 
-# 6. Optional token-saving tools — checked, never installed or enabled here
-# (they change the user's global AI-tool config). See FIRST_TIME_SETUP.md
-# "Optional: token-saving tools". Never fails setup.
+# 6. Optional token-saving tools — never installed here. If rtk is already
+# installed with its hook off, offer (default yes) to enable just that hook,
+# since each tool otherwise changes the user's global AI-tool config.
+# See FIRST_TIME_SETUP.md "Optional: token-saving tools". Never fails setup.
 echo ""
 echo "⚙️  Optional token-saving tools..."
 if command -v rtk &> /dev/null; then
     if rtk init --show 2>/dev/null | grep -qiE "hook:.*not found|hook not configured"; then
         echo "⚠️  rtk $(rtk --version 2>/dev/null | awk '{print $2}') is installed but its Claude Code hook is off — it saves nothing yet."
-        echo "    Enable:  rtk init -g --auto-patch --hook-only   (undo: rtk init -g --uninstall)"
+        echo "    This writes to your GLOBAL Claude Code config (~/.claude/settings.json), not just this repo."
+        ANSWER="y"
+        if [ -t 0 ]; then
+            read -r -p "    Enable it now? [Y/n] " ANSWER </dev/tty || ANSWER="n"
+        fi
+        case "$ANSWER" in
+            [nN]*)
+                echo "    Skipped. Enable later:  rtk init -g --auto-patch --hook-only   (undo: rtk init -g --uninstall)"
+                ;;
+            *)
+                if rtk init -g --auto-patch --hook-only; then
+                    echo "✅ rtk Claude Code hook enabled (undo: rtk init -g --uninstall)"
+                else
+                    echo "⚠️  rtk hook setup failed — run manually:  rtk init -g --auto-patch --hook-only"
+                fi
+                ;;
+        esac
     else
         echo "✅ rtk detected with its Claude Code hook: $(rtk --version 2>/dev/null)"
     fi
