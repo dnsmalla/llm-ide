@@ -20,11 +20,9 @@ pub fn hex(bytes: &[u8]) -> String {
     })
 }
 
-/// Lower-case hex of the SHA-256 of `bytes`.
-pub fn sha256_hex(bytes: &[u8]) -> String {
-    use sha2::Digest;
-    hex(&sha2::Sha256::digest(bytes))
-}
+// The SHA-256 lives in the core crate: an approval hash must agree between the host and the SSH helper, so there
+// is one implementation. This re-export keeps `crate::fsutil::sha256_hex` for the host's other callers.
+pub use llmide_workspace_core::loops::sha256_hex;
 
 /// `bytes` random bytes from the OS, as hex (so `2 * bytes` characters). A failing OS source is an error:
 /// callers use this for nonces, tokens and ids, which must never fall back to zeros.
