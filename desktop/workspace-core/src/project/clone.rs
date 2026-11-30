@@ -378,6 +378,22 @@ fn credential_config_text(key: &str, value: &str) -> Result<String, String> {
     Ok(format!("[http \"{scope}\"]\n\textraHeader = {value}\n"))
 }
 
+/// Makes the base folder for the credential absolute. Git refuses a relative `include.path` ("relative config
+/// include ... must come from files"), so an empty or relative `$TMPDIR` must not reach argv. A base that cannot be
+/// made absolute falls back to `/tmp` on unix; elsewhere the given base is kept.
+fn credential_base(raw: PathBuf) -> PathBuf {
+    if let Ok(canonical) = raw.canonicalize() {
+        if canonical.is_absolute() {
+            return canonical;
+        }
+    }
+    if cfg!(unix) {
+        PathBuf::from("/tmp")
+    } else {
+        raw
+    }
+}
+
 /// Writes the clone credential to a config file in a new private folder. The caller holds the folder's guard, so
 /// the file is removed on every exit path. Errors name the file, never its text.
 fn write_credential(base: &Path, key: &str, value: &str) -> Result<(PrivateDir, PathBuf), String> {
@@ -437,7 +453,7 @@ fn clone_into(
     // The credential file is made before `dest`, so a failure here leaves nothing to clean up. Its folder guard
     // lives until this function returns, after git has exited or been killed.
     let (key, value) = auth_config(provider, token);
-    let credential = if key.is_empty() { None } else { Some(write_credential(&std::env::temp_dir(), &key, &value)?) };
+    let credential = if key.is_empty() { None } else { Some(write_credential(&credential_base(std::env::temp_dir()), &key, &value)?) };
     // Claim the destination atomically. `destination()` checked `exists()` earlier, but another clone of the same
     // repo can win the gap; `create_dir` fails if the path exists, so we never delete a folder we did not create.
     // git clones into an existing EMPTY directory, so the claim does not change what git sees.
@@ -954,6 +970,19 @@ mod tests {
         assert_eq!(result.unwrap_err(), CANCELLED);
         let cfg = check_record();
         assert!(!cfg.exists() && !cfg.parent().unwrap().exists(), "the credential folder is removed after a cancel");
+    }
+
+    /// Git refuses a relative `include.path`, so the credential folder must be absolute whatever `$TMPDIR` holds.
+    #[test]
+    fn the_credential_base_is_always_absolute() {
+        let missing = Path::new("llmide-no-such-relative-tmp-dir");
+        assert!(credential_base(missing.to_path_buf()).is_absolute(), "a missing relative base falls back");
+        let existing = credential_base(PathBuf::from("."));
+        assert!(existing.is_absolute(), "an existing relative base is canonicalised: {existing:?}");
+        let absolute = std::env::temp_dir();
+        if absolute.is_absolute() {
+            assert!(credential_base(absolute).is_absolute());
+        }
     }
 
     #[test]
