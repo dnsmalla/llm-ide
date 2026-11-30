@@ -325,6 +325,28 @@ terminal in the folder and run `git push` or `git pull` there. If `git` is not i
 panel shows `git is not installed on this server.` The rest of Explorer still works. Explorer has no `git init`,
 so run it in the terminal.
 
+### Loop on the server
+
+Loop runs on the server for a folder that is open over SSH. Its project files, worktrees and shell stages stay on
+the server. Loop does not read or write this computer's project files in SSH mode.
+
+- **What runs where.** Each run gets its own git worktree in the server folder. Shell stages run in your server
+  user's login shell, so tools on the server's login `PATH` are found. Agent steps run in the server core, the same
+  core that serves the rest of the server folder. The run record is kept on the server with the project. The list
+  of runs shown on this Mac is kept on this Mac.
+- **Schedules.** A Loop schedule fires only while the app is open and connected to the server. If the app is closed
+  or the link is down, the scheduled run does not start.
+- **Approvals.** Before a shell stage runs, you approve its command in a native dialog on this Mac. The approval is
+  bound to the server and to its host key. A new host key, or another server, asks again. Approvals you gave for a
+  local project do not carry over to a server, and approvals for a server do not apply locally.
+- **Edited commands.** If a stage's command changes after you approved it, the stage is refused until you approve
+  the new command.
+- **Stop, link loss and quit.** Pressing Stop, losing the link, or quitting the app stops the running stage on the
+  server. The run then shows **Interrupted**. A stage is not left running on the server.
+- **Older server part.** If the server part is older than the app, Loop shows a "server part is older" message and
+  does not run. Explorer keeps working. Connect again to update the server part.
+- **Still local only.** Factory, Auto Tasks, Graph, Doc Gen, Visual and Live stay on this computer in SSH mode.
+
 ### The helper
 
 The file, git, search and watch commands run in a helper program on the server:
@@ -437,12 +459,13 @@ work until `claude login` succeeds on the server.
   folder picker's **Open** calls the server core's project registration), key install on a real account, and
   Windows desktops. The live harness has not run yet against a server, so the project steps (New project, Paths,
   Memory, Rebuild, register and install-skills, and a clone of `octocat/Hello-World` with no token) are not yet
-  verified on a live server.
+  verified on a live server. Loop on the server has not yet been run against a live server either.
 - **Non-empty folders are set up only on request.** Opening an empty server folder sets it up as a project. A folder
   that already has files is not written on open. It becomes a project only when you press Rebuild missing folders.
   A clone into it adds only `code/<name>`.
-- **Notes folder, Loop and Reveal stay local.** Your local notes folder is not on the server, and Loop and Auto
-  Tasks do not run in SSH server mode. Reveal buttons show Copy server path instead.
+- **Notes folder, Factory, Auto Tasks and Reveal stay local.** Your local notes folder is not on the server, and
+  Auto Tasks does not run in SSH server mode. Reveal buttons show Copy server path instead. Loop does run on the
+  server, see [Loop on the server](#loop-on-the-server).
 - **No push, fetch or pull in Changes.** Push and pull run from the terminal on the server.
 - **Linux x86_64 only.** Other systems are refused before anything is installed.
 - **2 GB of free disk.** Test shows the free space, and Connect refuses a server with less than 2048 MB free.
@@ -456,9 +479,9 @@ work until `claude login` succeeds on the server.
   `This build does not include the server files that SSH mode needs.` beside the form, and Test and Connect stay off.
   A development build that can find the repository still shows the command that builds the bundle.
 - **Sections.** In SSH server mode the app shows Home, Issues, Gantt, Library, Chat, Settings and Explorer.
-  Explorer's files, search, Changes (git), watching and terminal run on the server. Loop and Auto Tasks do not
-  run in SSH server mode yet, and neither do the other screens that read this computer's files or run its
-  processes.
+  Explorer's files, search, Changes (git), watching and terminal run on the server. Loop runs on the server too.
+  Auto Tasks does not run in SSH server mode yet, and neither do the other screens that read this computer's files
+  or run its processes.
 - **Explorer on the server.** Deletes go to the server's Trash, and nothing is deleted permanently. Opening a
   PDF in this computer's viewer is refused. Local project create and clone are refused too: in SSH mode use New
   project and the clone on the server instead. Explorer has no `git init`.

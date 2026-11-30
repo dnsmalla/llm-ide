@@ -1026,6 +1026,8 @@ The desktop installs, starts and forwards to the core on a Linux server reached 
 ### ✅ MUST preserve
 
 - **Local and SSH workspace logic lives once, in `desktop/workspace-core`.** The Tauri host (`desktop/src-tauri`) and `desktop/workspace-helper` only adapt it; the host-to-helper wire types live in workspace-core (its `wire` module and command table). A fix to file, git, search or path rules goes into workspace-core, never into the host or the helper alone.
+- **Loop's project logic lives once, in `desktop/workspace-core/src/loops/`.** The local desktop and the server helper both reach it through the shared command table. The host keeps the approval store and the run index, because those belong to this Mac; approval tokens never reach the server.
+- **Every host command is classified for SSH parity in `desktop/src-tauri/src/ssh_parity.rs`.** Each command is `SHARED` (works in SSH mode through a server route), `MAC_ONLY` (needs this Mac: native dialogs, keychain, window or app lifecycle, approval store) or `SSH_NOT_YET` (a real gap that still refuses in SSH mode). `SSH_NOT_YET` may only shrink; a new host command needs a classification, and a command never moves to `SSH_NOT_YET` to get past the guard.
 - **Shared ssh and remote host helpers have one home each.** Host keys: `host_keys.rs`. ssh argv: `ssh_transport.rs`. Hex and constant-time compare: `fsutil` (`hex`, `ct_eq`). A `remote*.rs` or `ssh_*.rs` file does not carry its own copy.
 - **UI building blocks live in `ui/kit`.** Buttons, fields, error text, inline confirmations, dialog focus, and the pure helpers `decode.ts` (`isRecord`), `paths.ts` (`joinRel` root-relative, `joinAbs` absolute, `baseName`, `lastSegment`), `entry-name.ts` (`entryNameProblem`) and `host-error.ts` (`hostErrorText`). New screen code imports them and must not define its own (review holds this, except the record guard, which the test enforces).
 - **New code calls the host only through `invokeHost`** (`ui/screens/shell/host.ts`); the guard's allow-list of older direct importers may only shrink. `desktop/src/tauriChannel.ts` is the one `Channel` factory.
@@ -1034,4 +1036,5 @@ The desktop installs, starts and forwards to the core on a Linux server reached 
 ### ❌ MUST NOT
 
 - Copy a helper from another screen or from `remote*`/`ssh_*` to "keep the change small"; move it to the shared home and import it.
+- Put a Loop project rule in the host or the helper alone; it belongs in `workspace-core/src/loops/`.
 - Merge `joinRel` and `joinAbs`: one is root-relative (`""` is the root), the other absolute (`/` is the root).
