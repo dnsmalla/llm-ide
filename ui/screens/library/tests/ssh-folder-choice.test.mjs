@@ -1,7 +1,7 @@
 // ssh mode: the notes folder chosen on the server can be changed and cleared. The project's own llm-doc is not "cleared".
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { clearFolderFor } from "../local-actions.ts";
+import { changeFolderFor, clearFolderFor } from "../local-actions.ts";
 import { loadEntry, react, server } from "./helpers.mjs";
 
 const L = await loadEntry();
@@ -28,4 +28,11 @@ test("LibraryNav draws Clear folder only when it is given a handler", async () =
   const base = { state: store.getSnapshot(), extensionId: null, extensions: [], onSection() {}, onExtension() {}, onRefresh() {}, onChangeFolder: null, rebuild: null, onRebuild: null, onCancelRebuild() {} };
   assert.match(html(h(L.LibraryNav, { ...base, onClearFolder: () => undefined })), />Clear folder</);
   assert.doesNotMatch(html(h(L.LibraryNav, base)), />Clear folder</);
+});
+
+test("Change notes folder: hidden while a project is open, in ssh mode as on this computer; offered otherwise", () => {
+  const choose = () => undefined;
+  assert.equal(changeFolderFor(true, choose), null, "project open: its llm-doc is the notes folder");
+  assert.equal(changeFolderFor(false, choose), choose, "no project: the chosen folder can be changed");
+  assert.equal(changeFolderFor(false, null), null, "no chooser, nothing to offer");
 });

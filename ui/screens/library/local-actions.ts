@@ -7,6 +7,14 @@ import type { NotesRoot } from "./host.ts";
 import { chooseServerFolder } from "../remote-folder/chooser.ts";
 
 /**
+ * "Change notes folder" is offered only when no project is open: with a project open its llm-doc is the notes folder, in SSH
+ * mode as on this computer.
+ */
+export function changeFolderFor(projectOpen: boolean, choose: (() => void) | null): (() => void) | null {
+  return projectOpen || choose === null ? null : choose;
+}
+
+/**
  * ssh mode: "Clear folder" forgets the folder chosen on the server. The project's own llm-doc is not a chosen folder, so it
  * has nothing to clear; local mode clears through its own chooser.
  */

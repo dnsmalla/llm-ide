@@ -10,7 +10,7 @@ import type { NoteRecord } from "./notes-model.ts";
 import { entryFor } from "./extensions/anchors.ts";
 import { problemStore } from "./extensions/problems.ts";
 import { EXTENSION_PLACEHOLDERS, LibraryNav, type LibraryExtension } from "./LibraryNav";
-import { clearFolderFor } from "./local-actions.ts";
+import { changeFolderFor, clearFolderFor } from "./local-actions.ts";
 import { NoteList } from "./NoteList";
 import { ProjectFilesNav, ProjectFileView, type ProjectFilesDeps } from "./ProjectFiles.tsx";
 import { MEETINGS_REVEAL_PATHS, revealFirst } from "./project-files.ts";
@@ -297,8 +297,7 @@ export function LibraryScreen({ openPane = null, store, host, write = null, conn
                   else open();
                 }}
                 onRefresh={refresh}
-                // ssh mode: the folder chosen on the server replaces the project's llm-doc, so it can be changed with a project open.
-                onChangeFolder={(projectOpen && !ssh) || chooseAction === null ? null : chooseAction}
+                onChangeFolder={changeFolderFor(projectOpen, chooseAction)}
                 onClearFolder={onClearFolder ? clearFolderFor(ssh, state.root, onClearFolder) : null}
                 onRevealMeetings={onRevealPath ? () => void revealMeetings() : undefined}
                 revealMeetingsLabel={revealLabel === COPY_SERVER_PATH_LABEL ? COPY_SERVER_PATH_LABEL : undefined}

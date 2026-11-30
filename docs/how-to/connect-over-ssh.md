@@ -514,12 +514,11 @@ work until `claude login` succeeds on the server.
 - **Non-empty folders are set up only on request.** Opening an empty server folder sets it up as a project. A folder
   that already has files is not written on open. It becomes a project only when you press Rebuild missing folders.
   A clone into it adds only `code/<name>`.
-- **Library notes come from a folder on the server.** By default SSH mode reads and writes Library notes in the
-  `llm-doc` folder of the open server project. To use another folder, choose **Choose folder…** in the Library and
-  pick it in the server folder picker; the server checks it and keeps it for this server only. **Clear folder**
-  forgets it, and the open project's `llm-doc` is used again. The folder on this computer is never used in SSH mode.
-  If there is no chosen folder and the open server folder has no project or no `llm-doc` folder, the Library card
-  says so.
+- **Library notes come from a folder on the server.** With a server project open, SSH mode reads and writes Library
+  notes in the project's `llm-doc` folder, as on this computer. With no project open, the Library uses the folder you
+  choose: **Choose folder…** in the Library opens the server folder picker, and the server checks the folder and keeps
+  it for this server only. **Change notes folder** and **Clear folder** appear only with no project open; **Clear
+  folder** forgets the chosen folder. The folder on this computer is never used in SSH mode.
 - **Reveal copies the server path.** Reveal buttons show **Copy server path** instead, because this computer cannot
   open a server folder.
 - **Auto Tasks run on the server.** Their agent and Loop-based tasks run in the server core. The schedule itself
