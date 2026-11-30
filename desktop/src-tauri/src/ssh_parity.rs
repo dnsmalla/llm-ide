@@ -115,7 +115,7 @@ pub const MAC_ONLY: &[(&str, &str)] = &[
     ("backend_pick_node", "the native dialog is shown on this Mac"),
     ("backend_pick_dir", "the native dialog is shown on this Mac"),
     ("backend_detect", "finds the node binary and core checkout the app uses on this Mac"),
-    ("loop_revoke_approvals", "the approval store and native dialog live on this Mac"),
+    ("loop_revoke_approvals", "clears every Loop approval kept on this Mac, local and SSH ones"),
     ("git_credential_save", "the secret is kept in this Mac's keychain"),
     ("git_credential_erase", "the secret is kept in this Mac's keychain"),
     ("feature_rebuild", "it rebuilds and relaunches the app bundle on this Mac"),
