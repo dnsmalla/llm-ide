@@ -20,7 +20,7 @@ use serde_json::{json, Value};
 use crate::ssh_folder::{self, SshFolder};
 use crate::ssh_workspace::VERSION_MESSAGE;
 use crate::loop_backend::decode;
-use crate::workspace_backend::{is_ssh_mode, older_helper, on_remote};
+use crate::workspace_backend::{is_ssh_mode, on_remote};
 
 const ROOT_FILE_MAX_BYTES: u64 = 16 * 1024;
 /// The notes folder chosen on each SSH server. Its own file, so choosing one never changes this computer's folder.
@@ -102,6 +102,18 @@ fn with_chosen_root(mut args: Value, chosen: Option<&str>) -> Value {
     args
 }
 
+/// A notes command's error as the screen's `code: detail` text. An older server part answers `unsupported`, which
+/// becomes the `server_outdated` code here, because the Library has its own wording for it (the generic
+/// `workspace_version` text would be dropped as an unknown code).
+fn notes_error(error: FsError) -> String {
+    let error = if error.code == "unsupported" {
+        FsError { code: "server_outdated", message: VERSION_MESSAGE.into() }
+    } else {
+        error
+    };
+    wire_text(&error)
+}
+
 /// Runs one notes command on the SSH server's open folder. The helper answers with the same JSON the local path
 /// returns, so the screen cannot tell the two apart. Its errors are rebuilt as the local `code: detail` text.
 pub(crate) async fn notes_remote<T: DeserializeOwned + Send + 'static>(cmd: &'static str, args: Value) -> Result<T, String> {
@@ -110,7 +122,7 @@ pub(crate) async fn notes_remote<T: DeserializeOwned + Send + 'static>(cmd: &'st
     let args = with_chosen_root(args, chosen.as_ref().map(|folder| folder.dir.as_str()));
     let value = on_remote(move |remote, connector| remote.call(connector, cmd, args, &no_ask))
         .await
-        .map_err(|e| wire_text(&older_helper(e)))?;
+        .map_err(notes_error)?;
     serde_json::from_value(value).map_err(|_| BAD_ANSWER.to_string())
 }
 
@@ -192,7 +204,7 @@ pub async fn notes_root_set_server(path: String) -> Result<NotesRootInfo, String
         Ok(checked.root)
     })
     .await
-    .map_err(|e| wire_text(&older_helper(e)))?;
+    .map_err(notes_error)?;
     Ok(root_info(Path::new(&root), false))
 }
 
@@ -311,9 +323,9 @@ mod tests {
     }
 
     #[test]
-    fn an_older_helper_is_the_version_message_for_the_folder_check() {
+    fn an_older_helper_is_the_outdated_server_text_for_the_folder_check() {
         let old = FsError { code: "unsupported", message: "the helper does not run `notes_root_check`".into() };
-        assert_eq!(wire_text(&older_helper(old)), VERSION_MESSAGE);
+        assert_eq!(notes_error(old), format!("server_outdated: {VERSION_MESSAGE}"));
     }
 
     #[test]
@@ -325,10 +337,9 @@ mod tests {
     #[test]
     fn remote_unsupported_is_the_version_message() {
         let old = FsError { code: "unsupported", message: "the helper does not run `notes_list`".into() };
-        let mapped = wire_text(&older_helper(old));
-        assert_eq!(mapped, VERSION_MESSAGE);
+        assert!(notes_error(old).starts_with("server_outdated: "));
         let conflict = FsError { code: "conflict", message: "the note changed on disk".into() };
-        assert_eq!(wire_text(&older_helper(conflict)), "conflict: the note changed on disk");
+        assert_eq!(notes_error(conflict), "conflict: the note changed on disk");
     }
 
 /// Owns the scratch root and removes it on drop; the tests work in its `notes` folder, which derefs to.

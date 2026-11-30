@@ -3,7 +3,7 @@ import { StatusBanner } from "@llmide/ui-kit";
 import { notesErrorText, type NotesErrorCode } from "./host.ts";
 
 // ssh: the notes are the open server project's llm-doc, so the card says to open one instead of naming this computer.
-export function NoFolder({ onChoose, error, hostAvailable, canWrite = false, ssh = false }: { onChoose: (() => void) | null | undefined; error: NotesErrorCode | null; hostAvailable: boolean; canWrite?: boolean; ssh?: boolean }): ReactNode {
+export function NoFolder({ onChoose, error, errorDetail = "", hostAvailable, canWrite = false, ssh = false }: { onChoose: (() => void) | null | undefined; error: NotesErrorCode | null; errorDetail?: string; hostAvailable: boolean; canWrite?: boolean; ssh?: boolean }): ReactNode {
   return (
     <div className="lib-nofolder" role="region" aria-label="Choose a notes folder">
       <h2>{ssh ? "Open a project on the server, or choose a notes folder on the server." : "Choose your notes folder"}</h2>
@@ -15,7 +15,7 @@ export function NoFolder({ onChoose, error, hostAvailable, canWrite = false, ssh
         Mac app writes to, or any folder of Markdown notes.
       </p>
       )}
-      {error && <StatusBanner severity={error === "invalid_root" ? "error" : "warning"} message={notesErrorText(error)} />}
+      {error && <StatusBanner severity={error === "invalid_root" ? "error" : "warning"} message={notesErrorText(error, errorDetail)} />}
       {hostAvailable && onChoose ? (
         <button type="button" className="lib-btn lib-btn-primary" onClick={onChoose}>
           Choose folder…
@@ -29,11 +29,11 @@ export function NoFolder({ onChoose, error, hostAvailable, canWrite = false, ssh
   );
 }
 
-export function LoadError({ code, onRetry }: { code: NotesErrorCode; onRetry: () => void }): ReactNode {
+export function LoadError({ code, detail = "", onRetry }: { code: NotesErrorCode; detail?: string; onRetry: () => void }): ReactNode {
   return (
     <div className="lib-nofolder" role="alert">
       <h2>Could not read the notes folder</h2>
-      <StatusBanner severity="error" message={notesErrorText(code)} />
+      <StatusBanner severity="error" message={notesErrorText(code, detail)} />
       <button type="button" className="lib-btn" onClick={onRetry}>
         Try again
       </button>

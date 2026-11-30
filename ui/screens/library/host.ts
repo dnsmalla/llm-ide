@@ -8,6 +8,7 @@
 
 import type { NoteEntry } from "./notes-model.ts";
 import { isRecord } from "../../kit/src/decode.ts";
+import { PATHS_TEXT } from "../settings/project-model.ts";
 
 export interface NotesRoot {
   name: string;
@@ -39,29 +40,37 @@ export interface NoteHeadResult {
   error: NotesErrorCode | null;
 }
 
-export type NotesErrorCode = "no_root" | "no_llm_doc" | "invalid_root" | "outside_root" | "not_found" | "not_downloaded" | "too_large" | "invalid_path" | "io" | "budget" | "unavailable";
+export type NotesErrorCode = "no_root" | "no_llm_doc" | "invalid_root" | "outside_root" | "not_found" | "not_downloaded" | "too_large" | "invalid_path" | "io" | "budget" | "unavailable" | "server_outdated";
 
-const CODES: readonly NotesErrorCode[] = ["no_root", "no_llm_doc", "invalid_root", "outside_root", "not_found", "not_downloaded", "too_large", "invalid_path", "io", "budget"];
+const CODES: readonly NotesErrorCode[] = ["no_root", "no_llm_doc", "invalid_root", "outside_root", "not_found", "not_downloaded", "too_large", "invalid_path", "io", "budget", "server_outdated"];
+
+/** The longest host message shown as-is; a longer one is cut so a raw dump cannot fill the card. */
+const DETAIL_MAX = 200;
 
 export class NotesError extends Error {
   readonly code: NotesErrorCode;
-  constructor(code: NotesErrorCode, message?: string) {
+  /** The host's own readable message for a code without wording of its own; empty otherwise. */
+  readonly detail: string;
+  constructor(code: NotesErrorCode, message?: string, detail = "") {
     super(message ?? code);
     this.name = "NotesError";
     this.code = code;
+    this.detail = detail;
   }
 }
 
-/** `no_root: ...` -> NotesError("no_root"); a non-Tauri environment -> "unavailable". */
+/** `no_root: ...` -> NotesError("no_root"); a non-Tauri environment -> "unavailable". An unknown code keeps its text as `detail`. */
 export function toNotesError(e: unknown): NotesError {
   if (e instanceof NotesError) return e;
   const s = typeof e === "string" ? e : e instanceof Error ? e.message : "";
   const m = /^([a-z_]+):/.exec(s);
-  const code = m && (CODES as readonly string[]).includes(m[1]!) ? (m[1] as NotesErrorCode) : /not available outside the desktop app/.test(s) ? "unavailable" : "io";
-  return new NotesError(code);
+  if (m && (CODES as readonly string[]).includes(m[1]!)) return new NotesError(m[1] as NotesErrorCode);
+  if (/not available outside the desktop app/.test(s)) return new NotesError("unavailable");
+  return new NotesError("io", undefined, s.trim());
 }
 
-export function notesErrorText(code: NotesErrorCode): string {
+/** Wording for a code. `detail` is used only by a code without wording of its own (the generic line otherwise). */
+export function notesErrorText(code: NotesErrorCode, detail = ""): string {
   switch (code) {
     case "no_root":
       return "No notes folder is chosen yet.";
@@ -83,7 +92,10 @@ export function notesErrorText(code: NotesErrorCode): string {
       return "Notes can only be read inside the desktop app.";
     case "budget":
       return "Too much to read at once. Try again.";
+    case "server_outdated":
+      return PATHS_TEXT.serverOutdated;
     default:
+      if (detail !== "") return detail.length > DETAIL_MAX ? `${detail.slice(0, DETAIL_MAX)}…` : detail;
       return "The file could not be read.";
   }
 }

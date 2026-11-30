@@ -10,7 +10,7 @@ import { MeetingDetail } from "./MeetingDetail";
 import { MarkdownView, type LinkHandlers } from "./MarkdownView";
 import { useAbortable } from "./use-library.ts";
 
-type Load = { phase: "loading" } | { phase: "ready"; note: LoadedNote } | { phase: "error"; code: NotesErrorCode };
+type Load = { phase: "loading" } | { phase: "ready"; note: LoadedNote } | { phase: "error"; code: NotesErrorCode; detail: string };
 
 export interface NoteViewerProps extends LinkHandlers {
   host: NotesHost;
@@ -31,7 +31,10 @@ export function useNoteLoad(host: NotesHost, rel: string, reloadKey: number | un
           if (!signal.aborted) setLoad({ phase: "ready", note });
         },
         (e: unknown) => {
-          if (!signal.aborted) setLoad({ phase: "error", code: e instanceof NotesError ? e.code : toNotesError(e).code });
+          if (!signal.aborted) {
+            const failure = e instanceof NotesError ? e : toNotesError(e);
+            setLoad({ phase: "error", code: failure.code, detail: failure.detail });
+          }
         },
       );
     },
@@ -59,9 +62,10 @@ export function NoteViewer({ host, rel, record, reloadKey, onOpenExternal, onOpe
   }
   if (load.phase === "error" || !view) {
     const code = load.phase === "error" ? load.code : "io";
+    const detail = load.phase === "error" ? load.detail : "";
     return (
       <article className="lib-viewer">
-        <StatusBanner severity={code === "not_downloaded" ? "warning" : "error"} message={notesErrorText(code)} />
+        <StatusBanner severity={code === "not_downloaded" ? "warning" : "error"} message={notesErrorText(code, detail)} />
         {load.phase === "error" && (
           <button type="button" className="lib-btn" onClick={() => setRetry((n) => n + 1)}>
             Retry
