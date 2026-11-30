@@ -171,7 +171,13 @@ pub async fn capture_start(
         .await
         .map_err(|e| format!("io: {e}"))?
 }
+/// Refuses live capture while SSH server mode is on. The capture is this computer's, so a server session has no
+/// meaningful source to read; the message is the shared `ssh_mode` text the other local-only commands use.
+fn refuse_capture_in_ssh_mode() -> Result<(), String> {
+    crate::workspace_backend::refuse_in_ssh_mode().map_err(|e| e.message)
+}
 fn start_capture(language: String, on_event: Channel<CaptureEvent>) -> Result<StartInfo, String> {
+    refuse_capture_in_ssh_mode()?;
     if !ax::SUPPORTED {
         return Err("unsupported: live capture is macOS-only in this version".into());
     }
@@ -488,6 +494,17 @@ mod tests {
         assert!(tauri::async_runtime::block_on(capture_stop("x".into()))
             .unwrap_err()
             .starts_with("not_recording"))
+    }
+    #[test]
+    fn capture_refuses_in_ssh_mode() {
+        // Why: capture reads this Mac's Accessibility tree and writes to its notes root, so an SSH session must
+        // not start it (R-W3: live is out of scope for SSH).
+        let _mode = crate::core_host::process_mode_guard();
+        crate::core_host::set_process_mode(2);
+        let refused = refuse_capture_in_ssh_mode();
+        crate::core_host::set_process_mode(0);
+        assert!(refused.unwrap_err().contains("SSH server mode"));
+        assert!(refuse_capture_in_ssh_mode().is_ok());
     }
     #[test]
     fn ids() {
