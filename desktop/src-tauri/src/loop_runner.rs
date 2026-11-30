@@ -359,7 +359,9 @@ pub fn loop_cancel(run_id: Option<String>) {
         Some(_) => return,
     };
     if crate::workspace_backend::is_ssh_mode() {
-        // The stop reaches the helper over the channel, which can take a moment; the screen must not wait for it.
+        // The stop is a `loop_cancel` sent over the SSH channel. A send to a helper whose network has vanished can wait for
+        // the channel's own timeout, and this command is called from the Stop button, which must return at once. The
+        // local flag is set by `cancel` either way, so the stop is not lost if the thread is slow.
         std::thread::spawn(move || loop_backend::cancel(&key));
     } else {
         request_cancel(&key);
