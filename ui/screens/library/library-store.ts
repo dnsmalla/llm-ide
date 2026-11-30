@@ -59,6 +59,8 @@ export interface LibraryState {
   root: NotesRoot | null;
   /** Short code for the UI to map to wording; null when fine. */
   error: NotesErrorCode | null;
+  /** The host's readable message for an error code without wording of its own; only read next to `error`. */
+  errorDetail: string;
   listing: { phase: "idle" | "listing" | "done" | "error"; loaded: number };
   heads: { done: number; total: number };
   /** Bumps whenever `records` changes (memo key for derived rows). */
@@ -140,6 +142,7 @@ export class LibraryStore {
       rootStatus: "unknown",
       root: null,
       error: null,
+      errorDetail: "",
       listing: { phase: "idle", loaded: 0 },
       heads: { done: 0, total: 0 },
       version: 0,
@@ -279,7 +282,7 @@ export class LibraryStore {
     let rootStatus = this.state.rootStatus;
     if (e.code === "no_root") rootStatus = "none";
     else if (e.code === "invalid_root" || e.code === "no_llm_doc" || rootLoading) rootStatus = "error";
-    this.patch({ error: e.code, rootStatus, listing: { ...this.state.listing, phase: "error" } });
+    this.patch({ error: e.code, errorDetail: e.detail, rootStatus, listing: { ...this.state.listing, phase: "error" } });
   }
 
   private resetRecords(): void {

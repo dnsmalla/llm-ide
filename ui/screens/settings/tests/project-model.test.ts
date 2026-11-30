@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { formatBytes } from "../../../kit/src/format.ts";
+import { SERVER_OUTDATED_TEXT } from "../../../kit/src/server-outdated.ts";
 import { PATHS_TEXT, cloneError, codeDirOf, decodeMemory, decodePaths, folderNote, parseBackendUrl, projectError, safeRelativePath, syncProviderFor } from "../project-model.ts";
 
 const CLONE_AUTH_SENTENCE =
@@ -142,8 +143,7 @@ test("code_dir_of_uses_one_rule: <root>/code when a code folder is listed, else 
 });
 
 const OLD_SERVER_ERROR = { code: "not_a_project", message: "This folder is not an LLM-IDE project." };
-const SERVER_OUTDATED_SENTENCE =
-  "The server part is older than this app, so it cannot set up this folder. In Settings → Server & Backend → SSH server, press Disconnect and then Connect to update it, then try again.";
+const SERVER_OUTDATED_SENTENCE = SERVER_OUTDATED_TEXT;
 
 test("projectError: an old server's not_a_project says the server needs an update", () => {
   assert.equal(projectError(OLD_SERVER_ERROR), SERVER_OUTDATED_SENTENCE);

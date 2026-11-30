@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createNotesHost, decodeHeads, decodeListPage, decodeReadChunk, NotesError, notesErrorText, toNotesError } from "../host.ts";
+import { SERVER_OUTDATED_TEXT } from "../../../kit/src/server-outdated.ts";
 
-test("host errors become codes; the raw detail is never the UI text", () => {
+test("host errors become codes; only a text with no known code keeps its message", () => {
   assert.equal(toNotesError("not_downloaded: the file is in iCloud").code, "not_downloaded");
   assert.equal(toNotesError("outside_root: path is outside the notes folder").code, "outside_root");
   assert.equal(toNotesError("something odd").code, "io");
@@ -10,10 +11,30 @@ test("host errors become codes; the raw detail is never the UI text", () => {
   assert.equal(toNotesError(new NotesError("no_root")).code, "no_root");
   assert.equal(toNotesError("no_llm_doc: the project has no llm-doc folder").code, "no_llm_doc");
   assert.equal(toNotesError(undefined).code, "io");
-  for (const code of ["no_root", "no_llm_doc", "invalid_root", "outside_root", "not_found", "not_downloaded", "too_large", "invalid_path", "io", "budget", "unavailable"] as const) {
+  for (const code of ["no_root", "no_llm_doc", "invalid_root", "outside_root", "not_found", "not_downloaded", "too_large", "invalid_path", "io", "budget", "unavailable", "server_outdated"] as const) {
     assert.ok(notesErrorText(code).length > 10);
     assert.ok(!notesErrorText(code).includes(":"), "no raw `code: detail` text");
   }
+});
+
+test("an outdated server part reads as its own code, with the settings wording", () => {
+  assert.equal(toNotesError("server_outdated: The server part is a different version.").code, "server_outdated");
+  assert.equal(notesErrorText("server_outdated"), SERVER_OUTDATED_TEXT);
+});
+
+test("an unknown code or bare text keeps its readable message, without the code word or paths", () => {
+  const coded = toNotesError("weird: the disk said no");
+  assert.equal(coded.code, "io");
+  assert.equal(notesErrorText(coded.code, coded.detail), "the disk said no");
+  const bare = toNotesError("The link to the server dropped.");
+  assert.equal(notesErrorText(bare.code, bare.detail), "The link to the server dropped.");
+  const long = toNotesError(`weird: ${"x".repeat(500)}`);
+  assert.equal(notesErrorText(long.code, long.detail), `${"x".repeat(200)}…`);
+  const paths = toNotesError("weird: cannot open /Users/me/llm-doc/a.md and C:\\Users\\me\\b.md now");
+  assert.equal(notesErrorText(paths.code, paths.detail), "cannot open … and … now");
+  assert.equal(toNotesError("io: the disk said no").detail, "", "io keeps the generic wording");
+  assert.equal(notesErrorText("io"), "The file could not be read.");
+  assert.equal(notesErrorText("not_found", "ignored"), notesErrorText("not_found"), "known codes keep their wording");
 });
 
 test("decoders are defensive about the host's shapes", () => {

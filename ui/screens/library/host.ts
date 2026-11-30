@@ -2,12 +2,13 @@
 // supplies an absolute path: the notes folder is chosen through the host's native dialog, and every
 // other call takes a path RELATIVE to it that came from `list`. Read-only: no write command exists.
 //
-// Errors from the host are strings `<code>: <detail>` (codes: no_root, invalid_root, outside_root,
-// not_found, not_downloaded, too_large, invalid_path, io); `toNotesError` turns them into a code the
-// UI maps to its own wording (the detail is never shown raw).
+// Errors from the host are strings `<code>: <detail>`. A code listed in CODES maps to the UI's own wording.
+// A text with no known code keeps its message (without the code word, paths redacted, capped at DETAIL_MAX);
+// `io` and the other known codes always show their generic wording.
 
 import type { NoteEntry } from "./notes-model.ts";
 import { isRecord } from "../../kit/src/decode.ts";
+import { SERVER_OUTDATED_TEXT } from "../../kit/src/server-outdated.ts";
 
 export interface NotesRoot {
   name: string;
@@ -39,29 +40,46 @@ export interface NoteHeadResult {
   error: NotesErrorCode | null;
 }
 
-export type NotesErrorCode = "no_root" | "no_llm_doc" | "invalid_root" | "outside_root" | "not_found" | "not_downloaded" | "too_large" | "invalid_path" | "io" | "budget" | "unavailable";
+export type NotesErrorCode = "no_root" | "no_llm_doc" | "invalid_root" | "outside_root" | "not_found" | "not_downloaded" | "too_large" | "invalid_path" | "io" | "budget" | "unavailable" | "server_outdated";
 
-const CODES: readonly NotesErrorCode[] = ["no_root", "no_llm_doc", "invalid_root", "outside_root", "not_found", "not_downloaded", "too_large", "invalid_path", "io", "budget"];
+const CODES: readonly NotesErrorCode[] = ["no_root", "no_llm_doc", "invalid_root", "outside_root", "not_found", "not_downloaded", "too_large", "invalid_path", "io", "budget", "server_outdated"];
+
+/** The longest host message shown as-is; a longer one is cut so a raw dump cannot fill the card. */
+const DETAIL_MAX = 200;
+
+/** An absolute path (POSIX, `~/`, or Windows drive) starting a word; the path is replaced, not shown. */
+const PATH_PATTERN = /(^|[\s("'[])(?:\/|~\/|[A-Za-z]:[\\/])[^\s"'<>()[\]]*/g;
+
+/** Redacts file-system paths from a host message: a path names the user's machine, not the note. */
+export function redactPaths(text: string): string {
+  return text.replace(PATH_PATTERN, (_whole, lead: string) => `${lead}…`);
+}
 
 export class NotesError extends Error {
   readonly code: NotesErrorCode;
-  constructor(code: NotesErrorCode, message?: string) {
+  /** The host's own readable message for a code without wording of its own; empty otherwise. */
+  readonly detail: string;
+  constructor(code: NotesErrorCode, message?: string, detail = "") {
     super(message ?? code);
     this.name = "NotesError";
     this.code = code;
+    this.detail = detail;
   }
 }
 
-/** `no_root: ...` -> NotesError("no_root"); a non-Tauri environment -> "unavailable". */
+/** `no_root: ...` -> NotesError("no_root"); a non-Tauri environment -> "unavailable". A text with no known code keeps its
+ *  message as `detail`: the code word is dropped and paths are redacted, so the card never shows a raw `code: path` line. */
 export function toNotesError(e: unknown): NotesError {
   if (e instanceof NotesError) return e;
   const s = typeof e === "string" ? e : e instanceof Error ? e.message : "";
-  const m = /^([a-z_]+):/.exec(s);
-  const code = m && (CODES as readonly string[]).includes(m[1]!) ? (m[1] as NotesErrorCode) : /not available outside the desktop app/.test(s) ? "unavailable" : "io";
-  return new NotesError(code);
+  const m = /^([a-z_]+): ?/.exec(s);
+  if (m && (CODES as readonly string[]).includes(m[1]!)) return new NotesError(m[1] as NotesErrorCode);
+  if (/not available outside the desktop app/.test(s)) return new NotesError("unavailable");
+  return new NotesError("io", undefined, redactPaths((m ? s.slice(m[0].length) : s).trim()));
 }
 
-export function notesErrorText(code: NotesErrorCode): string {
+/** Wording for a code. `detail` is used only by a code without wording of its own (the generic line otherwise). */
+export function notesErrorText(code: NotesErrorCode, detail = ""): string {
   switch (code) {
     case "no_root":
       return "No notes folder is chosen yet.";
@@ -83,7 +101,10 @@ export function notesErrorText(code: NotesErrorCode): string {
       return "Notes can only be read inside the desktop app.";
     case "budget":
       return "Too much to read at once. Try again.";
+    case "server_outdated":
+      return SERVER_OUTDATED_TEXT;
     default:
+      if (detail !== "") return detail.length > DETAIL_MAX ? `${detail.slice(0, DETAIL_MAX)}…` : detail;
       return "The file could not be read.";
   }
 }

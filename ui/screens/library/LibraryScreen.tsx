@@ -247,14 +247,14 @@ export function LibraryScreen({ openPane = null, store, host, write = null, conn
   if (state.rootStatus === "none") {
     return (
       <div className="lib-screen lib-screen-single" hidden={!active}>
-        <NoFolder onChoose={chooseAction} error={state.error} hostAvailable={hostAvailable} canWrite={write !== null} ssh={ssh} />
+        <NoFolder onChoose={chooseAction} error={state.error} errorDetail={state.errorDetail} hostAvailable={hostAvailable} canWrite={write !== null} ssh={ssh} />
       </div>
     );
   }
   if (state.rootStatus === "error" && state.records.length === 0) {
     return (
       <div className="lib-screen lib-screen-single" hidden={!active}>
-        <NoFolder onChoose={chooseAction} error={state.error} hostAvailable={hostAvailable} canWrite={write !== null} ssh={ssh} />
+        <NoFolder onChoose={chooseAction} error={state.error} errorDetail={state.errorDetail} hostAvailable={hostAvailable} canWrite={write !== null} ssh={ssh} />
       </div>
     );
   }
@@ -324,7 +324,7 @@ export function LibraryScreen({ openPane = null, store, host, write = null, conn
         </div>
       ) : state.rootStatus === "error" || (state.listing.phase === "error" && state.records.length === 0) ? (
         <div className="lib-ext">
-          <LoadError code={state.error ?? "io"} onRetry={() => void store.scan()} />
+          <LoadError code={state.error ?? "io"} detail={state.errorDetail} onRetry={() => void store.scan()} />
         </div>
       ) : (
         <main className="lib-detail" aria-label={projectFile ? "Project file" : "Note"}>

@@ -32,7 +32,7 @@ pub const NOTE_COMMANDS: [&str; 9] = [
 
 /// Every code a note error can carry. A code outside this list is not rebuilt, so it could not be shown as the
 /// same text; [`from_text`] reports such a text as `io` with its whole message.
-pub const NOTE_CODES: [&str; 22] = [
+pub const NOTE_CODES: [&str; 23] = [
     "no_root",
     "invalid_root",
     "outside_root",
@@ -55,6 +55,9 @@ pub const NOTE_CODES: [&str; 22] = [
     "not_a_directory",
     "protected_path",
     "unsupported_encoding",
+    // Why: the host turns an older server part's `unsupported` answer into this code, so the Library shows the
+    // "server part is older" text instead of the generic read failure.
+    "server_outdated",
     // NOTE: "unsupported" is not a note code. The SSH client rewrites that code to "the server part is older", so a
     // note error carrying it would be misreported as a version mismatch.
 ];
@@ -202,6 +205,13 @@ mod tests {
         let wire = from_text::<()>(Err("weird: text".to_string())).unwrap_err();
         assert_eq!(wire.code, "io");
         assert_eq!(wire.message, "weird: text");
+    }
+
+    #[test]
+    fn an_outdated_server_part_keeps_its_code_on_the_wire() {
+        let outdated = FsError { code: "server_outdated", message: "The server part is older.".into() };
+        assert_eq!(wire_text(&outdated), "server_outdated: The server part is older.");
+        assert_eq!(from_text::<()>(Err(wire_text(&outdated))).unwrap_err().code, "server_outdated");
     }
 
     #[test]
