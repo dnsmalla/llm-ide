@@ -120,15 +120,18 @@ pub fn run(project: Option<&Path>, cmd: &str, args: &Value, trasher: &dyn Trashe
     }
 }
 
-/// Where the notes are: the folder chosen on this server (`root`, re-checked on every call), else the open project's
-/// `llm-doc`. Refused as `no_project` when neither is given.
+/// Where the notes are, in the same order as the desktop's own root. An open project's `llm-doc` comes first and never
+/// falls back to a chosen folder. Only with no project open does the folder chosen on this server (`root`, re-checked
+/// on every call) apply. Refused as `no_project` when neither is given.
 fn notes_root(project: Option<&Path>, args: &Value) -> R<NotesRoot> {
+    if let Some(project) = project {
+        let notes = from_text(project_notes_dir(project))?;
+        return Ok(NotesRoot { root: from_text(canonical_root(&notes))?, from_project: true });
+    }
     if let Some(chosen) = opt::<String>(args, "root")? {
         return Ok(NotesRoot { root: from_text(check_chosen_root(Path::new(&chosen)))?, from_project: false });
     }
-    let project = project.ok_or_else(|| FsError { code: "no_project", message: "no project is open".into() })?;
-    let notes = from_text(project_notes_dir(project))?;
-    Ok(NotesRoot { root: from_text(canonical_root(&notes))?, from_project: true })
+    Err(FsError { code: "no_project", message: "no project is open".into() })
 }
 
 /// The notes folder a command works in, and whether it is the open project's `llm-doc`.
@@ -271,6 +274,26 @@ mod tests {
         assert!(run(None, "notes_list", &args, &trash).is_ok());
         std::fs::remove_dir_all(&notes).unwrap();
         assert_eq!(run(None, "notes_list", &args, &trash).unwrap_err().code, "invalid_root", "a root deleted after it was chosen");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn an_open_projects_llm_doc_wins_over_a_chosen_root() {
+        // Why: the desktop's own order (local current_root): an open project's llm-doc comes first and never falls back.
+        let base = chosen_folder("order");
+        let project = base.join("project");
+        std::fs::create_dir_all(project.join("llm-doc")).unwrap();
+        let chosen = base.join("reports");
+        std::fs::write(chosen.join("chosen.md"), "x").unwrap();
+        let trash = crate::trash::tests::FakeTrash::refusing();
+        let args = json!({"root": chosen.to_string_lossy()});
+        let info = run(Some(&project), "notes_root_get", &args, &trash).unwrap();
+        assert_eq!(info["root"], std::fs::canonicalize(project.join("llm-doc")).unwrap().to_string_lossy().as_ref());
+        assert_eq!(info["project"], true);
+        assert!(!run(Some(&project), "notes_list", &args, &trash).unwrap().to_string().contains("chosen.md"));
+        std::fs::remove_dir_all(&project).unwrap();
+        // No llm-doc in the open project: refused, and the chosen folder is NOT used as a fallback.
+        assert_eq!(run(Some(&project), "notes_list", &args, &trash).unwrap_err().code, "no_root");
         let _ = std::fs::remove_dir_all(&base);
     }
 
