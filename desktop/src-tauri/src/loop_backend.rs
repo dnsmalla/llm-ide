@@ -257,7 +257,7 @@ pub(crate) fn remote_fault(remote: &Remote, connector: &dyn Connector, grant: &G
 /// Makes a run's environment ready on the server. The setup command is checked only on a cache miss, as on this
 /// computer, so the hash is sent only when the host holds a grant for it: without one the helper runs a hit and
 /// refuses a miss. A cache hit therefore needs no approval.
-pub(crate) fn remote_env(remote: &Remote, connector: &dyn Connector, grant: &Grant<'_>, loop_id: &str, run_id: &str, timeout_secs: Option<u64>) -> R<EnvPrepare> {
+pub(crate) fn remote_env(remote: &Remote, connector: &dyn Connector, grant: &Grant<'_>, loop_id: &str, run_id: &str, timeout_secs: Option<u64>, sink: Option<OutputSink>) -> R<EnvPrepare> {
     let saved: RemoteSpec = remote_short(remote, connector, "loop_spec", json!({"kind": "env", "loopId": loop_id}))?;
     let hash = checked_hash(&saved)?;
     let granted = match grant.token {
@@ -276,7 +276,7 @@ pub(crate) fn remote_env(remote: &Remote, connector: &dyn Connector, grant: &Gra
         expected_hash: granted.then_some(hash),
         timeout_secs,
     };
-    decode(remote_job(remote, connector, &req, None)?)
+    decode(remote_job(remote, connector, &req, sink)?)
 }
 
 /// The payload the screen gets for one line of a stage's output. Its shape is the `loop-stage-output` event's.

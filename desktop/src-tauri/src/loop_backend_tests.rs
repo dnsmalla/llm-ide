@@ -434,7 +434,7 @@ fn env_hit_runs_without_a_grant_and_sends_no_hash() {
     for (nth, token) in [(1, None), (2, Some("no-such-grant"))] {
         let grant = Grant { store: &store, token, backend: Some(SSH_AA), now: NOW };
         let emitter = finish_job_later(helper.clone(), nth, "run-env:env", json!({"status": "restored", "message": "m", "key": null, "output": null}));
-        let prepared = remote_env(&remote, &conn, &grant, "l1", "run-env", None).expect("a hit needs no grant");
+        let prepared = remote_env(&remote, &conn, &grant, "l1", "run-env", None, None).expect("a hit needs no grant");
         emitter.join().unwrap();
         assert_eq!(prepared.status, "restored");
     }
@@ -452,7 +452,7 @@ fn env_setup_sends_the_hash_when_the_host_holds_a_grant() {
     let out = remote_approve_loop(&remote, &conn, "l1", Some(SSH_AA), &store, NOW, |_, _| true).unwrap().expect("accepted");
     let grant = Grant { store: &store, token: Some(&out.token), backend: Some(SSH_AA), now: NOW + 1 };
     let emitter = finish_job_later(helper.clone(), 1, "run-env2:env", json!({"status": "built", "message": "m", "key": "k", "output": ""}));
-    remote_env(&remote, &conn, &grant, "l1", "run-env2", None).unwrap();
+    remote_env(&remote, &conn, &grant, "l1", "run-env2", None, None).unwrap();
     emitter.join().unwrap();
     assert_eq!(helper.sent("loop_job_start")[0]["req"]["expectedHash"], json!(command_hash("npm ci")));
 }
@@ -587,4 +587,29 @@ fn a_running_remote_stage_blocks_an_update() {
 
     helper.emit(EventKind::Loop, json!({"key": "run-block:slow", "ok": {}}));
     job.join().unwrap().expect("the job finishes");
+}
+
+/// The output of an SSH environment setup reaches the live sink while the setup runs, as a local stage's does.
+#[test]
+fn env_setup_output_reaches_the_sink_live() {
+    let _serial = serial();
+    let server = Arc::new(Mutex::new(items("npm ci")));
+    let helper = server_helper(server, false);
+    let (remote, conn, store) = (open_remote(), FakeConnector(helper.clone()), ApprovalStore::new());
+    let seen: Arc<Mutex<Vec<(String, bool)>>> = Arc::new(Mutex::new(Vec::new()));
+    let sink_seen = seen.clone();
+    let sink: OutputSink = Arc::new(move |text: &str, stdout: bool| sink_seen.lock().unwrap().push((text.to_string(), stdout)));
+    let grant = Grant { store: &store, token: None, backend: Some(SSH_AA), now: NOW };
+    let setup = {
+        let helper = helper.clone();
+        std::thread::scope(|scope| {
+            let job = scope.spawn(|| remote_env(&remote, &conn, &grant, "l1", "run-envout", None, Some(sink.clone())));
+            wait_until(|| helper.sent("loop_job_start").len() >= 1);
+            helper.emit(EventKind::Loop, json!({"key": "run-envout:env", "text": "added 412 packages\n", "stream": "stdout"}));
+            helper.emit(EventKind::Loop, json!({"key": "run-envout:env", "ok": {"status": "built", "message": "m", "key": "k", "output": ""}}));
+            job.join().unwrap()
+        })
+    };
+    assert_eq!(setup.expect("the setup ends with its result").status, "built");
+    assert_eq!(seen.lock().unwrap().clone(), vec![("added 412 packages\n".to_string(), true)]);
 }

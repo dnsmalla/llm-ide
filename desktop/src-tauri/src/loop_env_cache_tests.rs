@@ -314,7 +314,7 @@ fn only_an_environment_this_host_prepared_goes_on_path_when_it_is_already_there(
 fn loop_env_prepare_in_ssh_mode_without_a_link_asks_to_reconnect() {
     let _mode = crate::core_host::process_mode_guard();
     crate::core_host::set_process_mode(2);
-    let out = tauri::async_runtime::block_on(loop_env_prepare("l".into(), "run-1".into(), None, None));
+    let out = tauri::async_runtime::block_on(env_prepare("l".into(), "run-1".into(), None, None, None));
     crate::core_host::set_process_mode(0);
     assert_eq!(out.unwrap_err(), "Connect to the server again before running a Loop.");
 }
