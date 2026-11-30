@@ -109,6 +109,15 @@ pub const SHARED: &[&str] = &[
     "docgen_destination_clear",
     "docgen_destination_set_server",
     "docgen_save_external",
+    "notes_root_get",
+    "notes_list",
+    "notes_read",
+    "notes_heads",
+    "note_open",
+    "note_save",
+    "note_create",
+    "note_rename",
+    "notes_delete_many",
 ];
 
 pub const MAC_ONLY: &[(&str, &str)] = &[
@@ -215,6 +224,8 @@ pub const MAC_ONLY: &[(&str, &str)] = &[
     ("mermaid_runtime_remove", "the Mermaid renderer is kept in this Mac's data dir and drawn by this Mac's webview"),
     ("mermaid_runtime_read", "the Mermaid renderer is kept in this Mac's data dir and drawn by this Mac's webview"),
     ("host_bus_proof", "the secret is kept in this Mac's keychain"),
+    ("notes_root_choose", "the folder dialog is shown on this Mac; SSH uses the server project's llm-doc"),
+    ("notes_root_clear", "forgets this Mac's notes folder setting; SSH has no such setting"),
 ];
 
 pub const SSH_NOT_YET: &[&str] = &[
@@ -247,17 +258,6 @@ pub const SSH_NOT_YET: &[&str] = &[
     "chat_drop_message",
     "chat_delete",
     "chat_confirm_truncate",
-    "notes_root_get",
-    "notes_root_choose",
-    "notes_root_clear",
-    "notes_list",
-    "notes_read",
-    "notes_heads",
-    "note_open",
-    "note_save",
-    "note_create",
-    "note_rename",
-    "notes_delete_many",
     "pick_folder_redeem",
     "repo_config_load",
     "repo_config_save",

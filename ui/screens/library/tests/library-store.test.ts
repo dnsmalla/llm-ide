@@ -2,7 +2,7 @@ process.env.TZ = "UTC";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { HEAD_BATCH, HEAD_CONCURRENCY, LibraryStore } from "../library-store.ts";
-import { NotesError } from "../host.ts";
+import { NotesError, notesErrorText } from "../host.ts";
 import { FakeHost, meetingText, settle } from "./fake-host.ts";
 
 const mk = (host: FakeHost, extra: Partial<ConstructorParameters<typeof LibraryStore>[0]> = {}) => new LibraryStore({ host, now: () => Date.parse("2026-10-31T00:00:00Z"), ...extra });
@@ -145,6 +145,23 @@ test("errors: a failed batch keeps path facts; a list failure surfaces a code; n
   const s3 = mk(gone);
   await s3.init();
   assert.equal(s3.getSnapshot().rootStatus, "none");
+});
+
+test("a root that fails to load leaves loading: no_llm_doc and io both show their card", async () => {
+  const noDoc = new FakeHost();
+  noDoc.failRoot = new NotesError("no_llm_doc", "no_llm_doc: the project has no llm-doc folder");
+  const s = mk(noDoc);
+  await s.init();
+  assert.equal(s.getSnapshot().rootStatus, "error");
+  assert.equal(s.getSnapshot().error, "no_llm_doc");
+  assert.match(notesErrorText("no_llm_doc"), /llm-doc/);
+
+  const io = new FakeHost();
+  io.failRoot = new NotesError("io");
+  const s2 = mk(io);
+  await s2.init();
+  assert.equal(s2.getSnapshot().rootStatus, "error");
+  assert.notEqual(s2.getSnapshot().rootStatus, "loading");
 });
 
 test("init on a different folder drops the old records and selection; the same folder keeps them", async () => {

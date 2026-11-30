@@ -39,9 +39,9 @@ export interface NoteHeadResult {
   error: NotesErrorCode | null;
 }
 
-export type NotesErrorCode = "no_root" | "invalid_root" | "outside_root" | "not_found" | "not_downloaded" | "too_large" | "invalid_path" | "io" | "budget" | "unavailable";
+export type NotesErrorCode = "no_root" | "no_llm_doc" | "invalid_root" | "outside_root" | "not_found" | "not_downloaded" | "too_large" | "invalid_path" | "io" | "budget" | "unavailable";
 
-const CODES: readonly NotesErrorCode[] = ["no_root", "invalid_root", "outside_root", "not_found", "not_downloaded", "too_large", "invalid_path", "io", "budget"];
+const CODES: readonly NotesErrorCode[] = ["no_root", "no_llm_doc", "invalid_root", "outside_root", "not_found", "not_downloaded", "too_large", "invalid_path", "io", "budget"];
 
 export class NotesError extends Error {
   readonly code: NotesErrorCode;
@@ -65,6 +65,8 @@ export function notesErrorText(code: NotesErrorCode): string {
   switch (code) {
     case "no_root":
       return "No notes folder is chosen yet.";
+    case "no_llm_doc":
+      return "The open server project has no llm-doc folder. Create an llm-doc folder in it; the Library reads its notes there.";
     case "invalid_root":
       return "That folder cannot be used as the notes folder (too broad, or not a folder).";
     case "outside_root":

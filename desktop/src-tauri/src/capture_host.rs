@@ -171,7 +171,13 @@ pub async fn capture_start(
         .await
         .map_err(|e| format!("io: {e}"))?
 }
+/// Refuses live capture while SSH server mode is on. The capture is this computer's, so a server session has no
+/// meaningful source to read; the message is the shared `ssh_mode` text the other local-only commands use.
+fn refuse_capture_in_ssh_mode() -> Result<(), String> {
+    crate::workspace_backend::refuse_in_ssh_mode().map_err(|e| e.message)
+}
 fn start_capture(language: String, on_event: Channel<CaptureEvent>) -> Result<StartInfo, String> {
+    refuse_capture_in_ssh_mode()?;
     if !ax::SUPPORTED {
         return Err("unsupported: live capture is macOS-only in this version".into());
     }
@@ -290,6 +296,8 @@ fn run(
 }
 #[tauri::command]
 pub async fn capture_stop(title: String) -> Result<StopResult, String> {
+    // Why: a stop writes the finished note into this Mac's notes root, which an SSH session must not touch.
+    refuse_capture_in_ssh_mode()?;
     tauri::async_runtime::spawn_blocking(move || stop_in(&ACTIVE, title, STOP_TIMEOUT))
         .await
         .map_err(|e| format!("io: {e}"))?
@@ -378,6 +386,10 @@ fn active_id() -> Option<String> {
 }
 #[tauri::command]
 pub async fn capture_recover_list() -> Vec<PartialSummary> {
+    // Why: the unfinished captures are this Mac's files; an SSH session lists none of them rather than offering to finish them.
+    if crate::workspace_backend::is_ssh_mode() {
+        return Vec::new();
+    }
     tauri::async_runtime::spawn_blocking(|| {
         capture_dir()
             .map(|d| capture_store::list_partials(&d, active_id().as_deref()))
@@ -398,6 +410,7 @@ fn recover_path(id: &str) -> Result<PathBuf, String> {
 }
 #[tauri::command]
 pub async fn capture_recover_finish(id: String, title: String) -> Result<StopResult, String> {
+    refuse_capture_in_ssh_mode()?;
     if !capture_store::valid_session_id(&id) {
         return Err("invalid_id: bad capture id".into());
     }
@@ -455,6 +468,7 @@ pub async fn capture_recover_finish(id: String, title: String) -> Result<StopRes
 }
 #[tauri::command]
 pub fn capture_recover_discard(id: String) -> Result<(), String> {
+    refuse_capture_in_ssh_mode()?;
     if !capture_store::valid_session_id(&id) {
         return Err("invalid_id: bad capture id".into());
     }
@@ -488,6 +502,35 @@ mod tests {
         assert!(tauri::async_runtime::block_on(capture_stop("x".into()))
             .unwrap_err()
             .starts_with("not_recording"))
+    }
+    #[test]
+    fn capture_refuses_in_ssh_mode() {
+        // Why: capture reads this Mac's Accessibility tree and writes to its notes root, so an SSH session must
+        // not start it (R-W3: live is out of scope for SSH).
+        let _mode = crate::core_host::process_mode_guard();
+        crate::core_host::set_process_mode(2);
+        let refused = refuse_capture_in_ssh_mode();
+        crate::core_host::set_process_mode(0);
+        assert!(refused.unwrap_err().contains("SSH server mode"));
+        assert!(refuse_capture_in_ssh_mode().is_ok());
+    }
+    /// True when the command answered with the SSH refusal (a `Debug`-free check for results with no `Debug` impl).
+    fn refused<T>(result: &Result<T, String>) -> bool {
+        matches!(result, Err(e) if e.contains("SSH server mode"))
+    }
+    #[test]
+    fn capture_commands_refuse_or_list_nothing_in_ssh_mode() {
+        // Why: each command either writes into this Mac's notes root or touches this Mac's unfinished captures.
+        let _mode = crate::core_host::process_mode_guard();
+        crate::core_host::set_process_mode(2);
+        let start = tauri::async_runtime::block_on(capture_start("en".into(), tauri::ipc::Channel::new(|_| Ok(()))));
+        let stop = tauri::async_runtime::block_on(capture_stop("t".into()));
+        let finish = tauri::async_runtime::block_on(capture_recover_finish("m-x".into(), "t".into()));
+        let discard = capture_recover_discard("m-x".into());
+        let list = tauri::async_runtime::block_on(capture_recover_list());
+        crate::core_host::set_process_mode(0);
+        assert!(refused(&start) && refused(&stop) && refused(&finish) && refused(&discard));
+        assert!(list.is_empty());
     }
     #[test]
     fn ids() {

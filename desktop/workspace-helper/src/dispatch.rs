@@ -12,8 +12,10 @@ use llmide_workspace_core::docgen;
 use llmide_workspace_core::git::git_binary;
 use llmide_workspace_core::loops::jobs::JobReq;
 use llmide_workspace_core::loops::table;
+use llmide_workspace_core::notes::table as notes_table;
 use llmide_workspace_core::project::clone::CloneRequest;
 use llmide_workspace_core::search::Searches;
+use llmide_workspace_core::trash::OsTrash;
 use llmide_workspace_core::wire::{CMD_LOOP_CANCEL, CMD_LOOP_JOB_START, CMD_LOOP_PING};
 use llmide_workspace_core::{err, FsError, R};
 use serde_json::Value;
@@ -140,6 +142,12 @@ fn run_command(session: &mut Session, req: &Request) -> R<Value> {
             let root = session.root()?;
             table::run(&root, cmd, args)
         }
+        // Why: the Library's notes are files in the open folder's `llm-doc`, read and written by the same core code
+        // the desktop runs for a local project, so the server's notes obey the same root, hash and trash rules.
+        _ if notes_table::is_notes_command(cmd) => {
+            let root = session.root()?;
+            notes_table::run(&root, cmd, args, session.trasher())
+        }
         _ if is_fs_command(cmd) || is_git_command(cmd) => table_command(session, req),
         _ => err("unsupported", format!("the helper does not run `{cmd}`")),
     }
@@ -156,11 +164,23 @@ fn docgen_write(args: &Value) -> R<Value> {
     commands::to_value(&saved)
 }
 
-/// Whether the worker hands this request to `run_in_background`. Short Loop commands run there so a worktree prepare or
-/// a remove does not hold the Explorer. A Doc Gen write runs there too: a large document takes long to write and sync,
-/// and the queue must not wait behind it.
+/// Whether the worker hands this request to `run_in_background`. Short Loop commands are the only ones: a worktree
+/// prepare or a remove runs git and can take a while, and the Explorer must not wait behind it.
 pub fn runs_in_background(req: &Request) -> bool {
-    table::is_loop_command(&req.cmd) || req.cmd == "docgen_write"
+    table::is_loop_command(&req.cmd) || req.cmd == "docgen_write" || BACKGROUND_NOTES.contains(&req.cmd.as_str())
+}
+
+/// The notes reads that can take a while (a 20 000-entry walk, a 4 MB batch of heads). `notes_delete_many` is not
+/// here: it moves notes to the trash through the session's trasher, which a worker thread cannot own.
+const BACKGROUND_NOTES: [&str; 3] = ["notes_list", "notes_read", "notes_heads"];
+
+/// The body of a background command. Only the Loop table and `BACKGROUND_NOTES` reach here, and none of the notes
+/// reads trashes anything, so the OS trasher is never used for a note here.
+fn run_background_command(root: &std::path::Path, req: &Request) -> R<Value> {
+    if notes_table::is_notes_command(&req.cmd) {
+        return notes_table::run(root, &req.cmd, &req.args, &OsTrash);
+    }
+    table::run(root, &req.cmd, &req.args)
 }
 
 /// Runs a background command on its own thread and sends its answer with the request's id. The host matches answers by
@@ -168,7 +188,7 @@ pub fn runs_in_background(req: &Request) -> bool {
 /// here on the worker; a Doc Gen write names its own server folder and needs none.
 pub fn run_in_background(session: &Session, req: Request) {
     let id = req.id;
-    let root = if table::is_loop_command(&req.cmd) {
+    let root = if table::is_loop_command(&req.cmd) || BACKGROUND_NOTES.contains(&req.cmd.as_str()) {
         match session.root() {
             Ok(root) => Some(root),
             Err(e) => {
@@ -188,7 +208,7 @@ pub fn run_in_background(session: &Session, req: Request) {
         let _in_flight = in_flight;
         let serial = loop_jobs::is_mutating(&req.cmd).then(|| jobs.mutation_guard());
         let outcome = catch_unwind(AssertUnwindSafe(|| match &root {
-            Some(root) => table::run(root, &req.cmd, &req.args),
+            Some(root) => run_background_command(root, &req),
             None if req.cmd == "docgen_write" => docgen_write(&req.args),
             None => err("unsupported", format!("the helper does not run `{}` in the background", req.cmd)),
         }));

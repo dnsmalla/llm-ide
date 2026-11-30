@@ -1,0 +1,206 @@
+//! The notes commands the SSH helper serves: one table over this module's logic, named as the host names them.
+//!
+//! The helper runs these against the open server folder's `llm-doc`, the same first rule the desktop uses for a local
+//! project. Arguments are the JSON object the host sends; results are the JSON the result types serialise to. Errors
+//! keep the `code: detail` text the Library shows, carried as a code and a message on the wire, so the host can
+//! rebuild the same text (see [`wire_text`]).
+
+use std::path::Path;
+
+use serde::de::DeserializeOwned;
+use serde::Serialize;
+use serde_json::Value;
+
+use super::access::{canonical_root, project_notes_dir, root_info};
+use super::read::{list_page, read_chunk, read_heads, MAX_PAGE, READ_DEFAULT_BYTES};
+use super::write::{create_note, delete_many, open_note, rename_note, save_note, CreateReq, SaveReq, Trasher};
+use crate::commands::arg;
+use crate::{FsError, R};
+
+/// The notes commands, named as the host's Tauri commands are.
+pub const NOTE_COMMANDS: [&str; 9] = [
+    "notes_root_get",
+    "notes_list",
+    "notes_read",
+    "notes_heads",
+    "note_open",
+    "note_save",
+    "note_create",
+    "note_rename",
+    "notes_delete_many",
+];
+
+/// Every code a note error can carry. A code outside this list is not rebuilt, so it could not be shown as the
+/// same text; [`from_text`] reports such a text as `io` with its whole message.
+pub const NOTE_CODES: [&str; 23] = [
+    "no_root",
+    "invalid_root",
+    "outside_root",
+    "not_found",
+    "not_downloaded",
+    "too_large",
+    "invalid_path",
+    "not_note",
+    "not_utf8",
+    "conflict",
+    "exists",
+    "hardlink",
+    "not_regular",
+    "trash_unavailable",
+    "permission_denied",
+    "io",
+    "bom",
+    "budget",
+    "changed",
+    "not_a_directory",
+    "protected_path",
+    "unsupported",
+    "unsupported_encoding",
+];
+
+pub fn is_notes_command(cmd: &str) -> bool {
+    NOTE_COMMANDS.contains(&cmd)
+}
+
+/// Runs one notes command against the open project `project`. `trasher` moves a deleted note to the OS trash.
+pub fn run(project: &Path, cmd: &str, args: &Value, trasher: &dyn Trasher) -> R<Value> {
+    match cmd {
+        "notes_root_get" => {
+            let root = project_root(project)?;
+            to_value(root_info(&root, true))
+        }
+        "notes_list" => {
+            let root = project_root(project)?;
+            let cursor: Option<String> = opt(args, "cursor")?;
+            let limit: Option<usize> = opt(args, "limit")?;
+            to_value(from_text(list_page(&root, cursor.as_deref(), limit.unwrap_or(MAX_PAGE)))?)
+        }
+        "notes_read" => {
+            let root = project_root(project)?;
+            let rel: String = arg(args, "rel")?;
+            let offset: Option<u64> = opt(args, "offset")?;
+            let max_bytes: Option<usize> = opt(args, "max_bytes")?;
+            to_value(from_text(read_chunk(&root, &rel, offset.unwrap_or(0), max_bytes.unwrap_or(READ_DEFAULT_BYTES)))?)
+        }
+        "notes_heads" => {
+            let root = project_root(project)?;
+            let rels: Vec<String> = arg(args, "rels")?;
+            let max_bytes: Option<usize> = opt(args, "max_bytes")?;
+            to_value(from_text(read_heads(&root, &rels, max_bytes.unwrap_or(2048)))?)
+        }
+        "note_open" => {
+            let root = project_root(project)?;
+            let rel: String = arg(args, "rel")?;
+            to_value(from_text(open_note(&root, &rel))?)
+        }
+        "note_save" => {
+            let root = project_root(project)?;
+            let req: SaveReq = arg(args, "req")?;
+            to_value(from_text(save_note(&root, &req))?)
+        }
+        "note_create" => {
+            let root = project_root(project)?;
+            let req: CreateReq = arg(args, "req")?;
+            to_value(from_text(create_note(&root, &req))?)
+        }
+        "note_rename" => {
+            let root = project_root(project)?;
+            let from: String = arg(args, "from")?;
+            let to: String = arg(args, "to")?;
+            to_value(from_text(rename_note(&root, &from, &to))?)
+        }
+        "notes_delete_many" => {
+            let root = project_root(project)?;
+            let rels: Vec<String> = arg(args, "rels")?;
+            to_value(from_text(delete_many(&root, &rels, trasher))?)
+        }
+        _ => Err(FsError { code: "unsupported", message: format!("the helper does not run `{cmd}`") }),
+    }
+}
+
+/// The notes root for the open project: its `llm-doc`, canonical and inside the project.
+fn project_root(project: &Path) -> R<std::path::PathBuf> {
+    let notes = from_text(project_notes_dir(project))?;
+    from_text(canonical_root(&notes))
+}
+
+/// The text a note error has always shown (`code: detail`), rebuilt from a wire error. A code outside
+/// [`NOTE_CODES`] is a link or helper fault and keeps only its message, as the other Explorer commands do.
+pub fn wire_text(error: &FsError) -> String {
+    if NOTE_CODES.contains(&error.code) {
+        format!("{}: {}", error.code, error.message)
+    } else {
+        error.message.clone()
+    }
+}
+
+/// Turns a note function's `code: detail` text into a wire error with a static code.
+pub fn from_text<T>(result: Result<T, String>) -> R<T> {
+    result.map_err(|text| {
+        if let Some((code, message)) = text.split_once(": ") {
+            if let Some(known) = NOTE_CODES.iter().find(|c| **c == code) {
+                return FsError { code: known, message: message.to_string() };
+            }
+        }
+        FsError { code: "io", message: text }
+    })
+}
+
+/// An optional argument: absent or null is `None`, any other value must fit `T`.
+fn opt<T: DeserializeOwned>(args: &Value, key: &str) -> R<Option<T>> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => serde_json::from_value(value.clone()).map(Some).map_err(|e| FsError {
+            code: "invalid_path",
+            message: format!("{key}: {e}"),
+        }),
+    }
+}
+
+fn to_value<T: Serialize>(value: T) -> R<Value> {
+    serde_json::to_value(value).map_err(|e| FsError { code: "io", message: format!("answer: {e}") })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn known_codes_round_trip_to_the_same_text() {
+        let text = "conflict: the note changed on disk";
+        let wire = from_text::<()>(Err(text.to_string())).unwrap_err();
+        assert_eq!(wire.code, "conflict");
+        assert_eq!(wire_text(&wire), text);
+    }
+
+    #[test]
+    fn an_unknown_code_is_io_and_keeps_its_whole_text() {
+        let wire = from_text::<()>(Err("weird: text".to_string())).unwrap_err();
+        assert_eq!(wire.code, "io");
+        assert_eq!(wire.message, "weird: text");
+    }
+
+    #[test]
+    fn a_link_fault_keeps_only_its_message() {
+        let fault = FsError { code: "lost", message: "The link to the server dropped.".into() };
+        assert_eq!(wire_text(&fault), "The link to the server dropped.");
+    }
+
+    #[test]
+    fn other_commands_are_unsupported_here() {
+        let trash = crate::trash::tests::FakeTrash::refusing();
+        let e = run(Path::new("/"), "fs_list_dir", &Value::Null, &trash).unwrap_err();
+        assert_eq!(e.code, "unsupported");
+    }
+
+    #[test]
+    fn a_project_without_llm_doc_is_no_root() {
+        let dir = std::env::temp_dir().join(format!("llmide-notes-table-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let trash = crate::trash::tests::FakeTrash::refusing();
+        let e = run(&dir, "notes_list", &Value::Null, &trash).unwrap_err();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(e.code, "no_root");
+    }
+}

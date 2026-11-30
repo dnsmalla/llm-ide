@@ -10,10 +10,10 @@ import { fileURLToPath } from "node:url";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const NATIVE_DIR = join(HERE, "..");
 // Factory runs on the Loop backend, so its screens are scanned too. Auto Tasks and the task registry run Loop stages and
-// Factory runs in ssh mode, so they are scanned as well. Keys are paths relative to ui/screens, so a file name that
+// Factory runs in ssh mode, so they are scanned as well. The Library's notes and folder actions reach the server too. Keys are paths relative to ui/screens, so a file name that
 // exists in two folders cannot be mistaken for the other.
 const SCREENS_DIR = join(HERE, "../../..");
-const SCAN_DIRS = [NATIVE_DIR, join(SCREENS_DIR, "factory"), join(SCREENS_DIR, "autotasks"), join(SCREENS_DIR, "tasks")];
+const SCAN_DIRS = [NATIVE_DIR, join(SCREENS_DIR, "factory"), join(SCREENS_DIR, "autotasks"), join(SCREENS_DIR, "tasks"), join(SCREENS_DIR, "library")];
 const PARITY_RS = join(HERE, "../../../../../desktop/src-tauri/src/ssh_parity.rs");
 
 /**
@@ -129,7 +129,7 @@ test("the scan covers Auto Tasks and the task registry: their host calls are fou
   }
 });
 
-test("every host command the Loop screen calls is SHARED, MAC_ONLY, or proven ssh-guarded", () => {
+test("every host command the Loop and Library screens call is SHARED, MAC_ONLY, or proven ssh-guarded", () => {
   const failures = [];
   for (const { name, file } of commandOccurrences()) {
     if (SHARED.has(name) || MAC_ONLY.has(name)) continue;

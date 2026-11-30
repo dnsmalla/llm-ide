@@ -242,8 +242,13 @@ export class LibraryStore {
   }
 
   private fail(e: NotesError): void {
-    const gone = e.code === "no_root" || e.code === "invalid_root";
-    this.patch({ error: e.code, rootStatus: gone ? (e.code === "no_root" ? "none" : "error") : this.state.rootStatus, listing: { ...this.state.listing, phase: "error" } });
+    // Why: a root that fails while it is still loading must leave "loading" (the screen would wait forever); the
+    // card then shows the code's text. A scan failure after the root is ready keeps the folder shown.
+    const rootLoading = this.state.rootStatus === "loading";
+    let rootStatus = this.state.rootStatus;
+    if (e.code === "no_root") rootStatus = "none";
+    else if (e.code === "invalid_root" || e.code === "no_llm_doc" || rootLoading) rootStatus = "error";
+    this.patch({ error: e.code, rootStatus, listing: { ...this.state.listing, phase: "error" } });
   }
 
   private resetRecords(): void {
