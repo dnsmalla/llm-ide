@@ -434,7 +434,7 @@ function showBanner(text: string, background: string): HTMLDivElement | null {
   return banner;
 }
 
-function handleSendError(e: Error): void {
+function handleSendError(e: Error, retry?: () => void): void {
   const msg = e?.message ?? '';
 
   // "Extension context invalidated" is the ONLY definitive sign that the
@@ -476,9 +476,13 @@ function handleSendError(e: Error): void {
   // "Could not establish connection" / "receiving end does not exist" are TRANSIENT (a waking service worker):
   // retry silently. A closed panel is reported by the worker as `{ ok: false, reason: 'no_panel' }` (R-023 #9).
   debug('[caption-scraper] send failed (will retry):', msg);
+  retry?.();
 }
 
-function sendUpdate(speaker: string, text: string, sessionId: string): void {
+const SEND_RETRY_MS = 1000;
+const SEND_RETRIES = 3;
+
+function sendUpdate(speaker: string, text: string, sessionId: string, attempt = 0): void {
   if (contextInvalidated) return;
 
   const msg: Message = {
@@ -494,7 +498,21 @@ function sendUpdate(speaker: string, text: string, sessionId: string): void {
       if (resp?.ok === false && resp.reason === 'no_panel') showPanelClosedBanner();
       else clearPanelClosedBanner();
     })
-    .catch((e: Error) => handleSendError(e));
+    .catch((e: Error) =>
+      handleSendError(
+        e,
+        attempt >= SEND_RETRIES
+          ? undefined
+          : () => {
+              // Resend only while this is still the speaker's latest text: an older line must never overwrite a newer one.
+              setTimeout(() => {
+                const cur = speakerState.get(speaker);
+                if (isCapturing && cur && cur.sessionId === sessionId && cur.text === text)
+                  sendUpdate(speaker, text, sessionId, attempt + 1);
+              }, SEND_RETRY_MS);
+            },
+      ),
+    );
 }
 
 function scrape(): void {

@@ -23,7 +23,8 @@ const URLS = {
 export type Platform = keyof typeof URLS;
 
 let n = 0;
-export async function createHarness(platform: Platform, url: string = URLS[platform]) {
+export async function createHarness(platform: Platform, url: string = URLS[platform], opts: { failCaptionSends?: number } = {}) {
+  let failsLeft = opts.failCaptionSends ?? 0;
   const win = new Window({ url });
   const sent: Sent[] = [];
   let listener: ((m: unknown, s: { id: string }, r: (x: unknown) => void) => unknown) | null = null;
@@ -39,7 +40,12 @@ export async function createHarness(platform: Platform, url: string = URLS[platf
   g.chrome = {
     runtime: {
       id: 'test-ext',
-      sendMessage: (m: Sent) => (sent.push(m), Promise.resolve()),
+      sendMessage: (m: Sent) => {
+        sent.push(m);
+        // A waking MV3 service worker rejects like this; the scraper must retry.
+        if (m.type === 'CAPTION_FINAL' && failsLeft > 0) { failsLeft--; return Promise.reject(new Error('Could not establish connection. Receiving end does not exist.')); }
+        return Promise.resolve();
+      },
       onMessage: { addListener: (fn: typeof listener) => (listener = fn) },
     },
   };

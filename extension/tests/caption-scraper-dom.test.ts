@@ -136,3 +136,36 @@ test('meet: non-meeting page (landing) never starts capture', async () => {
   h.close();
   assert.deepEqual(c, []);
 });
+
+const flush = () => new Promise<void>((r) => setImmediate(r));
+
+test('meet: a caption whose send fails while the worker wakes is re-sent', async () => {
+  const h = await createHarness('meet', undefined, { failCaptionSends: 1 });
+  h.start();
+  h.load('basic');
+  h.tick();
+  await flush();
+  h.tick(1000);
+  await flush();
+  const c = h.captions();
+  h.close();
+  assert.equal(c.length, 2, 'the failed send and its retry');
+  assert.deepEqual([c[1].text, c[1].sessionId], [c[0].text, c[0].sessionId]);
+});
+
+test('meet: a failed send is not re-sent once newer text for that speaker exists', async () => {
+  const h = await createHarness('meet', undefined, { failCaptionSends: 1 });
+  h.start();
+  h.load('basic');
+  h.tick();
+  await flush();
+  h.load('long');
+  h.tick(800);
+  await flush();
+  h.tick(1000);
+  await flush();
+  const c = h.captions();
+  h.close();
+  assert.equal(c.length, 2, 'the newer line replaced the retry');
+  assert.match(c[1].text!, /hiring plan/);
+});
