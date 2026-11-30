@@ -37,10 +37,21 @@ fn notes_root_check_refuses_a_too_broad_folder() {
 
 #[cfg(unix)]
 #[test]
-fn notes_root_check_refuses_a_link_to_a_folder_elsewhere() {
+fn notes_root_check_follows_a_link_to_an_allowed_folder() {
+    // Why: the same rule as this computer: the link's real target is the notes folder.
     let mut f = Fixture::new("notes-check-link");
     let link = f.home.join("linked");
     std::os::unix::fs::symlink(&f.outside, &link).unwrap();
+    let line = json!({"id": 1, "cmd": "notes_root_check", "args": {"path": link.to_string_lossy()}}).to_string();
+    assert_eq!(ok_of(&f.call(&line))["root"], std::fs::canonicalize(&f.outside).unwrap().to_string_lossy().as_ref());
+}
+
+#[cfg(unix)]
+#[test]
+fn notes_root_check_refuses_a_link_to_a_too_broad_target() {
+    let mut f = Fixture::new("notes-check-link-broad");
+    let link = f.home.join("root-link");
+    std::os::unix::fs::symlink("/", &link).unwrap();
     let line = json!({"id": 1, "cmd": "notes_root_check", "args": {"path": link.to_string_lossy()}}).to_string();
     assert_eq!(code_of(&f.call(&line)), "invalid_root");
 }

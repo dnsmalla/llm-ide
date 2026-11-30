@@ -156,28 +156,17 @@ fn display_name(root: &Path) -> String {
 }
 
 /// Checks a folder the user chose on this server as the notes folder, and returns its canonical path. Run on every
-/// notes call that names the folder, so a folder swapped for a link, or made too broad, after it was chosen is refused
-/// then instead of being read.
+/// notes call that names the folder, so a folder replaced or re-pointed after it was chosen is checked again then.
 ///
-/// Errors: `invalid_path` for a relative path; `invalid_root` for a missing, non-folder, linked or too-broad folder.
+/// The rule is this computer's own (`paths::validate_root`): a link is followed and its real target is checked for
+/// existence, folder kind and breadth, so the server and this computer accept and refuse the same folders.
+///
+/// Errors: `invalid_path` for a relative path; `invalid_root` for a missing, non-folder or too-broad folder.
 pub fn check_chosen_root(chosen: &Path) -> Result<PathBuf, String> {
     if !chosen.is_absolute() {
         return Err(err("invalid_path", "the notes folder must be a full path"));
     }
-    // Why: the link itself is refused, not only links that point somewhere unexpected. A link can be re-pointed on
-    // the server later, which would move the notes without the user choosing it again.
-    let meta = std::fs::symlink_metadata(chosen).map_err(|_| err("invalid_root", "the notes folder is no longer on the server"))?;
-    if meta.file_type().is_symlink() {
-        return Err(err("invalid_root", "the notes folder is a link; choose the folder itself"));
-    }
-    if !meta.is_dir() {
-        return Err(err("invalid_root", "the notes folder is not a folder"));
-    }
-    let root = std::fs::canonicalize(chosen).map_err(|e| err("invalid_root", format!("notes folder is not available: {e}")))?;
-    if crate::paths::is_too_broad(&root, &crate::paths::home_or_empty()) {
-        return Err(err("invalid_root", "the notes folder is too broad"));
-    }
-    Ok(root)
+    crate::paths::validate_root(chosen, &crate::paths::home_or_empty()).map_err(|e| err("invalid_root", e))
 }
 
 /// The active project's `llm-doc` (the Mac's ProjectLayout.notesDir), refused when it resolves outside the
@@ -233,14 +222,25 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn a_link_to_a_folder_elsewhere_is_refused() {
+    fn a_link_to_an_allowed_folder_is_accepted_as_its_target() {
+        // Why: this computer follows a link to its target and uses the target's real path; the server must match it.
         let base = scratch("link");
-        let outside = base.join("outside");
-        std::fs::create_dir_all(&outside).unwrap();
-        let link = base.join("link");
-        std::os::unix::fs::symlink(&outside, &link).unwrap();
+        let target = base.join("data-notes");
+        std::fs::create_dir_all(&target).unwrap();
+        let link = base.join("notes");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        assert_eq!(check_chosen_root(&link).unwrap(), target, "the canonical target is what the notes use");
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_a_too_broad_target_is_refused() {
+        // Why: the breadth rule applies to the real folder behind a link, as it does on this computer.
+        let base = scratch("link-broad");
+        let link = base.join("root-link");
+        std::os::unix::fs::symlink("/", &link).unwrap();
         assert!(check_chosen_root(&link).unwrap_err().starts_with("invalid_root:"));
-        assert_eq!(check_chosen_root(&outside).unwrap(), outside, "the folder itself is still fine");
         std::fs::remove_dir_all(&base).unwrap();
     }
 }
