@@ -25,6 +25,9 @@ pub fn work_root(root: &Path) -> std::path::PathBuf {
     let mut dirs: Vec<std::path::PathBuf> = std::fs::read_dir(&code).ok().into_iter().flatten().flatten()
         .map(|e| e.path()).filter(|p| p.is_dir() && !p.file_name().and_then(|n| n.to_str()).map(|n| n.starts_with('.')).unwrap_or(false)).collect();
     dirs.sort();
+    if let Some(repo) = dirs.iter().find(|p| p.join(".git").exists()) {
+        return repo.clone();
+    }
     dirs.into_iter().next().unwrap_or_else(|| root.to_path_buf())
 }
 
@@ -260,7 +263,22 @@ mod tests {
         std::fs::write(root.join("system/loop.json"), format!(r#"{{"schemaVersion":2,"loops":[{{"id":"l1","name":"L","config":{{"stages":[{stages}]}}}}]}}"#)).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
+    fn work_root_falls_back_to_a_symlinked_clone_before_a_plain_code_dir() {
+        // Existing projects can hold a clone behind a symlink (the SSH `code -> elsewhere` case); the fallback
+        // keeps following links so such a project does not lose its clone.
+        let base = std::env::temp_dir().join(format!("llmide-core-cwd-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("project");
+        let outside_repo = base.join("elsewhere/repo");
+        std::fs::create_dir_all(root.join("code/a")).unwrap();
+        std::fs::create_dir_all(outside_repo.join(".git")).unwrap();
+        std::os::unix::fs::symlink(&outside_repo, root.join("code/b")).unwrap();
+        assert_eq!(work_root(&root), root.join("code/b"));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
     fn work_root_prefers_a_code_clone_then_the_project_repo_then_the_first_code_dir() {
         let root = std::env::temp_dir().join(format!("llmide-core-cwd-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
