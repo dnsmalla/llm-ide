@@ -309,12 +309,14 @@ fn only_an_environment_this_host_prepared_goes_on_path_when_it_is_already_there(
 }
 
 /// In SSH mode the setup runs on the server. With no attached link there is no pinned identity to bind an approval
-/// to, so it is refused with the reconnect text before any server call, and this computer's project is never read.
+/// to, so the setup's grant cannot be made and it is refused with the reconnect text before any server call. The
+/// command reads the identity through `backend_identity`, which this test checks directly, because the command
+/// itself needs a running app to take its live sink.
 #[test]
 fn loop_env_prepare_in_ssh_mode_without_a_link_asks_to_reconnect() {
     let _mode = crate::core_host::process_mode_guard();
     crate::core_host::set_process_mode(2);
-    let out = tauri::async_runtime::block_on(env_prepare("l".into(), "run-1".into(), None, None, None));
+    let out = crate::loop_backend::backend_identity();
     crate::core_host::set_process_mode(0);
     assert_eq!(out.unwrap_err(), "Connect to the server again before running a Loop.");
 }
