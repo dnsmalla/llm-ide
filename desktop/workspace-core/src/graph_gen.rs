@@ -5,9 +5,10 @@
 //! the app bundle, the helper in the server bundle. Each mode is one file under `system/graph/`, which the Graph
 //! screen reads (`graph-code.json`, `graph-memory.json`, `graph-all.json`).
 //!
-//! NOTE: the CLI is copied to a `.cjs` temp file before it runs. A checkout's `package.json` says `"type": "module"`,
-//! so Node would read the CLI's `require` calls as ESM; the copy also keeps the run independent of the package scope
-//! the install sits in.
+//! NOTE: the CLI is copied to a `.cjs` file before it runs. A checkout's `package.json` says `"type": "module"`, so
+//! Node would read the CLI's `require` calls as ESM; the copy also keeps the run independent of the package scope the
+//! install sits in. The copy and every scratch file live in one private folder per run (see [`Scratch`]), never at
+//! a predictable name in the shared temp dir.
 //!
 //! NOTE: the server's graph comes from the TypeScript scanner (TS/JS call edges), the same engine as the desktop.
 
@@ -180,21 +181,21 @@ pub fn write_atomic(dest: &Path, bytes: &[u8], rel: &str) -> Result<(), String> 
     })
 }
 
-/// Copies the CLI to a `.cjs` file in the temp dir, so Node loads it as CommonJS whatever package it sits in.
-fn cjs_copy(cli: &Path) -> Result<PathBuf, String> {
-    static NEXT_COPY: AtomicU64 = AtomicU64::new(0);
-    let n = NEXT_COPY.fetch_add(1, Ordering::Relaxed);
-    let temp = std::env::temp_dir().join(format!("llmide-graphkit-{}-{n}.cjs", std::process::id()));
-    std::fs::copy(cli, &temp).map_err(|e| format!("cannot prepare the GraphKit CLI: {e}"))?;
-    Ok(temp)
+/// Copies the CLI to `dest`, a `.cjs` file in the run's private folder, so Node loads it as CommonJS whatever package
+/// it sits in. The copy is created with `create_new`: a file already at that name is refused, never written through.
+fn copy_cli(cli: &Path, dest: &Path) -> Result<(), String> {
+    let prepare = |e: std::io::Error| format!("cannot prepare the GraphKit CLI: {e}");
+    let mut source = std::fs::File::open(cli).map_err(prepare)?;
+    let mut copy = std::fs::OpenOptions::new().write(true).create_new(true).open(dest).map_err(prepare)?;
+    std::io::copy(&mut source, &mut copy).map(|_| ()).map_err(prepare)
 }
 
-/// Runs the CLI once with `args` under `timeout`. `cancel` stops it (its process tree is killed) and the run returns
-/// [`CANCELLED`]. The CLI's stdout is discarded: the helper's stdout is its protocol channel.
-pub fn run_cli(tools: &GraphTools, args: &[String], timeout: Duration, cancel: &AtomicBool) -> Result<(), String> {
-    let temp = cjs_copy(&tools.cli)?;
+/// Runs `script` (the CLI copy in the run's folder) once with `args` under `timeout`. `cancel` stops it (its process
+/// tree is killed) and the run returns [`CANCELLED`]. The CLI's stdout is discarded: the helper's stdout is its
+/// protocol channel.
+pub fn run_cli(tools: &GraphTools, script: &Path, args: &[String], timeout: Duration, cancel: &AtomicBool) -> Result<(), String> {
     let spawned = Command::new(&tools.node)
-        .arg(&temp)
+        .arg(script)
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
         .stdin(Stdio::null())
@@ -221,19 +222,43 @@ pub fn run_cli(tools: &GraphTools, args: &[String], timeout: Duration, cancel: &
         }
         Err(e) => Err(format!("cannot run the GraphKit generator: {e}")),
     };
-    let _ = std::fs::remove_file(&temp);
     result
 }
 
-/// The temp files one generation writes. They are removed on every way out, including an error.
-struct Scratch(Vec<PathBuf>);
+/// One generation's private scratch folder: the CLI copy and every file the run writes. The folder gets a random name
+/// and mode 0700, and must not exist yet. Another user on a shared temp dir then cannot pre-plant a file or symlink
+/// at a name the run will use. The whole folder is removed on every way out, including an error.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn create(base: &Path) -> Result<Self, String> {
+        let mut bytes = [0u8; 16];
+        getrandom::fill(&mut bytes).map_err(|e| format!("cannot make a scratch folder: {e}"))?;
+        let name: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+        let dir = base.join(format!("llmide-graph-run-{name}"));
+        let mut builder = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        // NOTE: `create` refuses a path that already exists, so a run never reuses a folder it did not make.
+        builder.create(&dir).map_err(|e| format!("cannot make a scratch folder: {e}"))?;
+        Ok(Self(dir))
+    }
+}
 
 impl Drop for Scratch {
     fn drop(&mut self) {
-        for path in &self.0 {
-            let _ = std::fs::remove_file(path);
-        }
+        let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
+/// Writes a scratch file that must not exist yet. A file planted at its name is refused, not written through.
+fn write_new(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(path).map_err(|e| e.to_string())?;
+    file.write_all(bytes).map_err(|e| e.to_string())
 }
 
 /// Which scan a mode runs and the file it leaves behind, as one function so the mode table is in one place.
@@ -241,7 +266,7 @@ fn run_mode(tools: &GraphTools, mode: &str, scan_code: &Path, scan_docs: &Path, 
     let code_args_for = || code_args(&scan_code.to_string_lossy(), &paths.code.to_string_lossy(), out_given);
     match mode {
         "code" => {
-            run_cli(tools, &code_args_for(), left(deadline), cancel)?;
+            run_cli(tools, &paths.script, &code_args_for(), left(deadline), cancel)?;
             Ok(paths.code.clone())
         }
         "memory" => {
@@ -252,17 +277,18 @@ fn run_mode(tools: &GraphTools, mode: &str, scan_code: &Path, scan_docs: &Path, 
             Ok(paths.doc.clone())
         }
         "all" => {
-            run_cli(tools, &code_args_for(), left(deadline), cancel)?;
+            run_cli(tools, &paths.script, &code_args_for(), left(deadline), cancel)?;
             if !scan_docs.is_dir() {
                 return Err("this project has no folder to scan for documents".into());
             }
             run_memory(tools, scan_docs, paths, deadline, cancel)?;
             let raw = std::fs::read_to_string(&paths.doc).map_err(|e| format!("cannot read the memory graph: {e}"))?;
             let (doc, chunks) = split_memory(&raw)?;
-            std::fs::write(&paths.clean_doc, doc).map_err(|e| e.to_string())?;
-            std::fs::write(&paths.chunks, chunks).map_err(|e| e.to_string())?;
+            write_new(&paths.clean_doc, &doc)?;
+            write_new(&paths.chunks, &chunks)?;
             run_cli(
                 tools,
+                &paths.script,
                 &[
                     "merge".into(),
                     paths.code.to_string_lossy().into_owned(),
@@ -282,7 +308,7 @@ fn run_mode(tools: &GraphTools, mode: &str, scan_code: &Path, scan_docs: &Path, 
 
 fn run_memory(tools: &GraphTools, scan_docs: &Path, paths: &Paths, deadline: Instant, cancel: &AtomicBool) -> Result<(), String> {
     let args = ["memory".into(), scan_docs.to_string_lossy().into_owned(), "--out".into(), paths.doc.to_string_lossy().into_owned()];
-    run_cli(tools, &args, left(deadline), cancel)
+    run_cli(tools, &paths.script, &args, left(deadline), cancel)
 }
 
 /// The time the generation has left. A run that starts after the deadline is cut at once, not given a fresh budget.
@@ -290,8 +316,9 @@ fn left(deadline: Instant) -> Duration {
     deadline.saturating_duration_since(Instant::now()).max(Duration::from_millis(1))
 }
 
-/// The scratch files of one run, all under the temp dir and unique to this run.
+/// The scratch files of one run, all inside the run's private [`Scratch`] folder.
 struct Paths {
+    script: PathBuf,
     code: PathBuf,
     doc: PathBuf,
     final_out: PathBuf,
@@ -303,6 +330,12 @@ struct Paths {
 /// whole generation, all of its CLI runs together (mode `all` runs two scans and a merge); `cancel` stops it. Errors
 /// are the text the screen shows.
 pub fn generate(root: &Path, tools: &GraphTools, spec: &GraphSpec, timeout: Duration, cancel: &AtomicBool) -> Result<GraphGenerated, String> {
+    generate_in(&std::env::temp_dir(), root, tools, spec, timeout, cancel)
+}
+
+/// [`generate`] with the folder its scratch folder is made in. Production passes the temp dir; a test passes its own
+/// folder, so it can see what a run leaves behind.
+fn generate_in(base: &Path, root: &Path, tools: &GraphTools, spec: &GraphSpec, timeout: Duration, cancel: &AtomicBool) -> Result<GraphGenerated, String> {
     let mode = if spec.mode.is_empty() { "code" } else { spec.mode.as_str() };
     if checked_root(root).is_err() {
         return Err(NOT_USABLE.into());
@@ -331,10 +364,17 @@ pub fn generate(root: &Path, tools: &GraphTools, spec: &GraphSpec, timeout: Dura
     };
     let scan_code = explicit.clone().unwrap_or_else(|| root.to_path_buf());
     let scan_docs = explicit.unwrap_or_else(|| default_doc_root(root));
-    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-    let temp = |suffix: &str| std::env::temp_dir().join(format!("llmide-graph-{}-{stamp}-{suffix}.json", std::process::id()));
-    let paths = Paths { code: temp("code"), doc: temp("doc"), final_out: temp("final"), clean_doc: temp("doc-clean"), chunks: temp("chunks") };
-    let _scratch = Scratch(vec![paths.code.clone(), paths.doc.clone(), paths.final_out.clone(), paths.clean_doc.clone(), paths.chunks.clone()]);
+    let scratch = Scratch::create(base)?;
+    let in_run = |name: &str| scratch.0.join(name);
+    let paths = Paths {
+        script: in_run("graph-kit.cjs"),
+        code: in_run("code.json"),
+        doc: in_run("doc.json"),
+        final_out: in_run("final.json"),
+        clean_doc: in_run("doc-clean.json"),
+        chunks: in_run("chunks.json"),
+    };
+    copy_cli(&tools.cli, &paths.script)?;
     let deadline = Instant::now() + timeout;
     let source = run_mode(tools, mode, &scan_code, &scan_docs, &paths, spec.out.is_some(), deadline, cancel)?;
     let text = std::fs::read_to_string(&source).map_err(|e| format!("cannot read the generated graph: {e}"))?;
@@ -498,7 +538,7 @@ mod tests {
             flag.store(true, Ordering::SeqCst);
         });
         let started = std::time::Instant::now();
-        let outcome = run_cli(&tools, &[], Duration::from_secs(60), &cancel);
+        let outcome = run_cli(&tools, &tools.cli, &[], Duration::from_secs(60), &cancel);
         stopper.join().unwrap();
         assert_eq!(outcome.unwrap_err(), CANCELLED);
         assert!(started.elapsed() < Duration::from_secs(20), "the cancel killed the child");
@@ -511,7 +551,7 @@ mod tests {
         let dir = scratch("fail");
         let tools = fake_tools(&dir, "exit 3\n");
         let cancel = AtomicBool::new(false);
-        assert_eq!(run_cli(&tools, &[], Duration::from_secs(30), &cancel).unwrap_err(), "the GraphKit generator failed");
+        assert_eq!(run_cli(&tools, &tools.cli, &[], Duration::from_secs(30), &cancel).unwrap_err(), "the GraphKit generator failed");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -549,5 +589,96 @@ mod tests {
         assert_eq!(outcome.unwrap_err(), "the GraphKit generator failed");
         assert!(started.elapsed() < Duration::from_millis(1900), "three 0.6 s runs cannot fit a 1 s budget");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A run's scratch folder is private (`drwx------`), new for every run, and gone once the run ends. The fake CLI
+    /// records its own script path and the mode of that script's folder, since the folder is removed afterwards.
+    #[cfg(unix)]
+    #[test]
+    fn each_run_gets_a_private_folder_that_is_removed_after() {
+        let base = scratch("private-folder");
+        let (bin, runs, root) = (base.join("bin"), base.join("runs"), base.join("project"));
+        for dir in [&bin, &runs, &root] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        let (seen, mode) = (base.join("seen.txt"), base.join("mode.txt"));
+        let body = format!(
+            "printf '%s' \"$0\" > '{}'\nls -ld \"$(dirname \"$0\")\" > '{}'\n{WRITES_ONE_NODE}",
+            seen.display(),
+            mode.display()
+        );
+        let tools = fake_tools(&bin, &body);
+        let cancel = AtomicBool::new(false);
+        let spec = GraphSpec { mode: "code".into(), ..GraphSpec::default() };
+        let mut run_dirs = Vec::new();
+        for _ in 0..2 {
+            generate_in(&runs, &root, &tools, &spec, Duration::from_secs(30), &cancel).unwrap();
+            let script = PathBuf::from(std::fs::read_to_string(&seen).unwrap());
+            let run_dir = script.parent().unwrap().to_path_buf();
+            assert!(std::fs::read_to_string(&mode).unwrap().starts_with("drwx------"), "the run folder is 0700");
+            assert_eq!(run_dir.parent(), Some(runs.as_path()), "the run folder is made under the given base");
+            assert!(!run_dir.exists(), "the run folder is removed when the run ends");
+            run_dirs.push(run_dir);
+        }
+        assert_ne!(run_dirs[0], run_dirs[1], "every run gets a new folder name");
+        assert_eq!(std::fs::read_dir(&runs).unwrap().count(), 0, "no scratch is left behind");
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// Old runs used predictable names in the shared temp dir. A file or symlink planted at those names is never
+    /// written through or removed, because the run never uses those names.
+    #[cfg(unix)]
+    #[test]
+    fn a_file_planted_at_the_old_scratch_names_is_never_touched() {
+        let base = scratch("planted");
+        let (bin, runs, root) = (base.join("bin"), base.join("runs"), base.join("project"));
+        for dir in [&bin, &runs, &root] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        let victim = base.join("victim.txt");
+        std::fs::write(&victim, b"keep").unwrap();
+        let pid = std::process::id();
+        for n in 0..8 {
+            std::os::unix::fs::symlink(&victim, runs.join(format!("llmide-graphkit-{pid}-{n}.cjs"))).unwrap();
+        }
+        let tools = fake_tools(&bin, WRITES_ONE_NODE);
+        let cancel = AtomicBool::new(false);
+        let spec = GraphSpec { mode: "code".into(), ..GraphSpec::default() };
+        generate_in(&runs, &root, &tools, &spec, Duration::from_secs(30), &cancel).unwrap();
+        assert_eq!(std::fs::read(&victim).unwrap(), b"keep");
+        assert_eq!(std::fs::read_link(runs.join(format!("llmide-graphkit-{pid}-0.cjs"))).unwrap(), victim);
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// A failed run removes its scratch folder too, so an error leaves nothing behind.
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_run_leaves_no_scratch_folder() {
+        let base = scratch("failed-cleanup");
+        let (bin, runs, root) = (base.join("bin"), base.join("runs"), base.join("project"));
+        for dir in [&bin, &runs, &root] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        let tools = fake_tools(&bin, "exit 3\n");
+        let cancel = AtomicBool::new(false);
+        let spec = GraphSpec { mode: "code".into(), ..GraphSpec::default() };
+        let outcome = generate_in(&runs, &root, &tools, &spec, Duration::from_secs(30), &cancel);
+        assert_eq!(outcome.unwrap_err(), "the GraphKit generator failed");
+        assert_eq!(std::fs::read_dir(&runs).unwrap().count(), 0, "the failed run removed its folder");
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// A scratch file is created new: a symlink already at its name is refused and its target is left alone.
+    #[cfg(unix)]
+    #[test]
+    fn a_scratch_write_refuses_a_planted_symlink() {
+        let base = scratch("write-new");
+        let victim = base.join("victim.txt");
+        std::fs::write(&victim, b"keep").unwrap();
+        let planted = base.join("chunks.json");
+        std::os::unix::fs::symlink(&victim, &planted).unwrap();
+        assert!(write_new(&planted, b"attack").is_err());
+        assert_eq!(std::fs::read(&victim).unwrap(), b"keep");
+        std::fs::remove_dir_all(&base).unwrap();
     }
 }
