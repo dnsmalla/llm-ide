@@ -249,7 +249,6 @@ llm-ide-app/
 │                          and the Chrome extension (src/)
 ├── schema/                Wire contracts (HTTP, Host API, sync) and fixtures
 ├── graph-kit/             Graph engine (git submodule)
-├── deploy/hub/            Server templates used by the desktop's remote deployment
 ├── scripts/               Setup, build, code generation and verification
 ├── setup.sh               One-shot developer setup
 └── Makefile               Test and lint entry points
@@ -292,8 +291,9 @@ flowchart LR
 - **Stay inside the folders in this repository.** Adding new top-level files or folders is
   refused, even in an intermediate commit.
 - **Build, CI and dependency files need maintainer approval.** Changes to `.github/`, `Makefile`,
-  `setup.sh`, any `package.json` or `.gitattributes`, `deploy/hub/`, the `graph-kit` pin and the
-  export scripts are imported only after an explicit maintainer decision — explain them in the MR.
+  `setup.sh`, any `package.json` or `.gitattributes`, `desktop/src-tauri/resources/hub/`, the
+  `graph-kit` pin and the export scripts are imported only after an explicit maintainer decision —
+  explain them in the MR.
 - **Do not change `.gitmodules`.** Submodules are managed upstream.
 - **Plain commits only.** GPG/SSH-signed commits and non-UTF-8 commit encodings
   (`i18n.commitEncoding`) cannot be re-created exactly; sign-off trailers (`Signed-off-by:`) are fine.

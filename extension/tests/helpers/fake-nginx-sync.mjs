@@ -1,4 +1,4 @@
-// The /sync/ locations of deploy/vps/llm-ide.com.nginx, emulated over the directory the SFTP store writes (nginx alias
+// The /sync/ locations of tests/fixtures/vps/llm-ide.com.nginx, emulated over the directory the SFTP store writes (nginx alias
 // /srv/llmide-sync/data/ = <fake sftp root>/data). The location regexes are read from the vhost file itself, first match
 // wins as in nginx. GET serves only allow-listed files (absent → null). PUT writes only allow-listed files into folders
 // that already exist (create_full_put_path off → 409) and refuses bodies over 64 KiB (413). A request no location
@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const VHOST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../deploy/vps/llm-ide.com.nginx');
+const VHOST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../fixtures/vps/llm-ide.com.nginx');
 const PUT_MAX = 65536; // client_max_body_size 64k (asserted against the vhost in sync-own-server.test.mjs)
 const denied = (method, p) => Object.assign(new Error(`nginx: no ${method} location for /sync/${p}`), { code: 'NGINX_DENIED' });
 

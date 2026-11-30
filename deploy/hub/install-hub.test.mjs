@@ -9,9 +9,11 @@ import { fileURLToPath } from "node:url";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const HUB = join(REPO, "deploy/hub");
+const HUB_RES = join(REPO, "desktop/src-tauri/resources/hub");
 const SCRIPT = join(HUB, "install-hub.sh");
 const skip = process.platform === "win32" ? "POSIX shell only" : false;
 const read = (name) => readFileSync(join(HUB, name), "utf8").replaceAll("\r\n", "\n");
+const readRes = (name) => readFileSync(join(HUB_RES, name), "utf8").replaceAll("\r\n", "\n");
 
 function run(args, env = {}) {
   return spawnSync("sh", [SCRIPT, ...args], { cwd: REPO, encoding: "utf8", env: { ...process.env, ...env } });
@@ -61,7 +63,7 @@ test("the domain must be a public DNS name, and a bundle is required", { skip },
 });
 
 test("the helper accepts the model key and preserves it across a redeploy", { skip }, () => {
-  const helper = read("llmide-deploy");
+  const helper = readRes("llmide-deploy");
   assert.match(helper, /ANTHROPIC_API_KEY/);
   assert.match(helper, /for key in LLMIDE_BACKUP_REMOTE ANTHROPIC_API_KEY; do/);
   assert.match(helper, /grep "\^\$\{key\}=" "\$CONF"/);
@@ -71,15 +73,15 @@ test("the hub env serves Host API read but never compose or tool approvals", () 
   const installer = read("install-hub.sh");
   assert.match(installer, /LLMIDE_HOST_API_READ=1/);
   assert.doesNotMatch(installer, /LLMIDE_HOST_API_(COMPOSE|TOOL_APPROVALS)/);
-  const deploy = read("llmide-deploy");
+  const deploy = readRes("llmide-deploy");
   assert.match(deploy, /\|LLMIDE_HOST_API_READ\|/, "the env allowlist accepts READ");
   assert.match(deploy, /\|LLMIDE_HOST_API_WORKSPACE_WRITE\|LLMIDE_HOST_API_SHELL\|/, "the env allowlist accepts the opt-in write and shell switches");
   assert.doesNotMatch(deploy, /LLMIDE_HOST_API_(COMPOSE|TOOL_APPROVALS)/);
 });
 
 test("the nginx vhost is embedded in the root helper and cannot be uploaded", () => {
-  const helper = read("llmide-deploy");
-  const template = read("llm-ide-hub.nginx.template");
+  const helper = readRes("llmide-deploy");
+  const template = readRes("llm-ide-hub.nginx.template");
   assert.ok(helper.includes(template), "the helper embeds llm-ide-hub.nginx.template verbatim");
   assert.doesNotMatch(helper, /\|llm-ide-hub\.nginx\|/, "the upload allowlist has no vhost");
   assert.doesNotMatch(helper, /"\$STAGING\/llm-ide-hub\.nginx"\s*>/, "no staged vhost is installed");
@@ -88,6 +90,6 @@ test("the nginx vhost is embedded in the root helper and cannot be uploaded", ()
 });
 
 test("the helper is POSIX-shell clean", { skip }, () => {
-  const r = spawnSync("sh", ["-n", join(HUB, "llmide-deploy")], { encoding: "utf8" });
+  const r = spawnSync("sh", ["-n", join(HUB_RES, "llmide-deploy")], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
 });

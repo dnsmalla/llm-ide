@@ -11,14 +11,15 @@ import { fileURLToPath } from 'node:url';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const HUB = join(REPO, 'deploy/hub');
+const HUB_RES = join(REPO, 'desktop/src-tauri/resources/hub');
 const skip = process.platform === 'win32' ? 'POSIX shell only' : false;
 // Windows checkouts use CRLF; the helper and its embedded files are LF on the server.
-const read = (name) => readFileSync(join(HUB, name), 'utf8').replaceAll('\r\n', '\n');
-const helperSource = read('llmide-deploy');
-const unitSource = read('llmide-core.service');
-const backupUnitSource = read('llmide-backup.service');
-const backupTimerSource = read('llmide-backup.timer');
-const logrotateSource = read('logrotate');
+const read = (dir, name) => readFileSync(join(dir, name), 'utf8').replaceAll('\r\n', '\n');
+const helperSource = read(HUB_RES, 'llmide-deploy');
+const unitSource = read(HUB_RES, 'llmide-core.service');
+const backupUnitSource = read(HUB, 'llmide-backup.service');
+const backupTimerSource = read(HUB_RES, 'llmide-backup.timer');
+const logrotateSource = read(HUB, 'logrotate');
 
 function has(command) {
   return spawnSync('sh', ['-c', `command -v ${command}`], { encoding: 'utf8' }).status === 0;
@@ -118,7 +119,7 @@ function fakeBundle(h, version = '1.2.3', webBody = 'hub') {
 const ENV1 = 'NODE_ENV=production\nLLMIDE_JWT_SECRET=aaaa\nLLMIDE_VAULT_KEY=bbbb\nLLMIDE_HUB_DOMAIN=hub.example.com\nLLMIDE_HUB_VERSION=1.2.3\n';
 const ENV2 = 'NODE_ENV=production\nLLMIDE_JWT_SECRET=cccc\nLLMIDE_VAULT_KEY=dddd\nLLMIDE_HUB_DOMAIN=hub.example.com\nLLMIDE_HUB_VERSION=1.2.4\n';
 
-test('the helper embeds the same unit, backup unit and logrotate as deploy/hub', () => {
+test('the helper embeds the same unit, backup unit and logrotate as their standalone files', () => {
   const unit = helperSource.match(/cat > "\$UNIT" <<'LLMIDE_UNIT'\n([\s\S]*?)\nLLMIDE_UNIT\n/)[1] + '\n';
   const backup = helperSource.match(/cat > "\$BACKUP_UNIT" <<'LLMIDE_BACKUP'\n([\s\S]*?)\nLLMIDE_BACKUP\n/)[1] + '\n';
   const timer = helperSource.match(/cat > "\$BACKUP_TIMER" <<'LLMIDE_BACKUP_TIMER'\n([\s\S]*?)\nLLMIDE_BACKUP_TIMER\n/)[1] + '\n';

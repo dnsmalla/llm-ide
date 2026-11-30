@@ -23,8 +23,9 @@ set -eu
 umask 077
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-HELPER="$SCRIPT_DIR/llmide-deploy"
-SETUP="$SCRIPT_DIR/setup.html"
+RES_DIR="$SCRIPT_DIR/../../desktop/src-tauri/resources/hub"
+HELPER="$RES_DIR/llmide-deploy"
+SETUP="$RES_DIR/setup.html"
 
 DOMAIN=""
 EMAIL=""
@@ -109,7 +110,7 @@ case "$VERSION" in
 esac
 
 for f in "$HELPER" "$SETUP"; do
-  [ -f "$f" ] || die "missing installer asset: $f (run this script from the repo's deploy/hub folder)"
+  [ -f "$f" ] || die "missing installer asset: $f (run this script from a full repo checkout, with deploy/hub/ and desktop/src-tauri/resources/hub/ both present)"
 done
 
 # Root check after --help/--dry-run so the plan can be inspected without root.

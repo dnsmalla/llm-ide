@@ -74,7 +74,7 @@ Copy the newest pair off the host every night (the script keeps the newest 7 the
 
 ## nginx
 
-The full vhost is [llm-ide.com.nginx](llm-ide.com.nginx). It is enabled as
+The full vhost is [llm-ide.com.nginx](../../extension/tests/fixtures/vps/llm-ide.com.nginx). It is enabled as
 `/etc/nginx/sites-enabled/llm-ide.com`; certificates come from Certbot:
 
 ```bash

@@ -28,7 +28,8 @@ the desktop's deploy flow. The server needs **no Node, npm or compiler**.
 
 ## One command
 
-Copy the repo (or at least `deploy/hub/` and the bundle) to the server, then run as root:
+Copy the repo (or at least `deploy/hub/`, `desktop/src-tauri/resources/hub/` and the bundle,
+keeping their relative paths) to the server, then run as root:
 
 ```sh
 sudo sh deploy/hub/install-hub.sh --domain hub.example.com

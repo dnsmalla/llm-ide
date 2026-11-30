@@ -1,7 +1,7 @@
 // The own-server path end to end in CI (design 8.1): the desktop writes through the SFTP adapter (fake SFTP over a temp
 // folder); the reference device reads and writes only through the vhost's /sync/ locations (emulated over the same
 // folder). Every device request must hit an allowed location, and every folder a device writes into must already exist.
-// Plus static checks of the sshd and nginx files under deploy/vps/.
+// Plus static checks of the sshd and nginx files under tests/fixtures/vps/.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -105,7 +105,7 @@ test('nginx locations: exact allow-list, no listing, logs off, small PUTs, rate 
 });
 
 test('sshd Match block: chrooted internal-sftp, key only, nothing forwarded', () => {
-  const conf = fs.readFileSync(path.resolve(HERE, '../../deploy/vps/50-llmidesync.conf'), 'utf8');
+  const conf = fs.readFileSync(path.resolve(HERE, 'fixtures/vps/50-llmidesync.conf'), 'utf8');
   for (const line of ['Match User llmidesync', 'AuthorizedKeysFile /etc/ssh/authorized_keys/%u', 'AuthenticationMethods publickey', 'PubkeyAuthentication yes',
     'PasswordAuthentication no', 'KbdInteractiveAuthentication no', 'ChrootDirectory /srv/llmide-sync', 'ForceCommand internal-sftp -d /data -u 0007',
     'AllowTcpForwarding no', 'AllowStreamLocalForwarding no', 'AllowAgentForwarding no', 'PermitTunnel no', 'X11Forwarding no', 'PermitTTY no', 'PermitUserRC no']) {

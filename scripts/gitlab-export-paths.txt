@@ -6,17 +6,15 @@
 # until then. Exported `make` targets that need web/ or ios_app/ need ALLOW_SKIP=1.
 #
 # Kept: extension core, desktop app (incl. SSH mode) and what they need to build.
+# The hub deploy templates (incl. remote_deploy.rs's include_str!s) and the VPS
+# sync test fixtures live under desktop/ and extension/ respectively, so deploy/
+# itself is never needed here.
 extension/
 desktop/
 ui/
 schema/
 scripts/
 graph-kit
-# desktop/src-tauri/src/remote_deploy.rs include_str!s these; desktop tests run them.
-deploy/hub/
-# extension/tests/sync-own-server.test.mjs + helpers/fake-nginx-sync.mjs read these two.
-deploy/vps/50-llmidesync.conf
-deploy/vps/llm-ide.com.nginx
 # desktop/scripts/desktop-release-workflow.test.mjs reads it (inert on GitLab).
 .github/workflows/desktop-release.yml
 .gitmodules

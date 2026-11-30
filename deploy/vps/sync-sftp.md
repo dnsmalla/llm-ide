@@ -21,7 +21,7 @@ from there into place, so a reader never sees half a file. The setgid group make
 ## 2. sshd
 
 ```bash
-cp deploy/vps/50-llmidesync.conf /etc/ssh/sshd_config.d/50-llmidesync.conf
+cp extension/tests/fixtures/vps/50-llmidesync.conf /etc/ssh/sshd_config.d/50-llmidesync.conf
 sshd -t && systemctl reload ssh
 ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub     # paste this line into Settings → Phone and web sync → Own server
 ```
@@ -43,7 +43,8 @@ Then press Test connection in Settings.
 
 ## 4. nginx
 
-The `/sync/` locations, the rate zone and the CORS map are in [llm-ide.com.nginx](llm-ide.com.nginx). Install it as
+The `/sync/` locations, the rate zone and the CORS map are in
+[llm-ide.com.nginx](../../extension/tests/fixtures/vps/llm-ide.com.nginx). Install it as
 usual, then:
 
 ```bash

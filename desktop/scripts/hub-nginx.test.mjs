@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 // A Windows checkout may use CRLF; normalise before matching (the deployed file is LF).
-const vhost = readFileSync(join(REPO, 'deploy/hub/llm-ide-hub.nginx.template'), 'utf8').replaceAll('\r\n', '\n');
+const vhost = readFileSync(join(REPO, 'desktop/src-tauri/resources/hub/llm-ide-hub.nginx.template'), 'utf8').replaceAll('\r\n', '\n');
 
 function parseLocations(text) {
   const lines = text.split('\n');

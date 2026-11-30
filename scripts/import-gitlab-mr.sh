@@ -165,8 +165,9 @@ is_sensitive() {
     scripts/import-gitlab-mr.sh|.gitattributes|.gitmodules|Makefile|setup.sh) return 0 ;;
     .githooks/*|*/.githooks/*) return 0 ;;
     # A nested .gitattributes can hide a file's diff in the PR (-diff, linguist-generated);
-    # package.json carries npm lifecycle scripts; deploy/hub and nightly-push run as services.
-    */.gitattributes|package.json|*/package.json|deploy/hub/*) return 0 ;;
+    # package.json carries npm lifecycle scripts; deploy/hub, desktop/src-tauri/resources/hub
+    # (the templates remote_deploy.rs embeds) and nightly-push run as services.
+    */.gitattributes|package.json|*/package.json|deploy/hub/*|desktop/src-tauri/resources/hub/*) return 0 ;;
     scripts/nightly-push.sh|scripts/com.llmide.nightly-push.plist) return 0 ;;
   esac
   return 1

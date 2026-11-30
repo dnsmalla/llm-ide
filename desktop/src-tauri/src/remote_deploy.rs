@@ -35,14 +35,14 @@ pub const STAGES: &[&str] = &[
 ];
 
 #[cfg(test)]
-pub const UNIT: &str = include_str!("../../../deploy/hub/llmide-core.service");
+pub const UNIT: &str = include_str!("../resources/hub/llmide-core.service");
 
-pub const HELPER: &str = include_str!("../../../deploy/hub/llmide-deploy");
+pub const HELPER: &str = include_str!("../resources/hub/llmide-deploy");
 #[cfg(test)]
-pub const BACKUP_TIMER: &str = include_str!("../../../deploy/hub/llmide-backup.timer");
+pub const BACKUP_TIMER: &str = include_str!("../resources/hub/llmide-backup.timer");
 #[cfg(test)]
-pub const VHOST_TEMPLATE: &str = include_str!("../../../deploy/hub/llm-ide-hub.nginx.template");
-pub const SETUP_HTML: &str = include_str!("../../../deploy/hub/setup.html");
+pub const VHOST_TEMPLATE: &str = include_str!("../resources/hub/llm-ide-hub.nginx.template");
+pub const SETUP_HTML: &str = include_str!("../resources/hub/setup.html");
 
 pub const MIN_DISK_MB: u64 = 2048;
 /// Bumped when the helper's stage set/semantics changes; a mismatch reinstalls it.
