@@ -12,6 +12,7 @@ use llmide_workspace_core::loops::env_cache::{prepare_with, EnvCacheSpec, EnvPre
 pub(crate) use llmide_workspace_core::loops::env_cache::{apply_env, forget_env_use, read_spec, ENV_CACHE_STAGE_ID, ENV_CACHE_STAGE_NAME};
 
 use crate::loop_approval::ApprovalStore;
+use crate::loop_backend;
 use crate::loop_runner::{clear_cancel, root_for, run_command_keyed};
 
 /// Makes the run's environment ready. The approval is checked only when the setup command is about to run (a miss),
@@ -20,7 +21,7 @@ pub(crate) fn prepare_gated(root: &Path, worktree: &Path, run_id: &str, loop_id:
     let begin = || clear_cancel(run_id);
     let authorize = |spec: &EnvCacheSpec, project: &Path, work: &Path| -> Result<(), String> {
         let token = token.ok_or_else(|| "the environment setup needs a native host approval before it can run".to_string())?;
-        store.authorize_stage_at(token, project, work, loop_id, ENV_CACHE_STAGE_ID, &spec.setup, crate::confirm::now_ms())
+        store.authorize_stage_at(token, project, work, loop_id, ENV_CACHE_STAGE_ID, &spec.setup, None, crate::confirm::now_ms())
     };
     // The host's own runner: the exit gate, the live output and the cancel registry apply to the setup command too.
     let run = |work: &Path, command: &str, timeout: Option<u64>| run_command_keyed(work, command, timeout, run_id);
@@ -28,19 +29,25 @@ pub(crate) fn prepare_gated(root: &Path, worktree: &Path, run_id: &str, loop_id:
 }
 
 /// Tauri command. The run's own project and worktree come from `loop_worktree` (never from the page); the webview names
-/// only the loop and carries the approval token minted for it.
+/// only the loop and carries the approval token minted for it. In SSH mode the setup runs on the server helper.
 #[tauri::command]
 pub async fn loop_env_prepare(loop_id: String, run_id: String, approval_token: Option<String>, timeout_secs: Option<u64>) -> Result<EnvPrepare, String> {
-    crate::workspace_backend::refuse_in_ssh_mode().map_err(|e| e.message)?;
     if !crate::loop_worktree::valid_run_id(&run_id) {
         return Err("invalid run id".into());
     }
-    tauri::async_runtime::spawn_blocking(move || {
-        let (project, work) = root_for(Some(&run_id))?;
-        prepare_gated(&project, &work, &run_id, &loop_id, timeout_secs, crate::loop_approval::store(), approval_token.as_deref())
-    })
+    let (remote_loop, remote_run, remote_token) = (loop_id.clone(), run_id.clone(), approval_token.clone());
+    loop_backend::switch(
+        move || {
+            let (project, work) = root_for(Some(&run_id))?;
+            prepare_gated(&project, &work, &run_id, &loop_id, timeout_secs, crate::loop_approval::store(), approval_token.as_deref())
+        },
+        move |remote, connector| {
+            let backend = loop_backend::backend_identity().map_err(loop_backend::approval_error)?;
+            let grant = loop_backend::Grant { store: crate::loop_approval::store(), token: remote_token.as_deref(), backend: backend.as_deref(), now: crate::confirm::now_ms() };
+            loop_backend::remote_env(remote, connector, &grant, &remote_loop, &remote_run, timeout_secs)
+        },
+    )
     .await
-    .map_err(|e| format!("environment setup task failed: {e}"))?
 }
 
 #[cfg(test)]

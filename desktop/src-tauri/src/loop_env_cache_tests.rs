@@ -45,7 +45,7 @@ fn write_loop(root: &Path, setup: &str) {
 }
 
 fn approved(store: &ApprovalStore, root: &Path) -> String {
-    approve_loop_with(store, root, "l1", crate::confirm::now_ms(), |_, _| true).unwrap().expect("accepted").token
+    approve_loop_with(store, root, "l1", None, crate::confirm::now_ms(), |_, _| true).unwrap().expect("accepted").token
 }
 
 #[cfg(unix)]
@@ -202,7 +202,7 @@ fn the_loop_approval_lists_the_setup_command_with_the_others() {
     let project = project_with("make env-setup");
     let store = ApprovalStore::new();
     let mut shown = String::new();
-    let out = approve_loop_with(&store, &project, "l1", 1_000, |_, text| {
+    let out = approve_loop_with(&store, &project, "l1", None, 1_000, |_, text| {
         shown = text.to_string();
         false
     })
@@ -211,7 +211,7 @@ fn the_loop_approval_lists_the_setup_command_with_the_others() {
     assert!(shown.contains("Set up environment"), "{shown}");
     assert!(shown.contains("make env-setup"), "{shown}");
     assert!(shown.contains("Verify"), "{shown}");
-    let granted = approve_loop_with(&store, &project, "l1", 1_000, |_, _| true).unwrap().unwrap();
+    let granted = approve_loop_with(&store, &project, "l1", None, 1_000, |_, _| true).unwrap().unwrap();
     assert!(granted.stage_ids.contains(&ENV_CACHE_STAGE_ID.to_string()), "{granted:?}");
     let _ = std::fs::remove_dir_all(project);
 }
@@ -308,11 +308,13 @@ fn only_an_environment_this_host_prepared_goes_on_path_when_it_is_already_there(
     let _ = std::fs::remove_dir_all(project);
 }
 
+/// In SSH mode the setup runs on the server. With no attached link there is no pinned identity to bind an approval
+/// to, so it is refused with the reconnect text before any server call, and this computer's project is never read.
 #[test]
-fn loop_env_prepare_refuses_in_ssh_mode() {
+fn loop_env_prepare_in_ssh_mode_without_a_link_asks_to_reconnect() {
     let _mode = crate::core_host::process_mode_guard();
     crate::core_host::set_process_mode(2);
     let out = tauri::async_runtime::block_on(loop_env_prepare("l".into(), "run-1".into(), None, None));
     crate::core_host::set_process_mode(0);
-    assert!(out.unwrap_err().contains("SSH server mode"));
+    assert_eq!(out.unwrap_err(), "Connect to the server again before running a Loop.");
 }

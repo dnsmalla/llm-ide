@@ -25,7 +25,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::loops::exec::StageRun;
@@ -51,7 +51,8 @@ pub const ENV_CACHE_STAGE_NAME: &str = "Set up environment";
 const MAX_KEY_FILES: usize = 16;
 const MAX_PATHS: usize = 8;
 const MAX_KEY_FILE_BYTES: u64 = 8 * 1024 * 1024;
-const DEFAULT_SETUP_TIMEOUT_SECS: u64 = 30 * 60;
+/// The limit for the environment setup command when the caller names none.
+pub const DEFAULT_SETUP_TIMEOUT_SECS: u64 = 30 * 60;
 const OUTPUT_TAIL_CHARS: usize = 4000;
 
 /// A plain relative path inside the worktree: no `..`, no root, no `\`, never `.git` or `.factory`.
@@ -190,10 +191,11 @@ fn has_prepared_marker(worktree: &Path) -> bool {
 
 /// What `loop_env_prepare` did. `status`: `none` (no envCache), `present` (every path already exists in the worktree),
 /// `restored` (copied from the cache), `built` (setup ran), `failed` (setup did not succeed; `output` has its tail).
-#[derive(Serialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvPrepare {
-    pub status: &'static str,
+    /// Owned so the host can decode a helper's answer; the values are the fixed words listed above.
+    pub status: String,
     pub message: String,
     pub key: Option<String>,
     pub output: Option<String>,
@@ -201,7 +203,7 @@ pub struct EnvPrepare {
 
 impl EnvPrepare {
     fn of(status: &'static str, message: impl Into<String>, key: Option<String>) -> Self {
-        EnvPrepare { status, message: message.into(), key, output: None }
+        EnvPrepare { status: status.to_string(), message: message.into(), key, output: None }
     }
 }
 
@@ -270,11 +272,11 @@ fn prepare_inner(root: &Path, worktree: &Path, loop_id: &str, timeout_secs: Opti
         if let Err(e) = remove_created(worktree, &absent) {
             message.push_str(&format!(" The half-built environment could not be removed: {e}"));
         }
-        return Ok(EnvPrepare { status: "failed", message, key: Some(key), output: Some(output) });
+        return Ok(EnvPrepare { status: "failed".into(), message, key: Some(key), output: Some(output) });
     }
     match save(&project, worktree, &spec, &key) {
-        Ok(()) => Ok(EnvPrepare { status: "built", message: format!("Environment built and cached ({short}).{note}"), key: Some(key), output: Some(output) }),
-        Err(e) => Ok(EnvPrepare { status: "built", message: format!("Environment built; it could not be cached: {e}{note}"), key: Some(key), output: Some(output) }),
+        Ok(()) => Ok(EnvPrepare { status: "built".into(), message: format!("Environment built and cached ({short}).{note}"), key: Some(key), output: Some(output) }),
+        Err(e) => Ok(EnvPrepare { status: "built".into(), message: format!("Environment built; it could not be cached: {e}{note}"), key: Some(key), output: Some(output) }),
     }
 }
 
@@ -284,7 +286,7 @@ fn prepare_inner(root: &Path, worktree: &Path, loop_id: &str, timeout_secs: Opti
 pub fn prepare_with(root: &Path, worktree: &Path, loop_id: &str, timeout_secs: Option<u64>, hooks: &SetupHooks<'_>) -> Result<EnvPrepare, String> {
     let prepared = prepare_inner(root, worktree, loop_id, timeout_secs, hooks)?;
     let spec = read_spec(root, loop_id)?;
-    match (prepared.status, spec) {
+    match (prepared.status.as_str(), spec) {
         // Restored or built by this host just now: put it to use, and mark the worktree so a resumed run can again.
         ("restored" | "built", Some(spec)) => {
             write_prepared_marker(worktree);

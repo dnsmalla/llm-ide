@@ -12,15 +12,18 @@
 
 use std::path::{Path, PathBuf};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::commands::{arg, to_value};
 use crate::fs::resolve_existing;
 use crate::loops::changes::{changed_paths_in, revert_paths_in};
-use crate::loops::env_cache::{forget_env_use, read_spec};
+use crate::loops::env_cache::{forget_env_use, read_spec, ENV_CACHE_STAGE_ID, ENV_CACHE_STAGE_NAME};
 use crate::loops::jobs::loop_failed;
-use crate::loops::spec::{command_hash, fault_verify_command_in, resolve_stage, work_root};
+use crate::loops::spec::{
+    command_hash, fault_commands, fault_verify_command_in, loop_has_enabled_kind, loop_name, loop_shell_stages, resolve_stage, work_root,
+    FaultSpec, StageSpec,
+};
 use crate::loops::worktree::{list_in, prepare_in, prepare_loop_in, remove_if_empty_in, remove_in, resolve_in, RunInfo};
 use crate::loops::worktree_git::{
     changed_since_base_in, checkpoint_in, clear_factory_output_in, diff_in, diff_since_in, repo_branch_in, restore_in, status_in,
@@ -228,6 +231,39 @@ fn worktree_state_sync(root: &Path, args: &Value) -> R<Value> {
     to_value(&sync_state_in(&info, to_worktree).map_err(loop_failed)?)
 }
 
+/// What a Loop's approval covers, read from the project's files: the enabled shell stages (the environment setup
+/// included, under its reserved id) and the fault verify commands when the loop has a Regression stage. The host
+/// approves exactly these texts, so the host and the helper read them with this one function.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LoopItems {
+    pub loop_name: String,
+    pub stages: Vec<StageSpec>,
+    pub faults: Vec<FaultSpec>,
+}
+
+/// The approval items of one loop, in the order the native dialog lists them.
+pub fn loop_items(root: &Path, loop_id: &str) -> Result<LoopItems, String> {
+    let loop_name = loop_name(root, loop_id)?;
+    let mut stages = loop_shell_stages(root, loop_id)?;
+    // The environment setup command is approved with the loop's other commands, under a reserved stage id, so a cache
+    // miss never needs a second dialog in the middle of a run.
+    if let Some(spec) = read_spec(root, loop_id)? {
+        if stages.iter().any(|s| s.stage_id == ENV_CACHE_STAGE_ID) {
+            return Err("a stage uses the reserved id of the environment setup; rename it".into());
+        }
+        stages.push(StageSpec {
+            loop_id: loop_id.to_string(),
+            stage_id: ENV_CACHE_STAGE_ID.to_string(),
+            name: ENV_CACHE_STAGE_NAME.to_string(),
+            kind: "shellCommand".to_string(),
+            command: spec.setup,
+        });
+    }
+    let faults = if loop_has_enabled_kind(root, loop_id, "regressionSweep")? { fault_commands(root)? } else { Vec::new() };
+    Ok(LoopItems { loop_name, stages, faults })
+}
+
 /// `loop_spec`: the command an approval is bound to, and its hash, read from the project's own `system/loop.json` or
 /// fault reports. The command comes from the project's files, never from the caller. A run id is only checked, so the
 /// read is the same file the host reads when it mints the approval.
@@ -236,10 +272,22 @@ fn loop_spec(root: &Path, args: &Value) -> R<Value> {
         run_info(root, &id)?;
     }
     let project = checked_root(root)?;
+    if arg::<String>(args, "kind")? == "loop" {
+        return to_value(&loop_items(&project, &arg::<String>(args, "loopId")?).map_err(loop_failed)?);
+    }
+    let mut names = json!({});
     let command = match arg::<String>(args, "kind")?.as_str() {
         "stage" => {
             let loop_id = arg::<Option<String>>(args, "loopId")?;
-            resolve_stage(&project, &arg::<String>(args, "stageId")?, loop_id.as_deref()).map_err(loop_failed)?.command
+            let spec = resolve_stage(&project, &arg::<String>(args, "stageId")?, loop_id.as_deref()).map_err(loop_failed)?;
+            // The host words its approval dialog from these names, and reads no project file itself in SSH mode.
+            names = json!({
+                "kind": spec.kind,
+                "loopId": spec.loop_id,
+                "loopName": loop_name(&project, &spec.loop_id).map_err(loop_failed)?,
+                "stageName": spec.name,
+            });
+            spec.command
         }
         "fault" => fault_verify_command_in(&project, &arg::<String>(args, "rel")?).map_err(loop_failed)?,
         "env" => {
@@ -248,7 +296,11 @@ fn loop_spec(root: &Path, args: &Value) -> R<Value> {
         }
         other => return err("bad_request", format!("the loop spec kind `{other}` is not stage, fault or env")),
     };
-    Ok(json!({ "command": command, "hash": command_hash(&command) }))
+    let mut reply = json!({ "command": command, "hash": command_hash(&command) });
+    if let (Some(reply), Some(names)) = (reply.as_object_mut(), names.as_object()) {
+        reply.extend(names.clone());
+    }
+    Ok(reply)
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]

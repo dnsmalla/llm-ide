@@ -17,11 +17,12 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::commands::to_value;
-use crate::loops::env_cache::{apply_env, prepare_with, EnvCacheSpec, SetupHooks};
-use crate::loops::exec::{run_stage_with, OutputSink, ShellEnv, StageHooks, StageRun};
+use crate::loops::env_cache::{apply_env, prepare_with, EnvCacheSpec, SetupHooks, DEFAULT_SETUP_TIMEOUT_SECS};
+use crate::loops::exec::{run_stage_with, OutputSink, ShellEnv, StageHooks, StageRun, DEFAULT_TIMEOUT_SECS};
 use crate::loops::spec::{command_hash, fault_verify_command_in, has_fixed_faults, resolve_stage, walk_faults, work_root, REGRESSIONS_DIR};
 use crate::loops::worktree::{resolve_in, RunInfo};
 use crate::paths::checked_root;
@@ -29,7 +30,9 @@ use crate::FsError;
 
 /// What a job runs. `Stage` is a `shellCommand` stage (or the Regression sweep), `Fault` a fault report's `verify:`
 /// command, and `Env` the environment cache's setup command.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The wire form is the lower-case name (`"stage"`, `"fault"`, `"env"`), the same word the `loop_spec` command takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum JobKind {
     Stage,
     Fault,
@@ -37,20 +40,29 @@ pub enum JobKind {
 }
 
 /// One job as the caller asked for it. Fields that a kind does not use are empty strings (or `None`), so the caller
-/// can build every kind from the same JSON shape.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// can build every kind from the same JSON shape. Keys are camelCase, as the UI and the other Loop commands send them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct JobReq {
     pub kind: JobKind,
     /// `Stage` only: the stage id in `system/loop.json`.
+    #[serde(default)]
     pub stage_id: String,
     /// `Stage` (optional, first match when empty) and `Env` (required): the loop id.
+    #[serde(default)]
     pub loop_id: String,
     /// `Fault` only: the project-relative path of the fault report.
+    #[serde(default)]
     pub rel: String,
     /// The run whose worktree the job runs in. `None` is the legacy work root of the project.
+    #[serde(default)]
     pub run_id: Option<String>,
-    /// Lower-case SHA-256 of the command text the caller approved.
-    pub expected_hash: String,
+    /// Lower-case SHA-256 of the command text the caller approved. Required for `Stage` and `Fault`. `Env` may omit it:
+    /// the setup command is checked only on a cache miss, so a host that holds no grant sends none, and a hit still
+    /// runs; a miss without the hash is refused with `approval_stale`.
+    #[serde(default)]
+    pub expected_hash: Option<String>,
+    #[serde(default)]
     pub timeout_secs: Option<u64>,
 }
 
@@ -59,6 +71,16 @@ pub const APPROVAL_STALE: &str = "approval_stale";
 
 /// The text the UI shows for a refused job. The host displays it as-is, so it must say what to do next.
 pub const APPROVAL_STALE_MESSAGE: &str = "This command changed after it was approved. Approve it again.";
+
+/// The timeout a job runs under, in seconds: its own, or its kind's default, clamped to a day. This is the one place
+/// the default is decided; the job runs with it and the SSH host waits for the job's result with it plus a grace.
+pub fn job_timeout_secs(kind: JobKind, timeout_secs: Option<u64>) -> u64 {
+    let default = match kind {
+        JobKind::Env => DEFAULT_SETUP_TIMEOUT_SECS,
+        JobKind::Stage | JobKind::Fault => DEFAULT_TIMEOUT_SECS,
+    };
+    timeout_secs.unwrap_or(default).clamp(1, 86_400)
+}
 
 /// Key of a running job in the cancel and output registries: one per run and kind, so Stop on one run never stops another.
 pub fn job_key(req: &JobReq) -> String {
@@ -91,8 +113,8 @@ fn fail<T>(message: &str) -> Result<T, FsError> {
 }
 
 /// Refuses a command whose text is no longer the approved one.
-fn check_hash(command: &str, expected_hash: &str) -> Result<(), FsError> {
-    if command_hash(command) == expected_hash {
+fn check_hash(command: &str, expected_hash: Option<&str>) -> Result<(), FsError> {
+    if expected_hash.is_some_and(|expected| command_hash(command) == expected) {
         return Ok(());
     }
     Err(FsError { code: APPROVAL_STALE, message: APPROVAL_STALE_MESSAGE.to_string() })
@@ -146,9 +168,9 @@ fn run_stage_job(root: &Path, req: &JobReq, env: &ShellEnv, sink: Option<OutputS
     if spec.command.is_empty() {
         return fail("this stage has no command");
     }
-    check_hash(&spec.command, &req.expected_hash)?;
+    check_hash(&spec.command, req.expected_hash.as_deref())?;
     let work = job_work(root, req.run_id.as_deref())?;
-    let run = run_shell(&work, &spec.command, env, req.timeout_secs, sink, cancel).map_err(loop_failed)?;
+    let run = run_shell(&work, &spec.command, env, Some(job_timeout_secs(req.kind, req.timeout_secs)), sink, cancel).map_err(loop_failed)?;
     to_value(&run)
 }
 
@@ -157,9 +179,9 @@ fn run_fault_job(root: &Path, req: &JobReq, env: &ShellEnv, sink: Option<OutputS
         return fail("a fault verify needs the path of its fault report");
     }
     let command = fault_verify_command_in(root, &req.rel).map_err(loop_failed)?;
-    check_hash(&command, &req.expected_hash)?;
+    check_hash(&command, req.expected_hash.as_deref())?;
     let work = job_work(root, req.run_id.as_deref())?;
-    let run = run_shell(&work, &command, env, req.timeout_secs, sink, cancel).map_err(loop_failed)?;
+    let run = run_shell(&work, &command, env, Some(job_timeout_secs(req.kind, req.timeout_secs)), sink, cancel).map_err(loop_failed)?;
     to_value(&run)
 }
 
@@ -172,7 +194,7 @@ fn run_env_job(root: &Path, req: &JobReq, env: &ShellEnv, sink: Option<OutputSin
     // stale case apart from a failed restore.
     let stale = Cell::new(false);
     let authorize = |spec: &EnvCacheSpec, _project: &Path, _work: &Path| -> Result<(), String> {
-        if command_hash(&spec.setup) == req.expected_hash {
+        if req.expected_hash.as_deref().is_some_and(|expected| command_hash(&spec.setup) == expected) {
             return Ok(());
         }
         stale.set(true);
@@ -180,7 +202,8 @@ fn run_env_job(root: &Path, req: &JobReq, env: &ShellEnv, sink: Option<OutputSin
     };
     let run = |work: &Path, command: &str, timeout: Option<u64>| run_shell(work, command, env, timeout, sink.clone(), cancel);
     let hooks = SetupHooks { begin: &|| {}, authorize: &authorize, run: &run };
-    let prepared = prepare_with(root, Path::new(&info.worktree), &req.loop_id, req.timeout_secs, &hooks);
+    let timeout = Some(job_timeout_secs(req.kind, req.timeout_secs));
+    let prepared = prepare_with(root, Path::new(&info.worktree), &req.loop_id, timeout, &hooks);
     match prepared {
         Ok(prep) => to_value(&prep),
         Err(_) if stale.get() => Err(FsError { code: APPROVAL_STALE, message: APPROVAL_STALE_MESSAGE.to_string() }),

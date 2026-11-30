@@ -25,7 +25,7 @@ use serde_json::{json, Value};
 use crate::confirm::{herr, DialogGuard};
 use crate::project::ProjectInfo;
 use crate::ssh_link::HelperSpawn;
-use crate::ssh_workspace::{decode_error, lost, EventKind, EventSink, WorkspaceClient};
+use crate::ssh_workspace::{decode_error, lost, EventKind, EventSink, WorkspaceClient, LOOP_PROTOCOL, VERSION_CODE, VERSION_MESSAGE};
 
 /// The reply the helper gives when a destructive command needs the user's answer first. Its message is the question.
 const CONFIRM_REQUIRED: &str = CONFIRM_REQUIRED_CODE;
@@ -63,6 +63,8 @@ pub trait WorkspaceApi: Send + Sync {
     fn subscribe(&self, kind: EventKind, sink: EventSink);
     fn is_closed(&self) -> bool;
     fn close(&self);
+    /// The protocol the helper reported in `hello`. Loop commands need [`LOOP_PROTOCOL`] or later.
+    fn protocol(&self) -> u64;
     /// What the helper reported about git in `hello`. Read by the live check only.
     #[cfg(test)]
     fn helper_git(&self) -> Option<bool> {
@@ -90,6 +92,10 @@ impl WorkspaceApi for WorkspaceClient {
 
     fn close(&self) {
         WorkspaceClient::close(self);
+    }
+
+    fn protocol(&self) -> u64 {
+        WorkspaceClient::protocol(self)
     }
 }
 
@@ -403,7 +409,7 @@ impl Remote {
     }
 
     /// Makes a root_missing answer from any request forget the folder, so every request behaves the same way.
-    fn settle<T>(&self, result: R<T>) -> R<T> {
+    pub(crate) fn settle<T>(&self, result: R<T>) -> R<T> {
         if matches!(&result, Err(e) if e.code == ROOT_MISSING_CODE) {
             self.forget_folder();
         }
@@ -419,6 +425,7 @@ impl Remote {
         client.subscribe(EventKind::Watch, Box::new(move |data| route_watch(&routes, data)));
         let routes = self.routes.clone();
         client.subscribe(EventKind::Clone, Box::new(move |data| route_clone(&routes, data)));
+        client.subscribe(EventKind::Loop, Box::new(crate::loop_backend::route_event));
     }
 
     /// After a reconnect: start watching again, and send the directories the UI had asked for. Best effort; the
@@ -507,6 +514,27 @@ impl Remote {
         let outcome = self.settle(outcome);
         locked(&self.routes).clone = None;
         outcome
+    }
+
+    /// The live channel for a Loop command on the open folder. A helper older than [`LOOP_PROTOCOL`] is refused here,
+    /// before anything is sent, so the Explorer on that helper keeps working and only the Loop reports the version.
+    pub(crate) fn loop_client(&self, connector: &dyn Connector) -> R<Arc<dyn WorkspaceApi>> {
+        let client = self.folder_client(connector)?;
+        if client.protocol() < LOOP_PROTOCOL {
+            return Err(herr(VERSION_CODE, VERSION_MESSAGE));
+        }
+        Ok(client)
+    }
+
+    /// Runs one short Loop command on the open server folder.
+    pub(crate) fn loop_call(&self, connector: &dyn Connector, cmd: &str, args: Value) -> R<Value> {
+        let client = self.loop_client(connector)?;
+        self.settle(client.call(cmd, args, None))
+    }
+
+    /// The channel if it is up, without connecting. Stop uses it: a Stop must not start a new helper.
+    pub(crate) fn live_client(&self) -> Option<Arc<dyn WorkspaceApi>> {
+        self.live()
     }
 
     /// Opens a folder on the server and makes it the active one. The helper's canonical root is kept.

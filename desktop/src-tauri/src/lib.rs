@@ -40,6 +40,7 @@ mod mermaid_runtime;
 mod menu;
 mod retired_leftovers;
 mod loop_approval;
+mod loop_backend;
 mod loop_env_cache;
 mod loop_runner;
 mod loop_worktree;

@@ -7,6 +7,8 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+use serde::{Deserialize, Serialize};
+
 use super::sha256_hex;
 use crate::fs::{resolve_existing, split_rel};
 use crate::paths::checked_root;
@@ -25,7 +27,7 @@ pub fn work_root(root: &Path) -> std::path::PathBuf {
 
 /// One stage read by the host from `system/loop.json`. `command` is the exact string that was approved and will be
 /// run; the webview never supplies it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct StageSpec {
     pub loop_id: String,
     pub stage_id: String,
@@ -35,7 +37,7 @@ pub struct StageSpec {
 }
 
 /// One saved fault `verify:` command read by the host. `rel` is the project-relative, `/`-separated path.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct FaultSpec {
     pub rel: String,
     pub command: String,

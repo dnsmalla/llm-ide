@@ -25,7 +25,7 @@ fn stage_req(hash: &str) -> JobReq {
         loop_id: "l1".into(),
         rel: String::new(),
         run_id: None,
-        expected_hash: hash.into(),
+        expected_hash: Some(hash.into()),
         timeout_secs: Some(30),
     }
 }
@@ -113,7 +113,7 @@ fn fault_verify_refuses_a_changed_command() {
         loop_id: String::new(),
         rel: "system/faults/f1.md".into(),
         run_id: None,
-        expected_hash: command_hash("printf old > marker.txt"),
+        expected_hash: Some(command_hash("printf old > marker.txt")),
         timeout_secs: Some(30),
     };
     let cancel = AtomicBool::new(false);
@@ -140,7 +140,7 @@ fn env_setup_refuses_a_changed_command_on_a_miss() {
         loop_id: "l1".into(),
         rel: String::new(),
         run_id: Some("je1".into()),
-        expected_hash: command_hash("printf old > made.txt"),
+        expected_hash: Some(command_hash("printf old > made.txt")),
         timeout_secs: Some(30),
     };
     let cancel = AtomicBool::new(false);
@@ -148,4 +148,101 @@ fn env_setup_refuses_a_changed_command_on_a_miss() {
     assert_eq!(refused.code, APPROVAL_STALE);
     assert!(!std::path::Path::new(&info.worktree).join("made.txt").exists(), "a refused setup must not run");
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A Regression stage with no run needs no approval: the sweep is deterministic, so the helper runs it with no hash.
+#[test]
+fn regression_stage_runs_without_a_hash_outside_a_worktree() {
+    let root = project_repo("jobs-regr-ok");
+    std::fs::create_dir_all(root.join("system")).unwrap();
+    let loop_json = serde_json::json!({ "loops": [{ "id": "l1", "config": { "stages": [
+        { "id": "r1", "kind": "regressionSweep", "enabled": true, "command": "" }] } }] });
+    std::fs::write(root.join("system").join("loop.json"), loop_json.to_string()).unwrap();
+    let req = JobReq {
+        kind: JobKind::Stage,
+        stage_id: "r1".into(),
+        loop_id: "l1".into(),
+        rel: String::new(),
+        run_id: None,
+        expected_hash: None,
+        timeout_secs: Some(30),
+    };
+    let cancel = AtomicBool::new(false);
+    let run = run_job(&root, &req, &ShellEnv::LoginShell, None, &cancel).expect("the sweep runs without approval");
+    assert_eq!(run["exitCode"], serde_json::json!(0));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A setup command needs its hash only on a cache miss. The first run approves the command and builds the cache;
+/// the second run, in a new worktree with no hash, restores it and never runs the setup.
+#[test]
+fn env_setup_runs_without_a_hash_on_a_cache_hit_only() {
+    use crate::loops::worktree::prepare_in;
+    use crate::loops::worktree_test_support::no_forget;
+    let root = project_repo("jobs-env-hit");
+    std::fs::write(root.join("lock.txt"), "v1\n").unwrap();
+    std::fs::create_dir_all(root.join("system")).unwrap();
+    let setup = "printf x > made.txt";
+    let loop_json = serde_json::json!({ "loops": [{ "id": "l1", "config": { "envCache": {
+        "keyFiles": ["lock.txt"], "setup": setup, "paths": ["made.txt"] } } }] });
+    std::fs::write(root.join("system").join("loop.json"), loop_json.to_string()).unwrap();
+    let cancel = AtomicBool::new(false);
+    let first = prepare_in(&root, &root, "eh1", None, "task", &no_forget).unwrap();
+    let approved = JobReq {
+        kind: JobKind::Env,
+        stage_id: String::new(),
+        loop_id: "l1".into(),
+        rel: String::new(),
+        run_id: Some("eh1".into()),
+        expected_hash: Some(command_hash(setup)),
+        timeout_secs: Some(30),
+    };
+    let built = run_job(&root, &approved, &ShellEnv::LoginShell, None, &cancel).expect("the approved miss builds");
+    assert_eq!(built["status"], serde_json::json!("built"));
+    assert!(std::path::Path::new(&first.worktree).join("made.txt").exists());
+
+    let second = prepare_in(&root, &root, "eh2", None, "task", &no_forget).unwrap();
+    let hit = JobReq { run_id: Some("eh2".into()), expected_hash: None, ..approved.clone() };
+    let restored = run_job(&root, &hit, &ShellEnv::LoginShell, None, &cancel).expect("a hit needs no hash");
+    assert_eq!(restored["status"], serde_json::json!("restored"));
+    assert!(std::path::Path::new(&second.worktree).join("made.txt").exists());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The same new worktree with no hash on a miss is refused: nothing runs without the approved hash.
+#[test]
+fn env_setup_without_a_hash_on_a_miss_is_refused() {
+    use crate::loops::worktree::prepare_in;
+    use crate::loops::worktree_test_support::no_forget;
+    let root = project_repo("jobs-env-nohash");
+    std::fs::write(root.join("lock.txt"), "v1\n").unwrap();
+    std::fs::create_dir_all(root.join("system")).unwrap();
+    let loop_json = serde_json::json!({ "loops": [{ "id": "l1", "config": { "envCache": {
+        "keyFiles": ["lock.txt"], "setup": "printf x > made.txt", "paths": ["made.txt"] } } }] });
+    std::fs::write(root.join("system").join("loop.json"), loop_json.to_string()).unwrap();
+    let info = prepare_in(&root, &root, "en1", None, "task", &no_forget).unwrap();
+    let req = JobReq {
+        kind: JobKind::Env,
+        stage_id: String::new(),
+        loop_id: "l1".into(),
+        rel: String::new(),
+        run_id: Some("en1".into()),
+        expected_hash: None,
+        timeout_secs: Some(30),
+    };
+    let cancel = AtomicBool::new(false);
+    let refused = run_job(&root, &req, &ShellEnv::LoginShell, None, &cancel).unwrap_err();
+    assert_eq!(refused.code, APPROVAL_STALE);
+    assert!(!std::path::Path::new(&info.worktree).join("made.txt").exists());
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The default limit is decided per kind, in one place: env setup is 30 minutes, a stage or fault command 10.
+#[test]
+fn job_timeout_defaults_per_kind() {
+    assert_eq!(job_timeout_secs(JobKind::Env, None), 1800);
+    assert_eq!(job_timeout_secs(JobKind::Stage, None), 600);
+    assert_eq!(job_timeout_secs(JobKind::Fault, None), 600);
+    assert_eq!(job_timeout_secs(JobKind::Env, Some(60)), 60, "a named limit wins");
+    assert_eq!(job_timeout_secs(JobKind::Stage, Some(0)), 1, "clamped to at least a second");
 }

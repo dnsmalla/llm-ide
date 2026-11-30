@@ -14,7 +14,10 @@ use std::sync::{LazyLock, Mutex, MutexGuard};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+use crate::loop_backend;
 
 use crate::loop_approval::ApprovalStore;
 
@@ -145,7 +148,7 @@ pub(crate) fn root_for(run_id: Option<&str>) -> Result<(PathBuf, PathBuf), Strin
             Ok((root, work))
         }
         Some(id) => {
-            let info = crate::loop_worktree::resolve(id)?;
+            let info = crate::loop_worktree::resolve(id, None)?;
             Ok((PathBuf::from(info.project), PathBuf::from(info.worktree)))
         }
     }
@@ -172,7 +175,8 @@ pub(crate) fn run_fault_verify_gated(root: &Path, rel: &str, timeout_secs: Optio
     let (project, work) = canonical_roots(root)?;
     let key = normalized_rel(rel)?;
     let token = token.ok_or_else(|| "this fault verify command needs a native host approval before it can run".to_string())?;
-    store.authorize_fault_at(token, &project, &work, &key, &command, crate::confirm::now_ms())?;
+    // This path runs on this computer only, so the grant is bound to no backend (None), as it always was.
+    store.authorize_fault_at(token, &project, &work, &key, &command, None, crate::confirm::now_ms())?;
     run_command_at(&work, &command, timeout_secs)
 }
 
@@ -195,7 +199,7 @@ pub(crate) fn run_stage_gated_at(root: &Path, run: Option<(&Path, &str)>, stage_
             if spec.command.is_empty() { return Err("this stage has no command".into()); }
             let (project, work) = canonical_roots(root)?;
             let token = token.ok_or_else(|| "this shell stage needs a native host approval before it can run".to_string())?;
-            store.authorize_stage_at(token, &project, &work, &spec.loop_id, &spec.stage_id, &spec.command, crate::confirm::now_ms())?;
+            store.authorize_stage_at(token, &project, &work, &spec.loop_id, &spec.stage_id, &spec.command, None, crate::confirm::now_ms())?;
             match run {
                 Some((worktree, run_id)) => run_command_keyed(worktree, &spec.command, timeout_secs, run_id),
                 None => run_command_at(&work, &spec.command, timeout_secs),
@@ -305,47 +309,86 @@ fn stage_env() -> ShellEnv {
 }
 
 /// Tauri command. The stage id is resolved against the active project's loop.json; no command crosses IPC. A shell
-/// stage must carry the host-minted approval token for its exact command.
+/// stage must carry the host-minted approval token for its exact command. In SSH mode the stage runs on the server
+/// helper after the same approval check (`remote_run_stage`).
 #[tauri::command]
 pub async fn loop_run_stage(app: tauri::AppHandle, stage_id: String, loop_id: Option<String>, approval_token: Option<String>, timeout_secs: Option<u64>, run_id: Option<String>) -> Result<StageRun, String> {
-    crate::workspace_backend::refuse_in_ssh_mode().map_err(|e| e.message)?;
     clear_cancel(run_id.as_deref().unwrap_or(""));
-    tauri::async_runtime::spawn_blocking(move || {
-        // Live output for the screen ("loop-stage-output"), tagged with the run so two runs never mix their logs.
-        let (stage, run) = (stage_id.clone(), run_id.clone());
-        let _live = watch_output(run_id.as_deref().unwrap_or(""), capped_sink(move |text, stdout| {
+    let remote_app = app.clone();
+    let (remote_stage, remote_loop, remote_token, remote_run) = (stage_id.clone(), loop_id.clone(), approval_token.clone(), run_id.clone());
+    loop_backend::switch(
+        move || run_stage_local(app, stage_id, loop_id, approval_token, timeout_secs, run_id),
+        move |remote, connector| {
+            remote_run_stage(remote, connector, &remote_app, &remote_stage, remote_loop.as_deref(), remote_token.as_deref(), remote_run.as_deref(), timeout_secs)
+        },
+    )
+    .await
+}
+
+/// A stage on this computer, with its output sent to the screen as it arrives.
+fn run_stage_local(app: tauri::AppHandle, stage_id: String, loop_id: Option<String>, approval_token: Option<String>, timeout_secs: Option<u64>, run_id: Option<String>) -> Result<StageRun, String> {
+    // Live output for the screen ("loop-stage-output"), tagged with the run so two runs never mix their logs.
+    let (stage, run) = (stage_id.clone(), run_id.clone());
+    let _live = watch_output(run_id.as_deref().unwrap_or(""), capped_sink(move |text, stdout| {
+        use tauri::Emitter;
+        let _ = app.emit("loop-stage-output", loop_backend::output_payload(&stage, run.as_deref(), stdout, text));
+    }));
+    let Some(id) = run_id.as_deref() else {
+        let root = crate::project::active_root().ok_or_else(|| "open a project before running a Loop stage".to_string())?;
+        crate::fs_ops::checked_root(&root).map_err(|e| e.message)?;
+        return run_stage_gated(&root, &stage_id, loop_id.as_deref(), timeout_secs, crate::loop_approval::store(), approval_token.as_deref());
+    };
+    let (project, work) = root_for(Some(id))?;
+    run_stage_gated_at(&project, Some((work.as_path(), id)), &stage_id, loop_id.as_deref(), timeout_secs, crate::loop_approval::store(), approval_token.as_deref())
+}
+
+/// A stage on the server helper. Its output reaches the same `loop-stage-output` event as a local run's.
+/// NOTE: the run is resolved by the helper against the open server folder, so this branch never touches the host's run
+/// index or registry (those stay local-only, Ruling 22).
+#[allow(clippy::too_many_arguments)]
+fn remote_run_stage(remote: &crate::workspace_backend::Remote, connector: &dyn crate::workspace_backend::Connector, app: &tauri::AppHandle, stage_id: &str, loop_id: Option<&str>, token: Option<&str>, run_id: Option<&str>, timeout_secs: Option<u64>) -> Result<StageRun, llmide_workspace_core::FsError> {
+    let backend = loop_backend::backend_identity().map_err(loop_backend::approval_error)?;
+    let grant = loop_backend::Grant { store: crate::loop_approval::store(), token, backend: backend.as_deref(), now: crate::confirm::now_ms() };
+    let sink = {
+        let (app, stage, run) = (app.clone(), stage_id.to_string(), run_id.map(str::to_string));
+        capped_sink(move |text, stdout| {
             use tauri::Emitter;
-            let _ = app.emit("loop-stage-output", serde_json::json!({ "stageId": stage, "runId": run, "stream": if stdout { "stdout" } else { "stderr" }, "text": text }));
-        }));
-        let Some(id) = run_id.as_deref() else {
-            let root = crate::project::active_root().ok_or_else(|| "open a project before running a Loop stage".to_string())?;
-            crate::fs_ops::checked_root(&root).map_err(|e| e.message)?;
-            return run_stage_gated(&root, &stage_id, loop_id.as_deref(), timeout_secs, crate::loop_approval::store(), approval_token.as_deref());
-        };
-        let (project, work) = root_for(Some(id))?;
-        run_stage_gated_at(&project, Some((work.as_path(), id)), &stage_id, loop_id.as_deref(), timeout_secs, crate::loop_approval::store(), approval_token.as_deref())
-    }).await.map_err(|e| format!("Loop stage task failed: {e}"))?
+            let _ = app.emit("loop-stage-output", loop_backend::output_payload(&stage, run.as_deref(), stdout, text));
+        })
+    };
+    loop_backend::remote_stage(remote, connector, &grant, stage_id, loop_id, run_id, timeout_secs, Some(sink))
 }
 
 /// Stops one run: `None` is the legacy run (key ""), `Some(run_id)` only that run. A malformed id is ignored.
 #[tauri::command]
 pub fn loop_cancel(run_id: Option<String>) {
-    match run_id.as_deref() {
-        None => request_cancel(""),
-        Some(id) if crate::loop_worktree::valid_run_id(id) => request_cancel(id),
-        Some(_) => {}
+    let key = match run_id.as_deref() {
+        None => String::new(),
+        Some(id) if crate::loop_worktree::valid_run_id(id) => id.to_string(),
+        Some(_) => return,
+    };
+    if crate::workspace_backend::is_ssh_mode() {
+        // The stop reaches the helper over the channel, which can take a moment; the screen must not wait for it.
+        std::thread::spawn(move || loop_backend::cancel(&key));
+    } else {
+        request_cancel(&key);
     }
 }
 
 #[tauri::command]
-pub fn loop_work_root() -> Result<String, String> {
-    crate::workspace_backend::refuse_in_ssh_mode().map_err(|e| e.message)?;
-    let root = crate::project::active_root().ok_or_else(|| "open a project first".to_string())?;
-    crate::fs_ops::checked_root(&root).map_err(|e| e.message)?;
-    Ok(work_root(&root).to_string_lossy().into_owned())
+pub async fn loop_work_root() -> Result<String, String> {
+    loop_backend::switch(
+        || {
+            let root = crate::project::active_root().ok_or_else(|| "open a project first".to_string())?;
+            crate::fs_ops::checked_root(&root).map_err(|e| e.message)?;
+            Ok(work_root(&root).to_string_lossy().into_owned())
+        },
+        |remote, connector| loop_backend::remote_short(remote, connector, "loop_work_root", json!({})),
+    )
+    .await
 }
 
-#[derive(Serialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentStatus {
     pub python: Option<String>,
@@ -390,9 +433,13 @@ pub(crate) fn revert_paths_for(run_id: Option<&str>, expected_root: Option<&str>
 
 #[tauri::command]
 pub async fn loop_revert_paths(paths: Vec<String>, created: Option<Vec<String>>, run_id: Option<String>, expected_root: Option<String>) -> Result<(), String> {
-    crate::workspace_backend::refuse_in_ssh_mode().map_err(|e| e.message)?;
-    tauri::async_runtime::spawn_blocking(move || revert_paths_for(run_id.as_deref(), expected_root.as_deref(), &paths, &created.unwrap_or_default()))
-        .await.map_err(|e| format!("revert task failed: {e}"))?
+    let args = json!({"paths": paths, "created": created, "runId": run_id, "expectedRoot": expected_root});
+    let (local_run, local_expected) = (run_id.clone(), expected_root.clone());
+    loop_backend::switch(
+        move || revert_paths_for(local_run.as_deref(), local_expected.as_deref(), &paths, &created.unwrap_or_default()),
+        move |remote, connector| loop_backend::remote_short(remote, connector, "loop_revert_paths", args),
+    )
+    .await
 }
 
 /// `loop_changed_paths` without Tauri: the legacy work root, or the run's worktree when `run_id` is given.
@@ -410,39 +457,54 @@ pub(crate) fn run_changes_for(run_id: Option<&str>, expected_root: Option<&str>,
     let Some(id) = run_id else { return changed_paths_for(run_id, expected_root); };
     let (project, _) = root_for(Some(id))?;
     check_expected_root(Some(id), &project, expected_root)?;
-    crate::loop_worktree::changed_since_base_in(&crate::loop_worktree::resolve(id)?)
+    crate::loop_worktree::changed_since_base_in(&crate::loop_worktree::resolve(id, None)?)
 }
 
 #[tauri::command]
 pub async fn loop_changed_paths(run_id: Option<String>, expected_root: Option<String>, since_base: Option<bool>) -> Result<Vec<String>, String> {
-    crate::workspace_backend::refuse_in_ssh_mode().map_err(|e| e.message)?;
-    tauri::async_runtime::spawn_blocking(move || run_changes_for(run_id.as_deref(), expected_root.as_deref(), since_base.unwrap_or(false)))
-        .await.map_err(|e| format!("changed paths task failed: {e}"))?
+    let args = json!({"runId": run_id, "expectedRoot": expected_root, "sinceBase": since_base});
+    let (local_run, local_expected) = (run_id.clone(), expected_root.clone());
+    loop_backend::switch(
+        move || run_changes_for(local_run.as_deref(), local_expected.as_deref(), since_base.unwrap_or(false)),
+        move |remote, connector| loop_backend::remote_short(remote, connector, "loop_changed_paths", args),
+    )
+    .await
 }
 
 #[tauri::command]
 pub async fn loop_environment_check() -> Result<EnvironmentStatus, String> {
-    crate::workspace_backend::refuse_in_ssh_mode().map_err(|e| e.message)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let root = crate::project::active_root().ok_or_else(|| "open a project first".to_string())?;
-        crate::fs_ops::checked_root(&root).map_err(|e| e.message)?;
-        Ok(EnvironmentStatus {
-            python: version_of("python3", &["--version"]),
-            node: version_of("node", &["--version"]),
-            git: version_of("git", &["--version"]),
-        })
-    }).await.map_err(|e| format!("environment task failed: {e}"))?
+    loop_backend::switch(
+        || {
+            let root = crate::project::active_root().ok_or_else(|| "open a project first".to_string())?;
+            crate::fs_ops::checked_root(&root).map_err(|e| e.message)?;
+            Ok(EnvironmentStatus {
+                python: version_of("python3", &["--version"]),
+                node: version_of("node", &["--version"]),
+                git: version_of("git", &["--version"]),
+            })
+        },
+        |remote, connector| loop_backend::remote_short(remote, connector, "loop_environment_check", json!({})),
+    )
+    .await
 }
 
 #[tauri::command]
 pub async fn loop_run_fault_verify(rel: String, approval_token: Option<String>, timeout_secs: Option<u64>) -> Result<StageRun, String> {
-    crate::workspace_backend::refuse_in_ssh_mode().map_err(|e| e.message)?;
     clear_cancel("");
-    tauri::async_runtime::spawn_blocking(move || {
-        let root = crate::project::active_root().ok_or_else(|| "open a project first".to_string())?;
-        crate::fs_ops::checked_root(&root).map_err(|e| e.message)?;
-        run_fault_verify_gated(&root, &rel, timeout_secs, crate::loop_approval::store(), approval_token.as_deref())
-    }).await.map_err(|e| format!("fault verify task failed: {e}"))?
+    let (remote_rel, remote_token) = (rel.clone(), approval_token.clone());
+    loop_backend::switch(
+        move || {
+            let root = crate::project::active_root().ok_or_else(|| "open a project first".to_string())?;
+            crate::fs_ops::checked_root(&root).map_err(|e| e.message)?;
+            run_fault_verify_gated(&root, &rel, timeout_secs, crate::loop_approval::store(), approval_token.as_deref())
+        },
+        move |remote, connector| {
+            let backend = loop_backend::backend_identity().map_err(loop_backend::approval_error)?;
+            let grant = loop_backend::Grant { store: crate::loop_approval::store(), token: remote_token.as_deref(), backend: backend.as_deref(), now: crate::confirm::now_ms() };
+            loop_backend::remote_fault(remote, connector, &grant, &remote_rel, None, timeout_secs)
+        },
+    )
+    .await
 }
 
 #[cfg(test)]
@@ -450,15 +512,17 @@ mod tests {
     use super::*;
     use std::process::Stdio;
 
+    /// In SSH mode these read the server's folder, never this computer's project. With no server folder open the
+    /// answer is the same `no_project` text the Explorer gives, before any connect is tried.
     #[test]
-    fn project_commands_refuse_in_ssh_mode_before_reading_the_local_project() {
+    fn project_commands_use_the_server_in_ssh_mode_not_this_computer() {
         let _mode = crate::core_host::process_mode_guard();
         crate::core_host::set_process_mode(2);
-        let work_root = loop_work_root();
+        let work_root = tauri::async_runtime::block_on(loop_work_root());
         let env_check = tauri::async_runtime::block_on(loop_environment_check());
         crate::core_host::set_process_mode(0);
-        assert!(work_root.unwrap_err().contains("SSH server mode"));
-        assert!(env_check.unwrap_err().contains("SSH server mode"));
+        assert_eq!(work_root.unwrap_err(), "no project is open");
+        assert_eq!(env_check.unwrap_err(), "no project is open");
     }
 
     /// A stage command for the host's stage shell: `printf` under `/bin/sh`, `echo` under `cmd.exe` (whose output
@@ -478,7 +542,7 @@ mod tests {
     }
 
     fn approve_stage(store: &ApprovalStore, root: &Path, stage_id: &str) -> String {
-        approve_stage_with(store, root, stage_id, Some("l1"), crate::confirm::now_ms(), |_, _| true)
+        approve_stage_with(store, root, stage_id, Some("l1"), None, crate::confirm::now_ms(), |_, _| true)
             .expect("the approval step itself failed").expect("the fake dialog accepted").token
     }
 
@@ -526,7 +590,7 @@ mod tests {
         let root = project("denied", "printf ran > marker.txt");
         let marker = root.join("marker.txt");
         let store = ApprovalStore::new();
-        let denial = approve_loop_with(&store, &root, "l1", crate::confirm::now_ms(), |_, _| false).unwrap();
+        let denial = approve_loop_with(&store, &root, "l1", None, crate::confirm::now_ms(), |_, _| false).unwrap();
         assert!(denial.is_none(), "Cancel mints no approval");
         let err = run_stage_gated(&root, "s1", Some("l1"), Some(10), &store, None).unwrap_err();
         assert!(err.contains("native host approval"), "{err}");

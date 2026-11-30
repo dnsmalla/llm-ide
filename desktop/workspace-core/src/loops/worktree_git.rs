@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::loops::sha256_hex;
 use crate::loops::worktree::{git, is_excluded_rel, text, RunInfo, EXCLUDES, FACTORY_DIR};
@@ -21,7 +21,7 @@ pub(crate) const DIFF_TEXT_MAX: usize = 2 * 1024 * 1024;
 
 pub(crate) const MAX_DIFF_FILES: usize = 1000;
 
-#[derive(Serialize, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct WorktreeDiff {
     /// The run's base commit versus the worktree (untracked files included, `.factory/` excluded), at most 2 MiB.
@@ -249,7 +249,7 @@ pub fn clear_factory_output_in(work: &Path, rel: &str) -> Result<(), String> {
     std::fs::remove_file(&target).map_err(|e| format!("cannot clear {rel}: {e}"))
 }
 
-#[derive(Serialize, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct WorktreeStatus {
     /// Uncommitted changes in the worktree (`.factory/` excluded): what Discard deletes without a commit.

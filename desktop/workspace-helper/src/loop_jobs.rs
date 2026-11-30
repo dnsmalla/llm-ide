@@ -1,0 +1,349 @@
+//! Loop jobs on the server helper: each running job gets its own thread, its output and its end go out as `loop_output`
+//! and `loop_done` events, and a registry lets a cancel reach a job while the worker is busy with other requests.
+//!
+//! The job itself is the core's `run_job`, so the approval check, the output cap and the process-group kill are the
+//! same code the desktop runs. This module owns the threads, the registry, the short-command accounting and the exit
+//! paths (input end, hang-up, failed stdout write).
+
+use std::collections::HashMap;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+use llmide_workspace_core::loops::exec::{OutputSink, ShellEnv};
+use llmide_workspace_core::loops::jobs::{job_key, run_job, JobReq};
+use llmide_workspace_core::wire::{event, BUSY_CODE, EVENT_LOOP_DONE, EVENT_LOOP_OUTPUT};
+use llmide_workspace_core::{err, FsError, R};
+use serde_json::{json, Value};
+
+use crate::protocol::Out;
+use crate::session::Clones;
+
+/// How long the helper waits for its jobs to end once input is closed, the terminal hangs up, or stdout fails. The
+/// core's stop is TERM, then 3 s, then KILL on the process group, so a stage that ignores TERM is gone inside this bound.
+pub const EXIT_WAIT: Duration = Duration::from_secs(4);
+
+const INTERNAL_MESSAGE: &str = "the Loop job stopped unexpectedly on the server";
+
+/// Set by the SIGHUP handler. A signal handler may only store into an atomic, so the watcher thread does the rest.
+static HANGUP: AtomicBool = AtomicBool::new(false);
+
+/// Why a job was not started.
+enum Refusal {
+    /// A job with the same key is still running.
+    Busy,
+    /// The helper is ending, so no new job may start: it would outlive the process.
+    Closing,
+}
+
+#[derive(Default)]
+pub struct Jobs {
+    /// The running jobs by key. `end` holds this lock while it sends the job's end event, so a start with the same key
+    /// cannot be answered before that event is out. Nothing that can run during a failed write may take this lock.
+    state: Mutex<State>,
+    /// What is still running, for the cancel-all and the bounded waits. Never held across a send, so the stdout-failure
+    /// path can cancel from inside a send without deadlocking.
+    active: Mutex<Active>,
+    /// Notified whenever `active` shrinks.
+    settled: Condvar,
+    /// Set before `active` is read for the cancel, so a start that checks it under `active` is refused.
+    closing: AtomicBool,
+    /// Serialises the short Loop commands that change a worktree or the index, so two never contend on git's locks.
+    mutations: Mutex<()>,
+}
+
+#[derive(Default)]
+struct State {
+    running: HashMap<String, Arc<AtomicBool>>,
+}
+
+#[derive(Default)]
+struct Active {
+    /// The cancel flag of each job whose command has not returned yet (its processes may still be alive).
+    stage_flags: Vec<Arc<AtomicBool>>,
+    /// Short Loop commands in flight. They cannot be cancelled, so a stop only waits for them.
+    commands: usize,
+}
+
+/// Counts one short Loop command as in flight until it is dropped, so a stop waits for its git child.
+pub struct CommandGuard {
+    jobs: Arc<Jobs>,
+}
+
+impl Drop for CommandGuard {
+    fn drop(&mut self) {
+        lock(&self.jobs.active).commands -= 1;
+        self.jobs.settled.notify_all();
+    }
+}
+
+impl Jobs {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Claims `key` for a new job and returns the job's cancel flag.
+    fn begin(&self, key: &str) -> Result<Arc<AtomicBool>, Refusal> {
+        let mut state = lock(&self.state);
+        if state.running.contains_key(key) {
+            return Err(Refusal::Busy);
+        }
+        let flag = Arc::new(AtomicBool::new(false));
+        {
+            let mut active = lock(&self.active);
+            // Checked under `active`, the lock the cancel-all takes after it sets `closing`: a job is either refused here
+            // or is in the list that the cancel-all reads.
+            if self.closing.load(Ordering::SeqCst) {
+                return Err(Refusal::Closing);
+            }
+            active.stage_flags.push(Arc::clone(&flag));
+        }
+        state.running.insert(key.to_string(), Arc::clone(&flag));
+        Ok(flag)
+    }
+
+    /// Called on the job thread once its command has returned, so its processes are gone, and before its end event.
+    fn stage_finished(&self, flag: &Arc<AtomicBool>) {
+        lock(&self.active).stage_flags.retain(|f| !Arc::ptr_eq(f, flag));
+        self.settled.notify_all();
+    }
+
+    /// Sends the job's end event and then frees the key. The registry lock is held across the send on purpose: a start
+    /// with this key is answered only after this job's end event is out, so a client never sees the old and the new job
+    /// interleave. A failed send can reach the stdout-failure path while this lock is held, which is why that path
+    /// takes only `active` and never this lock.
+    fn end(&self, key: &str, announce: impl FnOnce()) {
+        let mut state = lock(&self.state);
+        announce();
+        state.running.remove(key);
+    }
+
+    /// Sets the cancel flag of the job `key` if it is running. An unknown key does nothing.
+    pub fn cancel(&self, key: &str) {
+        if let Some(flag) = lock(&self.state).running.get(key) {
+            flag.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// Sets the cancel flag of every running stage. Takes only `active` and returns at once, so it is safe to call from
+    /// the stdout-failure path, which can run inside a job's end event.
+    fn cancel_all(&self) {
+        for flag in &lock(&self.active).stage_flags {
+            flag.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// Waits, at most `wait`, until no stage is running and, when `with_commands`, no short command is in flight. The
+    /// wait releases `active` while it sleeps.
+    fn wait_settled(&self, wait: Duration, with_commands: bool) {
+        let deadline = Instant::now() + wait;
+        let mut active = lock(&self.active);
+        loop {
+            let settled = active.stage_flags.is_empty() && (!with_commands || active.commands == 0);
+            if settled {
+                return;
+            }
+            let Some(left) = deadline.checked_duration_since(Instant::now()) else { return };
+            active = match self.settled.wait_timeout(active, left) {
+                Ok((guard, _)) => guard,
+                Err(poisoned) => poisoned.into_inner().0,
+            };
+        }
+    }
+
+    /// The end of input: cancels every stage, refuses new ones, and waits at most `wait` for the stages and the short
+    /// commands in flight. Not for the stdout-failure path (use `stop_for_exit` there).
+    pub fn stop_and_wait(&self, wait: Duration) {
+        self.closing.store(true, Ordering::SeqCst);
+        self.cancel_all();
+        self.wait_settled(wait, true);
+    }
+
+    /// The stdout-failure and hang-up exit: cancels every stage, refuses new ones, and waits at most `wait` for the
+    /// stages to end, so no process group outlives the helper. Short commands are not waited for here, because a
+    /// command whose own answer failed to send would otherwise wait on itself. Safe inside a send.
+    pub fn stop_for_exit(&self, wait: Duration) {
+        self.closing.store(true, Ordering::SeqCst);
+        self.cancel_all();
+        self.wait_settled(wait, false);
+    }
+
+    /// Counts a short Loop command as in flight until the returned guard is dropped.
+    pub fn command_started(self: &Arc<Self>) -> CommandGuard {
+        lock(&self.active).commands += 1;
+        CommandGuard { jobs: Arc::clone(self) }
+    }
+
+    /// Held by a short Loop command that changes a worktree or the index for as long as it runs.
+    pub fn mutation_guard(&self) -> MutexGuard<'_, ()> {
+        lock(&self.mutations)
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Whether a short Loop command changes a worktree or the index. Those run one at a time; the others run in parallel.
+pub fn is_mutating(cmd: &str) -> bool {
+    matches!(
+        cmd,
+        "loop_worktree_prepare"
+            | "loop_worktree_remove"
+            | "loop_worktree_remove_if_empty"
+            | "loop_worktree_checkpoint"
+            | "loop_worktree_restore"
+            | "loop_revert_paths"
+            | "loop_clear_factory_output"
+    )
+}
+
+/// Starts `req` on its own thread in the open folder `root` and returns `{key}` at once. The output and the end of the
+/// job arrive as events. Refused with `busy` while a job with the same key runs, and with `unavailable` once the helper
+/// is ending.
+pub fn start(jobs: &Arc<Jobs>, out: &Arc<Out>, root: &Path, req: JobReq) -> R<Value> {
+    let key = job_key(&req);
+    let cancel = match jobs.begin(&key) {
+        Ok(flag) => flag,
+        Err(Refusal::Busy) => return err(BUSY_CODE, "this Loop job is already running on the server"),
+        Err(Refusal::Closing) => return err("unavailable", "the server helper is stopping"),
+    };
+    let root = root.to_path_buf();
+    let thread_jobs = Arc::clone(jobs);
+    let thread_out = Arc::clone(out);
+    let thread_key = key.clone();
+    let thread_flag = Arc::clone(&cancel);
+    let spawned = std::thread::Builder::new().name("loop-job".into()).spawn(move || {
+        // The helper runs as the SSH user with no terminal, so the login shell's environment is the one the Loop expects.
+        let sink = output_sink(&thread_out, &thread_key);
+        let ran = catch_unwind(AssertUnwindSafe(|| run_job(&root, &req, &ShellEnv::LoginShell, Some(sink), &thread_flag)));
+        thread_jobs.stage_finished(&thread_flag);
+        let data = done_data(&thread_key, ran);
+        thread_jobs.end(&thread_key, || {
+            thread_out.send(&event(EVENT_LOOP_DONE, data));
+        });
+    });
+    if spawned.is_err() {
+        // The thread never ran, so nothing else frees the key or the stage; without this the job would stay busy for good.
+        jobs.stage_finished(&cancel);
+        jobs.end(&key, || {});
+        return err("internal", "the helper could not start the Loop job");
+    }
+    Ok(json!({ "key": key }))
+}
+
+/// The sink that turns the job's output into `loop_output` events, one per chunk, tagged with the job's key.
+fn output_sink(out: &Arc<Out>, key: &str) -> OutputSink {
+    let out = Arc::clone(out);
+    let key = key.to_string();
+    Arc::new(move |text: &str, is_stdout: bool| {
+        let stream = if is_stdout { "stdout" } else { "stderr" };
+        out.send(&event(EVENT_LOOP_OUTPUT, json!({ "key": key, "stream": stream, "text": text })));
+    })
+}
+
+/// The data of a `loop_done` event: the job's result, or its error with the code the UI shows.
+fn done_data(key: &str, ran: std::thread::Result<Result<Value, FsError>>) -> Value {
+    match ran {
+        Ok(Ok(ok)) => json!({ "key": key, "ok": ok }),
+        Ok(Err(e)) => json!({ "key": key, "error": { "code": e.code, "message": e.message } }),
+        // A panic's text could name a path or a value, so only the fixed message is sent.
+        Err(_) => json!({ "key": key, "error": { "code": "internal", "message": INTERNAL_MESSAGE } }),
+    }
+}
+
+extern "C" fn on_hangup(_signal: libc::c_int) {
+    HANGUP.store(true, Ordering::SeqCst);
+}
+
+/// Makes SIGHUP stop the jobs and end the helper, after the clone is stopped too, the same as the end of input. The jobs
+/// run in their own process groups, so without this they would keep running after the helper is gone. A watcher thread
+/// does the work, since a signal handler may only touch an atomic. The file watcher and the searches run in this process
+/// with no child processes, so exiting leaves nothing of theirs behind.
+pub fn exit_on_hangup(jobs: Arc<Jobs>, clones: Arc<Clones>) {
+    let handler: extern "C" fn(libc::c_int) = on_hangup;
+    // SAFETY: the handler only stores into an atomic, which is allowed inside a signal handler. The action is zeroed and
+    // then given its handler, an empty mask and SA_RESTART, so a read on stdin is restarted rather than failing with EINTR,
+    // which the reader would take for the end of input.
+    unsafe {
+        let mut action: libc::sigaction = std::mem::zeroed();
+        action.sa_sigaction = handler as libc::sighandler_t;
+        action.sa_flags = libc::SA_RESTART;
+        libc::sigemptyset(&mut action.sa_mask);
+        libc::sigaction(libc::SIGHUP, &action, std::ptr::null_mut());
+    }
+    std::thread::spawn(move || loop {
+        if HANGUP.load(Ordering::SeqCst) {
+            jobs.stop_and_wait(EXIT_WAIT);
+            clones.stop_for_exit();
+            std::process::exit(0);
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The end of input waits for a short command that is still running, so its git child is not cut mid-write.
+    #[test]
+    fn stop_waits_for_a_short_command_in_flight() {
+        let jobs = Arc::new(Jobs::new());
+        let guard = jobs.command_started();
+        let finisher = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            drop(guard);
+        });
+        let started = Instant::now();
+        jobs.stop_and_wait(Duration::from_secs(4));
+        assert!(started.elapsed() >= Duration::from_millis(250), "the stop did not wait for the command");
+        finisher.join().unwrap();
+    }
+
+    /// The bound holds: a command that never ends does not keep the stop waiting past `wait`.
+    #[test]
+    fn stop_gives_up_after_its_bound() {
+        let jobs = Arc::new(Jobs::new());
+        let _stuck = jobs.command_started();
+        let started = Instant::now();
+        jobs.stop_and_wait(Duration::from_millis(200));
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    /// The cancel-all takes only `active`, so it returns even while the registry lock is held, as during an end event
+    /// whose send failed.
+    #[test]
+    fn cancel_all_does_not_need_the_registry_lock() {
+        let jobs = Arc::new(Jobs::new());
+        let _held = lock(&jobs.state);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let other = Arc::clone(&jobs);
+        std::thread::spawn(move || {
+            other.cancel_all();
+            let _ = tx.send(());
+        });
+        assert!(rx.recv_timeout(Duration::from_secs(2)).is_ok(), "cancel_all waited for the registry lock");
+    }
+
+    /// The commands that change a worktree or the index are the serialised ones; the reads are not.
+    #[test]
+    fn only_the_writing_commands_are_serialised() {
+        for cmd in [
+            "loop_worktree_prepare",
+            "loop_worktree_remove",
+            "loop_worktree_remove_if_empty",
+            "loop_worktree_checkpoint",
+            "loop_worktree_restore",
+            "loop_revert_paths",
+            "loop_clear_factory_output",
+        ] {
+            assert!(is_mutating(cmd), "{cmd} must be serialised");
+        }
+        for cmd in ["loop_worktree_list", "loop_worktree_status", "loop_worktree_diff", "loop_work_root", "loop_spec"] {
+            assert!(!is_mutating(cmd), "{cmd} is a read and must stay parallel");
+        }
+    }
+}

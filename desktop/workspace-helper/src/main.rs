@@ -3,10 +3,13 @@
 //! It reads one JSON request per line on stdin and writes responses and events on stdout (see `protocol`). It has
 //! no network listener and runs as the SSH user. Requests run one at a time in order, except that a search cancel
 //! and a clone cancel are answered at once. A clone runs on its own thread, so the other requests are answered while
-//! it runs. The process ends when stdin closes, after the watcher, any search and any clone have stopped.
+//! it runs. A Loop job runs on its own thread, and so does a short Loop command, which is answered by its id. The
+//! process ends when stdin closes or the terminal hangs up: the Loop jobs are stopped first, then the watcher, any
+//! search and any clone, so no child process outlives the helper.
 
 mod clone_credential;
 mod dispatch;
+mod loop_jobs;
 mod project_setup;
 mod protocol;
 mod session;
@@ -16,6 +19,7 @@ use std::sync::{mpsc, Arc};
 use std::thread;
 
 use llmide_workspace_core::search::Searches;
+use loop_jobs::Jobs;
 use session::Clones;
 
 use protocol::{err_response, parse_request, read_bounded_line, Line, Out, Request, MAX_LINE_BYTES};
@@ -35,36 +39,53 @@ enum Job {
 
 fn main() {
     let clones = Arc::new(Clones::new());
+    let jobs = Arc::new(Jobs::new());
     // A failed write ends the process, so the clone is stopped first: git runs in its own process group and would
     // otherwise outlive the helper.
     let stop_clone = Arc::clone(&clones);
-    let out = Arc::new(Out::stdout(Box::new(move || stop_clone.stop_for_exit())));
+    // A failed write also ends the process, so the Loop jobs are stopped first: their process groups would otherwise
+    // outlive the helper. Each stop waits within its own bound.
+    let stop_jobs = Arc::clone(&jobs);
+    let out = Arc::new(Out::stdout(Box::new(move || {
+        stop_jobs.stop_for_exit(loop_jobs::EXIT_WAIT);
+        stop_clone.stop_for_exit();
+    })));
     let searches = Arc::new(Searches::new());
     let (tx, rx) = mpsc::sync_channel::<Job>(QUEUE_CAPACITY);
     let worker = {
         let out = Arc::clone(&out);
         let searches = Arc::clone(&searches);
         let clones = Arc::clone(&clones);
+        let jobs = Arc::clone(&jobs);
         thread::spawn(move || {
-            let mut session = session::Session::new(Arc::clone(&out), searches, clones);
+            let mut session = session::Session::new(Arc::clone(&out), searches, clones, jobs);
             for job in rx {
-                let reply = match job {
-                    Job::Run(req) => dispatch::handle_request(&mut session, &req),
-                    Job::Refused(reply) => reply,
-                };
-                out.send(&reply);
+                match job {
+                    // Spawns the command's thread and returns at once, so the queue keeps moving.
+                    Job::Run(req) if dispatch::runs_in_background(&req) => dispatch::run_in_background(&session, req),
+                    Job::Run(req) => {
+                        let reply = dispatch::handle_request(&mut session, &req);
+                        out.send(&reply);
+                    }
+                    Job::Refused(reply) => {
+                        out.send(&reply);
+                    }
+                }
             }
             session.shutdown();
         })
     };
-    read_requests(BufReader::new(io::stdin().lock()), &out, &searches, &clones, &tx);
+    loop_jobs::exit_on_hangup(Arc::clone(&jobs), Arc::clone(&clones));
+    read_requests(BufReader::new(io::stdin().lock()), &out, &searches, &clones, &jobs, &tx);
+    // The jobs are stopped before the queue drains, so a start still queued behind them is refused, not run.
+    jobs.stop_and_wait(loop_jobs::EXIT_WAIT);
     drop(tx);
     let _ = worker.join();
     std::process::exit(0);
 }
 
 /// Reads lines until end of input. A line that is too long is refused and reading goes on.
-fn read_requests<R: BufRead>(mut reader: R, out: &Out, searches: &Searches, clones: &Clones, tx: &mpsc::SyncSender<Job>) {
+fn read_requests<R: BufRead>(mut reader: R, out: &Out, searches: &Searches, clones: &Clones, jobs: &Jobs, tx: &mpsc::SyncSender<Job>) {
     loop {
         match read_bounded_line(&mut reader, MAX_LINE_BYTES) {
             Ok(Line::Eof) | Err(_) => return,
@@ -73,18 +94,18 @@ fn read_requests<R: BufRead>(mut reader: R, out: &Out, searches: &Searches, clon
                 let _ = tx.send(Job::Refused(reply));
             }
             Ok(Line::Text(bytes) | Line::Unterminated(bytes)) if bytes.iter().all(u8::is_ascii_whitespace) => {}
-            Ok(Line::Text(bytes) | Line::Unterminated(bytes)) => route(out, searches, clones, tx, &bytes),
+            Ok(Line::Text(bytes) | Line::Unterminated(bytes)) => route(out, searches, clones, jobs, tx, &bytes),
         }
     }
 }
 
-fn route(out: &Out, searches: &Searches, clones: &Clones, tx: &mpsc::SyncSender<Job>, bytes: &[u8]) {
+fn route(out: &Out, searches: &Searches, clones: &Clones, jobs: &Jobs, tx: &mpsc::SyncSender<Job>, bytes: &[u8]) {
     match parse_request(bytes) {
         Err(reply) => {
             let _ = tx.send(Job::Refused(reply));
         }
         Ok(req) if dispatch::is_immediate(&req) => {
-            out.send(&dispatch::cancel_now(searches, clones, &req));
+            out.send(&dispatch::cancel_now(searches, clones, jobs, &req));
         }
         Ok(req) => {
             // The worker only stops after this loop ends, so the send cannot fail while input is still open.
@@ -104,8 +125,9 @@ mod tests {
         let out = Arc::new(Out::new(Box::new(io::sink()), false));
         let searches = Arc::new(Searches::new());
         let clones = Clones::new();
+        let jobs = Jobs::new();
         let reader_tx = tx.clone();
-        let reader = thread::spawn(move || read_requests(io::Cursor::new(input.into_bytes()), &out, &searches, &clones, &reader_tx));
+        let reader = thread::spawn(move || read_requests(io::Cursor::new(input.into_bytes()), &out, &searches, &clones, &jobs, &reader_tx));
         thread::sleep(std::time::Duration::from_millis(300));
         assert!(!reader.is_finished(), "the reader must wait while the queue is full");
         let ids: Vec<u64> = (0..5)

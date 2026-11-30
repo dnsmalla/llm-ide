@@ -4,7 +4,8 @@
 //
 // Ruling 6 defines SHARED: the command works in SSH mode today through a server route.
 // A body counts as routed when it calls `dispatch(`, `on_remote(`, `project_call_with(`,
-// `workspace_backend::remote(`, or branches on `is_ssh_mode()` into a `*_remote` / `remote_*`
+// `workspace_backend::remote(`, `loop_backend::switch(` / `loop_backend::cancel(` (the Loop wrappers),
+// or branches on `is_ssh_mode()` into a `*_remote` / `remote_*`
 // function. The test `shared_commands_route_to_server` enforces this; its explicit exception
 // list covers the few SHARED commands whose route runs through a helper or an id-keyed table.
 //
@@ -82,6 +83,28 @@ pub const SHARED: &[&str] = &[
     "remote_ssh_workspace_open",
     "remote_ssh_workspace_close",
     "remote_ssh_project_create",
+    "loop_run_stage",
+    "loop_env_prepare",
+    "loop_work_root",
+    "loop_run_fault_verify",
+    "loop_environment_check",
+    "loop_cancel",
+    "loop_changed_paths",
+    "loop_revert_paths",
+    "loop_worktree_prepare",
+    "loop_worktree_diff",
+    "loop_worktree_remove",
+    "loop_worktree_remove_if_empty",
+    "loop_worktree_state_sync",
+    "loop_worktree_list",
+    "loop_worktree_status",
+    "loop_worktree_checkpoint",
+    "loop_worktree_restore",
+    "loop_repo_branch",
+    "loop_clear_factory_output",
+    "loop_approve_loop",
+    "loop_approve_stage",
+    "loop_approval_status",
 ];
 
 pub const MAC_ONLY: &[(&str, &str)] = &[
@@ -92,9 +115,6 @@ pub const MAC_ONLY: &[(&str, &str)] = &[
     ("backend_pick_node", "the native dialog is shown on this Mac"),
     ("backend_pick_dir", "the native dialog is shown on this Mac"),
     ("backend_detect", "finds the node binary and core checkout the app uses on this Mac"),
-    ("loop_approve_loop", "the approval store and native dialog live on this Mac"),
-    ("loop_approve_stage", "the approval store and native dialog live on this Mac"),
-    ("loop_approval_status", "the approval store and native dialog live on this Mac"),
     ("loop_revoke_approvals", "the approval store and native dialog live on this Mac"),
     ("git_credential_save", "the secret is kept in this Mac's keychain"),
     ("git_credential_erase", "the secret is kept in this Mac's keychain"),
@@ -190,25 +210,6 @@ pub const MAC_ONLY: &[(&str, &str)] = &[
 pub const SSH_NOT_YET: &[&str] = &[
     "graph_generate",
     "graph_cancel",
-    "loop_run_stage",
-    "loop_env_prepare",
-    "loop_work_root",
-    "loop_run_fault_verify",
-    "loop_environment_check",
-    "loop_cancel",
-    "loop_changed_paths",
-    "loop_revert_paths",
-    "loop_worktree_prepare",
-    "loop_worktree_diff",
-    "loop_worktree_remove",
-    "loop_worktree_remove_if_empty",
-    "loop_worktree_state_sync",
-    "loop_worktree_list",
-    "loop_worktree_status",
-    "loop_worktree_checkpoint",
-    "loop_worktree_restore",
-    "loop_repo_branch",
-    "loop_clear_factory_output",
     "storage_report",
     "storage_clear",
     "project_open",
