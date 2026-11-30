@@ -74,6 +74,7 @@ fn commands_run_routes_loop_commands_to_the_table() {
 fn loop_spec_stage_reply_names_the_loop_and_stage() {
     let root = crate::loops::worktree_test_support::project_repo("table-spec");
     std::fs::create_dir_all(root.join("system")).unwrap();
+    std::fs::write(root.join("lock.txt"), "v1\n").unwrap();
     let loop_json = json!({
         "loops": [{ "id": "l1", "name": "Build loop", "config": { "stages": [
             { "id": "s1", "name": "Test", "kind": "shellCommand", "enabled": true, "command": "make test" }
@@ -86,5 +87,35 @@ fn loop_spec_stage_reply_names_the_loop_and_stage() {
     assert_eq!(reply["loopId"], json!("l1"));
     assert_eq!(reply["loopName"], json!("Build loop"));
     assert_eq!(reply["stageName"], json!("Test"));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// `loop_spec` kind `loop` is the approval's item list: the enabled shell stages, the environment setup under its
+/// reserved id, and no faults when the loop has no Regression stage.
+#[test]
+fn loop_spec_loop_kind_lists_the_approval_items() {
+    let root = crate::loops::worktree_test_support::project_repo("table-items");
+    std::fs::create_dir_all(root.join("system")).unwrap();
+    let loop_json = json!({
+        "loops": [{ "id": "l1", "name": "Build loop", "config": {
+            "stages": [
+                { "id": "s1", "name": "Test", "kind": "shellCommand", "enabled": true, "command": "make test" },
+                { "id": "s2", "name": "Off", "kind": "shellCommand", "enabled": false, "command": "make off" }
+            ],
+            "envCache": { "keyFiles": ["lock.txt"], "setup": "npm ci", "paths": ["node_modules"] }
+        } }]
+    });
+    std::fs::write(root.join("system").join("loop.json"), loop_json.to_string()).unwrap();
+    let items = run_cmd(&root, "loop_spec", &json!({"kind": "loop", "loopId": "l1"}));
+    assert_eq!(items["loopName"], json!("Build loop"));
+    let stages = items["stages"].as_array().unwrap();
+    assert_eq!(stages.len(), 2, "the disabled stage is not approved");
+    assert_eq!(stages[0]["stage_id"], json!("s1"));
+    assert_eq!(stages[0]["command"], json!("make test"));
+    assert_eq!(stages[1]["stage_id"], json!(crate::loops::env_cache::ENV_CACHE_STAGE_ID));
+    assert_eq!(stages[1]["command"], json!("npm ci"));
+    assert_eq!(items["faults"], json!([]));
+    let parsed: LoopItems = serde_json::from_value(items).unwrap();
+    assert_eq!(parsed.stages.len(), 2);
     let _ = std::fs::remove_dir_all(&root);
 }

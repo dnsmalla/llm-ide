@@ -57,9 +57,11 @@ pub struct JobReq {
     /// The run whose worktree the job runs in. `None` is the legacy work root of the project.
     #[serde(default)]
     pub run_id: Option<String>,
-    /// Lower-case SHA-256 of the command text the caller approved.
+    /// Lower-case SHA-256 of the command text the caller approved. Required for `Stage` and `Fault`. `Env` may omit it:
+    /// the setup command is checked only on a cache miss, so a host that holds no grant sends none, and a hit still
+    /// runs; a miss without the hash is refused with `approval_stale`.
     #[serde(default)]
-    pub expected_hash: String,
+    pub expected_hash: Option<String>,
     #[serde(default)]
     pub timeout_secs: Option<u64>,
 }
@@ -101,8 +103,8 @@ fn fail<T>(message: &str) -> Result<T, FsError> {
 }
 
 /// Refuses a command whose text is no longer the approved one.
-fn check_hash(command: &str, expected_hash: &str) -> Result<(), FsError> {
-    if command_hash(command) == expected_hash {
+fn check_hash(command: &str, expected_hash: Option<&str>) -> Result<(), FsError> {
+    if expected_hash.is_some_and(|expected| command_hash(command) == expected) {
         return Ok(());
     }
     Err(FsError { code: APPROVAL_STALE, message: APPROVAL_STALE_MESSAGE.to_string() })
@@ -156,7 +158,7 @@ fn run_stage_job(root: &Path, req: &JobReq, env: &ShellEnv, sink: Option<OutputS
     if spec.command.is_empty() {
         return fail("this stage has no command");
     }
-    check_hash(&spec.command, &req.expected_hash)?;
+    check_hash(&spec.command, req.expected_hash.as_deref())?;
     let work = job_work(root, req.run_id.as_deref())?;
     let run = run_shell(&work, &spec.command, env, req.timeout_secs, sink, cancel).map_err(loop_failed)?;
     to_value(&run)
@@ -167,7 +169,7 @@ fn run_fault_job(root: &Path, req: &JobReq, env: &ShellEnv, sink: Option<OutputS
         return fail("a fault verify needs the path of its fault report");
     }
     let command = fault_verify_command_in(root, &req.rel).map_err(loop_failed)?;
-    check_hash(&command, &req.expected_hash)?;
+    check_hash(&command, req.expected_hash.as_deref())?;
     let work = job_work(root, req.run_id.as_deref())?;
     let run = run_shell(&work, &command, env, req.timeout_secs, sink, cancel).map_err(loop_failed)?;
     to_value(&run)
@@ -182,7 +184,7 @@ fn run_env_job(root: &Path, req: &JobReq, env: &ShellEnv, sink: Option<OutputSin
     // stale case apart from a failed restore.
     let stale = Cell::new(false);
     let authorize = |spec: &EnvCacheSpec, _project: &Path, _work: &Path| -> Result<(), String> {
-        if command_hash(&spec.setup) == req.expected_hash {
+        if req.expected_hash.as_deref().is_some_and(|expected| command_hash(&spec.setup) == expected) {
             return Ok(());
         }
         stale.set(true);
