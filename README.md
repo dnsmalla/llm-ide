@@ -54,7 +54,9 @@ For the Chrome extension, also run `cd extension && npm run build && npm run ser
 **Build a macOS DMG:** builds on your own Mac; no CI involved.
 
 ```bash
-node desktop/scripts/stage-hub-core.mjs                                   # fresh SSH bundle
+# 1. Fresh SSH bundle
+node desktop/scripts/stage-hub-core.mjs
+# 2. Build the app and the .dmg
 LLMIDE_OMIT_SOURCE_ROOT=1 LLMIDE_ADHOC_SIGN=1 scripts/build-desktop-mac.sh --dmg
 ```
 

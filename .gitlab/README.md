@@ -108,9 +108,12 @@ If the maintainer shared a SHA-256 value, compare it with `shasum -a 256 <file>.
 Build it on your own Mac; no CI is involved.
 
 ```bash
-node desktop/scripts/stage-hub-core.mjs                                   # fresh SSH bundle
+# 1. Fresh SSH bundle
+node desktop/scripts/stage-hub-core.mjs
+# 2. Build the app and the .dmg
 LLMIDE_OMIT_SOURCE_ROOT=1 LLMIDE_ADHOC_SIGN=1 scripts/build-desktop-mac.sh --dmg
-shasum -a 256 desktop/src-tauri/target/release/bundle/macos/LLM-IDE-*.dmg  # share with the file
+# 3. Hash it; share this value alongside the file
+shasum -a 256 desktop/src-tauri/target/release/bundle/macos/LLM-IDE-*.dmg
 ```
 
 - `LLMIDE_OMIT_SOURCE_ROOT=1` keeps your checkout path out of the app you hand out.
