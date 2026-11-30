@@ -118,6 +118,30 @@ test("createStageDeps runs a shellCommand stage through loop_run_stage with runI
   assert.equal(deps.haltIsError(), false);
 });
 
+test("a shell stage that loses the server link ends the run interrupted (marker kept), not failed", async () => {
+  const lost = Object.assign(new Error("the connection to the server was lost"), { code: "lost_connection" });
+  const { host } = fakeHost({ loop_run_stage: () => { throw lost; } });
+  let linkLost = false;
+  let cancelled = false;
+  const { ctx, log } = ctxOf({ host, markLinkLost: () => { linkLost = true; }, markCancelled: () => { cancelled = true; }, isCancelled: () => cancelled });
+  const s = stage();
+  const result = await createStageDeps(ctx, loopOf([s])).runStage(s, []);
+  assert.equal(result.ok, false);
+  assert.equal(linkLost, true, "the run learns the link was lost");
+  assert.equal(cancelled, true, "the runner stops at its next boundary");
+  assert.ok(log.includes("Interrupted: the connection to the server was lost; its branch is kept."), "the run log says why");
+});
+
+test("a shell stage that fails with any other host error still throws", async () => {
+  const { host } = fakeHost({ loop_run_stage: () => { throw Object.assign(new Error("disk full"), { code: "io" }); } });
+  const { ctx } = ctxOf({ host });
+  const s = stage();
+  // Any other host error is a failed stage (as before), never an interruption.
+  const result = await createStageDeps(ctx, loopOf([s])).runStage(s, []);
+  assert.equal(result.ok, false);
+  assert.equal(ctx.isCancelled(), false);
+});
+
 test("a run without a run id sends no runId and a cancelled shell stage marks the run cancelled", async () => {
   const { host, calls } = fakeHost({ loop_run_stage: { exitCode: null, stdout: "", stderr: "", timedOut: false, cancelled: true } });
   const { ctx } = ctxOf({ host, runId: null, runRoot: "/p" });

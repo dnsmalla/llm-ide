@@ -3,6 +3,7 @@
 // line goes through the StageExecContext. Host commands the host scopes by run carry the run id, so a run keeps
 // working in its own worktree after the user opens another project.
 import { runCommandLines } from "./run-command.ts";
+import { LINK_LOST_SUMMARY } from "./pending-records.ts";
 import type { FsApi } from "../../explorer/fs";
 import type { CoreClient } from "../../shell/core";
 import { agentRunSucceeded } from "../../autotasks/native/model.ts";
@@ -65,6 +66,8 @@ export interface StageExecContext {
   isCancelled(): boolean;
   /** The host reported a shell stage as cancelled. */
   markCancelled(): void;
+  /** A host call lost the server link (SSH mode): the run ends as interrupted, not failed. Optional for callers that never reach the server. */
+  markLinkLost?(): void;
   /** "One item I name": the user's task for this run, added to every agent prompt. */
   runCommand?: string;
 }
@@ -169,9 +172,31 @@ async function outsideInputPath(ctx: StageExecContext, inputPath: string, paths:
   return candidates.map((path) => ({ path, importOnly: importOnly.includes(path) }));
 }
 
+/** The host's code when the SSH channel to the server is gone (desktop/workspace-core). */
+export function isLostConnection(e: unknown): boolean {
+  return typeof e === "object" && e !== null && (e as { code?: unknown }).code === "lost_connection";
+}
+
+/**
+ * Ends the run as interrupted after a lost server link. The marker is kept by the caller (see run-manager), so the
+ * run offers Resume once the app reconnects to the same server folder, exactly as after an app quit.
+ */
+export function stopForLostLink(ctx: StageExecContext): StageRunResult {
+  ctx.markLinkLost?.();
+  ctx.markCancelled();
+  ctx.log(LINK_LOST_SUMMARY);
+  return { ok: false, output: "Stage stopped: the connection to the server was lost." };
+}
+
 async function runShell(ctx: StageExecContext, s: LoopStage, target: LoopDefinition): Promise<StageRunResult> {
   const approvalToken = await ctx.approvalToken(s);
-  const r = await ctx.host<ShellRun>("loop_run_stage", { stageId: s.id, loopId: target.id, approvalToken, timeoutSecs: s.timeoutSeconds, ...stageHostArgs(ctx.runId) });
+  let r: ShellRun;
+  try {
+    r = await ctx.host<ShellRun>("loop_run_stage", { stageId: s.id, loopId: target.id, approvalToken, timeoutSecs: s.timeoutSeconds, ...stageHostArgs(ctx.runId) });
+  } catch (e) {
+    if (!isLostConnection(e)) throw e;
+    return stopForLostLink(ctx);
+  }
   if (r.cancelled) ctx.markCancelled();
   return { ok: !r.timedOut && !r.cancelled && r.exitCode === 0, output: r.cancelled ? "Stage cancelled." : [r.stdout, r.stderr, ...(r.timedOut ? [`Timed out after ${s.timeoutSeconds ?? "?"} s.`] : [])].filter(Boolean).join("\n") };
 }
@@ -182,7 +207,13 @@ async function runRegressionStage(ctx: StageExecContext, s: LoopStage, prefix: s
   // The checks live in the project's self-improvement folder (beside lessons.json), never in a code/<repo> tree.
   const r = await runRegression(ctx.fs, faultsRoot, {
     async verify(f) {
-      const v = await ctx.host<ShellRun>("loop_run_fault_verify", { rel: f.rel, approvalToken, timeoutSecs: s.timeoutSeconds });
+      let v: ShellRun;
+      try {
+        v = await ctx.host<ShellRun>("loop_run_fault_verify", { rel: f.rel, approvalToken, timeoutSecs: s.timeoutSeconds });
+      } catch (e) {
+        if (!isLostConnection(e)) throw e;
+        return stopForLostLink(ctx);
+      }
       return { ok: !v.timedOut && v.exitCode === 0, output: [v.stdout, v.stderr].filter(Boolean).join("\n") };
     },
     async ask(prompt) {

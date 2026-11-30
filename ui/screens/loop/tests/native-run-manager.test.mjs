@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import * as rm from "../native/run-manager.ts";
 import { FACTORY_BUILT_IN_STAGES, FACTORY_TEMPLATE, configFor } from "../native/factory.ts";
 import { runNativeLoop } from "../native/runner.ts";
+import { LINK_LOST_SUMMARY } from "../native/pending-records.ts";
 
 function deferred() { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; }
 const tick = () => new Promise((r) => setImmediate(r));
@@ -787,6 +788,28 @@ test("shipHeldRun without an autoShip dep, or without the worktree, returns a li
 });
 
 const markerFs =(marks) => () => ({ write: async (path) => { marks.push(["write", path]); }, remove: async (path) => { marks.push(["remove", path]); } });
+
+test("a run that loses the server link mid-stage ends Interrupted: an aborted record, and its marker is kept so Resume is offered", async () => {
+  const marks = [];
+  // The stage executor reports the lost link through the context the run manager built (see stage-exec's stopForLostLink).
+  setup({
+    fsFor: markerFs(marks),
+    runLoop: () => {
+      const ctx = world.ctxs.at(-1);
+      ctx.markLinkLost();
+      ctx.markCancelled();
+      return Promise.resolve({ ...PASSED, passed: false, cancelled: true, statusSummary: "Loop cancelled." });
+    },
+  });
+  const a = rm.startRun("/p", item(1), "full");
+  await settle();
+  const marker = "system/loop-worktrees/" + a + "/.factory/RUN.json";
+  assert.equal(world.records.length, 1, "the run still gets a record");
+  assert.equal(world.records[0].entry.statusCode, "aborted");
+  assert.equal(world.records[0].entry.statusSummary, LINK_LOST_SUMMARY);
+  assert.ok(marks.some(([k, p]) => k === "write" && p === marker), "the marker was written at the start");
+  assert.ok(!marks.some(([k, p]) => k === "remove" && p === marker), "the marker stays for Resume");
+});
 
 test("a run that throws after the marker write removes the marker and reports the error", async () => {
   const marks = [];

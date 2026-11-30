@@ -10,7 +10,7 @@ import { TEMPLATE_FILE, applyTemplate, droppedMessage, formatFactoryTemplate, pa
 import { appendRunRecord, iterationRecordsWithScores, type LoopRunIndexEntry } from "./history.ts";
 import { clampIterations, type LoopDefinition, type LoopEngineConfig, type LoopStage } from "./model.ts";
 import { copyReadiness } from "./readiness-copy.ts";
-import { readPending, takeInterrupted, writePending, type PendingRecord } from "./pending-records.ts";
+import { LINK_LOST_SUMMARY, readPending, takeInterrupted, writePending, type PendingRecord } from "./pending-records.ts";
 import { LOOPBACK_STOPPED_CODE, loopbackRecord } from "./loopback.ts";
 import { runNativeLoop, runStatusCode, stepReviewNote, type LoopRunOutcome, type ProgressEvent as RunProgressEvent } from "./runner.ts";
 import { autoShipKind, holdsForHuman, type AutoShipKind } from "./ship-model.ts";
@@ -19,7 +19,7 @@ import { createModelTracker } from "./step-model.ts";
 import { runLoopRequest, type LoopManualShip, type LoopRunFinished, type LoopRunHost, type LoopRunRequest } from "./run-manager-loop.ts";
 import { withBaselineFor } from "./loop-drivers.ts";
 import { inSshMode } from "../../shell/host.ts";
-import { createStageDeps, type CoreFetch, type HostInvoke, type StageExecContext } from "./stage-exec.ts";
+import { createStageDeps, isLostConnection, type CoreFetch, type HostInvoke, type StageExecContext } from "./stage-exec.ts";
 import { loadLoops, saveLoops } from "./store.ts";
 import { initialProjectStore } from "./templates.ts";
 import { newRunId, repoPrefixFor } from "./worktree-run.ts";
@@ -118,7 +118,7 @@ export interface RunManagerDeps {
 
 /** The host's RunInfo (Phase A Task 4), camelCase on the wire. */
 interface WorktreeInfo { runId: string; project: string; repo: string; worktree: string; branch: string; baseCommit: string }
-interface ManagedRun { /** Non-Factory loop runs: the worktree id host calls carry (null = no worktree), undefined until the worktree is prepared. */ loopRunId?: string | null; live: LiveRun; item: RunItem; reuse: boolean; cancelled: boolean; abort: AbortController; /** Where the run marker was written; execute clears it when the run throws before a record exists. */ markerPath?: string; /** Set while the run holds for its project; cancelRun calls it. */ wake?: () => void; /** Mirrors the log to system/loop-runs/logs/<runId>.log once the worktree exists; execute flushes it before the run is dropped. */ logWriter?: RunLogWriter; /** A loop run's Pause: it holds at the next step boundary until resumed. */ userPaused?: boolean; /** Set when the manager is torn down, so a hold that ignores Cancel still ends. */ dropped?: boolean; /** Set when the run's project was closed while a step ran (its file calls then fail for that reason). */ leftProject?: boolean }
+interface ManagedRun { /** Non-Factory loop runs: the worktree id host calls carry (null = no worktree), undefined until the worktree is prepared. */ loopRunId?: string | null; live: LiveRun; item: RunItem; reuse: boolean; cancelled: boolean; abort: AbortController; /** Where the run marker was written; execute clears it when the run throws before a record exists. */ markerPath?: string; /** Set while the run holds for its project; cancelRun calls it. */ wake?: () => void; /** Mirrors the log to system/loop-runs/logs/<runId>.log once the worktree exists; execute flushes it before the run is dropped. */ logWriter?: RunLogWriter; /** A loop run's Pause: it holds at the next step boundary until resumed. */ userPaused?: boolean; /** Set when the manager is torn down, so a hold that ignores Cancel still ends. */ dropped?: boolean; /** Set when the run's project was closed while a step ran (its file calls then fail for that reason). */ leftProject?: boolean; /** Set when a host call lost the server link: the run ends Interrupted and keeps its marker (Resume). */ linkLost?: boolean }
 interface Finished { loop: LoopDefinition; info: WorktreeInfo; config: LoopEngineConfig; outcome: LoopRunOutcome }
 
 export const CONCURRENCY_KEY = "llmide.factory.concurrency";
@@ -575,6 +575,11 @@ function interruptedIfProjectLeft(run: ManagedRun, o: LoopRunOutcome): LoopRunOu
   return run.leftProject && !o.passed && !o.cancelled ? { ...o, cancelled: true, statusSummary: PROJECT_CLOSED_SUMMARY } : o;
 }
 
+/** A run that lost the server link is interrupted like a quit: an aborted record, not a failed stage or a Stop. */
+function interruptedIfLinkLost(run: ManagedRun, o: LoopRunOutcome): LoopRunOutcome {
+  return run.linkLost === true && !o.passed ? { ...o, cancelled: true, errored: false, blocked: false, statusSummary: LINK_LOST_SUMMARY } : o;
+}
+
 async function executeFactoryRun(d: RunManagerDeps, run: ManagedRun, fs: FsApi, started: Date): Promise<void> {
   let finished: Finished | null = null;
   try {
@@ -678,6 +683,8 @@ async function executeLoopRun(d: RunManagerDeps, run: ManagedRun, fs: FsApi, req
       isCancelled: () => run.cancelled,
       projectLeft: () => run.leftProject === true,
       markCancelled: () => { run.cancelled = true; },
+      markLinkLost: () => { run.linkLost = true; },
+      linkLost: () => run.linkLost === true,
       signal: run.abort.signal,
       holdWhilePaused: holdForProject(d, run),
       holdForProject: async () => { await holdAt(d, run, true); },
@@ -740,7 +747,9 @@ async function runInWorktree(d: RunManagerDeps, run: ManagedRun, fs: FsApi): Pro
   // NOTE: loop_env_prepare clears the host's cancel flag on entry (so a Stop from an earlier attempt can't cancel a
   // Resume), which would also swallow a Stop pressed while the worktree was being cut; check it here first.
   if (run.cancelled) { log("Run cancelled before it started."); await dropFresh(); return null; }
-  const envProblem = await prepareEnvironment(d, run.live.runId, loop, token, log);
+  const envProblem = await prepareEnvironment(d, run.live.runId, loop, token, log, () => { run.linkLost = true; });
+  // A lost link here keeps the worktree (its branch is kept) and records no run: no marker exists yet to offer Resume from.
+  if (run.linkLost === true && envProblem) { log(envProblem); return null; }
   if (envProblem) { fail(run, `${envProblem} The run did not start.`); await dropFresh(); return null; }
   if (run.cancelled) { log("Run cancelled before it started."); await dropFresh(); return null; }
   // The project root often holds the clone under code/<name>, so detect the test command in the run worktree, not only at the project root.
@@ -765,7 +774,7 @@ async function runInWorktree(d: RunManagerDeps, run: ManagedRun, fs: FsApi): Pro
   const ctx: StageExecContext = {
     serverFiles: inSshMode(), projectRoot: run.live.projectRoot, runId: run.live.runId, runRoot: info.worktree, fs, host: d.host, core: d.core, log,
     approvalToken: async () => token, signal: run.abort.signal,
-    isCancelled: () => run.cancelled, markCancelled: () => { run.cancelled = true; },
+    isCancelled: () => run.cancelled, markCancelled: () => { run.cancelled = true; }, markLinkLost: () => { run.linkLost = true; },
   };
   log(`▶ ${loop.name} (${run.live.mode})`);
   const progress = newProgress(config, run.live.startedAt);
@@ -786,7 +795,7 @@ async function runInWorktree(d: RunManagerDeps, run: ManagedRun, fs: FsApi): Pro
     applyProgress(progress, e);
     emit();
   };
-  const outcome = interruptedIfProjectLeft(run, await d.runLoop(config, { ...withBaselineFor(d.createStageDeps(ctx, loop), run.reuse), log, isCancelled: () => run.cancelled, holdWhilePaused: holdForProject(d, run), onProgress }).finally(() => markerWrites));
+  const outcome = interruptedIfLinkLost(run, interruptedIfProjectLeft(run, await d.runLoop(config, { ...withBaselineFor(d.createStageDeps(ctx, loop), run.reuse), log, isCancelled: () => run.cancelled, holdWhilePaused: holdForProject(d, run), onProgress }).finally(() => markerWrites)));
   log(outcome.cancelled ? "Loop cancelled." : outcome.passed ? "Loop passed." : `Loop failed: ${outcome.statusSummary}`);
   // Human review mode: a finished run that would auto-ship waits for a person instead. runStatusCode reads the flag.
   const held = holdsForHuman(config, { mode: run.live.mode, statusCode: runStatusCode(outcome), needsDecision: needsDecisionSummary(outcome) !== null, failedRole: outcome.failedStage ? factoryRole(outcome.failedStage) : null });
@@ -805,13 +814,14 @@ interface EnvPrepare { status: "none" | "present" | "restored" | "built" | "fail
  * the cache, or built once by the approved setup command. Returns a reason to stop the run, else null. A loop with no
  * envCache never reaches the host.
  */
-async function prepareEnvironment(d: RunManagerDeps, runId: string, loop: { id: string; config: { envCache?: unknown } }, token: string, log: (line: string) => void): Promise<string | null> {
+async function prepareEnvironment(d: RunManagerDeps, runId: string, loop: { id: string; config: { envCache?: unknown } }, token: string, log: (line: string) => void, markLinkLost: () => void): Promise<string | null> {
   if (!loop.config.envCache) return null;
   log("Preparing the environment (the first run for these requirements installs it; later runs reuse it)...");
   let r: EnvPrepare | null;
   try {
     r = await d.host<EnvPrepare | null>("loop_env_prepare", { loopId: loop.id, runId, approvalToken: token, timeoutSecs: 1800 });
   } catch (e) {
+    if (isLostConnection(e)) { markLinkLost(); return LINK_LOST_SUMMARY; }
     return `The environment could not be prepared: ${e instanceof Error ? e.message : String(e)}.`;
   }
   if (!r || r.status === "none") return null;
@@ -915,7 +925,8 @@ async function saveRecord(d: RunManagerDeps, run: ManagedRun, fs: FsApi, f: Fini
     projectRoot: live.projectRoot, entry, record,
     copy: copy ? { prefix, runId: live.runId, endedAt: ended.toISOString() } : null,
     // Cleared by the same write as the record, so flushPending also clears the marker when the project is reopened.
-    marker: `${prefix}/.factory/RUN.json`,
+    // An interrupted run keeps its marker, as a quit does: the board then offers Resume. "" means no marker write.
+    marker: run.linkLost === true ? "" : `${prefix}/.factory/RUN.json`,
   };
   if (d.activeProject() === live.projectRoot) {
     try { await writeHeld(d, fs, held); } catch (e) {

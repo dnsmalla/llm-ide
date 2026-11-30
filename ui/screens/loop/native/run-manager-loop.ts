@@ -1,7 +1,7 @@
 // A non-Factory loop run inside the run manager: the same steps the Loop page runs today (start, driver, issue trail,
 // archive, finish), through the same functions (run-start.ts, loop-drivers.ts, run-finish.ts). Nothing here owns state:
 // the manager passes a `LoopRunContext` (its log, cancel flag and worktree id) and a subset of its deps.
-import { noteInflight, clearInflight } from "./pending-records.ts";
+import { LINK_LOST_SUMMARY, noteInflight, clearInflight } from "./pending-records.ts";
 import type { FsApi } from "../../explorer/fs";
 import { isManualOnly, loadLoops, batchRollbackReason } from "./store.ts";
 import { readRecentRuns, runTrigger } from "./history.ts";
@@ -107,6 +107,9 @@ export interface LoopRunContext {
   refuse(message: string): void;
   isCancelled(): boolean;
   markCancelled(): void;
+  /** A host call lost the server link: the run ends Interrupted and keeps its marker, as after a quit. */
+  markLinkLost?(): void;
+  linkLost?(): boolean;
   /** True when the run's project was closed during a step (a failure then is an interruption, not a stage failure). */
   projectLeft?(): boolean;
   signal: AbortSignal;
@@ -257,7 +260,7 @@ async function runPrepared(d: LoopRunDeps, host: LoopRunHost, c: LoopRunContext,
     const ran = await (async (): Promise<LoopRunOutcome> => {
     const stageCtx: StageExecContext = {
       serverFiles: inSshMode(), projectRoot, runId: activeRun?.runId ?? null, runRoot: runRoot(projectRoot, activeRun, p.workRoot), fs, host: d.host, core: d.core, log: followLog,
-      approvalToken: async () => p.approvalToken, signal: c.signal, isCancelled: c.isCancelled, markCancelled: c.markCancelled,
+      approvalToken: async () => p.approvalToken, signal: c.signal, isCancelled: c.isCancelled, markCancelled: c.markCancelled, markLinkLost: c.markLinkLost,
       ...(p.oneItem && p.command ? { runCommand: p.command } : {}),
     };
     const runDeps: RunnerDeps = {
@@ -283,14 +286,18 @@ async function runPrepared(d: LoopRunDeps, host: LoopRunHost, c: LoopRunContext,
       try { host.reportIncident?.(message); host.notify?.(false); } catch { /* a listener must not stop the run's end */ }
       return { passed: false, iterationsUsed: 0, stages: [], iterations: [], failedStage: null, statusSummary: message, errored: true };
     });
-    const outcome: LoopRunOutcome = c.projectLeft?.() && !ran.passed && !ran.cancelled ? { ...ran, cancelled: true, statusSummary: "Interrupted: its project was closed during this step." } : ran;
+    // A lost server link interrupts the run like a quit; the marker is then kept below so Resume is offered.
+    const linkLost = c.linkLost?.() === true;
+    const outcome: LoopRunOutcome = linkLost && !ran.passed
+      ? { ...ran, cancelled: true, errored: false, blocked: false, statusSummary: LINK_LOST_SUMMARY }
+      : c.projectLeft?.() && !ran.passed && !ran.cancelled ? { ...ran, cancelled: true, statusSummary: "Interrupted: its project was closed during this step." } : ran;
     // The record, archive and state copy-back need the run's project open, and a cancelled run needs it too.
     await c.holdForProject();
     const settled = await settleOutcome(d, c, target, p, outcome, archiveLog, started, trail);
     const finished = await finishLoopRun({
       host: d.host,
       appendRecord: (entry, record) => d.appendRecord(fs, entry, record),
-      removeMarker: marker ? () => fs.remove(marker) : null,
+      removeMarker: marker && !linkLost ? () => fs.remove(marker) : null,
       readRuns: () => readRecentRuns(fs),
       setRuns: () => undefined,
       postRunFinished: (entry, record) => postSignal(d.core, { projectRoot, loopId: entry.loopId, kind: "run_finished", runId: entry.id, payload: () => runSignalPayload(entry, record) }),

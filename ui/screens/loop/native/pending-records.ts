@@ -63,6 +63,8 @@ export function writePending(storage: Pick<Storage, "setItem"> | undefined, all:
 
 export const INFLIGHT_KEY = "llmide.loop.inflightRuns";
 export const INTERRUPTED_SUMMARY = "Interrupted: the app was closed during this run; its branch is kept.";
+/** A run whose server link dropped mid-stage: the same interrupted outcome as a quit, so Resume is offered after reconnecting. */
+export const LINK_LOST_SUMMARY = "Interrupted: the connection to the server was lost; its branch is kept.";
 
 export interface InflightLoopRun {
   projectRoot: string;
