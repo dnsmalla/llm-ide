@@ -155,6 +155,9 @@ pub fn plan(root: &Path, req: &CloneRequest) -> Result<ClonePlan, String> {
     if req.provider != "github" && req.provider != "gitlab" {
         return Err("provider must be github or gitlab".into());
     }
+    if let Some(mismatch) = provider_mismatch(&req.url, &req.provider) {
+        return Err(mismatch.into());
+    }
     let repo_ref = parse_repo(&req.url, &req.provider).ok_or_else(|| {
         if req.provider == "gitlab" {
             "enter group/project (nested groups allowed) or an https gitlab.com repository URL".to_string()
@@ -190,7 +193,10 @@ pub(crate) fn parse_repo(raw: &str, provider: &str) -> Option<RepoRef> {
     if t.is_empty() || t.len() > 500 || t.chars().any(|c| c.is_control()) {
         return None;
     }
-    let rest = if let Some(r) = t.strip_prefix("https://github.com/").or_else(|| t.strip_prefix("https://gitlab.com/")) {
+    // NOTE: only the provider's own host is stripped. Stripping the other host would clone the repository from a host
+    // the user did not pick (a gitlab.com URL saved under GitHub becomes github.com/group/repo).
+    let own_prefix = provider_host_prefix(provider);
+    let rest = if let Some(r) = t.strip_prefix(own_prefix) {
         r
     } else if t.starts_with("http://") || t.starts_with("https://") || t.contains(' ') {
         return None;
@@ -219,8 +225,25 @@ pub(crate) fn parse_repo(raw: &str, provider: &str) -> Option<RepoRef> {
 
 /// The clone URL for a provider (always https, `.git` suffix).
 pub(crate) fn remote_url(provider: &str, path: &str) -> String {
-    let host = if provider == "gitlab" { "gitlab.com" } else { "github.com" };
-    format!("https://{host}/{path}.git")
+    format!("{}{path}.git", provider_host_prefix(provider))
+}
+
+/// The https prefix every full URL for a provider starts with (`https://gitlab.com/`, else GitHub).
+fn provider_host_prefix(provider: &str) -> &'static str {
+    if provider == "gitlab" { "https://gitlab.com/" } else { "https://github.com/" }
+}
+
+/// The refusal for a full URL that names the other provider's host, so the user is sent to the right tab. None when the
+/// URL is shorthand or names this provider's own host (those go on to `parse_repo`).
+pub(crate) fn provider_mismatch(raw: &str, provider: &str) -> Option<&'static str> {
+    let t = raw.trim();
+    if provider == "gitlab" && t.starts_with("https://github.com/") {
+        Some("This is a GitHub URL. Add it on the GitHub tab.")
+    } else if provider == "github" && t.starts_with("https://gitlab.com/") {
+        Some("This is a GitLab URL. Add it on the GitLab tab.")
+    } else {
+        None
+    }
 }
 
 /// The folder name inside `code/`: the repository name, never a path.
@@ -539,6 +562,19 @@ mod tests {
     }
 
     #[test]
+    fn a_url_from_the_other_provider_is_refused_and_names_its_tab() {
+        let s = Scratch::new("other-provider");
+        let gitlab_on_github = plan(&s.0, &request("github", "https://gitlab.com/group/repo", None)).unwrap_err();
+        assert_eq!(gitlab_on_github, "This is a GitLab URL. Add it on the GitLab tab.");
+        let github_on_gitlab = plan(&s.0, &request("gitlab", "https://github.com/owner/repo", None)).unwrap_err();
+        assert_eq!(github_on_gitlab, "This is a GitHub URL. Add it on the GitHub tab.");
+        // Shorthand has no host, so it is never a mismatch; a matching URL still plans against its own host.
+        assert!(plan(&s.0, &request("github", "owner/repo", None)).is_ok());
+        let own = plan(&s.0, &request("gitlab", "https://gitlab.com/group/sub/repo.git", None)).unwrap();
+        assert_eq!(own.remote, "https://gitlab.com/group/sub/repo.git");
+    }
+
+    #[test]
     fn errors_never_contain_the_token() {
         let s = Scratch::new("errors");
         let marker = "ghp_SECRET";
@@ -613,6 +649,9 @@ mod tests {
         assert_eq!(parse_repo("https://gitlab.com/gitlab-org/security-products/analyzers/semgrep.git", "gitlab"), r("gitlab-org/security-products/analyzers/semgrep", "semgrep"));
         assert_eq!(parse_repo("group/sub/project", "gitlab"), r("group/sub/project", "project"));
         assert_eq!(parse_repo("a/b/c", "github"), None);
+        // A full URL must name the provider's own host: a gitlab.com URL is never cloned from github.com, and back.
+        assert_eq!(parse_repo("https://gitlab.com/group/repo", "github"), None, "gitlab URL on the github tab");
+        assert_eq!(parse_repo("https://github.com/owner/repo", "gitlab"), None, "github URL on the gitlab tab");
         for provider in ["github", "gitlab"] {
             for bad in ["", "https://evil.com/o/r", "../r", "a b/c", "https://github.com/o", "o/..", "o//r"] {
                 assert_eq!(parse_repo(bad, provider), None, "{provider}: {bad}");
