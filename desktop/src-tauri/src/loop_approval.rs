@@ -45,7 +45,12 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use serde::{Deserialize, Serialize};
 
-use crate::confirm::{now_ms, OpenFlag, RateLimit};
+use serde_json::json;
+
+use crate::confirm::{herr, now_ms, OpenFlag, RateLimit};
+use crate::fs_ops::FsError;
+use crate::loop_backend;
+use crate::workspace_backend::{Connector, Remote};
 use crate::loop_runner::{
     canonical_roots, command_hash, fault_commands, loop_has_enabled_kind, loop_name, loop_shell_stages,
     resolve_stage, FaultSpec, StageSpec,
@@ -543,6 +548,53 @@ fn approval_text(req: &ApprovalRequest) -> Result<String, String> {
 /// The dialog + mint step for a whole loop. `ask` is the native dialog in production and a closure in tests; on
 /// `false` no grant is stored. The loop and fault files are re-read after the dialog, and a change while it was open
 /// declines the approval rather than approving commands the user did not see.
+/// One stage as the server names it (`loop_spec`), for approving a run on the server. The names word the dialog.
+pub(crate) struct RemoteStage {
+    pub loop_id: String,
+    pub loop_name: String,
+    pub stage_id: String,
+    pub stage_name: String,
+    pub command: String,
+}
+
+/// The dialog + mint step for one stage on the server. It is `approve_stage_with` with the reads taken from the
+/// server: `reread` returns the command after the dialog, and a change while it was open declines the approval.
+pub(crate) fn approve_remote_stage_with(
+    store: &ApprovalStore,
+    project: &Path,
+    work: &Path,
+    stage: &RemoteStage,
+    backend: Option<&str>,
+    now: u64,
+    ask: impl FnOnce(&str, &str) -> bool,
+    reread: impl FnOnce() -> Result<String, String>,
+) -> Result<Option<LoopApproval>, String> {
+    let spec = StageSpec {
+        loop_id: stage.loop_id.clone(),
+        stage_id: stage.stage_id.clone(),
+        name: stage.stage_name.clone(),
+        kind: "shellCommand".to_string(),
+        command: stage.command.clone(),
+    };
+    let data = data_for(project.to_path_buf(), work.to_path_buf(), backend, std::slice::from_ref(&spec), &[]);
+    let req = ApprovalRequest { data, loop_name: stage.loop_name.clone(), stages: vec![spec], faults: Vec::new() };
+    if let Some((token, expires)) = store.find_at(&req.data, now) {
+        return Ok(Some(approval_from(token, expires, &req)));
+    }
+    let text = approval_text(&req)?;
+    let opened = std::time::Instant::now();
+    if !ask(dialog_title(&req), &text) {
+        return Ok(None);
+    }
+    // The grant starts when the dialog closes, as for a local stage.
+    let now = now.saturating_add(opened.elapsed().as_millis() as u64);
+    if reread()? != stage.command {
+        return Err("the command changed while the approval was open; nothing was approved".into());
+    }
+    let (token, expires) = store.insert_at(req.data.clone(), now)?;
+    Ok(Some(approval_from(token, expires, &req)))
+}
+
 pub(crate) fn approve_loop_with(
     store: &ApprovalStore,
     root: &Path,
@@ -653,21 +705,62 @@ pub async fn loop_approve_loop(loop_id: String) -> Result<Option<LoopApproval>, 
     .map_err(|e| format!("Loop approval task failed: {e}"))?
 }
 
-/// Native approval for one stage: its shell command, or a Regression stage's fault verify commands.
+/// Native approval for one stage: its shell command, or a Regression stage's fault verify commands. In SSH mode the
+/// command is the server's, read with `loop_spec`, and the grant is bound to this server's identity.
 #[tauri::command]
 pub async fn loop_approve_stage(stage_id: String, loop_id: Option<String>) -> Result<Option<LoopApproval>, String> {
-    crate::workspace_backend::refuse_in_ssh_mode().map_err(|e| e.message)?;
-    let root = approval_root()?;
-    tauri::async_runtime::spawn_blocking(move || {
-        in_dialog(|| {
-            let now = now_ms();
-            approve_stage_with(store(), &root, &stage_id, loop_id.as_deref(), None, now, |title, text| {
-                crate::confirm::ask(title, text, APPROVE_ACCEPT, true)
+    let (local_stage, local_loop) = (stage_id.clone(), loop_id.clone());
+    loop_backend::switch(
+        move || {
+            let root = approval_root()?;
+            in_dialog(|| {
+                let now = now_ms();
+                approve_stage_with(store(), &root, &local_stage, local_loop.as_deref(), None, now, |title, text| {
+                    crate::confirm::ask(title, text, APPROVE_ACCEPT, true)
+                })
             })
-        })
-    })
+        },
+        move |remote, connector| remote_approve_stage(remote, connector, &stage_id, loop_id.as_deref()),
+    )
     .await
-    .map_err(|e| format!("Loop approval task failed: {e}"))?
+}
+
+/// The SSH side of `loop_approve_stage`: the command comes from the server, the grant is bound to the link's identity.
+fn remote_approve_stage(remote: &Remote, connector: &dyn Connector, stage_id: &str, loop_id: Option<&str>) -> Result<Option<LoopApproval>, FsError> {
+    let saved: loop_backend::RemoteSpec = loop_backend::remote_short(remote, connector, "loop_spec", json!({"kind": "stage", "stageId": stage_id, "loopId": loop_id}))?;
+    if saved.command.is_empty() {
+        return Err(herr("loop_failed", "this stage has no command"));
+    }
+    let backend = loop_backend::backend_identity().map_err(loop_backend::approval_error)?;
+    let (Some(resolved_loop), Some(loop_name)) = (saved.loop_id.clone(), saved.loop_name.clone()) else {
+        return Err(herr("loop_failed", "this stage's loop could not be read on the server"));
+    };
+    let stage = RemoteStage {
+        loop_id: resolved_loop,
+        loop_name,
+        stage_id: stage_id.to_string(),
+        stage_name: saved.stage_name.clone().unwrap_or_else(|| stage_id.to_string()),
+        command: saved.command.clone(),
+    };
+    let (project, work) = loop_backend::approval_roots(remote, connector)?;
+    in_dialog(|| {
+        let now = now_ms();
+        approve_remote_stage_with(
+            store(),
+            &project,
+            &work,
+            &stage,
+            backend.as_deref(),
+            now,
+            |title, text| crate::confirm::ask(title, text, APPROVE_ACCEPT, true),
+            || {
+                let again: loop_backend::RemoteSpec = loop_backend::remote_short(remote, connector, "loop_spec", json!({"kind": "stage", "stageId": stage_id, "loopId": loop_id}))
+                    .map_err(|e| e.message)?;
+                Ok(again.command)
+            },
+        )
+    })
+    .map_err(loop_backend::approval_error)
 }
 
 /// Whether a valid approval already covers the loop's exact current commands. Never shows a dialog.
@@ -886,6 +979,49 @@ mod tests {
 
     const SSH_AA: &str = "ssh:u@h:22#aa";
     const SSH_BB: &str = "ssh:u@h:22#bb";
+
+    fn remote_stage(command: &str) -> RemoteStage {
+        RemoteStage { loop_id: "l1".into(), loop_name: "Build".into(), stage_id: "s1".into(), stage_name: "Test".into(), command: command.into() }
+    }
+
+    /// A server's stage approved from its own answer: the grant is for this link's identity only.
+    #[test]
+    fn remote_stage_approval_binds_to_the_link_identity() {
+        let store = ApprovalStore::new();
+        let (project, work) = (PathBuf::from("/srv/proj"), PathBuf::from("/srv/proj/.factory/work"));
+        let stage = remote_stage("make test");
+        let mut shown = String::new();
+        let out = approve_remote_stage_with(&store, &project, &work, &stage, Some(SSH_AA), 1_000, |_, text| {
+            shown = text.to_string();
+            true
+        }, || Ok("make test".into()))
+        .unwrap()
+        .expect("the dialog was accepted");
+        assert!(shown.contains("make test"), "the dialog shows the server's command");
+        assert!(store.authorize_stage_at(&out.token, &project, &work, "l1", "s1", "make test", Some(SSH_AA), 2_000).is_ok());
+        assert!(store.authorize_stage_at(&out.token, &project, &work, "l1", "s1", "make test", None, 2_000).is_err(), "not valid on this computer");
+        assert!(store.authorize_stage_at(&out.token, &project, &work, "l1", "s1", "make test", Some(SSH_BB), 2_000).is_err(), "not valid for another host key");
+    }
+
+    #[test]
+    fn remote_stage_approval_declines_a_command_that_changed_during_the_dialog() {
+        let store = ApprovalStore::new();
+        let (project, work) = (PathBuf::from("/srv/proj"), PathBuf::from("/srv/proj/.factory/work"));
+        let stage = remote_stage("make test");
+        let err = approve_remote_stage_with(&store, &project, &work, &stage, Some(SSH_AA), 1_000, |_, _| true, || Ok("make test -j9".into())).unwrap_err();
+        assert!(err.contains("changed while the approval was open"));
+        assert_eq!(store.len(), 0, "nothing was stored");
+    }
+
+    /// A declined dialog stores nothing and returns no approval.
+    #[test]
+    fn remote_stage_approval_declined_stores_nothing() {
+        let store = ApprovalStore::new();
+        let (project, work) = (PathBuf::from("/srv/proj"), PathBuf::from("/srv/proj/.factory/work"));
+        let out = approve_remote_stage_with(&store, &project, &work, &remote_stage("make test"), Some(SSH_AA), 1_000, |_, _| false, || Ok("make test".into())).unwrap();
+        assert!(out.is_none());
+        assert_eq!(store.len(), 0);
+    }
 
     #[test]
     fn grant_for_local_not_valid_on_ssh() {
