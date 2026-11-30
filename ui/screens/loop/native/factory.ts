@@ -10,6 +10,7 @@ import { STEP_REVIEW_SKILL } from "./review.ts";
 import type { LoopRunOutcome } from "./runner.ts";
 import type { LoopTemplate } from "./templates.ts";
 import { PROMPTS } from "../../tasks/prompts.generated.ts";
+import { clonePathInProject } from "../../tasks/repo-link.ts";
 import { isRecord } from "../../../kit/src/decode.ts";
 
 export const FACTORY_DEFAULT_KEY = "factory";
@@ -417,10 +418,7 @@ export function repoForIssue(issue: { provider: string; repo: string }, saved: R
   const want = issue.repo.toLowerCase();
   const hit = saved[provider].find((r) => r.clonePath.trim() !== "" && repoKeyOf(provider, r.url)?.toLowerCase() === want);
   if (!hit) return null;
-  const clone = hit.clonePath.trim().replace(/\/+$/, "");
-  const base = projectRoot.replace(/\/+$/, "");
-  if (clone === base) return "";
-  return clone.startsWith(`${base}/`) ? clone.slice(base.length + 1) : null;
+  return clonePathInProject(hit.clonePath, projectRoot);
 }
 
 const SKIP_SPEC_DIRS = new Set(["llm-doc/factory", "llm-doc/loop"]);

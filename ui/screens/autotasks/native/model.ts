@@ -55,6 +55,14 @@ export function takeMergedNotice(storage: Storage | undefined = globalThis.local
 
 const DEFAULT_TASK_ENV: TaskEnv = { features: null, coreFeatures: null, hasRepo: true, localHost: true, mode: "local" };
 
+/**
+ * The env the Auto Tasks screen judges its tasks with. The mode is the shell's: an ssh server runs the tasks whose
+ * runners route there, so judging them as "local" would hide working tasks and judging a hub as "ssh" would be wrong.
+ */
+export function taskEnvFor(mode: "local" | "remote" | "ssh" | undefined, hasRepo: boolean): TaskEnv {
+  return { features: null, coreFeatures: null, hasRepo, localHost: true, mode: mode === "remote" || mode === "ssh" ? mode : "local" };
+}
+
 /** Whether the desktop may run this task at all: the registry's one availability function decides. */
 export function desktopRunnable(id: string, env: TaskEnv = DEFAULT_TASK_ENV): boolean {
   const registered = taskById(id);
@@ -146,4 +154,17 @@ export function enabledTaskOrder(
   canRun: (id: AutoTaskId) => boolean,
 ): AutoTaskId[] {
   return rows.filter((id) => configs[id]?.enabled === true && canRun(id));
+}
+
+/** Shown in SSH mode next to a scheduled read-only task: the schedule fires from this Mac, not from the server. */
+export const SSH_READ_ONLY_SCHEDULE_WARNING =
+  "This schedule runs from this Mac. If another computer works in this server folder at the same time, a read-only task can undo its uncommitted changes.";
+
+/**
+ * The warning for a schedule that is armed on a read-only task in SSH mode, or null when none applies.
+ * NOTE: a read-only task reverts every uncommitted edit it finds in the folder, so the warning is about the
+ * other computers that share that folder, not about this Mac.
+ */
+export function sshReadOnlyScheduleWarning(mode: string | undefined, readOnly: boolean, scheduled: boolean): string | null {
+  return mode === "ssh" && readOnly && scheduled ? SSH_READ_ONLY_SCHEDULE_WARNING : null;
 }

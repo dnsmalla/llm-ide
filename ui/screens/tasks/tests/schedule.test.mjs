@@ -173,6 +173,16 @@ test("nothing due and a busy lock records nothing", async () => {
   assert.equal(busy.records.length, 0);
 });
 
+// Guard, not a RED: no scheduled task is refused in ssh mode today (every local-host task whose runner routes to the
+// server is runnable there), so this only pins that an ssh scheduler still fires the Regression task.
+test("an ssh-mode scheduler still fires the Regression task, whose stage runs on the server", async () => {
+  const s = storage();
+  armed(ROOT, s, ["loop.regression"]);
+  const ssh = deps(s, { mode: "ssh" });
+  assert.equal(await runDueScheduled(ROOT, ssh), 1);
+  assert.deepEqual(ssh.runs, [{ kind: "task", id: "loop.regression" }]);
+});
+
 test("a custom task goes through the same queue and fires once per minute", async () => {
   const s = storage();
   armed(ROOT, s, []);

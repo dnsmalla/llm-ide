@@ -9,8 +9,9 @@ import { invokeHost } from "../../shell/host";
 import { changedPathArgs } from "../../loop/native/worktree-run.ts";
 import { unsavedWork } from "../../shell/unsaved-work.ts";
 import { createHostFs } from "../../explorer/fs";
-import { GROUPS, RESET_TEMPLATE_MESSAGE, resetTemplateTitle, AUTO_TASK_ROWS, enabledTaskOrder, AUTO_TASK_BY_ID, composeTaskMessage, desktopRunnable, isSchedulable, takeMergedNotice, taskUnavailableReason, scheduleStatusLine, normalizeProjectPath, requiresLinkedRepo, type AutoTaskId } from "./model.ts";
+import { GROUPS, RESET_TEMPLATE_MESSAGE, resetTemplateTitle, AUTO_TASK_ROWS, enabledTaskOrder, AUTO_TASK_BY_ID, composeTaskMessage, desktopRunnable, isSchedulable, takeMergedNotice, taskEnvFor, taskUnavailableReason, scheduleStatusLine, normalizeProjectPath, requiresLinkedRepo, SSH_READ_ONLY_SCHEDULE_WARNING, sshReadOnlyScheduleWarning, type AutoTaskId } from "./model.ts";
 import { describeCron, validateCron } from "./cron.ts";
+import { StatusBanner } from "@llmide/ui-kit";
 import { addTemplate, loadTemplates, removeTemplate, saveTemplates, type PromptTemplate } from "./prompt-templates.ts";
 import { scanLibraryFolders, type LibraryFolder } from "./folders.ts";
 import { scanProjectSkills, skillOptionLabel, skillRunId, type ProjectSkill } from "./skills.ts";
@@ -18,6 +19,7 @@ import { CUSTOM_IMPLEMENT_MESSAGE, createCustomTask, customTaskRunnable, customT
 import { runCustomTask } from "./run-custom.ts";
 import { taskFocus, taskPromptWithFocus } from "../../tasks/model.ts";
 import { hasLinkedRepo, runRegisteredTask } from "../../tasks/run-registered.ts";
+import { NO_SSH_REPO_REASON } from "../../tasks/repo-link.ts";
 import { loadTaskState, saveTaskState, takeTaskNotices, type TaskConfig, type TaskState } from "../../tasks/store.ts";
 import { appendTaskRun, readTaskRuns, runLabel, TASK_RUNS_EVENT, type TaskRunRecord } from "../../tasks/run-history.ts";
 import { SKIP_CODES } from "../../tasks/schedule.ts";
@@ -35,7 +37,7 @@ async function changedPathsNow(projectRoot: string | null): Promise<string[] | n
 /** The focus text a task runs with: the user's own when it is set, else the registry's. */
 const promptText = (c: TaskConfig, id: string): string => c.promptOverride ?? taskFocus(id) ?? "";
 
-export function NativeAutoTasksScreen({ projectRoot }: SectionProps): ReactNode {
+export function NativeAutoTasksScreen({ projectRoot, mode }: SectionProps): ReactNode {
   const fs = useMemo(() => createHostFs(), []);
   const [skills, setSkills] = useState<ProjectSkill[]>([]);
   /** False until the project's skills have been read, so a saved skill is not marked "not installed" too early. */
@@ -120,8 +122,8 @@ export function NativeAutoTasksScreen({ projectRoot }: SectionProps): ReactNode 
     window.addEventListener(CUSTOM_RUNS_EVENT, onRuns);
     return () => window.removeEventListener(CUSTOM_RUNS_EVENT, onRuns);
   }, [projectRoot]);
-  const hasRepo = hasLinkedRepo();
-  const taskEnv = { features: null, coreFeatures: null, hasRepo, localHost: true, mode: "local" as const };
+  const hasRepo = hasLinkedRepo(projectRoot, mode === "ssh");
+  const taskEnv = taskEnvFor(mode, hasRepo);
   const selectedReason = taskUnavailableReason(selected, taskEnv);
   const iconFor = (id: AutoTaskId): string => ({ "sources.update": "↻", "issues.from_notes": "◫", "issues.implement": "⌘", reviewMerge: "⇄", "review.code": "✓", "review.doc": "▤", "review.conflicts": "⚠", "plan.status": "▥", "loop.regression": "↺" } as Record<string, string>)[id] ?? "•";
   const grouped = useMemo(() => GROUPS.map((g) => [g, AUTO_TASK_ROWS.filter((t) => t.group === g && (!onlyEnabled || state.configs[t.id]?.enabled))] as const).filter(([, list]) => list.length > 0), [state, onlyEnabled]);
@@ -152,7 +154,7 @@ export function NativeAutoTasksScreen({ projectRoot }: SectionProps): ReactNode 
     const t = AUTO_TASK_BY_ID[id]; const c = state.configs[id];
     if (!desktopRunnable(id, taskEnv)) { setNotice(taskUnavailableReason(id, taskEnv) ?? "This task cannot run here."); return false; }
     if (!state.masterEnabled) { setNotice("Enable Auto Tasks first."); return false; }
-    if (requiresLinkedRepo(id) && !hasRepo) { setNotice("No linked repository detected. Add one in Settings first."); return false; }
+    if (requiresLinkedRepo(id) && !hasRepo) { setNotice(mode === "ssh" ? NO_SSH_REPO_REASON : "No linked repository detected. Add one in Settings first."); return false; }
     setSelected(id);
     setLog((l) => [...l, `▶ ${t.label}`, ""]);
     const started = new Date();
@@ -313,7 +315,7 @@ export function NativeAutoTasksScreen({ projectRoot }: SectionProps): ReactNode 
         </div>
         {!hasRepo ? (
           <div className="atn-warning">
-            <p>No linked repository detected. Auto Tasks other than Source Update need an active GitHub or GitLab project with a local clone path and a matching token.</p>
+            <p>{mode === "ssh" ? NO_SSH_REPO_REASON : "No linked repository detected. Auto Tasks other than Source Update need an active GitHub or GitLab project with a local clone path and a matching token."}</p>
             <button type="button" className="atn-link" onClick={() => shellBus.publish({ type: "goto-section", section: "settings" })}>Open Settings</button>
           </div>
         ) : null}
@@ -422,6 +424,7 @@ export function NativeAutoTasksScreen({ projectRoot }: SectionProps): ReactNode 
             <label className="atn-field"><span>Mode</span><select value={customDraft.mode} onChange={(e) => setCustomDraft((d) => ({ ...d, mode: e.target.value as CustomTaskMode }))}><option value="review">Review — edits are reverted</option><option value="implement">Implement — Mac only</option></select><em>{customDraft.mode === "implement" ? CUSTOM_IMPLEMENT_MESSAGE : "The task runs against the whole project and every file it changes is reverted."}</em></label>
             <label className="atn-field"><span>Schedule</span><input className="atn-cron" value={customDraft.cron} spellCheck={false} placeholder="0 * * * * — empty for manual only" onChange={(e) => setCustomDraft((d) => ({ ...d, cron: e.target.value }))} /><em>{customDraft.cron.trim() ? (validateCron(customDraft.cron) ? describeCron(customDraft.cron) : "Invalid five-field cron expression.") : "Manual only."}</em></label>
             <label className="atn-field"><span>Prompt</span><textarea rows={8} value={customDraft.prompt} onChange={(e) => setCustomDraft((d) => ({ ...d, prompt: e.target.value }))} /></label>
+            {sshReadOnlyScheduleWarning(mode, customDraft.mode === "review", customDraft.enabled && customDraft.cron.trim() !== "") ? <StatusBanner severity="warning" message={SSH_READ_ONLY_SCHEDULE_WARNING} /> : null}
             {customError ? <p className="atn-notice" role="alert">{customError}</p> : null}
             {customEdit !== "new" ? <p className="atn-hint">{customTaskStatus(customEdit, state.masterEnabled, new Date())}</p> : null}
             {customEdit !== "new" && customDeleteOpen ? <p className="atn-notice" role="alert">Delete “{customEdit.name}”? This cannot be undone.</p> : null}
@@ -479,6 +482,7 @@ export function NativeAutoTasksScreen({ projectRoot }: SectionProps): ReactNode 
             <label className="atn-inline"><input type="checkbox" checked={scheduleActiveDraft} onChange={(e) => setScheduleActiveDraft(e.target.checked)} /> Run on schedule</label>
             <label className="atn-field"><span>Cron expression</span><input className="atn-cron" value={cronDraft} spellCheck={false} placeholder="0 * * * *" onChange={(e) => { setCronDraft(e.target.value); setScheduleError(!validateCron(e.target.value)); }} /><em>{scheduleError ? "Invalid five-field cron expression." : describeCron(cronDraft)}</em></label>
             <p className="atn-hint">Schedules run while the app is open; missed runs are not backfilled.</p>
+            {sshReadOnlyScheduleWarning(mode, task.readOnlyOutput === true, scheduleActiveDraft) ? <StatusBanner severity="warning" message={SSH_READ_ONLY_SCHEDULE_WARNING} /> : null}
             <div className="atn-modal-actions"><button type="button" className="atn-btn" onClick={() => setScheduleOpen(false)}>Cancel</button><button type="button" className="atn-btn atn-primary" disabled={!validateCron(cronDraft)} onClick={() => { if (!validateCron(cronDraft)) { setScheduleError(true); return; } update({ cron: cronDraft.trim(), scheduleActive: scheduleActiveDraft }); setScheduleOpen(false); setNotice(scheduleActiveDraft ? "Schedule saved and active while the app is open." : "Schedule saved; turn on Run on schedule to arm it."); }}>Save</button></div>
           </div>
         </div>

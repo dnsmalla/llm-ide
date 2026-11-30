@@ -90,3 +90,12 @@ test("no-folder card: the Choose folder button is drawn only when a choice is of
   const ssh = html(h(L.NoFolder, { onChoose: undefined, error: null, hostAvailable: true }));
   assert.doesNotMatch(ssh, /Choose folder/);
 });
+
+test("no-folder card in ssh mode points at the server project, not this computer", () => {
+  // Why: in ssh mode the notes are the open server project's llm-doc; naming this computer would send the user to a folder the app never reads.
+  const ssh = html(h(L.NoFolder, { onChoose: undefined, error: null, hostAvailable: true, ssh: true }));
+  assert.match(ssh, /Open a project on the server/);
+  assert.doesNotMatch(ssh, /on this computer/);
+  const local = html(h(L.NoFolder, { onChoose: undefined, error: null, hostAvailable: true }));
+  assert.match(local, /on this computer/);
+});

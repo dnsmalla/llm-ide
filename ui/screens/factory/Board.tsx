@@ -60,9 +60,11 @@ export interface BoardProps {
   projectRoot: string | null;
   /** A "focus this card" request from the shell bus; `n` changes on every request. */
   focus: { key: string | null; n: number };
+  /** True in ssh server mode: the project's files are on the server, so the folder picker on this computer is hidden. */
+  serverFiles?: boolean;
 }
 
-export default function Board({ active, projectRoot, focus }: BoardProps): ReactNode {
+export default function Board({ active, projectRoot, focus, serverFiles = false }: BoardProps): ReactNode {
   const fs = useMemo(() => createHostFs(), []);
   const [items, setItems] = useState<WorkItemRecord[]>([]);
   const [records, setRecords] = useState<Map<string, RunRecordFacts>>(() => new Map());
@@ -489,7 +491,7 @@ export default function Board({ active, projectRoot, focus }: BoardProps): React
   const selInfo = selRunId ? worktrees.get(selRunId) ?? null : null;
 
   if (scope !== "Factory" && projectRoot) {
-    return <LoopRuns projectRoot={projectRoot} scope={scope} scopeId={scopeId} active={active} />;
+    return <LoopRuns projectRoot={projectRoot} scope={scope} scopeId={scopeId} active={active} serverFiles={serverFiles} />;
   }
   return (
     <div className="fx-board-root">

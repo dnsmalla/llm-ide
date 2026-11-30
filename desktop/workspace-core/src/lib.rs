@@ -17,14 +17,23 @@
 //! - `text`: single-line sanitising for text the user reads.
 //! - `wire`: the host/helper line protocol, its constants and typed replies, defined once.
 //! - `trash`: the only removal path. It moves to the OS trash and never deletes permanently.
+//! - `graph_gen`: the GraphKit generation (arguments, output paths, atomic install) run with a Node and CLI the caller
+//!   passes in; the desktop and the SSH helper share it.
+//! - `docgen`: the Doc Gen output files, written into one folder (this computer's, or a server folder) with the same
+//!   refusals on both sides: a single sanitised name, no symlinks, and a revision that must match the last save.
+//! - `notes`: the Library's notes folder as files (reads, the paged lister, and the writes with their trash rule),
+//!   plus the named `notes_*`/`note_*` commands the SSH helper runs against the open server project.
 //! - `loops`: the Loop host's readers of `system/loop.json` and the fault reports, shared by the desktop and the
 //!   SSH helper so an approval is derived by the same code on both sides.
 
 pub mod commands;
+pub mod docgen;
 pub mod fs;
 pub mod git;
+pub mod graph_gen;
 pub mod git_config;
 pub mod loops;
+pub mod notes;
 pub mod scm;
 pub mod paths;
 pub mod proc;

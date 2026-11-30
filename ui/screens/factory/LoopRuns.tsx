@@ -33,6 +33,8 @@ export interface LoopRunsProps {
   /** The selected loop's id when known; names are not unique, so it wins over `scope`. */
   scopeId?: string | null;
   active: boolean;
+  /** True in ssh server mode: the folder picker reads this computer's folders, so it is hidden (a typed path stays). */
+  serverFiles?: boolean;
 }
 
 interface RunCard { run: LoopRunIndexEntry; record: Record<string, unknown> | null; held: HeldState | null }
@@ -45,7 +47,7 @@ const noop = (): void => undefined;
 // A forced refresh (Refresh button) skips this; the 5-minute timer and card changes respect it.
 const STATUS_MIN_GAP_MS = 10_000;
 
-export function LoopRuns({ projectRoot, scope, scopeId = null, active }: LoopRunsProps): ReactNode {
+export function LoopRuns({ projectRoot, scope, scopeId = null, active, serverFiles = false }: LoopRunsProps): ReactNode {
   const fs = useMemo(() => createHostFs(), []);
   const [steps, setSteps] = useState<string[]>([]);
   // Every step of the loop in order (the Loop page lists them all); `steps` above holds only the enabled ones that run.
@@ -164,6 +166,8 @@ export function LoopRuns({ projectRoot, scope, scopeId = null, active }: LoopRun
   const inputRef = useRef(input);
   inputRef.current = input;
   const pickFolder = async () => {
+    // Also hidden in the JSX below; this return is the guard the parity test proves, so a future button cannot reach the picker.
+    if (serverFiles) return;
     setPickError(null);
     // Same root as the Loop page (the repository loops run in), so both "+" buttons accept the same folders.
     const root = await invokeHost<string>("loop_work_root").catch(() => projectRoot);
@@ -456,7 +460,7 @@ export function LoopRuns({ projectRoot, scope, scopeId = null, active }: LoopRun
       const worktrees = await invokeHost<RunInfo[]>("loop_worktree_list").then((list) => ({ ok: true as const, list })).catch(() => ({ ok: false as const }));
       const runningLoopId = live && live.loopId === run.loopId ? run.loopId : null;
       const target = discardTarget(run, { ok: true, worktree: decodeFactoryFields(record).worktree }, worktrees, runsOfLoop, runningLoopId);
-      if (target.kind === "unreadable") { setDiscardMsg({ text: worktrees.ok ? "Could not check this run's worktree; try again." : "This run's worktree could not be listed (in SSH mode, approve it on the Loop page).", kind: "error" }); return; }
+      if (target.kind === "unreadable") { setDiscardMsg({ text: worktrees.ok ? "Could not check this run's worktree; try again." : "This run's worktree could not be listed.", kind: "error" }); return; }
       if (target.kind === "refused") { setDiscardMsg({ text: target.reason, kind: "error" }); return; }
       if (target.kind !== "ok") { setDiscardMsg({ text: "Not approved: this run's worktree was removed, so there is nothing to ship.", kind: "error" }); return; }
       const info = target.info;
@@ -492,7 +496,7 @@ export function LoopRuns({ projectRoot, scope, scopeId = null, active }: LoopRun
             <div className="fx-field fx-grow"><span>Input path</span>
               <div className="fx-input-pick">
                 <input aria-label="Input path" value={input.inputPath} placeholder="(whole repository)" aria-invalid={bar.inputError !== null} onChange={(e) => edit({ ...input, inputPath: e.target.value })} />
-                <button type="button" className="fx-btn" title="Choose the folder to work on" aria-label="Choose the input folder" onClick={() => void pickFolder()}>+</button>
+                {serverFiles ? null : <button type="button" className="fx-btn" title="Choose the folder to work on" aria-label="Choose the input folder" onClick={() => void pickFolder()}>+</button>}
               </div>
               {bar.inputError ?? pickError ? <small className="fx-error">{bar.inputError ?? pickError}</small> : null}
             </div>

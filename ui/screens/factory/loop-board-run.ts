@@ -137,7 +137,7 @@ export type DiscardTarget =
  * would always report "no worktree", even when one exists.
  *
  * `fields` and `worktrees` must say whether the record and the live worktree list were actually read — a failed
- * read (loop_worktree_list always refuses in SSH mode; no project may be open; a record read can fail) must never
+ * read (the worktree list can fail, e.g. no project open or the core unreachable; a record read can fail) must never
  * be folded into "confirmed gone": that would let the caller silently hide a card whose worktree, branch and
  * unshipped changes are still there, with no way back (hiding is a one-way, per-viewer action).
  * - `"no-worktree"`: the record has no `worktree.runId` at all — this run worked directly on the main tree (a loop

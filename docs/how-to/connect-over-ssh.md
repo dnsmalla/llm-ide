@@ -296,7 +296,8 @@ exchange in a file in its data folder, readable only by your server user.
 
 ### Explorer and terminal
 
-With a server folder open, the sidebar lists Home, Issues, Gantt, Library, Chat, Settings and Explorer. Explorer
+With a server folder open, the sidebar lists Home, Issues, Gantt, Library, Chat, Settings, Explorer, Loop, Factory,
+Auto Tasks, Graph, Doc Gen and Visual. Explorer
 reads and writes files, searches, watches for changes and shows **Changes** (git) on the server. Its terminal
 opens your login shell on the server, in the open folder. Each terminal tab is its own SSH session, so a
 tab keeps running while the file commands reconnect. The terminal closes when you disconnect, stop the server,
@@ -355,11 +356,47 @@ the server. Loop does not read or write this computer's project files in SSH mod
 - **Older server part.** If the server part is older than the app's Loop support, Loop does not run and shows
   `The server part is a different version. Connect again to update it.` Explorer keeps working. Press **Connect**
   to install the matching release.
-- **Graph stage.** The Graph stage is skipped over SSH with the reason `Graph generation is not available in SSH
-  server mode yet.` The rest of the run continues.
+- **Graph.** The Graph screen and the Loop's Graph stage generate the graph on the server, with the server's own Node
+  and the GraphKit CLI bundled in the server part, and Stop cancels that job there. The server's graph comes from the
+  TypeScript scanner (TS/JS call edges), so it can differ from the graph this Mac builds. Auto refresh runs on the
+  server too.
 - **Runs belong to a server folder.** A Loop run belongs to the server folder that was open when it started. Open
   that folder again to continue it; from another server folder, the run cannot be reached.
-- **Still local only.** Factory, Auto Tasks, Graph, Doc Gen, Visual and Live stay on this computer in SSH mode.
+- **Factory runs the same way.** The Factory board runs on the server through the same Loop backend, with the same
+  approvals and link-loss behaviour as Loop. Its folder picker is hidden in SSH mode, so type the input path.
+- **Still local only.** Live is the only section that stays on this computer in SSH mode. Graph, Auto Tasks, Doc Gen and
+  Visual also run on the server; see their sections below.
+
+### Auto Tasks on the server
+
+Auto Tasks runs against the server folder that is open. Its agent tasks run in the server core, its Loop-based tasks
+(such as Regression) run their stages on the server, and the revert guard reverts only edits in that server folder.
+
+- **The schedule lives on this Mac.** Auto Task schedules fire from this app, while the app is open and the link is up.
+  A run that fires while the link is down does not run.
+- **Two computers, one server folder.** Each computer fires its own schedule. Auto Tasks does not see a run another
+  computer started in the same server folder, or work that outlived a reconnect. A scheduled read-only task (the Review
+  tasks and Plan Status) reverts the uncommitted edits it finds in the folder, so it can revert another computer's work.
+  Do not run scheduled read-only tasks on a folder that another computer is working in at the same time. Give each
+  computer its own server folder, or turn the schedule off on one of them.
+- **Repositories are cloned on the server.** A task that needs a linked repository counts one only when its clone is
+  inside the server folder (see Clone a repository on the server). A clone that exists only on this Mac does not count.
+
+### Doc Gen and Visual on the server
+
+Doc Gen and Visual generate on the server, with the server's core and the server's Claude CLI. The documents are
+written to a folder on the server, not to this computer.
+
+- **Log in to Claude on the server.** Generation runs `claude` as your server user. Run `claude login` on the server
+  once; without it, generation cannot finish on the server.
+- **Choose the output folder on the server.** In the Output folder section, choose **Choose server folder…** and type
+  its full path (for example `/home/me/reports`). It can be any folder the server user can write, as the local
+  picker allows any folder on this computer. The server checks the path and keeps it for this server only, so a
+  folder chosen for one server never receives documents from another. A folder chosen on this computer is not used
+  in SSH mode.
+- **Reveal copies the server path.** This computer's file manager cannot show a server file, so Reveal copies the path.
+- **Mermaid diagrams render on this computer.** The diagram renderer is kept in this Mac's data folder and drawn by
+  this Mac's window, so the server does not need it.
 
 ### The helper
 
@@ -477,9 +514,17 @@ work until `claude login` succeeds on the server.
 - **Non-empty folders are set up only on request.** Opening an empty server folder sets it up as a project. A folder
   that already has files is not written on open. It becomes a project only when you press Rebuild missing folders.
   A clone into it adds only `code/<name>`.
-- **Notes folder, Factory, Auto Tasks and Reveal stay local.** Your local notes folder is not on the server, and
-  Auto Tasks does not run in SSH server mode. Reveal buttons show Copy server path instead. Loop does run on the
-  server, see [Loop on the server](#loop-on-the-server).
+- **Library notes are the server project's `llm-doc`.** SSH mode reads and writes Library notes in the `llm-doc`
+  folder of the open server project, not in a notes folder on this computer. **Choose folder…** is not available
+  over SSH. If the open server folder has no project or no `llm-doc` folder, the Library card says so.
+- **Reveal copies the server path.** Reveal buttons show **Copy server path** instead, because this computer cannot
+  open a server folder.
+- **Auto Tasks run on the server.** Their agent and Loop-based tasks run in the server core. The schedule itself
+  lives on this Mac; see [Auto Tasks on the server](#auto-tasks-on-the-server).
+- **Live capture stays on this Mac.** Start, stop and recover are refused while the app is connected to a server.
+  Capture resumes on this Mac when you switch back to this computer.
+- **Loop, Factory, Graph, Doc Gen and Visual run on the server.** See [Loop on the server](#loop-on-the-server)
+  and the sections above.
 - **No push, fetch or pull in Changes.** Push and pull run from the terminal on the server.
 - **Linux x86_64 only.** Other systems are refused before anything is installed.
 - **2 GB of free disk.** Test shows the free space, and Connect refuses a server with less than 2048 MB free.
@@ -492,10 +537,9 @@ work until `claude login` succeeds on the server.
   there. It is not downloaded and it is not shipped inside the installer. A build without a bundle says
   `This build does not include the server files that SSH mode needs.` beside the form, and Test and Connect stay off.
   A development build that can find the repository still shows the command that builds the bundle.
-- **Sections.** In SSH server mode the app shows Home, Issues, Gantt, Library, Chat, Settings and Explorer.
-  Explorer's files, search, Changes (git), watching and terminal run on the server. Loop runs on the server too.
-  Auto Tasks does not run in SSH server mode yet, and neither do the other screens that read this computer's files
-  or run its processes.
+- **Sections.** In SSH server mode the app shows Home, Issues, Gantt, Library, Chat, Settings, Explorer, Loop, Factory,
+  Auto Tasks, Graph, Doc Gen and Visual. Explorer's files, search, Changes (git), watching and terminal run on the
+  server, and so do the others, each in its own section above. Live is the only screen that stays on this computer.
 - **Explorer on the server.** Deletes go to the server's Trash, and nothing is deleted permanently. Opening a
   PDF in this computer's viewer is refused. Local project create and clone are refused too: in SSH mode use New
   project and the clone on the server instead. Explorer has no `git init`.

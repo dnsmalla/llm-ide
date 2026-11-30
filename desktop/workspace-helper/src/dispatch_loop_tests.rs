@@ -125,3 +125,36 @@ fn loop_short_command_answers_by_its_id_off_the_queue() {
     let reply = reply_to(&f.captured, 9);
     assert!(reply["ok"].is_string(), "{reply}");
 }
+
+#[test]
+fn notes_reads_run_in_background_but_a_delete_stays_on_the_reader() {
+    // Why: a walk or a batch of heads can take a while and must not hold the reader; a delete needs the session's trasher.
+    let read = parse_request(json!({"id": 11, "cmd": "notes_list", "args": {}}).to_string().as_bytes()).unwrap();
+    let heads = parse_request(json!({"id": 12, "cmd": "notes_heads", "args": {"rels": []}}).to_string().as_bytes()).unwrap();
+    let delete = parse_request(json!({"id": 13, "cmd": "notes_delete_many", "args": {"rels": []}}).to_string().as_bytes()).unwrap();
+    assert!(runs_in_background(&read));
+    assert!(runs_in_background(&heads));
+    assert!(!runs_in_background(&delete));
+}
+
+#[test]
+fn a_note_write_waits_for_the_mutation_guard_a_doc_gen_write_holds() {
+    // Why: a Doc Gen revision runs on its own thread and renames inside the same llm-doc folder a note write touches.
+    // Both take the mutation guard, so a note write waits while another mutating command holds it. The guard is held
+    // here by a thread the test controls, because the session's trasher is not Send and cannot move to a thread.
+    let mut f = Fixture::new("note-write-guard");
+    f.open_project();
+    let jobs = Arc::clone(&f.session.jobs);
+    let (held_tx, held_rx) = std::sync::mpsc::channel();
+    let holder = std::thread::spawn(move || {
+        let _guard = jobs.mutation_guard();
+        held_tx.send(()).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(400));
+    });
+    held_rx.recv().unwrap();
+    let started = std::time::Instant::now();
+    let reply = f.call(&json!({"id": 21, "cmd": "notes_delete_many", "args": {"rels": []}}).to_string());
+    assert!(reply.get("ok").is_some(), "{reply}");
+    assert!(started.elapsed() >= std::time::Duration::from_millis(300), "the note write waited for the guard");
+    holder.join().unwrap();
+}

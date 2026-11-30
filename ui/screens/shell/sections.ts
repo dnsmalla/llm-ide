@@ -159,11 +159,14 @@ export const REMOTE_SECTIONS: readonly SectionId[] = ["welcome", "issues", "gant
 /** Settings groups that are local-only in remote mode. */
 export const REMOTE_GROUP_HIDDEN: readonly string[] = ["workspace", "build", "token-saving", "paths", "repositories", "memory", "code-graph", "doc-gen", "optional-components", "self-heal"];
 /**
- * Sections the ssh server mode lists: the hub screens plus the Explorer and Loop. The project lives on the server, so the
- * Explorer's files, git, search, watch and terminal commands run there (host.ts admits them in ssh mode only), and Loop
- * runs its stages there too. The other local-only screens stay out. Its own list, so the two can diverge later.
+ * Sections the ssh server mode lists: the hub screens plus the Explorer, Loop, Factory, Auto Tasks, Graph, Doc Gen and
+ * Visual. The project lives on the server, so the Explorer's files, git, search, watch and terminal commands run there
+ * (host.ts admits them in ssh mode only), and Loop runs its stages there too. Factory is the Loop board for the work
+ * items, so it runs on the same server backend. Auto Tasks runs its agent tasks through the server core and its revert
+ * guard on the server folder. Graph is generated there by the helper. Doc Gen and Visual generate with the server's core
+ * and save into a server folder. The other local-only screens stay out. Its own list, so the two can diverge later.
  */
-export const SSH_SECTIONS: readonly SectionId[] = [...REMOTE_SECTIONS, "explorer", "loop"];
+export const SSH_SECTIONS: readonly SectionId[] = [...REMOTE_SECTIONS, "explorer", "autotasks", "loop", "conflicts", "graph", "docgen", "visual"];
 export const LOCAL_ONLY_NOTICE = "This screen reads files or runs processes on the local computer. It is unavailable when the app is connected to a hub.";
 const LOCAL_ONLY_NOTICE_SSH = "This screen reads files or runs processes on the local computer. It is unavailable when the app is connected to an SSH server.";
 /** The notice for a section the current mode cannot serve: hub mode keeps its text, ssh mode names the server instead. */

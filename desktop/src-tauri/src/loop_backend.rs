@@ -224,6 +224,7 @@ pub(crate) fn remote_stage(
 
 fn stage_job(stage_id: &str, loop_id: String, run_id: Option<&str>, hash: Option<String>, timeout_secs: Option<u64>) -> JobReq {
     JobReq {
+        graph: None,
         kind: JobKind::Stage,
         stage_id: stage_id.to_string(),
         loop_id,
@@ -243,6 +244,7 @@ pub(crate) fn remote_fault(remote: &Remote, connector: &dyn Connector, grant: &G
     let (project, work) = approval_roots(remote, connector)?;
     grant.store.authorize_fault_at(token, &project, &work, &key, &saved.command, grant.backend, grant.now).map_err(approval_error)?;
     let req = JobReq {
+        graph: None,
         kind: JobKind::Fault,
         stage_id: String::new(),
         loop_id: String::new(),
@@ -268,6 +270,7 @@ pub(crate) fn remote_env(remote: &Remote, connector: &dyn Connector, grant: &Gra
         None => false,
     };
     let req = JobReq {
+        graph: None,
         kind: JobKind::Env,
         stage_id: String::new(),
         loop_id: loop_id.to_string(),
@@ -410,7 +413,23 @@ pub(crate) fn remote_jobs_running() -> usize {
 /// reply is still on its way is stopped once it runs. Returns how many jobs were sent a stop.
 pub(crate) fn cancel_remote_jobs(remote: Option<&Remote>, run_key: &str) -> usize {
     let prefix = format!("{run_key}:");
-    let keys = running_keys(|key| key.starts_with(&prefix));
+    cancel_keys(remote, running_keys(|key| key.starts_with(&prefix)))
+}
+
+/// Stops one job by its key: marks it cancelled, so a job whose start reply is still on its way is stopped once it runs,
+/// and sends `loop_cancel` when the job is already on the helper. Returns how many jobs were sent a stop.
+pub(crate) fn cancel_remote_key(remote: Option<&Remote>, key: &str) -> usize {
+    cancel_keys(remote, vec![key.to_string()])
+}
+
+/// Forgets a stop mark for `key` once nothing can be waiting on that key any more. A mark is only meaningful for a job
+/// that is about to start; one left behind would stop the next job with the same key.
+pub(crate) fn clear_cancel_mark(key: &str) {
+    cancelled().remove(key);
+}
+
+/// Marks `keys` as cancelled and sends each one `loop_cancel` over the live link, if there is one.
+fn cancel_keys(remote: Option<&Remote>, keys: Vec<String>) -> usize {
     cancelled().extend(keys.iter().cloned());
     let Some(client) = remote.and_then(Remote::live_client) else {
         return 0;

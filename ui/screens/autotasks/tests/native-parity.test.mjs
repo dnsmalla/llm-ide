@@ -10,6 +10,17 @@ test("only Source Update runs without a linked repository, as on the Mac", () =>
   assert.equal(m.requiresLinkedRepo("reviewCode"), true);
 });
 
+test("the Auto Tasks screen judges runnability with the shell's mode, not always this Mac", () => {
+  const ssh = m.taskEnvFor("ssh", true);
+  assert.equal(ssh.mode, "ssh");
+  assert.equal(m.desktopRunnable("loop.regression", ssh), true, "its stage runs on the ssh server");
+  assert.equal(m.desktopRunnable("review.code", ssh), true);
+  assert.equal(m.desktopRunnable("review.code", m.taskEnvFor("ssh", false)), false, "a repo task still needs a linked repository");
+  assert.equal(m.taskEnvFor("local", true).mode, "local");
+  assert.equal(m.taskEnvFor(undefined, true).mode, "local");
+  assert.equal(m.taskEnvFor("remote", true).mode, "remote");
+});
+
 test("task labels match the Mac catalog", () => {
   assert.equal(m.AUTO_TASK_BY_ID["issues.from_notes"].label, "Sources → Issue");
   assert.equal(m.AUTO_TASK_BY_ID["review.merge"].label, "Review & Merge");

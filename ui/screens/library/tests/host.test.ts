@@ -8,8 +8,9 @@ test("host errors become codes; the raw detail is never the UI text", () => {
   assert.equal(toNotesError("something odd").code, "io");
   assert.equal(toNotesError(new Error('host command "notes_list" is not available outside the desktop app')).code, "unavailable");
   assert.equal(toNotesError(new NotesError("no_root")).code, "no_root");
+  assert.equal(toNotesError("no_llm_doc: the project has no llm-doc folder").code, "no_llm_doc");
   assert.equal(toNotesError(undefined).code, "io");
-  for (const code of ["no_root", "invalid_root", "outside_root", "not_found", "not_downloaded", "too_large", "invalid_path", "io", "budget", "unavailable"] as const) {
+  for (const code of ["no_root", "no_llm_doc", "invalid_root", "outside_root", "not_found", "not_downloaded", "too_large", "invalid_path", "io", "budget", "unavailable"] as const) {
     assert.ok(notesErrorText(code).length > 10);
     assert.ok(!notesErrorText(code).includes(":"), "no raw `code: detail` text");
   }

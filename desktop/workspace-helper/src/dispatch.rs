@@ -3,15 +3,19 @@
 //! an `internal` error so one bad request cannot stop the helper.
 
 use std::cell::RefCell;
+use std::path::Path;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Arc;
 
 use llmide_workspace_core::commands::{self, is_confirmed_command, is_fs_command, is_git_command};
+use llmide_workspace_core::docgen;
 use llmide_workspace_core::git::git_binary;
 use llmide_workspace_core::loops::jobs::JobReq;
 use llmide_workspace_core::loops::table;
+use llmide_workspace_core::notes::table as notes_table;
 use llmide_workspace_core::project::clone::CloneRequest;
 use llmide_workspace_core::search::Searches;
+use llmide_workspace_core::trash::OsTrash;
 use llmide_workspace_core::wire::{CMD_LOOP_CANCEL, CMD_LOOP_JOB_START, CMD_LOOP_PING};
 use llmide_workspace_core::{err, FsError, R};
 use serde_json::Value;
@@ -127,6 +131,9 @@ fn run_command(session: &mut Session, req: &Request) -> R<Value> {
             TWO_QUESTIONS_RAN.store(true, std::sync::atomic::Ordering::SeqCst);
             Ok(Value::Null)
         }),
+        // Doc Gen's output folder is an absolute server path the user picked, so these need no open folder.
+        "docgen_dir_check" => commands::to_value(&docgen::check_dir(Path::new(&arg::<String>(args, "path")?))?),
+        "docgen_write" => docgen_write(args),
         "fs_open_pdf" => err("unsupported", "opening a PDF in this computer's viewer is not available for a server folder"),
         "reveal_in_os" => err("unsupported", "showing a file in this computer's file manager is not available for a server folder"),
         #[cfg(test)]
@@ -135,42 +142,89 @@ fn run_command(session: &mut Session, req: &Request) -> R<Value> {
             let root = session.root()?;
             table::run(&root, cmd, args)
         }
+        // Why: the Library's notes are files in the open folder's `llm-doc`, read and written by the same core code
+        // the desktop runs for a local project, so the server's notes obey the same root, hash and trash rules.
+        _ if notes_table::is_notes_command(cmd) => {
+            let root = session.root()?;
+            // Why: a note write runs here on the worker, while a Doc Gen revision can run on its own thread in the same
+            // llm-doc folder. Both take the mutation guard, so one cannot rename between the other's steps. The delete
+            // takes it here too, because the session's trasher cannot move to a thread.
+            let _serial = loop_jobs::is_mutating(cmd).then(|| session.jobs.mutation_guard());
+            notes_table::run(&root, cmd, args, session.trasher())
+        }
         _ if is_fs_command(cmd) || is_git_command(cmd) => table_command(session, req),
         _ => err("unsupported", format!("the helper does not run `{cmd}`")),
     }
 }
 
+/// Writes one Doc Gen document into a server folder. Relative folders are refused before the core sees them.
+///
+/// NOTE: the folder is whatever absolute path the host passes, not one the helper chose. That is a design decision:
+/// the host passes only the backend-bound folder it checked, so the helper trusts that choice instead of keeping its
+/// own list of allowed folders. The core's rules (a single name, no symlinks, a revision that matches) still apply.
+fn docgen_write(args: &Value) -> R<Value> {
+    let dir = arg::<String>(args, "dir")?;
+    if !Path::new(&dir).is_absolute() {
+        return err("invalid_path", "the output folder must be a full path");
+    }
+    let expected = args.get("expectedHash").and_then(Value::as_str);
+    let saved = docgen::write_one(Path::new(&dir), &arg::<String>(args, "name")?, &arg::<String>(args, "text")?, expected)?;
+    commands::to_value(&saved)
+}
+
 /// Whether the worker hands this request to `run_in_background`. Short Loop commands are the only ones: a worktree
 /// prepare or a remove runs git and can take a while, and the Explorer must not wait behind it.
 pub fn runs_in_background(req: &Request) -> bool {
-    table::is_loop_command(&req.cmd)
+    table::is_loop_command(&req.cmd) || req.cmd == "docgen_write" || BACKGROUND_NOTES.contains(&req.cmd.as_str())
 }
 
-/// Runs a short Loop command on its own thread and sends its answer with the request's id. The host matches answers by
-/// id, so an answer may come after the answers to requests sent later. The open folder is read here, on the worker.
+/// The notes reads that can take a while (a 20 000-entry walk, a 4 MB batch of heads). `notes_delete_many` is not
+/// here: it moves notes to the trash through the session's trasher, which a worker thread cannot own.
+const BACKGROUND_NOTES: [&str; 3] = ["notes_list", "notes_read", "notes_heads"];
+
+/// The body of a background command. Only the Loop table and `BACKGROUND_NOTES` reach here, and none of the notes
+/// reads trashes anything, so the OS trasher is never used for a note here.
+fn run_background_command(root: &std::path::Path, req: &Request) -> R<Value> {
+    if notes_table::is_notes_command(&req.cmd) {
+        return notes_table::run(root, &req.cmd, &req.args, &OsTrash);
+    }
+    table::run(root, &req.cmd, &req.args)
+}
+
+/// Runs a background command on its own thread and sends its answer with the request's id. The host matches answers by
+/// id, so an answer may come after the answers to requests sent later. A Loop command works in the open folder, read
+/// here on the worker; a Doc Gen write names its own server folder and needs none.
 pub fn run_in_background(session: &Session, req: Request) {
     let id = req.id;
-    let root = match session.root() {
-        Ok(root) => root,
-        Err(e) => {
-            session.out.send(&err_response(id, e.code, &e.message));
-            return;
+    let root = if table::is_loop_command(&req.cmd) || BACKGROUND_NOTES.contains(&req.cmd.as_str()) {
+        match session.root() {
+            Ok(root) => Some(root),
+            Err(e) => {
+                session.out.send(&err_response(id, e.code, &e.message));
+                return;
+            }
         }
+    } else {
+        None
     };
     let out = Arc::clone(&session.out);
     let jobs = Arc::clone(&session.jobs);
     // Counted from before the thread starts, so a stop that begins now waits for this command as well.
     let in_flight = Jobs::command_started(&session.jobs);
-    let spawned = std::thread::Builder::new().name("loop-command".into()).spawn(move || {
+    let spawned = std::thread::Builder::new().name("helper-command".into()).spawn(move || {
         // The guard lives until the answer is sent, so the end of input waits for the answer too.
         let _in_flight = in_flight;
         let serial = loop_jobs::is_mutating(&req.cmd).then(|| jobs.mutation_guard());
-        let outcome = catch_unwind(AssertUnwindSafe(|| table::run(&root, &req.cmd, &req.args)));
+        let outcome = catch_unwind(AssertUnwindSafe(|| match &root {
+            Some(root) => run_background_command(root, &req),
+            None if req.cmd == "docgen_write" => docgen_write(&req.args),
+            None => err("unsupported", format!("the helper does not run `{}` in the background", req.cmd)),
+        }));
         drop(serial);
         out.send(&answer_for(req.id, outcome));
     });
     if spawned.is_err() {
-        session.out.send(&err_response(id, "internal", "the helper could not start the Loop command"));
+        session.out.send(&err_response(id, "internal", "the helper could not start the command"));
     }
 }
 
@@ -1328,4 +1382,5 @@ mod tests {
     }
 
     include!("dispatch_loop_tests.rs");
+    include!("dispatch_docgen_tests.rs");
 }

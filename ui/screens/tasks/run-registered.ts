@@ -13,6 +13,7 @@ import { approveStage, approvalStatus } from "../loop/native/approvals.ts";
 import { decideRun, resolvePath, type Resolve } from "../autotasks/native/usage.ts";
 import { issuesFromNotesArgs } from "../autotasks/native/model.ts";
 import { taskById, taskFocus } from "./model.ts";
+import { hasLinkedRepoFor } from "./repo-link.ts";
 import { registeredProjectId, repoRelativeTo } from "./project.ts";
 import { runTask, type TaskActions } from "./runner.ts";
 import type { ScheduledOutcome } from "./schedule.ts";
@@ -29,9 +30,12 @@ export interface RegisteredRunInput {
   log(line: string): void;
 }
 
-/** Whether an active saved repository with a clone is linked: the one check Auto Tasks other than Source Update need. */
-export function hasLinkedRepo(): boolean {
-  try { const c = readRepoConfig(); return [...c.saved.github, ...c.saved.gitlab].some((r) => r.active && r.clonePath.trim() !== ""); } catch { return false; }
+/**
+ * Whether the project has a linked repository: the one check Auto Tasks other than Source Update need. In ssh mode the
+ * clone must lie in the server project folder (see repo-link.ts), because the task runs there.
+ */
+export function hasLinkedRepo(projectRoot: string | null = null, ssh = false): boolean {
+  try { return hasLinkedRepoFor(readRepoConfig().saved, projectRoot, ssh); } catch { return false; }
 }
 
 /** Paths git reports as changed right now; null when git cannot say. */

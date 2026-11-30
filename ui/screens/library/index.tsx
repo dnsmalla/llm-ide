@@ -153,5 +153,6 @@ export default function Library({ active, projectRoot, mode }: SectionProps) {
     onExportFile={exportNote}
     exportAvailable={exportNote !== undefined}
     chooseFolder={libraryChooseFor(mode === "ssh", () => void store.chooseRoot())}
+    ssh={mode === "ssh"}
   />;
 }

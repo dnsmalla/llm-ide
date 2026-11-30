@@ -3,6 +3,7 @@
 import { ALIASES, TASKS, TASK_BY_ID } from "./registry.generated.ts";
 import { PROMPTS, PROMPT_PARTS } from "./prompts.generated.ts";
 import type { Availability, TaskDef, TaskEnv } from "./types.ts";
+import { NO_SSH_REPO_REASON } from "./repo-link.ts";
 
 export { ALIASES, PROMPTS, TASKS, TASK_BY_ID };
 
@@ -48,9 +49,25 @@ export function taskById(idOrAlias: string): TaskDef | null {
   return id === null ? null : TASK_BY_ID[id] ?? null;
 }
 
+/** Desktop actions whose host commands are SHARED in ssh_parity.rs: starting a Factory run and opening one for review. */
+const SSH_DESKTOP_ACTIONS: ReadonlySet<string> = new Set(["factory.start", "factory.ship-review"]);
+
+/**
+ * Whether a task that normally needs this computer can run against an ssh server. A shell task runs its Loop stage on
+ * the server (the Loop screen's serverFiles path), an agent or core-route task runs on the server core, and the two
+ * desktop actions only start or open Factory runs, which the server backend already serves. Any other desktop action
+ * still touches this Mac, so it stays refused.
+ */
+export function runsOverSsh(task: TaskDef): boolean {
+  const kind = task.runner?.kind;
+  if (kind === "shell" || kind === "agent" || kind === "core-route") return true;
+  return kind === "desktop-action" && SSH_DESKTOP_ACTIONS.has(task.runner?.action ?? "");
+}
+
 /**
  * The one runnability decision. `features`/`coreFeatures` null means "every feature enabled";
- * an empty `task.features` means the task has no extra capability requirement.
+ * an empty `task.features` means the task has no extra capability requirement. A hub (remote) refuses every local-host
+ * task; an ssh server runs only the ones `runsOverSsh` routes to the server.
  */
 export function taskAvailability(task: TaskDef, env: TaskEnv): Availability {
   if (task.availability.status !== "available") {
@@ -64,11 +81,14 @@ export function taskAvailability(task: TaskDef, env: TaskEnv): Availability {
       return { runnable: false, reason: `The core was started without the ${feature} feature.` };
     }
   }
-  if (env.mode !== "local" && task.requiresLocalHost) {
+  if (env.mode === "remote" && task.requiresLocalHost) {
     return { runnable: false, reason: "Runs on this computer; not available from a hub." };
   }
+  if (env.mode === "ssh" && task.requiresLocalHost && !runsOverSsh(task)) {
+    return { runnable: false, reason: "Runs on this computer and has no SSH server path yet." };
+  }
   if (task.requiresRepo && !env.hasRepo) {
-    return { runnable: false, reason: "No linked repository. Add one in Settings → Repositories." };
+    return { runnable: false, reason: env.mode === "ssh" ? NO_SSH_REPO_REASON : "No linked repository. Add one in Settings → Repositories." };
   }
   if (task.runner?.kind === "desktop-action" && !env.localHost) {
     return { runnable: false, reason: "Needs the desktop app." };

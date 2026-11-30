@@ -40,6 +40,24 @@ test("remote mode refuses a task that needs the local host", () => {
   assert.equal(taskAvailability(t, { ...env, mode: "local" }).runnable, true);
 });
 
+test("ssh mode runs a local-host task whose runner routes to the server", () => {
+  const ssh = { ...env, mode: "ssh" };
+  const shell = { ...base, requiresLocalHost: true, runner: { kind: "shell", stage: { kind: "regressionSweep" } }, output: { kind: "fault-report", persist: "run-record", revertWrites: true } };
+  const agent = { ...base, requiresLocalHost: true, runner: { kind: "agent", prompt: "prompts/x.md" } };
+  const startFactory = { ...base, requiresLocalHost: true, runner: { kind: "desktop-action", action: "factory.start" } };
+  const reviewMerge = { ...base, requiresLocalHost: true, runner: { kind: "desktop-action", action: "factory.ship-review" } };
+  for (const t of [shell, agent, startFactory, reviewMerge]) assert.equal(taskAvailability(t, ssh).runnable, true, t.runner.kind);
+  // The server core answers these, so a remote hub (not ssh) still refuses them.
+  assert.equal(taskAvailability(agent, { ...env, mode: "remote" }).runnable, false);
+});
+
+test("ssh mode refuses a local-host task whose runner has no server path yet, with the reason", () => {
+  const notYet = { ...base, requiresLocalHost: true, runner: { kind: "desktop-action", action: "docs.open-local-folder" } };
+  const result = taskAvailability(notYet, { ...env, mode: "ssh" });
+  assert.equal(result.runnable, false);
+  assert.match(result.reason, /this computer/i);
+});
+
 test("a repo task needs a linked repository", () => {
   const t = { ...base, requiresRepo: true };
   assert.equal(taskAvailability(t, { ...env, hasRepo: false }).runnable, false);

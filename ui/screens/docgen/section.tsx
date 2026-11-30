@@ -117,6 +117,15 @@ export function GenerationSection({ surface, active, projectRoot, mode }: Sectio
     catch { setExportNotice({ kind: "error", message: "The output folder could not be cleared." }); }
   }, []);
 
+  // ssh mode: the folder is on the server. The host checks the typed path and keeps it for this server only.
+  const setServerFolder = useCallback(async (path: string) => {
+    const raw = await invokeHost<unknown>("docgen_destination_set_server", { path });
+    const o = raw && typeof raw === "object" ? raw as { name?: unknown } : null;
+    if (!o || typeof o.name !== "string") throw new Error("The server did not return the folder it chose.");
+    setExternal({ name: o.name });
+    publishExternal(o.name);
+  }, []);
+
   const onReveal = useCallback((path: string) => {
     if (!available) return;
     setRevealNotice(null);
@@ -156,5 +165,5 @@ export function GenerationSection({ surface, active, projectRoot, mode }: Sectio
     if (rel) shellBus.publish({ type: "open-file", path: rel });
   }, []);
   const onOpenSettings = useCallback(() => shellBus.publish({ type: "goto-section", section: "settings", anchor: "providers" }), []);
-  return <DocGenScreen store={deps.store} env={env} active={active} projectRoot={projectRoot} onOpenFile={onOpenFile} onReveal={available ? onReveal : undefined} revealLabel={serverFiles ? COPY_SERVER_PATH_LABEL : undefined} revealNotice={revealNotice} pickTemplateFile={available ? () => pickTemplateFile(invokeHost) : undefined} onOpenExternal={(u) => void openExternal(u)} onOpenSettings={onOpenSettings} mermaid={mermaid} onExport={available ? onExport : undefined} exportNotice={exportNotice} externalDestination={external?.name ?? null} onPickExternal={available ? () => void pickExternal() : undefined} onClearExternal={available ? () => void clearExternal() : undefined} />;
+  return <DocGenScreen store={deps.store} env={env} active={active} projectRoot={projectRoot} onOpenFile={onOpenFile} onReveal={available ? onReveal : undefined} revealLabel={serverFiles ? COPY_SERVER_PATH_LABEL : undefined} revealNotice={revealNotice} pickTemplateFile={available ? () => pickTemplateFile(invokeHost) : undefined} onOpenExternal={(u) => void openExternal(u)} onOpenSettings={onOpenSettings} mermaid={mermaid} onExport={available ? onExport : undefined} exportNotice={exportNotice} externalDestination={external?.name ?? null} onPickExternal={available && !serverFiles ? () => void pickExternal() : undefined} onSetServerFolder={available && serverFiles ? setServerFolder : undefined} onClearExternal={available ? () => void clearExternal() : undefined} />;
 }

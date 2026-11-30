@@ -69,10 +69,12 @@ export interface LibraryScreenProps {
   chooseFolder?: (() => void) | null;
   /** False in ssh mode: the Export action would write to this computer, so it is not offered. */
   exportAvailable?: boolean;
+  /** ssh mode: the notes are the server project's llm-doc, so the empty card points at opening a server project. */
+  ssh?: boolean;
   initialHeight?: number;
 }
 
-export function LibraryScreen({ openPane = null, store, host, write = null, connections, files, runRebuild = null, onOpenExternal, extensions = EXTENSION_PLACEHOLDERS, loadExtensionCounts, active = true, hostAvailable = true, projectOpen = false, onCopyPath, onRevealPath, revealLabel, onExportFile, chooseFolder, exportAvailable = true, initialHeight }: LibraryScreenProps): ReactNode {
+export function LibraryScreen({ openPane = null, store, host, write = null, connections, files, runRebuild = null, onOpenExternal, extensions = EXTENSION_PLACEHOLDERS, loadExtensionCounts, active = true, hostAvailable = true, projectOpen = false, onCopyPath, onRevealPath, revealLabel, onExportFile, chooseFolder, exportAvailable = true, ssh = false, initialHeight }: LibraryScreenProps): ReactNode {
   const chooseAction = chooseFolder === undefined ? () => void store.chooseRoot() : chooseFolder;
   const state = useLibraryState(store);
   const [extensionId, setExtensionId] = useState<string | null>(null);
@@ -242,14 +244,14 @@ export function LibraryScreen({ openPane = null, store, host, write = null, conn
   if (state.rootStatus === "none") {
     return (
       <div className="lib-screen lib-screen-single" hidden={!active}>
-        <NoFolder onChoose={chooseAction} error={state.error} hostAvailable={hostAvailable} canWrite={write !== null} />
+        <NoFolder onChoose={chooseAction} error={state.error} hostAvailable={hostAvailable} canWrite={write !== null} ssh={ssh} />
       </div>
     );
   }
   if (state.rootStatus === "error" && state.records.length === 0) {
     return (
       <div className="lib-screen lib-screen-single" hidden={!active}>
-        <NoFolder onChoose={chooseAction} error={state.error} hostAvailable={hostAvailable} canWrite={write !== null} />
+        <NoFolder onChoose={chooseAction} error={state.error} hostAvailable={hostAvailable} canWrite={write !== null} ssh={ssh} />
       </div>
     );
   }
