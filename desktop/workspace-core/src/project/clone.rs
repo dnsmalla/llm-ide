@@ -196,12 +196,14 @@ pub(crate) fn parse_repo(raw: &str, provider: &str) -> Option<RepoRef> {
     if t.is_empty() || t.len() > 500 || t.chars().any(|c| c.is_control()) {
         return None;
     }
-    // NOTE: only the provider's own host is stripped. Stripping the other host would clone the repository from a host
-    // the user did not pick (a gitlab.com URL saved under GitHub becomes github.com/group/repo).
-    let own_prefix = provider_host_prefix(provider);
-    let rest = if let Some(r) = t.strip_prefix(own_prefix) {
-        r
-    } else if t.starts_with("http://") || t.starts_with("https://") || t.contains(' ') {
+    // NOTE: only the provider's own host is accepted. Stripping the other host would clone the repository from a host
+    // the user did not pick (a gitlab.com URL saved under GitHub becomes github.com/group/repo), so it is refused.
+    let rest = if let Some((host, path)) = split_http_url(t) {
+        if host != provider_host(provider) {
+            return None;
+        }
+        path
+    } else if t.contains("://") || t.contains(' ') {
         return None;
     } else {
         t
@@ -236,13 +238,39 @@ fn provider_host_prefix(provider: &str) -> &'static str {
     if provider == "gitlab" { "https://gitlab.com/" } else { "https://github.com/" }
 }
 
+/// The bare host a provider's full URLs must name (`gitlab.com`, else `github.com`).
+fn provider_host(provider: &str) -> &'static str {
+    if provider == "gitlab" { "gitlab.com" } else { "github.com" }
+}
+
+/// Splits an http(s) URL into its host and path. The scheme and host are case-insensitive and a leading `www.` is
+/// dropped from the host; the path keeps its case and loses its leading slash. None when the text is not http(s).
+fn split_http_url(raw: &str) -> Option<(String, &str)> {
+    let scheme_len = if starts_with_ignore_case(raw, "https://") {
+        8
+    } else if starts_with_ignore_case(raw, "http://") {
+        7
+    } else {
+        return None;
+    };
+    let after = &raw[scheme_len..];
+    let (authority, path) = after.find('/').map_or((after, ""), |i| after.split_at(i));
+    let lower = authority.to_ascii_lowercase();
+    let host = lower.strip_prefix("www.").unwrap_or(&lower).to_string();
+    Some((host, path.trim_start_matches('/')))
+}
+
+fn starts_with_ignore_case(raw: &str, prefix: &str) -> bool {
+    raw.get(..prefix.len()).is_some_and(|head| head.eq_ignore_ascii_case(prefix))
+}
+
 /// The refusal for a full URL that names the other provider's host, so the user is sent to the right tab. None when the
 /// URL is shorthand or names this provider's own host (those go on to `parse_repo`).
 pub(crate) fn provider_mismatch(raw: &str, provider: &str) -> Option<&'static str> {
-    let t = raw.trim();
-    if provider == "gitlab" && t.starts_with("https://github.com/") {
+    let (host, _) = split_http_url(raw.trim())?;
+    if provider == "gitlab" && host == "github.com" {
         Some("This is a GitHub URL. Add it on the GitHub tab.")
-    } else if provider == "github" && t.starts_with("https://gitlab.com/") {
+    } else if provider == "github" && host == "gitlab.com" {
         Some("This is a GitLab URL. Add it on the GitLab tab.")
     } else {
         None
@@ -728,6 +756,24 @@ mod tests {
         assert_eq!(parse_repo(&format!("g/{}", vec!["s"; 20].join("/")), "gitlab"), None, "more than 20 segments");
         assert_eq!(remote_url("gitlab", "group/sub/project"), "https://gitlab.com/group/sub/project.git");
         assert_eq!(remote_url("github", "o/r"), "https://github.com/o/r.git");
+    }
+
+    #[test]
+    fn url_variants_parse_like_the_plain_url() {
+        let r = |path: &str, name: &str| Some(RepoRef { path: path.into(), name: name.into() });
+        for variant in ["https://www.github.com/o/r", "HTTPS://GitHub.com/o/r", "http://github.com/o/r", "https://WWW.GITHUB.COM/o/r"] {
+            assert_eq!(parse_repo(variant, "github"), r("o/r", "r"), "{variant}");
+        }
+        // Path segments keep their case; only scheme and host are folded.
+        assert_eq!(parse_repo("HTTPS://www.GitLab.com/Group/Sub/Repo.git", "gitlab"), r("Group/Sub/Repo", "Repo"));
+        // Other hosts stay refused, even with the variants above.
+        assert_eq!(parse_repo("HTTPS://www.GitLab.com/g/p", "github"), None);
+        assert_eq!(parse_repo("https://www.gitlab.com/..", "gitlab"), None);
+        assert_eq!(parse_repo("ftp://github.com/o/r", "github"), None);
+        assert_eq!(provider_mismatch("HTTPS://www.GitLab.com/g/p", "github"), Some("This is a GitLab URL. Add it on the GitLab tab."));
+        assert_eq!(provider_mismatch("https://www.github.com/o/r", "gitlab"), Some("This is a GitHub URL. Add it on the GitHub tab."));
+        assert_eq!(provider_mismatch("https://www.github.com/o/r", "github"), None);
+        assert_eq!(provider_mismatch("owner/repo", "gitlab"), None);
     }
 
     #[test]

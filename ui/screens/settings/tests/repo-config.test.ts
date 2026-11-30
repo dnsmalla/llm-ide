@@ -318,4 +318,8 @@ test("URL validation refuses a full URL from the other provider and names its ta
   assert.equal(validateRepoUrl("https://gitlab.com/group/sub/repo", "gitlab"), null);
   assert.equal(validateRepoUrl("owner/repo", "github"), null);
   assert.equal(validateRepoUrl("https://gitlab.com/group/repo"), null);
+  // www. and host case name the same host as the clone, so the other tab's message still applies to them.
+  assert.equal(validateRepoUrl("https://www.gitlab.com/group/repo", "github"), "This is a GitLab URL. Add it on the GitLab tab.");
+  assert.equal(validateRepoUrl("HTTPS://WWW.GitHub.com/owner/repo", "gitlab"), "This is a GitHub URL. Add it on the GitHub tab.");
+  assert.equal(validateRepoUrl("https://www.github.com/owner/repo", "github"), null);
 });

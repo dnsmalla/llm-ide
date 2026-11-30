@@ -303,8 +303,10 @@ export function validateRepoUrl(raw: string, provider?: RepoProvider): string | 
       // The URL is saved in the project's repo config: a token in it would sit on disk in plain text.
       if (u.username || u.password) return "Remove the name or token from the URL; add the token in Settings → Repositories.";
       // Mirrors parse_repo's provider check in desktop/workspace-core/src/project/clone.rs: one rule on each side.
-      if (provider === "github" && u.hostname === "gitlab.com") return "This is a GitLab URL. Add it on the GitLab tab.";
-      if (provider === "gitlab" && u.hostname === "github.com") return "This is a GitHub URL. Add it on the GitHub tab.";
+      // URL() lowercases the host; a leading www. is the same host, as parse_repo treats it.
+      const host = u.hostname.replace(/^www\./, "");
+      if (provider === "github" && host === "gitlab.com") return "This is a GitLab URL. Add it on the GitLab tab.";
+      if (provider === "gitlab" && host === "github.com") return "This is a GitHub URL. Add it on the GitHub tab.";
       return u.pathname.replace(/^\/+|\/+$/g, "") ? null : "The URL needs an owner/repo path.";
     } catch {
       return "That is not a valid URL.";
