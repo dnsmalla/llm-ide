@@ -22,8 +22,16 @@ export function parseGithubScopes(headerValue) {
  */
 export function parseGithubExpiry(headerValue) {
   if (typeof headerValue !== 'string') return null;
-  const normalized = headerValue.replace(' UTC', 'Z').replace(' ', 'T');
-  return normalizeExpiry(normalized);
+  // Matched by an explicit pattern: V8's Date parser accepts many shapes, and an unexpected one should read as "no
+  // expiry stated" rather than a wrong date. The offset is ±HHMM (no colon), and UTC is the same as +0000.
+  const match = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) (UTC|[+-]\d{4})$/.exec(headerValue.trim());
+  if (!match) return null;
+  const offset = match[3] === 'UTC' ? '+0000' : match[3];
+  const sign = offset[0] === '-' ? '-' : '+';
+  const hours = Number(offset.slice(1, 3));
+  const minutes = Number(offset.slice(3, 5));
+  if (hours > 23 || minutes > 59) return null;
+  return normalizeExpiry(`${match[1]}T${match[2]}${sign}${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`);
 }
 
 /**
