@@ -217,6 +217,15 @@ function runStaging(args) {
     const core = join(stage, 'core');
     mkdirSync(core, { recursive: true });
     execFileSync(process.execPath, [join(HERE, 'stage-core.mjs'), '--target', 'linux-x64', '--out', core], { cwd: REPO, stdio: 'inherit' });
+    // The server's graph generation runs the bundled CLI with the bundled node (the helper finds both under core/).
+    // stage-core copies the CLI only when the graph-kit submodule is checked out, so a release build must refuse to
+    // ship a server whose graph button would fail on the server.
+    const graphCli = join(core, 'root', 'graph-kit', 'bin', 'graph-kit.js');
+    if (!existsSync(graphCli)) {
+      const msg = `graph-kit CLI missing from the server bundle (${graphCli}): run \`git submodule update --init graph-kit\``;
+      if (process.env.LLMIDE_STAGE_RELEASE === '1') throw new Error(msg);
+      console.warn(`warning: ${msg}; the server cannot generate graphs`);
+    }
     if (compatBytes) {
       // Replaces the linux-x64 prebuild that stage-core keeps; the path is the one stage-core writes and checks.
       const prebuild = join(core, 'root', 'extension', 'node_modules', 'better-sqlite3', 'prebuilds', 'linux-x64.node');

@@ -43,10 +43,11 @@ test("the Cmd+N shortcut only resolves to sections the mode can show", () => {
   }
 });
 
-test("sections: ssh mode lists the hub screens plus the Explorer, which runs on the server", () => {
-  assert.deepEqual(visibleSectionsFor("ssh").map((s) => s.id), ["welcome", "explorer", "autotasks", "conflicts", "issues", "gantt", "loop", "docgen", "visual", "library", "chat", "settings"]);
+test("sections: ssh mode lists the hub screens plus the Explorer, Loop, Factory, Auto Tasks, Graph, Doc Gen and Visual, which run on the server", () => {
+  assert.deepEqual(visibleSectionsFor("ssh").map((s) => s.id), ["welcome", "explorer", "graph", "autotasks", "conflicts", "issues", "gantt", "loop", "docgen", "visual", "library", "chat", "settings"]);
   assert.equal(isSelectableFor("docgen", "ssh"), true);
   assert.equal(isSelectableFor("visual", "ssh"), true);
+  assert.equal(isSelectableFor("graph", "ssh"), true);
   assert.equal(isSelectableFor("chat", "ssh"), true);
   assert.equal(isSelectableFor("explorer", "ssh"), true);
   // A hub has no server folder to browse: its list is unchanged.
@@ -54,11 +55,12 @@ test("sections: ssh mode lists the hub screens plus the Explorer, which runs on 
   assert.deepEqual(visibleSectionsFor("remote").map((s) => s.id), ["welcome", "issues", "gantt", "library", "chat", "settings"]);
 });
 
-test("ssh lists loop, Factory and Auto Tasks; Graph stays out of ssh mode until it moves to the server", () => {
+test("ssh lists loop, Factory, Auto Tasks and graph; a hub has no server folder to scan for graph", () => {
   assert.equal(isSelectableFor("loop", "ssh"), true);
   assert.equal(isSelectableFor("conflicts", "ssh"), true, "Factory runs on the server through the Loop backend");
   assert.equal(isSelectableFor("autotasks", "ssh"), true, "Auto Tasks runs its agent and Loop tasks on the server core");
-  assert.equal(isSelectableFor("graph", "ssh"), false);
+  assert.equal(isSelectableFor("graph", "ssh"), true, "Graph is generated on the server by the helper");
+  assert.equal(isSelectableFor("graph", "remote"), false, "a hub has no server folder to scan");
 });
 
 test("the local-only notice names a hub in hub mode and an SSH server in ssh mode", () => {

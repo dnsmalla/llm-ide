@@ -20,6 +20,7 @@ fn project_with_stage(name: &str, command: &str) -> std::path::PathBuf {
 
 fn stage_req(hash: &str) -> JobReq {
     JobReq {
+        graph: None,
         kind: JobKind::Stage,
         stage_id: "s1".into(),
         loop_id: "l1".into(),
@@ -108,6 +109,7 @@ fn fault_verify_refuses_a_changed_command() {
     std::fs::create_dir_all(&faults).unwrap();
     std::fs::write(faults.join("f1.md"), "---\nverify: printf new > marker.txt\n---\nbody\n").unwrap();
     let req = JobReq {
+        graph: None,
         kind: JobKind::Fault,
         stage_id: String::new(),
         loop_id: String::new(),
@@ -135,6 +137,7 @@ fn env_setup_refuses_a_changed_command_on_a_miss() {
     std::fs::write(root.join("system").join("loop.json"), loop_json.to_string()).unwrap();
     let info = prepare_in(&root, &root, "je1", None, "task", &no_forget).unwrap();
     let req = JobReq {
+        graph: None,
         kind: JobKind::Env,
         stage_id: String::new(),
         loop_id: "l1".into(),
@@ -159,6 +162,7 @@ fn regression_stage_runs_without_a_hash_outside_a_worktree() {
         { "id": "r1", "kind": "regressionSweep", "enabled": true, "command": "" }] } }] });
     std::fs::write(root.join("system").join("loop.json"), loop_json.to_string()).unwrap();
     let req = JobReq {
+        graph: None,
         kind: JobKind::Stage,
         stage_id: "r1".into(),
         loop_id: "l1".into(),
@@ -189,6 +193,7 @@ fn env_setup_runs_without_a_hash_on_a_cache_hit_only() {
     let cancel = AtomicBool::new(false);
     let first = prepare_in(&root, &root, "eh1", None, "task", &no_forget).unwrap();
     let approved = JobReq {
+        graph: None,
         kind: JobKind::Env,
         stage_id: String::new(),
         loop_id: "l1".into(),
@@ -202,7 +207,12 @@ fn env_setup_runs_without_a_hash_on_a_cache_hit_only() {
     assert!(std::path::Path::new(&first.worktree).join("made.txt").exists());
 
     let second = prepare_in(&root, &root, "eh2", None, "task", &no_forget).unwrap();
-    let hit = JobReq { run_id: Some("eh2".into()), expected_hash: None, ..approved.clone() };
+    let hit = JobReq {
+        graph: None,
+        run_id: Some("eh2".into()),
+        expected_hash: None,
+        ..approved.clone()
+    };
     let restored = run_job(&root, &hit, &ShellEnv::LoginShell, None, &cancel).expect("a hit needs no hash");
     assert_eq!(restored["status"], serde_json::json!("restored"));
     assert!(std::path::Path::new(&second.worktree).join("made.txt").exists());
@@ -222,6 +232,7 @@ fn env_setup_without_a_hash_on_a_miss_is_refused() {
     std::fs::write(root.join("system").join("loop.json"), loop_json.to_string()).unwrap();
     let info = prepare_in(&root, &root, "en1", None, "task", &no_forget).unwrap();
     let req = JobReq {
+        graph: None,
         kind: JobKind::Env,
         stage_id: String::new(),
         loop_id: "l1".into(),

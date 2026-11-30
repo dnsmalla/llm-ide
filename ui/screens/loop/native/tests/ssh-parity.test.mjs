@@ -23,11 +23,6 @@ const PARITY_RS = join(HERE, "../../../../../desktop/src-tauri/src/ssh_parity.rs
  * removed, moved below the call, or the call moves to another file.
  */
 const SSH_GUARDED = new Map([
-  ["graph_generate", {
-    reason: "graph generation is not available in ssh mode yet (Ruling 13); the Graph stage is skipped and Test Map falls back",
-    calls: [{ file: "loop/native/stage-exec.ts", count: 2 }],
-    guards: [{ file: "loop/native/stage-exec.ts", locate: /ctx\.host\("graph_generate"/, count: 2, guard: /if \(ctx\.serverFiles\)|!ctx\.serverFiles/, window: 12 }],
-  }],
   ["pick_folder_redeem", {
     reason: "reached only through pickInputPath, and the \"+\" button that calls it is hidden in ssh mode",
     calls: [{ file: "loop/native/pick-input-path.ts", count: 1 }],

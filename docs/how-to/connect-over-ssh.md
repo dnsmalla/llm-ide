@@ -355,13 +355,15 @@ the server. Loop does not read or write this computer's project files in SSH mod
 - **Older server part.** If the server part is older than the app's Loop support, Loop does not run and shows
   `The server part is a different version. Connect again to update it.` Explorer keeps working. Press **Connect**
   to install the matching release.
-- **Graph stage.** The Graph stage is skipped over SSH with the reason `Graph generation is not available in SSH
-  server mode yet.` The rest of the run continues.
+- **Graph.** The Graph screen and the Loop's Graph stage generate the graph on the server, with the server's own Node
+  and the GraphKit CLI bundled in the server part, and Stop cancels that job there. The server's graph comes from the
+  TypeScript scanner (TS/JS call edges), so it can differ from the graph this Mac builds. Auto refresh runs on the
+  server too.
 - **Runs belong to a server folder.** A Loop run belongs to the server folder that was open when it started. Open
   that folder again to continue it; from another server folder, the run cannot be reached.
 - **Factory runs the same way.** The Factory board runs on the server through the same Loop backend, with the same
   approvals and link-loss behaviour as Loop. Its folder picker is hidden in SSH mode, so type the input path.
-- **Still local only.** Graph and Live stay on this computer in SSH mode. Auto Tasks, Doc Gen and Visual are on the
+- **Still local only.** Live stays on this computer in SSH mode. Graph, Auto Tasks, Doc Gen and Visual run on the
   server, see below.
 
 ### Auto Tasks on the server

@@ -118,6 +118,8 @@ pub const SHARED: &[&str] = &[
     "note_create",
     "note_rename",
     "notes_delete_many",
+    "graph_generate",
+    "graph_cancel",
 ];
 
 pub const MAC_ONLY: &[(&str, &str)] = &[
@@ -226,11 +228,10 @@ pub const MAC_ONLY: &[(&str, &str)] = &[
     ("host_bus_proof", "the secret is kept in this Mac's keychain"),
     ("notes_root_choose", "the folder dialog is shown on this Mac; SSH uses the server project's llm-doc"),
     ("notes_root_clear", "forgets this Mac's notes folder setting; SSH has no such setting"),
+    ("graph_path_override", "reads this Mac's LLMIDE_POC_GRAPH spike override, a dev-only path on this Mac"),
 ];
 
 pub const SSH_NOT_YET: &[&str] = &[
-    "graph_generate",
-    "graph_cancel",
     "storage_report",
     "storage_clear",
     "project_open",
@@ -246,7 +247,6 @@ pub const SSH_NOT_YET: &[&str] = &[
     "self_heal_diff",
     "self_heal_apply",
     "self_heal_remove",
-    "graph_path_override",
     "theme_override",
     "section_override",
     "pty_status",

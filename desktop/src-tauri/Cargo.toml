@@ -73,5 +73,8 @@ keyring = { version = "=3.6.3", default-features = false, features = ["sync-secr
 [dev-dependencies]
 # R-034 #11: generate a throwaway CA/leaf to exercise the pin verifier's chain + pin paths.
 rcgen = "=0.13.2"
+# Tauri's mock app (`tauri::test`): the graph command is driven with a real AppHandle in tests. The `test` feature only
+# switches the module on; it adds no crates.
+tauri = { version = "=2.12.7", features = ["tray-icon", "test"] }
 # The core's recording trash fake (`trash::tests::FakeTrash`) for the desktop's git and delete tests.
 llmide-workspace-core = { path = "../workspace-core", features = ["test-util"] }

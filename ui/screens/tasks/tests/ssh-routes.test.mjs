@@ -24,10 +24,10 @@ const ROUTE_FILES = new Map([
 
 /**
  * Host commands a reviewed route may name although they are SSH_NOT_YET. Each one is behind the ssh guard in its file
- * and no route in ROUTE_FILES reaches its call: the Loop's Graph stage is the only caller.
+ * and no route in ROUTE_FILES reaches its call.
  */
 const GUARDED_NOT_REACHED = new Map([
-  ["graph_generate", { file: "loop/native/stage-exec.ts", why: "behind `if (ctx.serverFiles)`; only the Graph stage calls it, the Regression shell stage never does" }],
+  // Empty: graph_generate is SHARED now, so no reached-only guarded command is left.
 ]);
 
 function listBody(rs, name) {
