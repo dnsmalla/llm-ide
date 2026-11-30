@@ -103,16 +103,25 @@ impl ExitGate {
 
 static EXIT_GATE: ExitGate = ExitGate::new();
 
-/// Called from the app's exit paths (`exit_cleanup`, the signal handler). A stage gets 3 s to end after SIGTERM before
-/// it is killed, so the wait covers that and a little more.
+/// The most a quit or an update waits for Loop stages to end. A stage gets 3 s to end after SIGTERM before it is killed,
+/// so this covers that and a little more, and the group is gone before the app returns.
+const EXIT_BUDGET: Duration = Duration::from_millis(4000);
+
+/// Called from the app's exit paths (`exit_cleanup`, the signal handler). Local stages and SSH stages are stopped
+/// together within one `EXIT_BUDGET`: the stops are sent first, then both are waited for. Returns how many were still
+/// running when the wait ended.
 pub(crate) fn stop_all_for_exit() -> usize {
-    // Covers the stage's KILL_GRACE (3 s after TERM) plus a little, so the group is gone before the app returns.
-    EXIT_GATE.stop_all(Duration::from_millis(4000))
+    let until = Instant::now() + EXIT_BUDGET;
+    // An SSH stage runs on the server, so the app cannot kill it; `loop_cancel` tells the helper to stop it, and the
+    // helper's own stop reaches the process group. The helper's answer is what the wait below is for.
+    loop_backend::send_remote_stops(crate::workspace_backend::remote(), until);
+    let local = EXIT_GATE.stop_all(until.saturating_duration_since(Instant::now()));
+    local + loop_backend::wait_remote_jobs(until)
 }
 
-/// Refuses while a stage command runs: an update install or rebuild would stop it mid-work.
+/// Refuses while a stage command runs, local or on the SSH server: an update install or rebuild would stop it mid-work.
 pub(crate) fn refuse_if_stage_running() -> Result<(), String> {
-    if EXIT_GATE.live.load(Ordering::SeqCst) > 0 {
+    if EXIT_GATE.live.load(Ordering::SeqCst) > 0 || loop_backend::remote_jobs_running() > 0 {
         return Err("A Loop step is running; install the update when it finishes.".into());
     }
     Ok(())

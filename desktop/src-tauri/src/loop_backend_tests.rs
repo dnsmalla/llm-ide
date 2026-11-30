@@ -17,6 +17,14 @@ use crate::loop_approval::{remote_approval_status, remote_approve_loop, Approval
 use crate::workspace_backend::{Connector, WorkspaceApi};
 use llmide_workspace_core::loops::env_cache::{ENV_CACHE_STAGE_ID, ENV_CACHE_STAGE_NAME};
 
+/// The Loop jobs of every test share one process-wide registry, and the exit and quit tests check that registry as a
+/// whole. Each test takes this lock first, so no other test's job is in the registry while one of them checks it.
+static SERIAL: Mutex<()> = Mutex::new(());
+
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    SERIAL.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 type Answer = dyn Fn(&str, &Value) -> Result<Value, FsError> + Send + Sync;
 
 /// A fake helper: it records each request, answers with `answer`, and sends events to the subscribed sinks.
@@ -136,6 +144,7 @@ fn spawn_job(remote: Arc<Remote>, helper: Arc<FakeHelper>, req: JobReq, sink: Op
 
 #[test]
 fn v2_helper_loop_command_says_server_older() {
+    let _serial = serial();
     let helper = FakeHelper::new(2, answers);
     let remote = open_remote();
     let connector = FakeConnector(helper.clone());
@@ -152,6 +161,7 @@ fn v2_helper_loop_command_says_server_older() {
 
 #[test]
 fn stage_flow_ssh_uses_expected_hash() {
+    let _serial = serial();
     let helper = FakeHelper::new(LOOP_PROTOCOL, answers);
     let remote = Arc::new(open_remote());
     let hash = command_hash("make test");
@@ -170,6 +180,7 @@ fn stage_flow_ssh_uses_expected_hash() {
 
 #[test]
 fn ssh_output_translated_to_ui_event() {
+    let _serial = serial();
     let helper = FakeHelper::new(LOOP_PROTOCOL, answers);
     let remote = Arc::new(open_remote());
     let lines: Arc<Mutex<Vec<Value>>> = Arc::new(Mutex::new(Vec::new()));
@@ -195,6 +206,7 @@ fn ssh_output_translated_to_ui_event() {
 
 #[test]
 fn helper_error_becomes_the_coded_result() {
+    let _serial = serial();
     let helper = FakeHelper::new(LOOP_PROTOCOL, answers);
     let remote = Arc::new(open_remote());
     let job = spawn_job(remote, helper.clone(), stage_req("run-err", "test", "h"), None);
@@ -206,6 +218,7 @@ fn helper_error_becomes_the_coded_result() {
 
 #[test]
 fn cancel_sends_loop_cancel_in_ssh() {
+    let _serial = serial();
     let helper = FakeHelper::new(LOOP_PROTOCOL, answers);
     let remote = Arc::new(open_remote());
     let job = spawn_job(remote.clone(), helper.clone(), stage_req("run-cancel", "slow", "h"), None);
@@ -221,6 +234,7 @@ fn cancel_sends_loop_cancel_in_ssh() {
 
 #[test]
 fn same_job_key_is_refused_while_running() {
+    let _serial = serial();
     let helper = FakeHelper::new(LOOP_PROTOCOL, answers);
     let remote = Arc::new(open_remote());
     let first = spawn_job(remote.clone(), helper.clone(), stage_req("run-busy", "s", "h"), None);
@@ -235,6 +249,7 @@ fn same_job_key_is_refused_while_running() {
 
 #[test]
 fn backend_identity_requires_pin() {
+    let _serial = serial();
     assert_eq!(identity_text(Some(("alice@host:22".into(), "SHA256:abc".into()))), Ok("ssh:alice@host:22#SHA256:abc".into()));
     assert_eq!(identity_text(Some(("alice@host:22".into(), String::new()))), Err(RECONNECT_MESSAGE.to_string()));
     assert_eq!(identity_text(None), Err(RECONNECT_MESSAGE.to_string()));
@@ -242,6 +257,7 @@ fn backend_identity_requires_pin() {
 
 #[test]
 fn local_backend_has_no_identity() {
+    let _serial = serial();
     // The test process is not in SSH mode, so an approval keeps the local binding (no backend).
     assert_eq!(backend_identity(), Ok(None));
 }
@@ -315,6 +331,7 @@ fn stage_run_json() -> Value {
 
 #[test]
 fn approve_loop_mints_a_grant_bound_to_the_link_for_every_item() {
+    let _serial = serial();
     let server = Arc::new(Mutex::new(items("make test")));
     let helper = server_helper(server, false);
     let (remote, conn, store) = (open_remote(), FakeConnector(helper), ApprovalStore::new());
@@ -333,6 +350,7 @@ fn approve_loop_mints_a_grant_bound_to_the_link_for_every_item() {
 
 #[test]
 fn approval_status_is_pending_until_the_loop_is_approved() {
+    let _serial = serial();
     let server = Arc::new(Mutex::new(items("make test")));
     let (remote, conn, store) = (open_remote(), FakeConnector(server_helper(server, false)), ApprovalStore::new());
     let before = remote_approval_status(&remote, &conn, "l1", Some(SSH_AA), &store, NOW).unwrap();
@@ -344,6 +362,7 @@ fn approval_status_is_pending_until_the_loop_is_approved() {
 
 #[test]
 fn command_changed_between_dialog_and_reread_is_declined() {
+    let _serial = serial();
     let server = Arc::new(Mutex::new(items("make test")));
     let (remote, conn, store) = (open_remote(), FakeConnector(server_helper(server.clone(), false)), ApprovalStore::new());
     let err = remote_approve_loop(&remote, &conn, "l1", Some(SSH_AA), &store, NOW, |_, _| {
@@ -358,6 +377,7 @@ fn command_changed_between_dialog_and_reread_is_declined() {
 
 #[test]
 fn stage_run_refuses_a_hash_the_server_does_not_match() {
+    let _serial = serial();
     let server = Arc::new(Mutex::new(items("make test")));
     let helper = server_helper(server, true);
     let (remote, store) = (open_remote(), ApprovalStore::new());
@@ -370,6 +390,7 @@ fn stage_run_refuses_a_hash_the_server_does_not_match() {
 
 #[test]
 fn stage_run_sends_the_hash_of_the_text_the_host_approved() {
+    let _serial = serial();
     let server = Arc::new(Mutex::new(items("make test")));
     let helper = server_helper(server.clone(), false);
     let (remote, conn, store) = (open_remote(), FakeConnector(helper.clone()), ApprovalStore::new());
@@ -385,6 +406,7 @@ fn stage_run_sends_the_hash_of_the_text_the_host_approved() {
 
 #[test]
 fn regression_stage_runs_without_approval_and_not_in_a_worktree() {
+    let _serial = serial();
     let server = Arc::new(Mutex::new(items("make test")));
     let helper = server_helper(server, false);
     let (remote, store) = (open_remote(), ApprovalStore::new());
@@ -403,6 +425,7 @@ fn regression_stage_runs_without_approval_and_not_in_a_worktree() {
 
 #[test]
 fn env_hit_runs_without_a_grant_and_sends_no_hash() {
+    let _serial = serial();
     let server = Arc::new(Mutex::new(items("make test")));
     let helper = server_helper(server, false);
     let (remote, store) = (open_remote(), ApprovalStore::new());
@@ -422,6 +445,7 @@ fn env_hit_runs_without_a_grant_and_sends_no_hash() {
 
 #[test]
 fn env_setup_sends_the_hash_when_the_host_holds_a_grant() {
+    let _serial = serial();
     let server = Arc::new(Mutex::new(items("make test")));
     let helper = server_helper(server.clone(), false);
     let (remote, conn, store) = (open_remote(), FakeConnector(helper.clone()), ApprovalStore::new());
@@ -435,6 +459,7 @@ fn env_setup_sends_the_hash_when_the_host_holds_a_grant() {
 
 #[test]
 fn a_job_past_its_ceiling_is_stopped_and_reported() {
+    let _serial = serial();
     let helper = FakeHelper::new(LOOP_PROTOCOL, answers);
     let remote = open_remote();
     let req = stage_req("run-slow", "slow", "h");
@@ -447,6 +472,7 @@ fn a_job_past_its_ceiling_is_stopped_and_reported() {
 /// stop, so the host sends the stop again once the reply arrives.
 #[test]
 fn stop_before_the_start_reply_is_sent_again_after_it() {
+    let _serial = serial();
     let slot: Arc<Mutex<Option<Arc<Remote>>>> = Arc::new(Mutex::new(None));
     let stopper = slot.clone();
     let helper = FakeHelper::new(LOOP_PROTOCOL, move |cmd, args| {
@@ -476,6 +502,7 @@ fn stop_before_the_start_reply_is_sent_again_after_it() {
 /// Each kind's wait is its own limit plus the grace: env setup defaults to 30 minutes, a stage to 10.
 #[test]
 fn job_ceiling_follows_the_kinds_default_limit() {
+    let _serial = serial();
     let mut env = stage_req("run-ceil", "s", "h");
     env.kind = JobKind::Env;
     env.timeout_secs = None;
@@ -491,6 +518,7 @@ fn job_ceiling_follows_the_kinds_default_limit() {
 /// is never pinged.
 #[test]
 fn host_pings_the_helper_only_while_a_job_runs() {
+    let _serial = serial();
     let helper = FakeHelper::new(LOOP_PROTOCOL, answers);
     let remote = Arc::new(open_remote());
     let req = stage_req("run-ping", "quiet", "h");
@@ -507,4 +535,56 @@ fn host_pings_the_helper_only_while_a_job_runs() {
     let after_end = helper.sent(CMD_LOOP_PING).len();
     std::thread::sleep(Duration::from_millis(200));
     assert_eq!(helper.sent(CMD_LOOP_PING).len(), after_end, "no ping once the job has ended");
+}
+
+/// Quitting the app stops an SSH stage: the exit sends `loop_cancel` for it, and the wait ends when the helper reports
+/// the job's end.
+#[test]
+fn exit_sends_loop_cancel_and_waits_for_the_remote_job() {
+    let _serial = serial();
+    let helper = FakeHelper::new(LOOP_PROTOCOL, answers);
+    let remote = Arc::new(open_remote());
+    let job = spawn_job(remote.clone(), helper.clone(), stage_req("run-quit", "slow", "h"), None);
+    helper.wait_for("loop_job_start");
+
+    let until = Instant::now() + Duration::from_secs(5);
+    send_remote_stops(&remote, until);
+    assert_eq!(helper.sent("loop_cancel"), vec![json!({"key": "run-quit:slow"})]);
+
+    helper.emit(EventKind::Loop, json!({"key": "run-quit:slow", "ok": {"cancelled": true}}));
+    assert_eq!(wait_remote_jobs(until), 0, "the job ended within the budget");
+    job.join().unwrap().expect("the job ends with its result");
+}
+
+/// A helper that never reports the end does not hold the exit past its budget: the wait gives up and reports the job.
+#[test]
+fn exit_gives_up_on_a_remote_job_that_never_ends() {
+    let _serial = serial();
+    let helper = FakeHelper::new(LOOP_PROTOCOL, answers);
+    let remote = Arc::new(open_remote());
+    let job = spawn_job(remote.clone(), helper.clone(), stage_req("run-stuck", "slow", "h"), None);
+    helper.wait_for("loop_job_start");
+
+    let started = Instant::now();
+    let left = wait_remote_jobs(Instant::now() + Duration::from_millis(300));
+    assert!(left >= 1, "the stuck job is still counted");
+    assert!(started.elapsed() < Duration::from_secs(3), "the wait stayed within its budget");
+
+    helper.emit(EventKind::Loop, json!({"key": "run-stuck:slow", "ok": {}}));
+    job.join().unwrap().expect("the job ends once the helper reports it");
+}
+
+/// A running SSH stage refuses an update or a rebuild, as a local one does.
+#[test]
+fn a_running_remote_stage_blocks_an_update() {
+    let _serial = serial();
+    let helper = FakeHelper::new(LOOP_PROTOCOL, answers);
+    let remote = Arc::new(open_remote());
+    let job = spawn_job(remote.clone(), helper.clone(), stage_req("run-block", "slow", "h"), None);
+    helper.wait_for("loop_job_start");
+
+    assert!(crate::loop_runner::refuse_if_stage_running().is_err(), "a remote stage counts as running");
+
+    helper.emit(EventKind::Loop, json!({"key": "run-block:slow", "ok": {}}));
+    job.join().unwrap().expect("the job finishes");
 }

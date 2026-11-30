@@ -395,11 +395,22 @@ pub(crate) fn cancel(run_key: &str) {
     }
 }
 
+/// The keys of the running jobs that `keep` accepts.
+fn running_keys(keep: impl Fn(&str) -> bool) -> Vec<String> {
+    running().keys().filter(|key| keep(key)).cloned().collect()
+}
+
+/// How many SSH Loop jobs are waiting for a result: a stage, an env setup or a fault verify on the server that has not
+/// ended. The app counts them with its local stages before an update or a rebuild.
+pub(crate) fn remote_jobs_running() -> usize {
+    running().len()
+}
+
 /// Sends `loop_cancel` for every running job whose key belongs to `run_key`, and marks each one so a job whose start
 /// reply is still on its way is stopped once it runs. Returns how many jobs were sent a stop.
 pub(crate) fn cancel_remote_jobs(remote: Option<&Remote>, run_key: &str) -> usize {
     let prefix = format!("{run_key}:");
-    let keys: Vec<String> = running().keys().filter(|key| key.starts_with(&prefix)).cloned().collect();
+    let keys = running_keys(|key| key.starts_with(&prefix));
     cancelled().extend(keys.iter().cloned());
     let Some(client) = remote.and_then(Remote::live_client) else {
         return 0;
@@ -408,4 +419,38 @@ pub(crate) fn cancel_remote_jobs(remote: Option<&Remote>, run_key: &str) -> usiz
         let _ = client.call(CMD_LOOP_CANCEL, json!({"key": key}), None);
     }
     keys.len()
+}
+
+/// The exit's stop for every SSH Loop job: marks them all and sends `loop_cancel` for each, from a thread, and waits for
+/// those sends only until `until`. The send is off the caller's thread because a helper whose network has vanished
+/// answers nothing, and a plain call would hold the app's exit for the call's own minute.
+pub(crate) fn send_remote_stops(remote: &Remote, until: Instant) {
+    let keys = running_keys(|_| true);
+    if keys.is_empty() {
+        return;
+    }
+    cancelled().extend(keys.iter().cloned());
+    let Some(client) = remote.live_client() else {
+        return;
+    };
+    let (done, sent) = mpsc::channel();
+    std::thread::spawn(move || {
+        for key in keys {
+            let _ = client.call(CMD_LOOP_CANCEL, json!({"key": key}), None);
+        }
+        let _ = done.send(());
+    });
+    let _ = sent.recv_timeout(until.saturating_duration_since(Instant::now()));
+}
+
+/// Waits, at most until `until`, for every SSH Loop job to end, and returns how many were still running then. A job
+/// ends when its result arrives or its channel closes, so a stop sent to a live helper ends the wait at once.
+pub(crate) fn wait_remote_jobs(until: Instant) -> usize {
+    loop {
+        let left = remote_jobs_running();
+        if left == 0 || Instant::now() >= until {
+            return left;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
 }
