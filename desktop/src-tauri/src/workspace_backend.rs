@@ -536,7 +536,7 @@ impl Remote {
     /// of its own, so a document can be saved while no project is open.
     pub(crate) fn docgen_call(&self, connector: &dyn Connector, cmd: &str, args: Value) -> R<Value> {
         let client = self.ensure(connector)?;
-        self.settle(client.call(cmd, args, None))
+        self.settle(client.call(cmd, args, None)).map_err(older_helper)
     }
 
     /// The channel if it is up, without connecting. Stop uses it: a Stop must not start a new helper.
@@ -755,6 +755,16 @@ pub(crate) async fn on_remote<T: Send + 'static>(call: impl FnOnce(&Remote, &dyn
     tauri::async_runtime::spawn_blocking(move || call(remote(), &LinkConnector))
         .await
         .map_err(|e| FsError { code: "io", message: format!("task failed: {e}") })?
+}
+
+/// A protocol-3 helper older than this app answers `unsupported` for a command it does not know; the user sees the
+/// usual "server part is older" text instead of a raw error.
+pub(crate) fn older_helper(err: FsError) -> FsError {
+    if err.code == "unsupported" {
+        FsError { code: crate::ssh_workspace::VERSION_CODE, message: crate::ssh_workspace::VERSION_MESSAGE.into() }
+    } else {
+        err
+    }
 }
 
 /// Runs `f` on a blocking thread, which SSH calls need so the UI thread never waits on the server.

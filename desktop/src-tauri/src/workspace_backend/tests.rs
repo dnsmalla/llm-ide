@@ -1090,3 +1090,16 @@ fn local_mode_unchanged() {
     assert_eq!(refuse_in_ssh_mode().expect_err("ssh refuses").code, "ssh_mode");
     crate::core_host::set_process_mode(0);
 }
+
+#[test]
+fn an_older_helper_unsupported_answer_reads_as_the_version_message() {
+    let mapped = older_helper(FsError { code: "unsupported", message: "the helper does not run `docgen_write`".into() });
+    assert_eq!(mapped.code, crate::ssh_workspace::VERSION_CODE);
+    assert_eq!(mapped.message, crate::ssh_workspace::VERSION_MESSAGE);
+}
+
+#[test]
+fn other_helper_errors_pass_through_unchanged() {
+    let error = FsError { code: "conflict", message: "the file changed on disk".into() };
+    assert_eq!(older_helper(error.clone()), error);
+}
