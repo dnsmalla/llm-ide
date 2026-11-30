@@ -1,4 +1,7 @@
 mod attach;
+mod ssh_parity;
+#[cfg(test)]
+mod ssh_parity_tests;
 #[cfg(feature = "spike")]
 mod ax_probe;
 mod capture_validate;
