@@ -514,9 +514,17 @@ work until `claude login` succeeds on the server.
 - **Non-empty folders are set up only on request.** Opening an empty server folder sets it up as a project. A folder
   that already has files is not written on open. It becomes a project only when you press Rebuild missing folders.
   A clone into it adds only `code/<name>`.
-- **The local notes folder and Reveal stay local.** SSH mode keeps Library notes in the server folder's `llm-doc`, not
-  in this computer's notes folder. Reveal buttons show Copy server path instead. Loop, Factory, Auto Tasks, Graph, Doc Gen
-  and Visual run on the server, see [Loop on the server](#loop-on-the-server).
+- **Library notes are the server project's `llm-doc`.** SSH mode reads and writes Library notes in the `llm-doc`
+  folder of the open server project, not in a notes folder on this computer. **Choose folder…** is not available
+  over SSH. If the open server folder has no project or no `llm-doc` folder, the Library card says so.
+- **Reveal copies the server path.** Reveal buttons show **Copy server path** instead, because this computer cannot
+  open a server folder.
+- **Auto Tasks run on the server.** Their agent and Loop-based tasks run in the server core. The schedule itself
+  lives on this Mac; see [Auto Tasks on the server](#auto-tasks-on-the-server).
+- **Live capture stays on this Mac.** Start, stop and recover are refused while the app is connected to a server.
+  Capture resumes on this Mac when you switch back to this computer.
+- **Loop, Factory, Graph, Doc Gen and Visual run on the server.** See [Loop on the server](#loop-on-the-server)
+  and the sections above.
 - **No push, fetch or pull in Changes.** Push and pull run from the terminal on the server.
 - **Linux x86_64 only.** Other systems are refused before anything is installed.
 - **2 GB of free disk.** Test shows the free space, and Connect refuses a server with less than 2048 MB free.
