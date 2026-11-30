@@ -158,6 +158,10 @@ fn docgen_write(args: &Value) -> R<Value> {
     let dir = arg::<String>(args, "dir")?;
     if !Path::new(&dir).is_absolute() {
         return err("invalid_path", "the output folder must be a full path");
+///
+/// NOTE: the folder is whatever absolute path the host passes, not one the helper chose. That is a design decision:
+/// the host passes only the backend-bound folder it checked, so the helper trusts that choice instead of keeping its
+/// own list of allowed folders. The core's rules (a single name, no symlinks, a revision that matches) still apply.
     }
     let expected = args.get("expectedHash").and_then(Value::as_str);
     let saved = docgen::write_one(Path::new(&dir), &arg::<String>(args, "name")?, &arg::<String>(args, "text")?, expected)?;
