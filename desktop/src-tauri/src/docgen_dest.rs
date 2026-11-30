@@ -175,10 +175,11 @@ pub async fn docgen_destination_pick() -> Result<Option<Destination>, FsError> {
 /// returns its canonical form; the host keeps that form, bound to this link's identity.
 #[tauri::command]
 pub async fn docgen_destination_set_server(path: String) -> Result<Destination, FsError> {
+    // Refused before the blocking task starts: outside SSH mode there is no server to check the folder on.
+    if !is_ssh_mode() {
+        return Err(FsError { code: "no_server", message: "the server folder needs an SSH server connection".into() });
+    }
     on_remote(move |remote, connector| {
-        if !is_ssh_mode() {
-            return Err(FsError { code: "no_server", message: "the server folder needs an SSH server connection".into() });
-        }
         let identity = ssh_identity()?;
         let checked: CheckedDir = decode(remote.docgen_call(connector, "docgen_dir_check", json!({ "path": path }))?)?;
         let stored = SshStored { backend: identity, dir: checked.path, name: checked.name.clone() };
