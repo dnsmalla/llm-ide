@@ -3,7 +3,7 @@
 // renders and tests without Tauri; index.tsx wires the real ones.
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { DocIcon, StatusBanner } from "@llmide/ui-kit";
-import type { NotesHost } from "./host.ts";
+import { notesErrorText, type NotesHost } from "./host.ts";
 import type { LibraryStore } from "./library-store.ts";
 import { IDLE_REBUILD, type RebuildProgress } from "./index-rebuild.ts";
 import type { NoteRecord } from "./notes-model.ts";
@@ -66,8 +66,8 @@ export interface LibraryScreenProps {
   revealLabel?: string;
   /** Host save panel for Export; absent writes a copy into the notes folder. */
   onExportFile?: (name: string, text: string) => Promise<string | null>;
-  /** "Choose folder…": undefined keeps the notes-folder chooser; null hides it (ssh mode: the folder is on this computer). */
-  chooseFolder?: (() => void) | null;
+  /** "Choose folder…": absent keeps this computer's notes-folder chooser; ssh mode passes the server folder picker. */
+  chooseFolder?: () => void;
   /** ssh mode: forgets the folder chosen on the server. */
   onClearFolder?: (() => void);
   /** False in ssh mode: the Export action would write to this computer, so it is not offered. */
@@ -244,17 +244,20 @@ export function LibraryScreen({ openPane = null, store, host, write = null, conn
       </div>
     );
   }
+  // A refused folder pick is shown in place of the card's own error; the folder in use is still the one shown.
+  const cardError = state.refusal ? state.refusal.code : state.error;
+  const cardDetail = state.refusal ? state.refusal.detail : state.errorDetail;
   if (state.rootStatus === "none") {
     return (
       <div className="lib-screen lib-screen-single" hidden={!active}>
-        <NoFolder onChoose={chooseAction} error={state.error} errorDetail={state.errorDetail} hostAvailable={hostAvailable} canWrite={write !== null} ssh={ssh} />
+        <NoFolder onChoose={chooseAction} error={cardError} errorDetail={cardDetail} hostAvailable={hostAvailable} canWrite={write !== null} ssh={ssh} />
       </div>
     );
   }
   if (state.rootStatus === "error" && state.records.length === 0) {
     return (
       <div className="lib-screen lib-screen-single" hidden={!active}>
-        <NoFolder onChoose={chooseAction} error={state.error} errorDetail={state.errorDetail} hostAvailable={hostAvailable} canWrite={write !== null} ssh={ssh} />
+        <NoFolder onChoose={chooseAction} error={cardError} errorDetail={cardDetail} hostAvailable={hostAvailable} canWrite={write !== null} ssh={ssh} />
       </div>
     );
   }
@@ -264,6 +267,7 @@ export function LibraryScreen({ openPane = null, store, host, write = null, conn
       <div className="lib-list-pane">
         <div className="lib-list-col">
           {linkNotice && <StatusBanner severity="info" message={linkNotice} onDismiss={() => setLinkNotice(null)} />}
+          {state.refusal && <StatusBanner severity="error" message={notesErrorText(state.refusal.code, state.refusal.detail)} onDismiss={() => store.clearRefusal()} />}
           {state.error && state.records.length > 0 && <StatusBanner severity="warning" message="Some notes could not be listed. The list may be incomplete." />}
           <NoteList
             store={store}

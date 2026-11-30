@@ -61,6 +61,8 @@ export interface LibraryState {
   error: NotesErrorCode | null;
   /** The host's readable message for an error code without wording of its own; only read next to `error`. */
   errorDetail: string;
+  /** A folder pick the host refused (ssh mode). Shown as a banner; the folder in use does not change. */
+  refusal: NotesError | null;
   listing: { phase: "idle" | "listing" | "done" | "error"; loaded: number };
   heads: { done: number; total: number };
   /** Bumps whenever `records` changes (memo key for derived rows). */
@@ -143,6 +145,7 @@ export class LibraryStore {
       root: null,
       error: null,
       errorDetail: "",
+      refusal: null,
       listing: { phase: "idle", loaded: 0 },
       heads: { done: 0, total: 0 },
       version: 0,
@@ -183,7 +186,7 @@ export class LibraryStore {
   // ---- lifecycle ------------------------------------------------------------------------
 
   async init(): Promise<void> {
-    this.patch({ rootStatus: "loading", error: null });
+    this.patch({ rootStatus: "loading", error: null, refusal: null });
     try {
       const root = await this.host.rootGet();
       if (this.disposed) return;
@@ -218,8 +221,8 @@ export class LibraryStore {
   }
 
   /**
-   * ssh mode: the folder the server picker chose. The host checks it; a refused folder shows its code and the current
-   * notes stay as they were.
+   * ssh mode: the folder the server picker chose. The host checks it. A refused folder is a refusal, not a load error:
+   * it is shown as a banner, and the folder in use (or the "no folder" card) stays as it was.
    */
   async setServerRoot(path: string): Promise<void> {
     try {
@@ -227,8 +230,13 @@ export class LibraryStore {
       if (this.disposed) return;
       await this.useRoot(root);
     } catch (e) {
-      this.fail(toNotesError(e));
+      if (!this.disposed) this.patch({ refusal: toNotesError(e) });
     }
+  }
+
+  /** Hides the refusal banner of the last folder pick. */
+  clearRefusal(): void {
+    this.patch({ refusal: null });
   }
 
   /** ssh mode: forgets the chosen server folder. The project folder, when one is open, takes over again. */
@@ -249,7 +257,7 @@ export class LibraryStore {
     // The query and its hits were for the previous folder.
     this.rawHits = [];
     this.search?.clear();
-    this.patch({ rootStatus: "ready", root, error: null, selectedRel: null });
+    this.patch({ rootStatus: "ready", root, error: null, refusal: null, selectedRel: null });
     this.loadHiddenFor(root.root);
     await this.scan();
   }

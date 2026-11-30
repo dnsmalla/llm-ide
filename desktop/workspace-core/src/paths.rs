@@ -81,6 +81,26 @@ pub fn validate_root(chosen: &Path, home: &Path) -> Result<PathBuf, String> {
     Ok(real)
 }
 
+/// Why a folder the user named on the SSH server was refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NamedRootRefusal {
+    /// The path is relative, so it would resolve against whatever directory the helper runs in.
+    NotAbsolute,
+    /// Missing, not a folder, or too broad. The callers word it, so the text never says "as a project".
+    Unusable,
+}
+
+/// The one rule for a folder the user names on the SSH server: the Library's notes folder and Doc Gen's output
+/// folder both call it, so the same folder is accepted or refused on both. The folder must be an absolute path that
+/// `validate_root` accepts for this computer's home (it exists, is a folder, is not too broad). A link is followed,
+/// so the rule applies to the folder it really points at.
+pub fn check_named_root(chosen: &Path) -> Result<PathBuf, NamedRootRefusal> {
+    if !chosen.is_absolute() {
+        return Err(NamedRootRefusal::NotAbsolute);
+    }
+    validate_root(chosen, &home_or_empty()).map_err(|_| NamedRootRefusal::Unusable)
+}
+
 /// True when `root` equals, contains or sits inside `protected` (the host's own data folder). Both paths are
 /// compared as given, so pass canonical paths. A project there would let the webview's project-rooted file
 /// commands reach host state such as the saved Loop approvals.

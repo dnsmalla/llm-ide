@@ -65,8 +65,16 @@ fn docgen_dir_check_returns_the_canonical_folder_and_its_name() {
     assert_eq!(reply["name"], "reports");
     assert_eq!(reply["path"], std::fs::canonicalize(&out).unwrap().to_string_lossy().as_ref());
     let missing = f.home.join("missing");
-    assert_eq!(code_of(&f.call(&json!({"id": 2, "cmd": "docgen_dir_check", "args": {"path": missing.to_string_lossy()}}).to_string())), "not_found");
+    assert_eq!(code_of(&f.call(&json!({"id": 2, "cmd": "docgen_dir_check", "args": {"path": missing.to_string_lossy()}}).to_string())), "invalid_root");
     assert_eq!(code_of(&f.call(&json!({"id": 3, "cmd": "docgen_dir_check", "args": {"path": "reports"}}).to_string())), "invalid_path");
+}
+
+#[test]
+fn docgen_dir_check_refuses_a_too_broad_folder_as_the_library_does() {
+    // Why: Doc Gen and the Library share one folder rule, so the home folder is refused by both.
+    let mut f = Fixture::new("docgen-dir-check-broad");
+    let line = json!({"id": 1, "cmd": "docgen_dir_check", "args": {"path": f.home.to_string_lossy()}}).to_string();
+    assert_eq!(code_of(&f.call(&line)), "invalid_root", "the home folder itself is too broad");
 }
 
 #[test]

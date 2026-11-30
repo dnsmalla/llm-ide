@@ -363,9 +363,16 @@ test("setServerRoot stores a server folder and lists it; a refused folder shows 
   await settle(s);
   assert.equal(s.getSnapshot().root?.root, "/srv/notes");
   assert.deepEqual(s.getSnapshot().records.map((r) => r.rel), ["z.md"]);
+  // A refused pick is a banner, not a load error: the folder in use and its notes stay on screen.
   host.serverRefuse = new NotesError("invalid_root");
   await s.setServerRoot("/");
-  assert.equal(s.getSnapshot().error, "invalid_root");
+  assert.equal(s.getSnapshot().refusal?.code, "invalid_root");
+  assert.equal(s.getSnapshot().error, null);
+  assert.equal(s.getSnapshot().rootStatus, "ready");
+  assert.equal(s.getSnapshot().root?.root, "/srv/notes");
+  assert.deepEqual(s.getSnapshot().records.map((r) => r.rel), ["z.md"]);
+  s.clearRefusal();
+  assert.equal(s.getSnapshot().refusal, null);
   host.serverRefuse = null;
   await s.clearServerRoot();
   assert.equal(s.getSnapshot().rootStatus, "none", "the fake has no project folder to fall back to");

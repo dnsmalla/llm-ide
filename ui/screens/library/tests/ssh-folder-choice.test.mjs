@@ -34,5 +34,4 @@ test("Change notes folder: hidden while a project is open, in ssh mode as on thi
   const choose = () => undefined;
   assert.equal(changeFolderFor(true, choose), null, "project open: its llm-doc is the notes folder");
   assert.equal(changeFolderFor(false, choose), choose, "no project: the chosen folder can be changed");
-  assert.equal(changeFolderFor(false, null), null, "no chooser, nothing to offer");
 });

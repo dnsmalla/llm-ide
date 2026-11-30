@@ -36,16 +36,16 @@ pub struct CheckedDir {
     pub path: String,
 }
 
-/// Checks that `path` is an existing folder and returns its canonical form. A relative path is refused, because a
-/// relative folder would resolve against whatever directory the helper happens to be in.
+/// Checks that `path` is a folder this computer accepts as a server folder and returns its canonical form. The rule is
+/// `paths::check_named_root`, the Library's notes-folder rule, so Doc Gen refuses a too-broad folder too (the home
+/// folder, `/`). A relative path is refused, because a relative folder would resolve against the helper's directory.
 pub fn check_dir(path: &Path) -> R<CheckedDir> {
-    if !path.is_absolute() {
-        return Err(FsError { code: "invalid_path", message: "choose a folder by its full path".into() });
-    }
-    let canonical = std::fs::canonicalize(path).map_err(|e| FsError { code: "not_found", message: format!("cannot use that folder: {e}") })?;
-    if !canonical.is_dir() {
-        return Err(FsError { code: "invalid_path", message: "choose a folder".into() });
-    }
+    let canonical = crate::paths::check_named_root(path).map_err(|refusal| match refusal {
+        crate::paths::NamedRootRefusal::NotAbsolute => FsError { code: "invalid_path", message: "choose a folder by its full path".into() },
+        crate::paths::NamedRootRefusal::Unusable => {
+            FsError { code: "invalid_root", message: "that folder cannot be used: it is missing, not a folder, or too broad".into() }
+        }
+    })?;
     let name = canonical.file_name().and_then(|n| n.to_str()).map(str::to_string).unwrap_or_else(|| "Folder".into());
     Ok(CheckedDir { name, path: canonical.to_string_lossy().into_owned() })
 }

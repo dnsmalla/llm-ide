@@ -59,6 +59,30 @@ pub fn identity() -> R<String> {
     }
 }
 
+/// The folder chosen for the current link under the store file `file_name`, if one is chosen for it. Each feature
+/// names its own file, so choosing a folder for one never changes another's.
+pub fn chosen_for_link(file_name: &str) -> R<Option<SshFolder>> {
+    let identity = identity()?;
+    Ok(for_backend(read_at(&store_file(file_name)?), &identity))
+}
+
+/// Stores `dir` (the canonical path the helper checked) as the folder for the current link under `file_name`. `name`
+/// is what the screen shows. Bound to the link's identity, so no other server ever receives it.
+pub fn choose_for_link(file_name: &str, dir: &str, name: &str) -> R<()> {
+    let stored = SshFolder { backend: identity()?, dir: dir.to_string(), name: name.to_string() };
+    write_at(&store_file(file_name)?, &stored).map_err(|message| FsError { code: "io", message })
+}
+
+/// Forgets the folder for the current link under `file_name`. A folder chosen on another server stays as it was.
+pub fn clear_for_link(file_name: &str) -> R<()> {
+    let identity = identity()?;
+    let file = store_file(file_name)?;
+    if for_backend(read_at(&file), &identity).is_some() {
+        clear_at(&file).map_err(|message| FsError { code: "io", message })?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

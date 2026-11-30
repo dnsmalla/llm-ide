@@ -17,7 +17,7 @@ use llmide_workspace_core::{FsError, R};
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
-use crate::ssh_folder::{self, SshFolder};
+use crate::ssh_folder;
 use crate::ssh_workspace::{VERSION_CODE, VERSION_MESSAGE};
 use crate::loop_backend::decode;
 use crate::workspace_backend::{is_ssh_mode, older_helper, on_remote};
@@ -87,12 +87,6 @@ pub(crate) fn current_root() -> Result<PathBuf, String> {
 
 // ---- SSH routing -----------------------------------------------------------------------------
 
-/// The notes folder chosen on the link this computer is on, if one is chosen.
-fn server_folder() -> R<Option<SshFolder>> {
-    let identity = ssh_folder::identity()?;
-    Ok(ssh_folder::for_backend(ssh_folder::read_at(&ssh_folder::store_file(SSH_FILE)?), &identity))
-}
-
 /// Adds the chosen folder to a call as `root`. The helper uses the open folder first and this one only when none is
 /// open, the same order as this computer; `null` when no folder is chosen.
 fn with_chosen_root(mut args: Value, chosen: Option<&str>) -> Value {
@@ -115,7 +109,7 @@ fn notes_error(error: FsError) -> String {
 /// returns, so the screen cannot tell the two apart. Its errors are rebuilt as the local `code: detail` text.
 pub(crate) async fn notes_remote<T: DeserializeOwned + Send + 'static>(cmd: &'static str, args: Value) -> Result<T, String> {
     // Why: a folder that cannot be read (no pinned key yet) is simply not sent, so the call uses the open folder as before.
-    let chosen = server_folder().ok().flatten();
+    let chosen = ssh_folder::chosen_for_link(SSH_FILE).ok().flatten();
     let args = with_chosen_root(args, chosen.as_ref().map(|folder| folder.dir.as_str()));
     let value = on_remote(move |remote, connector| remote.call(connector, cmd, args, &no_ask))
         .await
@@ -147,7 +141,7 @@ pub async fn notes_root_get() -> Result<Option<NotesRootInfo>, String> {
     if is_ssh_mode() {
         // Why: with neither an open server folder nor a chosen one there is nothing to ask about; answering here keeps
         // the card's "open a project" text without a round trip to a server that has nothing to show.
-        let chosen = server_folder().ok().flatten();
+        let chosen = ssh_folder::chosen_for_link(SSH_FILE).ok().flatten();
         if chosen.is_none() && crate::workspace_backend::project_info().is_none() {
             return Ok(None);
         }
@@ -192,12 +186,10 @@ pub async fn notes_root_set_server(path: String) -> Result<NotesRootInfo, String
         return Err(err("no_server", "the server folder needs an SSH server connection"));
     }
     let root = on_remote(move |remote, connector| {
-        let identity = ssh_folder::identity()?;
         let answer = remote.call(connector, "notes_root_check", json!({ "path": path }), &no_ask)?;
         let checked: RootCheck = decode(answer)?;
         let name = root_info(Path::new(&checked.root), false).name;
-        let stored = SshFolder { backend: identity, dir: checked.root.clone(), name };
-        ssh_folder::write_at(&ssh_folder::store_file(SSH_FILE)?, &stored).map_err(|message| FsError { code: "io", message })?;
+        ssh_folder::choose_for_link(SSH_FILE, &checked.root, &name)?;
         Ok(checked.root)
     })
     .await
@@ -232,15 +224,7 @@ pub async fn notes_root_clear() -> Result<(), String> {
 
 /// Clears only the folder chosen for this server link, so another server's folder stays as it was.
 async fn notes_root_clear_remote() -> Result<(), String> {
-    blocking(|| {
-        let identity = ssh_folder::identity().map_err(|e| err(e.code, e.message))?;
-        let file = ssh_folder::store_file(SSH_FILE).map_err(|e| err(e.code, e.message))?;
-        if ssh_folder::for_backend(ssh_folder::read_at(&file), &identity).is_some() {
-            ssh_folder::clear_at(&file)?;
-        }
-        Ok(())
-    })
-    .await
+    blocking(|| ssh_folder::clear_for_link(SSH_FILE).map_err(|e| err(e.code, e.message))).await
 }
 
 #[tauri::command]

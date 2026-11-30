@@ -356,7 +356,7 @@ the server. Loop does not read or write this computer's project files in SSH mod
   server too. If the app quit during a run, the next start records that run as **Interrupted**. A stage is not left
   running on the server.
 - **Older server part.** If the server part is older than the app's Loop support, Loop does not run and shows
-  `The server part is a different version. Connect again to update it.` Explorer keeps working. Press **Connect**
+  `The server part is older than this app. In Settings → Server & Backend → SSH server, press Disconnect and then Connect to update it, then try again.` Explorer keeps working. Press **Connect**
   to install the matching release.
 - **Graph.** The Graph screen and the Loop's Graph stage generate the graph on the server, with the server's own Node
   and the GraphKit CLI bundled in the server part, and Stop cancels that job there. The server's graph comes from the
@@ -407,7 +407,7 @@ The file, git, search and watch commands run in a helper program on the server:
 matches the desktop. The desktop starts it over one SSH channel and talks to it on standard input and output.
 It has no network listener, and it ends when the channel closes. It refuses any folder outside the server user's
 home folder, and it checks that again on every request. If the server part is a different version from the
-desktop, the desktop shows `The server part is a different version. Connect again to update it.`; Connect
+desktop, the desktop shows `The server part is older than this app. In Settings → Server & Backend → SSH server, press Disconnect and then Connect to update it, then try again.`; Connect
 installs the matching release.
 
 The desktop compares the helper's protocol number with its own. It does not compare the version text. The
@@ -583,7 +583,7 @@ Each row starts with the exact sentence the app shows.
 | `This server's system libraries are too old for the standard server bundle (glibc <x.y>; 2.34 needed). Build the compatible bundle and try again.` | The server's glibc is older than 2.34, so the standard bundle cannot load there. | Build the compat bundle (see `desktop/PACKAGING.md`), then try again. |
 | `This folder is no longer on the server.` | The open folder was deleted, renamed or replaced on the server. The app shows the server home. | Open the folder again from the picker, or remove it from the recent folders. |
 | `The connection to the server was lost.` | The channel to the server's helper ended, so a file, git, search or watch request failed. The folder stays open. | Try the action again; the app reconnects on the next request. If it keeps failing, press **Connect** again. |
-| `The server part is a different version. Connect again to update it.` | The helper on the server speaks a different protocol from this desktop. | Press **Connect**. It installs the matching release and then works as usual. |
+| `The server part is older than this app. In Settings → Server & Backend → SSH server, press Disconnect and then Connect to update it, then try again.` | The helper on the server speaks a different protocol from this desktop. | Press **Connect**. It installs the matching release and then works as usual. |
 | `git is not installed on this server.` | The server has no `git`, so **Changes** cannot run. | Install `git` on the server, then reopen the folder. |
 | `cannot move to trash: <reason>` | The server has no usable Trash, so the delete was refused and nothing was removed. | Remove the item in a terminal on the server, or from the server's own tools. |
 | `The upload was damaged. Try again.` | The core upload did not match its checksum on the server. | Connect again. |

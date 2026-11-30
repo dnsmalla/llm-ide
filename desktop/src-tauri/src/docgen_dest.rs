@@ -17,9 +17,9 @@ use llmide_workspace_core::docgen::write_one;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::fs_ops::{FsError, R};
+use crate::fs_ops::FsError;
 use crate::loop_backend::decode;
-use crate::ssh_folder::{self, SshFolder};
+use crate::ssh_folder;
 use crate::workspace_backend::{is_ssh_mode, on_remote, refuse_in_ssh_mode};
 
 const FILE: &str = "docgen-destination.json";
@@ -89,12 +89,6 @@ fn io_error(message: String) -> FsError {
     FsError { code: "io", message }
 }
 
-/// The server folder that applies to this link, if one is chosen for it.
-fn server_folder() -> R<Option<SshFolder>> {
-    let identity = ssh_folder::identity()?;
-    Ok(ssh_folder::for_backend(ssh_folder::read_at(&ssh_folder::store_file(SSH_FILE)?), &identity))
-}
-
 fn name_of(path: &Path) -> String {
     path.file_name().and_then(|n| n.to_str()).map(str::to_string).unwrap_or_else(|| "Folder".into())
 }
@@ -103,7 +97,7 @@ fn name_of(path: &Path) -> String {
 pub async fn docgen_destination_status() -> Result<Option<Destination>, FsError> {
     if is_ssh_mode() {
         // A status read never fails the screen: without a link or a chosen folder there is simply no destination.
-        return Ok(server_folder().ok().flatten().map(|folder| Destination { name: folder.name }));
+        return Ok(ssh_folder::chosen_for_link(SSH_FILE).ok().flatten().map(|folder| Destination { name: folder.name }));
     }
     Ok(current().map(|p| Destination { name: name_of(&p) }))
 }
@@ -133,10 +127,8 @@ pub async fn docgen_destination_set_server(path: String) -> Result<Destination, 
         return Err(FsError { code: "no_server", message: "the server folder needs an SSH server connection".into() });
     }
     on_remote(move |remote, connector| {
-        let identity = ssh_folder::identity()?;
         let checked: CheckedDir = decode(remote.docgen_call(connector, "docgen_dir_check", json!({ "path": path }))?)?;
-        let stored = SshFolder { backend: identity, dir: checked.path, name: checked.name.clone() };
-        ssh_folder::write_at(&ssh_folder::store_file(SSH_FILE)?, &stored).map_err(io_error)?;
+        ssh_folder::choose_for_link(SSH_FILE, &checked.path, &checked.name)?;
         Ok(Destination { name: checked.name })
     })
     .await
@@ -146,12 +138,7 @@ pub async fn docgen_destination_set_server(path: String) -> Result<Destination, 
 pub async fn docgen_destination_clear() -> Result<(), FsError> {
     if is_ssh_mode() {
         // Clears only the folder chosen for this link, so another server's folder stays as it was.
-        let identity = ssh_folder::identity()?;
-        let file = ssh_folder::store_file(SSH_FILE)?;
-        if ssh_folder::for_backend(ssh_folder::read_at(&file), &identity).is_some() {
-            ssh_folder::clear_at(&file).map_err(io_error)?;
-        }
-        return Ok(());
+        return ssh_folder::clear_for_link(SSH_FILE);
     }
     set_current(None).map_err(io_error)
 }
@@ -160,7 +147,7 @@ pub async fn docgen_destination_clear() -> Result<(), FsError> {
 pub async fn docgen_save_external(name: String, text: String, expected_hash: Option<String>) -> Result<ExternalSaved, FsError> {
     if is_ssh_mode() {
         return on_remote(move |remote, connector| {
-            let folder = server_folder()?.ok_or_else(|| FsError { code: "no_destination", message: "choose an output folder first".into() })?;
+            let folder = ssh_folder::chosen_for_link(SSH_FILE)?.ok_or_else(|| FsError { code: "no_destination", message: "choose an output folder first".into() })?;
             let args = json!({ "dir": folder.dir, "name": name, "text": text, "expectedHash": expected_hash });
             decode(remote.docgen_call(connector, "docgen_write", args)?)
         })
