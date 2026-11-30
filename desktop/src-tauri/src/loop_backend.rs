@@ -410,7 +410,20 @@ pub(crate) fn remote_jobs_running() -> usize {
 /// reply is still on its way is stopped once it runs. Returns how many jobs were sent a stop.
 pub(crate) fn cancel_remote_jobs(remote: Option<&Remote>, run_key: &str) -> usize {
     let prefix = format!("{run_key}:");
-    let keys = running_keys(|key| key.starts_with(&prefix));
+    cancel_keys(remote, running_keys(|key| key.starts_with(&prefix)))
+}
+
+/// The key prefix of a graph job on the helper: the core's `job_key` for a `Graph` job with no run, `:graph:<mode>`.
+const GRAPH_KEY_PREFIX: &str = ":graph:";
+
+/// Stops the SSH graph generation this app runs, if one is running, and nothing else: a Loop job has another key.
+/// Returns how many jobs were sent a stop.
+pub(crate) fn cancel_remote_graph(remote: Option<&Remote>) -> usize {
+    cancel_keys(remote, running_keys(|key| key.starts_with(GRAPH_KEY_PREFIX)))
+}
+
+/// Marks `keys` as cancelled and sends each one `loop_cancel` over the live link, if there is one.
+fn cancel_keys(remote: Option<&Remote>, keys: Vec<String>) -> usize {
     cancelled().extend(keys.iter().cloned());
     let Some(client) = remote.and_then(Remote::live_client) else {
         return 0;

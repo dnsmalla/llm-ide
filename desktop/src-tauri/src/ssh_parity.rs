@@ -105,6 +105,8 @@ pub const SHARED: &[&str] = &[
     "loop_approve_loop",
     "loop_approve_stage",
     "loop_approval_status",
+    "graph_generate",
+    "graph_cancel",
 ];
 
 pub const MAC_ONLY: &[(&str, &str)] = &[
@@ -205,11 +207,10 @@ pub const MAC_ONLY: &[(&str, &str)] = &[
     ("bypass_skip_confirm_set", "the native dialog is shown on this Mac"),
     ("trust_confirm", "the native dialog is shown on this Mac"),
     ("host_bus_proof", "the secret is kept in this Mac's keychain"),
+    ("graph_path_override", "reads this Mac's LLMIDE_POC_GRAPH spike override, a dev-only path on this Mac"),
 ];
 
 pub const SSH_NOT_YET: &[&str] = &[
-    "graph_generate",
-    "graph_cancel",
     "storage_report",
     "storage_clear",
     "project_open",
@@ -228,7 +229,6 @@ pub const SSH_NOT_YET: &[&str] = &[
     "docgen_destination_status",
     "docgen_destination_clear",
     "docgen_save_external",
-    "graph_path_override",
     "theme_override",
     "section_override",
     "pty_status",

@@ -308,7 +308,7 @@ pub fn generate(root: &Path, tools: &GraphTools, spec: &GraphSpec, timeout: Dura
         None => root.join("system").join("graph"),
     };
     let out_dir = create_confined(root, &out_dir, spec.out.as_deref().unwrap_or("system/graph"))?;
-    let target = match (spec.target.as_deref(), spec.auto) {
+    let target = match (spec.target.as_deref().map(str::trim).filter(|t| !t.is_empty()), spec.auto) {
         (Some(t), _) => Some(t.to_string()),
         (None, true) => default_auto_target(root),
         (None, false) => None,

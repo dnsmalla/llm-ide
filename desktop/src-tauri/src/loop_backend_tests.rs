@@ -247,6 +247,40 @@ fn same_job_key_is_refused_while_running() {
     first.join().unwrap().expect("the first job finishes");
 }
 
+/// Stopping the SSH graph sends `loop_cancel` for the graph job only; a Loop job of the same run keeps running.
+#[test]
+fn stopping_the_graph_leaves_the_loop_jobs_alone() {
+    let _serial = serial();
+    let helper = FakeHelper::new(LOOP_PROTOCOL, answers);
+    let remote = Arc::new(open_remote());
+    let graph_req = JobReq {
+        kind: JobKind::Graph,
+        stage_id: String::new(),
+        loop_id: String::new(),
+        rel: String::new(),
+        run_id: None,
+        expected_hash: None,
+        timeout_secs: None,
+        graph: Some(llmide_workspace_core::graph_gen::GraphSpec { mode: "code".into(), ..Default::default() }),
+    };
+    let graph = {
+        let (remote, helper) = (remote.clone(), helper.clone());
+        std::thread::spawn(move || remote_job(&remote, &FakeConnector(helper), &graph_req, None))
+    };
+    helper.wait_for("loop_job_start");
+    let stage = spawn_job(remote.clone(), helper.clone(), stage_req("run-keep", "s", "h"), None);
+    helper.wait_for("loop_job_start");
+
+    assert_eq!(cancel_remote_graph(Some(&remote)), 1, "only the graph job is stopped");
+    let cancels: Vec<Value> = helper.sent(CMD_LOOP_CANCEL);
+    assert_eq!(cancels, vec![json!({"key": ":graph:code"})]);
+
+    helper.emit(EventKind::Loop, json!({"key": ":graph:code", "ok": {"path": "x", "nodes": 0, "edges": 0}}));
+    helper.emit(EventKind::Loop, json!({"key": "run-keep:s", "ok": {}}));
+    graph.join().unwrap().expect("the graph job ends");
+    stage.join().unwrap().expect("the stage job ends");
+}
+
 #[test]
 fn backend_identity_requires_pin() {
     let _serial = serial();
