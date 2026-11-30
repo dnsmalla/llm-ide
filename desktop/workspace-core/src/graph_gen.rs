@@ -7,7 +7,7 @@
 //!
 //! NOTE: the CLI is copied to a `.cjs` file before it runs. A checkout's `package.json` says `"type": "module"`, so
 //! Node would read the CLI's `require` calls as ESM; the copy also keeps the run independent of the package scope the
-//! install sits in. The copy and every scratch file live in one private folder per run (see [`Scratch`]), never at
+//! install sits in. The copy and every scratch file live in one private folder per run (see [`PrivateDir`]), never at
 //! a predictable name in the shared temp dir.
 //!
 //! NOTE: the server's graph comes from the TypeScript scanner (TS/JS call edges), the same engine as the desktop.
@@ -23,6 +23,7 @@ use serde_json::Value;
 use crate::commands::to_value;
 use crate::fs::resolve_existing;
 use crate::paths::checked_root;
+use crate::private_dir::PrivateDir;
 use crate::proc::{run_capped, Ending, Limits};
 use crate::FsError;
 
@@ -231,35 +232,6 @@ pub fn run_cli(tools: &GraphTools, script: &Path, args: &[String], timeout: Dura
     result
 }
 
-/// One generation's private scratch folder: the CLI copy and every file the run writes. The folder gets a random name
-/// and mode 0700, and must not exist yet. Another user on a shared temp dir then cannot pre-plant a file or symlink
-/// at a name the run will use. The whole folder is removed on every way out, including an error.
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn create(base: &Path) -> Result<Self, String> {
-        let mut bytes = [0u8; 16];
-        getrandom::fill(&mut bytes).map_err(|e| format!("cannot make a scratch folder: {e}"))?;
-        let name: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-        let dir = base.join(format!("llmide-graph-run-{name}"));
-        let mut builder = std::fs::DirBuilder::new();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
-        }
-        // NOTE: `create` refuses a path that already exists, so a run never reuses a folder it did not make.
-        builder.create(&dir).map_err(|e| format!("cannot make a scratch folder: {e}"))?;
-        Ok(Self(dir))
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
 /// Writes a scratch file that must not exist yet. A file planted at its name is refused, not written through.
 fn write_new(path: &Path, bytes: &[u8]) -> Result<(), String> {
     use std::io::Write;
@@ -322,7 +294,7 @@ fn left(deadline: Instant) -> Duration {
     deadline.saturating_duration_since(Instant::now()).max(Duration::from_millis(1))
 }
 
-/// The scratch files of one run, all inside the run's private [`Scratch`] folder.
+/// The scratch files of one run, all inside the run's private [`PrivateDir`] folder.
 struct Paths {
     script: PathBuf,
     code: PathBuf,
@@ -370,8 +342,8 @@ fn generate_in(base: &Path, root: &Path, tools: &GraphTools, spec: &GraphSpec, t
     };
     let scan_code = explicit.clone().unwrap_or_else(|| root.to_path_buf());
     let scan_docs = explicit.unwrap_or_else(|| default_doc_root(root));
-    let scratch = Scratch::create(base)?;
-    let in_run = |name: &str| scratch.0.join(name);
+    let scratch = PrivateDir::create(base, "llmide-graph-run-")?;
+    let in_run = |name: &str| scratch.path().join(name);
     let paths = Paths {
         script: in_run("graph-kit.cjs"),
         code: in_run("code.json"),
