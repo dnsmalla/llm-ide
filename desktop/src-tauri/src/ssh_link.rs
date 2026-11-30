@@ -65,8 +65,11 @@ const STOP_WAIT: Duration = Duration::from_secs(1);
 /// `/health` never answers.
 const MAX_FORWARD_FAILURES: u32 = 5;
 
-/// Consecutive attempts that got no usable STATUS from the server (unreachable, or an answer that names no core port); about ten minutes at the 15 s backoff cap.
+/// Consecutive attempts that got no usable STATUS from the server (unreachable, or an answer that names no core port);
+/// about ten minutes at the 15 s backoff cap. After that the link keeps trying, once a minute: an unreachable server
+/// (a laptop asleep, a dropped network) is usually a matter of time, so the link comes back by itself after a wake.
 const MAX_UNREACHABLE_ATTEMPTS: u32 = 40;
+const SLOW_UNREACHABLE_BACKOFF: Duration = Duration::from_secs(60);
 
 const STOPPED_CODE: &str = "SSH_LINK_STOPPED";
 const CORE_STOPPED_CODE: &str = "SSH_CORE_STOPPED";
@@ -77,8 +80,6 @@ const FORWARD_FAILED_CODE: &str = "SSH_FORWARD_FAILED";
 const FORWARD_FAILED_MESSAGE: &str = "The local port for this server is in use. Quit the other program and connect again.";
 const UNRESPONSIVE_CODE: &str = "SSH_CORE_UNRESPONSIVE";
 const UNRESPONSIVE_MESSAGE: &str = "The server core is not answering. Stop the server and connect again.";
-const UNREACHABLE_CODE: &str = "SSH_UNREACHABLE";
-const UNREACHABLE_MESSAGE: &str = "The connection to the server could not be restored for about ten minutes. Connect again when the server is reachable.";
 
 /// What the link reports to the app. Carries no secret and no ssh output.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -502,9 +503,10 @@ fn watch_until_exit(sup: &Supervision<'_>, forward: &mut dyn ForwardChild, pause
 /// reached a state that needs the user; in the second case that state is already recorded.
 fn reconnect(sup: &Supervision<'_>, pause: &mut dyn FnMut(Pause)) -> Option<Box<dyn ForwardChild>> {
     let mut attempt: u32 = 0;
-    // One streak of failed reattaches, of either kind. A streak that mixes the two still ends, so the link never
-    // retries forever. An attempt that could not reach the server's STATUS says nothing about the local port or the
-    // core, so it starts that streak again and counts toward its own, longer unreachable budget instead.
+    // One streak of failed reattaches, of either kind. A streak that mixes the two still ends: those failures repeat the
+    // same way every time. An attempt that could not reach the server's STATUS says nothing about the local port or the
+    // core, so it starts that streak again; an unreachable server is retried until the user stops the link, once a
+    // minute after the first ten minutes.
     // The give-up code is the silent one only when every failure was silent.
     let mut failures: u32 = 0;
     let mut unreachable: u32 = 0;
@@ -515,7 +517,7 @@ fn reconnect(sup: &Supervision<'_>, pause: &mut dyn FnMut(Pause)) -> Option<Box<
         }
         attempt = attempt.saturating_add(1);
         sup.shared.set_state(LinkState::Reconnecting { attempt });
-        pause(Pause::Backoff(backoff_for(attempt)));
+        pause(Pause::Backoff(if unreachable >= MAX_UNREACHABLE_ATTEMPTS { SLOW_UNREACHABLE_BACKOFF } else { backoff_for(attempt) }));
         if sup.shared.is_stopped() {
             return None;
         }
@@ -524,11 +526,7 @@ fn reconnect(sup: &Supervision<'_>, pause: &mut dyn FnMut(Pause)) -> Option<Box<
             Err(Attempt::Retry) => {
                 failures = 0;
                 all_silent = true;
-                unreachable += 1;
-                if unreachable >= MAX_UNREACHABLE_ATTEMPTS {
-                    sup.shared.set_state(LinkState::Failed { code: UNREACHABLE_CODE, message: UNREACHABLE_MESSAGE.to_string() });
-                    return None;
-                }
+                unreachable = unreachable.saturating_add(1);
             }
             Err(failed @ (Attempt::ForwardRetry | Attempt::Unresponsive)) => {
                 unreachable = 0;
@@ -1019,17 +1017,23 @@ mod tests {
     }
 
     #[test]
-    fn an_unreachable_server_ends_as_ssh_unreachable_after_forty_attempts() {
+    fn an_unreachable_server_is_retried_once_a_minute_after_forty_attempts() {
         let first = Handle::new();
-        let fake = FakeExec::new((0..40).map(|_| ssh_error(TIMED_OUT)).collect());
+        let fake = FakeExec::new((0..45).map(|_| ssh_error(TIMED_OUT)).collect());
         let silent = |_: u16| None;
-        let (link, observed) = drive(&fake, None, first.forward(), &silent, |_, seen| {
+        let (link, observed) = drive(&fake, None, first.forward(), &silent, |link, seen| {
             if seen.pauses.len() == 1 {
                 first.exited.store(true, Ordering::SeqCst);
             }
+            if seen.backoffs().len() == 45 {
+                link.stop();
+            }
         });
-        assert!(matches!(link.state(), LinkState::Failed { code: "SSH_UNREACHABLE", .. }), "{:?}", link.state());
-        assert_eq!(observed.backoffs().len(), 40, "no forty-first attempt");
+        let backoffs = observed.backoffs();
+        assert_eq!(backoffs.len(), 45, "it never gave up on its own");
+        assert!(backoffs[..40].iter().all(|d| *d <= MAX_BACKOFF));
+        assert!(backoffs[40..].iter().all(|d| *d == SLOW_UNREACHABLE_BACKOFF), "{backoffs:?}");
+        assert!(matches!(link.state(), LinkState::Failed { code: "SSH_LINK_STOPPED", .. }), "only the stop ended it: {:?}", link.state());
     }
 
     #[test]
