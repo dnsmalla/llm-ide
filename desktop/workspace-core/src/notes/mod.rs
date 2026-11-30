@@ -8,6 +8,7 @@
 //!   the opened descriptor's real path must stay inside the root, hard links refused) and the note-name rule.
 //! - `read`: bounded chunk reads, batched heads and the cursor-resumable lister.
 //! - `write`: open-for-edit, compare-and-swap save, create, rename and delete-to-trash.
+//! - `table`: the same operations as named host commands, run by the SSH helper against the open server project.
 //!
 //! Errors are `code: detail` strings. Codes: `no_root`, `invalid_root`, `outside_root`, `not_found`,
 //! `not_downloaded`, `too_large`, `invalid_path`, `not_note`, `not_utf8`, `conflict`, `exists`, `hardlink`,
@@ -15,4 +16,5 @@
 
 pub mod access;
 pub mod read;
+pub mod table;
 pub mod write;

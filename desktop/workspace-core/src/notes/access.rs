@@ -5,6 +5,8 @@
 
 use std::path::{Path, PathBuf};
 
+use serde::{Deserialize, Serialize};
+
 use super::read::FILE_MAX_BYTES;
 use crate::fs::nlink;
 use crate::paths::fd_path;
@@ -130,4 +132,40 @@ pub fn utf8_chunk(buf: &[u8], at_eof: bool) -> (String, usize) {
         }
         Err(_) => (String::from_utf8_lossy(buf).into_owned(), buf.len()),
     }
+}
+
+/// The notes folder as the Library shows it. `project` is true when the root is the open project's `llm-doc`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct NotesRootInfo {
+    pub name: String,
+    pub root: String,
+    /// The root is the open project's `llm-doc`: every listed `rel` is relative to it.
+    pub project: bool,
+}
+
+/// The Library's display form of a notes root: its folder name, control characters removed, bounded.
+const NAME_MAX_CHARS: usize = 60;
+
+pub fn root_info(root: &Path, project: bool) -> NotesRootInfo {
+    NotesRootInfo { name: display_name(root), root: root.to_string_lossy().into_owned(), project }
+}
+
+fn display_name(root: &Path) -> String {
+    let n = root.file_name().and_then(|n| n.to_str()).unwrap_or("notes");
+    n.chars().filter(|c| !c.is_control()).take(NAME_MAX_CHARS).collect()
+}
+
+/// The active project's `llm-doc` (the Mac's ProjectLayout.notesDir), refused when it resolves outside the
+/// project (a symlinked `llm-doc`). Settings -> Paths owns that layout.
+pub fn project_notes_dir(project: &Path) -> Result<PathBuf, String> {
+    let notes = project.join("llm-doc");
+    if !notes.is_dir() {
+        return Err(err("no_root", "the project has no llm-doc folder"));
+    }
+    let real = std::fs::canonicalize(&notes).map_err(|e| err("no_root", format!("notes folder is not available: {e}")))?;
+    let root = std::fs::canonicalize(project).map_err(|e| err("no_root", format!("project is not available: {e}")))?;
+    if !real.starts_with(&root) {
+        return Err(err("outside_root", "the project's llm-doc folder is outside the project"));
+    }
+    Ok(real)
 }

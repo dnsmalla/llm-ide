@@ -10,6 +10,7 @@ use llmide_workspace_core::commands::{self, is_confirmed_command, is_fs_command,
 use llmide_workspace_core::git::git_binary;
 use llmide_workspace_core::loops::jobs::JobReq;
 use llmide_workspace_core::loops::table;
+use llmide_workspace_core::notes::table as notes_table;
 use llmide_workspace_core::project::clone::CloneRequest;
 use llmide_workspace_core::search::Searches;
 use llmide_workspace_core::wire::{CMD_LOOP_CANCEL, CMD_LOOP_JOB_START, CMD_LOOP_PING};
@@ -134,6 +135,12 @@ fn run_command(session: &mut Session, req: &Request) -> R<Value> {
         _ if table::is_loop_command(cmd) => {
             let root = session.root()?;
             table::run(&root, cmd, args)
+        }
+        // Why: the Library's notes are files in the open folder's `llm-doc`, read and written by the same core code
+        // the desktop runs for a local project, so the server's notes obey the same root, hash and trash rules.
+        _ if notes_table::is_notes_command(cmd) => {
+            let root = session.root()?;
+            notes_table::run(&root, cmd, args, session.trasher())
         }
         _ if is_fs_command(cmd) || is_git_command(cmd) => table_command(session, req),
         _ => err("unsupported", format!("the helper does not run `{cmd}`")),

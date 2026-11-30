@@ -6,7 +6,7 @@
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::access::*;
 
@@ -26,7 +26,7 @@ pub const HEADS_MAX_FILES: usize = 400;
 pub const HEAD_MAX_BYTES: usize = 8 * 1024;
 pub const HEADS_TOTAL_MAX: usize = 4 * 1024 * 1024;
 
-#[derive(Serialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct NoteEntry {
     /// Forward-slash path relative to the root (also on Windows).
     pub rel: String,
@@ -36,7 +36,7 @@ pub struct NoteEntry {
     pub placeholder: bool,
 }
 
-#[derive(Serialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct ListPage {
     pub entries: Vec<NoteEntry>,
     /// Pass back to continue; `None` when the walk finished.
@@ -45,7 +45,7 @@ pub struct ListPage {
     pub visited: usize,
 }
 
-#[derive(Serialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct ReadChunk {
     pub rel: String,
     pub size: u64,
@@ -56,7 +56,7 @@ pub struct ReadChunk {
     pub next_offset: Option<u64>,
 }
 
-#[derive(Serialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct NoteHead {
     pub rel: String,
     pub size: u64,

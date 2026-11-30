@@ -105,6 +105,15 @@ pub const SHARED: &[&str] = &[
     "loop_approve_loop",
     "loop_approve_stage",
     "loop_approval_status",
+    "notes_root_get",
+    "notes_list",
+    "notes_read",
+    "notes_heads",
+    "note_open",
+    "note_save",
+    "note_create",
+    "note_rename",
+    "notes_delete_many",
 ];
 
 pub const MAC_ONLY: &[(&str, &str)] = &[
@@ -205,6 +214,8 @@ pub const MAC_ONLY: &[(&str, &str)] = &[
     ("bypass_skip_confirm_set", "the native dialog is shown on this Mac"),
     ("trust_confirm", "the native dialog is shown on this Mac"),
     ("host_bus_proof", "the secret is kept in this Mac's keychain"),
+    ("notes_root_choose", "the folder dialog is shown on this Mac; SSH uses the server project's llm-doc"),
+    ("notes_root_clear", "forgets this Mac's notes folder setting; SSH has no such setting"),
 ];
 
 pub const SSH_NOT_YET: &[&str] = &[
@@ -240,17 +251,6 @@ pub const SSH_NOT_YET: &[&str] = &[
     "chat_drop_message",
     "chat_delete",
     "chat_confirm_truncate",
-    "notes_root_get",
-    "notes_root_choose",
-    "notes_root_clear",
-    "notes_list",
-    "notes_read",
-    "notes_heads",
-    "note_open",
-    "note_save",
-    "note_create",
-    "note_rename",
-    "notes_delete_many",
     "pick_folder_redeem",
     "repo_config_load",
     "repo_config_save",

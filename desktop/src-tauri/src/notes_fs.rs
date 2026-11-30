@@ -1,48 +1,37 @@
-//! The Library's notes folder on this computer: the root store and the Tauri commands.
+//! The Library's notes folder on this computer: the root store, the Tauri commands, and their SSH routing.
 //!
-//! The reading logic lives in `llmide_workspace_core::notes` so the SSH helper serves the same code. What stays here
-//! is the host's part: choosing the root (a native dialog or the open project's `llm-doc`), keeping it in the app data
-//! dir, and re-validating it on every call. The commands refuse in SSH mode, where the notes come from the server.
+//! The reading and writing logic lives in `llmide_workspace_core::notes`, so the SSH helper serves the same code. What
+//! stays here is the host's part: choosing the root (a native dialog, or the open project's `llm-doc`), keeping it in
+//! the app data dir, and re-validating it on every call. In SSH mode each command goes to the server's open folder
+//! instead, and the answer is the same JSON with the same `code: detail` error text as the local path.
 //!
 //! Errors are strings that start with a stable code (see `llmide_workspace_core::notes`), then `: detail`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use llmide_workspace_core::notes::access::canonical_root;
+use llmide_workspace_core::notes::access::{canonical_root, project_notes_dir, root_info, NotesRootInfo};
 use llmide_workspace_core::notes::read::{list_page, read_chunk, read_heads, ListPage, NoteHead, ReadChunk, MAX_PAGE, READ_DEFAULT_BYTES};
-use serde::Serialize;
+use llmide_workspace_core::notes::table::wire_text;
+use llmide_workspace_core::{FsError, R};
+use serde::de::DeserializeOwned;
+use serde_json::{json, Value};
+
+use crate::ssh_workspace::VERSION_MESSAGE;
+use crate::workspace_backend::{is_ssh_mode, on_remote};
 
 const ROOT_FILE_MAX_BYTES: u64 = 16 * 1024;
-const NAME_MAX_CHARS: usize = 60;
+/// What the app shows when the server answers with something it cannot read.
+const BAD_ANSWER: &str = "bad_response: The server sent an answer this app does not understand.";
 
 static ROOT: Mutex<Option<PathBuf>> = Mutex::new(None);
-
-#[derive(Serialize, Clone, Debug, PartialEq)]
-pub struct NotesRootInfo {
-    pub name: String,
-    pub root: String,
-    /// The root is the open project's `llm-doc`: every listed `rel` is relative to it.
-    pub project: bool,
-}
 
 fn err(code: &str, detail: impl std::fmt::Display) -> String {
     format!("{code}: {detail}")
 }
 
-// ---- root ------------------------------------------------------------------------------------
-
 fn root_file(dir: &Path) -> PathBuf {
     dir.join("notes-root.json")
-}
-
-fn display_name(root: &Path) -> String {
-    let n = root.file_name().and_then(|n| n.to_str()).unwrap_or("notes");
-    n.chars().filter(|c| !c.is_control()).take(NAME_MAX_CHARS).collect()
-}
-
-fn info(root: &Path, project: bool) -> NotesRootInfo {
-    NotesRootInfo { name: display_name(root), root: root.to_string_lossy().into_owned(), project }
 }
 
 /// Canonicalises `p`, requires a folder and refuses a too-broad one.
@@ -92,19 +81,30 @@ pub(crate) fn current_root() -> Result<PathBuf, String> {
     Err(err("no_root", "no notes folder is configured"))
 }
 
-/// The active project's `llm-doc` (the Mac's ProjectLayout.notesDir), refused when it resolves outside the
-/// project (a symlinked `llm-doc`). Settings → Paths owns that layout.
-fn project_notes_dir(project: &Path) -> Result<PathBuf, String> {
-    let notes = project.join("llm-doc");
-    if !notes.is_dir() {
-        return Err(err("no_root", "the project has no llm-doc folder"));
+// ---- SSH routing -----------------------------------------------------------------------------
+
+/// Runs one notes command on the SSH server's open folder. The helper answers with the same JSON the local path
+/// returns, so the screen cannot tell the two apart. Its errors are rebuilt as the local `code: detail` text.
+pub(crate) async fn notes_remote<T: DeserializeOwned + Send + 'static>(cmd: &'static str, args: Value) -> Result<T, String> {
+    let value = on_remote(move |remote, connector| remote.call(connector, cmd, args, &no_ask))
+        .await
+        .map_err(|e| remote_text(&e))?;
+    serde_json::from_value(value).map_err(|_| BAD_ANSWER.to_string())
+}
+
+/// No confirmation is ever asked for a notes command, so the answer is always "no".
+fn no_ask(_title: &str, _danger: bool, _question: &str) -> R<bool> {
+    Ok(false)
+}
+
+/// A server that predates the notes commands answers `unsupported`; the app shows the version message for that,
+/// as it does for an old Loop helper.
+fn remote_text(error: &FsError) -> String {
+    if error.code == "unsupported" {
+        VERSION_MESSAGE.to_string()
+    } else {
+        wire_text(error)
     }
-    let real = std::fs::canonicalize(&notes).map_err(|e| err("no_root", format!("notes folder is not available: {e}")))?;
-    let root = std::fs::canonicalize(project).map_err(|e| err("no_root", format!("project is not available: {e}")))?;
-    if !real.starts_with(&root) {
-        return Err(err("outside_root", "the project's llm-doc folder is outside the project"));
-    }
-    Ok(real)
 }
 
 // ---- commands --------------------------------------------------------------------------------
@@ -117,12 +117,13 @@ where
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| err("io", format!("notes task failed: {e}")))?
 }
 
-/// The configured notes folder, if any (re-validated).
+/// The configured notes folder, if any (re-validated). In SSH mode it is the server's open project `llm-doc`.
 #[tauri::command]
-pub fn notes_root_get() -> Option<NotesRootInfo> {
-    // In SSH mode there is no local notes folder; `current_root` would read the local project or settings.
-    crate::workspace_backend::refuse_in_ssh_mode().ok()?;
-    current_root().ok().map(|r| info(&r, crate::project::active_root().is_some()))
+pub async fn notes_root_get() -> Option<NotesRootInfo> {
+    if is_ssh_mode() {
+        return notes_remote("notes_root_get", json!({})).await.ok();
+    }
+    current_root().ok().map(|r| root_info(&r, crate::project::active_root().is_some()))
 }
 
 /// Opens the native folder dialog and stores the choice; `None` when cancelled.
@@ -141,7 +142,7 @@ pub async fn notes_root_choose() -> Result<Option<NotesRootInfo>, String> {
     if let Ok(mut g) = ROOT.lock() {
         *g = Some(root.clone());
     }
-    Ok(Some(info(&root, false)))
+    Ok(Some(root_info(&root, false)))
 }
 
 /// Forgets the notes folder (the files are untouched).
@@ -161,21 +162,27 @@ pub async fn notes_root_clear() -> Result<(), String> {
 
 #[tauri::command]
 pub async fn notes_list(cursor: Option<String>, limit: Option<usize>) -> Result<ListPage, String> {
-    crate::workspace_backend::refuse_in_ssh_mode().map_err(|e| e.message)?;
+    if is_ssh_mode() {
+        return notes_remote("notes_list", json!({"cursor": cursor, "limit": limit})).await;
+    }
     let root = current_root()?;
     blocking(move || list_page(&root, cursor.as_deref(), limit.unwrap_or(MAX_PAGE))).await
 }
 
 #[tauri::command]
 pub async fn notes_read(rel: String, offset: Option<u64>, max_bytes: Option<usize>) -> Result<ReadChunk, String> {
-    crate::workspace_backend::refuse_in_ssh_mode().map_err(|e| e.message)?;
+    if is_ssh_mode() {
+        return notes_remote("notes_read", json!({"rel": rel, "offset": offset, "max_bytes": max_bytes})).await;
+    }
     let root = current_root()?;
     blocking(move || read_chunk(&root, &rel, offset.unwrap_or(0), max_bytes.unwrap_or(READ_DEFAULT_BYTES))).await
 }
 
 #[tauri::command]
 pub async fn notes_heads(rels: Vec<String>, max_bytes: Option<usize>) -> Result<Vec<NoteHead>, String> {
-    crate::workspace_backend::refuse_in_ssh_mode().map_err(|e| e.message)?;
+    if is_ssh_mode() {
+        return notes_remote("notes_heads", json!({"rels": rels, "max_bytes": max_bytes})).await;
+    }
     let root = current_root()?;
     blocking(move || read_heads(&root, &rels, max_bytes.unwrap_or(2048))).await
 }
@@ -185,23 +192,32 @@ mod tests {
     use super::*;
     use std::fs;
 
-#[test]
-fn notes_reads_refuse_in_ssh_mode() {
-    let _mode = crate::core_host::process_mode_guard();
-    crate::core_host::set_process_mode(2);
-    let list = tauri::async_runtime::block_on(notes_list(None, None));
-    crate::core_host::set_process_mode(0);
-    assert!(list.unwrap_err().contains("SSH server mode"));
-}
+    #[test]
+    fn notes_reads_route_to_the_server_in_ssh_mode() {
+        // No link is up in a test, so the routed call fails; the point is that it does not read this Mac's folder.
+        let _mode = crate::core_host::process_mode_guard();
+        crate::core_host::set_process_mode(2);
+        let list = tauri::async_runtime::block_on(notes_list(None, None));
+        crate::core_host::set_process_mode(0);
+        assert!(list.is_err());
+    }
 
-#[test]
-fn notes_root_get_is_none_in_ssh_mode() {
-    let _mode = crate::core_host::process_mode_guard();
-    crate::core_host::set_process_mode(2);
-    let root = notes_root_get();
-    crate::core_host::set_process_mode(0);
-    assert!(root.is_none());
-}
+    #[test]
+    fn notes_root_get_is_none_in_ssh_mode_without_a_server() {
+        let _mode = crate::core_host::process_mode_guard();
+        crate::core_host::set_process_mode(2);
+        let root = tauri::async_runtime::block_on(notes_root_get());
+        crate::core_host::set_process_mode(0);
+        assert!(root.is_none());
+    }
+
+    #[test]
+    fn remote_unsupported_is_the_version_message() {
+        let old = FsError { code: "unsupported", message: "the helper does not run `notes_list`".into() };
+        assert_eq!(remote_text(&old), VERSION_MESSAGE);
+        let conflict = FsError { code: "conflict", message: "the note changed on disk".into() };
+        assert_eq!(remote_text(&conflict), "conflict: the note changed on disk");
+    }
 
 /// Owns the scratch root and removes it on drop; the tests work in its `notes` folder, which derefs to.
 struct TempDirGuard {

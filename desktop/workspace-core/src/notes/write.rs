@@ -29,7 +29,7 @@ pub const MAX_DEPTH: usize = 24;
 
 // ---- types -----------------------------------------------------------------------------------
 
-#[derive(Serialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct OpenedNote {
     pub rel: String,
     /// The whole file as text, without a leading BOM. Line endings are exactly the file's.
@@ -41,7 +41,7 @@ pub struct OpenedNote {
     pub mtime_ms: i64,
 }
 
-#[derive(Serialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct SavedNote {
     pub rel: String,
     pub hash: String,
@@ -49,7 +49,7 @@ pub struct SavedNote {
     pub mtime_ms: i64,
 }
 
-#[derive(Deserialize, Debug)]
+#[derive(Serialize, Deserialize, Debug)]
 pub struct SaveReq {
     pub rel: String,
     pub text: String,
@@ -62,13 +62,13 @@ pub struct SaveReq {
     pub force: bool,
 }
 
-#[derive(Deserialize, Debug)]
+#[derive(Serialize, Deserialize, Debug)]
 pub struct CreateReq {
     pub rel: String,
     pub text: String,
 }
 
-#[derive(Serialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct DeleteOutcome {
     pub rel: String,
     pub ok: bool,
