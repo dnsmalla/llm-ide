@@ -116,9 +116,6 @@ export function initFeatureRoutes(features = config.features) {
   return featureRoutes;
 }
 
-// Returns true if the request was handled (response written), false if
-// the URL is not a /kb/* or /agent/v2/* path — caller falls through to its
-// own routing.
 // GitLab's own answer about a PAT (scopes, expiry). Best effort: any failure returns null, and the check still
 // succeeds without these optional fields. Same pinned fetch and 15 s ceiling as the /user call.
 async function fetchGitlabTokenInfo(gitlabBase, token) {
@@ -134,6 +131,9 @@ async function fetchGitlabTokenInfo(gitlabBase, token) {
   }
 }
 
+// Returns true if the request was handled (response written), false if
+// the URL is not a /kb/* or /agent/v2/* path — caller falls through to its
+// own routing.
 export async function handleKB(req, res) {
   const url = req.url || '';
   // /agent/v2/* (the Agent-SDK chat engine) rides this dispatcher — it is
