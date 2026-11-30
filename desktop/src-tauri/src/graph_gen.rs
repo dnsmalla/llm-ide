@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 pub use llmide_workspace_core::graph_gen::GraphGenerated;
 use llmide_workspace_core::graph_gen::{self as core, GraphSpec, GraphTools, NO_LIMIT};
 use llmide_workspace_core::loops::jobs::{job_key, JobKind, JobReq};
-use tauri::Manager;
+use tauri::{Manager, Runtime};
 
 use std::path::Path;
 use std::sync::Mutex;
@@ -26,7 +26,7 @@ fn node_file() -> &'static str {
 }
 
 /// The bundled CLI + node, or the checkout pair in a dev run. Both must exist.
-fn toolchain(app: &tauri::AppHandle) -> Result<GraphTools, String> {
+fn toolchain<R: Runtime>(app: &tauri::AppHandle<R>) -> Result<GraphTools, String> {
     let resources = app.path().resource_dir().map_err(|e| format!("resource dir: {e}"))?;
     let bundled_node = resources.join("core").join("node").join(node_file());
     let bundled_cli = resources.join("core").join("root").join("graph-kit").join("bin").join("graph-kit.js");
@@ -73,7 +73,7 @@ fn claim_slot() -> Result<RunSlot, String> {
 }
 
 /// The local run on this computer: the active project root, generated with the core and the bundled tools.
-fn generate_local(app: &tauri::AppHandle, spec: &GraphSpec) -> Result<GraphGenerated, String> {
+fn generate_local<R: Runtime>(app: &tauri::AppHandle<R>, spec: &GraphSpec) -> Result<GraphGenerated, String> {
     let tools = toolchain(app)?;
     let root = crate::project::active_root().ok_or_else(|| "open a project before generating a graph".to_string())?;
     run_local(&root, &tools, spec)
@@ -90,14 +90,21 @@ fn run_local(root: &Path, tools: &GraphTools, spec: &GraphSpec) -> Result<GraphG
 /// it, so a Stop that arrives before the helper has the job still marks it (see `generate_remote`).
 static REMOTE_KEY: Mutex<Option<String>> = Mutex::new(None);
 
-/// Clears [`REMOTE_KEY`] when the SSH run returns, so a later Stop never names a job that has ended.
-struct RemoteKeySlot;
+/// Clears [`REMOTE_KEY`] when the SSH run returns, so a later Stop never names a job that has ended. It also clears
+/// the key's stop mark: a Stop that arrived before the job registered leaves the mark behind when the run returns
+/// early, and the next run of the same mode would otherwise be stopped as soon as it started.
+struct RemoteKeySlot(String);
 
 impl Drop for RemoteKeySlot {
     fn drop(&mut self) {
         *REMOTE_KEY.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        loop_backend::clear_cancel_mark(&self.0);
     }
 }
+
+/// The helper's own default for a graph job is 30 minutes, too short for code, memory and merge on a large repo. The
+/// desktop has no limit, so the SSH run asks for the longest the helper allows (its clamp is one day).
+pub(crate) const REMOTE_TIMEOUT_SECS: u64 = 86_400;
 
 /// An older helper refuses a graph job whose `kind` it does not know: its request decode fails on the variant name.
 /// That is the only refusal that means "the server part is older"; every other error keeps its own text.
@@ -118,12 +125,12 @@ pub(crate) fn generate_remote(remote: &Remote, connector: &dyn Connector, spec: 
         rel: String::new(),
         run_id: None,
         expected_hash: None,
-        timeout_secs: None,
+        timeout_secs: Some(REMOTE_TIMEOUT_SECS),
         graph: Some(spec),
     };
     let key = job_key(&req);
-    *REMOTE_KEY.lock().unwrap_or_else(|p| p.into_inner()) = Some(key);
-    let _key_slot = RemoteKeySlot;
+    *REMOTE_KEY.lock().unwrap_or_else(|p| p.into_inner()) = Some(key.clone());
+    let _key_slot = RemoteKeySlot(key);
     // A Stop that set the flag before the key was published is honoured here: nothing is sent to the helper.
     if CANCEL.load(Ordering::SeqCst) {
         return Err(herr("loop_failed", core::CANCELLED));
@@ -179,6 +186,12 @@ pub fn start_auto(app: tauri::AppHandle) {
 /// default repo instead of a named target (the Settings refresh); the UI never sends it.
 #[tauri::command]
 pub async fn graph_generate(app: tauri::AppHandle, mode: Option<String>, target: Option<String>, out: Option<String>, auto: Option<bool>) -> Result<GraphGenerated, String> {
+    graph_generate_on(app, mode, target, out, auto).await
+}
+
+/// The switch behind the command, over any runtime so tests can drive it with a mock app. The command itself is a
+/// one-line delegate because Tauri's command registration cannot take a generic command.
+pub(crate) async fn graph_generate_on<R: Runtime>(app: tauri::AppHandle<R>, mode: Option<String>, target: Option<String>, out: Option<String>, auto: Option<bool>) -> Result<GraphGenerated, String> {
     let spec = GraphSpec {
         mode: mode.unwrap_or_else(|| "code".into()),
         target,
@@ -249,5 +262,25 @@ mod tests {
         assert_eq!((done.path.as_str(), done.nodes), ("system/graph/graph-code.json", 1));
         assert!(dir.join("system/graph/graph-code.json").is_file());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// `graph_generate` picks its side by SSH mode: the server's job in SSH mode, this computer's generator otherwise.
+    /// Each side is checked against the call it must make, and the two must differ, so the check discriminates.
+    #[test]
+    fn the_graph_command_routes_by_ssh_mode() {
+        let _mode = crate::core_host::process_mode_guard();
+        let app = tauri::test::mock_app();
+        let handle = app.handle().clone();
+        let spec = GraphSpec { mode: "code".into(), ..GraphSpec::default() };
+        crate::core_host::set_process_mode(0);
+        let local_call = generate_local(&handle, &spec);
+        let local = tauri::async_runtime::block_on(graph_generate_on(handle.clone(), Some("code".into()), None, None, None));
+        assert_eq!(local, local_call, "local mode runs this computer's generator");
+        crate::core_host::set_process_mode(2);
+        let remote_call = generate_remote(crate::workspace_backend::remote(), &crate::workspace_backend::LinkConnector, spec);
+        let ssh = tauri::async_runtime::block_on(graph_generate_on(handle, Some("code".into()), None, None, None));
+        crate::core_host::set_process_mode(0);
+        assert_eq!(ssh, remote_call.map_err(|e| e.message), "ssh mode runs the server's job");
+        assert_ne!(ssh, local_call, "the two sides are distinguishable");
     }
 }

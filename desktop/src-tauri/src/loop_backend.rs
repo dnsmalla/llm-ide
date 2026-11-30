@@ -422,6 +422,12 @@ pub(crate) fn cancel_remote_key(remote: Option<&Remote>, key: &str) -> usize {
     cancel_keys(remote, vec![key.to_string()])
 }
 
+/// Forgets a stop mark for `key` once nothing can be waiting on that key any more. A mark is only meaningful for a job
+/// that is about to start; one left behind would stop the next job with the same key.
+pub(crate) fn clear_cancel_mark(key: &str) {
+    cancelled().remove(key);
+}
+
 /// Marks `keys` as cancelled and sends each one `loop_cancel` over the live link, if there is one.
 fn cancel_keys(remote: Option<&Remote>, keys: Vec<String>) -> usize {
     cancelled().extend(keys.iter().cloned());

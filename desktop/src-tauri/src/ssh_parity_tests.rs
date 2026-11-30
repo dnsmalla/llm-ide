@@ -115,6 +115,9 @@ fn mac_only_has_reasons() {
 /// SHARED commands whose route is not visible in their own body. Each one is still SHARED
 /// (it works in SSH mode today); the test just cannot see the route. Keep this list short.
 const ROUTE_EXCEPTIONS: &[(&str, &str)] = &[
+    // A one-line delegate: the switch lives in `graph_generate_on`, which the tests drive with a mock app. Tauri cannot
+    // register a generic command, so the command itself cannot take the runtime parameter.
+    ("graph_generate", "delegates to graph_generate_on, which routes through loop_backend::switch"),
     // Stateless liveness probe: it answers the same in both modes and needs no server call.
     ("ping", "stateless liveness probe, the same answer in both modes"),
     // Id-keyed: the terminal table holds SSH terminals too; pty_spawn creates them on the server.

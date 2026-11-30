@@ -311,6 +311,7 @@ fn ssh_graph_generation_sends_the_spec_as_a_graph_job() {
     let sent = helper.sent("loop_job_start");
     assert_eq!(sent[0]["req"]["kind"], "graph");
     assert_eq!(sent[0]["req"]["graph"], json!({"mode": "code", "target": "code/app", "out": null, "auto": false}));
+    assert_eq!(sent[0]["req"]["timeoutSecs"], json!(crate::graph_gen::REMOTE_TIMEOUT_SECS), "the SSH run asks for the longest limit");
     helper.emit(EventKind::Loop, json!({"key": ":graph:code", "ok": {"path": "system/graph/graph-code.json", "nodes": 3, "edges": 2}}));
     let done = run.join().unwrap().expect("the graph job ends");
     assert_eq!(done.path, "system/graph/graph-code.json");
@@ -350,6 +351,36 @@ fn other_graph_start_refusals_keep_their_text() {
     let fresh = Arc::new(open_remote());
     let mapped = crate::graph_gen::generate_remote(&fresh, &FakeConnector(unsupported), graph_spec(None)).unwrap_err();
     assert_eq!(mapped.code, VERSION_CODE);
+}
+
+/// A connector that cannot reach the server, so a run returns before its job registers.
+struct RefusingConnector;
+
+impl Connector for RefusingConnector {
+    fn connect(&self) -> R<Arc<dyn WorkspaceApi>> {
+        Err(FsError { code: "lost_connection", message: "no link".into() })
+    }
+}
+
+/// A Stop that lands before a run registers, followed by a run that returns early, must not stop the next run of the
+/// same mode: the early return clears the stop mark it left behind.
+#[test]
+fn a_stop_left_by_an_early_return_does_not_stop_the_next_graph_run() {
+    let _serial = serial();
+    cancel_remote_key(Some(&open_remote()), ":graph:code");
+    let early = crate::graph_gen::generate_remote(&open_remote(), &RefusingConnector, graph_spec(None));
+    assert_eq!(early.unwrap_err().code, "lost_connection", "the first run returns before its job registers");
+
+    let helper = FakeHelper::new(LOOP_PROTOCOL, answers);
+    let remote = Arc::new(open_remote());
+    let next = {
+        let (remote, helper) = (remote.clone(), helper.clone());
+        std::thread::spawn(move || crate::graph_gen::generate_remote(&remote, &FakeConnector(helper), graph_spec(None)))
+    };
+    helper.wait_for("loop_job_start");
+    helper.emit(EventKind::Loop, json!({"key": ":graph:code", "ok": {"path": "system/graph/graph-code.json", "nodes": 1, "edges": 0}}));
+    assert!(next.join().unwrap().is_ok(), "the next run completes");
+    assert_eq!(helper.sent(CMD_LOOP_CANCEL), Vec::<Value>::new(), "the stale stop was not sent to the next run");
 }
 
 /// A Stop that lands after the graph job's key is published but before the helper has the job is not lost: the job is
