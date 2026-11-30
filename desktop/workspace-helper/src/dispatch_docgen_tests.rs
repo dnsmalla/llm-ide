@@ -68,3 +68,22 @@ fn docgen_dir_check_returns_the_canonical_folder_and_its_name() {
     assert_eq!(code_of(&f.call(&json!({"id": 2, "cmd": "docgen_dir_check", "args": {"path": missing.to_string_lossy()}}).to_string())), "not_found");
     assert_eq!(code_of(&f.call(&json!({"id": 3, "cmd": "docgen_dir_check", "args": {"path": "reports"}}).to_string())), "invalid_path");
 }
+
+#[test]
+fn docgen_write_runs_off_the_queue_so_a_large_save_does_not_hold_other_requests() {
+    let mut f = Fixture::new("docgen-write-background");
+    let out = f.home.join("out");
+    std::fs::create_dir_all(&out).unwrap();
+    // A large document: writing it and syncing it takes long enough that the queue would wait on it if it ran inline.
+    let text = "x".repeat(16 * 1024 * 1024);
+    let req = parse_request(docgen_write_line(7, &out, "big", &text, None).as_bytes()).unwrap();
+    assert!(runs_in_background(&req), "a Doc Gen write runs on its own thread");
+    run_in_background(&f.session, req);
+    // The queue moved on at once: a short Explorer request is answered whatever the write is doing.
+    let hello = f.call(&json!({"id": 8, "cmd": "hello"}).to_string());
+    assert!(hello.get("ok").is_some(), "{hello}");
+    // The write answers by its own id, and it needed no open folder.
+    let reply = reply_to(&f.captured, 7);
+    assert_eq!(reply["ok"]["name"], "big.md", "{reply}");
+    assert_eq!(std::fs::metadata(out.join("big.md")).unwrap().len(), text.len() as u64);
+}
