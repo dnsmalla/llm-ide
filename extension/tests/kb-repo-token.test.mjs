@@ -46,10 +46,62 @@ test("GitHub token check returns the login and scopes, never the token", async (
     const out = res();
     await handleKB(req(u.id, { provider: "github" }), out);
     assert.equal(out.statusCode, 200, out.body);
-    assert.deepEqual(JSON.parse(out.body), { ok: true, login: "octocat", name: "The Octocat", scopes: ["repo", "read:user"] });
+    assert.deepEqual(JSON.parse(out.body), { ok: true, login: "octocat", name: "The Octocat", kind: "classic", scopes: ["repo", "read:user"], expiresAt: null });
     assert.equal(seen.url, "https://api.github.com/user");
     assert.match(seen.auth, /^Bearer /);
     assert.equal(out.body.includes("ghp_secret"), false);
+  } finally { _setPinnedFetchForTests(null); }
+});
+
+test("a GitHub fine-grained token has no scope list, and its expiry header becomes expiresAt", async () => {
+  reset();
+  const u = users.registerUser(db.getDb(), { email: `tok-fg-${Date.now()}@example.com`, password: "CorrectHorseBattery", displayName: "fg" });
+  setSecret(db.getDb(), u.id, "github.token", "github_pat_secret_value_123");
+  _setPinnedFetchForTests(async () => new Response(JSON.stringify({ login: "octocat" }), { status: 200, headers: { "github-authentication-token-expiration": "2026-12-31 23:59:59 UTC" } }));
+  try {
+    const out = res();
+    await handleKB(req(u.id, { provider: "github" }), out);
+    assert.equal(out.statusCode, 200, out.body);
+    const body = JSON.parse(out.body);
+    assert.equal(body.kind, "fine-grained");
+    assert.equal("scopes" in body, false);
+    assert.equal(body.expiresAt, "2026-12-31T23:59:59.000Z");
+    assert.equal(out.body.includes("github_pat_secret"), false);
+  } finally { _setPinnedFetchForTests(null); }
+});
+
+test("a GitLab token reports its scopes and expiry from personal_access_tokens/self", async () => {
+  reset();
+  const u = users.registerUser(db.getDb(), { email: `tok-gl-${Date.now()}@example.com`, password: "CorrectHorseBattery", displayName: "gl" });
+  setSecret(db.getDb(), u.id, "gitlab.token", "glpat_secret_value_12345");
+  const urls = [];
+  _setPinnedFetchForTests(async (url) => {
+    urls.push(url);
+    if (url.endsWith("/api/v4/user")) return new Response(JSON.stringify({ username: "dev", name: "Dev" }), { status: 200 });
+    return new Response(JSON.stringify({ scopes: ["api", "read_repository"], expires_at: "2026-06-30" }), { status: 200 });
+  });
+  try {
+    const out = res();
+    await handleKB(req(u.id, { provider: "gitlab" }), out);
+    assert.equal(out.statusCode, 200, out.body);
+    assert.deepEqual(JSON.parse(out.body), { ok: true, login: "dev", name: "Dev", scopes: ["api", "read_repository"], expiresAt: "2026-06-30T00:00:00.000Z" });
+    assert.deepEqual(urls, ["https://gitlab.com/api/v4/user", "https://gitlab.com/api/v4/personal_access_tokens/self"]);
+  } finally { _setPinnedFetchForTests(null); }
+});
+
+test("a GitLab instance without the token-info endpoint still checks the token, without scopes", async () => {
+  reset();
+  const u = users.registerUser(db.getDb(), { email: `tok-gl2-${Date.now()}@example.com`, password: "CorrectHorseBattery", displayName: "gl2" });
+  setSecret(db.getDb(), u.id, "gitlab.token", "glpat_secret_value_12345");
+  _setPinnedFetchForTests(async (url) => {
+    if (url.endsWith("/api/v4/user")) return new Response(JSON.stringify({ username: "dev" }), { status: 200 });
+    return new Response(JSON.stringify({ message: "404 Not Found" }), { status: 404 });
+  });
+  try {
+    const out = res();
+    await handleKB(req(u.id, { provider: "gitlab" }), out);
+    assert.equal(out.statusCode, 200, out.body);
+    assert.deepEqual(JSON.parse(out.body), { ok: true, login: "dev", name: "" });
   } finally { _setPinnedFetchForTests(null); }
 });
 
@@ -89,17 +141,17 @@ test("a custom GitLab instance is used for the check; invalid bases are refused"
   reset();
   const u = users.registerUser(db.getDb(), { email: `tok3-${Date.now()}@example.com`, password: "CorrectHorseBattery", displayName: "tok3" });
   setSecret(db.getDb(), u.id, "gitlab.token", "glpat_secret_value_12345");
-  let seen = null;
+  const seen = [];
   _setPinnedFetchForTests(async (url) => {
-    seen = url;
+    seen.push(url);
     return new Response(JSON.stringify({ username: "selfhosted" }), { status: 200 });
   });
   try {
     const out = res();
     await handleKB(req(u.id, { provider: "gitlab", baseUrl: "https://gitlab.example.com/sub/" }), out);
     assert.equal(out.statusCode, 200, out.body);
-    assert.equal(seen, "https://gitlab.example.com/sub/api/v4/user");
-    assert.deepEqual(JSON.parse(out.body), { ok: true, login: "selfhosted", name: "", scopes: [] });
+    assert.equal(seen[0], "https://gitlab.example.com/sub/api/v4/user");
+    assert.deepEqual(JSON.parse(out.body), { ok: true, login: "selfhosted", name: "" });
   } finally { _setPinnedFetchForTests(null); }
   for (const baseUrl of ["http://gitlab.example.com", "https://user:pass@gitlab.example.com", "https://gitlab.example.com/?x=1", "not a url"]) {
     const bad = res();

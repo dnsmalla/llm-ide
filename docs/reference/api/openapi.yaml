@@ -9,7 +9,7 @@ info:
   description: "Multi-user, self-hostable backend for the LLM-IDE conversation-driven\nproject system.  Every state-mutating endpoint requires a JWT access\ntoken; data is scoped per user (tenant) at the SQL layer.\n"
   license:
     name: "MIT"
-  x-api-version: 167
+  x-api-version: 168
 servers:
   - url: "https://{host}"
     variables:
@@ -14140,7 +14140,6 @@ paths:
                   - "ok"
                   - "login"
                   - "name"
-                  - "scopes"
                 properties:
                   ok:
                     const: true
@@ -14148,10 +14147,22 @@ paths:
                     type: "string"
                   name:
                     type: "string"
+                  kind:
+                    type: "string"
+                    enum:
+                      - "classic"
+                      - "fine-grained"
+                    description: "GitHub only: classic tokens list their scopes; fine-grained tokens have no scope list (scopes omitted)."
                   scopes:
                     type: "array"
                     items:
                       type: "string"
+                    description: "Granted scopes when the provider states them (GitHub classic; GitLab when its token-info endpoint answers). Omitted otherwise."
+                  expiresAt:
+                    type:
+                      - "string"
+                      - "null"
+                    description: "ISO timestamp the token expires at; null when it does not expire or the provider does not say."
         "400":
           description: "Bad Request"
           content:
