@@ -12,9 +12,9 @@ test("background loops: local and hub mode keep their project root, unknown mode
   assert.equal(backgroundRoot("local", null, "loop"), null, "no project");
 });
 
-test("ssh mode: the Loop schedule runs against the server folder, Auto Tasks stays off", () => {
+test("ssh mode: the Loop schedule and the Auto Tasks scheduler run against the server folder", () => {
   assert.equal(backgroundRoot("ssh", "/srv/p", "loop"), "/srv/p");
-  assert.equal(backgroundRoot("ssh", "/srv/p", "autotasks"), null, "Auto Tasks stays off in ssh mode");
+  assert.equal(backgroundRoot("ssh", "/srv/p", "autotasks"), "/srv/p", "the scheduler's revert guard runs on the server too");
   assert.equal(backgroundRoot("ssh", null, "loop"), null, "no project");
 });
 

@@ -44,7 +44,7 @@ test("the Cmd+N shortcut only resolves to sections the mode can show", () => {
 });
 
 test("sections: ssh mode lists the hub screens plus the Explorer, which runs on the server", () => {
-  assert.deepEqual(visibleSectionsFor("ssh").map((s) => s.id), ["welcome", "explorer", "conflicts", "issues", "gantt", "loop", "library", "chat", "settings"]);
+  assert.deepEqual(visibleSectionsFor("ssh").map((s) => s.id), ["welcome", "explorer", "autotasks", "conflicts", "issues", "gantt", "loop", "library", "chat", "settings"]);
   assert.equal(isSelectableFor("chat", "ssh"), true);
   assert.equal(isSelectableFor("explorer", "ssh"), true);
   // A hub has no server folder to browse: its list is unchanged.
@@ -52,10 +52,11 @@ test("sections: ssh mode lists the hub screens plus the Explorer, which runs on 
   assert.deepEqual(visibleSectionsFor("remote").map((s) => s.id), ["welcome", "issues", "gantt", "library", "chat", "settings"]);
 });
 
-test("ssh lists loop and Factory; Auto Tasks and Graph stay out of ssh mode", () => {
+test("ssh lists loop, Factory and Auto Tasks; Graph stays out of ssh mode until it moves to the server", () => {
   assert.equal(isSelectableFor("loop", "ssh"), true);
   assert.equal(isSelectableFor("conflicts", "ssh"), true, "Factory runs on the server through the Loop backend");
-  for (const id of ["autotasks", "graph"]) assert.equal(isSelectableFor(id, "ssh"), false, id);
+  assert.equal(isSelectableFor("autotasks", "ssh"), true, "Auto Tasks runs its agent and Loop tasks on the server core");
+  assert.equal(isSelectableFor("graph", "ssh"), false);
 });
 
 test("the local-only notice names a hub in hub mode and an SSH server in ssh mode", () => {

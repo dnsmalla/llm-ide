@@ -159,12 +159,13 @@ export const REMOTE_SECTIONS: readonly SectionId[] = ["welcome", "issues", "gant
 /** Settings groups that are local-only in remote mode. */
 export const REMOTE_GROUP_HIDDEN: readonly string[] = ["workspace", "build", "token-saving", "paths", "repositories", "memory", "code-graph", "doc-gen", "optional-components", "self-heal"];
 /**
- * Sections the ssh server mode lists: the hub screens plus the Explorer, Loop and Factory. The project lives on the server,
- * so the Explorer's files, git, search, watch and terminal commands run there (host.ts admits them in ssh mode only), and
- * Loop runs its stages there too. Factory is the Loop board for the work items, so it runs on the same server backend.
- * The other local-only screens stay out. Its own list, so the two can diverge later.
+ * Sections the ssh server mode lists: the hub screens plus the Explorer, Loop, Factory and Auto Tasks. The project lives on
+ * the server, so the Explorer's files, git, search, watch and terminal commands run there (host.ts admits them in ssh mode
+ * only), and Loop runs its stages there too. Factory is the Loop board for the work items, so it runs on the same server
+ * backend. Auto Tasks runs its agent tasks through the server core and its revert guard on the server folder. The other
+ * local-only screens stay out. Its own list, so the two can diverge later.
  */
-export const SSH_SECTIONS: readonly SectionId[] = [...REMOTE_SECTIONS, "explorer", "loop", "conflicts"];
+export const SSH_SECTIONS: readonly SectionId[] = [...REMOTE_SECTIONS, "explorer", "autotasks", "loop", "conflicts"];
 export const LOCAL_ONLY_NOTICE = "This screen reads files or runs processes on the local computer. It is unavailable when the app is connected to a hub.";
 const LOCAL_ONLY_NOTICE_SSH = "This screen reads files or runs processes on the local computer. It is unavailable when the app is connected to an SSH server.";
 /** The notice for a section the current mode cannot serve: hub mode keeps its text, ssh mode names the server instead. */
