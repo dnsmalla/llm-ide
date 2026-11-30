@@ -3,6 +3,7 @@ import type { ProjectFolder, ProjectMemory, ProjectMemoryFile, ProjectPaths } fr
 import { hostErrorCode, hostErrorMessage } from "../../kit/src/host-error.ts";
 import { isRecord } from "../../kit/src/decode.ts";
 import { SERVER_OUTDATED_TEXT } from "../../kit/src/server-outdated.ts";
+import { notesErrorText, toNotesError } from "../../kit/src/notes-error.ts";
 
 const clean = (v: unknown, max: number): string => {
   if (typeof v !== "string") return "";
@@ -121,6 +122,8 @@ export const PATHS_TEXT = {
   noProject: "Open a project to see its folders.",
   // NOTE: only a server helper from before the 2026-11-27 change still answers the host code `not_a_project`.
   serverOutdated: SERVER_OUTDATED_TEXT,
+  // NOTE: names the button in PathsSection; keep the two labels in step.
+  rebuildHint: "Press Rebuild missing folders to create it.",
 } as const;
 
 export const MEMORY_TEXT = {
@@ -138,6 +141,14 @@ export function projectError(e: unknown): string {
   const text = hostErrorMessage(e);
   if (/no project is open/i.test(text) || hostErrorCode(e) === "no_project") return PATHS_TEXT.noProject;
   return text ? text.slice(0, 200) : "The project folders could not be read.";
+}
+
+/** Says why Paths cannot read the notes folder: the Library's reason, plus where to fix a missing llm-doc folder. */
+export function notesFolderFailure(e: unknown, isProject: boolean): string {
+  const failure = toNotesError(e);
+  const reason = notesErrorText(failure.code, failure.detail);
+  const fixable = failure.code === "no_llm_doc" || (failure.code === "no_root" && isProject);
+  return fixable ? `${reason} ${PATHS_TEXT.rebuildHint}` : reason;
 }
 
 const CLONE_MAX = 200;
