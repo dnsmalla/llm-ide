@@ -18,7 +18,8 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 
 use llmide_workspace_core::wire::{
-    read_line_stopping_at_cap, Answer, Hello, Line, Request, CMD_HELLO, EVENT_CLONE, EVENT_SEARCH, EVENT_WATCH, MAX_LINE_BYTES, PROTOCOL,
+    read_line_stopping_at_cap, Answer, Hello, Line, Request, CMD_HELLO, EVENT_CLONE, EVENT_LOOP_DONE, EVENT_LOOP_OUTPUT,
+    EVENT_SEARCH, EVENT_WATCH, MAX_LINE_BYTES, PROTOCOL,
 };
 
 use crate::confirm::herr;
@@ -50,6 +51,11 @@ const CHANNEL_MESSAGE: &str = "The connection to the server could not be opened.
 const BAD_ANSWER_CODE: &str = "bad_response";
 const BAD_ANSWER_MESSAGE: &str = "The server sent an answer this app does not understand.";
 const REMOTE_CODE: &str = "remote_error";
+/// Protocol 2 is the Explorer-only helper a server may still run after an app update. It keeps working for the
+/// Explorer, while Loop commands need protocol [`LOOP_PROTOCOL`] and are refused on an older helper before sent.
+const OLDEST_PROTOCOL: u64 = 2;
+/// The first protocol whose helper runs Loop commands (`loop_job_start`, `loop_cancel`).
+pub const LOOP_PROTOCOL: u64 = 3;
 
 /// The longest server message kept. The message is shown to the user, so a broken or hostile helper cannot flood it.
 const MAX_MESSAGE_CHARS: usize = 2_000;
@@ -67,6 +73,8 @@ pub enum EventKind {
     Search,
     Watch,
     Clone,
+    /// `loop_output` and `loop_done`, both routed by the job key the helper echoes.
+    Loop,
 }
 
 impl EventKind {
@@ -75,6 +83,7 @@ impl EventKind {
             EVENT_SEARCH => Some(Self::Search),
             EVENT_WATCH => Some(Self::Watch),
             EVENT_CLONE => Some(Self::Clone),
+            EVENT_LOOP_OUTPUT | EVENT_LOOP_DONE => Some(Self::Loop),
             _ => None,
         }
     }
@@ -164,6 +173,8 @@ pub struct WorkspaceClient {
     shared: Arc<Shared>,
     next_id: AtomicU64,
     git: bool,
+    /// The protocol the helper reported in `hello`. Loop commands check it before they are sent.
+    protocol: u64,
     /// The request queue. Taken by `close`, which ends the writer once the queue drains.
     outbound: Mutex<Option<Sender<String>>>,
     writer: Mutex<Option<JoinHandle<()>>>,
@@ -188,14 +199,15 @@ impl WorkspaceClient {
             .spawn_stdio(&args, grant.as_ref())
             .map_err(|_| herr(CHANNEL_CODE, CHANNEL_MESSAGE))?;
         let mut client = Self::start(child);
-        let git = client
+        let hello = client
             .call_with_timeout(CMD_HELLO, json!({}), None, CALL_TIMEOUT)
             .map_err(refused_hello)
             .and_then(|value| check_hello(&value));
         drop(grant);
-        match git {
-            Ok(git) => {
-                client.git = git;
+        match hello {
+            Ok(hello) => {
+                client.git = hello.git;
+                client.protocol = hello.protocol;
                 Ok(client)
             }
             Err(error) => {
@@ -226,6 +238,7 @@ impl WorkspaceClient {
             shared,
             next_id: AtomicU64::new(1),
             git: false,
+            protocol: 0,
             outbound: Mutex::new(Some(outbound)),
             writer: Mutex::new(Some(writer)),
             reader: Mutex::new(Some(reader)),
@@ -278,6 +291,11 @@ impl WorkspaceClient {
     /// Registers `sink` for every event of `kind`. The sink runs on the reader thread.
     pub fn subscribe(&self, kind: EventKind, sink: EventSink) {
         locked(&self.shared.subscribers).push((kind, sink));
+    }
+
+    /// The protocol the helper reported in `hello`. Loop commands are sent only when it is [`LOOP_PROTOCOL`] or later.
+    pub fn protocol(&self) -> u64 {
+        self.protocol
     }
 
     /// Whether the helper reported git in `hello`. Only the tests and the live check read it.
@@ -360,11 +378,11 @@ fn request_line(id: u64, cmd: &str, args: Value, confirm: Option<&str>) -> Strin
     Request { args, cmd: cmd.to_string(), confirm: confirm.map(|answer| json!(answer)), id }.to_line()
 }
 
-/// Reads the answer to `hello`: the protocol must match this build, and `git` is optional. The helper's `version`
-/// is left out of the check on purpose; it is kept in the reply for logs.
-fn check_hello(value: &Value) -> Result<bool, FsError> {
+/// Reads the answer to `hello`: the protocol must be one this client speaks (2 or the current [`PROTOCOL`]), and
+/// `git` is optional. The helper's `version` is left out of the check on purpose; it is kept in the reply for logs.
+fn check_hello(value: &Value) -> Result<Hello, FsError> {
     match serde_json::from_value::<Hello>(value.clone()) {
-        Ok(hello) if hello.protocol == PROTOCOL => Ok(hello.git),
+        Ok(hello) if (OLDEST_PROTOCOL..=PROTOCOL).contains(&hello.protocol) => Ok(hello),
         _ => Err(herr(VERSION_CODE, VERSION_MESSAGE)),
     }
 }
@@ -454,7 +472,12 @@ mod tests {
     }
 
     fn hello_reply(id: &Value, git: bool) -> String {
-        reply(id, json!({"version": env!("CARGO_PKG_VERSION"), "protocol": 2, "git": git}))
+        hello_reply_at(id, git, PROTOCOL)
+    }
+
+    /// A `hello` answer from a helper that speaks `protocol`.
+    fn hello_reply_at(id: &Value, git: bool, protocol: u64) -> String {
+        reply(id, json!({"version": env!("CARGO_PKG_VERSION"), "protocol": protocol, "git": git}))
     }
 
     fn event(name: &str, data: Value) -> String {
@@ -656,10 +679,24 @@ mod tests {
         assert_eq!(remote.kills(), 0, "an accepted helper is kept");
     }
 
+    /// Protocol 2 is the Explorer-only helper that an app update leaves running on the server, so both 2 and the
+    /// current protocol must connect; only a protocol neither side knows is refused.
+    #[test]
+    fn hello_accepts_protocols_2_and_3() {
+        for protocol in [2, PROTOCOL] {
+            let behave: Behave = Box::new(move |request: &Value| vec![hello_reply_at(&request["id"], true, protocol)]);
+            let (exec, remote) = exec_with(behave);
+            let client = WorkspaceClient::connect(&exec, &endpoint(), Path::new(KNOWN), None)
+                .unwrap_or_else(|e| panic!("protocol {protocol} connects: {}", e.code));
+            assert_eq!(client.protocol(), protocol);
+            assert_eq!(remote.kills(), 0);
+        }
+    }
+
     #[test]
     fn hello_protocol_mismatch_refused() {
         let behave: Behave = Box::new(|request: &Value| {
-            vec![reply(&request["id"], json!({"version": env!("CARGO_PKG_VERSION"), "protocol": 3, "git": true}))]
+            vec![reply(&request["id"], json!({"version": env!("CARGO_PKG_VERSION"), "protocol": PROTOCOL + 1, "git": true}))]
         });
         let (exec, remote) = exec_with(behave);
         let error = WorkspaceClient::connect(&exec, &endpoint(), Path::new(KNOWN), None).err().expect("refused");
