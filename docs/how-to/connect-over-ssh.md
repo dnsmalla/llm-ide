@@ -332,12 +332,13 @@ the server. Loop does not read or write this computer's project files in SSH mod
 
 - **What runs where.** Each run gets its own git worktree in the server folder. Shell stages run in your server
   user's login shell, so tools on the server's login `PATH` are found. Agent steps run in the server core, the same
-  core that serves the rest of the server folder. The run record is kept on the server with the project. The list
-  of runs shown on this Mac is kept on this Mac.
+  core that serves the rest of the server folder. The run record is kept on the server with the project. This Mac's
+  run list does not hold SSH runs: the app finds them in the server folder that is open, so a run is listed only
+  while that folder is open.
 - **Schedules.** A Loop schedule fires only while the app is open. A scheduled run that fires while the link is down
   cannot reach the server, so it does not run there.
-- **Approvals.** Before a shell stage runs, you approve its command in a native dialog on this Mac. The approval is
-  bound to the server and to its host key. A new host key, or another server, asks again, so after a host key change
+- **Approvals.** Before a shell stage runs, you approve its command in a native dialog on this Mac. The dialog names
+  the server (`user@host:port`) as well as the work path. The approval is bound to the server and to its host key. A new host key, or another server, asks again, so after a host key change
   you approve again. Approvals you gave for a local project do not carry over to a server, and approvals for a server
   do not apply locally.
 - **Environment setup.** If a Loop keeps an environment cache, its setup command asks for approval only when the cache
@@ -345,10 +346,12 @@ the server. Loop does not read or write this computer's project files in SSH mod
 - **Edited commands.** If a stage's command changes after you approved it, the stage is refused until you approve
   the new command.
 - **Stop, link loss and quit.** Pressing Stop stops the running stage on the server, and the run ends with
-  `Loop cancelled.` Losing the link also stops the stage on the server; the run then fails with
-  `The connection to the server was lost.` Quitting the app ends the link, which stops the stage on the server too.
-  If the app quit during a run, the next start records that run as **Interrupted**. A stage is not left running on
-  the server.
+  `Loop cancelled.` Losing the link also stops the stage on the server: at once when the connection closes, or within
+  about 60 seconds when the network vanished without a close. The run then shows **Interrupted** with
+  `Interrupted: the connection to the server was lost; its branch is kept.` It is not failed. After you reconnect to
+  the same server folder, Resume continues the run. Quitting the app ends the link, which stops the stage on the
+  server too. If the app quit during a run, the next start records that run as **Interrupted**. A stage is not left
+  running on the server.
 - **Older server part.** If the server part is older than the app's Loop support, Loop does not run and shows
   `The server part is a different version. Connect again to update it.` Explorer keeps working. Press **Connect**
   to install the matching release.
