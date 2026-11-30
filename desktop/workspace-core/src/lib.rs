@@ -21,6 +21,7 @@
 //!   SSH helper so an approval is derived by the same code on both sides.
 
 pub mod commands;
+pub mod docgen;
 pub mod fs;
 pub mod git;
 pub mod git_config;
