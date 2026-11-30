@@ -105,12 +105,18 @@ pub fn default_auto_target(root: &Path) -> Option<String> {
     let mut dirs: Vec<String> = std::fs::read_dir(root.join("code"))
         .ok()?
         .flatten()
-        .filter(|e| e.path().is_dir())
+        .filter(|e| is_real_dir(e))
         .filter_map(|e| e.file_name().to_str().map(str::to_string))
         .filter(|n| !n.starts_with('.'))
         .collect();
     dirs.sort();
     (dirs.len() == 1).then(|| format!("code/{}", dirs[0]))
+}
+
+/// A `code/<child>` entry that is a folder itself. A symlink is not: `is_dir()` would follow it, and a link to
+/// another folder would scan (and be named as) something outside the project.
+fn is_real_dir(entry: &std::fs::DirEntry) -> bool {
+    entry.file_type().is_ok_and(|t| t.is_dir())
 }
 
 /// The folder a memory graph scans when no target is given: InfiniteBrain walks the first code repo for `.md`/`.txt`
@@ -122,8 +128,8 @@ fn default_doc_root(root: &Path) -> PathBuf {
         .into_iter()
         .flatten()
         .flatten()
+        .filter(|e| is_real_dir(e) && !e.file_name().to_str().is_some_and(|n| n.starts_with('.')))
         .map(|e| e.path())
-        .filter(|p| p.is_dir() && !p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with('.')))
         .collect();
     dirs.sort();
     dirs.into_iter().next().unwrap_or_else(|| root.join("llm-doc"))
@@ -449,6 +455,22 @@ mod tests {
         assert_eq!(default_auto_target(&dir).as_deref(), Some("code/a"));
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(default_auto_target(&dir), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_child_of_code_is_not_a_scan_root() {
+        let base = scratch("symlinked-child");
+        let (root, outside) = (base.join("p"), base.join("outside"));
+        std::fs::create_dir_all(root.join("code")).unwrap();
+        std::fs::create_dir_all(outside.join("secret-repo")).unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("code/linked")).unwrap();
+        assert_eq!(default_auto_target(&root), None, "a symlinked child is not the project's repo");
+        assert_eq!(default_doc_root(&root), root.join("llm-doc"), "a symlinked child is not the doc root");
+        std::fs::create_dir_all(root.join("code/real")).unwrap();
+        assert_eq!(default_auto_target(&root).as_deref(), Some("code/real"));
+        assert_eq!(default_doc_root(&root), root.join("code/real"));
+        std::fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]
