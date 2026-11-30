@@ -328,7 +328,23 @@ export async function createServerProject(
   });
 }
 
+export const OPEN_TITLE = "Open a folder on this server";
+
+/**
+ * What the picker is for. `open` makes the folder the project (the default). `choose` only answers the folder: the caller
+ * stores it (the notes folder, the Doc Gen output folder), so nothing is opened, registered or refreshed.
+ */
+export type PickerPurpose = "open" | "choose";
+
+export interface PickerOptions {
+  purpose?: PickerPurpose;
+  /** The dialog heading. Defaults to the open title. */
+  title?: string;
+}
+
 export const PICKER_INITIAL = {
+  purpose: "open",
+  title: OPEN_TITLE,
   home: null,
   path: null,
   entries: [],
@@ -347,6 +363,9 @@ export const PICKER_INITIAL = {
 } as const satisfies PickerState;
 
 export interface PickerState {
+  purpose: PickerPurpose;
+  /** The dialog heading. */
+  title: string;
   /** The home folder, learned from the first listing of `~`. */
   home: string | null;
   /** The folder being listed (canonical). */
@@ -379,8 +398,8 @@ export class FolderPickerModel extends Store<PickerState> {
   /** Bumped by every listing. A listing that finishes after a newer one started is dropped. */
   #generation = 0;
 
-  constructor(io: WorkspaceIo, deps: PickerDeps) {
-    super({ ...PICKER_INITIAL, entries: [] });
+  constructor(io: WorkspaceIo, deps: PickerDeps, options: PickerOptions = {}) {
+    super({ ...PICKER_INITIAL, entries: [], purpose: options.purpose ?? "open", title: options.title ?? OPEN_TITLE });
     this.#io = io;
     this.#deps = deps;
   }
@@ -528,6 +547,16 @@ export class FolderPickerModel extends Store<PickerState> {
     } finally {
       this.set({ busy: false });
     }
+  }
+
+  /**
+   * Choose mode: the listed folder's absolute path, for the caller to store. Null in open mode, before a listing, or while
+   * an action runs. The host validates the path when the caller stores it, so nothing is checked here.
+   */
+  chooseCurrent(): string | null {
+    const s = this.getState();
+    if (s.purpose !== "choose" || s.busy || s.path === null || s.pending !== null) return null;
+    return s.path;
   }
 
   /** Makes the listed folder the project. Returns it, or null when the open failed or was not confirmed (see `error`). */

@@ -314,3 +314,36 @@ test("decodeListing refuses '.' and '..' entry names and a relative listing path
   assert.equal(m.decodeListing({ path: "home/dev", entries: [] }), null);
   assert.deepEqual(m.decodeListing({ path: "/", entries: [] }), { path: "/", entries: [] });
 });
+
+test("choose mode: the picker answers the listed absolute folder and opens nothing", async () => {
+  const io = fakeIo();
+  const log = [];
+  const picker = new m.FolderPickerModel(io, deps(log), { purpose: "choose", title: "Choose the notes folder" });
+  assert.equal(picker.getState().purpose, "choose");
+  assert.equal(picker.getState().title, "Choose the notes folder");
+  assert.equal(picker.chooseCurrent(), null, "nothing is listed yet");
+  await picker.start();
+  await picker.enter("projects");
+  assert.equal(picker.chooseCurrent(), `${HOME}/projects`);
+  assert.deepEqual(log, [], "no register, no refresh, no announce");
+  assert.ok(!io.calls.some((c) => c.startsWith("open:")), "the folder is not opened on the host");
+});
+
+test("choose mode: a create in progress blocks the choice", async () => {
+  const io = fakeIo();
+  const picker = new m.FolderPickerModel(io, deps([]), { purpose: "choose", title: "Pick" });
+  await picker.start();
+  picker.startNewFolder();
+  picker.setNewName("fresh");
+  assert.equal(picker.chooseCurrent(), HOME, "New folder does not block a choice");
+  picker.set({ busy: true });
+  assert.equal(picker.chooseCurrent(), null, "a running action blocks it");
+});
+
+test("open mode: chooseCurrent is refused, so the open flow is the only way to open a folder", async () => {
+  const io = fakeIo();
+  const picker = new m.FolderPickerModel(io, deps([]));
+  await picker.start();
+  assert.equal(picker.getState().purpose, "open");
+  assert.equal(picker.chooseCurrent(), null);
+});

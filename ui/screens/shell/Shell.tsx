@@ -12,6 +12,8 @@ import { projectStore } from "./project-store";
 import { backgroundRoot } from "./background-scope.ts";
 import { serverFolderHandlerFor, setServerFolderHandler } from "./server-folder";
 import { FolderPicker } from "../remote-folder/FolderPicker.tsx";
+import { ServerFolderChooser } from "../remote-folder/ServerFolderChooser.tsx";
+import { cancelServerFolderChooser } from "../remote-folder/chooser.ts";
 import { goHomeAfterOpen, returnHomeFromMissingFolder, serverPickerDeps, serverWorkspaceIo } from "../remote-folder/wiring.ts";
 import { SectionErrorBoundary } from "./ErrorBoundary";
 import { CoreDownPanel, LoginPanel } from "./Panels";
@@ -128,7 +130,7 @@ export function Shell({ initialSection, themeOverride, spike }: ShellProps) {
   useEffect(() => {
     setServerFolderHandler(serverFolderHandlerFor(sshServer, openPicker));
     // A picker open when the mode leaves ssh would otherwise stay on screen with no server behind it.
-    if (!sshServer) setPickerOpen(false);
+    if (!sshServer) { setPickerOpen(false); cancelServerFolderChooser(); }
     return () => setServerFolderHandler(null);
   }, [sshServer, openPicker]);
   // The open server folder vanished (any later host call said so): back to the server home with the reason.
@@ -574,6 +576,7 @@ export function Shell({ initialSection, themeOverride, spike }: ShellProps) {
         ssh={navMode === "ssh"}
         openServerFolder={serverOpener ?? null}
       /> : null}
+      {sshServer ? <ServerFolderChooser io={pickerIo} deps={pickerDeps} /> : null}
       {pickerOpen && sshServer ? (
         <FolderPicker io={pickerIo} deps={pickerDeps} onOpened={() => { setPickerOpen(false); goHomeAfterOpen(); }} onClose={() => setPickerOpen(false)} />
       ) : null}
