@@ -13,15 +13,21 @@ use super::sha256_hex;
 use crate::fs::{resolve_existing, split_rel};
 use crate::paths::checked_root;
 
-/// The Mac runs a Loop in the project's git root (the first code repo), not necessarily the project root. A
-/// project that is itself a git repo wins; otherwise the first `code/*` directory is the working tree.
+/// The folder a Loop works in. A git clone under `code/` wins, then a project folder that is itself a repository
+/// (the shared rule in `git::project_repo`); with neither, the first `code/*` directory, else the project root.
+/// NOTE: a project that is a repository and also has a clone works in the clone; the owner chose this order.
 pub fn work_root(root: &Path) -> std::path::PathBuf {
-    if root.join(".git").exists() { return root.to_path_buf(); }
+    // The repository rule is shared with Source Control (`git::project_repo`), so both always agree.
+    if let Some(repo) = crate::git::project_repo(root) {
+        return repo.repo;
+    }
     let code = root.join("code");
     let mut dirs: Vec<std::path::PathBuf> = std::fs::read_dir(&code).ok().into_iter().flatten().flatten()
         .map(|e| e.path()).filter(|p| p.is_dir() && !p.file_name().and_then(|n| n.to_str()).map(|n| n.starts_with('.')).unwrap_or(false)).collect();
     dirs.sort();
-    if let Some(repo) = dirs.iter().find(|p| p.join(".git").exists()) { return repo.clone(); }
+    if let Some(repo) = dirs.iter().find(|p| p.join(".git").exists()) {
+        return repo.clone();
+    }
     dirs.into_iter().next().unwrap_or_else(|| root.to_path_buf())
 }
 
@@ -257,13 +263,37 @@ mod tests {
         std::fs::write(root.join("system/loop.json"), format!(r#"{{"schemaVersion":2,"loops":[{{"id":"l1","name":"L","config":{{"stages":[{stages}]}}}}]}}"#)).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
-    fn work_root_prefers_the_first_code_repo() {
+    fn work_root_falls_back_to_a_symlinked_clone_before_a_plain_code_dir() {
+        // Existing projects can hold a clone behind a symlink (the SSH `code -> elsewhere` case); the fallback
+        // keeps following links so such a project does not lose its clone.
+        let base = std::env::temp_dir().join(format!("llmide-core-cwd-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("project");
+        let outside_repo = base.join("elsewhere/repo");
+        std::fs::create_dir_all(root.join("code/a")).unwrap();
+        std::fs::create_dir_all(outside_repo.join(".git")).unwrap();
+        std::os::unix::fs::symlink(&outside_repo, root.join("code/b")).unwrap();
+        assert_eq!(work_root(&root), root.join("code/b"));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn work_root_prefers_a_code_clone_then_the_project_repo_then_the_first_code_dir() {
         let root = std::env::temp_dir().join(format!("llmide-core-cwd-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
+        // Nothing yet: the project root.
+        assert_eq!(work_root(&root), root);
+        // A plain folder under code/ and no repository: the first code/* folder.
+        std::fs::create_dir_all(root.join("code/a-plain")).unwrap();
+        assert_eq!(work_root(&root), root.join("code/a-plain"));
+        // A clone under code/ wins, even when the project folder is itself a repository (owner rule, shared with SCM).
         std::fs::create_dir_all(root.join("code/repo/.git")).unwrap();
-        assert_eq!(work_root(&root), root.join("code/repo"));
         std::fs::create_dir_all(root.join(".git")).unwrap();
+        assert_eq!(work_root(&root), root.join("code/repo"));
+        // No clone: the project repository is used.
+        std::fs::remove_dir_all(root.join("code/repo")).unwrap();
         assert_eq!(work_root(&root), root);
         let _ = std::fs::remove_dir_all(&root);
     }

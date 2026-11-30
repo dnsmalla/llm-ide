@@ -484,6 +484,19 @@ mod tests {
     }
 
     #[test]
+    fn create_makes_the_project_a_repo_on_main_with_no_commit() {
+        let mut f = Fixture::new("create-git");
+        std::fs::create_dir_all(f.home.join("work")).unwrap();
+        ok_of(&f.call(&create_line(1, "~/work", "Git")));
+        let root = f.canonical_home().join("work").join("Git");
+        assert!(root.join(".git").is_dir());
+        let head = std::process::Command::new("git").args(["symbolic-ref", "HEAD"]).current_dir(&root).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&head.stdout).trim(), "refs/heads/main");
+        let commit = std::process::Command::new("git").args(["rev-parse", "--verify", "-q", "HEAD"]).current_dir(&root).output().unwrap();
+        assert!(!commit.status.success(), "no commit is made");
+    }
+
+    #[test]
     fn create_refuses_existing_name() {
         let mut f = Fixture::new("create-exists");
         let dir = f.home.join("work").join("Taken");

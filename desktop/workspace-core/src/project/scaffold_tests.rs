@@ -209,6 +209,67 @@ fn scaffold_is_idempotent_and_never_overwrites_user_edits() {
     assert!(root.join("AGENTS.md").is_file());
 }
 
+/// Runs git directly for the assertions only; the code under test goes through the hardened runner.
+fn git_out(dir: &Path, args: &[&str]) -> Option<String> {
+    let out = std::process::Command::new("git").args(args).current_dir(dir).output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+#[test]
+fn new_project_is_a_git_repo_on_main_with_no_commit() {
+    let parent = scratch("git-main");
+    let root = create(&parent, "Repo").unwrap();
+    assert!(root.join(".git").is_dir(), "the project root is its own repository");
+    assert_eq!(git_out(&root, &["symbolic-ref", "HEAD"]).as_deref(), Some("refs/heads/main"));
+    assert!(git_out(&root, &["rev-parse", "--verify", "-q", "HEAD"]).is_none(), "no commit is made");
+}
+
+#[test]
+fn an_empty_folder_opened_for_setup_becomes_a_repo_on_main() {
+    let root = scratch("git-ensure");
+    ensure_scaffold(&root).unwrap();
+    assert_eq!(git_out(&root, &["symbolic-ref", "HEAD"]).as_deref(), Some("refs/heads/main"));
+    assert!(git_out(&root, &["rev-parse", "--verify", "-q", "HEAD"]).is_none(), "no commit is made");
+}
+
+#[test]
+fn a_new_project_inside_a_work_tree_is_not_nested() {
+    let parent = scratch("git-nest");
+    assert!(git_out(&parent, &["init", "-q"]).is_some());
+    let sub = parent.join("sub");
+    fs::create_dir_all(&sub).unwrap();
+    let root = create(&sub, "Inner").unwrap();
+    assert!(root.join("system/project.json").is_file(), "the project is still created");
+    assert!(!root.join(".git").exists(), "no repository is nested inside the parent work tree");
+}
+
+#[test]
+fn rebuild_and_reopen_never_create_a_repo() {
+    let plain = scratch("git-rebuild-plain");
+    fs::write(plain.join("notes.txt"), "mine").unwrap();
+    rebuild(&plain).unwrap();
+    assert!(!plain.join(".git").exists(), "Rebuild never creates a repository");
+
+    let nonempty = scratch("git-nonempty");
+    fs::write(nonempty.join("a.txt"), "x").unwrap();
+    ensure_scaffold(&nonempty).unwrap();
+    assert!(!nonempty.join(".git").exists(), "a non-empty folder is left alone");
+
+    let reopen_parent = scratch("git-reopen");
+    let root = create(&reopen_parent, "Reopen").unwrap();
+    let _ = fs::remove_dir_all(root.join(".git"));
+    ensure_scaffold(&root).unwrap();
+    assert!(!root.join(".git").exists(), "a folder that already has the marker is not re-initialised");
+}
+
+#[test]
+fn new_project_ignores_clones_under_code() {
+    let parent = scratch("git-ignore-code");
+    let root = create(&parent, "Ignored").unwrap();
+    let ignore = fs::read_to_string(root.join(".gitignore")).unwrap();
+    assert!(ignore.lines().any(|l| l == "code/"), "clones under code/ are not embedded in the project history");
+}
+
 #[test]
 fn the_new_root_opens_as_a_project() {
     let parent = scratch("opens");

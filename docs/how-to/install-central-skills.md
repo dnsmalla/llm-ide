@@ -82,6 +82,8 @@ POST /kb/project/install-skills
 { "path": "/absolute/project/root", "language": "en" }
 ```
 
+New project also makes the project folder a Git repository on branch main, with no commit yet. It is skipped when git is not installed or the folder is already inside another Git repository. Clones under `code/` stay their own repositories, and Source Control and the Loop work in the clone when there is one; the project's `.gitignore` ignores `code/` so the clones are not embedded in the project history.
+
 The server only installs into folders that already have `system/project.json`
 (the LLM-IDE project marker). It runs the same kit `install.sh` so Claude /
 Cursor / Codex / `.agents` / Gemini get relative skill symlinks inside that
