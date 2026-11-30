@@ -18,6 +18,7 @@ import { postSignal, runSignalPayload } from "./improve/signals.ts";
 import { createModelTracker } from "./step-model.ts";
 import { runLoopRequest, type LoopManualShip, type LoopRunFinished, type LoopRunHost, type LoopRunRequest } from "./run-manager-loop.ts";
 import { withBaselineFor } from "./loop-drivers.ts";
+import { inSshMode } from "../../shell/host.ts";
 import { createStageDeps, type CoreFetch, type HostInvoke, type StageExecContext } from "./stage-exec.ts";
 import { loadLoops, saveLoops } from "./store.ts";
 import { initialProjectStore } from "./templates.ts";
@@ -762,7 +763,7 @@ async function runInWorktree(d: RunManagerDeps, run: ManagedRun, fs: FsApi): Pro
     run.markerPath = marker;
   }
   const ctx: StageExecContext = {
-    projectRoot: run.live.projectRoot, runId: run.live.runId, runRoot: info.worktree, fs, host: d.host, core: d.core, log,
+    serverFiles: inSshMode(), projectRoot: run.live.projectRoot, runId: run.live.runId, runRoot: info.worktree, fs, host: d.host, core: d.core, log,
     approvalToken: async () => token, signal: run.abort.signal,
     isCancelled: () => run.cancelled, markCancelled: () => { run.cancelled = true; },
   };
