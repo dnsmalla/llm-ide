@@ -260,9 +260,9 @@ that are missing, including the project marker, and never overwrites one that ex
 writing anything if a folder it has to create or write into is a link that leads outside the open folder, or a
 broken link. A linked folder it writes nothing into, such as `code` linked to another disk, does not stop it.
 
-If Rebuild or a clone answers "The server part is older than this app, so it cannot set up this folder.", the
-server still runs a helper from before this behaviour. In **Settings → Server & Backend → SSH server**, press
-**Disconnect** and then **Connect** to update it.
+If Rebuild or a clone answers "The server part does not match this app's version.", the server still runs a
+helper from another version of the app. In **Settings → Server & Backend → SSH server**, press **Disconnect** and
+then **Connect** to update it.
 
 ### Clone a repository on the server
 
