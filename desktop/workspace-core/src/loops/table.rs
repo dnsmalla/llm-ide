@@ -20,7 +20,7 @@ use crate::fs::resolve_existing;
 use crate::loops::changes::{changed_paths_in, revert_paths_in};
 use crate::loops::env_cache::{forget_env_use, read_spec};
 use crate::loops::jobs::loop_failed;
-use crate::loops::spec::{command_hash, fault_verify_command_in, resolve_stage, work_root};
+use crate::loops::spec::{command_hash, fault_verify_command_in, loop_name, resolve_stage, work_root};
 use crate::loops::worktree::{list_in, prepare_in, prepare_loop_in, remove_if_empty_in, remove_in, resolve_in, RunInfo};
 use crate::loops::worktree_git::{
     changed_since_base_in, checkpoint_in, clear_factory_output_in, diff_in, diff_since_in, repo_branch_in, restore_in, status_in,
@@ -236,10 +236,18 @@ fn loop_spec(root: &Path, args: &Value) -> R<Value> {
         run_info(root, &id)?;
     }
     let project = checked_root(root)?;
+    let mut names = json!({});
     let command = match arg::<String>(args, "kind")?.as_str() {
         "stage" => {
             let loop_id = arg::<Option<String>>(args, "loopId")?;
-            resolve_stage(&project, &arg::<String>(args, "stageId")?, loop_id.as_deref()).map_err(loop_failed)?.command
+            let spec = resolve_stage(&project, &arg::<String>(args, "stageId")?, loop_id.as_deref()).map_err(loop_failed)?;
+            // The host words its approval dialog from these names, and reads no project file itself in SSH mode.
+            names = json!({
+                "loopId": spec.loop_id,
+                "loopName": loop_name(&project, &spec.loop_id).map_err(loop_failed)?,
+                "stageName": spec.name,
+            });
+            spec.command
         }
         "fault" => fault_verify_command_in(&project, &arg::<String>(args, "rel")?).map_err(loop_failed)?,
         "env" => {
@@ -248,7 +256,11 @@ fn loop_spec(root: &Path, args: &Value) -> R<Value> {
         }
         other => return err("bad_request", format!("the loop spec kind `{other}` is not stage, fault or env")),
     };
-    Ok(json!({ "command": command, "hash": command_hash(&command) }))
+    let mut reply = json!({ "command": command, "hash": command_hash(&command) });
+    if let (Some(reply), Some(names)) = (reply.as_object_mut(), names.as_object()) {
+        reply.extend(names.clone());
+    }
+    Ok(reply)
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]

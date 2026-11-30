@@ -11,14 +11,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::loops::exec_git::strip_git_env;
 use crate::paths::plain_path;
 use crate::proc_group::ManagedChild;
 
 /// What a stage returns to the caller. The JSON shape is the Loop page's contract; do not rename fields.
-#[derive(Serialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct StageRun {
     pub exit_code: Option<i32>,

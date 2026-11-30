@@ -69,3 +69,22 @@ fn commands_run_routes_loop_commands_to_the_table() {
     assert_eq!(via_commands, run(&root, "loop_work_root", &json!({})).unwrap());
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn loop_spec_stage_reply_names_the_loop_and_stage() {
+    let root = crate::loops::worktree_test_support::project_repo("table-spec");
+    std::fs::create_dir_all(root.join("system")).unwrap();
+    let loop_json = json!({
+        "loops": [{ "id": "l1", "name": "Build loop", "config": { "stages": [
+            { "id": "s1", "name": "Test", "kind": "shellCommand", "enabled": true, "command": "make test" }
+        ] } }]
+    });
+    std::fs::write(root.join("system").join("loop.json"), loop_json.to_string()).unwrap();
+    let reply = run_cmd(&root, "loop_spec", &json!({"kind": "stage", "stageId": "s1", "loopId": "l1", "runId": null}));
+    assert_eq!(reply["command"], json!("make test"));
+    assert_eq!(reply["hash"], json!(command_hash("make test")));
+    assert_eq!(reply["loopId"], json!("l1"));
+    assert_eq!(reply["loopName"], json!("Build loop"));
+    assert_eq!(reply["stageName"], json!("Test"));
+    let _ = std::fs::remove_dir_all(&root);
+}
