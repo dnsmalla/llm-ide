@@ -147,7 +147,7 @@ fn run_command(session: &mut Session, req: &Request) -> R<Value> {
         // Why: the Library's notes are files in the open folder's `llm-doc`, read and written by the same core code
         // the desktop runs for a local project, so the server's notes obey the same root, hash and trash rules.
         _ if notes_table::is_notes_command(cmd) => {
-            let project = notes_project(session, cmd, args)?;
+            let project = notes_project(session)?;
             // Why: a note write runs here on the worker, while a Doc Gen revision can run on its own thread in the same
             // llm-doc folder. Both take the mutation guard, so one cannot rename between the other's steps. The delete
             // takes it here too, because the session's trasher cannot move to a thread.
@@ -159,18 +159,13 @@ fn run_command(session: &mut Session, req: &Request) -> R<Value> {
     }
 }
 
-/// Whether a notes command names the folder the user chose on this server. Such a call needs no open folder: the
-/// chosen folder is checked on the call itself. A `null` is the same as no argument.
-fn has_chosen_root(cmd: &str, args: &Value) -> bool {
-    notes_table::is_notes_command(cmd) && args.get("root").is_some_and(|root| !root.is_null())
-}
-
-/// The open folder a notes command works in, or `None` when the command names its own chosen folder.
-fn notes_project(session: &Session, cmd: &str, args: &Value) -> R<Option<PathBuf>> {
-    if has_chosen_root(cmd, args) {
-        return Ok(None);
+/// The open folder a notes command works in. The open folder comes first, as on the desktop, so a folder chosen on
+/// this server applies only when none is open (`None`, and the call then names that folder in its `root` argument).
+fn notes_project(session: &Session) -> R<Option<PathBuf>> {
+    if session.has_open_folder() {
+        return session.root().map(Some);
     }
-    session.root().map(Some)
+    Ok(None)
 }
 
 /// Writes one Doc Gen document into a server folder. Relative folders are refused before the core sees them.
@@ -216,7 +211,7 @@ fn run_background_command(project: Option<&Path>, req: &Request) -> R<Value> {
 /// here on the worker; a Doc Gen write names its own server folder and needs none.
 pub fn run_in_background(session: &Session, req: Request) {
     let id = req.id;
-    let needs_open_folder = table::is_loop_command(&req.cmd) || (BACKGROUND_NOTES.contains(&req.cmd.as_str()) && !has_chosen_root(&req.cmd, &req.args));
+    let needs_open_folder = table::is_loop_command(&req.cmd) || (BACKGROUND_NOTES.contains(&req.cmd.as_str()) && session.has_open_folder());
     let root = if needs_open_folder {
         match session.root() {
             Ok(root) => Some(root),

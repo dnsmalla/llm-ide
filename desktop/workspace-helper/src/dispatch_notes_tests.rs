@@ -83,3 +83,26 @@ fn a_chosen_notes_root_read_runs_in_the_background_and_is_checked_there() {
     let reply = reply_to(&f.captured, 41);
     assert!(reply["ok"].to_string().contains("b.md"), "{reply}");
 }
+
+#[test]
+fn an_open_projects_llm_doc_wins_over_a_chosen_root_on_the_server() {
+    // Why: the same order as the desktop. The open folder's llm-doc comes first; the chosen folder waits for no folder.
+    let mut f = Fixture::new("notes-order");
+    let project = f.open_project();
+    std::fs::create_dir_all(project.join("llm-doc")).unwrap();
+    let chosen = chosen_folder(&f, "reports");
+    let line = json!({"id": 1, "cmd": "notes_root_get", "args": {"root": chosen.to_string_lossy()}}).to_string();
+    let info = ok_of(&f.call(&line)).clone();
+    assert_eq!(info["root"], std::fs::canonicalize(project.join("llm-doc")).unwrap().to_string_lossy().as_ref());
+    assert_eq!(info["project"], true);
+}
+
+#[test]
+fn a_chosen_root_applies_only_when_no_folder_is_open() {
+    let mut f = Fixture::new("notes-order-none");
+    let chosen = chosen_folder(&f, "reports");
+    let line = json!({"id": 1, "cmd": "notes_root_get", "args": {"root": chosen.to_string_lossy()}}).to_string();
+    let info = ok_of(&f.call(&line)).clone();
+    assert_eq!(info["root"], std::fs::canonicalize(&chosen).unwrap().to_string_lossy().as_ref());
+    assert_eq!(info["project"], false);
+}
