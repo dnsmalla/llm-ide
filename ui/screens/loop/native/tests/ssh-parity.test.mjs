@@ -54,8 +54,18 @@ function sourceFiles(dir) {
   return out;
 }
 
-/** Source text of every Loop native file, keyed by its path relative to the native folder. */
-const SOURCES = new Map(sourceFiles(NATIVE_DIR).map((file) => [file.slice(NATIVE_DIR.length + 1), readFileSync(file, "utf8")]));
+/**
+ * The Library screen is scanned too: its notes and folder actions reach the server in ssh mode, so a host command it
+ * calls must be classified like the Loop's. Its keys carry a `library/` prefix so the Loop's file names stay as they are.
+ */
+const LIBRARY_DIR = join(HERE, "../../../../screens/library");
+const SCREENS_DIR = join(HERE, "../../../../screens");
+const LIBRARY_FILE_PREFIX = "library/";
+/** Source text of every scanned file (Loop native, then Library), keyed by its path relative to its root. */
+const SOURCES = new Map([
+  ...sourceFiles(NATIVE_DIR).map((file) => [file.slice(NATIVE_DIR.length + 1), readFileSync(file, "utf8")]),
+  ...sourceFiles(LIBRARY_DIR).map((file) => [LIBRARY_FILE_PREFIX + file.slice(LIBRARY_DIR.length + 1), readFileSync(file, "utf8")]),
+]);
 
 /**
  * Each host command name the Loop native folder mentions, with its file. Two passes so the scan cannot go vacuous:
@@ -103,7 +113,7 @@ test("the scan sees the Loop's known host calls, including ones through a ctx wr
   assert.ok(found.some((o) => o.name === "pick_folder_redeem" && o.file === "pick-input-path.ts"), "a host call in a helper");
 });
 
-test("every host command the Loop screen calls is SHARED, MAC_ONLY, or proven ssh-guarded", () => {
+test("every host command the Loop and Library screens call is SHARED, MAC_ONLY, or proven ssh-guarded", () => {
   const failures = [];
   for (const { name, file } of commandOccurrences()) {
     if (SHARED.has(name) || MAC_ONLY.has(name)) continue;

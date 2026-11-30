@@ -216,6 +216,8 @@ pub const MAC_ONLY: &[(&str, &str)] = &[
     ("host_bus_proof", "the secret is kept in this Mac's keychain"),
     ("notes_root_choose", "the folder dialog is shown on this Mac; SSH uses the server project's llm-doc"),
     ("notes_root_clear", "forgets this Mac's notes folder setting; SSH has no such setting"),
+    ("attach_read", "reads a file this Mac picked for the attachment; the bytes never come from the server"),
+    ("attach_release", "drops a handle to a file this Mac picked; nothing is written to the server"),
 ];
 
 pub const SSH_NOT_YET: &[&str] = &[
@@ -254,8 +256,6 @@ pub const SSH_NOT_YET: &[&str] = &[
     "pick_folder_redeem",
     "repo_config_load",
     "repo_config_save",
-    "attach_read",
-    "attach_release",
     "mermaid_runtime_status",
     "mermaid_runtime_install",
     "mermaid_runtime_remove",
