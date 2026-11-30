@@ -13,12 +13,16 @@
 //! ```
 //!
 //! Optional: `LLMIDE_LIVE_SSH_KEY=<private key path>` uses key auth instead of the password;
-//! `LLMIDE_LIVE_SSH_INSTALL_KEY=1` (password auth only) runs step 23; `LLMIDE_LIVE_SSH_UNINSTALL=1` runs step 25.
+//! `LLMIDE_LIVE_SSH_INSTALL_KEY=1` (password auth only) runs step 24; `LLMIDE_LIVE_SSH_UNINSTALL=1` runs step 26.
 //!
-//! Steps 9 to 22 work in a random folder under the server's home folder and remove it again. The project steps
-//! (15 to 21) create their project inside that folder, so the same cleanup removes it. The terminal step shows
+//! Steps 9 to 23 work in a random folder under the server's home folder and remove it again. The project steps
+//! (15 to 22) create their project inside that folder, so the same cleanup removes it. The terminal step shows
 //! the app's "Allow terminal access?" dialog once, and waits for your answer: press "Allow terminal". A failed run
 //! removes the folder on a best-effort basis.
+//!
+//! `LLMIDE_LIVE_SSH_LOOP=1` runs the Loop step (21). It shows one native approval dialog for the two shell stages,
+//! and waits for your answer: press "Approve". It runs an `echo` stage, stops a `sleep 30` stage, then reverts and
+//! removes its run worktree. It needs the project steps before it, so it never runs on its own.
 //!
 //! Nothing this module prints includes the password, a token, a generated secret or a nonce.
 
@@ -54,6 +58,7 @@ use crate::ssh_workspace_cmds::{
     remote_ssh_workspace_recent,
 };
 use crate::workspace_backend;
+use crate::{loop_approval, loop_backend, loop_runner, loop_worktree};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const HTTP_TIMEOUT: Duration = Duration::from_secs(5);
@@ -860,7 +865,154 @@ fn step_project_clone(_run: &mut Run) -> Result<Outcome, Failed> {
     Ok(Outcome::Done)
 }
 
-/// Step 21: opens the work folder again, so the close step below runs as before.
+/// The loop the Loop step writes into the project's `system/loop.json`: two enabled shell stages and nothing else.
+const LIVE_LOOP: &str = "live-loop";
+const ECHO_STAGE: &str = "echo";
+const SLEEP_STAGE: &str = "sleep";
+/// The echo stage writes this file in the run worktree, so the diff and the revert have one file to act on.
+const LIVE_ECHO_FILE: &str = "live-echo.txt";
+const LIVE_ECHO_TEXT: &str = "live-loop-echo";
+const ECHO_COMMAND: &str = "echo live-loop-echo > live-echo.txt && cat live-echo.txt";
+/// The shell writes its pid where `ssh_service::live_sleep_state` reads it, then `exec` makes sleep that same process,
+/// so the pid is the one Stop must end.
+const SLEEP_COMMAND: &str = r#"echo $$ > "$HOME/llmide-live-sleep.pid"; exec sleep 30"#;
+/// How long the sleep stage may take to start, and how long it may take to end after Stop.
+const LOOP_START_WAIT: Duration = Duration::from_secs(15);
+const LOOP_STOP_WAIT: Duration = Duration::from_secs(60);
+/// A stopped stage must end well before its 30 s sleep would have finished on its own.
+const LOOP_STOPPED_WITHIN_MS: u64 = 25_000;
+
+fn live_loop_json() -> Value {
+    json!({
+        "loops": [{
+            "id": LIVE_LOOP,
+            "name": "Live check",
+            "config": {
+                "stages": [
+                    { "id": ECHO_STAGE, "name": "Echo", "kind": "shellCommand", "command": ECHO_COMMAND, "enabled": true },
+                    { "id": SLEEP_STAGE, "name": "Sleep", "kind": "shellCommand", "command": SLEEP_COMMAND, "enabled": true }
+                ]
+            }
+        }]
+    })
+}
+
+/// Runs one approved stage on the server through the same grant check the Tauri command makes (`remote_run_stage`):
+/// the token must cover this stage's exact command, and the link's identity must match the approval's.
+fn stage_on_server(
+    stage_id: &str,
+    token: &str,
+    backend: Option<&str>,
+    run_id: &str,
+) -> Result<llmide_workspace_core::loops::exec::StageRun, FsError> {
+    let grant = loop_backend::Grant { store: loop_approval::store(), token: Some(token), backend, now: crate::confirm::now_ms() };
+    loop_backend::remote_stage(
+        workspace_backend::remote(),
+        &workspace_backend::LinkConnector,
+        &grant,
+        stage_id,
+        Some(LIVE_LOOP),
+        Some(run_id),
+        Some(60),
+        None,
+    )
+}
+
+/// Polls the sleep stage's pid file until the process runs, so Stop is pressed while the sleep is really going.
+fn wait_for_sleep_start(run: &Run) -> Result<(), Failed> {
+    let until = Instant::now() + LOOP_START_WAIT;
+    loop {
+        let state = ssh_service::live_sleep_state(&run.deps, run.live.password(), false)?;
+        if state == "alive" {
+            return Ok(());
+        }
+        expect(Instant::now() < until, "LOOP_NOT_STARTED", format!("the sleep stage did not start (state {state})"))?;
+        std::thread::sleep(Duration::from_millis(300));
+    }
+}
+
+/// Step 21 (opt-in, `LLMIDE_LIVE_SSH_LOOP=1`): a Loop run on the server through the functions the Tauri commands use.
+/// The approval is the native dialog, so the developer presses "Approve" once for both stages. The steps: an approved
+/// `echo` stage whose line arrives; a `sleep 30` stage that Stop ends (cancelled, process gone); the diff; a revert of
+/// the echo file; removal of the run worktree.
+fn step_loop(run: &mut Run) -> Result<Outcome, Failed> {
+    // NOTE: the approval dialog has no timeout, so an unattended run would hang; the step runs only when someone is
+    // there to press "Approve".
+    if std::env::var("LLMIDE_LIVE_SSH_LOOP").as_deref() != Ok("1") {
+        return Ok(Outcome::Skipped(Some("set LLMIDE_LIVE_SSH_LOOP=1 and answer the approval dialog")));
+    }
+    let project = open_project_root()?;
+    write_text("system/loop.json", &live_loop_json().to_string())?;
+    // The call the Loop screen makes. The dialog approves both shell stages, and its token is what each stage run checks.
+    let approval = block(loop_approval::loop_approve_loop(LIVE_LOOP.to_string()))
+        .map_err(|message| failed("LOOP_APPROVE_FAILED", message))?
+        .ok_or_else(|| failed("LOOP_NOT_APPROVED", "the approval dialog was declined"))?;
+    let backend = loop_backend::backend_identity().map_err(|message| failed("LOOP_IDENTITY", message))?;
+    let run_id = format!("live-{}", &random_hex()?[..12]);
+    let info = block(loop_worktree::loop_worktree_prepare(
+        "code/Hello-World".to_string(),
+        run_id.clone(),
+        None,
+        "live check".to_string(),
+        None,
+        None,
+    ))
+    .map_err(|message| failed("LOOP_PREPARE_FAILED", message))?;
+    expect(info.worktree.ends_with(&run_id), "LOOP_WORKTREE", "the run worktree is not named after the run")?;
+    println!("  run worktree prepared for {run_id}");
+
+    let echo = stage_on_server(ECHO_STAGE, &approval.token, backend.as_deref(), &run_id)?;
+    expect(
+        echo.exit_code == Some(0) && echo.stdout.contains(LIVE_ECHO_TEXT),
+        "LOOP_ECHO",
+        "the echo stage did not finish with its line",
+    )?;
+    println!("  echo stage: exit 0, its line arrived");
+
+    let (sent, sleeping) = mpsc::channel();
+    let (sleep_token, sleep_backend, sleep_run) = (approval.token.clone(), backend.clone(), run_id.clone());
+    std::thread::spawn(move || {
+        let _ = sent.send(stage_on_server(SLEEP_STAGE, &sleep_token, sleep_backend.as_deref(), &sleep_run));
+    });
+    wait_for_sleep_start(run)?;
+    loop_backend::cancel(&run_id);
+    let stopped = match sleeping.recv_timeout(LOOP_STOP_WAIT) {
+        Ok(result) => result?,
+        Err(_) => return Err(failed("LOOP_STOP_TIMEOUT", "the sleep stage did not end after Stop")),
+    };
+    expect(stopped.cancelled, "LOOP_NOT_CANCELLED", "the sleep stage was not reported as cancelled")?;
+    expect(
+        stopped.duration_ms < LOOP_STOPPED_WITHIN_MS,
+        "LOOP_STOP_SLOW",
+        "the sleep stage ran on after Stop",
+    )?;
+    let state = ssh_service::live_sleep_state(&run.deps, run.live.password(), true)?;
+    expect(state == "gone", "LOOP_PROCESS_LEFT", format!("the sleep process is {state} after Stop"))?;
+    println!("  sleep stage: cancelled, process gone");
+
+    block(loop_worktree::loop_worktree_diff(run_id.clone(), None))
+        .map_err(|message| failed("LOOP_DIFF_FAILED", message))?;
+    println!("  diff read");
+    block(loop_runner::loop_revert_paths(
+        vec![LIVE_ECHO_FILE.to_string()],
+        Some(vec![LIVE_ECHO_FILE.to_string()]),
+        Some(run_id.clone()),
+        Some(project),
+    ))
+    .map_err(|message| failed("LOOP_REVERT_FAILED", message))?;
+    block(loop_worktree::loop_worktree_remove(run_id.clone()))
+        .map_err(|message| failed("LOOP_REMOVE_FAILED", message))?;
+    let listed = block(loop_worktree::loop_worktree_list()).map_err(|message| failed("LOOP_LIST_FAILED", message))?;
+    expect(
+        !listed.iter().any(|item| item.run_id == run_id),
+        "LOOP_WORKTREE_LEFT",
+        "the run worktree is still listed after remove",
+    )?;
+    println!("  revert and remove: ok");
+    Ok(Outcome::Done)
+}
+
+/// Step 22: opens the work folder again, so the close step below runs as before.
 fn step_project_back_to_work(run: &mut Run) -> Result<Outcome, Failed> {
     let work = run.folder_root.clone().ok_or_else(|| failed("LIVE_ORDER", "the workspace step did not open a folder"))?;
     block(remote_ssh_workspace_close())?;
@@ -974,7 +1126,7 @@ fn step_uninstall(run: &mut Run) -> Result<Outcome, Failed> {
 
 /// Runs the steps in order. Returns how many passed, or the failing step number with its failure.
 fn run_steps(run: &mut Run) -> Result<usize, (usize, Failed)> {
-    let steps: [(&str, StepFn); 25] = [
+    let steps: [(&str, StepFn); 26] = [
         ("test", step_test),
         ("confirm and test", step_confirm_and_test),
         ("connect", step_connect),
@@ -995,6 +1147,7 @@ fn run_steps(run: &mut Run) -> Result<usize, (usize, Failed)> {
         ("project rebuild keeps edits", step_project_rebuild),
         ("project register and skills", step_project_register),
         ("project clone", step_project_clone),
+        ("loop on the server", step_loop),
         ("project back to work folder", step_project_back_to_work),
         ("workspace close", step_workspace_close),
         ("install key", step_install_key),
