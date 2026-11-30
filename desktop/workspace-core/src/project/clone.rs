@@ -257,7 +257,8 @@ fn split_http_url(raw: &str) -> Option<(String, &str)> {
     let (authority, path) = after.find('/').map_or((after, ""), |i| after.split_at(i));
     let lower = authority.to_ascii_lowercase();
     let host = lower.strip_prefix("www.").unwrap_or(&lower).to_string();
-    Some((host, path.trim_start_matches('/')))
+    // One slash only: `github.com//o/r` keeps its empty segment, so parse_repo still refuses it as before.
+    Some((host, path.strip_prefix('/').unwrap_or(path)))
 }
 
 fn starts_with_ignore_case(raw: &str, prefix: &str) -> bool {
