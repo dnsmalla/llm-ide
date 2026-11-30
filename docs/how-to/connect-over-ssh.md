@@ -243,7 +243,7 @@ installs the agent skills kit. Each step runs in that order. If registering or t
 project stays open and the error comes with **Try again**, which reruns the whole registration (register and
 install-skills), not only the failed step. Nothing is removed.
 
-New project also creates a Git repository on branch main (no commit yet).
+New project also makes the project folder a Git repository on branch main, with no commit yet. It is skipped when git is not installed or the folder is already inside another Git repository. Clones under `code/` stay their own repositories, and Source Control and the Loop work in the clone when there is one; the project's `.gitignore` ignores `code/` so the clones are not embedded in the project history.
 
 **New project** works in your server home folder too: with the picker at `~`, it creates `~/<name>`, as it does
 locally. It refuses a name that already exists, a name with a path separator or a leading dot, a parent folder

@@ -544,14 +544,24 @@ pub(crate) fn init_project_repo_with(root: &Path, git: Option<&Path>) -> R<bool>
         return Ok(false);
     }
     let probe = Opts { discover_above: true, ..Opts::default() };
-    if let Ok(out) = run_git_with(git, root, &["rev-parse", "--is-inside-work-tree"], 64, &probe) {
-        if String::from_utf8_lossy(&out.stdout).trim() == "true" {
-            return Ok(false);
+    match run_git_with(git, root, &["rev-parse", "--is-inside-work-tree"], 64, &probe) {
+        // Git found a repository: a work tree, a `.git` folder or a bare repository. Never nest in any of them.
+        Ok(_) => return Ok(false),
+        // Only git's own "not a git repository" lets us create one. Any other failure (dubious ownership, a crash, a
+        // timeout) means git could not say, so the folder is left alone: fail closed.
+        Err(e) if e.code == "not_a_repo" => {}
+        Err(_) => return Ok(false),
+    }
+    // From here the `.git` is ours (it did not exist above). A half-made one is removed so HEAD never stays on master.
+    let made = run_git_with(git, root, &["init", "-q"], 4096, &Opts::default())
+        .and_then(|_| run_git_with(git, root, &["symbolic-ref", "HEAD", "refs/heads/main"], 4096, &Opts::default()));
+    match made {
+        Ok(_) => Ok(true),
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(root.join(".git"));
+            Err(e)
         }
     }
-    run_git_with(git, root, &["init", "-q"], 4096, &Opts::default())?;
-    run_git_with(git, root, &["symbolic-ref", "HEAD", "refs/heads/main"], 4096, &Opts::default())?;
-    Ok(true)
 }
 
 // ---- status ------------------------------------------------------------------------------
@@ -799,16 +809,22 @@ pub(crate) use git_env_list;
 /// The repository redirects shared by every git path (see `git_env_list`).
 pub const GIT_REDIRECT_ENV: &[&str] = git_env_list!();
 
-/// The project folder when it is a repository, else the first clone under `code/` (the Loop's work-root rule).
-/// Symlinked folders are skipped so git never runs outside the project.
-pub(crate) fn scm_root(root: &Path) -> ScmRoot {
-    let here = || ScmRoot { repo: root.to_path_buf(), prefix: String::new() };
-    if std::fs::symlink_metadata(root.join(".git")).is_ok() {
-        return here();
+/// The repository a project works in: Source Control (`scm_root`) and the Loop (`loops::spec::work_root`) both use
+/// this one rule. A git clone under `code/` wins (the first one in sorted order, hidden folders skipped); else the
+/// project folder when it has `.git`; else `None`, and each caller applies its own fallback. Symlinked clones are
+/// skipped so git never runs outside the project.
+pub(crate) fn project_repo(root: &Path) -> Option<ScmRoot> {
+    if let Some(clone) = code_clone(root) {
+        return Some(clone);
     }
+    std::fs::symlink_metadata(root.join(".git")).is_ok().then(|| ScmRoot { repo: root.to_path_buf(), prefix: String::new() })
+}
+
+/// The first git clone under `code/`, if it is a real folder inside the project.
+fn code_clone(root: &Path) -> Option<ScmRoot> {
     let code = root.join("code");
     if !std::fs::symlink_metadata(&code).is_ok_and(|m| m.is_dir()) {
-        return here();
+        return None;
     }
     let mut clones: Vec<String> = std::fs::read_dir(&code)
         .into_iter()
@@ -819,14 +835,19 @@ pub(crate) fn scm_root(root: &Path) -> ScmRoot {
         .filter(|n| !n.starts_with('.') && std::fs::symlink_metadata(code.join(n).join(".git")).is_ok())
         .collect();
     clones.sort();
-    let Some(name) = clones.into_iter().next() else { return here() };
+    let name = clones.into_iter().next()?;
     let repo = code.join(&name);
     // The resolved clone must still lie inside the project, whatever was swapped in after the checks above.
     let inside = match (std::fs::canonicalize(root), std::fs::canonicalize(&repo)) {
         (Ok(r), Ok(c)) => c.starts_with(r.join("code")),
         _ => false,
     };
-    if inside { ScmRoot { repo, prefix: format!("code/{name}") } } else { here() }
+    inside.then(|| ScmRoot { repo, prefix: format!("code/{name}") })
+}
+
+/// The repository Source Control works in: `project_repo`, else the project folder itself.
+pub(crate) fn scm_root(root: &Path) -> ScmRoot {
+    project_repo(root).unwrap_or_else(|| ScmRoot { repo: root.to_path_buf(), prefix: String::new() })
 }
 
 #[derive(Serialize, Deserialize)]
@@ -1021,8 +1042,13 @@ mod tests {
         for outside in ["README.md", "code/smart-input", "code/smart-input/", "code/smart-input-2/x", "code/a-plain-folder/x"] {
             assert_eq!(s.to_repo(outside).unwrap_err().code, "invalid_path", "{outside}");
         }
+        // Owner rule: a clone under code/ wins over a project folder that is itself a repository.
         fs::create_dir_all(root.join(".git")).unwrap();
-        assert_eq!(scm_root(&root).repo, root.to_path_buf(), "a project that is itself a repository wins");
+        assert_eq!(scm_root(&root).repo, root.join("code/smart-input"), "a clone wins over the project repository");
+        assert_eq!(scm_root(&root).prefix, "code/smart-input");
+        fs::remove_dir_all(root.join("code/smart-input")).unwrap();
+        assert_eq!(scm_root(&root).repo, root.to_path_buf(), "with no clone, the project repository is used");
+        assert_eq!(scm_root(&root).prefix, "");
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -1087,6 +1113,46 @@ mod tests {
         assert!(!inner.join(".git").exists(), "never nested");
         let _ = fs::remove_dir_all(&root);
         let _ = fs::remove_dir_all(&outer);
+    }
+
+    /// A stand-in `git` that runs `body` for every call. It lets a test make one step fail on purpose.
+    #[cfg(unix)]
+    fn fake_git(dir: &Path, body: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let p = dir.join("fake-git");
+        fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+        fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+        p
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn init_fails_closed_when_the_nesting_probe_cannot_answer() {
+        // A dubious-ownership refusal, or a crash, is not "not a repository": nothing may be created then.
+        for body in ["echo \"fatal: detected dubious ownership in repository\" >&2; exit 128", "exit 1"] {
+            let base = scratch("init-probe-err");
+            let root = base.join("p");
+            fs::create_dir_all(&root).unwrap();
+            let git = fake_git(&base, body);
+            assert_eq!(init_project_repo_with(&root, Some(&git)).unwrap(), false, "{body}");
+            assert!(!root.join(".git").exists(), "no repository is created when git could not answer");
+            let _ = fs::remove_dir_all(&base);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_branch_step_removes_the_repository_it_made() {
+        // `init` succeeds, `symbolic-ref` fails: the half-made `.git` must go, never leave HEAD on master.
+        let base = scratch("init-symref-fail");
+        let root = base.join("p");
+        fs::create_dir_all(&root).unwrap();
+        let body = "case \"$*\" in *' init '*) mkdir .git; exit 0;; *rev-parse*) echo 'fatal: not a git repository' >&2; exit 128;; *symbolic-ref*) echo 'fatal: boom' >&2; exit 1;; esac; exit 1";
+        let git = fake_git(&base, body);
+        let err = init_project_repo_with(&root, Some(&git)).unwrap_err();
+        assert!(err.message.contains("boom"), "the failure is reported: {}", err.message);
+        assert!(!root.join(".git").exists(), "the repository made by this call is removed");
+        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]

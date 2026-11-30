@@ -263,6 +263,14 @@ fn rebuild_and_reopen_never_create_a_repo() {
 }
 
 #[test]
+fn new_project_ignores_clones_under_code() {
+    let parent = scratch("git-ignore-code");
+    let root = create(&parent, "Ignored").unwrap();
+    let ignore = fs::read_to_string(root.join(".gitignore")).unwrap();
+    assert!(ignore.lines().any(|l| l == "code/"), "clones under code/ are not embedded in the project history");
+}
+
+#[test]
 fn the_new_root_opens_as_a_project() {
     let parent = scratch("opens");
     let root = create(&parent, "Openable").unwrap();
