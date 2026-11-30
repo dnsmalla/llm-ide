@@ -110,6 +110,7 @@ const COMMANDS: &[&str] = &[
     "export_note",
     "docgen_destination_status",
     "docgen_destination_pick",
+    "docgen_destination_set_server",
     "docgen_destination_clear",
     "docgen_save_external",
     "git_commit_files",

@@ -105,6 +105,10 @@ pub const SHARED: &[&str] = &[
     "loop_approve_loop",
     "loop_approve_stage",
     "loop_approval_status",
+    "docgen_destination_status",
+    "docgen_destination_clear",
+    "docgen_destination_set_server",
+    "docgen_save_external",
 ];
 
 pub const MAC_ONLY: &[(&str, &str)] = &[
@@ -225,9 +229,6 @@ pub const SSH_NOT_YET: &[&str] = &[
     "self_heal_diff",
     "self_heal_apply",
     "self_heal_remove",
-    "docgen_destination_status",
-    "docgen_destination_clear",
-    "docgen_save_external",
     "graph_path_override",
     "theme_override",
     "section_override",

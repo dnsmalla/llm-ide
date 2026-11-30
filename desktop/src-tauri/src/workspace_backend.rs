@@ -532,6 +532,13 @@ impl Remote {
         self.settle(client.call(cmd, args, None))
     }
 
+    /// Runs one Doc Gen command on the server. It needs a channel but no open folder: the output folder is a server path
+    /// of its own, so a document can be saved while no project is open.
+    pub(crate) fn docgen_call(&self, connector: &dyn Connector, cmd: &str, args: Value) -> R<Value> {
+        let client = self.ensure(connector)?;
+        self.settle(client.call(cmd, args, None))
+    }
+
     /// The channel if it is up, without connecting. Stop uses it: a Stop must not start a new helper.
     pub(crate) fn live_client(&self) -> Option<Arc<dyn WorkspaceApi>> {
         self.live()
