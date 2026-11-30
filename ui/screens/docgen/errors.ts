@@ -55,6 +55,7 @@ const BY_FS: Readonly<Record<string, string>> = {
   no_destination: "Choose an output folder first.",
   root_too_broad: "That project folder is too broad to use.",
   invalid_path: "That is not a valid path.",
+  invalid_root: "That folder cannot be used: it is missing, not a folder, or too broad. Choose another folder.",
   outside_root: "That path is outside the project.",
   not_found: "The file or folder no longer exists.",
   exists: "A file with that name already exists.",

@@ -127,8 +127,10 @@ pub async fn docgen_destination_set_server(path: String) -> Result<Destination, 
         return Err(FsError { code: "no_server", message: "the server folder needs an SSH server connection".into() });
     }
     on_remote(move |remote, connector| {
+        // Why: read before the check, so the folder is bound to the server it was checked on.
+        let backend = ssh_folder::identity()?;
         let checked: CheckedDir = decode(remote.docgen_call(connector, "docgen_dir_check", json!({ "path": path }))?)?;
-        ssh_folder::choose_for_link(SSH_FILE, &checked.path, &checked.name)?;
+        ssh_folder::choose_for_link(SSH_FILE, &backend, &checked.path, &checked.name)?;
         Ok(Destination { name: checked.name })
     })
     .await

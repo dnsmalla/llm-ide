@@ -186,10 +186,12 @@ pub async fn notes_root_set_server(path: String) -> Result<NotesRootInfo, String
         return Err(err("no_server", "the server folder needs an SSH server connection"));
     }
     let root = on_remote(move |remote, connector| {
+        // Why: read before the check, so the folder is bound to the server it was checked on.
+        let backend = ssh_folder::identity()?;
         let answer = remote.call(connector, "notes_root_check", json!({ "path": path }), &no_ask)?;
         let checked: RootCheck = decode(answer)?;
         let name = root_info(Path::new(&checked.root), false).name;
-        ssh_folder::choose_for_link(SSH_FILE, &checked.root, &name)?;
+        ssh_folder::choose_for_link(SSH_FILE, &backend, &checked.root, &name)?;
         Ok(checked.root)
     })
     .await
