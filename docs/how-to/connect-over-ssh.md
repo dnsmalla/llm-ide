@@ -334,17 +334,28 @@ the server. Loop does not read or write this computer's project files in SSH mod
   user's login shell, so tools on the server's login `PATH` are found. Agent steps run in the server core, the same
   core that serves the rest of the server folder. The run record is kept on the server with the project. The list
   of runs shown on this Mac is kept on this Mac.
-- **Schedules.** A Loop schedule fires only while the app is open and connected to the server. If the app is closed
-  or the link is down, the scheduled run does not start.
+- **Schedules.** A Loop schedule fires only while the app is open. A scheduled run that fires while the link is down
+  cannot reach the server, so it does not run there.
 - **Approvals.** Before a shell stage runs, you approve its command in a native dialog on this Mac. The approval is
-  bound to the server and to its host key. A new host key, or another server, asks again. Approvals you gave for a
-  local project do not carry over to a server, and approvals for a server do not apply locally.
+  bound to the server and to its host key. A new host key, or another server, asks again, so after a host key change
+  you approve again. Approvals you gave for a local project do not carry over to a server, and approvals for a server
+  do not apply locally.
+- **Environment setup.** If a Loop keeps an environment cache, its setup command asks for approval only when the cache
+  has to be filled. A cache hit runs no command and asks nothing.
 - **Edited commands.** If a stage's command changes after you approved it, the stage is refused until you approve
   the new command.
-- **Stop, link loss and quit.** Pressing Stop, losing the link, or quitting the app stops the running stage on the
-  server. The run then shows **Interrupted**. A stage is not left running on the server.
-- **Older server part.** If the server part is older than the app, Loop shows a "server part is older" message and
-  does not run. Explorer keeps working. Connect again to update the server part.
+- **Stop, link loss and quit.** Pressing Stop stops the running stage on the server, and the run ends with
+  `Loop cancelled.` Losing the link also stops the stage on the server; the run then fails with
+  `The connection to the server was lost.` Quitting the app ends the link, which stops the stage on the server too.
+  If the app quit during a run, the next start records that run as **Interrupted**. A stage is not left running on
+  the server.
+- **Older server part.** If the server part is older than the app's Loop support, Loop does not run and shows
+  `The server part is a different version. Connect again to update it.` Explorer keeps working. Press **Connect**
+  to install the matching release.
+- **Graph stage.** The Graph stage is skipped over SSH with the reason `Graph generation is not available in SSH
+  server mode yet.` The rest of the run continues.
+- **Runs belong to a server folder.** A Loop run belongs to the server folder that was open when it started. Open
+  that folder again to continue it; from another server folder, the run cannot be reached.
 - **Still local only.** Factory, Auto Tasks, Graph, Doc Gen, Visual and Live stay on this computer in SSH mode.
 
 ### The helper
