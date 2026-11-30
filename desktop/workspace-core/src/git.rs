@@ -202,16 +202,16 @@ pub(crate) fn scaled_timeout(n: usize) -> Duration {
     (TIMEOUT + Duration::from_millis(25) * n.min(1_000_000) as u32).min(Duration::from_secs(300))
 }
 
-/// Kills the child AND everything it started (git spawns helpers: a filter, `gc`, a credential helper). On
-/// unix the child leads its own process group (`process_group(0)` at spawn), so the whole group gets SIGKILL.
+/// Kills the child AND everything it started (git spawns helpers: a filter, `gc`, a credential helper). On unix the
+/// child leads its own process group (`process_group(0)` at spawn), so the whole group is stopped.
+///
+/// The callers stop git on purpose (a deadline, a cancel, an output cap) and `wait` for it themselves, so the stop is
+/// immediate: a zero grace, no wait here. The signalling is `proc_group::stop_group`, the crate's one group kill.
+/// Windows has no process group here; the child alone is killed, as before.
 pub(crate) fn kill_tree(child: &mut std::process::Child) {
     #[cfg(unix)]
-    {
-        // SAFETY: killpg with a pid we spawned as a group leader; an already-dead group is just ESRCH.
-        unsafe {
-            libc::killpg(child.id() as libc::pid_t, libc::SIGKILL);
-        }
-    }
+    crate::proc_group::stop_group(child, Duration::ZERO);
+    #[cfg(not(unix))]
     let _ = child.kill();
 }
 
@@ -732,13 +732,35 @@ impl ScmRoot {
 /// dropped only the `GIT_CONFIG_COUNT/KEY_n/VALUE_n` pairs. A clone now also ignores a `GIT_CONFIG_GLOBAL` or
 /// `GIT_ASKPASS` set in the caller's shell, which is what keeps an anonymous retry free of any inherited credential.
 pub fn scrub_env(parent: impl IntoIterator<Item = (OsString, OsString)>) -> Vec<(OsString, OsString)> {
-    const DROPPED: [&str; 7] =
-        ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ASKPASS", "GIT_NAMESPACE"];
+    // GIT_ASKPASS is this path's addition: a clone or a credential helper must not inherit a password program. The
+    // Loop path does not strip it (its list is `GIT_OVERRIDES`, which has the loop-only names instead).
     let dropped = |name: &OsStr| {
-        name.to_str().is_some_and(|n| (n.starts_with("GIT_CONFIG") && n != "GIT_CONFIG_NOSYSTEM") || DROPPED.contains(&n))
+        name.to_str().is_some_and(|n| {
+            (n.starts_with("GIT_CONFIG") && n != "GIT_CONFIG_NOSYSTEM") || GIT_REDIRECT_ENV.contains(&n) || n == "GIT_ASKPASS"
+        })
     };
     parent.into_iter().filter(|(name, _)| !dropped(name)).collect()
 }
+
+/// The redirect names every git path strips, written once. `GIT_REDIRECT_ENV` is this list; `loops::exec_git` appends
+/// its own names to the same macro, so the shared six cannot drift between the two paths.
+macro_rules! git_env_list {
+    ($($extra:literal),* $(,)?) => {
+        &[
+            "GIT_DIR",
+            "GIT_WORK_TREE",
+            "GIT_INDEX_FILE",
+            "GIT_COMMON_DIR",
+            "GIT_OBJECT_DIRECTORY",
+            "GIT_NAMESPACE",
+            $($extra),*
+        ]
+    };
+}
+pub(crate) use git_env_list;
+
+/// The repository redirects shared by every git path (see `git_env_list`).
+pub const GIT_REDIRECT_ENV: &[&str] = git_env_list!();
 
 /// The project folder when it is a repository, else the first clone under `code/` (the Loop's work-root rule).
 /// Symlinked folders are skipped so git never runs outside the project.
@@ -1391,5 +1413,18 @@ mod scrub_tests {
         ];
         let names: Vec<String> = scrub_env(parent).into_iter().map(|(n, _)| n.to_string_lossy().into_owned()).collect();
         assert_eq!(names, ["PATH", "GIT_CONFIG_NOSYSTEM", "HOME"]);
+    }
+
+    #[test]
+    fn the_clone_and_credential_path_drops_exactly_the_pinned_set() {
+        // Every Loop-only name is present and must survive this path: only the shared redirects and GIT_ASKPASS go.
+        let loop_only = ["GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX", "GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS"];
+        let mut parent: Vec<(OsString, OsString)> = vec![(OsString::from("PATH"), OsString::from("/usr/bin"))];
+        for name in GIT_REDIRECT_ENV.iter().copied().chain(["GIT_ASKPASS", "GIT_CONFIG_COUNT"]).chain(loop_only) {
+            parent.push((OsString::from(name), OsString::from("1")));
+        }
+        let kept: Vec<String> = scrub_env(parent).into_iter().map(|(n, _)| n.to_string_lossy().into_owned()).collect();
+        assert_eq!(kept, ["PATH", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX", "GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS"]);
+        assert_eq!(GIT_REDIRECT_ENV, ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE"]);
     }
 }

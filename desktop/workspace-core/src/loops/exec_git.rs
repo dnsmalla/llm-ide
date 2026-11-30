@@ -8,17 +8,24 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use crate::git::{base_args, check_repo_opts};
+use crate::git::{base_args, check_repo_opts, git_env_list};
 use crate::paths::plain_path;
 use crate::proc::{run_capped, Ending, Limits};
 use crate::proc_group::ManagedChild;
 
 /// Repo overrides an inherited environment can carry (a host started from a git hook or a terminal with GIT_DIR set):
 /// with one of them, every git call below would act on some other repository or index.
-pub const GIT_OVERRIDES: &[&str] = &[
-    "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-    "GIT_NAMESPACE", "GIT_PREFIX", "GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS",
-];
+///
+/// The shared redirects come from `crate::git::GIT_REDIRECT_ENV` (the same list `scrub_env` uses). The rest are the
+/// Loop's own: alternates and pathspec modes change what git reads, and the Explorer and clone paths do not strip them.
+pub const GIT_OVERRIDES: &[&str] = git_env_list!(
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_PREFIX",
+    "GIT_LITERAL_PATHSPECS",
+    "GIT_GLOB_PATHSPECS",
+    "GIT_NOGLOB_PATHSPECS",
+    "GIT_ICASE_PATHSPECS",
+);
 
 /// Wall-clock limit for one Loop git call: long enough for a worktree checkout of a big tree, never unbounded.
 const GIT_DEADLINE: Duration = Duration::from_secs(30 * 60);
@@ -94,6 +101,37 @@ pub fn run_git_guarded(dir: &Path, mut cmd: Command) -> Result<GitOutput, String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const PINNED_LOOP_OVERRIDES: [&str; 12] = [
+        "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX", "GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS",
+        "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS",
+    ];
+
+    #[test]
+    fn the_loop_path_strips_exactly_the_pinned_set() {
+        let mut listed = GIT_OVERRIDES.to_vec();
+        listed.sort();
+        let mut pinned = PINNED_LOOP_OVERRIDES.to_vec();
+        pinned.sort();
+        assert_eq!(listed, pinned, "the Loop's scrubbed set changed");
+        let mut c = Command::new("git");
+        for name in PINNED_LOOP_OVERRIDES {
+            c.env(name, "1");
+        }
+        c.env("KEEP_ME", "1");
+        strip_git_env(&mut c);
+        let mut removed: Vec<String> = c.get_envs().filter(|(_, v)| v.is_none()).map(|(k, _)| k.to_string_lossy().into_owned()).collect();
+        removed.sort();
+        assert_eq!(removed, pinned);
+    }
+
+    #[test]
+    fn the_shared_redirects_are_the_loops_redirects() {
+        for name in crate::git::GIT_REDIRECT_ENV {
+            assert!(GIT_OVERRIDES.contains(name), "{name} is shared but the Loop does not strip it");
+        }
+    }
 
     #[test]
     fn git_commands_drop_inherited_repo_overrides() {

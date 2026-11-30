@@ -94,6 +94,17 @@ impl ManagedChild {
 /// cleans up on TERM the chance to do so before the uncatchable KILL.
 #[cfg(unix)]
 pub fn kill_group(child: &mut Child, grace: Duration) {
+    stop_group(child, grace);
+    let _ = child.wait();
+}
+
+/// The one function in the crate that signals a child's process group: SIGTERM, up to `grace` for the group to empty,
+/// then SIGKILL, and a direct kill of the leader. It does NOT reap the leader (a zero `grace` is the immediate kill
+/// that callers use before they `wait` themselves); `kill_group` is this plus the wait.
+///
+/// NOTE: the direct `child.kill()` is for a child that did not lead its own group, which `killpg` cannot reach.
+#[cfg(unix)]
+pub fn stop_group(child: &mut Child, grace: Duration) {
     let pgid = child.id() as libc::pid_t;
     // SAFETY: signals a process group this crate created (`process_group(0)` at spawn). A group that is already gone
     // is ESRCH, which is harmless here.
@@ -105,7 +116,7 @@ pub fn kill_group(child: &mut Child, grace: Duration) {
         thread::sleep(GROUP_POLL);
     }
     signal(libc::SIGKILL);
-    let _ = child.wait();
+    let _ = child.kill();
 }
 
 #[cfg(windows)]
