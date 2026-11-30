@@ -2,7 +2,7 @@
 // short reviewed list of Mac-local actions. The drift test reads SHARED from the Rust file, so the two lists cannot diverge.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { load } from "./helpers.mjs";
@@ -83,4 +83,63 @@ test("every reviewed Mac-local entry is a MAC_ONLY command with a written reason
     assert.ok(MAC_ONLY.has(command), `${command} is classified MAC_ONLY`);
     assert.ok(typeof reason === "string" && reason.length > 20, `${command} has a reason`);
   }
+});
+
+// The SSH gate before this change: the fs_, git_ and pty_ prefixes plus the exact Explorer, project-setup and saved-login
+// names. Frozen here on purpose, so a later edit to the gate cannot quietly change what counts as "already working".
+const OLD_PREFIXES = ["fs_", "git_", "pty_"];
+const OLD_EXACT = new Set([
+  "project_search_start", "project_search_cancel", "project_active", "project_close",
+  "fs_watch_start", "fs_watch_set", "fs_watch_stop",
+  "project_paths", "project_memory", "project_rebuild_folders", "read_graph_file", "repo_clone",
+  "local_login_save", "local_login_session", "local_login_relogin", "local_login_store_refresh", "local_login_status", "local_login_forget",
+]);
+function oldAdmitted(command) {
+  if (command === "fs_open_pdf") return false;
+  return OLD_EXACT.has(command) || OLD_PREFIXES.some((p) => command.startsWith(p));
+}
+// Deliberate removals: fs_open_pdf opens this Mac's viewer; git_config is not a host command at all.
+const DELIBERATE_REMOVALS = new Set(["fs_open_pdf", "git_config"]);
+
+/** Every literal command name passed to a host call (`invokeHost(`, `invoke<T>(`, `host(`, `call(`) in the UI and desktop sources, tests excluded. */
+function sourceLiterals() {
+  const roots = [join(HERE, "../.."), join(HERE, "../../../../desktop/src")];
+  const found = new Set();
+  const walk = (dir) => {
+    for (const name of readdirSync(dir)) {
+      if (name === "tests" || name === "node_modules") continue;
+      const path = join(dir, name);
+      if (statSync(path).isDirectory()) walk(path);
+      else if (/\.tsx?$/.test(name)) {
+        for (const m of readFileSync(path, "utf8").matchAll(/\b(?:invokeHost|invoke|host|call)(?:<[^>]*>)?\(\s*"([a-z][a-z0-9_]*)"/g)) found.add(m[1]);
+      }
+    }
+  };
+  for (const root of roots) walk(root);
+  return found;
+}
+
+test("ssh mode still admits every command the old gate admitted (no silent drop)", async () => {
+  const oldSet = [...sourceLiterals()].filter(oldAdmitted);
+  assert.ok(oldSet.length >= 20, `the scan finds the old Explorer set (found ${oldSet.length})`);
+  const dropped = [];
+  for (const command of oldSet) {
+    if (DELIBERATE_REMOVALS.has(command)) continue;
+    if (!(await admitted(command, { ssh: true }))) dropped.push(command);
+  }
+  assert.deepEqual(dropped, []);
+  for (const command of DELIBERATE_REMOVALS) {
+    assert.equal(await admitted(command, { ssh: true }), false, `${command} is a deliberate removal`);
+  }
+});
+
+test("an unknown fs_, git_ or pty_ name is refused in ssh mode: prefixes admit nothing", async () => {
+  for (const command of ["fs_foo", "git_foo", "pty_foo"]) {
+    assert.equal(await admitted(command, { ssh: true }), false, command);
+  }
+});
+
+test("the SHARED parse is non-empty and the UI set is not empty either", () => {
+  assert.ok(SHARED.size > 50, `SHARED parsed from ssh_parity.rs (${SHARED.size} names)`);
+  assert.ok(SSH_SHARED_COMMANDS.size === SHARED.size && SSH_SHARED_COMMANDS.size > 0);
 });

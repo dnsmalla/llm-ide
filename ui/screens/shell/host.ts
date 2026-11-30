@@ -237,10 +237,12 @@ export const SSH_MAC_LOCAL_ADMITTED: ReadonlyMap<string, string> = new Map([
   // Admitted before this list existed (through the git_ prefix); removing it would break saving a repository token.
   ["git_credential_save", "repository token kept in this Mac's keychain, as before the shared-command gate"],
   ["git_credential_erase", "repository token kept in this Mac's keychain, as before the shared-command gate"],
+  // The Terminal panel reads its feature toggle and consent on this Mac before it starts a shell. Ssh mode then spawns on
+  // the server, and these two only report or re-arm this Mac's consent, so the panel must not be blocked by them.
+  ["pty_status", "reads the terminal feature toggle and consent on this Mac; never spawns, so the SSH shell is unaffected"],
+  ["pty_retry_consent", "re-arms this Mac's terminal consent after a refusal; the SSH shell does not use that consent"],
   // Loop approvals are kept on this Mac (local and SSH runs); the Loop screen clears them in ssh mode too.
   ["loop_revoke_approvals", "clears the Loop approvals kept on this Mac, which the Loop screen also manages in ssh mode"],
-  // The preferences file is this Mac's; the Notifications card and Settings write it in ssh mode as well.
-  ["set_prefs", "the preferences file is this Mac's, and Settings and Notifications write it in ssh mode too"],
   // The Mermaid renderer lives in this Mac's data dir and is drawn by this Mac's webview, so Doc Gen needs it here.
   ["mermaid_runtime_status", "the Mermaid renderer is kept in this Mac's data dir and drawn by this Mac's webview"],
   ["mermaid_runtime_install", "the Mermaid renderer is kept in this Mac's data dir and drawn by this Mac's webview"],
