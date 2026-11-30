@@ -13,6 +13,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
 
 use llmide_workspace_core::git::git_binary;
+use llmide_workspace_core::loops::jobs::JobReq;
 use llmide_workspace_core::paths::checked_root;
 use llmide_workspace_core::project::clone::{self, CloneRequest, Credential, Token};
 use llmide_workspace_core::search::{self, Query, Searches};
@@ -23,6 +24,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 use crate::clone_credential::{self, RedeemError, RedeemFiles};
+use crate::loop_jobs::{self, Jobs};
 use crate::protocol::{event, Out, PROTOCOL};
 use llmide_workspace_core::wire::{CloneEvent, CloneStarted, MadeDir, Hello, Opened, BUSY_CODE};
 
@@ -141,6 +143,8 @@ pub struct Session {
     pub out: Arc<Out>,
     pub searches: Arc<Searches>,
     pub clones: Arc<Clones>,
+    /// The running Loop jobs. Shared with the reader, which cancels them while the worker is busy.
+    pub jobs: Arc<Jobs>,
     /// Where the clone's `git` comes from. The helper uses the core lookup; tests replace it with a fake or with none.
     pub(crate) git_lookup: Box<dyn Fn() -> Option<PathBuf>>,
     trasher: Box<dyn Trasher>,
@@ -159,13 +163,19 @@ pub fn to_value<T: Serialize>(value: &T) -> R<Value> {
 }
 
 impl Session {
-    pub fn new(out: Arc<Out>, searches: Arc<Searches>, clones: Arc<Clones>) -> Self {
-        Self::with_trasher(out, searches, clones, Box::new(OsTrash))
+    pub fn new(out: Arc<Out>, searches: Arc<Searches>, clones: Arc<Clones>, jobs: Arc<Jobs>) -> Self {
+        Self::with_trasher(out, searches, clones, jobs, Box::new(OsTrash))
     }
 
     /// The trash is injected so tests never move anything into a real Trash.
-    pub fn with_trasher(out: Arc<Out>, searches: Arc<Searches>, clones: Arc<Clones>, trasher: Box<dyn Trasher>) -> Self {
-        Self { out, searches, clones, git_lookup: Box::new(git_binary), trasher, root: None, watch: WatchSlot::new() }
+    pub fn with_trasher(out: Arc<Out>, searches: Arc<Searches>, clones: Arc<Clones>, jobs: Arc<Jobs>, trasher: Box<dyn Trasher>) -> Self {
+        Self { out, searches, clones, jobs, git_lookup: Box::new(git_binary), trasher, root: None, watch: WatchSlot::new() }
+    }
+
+    /// Starts a Loop job in the open folder and returns its key at once. Its output and end arrive as events.
+    pub fn loop_job_start(&self, req: JobReq) -> R<Value> {
+        let root = self.root()?;
+        loop_jobs::start(&self.jobs, &self.out, &root, req)
     }
 
     pub fn trasher(&self) -> &dyn Trasher {

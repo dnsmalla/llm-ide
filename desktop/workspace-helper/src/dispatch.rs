@@ -4,14 +4,19 @@
 
 use std::cell::RefCell;
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::Arc;
 
 use llmide_workspace_core::commands::{self, is_confirmed_command, is_fs_command, is_git_command};
 use llmide_workspace_core::git::git_binary;
+use llmide_workspace_core::loops::jobs::JobReq;
+use llmide_workspace_core::loops::table;
 use llmide_workspace_core::project::clone::CloneRequest;
 use llmide_workspace_core::search::Searches;
+use llmide_workspace_core::wire::{CMD_LOOP_CANCEL, CMD_LOOP_JOB_START};
 use llmide_workspace_core::{err, FsError, R};
 use serde_json::Value;
 
+use crate::loop_jobs::Jobs;
 use crate::project_setup;
 use crate::protocol::{arg, arg_or_false, err_response, ok_response, Request};
 use crate::session::{Clones, Session};
@@ -24,20 +29,34 @@ const INTERNAL_MESSAGE: &str = "the helper hit an internal error; the request wa
 
 /// Runs one request and returns its response line. Never panics: a panic in a handler is answered as `internal`.
 pub fn handle_request(session: &mut Session, req: &Request) -> Value {
-    match catch_unwind(AssertUnwindSafe(|| run_command(session, req))) {
-        Ok(Ok(value)) => ok_response(req.id, value),
-        Ok(Err(e)) => err_response(req.id, e.code, &e.message),
-        Err(_) => err_response(req.id, "internal", INTERNAL_MESSAGE),
+    answer_for(req.id, catch_unwind(AssertUnwindSafe(|| run_command(session, req))))
+}
+
+/// The response line for a request's outcome. A panic is answered as `internal`, so the caller always gets a reply.
+fn answer_for(id: u64, outcome: std::thread::Result<R<Value>>) -> Value {
+    match outcome {
+        Ok(Ok(value)) => ok_response(id, value),
+        Ok(Err(e)) => err_response(id, e.code, &e.message),
+        Err(_) => err_response(id, "internal", INTERNAL_MESSAGE),
     }
 }
 
-/// `project_search_cancel` and `clone_cancel` are answered at once by the reader, even while a slow command is running,
-/// so a search or a clone can be stopped without waiting behind it.
+/// `project_search_cancel`, `clone_cancel` and `loop_cancel` are answered at once by the reader, even while a slow
+/// command is running, so a search, a clone or a Loop job can be stopped without waiting behind it.
 pub fn is_immediate(req: &Request) -> bool {
-    req.cmd == "project_search_cancel" || req.cmd == "clone_cancel"
+    req.cmd == "project_search_cancel" || req.cmd == "clone_cancel" || req.cmd == CMD_LOOP_CANCEL
 }
 
-pub fn cancel_now(searches: &Searches, clones: &Clones, req: &Request) -> Value {
+pub fn cancel_now(searches: &Searches, clones: &Clones, jobs: &Jobs, req: &Request) -> Value {
+    if req.cmd == CMD_LOOP_CANCEL {
+        return match arg::<String>(&req.args, "key") {
+            Ok(key) => {
+                jobs.cancel(&key);
+                ok_response(req.id, Value::Null)
+            }
+            Err(e) => err_response(req.id, e.code, &e.message),
+        };
+    }
     if req.cmd == "clone_cancel" {
         return match arg::<u64>(&req.args, "id") {
             Ok(id) => {
@@ -75,6 +94,11 @@ fn run_command(session: &mut Session, req: &Request) -> R<Value> {
             session.clones.cancel(arg::<u64>(args, "id")?);
             Ok(Value::Null)
         }
+        CMD_LOOP_JOB_START => session.loop_job_start(arg::<JobReq>(args, "req")?),
+        CMD_LOOP_CANCEL => {
+            session.jobs.cancel(&arg::<String>(args, "key")?);
+            Ok(Value::Null)
+        }
         "graph_read" => {
             let root = session.root()?;
             let path = arg::<String>(args, "path")?;
@@ -102,8 +126,39 @@ fn run_command(session: &mut Session, req: &Request) -> R<Value> {
         "reveal_in_os" => err("unsupported", "showing a file in this computer's file manager is not available for a server folder"),
         #[cfg(test)]
         "__panic" => panic!("the test asked for a panic"),
+        _ if table::is_loop_command(cmd) => {
+            let root = session.root()?;
+            table::run(&root, cmd, args)
+        }
         _ if is_fs_command(cmd) || is_git_command(cmd) => table_command(session, req),
         _ => err("unsupported", format!("the helper does not run `{cmd}`")),
+    }
+}
+
+/// Whether the worker hands this request to `run_in_background`. Short Loop commands are the only ones: a worktree
+/// prepare or a remove runs git and can take a while, and the Explorer must not wait behind it.
+pub fn runs_in_background(req: &Request) -> bool {
+    table::is_loop_command(&req.cmd)
+}
+
+/// Runs a short Loop command on its own thread and sends its answer with the request's id. The host matches answers by
+/// id, so an answer may come after the answers to requests sent later. The open folder is read here, on the worker.
+pub fn run_in_background(session: &Session, req: Request) {
+    let id = req.id;
+    let root = match session.root() {
+        Ok(root) => root,
+        Err(e) => {
+            session.out.send(&err_response(id, e.code, &e.message));
+            return;
+        }
+    };
+    let out = Arc::clone(&session.out);
+    let spawned = std::thread::Builder::new().name("loop-command".into()).spawn(move || {
+        let outcome = catch_unwind(AssertUnwindSafe(|| table::run(&root, &req.cmd, &req.args)));
+        out.send(&answer_for(req.id, outcome));
+    });
+    if spawned.is_err() {
+        session.out.send(&err_response(id, "internal", "the helper could not start the Loop command"));
     }
 }
 
@@ -163,6 +218,7 @@ mod tests {
 
     use crate::protocol::{parse_request, Capture, Out, PROTOCOL};
     use crate::session::SAVED_TOKEN_REFUSED_MESSAGE;
+    use llmide_workspace_core::loops::spec::command_hash;
     use llmide_workspace_core::project::layout;
     use llmide_workspace_core::trash::tests::FakeTrash;
     use serde_json::json;
@@ -223,7 +279,7 @@ mod tests {
             let captured = Arc::new(Mutex::new(Vec::new()));
             let out = Arc::new(Out::new(Box::new(Capture(captured.clone())), false));
             let searches = Arc::new(Searches::new());
-            let session = Session::with_trasher(out, searches, Arc::new(Clones::new()), Box::new(FakeTrash::into(&trash)));
+            let session = Session::with_trasher(out, searches, Arc::new(Clones::new()), Arc::new(Jobs::new()), Box::new(FakeTrash::into(&trash)));
             Self { _tree: tree, _env: env, old_home, home, outside, trash, captured, session }
         }
 
@@ -293,15 +349,15 @@ mod tests {
         let ok = ok_of(&reply);
         assert_eq!(reply["id"], 7);
         assert_eq!(ok["version"], env!("CARGO_PKG_VERSION"));
-        assert_eq!(ok["protocol"], 2);
+        assert_eq!(ok["protocol"], 3);
         assert!(ok["git"].is_boolean());
     }
 
     #[test]
-    fn hello_reports_protocol_2() {
-        let mut f = Fixture::new("protocol-2");
-        assert_eq!(PROTOCOL, 2);
-        assert_eq!(ok_of(&f.call(r#"{"id":1,"cmd":"hello","args":{}}"#))["protocol"], 2);
+    fn hello_reports_protocol_3() {
+        let mut f = Fixture::new("protocol-3");
+        assert_eq!(PROTOCOL, 3);
+        assert_eq!(ok_of(&f.call(r#"{"id":1,"cmd":"hello","args":{}}"#))["protocol"], 3);
     }
 
     /// Every path under `dir`, relative and sorted, with a trailing `/` on folders: the state a refused request
@@ -768,7 +824,7 @@ mod tests {
         let reply = f.call(r#"{"id":9,"cmd":"__panic","args":{}}"#);
         assert_eq!(reply["id"], 9);
         assert_eq!(code_of(&reply), "internal");
-        assert!(ok_of(&f.call(r#"{"id":10,"cmd":"hello","args":{}}"#))["protocol"] == 2);
+        assert!(ok_of(&f.call(r#"{"id":10,"cmd":"hello","args":{}}"#))["protocol"] == 3);
     }
 
     /// `ETXTBSY` ("Text file busy") on macOS and Linux. A script written while another thread forks can still be open
@@ -832,7 +888,7 @@ mod tests {
     fn cancel_clone(f: &Fixture, id: u64) -> Value {
         let line = json!({"id": 90, "cmd": "clone_cancel", "args": {"id": id}}).to_string();
         let req = parse_request(line.as_bytes()).unwrap();
-        cancel_now(&f.session.searches, &f.session.clones, &req)
+        cancel_now(&f.session.searches, &f.session.clones, &f.session.jobs, &req)
     }
 
     /// The `clone` event for clone `id`, if it has been written yet.
@@ -1257,5 +1313,130 @@ mod tests {
         // Only the known graph file names are read.
         std::fs::write(project.join("notes.json"), "x").unwrap();
         assert_eq!(code_of(&f.call(&graph_read_line(5, &project.join("notes.json")))), "graph_read_failed");
+    }
+
+    /// A project whose one loop has one stage running `command`, the stage the Loop jobs below start.
+    fn write_loop(project: &Path, command: &str) {
+        std::fs::create_dir_all(project.join("system")).unwrap();
+        let loop_json = json!({"loops": [{"id": "l1", "name": "Loop", "config": {"stages": [
+            {"id": "s1", "name": "Stage", "kind": "shellCommand", "enabled": true, "command": command}
+        ]}}]});
+        std::fs::write(project.join("system").join("loop.json"), loop_json.to_string()).unwrap();
+    }
+
+    /// `loop_job_start` for stage `s1` of loop `l1`, approved with the hash of `command`.
+    fn job_start_line(id: u64, command: &str) -> String {
+        let req = json!({"kind": "stage", "stageId": "s1", "loopId": "l1", "expectedHash": command_hash(command), "timeoutSecs": 30});
+        json!({"id": id, "cmd": "loop_job_start", "args": {"req": req}}).to_string()
+    }
+
+    /// The reply to `loop_cancel {key}`, taken the way the reader answers it: outside the serial worker.
+    fn cancel_job(f: &Fixture, key: &str) -> Value {
+        let line = json!({"id": 91, "cmd": "loop_cancel", "args": {"key": key}}).to_string();
+        let req = parse_request(line.as_bytes()).unwrap();
+        cancel_now(&f.session.searches, &f.session.clones, &f.session.jobs, &req)
+    }
+
+    /// Every line the helper has written so far, parsed.
+    fn wire_lines(captured: &Arc<Mutex<Vec<u8>>>) -> Vec<Value> {
+        let text = String::from_utf8(captured.lock().unwrap().clone()).unwrap();
+        text.lines().map(|l| serde_json::from_str::<Value>(l).unwrap()).collect()
+    }
+
+    /// Waits for the `loop_done` event of job `key` and returns its data.
+    fn job_done(captured: &Arc<Mutex<Vec<u8>>>, key: &str) -> Value {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        loop {
+            if let Some(event) = wire_lines(captured).into_iter().find(|v| v["event"] == "loop_done" && v["data"]["key"] == key) {
+                return event["data"].clone();
+            }
+            assert!(std::time::Instant::now() < deadline, "no loop_done for {key}");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
+    /// The text job `key` wrote to `stream` ("stdout" or "stderr"), in the order it arrived.
+    fn job_output(captured: &Arc<Mutex<Vec<u8>>>, key: &str, stream: &str) -> String {
+        wire_lines(captured)
+            .iter()
+            .filter(|v| v["event"] == "loop_output" && v["data"]["key"] == key && v["data"]["stream"] == stream)
+            .map(|v| v["data"]["text"].as_str().unwrap().to_string())
+            .collect()
+    }
+
+    /// Waits for the reply with `id` (events have no id, so they are skipped) and returns it.
+    fn reply_to(captured: &Arc<Mutex<Vec<u8>>>, id: u64) -> Value {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        loop {
+            if let Some(reply) = wire_lines(captured).into_iter().find(|v| v["id"] == id) {
+                return reply;
+            }
+            assert!(std::time::Instant::now() < deadline, "no reply to {id}");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
+    #[test]
+    fn loop_job_streams_and_finishes() {
+        let mut f = Fixture::new("loop-job");
+        let project = f.open_project();
+        let command = "printf out; printf err >&2";
+        write_loop(&project, command);
+        let started = ok_of(&f.call(&job_start_line(1, command))).clone();
+        assert_eq!(started["key"], ":s1");
+        let done = job_done(&f.captured, ":s1");
+        assert_eq!(done["ok"]["exitCode"], 0, "{done}");
+        assert!(done.get("error").is_none(), "{done}");
+        assert_eq!(job_output(&f.captured, ":s1", "stdout"), "out");
+        assert_eq!(job_output(&f.captured, ":s1", "stderr"), "err");
+    }
+
+    #[test]
+    fn loop_cancel_bypasses_queue() {
+        let mut f = Fixture::new("loop-cancel");
+        let project = f.open_project();
+        write_loop(&project, "sleep 30");
+        ok_of(&f.call(&job_start_line(1, "sleep 30")));
+        assert_eq!(cancel_job(&f, ":s1"), json!({"id": 91, "ok": null}));
+        let done = job_done(&f.captured, ":s1");
+        assert_eq!(done["ok"]["cancelled"], true, "{done}");
+    }
+
+    #[test]
+    fn second_start_with_the_same_key_is_busy() {
+        let mut f = Fixture::new("loop-busy");
+        let project = f.open_project();
+        write_loop(&project, "sleep 30");
+        ok_of(&f.call(&job_start_line(1, "sleep 30")));
+        assert_eq!(code_of(&f.call(&job_start_line(2, "sleep 30"))), "busy");
+        cancel_job(&f, ":s1");
+        job_done(&f.captured, ":s1");
+    }
+
+    #[test]
+    fn large_output_is_capped_in_the_reply() {
+        let mut f = Fixture::new("loop-large");
+        let project = f.open_project();
+        let command = "dd if=/dev/zero bs=1000000 count=6 2>/dev/null | tr '\\0' a";
+        write_loop(&project, command);
+        ok_of(&f.call(&job_start_line(1, command)));
+        let done = job_done(&f.captured, ":s1");
+        assert_eq!(done["ok"]["exitCode"], 0, "{done}");
+        let stdout = done["ok"]["stdout"].as_str().unwrap();
+        // The core keeps the head and the tail of at most 400 000 bytes, with a marker for what it dropped between them.
+        assert!(stdout.contains("bytes omitted"), "the reply says the output was cut");
+        assert!(stdout.len() < 401_000, "the reply keeps the core cap, kept {} bytes", stdout.len());
+    }
+
+    #[test]
+    fn loop_short_command_answers_by_its_id_off_the_queue() {
+        let mut f = Fixture::new("loop-short");
+        f.open_project();
+        let line = json!({"id": 9, "cmd": "loop_work_root", "args": {}}).to_string();
+        let req = parse_request(line.as_bytes()).unwrap();
+        assert!(runs_in_background(&req));
+        run_in_background(&f.session, req);
+        let reply = reply_to(&f.captured, 9);
+        assert!(reply["ok"].is_string(), "{reply}");
     }
 }

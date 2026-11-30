@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::commands::to_value;
@@ -29,7 +30,9 @@ use crate::FsError;
 
 /// What a job runs. `Stage` is a `shellCommand` stage (or the Regression sweep), `Fault` a fault report's `verify:`
 /// command, and `Env` the environment cache's setup command.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The wire form is the lower-case name (`"stage"`, `"fault"`, `"env"`), the same word the `loop_spec` command takes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum JobKind {
     Stage,
     Fault,
@@ -37,20 +40,27 @@ pub enum JobKind {
 }
 
 /// One job as the caller asked for it. Fields that a kind does not use are empty strings (or `None`), so the caller
-/// can build every kind from the same JSON shape.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// can build every kind from the same JSON shape. Keys are camelCase, as the UI and the other Loop commands send them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct JobReq {
     pub kind: JobKind,
     /// `Stage` only: the stage id in `system/loop.json`.
+    #[serde(default)]
     pub stage_id: String,
     /// `Stage` (optional, first match when empty) and `Env` (required): the loop id.
+    #[serde(default)]
     pub loop_id: String,
     /// `Fault` only: the project-relative path of the fault report.
+    #[serde(default)]
     pub rel: String,
     /// The run whose worktree the job runs in. `None` is the legacy work root of the project.
+    #[serde(default)]
     pub run_id: Option<String>,
     /// Lower-case SHA-256 of the command text the caller approved.
+    #[serde(default)]
     pub expected_hash: String,
+    #[serde(default)]
     pub timeout_secs: Option<u64>,
 }
 
