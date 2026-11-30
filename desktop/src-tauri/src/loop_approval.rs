@@ -500,13 +500,24 @@ fn dialog_title(req: &ApprovalRequest) -> &'static str {
     }
 }
 
+/// The SSH server a grant is bound to, as the dialog names it: `user@host:port` from the identity text
+/// (`ssh:<server>#<host key>`). `None` for a grant on this computer.
+fn server_name(req: &ApprovalRequest) -> Option<String> {
+    let identity = req.data.backend.as_deref()?.strip_prefix("ssh:")?;
+    let server = identity.split('#').next().unwrap_or_default();
+    (!server.is_empty()).then(|| display_text(server, 200))
+}
+
 /// Builds the native dialog body. The fixed template names the exact commands and the folder; the approval binds
 /// their hashes, not this text. Too many commands are refused instead of hiding some behind a truncation marker.
+/// On an SSH server the dialog names the server too, so the user sees where the commands will run.
 fn approval_text(req: &ApprovalRequest) -> Result<String, String> {
+    let server = server_name(req);
     let mut body = String::new();
     if !req.stages.is_empty() {
+        let place = server.as_ref().map(|name| format!(" on server {name}")).unwrap_or_default();
         body.push_str(&format!(
-            "Loop \u{201C}{}\u{201D} wants to run these shell commands in:\n{}\n\n",
+            "Loop \u{201C}{}\u{201D} wants to run these shell commands{place} in:\n{}\n\n",
             display_text(&req.loop_name, 120),
             display_text(&req.data.work.to_string_lossy(), 300),
         ));
@@ -516,11 +527,13 @@ fn approval_text(req: &ApprovalRequest) -> Result<String, String> {
     }
     if !req.faults.is_empty() {
         let verb = if req.stages.is_empty() { "wants to run" } else { "will also run" };
+        let place = server.as_ref().map(|name| format!(" on server {name}")).unwrap_or_default();
         body.push_str(&format!(
-            "Loop \u{201C}{}\u{201D} {} {} fault verify command(s) from system/faults and system/self-improvement/regressions. Each is pinned to its exact command hash:\n\n",
+            "Loop \u{201C}{}\u{201D} {} {} fault verify command(s) from system/faults and system/self-improvement/regressions{}. Each is pinned to its exact command hash:\n\n",
             display_text(&req.loop_name, 120),
             verb,
             req.faults.len(),
+            place,
         ));
         for f in &req.faults {
             body.push_str(&format!("- {}:\n{}\n\n", display_text(&f.rel, 240), display_command(&f.command)));
@@ -868,6 +881,41 @@ pub fn loop_revoke_approvals() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A one-stage request, built the way `approve_remote_stage_with` builds it, with the grant bound to `backend`.
+    fn stage_request(backend: Option<&str>) -> ApprovalRequest {
+        let spec = StageSpec {
+            loop_id: "l1".into(),
+            stage_id: "s1".into(),
+            name: "Test".into(),
+            kind: "shellCommand".into(),
+            command: "cargo test".into(),
+        };
+        let data = data_for(PathBuf::from("/srv/proj"), PathBuf::from("/srv/work"), backend, std::slice::from_ref(&spec), &[]);
+        ApprovalRequest { data, loop_name: "Build".into(), stages: vec![spec], faults: Vec::new() }
+    }
+
+    /// The dialog names the server an SSH approval is for, next to the folder, so the user sees where it will run; a
+    /// grant on this computer names no server.
+    #[test]
+    fn the_dialog_names_the_ssh_server() {
+        let remote = approval_text(&stage_request(Some("ssh:alice@build.example:2222#SHA256:abc"))).unwrap();
+        assert!(remote.contains("wants to run these shell commands on server alice@build.example:2222 in:\n/srv/work"), "{remote}");
+        let local = approval_text(&stage_request(None)).unwrap();
+        assert!(local.contains("wants to run these shell commands in:\n/srv/work"), "{local}");
+        assert!(!local.contains("on server"), "{local}");
+    }
+
+    /// A fault-only approval on a server names the server too, since it has no folder line to name it on.
+    #[test]
+    fn a_fault_approval_on_a_server_names_it() {
+        let mut req = stage_request(Some("ssh:alice@build.example:22#SHA256:abc"));
+        req.stages.clear();
+        req.data = data_for(PathBuf::from("/srv/proj"), PathBuf::from("/srv/work"), req.data.backend.as_deref(), &[], &[FaultSpec { rel: "f.md".into(), command: "true".into() }]);
+        req.faults = vec![FaultSpec { rel: "f.md".into(), command: "true".into() }];
+        let text = approval_text(&req).unwrap();
+        assert!(text.contains("fault verify command(s) from system/faults and system/self-improvement/regressions on server alice@build.example:22."), "{text}");
+    }
 
     #[test]
     fn approval_commands_need_the_link_in_ssh_mode() {
