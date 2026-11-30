@@ -8,9 +8,15 @@
 //! - `exec`: the one stage runner (timeout, cancel, output cap, process-group kill).
 //! - `exec_git`: the one git runner (repo overrides stripped, repo config guarded, deadline).
 
+pub mod changes;
 pub mod exec;
 pub mod exec_git;
 pub mod spec;
+pub mod worktree;
+pub mod worktree_git;
+pub mod worktree_state;
+#[cfg(test)]
+pub(crate) mod worktree_test_support;
 
 /// Lower-case hex SHA-256 of `bytes`. An approval is bound to this digest of the exact command text, so the
 /// fingerprint must be computed the same way on the host and on the helper.
