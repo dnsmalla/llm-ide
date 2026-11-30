@@ -28,6 +28,28 @@ pub struct ExternalSaved {
     pub size: usize,
 }
 
+/// A server folder the user picked, checked: its display name and the canonical absolute path the host keeps.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckedDir {
+    pub name: String,
+    pub path: String,
+}
+
+/// Checks that `path` is an existing folder and returns its canonical form. A relative path is refused, because a
+/// relative folder would resolve against whatever directory the helper happens to be in.
+pub fn check_dir(path: &Path) -> R<CheckedDir> {
+    if !path.is_absolute() {
+        return Err(FsError { code: "invalid_path", message: "choose a folder by its full path".into() });
+    }
+    let canonical = std::fs::canonicalize(path).map_err(|e| FsError { code: "not_found", message: format!("cannot use that folder: {e}") })?;
+    if !canonical.is_dir() {
+        return Err(FsError { code: "invalid_path", message: "choose a folder".into() });
+    }
+    let name = canonical.file_name().and_then(|n| n.to_str()).map(str::to_string).unwrap_or_else(|| "Folder".into());
+    Ok(CheckedDir { name, path: canonical.to_string_lossy().into_owned() })
+}
+
 /// Writes one document into `dir` under a sanitised name. `expected_hash` None creates a new file and fails if the
 /// name is taken; `Some(hash)` replaces the file only when its current content still hashes to `hash`.
 pub fn write_one(dir: &Path, name: &str, text: &str, expected_hash: Option<&str>) -> R<ExternalSaved> {
