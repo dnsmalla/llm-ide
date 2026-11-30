@@ -18,6 +18,7 @@ import { CUSTOM_IMPLEMENT_MESSAGE, createCustomTask, customTaskRunnable, customT
 import { runCustomTask } from "./run-custom.ts";
 import { taskFocus, taskPromptWithFocus } from "../../tasks/model.ts";
 import { hasLinkedRepo, runRegisteredTask } from "../../tasks/run-registered.ts";
+import { NO_SSH_REPO_REASON } from "../../tasks/repo-link.ts";
 import { loadTaskState, saveTaskState, takeTaskNotices, type TaskConfig, type TaskState } from "../../tasks/store.ts";
 import { appendTaskRun, readTaskRuns, runLabel, TASK_RUNS_EVENT, type TaskRunRecord } from "../../tasks/run-history.ts";
 import { SKIP_CODES } from "../../tasks/schedule.ts";
@@ -120,7 +121,7 @@ export function NativeAutoTasksScreen({ projectRoot, mode }: SectionProps): Reac
     window.addEventListener(CUSTOM_RUNS_EVENT, onRuns);
     return () => window.removeEventListener(CUSTOM_RUNS_EVENT, onRuns);
   }, [projectRoot]);
-  const hasRepo = hasLinkedRepo();
+  const hasRepo = hasLinkedRepo(projectRoot, mode === "ssh");
   const taskEnv = taskEnvFor(mode, hasRepo);
   const selectedReason = taskUnavailableReason(selected, taskEnv);
   const iconFor = (id: AutoTaskId): string => ({ "sources.update": "↻", "issues.from_notes": "◫", "issues.implement": "⌘", reviewMerge: "⇄", "review.code": "✓", "review.doc": "▤", "review.conflicts": "⚠", "plan.status": "▥", "loop.regression": "↺" } as Record<string, string>)[id] ?? "•";
@@ -152,7 +153,7 @@ export function NativeAutoTasksScreen({ projectRoot, mode }: SectionProps): Reac
     const t = AUTO_TASK_BY_ID[id]; const c = state.configs[id];
     if (!desktopRunnable(id, taskEnv)) { setNotice(taskUnavailableReason(id, taskEnv) ?? "This task cannot run here."); return false; }
     if (!state.masterEnabled) { setNotice("Enable Auto Tasks first."); return false; }
-    if (requiresLinkedRepo(id) && !hasRepo) { setNotice("No linked repository detected. Add one in Settings first."); return false; }
+    if (requiresLinkedRepo(id) && !hasRepo) { setNotice(mode === "ssh" ? NO_SSH_REPO_REASON : "No linked repository detected. Add one in Settings first."); return false; }
     setSelected(id);
     setLog((l) => [...l, `▶ ${t.label}`, ""]);
     const started = new Date();
@@ -313,7 +314,7 @@ export function NativeAutoTasksScreen({ projectRoot, mode }: SectionProps): Reac
         </div>
         {!hasRepo ? (
           <div className="atn-warning">
-            <p>No linked repository detected. Auto Tasks other than Source Update need an active GitHub or GitLab project with a local clone path and a matching token.</p>
+            <p>{mode === "ssh" ? NO_SSH_REPO_REASON : "No linked repository detected. Auto Tasks other than Source Update need an active GitHub or GitLab project with a local clone path and a matching token."}</p>
             <button type="button" className="atn-link" onClick={() => shellBus.publish({ type: "goto-section", section: "settings" })}>Open Settings</button>
           </div>
         ) : null}

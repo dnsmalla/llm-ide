@@ -80,7 +80,7 @@ export function startDesktopScheduler(projectRoot: string, sshMode = false): () 
   return startTaskScheduler(projectRoot, {
     now: () => new Date(),
     mode: sshMode ? "ssh" : "local",
-    hasRepo: hasLinkedRepo,
+    hasRepo: () => hasLinkedRepo(projectRoot, sshMode),
     // A Loop-page run is external to the manager but still writes this project; it counts too.
     writeRunLive: () => liveRuns().some((r) => normaliseProjectRoot(r.projectRoot) === normalised),
     acquire: () => { const ok = tryAcquireAutoTask(); if (ok) beginScheduledPass(); return ok; },

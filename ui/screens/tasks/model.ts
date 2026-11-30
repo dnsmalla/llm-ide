@@ -3,6 +3,7 @@
 import { ALIASES, TASKS, TASK_BY_ID } from "./registry.generated.ts";
 import { PROMPTS, PROMPT_PARTS } from "./prompts.generated.ts";
 import type { Availability, TaskDef, TaskEnv } from "./types.ts";
+import { NO_SSH_REPO_REASON } from "./repo-link.ts";
 
 export { ALIASES, PROMPTS, TASKS, TASK_BY_ID };
 
@@ -87,7 +88,7 @@ export function taskAvailability(task: TaskDef, env: TaskEnv): Availability {
     return { runnable: false, reason: "Runs on this computer and has no SSH server path yet." };
   }
   if (task.requiresRepo && !env.hasRepo) {
-    return { runnable: false, reason: "No linked repository. Add one in Settings → Repositories." };
+    return { runnable: false, reason: env.mode === "ssh" ? NO_SSH_REPO_REASON : "No linked repository. Add one in Settings → Repositories." };
   }
   if (task.runner?.kind === "desktop-action" && !env.localHost) {
     return { runnable: false, reason: "Needs the desktop app." };
