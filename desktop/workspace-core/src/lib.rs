@@ -17,12 +17,15 @@
 //! - `text`: single-line sanitising for text the user reads.
 //! - `wire`: the host/helper line protocol, its constants and typed replies, defined once.
 //! - `trash`: the only removal path. It moves to the OS trash and never deletes permanently.
+//! - `graph_gen`: the GraphKit generation (arguments, output paths, atomic install) run with a Node and CLI the caller
+//!   passes in; the desktop and the SSH helper share it.
 //! - `loops`: the Loop host's readers of `system/loop.json` and the fault reports, shared by the desktop and the
 //!   SSH helper so an approval is derived by the same code on both sides.
 
 pub mod commands;
 pub mod fs;
 pub mod git;
+pub mod graph_gen;
 pub mod git_config;
 pub mod loops;
 pub mod scm;

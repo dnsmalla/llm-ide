@@ -1,0 +1,510 @@
+//! Generates a project's graph with the GraphKit CLI (`graph-kit.js`), run by the bundled Node.
+//!
+//! The desktop host and the SSH helper both call [`generate`], so the arguments, the output paths and the atomic
+//! install are one copy. The caller passes the Node binary and the CLI path ([`GraphTools`]): the host finds them in
+//! the app bundle, the helper in the server bundle. Each mode is one file under `system/graph/`, which the Graph
+//! screen reads (`graph-code.json`, `graph-memory.json`, `graph-all.json`).
+//!
+//! NOTE: the CLI is copied to a `.cjs` temp file before it runs. A checkout's `package.json` says `"type": "module"`,
+//! so Node would read the CLI's `require` calls as ESM; the copy also keeps the run independent of the package scope
+//! the install sits in.
+//!
+//! NOTE: the server's graph comes from the TypeScript scanner (TS/JS call edges), the same engine as the desktop.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::commands::to_value;
+use crate::fs::resolve_existing;
+use crate::paths::checked_root;
+use crate::proc::{run_capped, Ending, Limits};
+use crate::FsError;
+
+/// The error a cancelled run returns. Callers tell it apart from "the generator failed" by this text.
+pub const CANCELLED: &str = "graph generation cancelled";
+
+/// The default time a helper job may run before it is stopped. A large repo scan takes minutes, not hours.
+pub const JOB_TIMEOUT_SECS: u64 = 1800;
+
+/// A limit that never fires in practice. The desktop has never had a generation timeout, so its runs keep that.
+pub const NO_LIMIT: Duration = Duration::from_secs(60 * 60 * 24 * 7);
+
+const NOT_USABLE: &str = "the project folder is not usable";
+const STDERR_KEPT: usize = 4096;
+const STDERR_SHOWN: usize = 2048;
+
+/// The Node binary and the GraphKit CLI that run a generation. Both must exist.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GraphTools {
+    pub node: PathBuf,
+    pub cli: PathBuf,
+}
+
+/// What to generate, as the caller asked for it. `target` is a project-relative folder to scan; `out` is a
+/// project-relative folder under `system/loop-runs/` (a Loop run's graph, never the project's main one). `auto` asks
+/// the project for its default repo (the only `code/<child>`), resolved where the project is: the SSH refresh has no
+/// local folder to look in.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GraphSpec {
+    /// `code`, `memory` or `all`; an empty value means `code`.
+    #[serde(default)]
+    pub mode: String,
+    #[serde(default)]
+    pub target: Option<String>,
+    #[serde(default)]
+    pub out: Option<String>,
+    #[serde(default)]
+    pub auto: bool,
+}
+
+/// The result of a generation: the project-relative file written, and its node and edge counts.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct GraphGenerated {
+    /// Project-relative mode file: `graph-code.json`, `graph-memory.json` or `graph-all.json`.
+    pub path: String,
+    pub nodes: usize,
+    pub edges: usize,
+}
+
+/// The project-relative file a mode writes. An unknown mode is a code graph, as it always was.
+pub fn graph_rel(mode: &str) -> &'static str {
+    match mode {
+        "memory" => "system/graph/graph-memory.json",
+        "all" => "system/graph/graph-all.json",
+        _ => "system/graph/graph-code.json",
+    }
+}
+
+/// `graph-kit code` arguments. A Loop run (`light`) passes `--no-calls`: call edges are most of a large graph and the
+/// Loop never reads them, while the Graph screen keeps the full graph.
+pub fn code_args(scan: &str, out: &str, light: bool) -> Vec<String> {
+    let mut args = vec!["code".to_string(), scan.to_string(), "--out".to_string(), out.to_string()];
+    if light {
+        args.push("--no-calls".to_string());
+    }
+    args
+}
+
+/// A project-relative graph output folder a Loop run may use: under `system/loop-runs/`, no `..`, safe characters only.
+pub fn valid_out(out: &str) -> bool {
+    out.starts_with("system/loop-runs/")
+        && out.split('/').all(|seg| !seg.is_empty() && seg != "..")
+        && out.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'/'))
+}
+
+/// The repo the Graph screen picks by default: the only `code/<child>`, or None when there are zero or many.
+pub fn default_auto_target(root: &Path) -> Option<String> {
+    let mut dirs: Vec<String> = std::fs::read_dir(root.join("code"))
+        .ok()?
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .filter_map(|e| e.file_name().to_str().map(str::to_string))
+        .filter(|n| !n.starts_with('.'))
+        .collect();
+    dirs.sort();
+    (dirs.len() == 1).then(|| format!("code/{}", dirs[0]))
+}
+
+/// The folder a memory graph scans when no target is given: InfiniteBrain walks the first code repo for `.md`/`.txt`
+/// (the Mac's activeRepoRoot), so a repo's README and docs are its doc graph. Without a repo it is the library's llm-doc.
+fn default_doc_root(root: &Path) -> PathBuf {
+    let code = root.join("code");
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir(&code)
+        .ok()
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_dir() && !p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with('.')))
+        .collect();
+    dirs.sort();
+    dirs.into_iter().next().unwrap_or_else(|| root.join("llm-doc"))
+}
+
+/// `dir` with symlinks resolved, or an error when it lands outside the project (a symlinked `system/loop-runs/<id>`).
+fn confine(root: &Path, dir: &Path) -> Result<PathBuf, String> {
+    let real = dir.canonicalize().map_err(|e| format!("cannot resolve the graph output folder: {e}"))?;
+    let root = root.canonicalize().map_err(|e| format!("cannot resolve the project folder: {e}"))?;
+    if real.starts_with(&root) { Ok(real) } else { Err("the graph output folder is outside the project".into()) }
+}
+
+/// Creates `dir` (under `root`) and returns it resolved. Existing folders on the way are checked BEFORE anything is
+/// created, so a symlinked `system/loop-runs/<id>` never makes a folder at its target.
+pub fn create_confined(root: &Path, dir: &Path, label: &str) -> Result<PathBuf, String> {
+    let rel = dir.strip_prefix(root).map_err(|_| "the graph output folder is outside the project".to_string())?;
+    let mut walk = root.to_path_buf();
+    for part in rel.components() {
+        walk.push(part);
+        match std::fs::symlink_metadata(&walk) {
+            Ok(m) if m.file_type().is_symlink() => return Err("the graph output folder is outside the project".into()),
+            Ok(_) => {}
+            Err(_) => break,
+        }
+    }
+    std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {label}: {e}"))?;
+    confine(root, dir)
+}
+
+/// Splits the `memory` output into the canonical document and its chunk array. `memory` adds `chunks` and `docCount`,
+/// but `merge` parses the document strictly, so both keys are taken out here.
+pub fn split_memory(raw: &str) -> Result<(Vec<u8>, Vec<u8>), String> {
+    let mut value: Value = serde_json::from_str(raw).map_err(|e| format!("invalid memory graph JSON: {e}"))?;
+    let chunks = value.get("chunks").cloned().unwrap_or_else(|| Value::Array(vec![]));
+    if let Some(obj) = value.as_object_mut() {
+        obj.remove("chunks");
+        obj.remove("docCount");
+    }
+    let doc = serde_json::to_vec(&value).map_err(|e| e.to_string())?;
+    let chunk_bytes = serde_json::to_vec(&chunks).map_err(|e| e.to_string())?;
+    Ok((doc, chunk_bytes))
+}
+
+/// Writes `bytes` to `dest` through a sibling that is renamed into place, so a reader never sees half a graph. The
+/// sibling's name is unique per write, so two concurrent generators never share (or rename away) one temp file.
+pub fn write_atomic(dest: &Path, bytes: &[u8], rel: &str) -> Result<(), String> {
+    static SEQ: AtomicU64 = AtomicU64::new(0);
+    let partial = dest.with_extension(format!("json.{}.{}.partial", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed)));
+    // A planted symlink at the sibling's name is removed, never followed.
+    let _ = std::fs::remove_file(&partial);
+    std::fs::write(&partial, bytes).map_err(|e| format!("cannot write {rel}: {e}"))?;
+    std::fs::rename(&partial, dest).map_err(|e| {
+        let _ = std::fs::remove_file(&partial);
+        format!("cannot install {rel}: {e}")
+    })
+}
+
+/// Copies the CLI to a `.cjs` file in the temp dir, so Node loads it as CommonJS whatever package it sits in.
+fn cjs_copy(cli: &Path) -> Result<PathBuf, String> {
+    static NEXT_COPY: AtomicU64 = AtomicU64::new(0);
+    let n = NEXT_COPY.fetch_add(1, Ordering::Relaxed);
+    let temp = std::env::temp_dir().join(format!("llmide-graphkit-{}-{n}.cjs", std::process::id()));
+    std::fs::copy(cli, &temp).map_err(|e| format!("cannot prepare the GraphKit CLI: {e}"))?;
+    Ok(temp)
+}
+
+/// Runs the CLI once with `args` under `timeout`. `cancel` stops it (its process tree is killed) and the run returns
+/// [`CANCELLED`]. The CLI's stdout is discarded: the helper's stdout is its protocol channel.
+pub fn run_cli(tools: &GraphTools, args: &[String], timeout: Duration, cancel: &AtomicBool) -> Result<(), String> {
+    let temp = cjs_copy(&tools.cli)?;
+    let spawned = Command::new(&tools.node)
+        .arg(&temp)
+        .args(args)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn();
+    let result = match spawned {
+        Ok(mut child) => {
+            let limits = Limits { timeout, cancel: Some(cancel), stdout_cap: None, stderr_keep: STDERR_KEPT, stop_on_stdout_end: false };
+            let ran = run_capped(&mut child, &limits, |_| Ok(()));
+            match ran.ending {
+                Ending::Exited(status) if status.success() => Ok(()),
+                Ending::Cancelled => Err(CANCELLED.into()),
+                _ => {
+                    // The text names the failure for the user; the generator's own message is for the log.
+                    let tail = String::from_utf8_lossy(&ran.stderr);
+                    let shown: String = tail.chars().rev().take(STDERR_SHOWN).collect::<Vec<_>>().into_iter().rev().collect();
+                    if !shown.trim().is_empty() {
+                        eprintln!("graph-kit: {}", shown.trim_end());
+                    }
+                    Err("the GraphKit generator failed".into())
+                }
+            }
+        }
+        Err(e) => Err(format!("cannot run the GraphKit generator: {e}")),
+    };
+    let _ = std::fs::remove_file(&temp);
+    result
+}
+
+/// The temp files one generation writes. They are removed on every way out, including an error.
+struct Scratch(Vec<PathBuf>);
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        for path in &self.0 {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+/// Which scan a mode runs and the file it leaves behind, as one function so the mode table is in one place.
+fn run_mode(tools: &GraphTools, mode: &str, scan_code: &Path, scan_docs: &Path, paths: &Paths, out_given: bool, timeout: Duration, cancel: &AtomicBool) -> Result<PathBuf, String> {
+    let code_args_for = || code_args(&scan_code.to_string_lossy(), &paths.code.to_string_lossy(), out_given);
+    match mode {
+        "code" => {
+            run_cli(tools, &code_args_for(), timeout, cancel)?;
+            Ok(paths.code.clone())
+        }
+        "memory" => {
+            if !scan_docs.is_dir() {
+                return Err("this project has no folder to scan for documents".into());
+            }
+            run_memory(tools, scan_docs, paths, timeout, cancel)?;
+            Ok(paths.doc.clone())
+        }
+        "all" => {
+            run_cli(tools, &code_args_for(), timeout, cancel)?;
+            if !scan_docs.is_dir() {
+                return Err("this project has no folder to scan for documents".into());
+            }
+            run_memory(tools, scan_docs, paths, timeout, cancel)?;
+            let raw = std::fs::read_to_string(&paths.doc).map_err(|e| format!("cannot read the memory graph: {e}"))?;
+            let (doc, chunks) = split_memory(&raw)?;
+            std::fs::write(&paths.clean_doc, doc).map_err(|e| e.to_string())?;
+            std::fs::write(&paths.chunks, chunks).map_err(|e| e.to_string())?;
+            run_cli(
+                tools,
+                &[
+                    "merge".into(),
+                    paths.code.to_string_lossy().into_owned(),
+                    paths.clean_doc.to_string_lossy().into_owned(),
+                    paths.chunks.to_string_lossy().into_owned(),
+                    "--out".into(),
+                    paths.final_out.to_string_lossy().into_owned(),
+                ],
+                timeout,
+                cancel,
+            )?;
+            Ok(paths.final_out.clone())
+        }
+        other => Err(format!("unknown graph mode: {other}")),
+    }
+}
+
+fn run_memory(tools: &GraphTools, scan_docs: &Path, paths: &Paths, timeout: Duration, cancel: &AtomicBool) -> Result<(), String> {
+    let args = ["memory".into(), scan_docs.to_string_lossy().into_owned(), "--out".into(), paths.doc.to_string_lossy().into_owned()];
+    run_cli(tools, &args, timeout, cancel)
+}
+
+/// The scratch files of one run, all under the temp dir and unique to this run.
+struct Paths {
+    code: PathBuf,
+    doc: PathBuf,
+    final_out: PathBuf,
+    clean_doc: PathBuf,
+    chunks: PathBuf,
+}
+
+/// Generates the graph of `spec` for the project at `root` and installs it. `tools` runs the CLI; `timeout` bounds
+/// each CLI run; `cancel` stops it. Errors are the text the screen shows.
+pub fn generate(root: &Path, tools: &GraphTools, spec: &GraphSpec, timeout: Duration, cancel: &AtomicBool) -> Result<GraphGenerated, String> {
+    let mode = if spec.mode.is_empty() { "code" } else { spec.mode.as_str() };
+    if checked_root(root).is_err() {
+        return Err(NOT_USABLE.into());
+    }
+    // A worktree run writes into its own system/loop-runs folder, so the project's main graph is never replaced.
+    let out_dir = match spec.out.as_deref() {
+        Some(o) if !valid_out(o) => return Err("the graph output folder must be under system/loop-runs/".into()),
+        Some(o) => root.join(o),
+        None => root.join("system").join("graph"),
+    };
+    let out_dir = create_confined(root, &out_dir, spec.out.as_deref().unwrap_or("system/graph"))?;
+    let target = match (spec.target.as_deref(), spec.auto) {
+        (Some(t), _) => Some(t.to_string()),
+        (None, true) => default_auto_target(root),
+        (None, false) => None,
+    };
+    let explicit = match target.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+        Some(t) => {
+            let p = resolve_existing(root, t).map_err(|e| e.message)?;
+            if !p.is_dir() {
+                return Err("the graph target is not a folder".into());
+            }
+            Some(p)
+        }
+        None => None,
+    };
+    let scan_code = explicit.clone().unwrap_or_else(|| root.to_path_buf());
+    let scan_docs = explicit.unwrap_or_else(|| default_doc_root(root));
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let temp = |suffix: &str| std::env::temp_dir().join(format!("llmide-graph-{}-{stamp}-{suffix}.json", std::process::id()));
+    let paths = Paths { code: temp("code"), doc: temp("doc"), final_out: temp("final"), clean_doc: temp("doc-clean"), chunks: temp("chunks") };
+    let _scratch = Scratch(vec![paths.code.clone(), paths.doc.clone(), paths.final_out.clone(), paths.clean_doc.clone(), paths.chunks.clone()]);
+    let source = run_mode(tools, mode, &scan_code, &scan_docs, &paths, spec.out.is_some(), timeout, cancel)?;
+    let text = std::fs::read_to_string(&source).map_err(|e| format!("cannot read the generated graph: {e}"))?;
+    let value: Value = serde_json::from_str(&text).map_err(|e| format!("the generator produced invalid JSON: {e}"))?;
+    let nodes = value.get("nodes").and_then(|v| v.as_array()).map(|v| v.len()).unwrap_or(0);
+    let edges = value.get("edges").and_then(|v| v.as_array()).map(|v| v.len()).unwrap_or(0);
+    if mode == "memory" && nodes == 0 {
+        return Err("This target has no .md/.txt documents to graph yet.".into());
+    }
+    let file = graph_rel(mode).rsplit('/').next().unwrap_or("graph.json");
+    let rel = match spec.out.as_deref() {
+        Some(o) => format!("{o}/{file}"),
+        None => graph_rel(mode).to_string(),
+    };
+    // One graph per mode: a memory graph never replaces the code graph.
+    write_atomic(&out_dir.join(file), text.as_bytes(), &rel)?;
+    Ok(GraphGenerated { path: rel, nodes, edges })
+}
+
+/// Runs a graph job the helper was asked for. The job's spec comes from its request; the result is a
+/// [`GraphGenerated`] as JSON. The timeout is the job's own, from [`crate::loops::jobs::job_timeout_secs`].
+pub fn run_graph_job(root: &Path, spec: Option<&GraphSpec>, tools: &GraphTools, timeout: Duration, cancel: &AtomicBool) -> Result<Value, FsError> {
+    let Some(spec) = spec else {
+        return Err(FsError { code: "loop_failed", message: "a graph job needs its graph spec".into() });
+    };
+    let generated = generate(root, tools, spec, timeout, cancel).map_err(|message| FsError { code: "loop_failed", message })?;
+    to_value(&generated)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("llmide-graph-core-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn each_mode_has_its_own_project_relative_graph() {
+        assert_eq!(graph_rel("code"), "system/graph/graph-code.json");
+        assert_eq!(graph_rel("memory"), "system/graph/graph-memory.json");
+        assert_eq!(graph_rel("all"), "system/graph/graph-all.json");
+        assert!(!Path::new(graph_rel("code")).is_absolute());
+    }
+
+    #[test]
+    fn a_loop_run_scan_skips_call_edges_and_the_graph_screen_keeps_them() {
+        assert_eq!(code_args("/repo", "/out.json", true), ["code", "/repo", "--out", "/out.json", "--no-calls"]);
+        assert_eq!(code_args("/repo", "/out.json", false), ["code", "/repo", "--out", "/out.json"]);
+    }
+
+    #[test]
+    fn only_loop_run_folders_are_valid_graph_outputs() {
+        assert!(valid_out("system/loop-runs/r1/graph"));
+        assert!(!valid_out("system/graph"));
+        assert!(!valid_out("system/loop-runs/../x"));
+        assert!(!valid_out("/abs"));
+        assert!(!valid_out("system/loop-runs/a b"));
+    }
+
+    #[test]
+    fn the_auto_target_is_the_only_repo_or_none() {
+        let dir = scratch("target");
+        std::fs::create_dir_all(dir.join("code/b")).unwrap();
+        std::fs::create_dir_all(dir.join("code/a")).unwrap();
+        assert_eq!(default_auto_target(&dir), None, "two repos need the screen's choice");
+        std::fs::remove_dir_all(dir.join("code/b")).unwrap();
+        assert_eq!(default_auto_target(&dir).as_deref(), Some("code/a"));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(default_auto_target(&dir), None);
+    }
+
+    #[test]
+    fn the_memory_split_keeps_the_chunks_out_of_the_document() {
+        let raw = r#"{"nodes":[{"id":"a"}],"edges":[],"chunks":[{"id":"c"}],"docCount":1}"#;
+        let (doc, chunks) = split_memory(raw).unwrap();
+        let doc: Value = serde_json::from_slice(&doc).unwrap();
+        assert!(doc.get("chunks").is_none() && doc.get("docCount").is_none());
+        assert_eq!(doc["nodes"].as_array().unwrap().len(), 1);
+        assert_eq!(serde_json::from_slice::<Value>(&chunks).unwrap()[0]["id"], "c");
+        assert!(split_memory("not json").is_err());
+    }
+
+    #[test]
+    fn an_atomic_write_replaces_the_graph_and_leaves_no_sibling() {
+        let dir = scratch("atomic");
+        let dest = dir.join("graph-code.json");
+        std::fs::write(&dest, b"old").unwrap();
+        write_atomic(&dest, b"new", "system/graph/graph-code.json").unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), b"new");
+        let leftovers = std::fs::read_dir(&dir).unwrap().flatten().count();
+        assert_eq!(leftovers, 1, "only the graph is left behind");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_output_folder_symlinked_out_of_the_project_is_refused() {
+        let base = scratch("confine");
+        let (root, outside) = (base.join("p"), base.join("outside"));
+        std::fs::create_dir_all(root.join("system/loop-runs")).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("system/loop-runs/r1")).unwrap();
+        assert!(confine(&root, &root.join("system/loop-runs/r1")).is_err());
+        std::fs::create_dir_all(root.join("system/loop-runs/r2")).unwrap();
+        assert!(confine(&root, &root.join("system/loop-runs/r2")).is_ok());
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_output_parent_is_refused_before_any_folder_is_created() {
+        let base = scratch("create-confined");
+        let (root, outside) = (base.join("p"), base.join("outside"));
+        std::fs::create_dir_all(root.join("system")).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("system/loop-runs")).unwrap();
+        assert!(create_confined(&root, &root.join("system/loop-runs/r1"), "x").is_err());
+        assert!(!outside.join("r1").exists());
+        assert!(create_confined(&root, &root.join("system/graph"), "x").is_ok());
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// A fake Node: `sh` runs the copied CLI, which writes a one-node graph to its `--out` path.
+    #[cfg(unix)]
+    fn fake_tools(dir: &Path, body: &str) -> GraphTools {
+        let cli = dir.join("fake-cli.js");
+        std::fs::write(&cli, body).unwrap();
+        GraphTools { node: PathBuf::from("/bin/sh"), cli }
+    }
+
+    #[cfg(unix)]
+    const WRITES_ONE_NODE: &str = "out=\"\"\nwhile [ $# -gt 0 ]; do if [ \"$1\" = \"--out\" ]; then out=\"$2\"; fi; shift; done\nprintf '{\"nodes\":[{\"id\":\"a\"}],\"edges\":[]}' > \"$out\"\n";
+
+    #[cfg(unix)]
+    #[test]
+    fn a_code_generation_installs_the_graph_under_system_graph() {
+        let dir = scratch("generate");
+        let tools = fake_tools(&dir, WRITES_ONE_NODE);
+        let cancel = AtomicBool::new(false);
+        let spec = GraphSpec { mode: "code".into(), ..GraphSpec::default() };
+        let done = generate(&dir, &tools, &spec, Duration::from_secs(30), &cancel).unwrap();
+        assert_eq!(done, GraphGenerated { path: "system/graph/graph-code.json".into(), nodes: 1, edges: 0 });
+        assert!(dir.join("system/graph/graph-code.json").is_file());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_cancelled_run_reports_cancellation_not_a_generator_failure() {
+        let dir = scratch("cancel");
+        let tools = fake_tools(&dir, "sleep 30\n");
+        let cancel = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&cancel);
+        let stopper = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            flag.store(true, Ordering::SeqCst);
+        });
+        let started = std::time::Instant::now();
+        let outcome = run_cli(&tools, &[], Duration::from_secs(60), &cancel);
+        stopper.join().unwrap();
+        assert_eq!(outcome.unwrap_err(), CANCELLED);
+        assert!(started.elapsed() < Duration::from_secs(20), "the cancel killed the child");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_generator_is_reported_as_a_failure() {
+        let dir = scratch("fail");
+        let tools = fake_tools(&dir, "exit 3\n");
+        let cancel = AtomicBool::new(false);
+        assert_eq!(run_cli(&tools, &[], Duration::from_secs(30), &cancel).unwrap_err(), "the GraphKit generator failed");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
