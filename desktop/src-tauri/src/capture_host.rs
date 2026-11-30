@@ -171,6 +171,11 @@ pub async fn capture_start(
         .await
         .map_err(|e| format!("io: {e}"))?
 }
+/// What stopping a capture says in SSH server mode. The capture runs on this Mac, so it is stopped after switching back
+/// to this computer; nothing is lost while the server is connected.
+const CAPTURE_STOP_SSH_MESSAGE: &str =
+    "This live capture was started on this Mac. Switch back to this computer (Local) to stop it; nothing is lost.";
+
 /// Refuses live capture while SSH server mode is on. The capture is this computer's, so a server session has no
 /// meaningful source to read; the message is the shared `ssh_mode` text the other local-only commands use.
 fn refuse_capture_in_ssh_mode() -> Result<(), String> {
@@ -296,8 +301,11 @@ fn run(
 }
 #[tauri::command]
 pub async fn capture_stop(title: String) -> Result<StopResult, String> {
-    // Why: a stop writes the finished note into this Mac's notes root, which an SSH session must not touch.
-    refuse_capture_in_ssh_mode()?;
+    // Why: a stop writes the finished note into this Mac's notes root, which an SSH session must not touch. The
+    // capture was started here, so the user is told to stop it from this computer's mode, not that the feature is off.
+    if crate::workspace_backend::is_ssh_mode() {
+        return Err(CAPTURE_STOP_SSH_MESSAGE.into());
+    }
     tauri::async_runtime::spawn_blocking(move || stop_in(&ACTIVE, title, STOP_TIMEOUT))
         .await
         .map_err(|e| format!("io: {e}"))?
@@ -529,7 +537,8 @@ mod tests {
         let discard = capture_recover_discard("m-x".into());
         let list = tauri::async_runtime::block_on(capture_recover_list());
         crate::core_host::set_process_mode(0);
-        assert!(refused(&start) && refused(&stop) && refused(&finish) && refused(&discard));
+        assert!(refused(&start) && refused(&finish) && refused(&discard));
+        assert_eq!(stop.err().as_deref(), Some(CAPTURE_STOP_SSH_MESSAGE), "stop names the Local switch, not the generic refusal");
         assert!(list.is_empty());
     }
     #[test]
