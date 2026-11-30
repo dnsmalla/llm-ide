@@ -12,7 +12,7 @@ use llmide_workspace_core::loops::jobs::JobReq;
 use llmide_workspace_core::loops::table;
 use llmide_workspace_core::project::clone::CloneRequest;
 use llmide_workspace_core::search::Searches;
-use llmide_workspace_core::wire::{CMD_LOOP_CANCEL, CMD_LOOP_JOB_START};
+use llmide_workspace_core::wire::{CMD_LOOP_CANCEL, CMD_LOOP_JOB_START, CMD_LOOP_PING};
 use llmide_workspace_core::{err, FsError, R};
 use serde_json::Value;
 
@@ -41,13 +41,18 @@ fn answer_for(id: u64, outcome: std::thread::Result<R<Value>>) -> Value {
     }
 }
 
-/// `project_search_cancel`, `clone_cancel` and `loop_cancel` are answered at once by the reader, even while a slow
-/// command is running, so a search, a clone or a Loop job can be stopped without waiting behind it.
+/// `project_search_cancel`, `clone_cancel`, `loop_cancel` and `loop_ping` are answered at once by the reader, even while
+/// a slow command is running, so a search, a clone or a Loop job can be stopped without waiting behind it. A ping must
+/// not wait behind a queue either: a queued request would otherwise look like a silent host.
 pub fn is_immediate(req: &Request) -> bool {
-    req.cmd == "project_search_cancel" || req.cmd == "clone_cancel" || req.cmd == CMD_LOOP_CANCEL
+    req.cmd == "project_search_cancel" || req.cmd == "clone_cancel" || req.cmd == CMD_LOOP_CANCEL || req.cmd == CMD_LOOP_PING
 }
 
 pub fn cancel_now(searches: &Searches, clones: &Clones, jobs: &Jobs, req: &Request) -> Value {
+    if req.cmd == CMD_LOOP_PING {
+        // The line itself is the signal; the reader has already recorded it, so the answer is just null.
+        return ok_response(req.id, Value::Null);
+    }
     if req.cmd == CMD_LOOP_CANCEL {
         return match arg::<String>(&req.args, "key") {
             Ok(key) => {

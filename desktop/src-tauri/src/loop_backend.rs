@@ -30,7 +30,7 @@ use llmide_workspace_core::loops::env_cache::{EnvPrepare, ENV_CACHE_STAGE_ID};
 use llmide_workspace_core::loops::exec::{OutputSink, StageRun};
 use llmide_workspace_core::loops::jobs::{job_key, job_timeout_secs, JobKind, JobReq};
 use llmide_workspace_core::loops::spec::{command_hash, normalized_rel};
-use llmide_workspace_core::wire::{BUSY_CODE, CMD_LOOP_CANCEL, CMD_LOOP_JOB_START};
+use llmide_workspace_core::wire::{BUSY_CODE, CMD_LOOP_CANCEL, CMD_LOOP_JOB_START, CMD_LOOP_PING, LOOP_PING_SECS};
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -298,6 +298,20 @@ pub(crate) fn remote_job(remote: &Remote, connector: &dyn Connector, req: &JobRe
 /// [`remote_job`] with the wait given. A job whose key is already running is refused, so two waiters never share one
 /// result. Past `ceiling` the host sends `loop_cancel` and returns `loop_timeout`.
 pub(crate) fn remote_job_within(remote: &Remote, connector: &dyn Connector, req: &JobReq, sink: Option<OutputSink>, ceiling: Duration) -> R<Value> {
+    remote_job_paced(remote, connector, req, sink, ceiling, Duration::from_secs(LOOP_PING_SECS))
+}
+
+/// [`remote_job_within`] with the ping interval given. While the job waits, the host sends `loop_ping` every `ping_every`,
+/// so the helper, which cancels its jobs after a minute of silence, can tell a dead link from a quiet stage. The pings
+/// stop with the wait, so an idle server gets none.
+pub(crate) fn remote_job_paced(
+    remote: &Remote,
+    connector: &dyn Connector,
+    req: &JobReq,
+    sink: Option<OutputSink>,
+    ceiling: Duration,
+    ping_every: Duration,
+) -> R<Value> {
     let client = remote.loop_client(connector)?;
     let key = job_key(req);
     let (done, outcome) = mpsc::channel();
@@ -319,11 +333,17 @@ pub(crate) fn remote_job_within(remote: &Remote, connector: &dyn Connector, req:
     if cancelled().contains(&key) {
         let _ = client.call(CMD_LOOP_CANCEL, json!({"key": key}), None);
     }
+    let mut last_ping = Instant::now();
     loop {
         let now = Instant::now();
         if now >= deadline {
             let _ = client.call(CMD_LOOP_CANCEL, json!({"key": key}), None);
             return Err(herr(TIMEOUT_CODE, TIMEOUT_MESSAGE));
+        }
+        if last_ping.elapsed() >= ping_every {
+            // The answer is not needed: a dead link shows up through `is_closed` below, not through a missed ping.
+            let _ = client.call(CMD_LOOP_PING, json!({}), None);
+            last_ping = Instant::now();
         }
         match outcome.recv_timeout(JOB_POLL.min(deadline - now)) {
             Ok(result) => return result,

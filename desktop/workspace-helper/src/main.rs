@@ -76,6 +76,7 @@ fn main() {
         })
     };
     loop_jobs::exit_on_hangup(Arc::clone(&jobs), Arc::clone(&clones));
+    loop_jobs::watch_host_silence(Arc::clone(&jobs));
     read_requests(BufReader::new(io::stdin().lock()), &out, &searches, &clones, &jobs, &tx);
     // The jobs are stopped before the queue drains, so a start still queued behind them is refused, not run.
     jobs.stop_and_wait(loop_jobs::EXIT_WAIT);
@@ -84,17 +85,23 @@ fn main() {
     std::process::exit(0);
 }
 
-/// Reads lines until end of input. A line that is too long is refused and reading goes on.
+/// Reads lines until end of input. A line that is too long is refused and reading goes on. Every line the host sends
+/// counts as a sign of life for the Loop idle watch, the pings included.
 fn read_requests<R: BufRead>(mut reader: R, out: &Out, searches: &Searches, clones: &Clones, jobs: &Jobs, tx: &mpsc::SyncSender<Job>) {
     loop {
-        match read_bounded_line(&mut reader, MAX_LINE_BYTES) {
+        let line = match read_bounded_line(&mut reader, MAX_LINE_BYTES) {
             Ok(Line::Eof) | Err(_) => return,
-            Ok(Line::TooLong) => {
+            Ok(line) => line,
+        };
+        jobs.heard_from_host();
+        match line {
+            Line::Eof => return,
+            Line::TooLong => {
                 let reply = err_response(0, "bad_request", "the request line is longer than 64 MB");
                 let _ = tx.send(Job::Refused(reply));
             }
-            Ok(Line::Text(bytes) | Line::Unterminated(bytes)) if bytes.iter().all(u8::is_ascii_whitespace) => {}
-            Ok(Line::Text(bytes) | Line::Unterminated(bytes)) => route(out, searches, clones, jobs, tx, &bytes),
+            Line::Text(bytes) | Line::Unterminated(bytes) if bytes.iter().all(u8::is_ascii_whitespace) => {}
+            Line::Text(bytes) | Line::Unterminated(bytes) => route(out, searches, clones, jobs, tx, &bytes),
         }
     }
 }
@@ -117,6 +124,24 @@ fn route(out: &Out, searches: &Searches, clones: &Clones, jobs: &Jobs, tx: &mpsc
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A ping is answered by the reader itself and resets the host-silence clock, so a healthy link never looks dead.
+    #[test]
+    fn a_ping_is_answered_and_counts_as_a_sign_of_life() {
+        let buf = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let out = Out::new(Box::new(protocol::Capture(buf.clone())), false);
+        let searches = Searches::new();
+        let clones = Clones::new();
+        let jobs = Jobs::new();
+        let (tx, _rx) = mpsc::sync_channel::<Job>(2);
+        thread::sleep(std::time::Duration::from_millis(150));
+        assert!(jobs.silent_for() >= std::time::Duration::from_millis(150));
+        let input = "{\"id\":9,\"cmd\":\"loop_ping\",\"args\":{}}\n";
+        read_requests(io::Cursor::new(input.as_bytes().to_vec()), &out, &searches, &clones, &jobs, &tx);
+        let text = String::from_utf8(buf.lock().unwrap().clone()).unwrap();
+        assert_eq!(text, "{\"id\":9,\"ok\":null}\n");
+        assert!(jobs.silent_for() < std::time::Duration::from_millis(100), "the ping restarted the silence clock");
+    }
 
     #[test]
     fn a_full_queue_blocks_the_reader_without_dropping_requests() {

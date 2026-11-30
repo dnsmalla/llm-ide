@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use llmide_workspace_core::loops::exec::{OutputSink, ShellEnv};
 use llmide_workspace_core::loops::jobs::{job_key, run_job, JobReq};
-use llmide_workspace_core::wire::{event, BUSY_CODE, EVENT_LOOP_DONE, EVENT_LOOP_OUTPUT};
+use llmide_workspace_core::wire::{event, BUSY_CODE, EVENT_LOOP_DONE, EVENT_LOOP_OUTPUT, LOOP_IDLE_CANCEL_SECS};
 use llmide_workspace_core::{err, FsError, R};
 use serde_json::{json, Value};
 
@@ -24,6 +24,10 @@ use crate::session::Clones;
 /// How long the helper waits for its jobs to end once input is closed, the terminal hangs up, or stdout fails. The
 /// core's stop is TERM, then 3 s, then KILL on the process group, so a stage that ignores TERM is gone inside this bound.
 pub const EXIT_WAIT: Duration = Duration::from_secs(4);
+
+/// How often the idle watch checks whether the host has gone quiet. Short against the limit, so a stage is stopped
+/// about a second after the limit passes.
+const IDLE_POLL: Duration = Duration::from_secs(1);
 
 const INTERNAL_MESSAGE: &str = "the Loop job stopped unexpectedly on the server";
 
@@ -38,7 +42,6 @@ enum Refusal {
     Closing,
 }
 
-#[derive(Default)]
 pub struct Jobs {
     /// The running jobs by key. `end` holds this lock while it sends the job's end event, so a start with the same key
     /// cannot be answered before that event is out. Nothing that can run during a failed write may take this lock.
@@ -52,6 +55,9 @@ pub struct Jobs {
     closing: AtomicBool,
     /// Serialises the short Loop commands that change a worktree or the index, so two never contend on git's locks.
     mutations: Mutex<()>,
+    /// When the host last sent a line. Every line counts, the pings included, so the idle watch measures how long the
+    /// host has been silent. A silent network drop leaves no EOF, so this is the only signal the helper gets.
+    last_heard: Mutex<Instant>,
 }
 
 #[derive(Default)]
@@ -81,7 +87,29 @@ impl Drop for CommandGuard {
 
 impl Jobs {
     pub fn new() -> Self {
-        Self::default()
+        Self {
+            state: Mutex::new(State::default()),
+            active: Mutex::new(Active::default()),
+            settled: Condvar::new(),
+            closing: AtomicBool::new(false),
+            mutations: Mutex::new(()),
+            last_heard: Mutex::new(Instant::now()),
+        }
+    }
+
+    /// Records that the host sent a line. Called for every line read, so any traffic keeps the running jobs alive.
+    pub fn heard_from_host(&self) {
+        *lock(&self.last_heard) = Instant::now();
+    }
+
+    /// How long the host has been silent, measured from its last line.
+    pub fn silent_for(&self) -> Duration {
+        lock(&self.last_heard).elapsed()
+    }
+
+    /// Whether a job's command is still in flight. A job whose command has returned has no processes left to stop.
+    pub fn has_stages(&self) -> bool {
+        !lock(&self.active).stage_flags.is_empty()
     }
 
     /// Claims `key` for a new job and returns the job's cancel flag.
@@ -128,8 +156,8 @@ impl Jobs {
     }
 
     /// Sets the cancel flag of every running stage. Takes only `active` and returns at once, so it is safe to call from
-    /// the stdout-failure path, which can run inside a job's end event.
-    fn cancel_all(&self) {
+    /// the stdout-failure path, which can run inside a job's end event, and from the idle watch.
+    pub fn cancel_all(&self) {
         for flag in &lock(&self.active).stage_flags {
             flag.store(true, Ordering::SeqCst);
         }
@@ -198,6 +226,26 @@ pub fn is_mutating(cmd: &str) -> bool {
             | "loop_revert_paths"
             | "loop_clear_factory_output"
     )
+}
+
+/// Cancels every running job when the host has been silent for `limit`, and reports whether it did. Nothing running
+/// means nothing to cancel, so a quiet helper with no job is left alone.
+pub fn cancel_if_host_silent(jobs: &Jobs, limit: Duration) -> bool {
+    if jobs.has_stages() && jobs.silent_for() >= limit {
+        jobs.cancel_all();
+        return true;
+    }
+    false
+}
+
+/// Starts the idle watch: every `IDLE_POLL` it applies `cancel_if_host_silent` with the Loop idle limit. A dropped
+/// network leaves no EOF or hang-up, so without this the jobs would run on until the server's own timeout.
+pub fn watch_host_silence(jobs: Arc<Jobs>) {
+    let limit = Duration::from_secs(LOOP_IDLE_CANCEL_SECS);
+    std::thread::spawn(move || loop {
+        std::thread::sleep(IDLE_POLL);
+        cancel_if_host_silent(&jobs, limit);
+    });
 }
 
 /// Starts `req` on its own thread in the open folder `root` and returns `{key}` at once. The output and the end of the
@@ -326,6 +374,39 @@ mod tests {
             let _ = tx.send(());
         });
         assert!(rx.recv_timeout(Duration::from_secs(2)).is_ok(), "cancel_all waited for the registry lock");
+    }
+
+    /// The host's silence cancels a running job once the limit passes, without any EOF or hang-up.
+    #[test]
+    fn silent_host_cancels_a_running_job() {
+        let jobs = Jobs::new();
+        let flag = jobs.begin("run:stage").ok().expect("the job starts");
+        let limit = Duration::from_millis(100);
+        assert!(!cancel_if_host_silent(&jobs, limit), "the limit has not passed yet");
+        std::thread::sleep(Duration::from_millis(150));
+        assert!(cancel_if_host_silent(&jobs, limit), "a silent host past the limit cancels the job");
+        assert!(flag.load(Ordering::SeqCst));
+    }
+
+    /// Lines from the host keep the job alive: each one restarts the silence clock.
+    #[test]
+    fn host_lines_keep_a_running_job_alive() {
+        let jobs = Jobs::new();
+        let flag = jobs.begin("run:stage").ok().expect("the job starts");
+        let limit = Duration::from_millis(200);
+        for _ in 0..4 {
+            std::thread::sleep(Duration::from_millis(100));
+            jobs.heard_from_host();
+            assert!(!cancel_if_host_silent(&jobs, limit));
+        }
+        assert!(!flag.load(Ordering::SeqCst));
+    }
+
+    /// With no job running a silent host costs nothing: there is nothing to cancel.
+    #[test]
+    fn silence_without_a_job_cancels_nothing() {
+        let jobs = Jobs::new();
+        assert!(!cancel_if_host_silent(&jobs, Duration::ZERO));
     }
 
     /// The commands that change a worktree or the index are the serialised ones; the reads are not.

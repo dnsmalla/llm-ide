@@ -486,3 +486,25 @@ fn job_ceiling_follows_the_kinds_default_limit() {
     stage.timeout_secs = Some(60);
     assert_eq!(job_ceiling(&stage), Duration::from_secs(90));
 }
+
+/// While a remote job waits the host pings the helper, and once the job has ended the pings stop, so an idle server
+/// is never pinged.
+#[test]
+fn host_pings_the_helper_only_while_a_job_runs() {
+    let helper = FakeHelper::new(LOOP_PROTOCOL, answers);
+    let remote = Arc::new(open_remote());
+    let req = stage_req("run-ping", "quiet", "h");
+    let (helper_for_job, remote_for_job) = (helper.clone(), remote.clone());
+    let job = std::thread::spawn(move || {
+        remote_job_paced(&remote_for_job, &FakeConnector(helper_for_job), &req, None, Duration::from_secs(60), Duration::from_millis(40))
+    });
+    helper.wait_for("loop_job_start");
+    wait_until(|| helper.sent(CMD_LOOP_PING).len() >= 2);
+    assert_eq!(helper.sent(CMD_LOOP_PING)[0], json!({}), "a ping carries no arguments");
+
+    helper.emit(EventKind::Loop, json!({"key": "run-ping:quiet", "ok": {}}));
+    job.join().unwrap().expect("the job ends with its result");
+    let after_end = helper.sent(CMD_LOOP_PING).len();
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(helper.sent(CMD_LOOP_PING).len(), after_end, "no ping once the job has ended");
+}

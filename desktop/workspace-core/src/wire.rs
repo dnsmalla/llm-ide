@@ -31,6 +31,15 @@ pub const EVENT_LOOP_DONE: &str = "loop_done";
 pub const CMD_HELLO: &str = "hello";
 pub const CMD_LOOP_JOB_START: &str = "loop_job_start";
 pub const CMD_LOOP_CANCEL: &str = "loop_cancel";
+/// Sent by the host every `LOOP_PING_SECS` while a remote job waits, so the helper can tell a silent network drop from
+/// a job that is simply quiet. The helper answers it at once, so it never waits behind a queued request.
+pub const CMD_LOOP_PING: &str = "loop_ping";
+
+/// How often the host pings the helper while at least one Loop job runs on it.
+pub const LOOP_PING_SECS: u64 = 15;
+/// How long the helper lets its running jobs go without hearing any line from the host before it cancels them. Four
+/// missed pings, so one slow round trip does not stop a healthy stage, while a dead link stops the stage within a minute.
+pub const LOOP_IDLE_CANCEL_SECS: u64 = 60;
 
 /// Codes the two sides must agree on. The desktop branches on each.
 pub const ROOT_MISSING_CODE: &str = "root_missing";
