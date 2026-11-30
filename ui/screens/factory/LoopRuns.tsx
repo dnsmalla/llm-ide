@@ -460,7 +460,7 @@ export function LoopRuns({ projectRoot, scope, scopeId = null, active, serverFil
       const worktrees = await invokeHost<RunInfo[]>("loop_worktree_list").then((list) => ({ ok: true as const, list })).catch(() => ({ ok: false as const }));
       const runningLoopId = live && live.loopId === run.loopId ? run.loopId : null;
       const target = discardTarget(run, { ok: true, worktree: decodeFactoryFields(record).worktree }, worktrees, runsOfLoop, runningLoopId);
-      if (target.kind === "unreadable") { setDiscardMsg({ text: worktrees.ok ? "Could not check this run's worktree; try again." : "This run's worktree could not be listed (in SSH mode, approve it on the Loop page).", kind: "error" }); return; }
+      if (target.kind === "unreadable") { setDiscardMsg({ text: worktrees.ok ? "Could not check this run's worktree; try again." : "This run's worktree could not be listed.", kind: "error" }); return; }
       if (target.kind === "refused") { setDiscardMsg({ text: target.reason, kind: "error" }); return; }
       if (target.kind !== "ok") { setDiscardMsg({ text: "Not approved: this run's worktree was removed, so there is nothing to ship.", kind: "error" }); return; }
       const info = target.info;
