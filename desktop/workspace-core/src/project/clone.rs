@@ -1,9 +1,11 @@
 //! Clone one saved repository into a project's `code/` folder, optionally authenticating with a token the user
 //! pasted into Settings. Tauri-free: the desktop host and the SSH workspace helper run the same code.
 //!
-//! The token lives only in git's child environment (the `GIT_CONFIG_*` pair), never in argv, `.git/config`, an
-//! error or a log. `Token` redacts itself in `Debug` and `Display` and has no `Serialize`, and neither has `CloneRequest`:
-//! the one way out is `CloneRequest::to_wire`, which builds the helper's request line. The destination is chosen by the caller's root and is always `<root>/code/<name>`.
+//! The token lives only in a config file that git reads through `-c include.path=<file>`. The file sits in a private
+//! 0700 folder and is removed on every exit, so the token is never in argv, `.git/config`, an error or a log. Only
+//! the file's path is in argv. `Token` redacts itself in `Debug` and `Display` and has no `Serialize`, and neither
+//! has `CloneRequest`: the one way out is `CloneRequest::to_wire`, which builds the helper's request line. The
+//! destination is chosen by the caller's root and is always `<root>/code/<name>`.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -14,6 +16,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::git::scrub_env;
+use crate::private_dir::PrivateDir;
 use crate::proc::{run_capped, Ending, Limits};
 
 /// Error text of a clone that was stopped by its cancel flag. The desktop and the helper both show it as is.
@@ -25,7 +28,7 @@ pub const CANCELLED: &str = "clone cancelled";
 pub struct Token(String);
 
 impl Token {
-    /// The raw text. Only `auth_config` may use it, to build git's environment, and the helper's redeem request,
+    /// The raw text. Only `auth_config` may use it, to build git's config file, and the helper's redeem request,
     /// which must send a grant to the core. Nothing else may print or store it.
     pub fn expose(&self) -> &str {
         &self.0
@@ -360,21 +363,60 @@ const LOW_SPEED_ARGS: [&str; 4] = ["-c", "http.lowSpeedLimit=1000", "-c", "http.
 /// Overall cap for one clone attempt. Generous (large repositories), but finite.
 pub const CLONE_CAP: Duration = Duration::from_secs(30 * 60);
 
-/// argv (after the program) and environment of one `git clone`. Pure, so it is testable. The token only ever
-/// appears in the environment, never in argv. `windows` is a parameter for the test.
-pub(crate) fn clone_invocation(remote: &str, dest: &Path, provider: &str, token: Option<&str>, windows: bool) -> (Vec<String>, Vec<(String, String)>) {
+/// The git config text that carries the clone credential: git's `[http "<scope>"]` section with the one header.
+/// `key` is `http.<scope>.extraHeader` and `value` the header, both from `auth_config`.
+fn credential_config_text(key: &str, value: &str) -> Result<String, String> {
+    let scope = key
+        .strip_prefix("http.")
+        .and_then(|rest| rest.strip_suffix(".extraHeader"))
+        .ok_or_else(|| "internal error: unexpected credential key".to_string())?;
+    // The value is `Authorization: Basic <base64>` and base64 holds none of these, so git reads it verbatim. The
+    // check guards a future change to `auth_config` that would put a config-significant character into the file.
+    if value.contains(|c: char| matches!(c, '"' | '\\' | '\n' | '\r' | '#' | ';')) {
+        return Err("internal error: the credential header cannot be written to a git config file".into());
+    }
+    Ok(format!("[http \"{scope}\"]\n\textraHeader = {value}\n"))
+}
+
+/// Makes the base folder for the credential absolute. Git refuses a relative `include.path` ("relative config
+/// include ... must come from files"), so an empty or relative `$TMPDIR` must not reach argv. A base that cannot be
+/// made absolute falls back to `/tmp` on unix; elsewhere the given base is kept.
+fn credential_base(raw: PathBuf) -> PathBuf {
+    if let Ok(canonical) = raw.canonicalize() {
+        if canonical.is_absolute() {
+            return canonical;
+        }
+    }
+    if cfg!(unix) {
+        PathBuf::from("/tmp")
+    } else {
+        raw
+    }
+}
+
+/// Writes the clone credential to a config file in a new private folder. The caller holds the folder's guard, so
+/// the file is removed on every exit path. Errors name the file, never its text.
+fn write_credential(base: &Path, key: &str, value: &str) -> Result<(PrivateDir, PathBuf), String> {
+    let text = credential_config_text(key, value)?;
+    let folder = PrivateDir::create(base, "llmide-clone-cred-")?;
+    let path = folder.write_new("credential.gitconfig", text.as_bytes())?;
+    Ok((folder, path))
+}
+
+/// argv (after the program) and environment of one `git clone`. Pure, so it is testable. argv names the credential
+/// file only by its path (`include.path`); the environment carries no config pair, which old Git ignores (it reads
+/// them only from 2.31). `windows` is a parameter for the test.
+pub(crate) fn clone_invocation(remote: &str, dest: &Path, credential_file: Option<&Path>, windows: bool) -> (Vec<String>, Vec<(String, String)>) {
     let mut args: Vec<String> = LOW_SPEED_ARGS.iter().map(|s| s.to_string()).collect();
+    // `include.path` exists since Git 1.7.10, so every Git that clones over https reads the file.
+    if let Some(file) = credential_file {
+        args.extend(["-c".into(), format!("include.path={}", file.to_string_lossy())]);
+    }
     args.extend(["clone".into(), "--".into(), remote.to_string(), dest.to_string_lossy().into_owned()]);
     let mut env = vec![("GIT_TERMINAL_PROMPT".to_string(), "0".to_string())];
     // No /usr/bin/true on Windows: there GIT_TERMINAL_PROMPT=0 alone stops the prompt.
     if !windows {
         env.push(("GIT_ASKPASS".into(), "/usr/bin/true".into()));
-    }
-    let (key, value) = auth_config(provider, token);
-    if !key.is_empty() {
-        env.push(("GIT_CONFIG_COUNT".into(), "1".into()));
-        env.push(("GIT_CONFIG_KEY_0".into(), key));
-        env.push(("GIT_CONFIG_VALUE_0".into(), value));
     }
     (args, env)
 }
@@ -408,6 +450,10 @@ fn clone_into(
     if let Some(parent) = dest.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("cannot create code/: {e}"))?;
     }
+    // The credential file is made before `dest`, so a failure here leaves nothing to clean up. Its folder guard
+    // lives until this function returns, after git has exited or been killed.
+    let (key, value) = auth_config(provider, token);
+    let credential = if key.is_empty() { None } else { Some(write_credential(&credential_base(std::env::temp_dir()), &key, &value)?) };
     // Claim the destination atomically. `destination()` checked `exists()` earlier, but another clone of the same
     // repo can win the gap; `create_dir` fails if the path exists, so we never delete a folder we did not create.
     // git clones into an existing EMPTY directory, so the claim does not change what git sees.
@@ -418,9 +464,9 @@ fn clone_into(
             format!("cannot create {}: {e}", dest.display())
         }
     })?;
-    let (args, env) = clone_invocation(remote, dest, provider, token, cfg!(windows));
-    // The child's environment is the inherited one minus config pairs, then the clone's own pair (if a token is set).
-    // Set on this child only, never on the process.
+    let (args, env) = clone_invocation(remote, dest, credential.as_ref().map(|(_, file)| file.as_path()), cfg!(windows));
+    // The child's environment is the inherited one minus config pairs. The credential reaches git through argv as a
+    // file path, never through this environment. Set on this child only, never on the process.
     let mut cmd = Command::new(git);
     cmd.args(&args).env_clear().envs(with_git_lfs_dirs(scrub_env(parent.iter().cloned()), cfg!(target_os = "macos"))).envs(env).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
     #[cfg(unix)]
@@ -509,6 +555,34 @@ mod tests {
         unreachable!("the last attempt returns or panics")
     }
 
+    /// Shell prefix for a stand-in git that reads the credential the way Git 2.25 does: only from
+    /// `-c include.path=<file>`, never from `GIT_CONFIG_*`. It appends the header it found (or `none`) to `calls`,
+    /// and its whole argv to `argv.txt` beside it, so a test can see what the header was and what argv carried.
+    #[cfg(unix)]
+    fn read_header_git(calls: &Path) -> String {
+        let argv = calls.with_file_name("argv.txt");
+        format!(
+            "cfg=\"\"; for a in \"$@\"; do case \"$a\" in include.path=*) cfg=\"${{a#include.path=}}\" ;; esac; done; \
+             hdr=\"\"; if [ -n \"$cfg\" ]; then hdr=$(sed -n 's/^[[:space:]]*extraHeader = //p' \"$cfg\"); fi; \
+             if [ -n \"$hdr\" ]; then echo \"$hdr\" >> '{0}'; else echo none >> '{0}'; fi; \
+             printf '%s\\n' \"$@\" >> '{1}';",
+            calls.display(),
+            argv.display()
+        )
+    }
+
+    /// A stand-in git that records the credential folder's and file's modes, the file's text and its path to `record`,
+    /// then runs `tail`. The record is written before `tail`, so a test can see the file while git would be running.
+    #[cfg(unix)]
+    fn recording_git(dir: &Path, record: &Path, tail: &str) -> PathBuf {
+        let body = format!(
+            "cfg=\"\"; for a in \"$@\"; do case \"$a\" in include.path=*) cfg=\"${{a#include.path=}}\" ;; esac; done; \
+             {{ ls -ld \"$(dirname \"$cfg\")\" | cut -c1-10; ls -l \"$cfg\" | cut -c1-10; cat \"$cfg\"; echo \"PATH=$cfg\"; }} > '{}'; {tail}",
+            record.display()
+        );
+        fake_git(dir, &body)
+    }
+
     fn request(provider: &str, url: &str, token: Option<&str>) -> CloneRequest {
         CloneRequest { provider: provider.into(), url: url.into(), token: token.map(Token::from), folder: None, grant: None }
     }
@@ -553,13 +627,7 @@ mod tests {
         #[cfg(unix)]
         {
             let calls = s.0.join("calls.txt");
-            // The key is checked too: the test process may inherit unrelated GIT_CONFIG_* variables from its caller.
-            let body = format!(
-                "if [ \"$GIT_CONFIG_KEY_0\" = http.https://github.com.extraHeader ]; then echo \"$GIT_CONFIG_VALUE_0\" >> '{}'; else echo none >> '{}'; fi; \
-                 echo \"fatal: Authentication failed for 'https://github.com/o/r.git/'\" >&2; exit 128",
-                calls.display(),
-                calls.display()
-            );
+            let body = format!("{} echo \"fatal: Authentication failed for 'https://github.com/o/r.git/'\" >&2; exit 128", read_header_git(&calls));
             let git = fake_git(&s.0, &body);
             let p = plan(&s.0, &request("github", "o/r", Some(marker))).unwrap();
             let refused = run(&p, Some(&Token::from(marker)), &AtomicBool::new(false), &git).unwrap_err();
@@ -670,7 +738,7 @@ mod tests {
         let dest = base.join("dest");
         clone_into(&git, base.to_str().unwrap(), &dest, "github", None, &cancel, CLONE_CAP, &process_env()).unwrap();
         assert_eq!(std::fs::read_to_string(dest.join("README.md")).unwrap(), "hello");
-        // A token must produce a VALID GIT_CONFIG_KEY_0 even when the local remote needs no auth.
+        // A token must produce a valid credential file even when the local remote needs no auth.
         let dest2 = base.join("dest2");
         clone_into(&git, base.to_str().unwrap(), &dest2, "github", Some("tok"), &cancel, CLONE_CAP, &process_env()).unwrap();
         assert_eq!(std::fs::read_to_string(dest2.join("README.md")).unwrap(), "hello");
@@ -678,20 +746,20 @@ mod tests {
     }
 
     #[test]
-    fn the_clone_invocation_ends_stalls_keeps_the_token_out_of_argv_and_is_os_aware() {
+    fn the_clone_invocation_ends_stalls_names_only_the_credential_path_and_is_os_aware() {
         let dest = Path::new("/p/code/r");
-        let (args, env) = clone_invocation("https://github.com/o/r.git", dest, "github", Some("sekret"), false);
+        let file = Path::new("/tmp/llmide-clone-cred-x/credential.gitconfig");
+        let (args, env) = clone_invocation("https://github.com/o/r.git", dest, Some(file), false);
         assert_eq!(&args[..4], ["-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=60"]);
-        assert_eq!(&args[4..], ["clone", "--", "https://github.com/o/r.git", "/p/code/r"]);
-        assert!(!args.iter().any(|a| a.contains("sekret")));
+        assert_eq!(&args[4..], ["-c", "include.path=/tmp/llmide-clone-cred-x/credential.gitconfig", "clone", "--", "https://github.com/o/r.git", "/p/code/r"]);
         let get = |k: &str| env.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
         assert_eq!(get("GIT_TERMINAL_PROMPT"), Some("0"));
         assert_eq!(get("GIT_ASKPASS"), Some("/usr/bin/true"));
-        assert_eq!(get("GIT_CONFIG_COUNT"), Some("1"));
-        let (_, win_env) = clone_invocation("u", dest, "github", None, true);
-        assert!(win_env.iter().all(|(n, _)| n != "GIT_ASKPASS"), "no /usr/bin/true on Windows");
-        assert!(win_env.iter().any(|(n, v)| n == "GIT_TERMINAL_PROMPT" && v == "0"));
-        assert!(win_env.iter().all(|(n, _)| n != "GIT_CONFIG_COUNT"), "no token, no config pair");
+        assert!(env.iter().all(|(n, _)| !n.starts_with("GIT_CONFIG")), "no config pair in the environment, which old Git ignores: {env:?}");
+        let (anon_args, anon_env) = clone_invocation("u", dest, None, true);
+        assert!(anon_args.iter().all(|a| !a.starts_with("include.path")), "no token, no include");
+        assert!(anon_env.iter().all(|(n, _)| n != "GIT_ASKPASS"), "no /usr/bin/true on Windows");
+        assert!(anon_env.iter().any(|(n, v)| n == "GIT_TERMINAL_PROMPT" && v == "0"));
     }
 
     /// A cancel that lands while the first attempt runs wins over the auth error git then reports. The fake git
@@ -726,15 +794,16 @@ mod tests {
 
     /// The anonymous retry must be anonymous even when the caller's environment holds a config pair. The parent
     /// environment here carries `GIT_CONFIG_COUNT`, `KEY_0` and `VALUE_0` (an extraHeader that would be rejected). The
-    /// fake git fails whenever a key is set, so the retry only succeeds if the inherited pair was removed. The pair is
-    /// set on the child command only, never with a process-wide `set_var`.
+    /// fake git fails whenever a key is set, so the retry only succeeds if the inherited pair was removed. The first
+    /// attempt fails because it carries `include.path`. The pair is set on the child command only, never with a
+    /// process-wide `set_var`.
     #[cfg(unix)]
     #[test]
     fn the_anonymous_retry_ignores_an_inherited_config_pair() {
         let s = Scratch::new("inherited-pair");
         let git = fake_git(
             &s.0,
-            "if [ -n \"$GIT_CONFIG_KEY_0\" ]; then echo 'fatal: Authentication failed for x' >&2; exit 128; fi; last=\"\"; for a in \"$@\"; do last=\"$a\"; done; mkdir -p \"$last\"",
+            "for a in \"$@\"; do case \"$a\" in include.path=*) echo 'fatal: Authentication failed for x' >&2; exit 128;; esac; done; if [ -n \"$GIT_CONFIG_KEY_0\" ]; then echo 'fatal: Authentication failed for x' >&2; exit 128; fi; last=\"\"; for a in \"$@\"; do last=\"$a\"; done; mkdir -p \"$last\"",
         );
         let p = plan(&s.0, &request("github", "o/r", Some("ghp_X"))).unwrap();
         let mut parent = process_env();
@@ -817,6 +886,103 @@ mod tests {
         assert!(is_auth_failure("fatal: Authentication failed for 'https://github.com/x/y.git/'"));
         assert!(!is_auth_failure("repository not found"));
         assert!(!is_auth_failure("could not resolve host: github.com"));
+    }
+
+    /// The check that would have caught the Git 2.25 failure. The stand-in git ignores `GIT_CONFIG_*` as an old Git
+    /// does, so the header reaches it only through `-c include.path=<file>`. It refuses the clone without a header, as a
+    /// private GitLab repository does. The clone must succeed on its first attempt, and the token must not be in argv.
+    #[cfg(unix)]
+    #[test]
+    fn an_old_git_receives_the_credential_through_include_path() {
+        let s = Scratch::new("old-git");
+        let calls = s.0.join("calls.txt");
+        let body = format!(
+            "{} if [ \"$(tail -n 1 '{}')\" = none ]; then echo \"fatal: could not read Username for 'https://gitlab.com'\" >&2; exit 128; fi; \
+             last=\"\"; for a in \"$@\"; do last=\"$a\"; done; mkdir -p \"$last\"",
+            read_header_git(&calls),
+            calls.display()
+        );
+        let git = fake_git(&s.0, &body);
+        let token = "glpat_OLDGIT_42";
+        let p = plan(&s.0, &request("gitlab", "g/p", Some(token))).unwrap();
+        run(&p, Some(&Token::from(token)), &AtomicBool::new(false), &git).expect("the old git authenticates on the first attempt");
+        let recorded = std::fs::read_to_string(&calls).unwrap();
+        assert_eq!(recorded.lines().collect::<Vec<_>>(), [auth_config("gitlab", Some(token)).1.as_str()], "one attempt, carrying the header: {recorded:?}");
+        let argv = std::fs::read_to_string(s.0.join("argv.txt")).unwrap();
+        assert!(argv.lines().any(|a| a.starts_with("include.path=")), "the credential file is named in argv: {argv}");
+        assert!(!argv.contains(token), "the token is never in argv: {argv}");
+        assert!(!argv.contains(&base64(format!("oauth2:{token}").as_bytes())), "nor its encoding: {argv}");
+    }
+
+    /// The credential file is private while git runs (folder 0700, file 0600, the exact header text) and is removed
+    /// after a success, a failure and a cancel.
+    #[cfg(unix)]
+    #[test]
+    fn the_credential_file_is_private_and_removed_on_every_exit() {
+        let s = Scratch::new("credfile");
+        let token = "glpat_FILE_7";
+        let expected = format!("[http \"https://gitlab.com\"]\n\textraHeader = {}\n", auth_config("gitlab", Some(token)).1);
+        let p = plan(&s.0, &request("gitlab", "g/p", Some(token))).unwrap();
+        let record = s.0.join("record.txt");
+        let token_value = Token::from(token);
+        // Checks what the stand-in recorded, and returns the credential file's path.
+        let check_record = || -> PathBuf {
+            let text = std::fs::read_to_string(&record).expect("the stand-in git ran");
+            let mut lines = text.lines();
+            assert_eq!(lines.next(), Some("drwx------"), "the credential folder is 0700: {text}");
+            assert_eq!(lines.next(), Some("-rw-------"), "the credential file is 0600: {text}");
+            let rest: Vec<&str> = lines.collect();
+            let (path_line, body) = rest.split_last().expect("a path line");
+            assert_eq!(format!("{}\n", body.join("\n")), expected, "the file holds the header and nothing else");
+            PathBuf::from(path_line.strip_prefix("PATH=").expect("a PATH= line"))
+        };
+        let complete = |p: &Path| std::fs::read_to_string(p).map_or(false, |t| t.contains("PATH="));
+        let ok_tail = "last=\"\"; for a in \"$@\"; do last=\"$a\"; done; mkdir -p \"$last\"";
+
+        // Success.
+        let git = recording_git(&s.0, &record, ok_tail);
+        run(&p, Some(&token_value), &AtomicBool::new(false), &git).unwrap();
+        let cfg = check_record();
+        assert!(!cfg.exists() && !cfg.parent().unwrap().exists(), "the credential folder is removed after a success");
+        std::fs::remove_dir_all(&p.dest).unwrap();
+
+        // Failure that is not an auth error, so there is no retry.
+        let git = recording_git(&s.0, &record, "echo 'boom' >&2; exit 1");
+        let _ = std::fs::remove_file(&record);
+        assert!(run(&p, Some(&token_value), &AtomicBool::new(false), &git).is_err());
+        let cfg = check_record();
+        assert!(!cfg.exists() && !cfg.parent().unwrap().exists(), "the credential folder is removed after a failure");
+
+        // Cancel while git is running: the record is complete before the cancel lands.
+        let git = recording_git(&s.0, &record, "last=\"\"; for a in \"$@\"; do last=\"$a\"; done; mkdir -p \"$last\"; sleep 30");
+        let _ = std::fs::remove_file(&record);
+        let cancel = AtomicBool::new(false);
+        let result = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let deadline = Instant::now() + Duration::from_secs(10);
+                while !complete(&record) && Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                cancel.store(true, Ordering::SeqCst);
+            });
+            run(&p, Some(&token_value), &cancel, &git)
+        });
+        assert_eq!(result.unwrap_err(), CANCELLED);
+        let cfg = check_record();
+        assert!(!cfg.exists() && !cfg.parent().unwrap().exists(), "the credential folder is removed after a cancel");
+    }
+
+    /// Git refuses a relative `include.path`, so the credential folder must be absolute whatever `$TMPDIR` holds.
+    #[test]
+    fn the_credential_base_is_always_absolute() {
+        let missing = Path::new("llmide-no-such-relative-tmp-dir");
+        assert!(credential_base(missing.to_path_buf()).is_absolute(), "a missing relative base falls back");
+        let existing = credential_base(PathBuf::from("."));
+        assert!(existing.is_absolute(), "an existing relative base is canonicalised: {existing:?}");
+        let absolute = std::env::temp_dir();
+        if absolute.is_absolute() {
+            assert!(credential_base(absolute).is_absolute());
+        }
     }
 
     #[test]
