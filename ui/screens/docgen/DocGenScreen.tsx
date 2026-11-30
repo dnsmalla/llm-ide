@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { formatBytes, plural } from "../../kit/src/format.ts";
 import { StatusBanner } from "@llmide/ui-kit";
+import { chooseServerFolder } from "../remote-folder/chooser.ts";
 import { NoProjectCard } from "../shell/NoProjectCard";
 import { unsavedWork } from "../shell/unsaved-work.ts";
 import { chatApprovalStore } from "../shell/chat-approvals";
@@ -168,7 +169,7 @@ export function DocGenScreen(p: DocGenScreenProps): ReactNode {
               <div className="dg-bar">
                 <button type="button" className="dg-btn" disabled={p.externalDestination != null || (s.destination === GENERATED_DIR && folderDraft === null)} onClick={() => commitFolder(GENERATED_DIR)}>Use default folder</button>
                 {p.onPickExternal ? <button type="button" className="dg-btn" onClick={p.onPickExternal}>Choose outside folder…</button> : null}
-                {p.onSetServerFolder ? <ServerFolderChooser onChoose={p.onSetServerFolder} /> : null}
+                {p.onSetServerFolder ? <ServerFolderPick onChoose={p.onSetServerFolder} /> : null}
                 {p.externalDestination && p.onClearExternal ? <button type="button" className="dg-btn" onClick={p.onClearExternal}>Use project folder</button> : null}
               </div>
               {p.externalDestination ? <p className="dg-muted" role="status">Saving to external folder <strong>{p.externalDestination}</strong>.</p> : null}
@@ -281,35 +282,36 @@ export function DocGenScreen(p: DocGenScreenProps): ReactNode {
 }
 
 
-/** SSH mode: a folder on the server, typed as its full path. The host checks the path, so the screen only collects the text. */
-function ServerFolderChooser(p: { onChoose: (path: string) => Promise<void> }): ReactNode {
-  const [open, setOpen] = useState(false);
-  const [path, setPath] = useState("");
+/**
+ * Asks for a folder on the server in the server folder picker, then stores it through `onChoose` (the host checks it).
+ * Resolves when the user cancels or the setter has stored the folder; a rejected setter rejects here.
+ */
+export async function pickServerOutputFolder(onChoose: (path: string) => Promise<void>): Promise<void> {
+  const path = await chooseServerFolder({ title: "Choose the output folder on this server" });
+  if (path !== null) await onChoose(path);
+}
+
+/** SSH mode: the output folder is on the server, so it is picked there rather than typed as a path. */
+export function ServerFolderPick(p: { onChoose: (path: string) => Promise<void> }): ReactNode {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const submit = async () => {
-    const next = path.trim();
-    if (next === "" || busy) return;
+  const choose = async () => {
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
-      await p.onChoose(next);
-      setOpen(false);
-      setPath("");
+      await pickServerOutputFolder(p.onChoose);
     } catch (e) {
       setError(e instanceof Error && e.message ? e.message : "That server folder could not be used.");
     } finally {
       setBusy(false);
     }
   };
-  if (!open) return <button type="button" className="dg-btn" onClick={() => setOpen(true)}>Choose server folder…</button>;
   return (
-    <div className="dg-server-folder" role="group" aria-label="Server folder">
-      <label className="dg-field"><span>Full path on the server</span><input value={path} placeholder="/home/me/reports" disabled={busy} onChange={(e) => setPath(e.target.value)} /></label>
-      <button type="button" className="dg-btn" disabled={busy || path.trim() === ""} onClick={() => void submit()}>Use this folder</button>
-      <button type="button" className="dg-btn" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
+    <>
+      <button type="button" className="dg-btn" disabled={busy} onClick={() => void choose()}>Choose server folder…</button>
       {error ? <p className="dg-muted" role="alert">{error}</p> : null}
-    </div>
+    </>
   );
 }
 
