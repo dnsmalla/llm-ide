@@ -14,7 +14,7 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -237,26 +237,26 @@ impl Drop for Scratch {
 }
 
 /// Which scan a mode runs and the file it leaves behind, as one function so the mode table is in one place.
-fn run_mode(tools: &GraphTools, mode: &str, scan_code: &Path, scan_docs: &Path, paths: &Paths, out_given: bool, timeout: Duration, cancel: &AtomicBool) -> Result<PathBuf, String> {
+fn run_mode(tools: &GraphTools, mode: &str, scan_code: &Path, scan_docs: &Path, paths: &Paths, out_given: bool, deadline: Instant, cancel: &AtomicBool) -> Result<PathBuf, String> {
     let code_args_for = || code_args(&scan_code.to_string_lossy(), &paths.code.to_string_lossy(), out_given);
     match mode {
         "code" => {
-            run_cli(tools, &code_args_for(), timeout, cancel)?;
+            run_cli(tools, &code_args_for(), left(deadline), cancel)?;
             Ok(paths.code.clone())
         }
         "memory" => {
             if !scan_docs.is_dir() {
                 return Err("this project has no folder to scan for documents".into());
             }
-            run_memory(tools, scan_docs, paths, timeout, cancel)?;
+            run_memory(tools, scan_docs, paths, deadline, cancel)?;
             Ok(paths.doc.clone())
         }
         "all" => {
-            run_cli(tools, &code_args_for(), timeout, cancel)?;
+            run_cli(tools, &code_args_for(), left(deadline), cancel)?;
             if !scan_docs.is_dir() {
                 return Err("this project has no folder to scan for documents".into());
             }
-            run_memory(tools, scan_docs, paths, timeout, cancel)?;
+            run_memory(tools, scan_docs, paths, deadline, cancel)?;
             let raw = std::fs::read_to_string(&paths.doc).map_err(|e| format!("cannot read the memory graph: {e}"))?;
             let (doc, chunks) = split_memory(&raw)?;
             std::fs::write(&paths.clean_doc, doc).map_err(|e| e.to_string())?;
@@ -271,7 +271,7 @@ fn run_mode(tools: &GraphTools, mode: &str, scan_code: &Path, scan_docs: &Path, 
                     "--out".into(),
                     paths.final_out.to_string_lossy().into_owned(),
                 ],
-                timeout,
+                left(deadline),
                 cancel,
             )?;
             Ok(paths.final_out.clone())
@@ -280,9 +280,14 @@ fn run_mode(tools: &GraphTools, mode: &str, scan_code: &Path, scan_docs: &Path, 
     }
 }
 
-fn run_memory(tools: &GraphTools, scan_docs: &Path, paths: &Paths, timeout: Duration, cancel: &AtomicBool) -> Result<(), String> {
+fn run_memory(tools: &GraphTools, scan_docs: &Path, paths: &Paths, deadline: Instant, cancel: &AtomicBool) -> Result<(), String> {
     let args = ["memory".into(), scan_docs.to_string_lossy().into_owned(), "--out".into(), paths.doc.to_string_lossy().into_owned()];
-    run_cli(tools, &args, timeout, cancel)
+    run_cli(tools, &args, left(deadline), cancel)
+}
+
+/// The time the generation has left. A run that starts after the deadline is cut at once, not given a fresh budget.
+fn left(deadline: Instant) -> Duration {
+    deadline.saturating_duration_since(Instant::now()).max(Duration::from_millis(1))
 }
 
 /// The scratch files of one run, all under the temp dir and unique to this run.
@@ -294,8 +299,9 @@ struct Paths {
     chunks: PathBuf,
 }
 
-/// Generates the graph of `spec` for the project at `root` and installs it. `tools` runs the CLI; `timeout` bounds
-/// each CLI run; `cancel` stops it. Errors are the text the screen shows.
+/// Generates the graph of `spec` for the project at `root` and installs it. `tools` runs the CLI; `timeout` bounds the
+/// whole generation, all of its CLI runs together (mode `all` runs two scans and a merge); `cancel` stops it. Errors
+/// are the text the screen shows.
 pub fn generate(root: &Path, tools: &GraphTools, spec: &GraphSpec, timeout: Duration, cancel: &AtomicBool) -> Result<GraphGenerated, String> {
     let mode = if spec.mode.is_empty() { "code" } else { spec.mode.as_str() };
     if checked_root(root).is_err() {
@@ -329,7 +335,8 @@ pub fn generate(root: &Path, tools: &GraphTools, spec: &GraphSpec, timeout: Dura
     let temp = |suffix: &str| std::env::temp_dir().join(format!("llmide-graph-{}-{stamp}-{suffix}.json", std::process::id()));
     let paths = Paths { code: temp("code"), doc: temp("doc"), final_out: temp("final"), clean_doc: temp("doc-clean"), chunks: temp("chunks") };
     let _scratch = Scratch(vec![paths.code.clone(), paths.doc.clone(), paths.final_out.clone(), paths.clean_doc.clone(), paths.chunks.clone()]);
-    let source = run_mode(tools, mode, &scan_code, &scan_docs, &paths, spec.out.is_some(), timeout, cancel)?;
+    let deadline = Instant::now() + timeout;
+    let source = run_mode(tools, mode, &scan_code, &scan_docs, &paths, spec.out.is_some(), deadline, cancel)?;
     let text = std::fs::read_to_string(&source).map_err(|e| format!("cannot read the generated graph: {e}"))?;
     let value: Value = serde_json::from_str(&text).map_err(|e| format!("the generator produced invalid JSON: {e}"))?;
     let nodes = value.get("nodes").and_then(|v| v.as_array()).map(|v| v.len()).unwrap_or(0);
@@ -505,6 +512,42 @@ mod tests {
         let tools = fake_tools(&dir, "exit 3\n");
         let cancel = AtomicBool::new(false);
         assert_eq!(run_cli(&tools, &[], Duration::from_secs(30), &cancel).unwrap_err(), "the GraphKit generator failed");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A Loop run's graph (an `out` folder) is scanned without call edges; the Graph screen's own graph keeps them.
+    #[cfg(unix)]
+    #[test]
+    fn a_loop_run_graph_is_scanned_without_call_edges() {
+        let dir = scratch("no-calls");
+        std::fs::create_dir_all(dir.join("system/loop-runs/r1")).unwrap();
+        let args_file = dir.join("args.txt");
+        let body = format!("printf '%s\\n' \"$@\" > '{}'\n{}", args_file.display(), WRITES_ONE_NODE);
+        let tools = fake_tools(&dir, &body);
+        let cancel = AtomicBool::new(false);
+        let loop_spec = GraphSpec { mode: "code".into(), out: Some("system/loop-runs/r1/graph".into()), ..GraphSpec::default() };
+        generate(&dir, &tools, &loop_spec, Duration::from_secs(30), &cancel).unwrap();
+        assert!(std::fs::read_to_string(&args_file).unwrap().lines().any(|a| a == "--no-calls"));
+        let screen_spec = GraphSpec { mode: "code".into(), ..GraphSpec::default() };
+        generate(&dir, &tools, &screen_spec, Duration::from_secs(30), &cancel).unwrap();
+        assert!(!std::fs::read_to_string(&args_file).unwrap().lines().any(|a| a == "--no-calls"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The timeout is one budget for the whole job: mode `all` (a scan, a memory scan and a merge) cannot take three
+    /// budgets, so its second scan is cut when the first two used up the time.
+    #[cfg(unix)]
+    #[test]
+    fn the_timeout_bounds_the_whole_all_generation() {
+        let dir = scratch("deadline");
+        std::fs::create_dir_all(dir.join("llm-doc")).unwrap();
+        let tools = fake_tools(&dir, &format!("sleep 0.6\n{WRITES_ONE_NODE}"));
+        let cancel = AtomicBool::new(false);
+        let spec = GraphSpec { mode: "all".into(), ..GraphSpec::default() };
+        let started = std::time::Instant::now();
+        let outcome = generate(&dir, &tools, &spec, Duration::from_secs(1), &cancel);
+        assert_eq!(outcome.unwrap_err(), "the GraphKit generator failed");
+        assert!(started.elapsed() < Duration::from_millis(1900), "three 0.6 s runs cannot fit a 1 s budget");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
