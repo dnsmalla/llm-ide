@@ -93,6 +93,10 @@ pub struct LoopApprovalStatus {
 pub(crate) struct GrantData {
     pub project: PathBuf,
     pub work: PathBuf,
+    /// Which backend the human approved for: `None` is this computer, `Some` an SSH server and host key. Part of
+    /// the equality, so a grant from one machine never matches on another. NOTE: the command hash alone would let
+    /// a grant approved for one server run the same command text on a different one.
+    pub backend: Option<String>,
     /// loop id -> stage id -> SHA-256 of the exact command.
     pub stages: HashMap<String, HashMap<String, String>>,
     /// project-relative fault path -> SHA-256 of its exact `verify:` command.
@@ -112,6 +116,9 @@ pub struct ApprovalStore {
     loaded: AtomicBool,
 }
 
+/// Refusal when a grant was approved for another backend (this computer or another server and host key).
+pub(crate) const BACKEND_MISMATCH: &str = "This approval belongs to another server or to this computer; nothing ran.";
+
 /// File name of the persisted grants inside the desktop data dir.
 pub const APPROVALS_FILE: &str = "loop-approvals.json";
 const FILE_VERSION: u32 = 1;
@@ -122,6 +129,10 @@ const FILE_MAX_BYTES: usize = 4 * 1024 * 1024;
 struct StoredGrant {
     project: String,
     work: String,
+    /// Absent in version-1 files written before backends existed; those grants are local. Omitted when local so a
+    /// local-only file keeps its old bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    backend: Option<String>,
     stages: HashMap<String, HashMap<String, String>>,
     faults: HashMap<String, String>,
     expires_ms: u64,
@@ -205,7 +216,13 @@ impl ApprovalStore {
                 continue;
             }
             let Ok(token) = mint_token() else { continue };
-            let data = GrantData { project: PathBuf::from(g.project), work: PathBuf::from(g.work), stages: g.stages, faults: g.faults };
+            let data = GrantData {
+                project: PathBuf::from(g.project),
+                work: PathBuf::from(g.work),
+                backend: g.backend,
+                stages: g.stages,
+                faults: g.faults,
+            };
             grants.insert(token, Grant { data, expires_ms: g.expires_ms });
         }
     }
@@ -235,6 +252,7 @@ impl ApprovalStore {
                     Some(StoredGrant {
                         project: g.data.project.to_str()?.to_string(),
                         work: g.data.work.to_str()?.to_string(),
+                        backend: g.data.backend.clone(),
                         stages: g.data.stages.clone(),
                         faults: g.data.faults.clone(),
                         expires_ms: g.expires_ms,
@@ -254,7 +272,8 @@ impl ApprovalStore {
     }
 
     fn supersedes(new: &GrantData, old: &GrantData) -> bool {
-        if new.project != old.project || new.work != old.work {
+        // A SSH approval must not revoke a local one for the same folder (or another server's), so backend is part of it.
+        if new.project != old.project || new.work != old.work || new.backend != old.backend {
             return false;
         }
         // Only a CHANGED command supersedes: a grant that agrees with the new one on every shared key stays valid.
@@ -296,6 +315,7 @@ impl ApprovalStore {
         loop_id: &str,
         stage_id: &str,
         command: &str,
+        backend: Option<&str>,
         now: u64,
     ) -> Result<(), String> {
         let mut grants = self.lock();
@@ -303,6 +323,9 @@ impl ApprovalStore {
         let g = grants.get(token).ok_or_else(|| "this shell stage has no valid native host approval; run the Loop again to approve it".to_string())?;
         if g.data.project != project || g.data.work != work {
             return Err("that approval is for another project or working folder".into());
+        }
+        if g.data.backend.as_deref() != backend {
+            return Err(BACKEND_MISMATCH.into());
         }
         let stages = g.data.stages.get(loop_id).ok_or_else(|| "that approval does not cover this loop".to_string())?;
         let approved = stages.get(stage_id).ok_or_else(|| "that approval does not cover this stage".to_string())?;
@@ -320,6 +343,7 @@ impl ApprovalStore {
         work: &Path,
         rel: &str,
         command: &str,
+        backend: Option<&str>,
         now: u64,
     ) -> Result<(), String> {
         let mut grants = self.lock();
@@ -327,6 +351,9 @@ impl ApprovalStore {
         let g = grants.get(token).ok_or_else(|| "this fault verify command has no valid native host approval; approve the Loop again".to_string())?;
         if g.data.project != project || g.data.work != work {
             return Err("that approval is for another project or working folder".into());
+        }
+        if g.data.backend.as_deref() != backend {
+            return Err(BACKEND_MISMATCH.into());
         }
         let approved = g.data.faults.get(rel).ok_or_else(|| "that approval does not cover this fault verify command".to_string())?;
         if approved != &command_hash(command) {
@@ -382,16 +409,16 @@ impl ApprovalRequest {
     }
 }
 
-fn data_for(project: PathBuf, work: PathBuf, stages: &[StageSpec], faults: &[FaultSpec]) -> GrantData {
+fn data_for(project: PathBuf, work: PathBuf, backend: Option<&str>, stages: &[StageSpec], faults: &[FaultSpec]) -> GrantData {
     let mut by_loop: HashMap<String, HashMap<String, String>> = HashMap::new();
     for s in stages {
         by_loop.entry(s.loop_id.clone()).or_default().insert(s.stage_id.clone(), command_hash(&s.command));
     }
     let faults = faults.iter().map(|f| (f.rel.clone(), command_hash(&f.command))).collect();
-    GrantData { project, work, stages: by_loop, faults }
+    GrantData { project, work, backend: backend.map(str::to_string), stages: by_loop, faults }
 }
 
-fn loop_request(root: &Path, loop_id: &str) -> Result<ApprovalRequest, String> {
+fn loop_request(root: &Path, loop_id: &str, backend: Option<&str>) -> Result<ApprovalRequest, String> {
     let (project, work) = canonical_roots(root)?;
     let loop_name = loop_name(root, loop_id)?;
     let mut stages = loop_shell_stages(root, loop_id)?;
@@ -410,11 +437,11 @@ fn loop_request(root: &Path, loop_id: &str) -> Result<ApprovalRequest, String> {
         });
     }
     let faults = if loop_has_enabled_kind(root, loop_id, "regressionSweep")? { fault_commands(root)? } else { Vec::new() };
-    let data = data_for(project, work, &stages, &faults);
+    let data = data_for(project, work, backend, &stages, &faults);
     Ok(ApprovalRequest { data, loop_name, stages, faults })
 }
 
-fn stage_request(root: &Path, stage_id: &str, loop_id: Option<&str>) -> Result<ApprovalRequest, String> {
+fn stage_request(root: &Path, stage_id: &str, loop_id: Option<&str>, backend: Option<&str>) -> Result<ApprovalRequest, String> {
     let spec = resolve_stage(root, stage_id, loop_id)?;
     let (project, work) = canonical_roots(root)?;
     let loop_name = loop_name(root, &spec.loop_id)?;
@@ -426,7 +453,7 @@ fn stage_request(root: &Path, stage_id: &str, loop_id: Option<&str>) -> Result<A
         "regressionSweep" => (Vec::new(), fault_commands(root)?),
         _ => return Err("this stage does not run a shell command, so it needs no approval".into()),
     };
-    let data = data_for(project, work, &stages, &faults);
+    let data = data_for(project, work, backend, &stages, &faults);
     Ok(ApprovalRequest { data, loop_name, stages, faults })
 }
 
@@ -520,10 +547,11 @@ pub(crate) fn approve_loop_with(
     store: &ApprovalStore,
     root: &Path,
     loop_id: &str,
+    backend: Option<&str>,
     now: u64,
     ask: impl FnOnce(&str, &str) -> bool,
 ) -> Result<Option<LoopApproval>, String> {
-    let req = loop_request(root, loop_id)?;
+    let req = loop_request(root, loop_id, backend)?;
     if req.is_empty() {
         return Ok(Some(empty_approval()));
     }
@@ -537,7 +565,7 @@ pub(crate) fn approve_loop_with(
     }
     // The grant starts when the dialog closes, not when it opened: time spent reading it must not eat into the TTL.
     let now = now.saturating_add(opened.elapsed().as_millis() as u64);
-    let after = loop_request(root, loop_id)?;
+    let after = loop_request(root, loop_id, backend)?;
     if after.data != req.data {
         return Err("system/loop.json or the fault reports changed while the approval was open; nothing was approved".into());
     }
@@ -551,10 +579,11 @@ pub(crate) fn approve_stage_with(
     root: &Path,
     stage_id: &str,
     loop_id: Option<&str>,
+    backend: Option<&str>,
     now: u64,
     ask: impl FnOnce(&str, &str) -> bool,
 ) -> Result<Option<LoopApproval>, String> {
-    let req = stage_request(root, stage_id, loop_id)?;
+    let req = stage_request(root, stage_id, loop_id, backend)?;
     if req.is_empty() {
         return Ok(Some(empty_approval()));
     }
@@ -568,7 +597,7 @@ pub(crate) fn approve_stage_with(
     }
     // The grant starts when the dialog closes, not when it opened: time spent reading it must not eat into the TTL.
     let now = now.saturating_add(opened.elapsed().as_millis() as u64);
-    let after = stage_request(root, stage_id, loop_id)?;
+    let after = stage_request(root, stage_id, loop_id, backend)?;
     if after.data != req.data {
         return Err("system/loop.json or the fault reports changed while the approval was open; nothing was approved".into());
     }
@@ -576,8 +605,8 @@ pub(crate) fn approve_stage_with(
     Ok(Some(approval_from(token, expires, &after)))
 }
 
-pub(crate) fn status_with(store: &ApprovalStore, root: &Path, loop_id: &str, now: u64) -> Result<LoopApprovalStatus, String> {
-    let req = loop_request(root, loop_id)?;
+pub(crate) fn status_with(store: &ApprovalStore, root: &Path, loop_id: &str, backend: Option<&str>, now: u64) -> Result<LoopApprovalStatus, String> {
+    let req = loop_request(root, loop_id, backend)?;
     let pending = req.stages.len() + req.faults.len();
     if pending == 0 {
         return Ok(LoopApprovalStatus { approved: true, pending: 0, expires_at_ms: None, token: None });
@@ -615,7 +644,7 @@ pub async fn loop_approve_loop(loop_id: String) -> Result<Option<LoopApproval>, 
     tauri::async_runtime::spawn_blocking(move || {
         in_dialog(|| {
             let now = now_ms();
-            approve_loop_with(store(), &root, &loop_id, now, |title, text| {
+            approve_loop_with(store(), &root, &loop_id, None, now, |title, text| {
                 crate::confirm::ask(title, text, APPROVE_ACCEPT, true)
             })
         })
@@ -632,7 +661,7 @@ pub async fn loop_approve_stage(stage_id: String, loop_id: Option<String>) -> Re
     tauri::async_runtime::spawn_blocking(move || {
         in_dialog(|| {
             let now = now_ms();
-            approve_stage_with(store(), &root, &stage_id, loop_id.as_deref(), now, |title, text| {
+            approve_stage_with(store(), &root, &stage_id, loop_id.as_deref(), None, now, |title, text| {
                 crate::confirm::ask(title, text, APPROVE_ACCEPT, true)
             })
         })
@@ -646,7 +675,7 @@ pub async fn loop_approve_stage(stage_id: String, loop_id: Option<String>) -> Re
 pub fn loop_approval_status(loop_id: String) -> Result<LoopApprovalStatus, String> {
     crate::workspace_backend::refuse_in_ssh_mode().map_err(|e| e.message)?;
     let root = approval_root()?;
-    status_with(store(), &root, &loop_id, now_ms())
+    status_with(store(), &root, &loop_id, None, now_ms())
 }
 
 /// Drops every Loop approval this app has minted. Safe to expose: it only removes permissions.
@@ -686,6 +715,7 @@ mod tests {
         GrantData {
             project: project.to_path_buf(),
             work: work.to_path_buf(),
+            backend: None,
             stages: HashMap::from([("l1".to_string(), HashMap::from([(stage.to_string(), command_hash(command))]))]),
             faults: HashMap::new(),
         }
@@ -695,7 +725,7 @@ mod tests {
     fn the_grant_is_stamped_when_the_dialog_closes_not_when_it_opened() {
         let root = project("stamp", "printf approved", "");
         let store = ApprovalStore::new();
-        let out = approve_loop_with(&store, &root, "l1", 1_000, |_, _| {
+        let out = approve_loop_with(&store, &root, "l1", None, 1_000, |_, _| {
             std::thread::sleep(std::time::Duration::from_millis(80));
             true
         })
@@ -711,13 +741,13 @@ mod tests {
         let d = data(&root, &root, "s1", "printf ok");
         let (token, expires) = store.insert_at(d, 1_000).unwrap();
         assert_eq!(expires, 1_000 + GRANT_TTL_MS);
-        assert!(store.authorize_stage_at(&token, &root, &root, "l1", "s1", "printf ok", 2_000).is_ok());
-        assert!(store.authorize_stage_at(&token, &root, &root, "l1", "s1", "printf changed", 2_000).is_err(), "changed command");
-        assert!(store.authorize_stage_at(&token, &root, &root, "l2", "s1", "printf ok", 2_000).is_err(), "another loop");
-        assert!(store.authorize_stage_at(&token, &root, &root, "l1", "s2", "printf ok", 2_000).is_err(), "another stage");
-        assert!(store.authorize_stage_at(&token, &root, Path::new("/elsewhere"), "l1", "s1", "printf ok", 2_000).is_err(), "another folder");
-        assert!(store.authorize_stage_at("", &root, &root, "l1", "s1", "printf ok", 2_000).is_err(), "no token");
-        assert!(store.authorize_stage_at(&token, &root, &root, "l1", "s1", "printf ok", 1_000 + GRANT_TTL_MS).is_err(), "expired");
+        assert!(store.authorize_stage_at(&token, &root, &root, "l1", "s1", "printf ok", None, 2_000).is_ok());
+        assert!(store.authorize_stage_at(&token, &root, &root, "l1", "s1", "printf changed", None, 2_000).is_err(), "changed command");
+        assert!(store.authorize_stage_at(&token, &root, &root, "l2", "s1", "printf ok", None, 2_000).is_err(), "another loop");
+        assert!(store.authorize_stage_at(&token, &root, &root, "l1", "s2", "printf ok", None, 2_000).is_err(), "another stage");
+        assert!(store.authorize_stage_at(&token, &root, Path::new("/elsewhere"), "l1", "s1", "printf ok", None, 2_000).is_err(), "another folder");
+        assert!(store.authorize_stage_at("", &root, &root, "l1", "s1", "printf ok", None, 2_000).is_err(), "no token");
+        assert!(store.authorize_stage_at(&token, &root, &root, "l1", "s1", "printf ok", None, 1_000 + GRANT_TTL_MS).is_err(), "expired");
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -728,13 +758,14 @@ mod tests {
         let d = GrantData {
             project: root.clone(),
             work: root.clone(),
+            backend: None,
             stages: HashMap::new(),
             faults: HashMap::from([("system/faults/f.md".to_string(), command_hash("printf ok"))]),
         };
         let (token, _) = store.insert_at(d, 1_000).unwrap();
-        assert!(store.authorize_fault_at(&token, &root, &root, "system/faults/f.md", "printf ok", 2_000).is_ok());
-        assert!(store.authorize_fault_at(&token, &root, &root, "system/faults/f.md", "printf changed", 2_000).is_err());
-        assert!(store.authorize_fault_at(&token, &root, &root, "system/faults/other.md", "printf ok", 2_000).is_err());
+        assert!(store.authorize_fault_at(&token, &root, &root, "system/faults/f.md", "printf ok", None, 2_000).is_ok());
+        assert!(store.authorize_fault_at(&token, &root, &root, "system/faults/f.md", "printf changed", None, 2_000).is_err());
+        assert!(store.authorize_fault_at(&token, &root, &root, "system/faults/other.md", "printf ok", None, 2_000).is_err());
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -756,7 +787,7 @@ mod tests {
         let root = project("dialog", "printf approved", "");
         let store = ApprovalStore::new();
         let mut shown = String::new();
-        let out = approve_loop_with(&store, &root, "l1", 1_000, |title, text| {
+        let out = approve_loop_with(&store, &root, "l1", None, 1_000, |title, text| {
             assert!(title.contains("Approve"), "{title}");
             shown = text.to_string();
             false
@@ -775,7 +806,7 @@ mod tests {
     fn an_accepted_dialog_mints_a_scoped_token_and_a_changed_file_is_refused() {
         let root = project("accept", "printf approved", "");
         let store = ApprovalStore::new();
-        let out = approve_loop_with(&store, &root, "l1", 1_000, |_, _| true).unwrap().expect("accepted");
+        let out = approve_loop_with(&store, &root, "l1", None, 1_000, |_, _| true).unwrap().expect("accepted");
         assert_eq!(out.stage_ids, vec!["s1".to_string()]);
         assert_eq!(out.fault_count, 0);
         assert!(!out.token.is_empty());
@@ -787,7 +818,7 @@ mod tests {
         )
         .unwrap();
         let (project, work) = canonical_roots(&root).unwrap();
-        let err = store.authorize_stage_at(&out.token, &project, &work, "l1", "s1", "printf changed", 2_000).unwrap_err();
+        let err = store.authorize_stage_at(&out.token, &project, &work, "l1", "s1", "printf changed", None, 2_000).unwrap_err();
         assert!(err.contains("changed since it was approved"), "{err}");
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -797,11 +828,11 @@ mod tests {
         let root = project("faults", "printf ok", r#",{"id":"r1","name":"Regression","kind":"regressionSweep","enabled":true}"#);
         std::fs::write(root.join("system/faults/f.md"), "---\nverify: \"printf fault-ok\"\nstatus: fixed\n---\n").unwrap();
         let store = ApprovalStore::new();
-        let out = approve_loop_with(&store, &root, "l1", 1_000, |_, _| true).unwrap().expect("accepted");
+        let out = approve_loop_with(&store, &root, "l1", None, 1_000, |_, _| true).unwrap().expect("accepted");
         assert_eq!(out.fault_count, 1);
         let (project, work) = canonical_roots(&root).unwrap();
-        assert!(store.authorize_fault_at(&out.token, &project, &work, "system/faults/f.md", "printf fault-ok", 2_000).is_ok());
-        assert!(store.authorize_fault_at(&out.token, &project, &work, "system/faults/f.md", "printf changed", 2_000).is_err());
+        assert!(store.authorize_fault_at(&out.token, &project, &work, "system/faults/f.md", "printf fault-ok", None, 2_000).is_ok());
+        assert!(store.authorize_fault_at(&out.token, &project, &work, "system/faults/f.md", "printf changed", None, 2_000).is_err());
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -811,12 +842,12 @@ mod tests {
         std::fs::create_dir_all(root.join("system/self-improvement/regressions")).unwrap();
         std::fs::write(root.join("system/self-improvement/regressions/login.md"), "---\ntitle: \"Login\"\nverify: \"printf check-ok\"\n---\n").unwrap();
         let store = ApprovalStore::new();
-        let out = approve_loop_with(&store, &root, "l1", 1_000, |_, _| true).unwrap().expect("accepted");
+        let out = approve_loop_with(&store, &root, "l1", None, 1_000, |_, _| true).unwrap().expect("accepted");
         assert_eq!(out.fault_count, 1);
         let (project, work) = canonical_roots(&root).unwrap();
         let rel = "system/self-improvement/regressions/login.md";
-        assert!(store.authorize_fault_at(&out.token, &project, &work, rel, "printf check-ok", 2_000).is_ok());
-        assert!(store.authorize_fault_at(&out.token, &project, &work, rel, "printf changed", 2_000).is_err());
+        assert!(store.authorize_fault_at(&out.token, &project, &work, rel, "printf check-ok", None, 2_000).is_ok());
+        assert!(store.authorize_fault_at(&out.token, &project, &work, rel, "printf changed", None, 2_000).is_err());
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -824,12 +855,12 @@ mod tests {
     fn status_reports_pending_and_then_the_reusable_token() {
         let root = project("status", "printf ok", "");
         let store = ApprovalStore::new();
-        let before = status_with(&store, &root, "l1", 1_000).unwrap();
+        let before = status_with(&store, &root, "l1", None, 1_000).unwrap();
         assert!(!before.approved);
         assert_eq!(before.pending, 1);
         assert!(before.token.is_none());
-        let out = approve_loop_with(&store, &root, "l1", 1_000, |_, _| true).unwrap().unwrap();
-        let after = status_with(&store, &root, "l1", 2_000).unwrap();
+        let out = approve_loop_with(&store, &root, "l1", None, 1_000, |_, _| true).unwrap().unwrap();
+        let after = status_with(&store, &root, "l1", None, 2_000).unwrap();
         assert!(after.approved);
         assert_eq!(after.pending, 0);
         assert_eq!(after.token.as_deref(), Some(out.token.as_str()));
@@ -846,11 +877,58 @@ mod tests {
         )
         .unwrap();
         let store = ApprovalStore::new();
-        let out = approve_loop_with(&store, &root, "l1", 1_000, |_, _| panic!("must not prompt")).unwrap();
+        let out = approve_loop_with(&store, &root, "l1", None, 1_000, |_, _| panic!("must not prompt")).unwrap();
         assert!(out.is_some());
-        let status = status_with(&store, &root, "l1", 1_000).unwrap();
+        let status = status_with(&store, &root, "l1", None, 1_000).unwrap();
         assert!(status.approved && status.token.is_none());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    const SSH_AA: &str = "ssh:u@h:22#aa";
+    const SSH_BB: &str = "ssh:u@h:22#bb";
+
+    #[test]
+    fn grant_for_local_not_valid_on_ssh() {
+        let root = project("local-not-ssh", "printf ok", "");
+        let store = ApprovalStore::new();
+        let out = approve_loop_with(&store, &root, "l1", None, 1_000, |_, _| true).unwrap().expect("accepted");
+        let (project, work) = canonical_roots(&root).unwrap();
+        assert!(store.authorize_stage_at(&out.token, &project, &work, "l1", "s1", "printf ok", None, 2_000).is_ok());
+        assert!(store.authorize_stage_at(&out.token, &project, &work, "l1", "s1", "printf ok", Some(SSH_AA), 2_000).is_err(), "a local grant is not an SSH grant");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn grant_invalid_after_host_key_change() {
+        let root = project("host-key", "printf ok", "");
+        let store = ApprovalStore::new();
+        let out = approve_loop_with(&store, &root, "l1", Some(SSH_AA), 1_000, |_, _| true).unwrap().expect("accepted");
+        let (project, work) = canonical_roots(&root).unwrap();
+        assert!(store.authorize_stage_at(&out.token, &project, &work, "l1", "s1", "printf ok", Some(SSH_AA), 2_000).is_ok());
+        assert!(store.authorize_stage_at(&out.token, &project, &work, "l1", "s1", "printf ok", Some(SSH_BB), 2_000).is_err(), "a new host key is another server");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn old_grant_file_without_backend_is_local() {
+        use std::os::unix::fs::PermissionsExt;
+        let file = temp_file("v1-backend");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        // The version-1 shape written before grants carried a backend: no "backend" key at all.
+        let body = format!(
+            r#"{{"version":1,"grants":[{{"project":"/proj","work":"/proj","stages":{{"l1":{{"s1":"{}"}}}},"faults":{{}},"expiresMs":{}}}]}}"#,
+            command_hash("printf ok"),
+            now_ms() + GRANT_TTL_MS / 2,
+        );
+        std::fs::write(&file, body).unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let store = ApprovalStore::with_file(file.clone());
+        let root = PathBuf::from("/proj");
+        let (token, _) = store.find_at(&data(&root, &root, "s1", "printf ok"), now_ms()).expect("the old grant still loads");
+        assert!(store.authorize_stage_at(&token, &root, &root, "l1", "s1", "printf ok", None, now_ms()).is_ok());
+        assert!(store.authorize_stage_at(&token, &root, &root, "l1", "s1", "printf ok", Some(SSH_AA), now_ms()).is_err());
+        cleanup(&file);
     }
 
     fn temp_file(name: &str) -> PathBuf {
@@ -875,8 +953,8 @@ mod tests {
         let (token, found_expires) = second.find_at(&d, now + 1_000).expect("remembered");
         assert_eq!(found_expires, expires);
         assert_ne!(token, old_token, "tokens are re-minted, not restored");
-        assert!(second.authorize_stage_at(&token, &root, &root, "l1", "s1", "printf ok", now + 1_000).is_ok());
-        assert!(second.authorize_stage_at(&old_token, &root, &root, "l1", "s1", "printf ok", now + 1_000).is_err());
+        assert!(second.authorize_stage_at(&token, &root, &root, "l1", "s1", "printf ok", None, now + 1_000).is_ok());
+        assert!(second.authorize_stage_at(&old_token, &root, &root, "l1", "s1", "printf ok", None, now + 1_000).is_err());
         let changed = data(&root, &root, "s1", "printf changed");
         assert!(second.find_at(&changed, now + 1_000).is_none(), "a changed command is a new approval");
         assert!(second.find_at(&data(&root, Path::new("/other"), "s1", "printf ok"), now + 1_000).is_none(), "another folder");
@@ -908,6 +986,7 @@ mod tests {
         let forged = StoredGrant {
             project: "/proj".into(),
             work: "/proj".into(),
+            backend: None,
             stages: HashMap::from([("l1".to_string(), HashMap::from([("s3".to_string(), command_hash("printf forged"))]))]),
             faults: HashMap::new(),
             expires_ms: u64::MAX,
@@ -982,12 +1061,12 @@ mod tests {
         let (whole_token, _) = store.insert_at(whole.clone(), 2_500).unwrap();
         let single = data(&root, &root, "s1", "printf new");
         store.insert_at(single, 2_600).unwrap();
-        assert!(store.authorize_stage_at(&whole_token, &root, &root, "l1", "s2", "printf two", 3_000).is_ok(), "whole-loop grant kept");
+        assert!(store.authorize_stage_at(&whole_token, &root, &root, "l1", "s2", "printf two", None, 3_000).is_ok(), "whole-loop grant kept");
         assert!(store.find_at(&whole, 3_000).is_some());
-        assert!(store.authorize_stage_at(&old_token, &root, &root, "l1", "s1", "printf old", 3_000).is_err());
+        assert!(store.authorize_stage_at(&old_token, &root, &root, "l1", "s1", "printf old", None, 3_000).is_err());
         assert!(store.find_at(&old, 3_000).is_none());
-        assert!(store.authorize_stage_at(&new_token, &root, &root, "l1", "s1", "printf new", 3_000).is_ok());
-        assert!(store.authorize_stage_at(&other_token, &root, &root, "l1", "s9", "printf other", 3_000).is_ok(), "unrelated stage kept");
+        assert!(store.authorize_stage_at(&new_token, &root, &root, "l1", "s1", "printf new", None, 3_000).is_ok());
+        assert!(store.authorize_stage_at(&other_token, &root, &root, "l1", "s9", "printf other", None, 3_000).is_ok(), "unrelated stage kept");
         let elsewhere = data(Path::new("/p2"), Path::new("/p2"), "s1", "printf old");
         store.insert_at(elsewhere.clone(), 3_000).unwrap();
         assert!(store.find_at(&elsewhere, 3_000).is_some() && store.find_at(&data(&root, &root, "s1", "printf new"), 3_000).is_some());

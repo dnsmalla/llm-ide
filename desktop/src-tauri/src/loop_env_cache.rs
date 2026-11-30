@@ -20,7 +20,7 @@ pub(crate) fn prepare_gated(root: &Path, worktree: &Path, run_id: &str, loop_id:
     let begin = || clear_cancel(run_id);
     let authorize = |spec: &EnvCacheSpec, project: &Path, work: &Path| -> Result<(), String> {
         let token = token.ok_or_else(|| "the environment setup needs a native host approval before it can run".to_string())?;
-        store.authorize_stage_at(token, project, work, loop_id, ENV_CACHE_STAGE_ID, &spec.setup, crate::confirm::now_ms())
+        store.authorize_stage_at(token, project, work, loop_id, ENV_CACHE_STAGE_ID, &spec.setup, None, crate::confirm::now_ms())
     };
     // The host's own runner: the exit gate, the live output and the cancel registry apply to the setup command too.
     let run = |work: &Path, command: &str, timeout: Option<u64>| run_command_keyed(work, command, timeout, run_id);

@@ -11,6 +11,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
+use serde::{Deserialize, Serialize};
+
 use llmide_workspace_core::loops::worktree as wt_core;
 #[cfg(test)]
 use llmide_workspace_core::loops::worktree::TASK_REL;
@@ -21,16 +23,26 @@ pub(crate) use llmide_workspace_core::loops::worktree_git::{
 };
 pub(crate) use llmide_workspace_core::loops::worktree_state::sync_state_in;
 
-static RUNS: Mutex<BTreeMap<String, RunInfo>> = Mutex::new(BTreeMap::new());
+/// A registry entry: the run plus the backend it belongs to (`None` is this computer).
+#[derive(Clone)]
+struct Registered {
+    info: RunInfo,
+    backend: Option<String>,
+}
 
-fn runs() -> MutexGuard<'static, BTreeMap<String, RunInfo>> {
+static RUNS: Mutex<BTreeMap<String, Registered>> = Mutex::new(BTreeMap::new());
+
+fn runs() -> MutexGuard<'static, BTreeMap<String, Registered>> {
     RUNS.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-fn register(info: RunInfo) {
-    remember_project(&info.run_id, &info.project);
-    runs().insert(info.run_id.clone(), info);
+fn register(info: RunInfo, backend: Option<&str>) {
+    remember_project(&info.run_id, &info.project, backend);
+    runs().insert(info.run_id.clone(), Registered { info, backend: backend.map(str::to_string) });
 }
+
+/// Shown when a run belongs to another backend; the same text for the registry and the persisted index.
+const RUN_BACKEND_MISMATCH: &str = "This run belongs to another server or to this computer.";
 
 const INDEX_FILE: &str = "loop-run-projects.json";
 
@@ -41,16 +53,44 @@ const INDEX_MAX_ENTRIES: usize = 2000;
 
 static INDEX_LOCK: Mutex<()> = Mutex::new(());
 
+/// One persisted run. A bare string is the version-1 shape (no backend field) and is read as this computer, so an
+/// index written before backends existed keeps resolving after an upgrade.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(untagged)]
+enum IndexEntry {
+    Legacy(String),
+    Full {
+        project: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        backend: Option<String>,
+    },
+}
+
+impl IndexEntry {
+    fn project(&self) -> &str {
+        match self {
+            Self::Legacy(project) | Self::Full { project, .. } => project,
+        }
+    }
+
+    fn backend(&self) -> Option<&str> {
+        match self {
+            Self::Legacy(_) => None,
+            Self::Full { backend, .. } => backend.as_deref(),
+        }
+    }
+}
+
 /// Tests never touch the real app data folder.
 fn index_dir() -> Option<PathBuf> {
     if cfg!(test) { None } else { crate::fsutil::desktop_data_dir().ok() }
 }
 
-fn read_index_in(dir: &Path) -> BTreeMap<String, String> {
+fn read_index_in(dir: &Path) -> BTreeMap<String, IndexEntry> {
     std::fs::read(dir.join(INDEX_FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
-fn update_index_in(dir: &Path, change: impl FnOnce(&mut BTreeMap<String, String>)) {
+fn update_index_in(dir: &Path, change: impl FnOnce(&mut BTreeMap<String, IndexEntry>)) {
     let _guard = INDEX_LOCK.lock().unwrap_or_else(|p| p.into_inner());
     let mut map = read_index_in(dir);
     change(&mut map);
@@ -65,9 +105,10 @@ fn update_index_in(dir: &Path, change: impl FnOnce(&mut BTreeMap<String, String>
     }
 }
 
-fn remember_project(run_id: &str, project: &str) {
+fn remember_project(run_id: &str, project: &str, backend: Option<&str>) {
     if let Some(dir) = index_dir() {
-        update_index_in(&dir, |m| { m.insert(run_id.to_string(), project.to_string()); });
+        let entry = IndexEntry::Full { project: project.to_string(), backend: backend.map(str::to_string) };
+        update_index_in(&dir, |m| { m.insert(run_id.to_string(), entry); });
     }
 }
 
@@ -78,7 +119,7 @@ fn forget_project(run_id: &str) {
 }
 
 fn registered(run_id: &str) -> Option<RunInfo> {
-    runs().get(run_id).cloned()
+    runs().get(run_id).map(|r| r.info.clone())
 }
 
 fn unregister(run_id: &str) {
@@ -86,28 +127,37 @@ fn unregister(run_id: &str) {
 }
 
 /// The run, from the registry (whatever project is active now), else from the project the persisted index names,
-/// else from the active project's worktrees folder.
-pub fn resolve(run_id: &str) -> Result<RunInfo, String> {
-    resolve_via(run_id, index_dir().as_deref(), crate::project::active_root)
+/// else from the active project's worktrees folder. `backend` is the backend asking (`None` is this computer); a run
+/// that belongs to another backend is refused, never resolved on the wrong machine.
+pub fn resolve(run_id: &str, backend: Option<&str>) -> Result<RunInfo, String> {
+    resolve_via(run_id, backend, index_dir().as_deref(), crate::project::active_root)
 }
 
-fn resolve_via(run_id: &str, dir: Option<&Path>, active: impl FnOnce() -> Option<PathBuf>) -> Result<RunInfo, String> {
+fn resolve_via(run_id: &str, backend: Option<&str>, dir: Option<&Path>, active: impl FnOnce() -> Option<PathBuf>) -> Result<RunInfo, String> {
     if !valid_run_id(run_id) {
         return Err("invalid run id".into());
     }
-    if let Some(info) = registered(run_id) {
-        return check(&info);
+    // Cloned out so the registry lock is released before any git call or re-registration below.
+    let registry_entry = runs().get(run_id).cloned();
+    if let Some(entry) = registry_entry {
+        if entry.backend.as_deref() != backend {
+            return Err(RUN_BACKEND_MISMATCH.into());
+        }
+        return check(&entry.info);
     }
-    if let Some(project) = dir.and_then(|d| read_index_in(d).remove(run_id)) {
+    if let Some(entry) = dir.and_then(|d| read_index_in(d).remove(run_id)) {
+        if entry.backend() != backend {
+            return Err(RUN_BACKEND_MISMATCH.into());
+        }
         // Same ownership checks as for the active project; a stale or tampered entry fails them and falls through.
-        if let Ok(info) = resolve_in(Path::new(&project), run_id) {
-            register(info.clone());
+        if let Ok(info) = resolve_in(Path::new(entry.project()), run_id) {
+            register(info.clone(), backend);
             return Ok(info);
         }
     }
     let project = active().ok_or_else(|| "open a project first".to_string())?;
     let info = resolve_in(&project, run_id)?;
-    register(info.clone());
+    register(info.clone(), backend);
     Ok(info)
 }
 
@@ -135,25 +185,25 @@ pub async fn loop_clear_factory_output(path: String, run_id: Option<String>) -> 
 #[tauri::command]
 pub async fn loop_worktree_status(run_id: String) -> Result<WorktreeStatus, String> {
     crate::workspace_backend::refuse_in_ssh_mode().map_err(|e| e.message)?;
-    blocking(move || status_in(&resolve(&run_id)?)).await
+    blocking(move || status_in(&resolve(&run_id, None)?)).await
 }
 
 #[tauri::command]
 pub async fn loop_worktree_checkpoint(run_id: String) -> Result<String, String> {
     crate::workspace_backend::refuse_in_ssh_mode().map_err(|e| e.message)?;
-    blocking(move || checkpoint_in(&resolve(&run_id)?)).await
+    blocking(move || checkpoint_in(&resolve(&run_id, None)?)).await
 }
 
 #[tauri::command]
 pub async fn loop_worktree_restore(run_id: String, tree: String) -> Result<(), String> {
     crate::workspace_backend::refuse_in_ssh_mode().map_err(|e| e.message)?;
-    blocking(move || restore_in(&resolve(&run_id)?, &tree)).await
+    blocking(move || restore_in(&resolve(&run_id, None)?, &tree)).await
 }
 
 #[tauri::command]
 pub async fn loop_repo_branch(run_id: String) -> Result<Option<String>, String> {
     crate::workspace_backend::refuse_in_ssh_mode().map_err(|e| e.message)?;
-    blocking(move || Ok(repo_branch_in(&resolve(&run_id)?))).await
+    blocking(move || Ok(repo_branch_in(&resolve(&run_id, None)?))).await
 }
 
 fn active_project() -> Result<PathBuf, String> {
@@ -183,7 +233,7 @@ pub async fn loop_worktree_prepare(repo_rel: String, run_id: String, base: Optio
 pub async fn loop_worktree_diff(run_id: String, since: Option<String>) -> Result<WorktreeDiff, String> {
     crate::workspace_backend::refuse_in_ssh_mode().map_err(|e| e.message)?;
     blocking(move || {
-        let info = resolve(&run_id)?;
+        let info = resolve(&run_id, None)?;
         match since {
             Some(tree) => diff_since_in(&info, &tree),
             None => diff_in(&info),
@@ -195,14 +245,14 @@ pub async fn loop_worktree_diff(run_id: String, since: Option<String>) -> Result
 #[tauri::command]
 pub async fn loop_worktree_remove(run_id: String) -> Result<(), String> {
     crate::workspace_backend::refuse_in_ssh_mode().map_err(|e| e.message)?;
-    blocking(move || remove_in(&resolve(&run_id)?)).await
+    blocking(move || remove_in(&resolve(&run_id, None)?)).await
 }
 
 /// True when the worktree and branch were removed because the branch holds no commit beyond its base.
 #[tauri::command]
 pub async fn loop_worktree_remove_if_empty(run_id: String) -> Result<bool, String> {
     crate::workspace_backend::refuse_in_ssh_mode().map_err(|e| e.message)?;
-    blocking(move || remove_if_empty_in(&resolve(&run_id)?)).await
+    blocking(move || remove_if_empty_in(&resolve(&run_id, None)?)).await
 }
 
 /// `direction`: "in" copies the Loop's saved state into the worktree, "out" copies it back to the main tree.
@@ -215,7 +265,7 @@ pub async fn loop_worktree_state_sync(run_id: String, direction: String) -> Resu
             "out" => false,
             _ => return Err("direction must be in or out".into()),
         };
-        sync_state_in(&resolve(&run_id)?, to_worktree)
+        sync_state_in(&resolve(&run_id, None)?, to_worktree)
     })
     .await
 }
@@ -243,14 +293,14 @@ fn forget_removed(run_id: &str, worktrees: &[PathBuf]) {
 /// Cuts a Factory run's branch and worktree, then registers it.
 pub(crate) fn prepare_in(project: &Path, repo: &Path, run_id: &str, base: Option<&str>, task: &str) -> Result<RunInfo, String> {
     let info = wt_core::prepare_in(project, repo, run_id, base, task, &forget_removed)?;
-    register(info.clone());
+    register(info.clone(), None);
     Ok(info)
 }
 
 /// Cuts (or continues) a Loop run's branch and worktree, then registers it.
 pub(crate) fn prepare_loop_in(project: &Path, repo: &Path, slug: &str, base: Option<&str>, task: &str, fresh: bool) -> Result<RunInfo, String> {
     let info = wt_core::prepare_loop_in(project, repo, slug, base, task, fresh, &forget_removed)?;
-    register(info.clone());
+    register(info.clone(), None);
     Ok(info)
 }
 
@@ -402,18 +452,48 @@ mod tests {
         runs().remove("idx1"); // as after an app restart; project B is now the active one
         let active_b = || Some(other.clone());
         // Without the index only the active project is searched.
-        assert!(resolve_via("idx1", Some(&data), active_b).is_err());
-        update_index_in(&data, |m| { m.insert("idx1".into(), info.project.clone()); });
-        assert_eq!(resolve_via("idx1", Some(&data), active_b).unwrap(), info);
+        assert!(resolve_via("idx1", None, Some(&data), active_b).is_err());
+        update_index_in(&data, |m| { m.insert("idx1".into(), IndexEntry::Legacy(info.project.clone())); });
+        assert_eq!(resolve_via("idx1", None, Some(&data), active_b).unwrap(), info);
         // A tampered entry pointing at a project that does not own the worktree is refused.
         runs().remove("idx1");
-        update_index_in(&data, |m| { m.insert("idx1".into(), other.to_string_lossy().into_owned()); });
-        assert!(resolve_via("idx1", Some(&data), active_b).is_err());
+        update_index_in(&data, |m| { m.insert("idx1".into(), IndexEntry::Legacy(other.to_string_lossy().into_owned())); });
+        assert!(resolve_via("idx1", None, Some(&data), active_b).is_err());
         // The entry is removed with the run.
         update_index_in(&data, |m| { m.remove("idx1"); });
         assert!(read_index_in(&data).is_empty());
         remove_in(&info).unwrap();
         for d in [p, other, data] { let _ = std::fs::remove_dir_all(&d); }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn index_entry_other_backend_not_resolved() {
+        let p = project_repo("index-backend");
+        let data = temp("index-backend-data");
+        let a = "ssh:u@h:22#aa";
+        let info = prepare_in(&p, &p, "ibk1", None, "task").unwrap();
+        let other_error = "This run belongs to another server or to this computer.";
+        // In-memory registry: a run registered for SSH is refused for this computer and found for its own server.
+        register(info.clone(), Some(a));
+        assert_eq!(resolve_via("ibk1", None, Some(&data), || None).unwrap_err(), other_error);
+        assert_eq!(resolve_via("ibk1", Some(a), Some(&data), || None).unwrap(), info);
+        // Persisted index (after a restart): same rule, read from the entry's backend.
+        runs().remove("ibk1");
+        update_index_in(&data, |m| {
+            m.insert("ibk1".into(), IndexEntry::Full { project: info.project.clone(), backend: Some(a.into()) });
+        });
+        assert_eq!(resolve_via("ibk1", None, Some(&data), || None).unwrap_err(), other_error);
+        assert_eq!(resolve_via("ibk1", Some(a), Some(&data), || None).unwrap(), info);
+        // An index written before the backend field (a bare project path) is a local run.
+        runs().remove("ibk1");
+        update_index_in(&data, |m| {
+            m.insert("ibk1".into(), IndexEntry::Legacy(info.project.clone()));
+        });
+        assert_eq!(resolve_via("ibk1", None, Some(&data), || None).unwrap(), info);
+        assert!(resolve_via("ibk1", Some(a), Some(&data), || None).is_err());
+        remove_in(&info).unwrap();
+        for d in [p, data] { let _ = std::fs::remove_dir_all(&d); }
     }
 
     #[cfg(unix)]

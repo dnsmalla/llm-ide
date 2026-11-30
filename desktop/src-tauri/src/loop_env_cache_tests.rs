@@ -45,7 +45,7 @@ fn write_loop(root: &Path, setup: &str) {
 }
 
 fn approved(store: &ApprovalStore, root: &Path) -> String {
-    approve_loop_with(store, root, "l1", crate::confirm::now_ms(), |_, _| true).unwrap().expect("accepted").token
+    approve_loop_with(store, root, "l1", None, crate::confirm::now_ms(), |_, _| true).unwrap().expect("accepted").token
 }
 
 #[cfg(unix)]
@@ -202,7 +202,7 @@ fn the_loop_approval_lists_the_setup_command_with_the_others() {
     let project = project_with("make env-setup");
     let store = ApprovalStore::new();
     let mut shown = String::new();
-    let out = approve_loop_with(&store, &project, "l1", 1_000, |_, text| {
+    let out = approve_loop_with(&store, &project, "l1", None, 1_000, |_, text| {
         shown = text.to_string();
         false
     })
@@ -211,7 +211,7 @@ fn the_loop_approval_lists_the_setup_command_with_the_others() {
     assert!(shown.contains("Set up environment"), "{shown}");
     assert!(shown.contains("make env-setup"), "{shown}");
     assert!(shown.contains("Verify"), "{shown}");
-    let granted = approve_loop_with(&store, &project, "l1", 1_000, |_, _| true).unwrap().unwrap();
+    let granted = approve_loop_with(&store, &project, "l1", None, 1_000, |_, _| true).unwrap().unwrap();
     assert!(granted.stage_ids.contains(&ENV_CACHE_STAGE_ID.to_string()), "{granted:?}");
     let _ = std::fs::remove_dir_all(project);
 }

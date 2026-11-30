@@ -145,7 +145,7 @@ pub(crate) fn root_for(run_id: Option<&str>) -> Result<(PathBuf, PathBuf), Strin
             Ok((root, work))
         }
         Some(id) => {
-            let info = crate::loop_worktree::resolve(id)?;
+            let info = crate::loop_worktree::resolve(id, None)?;
             Ok((PathBuf::from(info.project), PathBuf::from(info.worktree)))
         }
     }
@@ -172,7 +172,7 @@ pub(crate) fn run_fault_verify_gated(root: &Path, rel: &str, timeout_secs: Optio
     let (project, work) = canonical_roots(root)?;
     let key = normalized_rel(rel)?;
     let token = token.ok_or_else(|| "this fault verify command needs a native host approval before it can run".to_string())?;
-    store.authorize_fault_at(token, &project, &work, &key, &command, crate::confirm::now_ms())?;
+    store.authorize_fault_at(token, &project, &work, &key, &command, None, crate::confirm::now_ms())?;
     run_command_at(&work, &command, timeout_secs)
 }
 
@@ -195,7 +195,7 @@ pub(crate) fn run_stage_gated_at(root: &Path, run: Option<(&Path, &str)>, stage_
             if spec.command.is_empty() { return Err("this stage has no command".into()); }
             let (project, work) = canonical_roots(root)?;
             let token = token.ok_or_else(|| "this shell stage needs a native host approval before it can run".to_string())?;
-            store.authorize_stage_at(token, &project, &work, &spec.loop_id, &spec.stage_id, &spec.command, crate::confirm::now_ms())?;
+            store.authorize_stage_at(token, &project, &work, &spec.loop_id, &spec.stage_id, &spec.command, None, crate::confirm::now_ms())?;
             match run {
                 Some((worktree, run_id)) => run_command_keyed(worktree, &spec.command, timeout_secs, run_id),
                 None => run_command_at(&work, &spec.command, timeout_secs),
@@ -410,7 +410,7 @@ pub(crate) fn run_changes_for(run_id: Option<&str>, expected_root: Option<&str>,
     let Some(id) = run_id else { return changed_paths_for(run_id, expected_root); };
     let (project, _) = root_for(Some(id))?;
     check_expected_root(Some(id), &project, expected_root)?;
-    crate::loop_worktree::changed_since_base_in(&crate::loop_worktree::resolve(id)?)
+    crate::loop_worktree::changed_since_base_in(&crate::loop_worktree::resolve(id, None)?)
 }
 
 #[tauri::command]
@@ -478,7 +478,7 @@ mod tests {
     }
 
     fn approve_stage(store: &ApprovalStore, root: &Path, stage_id: &str) -> String {
-        approve_stage_with(store, root, stage_id, Some("l1"), crate::confirm::now_ms(), |_, _| true)
+        approve_stage_with(store, root, stage_id, Some("l1"), None, crate::confirm::now_ms(), |_, _| true)
             .expect("the approval step itself failed").expect("the fake dialog accepted").token
     }
 
@@ -526,7 +526,7 @@ mod tests {
         let root = project("denied", "printf ran > marker.txt");
         let marker = root.join("marker.txt");
         let store = ApprovalStore::new();
-        let denial = approve_loop_with(&store, &root, "l1", crate::confirm::now_ms(), |_, _| false).unwrap();
+        let denial = approve_loop_with(&store, &root, "l1", None, crate::confirm::now_ms(), |_, _| false).unwrap();
         assert!(denial.is_none(), "Cancel mints no approval");
         let err = run_stage_gated(&root, "s1", Some("l1"), Some(10), &store, None).unwrap_err();
         assert!(err.contains("native host approval"), "{err}");
