@@ -14,7 +14,8 @@
 
 [Overview](#overview) ·
 [Quick start](#quick-start) ·
-[Install the app](#build-and-install-the-desktop-app) ·
+[Install from a DMG](INSTALL.md) ·
+[Build the app](#build-and-install-the-desktop-app) ·
 [SSH server mode](#ssh-server-mode) ·
 [Architecture](#architecture) ·
 [Testing](#testing) ·
@@ -92,34 +93,7 @@ before `./setup.sh`. The `graph-kit` submodule (the graph engine) is public.
 
 ## Install from a DMG (no build needed)
 
-1. Get `LLM-IDE-<version>-arm64.dmg` from the maintainer. It runs on Apple silicon Macs
-   (M1 or later; `uname -m` prints `arm64`). On an Intel Mac, build from source instead.
-2. Open the `.dmg` and drag **LLM-IDE** onto **Applications**.
-3. The app is **not signed or notarized**, so macOS blocks the first launch. Do one of:
-   - Run `xattr -dr com.apple.quarantine /Applications/LLM-IDE.app` and open it normally. This also
-     clears the flag on the bundled Node, so it is the more reliable route.
-   - Or open it once, then go to System Settings > Privacy & Security and click **Open Anyway**.
-4. Install the Claude CLI and run `claude login`; the app uses it for AI features.
-
-If the maintainer shared a SHA-256 value, compare it with `shasum -a 256 <file>.dmg`.
-
-### Making a DMG to share (maintainers)
-
-Build it on your own Mac; no CI is involved.
-
-```bash
-# 1. Fresh SSH bundle
-node desktop/scripts/stage-hub-core.mjs
-# 2. Build the app and the .dmg
-LLMIDE_OMIT_SOURCE_ROOT=1 LLMIDE_ADHOC_SIGN=1 scripts/build-desktop-mac.sh --dmg
-# 3. Hash it; share this value alongside the file
-shasum -a 256 desktop/src-tauri/target/release/bundle/macos/LLM-IDE-*.dmg
-```
-
-- `LLMIDE_OMIT_SOURCE_ROOT=1` keeps your checkout path out of the app you hand out.
-- `LLMIDE_ADHOC_SIGN=1` signs ad-hoc instead of with a personal certificate from your keychain.
-- The DMG is written next to the app in `desktop/src-tauri/target/release/bundle/macos/` and is
-  built for your Mac's chip only.
+For testers: no clone, no build, no dependencies. See **[INSTALL.md](INSTALL.md)**.
 
 ## Build and install the desktop app
 
@@ -356,6 +330,7 @@ the source checkout. Packaging, signing and platform notes:
 
 | Topic | Document |
 |:--|:--|
+| Installing from a DMG (testers) | [INSTALL.md](INSTALL.md) |
 | Desktop development | [desktop/README.md](desktop/README.md) |
 | Packaging and releases | [desktop/PACKAGING.md](desktop/PACKAGING.md) |
 | Building on macOS | [desktop/RUN-ON-MAC.md](desktop/RUN-ON-MAC.md) |

@@ -23,7 +23,11 @@ graph-kit
 .editorconfig
 Makefile
 setup.sh
-# The mirror's own README (GitLab scope only); the GitHub README is not exported.
+# The mirror's own README and tester install guide live in .gitlab/ and become
+# README.md and INSTALL.md at the mirror's root. The GitHub root README.md is
+# not exported.
 .gitlab/README.md
 .gitlab/README.md==>README.md
+.gitlab/INSTALL.md
+.gitlab/INSTALL.md==>INSTALL.md
 LICENSE
