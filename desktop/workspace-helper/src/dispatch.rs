@@ -146,6 +146,10 @@ fn run_command(session: &mut Session, req: &Request) -> R<Value> {
         // the desktop runs for a local project, so the server's notes obey the same root, hash and trash rules.
         _ if notes_table::is_notes_command(cmd) => {
             let root = session.root()?;
+            // Why: a note write runs here on the worker, while a Doc Gen revision can run on its own thread in the same
+            // llm-doc folder. Both take the mutation guard, so one cannot rename between the other's steps. The delete
+            // takes it here too, because the session's trasher cannot move to a thread.
+            let _serial = loop_jobs::is_mutating(cmd).then(|| session.jobs.mutation_guard());
             notes_table::run(&root, cmd, args, session.trasher())
         }
         _ if is_fs_command(cmd) || is_git_command(cmd) => table_command(session, req),
@@ -154,14 +158,14 @@ fn run_command(session: &mut Session, req: &Request) -> R<Value> {
 }
 
 /// Writes one Doc Gen document into a server folder. Relative folders are refused before the core sees them.
-fn docgen_write(args: &Value) -> R<Value> {
-    let dir = arg::<String>(args, "dir")?;
-    if !Path::new(&dir).is_absolute() {
-        return err("invalid_path", "the output folder must be a full path");
 ///
 /// NOTE: the folder is whatever absolute path the host passes, not one the helper chose. That is a design decision:
 /// the host passes only the backend-bound folder it checked, so the helper trusts that choice instead of keeping its
 /// own list of allowed folders. The core's rules (a single name, no symlinks, a revision that matches) still apply.
+fn docgen_write(args: &Value) -> R<Value> {
+    let dir = arg::<String>(args, "dir")?;
+    if !Path::new(&dir).is_absolute() {
+        return err("invalid_path", "the output folder must be a full path");
     }
     let expected = args.get("expectedHash").and_then(Value::as_str);
     let saved = docgen::write_one(Path::new(&dir), &arg::<String>(args, "name")?, &arg::<String>(args, "text")?, expected)?;

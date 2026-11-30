@@ -233,6 +233,11 @@ pub fn is_mutating(cmd: &str) -> bool {
             // A revision compares the hash of the saved file and then renames over it, so a second revision must not
             // run between those two steps.
             | "docgen_write"
+            // The notes writes change the same llm-doc folder a Doc Gen revision renames into, so they wait for it.
+            | "note_save"
+            | "note_create"
+            | "note_rename"
+            | "notes_delete_many"
     )
 }
 
@@ -453,6 +458,10 @@ mod tests {
             "loop_revert_paths",
             "loop_clear_factory_output",
             "docgen_write",
+            "note_save",
+            "note_create",
+            "note_rename",
+            "notes_delete_many",
         ] {
             assert!(is_mutating(cmd), "{cmd} must be serialised");
         }

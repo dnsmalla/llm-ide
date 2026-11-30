@@ -136,3 +136,25 @@ fn notes_reads_run_in_background_but_a_delete_stays_on_the_reader() {
     assert!(runs_in_background(&heads));
     assert!(!runs_in_background(&delete));
 }
+
+#[test]
+fn a_note_write_waits_for_the_mutation_guard_a_doc_gen_write_holds() {
+    // Why: a Doc Gen revision runs on its own thread and renames inside the same llm-doc folder a note write touches.
+    // Both take the mutation guard, so a note write waits while another mutating command holds it. The guard is held
+    // here by a thread the test controls, because the session's trasher is not Send and cannot move to a thread.
+    let mut f = Fixture::new("note-write-guard");
+    f.open_project();
+    let jobs = Arc::clone(&f.session.jobs);
+    let (held_tx, held_rx) = std::sync::mpsc::channel();
+    let holder = std::thread::spawn(move || {
+        let _guard = jobs.mutation_guard();
+        held_tx.send(()).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(400));
+    });
+    held_rx.recv().unwrap();
+    let started = std::time::Instant::now();
+    let reply = f.call(&json!({"id": 21, "cmd": "notes_delete_many", "args": {"rels": []}}).to_string());
+    assert!(reply.get("ok").is_some(), "{reply}");
+    assert!(started.elapsed() >= std::time::Duration::from_millis(300), "the note write waited for the guard");
+    holder.join().unwrap();
+}
