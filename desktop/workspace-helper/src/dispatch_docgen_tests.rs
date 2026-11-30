@@ -87,3 +87,31 @@ fn docgen_write_runs_off_the_queue_so_a_large_save_does_not_hold_other_requests(
     assert_eq!(reply["ok"]["name"], "big.md", "{reply}");
     assert_eq!(std::fs::metadata(out.join("big.md")).unwrap().len(), text.len() as u64);
 }
+
+#[test]
+fn two_revisions_naming_one_hash_cannot_both_win() {
+    let mut f = Fixture::new("docgen-write-cas-race");
+    let out = f.home.join("out");
+    std::fs::create_dir_all(&out).unwrap();
+    let first = ok_of(&f.call(&docgen_write_line(1, &out, "doc", "base", None))).clone();
+    let mut hash = first["hash"].as_str().unwrap().to_string();
+    // Each round races two revisions that name the same current hash. The one that lands first changes the file, so
+    // the other must be refused as a conflict; a race that lets both through would overwrite the first silently.
+    let mut id = 10;
+    for round in 0..6 {
+        let text_a = format!("revision a {round} {}", "a".repeat(4 * 1024 * 1024));
+        let text_b = format!("revision b {round} {}", "b".repeat(4 * 1024 * 1024));
+        let req_a = parse_request(docgen_write_line(id, &out, "doc", &text_a, Some(&hash)).as_bytes()).unwrap();
+        let req_b = parse_request(docgen_write_line(id + 1, &out, "doc", &text_b, Some(&hash)).as_bytes()).unwrap();
+        run_in_background(&f.session, req_a);
+        run_in_background(&f.session, req_b);
+        let reply_a = reply_to(&f.captured, id);
+        let reply_b = reply_to(&f.captured, id + 1);
+        id += 2;
+        let winners: Vec<&Value> = [&reply_a, &reply_b].into_iter().filter(|r| r.get("ok").is_some()).collect();
+        assert_eq!(winners.len(), 1, "round {round}: exactly one revision may land, got {reply_a} and {reply_b}");
+        let loser = if reply_a.get("ok").is_some() { &reply_b } else { &reply_a };
+        assert_eq!(code_of(loser), "conflict", "round {round}: the loser is a conflict, got {loser}");
+        hash = winners[0]["ok"]["hash"].as_str().unwrap().to_string();
+    }
+}
