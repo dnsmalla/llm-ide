@@ -6,7 +6,7 @@ import { HostApiSession, helloRefusal, internalId } from './session.mjs';
 import { createTranslator } from './translator.mjs';
 import { PairingThrottle, peerKey } from './throttle.mjs';
 import { createRateLimiter } from './rate.mjs';
-import { consumePin } from './pin.mjs';
+import { consumePin, retireAllPins } from './pin.mjs';
 import { sessionsOf, historyOf, usageOf, READ_LIMITS } from './reads.mjs';
 import { attachmentsToFiles, isBinaryAttachment, optionsOf, offersModel } from './compose.mjs';
 import { pushTargetOf } from './push-target.mjs';
@@ -182,7 +182,7 @@ function defaultDeps() {
       create: async (userId, projectId, surface = 'ask') => (await chatSessions()).createChatSession(userId, { title: surface === 'execute' ? 'Execute chat' : 'Phone chat', surface: 'any', mode: 'agent', projectId }).id,
     },
     devices: { issueDeviceToken, authenticateDeviceToken, revokeDevice },
-    pins: { consumePin },
+    pins: { consumePin, retireAll: retireAllPins },
     // A hub has no global chat: every project-scoped Host API command must name a project.
     projectRequired: () => config.hub,
     now: () => Date.now(),
@@ -289,7 +289,10 @@ export function createGateway(overrides) {
   const outcomes = new Map(); // userId -> Map(external id -> { deviceId, state, text, stopReason?, message?, at })
   const creatingQuickChat = new Map(); // `${userId}:${projectId}` -> Promise<chatSessionId>
   // Separate buckets: a wrong PIN must not delay a token reconnect from the same peer, nor the reverse.
-  const pairThrottle = new PairingThrottle();
+  const pairThrottle = new PairingThrottle({ onBudgetSpent: () => {
+    deps.pins.retireAll?.();
+    audit('pair_budget_spent', { detail: 'live PINs retired' });
+  } });
   const tokenThrottle = new PairingThrottle();
   const rate = createRateLimiter();
   let nextNum = 0;

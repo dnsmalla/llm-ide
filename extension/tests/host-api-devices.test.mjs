@@ -125,6 +125,21 @@ test('the throttle locks a peer out after repeated failures and has a server-wid
   assert.equal(s.decision('paired', 1).kind, 'allow', 'a paired peer is exempt');
 });
 
+test('a pairing throttle retires the live PINs when the server-wide budget is spent, instead of refusing new pairings', () => {
+  let retired = 0;
+  const t = new PairingThrottle({ onBudgetSpent: () => { retired += 1; } });
+  for (let i = 0; i < 39; i++) t.failure(`peer-${i}`, 0);
+  assert.equal(retired, 0);
+  t.failure('peer-39', 0);
+  assert.equal(retired, 1, 'the 40th failure retires the PINs');
+  assert.equal(t.decision('fresh', 1).kind, 'allow', 'a new device with a fresh PIN is not refused');
+  for (let i = 0; i < 40; i++) t.failure(`other-${i}`, 2);
+  assert.equal(retired, 2, 'the budget starts over');
+  pins.mintPin('u9', 0);
+  pins.retireAllPins();
+  assert.equal(pins.consumePin(pins.mintPin('u9', 0).pin, 1), 'u9', 'minting after a retire works');
+});
+
 test('peers key by IPv6 /64, IPv4-mapped as IPv4, IPv4 unchanged', () => {
   assert.equal(peerKey('fe80::1'), peerKey('FE80:0000::2'));
   assert.equal(peerKey('::ffff:127.0.0.1'), '127.0.0.1');

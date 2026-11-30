@@ -26,4 +26,7 @@ export function consumePin(pin, now = Date.now()) {
   return match;
 }
 
+/** Retire every live PIN (the pairing throttle's server-wide budget is spent). */
+export function retireAllPins() { pins.clear(); }
+
 export function __resetPinsForTest() { pins.clear(); }

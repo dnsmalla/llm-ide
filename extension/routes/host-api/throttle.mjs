@@ -1,6 +1,8 @@
 // Pairing brute-force defence, ported from the Mac PairingThrottle.swift (same constants). Per-peer
 // escalating delay, lockout after LOCKOUT_THRESHOLD failures, plus a server-wide failure budget that
 // trusted (already paired) peers are exempt from. Clock injected; all times in ms.
+// With `onBudgetSpent` (pairing), a spent server-wide budget retires the live PINs instead of refusing every new
+// pairing for 15 minutes: a guessing run then gains nothing, and the user makes a fresh PIN rather than waiting.
 export const LOCKOUT_THRESHOLD = 8;
 export const LOCKOUT_MS = 15 * 60 * 1000;
 export const BASE_DELAY_MS = 1000;
@@ -33,6 +35,9 @@ export class PairingThrottle {
   #globalFailures = 0;
   #globalStart = null;
   #trusted = new Set();
+  #onBudgetSpent;
+
+  constructor({ onBudgetSpent = null } = {}) { this.#onBudgetSpent = onBudgetSpent; }
 
   decision(peer, now) {
     peer = peerKey(peer);
@@ -53,6 +58,11 @@ export class PairingThrottle {
     if (this.#globalStart !== null && now - this.#globalStart >= LOCKOUT_MS) { this.#globalFailures = 0; this.#globalStart = null; }
     if (this.#globalStart === null) this.#globalStart = now;
     this.#globalFailures += 1;
+    if (this.#onBudgetSpent && this.#globalFailures >= GLOBAL_THRESHOLD) {
+      this.#globalFailures = 0;
+      this.#globalStart = null;
+      this.#onBudgetSpent();
+    }
     const r = this.#records.get(peer) ?? { failures: 0, lastFailure: now };
     r.failures += 1;
     r.lastFailure = now;
