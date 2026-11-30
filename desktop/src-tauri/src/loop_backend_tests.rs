@@ -11,7 +11,7 @@ use llmide_workspace_core::loops::spec::command_hash;
 
 use super::*;
 use crate::project::ProjectInfo;
-use crate::ssh_workspace::{EventKind, EventSink, LOOP_PROTOCOL};
+use crate::ssh_workspace::{EventKind, EventSink, LOOP_PROTOCOL, VERSION_CODE, VERSION_MESSAGE};
 use crate::fs_ops::R;
 use crate::loop_approval::{remote_approval_status, remote_approve_loop, ApprovalStore};
 use crate::workspace_backend::{Connector, WorkspaceApi};
@@ -126,7 +126,8 @@ fn open_remote() -> Remote {
 }
 
 fn stage_req(run: &str, stage: &str, hash: &str) -> JobReq {
-    JobReq { graph: None,
+    JobReq {
+        graph: None,
         kind: JobKind::Stage,
         stage_id: stage.into(),
         loop_id: "main".into(),
@@ -271,7 +272,7 @@ fn stopping_the_graph_leaves_the_loop_jobs_alone() {
     let stage = spawn_job(remote.clone(), helper.clone(), stage_req("run-keep", "s", "h"), None);
     helper.wait_for("loop_job_start");
 
-    assert_eq!(cancel_remote_graph(Some(&remote)), 1, "only the graph job is stopped");
+    assert_eq!(cancel_remote_key(Some(&remote), ":graph:code"), 1, "only the graph job is stopped");
     let cancels: Vec<Value> = helper.sent(CMD_LOOP_CANCEL);
     assert_eq!(cancels, vec![json!({"key": ":graph:code"})]);
 
@@ -279,6 +280,95 @@ fn stopping_the_graph_leaves_the_loop_jobs_alone() {
     helper.emit(EventKind::Loop, json!({"key": "run-keep:s", "ok": {}}));
     graph.join().unwrap().expect("the graph job ends");
     stage.join().unwrap().expect("the stage job ends");
+}
+
+/// Answers like `answers`, but refuses a graph start the way a helper that predates the Graph kind does.
+fn answers_older_helper(cmd: &str, args: &Value) -> Result<Value, FsError> {
+    if cmd == "loop_job_start" && args["req"]["kind"] == "graph" {
+        return Err(FsError {
+            code: "bad_request",
+            message: "the argument `req` is missing or invalid: unknown variant `graph`, expected one of `stage`, `fault`, `env`".into(),
+        });
+    }
+    answers(cmd, args)
+}
+
+fn graph_spec(target: Option<&str>) -> llmide_workspace_core::graph_gen::GraphSpec {
+    llmide_workspace_core::graph_gen::GraphSpec { mode: "code".into(), target: target.map(str::to_string), out: None, auto: false }
+}
+
+/// The SSH graph generation starts a `graph` job carrying the spec, and its result is the server's graph summary.
+#[test]
+fn ssh_graph_generation_sends_the_spec_as_a_graph_job() {
+    let _serial = serial();
+    let helper = FakeHelper::new(LOOP_PROTOCOL, answers);
+    let remote = Arc::new(open_remote());
+    let run = {
+        let (remote, helper) = (remote.clone(), helper.clone());
+        std::thread::spawn(move || crate::graph_gen::generate_remote(&remote, &FakeConnector(helper), graph_spec(Some("code/app"))))
+    };
+    helper.wait_for("loop_job_start");
+    let sent = helper.sent("loop_job_start");
+    assert_eq!(sent[0]["req"]["kind"], "graph");
+    assert_eq!(sent[0]["req"]["graph"], json!({"mode": "code", "target": "code/app", "out": null, "auto": false}));
+    helper.emit(EventKind::Loop, json!({"key": ":graph:code", "ok": {"path": "system/graph/graph-code.json", "nodes": 3, "edges": 2}}));
+    let done = run.join().unwrap().expect("the graph job ends");
+    assert_eq!(done.path, "system/graph/graph-code.json");
+    assert_eq!((done.nodes, done.edges), (3, 2));
+}
+
+/// A helper that predates the Graph kind refuses the start; the user is told the server part is older.
+#[test]
+fn an_older_helper_refusing_the_graph_kind_says_its_part_is_older() {
+    let _serial = serial();
+    let helper = FakeHelper::new(LOOP_PROTOCOL, answers_older_helper);
+    let remote = Arc::new(open_remote());
+    let refused = crate::graph_gen::generate_remote(&remote, &FakeConnector(helper), graph_spec(None)).unwrap_err();
+    assert_eq!((refused.code, refused.message.as_str()), (VERSION_CODE, VERSION_MESSAGE));
+}
+
+/// Other refusals keep their own text: only the unknown graph kind and an `unsupported` answer mean an older server.
+#[test]
+fn other_graph_start_refusals_keep_their_text() {
+    let _serial = serial();
+    let remote = Arc::new(open_remote());
+    let other = FakeHelper::new(LOOP_PROTOCOL, |cmd, args| {
+        if cmd == "loop_job_start" {
+            return Err(FsError { code: "loop_failed", message: "boom".into() });
+        }
+        answers(cmd, args)
+    });
+    let refused = crate::graph_gen::generate_remote(&remote, &FakeConnector(other), graph_spec(None)).unwrap_err();
+    assert_eq!((refused.code, refused.message.as_str()), ("loop_failed", "boom"));
+    let unsupported = FakeHelper::new(LOOP_PROTOCOL, |cmd, args| {
+        if cmd == "loop_job_start" {
+            return Err(FsError { code: "unsupported", message: "no such command".into() });
+        }
+        answers(cmd, args)
+    });
+    // A fresh remote: the first one keeps the client it connected to, which answers `loop_failed`.
+    let fresh = Arc::new(open_remote());
+    let mapped = crate::graph_gen::generate_remote(&fresh, &FakeConnector(unsupported), graph_spec(None)).unwrap_err();
+    assert_eq!(mapped.code, VERSION_CODE);
+}
+
+/// A Stop that lands after the graph job's key is published but before the helper has the job is not lost: the job is
+/// stopped as soon as it starts.
+#[test]
+fn a_stop_before_the_graph_job_starts_is_sent_once_it_starts() {
+    let _serial = serial();
+    let helper = FakeHelper::new(LOOP_PROTOCOL, answers);
+    let remote = Arc::new(open_remote());
+    cancel_remote_key(Some(&remote), ":graph:code");
+    let run = {
+        let (remote, helper) = (remote.clone(), helper.clone());
+        std::thread::spawn(move || crate::graph_gen::generate_remote(&remote, &FakeConnector(helper), graph_spec(None)))
+    };
+    helper.wait_for(CMD_LOOP_CANCEL);
+    assert_eq!(helper.sent(CMD_LOOP_CANCEL), vec![json!({"key": ":graph:code"})]);
+    helper.emit(EventKind::Loop, json!({"key": ":graph:code", "error": {"code": "loop_failed", "message": llmide_workspace_core::graph_gen::CANCELLED}}));
+    let stopped = run.join().unwrap().unwrap_err();
+    assert_eq!(stopped.message, llmide_workspace_core::graph_gen::CANCELLED);
 }
 
 #[test]

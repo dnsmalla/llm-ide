@@ -223,7 +223,8 @@ pub(crate) fn remote_stage(
 }
 
 fn stage_job(stage_id: &str, loop_id: String, run_id: Option<&str>, hash: Option<String>, timeout_secs: Option<u64>) -> JobReq {
-    JobReq { graph: None,
+    JobReq {
+        graph: None,
         kind: JobKind::Stage,
         stage_id: stage_id.to_string(),
         loop_id,
@@ -242,7 +243,8 @@ pub(crate) fn remote_fault(remote: &Remote, connector: &dyn Connector, grant: &G
     let key = normalized_rel(rel).map_err(approval_error)?;
     let (project, work) = approval_roots(remote, connector)?;
     grant.store.authorize_fault_at(token, &project, &work, &key, &saved.command, grant.backend, grant.now).map_err(approval_error)?;
-    let req = JobReq { graph: None,
+    let req = JobReq {
+        graph: None,
         kind: JobKind::Fault,
         stage_id: String::new(),
         loop_id: String::new(),
@@ -267,7 +269,8 @@ pub(crate) fn remote_env(remote: &Remote, connector: &dyn Connector, grant: &Gra
         }
         None => false,
     };
-    let req = JobReq { graph: None,
+    let req = JobReq {
+        graph: None,
         kind: JobKind::Env,
         stage_id: String::new(),
         loop_id: loop_id.to_string(),
@@ -413,13 +416,10 @@ pub(crate) fn cancel_remote_jobs(remote: Option<&Remote>, run_key: &str) -> usiz
     cancel_keys(remote, running_keys(|key| key.starts_with(&prefix)))
 }
 
-/// The key prefix of a graph job on the helper: the core's `job_key` for a `Graph` job with no run, `:graph:<mode>`.
-const GRAPH_KEY_PREFIX: &str = ":graph:";
-
-/// Stops the SSH graph generation this app runs, if one is running, and nothing else: a Loop job has another key.
-/// Returns how many jobs were sent a stop.
-pub(crate) fn cancel_remote_graph(remote: Option<&Remote>) -> usize {
-    cancel_keys(remote, running_keys(|key| key.starts_with(GRAPH_KEY_PREFIX)))
+/// Stops one job by its key: marks it cancelled, so a job whose start reply is still on its way is stopped once it runs,
+/// and sends `loop_cancel` when the job is already on the helper. Returns how many jobs were sent a stop.
+pub(crate) fn cancel_remote_key(remote: Option<&Remote>, key: &str) -> usize {
+    cancel_keys(remote, vec![key.to_string()])
 }
 
 /// Marks `keys` as cancelled and sends each one `loop_cancel` over the live link, if there is one.

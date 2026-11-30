@@ -9,12 +9,16 @@ use std::time::{Duration, Instant};
 
 pub use llmide_workspace_core::graph_gen::GraphGenerated;
 use llmide_workspace_core::graph_gen::{self as core, GraphSpec, GraphTools, NO_LIMIT};
-use llmide_workspace_core::loops::jobs::{JobKind, JobReq};
+use llmide_workspace_core::loops::jobs::{job_key, JobKind, JobReq};
 use tauri::Manager;
 
+use std::path::Path;
+use std::sync::Mutex;
+
 use crate::confirm::herr;
-use crate::fs_ops::R;
+use crate::fs_ops::{FsError, R};
 use crate::loop_backend;
+use crate::ssh_workspace::{VERSION_CODE, VERSION_MESSAGE};
 use crate::workspace_backend::{self, Connector, Remote};
 
 fn node_file() -> &'static str {
@@ -68,16 +72,44 @@ fn claim_slot() -> Result<RunSlot, String> {
     }
 }
 
-/// The local run: the active project root, generated with the core.
+/// The local run on this computer: the active project root, generated with the core and the bundled tools.
 fn generate_local(app: &tauri::AppHandle, spec: &GraphSpec) -> Result<GraphGenerated, String> {
     let tools = toolchain(app)?;
     let root = crate::project::active_root().ok_or_else(|| "open a project before generating a graph".to_string())?;
+    run_local(&root, &tools, spec)
+}
+
+/// Generates `spec` under `root` with `tools`, holding the generation slot. Split out so the core call is testable
+/// without an app handle.
+fn run_local(root: &Path, tools: &GraphTools, spec: &GraphSpec) -> Result<GraphGenerated, String> {
     let _slot = claim_slot()?;
-    core::generate(&root, &tools, spec, NO_LIMIT, &CANCEL)
+    core::generate(root, tools, spec, NO_LIMIT, &CANCEL)
+}
+
+/// The key of the SSH graph job this app has started, from the moment its slot is taken until it returns. A Stop reads
+/// it, so a Stop that arrives before the helper has the job still marks it (see `generate_remote`).
+static REMOTE_KEY: Mutex<Option<String>> = Mutex::new(None);
+
+/// Clears [`REMOTE_KEY`] when the SSH run returns, so a later Stop never names a job that has ended.
+struct RemoteKeySlot;
+
+impl Drop for RemoteKeySlot {
+    fn drop(&mut self) {
+        *REMOTE_KEY.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    }
+}
+
+/// An older helper refuses a graph job whose `kind` it does not know: its request decode fails on the variant name.
+/// That is the only refusal that means "the server part is older"; every other error keeps its own text.
+fn older_helper_refusal(err: FsError) -> FsError {
+    if err.code == "bad_request" && err.message.contains("unknown variant `graph`") {
+        return FsError { code: VERSION_CODE, message: VERSION_MESSAGE.into() };
+    }
+    workspace_backend::older_helper(err)
 }
 
 /// The SSH run: the same job the helper runs for a Loop, on the open server folder. The result is the server's file.
-fn generate_remote(remote: &Remote, connector: &dyn Connector, spec: GraphSpec) -> R<GraphGenerated> {
+pub(crate) fn generate_remote(remote: &Remote, connector: &dyn Connector, spec: GraphSpec) -> R<GraphGenerated> {
     let _slot = claim_slot().map_err(|message| herr("graph_failed", message))?;
     let req = JobReq {
         kind: JobKind::Graph,
@@ -89,7 +121,15 @@ fn generate_remote(remote: &Remote, connector: &dyn Connector, spec: GraphSpec) 
         timeout_secs: None,
         graph: Some(spec),
     };
-    loop_backend::decode(loop_backend::remote_job(remote, connector, &req, None)?)
+    let key = job_key(&req);
+    *REMOTE_KEY.lock().unwrap_or_else(|p| p.into_inner()) = Some(key);
+    let _key_slot = RemoteKeySlot;
+    // A Stop that set the flag before the key was published is honoured here: nothing is sent to the helper.
+    if CANCEL.load(Ordering::SeqCst) {
+        return Err(herr("loop_failed", core::CANCELLED));
+    }
+    let started = loop_backend::remote_job(remote, connector, &req, None).map_err(older_helper_refusal)?;
+    loop_backend::decode(started)
 }
 
 /// True when a timer tick should run: off at 0, otherwise at or past the interval.
@@ -161,7 +201,11 @@ pub fn graph_cancel() -> bool {
     }
     CANCEL.store(true, Ordering::SeqCst);
     if workspace_backend::is_ssh_mode() {
-        loop_backend::cancel_remote_graph(Some(workspace_backend::remote()));
+        // Set the flag before reading the key: a run that publishes its key after this read sees the flag and stops.
+        let key = REMOTE_KEY.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        if let Some(key) = key {
+            loop_backend::cancel_remote_key(Some(workspace_backend::remote()), &key);
+        }
     }
     true
 }
@@ -180,5 +224,30 @@ mod tests {
     #[test]
     fn cancel_with_no_run_in_flight_reports_nothing_to_stop() {
         assert!(!graph_cancel());
+    }
+
+    #[test]
+    fn an_older_helper_refusing_the_graph_kind_maps_to_the_version_message() {
+        let refusal = FsError { code: "bad_request", message: "the argument `req` is missing or invalid: unknown variant `graph`".into() };
+        let mapped = older_helper_refusal(refusal);
+        assert_eq!((mapped.code, mapped.message.as_str()), (VERSION_CODE, VERSION_MESSAGE));
+        let other = FsError { code: "bad_request", message: "the argument `req` is missing or invalid: missing field".into() };
+        assert_eq!(older_helper_refusal(other).message, "the argument `req` is missing or invalid: missing field");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_local_run_hands_the_spec_to_the_core_and_installs_the_graph() {
+        let dir = std::env::temp_dir().join(format!("llmide-host-graph-local-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let cli = dir.join("fake-cli.js");
+        std::fs::write(&cli, "out=\"\"\nwhile [ $# -gt 0 ]; do if [ \"$1\" = \"--out\" ]; then out=\"$2\"; fi; shift; done\nprintf '{\"nodes\":[{\"id\":\"a\"}],\"edges\":[]}' > \"$out\"\n").unwrap();
+        let tools = GraphTools { node: "/bin/sh".into(), cli };
+        let spec = GraphSpec { mode: "code".into(), ..GraphSpec::default() };
+        let done = run_local(&dir, &tools, &spec).unwrap();
+        assert_eq!((done.path.as_str(), done.nodes), ("system/graph/graph-code.json", 1));
+        assert!(dir.join("system/graph/graph-code.json").is_file());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
