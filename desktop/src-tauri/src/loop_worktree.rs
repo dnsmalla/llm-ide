@@ -12,6 +12,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+use crate::loop_backend;
 
 use llmide_workspace_core::loops::worktree as wt_core;
 #[cfg(test)]
@@ -192,32 +195,56 @@ pub(crate) fn clear_factory_output_for(run_id: Option<&str>, rel: &str) -> Resul
 
 #[tauri::command]
 pub async fn loop_clear_factory_output(path: String, run_id: Option<String>) -> Result<(), String> {
-    crate::workspace_backend::refuse_in_ssh_mode().map_err(|e| e.message)?;
-    blocking(move || clear_factory_output_for(run_id.as_deref(), &path)).await
+    let (local_path, local_run) = (path.clone(), run_id.clone());
+    loop_backend::switch(
+        move || clear_factory_output_for(local_run.as_deref(), &local_path),
+        move |remote, connector| {
+            loop_backend::remote_short(remote, connector, "loop_clear_factory_output", json!({"path": path, "runId": run_id}))
+        },
+    )
+    .await
 }
 
 #[tauri::command]
 pub async fn loop_worktree_status(run_id: String) -> Result<WorktreeStatus, String> {
-    crate::workspace_backend::refuse_in_ssh_mode().map_err(|e| e.message)?;
-    blocking(move || status_in(&resolve(&run_id, None)?)).await
+    let local_run = run_id.clone();
+    loop_backend::switch(
+        move || status_in(&resolve(&local_run, None)?),
+        move |remote, connector| loop_backend::remote_short(remote, connector, "loop_worktree_status", json!({"runId": run_id})),
+    )
+    .await
 }
 
 #[tauri::command]
 pub async fn loop_worktree_checkpoint(run_id: String) -> Result<String, String> {
-    crate::workspace_backend::refuse_in_ssh_mode().map_err(|e| e.message)?;
-    blocking(move || checkpoint_in(&resolve(&run_id, None)?)).await
+    let local_run = run_id.clone();
+    loop_backend::switch(
+        move || checkpoint_in(&resolve(&local_run, None)?),
+        move |remote, connector| loop_backend::remote_short(remote, connector, "loop_worktree_checkpoint", json!({"runId": run_id})),
+    )
+    .await
 }
 
 #[tauri::command]
 pub async fn loop_worktree_restore(run_id: String, tree: String) -> Result<(), String> {
-    crate::workspace_backend::refuse_in_ssh_mode().map_err(|e| e.message)?;
-    blocking(move || restore_in(&resolve(&run_id, None)?, &tree)).await
+    let (local_run, local_tree) = (run_id.clone(), tree.clone());
+    loop_backend::switch(
+        move || restore_in(&resolve(&local_run, None)?, &local_tree),
+        move |remote, connector| {
+            loop_backend::remote_short(remote, connector, "loop_worktree_restore", json!({"runId": run_id, "tree": tree}))
+        },
+    )
+    .await
 }
 
 #[tauri::command]
 pub async fn loop_repo_branch(run_id: String) -> Result<Option<String>, String> {
-    crate::workspace_backend::refuse_in_ssh_mode().map_err(|e| e.message)?;
-    blocking(move || Ok(repo_branch_in(&resolve(&run_id, None)?))).await
+    let local_run = run_id.clone();
+    loop_backend::switch(
+        move || Ok(repo_branch_in(&resolve(&local_run, None)?)),
+        move |remote, connector| loop_backend::remote_short(remote, connector, "loop_repo_branch", json!({"runId": run_id})),
+    )
+    .await
 }
 
 fn active_project() -> Result<PathBuf, String> {
@@ -225,73 +252,97 @@ fn active_project() -> Result<PathBuf, String> {
     llmide_workspace_core::paths::checked_root(&root).map_err(|e| e.message)
 }
 
+/// `loop_worktree_prepare` on this computer: a Loop run cuts its branch in the named repo, or a Factory run cuts
+/// `run_id`'s branch.
+fn prepare_local(repo_rel: String, run_id: String, base: Option<String>, task: String, loop_slug: Option<String>, fresh: Option<bool>) -> Result<RunInfo, String> {
+    let project = active_project()?;
+    let repo = llmide_workspace_core::fs::resolve_existing(&project, &repo_rel).map_err(|e| e.message)?;
+    if !repo.join(".git").exists() {
+        return Err("that folder is not a git repository".into());
+    }
+    match loop_slug.as_deref() {
+        Some(slug) => prepare_loop_in(&project, &repo, slug, base.as_deref(), &task, fresh == Some(true)),
+        None => prepare_in(&project, &repo, &run_id, base.as_deref(), &task),
+    }
+}
+
 #[tauri::command]
 pub async fn loop_worktree_prepare(repo_rel: String, run_id: String, base: Option<String>, task: String, loop_slug: Option<String>, fresh: Option<bool>) -> Result<RunInfo, String> {
-    crate::workspace_backend::refuse_in_ssh_mode().map_err(|e| e.message)?;
-    blocking(move || {
-        let project = active_project()?;
-        let repo = llmide_workspace_core::fs::resolve_existing(&project, &repo_rel).map_err(|e| e.message)?;
-        if !repo.join(".git").exists() {
-            return Err("that folder is not a git repository".into());
-        }
-        match loop_slug.as_deref() {
-            Some(slug) => prepare_loop_in(&project, &repo, slug, base.as_deref(), &task, fresh == Some(true)),
-            None => prepare_in(&project, &repo, &run_id, base.as_deref(), &task),
-        }
-    })
+    let args = json!({"repoRel": repo_rel, "runId": run_id, "base": base, "task": task, "loopSlug": loop_slug, "fresh": fresh});
+    loop_backend::switch(
+        move || prepare_local(repo_rel, run_id, base, task, loop_slug, fresh),
+        move |remote, connector| loop_backend::remote_short(remote, connector, "loop_worktree_prepare", args),
+    )
     .await
 }
 
 /// `since` absent is the whole run diff; present is the diff against that checkpoint tree (one step's change).
 #[tauri::command]
 pub async fn loop_worktree_diff(run_id: String, since: Option<String>) -> Result<WorktreeDiff, String> {
-    crate::workspace_backend::refuse_in_ssh_mode().map_err(|e| e.message)?;
-    blocking(move || {
-        let info = resolve(&run_id, None)?;
-        match since {
-            Some(tree) => diff_since_in(&info, &tree),
-            None => diff_in(&info),
-        }
-    })
+    let (local_run, local_since) = (run_id.clone(), since.clone());
+    loop_backend::switch(
+        move || {
+            let info = resolve(&local_run, None)?;
+            match local_since {
+                Some(tree) => diff_since_in(&info, &tree),
+                None => diff_in(&info),
+            }
+        },
+        move |remote, connector| {
+            loop_backend::remote_short(remote, connector, "loop_worktree_diff", json!({"runId": run_id, "since": since}))
+        },
+    )
     .await
 }
 
 #[tauri::command]
 pub async fn loop_worktree_remove(run_id: String) -> Result<(), String> {
-    crate::workspace_backend::refuse_in_ssh_mode().map_err(|e| e.message)?;
-    blocking(move || remove_in(&resolve(&run_id, None)?)).await
+    let local_run = run_id.clone();
+    loop_backend::switch(
+        move || remove_in(&resolve(&local_run, None)?),
+        move |remote, connector| loop_backend::remote_short(remote, connector, "loop_worktree_remove", json!({"runId": run_id})),
+    )
+    .await
 }
 
 /// True when the worktree and branch were removed because the branch holds no commit beyond its base.
 #[tauri::command]
 pub async fn loop_worktree_remove_if_empty(run_id: String) -> Result<bool, String> {
-    crate::workspace_backend::refuse_in_ssh_mode().map_err(|e| e.message)?;
-    blocking(move || remove_if_empty_in(&resolve(&run_id, None)?)).await
+    let local_run = run_id.clone();
+    loop_backend::switch(
+        move || remove_if_empty_in(&resolve(&local_run, None)?),
+        move |remote, connector| loop_backend::remote_short(remote, connector, "loop_worktree_remove_if_empty", json!({"runId": run_id})),
+    )
+    .await
 }
 
 /// `direction`: "in" copies the Loop's saved state into the worktree, "out" copies it back to the main tree.
 #[tauri::command]
 pub async fn loop_worktree_state_sync(run_id: String, direction: String) -> Result<usize, String> {
-    crate::workspace_backend::refuse_in_ssh_mode().map_err(|e| e.message)?;
-    blocking(move || {
-        let to_worktree = match direction.as_str() {
-            "in" => true,
-            "out" => false,
-            _ => return Err("direction must be in or out".into()),
-        };
-        sync_state_in(&resolve(&run_id, None)?, to_worktree)
-    })
+    let (local_run, local_direction) = (run_id.clone(), direction.clone());
+    loop_backend::switch(
+        move || {
+            let to_worktree = match local_direction.as_str() {
+                "in" => true,
+                "out" => false,
+                _ => return Err("direction must be in or out".into()),
+            };
+            sync_state_in(&resolve(&local_run, None)?, to_worktree)
+        },
+        move |remote, connector| {
+            loop_backend::remote_short(remote, connector, "loop_worktree_state_sync", json!({"runId": run_id, "direction": direction}))
+        },
+    )
     .await
 }
 
 #[tauri::command]
 pub async fn loop_worktree_list() -> Result<Vec<RunInfo>, String> {
-    crate::workspace_backend::refuse_in_ssh_mode().map_err(|e| e.message)?;
-    blocking(|| list_in(&active_project()?)).await
-}
-
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| format!("Loop worktree task failed: {e}"))?
+    loop_backend::switch(
+        || list_in(&active_project()?),
+        |remote, connector| loop_backend::remote_short(remote, connector, "loop_worktree_list", json!({})),
+    )
+    .await
 }
 
 /// Forgets a removed run on the host: its registry entry, its index entry, and the env cache's use of its worktree

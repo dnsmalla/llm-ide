@@ -14,7 +14,10 @@ use std::sync::{LazyLock, Mutex, MutexGuard};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+use crate::loop_backend;
 
 use crate::loop_approval::ApprovalStore;
 
@@ -330,22 +333,33 @@ pub async fn loop_run_stage(app: tauri::AppHandle, stage_id: String, loop_id: Op
 /// Stops one run: `None` is the legacy run (key ""), `Some(run_id)` only that run. A malformed id is ignored.
 #[tauri::command]
 pub fn loop_cancel(run_id: Option<String>) {
-    match run_id.as_deref() {
-        None => request_cancel(""),
-        Some(id) if crate::loop_worktree::valid_run_id(id) => request_cancel(id),
-        Some(_) => {}
+    let key = match run_id.as_deref() {
+        None => String::new(),
+        Some(id) if crate::loop_worktree::valid_run_id(id) => id.to_string(),
+        Some(_) => return,
+    };
+    if crate::workspace_backend::is_ssh_mode() {
+        // The stop reaches the helper over the channel, which can take a moment; the screen must not wait for it.
+        std::thread::spawn(move || loop_backend::cancel(&key));
+    } else {
+        request_cancel(&key);
     }
 }
 
 #[tauri::command]
-pub fn loop_work_root() -> Result<String, String> {
-    crate::workspace_backend::refuse_in_ssh_mode().map_err(|e| e.message)?;
-    let root = crate::project::active_root().ok_or_else(|| "open a project first".to_string())?;
-    crate::fs_ops::checked_root(&root).map_err(|e| e.message)?;
-    Ok(work_root(&root).to_string_lossy().into_owned())
+pub async fn loop_work_root() -> Result<String, String> {
+    loop_backend::switch(
+        || {
+            let root = crate::project::active_root().ok_or_else(|| "open a project first".to_string())?;
+            crate::fs_ops::checked_root(&root).map_err(|e| e.message)?;
+            Ok(work_root(&root).to_string_lossy().into_owned())
+        },
+        |remote, connector| loop_backend::remote_short(remote, connector, "loop_work_root", json!({})),
+    )
+    .await
 }
 
-#[derive(Serialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentStatus {
     pub python: Option<String>,
@@ -390,9 +404,13 @@ pub(crate) fn revert_paths_for(run_id: Option<&str>, expected_root: Option<&str>
 
 #[tauri::command]
 pub async fn loop_revert_paths(paths: Vec<String>, created: Option<Vec<String>>, run_id: Option<String>, expected_root: Option<String>) -> Result<(), String> {
-    crate::workspace_backend::refuse_in_ssh_mode().map_err(|e| e.message)?;
-    tauri::async_runtime::spawn_blocking(move || revert_paths_for(run_id.as_deref(), expected_root.as_deref(), &paths, &created.unwrap_or_default()))
-        .await.map_err(|e| format!("revert task failed: {e}"))?
+    let args = json!({"paths": paths, "created": created, "runId": run_id, "expectedRoot": expected_root});
+    let (local_run, local_expected) = (run_id.clone(), expected_root.clone());
+    loop_backend::switch(
+        move || revert_paths_for(local_run.as_deref(), local_expected.as_deref(), &paths, &created.unwrap_or_default()),
+        move |remote, connector| loop_backend::remote_short(remote, connector, "loop_revert_paths", args),
+    )
+    .await
 }
 
 /// `loop_changed_paths` without Tauri: the legacy work root, or the run's worktree when `run_id` is given.
@@ -415,23 +433,30 @@ pub(crate) fn run_changes_for(run_id: Option<&str>, expected_root: Option<&str>,
 
 #[tauri::command]
 pub async fn loop_changed_paths(run_id: Option<String>, expected_root: Option<String>, since_base: Option<bool>) -> Result<Vec<String>, String> {
-    crate::workspace_backend::refuse_in_ssh_mode().map_err(|e| e.message)?;
-    tauri::async_runtime::spawn_blocking(move || run_changes_for(run_id.as_deref(), expected_root.as_deref(), since_base.unwrap_or(false)))
-        .await.map_err(|e| format!("changed paths task failed: {e}"))?
+    let args = json!({"runId": run_id, "expectedRoot": expected_root, "sinceBase": since_base});
+    let (local_run, local_expected) = (run_id.clone(), expected_root.clone());
+    loop_backend::switch(
+        move || run_changes_for(local_run.as_deref(), local_expected.as_deref(), since_base.unwrap_or(false)),
+        move |remote, connector| loop_backend::remote_short(remote, connector, "loop_changed_paths", args),
+    )
+    .await
 }
 
 #[tauri::command]
 pub async fn loop_environment_check() -> Result<EnvironmentStatus, String> {
-    crate::workspace_backend::refuse_in_ssh_mode().map_err(|e| e.message)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let root = crate::project::active_root().ok_or_else(|| "open a project first".to_string())?;
-        crate::fs_ops::checked_root(&root).map_err(|e| e.message)?;
-        Ok(EnvironmentStatus {
-            python: version_of("python3", &["--version"]),
-            node: version_of("node", &["--version"]),
-            git: version_of("git", &["--version"]),
-        })
-    }).await.map_err(|e| format!("environment task failed: {e}"))?
+    loop_backend::switch(
+        || {
+            let root = crate::project::active_root().ok_or_else(|| "open a project first".to_string())?;
+            crate::fs_ops::checked_root(&root).map_err(|e| e.message)?;
+            Ok(EnvironmentStatus {
+                python: version_of("python3", &["--version"]),
+                node: version_of("node", &["--version"]),
+                git: version_of("git", &["--version"]),
+            })
+        },
+        |remote, connector| loop_backend::remote_short(remote, connector, "loop_environment_check", json!({})),
+    )
+    .await
 }
 
 #[tauri::command]
@@ -450,15 +475,17 @@ mod tests {
     use super::*;
     use std::process::Stdio;
 
+    /// In SSH mode these read the server's folder, never this computer's project. With no server folder open the
+    /// answer is the same `no_project` text the Explorer gives, before any connect is tried.
     #[test]
-    fn project_commands_refuse_in_ssh_mode_before_reading_the_local_project() {
+    fn project_commands_use_the_server_in_ssh_mode_not_this_computer() {
         let _mode = crate::core_host::process_mode_guard();
         crate::core_host::set_process_mode(2);
-        let work_root = loop_work_root();
+        let work_root = tauri::async_runtime::block_on(loop_work_root());
         let env_check = tauri::async_runtime::block_on(loop_environment_check());
         crate::core_host::set_process_mode(0);
-        assert!(work_root.unwrap_err().contains("SSH server mode"));
-        assert!(env_check.unwrap_err().contains("SSH server mode"));
+        assert_eq!(work_root.unwrap_err(), "no project is open");
+        assert_eq!(env_check.unwrap_err(), "no project is open");
     }
 
     /// A stage command for the host's stage shell: `printf` under `/bin/sh`, `echo` under `cmd.exe` (whose output
