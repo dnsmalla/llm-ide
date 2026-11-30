@@ -111,3 +111,51 @@ fn mac_only_has_reasons() {
         assert!(!reason.trim().is_empty(), "`{name}` has an empty MAC_ONLY reason");
     }
 }
+
+/// SHARED commands whose route is not visible in their own body. Each one is still SHARED
+/// (it works in SSH mode today); the test just cannot see the route. Keep this list short.
+const ROUTE_EXCEPTIONS: &[(&str, &str)] = &[
+    // Stateless liveness probe: it answers the same in both modes and needs no server call.
+    ("ping", "stateless liveness probe, the same answer in both modes"),
+    // Id-keyed: the terminal table holds SSH terminals too; pty_spawn creates them on the server.
+    ("pty_write", "id-keyed, acts on a terminal that pty_spawn created on the server"),
+    ("pty_resize", "id-keyed, acts on a terminal that pty_spawn created on the server"),
+    ("pty_ack", "id-keyed, acts on a terminal that pty_spawn created on the server"),
+    ("pty_kill", "id-keyed, acts on a terminal that pty_spawn created on the server"),
+    // Route through workspace_backend::project_info / reset, which call remote() internally.
+    ("project_active", "routes via workspace_backend::project_info, which calls remote()"),
+    ("project_close", "routes via workspace_backend::reset, which calls remote()"),
+    ("remote_ssh_workspace_close", "routes via workspace_backend::reset, which calls remote()"),
+];
+
+/// True when the code after the signature routes to the server, by the Ruling 6 markers.
+fn routes_to_server(body: &str) -> bool {
+    let code = body.split_once('{').map_or(body, |(_, rest)| rest);
+    ["dispatch(", "on_remote(", "project_call_with(", "workspace_backend::remote("]
+        .iter()
+        .any(|marker| code.contains(marker))
+        || (code.contains("is_ssh_mode()") && (code.contains("_remote(") || code.contains("remote_")))
+}
+
+#[test]
+fn shared_commands_route_to_server() {
+    let sources = source_files();
+    for name in SHARED {
+        if ROUTE_EXCEPTIONS.iter().any(|(excepted, _)| excepted == name) {
+            continue;
+        }
+        let routed = sources
+            .iter()
+            .flat_map(|source| fn_bodies(source, name))
+            .any(routes_to_server);
+        assert!(routed, "`{name}` is SHARED but its body has no server route (Ruling 6)");
+    }
+}
+
+#[test]
+fn route_exceptions_are_shared() {
+    for (name, reason) in ROUTE_EXCEPTIONS {
+        assert!(!reason.trim().is_empty(), "`{name}` route exception has no reason");
+        assert!(SHARED.contains(name), "`{name}` is a route exception but not SHARED");
+    }
+}
