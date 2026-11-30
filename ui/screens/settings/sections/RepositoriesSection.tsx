@@ -288,7 +288,7 @@ export default function RepositoriesSection() {
       await importIssuesFor(r, true);
       return true;
     } catch (e) {
-      const msg = cloneError(e);
+      const msg = cloneError(e, provider.id, ssh);
       if (opts.quiet && /already exists/i.test(msg)) return true;
       if (!opts.silent) setError(msg);
       return false;
@@ -317,7 +317,7 @@ export default function RepositoriesSection() {
     });
   };
   const patchRepo = (r: SavedRepo, patch: Partial<SavedRepo>) => edit((c) => updateSavedRepo(c, provider.id, r.id, patch));
-  const urlError = (r: SavedRepo): string | null => (r.url.trim() ? validateRepoUrl(r.url) : null);
+  const urlError = (r: SavedRepo): string | null => (r.url.trim() ? validateRepoUrl(r.url, provider.id) : null);
 
   return (
     <div className="st-stack">
@@ -470,7 +470,7 @@ export default function RepositoriesSection() {
                       spellCheck={false}
                       aria-invalid={urlError(r) !== null}
                       onChange={(e) => patchRepo(r, { url: e.target.value })}
-                      onBlur={() => { if (shouldProvision(r, ssh)) autoProvision(r); }}
+                      onBlur={() => { if (shouldProvision(r, ssh, provider.id)) autoProvision(r); }}
                     />
                     {urlError(r) ? <span className="st-hint" role="alert">{urlError(r)}</span> : null}
                   </label>

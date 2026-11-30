@@ -157,8 +157,26 @@ const CLONE_MAX = 200;
 // for a private repo the token cannot see, so it is treated as an access failure too.
 const CLONE_AUTH_FAILURE = /Access denied|Authentication failed|could not read Username|HTTP Basic|(?:error|HTTP|returned error):? 40[13]\b|Repository not found/i;
 
+// NOTE: the generic sentence is only for an unknown provider; each host names the scope its own tokens need.
 const CLONE_AUTH_TEXT =
   "The repository refused access. If it is private, paste a personal access token with read access (GitHub: repo scope; GitLab: read_repository) and press Clone again.";
+
+const CLONE_AUTH_TEXT_BY_PROVIDER: Record<string, string> = {
+  github:
+    "GitHub refused access. If the repository is private, the token needs the repo scope (or, for a fine-grained token, Contents: Read). Paste or save a token and press Clone again.",
+  gitlab:
+    "GitLab refused access. If the project is private, the token needs read_repository (or api), and your account must have access to the project. Paste or save a token and press Clone again.",
+};
+
+// NOTE: over SSH the core reads the token from the server's vault, not from this computer, so the user must save it there.
+const CLONE_AUTH_SSH_SUFFIX = " Over SSH the token must be saved on this server.";
+
+/** The refusal sentence for a provider, with the SSH hint when the clone runs on a server. */
+function cloneAuthText(provider: string | undefined, ssh: boolean): string {
+  const text = provider !== undefined ? CLONE_AUTH_TEXT_BY_PROVIDER[provider] : undefined;
+  if (text === undefined) return CLONE_AUTH_TEXT;
+  return ssh ? `${text}${CLONE_AUTH_SSH_SUFFIX}` : text;
+}
 
 /** Cut text to at most `max` characters, ending at the last whole word, with "…" when it was cut. */
 function cutAtWord(text: string, max: number): string {
@@ -171,13 +189,16 @@ function cutAtWord(text: string, max: number): string {
   return `${(lastSpace > 0 ? head.slice(0, lastSpace) : head).trimEnd()}…`;
 }
 
-/** A clone failure's sentence: the no-project text, a friendly auth refusal, the host's message, or a generic one. */
-export function cloneError(e: unknown): string {
+/**
+ * A clone failure's sentence: the no-project text, a friendly auth refusal naming the provider's token scope, the
+ * host's message, or a generic one. Without a known provider the auth refusal keeps the generic sentence.
+ */
+export function cloneError(e: unknown, provider?: string, ssh = false): string {
   if (hostErrorCode(e) === "no_project") return PATHS_TEXT.noProject;
   if (hostErrorCode(e) === "not_a_project") return PATHS_TEXT.serverOutdated;
   const text = hostErrorMessage(e);
   if (!text) return "The clone failed.";
   // Checked on the full text, before cutting, so a marker past the limit still counts.
-  if (CLONE_AUTH_FAILURE.test(text)) return CLONE_AUTH_TEXT;
+  if (CLONE_AUTH_FAILURE.test(text)) return cloneAuthText(provider, ssh);
   return cutAtWord(text, CLONE_MAX);
 }
