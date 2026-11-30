@@ -231,9 +231,6 @@ fn worktree_state_sync(root: &Path, args: &Value) -> R<Value> {
     to_value(&sync_state_in(&info, to_worktree).map_err(loop_failed)?)
 }
 
-/// `loop_spec`: the command an approval is bound to, and its hash, read from the project's own `system/loop.json` or
-/// fault reports. The command comes from the project's files, never from the caller. A run id is only checked, so the
-/// read is the same file the host reads when it mints the approval.
 /// What a Loop's approval covers, read from the project's files: the enabled shell stages (the environment setup
 /// included, under its reserved id) and the fault verify commands when the loop has a Regression stage. The host
 /// approves exactly these texts, so the host and the helper read them with this one function.
@@ -267,6 +264,9 @@ pub fn loop_items(root: &Path, loop_id: &str) -> Result<LoopItems, String> {
     Ok(LoopItems { loop_name, stages, faults })
 }
 
+/// `loop_spec`: the command an approval is bound to, and its hash, read from the project's own `system/loop.json` or
+/// fault reports. The command comes from the project's files, never from the caller. A run id is only checked, so the
+/// read is the same file the host reads when it mints the approval.
 fn loop_spec(root: &Path, args: &Value) -> R<Value> {
     if let Some(id) = arg::<Option<String>>(args, "runId")? {
         run_info(root, &id)?;

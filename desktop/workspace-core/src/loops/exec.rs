@@ -57,13 +57,8 @@ pub struct StageHooks<'a> {
 const MAX_CAPTURE: usize = 400_000;
 /// Of `MAX_CAPTURE`, the part kept from the start; the rest is the most recent tail.
 const CAPTURE_HEAD: usize = MAX_CAPTURE / 2;
-const DEFAULT_TIMEOUT_SECS: u64 = 600;
-
-/// The timeout a job runs under, in seconds: its own, or the default, clamped as `run_stage_with` clamps it. The SSH
-/// host waits for a job's result at most this long plus a grace period, so both sides agree on one number.
-pub fn job_timeout_secs(timeout_secs: Option<u64>) -> u64 {
-    timeout_secs.unwrap_or(DEFAULT_TIMEOUT_SECS).clamp(1, 86_400)
-}
+/// The limit for a stage or fault command when the caller names none. Env setup has its own, longer default.
+pub const DEFAULT_TIMEOUT_SECS: u64 = 600;
 /// TERM, then this long for the group to stop, then KILL. A stage that cleans up on TERM gets the time to do so.
 const KILL_GRACE: Duration = Duration::from_secs(3);
 /// How long the pipes get to close once the stage is over; a background process may keep one open.
@@ -71,7 +66,7 @@ const COLLECT_GRACE: Duration = Duration::from_secs(2);
 
 /// Runs `command` in `work` under `hooks`. Errors are text for the UI; a timeout or cancel is a `StageRun` flag.
 pub fn run_stage_with(work: &Path, command: &str, env: &ShellEnv, timeout_secs: Option<u64>, sink: Option<OutputSink>, hooks: &StageHooks<'_>) -> Result<StageRun, String> {
-    let timeout = Duration::from_secs(job_timeout_secs(timeout_secs));
+    let timeout = Duration::from_secs(timeout_secs.unwrap_or(DEFAULT_TIMEOUT_SECS).clamp(1, 86_400));
     let started = Instant::now();
     if (hooks.stop)() {
         return Ok(StageRun { exit_code: None, stdout: String::new(), stderr: String::new(), timed_out: false, cancelled: true, duration_ms: 0 });

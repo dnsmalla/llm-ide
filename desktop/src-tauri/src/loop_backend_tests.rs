@@ -300,10 +300,11 @@ fn wait_until(done: impl Fn() -> bool) {
     }
 }
 
-/// Sends the helper's `loop_done` for `key` once the job has been started, from another thread.
-fn finish_job_later(helper: Arc<FakeHelper>, key: &'static str, ok: Value) -> std::thread::JoinHandle<()> {
+/// Sends the helper's `loop_done` for `key` once the `nth` job (1-based) has been started, from another thread. The
+/// count matters when one test starts several jobs: an earlier start must not release a later job's emitter early.
+fn finish_job_later(helper: Arc<FakeHelper>, nth: usize, key: &'static str, ok: Value) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
-        helper.wait_for("loop_job_start");
+        wait_until(|| helper.sent("loop_job_start").len() >= nth);
         helper.emit(EventKind::Loop, json!({"key": key, "ok": ok}));
     })
 }
@@ -374,7 +375,7 @@ fn stage_run_sends_the_hash_of_the_text_the_host_approved() {
     let (remote, conn, store) = (open_remote(), FakeConnector(helper.clone()), ApprovalStore::new());
     let out = remote_approve_loop(&remote, &conn, "l1", Some(SSH_AA), &store, NOW, |_, _| true).unwrap().expect("accepted");
     let grant = Grant { store: &store, token: Some(&out.token), backend: Some(SSH_AA), now: NOW + 1 };
-    let emitter = finish_job_later(helper.clone(), ":s1", stage_run_json());
+    let emitter = finish_job_later(helper.clone(), 1, ":s1", stage_run_json());
     let run = remote_stage(&remote, &conn, &grant, "s1", Some("l1"), None, None, None).unwrap();
     emitter.join().unwrap();
     assert_eq!(run.exit_code, Some(0));
@@ -388,7 +389,7 @@ fn regression_stage_runs_without_approval_and_not_in_a_worktree() {
     let helper = server_helper(server, false);
     let (remote, store) = (open_remote(), ApprovalStore::new());
     let grant = Grant { store: &store, token: None, backend: None, now: NOW };
-    let emitter = finish_job_later(helper.clone(), ":r1", stage_run_json());
+    let emitter = finish_job_later(helper.clone(), 1, ":r1", stage_run_json());
     remote_stage(&remote, &FakeConnector(helper.clone()), &grant, "r1", Some("l1"), None, None, None).expect("the sweep runs");
     emitter.join().unwrap();
     let sent = helper.sent("loop_job_start");
@@ -407,9 +408,9 @@ fn env_hit_runs_without_a_grant_and_sends_no_hash() {
     let (remote, store) = (open_remote(), ApprovalStore::new());
     let conn = FakeConnector(helper.clone());
     // No token at all, then a token with no grant behind it: neither sends a hash, so a hit still runs.
-    for token in [None, Some("no-such-grant")] {
+    for (nth, token) in [(1, None), (2, Some("no-such-grant"))] {
         let grant = Grant { store: &store, token, backend: Some(SSH_AA), now: NOW };
-        let emitter = finish_job_later(helper.clone(), "run-env:env", json!({"status": "restored", "message": "m", "key": null, "output": null}));
+        let emitter = finish_job_later(helper.clone(), nth, "run-env:env", json!({"status": "restored", "message": "m", "key": null, "output": null}));
         let prepared = remote_env(&remote, &conn, &grant, "l1", "run-env", None).expect("a hit needs no grant");
         emitter.join().unwrap();
         assert_eq!(prepared.status, "restored");
@@ -426,7 +427,7 @@ fn env_setup_sends_the_hash_when_the_host_holds_a_grant() {
     let (remote, conn, store) = (open_remote(), FakeConnector(helper.clone()), ApprovalStore::new());
     let out = remote_approve_loop(&remote, &conn, "l1", Some(SSH_AA), &store, NOW, |_, _| true).unwrap().expect("accepted");
     let grant = Grant { store: &store, token: Some(&out.token), backend: Some(SSH_AA), now: NOW + 1 };
-    let emitter = finish_job_later(helper.clone(), "run-env2:env", json!({"status": "built", "message": "m", "key": "k", "output": ""}));
+    let emitter = finish_job_later(helper.clone(), 1, "run-env2:env", json!({"status": "built", "message": "m", "key": "k", "output": ""}));
     remote_env(&remote, &conn, &grant, "l1", "run-env2", None).unwrap();
     emitter.join().unwrap();
     assert_eq!(helper.sent("loop_job_start")[0]["req"]["expectedHash"], json!(command_hash("npm ci")));
@@ -470,4 +471,18 @@ fn stop_before_the_start_reply_is_sent_again_after_it() {
     remote_job(&remote, &FakeConnector(helper.clone()), &req, None).expect("the job ends");
     emitter.join().unwrap();
     assert_eq!(helper.sent("loop_cancel").len(), 2, "the stop before the reply, and again after it");
+}
+
+/// Each kind's wait is its own limit plus the grace: env setup defaults to 30 minutes, a stage to 10.
+#[test]
+fn job_ceiling_follows_the_kinds_default_limit() {
+    let mut env = stage_req("run-ceil", "s", "h");
+    env.kind = JobKind::Env;
+    env.timeout_secs = None;
+    assert_eq!(job_ceiling(&env), Duration::from_secs(1830));
+    let mut stage = stage_req("run-ceil", "s", "h");
+    stage.timeout_secs = None;
+    assert_eq!(job_ceiling(&stage), Duration::from_secs(630));
+    stage.timeout_secs = Some(60);
+    assert_eq!(job_ceiling(&stage), Duration::from_secs(90));
 }

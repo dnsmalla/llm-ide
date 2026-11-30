@@ -236,3 +236,13 @@ fn env_setup_without_a_hash_on_a_miss_is_refused() {
     assert!(!std::path::Path::new(&info.worktree).join("made.txt").exists());
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// The default limit is decided per kind, in one place: env setup is 30 minutes, a stage or fault command 10.
+#[test]
+fn job_timeout_defaults_per_kind() {
+    assert_eq!(job_timeout_secs(JobKind::Env, None), 1800);
+    assert_eq!(job_timeout_secs(JobKind::Stage, None), 600);
+    assert_eq!(job_timeout_secs(JobKind::Fault, None), 600);
+    assert_eq!(job_timeout_secs(JobKind::Env, Some(60)), 60, "a named limit wins");
+    assert_eq!(job_timeout_secs(JobKind::Stage, Some(0)), 1, "clamped to at least a second");
+}

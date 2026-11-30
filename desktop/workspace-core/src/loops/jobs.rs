@@ -21,8 +21,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::commands::to_value;
-use crate::loops::env_cache::{apply_env, prepare_with, EnvCacheSpec, SetupHooks};
-use crate::loops::exec::{run_stage_with, OutputSink, ShellEnv, StageHooks, StageRun};
+use crate::loops::env_cache::{apply_env, prepare_with, EnvCacheSpec, SetupHooks, DEFAULT_SETUP_TIMEOUT_SECS};
+use crate::loops::exec::{run_stage_with, OutputSink, ShellEnv, StageHooks, StageRun, DEFAULT_TIMEOUT_SECS};
 use crate::loops::spec::{command_hash, fault_verify_command_in, has_fixed_faults, resolve_stage, walk_faults, work_root, REGRESSIONS_DIR};
 use crate::loops::worktree::{resolve_in, RunInfo};
 use crate::paths::checked_root;
@@ -71,6 +71,16 @@ pub const APPROVAL_STALE: &str = "approval_stale";
 
 /// The text the UI shows for a refused job. The host displays it as-is, so it must say what to do next.
 pub const APPROVAL_STALE_MESSAGE: &str = "This command changed after it was approved. Approve it again.";
+
+/// The timeout a job runs under, in seconds: its own, or its kind's default, clamped to a day. This is the one place
+/// the default is decided; the job runs with it and the SSH host waits for the job's result with it plus a grace.
+pub fn job_timeout_secs(kind: JobKind, timeout_secs: Option<u64>) -> u64 {
+    let default = match kind {
+        JobKind::Env => DEFAULT_SETUP_TIMEOUT_SECS,
+        JobKind::Stage | JobKind::Fault => DEFAULT_TIMEOUT_SECS,
+    };
+    timeout_secs.unwrap_or(default).clamp(1, 86_400)
+}
 
 /// Key of a running job in the cancel and output registries: one per run and kind, so Stop on one run never stops another.
 pub fn job_key(req: &JobReq) -> String {
@@ -160,7 +170,7 @@ fn run_stage_job(root: &Path, req: &JobReq, env: &ShellEnv, sink: Option<OutputS
     }
     check_hash(&spec.command, req.expected_hash.as_deref())?;
     let work = job_work(root, req.run_id.as_deref())?;
-    let run = run_shell(&work, &spec.command, env, req.timeout_secs, sink, cancel).map_err(loop_failed)?;
+    let run = run_shell(&work, &spec.command, env, Some(job_timeout_secs(req.kind, req.timeout_secs)), sink, cancel).map_err(loop_failed)?;
     to_value(&run)
 }
 
@@ -171,7 +181,7 @@ fn run_fault_job(root: &Path, req: &JobReq, env: &ShellEnv, sink: Option<OutputS
     let command = fault_verify_command_in(root, &req.rel).map_err(loop_failed)?;
     check_hash(&command, req.expected_hash.as_deref())?;
     let work = job_work(root, req.run_id.as_deref())?;
-    let run = run_shell(&work, &command, env, req.timeout_secs, sink, cancel).map_err(loop_failed)?;
+    let run = run_shell(&work, &command, env, Some(job_timeout_secs(req.kind, req.timeout_secs)), sink, cancel).map_err(loop_failed)?;
     to_value(&run)
 }
 
@@ -192,7 +202,8 @@ fn run_env_job(root: &Path, req: &JobReq, env: &ShellEnv, sink: Option<OutputSin
     };
     let run = |work: &Path, command: &str, timeout: Option<u64>| run_shell(work, command, env, timeout, sink.clone(), cancel);
     let hooks = SetupHooks { begin: &|| {}, authorize: &authorize, run: &run };
-    let prepared = prepare_with(root, Path::new(&info.worktree), &req.loop_id, req.timeout_secs, &hooks);
+    let timeout = Some(job_timeout_secs(req.kind, req.timeout_secs));
+    let prepared = prepare_with(root, Path::new(&info.worktree), &req.loop_id, timeout, &hooks);
     match prepared {
         Ok(prep) => to_value(&prep),
         Err(_) if stale.get() => Err(FsError { code: APPROVAL_STALE, message: APPROVAL_STALE_MESSAGE.to_string() }),

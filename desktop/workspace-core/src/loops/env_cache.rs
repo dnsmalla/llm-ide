@@ -51,7 +51,8 @@ pub const ENV_CACHE_STAGE_NAME: &str = "Set up environment";
 const MAX_KEY_FILES: usize = 16;
 const MAX_PATHS: usize = 8;
 const MAX_KEY_FILE_BYTES: u64 = 8 * 1024 * 1024;
-const DEFAULT_SETUP_TIMEOUT_SECS: u64 = 30 * 60;
+/// The limit for the environment setup command when the caller names none.
+pub const DEFAULT_SETUP_TIMEOUT_SECS: u64 = 30 * 60;
 const OUTPUT_TAIL_CHARS: usize = 4000;
 
 /// A plain relative path inside the worktree: no `..`, no root, no `\`, never `.git` or `.factory`.

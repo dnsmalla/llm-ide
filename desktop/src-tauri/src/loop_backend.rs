@@ -27,8 +27,8 @@ use std::sync::{LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use llmide_workspace_core::loops::env_cache::{EnvPrepare, ENV_CACHE_STAGE_ID};
-use llmide_workspace_core::loops::exec::{job_timeout_secs, OutputSink, StageRun};
-use llmide_workspace_core::loops::jobs::{job_key, JobKind, JobReq};
+use llmide_workspace_core::loops::exec::{OutputSink, StageRun};
+use llmide_workspace_core::loops::jobs::{job_key, job_timeout_secs, JobKind, JobReq};
 use llmide_workspace_core::loops::spec::{command_hash, normalized_rel};
 use llmide_workspace_core::wire::{BUSY_CODE, CMD_LOOP_CANCEL, CMD_LOOP_JOB_START};
 use serde::de::DeserializeOwned;
@@ -286,7 +286,7 @@ pub(crate) fn output_payload(stage_id: &str, run_id: Option<&str>, stdout: bool,
 
 /// How long the host waits for a job's result: the job's own timeout (or the default) plus [`JOB_GRACE`].
 pub(crate) fn job_ceiling(req: &JobReq) -> Duration {
-    Duration::from_secs(job_timeout_secs(req.timeout_secs)) + JOB_GRACE
+    Duration::from_secs(job_timeout_secs(req.kind, req.timeout_secs)) + JOB_GRACE
 }
 
 /// Runs one job on the helper and waits for its result, within [`job_ceiling`]. `sink` gets each output line as it
