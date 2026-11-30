@@ -217,7 +217,19 @@ pub fn ensure_scaffold(root: &Path) -> Result<(), String> {
     if !is_empty {
         return Ok(());
     }
-    scaffold(root, &NewProject::fresh(&crate::text::folder_display_name(root)))
+    scaffold(root, &NewProject::fresh(&crate::text::folder_display_name(root)))?;
+    init_repo_best_effort(root);
+    Ok(())
+}
+
+/// Makes the new project folder a git repository on `main`. Only the two callers that create a project use it
+/// (`create_project`, and `ensure_scaffold` on an empty folder), never `scaffold` itself, so Rebuild and reopening
+/// never run it.
+///
+/// NOTE: a failure here does not fail project creation. The project works without a repository, which is the state
+/// before this step existed, and a user can run `git init` by hand.
+fn init_repo_best_effort(root: &Path) {
+    let _ = crate::git::init_project_repo(root);
 }
 
 /// Rebuild: recreates the missing layout and seed files of any folder, keeping the identity of an existing marker
@@ -304,6 +316,7 @@ fn create_project_with(
         let _ = fs::remove_dir_all(&target);
         return Err(e);
     }
+    init_repo_best_effort(&target);
     let root = crate::paths::validate_root(&target, home).map_err(|e| {
         let _ = fs::remove_dir_all(&target);
         e

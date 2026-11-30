@@ -82,6 +82,8 @@ POST /kb/project/install-skills
 { "path": "/absolute/project/root", "language": "en" }
 ```
 
+New project also creates a Git repository on branch main (no commit yet).
+
 The server only installs into folders that already have `system/project.json`
 (the LLM-IDE project marker). It runs the same kit `install.sh` so Claude /
 Cursor / Codex / `.agents` / Gemini get relative skill symlinks inside that

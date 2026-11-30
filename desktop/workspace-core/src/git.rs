@@ -244,6 +244,9 @@ pub struct Opts<'a> {
     /// are always applied from the real home; in tests they are off unless this is set, so a developer's own global
     /// ignore file cannot change what a test sees.
     pub user_data_home: Option<PathBuf>,
+    /// Lets git look ABOVE the folder for a repository (the nesting probe of `init_project_repo`). Never set for a call
+    /// that reads or writes the repository itself, where the ceiling is what keeps git inside the project.
+    pub discover_above: bool,
 }
 
 /// The git subcommand in `args`, skipping leading `-c <k=v>` pairs and other global options.
@@ -423,6 +426,13 @@ pub fn run_git_opts(root: &Path, args: &[&str], cap: usize, opts: &Opts) -> R<Ou
         return gerr("lfs_unsupported", LFS_REFUSED);
     }
     let git = find_git().ok_or(FsError { code: "git_unavailable", message: "git was not found on PATH".into() })?;
+    run_git_with(&git, root, args, cap, opts)
+}
+
+/// The spawn-and-capture step every call goes through. `run_git_opts` adds the repository checks in front of it;
+/// the one caller that runs before a repository exists (`init_project_repo`) comes here directly, so there is still
+/// only one runner.
+fn run_git_with(git: &Path, root: &Path, args: &[&str], cap: usize, opts: &Opts) -> R<Out> {
     // The user's ignore file and line-ending settings (plain data). Never for the lookups themselves (`user_config`).
     let user_data = if opts.user_config {
         Vec::new()
@@ -466,7 +476,9 @@ pub fn run_git_opts(root: &Path, args: &[&str], cap: usize, opts: &Opts) -> R<Ou
     for (k, v) in &opts.env {
         cmd.env(k, v);
     }
-    if let Some(parent) = root.parent() {
+    // The ceiling is what keeps every normal call inside the project. The nesting probe is the one call that must see
+    // the ancestors, so it lifts the ceiling; it reads nothing but the answer to "is this inside a work tree".
+    if let Some(parent) = root.parent().filter(|_| !opts.discover_above) {
         cmd.env("GIT_CEILING_DIRECTORIES", crate::paths::plain_path(parent));
     }
     for k in ["SYSTEMROOT", "TEMP", "TMP", "TMPDIR"] {
@@ -515,6 +527,31 @@ pub fn run_git_opts(root: &Path, args: &[&str], cap: usize, opts: &Opts) -> R<Ou
             gerr(code, msg)
         }
     }
+}
+
+/// Makes a just-created project folder a repository on branch `main`, with no commit (a commit needs a user identity,
+/// which a server may not have). Returns `Ok(false)` when it skipped: git is not installed, `root` already has a
+/// `.git`, or `root` is inside another work tree (a repository nested in a parent would hide the parent's files from
+/// it). `git init -b` is avoided on purpose: Git 2.25 (Ubuntu 20.04) has no `-b`, so the branch is set afterwards.
+pub(crate) fn init_project_repo(root: &Path) -> R<bool> {
+    init_project_repo_with(root, find_git().as_deref())
+}
+
+/// `init_project_repo` with the git binary given, so a test can show the skip when git is missing.
+pub(crate) fn init_project_repo_with(root: &Path, git: Option<&Path>) -> R<bool> {
+    let Some(git) = git else { return Ok(false) };
+    if std::fs::symlink_metadata(root.join(".git")).is_ok() {
+        return Ok(false);
+    }
+    let probe = Opts { discover_above: true, ..Opts::default() };
+    if let Ok(out) = run_git_with(git, root, &["rev-parse", "--is-inside-work-tree"], 64, &probe) {
+        if String::from_utf8_lossy(&out.stdout).trim() == "true" {
+            return Ok(false);
+        }
+    }
+    run_git_with(git, root, &["init", "-q"], 4096, &Opts::default())?;
+    run_git_with(git, root, &["symbolic-ref", "HEAD", "refs/heads/main"], 4096, &Opts::default())?;
+    Ok(true)
 }
 
 // ---- status ------------------------------------------------------------------------------
@@ -1030,6 +1067,40 @@ mod tests {
         assert_eq!(st.branch.as_deref(), Some("main"));
         let paths: Vec<String> = st.entries.iter().map(|e| s.to_project(&e.path)).collect();
         assert_eq!(paths, vec!["code/app/new.txt"]);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn init_project_repo_skips_without_git_or_inside_a_work_tree() {
+        let root = scratch("init-skip");
+        assert_eq!(init_project_repo_with(&root, None).unwrap(), false, "git missing: skipped");
+        assert!(!root.join(".git").exists());
+        if !have_git() {
+            return;
+        }
+        let outer = scratch("init-skip-outer");
+        g(&outer, &["init", "-q"]);
+        let inner = outer.join("inner");
+        fs::create_dir_all(&inner).unwrap();
+        let git = git_binary().unwrap();
+        assert_eq!(init_project_repo_with(&inner, Some(&git)).unwrap(), false, "inside a parent work tree: skipped");
+        assert!(!inner.join(".git").exists(), "never nested");
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&outer);
+    }
+
+    #[test]
+    fn an_unborn_main_branch_is_shown_by_name() {
+        if !have_git() {
+            return;
+        }
+        // A new project is a repository with no commit yet: the chip must name the branch, not read it as detached.
+        let root = scratch("unborn-main");
+        g(&root, &["init", "-q"]);
+        g(&root, &["symbolic-ref", "HEAD", "refs/heads/main"]);
+        let st = status(&root).unwrap();
+        assert_eq!(st.branch.as_deref(), Some("main"));
+        assert_eq!(st.head, None, "no commit yet");
         let _ = fs::remove_dir_all(&root);
     }
 

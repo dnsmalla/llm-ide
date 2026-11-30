@@ -243,6 +243,8 @@ installs the agent skills kit. Each step runs in that order. If registering or t
 project stays open and the error comes with **Try again**, which reruns the whole registration (register and
 install-skills), not only the failed step. Nothing is removed.
 
+New project also creates a Git repository on branch main (no commit yet).
+
 **New project** works in your server home folder too: with the picker at `~`, it creates `~/<name>`, as it does
 locally. It refuses a name that already exists, a name with a path separator or a leading dot, a parent folder
 outside your server home folder, and a project folder that would itself be a broad folder such as `~/Documents`
