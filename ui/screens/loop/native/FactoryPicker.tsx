@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { StatusBanner } from "@llmide/ui-kit";
 import type { FsApi } from "../../explorer/fs";
 import { core } from "../../shell/runtime";
+import { inSshMode } from "../../shell/host";
 import { readRepoConfig } from "../../settings/repo-config.ts";
 import { listSpecFiles, pickerIssues, repoForIssue, workItemFromIssue, workItemFromSpec, workItemFromText, type PickerIssue, type WorkItem } from "./factory.ts";
 import { repoPrefixFor } from "./worktree-run.ts";
@@ -62,7 +63,7 @@ export function FactoryPicker({ fs, projectRoot, workRoot, onCancel, onStart }: 
   const pickIssue = (id: string) => {
     setIssueId(id);
     const issue = issues?.find((i) => i.id === id);
-    const mapped = issue ? repoForIssue(issue, saved, projectRoot) : null;
+    const mapped = issue ? repoForIssue(issue, saved, projectRoot, inSshMode()) : null;
     if (mapped !== null) {
       setRepos((r) => (r.includes(mapped) ? r : [...r, mapped]));
       setRepoRel(mapped);

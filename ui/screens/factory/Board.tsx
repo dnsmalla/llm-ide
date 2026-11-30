@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { StatusBanner } from "@llmide/ui-kit";
 import { createHostFs } from "../explorer/fs";
-import { invokeHost } from "../shell/host";
+import { inSshMode, invokeHost } from "../shell/host";
 import { setRunRecordShip } from "../loop/native/history.ts";
 import { LOOP_PAGE_NOTE, cancelRun, concurrency, dropHeldRecords, heldAndStuckRunIds, retryHeldRecords, factoryLiveRuns, setConcurrency, shipHeldRun, startRun, subscribe as subscribeRuns, takeRunNotice, type LiveRun } from "../loop/native/run-manager.ts";
 import { installRunManagerHost } from "../loop/native/run-manager-host.ts";
@@ -19,6 +19,7 @@ import { type Column, type ItemFacts, type RunRecordFacts, type ShipStatus } fro
 import { EMPTY_FACTS, STATUS_REFRESH_MS, assembleFacts, cleanupPlan, nextCardKey, stageTimeline, type CleanupPlan, buildBoard, buildLanes, visibleLanes, LANE_PAGE, openIssueCard, markerStage, boardSummary, LANE_DONE, chunkShipRequests, decodeShipResults, decodeWorktreeList, lastKnownFrom, latestRecords, outputEditedSignals, otherProjectsNote, safeRequestUrl, sendBackAllowed, shipRequestsFor, toWorkItem, type CardAction, type WorktreeInfo } from "./board-model.ts";
 import { interruptedRunPlan, runPlanFor, sendSummary, sendToFactory, workItemFromIssue, workItemFromText } from "./intake.ts";
 import { isFactoryLoop, repoForIssue, type PickerIssue } from "../loop/native/factory.ts";
+import { clonePathsFor } from "../tasks/repo-link.ts";
 import { processHasIntake, processSteps } from "../loop/native/factory-template.ts";
 import { loadLoops } from "../loop/native/store.ts";
 import { readRepoConfig } from "../settings/repo-config.ts";
@@ -48,9 +49,10 @@ const STATUS_MIN_GAP_MS = 10_000;
  */
 async function loadOpenIssues(projectRoot: string, signal: AbortSignal): Promise<{ issues: PickerIssue[]; failed: boolean }> {
   const saved = readRepoConfig().saved;
-  const providers = (["gitlab", "github"] as const).filter((p) => saved[p].some((r) => r.clonePath.trim() !== ""));
+  const ssh = inSshMode();
+  const providers = (["gitlab", "github"] as const).filter((p) => saved[p].some((r) => clonePathsFor(r, ssh).length > 0));
   const walks = await Promise.all(providers.map((p) => walkOpenIssues((path) => core.requestRaw(path, { method: "GET" }), p, signal)));
-  const issues = walks.flatMap((w) => w.issues).filter((i) => repoForIssue({ provider: i.provider, repo: i.repo }, saved, projectRoot) !== null);
+  const issues = walks.flatMap((w) => w.issues).filter((i) => repoForIssue({ provider: i.provider, repo: i.repo }, saved, projectRoot, ssh) !== null);
   return { issues, failed: walks.some((w) => w.failed) };
 }
 

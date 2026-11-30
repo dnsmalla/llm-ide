@@ -104,11 +104,15 @@ test("cloneDestinationOf: ssh ignores the Mac path and uses the server code/ fol
   assert.equal(m.repoConfig.cloneDestinationOf(unrecorded, "/Users/me/docs/code", false), "/Users/me/docs/code/web");
 });
 
-test("applyCloneResult: a server clone leaves the saved repository, Mac path included, unchanged", () => {
+test("applyCloneResult: a server clone keeps the Mac path and records the server path", () => {
   const config = useStorage(GITLAB_REPO);
-  const after = m.repoConfig.applyCloneResult(config, "gitlab", config.saved.gitlab[0].id, `${SERVER_CODE}/web`, true);
-  assert.deepEqual(after, config);
-  assert.equal(after.saved.gitlab[0].clonePath, MAC_CLONE);
+  const id = config.saved.gitlab[0].id;
+  const after = m.repoConfig.applyCloneResult(config, "gitlab", id, `${SERVER_CODE}/web`, true);
+  assert.equal(after.saved.gitlab[0].clonePath, MAC_CLONE, "the Mac path is not overwritten");
+  assert.deepEqual(after.saved.gitlab[0].serverClonePaths, [`${SERVER_CODE}/web`]);
+  assert.deepEqual(config.saved.gitlab[0].serverClonePaths, [], "the input is not mutated");
+  const again = m.repoConfig.applyCloneResult(after, "gitlab", id, `${SERVER_CODE}/web`, true);
+  assert.deepEqual(again.saved.gitlab[0].serverClonePaths, [`${SERVER_CODE}/web`], "a repeat is not listed twice");
 });
 
 test("applyCloneResult: a local clone records its path as before", () => {

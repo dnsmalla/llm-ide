@@ -164,7 +164,7 @@ test("rememberClonedRepo: adds the clone as the active saved repository, reusing
   const empty = rc.defaultRepoConfig();
   const one = model.rememberClonedRepo(empty, "github", "octo/app", "/p/code/app");
   assert.equal(one.saved.github.length, 1);
-  assert.deepEqual({ ...one.saved.github[0], id: "x" }, { id: "x", displayName: "", url: "octo/app", clonePath: "/p/code/app", active: true });
+  assert.deepEqual({ ...one.saved.github[0], id: "x" }, { id: "x", displayName: "", url: "octo/app", clonePath: "/p/code/app", serverClonePaths: [], active: true });
   const other = model.rememberClonedRepo(one, "github", "octo/other", "/q/code/other");
   assert.equal(other.saved.github.length, 2);
   assert.deepEqual(other.saved.github.map((r) => r.active), [false, true], "the new clone becomes the active repository");

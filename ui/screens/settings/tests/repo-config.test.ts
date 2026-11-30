@@ -26,6 +26,25 @@ import {
 
 const mem = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k), m }; };
 
+test("serverClonePaths: a stored config without the field decodes to []; junk is dropped; the newest 8 are kept", () => {
+  const older = decodeRepoConfig({ saved: { github: [{ id: "a", url: "https://github.com/o/r", clonePath: "/m", active: true }] } });
+  assert.deepEqual(older.saved.github[0]!.serverClonePaths, []);
+  const junk = decodeRepoConfig({ saved: { github: [{ id: "a", url: "u", active: true, serverClonePaths: [" /srv/a ", "", 7, null, "/srv/a", "/srv/b"] }] } });
+  assert.deepEqual(junk.saved.github[0]!.serverClonePaths, ["/srv/a", "/srv/b"], "trimmed, no empties or non-strings, a repeat moves to the newest slot");
+  const many = Array.from({ length: 12 }, (_, i) => `/srv/${i}`);
+  const capped = decodeRepoConfig({ saved: { github: [{ id: "a", url: "u", active: true, serverClonePaths: many }] } });
+  assert.deepEqual(capped.saved.github[0]!.serverClonePaths, many.slice(-8), "only the newest 8 are kept");
+  const notList = decodeRepoConfig({ saved: { github: [{ id: "a", url: "u", active: true, serverClonePaths: "/srv/a" }] } });
+  assert.deepEqual(notList.saved.github[0]!.serverClonePaths, []);
+});
+
+test("serverClonePaths: copies never share the array with the config they came from", () => {
+  const c = decodeRepoConfig({ saved: { github: [{ id: "a", url: "u", active: true, serverClonePaths: ["/srv/a"] }] } });
+  const next = setActiveRepo(c, "github", "a");
+  next.saved.github[0]!.serverClonePaths.push("/srv/x");
+  assert.deepEqual(c.saved.github[0]!.serverClonePaths, ["/srv/a"]);
+});
+
 test("defaults: every operation allowed, no repos, gitlab.com, no primary", () => {
   const d = defaultRepoConfig();
   assert.deepEqual(d.operations.gitlab, [...ALL_REPO_OPS]);
@@ -100,7 +119,7 @@ test("the stored blob round-trips through localStorage and a broken blob is igno
 });
 
 test("repo title: display name, else owner/repo from the URL, else a placeholder", () => {
-  const base = { id: "1", displayName: "", url: "", clonePath: "", active: true };
+  const base = { id: "1", displayName: "", url: "", clonePath: "", serverClonePaths: [], active: true };
   assert.equal(repoTitle(base), "Untitled repository");
   assert.equal(repoTitle({ ...base, url: "https://github.com/owner/repo.git" }), "owner/repo");
   assert.equal(repoTitle({ ...base, displayName: "Mine", url: "o/r" }), "Mine");
