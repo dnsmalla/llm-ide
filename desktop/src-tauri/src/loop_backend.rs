@@ -223,7 +223,7 @@ pub(crate) fn remote_stage(
 }
 
 fn stage_job(stage_id: &str, loop_id: String, run_id: Option<&str>, hash: Option<String>, timeout_secs: Option<u64>) -> JobReq {
-    JobReq {
+    JobReq { graph: None,
         kind: JobKind::Stage,
         stage_id: stage_id.to_string(),
         loop_id,
@@ -242,7 +242,7 @@ pub(crate) fn remote_fault(remote: &Remote, connector: &dyn Connector, grant: &G
     let key = normalized_rel(rel).map_err(approval_error)?;
     let (project, work) = approval_roots(remote, connector)?;
     grant.store.authorize_fault_at(token, &project, &work, &key, &saved.command, grant.backend, grant.now).map_err(approval_error)?;
-    let req = JobReq {
+    let req = JobReq { graph: None,
         kind: JobKind::Fault,
         stage_id: String::new(),
         loop_id: String::new(),
@@ -267,7 +267,7 @@ pub(crate) fn remote_env(remote: &Remote, connector: &dyn Connector, grant: &Gra
         }
         None => false,
     };
-    let req = JobReq {
+    let req = JobReq { graph: None,
         kind: JobKind::Env,
         stage_id: String::new(),
         loop_id: loop_id.to_string(),

@@ -16,11 +16,14 @@ use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::commands::to_value;
+use crate::graph_gen::{GraphSpec, JOB_TIMEOUT_SECS};
+use crate::graph_gen::GraphTools;
 use crate::loops::env_cache::{apply_env, prepare_with, EnvCacheSpec, SetupHooks, DEFAULT_SETUP_TIMEOUT_SECS};
 use crate::loops::exec::{run_stage_with, OutputSink, ShellEnv, StageHooks, StageRun, DEFAULT_TIMEOUT_SECS};
 use crate::loops::spec::{command_hash, fault_verify_command_in, has_fixed_faults, resolve_stage, walk_faults, work_root, REGRESSIONS_DIR};
@@ -29,14 +32,16 @@ use crate::paths::checked_root;
 use crate::FsError;
 
 /// What a job runs. `Stage` is a `shellCommand` stage (or the Regression sweep), `Fault` a fault report's `verify:`
-/// command, and `Env` the environment cache's setup command.
-/// The wire form is the lower-case name (`"stage"`, `"fault"`, `"env"`), the same word the `loop_spec` command takes.
+/// command, `Env` the environment cache's setup command, and `Graph` a GraphKit generation (see [`run_graph_job`]).
+/// The wire form is the lower-case name (`"stage"`, `"fault"`, `"env"`, `"graph"`), the same word the `loop_spec`
+/// command takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum JobKind {
     Stage,
     Fault,
     Env,
+    Graph,
 }
 
 /// One job as the caller asked for it. Fields that a kind does not use are empty strings (or `None`), so the caller
@@ -64,6 +69,9 @@ pub struct JobReq {
     pub expected_hash: Option<String>,
     #[serde(default)]
     pub timeout_secs: Option<u64>,
+    /// `Graph` only: what to generate. Absent for the other kinds, so an older caller's request decodes unchanged.
+    #[serde(default)]
+    pub graph: Option<GraphSpec>,
 }
 
 /// The `code` of a job refused because its command changed after it was approved.
@@ -78,6 +86,7 @@ pub fn job_timeout_secs(kind: JobKind, timeout_secs: Option<u64>) -> u64 {
     let default = match kind {
         JobKind::Env => DEFAULT_SETUP_TIMEOUT_SECS,
         JobKind::Stage | JobKind::Fault => DEFAULT_TIMEOUT_SECS,
+        JobKind::Graph => JOB_TIMEOUT_SECS,
     };
     timeout_secs.unwrap_or(default).clamp(1, 86_400)
 }
@@ -89,6 +98,7 @@ pub fn job_key(req: &JobReq) -> String {
         JobKind::Stage => req.stage_id.clone(),
         JobKind::Fault => format!("fault:{}", req.rel),
         JobKind::Env => "env".to_string(),
+        JobKind::Graph => format!("graph:{}", req.graph.as_ref().map_or("", |g| g.mode.as_str())),
     };
     format!("{run}:{tail}")
 }
@@ -100,7 +110,16 @@ pub fn run_job(root: &Path, req: &JobReq, env: &ShellEnv, sink: Option<OutputSin
         JobKind::Stage => run_stage_job(root, req, env, sink, cancel),
         JobKind::Fault => run_fault_job(root, req, env, sink, cancel),
         JobKind::Env => run_env_job(root, req, env, sink, cancel),
+        // A graph job needs the GraphKit tools, which only the helper knows where to find; it goes through run_graph_job.
+        JobKind::Graph => fail("a graph job runs through the graph generator, not the Loop job runner"),
     }
+}
+
+/// Runs a `Graph` job with the GraphKit tools the caller found in its bundle. The result is the generated graph's
+/// `{path, nodes, edges}`. `timeout_secs` is the job's own limit, the same one the host waits on.
+pub fn run_graph_job(root: &Path, req: &JobReq, tools: &GraphTools, cancel: &AtomicBool) -> Result<Value, FsError> {
+    let timeout = Duration::from_secs(job_timeout_secs(JobKind::Graph, req.timeout_secs));
+    crate::graph_gen::run_graph_job(root, req.graph.as_ref(), tools, timeout, cancel)
 }
 
 /// Wraps a core error text in the code the UI shows for a failed Loop command.

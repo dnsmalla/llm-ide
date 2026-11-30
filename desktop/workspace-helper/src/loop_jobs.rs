@@ -12,8 +12,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use llmide_workspace_core::graph_gen::GraphTools;
 use llmide_workspace_core::loops::exec::{capped_sink, OutputSink, ShellEnv};
-use llmide_workspace_core::loops::jobs::{job_key, run_job, JobReq};
+use llmide_workspace_core::loops::jobs::{job_key, run_graph_job, run_job, JobKind, JobReq};
 use llmide_workspace_core::wire::{event, BUSY_CODE, EVENT_LOOP_DONE, EVENT_LOOP_OUTPUT, LOOP_IDLE_CANCEL_SECS};
 use llmide_workspace_core::{err, FsError, R};
 use serde_json::{json, Value};
@@ -30,6 +31,10 @@ pub const EXIT_WAIT: Duration = Duration::from_secs(4);
 const IDLE_POLL: Duration = Duration::from_secs(1);
 
 const INTERNAL_MESSAGE: &str = "the Loop job stopped unexpectedly on the server";
+
+/// What a graph job says when this server bundle has no GraphKit generator beside the helper (a dev build run from a
+/// checkout, or an older bundle). The desktop shows it as is.
+const GRAPH_MISSING_MESSAGE: &str = "the graph generator is not installed on this server; update the server";
 
 /// Set by the SIGHUP handler. A signal handler may only store into an atomic, so the watcher thread does the rest.
 static HANGUP: AtomicBool = AtomicBool::new(false);
@@ -259,6 +264,7 @@ pub fn start(jobs: &Arc<Jobs>, out: &Arc<Out>, root: &Path, req: JobReq) -> R<Va
         Err(Refusal::Closing) => return err("unavailable", "the server helper is stopping"),
     };
     let root = root.to_path_buf();
+    let tools = graph_tools();
     let thread_jobs = Arc::clone(jobs);
     let thread_out = Arc::clone(out);
     let thread_key = key.clone();
@@ -266,7 +272,7 @@ pub fn start(jobs: &Arc<Jobs>, out: &Arc<Out>, root: &Path, req: JobReq) -> R<Va
     let spawned = std::thread::Builder::new().name("loop-job".into()).spawn(move || {
         // The helper runs as the SSH user with no terminal, so the login shell's environment is the one the Loop expects.
         let sink = output_sink(&thread_out, &thread_key);
-        let ran = catch_unwind(AssertUnwindSafe(|| run_job(&root, &req, &ShellEnv::LoginShell, Some(sink), &thread_flag)));
+        let ran = catch_unwind(AssertUnwindSafe(|| run_req(&root, &req, &thread_flag, sink, tools.as_ref())));
         thread_jobs.stage_finished(&thread_flag);
         let data = done_data(&thread_key, ran);
         thread_jobs.end(&thread_key, || {
@@ -280,6 +286,27 @@ pub fn start(jobs: &Arc<Jobs>, out: &Arc<Out>, root: &Path, req: JobReq) -> R<Va
         return err("internal", "the helper could not start the Loop job");
     }
     Ok(json!({ "key": key }))
+}
+
+/// The GraphKit tools this server bundle ships: the bundled Node and the CLI, both under the core folder the helper
+/// sits in (`core/bin/llmide-workspace` finds `core/node/node` and `core/root/graph-kit/bin/graph-kit.js`). `None`
+/// when either is missing.
+pub fn graph_tools() -> Option<GraphTools> {
+    let core = std::env::current_exe().ok()?.parent()?.parent()?.to_path_buf();
+    let node = core.join("node").join("node");
+    let cli = core.join("root").join("graph-kit").join("bin").join("graph-kit.js");
+    (node.is_file() && cli.is_file()).then_some(GraphTools { node, cli })
+}
+
+/// Runs one job. A graph job needs the bundle's tools; every other kind is the core's Loop job runner.
+fn run_req(root: &Path, req: &JobReq, cancel: &AtomicBool, sink: OutputSink, tools: Option<&GraphTools>) -> Result<Value, FsError> {
+    match req.kind {
+        JobKind::Graph => match tools {
+            Some(tools) => run_graph_job(root, req, tools, cancel),
+            None => Err(FsError { code: "unavailable", message: GRAPH_MISSING_MESSAGE.into() }),
+        },
+        _ => run_job(root, req, &ShellEnv::LoginShell, Some(sink), cancel),
+    }
 }
 
 /// The sink that turns the job's output into `loop_output` events, one per chunk, tagged with the job's key. It is the
@@ -428,5 +455,76 @@ mod tests {
         for cmd in ["loop_worktree_list", "loop_worktree_status", "loop_worktree_diff", "loop_work_root", "loop_spec"] {
             assert!(!is_mutating(cmd), "{cmd} is a read and must stay parallel");
         }
+    }
+
+    /// A fake Node: `sh` runs the copied CLI, which writes a one-node graph to its `--out` path.
+    #[cfg(unix)]
+    fn fake_tools(name: &str, body: &str) -> (std::path::PathBuf, GraphTools) {
+        let dir = std::env::temp_dir().join(format!("llmide-helper-graph-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("project")).unwrap();
+        let cli = dir.join("fake-cli.js");
+        std::fs::write(&cli, body).unwrap();
+        (dir.join("project"), GraphTools { node: "/bin/sh".into(), cli })
+    }
+
+    #[cfg(unix)]
+    fn graph_req(mode: &str) -> JobReq {
+        JobReq {
+            kind: JobKind::Graph,
+            stage_id: String::new(),
+            loop_id: String::new(),
+            rel: String::new(),
+            run_id: None,
+            expected_hash: None,
+            timeout_secs: None,
+            graph: Some(llmide_workspace_core::graph_gen::GraphSpec { mode: mode.into(), ..Default::default() }),
+        }
+    }
+
+    #[cfg(unix)]
+    const WRITES_ONE_NODE: &str = "out=\"\"\nwhile [ $# -gt 0 ]; do if [ \"$1\" = \"--out\" ]; then out=\"$2\"; fi; shift; done\nprintf '{\"nodes\":[{\"id\":\"a\"}],\"edges\":[]}' > \"$out\"\n";
+
+    fn silent_sink() -> OutputSink {
+        capped_sink(|_: &str, _: bool| {})
+    }
+
+    /// A graph job runs the bundle's generator on the open folder and its result is the generated file's summary.
+    #[cfg(unix)]
+    #[test]
+    fn a_graph_job_runs_the_generator_and_reports_the_graph() {
+        let (root, tools) = fake_tools("ok", WRITES_ONE_NODE);
+        let result = run_req(&root, &graph_req("code"), &AtomicBool::new(false), silent_sink(), Some(&tools)).unwrap();
+        assert_eq!(result, json!({"path": "system/graph/graph-code.json", "nodes": 1, "edges": 0}));
+        assert!(root.join("system/graph/graph-code.json").is_file());
+        let _ = std::fs::remove_dir_all(root.parent().unwrap());
+    }
+
+    /// Without the bundle's tools the job is refused with a message the desktop can show, not a crash.
+    #[cfg(unix)]
+    #[test]
+    fn a_graph_job_without_the_bundled_generator_says_so() {
+        let (root, _tools) = fake_tools("missing", WRITES_ONE_NODE);
+        let refused = run_req(&root, &graph_req("code"), &AtomicBool::new(false), silent_sink(), None).unwrap_err();
+        assert_eq!(refused.code, "unavailable");
+        assert_eq!(refused.message, GRAPH_MISSING_MESSAGE);
+        let _ = std::fs::remove_dir_all(root.parent().unwrap());
+    }
+
+    /// The job's cancel flag stops the generator, and the job ends as a cancellation.
+    #[cfg(unix)]
+    #[test]
+    fn a_cancelled_graph_job_ends_as_a_cancellation() {
+        let (root, tools) = fake_tools("cancel", "sleep 30\n");
+        let cancel = Arc::new(AtomicBool::new(false));
+        let flag = Arc::clone(&cancel);
+        let stopper = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            flag.store(true, Ordering::SeqCst);
+        });
+        let refused = run_req(&root, &graph_req("code"), &cancel, silent_sink(), Some(&tools)).unwrap_err();
+        stopper.join().unwrap();
+        assert_eq!(refused.message, llmide_workspace_core::graph_gen::CANCELLED);
+        let _ = std::fs::remove_dir_all(root.parent().unwrap());
     }
 }

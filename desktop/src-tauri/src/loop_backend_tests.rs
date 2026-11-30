@@ -126,7 +126,7 @@ fn open_remote() -> Remote {
 }
 
 fn stage_req(run: &str, stage: &str, hash: &str) -> JobReq {
-    JobReq {
+    JobReq { graph: None,
         kind: JobKind::Stage,
         stage_id: stage.into(),
         loop_id: "main".into(),
