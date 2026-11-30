@@ -154,3 +154,22 @@ test("cloneError: an old server's not_a_project says the server needs an update"
   assert.equal(cloneError(OLD_SERVER_ERROR), SERVER_OUTDATED_SENTENCE);
   assert.equal(cloneError({ code: "other_code", message: "Something else." }), "Something else.");
 });
+
+test("clone: an auth refusal names the repository host's token scope", () => {
+  const refused = "fatal: Authentication failed for 'https://github.com/o/r.git/'";
+  assert.equal(
+    cloneError(refused, "github"),
+    "GitHub refused access. If the repository is private, the token needs the repo scope (or, for a fine-grained token, Contents: Read). Paste or save a token and press Clone again.",
+  );
+  assert.equal(
+    cloneError(refused, "gitlab"),
+    "GitLab refused access. If the project is private, the token needs read_repository (or api), and your account must have access to the project. Paste or save a token and press Clone again.",
+  );
+  // Over SSH the token is read from the server, so the sentence says where it must live.
+  assert.equal(cloneError(refused, "github", true), `${cloneError(refused, "github")} Over SSH the token must be saved on this server.`);
+  assert.equal(cloneError(refused, "gitlab", true), `${cloneError(refused, "gitlab")} Over SSH the token must be saved on this server.`);
+  // Non-auth text is still the host's own message, whatever the provider.
+  assert.equal(cloneError("fatal: the remote end hung up unexpectedly", "gitlab"), "fatal: the remote end hung up unexpectedly");
+  // An unknown provider keeps the generic sentence.
+  assert.equal(cloneError(refused, "bitbucket"), CLONE_AUTH_SENTENCE);
+});

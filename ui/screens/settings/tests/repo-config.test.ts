@@ -259,3 +259,13 @@ test("credentialHostOf follows git's remote host rules", () => {
     assert.equal(credentialHostOf(bad), null, bad);
   }
 });
+
+test("URL validation refuses a full URL from the other provider and names its tab", () => {
+  assert.equal(validateRepoUrl("https://gitlab.com/group/repo", "github"), "This is a GitLab URL. Add it on the GitLab tab.");
+  assert.equal(validateRepoUrl("https://github.com/owner/repo", "gitlab"), "This is a GitHub URL. Add it on the GitHub tab.");
+  // Matching hosts and shorthand are unchanged; without a provider the check is skipped.
+  assert.equal(validateRepoUrl("https://github.com/owner/repo", "github"), null);
+  assert.equal(validateRepoUrl("https://gitlab.com/group/sub/repo", "gitlab"), null);
+  assert.equal(validateRepoUrl("owner/repo", "github"), null);
+  assert.equal(validateRepoUrl("https://gitlab.com/group/repo"), null);
+});

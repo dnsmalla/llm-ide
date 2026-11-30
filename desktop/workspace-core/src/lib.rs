@@ -39,6 +39,7 @@ pub mod paths;
 pub mod proc;
 pub mod proc_group;
 pub mod project;
+pub(crate) mod private_dir;
 pub mod search;
 pub mod text;
 pub mod trash;

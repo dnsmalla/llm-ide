@@ -252,8 +252,11 @@ export function normalizeBase(raw: string): string {
   return trimmed || DEFAULT_GITLAB_BASE;
 }
 
-/** `owner/repo` or an http(s) URL with a path; null when valid. Never used to fetch anything. */
-export function validateRepoUrl(raw: string): string | null {
+/**
+ * `owner/repo` or an http(s) URL with a path; null when valid. Never used to fetch anything. A full URL must name the
+ * host of the tab it is on (`provider` given): the core clones from the URL's host, so a mismatch is refused here too.
+ */
+export function validateRepoUrl(raw: string, provider?: RepoProvider): string | null {
   const t = raw.trim();
   if (t === "") return "Enter a repository URL or owner/repo.";
   if (/\s/.test(t)) return "A repository URL cannot contain spaces.";
@@ -262,6 +265,9 @@ export function validateRepoUrl(raw: string): string | null {
       const u = new URL(t);
       // The URL is saved in the project's repo config: a token in it would sit on disk in plain text.
       if (u.username || u.password) return "Remove the name or token from the URL; add the token in Settings → Repositories.";
+      // Mirrors parse_repo's provider check in desktop/workspace-core/src/project/clone.rs: one rule on each side.
+      if (provider === "github" && u.hostname === "gitlab.com") return "This is a GitLab URL. Add it on the GitLab tab.";
+      if (provider === "gitlab" && u.hostname === "github.com") return "This is a GitHub URL. Add it on the GitHub tab.";
       return u.pathname.replace(/^\/+|\/+$/g, "") ? null : "The URL needs an owner/repo path.";
     } catch {
       return "That is not a valid URL.";
@@ -306,9 +312,9 @@ export function recordedClonePath(repo: Pick<SavedRepo, "clonePath">, sshMode: b
  * Whether a finished URL should be cloned on blur. Ssh mode asks the server instead of trusting a Mac path, so an
  * "already exists" answer from the server is the only "already cloned" signal there.
  */
-export function shouldProvision(repo: Pick<SavedRepo, "url" | "clonePath">, sshMode = false): boolean {
+export function shouldProvision(repo: Pick<SavedRepo, "url" | "clonePath">, sshMode = false, provider?: RepoProvider): boolean {
   if (recordedClonePath(repo, sshMode) !== "") return false;
-  return validateRepoUrl(repo.url) === null && repoPathOf(repo.url) !== null;
+  return validateRepoUrl(repo.url, provider) === null && repoPathOf(repo.url) !== null;
 }
 
 /** The folder a clone lands in: the repository's last path segment (GitLab: group/sub/project clones into code/project). */

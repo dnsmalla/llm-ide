@@ -1250,10 +1250,13 @@ mod tests {
     }
 
     /// A stand-in git that appends the auth header it was given (or `none`) to `calls`, then creates the destination.
+    /// It reads the header from the `-c include.path=<file>` the clone passes, as an old Git must, not from the environment.
     #[cfg(unix)]
     fn recording_git(calls: &Path) -> String {
         format!(
-            "if [ \"$GIT_CONFIG_KEY_0\" = http.https://github.com.extraHeader ]; then echo \"$GIT_CONFIG_VALUE_0\" >> '{0}'; else echo none >> '{0}'; fi; \
+            "cfg=\"\"; for a in \"$@\"; do case \"$a\" in include.path=*) cfg=\"${{a#include.path=}}\" ;; esac; done; \
+             hdr=\"\"; if [ -n \"$cfg\" ]; then hdr=$(sed -n 's/^[[:space:]]*extraHeader = //p' \"$cfg\"); fi; \
+             if [ -n \"$hdr\" ]; then echo \"$hdr\" >> '{0}'; else echo none >> '{0}'; fi; \
              last=\"\"; for a in \"$@\"; do last=\"$a\"; done; mkdir -p \"$last\"",
             calls.display()
         )
