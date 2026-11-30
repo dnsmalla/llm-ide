@@ -369,7 +369,7 @@ written to a folder on the server, not to this computer.
 - **Log in to Claude on the server.** Generation runs `claude` as your server user. Run `claude login` on the server
   once; without it, generation cannot finish on the server.
 - **Choose the output folder on the server.** In the Output folder section, choose **Choose server folder…** and type
-  its full path (for example `/home/me/reports`). The server checks the path and keeps it for this server only, so a
+  its full path (for example `/home/me/reports`). It can be any folder the server user can write, as the local picker allows any folder on this computer. The server checks the path and keeps it for this server only, so a
   folder chosen for one server never receives documents from another. A folder chosen on this computer is not used
   in SSH mode.
 - **Reveal copies the server path.** This computer's file manager cannot show a server file, so Reveal copies the path.
