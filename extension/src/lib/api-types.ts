@@ -5732,7 +5732,12 @@ export type PostKbReposCheckTokenResponse200 = {
   ok: true;
   login: string;
   name: string;
-  scopes: string[];
+  /** GitHub only: classic tokens list their scopes; fine-grained tokens have no scope list (scopes omitted). */
+  kind?: "classic" | "fine-grained";
+  /** Granted scopes when the provider states them (GitHub classic; GitLab when its token-info endpoint answers). Omitted otherwise. */
+  scopes?: string[];
+  /** ISO timestamp the token expires at; null when it does not expire or the provider does not say. */
+  expiresAt?: string | null;
 };
 
 export type PostKbReposCheckTokenResponse400 = CommonError;

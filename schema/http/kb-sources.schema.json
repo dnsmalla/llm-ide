@@ -1061,8 +1061,7 @@
           "required": [
             "ok",
             "login",
-            "name",
-            "scopes"
+            "name"
           ],
           "properties": {
             "ok": {
@@ -1074,11 +1073,30 @@
             "name": {
               "type": "string"
             },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "classic",
+                "fine-grained"
+              ],
+              "description": "GitHub only: classic tokens list their scopes; fine-grained tokens have no scope list (scopes omitted).",
+              "x-optional": true
+            },
             "scopes": {
               "type": "array",
               "items": {
                 "type": "string"
-              }
+              },
+              "description": "Granted scopes when the provider states them (GitHub classic; GitLab when its token-info endpoint answers). Omitted otherwise.",
+              "x-optional": true
+            },
+            "expiresAt": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "ISO timestamp the token expires at; null when it does not expire or the provider does not say.",
+              "x-optional": true
             }
           }
         },

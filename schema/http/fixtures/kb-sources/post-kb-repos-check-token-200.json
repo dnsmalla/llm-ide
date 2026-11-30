@@ -10,8 +10,10 @@
     "ok": true,
     "login": "octocat",
     "name": "The Octocat",
+    "kind": "classic",
     "scopes": [
       "repo"
-    ]
+    ],
+    "expiresAt": null
   }
 }

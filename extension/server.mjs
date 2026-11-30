@@ -539,7 +539,9 @@ const isSelfHealRoute = (url) => { const p = String(url || '').split('?')[0]; re
 //          (memory viewer, chat /remember) or `replace`d by identity; 3-500 chars, one line, secret-looking refused (400).
 //   v167 — self-improvement inbox, additive: each source lists `regressions` [{ file, title, verify }], and the POST takes
 //          kind `regression` (key = file name): adopt moves the check into regressions/ (never over one), dismiss deletes it.
-const SERVER_API_VERSION = 167;
+//   v168 — POST /kb/repos/check-token, additive: the answer may carry `kind` (github: classic | fine-grained), `scopes`
+//          (only when the provider states them) and `expiresAt` (ISO or null). Fine-grained GitHub tokens have no scope list.
+const SERVER_API_VERSION = 168;
 // Every endpoint this server can serve. ENDPOINTS (below) is what /health
 // advertises: this list minus the paths of features LLMIDE_FEATURES disabled.
 const ALL_ENDPOINTS = [

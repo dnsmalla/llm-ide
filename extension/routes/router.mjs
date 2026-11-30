@@ -55,6 +55,7 @@ import { activeTurnCount } from './agent-v2.mjs';
 import { agentBusySummary } from '../core/agent-busy.mjs';
 import { getSecret, setSecret, checkImapHostBinding, bindImapHost } from '../server/vault.mjs';
 import { makePinnedFetch } from '../server/pinned-fetch.mjs';
+import { parseGithubScopes, parseGithubExpiry, parseGitlabTokenInfo } from '../server/repo-token-info.mjs';
 import { testConnection, fetchRecentEmails, getGoogleAccessToken } from '../connectors/email-source.mjs';
 import { testConnection as slackTest, fetchChannelHistory, listUserConversations } from '../connectors/slack-source.mjs';
 import { testMcpConnection, fetchMcpItems, markMcpSeen } from '../connectors/mcp-client.mjs';
@@ -113,6 +114,21 @@ export function initFeatureRoutes(features = config.features) {
   activeFeatures = features;
   featureRoutes = loadFeatureRoutes(features);
   return featureRoutes;
+}
+
+// GitLab's own answer about a PAT (scopes, expiry). Best effort: any failure returns null, and the check still
+// succeeds without these optional fields. Same pinned fetch and 15 s ceiling as the /user call.
+async function fetchGitlabTokenInfo(gitlabBase, token) {
+  try {
+    const r = await makePinnedFetch()(`${gitlabBase}/api/v4/personal_access_tokens/self`, {
+      headers: { 'User-Agent': 'llm-ide-desktop', 'PRIVATE-TOKEN': token },
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!r.ok) return null;
+    return parseGitlabTokenInfo(await r.json().catch(() => null));
+  } catch {
+    return null;
+  }
 }
 
 // Returns true if the request was handled (response written), false if
@@ -353,8 +369,20 @@ export async function handleKB(req, res) {
         const login = typeof data?.login === 'string' ? data.login : typeof data?.username === 'string' ? data.username : '';
         if (!login) { sendJSON(res, 502, { error: { code: 'TOKEN_RESPONSE_INVALID', message: 'The provider did not return a user.' } }); return true; }
         const name = typeof data?.name === 'string' ? data.name : '';
-        const scopes = provider === 'github' && typeof r.headers.get('x-oauth-scopes') === 'string' ? String(r.headers.get('x-oauth-scopes')).split(',').map((x) => x.trim()).filter(Boolean) : [];
-        sendJSON(res, 200, { ok: true, login, name, scopes });
+        // Optional fields: scopes/expiry only when the provider states them. A fine-grained GitHub token has no
+        // scope header, so it gets kind 'fine-grained' and no list rather than a misleading empty one.
+        const extra = {};
+        if (provider === 'github') {
+          const granted = parseGithubScopes(r.headers.get('x-oauth-scopes'));
+          extra.kind = granted.kind;
+          if (granted.kind === 'classic') extra.scopes = granted.scopes;
+          extra.expiresAt = parseGithubExpiry(r.headers.get('github-authentication-token-expiration'));
+        } else {
+          // Older GitLab instances lack this endpoint; any failure here just leaves the optional fields out.
+          const info = await fetchGitlabTokenInfo(gitlabBase, token);
+          if (info) { extra.scopes = info.scopes; extra.expiresAt = info.expiresAt; }
+        }
+        sendJSON(res, 200, { ok: true, login, name, ...extra });
         return true;
       } catch {
         sendJSON(res, 502, { error: { code: 'PROVIDER_UNREACHABLE', message: `The ${provider === 'github' ? 'GitHub' : 'GitLab'} API could not be reached.` } });

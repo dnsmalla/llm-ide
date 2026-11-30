@@ -80,6 +80,8 @@ const TOPICS: readonly HelpTopic[] = [
 
   { id: "recipe-issue", group: "Recipes", title: "Recipe: issue to shipped change", what: "A complete path from a GitHub or GitLab issue to a reviewed change, without writing the code yourself.", steps: ["Save the repository in Settings → Repositories and import its issues on the Issues screen.", "Open Loop → Board: the issue is in Backlog. Click Start.", "Let it run through the steps; answer if it asks a question.", "In Done, open the draft MR, review it and merge."], example: "The card ends in Done with a draft MR link; merging it removes the card from the board." , target: "conflicts" },
   { id: "recipe-review", group: "Recipes", title: "Recipe: review a change", what: "Run the review task and read the result.", steps: ["Open Auto Tasks.", "Choose Review Code.", "Click Run.", "Read the log and findings."], example: "A failed test appears under Test with the command." , target: "autotasks" },
+  { id: "connect-github", group: "Recipes", title: "Connect GitHub (personal access token)", what: "Save a GitHub token so LLM-IDE can clone private repositories, push branches, open pull requests and read issues.", steps: ["Open Settings → Repositories and click the GitHub tab.", "Click Create a token. GitHub opens with the name LLM-IDE and the repo scope already filled in.", "Set an expiry date, then click Generate token on GitHub.", "Copy the token now. GitHub shows it only once.", "Paste it into Access Token here and click Save token.", "Click Check token. The result shows Clone, Ship and review and Issues, and the expiry date."], example: "After Check token: Clone ✓ · Ship and review ✓ · Issues ✓ · Expires on 2027-01-31.", target: "settings", settingsGroup: "repositories" },
+  { id: "connect-gitlab", group: "Recipes", title: "Connect GitLab (personal access token)", what: "Save a GitLab token so LLM-IDE can clone private projects, push branches, open merge requests and read issues. Works with gitlab.com and self-hosted GitLab.", steps: ["Open Settings → Repositories and click the GitLab tab.", "For a self-hosted GitLab, type its address in Instance URL first, so the button opens your server.", "Click Create a token. GitLab opens with the name LLM-IDE and the api, read_repository and write_repository scopes filled in.", "Set an expiry date, then create the token on GitLab.", "Copy the token now. GitLab shows it only once.", "Paste it into Access Token here and click Save token.", "Click Check token. The result shows Clone, Ship and review and Issues, and the expiry date."], example: "After Check token: Clone ✓ · Ship and review ✓ · Issues ✓ · Expires on 2027-01-31.", target: "settings", settingsGroup: "repositories" },
   { id: "recipe-provider", group: "Recipes", title: "Recipe: connect a model", what: "Add a key and make it the default.", steps: ["Open Settings → Providers.", "Add the provider and paste the key.", "Test it.", "Open Model routing and choose it."], example: "If no key is set, the core falls back to Claude CLI." , target: "settings" },
   { id: "recipe-ssh", group: "Recipes", title: "Recipe: connect to an SSH server", what: "Work on a Linux server you can sign in to with SSH. One Connect button checks the server, installs and starts the server part, and connects.", steps: ["On Welcome press Connect…, enter host, user and key or password.", "Press Connect and, for a new server, compare the fingerprint and press Trust this key.", "If a server part from an earlier session is still running, press Take over, or Cancel to leave it.", "The app restarts onto the server; it asks first only if Loop work is running here."], example: "Tick Remember password in Keychain to connect a password server in one click next time.", target: "welcome" },
   { id: "recipe-terminal", group: "Recipes", title: "Recipe: use the terminal", what: "The terminal runs a shell in the project.", steps: ["Click Terminal in the bottom bar.", "Run a command.", "Resize or close the dock.", "Use Ctrl+` anywhere."], example: "Run your project's test command without leaving LLM-IDE.", diagram: "terminal", target: "explorer" },
@@ -170,7 +172,7 @@ const EXTRAS: Readonly<Record<string, Pick<HelpTopic, "oneLine" | "flow" | "faq"
       { label: "Run", tone: "check", detail: "Run starts it now; a schedule runs it automatically while the app is open." },
       { label: "Read the result", tone: "end", detail: "Recent runs keeps every result with its log." },
     ] },
-  factory: { oneLine: "In Loop → Board, pick an open issue, click Start, and the AI plans, codes, tests and reviews it, then opens a draft merge request.", related: ["recipe-issue", "issues", "loop"],
+  factory: { oneLine: "In Loop → Board, pick an open issue, click Start, and the AI plans, codes, tests and reviews it, then opens a draft merge request.", related: ["recipe-issue", "issues", "loop", "connect-github", "connect-gitlab"],
     faq: [
       { q: "What does “Needs you” mean?", a: "The run stopped and needs a person: a test kept failing, the app closed mid-run, or CI failed on the MR. Open the card to see why, then Resume." },
       { q: "Can it break my code?", a: "No. Each run works in its own copy of the repository (a worktree). Your files change only when you merge the MR." },
@@ -178,7 +180,7 @@ const EXTRAS: Readonly<Record<string, Pick<HelpTopic, "oneLine" | "flow" | "faq"
       { q: "Where did Factory go?", a: "Factory is now the Board tab inside Loop. The Loop button stays lit in the top bar; Editor and Board are the two tabs." },
       { q: "What does Board show for another loop?", a: "Pick another loop in Editor and Board shows that loop's steps as lanes, with each run as a card. A running step has a live card. It only shows runs; start them in Editor." },
     ] },
-  issues: { oneLine: "Your GitHub and GitLab issues, readable and editable in one place.", related: ["gantt", "factory", "set-repos"] },
+  issues: { oneLine: "Your GitHub and GitLab issues, readable and editable in one place.", related: ["gantt", "factory", "set-repos", "connect-github", "connect-gitlab"] },
   gantt: { oneLine: "The same issues on a timeline, from start date to due date.", related: ["issues"],
     flow: [
       { label: "Pick a repository", tone: "start", detail: "Gantt shows the issues of your saved repositories." },
@@ -259,7 +261,7 @@ const EXTRAS: Readonly<Record<string, Pick<HelpTopic, "oneLine" | "flow" | "faq"
       { label: "Window resets", tone: "end", detail: "When the window resets, the first model is used again." },
     ] },
   "set-routing": { oneLine: "Choose which model does which job, for example a cheap one for chat and a strong one for review.", related: ["set-limits", "set-providers"] },
-  "set-repos": { oneLine: "Save your GitHub or GitLab repositories once; Issues, Gantt and Factory then use them.", related: ["issues", "factory"],
+  "set-repos": { oneLine: "Save your GitHub or GitLab repositories once; Issues, Gantt and Factory then use them.", related: ["issues", "factory", "connect-github", "connect-gitlab"],
     flow: [
       { label: "Add URL", tone: "start", detail: "Paste the repository's address, for example https://gitlab.com/group/project." },
       { label: "Token", detail: "For private repositories, save a token. It is stored encrypted." },
@@ -267,6 +269,39 @@ const EXTRAS: Readonly<Record<string, Pick<HelpTopic, "oneLine" | "flow" | "faq"
       { label: "Used everywhere", tone: "end", detail: "Its issues appear in Issues, Gantt and Factory's Backlog." },
     ] },
   "recipe-issue": { oneLine: "Issue → Start on the Loop Board → the AI does the steps → you review and merge the draft MR.", related: ["factory", "set-repos"], flow: HELP_FLOWS.factory },
+  "connect-github": {
+    oneLine: "Create a GitHub token once, save it here and check it: the check tells you what LLM-IDE may do and when the token expires.",
+    related: ["set-repos", "issues", "factory"],
+    flow: [
+      { label: "Settings → Repositories", detail: "Open the GitHub tab, then follow the steps below.", tone: "start" },
+      { label: "Create a token", detail: "GitHub opens with the name and the repo scope filled in. Set an expiry date and generate the token.", tone: "step" },
+      { label: "Save token", detail: "Paste the token and save it. It goes into the core's vault and is never shown again.", tone: "step" },
+      { label: "Check token", detail: "LLM-IDE asks GitHub what the token can do and when it expires.", tone: "check" },
+      { label: "Clone · Ship · Issues", detail: "Each feature shows ✓, or the permission it is missing.", tone: "end" },
+    ],
+    faq: [
+      { q: "Can I use a fine-grained token instead?", a: "Yes. On GitHub choose Repository access = the repositories you use, then set Contents, Pull requests and Issues to Read and write (Metadata: Read is added automatically). The fine-grained page cannot be pre-filled, and Check token cannot list its permissions, so check them on GitHub." },
+      { q: "Why does clone fail on my SSH server?", a: "The token is saved per server. Connect to that server, open Repositories there, save the token again, then clone." },
+      { q: "What does each permission do?", a: "Clone needs the repo scope (GitHub) and reads code. Ship and review pushes a branch and opens a pull request, and needs the repo scope too. Issues reads, creates and comments on issues, and also needs the repo scope." },
+      { q: "The token expired", a: "Create a new token with a new expiry date, paste it into Access Token, click Save token again, then Check token." },
+    ],
+  },
+  "connect-gitlab": {
+    oneLine: "Create a GitLab token once, save it here and check it: the check tells you which features work and when the token expires.",
+    related: ["set-repos", "issues", "factory"],
+    flow: [
+      { label: "Settings → Repositories", detail: "Open the GitLab tab. For a self-hosted GitLab, set Instance URL first.", tone: "start" },
+      { label: "Create a token", detail: "GitLab opens with the name and the api, read_repository and write_repository scopes filled in. Set an expiry date and create it.", tone: "step" },
+      { label: "Save token", detail: "Paste the token and save it. It goes into the core's vault and is never shown again.", tone: "step" },
+      { label: "Check token", detail: "LLM-IDE asks GitLab which scopes the token has and when it expires.", tone: "check" },
+      { label: "Clone · Ship · Issues", detail: "Each feature shows ✓, or the scope it is missing.", tone: "end" },
+    ],
+    faq: [
+      { q: "Why does clone fail on my SSH server?", a: "The token is saved per server. Connect to that server, open Repositories there, save the token again, then clone." },
+      { q: "What does each permission do?", a: "Clone needs read_repository (api also works). Ship and review pushes a branch and opens a merge request, and needs write_repository (api also works). Issues reads, creates and comments on issues, and needs api." },
+      { q: "The token expired", a: "Create a new token with a new expiry date, paste it into Access Token, click Save token again, then Check token." },
+    ],
+  },
   "recipe-review": { oneLine: "Run Review Code and read what it found.", related: ["autotasks"],
     flow: [
       { label: "Auto Tasks", tone: "start", detail: "Open the Auto Tasks screen." },
