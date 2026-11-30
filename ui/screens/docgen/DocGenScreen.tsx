@@ -48,6 +48,8 @@ export interface DocGenScreenProps {
   /** Display name of a host-chosen output folder; null = the project folder. */
   externalDestination?: string | null;
   onPickExternal?: () => void;
+  /** SSH mode: saves to a folder on the server. Resolves once the host has chosen it; rejects with the reason. */
+  onSetServerFolder?: (path: string) => Promise<void>;
   onClearExternal?: () => void;
   onOpenExternal: (url: string) => void;
   onOpenSettings: () => void;
@@ -166,6 +168,7 @@ export function DocGenScreen(p: DocGenScreenProps): ReactNode {
               <div className="dg-bar">
                 <button type="button" className="dg-btn" disabled={p.externalDestination != null || (s.destination === GENERATED_DIR && folderDraft === null)} onClick={() => commitFolder(GENERATED_DIR)}>Use default folder</button>
                 {p.onPickExternal ? <button type="button" className="dg-btn" onClick={p.onPickExternal}>Choose outside folder…</button> : null}
+                {p.onSetServerFolder ? <ServerFolderChooser onChoose={p.onSetServerFolder} /> : null}
                 {p.externalDestination && p.onClearExternal ? <button type="button" className="dg-btn" onClick={p.onClearExternal}>Use project folder</button> : null}
               </div>
               {p.externalDestination ? <p className="dg-muted" role="status">Saving to external folder <strong>{p.externalDestination}</strong>.</p> : null}
@@ -277,6 +280,38 @@ export function DocGenScreen(p: DocGenScreenProps): ReactNode {
   );
 }
 
+
+/** SSH mode: a folder on the server, typed as its full path. The host checks the path, so the screen only collects the text. */
+function ServerFolderChooser(p: { onChoose: (path: string) => Promise<void> }): ReactNode {
+  const [open, setOpen] = useState(false);
+  const [path, setPath] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const submit = async () => {
+    const next = path.trim();
+    if (next === "" || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await p.onChoose(next);
+      setOpen(false);
+      setPath("");
+    } catch (e) {
+      setError(e instanceof Error && e.message ? e.message : "That server folder could not be used.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!open) return <button type="button" className="dg-btn" onClick={() => setOpen(true)}>Choose server folder…</button>;
+  return (
+    <div className="dg-server-folder" role="group" aria-label="Server folder">
+      <label className="dg-field"><span>Full path on the server</span><input value={path} placeholder="/home/me/reports" disabled={busy} onChange={(e) => setPath(e.target.value)} /></label>
+      <button type="button" className="dg-btn" disabled={busy || path.trim() === ""} onClick={() => void submit()}>Use this folder</button>
+      <button type="button" className="dg-btn" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
+      {error ? <p className="dg-muted" role="alert">{error}</p> : null}
+    </div>
+  );
+}
 
 function TemplateCommandPanel(p: {
   surface: "doc" | "visual";
