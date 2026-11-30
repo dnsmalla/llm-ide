@@ -279,6 +279,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
+    #[test]
     fn work_root_prefers_a_code_clone_then_the_project_repo_then_the_first_code_dir() {
         let root = std::env::temp_dir().join(format!("llmide-core-cwd-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
