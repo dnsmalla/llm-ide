@@ -125,3 +125,14 @@ fn loop_short_command_answers_by_its_id_off_the_queue() {
     let reply = reply_to(&f.captured, 9);
     assert!(reply["ok"].is_string(), "{reply}");
 }
+
+#[test]
+fn notes_reads_run_in_background_but_a_delete_stays_on_the_reader() {
+    // Why: a walk or a batch of heads can take a while and must not hold the reader; a delete needs the session's trasher.
+    let read = parse_request(json!({"id": 11, "cmd": "notes_list", "args": {}}).to_string().as_bytes()).unwrap();
+    let heads = parse_request(json!({"id": 12, "cmd": "notes_heads", "args": {"rels": []}}).to_string().as_bytes()).unwrap();
+    let delete = parse_request(json!({"id": 13, "cmd": "notes_delete_many", "args": {"rels": []}}).to_string().as_bytes()).unwrap();
+    assert!(runs_in_background(&read));
+    assert!(runs_in_background(&heads));
+    assert!(!runs_in_background(&delete));
+}

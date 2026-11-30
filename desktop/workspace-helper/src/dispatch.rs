@@ -13,6 +13,7 @@ use llmide_workspace_core::loops::table;
 use llmide_workspace_core::notes::table as notes_table;
 use llmide_workspace_core::project::clone::CloneRequest;
 use llmide_workspace_core::search::Searches;
+use llmide_workspace_core::trash::OsTrash;
 use llmide_workspace_core::wire::{CMD_LOOP_CANCEL, CMD_LOOP_JOB_START, CMD_LOOP_PING};
 use llmide_workspace_core::{err, FsError, R};
 use serde_json::Value;
@@ -150,7 +151,20 @@ fn run_command(session: &mut Session, req: &Request) -> R<Value> {
 /// Whether the worker hands this request to `run_in_background`. Short Loop commands are the only ones: a worktree
 /// prepare or a remove runs git and can take a while, and the Explorer must not wait behind it.
 pub fn runs_in_background(req: &Request) -> bool {
-    table::is_loop_command(&req.cmd)
+    table::is_loop_command(&req.cmd) || BACKGROUND_NOTES.contains(&req.cmd.as_str())
+}
+
+/// The notes reads that can take a while (a 20 000-entry walk, a 4 MB batch of heads). `notes_delete_many` is not
+/// here: it moves notes to the trash through the session's trasher, which a worker thread cannot own.
+const BACKGROUND_NOTES: [&str; 3] = ["notes_list", "notes_read", "notes_heads"];
+
+/// The body of a background command. Only the Loop table and `BACKGROUND_NOTES` reach here, and none of the notes
+/// reads trashes anything, so the OS trasher is never used for a note here.
+fn run_background_command(root: &std::path::Path, req: &Request) -> R<Value> {
+    if notes_table::is_notes_command(&req.cmd) {
+        return notes_table::run(root, &req.cmd, &req.args, &OsTrash);
+    }
+    table::run(root, &req.cmd, &req.args)
 }
 
 /// Runs a short Loop command on its own thread and sends its answer with the request's id. The host matches answers by
@@ -172,7 +186,7 @@ pub fn run_in_background(session: &Session, req: Request) {
         // The guard lives until the answer is sent, so the end of input waits for the answer too.
         let _in_flight = in_flight;
         let serial = loop_jobs::is_mutating(&req.cmd).then(|| jobs.mutation_guard());
-        let outcome = catch_unwind(AssertUnwindSafe(|| table::run(&root, &req.cmd, &req.args)));
+        let outcome = catch_unwind(AssertUnwindSafe(|| run_background_command(&root, &req)));
         drop(serial);
         out.send(&answer_for(req.id, outcome));
     });

@@ -750,6 +750,16 @@ pub(crate) async fn on_remote<T: Send + 'static>(call: impl FnOnce(&Remote, &dyn
         .map_err(|e| FsError { code: "io", message: format!("task failed: {e}") })?
 }
 
+/// A protocol-3 helper older than this app answers `unsupported` for a command it does not know; the user sees the
+/// usual "server part is older" text instead of a raw error.
+pub(crate) fn older_helper(err: FsError) -> FsError {
+    if err.code == "unsupported" {
+        FsError { code: crate::ssh_workspace::VERSION_CODE, message: crate::ssh_workspace::VERSION_MESSAGE.into() }
+    } else {
+        err
+    }
+}
+
 /// Runs `f` on a blocking thread, which SSH calls need so the UI thread never waits on the server.
 pub async fn on_blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| format!("task failed: {e}"))

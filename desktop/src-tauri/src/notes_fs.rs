@@ -18,7 +18,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
 use crate::ssh_workspace::VERSION_MESSAGE;
-use crate::workspace_backend::{is_ssh_mode, on_remote};
+use crate::workspace_backend::{is_ssh_mode, older_helper, on_remote};
 
 const ROOT_FILE_MAX_BYTES: u64 = 16 * 1024;
 /// What the app shows when the server answers with something it cannot read.
@@ -88,7 +88,7 @@ pub(crate) fn current_root() -> Result<PathBuf, String> {
 pub(crate) async fn notes_remote<T: DeserializeOwned + Send + 'static>(cmd: &'static str, args: Value) -> Result<T, String> {
     let value = on_remote(move |remote, connector| remote.call(connector, cmd, args, &no_ask))
         .await
-        .map_err(|e| remote_text(&e))?;
+        .map_err(|e| wire_text(&older_helper(e)))?;
     serde_json::from_value(value).map_err(|_| BAD_ANSWER.to_string())
 }
 
@@ -97,15 +97,6 @@ fn no_ask(_title: &str, _danger: bool, _question: &str) -> R<bool> {
     Ok(false)
 }
 
-/// A server that predates the notes commands answers `unsupported`; the app shows the version message for that,
-/// as it does for an old Loop helper.
-fn remote_text(error: &FsError) -> String {
-    if error.code == "unsupported" {
-        VERSION_MESSAGE.to_string()
-    } else {
-        wire_text(error)
-    }
-}
 
 // ---- commands --------------------------------------------------------------------------------
 
@@ -214,9 +205,10 @@ mod tests {
     #[test]
     fn remote_unsupported_is_the_version_message() {
         let old = FsError { code: "unsupported", message: "the helper does not run `notes_list`".into() };
-        assert_eq!(remote_text(&old), VERSION_MESSAGE);
+        let mapped = wire_text(&older_helper(old));
+        assert_eq!(mapped, VERSION_MESSAGE);
         let conflict = FsError { code: "conflict", message: "the note changed on disk".into() };
-        assert_eq!(remote_text(&conflict), "conflict: the note changed on disk");
+        assert_eq!(wire_text(&older_helper(conflict)), "conflict: the note changed on disk");
     }
 
 /// Owns the scratch root and removes it on drop; the tests work in its `notes` folder, which derefs to.
