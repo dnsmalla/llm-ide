@@ -41,10 +41,6 @@ export type CoreFetch = Pick<CoreClient, "request">;
 /** The `/kb/loop/agent-run` answer fields the Loop reads. */
 export type AgentRunReply = AgentWrites & { reply?: string; ran?: boolean; unresolvedSkills?: string[]; resultSubtype?: string | null; usage?: { costUsd?: number } };
 
-/** Shown as a skipped graph stage's reason in ssh server mode (the graph is built on this Mac; SSH graphs are not built yet). */
-export const GRAPH_UNAVAILABLE_IN_SSH = "Graph generation is not available in SSH server mode yet.";
-/** The Test Map log line when its graph refresh is skipped in ssh server mode: the map uses the existing graph or file matching. */
-export const GRAPH_REFRESH_SKIPPED_IN_SSH = "graph not refreshed: not available in SSH server mode yet; the map uses the last graph or file matching";
 
 export interface StageExecContext {
   /** True in ssh server mode: the project is a folder on the server, so stages that need a graph on this Mac are skipped. */
@@ -518,16 +514,12 @@ async function runTestMap(ctx: StageExecContext, s: LoopStage, prefix: string, p
   if (s.testOp === "map" && !prior.some((o) => o.stage.kind === "codeGraph")) {
     // A main-tree run maps into a folder of its own too: the project's graph may cover more repos than this run's one.
     const out = runGraphOut(ctx.runId) ?? "system/loop-runs/main-tree/graph";
-    if (ctx.serverFiles) {
-      // Graph generation is not available in ssh mode yet: go straight to the fallback, never call the host command.
-      ctx.log(GRAPH_REFRESH_SKIPPED_IN_SSH);
-    } else {
-      try {
-        await ctx.host("graph_generate", { mode: "code", target: prefix || undefined, out });
-        graphPath = `${out}/graph-code.json`;
-      } catch (e) {
-        ctx.log(`graph not refreshed: ${e instanceof Error ? e.message : String(e)}; the map uses the last graph or file matching`);
-      }
+    // In ssh mode the host runs the same generation on the server, so the map reads the server's fresh graph too.
+    try {
+      await ctx.host("graph_generate", { mode: "code", target: prefix || undefined, out });
+      graphPath = `${out}/graph-code.json`;
+    } catch (e) {
+      ctx.log(`graph not refreshed: ${e instanceof Error ? e.message : String(e)}; the map uses the last graph or file matching`);
     }
   }
   const map = await buildTestMap(ctx.fs, prefix, structure, graphPath, new Date(), target.inputPath ?? "");
@@ -583,8 +575,6 @@ async function writeRefactorDigests(ctx: StageExecContext, prefix: string, scope
 }
 
 async function runGraph(ctx: StageExecContext, s: LoopStage, prefix: string, target: LoopDefinition): Promise<StageRunResult> {
-  // Shown as skipped, not failed: an ssh run goes on without a graph, like a once-per-run stage that already passed.
-  if (ctx.serverFiles) return { ok: true, output: GRAPH_UNAVAILABLE_IN_SSH, skipped: GRAPH_UNAVAILABLE_IN_SSH };
   if (s.graphOp !== "snapshot" && s.graphOp !== "verify") return { ok: false, output: "this graph stage has no operation chosen" };
   const out = runGraphOut(ctx.runId);
   const graphPath = graphPathFor(ctx.runId);
