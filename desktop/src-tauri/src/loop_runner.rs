@@ -176,8 +176,7 @@ pub(crate) fn run_fault_verify_gated(root: &Path, rel: &str, timeout_secs: Optio
     let key = normalized_rel(rel)?;
     let token = token.ok_or_else(|| "this fault verify command needs a native host approval before it can run".to_string())?;
     // This path runs on this computer only, so the grant is bound to no backend (None), as it always was.
-    let backend = loop_backend::backend_identity()?;
-    store.authorize_fault_at(token, &project, &work, &key, &command, backend.as_deref(), crate::confirm::now_ms())?;
+    store.authorize_fault_at(token, &project, &work, &key, &command, None, crate::confirm::now_ms())?;
     run_command_at(&work, &command, timeout_secs)
 }
 
@@ -200,8 +199,7 @@ pub(crate) fn run_stage_gated_at(root: &Path, run: Option<(&Path, &str)>, stage_
             if spec.command.is_empty() { return Err("this stage has no command".into()); }
             let (project, work) = canonical_roots(root)?;
             let token = token.ok_or_else(|| "this shell stage needs a native host approval before it can run".to_string())?;
-            let backend = loop_backend::backend_identity()?;
-            store.authorize_stage_at(token, &project, &work, &spec.loop_id, &spec.stage_id, &spec.command, backend.as_deref(), crate::confirm::now_ms())?;
+            store.authorize_stage_at(token, &project, &work, &spec.loop_id, &spec.stage_id, &spec.command, None, crate::confirm::now_ms())?;
             match run {
                 Some((worktree, run_id)) => run_command_keyed(worktree, &spec.command, timeout_secs, run_id),
                 None => run_command_at(&work, &spec.command, timeout_secs),
@@ -345,6 +343,8 @@ fn run_stage_local(app: tauri::AppHandle, stage_id: String, loop_id: Option<Stri
 }
 
 /// A stage on the server helper. Its output reaches the same `loop-stage-output` event as a local run's.
+/// NOTE: the run is resolved by the helper against the open server folder, so this branch never touches the host's run
+/// index or registry (those stay local-only, Ruling 22).
 #[allow(clippy::too_many_arguments)]
 fn remote_run_stage(remote: &crate::workspace_backend::Remote, connector: &dyn crate::workspace_backend::Connector, app: &tauri::AppHandle, stage_id: &str, loop_id: Option<&str>, token: Option<&str>, run_id: Option<&str>, timeout_secs: Option<u64>) -> Result<StageRun, llmide_workspace_core::FsError> {
     let backend = loop_backend::backend_identity().map_err(loop_backend::approval_error)?;

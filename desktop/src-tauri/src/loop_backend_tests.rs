@@ -13,7 +13,9 @@ use super::*;
 use crate::project::ProjectInfo;
 use crate::ssh_workspace::{EventKind, EventSink, LOOP_PROTOCOL};
 use crate::fs_ops::R;
+use crate::loop_approval::{remote_approval_status, remote_approve_loop, ApprovalStore};
 use crate::workspace_backend::{Connector, WorkspaceApi};
+use llmide_workspace_core::loops::env_cache::{ENV_CACHE_STAGE_ID, ENV_CACHE_STAGE_NAME};
 
 type Answer = dyn Fn(&str, &Value) -> Result<Value, FsError> + Send + Sync;
 
@@ -122,7 +124,7 @@ fn stage_req(run: &str, stage: &str, hash: &str) -> JobReq {
         loop_id: "main".into(),
         rel: String::new(),
         run_id: Some(run.into()),
-        expected_hash: hash.into(),
+        expected_hash: Some(hash.into()),
         timeout_secs: None,
     }
 }
@@ -242,4 +244,230 @@ fn backend_identity_requires_pin() {
 fn local_backend_has_no_identity() {
     // The test process is not in SSH mode, so an approval keeps the local binding (no backend).
     assert_eq!(backend_identity(), Ok(None));
+}
+
+// ---- A fake server that holds the Loop's items, for the approval and job flows ----------------------------------
+
+const PROJECT: &str = "/srv/proj";
+const WORK: &str = "/srv/proj/.factory/work";
+const SSH_AA: &str = "ssh:u@h:22#aa";
+const SSH_BB: &str = "ssh:u@h:22#bb";
+const NOW: u64 = 1_000;
+
+/// Loop "l1" as the server holds it: one shell stage `s1` (with the given command), the setup command, a Regression
+/// stage `r1`, and one fault verify.
+fn items(stage_command: &str) -> Value {
+    json!({
+        "loopName": "Build",
+        "stages": [
+            {"loop_id": "l1", "stage_id": "s1", "name": "Test", "kind": "shellCommand", "command": stage_command},
+            {"loop_id": "l1", "stage_id": ENV_CACHE_STAGE_ID, "name": ENV_CACHE_STAGE_NAME, "kind": "shellCommand", "command": "npm ci"}
+        ],
+        "faults": [{"rel": "system/faults/f.md", "command": "printf ok"}]
+    })
+}
+
+/// The server's answer to `loop_spec`. `bad_hash` makes it pair every text with a wrong hash.
+fn spec_reply(items: &Value, args: &Value, bad_hash: bool) -> Value {
+    let (command, name, loop_id, kind) = match args["kind"].as_str() {
+        Some("loop") => return items.clone(),
+        Some("fault") => (items["faults"][0]["command"].as_str().unwrap_or_default().to_string(), "Fault".to_string(), "l1", "shellCommand"),
+        Some("env") => ("npm ci".to_string(), ENV_CACHE_STAGE_NAME.to_string(), "l1", "shellCommand"),
+        _ if args["stageId"] == json!("r1") => (String::new(), "Regression".to_string(), "l1", "regressionSweep"),
+        _ => {
+            let stage = items["stages"].as_array().into_iter().flatten().find(|st| st["stage_id"] == args["stageId"]).cloned().unwrap_or(Value::Null);
+            (stage["command"].as_str().unwrap_or_default().to_string(), stage["name"].as_str().unwrap_or_default().to_string(), "l1", "shellCommand")
+        }
+    };
+    let hash = if bad_hash { "0".repeat(64) } else { command_hash(&command) };
+    json!({"command": command, "hash": hash, "loopId": loop_id, "loopName": items["loopName"], "stageName": name, "kind": kind})
+}
+
+/// A helper that answers as the server: `loop_spec` reads the shared items, which a test may change.
+fn server_helper(items: Arc<Mutex<Value>>, bad_hash: bool) -> Arc<FakeHelper> {
+    FakeHelper::new(LOOP_PROTOCOL, move |cmd, args| match cmd {
+        "loop_spec" => Ok(spec_reply(&items.lock().unwrap(), args, bad_hash)),
+        "loop_work_root" => Ok(json!(WORK)),
+        _ => answers(cmd, args),
+    })
+}
+
+/// Waits until `done` holds, for at most two seconds, so a broken fix fails instead of hanging.
+fn wait_until(done: impl Fn() -> bool) {
+    let until = Instant::now() + Duration::from_secs(2);
+    while !done() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Sends the helper's `loop_done` for `key` once the job has been started, from another thread.
+fn finish_job_later(helper: Arc<FakeHelper>, key: &'static str, ok: Value) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(move || {
+        helper.wait_for("loop_job_start");
+        helper.emit(EventKind::Loop, json!({"key": key, "ok": ok}));
+    })
+}
+
+fn stage_run_json() -> Value {
+    json!({"exitCode": 0, "stdout": "", "stderr": "", "timedOut": false, "cancelled": false, "durationMs": 1})
+}
+
+#[test]
+fn approve_loop_mints_a_grant_bound_to_the_link_for_every_item() {
+    let server = Arc::new(Mutex::new(items("make test")));
+    let helper = server_helper(server, false);
+    let (remote, conn, store) = (open_remote(), FakeConnector(helper), ApprovalStore::new());
+    let out = remote_approve_loop(&remote, &conn, "l1", Some(SSH_AA), &store, NOW, |_, _| true).unwrap().expect("accepted");
+    let (project, work) = (PathBuf::from(PROJECT), PathBuf::from(WORK));
+    let later = NOW + 1;
+    assert!(store.authorize_stage_at(&out.token, &project, &work, "l1", "s1", "make test", Some(SSH_AA), later).is_ok());
+    assert!(store.authorize_stage_at(&out.token, &project, &work, "l1", ENV_CACHE_STAGE_ID, "npm ci", Some(SSH_AA), later).is_ok(), "the setup is covered");
+    assert!(store.authorize_fault_at(&out.token, &project, &work, "system/faults/f.md", "printf ok", Some(SSH_AA), later).is_ok());
+    assert!(store.authorize_stage_at(&out.token, &project, &work, "l1", "s1", "make test", None, later).is_err(), "not this computer");
+    assert!(store.authorize_stage_at(&out.token, &project, &work, "l1", "s1", "make test", Some(SSH_BB), later).is_err(), "not another host key");
+    let status = remote_approval_status(&remote, &conn, "l1", Some(SSH_AA), &store, later).unwrap();
+    assert!(status.approved);
+    assert_eq!(status.token.as_deref(), Some(out.token.as_str()));
+}
+
+#[test]
+fn approval_status_is_pending_until_the_loop_is_approved() {
+    let server = Arc::new(Mutex::new(items("make test")));
+    let (remote, conn, store) = (open_remote(), FakeConnector(server_helper(server, false)), ApprovalStore::new());
+    let before = remote_approval_status(&remote, &conn, "l1", Some(SSH_AA), &store, NOW).unwrap();
+    assert!(!before.approved);
+    assert_eq!(before.pending, 3, "two stages and one fault verify");
+    remote_approve_loop(&remote, &conn, "l1", Some(SSH_AA), &store, NOW, |_, _| true).unwrap();
+    assert!(remote_approval_status(&remote, &conn, "l1", Some(SSH_AA), &store, NOW + 1).unwrap().approved);
+}
+
+#[test]
+fn command_changed_between_dialog_and_reread_is_declined() {
+    let server = Arc::new(Mutex::new(items("make test")));
+    let (remote, conn, store) = (open_remote(), FakeConnector(server_helper(server.clone(), false)), ApprovalStore::new());
+    let err = remote_approve_loop(&remote, &conn, "l1", Some(SSH_AA), &store, NOW, |_, _| {
+        // The file changes while the dialog is open.
+        *server.lock().unwrap() = items("make test -j9");
+        true
+    })
+    .unwrap_err();
+    assert!(err.message.contains("changed while the approval was open"), "{}", err.message);
+    assert!(!remote_approval_status(&remote, &conn, "l1", Some(SSH_AA), &store, NOW + 1).unwrap().approved, "nothing was granted");
+}
+
+#[test]
+fn stage_run_refuses_a_hash_the_server_does_not_match() {
+    let server = Arc::new(Mutex::new(items("make test")));
+    let helper = server_helper(server, true);
+    let (remote, store) = (open_remote(), ApprovalStore::new());
+    let grant = Grant { store: &store, token: Some("any"), backend: Some(SSH_AA), now: NOW };
+    let err = remote_stage(&remote, &FakeConnector(helper.clone()), &grant, "s1", Some("l1"), None, None, None).unwrap_err();
+    assert_eq!(err.code, "loop_failed");
+    assert!(err.message.contains("does not match"));
+    assert!(helper.sent("loop_job_start").is_empty(), "nothing was sent");
+}
+
+#[test]
+fn stage_run_sends_the_hash_of_the_text_the_host_approved() {
+    let server = Arc::new(Mutex::new(items("make test")));
+    let helper = server_helper(server.clone(), false);
+    let (remote, conn, store) = (open_remote(), FakeConnector(helper.clone()), ApprovalStore::new());
+    let out = remote_approve_loop(&remote, &conn, "l1", Some(SSH_AA), &store, NOW, |_, _| true).unwrap().expect("accepted");
+    let grant = Grant { store: &store, token: Some(&out.token), backend: Some(SSH_AA), now: NOW + 1 };
+    let emitter = finish_job_later(helper.clone(), ":s1", stage_run_json());
+    let run = remote_stage(&remote, &conn, &grant, "s1", Some("l1"), None, None, None).unwrap();
+    emitter.join().unwrap();
+    assert_eq!(run.exit_code, Some(0));
+    let sent = helper.sent("loop_job_start");
+    assert_eq!(sent[0]["req"]["expectedHash"], json!(command_hash("make test")));
+}
+
+#[test]
+fn regression_stage_runs_without_approval_and_not_in_a_worktree() {
+    let server = Arc::new(Mutex::new(items("make test")));
+    let helper = server_helper(server, false);
+    let (remote, store) = (open_remote(), ApprovalStore::new());
+    let grant = Grant { store: &store, token: None, backend: None, now: NOW };
+    let emitter = finish_job_later(helper.clone(), ":r1", stage_run_json());
+    remote_stage(&remote, &FakeConnector(helper.clone()), &grant, "r1", Some("l1"), None, None, None).expect("the sweep runs");
+    emitter.join().unwrap();
+    let sent = helper.sent("loop_job_start");
+    assert_eq!(sent[0]["req"]["stageId"], json!("r1"));
+    assert!(sent[0]["req"]["expectedHash"].is_null(), "the sweep needs no hash");
+
+    let refused = remote_stage(&remote, &FakeConnector(helper.clone()), &grant, "r1", Some("l1"), Some("w1"), None, None).unwrap_err();
+    assert_eq!(refused.message, "Regression stages cannot run in a factory worktree");
+    assert_eq!(helper.sent("loop_job_start").len(), 1, "the refused run sent nothing");
+}
+
+#[test]
+fn env_hit_runs_without_a_grant_and_sends_no_hash() {
+    let server = Arc::new(Mutex::new(items("make test")));
+    let helper = server_helper(server, false);
+    let (remote, store) = (open_remote(), ApprovalStore::new());
+    let conn = FakeConnector(helper.clone());
+    // No token at all, then a token with no grant behind it: neither sends a hash, so a hit still runs.
+    for token in [None, Some("no-such-grant")] {
+        let grant = Grant { store: &store, token, backend: Some(SSH_AA), now: NOW };
+        let emitter = finish_job_later(helper.clone(), "run-env:env", json!({"status": "restored", "message": "m", "key": null, "output": null}));
+        let prepared = remote_env(&remote, &conn, &grant, "l1", "run-env", None).expect("a hit needs no grant");
+        emitter.join().unwrap();
+        assert_eq!(prepared.status, "restored");
+    }
+    for sent in helper.sent("loop_job_start") {
+        assert!(sent["req"]["expectedHash"].is_null());
+    }
+}
+
+#[test]
+fn env_setup_sends_the_hash_when_the_host_holds_a_grant() {
+    let server = Arc::new(Mutex::new(items("make test")));
+    let helper = server_helper(server.clone(), false);
+    let (remote, conn, store) = (open_remote(), FakeConnector(helper.clone()), ApprovalStore::new());
+    let out = remote_approve_loop(&remote, &conn, "l1", Some(SSH_AA), &store, NOW, |_, _| true).unwrap().expect("accepted");
+    let grant = Grant { store: &store, token: Some(&out.token), backend: Some(SSH_AA), now: NOW + 1 };
+    let emitter = finish_job_later(helper.clone(), "run-env2:env", json!({"status": "built", "message": "m", "key": "k", "output": ""}));
+    remote_env(&remote, &conn, &grant, "l1", "run-env2", None).unwrap();
+    emitter.join().unwrap();
+    assert_eq!(helper.sent("loop_job_start")[0]["req"]["expectedHash"], json!(command_hash("npm ci")));
+}
+
+#[test]
+fn a_job_past_its_ceiling_is_stopped_and_reported() {
+    let helper = FakeHelper::new(LOOP_PROTOCOL, answers);
+    let remote = open_remote();
+    let req = stage_req("run-slow", "slow", "h");
+    let err = remote_job_within(&remote, &FakeConnector(helper.clone()), &req, None, Duration::from_millis(200)).unwrap_err();
+    assert_eq!(err.code, "loop_timeout");
+    assert_eq!(helper.sent("loop_cancel"), vec![json!({"key": "run-slow:slow"})], "the helper is told to stop it");
+}
+
+/// A Stop pressed after the job is registered but before the start reply has been handled: the helper had no job to
+/// stop, so the host sends the stop again once the reply arrives.
+#[test]
+fn stop_before_the_start_reply_is_sent_again_after_it() {
+    let slot: Arc<Mutex<Option<Arc<Remote>>>> = Arc::new(Mutex::new(None));
+    let stopper = slot.clone();
+    let helper = FakeHelper::new(LOOP_PROTOCOL, move |cmd, args| {
+        if cmd == "loop_job_start" {
+            let remote = stopper.lock().unwrap().clone();
+            if let Some(remote) = remote {
+                cancel_remote_jobs(Some(&remote), "run-race");
+            }
+        }
+        answers(cmd, args)
+    });
+    let remote = Arc::new(open_remote());
+    *slot.lock().unwrap() = Some(remote.clone());
+    let req = stage_req("run-race", "s", "h");
+    let emitter = {
+        let helper = helper.clone();
+        std::thread::spawn(move || {
+            wait_until(|| helper.sent("loop_cancel").len() >= 2);
+            helper.emit(EventKind::Loop, json!({"key": "run-race:s", "ok": stage_run_json()}));
+        })
+    };
+    remote_job(&remote, &FakeConnector(helper.clone()), &req, None).expect("the job ends");
+    emitter.join().unwrap();
+    assert_eq!(helper.sent("loop_cancel").len(), 2, "the stop before the reply, and again after it");
 }

@@ -48,9 +48,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::confirm::{herr, now_ms, OpenFlag, RateLimit};
-use crate::fs_ops::FsError;
+use crate::fs_ops::{FsError, R};
 use crate::loop_backend;
 use crate::workspace_backend::{Connector, Remote};
+use llmide_workspace_core::loops::table::{loop_items, LoopItems};
 use crate::loop_runner::{
     canonical_roots, command_hash, fault_commands, loop_has_enabled_kind, loop_name, loop_shell_stages,
     resolve_stage, FaultSpec, StageSpec,
@@ -425,25 +426,15 @@ fn data_for(project: PathBuf, work: PathBuf, backend: Option<&str>, stages: &[St
 
 fn loop_request(root: &Path, loop_id: &str, backend: Option<&str>) -> Result<ApprovalRequest, String> {
     let (project, work) = canonical_roots(root)?;
-    let loop_name = loop_name(root, loop_id)?;
-    let mut stages = loop_shell_stages(root, loop_id)?;
-    // The environment setup command (`config.envCache.setup`) is approved with the loop's other commands, under a
-    // reserved stage id, so a cache miss never needs a second dialog in the middle of a run.
-    if let Some(spec) = crate::loop_env_cache::read_spec(root, loop_id)? {
-        if stages.iter().any(|s| s.stage_id == crate::loop_env_cache::ENV_CACHE_STAGE_ID) {
-            return Err("a stage uses the reserved id of the environment setup; rename it".into());
-        }
-        stages.push(StageSpec {
-            loop_id: loop_id.to_string(),
-            stage_id: crate::loop_env_cache::ENV_CACHE_STAGE_ID.to_string(),
-            name: crate::loop_env_cache::ENV_CACHE_STAGE_NAME.to_string(),
-            kind: "shellCommand".to_string(),
-            command: spec.setup,
-        });
-    }
-    let faults = if loop_has_enabled_kind(root, loop_id, "regressionSweep")? { fault_commands(root)? } else { Vec::new() };
-    let data = data_for(project, work, backend, &stages, &faults);
-    Ok(ApprovalRequest { data, loop_name, stages, faults })
+    let items = loop_items(root, loop_id)?;
+    Ok(request_for_items(&project, &work, backend, &items))
+}
+
+/// The request for a loop's items, bound to a project folder, its work folder and a backend. The local and the SSH
+/// flows build their requests here, so both bind a grant to the same data.
+fn request_for_items(project: &Path, work: &Path, backend: Option<&str>, items: &LoopItems) -> ApprovalRequest {
+    let data = data_for(project.to_path_buf(), work.to_path_buf(), backend, &items.stages, &items.faults);
+    ApprovalRequest { data, loop_name: items.loop_name.clone(), stages: items.stages.clone(), faults: items.faults.clone() }
 }
 
 fn stage_request(root: &Path, stage_id: &str, loop_id: Option<&str>, backend: Option<&str>) -> Result<ApprovalRequest, String> {
@@ -595,6 +586,39 @@ pub(crate) fn approve_remote_stage_with(
     Ok(Some(approval_from(token, expires, &req)))
 }
 
+/// The dialog + mint step for a loop whose items were read from the server. Same rules as `approve_loop_with`: a
+/// still-valid grant is reused, and a change between the dialog and the re-read declines the approval.
+pub(crate) fn approve_remote_loop_with(
+    store: &ApprovalStore,
+    project: &Path,
+    work: &Path,
+    items: &LoopItems,
+    backend: Option<&str>,
+    now: u64,
+    ask: impl FnOnce(&str, &str) -> bool,
+    reread: impl FnOnce() -> Result<LoopItems, String>,
+) -> Result<Option<LoopApproval>, String> {
+    let req = request_for_items(project, work, backend, items);
+    if req.is_empty() {
+        return Ok(Some(empty_approval()));
+    }
+    if let Some((token, expires)) = store.find_at(&req.data, now) {
+        return Ok(Some(approval_from(token, expires, &req)));
+    }
+    let text = approval_text(&req)?;
+    let opened = std::time::Instant::now();
+    if !ask(dialog_title(&req), &text) {
+        return Ok(None);
+    }
+    let now = now.saturating_add(opened.elapsed().as_millis() as u64);
+    let after = request_for_items(project, work, backend, &reread()?);
+    if after.data != req.data {
+        return Err("system/loop.json or the fault reports changed while the approval was open; nothing was approved".into());
+    }
+    let (token, expires) = store.insert_at(after.data.clone(), now)?;
+    Ok(Some(approval_from(token, expires, &after)))
+}
+
 pub(crate) fn approve_loop_with(
     store: &ApprovalStore,
     root: &Path,
@@ -657,16 +681,100 @@ pub(crate) fn approve_stage_with(
     Ok(Some(approval_from(token, expires, &after)))
 }
 
-pub(crate) fn status_with(store: &ApprovalStore, root: &Path, loop_id: &str, backend: Option<&str>, now: u64) -> Result<LoopApprovalStatus, String> {
-    let req = loop_request(root, loop_id, backend)?;
+/// The approval status of one request: approved when nothing is pending, or when a grant covers exactly its data.
+pub(crate) fn status_for_request(store: &ApprovalStore, req: &ApprovalRequest, now: u64) -> LoopApprovalStatus {
     let pending = req.stages.len() + req.faults.len();
     if pending == 0 {
-        return Ok(LoopApprovalStatus { approved: true, pending: 0, expires_at_ms: None, token: None });
+        return LoopApprovalStatus { approved: true, pending: 0, expires_at_ms: None, token: None };
     }
     if let Some((token, expires)) = store.find_at(&req.data, now) {
-        return Ok(LoopApprovalStatus { approved: true, pending: 0, expires_at_ms: Some(expires), token: Some(token) });
+        return LoopApprovalStatus { approved: true, pending: 0, expires_at_ms: Some(expires), token: Some(token) };
     }
-    Ok(LoopApprovalStatus { approved: false, pending, expires_at_ms: None, token: None })
+    LoopApprovalStatus { approved: false, pending, expires_at_ms: None, token: None }
+}
+
+pub(crate) fn status_with(store: &ApprovalStore, root: &Path, loop_id: &str, backend: Option<&str>, now: u64) -> Result<LoopApprovalStatus, String> {
+    let req = loop_request(root, loop_id, backend)?;
+    Ok(status_for_request(store, &req, now))
+}
+
+/// The SSH side of `loop_approve_loop`: the loop's items come from the server, and the grant is bound to `backend`
+/// (the link's identity). The dialog and the re-read are the same as for this computer.
+pub(crate) fn remote_approve_loop(
+    remote: &Remote,
+    connector: &dyn Connector,
+    loop_id: &str,
+    backend: Option<&str>,
+    store: &ApprovalStore,
+    now: u64,
+    ask: impl FnOnce(&str, &str) -> bool,
+) -> R<Option<LoopApproval>> {
+    let items = remote_items(remote, connector, loop_id)?;
+    let (project, work) = loop_backend::approval_roots(remote, connector)?;
+    approve_remote_loop_with(store, &project, &work, &items, backend, now, ask, || remote_items(remote, connector, loop_id).map_err(|e| e.message))
+        .map_err(loop_backend::approval_error)
+}
+
+/// The SSH side of `loop_approval_status`: approved when a grant for this link covers the server's current items.
+pub(crate) fn remote_approval_status(
+    remote: &Remote,
+    connector: &dyn Connector,
+    loop_id: &str,
+    backend: Option<&str>,
+    store: &ApprovalStore,
+    now: u64,
+) -> R<LoopApprovalStatus> {
+    let items = remote_items(remote, connector, loop_id)?;
+    let (project, work) = loop_backend::approval_roots(remote, connector)?;
+    Ok(status_for_request(store, &request_for_items(&project, &work, backend, &items), now))
+}
+
+/// A loop's approval items as the server reads them (`loop_spec` kind `loop`).
+fn remote_items(remote: &Remote, connector: &dyn Connector, loop_id: &str) -> R<LoopItems> {
+    loop_backend::remote_short(remote, connector, "loop_spec", json!({"kind": "loop", "loopId": loop_id}))
+}
+
+/// The SSH side of `loop_approve_stage`: the command comes from the server, and the grant is bound to `backend`. A
+/// Regression stage is approved with its loop's fault verifies, as this computer's stage approval does.
+pub(crate) fn remote_approve_stage(
+    remote: &Remote,
+    connector: &dyn Connector,
+    stage_id: &str,
+    loop_id: Option<&str>,
+    backend: Option<&str>,
+    store: &ApprovalStore,
+    now: u64,
+    ask: impl FnOnce(&str, &str) -> bool,
+) -> R<Option<LoopApproval>> {
+    let saved: loop_backend::RemoteSpec = loop_backend::remote_short(remote, connector, "loop_spec", json!({"kind": "stage", "stageId": stage_id, "loopId": loop_id}))?;
+    let (project, work) = loop_backend::approval_roots(remote, connector)?;
+    let (Some(resolved_loop), Some(loop_name)) = (saved.loop_id.clone(), saved.loop_name.clone()) else {
+        return Err(herr("loop_failed", "this stage's loop could not be read on the server"));
+    };
+    if saved.kind.as_deref() == Some("regressionSweep") {
+        let sweep = |items: LoopItems| LoopItems { loop_name: items.loop_name, stages: Vec::new(), faults: items.faults };
+        let items = sweep(remote_items(remote, connector, &resolved_loop)?);
+        return approve_remote_loop_with(store, &project, &work, &items, backend, now, ask, || {
+            remote_items(remote, connector, &resolved_loop).map(sweep).map_err(|e| e.message)
+        })
+        .map_err(loop_backend::approval_error);
+    }
+    if saved.command.is_empty() {
+        return Err(herr("loop_failed", "this stage has no command"));
+    }
+    let stage = RemoteStage {
+        loop_id: resolved_loop,
+        loop_name,
+        stage_id: stage_id.to_string(),
+        stage_name: saved.stage_name.clone().unwrap_or_else(|| stage_id.to_string()),
+        command: saved.command.clone(),
+    };
+    approve_remote_stage_with(store, &project, &work, &stage, backend, now, ask, || {
+        let again: loop_backend::RemoteSpec = loop_backend::remote_short(remote, connector, "loop_spec", json!({"kind": "stage", "stageId": stage_id, "loopId": loop_id}))
+            .map_err(|e| e.message)?;
+        Ok(again.command)
+    })
+    .map_err(loop_backend::approval_error)
 }
 
 // ---- Tauri commands -----------------------------------------------------------------------
@@ -687,22 +795,29 @@ fn in_dialog<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
     f()
 }
 
+/// The native approval dialog's accept action, asked by every approval flow.
+fn ask_dialog(title: &str, text: &str) -> bool {
+    crate::confirm::ask(title, text, APPROVE_ACCEPT, true)
+}
+
 /// Native approval for a whole loop's enabled shell stages plus (when it has a Regression stage) every fault
-/// `verify:` command. Reuses a still-valid grant for exactly the same commands/folder without re-prompting.
+/// `verify:` command. Reuses a still-valid grant for exactly the same commands/folder without re-prompting. In SSH
+/// mode the loop is read from the server and the grant is bound to the link's identity.
 #[tauri::command]
 pub async fn loop_approve_loop(loop_id: String) -> Result<Option<LoopApproval>, String> {
-    crate::workspace_backend::refuse_in_ssh_mode().map_err(|e| e.message)?;
-    let root = approval_root()?;
-    tauri::async_runtime::spawn_blocking(move || {
-        in_dialog(|| {
-            let now = now_ms();
-            approve_loop_with(store(), &root, &loop_id, None, now, |title, text| {
-                crate::confirm::ask(title, text, APPROVE_ACCEPT, true)
-            })
-        })
-    })
+    let local_loop = loop_id.clone();
+    loop_backend::switch(
+        move || {
+            let root = approval_root()?;
+            in_dialog(|| approve_loop_with(store(), &root, &local_loop, None, now_ms(), ask_dialog))
+        },
+        move |remote, connector| {
+            let backend = loop_backend::backend_identity().map_err(loop_backend::approval_error)?;
+            in_dialog(|| remote_approve_loop(remote, connector, &loop_id, backend.as_deref(), store(), now_ms(), ask_dialog).map_err(|e| e.message))
+                .map_err(loop_backend::approval_error)
+        },
+    )
     .await
-    .map_err(|e| format!("Loop approval task failed: {e}"))?
 }
 
 /// Native approval for one stage: its shell command, or a Regression stage's fault verify commands. In SSH mode the
@@ -713,62 +828,35 @@ pub async fn loop_approve_stage(stage_id: String, loop_id: Option<String>) -> Re
     loop_backend::switch(
         move || {
             let root = approval_root()?;
-            in_dialog(|| {
-                let now = now_ms();
-                approve_stage_with(store(), &root, &local_stage, local_loop.as_deref(), None, now, |title, text| {
-                    crate::confirm::ask(title, text, APPROVE_ACCEPT, true)
-                })
-            })
+            in_dialog(|| approve_stage_with(store(), &root, &local_stage, local_loop.as_deref(), None, now_ms(), ask_dialog))
         },
-        move |remote, connector| remote_approve_stage(remote, connector, &stage_id, loop_id.as_deref()),
+        move |remote, connector| {
+            let backend = loop_backend::backend_identity().map_err(loop_backend::approval_error)?;
+            in_dialog(|| {
+                remote_approve_stage(remote, connector, &stage_id, loop_id.as_deref(), backend.as_deref(), store(), now_ms(), ask_dialog)
+                    .map_err(|e| e.message)
+            })
+            .map_err(loop_backend::approval_error)
+        },
     )
     .await
 }
 
-/// The SSH side of `loop_approve_stage`: the command comes from the server, the grant is bound to the link's identity.
-fn remote_approve_stage(remote: &Remote, connector: &dyn Connector, stage_id: &str, loop_id: Option<&str>) -> Result<Option<LoopApproval>, FsError> {
-    let saved: loop_backend::RemoteSpec = loop_backend::remote_short(remote, connector, "loop_spec", json!({"kind": "stage", "stageId": stage_id, "loopId": loop_id}))?;
-    if saved.command.is_empty() {
-        return Err(herr("loop_failed", "this stage has no command"));
-    }
-    let backend = loop_backend::backend_identity().map_err(loop_backend::approval_error)?;
-    let (Some(resolved_loop), Some(loop_name)) = (saved.loop_id.clone(), saved.loop_name.clone()) else {
-        return Err(herr("loop_failed", "this stage's loop could not be read on the server"));
-    };
-    let stage = RemoteStage {
-        loop_id: resolved_loop,
-        loop_name,
-        stage_id: stage_id.to_string(),
-        stage_name: saved.stage_name.clone().unwrap_or_else(|| stage_id.to_string()),
-        command: saved.command.clone(),
-    };
-    let (project, work) = loop_backend::approval_roots(remote, connector)?;
-    in_dialog(|| {
-        let now = now_ms();
-        approve_remote_stage_with(
-            store(),
-            &project,
-            &work,
-            &stage,
-            backend.as_deref(),
-            now,
-            |title, text| crate::confirm::ask(title, text, APPROVE_ACCEPT, true),
-            || {
-                let again: loop_backend::RemoteSpec = loop_backend::remote_short(remote, connector, "loop_spec", json!({"kind": "stage", "stageId": stage_id, "loopId": loop_id}))
-                    .map_err(|e| e.message)?;
-                Ok(again.command)
-            },
-        )
-    })
-    .map_err(loop_backend::approval_error)
-}
-
 /// Whether a valid approval already covers the loop's exact current commands. Never shows a dialog.
 #[tauri::command]
-pub fn loop_approval_status(loop_id: String) -> Result<LoopApprovalStatus, String> {
-    crate::workspace_backend::refuse_in_ssh_mode().map_err(|e| e.message)?;
-    let root = approval_root()?;
-    status_with(store(), &root, &loop_id, None, now_ms())
+pub async fn loop_approval_status(loop_id: String) -> Result<LoopApprovalStatus, String> {
+    let local_loop = loop_id.clone();
+    loop_backend::switch(
+        move || {
+            let root = approval_root()?;
+            status_with(store(), &root, &local_loop, None, now_ms())
+        },
+        move |remote, connector| {
+            let backend = loop_backend::backend_identity().map_err(loop_backend::approval_error)?;
+            remote_approval_status(remote, connector, &loop_id, backend.as_deref(), store(), now_ms())
+        },
+    )
+    .await
 }
 
 /// Drops every Loop approval this app has minted. Safe to expose: it only removes permissions.
@@ -782,14 +870,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn approval_commands_refuse_in_ssh_mode() {
+    fn approval_commands_need_the_link_in_ssh_mode() {
         let _mode = crate::core_host::process_mode_guard();
         crate::core_host::set_process_mode(2);
-        let status = loop_approval_status("any".into());
+        let status = tauri::async_runtime::block_on(loop_approval_status("any".into()));
         let approve = tauri::async_runtime::block_on(loop_approve_loop("any".into()));
         crate::core_host::set_process_mode(0);
-        assert!(status.unwrap_err().contains("SSH server mode"));
-        assert!(approve.unwrap_err().contains("SSH server mode"));
+        // No link is attached in a unit test, so there is no pinned identity: both refuse before any server call.
+        let reconnect = "Connect to the server again before running a Loop.";
+        assert_eq!(status.unwrap_err(), reconnect);
+        assert_eq!(approve.unwrap_err(), reconnect);
     }
 
     fn project(name: &str, command: &str, extra_stage: &str) -> PathBuf {
