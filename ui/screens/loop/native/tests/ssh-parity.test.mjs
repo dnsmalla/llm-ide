@@ -11,12 +11,6 @@ const NATIVE_DIR = join(HERE, "..");
 const PARITY_RS = join(HERE, "../../../../../desktop/src-tauri/src/ssh_parity.rs");
 
 /**
- * Loop host commands that are still SSH_NOT_YET on this branch. Removed when Task 8 lands: every `loop_*` command must
- * then be SHARED or MAC_ONLY, and the test "the loop_* exception ends" then fails until this constant is removed.
- */
-const LOOP_PREFIX_EXCEPTION = "loop_";
-
-/**
  * Commands the Loop calls only behind an ssh guard. Each entry pins the call sites (`calls`: file and count, so a new
  * call fails the test) and the guard text that must appear within `window` lines above each call (`guards`: `count`
  * located lines in `file`). The guard check is a textual proof, not a control-flow one: it fails when the guard is
@@ -98,7 +92,8 @@ function linesMatching(text, re) {
 test("parity lists are parsed from ssh_parity.rs", () => {
   assert.ok(SHARED.has("git_status"));
   assert.ok(MAC_ONLY.has("reveal_in_os"));
-  assert.ok(SSH_NOT_YET.has("loop_run_stage"));
+  assert.ok(SHARED.has("loop_run_stage"));
+  assert.ok(SSH_NOT_YET.has("project_open"));
 });
 
 test("the scan sees the Loop's known host calls, including ones through a ctx wrapper", () => {
@@ -108,11 +103,10 @@ test("the scan sees the Loop's known host calls, including ones through a ctx wr
   assert.ok(found.some((o) => o.name === "pick_folder_redeem" && o.file === "pick-input-path.ts"), "a host call in a helper");
 });
 
-test("every host command the Loop screen calls is SHARED, MAC_ONLY, a loop_* command, or proven ssh-guarded", () => {
+test("every host command the Loop screen calls is SHARED, MAC_ONLY, or proven ssh-guarded", () => {
   const failures = [];
   for (const { name, file } of commandOccurrences()) {
     if (SHARED.has(name) || MAC_ONLY.has(name)) continue;
-    if (name.startsWith(LOOP_PREFIX_EXCEPTION)) continue;
     if (SSH_GUARDED.has(name)) continue;
     failures.push(`${name} (${file})`);
   }
@@ -138,8 +132,3 @@ for (const [name, spec] of SSH_GUARDED) {
     }
   });
 }
-
-test("the loop_* exception ends: it stays only while a loop_* command is still SSH_NOT_YET", () => {
-  const remaining = [...SSH_NOT_YET].filter((n) => n.startsWith(LOOP_PREFIX_EXCEPTION));
-  assert.ok(remaining.length > 0, `no loop_* command is SSH_NOT_YET any more: remove LOOP_PREFIX_EXCEPTION and its exception from this test`);
-});
