@@ -6,7 +6,7 @@
 //! carries the folder's path, because the webview must not learn where the folder is.
 
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
@@ -176,6 +176,7 @@ fn hash_file(path: &Path) -> R<String> {
 mod tests {
     use super::*;
     use std::fs;
+    use std::path::PathBuf;
 
     fn tmp() -> PathBuf {
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
