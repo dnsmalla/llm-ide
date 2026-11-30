@@ -43,7 +43,13 @@ fn main() {
     // A failed write ends the process, so the clone is stopped first: git runs in its own process group and would
     // otherwise outlive the helper.
     let stop_clone = Arc::clone(&clones);
-    let out = Arc::new(Out::stdout(Box::new(move || stop_clone.stop_for_exit())));
+    // A failed write also ends the process, so the Loop jobs are stopped first: their process groups would otherwise
+    // outlive the helper. Each stop waits within its own bound.
+    let stop_jobs = Arc::clone(&jobs);
+    let out = Arc::new(Out::stdout(Box::new(move || {
+        stop_jobs.stop_for_exit(loop_jobs::EXIT_WAIT);
+        stop_clone.stop_for_exit();
+    })));
     let searches = Arc::new(Searches::new());
     let (tx, rx) = mpsc::sync_channel::<Job>(QUEUE_CAPACITY);
     let worker = {
@@ -69,7 +75,7 @@ fn main() {
             session.shutdown();
         })
     };
-    loop_jobs::exit_on_hangup(Arc::clone(&jobs));
+    loop_jobs::exit_on_hangup(Arc::clone(&jobs), Arc::clone(&clones));
     read_requests(BufReader::new(io::stdin().lock()), &out, &searches, &clones, &jobs, &tx);
     // The jobs are stopped before the queue drains, so a start still queued behind them is refused, not run.
     jobs.stop_and_wait(loop_jobs::EXIT_WAIT);

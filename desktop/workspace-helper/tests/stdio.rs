@@ -123,6 +123,12 @@ impl Helper {
         self.stdin.take();
     }
 
+    /// Stops reading the helper's output. The reader thread then ends on its next line and closes the pipe, so the
+    /// helper's next write fails the way a dead SSH channel does.
+    fn stop_reading(&mut self) {
+        self.replies = mpsc::channel().1;
+    }
+
     /// Waits for the helper to exit within `wait` and returns its status.
     fn wait_exit(&mut self, wait: Duration) -> ExitStatus {
         let deadline = Instant::now() + wait;
@@ -218,6 +224,26 @@ fn stdin_eof_kills_a_running_stage() {
     helper.close_input();
     assert!(helper.wait_exit(Duration::from_secs(6)).success());
     assert!(process_gone(stage_pid, Duration::from_secs(5)), "the stage {stage_pid} outlived the helper");
+}
+
+#[test]
+fn a_failed_stdout_write_stops_the_stage() {
+    let home = TempHome::new("pipe");
+    let pid_file = home.path.join("stage.pid");
+    // Prints a line every 0.1 s, so the helper has output to write once the pipe is gone. It ignores SIGPIPE: otherwise
+    // the stage would die of the closed pipe by itself, and the test would pass without the helper stopping it.
+    let command = format!("trap '' PIPE; echo $$ > '{}'; while true; do echo tick; sleep 0.1; done", pid_file.display());
+    let project = project_with_stage(&home.path, &command);
+    let mut helper = Helper::start(&home.path);
+    helper.send(&open_line(1, &project));
+    assert!(helper.reply(1, Duration::from_secs(10))["ok"].is_object());
+    helper.send(&job_start_line(2, &command));
+    assert_eq!(helper.reply(2, Duration::from_secs(10))["ok"]["key"], ":s1");
+    let stage_pid = wait_for_pid(&pid_file);
+    helper.stop_reading();
+    // The helper's write fails, it stops the stage and exits; the stage must not outlive it.
+    assert!(helper.wait_exit(Duration::from_secs(10)).success());
+    assert!(process_gone(stage_pid, Duration::from_secs(5)), "the stage {stage_pid} outlived the dead channel");
 }
 
 #[test]
