@@ -155,6 +155,31 @@ fn display_name(root: &Path) -> String {
     n.chars().filter(|c| !c.is_control()).take(NAME_MAX_CHARS).collect()
 }
 
+/// Checks a folder the user chose on this server as the notes folder, and returns its canonical path. Run on every
+/// notes call that names the folder, so a folder swapped for a link, or made too broad, after it was chosen is refused
+/// then instead of being read.
+///
+/// Errors: `invalid_path` for a relative path; `invalid_root` for a missing, non-folder, linked or too-broad folder.
+pub fn check_chosen_root(chosen: &Path) -> Result<PathBuf, String> {
+    if !chosen.is_absolute() {
+        return Err(err("invalid_path", "the notes folder must be a full path"));
+    }
+    // Why: the link itself is refused, not only links that point somewhere unexpected. A link can be re-pointed on
+    // the server later, which would move the notes without the user choosing it again.
+    let meta = std::fs::symlink_metadata(chosen).map_err(|_| err("invalid_root", "the notes folder is no longer on the server"))?;
+    if meta.file_type().is_symlink() {
+        return Err(err("invalid_root", "the notes folder is a link; choose the folder itself"));
+    }
+    if !meta.is_dir() {
+        return Err(err("invalid_root", "the notes folder is not a folder"));
+    }
+    let root = std::fs::canonicalize(chosen).map_err(|e| err("invalid_root", format!("notes folder is not available: {e}")))?;
+    if crate::paths::is_too_broad(&root, &crate::paths::home_or_empty()) {
+        return Err(err("invalid_root", "the notes folder is too broad"));
+    }
+    Ok(root)
+}
+
 /// The active project's `llm-doc` (the Mac's ProjectLayout.notesDir), refused when it resolves outside the
 /// project (a symlinked `llm-doc`). Settings -> Paths owns that layout.
 pub fn project_notes_dir(project: &Path) -> Result<PathBuf, String> {
@@ -168,4 +193,54 @@ pub fn project_notes_dir(project: &Path) -> Result<PathBuf, String> {
         return Err(err("outside_root", "the project's llm-doc folder is outside the project"));
     }
     Ok(real)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("llmide-notes-access-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::canonicalize(&d).unwrap()
+    }
+
+    #[test]
+    fn a_good_folder_is_checked_to_its_canonical_path() {
+        let base = scratch("good");
+        let notes = base.join("reports");
+        std::fs::create_dir_all(&notes).unwrap();
+        assert_eq!(check_chosen_root(&notes).unwrap(), notes);
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn a_file_missing_or_relative_path_is_refused() {
+        let base = scratch("refused");
+        let file = base.join("a.txt");
+        std::fs::write(&file, "x").unwrap();
+        assert!(check_chosen_root(&file).unwrap_err().starts_with("invalid_root:"));
+        assert!(check_chosen_root(&base.join("gone")).unwrap_err().starts_with("invalid_root:"));
+        assert!(check_chosen_root(Path::new("reports")).unwrap_err().starts_with("invalid_path:"));
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn a_too_broad_folder_is_refused() {
+        assert!(check_chosen_root(Path::new("/")).unwrap_err().starts_with("invalid_root:"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_to_a_folder_elsewhere_is_refused() {
+        let base = scratch("link");
+        let outside = base.join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        let link = base.join("link");
+        std::os::unix::fs::symlink(&outside, &link).unwrap();
+        assert!(check_chosen_root(&link).unwrap_err().starts_with("invalid_root:"));
+        assert_eq!(check_chosen_root(&outside).unwrap(), outside, "the folder itself is still fine");
+        std::fs::remove_dir_all(&base).unwrap();
+    }
 }
