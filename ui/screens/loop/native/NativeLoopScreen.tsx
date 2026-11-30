@@ -582,7 +582,7 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
 
   /** The stage-execution context for one run (or one Run-stage click) in this screen. */
   const stageContext = (runId: string | null, runRootPath: string, token: string | null, runCommand?: string): StageExecContext => ({
-    projectRoot: projectRoot ?? "", runId, runRoot: runRootPath, fs, host: invokeHost, core,
+    serverFiles, projectRoot: projectRoot ?? "", runId, runRoot: runRootPath, fs, host: invokeHost, core,
     log: (line) => setRunLog((l) => [...l, line]),
     approvalToken: async () => token,
     signal: runAbortRef.current?.signal,

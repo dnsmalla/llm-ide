@@ -1,5 +1,5 @@
-// Every host command the Loop screen calls must work in SSH server mode, be an explicit Mac-only action, or sit
-// behind the ssh branch. The lists are read from desktop/src-tauri/src/ssh_parity.rs, the one classification.
+// Every host command the Loop native screen calls must work in SSH server mode, be an explicit Mac-only action, or be
+// proven to sit behind the ssh guard. The lists are read from desktop/src-tauri/src/ssh_parity.rs, the one classification.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
@@ -12,15 +12,28 @@ const PARITY_RS = join(HERE, "../../../../../desktop/src-tauri/src/ssh_parity.rs
 
 /**
  * Loop host commands that are still SSH_NOT_YET on this branch. Removed when Task 8 lands: every `loop_*` command must
- * then be SHARED or MAC_ONLY. Until then the Loop screen's ssh branches keep them unreachable in ssh mode.
+ * then be SHARED or MAC_ONLY, and the test "the loop_* exception ends" then fails until this constant is removed.
  */
 const LOOP_PREFIX_EXCEPTION = "loop_";
 
 /**
- * Commands whose call site is reached only through a caller that hides it in ssh mode. The caller is named so the
- * exception stays reviewable: NativeLoopScreen hides the "+" input-path picker (its only caller) when mode is ssh.
+ * Commands the Loop calls only behind an ssh guard. Each entry pins the call sites (`calls`: file and count, so a new
+ * call fails the test) and the guard text that must appear within `window` lines above each call (`guards`: `count`
+ * located lines in `file`). The guard check is a textual proof, not a control-flow one: it fails when the guard is
+ * removed, moved below the call, or the call moves to another file.
  */
-const CALLER_GUARDED = new Map([["pick_folder_redeem", "pick-input-path.ts, reached only from the + button hidden in ssh mode"]]);
+const SSH_GUARDED = new Map([
+  ["graph_generate", {
+    reason: "graph generation is not available in ssh mode yet (Ruling 13); the Graph stage is skipped and Test Map falls back",
+    calls: [{ file: "stage-exec.ts", count: 2 }],
+    guards: [{ file: "stage-exec.ts", locate: /ctx\.host\("graph_generate"/, count: 2, guard: /if \(ctx\.serverFiles\)|!ctx\.serverFiles/, window: 12 }],
+  }],
+  ["pick_folder_redeem", {
+    reason: "reached only through pickInputPath, and the \"+\" button that calls it is hidden in ssh mode",
+    calls: [{ file: "pick-input-path.ts", count: 1 }],
+    guards: [{ file: "NativeLoopScreen.tsx", locate: /pickInputPath\(/, count: 1, guard: /\{serverFiles \? null : </, window: 3 }],
+  }],
+]);
 
 function listBody(rs, name) {
   const m = new RegExp(`pub const ${name}:[^=]*=\\s*&\\[([\\s\\S]*?)\\];`).exec(rs);
@@ -32,6 +45,7 @@ const RS = readFileSync(PARITY_RS, "utf8");
 const SHARED = new Set([...listBody(RS, "SHARED").matchAll(/"([^"]+)"/g)].map((m) => m[1]));
 const MAC_ONLY = new Set([...listBody(RS, "MAC_ONLY").matchAll(/\("([^"]+)",\s*"[^"]*"\)/g)].map((m) => m[1]));
 const SSH_NOT_YET = new Set([...listBody(RS, "SSH_NOT_YET").matchAll(/"([^"]+)"/g)].map((m) => m[1]));
+const CLASSIFIED = new Set([...SHARED, ...MAC_ONLY, ...SSH_NOT_YET]);
 
 function sourceFiles(dir) {
   const out = [];
@@ -46,15 +60,39 @@ function sourceFiles(dir) {
   return out;
 }
 
-/** Each host command name the Loop native screen calls, with the file it is called from. */
-function calledCommands() {
-  const calls = [];
-  const callRe = /\b(?:invokeHost(?:<[^>]*>)?|invoke)\(\s*"([a-z0-9_]+)"/g;
-  for (const file of sourceFiles(NATIVE_DIR)) {
-    const text = readFileSync(file, "utf8");
-    for (const m of text.matchAll(callRe)) calls.push({ name: m[1], file: file.slice(NATIVE_DIR.length + 1) });
+/** Source text of every Loop native file, keyed by its path relative to the native folder. */
+const SOURCES = new Map(sourceFiles(NATIVE_DIR).map((file) => [file.slice(NATIVE_DIR.length + 1), readFileSync(file, "utf8")]));
+
+/**
+ * Each host command name the Loop native folder mentions, with its file. Two passes so the scan cannot go vacuous:
+ * a call through any receiver (`ctx.host("x"`, `invokeHost<T>("x"`, `invoke("x"`), and any quoted name that is a
+ * classified parity command (a command passed around as a string, e.g. a wrapper's argument).
+ */
+function commandOccurrences() {
+  const found = [];
+  const callRe = /\b(?:\w+\.)?(?:host|invokeHost|invoke)(?:<[^>]*>)?\(\s*"([a-z0-9_]+)"/g;
+  const literalRe = /"([a-z0-9_]+)"/g;
+  for (const [file, text] of SOURCES) {
+    const lineOf = (index) => text.slice(0, index).split("\n").length;
+    for (const m of text.matchAll(callRe)) found.push({ name: m[1], file, line: lineOf(m.index) });
+    for (const m of text.matchAll(literalRe)) if (CLASSIFIED.has(m[1])) found.push({ name: m[1], file, line: lineOf(m.index) });
   }
-  return calls;
+  // A call matches both passes: one occurrence per name, file and line.
+  const seen = new Set();
+  return found.filter((o) => {
+    const key = `${o.name}|${o.file}|${o.line}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/** The 1-based line numbers where `re` matches in `text`. */
+function linesMatching(text, re) {
+  const lines = text.split("\n");
+  const hits = [];
+  lines.forEach((line, i) => { if (new RegExp(re.source).test(line)) hits.push(i); });
+  return { lines, hits };
 }
 
 test("parity lists are parsed from ssh_parity.rs", () => {
@@ -63,15 +101,45 @@ test("parity lists are parsed from ssh_parity.rs", () => {
   assert.ok(SSH_NOT_YET.has("loop_run_stage"));
 });
 
-test("every host command the Loop screen calls is SHARED, MAC_ONLY, a loop_* command, or caller-guarded", () => {
-  const calls = calledCommands();
-  assert.ok(calls.length > 0, "the scan finds the Loop screen's host calls");
+test("the scan sees the Loop's known host calls, including ones through a ctx wrapper", () => {
+  const found = commandOccurrences();
+  assert.ok(found.some((o) => o.name === "loop_worktree_list" && o.file === "NativeLoopScreen.tsx"), "a direct invokeHost call");
+  assert.ok(found.some((o) => o.name === "graph_generate" && o.file === "stage-exec.ts"), "a ctx.host wrapper call");
+  assert.ok(found.some((o) => o.name === "pick_folder_redeem" && o.file === "pick-input-path.ts"), "a host call in a helper");
+});
+
+test("every host command the Loop screen calls is SHARED, MAC_ONLY, a loop_* command, or proven ssh-guarded", () => {
   const failures = [];
-  for (const { name, file } of calls) {
+  for (const { name, file } of commandOccurrences()) {
     if (SHARED.has(name) || MAC_ONLY.has(name)) continue;
     if (name.startsWith(LOOP_PREFIX_EXCEPTION)) continue;
-    if (CALLER_GUARDED.has(name)) continue;
+    if (SSH_GUARDED.has(name)) continue;
     failures.push(`${name} (${file})`);
   }
-  assert.deepEqual(failures, [], "each command needs an ssh path or a reviewed exception");
+  assert.deepEqual(failures, [], "each command needs an ssh path, a classification, or a reviewed guard entry");
+});
+
+for (const [name, spec] of SSH_GUARDED) {
+  test(`ssh guard for ${name}: the call sites are the reviewed ones and each sits behind the ssh check`, () => {
+    assert.ok(SSH_NOT_YET.has(name) || MAC_ONLY.has(name), `${name} is still classified as not ssh-ready (${spec.reason})`);
+    const occurrences = commandOccurrences().filter((o) => o.name === name);
+    for (const call of spec.calls) {
+      const n = occurrences.filter((o) => o.file === call.file).length;
+      assert.equal(n, call.count, `${name} occurrences in ${call.file}`);
+    }
+    assert.equal(occurrences.length, spec.calls.reduce((sum, c) => sum + c.count, 0), `${name} is called only from the reviewed files`);
+    for (const g of spec.guards) {
+      const { lines, hits } = linesMatching(SOURCES.get(g.file), g.locate);
+      assert.equal(hits.length, g.count, `${g.file}: ${g.locate} lines`);
+      for (const i of hits) {
+        const above = lines.slice(Math.max(0, i - g.window), i + 1).join("\n");
+        assert.match(above, g.guard, `${g.file}:${i + 1} is not behind the ssh guard within ${g.window} lines`);
+      }
+    }
+  });
+}
+
+test("the loop_* exception ends: it stays only while a loop_* command is still SSH_NOT_YET", () => {
+  const remaining = [...SSH_NOT_YET].filter((n) => n.startsWith(LOOP_PREFIX_EXCEPTION));
+  assert.ok(remaining.length > 0, `no loop_* command is SSH_NOT_YET any more: remove LOOP_PREFIX_EXCEPTION and its exception from this test`);
 });
