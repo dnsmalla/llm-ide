@@ -43,7 +43,10 @@ export type AgentRunReply = AgentWrites & { reply?: string; ran?: boolean; unres
 
 
 export interface StageExecContext {
-  /** True in ssh server mode: the project is a folder on the server, so stages that need a graph on this Mac are skipped. */
+  /**
+   * True in ssh server mode: the project is a folder on the server. Graph work then goes through the host
+   * (`graph_generate` runs on the server) and the stage reads the server's graph file, so no stage is skipped.
+   */
   serverFiles: boolean;
   /** Absolute root of the project the run started in. */
   projectRoot: string;
