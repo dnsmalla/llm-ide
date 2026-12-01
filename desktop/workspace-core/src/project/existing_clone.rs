@@ -5,10 +5,11 @@
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use super::clone::{parse_repo, target_name, CloneRequest, CloneResult};
+use super::clone::{parse_repo, self_pin_config, target_name, CloneRequest, CloneResult};
 
 /// The existing `code/<name>` clone of the requested repository, or `None` when there is none or it is another
-/// repository. Reads only the folder's `remote.origin.url`; runs no hook and never touches the network.
+/// repository. Reads only the folder's `remote.origin.url`; runs no hook and never touches the network. An adopted
+/// clone gets the https pin in its own config (the one write here), so its later git commands stay on https too.
 pub fn adopt_existing(root: &Path, req: &CloneRequest, git: &Path) -> Option<CloneResult> {
     let host = provider_host(&req.provider)?;
     let repo_ref = parse_repo(&req.url, &req.provider)?;
@@ -39,7 +40,46 @@ pub fn adopt_existing(root: &Path, req: &CloneRequest, git: &Path) -> Option<Clo
     let origin = origin_url(&git_dir, git)?;
     let (origin_host, origin_path) = split_remote(&origin)?;
     let same = origin_host.eq_ignore_ascii_case(host) && origin_path.eq_ignore_ascii_case(&repo_ref.path);
-    same.then(|| CloneResult { path: dest.to_string_lossy().into_owned(), name })
+    if !same {
+        return None;
+    }
+    if let Err(reason) = pin_https_origin(&git_dir, git) {
+        eprintln!("project: could not keep the adopted clone's remote on https: {reason}");
+    }
+    Some(CloneResult { path: dest.to_string_lossy().into_owned(), name })
+}
+
+/// Writes `url.<origin>.insteadOf = <origin>` into the clone's OWN config when its origin is https, so git commands
+/// the app runs there (fetch, push, ship) stay on https even when a global rule rewrites https to SSH. Returns
+/// `Ok(false)` for a non-https origin, which needs no pin. Idempotent: `--replace-all` keeps one rule. The user's
+/// global config is never written. The origin must be one plain token: a value with spaces or control characters is
+/// refused, since it would not be a usable config value.
+pub(crate) fn pin_https_origin(git_dir: &Path, git: &Path) -> Result<bool, String> {
+    let origin = origin_url(git_dir, git).ok_or_else(|| "the clone has no origin".to_string())?;
+    if !origin.starts_with("https://") {
+        return Ok(false);
+    }
+    if origin.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return Err("the origin URL has spaces or control characters".into());
+    }
+    let pin = self_pin_config(&origin);
+    let (key, value) = pin.split_once('=').ok_or_else(|| "internal error: malformed pin".to_string())?;
+    let out = Command::new(git)
+        .arg("--git-dir")
+        .arg(git_dir)
+        .args(["config", "--local", "--replace-all", key, value])
+        .env_clear()
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .current_dir(git_dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .output()
+        .map_err(|e| format!("cannot run git config: {e}"))?;
+    if !out.status.success() {
+        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    }
+    Ok(true)
 }
 
 fn provider_host(provider: &str) -> Option<&'static str> {
@@ -108,6 +148,7 @@ fn split_remote(url: &str) -> Option<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::super::clone::test_home;
 
     fn request(provider: &str, url: &str) -> CloneRequest {
         CloneRequest { provider: provider.into(), url: url.into(), token: None, folder: None, grant: None }
@@ -183,6 +224,55 @@ mod tests {
         let root = project_with_clone("emptyrepo", "app", "https://github.com/o/app.git");
         assert!(!root.join("code").join("app").join(".git").join("index").exists());
         assert!(adopt_existing(&root, &request("github", "o/app"), &git()).is_some());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The clone's own config is pinned, so a user rule that sends https to SSH cannot reroute its later fetch or push.
+    #[test]
+    fn pinning_keeps_an_https_origin_on_https_and_is_idempotent() {
+        let root = project_with_clone("pin", "app", "https://github.com/o/app.git");
+        let dest = root.join("code").join("app");
+        let git = git();
+        let home = test_home::home_with_gitconfig("pin", "[url \"git@github.com:\"]\n\tinsteadOf = https://github.com/\n");
+        let env = test_home::env_with_home(&home);
+        let show = |args: &[&str]| {
+            let out = Command::new(&git).args(args).current_dir(&dest).env_clear().envs(env.clone()).output().unwrap();
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        };
+        assert_eq!(show(&["ls-remote", "--get-url", "origin"]), "git@github.com:o/app.git", "the user's rule applies before the pin");
+        let git_dir = dest.join(".git");
+        assert_eq!(pin_https_origin(&git_dir, &git), Ok(true));
+        assert_eq!(pin_https_origin(&git_dir, &git), Ok(true), "a second pin is allowed");
+        assert_eq!(show(&["ls-remote", "--get-url", "origin"]), "https://github.com/o/app.git", "the pin keeps https");
+        let rule = "url.https://github.com/o/app.git.insteadOf";
+        assert_eq!(show(&["config", "--local", "--get-all", rule]), "https://github.com/o/app.git");
+        assert_eq!(show(&["config", "--local", "--get-all", rule]).lines().count(), 1, "one rule, not two");
+        let _ = std::fs::remove_dir_all(&home);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_ssh_origin_is_not_pinned_and_gets_no_rule() {
+        let root = project_with_clone("pin-ssh", "app", "git@github.com:o/app.git");
+        let git_dir = root.join("code/app/.git");
+        assert_eq!(pin_https_origin(&git_dir, &git()), Ok(false));
+        let out = Command::new(git()).arg("--git-dir").arg(&git_dir).args(["config", "--local", "--get-regexp", "^url\\."]).output().unwrap();
+        assert!(out.stdout.is_empty(), "no url rule for an SSH origin");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Adopting an existing https clone pins its origin too, so the app's later commands there stay on https.
+    #[test]
+    fn adopting_an_https_clone_pins_its_origin() {
+        let root = project_with_clone("adopt-pin", "app", "https://github.com/o/app.git");
+        assert!(adopt_existing(&root, &request("github", "o/app"), &git()).is_some());
+        let out = Command::new(git())
+            .arg("--git-dir")
+            .arg(root.join("code/app/.git"))
+            .args(["config", "--local", "--get", "url.https://github.com/o/app.git.insteadOf"])
+            .output()
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "https://github.com/o/app.git");
         let _ = std::fs::remove_dir_all(&root);
     }
 
