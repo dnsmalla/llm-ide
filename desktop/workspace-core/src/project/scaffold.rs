@@ -233,12 +233,13 @@ pub fn ensure_scaffold(root: &Path) -> Result<(), String> {
 /// before this step existed, and a user can run `git init` by hand. Returns the warning text for the caller to show,
 /// because a server's stderr never reaches the UI.
 fn init_repo_best_effort(root: &Path) -> Option<String> {
+    // NOTE: no `git init -b`; Git before 2.28 (Ubuntu 20.04 servers ship 2.25) does not have it.
     match crate::git::init_project_repo(root) {
         Ok(_) => None,
-        Err(e) => Some(format!(
-            "The project was created, but it is not a git repository yet ({}). Install git and run `git init -b main` in the project folder.",
-            e.message
-        )),
+        Err(e) if e.code == "git_missing" => Some(
+            "The project was created, but it is not a git repository yet: git is not installed. Install git, then run `git init` in the project folder.".into(),
+        ),
+        Err(e) => Some(format!("The project was created, but it is not a git repository yet. {}", e.message)),
     }
 }
 
