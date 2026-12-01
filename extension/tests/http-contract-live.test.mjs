@@ -164,6 +164,11 @@ const SKIP_RULES = [
   },
   {
     // Same gate as Ship: only the HOST_PROOF_REQUIRED row replays without the bus host proof.
+    why: 'Factory lint-commit: needs the bus host proof and a Factory worktree; covered by tests/factory-ship.test.mjs and tests/factory-lint-commit.test.mjs',
+    when: (fx) => fx.endpoint === 'POST /kb/loop/lint-commit' && fx.response?.error?.code !== 'HOST_PROOF_REQUIRED',
+  },
+  {
+    // Same gate as Ship: only the HOST_PROOF_REQUIRED row replays without the bus host proof.
     why: 'Loop sync-base: needs the bus host proof and a loop worktree with an origin; covered by tests/factory-ship.test.mjs',
     when: (fx) => fx.endpoint === 'POST /kb/loop/sync-base' && fx.response?.error?.code !== 'HOST_PROOF_REQUIRED',
   },
