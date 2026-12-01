@@ -161,7 +161,7 @@ if [ -f "$REPO_ROOT/scripts/sync-skills.sh" ]; then
 fi
 
 # 6. Optional token-saving tools — never installed here. If rtk is already
-# installed with its hook off, offer (default yes) to enable just that hook,
+# installed with its hook off, offer (default yes, interactive runs only) to enable just that hook,
 # since each tool otherwise changes the user's global AI-tool config.
 # See FIRST_TIME_SETUP.md "Optional: token-saving tools". Never fails setup.
 echo ""
