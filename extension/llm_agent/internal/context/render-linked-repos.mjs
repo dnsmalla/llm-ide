@@ -7,7 +7,7 @@ import path from 'node:path';
 import { expandHome } from '../../../core/home-path.mjs';
 import { linkedClonesCached } from '../../../core/code-clones.mjs';
 
-const HINT = 'For GitHub/GitLab commands (gh, glab, git fetch/push) run them in that folder, '
+const HINT = 'For GitHub/GitLab commands (gh, glab, git fetch or push) run them in that folder, '
   + 'or pass the repository (e.g. `glab issue list -R <group/project>`).';
 
 function projectRootOf(workspaceRoot) {
