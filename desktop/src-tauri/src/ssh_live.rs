@@ -32,7 +32,6 @@ use std::time::{Duration, Instant};
 
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use tauri::ipc::{Channel, InvokeResponseBody, Response};
 
 use crate::confirm::herr;
@@ -750,7 +749,7 @@ const LIVE_PROJECT: &str = "live-project";
 /// The id the UI registers a project under: `p` and the first 32 hex characters of the SHA-256 of its root. This is
 /// `projectIdFor` in the UI (the Doc Gen id), so the core sees the same id the desktop sends.
 fn project_id_for(root: &str) -> String {
-    let hex: String = crate::fsutil::hex(&Sha256::digest(root.as_bytes()));
+    let hex: String = crate::fsutil::sha256_hex(root.as_bytes());
     format!("p{}", &hex[..32])
 }
 
@@ -781,7 +780,7 @@ fn step_project_plain(_run: &mut Run) -> Result<Outcome, Failed> {
 /// Step 16: New project creates `llmide-live-<hex>/live-project` and opens it. The same name again is refused.
 fn step_project_create(run: &mut Run) -> Result<Outcome, Failed> {
     let outer = run.test_folder.clone().ok_or_else(|| failed("LIVE_ORDER", "the test folder name is missing"))?;
-    let created = block(remote_ssh_project_create(outer.clone(), LIVE_PROJECT.to_string()))?;
+    let created = block(remote_ssh_project_create(outer.clone(), LIVE_PROJECT.to_string()))?.project;
     expect(
         created.root.starts_with(&outer) && created.root.ends_with(LIVE_PROJECT),
         "PROJECT_ROOT",
@@ -945,7 +944,7 @@ fn step_loop(run: &mut Run) -> Result<Outcome, Failed> {
     write_text("system/loop.json", &live_loop_json().to_string())?;
     // The call the Loop screen makes. The dialog approves both shell stages, and its token is what each stage run checks.
     let approval = block(loop_approval::loop_approve_loop(LIVE_LOOP.to_string()))
-        .map_err(|message| failed("LOOP_APPROVE_FAILED", message))?
+        .map_err(|message| failed("LOOP_APPROVE_FAILED", message.into_text()))?
         .ok_or_else(|| failed("LOOP_NOT_APPROVED", "the approval dialog was declined"))?;
     let backend = loop_backend::backend_identity().map_err(|message| failed("LOOP_IDENTITY", message))?;
     let run_id = format!("live-{}", &random_hex()?[..12]);
@@ -957,7 +956,7 @@ fn step_loop(run: &mut Run) -> Result<Outcome, Failed> {
         None,
         None,
     ))
-    .map_err(|message| failed("LOOP_PREPARE_FAILED", message))?;
+    .map_err(|message| failed("LOOP_PREPARE_FAILED", message.into_text()))?;
     expect(info.worktree.ends_with(&run_id), "LOOP_WORKTREE", "the run worktree is not named after the run")?;
     println!("  run worktree prepared for {run_id}");
 
@@ -991,7 +990,7 @@ fn step_loop(run: &mut Run) -> Result<Outcome, Failed> {
     println!("  sleep stage: cancelled, process gone");
 
     block(loop_worktree::loop_worktree_diff(run_id.clone(), None))
-        .map_err(|message| failed("LOOP_DIFF_FAILED", message))?;
+        .map_err(|message| failed("LOOP_DIFF_FAILED", message.into_text()))?;
     println!("  diff read");
     block(loop_runner::loop_revert_paths(
         vec![LIVE_ECHO_FILE.to_string()],
@@ -999,10 +998,10 @@ fn step_loop(run: &mut Run) -> Result<Outcome, Failed> {
         Some(run_id.clone()),
         Some(project),
     ))
-    .map_err(|message| failed("LOOP_REVERT_FAILED", message))?;
+    .map_err(|message| failed("LOOP_REVERT_FAILED", message.into_text()))?;
     block(loop_worktree::loop_worktree_remove(run_id.clone()))
-        .map_err(|message| failed("LOOP_REMOVE_FAILED", message))?;
-    let listed = block(loop_worktree::loop_worktree_list()).map_err(|message| failed("LOOP_LIST_FAILED", message))?;
+        .map_err(|message| failed("LOOP_REMOVE_FAILED", message.into_text()))?;
+    let listed = block(loop_worktree::loop_worktree_list()).map_err(|message| failed("LOOP_LIST_FAILED", message.into_text()))?;
     expect(
         !listed.iter().any(|item| item.run_id == run_id),
         "LOOP_WORKTREE_LEFT",

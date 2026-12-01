@@ -152,7 +152,7 @@ mod tests {
     #[test]
     fn refuses_broad_missing_and_non_folders() {
         assert!(picked(std::path::Path::new("/")).unwrap_err().starts_with("invalid_root"));
-        if let Some(h) = crate::project::home_dir() {
+        if let Some(h) = llmide_workspace_core::paths::home_dir() {
             assert!(picked(std::path::Path::new(&h)).is_err(), "the home folder is too broad");
         }
         assert!(picked(std::path::Path::new("/definitely/not/here")).is_err());

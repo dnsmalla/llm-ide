@@ -6,7 +6,7 @@ import { projectStore } from "../shell/project-store.ts";
 import { shellBus } from "../shell/bus.ts";
 import { readHome } from "../shell/landing.ts";
 import { registerNewProject, registerProject } from "../welcome/model.ts";
-import { createWorkspaceIo, leaveRemoteFolder, type OpenFlowDeps, type PickerDeps, type WorkspaceIo } from "./model.ts";
+import { createWorkspaceIo, leaveRemoteFolder, type OpenFlowDeps, type PickerDeps, type RemoteProject, type WorkspaceIo } from "./model.ts";
 
 let workspaceIo: WorkspaceIo | null = null;
 
@@ -34,6 +34,11 @@ export function serverPickerDeps(): PickerDeps {
 /** After a folder opened: the same landing as Welcome's Continue (the home section of the project). */
 export function goHomeAfterOpen(): void {
   shellBus.publish({ type: "goto-section", section: readHome() });
+}
+
+/** A new server project that came without its git repository: a non-blocking note on the shell. */
+export function announceNewProjectWarning(project: RemoteProject): void {
+  if (project.warning) projectStore.announce(`Project "${project.name}" was created. ${project.warning}`);
 }
 
 /** The open folder vanished: close it on the host, say why, and show the server home. */

@@ -14,7 +14,7 @@ import { serverFolderHandlerFor, setServerFolderHandler } from "./server-folder"
 import { FolderPicker } from "../remote-folder/FolderPicker.tsx";
 import { ServerFolderChooser } from "../remote-folder/ServerFolderChooser.tsx";
 import { cancelServerFolderChooser } from "../remote-folder/chooser.ts";
-import { goHomeAfterOpen, returnHomeFromMissingFolder, serverPickerDeps, serverWorkspaceIo } from "../remote-folder/wiring.ts";
+import { announceNewProjectWarning, goHomeAfterOpen, returnHomeFromMissingFolder, serverPickerDeps, serverWorkspaceIo } from "../remote-folder/wiring.ts";
 import { SectionErrorBoundary } from "./ErrorBoundary";
 import { CoreDownPanel, LoginPanel } from "./Panels";
 import { CrashReportBanner } from "./CrashReportBanner";
@@ -291,9 +291,9 @@ export function Shell({ initialSection, themeOverride, spike }: ShellProps) {
   // open. Loaded lazily and only for a usable Auto Tasks feature so an auto_tasks-off build does not ship or run it.
   // In ssh mode the scheduler runs against the server folder: its tasks run on the server core and their revert guard is
   // the server's loop_changed_paths / loop_revert_paths, so the env it builds says "ssh" (see scheduler-host.ts).
-  const autoTasksRoot = backgroundRoot(serverMode, projectRoot, "autotasks");
-  const loopRoot = backgroundRoot(serverMode, projectRoot, "loop");
-  const factoryRoot = backgroundRoot(serverMode, projectRoot, "factory");
+  const autoTasksRoot = backgroundRoot(serverMode, projectRoot);
+  const loopRoot = backgroundRoot(serverMode, projectRoot);
+  const factoryRoot = backgroundRoot(serverMode, projectRoot);
   const sshScheduler = serverMode === "ssh";
   useEffect(() => {
     if (!autoTasksRoot || !session.signedIn || gate !== "open" || !features.usable || !isSectionEnabled("autotasks", features.usable)) return undefined;
@@ -578,7 +578,7 @@ export function Shell({ initialSection, themeOverride, spike }: ShellProps) {
       /> : null}
       {sshServer ? <ServerFolderChooser io={pickerIo} deps={pickerDeps} /> : null}
       {pickerOpen && sshServer ? (
-        <FolderPicker io={pickerIo} deps={pickerDeps} onOpened={() => { setPickerOpen(false); goHomeAfterOpen(); }} onClose={() => setPickerOpen(false)} />
+        <FolderPicker io={pickerIo} deps={pickerDeps} onOpened={(project) => { setPickerOpen(false); announceNewProjectWarning(project); goHomeAfterOpen(); }} onClose={() => setPickerOpen(false)} />
       ) : null}
       {guideOpen ? <GuideDialog closeLabel={guideFirstRun ? "Get started" : undefined} onClose={() => { setGuideOpen(false); setGuideFirstRun(false); }} onNavigate={(section, anchor) => { setGuideOpen(false); setGuideFirstRun(false); if (anchor) shellBus.publish({ type: "goto-section", section, anchor }); else onSelect(section); }} onStartTour={(flow) => { setGuideOpen(false); setGuideFirstRun(false); startTour(flow); }} /> : null}
       {tour ? <TourOverlay tour={tour} activeSection={nav.active} onSelectSection={onSelect} onNext={nextTour} onBack={backTour} onSkip={skipTour} /> : null}

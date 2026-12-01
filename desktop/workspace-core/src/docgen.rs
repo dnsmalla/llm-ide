@@ -10,11 +10,11 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use crate::{FsError, R};
 
-/// The largest document a save accepts. Matches the wire's line limit with room for the JSON around it.
+/// The largest document a save accepts. It equals the wire's line limit, so the JSON envelope around a document this
+/// size can push its line past that limit; the helper then answers `too long` instead of `too_large`.
 pub const MAX_BYTES: usize = 64 * 1024 * 1024;
 
 static TMP: AtomicU64 = AtomicU64::new(0);
@@ -36,16 +36,16 @@ pub struct CheckedDir {
     pub path: String,
 }
 
-/// Checks that `path` is an existing folder and returns its canonical form. A relative path is refused, because a
-/// relative folder would resolve against whatever directory the helper happens to be in.
+/// Checks that `path` is a folder this computer accepts as a server folder and returns its canonical form. The rule is
+/// `paths::check_named_root`, the Library's notes-folder rule, so Doc Gen refuses a too-broad folder too (the home
+/// folder, `/`). A relative path is refused, because a relative folder would resolve against the helper's directory.
 pub fn check_dir(path: &Path) -> R<CheckedDir> {
-    if !path.is_absolute() {
-        return Err(FsError { code: "invalid_path", message: "choose a folder by its full path".into() });
-    }
-    let canonical = std::fs::canonicalize(path).map_err(|e| FsError { code: "not_found", message: format!("cannot use that folder: {e}") })?;
-    if !canonical.is_dir() {
-        return Err(FsError { code: "invalid_path", message: "choose a folder".into() });
-    }
+    let canonical = crate::paths::check_named_root(path).map_err(|refusal| match refusal {
+        crate::paths::NamedRootRefusal::NotAbsolute => FsError { code: "invalid_path", message: "choose a folder by its full path".into() },
+        crate::paths::NamedRootRefusal::Unusable => {
+            FsError { code: "invalid_root", message: "that folder cannot be used: it is missing, not a folder, or too broad".into() }
+        }
+    })?;
     let name = canonical.file_name().and_then(|n| n.to_str()).map(str::to_string).unwrap_or_else(|| "Folder".into());
     Ok(CheckedDir { name, path: canonical.to_string_lossy().into_owned() })
 }
@@ -169,7 +169,7 @@ fn hash_file(path: &Path) -> R<String> {
         return Err(missing());
     }
     let bytes = std::fs::read(path).map_err(|_| missing())?;
-    Ok(Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect())
+    Ok(crate::loops::sha256_hex(&bytes))
 }
 
 #[cfg(test)]

@@ -2,6 +2,7 @@
 // project), progress is a real <progress>, image previews are blob URLs revoked by the manager.
 import type { AttachmentItem } from "./manager";
 import type { SkillChip } from "../slash/menu";
+import { formatBytes } from "../../../kit/src/format.ts";
 
 export interface ChipsProps {
   skills: readonly SkillChip[];
@@ -12,8 +13,6 @@ export interface ChipsProps {
   onRemoveAttachment: (id: string) => void;
   onDismissNotices: () => void;
 }
-
-const fmtSize = (n: number): string => (n >= 1_048_576 ? `${(n / 1_048_576).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`);
 
 export function ComposerChips(p: ChipsProps) {
   if (p.skills.length === 0 && p.attachments.length === 0 && p.notices.length === 0 && !p.message) return null;
@@ -36,7 +35,7 @@ export function ComposerChips(p: ChipsProps) {
               {a.previewUrl && <img className="chat-chip-thumb" src={a.previewUrl} alt="" width={28} height={28} />}
               <span className="chat-chip-name" title={a.label}>{a.label}</span>
               {a.status === "reading" && <progress className="chat-chip-progress" max={1} value={a.progress} aria-label={`Reading ${a.label}`} />}
-              {a.status === "ready" && <span className="chat-muted">{a.kind === "image" ? fmtSize(a.size) : `${a.chars.toLocaleString("en-US")} chars`}{a.truncated ? ", cut to the limit" : ""}</span>}
+              {a.status === "ready" && <span className="chat-muted">{a.kind === "image" ? formatBytes(a.size) :`${a.chars.toLocaleString("en-US")} chars`}{a.truncated ? ", cut to the limit" : ""}</span>}
               {a.status === "error" && <span role="alert" className="chat-error">{a.error}</span>}
               <button type="button" className="chat-chip-x" aria-label={a.status === "reading" ? `Cancel reading ${a.label}` : `Remove attachment ${a.label}`} onClick={() => p.onRemoveAttachment(a.id)}>{"×"}</button>
             </li>

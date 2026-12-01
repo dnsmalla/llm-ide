@@ -10,6 +10,7 @@
 // the user's click).
 
 import { ArchiveError, ARCHIVE_LIMITS } from './tar.mjs';
+import { readCappedBuffer } from '../../../core/capped-body.mjs';
 
 export const GITHUB_API_HOST = 'api.github.com';
 export const GITHUB_CODELOAD_HOST = 'codeload.github.com';
@@ -51,26 +52,8 @@ export function validRef(ref) {
     && (!ref.startsWith('refs/') || /^refs\/(?:heads|tags)\//.test(ref));
 }
 
-export async function readCapped(res, max) {
-  const declared = Number(res.headers?.get?.('content-length'));
-  if (Number.isFinite(declared) && declared > max) { try { await res.body?.cancel?.(); } catch { /* ignore */ } throw new ArchiveError('too_large', 'the download is too large'); }
-  if (res.body && typeof res.body.getReader === 'function') {
-    const reader = res.body.getReader();
-    const chunks = [];
-    let seen = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      seen += value.byteLength;
-      if (seen > max) { try { await reader.cancel(); } catch { /* ignore */ } throw new ArchiveError('too_large', 'the download is too large'); }
-      chunks.push(Buffer.from(value));
-    }
-    return Buffer.concat(chunks);
-  }
-  const buf = Buffer.from(await res.arrayBuffer());
-  if (buf.length > max) throw new ArchiveError('too_large', 'the download is too large');
-  return buf;
-}
+/** Capped download body; an over-size body is an ArchiveError('too_large'), the caller's contract. */
+export const readCapped = (res, max) => readCappedBuffer(res, max, () => new ArchiveError('too_large', 'the download is too large'));
 
 function guarded(fetchImpl, host) {
   return async (path, init = {}) => {

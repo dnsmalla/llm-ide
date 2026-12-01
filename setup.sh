@@ -161,7 +161,7 @@ if [ -f "$REPO_ROOT/scripts/sync-skills.sh" ]; then
 fi
 
 # 6. Optional token-saving tools — never installed here. If rtk is already
-# installed with its hook off, offer (default yes) to enable just that hook,
+# installed with its hook off, offer (default yes, interactive runs only) to enable just that hook,
 # since each tool otherwise changes the user's global AI-tool config.
 # See FIRST_TIME_SETUP.md "Optional: token-saving tools". Never fails setup.
 echo ""
@@ -170,22 +170,26 @@ if command -v rtk &> /dev/null; then
     if rtk init --show 2>/dev/null | grep -qiE "hook:.*not found|hook not configured"; then
         echo "⚠️  rtk $(rtk --version 2>/dev/null | awk '{print $2}') is installed but its Claude Code hook is off — it saves nothing yet."
         echo "    This writes to your GLOBAL Claude Code config (~/.claude/settings.json), not just this repo."
-        ANSWER="y"
+        # Non-interactive runs (CI, piped, agent-run) must not edit the global config unasked,
+        # so the "yes" default applies only when a person is actually being prompted.
         if [ -t 0 ]; then
+            ANSWER="y"
             read -r -p "    Enable it now? [Y/n] " ANSWER </dev/tty || ANSWER="n"
+            case "$ANSWER" in
+                [nN]*)
+                    echo "    Skipped. Enable later:  rtk init -g --auto-patch --hook-only   (undo: rtk init -g --uninstall)"
+                    ;;
+                *)
+                    if rtk init -g --auto-patch --hook-only; then
+                        echo "✅ rtk Claude Code hook enabled (undo: rtk init -g --uninstall)"
+                    else
+                        echo "⚠️  rtk hook setup failed — run manually:  rtk init -g --auto-patch --hook-only"
+                    fi
+                    ;;
+            esac
+        else
+            echo "    Not interactive: rtk hook left off. Enable later:  rtk init -g --auto-patch --hook-only"
         fi
-        case "$ANSWER" in
-            [nN]*)
-                echo "    Skipped. Enable later:  rtk init -g --auto-patch --hook-only   (undo: rtk init -g --uninstall)"
-                ;;
-            *)
-                if rtk init -g --auto-patch --hook-only; then
-                    echo "✅ rtk Claude Code hook enabled (undo: rtk init -g --uninstall)"
-                else
-                    echo "⚠️  rtk hook setup failed — run manually:  rtk init -g --auto-patch --hook-only"
-                fi
-                ;;
-        esac
     else
         echo "✅ rtk detected with its Claude Code hook: $(rtk --version 2>/dev/null)"
     fi

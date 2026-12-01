@@ -5,10 +5,8 @@
 //! `worktree::resolve_in`; the table never reads a host registry. A run-less call uses the project's legacy work root.
 //! The long jobs (stage, fault verify, environment setup) are in `jobs`.
 //!
-//! Hooks: the only host callback a command needs is the one a removal reports through (the host forgets the run in its
-//! registry). The table takes it as a `TableHooks` parameter in `run_with`, and `run` passes a no-op for the helper. A
-//! return value would not do: `remove_in` and friends already take that callback and must call it at the moment the
-//! worktree is gone, so the table just forwards it.
+//! A removal forgets the env cache's use of the removed worktree here. The desktop host keeps its own run registry and
+//! its own removal path, so the table has no callback for it.
 
 use std::path::{Path, PathBuf};
 
@@ -36,11 +34,6 @@ use crate::{err, R};
 #[path = "table_tests.rs"]
 mod tests;
 
-/// The host's hook for the commands that remove a run. `on_removed` gets the run id and the worktree folders that went.
-pub struct TableHooks<'a> {
-    pub on_removed: &'a dyn Fn(&str, &[PathBuf]),
-}
-
 /// The short commands, one entry each. The names are the UI's, and the wrappers in the desktop host use the same.
 const LOOP_COMMANDS: [&str; 16] = [
     "loop_work_root",
@@ -66,13 +59,8 @@ pub fn is_loop_command(cmd: &str) -> bool {
     LOOP_COMMANDS.contains(&cmd)
 }
 
-/// Runs one short Loop command with the no-op removal hook (the helper has no run registry to forget a run in).
+/// Runs one short Loop command.
 pub fn run(root: &Path, cmd: &str, args: &Value) -> R<Value> {
-    run_with(root, cmd, args, &TableHooks { on_removed: &no_forget })
-}
-
-/// Runs one short Loop command. `hooks` lets the host forget a removed run from its registry.
-pub fn run_with(root: &Path, cmd: &str, args: &Value, hooks: &TableHooks<'_>) -> R<Value> {
     match cmd {
         "loop_work_root" => {
             let project = checked_root(root)?;
@@ -90,7 +78,7 @@ pub fn run_with(root: &Path, cmd: &str, args: &Value, hooks: &TableHooks<'_>) ->
             let info = run_info(root, &arg::<String>(args, "runId")?)?;
             to_value(&repo_branch_in(&info))
         }
-        "loop_worktree_prepare" => worktree_prepare(root, args, hooks),
+        "loop_worktree_prepare" => worktree_prepare(root, args),
         "loop_worktree_list" => to_value(&list_in(&checked_root(root)?).map_err(loop_failed)?),
         "loop_worktree_status" => to_value(&status_in(&run_info(root, &arg::<String>(args, "runId")?)?).map_err(loop_failed)?),
         "loop_worktree_diff" => {
@@ -109,12 +97,12 @@ pub fn run_with(root: &Path, cmd: &str, args: &Value, hooks: &TableHooks<'_>) ->
         }
         "loop_worktree_remove" => {
             let info = run_info(root, &arg::<String>(args, "runId")?)?;
-            remove_in(&info, &|id: &str, wts: &[PathBuf]| forget_removed(hooks, id, wts)).map_err(loop_failed)?;
+            remove_in(&info, &forget_removed).map_err(loop_failed)?;
             Ok(Value::Null)
         }
         "loop_worktree_remove_if_empty" => {
             let info = run_info(root, &arg::<String>(args, "runId")?)?;
-            to_value(&remove_if_empty_in(&info, &|id: &str, wts: &[PathBuf]| forget_removed(hooks, id, wts)).map_err(loop_failed)?)
+            to_value(&remove_if_empty_in(&info, &forget_removed).map_err(loop_failed)?)
         }
         "loop_worktree_state_sync" => worktree_state_sync(root, args),
         "loop_spec" => loop_spec(root, args),
@@ -122,14 +110,11 @@ pub fn run_with(root: &Path, cmd: &str, args: &Value, hooks: &TableHooks<'_>) ->
     }
 }
 
-fn no_forget(_run_id: &str, _worktrees: &[PathBuf]) {}
-
-/// The host's hook is called after the helper's own forgetting, so the env cache never keeps a removed folder on PATH.
-fn forget_removed(hooks: &TableHooks<'_>, run_id: &str, worktrees: &[PathBuf]) {
+/// Runs after a worktree is removed, so the env cache never keeps a removed folder on PATH.
+fn forget_removed(_run_id: &str, worktrees: &[PathBuf]) {
     for worktree in worktrees {
         forget_env_use(worktree);
     }
-    (hooks.on_removed)(run_id, worktrees);
 }
 
 fn run_info(root: &Path, run_id: &str) -> R<RunInfo> {
@@ -155,7 +140,7 @@ fn scope(root: &Path, run_id: Option<&str>) -> R<(PathBuf, PathBuf)> {
 /// True when `expected` (the project root the UI was given when the run started) names `active`. Separators are
 /// compared as one kind: the Auto Task scheduler sends its root with `\` turned into `/`, and a false mismatch would
 /// refuse every scheduled call on Windows.
-fn same_project_root(active: &Path, expected: &str) -> bool {
+pub fn same_project_root(active: &Path, expected: &str) -> bool {
     let norm = |s: &str| s.replace('\\', "/").trim_end_matches('/').to_string();
     norm(&active.to_string_lossy()) == norm(expected)
 }
@@ -163,7 +148,7 @@ fn same_project_root(active: &Path, expected: &str) -> bool {
 /// A main-tree run (no run id) works in whatever project is active at the moment of the call. If the project changed
 /// mid-run, the run's "dirty before" snapshot belongs to the old project, so the call is refused. A worktree run is
 /// pinned by its run id and needs no check.
-fn check_expected_root(run_id: Option<&str>, project: &Path, expected_root: Option<&str>) -> R<()> {
+pub fn check_expected_root(run_id: Option<&str>, project: &Path, expected_root: Option<&str>) -> R<()> {
     match (run_id, expected_root) {
         (None, Some(expected)) if !same_project_root(project, expected) => Err(loop_failed(
             "the project changed while this run was working; nothing was read or reverted in the other project".into(),
@@ -179,10 +164,24 @@ fn changed_paths(root: &Path, args: &Value) -> R<Value> {
     let expected = arg::<Option<String>>(args, "expectedRoot")?;
     let since_base = arg::<Option<bool>>(args, "sinceBase")?.unwrap_or(false);
     let (project, work) = scope(root, run_id.as_deref())?;
-    check_expected_root(run_id.as_deref(), &project, expected.as_deref())?;
-    match run_id.as_deref() {
-        Some(id) if since_base => to_value(&changed_since_base_in(&run_info(root, id)?).map_err(loop_failed)?),
-        _ => to_value(&changed_paths_in(&work).map_err(loop_failed)?),
+    to_value(&changed_paths_scoped(&project, &work, run_id.as_deref(), expected.as_deref(), since_base, |id| run_info(root, id))?)
+}
+
+/// The changed paths of a run's scope, once the caller has resolved `project` and `work`. `resolve_run` is asked for
+/// the run only for a since-base answer. Hosts resolve a run their own way (a registry in front of the disk lookup),
+/// so the root check and the since-base choice are shared here rather than copied into each side.
+pub fn changed_paths_scoped(
+    project: &Path,
+    work: &Path,
+    run_id: Option<&str>,
+    expected_root: Option<&str>,
+    since_base: bool,
+    resolve_run: impl FnOnce(&str) -> R<RunInfo>,
+) -> R<Vec<String>> {
+    check_expected_root(run_id, project, expected_root)?;
+    match run_id {
+        Some(id) if since_base => changed_since_base_in(&resolve_run(id)?).map_err(loop_failed),
+        _ => changed_paths_in(work).map_err(loop_failed),
     }
 }
 
@@ -193,13 +192,26 @@ fn revert_paths(root: &Path, args: &Value) -> R<Value> {
     let paths = arg::<Vec<String>>(args, "paths")?;
     let created = arg::<Option<Vec<String>>>(args, "created")?.unwrap_or_default();
     let (project, work) = scope(root, run_id.as_deref())?;
-    check_expected_root(run_id.as_deref(), &project, expected.as_deref())?;
-    revert_paths_in(&work, &paths, &created).map_err(loop_failed)?;
+    revert_paths_scoped(&project, &work, run_id.as_deref(), expected.as_deref(), &paths, &created)?;
     Ok(Value::Null)
 }
 
+/// The revert of `paths` (and removal of `created`) in a run's scope, once the caller has resolved `project` and `work`.
+/// The same root check as `changed_paths_scoped` runs first, so a stale project is refused before anything is touched.
+pub fn revert_paths_scoped(
+    project: &Path,
+    work: &Path,
+    run_id: Option<&str>,
+    expected_root: Option<&str>,
+    paths: &[String],
+    created: &[String],
+) -> R<()> {
+    check_expected_root(run_id, project, expected_root)?;
+    revert_paths_in(work, paths, created).map_err(loop_failed)
+}
+
 /// `loop_worktree_prepare`: a Loop run cuts its branch in the named repo, or a Factory run cuts `run_id`'s branch.
-fn worktree_prepare(root: &Path, args: &Value, hooks: &TableHooks<'_>) -> R<Value> {
+fn worktree_prepare(root: &Path, args: &Value) -> R<Value> {
     let repo_rel = arg::<String>(args, "repoRel")?;
     let run_id = arg::<String>(args, "runId")?;
     let base = arg::<Option<String>>(args, "base")?;
@@ -207,17 +219,34 @@ fn worktree_prepare(root: &Path, args: &Value, hooks: &TableHooks<'_>) -> R<Valu
     let loop_slug = arg::<Option<String>>(args, "loopSlug")?;
     let fresh = arg::<Option<bool>>(args, "fresh")?;
     let project = checked_root(root)?;
-    let repo = resolve_existing(&project, &repo_rel)?;
+    let info = prepare_run(&project, &repo_rel, &run_id, base.as_deref(), &task, loop_slug.as_deref(), fresh == Some(true), &forget_removed)?;
+    to_value(&info)
+}
+
+/// Cuts a run's branch and worktree in `repo_rel` of `project`: a Loop run under `loop_slug`, or a Factory run under
+/// `run_id`. The checks a call needs before it cuts (a real folder, a git repository) live here once, for the host and
+/// the helper alike. The caller records the run it gets back.
+#[allow(clippy::too_many_arguments)]
+pub fn prepare_run(
+    project: &Path,
+    repo_rel: &str,
+    run_id: &str,
+    base: Option<&str>,
+    task: &str,
+    loop_slug: Option<&str>,
+    fresh: bool,
+    on_removed: &dyn Fn(&str, &[PathBuf]),
+) -> R<RunInfo> {
+    let project = checked_root(project)?;
+    let repo = resolve_existing(&project, repo_rel)?;
     if !repo.join(".git").exists() {
         return Err(loop_failed("that folder is not a git repository".into()));
     }
-    let forget = |id: &str, wts: &[PathBuf]| forget_removed(hooks, id, wts);
-    let info = match loop_slug {
-        Some(slug) => prepare_loop_in(&project, &repo, &slug, base.as_deref(), &task, fresh == Some(true), &forget),
-        None => prepare_in(&project, &repo, &run_id, base.as_deref(), &task, &forget),
+    match loop_slug {
+        Some(slug) => prepare_loop_in(&project, &repo, slug, base, task, fresh, on_removed),
+        None => prepare_in(&project, &repo, run_id, base, task, on_removed),
     }
-    .map_err(loop_failed)?;
-    to_value(&info)
+    .map_err(loop_failed)
 }
 
 /// `loop_worktree_state_sync`: `direction` "in" copies the Loop's saved state into the worktree, "out" copies it back.
@@ -303,7 +332,7 @@ fn loop_spec(root: &Path, args: &Value) -> R<Value> {
     Ok(reply)
 }
 
-#[derive(Serialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct EnvironmentStatus {
     pub python: Option<String>,
@@ -313,8 +342,13 @@ pub struct EnvironmentStatus {
 
 /// The versions of the tools a Loop needs, as the Loop page's environment check reports them.
 fn environment(root: &Path) -> R<Value> {
+    to_value(&environment_at(root)?)
+}
+
+/// `environment` without the JSON, for a host that answers in its own types.
+pub fn environment_at(root: &Path) -> R<EnvironmentStatus> {
     checked_root(root)?;
-    to_value(&EnvironmentStatus {
+    Ok(EnvironmentStatus {
         python: version_of("python3", &["--version"]),
         node: version_of("node", &["--version"]),
         git: version_of("git", &["--version"]),

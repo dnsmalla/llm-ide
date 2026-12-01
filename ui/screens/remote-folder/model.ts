@@ -70,7 +70,9 @@ export function decodeListing(raw: unknown): RemoteListing | null {
 /** Strict decode of `remote_ssh_workspace_open`. */
 export function decodeRemoteProject(raw: unknown): RemoteProject | null {
   if (!isRecord(raw) || typeof raw.name !== "string" || typeof raw.root !== "string" || raw.root.length === 0) return null;
-  return { name: raw.name, root: raw.root };
+  // Only a new project carries a warning; a non-empty string is the only shape kept.
+  const warning = typeof raw.warning === "string" && raw.warning.length > 0 ? { warning: raw.warning } : {};
+  return { name: raw.name, root: raw.root, ...warning };
 }
 
 /** Strict decode of `remote_ssh_workspace_recent`: absolute paths only. */

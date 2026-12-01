@@ -129,12 +129,15 @@ pub struct MadeDir {
     pub path: String,
 }
 
-/// The reply of `project_create`: the new project's canonical root and its marker identity.
+/// The reply of `project_create`: the new project's canonical root and its marker identity. `warning` is a
+/// non-blocking note (the project exists, but its git repository could not be made); it is left out when there is none.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct ProjectCreated {
     pub id: String,
     pub name: String,
     pub root: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
 }
 
 /// The reply of `clone_start`.
@@ -263,8 +266,10 @@ mod tests {
         let opened = Opened { name: "p".into(), root: "/h/p".into() };
         assert_eq!(serde_json::to_string(&opened).unwrap(), r#"{"name":"p","root":"/h/p"}"#);
         assert_eq!(serde_json::to_string(&MadeDir { path: "/h/x".into() }).unwrap(), r#"{"path":"/h/x"}"#);
-        let created = ProjectCreated { id: "i".into(), name: "n".into(), root: "/h/n".into() };
+        let created = ProjectCreated { id: "i".into(), name: "n".into(), root: "/h/n".into(), warning: None };
         assert_eq!(serde_json::to_string(&created).unwrap(), r#"{"id":"i","name":"n","root":"/h/n"}"#);
+        let warned = ProjectCreated { warning: Some("no git".into()), ..created.clone() };
+        assert_eq!(serde_json::to_string(&warned).unwrap(), r#"{"id":"i","name":"n","root":"/h/n","warning":"no git"}"#);
         assert_eq!(serde_json::to_string(&CloneStarted { id: 4, started: true }).unwrap(), r#"{"id":4,"started":true}"#);
         let done = CloneEvent::done(4, "/h/p/code/r".into(), "r".into());
         assert_eq!(serde_json::to_string(&done).unwrap(), r#"{"id":4,"name":"r","ok":true,"path":"/h/p/code/r"}"#);

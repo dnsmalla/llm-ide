@@ -40,12 +40,14 @@ const TOO_LARGE_MESSAGE: &str = "This change is too large to send to the server.
 /// How long `close` waits for the reader thread once the child is killed.
 const READER_WAIT: Duration = Duration::from_secs(1);
 
-const LOST_CODE: &str = "lost_connection";
+pub(crate) const LOST_CODE: &str = "lost_connection";
 const LOST_MESSAGE: &str = "The connection to the server was lost.";
 const TIMEOUT_CODE: &str = "SSH_TIMEOUT";
 const TIMEOUT_MESSAGE: &str = "The server did not answer in time.";
 pub(crate) const VERSION_CODE: &str = "workspace_version";
-pub(crate) const VERSION_MESSAGE: &str = "The server part is a different version. Connect again to update it.";
+/// The text every screen shows for a server part of another version (older or newer). The Library and Settings show the same text from
+/// `ui/kit/src/server-outdated.ts`; a Node test there reads this literal and fails if the two drift apart.
+pub(crate) const VERSION_MESSAGE: &str = "The server part does not match this app's version. In Settings → Server & Backend → SSH server, press Disconnect and then Connect to update it, then try again.";
 const CHANNEL_CODE: &str = "SSH_CHANNEL_FAILED";
 const CHANNEL_MESSAGE: &str = "The connection to the server could not be opened.";
 const BAD_ANSWER_CODE: &str = "bad_response";
@@ -463,8 +465,6 @@ mod tests {
 
     const KNOWN: &str = "/var/llmide-test/known_hosts";
     const KEY: &str = "/home/alice/.ssh/id_ed25519";
-    const VERSION_MESSAGE: &str = "The server part is a different version. Connect again to update it.";
-
     type Behave = Box<dyn FnMut(&Value) -> Vec<String> + Send>;
 
     fn reply(id: &Value, body: Value) -> String {

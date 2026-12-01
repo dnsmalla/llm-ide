@@ -59,9 +59,52 @@ pub fn identity() -> R<String> {
     }
 }
 
+/// The folder chosen for the current link under the store file `file_name`, if one is chosen for it. Each feature
+/// names its own file, so choosing a folder for one never changes another's.
+pub fn chosen_for_link(file_name: &str) -> R<Option<SshFolder>> {
+    let identity = identity()?;
+    Ok(for_backend(read_at(&store_file(file_name)?), &identity))
+}
+
+/// Stores `dir` (the canonical path the helper checked) as the folder for the link `backend` under `file_name`. `name`
+/// is what the screen shows. The caller passes the identity it read BEFORE asking the server to check the folder, so a
+/// reconnect to another server in between cannot bind this folder to that other server.
+pub fn choose_for_link(file_name: &str, backend: &str, dir: &str, name: &str) -> R<()> {
+    choose_at(&store_file(file_name)?, backend, dir, name).map_err(|message| FsError { code: "io", message })
+}
+
+/// The path-based part of `choose_for_link`: writes the folder bound to `backend` into `file`.
+pub(crate) fn choose_at(file: &Path, backend: &str, dir: &str, name: &str) -> Result<(), String> {
+    let stored = SshFolder { backend: backend.to_string(), dir: dir.to_string(), name: name.to_string() };
+    write_at(file, &stored)
+}
+
+/// Forgets the folder for the current link under `file_name`. A folder chosen on another server stays as it was.
+pub fn clear_for_link(file_name: &str) -> R<()> {
+    let identity = identity()?;
+    let file = store_file(file_name)?;
+    if for_backend(read_at(&file), &identity).is_some() {
+        clear_at(&file).map_err(|message| FsError { code: "io", message })?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_chosen_folder_is_bound_to_the_identity_passed_in_not_the_current_link() {
+        // Why: the identity is read before the server check; the stored binding must be that one, whatever link is
+        // current when the store is written.
+        let dir = scratch("bind");
+        let file = dir.join("ssh-folder.json");
+        choose_at(&file, "ssh:alpha#SHA256:one", "/srv/reports", "reports").unwrap();
+        let read = read_at(&file);
+        assert_eq!(for_backend(read.clone(), "ssh:alpha#SHA256:one").map(|f| f.dir), Some("/srv/reports".to_string()));
+        assert_eq!(for_backend(read, "ssh:beta#SHA256:one"), None, "a reconnect to another server never gets it");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     fn stored(backend: &str, dir: &str) -> SshFolder {
         SshFolder { backend: backend.into(), dir: dir.into(), name: "reports".into() }

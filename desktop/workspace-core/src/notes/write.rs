@@ -17,11 +17,6 @@ fn from_fs(e: crate::FsError) -> String {
     err(e.code, e.message)
 }
 
-fn sha_hex(bytes: &[u8]) -> String {
-    use sha2::Digest;
-    sha2::Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
 pub const EDIT_MAX_BYTES: u64 = 8 * 1024 * 1024;
 /// Items per `notes_delete_many` call (the webview chunks larger selections).
 pub const BULK_MAX: usize = 200;
@@ -152,7 +147,7 @@ pub fn open_note(root: &Path, rel: &str) -> Result<OpenedNote, String> {
     if bytes.len() as u64 > EDIT_MAX_BYTES {
         return Err(err("too_large", "file grew while reading"));
     }
-    let hash = sha_hex(&bytes);
+    let hash = crate::loops::sha256_hex(&bytes);
     let bom = bytes.starts_with(&[0xEF, 0xBB, 0xBF]);
     let body = if bom { &bytes[3..] } else { &bytes[..] };
     let text = std::str::from_utf8(body).map_err(|_| err("not_utf8", "the note is not valid UTF-8 text"))?.to_string();

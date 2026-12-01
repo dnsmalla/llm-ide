@@ -158,15 +158,15 @@ fn display_name(root: &Path) -> String {
 /// Checks a folder the user chose on this server as the notes folder, and returns its canonical path. Run on every
 /// notes call that names the folder, so a folder replaced or re-pointed after it was chosen is checked again then.
 ///
-/// The rule is this computer's own (`paths::validate_root`): a link is followed and its real target is checked for
-/// existence, folder kind and breadth, so the server and this computer accept and refuse the same folders.
+/// The rule is `paths::check_named_root`, shared with Doc Gen's output folder: a link is followed and its real target
+/// is checked for existence, folder kind and breadth, so the server and this computer accept and refuse the same folders.
 ///
 /// Errors: `invalid_path` for a relative path; `invalid_root` for a missing, non-folder or too-broad folder.
 pub fn check_chosen_root(chosen: &Path) -> Result<PathBuf, String> {
-    if !chosen.is_absolute() {
-        return Err(err("invalid_path", "the notes folder must be a full path"));
-    }
-    crate::paths::validate_root(chosen, &crate::paths::home_or_empty()).map_err(|e| err("invalid_root", e))
+    crate::paths::check_named_root(chosen).map_err(|refusal| match refusal {
+        crate::paths::NamedRootRefusal::NotAbsolute => err("invalid_path", "the notes folder must be a full path"),
+        crate::paths::NamedRootRefusal::Unusable => err("invalid_root", "the notes folder is missing, not a folder, or too broad"),
+    })
 }
 
 /// The active project's `llm-doc` (the Mac's ProjectLayout.notesDir), refused when it resolves outside the

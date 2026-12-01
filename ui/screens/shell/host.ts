@@ -57,10 +57,12 @@ export interface ForeignCore {
   command: string | null;
 }
 
-/** Mirrors `ProjectInfo` in src-tauri/src/project.rs. */
+/** Mirrors `ProjectInfo` in src-tauri/src/project.rs. `warning` is set only on a new project (see `CreatedProjectInfo`). */
 export interface ProjectInfo {
   name: string;
   root: string;
+  /** A non-blocking note: the project was created but its git repository could not be made. */
+  warning?: string;
 }
 
 /** One recent project as the host lists it (`project_recent_all`): paths and reasons are untrusted text. */
@@ -167,6 +169,20 @@ export class RemoteModeError extends Error {
   }
 }
 
+/**
+ * A lost SSH link, as a real Error that keeps its code. Many screens print a failure with
+ * `e instanceof Error ? e.message : String(e)`; the host's raw `{ code, message }` object would read "[object Object]"
+ * there, while `isLostConnection` still needs `code === "lost_connection"`. Only this code is converted, so every other
+ * refusal keeps the exact shape its decoders expect.
+ */
+export class HostLostConnectionError extends Error {
+  readonly code = "lost_connection";
+  constructor(message: string) {
+    super(message);
+    this.name = "HostLostConnectionError";
+  }
+}
+
 let remoteModeProvider: () => boolean = () => false;
 let sshModeProvider: () => boolean = () => false;
 /** Wired by `runtime.ts` to the live core status; a plain browser/test leaves it local. */
@@ -235,8 +251,8 @@ export const SSH_MAC_LOCAL_ADMITTED: ReadonlyMap<string, string> = new Map([
   ["local_login_status", "saved login kept in this Mac's keychain, released only to the verified SSH forward"],
   ["local_login_forget", "saved login kept in this Mac's keychain, released only to the verified SSH forward"],
   // Admitted before this list existed (through the git_ prefix); removing it would break saving a repository token.
-  ["git_credential_save", "repository token kept in this Mac's keychain, as before the shared-command gate"],
-  ["git_credential_erase", "repository token kept in this Mac's keychain, as before the shared-command gate"],
+  ["git_credential_save", "a no-op in ssh mode: the host reports skipped (ssh) and never touches this Mac's keychain; admitted so saving a token does not throw"],
+  ["git_credential_erase", "a no-op in ssh mode: the host reports skipped (ssh) and never touches this Mac's keychain; admitted so erasing a token does not throw"],
   // The Terminal panel reads its feature toggle and consent on this Mac before it starts a shell. Ssh mode then spawns on
   // the server, and these two only report or re-arm this Mac's consent, so the panel must not be blocked by them.
   ["pty_status", "reads the terminal feature toggle and consent on this Mac; never spawns, so the SSH shell is unaffected"],
@@ -335,6 +351,9 @@ export async function invokeHost<T>(command: string, args?: Record<string, unkno
     }
     // Every host command passes here, so one check covers them all; expected refusals are filtered out.
     if (hostErrorWorthReporting(command, e)) reportAppError(`host:${command}`, e);
+    if (record?.code === "lost_connection" && !(e instanceof Error)) {
+      throw new HostLostConnectionError(typeof record.message === "string" ? record.message : "The connection to the server was lost.");
+    }
     throw e;
   }
 }

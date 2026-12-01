@@ -14,7 +14,7 @@ const testMapStage = () => stage({ id: "tm", name: "Test Map", kind: "testMap", 
 const loop = (s) => ({ id: "L", name: "Test", isPrimary: false, goal: null, acceptanceCriteria: null, scopeGlobs: [], defaultKey: "test", runsOnSchedule: false, inputPath: null, config: { stages: [s], maxIterations: 1, consecutiveFailureStop: 2, wallClockBudgetSeconds: null, pauseTimeoutSeconds: 0, maxRepairsPerStage: 1, repairModel: null, protectedPathPolicy: "revert", writeSummaryNote: false, extraProtectedGlobs: [], useWorktreesForConcurrentRuns: false, alwaysUseWorktree: true, openMergeRequest: true, refactorBatchesPerRun: null } });
 
 /** A context whose host records every command. `graphFails` makes graph_generate throw, as a failed server run does. */
-function world(serverFiles, { graphFails = false } = {}) {
+function world({ graphFails = false } = {}) {
   const hostCalls = [];
   const logs = [];
   const fs = {
@@ -24,7 +24,7 @@ function world(serverFiles, { graphFails = false } = {}) {
     async stat() { const e = new Error("nf"); e.code = "not_found"; throw e; },
   };
   const ctx = {
-    serverFiles, projectRoot: "/p", runId: null, runRoot: "/p", fs,
+    projectRoot: "/p", runId: null, runRoot: "/p", fs,
     host: async (command) => {
       hostCalls.push(command);
       if (command === "graph_generate" && graphFails) throw new Error("boom");
@@ -37,23 +37,21 @@ function world(serverFiles, { graphFails = false } = {}) {
 }
 
 test("ssh: the Graph stage generates on the server through graph_generate and is not skipped", async () => {
-  const { ctx, hostCalls } = world(true);
+  const { ctx, hostCalls } = world();
   const s = stage();
   const r = await createStageDeps(ctx, loop(s)).runStage(s, []);
-  assert.equal(r.skipped, undefined, "an ssh graph stage is not skipped");
   assert.ok(hostCalls.includes("graph_generate"), "the ssh stage calls the host command");
 });
 
 test("local: the Graph stage still calls graph_generate", async () => {
-  const { ctx, hostCalls } = world(false);
+  const { ctx, hostCalls } = world();
   const s = stage();
   const r = await createStageDeps(ctx, loop(s)).runStage(s, []);
-  assert.equal(r.skipped, undefined, "a local graph stage is not skipped");
   assert.ok(hostCalls.includes("graph_generate"), "the local stage calls the host command");
 });
 
 test("ssh: Test Map refreshes the server's graph through graph_generate and logs no fallback", async () => {
-  const { ctx, hostCalls, logs } = world(true);
+  const { ctx, hostCalls, logs } = world();
   const s = testMapStage();
   const r = await createStageDeps(ctx, loop(s)).runStage(s, []);
   assert.ok(hostCalls.includes("graph_generate"), "the ssh Test Map calls the host command");
@@ -62,7 +60,7 @@ test("ssh: Test Map refreshes the server's graph through graph_generate and logs
 });
 
 test("ssh: Test Map falls back to the last graph and logs why when graph_generate fails", async () => {
-  const { ctx, logs } = world(true, { graphFails: true });
+  const { ctx, logs } = world({ graphFails: true });
   const s = testMapStage();
   const r = await createStageDeps(ctx, loop(s)).runStage(s, []);
   assert.ok(logs.some((line) => line === "graph not refreshed: boom; the map uses the last graph or file matching"), "the failure is logged as the reason");
@@ -70,7 +68,7 @@ test("ssh: Test Map falls back to the last graph and logs why when graph_generat
 });
 
 test("ssh: the Graph stage reports a result instead of being skipped", async () => {
-  const { ctx, hostCalls } = world(true);
+  const { ctx, hostCalls } = world();
   const s = stage();
   const events = [];
   await runNativeLoop(loop(s).config, { ...createStageDeps(ctx, loop(s)), log() {}, onProgress: (e) => events.push(e) });

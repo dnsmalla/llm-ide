@@ -8,6 +8,7 @@ import { FILE_ROW_HEIGHT, fileWindow } from "./list-model.ts";
 import { shortCommit } from "./sanitize.ts";
 import { Badge, FindingList, Modal } from "./ui.tsx";
 import { useScroller } from "../use-library.ts";
+import { formatBytes } from "../../../kit/src/format.ts";
 
 const Commit = ({ value }: { value: string }): ReactNode => (
   <code className="ext-commit" title={value}>
@@ -195,13 +196,11 @@ function FileGroup({ label, rows, count, initialHeight, initiallyOpen = false }:
   );
 }
 
-const bytes = (n: number): string => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
-
 export function PreviewBody({ preview, initialHeight, openGroups = false }: { preview: UpdatePreview; initialHeight?: number; openGroups?: boolean }): ReactNode {
   const f = preview.files;
-  const added = f.added.map((x) => ({ path: x.path, note: bytes(x.size ?? 0) }));
-  const removed = f.removed.map((x) => ({ path: x.path, note: bytes(x.size ?? 0) }));
-  const changed = f.changed.map((x) => ({ path: x.path, note: `${bytes(x.before ?? 0)} to ${bytes(x.after ?? 0)}` }));
+  const added = f.added.map((x) => ({ path: x.path, note: formatBytes(x.size ?? 0) }));
+  const removed = f.removed.map((x) => ({ path: x.path, note: formatBytes(x.size ?? 0) }));
+  const changed = f.changed.map((x) => ({ path: x.path, note: `${formatBytes(x.before ?? 0)} to ${formatBytes(x.after ?? 0)}` }));
   const newKinds = preview.newKinds;
   return (
     <>

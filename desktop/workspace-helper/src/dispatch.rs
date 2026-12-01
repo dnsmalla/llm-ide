@@ -135,7 +135,6 @@ fn run_command(session: &mut Session, req: &Request) -> R<Value> {
         "docgen_dir_check" => commands::to_value(&docgen::check_dir(Path::new(&arg::<String>(args, "path")?))?),
         // The Library's folder on this server, chosen in the folder picker. Like Doc Gen's, it needs no open folder.
         "notes_root_check" => notes_table::check_root(args),
-        "docgen_write" => docgen_write(args),
         "fs_open_pdf" => err("unsupported", "opening a PDF in this computer's viewer is not available for a server folder"),
         "reveal_in_os" => err("unsupported", "showing a file in this computer's file manager is not available for a server folder"),
         #[cfg(test)]

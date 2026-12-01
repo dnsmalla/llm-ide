@@ -11,7 +11,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 
@@ -446,6 +446,58 @@ fn credential_base(raw: PathBuf) -> PathBuf {
     }
 }
 
+/// Name of the folder a clone credential lives in; `PrivateDir` appends 32 hex digits to it.
+const CREDENTIAL_FOLDER_PREFIX: &str = "llmide-clone-cred-";
+/// A credential folder this old belongs to a clone that was killed before its guard could remove it. It must stay
+/// above [`CLONE_CAP`]: the folder's mtime is set once before git starts, so a shorter age would let a second clone
+/// delete the credential of a long first clone that is still running.
+const STALE_CREDENTIAL_AGE: Duration = Duration::from_secs(CLONE_CAP.as_secs() + 30 * 60);
+
+/// Removes credential folders that a hard kill (SIGKILL, power loss) left in `base`, because the guard never ran.
+/// Only a real directory named exactly like ours (prefix plus 32 lowercase hex digits), owned by this user and older
+/// than [`STALE_CREDENTIAL_AGE`] at `now`, is removed. A symlink is never followed and never removed, so a planted
+/// link cannot aim this at another folder. Failures are ignored: a leftover is only a cleanup miss, not a clone error.
+fn sweep_stale_credentials(base: &Path, now: SystemTime) {
+    let Ok(entries) = std::fs::read_dir(base) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        if !is_credential_folder_name(name) {
+            continue;
+        }
+        let path = entry.path();
+        // symlink_metadata does not follow a link: a symlink reports is_dir() == false and is skipped.
+        let Ok(meta) = std::fs::symlink_metadata(&path) else { continue };
+        if !meta.is_dir() || !owned_by_current_user(&meta) {
+            continue;
+        }
+        let is_stale = meta.modified().ok().and_then(|at| now.duration_since(at).ok()).is_some_and(|age| age > STALE_CREDENTIAL_AGE);
+        if is_stale {
+            let _ = std::fs::remove_dir_all(&path);
+        }
+    }
+}
+
+/// Whether `name` is exactly a credential folder name `PrivateDir::create` makes: the prefix and 32 lowercase hex digits.
+fn is_credential_folder_name(name: &str) -> bool {
+    name.strip_prefix(CREDENTIAL_FOLDER_PREFIX)
+        .is_some_and(|hex| hex.len() == 32 && hex.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+}
+
+/// Unix: the folder's owner is this process's effective user. Elsewhere the temp dir is already per-user, so the
+/// owner check has nothing to add there.
+#[cfg(unix)]
+fn owned_by_current_user(meta: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    // SAFETY: geteuid has no preconditions and cannot fail.
+    meta.uid() == unsafe { libc::geteuid() }
+}
+
+#[cfg(not(unix))]
+fn owned_by_current_user(_meta: &std::fs::Metadata) -> bool {
+    true
+}
+
 /// Writes the clone credential to a config file in a new private folder. The caller holds the folder's guard, so
 /// the file is removed on every exit path. Errors name the file, never its text.
 fn write_credential(base: &Path, key: &str, value: &str) -> Result<(PrivateDir, PathBuf), String> {
@@ -504,8 +556,10 @@ fn clone_into(
     }
     // The credential file is made before `dest`, so a failure here leaves nothing to clean up. Its folder guard
     // lives until this function returns, after git has exited or been killed.
+    let base = credential_base(std::env::temp_dir());
+    sweep_stale_credentials(&base, SystemTime::now());
     let (key, value) = auth_config(provider, token);
-    let credential = if key.is_empty() { None } else { Some(write_credential(&credential_base(std::env::temp_dir()), &key, &value)?) };
+    let credential = if key.is_empty() { None } else { Some(write_credential(&base, &key, &value)?) };
     // Claim the destination atomically. `destination()` checked `exists()` earlier, but another clone of the same
     // repo can win the gap; `create_dir` fails if the path exists, so we never delete a folder we did not create.
     // git clones into an existing EMPTY directory, so the claim does not change what git sees.
@@ -1069,6 +1123,49 @@ mod tests {
         if absolute.is_absolute() {
             assert!(credential_base(absolute).is_absolute());
         }
+    }
+
+    /// A hard kill skips the guard, so the next clone sweeps the leftover credential folder. Only that exact shape,
+    /// old enough, a real directory: a fresh folder, another prefix, a non-hex name, a file and a symlink all stay.
+    #[cfg(unix)]
+    #[test]
+    fn a_hard_kill_leftover_credential_folder_is_swept_and_nothing_else_is() {
+        let base = std::env::temp_dir().join(format!("llmide-sweep-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let stale = format!("{CREDENTIAL_FOLDER_PREFIX}{}", "ab".repeat(16));
+        std::fs::create_dir(base.join(&stale)).unwrap();
+        std::fs::write(base.join(&stale).join("credential.gitconfig"), b"token").unwrap();
+        // 31 hex digits: one short of the name PrivateDir makes, so it is not ours.
+        let short = format!("{CREDENTIAL_FOLDER_PREFIX}{}a", "cd".repeat(15));
+        std::fs::create_dir(base.join(&short)).unwrap();
+        std::fs::create_dir(base.join("llmide-clone-other-x")).unwrap();
+        std::fs::create_dir(base.join(format!("{CREDENTIAL_FOLDER_PREFIX}NOT-HEX-NAME-NOT-HEX-NAME-XX"))).unwrap();
+        std::fs::write(base.join(format!("{CREDENTIAL_FOLDER_PREFIX}{}", "ef".repeat(16))), b"file").unwrap();
+        let victim = base.join("victim-dir");
+        std::fs::create_dir(&victim).unwrap();
+        std::fs::write(victim.join("keep.txt"), b"keep").unwrap();
+        let planted = base.join(format!("{CREDENTIAL_FOLDER_PREFIX}{}", "12".repeat(16)));
+        std::os::unix::fs::symlink(&victim, &planted).unwrap();
+
+        // Right after creation nothing is old enough to sweep.
+        sweep_stale_credentials(&base, SystemTime::now());
+        assert!(base.join(&stale).exists(), "a fresh folder is left for the live clone that owns it");
+
+        // Inside the clone cap a live clone may still be using it.
+        sweep_stale_credentials(&base, SystemTime::now() + CLONE_CAP);
+        assert!(base.join(&stale).exists(), "a clone still inside its time cap keeps its credential");
+
+        // Two hours later the folder is stale; the lookalikes and the symlink are still left alone.
+        sweep_stale_credentials(&base, SystemTime::now() + Duration::from_secs(2 * 3600));
+        assert!(!base.join(&stale).exists(), "the stale credential folder is removed");
+        assert!(base.join(&short).is_dir(), "a name of the wrong length is kept");
+        assert!(base.join("llmide-clone-other-x").is_dir(), "another prefix is never touched");
+        assert!(base.join(format!("{CREDENTIAL_FOLDER_PREFIX}NOT-HEX-NAME-NOT-HEX-NAME-XX")).is_dir(), "a non-hex name is kept");
+        assert!(base.join(format!("{CREDENTIAL_FOLDER_PREFIX}{}", "ef".repeat(16))).is_file(), "a plain file is kept");
+        assert!(planted.symlink_metadata().unwrap().file_type().is_symlink(), "a symlink is never removed");
+        assert_eq!(std::fs::read(victim.join("keep.txt")).unwrap(), b"keep", "a symlink's target is never followed");
+        std::fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]

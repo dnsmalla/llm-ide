@@ -38,7 +38,7 @@ fn test_home() -> std::path::PathBuf {
 
 /// `create_project` for tests that only need the new root.
 fn create(parent: &Path, name: &str) -> Result<std::path::PathBuf, String> {
-    create_project(parent, name, &test_home()).map(|(root, _)| root)
+    create_project(parent, name, &test_home()).map(|created| created.root)
 }
 
 #[test]

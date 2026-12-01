@@ -1,8 +1,9 @@
 // Host API v1 paired devices (desktop host). Only SHA-256 hashes of tokens are stored; a token is
 // shown once, at pairing. Lookup is by hash (a unique index), so the token itself never touches SQL.
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { getDb, requireUser } from './db.mjs';
 import { DEVICE_TOKEN_MAX_LIFETIME_MS, isDeviceTokenExpired } from '../core/device-lifetime.mjs';
+import { sha256Hex } from '../core/values.mjs';
 
 export const MAX_DEVICES_PER_USER = 20;
 export const MAX_IDLE_MS = 30 * 24 * 3600 * 1000;
@@ -11,7 +12,7 @@ export const MAX_IDLE_MS = 30 * 24 * 3600 * 1000;
 export const MAX_LIFETIME_MS = DEVICE_TOKEN_MAX_LIFETIME_MS;
 // What a token paired before scopes existed (scopes NULL) may use: never tool_approvals.
 export const LEGACY_SCOPES = Object.freeze(['host', 'chat', 'approvals']);
-const hash = (token) => createHash('sha256').update(token).digest('hex');
+const hash = (token) => sha256Hex(token);
 
 export function parseScopes(text) {
   if (text == null) return [...LEGACY_SCOPES];

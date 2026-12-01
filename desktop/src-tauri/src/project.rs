@@ -37,18 +37,21 @@ pub struct ProjectInfo {
     pub root: String,
 }
 
-// ---- breadth rules: the logic is in llmide_workspace_core::paths (the SSH helper applies the same rule) ----
+/// A project just created and opened. `warning` is a non-blocking note for the UI (the project works without its git
+/// repository); it is left out of the JSON when there is none.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct CreatedProjectInfo {
+    #[serde(flatten)]
+    pub project: ProjectInfo,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
+}
 
-pub(crate) use llmide_workspace_core::paths::home_dir;
+// ---- breadth rules: the logic is in llmide_workspace_core::paths (the SSH helper applies the same rule) ----
 
 /// The local home as a path (empty when unknown), the `home` the shared breadth rules take.
 pub(crate) fn local_home() -> PathBuf {
     llmide_workspace_core::paths::home_or_empty()
-}
-
-/// The breadth rule with the home as an optional string (the shape the desktop's callers pass).
-pub fn is_too_broad(real: &str, home: Option<&str>) -> bool {
-    llmide_workspace_core::paths::is_too_broad(Path::new(real), Path::new(home.unwrap_or("")))
 }
 
 /// Canonicalises `chosen`, requires a directory, and refuses too-broad roots.
@@ -430,7 +433,7 @@ pub async fn project_close(app: tauri::AppHandle) {
 /// New project: validates `name`, opens a host folder dialog for the PARENT, creates `<parent>/<name>`,
 /// scaffolds it like the Mac app and makes it the active project. `None` when the user cancels.
 #[tauri::command]
-pub async fn project_create(app: tauri::AppHandle, name: String) -> Result<Option<ProjectInfo>, String> {
+pub async fn project_create(app: tauri::AppHandle, name: String) -> Result<Option<CreatedProjectInfo>, String> {
     crate::workspace_backend::refuse_in_ssh_mode().map_err(|e| e.message)?;
     let name = crate::project_scaffold::validate_name(&name)?;
     let picked = rfd::AsyncFileDialog::new()
@@ -438,10 +441,10 @@ pub async fn project_create(app: tauri::AppHandle, name: String) -> Result<Optio
         .pick_folder()
         .await;
     let Some(handle) = picked else { return Ok(None) };
-    let root = crate::project_scaffold::create_project(handle.path(), &name)?;
-    let info = activate(&data_dir(&app)?, &root)?;
-    crate::tray::set_project_label(&app, Some(&info.name));
-    Ok(Some(info))
+    let created = crate::project_scaffold::create_project(handle.path(), &name)?;
+    let project = activate(&data_dir(&app)?, &created.root)?;
+    crate::tray::set_project_label(&app, Some(&project.name));
+    Ok(Some(CreatedProjectInfo { project, warning: created.warning }))
 }
 
 /// `ACTIVE` is process-global: tests that open projects, or set the active root, take turns on this lock.

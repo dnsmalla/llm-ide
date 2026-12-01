@@ -160,11 +160,7 @@ const CoreChip = memo(function CoreChip() {
           aria-label={h.command ? `${h.text} Press to copy the command.` : h.text}
           title={h.text}
           onClick={() => {
-            try {
-              if (h.command) void navigator.clipboard?.writeText(h.command);
-            } catch {
-              /* clipboard unavailable */
-            }
+            if (h.command) void copyText(h.command);
           }}
         >
           {h.id === "foreign_core" ? "Other server on :3456" : "Ports busy"}

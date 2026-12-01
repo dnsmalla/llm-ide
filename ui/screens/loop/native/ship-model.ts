@@ -127,7 +127,7 @@ export function shipCopy(result: ShipResult): string {
     case "rejected":
       return "The remote rejected the push. No pull request or merge request was opened. Check branch protection and your git credentials, then ship again.";
     case "auth":
-      return "The provider did not accept the saved token for the push. Save a token with write access (GitLab: write_repository; GitHub: repo contents write) in Settings, then ship again.";
+      return "The provider did not accept the saved token for the push. Save a token with write access (GitLab: api; GitHub: repo contents write) in Settings, then ship again.";
     case "changed":
       return "The changes changed since you opened this review. Read the new diff, then ship again.";
     default: {

@@ -14,11 +14,10 @@ use std::time::Duration;
 use std::sync::{Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use crate::confirm::herr;
 use crate::fs_ops::FsError;
-use crate::fsutil::{hex, random_hex};
+use crate::fsutil::{random_hex, sha256_hex};
 use crate::host_keys::{fingerprint_for_key_b64, known_hosts_line};
 use crate::ssh_transport::run_hub_program;
 use crate::remote::{
@@ -526,7 +525,7 @@ pub fn deploy_run<R: DeployRunner, H: HealthProbe>(
                     // nginx/env/unit instead of failing the helper's same-version guard.
                     continue;
                 }
-                let sha = hex(&Sha256::digest(bundle));
+                let sha = sha256_hex(bundle);
                 match upload_staging(runner, target, "bundle.tar.gz", bundle) {
                     Ok(()) => {
                         let list = format!("{sha}  bundle.tar.gz\n");
@@ -741,7 +740,7 @@ pub async fn remote_update(target: SshTarget, version: String, confirmation: Str
         let Some(bundle) = bundle_path(&version) else { return Err(herr("bundle_missing", "the staged hub bundle is missing; run node desktop/scripts/stage-hub-core.mjs")); };
         let bytes = std::fs::read(&bundle).map_err(|e| herr("bundle_missing", format!("cannot read the bundle: {e}")))?;
         if bytes.len() > 256 * 1024 * 1024 { return Err(herr("bundle_too_large", "the hub bundle is larger than 256 MB")); }
-            let sha = hex(&Sha256::digest(&bytes));
+            let sha = sha256_hex(&bytes);
         upload_staging(&SystemDeploy, &prepared, "bundle.tar.gz", &bytes)?;
         upload_staging(&SystemDeploy, &prepared, "bundle.sha256", format!("{sha}  bundle.tar.gz\n").as_bytes())?;
         upload_staging(&SystemDeploy, &prepared, "VERSION", format!("{version}\n").as_bytes())?;

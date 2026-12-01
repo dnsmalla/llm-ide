@@ -10,8 +10,8 @@ import { chooseServerFolder } from "../remote-folder/chooser.ts";
  * "Change notes folder" is offered only when no project is open: with a project open its llm-doc is the notes folder, in SSH
  * mode as on this computer.
  */
-export function changeFolderFor(projectOpen: boolean, choose: (() => void) | null): (() => void) | null {
-  return projectOpen || choose === null ? null : choose;
+export function changeFolderFor(projectOpen: boolean, choose: () => void): (() => void) | null {
+  return projectOpen ? null : choose;
 }
 
 /**

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { StatusBanner } from "@llmide/ui-kit";
 import { googleErrorText, mapGoogleThrown, type GoogleError } from "./google-core.ts";
+import { copyText } from "../../../../kit/src/clipboard.ts";
 
 export interface Task {
   busy: boolean;
@@ -56,13 +57,7 @@ export function formatWhen(iso: string | null): string | null {
 export function CopyButton({ text, label }: { text: string; label: string }): ReactNode {
   const [note, setNote] = useState<string | null>(null);
   const copy = (): void => {
-    try {
-      const w = navigator.clipboard?.writeText(text);
-      if (!w) throw new Error("no clipboard");
-      w.then(() => setNote("Copied"), () => setNote("Copy failed: select the text and copy it yourself"));
-    } catch {
-      setNote("Copy failed: select the text and copy it yourself");
-    }
+    void copyText(text).then((copied) => setNote(copied ? "Copied" : "Copy failed: select the text and copy it yourself"));
   };
   return (
     <span>

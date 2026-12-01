@@ -29,7 +29,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use crate::{err, io_err, FsError, R};
 
@@ -265,11 +264,6 @@ fn mtime_ms(m: &Metadata) -> u64 {
         .map_or(0, |d| d.as_millis() as u64)
 }
 
-fn sha_hex(bytes: &[u8]) -> String {
-    let d = Sha256::digest(bytes);
-    d.iter().map(|b| format!("{b:02x}")).collect()
-}
-
 // ---- list_dir ------------------------------------------------------------------------
 
 #[derive(Serialize, Deserialize, Debug, Default)]
@@ -320,16 +314,55 @@ struct Raw {
     is_dir: bool,
 }
 
+/// Whether `dir` holds its own `.git` (a directory or a file, as in a worktree or submodule).
+/// Decided with symlink_metadata: a `.git` symlink does not make a repository.
+fn has_git_marker(dir: &Path) -> bool {
+    std::fs::symlink_metadata(dir.join(".git")).is_ok_and(|m| m.is_dir() || m.is_file())
+}
+
+/// A real directory (not a symlink) that is a nested repository. Git treats such a folder as a separate
+/// repository, so the outer project's ignore rules must not hide or mark it.
+fn is_nested_repo(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir()) && has_git_marker(path)
+}
+
+/// The folder whose ignore files govern `dir`: the innermost nested repository at or above `dir` (below
+/// `root`), or `root` itself. Inside a nested repository only its own `.gitignore` files apply.
+fn ignore_base(root: &Path, dir: &Path) -> PathBuf {
+    let mut cur = dir;
+    while cur != root && cur.starts_with(root) {
+        if has_git_marker(cur) {
+            return cur.to_path_buf();
+        }
+        match cur.parent() {
+            Some(parent) => cur = parent,
+            None => break,
+        }
+    }
+    root.to_path_buf()
+}
+
+/// Whether the ignore rules hide (`parent_hidden` or matched by `chain`) an entry. A nested repository is
+/// never hidden by rules above it; the rules inside it decide its contents.
+fn hidden_by_rules(chain: &[ignore::gitignore::Gitignore], parent_hidden: bool, path: &Path, is_dir: bool) -> bool {
+    if !(parent_hidden || is_ignored(chain, path, is_dir)) {
+        return false;
+    }
+    !(is_dir && is_nested_repo(path))
+}
+
 fn ignore_chain(root: &Path, dir: &Path) -> Vec<ignore::gitignore::Gitignore> {
-    // root .git/info/exclude first (lowest priority), then .gitignore from root down to `dir`.
+    // Rules come from the nearest nested repository (or the project root), never from folders above it.
+    let base = ignore_base(root, dir);
+    // base .git/info/exclude first (lowest priority), then .gitignore from base down to `dir`.
     let mut chain = Vec::new();
-    let mut b = ignore::gitignore::GitignoreBuilder::new(root);
-    let _ = b.add(root.join(".git").join("info").join("exclude"));
+    let mut b = ignore::gitignore::GitignoreBuilder::new(&base);
+    let _ = b.add(base.join(".git").join("info").join("exclude"));
     if let Ok(g) = b.build() {
         chain.push(g);
     }
-    let rel = dir.strip_prefix(root).unwrap_or(Path::new(""));
-    let mut cur = root.to_path_buf();
+    let rel = dir.strip_prefix(&base).unwrap_or(Path::new(""));
+    let mut cur = base.clone();
     let mut levels = vec![cur.clone()];
     for c in rel.components() {
         cur.push(c);
@@ -426,7 +459,7 @@ fn build_raws(
         let is_link = ft.is_some_and(|t| t.is_symlink());
         if req.hide_ignored {
             let target_dir = if is_link { dir.join(&name).is_dir() } else { is_dir };
-            if dir_hidden_by_ignore || is_ignored(chain, &dir.join(&name), target_dir) {
+            if hidden_by_rules(chain, dir_hidden_by_ignore, &dir.join(&name), target_dir) {
                 continue;
             }
         }
@@ -448,13 +481,16 @@ pub(crate) fn list_dir(root: &Path, req: &ListReq) -> R<ListResult> {
     let chain = if gi { ignore_chain(root, &dir) } else { Vec::new() };
     let dir_hidden_by_ignore = gi && !dir.as_os_str().is_empty() && dir != *root && {
         let parent_chain = ignore_chain(root, dir.parent().unwrap_or(root));
-        is_ignored(&parent_chain, &dir, true)
+        hidden_by_rules(&parent_chain, false, &dir, true)
     };
 
     let dir_mtime = std::fs::metadata(&dir).and_then(|m| m.modified()).ok();
     let key = (dir.clone(), req.show_hidden, gi, req.hide_ignored);
     // Paging a big folder must not re-read and re-sort it per page: offset 0 always rebuilds,
     // later pages reuse the sorted snapshot while the folder's mtime is unchanged.
+    // NOTE: a `.git` created inside an existing child folder does not change this folder's mtime, so a later page
+    // can still use the nested-repository decision of the first one. Offset 0 always rebuilds, and a .gitignore edit
+    // has the same limit, so a re-opened folder is always right.
     let cached = if req.offset > 0 { cache_get(&key, dir_mtime) } else { None };
     let (raws, skipped) = match cached {
         Some(hit) => hit,
@@ -494,7 +530,7 @@ pub(crate) fn list_dir(root: &Path, req: &ListReq) -> R<ListResult> {
             Some(m) if m.is_file() => "file",
             _ => "other",
         };
-        let ignored = gi && (dir_hidden_by_ignore || is_ignored(&chain, &p, kind == "dir"));
+        let ignored = gi && hidden_by_rules(&chain, dir_hidden_by_ignore, &p, kind == "dir");
         entries.push(Entry {
             hidden: r.name.starts_with('.'),
             path: rel_of(root, &p),
@@ -628,7 +664,7 @@ pub(crate) fn read_file(root: &Path, req: &ReadReq) -> R<ReadResult> {
     if bytes.len() as u64 > max {
         return Ok(base("too_large", None, "unknown", false, "none", true, None));
     }
-    let hash = Some(sha_hex(&bytes));
+    let hash = Some(crate::loops::sha256_hex(&bytes));
     let (text, encoding, bom, lossy) = decode(&bytes);
     Ok(match text {
         None => base("binary", None, "unknown", bom, "none", true, hash),
@@ -761,7 +797,7 @@ fn current_hash(root: &Path, canonical: &Path) -> R<String> {
     }
     let mut bytes = Vec::with_capacity(meta.len() as usize);
     f.take(WRITE_MAX as u64 + 1).read_to_end(&mut bytes).map_err(|e| io_err("read failed", e))?;
-    Ok(sha_hex(&bytes))
+    Ok(crate::loops::sha256_hex(&bytes))
 }
 
 pub fn write_file(root: &Path, req: &WriteReq) -> R<WriteResult> {
@@ -847,7 +883,7 @@ pub fn write_file(root: &Path, req: &WriteReq) -> R<WriteResult> {
     }
     sync_dir(&dir);
     let meta = std::fs::metadata(&target).map_err(|e| io_err("cannot stat file", e))?;
-    Ok(WriteResult { path: rel_of(root, &target), size: meta.len(), mtime_ms: mtime_ms(&meta), hash: sha_hex(&bytes) })
+    Ok(WriteResult { path: rel_of(root, &target), size: meta.len(), mtime_ms: mtime_ms(&meta), hash: crate::loops::sha256_hex(&bytes) })
 }
 
 // ---- create / rename / delete ----------------------------------------------------------
@@ -1460,7 +1496,7 @@ mod tests {
         assert_eq!(code(write_file(&root, &wr("new.txt", "three", Some(&w2.hash)))), "conflict");
         assert_eq!(fs::read_to_string(root.join("new.txt")).unwrap(), "external");
         // touched-but-same-content is not a conflict (mtime changes, hash does not).
-        let h = sha_hex(b"external");
+        let h = crate::loops::sha256_hex(b"external");
         write_file(&root, &wr("new.txt", "four", Some(&h))).unwrap();
         // "keep mine"
         write_file(&root, &WriteReq { force: true, ..wr("new.txt", "mine", Some("deadbeef")) }).unwrap();
@@ -1484,7 +1520,7 @@ mod tests {
         let root = scratch("mode");
         fs::write(root.join("run.sh"), "#!/bin/sh\n").unwrap();
         fs::set_permissions(root.join("run.sh"), fs::Permissions::from_mode(0o755)).unwrap();
-        let h = sha_hex(b"#!/bin/sh\n");
+        let h = crate::loops::sha256_hex(b"#!/bin/sh\n");
         write_file(&root, &wr("run.sh", "#!/bin/sh\necho\n", Some(&h))).unwrap();
         assert_eq!(fs::metadata(root.join("run.sh")).unwrap().permissions().mode() & 0o777, 0o755);
     }
@@ -1666,6 +1702,68 @@ mod tests {
         // Inside an ignored directory everything is marked ignored.
         let inside_ignored = list_dir(&root, &ListReq { gitignore: true, ..lr("build") }).unwrap();
         assert!(inside_ignored.entries.iter().all(|e| e.ignored));
+    }
+
+    /// Project ignores `code/`, the clone under it is its own repository: it stays visible and is governed
+    /// only by its own .gitignore, while a plain folder under `code/` stays hidden.
+    #[test]
+    fn nested_repository_under_an_ignored_folder_is_listed_with_its_own_rules() {
+        let root = scratch("nested-repo");
+        fs::write(root.join(".gitignore"), "code/\nbuild\n").unwrap();
+        fs::create_dir_all(root.join("code/repo/src")).unwrap();
+        fs::create_dir_all(root.join("code/repo/node_modules")).unwrap();
+        fs::create_dir_all(root.join("code/repo/build")).unwrap();
+        fs::write(root.join("code/repo/.git"), "gitdir: elsewhere\n").unwrap();
+        fs::write(root.join("code/repo/.gitignore"), "node_modules/\n").unwrap();
+        fs::write(root.join("code/repo/src/main.rs"), "x").unwrap();
+        fs::create_dir(root.join("code/notes")).unwrap();
+        fs::write(root.join("code/notes/a.md"), "x").unwrap();
+
+        // The outer `code/` rule marks the folder but the nested repository inside it is not hidden.
+        let outer = list_dir(&root, &ListReq { hide_ignored: true, ..lr("") }).unwrap();
+        assert!(!outer.entries.iter().any(|e| e.name == "code"));
+        let code_marked = list_dir(&root, &ListReq { gitignore: true, show_hidden: true, ..lr("code") }).unwrap();
+        let mark = |n: &str| code_marked.entries.iter().find(|e| e.name == n).unwrap().ignored;
+        assert!(!mark("repo") && mark("notes"));
+        let code_hidden = list_dir(&root, &ListReq { hide_ignored: true, ..lr("code") }).unwrap();
+        assert_eq!(code_hidden.entries.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["repo"]);
+
+        // Inside the repository only its own .gitignore applies: node_modules is hidden, src and build are not.
+        let repo = list_dir(&root, &ListReq { hide_ignored: true, ..lr("code/repo") }).unwrap();
+        assert_eq!(repo.entries.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["build", "src"]);
+        let src = list_dir(&root, &ListReq { hide_ignored: true, ..lr("code/repo/src") }).unwrap();
+        assert_eq!(src.entries.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["main.rs"]);
+    }
+
+    /// The root `.gitignore` of an outer project must not reach a nested repository's files, even when a
+    /// pattern like `build` would match the nested repository's own `build` folder by name.
+    #[test]
+    fn outer_rules_do_not_reach_inside_a_nested_repository() {
+        let root = scratch("nested-repo-outer-rules");
+        fs::write(root.join(".gitignore"), "build\nclone\n").unwrap();
+        fs::create_dir_all(root.join("clone/build")).unwrap();
+        fs::create_dir(root.join("clone/.git")).unwrap();
+        fs::write(root.join("clone/build/out.txt"), "x").unwrap();
+        fs::write(root.join("clone/main.rs"), "x").unwrap();
+        // `clone` matches the outer `clone` rule but is a nested repository, so it stays listed.
+        let top = list_dir(&root, &ListReq { hide_ignored: true, ..lr("") }).unwrap();
+        assert_eq!(top.entries.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["clone"]);
+        let clone = list_dir(&root, &ListReq { hide_ignored: true, ..lr("clone") }).unwrap();
+        assert_eq!(clone.entries.iter().map(|e| e.name.as_str()).collect::<Vec<_>>(), ["build", "main.rs"]);
+    }
+
+    /// A `.git` symlink does not make a folder a repository, so the outer rules still apply to it.
+    #[test]
+    fn a_git_symlink_does_not_make_a_nested_repository() {
+        let root = scratch("git-symlink");
+        fs::write(root.join(".gitignore"), "vendor/\n").unwrap();
+        fs::create_dir_all(root.join("vendor/inner")).unwrap();
+        fs::create_dir(root.join("real-repo")).unwrap();
+        std::os::unix::fs::symlink(root.join("real-repo"), root.join("vendor/.git")).unwrap();
+        let top = list_dir(&root, &ListReq { hide_ignored: true, ..lr("") }).unwrap();
+        assert!(top.entries.iter().all(|e| e.name != "vendor"));
+        let vendor = list_dir(&root, &ListReq { gitignore: true, ..lr("vendor") }).unwrap();
+        assert!(vendor.entries.iter().all(|e| e.ignored));
     }
 
     /// 100k entries: paging must stay cheap. Run with `--ignored --nocapture` for the numbers.

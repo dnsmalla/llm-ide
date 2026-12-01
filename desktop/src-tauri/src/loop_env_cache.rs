@@ -9,10 +9,10 @@
 use std::path::Path;
 
 use llmide_workspace_core::loops::env_cache::{prepare_with, EnvCacheSpec, EnvPrepare, SetupHooks};
-pub(crate) use llmide_workspace_core::loops::env_cache::{apply_env, forget_env_use, read_spec, ENV_CACHE_STAGE_ID, ENV_CACHE_STAGE_NAME};
+pub(crate) use llmide_workspace_core::loops::env_cache::{apply_env, forget_env_use, ENV_CACHE_STAGE_ID};
 
 use crate::loop_approval::ApprovalStore;
-use crate::loop_backend;
+use crate::loop_backend::{self, LoopError};
 use crate::loop_runner::{clear_cancel, root_for, run_command_keyed};
 use llmide_workspace_core::loops::exec::OutputSink;
 
@@ -33,7 +33,7 @@ pub(crate) fn prepare_gated(root: &Path, worktree: &Path, run_id: &str, loop_id:
 /// only the loop and carries the approval token minted for it. In SSH mode the setup runs on the server helper, and its
 /// output reaches the screen live, as a stage's does.
 #[tauri::command]
-pub async fn loop_env_prepare(app: tauri::AppHandle, loop_id: String, run_id: String, approval_token: Option<String>, timeout_secs: Option<u64>) -> Result<EnvPrepare, String> {
+pub async fn loop_env_prepare(app: tauri::AppHandle, loop_id: String, run_id: String, approval_token: Option<String>, timeout_secs: Option<u64>) -> Result<EnvPrepare, LoopError> {
     if !crate::loop_worktree::valid_run_id(&run_id) {
         return Err("invalid run id".into());
     }

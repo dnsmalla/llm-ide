@@ -7,8 +7,7 @@ import { effectiveReviewAfter } from "./review.ts";
 import { LOOPBACK_IDENTICAL_STOP, LOOPBACK_MAX_ROUNDS, LOOPBACK_STOPPED_CODE, failureSignature, findingsText, headAndTail, groupOfCode, groupOfVerify, loopbackGroups, stoppedSummary, unchangedSummary, baselineSummary, type FindingsEntry, type LoopbackContext, type LoopbackGroup, type LoopbackSummary } from "./loopback.ts";
 import { plural } from "../../../kit/src/format.ts";
 
-/** `skipped` is the visible reason a stage did not run here (ok is then true): shown as skipped, the run goes on. */
-export interface StageRunResult { ok: boolean; output: string; durationMs?: number; usage?: { costUsd?: number }; skipped?: string }
+export interface StageRunResult { ok: boolean; output: string; durationMs?: number; usage?: { costUsd?: number } }
 
 /** What the working tree looked like before a reviewed step ran; the review diffs against it. */
 export interface StepSnapshot { tree: string }
@@ -205,8 +204,17 @@ export async function runNativeLoop(config: LoopEngineConfig, rawDeps: RunnerDep
   // A spent review budget never stops the run: the findings carry forward to the final review and the MR, which
   // are the human hand-off. Only the cost ceiling ends a run from inside a review.
   // A loopback stop already names why it stopped, so the "unresolved" suffix would only repeat it.
-  const note = outcome.loopback?.stopped && outcome.loopback.reason !== "limit" ? "" : stepReviewNote(reviews.outcomes);
+  const note = stepReviewNoteFor({ loopback: outcome.loopback, stepReviews: reviews.outcomes });
   return { ...outcome, stepReviews: reviews.outcomes, statusSummary: `${outcome.statusSummary}${note}` };
+}
+
+/**
+ * The step-review note a run's summary and its MR both show. A loopback stop that already names its own reason gets none,
+ * so the summary and the MR can never disagree about what stopped the run.
+ */
+export function stepReviewNoteFor(outcome: { loopback?: LoopRunOutcome["loopback"]; stepReviews?: readonly Pick<StepReviewOutcome, "verdict">[] }): string {
+  if (outcome.loopback?.stopped && outcome.loopback.reason !== "limit") return "";
+  return stepReviewNote(outcome.stepReviews ?? []);
 }
 
 /** The summary suffix naming step reviews a person still has to look at; empty when every review approved. */
@@ -422,11 +430,6 @@ async function runLoopInner(config: LoopEngineConfig, deps: RunnerDeps, reviews:
       spentUsd += result.usage?.costUsd ?? 0;
       outcomes.push(outcome);
       iterationOutcomes.push(outcome);
-      if (result.skipped !== undefined) {
-        deps.log(`↷ ${stage.name}: ${result.skipped}`);
-        deps.onProgress?.({ type: "stage-skipped", stage, index: stages.indexOf(stage) + 1, count: stages.length, iteration });
-        continue;
-      }
       deps.onProgress?.({ type: "stage-result", stage, ok: result.ok, iteration, durationMs: outcome.durationMs ?? 0, costUsd: result.usage?.costUsd });
       deps.log(`${result.ok ? "✓" : "✗"} ${stage.name}: ${result.ok ? "passed" : "failed"}`);
       // A caller may end the run as passed right after a stage (the step driver: the agent skipped its step and wrote

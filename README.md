@@ -51,20 +51,7 @@ For the Chrome extension, also run `cd extension && npm run build && npm run ser
 
 **Integrations:** GitHub · GitLab (gitlab.com, nested groups) · Backlog · Linear · Slack · Box · MCP connectors · user plugins.
 
-**Build a macOS DMG:** builds on your own Mac; no CI involved.
-
-```bash
-# 1. Fresh SSH bundle
-node desktop/scripts/stage-hub-core.mjs
-# 2. Build the app and the .dmg
-LLMIDE_OMIT_SOURCE_ROOT=1 LLMIDE_ADHOC_SIGN=1 scripts/build-desktop-mac.sh --dmg
-```
-
-The `.dmg` lands next to the `.app` in `desktop/src-tauri/target/release/bundle/macos/`, named
-`LLM-IDE-<version>-<arch>.dmg`. `LLMIDE_OMIT_SOURCE_ROOT=1` keeps your checkout path out of the
-app you hand out; `LLMIDE_ADHOC_SIGN=1` signs ad-hoc instead of with a personal certificate from
-your keychain. Details and other platforms: [desktop/PACKAGING.md](desktop/PACKAGING.md) ·
-[desktop/RUN-ON-MAC.md](desktop/RUN-ON-MAC.md).
+**Build a macOS DMG (maintainers):** the steps are in [.gitlab/INSTALL.md](.gitlab/INSTALL.md#making-a-dmg-to-share-maintainers); no `.dmg` is ever uploaded to GitHub or GitLab, only the method is documented. Other platforms: [desktop/PACKAGING.md](desktop/PACKAGING.md) · [desktop/RUN-ON-MAC.md](desktop/RUN-ON-MAC.md).
 
 ## How it fits together
 

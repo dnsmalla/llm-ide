@@ -23,7 +23,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 use crate::confirm::{herr, DialogGuard};
-use crate::project::ProjectInfo;
+use crate::project::{CreatedProjectInfo, ProjectInfo};
 use crate::ssh_link::HelperSpawn;
 use crate::ssh_workspace::{decode_error, lost, EventKind, EventSink, WorkspaceClient, LOOP_PROTOCOL, VERSION_CODE, VERSION_MESSAGE};
 
@@ -475,14 +475,17 @@ impl Remote {
 
     /// Creates a project folder under `parent` on the server, then opens it. Nothing else changes; the helper
     /// checks the parent and the name, and the open is the same one the picker uses.
-    pub fn project_create(&self, connector: &dyn Connector, parent: &str, name: &str) -> R<ProjectInfo> {
+    pub fn project_create(&self, connector: &dyn Connector, parent: &str, name: &str) -> R<CreatedProjectInfo> {
         let client = self.ensure(connector)?;
         let answer = client.call("project_create", json!({"parent": parent, "name": name}), None)?;
+        // The helper's warning (the project has no git repository) is passed on; it is never an error.
+        let warning = answer.get("warning").and_then(Value::as_str).filter(|w| !w.is_empty()).map(str::to_string);
         let root = serde_json::from_value::<Opened>(answer).unwrap_or_default().root;
         if root.is_empty() {
             return Err(FsError { code: "invalid_path", message: "The server did not return a usable folder.".into() });
         }
-        self.open(connector, &root)
+        let project = self.open(connector, &root)?;
+        Ok(CreatedProjectInfo { project, warning })
     }
 
     /// Runs a clone on the server and waits for its `clone` event, up to `cap`. The helper answers the start with

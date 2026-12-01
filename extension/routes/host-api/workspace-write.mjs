@@ -12,11 +12,12 @@
 //     unlinked if the rename fails.
 import fs from 'node:fs';
 import path from 'node:path';
-import { createHash } from 'node:crypto';
+
 import { isDeniedPath } from '../../llm_agent/tools/handlers/repo-files.mjs';
+import { sha256Hex } from '../../core/values.mjs';
 
 export const MAX_TEXT = 262_144;
-export const hashBytes = (buf) => createHash('sha256').update(buf).digest('hex');
+export const hashBytes = (buf) => sha256Hex(buf);
 export const hashText = (text) => hashBytes(Buffer.from(text, 'utf8'));
 
 const fail = (code, message) => Object.assign(new Error(message), { code });

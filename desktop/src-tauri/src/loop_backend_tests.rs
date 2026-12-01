@@ -10,6 +10,7 @@ use llmide_workspace_core::loops::jobs::JobKind;
 use llmide_workspace_core::loops::spec::command_hash;
 
 use super::*;
+use crate::confirm::herr;
 use crate::project::ProjectInfo;
 use crate::ssh_workspace::{EventKind, EventSink, LOOP_PROTOCOL, VERSION_CODE, VERSION_MESSAGE};
 use crate::fs_ops::R;
@@ -280,6 +281,28 @@ fn stopping_the_graph_leaves_the_loop_jobs_alone() {
     helper.emit(EventKind::Loop, json!({"key": "run-keep:s", "ok": {}}));
     graph.join().unwrap().expect("the graph job ends");
     stage.join().unwrap().expect("the stage job ends");
+}
+
+/// A Loop's graph step carries its run id, so the run's Stop (`cancel_remote_jobs` with that id) stops the server's
+/// generation. Without the id the job key has no run prefix and the Stop left it running on the server.
+#[test]
+fn stopping_a_loop_run_stops_its_graph_step() {
+    let _serial = serial();
+    let helper = FakeHelper::new(LOOP_PROTOCOL, answers);
+    let remote = Arc::new(open_remote());
+    let run = {
+        let (remote, helper) = (remote.clone(), helper.clone());
+        std::thread::spawn(move || crate::graph_gen::generate_remote_for_run(&remote, &FakeConnector(helper), graph_spec(None), Some("run-graph")))
+    };
+    helper.wait_for("loop_job_start");
+    assert_eq!(helper.sent("loop_job_start")[0]["req"]["runId"], "run-graph");
+
+    assert_eq!(cancel_remote_jobs(Some(&remote), "other-run"), 0, "another run's graph is left alone");
+    assert_eq!(cancel_remote_jobs(Some(&remote), "run-graph"), 1, "the run's graph step is stopped");
+    assert_eq!(helper.sent(CMD_LOOP_CANCEL), vec![json!({"key": "run-graph:graph:code"})]);
+
+    helper.emit(EventKind::Loop, json!({"key": "run-graph:graph:code", "ok": {"path": "x", "nodes": 0, "edges": 0}}));
+    run.join().unwrap().expect("the graph job ends with its result");
 }
 
 /// Answers like `answers`, but refuses a graph start the way a helper that predates the Graph kind does.
@@ -767,4 +790,22 @@ fn env_setup_output_reaches_the_sink_live() {
     };
     assert_eq!(setup.expect("the setup ends with its result").status, "built");
     assert_eq!(seen.lock().unwrap().clone(), vec![("added 412 packages\n".to_string(), true)]);
+}
+
+/// The lost link keeps its code on the wire, because the screen ends the run as Interrupted only on that code. The
+/// exact JSON pinned here is what `ui/screens/loop/tests/native-stage-exec.test.mjs` feeds through `isLostConnection`.
+#[test]
+fn a_lost_server_link_reaches_the_screen_with_its_code() {
+    let error = LoopError::from_remote(crate::ssh_workspace::lost());
+    let wire = serde_json::to_value(&error).expect("a Loop error serializes");
+    assert_eq!(wire, json!({"code": "lost_connection", "message": "The connection to the server was lost."}));
+}
+
+/// Every other failure stays the plain text the screen has always shown, with the same message.
+#[test]
+fn every_other_loop_failure_reaches_the_screen_as_its_text() {
+    let error = LoopError::from_remote(herr("loop_failed", "The stage could not start."));
+    assert_eq!(serde_json::to_value(&error).expect("a Loop error serializes"), json!("The stage could not start."));
+    assert_eq!(LoopError::from_remote(herr("io", "disk full")).into_text(), "disk full");
+    assert_eq!(LoopError::from("local failure".to_string()).into_text(), "local failure");
 }

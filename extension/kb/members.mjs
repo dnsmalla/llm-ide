@@ -5,8 +5,9 @@
 // Every helper takes the db handle first (kb convention: one SQLite store, the
 // caller owns the connection) and every write is one transaction.
 
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { AppError } from '../core/errors.mjs';
+import { sha256Hex } from '../core/values.mjs';
 
 // Role order: viewer < member < admin < owner.
 export const ROLE_ORDER = Object.freeze({ viewer: 0, member: 1, admin: 2, owner: 3 });
@@ -191,7 +192,7 @@ function validUsdCap(v) {
 // An admin mints a single-use invite carrying the new member's grants; the invitee registers with it even
 // while registration is closed. The raw token is shown once and never stored.
 
-const hashToken = (token) => createHash('sha256').update(token).digest('hex');
+const hashToken = (token) => sha256Hex(token);
 const inviteErr = () => err('INVITE_INVALID', 'This invite is not valid', 400);
 
 function validEmail(v) {

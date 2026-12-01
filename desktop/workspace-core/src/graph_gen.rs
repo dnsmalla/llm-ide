@@ -103,37 +103,18 @@ pub fn valid_out(out: &str) -> bool {
 
 /// The repo the Graph screen picks by default: the only `code/<child>`, or None when there are zero or many.
 pub fn default_auto_target(root: &Path) -> Option<String> {
-    let mut dirs: Vec<String> = std::fs::read_dir(root.join("code"))
-        .ok()?
-        .flatten()
-        .filter(|e| is_real_dir(e))
-        .filter_map(|e| e.file_name().to_str().map(str::to_string))
-        .filter(|n| !n.starts_with('.'))
-        .collect();
-    dirs.sort();
+    let dirs = crate::git::code_children(root);
     (dirs.len() == 1).then(|| format!("code/{}", dirs[0]))
-}
-
-/// A `code/<child>` entry that is a folder itself. A symlink is not: `is_dir()` would follow it, and a link to
-/// another folder would scan (and be named as) something outside the project.
-fn is_real_dir(entry: &std::fs::DirEntry) -> bool {
-    entry.file_type().is_ok_and(|t| t.is_dir())
 }
 
 /// The folder a memory graph scans when no target is given: InfiniteBrain walks the first code repo for `.md`/`.txt`
 /// (the Mac's activeRepoRoot), so a repo's README and docs are its doc graph. Without a repo it is the library's llm-doc.
 fn default_doc_root(root: &Path) -> PathBuf {
-    let code = root.join("code");
-    let mut dirs: Vec<PathBuf> = std::fs::read_dir(&code)
-        .ok()
+    crate::git::code_children(root)
         .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|e| is_real_dir(e) && !e.file_name().to_str().is_some_and(|n| n.starts_with('.')))
-        .map(|e| e.path())
-        .collect();
-    dirs.sort();
-    dirs.into_iter().next().unwrap_or_else(|| root.join("llm-doc"))
+        .next()
+        .map(|name| root.join("code").join(name))
+        .unwrap_or_else(|| root.join("llm-doc"))
 }
 
 /// `dir` with symlinks resolved, or an error when it lands outside the project (a symlinked `system/loop-runs/<id>`).
@@ -232,15 +213,8 @@ pub fn run_cli(tools: &GraphTools, script: &Path, args: &[String], timeout: Dura
     result
 }
 
-/// Writes a scratch file that must not exist yet. A file planted at its name is refused, not written through.
-fn write_new(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    use std::io::Write;
-    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(path).map_err(|e| e.to_string())?;
-    file.write_all(bytes).map_err(|e| e.to_string())
-}
-
 /// Which scan a mode runs and the file it leaves behind, as one function so the mode table is in one place.
-fn run_mode(tools: &GraphTools, mode: &str, scan_code: &Path, scan_docs: &Path, paths: &Paths, out_given: bool, deadline: Instant, cancel: &AtomicBool) -> Result<PathBuf, String> {
+fn run_mode(tools: &GraphTools, mode: &str, scan_code: &Path, scan_docs: &Path, paths: &Paths, scratch: &PrivateDir, out_given: bool, deadline: Instant, cancel: &AtomicBool) -> Result<PathBuf, String> {
     let code_args_for = || code_args(&scan_code.to_string_lossy(), &paths.code.to_string_lossy(), out_given);
     match mode {
         "code" => {
@@ -262,8 +236,8 @@ fn run_mode(tools: &GraphTools, mode: &str, scan_code: &Path, scan_docs: &Path, 
             run_memory(tools, scan_docs, paths, deadline, cancel)?;
             let raw = std::fs::read_to_string(&paths.doc).map_err(|e| format!("cannot read the memory graph: {e}"))?;
             let (doc, chunks) = split_memory(&raw)?;
-            write_new(&paths.clean_doc, &doc)?;
-            write_new(&paths.chunks, &chunks)?;
+            scratch.write_new("doc-clean.json", &doc)?;
+            scratch.write_new("chunks.json", &chunks)?;
             run_cli(
                 tools,
                 &paths.script,
@@ -354,7 +328,7 @@ fn generate_in(base: &Path, root: &Path, tools: &GraphTools, spec: &GraphSpec, t
     };
     copy_cli(&tools.cli, &paths.script)?;
     let deadline = Instant::now() + timeout;
-    let source = run_mode(tools, mode, &scan_code, &scan_docs, &paths, spec.out.is_some(), deadline, cancel)?;
+    let source = run_mode(tools, mode, &scan_code, &scan_docs, &paths, &scratch, spec.out.is_some(), deadline, cancel)?;
     let text = std::fs::read_to_string(&source).map_err(|e| format!("cannot read the generated graph: {e}"))?;
     let value: Value = serde_json::from_str(&text).map_err(|e| format!("the generator produced invalid JSON: {e}"))?;
     let nodes = value.get("nodes").and_then(|v| v.as_array()).map(|v| v.len()).unwrap_or(0);
@@ -667,12 +641,14 @@ mod tests {
     #[test]
     fn a_scratch_write_refuses_a_planted_symlink() {
         let base = scratch("write-new");
+        let run = PrivateDir::create(&base, "t-").unwrap();
         let victim = base.join("victim.txt");
         std::fs::write(&victim, b"keep").unwrap();
-        let planted = base.join("chunks.json");
+        let planted = run.path().join("chunks.json");
         std::os::unix::fs::symlink(&victim, &planted).unwrap();
-        assert!(write_new(&planted, b"attack").is_err());
+        assert!(run.write_new("chunks.json", b"attack").is_err());
         assert_eq!(std::fs::read(&victim).unwrap(), b"keep");
+        drop(run);
         std::fs::remove_dir_all(&base).unwrap();
     }
 }

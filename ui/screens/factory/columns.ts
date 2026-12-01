@@ -3,6 +3,7 @@ import type { LiveRun, RunMode } from "../loop/native/run-manager.ts";
 import { factoryRole } from "../loop/native/factory.ts";
 import type { AutoShipKind } from "../loop/native/ship-model.ts";
 import type { StepReviewCounts } from "../loop/native/issue-trail.ts";
+import { decodeStepReviewNote } from "../loop/native/worktree-run.ts";
 import { LOOPBACK_STOPPED_CODE } from "../loop/native/loopback.ts";
 import { displayText } from "../explorer/scm/model.ts";
 import { isRecord } from "../../kit/src/decode.ts";
@@ -31,7 +32,7 @@ export interface RunRecordFacts {
   /** Why and when a looping run stopped without an MR, or null (older records and runs that never looped back). */
   loopback?: LoopbackFacts | null;
   /** Set on a run held for a person (reviewMode human); null otherwise. */
-  awaiting?: { held: "success" | "failed"; kind: AutoShipKind; failedStage: string | null } | null;
+  awaiting?: { held: "success" | "failed"; kind: AutoShipKind; failedStage: string | null; stepReviewNote?: string } | null;
   reviewedPatchId: string | null; endedAt: string | null; entry: { id: string; startedAt: string } | null;
 }
 
@@ -132,10 +133,11 @@ function decodeLoopback(v: unknown): LoopbackFacts | null {
 
 const AWAITING_KINDS: readonly string[] = ["passed", "testsFailing", "reviewRejected", "incomplete"];
 /** A malformed `awaiting` decodes to null so a damaged record never breaks the board. */
-function decodeAwaiting(v: unknown): RunRecordFacts["awaiting"] {
+export function decodeAwaiting(v: unknown): RunRecordFacts["awaiting"] {
   if (!isRecord(v)) return null;
   if ((v.held !== "success" && v.held !== "failed") || typeof v.kind !== "string" || !AWAITING_KINDS.includes(v.kind)) return null;
-  return { held: v.held, kind: v.kind as AutoShipKind, failedStage: typeof v.failedStage === "string" ? v.failedStage.slice(0, 120) : null };
+  const stepReviewNote = decodeStepReviewNote(v.stepReviewNote);
+  return { held: v.held, kind: v.kind as AutoShipKind, failedStage: typeof v.failedStage === "string" ? v.failedStage.slice(0, 120) : null, ...(stepReviewNote ? { stepReviewNote } : {}) };
 }
 
 function finishedNote(statusCode: string): string {

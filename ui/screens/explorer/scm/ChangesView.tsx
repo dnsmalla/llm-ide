@@ -151,7 +151,7 @@ export function ChangesView({ controller, snap, onOpenFile, onOpenDiff, initialV
             if (id === "stage") void controller.stageItem(item);
             else if (id === "unstage") void controller.unstageItem(item);
             else if (id === "discard") void controller.discard([item]);
-            else if (id === "copy") void navigator.clipboard?.writeText(item.entry.path).catch(() => undefined);
+            else if (id === "copy") void copyText(item.entry.path);
             else if (id === "reveal" && serverFiles) {
               if (projectRoot) void copyText(serverPathOf(projectRoot, item.entry.path));
             }

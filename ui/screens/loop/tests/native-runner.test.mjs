@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { runNativeLoop, runStatusCode } from "../native/runner.ts";
+import { runNativeLoop, runStatusCode, stepReviewNote, stepReviewNoteFor } from "../native/runner.ts";
 import { decodeConfig } from "../native/model.ts";
+import { decodeStepReviewNote, heldFields } from "../native/worktree-run.ts";
 
 // stageDelaySeconds 0 keeps the existing tests off real timers; the pause tests below set it explicitly.
 function cfg(stages, over = {}) { return decodeConfig({ stages, maxIterations: 3, maxRepairsPerStage: 2, consecutiveFailureStop: 3, stageDelaySeconds: 0, ...over }); }
@@ -1106,4 +1107,42 @@ test("an agent call never gets more time than the run's wall-clock budget has le
     async runStage(s) { seen.push(s.timeoutSeconds); return { ok: true, output: "" }; }, async repair() { throw new Error("no repair"); }, log() {},
   });
   assert.ok(seen.length === 1 && seen[0] <= 10, `timeout ${seen[0]} must fit the 10 s budget`);
+});
+
+test("stepReviewNoteFor: a loopback stop that names its own reason shows no step-review note; a limit stop does", () => {
+  const stepReviews = [{ verdict: "unresolved" }, { verdict: "skipped" }];
+  assert.equal(stepReviewNoteFor({ stepReviews }), " \u00b7 step reviews: 1 unresolved, 1 skipped");
+  assert.equal(stepReviewNoteFor({ loopback: { rounds: 3, maxRounds: 3, reason: "limit", findings: "", stopped: true }, stepReviews }), " \u00b7 step reviews: 1 unresolved, 1 skipped");
+  // The MR path and the run summary both use this helper, so a stop that names its reason gets neither warning.
+  assert.equal(stepReviewNoteFor({ loopback: { rounds: 2, maxRounds: 3, reason: "tests", findings: "boom", stopped: true }, stepReviews }), "");
+  assert.equal(stepReviewNoteFor({ stepReviews: [{ verdict: "approve" }] }), "");
+  assert.equal(stepReviewNoteFor({}), "");
+});
+
+test("a run held for review keeps its step-review note on the record, and a damaged note decodes to none", () => {
+  assert.equal(heldFields(null, "human", " \u00b7 step reviews: 1 unresolved, 0 skipped").awaiting.stepReviewNote, " \u00b7 step reviews: 1 unresolved, 0 skipped");
+  assert.equal("stepReviewNote" in heldFields(null, "human").awaiting, false, "no note key when there was none");
+  assert.equal(decodeStepReviewNote(42), undefined);
+  assert.equal(decodeStepReviewNote(""), undefined);
+});
+
+test("decodeStepReviewNote keeps exactly the text stepReviewNote writes, and drops anything markdown could use", () => {
+  // Every variant the producer can emit: either count may be zero, but not both.
+  const valid = [" \u00b7 step reviews: 1 unresolved, 0 skipped", " \u00b7 step reviews: 0 unresolved, 1 skipped", " \u00b7 step reviews: 12 unresolved, 300 skipped", " \u00b7 step reviews: 999999 unresolved, 0 skipped"];
+  for (const note of valid) assert.equal(decodeStepReviewNote(note), note);
+  assert.equal(stepReviewNote([{ verdict: "unresolved" }, { verdict: "skipped" }]), " \u00b7 step reviews: 1 unresolved, 1 skipped", "the producer's own output is accepted");
+  assert.equal(decodeStepReviewNote(stepReviewNote([{ verdict: "unresolved" }])), " \u00b7 step reviews: 1 unresolved, 0 skipped");
+  const damaged = [
+    " \u00b7 step reviews: 0 unresolved, 0 skipped",
+    " \u00b7 step reviews: 01 unresolved, 0 skipped",
+    " \u00b7 step reviews: 1000000 unresolved, 0 skipped",
+    " \u00b7 step reviews: 1 unresolved, 0 skipped\n# Injected heading",
+    " \u00b7 step reviews: 1 unresolved, 0 skipped\r\n- item",
+    " \u00b7 step reviews: 1 unresolved, 0 skipped @someone",
+    " \u00b7 step reviews: 1 unresolved, 0 skipped [x](https://example.com)",
+    " \u00b7 step reviews: 1 unresolved, 0 skipped ",
+    "step reviews: 1 unresolved, 0 skipped",
+    " \u00b7 step reviews: 1 unresolved, 0 skipped and more text",
+  ];
+  for (const note of damaged) assert.equal(decodeStepReviewNote(note), undefined, JSON.stringify(note));
 });

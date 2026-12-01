@@ -16,13 +16,13 @@
  * Layer: providers (L2). Routes call `flushWarmCliPool()`; this file never
  * imports a route.
  */
-import crypto from 'node:crypto';
 import { spawn, execFile } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
 import { logger } from '../core/logger.mjs';
+import { sha256Hex } from '../core/values.mjs';
 
 const STREAM_FLAGS = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'];
 
@@ -52,7 +52,7 @@ export function warmArgs(base) {
 export function poolKey({ bin, base, env, cwd, userId }) {
   const envEntries = Object.entries(env || {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   const material = JSON.stringify([bin, base, envEntries, cwd || '', userId || '']);
-  return crypto.createHash('sha256').update(material).digest('hex');
+  return sha256Hex(material);
 }
 
 export function isWarmCliEnabled(env = process.env) {
