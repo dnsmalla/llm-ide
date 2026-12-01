@@ -155,7 +155,10 @@ const CLONE_MAX = 200;
 
 // NOTE: git says these when a private repo is refused (wrong or missing token). GitHub answers "Repository not found"
 // for a private repo the token cannot see, so it is treated as an access failure too.
-const CLONE_AUTH_FAILURE = /Access denied|Authentication failed|could not read Username|HTTP Basic|(?:error|HTTP|returned error):? 40[13]\b|Repository not found/i;
+// NOTE: an SSH refusal (`Permission denied (publickey)`, `Host key verification failed`) is an auth failure too: a
+// global git rule can send an https clone to SSH, and the app then has no key to offer. The clone keeps https, so the
+// token sentence is the one that helps.
+const CLONE_AUTH_FAILURE = /Access denied|Authentication failed|could not read Username|HTTP Basic|(?:error|HTTP|returned error):? 40[13]\b|Repository not found|Permission denied \(publickey\)|Host key verification failed/i;
 
 // NOTE: the generic sentence is only for an unknown provider; each host names the scope its own tokens need.
 const CLONE_AUTH_TEXT =

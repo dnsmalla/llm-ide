@@ -12,6 +12,7 @@ import { fixedHostFetch } from '../server/fixed-host-fetch.mjs';
 import { sanitizeLine } from '../core/utils.mjs';
 import { scanForSecretsDetailed, scanForSecretsHits } from './github-pr.mjs';
 import { sha256Hex } from '../core/values.mjs';
+import { readOriginPin } from '../core/git-https-pin.mjs';
 
 const RUN_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 // `factory/<run id>` (the Factory) or `loop/<loop slug>` (every other Loop: one branch, one worktree and one draft MR per
@@ -384,10 +385,13 @@ export async function commitAndPush({ worktree, branch, message, author = null, 
   // Remember which diff this commit is, before the push: a rejected push keeps the commit, and its re-ship must
   // recognise the reviewed id instead of refusing it as stale.
   await runGit(worktree, ['config', `factory.patchid-${sha}`, current]);
-  const pushUrls = token ? await runGit(worktree, ['remote', 'get-url', '--push', '--all', 'origin']) : null;
+  // The origin's https pin (see readOriginPin): a repo the user added by path has none, and without it a global SSH
+  // rule would send the push to SSH and drop the token. The token check below reads the same URLs the push uses.
+  const pin = await readOriginPin(worktree, runGit);
+  const pushUrls = token ? await runGit(worktree, ['remote', 'get-url', '--push', '--all', 'origin'], { config: [...SAFE_GIT_CONFIG, ...pin] }) : null;
   const urls = pushUrls && pushUrls.code === 0 ? pushUrls.stdout.split('\n').map((u) => u.trim()).filter(Boolean) : [];
   const auth = tokenPushUrlsOk(urls, provider, repo) && !(await repoOverridesTransport(worktree)) ? pushAuthEnv(provider, token) : {};
-  const pushOpts = { timeoutMs: PUSH_TIMEOUT_MS, config: PUSH_GIT_CONFIG, env: auth };
+  const pushOpts = { timeoutMs: PUSH_TIMEOUT_MS, config: [...PUSH_GIT_CONFIG, ...pin], env: auth };
   let push = await runGit(worktree, ['push', '--no-verify', '-u', 'origin', branch], pushOpts);
   // Every push is fast-forward only, except the first one of a branch restarted after the provider confirmed that its
   // previous MR merged (a squash or rebase merge leaves the old head on the remote, which a fresh branch cannot
@@ -488,7 +492,8 @@ const FETCH_TIMEOUT_MS = 60_000;
  * Throws `{ code: 'fetch_failed' }`.
  */
 export async function fetchBase(worktree, base) {
-  const r = await runGit(worktree, ['fetch', '--no-tags', '--quiet', 'origin', `+refs/heads/${base}:refs/remotes/origin/${base}`], { timeoutMs: FETCH_TIMEOUT_MS });
+  const pin = await readOriginPin(worktree, runGit);
+  const r = await runGit(worktree, ['fetch', '--no-tags', '--quiet', 'origin', `+refs/heads/${base}:refs/remotes/origin/${base}`], { timeoutMs: FETCH_TIMEOUT_MS, config: [...SAFE_GIT_CONFIG, ...pin] });
   if (r.code !== 0) throw shipError('fetch_failed', 'The base branch could not be fetched.');
   const sha = (await runGit(worktree, ['rev-parse', '--verify', `refs/remotes/origin/${base}`])).stdout.trim();
   if (!/^[0-9a-f]{40,64}$/.test(sha)) throw shipError('fetch_failed', 'The base branch could not be read after the fetch.');

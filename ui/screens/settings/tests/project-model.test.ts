@@ -37,6 +37,12 @@ test("clone: a long non-auth text ends at a whole word with an ellipsis", () => 
   assert.equal(cloneError("x".repeat(300)), `${"x".repeat(200)}…`);
 });
 
+test("clone: an SSH key refusal maps to the provider's token sentence, not a raw SSH error", () => {
+  const sshRefused = "git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.";
+  assert.equal(cloneError(sshRefused, "github"), cloneError("fatal: Authentication failed for 'x'", "github"));
+  assert.equal(cloneError({ code: "clone_failed", message: "Host key verification failed.\nfatal: Could not read" }, "gitlab"), cloneError("fatal: Access denied", "gitlab"));
+});
+
 test("clone: other errors are unchanged", () => {
   const exact = `${"a".repeat(198)} b`;
   assert.equal(exact.length, 200);
