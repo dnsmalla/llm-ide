@@ -850,3 +850,27 @@ test('secret file names: real env files and keys are caught, committed env templ
   for (const n of ['.env', '.env.local', '.env.production', 'id_rsa', 'server.key', 'cert.pem']) assert.equal(isSecretFileName(n), true, n);
   for (const n of ['.env.example', '.env.sample', '.env.template', '.env.dist', 'README.md']) assert.equal(isSecretFileName(n), false, n);
 });
+
+test('lint-commit commits the baseline lint fix in a Loop worktree only, and refuses any other message', async () => {
+  const w = leaseWorld('lint-1');
+  fs.writeFileSync(path.join(w.dir, 'upstream.txt'), 'x  \n');
+  const call = async (body, opts) => {
+    const res = makeRes();
+    await handleLoopAgentRoutes(makeReq(body, { url: '/kb/loop/lint-commit', ...opts }), res, { userId: user.id }, STUB_ORIGIN);
+    return { status: res.statusCode, body: JSON.parse(res._body) };
+  };
+  const subject = 'style: auto-fix lint (ruff check)';
+  const ok = await call({ worktree: w.dir, message: subject });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.deepEqual(ok.body, { committed: true, files: 1 });
+  assert.equal(git(['log', '-1', '--format=%s'], w.dir), subject);
+  assert.equal(git(['status', '--porcelain'], w.dir), '', 'the fix is committed, nothing left dirty');
+  const refused = await call({ worktree: w.dir, message: 'feat: anything else' });
+  assert.equal(refused.status, 400);
+  assert.equal(refused.body.error.code, 'VALIDATION_FAILED');
+  const notLoop = await call({ worktree: REPO, message: subject });
+  assert.equal(notLoop.status, 400, 'not a loop worktree');
+  const noProof = await call({ worktree: w.dir, message: subject }, { proof: null });
+  assert.equal(noProof.status, 403);
+  assert.equal(noProof.body.error.code, 'HOST_PROOF_REQUIRED');
+});

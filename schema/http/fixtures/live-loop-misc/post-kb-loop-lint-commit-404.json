@@ -1,0 +1,15 @@
+{
+  "endpoint": "POST /kb/loop/lint-commit",
+  "status": 404,
+  "description": "Answers 404 feature_disabled when the core runs with auto_tasks off.",
+  "request": {
+    "body": {
+      "worktree": "/example/project/system/loop-worktrees/factory-3f9a1c2d",
+      "message": "style: auto-fix lint (ruff check)"
+    }
+  },
+  "response": {
+    "error": "feature_disabled",
+    "feature": "auto_tasks"
+  }
+}

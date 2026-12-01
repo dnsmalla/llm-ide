@@ -544,7 +544,9 @@ const isSelfHealRoute = (url) => { const p = String(url || '').split('?')[0]; re
 //          kind `regression` (key = file name): adopt moves the check into regressions/ (never over one), dismiss deletes it.
 //   v168 — POST /kb/repos/check-token, additive: the answer may carry `kind` (github: classic | fine-grained), `scopes`
 //          (only when the provider states them) and `expiresAt` (ISO or null). Fine-grained GitHub tokens have no scope list.
-const SERVER_API_VERSION = 168;
+//   v169 — POST /kb/loop/lint-commit, additive: commits the Factory baseline's lint auto-fix as its own `style:` commit in the
+//          run's branch (desktop host only, the same worktree proof as sync-base). Nothing is pushed.
+const SERVER_API_VERSION = 169;
 // Every endpoint this server can serve. ENDPOINTS (below) is what /health
 // advertises: this list minus the paths of features LLMIDE_FEATURES disabled.
 const ALL_ENDPOINTS = [
@@ -575,6 +577,7 @@ const ALL_ENDPOINTS = [
   '/kb/loop/ship',
   '/kb/loop/ship-status',
   '/kb/loop/sync-base',
+  '/kb/loop/lint-commit',
   '/kb/loop/improve/signal',
   '/kb/loop/improve/state',
   '/kb/loop/improve/proposals',
@@ -858,6 +861,7 @@ function rateLimitProfile(url, method) {
   if (url.startsWith('/kb/loop/improve/')) return 'kbWrite';   // local SQLite only; signals are small and frequent
   if (url === '/kb/loop/ship-status')    return 'dispatch';   // reads GitHub / GitLab PR or MR status
   if (url === '/kb/loop/sync-base')      return 'dispatch';   // one git fetch of the base branch
+  if (url === '/kb/loop/lint-commit')    return 'dispatch';   // one local git commit of the lint auto-fix, in a Loop worktree
   if (url === '/kb/issues/create' || url === '/kb/issues/comment' || url === '/kb/issues/close' || url === '/kb/issues/update') return 'dispatch';   // one outbound GitHub/GitLab write
   if (url.startsWith('/bus/'))           return 'kbWrite';        // command bus: enqueue, cancel, approve, deny
   if (url === '/host-api/pin')           return 'kbWrite';        // Host API pairing PIN mint

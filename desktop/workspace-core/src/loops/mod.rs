@@ -10,12 +10,14 @@
 //! - `table`: the Loop's short commands (worktree, changes, environment, spec) behind one entry point, with the argument
 //!   objects the UI sends; `commands::run` routes to it.
 //! - `jobs`: the long jobs (stage, fault verify, environment setup), each re-checked against its approved command hash.
+//! - `lint`: the known linters and their auto-fixers (the table shared with the page), used by the Factory baseline.
 
 pub mod changes;
 pub mod env_cache;
 pub mod exec;
 pub mod exec_git;
 pub mod jobs;
+pub mod lint;
 pub mod spec;
 pub mod table;
 pub mod worktree;

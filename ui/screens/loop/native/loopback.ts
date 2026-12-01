@@ -86,7 +86,7 @@ export function findingsText(entries: readonly FindingsEntry[], maxChars = FINDI
  * case, and the root-anchored `system/loop`, `llm-doc/loop/test` and `llm-doc/loop/runs` folders. A project's own
  * `system/` or `llm-doc/loop/refactor/` code is NOT bookkeeping.
  */
-function isBookkeeping(path: string): boolean {
+export function isBookkeeping(path: string): boolean {
   const rel = path.replace(/^\.\//, "");
   if (rel.split("/").some((seg) => seg.toLowerCase() === ".factory")) return true;
   return ["system/loop", "llm-doc/loop/test", "llm-doc/loop/runs"].some((dir) => rel === dir || rel.startsWith(`${dir}/`));

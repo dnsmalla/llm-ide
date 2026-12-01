@@ -128,6 +128,7 @@ fn open_remote() -> Remote {
 
 fn stage_req(run: &str, stage: &str, hash: &str) -> JobReq {
     JobReq {
+        fix: false,
         graph: None,
         kind: JobKind::Stage,
         stage_id: stage.into(),
@@ -256,6 +257,7 @@ fn stopping_the_graph_leaves_the_loop_jobs_alone() {
     let helper = FakeHelper::new(LOOP_PROTOCOL, answers);
     let remote = Arc::new(open_remote());
     let graph_req = JobReq {
+        fix: false,
         kind: JobKind::Graph,
         stage_id: String::new(),
         loop_id: String::new(),
@@ -560,7 +562,7 @@ fn stage_run_refuses_a_hash_the_server_does_not_match() {
     let helper = server_helper(server, true);
     let (remote, store) = (open_remote(), ApprovalStore::new());
     let grant = Grant { store: &store, token: Some("any"), backend: Some(SSH_AA), now: NOW };
-    let err = remote_stage(&remote, &FakeConnector(helper.clone()), &grant, "s1", Some("l1"), None, None, None).unwrap_err();
+    let err = remote_stage(&remote, &FakeConnector(helper.clone()), &grant, "s1", Some("l1"), None, None, false, None).unwrap_err();
     assert_eq!(err.code, "loop_failed");
     assert!(err.message.contains("does not match"));
     assert!(helper.sent("loop_job_start").is_empty(), "nothing was sent");
@@ -575,7 +577,7 @@ fn stage_run_sends_the_hash_of_the_text_the_host_approved() {
     let out = remote_approve_loop(&remote, &conn, "l1", Some(SSH_AA), &store, NOW, |_, _| true).unwrap().expect("accepted");
     let grant = Grant { store: &store, token: Some(&out.token), backend: Some(SSH_AA), now: NOW + 1 };
     let emitter = finish_job_later(helper.clone(), 1, ":s1", stage_run_json());
-    let run = remote_stage(&remote, &conn, &grant, "s1", Some("l1"), None, None, None).unwrap();
+    let run = remote_stage(&remote, &conn, &grant, "s1", Some("l1"), None, None, false, None).unwrap();
     emitter.join().unwrap();
     assert_eq!(run.exit_code, Some(0));
     let sent = helper.sent("loop_job_start");
@@ -590,13 +592,13 @@ fn regression_stage_runs_without_approval_and_not_in_a_worktree() {
     let (remote, store) = (open_remote(), ApprovalStore::new());
     let grant = Grant { store: &store, token: None, backend: None, now: NOW };
     let emitter = finish_job_later(helper.clone(), 1, ":r1", stage_run_json());
-    remote_stage(&remote, &FakeConnector(helper.clone()), &grant, "r1", Some("l1"), None, None, None).expect("the sweep runs");
+    remote_stage(&remote, &FakeConnector(helper.clone()), &grant, "r1", Some("l1"), None, None, false, None).expect("the sweep runs");
     emitter.join().unwrap();
     let sent = helper.sent("loop_job_start");
     assert_eq!(sent[0]["req"]["stageId"], json!("r1"));
     assert!(sent[0]["req"]["expectedHash"].is_null(), "the sweep needs no hash");
 
-    let refused = remote_stage(&remote, &FakeConnector(helper.clone()), &grant, "r1", Some("l1"), Some("w1"), None, None).unwrap_err();
+    let refused = remote_stage(&remote, &FakeConnector(helper.clone()), &grant, "r1", Some("l1"), Some("w1"), None, false, None).unwrap_err();
     assert_eq!(refused.message, "Regression stages cannot run in a factory worktree");
     assert_eq!(helper.sent("loop_job_start").len(), 1, "the refused run sent nothing");
 }

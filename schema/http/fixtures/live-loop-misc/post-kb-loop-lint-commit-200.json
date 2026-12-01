@@ -1,0 +1,15 @@
+{
+  "endpoint": "POST /kb/loop/lint-commit",
+  "status": 200,
+  "description": "The lint fix was committed as its own commit. Recorded in-process by tests/factory-ship.test.mjs (temp repo, worktree). Not replayed live: the replay server has no host approval key, so it answers 403.",
+  "request": {
+    "body": {
+      "worktree": "/example/project/system/loop-worktrees/factory-3f9a1c2d",
+      "message": "style: auto-fix lint (ruff check)"
+    }
+  },
+  "response": {
+    "committed": true,
+    "files": 1
+  }
+}

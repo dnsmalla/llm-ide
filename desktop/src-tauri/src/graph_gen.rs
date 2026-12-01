@@ -126,6 +126,7 @@ pub(crate) fn generate_remote(remote: &Remote, connector: &dyn Connector, spec: 
 pub(crate) fn generate_remote_for_run(remote: &Remote, connector: &dyn Connector, spec: GraphSpec, run_id: Option<&str>) -> R<GraphGenerated> {
     let _slot = claim_slot().map_err(|message| herr("graph_failed", message))?;
     let req = JobReq {
+        fix: false,
         kind: JobKind::Graph,
         stage_id: String::new(),
         loop_id: String::new(),

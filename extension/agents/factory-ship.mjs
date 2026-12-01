@@ -563,3 +563,45 @@ export async function createDraftMr({ glProject, glToken, title, source, target,
   });
   return { url: data?.web_url, iid: data?.iid };
 }
+
+/** The branch a worktree is on, or '' when git cannot say. */
+export async function currentBranch(worktree) {
+  const r = await runGit(worktree, ['symbolic-ref', '--quiet', '--short', 'HEAD']);
+  return r.code === 0 ? r.stdout.trim() : '';
+}
+
+/** The MR body line for a baseline lint auto-fix commit in the run's branch, or '' when the branch has none. */
+export async function lintStyleNote(worktree, branch) {
+  const log = await runGit(worktree, ['log', '--format=%s', `${await baseCommitOf(worktree, branch)}..HEAD`]);
+  const subject = log.code === 0 ? log.stdout.split('\n').find((s) => LINT_COMMIT_SUBJECT_RE.test(s)) : undefined;
+  return subject ? `Lint: the Factory auto-fixed lint before its first change, in the separate commit \`${subject}\`.` : '';
+}
+
+/** The only subject a lint-fix commit may carry (the baseline writes `style: auto-fix lint (<tool>)`). */
+export const LINT_COMMIT_SUBJECT_RE = /^style: auto-fix lint \([A-Za-z0-9 _./+-]{1,40}\)$/;
+
+/** The checked lint-commit body, or `{ error }`. Pure: the route can make only that one kind of commit. */
+export function parseLintCommitBody(raw) {
+  const b = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  if (typeof b.worktree !== 'string' || !b.worktree) return { error: 'worktree is required' };
+  if (typeof b.message !== 'string' || !LINT_COMMIT_SUBJECT_RE.test(b.message)) return { error: 'message must be a "style: auto-fix lint (<tool>)" subject' };
+  return { worktree: b.worktree, message: b.message };
+}
+
+/**
+ * Commits what the Factory's lint auto-fix changed, as its own commit in the run's branch. It stages like Ship (the same
+ * excludes, so `.factory/` and the Loop's records never enter the commit) and commits only the staged paths. Nothing
+ * staged means no commit. It never pushes: Ship pushes the branch later as usual.
+ */
+export async function commitLintFix(worktree, subject) {
+  const staged = await stageWorktree(worktree);
+  if (staged.code !== 0) { await runGit(worktree, ['reset', '-q']); throw shipError('commit_failed', 'The lint fix could not be staged.'); }
+  const listed = await runGit(worktree, ['diff', '--cached', '--name-only']);
+  const paths = listed.stdout.split('\n').filter((p) => p !== '');
+  if (listed.code !== 0 || paths.length === 0) { await runGit(worktree, ['reset', '-q']); return { committed: false, files: 0 }; }
+  const signing = await runGit(worktree, ['config', '--bool', '--get', 'commit.gpgsign']);
+  const signArgs = signing.stdout.trim() === 'true' ? [] : ['-c', 'commit.gpgsign=false'];
+  const commit = await runGit(worktree, [...signArgs, '--literal-pathspecs', 'commit', '-q', '--no-verify', '-m', subject, '--', ...paths]);
+  if (commit.code !== 0) { await runGit(worktree, ['reset', '-q']); throw shipError('commit_failed', 'git commit failed.'); }
+  return { committed: true, files: paths.length };
+}

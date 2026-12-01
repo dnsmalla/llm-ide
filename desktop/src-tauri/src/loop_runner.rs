@@ -180,13 +180,15 @@ pub(crate) fn run_fault_verify_gated(root: &Path, rel: &str, timeout_secs: Optio
 /// Runs one already-saved stage. A shell stage requires a native host approval pinned to its exact command; a
 /// Regression stage runs its deterministic slice without shell. Nothing is spawned until the approval checks pass.
 pub(crate) fn run_stage_gated(root: &Path, stage_id: &str, loop_id: Option<&str>, timeout_secs: Option<u64>, store: &ApprovalStore, token: Option<&str>) -> Result<StageRun, String> {
-    run_stage_gated_at(root, None, stage_id, loop_id, timeout_secs, store, token)
+    run_stage_gated_at(root, None, stage_id, loop_id, timeout_secs, store, token, false)
 }
 
 /// `run_stage_gated` for a factory run. `run` is `Some((worktree, run_id))`: the approval is still checked against
 /// the PROJECT's canonical roots (the hash-pinned grant the Loop page minted for `root`), then the approved command
 /// starts in the run's worktree and stops only on that run's cancel. `None` is the legacy path, unchanged.
-pub(crate) fn run_stage_gated_at(root: &Path, run: Option<(&Path, &str)>, stage_id: &str, loop_id: Option<&str>, timeout_secs: Option<u64>, store: &ApprovalStore, token: Option<&str>) -> Result<StageRun, String> {
+/// `fix` runs the linter's auto-fixer instead of the stage's own command (`lint::fix_command`). The approval is still
+/// checked against the ORIGINAL command, so a fix never runs under an approval for a different command.
+pub(crate) fn run_stage_gated_at(root: &Path, run: Option<(&Path, &str)>, stage_id: &str, loop_id: Option<&str>, timeout_secs: Option<u64>, store: &ApprovalStore, token: Option<&str>, fix: bool) -> Result<StageRun, String> {
     let spec = resolve_stage(root, stage_id, loop_id)?;
     match spec.kind.as_str() {
         // NOTE: run_regression reads the MAIN project's system/faults, which a factory worktree run must never inspect.
@@ -197,9 +199,10 @@ pub(crate) fn run_stage_gated_at(root: &Path, run: Option<(&Path, &str)>, stage_
             let (project, work) = canonical_roots(root)?;
             let token = token.ok_or_else(|| "this shell stage needs a native host approval before it can run".to_string())?;
             store.authorize_stage_at(token, &project, &work, &spec.loop_id, &spec.stage_id, &spec.command, None, crate::confirm::now_ms())?;
+            let command = if fix { llmide_workspace_core::loops::lint::fix_command(&spec.command).ok_or("this stage has no auto-fixer")? } else { spec.command.clone() };
             match run {
-                Some((worktree, run_id)) => run_command_keyed(worktree, &spec.command, timeout_secs, run_id),
-                None => run_command_at(&work, &spec.command, timeout_secs),
+                Some((worktree, run_id)) => run_command_keyed(worktree, &command, timeout_secs, run_id),
+                None => run_command_at(&work, &command, timeout_secs),
             }
         }
         _ => Err("only shellCommand and regressionSweep stages can run in this slice".into()),
@@ -291,21 +294,22 @@ fn stage_env() -> ShellEnv {
 /// stage must carry the host-minted approval token for its exact command. In SSH mode the stage runs on the server
 /// helper after the same approval check (`remote_run_stage`).
 #[tauri::command]
-pub async fn loop_run_stage(app: tauri::AppHandle, stage_id: String, loop_id: Option<String>, approval_token: Option<String>, timeout_secs: Option<u64>, run_id: Option<String>) -> Result<StageRun, LoopError> {
+pub async fn loop_run_stage(app: tauri::AppHandle, stage_id: String, loop_id: Option<String>, approval_token: Option<String>, timeout_secs: Option<u64>, run_id: Option<String>, fix: Option<bool>) -> Result<StageRun, LoopError> {
     clear_cancel(run_id.as_deref().unwrap_or(""));
+    let fix = fix.unwrap_or(false);
     let remote_app = app.clone();
     let (remote_stage, remote_loop, remote_token, remote_run) = (stage_id.clone(), loop_id.clone(), approval_token.clone(), run_id.clone());
     loop_backend::switch(
-        move || run_stage_local(app, stage_id, loop_id, approval_token, timeout_secs, run_id),
+        move || run_stage_local(app, stage_id, loop_id, approval_token, timeout_secs, run_id, fix),
         move |remote, connector| {
-            remote_run_stage(remote, connector, &remote_app, &remote_stage, remote_loop.as_deref(), remote_token.as_deref(), remote_run.as_deref(), timeout_secs)
+            remote_run_stage(remote, connector, &remote_app, &remote_stage, remote_loop.as_deref(), remote_token.as_deref(), remote_run.as_deref(), timeout_secs, fix)
         },
     )
     .await
 }
 
 /// A stage on this computer, with its output sent to the screen as it arrives.
-fn run_stage_local(app: tauri::AppHandle, stage_id: String, loop_id: Option<String>, approval_token: Option<String>, timeout_secs: Option<u64>, run_id: Option<String>) -> Result<StageRun, String> {
+fn run_stage_local(app: tauri::AppHandle, stage_id: String, loop_id: Option<String>, approval_token: Option<String>, timeout_secs: Option<u64>, run_id: Option<String>, fix: bool) -> Result<StageRun, String> {
     // Live output for the screen ("loop-stage-output"), tagged with the run so two runs never mix their logs.
     let (stage, run) = (stage_id.clone(), run_id.clone());
     let _live = watch_output(run_id.as_deref().unwrap_or(""), capped_sink(move |text, stdout| {
@@ -315,17 +319,17 @@ fn run_stage_local(app: tauri::AppHandle, stage_id: String, loop_id: Option<Stri
     let Some(id) = run_id.as_deref() else {
         let root = crate::project::active_root().ok_or_else(|| "open a project before running a Loop stage".to_string())?;
         crate::fs_ops::checked_root(&root).map_err(|e| e.message)?;
-        return run_stage_gated(&root, &stage_id, loop_id.as_deref(), timeout_secs, crate::loop_approval::store(), approval_token.as_deref());
+        return run_stage_gated_at(&root, None, &stage_id, loop_id.as_deref(), timeout_secs, crate::loop_approval::store(), approval_token.as_deref(), fix);
     };
     let (project, work) = root_for(Some(id))?;
-    run_stage_gated_at(&project, Some((work.as_path(), id)), &stage_id, loop_id.as_deref(), timeout_secs, crate::loop_approval::store(), approval_token.as_deref())
+    run_stage_gated_at(&project, Some((work.as_path(), id)), &stage_id, loop_id.as_deref(), timeout_secs, crate::loop_approval::store(), approval_token.as_deref(), fix)
 }
 
 /// A stage on the server helper. Its output reaches the same `loop-stage-output` event as a local run's.
 /// NOTE: the run is resolved by the helper against the open server folder, so this branch never touches the host's run
 /// index or registry (those stay local-only, Ruling 22).
 #[allow(clippy::too_many_arguments)]
-fn remote_run_stage(remote: &crate::workspace_backend::Remote, connector: &dyn crate::workspace_backend::Connector, app: &tauri::AppHandle, stage_id: &str, loop_id: Option<&str>, token: Option<&str>, run_id: Option<&str>, timeout_secs: Option<u64>) -> Result<StageRun, llmide_workspace_core::FsError> {
+fn remote_run_stage(remote: &crate::workspace_backend::Remote, connector: &dyn crate::workspace_backend::Connector, app: &tauri::AppHandle, stage_id: &str, loop_id: Option<&str>, token: Option<&str>, run_id: Option<&str>, timeout_secs: Option<u64>, fix: bool) -> Result<StageRun, llmide_workspace_core::FsError> {
     let backend = loop_backend::backend_identity().map_err(loop_backend::approval_error)?;
     let grant = loop_backend::Grant { store: crate::loop_approval::store(), token, backend: backend.as_deref(), now: crate::confirm::now_ms() };
     let sink = {
@@ -335,7 +339,7 @@ fn remote_run_stage(remote: &crate::workspace_backend::Remote, connector: &dyn c
             let _ = app.emit("loop-stage-output", loop_backend::output_payload(&stage, run.as_deref(), stdout, text));
         })
     };
-    loop_backend::remote_stage(remote, connector, &grant, stage_id, loop_id, run_id, timeout_secs, Some(sink))
+    loop_backend::remote_stage(remote, connector, &grant, stage_id, loop_id, run_id, timeout_secs, fix, Some(sink))
 }
 
 /// Stops one run: `None` is the legacy run (key ""), `Some(run_id)` only that run. A malformed id is ignored.
@@ -871,12 +875,12 @@ mod tests {
         assert_eq!(run_changes_for(Some("t5-root"), None, false).unwrap(), vec![".factory/TASK.md".to_string()]);
         let store = ApprovalStore::new();
         let token = approve_stage(&store, &root, "s1"); // minted for the project, as the Loop page does today
-        let r = run_stage_gated_at(&project, Some((work.as_path(), "t5-root")), "s1", Some("l1"), Some(10), &store, Some(&token)).unwrap();
+        let r = run_stage_gated_at(&project, Some((work.as_path(), "t5-root")), "s1", Some("l1"), Some(10), &store, Some(&token), false).unwrap();
         assert_eq!(r.stdout.trim_end(), "committed", "the approved command ran in the worktree");
         let legacy = run_stage_gated(&root, "s1", Some("l1"), Some(10), &store, Some(&token)).unwrap();
         assert_eq!(legacy.stdout.trim_end(), "main edit", "no run id: the main work root, unchanged");
         // A run still needs the approval: no token, nothing runs.
-        assert!(run_stage_gated_at(&project, Some((work.as_path(), "t5-root")), "s1", Some("l1"), Some(10), &store, None).unwrap_err().contains("native host approval"));
+        assert!(run_stage_gated_at(&project, Some((work.as_path(), "t5-root")), "s1", Some("l1"), Some(10), &store, None, false).unwrap_err().contains("native host approval"));
         assert!(root_for(Some("../x")).is_err());
         crate::loop_worktree::remove_in(&info).unwrap();
         let _ = std::fs::remove_dir_all(&root);
@@ -944,7 +948,7 @@ mod tests {
         let info = crate::loop_worktree::prepare_in(&root, &root, "t5-reg", None, "task").unwrap();
         let work = PathBuf::from(&info.worktree);
         let store = ApprovalStore::new();
-        let err = run_stage_gated_at(&root, Some((work.as_path(), "t5-reg")), "r1", Some("l1"), Some(10), &store, None).unwrap_err();
+        let err = run_stage_gated_at(&root, Some((work.as_path(), "t5-reg")), "r1", Some("l1"), Some(10), &store, None, false).unwrap_err();
         assert!(err.contains("cannot run in a factory worktree"), "{err}");
         crate::loop_worktree::remove_in(&info).unwrap();
         let _ = std::fs::remove_dir_all(&root);

@@ -26,6 +26,7 @@ use crate::graph_gen::{GraphSpec, JOB_TIMEOUT_SECS};
 use crate::graph_gen::GraphTools;
 use crate::loops::env_cache::{apply_env, prepare_with, EnvCacheSpec, SetupHooks, DEFAULT_SETUP_TIMEOUT_SECS};
 use crate::loops::exec::{run_stage_with, OutputSink, ShellEnv, StageHooks, StageRun, DEFAULT_TIMEOUT_SECS};
+use crate::loops::lint;
 use crate::loops::spec::{command_hash, fault_verify_command_in, has_fixed_faults, resolve_stage, walk_faults, work_root, REGRESSIONS_DIR};
 use crate::loops::worktree::{resolve_in, RunInfo};
 use crate::paths::checked_root;
@@ -67,6 +68,10 @@ pub struct JobReq {
     /// runs; a miss without the hash is refused with `approval_stale`.
     #[serde(default)]
     pub expected_hash: Option<String>,
+    /// `Stage` only: run the linter's auto-fixer (`lint::fix_command`) instead of the command. The hash above still pins
+    /// the ORIGINAL command, which is what the caller was approved for.
+    #[serde(default)]
+    pub fix: bool,
     #[serde(default)]
     pub timeout_secs: Option<u64>,
     /// `Graph` only: what to generate. Absent for the other kinds, so an older caller's request decodes unchanged.
@@ -188,8 +193,11 @@ fn run_stage_job(root: &Path, req: &JobReq, env: &ShellEnv, sink: Option<OutputS
         return fail("this stage has no command");
     }
     check_hash(&spec.command, req.expected_hash.as_deref())?;
+    let Some(command) = (if req.fix { lint::fix_command(&spec.command) } else { Some(spec.command.clone()) }) else {
+        return fail("this stage has no auto-fixer");
+    };
     let work = job_work(root, req.run_id.as_deref())?;
-    let run = run_shell(&work, &spec.command, env, Some(job_timeout_secs(req.kind, req.timeout_secs)), sink, cancel).map_err(loop_failed)?;
+    let run = run_shell(&work, &command, env, Some(job_timeout_secs(req.kind, req.timeout_secs)), sink, cancel).map_err(loop_failed)?;
     to_value(&run)
 }
 

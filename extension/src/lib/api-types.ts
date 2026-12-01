@@ -6731,6 +6731,32 @@ export type PostKbLoopSyncBaseResponse404 = FeatureDisabled;
 
 export type PostKbLoopSyncBaseResponse502 = CommonError;
 
+/** Request parts for `POST /kb/loop/lint-commit` (schema/http/live-loop-misc.schema.json). */
+export type PostKbLoopLintCommitRequest = {
+  body: {
+    /** Absolute path of the Factory run's worktree, <project>/system/loop-worktrees/<run>; its branch must be factory/<run id> or loop/<slug> */
+    worktree: string;
+    /** Must be the lint-fix subject `style: auto-fix lint (<tool>)`; any other message is refused, so the route can make only that commit */
+    message: string;
+  };
+};
+
+/** The lint fix was committed as its own commit in the run's branch (nothing is pushed). Recorded in-process by tests/factory-ship.test.mjs (temp repo, worktree). */
+export type PostKbLoopLintCommitResponse200 = {
+  /** False when nothing was staged, so no commit was made */
+  committed: boolean;
+  /** Number of files the commit holds (0 when not committed) */
+  files: number;
+};
+
+export type PostKbLoopLintCommitResponse400 = CommonError;
+
+export type PostKbLoopLintCommitResponse403 = CommonError;
+
+export type PostKbLoopLintCommitResponse404 = FeatureDisabled;
+
+export type PostKbLoopLintCommitResponse502 = CommonError;
+
 /** Request parts for `GET /kb/issue-schedule` (schema/http/live-loop-misc.schema.json). */
 export type GetKbIssueScheduleRequest = {
   query: {
@@ -10826,6 +10852,16 @@ export interface ApiEndpoints {
       403: PostKbLoopSyncBaseResponse403;
       404: PostKbLoopSyncBaseResponse404;
       502: PostKbLoopSyncBaseResponse502;
+    };
+  };
+  "POST /kb/loop/lint-commit": {
+    request: PostKbLoopLintCommitRequest;
+    responses: {
+      200: PostKbLoopLintCommitResponse200;
+      400: PostKbLoopLintCommitResponse400;
+      403: PostKbLoopLintCommitResponse403;
+      404: PostKbLoopLintCommitResponse404;
+      502: PostKbLoopLintCommitResponse502;
     };
   };
   "GET /kb/issue-schedule": {
