@@ -599,6 +599,16 @@ export const LINT_PROTECTED_GLOBS = Object.freeze([
   '**/.factory/**',
 ]);
 
+/**
+ * The test-file families among the protected globs (TEST_NAME_GLOBS and TEST_FILE_GLOBS in protected.ts). The lint
+ * FIXER may write these in its style commit (see lintFixerBlocked); the AI agent may not. Pinned by the parity test.
+ */
+export const LINT_TEST_GLOBS = Object.freeze([
+  '**/Tests/**', '**/tests/**', '**/test/**', '**/__tests__/**',
+  '**/*Tests.swift', '**/*Test.swift', '**/*.test.mjs', '**/*.test.ts', '**/*.test.js', '**/*.test.tsx',
+  '**/*_test.go', '**/test_*.py', '**/*_test.py', '**/*.spec.ts', '**/*.spec.js',
+]);
+
 /** A glob as a regular expression, with the same `*`, `**` and `?` meaning as protected.ts (`globRe`). */
 function lintGlobRe(glob) {
   let out = '';
@@ -613,9 +623,23 @@ function lintGlobRe(glob) {
   return new RegExp(`^${out}$`);
 }
 
-/** True when a repository path is protected for a lint fix (case-insensitive, like the page's guard). */
+const lintMatches = (globs, path) => globs.some((glob) => lintGlobRe(glob).test(path) || lintGlobRe(glob.toLowerCase()).test(path.toLowerCase()));
+
+/** True when a repository path is protected at all (case-insensitive, like the page's guard). */
 export function isLintProtectedPath(path) {
-  return LINT_PROTECTED_GLOBS.some((glob) => lintGlobRe(glob).test(path) || lintGlobRe(glob.toLowerCase()).test(path.toLowerCase()));
+  return lintMatches(LINT_PROTECTED_GLOBS, path);
+}
+
+/**
+ * True when a lint fix may NOT write `path`. A protected test file is allowed (the owner's decision, mirrored from
+ * isLintFixerTestFile in protected.ts): a fixed formatter cannot weaken a test's assertions the way an agent could, and
+ * the change is its own commit. Everything else protected (build and test config, CI and hooks, Loop records, .factory)
+ * is blocked, so the fixer's commit can never carry it.
+ */
+export function lintFixerBlocked(path) {
+  const nonTest = LINT_PROTECTED_GLOBS.filter((glob) => !LINT_TEST_GLOBS.includes(glob));
+  if (!isLintProtectedPath(path)) return false;
+  return !(lintMatches(LINT_TEST_GLOBS, path) && !lintMatches(nonTest, path));
 }
 
 /** A repository-relative path the lint fix may name: no absolute path, no `..`, no NUL, a sane length. */
@@ -630,7 +654,7 @@ export function parseLintCommitBody(raw) {
   if (typeof b.worktree !== 'string' || !b.worktree) return { error: 'worktree is required' };
   if (typeof b.message !== 'string' || !LINT_COMMIT_SUBJECT_RE.test(b.message)) return { error: 'message must be a "style: auto-fix lint (<tool>)" subject' };
   if (!Array.isArray(b.paths) || b.paths.length > 500 || !b.paths.every(safeRelPath)) return { error: 'paths must be the repository-relative files the fix changed' };
-  if (b.paths.some(isLintProtectedPath)) return { error: 'a protected path cannot be part of a lint fix' };
+  if (b.paths.some(lintFixerBlocked)) return { error: 'a protected path cannot be part of a lint fix' };
   return { worktree: b.worktree, message: b.message, paths: [...new Set(b.paths)] };
 }
 
@@ -641,7 +665,7 @@ export function parseLintCommitBody(raw) {
  */
 export async function commitLintFix(worktree, subject, paths) {
   const names = [...new Set(paths)];
-  if (names.some((p) => !safeRelPath(p) || isLintProtectedPath(p))) throw shipError('protected_path', 'A protected path cannot be part of a lint fix.');
+  if (names.some((p) => !safeRelPath(p) || lintFixerBlocked(p))) throw shipError('protected_path', 'A protected path cannot be part of a lint fix.');
   if (names.length === 0) return { committed: false, files: 0 };
   const added = await runGit(worktree, ['--literal-pathspecs', 'add', '-A', '--', ...names], { config: PATCH_SAFE_GIT_CONFIG });
   if (added.code !== 0) { await runGit(worktree, ['reset', '-q', '--', ...names]); throw shipError('commit_failed', 'The lint fix could not be staged.'); }

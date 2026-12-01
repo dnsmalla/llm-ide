@@ -525,7 +525,8 @@ fn approval_text(req: &ApprovalRequest) -> Result<String, String> {
             body.push_str(&format!("{}. {}:\n{}\n\n", i + 1, display_text(&s.name, 80), display_command(&s.command)));
         }
         // A linter's auto-fixer may run in a Factory run to correct its findings (the fix is committed separately).
-        if req.stages.iter().any(|s| llmide_workspace_core::loops::lint::lint_tool(&s.command).is_some()) {
+        // Only a linter WITH an auto-fixer: a lint that cannot be fixed (flake8, pylint) has no fixer to mention.
+        if req.stages.iter().any(|s| matches!(llmide_workspace_core::loops::lint::lint_tool(&s.command), Some((_, true)))) {
             body.push_str("A lint command's auto-fixer may also run in a Factory run to correct lint findings in that run's own worktree; the fix is committed separately.\n\n");
         }
     }
@@ -918,6 +919,10 @@ mod tests {
         let mut plain = stage_request(None);
         plain.stages[0].command = "pytest -q".into();
         assert!(!approval_text(&plain).unwrap().contains("auto-fixer"));
+        // flake8 is a linter with no fixer: nothing for the dialog to mention.
+        let mut no_fix = stage_request(None);
+        no_fix.stages[0].command = "flake8 .".into();
+        assert!(!approval_text(&no_fix).unwrap().contains("auto-fixer"), "flake8 has no fixer");
     }
 
     /// A fault-only approval on a server names the server too, since it has no folder line to name it on.

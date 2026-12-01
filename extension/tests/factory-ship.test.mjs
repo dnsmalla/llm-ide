@@ -868,8 +868,8 @@ test('lint-commit commits the named lint-fix files in a Loop worktree only, and 
   const refused = await call({ worktree: w.dir, message: 'feat: anything else', paths: ['upstream.txt'] });
   assert.equal(refused.status, 400);
   assert.equal(refused.body.error.code, 'VALIDATION_FAILED');
-  const protectedPath = await call({ worktree: w.dir, message: subject, paths: ['tests/test_app.py'] });
-  assert.equal(protectedPath.status, 400, 'a protected path is refused');
+  const protectedPath = await call({ worktree: w.dir, message: subject, paths: ['.github/workflows/ci.yml'] });
+  assert.equal(protectedPath.status, 400, 'a CI path is refused');
   const notLoop = await call({ worktree: REPO, message: subject, paths: ['a.txt'] });
   assert.equal(notLoop.status, 400, 'not a loop worktree');
   const noProof = await call({ worktree: w.dir, message: subject, paths: ['upstream.txt'] }, { proof: null });

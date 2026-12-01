@@ -6,7 +6,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
 import { execFileSync } from 'node:child_process';
-import { commitLintFix, isLintProtectedPath, lintStyleNote, parseLintCommitBody, LINT_PROTECTED_GLOBS } from '../agents/factory-ship.mjs';
+import { commitLintFix, isLintProtectedPath, lintFixerBlocked, lintStyleNote, parseLintCommitBody, LINT_PROTECTED_GLOBS, LINT_TEST_GLOBS } from '../agents/factory-ship.mjs';
 import { featureDisabledFor } from '../routes/feature-routes.mjs';
 
 const IDENTITY = { GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 'test@example.com', GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 'test@example.com' };
@@ -36,14 +36,20 @@ test('parseLintCommitBody accepts only a lint-fix subject and named, unprotected
   assert.ok(parseLintCommitBody({ worktree: '/w', message: SUBJECT }).error, 'paths are required');
   assert.ok(parseLintCommitBody({ worktree: '/w', message: SUBJECT, paths: ['../escape.py'] }).error, 'no parent segment');
   assert.ok(parseLintCommitBody({ worktree: '/w', message: SUBJECT, paths: ['/etc/passwd'] }).error, 'no absolute path');
-  assert.ok(parseLintCommitBody({ worktree: '/w', message: SUBJECT, paths: ['tests/test_app.py'] }).error, 'a protected path is refused');
+  assert.ok(parseLintCommitBody({ worktree: '/w', message: SUBJECT, paths: ['.github/workflows/ci.yml'] }).error, 'a CI path is refused');
+  assert.deepEqual(parseLintCommitBody({ worktree: '/w', message: SUBJECT, paths: ['tests/test_app.py'] }).paths, ['tests/test_app.py'], 'a test file is allowed');
   assert.ok(parseLintCommitBody(null).error);
 });
 
-test('the server refuses protected paths whatever the caller sends (same globs as the page)', () => {
-  for (const p of ['tests/test_app.py', 'src/app.test.mjs', 'pytest.ini', 'pkg/pytest.ini', 'Makefile', 'package.json', '.github/workflows/ci.yml', '.githooks/pre-commit', 'system/loop.json', 'system/loop/x.json', 'system/faults/a.json', '.factory/REVIEW.md']) {
-    assert.equal(isLintProtectedPath(p), true, p);
+test('the server refuses non-test protected paths whatever the caller sends; a test file is the fixer\'s to write', () => {
+  for (const p of ['pytest.ini', 'pkg/pytest.ini', 'Makefile', 'package.json', 'pyproject.toml', '.github/workflows/ci.yml', '.githooks/pre-commit', 'system/loop.json', 'system/loop/x.json', 'system/faults/a.json', '.factory/REVIEW.md']) {
+    assert.equal(lintFixerBlocked(p), true, p);
   }
+  for (const p of ['tests/test_app.py', 'src/app.test.mjs', 'pkg/test_util.py', 'lib/parser_test.go', 'src/app.spec.ts']) {
+    assert.equal(isLintProtectedPath(p), true, `${p} is still a protected file`);
+    assert.equal(lintFixerBlocked(p), false, `${p} is a test the fixer may write`);
+  }
+  assert.equal(lintFixerBlocked('src/app.py'), false);
   for (const p of ['src/app.py', 'lib/util.py', 'docs/readme.md']) assert.equal(isLintProtectedPath(p), false, p);
 });
 
@@ -58,6 +64,9 @@ test('the core and the page protect the same globs (protected.ts DEFAULT_PROTECT
   const core = new Set(LINT_PROTECTED_GLOBS);
   const missing = [...page].filter((g) => !core.has(g));
   assert.deepEqual(missing, [], 'every page glob is also a core glob');
+  // The test-file families are the same set on both sides: the fixer's allowance cannot drift between them.
+  const pageTests = new Set([...block('TEST_NAME_GLOBS'), ...block('TEST_FILE_GLOBS')]);
+  assert.deepEqual([...LINT_TEST_GLOBS].sort(), [...pageTests].sort(), 'the test-file families match protected.ts');
 });
 
 test('commitLintFix commits only the named files, never the Loop bookkeeping or an unnamed dirty file', async () => {
@@ -81,12 +90,16 @@ test('commitLintFix names files with spaces and newlines exactly (NUL-separated)
   assert.equal(git(dir, ['show', '--name-only', '--format=', 'HEAD']), odd);
 });
 
-test('commitLintFix refuses a protected path even when called directly', async () => {
+test('commitLintFix commits a test file the fixer wrote, but refuses a CI path even when called directly', async () => {
   const dir = makeRepo();
   fs.mkdirSync(path.join(dir, 'tests'));
   fs.writeFileSync(path.join(dir, 'tests', 'test_app.py'), 'assert True\n');
-  await assert.rejects(commitLintFix(dir, SUBJECT, ['tests/test_app.py']), (e) => e.code === 'protected_path');
-  assert.equal(git(dir, ['rev-list', '--count', 'HEAD']), '1', 'no commit was made');
+  assert.deepEqual(await commitLintFix(dir, SUBJECT, ['tests/test_app.py']), { committed: true, files: 1 });
+  assert.equal(git(dir, ['show', '--name-only', '--format=', 'HEAD']), 'tests/test_app.py');
+  fs.mkdirSync(path.join(dir, '.github', 'workflows'), { recursive: true });
+  fs.writeFileSync(path.join(dir, '.github', 'workflows', 'ci.yml'), 'on: push\n');
+  await assert.rejects(commitLintFix(dir, SUBJECT, ['.github/workflows/ci.yml']), (e) => e.code === 'protected_path');
+  assert.equal(git(dir, ['rev-list', '--count', 'HEAD']), '2', 'the CI file was never committed');
 });
 
 test('commitLintFix makes no commit when nothing changed', async () => {

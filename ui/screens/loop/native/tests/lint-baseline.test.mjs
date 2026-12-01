@@ -163,17 +163,17 @@ test("a cancelled run starts no fixer", async () => {
 });
 
 for (const policy of ["off", "warn", "revert"]) {
-  test(`a fixer's protected write is reverted and the run stopped under protectedPathPolicy=${policy}`, async () => {
-    const run = fakeRun({ fixTouches: ["src/app.py", "tests/test_app.py"] });
+  test(`a fixer's protected build-config write is reverted and the run stopped under protectedPathPolicy=${policy}`, async () => {
+    const run = fakeRun({ fixTouches: ["src/app.py", "pyproject.toml"] });
     const halt = { reason: null, isError: false };
     const r = await runBaselineCheck(run.ctx, { ...loop, config: { ...loop.config, protectedPathPolicy: policy } }, halt, [lintStage]);
     assert.equal(r.ok, false, "the run stops");
     assert.equal(r.reason, "protected");
-    assert.equal(r.summary, "the lint fixer touched a protected file (tests/test_app.py); the run stopped");
+    assert.equal(r.summary, "the lint fixer touched a protected file (pyproject.toml); the run stopped");
     const revert = run.hostCalls.find((c) => c.command === "loop_revert_paths");
-    assert.deepEqual(revert.args.paths, ["tests/test_app.py"], "the protected file is reverted even when the policy would not");
-    assert.deepEqual(revert.args.created, ["tests/test_app.py"], "the fixer's own new file is removed by the revert");
-    assert.equal(run.repo.dirty.has("tests/test_app.py"), false);
+    assert.deepEqual(revert.args.paths, ["pyproject.toml"], "the protected file is reverted even when the policy would not");
+    assert.deepEqual(revert.args.created, ["pyproject.toml"], "the fixer's own new file is removed by the revert");
+    assert.equal(run.repo.dirty.has("pyproject.toml"), false);
     assert.equal(run.coreCalls.length, 0, "nothing is committed when a protected file was touched");
   });
 }
@@ -250,7 +250,7 @@ test("the card headline for a protected lint fix is not the failed-Verify wordin
 });
 
 test("a protected file the revert cannot undo stops the run (it is never left behind)", async () => {
-  const run = fakeRun({ fixTouches: ["tests/test_app.py"], revertThrows: true });
+  const run = fakeRun({ fixTouches: ["pyproject.toml"], revertThrows: true });
   const halt = { reason: null, isError: false };
   const r = await runBaselineCheck(run.ctx, loop, halt, [lintStage]);
   assert.equal(r.ok, false, "the run stops, not carries on with the file in place");
@@ -266,5 +266,36 @@ test("cargo clippy is an ordinary check: a red exit 101 stops the run as before,
   assert.equal(r.ok, false);
   assert.equal(r.stage.id, "s-clippy");
   assert.equal(run.hostCalls.filter((c) => c.args?.fix === true).length, 0, "a compile error is never auto-fixed");
+});
+
+test("the lint fixer may write a test file: it is committed in the style commit and the run carries on", async () => {
+  const run = fakeRun({ fixTouches: ["src/app.py", "tests/test_app.py"] });
+  const halt = { reason: null, isError: false };
+  const r = await runBaselineCheck(run.ctx, loop, halt, [lintStage]);
+  assert.equal(r.ok, true, "not a stop");
+  assert.equal(r.reason, undefined);
+  assert.equal(run.hostCalls.filter((c) => c.command === "loop_revert_paths").length, 0, "a test file is not reverted");
+  assert.deepEqual(run.coreCalls[0].body.paths.sort(), ["src/app.py", "tests/test_app.py"], "the test file is in the style commit");
+  assert.equal(halt.lintLeft, undefined, "the lint is green after the fix");
+});
+
+test("a CI workflow or a build config the fixer touched is reverted and the run stopped, never committed", async () => {
+  for (const file of [".github/workflows/x.yml", "pyproject.toml", ".githooks/pre-commit", "system/loop.json"]) {
+    const run = fakeRun({ fixTouches: ["src/app.py", file] });
+    const halt = { reason: null, isError: false };
+    const r = await runBaselineCheck(run.ctx, loop, halt, [lintStage]);
+    assert.equal(r.ok, false, `${file} stops the run`);
+    assert.equal(r.reason, "protected");
+    assert.deepEqual(run.hostCalls.find((c) => c.command === "loop_revert_paths").args.paths, [file]);
+    assert.equal(run.coreCalls.length, 0, `${file} is never committed`);
+  }
+});
+
+test("a user glob that covers a test file keeps the fixer off it", async () => {
+  const run = fakeRun({ fixTouches: ["tests/test_app.py"] });
+  const halt = { reason: null, isError: false };
+  const r = await runBaselineCheck(run.ctx, { ...loop, config: { ...loop.config, extraProtectedGlobs: ["tests/**"] } }, halt, [lintStage]);
+  assert.equal(r.ok, false, "the user's own protection wins");
+  assert.equal(r.reason, "protected");
 });
 

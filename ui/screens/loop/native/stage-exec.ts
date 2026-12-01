@@ -22,7 +22,7 @@ import { followsRegistry, registrySource, stagePromptText } from "./default-stag
 import { graphDigest, rulesDigest } from "./graph-digest.ts";
 import { INPUT_PATH_SKILLS, pathInside } from "./input-path.ts";
 import type { LoopDefinition, LoopStage } from "./model.ts";
-import { isPytestIniPath, isTestFileName, protectedPaths, revertPlan } from "./protected.ts";
+import { isLintFixerBlockedPath, isPytestIniPath, isTestFileName, protectedPaths, revertPlan } from "./protected.ts";
 import { REGRESSIONS_DIR, runRegression } from "./regression.ts";
 import { capByBudget, type RunnerDeps, type StageOutcome, type StageRunResult } from "./runner.ts";
 import { noteUnresolvedStep, readRunFile, reviewStepOnce, takeStepSnapshot } from "./step-review-exec.ts";
@@ -832,7 +832,9 @@ async function runOneFixer(ctx: StageExecContext, loop: LoopDefinition, halt: Ha
   if (before === null || now === null) return { stop: "the lint fixer's changes could not be read, so the run stopped" };
   // Only the paths the fixer dirtied: a file that was already dirty before the fixer is the user's, never named.
   const fixerPaths = now.filter((p) => !before.has(p) && !isBookkeeping(p));
-  const touchedProtected = protectedPaths(fixerPaths, loop.config.extraProtectedGlobs);
+  // The fixer may write a TEST file (see isLintFixerTestFile: committed in its own style commit), but never a build,
+  // CI, hook, Loop-record or .factory file: those are reverted and the run stops.
+  const touchedProtected = fixerPaths.filter((p) => isLintFixerBlockedPath(p, loop.config.extraProtectedGlobs));
   if (touchedProtected.length > 0) {
     // Every path here was clean before the fixer ran, so the fixer created an untracked one: `created` lets the revert
     // delete it (a tracked file is restored from the index, and `created` never applies to it). A revert that fails
