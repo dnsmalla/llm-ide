@@ -21,6 +21,9 @@ export function TokenPermissionsBox({ provider }: { provider: RepoProvider }) {
       <span className="st-label">Permissions this token needs</span>
       <ul className="st-hint">{lines.map((l) => <li key={l}>{l}</li>)}</ul>
       <span className="st-hint">Copy the token right after you create it; the provider shows it only once. Set an expiry date.</span>
+      <span className="st-hint">{provider === "github"
+        ? "Saving the token also signs in gh on this computer's core if gh is installed."
+        : "Saving the token also signs in glab on this computer's core if glab is installed."}</span>
     </div>
   );
 }

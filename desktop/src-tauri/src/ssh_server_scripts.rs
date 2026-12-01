@@ -122,7 +122,7 @@ macro_rules! sh_stop_core {
 /// `claude`. The login PATH of a non-interactive ssh session often misses these directories.
 macro_rules! sh_path_prefix {
     () => {
-        r##"LLMIDE_PATH_PREFIX="$HOME/.local/bin:$HOME/.npm-global/bin:$HOME/.claude/local:/usr/local/bin"
+        r##"LLMIDE_PATH_PREFIX="$HOME/.local/bin:$HOME/.npm-global/bin:$HOME/.claude/local:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin:/snap/bin"
 "##
     };
 }
@@ -1150,12 +1150,18 @@ mod tests {
 
     /// The one `PATH` prefix line PROBE and START both include. Changing it here changes both scripts.
     const PATH_PREFIX_LINE: &str =
-        r#"LLMIDE_PATH_PREFIX="$HOME/.local/bin:$HOME/.npm-global/bin:$HOME/.claude/local:/usr/local/bin""#;
+        r#"LLMIDE_PATH_PREFIX="$HOME/.local/bin:$HOME/.npm-global/bin:$HOME/.claude/local:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin:/snap/bin""#;
     /// `LLMIDE_CORS_ORIGINS` as START exports it: every webview origin, on every desktop OS.
     const START_CORS_VALUE: &str = "tauri://localhost,http://tauri.localhost,https://tauri.localhost";
 
     #[test]
     fn probe_and_start_share_the_path_prefix() {
+        // User directories come first, so a user-installed claude or gh wins over a system copy.
+        let user_first = PATH_PREFIX_LINE.find("$HOME/.local/bin").unwrap();
+        for dir in ["/usr/local/bin", "/home/linuxbrew/.linuxbrew/bin", "/snap/bin"] {
+            let at = PATH_PREFIX_LINE.find(dir).unwrap_or_else(|| panic!("prefix lacks {dir}"));
+            assert!(at > user_first, "{dir} must come after the user directories");
+        }
         assert!(PROBE.contains(PATH_PREFIX_LINE), "PROBE lacks the shared prefix");
         assert!(START.contains(PATH_PREFIX_LINE), "START lacks the shared prefix");
         assert!(

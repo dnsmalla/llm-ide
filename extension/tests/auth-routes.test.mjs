@@ -16,6 +16,8 @@ process.env.LLMIDE_VAULT_KEY  = 'b'.repeat(48);
 process.env.NODE_ENV = 'test';
 // Never let a plugin-update route spawn the real `claude` CLI.
 process.env.LLMIDE_CLAUDE_BIN_DISABLED = '1';
+// Saving a forge token would otherwise run the real `glab` / `gh` on this machine (server/cli-login.mjs).
+process.env.LLMIDE_CLI_LOGIN = '0';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // Every fixture lives in a private temp dir per run: fixed paths under tests/ were shared by any two
