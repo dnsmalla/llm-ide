@@ -167,6 +167,20 @@ export class RemoteModeError extends Error {
   }
 }
 
+/**
+ * A lost SSH link, as a real Error that keeps its code. Many screens print a failure with
+ * `e instanceof Error ? e.message : String(e)`; the host's raw `{ code, message }` object would read "[object Object]"
+ * there, while `isLostConnection` still needs `code === "lost_connection"`. Only this code is converted, so every other
+ * refusal keeps the exact shape its decoders expect.
+ */
+export class HostLostConnectionError extends Error {
+  readonly code = "lost_connection";
+  constructor(message: string) {
+    super(message);
+    this.name = "HostLostConnectionError";
+  }
+}
+
 let remoteModeProvider: () => boolean = () => false;
 let sshModeProvider: () => boolean = () => false;
 /** Wired by `runtime.ts` to the live core status; a plain browser/test leaves it local. */
@@ -335,6 +349,9 @@ export async function invokeHost<T>(command: string, args?: Record<string, unkno
     }
     // Every host command passes here, so one check covers them all; expected refusals are filtered out.
     if (hostErrorWorthReporting(command, e)) reportAppError(`host:${command}`, e);
+    if (record?.code === "lost_connection" && !(e instanceof Error)) {
+      throw new HostLostConnectionError(typeof record.message === "string" ? record.message : "The connection to the server was lost.");
+    }
     throw e;
   }
 }
