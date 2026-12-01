@@ -132,6 +132,15 @@ test("rows: filter by section, sort, group by month with counts; headers are ski
   assert.equal(byFolder.filter((r) => r.kind === "header").length, 2);
 });
 
+test("rows: 'All' pools raw sources only; generated llm-doc notes show only inside their own section", () => {
+  const meeting = applyHead(recordFromEntry(entry("source/meetings/a.md")), head(["started_at: '2026-10-02T10:00:00Z'", "platform: meet"]));
+  const loopRun = recordFromEntry(entry("llm-doc/loop/runs/2026/12/README.md"), true);
+  const all = buildRows([meeting, loopRun], { sectionId: null, filters: NO_FILTERS, sort: "date-desc", group: "none", now: Date.now() });
+  assert.deepEqual(all.map((r) => (r.kind === "note" ? r.rec.rel : "")), ["source/meetings/a.md"], "doc:loop stays out of the flattened All view");
+  const loopOnly = buildRows([meeting, loopRun], { sectionId: "doc:loop", filters: NO_FILTERS, sort: "date-desc", group: "none", now: Date.now() });
+  assert.deepEqual(loopOnly.map((r) => (r.kind === "note" ? r.rec.rel : "")), ["llm-doc/loop/runs/2026/12/README.md"], "but still shows under its own LLM Doc section");
+});
+
 test("classify is a pure function of the record", () => {
   const r = recordFromEntry(entry("source/meetings/a.md"));
   assert.equal(classify(r), "meeting");

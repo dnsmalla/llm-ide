@@ -315,9 +315,17 @@ function folderKey(r: NoteRecord): string {
   return i < 0 ? "(root)" : r.rel.slice(0, i);
 }
 
-/** Filters, sorts and groups one section's notes into the flat rows the list renders. */
+/**
+ * Filters, sorts and groups one section's notes into the flat rows the list renders.
+ * `sectionId: null` ("All") pools every raw-source section but never a `doc:*` one: generated
+ * llm-doc notes (Loop runs, plans, ...) show only inside their own LLM Doc section, never mixed in.
+ */
 export function buildRows(records: readonly NoteRecord[], opts: { sectionId: string | null; filters: Filters; sort: SortKey; group: GroupKey; now: number }): Row[] {
-  const picked = records.filter((r) => (opts.sectionId === null || r.sourceId === opts.sectionId) && matchesFilters(r, opts.filters, opts.now));
+  // "All" (no section picked) pools the raw sources only; generated llm-doc notes (Loop runs, plans, ...)
+  // stay out of that flattened view and show only inside their own "LLM Doc" section — one place per file.
+  const picked = records.filter(
+    (r) => (opts.sectionId === null ? !r.sourceId.startsWith("doc:") : r.sourceId === opts.sectionId) && matchesFilters(r, opts.filters, opts.now),
+  );
   picked.sort(compareRecords(opts.sort));
   if (opts.group === "none") return picked.map((rec) => ({ kind: "note", rec }));
   if (opts.group === "relative") {
