@@ -69,7 +69,11 @@ async function runTurn(userId, text, deps, projectId = null) {
   let failure = null;
   // A hang breaker, not a deadline (invariants: no wall clock on agent work): only a turn silent for idleMs is cancelled.
   let timer = null;
+  // Set once the turn has ended: an event that the turn delivers late must neither re-arm the timer (it would outlive
+  // the turn and cancel the chat's next turn) nor change the reply that is already being returned.
+  let done = false;
   const arm = () => {
+    if (done) return;
     clearTimeout(timer);
     timer = setTimeout(() => { failure ??= 'turn_failed'; void deps.cancel(userId, chatSessionId); }, deps.idleMs ?? LIMITS.idleMs);
     timer.unref?.();
@@ -77,12 +81,13 @@ async function runTurn(userId, text, deps, projectId = null) {
   arm();
   try {
     await deps.turn({ userId, chatSessionId, message: text, ...(projectId ? { projectId } : {}), onEvent: (e) => {
+      if (done) return;
       arm();
       if (e?.type === 'delta' && typeof e.text === 'string') reply += e.text;
       else if (e?.type === 'approval_request') { failure ??= 'needs_approval'; void deps.cancel(userId, chatSessionId); }
       else if (e?.type === 'error') failure ??= 'turn_failed';
     } });
-  } catch { failure ??= 'turn_failed'; } finally { clearTimeout(timer); }
+  } catch { failure ??= 'turn_failed'; } finally { done = true; clearTimeout(timer); }
   if (failure) await deps.cancel(userId, chatSessionId).catch?.(() => {});
   return failure ? { ok: false, code: failure } : { ok: true, text: redactSecretsForStorage(reply).slice(0, 100_000) };
 }

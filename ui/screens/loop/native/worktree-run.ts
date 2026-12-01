@@ -120,8 +120,14 @@ export type RunEnd = "ship" | "hold" | "discard" | "keep";
 /** Record fields of a run held for a person (RunEnd "hold"): the same `awaiting` fact the Factory writes, why it was
  *  held (Final review: Human, or files an earlier run left in the worktree), and the merged MR a restarted branch may
  *  replace, so the board can ship it the way the run end would have. */
-export function heldFields(mergedMr: string | null, reason: HeldReason): { awaiting: { held: "success"; kind: "passed"; failedStage: null; reason: HeldReason }; mergedMr?: string } {
-  return { awaiting: { held: "success", kind: "passed", failedStage: null, reason }, ...(mergedMr ? { mergedMr } : {}) };
+export function heldFields(mergedMr: string | null, reason: HeldReason, stepReviewNote = ""): { awaiting: { held: "success"; kind: "passed"; failedStage: null; reason: HeldReason; stepReviewNote?: string }; mergedMr?: string } {
+  return { awaiting: { held: "success", kind: "passed", failedStage: null, reason, ...(stepReviewNote ? { stepReviewNote } : {}) }, ...(mergedMr ? { mergedMr } : {}) };
+}
+
+/** The step-review note a held record stores, or undefined when it has none. Capped: the note is put on an MR, so a
+ *  damaged record must not be able to put an unbounded string there. */
+export function decodeStepReviewNote(v: unknown): string | undefined {
+  return typeof v === "string" && v.length > 0 ? v.slice(0, 200) : undefined;
 }
 
 /** Why a passed run was held: the loop's Final review is Human, or its worktree held files an earlier run left. */

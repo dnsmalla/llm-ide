@@ -8,7 +8,7 @@ import { loopbackRecord } from "./loopback.ts";
 import { reviewModeOf, stepReviewRecords } from "./review.ts";
 import { endWorktreeRun } from "./run-end.ts";
 import type { FinishedRunShip } from "./run-manager-host.ts";
-import { runStatusCode, stepReviewNote, type LoopRunOutcome } from "./runner.ts";
+import { runStatusCode, stepReviewNoteFor, type LoopRunOutcome } from "./runner.ts";
 import { decodeWorktreeDiff, type WorktreeDiff } from "./ship-model.ts";
 import { heldFields, runChanged, runEndAction, type HeldReason, type RunEnd, type RunInfo } from "./worktree-run.ts";
 
@@ -56,7 +56,7 @@ export function buildRunEntryAndRecord(i: RunRecordInput): { entry: LoopRunIndex
   const stages = outcome.stages.map((o) => ({ stageName: o.stage.name, severity: o.stage.severity, costUsd: o.usage?.costUsd ?? null, run: { exitCode: o.ok ? 0 : 1, stdout: o.output, stderr: "", timedOut: false, durationMs: 0 } }));
   const record = {
     ...entry, endedAt: i.endedAt, gitRoot: i.gitRoot, config: i.loop.config, changedPaths: i.changedPaths, summaryPath: i.summaryPath, ...factoryFields,
-    ...(end === "hold" ? heldFields(i.mergedMr, heldReason) : {}), ...stepReviewRecords(outcome.stepReviews), ...loopbackRecord(outcome.loopback),
+    ...(end === "hold" ? heldFields(i.mergedMr, heldReason, stepReviewNoteFor(outcome)) : {}), ...stepReviewRecords(outcome.stepReviews), ...loopbackRecord(outcome.loopback),
     costUsd: outcome.costUsd ?? stages.reduce((n, st) => n + (st.costUsd ?? 0), 0), stages, iterations: iterationRecordsWithScores(outcome.iterations),
   };
   return { entry, record };
@@ -141,11 +141,12 @@ export async function finishLoopRun(d: FinishDeps, i: FinishInput): Promise<Fini
     // Every loop but the Factory: saved state back, then the record, then the end rule (run-end.ts).
     const item: WorkItem = { source: "text", id: null, title: `${loop.name} run ${activeRun.runId}`, body: "", repo: null };
     let recorded = true;
+    const reviewNote = stepReviewNoteFor(outcome);
     const done = await endWorktreeRun({
       syncStateBack: d.syncStateBack,
       saveRecord: async () => { recorded = await saveRecord(); if (recorded) afterRecord(); },
       removeIfEmpty: () => d.host<boolean>("loop_worktree_remove_if_empty", { runId: activeRun.runId }),
-      ship: () => !recorded ? Promise.resolve("MR not opened: the run record was not saved.") : d.ship({ runId: activeRun.runId, projectRoot: i.projectRoot, mode: "full", item: { ...item, key: `loop:${activeRun.runId}`, provider: null }, info: activeRun, entry, statusCode: "success", needsDecision: false, failedStage: null, kind: "passed", ...(stepReviewNote(outcome.stepReviews ?? []) ? { stepReviewNote: stepReviewNote(outcome.stepReviews ?? []) } : {}), processName: loop.name, mergedMr: i.mergedMr, runPrefix: i.runPrefix }),
+      ship: () => !recorded ? Promise.resolve("MR not opened: the run record was not saved.") : d.ship({ runId: activeRun.runId, projectRoot: i.projectRoot, mode: "full", item: { ...item, key: `loop:${activeRun.runId}`, provider: null }, info: activeRun, entry, statusCode: "success", needsDecision: false, failedStage: null, kind: "passed", ...(reviewNote ? { stepReviewNote: reviewNote } : {}), processName: loop.name, mergedMr: i.mergedMr, runPrefix: i.runPrefix }),
       log: d.log,
     }, end, { branch: activeRun.branch, passed: outcome.passed });
     if (done.line !== null) {
