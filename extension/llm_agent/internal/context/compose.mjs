@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { renderActiveProject } from './render-active-project.mjs';
 import { renderIndexedRepos } from './render-indexed-repos.mjs';
+import { renderLinkedRepos } from './render-linked-repos.mjs';
 import { renderRecentIssues } from './render-recent-issues.mjs';
 import { renderRecentMeetings } from './render-recent-meetings.mjs';
 import { renderGraphifyMemory } from '../../../graphkit/index.mjs';
@@ -41,6 +42,8 @@ export function composeSystemContext(agentContext, userId, userMessage = '', { m
     appCapabilities,
     renderActiveProject(agentContext),
     renderIndexedRepos(agentContext),
+    // The project's own clones under code/: the project root may be a git repo with no remote.
+    renderLinkedRepos(agentContext),
     ...(recent ? [renderRecentIssues(agentContext), renderRecentMeetings(agentContext)] : []),
     // Surfaces the Mac app's Graphify-generated memory (repo.md,
     // graph-notes.md, prior fault reports, prior Q&A) so the internal
