@@ -31,7 +31,7 @@ const minLevel = LEVELS[(process.env.LLMIDE_LOG_LEVEL || 'info').toLowerCase()] 
 // LLMIDE_LOG_FILE=<path>, or LLMIDE_LOG_FILE='' / 'none' to disable.
 const MAX_LOG_BYTES = 2 * 1024 * 1024; // rotate (single .old) past 2 MB
 const FILE_MIN_LEVEL = LEVELS.warn;    // only persist warn + error
-// R-034 #16: a hub has logrotate (deploy/hub/logrotate) as its ONE rotator. Setting
+// R-034 #16: a hub has logrotate (desktop/src-tauri/resources/hub/logrotate) as its ONE rotator. Setting
 // LLMIDE_LOG_ROTATE=external stops this sink's own size/startup rotation so the two never race.
 const EXTERNAL_ROTATE = process.env.LLMIDE_LOG_ROTATE === 'external';
 const logFilePath = resolveLogFile();
