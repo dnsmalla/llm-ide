@@ -70,7 +70,6 @@ const TERMINAL_BUILT: boolean = SHARED_TERMINAL_BUILT;
 const defaultSearchChannel = (cb: (e: never) => void): Promise<unknown> => import("../../../desktop/src/search/searchBridge").then((m) => m.createSearchChannel(cb));
 const loadDefaultRuntime = (): Promise<TerminalRuntime> => sharedLoadRuntime();
 
-
 /** The sentence for each reason `entryNameProblem` can give (the rule itself lives in the kit). */
 const NAME_PROBLEM_TEXT = { empty: "Enter a name.", line_break: "Names can't contain line breaks.", separator: "A name cannot contain slashes.", null: "A name cannot contain slashes.", dot: "That name is not allowed." } as const;
 
