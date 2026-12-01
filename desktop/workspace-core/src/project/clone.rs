@@ -533,8 +533,9 @@ pub(crate) fn clone_invocation(remote: &str, dest: &Path, credential_file: Optio
     let mut args: Vec<String> = LOW_SPEED_ARGS.iter().map(|s| s.to_string()).collect();
     // A user's `url.<prefix>.insteadOf` (for example https://github.com/ to git@github.com:) rewrites the clone URL to
     // SSH, and the token header then never leaves. Git applies the LONGEST matching rule, and this one is the whole
-    // URL, so it is longer than any prefix rule and the URL maps to itself. The user's config is not touched.
-    args.extend(["-c".into(), self_pin_config(remote)]);
+    // URL, so it is longer than any prefix rule and the URL maps to itself. The user's config is not touched. The
+    // pushInsteadOf entry does the same for pushes (see self_pin_entries).
+    args.extend(self_pin_args(remote));
     // `include.path` exists since Git 1.7.10, so every Git that clones over https reads the file.
     if let Some(file) = credential_file {
         args.extend(["-c".into(), format!("include.path={}", file.to_string_lossy())]);
@@ -548,10 +549,21 @@ pub(crate) fn clone_invocation(remote: &str, dest: &Path, credential_file: Optio
     (args, env)
 }
 
-/// The `-c` value that maps `url` to itself: `url.<url>.insteadOf=<url>`. Git's key is `url.<base>.insteadOf` and
-/// the base may hold dots and slashes, so the whole URL is the subsection.
-pub(crate) fn self_pin_config(url: &str) -> String {
-    format!("url.{url}.insteadOf={url}")
+/// The two config entries that pin `url` to itself: `insteadOf` (fetch and clone) and `pushInsteadOf` (push). Both
+/// are needed, because a user rule can rewrite pushes alone. The base may hold dots and slashes, so the whole URL is
+/// the subsection. `None` when `url` cannot be a `key=value` config entry: a `=` would split at the wrong place, and
+/// whitespace or control characters are not a usable value. The clone's URL comes from `parse_repo`, whose segments
+/// hold only letters, digits, `.`, `_` and `-`, so it never hits the refusal.
+pub(crate) fn self_pin_entries(url: &str) -> Option<[(String, String); 2]> {
+    if url.is_empty() || url.contains('=') || url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return None;
+    }
+    Some([(format!("url.{url}.insteadOf"), url.to_string()), (format!("url.{url}.pushInsteadOf"), url.to_string())])
+}
+
+/// `-c key=value` argv pairs for `self_pin_entries`; empty when `url` is refused.
+pub(crate) fn self_pin_args(url: &str) -> Vec<String> {
+    self_pin_entries(url).map_or_else(Vec::new, |entries| entries.iter().flat_map(|(key, value)| ["-c".to_string(), format!("{key}={value}")]).collect())
 }
 
 /// Waits for `child` for at most `cap`, or until `cancel` is set; the whole process tree is killed on either.
@@ -967,6 +979,8 @@ mod tests {
                 "-c",
                 "url.https://github.com/o/r.git.insteadOf=https://github.com/o/r.git",
                 "-c",
+                "url.https://github.com/o/r.git.pushInsteadOf=https://github.com/o/r.git",
+                "-c",
                 "include.path=/tmp/llmide-clone-cred-x/credential.gitconfig",
                 "clone",
                 "--",
@@ -1103,6 +1117,14 @@ mod tests {
     }
 
     #[test]
+    fn a_url_with_equals_or_whitespace_is_never_pinned() {
+        assert!(self_pin_args("https://github.com/o/r.git?a=b").is_empty(), "a '=' would split the config entry");
+        assert!(self_pin_args("https://github.com/o/my repo").is_empty());
+        assert!(self_pin_args("https://github.com/o/r.git\n").is_empty());
+        assert_eq!(self_pin_args("https://github.com/o/r.git").len(), 4, "two -c pairs");
+    }
+
+    #[test]
     fn auth_failures_are_recognised_for_anonymous_retry() {
         assert!(is_auth_failure("git clone failed: remote: HTTP Basic: Access denied."));
         assert!(is_auth_failure("fatal: Authentication failed for 'https://github.com/x/y.git/'"));
@@ -1111,6 +1133,30 @@ mod tests {
         // An SSH key the app cannot use (a global insteadOf sent the clone to SSH) is an auth failure too.
         assert!(is_auth_failure("git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository."));
         assert!(is_auth_failure("Host key verification failed.\nfatal: Could not read from remote repository."));
+    }
+
+    /// The push side of the same bug: a user's `pushInsteadOf` rewrites `git push` alone. The clone's own pin sets
+    /// `pushInsteadOf` too, so its push URL stays https. Checked with `remote get-url --push` against the clone.
+    #[cfg(unix)]
+    #[test]
+    fn the_clone_pins_its_push_url_too() {
+        let s = Scratch::new("push-pin");
+        let home = test_home::home_with_gitconfig("push-pin", "[url \"git@github.com:\"]\n\tpushInsteadOf = https://github.com/\n");
+        let env = test_home::env_with_home(&home);
+        let git = crate::git::git_binary().expect("git on PATH");
+        // The https origin is set on a local repository: `remote get-url --push` only rewrites, it never connects.
+        let repo = s.0.join("repo");
+        std::fs::create_dir_all(&repo).unwrap();
+        let run = |args: &[&str]| {
+            let out = Command::new(&git).args(args).current_dir(&repo).env_clear().envs(env.clone()).output().unwrap();
+            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        };
+        run(&["init", "-q"]);
+        run(&["remote", "add", "origin", "https://github.com/o/r.git"]);
+        assert_eq!(run(&["remote", "get-url", "--push", "origin"]), "git@github.com:o/r.git", "unpinned: the push rule rewrites");
+        assert_eq!(pin_https_origin(&repo.join(".git"), &git), Ok(true));
+        assert_eq!(run(&["remote", "get-url", "--push", "origin"]), "https://github.com/o/r.git", "pinned: the push stays https");
     }
 
     /// The bug this guards: a user's `insteadOf` rewrites the https clone URL to SSH. Git applies the LONGEST

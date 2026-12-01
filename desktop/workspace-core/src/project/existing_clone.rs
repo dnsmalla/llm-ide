@@ -5,7 +5,7 @@
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use super::clone::{parse_repo, self_pin_config, target_name, CloneRequest, CloneResult};
+use super::clone::{parse_repo, self_pin_entries, target_name, CloneRequest, CloneResult};
 
 /// The existing `code/<name>` clone of the requested repository, or `None` when there is none or it is another
 /// repository. Reads only the folder's `remote.origin.url`; runs no hook and never touches the network. An adopted
@@ -49,35 +49,36 @@ pub fn adopt_existing(root: &Path, req: &CloneRequest, git: &Path) -> Option<Clo
     Some(CloneResult { path: dest.to_string_lossy().into_owned(), name })
 }
 
-/// Writes `url.<origin>.insteadOf = <origin>` into the clone's OWN config when its origin is https, so git commands
-/// the app runs there (fetch, push, ship) stay on https even when a global rule rewrites https to SSH. Returns
-/// `Ok(false)` for a non-https origin, which needs no pin. Idempotent: `--replace-all` keeps one rule. The user's
-/// global config is never written. The origin must be one plain token: a value with spaces or control characters is
-/// refused, since it would not be a usable config value.
+/// Pins a clone's own https origin to itself in the clone's OWN config: `url.<origin>.insteadOf` and
+/// `url.<origin>.pushInsteadOf`, so git commands the app runs there (fetch, push, ship) stay on https even when a
+/// global rule rewrites https to SSH. Returns `Ok(false)` for a non-https origin, which needs no pin.
+///
+/// Side effect, by design: the app owns this clone, so the user's own terminal git in this folder also keeps https
+/// (their global SSH rule no longer applies to this one repository). The user's global config is never written.
+/// Idempotent: `--replace-all` keeps one entry of each key. An origin with `=`, spaces or control characters is
+/// refused with an error and nothing is written (see `self_pin_entries`).
 pub(crate) fn pin_https_origin(git_dir: &Path, git: &Path) -> Result<bool, String> {
     let origin = origin_url(git_dir, git).ok_or_else(|| "the clone has no origin".to_string())?;
     if !origin.starts_with("https://") {
         return Ok(false);
     }
-    if origin.chars().any(|c| c.is_control() || c.is_whitespace()) {
-        return Err("the origin URL has spaces or control characters".into());
-    }
-    let pin = self_pin_config(&origin);
-    let (key, value) = pin.split_once('=').ok_or_else(|| "internal error: malformed pin".to_string())?;
-    let out = Command::new(git)
-        .arg("--git-dir")
-        .arg(git_dir)
-        .args(["config", "--local", "--replace-all", key, value])
-        .env_clear()
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .current_dir(git_dir)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .output()
-        .map_err(|e| format!("cannot run git config: {e}"))?;
-    if !out.status.success() {
-        return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+    let entries = self_pin_entries(&origin).ok_or_else(|| "the origin URL has '=', spaces or control characters, so it is not pinned".to_string())?;
+    for (key, value) in entries {
+        let out = Command::new(git)
+            .arg("--git-dir")
+            .arg(git_dir)
+            .args(["config", "--local", "--replace-all", key.as_str(), value.as_str()])
+            .env_clear()
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .current_dir(git_dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .output()
+            .map_err(|e| format!("cannot run git config: {e}"))?;
+        if !out.status.success() {
+            return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+        }
     }
     Ok(true)
 }
@@ -233,21 +234,37 @@ mod tests {
         let root = project_with_clone("pin", "app", "https://github.com/o/app.git");
         let dest = root.join("code").join("app");
         let git = git();
-        let home = test_home::home_with_gitconfig("pin", "[url \"git@github.com:\"]\n\tinsteadOf = https://github.com/\n");
+        // A push-only rule too: it rewrites `git push` alone, which `insteadOf` does not cover.
+        let home = test_home::home_with_gitconfig("pin", "[url \"git@github.com:\"]\n\tinsteadOf = https://github.com/\n\tpushInsteadOf = https://github.com/\n");
         let env = test_home::env_with_home(&home);
         let show = |args: &[&str]| {
             let out = Command::new(&git).args(args).current_dir(&dest).env_clear().envs(env.clone()).output().unwrap();
             String::from_utf8_lossy(&out.stdout).trim().to_string()
         };
         assert_eq!(show(&["ls-remote", "--get-url", "origin"]), "git@github.com:o/app.git", "the user's rule applies before the pin");
+        assert_eq!(show(&["remote", "get-url", "--push", "origin"]), "git@github.com:o/app.git", "the push rule applies before the pin");
         let git_dir = dest.join(".git");
         assert_eq!(pin_https_origin(&git_dir, &git), Ok(true));
         assert_eq!(pin_https_origin(&git_dir, &git), Ok(true), "a second pin is allowed");
         assert_eq!(show(&["ls-remote", "--get-url", "origin"]), "https://github.com/o/app.git", "the pin keeps https");
+        assert_eq!(show(&["remote", "get-url", "--push", "origin"]), "https://github.com/o/app.git", "the pin keeps pushes on https");
         let rule = "url.https://github.com/o/app.git.insteadOf";
         assert_eq!(show(&["config", "--local", "--get-all", rule]), "https://github.com/o/app.git");
         assert_eq!(show(&["config", "--local", "--get-all", rule]).lines().count(), 1, "one rule, not two");
+        let push_rule = "url.https://github.com/o/app.git.pushInsteadOf";
+        assert_eq!(show(&["config", "--local", "--get-all", push_rule]), "https://github.com/o/app.git");
         let _ = std::fs::remove_dir_all(&home);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// An origin with `=` would break the config entry, so it is refused and nothing is written.
+    #[test]
+    fn an_origin_with_equals_is_refused_and_not_written() {
+        let root = project_with_clone("pin-eq", "app", "https://github.com/o/app.git?a=b");
+        let git_dir = root.join("code/app/.git");
+        assert!(pin_https_origin(&git_dir, &git()).is_err());
+        let out = Command::new(git()).arg("--git-dir").arg(&git_dir).args(["config", "--local", "--get-regexp", "^url\\."]).output().unwrap();
+        assert!(out.stdout.is_empty(), "no url rule was written");
         let _ = std::fs::remove_dir_all(&root);
     }
 

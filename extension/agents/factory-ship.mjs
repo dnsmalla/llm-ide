@@ -12,7 +12,7 @@ import { fixedHostFetch } from '../server/fixed-host-fetch.mjs';
 import { sanitizeLine } from '../core/utils.mjs';
 import { scanForSecretsDetailed, scanForSecretsHits } from './github-pr.mjs';
 import { sha256Hex } from '../core/values.mjs';
-import { httpsPinArgs } from '../core/git-https-pin.mjs';
+import { readOriginPin } from '../core/git-https-pin.mjs';
 
 const RUN_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 // `factory/<run id>` (the Factory) or `loop/<loop slug>` (every other Loop: one branch, one worktree and one draft MR per
@@ -385,9 +385,9 @@ export async function commitAndPush({ worktree, branch, message, author = null, 
   // Remember which diff this commit is, before the push: a rejected push keeps the commit, and its re-ship must
   // recognise the reviewed id instead of refusing it as stale.
   await runGit(worktree, ['config', `factory.patchid-${sha}`, current]);
-  // The origin's https pin (see httpsPinArgs): a repo the user added by path has none, and without it a global SSH rule
-  // would send the push to SSH and drop the token. The token check below reads the same URLs the push uses.
-  const pin = await originHttpsPin(worktree);
+  // The origin's https pin (see readOriginPin): a repo the user added by path has none, and without it a global SSH
+  // rule would send the push to SSH and drop the token. The token check below reads the same URLs the push uses.
+  const pin = await readOriginPin(worktree, runGit);
   const pushUrls = token ? await runGit(worktree, ['remote', 'get-url', '--push', '--all', 'origin'], { config: [...SAFE_GIT_CONFIG, ...pin] }) : null;
   const urls = pushUrls && pushUrls.code === 0 ? pushUrls.stdout.split('\n').map((u) => u.trim()).filter(Boolean) : [];
   const auth = tokenPushUrlsOk(urls, provider, repo) && !(await repoOverridesTransport(worktree)) ? pushAuthEnv(provider, token) : {};
@@ -486,19 +486,13 @@ export async function mergedHeadOf(provider, repo, branch, mrUrl, token) {
 
 const FETCH_TIMEOUT_MS = 60_000;
 
-/** The `-c` https pin for this repository's own origin, from its raw config value; `[]` when there is none. */
-async function originHttpsPin(cwd) {
-  const r = await runGit(cwd, ['config', '--get', 'remote.origin.url']);
-  return r.code === 0 ? httpsPinArgs(r.stdout.trim()) : [];
-}
-
 /**
  * Fetches `origin/<base>` into the worktree's repository with the user's own git credentials (the desktop host's git
  * has none, by design), so a loop restarted after its MR merged is cut from the real base. Returns the fetched commit.
  * Throws `{ code: 'fetch_failed' }`.
  */
 export async function fetchBase(worktree, base) {
-  const pin = await originHttpsPin(worktree);
+  const pin = await readOriginPin(worktree, runGit);
   const r = await runGit(worktree, ['fetch', '--no-tags', '--quiet', 'origin', `+refs/heads/${base}:refs/remotes/origin/${base}`], { timeoutMs: FETCH_TIMEOUT_MS, config: [...SAFE_GIT_CONFIG, ...pin] });
   if (r.code !== 0) throw shipError('fetch_failed', 'The base branch could not be fetched.');
   const sha = (await runGit(worktree, ['rev-parse', '--verify', `refs/remotes/origin/${base}`])).stdout.trim();
