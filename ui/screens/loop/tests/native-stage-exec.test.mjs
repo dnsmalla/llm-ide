@@ -442,7 +442,7 @@ test("a Graph snapshot in a worktree run writes its graph and before.json under 
   const { ctx } = ctxOf({ host, fs });
   const s = stage({ id: "g1", name: "Graph", kind: "codeGraph", command: null, graphOp: "snapshot" });
   assert.equal((await createStageDeps(ctx, loopOf([s])).runStage(s, [])).ok, true);
-  assert.deepEqual(calls.find(([c]) => c === "graph_generate"), ["graph_generate", { mode: "code", target: "system/loop-worktrees/r1", out: "system/loop-runs/r1/graph" }]);
+  assert.deepEqual(calls.find(([c]) => c === "graph_generate"), ["graph_generate", { mode: "code", target: "system/loop-worktrees/r1", out: "system/loop-runs/r1/graph", runId: "r1" }]);
   assert.deepEqual(writes.filter(([p]) => p.endsWith("before.json")), [["system/loop-runs/r1/graph/before.json", graph]]);
   assert.deepEqual(writes.map(([p]) => p).filter((p) => p.includes("llm-doc")), ["system/loop-worktrees/r1/llm-doc/loop/refactor/GRAPH.md", "system/loop-worktrees/r1/llm-doc/loop/refactor/RULES.md"], "the digests sit beside the plan");
 });
@@ -467,7 +467,7 @@ test("a Test Map stage refreshes the run's graph into its worktree folder unless
   const s = stage({ id: "t1", name: "Test Map", kind: "testMap", command: null, testOp: "map" });
   const r = await createStageDeps(ctx, loopOf([s])).runStage(s, []);
   assert.equal(r.ok, true);
-  assert.deepEqual(calls.find(([c]) => c === "graph_generate"), ["graph_generate", { mode: "code", target: "system/loop-worktrees/r1", out: "system/loop-runs/r1/graph" }]);
+  assert.deepEqual(calls.find(([c]) => c === "graph_generate"), ["graph_generate", { mode: "code", target: "system/loop-worktrees/r1", out: "system/loop-runs/r1/graph", runId: "r1" }]);
   assert.match(r.output, /^1 function\(s\)/);
 
   const { host: host2, calls: calls2 } = fakeHost();

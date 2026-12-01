@@ -115,15 +115,23 @@ fn older_helper_refusal(err: FsError) -> FsError {
     workspace_backend::older_helper(err)
 }
 
-/// The SSH run: the same job the helper runs for a Loop, on the open server folder. The result is the server's file.
+/// The SSH run without a Loop run: the Graph screen's job. Tests use it; the Loop path always passes its run id.
+#[cfg(test)]
 pub(crate) fn generate_remote(remote: &Remote, connector: &dyn Connector, spec: GraphSpec) -> R<GraphGenerated> {
+    generate_remote_for_run(remote, connector, spec, None)
+}
+
+/// [`generate_remote`] for a graph step of a Loop run. The job carries the run id, so the run's Stop reaches it through
+/// the `<run>:` prefix of its key; a job without one is only stopped by the Graph screen's own Stop.
+pub(crate) fn generate_remote_for_run(remote: &Remote, connector: &dyn Connector, spec: GraphSpec, run_id: Option<&str>) -> R<GraphGenerated> {
     let _slot = claim_slot().map_err(|message| herr("graph_failed", message))?;
     let req = JobReq {
         kind: JobKind::Graph,
         stage_id: String::new(),
         loop_id: String::new(),
         rel: String::new(),
-        run_id: None,
+        // An id the Loop would never have issued is dropped, so it cannot shape the key.
+        run_id: run_id.filter(|id| crate::loop_worktree::valid_run_id(id)).map(str::to_string),
         expected_hash: None,
         timeout_secs: Some(REMOTE_TIMEOUT_SECS),
         graph: Some(spec),
@@ -172,7 +180,7 @@ pub fn start_auto(app: tauri::AppHandle) {
             if !changed && !auto_due(minutes, last_run.elapsed().as_secs()) { continue; }
             if RUNNING.load(Ordering::SeqCst) { continue; }
             // The default repo is resolved where the project is (here or on the server), so the refresh names no path.
-            let result = tauri::async_runtime::block_on(graph_generate(app.clone(), Some("code".into()), None, None, Some(true)));
+            let result = tauri::async_runtime::block_on(graph_generate(app.clone(), Some("code".into()), None, None, Some(true), None));
             last_run = Instant::now();
             match result {
                 Ok(_) => { let _ = tauri::Emitter::emit(&app, "graph-auto-updated", serde_json::json!({})); }
@@ -185,13 +193,13 @@ pub fn start_auto(app: tauri::AppHandle) {
 /// Generates a graph on this computer, or on the SSH server's folder when SSH mode is on. `auto` asks for the project's
 /// default repo instead of a named target (the Settings refresh); the UI never sends it.
 #[tauri::command]
-pub async fn graph_generate(app: tauri::AppHandle, mode: Option<String>, target: Option<String>, out: Option<String>, auto: Option<bool>) -> Result<GraphGenerated, String> {
-    graph_generate_on(app, mode, target, out, auto).await
+pub async fn graph_generate(app: tauri::AppHandle, mode: Option<String>, target: Option<String>, out: Option<String>, auto: Option<bool>, run_id: Option<String>) -> Result<GraphGenerated, String> {
+    graph_generate_on(app, mode, target, out, auto, run_id).await
 }
 
 /// The switch behind the command, over any runtime so tests can drive it with a mock app. The command itself is a
 /// one-line delegate because Tauri's command registration cannot take a generic command.
-pub(crate) async fn graph_generate_on<R: Runtime>(app: tauri::AppHandle<R>, mode: Option<String>, target: Option<String>, out: Option<String>, auto: Option<bool>) -> Result<GraphGenerated, String> {
+pub(crate) async fn graph_generate_on<R: Runtime>(app: tauri::AppHandle<R>, mode: Option<String>, target: Option<String>, out: Option<String>, auto: Option<bool>, run_id: Option<String>) -> Result<GraphGenerated, String> {
     let spec = GraphSpec {
         mode: mode.unwrap_or_else(|| "code".into()),
         target,
@@ -201,7 +209,7 @@ pub(crate) async fn graph_generate_on<R: Runtime>(app: tauri::AppHandle<R>, mode
     let local = spec.clone();
     loop_backend::switch(
         move || generate_local(&app, &local),
-        move |remote, connector| generate_remote(remote, connector, spec),
+        move |remote, connector| generate_remote_for_run(remote, connector, spec, run_id.as_deref()),
     )
     .await
     .map_err(loop_backend::LoopError::into_text)
@@ -275,11 +283,11 @@ mod tests {
         let spec = GraphSpec { mode: "code".into(), ..GraphSpec::default() };
         crate::core_host::set_process_mode(0);
         let local_call = generate_local(&handle, &spec);
-        let local = tauri::async_runtime::block_on(graph_generate_on(handle.clone(), Some("code".into()), None, None, None));
+        let local = tauri::async_runtime::block_on(graph_generate_on(handle.clone(), Some("code".into()), None, None, None, None));
         assert_eq!(local, local_call, "local mode runs this computer's generator");
         crate::core_host::set_process_mode(2);
         let remote_call = generate_remote(crate::workspace_backend::remote(), &crate::workspace_backend::LinkConnector, spec);
-        let ssh = tauri::async_runtime::block_on(graph_generate_on(handle, Some("code".into()), None, None, None));
+        let ssh = tauri::async_runtime::block_on(graph_generate_on(handle, Some("code".into()), None, None, None, None));
         crate::core_host::set_process_mode(0);
         assert_eq!(ssh, remote_call.map_err(|e| e.message), "ssh mode runs the server's job");
         assert_ne!(ssh, local_call, "the two sides are distinguishable");

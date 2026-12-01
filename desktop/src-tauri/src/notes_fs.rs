@@ -10,7 +10,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use llmide_workspace_core::notes::access::{project_notes_dir, root_info, NotesRootInfo};
+use llmide_workspace_core::notes::access::{err, project_notes_dir, root_info, NotesRootInfo};
 use llmide_workspace_core::notes::read::{list_page, read_chunk, read_heads, ListPage, NoteHead, ReadChunk, MAX_PAGE, READ_DEFAULT_BYTES};
 use llmide_workspace_core::notes::table::wire_text;
 use llmide_workspace_core::{FsError, R};
@@ -29,10 +29,6 @@ const SSH_FILE: &str = "notes-root-ssh.json";
 const BAD_ANSWER: &str = "bad_response: The server sent an answer this app does not understand.";
 
 static ROOT: Mutex<Option<PathBuf>> = Mutex::new(None);
-
-fn err(code: &str, detail: impl std::fmt::Display) -> String {
-    format!("{code}: {detail}")
-}
 
 fn root_file(dir: &Path) -> PathBuf {
     dir.join("notes-root.json")

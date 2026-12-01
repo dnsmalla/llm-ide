@@ -10,12 +10,21 @@ fn docgen_write_line(id: u64, dir: &Path, name: &str, text: &str, expected: Opti
     json!({"id": id, "cmd": "docgen_write", "args": args}).to_string()
 }
 
+/// A Doc Gen write the way production runs it: `main` hands it to `run_in_background`, never to `handle_request`, so
+/// the tests must take that same path, or they would exercise a route the helper does not have.
+fn write_call(f: &Fixture, line: &str) -> Value {
+    let req = parse_request(line.as_bytes()).expect("the test request is valid JSON");
+    let id = req.id;
+    run_in_background(&f.session, req);
+    reply_to(&f.captured, id)
+}
+
 #[test]
 fn docgen_write_saves_into_an_absolute_folder_with_no_project_open() {
-    let mut f = Fixture::new("docgen-write-plain");
+    let f = Fixture::new("docgen-write-plain");
     let out = f.home.join("out");
     std::fs::create_dir_all(&out).unwrap();
-    let saved = ok_of(&f.call(&docgen_write_line(1, &out, "plan", "# plan", None))).clone();
+    let saved = ok_of(&write_call(&f, &docgen_write_line(1, &out, "plan", "# plan", None))).clone();
     assert_eq!(saved["name"], "plan.md");
     assert_eq!(saved["size"], 6);
     assert_eq!(std::fs::read_to_string(out.join("plan.md")).unwrap(), "# plan");
@@ -24,27 +33,27 @@ fn docgen_write_saves_into_an_absolute_folder_with_no_project_open() {
 
 #[test]
 fn docgen_write_is_create_only_then_compare_and_swap() {
-    let mut f = Fixture::new("docgen-write-cas");
+    let f = Fixture::new("docgen-write-cas");
     let out = f.home.join("out");
     std::fs::create_dir_all(&out).unwrap();
-    let first = ok_of(&f.call(&docgen_write_line(1, &out, "x", "one", None))).clone();
-    assert_eq!(code_of(&f.call(&docgen_write_line(2, &out, "x", "two", None))), "exists");
+    let first = ok_of(&write_call(&f, &docgen_write_line(1, &out, "x", "one", None))).clone();
+    assert_eq!(code_of(&write_call(&f, &docgen_write_line(2, &out, "x", "two", None))), "exists");
     let hash = first["hash"].as_str().unwrap().to_string();
-    let second = ok_of(&f.call(&docgen_write_line(3, &out, "x", "two", Some(&hash)))).clone();
+    let second = ok_of(&write_call(&f, &docgen_write_line(3, &out, "x", "two", Some(&hash)))).clone();
     assert_ne!(second["hash"], first["hash"]);
-    assert_eq!(code_of(&f.call(&docgen_write_line(4, &out, "x", "three", Some(&hash)))), "conflict");
+    assert_eq!(code_of(&write_call(&f, &docgen_write_line(4, &out, "x", "three", Some(&hash)))), "conflict");
     assert_eq!(std::fs::read_to_string(out.join("x.md")).unwrap(), "two");
 }
 
 #[test]
 fn docgen_write_refuses_a_relative_folder() {
-    let mut f = Fixture::new("docgen-write-relative");
-    assert_eq!(code_of(&f.call(&docgen_write_line(1, Path::new("out"), "x", "x", None))), "invalid_path");
+    let f = Fixture::new("docgen-write-relative");
+    assert_eq!(code_of(&write_call(&f, &docgen_write_line(1, Path::new("out"), "x", "x", None))), "invalid_path");
 }
 
 #[test]
 fn docgen_write_refuses_a_symlink_target() {
-    let mut f = Fixture::new("docgen-write-symlink");
+    let f = Fixture::new("docgen-write-symlink");
     let out = f.home.join("out");
     std::fs::create_dir_all(&out).unwrap();
     let outside = f.outside.join("keep.md");
@@ -52,7 +61,7 @@ fn docgen_write_refuses_a_symlink_target() {
     #[cfg(unix)]
     std::os::unix::fs::symlink(&outside, out.join("link.md")).unwrap();
     #[cfg(unix)]
-    assert_eq!(code_of(&f.call(&docgen_write_line(1, &out, "link", "x", None))), "invalid_path");
+    assert_eq!(code_of(&write_call(&f, &docgen_write_line(1, &out, "link", "x", None))), "invalid_path");
     assert_eq!(std::fs::read_to_string(&outside).unwrap(), "keep");
 }
 
@@ -98,10 +107,10 @@ fn docgen_write_runs_off_the_queue_so_a_large_save_does_not_hold_other_requests(
 
 #[test]
 fn two_revisions_naming_one_hash_cannot_both_win() {
-    let mut f = Fixture::new("docgen-write-cas-race");
+    let f = Fixture::new("docgen-write-cas-race");
     let out = f.home.join("out");
     std::fs::create_dir_all(&out).unwrap();
-    let first = ok_of(&f.call(&docgen_write_line(1, &out, "doc", "base", None))).clone();
+    let first = ok_of(&write_call(&f, &docgen_write_line(1, &out, "doc", "base", None))).clone();
     let mut hash = first["hash"].as_str().unwrap().to_string();
     // Each round races two revisions that name the same current hash. The one that lands first changes the file, so
     // the other must be refused as a conflict; a race that lets both through would overwrite the first silently.

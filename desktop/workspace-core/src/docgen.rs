@@ -13,7 +13,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{FsError, R};
 
-/// The largest document a save accepts. Matches the wire's line limit with room for the JSON around it.
+/// The largest document a save accepts. It equals the wire's line limit, so the JSON envelope around a document this
+/// size can push its line past that limit; the helper then answers `too long` instead of `too_large`.
 pub const MAX_BYTES: usize = 64 * 1024 * 1024;
 
 static TMP: AtomicU64 = AtomicU64::new(0);
