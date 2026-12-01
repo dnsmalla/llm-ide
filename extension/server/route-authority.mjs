@@ -438,6 +438,7 @@ export const ROUTE_POLICY = Object.freeze([
     '/kb/issues/comment',
     '/kb/issues/create',
     '/kb/issues/update',
+    '/kb/loop/lint-commit',
     '/kb/loop/ship',
     '/kb/dispatch',
     '/kb/notify/slack',

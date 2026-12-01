@@ -524,6 +524,11 @@ fn approval_text(req: &ApprovalRequest) -> Result<String, String> {
         for (i, s) in req.stages.iter().enumerate() {
             body.push_str(&format!("{}. {}:\n{}\n\n", i + 1, display_text(&s.name, 80), display_command(&s.command)));
         }
+        // A linter's auto-fixer may run in a Factory run to correct its findings (the fix is committed separately).
+        // Only a linter WITH an auto-fixer: a lint that cannot be fixed (flake8, pylint) has no fixer to mention.
+        if req.stages.iter().any(|s| matches!(llmide_workspace_core::loops::lint::lint_tool(&s.command), Some((_, true)))) {
+            body.push_str("A lint command's auto-fixer may also run in a Factory run to correct lint findings in that run's own worktree; the fix is committed separately.\n\n");
+        }
     }
     if !req.faults.is_empty() {
         let verb = if req.stages.is_empty() { "wants to run" } else { "will also run" };
@@ -901,6 +906,23 @@ mod tests {
         let local = approval_text(&stage_request(None)).unwrap();
         assert!(local.contains("wants to run these shell commands in:\n/srv/work"), "{local}");
         assert!(!local.contains("on server"), "{local}");
+    }
+
+    /// A lint command in a Factory run may have its fixer run too: the dialog says so, once, in one sentence. A plain
+    /// command gets no such sentence.
+    #[test]
+    fn a_lint_command_says_its_fixer_may_run() {
+        let mut lint = stage_request(None);
+        lint.stages[0].command = "ruff check .".into();
+        let text = approval_text(&lint).unwrap();
+        assert_eq!(text.matches("auto-fixer may also run").count(), 1, "{text}");
+        let mut plain = stage_request(None);
+        plain.stages[0].command = "pytest -q".into();
+        assert!(!approval_text(&plain).unwrap().contains("auto-fixer"));
+        // flake8 is a linter with no fixer: nothing for the dialog to mention.
+        let mut no_fix = stage_request(None);
+        no_fix.stages[0].command = "flake8 .".into();
+        assert!(!approval_text(&no_fix).unwrap().contains("auto-fixer"), "flake8 has no fixer");
     }
 
     /// A fault-only approval on a server names the server too, since it has no folder line to name it on.

@@ -9,7 +9,7 @@ info:
   description: "Multi-user, self-hostable backend for the LLM-IDE conversation-driven\nproject system.  Every state-mutating endpoint requires a JWT access\ntoken; data is scoped per user (tenant) at the SQL layer.\n"
   license:
     name: "MIT"
-  x-api-version: 168
+  x-api-version: 169
 servers:
   - url: "https://{host}"
     variables:
@@ -12063,6 +12063,73 @@ paths:
                 oneOf:
                   - "$ref": "#/components/schemas/FeatureDisabled"
                   - "$ref": "#/components/schemas/Error"
+  /kb/loop/lint-commit:
+    post:
+      tags:
+        - "live-loop-misc"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: "object"
+              required:
+                - "worktree"
+                - "message"
+                - "paths"
+              properties:
+                worktree:
+                  type: "string"
+                  description: "Absolute path of the Factory run's worktree, <project>/system/loop-worktrees/<run>; its branch must be factory/<run id> or loop/<slug>"
+                message:
+                  type: "string"
+                  description: "Must be the lint-fix subject `style: auto-fix lint (<tool>)`; any other message is refused, so the route can make only that commit"
+                paths:
+                  type: "array"
+                  description: "Repository-relative files the fixer changed (never a file that was dirty before it, never a protected path). Each is staged and committed; nothing else is."
+                  items:
+                    type: "string"
+      responses:
+        "200":
+          description: "The lint fix was committed as its own commit in the run's branch (nothing is pushed). Recorded in-process by tests/factory-ship.test.mjs (temp repo, worktree)."
+          content:
+            application/json:
+              schema:
+                type: "object"
+                required:
+                  - "committed"
+                  - "files"
+                properties:
+                  committed:
+                    type: "boolean"
+                    description: "False when nothing was staged, so no commit was made"
+                  files:
+                    type: "integer"
+                    description: "Number of files the commit holds (0 when not committed)"
+        "400":
+          description: "Bad Request"
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Forbidden"
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "404":
+          description: "Not Found"
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/FeatureDisabled"
+        "502":
+          description: "Bad Gateway"
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
   /kb/loop/ship:
     post:
       summary: "Commit, push and open a draft PR/MR for a Factory run worktree"

@@ -237,6 +237,7 @@ pub(crate) fn remote_stage(
     loop_id: Option<&str>,
     run_id: Option<&str>,
     timeout_secs: Option<u64>,
+    fix: bool,
     sink: Option<OutputSink>,
 ) -> R<StageRun> {
     let saved: RemoteSpec = remote_short(remote, connector, "loop_spec", json!({"kind": "stage", "stageId": stage_id, "loopId": loop_id}))?;
@@ -246,7 +247,7 @@ pub(crate) fn remote_stage(
             if run_id.is_some() {
                 return Err(herr("loop_failed", "Regression stages cannot run in a factory worktree"));
             }
-            let req = stage_job(stage_id, loop_id, None, None, timeout_secs);
+            let req = stage_job(stage_id, loop_id, None, None, timeout_secs, false);
             return decode(remote_job(remote, connector, &req, sink)?);
         }
         "shellCommand" => {}
@@ -260,11 +261,11 @@ pub(crate) fn remote_stage(
     let resolved = saved.loop_id.clone().ok_or_else(|| herr("loop_failed", "this stage's loop could not be read on the server"))?;
     let (project, work) = approval_roots(remote, connector)?;
     grant.store.authorize_stage_at(token, &project, &work, &resolved, stage_id, &saved.command, grant.backend, grant.now).map_err(approval_error)?;
-    let req = stage_job(stage_id, resolved, run_id, Some(hash), timeout_secs);
+    let req = stage_job(stage_id, resolved, run_id, Some(hash), timeout_secs, fix);
     decode(remote_job(remote, connector, &req, sink)?)
 }
 
-fn stage_job(stage_id: &str, loop_id: String, run_id: Option<&str>, hash: Option<String>, timeout_secs: Option<u64>) -> JobReq {
+fn stage_job(stage_id: &str, loop_id: String, run_id: Option<&str>, hash: Option<String>, timeout_secs: Option<u64>, fix: bool) -> JobReq {
     JobReq {
         graph: None,
         kind: JobKind::Stage,
@@ -274,6 +275,7 @@ fn stage_job(stage_id: &str, loop_id: String, run_id: Option<&str>, hash: Option
         run_id: run_id.map(str::to_string),
         expected_hash: hash,
         timeout_secs,
+        fix,
     }
 }
 
@@ -286,6 +288,7 @@ pub(crate) fn remote_fault(remote: &Remote, connector: &dyn Connector, grant: &G
     let (project, work) = approval_roots(remote, connector)?;
     grant.store.authorize_fault_at(token, &project, &work, &key, &saved.command, grant.backend, grant.now).map_err(approval_error)?;
     let req = JobReq {
+        fix: false,
         graph: None,
         kind: JobKind::Fault,
         stage_id: String::new(),
@@ -312,6 +315,7 @@ pub(crate) fn remote_env(remote: &Remote, connector: &dyn Connector, grant: &Gra
         None => false,
     };
     let req = JobReq {
+        fix: false,
         graph: None,
         kind: JobKind::Env,
         stage_id: String::new(),

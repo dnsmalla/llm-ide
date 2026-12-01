@@ -795,7 +795,11 @@ async function runInWorktree(d: RunManagerDeps, run: ManagedRun, fs: FsApi): Pro
     applyProgress(progress, e);
     emit();
   };
-  const outcome = interruptedIfLinkLost(run, interruptedIfProjectLeft(run, await d.runLoop(config, { ...withBaselineFor(d.createStageDeps(ctx, loop), run.reuse), log, isCancelled: () => run.cancelled, holdWhilePaused: holdForProject(d, run), onProgress }).finally(() => markerWrites)));
+  const stageDeps = withBaselineFor(d.createStageDeps(ctx, loop), run.reuse);
+  const finished = await d.runLoop(config, { ...stageDeps, log, isCancelled: () => run.cancelled, holdWhilePaused: holdForProject(d, run), onProgress }).finally(() => markerWrites);
+  // The lint auto-fix (or what it left for the agent) is part of the card's summary, not only the trail.
+  const lintNote = stageDeps.lintSummary?.() ?? "";
+  const outcome = interruptedIfLinkLost(run, interruptedIfProjectLeft(run, lintNote ? { ...finished, statusSummary: `${finished.statusSummary} ${lintNote}` } : finished));
   log(outcome.cancelled ? "Loop cancelled." : outcome.passed ? "Loop passed." : `Loop failed: ${outcome.statusSummary}`);
   // Human review mode: a finished run that would auto-ship waits for a person instead. runStatusCode reads the flag.
   const held = holdsForHuman(config, { mode: run.live.mode, statusCode: runStatusCode(outcome), needsDecision: needsDecisionSummary(outcome) !== null, failedRole: outcome.failedStage ? factoryRole(outcome.failedStage) : null });

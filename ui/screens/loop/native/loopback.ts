@@ -7,7 +7,7 @@ import { effectiveReviewAfter } from "./review.ts";
 /** Status code of a run that used up its rounds (or budget) without passing; a warning state, never shipped. */
 export const LOOPBACK_STOPPED_CODE = "stopped.limit";
 
-export type LoopbackReason = "tests" | "review" | "limit" | "nochange" | "baseline";
+export type LoopbackReason = "tests" | "review" | "limit" | "nochange" | "baseline" | "protected";
 
 export interface LoopbackSummary { rounds: number; maxRounds: number; reason: LoopbackReason; findings: string; stopped: boolean }
 /** What a code stage is told when it is re-run after a failed round. */
@@ -86,7 +86,7 @@ export function findingsText(entries: readonly FindingsEntry[], maxChars = FINDI
  * case, and the root-anchored `system/loop`, `llm-doc/loop/test` and `llm-doc/loop/runs` folders. A project's own
  * `system/` or `llm-doc/loop/refactor/` code is NOT bookkeeping.
  */
-function isBookkeeping(path: string): boolean {
+export function isBookkeeping(path: string): boolean {
   const rel = path.replace(/^\.\//, "");
   if (rel.split("/").some((seg) => seg.toLowerCase() === ".factory")) return true;
   return ["system/loop", "llm-doc/loop/test", "llm-doc/loop/runs"].some((dir) => rel === dir || rel.startsWith(`${dir}/`));

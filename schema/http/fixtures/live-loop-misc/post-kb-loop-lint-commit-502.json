@@ -1,0 +1,20 @@
+{
+  "endpoint": "POST /kb/loop/lint-commit",
+  "status": 502,
+  "description": "The lint fix could not be committed (git commit failed). Not recorded in-process: forcing a commit failure needs a broken repository, which the offline tests do not build. The shape is the shared Error envelope.",
+  "request": {
+    "body": {
+      "worktree": "/example/project/system/loop-worktrees/factory-3f9a1c2d",
+      "message": "style: auto-fix lint (ruff check)",
+      "paths": [
+        "src/app.py"
+      ]
+    }
+  },
+  "response": {
+    "error": {
+      "code": "commit_failed",
+      "message": "The lint fix could not be committed."
+    }
+  }
+}

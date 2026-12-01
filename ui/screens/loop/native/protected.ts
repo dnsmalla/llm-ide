@@ -84,6 +84,27 @@ export function isProtectedPath(path: string, extra: readonly string[] = []): bo
   return hit;
 }
 
+/** The protected globs that are NOT test-file families: build and test config, CI and hooks, the Loop's records, .factory, learned knowledge. */
+export const NON_TEST_PROTECTED_GLOBS: readonly string[] = DEFAULT_PROTECTED_GLOBS.filter((glob) => !TEST_FILE_GLOBS.includes(glob));
+
+/**
+ * True when the deterministic lint FIXER may write `path` in its own style commit: a test file (a test-family glob) that
+ * no non-test protected glob and no user glob covers. The owner's decision, and why it is safe: a formatter or a linter
+ * fix cannot weaken a test's assertions the way an agent could, and the change is visible as its own commit. The AI
+ * agent's protection is unchanged: a repair or Implement step still may not edit a test.
+ */
+export function isLintFixerTestFile(path: string, extra: readonly string[] = []): boolean {
+  const userGlobs = extra.filter((glob) => !glob.startsWith("!"));
+  return TEST_FILE_GLOBS.some((glob) => protectedMatch(glob, path))
+    && !NON_TEST_PROTECTED_GLOBS.some((glob) => protectedMatch(glob, path))
+    && !userGlobs.some((glob) => protectedMatch(glob, path));
+}
+
+/** True when a lint fix may NOT write `path`: protected, and not a test file the fixer may touch (see isLintFixerTestFile). */
+export function isLintFixerBlockedPath(path: string, extra: readonly string[] = []): boolean {
+  return isProtectedPath(path, extra) && !isLintFixerTestFile(path, extra);
+}
+
 /** True when `path` is named like a test file (TEST_NAME_GLOBS); a conftest.py or helper in tests/ is not. */
 export function isTestFileName(path: string): boolean {
   return TEST_NAME_GLOBS.some((glob) => globMatch(glob, path));

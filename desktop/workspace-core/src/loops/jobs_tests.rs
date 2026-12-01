@@ -20,6 +20,7 @@ fn project_with_stage(name: &str, command: &str) -> std::path::PathBuf {
 
 fn stage_req(hash: &str) -> JobReq {
     JobReq {
+        fix: false,
         graph: None,
         kind: JobKind::Stage,
         stage_id: "s1".into(),
@@ -109,6 +110,7 @@ fn fault_verify_refuses_a_changed_command() {
     std::fs::create_dir_all(&faults).unwrap();
     std::fs::write(faults.join("f1.md"), "---\nverify: printf new > marker.txt\n---\nbody\n").unwrap();
     let req = JobReq {
+        fix: false,
         graph: None,
         kind: JobKind::Fault,
         stage_id: String::new(),
@@ -137,6 +139,7 @@ fn env_setup_refuses_a_changed_command_on_a_miss() {
     std::fs::write(root.join("system").join("loop.json"), loop_json.to_string()).unwrap();
     let info = prepare_in(&root, &root, "je1", None, "task", &no_forget).unwrap();
     let req = JobReq {
+        fix: false,
         graph: None,
         kind: JobKind::Env,
         stage_id: String::new(),
@@ -162,6 +165,7 @@ fn regression_stage_runs_without_a_hash_outside_a_worktree() {
         { "id": "r1", "kind": "regressionSweep", "enabled": true, "command": "" }] } }] });
     std::fs::write(root.join("system").join("loop.json"), loop_json.to_string()).unwrap();
     let req = JobReq {
+        fix: false,
         graph: None,
         kind: JobKind::Stage,
         stage_id: "r1".into(),
@@ -193,6 +197,7 @@ fn env_setup_runs_without_a_hash_on_a_cache_hit_only() {
     let cancel = AtomicBool::new(false);
     let first = prepare_in(&root, &root, "eh1", None, "task", &no_forget).unwrap();
     let approved = JobReq {
+        fix: false,
         graph: None,
         kind: JobKind::Env,
         stage_id: String::new(),
@@ -208,6 +213,7 @@ fn env_setup_runs_without_a_hash_on_a_cache_hit_only() {
 
     let second = prepare_in(&root, &root, "eh2", None, "task", &no_forget).unwrap();
     let hit = JobReq {
+        fix: false,
         graph: None,
         run_id: Some("eh2".into()),
         expected_hash: None,
@@ -232,6 +238,7 @@ fn env_setup_without_a_hash_on_a_miss_is_refused() {
     std::fs::write(root.join("system").join("loop.json"), loop_json.to_string()).unwrap();
     let info = prepare_in(&root, &root, "en1", None, "task", &no_forget).unwrap();
     let req = JobReq {
+        fix: false,
         graph: None,
         kind: JobKind::Env,
         stage_id: String::new(),
@@ -256,4 +263,71 @@ fn job_timeout_defaults_per_kind() {
     assert_eq!(job_timeout_secs(JobKind::Fault, None), 600);
     assert_eq!(job_timeout_secs(JobKind::Env, Some(60)), 60, "a named limit wins");
     assert_eq!(job_timeout_secs(JobKind::Stage, Some(0)), 1, "clamped to at least a second");
+}
+
+/// A fake `ruff` on a private PATH: it records its arguments in `args.txt` beside itself and exits 1 (findings left).
+fn fake_ruff(name: &str) -> (std::path::PathBuf, ShellEnv) {
+    use std::os::unix::fs::PermissionsExt;
+    let bin = std::env::temp_dir().join(format!("llmide-fake-bin-{name}"));
+    let _ = std::fs::remove_dir_all(&bin);
+    std::fs::create_dir_all(&bin).unwrap();
+    let script = bin.join("ruff");
+    std::fs::write(&script, format!("#!/bin/sh\necho \"$@\" > '{}'\nexit 1\n", bin.join("args.txt").display())).unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:/usr/bin:/bin", bin.display());
+    (bin, ShellEnv::Captured { path, vars: vec![] })
+}
+
+#[test]
+fn stage_job_with_fix_runs_the_derived_fixer_under_the_original_approval() {
+    use crate::loops::worktree::prepare_in;
+    use crate::loops::worktree_test_support::no_forget;
+    let root = project_with_stage("jobs-fix", "ruff check .");
+    prepare_in(&root, &root, "jf1", None, "task", &no_forget).unwrap();
+    let (bin, env) = fake_ruff("fix");
+    let approved = command_hash("ruff check .");
+    let cancel = AtomicBool::new(false);
+    let mut req = stage_req(&approved);
+    req.fix = true;
+    req.run_id = Some("jf1".into());
+    run_job(&root, &req, &env, None, &cancel).expect("the fix runs under the approval of the lint command");
+    assert_eq!(std::fs::read_to_string(bin.join("args.txt")).unwrap().trim(), "check --fix .", "the fixer runs, not the lint");
+    let _ = std::fs::remove_dir_all(&bin);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn stage_job_without_fix_runs_the_approved_lint_unchanged_and_a_stale_hash_still_refuses_a_fix() {
+    use crate::loops::worktree::prepare_in;
+    use crate::loops::worktree_test_support::no_forget;
+    let root = project_with_stage("jobs-plain", "ruff check .");
+    prepare_in(&root, &root, "jp1", None, "task", &no_forget).unwrap();
+    let (bin, env) = fake_ruff("plain");
+    let cancel = AtomicBool::new(false);
+    let mut plain = stage_req(&command_hash("ruff check ."));
+    plain.run_id = Some("jp1".into());
+    run_job(&root, &plain, &env, None, &cancel).unwrap();
+    assert_eq!(std::fs::read_to_string(bin.join("args.txt")).unwrap().trim(), "check .");
+    let mut stale = stage_req(&command_hash("ruff check src"));
+    stale.fix = true;
+    stale.run_id = Some("jp1".into());
+    let refused = run_job(&root, &stale, &env, None, &cancel).unwrap_err();
+    assert_eq!(refused.code, APPROVAL_STALE, "the fix is checked against the approved command too");
+    let _ = std::fs::remove_dir_all(&bin);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_lint_fix_is_refused_without_a_run_worktree() {
+    let root = project_with_stage("jobs-fix-main", "ruff check .");
+    let (bin, env) = fake_ruff("fix-main");
+    let cancel = AtomicBool::new(false);
+    let mut req = stage_req(&command_hash("ruff check ."));
+    req.fix = true;
+    req.run_id = None;
+    let refused = run_job(&root, &req, &env, None, &cancel).unwrap_err();
+    assert!(refused.message.contains("runs only in a Factory run's worktree"), "{}", refused.message);
+    assert!(!bin.join("args.txt").exists(), "the fixer never ran in the main work root");
+    let _ = std::fs::remove_dir_all(&bin);
+    let _ = std::fs::remove_dir_all(&root);
 }

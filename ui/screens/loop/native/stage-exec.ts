@@ -13,13 +13,16 @@ import { ROADMAP_CONTRACT, checkRoadmap } from "./refactor-areas.ts";
 import { TEST_PLAN_PATH, mergeTestPlan, writeTestPlan } from "./test-plan.ts";
 import { ensureDir, runCodeGraph, type GraphDoc } from "./codegraph.ts";
 import { FACTORY_INTAKE_SKILL, FACTORY_REPAIR_HINT, FACTORY_REVIEW_SKILL, FINDINGS_FILE, PLAN_FILE, REFACTOR_MOVE_SKILLS, REVIEW_PATH, TEST_WRITING_SKILLS, agentRunBody, factoryRole, fencedBlock, findingsSection, guardedPaths, isFactoryLoop, reviewDiffSection, unresolvedStepReviewsSection } from "./factory.ts";
-import { changesCode, headAndTail, type FindingsEntry, type LoopbackContext } from "./loopback.ts";
+import { changesCode, headAndTail, isBookkeeping, type FindingsEntry, type LoopbackContext } from "./loopback.ts";
+import { lintOf } from "./lint.ts";
+import { decodeWorktreeDiff } from "./ship-model.ts";
+import { countLintFindings, lintCommitSubject, lintFixedNote, lintLeftNote, lintLeftSection } from "./lint-baseline.ts";
 import { importOnlyFiles } from "./import-only.ts";
 import { followsRegistry, registrySource, stagePromptText } from "./default-stage.ts";
 import { graphDigest, rulesDigest } from "./graph-digest.ts";
 import { INPUT_PATH_SKILLS, pathInside } from "./input-path.ts";
 import type { LoopDefinition, LoopStage } from "./model.ts";
-import { isPytestIniPath, isTestFileName, protectedPaths, revertPlan } from "./protected.ts";
+import { isLintFixerBlockedPath, isPytestIniPath, isTestFileName, protectedPaths, revertPlan } from "./protected.ts";
 import { REGRESSIONS_DIR, runRegression } from "./regression.ts";
 import { capByBudget, type RunnerDeps, type StageOutcome, type StageRunResult } from "./runner.ts";
 import { noteUnresolvedStep, readRunFile, reviewStepOnce, takeStepSnapshot } from "./step-review-exec.ts";
@@ -70,6 +73,12 @@ export interface StageExecContext {
 export interface HaltState {
   reason: string | null;
   isError: boolean;
+  /** Factory only: lint findings the baseline could not auto-fix; the first Implement step is told them, then this is cleared. */
+  lintLeft?: string;
+  /** Factory only: the lint trail lines the run card shows in its summary (fixed, or left for the agent). */
+  lintNotes?: string[];
+  /** Factory only: the worktree tree after the baseline; the Implement changes are measured from it. */
+  baselineTree?: string | null;
   /** The files each move stage's batch named when it first ran, so a loopback round keeps that scope. */
   plannedByStage?: Map<string, string[]>;
   /** The test files each test-writing stage created for its current step: reset when the stage starts a step (a run
@@ -182,17 +191,18 @@ export function stopForLostLink(ctx: StageExecContext): StageRunResult {
   return { ok: false, output: "Stage stopped: the connection to the server was lost." };
 }
 
-async function runShell(ctx: StageExecContext, s: LoopStage, target: LoopDefinition): Promise<StageRunResult> {
+async function runShell(ctx: StageExecContext, s: LoopStage, target: LoopDefinition, fix = false): Promise<StageRunResult> {
   const approvalToken = await ctx.approvalToken(s);
   let r: ShellRun;
   try {
-    r = await ctx.host<ShellRun>("loop_run_stage", { stageId: s.id, loopId: target.id, approvalToken, timeoutSecs: s.timeoutSeconds, ...stageHostArgs(ctx.runId) });
+    // A fix runs the linter's auto-fixer under the SAME approval: the host checks the approved command, then derives the fix.
+    r = await ctx.host<ShellRun>("loop_run_stage", { stageId: s.id, loopId: target.id, approvalToken, timeoutSecs: s.timeoutSeconds, ...(fix ? { fix: true } : {}), ...stageHostArgs(ctx.runId) });
   } catch (e) {
     if (!isLostConnection(e)) throw e;
     return stopForLostLink(ctx);
   }
   if (r.cancelled) ctx.markCancelled();
-  return { ok: !r.timedOut && !r.cancelled && r.exitCode === 0, output: r.cancelled ? "Stage cancelled." : [r.stdout, r.stderr, ...(r.timedOut ? [`Timed out after ${s.timeoutSeconds ?? "?"} s.`] : [])].filter(Boolean).join("\n") };
+  return { ok: !r.timedOut && !r.cancelled && r.exitCode === 0, exitCode: r.exitCode, timedOut: r.timedOut, cancelled: r.cancelled, output: r.cancelled ? "Stage cancelled." : [r.stdout, r.stderr, ...(r.timedOut ? [`Timed out after ${s.timeoutSeconds ?? "?"} s.`] : [])].filter(Boolean).join("\n") };
 }
 
 async function runRegressionStage(ctx: StageExecContext, s: LoopStage, prefix: string): Promise<StageRunResult> {
@@ -274,6 +284,11 @@ async function runSkill(ctx: StageExecContext, s: LoopStage, target: LoopDefinit
   if (target.goal) parts.push(`Loop goal: ${target.goal}`);
   if (target.acceptanceCriteria) parts.push(`Acceptance criteria: ${target.acceptanceCriteria}`);
   parts.push(...runCommandLines(ctx.runCommand));
+  // The first Implement step after a baseline lint the auto-fix could not clear: the lint findings come first, once.
+  if (halt.lintLeft && factoryRole(s) === "implement") {
+    parts.push(lintLeftSection(halt.lintLeft));
+    halt.lintLeft = undefined;
+  }
   // The person's task is not the plan's next step: marking one would hide a file that was never tested.
   if (ctx.runCommand && s.skillId === "skills/test-gap-writer") parts.push("For this run, take no step from the test plan and do not edit the plan.");
   const inputPath = target.inputPath ?? "";
@@ -758,8 +773,169 @@ async function recordRoundFindings(ctx: StageExecContext, loop: LoopDefinition, 
   }
 }
 
+/** Runs a known linter's auto-fixer for one approved lint stage, in the run's worktree. Its exit code is not the verdict: the caller re-runs the lint. */
+export function runLintFixer(ctx: StageExecContext, s: LoopStage, target: LoopDefinition): Promise<StageRunResult> {
+  return runShell(ctx, s, target, true);
+}
+
+/**
+ * True when a failing lint stage is lint RED: the linter ran and exited with one of its documented findings codes. A
+ * timeout, a cancel, a signal or crash, or "not found" (126/127) is not lint red, so the run stops as a plain failure.
+ */
+export function isLintFindingsRun(r: StageRunResult, findingsExit: readonly number[]): boolean {
+  return !r.ok && r.timedOut !== true && r.cancelled !== true && typeof r.exitCode === "number" && findingsExit.includes(r.exitCode);
+}
+
+/** Commits one fixer's files as the lint fix's own commit. The core refuses protected paths itself. */
+async function commitLintFix(ctx: StageExecContext, subject: string, paths: readonly string[]): Promise<boolean> {
+  if (ctx.runId === null || paths.length === 0) return false;
+  try {
+    const r = await ctx.core.request<{ committed?: boolean }>("/kb/loop/lint-commit", { method: "POST", body: { worktree: ctx.runRoot, message: subject, paths: [...paths] }, timeoutMs: 60_000 });
+    return r.committed === true;
+  } catch (e) {
+    ctx.log(`lint fix not committed: ${e instanceof Error ? e.message : String(e)}; its changes stay in the worktree`);
+    return false;
+  }
+}
+
+/** Records a lint line for the run card as well as the trail. */
+function noteLint(halt: HaltState, line: string): void {
+  halt.lintNotes = [...(halt.lintNotes ?? []), line];
+}
+
+/** The tree the run's Implement changes are measured from: the worktree after the baseline (and its lint fix). */
+async function baselineCheckpoint(ctx: StageExecContext): Promise<string | null> {
+  if (ctx.runId === null) return null;
+  try {
+    const tree = await ctx.host<unknown>("loop_worktree_checkpoint", { runId: ctx.runId });
+    return typeof tree === "string" && tree !== "" ? tree : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The result of one fixer: a stop message (a protected file, or a change that could not be read) or null to carry on. */
+interface FixerOutcome { stop: string | null }
+
+/**
+ * Runs one linter's fixer and handles what it wrote. Any file the fixer changed that is PROTECTED is reverted here,
+ * whatever the loop's protectedPathPolicy says (off and warn too), and the run stops: a lint fix never edits tests or
+ * the pipeline. The other changed files are committed as the lint fix's own commit.
+ */
+async function runOneFixer(ctx: StageExecContext, loop: LoopDefinition, halt: HaltState, stage: LoopStage, tool: string): Promise<FixerOutcome> {
+  const before = await dirtyBefore(ctx);
+  const fixed = await runLintFixer(ctx, stage, loop);
+  ctx.log(`$ Lint fix: ${stage.name}`);
+  ctx.log(fixed.output);
+  ctx.log("");
+  const now = await changedPathsNow(ctx);
+  if (before === null || now === null) return { stop: "the lint fixer's changes could not be read, so the run stopped" };
+  // Only the paths the fixer dirtied: a file that was already dirty before the fixer is the user's, never named.
+  const fixerPaths = now.filter((p) => !before.has(p) && !isBookkeeping(p));
+  // The fixer may write a TEST file (see isLintFixerTestFile: committed in its own style commit), but never a build,
+  // CI, hook, Loop-record or .factory file: those are reverted and the run stops.
+  const touchedProtected = fixerPaths.filter((p) => isLintFixerBlockedPath(p, loop.config.extraProtectedGlobs));
+  if (touchedProtected.length > 0) {
+    // Every path here was clean before the fixer ran, so the fixer created an untracked one: `created` lets the revert
+    // delete it (a tracked file is restored from the index, and `created` never applies to it). A revert that fails
+    // still stops the run, so a protected file is never left behind to be verified or shipped.
+    const list = touchedProtected.join(", ");
+    try {
+      await ctx.host("loop_revert_paths", { paths: touchedProtected, created: touchedProtected, ...changedPathArgs(ctx.runId, ctx.projectRoot) });
+    } catch (e) {
+      return { stop: `the lint fixer touched a protected file (${list}) and it could not be reverted (${e instanceof Error ? e.message : String(e)}); the run stopped` };
+    }
+    return { stop: `the lint fixer touched a protected file (${list}); the run stopped` };
+  }
+  if (fixerPaths.length > 0) {
+    noteLint(halt, lintFixedNote(tool, fixerPaths.length));
+    ctx.log(lintFixedNote(tool, fixerPaths.length));
+    if (!(await commitLintFix(ctx, lintCommitSubject(tool), fixerPaths))) ctx.log("The lint fix is left uncommitted in the worktree; Ship will include it.");
+  }
+  return { stop: null };
+}
+
+/** The result of the baseline: a failing result that stops the run, or ok when the run may carry on. */
+export interface BaselineResult { ok: boolean; stage: LoopStage; output: string; costUsd?: number; /** The card's summary when the stop is not a failing Verify (a protected lint fix). */ summary?: string; reason?: "protected" }
+
+/**
+ * The Factory baseline: the Verify set run on the untouched branch before the first code step. A failing non-lint stage
+ * (a test), a lint that did not exit with its findings code (timeout, not found, crash), or a cancel stops the run as
+ * before. When only lint is red: every fixable linter's fixer runs first (each one's files committed as its own commit),
+ * then every lint stage is re-checked once. A lint still red, or with no fixer, goes to the first Implement step through
+ * `halt.lintLeft`. A protected file touched by a fixer stops the run.
+ */
+export async function runBaselineCheck(ctx: StageExecContext, loop: LoopDefinition, halt: HaltState, verifyStages: LoopStage[]): Promise<BaselineResult | null> {
+  let costUsd = 0;
+  const lintFailed: { stage: LoopStage; output: string; tool: string; fixable: boolean }[] = [];
+  for (const stage of verifyStages) {
+    ctx.log(`$ Baseline: ${stage.name}`);
+    const r = await runOneStage(ctx, stage, loop, [], halt);
+    ctx.log(r.output);
+    ctx.log("");
+    costUsd += r.usage?.costUsd ?? 0;
+    if (r.ok) continue;
+    const lint = lintOf(stage.command);
+    if (lint === null || !isLintFindingsRun(r, lint.findingsExit)) return { ok: false, stage, output: r.output, costUsd };
+    lintFailed.push({ stage, output: r.output, tool: lint.tool, fixable: lint.fixable });
+  }
+  if (lintFailed.length === 0) return null;
+  for (const lint of lintFailed) {
+    if (!lint.fixable) continue;
+    if (ctx.isCancelled()) break;
+    let outcome: FixerOutcome;
+    try {
+      outcome = await runOneFixer(ctx, loop, halt, lint.stage, lint.tool);
+    } catch (e) {
+      // A fixer that could not run is not a pass: the lint is re-checked below and, if still red, goes to the agent.
+      ctx.log(`lint fix did not run: ${e instanceof Error ? e.message : String(e)}`);
+      continue;
+    }
+    if (outcome.stop !== null) return { ok: false, stage: lint.stage, output: outcome.stop, costUsd, summary: outcome.stop, reason: "protected" };
+  }
+  const left: string[] = [];
+  for (const lint of lintFailed) {
+    if (!lint.fixable) {
+      noteLint(halt, lintLeftNote(countLintFindings(lint.output)));
+      ctx.log(lintLeftNote(countLintFindings(lint.output)));
+      left.push(lint.output);
+      continue;
+    }
+    if (ctx.isCancelled()) break;
+    let again: StageRunResult;
+    try {
+      again = await runOneStage(ctx, lint.stage, loop, [], halt);
+    } catch (e) {
+      ctx.log(`lint re-check did not run: ${e instanceof Error ? e.message : String(e)}`);
+      noteLint(halt, lintLeftNote(countLintFindings(lint.output)));
+      left.push(lint.output);
+      continue;
+    }
+    ctx.log(`$ Baseline: ${lint.stage.name} (after the lint fix)`);
+    ctx.log(again.output);
+    ctx.log("");
+    if (again.ok) continue;
+    noteLint(halt, lintLeftNote(countLintFindings(again.output)));
+    ctx.log(lintLeftNote(countLintFindings(again.output)));
+    left.push(again.output);
+  }
+  if (left.length > 0) halt.lintLeft = left.join("\n\n");
+  // ok: the run carries on. Its Implement step reads halt.lintLeft; its final Verify still has to pass lint.
+  return { ok: true, stage: lintFailed[0].stage, output: "", costUsd };
+}
+
+/** The paths the run changed since `tree`, or null when the host cannot say. */
+async function changedSinceTree(ctx: StageExecContext, tree: string): Promise<string[] | null> {
+  if (ctx.runId === null) return runChangesNow(ctx);
+  try {
+    return decodeWorktreeDiff(await ctx.host<unknown>("loop_worktree_diff", { runId: ctx.runId, since: tree })).files;
+  } catch {
+    return null;
+  }
+}
+
 /** The runner deps that execute stages for one run. Each call has its own halt state. */
-export function createStageDeps(ctx: StageExecContext, loop: LoopDefinition): Pick<RunnerDeps, "runStage" | "repair" | "halt" | "haltIsError" | "snapshotBefore" | "reviewStep" | "noteUnresolvedReview" | "codeChanged" | "baselineCheck" | "gateLoopback"> & { recordFindings(stage: LoopStage, entry: FindingsEntry): Promise<void> } {
+export function createStageDeps(ctx: StageExecContext, loop: LoopDefinition): Pick<RunnerDeps, "runStage" | "repair" | "halt" | "haltIsError" | "snapshotBefore" | "reviewStep" | "noteUnresolvedReview" | "codeChanged" | "baselineCheck" | "gateLoopback"> & { recordFindings(stage: LoopStage, entry: FindingsEntry): Promise<void>; /** The lint line(s) for the run card; empty when no lint was involved. */ lintSummary?(): string } {
   const halt: HaltState = { reason: null, isError: false };
   return {
     async runStage(s, prior, loopback) {
@@ -786,7 +962,8 @@ export function createStageDeps(ctx: StageExecContext, loop: LoopDefinition): Pi
     recordFindings: (_stage, entry) => recordRoundFindings(ctx, loop, entry),
     // Factory only: its work item may be no code task at all (closing issues), and a red baseline must not be repaired.
     ...(isFactoryLoop(loop) ? {
-      codeChanged: async () => changesCode(await runChangesNow(ctx)),
+      // Measured from the baseline's tree, so the lint fix's own commit never counts as the Implement's change.
+      codeChanged: async () => changesCode(halt.baselineTree ? await changedSinceTree(ctx, halt.baselineTree) : await runChangesNow(ctx)),
       gateLoopback: async (s: LoopStage) => {
         if (factoryRole(s) !== "reviewGate") return null;
         const implement = loop.config.stages.find((c) => c.enabled && factoryRole(c) === "implement");
@@ -797,15 +974,11 @@ export function createStageDeps(ctx: StageExecContext, loop: LoopDefinition): Pi
         return implement && review && asksForChanges ? { codeStageId: implement.id, findings: review } : null;
       },
       baselineCheck: async (verifyStages: LoopStage[]) => {
-        for (const stage of verifyStages) {
-          ctx.log(`$ Baseline: ${stage.name}`);
-          const r = await runOneStage(ctx, stage, loop, [], halt);
-          ctx.log(r.output);
-          ctx.log("");
-          if (!r.ok) return { ok: false, stage, output: r.output, costUsd: r.usage?.costUsd };
-        }
-        return null;
+        const result = await runBaselineCheck(ctx, loop, halt, verifyStages);
+        if (result === null || result.ok) halt.baselineTree = await baselineCheckpoint(ctx);
+        return result;
       },
+      lintSummary: () => (halt.lintNotes ?? []).join(" "),
     } : {}),
   };
 }

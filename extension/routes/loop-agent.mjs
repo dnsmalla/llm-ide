@@ -46,7 +46,7 @@ import { verifyBusHostProof } from '../core/host-approval.mjs';
 import { getSecret, makeSecretReader } from '../server/vault.mjs';
 import { createDraftPr, assertSafeBaseBranch } from '../agents/github-pr.mjs';
 import {
-  commitAndPush, createDraftMr, findOpenRequest, neutraliseMentions, parseShipBody, parseSyncBody, scanShipText, isFactoryWorktree, isProviderWebUrl, originMatchesRepo, mergedHeadOf, fetchBase,
+  commitAndPush, commitLintFix, createDraftMr, currentBranch, findOpenRequest, lintStyleNote, neutraliseMentions, parseLintCommitBody, parseShipBody, parseSyncBody, scanShipText, isFactoryWorktree, isProviderWebUrl, originMatchesRepo, mergedHeadOf, fetchBase,
 } from '../agents/factory-ship.mjs';
 import { pollRequest, MAX_SHIP_STATUS_REQUESTS } from '../agents/factory-status.mjs';
 
@@ -169,6 +169,7 @@ export async function handleLoopAgentRoutes(req, res, { userId } = {}, deps = {}
   const routePath = (req.url || '').split('?')[0];
   if (req.method === 'POST' && routePath === '/kb/loop/ship-status') return handleShipStatus(req, res, userId);
   if (req.method === 'POST' && routePath === '/kb/loop/sync-base') return handleSyncBase(req, res, { userId }, deps);
+  if (req.method === 'POST' && routePath === '/kb/loop/lint-commit') return handleLintCommit(req, res, { userId }, deps);
   if (!(req.method === 'POST' && (req.url || '').split('?')[0] === '/kb/loop/agent-run')) return false;
 
   const body = parseJSON(await readBody(req, 2 * 1024 * 1024));
@@ -448,6 +449,37 @@ async function handleSyncBase(req, res, { userId } = {}, deps = {}) {
   return true;
 }
 
+// POST /kb/loop/lint-commit { worktree, message, paths } → { committed, files }.
+// Commits the Factory baseline's lint auto-fix as its own `style:` commit in the run's branch. Same host proof and
+// worktree proof as the ship route; the message must be a lint-fix subject, so this route cannot make another commit.
+// Nothing is pushed: Ship pushes the branch later.
+async function handleLintCommit(req, res, { userId } = {}, deps = {}) {
+  if (!verifyBusHostProof(req)) return shipFail(res, 403, 'HOST_PROOF_REQUIRED', 'This route is for the desktop app only');
+  const v = parseLintCommitBody(parseJSON(await readBody(req, SHIP_BODY_LIMIT)));
+  if (v.error) return shipFail(res, 400, 'VALIDATION_FAILED', v.error);
+  const projectId = projectIdForFolder(getDb(), v.worktree);
+  const hubRefusal = hubFolderRefusal(v.worktree, projectId);
+  if (hubRefusal) return shipFail(res, hubRefusal.status, hubRefusal.code, hubRefusal.message);
+  if (enforceRouteAuthority(getDb(), req, res)) return true;
+  if (projectId) {
+    const decision = authorizeAction(getDb(), userId, 'external.write', { projectId, req });
+    if (!decision.ok) return shipFail(res, decision.status, decision.code, decision.message);
+  }
+  let engine;
+  try { engine = await loadLoopEngine(); } catch { return shipFail(res, 502, 'INTERNAL_ERROR', 'The Loop engine could not be loaded'); }
+  const rootCheck = (deps.validateRoot ?? engine.validateLoopRepoRoot)(userId, v.worktree);
+  const branch = rootCheck.ok ? await currentBranch(rootCheck.root) : '';
+  if (!rootCheck.ok || !isFactoryWorktree(rootCheck.root, branch)) {
+    return shipFail(res, 400, 'invalid_worktree', 'This is not a Loop worktree of a repository on your allow-list.');
+  }
+  try {
+    sendJSON(res, 200, await commitLintFix(rootCheck.root, v.message, v.paths));
+  } catch {
+    return shipFail(res, 502, 'commit_failed', 'The lint fix could not be committed.');
+  }
+  return true;
+}
+
 // POST /kb/loop/ship: the Factory's only push, from a user click in the desktop Loop screen.
 // Body { worktree, branch, provider: 'github'|'gitlab', repo, base, title, body?, patchId }
 // → { url, commit, reused }. Commit + secret scan + push happen BEFORE any provider call, so a
@@ -495,6 +527,9 @@ async function handleLoopShip(req, res, { userId } = {}, deps = {}) {
   const name = SHIP_PROVIDER_NAME[v.provider];
   const token = getSecret(getDb(), userId, `${v.provider}.token`);
   if (!token) return shipFail(res, 400, `${v.provider.toUpperCase()}_TOKEN_MISSING`, `Add a ${name} token in Settings → Built-in keys first.`);
+  // A baseline lint auto-fix is its own commit in this branch: the MR says so, so a reviewer knows why it is there.
+  const lintNote = await lintStyleNote(rootCheck.root, v.branch);
+  if (lintNote) v.body = v.body ? `${v.body}\n\n${lintNote}` : lintNote;
   let commit;
   let secretOverride = null;
   try {
