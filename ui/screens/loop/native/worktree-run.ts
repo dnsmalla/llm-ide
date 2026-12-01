@@ -120,8 +120,20 @@ export type RunEnd = "ship" | "hold" | "discard" | "keep";
 /** Record fields of a run held for a person (RunEnd "hold"): the same `awaiting` fact the Factory writes, why it was
  *  held (Final review: Human, or files an earlier run left in the worktree), and the merged MR a restarted branch may
  *  replace, so the board can ship it the way the run end would have. */
-export function heldFields(mergedMr: string | null, reason: HeldReason): { awaiting: { held: "success"; kind: "passed"; failedStage: null; reason: HeldReason }; mergedMr?: string } {
-  return { awaiting: { held: "success", kind: "passed", failedStage: null, reason }, ...(mergedMr ? { mergedMr } : {}) };
+export function heldFields(mergedMr: string | null, reason: HeldReason, stepReviewNote = ""): { awaiting: { held: "success"; kind: "passed"; failedStage: null; reason: HeldReason; stepReviewNote?: string }; mergedMr?: string } {
+  return { awaiting: { held: "success", kind: "passed", failedStage: null, reason, ...(stepReviewNote ? { stepReviewNote } : {}) }, ...(mergedMr ? { mergedMr } : {}) };
+}
+
+/** The exact text runner.ts's stepReviewNote writes: a leading " · " and two counts, each a plain non-negative integer. */
+const STEP_REVIEW_NOTE_RE = /^ \u00b7 step reviews: (0|[1-9]\d{0,5}) unresolved, (0|[1-9]\d{0,5}) skipped$/;
+
+/** The step-review note a held record stores, or undefined unless it is exactly what stepReviewNote can produce. The note
+ *  is pasted into the MR body as markdown, so anything else (a newline, a heading, a link, an @mention) is dropped rather
+ *  than trimmed: a damaged record must not be able to inject content into the MR. Zero of both counts is never written. */
+export function decodeStepReviewNote(v: unknown): string | undefined {
+  const m = typeof v === "string" ? STEP_REVIEW_NOTE_RE.exec(v) : null;
+  if (!m || Number(m[1]) + Number(m[2]) === 0) return undefined;
+  return v as string;
 }
 
 /** Why a passed run was held: the loop's Final review is Human, or its worktree held files an earlier run left. */

@@ -374,7 +374,7 @@ test("a run held for a person is recorded as awaiting review, with why and what 
   // The Loop page's run end writes these for a hold (a source check on run-finish.ts, which builds the record).
   const screen = readFileSync(new URL("../native/run-finish.ts", import.meta.url), "utf8");
   assert.match(screen, /statusCode: runStatusCode\(\{ \.\.\.outcome, awaitingReview: end === "hold" \}\)/);
-  assert.match(screen, /end === "hold" \? heldFields\(i\.mergedMr, heldReason\)/);
+  assert.match(screen, /end === "hold" \? heldFields\(i\.mergedMr, heldReason, stepReviewNoteFor\(outcome\)\)/);
   // Leftovers from an earlier run win over Human: they must be reviewed in the diff, never shipped with one click.
   assert.match(screen, /const heldReason: HeldReason = i\.leftoverFiles === null \|\| \(i\.leftoverFiles \?\? 0\) > 0 \? "leftoverFiles" : "human";/);
 });

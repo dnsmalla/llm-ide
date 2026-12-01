@@ -204,8 +204,17 @@ export async function runNativeLoop(config: LoopEngineConfig, rawDeps: RunnerDep
   // A spent review budget never stops the run: the findings carry forward to the final review and the MR, which
   // are the human hand-off. Only the cost ceiling ends a run from inside a review.
   // A loopback stop already names why it stopped, so the "unresolved" suffix would only repeat it.
-  const note = outcome.loopback?.stopped && outcome.loopback.reason !== "limit" ? "" : stepReviewNote(reviews.outcomes);
+  const note = stepReviewNoteFor({ loopback: outcome.loopback, stepReviews: reviews.outcomes });
   return { ...outcome, stepReviews: reviews.outcomes, statusSummary: `${outcome.statusSummary}${note}` };
+}
+
+/**
+ * The step-review note a run's summary and its MR both show. A loopback stop that already names its own reason gets none,
+ * so the summary and the MR can never disagree about what stopped the run.
+ */
+export function stepReviewNoteFor(outcome: { loopback?: LoopRunOutcome["loopback"]; stepReviews?: readonly Pick<StepReviewOutcome, "verdict">[] }): string {
+  if (outcome.loopback?.stopped && outcome.loopback.reason !== "limit") return "";
+  return stepReviewNote(outcome.stepReviews ?? []);
 }
 
 /** The summary suffix naming step reviews a person still has to look at; empty when every review approved. */

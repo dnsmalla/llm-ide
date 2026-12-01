@@ -12,7 +12,7 @@ import { clampIterations, type LoopDefinition, type LoopEngineConfig, type LoopS
 import { copyReadiness } from "./readiness-copy.ts";
 import { LINK_LOST_SUMMARY, readPending, takeInterrupted, writePending, type PendingRecord } from "./pending-records.ts";
 import { LOOPBACK_STOPPED_CODE, loopbackRecord } from "./loopback.ts";
-import { runNativeLoop, runStatusCode, stepReviewNote, type LoopRunOutcome, type ProgressEvent as RunProgressEvent } from "./runner.ts";
+import { runNativeLoop, runStatusCode, stepReviewNoteFor, type LoopRunOutcome, type ProgressEvent as RunProgressEvent } from "./runner.ts";
 import { autoShipKind, holdsForHuman, type AutoShipKind } from "./ship-model.ts";
 import { postSignal, runSignalPayload } from "./improve/signals.ts";
 import { createModelTracker } from "./step-model.ts";
@@ -604,7 +604,8 @@ async function executeFactoryRun(d: RunManagerDeps, run: ManagedRun, fs: FsApi, 
       run.live.note = "Opening the MR";
       emit();
       const f = finished;
-      const line = await d.autoShip({ runId: run.live.runId, projectRoot: run.live.projectRoot, mode: run.live.mode, item: run.item, info: f.info, entry, statusCode: runStatusCode(f.outcome), needsDecision: needsDecisionSummary(f.outcome) !== null, failedStage: f.outcome.failedStage, ...(stepReviewNote(f.outcome.stepReviews ?? []) ? { stepReviewNote: stepReviewNote(f.outcome.stepReviews ?? []) } : {}), runPrefix: repoPrefixFor(run.live.projectRoot, f.info.worktree) }).catch((e: unknown) => `MR not opened: ${e instanceof Error ? e.message : String(e)}`);
+      const reviewNote = stepReviewNoteFor(f.outcome);
+      const line = await d.autoShip({ runId: run.live.runId, projectRoot: run.live.projectRoot, mode: run.live.mode, item: run.item, info: f.info, entry, statusCode: runStatusCode(f.outcome), needsDecision: needsDecisionSummary(f.outcome) !== null, failedStage: f.outcome.failedStage, ...(reviewNote ? { stepReviewNote: reviewNote } : {}), runPrefix: repoPrefixFor(run.live.projectRoot, f.info.worktree) }).catch((e: unknown) => `MR not opened: ${e instanceof Error ? e.message : String(e)}`);
       if (line) appendLog(run, line);
       shipLine = line;
     }
@@ -838,7 +839,7 @@ const shippingHeld = new Set<string>();
  * `statusCode` / `shipped` describe the record the card was drawn from; a stale card (no longer awaiting, or already
  * shipped) is refused so an old click cannot open a second MR.
  */
-export async function shipHeldRun(projectRoot: string, item: RunItem, facts: { runId: string; entry: { id: string; startedAt: string }; statusCode?: string; shipped?: boolean; awaiting: { held: "success" | "failed"; kind: AutoShipKind; failedStage: string | null }; /** A non-Factory loop's name (its MR title and trail). */ processName?: string; /** The merged MR a restarted loop branch may replace. */ mergedMr?: string | null }): Promise<string> {
+export async function shipHeldRun(projectRoot: string, item: RunItem, facts: { runId: string; entry: { id: string; startedAt: string }; statusCode?: string; shipped?: boolean; awaiting: { held: "success" | "failed"; kind: AutoShipKind; failedStage: string | null; /** The step-review note the run was held with (see stepReviewNoteFor). */ stepReviewNote?: string }; /** A non-Factory loop's name (its MR title and trail). */ processName?: string; /** The merged MR a restarted loop branch may replace. */ mergedMr?: string | null }): Promise<string> {
   const d = requireDeps();
   if (!d.autoShip) return "";
   if ((facts.statusCode !== undefined && facts.statusCode !== "awaiting_review") || facts.shipped) return "Not approved: this run is no longer waiting for review.";
@@ -847,7 +848,7 @@ export async function shipHeldRun(projectRoot: string, item: RunItem, facts: { r
   shippingHeld.add(facts.runId);
   const info = await findWorktree(d, facts.runId).catch(() => null);
   if (!info) { shippingHeld.delete(facts.runId); return d.activeProject() !== projectRoot ? "Open its project to approve this run." : "MR not opened: the run's worktree was removed."; }
-  return d.autoShip({ runId: facts.runId, projectRoot, mode: "full", item, info, entry: facts.entry, statusCode: facts.awaiting.held, needsDecision: false, failedStage: null, kind: facts.awaiting.kind, runPrefix: repoPrefixFor(projectRoot, info.worktree), ...(facts.processName ? { processName: facts.processName } : {}), ...(facts.mergedMr ? { mergedMr: facts.mergedMr } : {}) })
+  return d.autoShip({ runId: facts.runId, projectRoot, mode: "full", item, info, entry: facts.entry, statusCode: facts.awaiting.held, needsDecision: false, failedStage: null, kind: facts.awaiting.kind, runPrefix: repoPrefixFor(projectRoot, info.worktree), ...(facts.awaiting.stepReviewNote ? { stepReviewNote: facts.awaiting.stepReviewNote } : {}), ...(facts.processName ? { processName: facts.processName } : {}), ...(facts.mergedMr ? { mergedMr: facts.mergedMr } : {}) })
       .catch((e: unknown) => `MR not opened: ${e instanceof Error ? e.message : String(e)}`)
       .finally(() => { shippingHeld.delete(facts.runId); });
 }
@@ -887,11 +888,13 @@ export function repoRelFor(repo: string | null, projectRoot: string, workRoot: s
 }
 
 /** The `awaiting` record fact of a held run: what the run would have shipped as, so Approve can ship it that way. */
-function awaitingFact(o: LoopRunOutcome, mode: RunMode): { awaiting?: { held: "success" | "failed"; kind: AutoShipKind; failedStage: string | null } } {
+function awaitingFact(o: LoopRunOutcome, mode: RunMode): { awaiting?: { held: "success" | "failed"; kind: AutoShipKind; failedStage: string | null; stepReviewNote?: string } } {
   if (!o.awaitingReview) return {};
   const held = o.passed ? "success" : "failed";
   const kind = autoShipKind({ mode, statusCode: held, needsDecision: false, failedRole: o.failedStage ? factoryRole(o.failedStage) : null });
-  return kind ? { awaiting: { held, kind, failedStage: o.failedStage?.name ?? null } } : {};
+  // Stored so Approve opens the MR with the same step-review warning the automatic finish would have written.
+  const reviewNote = stepReviewNoteFor(o);
+  return kind ? { awaiting: { held, kind, failedStage: o.failedStage?.name ?? null, ...(reviewNote ? { stepReviewNote: reviewNote } : {}) } } : {};
 }
 
 async function saveRecord(d: RunManagerDeps, run: ManagedRun, fs: FsApi, f: Finished, started: Date): Promise<{ id: string; startedAt: string } | null> {

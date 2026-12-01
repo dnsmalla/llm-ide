@@ -1374,3 +1374,42 @@ test("withBaselineFor drops only the baseline check, and only for a reused workt
   assert.equal("baselineCheck" in reused, false);
   assert.equal(reused.halt, deps.halt);
 });
+
+test("a passed run with unresolved step reviews ships its MR with the step-review note", async () => {
+  const calls = [];
+  setup({ autoShip: async (e) => { calls.push(e); return "Draft MR: https://example/mr/4"; } });
+  const a = rm.startRun("/p", item(4), "full");
+  await settle();
+  await finish(a, { ...PASSED, stepReviews: [{ stageId: "s2", stageName: "Verify", verdict: "unresolved", attempts: 3, findings: "x" }] });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].stepReviewNote, " \u00b7 step reviews: 1 unresolved, 0 skipped");
+});
+
+test("a held run stores its step-review note, and Approve opens the MR with it", async () => {
+  const shipped = [];
+  setup({
+    loadFactoryLoop: async () => ({ ...FACTORY_LOOP, config: { ...structuredClone(FACTORY_LOOP.config), reviewMode: "human" } }),
+    autoShip: async (e) => { shipped.push(e); return "Draft MR: https://example/mr/5"; },
+  });
+  const a = rm.startRun("/p", item(5), "full");
+  await settle();
+  await finish(a, { ...PASSED, stepReviews: [{ stageId: "s2", stageName: "Verify", verdict: "skipped", attempts: 0, findings: "", reason: "no diff" }] });
+  const rec = world.records.at(-1);
+  assert.equal(rec.record.awaiting.stepReviewNote, " \u00b7 step reviews: 0 unresolved, 1 skipped");
+  assert.deepEqual(shipped.map((e) => e.statusCode), ["awaiting_review"], "the automatic finish only asks autoShip to hold the run");
+  world.list = [{ runId: rec.record.worktree.runId, project: "/p", repo: "/p", worktree: "/p/system/loop-worktrees/x", branch: "factory/x", baseCommit: "abc" }];
+  await rm.shipHeldRun("/p", item(5), { runId: rec.record.worktree.runId, entry: rec.entry, statusCode: "awaiting_review", shipped: false, awaiting: rec.record.awaiting });
+  assert.equal(shipped.length, 2);
+  assert.equal(shipped[1].statusCode, "success");
+  assert.equal(shipped[1].stepReviewNote, " \u00b7 step reviews: 0 unresolved, 1 skipped");
+});
+
+test("shipHeldRun passes a stored step-review note through, and sends none when the held run had none", async () => {
+  const shipped = [];
+  setup({ autoShip: async (e) => { shipped.push(e); return "Draft MR: https://example/mr/6"; } });
+  world.list = [{ runId: "r6", project: "/p", repo: "/p", worktree: "/p/system/loop-worktrees/r6", branch: "factory/r6", baseCommit: "abc" }];
+  await rm.shipHeldRun("/p", item(6), { runId: "r6", entry: { id: "e6", startedAt: "x" }, awaiting: { held: "success", kind: "passed", failedStage: null, stepReviewNote: " \u00b7 step reviews: 2 unresolved, 0 skipped" } });
+  await rm.shipHeldRun("/p", item(6), { runId: "r6", entry: { id: "e7", startedAt: "x" }, awaiting: { held: "success", kind: "passed", failedStage: null } });
+  assert.equal(shipped[0].stepReviewNote, " \u00b7 step reviews: 2 unresolved, 0 skipped");
+  assert.equal("stepReviewNote" in shipped[1], false);
+});

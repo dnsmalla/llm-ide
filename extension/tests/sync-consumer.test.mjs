@@ -180,3 +180,18 @@ test('a long turn that keeps streaming is never cut off; only a silent one is ca
   await drainOnce({ userId: t.u, store: t.store, now: NOW + 2000, deps: silent });
   assert.deepEqual(await t.reply(id2), { v: 1, requestId: id2, ok: false, code: 'turn_failed' });
 });
+
+test('an event delivered after the turn ended neither re-arms the idle timer nor cancels the next turn', async () => {
+  const t = setup();
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const id = await t.send({});
+  let late = null;
+  const quick = { ...t.deps(), idleMs: 20, turn: async (args) => { late = args.onEvent; args.onEvent({ type: 'delta', text: 'done' }); } };
+  await drainOnce({ userId: t.u, store: t.store, now: NOW + 1000, deps: quick });
+  assert.deepEqual(await t.reply(id), { v: 1, requestId: id, ok: true, text: 'done', finishedAt: NOW + 1000 });
+  const cancelsAtEnd = t.calls.filter((c) => c[0] === 'cancel').length;
+  late({ type: 'delta', text: ' straggler' });
+  late({ type: 'approval_request' });
+  await sleep(60);
+  assert.equal(t.calls.filter((c) => c[0] === 'cancel').length, cancelsAtEnd, 'no timer was armed after the turn ended');
+});
