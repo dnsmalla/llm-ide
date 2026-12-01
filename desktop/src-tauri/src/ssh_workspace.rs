@@ -45,7 +45,7 @@ const LOST_MESSAGE: &str = "The connection to the server was lost.";
 const TIMEOUT_CODE: &str = "SSH_TIMEOUT";
 const TIMEOUT_MESSAGE: &str = "The server did not answer in time.";
 pub(crate) const VERSION_CODE: &str = "workspace_version";
-/// The text every screen shows for an older server part. The Library and Settings show the same text from
+/// The text every screen shows for a server part of another version (older or newer). The Library and Settings show the same text from
 /// `ui/kit/src/server-outdated.ts`; a Node test there reads this literal and fails if the two drift apart.
 pub(crate) const VERSION_MESSAGE: &str = "The server part does not match this app's version. In Settings → Server & Backend → SSH server, press Disconnect and then Connect to update it, then try again.";
 const CHANNEL_CODE: &str = "SSH_CHANNEL_FAILED";

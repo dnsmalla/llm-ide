@@ -74,7 +74,7 @@ pub fn choose_for_link(file_name: &str, backend: &str, dir: &str, name: &str) ->
 }
 
 /// The path-based part of `choose_for_link`: writes the folder bound to `backend` into `file`.
-pub fn choose_at(file: &Path, backend: &str, dir: &str, name: &str) -> Result<(), String> {
+pub(crate) fn choose_at(file: &Path, backend: &str, dir: &str, name: &str) -> Result<(), String> {
     let stored = SshFolder { backend: backend.to_string(), dir: dir.to_string(), name: name.to_string() };
     write_at(file, &stored)
 }
