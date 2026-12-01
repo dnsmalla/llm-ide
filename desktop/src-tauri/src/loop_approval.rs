@@ -692,7 +692,7 @@ pub(crate) fn approve_stage_with(
 }
 
 /// The approval status of one request: approved when nothing is pending, or when a grant covers exactly its data.
-pub(crate) fn status_for_request(store: &ApprovalStore, req: &ApprovalRequest, now: u64) -> LoopApprovalStatus {
+fn status_for_request(store: &ApprovalStore, req: &ApprovalRequest, now: u64) -> LoopApprovalStatus {
     let pending = req.stages.len() + req.faults.len();
     if pending == 0 {
         return LoopApprovalStatus { approved: true, pending: 0, expires_at_ms: None, token: None };

@@ -18,7 +18,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
 use crate::ssh_folder;
-use crate::ssh_workspace::{VERSION_CODE, VERSION_MESSAGE};
+use crate::ssh_workspace::VERSION_CODE;
 use crate::loop_backend::decode;
 use crate::workspace_backend::{is_ssh_mode, older_helper, on_remote};
 
@@ -259,6 +259,7 @@ pub async fn notes_heads(rels: Vec<String>, max_bytes: Option<usize>) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ssh_workspace::VERSION_MESSAGE;
     use std::fs;
 
     #[test]

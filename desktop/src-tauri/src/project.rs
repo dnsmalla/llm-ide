@@ -49,16 +49,9 @@ pub struct CreatedProjectInfo {
 
 // ---- breadth rules: the logic is in llmide_workspace_core::paths (the SSH helper applies the same rule) ----
 
-pub(crate) use llmide_workspace_core::paths::home_dir;
-
 /// The local home as a path (empty when unknown), the `home` the shared breadth rules take.
 pub(crate) fn local_home() -> PathBuf {
     llmide_workspace_core::paths::home_or_empty()
-}
-
-/// The breadth rule with the home as an optional string (the shape the desktop's callers pass).
-pub fn is_too_broad(real: &str, home: Option<&str>) -> bool {
-    llmide_workspace_core::paths::is_too_broad(Path::new(real), Path::new(home.unwrap_or("")))
 }
 
 /// Canonicalises `chosen`, requires a directory, and refuses too-broad roots.
