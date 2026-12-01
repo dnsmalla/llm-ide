@@ -108,7 +108,7 @@ This ensures:
 These cut how many tokens Claude Code spends while you work in this repo.
 `./setup.sh` never installs anything itself, but if rtk is already installed
 with its Claude Code hook off, it offers to enable the hook (default yes;
-say no to skip). That hook writes to your global `~/.claude/settings.json`,
+say no to skip). Without a terminal (CI, piped, agent-run) it never enables the hook and prints the command to run later. That hook writes to your global `~/.claude/settings.json`,
 not just this repo — the other tools below are not offered and stay
 install-and-enable-it-yourself.
 

@@ -10,16 +10,16 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const HUB = join(REPO, 'deploy/hub');
 const HUB_RES = join(REPO, 'desktop/src-tauri/resources/hub');
 const skip = process.platform === 'win32' ? 'POSIX shell only' : false;
 // Windows checkouts use CRLF; the helper and its embedded files are LF on the server.
 const read = (dir, name) => readFileSync(join(dir, name), 'utf8').replaceAll('\r\n', '\n');
 const helperSource = read(HUB_RES, 'llmide-deploy');
 const unitSource = read(HUB_RES, 'llmide-core.service');
-const backupUnitSource = read(HUB, 'llmide-backup.service');
+// Read from the exported resources folder: deploy/ is not on the GitLab mirror, so this must not depend on it.
+const backupUnitSource = read(HUB_RES, 'llmide-backup.service');
 const backupTimerSource = read(HUB_RES, 'llmide-backup.timer');
-const logrotateSource = read(HUB, 'logrotate');
+const logrotateSource = read(HUB_RES, 'logrotate');
 
 function has(command) {
   return spawnSync('sh', ['-c', `command -v ${command}`], { encoding: 'utf8' }).status === 0;
