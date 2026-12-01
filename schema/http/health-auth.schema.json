@@ -1708,6 +1708,7 @@
               "description": "null/empty deletes"
             },
             "gitlabBaseUrl": {
+              "x-optional": true,
               "type": "string",
               "description": "optional, with the gitlab.token key: the GitLab instance the token is for (empty = gitlab.com); names the host glab is signed in to"
             }
@@ -1729,8 +1730,9 @@
               "const": true
             },
             "cliLogin": {
+              "x-optional": true,
               "type": "object",
-              "description": "Present for gitlab.token / github.token only. Never contains the token.",
+              "description": "Present for gitlab.token / github.token only. Never contains the token. Not in the offline fixtures: the capture server runs with LLMIDE_CLI_LOGIN=0 so no real gh/glab is ever signed in.",
               "required": [
                 "provider",
                 "status",

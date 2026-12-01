@@ -4001,16 +4001,47 @@ paths:
                 value:
                   type: "string"
                   description: "null/empty deletes"
+                gitlabBaseUrl:
+                  type: "string"
+                  description: "optional, with the gitlab.token key: the GitLab instance the token is for (empty = gitlab.com); names the host glab is signed in to"
               required:
                 - "key"
-              description: "A missing or non-string `value` deletes the secret (auth-routes.mjs: deleted = !value) — by design today; an explicit delete would be clearer."
+              description: "A missing or non-string `value` deletes the secret (auth-routes.mjs: deleted = !value) — by design today; an explicit delete would be clearer. For gitlab.token / github.token the save also signs the matching CLI (glab / gh) in, or out on delete; the outcome is the optional `cliLogin` note."
       responses:
         "200":
           description: "ok"
           content:
             application/json:
               schema:
-                "$ref": "#/components/schemas/HealthAuthOk"
+                type: "object"
+                required:
+                  - "ok"
+                properties:
+                  ok:
+                    const: true
+                  cliLogin:
+                    type: "object"
+                    description: "Present for gitlab.token / github.token only. Never contains the token. Not in the offline fixtures: the capture server runs with LLMIDE_CLI_LOGIN=0 so no real gh/glab is ever signed in."
+                    required:
+                      - "provider"
+                      - "status"
+                      - "message"
+                    properties:
+                      provider:
+                        enum:
+                          - "gitlab"
+                          - "github"
+                      status:
+                        enum:
+                          - "signed_in"
+                          - "signed_out"
+                          - "not_installed"
+                          - "failed"
+                          - "already_signed_in"
+                          - "shared_server"
+                        description: "signed_in / signed_out: the app did it. already_signed_in: the CLI had a login the app did not make, left as is. shared_server: a remote or hub core does not sign the shared CLI in. not_installed / failed: a note only; the save still succeeded."
+                      message:
+                        type: "string"
         "400":
           description: "Bad Request"
           content:

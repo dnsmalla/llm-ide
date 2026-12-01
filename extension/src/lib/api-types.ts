@@ -4761,10 +4761,21 @@ export type PostAuthMeSecretsRequest = {
     key: string;
     /** null/empty deletes */
     value?: string;
+    /** optional, with the gitlab.token key: the GitLab instance the token is for (empty = gitlab.com); names the host glab is signed in to */
+    gitlabBaseUrl?: string;
   };
 };
 
-export type PostAuthMeSecretsResponse200 = HealthAuthOk;
+export type PostAuthMeSecretsResponse200 = {
+  ok: true;
+  /** Present for gitlab.token / github.token only. Never contains the token. Not in the offline fixtures: the capture server runs with LLMIDE_CLI_LOGIN=0 so no real gh/glab is ever signed in. */
+  cliLogin?: {
+    provider: "gitlab" | "github";
+    /** signed_in / signed_out: the app did it. already_signed_in: the CLI had a login the app did not make, left as is. shared_server: a remote or hub core does not sign the shared CLI in. not_installed / failed: a note only; the save still succeeded. */
+    status: "signed_in" | "signed_out" | "not_installed" | "failed" | "already_signed_in" | "shared_server";
+    message: string;
+  };
+};
 
 export type PostAuthMeSecretsResponse400 = CommonError;
 
