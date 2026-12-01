@@ -2,18 +2,22 @@
 # Builds LLM-IDE.app (the Tauri desktop app) for THIS Mac, verifies it, and prints how to open it.
 #
 #   scripts/build-desktop-mac.sh [--dmg] [--skip-checks] [--no-smoke] [--verbose] [--rebuild]
+#                                [--no-server-bundle] [--install]
 #
-#   --dmg          also make LLM-IDE-<version>-<arch>.dmg next to the .app (hdiutil, no Finder scripting)
-#   --skip-checks  skip `npm run check:security` before the build
-#   --no-smoke     skip the core smoke test and the shell e2e suite against the core inside the built app
-#   --rebuild      always run the frontend + Rust build, even when nothing it reads changed since the last good
-#                  build (also LLMIDE_FORCE_REBUILD=1); by default that ~2 min step is skipped and the .app reused
-#   --verbose      stream every tool's output (also LLMIDE_BUILD_VERBOSE=1); by default each step prints one line
-#                  and the full output goes to desktop/src-tauri/target/build-desktop.log
+#   --dmg               also make LLM-IDE-<version>-<arch>.dmg next to the .app (hdiutil, no Finder scripting)
+#   --skip-checks       skip `npm run check:security` before the build
+#   --no-smoke          skip the core smoke test and the shell e2e suite against the core inside the built app
+#   --rebuild           always run the frontend + Rust build, even when nothing it reads changed since the last good
+#                       build (also LLMIDE_FORCE_REBUILD=1); by default that ~2 min step is skipped and the .app reused
+#   --verbose           stream every tool's output (also LLMIDE_BUILD_VERBOSE=1); by default each step prints one line
+#                       and the full output goes to desktop/src-tauri/target/build-desktop.log
+#   --no-server-bundle  skip the Linux SSH server bundle (also LLMIDE_SKIP_SERVER_BUNDLE=1); the app then cannot
+#                       offer SSH server mode. By default the bundle is rebuilt into desktop/hub-dist/ on every run
+#   --install           after a successful build, replace /Applications/LLM-IDE.app with it (refused while it runs)
 #
 # Idempotent: every run restages the core from scratch and re-signs/verifies/smoke-tests; only the tauri build
 # is skipped when desktop/scripts/app-build-key.mjs reports the same input key as the last successful build.
-# Nothing outside desktop/ is touched.
+# Nothing outside desktop/ is touched, except --install, which replaces /Applications/LLM-IDE.app.
 # Needs network on the first run (pinned official Node download, npm ci, cargo crates). Nothing here launches
 # the app and nothing calls a model. Output: desktop/src-tauri/target/release/bundle/macos/LLM-IDE.app
 #
@@ -33,6 +37,7 @@ RUST_SYSROOT="$(rustc --print sysroot)"
 RUST_LIB="${RUST_SYSROOT}/lib"
 
 DMG=0; CHECKS=1; SMOKE=1; VERBOSE="${LLMIDE_BUILD_VERBOSE:-0}"; FORCE="${LLMIDE_FORCE_REBUILD:-0}"
+SERVER=1; if [ "${LLMIDE_SKIP_SERVER_BUNDLE:-0}" = 1 ]; then SERVER=0; fi; INSTALL=0
 for a in "$@"; do
   case "$a" in
     --dmg) DMG=1 ;;
@@ -40,13 +45,33 @@ for a in "$@"; do
     --no-smoke) SMOKE=0 ;;
     --verbose) VERBOSE=1 ;;
     --rebuild) FORCE=1 ;;
+    --no-server-bundle) SERVER=0 ;;
+    --install) INSTALL=1 ;;
     -h|--help) awk 'NR>1 && /^#/ {print; next} NR>1 {exit}' "$0"; exit 0 ;;
     *) echo "unknown option: $a" >&2; exit 2 ;;
   esac
 done
 
+DEST="/Applications/LLM-IDE.app"
+# A running app would have files changed under it by the swap, so --install refuses before any build step too:
+# the app may be started while the build runs, which is why the check is repeated just before the swap.
+refuse_if_running() {
+  if pgrep -f "$DEST/Contents/MacOS/" >/dev/null 2>&1; then
+    echo "LLM-IDE is running from $DEST, so it cannot be replaced. Quit it, then run: bash scripts/build-desktop-mac.sh --install" >&2
+    exit 1
+  fi
+}
+if [ "$INSTALL" = 1 ]; then refuse_if_running; fi
+
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DESKTOP="$ROOT/desktop"
+# The bundle is named from this version (the app looks it up by CARGO_PKG_VERSION), so an empty read would
+# produce a misnamed bundle. Checked here, before any build step, and only when the bundle step will run.
+HUB_VERSION="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$DESKTOP/src-tauri/Cargo.toml" | head -1)"
+if [ "$SERVER" = 1 ] && [ -z "$HUB_VERSION" ]; then
+  echo "Cannot read the version from desktop/src-tauri/Cargo.toml (expected a line: version = \"x.y.z\"), so the server bundle cannot be named. Use --no-server-bundle to build without it." >&2
+  exit 1
+fi
 [ "$(uname -s)" = "Darwin" ] || { echo "this script builds the macOS app and must run on macOS" >&2; exit 2; }
 case "$(uname -m)" in
   arm64) TARGET=darwin-arm64; RUST_TRIPLE=aarch64-apple-darwin ;;
@@ -173,6 +198,43 @@ npm_ci_if_needed "$ROOT/graph-kit/web"
 run "Stage the core (pinned Node + production dependencies)" \
   env LLMIDE_STAGE_RELEASE=1 node "$DESKTOP/scripts/stage-core.mjs" --target "$TARGET"
 
+# The SSH server bundle is staged before the app is assembled, because the app copies it into Resources/hub below.
+# It is not part of the app build key: the copy happens after tauri build, so a new bundle never forces an app rebuild.
+# The version comes from Cargo.toml, the one the app looks for at runtime (CARGO_PKG_VERSION), not from package.json.
+# The bundle's helper is a Linux program built with cargo, so a Mac without that toolchain cannot make the bundle.
+# That skips the step (the app still builds and uses an existing bundle); a toolchain that is present but breaks
+# is a real failure and stops the build. The check mirrors stage-hub-core's, which still refuses on its own.
+SERVER_MISSING=""; SERVER_BUILT=0
+if [ "$SERVER" = 1 ]; then
+  if ! command -v cargo >/dev/null 2>&1; then
+    SERVER_MISSING="cargo is missing; install Rust from https://rustup.rs"
+  elif ! command -v rustup >/dev/null 2>&1; then
+    SERVER_MISSING="rustup is missing; install it from https://rustup.rs"
+  elif ! grep -qx "x86_64-unknown-linux-musl" <<<"$(rustup target list --installed 2>/dev/null)"; then
+    SERVER_MISSING="the Linux target is missing; install it with: rustup target add x86_64-unknown-linux-musl"
+  fi
+fi
+if [ "$SERVER" = 1 ] && [ -n "$SERVER_MISSING" ]; then
+  EXISTING_NAME=""
+  for hub_name in "llmide-core-$HUB_VERSION-linux-x64-compat.tar.gz" "llmide-core-$HUB_VERSION-linux-x64.tar.gz"; do
+    if [ -z "$EXISTING_NAME" ] && [ -f "$DESKTOP/hub-dist/$hub_name" ]; then EXISTING_NAME="$hub_name"; fi
+  done
+  if [ -n "$EXISTING_NAME" ]; then
+    FALLBACK="SSH mode uses the bundle already in desktop/hub-dist/ ($EXISTING_NAME, built $(date -r "$DESKTOP/hub-dist/$EXISTING_NAME" '+%Y-%m-%d %H:%M'))."
+  else
+    FALLBACK="desktop/hub-dist/ has no bundle, so SSH server mode is unavailable in this build."
+  fi
+  printf '  %-56s %s\n' "Build the SSH server bundle" "skipped"
+  echo "    Cannot build it: $SERVER_MISSING. $FALLBACK"
+elif [ "$SERVER" = 1 ]; then
+  # Its own output (cargo, npm, tar) goes to this build log through LLMIDE_BUILD_LOG; the screen gets this one line.
+  run "Build the SSH server bundle" env LLMIDE_BUILD_LOG="$LOG_FILE" \
+    node "$DESKTOP/scripts/stage-hub-core.mjs" --version "$HUB_VERSION"
+  SERVER_BUILT=1
+else
+  printf '  %-56s %s\n' "Build the SSH server bundle" "skipped (--no-server-bundle)"
+fi
+
 # Always, even with the other checks skipped: the product build must not carry the spike/bench commands.
 run "Product security gate (no spike, least-privilege)" bash -c 'cd "$1" && npm run --silent check:security:product' _ "$DESKTOP"
 
@@ -229,20 +291,22 @@ if [ "${LLMIDE_OMIT_SOURCE_ROOT:-0}" != "1" ]; then
 fi
 
 # SSH server mode uploads a Linux core bundle, and an app copied to /Applications has no checkout to find one in,
-# so ship the bundle staged in desktop/hub-dist (by desktop/scripts/stage-hub-core.mjs) in Resources/hub, where
-# ssh_cmds::bundle_in looks first. Only this version's names (CARGO_PKG_VERSION) are copied. Without a staged
-# bundle the app still builds; SSH Connect then says the build has no server files.
+# so copy the bundle staged in desktop/hub-dist (above) into Resources/hub, where ssh_cmds::bundle_in looks first.
+# Only this version's names are copied. Without a bundle the app still builds; SSH Connect then says so.
 rm -rf "$APP/Contents/Resources/hub"
-HUB_VERSION="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$DESKTOP/src-tauri/Cargo.toml" | head -1)"
 for hub_name in "llmide-core-$HUB_VERSION-linux-x64-compat.tar.gz" "llmide-core-$HUB_VERSION-linux-x64.tar.gz"; do
   if [ -f "$DESKTOP/hub-dist/$hub_name" ]; then
     mkdir -p "$APP/Contents/Resources/hub"
     cp "$DESKTOP/hub-dist/$hub_name" "$APP/Contents/Resources/hub/"
-    # WARNING: the name carries no build date, so an old staged bundle installs an old core on the server.
-    echo "  SSH bundle: $hub_name (staged $(date -r "$DESKTOP/hub-dist/$hub_name" '+%Y-%m-%d %H:%M'))"
   fi
 done
-[ -d "$APP/Contents/Resources/hub" ] || echo "  SSH bundle: none in desktop/hub-dist (SSH server mode unavailable in this build)"
+HUB_IN_APP="$APP/Contents/Resources/hub"
+SERVER_NAME=""; SERVER_MODULE=no
+if [ -f "$HUB_IN_APP/llmide-core-$HUB_VERSION-linux-x64-compat.tar.gz" ]; then
+  SERVER_NAME="llmide-core-$HUB_VERSION-linux-x64-compat.tar.gz"; SERVER_MODULE=yes
+elif [ -f "$HUB_IN_APP/llmide-core-$HUB_VERSION-linux-x64.tar.gz" ]; then
+  SERVER_NAME="llmide-core-$HUB_VERSION-linux-x64.tar.gz"
+fi
 
 # Re-sign the whole bundle in one pass so the seal covers the bundled core. No hardened runtime (see header).
 IDENTITY="${LLMIDE_CODESIGN_IDENTITY:-}"
@@ -310,14 +374,55 @@ fi
 
 printf '%s\n' "$BUILD_KEY" >"$STAMP"
 
+# Opt-in: the build leaves the app in target/, and copying it over a running app would change files under it.
+# The copy goes to a sibling first, so a failed copy never leaves a half-written app in /Applications.
+INSTALLED_TO=""
+if [ "$INSTALL" = 1 ]; then
+  refuse_if_running
+  # The old app is moved aside, not deleted, until the new one is in place: if the second move fails, the old app
+  # is moved back, so /Applications always holds a working app.
+  install_app() {
+    # An earlier run killed between the two moves leaves only $DEST.old: that is the only copy, so it goes back first.
+    if [ ! -e "$DEST" ] && [ -e "$DEST.old" ]; then mv "$DEST.old" "$DEST"; fi
+    rm -rf "$DEST.new" "$DEST.old"
+    ditto "$APP" "$DEST.new" || { rm -rf "$DEST.new"; exit 1; }
+    refuse_if_running
+    if [ -e "$DEST" ]; then
+      mv "$DEST" "$DEST.old" || { rm -rf "$DEST.new"; exit 1; }
+    fi
+    if ! mv "$DEST.new" "$DEST"; then
+      if [ -e "$DEST.old" ]; then mv "$DEST.old" "$DEST"; fi
+      rm -rf "$DEST.new"
+      exit 1
+    fi
+    rm -rf "$DEST.old"
+  }
+  run "Install into /Applications" install_app
+  INSTALLED_TO="$DEST"
+fi
+
 ELAPSED=$((SECONDS - BUILD_START))
 echo
 echo "Built in $((ELAPSED / 60))m $((ELAPSED % 60))s"
-echo "  app:  $APP ($(du -sh "$APP" | cut -f1))"
-[ -n "$DMG_OUT" ] && echo "  dmg:  $DMG_OUT ($(du -h "$DMG_OUT" | cut -f1))"
-[ "$VERBOSE" = 1 ] || echo "  log:  $LOG_FILE"
+echo "  app:     $APP ($(du -sh "$APP" | cut -f1))"
+if [ -n "$SERVER_NAME" ]; then
+  SERVER_NOTE=""; [ "$SERVER_BUILT" = 1 ] || SERVER_NOTE=", not rebuilt this run"
+  echo "  server:  $SERVER_NAME ($(du -h "$HUB_IN_APP/$SERVER_NAME" | cut -f1)), Ubuntu 20.04 SQLite module: $SERVER_MODULE$SERVER_NOTE"
+elif [ "$SERVER" = 0 ]; then
+  echo "  server:  not built (--no-server-bundle), so SSH server mode is unavailable"
+else
+  echo "  server:  none, so SSH server mode is unavailable in this build"
+fi
+[ -n "$DMG_OUT" ] && echo "  dmg:     $DMG_OUT ($(du -h "$DMG_OUT" | cut -f1))"
+[ "$VERBOSE" = 1 ] || echo "  log:     $LOG_FILE"
 echo
-echo "Open it with:  open \"$APP\""
+if [ -n "$INSTALLED_TO" ]; then
+  echo "Installed: $INSTALLED_TO"
+  echo "Open it with:  open \"$INSTALLED_TO\""
+else
+  echo "Open it with:  open \"$APP\""
+  [ "$INSTALL" = 1 ] || echo "Install it with:  bash scripts/build-desktop-mac.sh --install"
+fi
 if [ "$VERBOSE" = 1 ]; then
   echo
   echo "Built here, so macOS has not quarantined it. Only if you COPY it from another machine or download the .dmg, run:"

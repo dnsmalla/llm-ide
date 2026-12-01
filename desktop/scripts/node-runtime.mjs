@@ -9,7 +9,7 @@
 // (it links shared libraries that do not exist inside an app).
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, copyFileSync, createReadStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -50,12 +50,93 @@ export function sha256File(path) {
   });
 }
 
+/** A download that failed; its message is one sentence for the person, never a stack trace. */
+export class DownloadError extends Error {}
+
+/**
+ * One sentence for a failed download: the host, the reason (the error code when there is one) and what to do.
+ * NOTE: fetch() throws a bare TypeError("fetch failed") whose `cause` holds the code (ENOTFOUND, ECONNRESET,
+ * ETIMEDOUT, a certificate error...), so the cause is read here instead of being printed as a stack.
+ *
+ * @param {string} url The URL that failed.
+ * @param {{ cause?: { code?: string, message?: string }, message?: string, status?: number }} error The thrown
+ *   error, or `{ status }` for an HTTP answer that was not OK.
+ * @param {string} [version] The pinned Node version, for the sentence.
+ * @returns {string} The sentence.
+ */
+export function downloadFailureMessage(url, error, version = PIN.version) {
+  let host = url;
+  try { host = new URL(url).host; } catch { /* keep the raw text when it is not a URL */ }
+  const cause = error?.cause ?? {};
+  const reason = cause.code || (error?.status ? `HTTP ${error.status}` : null) || cause.message || error?.message || 'unknown error';
+  return `Could not download Node ${version} from ${host} (${reason}). Check the network or proxy and run the build again.`;
+}
+
+async function getOrExplain(url) {
+  try {
+    return await fetch(url, { redirect: 'follow' });
+  } catch (error) {
+    throw new DownloadError(downloadFailureMessage(url, error));
+  }
+}
+
+// NOTE: The archive is written to `<file>.part-<pid>` only after the whole body arrived, then renamed into place, so an
+// interrupted download never leaves a short file under the name the cache check looks for.
 async function download(url, dest) {
-  const res = await fetch(url, { redirect: 'follow' });
-  if (!res.ok) throw new Error(`GET ${url} -> HTTP ${res.status}`);
-  const tmp = `${dest}.part`;
-  writeFileSync(tmp, Buffer.from(await res.arrayBuffer()));
-  renameSync(tmp, dest);
+  const res = await getOrExplain(url);
+  if (!res.ok) throw new DownloadError(downloadFailureMessage(url, { status: res.status }));
+  let bytes;
+  try {
+    bytes = Buffer.from(await res.arrayBuffer());
+  } catch (error) {
+    throw new DownloadError(downloadFailureMessage(url, error));
+  }
+  // NOTE: The temporary name carries the pid, so two builds sharing the cache never write the same file. A rename
+  // that loses the race is not an error: the other build's file is complete (rename is atomic), and the caller
+  // verifies its hash before use, so the verified file is what gets used.
+  const tmp = `${dest}.part-${process.pid}`;
+  writeFileSync(tmp, bytes);
+  try {
+    renameSync(tmp, dest);
+  } catch (error) {
+    rmSync(tmp, { force: true });
+    if (!existsSync(dest)) throw error;
+  }
+}
+
+// A leftover from a killed build names the pid that made it. The pid is dead when signalling it fails with ESRCH;
+// EPERM means it is alive under another user, so it is left alone too.
+export function isProcessAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === 'EPERM';
+  }
+}
+
+/**
+ * Removes unpack folders and temporary archives that a dead build left in the cache. Only plain entries whose name
+ * carries a pid that is no longer running are removed; symlinks are never followed or removed, and nothing outside
+ * `cache` is touched.
+ *
+ * @param {string} cache The cache folder.
+ * @returns {string[]} Names removed.
+ */
+export function sweepLeftovers(cache) {
+  const removed = [];
+  for (const entry of readdirSync(cache, { withFileTypes: true })) {
+    if (entry.isSymbolicLink()) continue;
+    const unpacked = /^unpacked-.+-(\d+)$/.exec(entry.name);
+    const partial = /\.part-(\d+)$/.exec(entry.name);
+    const match = unpacked && entry.isDirectory() ? unpacked : partial && entry.isFile() ? partial : null;
+    if (!match) continue;
+    const pid = Number(match[1]);
+    if (pid === process.pid || isProcessAlive(pid)) continue;
+    rmSync(join(cache, entry.name), { recursive: true, force: true });
+    removed.push(entry.name);
+  }
+  return removed;
 }
 
 /**
@@ -67,14 +148,14 @@ export async function fetchNodeRuntime(target, { cacheDir } = {}) {
   const entry = pinFor(target);
   const cache = resolve(cacheDir || process.env.LLMIDE_NODE_CACHE || join(tmpdir(), 'llmide-node-cache'));
   mkdirSync(cache, { recursive: true });
+  sweepLeftovers(cache);
   const archive = join(cache, entry.file);
   const base = `${DIST_BASE}/v${PIN.version}`;
 
-  const shasums = await (async () => {
-    const r = await fetch(`${base}/SHASUMS256.txt`, { redirect: 'follow' });
-    if (!r.ok) throw new Error(`cannot fetch SHASUMS256.txt (HTTP ${r.status}); refusing to stage an unverified node`);
-    return r.text();
-  })();
+  const shasumsUrl = `${base}/SHASUMS256.txt`;
+  const shasumsResponse = await getOrExplain(shasumsUrl);
+  if (!shasumsResponse.ok) throw new DownloadError(downloadFailureMessage(shasumsUrl, { status: shasumsResponse.status }));
+  const shasums = await shasumsResponse.text();
 
   if (!existsSync(archive)) await download(`${base}/${entry.file}`, archive);
   let actual = await sha256File(archive);
@@ -92,20 +173,25 @@ export async function fetchNodeRuntime(target, { cacheDir } = {}) {
   }
 
   // Extract into its own new empty directory; scripts run from elsewhere (never from inside it).
-  const out = join(cache, `unpacked-${target}-${PIN.version}`);
+  // Per-process, like the archive's temporary name, so two builds never unpack into the same folder.
+  const out = join(cache, `unpacked-${target}-${PIN.version}-${process.pid}`);
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
   const top = entry.file.replace(/\.(tar\.gz|zip)$/, '');
+  // The unpacked folder (about 100 MB) is removed by release() once installNode has copied the binary out. The exit
+  // hook covers early exits; a build killed outright leaves it for sweepLeftovers on the next run.
+  const release = () => rmSync(out, { recursive: true, force: true });
+  process.once('exit', release);
   if (isWindowsTarget(target)) {
     if (process.platform === 'win32') {
       execFileSync('powershell', ['-NoProfile', '-Command', 'Expand-Archive -LiteralPath $args[0] -DestinationPath $args[1] -Force', archive, out], { stdio: 'inherit' });
     } else {
       execFileSync('unzip', ['-q', archive, `${top}/node.exe`, `${top}/LICENSE`, '-d', out], { stdio: 'inherit' });
     }
-    return { node: join(out, top, 'node.exe'), license: join(out, top, 'LICENSE'), version: PIN.version, sha256: actual };
+    return { node: join(out, top, 'node.exe'), license: join(out, top, 'LICENSE'), version: PIN.version, sha256: actual, release };
   }
   execFileSync('tar', ['-xzf', archive, '-C', out, `${top}/bin/node`, `${top}/LICENSE`], { stdio: 'inherit' });
-  return { node: join(out, top, 'bin', 'node'), license: join(out, top, 'LICENSE'), version: PIN.version, sha256: actual };
+  return { node: join(out, top, 'bin', 'node'), license: join(out, top, 'LICENSE'), version: PIN.version, sha256: actual, release };
 }
 
 /** Copies the runtime into `<coreDir>/node/` (executable bit set). Returns the staged node path. */

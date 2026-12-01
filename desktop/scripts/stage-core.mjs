@@ -12,7 +12,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, join, relative, resolve } from 'node:path';
-import { PIN, fetchNodeRuntime, hostTarget, installNode, pinFor } from './node-runtime.mjs';
+import { DownloadError, PIN, fetchNodeRuntime, hostTarget, installNode, pinFor } from './node-runtime.mjs';
 import { removeSdkBinaryPackages, sdkBinaryAllowed, verifyNoSdkBinary } from './sdk-binary.mjs';
 import { isSecretName, makeCopyFilter, verifyStagedCore } from './stage-filter.mjs';
 import { SKIP_FILE, SKIP_TOP, sourceHash } from './stage-hash.mjs';
@@ -85,7 +85,8 @@ if (nodeBin) {
     nodeInfo = { version: nodeBin.version, sha256: nodeBin.sha256 };
     if (VERBOSE) console.log(`node ${nodeBin.version} (${TARGET}) verified sha256 ${nodeBin.sha256}`);
   } catch (e) {
-    console.error(`staging failed: ${e.message}`);
+    // A download failure already reads as one sentence (see downloadFailureMessage); anything else keeps its prefix.
+    console.error(e instanceof DownloadError ? e.message : `staging failed: ${e.message}`);
     process.exit(2);
   }
 }
@@ -195,6 +196,8 @@ mkdirSync(join(OUT, 'node'), { recursive: true });
 // 1. Node binary. macOS: stripped and ad-hoc re-signed (the official signature is invalid
 // after strip); done only for a darwin target staged on a darwin host (needs strip/codesign).
 const nodeOut = installNode(nodeBin, OUT, TARGET);
+// The unpacked folder is no longer needed once the binary is in the stage (a run with LLMIDE_NODE_BIN has none).
+if (typeof nodeBin.release === 'function') nodeBin.release();
 if (TARGET.startsWith('darwin-') && process.platform === 'darwin') {
   try {
     execFileSync('strip', ['-x', nodeOut], { stdio: 'ignore' });

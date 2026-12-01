@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { HUB_OUT_FOLDER, resolveHubOut } from './hub-out.mjs';
@@ -16,6 +16,7 @@ import {
   resolveHelperFile,
   stageWorkspaceHelper,
   workspaceHelperOption,
+  childFailureReason,
 } from './stage-hub-core.mjs';
 
 const DESKTOP = '/repo/desktop';
@@ -145,4 +146,52 @@ test('the bundle archive lists core/bin/llmide-workspace as an executable', { sk
   const line = listing.split('\n').find((entry) => entry.endsWith('core/bin/llmide-workspace'));
   assert.ok(line, listing);
   assert.ok(line.startsWith('-rwxr-xr-x '), line);
+});
+
+// The build script owns the one-command flow: it must stage the server bundle before the app is copied
+// together, let the bundle's tool output land in its log, and keep the two opt-out switches.
+test('the desktop build runs the server bundle step before the app copies it, with its log and switches', () => {
+  const build = readFileSync(join(import.meta.dirname, '..', '..', 'scripts', 'build-desktop-mac.sh'), 'utf8');
+  const step = build.indexOf('run "Build the SSH server bundle"');
+  const copy = build.indexOf('cp "$DESKTOP/hub-dist/$hub_name" "$APP/Contents/Resources/hub/"');
+  assert.ok(step > 0, 'the build must run the server bundle step');
+  assert.ok(copy > step, 'the bundle must be built before the app copies it into Resources/hub');
+  assert.match(build, /env LLMIDE_BUILD_LOG="\$LOG_FILE" \\?\s*\n?\s*node "\$DESKTOP\/scripts\/stage-hub-core\.mjs"/);
+  assert.match(build, /--no-server-bundle\)\s+SERVER=0/);
+  assert.match(build, /LLMIDE_SKIP_SERVER_BUNDLE/);
+  assert.match(build, /--install\)\s+INSTALL=1/);
+});
+
+// A Mac without the Linux toolchain must skip the bundle with one explanatory line, not fail the app build; and a
+// plain build must not leave a -compat tarball behind, because SSH Connect prefers that name.
+test('a missing Linux toolchain skips the bundle step with its install command; a plain build drops a stale -compat tarball', () => {
+  const build = readFileSync(join(import.meta.dirname, '..', '..', 'scripts', 'build-desktop-mac.sh'), 'utf8');
+  assert.match(build, /skipped"\n\s+echo "\s+Cannot build it: \$SERVER_MISSING\./);
+  assert.match(build, /rustup target add x86_64-unknown-linux-musl/);
+  assert.match(build, /<<<"\$\(rustup target list --installed/);
+  const staging = readFileSync(join(import.meta.dirname, 'stage-hub-core.mjs'), 'utf8');
+  assert.match(staging, /rmSync\(staleCompat, \{ force: true \}\)/);
+});
+
+// A failed child prints its own reason to the log; the screen repeats that sentence, never a stack.
+test('a failed child command reports its last reason line from the log, or its exit code', () => {
+  const log = 'npm notice\nCould not download Node 22.23.4 from nodejs.org (ENOTFOUND). Check the network or proxy and run the build again.\n';
+  assert.equal(childFailureReason(log, 2), 'Could not download Node 22.23.4 from nodejs.org (ENOTFOUND). Check the network or proxy and run the build again.');
+  assert.equal(childFailureReason('error[E0432]: unresolved import\n', 101), 'error[E0432]: unresolved import');
+  assert.equal(childFailureReason('just noise\n', 7), "the step's command failed with exit code 7");
+  assert.equal(childFailureReason('', 1), "the step's command failed with exit code 1");
+});
+
+// --install must refuse before any build step, keep the old app until the new one is in place, and never name a
+// bundle from an empty version.
+test('the install path refuses at parse time, swaps through a .old copy, and rejects an empty Cargo version', () => {
+  const build = readFileSync(join(import.meta.dirname, '..', '..', 'scripts', 'build-desktop-mac.sh'), 'utf8');
+  const parse = build.indexOf('if [ "$INSTALL" = 1 ]; then refuse_if_running; fi');
+  const firstStep = build.indexOf('run "Install dependencies');
+  assert.ok(parse > 0 && parse < firstStep, 'the running-app check must run before the first build step');
+  assert.match(build, /mv "\$DEST" "\$DEST\.old"/);
+  assert.match(build, /if ! mv "\$DEST\.new" "\$DEST"; then\s*\n\s*if \[ -e "\$DEST\.old" \]; then mv "\$DEST\.old" "\$DEST"; fi/);
+  assert.match(build, /rm -rf "\$DEST\.old"\s*\n\s*\}/);
+  assert.match(build, /if \[ "\$SERVER" = 1 \] && \[ -z "\$HUB_VERSION" \]; then/);
+  assert.ok(build.indexOf('HUB_VERSION="$(sed') < firstStep, 'the version read must come before any build step');
 });

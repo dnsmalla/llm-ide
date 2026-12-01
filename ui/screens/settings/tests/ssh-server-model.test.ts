@@ -428,7 +428,7 @@ test("error text: the timeout and busy start read as fixed sentences; forward, g
 });
 
 test("error text: a missing server bundle shows the host's sentence, which names the build command and folder", () => {
-  const host = "This build has no Linux server bundle. Build it with: node desktop/scripts/stage-hub-core.mjs --compat-sqlite <module> (it is written to desktop/hub-dist/).";
+  const host = "This build has no Linux server bundle: run scripts/build-desktop-mac.sh, which builds it into desktop/hub-dist/ (for Ubuntu 20.04 servers, first put the SQLite module and its .sha256 in desktop/hub-dist/compat/).";
   assert.equal(sshServerErrorText({ code: "SSH_BUNDLE_MISSING", message: host }), host);
   assert.equal(sshServerErrorText({ code: "SSH_BUNDLE_MISSING", message: "" }), "This build has no Linux server bundle.");
 });

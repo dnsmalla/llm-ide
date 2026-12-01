@@ -3,20 +3,24 @@
 // The bundle is the same pinned Node 22 + production deps the desktop ships, so the hub needs no
 // Node, npm or compiler. Usage:
 //   node desktop/scripts/stage-hub-core.mjs [--out <absolute dir>] [--version <x.y.z>]
-//     [--workspace-helper <absolute file>] [--compat-sqlite <absolute file>]
+//     [--workspace-helper <absolute file>] [--compat-sqlite <absolute file>] [--verbose]
 // Output: <out>/llmide-core-<version>-linux-x64.tar.gz + .sha256 + VERSION + SHA256SUMS
 // The default <out> is desktop/hub-dist (not desktop/dist, which every web build empties).
 // With --compat-sqlite <absolute file>: the same bundle with the glibc 2.28 better-sqlite3 module in place
 // of the prebuild, named llmide-core-<version>-linux-x64-compat.tar.gz (+ .sha256 only; see sqlite-compat.mjs).
+// Without --compat-sqlite the module is taken from desktop/hub-dist/compat/ when the locked better-sqlite3
+// version has one there; that is how the build script bundles it without a flag.
 // Both bundles carry core/bin/llmide-workspace, the static Linux helper the Explorer runs over SSH. Without
 // --workspace-helper it is built with cargo for x86_64-unknown-linux-musl (needs that rustup target).
+// Output: one line per step on screen. Tool output (cargo, npm, tar) goes to a log file: the build script's
+// log when LLMIDE_BUILD_LOG is set, else desktop/src-tauri/target/stage-hub-core.log. --verbose streams it.
 import { execFileSync } from 'node:child_process';
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, copyFileSync, cpSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tmpdir, devNull } from 'node:os';
-import { compatBundleName, readCompatModule } from './sqlite-compat.mjs';
+import { compatBundleName, findCompatModule, lockedPackage, readCompatModule } from './sqlite-compat.mjs';
 import { resolveHubOut } from './hub-out.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -26,6 +30,10 @@ export const HELPER_TARGET = 'x86_64-unknown-linux-musl';
 export const HELPER_BINARY = 'llmide-workspace';
 const HELPER_CRATE = join(DESKTOP, 'workspace-helper');
 const ELF_MAGIC = Buffer.from([0x7f, 0x45, 0x4c, 0x46]);
+// Same column as build-desktop-mac.sh, so the two outputs read as one product log.
+const LABEL_WIDTH = 56;
+const LOG_TAIL_LINES = 20;
+const BETTER_SQLITE_LOCK_KEY = 'node_modules/better-sqlite3';
 
 // Probes with an empty archive so the answer is about this tar binary, not about the host OS.
 function tarAcceptsNoXattrs() {
@@ -123,9 +131,10 @@ export function ensureHelperToolchain(probe = defaultToolchainProbe) {
  * Builds the release helper for the Linux musl target and returns the binary's path.
  *
  * @param {Function} [run] Runs a command like execFileSync; a seam for tests.
+ * @param {'inherit' | number[]} [stdio] Where cargo's output goes; the caller points it at the log.
  * @returns {string} Absolute path of the built binary.
  */
-export function buildWorkspaceHelper(run = execFileSync) {
+export function buildWorkspaceHelper(run = execFileSync, stdio = 'inherit') {
   // NOTE: cargo reads .cargo/config.toml from the working directory upwards, not from --manifest-path, so the
   // crate's own config (rust-lld, static CRT) only applies when the build runs inside the crate folder.
   // NOTE: desktop/.cargo/config.toml shares one target dir across the desktop crates; pin it here so the
@@ -133,7 +142,7 @@ export function buildWorkspaceHelper(run = execFileSync) {
   const targetDir = process.env.CARGO_TARGET_DIR || join(DESKTOP, 'src-tauri', 'target');
   run('cargo', ['build', '--release', '--target', HELPER_TARGET, '--manifest-path', join(HELPER_CRATE, 'Cargo.toml')], {
     cwd: HELPER_CRATE,
-    stdio: 'inherit',
+    stdio,
     env: { ...process.env, CARGO_TARGET_DIR: targetDir },
   });
   const built = join(targetDir, HELPER_TARGET, 'release', HELPER_BINARY);
@@ -173,6 +182,72 @@ export function stageWorkspaceHelper(core, helperFile) {
   return staged;
 }
 
+/**
+ * Reads the better-sqlite3 version the extension lockfile pins; the compat module must match it.
+ *
+ * @returns {string} The locked version, e.g. `13.2.0`.
+ */
+export function lockedBetterSqliteVersion() {
+  const lock = JSON.parse(readFileSync(join(REPO, 'extension', 'package-lock.json'), 'utf8'));
+  return lockedPackage(lock, BETTER_SQLITE_LOCK_KEY).version;
+}
+
+/**
+ * Prints one step line once the step finished, in the build script's style. A failing step prints FAILED
+ * and rethrows, so the caller can show the log tail under it.
+ *
+ * @param {string} label What the step does, in the imperative.
+ * @param {() => string | void} work The step; may return a short detail that replaces the elapsed time.
+ * @returns {string | void} Whatever `work` returned.
+ */
+function step(label, work) {
+  const start = Date.now();
+  let detail;
+  try {
+    detail = work();
+  } catch (err) {
+    console.log(`  ${label.padEnd(LABEL_WIDTH)} FAILED`);
+    throw err;
+  }
+  const seconds = Math.round((Date.now() - start) / 1000);
+  console.log(`  ${label.padEnd(LABEL_WIDTH)} ok ${detail ?? `${String(seconds).padStart(4)}s`}`);
+  return detail;
+}
+
+// Where tool output goes: the build script's log when it set one, else a log next to the Cargo output.
+function logPath() {
+  if (process.env.LLMIDE_BUILD_LOG) return process.env.LLMIDE_BUILD_LOG;
+  return join(process.env.CARGO_TARGET_DIR || join(DESKTOP, 'src-tauri', 'target'), 'stage-hub-core.log');
+}
+
+// Repo-relative when the file is inside the checkout, so the line reads the same on every machine.
+function shownPath(file) {
+  const rel = relative(REPO, file);
+  return rel.startsWith('..') || isAbsolute(rel) ? file : rel;
+}
+
+/**
+ * The one sentence that explains a failed child command (stage-core, cargo, tar). Those tools print their own
+ * reason to stderr, which goes to the log, so the screen repeats the last such line, not the command or a stack.
+ *
+ * @param {string} logText Whole text of the log.
+ * @param {number} exitCode The child's exit status.
+ * @returns {string} The reason line, or a plain statement of the exit code when the log names none.
+ */
+export function childFailureReason(logText, exitCode) {
+  const lines = logText.split('\n').map((line) => line.trim()).filter(Boolean);
+  const reason = lines.reverse().find((line) => /^(Could not |staging failed|error(\[|:| ))/i.test(line));
+  return reason ?? `the step's command failed with exit code ${exitCode}`;
+}
+
+function printLogTail(log) {
+  // A step that failed before any tool ran leaves the log empty; printing nothing is then the honest answer.
+  const text = existsSync(log) ? readFileSync(log, 'utf8').replace(/\s+$/, '') : '';
+  if (!text) return;
+  for (const line of text.split('\n').slice(-LOG_TAIL_LINES)) console.log(`    ${line}`);
+  console.log('');
+}
+
 function runStaging(args) {
   const arg = (name, fallback) => {
     const i = args.indexOf(name);
@@ -183,100 +258,157 @@ function runStaging(args) {
   if (!out.startsWith('/')) { console.error('--out must be absolute'); process.exit(2); }
   const pkg = JSON.parse(readFileSync(join(DESKTOP, 'package.json'), 'utf8'));
   const version = arg('--version', pkg.version || '0.0.0');
+  const verbose = args.includes('--verbose') || process.env.LLMIDE_BUILD_VERBOSE === '1';
 
-  // The module is checked against its sibling .sha256 before any staging work, so a bad file fails in seconds.
+  // A flag that names a file must name an absolute one, checked before any work starts.
   const compatIndex = args.indexOf('--compat-sqlite');
-  const compatFile = compatIndex >= 0 ? args[compatIndex + 1] : null;
-  if (compatIndex >= 0 && (!compatFile || !isAbsolute(compatFile))) {
+  const compatArg = compatIndex >= 0 ? args[compatIndex + 1] : null;
+  if (compatIndex >= 0 && (!compatArg || !isAbsolute(compatArg))) {
     console.error('--compat-sqlite needs an absolute file path');
     process.exit(2);
   }
-  let compatBytes = null;
-  if (compatFile) {
-    try {
-      compatBytes = readCompatModule(compatFile);
-    } catch (err) {
-      console.error(err.message);
-      process.exit(1);
-    }
-  }
 
-  // The helper is found or built before the stage folder exists, so a missing target fails with nothing staged.
-  let helperFile;
+  const log = logPath();
+  // Verbose streams the tools to the terminal; otherwise they write to the log, opened once for all steps.
+  // A build-script log is appended to; a standalone run starts its own log afresh.
+  let logFd = null;
+  if (!verbose) {
+    mkdirSync(dirname(log), { recursive: true });
+    logFd = openSync(log, process.env.LLMIDE_BUILD_LOG ? 'a' : 'w');
+  }
+  const toolStdio = verbose ? 'inherit' : ['ignore', logFd, logFd];
+  const notes = [];
+  const stage = join(tmpdir(), `llmide-hub-stage-${process.pid}`);
+
+  console.log(`LLM-IDE server bundle (Linux x64, version ${version})`);
+  let tar = null;
+  let compatBytes = null;
   try {
-    helperFile = resolveHelperFile(args);
+    // The module is checked against its sibling .sha256 before any staging work, so a bad file fails in seconds.
+    // With no flag, the module for the locked better-sqlite3 version is taken from desktop/hub-dist/compat/.
+    const compatDir = join(DESKTOP, 'hub-dist', 'compat');
+    step('Check the Ubuntu 20.04 SQLite module', () => {
+      if (compatArg) {
+        compatBytes = readCompatModule(compatArg);
+        return 'given';
+      }
+      const found = findCompatModule(compatDir, lockedBetterSqliteVersion());
+      if (!found) return 'not found';
+      compatBytes = readCompatModule(found);
+      return `found in ${shownPath(compatDir)}`;
+    });
+
+    // The helper is found or built before the stage folder exists, so a missing target fails with nothing staged.
+    const givenHelper = workspaceHelperOption(args) !== null;
+    let helperFile = null;
+    step(givenHelper ? 'Use the workspace helper (Linux)' : 'Build the workspace helper (Linux)', () => {
+      helperFile = resolveHelperFile(args, undefined, () => buildWorkspaceHelper(execFileSync, toolStdio));
+      return givenHelper ? 'given' : undefined;
+    });
+    rmSync(stage, { recursive: true, force: true });
+    mkdirSync(stage, { recursive: true });
+    try {
+      const core = join(stage, 'core');
+      mkdirSync(core, { recursive: true });
+      step('Stage the server core', () => {
+        execFileSync(process.execPath, [join(HERE, 'stage-core.mjs'), '--target', 'linux-x64', '--out', core], { cwd: REPO, stdio: toolStdio });
+        // The server's graph generation runs the bundled CLI with the bundled node (the helper finds both under core/).
+        // stage-core copies the CLI only when the graph-kit submodule is checked out, so a release build must refuse to
+        // ship a server whose graph button would fail on the server.
+        const graphCli = join(core, 'root', 'graph-kit', 'bin', 'graph-kit.js');
+        if (!existsSync(graphCli)) {
+          const msg = `graph-kit CLI missing from the server bundle (${graphCli}): run \`git submodule update --init graph-kit\``;
+          if (process.env.LLMIDE_STAGE_RELEASE === '1') throw new Error(msg);
+          notes.push(`warning: ${msg}; the server cannot generate graphs`);
+        }
+        if (compatBytes) {
+          // Replaces the linux-x64 prebuild that stage-core keeps; the path is the one stage-core writes and checks.
+          const prebuild = join(core, 'root', 'extension', 'node_modules', 'better-sqlite3', 'prebuilds', 'linux-x64.node');
+          if (!existsSync(prebuild)) throw new Error(`staging failed: no better-sqlite3 prebuild to replace at ${prebuild}`);
+          writeFileSync(prebuild, compatBytes);
+        }
+        // The hub's on-demand backup service runs this script from the staged extension.
+        for (const f of ['backup.mjs', 'restore-backup.mjs']) {
+          const src = join(REPO, 'extension', 'scripts', f);
+          if (existsSync(src)) {
+            const dst = join(stage, 'core', 'root', 'extension', 'scripts');
+            mkdirSync(dst, { recursive: true });
+            cpSync(src, join(dst, f));
+          }
+        }
+        // The server runs the helper as $HOME/.llmide-server/current/core/bin/llmide-workspace.
+        stageWorkspaceHelper(core, helperFile);
+        // Optional PWA served at /app/ by the hub's nginx.
+        if (existsSync(join(REPO, 'web', 'dist'))) cpSync(join(REPO, 'web', 'dist'), join(stage, 'core', 'root', 'web'), { recursive: true });
+        writeFileSync(join(stage, 'VERSION'), `${version}\n`);
+      });
+
+      const hubOut = out;
+      tar = join(hubOut, compatBytes ? compatBundleName(version) : `llmide-core-${version}-linux-x64.tar.gz`);
+      step('Pack the server bundle', () => {
+        mkdirSync(hubOut, { recursive: true });
+        // macOS tar writes ._* AppleDouble files and xattr headers unless told not to; GNU tar on the server
+        // then warns and the core finds the junk files. --no-xattrs is probed, not assumed: GNU tar builds may lack it.
+        const tarEnv = { ...process.env, COPYFILE_DISABLE: '1' };
+        const xattrFlags = tarAcceptsNoXattrs() ? ['--no-xattrs'] : [];
+        // The tarball and its checksum are built under temporary names and renamed into place only when both
+        // exist: an interrupted run must not leave a bundle under the name the app prefers (the -compat one).
+        const partial = join(hubOut, `.${basename(tar)}.partial-${process.pid}`);
+        const partialSha = `${partial}.sha256`;
+        let sha;
+        try {
+          execFileSync('tar', [...xattrFlags, '-czf', partial, '-C', stage, '.'], { stdio: toolStdio, env: tarEnv });
+          sha = createHash('sha256').update(readFileSync(partial)).digest('hex');
+          writeFileSync(partialSha, `${sha}  ${basename(tar)}\n`);
+          renameSync(partialSha, `${tar}.sha256`);
+          renameSync(partial, tar);
+          // The compat run writes only its own checksum: SHA256SUMS and VERSION here would describe the hub bundle
+          // and overwrite it when both are staged into the same --out directory.
+          if (!compatBytes) {
+            // SSH Connect prefers the -compat name, so a -compat tarball left by an older run would be uploaded
+            // to every server after this plain build. Only the plain bundle may remain for this version.
+            const staleCompat = join(hubOut, compatBundleName(version));
+            rmSync(staleCompat, { force: true });
+            rmSync(`${staleCompat}.sha256`, { force: true });
+            writeFileSync(join(hubOut, 'SHA256SUMS'), `${sha}  ${basename(tar)}\n`);
+            writeFileSync(join(hubOut, 'VERSION'), `${version}\n`);
+          }
+        } catch (err) {
+          rmSync(partial, { force: true });
+          rmSync(partialSha, { force: true });
+          throw err;
+        }
+        return `${Math.round(statSync(tar).size / 1048576)} MB`;
+      });
+    } finally {
+      rmSync(stage, { recursive: true, force: true });
+    }
   } catch (err) {
-    console.error(err.message);
+    // A build-script log is shown by the build script itself; a standalone run shows its own tail here.
+    if (!process.env.LLMIDE_BUILD_LOG && logFd !== null) printLogTail(log);
+    // A failed child prints its reason from the log; our own errors are already one sentence. Never a stack.
+    if (typeof err.status === 'number') {
+      const logText = existsSync(log) ? readFileSync(log, 'utf8') : '';
+      const reason = childFailureReason(logText, err.status);
+      // The log tail just printed usually ends with that same line; repeating it would read as two errors.
+      const lastLine = logText.trim().split('\n').pop()?.trim();
+      if (reason !== lastLine) console.error(reason);
+    } else {
+      console.error(err.message);
+    }
+    if (logFd !== null) closeSync(logFd);
+    console.error(`Log: ${shownPath(log)}`);
     process.exit(1);
   }
+  if (logFd !== null) closeSync(logFd);
 
-  const stage = join(tmpdir(), `llmide-hub-stage-${process.pid}`);
-  rmSync(stage, { recursive: true, force: true });
-  mkdirSync(stage, { recursive: true });
-  try {
-    const core = join(stage, 'core');
-    mkdirSync(core, { recursive: true });
-    execFileSync(process.execPath, [join(HERE, 'stage-core.mjs'), '--target', 'linux-x64', '--out', core], { cwd: REPO, stdio: 'inherit' });
-    // The server's graph generation runs the bundled CLI with the bundled node (the helper finds both under core/).
-    // stage-core copies the CLI only when the graph-kit submodule is checked out, so a release build must refuse to
-    // ship a server whose graph button would fail on the server.
-    const graphCli = join(core, 'root', 'graph-kit', 'bin', 'graph-kit.js');
-    if (!existsSync(graphCli)) {
-      const msg = `graph-kit CLI missing from the server bundle (${graphCli}): run \`git submodule update --init graph-kit\``;
-      if (process.env.LLMIDE_STAGE_RELEASE === '1') throw new Error(msg);
-      console.warn(`warning: ${msg}; the server cannot generate graphs`);
-    }
-    if (compatBytes) {
-      // Replaces the linux-x64 prebuild that stage-core keeps; the path is the one stage-core writes and checks.
-      const prebuild = join(core, 'root', 'extension', 'node_modules', 'better-sqlite3', 'prebuilds', 'linux-x64.node');
-      if (!existsSync(prebuild)) throw new Error(`staging failed: no better-sqlite3 prebuild to replace at ${prebuild}`);
-      writeFileSync(prebuild, compatBytes);
-    }
-    // The hub's on-demand backup service runs this script from the staged extension.
-    for (const f of ['backup.mjs', 'restore-backup.mjs']) {
-      const src = join(REPO, 'extension', 'scripts', f);
-      if (existsSync(src)) {
-        const dst = join(stage, 'core', 'root', 'extension', 'scripts');
-        mkdirSync(dst, { recursive: true });
-        cpSync(src, join(dst, f));
-      }
-    }
-    // The server runs the helper as $HOME/.llmide-server/current/core/bin/llmide-workspace.
-    stageWorkspaceHelper(core, helperFile);
-    // Optional PWA served at /app/ by the hub's nginx.
-    if (existsSync(join(REPO, 'web', 'dist'))) cpSync(join(REPO, 'web', 'dist'), join(stage, 'core', 'root', 'web'), { recursive: true });
-    writeFileSync(join(stage, 'VERSION'), `${version}\n`);
-    const tar = join(out, compatBytes ? compatBundleName(version) : `llmide-core-${version}-linux-x64.tar.gz`);
-    mkdirSync(out, { recursive: true });
-    // macOS tar writes ._* AppleDouble files and xattr headers unless told not to; GNU tar on the server
-    // then warns and the core finds the junk files. --no-xattrs is probed, not assumed: GNU tar builds may lack it.
-    const tarEnv = { ...process.env, COPYFILE_DISABLE: '1' };
-    const xattrFlags = tarAcceptsNoXattrs() ? ['--no-xattrs'] : [];
-    // The tarball and its checksum are built under temporary names and renamed into place only when both
-    // exist: an interrupted run must not leave a bundle under the name the app prefers (the -compat one).
-    const partial = join(out, `.${basename(tar)}.partial-${process.pid}`);
-    const partialSha = `${partial}.sha256`;
-    try {
-      execFileSync('tar', [...xattrFlags, '-czf', partial, '-C', stage, '.'], { stdio: 'inherit', env: tarEnv });
-      const sha = createHash('sha256').update(readFileSync(partial)).digest('hex');
-      writeFileSync(partialSha, `${sha}  ${basename(tar)}\n`);
-      renameSync(partialSha, `${tar}.sha256`);
-      renameSync(partial, tar);
-      // The compat run writes only its own checksum: SHA256SUMS and VERSION here would describe the hub bundle
-      // and overwrite it when both are staged into the same --out directory.
-      if (!compatBytes) {
-        writeFileSync(join(out, 'SHA256SUMS'), `${sha}  ${basename(tar)}\n`);
-        writeFileSync(join(out, 'VERSION'), `${version}\n`);
-      }
-    } catch (err) {
-      rmSync(partial, { force: true });
-      rmSync(partialSha, { force: true });
-      throw err;
-    }
-    console.log(tar);
-  } finally {
-    rmSync(stage, { recursive: true, force: true });
+  for (const note of notes) console.log(note);
+  const sizeMb = Math.round(statSync(tar).size / 1048576);
+  if (!compatBytes) {
+    console.log(`Note: no Ubuntu 20.04 SQLite module in desktop/hub-dist/compat/, so the server bundle needs glibc 2.34+. See .gitlab/INSTALL.md.`);
   }
+  console.log(`Server bundle: ${shownPath(tar)} (${sizeMb} MB)`);
+  if (!verbose) console.log(`Log: ${shownPath(log)}`);
 }
 
 // NOTE: Runs only when this file is the entry point, so the tests can import the helpers without a staging run.

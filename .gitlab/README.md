@@ -98,10 +98,8 @@ For testers: no clone, no build, no dependencies. See **[INSTALL.md](INSTALL.md)
 ## Build and install the desktop app
 
 ```bash
-rustup target add x86_64-unknown-linux-musl        # once; needed for the SSH server bundle
-node desktop/scripts/stage-hub-core.mjs            # Linux server bundle for SSH mode -> desktop/hub-dist/
-scripts/build-desktop-mac.sh                       # about 3 minutes warm; longer on the first run
-ditto desktop/src-tauri/target/release/bundle/macos/LLM-IDE.app /Applications/LLM-IDE.app
+rustup target add x86_64-unknown-linux-musl        # once; the build also makes the SSH server bundle
+scripts/build-desktop-mac.sh --install             # about 3 minutes warm; longer on the first run
 open /Applications/LLM-IDE.app
 ```
 
@@ -109,9 +107,10 @@ What `build-desktop-mac.sh` does, step by step:
 
 ```mermaid
 flowchart LR
-    A["Stage the core<br/>pinned Node + deps"] --> B["Security gates<br/>capabilities · DOMPurify"]
+    A["Stage the core<br/>pinned Node + deps"] --> SB["Build the SSH server bundle<br/>desktop/hub-dist"]
+    SB --> B["Security gates<br/>capabilities · DOMPurify"]
     B --> C["Build<br/>frontend + Rust"]
-    C --> H["Add SSH bundle<br/>from desktop/hub-dist"]
+    C --> H["Copy the SSH bundle<br/>into the app"]
     H --> S["Sign<br/>Apple Development<br/>or ad-hoc"]
     S --> V["Verify the bundle"]
     V --> T["Smoke + end-to-end tests<br/>against the bundled core"]
@@ -119,13 +118,14 @@ flowchart LR
 ```
 
 > [!IMPORTANT]
-> The script does **not** install the app. Copy it to `/Applications` after every build, or you
-> will keep running the old copy.
+> The script does **not** install the app unless you pass `--install`, which replaces
+> `/Applications/LLM-IDE.app` (refused while the app is running). Otherwise copy it again after
+> every build, or you will keep running the old copy.
 
 > [!TIP]
-> Re-run `stage-hub-core.mjs` whenever you update the code: the build prints the date of the
-> bundle it includes (`SSH bundle: … (staged …)`). Skip that step if you do not need SSH mode —
-> the app still builds, and only SSH Connect is unavailable.
+> The build rebuilds the SSH server bundle every time, and its summary line shows the size and
+> whether it carries the Ubuntu 20.04 SQLite module. Pass `--no-server-bundle` to skip it; the app
+> still builds, and only SSH Connect is unavailable.
 
 Add `--dmg` to also produce a disk image. On Windows and Linux, see
 [Building on other platforms](#building-on-other-platforms).
@@ -170,8 +170,8 @@ sequenceDiagram
 - An SSH login: host, port, user, and a key file or password
 - A POSIX login shell (bash, dash, zsh or ksh) and the `sha256sum`, `tar` and `setsid` commands
 - glibc 2.34 or later (Ubuntu 22.04+, Debian 12+, RHEL 9+) for the standard bundle; older servers
-  need the compat bundle (`stage-hub-core.mjs --compat-sqlite <module>`, see
-  [desktop/PACKAGING.md](desktop/PACKAGING.md))
+  need the compat bundle (put the module and its `.sha256` in `desktop/hub-dist/compat/` and build
+  again; see [desktop/PACKAGING.md](desktop/PACKAGING.md))
 - Optional: the Claude CLI installed on the server and signed in, for AI features
 
 **Connect:** choose **Connect to SSH server** on the Welcome screen, or open
@@ -322,7 +322,7 @@ the source checkout. Packaging, signing and platform notes:
 | `Port 3456 already in use` | Find the process with `lsof -i :3456`, stop it, then start the core again |
 | `Could not load …/three.module.js` | `git submodule update --init --recursive graph-kit`, then `./setup.sh` |
 | `install the target: rustup target add …` | Run `rustup target add x86_64-unknown-linux-musl` |
-| SSH Connect: "This build does not include the server files" | Run `node desktop/scripts/stage-hub-core.mjs`, rebuild, copy the app again |
+| SSH Connect: "This build does not include the server files" | Rebuild without `--no-server-bundle`, then `scripts/build-desktop-mac.sh --install` |
 | The installed app does not show your latest changes | Rebuild and copy it to `/Applications` again — the build never installs |
 | Extension does not load or is out of date | `cd extension && npm run build`, then reload it at `chrome://extensions` |
 

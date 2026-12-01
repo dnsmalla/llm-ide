@@ -31,8 +31,8 @@ task list were in a plan that is no longer in the repo (D1–D11 approved).
    password, run the printed command once in a terminal and retry.
 4. Enter the domain, run **Preflight**, and read the blockers/warnings. A missing nginx/certbot,
    ARM host, password-sudo server, less than 2 GB free, or a missing hub bundle blocks the deploy.
-5. Build the bundle on the machine that stages the app: `node desktop/scripts/stage-hub-core.mjs`
-   (Linux x64, pinned Node 22.23.4 + production deps; no npm on the server). The bundle is written to
+5. Build the bundle on the machine that builds the app: `scripts/build-desktop-mac.sh` makes it on every
+   build (or `node desktop/scripts/stage-hub-core.mjs` alone). It is Linux x64, pinned Node 22.23.4 + production deps; no npm on the server. The bundle is written to
    `desktop/hub-dist/llmide-core-<version>-linux-x64.tar.gz`, and the plan looks there (and in
    `desktop/resources/hub/`).
 6. Type the domain in the confirmation field and press **Deploy**. The stages are: pre-deploy backup
