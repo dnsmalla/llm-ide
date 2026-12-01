@@ -530,16 +530,20 @@ fn run_git_with(git: &Path, root: &Path, args: &[&str], cap: usize, opts: &Opts)
 }
 
 /// Makes a just-created project folder a repository on branch `main`, with no commit (a commit needs a user identity,
-/// which a server may not have). Returns `Ok(false)` when it skipped: git is not installed, `root` already has a
-/// `.git`, or `root` is inside another work tree (a repository nested in a parent would hide the parent's files from
-/// it). `git init -b` is avoided on purpose: Git 2.25 (Ubuntu 20.04) has no `-b`, so the branch is set afterwards.
+/// which a server may not have). Returns `Ok(true)` when it made the repository and `Ok(false)` when there was nothing
+/// to do: `root` already has a `.git`, or `root` is inside another work tree (a repository nested in a parent would
+/// hide the parent's files from it). An `Err` means the repository was wanted and could not be made (git is missing,
+/// or git could not say whether `root` is inside one); the caller shows it as a warning. `git init -b` is avoided on
+/// purpose: Git 2.25 (Ubuntu 20.04) has no `-b`, so the branch is set afterwards.
 pub(crate) fn init_project_repo(root: &Path) -> R<bool> {
     init_project_repo_with(root, find_git().as_deref())
 }
 
-/// `init_project_repo` with the git binary given, so a test can show the skip when git is missing.
+/// `init_project_repo` with the git binary given, so a test can show the failure when git is missing.
 pub(crate) fn init_project_repo_with(root: &Path, git: Option<&Path>) -> R<bool> {
-    let Some(git) = git else { return Ok(false) };
+    let Some(git) = git else {
+        return Err(FsError { code: "git_missing", message: "git is not installed on this machine".into() });
+    };
     if std::fs::symlink_metadata(root.join(".git")).is_ok() {
         return Ok(false);
     }
@@ -548,9 +552,9 @@ pub(crate) fn init_project_repo_with(root: &Path, git: Option<&Path>) -> R<bool>
         // Git found a repository: a work tree, a `.git` folder or a bare repository. Never nest in any of them.
         Ok(_) => return Ok(false),
         // Only git's own "not a git repository" lets us create one. Any other failure (dubious ownership, a crash, a
-        // timeout) means git could not say, so the folder is left alone: fail closed.
+        // timeout) means git could not say, so the folder is left alone and the caller is told why.
         Err(e) if e.code == "not_a_repo" => {}
-        Err(_) => return Ok(false),
+        Err(e) => return Err(FsError { code: "git_unavailable", message: format!("git could not check the folder: {}", e.message) }),
     }
     // From here the `.git` is ours (it did not exist above). A half-made one is removed so HEAD never stays on master.
     let made = run_git_with(git, root, &["init", "-q"], 4096, &Opts::default())
@@ -810,9 +814,8 @@ pub(crate) use git_env_list;
 pub const GIT_REDIRECT_ENV: &[&str] = git_env_list!();
 
 /// The repository a project works in: Source Control (`scm_root`) and the Loop (`loops::spec::work_root`) both use
-/// this one rule. A git clone under `code/` wins (the first one in sorted order, hidden folders skipped); else the
-/// project folder when it has `.git`; else `None`, and each caller applies its own fallback. Symlinked clones are
-/// skipped so git never runs outside the project.
+/// this one rule. A git clone under `code/` wins (the first one in sorted order); else the project folder when it has
+/// `.git`; else `None`, and each caller applies its own fallback.
 pub(crate) fn project_repo(root: &Path) -> Option<ScmRoot> {
     if let Some(clone) = code_clone(root) {
         return Some(clone);
@@ -820,26 +823,45 @@ pub(crate) fn project_repo(root: &Path) -> Option<ScmRoot> {
     std::fs::symlink_metadata(root.join(".git")).is_ok().then(|| ScmRoot { repo: root.to_path_buf(), prefix: String::new() })
 }
 
-/// The first git clone under `code/`, if it is a real folder inside the project.
-fn code_clone(root: &Path) -> Option<ScmRoot> {
+/// The folders under `code/` that the project may use, sorted, hidden names skipped. This is the one listing of
+/// `code/` for Source Control, the Loop and the Graph, so they cannot disagree about which folder is "the" repo.
+/// A symlink counts only when it resolves inside the project: a link out is skipped, so no caller reads or runs git
+/// outside the project. `code` itself must be a real folder, for the same reason.
+pub(crate) fn code_children(root: &Path) -> Vec<String> {
     let code = root.join("code");
     if !std::fs::symlink_metadata(&code).is_ok_and(|m| m.is_dir()) {
-        return None;
+        return Vec::new();
     }
-    let mut clones: Vec<String> = std::fs::read_dir(&code)
+    let Ok(project) = std::fs::canonicalize(root) else { return Vec::new() };
+    let mut names: Vec<String> = std::fs::read_dir(&code)
         .into_iter()
         .flatten()
         .flatten()
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter(|e| is_code_child_folder(e, &project))
         .filter_map(|e| e.file_name().into_string().ok())
-        .filter(|n| !n.starts_with('.') && std::fs::symlink_metadata(code.join(n).join(".git")).is_ok())
+        .filter(|n| !n.starts_with('.'))
         .collect();
-    clones.sort();
-    let name = clones.into_iter().next()?;
-    let repo = code.join(&name);
-    // The resolved clone must still lie inside the project, whatever was swapped in after the checks above.
+    names.sort();
+    names
+}
+
+/// True for a real folder under `code/`, or a symlink that resolves to a folder inside `project`.
+fn is_code_child_folder(entry: &std::fs::DirEntry, project: &Path) -> bool {
+    let Ok(file_type) = entry.file_type() else { return false };
+    if file_type.is_dir() {
+        return true;
+    }
+    file_type.is_symlink()
+        && std::fs::canonicalize(entry.path()).is_ok_and(|real| real.is_dir() && real.starts_with(project))
+}
+
+/// The first git clone under `code/` (see `code_children`), if it is inside the project.
+fn code_clone(root: &Path) -> Option<ScmRoot> {
+    let name = code_children(root).into_iter().find(|n| std::fs::symlink_metadata(root.join("code").join(n).join(".git")).is_ok())?;
+    let repo = root.join("code").join(&name);
+    // Re-checked after the listing: the folder may have been swapped for a link out of the project since.
     let inside = match (std::fs::canonicalize(root), std::fs::canonicalize(&repo)) {
-        (Ok(r), Ok(c)) => c.starts_with(r.join("code")),
+        (Ok(r), Ok(c)) => c.starts_with(&r),
         _ => false,
     };
     inside.then(|| ScmRoot { repo, prefix: format!("code/{name}") })
@@ -1099,7 +1121,7 @@ mod tests {
     #[test]
     fn init_project_repo_skips_without_git_or_inside_a_work_tree() {
         let root = scratch("init-skip");
-        assert_eq!(init_project_repo_with(&root, None).unwrap(), false, "git missing: skipped");
+        assert_eq!(init_project_repo_with(&root, None).unwrap_err().code, "git_missing", "git missing: reported");
         assert!(!root.join(".git").exists());
         if !have_git() {
             return;
@@ -1128,13 +1150,14 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn init_fails_closed_when_the_nesting_probe_cannot_answer() {
-        // A dubious-ownership refusal, or a crash, is not "not a repository": nothing may be created then.
+        // A dubious-ownership refusal, or a crash, is not "not a repository": nothing may be created then, and the
+        // refusal is returned so the new-project result can warn about it.
         for body in ["echo \"fatal: detected dubious ownership in repository\" >&2; exit 128", "exit 1"] {
             let base = scratch("init-probe-err");
             let root = base.join("p");
             fs::create_dir_all(&root).unwrap();
             let git = fake_git(&base, body);
-            assert_eq!(init_project_repo_with(&root, Some(&git)).unwrap(), false, "{body}");
+            assert_eq!(init_project_repo_with(&root, Some(&git)).unwrap_err().code, "git_unavailable", "{body}");
             assert!(!root.join(".git").exists(), "no repository is created when git could not answer");
             let _ = fs::remove_dir_all(&base);
         }

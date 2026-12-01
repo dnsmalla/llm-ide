@@ -218,7 +218,10 @@ pub fn ensure_scaffold(root: &Path) -> Result<(), String> {
         return Ok(());
     }
     scaffold(root, &NewProject::fresh(&crate::text::folder_display_name(root)))?;
-    init_repo_best_effort(root);
+    // Opening has no result to carry a note, so a failure is logged here (the project opens either way).
+    if let Some(warning) = init_repo_best_effort(root) {
+        eprintln!("project: {warning}");
+    }
     Ok(())
 }
 
@@ -227,10 +230,15 @@ pub fn ensure_scaffold(root: &Path) -> Result<(), String> {
 /// never run it.
 ///
 /// NOTE: a failure here does not fail project creation. The project works without a repository, which is the state
-/// before this step existed, and a user can run `git init` by hand. The failure is logged so it is not silent.
-fn init_repo_best_effort(root: &Path) {
-    if let Err(e) = crate::git::init_project_repo(root) {
-        eprintln!("warning: could not make {} a git repository on main: {}", root.display(), e.message);
+/// before this step existed, and a user can run `git init` by hand. Returns the warning text for the caller to show,
+/// because a server's stderr never reaches the UI.
+fn init_repo_best_effort(root: &Path) -> Option<String> {
+    match crate::git::init_project_repo(root) {
+        Ok(_) => None,
+        Err(e) => Some(format!(
+            "The project was created, but it is not a git repository yet ({}). Install git and run `git init -b main` in the project folder.",
+            e.message
+        )),
     }
 }
 
@@ -269,12 +277,21 @@ fn parent_is_system_tree(real_parent: &str) -> bool {
     }
 }
 
+/// What `create_project` made: the canonical project root, its marker identity, and a warning (set when the project
+/// was created but its git repository could not be made; the project is still usable).
+#[derive(Debug, Clone, PartialEq)]
+pub struct CreatedProject {
+    pub root: PathBuf,
+    pub project: NewProject,
+    pub warning: Option<String>,
+}
+
 /// Creates `<parent>/<name>` and scaffolds it. Returns the canonical project root and its marker identity.
 ///
 /// `parent` is canonicalised first; the new root must pass the project breadth rules against `home` (the
 /// canonical home directory, or an empty path when unknown). The folder is reserved with `create_dir` (fails
 /// if the path exists in any form) and removed again on failure.
-pub fn create_project(parent: &Path, name: &str, home: &Path) -> Result<(PathBuf, NewProject), String> {
+pub fn create_project(parent: &Path, name: &str, home: &Path) -> Result<CreatedProject, String> {
     create_project_with(parent, name, home, &scaffold)
 }
 
@@ -284,7 +301,7 @@ fn create_project_with(
     name: &str,
     home: &Path,
     scaffold_fn: &dyn Fn(&Path, &NewProject) -> Result<(), String>,
-) -> Result<(PathBuf, NewProject), String> {
+) -> Result<CreatedProject, String> {
     let name = validate_name(name)?;
     let real_parent = fs::canonicalize(parent).map_err(|e| format!("cannot resolve the chosen location: {e}"))?;
     if !real_parent.is_dir() {
@@ -318,12 +335,12 @@ fn create_project_with(
         let _ = fs::remove_dir_all(&target);
         return Err(e);
     }
-    init_repo_best_effort(&target);
+    let warning = init_repo_best_effort(&target);
     let root = crate::paths::validate_root(&target, home).map_err(|e| {
         let _ = fs::remove_dir_all(&target);
         e
     })?;
-    Ok((root, project))
+    Ok(CreatedProject { root, project, warning })
 }
 
 // ---- generated text (ported from ProjectScaffolder.swift / IngestTemplateRenderer.swift) -------

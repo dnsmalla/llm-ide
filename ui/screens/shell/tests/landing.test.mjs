@@ -145,6 +145,25 @@ test("project store: create runs the after-hook before publishing, warnings beco
   assert.match(store.getSnapshot().notice, /core down/);
 });
 
+test("project store: a git warning from the host is a non-blocking notice, the project still opens", async () => {
+  const { h, st } = fakeHost({
+    projectCreate: async (name) => {
+      st.created.push(name);
+      const p = { name, root: `/tmp/${name}`, warning: "The project was created, but it is not a git repository yet." };
+      st.active = p;
+      st.recent = [p, ...st.recent];
+      return p;
+    },
+  });
+  const store = createProjectStore(h);
+  await store.refresh();
+  const p = await store.createProject("Gamma");
+  assert.equal(p.name, "Gamma");
+  assert.equal(store.getSnapshot().project.name, "Gamma");
+  assert.equal(store.getSnapshot().error, null);
+  assert.match(store.getSnapshot().notice, /Gamma.*created.*not a git repository yet/);
+});
+
 test("project store: cancel changes nothing, a host refusal is the error, close and forget keep files out of it", async () => {
   const { h, st } = fakeHost({ projectCreate: async () => null });
   const store = createProjectStore(h);

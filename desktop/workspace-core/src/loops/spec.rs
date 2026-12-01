@@ -13,22 +13,16 @@ use super::sha256_hex;
 use crate::fs::{resolve_existing, split_rel};
 use crate::paths::checked_root;
 
-/// The folder a Loop works in. A git clone under `code/` wins, then a project folder that is itself a repository
-/// (the shared rule in `git::project_repo`); with neither, the first `code/*` directory, else the project root.
+/// The folder a Loop works in. A git clone under `code/` wins over the project folder, and a project folder that is
+/// itself a repository wins over a plain folder under `code/` (the shared rule in `git::project_repo`). With no
+/// repository at all, the first `code/` folder (from `git::code_children`), else the project root.
 /// NOTE: a project that is a repository and also has a clone works in the clone; the owner chose this order.
-pub fn work_root(root: &Path) -> std::path::PathBuf {
-    // The repository rule is shared with Source Control (`git::project_repo`), so both always agree.
+/// NOTE: a folder under `code/` without `.git` is never a repository, so a project repo still wins over it.
+pub fn work_root(root: &Path) -> PathBuf {
     if let Some(repo) = crate::git::project_repo(root) {
         return repo.repo;
     }
-    let code = root.join("code");
-    let mut dirs: Vec<std::path::PathBuf> = std::fs::read_dir(&code).ok().into_iter().flatten().flatten()
-        .map(|e| e.path()).filter(|p| p.is_dir() && !p.file_name().and_then(|n| n.to_str()).map(|n| n.starts_with('.')).unwrap_or(false)).collect();
-    dirs.sort();
-    if let Some(repo) = dirs.iter().find(|p| p.join(".git").exists()) {
-        return repo.clone();
-    }
-    dirs.into_iter().next().unwrap_or_else(|| root.to_path_buf())
+    crate::git::code_children(root).into_iter().next().map(|name| root.join("code").join(name)).unwrap_or_else(|| root.to_path_buf())
 }
 
 /// One stage read by the host from `system/loop.json`. `command` is the exact string that was approved and will be
@@ -265,9 +259,9 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn work_root_falls_back_to_a_symlinked_clone_before_a_plain_code_dir() {
-        // Existing projects can hold a clone behind a symlink (the SSH `code -> elsewhere` case); the fallback
-        // keeps following links so such a project does not lose its clone.
+    fn work_root_never_follows_a_symlinked_clone_out_of_the_project() {
+        // Same rule as Source Control (`git::code_children`): a link out of the project is not a clone, so the Loop
+        // does not run in a repository outside it. A plain folder beside it is used instead.
         let base = std::env::temp_dir().join(format!("llmide-core-cwd-link-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let root = base.join("project");
@@ -275,8 +269,33 @@ mod tests {
         std::fs::create_dir_all(root.join("code/a")).unwrap();
         std::fs::create_dir_all(outside_repo.join(".git")).unwrap();
         std::os::unix::fs::symlink(&outside_repo, root.join("code/b")).unwrap();
-        assert_eq!(work_root(&root), root.join("code/b"));
+        assert_eq!(work_root(&root), root.join("code/a"));
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn work_root_takes_a_clone_behind_an_inside_symlink_over_the_project_repo() {
+        // A link that resolves inside the project is a clone like any other, and it beats the project repository.
+        let root = std::env::temp_dir().join(format!("llmide-core-cwd-inside-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("source/app/.git")).unwrap();
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        std::fs::create_dir_all(root.join("code")).unwrap();
+        std::os::unix::fs::symlink(root.join("source/app"), root.join("code/app")).unwrap();
+        assert_eq!(work_root(&root), root.join("code/app"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn work_root_uses_the_project_repo_over_a_non_git_code_folder() {
+        // A folder copied into code/ without `git init` is not a clone: the project repository is the Loop's folder.
+        let root = std::env::temp_dir().join(format!("llmide-core-cwd-nongit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("code/app")).unwrap();
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        assert_eq!(work_root(&root), root);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -14,7 +14,7 @@ import { serverFolderHandlerFor, setServerFolderHandler } from "./server-folder"
 import { FolderPicker } from "../remote-folder/FolderPicker.tsx";
 import { ServerFolderChooser } from "../remote-folder/ServerFolderChooser.tsx";
 import { cancelServerFolderChooser } from "../remote-folder/chooser.ts";
-import { goHomeAfterOpen, returnHomeFromMissingFolder, serverPickerDeps, serverWorkspaceIo } from "../remote-folder/wiring.ts";
+import { announceNewProjectWarning, goHomeAfterOpen, returnHomeFromMissingFolder, serverPickerDeps, serverWorkspaceIo } from "../remote-folder/wiring.ts";
 import { SectionErrorBoundary } from "./ErrorBoundary";
 import { CoreDownPanel, LoginPanel } from "./Panels";
 import { CrashReportBanner } from "./CrashReportBanner";
@@ -578,7 +578,7 @@ export function Shell({ initialSection, themeOverride, spike }: ShellProps) {
       /> : null}
       {sshServer ? <ServerFolderChooser io={pickerIo} deps={pickerDeps} /> : null}
       {pickerOpen && sshServer ? (
-        <FolderPicker io={pickerIo} deps={pickerDeps} onOpened={() => { setPickerOpen(false); goHomeAfterOpen(); }} onClose={() => setPickerOpen(false)} />
+        <FolderPicker io={pickerIo} deps={pickerDeps} onOpened={(project) => { setPickerOpen(false); announceNewProjectWarning(project); goHomeAfterOpen(); }} onClose={() => setPickerOpen(false)} />
       ) : null}
       {guideOpen ? <GuideDialog closeLabel={guideFirstRun ? "Get started" : undefined} onClose={() => { setGuideOpen(false); setGuideFirstRun(false); }} onNavigate={(section, anchor) => { setGuideOpen(false); setGuideFirstRun(false); if (anchor) shellBus.publish({ type: "goto-section", section, anchor }); else onSelect(section); }} onStartTour={(flow) => { setGuideOpen(false); setGuideFirstRun(false); startTour(flow); }} /> : null}
       {tour ? <TourOverlay tour={tour} activeSection={nav.active} onSelectSection={onSelect} onNext={nextTour} onBack={backTour} onSkip={skipTour} /> : null}

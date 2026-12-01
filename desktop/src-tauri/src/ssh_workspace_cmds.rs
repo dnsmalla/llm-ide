@@ -9,7 +9,7 @@ use llmide_workspace_core::{FsError, R};
 use serde_json::Value;
 
 use crate::prefs;
-use crate::project::ProjectInfo;
+use crate::project::{CreatedProjectInfo, ProjectInfo};
 use crate::workspace_backend::{self, LinkConnector};
 
 /// Runs a blocking step off the UI thread and turns a failed task into an error the page can show.
@@ -63,11 +63,11 @@ pub async fn remote_ssh_workspace_open(path: String) -> R<ProjectInfo> {
 /// New project on the server: creates `<parent>/<name>` on the server, then opens it like `remote_ssh_workspace_open`.
 /// The helper refuses a name that exists and a parent outside the server home, and writes nothing in either case.
 #[tauri::command]
-pub async fn remote_ssh_project_create(parent: String, name: String) -> R<ProjectInfo> {
+pub async fn remote_ssh_project_create(parent: String, name: String) -> R<CreatedProjectInfo> {
     blocking(move || {
-        let info = workspace_backend::remote().project_create(&LinkConnector, &parent, &name)?;
-        remember_opened(&info);
-        Ok(info)
+        let created = workspace_backend::remote().project_create(&LinkConnector, &parent, &name)?;
+        remember_opened(&created.project);
+        Ok(created)
     })
     .await
 }

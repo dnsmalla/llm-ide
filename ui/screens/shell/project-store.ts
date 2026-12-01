@@ -177,6 +177,8 @@ export function createProjectStore(h: ProjectHost = defaultHost, unsaved: () => 
       } catch (e) {
         warnings = [msg(e)];
       }
+      // The project is created and open; a missing git repository is a note, shown with the other notes.
+      if (created.warning) warnings = [created.warning, ...warnings];
       // The host already made it active; publishing it now lets the shell land on the project home.
       set({ project: created, error: null, notice: warnings.length ? `Project "${created.name}" was created. ${warnings.join(" ")}` : null });
       await refresh();
