@@ -448,9 +448,10 @@ fn credential_base(raw: PathBuf) -> PathBuf {
 
 /// Name of the folder a clone credential lives in; `PrivateDir` appends 32 hex digits to it.
 const CREDENTIAL_FOLDER_PREFIX: &str = "llmide-clone-cred-";
-/// A credential folder this old belongs to a clone that was killed before its guard could remove it. A live clone
-/// finishes well inside this (the clone timeout is minutes), so it is never swept while in use.
-const STALE_CREDENTIAL_AGE: Duration = Duration::from_secs(10 * 60);
+/// A credential folder this old belongs to a clone that was killed before its guard could remove it. It must stay
+/// above [`CLONE_CAP`]: the folder's mtime is set once before git starts, so a shorter age would let a second clone
+/// delete the credential of a long first clone that is still running.
+const STALE_CREDENTIAL_AGE: Duration = Duration::from_secs(CLONE_CAP.as_secs() + 30 * 60);
 
 /// Removes credential folders that a hard kill (SIGKILL, power loss) left in `base`, because the guard never ran.
 /// Only a real directory named exactly like ours (prefix plus 32 lowercase hex digits), owned by this user and older
@@ -1151,8 +1152,12 @@ mod tests {
         sweep_stale_credentials(&base, SystemTime::now());
         assert!(base.join(&stale).exists(), "a fresh folder is left for the live clone that owns it");
 
-        // An hour later the folder is stale; the lookalikes and the symlink are still left alone.
-        sweep_stale_credentials(&base, SystemTime::now() + Duration::from_secs(3600));
+        // Inside the clone cap a live clone may still be using it.
+        sweep_stale_credentials(&base, SystemTime::now() + CLONE_CAP);
+        assert!(base.join(&stale).exists(), "a clone still inside its time cap keeps its credential");
+
+        // Two hours later the folder is stale; the lookalikes and the symlink are still left alone.
+        sweep_stale_credentials(&base, SystemTime::now() + Duration::from_secs(2 * 3600));
         assert!(!base.join(&stale).exists(), "the stale credential folder is removed");
         assert!(base.join(&short).is_dir(), "a name of the wrong length is kept");
         assert!(base.join("llmide-clone-other-x").is_dir(), "another prefix is never touched");
