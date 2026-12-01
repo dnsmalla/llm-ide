@@ -124,15 +124,22 @@ function pushAuthEnv(provider, token) {
 }
 
 const PUSH_AUTH_RE = /could not read username|authentication failed|http basic: access denied|requested url returned error: 40[13]|terminal prompts disabled|invalid username or password|permission to .* denied|denied to /i;
-// Git's stderr when the provider cannot be reached at all (DNS, connect, timeout, TLS, a dropped connection, a 5xx from
-// the server). Checked after PUSH_AUTH_RE: a 401/403 is a token problem, not an outage. NOTE: a remote that refuses the
-// push answers none of these, so it stays push_rejected.
-export const PUSH_UNREACHABLE_RE = /could not resolve (host|proxy)|name or service not known|temporary failure in name resolution|failed to connect|could not connect|connection (refused|reset|timed out)|connection timed out|operation timed out|timed out|network is unreachable|no route to host|early eof|unexpected disconnect|the remote end hung up|rpc failed|ssl|requested url returned error: 5\d\d/i;
+// Only git's, curl's and ssh's OWN error lines are read for an outage. The provider's words (`remote:` lines) and the
+// ref lines git prints for a refused branch (`! [rejected] <branch>`, ` * [new]`, `To <url>`) can quote any text, such as
+// a branch named after SSL or a hook message that says "timed out", so they are never matched.
+const TRANSPORT_ERROR_LINE_RE = /^(fatal|error):|^ssh:|unable to access|curl/i;
+const REMOTE_OR_REF_LINE_RE = /^remote:|^!\s*\[|^\*\s*\[|^to\s/i;
+// The provider or the path to it is down: DNS, connect, timeout, TLS, or a 5xx from the server.
+const UNREACHABLE_LINE_RE = /could not resolve (host|proxy)|name or service not known|temporary failure in name resolution|failed to connect|could not connect|timed out|network is unreachable|no route to host|ssl[ _](connect|read|error)|tls handshake|certificate|requested url returned error: 5\d\d/i;
+// A transport that dropped mid-request. It is an outage only when the server did not answer with an HTTP 4xx (for
+// example a 413 for a large push) and the remote said nothing.
+const DROPPED_TRANSPORT_LINE_RE = /rpc failed|the remote end hung up|early eof|unexpected disconnect/i;
+const HTTP_4XX_RE = /(http|returned error:?|status)\s*:?\s*4\d\d\b/i;
 
 /**
  * The push failure kind named by git's stderr: `'auth'` (the token was not accepted), `'unreachable'` (the network or
- * the provider's server did not answer) or `null` (anything else, which the caller reports as a refusal).
- * Pure: the stderr is only matched, never returned.
+ * the provider's server did not answer) or `null` (anything else, which the caller reports as a refusal). Pure: the
+ * stderr is only matched, never returned. Only git's, curl's and ssh's own error lines count (see above).
  *
  * @param {string} stderr Git's stderr from a failed push.
  * @returns {'auth' | 'unreachable' | null}
@@ -140,7 +147,12 @@ export const PUSH_UNREACHABLE_RE = /could not resolve (host|proxy)|name or servi
 export function pushFailureKind(stderr) {
   const text = String(stderr ?? '');
   if (PUSH_AUTH_RE.test(text)) return 'auth';
-  if (PUSH_UNREACHABLE_RE.test(text)) return 'unreachable';
+  const lines = text.split('\n').map((line) => line.trim()).filter(Boolean);
+  const transport = lines.filter((line) => !REMOTE_OR_REF_LINE_RE.test(line) && TRANSPORT_ERROR_LINE_RE.test(line));
+  if (transport.some((line) => UNREACHABLE_LINE_RE.test(line))) return 'unreachable';
+  const remoteSpoke = lines.some((line) => /^remote:/i.test(line));
+  const answeredHttp = transport.some((line) => HTTP_4XX_RE.test(line));
+  if (!remoteSpoke && !answeredHttp && transport.some((line) => DROPPED_TRANSPORT_LINE_RE.test(line))) return 'unreachable';
   return null;
 }
 

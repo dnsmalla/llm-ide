@@ -429,7 +429,8 @@ const isSelfHealRoute = (url) => { const p = String(url || '').split('?')[0]; re
 //          (feature auto_tasks, desktop host proof, class external.write) commits a Factory worktree
 //          (<project>/system/loop-worktrees/<run id>, branch factory/<run id>) without .factory/, refuses a
 //          secret-looking diff (422 secret_detected), pushes, and opens a draft PR/MR or reuses the open
-//          one → { url, commit, reused }. Errors: 400 invalid_worktree, 409 push_rejected, 502 provider_error.
+//          one → { url, commit, reused }. Errors: 400 invalid_worktree, 409 push_rejected, 502 provider_error,
+//          502 push_unreachable (git could not reach the provider to push; nothing pushed, no provider call).
 //   v132 — factory PR/MR status, additive (feature auto_tasks; contract schema/http/live-loop-misc.schema.json):
 //          POST /kb/loop/ship-status { requests: [{ url, since? }] } (at most 20, else 400 VALIDATION_FAILED) →
 //          { results: [ShipStatus | { url, error: 'provider_error' | 'unauthorized' | 'unsupported_url' }] }, one per
@@ -524,6 +525,8 @@ const isSelfHealRoute = (url) => { const p = String(url || '').split('?')[0]; re
 //          PUT/GET tier-routing carry `features.plan`, and `featureStatus.plan` is always reported (unset → standard).
 //   v161 — POST /kb/loop/ship pushes with the saved provider token and answers 409 `push_auth_failed` when the provider
 //          did not accept it (a protected-branch or hook decline stays `push_rejected`).
+//          A push that fails at the network (DNS, connect, timeout, TLS, a dropped transport, a 5xx) answers 502
+//          `push_unreachable`; a 4xx answer or any remote text stays `push_rejected`.
 //   v162 — POST /chat (410 since v89) and POST /code-assist (410 since v92) are deleted outright: both now 404 like any unknown route.
 //          The 410 ENDPOINT_REMOVED stubs promised "one release" and lasted seventy. No shipped client calls either path.
 //   v163 — POST /auth/reset-request never returns the reset token: a known email answers the same 200 `{ ok, message }` as an unknown

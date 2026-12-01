@@ -1136,7 +1136,32 @@
           "$ref": "_common#/$defs/Error"
         },
         "502": {
-          "$ref": "_common#/$defs/Error"
+          "description": "The provider failed or could not be reached. provider_error: the branch was pushed but the provider did not open the request. push_unreachable: git could not reach the provider to push (DNS, connect, timeout, TLS, a dropped transport or a 5xx); nothing was pushed and no provider call was made.",
+          "type": "object",
+          "required": [
+            "error"
+          ],
+          "properties": {
+            "error": {
+              "type": "object",
+              "required": [
+                "code",
+                "message"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "enum": [
+                    "provider_error",
+                    "push_unreachable"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                }
+              }
+            }
+          }
         }
       }
     },

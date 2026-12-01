@@ -11,22 +11,37 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
-const OWNER_CONFIG = '[url "git@github.com:"]\n\tinsteadOf = https://github.com/\n\tpushInsteadOf = https://github.com/\n';
+// The owner's rewrite plus `[http] proxy` pointing at the closed port. Ship's git runs with an allowlisted environment
+// (agents/factory-ship.mjs gitEnv does not pass HTTPS_PROXY), so the proxy must come from the config git reads from HOME.
+// Without it an https push would reach github.com for real whenever the machine has a network.
+function ownerConfig(proxy) {
+  return `[url "git@github.com:"]\n\tinsteadOf = https://github.com/\n\tpushInsteadOf = https://github.com/\n[http]\n\tproxy = ${proxy}\n`;
+}
 const FAKE_TOKEN = 'ghp_FAKE_TOKEN_FOR_TESTS_ONLY_0123456789';
-// A local port with no listener: any https attempt through it fails at once, and nothing leaves the machine.
-const CLOSED_PROXY = 'http://127.0.0.1:9';
 const ENV_KEYS = ['HOME', 'XDG_CONFIG_HOME', 'GIT_CONFIG_GLOBAL', 'GIT_SSH_COMMAND', 'RECORD_FILE', 'HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'NO_PROXY', 'no_proxy', 'ALL_PROXY', 'all_proxy'];
 
 // One fresh sandbox per test: a home with the owner's config, a recorder for ssh, and a closed proxy.
-function sandbox(t, name) {
+// A loopback port that is closed by the time a test uses it: bound, read, then closed. Any https attempt through it fails
+// at once with a connection refused, and nothing leaves the machine.
+async function closedProxy() {
+  const server = net.createServer();
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  await new Promise((resolve) => server.close(resolve));
+  return `http://127.0.0.1:${port}`;
+}
+
+async function sandbox(t, name) {
+  const closed = await closedProxy();
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `llmide-git-e2e-${name}-`)));
   t.after(() => { fs.rmSync(base, { recursive: true, force: true }); restoreEnv(); });
   const home = path.join(base, 'home');
   fs.mkdirSync(path.join(home, '.config'), { recursive: true });
-  fs.writeFileSync(path.join(home, '.gitconfig'), OWNER_CONFIG + '[user]\n\tname = Tester\n\temail = tester@example.com\n');
+  fs.writeFileSync(path.join(home, '.gitconfig'), ownerConfig(closed) + '[user]\n\tname = Tester\n\temail = tester@example.com\n');
   const recorder = path.join(base, 'ssh-recorder.sh');
   const recordFile = path.join(base, 'ssh-calls.txt');
   fs.writeFileSync(recorder, `#!/bin/sh\necho "$@" >> "${recordFile}"\nexit 1\n`, { mode: 0o755 });
@@ -37,11 +52,11 @@ function sandbox(t, name) {
     XDG_CONFIG_HOME: path.join(home, '.config'),
     GIT_SSH_COMMAND: recorder,
     RECORD_FILE: recordFile,
-    HTTPS_PROXY: CLOSED_PROXY, https_proxy: CLOSED_PROXY, HTTP_PROXY: CLOSED_PROXY, http_proxy: CLOSED_PROXY,
-    ALL_PROXY: CLOSED_PROXY, all_proxy: CLOSED_PROXY, NO_PROXY: '', no_proxy: '',
+    HTTPS_PROXY: closed, https_proxy: closed, HTTP_PROXY: closed, http_proxy: closed,
+    ALL_PROXY: closed, all_proxy: closed, NO_PROXY: '', no_proxy: '',
   });
   delete process.env.GIT_CONFIG_GLOBAL;
-  return { base, home, recordFile };
+  return { base, home, recordFile, closed };
 }
 
 let savedEnv = null;
@@ -78,7 +93,7 @@ const recorded = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') 
 const rawOrigin = (dir) => git(dir, ['config', '--get', 'remote.origin.url']);
 
 test('git push from the host keeps an https origin on https under the owner rewrite and never reaches SSH', async (t) => {
-  const { base, recordFile } = sandbox(t, 'pin');
+  const { base, recordFile } = await sandbox(t, 'pin');
   const local = repo(path.join(base, 'local'));
   git(local, ['remote', 'add', 'origin', 'https://github.com/o/app.git']);
   git(local, ['commit', '--allow-empty', '-qm', 'second']);
@@ -93,8 +108,8 @@ test('git push from the host keeps an https origin on https under the owner rewr
   assert.equal(rawOrigin(local), 'https://github.com/o/app.git', 'origin config is untouched');
 });
 
-test('control: without the pin the owner rewrite does send the same push to SSH', (t) => {
-  const { base, recordFile } = sandbox(t, 'control');
+test('control: without the pin the owner rewrite does send the same push to SSH', async (t) => {
+  const { base, recordFile } = await sandbox(t, 'control');
   const local = repo(path.join(base, 'local'));
   git(local, ['remote', 'add', 'origin', 'https://github.com/o/app.git']);
   git(local, ['commit', '--allow-empty', '-qm', 'second']);
@@ -105,7 +120,7 @@ test('control: without the pin the owner rewrite does send the same push to SSH'
 });
 
 test('git push from the host succeeds to a local remote under the owner config', async (t) => {
-  const { base } = sandbox(t, 'push-ok');
+  const { base } = await sandbox(t, 'push-ok');
   const bare = path.join(base, 'remote.git');
   git(base, ['init', '-q', '--bare', bare]);
   const local = repo(path.join(base, 'local'));
@@ -120,7 +135,7 @@ test('git push from the host succeeds to a local remote under the owner config',
 });
 
 test('gitStatus lists modified and untracked files under the owner config', async (t) => {
-  const { base } = sandbox(t, 'status');
+  const { base } = await sandbox(t, 'status');
   const local = repo(path.join(base, 'local'));
   fs.writeFileSync(path.join(local, 'README.md'), 'changed\n');
   fs.writeFileSync(path.join(local, 'new.txt'), 'new\n');
@@ -134,7 +149,7 @@ test('gitStatus lists modified and untracked files under the owner config', asyn
 });
 
 test('gitCommit commits only the named paths and leaves other staged files staged', async (t) => {
-  const { base } = sandbox(t, 'commit');
+  const { base } = await sandbox(t, 'commit');
   const local = repo(path.join(base, 'local'));
   fs.writeFileSync(path.join(local, 'a.txt'), 'a\n');
   fs.writeFileSync(path.join(local, 'b.txt'), 'b\n');
@@ -149,7 +164,7 @@ test('gitCommit commits only the named paths and leaves other staged files stage
 });
 
 test('gitCommit refuses a denied path, a traversal and a nothing-to-commit repeat, and commits nothing', async (t) => {
-  const { base } = sandbox(t, 'commit-refuse');
+  const { base } = await sandbox(t, 'commit-refuse');
   const local = repo(path.join(base, 'local'));
   fs.writeFileSync(path.join(local, '.env'), 'TOKEN=x\n');
   fs.writeFileSync(path.join(local, 'ok.txt'), 'ok\n');
@@ -165,7 +180,7 @@ test('gitCommit refuses a denied path, a traversal and a nothing-to-commit repea
 });
 
 test('Ship commits and pushes a factory branch to a local origin under the owner config', async (t) => {
-  const { base } = sandbox(t, 'ship-ok');
+  const { base } = await sandbox(t, 'ship-ok');
   const bare = path.join(base, 'remote.git');
   git(base, ['init', '-q', '--bare', bare]);
   const wt = repo(path.join(base, 'wt'));
@@ -181,7 +196,7 @@ test('Ship commits and pushes a factory branch to a local origin under the owner
 });
 
 test('Ship push to an https origin with a token fails at the network, never reaches SSH, and never echoes the token', async (t) => {
-  const { base, recordFile } = sandbox(t, 'ship-https');
+  const { base, recordFile } = await sandbox(t, 'ship-https');
   const wt = repo(path.join(base, 'wt'));
   git(wt, ['remote', 'add', 'origin', 'https://github.com/g/p.git']);
   git(wt, ['switch', '-q', '-c', 'factory/run2']);
@@ -225,7 +240,7 @@ test('createDraftPr sends a draft PR to api.github.com with the token only in th
 // The network failure of a Ship push is reported as unreachable, never as a remote refusal. The closed proxy makes git
 // print curl's "Failed to connect" line (the bug this guards: it used to fall through to push_rejected).
 test('a Ship push that fails at the network is reported as unreachable, not as a remote refusal', async (t) => {
-  const { base } = sandbox(t, 'ship-net');
+  const { base } = await sandbox(t, 'ship-net');
   const wt = repo(path.join(base, 'wt'));
   git(wt, ['remote', 'add', 'origin', 'https://github.com/g/p.git']);
   git(wt, ['switch', '-q', '-c', 'factory/run4']);
@@ -268,11 +283,26 @@ test('pushFailureKind classifies each network family as unreachable and a token 
   assert.equal(pushFailureKind(''), null);
 });
 
+// Negatives: a refusal whose text happens to contain a network word stays a refusal, and an HTTP 4xx is never an outage.
+test('pushFailureKind leaves refusals and HTTP 4xx answers alone even when their text names a network word', async () => {
+  const { pushFailureKind } = await import('../agents/factory-ship.mjs');
+  const refusals = [
+    ' ! [rejected]        fix-ssl-config -> fix-ssl-config (non-fast-forward)\nerror: failed to push some refs to \'https://github.com/g/p.git\'',
+    'remote: error: GH013: pre-receive hook declined: the check timed out\n! [remote rejected] main -> main (pre-receive hook declined)\nerror: failed to push some refs to \'https://github.com/g/p.git\'',
+    'error: RPC failed; HTTP 413 curl 22 The requested URL returned error: 413',
+    'error: RPC failed; HTTP 413 curl 22 The requested URL returned error: 413\nremote: the pack is too large',
+  ];
+  assert.equal(pushFailureKind(refusals[0]), null, 'a branch named after SSL is a ref line, not an outage');
+  assert.equal(pushFailureKind(refusals[1]), null, 'a remote hook that says timed out is the remote speaking');
+  assert.equal(pushFailureKind(refusals[2]), null, 'HTTP 413 is an answer from the server, not an outage');
+  assert.equal(pushFailureKind(refusals[3]), null, 'a remote line makes a dropped transport a refusal');
+});
+
 // The origin check reads the push URL through the https pin. Under a user rule that rewrites github.com https to another
 // host, the unpinned URL names that host (the bug this guards); the pinned one still names github.com, so Ship matches.
 test('originMatchesRepo reads the pinned origin, so a global rewrite to another host does not refuse Ship', async (t) => {
-  const { base, home } = sandbox(t, 'origin-check');
-  fs.writeFileSync(path.join(home, '.gitconfig'), '[url "ssh://git@ghe.example.test/"]\n\tinsteadOf = https://github.com/\n\tpushInsteadOf = https://github.com/\n');
+  const { base, home, closed } = await sandbox(t, 'origin-check');
+  fs.writeFileSync(path.join(home, '.gitconfig'), `[url "ssh://git@ghe.example.test/"]\n\tinsteadOf = https://github.com/\n\tpushInsteadOf = https://github.com/\n[http]\n\tproxy = ${closed}\n`);
   const wt = repo(path.join(base, 'wt'));
   git(wt, ['remote', 'add', 'origin', 'https://github.com/o/app.git']);
   assert.equal(git(wt, ['remote', 'get-url', '--push', 'origin'], { owner: true }), 'ssh://git@ghe.example.test/o/app.git', 'the user rule rewrites the push URL');
