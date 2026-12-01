@@ -12,6 +12,8 @@ import { join } from 'node:path';
 import {
   checkCeilings,
   compatBundleName,
+  compatModuleName,
+  findCompatModule,
   integrityOf,
   lockedPackage,
   maxGlibc,
@@ -65,7 +67,24 @@ test('readCompatModule rejects a wrong digest and a missing .sha256, naming the 
   assert.throws(() => readCompatModule(file), (err) => err.message === `compat sqlite checksum mismatch: ${file}`);
   const orphan = join(dir, 'orphan.node');
   writeFileSync(orphan, 'x');
-  assert.throws(() => readCompatModule(orphan), /compat sqlite checksum file missing/);
+  assert.throws(() => readCompatModule(orphan), /checksum file is missing: .*orphan\.node\.sha256\. Download the sqlite-linux-compat artifact/);
+});
+
+test('readCompatModule names a missing module file and says what to download', () => {
+  const dir = tempDir();
+  const absent = join(dir, 'absent.node');
+  assert.throws(() => readCompatModule(absent), (err) => err.message.startsWith(`Ubuntu 20.04 SQLite module is missing: ${absent}.`)
+    && err.message.includes('desktop/hub-dist/compat/'));
+});
+
+test('findCompatModule finds only the module named for the locked version', () => {
+  const dir = tempDir();
+  assert.equal(findCompatModule(dir, '13.2.0'), null);
+  const file = join(dir, compatModuleName('13.2.0'));
+  writeFileSync(file, 'stand-in module');
+  assert.equal(findCompatModule(dir, '13.2.0'), file);
+  assert.equal(findCompatModule(dir, '13.1.0'), null);
+  assert.equal(findCompatModule(join(dir, 'no-such-folder'), '13.2.0'), null);
 });
 
 test('integrityOf produces the npm sha512 form and matches a known vector', () => {

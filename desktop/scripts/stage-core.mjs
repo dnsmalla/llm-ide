@@ -12,7 +12,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, join, relative, resolve } from 'node:path';
-import { PIN, fetchNodeRuntime, hostTarget, installNode, pinFor } from './node-runtime.mjs';
+import { DownloadError, PIN, fetchNodeRuntime, hostTarget, installNode, pinFor } from './node-runtime.mjs';
 import { removeSdkBinaryPackages, sdkBinaryAllowed, verifyNoSdkBinary } from './sdk-binary.mjs';
 import { isSecretName, makeCopyFilter, verifyStagedCore } from './stage-filter.mjs';
 import { SKIP_FILE, SKIP_TOP, sourceHash } from './stage-hash.mjs';
@@ -85,7 +85,8 @@ if (nodeBin) {
     nodeInfo = { version: nodeBin.version, sha256: nodeBin.sha256 };
     if (VERBOSE) console.log(`node ${nodeBin.version} (${TARGET}) verified sha256 ${nodeBin.sha256}`);
   } catch (e) {
-    console.error(`staging failed: ${e.message}`);
+    // A download failure already reads as one sentence (see downloadFailureMessage); anything else keeps its prefix.
+    console.error(e instanceof DownloadError ? e.message : `staging failed: ${e.message}`);
     process.exit(2);
   }
 }

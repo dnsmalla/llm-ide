@@ -50,11 +50,49 @@ export function sha256File(path) {
   });
 }
 
+/** A download that failed; its message is one sentence for the person, never a stack trace. */
+export class DownloadError extends Error {}
+
+/**
+ * One sentence for a failed download: the host, the reason (the error code when there is one) and what to do.
+ * NOTE: fetch() throws a bare TypeError("fetch failed") whose `cause` holds the code (ENOTFOUND, ECONNRESET,
+ * ETIMEDOUT, a certificate error...), so the cause is read here instead of being printed as a stack.
+ *
+ * @param {string} url The URL that failed.
+ * @param {{ cause?: { code?: string, message?: string }, message?: string, status?: number }} error The thrown
+ *   error, or `{ status }` for an HTTP answer that was not OK.
+ * @param {string} [version] The pinned Node version, for the sentence.
+ * @returns {string} The sentence.
+ */
+export function downloadFailureMessage(url, error, version = PIN.version) {
+  let host = url;
+  try { host = new URL(url).host; } catch { /* keep the raw text when it is not a URL */ }
+  const cause = error?.cause ?? {};
+  const reason = cause.code || (error?.status ? `HTTP ${error.status}` : null) || cause.message || error?.message || 'unknown error';
+  return `Could not download Node ${version} from ${host} (${reason}). Check the network or proxy and run the build again.`;
+}
+
+async function getOrExplain(url) {
+  try {
+    return await fetch(url, { redirect: 'follow' });
+  } catch (error) {
+    throw new DownloadError(downloadFailureMessage(url, error));
+  }
+}
+
+// NOTE: The archive is written to `<file>.part` only after the whole body arrived, then renamed into place, so an
+// interrupted download never leaves a short file under the name the cache check looks for.
 async function download(url, dest) {
-  const res = await fetch(url, { redirect: 'follow' });
-  if (!res.ok) throw new Error(`GET ${url} -> HTTP ${res.status}`);
+  const res = await getOrExplain(url);
+  if (!res.ok) throw new DownloadError(downloadFailureMessage(url, { status: res.status }));
+  let bytes;
+  try {
+    bytes = Buffer.from(await res.arrayBuffer());
+  } catch (error) {
+    throw new DownloadError(downloadFailureMessage(url, error));
+  }
   const tmp = `${dest}.part`;
-  writeFileSync(tmp, Buffer.from(await res.arrayBuffer()));
+  writeFileSync(tmp, bytes);
   renameSync(tmp, dest);
 }
 
@@ -70,11 +108,10 @@ export async function fetchNodeRuntime(target, { cacheDir } = {}) {
   const archive = join(cache, entry.file);
   const base = `${DIST_BASE}/v${PIN.version}`;
 
-  const shasums = await (async () => {
-    const r = await fetch(`${base}/SHASUMS256.txt`, { redirect: 'follow' });
-    if (!r.ok) throw new Error(`cannot fetch SHASUMS256.txt (HTTP ${r.status}); refusing to stage an unverified node`);
-    return r.text();
-  })();
+  const shasumsUrl = `${base}/SHASUMS256.txt`;
+  const shasumsResponse = await getOrExplain(shasumsUrl);
+  if (!shasumsResponse.ok) throw new DownloadError(downloadFailureMessage(shasumsUrl, { status: shasumsResponse.status }));
+  const shasums = await shasumsResponse.text();
 
   if (!existsSync(archive)) await download(`${base}/${entry.file}`, archive);
   let actual = await sha256File(archive);

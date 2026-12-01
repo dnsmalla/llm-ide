@@ -4,6 +4,7 @@
 // when its SHA-256 matches the one published next to it.
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 // NOTE: The compat bundle gets its own name so the Rust side can prefer it and fall back to the hub
 // bundle name when it is absent, without either side guessing from the other's file.
@@ -20,11 +21,32 @@ export function verifyCompatModule(bytes, expectedSha256) {
   }
 }
 
+// The one instruction every missing-file message gives, so the fix is the same wherever the failure shows.
+export const COMPAT_HINT = 'Download the sqlite-linux-compat artifact from the GitHub workflow and put both files in desktop/hub-dist/compat/.';
+
+// Where the staged bundle looks for the module when --compat-sqlite is not given. Kept under the hub output
+// folder, which is gitignored, so a module downloaded for a build is never committed.
+export const COMPAT_FOLDER = 'hub-dist/compat';
+
+// NOTE: The file name carries the version so a module built for another better-sqlite3 release cannot be
+// picked up for the locked one by mistake.
+export function compatModuleName(version) {
+  return `better-sqlite3-${version}-linux-x64-glibc2.28.node`;
+}
+
+// Returns the absolute path of the module for this version when it sits in `dir`, else null. Only the exact
+// name is looked for, so a module for another version is never used by accident.
+export function findCompatModule(dir, version) {
+  const file = join(dir, compatModuleName(version));
+  return existsSync(file) ? file : null;
+}
+
 // NOTE: Reads the module and checks it against its sibling `<file>.sha256` in one place, so the staging
 // script can fail before any staging work and tests can exercise the same rule without a network.
 export function readCompatModule(file) {
   const shaFile = `${file}.sha256`;
-  if (!existsSync(shaFile)) throw new Error(`compat sqlite checksum file missing: ${shaFile}`);
+  if (!existsSync(file)) throw new Error(`Ubuntu 20.04 SQLite module is missing: ${file}. ${COMPAT_HINT}`);
+  if (!existsSync(shaFile)) throw new Error(`Ubuntu 20.04 SQLite module checksum file is missing: ${shaFile}. ${COMPAT_HINT}`);
   const bytes = readFileSync(file);
   try {
     verifyCompatModule(bytes, readFileSync(shaFile, 'utf8').trim().split(/\s+/)[0]);

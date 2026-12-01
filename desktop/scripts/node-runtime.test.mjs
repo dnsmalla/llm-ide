@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PIN, hostTarget, nodeFileName, pinFor, shasumFor, verifyHashes } from './node-runtime.mjs';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DownloadError, PIN, downloadFailureMessage, fetchNodeRuntime, hostTarget, nodeFileName, pinFor, shasumFor, verifyHashes } from './node-runtime.mjs';
 
 const H = 'a'.repeat(64);
 
@@ -35,4 +38,36 @@ test('node file name per target and host target format', () => {
   assert.equal(nodeFileName('win32-x64'), 'node.exe');
   assert.equal(nodeFileName('darwin-arm64'), 'node');
   assert.equal(hostTarget(), `${process.platform}-${process.arch}`);
+});
+
+test('a download failure names the host and the error code in one sentence', () => {
+  const cause = Object.assign(new Error('getaddrinfo ENOTFOUND nodejs.org'), { code: 'ENOTFOUND' });
+  const text = downloadFailureMessage('https://nodejs.org/dist/v22.23.4/SHASUMS256.txt', { cause, message: 'fetch failed' }, '22.23.4');
+  assert.equal(text, 'Could not download Node 22.23.4 from nodejs.org (ENOTFOUND). Check the network or proxy and run the build again.');
+  assert.ok(!text.includes('\n') && !text.includes(' at '), 'no stack text');
+});
+
+test('a failure without an error code falls back to its message, and an HTTP answer names its status', () => {
+  assert.match(downloadFailureMessage('https://nodejs.org/dist/x', new TypeError('fetch failed'), '1.2.3'),
+    /^Could not download Node 1\.2\.3 from nodejs\.org \(fetch failed\)\. /);
+  assert.match(downloadFailureMessage('https://nodejs.org/dist/x', { status: 404 }, '1.2.3'),
+    /^Could not download Node 1\.2\.3 from nodejs\.org \(HTTP 404\)\. /);
+  assert.match(downloadFailureMessage('https://nodejs.org/dist/x', { cause: { code: 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' } }, '1.2.3'),
+    /\(UNABLE_TO_VERIFY_LEAF_SIGNATURE\)/);
+});
+
+test('a failed fetch throws a DownloadError sentence and leaves no archive or partial file in the cache', async (t) => {
+  const cacheDir = mkdtempSync(join(tmpdir(), 'node-cache-test-'));
+  t.after(() => rmSync(cacheDir, { recursive: true, force: true }));
+  const original = globalThis.fetch;
+  globalThis.fetch = async () => {
+    throw new TypeError('fetch failed', { cause: Object.assign(new Error('connect ECONNRESET'), { code: 'ECONNRESET' }) });
+  };
+  t.after(() => { globalThis.fetch = original; });
+  await assert.rejects(fetchNodeRuntime('darwin-arm64', { cacheDir }), (err) => {
+    assert.ok(err instanceof DownloadError);
+    assert.equal(err.message, `Could not download Node ${PIN.version} from nodejs.org (ECONNRESET). Check the network or proxy and run the build again.`);
+    return true;
+  });
+  assert.deepEqual(readdirSync(cacheDir), []);
 });

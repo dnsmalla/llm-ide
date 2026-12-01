@@ -737,7 +737,7 @@ pub async fn remote_update(target: SshTarget, version: String, confirmation: Str
         }
         let pre = SystemDeploy.run(&prepared, &stage_command("predeploy-backup").unwrap(), None)?;
         if pre.code != Some(0) { return Err(herr("backup_failed", "the pre-update backup failed; nothing was changed")); }
-        let Some(bundle) = bundle_path(&version) else { return Err(herr("bundle_missing", "the staged hub bundle is missing; run node desktop/scripts/stage-hub-core.mjs")); };
+        let Some(bundle) = bundle_path(&version) else { return Err(herr("bundle_missing", "the staged hub bundle is missing; run scripts/build-desktop-mac.sh")); };
         let bytes = std::fs::read(&bundle).map_err(|e| herr("bundle_missing", format!("cannot read the bundle: {e}")))?;
         if bytes.len() > 256 * 1024 * 1024 { return Err(herr("bundle_too_large", "the hub bundle is larger than 256 MB")); }
             let sha = sha256_hex(&bytes);

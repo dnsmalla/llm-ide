@@ -21,11 +21,10 @@ If the maintainer shared a SHA-256 value, compare it with `shasum -a 256 <file>.
 Build it on your own Mac; no CI is involved, and nothing is uploaded to GitLab or GitHub — hand the
 file to testers directly (Slack, Drive, AirDrop, whatever channel you already use).
 
-Run these three commands from the repository root, in order: build a fresh SSH server bundle, build the
-app and the `.dmg`, then hash the `.dmg` (share that value alongside the file).
+Run these two commands from the repository root: build the app, the SSH server bundle and the `.dmg`, then
+hash the `.dmg` (share that value alongside the file).
 
 ```bash
-node desktop/scripts/stage-hub-core.mjs
 LLMIDE_OMIT_SOURCE_ROOT=1 LLMIDE_ADHOC_SIGN=1 scripts/build-desktop-mac.sh --dmg
 shasum -a 256 desktop/src-tauri/target/release/bundle/macos/LLM-IDE-*.dmg
 ```
