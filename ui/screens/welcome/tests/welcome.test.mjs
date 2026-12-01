@@ -151,12 +151,17 @@ test("Welcome is always compiled, so it never imports an excludable screen (issu
 });
 
 test("repoProjectName: the project is named after the repository's last segment, checked like a typed name", () => {
-  assert.deepEqual(model.repoProjectName("octo/hello-world"), { ok: true, name: "hello-world" });
-  assert.deepEqual(model.repoProjectName("https://github.com/octo/app.git"), { ok: true, name: "app" });
-  assert.deepEqual(model.repoProjectName(" https://gitlab.com/g/sub/proj "), { ok: true, name: "proj" });
-  assert.match(model.repoProjectName("").error, /Enter a repository/);
-  assert.match(model.repoProjectName("just-a-name").error, /owner\/repo/);
-  assert.equal(model.repoProjectName("octo/CON").ok, false, "a reserved name is refused before the folder dialog");
+  assert.deepEqual(model.repoProjectName("octo/hello-world", "github"), { ok: true, name: "hello-world" });
+  assert.deepEqual(model.repoProjectName("https://github.com/octo/app.git", "github"), { ok: true, name: "app" });
+  assert.deepEqual(model.repoProjectName(" https://gitlab.com/g/sub/proj ", "gitlab"), { ok: true, name: "proj" });
+  assert.match(model.repoProjectName("", "github").error, /Enter a repository/);
+  assert.match(model.repoProjectName("just-a-name", "github").error, /owner\/repo/);
+  assert.equal(model.repoProjectName("octo/CON", "github").ok, false, "a reserved name is refused before the folder dialog");
+});
+
+test("repoProjectName: a URL on the other provider's host is refused before the folder dialog", () => {
+  assert.match(model.repoProjectName("https://gitlab.com/g/p", "github").error, /GitLab URL/);
+  assert.match(model.repoProjectName("https://github.com/o/r", "gitlab").error, /GitHub URL/);
 });
 
 test("rememberClonedRepo: adds the clone as the active saved repository, reusing a row for the same repository", async () => {

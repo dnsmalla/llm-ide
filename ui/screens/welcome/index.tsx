@@ -59,7 +59,7 @@ export default function WelcomeSection({ mode, onOpenServerFolder }: SectionProp
     () => ({
       createProject: (name) => projectStore.createProject(name, (project) => registerNewProject(project, { core })),
       createFromRepo: async ({ provider, url, token }) => {
-        const named = repoProjectName(url);
+        const named = repoProjectName(url, provider);
         if (!named.ok) throw new Error(named.error);
         // The project is made first (folder dialog); a failed clone leaves it open with the reason in the project notice.
         return projectStore.createProject(named.name, async (project) => {
