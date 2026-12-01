@@ -13,7 +13,8 @@ import { setReviewMode } from "../loop/native/review-ui.ts";
 import { liveRuns, loopIdOfRun, shipHeldRun, subscribe as subscribeRuns } from "../loop/native/run-manager.ts";
 import { FinalReviewToggle } from "./FinalReviewToggle.tsx";
 import { decodeFactoryFields, loadRunRecord, readRecentRuns, type LoopRunIndexEntry } from "../loop/native/history.ts";
-import { decodeStepReviewNote, type RunInfo } from "../loop/native/worktree-run.ts";
+import type { RunInfo } from "../loop/native/worktree-run.ts";
+import { decodeAwaiting } from "./columns.ts";
 import type { LoopDefinition } from "../loop/native/model.ts";
 import { afterSend, buildRunEvent, discardTarget, doneState, doneStep, UNSHIPPED_MESSAGE, LOOP_BUSY_MESSAGE, CHECK_ONLY_APPROVE_MESSAGE, heldState, loopRunCardView, loopRunLanes, type HeldState, loadHiddenRunIds, loadRunBarInput, loopRunsRegression, runBarState, saveHiddenRunIds, saveRunBarInput, type RunBarInput } from "./loop-board-run.ts";
 import { RUN_COMMAND_MAX } from "../loop/native/run-command.ts";
@@ -469,7 +470,7 @@ export function LoopRuns({ projectRoot, scope, scopeId = null, active, serverFil
       const line = await shipHeldRun(projectRoot, { source: "text", id: null, title: `${run.loopName} run ${info.runId}`, body: "", repo: null, key: `loop:${info.runId}`, provider: null }, {
         runId: info.runId, entry: run, statusCode: run.statusCode, shipped: false,
         // The note the held record was written with: the MR gets the same step-review warning as the automatic finish.
-        awaiting: { held: "success", kind: "passed", failedStage: null, stepReviewNote: decodeStepReviewNote(record.awaiting && typeof record.awaiting === "object" ? (record.awaiting as Record<string, unknown>).stepReviewNote : undefined) },
+        awaiting: { held: "success", kind: "passed", failedStage: null, stepReviewNote: decodeAwaiting(record.awaiting)?.stepReviewNote },
         processName: run.loopName, mergedMr: held.mergedMr,
       });
       setDiscardMsg({ text: line || "Not approved: nothing was shipped.", kind: line.startsWith("Draft MR:") ? "info" : "error" });

@@ -84,6 +84,8 @@ async function runTurn(userId, text, deps, projectId = null) {
       if (done) return;
       arm();
       if (e?.type === 'delta' && typeof e.text === 'string') reply += e.text;
+      // Ignored once the turn has ended (the early return above): the reply was already returned as ok, so flipping it to
+      // needs_approval now would report a turn that finished as one that did not.
       else if (e?.type === 'approval_request') { failure ??= 'needs_approval'; void deps.cancel(userId, chatSessionId); }
       else if (e?.type === 'error') failure ??= 'turn_failed';
     } });

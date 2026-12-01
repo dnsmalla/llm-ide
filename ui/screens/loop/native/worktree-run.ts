@@ -124,10 +124,16 @@ export function heldFields(mergedMr: string | null, reason: HeldReason, stepRevi
   return { awaiting: { held: "success", kind: "passed", failedStage: null, reason, ...(stepReviewNote ? { stepReviewNote } : {}) }, ...(mergedMr ? { mergedMr } : {}) };
 }
 
-/** The step-review note a held record stores, or undefined when it has none. Capped: the note is put on an MR, so a
- *  damaged record must not be able to put an unbounded string there. */
+/** The exact text runner.ts's stepReviewNote writes: a leading " · " and two counts, each a plain non-negative integer. */
+const STEP_REVIEW_NOTE_RE = /^ \u00b7 step reviews: (0|[1-9]\d{0,5}) unresolved, (0|[1-9]\d{0,5}) skipped$/;
+
+/** The step-review note a held record stores, or undefined unless it is exactly what stepReviewNote can produce. The note
+ *  is pasted into the MR body as markdown, so anything else (a newline, a heading, a link, an @mention) is dropped rather
+ *  than trimmed: a damaged record must not be able to inject content into the MR. Zero of both counts is never written. */
 export function decodeStepReviewNote(v: unknown): string | undefined {
-  return typeof v === "string" && v.length > 0 ? v.slice(0, 200) : undefined;
+  const m = typeof v === "string" ? STEP_REVIEW_NOTE_RE.exec(v) : null;
+  if (!m || Number(m[1]) + Number(m[2]) === 0) return undefined;
+  return v as string;
 }
 
 /** Why a passed run was held: the loop's Final review is Human, or its worktree held files an earlier run left. */

@@ -133,7 +133,7 @@ function decodeLoopback(v: unknown): LoopbackFacts | null {
 
 const AWAITING_KINDS: readonly string[] = ["passed", "testsFailing", "reviewRejected", "incomplete"];
 /** A malformed `awaiting` decodes to null so a damaged record never breaks the board. */
-function decodeAwaiting(v: unknown): RunRecordFacts["awaiting"] {
+export function decodeAwaiting(v: unknown): RunRecordFacts["awaiting"] {
   if (!isRecord(v)) return null;
   if ((v.held !== "success" && v.held !== "failed") || typeof v.kind !== "string" || !AWAITING_KINDS.includes(v.kind)) return null;
   const stepReviewNote = decodeStepReviewNote(v.stepReviewNote);
