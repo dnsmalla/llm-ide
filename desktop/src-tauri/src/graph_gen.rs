@@ -204,6 +204,7 @@ pub(crate) async fn graph_generate_on<R: Runtime>(app: tauri::AppHandle<R>, mode
         move |remote, connector| generate_remote(remote, connector, spec),
     )
     .await
+    .map_err(loop_backend::LoopError::into_text)
 }
 
 /// Stop the running generation: the local generator, and in SSH mode the helper's graph job.

@@ -32,14 +32,14 @@ use llmide_workspace_core::loops::jobs::{job_key, job_timeout_secs, JobKind, Job
 use llmide_workspace_core::loops::spec::{command_hash, normalized_rel};
 use llmide_workspace_core::wire::{BUSY_CODE, CMD_LOOP_CANCEL, CMD_LOOP_JOB_START, CMD_LOOP_PING, LOOP_PING_SECS};
 use serde::de::DeserializeOwned;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::confirm::herr;
 use crate::fs_ops::{FsError, R};
 use crate::loop_approval::ApprovalStore;
 use crate::loop_runner::request_cancel;
-use crate::ssh_workspace::{decode_error, lost};
+use crate::ssh_workspace::{decode_error, lost, LOST_CODE};
 use crate::workspace_backend::{is_ssh_mode, on_blocking, on_remote, Connector, Remote};
 
 /// What the user sees when the server link has no pinned host key, so no identity can bind an approval.
@@ -113,16 +113,58 @@ fn identity_text(link: Option<(String, String)>) -> Result<String, String> {
     }
 }
 
-/// Runs `local` on this computer, or `remote` on the open server folder when SSH mode is on. A server failure reaches
-/// the screen as its message, the text a Loop command has always shown.
+/// What a Loop command returns on failure. Every failure is the text the screen has always shown, except a lost
+/// server link: the screen ends that run as Interrupted (with Resume) only when the error carries its `code`, so that
+/// one keeps `{code, message}`, the shape every file command uses. Untagged, so each variant serializes as its own.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum LoopError {
+    Text(String),
+    Coded(FsError),
+}
+
+impl From<String> for LoopError {
+    fn from(message: String) -> Self {
+        Self::Text(message)
+    }
+}
+
+impl From<&str> for LoopError {
+    fn from(message: &str) -> Self {
+        Self::Text(message.to_string())
+    }
+}
+
+impl LoopError {
+    /// The error a server failure becomes. Only the lost link keeps its code; the rest is its message, as before.
+    fn from_remote(error: FsError) -> Self {
+        if error.code == LOST_CODE {
+            Self::Coded(error)
+        } else {
+            Self::Text(error.message)
+        }
+    }
+
+    /// The message alone, for a caller that returns text and has no use for the code.
+    pub(crate) fn into_text(self) -> String {
+        match self {
+            Self::Text(message) => message,
+            Self::Coded(error) => error.message,
+        }
+    }
+}
+
+/// Runs `local` on this computer, or `remote` on the open server folder when SSH mode is on. A failure reaches the
+/// screen as its message, the text a Loop command has always shown; a lost server link also carries its code.
 pub(crate) async fn switch<T: Send + 'static>(
     local: impl FnOnce() -> Result<T, String> + Send + 'static,
     remote: impl FnOnce(&Remote, &dyn Connector) -> R<T> + Send + 'static,
-) -> Result<T, String> {
+) -> Result<T, LoopError> {
     if is_ssh_mode() {
-        return on_remote(remote).await.map_err(|e| e.message);
+        return on_remote(remote).await.map_err(LoopError::from_remote);
     }
-    on_blocking(local).await?
+    let value = on_blocking(local).await?;
+    value.map_err(LoopError::from)
 }
 
 /// One short Loop command on the helper, its answer decoded as `T`.

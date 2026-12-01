@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::loop_backend;
+use crate::loop_backend::{self, LoopError};
 
 use crate::loop_approval::ApprovalStore;
 
@@ -303,7 +303,7 @@ fn stage_env() -> ShellEnv {
 /// stage must carry the host-minted approval token for its exact command. In SSH mode the stage runs on the server
 /// helper after the same approval check (`remote_run_stage`).
 #[tauri::command]
-pub async fn loop_run_stage(app: tauri::AppHandle, stage_id: String, loop_id: Option<String>, approval_token: Option<String>, timeout_secs: Option<u64>, run_id: Option<String>) -> Result<StageRun, String> {
+pub async fn loop_run_stage(app: tauri::AppHandle, stage_id: String, loop_id: Option<String>, approval_token: Option<String>, timeout_secs: Option<u64>, run_id: Option<String>) -> Result<StageRun, LoopError> {
     clear_cancel(run_id.as_deref().unwrap_or(""));
     let remote_app = app.clone();
     let (remote_stage, remote_loop, remote_token, remote_run) = (stage_id.clone(), loop_id.clone(), approval_token.clone(), run_id.clone());
@@ -369,7 +369,7 @@ pub fn loop_cancel(run_id: Option<String>) {
 }
 
 #[tauri::command]
-pub async fn loop_work_root() -> Result<String, String> {
+pub async fn loop_work_root() -> Result<String, LoopError> {
     loop_backend::switch(
         || {
             let root = crate::project::active_root().ok_or_else(|| "open a project first".to_string())?;
@@ -425,7 +425,7 @@ pub(crate) fn revert_paths_for(run_id: Option<&str>, expected_root: Option<&str>
 }
 
 #[tauri::command]
-pub async fn loop_revert_paths(paths: Vec<String>, created: Option<Vec<String>>, run_id: Option<String>, expected_root: Option<String>) -> Result<(), String> {
+pub async fn loop_revert_paths(paths: Vec<String>, created: Option<Vec<String>>, run_id: Option<String>, expected_root: Option<String>) -> Result<(), LoopError> {
     let args = json!({"paths": paths, "created": created, "runId": run_id, "expectedRoot": expected_root});
     let (local_run, local_expected) = (run_id.clone(), expected_root.clone());
     loop_backend::switch(
@@ -454,7 +454,7 @@ pub(crate) fn run_changes_for(run_id: Option<&str>, expected_root: Option<&str>,
 }
 
 #[tauri::command]
-pub async fn loop_changed_paths(run_id: Option<String>, expected_root: Option<String>, since_base: Option<bool>) -> Result<Vec<String>, String> {
+pub async fn loop_changed_paths(run_id: Option<String>, expected_root: Option<String>, since_base: Option<bool>) -> Result<Vec<String>, LoopError> {
     let args = json!({"runId": run_id, "expectedRoot": expected_root, "sinceBase": since_base});
     let (local_run, local_expected) = (run_id.clone(), expected_root.clone());
     loop_backend::switch(
@@ -465,7 +465,7 @@ pub async fn loop_changed_paths(run_id: Option<String>, expected_root: Option<St
 }
 
 #[tauri::command]
-pub async fn loop_environment_check() -> Result<EnvironmentStatus, String> {
+pub async fn loop_environment_check() -> Result<EnvironmentStatus, LoopError> {
     loop_backend::switch(
         || {
             let root = crate::project::active_root().ok_or_else(|| "open a project first".to_string())?;
@@ -482,7 +482,7 @@ pub async fn loop_environment_check() -> Result<EnvironmentStatus, String> {
 }
 
 #[tauri::command]
-pub async fn loop_run_fault_verify(rel: String, approval_token: Option<String>, timeout_secs: Option<u64>) -> Result<StageRun, String> {
+pub async fn loop_run_fault_verify(rel: String, approval_token: Option<String>, timeout_secs: Option<u64>) -> Result<StageRun, LoopError> {
     clear_cancel("");
     let (remote_rel, remote_token) = (rel.clone(), approval_token.clone());
     loop_backend::switch(
@@ -514,8 +514,8 @@ mod tests {
         let work_root = tauri::async_runtime::block_on(loop_work_root());
         let env_check = tauri::async_runtime::block_on(loop_environment_check());
         crate::core_host::set_process_mode(0);
-        assert_eq!(work_root.unwrap_err(), "no project is open");
-        assert_eq!(env_check.unwrap_err(), "no project is open");
+        assert_eq!(work_root.unwrap_err().into_text(), "no project is open");
+        assert_eq!(env_check.unwrap_err().into_text(), "no project is open");
     }
 
     /// A stage command for the host's stage shell: `printf` under `/bin/sh`, `echo` under `cmd.exe` (whose output

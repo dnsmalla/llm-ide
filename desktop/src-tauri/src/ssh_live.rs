@@ -945,7 +945,7 @@ fn step_loop(run: &mut Run) -> Result<Outcome, Failed> {
     write_text("system/loop.json", &live_loop_json().to_string())?;
     // The call the Loop screen makes. The dialog approves both shell stages, and its token is what each stage run checks.
     let approval = block(loop_approval::loop_approve_loop(LIVE_LOOP.to_string()))
-        .map_err(|message| failed("LOOP_APPROVE_FAILED", message))?
+        .map_err(|message| failed("LOOP_APPROVE_FAILED", message.into_text()))?
         .ok_or_else(|| failed("LOOP_NOT_APPROVED", "the approval dialog was declined"))?;
     let backend = loop_backend::backend_identity().map_err(|message| failed("LOOP_IDENTITY", message))?;
     let run_id = format!("live-{}", &random_hex()?[..12]);
@@ -957,7 +957,7 @@ fn step_loop(run: &mut Run) -> Result<Outcome, Failed> {
         None,
         None,
     ))
-    .map_err(|message| failed("LOOP_PREPARE_FAILED", message))?;
+    .map_err(|message| failed("LOOP_PREPARE_FAILED", message.into_text()))?;
     expect(info.worktree.ends_with(&run_id), "LOOP_WORKTREE", "the run worktree is not named after the run")?;
     println!("  run worktree prepared for {run_id}");
 
@@ -991,7 +991,7 @@ fn step_loop(run: &mut Run) -> Result<Outcome, Failed> {
     println!("  sleep stage: cancelled, process gone");
 
     block(loop_worktree::loop_worktree_diff(run_id.clone(), None))
-        .map_err(|message| failed("LOOP_DIFF_FAILED", message))?;
+        .map_err(|message| failed("LOOP_DIFF_FAILED", message.into_text()))?;
     println!("  diff read");
     block(loop_runner::loop_revert_paths(
         vec![LIVE_ECHO_FILE.to_string()],
@@ -999,10 +999,10 @@ fn step_loop(run: &mut Run) -> Result<Outcome, Failed> {
         Some(run_id.clone()),
         Some(project),
     ))
-    .map_err(|message| failed("LOOP_REVERT_FAILED", message))?;
+    .map_err(|message| failed("LOOP_REVERT_FAILED", message.into_text()))?;
     block(loop_worktree::loop_worktree_remove(run_id.clone()))
-        .map_err(|message| failed("LOOP_REMOVE_FAILED", message))?;
-    let listed = block(loop_worktree::loop_worktree_list()).map_err(|message| failed("LOOP_LIST_FAILED", message))?;
+        .map_err(|message| failed("LOOP_REMOVE_FAILED", message.into_text()))?;
+    let listed = block(loop_worktree::loop_worktree_list()).map_err(|message| failed("LOOP_LIST_FAILED", message.into_text()))?;
     expect(
         !listed.iter().any(|item| item.run_id == run_id),
         "LOOP_WORKTREE_LEFT",

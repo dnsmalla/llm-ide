@@ -184,6 +184,32 @@ test("any other refusal of a plan step is not retried", async () => {
   assert.equal(bodies.length, 1);
 });
 
+test("a lost server link as the host really rejects it (LoopError::Coded) ends a shell stage interrupted", async () => {
+  // The JSON the Loop command's rejection carries: loop_backend.rs `LoopError::Coded`, pinned by the Rust test
+  // `a_lost_server_link_reaches_the_screen_with_its_code`. Parsed, not built by hand, so the shape is the wire's.
+  const wire = JSON.parse('{"code":"lost_connection","message":"The connection to the server was lost."}');
+  const { host } = fakeHost({ loop_run_stage: () => { throw wire; } });
+  let linkLost = false;
+  let cancelled = false;
+  const { ctx, log } = ctxOf({ host, markLinkLost: () => { linkLost = true; }, markCancelled: () => { cancelled = true; }, isCancelled: () => cancelled });
+  const s = stage();
+  const result = await createStageDeps(ctx, loopOf([s])).runStage(s, []);
+  assert.equal(result.ok, false);
+  assert.equal(linkLost, true, "the run learns the link was lost");
+  assert.ok(log.includes("Interrupted: the connection to the server was lost; its branch is kept."), "the run log says why");
+});
+
+test("a Loop failure the host sends as plain text is not treated as a lost link", async () => {
+  // Every other failure is the text the screen has always shown (LoopError::Text), so it must still fail the run.
+  const { host } = fakeHost({ loop_run_stage: () => { throw "The stage could not start."; } });
+  let linkLost = false;
+  const { ctx } = ctxOf({ host, markLinkLost: () => { linkLost = true; } });
+  const s = stage();
+  const result = await createStageDeps(ctx, loopOf([s])).runStage(s, []);
+  assert.equal(result.ok, false, "the stage fails");
+  assert.equal(linkLost, false, "no lost link is recorded for a plain failure");
+});
+
 test("createStageDeps sends repoRoot = runRoot and writeScope for skill stages that declare it", async () => {
   const { host, calls: hostCalls } = fakeHost();
   const { core, calls } = fakeCore({ reply: "wrote the report", resultSubtype: "success", changedPaths: [".factory/READINESS.md"], createdPaths: [".factory/READINESS.md"] });

@@ -10,6 +10,7 @@ use llmide_workspace_core::loops::jobs::JobKind;
 use llmide_workspace_core::loops::spec::command_hash;
 
 use super::*;
+use crate::confirm::herr;
 use crate::project::ProjectInfo;
 use crate::ssh_workspace::{EventKind, EventSink, LOOP_PROTOCOL, VERSION_CODE, VERSION_MESSAGE};
 use crate::fs_ops::R;
@@ -767,4 +768,22 @@ fn env_setup_output_reaches_the_sink_live() {
     };
     assert_eq!(setup.expect("the setup ends with its result").status, "built");
     assert_eq!(seen.lock().unwrap().clone(), vec![("added 412 packages\n".to_string(), true)]);
+}
+
+/// The lost link keeps its code on the wire, because the screen ends the run as Interrupted only on that code. The
+/// exact JSON pinned here is what `ui/screens/loop/tests/native-stage-exec.test.mjs` feeds through `isLostConnection`.
+#[test]
+fn a_lost_server_link_reaches_the_screen_with_its_code() {
+    let error = LoopError::from_remote(crate::ssh_workspace::lost());
+    let wire = serde_json::to_value(&error).expect("a Loop error serializes");
+    assert_eq!(wire, json!({"code": "lost_connection", "message": "The connection to the server was lost."}));
+}
+
+/// Every other failure stays the plain text the screen has always shown, with the same message.
+#[test]
+fn every_other_loop_failure_reaches_the_screen_as_its_text() {
+    let error = LoopError::from_remote(herr("loop_failed", "The stage could not start."));
+    assert_eq!(serde_json::to_value(&error).expect("a Loop error serializes"), json!("The stage could not start."));
+    assert_eq!(LoopError::from_remote(herr("io", "disk full")).into_text(), "disk full");
+    assert_eq!(LoopError::from("local failure".to_string()).into_text(), "local failure");
 }

@@ -49,7 +49,7 @@ use serde_json::json;
 
 use crate::confirm::{herr, now_ms, OpenFlag, RateLimit};
 use crate::fs_ops::{FsError, R};
-use crate::loop_backend;
+use crate::loop_backend::{self, LoopError};
 use crate::workspace_backend::{Connector, Remote};
 use llmide_workspace_core::loops::table::{loop_items, LoopItems};
 use crate::loop_runner::{
@@ -817,7 +817,7 @@ fn ask_dialog(title: &str, text: &str) -> bool {
 /// `verify:` command. Reuses a still-valid grant for exactly the same commands/folder without re-prompting. In SSH
 /// mode the loop is read from the server and the grant is bound to the link's identity.
 #[tauri::command]
-pub async fn loop_approve_loop(loop_id: String) -> Result<Option<LoopApproval>, String> {
+pub async fn loop_approve_loop(loop_id: String) -> Result<Option<LoopApproval>, LoopError> {
     let local_loop = loop_id.clone();
     loop_backend::switch(
         move || {
@@ -836,7 +836,7 @@ pub async fn loop_approve_loop(loop_id: String) -> Result<Option<LoopApproval>, 
 /// Native approval for one stage: its shell command, or a Regression stage's fault verify commands. In SSH mode the
 /// command is the server's, read with `loop_spec`, and the grant is bound to this server's identity.
 #[tauri::command]
-pub async fn loop_approve_stage(stage_id: String, loop_id: Option<String>) -> Result<Option<LoopApproval>, String> {
+pub async fn loop_approve_stage(stage_id: String, loop_id: Option<String>) -> Result<Option<LoopApproval>, LoopError> {
     let (local_stage, local_loop) = (stage_id.clone(), loop_id.clone());
     loop_backend::switch(
         move || {
@@ -857,7 +857,7 @@ pub async fn loop_approve_stage(stage_id: String, loop_id: Option<String>) -> Re
 
 /// Whether a valid approval already covers the loop's exact current commands. Never shows a dialog.
 #[tauri::command]
-pub async fn loop_approval_status(loop_id: String) -> Result<LoopApprovalStatus, String> {
+pub async fn loop_approval_status(loop_id: String) -> Result<LoopApprovalStatus, LoopError> {
     let local_loop = loop_id.clone();
     loop_backend::switch(
         move || {
@@ -926,8 +926,8 @@ mod tests {
         crate::core_host::set_process_mode(0);
         // No link is attached in a unit test, so there is no pinned identity: both refuse before any server call.
         let reconnect = "Connect to the server again before running a Loop.";
-        assert_eq!(status.unwrap_err(), reconnect);
-        assert_eq!(approve.unwrap_err(), reconnect);
+        assert_eq!(status.unwrap_err().into_text(), reconnect);
+        assert_eq!(approve.unwrap_err().into_text(), reconnect);
     }
 
     fn project(name: &str, command: &str, extra_stage: &str) -> PathBuf {

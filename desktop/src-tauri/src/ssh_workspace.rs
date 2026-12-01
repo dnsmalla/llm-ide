@@ -40,7 +40,7 @@ const TOO_LARGE_MESSAGE: &str = "This change is too large to send to the server.
 /// How long `close` waits for the reader thread once the child is killed.
 const READER_WAIT: Duration = Duration::from_secs(1);
 
-const LOST_CODE: &str = "lost_connection";
+pub(crate) const LOST_CODE: &str = "lost_connection";
 const LOST_MESSAGE: &str = "The connection to the server was lost.";
 const TIMEOUT_CODE: &str = "SSH_TIMEOUT";
 const TIMEOUT_MESSAGE: &str = "The server did not answer in time.";

@@ -14,7 +14,7 @@ use std::sync::{Mutex, MutexGuard};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::loop_backend;
+use crate::loop_backend::{self, LoopError};
 
 use llmide_workspace_core::loops::worktree as wt_core;
 #[cfg(test)]
@@ -194,7 +194,7 @@ pub(crate) fn clear_factory_output_for(run_id: Option<&str>, rel: &str) -> Resul
 }
 
 #[tauri::command]
-pub async fn loop_clear_factory_output(path: String, run_id: Option<String>) -> Result<(), String> {
+pub async fn loop_clear_factory_output(path: String, run_id: Option<String>) -> Result<(), LoopError> {
     let (local_path, local_run) = (path.clone(), run_id.clone());
     loop_backend::switch(
         move || clear_factory_output_for(local_run.as_deref(), &local_path),
@@ -206,7 +206,7 @@ pub async fn loop_clear_factory_output(path: String, run_id: Option<String>) -> 
 }
 
 #[tauri::command]
-pub async fn loop_worktree_status(run_id: String) -> Result<WorktreeStatus, String> {
+pub async fn loop_worktree_status(run_id: String) -> Result<WorktreeStatus, LoopError> {
     let local_run = run_id.clone();
     loop_backend::switch(
         move || status_in(&resolve(&local_run, None)?),
@@ -216,7 +216,7 @@ pub async fn loop_worktree_status(run_id: String) -> Result<WorktreeStatus, Stri
 }
 
 #[tauri::command]
-pub async fn loop_worktree_checkpoint(run_id: String) -> Result<String, String> {
+pub async fn loop_worktree_checkpoint(run_id: String) -> Result<String, LoopError> {
     let local_run = run_id.clone();
     loop_backend::switch(
         move || checkpoint_in(&resolve(&local_run, None)?),
@@ -226,7 +226,7 @@ pub async fn loop_worktree_checkpoint(run_id: String) -> Result<String, String> 
 }
 
 #[tauri::command]
-pub async fn loop_worktree_restore(run_id: String, tree: String) -> Result<(), String> {
+pub async fn loop_worktree_restore(run_id: String, tree: String) -> Result<(), LoopError> {
     let (local_run, local_tree) = (run_id.clone(), tree.clone());
     loop_backend::switch(
         move || restore_in(&resolve(&local_run, None)?, &local_tree),
@@ -238,7 +238,7 @@ pub async fn loop_worktree_restore(run_id: String, tree: String) -> Result<(), S
 }
 
 #[tauri::command]
-pub async fn loop_repo_branch(run_id: String) -> Result<Option<String>, String> {
+pub async fn loop_repo_branch(run_id: String) -> Result<Option<String>, LoopError> {
     let local_run = run_id.clone();
     loop_backend::switch(
         move || Ok(repo_branch_in(&resolve(&local_run, None)?)),
@@ -267,7 +267,7 @@ fn prepare_local(repo_rel: String, run_id: String, base: Option<String>, task: S
 }
 
 #[tauri::command]
-pub async fn loop_worktree_prepare(repo_rel: String, run_id: String, base: Option<String>, task: String, loop_slug: Option<String>, fresh: Option<bool>) -> Result<RunInfo, String> {
+pub async fn loop_worktree_prepare(repo_rel: String, run_id: String, base: Option<String>, task: String, loop_slug: Option<String>, fresh: Option<bool>) -> Result<RunInfo, LoopError> {
     let args = json!({"repoRel": repo_rel, "runId": run_id, "base": base, "task": task, "loopSlug": loop_slug, "fresh": fresh});
     loop_backend::switch(
         move || prepare_local(repo_rel, run_id, base, task, loop_slug, fresh),
@@ -278,7 +278,7 @@ pub async fn loop_worktree_prepare(repo_rel: String, run_id: String, base: Optio
 
 /// `since` absent is the whole run diff; present is the diff against that checkpoint tree (one step's change).
 #[tauri::command]
-pub async fn loop_worktree_diff(run_id: String, since: Option<String>) -> Result<WorktreeDiff, String> {
+pub async fn loop_worktree_diff(run_id: String, since: Option<String>) -> Result<WorktreeDiff, LoopError> {
     let (local_run, local_since) = (run_id.clone(), since.clone());
     loop_backend::switch(
         move || {
@@ -296,7 +296,7 @@ pub async fn loop_worktree_diff(run_id: String, since: Option<String>) -> Result
 }
 
 #[tauri::command]
-pub async fn loop_worktree_remove(run_id: String) -> Result<(), String> {
+pub async fn loop_worktree_remove(run_id: String) -> Result<(), LoopError> {
     let local_run = run_id.clone();
     loop_backend::switch(
         move || remove_in(&resolve(&local_run, None)?),
@@ -307,7 +307,7 @@ pub async fn loop_worktree_remove(run_id: String) -> Result<(), String> {
 
 /// True when the worktree and branch were removed because the branch holds no commit beyond its base.
 #[tauri::command]
-pub async fn loop_worktree_remove_if_empty(run_id: String) -> Result<bool, String> {
+pub async fn loop_worktree_remove_if_empty(run_id: String) -> Result<bool, LoopError> {
     let local_run = run_id.clone();
     loop_backend::switch(
         move || remove_if_empty_in(&resolve(&local_run, None)?),
@@ -318,7 +318,7 @@ pub async fn loop_worktree_remove_if_empty(run_id: String) -> Result<bool, Strin
 
 /// `direction`: "in" copies the Loop's saved state into the worktree, "out" copies it back to the main tree.
 #[tauri::command]
-pub async fn loop_worktree_state_sync(run_id: String, direction: String) -> Result<usize, String> {
+pub async fn loop_worktree_state_sync(run_id: String, direction: String) -> Result<usize, LoopError> {
     let (local_run, local_direction) = (run_id.clone(), direction.clone());
     loop_backend::switch(
         move || {
@@ -337,7 +337,7 @@ pub async fn loop_worktree_state_sync(run_id: String, direction: String) -> Resu
 }
 
 #[tauri::command]
-pub async fn loop_worktree_list() -> Result<Vec<RunInfo>, String> {
+pub async fn loop_worktree_list() -> Result<Vec<RunInfo>, LoopError> {
     loop_backend::switch(
         || list_in(&active_project()?),
         |remote, connector| loop_backend::remote_short(remote, connector, "loop_worktree_list", json!({})),
