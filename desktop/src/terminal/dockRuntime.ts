@@ -15,6 +15,7 @@ import "@xterm/xterm/css/xterm.css";
 import { invokeHost as invoke } from "@llmide/screens/shell/host";
 import { spawnShell, type PtyHandle } from "./ptyClient";
 import { terminalFont, xtermTheme } from "./xtermTheme";
+import { copyText } from "../../../ui/kit/src/clipboard.ts";
 
 export interface ViewOptions {
   scrollback: number;
@@ -95,7 +96,7 @@ export function createTermView(el: HTMLElement, o: ViewOptions): TermView {
     if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && e.key === "`") return false;
     if (!o.isMac && e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "c") {
       const sel = t.getSelection();
-      if (sel) void navigator.clipboard?.writeText(sel).catch(() => undefined);
+      if (sel) void copyText(sel);
       return false;
     }
     if (!o.isMac && e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "v") {

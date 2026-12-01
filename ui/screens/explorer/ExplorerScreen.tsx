@@ -36,6 +36,7 @@ import { TERMINAL_BUILT as SHARED_TERMINAL_BUILT, loadTerminalRuntime as sharedL
 import { TerminalDock, DOCK_DEFAULT, clampDock } from "./terminal/TerminalDock";
 import type { TerminalRuntime } from "./terminal/runtime-types";
 import { plural } from "../../kit/src/format.ts";
+import { copyText } from "../../kit/src/clipboard.ts";
 
 const ScmPanelLazy = lazy(() => import("./scm"));
 
@@ -69,13 +70,6 @@ const TERMINAL_BUILT: boolean = SHARED_TERMINAL_BUILT;
 const defaultSearchChannel = (cb: (e: never) => void): Promise<unknown> => import("../../../desktop/src/search/searchBridge").then((m) => m.createSearchChannel(cb));
 const loadDefaultRuntime = (): Promise<TerminalRuntime> => sharedLoadRuntime();
 
-const copy = (text: string) => {
-  try {
-    void navigator.clipboard?.writeText(text);
-  } catch {
-    /* clipboard unavailable */
-  }
-};
 
 /** The sentence for each reason `entryNameProblem` can give (the rule itself lives in the kit). */
 const NAME_PROBLEM_TEXT = { empty: "Enter a name.", line_break: "Names can't contain line breaks.", separator: "A name cannot contain slashes.", null: "A name cannot contain slashes.", dot: "That name is not allowed." } as const;
@@ -264,7 +258,7 @@ export function ExplorerScreen({ active, projectRoot, mode, onOpenServerFolder, 
       else if (id === "close-others") controller.closeOthers(tid);
       else if (id === "close-all") controller.closeAll();
       else if (id === "pin") controller.pinTab(tid, !snap.tabs.tabs.find((x) => x.id === tid)?.pinned);
-      else if (id === "copy-path") copy(tid);
+      else if (id === "copy-path") void copyText(tid);
       return;
     }
     const path = m.target.path;
@@ -277,8 +271,8 @@ export function ExplorerScreen({ active, projectRoot, mode, onOpenServerFolder, 
     else if (id === "new-dir") setDialog({ type: "prompt", kind: "new-dir", dir: targetDir(path) });
     else if (id === "rename" && path) setDialog({ type: "prompt", kind: "rename", path });
     else if (id === "delete" && sel.length) setDialog({ type: "delete", paths: sel });
-    else if (id === "copy-path" && sel.length) copy(sel.join("\n"));
-    else if (id === "copy-abs" && sel.length && projectRoot) copyAbsolutePaths(projectRoot, sel, copy);
+    else if (id === "copy-path" && sel.length) void copyText(sel.join("\n"));
+    else if (id === "copy-abs" && sel.length && projectRoot) copyAbsolutePaths(projectRoot, sel, (text) => void copyText(text));
     // One reveal only: the host rate-limits reveal_in_os (300 ms gap), so a loop would open the first item and
     // silently drop the rest. Revealing several items in one Finder window needs a host command that takes a list.
     // The menu has no reveal item on a server folder, so this branch is for this computer only.

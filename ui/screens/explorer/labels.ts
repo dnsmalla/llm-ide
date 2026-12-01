@@ -1,4 +1,6 @@
 // Tab labels: the file name, plus the shortest parent suffix that tells identical names apart. Pure.
+import { formatBytes } from "../../kit/src/format.ts";
+
 export function tabLabels(paths: readonly string[]): Map<string, { label: string; hint: string | null }> {
   const byName = new Map<string, string[]>();
   for (const p of paths) {
@@ -28,16 +30,8 @@ export function tabLabels(paths: readonly string[]): Map<string, { label: string
   return out;
 }
 
-/** "1.2 MB" style size. */
+/** "1.2 MB" style size; "" for a value that is not a byte count (the kit formatter would call it "0 B"). */
 export function formatSize(n: number): string {
   if (!Number.isFinite(n) || n < 0) return "";
-  if (n < 1024) return `${n} B`;
-  const units = ["KB", "MB", "GB", "TB"];
-  let v = n / 1024;
-  let i = 0;
-  while (v >= 1024 && i < units.length - 1) {
-    v /= 1024;
-    i++;
-  }
-  return `${v >= 10 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
+  return formatBytes(n);
 }

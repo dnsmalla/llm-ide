@@ -7,6 +7,7 @@ import { TEXT, type SourcesController, type SourcesState } from "../sources/cont
 import type { Entry, Opened, Reason } from "../sources/model.ts";
 import type { Provider } from "../sources/oauth.ts";
 import { Banner, Button, TextField } from "../ui/index.ts";
+import { formatBytes } from "../../../ui/kit/src/format.ts";
 
 type Actions = Omit<SourcesController, "subscribe" | "getState" | "start" | "dispose">;
 export interface SourcesScreenProps { state: SourcesState; sources: Actions; onBack: () => void }
@@ -24,7 +25,7 @@ const HELP: Record<Provider, string> = {
   box: "In the Box developer console: create a Custom App with User Authentication (OAuth 2.0), tick only “Read all files and folders stored in Box”, add this site's address to CORS Domains and the redirect URI below. The client secret stays in this browser's storage for this site; anything running on this site could read it.",
 };
 const openLink = (href: string) => { if (/^https:\/\//.test(href)) window.open(href, "_blank", "noopener,noreferrer"); };
-const size = (n: number | null) => (n === null ? "" : n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
+const size = (n: number | null) => (n === null ? "" : formatBytes(n));
 
 function ProviderCard({ p, state, sources }: { p: Provider; state: SourcesState; sources: Actions }) {
   const ids = [useId(), useId(), useId()];
