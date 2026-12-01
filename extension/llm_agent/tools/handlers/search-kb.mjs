@@ -8,9 +8,8 @@
 // Fence redaction lives in ../redaction.mjs; re-exported here for
 // backward compatibility with existing importers and tests.
 import { redactFence } from '../redaction.mjs';
-import os from 'node:os';
-import path from 'node:path';
 import { canonicalPathCase } from '../../../core/path-case.mjs';
+import { expandHome } from '../../../core/home-path.mjs';
 export { redactFence };
 
 const PAGE = 10;
@@ -70,6 +69,3 @@ function snippetFor(body, query) {
   return `${start > 0 ? '…' : ''}${text.slice(start, end)}${end < text.length ? '…' : ''}`;
 }
 
-function expandHome(p) {
-  return p === '~' || p.startsWith('~/') ? path.join(os.homedir(), p.slice(1)) : p;
-}
