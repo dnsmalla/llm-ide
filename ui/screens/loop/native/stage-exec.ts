@@ -649,11 +649,16 @@ export async function createdPytestInisWithoutCompetingConfig(ctx: StageExecCont
   return out;
 }
 
-async function repairStage(ctx: StageExecContext, s: LoopStage, output: string, attempt: number, target: LoopDefinition, halt: HaltState, opts?: { review?: boolean }): Promise<StageRunResult> {
+/** Said to every repair agent: the protected globs cover tests, build/verify config, CI and hooks, and the Loop's records. */
+const PROTECTED_READ_ONLY_NOTE = "Test files, build and test configuration, CI and git-hook files, and the Loop's own records are read-only for this repair: fix the source code. If a test itself is wrong, say so in your reply instead of editing it.";
+
+async function repairStage(ctx: StageExecContext, s: LoopStage, output: string, attempt: number, target: LoopDefinition, halt: HaltState, opts?: { review?: boolean; undone?: readonly string[] }): Promise<StageRunResult> {
+  // The reason an earlier attempt's protected edit was undone, so this one fixes the source instead of the same file.
+  const undoneLine = opts?.undone?.length ? [`Your last attempt edited a protected file (${opts.undone.join(", ")}); the change was undone. Fix the source code instead.`] : [];
   // A review repair starts from a step that passed its checks, so the message says so and carries the findings to fix.
   const message = opts?.review
-    ? [`A review of the step “${s.name}” found the problems below. The step's own checks passed; fix what the review asks for in this repository.`, `Attempt ${attempt}.`, `Review findings:\n${headAndTail(output, 12_000)}`]
-    : [`Fix the failing Loop stage “${s.name}” in this repository.`, `Attempt ${attempt}.`, `Stage output:\n${headAndTail(output, 12_000)}`];
+    ? [`A review of the step “${s.name}” found the problems below. The step's own checks passed; fix what the review asks for in this repository.`, `Attempt ${attempt}.`, PROTECTED_READ_ONLY_NOTE, ...undoneLine, `Review findings:\n${headAndTail(output, 12_000)}`]
+    : [`Fix the failing Loop stage “${s.name}” in this repository.`, `Attempt ${attempt}.`, PROTECTED_READ_ONLY_NOTE, ...undoneLine, `Stage output:\n${headAndTail(output, 12_000)}`];
   const lessons = addendumSection(s);
   if (lessons) message.push(lessons);
   if (target.goal) message.push(`Loop goal: ${target.goal}`);
@@ -663,6 +668,8 @@ async function repairStage(ctx: StageExecContext, s: LoopStage, output: string, 
   if (isFactoryLoop(target)) message.push(FACTORY_REPAIR_HINT, "If .factory/HUMAN-REVIEW.md exists, read it first.");
   const repairMs = capByBudget(s, REPAIR_TIMEOUT_MS);
   const before = await dirtyBefore(ctx);
+  // Set by the check when this attempt's protected edits were all reverted (see the return below).
+  const undo: { paths: string[] | null } = { paths: null };
   const g: GuardedCallOutcome<AgentRunReply> = await guardedAgentCall<AgentRunReply>({
     before,
     call: () => ctx.core.request<AgentRunReply>("/kb/loop/agent-run", {
@@ -676,10 +683,23 @@ async function repairStage(ctx: StageExecContext, s: LoopStage, output: string, 
     // a Structure stage's own repair create a missing pytest.ini, and only a pytest.ini vetted by
     // createdPytestInisWithoutCompetingConfig; it grants nothing else. The guard's own revert still sees the full
     // `created` list, so a path this filtering drops is still correctly judged and may still be deleted on revert.
-    check: async (paths, b, created) => guardProtected(ctx, guardedPaths(target, null, paths, await createdPytestInisWithoutCompetingConfig(ctx, created), [], s), target, b, created),
+    check: async (paths, b, created) => {
+      const reverted = { paths: [] as string[] };
+      const violation = await guardProtected(ctx, guardedPaths(target, null, paths, await createdPytestInisWithoutCompetingConfig(ctx, created), [], s), target, b, created, reverted);
+      // A stage repair whose protected edits were all really undone is retried, not halted: the policy already reverted
+      // them, so the attempt is spent and the next one is told. Only protected paths qualify (a scope breach still
+      // halts), and Factory and review repairs keep the halt.
+      const allProtected = reverted.paths.length > 0 && protectedPaths(reverted.paths, target.config.extraProtectedGlobs).length === reverted.paths.length;
+      if (violation !== null && allProtected && !opts?.review && !isFactoryLoop(target)) undo.paths = [...reverted.paths];
+      return violation;
+    },
   });
   const r: AgentRunReply = g.result ?? {};
   for (const line of [`↻ repair ${s.name}`, r.reply ?? (g.error !== null ? `(agent call failed: ${g.error})` : "(no reply)"), ...(g.writes.length ? [`changed: ${g.writes.join(", ")}`] : []), ""]) ctx.log(line);
+  if (undo.paths !== null && g.error === null && g.result !== null) {
+    ctx.log(`protected file(s) undone: ${undo.paths.join(", ")}; the repair counts as failed and the next attempt is told`);
+    return { ok: false, output: g.violation ?? "", undoneWrites: undo.paths };
+  }
   const stop = stopReason(g);
   if (g.result === null || stop !== null) return haltOn(ctx, halt, g.violation, stop);
   return { ok: agentCompleted(g.result), output: g.result.reply ?? "", ...(typeof g.result.usage?.costUsd === "number" ? { usage: { costUsd: g.result.usage.costUsd } } : {}) };

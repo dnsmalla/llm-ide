@@ -30,14 +30,20 @@ export async function runChangesNow(ctx: StageExecContext): Promise<string[] | n
   try { return await ctx.host<string[]>("loop_changed_paths", { ...changedPathArgs(ctx.runId, ctx.projectRoot), sinceBase: true }); } catch { return null; }
 }
 
-/** Protected-path and scope guard for one agent call (the Mac's checkScope + policy). */
-export function guardProtected(ctx: StageExecContext, paths: readonly string[], target: LoopDefinition, before: ReadonlySet<string> | null, created: readonly string[] = []): Promise<string | null> {
+/**
+ * Protected-path and scope guard for one agent call (the Mac's checkScope + policy). `reverted` collects the paths that
+ * were really undone, so a caller can tell a revert that happened from a violation that was only reported.
+ */
+export function guardProtected(ctx: StageExecContext, paths: readonly string[], target: LoopDefinition, before: ReadonlySet<string> | null, created: readonly string[] = [], reverted?: { paths: string[] }): Promise<string | null> {
   return checkWrites(
     paths,
     { policy: target.config.protectedPathPolicy, extraProtectedGlobs: target.config.extraProtectedGlobs, scopeGlobs: target.scopeGlobs },
     before,
     created,
-    async (p, c) => { await ctx.host("loop_revert_paths", { paths: p, created: c, ...changedPathArgs(ctx.runId, ctx.projectRoot) }); },
+    async (p, c) => {
+      await ctx.host("loop_revert_paths", { paths: p, created: c, ...changedPathArgs(ctx.runId, ctx.projectRoot) });
+      reverted?.paths.push(...p);
+    },
     (line) => ctx.log(line),
   );
 }

@@ -7,7 +7,11 @@ import { effectiveReviewAfter } from "./review.ts";
 import { LOOPBACK_IDENTICAL_STOP, LOOPBACK_MAX_ROUNDS, LOOPBACK_STOPPED_CODE, failureSignature, findingsText, headAndTail, groupOfCode, groupOfVerify, loopbackGroups, stoppedSummary, unchangedSummary, baselineSummary, type FindingsEntry, type LoopbackContext, type LoopbackGroup, type LoopbackSummary } from "./loopback.ts";
 import { plural } from "../../../kit/src/format.ts";
 
-export interface StageRunResult { ok: boolean; output: string; durationMs?: number; usage?: { costUsd?: number } }
+/**
+ * `undoneWrites` is set only on a repair whose edit to protected file(s) was reverted: the attempt counts as failed and
+ * the run goes on, so the next attempt is told what was undone. Any other failed result ends or retries as before.
+ */
+export interface StageRunResult { ok: boolean; output: string; durationMs?: number; usage?: { costUsd?: number }; undoneWrites?: string[] }
 
 /** What the working tree looked like before a reviewed step ran; the review diffs against it. */
 export interface StepSnapshot { tree: string }
@@ -40,8 +44,9 @@ export interface RunnerDeps {
   /**
    * Ask the repair agent to fix a failed stage. `attempt` is 1-based for this stage/run. `opts.review` marks a repair
    * of AI step-review findings rather than of a failed stage, so the agent is told the step passed and what to fix.
+   * `opts.undone` lists the protected files an earlier attempt edited and that were reverted, so this one is told.
    */
-  repair(stage: LoopStage, output: string, attempt: number, opts?: { review?: boolean }): Promise<StageRunResult>;
+  repair(stage: LoopStage, output: string, attempt: number, opts?: { review?: boolean; undone?: readonly string[] }): Promise<StageRunResult>;
   /**
    * Captures the tree before a reviewed stage runs. Null = no baseline is possible, so the step's diff cannot be
    * isolated and its review is skipped (recorded, not a failure).
@@ -246,6 +251,13 @@ async function runLoopInner(config: LoopEngineConfig, deps: RunnerDeps, reviews:
   /** Per Verify closer: whether the code step before it changed the project, as of right after that step (before Verify). */
   const groupCodeChanged = new Map<string, boolean | null>();
   const repairs = new Map<string, number>();
+  // Per stage: the protected files its last repair edited and that were reverted. The next repair is told; cleared when
+  // the stage passes or a repair completes without such an edit.
+  const undoneWrites = new Map<string, string[]>();
+  const undoneNote = (stageId: string): string => {
+    const paths = undoneWrites.get(stageId);
+    return paths === undefined ? "" : `; its last repair edited a protected file, which was undone: ${paths.join(", ")}`;
+  };
   let lastFailure = "";
   let nonImproving = 0;
   /** A cheap deterministic check (testMap/codeGraph: no agent call, a fast fs/graph recompute) gets ONE direct,
@@ -439,6 +451,7 @@ async function runLoopInner(config: LoopEngineConfig, deps: RunnerDeps, reviews:
         iterations.push({ index: iteration, stages: iterationOutcomes, repair: null });
         return { passed: true, iterationsUsed, stages: outcomes, iterations, failedStage: null, costUsd: spentUsd, statusSummary: `passed after ${iterationsUsed} iteration${plural(iterationsUsed)}` };
       }
+      if (result.ok) undoneWrites.delete(stage.id);
       if (result.ok && runsOncePerRun(stage)) passedOnce.add(stage.id);
       if (result.ok && codeGroup && groupHead && deps.reviewStep && !reviews.closed.has(groupHead.id)) reviewDue.add(codeGroup.closerId);
       if (result.ok && codeGroup && deps.codeChanged) groupCodeChanged.set(codeGroup.closerId, await Promise.resolve().then(() => deps.codeChanged?.() ?? null).catch(() => null));
@@ -552,7 +565,7 @@ async function runLoopInner(config: LoopEngineConfig, deps: RunnerDeps, reviews:
     }
     if (used >= Math.max(1, config.maxRepairsPerStage)) {
       iterations.push({ index: iteration, stages: iterationOutcomes, repair: null });
-      return { passed: false, costUsd: spentUsd, iterationsUsed, stages: outcomes, iterations, failedStage: failed.stage, statusSummary: `${failed.stage.name} failed; repair budget exhausted` };
+      return { passed: false, costUsd: spentUsd, iterationsUsed, stages: outcomes, iterations, failedStage: failed.stage, statusSummary: `${failed.stage.name} failed; repair budget exhausted${undoneNote(failed.stage.id)}` };
     }
     // Pause holds before a repair attempt too, as it does between stages; Stop while paused ends the run here.
     const heldBeforeRepair = await heldOutcome();
@@ -560,7 +573,8 @@ async function runLoopInner(config: LoopEngineConfig, deps: RunnerDeps, reviews:
     if (deps.isCancelled?.()) return { passed: false, costUsd: spentUsd, iterationsUsed, stages: outcomes, iterations, failedStage: null, statusSummary: "run cancelled", cancelled: true };
     deps.onProgress?.({ type: "repair", stage: failed.stage, attempt: used + 1 });
     deps.log(`↻ repairing ${failed.stage.name} (attempt ${used + 1} of ${Math.max(1, config.maxRepairsPerStage)})`);
-    const repair = await deps.repair(failed.stage, failed.output, used + 1);
+    const undone = undoneWrites.get(failed.stage.id);
+    const repair = await deps.repair(failed.stage, failed.output, used + 1, undone === undefined ? undefined : { undone });
     spentUsd += repair.usage?.costUsd ?? 0;
     if (config.maxCostUsd !== null && spentUsd >= config.maxCostUsd) {
       return { passed: false, iterationsUsed, stages: outcomes, iterations, failedStage: failed.stage, statusSummary: `cost ceiling reached ($${spentUsd.toFixed(2)} of $${config.maxCostUsd})`, costUsd: spentUsd };
@@ -570,6 +584,14 @@ async function runLoopInner(config: LoopEngineConfig, deps: RunnerDeps, reviews:
     const haltAfterRepair = haltedOutcome();
     if (haltAfterRepair) return haltAfterRepair;
     if (deps.isCancelled?.()) return { passed: false, costUsd: spentUsd, iterationsUsed, stages: outcomes, iterations, failedStage: null, statusSummary: "run cancelled", cancelled: true };
+    // A repair whose protected edit was undone is not a halt: the attempt is spent (counted above) and the next one is
+    // told what was undone. The stage's failure is not new information, so the no-improvement count is not advanced.
+    if (repair.undoneWrites !== undefined) {
+      undoneWrites.set(failed.stage.id, repair.undoneWrites);
+      deps.log(`↻ ${failed.stage.name}: the repair's edit to a protected file was undone; the next attempt is told`);
+      continue;
+    }
+    undoneWrites.delete(failed.stage.id);
     if (!repair.ok) {
       return { passed: false, costUsd: spentUsd, iterationsUsed, stages: outcomes, iterations, failedStage: failed.stage, statusSummary: `${failed.stage.name} failed; repair did not complete` };
     }
@@ -607,7 +629,7 @@ async function runLoopInner(config: LoopEngineConfig, deps: RunnerDeps, reviews:
     }
   }
   const last = outcomes[outcomes.length - 1] ?? null;
-  return { passed: false, costUsd: spentUsd, iterationsUsed, stages: outcomes, iterations, failedStage: last?.stage ?? null, statusSummary: `max iterations (${iterationsUsed}) reached` };
+  return { passed: false, costUsd: spentUsd, iterationsUsed, stages: outcomes, iterations, failedStage: last?.stage ?? null, statusSummary: `max iterations (${iterationsUsed}) reached${last ? undoneNote(last.stage.id) : ""}` };
 }
 
 /**

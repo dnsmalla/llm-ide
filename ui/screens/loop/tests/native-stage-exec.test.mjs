@@ -247,7 +247,7 @@ test("createStageDeps maps a verdict artifactCheck through the run root prefix",
   assert.match(failed.output, /verdict line missing/);
 });
 
-test("a repair that writes a protected path is reverted with the run id and halts the run as blocked", async () => {
+test("in a Factory loop a repair that writes a protected path is reverted with the run id and halts the run as blocked", async () => {
   const { host, calls } = fakeHost();
   const { core } = fakeCore({ reply: "deleted the failing test", resultSubtype: "success", changedPaths: ["src/a.test.ts"], createdPaths: [] });
   const { ctx, log } = ctxOf({ host, core });
@@ -262,6 +262,68 @@ test("a repair that writes a protected path is reverted with the run id and halt
   assert.equal(log[0], "↻ repair Stage");
   // A second createStageDeps has its own halt state.
   assert.equal(createStageDeps(ctx, loopOf([s])).halt(), null);
+});
+
+/** A repair's agent reply that edits one protected test file: the case the Regression loop hit on a failing test. */
+const protectedEditReply = (path) => ({ reply: "changed the test", resultSubtype: "success", changedPaths: [path], createdPaths: [] });
+const TEST_PATH = "smart_input/tests/test_data_cleaning.py";
+const regressionLoopOf = (s) => ({ ...loopOf([s]), defaultKey: "regression" });
+
+test("a repair that edits a protected file outside a Factory loop is undone, counts as failed, and does not halt the run", async () => {
+  const { host, calls } = fakeHost();
+  const { core, calls: coreCalls } = fakeCore(protectedEditReply(TEST_PATH));
+  const { ctx, log } = ctxOf({ host, core });
+  const s = stage();
+  const deps = createStageDeps(ctx, regressionLoopOf(s));
+  const r = await deps.repair(s, "1 failing", 1);
+  assert.equal(r.ok, false);
+  assert.deepEqual(r.undoneWrites, [TEST_PATH]);
+  assert.match(r.output, /protected path.*reverted/);
+  assert.equal(deps.halt(), null, "the run is not halted");
+  assert.deepEqual(calls.find(([c]) => c === "loop_revert_paths"), ["loop_revert_paths", { paths: [TEST_PATH], created: [], runId: "r1" }]);
+  assert.ok(log.some((l) => l === `protected file(s) undone: ${TEST_PATH}; the repair counts as failed and the next attempt is told`));
+  // The next attempt is told what was undone, and the source is the thing to fix.
+  await deps.repair(s, "1 failing", 2, { undone: r.undoneWrites });
+  assert.match(coreCalls[1][1].body.message, new RegExp(`Your last attempt edited a protected file \\(${TEST_PATH.replace(/[./]/g, "\\$&")}\\); the change was undone\\. Fix the source code instead\\.`));
+});
+
+test("every repair message says protected files are read-only and that a wrong test is reported, not edited", async () => {
+  const { core, calls } = fakeCore({ reply: "fixed", resultSubtype: "success", changedPaths: ["src/a.ts"], createdPaths: [] });
+  const { ctx } = ctxOf({ core });
+  const deps = createStageDeps(ctx, regressionLoopOf(stage()));
+  await deps.repair(stage(), "1 failing", 1);
+  assert.match(calls[0][1].body.message, /Test files, build and test configuration, CI and git-hook files, and the Loop's own records are read-only for this repair: fix the source code\. If a test itself is wrong, say so in your reply instead of editing it\./);
+  assert.equal(/undone/.test(calls[0][1].body.message), false, "no undo note on a first attempt");
+});
+
+test("a repair whose protected revert fails still halts the run (fail closed)", async () => {
+  const { host } = fakeHost({ loop_revert_paths: () => { throw new Error("git busy"); } });
+  const { core } = fakeCore(protectedEditReply(TEST_PATH));
+  const { ctx } = ctxOf({ host, core });
+  const s = stage();
+  const deps = createStageDeps(ctx, regressionLoopOf(s));
+  const r = await deps.repair(s, "1 failing", 1);
+  assert.equal(r.ok, false);
+  assert.equal(r.undoneWrites, undefined, "nothing was undone, so the attempt is not retried");
+  assert.match(deps.halt(), /revert failed.*; the run stopped$/);
+});
+
+test("repeated protected edits by repairs spend the repair budget, then the stage fails with the protected-file reason", async () => {
+  const { host } = fakeHost();
+  const { core, calls: coreCalls } = fakeCore(protectedEditReply(TEST_PATH));
+  const { ctx } = ctxOf({ host, core });
+  const s = stage();
+  const loop = regressionLoopOf(s);
+  const deps = createStageDeps(ctx, loop);
+  const out = await runNativeLoop(loop.config, { ...deps, runStage: async () => ({ ok: false, output: "1 failing" }), log() {} });
+  // maxRepairsPerStage 2 in loopOf: two repairs, both undone, then the third failure has no budget left.
+  assert.equal(coreCalls.length, 2, "exactly the repair budget was spent");
+  assert.match(coreCalls[1][1].body.message, /Your last attempt edited a protected file/);
+  assert.equal(out.passed, false);
+  assert.notEqual(out.blocked, true, "the run is not blocked");
+  assert.equal(deps.halt(), null);
+  assert.equal(out.failedStage?.id, s.id);
+  assert.equal(out.statusSummary, `Stage failed; repair budget exhausted; its last repair edited a protected file, which was undone: ${TEST_PATH}`);
 });
 
 test("in a factory loop the Implement stage may write tests; a repair may not", async () => {

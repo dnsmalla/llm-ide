@@ -56,7 +56,9 @@ flowchart TD
     I -->|no| J[givenUp: repairBudgetExhausted]
     I -->|yes| K[Repair, with evidence]
     K --> L{Repair touched a protected path?}
-    L -->|yes| M[blocked: repairOutOfScope]
+    L -->|yes, undone, protected only| M[attempt spent; retried with the undone edit noted]
+    L -->|yes, not undone or out of scope| N[blocked: repairOutOfScope]
+    M --> B
     L -->|no| B
     D -->|all stages passed| S[success]
 ```
@@ -565,14 +567,31 @@ narrow the built-ins.
 
 | Policy | Effect |
 |---|---|
-| `revert` (default) | Undo the offending paths, end the run as `blocked` |
+| `revert` (default) | Undo the offending paths, end the run as `blocked`. Exception: a **stage repair** (not a review repair, not a Factory loop) whose protected edits were all undone is retried instead, see below |
 | `stop` | Leave the edits for inspection, end the run as `blocked` |
 | `warn` | Log it and keep looping |
 | `off` | Skip the check entirely (pre-guard behaviour) |
 
 The load-bearing half is that **a stage which turns green only after a protected
-edit is not a pass**. Under `revert` and `stop` the run ends immediately and the
-stage is never re-verified, so the exit 0 the violation bought is never observed.
+edit is not a pass**. Under `stop` and `revert` (outside the retry above) the run
+ends immediately and the stage is never re-verified, so the exit 0 the violation
+bought is never observed.
+
+**Repairs are told the protected paths are read-only.** Every repair message says
+that test files, build and test configuration, CI and git-hook files, and the
+Loop's own records are read-only: the agent fixes the source, and if a test itself
+is wrong it says so in its reply instead of editing it.
+
+**A protected edit by a repair is retried, not a halt** (`revert` only, stage
+repairs outside Factory loops). The edit is undone exactly as above and logged
+(`protected file(s) undone: …`), and that repair attempt counts as failed, spending
+one of the stage's `maxRepairsPerStage` attempts. Nothing new is counted: the
+iteration cap (`maxIterations`) still bounds the run as for any repair. The next
+attempt's message says the file was undone and to fix the source instead. When the
+budget is spent, the stage fails the normal way and its status reads
+`repair budget exhausted; its last repair edited a protected file, which was undone: <paths>`.
+The run is not `blocked`. The halt still applies when the undo itself fails, when
+the edit is also out of the Loop's scope, in a Factory loop, and in a review repair.
 
 Two deliberate limits, both recorded rather than hidden:
 
