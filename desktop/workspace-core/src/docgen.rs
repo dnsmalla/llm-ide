@@ -10,7 +10,6 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use crate::{FsError, R};
 
@@ -169,7 +168,7 @@ fn hash_file(path: &Path) -> R<String> {
         return Err(missing());
     }
     let bytes = std::fs::read(path).map_err(|_| missing())?;
-    Ok(Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect())
+    Ok(crate::loops::sha256_hex(&bytes))
 }
 
 #[cfg(test)]

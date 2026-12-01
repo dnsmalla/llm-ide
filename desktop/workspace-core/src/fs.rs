@@ -29,7 +29,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use crate::{err, io_err, FsError, R};
 
@@ -263,11 +262,6 @@ fn mtime_ms(m: &Metadata) -> u64 {
         .ok()
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map_or(0, |d| d.as_millis() as u64)
-}
-
-fn sha_hex(bytes: &[u8]) -> String {
-    let d = Sha256::digest(bytes);
-    d.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 // ---- list_dir ------------------------------------------------------------------------
@@ -628,7 +622,7 @@ pub(crate) fn read_file(root: &Path, req: &ReadReq) -> R<ReadResult> {
     if bytes.len() as u64 > max {
         return Ok(base("too_large", None, "unknown", false, "none", true, None));
     }
-    let hash = Some(sha_hex(&bytes));
+    let hash = Some(crate::loops::sha256_hex(&bytes));
     let (text, encoding, bom, lossy) = decode(&bytes);
     Ok(match text {
         None => base("binary", None, "unknown", bom, "none", true, hash),
@@ -761,7 +755,7 @@ fn current_hash(root: &Path, canonical: &Path) -> R<String> {
     }
     let mut bytes = Vec::with_capacity(meta.len() as usize);
     f.take(WRITE_MAX as u64 + 1).read_to_end(&mut bytes).map_err(|e| io_err("read failed", e))?;
-    Ok(sha_hex(&bytes))
+    Ok(crate::loops::sha256_hex(&bytes))
 }
 
 pub fn write_file(root: &Path, req: &WriteReq) -> R<WriteResult> {
@@ -847,7 +841,7 @@ pub fn write_file(root: &Path, req: &WriteReq) -> R<WriteResult> {
     }
     sync_dir(&dir);
     let meta = std::fs::metadata(&target).map_err(|e| io_err("cannot stat file", e))?;
-    Ok(WriteResult { path: rel_of(root, &target), size: meta.len(), mtime_ms: mtime_ms(&meta), hash: sha_hex(&bytes) })
+    Ok(WriteResult { path: rel_of(root, &target), size: meta.len(), mtime_ms: mtime_ms(&meta), hash: crate::loops::sha256_hex(&bytes) })
 }
 
 // ---- create / rename / delete ----------------------------------------------------------
@@ -1460,7 +1454,7 @@ mod tests {
         assert_eq!(code(write_file(&root, &wr("new.txt", "three", Some(&w2.hash)))), "conflict");
         assert_eq!(fs::read_to_string(root.join("new.txt")).unwrap(), "external");
         // touched-but-same-content is not a conflict (mtime changes, hash does not).
-        let h = sha_hex(b"external");
+        let h = crate::loops::sha256_hex(b"external");
         write_file(&root, &wr("new.txt", "four", Some(&h))).unwrap();
         // "keep mine"
         write_file(&root, &WriteReq { force: true, ..wr("new.txt", "mine", Some("deadbeef")) }).unwrap();
@@ -1484,7 +1478,7 @@ mod tests {
         let root = scratch("mode");
         fs::write(root.join("run.sh"), "#!/bin/sh\n").unwrap();
         fs::set_permissions(root.join("run.sh"), fs::Permissions::from_mode(0o755)).unwrap();
-        let h = sha_hex(b"#!/bin/sh\n");
+        let h = crate::loops::sha256_hex(b"#!/bin/sh\n");
         write_file(&root, &wr("run.sh", "#!/bin/sh\necho\n", Some(&h))).unwrap();
         assert_eq!(fs::metadata(root.join("run.sh")).unwrap().permissions().mode() & 0o777, 0o755);
     }

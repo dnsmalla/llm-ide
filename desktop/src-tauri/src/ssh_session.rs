@@ -768,7 +768,6 @@ pub(crate) mod tests {
     use crate::remote::temp_ssh_dir;
     use crate::ssh_server_scripts::{INSTALL, PROBE, ROLLBACK, START, STATUS, STOP};
     use crate::ssh_transport::{prepare_endpoint, ForwardChild, SshExec};
-    use sha2::{Digest, Sha256};
     use std::collections::VecDeque;
     use std::io;
     use std::path::PathBuf;
@@ -1046,7 +1045,7 @@ pub(crate) mod tests {
         assert_eq!(fake.names(), vec!["probe", "status", "install", "start", "forward"]);
         let calls = fake.calls();
         let install_stdin = calls[2].stdin.clone().unwrap();
-        let digest: String = crate::fsutil::hex(&Sha256::digest(TARBALL));
+        let digest: String = crate::fsutil::sha256_hex(TARBALL);
         let header = format!("2.0.0 {digest}\n");
         assert!(install_stdin.starts_with(header.as_bytes()), "install header carries the tarball checksum");
         assert_eq!(install_stdin.len(), header.len() + TARBALL.len());
@@ -1515,7 +1514,7 @@ pub(crate) mod tests {
 
     /// The sha of the scratch bundle's bytes, the one the app sends in the INSTALL header.
     fn bundle_sha() -> String {
-        crate::fsutil::hex(&Sha256::digest(TARBALL))
+        crate::fsutil::sha256_hex(TARBALL)
     }
 
     /// PROBE output that also reports the release's recorded bundle sha.
