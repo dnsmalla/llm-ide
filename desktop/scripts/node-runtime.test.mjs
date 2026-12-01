@@ -71,3 +71,11 @@ test('a failed fetch throws a DownloadError sentence and leaves no archive or pa
   });
   assert.deepEqual(readdirSync(cacheDir), []);
 });
+
+// Two builds can share the cache: temporary names carry the pid so neither writes the other's file.
+test('the cache writes its temporary archive and unpack folder under per-process names', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('./node-runtime.mjs', import.meta.url), 'utf8');
+  assert.match(source, /`\$\{dest\}\.part-\$\{process\.pid\}`/);
+  assert.match(source, /`unpacked-\$\{target\}-\$\{PIN\.version\}-\$\{process\.pid\}`/);
+});

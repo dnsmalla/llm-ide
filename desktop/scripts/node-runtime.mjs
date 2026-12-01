@@ -80,7 +80,7 @@ async function getOrExplain(url) {
   }
 }
 
-// NOTE: The archive is written to `<file>.part` only after the whole body arrived, then renamed into place, so an
+// NOTE: The archive is written to `<file>.part-<pid>` only after the whole body arrived, then renamed into place, so an
 // interrupted download never leaves a short file under the name the cache check looks for.
 async function download(url, dest) {
   const res = await getOrExplain(url);
@@ -91,9 +91,17 @@ async function download(url, dest) {
   } catch (error) {
     throw new DownloadError(downloadFailureMessage(url, error));
   }
-  const tmp = `${dest}.part`;
+  // NOTE: The temporary name carries the pid, so two builds sharing the cache never write the same file. A rename
+  // that loses the race is not an error: the other build's file is complete (rename is atomic), and the caller
+  // verifies its hash before use, so the verified file is what gets used.
+  const tmp = `${dest}.part-${process.pid}`;
   writeFileSync(tmp, bytes);
-  renameSync(tmp, dest);
+  try {
+    renameSync(tmp, dest);
+  } catch (error) {
+    rmSync(tmp, { force: true });
+    if (!existsSync(dest)) throw error;
+  }
 }
 
 /**
@@ -129,7 +137,8 @@ export async function fetchNodeRuntime(target, { cacheDir } = {}) {
   }
 
   // Extract into its own new empty directory; scripts run from elsewhere (never from inside it).
-  const out = join(cache, `unpacked-${target}-${PIN.version}`);
+  // Per-process, like the archive's temporary name, so two builds never unpack into the same folder.
+  const out = join(cache, `unpacked-${target}-${PIN.version}-${process.pid}`);
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
   const top = entry.file.replace(/\.(tar\.gz|zip)$/, '');

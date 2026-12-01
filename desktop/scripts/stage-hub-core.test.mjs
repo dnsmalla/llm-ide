@@ -181,3 +181,16 @@ test('a failed child command reports its last reason line from the log, or its e
   assert.equal(childFailureReason('just noise\n', 7), "the step's command failed with exit code 7");
   assert.equal(childFailureReason('', 1), "the step's command failed with exit code 1");
 });
+
+// --install must refuse before any build step, keep the old app until the new one is in place, and never name a
+// bundle from an empty version.
+test('the install path refuses at parse time, swaps through a .old copy, and rejects an empty Cargo version', () => {
+  const build = readFileSync(join(import.meta.dirname, '..', '..', 'scripts', 'build-desktop-mac.sh'), 'utf8');
+  const parse = build.indexOf('if [ "$INSTALL" = 1 ]; then refuse_if_running; fi');
+  const firstStep = build.indexOf('run "Install dependencies');
+  assert.ok(parse > 0 && parse < firstStep, 'the running-app check must run before the first build step');
+  assert.match(build, /mv "\$DEST" "\$DEST\.old"/);
+  assert.match(build, /if ! mv "\$DEST\.new" "\$DEST"; then\s*\n\s*if \[ -e "\$DEST\.old" \]; then mv "\$DEST\.old" "\$DEST"; fi/);
+  assert.match(build, /rm -rf "\$DEST\.old"\s*\n\s*\}/);
+  assert.match(build, /if \[ -z "\$HUB_VERSION" \]; then/);
+});

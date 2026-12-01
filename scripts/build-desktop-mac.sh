@@ -52,6 +52,17 @@ for a in "$@"; do
   esac
 done
 
+DEST="/Applications/LLM-IDE.app"
+# A running app would have files changed under it by the swap, so --install refuses before any build step too:
+# the app may be started while the build runs, which is why the check is repeated just before the swap.
+refuse_if_running() {
+  if pgrep -f "$DEST/Contents/MacOS/" >/dev/null 2>&1; then
+    echo "LLM-IDE is running from $DEST, so it cannot be replaced. Quit it, then run: bash scripts/build-desktop-mac.sh --install" >&2
+    exit 1
+  fi
+}
+if [ "$INSTALL" = 1 ]; then refuse_if_running; fi
+
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DESKTOP="$ROOT/desktop"
 [ "$(uname -s)" = "Darwin" ] || { echo "this script builds the macOS app and must run on macOS" >&2; exit 2; }
@@ -184,6 +195,10 @@ run "Stage the core (pinned Node + production dependencies)" \
 # It is not part of the app build key: the copy happens after tauri build, so a new bundle never forces an app rebuild.
 # The version comes from Cargo.toml, the one the app looks for at runtime (CARGO_PKG_VERSION), not from package.json.
 HUB_VERSION="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$DESKTOP/src-tauri/Cargo.toml" | head -1)"
+if [ -z "$HUB_VERSION" ]; then
+  echo "Cannot read the version from desktop/src-tauri/Cargo.toml (expected a line: version = \"x.y.z\"), so the server bundle cannot be named." >&2
+  exit 1
+fi
 # The bundle's helper is a Linux program built with cargo, so a Mac without that toolchain cannot make the bundle.
 # That skips the step (the app still builds and uses an existing bundle); a toolchain that is present but breaks
 # is a real failure and stops the build. The check mirrors stage-hub-core's, which still refuses on its own.
@@ -359,18 +374,24 @@ printf '%s\n' "$BUILD_KEY" >"$STAMP"
 
 # Opt-in: the build leaves the app in target/, and copying it over a running app would change files under it.
 # The copy goes to a sibling first, so a failed copy never leaves a half-written app in /Applications.
-DEST="/Applications/LLM-IDE.app"
 INSTALLED_TO=""
 if [ "$INSTALL" = 1 ]; then
-  if pgrep -f "$DEST/Contents/MacOS/" >/dev/null 2>&1; then
-    echo "LLM-IDE is running from $DEST, so it was not replaced. Quit it, then run: bash scripts/build-desktop-mac.sh --install" >&2
-    exit 1
-  fi
+  refuse_if_running
+  # The old app is moved aside, not deleted, until the new one is in place: if the second move fails, the old app
+  # is moved back, so /Applications always holds a working app.
   install_app() {
-    rm -rf "$DEST.new"
+    rm -rf "$DEST.new" "$DEST.old"
     ditto "$APP" "$DEST.new" || { rm -rf "$DEST.new"; exit 1; }
-    rm -rf "$DEST"
-    mv "$DEST.new" "$DEST"
+    refuse_if_running
+    if [ -e "$DEST" ]; then
+      mv "$DEST" "$DEST.old" || { rm -rf "$DEST.new"; exit 1; }
+    fi
+    if ! mv "$DEST.new" "$DEST"; then
+      if [ -e "$DEST.old" ]; then mv "$DEST.old" "$DEST"; fi
+      rm -rf "$DEST.new"
+      exit 1
+    fi
+    rm -rf "$DEST.old"
   }
   run "Install into /Applications" install_app
   INSTALLED_TO="$DEST"
