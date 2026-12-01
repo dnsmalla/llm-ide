@@ -1125,6 +1125,33 @@ mod tests {
         assert!(self_pin_args("https://gitlab.example/g/p.git").is_empty(), "another host is never pinned");
         assert_eq!(self_pin_args("https://github.com/o/r.git").len(), 4, "two -c pairs");
         assert_eq!(self_pin_args("https://gitlab.com/g/p.git").len(), 4, "two -c pairs");
+        assert!(self_pin_args("https://github.com/o").is_empty(), "one segment is not a repository");
+        assert!(self_pin_args("https://github.com/o/").is_empty(), "a trailing slash is not pinned");
+        assert!(self_pin_args("https://github.com//x").is_empty(), "an empty segment is not pinned");
+    }
+
+    /// The pin args are the self-pin the owner's SSH rewrite must not beat. Real git, hermetic: the rewrite lives in a
+    /// temporary HOME, `ls-remote --get-url` only rewrites and never connects.
+    #[cfg(unix)]
+    #[test]
+    fn the_pin_args_keep_the_https_url_under_the_owners_ssh_rewrite() {
+        let url = "https://github.com/o/r.git";
+        let home = test_home::home_with_gitconfig("pin-args", "[url \"git@github.com:\"]\n\tinsteadOf = https://github.com/\n");
+        assert_eq!(test_home::rewritten_url(url, &home), "git@github.com:o/r.git", "the owner's rule rewrites without a pin");
+        let args = self_pin_args(url);
+        assert_eq!(args.len(), 4, "the pin args are non-empty");
+        let git = crate::git::git_binary().expect("git on PATH");
+        let out = Command::new(&git)
+            .args(&args)
+            .args(["ls-remote", "--get-url", url])
+            .current_dir(&home)
+            .env_clear()
+            .envs(test_home::env_with_home(&home))
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), url, "with the pin args the URL stays https");
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]

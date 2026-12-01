@@ -109,13 +109,18 @@ fn parse_header(line: &str) -> Result<(String, Option<String>, &str), String> {
     Err("unterminated subsection".into())
 }
 
-/// The https self-pin's URL: `https://github.com/<path>` or `https://gitlab.com/<path>` with a plain path. Only the
-/// exact host (no userinfo, no port) and a charset with no `=`, quotes, backslashes, whitespace or control characters,
-/// so the `[url "<X>"]` header and the `insteadOf` value are both exactly X under git's parsing.
+/// The https self-pin's URL: `https://github.com/<path>` or `https://gitlab.com/<path>`, where the path has at least
+/// two non-empty segments (`owner/repo`, or a GitLab `group/sub/project`) and no trailing `/` or `//`. Only the exact
+/// host (no userinfo, no port) and a charset with no `=`, quotes, backslashes, whitespace or control characters, so
+/// the `[url "<X>"]` header and the `insteadOf` value are both exactly X under git's parsing.
 pub(crate) fn is_https_self_pin_url(x: &str) -> bool {
     let Some(rest) = x.strip_prefix("https://") else { return false };
     let Some((host, path)) = rest.split_once('/') else { return false };
-    (host == "github.com" || host == "gitlab.com") && !path.is_empty() && path.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/'))
+    let segments: Vec<&str> = path.split('/').collect();
+    (host == "github.com" || host == "gitlab.com")
+        && segments.len() >= 2
+        && segments.iter().all(|segment| !segment.is_empty())
+        && path.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/'))
 }
 
 /// One key line inside `[url "<subsection>"]`: only `insteadOf` or `pushInsteadOf` (any case), whose whole value is
@@ -453,7 +458,14 @@ mod tests {
         }
         let literal = "[url \"https://gitlab.com/group/project.git\"]\n\tinsteadOf = https://gitlab.com/group/project.git\n\tpushInsteadOf = https://gitlab.com/group/project.git\n";
         check_config(literal.as_bytes()).unwrap();
-        check_config(b"[url \"https://gitlab.com/a\"]\n\tINSTEADOF = https://gitlab.com/a\n\tpushinsteadof = https://gitlab.com/a\n").unwrap();
+        check_config(b"[url \"https://gitlab.com/a/b\"]\n\tINSTEADOF = https://gitlab.com/a/b\n\tpushinsteadof = https://gitlab.com/a/b\n").unwrap();
+        // A single segment, a trailing slash and an empty segment are not a repository path.
+        for shape in ["https://github.com/o", "https://github.com/o/", "https://github.com//x", "https://gitlab.com/g//p", "https://gitlab.com/g/p/"] {
+            assert!(!is_https_self_pin_url(shape), "{shape} is not a self-pin");
+            let text = format!("[url \"{shape}\"]\n\tinsteadOf = {shape}\n");
+            assert!(check_config(text.as_bytes()).is_err(), "the safe list refuses {shape}");
+        }
+        assert!(is_https_self_pin_url("https://gitlab.com/group/sub/project.git"), "GitLab groups nest");
     }
 
     #[test]
