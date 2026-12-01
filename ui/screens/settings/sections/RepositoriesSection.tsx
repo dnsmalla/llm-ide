@@ -33,6 +33,7 @@ import {
   type SavedRepo,
 } from "../repo-config.ts";
 import { REPOS_TEXT, sourcesError } from "../sources-model.ts";
+import { cliLoginNoteOf, type CliLoginNote } from "../cli-login-note.ts";
 import { forgetFacts, sshServerName, tokenPageUrl, type TokenFacts } from "../repo-token-help.ts";
 import { Button, ErrorText } from "../ui.tsx";
 import { SshTokenNote, TokenCheckResult, TokenPermissionsBox } from "./TokenHelp.tsx";
@@ -61,6 +62,8 @@ export default function RepositoriesSection() {
   const [secretsError, setSecretsError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
+  // What the core did with the command-line tool on the last Save / Clear token (null: nothing to say).
+  const [cliNote, setCliNote] = useState<CliLoginNote | null>(null);
   const [draft, setDraft] = useState("");
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -150,14 +153,21 @@ export default function RepositoriesSection() {
     setBusy(true);
     setError(null);
     setStatus(null);
+    setCliNote(null);
     try {
-      await call(client, "POST", "/auth/me/secrets", { key: provider.tokenKey, value });
+      // The core signs glab in for this instance; gh is always github.com, so it needs no URL.
+      const body = await call(client, "POST", "/auth/me/secrets", {
+        key: provider.tokenKey,
+        value,
+        ...(provider.id === "gitlab" ? { gitlabBaseUrl: normalizeBase(cfg.gitlabBaseUrl) } : {}),
+      });
       loadSecrets();
       edit((c) => ({ ...c, gitlabBaseUrl: normalizeBase(c.gitlabBaseUrl) }));
       setMemoryTokens((m) => ({ ...m, [provider.id]: value }));
       setFacts((f) => forgetFacts(f, provider.id));
       setDraft("");
       setVisible(false);
+      setCliNote(cliLoginNoteOf(body));
       setStatus(gitCredentialStatus(true, await storeGitCredential(value), provider.id, tokenHost));
     } catch (e) {
       setError(sourcesError(e));
@@ -194,12 +204,14 @@ export default function RepositoriesSection() {
     setBusy(true);
     setError(null);
     setStatus(null);
+    setCliNote(null);
     try {
-      await call(client, "POST", "/auth/me/secrets", { key: provider.tokenKey, value: null });
+      const body = await call(client, "POST", "/auth/me/secrets", { key: provider.tokenKey, value: null });
       loadSecrets();
       setMemoryTokens((m) => ({ ...m, [provider.id]: null }));
       setFacts((f) => forgetFacts(f, provider.id));
       setDraft("");
+      setCliNote(cliLoginNoteOf(body));
       setStatus(gitCredentialStatus("cleared", await eraseGitCredential(), provider.id, tokenHost));
     } catch (e) {
       setError(sourcesError(e));
@@ -332,7 +344,7 @@ export default function RepositoriesSection() {
             aria-selected={tab === p.id}
             aria-controls={`repos-pane-${p.id}`}
             className="st-tab"
-            onClick={() => { setTab(p.id); setStatus(null); setError(null); setDraft(""); setVisible(false); }}
+            onClick={() => { setTab(p.id); setStatus(null); setCliNote(null); setError(null); setDraft(""); setVisible(false); }}
           >
             {p.label}
           </button>
@@ -409,6 +421,7 @@ export default function RepositoriesSection() {
         {secretsError ? <p className="st-error" role="alert">{secretsError}</p> : null}
         {connected ? <p className="st-ok" role="status">Connected · {provider.id === "gitlab" ? hostOf(cfg.gitlabBaseUrl) || "custom instance" : "github.com"}</p> : null}
         {status ? <p className="st-ok" role="status">{status}</p> : null}
+        {cliNote ? <p className={cliNote.tone === "ok" ? "st-ok" : "st-hint"} role="status">{cliNote.text}</p> : null}
         {connected && facts[provider.id] ? <TokenCheckResult provider={provider.id} facts={facts[provider.id]!} /> : null}
         <TokenPermissionsBox provider={provider.id} />
         {cloneNotice ? <p className="st-ok" role="status">{cloneNotice} <Button onClick={() => shellBus.publish({ type: "goto-section", section: "library" })}>Open Library</Button></p> : null}

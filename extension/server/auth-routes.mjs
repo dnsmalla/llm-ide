@@ -33,6 +33,26 @@ import { assertDeletable, consumeInvite, getMember, peekInvite, permittedClasses
 import { persistTeamYaml } from '../kb/team-yaml.mjs';
 import { listProjectsForUser, repoRootRefusal } from '../kb/projects.mjs';
 import { enforceRouteAuthority } from './route-authority.mjs';
+import { signInCli, signOutCli } from './cli-login.mjs';
+
+// The forge tokens that also sign the matching command-line tool in (see server/cli-login.mjs).
+const CLI_PROVIDER_BY_KEY = Object.freeze({ 'gitlab.token': 'gitlab', 'github.token': 'github' });
+
+/**
+ * The CLI step after a token save (or clear). Its result is a note for the UI, never an error: this must not fail the save.
+ * @returns {Promise<object | null>} the non-secret note, or null when the key has no CLI counterpart.
+ */
+async function cliLoginForTokenSave(userId, body, value) {
+  const provider = CLI_PROVIDER_BY_KEY[body.key];
+  if (!provider) return null;
+  try {
+    return value
+      ? await signInCli({ userId, provider, token: value, gitlabBaseUrl: body.gitlabBaseUrl })
+      : await signOutCli({ userId, provider });
+  } catch {
+    return null;
+  }
+}
 
 // Errors surfaced by the MCP OAuth flow can carry the authorization server's
 // RAW response body verbatim (the SDK appends "Raw body: <body>" whenever the
@@ -802,7 +822,8 @@ export async function handleAuth(req, res, { db, logger, requestId }) {
         action: 'auth.secret_set', resource: body.key,
         outcome: 'success', detail: { deleted: !value },
       });
-      send(res, 200, { ok: true });
+      const cliLogin = await cliLoginForTokenSave(req.user.id, body, value);
+      send(res, 200, { ok: true, ...(cliLogin ? { cliLogin } : {}) });
     } catch (err) {
       // Log the operator-facing detail server-side, but only ship a
       // sanitised publicMessage for vault errors so internal cipher

@@ -35,11 +35,19 @@ export function sanitizedEnv(source = process.env) {
  * `onSpawn(pid)` lets a caller track the group (the runner kills it on quit); `onExit(pid)` tells it the leader is
  * gone so it stops tracking (a pid number can be reused by an unrelated process once the group is empty).
  * `env` is used as given; with none, a sanitized default (no inherited secrets).
+ * `input` (string) is written to the child's stdin and the pipe is closed right after; without it stdin is /dev/null.
+ * Use it for a secret that must not appear in argv or in the environment.
  */
-export function runGrouped(command, args = [], { cwd, env, signal, graceMs = 2000, onSpawn, onExit, maxOutput = 1_000_000 } = {}) {
+export function runGrouped(command, args = [], { cwd, env, signal, input, graceMs = 2000, onSpawn, onExit, maxOutput = 1_000_000 } = {}) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) { resolve({ code: null, signal: 'SIGTERM', stdout: '', stderr: '', aborted: true }); return; }
-    const child = spawn(command, args, { cwd, env: env && typeof env === 'object' ? env : sanitizedEnv(), detached: !IS_WIN, shell: false, stdio: ['ignore', 'pipe', 'pipe'] });
+    const hasInput = typeof input === 'string';
+    const child = spawn(command, args, { cwd, env: env && typeof env === 'object' ? env : sanitizedEnv(), detached: !IS_WIN, shell: false, stdio: [hasInput ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
+    if (hasInput) {
+      // A child that exits before reading its stdin raises EPIPE here; the exit code already tells the caller.
+      child.stdin.on('error', () => {});
+      child.stdin.end(input);
+    }
     let stdout = '';
     let stderr = '';
     let aborted = false;
