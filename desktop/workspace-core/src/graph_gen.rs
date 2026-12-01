@@ -103,37 +103,18 @@ pub fn valid_out(out: &str) -> bool {
 
 /// The repo the Graph screen picks by default: the only `code/<child>`, or None when there are zero or many.
 pub fn default_auto_target(root: &Path) -> Option<String> {
-    let mut dirs: Vec<String> = std::fs::read_dir(root.join("code"))
-        .ok()?
-        .flatten()
-        .filter(|e| is_real_dir(e))
-        .filter_map(|e| e.file_name().to_str().map(str::to_string))
-        .filter(|n| !n.starts_with('.'))
-        .collect();
-    dirs.sort();
+    let dirs = crate::git::code_children(root);
     (dirs.len() == 1).then(|| format!("code/{}", dirs[0]))
-}
-
-/// A `code/<child>` entry that is a folder itself. A symlink is not: `is_dir()` would follow it, and a link to
-/// another folder would scan (and be named as) something outside the project.
-fn is_real_dir(entry: &std::fs::DirEntry) -> bool {
-    entry.file_type().is_ok_and(|t| t.is_dir())
 }
 
 /// The folder a memory graph scans when no target is given: InfiniteBrain walks the first code repo for `.md`/`.txt`
 /// (the Mac's activeRepoRoot), so a repo's README and docs are its doc graph. Without a repo it is the library's llm-doc.
 fn default_doc_root(root: &Path) -> PathBuf {
-    let code = root.join("code");
-    let mut dirs: Vec<PathBuf> = std::fs::read_dir(&code)
-        .ok()
+    crate::git::code_children(root)
         .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|e| is_real_dir(e) && !e.file_name().to_str().is_some_and(|n| n.starts_with('.')))
-        .map(|e| e.path())
-        .collect();
-    dirs.sort();
-    dirs.into_iter().next().unwrap_or_else(|| root.join("llm-doc"))
+        .next()
+        .map(|name| root.join("code").join(name))
+        .unwrap_or_else(|| root.join("llm-doc"))
 }
 
 /// `dir` with symlinks resolved, or an error when it lands outside the project (a symlinked `system/loop-runs/<id>`).

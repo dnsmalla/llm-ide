@@ -872,7 +872,9 @@ fn read_graph_file_goes_to_graph_read_with_the_path() {
 fn project_create_then_opens() {
     let remote = Remote::new();
     let connector = project_setup_connector();
-    let info = remote.project_create(&*connector, "/srv/home", "new").expect("create");
+    let created = remote.project_create(&*connector, "/srv/home", "new").expect("create");
+    assert_eq!(created.warning, None, "no git warning when the helper sent none");
+    let info = created.project;
     assert_eq!(info, ProjectInfo { name: "new".into(), root: "/srv/home/new".into() });
     assert_eq!(sent(&connector), vec!["project_create".to_string(), "open".to_string()]);
     assert_eq!(remote.folder(), Some(info));

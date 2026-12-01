@@ -780,7 +780,7 @@ fn step_project_plain(_run: &mut Run) -> Result<Outcome, Failed> {
 /// Step 16: New project creates `llmide-live-<hex>/live-project` and opens it. The same name again is refused.
 fn step_project_create(run: &mut Run) -> Result<Outcome, Failed> {
     let outer = run.test_folder.clone().ok_or_else(|| failed("LIVE_ORDER", "the test folder name is missing"))?;
-    let created = block(remote_ssh_project_create(outer.clone(), LIVE_PROJECT.to_string()))?;
+    let created = block(remote_ssh_project_create(outer.clone(), LIVE_PROJECT.to_string()))?.project;
     expect(
         created.root.starts_with(&outer) && created.root.ends_with(LIVE_PROJECT),
         "PROJECT_ROOT",

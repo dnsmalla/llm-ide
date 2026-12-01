@@ -27,8 +27,13 @@ pub fn create(parent_raw: &str, name_raw: &str) -> R<Value> {
     let name = scaffold::validate_name(name_raw).map_err(|message| FsError { code: "invalid_name", message })?;
     let home = home_root()?;
     let parent = home_path(parent_raw)?;
-    let (root, project) = scaffold::create_project(&parent, &name, &home).map_err(scaffold_error)?;
-    to_value(&ProjectCreated { root: root.to_string_lossy().into_owned(), id: project.id, name: project.display_name })
+    let created = scaffold::create_project(&parent, &name, &home).map_err(scaffold_error)?;
+    to_value(&ProjectCreated {
+        root: created.root.to_string_lossy().into_owned(),
+        id: created.project.id,
+        name: created.project.display_name,
+        warning: created.warning,
+    })
 }
 
 /// The Paths card for the open folder. A folder without the project marker is still answered, with `isProject`

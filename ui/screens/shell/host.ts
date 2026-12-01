@@ -57,10 +57,12 @@ export interface ForeignCore {
   command: string | null;
 }
 
-/** Mirrors `ProjectInfo` in src-tauri/src/project.rs. */
+/** Mirrors `ProjectInfo` in src-tauri/src/project.rs. `warning` is set only on a new project (see `CreatedProjectInfo`). */
 export interface ProjectInfo {
   name: string;
   root: string;
+  /** A non-blocking note: the project was created but its git repository could not be made. */
+  warning?: string;
 }
 
 /** One recent project as the host lists it (`project_recent_all`): paths and reasons are untrusted text. */
