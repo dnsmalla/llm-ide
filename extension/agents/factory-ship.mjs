@@ -126,15 +126,19 @@ function pushAuthEnv(provider, token) {
 const PUSH_AUTH_RE = /could not read username|authentication failed|http basic: access denied|requested url returned error: 40[13]|terminal prompts disabled|invalid username or password|permission to .* denied|denied to /i;
 // Only git's, curl's and ssh's OWN error lines are read for an outage. The provider's words (`remote:` lines) and the
 // ref lines git prints for a refused branch (`! [rejected] <branch>`, ` * [new]`, `To <url>`) can quote any text, such as
-// a branch named after SSL or a hook message that says "timed out", so they are never matched.
-const TRANSPORT_ERROR_LINE_RE = /^(fatal|error):|^ssh:|unable to access|curl/i;
-const REMOTE_OR_REF_LINE_RE = /^remote:|^!\s*\[|^\*\s*\[|^to\s/i;
+// a branch named after SSL or a hook message that says "timed out", so they are never matched. `error: src refspec`
+// is a local mistake about a branch name, not a transport failure, so it is excluded the same way.
+// A word inside a single-quoted span is a repo URL or ref name (git quotes both), never the failure itself, so the
+// quoted spans are blanked before the transport patterns run: a repo named `certificate-manager` is not an outage.
+const TRANSPORT_ERROR_LINE_RE = /^(fatal|error):|^ssh:|unable to access|^curl\b/i;
+const REMOTE_OR_REF_LINE_RE = /^remote:|^!\s*\[|^\*\s*\[|^to\s|^error:\s*src refspec\b/i;
 // The provider or the path to it is down: DNS, connect, timeout, TLS, or a 5xx from the server.
 const UNREACHABLE_LINE_RE = /could not resolve (host|proxy)|name or service not known|temporary failure in name resolution|failed to connect|could not connect|timed out|network is unreachable|no route to host|ssl[ _](connect|read|error)|tls handshake|certificate|requested url returned error: 5\d\d/i;
 // A transport that dropped mid-request. It is an outage only when the server did not answer with an HTTP 4xx (for
 // example a 413 for a large push) and the remote said nothing.
 const DROPPED_TRANSPORT_LINE_RE = /rpc failed|the remote end hung up|early eof|unexpected disconnect/i;
 const HTTP_4XX_RE = /(http|returned error:?|status)\s*:?\s*4\d\d\b/i;
+const QUOTED_SPAN_RE = /'[^']*'/g;
 
 /**
  * The push failure kind named by git's stderr: `'auth'` (the token was not accepted), `'unreachable'` (the network or
@@ -148,7 +152,9 @@ export function pushFailureKind(stderr) {
   const text = String(stderr ?? '');
   if (PUSH_AUTH_RE.test(text)) return 'auth';
   const lines = text.split('\n').map((line) => line.trim()).filter(Boolean);
-  const transport = lines.filter((line) => !REMOTE_OR_REF_LINE_RE.test(line) && TRANSPORT_ERROR_LINE_RE.test(line));
+  const transport = lines
+    .filter((line) => !REMOTE_OR_REF_LINE_RE.test(line) && TRANSPORT_ERROR_LINE_RE.test(line))
+    .map((line) => line.replace(QUOTED_SPAN_RE, "''"));
   if (transport.some((line) => UNREACHABLE_LINE_RE.test(line))) return 'unreachable';
   const remoteSpoke = lines.some((line) => /^remote:/i.test(line));
   const answeredHttp = transport.some((line) => HTTP_4XX_RE.test(line));

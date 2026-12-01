@@ -311,3 +311,12 @@ test('originMatchesRepo reads the pinned origin, so a global rewrite to another 
   assert.equal(await originMatchesRepo(wt, 'github', 'o/app'), true);
   assert.equal(await originMatchesRepo(wt, 'github', 'o/other'), false, 'a different repository is still refused');
 });
+
+// A quoted repo URL or ref name can contain a network word (a repo called certificate-manager, a host named ssl_error).
+// git's own rejection lines must still classify as a refusal (null), not as an outage.
+test('pushFailureKind does not read a network word in a quoted URL or ref name as an outage', async () => {
+  const { pushFailureKind } = await import('../agents/factory-ship.mjs');
+  assert.equal(pushFailureKind('To https://github.com/org/certificate-manager.git\n ! [rejected]        main -> main (non-fast-forward)\nerror: failed to push some refs to \'https://github.com/org/certificate-manager.git\''), null);
+  assert.equal(pushFailureKind('error: failed to push some refs to \'https://gitlab.com/o/ssl_error.git\''), null);
+  assert.equal(pushFailureKind('error: src refspec certificate-fix does not match any\nerror: failed to push some refs to \'https://github.com/o/r.git\''), null);
+});
