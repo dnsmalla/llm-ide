@@ -66,7 +66,7 @@ test("the result line names each feature with ✓ or ✗ and the missing permiss
     provider: "gitlab",
     facts: { scopes: ["read_repository"], expiresAt: "2026-06-30T00:00:00.000Z" },
   }));
-  assert.ok(out.includes("Clone ✓ · Ship and review ✗ (needs write_repository) · Issues ✗ (needs api) · Expires on 2026-06-30."), out);
+  assert.ok(out.includes("Clone ✓ · Ship and review ✗ (needs api) · Issues ✗ (needs api) · Expires on 2026-06-30."), out);
 });
 
 test("a fine-grained GitHub token gets the provider-check note instead of ✓ / ✗", () => {
@@ -78,7 +78,8 @@ test("a fine-grained GitHub token gets the provider-check note instead of ✓ / 
 
 test("the permission table names the GitLab scopes and the GitHub classic repo scope", () => {
   const gitlab = renderToStaticMarkup(h(m.tokenHelp.TokenPermissionsBox, { provider: "gitlab" }));
-  for (const word of ["read_repository", "write_repository", "api", "Copy the token right after you create it"]) assert.ok(gitlab.includes(word), word);
+  for (const word of ["read_repository", "Ship and review: api", "Copy the token right after you create it"]) assert.ok(gitlab.includes(word), word);
+  assert.ok(!gitlab.includes("write_repository"), "Ship needs api; write_repository is not listed as a Ship scope");
   const github = renderToStaticMarkup(h(m.tokenHelp.TokenPermissionsBox, { provider: "github" }));
   assert.ok(github.includes("repo scope"), github);
 });

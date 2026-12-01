@@ -13,7 +13,7 @@ export function TokenPermissionsBox({ provider }: { provider: RepoProvider }) {
     ]
     : [
       "Clone: read_repository (api also works).",
-      "Ship and review: write_repository (api also works).",
+      "Ship and review: api (it pushes over git and opens merge requests through the GitLab API).",
       "Issues: api.",
     ];
   return (

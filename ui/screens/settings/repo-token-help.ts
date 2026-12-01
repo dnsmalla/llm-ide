@@ -55,8 +55,8 @@ export function tokenPageUrl(provider: RepoProvider, gitlabBase: string): string
 
 /**
  * Which of the three features the token can do, from the check answer. GitHub classic: `repo` covers all three.
- * GitLab: clone needs read_repository (or api), ship needs write_repository (or api), issues need api. api also
- * covers git over HTTPS, so it is counted for clone and ship too.
+ * GitLab: clone needs read_repository (or api). Ship and issues need api: Ship opens and polls merge requests through
+ * the REST API, which write_repository does not allow, and the push itself is covered by api too.
  *
  * @param provider The provider the token belongs to.
  * @param facts What the check answered; an empty object means nothing was stated.
@@ -79,7 +79,7 @@ export function featureAccess(provider: RepoProvider, facts: TokenFacts): Featur
   const scopes = new Set(facts.scopes);
   const rule: Record<Feature, { any: string[]; needs: string }> = {
     clone: { any: ["read_repository", "api"], needs: "read_repository" },
-    ship: { any: ["write_repository", "api"], needs: "write_repository" },
+    ship: { any: ["api"], needs: "api" },
     issues: { any: ["api"], needs: "api" },
   };
   return features.map((feature) => (rule[feature].any.some((s) => scopes.has(s))
