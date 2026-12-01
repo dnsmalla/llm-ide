@@ -127,7 +127,7 @@ export function WelcomeScreen({ project, recent, error, actions, focusNew = 0, g
 
   const onCreateFromRepo = (e: FormEvent) => {
     e.preventDefault();
-    const check = repoProjectName(repoUrl);
+    const check = repoProjectName(repoUrl, provider);
     if (!check.ok) { setRepoError(check.error); return; }
     setRepoError(null);
     const from = actions.createFromRepo;

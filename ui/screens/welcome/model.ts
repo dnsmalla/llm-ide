@@ -26,9 +26,12 @@ export function validateProjectName(raw: string): NameCheck {
   return { ok: true, name };
 }
 
-/** The project a repository starts: named after its last path segment (`owner/repo` → `repo`), checked like a typed name. */
-export function repoProjectName(url: string): NameCheck {
-  const bad = validateRepoUrl(url);
+/**
+ * The project a repository starts: named after its last path segment (`owner/repo` → `repo`), checked like a typed name.
+ * The provider is required so a GitLab URL picked as GitHub (or the reverse) is refused here, before the folder dialog.
+ */
+export function repoProjectName(url: string, provider: RepoProvider): NameCheck {
+  const bad = validateRepoUrl(url, provider);
   if (bad) return { ok: false, error: bad };
   const folder = cloneFolderName({ url, displayName: "" });
   return folder ? validateProjectName(folder.replace(/\.git$/i, "")) : { ok: false, error: "Use https://host/owner/repo or owner/repo." };
