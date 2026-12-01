@@ -580,28 +580,78 @@ export async function lintStyleNote(worktree, branch) {
 /** The only subject a lint-fix commit may carry (the baseline writes `style: auto-fix lint (<tool>)`). */
 export const LINT_COMMIT_SUBJECT_RE = /^style: auto-fix lint \([A-Za-z0-9 _./+-]{1,40}\)$/;
 
-/** The checked lint-commit body, or `{ error }`. Pure: the route can make only that one kind of commit. */
+/**
+ * The protected-path globs the lint fix may never commit: the same set the page reverts (DEFAULT_PROTECTED_GLOBS and
+ * CI_HOOK_PROTECTED_GLOBS in ui/screens/loop/native/protected.ts). Pinned against that file by
+ * tests/factory-lint-commit.test.mjs, so the two lists cannot drift apart. `.factory/` is the run's own reports.
+ */
+export const LINT_PROTECTED_GLOBS = Object.freeze([
+  '**/Tests/**', '**/tests/**', '**/test/**', '**/__tests__/**',
+  '**/*Tests.swift', '**/*Test.swift', '**/*.test.mjs', '**/*.test.ts', '**/*.test.js', '**/*.test.tsx',
+  '**/*_test.go', '**/test_*.py', '**/*_test.py', '**/*.spec.ts', '**/*.spec.js',
+  'Makefile', '**/Makefile', '**/Package.swift', '**/package.json', 'pytest.ini', '**/pytest.ini',
+  '**/pyproject.toml', '**/setup.cfg', '.githooks/**', '**/.githooks/**', '**/jest.config.js', '**/vitest.config.ts',
+  '.github/workflows/**', '**/.github/workflows/**', '.gitlab-ci.yml', '**/.gitlab-ci.yml',
+  '.husky/**', '**/.husky/**', '.circleci/**', '**/.circleci/**', 'lefthook.yml', '**/lefthook.yml',
+  '.pre-commit-config.yaml', '**/.pre-commit-config.yaml',
+  '**/system/faults.csv', '**/system/faults/**', '**/system/loop-runs/**', '**/system/loop/**', '**/system/loop.json',
+  '**/system/self-improvement/**',
+  '**/.factory/**',
+]);
+
+/** A glob as a regular expression, with the same `*`, `**` and `?` meaning as protected.ts (`globRe`). */
+function lintGlobRe(glob) {
+  let out = '';
+  for (let i = 0; i < glob.length; i++) {
+    const c = glob[i];
+    if (c === '*') {
+      if (glob[i + 1] === '*') { i++; if (glob[i + 1] === '/') { out += '(?:.*/)?'; i++; } else out += '.*'; }
+      else out += '[^/]*';
+    } else if (c === '?') out += '[^/]';
+    else out += c.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+  }
+  return new RegExp(`^${out}$`);
+}
+
+/** True when a repository path is protected for a lint fix (case-insensitive, like the page's guard). */
+export function isLintProtectedPath(path) {
+  return LINT_PROTECTED_GLOBS.some((glob) => lintGlobRe(glob).test(path) || lintGlobRe(glob.toLowerCase()).test(path.toLowerCase()));
+}
+
+/** A repository-relative path the lint fix may name: no absolute path, no `..`, no NUL, a sane length. */
+function safeRelPath(path) {
+  return typeof path === 'string' && path.length > 0 && path.length <= 1024 && !path.includes('\0') && !path.startsWith('/')
+    && !path.split('/').includes('..');
+}
+
+/** The checked lint-commit body, or `{ error }`. Pure: the route can make only that one kind of commit, of named files. */
 export function parseLintCommitBody(raw) {
   const b = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
   if (typeof b.worktree !== 'string' || !b.worktree) return { error: 'worktree is required' };
   if (typeof b.message !== 'string' || !LINT_COMMIT_SUBJECT_RE.test(b.message)) return { error: 'message must be a "style: auto-fix lint (<tool>)" subject' };
-  return { worktree: b.worktree, message: b.message };
+  if (!Array.isArray(b.paths) || b.paths.length > 500 || !b.paths.every(safeRelPath)) return { error: 'paths must be the repository-relative files the fix changed' };
+  if (b.paths.some(isLintProtectedPath)) return { error: 'a protected path cannot be part of a lint fix' };
+  return { worktree: b.worktree, message: b.message, paths: [...new Set(b.paths)] };
 }
 
 /**
- * Commits what the Factory's lint auto-fix changed, as its own commit in the run's branch. It stages like Ship (the same
- * excludes, so `.factory/` and the Loop's records never enter the commit) and commits only the staged paths. Nothing
- * staged means no commit. It never pushes: Ship pushes the branch later as usual.
+ * Commits the lint fix as its own commit in the run's branch, containing ONLY the named paths (the files the fixer
+ * changed; a file that was already dirty before the fixer is never named). A protected path is refused here too,
+ * whatever the caller says. Nothing is pushed: Ship pushes the branch later as usual.
  */
-export async function commitLintFix(worktree, subject) {
-  const staged = await stageWorktree(worktree);
-  if (staged.code !== 0) { await runGit(worktree, ['reset', '-q']); throw shipError('commit_failed', 'The lint fix could not be staged.'); }
-  const listed = await runGit(worktree, ['diff', '--cached', '--name-only']);
-  const paths = listed.stdout.split('\n').filter((p) => p !== '');
-  if (listed.code !== 0 || paths.length === 0) { await runGit(worktree, ['reset', '-q']); return { committed: false, files: 0 }; }
+export async function commitLintFix(worktree, subject, paths) {
+  const names = [...new Set(paths)];
+  if (names.some((p) => !safeRelPath(p) || isLintProtectedPath(p))) throw shipError('protected_path', 'A protected path cannot be part of a lint fix.');
+  if (names.length === 0) return { committed: false, files: 0 };
+  const added = await runGit(worktree, ['--literal-pathspecs', 'add', '-A', '--', ...names], { config: PATCH_SAFE_GIT_CONFIG });
+  if (added.code !== 0) { await runGit(worktree, ['reset', '-q', '--', ...names]); throw shipError('commit_failed', 'The lint fix could not be staged.'); }
+  // -z: a name with a newline or quote comes back verbatim, never quoted by git.
+  const listed = await runGit(worktree, ['diff', '--cached', '--name-only', '-z']);
+  const staged = listed.stdout.split('\0').filter((p) => p !== '');
+  if (listed.code !== 0 || staged.length === 0) { await runGit(worktree, ['reset', '-q', '--', ...names]); return { committed: false, files: 0 }; }
   const signing = await runGit(worktree, ['config', '--bool', '--get', 'commit.gpgsign']);
   const signArgs = signing.stdout.trim() === 'true' ? [] : ['-c', 'commit.gpgsign=false'];
-  const commit = await runGit(worktree, [...signArgs, '--literal-pathspecs', 'commit', '-q', '--no-verify', '-m', subject, '--', ...paths]);
-  if (commit.code !== 0) { await runGit(worktree, ['reset', '-q']); throw shipError('commit_failed', 'git commit failed.'); }
-  return { committed: true, files: paths.length };
+  const commit = await runGit(worktree, [...signArgs, '--literal-pathspecs', 'commit', '-q', '--no-verify', '-m', subject, '--', ...staged]);
+  if (commit.code !== 0) { await runGit(worktree, ['reset', '-q', '--', ...staged]); throw shipError('commit_failed', 'git commit failed.'); }
+  return { committed: true, files: staged.length };
 }

@@ -196,6 +196,8 @@ pub(crate) fn run_stage_gated_at(root: &Path, run: Option<(&Path, &str)>, stage_
         "regressionSweep" => run_regression(root).map_err(|e| e.message),
         "shellCommand" => {
             if spec.command.is_empty() { return Err("this stage has no command".into()); }
+            // A lint fix edits files: it runs only in a Factory run's own worktree, never in the main work root.
+            if fix && run.is_none() { return Err("a lint auto-fix runs only in a Factory run's worktree".into()); }
             let (project, work) = canonical_roots(root)?;
             let token = token.ok_or_else(|| "this shell stage needs a native host approval before it can run".to_string())?;
             store.authorize_stage_at(token, &project, &work, &spec.loop_id, &spec.stage_id, &spec.command, None, crate::confirm::now_ms())?;
@@ -859,6 +861,16 @@ mod tests {
         assert!(check_expected_root(None, Path::new("/projects/b"), None).is_ok());
         // A worktree run is pinned by its id, whatever project is active.
         assert!(check_expected_root(Some("run-1"), Path::new("/projects/b"), Some("/projects/a")).is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_lint_fix_is_refused_in_the_main_work_root_before_any_approval() {
+        let root = git_project("fix-no-run", "ruff check .");
+        let store = ApprovalStore::new();
+        // No token and no run: the refusal comes first, so nothing is approved, authorised or run in the main folder.
+        let err = run_stage_gated_at(&root, None, "s1", Some("l1"), Some(10), &store, None, true).unwrap_err();
+        assert!(err.contains("runs only in a Factory run's worktree"), "{err}");
     }
 
     #[cfg(unix)]

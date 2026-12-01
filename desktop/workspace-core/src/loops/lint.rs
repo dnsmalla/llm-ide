@@ -13,7 +13,7 @@ static TABLE_JSON: LazyLock<serde_json::Value> = LazyLock::new(|| serde_json::fr
 
 /// The shell syntax that makes a command more than one invocation. Such a command is never a linter (matches lint.ts).
 fn is_compound(command: &str) -> bool {
-    command.contains("&&") || command.contains("||") || command.contains("$(") || command.chars().any(|c| matches!(c, ';' | '|' | '<' | '>' | '`' | '\n' | '\r'))
+    command.contains("$(") || command.chars().any(|c| matches!(c, '&' | ';' | '|' | '<' | '>' | '`' | '\n' | '\r'))
 }
 
 /// The table entry a command matches, with the index of its first token after the wrapper prefix (`uv run`, `npx`).
@@ -48,6 +48,18 @@ pub fn lint_tool(command: &str) -> Option<(&'static str, bool)> {
     let tokens: Vec<&str> = command.split_whitespace().collect();
     let (spec, _) = matching(&tokens)?;
     Some((spec["tool"].as_str()?, !spec["fix"].is_null()))
+}
+
+/// The exit codes that mean the linter ran and found problems, or `None` when the command is not a known linter. Any
+/// other failing exit (timeout, 126/127, a signal, a crash) is not lint red: the run stops as a plain failure.
+pub fn findings_exit(command: &str) -> Option<Vec<i32>> {
+    let command = command.trim();
+    if command.is_empty() || is_compound(command) {
+        return None;
+    }
+    let tokens: Vec<&str> = command.split_whitespace().collect();
+    let (spec, _) = matching(&tokens)?;
+    spec["findingsExit"].as_array().map(|codes| codes.iter().filter_map(|c| c.as_i64().map(|c| c as i32)).collect())
 }
 
 /// The auto-fix command for a known linter, or `None` when the command is not a linter or has no fixer. The tokens keep
@@ -103,10 +115,40 @@ mod tests {
         assert_eq!(lint_tool("ruff format --check ."), Some(("ruff format", true)));
         assert_eq!(lint_tool("ruff format ."), None, "a formatter that writes is not a lint check");
         assert_eq!(lint_tool("flake8 ."), Some(("flake8", false)), "lint with no auto-fixer");
-        assert_eq!(lint_tool("cargo clippy -- -D warnings"), Some(("cargo clippy", true)));
+        assert_eq!(lint_tool("cargo clippy -- -D warnings"), None, "clippy exit 101 is also a compile error: never lint");
         assert_eq!(lint_tool("ruff check . && pytest"), None, "a compound command is not a single linter");
         assert_eq!(lint_tool("pytest -q"), None);
         assert_eq!(lint_tool(""), None);
+    }
+
+    #[test]
+    fn a_background_ampersand_is_never_a_linter() {
+        assert_eq!(lint_tool("ruff check . & pytest"), None);
+        assert_eq!(fix_command("ruff check . & pytest"), None);
+        assert_eq!(findings_exit("ruff check . & pytest"), None);
+    }
+
+    #[test]
+    fn findings_exit_codes_come_from_the_shared_table() {
+        assert_eq!(findings_exit("ruff check ."), Some(vec![1]));
+        assert_eq!(findings_exit("cargo clippy"), None, "clippy is an ordinary check");
+        assert_eq!(findings_exit("cargo fmt --check"), Some(vec![1]));
+        assert_eq!(findings_exit("pytest -q"), None);
+    }
+
+    /// The JS classifier (lint.ts) reads the same cases from lint-parity-cases.json: both suites must agree.
+    #[test]
+    fn parity_with_the_shared_case_list() {
+        let cases: serde_json::Value = serde_json::from_str(include_str!("../../../../ui/screens/loop/native/lint-parity-cases.json")).unwrap();
+        for case in cases["cases"].as_array().unwrap() {
+            let command = case["command"].as_str().unwrap();
+            let got = lint_tool(command);
+            match case["tool"].as_str() {
+                Some(tool) => assert_eq!(got.map(|(t, f)| (t, f)), Some((tool, case["fixable"].as_bool().unwrap())), "{command}"),
+                None => assert_eq!(got, None, "{command}"),
+            }
+            assert_eq!(fix_command(command), case["fix"].as_str().map(str::to_string), "fix for {command}");
+        }
     }
 
     #[test]

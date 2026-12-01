@@ -11,7 +11,7 @@ import { plural } from "../../../kit/src/format.ts";
  * `undoneWrites` is set only on a repair whose edit to protected file(s) was reverted: the attempt counts as failed and
  * the run goes on, so the next attempt is told what was undone. Any other failed result ends or retries as before.
  */
-export interface StageRunResult { ok: boolean; output: string; durationMs?: number; usage?: { costUsd?: number }; undoneWrites?: string[] }
+export interface StageRunResult { ok: boolean; output: string; durationMs?: number; usage?: { costUsd?: number }; undoneWrites?: string[]; /** Shell stages: the process exit code, and whether it timed out or was cancelled (the lint-red test reads them). */ exitCode?: number | null; timedOut?: boolean; cancelled?: boolean }
 
 /** What the working tree looked like before a reviewed step ran; the review diffs against it. */
 export interface StepSnapshot { tree: string }
@@ -78,7 +78,7 @@ export interface RunnerDeps {
    * Runs a code group's Verify stages on the untouched tree, once per run, before the group's first code stage. Returns the
    * first failure (the run then stops: the tests were red before any change), or null when they pass or cannot be run.
    */
-  baselineCheck?(verifyStages: LoopStage[]): Promise<{ ok: boolean; stage: LoopStage; output: string; costUsd?: number } | null>;
+  baselineCheck?(verifyStages: LoopStage[]): Promise<{ ok: boolean; stage: LoopStage; output: string; costUsd?: number; summary?: string; reason?: "protected" } | null>;
   /**
    * For a blocking gate that reads a review's verdict (Factory Review gate): the review's findings and the code stage to
    * send them to, when the failure is the review asking for changes. A repair agent cannot make such a gate pass.
@@ -428,9 +428,9 @@ async function runLoopInner(config: LoopEngineConfig, deps: RunnerDeps, reviews:
         if (deps.isCancelled?.()) return cancelledOutcome();
         if (expired()) return { passed: false, costUsd: spentUsd, iterationsUsed, stages: outcomes, iterations, failedStage: null, statusSummary: "wall-clock budget reached" };
         if (base && !base.ok) {
-          const summary = baselineSummary();
+          const summary = base.summary ?? baselineSummary();
           deps.log(summary);
-          return { passed: false, costUsd: spentUsd, iterationsUsed, stages: outcomes, iterations, failedStage: base.stage, statusSummary: summary, stoppedAtLimit: true, loopback: { rounds: iteration, maxRounds, reason: "baseline", findings: findingsText([{ round: iteration, source: "tests", text: headAndTail(base.output, 12_000) }]), stopped: true } };
+          return { passed: false, costUsd: spentUsd, iterationsUsed, stages: outcomes, iterations, failedStage: base.stage, statusSummary: summary, stoppedAtLimit: true, loopback: { rounds: iteration, maxRounds, reason: base.reason ?? "baseline", findings: findingsText([{ round: iteration, source: "tests", text: headAndTail(base.output, 12_000) }]), stopped: true } };
         }
         if (config.maxCostUsd !== null && spentUsd >= config.maxCostUsd) {
           return { passed: false, iterationsUsed, stages: outcomes, iterations, failedStage: stage, statusSummary: `cost ceiling reached ($${spentUsd.toFixed(2)} of $${config.maxCostUsd})`, costUsd: spentUsd };

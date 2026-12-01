@@ -3,17 +3,20 @@
 import table from "./lint-tools.json" with { type: "json" };
 
 interface FixSpec { insert?: string[]; drop?: string[]; replace?: Record<string, string> }
-interface LintToolSpec { tool: string; match: string[]; requires?: string[]; fix: FixSpec | null }
+interface LintToolSpec { tool: string; match: string[]; requires?: string[]; fix: FixSpec | null; findingsExit: number[] }
 interface LintTable { wrappers: string[][]; tools: LintToolSpec[] }
 
 const LINT_TABLE = table as LintTable;
-/** Shell syntax that makes a command more than one invocation: such a command is never classified as a linter. */
-const COMPOUND_RE = /&&|\|\||[;|<>`\n\r]|\$\(/;
+/** Shell syntax that makes a command more than one invocation (a background `&` included): never a linter. */
+const COMPOUND_RE = /[&;|<>`\n\r]|\$\(/;
 
-/** The lint tool a stage command runs, and whether the host can auto-fix it; null when the command is not a known linter. */
-export function lintOf(command: string | null | undefined): { tool: string; fixable: boolean } | null {
+/**
+ * The lint tool a stage command runs, whether the host can auto-fix it, and the exit codes that mean "ran and found
+ * problems" (`findingsExit`). Null when the command is not a known linter.
+ */
+export function lintOf(command: string | null | undefined): { tool: string; fixable: boolean; findingsExit: number[] } | null {
   const spec = lintSpecOf(command);
-  return spec === null ? null : { tool: spec.tool, fixable: spec.fix !== null };
+  return spec === null ? null : { tool: spec.tool, fixable: spec.fix !== null, findingsExit: spec.findingsExit };
 }
 
 /** The table entry a command matches, or null. Exported for the tests and for the Rust mirror's parity check. */

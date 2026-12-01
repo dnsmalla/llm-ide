@@ -449,7 +449,7 @@ async function handleSyncBase(req, res, { userId } = {}, deps = {}) {
   return true;
 }
 
-// POST /kb/loop/lint-commit { worktree, message } → { committed, files }.
+// POST /kb/loop/lint-commit { worktree, message, paths } → { committed, files }.
 // Commits the Factory baseline's lint auto-fix as its own `style:` commit in the run's branch. Same host proof and
 // worktree proof as the ship route; the message must be a lint-fix subject, so this route cannot make another commit.
 // Nothing is pushed: Ship pushes the branch later.
@@ -473,7 +473,7 @@ async function handleLintCommit(req, res, { userId } = {}, deps = {}) {
     return shipFail(res, 400, 'invalid_worktree', 'This is not a Loop worktree of a repository on your allow-list.');
   }
   try {
-    sendJSON(res, 200, await commitLintFix(rootCheck.root, v.message));
+    sendJSON(res, 200, await commitLintFix(rootCheck.root, v.message, v.paths));
   } catch {
     return shipFail(res, 502, 'commit_failed', 'The lint fix could not be committed.');
   }

@@ -192,6 +192,10 @@ fn run_stage_job(root: &Path, req: &JobReq, env: &ShellEnv, sink: Option<OutputS
     if spec.command.is_empty() {
         return fail("this stage has no command");
     }
+    // A lint fix edits files: it runs only in a Factory run's own worktree, never in the main work root.
+    if req.fix && req.run_id.is_none() {
+        return fail("a lint auto-fix runs only in a Factory run's worktree");
+    }
     check_hash(&spec.command, req.expected_hash.as_deref())?;
     let Some(command) = (if req.fix { lint::fix_command(&spec.command) } else { Some(spec.command.clone()) }) else {
         return fail("this stage has no auto-fixer");

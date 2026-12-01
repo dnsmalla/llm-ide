@@ -111,7 +111,7 @@ test("createStageDeps runs a shellCommand stage through loop_run_stage with runI
   const { ctx, log } = ctxOf({ host });
   const s = stage({ timeoutSeconds: 60 });
   const deps = createStageDeps(ctx, loopOf([s]));
-  assert.deepEqual(await deps.runStage(s, []), { ok: true, output: "ok" });
+  assert.deepEqual(await deps.runStage(s, []), { ok: true, output: "ok", exitCode: 0, timedOut: false, cancelled: undefined });
   assert.deepEqual(calls, [["loop_run_stage", { stageId: "s1", loopId: "L1", approvalToken: "tok", timeoutSecs: 60, runId: "r1" }]]);
   assert.deepEqual(log, ["$ Stage", "ok", ""]);
   assert.equal(deps.halt(), null);
@@ -146,7 +146,7 @@ test("a run without a run id sends no runId and a cancelled shell stage marks th
   const { host, calls } = fakeHost({ loop_run_stage: { exitCode: null, stdout: "", stderr: "", timedOut: false, cancelled: true } });
   const { ctx } = ctxOf({ host, runId: null, runRoot: "/p" });
   const s = stage();
-  assert.deepEqual(await createStageDeps(ctx, loopOf([s])).runStage(s, []), { ok: false, output: "Stage cancelled." });
+  assert.deepEqual(await createStageDeps(ctx, loopOf([s])).runStage(s, []), { ok: false, output: "Stage cancelled.", exitCode: null, timedOut: false, cancelled: true });
   assert.deepEqual(calls[0], ["loop_run_stage", { stageId: "s1", loopId: "L1", approvalToken: "tok", timeoutSecs: null }]);
   assert.equal(ctx.isCancelled(), true);
 });
@@ -1457,7 +1457,7 @@ test("a shellCommand stage ignores the loopback context", async () => {
   const { host, calls } = fakeHost({ loop_run_stage: { exitCode: 0, stdout: "ok", stderr: "", timedOut: false } });
   const { ctx } = ctxOf({ host });
   const s = stage();
-  assert.deepEqual(await createStageDeps(ctx, loopOf([s])).runStage(s, [], LOOPBACK), { ok: true, output: "ok" });
+  assert.deepEqual(await createStageDeps(ctx, loopOf([s])).runStage(s, [], LOOPBACK), { ok: true, output: "ok", exitCode: 0, timedOut: false, cancelled: undefined });
   assert.equal(calls.length, 1);
 });
 

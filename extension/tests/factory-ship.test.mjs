@@ -851,7 +851,7 @@ test('secret file names: real env files and keys are caught, committed env templ
   for (const n of ['.env.example', '.env.sample', '.env.template', '.env.dist', 'README.md']) assert.equal(isSecretFileName(n), false, n);
 });
 
-test('lint-commit commits the baseline lint fix in a Loop worktree only, and refuses any other message', async () => {
+test('lint-commit commits the named lint-fix files in a Loop worktree only, and refuses other messages, paths and proof', async () => {
   const w = leaseWorld('lint-1');
   fs.writeFileSync(path.join(w.dir, 'upstream.txt'), 'x  \n');
   const call = async (body, opts) => {
@@ -860,17 +860,42 @@ test('lint-commit commits the baseline lint fix in a Loop worktree only, and ref
     return { status: res.statusCode, body: JSON.parse(res._body) };
   };
   const subject = 'style: auto-fix lint (ruff check)';
-  const ok = await call({ worktree: w.dir, message: subject });
+  const ok = await call({ worktree: w.dir, message: subject, paths: ['upstream.txt'] });
   assert.equal(ok.status, 200, JSON.stringify(ok.body));
   assert.deepEqual(ok.body, { committed: true, files: 1 });
   assert.equal(git(['log', '-1', '--format=%s'], w.dir), subject);
   assert.equal(git(['status', '--porcelain'], w.dir), '', 'the fix is committed, nothing left dirty');
-  const refused = await call({ worktree: w.dir, message: 'feat: anything else' });
+  const refused = await call({ worktree: w.dir, message: 'feat: anything else', paths: ['upstream.txt'] });
   assert.equal(refused.status, 400);
   assert.equal(refused.body.error.code, 'VALIDATION_FAILED');
-  const notLoop = await call({ worktree: REPO, message: subject });
+  const protectedPath = await call({ worktree: w.dir, message: subject, paths: ['tests/test_app.py'] });
+  assert.equal(protectedPath.status, 400, 'a protected path is refused');
+  const notLoop = await call({ worktree: REPO, message: subject, paths: ['a.txt'] });
   assert.equal(notLoop.status, 400, 'not a loop worktree');
-  const noProof = await call({ worktree: w.dir, message: subject }, { proof: null });
+  const noProof = await call({ worktree: w.dir, message: subject, paths: ['upstream.txt'] }, { proof: null });
   assert.equal(noProof.status, 403);
   assert.equal(noProof.body.error.code, 'HOST_PROOF_REQUIRED');
+});
+
+test('lint-commit refuses a worktree path outside the allow-list, and a symlink that escapes into one', async () => {
+  const outside = path.join(SANDBOX, 'elsewhere', 'system', 'loop-worktrees', 'out-1');
+  fs.mkdirSync(outside, { recursive: true });
+  fs.writeFileSync(path.join(outside, '.git'), 'gitdir: /nowhere\n');
+  const call = async (worktree) => {
+    const res = makeRes();
+    await handleLoopAgentRoutes(makeReq({ worktree, message: 'style: auto-fix lint (ruff check)', paths: ['a.py'] }, { url: '/kb/loop/lint-commit' }), res, { userId: user.id }, STUB_ORIGIN);
+    return { status: res.statusCode, body: JSON.parse(res._body) };
+  };
+  const outsideRefused = await call(outside);
+  assert.equal(outsideRefused.status, 400, 'a folder outside the allow-list is refused');
+  assert.equal(outsideRefused.body.error.code, 'invalid_worktree');
+  // A symlink inside the allowed project that points OUT of it must not be taken as a Loop worktree.
+  const linkDir = path.join(PROJECT, 'system', 'loop-worktrees');
+  fs.mkdirSync(linkDir, { recursive: true });
+  const link = path.join(linkDir, 'escape-1');
+  fs.symlinkSync(outside, link);
+  const escaped = await call(link);
+  assert.equal(escaped.status, 400, 'a symlink escaping the allow-list is refused');
+  assert.equal(escaped.body.error.code, 'invalid_worktree');
+  assert.equal(git(['status', '--porcelain'], REPO), '', 'nothing committed in the repo');
 });

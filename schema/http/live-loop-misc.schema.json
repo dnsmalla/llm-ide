@@ -1242,7 +1242,8 @@
           "type": "object",
           "required": [
             "worktree",
-            "message"
+            "message",
+            "paths"
           ],
           "properties": {
             "worktree": {
@@ -1252,6 +1253,13 @@
             "message": {
               "type": "string",
               "description": "Must be the lint-fix subject `style: auto-fix lint (<tool>)`; any other message is refused, so the route can make only that commit"
+            },
+            "paths": {
+              "type": "array",
+              "description": "Repository-relative files the fixer changed (never a file that was dirty before it, never a protected path). Each is staged and committed; nothing else is.",
+              "items": {
+                "type": "string"
+              }
             }
           }
         }

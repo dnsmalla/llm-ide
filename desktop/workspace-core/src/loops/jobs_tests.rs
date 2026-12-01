@@ -280,12 +280,16 @@ fn fake_ruff(name: &str) -> (std::path::PathBuf, ShellEnv) {
 
 #[test]
 fn stage_job_with_fix_runs_the_derived_fixer_under_the_original_approval() {
+    use crate::loops::worktree::prepare_in;
+    use crate::loops::worktree_test_support::no_forget;
     let root = project_with_stage("jobs-fix", "ruff check .");
+    prepare_in(&root, &root, "jf1", None, "task", &no_forget).unwrap();
     let (bin, env) = fake_ruff("fix");
     let approved = command_hash("ruff check .");
     let cancel = AtomicBool::new(false);
     let mut req = stage_req(&approved);
     req.fix = true;
+    req.run_id = Some("jf1".into());
     run_job(&root, &req, &env, None, &cancel).expect("the fix runs under the approval of the lint command");
     assert_eq!(std::fs::read_to_string(bin.join("args.txt")).unwrap().trim(), "check --fix .", "the fixer runs, not the lint");
     let _ = std::fs::remove_dir_all(&bin);
@@ -294,15 +298,36 @@ fn stage_job_with_fix_runs_the_derived_fixer_under_the_original_approval() {
 
 #[test]
 fn stage_job_without_fix_runs_the_approved_lint_unchanged_and_a_stale_hash_still_refuses_a_fix() {
+    use crate::loops::worktree::prepare_in;
+    use crate::loops::worktree_test_support::no_forget;
     let root = project_with_stage("jobs-plain", "ruff check .");
+    prepare_in(&root, &root, "jp1", None, "task", &no_forget).unwrap();
     let (bin, env) = fake_ruff("plain");
     let cancel = AtomicBool::new(false);
-    run_job(&root, &stage_req(&command_hash("ruff check .")), &env, None, &cancel).unwrap();
+    let mut plain = stage_req(&command_hash("ruff check ."));
+    plain.run_id = Some("jp1".into());
+    run_job(&root, &plain, &env, None, &cancel).unwrap();
     assert_eq!(std::fs::read_to_string(bin.join("args.txt")).unwrap().trim(), "check .");
     let mut stale = stage_req(&command_hash("ruff check src"));
     stale.fix = true;
+    stale.run_id = Some("jp1".into());
     let refused = run_job(&root, &stale, &env, None, &cancel).unwrap_err();
     assert_eq!(refused.code, APPROVAL_STALE, "the fix is checked against the approved command too");
+    let _ = std::fs::remove_dir_all(&bin);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_lint_fix_is_refused_without_a_run_worktree() {
+    let root = project_with_stage("jobs-fix-main", "ruff check .");
+    let (bin, env) = fake_ruff("fix-main");
+    let cancel = AtomicBool::new(false);
+    let mut req = stage_req(&command_hash("ruff check ."));
+    req.fix = true;
+    req.run_id = None;
+    let refused = run_job(&root, &req, &env, None, &cancel).unwrap_err();
+    assert!(refused.message.contains("runs only in a Factory run's worktree"), "{}", refused.message);
+    assert!(!bin.join("args.txt").exists(), "the fixer never ran in the main work root");
     let _ = std::fs::remove_dir_all(&bin);
     let _ = std::fs::remove_dir_all(&root);
 }

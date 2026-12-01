@@ -6738,6 +6738,8 @@ export type PostKbLoopLintCommitRequest = {
     worktree: string;
     /** Must be the lint-fix subject `style: auto-fix lint (<tool>)`; any other message is refused, so the route can make only that commit */
     message: string;
+    /** Repository-relative files the fixer changed (never a file that was dirty before it, never a protected path). Each is staged and committed; nothing else is. */
+    paths: string[];
   };
 };
 

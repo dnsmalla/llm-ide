@@ -1,11 +1,13 @@
-// The Factory baseline's lint auto-fix commit: the body check and the commit itself, against a real temporary git repo.
+// The Factory baseline's lint auto-fix commit: the body check, the protected-path refusal and the commit itself,
+// against a real temporary git repo.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
 import { execFileSync } from 'node:child_process';
-import { commitLintFix, lintStyleNote, parseLintCommitBody } from '../agents/factory-ship.mjs';
+import { commitLintFix, isLintProtectedPath, lintStyleNote, parseLintCommitBody, LINT_PROTECTED_GLOBS } from '../agents/factory-ship.mjs';
+import { featureDisabledFor } from '../routes/feature-routes.mjs';
 
 const IDENTITY = { GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 'test@example.com', GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 'test@example.com' };
 const SUBJECT = 'style: auto-fix lint (ruff check)';
@@ -24,32 +26,73 @@ function makeRepo() {
   return dir;
 }
 
-test('parseLintCommitBody accepts only a lint-fix subject', () => {
-  assert.deepEqual(parseLintCommitBody({ worktree: '/w', message: SUBJECT }), { worktree: '/w', message: SUBJECT });
-  assert.deepEqual(parseLintCommitBody({ worktree: '/w', message: 'style: auto-fix lint (cargo clippy)' }).message, 'style: auto-fix lint (cargo clippy)');
+test('parseLintCommitBody accepts only a lint-fix subject and named, unprotected paths', () => {
+  assert.deepEqual(parseLintCommitBody({ worktree: '/w', message: SUBJECT, paths: ['src/app.py'] }), { worktree: '/w', message: SUBJECT, paths: ['src/app.py'] });
+  assert.deepEqual(parseLintCommitBody({ worktree: '/w', message: 'style: auto-fix lint (cargo clippy)', paths: ['a.rs'] }).message, 'style: auto-fix lint (cargo clippy)');
   for (const message of ['feat: something', 'style: auto-fix lint (ruff check); rm -rf /', 'style: auto-fix lint ()', 'style: auto-fix lint (ruff check)\nmore']) {
-    assert.ok(parseLintCommitBody({ worktree: '/w', message }).error, `refused: ${JSON.stringify(message)}`);
+    assert.ok(parseLintCommitBody({ worktree: '/w', message, paths: ['a.py'] }).error, `refused: ${JSON.stringify(message)}`);
   }
-  assert.ok(parseLintCommitBody({ message: SUBJECT }).error, 'worktree is required');
+  assert.ok(parseLintCommitBody({ message: SUBJECT, paths: ['a.py'] }).error, 'worktree is required');
+  assert.ok(parseLintCommitBody({ worktree: '/w', message: SUBJECT }).error, 'paths are required');
+  assert.ok(parseLintCommitBody({ worktree: '/w', message: SUBJECT, paths: ['../escape.py'] }).error, 'no parent segment');
+  assert.ok(parseLintCommitBody({ worktree: '/w', message: SUBJECT, paths: ['/etc/passwd'] }).error, 'no absolute path');
+  assert.ok(parseLintCommitBody({ worktree: '/w', message: SUBJECT, paths: ['tests/test_app.py'] }).error, 'a protected path is refused');
   assert.ok(parseLintCommitBody(null).error);
 });
 
-test('commitLintFix commits only the fixed source, never the Loop bookkeeping', async () => {
+test('the server refuses protected paths whatever the caller sends (same globs as the page)', () => {
+  for (const p of ['tests/test_app.py', 'src/app.test.mjs', 'pytest.ini', 'pkg/pytest.ini', 'Makefile', 'package.json', '.github/workflows/ci.yml', '.githooks/pre-commit', 'system/loop.json', 'system/loop/x.json', 'system/faults/a.json', '.factory/REVIEW.md']) {
+    assert.equal(isLintProtectedPath(p), true, p);
+  }
+  for (const p of ['src/app.py', 'lib/util.py', 'docs/readme.md']) assert.equal(isLintProtectedPath(p), false, p);
+});
+
+test('the core and the page protect the same globs (protected.ts DEFAULT_PROTECTED_GLOBS and CI_HOOK_PROTECTED_GLOBS)', () => {
+  const src = fs.readFileSync(new URL('../../ui/screens/loop/native/protected.ts', import.meta.url), 'utf8');
+  const block = (name) => {
+    const m = new RegExp(`export const ${name} = \\[([\\s\\S]*?)\\];`).exec(src);
+    assert.ok(m, `${name} found in protected.ts`);
+    return [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]);
+  };
+  const page = new Set([...block('CI_HOOK_PROTECTED_GLOBS'), ...block('TEST_NAME_GLOBS'), ...block('TEST_FILE_GLOBS'), ...block('DEFAULT_PROTECTED_GLOBS')]);
+  const core = new Set(LINT_PROTECTED_GLOBS);
+  const missing = [...page].filter((g) => !core.has(g));
+  assert.deepEqual(missing, [], 'every page glob is also a core glob');
+});
+
+test('commitLintFix commits only the named files, never the Loop bookkeeping or an unnamed dirty file', async () => {
   const dir = makeRepo();
   fs.writeFileSync(path.join(dir, 'src', 'app.py'), 'x = 1\n\n');
+  fs.writeFileSync(path.join(dir, 'notes.md'), 'the user is editing this\n');
   fs.mkdirSync(path.join(dir, '.factory'));
   fs.writeFileSync(path.join(dir, '.factory', 'REVIEW.md'), 'report\n');
-  const result = await commitLintFix(dir, SUBJECT);
+  const result = await commitLintFix(dir, SUBJECT, ['src/app.py']);
   assert.deepEqual(result, { committed: true, files: 1 });
   assert.equal(git(dir, ['log', '-1', '--format=%s']), SUBJECT);
   assert.equal(git(dir, ['show', '--name-only', '--format=', 'HEAD']), 'src/app.py');
-  assert.equal(git(dir, ['status', '--porcelain', '--', '.factory']).includes('.factory'), true, 'the report stays uncommitted');
+  assert.match(git(dir, ['status', '--porcelain']), /notes\.md/, 'the unnamed file stays uncommitted');
+});
+
+test('commitLintFix names files with spaces and newlines exactly (NUL-separated)', async () => {
+  const dir = makeRepo();
+  const odd = 'src/odd name.py';
+  fs.writeFileSync(path.join(dir, odd), 'y = 2\n');
+  assert.deepEqual(await commitLintFix(dir, SUBJECT, [odd]), { committed: true, files: 1 });
+  assert.equal(git(dir, ['show', '--name-only', '--format=', 'HEAD']), odd);
+});
+
+test('commitLintFix refuses a protected path even when called directly', async () => {
+  const dir = makeRepo();
+  fs.mkdirSync(path.join(dir, 'tests'));
+  fs.writeFileSync(path.join(dir, 'tests', 'test_app.py'), 'assert True\n');
+  await assert.rejects(commitLintFix(dir, SUBJECT, ['tests/test_app.py']), (e) => e.code === 'protected_path');
+  assert.equal(git(dir, ['rev-list', '--count', 'HEAD']), '1', 'no commit was made');
 });
 
 test('commitLintFix makes no commit when nothing changed', async () => {
   const dir = makeRepo();
   const before = git(dir, ['rev-parse', 'HEAD']);
-  assert.deepEqual(await commitLintFix(dir, SUBJECT), { committed: false, files: 0 });
+  assert.deepEqual(await commitLintFix(dir, SUBJECT, ['src/app.py']), { committed: false, files: 0 });
   assert.equal(git(dir, ['rev-parse', 'HEAD']), before);
 });
 
@@ -58,6 +101,12 @@ test('lintStyleNote names the style commit in the run branch, and nothing when t
   git(dir, ['switch', '-q', '-c', 'factory/run1']);
   assert.equal(await lintStyleNote(dir, 'factory/run1'), '');
   fs.writeFileSync(path.join(dir, 'src', 'app.py'), 'x = 1\n\n');
-  await commitLintFix(dir, SUBJECT);
+  await commitLintFix(dir, SUBJECT, ['src/app.py']);
   assert.match(await lintStyleNote(dir, 'factory/run1'), /style: auto-fix lint \(ruff check\)/);
+});
+
+test('with auto_tasks off the lint-commit path answers the feature gate (404 feature_disabled); on, it is served', () => {
+  assert.equal(featureDisabledFor('/kb/loop/lint-commit', new Set(['agent_chat'])), 'auto_tasks');
+  assert.equal(featureDisabledFor('/kb/loop/lint-commit', new Set(['auto_tasks'])), null);
+  assert.equal(featureDisabledFor('/kb/loop/lint-commit', null), null, 'no feature list means every feature is on');
 });
