@@ -6,6 +6,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 use super::clone::{parse_repo, self_pin_entries, target_name, CloneRequest, CloneResult};
+use crate::git_config::is_https_self_pin_url;
 
 /// The existing `code/<name>` clone of the requested repository, or `None` when there is none or it is another
 /// repository. Reads only the folder's `remote.origin.url`; runs no hook and never touches the network. An adopted
@@ -55,14 +56,15 @@ pub fn adopt_existing(root: &Path, req: &CloneRequest, git: &Path) -> Option<Clo
 ///
 /// Side effect, by design: the app owns this clone, so the user's own terminal git in this folder also keeps https
 /// (their global SSH rule no longer applies to this one repository). The user's global config is never written.
-/// Idempotent: `--replace-all` keeps one entry of each key. An origin with `=`, spaces or control characters is
-/// refused with an error and nothing is written (see `self_pin_entries`).
+/// Idempotent: `--replace-all` keeps one entry of each key. An origin that is not an eligible self-pin
+/// (`git_config::is_https_self_pin_url`: github.com or gitlab.com, plain path, no port or userinfo) is not pinned:
+/// `Ok(false)` and nothing is written, so the repository keeps passing the safe-list check.
 pub(crate) fn pin_https_origin(git_dir: &Path, git: &Path) -> Result<bool, String> {
     let origin = origin_url(git_dir, git).ok_or_else(|| "the clone has no origin".to_string())?;
-    if !origin.starts_with("https://") {
+    if !is_https_self_pin_url(&origin) {
         return Ok(false);
     }
-    let entries = self_pin_entries(&origin).ok_or_else(|| "the origin URL has '=', spaces or control characters, so it is not pinned".to_string())?;
+    let entries = self_pin_entries(&origin).ok_or_else(|| "the origin URL is not a plain https self-pin".to_string())?;
     for (key, value) in entries {
         let out = Command::new(git)
             .arg("--git-dir")
@@ -257,15 +259,38 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// An origin with `=` would break the config entry, so it is refused and nothing is written.
+    /// An origin the safe list would refuse (here `=` in the query) is not pinned: no write, `Ok(false)`, and the
+    /// repository still passes the safe-list check.
     #[test]
-    fn an_origin_with_equals_is_refused_and_not_written() {
+    fn an_origin_with_equals_is_not_pinned_and_not_written() {
         let root = project_with_clone("pin-eq", "app", "https://github.com/o/app.git?a=b");
         let git_dir = root.join("code/app/.git");
-        assert!(pin_https_origin(&git_dir, &git()).is_err());
+        assert_eq!(pin_https_origin(&git_dir, &git()), Ok(false));
         let out = Command::new(git()).arg("--git-dir").arg(&git_dir).args(["config", "--local", "--get-regexp", "^url\\."]).output().unwrap();
         assert!(out.stdout.is_empty(), "no url rule was written");
+        crate::git::check_repo(&root.join("code/app")).expect("the repository still passes the safe-list check");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Origins the safe list would refuse as a self-pin (a port, another host) are never pinned, and the clone still
+    /// passes the safe-list check and `git status`. Normal github.com and gitlab.com origins are still pinned.
+    #[test]
+    fn origins_outside_the_self_pin_predicate_are_not_pinned_and_stay_safe() {
+        for origin in ["https://gitlab.com:443/g/p.git", "https://gitlab.example/g/p.git"] {
+            let root = project_with_clone("pin-outside", "app", origin);
+            let dest = root.join("code/app");
+            assert_eq!(pin_https_origin(&dest.join(".git"), &git()), Ok(false), "{origin} is not pinned");
+            let out = Command::new(git()).arg("--git-dir").arg(dest.join(".git")).args(["config", "--local", "--get-regexp", "^url\\."]).output().unwrap();
+            assert!(out.stdout.is_empty(), "{origin}: no url rule was written");
+            crate::git::check_repo(&dest).unwrap_or_else(|e| panic!("{origin} must pass the safe-list check: {}", e.message));
+            assert!(crate::git::status(&dest).is_ok(), "{origin}: git status works");
+            let _ = std::fs::remove_dir_all(&root);
+        }
+        for origin in ["https://gitlab.com/g/p.git", "https://github.com/o/app.git"] {
+            let root = project_with_clone("pin-normal", "app", origin);
+            assert_eq!(pin_https_origin(&root.join("code/app/.git"), &git()), Ok(true), "{origin} is pinned");
+            let _ = std::fs::remove_dir_all(&root);
+        }
     }
 
     #[test]
@@ -290,6 +315,20 @@ mod tests {
             .output()
             .unwrap();
         assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "https://github.com/o/app.git");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The pin writes `[url "<origin>"]` into the clone's config; the strict config check that every git command runs
+    /// (through `git status`) must still accept it, or Source Control refuses the whole repository.
+    #[test]
+    fn a_pinned_clone_passes_the_status_safety_check() {
+        let root = project_with_clone("status-pin", "project", "https://gitlab.com/group/project.git");
+        let dest = root.join("code").join("project");
+        let got = adopt_existing(&root, &request("gitlab", "group/project"), &git());
+        assert!(got.is_some(), "the clone is adopted");
+        assert!(std::fs::read_to_string(dest.join(".git").join("config")).unwrap().contains("[url \"https://gitlab.com/group/project.git\"]"));
+        crate::git::check_repo(&dest).expect("the pinned clone passes the repository config check");
+        assert!(crate::git::status(&dest).is_ok(), "git status works on the pinned clone");
         let _ = std::fs::remove_dir_all(&root);
     }
 

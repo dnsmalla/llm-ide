@@ -551,11 +551,11 @@ pub(crate) fn clone_invocation(remote: &str, dest: &Path, credential_file: Optio
 
 /// The two config entries that pin `url` to itself: `insteadOf` (fetch and clone) and `pushInsteadOf` (push). Both
 /// are needed, because a user rule can rewrite pushes alone. The base may hold dots and slashes, so the whole URL is
-/// the subsection. `None` when `url` cannot be a `key=value` config entry: a `=` would split at the wrong place, and
-/// whitespace or control characters are not a usable value. The clone's URL comes from `parse_repo`, whose segments
-/// hold only letters, digits, `.`, `_` and `-`, so it never hits the refusal.
+/// the subsection. `None` unless `url` passes `git_config::is_https_self_pin_url`, the same predicate the safe list
+/// uses: the app never writes or passes a pin that the safe list would refuse. The clone's URL comes from `parse_repo`
+/// (github.com or gitlab.com, a plain path), so it always passes.
 pub(crate) fn self_pin_entries(url: &str) -> Option<[(String, String); 2]> {
-    if url.is_empty() || url.contains('=') || url.chars().any(|c| c.is_whitespace() || c.is_control()) {
+    if !crate::git_config::is_https_self_pin_url(url) {
         return None;
     }
     Some([(format!("url.{url}.insteadOf"), url.to_string()), (format!("url.{url}.pushInsteadOf"), url.to_string())])
@@ -1121,7 +1121,10 @@ mod tests {
         assert!(self_pin_args("https://github.com/o/r.git?a=b").is_empty(), "a '=' would split the config entry");
         assert!(self_pin_args("https://github.com/o/my repo").is_empty());
         assert!(self_pin_args("https://github.com/o/r.git\n").is_empty());
+        assert!(self_pin_args("https://gitlab.com:443/g/p.git").is_empty(), "a port is not the self-pin host");
+        assert!(self_pin_args("https://gitlab.example/g/p.git").is_empty(), "another host is never pinned");
         assert_eq!(self_pin_args("https://github.com/o/r.git").len(), 4, "two -c pairs");
+        assert_eq!(self_pin_args("https://gitlab.com/g/p.git").len(), 4, "two -c pairs");
     }
 
     #[test]
@@ -1159,14 +1162,14 @@ mod tests {
         assert_eq!(run(&["remote", "get-url", "--push", "origin"]), "https://github.com/o/r.git", "pinned: the push stays https");
     }
 
-    /// The bug this guards: a user's `insteadOf` rewrites the https clone URL to SSH. Git applies the LONGEST
-    /// matching rule, so the self-pin (the whole URL) must beat the user's shorter prefix rule. The remote is a local
-    /// repository, so the test is offline: the global rule sends `<base>/` to a folder with no repository in it, and
-    /// only the self-pin lets the clone reach `<base>/src`.
+    /// A remote the safe list would refuse as a self-pin (here a local path, not https) gets NO pin, so the clone follows
+    /// the user's global rule like any other. The app never passes a pin that `git_config` would refuse. The https
+    /// self-pin beating a global prefix rule is covered by `pinning_keeps_an_https_origin_on_https_and_is_idempotent`
+    /// (existing_clone.rs) and `the_clone_pins_its_push_url_too`; a real https clone cannot run offline here.
     #[cfg(unix)]
     #[test]
-    fn the_self_pin_beats_a_global_prefix_rule_and_the_clone_still_works() {
-        let s = Scratch::new("self-pin-wins");
+    fn a_remote_outside_the_self_pin_predicate_is_not_pinned_and_follows_the_user_rule() {
+        let s = Scratch::new("no-pin-local");
         let src = s.0.join("src");
         std::fs::create_dir_all(&src).unwrap();
         let commit = |args: &[&str]| {
@@ -1178,14 +1181,16 @@ mod tests {
         commit(&["add", "README.md"]);
         commit(&["commit", "-qm", "first"]);
         let remote = src.to_string_lossy().into_owned();
+        assert!(self_pin_args(&remote).is_empty(), "a local path is never a self-pin");
         let base = s.0.display();
-        let home = test_home::home_with_gitconfig("self-pin-wins", &format!("[url \"{base}/nowhere/\"]\n\tinsteadOf = {base}/\n"));
+        let home = test_home::home_with_gitconfig("no-pin-local", &format!("[url \"{base}/nowhere/\"]\n\tinsteadOf = {base}/\n"));
         assert_eq!(test_home::rewritten_url(&remote, &home), format!("{base}/nowhere/src"), "the user's rule rewrites the URL");
 
         let git = crate::git::git_binary().expect("git on PATH");
         let dest = s.0.join("dest");
-        clone_into(&git, &remote, &dest, "github", None, &AtomicBool::new(false), CLONE_CAP, &test_home::env_with_home(&home)).unwrap();
-        assert_eq!(std::fs::read_to_string(dest.join("README.md")).unwrap(), "hello");
+        // Unpinned, so the user's rule sends the clone to the folder with no repository: the clone fails there.
+        let err = clone_into(&git, &remote, &dest, "github", None, &AtomicBool::new(false), CLONE_CAP, &test_home::env_with_home(&home)).unwrap_err();
+        assert!(err.contains(&format!("{base}/nowhere/src")), "the clone followed the user's rule: {err}");
         let _ = std::fs::remove_dir_all(&home);
     }
 
