@@ -546,7 +546,10 @@ const isSelfHealRoute = (url) => { const p = String(url || '').split('?')[0]; re
 //          (only when the provider states them) and `expiresAt` (ISO or null). Fine-grained GitHub tokens have no scope list.
 //   v169 — POST /kb/loop/lint-commit, additive: commits the Factory baseline's lint auto-fix as its own `style:` commit in the
 //          run's branch (desktop host only, the same worktree proof as sync-base). Nothing is pushed.
-const SERVER_API_VERSION = 169;
+//   v170 — POST /auth/me/secrets, additive: the request may carry `gitlabBaseUrl` (self-hosted GitLab for the glab sign-in) and the answer may carry
+//          `cliLogin` { provider, status, message } when saving or clearing a GitHub/GitLab token also signs gh/glab in or out. status is
+//          signed_in | signed_out | already_signed_in | shared_server | not_installed | failed; a remote or hub core answers shared_server.
+const SERVER_API_VERSION = 170;
 // Every endpoint this server can serve. ENDPOINTS (below) is what /health
 // advertises: this list minus the paths of features LLMIDE_FEATURES disabled.
 const ALL_ENDPOINTS = [
