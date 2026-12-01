@@ -17,6 +17,7 @@ import { decodePrefsView } from "../shell/host-prefs.ts";
 import { projectStore } from "../shell/project-store.ts";
 import { chatApprovalStore } from "../shell/chat-approvals";
 import { safeHref } from "./markdown";
+import { copyText } from "../../kit/src/clipboard.ts";
 import { ApprovalsPanel, TrustBanner } from "./approvals";
 import type { ChatState } from "./state";
 import { createBypassGate, type BypassGate } from "./bypass";
@@ -50,7 +51,7 @@ async function openLink(href: string): Promise<void> {
 
 const BASE_HOST = {
   openLink: (href: string) => void openLink(href),
-  copy: (text: string) => { void navigator.clipboard?.writeText(text).catch(() => undefined); },
+  copy: (text: string) => { void copyText(text); },
 };
 
 export interface ChatRuntime {

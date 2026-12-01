@@ -5,6 +5,7 @@ import { coreStatusStore } from "./runtime";
 import { diagnosticsLog, buildDiagnosticsReport } from "./diagnostics";
 import { useCoreSession } from "./use-shell";
 import { useStoreSelector } from "./hooks";
+import { copyText } from "../../kit/src/clipboard.ts";
 
 declare const __APP_VERSION__: string | undefined;
 
@@ -19,12 +20,10 @@ export function DiagnosticsPanel({ onClose }: { onClose?: () => void }) {
   const entries = diagnosticsLog.entries();
   const text = useMemo(() => buildDiagnosticsReport({ status, signedIn, appVersion, entries }), [status, signedIn, appVersion, entries]);
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setNote("Copied. It holds states and request outcomes only, no keys, tokens or bodies.");
-    } catch {
-      setNote("Could not copy. Select the text and copy it by hand.");
-    }
+    const copied = await copyText(text);
+    setNote(copied
+      ? "Copied. It holds states and request outcomes only, no keys, tokens or bodies."
+      : "Could not copy. Select the text and copy it by hand.");
   };
   return (
     <section role="dialog" aria-label="Core diagnostics" style={{ display: "grid", gap: "8px", padding: "12px", background: "var(--tok-color-surface, Canvas)", color: "var(--tok-color-text, CanvasText)", border: "1px solid var(--tok-color-border, #8884)", borderRadius: "8px", maxWidth: "min(640px, 94vw)" }}>
