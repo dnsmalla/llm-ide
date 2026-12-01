@@ -4,6 +4,7 @@ import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DownloadError, PIN, downloadFailureMessage, fetchNodeRuntime, hostTarget, nodeFileName, pinFor, shasumFor, verifyHashes } from './node-runtime.mjs';
+import { readFileSync } from 'node:fs';
 
 const H = 'a'.repeat(64);
 
@@ -78,4 +79,43 @@ test('the cache writes its temporary archive and unpack folder under per-process
   const source = readFileSync(new URL('./node-runtime.mjs', import.meta.url), 'utf8');
   assert.match(source, /`\$\{dest\}\.part-\$\{process\.pid\}`/);
   assert.match(source, /`unpacked-\$\{target\}-\$\{PIN\.version\}-\$\{process\.pid\}`/);
+});
+
+// Cache leftovers: only dead-pid entries are removed; live pids, symlinks and other files are never touched.
+test('sweepLeftovers removes dead-pid leftovers and leaves live, symlinked and unrelated entries alone', async (t) => {
+  const { lstatSync, mkdirSync, mkdtempSync, readdirSync, symlinkSync, writeFileSync } = await import('node:fs');
+  const { join: pathJoin } = await import('node:path');
+  const { isProcessAlive, sweepLeftovers } = await import('./node-runtime.mjs');
+  const root = mkdtempSync(pathJoin(tmpdir(), 'node-sweep-test-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const cache = pathJoin(root, 'cache');
+  const outside = pathJoin(root, 'outside');
+  mkdirSync(cache);
+  mkdirSync(outside);
+  writeFileSync(pathJoin(outside, 'keep.txt'), 'x');
+  const dead = 2147483000;
+  assert.equal(isProcessAlive(dead), false);
+  assert.equal(isProcessAlive(process.pid), true);
+  mkdirSync(pathJoin(cache, `unpacked-darwin-arm64-${PIN.version}-${dead}`));
+  writeFileSync(pathJoin(cache, `node-v${PIN.version}-darwin-arm64.tar.gz.part-${dead}`), 'partial');
+  mkdirSync(pathJoin(cache, `unpacked-darwin-arm64-${PIN.version}-${process.pid}`));
+  writeFileSync(pathJoin(cache, `node-v${PIN.version}-darwin-arm64.tar.gz.part-${process.pid}`), 'mine');
+  symlinkSync(outside, pathJoin(cache, `unpacked-linux-x64-${PIN.version}-${dead}`));
+  writeFileSync(pathJoin(cache, 'notes.txt'), 'unrelated');
+  const removed = sweepLeftovers(cache);
+  assert.deepEqual(removed.sort(), [
+    `node-v${PIN.version}-darwin-arm64.tar.gz.part-${dead}`,
+    `unpacked-darwin-arm64-${PIN.version}-${dead}`,
+  ].sort());
+  const left = readdirSync(cache).sort();
+  assert.ok(left.includes(`unpacked-darwin-arm64-${PIN.version}-${process.pid}`));
+  assert.ok(left.includes(`node-v${PIN.version}-darwin-arm64.tar.gz.part-${process.pid}`));
+  assert.ok(left.includes(`unpacked-linux-x64-${PIN.version}-${dead}`), 'a symlink is never removed');
+  assert.ok(left.includes('notes.txt'));
+  assert.equal(lstatSync(pathJoin(outside, 'keep.txt')).isFile(), true, 'nothing outside the cache is touched');
+});
+
+test('stage-core releases the unpacked runtime after copying the binary out', () => {
+  const stage = readFileSync(new URL('./stage-core.mjs', import.meta.url), 'utf8');
+  assert.match(stage, /installNode\(nodeBin, OUT, TARGET\);[\s\S]*nodeBin\.release\(\)/);
 });

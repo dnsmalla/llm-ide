@@ -9,7 +9,7 @@
 // (it links shared libraries that do not exist inside an app).
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, copyFileSync, createReadStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -104,6 +104,41 @@ async function download(url, dest) {
   }
 }
 
+// A leftover from a killed build names the pid that made it. The pid is dead when signalling it fails with ESRCH;
+// EPERM means it is alive under another user, so it is left alone too.
+export function isProcessAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === 'EPERM';
+  }
+}
+
+/**
+ * Removes unpack folders and temporary archives that a dead build left in the cache. Only plain entries whose name
+ * carries a pid that is no longer running are removed; symlinks are never followed or removed, and nothing outside
+ * `cache` is touched.
+ *
+ * @param {string} cache The cache folder.
+ * @returns {string[]} Names removed.
+ */
+export function sweepLeftovers(cache) {
+  const removed = [];
+  for (const entry of readdirSync(cache, { withFileTypes: true })) {
+    if (entry.isSymbolicLink()) continue;
+    const unpacked = /^unpacked-.+-(\d+)$/.exec(entry.name);
+    const partial = /\.part-(\d+)$/.exec(entry.name);
+    const match = unpacked && entry.isDirectory() ? unpacked : partial && entry.isFile() ? partial : null;
+    if (!match) continue;
+    const pid = Number(match[1]);
+    if (pid === process.pid || isProcessAlive(pid)) continue;
+    rmSync(join(cache, entry.name), { recursive: true, force: true });
+    removed.push(entry.name);
+  }
+  return removed;
+}
+
 /**
  * Downloads (cached by verified hash) and unpacks the pinned runtime for `target`.
  * Returns `{ node, license, version, sha256 }`: paths to the extracted executable and
@@ -113,6 +148,7 @@ export async function fetchNodeRuntime(target, { cacheDir } = {}) {
   const entry = pinFor(target);
   const cache = resolve(cacheDir || process.env.LLMIDE_NODE_CACHE || join(tmpdir(), 'llmide-node-cache'));
   mkdirSync(cache, { recursive: true });
+  sweepLeftovers(cache);
   const archive = join(cache, entry.file);
   const base = `${DIST_BASE}/v${PIN.version}`;
 
@@ -142,16 +178,20 @@ export async function fetchNodeRuntime(target, { cacheDir } = {}) {
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
   const top = entry.file.replace(/\.(tar\.gz|zip)$/, '');
+  // The unpacked folder (about 100 MB) is removed by release() once installNode has copied the binary out. The exit
+  // hook covers early exits; a build killed outright leaves it for sweepLeftovers on the next run.
+  const release = () => rmSync(out, { recursive: true, force: true });
+  process.once('exit', release);
   if (isWindowsTarget(target)) {
     if (process.platform === 'win32') {
       execFileSync('powershell', ['-NoProfile', '-Command', 'Expand-Archive -LiteralPath $args[0] -DestinationPath $args[1] -Force', archive, out], { stdio: 'inherit' });
     } else {
       execFileSync('unzip', ['-q', archive, `${top}/node.exe`, `${top}/LICENSE`, '-d', out], { stdio: 'inherit' });
     }
-    return { node: join(out, top, 'node.exe'), license: join(out, top, 'LICENSE'), version: PIN.version, sha256: actual };
+    return { node: join(out, top, 'node.exe'), license: join(out, top, 'LICENSE'), version: PIN.version, sha256: actual, release };
   }
   execFileSync('tar', ['-xzf', archive, '-C', out, `${top}/bin/node`, `${top}/LICENSE`], { stdio: 'inherit' });
-  return { node: join(out, top, 'bin', 'node'), license: join(out, top, 'LICENSE'), version: PIN.version, sha256: actual };
+  return { node: join(out, top, 'bin', 'node'), license: join(out, top, 'LICENSE'), version: PIN.version, sha256: actual, release };
 }
 
 /** Copies the runtime into `<coreDir>/node/` (executable bit set). Returns the staged node path. */

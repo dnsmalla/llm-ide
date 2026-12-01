@@ -196,6 +196,8 @@ mkdirSync(join(OUT, 'node'), { recursive: true });
 // 1. Node binary. macOS: stripped and ad-hoc re-signed (the official signature is invalid
 // after strip); done only for a darwin target staged on a darwin host (needs strip/codesign).
 const nodeOut = installNode(nodeBin, OUT, TARGET);
+// The unpacked folder is no longer needed once the binary is in the stage (a run with LLMIDE_NODE_BIN has none).
+if (typeof nodeBin.release === 'function') nodeBin.release();
 if (TARGET.startsWith('darwin-') && process.platform === 'darwin') {
   try {
     execFileSync('strip', ['-x', nodeOut], { stdio: 'ignore' });

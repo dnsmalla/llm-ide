@@ -65,6 +65,13 @@ if [ "$INSTALL" = 1 ]; then refuse_if_running; fi
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DESKTOP="$ROOT/desktop"
+# The bundle is named from this version (the app looks it up by CARGO_PKG_VERSION), so an empty read would
+# produce a misnamed bundle. Checked here, before any build step, and only when the bundle step will run.
+HUB_VERSION="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$DESKTOP/src-tauri/Cargo.toml" | head -1)"
+if [ "$SERVER" = 1 ] && [ -z "$HUB_VERSION" ]; then
+  echo "Cannot read the version from desktop/src-tauri/Cargo.toml (expected a line: version = \"x.y.z\"), so the server bundle cannot be named. Use --no-server-bundle to build without it." >&2
+  exit 1
+fi
 [ "$(uname -s)" = "Darwin" ] || { echo "this script builds the macOS app and must run on macOS" >&2; exit 2; }
 case "$(uname -m)" in
   arm64) TARGET=darwin-arm64; RUST_TRIPLE=aarch64-apple-darwin ;;
@@ -194,11 +201,6 @@ run "Stage the core (pinned Node + production dependencies)" \
 # The SSH server bundle is staged before the app is assembled, because the app copies it into Resources/hub below.
 # It is not part of the app build key: the copy happens after tauri build, so a new bundle never forces an app rebuild.
 # The version comes from Cargo.toml, the one the app looks for at runtime (CARGO_PKG_VERSION), not from package.json.
-HUB_VERSION="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$DESKTOP/src-tauri/Cargo.toml" | head -1)"
-if [ -z "$HUB_VERSION" ]; then
-  echo "Cannot read the version from desktop/src-tauri/Cargo.toml (expected a line: version = \"x.y.z\"), so the server bundle cannot be named." >&2
-  exit 1
-fi
 # The bundle's helper is a Linux program built with cargo, so a Mac without that toolchain cannot make the bundle.
 # That skips the step (the app still builds and uses an existing bundle); a toolchain that is present but breaks
 # is a real failure and stops the build. The check mirrors stage-hub-core's, which still refuses on its own.
@@ -380,6 +382,8 @@ if [ "$INSTALL" = 1 ]; then
   # The old app is moved aside, not deleted, until the new one is in place: if the second move fails, the old app
   # is moved back, so /Applications always holds a working app.
   install_app() {
+    # An earlier run killed between the two moves leaves only $DEST.old: that is the only copy, so it goes back first.
+    if [ ! -e "$DEST" ] && [ -e "$DEST.old" ]; then mv "$DEST.old" "$DEST"; fi
     rm -rf "$DEST.new" "$DEST.old"
     ditto "$APP" "$DEST.new" || { rm -rf "$DEST.new"; exit 1; }
     refuse_if_running

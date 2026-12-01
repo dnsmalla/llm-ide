@@ -192,5 +192,6 @@ test('the install path refuses at parse time, swaps through a .old copy, and rej
   assert.match(build, /mv "\$DEST" "\$DEST\.old"/);
   assert.match(build, /if ! mv "\$DEST\.new" "\$DEST"; then\s*\n\s*if \[ -e "\$DEST\.old" \]; then mv "\$DEST\.old" "\$DEST"; fi/);
   assert.match(build, /rm -rf "\$DEST\.old"\s*\n\s*\}/);
-  assert.match(build, /if \[ -z "\$HUB_VERSION" \]; then/);
+  assert.match(build, /if \[ "\$SERVER" = 1 \] && \[ -z "\$HUB_VERSION" \]; then/);
+  assert.ok(build.indexOf('HUB_VERSION="$(sed') < firstStep, 'the version read must come before any build step');
 });
