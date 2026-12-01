@@ -6692,7 +6692,13 @@ export type PostKbLoopShipResponse422 = CommonError;
 
 export type PostKbLoopShipResponse500 = CommonError;
 
-export type PostKbLoopShipResponse502 = CommonError;
+/** The provider failed or could not be reached. provider_error: the branch was pushed but the provider did not open the request. push_unreachable: git could not reach the provider to push (DNS, connect, timeout, TLS, a dropped transport or a 5xx); nothing was pushed and no provider call was made. */
+export type PostKbLoopShipResponse502 = {
+  error: {
+    code: "provider_error" | "push_unreachable";
+    message: string;
+  };
+};
 
 /** Request parts for `POST /kb/loop/sync-base` (schema/http/live-loop-misc.schema.json). */
 export type PostKbLoopSyncBaseRequest = {

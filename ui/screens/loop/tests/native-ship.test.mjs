@@ -121,6 +121,9 @@ test("shipState maps secret_detected to a secret message that contains no diff t
   const authCopy = m.shipCopy({ ok: false, code: "push_auth_failed", message: "glpat-secret leaked" });
   assert.match(authCopy, /did not accept the saved token.*GitLab: api/);
   assert.doesNotMatch(authCopy, /glpat/);
+  assert.equal(m.shipState({ ok: false, code: "push_unreachable" }), "unreachable");
+  assert.match(m.shipCopy({ ok: false, code: "push_unreachable", message: "Could not reach github.com" }), /Could not reach the provider.*Nothing was pushed/);
+  assert.doesNotMatch(m.shipCopy({ ok: false, code: "push_unreachable", message: "x" }), /remote refused/);
   assert.equal(m.shipState({ ok: false, code: "provider_error" }), "error");
   assert.equal(m.shipState({ ok: false, code: "invalid_worktree" }), "error");
   assert.equal(m.shipState({ ok: false, code: "diff_changed" }), "changed");

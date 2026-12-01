@@ -124,6 +124,37 @@ function pushAuthEnv(provider, token) {
 }
 
 const PUSH_AUTH_RE = /could not read username|authentication failed|http basic: access denied|requested url returned error: 40[13]|terminal prompts disabled|invalid username or password|permission to .* denied|denied to /i;
+// Only git's, curl's and ssh's OWN error lines are read for an outage. The provider's words (`remote:` lines) and the
+// ref lines git prints for a refused branch (`! [rejected] <branch>`, ` * [new]`, `To <url>`) can quote any text, such as
+// a branch named after SSL or a hook message that says "timed out", so they are never matched.
+const TRANSPORT_ERROR_LINE_RE = /^(fatal|error):|^ssh:|unable to access|curl/i;
+const REMOTE_OR_REF_LINE_RE = /^remote:|^!\s*\[|^\*\s*\[|^to\s/i;
+// The provider or the path to it is down: DNS, connect, timeout, TLS, or a 5xx from the server.
+const UNREACHABLE_LINE_RE = /could not resolve (host|proxy)|name or service not known|temporary failure in name resolution|failed to connect|could not connect|timed out|network is unreachable|no route to host|ssl[ _](connect|read|error)|tls handshake|certificate|requested url returned error: 5\d\d/i;
+// A transport that dropped mid-request. It is an outage only when the server did not answer with an HTTP 4xx (for
+// example a 413 for a large push) and the remote said nothing.
+const DROPPED_TRANSPORT_LINE_RE = /rpc failed|the remote end hung up|early eof|unexpected disconnect/i;
+const HTTP_4XX_RE = /(http|returned error:?|status)\s*:?\s*4\d\d\b/i;
+
+/**
+ * The push failure kind named by git's stderr: `'auth'` (the token was not accepted), `'unreachable'` (the network or
+ * the provider's server did not answer) or `null` (anything else, which the caller reports as a refusal). Pure: the
+ * stderr is only matched, never returned. Only git's, curl's and ssh's own error lines count (see above).
+ *
+ * @param {string} stderr Git's stderr from a failed push.
+ * @returns {'auth' | 'unreachable' | null}
+ */
+export function pushFailureKind(stderr) {
+  const text = String(stderr ?? '');
+  if (PUSH_AUTH_RE.test(text)) return 'auth';
+  const lines = text.split('\n').map((line) => line.trim()).filter(Boolean);
+  const transport = lines.filter((line) => !REMOTE_OR_REF_LINE_RE.test(line) && TRANSPORT_ERROR_LINE_RE.test(line));
+  if (transport.some((line) => UNREACHABLE_LINE_RE.test(line))) return 'unreachable';
+  const remoteSpoke = lines.some((line) => /^remote:/i.test(line));
+  const answeredHttp = transport.some((line) => HTTP_4XX_RE.test(line));
+  if (!remoteSpoke && !answeredHttp && transport.some((line) => DROPPED_TRANSPORT_LINE_RE.test(line))) return 'unreachable';
+  return null;
+}
 
 // The host's `git::base_args()` (desktop/src-tauri/src/git.rs) for the one call whose BYTES are hashed into the
 // patch id: a config difference (quotepath, an external diff driver, submodule settings, attributes) would change
@@ -211,7 +242,10 @@ export function isFactoryWorktree(root, branch) {
  */
 export async function originMatchesRepo(worktree, provider, repo) {
   if (!Object.hasOwn(API, provider) || !validShipRepo(provider, repo)) return false;
-  const r = await runGit(worktree, ['remote', 'get-url', '--push', 'origin']);
+  // The https pin (see readOriginPin) keeps a user's global rewrite from changing the host this check reads: a rule that
+  // sends https://github.com/ to another host would otherwise refuse a repository that is really on github.com.
+  const pin = await readOriginPin(worktree, runGit);
+  const r = await runGit(worktree, ['remote', 'get-url', '--push', 'origin'], { config: [...SAFE_GIT_CONFIG, ...pin] });
   if (r.code !== 0) return false;
   const m = /^(?:https:\/\/(?:[^@/]+@)?([^/]+)\/|ssh:\/\/(?:[^@/]+@)?([^/:]+)(?::\d+)?\/|[^@/\s]+@([^:/]+):)(.+?)(?:\.git)?\/?$/.exec(r.stdout.trim());
   if (!m) return false;
@@ -298,7 +332,7 @@ export function parseShipBody(raw) {
  *
  * Throws `{ code }`: `invalid_worktree` (not on `branch`), `diff_changed` (the staged patch id is not the reviewed
  * `patchId`; nothing is committed and the index is reset), `secret_detected` (the staged diff matched scanForSecrets;
- * nothing is committed and the index is reset), `commit_failed`, `push_auth_failed` (the token was not accepted), `push_rejected` (the local commit stays; a re-ship
+ * nothing is committed and the index is reset), `commit_failed`, `push_auth_failed` (the token was not accepted), `push_unreachable` (the provider could not be reached; nothing was pushed), `push_rejected` (the local commit stays; a re-ship
  * pushes it). With nothing new to commit it pushes the current HEAD again (the re-ship after a failed push). A commit
  * records its patch id in `factory.patchid-<sha>`, so a re-ship of that exact commit is accepted even when the client's
  * id is the one the user reviewed before the commit existed.
@@ -404,8 +438,14 @@ export async function commitAndPush({ worktree, branch, message, author = null, 
   }
   if (push.code !== 0 && leaseTried) throw shipError('lease_rejected', `The branch on ${providerName} has commits that are not from the merged MR; nothing was overwritten.`);
   // Classified from stderr, which is never put in the message (it can echo a URL or header).
-  if (push.code !== 0 && PUSH_AUTH_RE.test(push.stderr)) {
+  const failure = push.code !== 0 ? pushFailureKind(push.stderr) : null;
+  if (failure === 'auth') {
     throw shipError('push_auth_failed', `${providerName} did not accept the saved token for the push. Save a token with write access (GitLab: api; GitHub: repo contents write) in Settings, then ship again.`);
+  }
+  if (failure === 'unreachable') {
+    // The host is fixed per provider, never taken from git's stderr (it can echo a URL).
+    const host = Object.hasOwn(API, provider) ? API[provider].host.replace(/^api\./, '') : 'the provider';
+    throw shipError('push_unreachable', `Could not reach ${host} to push. Check the network and try again. No pull or merge request was opened.`);
   }
   if (push.code !== 0) throw shipError('push_rejected', 'The remote refused the push. No pull or merge request was opened.');
   return { commit: sha, pushed: true, ...(secretOverride ? { secretOverride } : {}) };
