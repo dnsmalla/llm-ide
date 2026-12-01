@@ -454,7 +454,7 @@ async function handleSyncBase(req, res, { userId } = {}, deps = {}) {
 // refused scan or push never opens a PR/MR. A second ship reuses the open PR/MR.
 const SHIP_BODY_LIMIT = 64 * 1024;
 const SHIP_STATUS = Object.freeze({
-  invalid_worktree: 400, diff_changed: 409, secret_detected: 422, push_rejected: 409, push_auth_failed: 409, commit_failed: 500, provider_error: 502, fetch_failed: 502, lease_rejected: 409,
+  invalid_worktree: 400, diff_changed: 409, secret_detected: 422, push_rejected: 409, push_auth_failed: 409, push_unreachable: 502, commit_failed: 500, provider_error: 502, fetch_failed: 502, lease_rejected: 409,
 });
 const SHIP_PROVIDER_NAME = Object.freeze({ github: 'GitHub', gitlab: 'GitLab' });
 

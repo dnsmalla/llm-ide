@@ -46,6 +46,9 @@ pub mod trash;
 pub mod watch;
 pub mod wire;
 
+#[cfg(test)]
+mod git_e2e_tests;
+
 use std::sync::Mutex;
 
 use serde::{Deserialize, Deserializer, Serialize};
