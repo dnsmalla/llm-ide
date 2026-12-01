@@ -592,6 +592,7 @@ budget is spent, the stage fails the normal way and its status reads
 `repair budget exhausted; its last repair edited a protected file, which was undone: <paths>`.
 The run is not `blocked`. The halt still applies when the undo itself fails, when
 the edit is also out of the Loop's scope, in a Factory loop, and in a review repair.
+Only the protected paths are undone: the repair's other allowed edits stay in place and the next iteration re-verifies them.
 
 Two deliberate limits, both recorded rather than hidden:
 

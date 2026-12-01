@@ -258,6 +258,8 @@ async function runLoopInner(config: LoopEngineConfig, deps: RunnerDeps, reviews:
     const paths = undoneWrites.get(stageId);
     return paths === undefined ? "" : `; its last repair edited a protected file, which was undone: ${paths.join(", ")}`;
   };
+  // The blocking stage that failed last, so the end-of-run summary names that stage's undo and not whatever ran last.
+  let lastFailedStage: LoopStage | null = null;
   let lastFailure = "";
   let nonImproving = 0;
   /** A cheap deterministic check (testMap/codeGraph: no agent call, a fast fs/graph recompute) gets ONE direct,
@@ -510,7 +512,7 @@ async function runLoopInner(config: LoopEngineConfig, deps: RunnerDeps, reviews:
           }
         }
       }
-      if (!result.ok && stage.severity === "blocking") { failed = outcome; break; }
+      if (!result.ok && stage.severity === "blocking") { failed = outcome; lastFailedStage = stage; break; }
       const haltAfterStage = haltedOutcome();
       if (haltAfterStage) return haltAfterStage;
     }
@@ -573,7 +575,9 @@ async function runLoopInner(config: LoopEngineConfig, deps: RunnerDeps, reviews:
     if (deps.isCancelled?.()) return { passed: false, costUsd: spentUsd, iterationsUsed, stages: outcomes, iterations, failedStage: null, statusSummary: "run cancelled", cancelled: true };
     deps.onProgress?.({ type: "repair", stage: failed.stage, attempt: used + 1 });
     deps.log(`↻ repairing ${failed.stage.name} (attempt ${used + 1} of ${Math.max(1, config.maxRepairsPerStage)})`);
+    // The note goes to this one attempt only: it is taken out here, and re-set below only if this attempt is undone too.
     const undone = undoneWrites.get(failed.stage.id);
+    undoneWrites.delete(failed.stage.id);
     const repair = await deps.repair(failed.stage, failed.output, used + 1, undone === undefined ? undefined : { undone });
     spentUsd += repair.usage?.costUsd ?? 0;
     if (config.maxCostUsd !== null && spentUsd >= config.maxCostUsd) {
@@ -629,7 +633,7 @@ async function runLoopInner(config: LoopEngineConfig, deps: RunnerDeps, reviews:
     }
   }
   const last = outcomes[outcomes.length - 1] ?? null;
-  return { passed: false, costUsd: spentUsd, iterationsUsed, stages: outcomes, iterations, failedStage: last?.stage ?? null, statusSummary: `max iterations (${iterationsUsed}) reached${last ? undoneNote(last.stage.id) : ""}` };
+  return { passed: false, costUsd: spentUsd, iterationsUsed, stages: outcomes, iterations, failedStage: last?.stage ?? null, statusSummary: `max iterations (${iterationsUsed}) reached${lastFailedStage ? undoneNote(lastFailedStage.id) : ""}` };
 }
 
 /**

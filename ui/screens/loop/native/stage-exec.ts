@@ -649,16 +649,21 @@ export async function createdPytestInisWithoutCompetingConfig(ctx: StageExecCont
   return out;
 }
 
-/** Said to every repair agent: the protected globs cover tests, build/verify config, CI and hooks, and the Loop's records. */
-const PROTECTED_READ_ONLY_NOTE = "Test files, build and test configuration, CI and git-hook files, and the Loop's own records are read-only for this repair: fix the source code. If a test itself is wrong, say so in your reply instead of editing it.";
+/**
+ * Said to a repair agent when the loop blocks or undoes protected writes (policy revert or stop). Worded to stay true
+ * with the loop's own exemptions and extra globs: it names the families, not the exact glob list.
+ */
+const PROTECTED_READ_ONLY_NOTE = "Protected files (tests, build and test config, CI and git hooks, the Loop's own records, unless this loop exempts them) are read-only: fix the source code, and if a test itself is wrong, say so instead of editing it.";
+/** The read-only note only where the policy acts on protected writes; under warn or off it would be a false claim. */
+const protectedReadOnlyLines = (target: LoopDefinition): string[] => (["revert", "stop"].includes(target.config.protectedPathPolicy) ? [PROTECTED_READ_ONLY_NOTE] : []);
 
 async function repairStage(ctx: StageExecContext, s: LoopStage, output: string, attempt: number, target: LoopDefinition, halt: HaltState, opts?: { review?: boolean; undone?: readonly string[] }): Promise<StageRunResult> {
   // The reason an earlier attempt's protected edit was undone, so this one fixes the source instead of the same file.
   const undoneLine = opts?.undone?.length ? [`Your last attempt edited a protected file (${opts.undone.join(", ")}); the change was undone. Fix the source code instead.`] : [];
   // A review repair starts from a step that passed its checks, so the message says so and carries the findings to fix.
   const message = opts?.review
-    ? [`A review of the step “${s.name}” found the problems below. The step's own checks passed; fix what the review asks for in this repository.`, `Attempt ${attempt}.`, PROTECTED_READ_ONLY_NOTE, ...undoneLine, `Review findings:\n${headAndTail(output, 12_000)}`]
-    : [`Fix the failing Loop stage “${s.name}” in this repository.`, `Attempt ${attempt}.`, PROTECTED_READ_ONLY_NOTE, ...undoneLine, `Stage output:\n${headAndTail(output, 12_000)}`];
+    ? [`A review of the step “${s.name}” found the problems below. The step's own checks passed; fix what the review asks for in this repository.`, `Attempt ${attempt}.`, ...protectedReadOnlyLines(target), ...undoneLine, `Review findings:\n${headAndTail(output, 12_000)}`]
+    : [`Fix the failing Loop stage “${s.name}” in this repository.`, `Attempt ${attempt}.`, ...protectedReadOnlyLines(target), ...undoneLine, `Stage output:\n${headAndTail(output, 12_000)}`];
   const lessons = addendumSection(s);
   if (lessons) message.push(lessons);
   if (target.goal) message.push(`Loop goal: ${target.goal}`);

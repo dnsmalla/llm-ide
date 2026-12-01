@@ -292,8 +292,50 @@ test("every repair message says protected files are read-only and that a wrong t
   const { ctx } = ctxOf({ core });
   const deps = createStageDeps(ctx, regressionLoopOf(stage()));
   await deps.repair(stage(), "1 failing", 1);
-  assert.match(calls[0][1].body.message, /Test files, build and test configuration, CI and git-hook files, and the Loop's own records are read-only for this repair: fix the source code\. If a test itself is wrong, say so in your reply instead of editing it\./);
+  assert.match(calls[0][1].body.message, /Protected files \(tests, build and test config, CI and git hooks, the Loop's own records, unless this loop exempts them\) are read-only: fix the source code, and if a test itself is wrong, say so instead of editing it\./);
   assert.equal(/undone/.test(calls[0][1].body.message), false, "no undo note on a first attempt");
+});
+
+test("the read-only note is sent under revert and stop, and not under warn or off where nothing is undone", async () => {
+  const { core, calls } = fakeCore({ reply: "fixed", resultSubtype: "success", changedPaths: ["src/a.ts"], createdPaths: [] });
+  const note = /Protected files .* are read-only/;
+  for (const [policy, sent] of [["revert", true], ["stop", true], ["warn", false], ["off", false]]) {
+    const s = stage();
+    const loop = { ...regressionLoopOf(s), config: { ...regressionLoopOf(s).config, protectedPathPolicy: policy } };
+    await createStageDeps(ctxOf({ core }).ctx, loop).repair(s, "1 failing", 1);
+    assert.equal(note.test(calls.at(-1)[1].body.message), sent, `policy ${policy}`);
+  }
+});
+
+test("a loop that stops at max iterations names the protected-file undo of the stage that failed", async () => {
+  const { host } = fakeHost();
+  const { core } = fakeCore(protectedEditReply(TEST_PATH));
+  const { ctx } = ctxOf({ host, core });
+  const s = stage();
+  const loop = regressionLoopOf(s);
+  const deps = createStageDeps(ctx, loop);
+  const out = await runNativeLoop({ ...loop.config, maxIterations: 1 }, { ...deps, runStage: async () => ({ ok: false, output: "1 failing" }), log() {} });
+  assert.equal(out.statusSummary, `max iterations (1) reached; its last repair edited a protected file, which was undone: ${TEST_PATH}`);
+  assert.notEqual(out.blocked, true);
+});
+
+test("an undone-edit note is given to one repair only: a later repair and a later budget end do not carry it", async () => {
+  const { host } = fakeHost();
+  const replies = [protectedEditReply(TEST_PATH), { reply: "fixed", resultSubtype: "success", changedPaths: ["src/a.ts"], createdPaths: [] }, { reply: "tried again", resultSubtype: "success", changedPaths: ["src/a.ts"], createdPaths: [] }];
+  const bodies = [];
+  const core = { async request(path, opts) { if (path === "/kb/loop/agent-run") { bodies.push(opts.body); return replies.shift(); } return {}; } };
+  const { ctx } = ctxOf({ host, core });
+  const s = stage();
+  const loop = regressionLoopOf(s);
+  const deps = createStageDeps(ctx, loop);
+  // Three repairs: the first is undone, the second is a clean attempt (it gets the note once), the third must not.
+  const config = { ...loop.config, maxRepairsPerStage: 3, maxIterations: 4, consecutiveFailureStop: 9 };
+  const out = await runNativeLoop(config, { ...deps, runStage: async () => ({ ok: false, output: "1 failing" }), log() {} });
+  assert.equal(bodies.length, 3);
+  assert.match(bodies[1].message, /Your last attempt edited a protected file/);
+  assert.equal(/edited a protected file/.test(bodies[2].message), false, "the note was consumed by the attempt it informed");
+  // maxIterations is clamped to 3, so the run ends at the iteration cap here; the stale note must not decorate that end.
+  assert.equal(out.statusSummary, "max iterations (3) reached", "a later end carries no stale undo");
 });
 
 test("a repair whose protected revert fails still halts the run (fail closed)", async () => {
