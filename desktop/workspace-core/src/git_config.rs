@@ -8,6 +8,11 @@
 //! `core.hooksPath`, `filter.*`, `diff.*.textconv`, `merge.*.driver`, `credential.*`,
 //! `alias.*`, `include*`, `url.*.insteadOf`, `submodule.*.update`, `protocol.*`, `http.*`,
 //! `gpg.*`, `extensions.*`, `core.worktree`, ...) is simply not in the table.
+//!
+//! `url.*.insteadOf` / `url.*.pushInsteadOf` is refused too, with one exception: the app's own https self-pin
+//! (`url "<origin>"` with `insteadOf = <origin>`, see `is_https_self_pin_url`). `project::existing_clone::pin_https_origin`
+//! writes it so a user's global SSH rewrite cannot move the clone's fetch or push off https. A self-map cannot redirect
+//! anything, so the pin is safe; any other rule can rewrite where git connects and stays refused.
 
 /// Largest config file we will look at.
 pub(crate) const MAX_CONFIG_BYTES: usize = 256 * 1024;
@@ -104,33 +109,64 @@ fn parse_header(line: &str) -> Result<(String, Option<String>, &str), String> {
     Err("unterminated subsection".into())
 }
 
+/// The https self-pin's URL: `https://github.com/<path>` or `https://gitlab.com/<path>`, where the path has at least
+/// two non-empty segments (`owner/repo`, or a GitLab `group/sub/project`) and no trailing `/` or `//`. Only the exact
+/// host (no userinfo, no port) and a charset with no `=`, quotes, backslashes, whitespace or control characters, so
+/// the `[url "<X>"]` header and the `insteadOf` value are both exactly X under git's parsing.
+pub(crate) fn is_https_self_pin_url(x: &str) -> bool {
+    let Some(rest) = x.strip_prefix("https://") else { return false };
+    let Some((host, path)) = rest.split_once('/') else { return false };
+    let segments: Vec<&str> = path.split('/').collect();
+    (host == "github.com" || host == "gitlab.com")
+        && segments.len() >= 2
+        && segments.iter().all(|segment| !segment.is_empty())
+        && path.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/'))
+}
+
+/// One key line inside `[url "<subsection>"]`: only `insteadOf` or `pushInsteadOf` (any case), whose whole value is
+/// `subsection`. Quotes, comments, a trailing `;`/`#` or any other text make the value differ and are refused.
+fn is_self_pin_line(subsection: &str, line: &str) -> bool {
+    let blank = |c: char| c == ' ' || c == '\t';
+    let Some((key, value)) = line.split_once('=') else { return false };
+    let key = key.trim_matches(blank);
+    (key.eq_ignore_ascii_case("insteadOf") || key.eq_ignore_ascii_case("pushInsteadOf")) && value.trim_matches(blank) == subsection
+}
+
 /// Checks one `key [= value]` line; returns the raw value when the key is `core.worktree`
 /// (only reachable when `allow_worktree`).
-fn check_key_line(section: &(String, bool), line: &str, allow_worktree: bool) -> Result<Option<String>, String> {
+fn check_key_line(section: &(String, Option<String>), line: &str, allow_worktree: bool) -> Result<Option<String>, String> {
     let key = line.split(['=', ' ', '\t']).next().unwrap_or("");
     if !key_ok(key) {
         return Err(format!("unsupported line {line:.40}"));
     }
     let lk = key.to_ascii_lowercase();
+    let has_subsection = section.1.is_some();
     if section.0 == "factory" {
-        return if !section.1 && factory_patch_id_line(line) {
+        return if !has_subsection && factory_patch_id_line(line) {
             Ok(None)
         } else {
             Err("[factory] may hold only factory.patchid-<commit> = <sha256> records".into())
         };
     }
+    if section.0 == "url" {
+        // Only the https self-pin; the header was already checked by `check_url_header`.
+        return match section.1.as_deref() {
+            Some(x) if is_self_pin_line(x, line) => Ok(None),
+            _ => Err("section [url] is not allowed".into()),
+        };
+    }
     // A section may carry one rule per form (with and without a subsection); prefer the one matching this header.
-    let rule = ALLOWED.iter().find(|(n, s, _)| *n == section.0 && *s == section.1).or_else(|| ALLOWED.iter().find(|(n, _, _)| *n == section.0));
+    let rule = ALLOWED.iter().find(|(n, s, _)| *n == section.0 && *s == has_subsection).or_else(|| ALLOWED.iter().find(|(n, _, _)| *n == section.0));
     let Some((_, sub_ok, keys)) = rule else {
         return Err(format!("section [{}] is not allowed", section.0));
     };
-    if section.1 && !sub_ok {
+    if has_subsection && !sub_ok {
         return Err(format!("subsection of [{}] is not allowed", section.0));
     }
-    if !sub_ok && section.1 {
+    if !sub_ok && has_subsection {
         return Err("subsection not allowed".into());
     }
-    if *sub_ok && !section.1 {
+    if *sub_ok && !has_subsection {
         return Err(format!("[{}] needs a subsection", section.0));
     }
     if allow_worktree && section.0 == "core" && lk == "worktree" {
@@ -203,7 +239,7 @@ pub(crate) fn check_config_ex(bytes: &[u8], allow_worktree: bool) -> Result<Opti
     if normalised.contains('\r') {
         return Err("git config contains a bare carriage return".into());
     }
-    let mut section: Option<(String, bool)> = None;
+    let mut section: Option<(String, Option<String>)> = None;
     let mut worktree = None;
     for raw in normalised.split('\n') {
         let line = raw.trim_matches(|c: char| c == ' ' || c == '\t');
@@ -217,10 +253,15 @@ pub(crate) fn check_config_ex(bytes: &[u8], allow_worktree: bool) -> Result<Opti
         let mut rest = line;
         if line.starts_with('[') {
             let (name, sub, r) = parse_header(line)?;
-            if !ALLOWED.iter().any(|(n, _, _)| *n == name) {
+            if name == "url" {
+                // Only `[url "<https self-pin>"]`; any other url section is refused with the same message.
+                if !sub.as_deref().is_some_and(is_https_self_pin_url) {
+                    return Err("section [url] is not allowed".into());
+                }
+            } else if !ALLOWED.iter().any(|(n, _, _)| *n == name) {
                 return Err(format!("section [{name}] is not allowed"));
             }
-            section = Some((name, sub.is_some()));
+            section = Some((name, sub));
             rest = r.trim_matches(|c: char| c == ' ' || c == '\t');
             if rest.is_empty() || rest.starts_with('#') || rest.starts_with(';') {
                 continue;
@@ -389,4 +430,106 @@ mod tests {
         }
     }
 
+    /// The config `pin_https_origin` really writes into a fresh clone whose origin is `origin`.
+    fn pinned_config(origin: &str, tag: &str) -> Vec<u8> {
+        let dir = std::env::temp_dir().join(format!("llmide-gitcfg-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let git = crate::git::git_binary().expect("git on PATH");
+        let run = |args: &[&str]| {
+            let out = std::process::Command::new(&git).args(args).current_dir(&dir).output().unwrap();
+            assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        };
+        run(&["init", "-q"]);
+        run(&["remote", "add", "origin", origin]);
+        crate::project::existing_clone::pin_https_origin(&dir.join(".git"), &git).expect("the real pin writes");
+        let bytes = std::fs::read(dir.join(".git").join("config")).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        bytes
+    }
+
+    #[test]
+    fn accepts_the_https_self_pin_that_pin_https_origin_writes() {
+        for origin in ["https://gitlab.com/group/project.git", "https://gitlab.com/group/sub/project", "https://github.com/o/app.git"] {
+            let bytes = pinned_config(origin, "accept");
+            let text = String::from_utf8_lossy(&bytes);
+            assert!(text.contains("[url \""), "the pin wrote a url section: {text}");
+            check_config(&bytes).unwrap_or_else(|e| panic!("{origin}: {e}\n{text}"));
+        }
+        let literal = "[url \"https://gitlab.com/group/project.git\"]\n\tinsteadOf = https://gitlab.com/group/project.git\n\tpushInsteadOf = https://gitlab.com/group/project.git\n";
+        check_config(literal.as_bytes()).unwrap();
+        check_config(b"[url \"https://gitlab.com/a/b\"]\n\tINSTEADOF = https://gitlab.com/a/b\n\tpushinsteadof = https://gitlab.com/a/b\n").unwrap();
+        // A single segment, a trailing slash and an empty segment are not a repository path.
+        for shape in ["https://github.com/o", "https://github.com/o/", "https://github.com//x", "https://gitlab.com/g//p", "https://gitlab.com/g/p/"] {
+            assert!(!is_https_self_pin_url(shape), "{shape} is not a self-pin");
+            let text = format!("[url \"{shape}\"]\n\tinsteadOf = {shape}\n");
+            assert!(check_config(text.as_bytes()).is_err(), "the safe list refuses {shape}");
+        }
+        assert!(is_https_self_pin_url("https://gitlab.com/group/sub/project.git"), "GitLab groups nest");
+    }
+
+    #[test]
+    fn accepts_the_self_pin_mixed_with_other_allowed_sections() {
+        let origin = "https://gitlab.com/group/project.git";
+        let mut bytes = b"[core]\n\tbare = false\n[user]\n\tname = A\n".to_vec();
+        bytes.extend_from_slice(&pinned_config(origin, "mixed"));
+        bytes.extend_from_slice(b"[branch \"main\"]\n\tremote = origin\n");
+        check_config(&bytes).unwrap();
+        // Two self-pins for two hosts, in one file.
+        let two = "[url \"https://github.com/o/a\"]\n\tinsteadOf = https://github.com/o/a\n[url \"https://gitlab.com/g/p\"]\n\tpushInsteadOf = https://gitlab.com/g/p\n";
+        check_config(two.as_bytes()).unwrap();
+    }
+
+    #[test]
+    fn refuses_every_url_rule_that_is_not_the_https_self_pin() {
+        let bad = [
+            // value differs from the subsection (a real redirect)
+            "[url \"https://gitlab.com/g/p.git\"]\n\tinsteadOf = https://gitlab.com/g/other.git\n",
+            "[url \"https://gitlab.com/g/p.git\"]\n\tinsteadOf = git@gitlab.com:g/p.git\n",
+            "[url \"git@github.com:\"]\n\tinsteadOf = https://github.com/\n",
+            // other hosts, even as a self-map
+            "[url \"https://github.com.evil.com/g/p\"]\n\tinsteadOf = https://github.com.evil.com/g/p\n",
+            "[url \"https://evil.com/g/p\"]\n\tinsteadOf = https://evil.com/g/p\n",
+            "[url \"https://gitlab.com:443/g/p\"]\n\tinsteadOf = https://gitlab.com:443/g/p\n",
+            // http, ssh and scp forms
+            "[url \"http://gitlab.com/g/p\"]\n\tinsteadOf = http://gitlab.com/g/p\n",
+            "[url \"ssh://git@gitlab.com/g/p\"]\n\tinsteadOf = ssh://git@gitlab.com/g/p\n",
+            "[url \"git@gitlab.com:g/p.git\"]\n\tinsteadOf = git@gitlab.com:g/p.git\n",
+            // userinfo
+            "[url \"https://user@gitlab.com/g/p\"]\n\tinsteadOf = https://user@gitlab.com/g/p\n",
+            "[url \"https://a:b@gitlab.com/g/p\"]\n\tinsteadOf = https://a:b@gitlab.com/g/p\n",
+            // trailing comment or extra text on the value
+            "[url \"https://gitlab.com/g/p.git\"]\n\tinsteadOf = https://gitlab.com/g/p.git ; x\n",
+            "[url \"https://gitlab.com/g/p.git\"]\n\tinsteadOf = https://gitlab.com/g/p.git # x\n",
+            "[url \"https://gitlab.com/g/p.git\"]\n\tinsteadOf = https://gitlab.com/g/p.git x\n",
+            // quoted value
+            "[url \"https://gitlab.com/g/p.git\"]\n\tinsteadOf = \"https://gitlab.com/g/p.git\"\n",
+            // extra unrelated key in the section
+            "[url \"https://gitlab.com/g/p.git\"]\n\tinsteadOf = https://gitlab.com/g/p.git\n\tbase = https://gitlab.com/g/p.git\n",
+            "[url \"https://gitlab.com/g/p.git\"]\n\tinsteadOf = https://gitlab.com/g/p.git\n\tpushurl = https://gitlab.com/g/p.git\n",
+            "[url \"https://gitlab.com/g/p.git\"]\n\tinsteadof2 = https://gitlab.com/g/p.git\n",
+            // no subsection, empty or valueless key
+            "[url]\n\tinsteadOf = https://gitlab.com/g/p\n",
+            "[url \"https://gitlab.com/g/p\"]\n\tinsteadOf =\n",
+            "[url \"https://gitlab.com/g/p\"]\n\tinsteadOf\n",
+            // a self-map that is not https
+            "[url \"git@github.com:o/a\"]\n\tinsteadOf = git@github.com:o/a\n",
+            "[url \"http://gitlab.com/g/p\"]\n\tpushInsteadOf = http://gitlab.com/g/p\n",
+            // no path, or a char outside the plain set (quote, backslash, space, equals)
+            "[url \"https://gitlab.com\"]\n\tinsteadOf = https://gitlab.com\n",
+            "[url \"https://gitlab.com/g/p q\"]\n\tinsteadOf = https://gitlab.com/g/p q\n",
+            "[url \"https://gitlab.com/g/p=x\"]\n\tinsteadOf = https://gitlab.com/g/p=x\n",
+            "[url \"https://gitlab.com/g/p\\\"x\"]\n\tinsteadOf = https://gitlab.com/g/p\\\"x\n",
+            "[url \"https://gitlab.com/g\\\\p\"]\n\tinsteadOf = https://gitlab.com/g\\\\p\n",
+        ];
+        for text in bad {
+            assert!(check_config(text.as_bytes()).is_err(), "must refuse {text:?}");
+        }
+    }
+
+    #[test]
+    fn a_self_pin_section_with_a_bad_line_refuses_the_whole_file() {
+        let text = "[core]\n\tbare = false\n[url \"https://gitlab.com/g/p.git\"]\n\tinsteadOf = https://gitlab.com/g/p.git\n\tinsteadOf = https://evil.com/\n";
+        assert!(check_config(text.as_bytes()).is_err());
+    }
 }
