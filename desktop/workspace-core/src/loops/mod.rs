@@ -24,8 +24,9 @@ pub mod worktree_state;
 #[cfg(test)]
 pub(crate) mod worktree_test_support;
 
-/// Lower-case hex SHA-256 of `bytes`. An approval is bound to this digest of the exact command text, so the
-/// fingerprint must be computed the same way on the host and on the helper.
+/// Lower-case hex SHA-256 of `bytes`: the one whole-buffer digest helper for both crates (file and note revisions,
+/// Doc Gen revisions, project ids, deploy bundles). An approval is bound to this digest of the exact command text,
+/// so the fingerprint must be computed the same way on the host and on the helper.
 pub fn sha256_hex(bytes: &[u8]) -> String {
     use sha2::Digest;
     sha2::Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()

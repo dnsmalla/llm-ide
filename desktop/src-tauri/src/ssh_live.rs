@@ -32,7 +32,6 @@ use std::time::{Duration, Instant};
 
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use tauri::ipc::{Channel, InvokeResponseBody, Response};
 
 use crate::confirm::herr;
@@ -750,7 +749,7 @@ const LIVE_PROJECT: &str = "live-project";
 /// The id the UI registers a project under: `p` and the first 32 hex characters of the SHA-256 of its root. This is
 /// `projectIdFor` in the UI (the Doc Gen id), so the core sees the same id the desktop sends.
 fn project_id_for(root: &str) -> String {
-    let hex: String = crate::fsutil::hex(&Sha256::digest(root.as_bytes()));
+    let hex: String = crate::fsutil::sha256_hex(root.as_bytes());
     format!("p{}", &hex[..32])
 }
 

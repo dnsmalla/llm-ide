@@ -173,7 +173,7 @@ fn symlink_escapes_are_refused() {
     assert!(!outside.join("new.md").exists() && !outside.join("sub").exists());
     // File link out of the root: cannot be opened or written through.
     assert_eq!(code(open_note(&root, "f.md")), "outside_root");
-    let h = sha_hex(b"top secret\n");
+    let h = crate::loops::sha256_hex(b"top secret\n");
     assert!(save(&root, "f.md", "pwned\n", &h).is_err());
     assert_eq!(fs::read_to_string(outside.join("secret.md")).unwrap(), "top secret\n");
     // Rename out through a folder link.
