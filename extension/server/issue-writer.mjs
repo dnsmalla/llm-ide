@@ -2,9 +2,9 @@
 // (routes/issue-writes.mjs) and the Sources -> Issue task (agents/tasks/issues-from-notes.mjs). The provider is called
 // only through `callProvider`; the host comes from the fixed table below, never from a request. The idempotency
 // map is the only module state (per process).
-import { createHash } from "node:crypto";
 import * as kb from "../kb/db.mjs";
 import { makePinnedFetch } from "../server/pinned-fetch.mjs";
+import { sha256Hex } from "../core/values.mjs";
 
 
 export const ISSUE_LIMITS = Object.freeze({ title: 255, body: 20_000, repo: 200 });
@@ -77,7 +77,7 @@ const creates = new Map(); // `${userId}\0${idem}` -> { at, fp, result: Promise<
 export async function onceForIdem(userId, w, run, now = Date.now()) {
   for (const [k, v] of creates) if (now - v.at > IDEM_TTL_MS) creates.delete(k);
   const key = `${userId}\0${w.idem}`;
-  const fp = createHash('sha256').update(JSON.stringify([w.provider, w.repo, w.title, w.body])).digest('hex');
+  const fp = sha256Hex(JSON.stringify([w.provider, w.repo, w.title, w.body]));
   const prev = creates.get(key);
   if (prev) {
     if (prev.fp !== fp) return { status: 409, body: { error: { code: 'IDEM_CONFLICT', message: 'This request key was already used for a different issue.' } } };

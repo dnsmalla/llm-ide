@@ -9,17 +9,17 @@
 // Reading the disk never follows a link and has the same caps as the archive
 // reader, so a tampered directory cannot make a verify run away.
 
-import { createHash } from 'node:crypto';
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ARCHIVE_LIMITS } from './sources/tar.mjs';
+import { sha256Hex } from '../../core/values.mjs';
 
-const h = (buf) => createHash('sha256').update(buf).digest('hex');
+const h = (buf) => sha256Hex(buf);
 
 /** @param {Map<string, Buffer>} files */
 export function treeHash(files) {
   const lines = [...files.keys()].sort().map((p) => `${p}\0${h(files.get(p))}`);
-  return createHash('sha256').update(lines.join('\n')).digest('hex');
+  return sha256Hex(lines.join('\n'));
 }
 
 /**

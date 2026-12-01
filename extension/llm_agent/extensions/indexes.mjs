@@ -20,7 +20,7 @@
 // Entries are never executed, only parsed; every string is control-stripped
 // and capped, and the number of entries per source is capped.
 
-import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync } from 'node:fs';
+import { readFileSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { makePinnedFetch } from '../../server/pinned-fetch.mjs';
 import { resolveCommit, downloadArchive, readCapped, parseRepoUrl } from './sources/github.mjs';
@@ -29,6 +29,7 @@ import { extractTarGz } from './sources/tar.mjs';
 import { frontmatter } from './inspect.mjs';
 import { itemId } from './model.mjs';
 import { readInstalled, baseDir } from './installed.mjs';
+import { writeFileAtomic } from '../../core/atomic-write.mjs';
 import { catalogEnabled } from './flags.mjs';
 
 export const REGISTRY_HOST = 'registry.modelcontextprotocol.io';
@@ -72,9 +73,8 @@ function readCache() {
 function writeCache(sources) {
   const p = indexFilePath();
   mkdirSync(dirname(p), { recursive: true });
-  const tmp = `${p}.tmp`;
-  writeFileSync(tmp, JSON.stringify({ version: 1, sources }), { encoding: 'utf8', mode: 0o600 });
-  renameSync(tmp, p);
+  // Compact JSON and mode 0o600: the index cache is not pretty-printed and is kept private.
+  writeFileAtomic(p, JSON.stringify({ version: 1, sources }), { mode: 0o600, tmp: `${p}.tmp` });
 }
 
 // ---------- adapters: each returns { entries, commit? } ----------

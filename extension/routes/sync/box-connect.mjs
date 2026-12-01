@@ -3,9 +3,10 @@
 // tokens. Pending connects are in memory only, 10 minutes, one per user. The client secret waits here and reaches the
 // vault only through `commit`, after Box accepted it, so an abandoned attempt leaves nothing behind. The page text never
 // echoes Box's error text.
-import { randomBytes, createHash } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { AUTHORIZE_URL, API, boxRequest, postToken, buildAuthCodeForm, readJson } from '../../connectors/box.mjs';
 import { maskEmail } from '../../connectors/sync-store/index.mjs';
+import { pkcePair } from '../../core/pkce.mjs';
 
 export const BOX_CONNECT_TTL_MS = 10 * 60_000;
 const pending = new Map(); // state -> { userId, clientId, clientSecret, folder, verifier, createdAt, phase, code }
@@ -27,11 +28,11 @@ export function startBoxConnect(userId, { clientId, clientSecret, folder }, { po
   const old = latest.get(userId);
   if (old) pending.delete(old);
   const state = randomBytes(16).toString('base64url');
-  const verifier = randomBytes(32).toString('base64url');
+  const { verifier, challenge } = pkcePair(32);
   pending.set(state, { userId, clientId, clientSecret, folder, verifier, createdAt: now, phase: 'waiting', code: null });
   latest.set(userId, state);
   const q = new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: boxRedirectUri(port), state,
-    code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256' });
+    code_challenge: challenge, code_challenge_method: 'S256' });
   return { authorizeUrl: `${AUTHORIZE_URL}?${q}` };
 }
 

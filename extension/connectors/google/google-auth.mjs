@@ -28,6 +28,7 @@ import {
   scopesFor, checkGranted, productsEnabledBy, driveContentGranted, describeScopes, PRODUCT_IDS,
 } from './google-scopes.mjs';
 import { escapeHtml } from '../../core/values.mjs';
+import { pkcePair } from '../../core/pkce.mjs';
 
 export const AUTH_ENDPOINT = 'https://accounts.google.com/o/oauth2/v2/auth';
 export const TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token';
@@ -45,11 +46,7 @@ const LEGACY_KEYS = ['google.email.refreshToken', 'google.email.clientId', 'goog
 
 // ---- pure helpers -----------------------------------------------------------------------------------------------
 
-export function pkcePair() {
-  const verifier = crypto.randomBytes(48).toString('base64url'); // 64 URL-safe characters (RFC 7636: 43..128)
-  const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
-  return { verifier, challenge };
-}
+export { pkcePair } from '../../core/pkce.mjs';
 
 export function accountIdFromSub(sub) {
   return crypto.createHash('sha256').update(`google-sub:${String(sub)}`).digest('hex').slice(0, 12);

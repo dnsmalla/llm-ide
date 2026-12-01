@@ -8,6 +8,7 @@
 
 import crypto from 'crypto';
 import { config } from '../core/config.mjs';
+import { sha256Hex } from '../core/values.mjs';
 
 const HEADER = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
 
@@ -113,7 +114,7 @@ export function newRefreshToken() {
 }
 
 export function hashRefreshToken(token) {
-  return crypto.createHash('sha256').update(token).digest('hex');
+  return sha256Hex(token);
 }
 
 export function extractBearer(req) {

@@ -9,7 +9,7 @@ import crypto from 'node:crypto';
 import { getDb } from './db.mjs';
 import { enqueueJob, getJob, finishJobSystem } from './job-queue.mjs';
 import { redactSecrets } from '../core/redact-secrets.mjs';
-import { nowIso } from '../core/values.mjs';
+import { nowIso, sha256Hex } from '../core/values.mjs';
 
 const jparse = (s, d = null) => { try { return s == null ? d : JSON.parse(s); } catch { return d; } };
 const busError = (code, message, details) => Object.assign(new Error(message), { code, details });
@@ -180,7 +180,7 @@ export function listPendingApprovals(userId) {
     .map((r) => ({ ...shapeRow(r, null), args: jparse(r.args_json, {}) }));
 }
 
-export const argsHashOf = (kind, args) => crypto.createHash('sha256').update(JSON.stringify([kind, args])).digest('hex');
+export const argsHashOf = (kind, args) => sha256Hex(JSON.stringify([kind, args]));
 
 /**
  * Accept one command. Order inside one transaction: idempotency (same kind+args returns the original, different
@@ -317,7 +317,7 @@ export function terminalFor(state, result, error) {
 
 const LEASE_MS = 300_000;
 const MIN_LEASE_MS = 5_000;
-const tokenHashOf = (token) => crypto.createHash('sha256').update(String(token)).digest('hex');
+const tokenHashOf = (token) => sha256Hex(String(token));
 const tokenMatches = (stored, token) => {
   if (typeof stored !== 'string' || typeof token !== 'string' || token === '') return false;
   const a = Buffer.from(stored, 'hex');
