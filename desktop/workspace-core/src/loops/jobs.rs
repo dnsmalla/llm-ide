@@ -232,7 +232,7 @@ fn run_env_job(root: &Path, req: &JobReq, env: &ShellEnv, sink: Option<OutputSin
 
 /// The Regression sweep: passes when no fixed fault and no regression check is pending (the agent-driven re-check is
 /// not ported, so a pending one is refused rather than reported green).
-fn run_regression(root: &Path) -> Result<StageRun, FsError> {
+pub fn run_regression(root: &Path) -> Result<StageRun, FsError> {
     let project = checked_root(root)?;
     if has_fixed_faults(&project.join("system").join("faults"), 0) {
         return fail("the Regression sweep has fixed faults to re-ask; the native regression/agent slice is not ported yet");

@@ -14,10 +14,12 @@ use std::sync::{LazyLock, Mutex, MutexGuard};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use crate::confirm::herr;
 use crate::loop_backend::{self, LoopError};
+use llmide_workspace_core::loops::jobs::run_regression;
+use llmide_workspace_core::loops::table::{changed_paths_scoped, environment_at, revert_paths_scoped, EnvironmentStatus};
 
 use crate::loop_approval::ApprovalStore;
 
@@ -163,20 +165,6 @@ pub(crate) fn root_for(run_id: Option<&str>) -> Result<(PathBuf, PathBuf), Strin
     }
 }
 
-fn run_regression(root: &Path) -> Result<StageRun, String> {
-    if has_fixed_faults(&root.join("system").join("faults"), 0) {
-        return Err("the Regression sweep has fixed faults to re-ask; the native regression/agent slice is not ported yet".into());
-    }
-    let (mut checks, mut budget) = (Vec::new(), 0usize);
-    if walk_faults(&root.join(REGRESSIONS_DIR), REGRESSIONS_DIR, 0, &mut checks, &mut budget).map_or(true, |_| !checks.is_empty()) {
-        return Err("the Regression sweep has regression checks to run; run it from the Loop page".into());
-    }
-    Ok(StageRun {
-        exit_code: Some(0), stdout: "No fixed faults to re-check.".into(), stderr: String::new(),
-        timed_out: false, cancelled: false, duration_ms: 0,
-    })
-}
-
 /// Reads a fault report's `verify` command (frontmatter) and runs it in the git root, but ONLY when the host holds
 /// a native approval for this exact project-relative path and command hash. The webview supplies only the path.
 pub(crate) fn run_fault_verify_gated(root: &Path, rel: &str, timeout_secs: Option<u64>, store: &ApprovalStore, token: Option<&str>) -> Result<StageRun, String> {
@@ -203,7 +191,7 @@ pub(crate) fn run_stage_gated_at(root: &Path, run: Option<(&Path, &str)>, stage_
     match spec.kind.as_str() {
         // NOTE: run_regression reads the MAIN project's system/faults, which a factory worktree run must never inspect.
         "regressionSweep" if run.is_some() => Err("Regression stages cannot run in a factory worktree".into()),
-        "regressionSweep" => run_regression(root),
+        "regressionSweep" => run_regression(root).map_err(|e| e.message),
         "shellCommand" => {
             if spec.command.is_empty() { return Err("this stage has no command".into()); }
             let (project, work) = canonical_roots(root)?;
@@ -381,47 +369,10 @@ pub async fn loop_work_root() -> Result<String, LoopError> {
     .await
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct EnvironmentStatus {
-    pub python: Option<String>,
-    pub node: Option<String>,
-    pub git: Option<String>,
-}
-
-fn version_of(program: &str, args: &[&str]) -> Option<String> {
-    let out = Command::new(program).args(args).output().ok()?;
-    if !out.status.success() { return None; }
-    let text = String::from_utf8_lossy(&out.stdout).lines().next()?.trim().to_string();
-    if text.is_empty() { None } else { Some(text.chars().take(160).collect()) }
-}
-
-/// True when `expected` (the project root the UI was given when the run started) names `active`. Separators are
-/// compared as one kind: the Auto Task scheduler sends its root with `\` turned into `/`, and a false mismatch would
-/// refuse every scheduled call on Windows (`\\?\C:\p` against `//?/C:/p`).
-fn same_project_root(active: &Path, expected: &str) -> bool {
-    let norm = |s: &str| s.replace('\\', "/").trim_end_matches('/').to_string();
-    norm(&active.to_string_lossy()) == norm(expected)
-}
-
-/// A main-tree run (no run id) works in whatever project is active at the moment of the call. If the user opened
-/// another project mid-run, the run's "dirty before" snapshot belongs to the old project, and a revert judged against
-/// it would discard the new project's uncommitted edits. So such a call is refused once the project has changed.
-/// A worktree run is pinned by its run id and needs no check.
-fn check_expected_root(run_id: Option<&str>, project: &Path, expected_root: Option<&str>) -> Result<(), String> {
-    match (run_id, expected_root) {
-        (None, Some(expected)) if !same_project_root(project, expected) => {
-            Err("the project changed while this run was working; nothing was read or reverted in the other project".into())
-        }
-        _ => Ok(()),
-    }
-}
-
 /// `loop_revert_paths` without Tauri: the legacy work root, or the run's worktree when `run_id` is given.
 pub(crate) fn revert_paths_for(run_id: Option<&str>, expected_root: Option<&str>, paths: &[String], created: &[String]) -> Result<(), String> {
     let (project, work) = root_for(run_id)?;
-    check_expected_root(run_id, &project, expected_root)?;
-    revert_paths_in(&work, paths, created)
+    revert_paths_scoped(&project, &work, run_id, expected_root, paths, created).map_err(|e| e.message)
 }
 
 #[tauri::command]
@@ -435,22 +386,16 @@ pub async fn loop_revert_paths(paths: Vec<String>, created: Option<Vec<String>>,
     .await
 }
 
-/// `loop_changed_paths` without Tauri: the legacy work root, or the run's worktree when `run_id` is given.
-pub(crate) fn changed_paths_for(run_id: Option<&str>, expected_root: Option<&str>) -> Result<Vec<String>, String> {
-    let (project, work) = root_for(run_id)?;
-    check_expected_root(run_id, &project, expected_root)?;
-    changed_paths_in(&work)
-}
-
 /// `since_base: true` answers "what did this run change in total": its uncommitted work PLUS what it committed since
 /// its base (Ship commits inside the worktree, and a send-back or rework reuses it), with the Loop's own files left
 /// out. Only a worktree run (`run_id`) has a base; otherwise, and for every other caller, it is `git status` alone.
+/// The scope and the answer are core's; the host only resolves the run through its registry.
 pub(crate) fn run_changes_for(run_id: Option<&str>, expected_root: Option<&str>, since_base: bool) -> Result<Vec<String>, String> {
-    if !since_base { return changed_paths_for(run_id, expected_root); }
-    let Some(id) = run_id else { return changed_paths_for(run_id, expected_root); };
-    let (project, _) = root_for(Some(id))?;
-    check_expected_root(Some(id), &project, expected_root)?;
-    crate::loop_worktree::changed_since_base_in(&crate::loop_worktree::resolve(id, None)?)
+    let (project, work) = root_for(run_id)?;
+    changed_paths_scoped(&project, &work, run_id, expected_root, since_base, |id| {
+        crate::loop_worktree::resolve(id, None).map_err(|message| herr("loop_failed", message))
+    })
+    .map_err(|e| e.message)
 }
 
 #[tauri::command]
@@ -469,12 +414,7 @@ pub async fn loop_environment_check() -> Result<EnvironmentStatus, LoopError> {
     loop_backend::switch(
         || {
             let root = crate::project::active_root().ok_or_else(|| "open a project first".to_string())?;
-            crate::fs_ops::checked_root(&root).map_err(|e| e.message)?;
-            Ok(EnvironmentStatus {
-                python: version_of("python3", &["--version"]),
-                node: version_of("node", &["--version"]),
-                git: version_of("git", &["--version"]),
-            })
+            environment_at(&root).map_err(|e| e.message)
         },
         |remote, connector| loop_backend::remote_short(remote, connector, "loop_environment_check", json!({})),
     )
@@ -503,6 +443,7 @@ pub async fn loop_run_fault_verify(rel: String, approval_token: Option<String>, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use llmide_workspace_core::loops::table::check_expected_root;
     use std::process::Stdio;
 
     /// In SSH mode these read the server's folder, never this computer's project. With no server folder open the
@@ -903,7 +844,7 @@ mod tests {
         assert!(check_expected_root(None, a, Some("/projects/a/")).is_ok());
         // The user opened project B mid-run: the run's snapshot is A's, so nothing may be read or reverted in B.
         let err = check_expected_root(None, Path::new("/projects/b"), Some("/projects/a")).unwrap_err();
-        assert!(err.contains("the project changed"), "{err}");
+        assert!(err.message.contains("the project changed"), "{}", err.message);
         assert!(check_expected_root(None, Path::new("/projects/ab"), Some("/projects/a")).is_err(), "a prefix is not the same project");
         // The scheduler's spelling of a Windows root (separators normalised) is still the same project.
         let win = Path::new(r"\\?\C:\Users\me\proj");
@@ -927,7 +868,7 @@ mod tests {
         assert_ne!(work, work_root(&root), "not the project's main work root");
         // The main tree is edited; the run's stage and changed paths see only the worktree.
         std::fs::write(root.join("a.txt"), "main edit\n").unwrap();
-        assert_eq!(changed_paths_for(Some("t5-root"), None).unwrap(), vec![".factory/TASK.md".to_string()]);
+        assert_eq!(run_changes_for(Some("t5-root"), None, false).unwrap(), vec![".factory/TASK.md".to_string()]);
         let store = ApprovalStore::new();
         let token = approve_stage(&store, &root, "s1"); // minted for the project, as the Loop page does today
         let r = run_stage_gated_at(&project, Some((work.as_path(), "t5-root")), "s1", Some("l1"), Some(10), &store, Some(&token)).unwrap();

@@ -549,9 +549,6 @@ fn approval_text(req: &ApprovalRequest) -> Result<String, String> {
     Ok(body)
 }
 
-/// The dialog + mint step for a whole loop. `ask` is the native dialog in production and a closure in tests; on
-/// `false` no grant is stored. The loop and fault files are re-read after the dialog, and a change while it was open
-/// declines the approval rather than approving commands the user did not see.
 /// One stage as the server names it (`loop_spec`), for approving a run on the server. The names word the dialog.
 pub(crate) struct RemoteStage {
     pub loop_id: String,
@@ -561,86 +558,23 @@ pub(crate) struct RemoteStage {
     pub command: String,
 }
 
-/// The dialog + mint step for one stage on the server. It is `approve_stage_with` with the reads taken from the
-/// server: `reread` returns the command after the dialog, and a change while it was open declines the approval.
-pub(crate) fn approve_remote_stage_with(
-    store: &ApprovalStore,
-    project: &Path,
-    work: &Path,
-    stage: &RemoteStage,
-    backend: Option<&str>,
-    now: u64,
-    ask: impl FnOnce(&str, &str) -> bool,
-    reread: impl FnOnce() -> Result<String, String>,
-) -> Result<Option<LoopApproval>, String> {
-    let spec = StageSpec {
-        loop_id: stage.loop_id.clone(),
-        stage_id: stage.stage_id.clone(),
-        name: stage.stage_name.clone(),
-        kind: "shellCommand".to_string(),
-        command: stage.command.clone(),
-    };
-    let data = data_for(project.to_path_buf(), work.to_path_buf(), backend, std::slice::from_ref(&spec), &[]);
-    let req = ApprovalRequest { data, loop_name: stage.loop_name.clone(), stages: vec![spec], faults: Vec::new() };
-    if let Some((token, expires)) = store.find_at(&req.data, now) {
-        return Ok(Some(approval_from(token, expires, &req)));
-    }
-    let text = approval_text(&req)?;
-    let opened = std::time::Instant::now();
-    if !ask(dialog_title(&req), &text) {
-        return Ok(None);
-    }
-    // The grant starts when the dialog closes, as for a local stage.
-    let now = now.saturating_add(opened.elapsed().as_millis() as u64);
-    if reread()? != stage.command {
-        return Err("the command changed while the approval was open; nothing was approved".into());
-    }
-    let (token, expires) = store.insert_at(req.data.clone(), now)?;
-    Ok(Some(approval_from(token, expires, &req)))
-}
+/// The message a declined approval says when the loop or its fault reports changed while the dialog was open.
+const LOOP_CHANGED_MESSAGE: &str = "system/loop.json or the fault reports changed while the approval was open; nothing was approved";
+/// The message a declined approval says when a stage's command changed while the dialog was open.
+const STAGE_CHANGED_MESSAGE: &str = "the command changed while the approval was open; nothing was approved";
 
-/// The dialog + mint step for a loop whose items were read from the server. Same rules as `approve_loop_with`: a
-/// still-valid grant is reused, and a change between the dialog and the re-read declines the approval.
-pub(crate) fn approve_remote_loop_with(
+/// The dialog + mint flow every approval shares, on this computer and on the server. `req` is what the dialog shows and
+/// approves. `current` re-reads the same items after the dialog closes, and a change while it was open declines the
+/// approval with `changed` rather than approving commands the user did not see. A still-valid grant for `req` is reused
+/// without a dialog. `ask` is the native dialog in production and a closure in tests; on `false` no grant is stored.
+fn approve_request(
     store: &ApprovalStore,
-    project: &Path,
-    work: &Path,
-    items: &LoopItems,
-    backend: Option<&str>,
+    req: ApprovalRequest,
     now: u64,
     ask: impl FnOnce(&str, &str) -> bool,
-    reread: impl FnOnce() -> Result<LoopItems, String>,
+    current: impl FnOnce() -> Result<ApprovalRequest, String>,
+    changed: &str,
 ) -> Result<Option<LoopApproval>, String> {
-    let req = request_for_items(project, work, backend, items);
-    if req.is_empty() {
-        return Ok(Some(empty_approval()));
-    }
-    if let Some((token, expires)) = store.find_at(&req.data, now) {
-        return Ok(Some(approval_from(token, expires, &req)));
-    }
-    let text = approval_text(&req)?;
-    let opened = std::time::Instant::now();
-    if !ask(dialog_title(&req), &text) {
-        return Ok(None);
-    }
-    let now = now.saturating_add(opened.elapsed().as_millis() as u64);
-    let after = request_for_items(project, work, backend, &reread()?);
-    if after.data != req.data {
-        return Err("system/loop.json or the fault reports changed while the approval was open; nothing was approved".into());
-    }
-    let (token, expires) = store.insert_at(after.data.clone(), now)?;
-    Ok(Some(approval_from(token, expires, &after)))
-}
-
-pub(crate) fn approve_loop_with(
-    store: &ApprovalStore,
-    root: &Path,
-    loop_id: &str,
-    backend: Option<&str>,
-    now: u64,
-    ask: impl FnOnce(&str, &str) -> bool,
-) -> Result<Option<LoopApproval>, String> {
-    let req = loop_request(root, loop_id, backend)?;
     if req.is_empty() {
         return Ok(Some(empty_approval()));
     }
@@ -654,12 +588,87 @@ pub(crate) fn approve_loop_with(
     }
     // The grant starts when the dialog closes, not when it opened: time spent reading it must not eat into the TTL.
     let now = now.saturating_add(opened.elapsed().as_millis() as u64);
-    let after = loop_request(root, loop_id, backend)?;
+    let after = current()?;
     if after.data != req.data {
-        return Err("system/loop.json or the fault reports changed while the approval was open; nothing was approved".into());
+        return Err(changed.into());
     }
     let (token, expires) = store.insert_at(after.data.clone(), now)?;
     Ok(Some(approval_from(token, expires, &after)))
+}
+
+/// The request for one server stage, bound to the project folder, work folder and backend.
+fn remote_stage_request(project: &Path, work: &Path, backend: Option<&str>, stage: &RemoteStage) -> ApprovalRequest {
+    let spec = StageSpec {
+        loop_id: stage.loop_id.clone(),
+        stage_id: stage.stage_id.clone(),
+        name: stage.stage_name.clone(),
+        kind: "shellCommand".to_string(),
+        command: stage.command.clone(),
+    };
+    let data = data_for(project.to_path_buf(), work.to_path_buf(), backend, std::slice::from_ref(&spec), &[]);
+    ApprovalRequest { data, loop_name: stage.loop_name.clone(), stages: vec![spec], faults: Vec::new() }
+}
+
+/// The dialog + mint step for one stage on the server. `reread` returns the command after the dialog; a change while
+/// it was open declines the approval.
+pub(crate) fn approve_remote_stage_with(
+    store: &ApprovalStore,
+    project: &Path,
+    work: &Path,
+    stage: &RemoteStage,
+    backend: Option<&str>,
+    now: u64,
+    ask: impl FnOnce(&str, &str) -> bool,
+    reread: impl FnOnce() -> Result<String, String>,
+) -> Result<Option<LoopApproval>, String> {
+    approve_request(
+        store,
+        remote_stage_request(project, work, backend, stage),
+        now,
+        ask,
+        || {
+            if reread()? != stage.command {
+                return Err(STAGE_CHANGED_MESSAGE.into());
+            }
+            Ok(remote_stage_request(project, work, backend, stage))
+        },
+        STAGE_CHANGED_MESSAGE,
+    )
+}
+
+/// The dialog + mint step for a loop whose items were read from the server. Same rules as `approve_loop_with`.
+pub(crate) fn approve_remote_loop_with(
+    store: &ApprovalStore,
+    project: &Path,
+    work: &Path,
+    items: &LoopItems,
+    backend: Option<&str>,
+    now: u64,
+    ask: impl FnOnce(&str, &str) -> bool,
+    reread: impl FnOnce() -> Result<LoopItems, String>,
+) -> Result<Option<LoopApproval>, String> {
+    approve_request(
+        store,
+        request_for_items(project, work, backend, items),
+        now,
+        ask,
+        || Ok(request_for_items(project, work, backend, &reread()?)),
+        LOOP_CHANGED_MESSAGE,
+    )
+}
+
+/// The dialog + mint step for a whole loop. `ask` is the native dialog in production and a closure in tests; on
+/// `false` no grant is stored. The loop and fault files are re-read after the dialog, and a change while it was open
+/// declines the approval rather than approving commands the user did not see.
+pub(crate) fn approve_loop_with(
+    store: &ApprovalStore,
+    root: &Path,
+    loop_id: &str,
+    backend: Option<&str>,
+    now: u64,
+    ask: impl FnOnce(&str, &str) -> bool,
+) -> Result<Option<LoopApproval>, String> {
+    approve_request(store, loop_request(root, loop_id, backend)?, now, ask, || loop_request(root, loop_id, backend), LOOP_CHANGED_MESSAGE)
 }
 
 /// The dialog + mint step for one stage (a shell command, or a Regression stage's fault verify commands).
@@ -672,26 +681,14 @@ pub(crate) fn approve_stage_with(
     now: u64,
     ask: impl FnOnce(&str, &str) -> bool,
 ) -> Result<Option<LoopApproval>, String> {
-    let req = stage_request(root, stage_id, loop_id, backend)?;
-    if req.is_empty() {
-        return Ok(Some(empty_approval()));
-    }
-    if let Some((token, expires)) = store.find_at(&req.data, now) {
-        return Ok(Some(approval_from(token, expires, &req)));
-    }
-    let text = approval_text(&req)?;
-    let opened = std::time::Instant::now();
-    if !ask(dialog_title(&req), &text) {
-        return Ok(None);
-    }
-    // The grant starts when the dialog closes, not when it opened: time spent reading it must not eat into the TTL.
-    let now = now.saturating_add(opened.elapsed().as_millis() as u64);
-    let after = stage_request(root, stage_id, loop_id, backend)?;
-    if after.data != req.data {
-        return Err("system/loop.json or the fault reports changed while the approval was open; nothing was approved".into());
-    }
-    let (token, expires) = store.insert_at(after.data.clone(), now)?;
-    Ok(Some(approval_from(token, expires, &after)))
+    approve_request(
+        store,
+        stage_request(root, stage_id, loop_id, backend)?,
+        now,
+        ask,
+        || stage_request(root, stage_id, loop_id, backend),
+        LOOP_CHANGED_MESSAGE,
+    )
 }
 
 /// The approval status of one request: approved when nothing is pending, or when a grant covers exactly its data.

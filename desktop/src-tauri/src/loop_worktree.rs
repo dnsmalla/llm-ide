@@ -21,7 +21,7 @@ use llmide_workspace_core::loops::worktree as wt_core;
 use llmide_workspace_core::loops::worktree::TASK_REL;
 pub(crate) use llmide_workspace_core::loops::worktree::{resolve_in, valid_run_id, RunInfo};
 pub(crate) use llmide_workspace_core::loops::worktree_git::{
-    changed_since_base_in, checkpoint_in, clear_factory_output_in, diff_in, diff_since_in, repo_branch_in, restore_in, status_in,
+    checkpoint_in, clear_factory_output_in, diff_in, diff_since_in, repo_branch_in, restore_in, status_in,
     WorktreeDiff, WorktreeStatus,
 };
 pub(crate) use llmide_workspace_core::loops::worktree_state::sync_state_in;
@@ -256,14 +256,19 @@ fn active_project() -> Result<PathBuf, String> {
 /// `run_id`'s branch.
 fn prepare_local(repo_rel: String, run_id: String, base: Option<String>, task: String, loop_slug: Option<String>, fresh: Option<bool>) -> Result<RunInfo, String> {
     let project = active_project()?;
-    let repo = llmide_workspace_core::fs::resolve_existing(&project, &repo_rel).map_err(|e| e.message)?;
-    if !repo.join(".git").exists() {
-        return Err("that folder is not a git repository".into());
-    }
-    match loop_slug.as_deref() {
-        Some(slug) => prepare_loop_in(&project, &repo, slug, base.as_deref(), &task, fresh == Some(true)),
-        None => prepare_in(&project, &repo, &run_id, base.as_deref(), &task),
-    }
+    let info = llmide_workspace_core::loops::table::prepare_run(
+        &project,
+        &repo_rel,
+        &run_id,
+        base.as_deref(),
+        &task,
+        loop_slug.as_deref(),
+        fresh == Some(true),
+        &forget_removed,
+    )
+    .map_err(|e| e.message)?;
+    register(info.clone(), None);
+    Ok(info)
 }
 
 #[tauri::command]
@@ -355,16 +360,10 @@ fn forget_removed(run_id: &str, worktrees: &[PathBuf]) {
     }
 }
 
-/// Cuts a Factory run's branch and worktree, then registers it.
+/// Cuts a Factory run's branch and worktree, then registers it. Tests use it to make a run without the Tauri command.
+#[cfg(test)]
 pub(crate) fn prepare_in(project: &Path, repo: &Path, run_id: &str, base: Option<&str>, task: &str) -> Result<RunInfo, String> {
     let info = wt_core::prepare_in(project, repo, run_id, base, task, &forget_removed)?;
-    register(info.clone(), None);
-    Ok(info)
-}
-
-/// Cuts (or continues) a Loop run's branch and worktree, then registers it.
-pub(crate) fn prepare_loop_in(project: &Path, repo: &Path, slug: &str, base: Option<&str>, task: &str, fresh: bool) -> Result<RunInfo, String> {
-    let info = wt_core::prepare_loop_in(project, repo, slug, base, task, fresh, &forget_removed)?;
     register(info.clone(), None);
     Ok(info)
 }
