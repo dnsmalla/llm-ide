@@ -291,9 +291,9 @@ export function Shell({ initialSection, themeOverride, spike }: ShellProps) {
   // open. Loaded lazily and only for a usable Auto Tasks feature so an auto_tasks-off build does not ship or run it.
   // In ssh mode the scheduler runs against the server folder: its tasks run on the server core and their revert guard is
   // the server's loop_changed_paths / loop_revert_paths, so the env it builds says "ssh" (see scheduler-host.ts).
-  const autoTasksRoot = backgroundRoot(serverMode, projectRoot, "autotasks");
-  const loopRoot = backgroundRoot(serverMode, projectRoot, "loop");
-  const factoryRoot = backgroundRoot(serverMode, projectRoot, "factory");
+  const autoTasksRoot = backgroundRoot(serverMode, projectRoot);
+  const loopRoot = backgroundRoot(serverMode, projectRoot);
+  const factoryRoot = backgroundRoot(serverMode, projectRoot);
   const sshScheduler = serverMode === "ssh";
   useEffect(() => {
     if (!autoTasksRoot || !session.signedIn || gate !== "open" || !features.usable || !isSectionEnabled("autotasks", features.usable)) return undefined;

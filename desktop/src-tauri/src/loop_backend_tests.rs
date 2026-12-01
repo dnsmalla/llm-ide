@@ -283,6 +283,28 @@ fn stopping_the_graph_leaves_the_loop_jobs_alone() {
     stage.join().unwrap().expect("the stage job ends");
 }
 
+/// A Loop's graph step carries its run id, so the run's Stop (`cancel_remote_jobs` with that id) stops the server's
+/// generation. Without the id the job key has no run prefix and the Stop left it running on the server.
+#[test]
+fn stopping_a_loop_run_stops_its_graph_step() {
+    let _serial = serial();
+    let helper = FakeHelper::new(LOOP_PROTOCOL, answers);
+    let remote = Arc::new(open_remote());
+    let run = {
+        let (remote, helper) = (remote.clone(), helper.clone());
+        std::thread::spawn(move || crate::graph_gen::generate_remote_for_run(&remote, &FakeConnector(helper), graph_spec(None), Some("run-graph")))
+    };
+    helper.wait_for("loop_job_start");
+    assert_eq!(helper.sent("loop_job_start")[0]["req"]["runId"], "run-graph");
+
+    assert_eq!(cancel_remote_jobs(Some(&remote), "other-run"), 0, "another run's graph is left alone");
+    assert_eq!(cancel_remote_jobs(Some(&remote), "run-graph"), 1, "the run's graph step is stopped");
+    assert_eq!(helper.sent(CMD_LOOP_CANCEL), vec![json!({"key": "run-graph:graph:code"})]);
+
+    helper.emit(EventKind::Loop, json!({"key": "run-graph:graph:code", "ok": {"path": "x", "nodes": 0, "edges": 0}}));
+    run.join().unwrap().expect("the graph job ends with its result");
+}
+
 /// Answers like `answers`, but refuses a graph start the way a helper that predates the Graph kind does.
 fn answers_older_helper(cmd: &str, args: &Value) -> Result<Value, FsError> {
     if cmd == "loop_job_start" && args["req"]["kind"] == "graph" {

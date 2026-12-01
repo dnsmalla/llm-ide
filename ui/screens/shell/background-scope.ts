@@ -8,8 +8,7 @@
  * the Loop host commands (all SHARED in ssh_parity.rs). `mode` is undefined until the first status read, which keeps
  * every kind off until the mode is known.
  */
-// NOTE: `_kind` is kept so each caller names the job it starts; every kind now shares the one rule above.
-export function backgroundRoot(mode: string | undefined, projectRoot: string | null, _kind: "loop" | "autotasks" | "factory"): string | null {
+export function backgroundRoot(mode: string | undefined, projectRoot: string | null): string | null {
   if (mode === undefined) return null;
   return projectRoot;
 }

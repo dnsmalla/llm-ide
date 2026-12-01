@@ -514,7 +514,7 @@ async function runTestMap(ctx: StageExecContext, s: LoopStage, prefix: string, p
     const out = runGraphOut(ctx.runId) ?? "system/loop-runs/main-tree/graph";
     // In ssh mode the host runs the same generation on the server, so the map reads the server's fresh graph too.
     try {
-      await ctx.host("graph_generate", { mode: "code", target: prefix || undefined, out });
+      await ctx.host("graph_generate", { mode: "code", target: prefix || undefined, out, runId: ctx.runId ?? undefined });
       graphPath = `${out}/graph-code.json`;
     } catch (e) {
       ctx.log(`graph not refreshed: ${e instanceof Error ? e.message : String(e)}; the map uses the last graph or file matching`);
@@ -578,7 +578,7 @@ async function runGraph(ctx: StageExecContext, s: LoopStage, prefix: string, tar
   const graphPath = graphPathFor(ctx.runId);
   const before = out ? `${out}/before.json` : `${prefix ? `${prefix}/` : ""}system/loop/refactor/graph/before.json`;
   const r = await runCodeGraph(ctx.fs, s.graphOp, graphPath, before, async () => {
-    await ctx.host("graph_generate", { mode: "code", target: prefix || undefined, ...(out ? { out } : {}) });
+    await ctx.host("graph_generate", { mode: "code", target: prefix || undefined, ...(out ? { out } : {}), runId: ctx.runId ?? undefined });
   });
   if (r.passed && r.graph) await writeRefactorDigests(ctx, prefix, target.inputPath ?? "", r.graph);
   return { ok: r.passed, output: r.output };
