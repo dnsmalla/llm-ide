@@ -15,8 +15,10 @@
  * Pre: `originUrl` is the raw `remote.origin.url` from the repository's config, not `git remote get-url`, which
  * already applies the rewrite and would return the SSH form.
  * Post: `[]` for anything that is not a plain https URL (an SSH origin needs no pin). A URL containing `=` is also
- * `[]`: git would split the `-c` entry at that `=`. Whitespace and control characters are refused as well. Otherwise
- * exactly four strings: `-c url.<url>.insteadOf=<url> -c url.<url>.pushInsteadOf=<url>`.
+ * `[]`: git would split the `-c` entry at that `=`. Whitespace and control characters are refused as well. A URL with
+ * userinfo (`@` in the authority, before the first `/`) is `[]` too: the `-c` argv is visible in `ps`, so a token in
+ * the origin must never ride along there. Otherwise exactly four strings:
+ * `-c url.<url>.insteadOf=<url> -c url.<url>.pushInsteadOf=<url>`.
  *
  * @param {unknown} originUrl Raw origin URL; a non-string gives `[]`.
  * @returns {string[]} Argv to put before the git subcommand, or an empty array.
@@ -24,6 +26,7 @@
 export function httpsPinArgs(originUrl) {
   if (typeof originUrl !== 'string' || !originUrl.startsWith('https://')) return [];
   if (/[\s=\u0000-\u001f\u007f]/.test(originUrl)) return [];
+  if (originUrl.slice('https://'.length).split('/')[0].includes('@')) return [];
   return ['-c', `url.${originUrl}.insteadOf=${originUrl}`, '-c', `url.${originUrl}.pushInsteadOf=${originUrl}`];
 }
 

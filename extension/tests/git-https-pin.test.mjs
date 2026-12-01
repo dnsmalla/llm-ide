@@ -22,6 +22,9 @@ test('httpsPinArgs pins a plain https origin to itself and nothing else', () => 
   assert.deepEqual(httpsPinArgs(undefined), []);
   assert.deepEqual(httpsPinArgs('https://github.com/o/r.git\nx'), [], 'a control character is refused');
   assert.deepEqual(httpsPinArgs('https://github.com/o/my repo'), [], 'a space is refused');
+  assert.deepEqual(httpsPinArgs('https://user:tok@github.com/o/r.git'), [], 'userinfo would show a token in ps');
+  assert.deepEqual(httpsPinArgs('https://x@gitlab.com/g/p'), [], 'a bare user is userinfo too');
+  assert.notEqual(httpsPinArgs('https://github.com/o/r@v1.git').length, 0, '@ after the path is not userinfo');
 });
 
 test('the pin keeps an https origin on https under a user rule that sends https to SSH', () => {
