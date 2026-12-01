@@ -494,17 +494,15 @@ pub(crate) fn list_dir(root: &Path, req: &ListReq) -> R<ListResult> {
     let key = (dir.clone(), req.show_hidden, gi, req.hide_ignored);
     // Paging a big folder must not re-read and re-sort it per page: offset 0 always rebuilds,
     // later pages reuse the sorted snapshot while the folder's mtime is unchanged.
-    // NOTE: ignore-filtered snapshots are never cached. A `.git` created inside an existing child folder
-    // does not change this folder's mtime, so a cached hide/mark decision could be stale.
-    let cacheable = !gi;
-    let cached = if req.offset > 0 && cacheable { cache_get(&key, dir_mtime) } else { None };
+    // NOTE: a `.git` created inside an existing child folder does not change this folder's mtime, so a later page
+    // can still use the nested-repository decision of the first one. Offset 0 always rebuilds, and a .gitignore edit
+    // has the same limit, so a re-opened folder is always right.
+    let cached = if req.offset > 0 { cache_get(&key, dir_mtime) } else { None };
     let (raws, skipped) = match cached {
         Some(hit) => hit,
         None => {
             let built = build_raws(&dir, req, &chain, dir_hidden_by_ignore)?;
-            if cacheable {
-                cache_put(key, dir_mtime, &built);
-            }
+            cache_put(key, dir_mtime, &built);
             built
         }
     };
