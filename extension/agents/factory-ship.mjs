@@ -401,7 +401,7 @@ export async function commitAndPush({ worktree, branch, message, author = null, 
   if (push.code !== 0 && leaseTried) throw shipError('lease_rejected', `The branch on ${providerName} has commits that are not from the merged MR; nothing was overwritten.`);
   // Classified from stderr, which is never put in the message (it can echo a URL or header).
   if (push.code !== 0 && PUSH_AUTH_RE.test(push.stderr)) {
-    throw shipError('push_auth_failed', `${providerName} did not accept the saved token for the push. Save a token with write access (GitLab: write_repository; GitHub: repo contents write) in Settings, then ship again.`);
+    throw shipError('push_auth_failed', `${providerName} did not accept the saved token for the push. Save a token with write access (GitLab: api; GitHub: repo contents write) in Settings, then ship again.`);
   }
   if (push.code !== 0) throw shipError('push_rejected', 'The remote refused the push. No pull or merge request was opened.');
   return { commit: sha, pushed: true, ...(secretOverride ? { secretOverride } : {}) };

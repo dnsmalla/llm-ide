@@ -851,7 +851,7 @@ function rateLimitProfile(url, method) {
   if (url === '/kb/providers/catalog/test' || url === '/kb/providers/catalog/models') return 'llmFast';   // one free GET /models
   if (url === '/kb/providers/catalog/connect' || url === '/kb/providers/catalog/disconnect') return 'kbWrite';
   if (url === '/kb/dispatch')            return 'dispatch';
-  if (url === '/kb/repos/check-token')   return 'dispatch';   // one outbound provider /user call
+  if (url === '/kb/repos/check-token')   return 'dispatch';   // one /user call, plus one token-info call for GitLab; both share this limit
   if (url.startsWith('/kb/loop/improve/')) return 'kbWrite';   // local SQLite only; signals are small and frequent
   if (url === '/kb/loop/ship-status')    return 'dispatch';   // reads GitHub / GitLab PR or MR status
   if (url === '/kb/loop/sync-base')      return 'dispatch';   // one git fetch of the base branch

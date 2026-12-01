@@ -438,7 +438,7 @@ test('an authentication failure answers push_auth_failed with fixed text and no 
       const r = await ship(shipBody({ provider: 'gitlab', repo: 'g/p' }));
       assert.equal(r.status, 409, r.raw);
       assert.equal(r.body.error.code, 'push_auth_failed');
-      assert.match(r.body.error.message, /^GitLab did not accept the saved token for the push\. .*write_repository/);
+      assert.match(r.body.error.message, /^GitLab did not accept the saved token for the push\. .*GitLab: api/);
       assert.equal(r.raw.includes(GL_TOKEN) || r.raw.includes(b64(`oauth2:${GL_TOKEN}`)), false);
       assert.equal(seen.length, 0, 'no MR call after a failed push');
     } finally { shim.restore(); _setPinnedFetchForTests(null); }

@@ -169,7 +169,7 @@ Recommended scopes:
 
 **Optional for advanced features:**
 
-- `write_repository` — Create branches, commits, MRs (for Code Workflows)
+- `write_repository` — Push branches and commits. Opening a merge request (Ship and review) needs `api`.
 
 #### Step 3: Copy & Store
 

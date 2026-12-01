@@ -45,15 +45,24 @@ test("GitHub fine-grained: no verdict, the check is left to the provider", () =>
   assert.match(rows[0]!.note ?? "", /Fine-grained token/);
 });
 
-test("GitLab: read_repository clones, write_repository ships, api does issues and covers both git directions", () => {
+test("GitLab: read_repository clones, but ship and issues need api", () => {
   const readOnly = featureAccess("gitlab", { scopes: ["read_repository"] });
   assert.deepEqual(readOnly.map((r) => [r.feature, r.ok, r.needs]), [
     ["clone", true, undefined],
-    ["ship", false, "write_repository"],
+    ["ship", false, "api"],
     ["issues", false, "api"],
   ]);
   const apiOnly = featureAccess("gitlab", { scopes: ["api"] });
   assert.deepEqual(apiOnly.map((r) => r.ok), [true, true, true]);
+});
+
+test("GitLab: write_repository alone does not pass Ship, because opening the merge request needs api", () => {
+  const pushOnly = featureAccess("gitlab", { scopes: ["read_repository", "write_repository"] });
+  assert.deepEqual(pushOnly.map((r) => [r.feature, r.ok, r.needs]), [
+    ["clone", true, undefined],
+    ["ship", false, "api"],
+    ["issues", false, "api"],
+  ]);
 });
 
 test("GitLab without a scope list (instance without token info) gives no verdict", () => {
