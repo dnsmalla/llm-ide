@@ -48,12 +48,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::confirm::{herr, now_ms, OpenFlag, RateLimit};
-use crate::fs_ops::{FsError, R};
+use crate::fs_ops::R;
 use crate::loop_backend::{self, LoopError};
 use crate::workspace_backend::{Connector, Remote};
 use llmide_workspace_core::loops::table::{loop_items, LoopItems};
 use crate::loop_runner::{
-    canonical_roots, command_hash, fault_commands, loop_has_enabled_kind, loop_name, loop_shell_stages,
+    canonical_roots, command_hash, fault_commands, loop_name,
     resolve_stage, FaultSpec, StageSpec,
 };
 

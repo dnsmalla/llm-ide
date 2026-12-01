@@ -54,7 +54,7 @@ const SSH_DESKTOP_ACTIONS: ReadonlySet<string> = new Set(["factory.start", "fact
 
 /**
  * Whether a task that normally needs this computer can run against an ssh server. A shell task runs its Loop stage on
- * the server (the Loop screen's serverFiles path), an agent or core-route task runs on the server core, and the two
+ * the server (the Loop screen's server path), an agent or core-route task runs on the server core, and the two
  * desktop actions only start or open Factory runs, which the server backend already serves. Any other desktop action
  * still touches this Mac, so it stays refused.
  */

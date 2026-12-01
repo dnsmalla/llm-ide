@@ -22,7 +22,6 @@ import { prepareLoopRun } from "./run-start.ts";
 import { runStatusCode, type LoopRunOutcome, type ProgressEvent as RunProgressEvent, type RunnerDeps } from "./runner.ts";
 import { shipTarget, type WorktreeDiff } from "./ship-model.ts";
 import { createModelTracker } from "./step-model.ts";
-import { inSshMode } from "../../shell/host.ts";
 import { createStageDeps, type CoreFetch, type HostInvoke, type StageExecContext } from "./stage-exec.ts";
 import { writeRunArchive } from "./summary.ts";
 import { postSignal, runSignalPayload } from "./improve/signals.ts";
@@ -259,7 +258,7 @@ async function runPrepared(d: LoopRunDeps, host: LoopRunHost, c: LoopRunContext,
     models.onChange(() => c.onModel(models.label()));
     const ran = await (async (): Promise<LoopRunOutcome> => {
     const stageCtx: StageExecContext = {
-      serverFiles: inSshMode(), projectRoot, runId: activeRun?.runId ?? null, runRoot: runRoot(projectRoot, activeRun, p.workRoot), fs, host: d.host, core: d.core, log: followLog,
+      projectRoot, runId: activeRun?.runId ?? null, runRoot: runRoot(projectRoot, activeRun, p.workRoot), fs, host: d.host, core: d.core, log: followLog,
       approvalToken: async () => p.approvalToken, signal: c.signal, isCancelled: c.isCancelled, markCancelled: c.markCancelled, markLinkLost: c.markLinkLost,
       ...(p.oneItem && p.command ? { runCommand: p.command } : {}),
     };

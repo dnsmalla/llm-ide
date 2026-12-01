@@ -9,7 +9,7 @@
 use std::path::Path;
 
 use llmide_workspace_core::loops::env_cache::{prepare_with, EnvCacheSpec, EnvPrepare, SetupHooks};
-pub(crate) use llmide_workspace_core::loops::env_cache::{apply_env, forget_env_use, read_spec, ENV_CACHE_STAGE_ID, ENV_CACHE_STAGE_NAME};
+pub(crate) use llmide_workspace_core::loops::env_cache::{apply_env, forget_env_use, ENV_CACHE_STAGE_ID};
 
 use crate::loop_approval::ApprovalStore;
 use crate::loop_backend::{self, LoopError};

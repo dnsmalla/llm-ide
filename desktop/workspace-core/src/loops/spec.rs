@@ -94,14 +94,6 @@ pub fn resolve_stage(root: &Path, stage_id: &str, loop_id: Option<&str>) -> Resu
     Err("that stage is not in system/loop.json".into())
 }
 
-/// The command of a shell stage, retained for the stage-only path and tests. No command is accepted from the caller.
-pub fn stage_command(root: &Path, stage_id: &str) -> Result<String, String> {
-    let s = resolve_stage(root, stage_id, None)?;
-    if s.kind != "shellCommand" { return Err("only shellCommand stages can run in this slice".into()); }
-    if s.command.is_empty() { return Err("this stage has no command".into()); }
-    Ok(s.command)
-}
-
 /// Every ENABLED `shellCommand` stage of one loop, in file order. This is the host's own derivation of what an
 /// approval for this loop must cover; it never comes from the webview.
 pub fn loop_shell_stages(root: &Path, loop_id: &str) -> Result<Vec<StageSpec>, String> {

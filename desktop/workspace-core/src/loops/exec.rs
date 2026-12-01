@@ -7,6 +7,7 @@
 use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
+#[cfg(test)]
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -152,8 +153,9 @@ pub fn run_stage_with(work: &Path, command: &str, env: &ShellEnv, timeout_secs: 
     })
 }
 
-/// `run_stage_with` stopped only by `cancel`, with no host hooks. Used where the host has no exit gate to honour.
-pub fn run_command_cancellable(work: &Path, command: &str, env: &ShellEnv, timeout_secs: Option<u64>, sink: Option<OutputSink>, cancel: &AtomicBool) -> Result<StageRun, String> {
+/// Test helper: `run_stage_with` stopped only by `cancel`, with no host hooks. Production runs go through `jobs`.
+#[cfg(test)]
+pub(crate) fn run_command_cancellable(work: &Path, command: &str, env: &ShellEnv, timeout_secs: Option<u64>, sink: Option<OutputSink>, cancel: &AtomicBool) -> Result<StageRun, String> {
     let stop = || cancel.load(Ordering::SeqCst);
     let prepare = |_: &mut Command| {};
     let started = |_: u32| {};

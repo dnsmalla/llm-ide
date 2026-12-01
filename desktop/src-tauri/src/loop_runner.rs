@@ -159,7 +159,7 @@ pub(crate) fn root_for(run_id: Option<&str>) -> Result<(PathBuf, PathBuf), Strin
             Ok((root, work))
         }
         Some(id) => {
-            let info = crate::loop_worktree::resolve(id, None)?;
+            let info = crate::loop_worktree::resolve(id)?;
             Ok((PathBuf::from(info.project), PathBuf::from(info.worktree)))
         }
     }
@@ -393,7 +393,7 @@ pub async fn loop_revert_paths(paths: Vec<String>, created: Option<Vec<String>>,
 pub(crate) fn run_changes_for(run_id: Option<&str>, expected_root: Option<&str>, since_base: bool) -> Result<Vec<String>, String> {
     let (project, work) = root_for(run_id)?;
     changed_paths_scoped(&project, &work, run_id, expected_root, since_base, |id| {
-        crate::loop_worktree::resolve(id, None).map_err(|message| herr("loop_failed", message))
+        crate::loop_worktree::resolve(id).map_err(|message| herr("loop_failed", message))
     })
     .map_err(|e| e.message)
 }
@@ -490,7 +490,7 @@ mod tests {
     fn only_saved_shell_stages_run_and_output_is_captured() {
         let line = if cfg!(windows) { "echo hello& echo err>&2& exit 3" } else { "printf hello; printf err >&2; exit 3" };
         let root = project("ok", line);
-        assert_eq!(stage_command(&root, "s1").unwrap(), line);
+        assert_eq!(resolve_stage(&root, "s1", None).unwrap().command, line);
         let store = ApprovalStore::new();
         let token = approve_stage(&store, &root, "s1");
         let r = run_stage_gated(&root, "s1", Some("l1"), Some(10), &store, Some(&token)).unwrap();
@@ -498,7 +498,7 @@ mod tests {
         assert_eq!(r.stderr.trim_end(), "err");
         assert_eq!(r.exit_code, Some(3));
         assert!(!r.timed_out);
-        assert!(stage_command(&root, "missing").is_err());
+        assert!(resolve_stage(&root, "missing", None).is_err());
         let _ = std::fs::remove_dir_all(&root);
     }
 

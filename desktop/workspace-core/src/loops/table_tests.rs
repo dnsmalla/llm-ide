@@ -60,17 +60,6 @@ fn a_run_less_call_refuses_a_changed_project_root() {
 }
 
 #[test]
-fn commands_run_routes_loop_commands_to_the_table() {
-    use crate::commands;
-    use crate::trash::OsTrash;
-    let root = crate::loops::worktree_test_support::project_repo("table-route");
-    let no = |_: &crate::scm::ConfirmSpec, _: &str| false;
-    let via_commands = commands::run(&root, "loop_work_root", &json!({}), &no, &OsTrash).unwrap();
-    assert_eq!(via_commands, run(&root, "loop_work_root", &json!({})).unwrap());
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-#[test]
 fn loop_spec_stage_reply_names_the_loop_and_stage() {
     let root = crate::loops::worktree_test_support::project_repo("table-spec");
     std::fs::create_dir_all(root.join("system")).unwrap();
@@ -118,4 +107,27 @@ fn loop_spec_loop_kind_lists_the_approval_items() {
     let parsed: LoopItems = serde_json::from_value(items).unwrap();
     assert_eq!(parsed.stages.len(), 2);
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// `prepare_run` refuses a folder with no `.git` of its own: a run is cut only in a real repository.
+#[test]
+fn prepare_run_refuses_a_folder_that_is_not_a_git_repository() {
+    use crate::loops::worktree_test_support::{no_forget, project_repo};
+    let project = project_repo("prepare-run-refuse");
+    std::fs::create_dir_all(project.join("plain")).unwrap();
+    let err = prepare_run(&project, "plain", "r-plain", None, "task", None, false, &no_forget).unwrap_err();
+    assert_eq!(err.code, "loop_failed");
+    assert_eq!(err.message, "that folder is not a git repository");
+    let _ = std::fs::remove_dir_all(&project);
+}
+
+/// `prepare_run` cuts a run's worktree in a normal git project and returns the run it made.
+#[test]
+fn prepare_run_cuts_a_run_in_a_git_project() {
+    use crate::loops::worktree_test_support::{no_forget, project_repo};
+    let project = project_repo("prepare-run-cut");
+    let info = prepare_run(&project, "", "r-cut", None, "task", None, false, &no_forget).unwrap();
+    assert_eq!(info.run_id, "r-cut");
+    assert!(std::path::Path::new(&info.worktree).exists(), "the worktree folder exists");
+    let _ = std::fs::remove_dir_all(&project);
 }
