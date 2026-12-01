@@ -7,10 +7,13 @@ import { execFileSync } from 'node:child_process';
 
 import {
   parseRemoteSlug,
+  originUrlFromConfig,
+  readOriginUrl,
   listLinkedClones,
   linkedClonesCached,
   __resetLinkedClonesCacheForTest,
 } from '../core/code-clones.mjs';
+import { expandHome } from '../core/home-path.mjs';
 import { renderLinkedRepos } from '../llm_agent/internal/context/render-linked-repos.mjs';
 import { composeSystemContext } from '../llm_agent/internal/context/compose.mjs';
 
@@ -71,8 +74,8 @@ test('listLinkedClones lists only the real gitlab clone, with no credentials and
     assert.doesNotMatch(note, /code\/b|code\/c|evil|outside/);
     assert.doesNotMatch(note, new RegExp(FAKE_TOKEN));
     assert.doesNotMatch(note, /oauth2/);
-    assert.match(note, /the project folder itself has no remote/);
-    assert.match(note, /glab issue list -R <group\/project>/);
+    assert.match(note, /run them in that folder, or pass the repository \(e\.g\. `glab issue list -R <group\/project>`\)\./);
+    assert.doesNotMatch(note, /project folder itself|no remote/, 'no claim about the project folder remote');
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
   }
@@ -104,8 +107,7 @@ test('linkedClonesCached reads git once per clone until the stamp changes', () =
     let reads = 0;
     const originUrlOf = (clonePath) => {
       reads += 1;
-      return execFileSync('git', ['--git-dir', path.join(clonePath, '.git'), 'config', '--get', 'remote.origin.url'],
-        { encoding: 'utf8' }).trim();
+      return readOriginUrl(clonePath);
     };
     const first = linkedClonesCached(root, { originUrlOf });
     const second = linkedClonesCached(root, { originUrlOf });
@@ -136,4 +138,56 @@ test('the origin reader only ever gets an in-project clone that has its own .git
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
   }
+});
+
+test('originUrlFromConfig finds the origin url, and a quoted value keeps its text', () => {
+  assert.equal(originUrlFromConfig('[remote "origin"]\n\turl = https://github.com/o/r.git\n'), 'https://github.com/o/r.git');
+  assert.equal(originUrlFromConfig('[remote "origin"]\n\turl = "git@github.com:o/r.git"  # trailing comment\n'), 'git@github.com:o/r.git');
+  assert.equal(originUrlFromConfig('[Remote "origin"]\n\tURL=https://gitlab.com/g/p\n'), 'https://gitlab.com/g/p', 'section and key names are case-insensitive');
+});
+
+test('originUrlFromConfig ignores other remotes, and the last url in the origin section wins', () => {
+  const text = [
+    '[remote "upstream"]', '\turl = https://github.com/up/stream.git',
+    '[remote "origin"]', '\turl = https://github.com/first/one.git', '\turl = https://github.com/last/two.git',
+    '[remote "Origin"]', '\turl = https://github.com/case/sensitive.git',
+  ].join('\n');
+  assert.equal(originUrlFromConfig(text), 'https://github.com/last/two.git');
+  assert.equal(originUrlFromConfig('[remote "upstream"]\n\turl = https://github.com/up/stream.git\n'), '');
+});
+
+test('originUrlFromConfig treats an include or includeIf as no origin, and follows nothing', () => {
+  assert.equal(originUrlFromConfig('[include]\n\tpath = /etc/other\n[remote "origin"]\n\turl = https://github.com/o/r.git\n'), '');
+  assert.equal(originUrlFromConfig('[remote "origin"]\n\turl = https://github.com/o/r.git\n[includeIf "gitdir:/x/"]\n\tpath = ~/y\n'), '');
+});
+
+test('a clone whose config has no origin is not listed', () => {
+  const { base, root } = makeProject();
+  try {
+    makeRepo(path.join(root, 'code', 'd'));
+    const slugs = listLinkedClones(root).map((c) => c.path);
+    assert.deepEqual(slugs, ['code/a'], 'code/d has a .git but no origin');
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('readOriginUrl ignores a .git/config that is a symlink out of the project', () => {
+  const { base, root, outside } = makeProject();
+  try {
+    const clone = path.join(root, 'code', 'e');
+    makeRepo(clone);
+    fs.rmSync(path.join(clone, '.git', 'config'));
+    fs.symlinkSync(path.join(outside, '.git', 'config'), path.join(clone, '.git', 'config'));
+    assert.equal(readOriginUrl(clone), '');
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('expandHome expands a leading ~ only', () => {
+  assert.equal(expandHome('~'), os.homedir());
+  assert.equal(expandHome('~/code/x'), path.join(os.homedir(), 'code/x'));
+  assert.equal(expandHome('/abs/~/x'), '/abs/~/x');
+  assert.equal(expandHome('~user/x'), '~user/x');
 });

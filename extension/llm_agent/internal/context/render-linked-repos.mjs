@@ -1,20 +1,18 @@
 // Renders the `## Repositories` section: the project's linked code clones
-// (`code/<name>`) and their GitHub/GitLab slugs. The chat agent runs in the
-// project root, which may be a git repo with no remote, so this tells it
-// where gh/glab commands belong. Returns '' when no clone qualifies.
+// (`code/<name>`) and their GitHub/GitLab slugs, so gh/glab commands can name
+// the right repository. The chat agent runs in the project root. Returns ''
+// when no clone qualifies.
 
-import os from 'node:os';
 import path from 'node:path';
+import { expandHome } from '../../../core/home-path.mjs';
 import { linkedClonesCached } from '../../../core/code-clones.mjs';
 
-const HINT = 'For GitHub/GitLab commands (gh, glab, git fetch/push) run them in that folder '
-  + '(or pass the repo, e.g. `glab issue list -R <group/project>`); the project folder itself has no remote.';
+const HINT = 'For GitHub/GitLab commands (gh, glab, git fetch/push) run them in that folder, '
+  + 'or pass the repository (e.g. `glab issue list -R <group/project>`).';
 
 function projectRootOf(workspaceRoot) {
   if (typeof workspaceRoot !== 'string' || !workspaceRoot) return null;
-  const expanded = workspaceRoot === '~' || workspaceRoot.startsWith('~/')
-    ? path.join(os.homedir(), workspaceRoot.slice(1))
-    : workspaceRoot;
+  const expanded = expandHome(workspaceRoot);
   return path.isAbsolute(expanded) ? path.resolve(expanded) : null;
 }
 
