@@ -1,11 +1,12 @@
 // extension/mcp/state.mjs
 // MCP-plugin registry + per-user consent/enable. Atomic JSON writes; per-user
 // state keyed by userId. Mirrors llm-sources/registry.mjs + state.mjs.
-import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import { catalogEntry } from './catalog.mjs';
 import { parseRunnerSpec, withVersion, isValidVersion } from './package-spec.mjs';
+import { writeJsonFile } from '../core/json-state.mjs';
 
 export const SLUG_RE = /^[a-z][a-z0-9-]{1,40}$/;
 
@@ -27,11 +28,7 @@ export function readMcpRegistry() {
   } catch { return []; }
 }
 export function writeMcpRegistry(list) {
-  const p = registryPath();
-  mkdirSync(dirname(p), { recursive: true });
-  const tmp = `${p}.tmp`;
-  writeFileSync(tmp, JSON.stringify({ plugins: list }, null, 2), 'utf8');
-  renameSync(tmp, p);
+  writeJsonFile(registryPath(), { plugins: list });
 }
 export function getMcpPlugin(id) { return readMcpRegistry().find((s) => s.id === id) || null; }
 
@@ -307,11 +304,7 @@ function readState() {
   catch { return {}; }
 }
 function writeState(st) {
-  const p = statePath();
-  mkdirSync(dirname(p), { recursive: true });
-  const tmp = `${p}.tmp`;
-  writeFileSync(tmp, JSON.stringify(st, null, 2), 'utf8');
-  renameSync(tmp, p);
+  writeJsonFile(statePath(), st);
 }
 function ensurePluginEntry(st, userId, id) {
   if (!st[userId]) st[userId] = {};

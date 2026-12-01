@@ -24,7 +24,7 @@
 // Registry file: <sourcesDir>/../llm-sources.json  (atomic writes)
 // Cloned sources: <sourcesDir>/<id>/  (siblings to plugins/)
 
-import { existsSync, readFileSync, writeFileSync, renameSync, mkdirSync, readdirSync, rmSync, statSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, mkdirSync, readdirSync, rmSync, statSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
@@ -33,6 +33,7 @@ import { promisify } from 'node:util';
 import * as yaml from 'js-yaml';
 import { resolveCentralSkillsRepo } from '../core/skills-repo.mjs';
 import { scrubbedChildEnv } from '../core/child-env.mjs';
+import { writeJsonFile } from '../core/json-state.mjs';
 import { listEnabled, pruneOrphans, migrateLegacyDefaultSources, listDisabledItems, itemKey, pruneMissingItems } from './state.mjs';
 
 // Git operations (clone/fetch/checkout/submodule-update) run async — the
@@ -95,11 +96,7 @@ export function readRegistry() {
 }
 
 export function writeRegistry(list) {
-  const p = registryFilePath();
-  mkdirSync(dirname(p), { recursive: true });
-  const tmp = `${p}.tmp`;
-  writeFileSync(tmp, JSON.stringify({ sources: list }, null, 2), 'utf8');
-  renameSync(tmp, p);
+  writeJsonFile(registryFilePath(), { sources: list });
 }
 
 // A directory is a valid LLM source if it has registry.yaml OR

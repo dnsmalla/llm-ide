@@ -23,10 +23,10 @@
 //     process we cannot confine is a key the process can read and send anywhere). Documented gap: CLI engines run on the
 //     CLI's own login only, once they are enabled.
 //   - a missing login or key is a typed error (engine_not_logged_in, engine_no_key), never a silent fallback to another engine.
-import crypto from 'node:crypto';
 import { truncateUtf8 } from './bytes.mjs';
 import { runGit } from './git-safe.mjs';
 import { redactSecrets } from '../../core/redact-secrets.mjs';
+import { sha256Hex } from '../../core/values.mjs';
 import {
   cliInvocation, providerApiKey, minimalCliEnv,
 } from '../../providers/providers.mjs';
@@ -69,7 +69,7 @@ async function gitSignature(spawn, cwd) {
   try {
     const r = await runGit(spawn, cwd, ['status', '--porcelain=v1', '-z']);
     if (r.code !== 0) return null;
-    return crypto.createHash('sha256').update(r.stdout).digest('hex');
+    return sha256Hex(r.stdout);
   } catch { return null; }
 }
 

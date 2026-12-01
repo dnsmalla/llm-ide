@@ -5,7 +5,6 @@
 // whole feed (conditional GET), parses and expands it under the hard caps, writes the instances, deletes cancelled ones by
 // exact ref, and only after a COMPLETE pass deletes rows the pass did not write again (so an interrupted or truncated pass
 // never empties the index). Cursor and health live in connector_sync_state (connector 'ical', account = source id).
-import crypto from 'node:crypto';
 import { fetchIcal, IcalError, redactIcalSecrets } from './ical-fetch.mjs';
 import { parseIcs, expandEvents, IcsError, ICS_LIMITS, cleanText } from './ics-parse.mjs';
 import { htmlToMarkdown, escapeMarkdownText } from '../google/html-to-markdown.mjs';
@@ -13,6 +12,7 @@ import { chunkLines } from '../git.mjs';
 import { ingestSources, deleteSourcesByRef, deleteSourcesByPrefix, deleteSourcesOlderThan } from '../../kb/sources.mjs';
 import { getDb } from '../../kb/db.mjs';
 import { redactSecretsForStorage } from '../../core/redact-secrets.mjs';
+import { sha256Hex } from '../../core/values.mjs';
 
 export const LIMITS = Object.freeze({ maxSources: 10, daysBackMax: 365, daysAheadMax: 730, maxInstances: ICS_LIMITS.maxInstances, maxEvents: ICS_LIMITS.maxEvents, maxInstancesPerEvent: ICS_LIMITS.maxInstancesPerEvent, maxAttendees: 100 });
 
@@ -85,7 +85,7 @@ export async function syncIcalSource({ userId, sourceId, sourceName, getUrl, cur
   const base = { events: 0, instances: 0, cancelled: 0, removed: 0, truncated: false, warnings: [] };
   if (r.revoked) return { ...base, status: 'revoked', nextCursor: cursor ?? null };
   if (r.notModified) return { ...base, status: 'not_modified', nextCursor: cursor ?? null };
-  const hash = crypto.createHash('sha256').update(r.text).digest('hex');
+  const hash = sha256Hex(r.text);
   if (sameWindow && cur.hash === hash && cur.complete === true) {
     return { ...base, status: 'unchanged', nextCursor: JSON.stringify({ ...cur, etag: r.etag ?? cur.etag ?? null, lastModified: r.lastModified ?? cur.lastModified ?? null }) };
   }

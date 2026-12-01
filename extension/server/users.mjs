@@ -7,6 +7,7 @@ import crypto from 'crypto';
 import { config } from '../core/config.mjs';
 import { hashRefreshToken, newRefreshToken, signAccessToken } from './jwt.mjs';
 import { errAuth, errConflict, errForbidden, errValidation, errNotFound } from '../core/errors.mjs';
+import { sha256Hex } from '../core/values.mjs';
 import { migrateLegacySecrets } from './vault.mjs';
 import { ensureMember, ownerCount } from '../kb/members.mjs';
 
@@ -381,7 +382,7 @@ const RESET_TTL_SEC  = 60 * 60;   // 1 hour
 const RESET_TOKEN_BYTES = 32;      // 256 bits of entropy
 
 function hashResetToken(raw) {
-  return crypto.createHash('sha256').update(raw).digest('hex');
+  return sha256Hex(raw);
 }
 
 function resetId() {

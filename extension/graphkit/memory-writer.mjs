@@ -18,8 +18,9 @@
 // All disk I/O is best-effort: a read/write error collapses to a safe value
 // (empty list / no-op), never throws into the caller.
 
-import { readFileSync, writeFileSync, mkdirSync, renameSync, unlinkSync, existsSync } from 'node:fs';
+import { readFileSync, mkdirSync, renameSync, unlinkSync, existsSync } from 'node:fs';
 import { config } from '../core/config.mjs';
+import { writeFileAtomic } from '../core/atomic-write.mjs';
 import {
   chatMemoryFile, chatMemoryReadPaths, legacyChatMemoryFile, previousChatMemoryFile, selfImprovementDir,
 } from './paths.mjs';
@@ -213,15 +214,7 @@ export function writeChatMemoryFacts(root, facts) {
     // temp name carries the pid so a second server process writing the same
     // repo can't clobber our temp; writes within one process are synchronous
     // and sequential, so a fixed pid suffix can't collide with itself.
-    const tmp = `${target}.tmp-${process.pid}`;
-    try {
-      writeFileSync(tmp, content, 'utf8');
-      renameSync(tmp, target);
-    } catch (err) {
-      // Best-effort cleanup so a failed write doesn't leak the temp file.
-      try { unlinkSync(tmp); } catch { /* already gone */ }
-      throw err;
-    }
+    writeFileAtomic(target, content, { tmp: `${target}.tmp-${process.pid}` });
     // The canonical file now holds these facts (including any read forward from
     // an old location), so retire the old ones — only AFTER the write is read back
     // intact, so a failure can never leave the facts nowhere. The graphify-out copy
