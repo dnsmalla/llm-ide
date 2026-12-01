@@ -1748,8 +1748,11 @@
                     "signed_in",
                     "signed_out",
                     "not_installed",
-                    "failed"
-                  ]
+                    "failed",
+                    "already_signed_in",
+                    "shared_server"
+                  ],
+                  "description": "signed_in / signed_out: the app did it. already_signed_in: the CLI had a login the app did not make, left as is. shared_server: a remote or hub core does not sign the shared CLI in. not_installed / failed: a note only; the save still succeeded."
                 },
                 "message": {
                   "type": "string"

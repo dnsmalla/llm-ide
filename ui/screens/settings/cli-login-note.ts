@@ -12,7 +12,9 @@ const MAX_TEXT = 300;
 const TONE_BY_STATUS: Readonly<Record<string, CliLoginNote["tone"]>> = {
   signed_in: "ok",
   signed_out: "ok",
+  already_signed_in: "ok",
   not_installed: "hint",
+  shared_server: "hint",
   failed: "hint",
 };
 

@@ -3,10 +3,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runGrouped } from '../core/process-group.mjs';
-import { gitlabHostOf, signInCli, signOutCli } from '../server/cli-login.mjs';
+import { cliLoginMode, gitlabHostOf, signInCli, signOutCli } from '../server/cli-login.mjs';
+
+// This file injects its own runner, so the step is explicitly on here (the shared test setup sets it off by default).
+process.env.LLMIDE_CLI_LOGIN = '1';
 
 const TOKEN = 'glpat-SECRETVALUE0123456789abcdef';
 const GH_TOKEN = 'ghp_SECRETVALUE0123456789abcdefghijklmn';
+const SINGLE_USER = { allowRemote: false, hub: false };
+const SHARED = { allowRemote: true, hub: false };
+const HUB = { allowRemote: false, hub: true };
 
 /** An in-memory marker store keyed by user, like kb/cli-login.mjs. */
 function memoryStore(initial = {}) {
@@ -18,16 +24,23 @@ function memoryStore(initial = {}) {
   };
 }
 
-/** A fake runner that records every call and answers with `reply` (an object, or a function of the call). */
-function fakeRun(reply = { code: 0, stdout: '', stderr: '' }) {
+/**
+ * A fake runner that records every call. `reply` answers login and logout; `statusReply` answers `auth status`
+ * (default: not logged in). Either may be a function of the call.
+ */
+function fakeRun(reply = { code: 0, stdout: '', stderr: '' }, statusReply = { code: 1, stdout: '', stderr: 'not logged in' }) {
   const calls = [];
   const run = async (command, args, opts = {}) => {
     calls.push({ command, args, opts });
-    if (typeof reply === 'function') return reply({ command, args, opts });
-    return reply;
+    const answer = args.includes('status') ? statusReply : reply;
+    if (typeof answer === 'function') return answer({ command, args, opts });
+    return answer;
   };
   return { run, calls };
 }
+
+const loginCalls = (calls) => calls.filter((c) => c.args.includes('login'));
+const logoutCalls = (calls) => calls.filter((c) => c.args.includes('logout'));
 
 test('gitlabHostOf reads the instance host, defaults to gitlab.com and refuses odd input', () => {
   assert.equal(gitlabHostOf(''), 'gitlab.com');
@@ -39,15 +52,14 @@ test('gitlabHostOf reads the instance host, defaults to gitlab.com and refuses o
 });
 
 test('glab sign-in: the token is on stdin only, never in argv or the environment', async () => {
-  const { run, calls } = fakeRun({ code: 0, stdout: '', stderr: '' });
+  const { run, calls } = fakeRun();
   const store = memoryStore();
-  const note = await signInCli({ userId: 'u1', provider: 'gitlab', token: TOKEN, gitlabBaseUrl: 'https://gitlab.example.com/gitlab' }, { run, store });
-  assert.equal(calls.length, 1);
-  const [{ command, args, opts }] = calls;
+  const note = await signInCli({ userId: 'u1', provider: 'gitlab', token: TOKEN, gitlabBaseUrl: 'https://gitlab.example.com/gitlab' }, { run, store, config: SINGLE_USER });
+  const [{ command, args, opts }] = loginCalls(calls);
   assert.equal(command, 'glab');
   assert.deepEqual(args, ['auth', 'login', '--hostname', 'gitlab.example.com', '--stdin', '--git-protocol', 'https']);
   assert.equal(opts.input, `${TOKEN}\n`);
-  assert.ok(!args.some((a) => a.includes(TOKEN)), 'token not in argv');
+  assert.ok(!calls.some((c) => c.args.some((a) => a.includes(TOKEN))), 'token not in any argv');
   assert.ok(!Object.values(opts.env).some((v) => String(v).includes(TOKEN)), 'token not in env');
   assert.ok(!Object.keys(opts.env).some((k) => k.startsWith('LLMIDE_')), 'no server secrets in the child env');
   assert.ok(!args.includes('--use-keyring'));
@@ -56,21 +68,20 @@ test('glab sign-in: the token is on stdin only, never in argv or the environment
 
 test('glab sign-in records the marker (host only, no token)', async () => {
   const store = memoryStore();
-  await signInCli({ userId: 'u1', provider: 'gitlab', token: TOKEN, gitlabBaseUrl: '' }, { run: fakeRun().run, store });
+  await signInCli({ userId: 'u1', provider: 'gitlab', token: TOKEN, gitlabBaseUrl: '' }, { run: fakeRun().run, store, config: SINGLE_USER });
   assert.deepEqual(store.get('u1'), { glab: 'gitlab.com' });
   assert.ok(!JSON.stringify([...store.data.values()]).includes(TOKEN));
 });
 
-test('gh sign-in uses --with-token on github.com and never touches git config', async () => {
+test('gh sign-in uses --with-token on github.com and never runs setup-git', async () => {
   const { run, calls } = fakeRun();
   const store = memoryStore();
-  const note = await signInCli({ userId: 'u1', provider: 'github', token: GH_TOKEN }, { run, store });
-  const [{ command, args, opts }] = calls;
+  const note = await signInCli({ userId: 'u1', provider: 'github', token: GH_TOKEN }, { run, store, config: SINGLE_USER });
+  const [{ command, args, opts }] = loginCalls(calls);
   assert.equal(command, 'gh');
   assert.deepEqual(args, ['auth', 'login', '--hostname', 'github.com', '--with-token']);
   assert.equal(opts.input, `${GH_TOKEN}\n`);
-  assert.ok(!args.includes('setup-git'));
-  assert.equal(calls.length, 1, 'no setup-git call');
+  assert.ok(!calls.some((c) => c.args.includes('setup-git')));
   assert.equal(note.status, 'signed_in');
   assert.deepEqual(store.get('u1'), { gh: 'github.com' });
 });
@@ -78,7 +89,7 @@ test('gh sign-in uses --with-token on github.com and never touches git config', 
 test('a missing CLI is a note, the marker is not set, and nothing throws', async () => {
   const enoent = Object.assign(new Error('spawn glab ENOENT'), { code: 'ENOENT' });
   const store = memoryStore();
-  const note = await signInCli({ userId: 'u1', provider: 'gitlab', token: TOKEN }, { run: async () => { throw enoent; }, store });
+  const note = await signInCli({ userId: 'u1', provider: 'gitlab', token: TOKEN }, { run: async () => { throw enoent; }, store, config: SINGLE_USER });
   assert.deepEqual(note, { provider: 'gitlab', status: 'not_installed', message: 'glab is not installed here, so only the app uses this token.' });
   assert.deepEqual(store.get('u1'), {});
 });
@@ -87,7 +98,7 @@ test('a failed sign-in is a note with the exit code only; the token is not in it
   const store = memoryStore();
   // The CLI echoes the token back on stderr; the note must not repeat it.
   const { run } = fakeRun({ code: 1, stdout: '', stderr: `error: token ${TOKEN} rejected` });
-  const note = await signInCli({ userId: 'u1', provider: 'gitlab', token: TOKEN }, { run, store });
+  const note = await signInCli({ userId: 'u1', provider: 'gitlab', token: TOKEN }, { run, store, config: SINGLE_USER });
   assert.equal(note.status, 'failed');
   assert.equal(note.message, 'Could not sign in glab: it exited with code 1.');
   assert.ok(!JSON.stringify(note).includes(TOKEN));
@@ -99,7 +110,7 @@ test('a sign-in that does not answer in time is a note, and the token stays out 
   const hang = ({ opts }) => new Promise((resolve) => {
     opts.signal.addEventListener('abort', () => resolve({ code: null, signal: 'SIGTERM', stdout: '', stderr: '', aborted: true }));
   });
-  const note = await signInCli({ userId: 'u1', provider: 'github', token: GH_TOKEN }, { run: fakeRun(hang).run, store, timeoutMs: 20 });
+  const note = await signInCli({ userId: 'u1', provider: 'github', token: GH_TOKEN }, { run: fakeRun(hang).run, store, timeoutMs: 20, config: SINGLE_USER });
   assert.equal(note.status, 'failed');
   assert.match(note.message, /did not answer within 15 s/);
   assert.ok(!JSON.stringify(note).includes(GH_TOKEN));
@@ -107,7 +118,7 @@ test('a sign-in that does not answer in time is a note, and the token stays out 
 
 test('a runner that throws something other than ENOENT is a failed note, not an exception', async () => {
   const note = await signInCli({ userId: 'u1', provider: 'github', token: GH_TOKEN }, {
-    run: async () => { throw new Error(`boom ${GH_TOKEN}`); }, store: memoryStore(),
+    run: async () => { throw new Error(`boom ${GH_TOKEN}`); }, store: memoryStore(), config: SINGLE_USER,
   });
   assert.equal(note.status, 'failed');
   assert.equal(note.message, 'Could not sign in gh: it could not be started.');
@@ -115,42 +126,139 @@ test('a runner that throws something other than ENOENT is a failed note, not an 
 
 test('a marker write failure still reports the sign-in, and says the logout will not happen', async () => {
   const store = { get: () => ({}), set: () => { throw new Error('db locked'); } };
-  const note = await signInCli({ userId: 'u1', provider: 'gitlab', token: TOKEN }, { run: fakeRun().run, store });
+  const note = await signInCli({ userId: 'u1', provider: 'gitlab', token: TOKEN }, { run: fakeRun().run, store, config: SINGLE_USER });
   assert.equal(note.status, 'signed_in');
   assert.match(note.message, /could not record it/);
 });
 
 test('an invalid GitLab URL is refused without running glab', async () => {
   const { run, calls } = fakeRun();
-  const note = await signInCli({ userId: 'u1', provider: 'gitlab', token: TOKEN, gitlabBaseUrl: 'https://-x' }, { run, store: memoryStore() });
+  const note = await signInCli({ userId: 'u1', provider: 'gitlab', token: TOKEN, gitlabBaseUrl: 'https://-x' }, { run, store: memoryStore(), config: SINGLE_USER });
   assert.equal(note.status, 'failed');
   assert.equal(calls.length, 0);
 });
 
 test('providers this module does not sign in, and empty tokens, do nothing', async () => {
   const { run, calls } = fakeRun();
-  assert.equal(await signInCli({ userId: 'u1', provider: 'slack', token: TOKEN }, { run, store: memoryStore() }), null);
-  assert.equal(await signInCli({ userId: 'u1', provider: 'gitlab', token: '' }, { run, store: memoryStore() }), null);
+  assert.equal(await signInCli({ userId: 'u1', provider: 'slack', token: TOKEN }, { run, store: memoryStore(), config: SINGLE_USER }), null);
+  assert.equal(await signInCli({ userId: 'u1', provider: 'gitlab', token: '' }, { run, store: memoryStore(), config: SINGLE_USER }), null);
   assert.equal(calls.length, 0);
 });
 
 test('LLMIDE_CLI_LOGIN=0 turns the CLI step off entirely', async () => {
-  const prior = process.env.LLMIDE_CLI_LOGIN;
-  process.env.LLMIDE_CLI_LOGIN = '0';
-  try {
-    const { run, calls } = fakeRun();
-    assert.equal(await signInCli({ userId: 'u1', provider: 'gitlab', token: TOKEN }, { run, store: memoryStore() }), null);
-    assert.equal(await signOutCli({ userId: 'u1', provider: 'gitlab' }, { run, store: memoryStore({ u1: { glab: 'gitlab.com' } }) }), null);
-    assert.equal(calls.length, 0);
-  } finally {
-    if (prior === undefined) delete process.env.LLMIDE_CLI_LOGIN; else process.env.LLMIDE_CLI_LOGIN = prior;
-  }
+  const env = { LLMIDE_CLI_LOGIN: '0' };
+  const { run, calls } = fakeRun();
+  assert.equal(await signInCli({ userId: 'u1', provider: 'gitlab', token: TOKEN }, { run, store: memoryStore(), env, config: SINGLE_USER }), null);
+  assert.equal(await signOutCli({ userId: 'u1', provider: 'gitlab' }, { run, store: memoryStore({ u1: { glab: 'gitlab.com' } }), env }), null);
+  assert.equal(calls.length, 0);
 });
+
+// ---- item 1: a shared core never signs the one OS-level CLI in for every member ----
+
+test('cliLoginMode: single-user cores are on, remote and hub cores are shared, the env var overrides', () => {
+  assert.equal(cliLoginMode({}, SINGLE_USER), 'on');
+  assert.equal(cliLoginMode({}, SHARED), 'shared');
+  assert.equal(cliLoginMode({}, HUB), 'shared');
+  assert.equal(cliLoginMode({ LLMIDE_CLI_LOGIN: '1' }, SHARED), 'on', 'explicit opt-in');
+  assert.equal(cliLoginMode({ LLMIDE_CLI_LOGIN: '0' }, SINGLE_USER), 'off');
+});
+
+test('a shared (remote) core does not sign in and says so; nothing runs and nothing is recorded', async () => {
+  const { run, calls } = fakeRun();
+  const store = memoryStore();
+  const note = await signInCli({ userId: 'u1', provider: 'gitlab', token: TOKEN }, { run, store, env: {}, config: SHARED });
+  assert.deepEqual(note, { provider: 'gitlab', status: 'shared_server', message: "Shared server: gh/glab were not signed in; each user's token stays in the app." });
+  assert.equal(calls.length, 0);
+  assert.deepEqual(store.get('u1'), {});
+  assert.ok(!JSON.stringify(note).includes(TOKEN));
+});
+
+test('a hub core also does not sign in, for GitHub too', async () => {
+  const { run, calls } = fakeRun();
+  const note = await signInCli({ userId: 'u1', provider: 'github', token: GH_TOKEN }, { run, store: memoryStore(), env: {}, config: HUB });
+  assert.equal(note.status, 'shared_server');
+  assert.equal(calls.length, 0);
+});
+
+test('LLMIDE_CLI_LOGIN=1 is the explicit opt-in for a shared core', async () => {
+  const { run, calls } = fakeRun();
+  const store = memoryStore();
+  const note = await signInCli({ userId: 'u1', provider: 'github', token: GH_TOKEN }, { run, store, env: { LLMIDE_CLI_LOGIN: '1' }, config: SHARED });
+  assert.equal(note.status, 'signed_in');
+  assert.equal(loginCalls(calls).length, 1);
+});
+
+// ---- item 2: a login the user already has is left alone ----
+
+test('an existing login the app did not make is left as is: no login, no marker, a note', async () => {
+  const { run, calls } = fakeRun(undefined, { code: 0, stdout: 'Logged in', stderr: '' });
+  const store = memoryStore();
+  const note = await signInCli({ userId: 'u1', provider: 'gitlab', token: TOKEN, gitlabBaseUrl: 'https://gitlab.com' }, { run, store, config: SINGLE_USER });
+  assert.deepEqual(note, { provider: 'gitlab', status: 'already_signed_in', message: 'glab was already signed in for gitlab.com; left as is.' });
+  assert.equal(loginCalls(calls).length, 0, 'the token is not sent');
+  assert.deepEqual(calls.map((c) => c.args), [['auth', 'status', '--hostname', 'gitlab.com']]);
+  assert.deepEqual(store.get('u1'), {});
+});
+
+test('a revoked or invalid existing login (auth status fails) is signed in again as before', async () => {
+  const { run, calls } = fakeRun({ code: 0, stdout: '', stderr: '' }, { code: 1, stdout: '', stderr: 'token is invalid' });
+  const store = memoryStore();
+  const note = await signInCli({ userId: 'u1', provider: 'github', token: GH_TOKEN }, { run, store, config: SINGLE_USER });
+  assert.equal(note.status, 'signed_in');
+  assert.equal(loginCalls(calls).length, 1);
+  assert.deepEqual(store.get('u1'), { gh: 'github.com' });
+});
+
+test('an app-made login re-signs in even though auth status is 0 (the app owns it, so the token is refreshed)', async () => {
+  const { run, calls } = fakeRun({ code: 0, stdout: '', stderr: '' }, { code: 0, stdout: '', stderr: '' });
+  const store = memoryStore({ u1: { glab: 'gitlab.com' } });
+  const note = await signInCli({ userId: 'u1', provider: 'gitlab', token: TOKEN }, { run, store, config: SINGLE_USER });
+  assert.equal(note.status, 'signed_in');
+  assert.equal(loginCalls(calls).length, 1);
+  assert.equal(calls.filter((c) => c.args.includes('status')).length, 0, 'no status probe for the app\'s own host');
+});
+
+// ---- item 3: a host change signs the old host out first (only if the app made that login) ----
+
+test('a new GitLab host signs the old app-made host out first, then signs the new one in', async () => {
+  const { run, calls } = fakeRun();
+  const store = memoryStore({ u1: { glab: 'old.example.com' } });
+  const note = await signInCli({ userId: 'u1', provider: 'gitlab', token: TOKEN, gitlabBaseUrl: 'https://new.example.com' }, { run, store, config: SINGLE_USER });
+  assert.equal(note.status, 'signed_in');
+  assert.deepEqual(calls.map((c) => c.args.slice(0, 3)), [
+    ['auth', 'logout', '--hostname'], ['auth', 'status', '--hostname'], ['auth', 'login', '--hostname'],
+  ]);
+  assert.equal(calls[0].args[3], 'old.example.com');
+  assert.equal(calls[2].args[3], 'new.example.com');
+  assert.deepEqual(store.get('u1'), { glab: 'new.example.com' });
+});
+
+test('if signing the old host out fails, the new host is not signed in and the old marker stays', async () => {
+  const { run, calls } = fakeRun(
+    (ctx) => (ctx.args.includes('logout') ? { code: 2, stdout: '', stderr: '' } : { code: 0, stdout: '', stderr: '' }),
+  );
+  const store = memoryStore({ u1: { glab: 'old.example.com' } });
+  const note = await signInCli({ userId: 'u1', provider: 'gitlab', token: TOKEN, gitlabBaseUrl: 'https://new.example.com' }, { run, store, config: SINGLE_USER });
+  assert.equal(note.status, 'failed');
+  assert.equal(note.message, 'Could not sign out of glab for old.example.com first (it exited with code 2), so glab was not signed in for new.example.com.');
+  assert.equal(loginCalls(calls).length, 0);
+  assert.deepEqual(store.get('u1'), { glab: 'old.example.com' });
+  assert.ok(!JSON.stringify(note).includes(TOKEN));
+});
+
+test('a hand-made login is never signed out on a host change (no marker for the old host)', async () => {
+  const { run, calls } = fakeRun();
+  const store = memoryStore();
+  await signInCli({ userId: 'u1', provider: 'gitlab', token: TOKEN, gitlabBaseUrl: 'https://new.example.com' }, { run, store, config: SINGLE_USER });
+  assert.equal(logoutCalls(calls).length, 0);
+});
+
+// ---- logout ----
 
 test('logout runs only when the app made the login (marker present)', async () => {
   const { run, calls } = fakeRun();
   const store = memoryStore({ u1: { glab: 'gitlab.example.com' } });
-  const note = await signOutCli({ userId: 'u1', provider: 'gitlab' }, { run, store });
+  const note = await signOutCli({ userId: 'u1', provider: 'gitlab' }, { run, store, env: {} });
   assert.deepEqual(calls[0].args, ['auth', 'logout', '--hostname', 'gitlab.example.com']);
   assert.equal(calls[0].command, 'glab');
   assert.equal(note.status, 'signed_out');
@@ -161,15 +269,15 @@ test('logout runs only when the app made the login (marker present)', async () =
 test('no marker means no logout: a login the user made by hand is never removed', async () => {
   const { run, calls } = fakeRun();
   const store = memoryStore({ u1: { gh: 'github.com' } });
-  assert.equal(await signOutCli({ userId: 'u1', provider: 'gitlab' }, { run, store }), null);
-  assert.equal(await signOutCli({ userId: 'u2', provider: 'github' }, { run, store }), null);
+  assert.equal(await signOutCli({ userId: 'u1', provider: 'gitlab' }, { run, store, env: {} }), null);
+  assert.equal(await signOutCli({ userId: 'u2', provider: 'github' }, { run, store, env: {} }), null);
   assert.equal(calls.length, 0);
 });
 
 test('a failed logout keeps the marker so a later Clear token retries it', async () => {
   const { run } = fakeRun({ code: 2, stdout: '', stderr: '' });
   const store = memoryStore({ u1: { gh: 'github.com' } });
-  const note = await signOutCli({ userId: 'u1', provider: 'github' }, { run, store });
+  const note = await signOutCli({ userId: 'u1', provider: 'github' }, { run, store, env: {} });
   assert.equal(note.status, 'failed');
   assert.deepEqual(store.get('u1'), { gh: 'github.com' });
 });
@@ -177,8 +285,16 @@ test('a failed logout keeps the marker so a later Clear token retries it', async
 test('a logout of a CLI that is gone clears the marker quietly', async () => {
   const store = memoryStore({ u1: { glab: 'gitlab.com' } });
   const enoent = Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
-  const note = await signOutCli({ userId: 'u1', provider: 'gitlab' }, { run: async () => { throw enoent; }, store });
+  const note = await signOutCli({ userId: 'u1', provider: 'gitlab' }, { run: async () => { throw enoent; }, store, env: {} });
   assert.equal(note, null);
+  assert.deepEqual(store.get('u1'), {});
+});
+
+test('a logout that is already "not logged in" counts as done', async () => {
+  const store = memoryStore({ u1: { gh: 'github.com' } });
+  const { run } = fakeRun({ code: 1, stdout: '', stderr: 'not logged in to github.com' });
+  const note = await signOutCli({ userId: 'u1', provider: 'github' }, { run, store, env: {} });
+  assert.equal(note.status, 'signed_out');
   assert.deepEqual(store.get('u1'), {});
 });
 

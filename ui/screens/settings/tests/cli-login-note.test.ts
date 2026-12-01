@@ -21,6 +21,13 @@ test("a missing CLI and a failed sign-in are hints, not errors", () => {
   assert.deepEqual(failed, { tone: "hint", text: "Could not sign in glab: it exited with code 1." });
 });
 
+test("an existing login left alone is a success line; a shared server is a hint", () => {
+  const left = cliLoginNoteOf({ cliLogin: { provider: "gitlab", status: "already_signed_in", message: "glab was already signed in for gitlab.com; left as is." } });
+  assert.equal(left?.tone, "ok");
+  const shared = cliLoginNoteOf({ cliLogin: { provider: "gitlab", status: "shared_server", message: "Shared server: gh/glab were not signed in; each user's token stays in the app." } });
+  assert.equal(shared?.tone, "hint");
+});
+
 test("no cliLogin field (a non-forge key, or an older core) gives no note", () => {
   assert.equal(cliLoginNoteOf({ ok: true }), null);
   assert.equal(cliLoginNoteOf(undefined), null);
