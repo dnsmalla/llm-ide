@@ -43,7 +43,7 @@ export interface StartInput {
   start: { repoRel: string; task: string; item: WorkItem } | null;
   command: string | undefined;
   oneItem: boolean;
-  /** `loopRunsInWorktree(...)` (false for a check-only loop, which works on the project folder), decided by the caller before approval so a blocked stage refuses first. */
+  /** `loopRunsInWorktree(...)` (false for a check-only loop, which works on the project folder), decided by the caller before approval so a refused run asks for no approval. */
   useWorktree: boolean;
   projectRoot: string | null;
   workRoot: string | null;

@@ -152,12 +152,20 @@ const HIDDEN = /[​-‏‪-‮⁦-⁩﻿]/g;
 
 export function decodeDiff(raw: unknown): SelfHealDiff | null {
   if (!isRecord(raw) || typeof raw.text !== "string" || typeof raw.truncated !== "boolean" || typeof raw.patchId !== "string" || !/^[0-9a-f]{64}$/.test(raw.patchId)) return null;
-  const files = Array.isArray(raw.files) ? raw.files.filter((f): f is string => typeof f === "string" && f.length > 0 && f.length <= 400).slice(0, 100) : [];
-  return { text: raw.text.replace(HIDDEN, "�"), truncated: raw.truncated, patchId: raw.patchId, files };
+  const names = (v: unknown): string[] => (Array.isArray(v) ? v.filter((f): f is string => typeof f === "string" && f.length > 0 && f.length <= 400).slice(0, 100) : []);
+  return { text: raw.text.replace(HIDDEN, "�"), truncated: raw.truncated, patchId: raw.patchId, files: names(raw.files), existingTests: names(raw.existingTests) };
+}
+
+/** The warning shown above the diff when the fix changes existing tests (an older host sends no list: no warning). */
+export function existingTestsWarning(files: readonly string[]): string | null {
+  if (files.length === 0) return null;
+  const shown = files.slice(0, 10).join(", ");
+  const more = files.length > 10 ? ` and ${files.length - 10} more` : "";
+  return `This fix changes existing tests: ${shown}${more}. Check that it does not weaken them.`;
 }
 
 /** Test files are allowed to change (a fix often needs it) but must be called out in the review. */
 export function isTestFile(path: string): boolean {
   const p = path.replaceAll("\\", "/");
-  return /(^|\/)tests?\//.test(p) || /\.test\.[^/]+$/.test(p) || /(^|\/)__tests__\//.test(p);
+  return /(^|\/)(tests?|__tests__)\//.test(p) || /\.(test|spec)\.[^/]+$/.test(p) || /_tests?\.[^/]+$/.test(p);
 }

@@ -142,7 +142,7 @@ async function runShell(task: TaskDef, ctx: TaskRunContext): Promise<TaskResult>
     markCancelled: () => {},
   };
   const result = await runOneStage(exec, stage, shellLoop(task, stage), [], { reason: null, isError: false });
-  if (!result.ok && stage.kind === "regressionSweep") {
+  if (!result.ok && !result.cancelled && stage.kind === "regressionSweep") {
     // Same post-failure rule as the Loop screen: a fixed fault that no longer verifies is reopened.
     for (const rel of faultPathsFromOutput(result.output)) await reopenFault(ctx.fs, rel).catch(() => false);
   }

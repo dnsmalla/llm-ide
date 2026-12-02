@@ -772,7 +772,7 @@ async function runInWorktree(d: RunManagerDeps, run: ManagedRun, fs: FsApi): Pro
     run.markerPath = marker;
   }
   const ctx: StageExecContext = {
-    projectRoot: run.live.projectRoot, runId: run.live.runId, runRoot: info.worktree, fs, host: d.host, core: d.core, log,
+    projectRoot: run.live.projectRoot, runId: run.live.runId, runRoot: info.worktree, workPrefix: repoPrefixFor(run.live.projectRoot, info.repo), fs, host: d.host, core: d.core, log,
     approvalToken: async () => token, signal: run.abort.signal,
     isCancelled: () => run.cancelled, markCancelled: () => { run.cancelled = true; }, markLinkLost: () => { run.linkLost = true; },
   };

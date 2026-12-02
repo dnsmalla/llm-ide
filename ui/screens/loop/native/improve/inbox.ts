@@ -8,7 +8,7 @@ import type { LoopDefinition, LoopProjectStore } from "../model.ts";
 import { boundedLesson, decodeLessons, encodeLessons, SELF_IMPROVEMENT_DIR, type LessonEntry } from "../lessons.ts";
 import { saveLoops, loadLoops, type LoopFs } from "../store.ts";
 import type { CoreFetch } from "../stage-exec.ts";
-import { applyChange, type ImprovementChange } from "./change.ts";
+import { applyChange, isPinnedGateStage, type ImprovementChange } from "./change.ts";
 import { appendChangeLines, changeLine, parseChangeLog, type ChangeLine } from "./changes-log.ts";
 
 const SOURCE_RE = /^[A-Za-z0-9._-]{1,100}$/;
@@ -135,6 +135,8 @@ export async function adoptInboxItem(deps: InboxDeps, item: InboxLoopItem): Prom
     const stage = key ? loop.config.stages.find((s) => s.defaultKey === key) : undefined;
     const text = boundedLesson(item.lesson.text);
     if (!stage || text === "") throw new Error("This project has no matching step");
+    // Same rule as a change (change.ts): a gate step judges the run, so a lesson could steer its verdict. Refused, not skipped.
+    if (isPinnedGateStage(stage)) throw new Error("This project's matching step is a gate step, and a gate step cannot take a lesson");
     stage.promptAddendum = stage.promptAddendum ? `${stage.promptAddendum.trim()}\n${text}`.slice(0, 2000) : text;
     const saved = await saveLoops(deps.fs, store, load.hash);
     await removeFromInbox(deps.fs, item);

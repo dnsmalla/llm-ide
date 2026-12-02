@@ -89,6 +89,34 @@ fn stage_in_a_run_runs_in_the_worktree_not_the_project() {
 }
 
 #[test]
+fn fault_verify_in_a_run_runs_in_the_worktree_and_reads_the_project_fault() {
+    use crate::loops::worktree::prepare_in;
+    use crate::loops::worktree_test_support::no_forget;
+    let root = project_repo("jobs-fault-wt");
+    let faults = root.join("system").join("faults");
+    std::fs::create_dir_all(&faults).unwrap();
+    std::fs::write(faults.join("f1.md"), "---\nverify: printf wt > marker.txt\n---\nbody\n").unwrap();
+    let info = prepare_in(&root, &root, "jf2", None, "task", &no_forget).unwrap();
+    let req = JobReq {
+        fix: false,
+        graph: None,
+        kind: JobKind::Fault,
+        stage_id: String::new(),
+        loop_id: String::new(),
+        rel: "system/faults/f1.md".into(),
+        run_id: Some("jf2".into()),
+        expected_hash: Some(command_hash("printf wt > marker.txt")),
+        timeout_secs: Some(30),
+    };
+    let cancel = AtomicBool::new(false);
+    let run = run_job(&root, &req, &ShellEnv::LoginShell, None, &cancel).unwrap();
+    assert_eq!(run["exitCode"], 0);
+    assert!(std::path::Path::new(&info.worktree).join("marker.txt").exists(), "the verify runs in the run's worktree");
+    assert!(!root.join("marker.txt").exists(), "the project's own tree stays untouched");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn regression_stage_is_refused_in_a_worktree() {
     let root = project_repo("jobs-regr");
     std::fs::create_dir_all(root.join("system")).unwrap();

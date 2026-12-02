@@ -33,6 +33,11 @@ const sorted = (loop: LoopDefinition): LoopStage[] => [...loop.config.stages].so
 
 const cleanAddendum = cleanLesson;
 
+/** A gate step (factory-review, factory-intake): it judges the run, so no lesson may be added to it. */
+export function isPinnedGateStage(stage: LoopStage): boolean {
+  return stage.skillId !== null && PINNED_SKILLS.has(stage.skillId);
+}
+
 /** A skill stage that is not one of the pinned gate skills. */
 function isMovable(stage: LoopStage): boolean {
   return stage.kind === "skill" && !(stage.skillId !== null && PINNED_SKILLS.has(stage.skillId));
@@ -137,7 +142,7 @@ function check(raw: unknown, loop: LoopDefinition, strict: boolean): Verdict {
   const { before, after } = raw;
   if ((before !== null && typeof before !== "string") || typeof after !== "string") return no("the addendum must be text");
   // Pinned skills judge the run; a lesson there could talk the judge into approving.
-  if (strict && stage.skillId !== null && PINNED_SKILLS.has(stage.skillId)) return no("a gate step cannot take a lesson");
+  if (strict && isPinnedGateStage(stage)) return no("a gate step cannot take a lesson");
   const text = cleanAddendum(after);
   if (strict && (text === "" || text.length > MAX_ADDENDUM_CHARS)) return no(`the addendum must be 1 to ${MAX_ADDENDUM_CHARS} characters`);
   return { ok: true, change: { op: "setPromptAddendum", ...head, before, after: text } };

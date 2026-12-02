@@ -10,12 +10,18 @@ export const SIGNAL_KINDS = Object.freeze([
 export const USER_SIGNAL_KINDS = Object.freeze(['loop_edited', 'sent_back', 'human_review', 'output_edited']);
 
 const MAX_STRING = 20_000;
+/** Most signals one review reads. A full window that yields no proposal still moves the cursor (see saveProposals). */
+export const REVIEW_WINDOW = 200;
 const BASELINE_RUNS = 10;
 const OUTCOME_RUNS = 5;
 const MIN_RUNS = 3;
 const RATE_STEP = 0.2;
 const COST_STEP = 0.25;
 const EPS = 1e-9;
+// A run the user stopped, a pause that timed out or a lost link is recorded `aborted`: it was interrupted, not judged,
+// so it is left out of the baseline, the outcome window, the pass rate and the auto-review count. An empty or unknown
+// status code stays in: it is not clearly an interruption, and dropping it could hide a real failure.
+const COUNTED_RUN_SQL = "json_extract(payload, '$.statusCode') IS NOT 'aborted'";
 
 const err = (code, message, status = 400) => new AppError(code, message, { status });
 
@@ -91,7 +97,7 @@ const toSignal = (row) => ({
  * `lastId` is the highest signal id returned (pass it as the new `cursor`). Only signals after the
  * cursor are returned; an old outcome is never carried over (the panel highlights a "worse" one with Undo).
  */
-export function signalsSinceReview(db, userId, projectId, loopId, { limit = 200 } = {}) {
+export function signalsSinceReview(db, userId, projectId, loopId, { limit = REVIEW_WINDOW } = {}) {
   const cursor = storedCursor(db, userId, projectId, loopId);
   const fresh = db.prepare(
     `SELECT * FROM loop_signals WHERE user_id = ? AND project_id = ? AND loop_id = ? AND id > ?
@@ -100,15 +106,39 @@ export function signalsSinceReview(db, userId, projectId, loopId, { limit = 200 
 
   const finishedRuns = db.prepare(
     `SELECT COUNT(*) AS n FROM loop_signals
-     WHERE user_id = ? AND project_id = ? AND loop_id = ? AND id > ? AND kind = 'run_finished'`,
+     WHERE user_id = ? AND project_id = ? AND loop_id = ? AND id > ? AND kind = 'run_finished' AND ${COUNTED_RUN_SQL}`,
   ).get(userId, projectId, loopId, cursor).n;
   const lastId = fresh.length ? fresh[fresh.length - 1].id : cursor;
   return { cursor, lastId, signals: fresh, finishedRuns };
 }
 
+// The review mark lives in loop_improve_cursor under its own key, so no migration is needed. It records how far the last
+// review read, even when that review saved nothing. Auto-review counts runs after it; the cursor (the signals the next
+// review reads) does not move on an empty review. Keys can never clash: a loop id has no '#'.
+const reviewMarkKey = (loopId) => `${loopId}#reviewed`;
+
+function upsertCursor(db, userId, projectId, loopId, value) {
+  db.prepare(
+    `INSERT INTO loop_improve_cursor (user_id, project_id, loop_id, cursor) VALUES (?, ?, ?, ?)
+     ON CONFLICT(user_id, project_id, loop_id) DO UPDATE SET cursor = excluded.cursor`,
+  ).run(userId, projectId, loopId, value);
+}
+
+/** True when the signals after `from` up to `to` fill a review window: the review then covered all it could read. */
+function windowWasFull(db, userId, projectId, loopId, from, to) {
+  if (to <= from) return false;
+  const n = db.prepare(
+    `SELECT COUNT(*) AS n FROM loop_signals
+     WHERE user_id = ? AND project_id = ? AND loop_id = ? AND id > ? AND id <= ?`,
+  ).get(userId, projectId, loopId, from, to).n;
+  return n >= REVIEW_WINDOW;
+}
+
 /**
- * Stores a review's proposals and advances the cursor in one transaction. Two reviews of the same loop
- * can overlap; the loser sees a moved cursor and must not store a second, stale batch.
+ * Stores a review's proposals in one transaction. Two reviews of the same loop can overlap; the loser sees a moved
+ * cursor and must not store a second, stale batch. The cursor advances only when proposals were saved: a review that
+ * found nothing (or whose proposals were all filtered out) leaves its signals for the next review. Every save moves the
+ * review mark, so auto-review waits for new runs instead of re-reviewing the same ones on every page load.
  */
 export function saveProposals(db, userId, { projectId, loopId, cursor, expectedCursor, proposals }) {
   return db.transaction(() => {
@@ -138,10 +168,12 @@ export function saveProposals(db, userId, { projectId, loopId, cursor, expectedC
       );
       ids.push(id);
     }
-    db.prepare(
-      `INSERT INTO loop_improve_cursor (user_id, project_id, loop_id, cursor) VALUES (?, ?, ?, ?)
-       ON CONFLICT(user_id, project_id, loop_id) DO UPDATE SET cursor = excluded.cursor`,
-    ).run(userId, projectId, loopId, cursor);
+    // A review that read a FULL window and saved nothing still moves past it: otherwise the same 200 signals are read
+    // forever and later signals never reach the model.
+    if (ids.length > 0 || windowWasFull(db, userId, projectId, loopId, expectedCursor, cursor)) {
+      upsertCursor(db, userId, projectId, loopId, cursor);
+    }
+    upsertCursor(db, userId, projectId, reviewMarkKey(loopId), cursor);
     return { ids };
   })();
 }
@@ -182,7 +214,7 @@ const getRow = (db, userId, id) => db.prepare(
 function baselineFor(db, userId, row) {
   const recent = db.prepare(
     `SELECT id, payload FROM loop_signals
-     WHERE user_id = ? AND project_id = ? AND loop_id = ? AND kind = 'run_finished'
+     WHERE user_id = ? AND project_id = ? AND loop_id = ? AND kind = 'run_finished' AND ${COUNTED_RUN_SQL}
      ORDER BY id DESC LIMIT ?`,
   ).all(userId, row.project_id, row.loop_id, BASELINE_RUNS);
   const stageName = parseJson(row.change)?.stageName;
@@ -329,7 +361,7 @@ function evaluateOutcomes(db, userId, projectId, loopId) {
     if (!baseline) continue;
     const after = db.prepare(
       `SELECT payload FROM loop_signals
-       WHERE user_id = ? AND project_id = ? AND loop_id = ? AND kind = 'run_finished' AND id > ?
+       WHERE user_id = ? AND project_id = ? AND loop_id = ? AND kind = 'run_finished' AND id > ? AND ${COUNTED_RUN_SQL}
        ORDER BY id LIMIT ?`,
     ).all(userId, projectId, loopId, baseline.sinceId ?? 0, OUTCOME_RUNS);
     if (after.length < OUTCOME_RUNS) continue;
@@ -385,6 +417,8 @@ export function loopState(db, userId, { projectId, loops }, { textFor = null } =
   for (const loop of loops) {
     evaluateOutcomes(db, userId, projectId, loop.loopId);
     const cursor = storedCursor(db, userId, projectId, loop.loopId);
+    // Auto-review counts from the later of the cursor and the review mark (see saveProposals).
+    const since = Math.max(cursor, storedCursor(db, userId, projectId, reviewMarkKey(loop.loopId)));
     const rows = db.prepare(
       `SELECT * FROM loop_improvements WHERE user_id = ? AND project_id = ? AND loop_id = ?
        ORDER BY created_at DESC, rowid DESC`,
@@ -392,8 +426,8 @@ export function loopState(db, userId, { projectId, loops }, { textFor = null } =
     result[loop.loopId] = {
       finishedRunsSinceReview: db.prepare(
         `SELECT COUNT(*) AS n FROM loop_signals
-         WHERE user_id = ? AND project_id = ? AND loop_id = ? AND id > ? AND kind = 'run_finished'`,
-      ).get(userId, projectId, loop.loopId, cursor).n,
+         WHERE user_id = ? AND project_id = ? AND loop_id = ? AND id > ? AND kind = 'run_finished' AND ${COUNTED_RUN_SQL}`,
+      ).get(userId, projectId, loop.loopId, since).n,
       proposals: rows.filter((r) => r.status === 'proposed'),
       history: rows.filter((r) => r.status !== 'proposed' && r.status !== 'superseded'),
     };

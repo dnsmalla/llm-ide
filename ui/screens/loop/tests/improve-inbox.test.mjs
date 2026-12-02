@@ -117,3 +117,17 @@ test("a lesson of the source's own custom step (no stage key) never lands on thi
   const after = await loadLoops(fs);
   assert.equal(after.store.loops.find((l) => l.id === loop.id).config.stages.find((s) => s.id === "my-custom").promptAddendum ?? null, null);
 });
+
+test("a lesson for a gate step (factory-review / factory-intake) is refused as a change would be, and stays in the inbox", async () => {
+  const { fs, load, loop, stage } = await setup();
+  // This project's matching step is a pinned gate skill: a lesson there could steer the judge.
+  const store = structuredClone(load.store);
+  store.loops.find((l) => l.id === loop.id).config.stages.find((s) => s.id === stage.id).skillId = "skills/factory-review";
+  const saved = await saveLoops(fs, store, load.hash);
+  const [item] = await readLoopInbox(fs, store, [{ name: SRC, projectName: "web-shop" }]);
+  assert.equal(item.loopId, loop.id, "the item does match the gate step, so only the gate rule refuses it");
+  await assert.rejects(adoptInboxItem({ fs, load: { store, hash: saved.hash }, runningLoopIds: new Set() }, item), /gate step cannot take a lesson/);
+  assert.match(fs.map.get(`${IN}/lessons.json`), /Name the files you read/, "a refused lesson stays in the inbox");
+  const after = await loadLoops(fs);
+  assert.equal(after.store.loops.find((l) => l.id === loop.id).config.stages.find((s) => s.id === stage.id).promptAddendum ?? null, null);
+});

@@ -177,7 +177,15 @@ repair). Set up, Intake, Intake gate, Plan and Implement are `runOnce`; Verify,
 Review and Review gate run every iteration. The template forces
 `alwaysUseWorktree`. After a passed run the Loop screen shows the diff with Ship
 (a draft PR/MR through `POST /kb/loop/ship`) and Discard (removes the worktree
-and branch). The worktree is never removed any other way. A loop that runs in a worktree cannot carry a Regression stage; the host refuses it.
+and branch). The worktree is never removed any other way.
+
+**Regression in a worktree.** A Regression stage runs in a worktree run too. Its fault reports and the user's regression
+checks are read from the project (`system/faults`, `system/self-improvement/regressions`), never from the worktree: they are
+not part of the code tree. Only each fault's `verify` command runs in the run's worktree, through `loop_run_fault_verify`
+with the run id, and Stop on that run cancels it. The native approval is still the project's: the grant is checked against
+the project's canonical folders exactly as on the main tree, and a command changed after approval is refused. The same
+command over SSH runs on the server (`loop_job_start`, kind `fault`) with the run's worktree there. A check-only loop
+(Regression alone, Plan) still runs on the project folder with no worktree.
 
 ### Step reviews and the final review
 

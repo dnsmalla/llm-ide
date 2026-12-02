@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { decodeDiff, isTestFile, decodeIncidents, decodePrepared, decodeVerified, incidentSummary, proposalsOf, STATUS_TEXT } from "../self-heal-model.ts";
+import { decodeDiff, existingTestsWarning, isTestFile, decodeIncidents, decodePrepared, decodeVerified, incidentSummary, proposalsOf, STATUS_TEXT } from "../self-heal-model.ts";
 
 const row = (o: Record<string, unknown> = {}) => ({
   id: "3f9a1c0b7d2e4a65", source: "server", category: "POST /kb/notes/:id", message: "db is locked",
@@ -50,7 +50,7 @@ test("host answers are decoded strictly; hidden marks in a diff are made visible
   assert.equal(decodePrepared({ ...proposal, baseCommit: "HEAD" }), null);
   assert.deepEqual(decodeVerified({ batch: "b", passed: true, timedOut: false, hasChanges: false, reverted: ["Makefile", 3], output: "ok" }), { batch: "b", passed: true, timedOut: false, hasChanges: false, reverted: ["Makefile"], output: "ok" });
   assert.equal(decodeVerified({ batch: "b", passed: "yes" }), null);
-  assert.deepEqual(decodeDiff({ text: "+a‮b\n", truncated: false, patchId: "f".repeat(64) }), { text: "+a�b\n", truncated: false, patchId: "f".repeat(64), files: [] });
+  assert.deepEqual(decodeDiff({ text: "+a‮b\n", truncated: false, patchId: "f".repeat(64) }), { text: "+a�b\n", truncated: false, patchId: "f".repeat(64), files: [], existingTests: [] });
   assert.equal(decodeDiff({ text: "x", truncated: false, patchId: "short" }), null);
 });
 
@@ -61,6 +61,26 @@ test("decodeDiff carries changed files and flags test paths", () => {
   assert.equal(isTestFile("src/tests/b.ts"), true);
   assert.equal(isTestFile("extension/server.mjs"), false);
   assert.deepEqual(decodeDiff({ text: "", truncated: false, patchId: "a".repeat(64) })?.files, [], "older host: no list");
+});
+
+test("decodeDiff carries the existing tests the patch changes, and an older host has none", () => {
+  const d = decodeDiff({ text: "diff", truncated: false, patchId: "a".repeat(64), files: ["extension/a.test.mjs"], existingTests: ["extension/a.test.mjs", 7, ""] });
+  assert.deepEqual(d?.existingTests, ["extension/a.test.mjs"]);
+  assert.deepEqual(decodeDiff({ text: "", truncated: false, patchId: "a".repeat(64) })?.existingTests, [], "older host: no list");
+});
+
+test("existingTestsWarning names the changed tests and is absent when there are none", () => {
+  assert.equal(existingTestsWarning([]), null);
+  assert.equal(existingTestsWarning(["extension/a.test.mjs"]), "This fix changes existing tests: extension/a.test.mjs. Check that it does not weaken them.");
+  const many = Array.from({ length: 12 }, (_, i) => `t/${i}.test.ts`);
+  const text = existingTestsWarning(many) ?? "";
+  assert.match(text, /t\/9\.test\.ts and 2 more\. Check/);
+  assert.ok(!text.includes("t/10.test.ts"));
+});
+
+test("isTestFile follows the shared test-file conventions", () => {
+  for (const p of ["ui/x/__tests__/a.ts", "ui/x.spec.tsx", "pkg/y_test.go", "src/z_tests.rs", "tests/root.mjs"]) assert.equal(isTestFile(p), true, p);
+  for (const p of ["src/testing.ts", "desktop/src-tauri/src/latest.rs", "ui/contest.ts"]) assert.equal(isTestFile(p), false, p);
 });
 
 test("decodeIncidents keeps the attempt history line by line, cleaned, and tolerates an older core without it", () => {

@@ -165,16 +165,27 @@ pub(crate) fn root_for(run_id: Option<&str>) -> Result<(PathBuf, PathBuf), Strin
     }
 }
 
-/// Reads a fault report's `verify` command (frontmatter) and runs it in the git root, but ONLY when the host holds
-/// a native approval for this exact project-relative path and command hash. The webview supplies only the path.
+/// `run_fault_verify_gated_at` for the main working tree (no run). The tests use it; the command uses the `_at` form.
+#[cfg(test)]
 pub(crate) fn run_fault_verify_gated(root: &Path, rel: &str, timeout_secs: Option<u64>, store: &ApprovalStore, token: Option<&str>) -> Result<StageRun, String> {
+    run_fault_verify_gated_at(root, None, rel, timeout_secs, store, token)
+}
+
+/// Reads a fault report's `verify` command (frontmatter) and runs it, but ONLY when the host holds a native approval
+/// for this exact project-relative path and command hash. The webview supplies only the path. The fault report and the
+/// approval are the PROJECT's (`root`), exactly as before; `run` is `Some((worktree, run_id))` only to choose the cwd:
+/// the command then runs in the run's worktree and stops only on that run's cancel. `None` runs it in the work root.
+pub(crate) fn run_fault_verify_gated_at(root: &Path, run: Option<(&Path, &str)>, rel: &str, timeout_secs: Option<u64>, store: &ApprovalStore, token: Option<&str>) -> Result<StageRun, String> {
     let command = fault_verify_command_in(root, rel)?;
     let (project, work) = canonical_roots(root)?;
     let key = normalized_rel(rel)?;
     let token = token.ok_or_else(|| "this fault verify command needs a native host approval before it can run".to_string())?;
     // This path runs on this computer only, so the grant is bound to no backend (None), as it always was.
     store.authorize_fault_at(token, &project, &work, &key, &command, None, crate::confirm::now_ms())?;
-    run_command_at(&work, &command, timeout_secs)
+    match run {
+        Some((worktree, run_id)) => run_command_keyed(worktree, &command, timeout_secs, run_id),
+        None => run_command_at(&work, &command, timeout_secs),
+    }
 }
 
 /// Runs one already-saved stage. A shell stage requires a native host approval pinned to its exact command; a
@@ -430,19 +441,26 @@ pub async fn loop_environment_check() -> Result<EnvironmentStatus, LoopError> {
 }
 
 #[tauri::command]
-pub async fn loop_run_fault_verify(rel: String, approval_token: Option<String>, timeout_secs: Option<u64>) -> Result<StageRun, LoopError> {
-    clear_cancel("");
+pub async fn loop_run_fault_verify(rel: String, approval_token: Option<String>, timeout_secs: Option<u64>, run_id: Option<String>) -> Result<StageRun, LoopError> {
+    clear_cancel(run_id.as_deref().unwrap_or(""));
+    let (local_run, remote_run) = (run_id.clone(), run_id.clone());
     let (remote_rel, remote_token) = (rel.clone(), approval_token.clone());
     loop_backend::switch(
         move || {
-            let root = crate::project::active_root().ok_or_else(|| "open a project first".to_string())?;
-            crate::fs_ops::checked_root(&root).map_err(|e| e.message)?;
-            run_fault_verify_gated(&root, &rel, timeout_secs, crate::loop_approval::store(), approval_token.as_deref())
+            let store = crate::loop_approval::store();
+            let Some(id) = local_run.as_deref() else {
+                let root = crate::project::active_root().ok_or_else(|| "open a project first".to_string())?;
+                crate::fs_ops::checked_root(&root).map_err(|e| e.message)?;
+                return run_fault_verify_gated_at(&root, None, &rel, timeout_secs, store, approval_token.as_deref());
+            };
+            // A worktree run names its own project and worktree (`root_for`); the grant check stays on the project.
+            let (project, work) = root_for(Some(id))?;
+            run_fault_verify_gated_at(&project, Some((work.as_path(), id)), &rel, timeout_secs, store, approval_token.as_deref())
         },
         move |remote, connector| {
             let backend = loop_backend::backend_identity().map_err(loop_backend::approval_error)?;
             let grant = loop_backend::Grant { store: crate::loop_approval::store(), token: remote_token.as_deref(), backend: backend.as_deref(), now: crate::confirm::now_ms() };
-            loop_backend::remote_fault(remote, connector, &grant, &remote_rel, None, timeout_secs)
+            loop_backend::remote_fault(remote, connector, &grant, &remote_rel, remote_run.as_deref(), timeout_secs)
         },
     )
     .await
@@ -583,6 +601,28 @@ mod tests {
         let err = run_fault_verify_gated(&root, "system/faults/f.md", Some(5), &store, None).unwrap_err();
         assert!(err.contains("native host approval"), "{err}");
         assert!(!marker.exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn fault_verify_in_a_run_runs_in_its_worktree_and_keeps_the_project_approval() {
+        let root = std::fs::canonicalize(project("fault-run", "printf ok")).unwrap();
+        std::fs::create_dir_all(root.join("system/faults")).unwrap();
+        std::fs::write(root.join("system/loop.json"), cmd(r#"{"schemaVersion":2,"loops":[{"id":"l1","name":"L","config":{"stages":[{"id":"r1","name":"Regression","kind":"regressionSweep","enabled":true,"severity":"blocking","order":0}]}}]}"#)).unwrap();
+        std::fs::write(root.join("system/faults/f.md"), cmd("---\nverify: \"printf ran > where.txt\"\nstatus: fixed\n---\nnotes\n")).unwrap();
+        let wt = root.join("system/loop-worktrees/run-1");
+        std::fs::create_dir_all(&wt).unwrap();
+        let wt = std::fs::canonicalize(&wt).unwrap();
+        let store = ApprovalStore::new();
+        let token = approve_stage(&store, &root, "r1");
+        run_fault_verify_gated_at(&root, Some((&wt, "run-1")), "system/faults/f.md", Some(5), &store, Some(&token)).unwrap();
+        assert!(wt.join("where.txt").exists(), "the verify command must run in the run's worktree");
+        assert!(!root.join("where.txt").exists(), "the project's own tree must stay untouched");
+        // The fault report is still read from the project, so the grant check is the project's: no token, no run.
+        std::fs::remove_file(wt.join("where.txt")).unwrap();
+        let err = run_fault_verify_gated_at(&root, Some((&wt, "run-1")), "system/faults/f.md", Some(5), &store, None).unwrap_err();
+        assert!(err.contains("native host approval"), "{err}");
+        assert!(!wt.join("where.txt").exists());
         let _ = std::fs::remove_dir_all(&root);
     }
 

@@ -151,8 +151,7 @@ export function batchRollbackReason(loop: LoopProjectStore["loops"][number]): st
   const first = ordered.findIndex((s) => s.enabled && s.kind === "skill" && isBatchSkill(s.skillId));
   if (first === -1) return null;
   if (!loopRunsInWorktree(loop, false)) {
-    const why = loop.config.alwaysUseWorktree ? "its Regression step re-checks faults in your working tree, so turn that step off" : "turn on “Always run in an isolated worktree” in its options";
-    return `“${loop.name}” applies refactor batches, so it must run in an isolated worktree, where a failed batch is discarded instead of left half-applied in your tree: ${why}.`;
+    return `“${loop.name}” applies refactor batches, so it must run in an isolated worktree, where a failed batch is discarded instead of left half-applied in your tree: turn on “Always run in an isolated worktree” in its options.`;
   }
   // Code is never edited without a stage after it that runs the tests.
   if (!ordered.slice(first + 1).some((s) => s.enabled && s.kind === "shellCommand" && s.severity === "blocking" && (s.command ?? "").trim() !== "")) {

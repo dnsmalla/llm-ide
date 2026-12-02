@@ -204,6 +204,8 @@ export interface SelfHealDiff {
   truncated: boolean;
   patchId: string;
   files: string[];
+  /** Existing test files the patch modifies or deletes: warned about before Apply, never blocked. */
+  existingTests: string[];
 }
 
 /** Plan B's fix run (debug desktop builds). Host commands take a run id only; `agentRun` is the core's Loop agent

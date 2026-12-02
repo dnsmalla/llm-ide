@@ -40,3 +40,53 @@ test("Regression runs the Loop regression stage and never the agent", async () =
   assert.ok(hostCalls.includes("loop_run_fault_verify"));
   assert.match(result.output, /verify passed/);
 });
+
+// A fault-verify result that did not run to completion (timeout, cancel) or a verify that exited non-zero: the task's
+// regression sweep must fail in the first case without writing the fault, and must not write on a cancel.
+function writableFs(writes) {
+  return {
+    ...fakeFs(),
+    async write(path, text) { writes.push({ path, text }); },
+  };
+}
+
+function runWithVerify(verifyResult, writes) {
+  return runTask("regression", {
+    projectRoot: "/p",
+    core: { request: async () => { throw new Error("the agent must not run"); } },
+    host: async (command) => {
+      if (command === "loop_work_root") return "/p";
+      if (command === "loop_run_fault_verify") return verifyResult;
+      return null;
+    },
+    fs: writableFs(writes),
+    log: () => {},
+    approvalToken: async () => "token",
+    changedPaths: async () => [],
+    revert: async () => {},
+    actions: {},
+  });
+}
+
+test("a timed-out fault verify fails the task but reopens nothing", async () => {
+  const writes = [];
+  const result = await runWithVerify({ exitCode: null, stdout: "", stderr: "", timedOut: true }, writes);
+  assert.equal(result.ok, false);
+  assert.match(result.output, /could not verify \(timed out/);
+  assert.deepEqual(writes, []);
+});
+
+test("a cancelled fault verify fails the task as cancelled and reopens nothing", async () => {
+  const writes = [];
+  const result = await runWithVerify({ exitCode: null, stdout: "", stderr: "", timedOut: false, cancelled: true }, writes);
+  assert.equal(result.ok, false);
+  assert.deepEqual(writes, []);
+});
+
+test("a fault verify that exits non-zero reopens the fault", async () => {
+  const writes = [];
+  const result = await runWithVerify({ exitCode: 1, stdout: "", stderr: "x.md:3: boom", timedOut: false }, writes);
+  assert.equal(result.ok, false);
+  assert.deepEqual(writes.map((w) => w.path), ["system/faults/a.md"]);
+  assert.match(writes[0].text, /^status: open$/m);
+});

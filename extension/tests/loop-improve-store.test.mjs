@@ -75,7 +75,7 @@ test('signalsSinceReview returns only rows after the cursor and counts finishedR
   const before = signalsSinceReview(db, userA.id, 'P1', loop);
   assert.equal(before.signals.length, 2);
   assert.equal(before.finishedRuns, 1);
-  saveProposals(db, userA.id, { projectId: 'P1', loopId: loop, cursor: before.lastId, expectedCursor: before.cursor, proposals: [] });
+  saveProposals(db, userA.id, { projectId: 'P1', loopId: loop, cursor: before.lastId, expectedCursor: before.cursor, proposals: [proposal({ stageKey: null })] });
   finish(userA, 'P1', loop, run(false));
   const after = signalsSinceReview(db, userA.id, 'P1', loop);
   assert.equal(after.cursor, before.lastId);
@@ -209,15 +209,62 @@ test("signalsSinceReview returns no carried-over 'worse' outcome: only signals a
   for (let i = 0; i < 5; i += 1) finish(userA, 'P1', loop, run(false));
   loopState(db, userA.id, { projectId: 'P1', loops: [{ loopId: loop, templateKey: 'tpl', stageKeys: [] }] });
   const read = signalsSinceReview(db, userA.id, 'P1', loop);
-  saveProposals(db, userA.id, { projectId: 'P1', loopId: loop, cursor: read.lastId, expectedCursor: read.cursor, proposals: [] });
+  saveProposals(db, userA.id, { projectId: 'P1', loopId: loop, cursor: read.lastId, expectedCursor: read.cursor, proposals: [proposal({ stageKey: null })] });
   assert.equal(signalsSinceReview(db, userA.id, 'P1', loop).signals.length, 0);
 });
 
-test('saveProposals with no proposals keeps pending rows proposed but still advances the cursor', () => {
+test('saveProposals with no proposals keeps pending rows proposed and does not advance the cursor', () => {
   const a = saveProposals(db, userA.id, { projectId: 'P1', loopId: 'keep', cursor: 1, expectedCursor: 0, proposals: [proposal()] });
   saveProposals(db, userA.id, { projectId: 'P1', loopId: 'keep', cursor: 2, expectedCursor: 1, proposals: [] });
   assert.equal(db.prepare('SELECT status FROM loop_improvements WHERE id = ?').get(a.ids[0]).status, 'proposed');
-  assert.equal(storedCursor(userA, 'P1', 'keep'), 2);
+  assert.equal(storedCursor(userA, 'P1', 'keep'), 1);
+});
+
+const okRun = (extra = {}) => run(true, { statusCode: 'success', ...extra });
+const abortedRun = (extra = {}) => run(false, { statusCode: 'aborted', ...extra });
+const askState = (loop) => loopState(db, userA.id, { projectId: 'P1', loops: [{ loopId: loop, templateKey: 'tpl', stageKeys: [] }] });
+const countOutcomes = (loop) => db.prepare(
+  "SELECT COUNT(*) AS n FROM loop_signals WHERE loop_id = ? AND kind = 'improvement_outcome'",
+).get(loop).n;
+
+test('aborted runs (Stop, link lost) are left out of the baseline and the outcome window', () => {
+  const loop = 'aborted-outcome';
+  for (let i = 0; i < 4; i += 1) finish(userA, 'P1', loop, okRun());
+  finish(userA, 'P1', loop, abortedRun());
+  const row = accept(userA, 'P1', loop, { stageKey: null });
+  assert.equal(row.baseline.runs, 4);
+  assert.equal(row.baseline.passRate, 1);
+  // Three interrupted runs come first; if they counted, the window would read 2/5 passing and judge "worse".
+  for (let i = 0; i < 3; i += 1) finish(userA, 'P1', loop, abortedRun());
+  for (let i = 0; i < 4; i += 1) finish(userA, 'P1', loop, okRun());
+  askState(loop);
+  assert.equal(countOutcomes(loop), 0, 'four real runs since accept are not enough yet');
+  finish(userA, 'P1', loop, okRun());
+  const state = askState(loop);
+  assert.equal(countOutcomes(loop), 1);
+  assert.equal(state.loops[loop].history[0].outcome.verdict, 'same');
+  assert.equal(state.loops[loop].history[0].outcome.after.passRate, 1);
+});
+
+test('aborted runs do not count toward the auto-review trigger or the finished-run count', () => {
+  const loop = 'aborted-count';
+  finish(userA, 'P1', loop, abortedRun());
+  finish(userA, 'P1', loop, abortedRun());
+  finish(userA, 'P1', loop, okRun());
+  assert.equal(signalsSinceReview(db, userA.id, 'P1', loop).finishedRuns, 1);
+  assert.equal(askState(loop).loops[loop].finishedRunsSinceReview, 1);
+});
+
+test('an empty review keeps its signals for the next review but does not re-trigger auto-review', () => {
+  const loop = 'empty-review';
+  for (let i = 0; i < 5; i += 1) finish(userA, 'P1', loop, okRun());
+  const read = signalsSinceReview(db, userA.id, 'P1', loop);
+  saveProposals(db, userA.id, { projectId: 'P1', loopId: loop, cursor: read.lastId, expectedCursor: read.cursor, proposals: [] });
+  assert.equal(storedCursor(userA, 'P1', loop), 0, 'the cursor did not move');
+  assert.equal(signalsSinceReview(db, userA.id, 'P1', loop).signals.length, 5, 'the next review still reads them');
+  assert.equal(askState(loop).loops[loop].finishedRunsSinceReview, 0, 'auto-review waits for new runs');
+  for (let i = 0; i < 4; i += 1) finish(userA, 'P1', loop, okRun());
+  assert.equal(askState(loop).loops[loop].finishedRunsSinceReview, 4);
 });
 
 test('output_edited: the same newest SHA is recorded once, a new newest SHA again', () => {
@@ -229,4 +276,25 @@ test('output_edited: the same newest SHA is recorded once, a new newest SHA agai
   assert.equal(edit(['a1', 'b2']).duplicate, false);
   assert.equal(edit(['a1', 'b2']).duplicate, true);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM loop_signals WHERE loop_id = 'oe'").get().n, 2);
+});
+
+test('an empty review of a FULL signal window still advances the cursor, so later signals are read', () => {
+  const loop = 'win-full';
+  const total = store.REVIEW_WINDOW + 5;
+  for (let i = 0; i < total; i += 1) finish(userA, 'P1', loop, run(true));
+  const window = signalsSinceReview(db, userA.id, 'P1', loop);
+  assert.equal(window.signals.length, store.REVIEW_WINDOW);
+  saveProposals(db, userA.id, { projectId: 'P1', loopId: loop, cursor: window.lastId, expectedCursor: window.cursor, proposals: [] });
+  const next = signalsSinceReview(db, userA.id, 'P1', loop);
+  assert.equal(next.cursor, window.lastId);
+  assert.equal(next.signals.length, 5, 'the signals after the full window are read on the next review');
+});
+
+test('an empty review of a SHORT window keeps the cursor, so its signals are reviewed again', () => {
+  const loop = 'win-short';
+  for (let i = 0; i < 3; i += 1) finish(userA, 'P1', loop, run(true));
+  const window = signalsSinceReview(db, userA.id, 'P1', loop);
+  assert.equal(window.signals.length, 3);
+  saveProposals(db, userA.id, { projectId: 'P1', loopId: loop, cursor: window.lastId, expectedCursor: window.cursor, proposals: [] });
+  assert.equal(signalsSinceReview(db, userA.id, 'P1', loop).cursor, window.cursor);
 });
