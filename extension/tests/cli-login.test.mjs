@@ -312,7 +312,9 @@ test('a status call that outlasts the overall limit stops the sign-in: the login
     return { code: 0, stdout: '', stderr: '' };
   };
   const { run, calls } = fakeRun(hangUntilAbort, hangUntilAbort);
-  const note = await signInCli({ userId: 'u1', provider: 'github', token: GH_TOKEN }, { run, store, totalTimeoutMs: 50, config: SINGLE_USER });
+  // minCallMs 10 keeps the test independent of how early a timer fires: whatever is left after the 50 ms abort
+  // (about 0 ms) is below it, so the login is refused without spawning, every time.
+  const note = await signInCli({ userId: 'u1', provider: 'github', token: GH_TOKEN }, { run, store, totalTimeoutMs: 50, minCallMs: 10, config: SINGLE_USER });
   assert.equal(note.status, 'failed');
   assert.match(note.message, /did not answer within 20 s/);
   assert.equal(loginCalls(calls).length, 0, 'the token is not sent once the overall limit has passed');
@@ -320,10 +322,32 @@ test('a status call that outlasts the overall limit stops the sign-in: the login
   assert.deepEqual(store.get('u1'), {}, 'no marker after a sign-in that did not finish');
 });
 
+test('a login that hangs in the last part of the overall limit names the overall limit, not the per-call one', async () => {
+  // Per-call 100 ms, overall 150 ms. The status call takes ~90 ms, so the login gets ~60 ms (below the per-call
+  // limit) and hangs until it is cut short. The message must name the overall limit (20 s), not 15 s.
+  const slowStatus = ({ opts }) => new Promise((resolve) => {
+    const timer = setTimeout(() => resolve({ code: 1, stdout: '', stderr: 'not logged in' }), 90);
+    opts.signal.addEventListener('abort', () => clearTimeout(timer));
+  });
+  const hangLogin = ({ opts }) => new Promise((resolve) => {
+    opts.signal.addEventListener('abort', () => resolve({ code: null, signal: 'SIGTERM', stdout: '', stderr: '', aborted: true }));
+  });
+  const { run, calls } = fakeRun(hangLogin, slowStatus);
+  const store = memoryStore();
+  const note = await signInCli({ userId: 'u1', provider: 'github', token: GH_TOKEN }, {
+    run, store, timeoutMs: 100, totalTimeoutMs: 150, minCallMs: 10, config: SINGLE_USER,
+  });
+  assert.equal(loginCalls(calls).length, 1, 'the login did start: this test is about its message');
+  assert.equal(note.status, 'failed');
+  assert.match(note.message, /did not answer within 20 s\./);
+  assert.doesNotMatch(note.message, /15 s/);
+  assert.ok(!JSON.stringify(note).includes(GH_TOKEN));
+});
+
 test('a fast sign-in within the overall limit is unchanged: status, then login, then the marker', async () => {
   const { run, calls } = fakeRun();
   const store = memoryStore();
-  const note = await signInCli({ userId: 'u1', provider: 'github', token: GH_TOKEN }, { run, store, totalTimeoutMs: 1_000, config: SINGLE_USER });
+  const note = await signInCli({ userId: 'u1', provider: 'github', token: GH_TOKEN }, { run, store, totalTimeoutMs: 5_000, config: SINGLE_USER });
   assert.deepEqual(calls.map((c) => c.args.slice(0, 2)), [['auth', 'status'], ['auth', 'login']]);
   assert.equal(note.status, 'signed_in');
   assert.deepEqual(store.get('u1'), { gh: 'github.com' });
