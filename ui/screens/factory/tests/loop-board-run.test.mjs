@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { WAITING_LANE, afterSend, buildRunEvent, discardTarget, heldState, orderLanes, loopRunCardView, loopRunLanes, loopReadTargets, runBarState, loadHiddenRunIds, loadRunBarInput, saveHiddenRunIds, saveRunBarInput } from "../loop-board-run.ts";
+import { REQUEST_CHANGES_LEAD, WAITING_LANE, afterSend, buildRunEvent, discardTarget, heldState, orderLanes, loopRunCardView, loopRunLanes, loopReadTargets, requestChangesTask, runBarState, loadHiddenRunIds, loadRunBarInput, saveHiddenRunIds, saveRunBarInput, taskRunRefusal } from "../loop-board-run.ts";
+import { RUN_COMMAND_MAX } from "../../loop/native/run-command.ts";
 import { ACTION_LABELS, LANE_DONE, LANE_WAITING, stepLane } from "../board-model.ts";
 
 const stage = (over) => ({ id: "s", name: "S", kind: "skill", order: 0, enabled: true, skillId: "skills/refactor-apply", targetPath: null, ...over });
@@ -151,7 +152,9 @@ test("a failed run sits at the stage that failed, with its loopback and failing 
 test("held runs: waiting approves, reviewDiff waits without Approve, superseded and shipped are Done", () => {
   const base = { statusCode: "awaiting_review", statusSummary: "Passed. Waiting for your review." };
   const waiting = card(base, { worktree: wt }, { kind: "waiting", worktreeRunId: "test-1", mergedMr: null });
-  assert.deepEqual([waiting.lane, waiting.status, waiting.actions], [LANE_WAITING, "awaiting review", ["approve", "openLog", "discard"]]);
+  assert.deepEqual([waiting.lane, waiting.status, waiting.actions], [LANE_WAITING, "awaiting review", ["approve", "requestChanges", "openLog", "discard"]]);
+  const noTask = loopRunCardView({ run: entry({ statusCode: "awaiting_review" }), record: { worktree: wt }, steps: ["Plan"], held: { kind: "waiting", worktreeRunId: "test-1", mergedMr: null }, now: NOW, taskAccepted: false });
+  assert.deepEqual(noTask.actions, ["approve", "openLog", "discard"], "a loop that refuses a task offers no Request changes");
   const diff = card(base, { worktree: wt }, { kind: "reviewDiff" });
   assert.deepEqual([diff.lane, diff.status, diff.actions], [LANE_WAITING, "review the diff", ["openLog", "discard"]]);
   const old = card(base, { worktree: wt }, { kind: "superseded" });
@@ -276,7 +279,7 @@ test("a held check-only run offers Done instead of Approve", () => {
   const run = { ...DONE_RUN, statusCode: "awaiting_review" };
   const view = (checkOnly) => loopRunCardView({ run, record: null, steps: ["A"], held, checkOnly });
   assert.deepEqual(view(true).actions, ["done", "openLog", "discard"]);
-  assert.deepEqual(view(false).actions, ["approve", "openLog", "discard"]);
+  assert.deepEqual(view(false).actions, ["approve", "requestChanges", "openLog", "discard"]);
 });
 
 test("the loop board shows every step of the loop in order, a switched-off one labelled off (same steps as the Loop page)", async () => {
@@ -316,4 +319,32 @@ test("regressionInputs counts the project's checks and fixed faults", async () =
   };
   assert.deepEqual(await regressionInputs(fs), { checks: 2, faults: 1 });
   assert.deepEqual((await listRegressionChecks(fs)).map((c) => c.title), ["A check", "B check"]);
+});
+
+test("a held non-check-only run offers Request changes; a check-only one never does", () => {
+  const held = { kind: "waiting", worktreeRunId: "test-1", mergedMr: null };
+  const plan = loopRunCardView({ run: entry({ statusCode: "awaiting_review" }), record: { worktree: wt }, steps: ["Plan"], held, now: NOW, checkOnly: true });
+  assert.deepEqual(plan.actions, ["done", "openLog", "discard"]);
+  assert.equal(card({ statusCode: "awaiting_review" }, { worktree: wt }, held).actions.includes("requestChanges"), true);
+});
+
+test("the Request changes task leads with the fixed line, carries the note on one line, and stays within the bus cap", () => {
+  assert.equal(requestChangesTask("  fix the\n  tests  "), `${REQUEST_CHANGES_LEAD} fix the tests`);
+  const long = requestChangesTask("x".repeat(5000));
+  assert.ok(long.length <= RUN_COMMAND_MAX, `task is ${long.length} chars`);
+  assert.ok(long.startsWith(REQUEST_CHANGES_LEAD));
+});
+
+test("a task run is refused for an unsupported stage or a batch reason, and accepted otherwise", () => {
+  const ok = { defaultKey: null, config: { stages: [stage({ kind: "skill", skillId: "skills/doc-writer" })] } };
+  assert.equal(taskRunRefusal(ok, null), null);
+  assert.equal(taskRunRefusal(ok, "batch needs a worktree"), "batch needs a worktree");
+  const bad = { defaultKey: null, config: { stages: [stage({ name: "Deploy", kind: "deployThing", skillId: null })] } };
+  assert.match(taskRunRefusal(bad, null), /“Deploy” is a deployThing stage/);
+});
+
+test("a task run is refused for a Refactoring loop, since the refactor driver ignores the task text", () => {
+  const refactor = { defaultKey: "refactor", config: { stages: [stage({ kind: "skill", skillId: "skills/refactor-apply" })] } };
+  assert.match(taskRunRefusal(refactor, null), /Request changes is not available for Refactoring/);
+  assert.equal(taskRunRefusal({ defaultKey: null, config: refactor.config }, null), null, "the same stages under a custom key are fine");
 });

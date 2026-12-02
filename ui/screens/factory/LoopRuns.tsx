@@ -8,7 +8,7 @@ import { invokeHost } from "../shell/host";
 import { pickInputPath } from "../loop/native/pick-input-path.ts";
 import { regressionInputs } from "../loop/native/regression.ts";
 import { createHostFs } from "../explorer/fs";
-import { loadLoops, saveLoops } from "../loop/native/store.ts";
+import { batchRollbackReason, loadLoops, saveLoops } from "../loop/native/store.ts";
 import { finalReviewUnavailableReason, setReviewMode } from "../loop/native/review-ui.ts";
 import { liveRuns, loopIdOfRun, shipHeldRun, subscribe as subscribeRuns } from "../loop/native/run-manager.ts";
 import { FinalReviewToggle } from "./FinalReviewToggle.tsx";
@@ -16,7 +16,7 @@ import { decodeFactoryFields, deleteRunHistory, loadRunRecord, readRecentRuns, t
 import type { RunInfo } from "../loop/native/worktree-run.ts";
 import { decodeAwaiting } from "./columns.ts";
 import type { LoopDefinition } from "../loop/native/model.ts";
-import { afterSend, buildRunEvent, discardTarget, doneState, doneStep, UNSHIPPED_MESSAGE, LOOP_BUSY_MESSAGE, CHECK_ONLY_APPROVE_MESSAGE, heldState, loopRunCardView, loopRunLanes, type HeldState, type LoopLaneStep, loadHiddenRunIds, loadRunBarInput, loopRunsRegression, runBarState, saveHiddenRunIds, saveRunBarInput, type RunBarInput } from "./loop-board-run.ts";
+import { afterSend, buildRunEvent, discardTarget, doneState, doneStep, UNSHIPPED_MESSAGE, LOOP_BUSY_MESSAGE, CHECK_ONLY_APPROVE_MESSAGE, heldState, loopRunCardView, loopRunLanes, requestChangesTask, taskRunRefusal, type HeldState, type LoopLaneStep, loadHiddenRunIds, loadRunBarInput, loopRunsRegression, runBarState, saveHiddenRunIds, saveRunBarInput, type RunBarInput } from "./loop-board-run.ts";
 import { stageDescription } from "./lane-descriptions.ts";
 import { addRunTombstone, loadRunTombstones, saveRunTombstones, withTombstones, type RunTombstone } from "../loop/native/run-tombstones.ts";
 import { RUN_COMMAND_MAX } from "../loop/native/run-command.ts";
@@ -287,12 +287,14 @@ export function LoopRuns({ projectRoot, scope, scopeId = null, active, serverFil
   } : null;
 
   const checkOnly = boardLoop !== null && isCheckOnlyLoop(boardLoop);
+  // Request changes starts a task run, which the run manager may refuse for this loop; the card only offers it when it would not be.
+  const taskRefusal = boardLoop ? taskRunRefusal(boardLoop, batchRollbackReason(boardLoop)) : null;
   // A merged MR's card leaves the board by itself (hidden above, and remembered so it is not polled again).
   const shownCards = cardInfo.filter((i) => !hidden.has(i.card.run.id) && i.done?.kind !== "mrMerged");
   const listed = shownCards.filter((i) => i.card.run.id !== liveRun?.id);
   const runById = new Map<string, LoopRunIndexEntry>([...(liveRun ? [liveRun] : []), ...listed.map((i) => i.card.run)].map((r) => [r.id, r]));
   const liveView = liveRun && live ? loopRunCardView({ run: liveRun, record: null, steps, held: null, live: { lane: live.stageName || steps[0] || "Running", note: liveCardNote(live), progress: live.progress } }) : null;
-  const views = [...(liveView ? [liveView] : []), ...listed.map((i) => loopRunCardView({ ...i.card, steps, done: i.done, checkOnly }))];
+  const views = [...(liveView ? [liveView] : []), ...listed.map((i) => loopRunCardView({ ...i.card, steps, done: i.done, checkOnly, taskAccepted: taskRefusal === null }))];
   const lanes = loopRunLanes(steps, views, laneSteps);
 
   const openRun = async (id: string, startedAt: string) => {
@@ -446,8 +448,9 @@ export function LoopRuns({ projectRoot, scope, scopeId = null, active, serverFil
   /** True when the run manager has a run of this loop live or queued: its worktree must not be removed then. Read fresh. */
   const loopIsBusy = (loopIdValue: string): boolean => liveRuns().some((r) => r.projectRoot === projectRoot && loopIdOfRun(r) === loopIdValue);
 
-  const onAction = (run: LoopRunIndexEntry, action: CardAction) => {
+  const onAction = (run: LoopRunIndexEntry, action: CardAction, note = "") => {
     if (action === "approve") void approve(run);
+    else if (action === "requestChanges") void requestChanges(run, note);
     else if (action === "done") void finishCard(run);
     else if (action === "openRequest") openMergeRequest(run);
     else if (action === "openLog") void openRun(run.id, run.startedAt);
@@ -517,6 +520,34 @@ export function LoopRuns({ projectRoot, scope, scopeId = null, active, serverFil
     }
   };
 
+  /** Request changes on a held run: a new run of the same loop starts with the person's note as its task, and reuses the
+   *  held run's worktree and branch, so it continues on the work being reviewed. The run is the bus's (board-run-request.ts),
+   *  which refuses it again when the loop already has a run; the checks here match Approve's, so a stale card is refused. */
+  const requestChanges = async (run: LoopRunIndexEntry, note: string) => {
+    setDiscardMsg(null);
+    if (checkOnly) { setDiscardMsg({ text: CHECK_ONLY_APPROVE_MESSAGE, kind: "error" }); return; }
+    if (taskRefusal !== null) { setDiscardMsg({ text: taskRefusal, kind: "error" }); return; }
+    if (!note.trim()) { setDiscardMsg({ text: "Say what should change first.", kind: "error" }); return; }
+    try {
+      const record = await loadRunRecord(fs, run.id, run.startedAt).catch(() => null);
+      const runs = await readRecentRuns(fs, 100).catch(() => null);
+      if (runs === null) { setDiscardMsg({ text: "Could not read this loop's runs; try again.", kind: "error" }); return; }
+      const runsOfLoop = withTombstones(runs.filter((r) => r.loopId === run.loopId), tombstones());
+      const held = heldState(run, record, runsOfLoop);
+      if (held?.kind !== "waiting" || record === null) { setDiscardMsg({ text: "This run is no longer waiting for approval. Refresh the board.", kind: "error" }); return; }
+      const worktrees = await invokeHost<RunInfo[]>("loop_worktree_list").then((list) => ({ ok: true as const, list })).catch(() => ({ ok: false as const }));
+      const runningLoopId = live && live.loopId === run.loopId ? run.loopId : null;
+      const target = discardTarget(run, { ok: true, worktree: decodeFactoryFields(record).worktree }, worktrees, runsOfLoop, runningLoopId);
+      if (target.kind === "unreadable") { setDiscardMsg({ text: "Could not check this run's worktree; try again.", kind: "error" }); return; }
+      if (target.kind !== "ok") { setDiscardMsg({ text: "Not sent: this run's worktree is gone, so there are no changes to revise.", kind: "error" }); return; }
+      if (loopIsBusy(run.loopId)) { setDiscardMsg({ text: LOOP_BUSY_MESSAGE, kind: "error" }); return; }
+      shellBus.publish({ type: "run-loop", loopId: run.loopId, task: requestChangesTask(note) });
+      setDiscardMsg({ text: "Sent: a new run of this loop will address your note on this branch. Its progress shows on the board.", kind: "info" });
+    } catch (e) {
+      setDiscardMsg({ text: `Changes were not requested: ${e instanceof Error ? e.message : String(e)}`, kind: "error" });
+    }
+  };
+
   return (
     <div className="fx-board-root">
       <header className="fx-head">
@@ -568,7 +599,7 @@ export function LoopRuns({ projectRoot, scope, scopeId = null, active, serverFil
                 view={view}
                 selected={false}
                 onOpen={isLive ? noop : () => void openRun(run.id, run.startedAt)}
-                onAction={(action) => onAction(run, action)}
+                onAction={(action, note) => onAction(run, action, note)}
                 busy={approving === run.id}
                 discardCheck={() => openDiscard(run)}
               />
