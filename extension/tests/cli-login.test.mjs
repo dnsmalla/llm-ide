@@ -380,3 +380,67 @@ test('a sign-out that does not answer names the per-call limit, since sign-out h
   assert.doesNotMatch(note.message, /20 s/);
   assert.deepEqual(store.get('u1'), { gh: 'github.com' }, 'a hung logout keeps the marker for a retry');
 });
+
+// ---- the user's custom CLI config folder reaches gh/glab (the app's login must land where the shell reads it) ----
+
+const CONFIG_KEYS = ['GH_CONFIG_DIR', 'GLAB_CONFIG_DIR', 'XDG_CONFIG_HOME'];
+const CUSTOM_CONFIG = { GH_CONFIG_DIR: '/custom/gh', GLAB_CONFIG_DIR: '/custom/glab', XDG_CONFIG_HOME: '/custom/xdg' };
+
+test('custom CLI config folders are passed to status and login (gh and glab)', async () => {
+  const processEnv = { PATH: '/usr/bin', ...CUSTOM_CONFIG };
+  const gh = fakeRun();
+  await signInCli({ userId: 'u1', provider: 'github', token: GH_TOKEN }, { run: gh.run, store: memoryStore(), processEnv, config: SINGLE_USER });
+  assert.deepEqual(gh.calls.map((c) => c.args[0] + ' ' + c.args[1]), ['auth status', 'auth login']);
+  for (const call of gh.calls) {
+    assert.equal(call.opts.env.GH_CONFIG_DIR, '/custom/gh');
+    assert.equal(call.opts.env.XDG_CONFIG_HOME, '/custom/xdg');
+    assert.equal(call.opts.env.GLAB_CONFIG_DIR, '/custom/glab');
+    assert.equal(call.opts.env.PATH, '/usr/bin', 'the sanitized default is kept');
+  }
+  const glab = fakeRun();
+  await signInCli({ userId: 'u1', provider: 'gitlab', token: TOKEN }, { run: glab.run, store: memoryStore(), processEnv, config: SINGLE_USER });
+  assert.ok(glab.calls.length >= 2);
+  for (const call of glab.calls) assert.equal(call.opts.env.GLAB_CONFIG_DIR, '/custom/glab');
+});
+
+test('logout reads the same custom config folder the login wrote', async () => {
+  const { run, calls } = fakeRun();
+  await signOutCli({ userId: 'u1', provider: 'github' }, { run, store: memoryStore({ u1: { gh: 'github.com' } }), processEnv: { ...CUSTOM_CONFIG }, env: {} });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].opts.env.GH_CONFIG_DIR, '/custom/gh');
+});
+
+test('the CLI token variables are never passed to gh or glab, even when set in the environment', async () => {
+  const processEnv = {
+    ...CUSTOM_CONFIG,
+    GH_TOKEN: GH_TOKEN, GITHUB_TOKEN: GH_TOKEN, GITLAB_TOKEN: TOKEN, GLAB_TOKEN: TOKEN,
+  };
+  const { run, calls } = fakeRun();
+  await signInCli({ userId: 'u1', provider: 'github', token: GH_TOKEN }, { run, store: memoryStore(), processEnv, config: SINGLE_USER });
+  await signInCli({ userId: 'u2', provider: 'gitlab', token: TOKEN }, { run, store: memoryStore(), processEnv, config: SINGLE_USER });
+  assert.ok(calls.length >= 3);
+  for (const call of calls) {
+    for (const key of ['GH_TOKEN', 'GITHUB_TOKEN', 'GITLAB_TOKEN', 'GLAB_TOKEN']) {
+      assert.ok(!(key in call.opts.env), `${key} must not reach the CLI`);
+    }
+    assert.ok(!Object.values(call.opts.env).some((v) => String(v).includes(GH_TOKEN) || String(v).includes(TOKEN)));
+  }
+});
+
+test('without the config-folder variables, none of them appear in the CLI environment', async () => {
+  const { run, calls } = fakeRun();
+  await signInCli({ userId: 'u1', provider: 'github', token: GH_TOKEN }, { run, store: memoryStore(), processEnv: { PATH: '/usr/bin' }, config: SINGLE_USER });
+  assert.ok(calls.length >= 2);
+  for (const call of calls) {
+    for (const key of CONFIG_KEYS) assert.ok(!(key in call.opts.env), `${key} must be absent`);
+  }
+});
+
+test('empty config-folder variables are not copied', async () => {
+  const { run, calls } = fakeRun();
+  const processEnv = { GH_CONFIG_DIR: '', GLAB_CONFIG_DIR: '', XDG_CONFIG_HOME: '' };
+  await signInCli({ userId: 'u1', provider: 'github', token: GH_TOKEN }, { run, store: memoryStore(), processEnv, config: SINGLE_USER });
+  for (const call of calls) {
+    for (const key of CONFIG_KEYS) assert.ok(!(key in call.opts.env), `${key} must be absent`);
+  }
+});
