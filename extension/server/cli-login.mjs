@@ -104,7 +104,8 @@ function makeBudget(timeoutMs, totalMs, minMs) {
   return () => {
     const left = deadline - Date.now();
     const ms = Math.min(timeoutMs, left);
-    const text = left < timeoutMs ? TOTAL_TIMEOUT_TEXT : TIMEOUT_TEXT;
+    // Sign-out's budget has no separate overall limit (totalMs === timeoutMs), so it always names the per-call one.
+    const text = totalMs > timeoutMs && left < timeoutMs ? TOTAL_TIMEOUT_TEXT : TIMEOUT_TEXT;
     return { ms, text, usable: ms >= minMs };
   };
 }

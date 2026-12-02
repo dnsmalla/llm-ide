@@ -368,3 +368,15 @@ test('runGrouped without input gives the child no stdin', async () => {
   assert.equal(result.code, 0);
   assert.equal(result.stdout, 'pipe-or-null');
 });
+
+test('a sign-out that does not answer names the per-call limit, since sign-out has no separate overall one', async () => {
+  const store = memoryStore({ u1: { gh: 'github.com' } });
+  const hang = ({ opts }) => new Promise((resolve) => {
+    opts.signal.addEventListener('abort', () => resolve({ code: null, signal: 'SIGTERM', stdout: '', stderr: '', aborted: true }));
+  });
+  const note = await signOutCli({ userId: 'u1', provider: 'github' }, { run: fakeRun(hang).run, store, timeoutMs: 20, env: {} });
+  assert.equal(note.status, 'failed');
+  assert.match(note.message, /did not answer within 15 s/);
+  assert.doesNotMatch(note.message, /20 s/);
+  assert.deepEqual(store.get('u1'), { gh: 'github.com' }, 'a hung logout keeps the marker for a retry');
+});
