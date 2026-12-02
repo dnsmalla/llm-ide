@@ -215,23 +215,42 @@ async function runRegressionStage(ctx: StageExecContext, s: LoopStage, prefix: s
       try {
         v = await ctx.host<ShellRun>("loop_run_fault_verify", { rel: f.rel, approvalToken, timeoutSecs: s.timeoutSeconds });
       } catch (e) {
-        if (!isLostConnection(e)) throw e;
-        return stopForLostLink(ctx);
+        if (!isLostConnection(e)) throw e; // the sweep reports this as could-not-verify: nothing is reopened
+        stopForLostLink(ctx);
+        return { ok: false, output: "", cancelled: true };
       }
-      return { ok: !v.timedOut && v.exitCode === 0, output: [v.stdout, v.stderr].filter(Boolean).join("\n") };
+      if (v.cancelled) {
+        ctx.markCancelled();
+        return { ok: false, output: "", cancelled: true };
+      }
+      return {
+        ok: !v.timedOut && v.exitCode === 0,
+        output: [v.stdout, v.stderr].filter(Boolean).join("\n"),
+        timedOut: v.timedOut,
+        timeoutSecs: s.timeoutSeconds ?? null,
+        exitCode: v.exitCode,
+      };
     },
     async ask(prompt) {
       const a = await ctx.core.request<{ reply?: string }>("/kb/complete", { method: "POST", body: { prompt }, timeoutMs: 180_000 });
       return a.reply ?? "";
     },
-    async judge(saved, fresh) {
+    async judge(saved, fresh): Promise<boolean | null> {
       const prompt = ["Compare two answers about a software fault.", "Are they the same meaning for the fault and its fix? Reply with JSON only: {\"same\":true} or {\"same\":false}.", `Saved answer:\n${saved.slice(0, 12_000)}`, `Fresh answer:\n${fresh.slice(0, 12_000)}`].join("\n\n");
       const j = await ctx.core.request<{ reply?: string }>("/kb/complete", { method: "POST", body: { prompt }, timeoutMs: 180_000 });
       const m = /\{[\s\S]*\}/.exec(j.reply ?? ""); // greedy: the whole object, not up to the first `}`
-      if (!m) return false;
-      try { return (JSON.parse(m[0]) as { same?: unknown }).same === true; } catch { return false; }
+      if (!m) return null; // an unreadable reply is "could not check", never a verdict either way
+      try {
+        const same = (JSON.parse(m[0]) as { same?: unknown }).same;
+        return typeof same === "boolean" ? same : null;
+      } catch { return null; }
     },
+    cancelled: () => ctx.isCancelled(),
   }, REGRESSIONS_DIR);
+  if (r.cancelled || ctx.isCancelled()) {
+    ctx.markCancelled();
+    return { ok: false, output: "Stage cancelled.", cancelled: true };
+  }
   return { ok: r.passed, output: r.checked === 0 ? "No fixed faults or regression checks to re-check." : [...r.notes, ...r.failures].join("\n") };
 }
 
