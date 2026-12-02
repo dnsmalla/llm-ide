@@ -36,7 +36,8 @@ export function Card({ view, selected, onOpen, onAction, onDiscardStatus, reques
   return (
     <li className="fx-card" data-key={view.key} data-selected={selected} data-tone={cardTone(view.status)} onKeyDown={(e) => { if (e.key === "Escape") { setConfirmDiscard(false); setCustom(null); setNoteFor(null); setNote(""); } }}>
       <div className="fx-card-top">
-        <span className="fx-status">{view.status}</span>
+        {/* A finished card shows its one-word result in the status's place, so the two never repeat. */}
+        {view.result ? <span className="fx-result" data-tone={view.result.tone}>{view.result.word}</span> : <span className="fx-status">{view.status}</span>}
         {view.note ? <span className="fx-note">{view.note}</span> : null}
         <span className="fx-source">{SOURCE_LABELS[view.source]}</span>
       </div>

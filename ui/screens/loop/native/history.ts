@@ -1,5 +1,6 @@
-// Read-only view of the Mac's Loop journal under `<root>/system/loop-runs/`. The index is append-only JSONL,
-// month-rotated (`index-YYYY-MM.jsonl`) with the legacy `index.jsonl` read oldest. A missing journal is normal.
+// View of the Mac's Loop journal under `<root>/system/loop-runs/`. The index is append-only JSONL, month-rotated
+// (`index-YYYY-MM.jsonl`) with the legacy `index.jsonl` read oldest. A missing journal is normal. A run the person
+// closes on a board (Done or Discard) is also deleted from the journal and its files, by `deleteRunHistory` below.
 import type { FsApi } from "../../explorer/fs";
 import type { LoopIterationOutcome } from "./runner.ts";
 import { ensureDir, parseTestResults } from "./testmap.ts";
@@ -66,7 +67,7 @@ export async function readRecentRuns(fs: HistoryFs, limit = 20): Promise<LoopRun
 
 
 /** Appends one run record/index entry under `system/loop-runs/` (month-bucketed, like the Mac journal). */
-/** The journal is newest-first in the UI but append-only on disk; keep the last 200 entries like the Mac. */
+/** The journal is newest-first in the UI and written by appending; keep the last 200 entries like the Mac. */
 export const MAX_RUN_RECORDS = 200;
 
 export async function appendRunRecord(fs: WriteHistoryFs, entry: LoopRunIndexEntry, record: Record<string, unknown>): Promise<void> {
@@ -88,7 +89,7 @@ export async function appendRunRecord(fs: WriteHistoryFs, entry: LoopRunIndexEnt
       prior = r.text; hash = r.hash;
     } catch (e) {
       // Only a missing index is a new one; any other failure would surface later as a misleading "already exists".
-      if (!["not_found", "missing"].includes(hostErrorCode(e))) throw e;
+      if (!isMissing(e)) throw e;
     }
     if (prior.split("\n").some((l) => indexLineHasId(l, entry.id))) return;
     const lines = (prior + JSON.stringify(entry) + "\n").split("\n").filter((l) => l.trim() !== "");
@@ -111,11 +112,15 @@ function indexLineHasId(line: string, id: string): boolean {
 }
 
 
+/** The month bucket (`YYYY-MM`, local time) a run's record and index entry are filed under. */
+function runMonth(startedAt: string): string {
+  const d = new Date(startedAt);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
+
 /** Project-relative path of a run record, the month bucket its index entry names. */
 export function runRecordPath(id: string, startedAt: string): string {
-  const d = new Date(startedAt);
-  const month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-  return `system/loop-runs/${month}/${id}.json`;
+  return `system/loop-runs/${runMonth(startedAt)}/${id}.json`;
 }
 
 /** Reads a run record from the month bucket its index entry names. Missing/corrupt records return null. */
@@ -221,4 +226,115 @@ export function setRunRecordShip(fs: Pick<FsApi, "read" | "write">, entry: Pick<
 /** Records why a finished Factory run did not open its draft MR by itself, so its card can say so. */
 export function setRunRecordAutoShip(fs: Pick<FsApi, "read" | "write">, entry: Pick<LoopRunIndexEntry, "id" | "startedAt">, blocked: string, at: Date): Promise<boolean> {
   return setRunRecordFields(fs, entry, { autoShip: { blocked: blocked.slice(0, 300), at: at.toISOString() } });
+}
+
+// The only summary paths Done/Discard may delete: a run's archive folder (`run.md` inside it) and the old single-note
+// summary. Anything else (absolute, `..`, another folder) is never removed.
+const RUN_ARCHIVE_RE = /^llm-doc\/loop\/runs\/\d{4}\/\d{2}\/[A-Za-z0-9._-]+\/run\.md$/;
+const OLD_SUMMARY_RE = /^llm-doc\/loop\/\d{4}\/\d{2}\/[A-Za-z0-9._-]+\.md$/;
+const LEGACY_INDEX = "system/loop-runs/index.jsonl";
+const INDEX_CAS_ATTEMPTS = 5;
+
+/** The project-relative paths a run's summary may remove: its archive folder, or the old summary note; else null. */
+function summaryRemovalTarget(summaryPath: unknown): { path: string; isFolder: boolean } | null {
+  if (typeof summaryPath !== "string") return null;
+  if (RUN_ARCHIVE_RE.test(summaryPath)) {
+    const folder = summaryPath.slice(0, -"/run.md".length);
+    // A segment made only of dots would name a parent folder ("runs/2026/12/../run.md"): never that.
+    return /(^|\/)\.+$/.test(folder) ? null : { path: folder, isFolder: true };
+  }
+  if (OLD_SUMMARY_RE.test(summaryPath)) return { path: summaryPath, isFolder: false };
+  return null;
+}
+
+/**
+ * Removes this run's line from one index file (compare-and-set, re-read on a conflict). True when a line was removed;
+ * a missing index or a run with no line there is false. Every other line is kept byte for byte.
+ */
+async function removeIndexLine(fs: Pick<FsApi, "read" | "write">, path: string, id: string): Promise<boolean> {
+  for (let attempt = 1; ; attempt++) {
+    let text: string;
+    let hash: string;
+    try {
+      const r = await fs.read(path, 2_000_000);
+      if (r.status !== "ok" || r.text === null || r.hash === null) throw new Error(`the run index could not be read (${r.status})`);
+      text = r.text;
+      hash = r.hash;
+    } catch (e) {
+      if (isMissing(e)) return false;
+      throw e;
+    }
+    const lines = text.split("\n");
+    const kept = lines.filter((l) => !indexLineHasId(l, id));
+    if (kept.length === lines.length) return false;
+    const rest = kept.join("\n");
+    // Nothing left in the file: an empty body, not a lone newline.
+    const body = rest.trim() === "" ? "" : rest;
+    try {
+      await fs.write(path, body, { expected_hash: hash });
+      return true;
+    } catch (e) {
+      const code = hostErrorCode(e);
+      if ((code === "conflict" || code === "exists") && attempt < INDEX_CAS_ATTEMPTS) continue;
+      throw e;
+    }
+  }
+}
+
+/** A host error that says the path is not there: nothing to read or remove, which is not a failure. */
+export function isMissing(e: unknown): boolean {
+  return ["not_found", "missing"].includes(hostErrorCode(e));
+}
+
+/** Removes a path and records it in `out`; a path that is already gone is skipped, any other failure throws. */
+async function removeIfPresent(fs: Pick<FsApi, "remove">, path: string, out: string[]): Promise<void> {
+  try {
+    await fs.remove(path);
+    out.push(path);
+  } catch (e) {
+    if (!isMissing(e)) throw e;
+  }
+}
+
+/** A run id safe to build a journal path from: plain name characters, not dots only (so no `..` or `a/b`). */
+export function isSafeRunId(id: string): boolean {
+  return /^[A-Za-z0-9._-]+$/.test(id) && !/^\.+$/.test(id);
+}
+
+/**
+ * Deletes a run the person closed on a board: its line in the journal index (its month's file, else the legacy
+ * `index.jsonl`), its run record (moved to the OS trash), and its archived summary. Each piece stands alone: a failure is
+ * collected into `failed` (paths only, never file content) and the rest still runs. A missing piece is not a failure.
+ * An id or start time that could not name a journal path touches nothing: the run id is reported as failed.
+ */
+export async function deleteRunHistory(
+  fs: Pick<FsApi, "read" | "write" | "remove">,
+  entry: Pick<LoopRunIndexEntry, "id" | "startedAt">,
+  record: Record<string, unknown> | null,
+): Promise<{ removed: string[]; failed: string[] }> {
+  if (!isSafeRunId(entry.id) || !Number.isFinite(Date.parse(entry.startedAt))) return { removed: [], failed: [entry.id] };
+  const removed: string[] = [];
+  const failed: string[] = [];
+  const attempt = async (path: string, run: () => Promise<void>): Promise<void> => {
+    try {
+      await run();
+    } catch {
+      failed.push(path);
+    }
+  };
+  const monthIndex = `system/loop-runs/index-${runMonth(entry.startedAt)}.jsonl`;
+  await attempt(monthIndex, async () => {
+    if (await removeIndexLine(fs, monthIndex, entry.id)) removed.push(monthIndex);
+  });
+  // The legacy index is tried only when the month's file had no line for this run (not when it failed).
+  if (!removed.includes(monthIndex) && !failed.includes(monthIndex)) {
+    await attempt(LEGACY_INDEX, async () => {
+      if (await removeIndexLine(fs, LEGACY_INDEX, entry.id)) removed.push(LEGACY_INDEX);
+    });
+  }
+  const recordPath = runRecordPath(entry.id, entry.startedAt);
+  await attempt(recordPath, () => removeIfPresent(fs, recordPath, removed));
+  const target = summaryRemovalTarget(record?.summaryPath);
+  if (target) await attempt(target.path, () => removeIfPresent(fs, target.path, removed));
+  return { removed, failed };
 }

@@ -36,10 +36,12 @@ import { loopEditSignals, postSignal, runSignalPayload } from "./improve/signals
 import { ImprovementsPanel } from "./improve/ImprovementsPanel.tsx";
 import { runningLoopIdsOf } from "./improve/panel-model.ts";
 import { cancelRun, isLoopRun, liveRuns, loopIdOfRun, loopRunItem, setRunPaused, startRun, subscribe as subscribeRuns, subscribeLoopRunEvents, trackExternalRun } from "./run-manager.ts";
+
 import { appendRunRecord, decodeFactoryFields, loadRunRecord, readRecentRuns, runRecordPath, runTrigger, setRunRecordShip, type FactoryRunFields, type LoopRunIndexEntry } from "./history.ts";
 import { finishLoopRun } from "./run-finish.ts";
 import { prepareLoopRun } from "./run-start.ts";
 import { branchDiscardRefusal, lastShipUrl } from "./loop-branch.ts";
+import { loadRunTombstones, tombstonesOfLoop, withTombstones } from "./run-tombstones.ts";
 import { setupNeeded } from "./loop-setup.ts";
 import { changedPathArgs, loopBranchSlug, newRunId, repoPrefixFor, runRoot, loopRunsInWorktree, stageHostArgs, worktreeBlockedStage, type RunInfo } from "./worktree-run.ts";
 import { FACTORY_INTAKE_SKILL, FACTORY_TEMPLATE, configFor, factoryStartRefusal, factoryVerifyProblem, isFactoryLoop, needsDecisionSummary, taskMarkdown, withDetectedVerify, type WorkItem } from "./factory.ts";
@@ -59,6 +61,9 @@ import { unsavedWork } from "../../shell/unsaved-work.ts";
 import "./native-loop.css";
 import { isRecord } from "../../../kit/src/decode.ts";
 import { plural } from "../../../kit/src/format.ts";
+
+/** Per-viewer memory of deleted runs; a blocked storage just means none are remembered. */
+const deletedRunsStorage = (): Storage | null => { try { return window.localStorage; } catch { return null; } };
 
 const stageKindLabel: Record<string, string> = {
   regressionSweep: "Regression sweep", shellCommand: "Shell command", skill: "Skill", artifactCheck: "Artifact check",
@@ -405,7 +410,9 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
     if (!info) { setNotice("This run's worktree was removed; only its record is left."); return; }
     // A loop's branch (loop/…) is shared by all its runs: no panel from an older run, and none while the loop runs or its worktree is in use.
     const inUse = activeRunRef.current?.runId === info.runId ? entry.loopId : null;
-    const refusal = branchDiscardRefusal(info, runs, entry, activeLoopId ?? (managedActive ? loopIdOfRun(managedActive) : null) ?? inUse);
+    // Runs a Done or Discard on a board deleted still count for "newest": the journal no longer lists them.
+    const newestRuns = withTombstones(runs, tombstonesOfLoop(loadRunTombstones(deletedRunsStorage()), entry.loopId));
+    const refusal = branchDiscardRefusal(info, newestRuns, entry, activeLoopId ?? (managedActive ? loopIdOfRun(managedActive) : null) ?? inUse);
     if (refusal) { setNotice(refusal); return; }
     const w = fields.workItem;
     const item: WorkItem = w ? { source: w.source, id: w.id, title: w.title, body: "", repo: null } : { source: "text", id: null, title: entry.loopName, body: "", repo: null };
