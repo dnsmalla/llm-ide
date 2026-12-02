@@ -1,11 +1,26 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import * as m from "../native/ship-model.ts";
 import { decodeRepoConfig, defaultRepoConfig } from "../../settings/repo-config.ts";
 
 const info = { runId: "20261109-100000-abc123", project: "/p", repo: "/p/code/web", worktree: "/p/system/loop-worktrees/20261109-100000-abc123", branch: "factory/20261109-100000-abc123", baseCommit: "0123456789abcdef0123" };
 const issue = { source: "issue", id: "12", title: "  Fix login\n", body: "The login breaks.", repo: "acme/web" };
 const PATCH = "a".repeat(64);
+
+test("the Ship panel builds its MR body with the same step-review lead the automatic MR uses", () => {
+  const panel = readFileSync(new URL("../native/ShipPanel.tsx", import.meta.url), "utf8");
+  assert.ok(panel.includes("stepReviewLead(stepReviewNote)"), "ShipPanel must prepend the lead to the body it sends");
+  const finish = readFileSync(new URL("../native/run-finish.ts", import.meta.url), "utf8");
+  assert.ok(finish.includes("stepReviewNote: reviewNote"), "the manual Ship offer carries the run's note");
+});
+
+test("stepReviewLead warns about open step reviews without claiming any review approved", () => {
+  assert.equal(m.stepReviewLead(" · step reviews: 2 unresolved, 1 skipped"), "> **Step reviews left open: 2 unresolved, 1 skipped.** Check those steps before merging.");
+  assert.doesNotMatch(m.stepReviewLead(" · step reviews: 0 unresolved, 1 skipped"), /final review|approved/i, "non-Factory loops and Human mode have no AI final review");
+  assert.equal(m.stepReviewLead(""), "");
+  assert.equal(m.stepReviewLead(undefined), "");
+});
 
 test("shipRequest uses the item title and links the issue", () => {
   const body = m.shipRequest(info, issue, { provider: "github", slug: "acme/web", base: "main" }, "## Findings\nNone.\nVerdict: approve\n", PATCH);

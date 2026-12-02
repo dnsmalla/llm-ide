@@ -5,6 +5,8 @@
 // Every host call of a run carries the run id. Pure: the host calls stay in NativeLoopScreen, so node tests can import this module.
 import type { LoopDefinition } from "./model.ts";
 import { isCheckOnlyLoop } from "./check-only.ts";
+import { stepReviewNote } from "./runner.ts";
+import { isRecord } from "../../../kit/src/decode.ts";
 
 /** Mirrors the Rust `loop_worktree::RunInfo` (serde camelCase). `project`, `repo` and `worktree` are absolute paths. */
 export interface RunInfo {
@@ -126,6 +128,25 @@ export function decodeStepReviewNote(v: unknown): string | undefined {
   const m = typeof v === "string" ? STEP_REVIEW_NOTE_RE.exec(v) : null;
   if (!m || Number(m[1]) + Number(m[2]) === 0) return undefined;
   return v as string;
+}
+
+const STEP_VERDICTS: ReadonlySet<string> = new Set(["approve", "unresolved", "skipped"]);
+
+/**
+ * The step-review note of a run record: the held `awaiting` note when it is valid, else the note its own `stepReviews`
+ * imply. A passed run whose auto-ship was blocked has no `awaiting` but still left reviews open, and its reopened Ship
+ * panel must carry the same warning. Malformed entries (not an object, or a verdict outside the three) are ignored.
+ */
+export function recordStepReviewNote(record: Record<string, unknown> | null): string | undefined {
+  if (!record) return undefined;
+  const awaiting = record.awaiting;
+  const held = decodeStepReviewNote(isRecord(awaiting) ? awaiting.stepReviewNote : undefined);
+  if (held) return held;
+  if (!Array.isArray(record.stepReviews)) return undefined;
+  const outcomes = record.stepReviews
+    .filter((e): e is { verdict: string } => isRecord(e) && typeof e.verdict === "string" && STEP_VERDICTS.has(e.verdict))
+    .map((e) => ({ verdict: e.verdict as "approve" | "unresolved" | "skipped" }));
+  return decodeStepReviewNote(stepReviewNote(outcomes));
 }
 
 /** Why a passed run was held: the loop's Final review is Human, or its worktree held files an earlier run left. */

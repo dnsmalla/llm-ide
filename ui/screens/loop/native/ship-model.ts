@@ -69,6 +69,15 @@ export function autoShipNote(kind: AutoShipKind, failedStage: string | null): st
   return "";
 }
 
+/**
+ * The MR's warning line when step reviews were left open. Neutral on purpose: a non-Factory loop has no AI final review
+ * and a Human-mode run was approved by a person, so the line must not say the final review approved.
+ */
+export function stepReviewLead(note: string | undefined): string {
+  const what = (note ?? "").replace(/^\s*·\s*step reviews:\s*/, "").trim();
+  return what ? `> **Step reviews left open: ${what}.** Check those steps before merging.` : "";
+}
+
 /** `kind` names the loop that ran ("Factory" by default; a non-Factory loop such as Refactoring passes its own name). */
 export function shipRequest(info: RunInfo, item: WorkItem, repo: { provider: "github" | "gitlab"; slug: string; base: string }, review: string, patchId: string, kind = "Factory"): ShipBody {
   const title = item.title.replace(/\s+/g, " ").trim().slice(0, 200) || `${kind} run ${info.runId}`;

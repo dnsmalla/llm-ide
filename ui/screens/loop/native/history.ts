@@ -3,6 +3,7 @@
 // closes on a board (Done or Discard) is also deleted from the journal and its files, by `deleteRunHistory` below.
 import type { FsApi } from "../../explorer/fs";
 import type { LoopIterationOutcome } from "./runner.ts";
+import { recordStepReviewNote } from "./worktree-run.ts";
 import { ensureDir, parseTestResults } from "./testmap.ts";
 import { isRecord } from "../../../kit/src/decode.ts";
 import { hostErrorCode } from "../../../kit/src/host-error.ts";
@@ -174,6 +175,8 @@ export interface FactoryRunFields {
   ship: { provider: "github" | "gitlab"; url: string; commit: string; reused: boolean; secretOverride?: { rule: string; file: string | null; line: number | null; at: string; hits?: { rule: string; file: string | null; line: number }[]; total?: number } | null } | null;
   needsDecision: string | null;
   diffSummary: { files: string[]; truncated: boolean; patchId: string | null } | null;
+  /** The step-review warning a held record was written with (absent when none). */
+  stepReviewNote?: string;
 }
 
 
@@ -196,7 +199,9 @@ export function decodeFactoryFields(record: Record<string, unknown> | null): Fac
   const diffSummary = d && Array.isArray(d.files)
     ? { files: d.files.filter((f): f is string => typeof f === "string"), truncated: d.truncated === true, patchId: typeof d.patchId === "string" && /^[0-9a-f]{64}$/.test(d.patchId) ? d.patchId : null }
     : null;
-  return { workItem, worktree, ship, needsDecision: typeof r.needsDecision === "string" ? r.needsDecision : null, diffSummary };
+  // The Ship panel reopened from any record carries the same step-review warning the MR did (held or not).
+  const stepReviewNote = recordStepReviewNote(record);
+  return { workItem, worktree, ship, needsDecision: typeof r.needsDecision === "string" ? r.needsDecision : null, diffSummary, ...(stepReviewNote ? { stepReviewNote } : {}) };
 }
 
 /** Merges `fields` into an existing run record. False when the record is missing or unreadable (nothing is created). */

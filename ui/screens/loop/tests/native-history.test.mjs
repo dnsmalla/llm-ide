@@ -2,6 +2,38 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as h from "../native/history.ts";
 
+test("decodeFactoryFields keeps a held record's step-review note only when it is exactly a producible note", () => {
+  assert.equal(h.decodeFactoryFields({ awaiting: { held: "success", stepReviewNote: " · step reviews: 1 unresolved, 0 skipped" } }).stepReviewNote, " · step reviews: 1 unresolved, 0 skipped");
+  assert.equal("stepReviewNote" in h.decodeFactoryFields({ awaiting: { held: "success" } }), false);
+  assert.equal("stepReviewNote" in h.decodeFactoryFields({ awaiting: { stepReviewNote: "\n# injected" } }), false, "a damaged note never reaches the MR body");
+});
+
+test("decodeFactoryFields: a valid held note wins over the record's own step reviews", () => {
+  const f = h.decodeFactoryFields({
+    awaiting: { held: "success", stepReviewNote: " · step reviews: 1 unresolved, 0 skipped" },
+    stepReviews: [{ verdict: "skipped" }, { verdict: "skipped" }],
+  });
+  assert.equal(f.stepReviewNote, " · step reviews: 1 unresolved, 0 skipped");
+});
+
+test("decodeFactoryFields: an unheld passed run derives its note from its own unresolved and skipped step reviews", () => {
+  const f = h.decodeFactoryFields({
+    statusCode: "success",
+    stepReviews: [{ stageName: "A", verdict: "approve" }, { stageName: "B", verdict: "unresolved" }, { stageName: "C", verdict: "skipped" }],
+  });
+  assert.equal(f.stepReviewNote, " · step reviews: 1 unresolved, 1 skipped");
+  assert.equal("stepReviewNote" in h.decodeFactoryFields({ stepReviews: [{ verdict: "approve" }] }), false, "all approved: no note");
+});
+
+test("decodeFactoryFields: garbage step reviews give no note, and only valid entries count", () => {
+  const garbage = ["unresolved", { verdict: "unresolved" }, [null, 3, "skipped", { verdict: "bogus" }, { verdict: 1 }]];
+  for (const stepReviews of garbage) {
+    assert.equal("stepReviewNote" in h.decodeFactoryFields({ statusCode: "success", stepReviews }), false, JSON.stringify(stepReviews));
+  }
+  const mixed = h.decodeFactoryFields({ statusCode: "success", stepReviews: [null, { verdict: "<script>" }, { verdict: "unresolved", extra: "\n# injected" }] });
+  assert.equal(mixed.stepReviewNote, " · step reviews: 1 unresolved, 0 skipped", "only the valid entry counts; nothing injected");
+});
+
 test("Loop journal index is read newest-first, month-rotated before legacy", async () => {
   const files = {
     "system/loop-runs/index-2026-09.jsonl": JSON.stringify({ id: "r1", startedAt: "2026-09-30T00:00:00Z", loopId: "l", loopName: "L", statusCode: "success" }) + "\n",

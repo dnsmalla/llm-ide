@@ -98,7 +98,8 @@ export interface FinishInput {
   gitRoot: () => string;
 }
 
-export interface ManualShip { item: WorkItem; entry: LoopRunIndexEntry; diff: WorktreeDiff | null; reviewedPatchId: string | null; mergedMr: string | null }
+/** `stepReviewNote`: the step-review warning the MR must carry (empty when every step review approved). */
+export interface ManualShip { item: WorkItem; entry: LoopRunIndexEntry; diff: WorktreeDiff | null; reviewedPatchId: string | null; mergedMr: string | null; stepReviewNote: string }
 export interface FinishResult { manualShip: ManualShip | null }
 
 /**
@@ -136,12 +137,13 @@ export async function finishLoopRun(d: FinishDeps, i: FinishInput): Promise<Fini
     // Not awaited and fail-open: a signal never delays or fails the run.
     if (d.postRunFinished) void d.postRunFinished(entry, record).then(() => d.onSignalPosted());
   };
-  const manualShip = (item: WorkItem): ManualShip => ({ item, entry, diff: worktreeDiff, reviewedPatchId: diffSummary?.patchId ?? null, mergedMr: i.mergedMr });
+  // Computed once for both the auto MR and the manual Ship panel, so the panel's MR carries the same warning.
+  const reviewNote = stepReviewNoteFor(outcome);
+  const manualShip = (item: WorkItem): ManualShip => ({ item, entry, diff: worktreeDiff, reviewedPatchId: diffSummary?.patchId ?? null, mergedMr: i.mergedMr, stepReviewNote: reviewNote });
   if (activeRun && end) {
     // Every loop but the Factory: saved state back, then the record, then the end rule (run-end.ts).
     const item: WorkItem = { source: "text", id: null, title: `${loop.name} run ${activeRun.runId}`, body: "", repo: null };
     let recorded = true;
-    const reviewNote = stepReviewNoteFor(outcome);
     const done = await endWorktreeRun({
       syncStateBack: d.syncStateBack,
       saveRecord: async () => { recorded = await saveRecord(); if (recorded) afterRecord(); },

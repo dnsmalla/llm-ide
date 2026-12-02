@@ -53,6 +53,8 @@ export interface LoopManualShip {
   mergedMr: string | null;
   /** The loop's name (the MR title). */
   processName: string;
+  /** The step-review warning the run's MR must carry (empty when none). */
+  stepReviewNote: string;
 }
 
 /** What a run that reached its record reports to the manager. */
@@ -324,7 +326,7 @@ async function runPrepared(d: LoopRunDeps, host: LoopRunHost, c: LoopRunContext,
 }
 
 function manualShipOf(ship: ManualShip, info: RunInfo, processName: string): LoopManualShip {
-  return { info, item: ship.item, entry: ship.entry, diff: ship.diff, reviewedPatchId: ship.reviewedPatchId, mergedMr: ship.mergedMr, processName };
+  return { info, item: ship.item, entry: ship.entry, diff: ship.diff, reviewedPatchId: ship.reviewedPatchId, mergedMr: ship.mergedMr, processName, stepReviewNote: ship.stepReviewNote };
 }
 
 /** Everything the Loop page does between the driver and `finishLoopRun`: setup mark, changed paths, trail summary, reopened faults, readiness copy, archive, notification. */
