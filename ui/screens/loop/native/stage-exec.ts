@@ -23,7 +23,7 @@ import { graphDigest, rulesDigest } from "./graph-digest.ts";
 import { INPUT_PATH_SKILLS, pathInside } from "./input-path.ts";
 import type { LoopDefinition, LoopStage } from "./model.ts";
 import { isLintFixerBlockedPath, isPytestIniPath, isTestFileName, protectedPaths, revertPlan } from "./protected.ts";
-import { REGRESSIONS_DIR, runRegression } from "./regression.ts";
+import { REGRESSIONS_DIR, faultsRootsFor, runRegression } from "./regression.ts";
 import { capByBudget, type RunnerDeps, type StageOutcome, type StageRunResult } from "./runner.ts";
 import { noteUnresolvedStep, readRunFile, reviewStepOnce, takeStepSnapshot } from "./step-review-exec.ts";
 import { checkSkillResult, planFiles } from "./step-contract.ts";
@@ -52,6 +52,11 @@ export interface StageExecContext {
   runId: string | null;
   /** Absolute folder the stages work in: the run's worktree, else the Loop work root, else the project root. */
   runRoot: string;
+  /**
+   * The project's MAIN work tree relative to the project root ("code/<repo>", "" for the root). Set for every run: a
+   * worktree run's runRoot is its worktree, so the Regression step needs this to find the repo's fault folder.
+   */
+  workPrefix?: string;
   fs: FsApi;
   host: HostInvoke;
   core: CoreFetch;
@@ -209,9 +214,11 @@ async function runRegressionStage(ctx: StageExecContext, s: LoopStage, prefix: s
   const approvalToken = await ctx.approvalToken(s);
   // A worktree run reads the PROJECT's fault reports, never its worktree's (the worktree's prefix holds none): the
   // fault reports are not part of the code tree. Only the verify command runs in the run's worktree (`runId`).
-  const faultsRoot = prefix && !ctx.runId ? `${prefix}/system/faults` : "system/faults";
+  // The same fault folders the host lists for approval: the project's, plus the main work tree's (never the worktree's).
+  // Without workPrefix a worktree run reads the project folder only, which is never the worktree path.
+  const workPrefix = ctx.workPrefix ?? (ctx.runId ? "" : prefix);
   // The checks live in the project's self-improvement folder (beside lessons.json), never in a code/<repo> tree.
-  const r = await runRegression(ctx.fs, faultsRoot, {
+  const r = await runRegression(ctx.fs, faultsRootsFor(workPrefix), {
     async verify(f) {
       let v: ShellRun;
       try {

@@ -187,3 +187,32 @@ test("a cancel flag raised between faults stops the sweep", async () => {
   assert.equal(r.cancelled, true);
   assert.deepEqual(asked, ["system/faults/a.md"]);
 });
+
+test("faultsRootsFor adds the work tree's faults folder only for a code/<repo> work tree, deduped", async () => {
+  const { faultsRootsFor } = await import("../native/regression.ts");
+  assert.deepEqual(faultsRootsFor(""), ["system/faults"]);
+  assert.deepEqual(faultsRootsFor("code/app"), ["system/faults", "code/app/system/faults"]);
+});
+
+test("runRegression reads every fault root, keeps project-relative rels, and dedupes by rel", async () => {
+  const files = {
+    "system/faults/a.md": '---\nprompt: "P"\nresponse: "R"\nstatus: fixed\nverify: "true"\n---\n',
+    "code/app/system/faults/b.md": '---\nprompt: "P"\nresponse: "R"\nstatus: fixed\nverify: "true"\n---\n',
+  };
+  const fs = {
+    async list(dir) {
+      const prefix = `${dir}/`;
+      const names = new Map();
+      for (const p of Object.keys(files)) { if (p.startsWith(prefix)) names.set(p.slice(prefix.length), "file"); }
+      if (names.size === 0) throw new Error("not found");
+      return { entries: [...names].map(([name, kind]) => ({ name, kind, path: `${prefix}${name}` })) };
+    },
+    async read(p) { return { status: "ok", text: files[p] }; },
+  };
+  const seen = [];
+  const deps = { async verify(f) { seen.push(f.rel); return { ok: true, output: "" }; }, async ask() { return ""; } };
+  const r = await runRegression(fs, ["system/faults", "code/app/system/faults", "system/faults"], deps);
+  assert.equal(r.passed, true);
+  assert.equal(r.checked, 2);
+  assert.deepEqual(seen.sort(), ["code/app/system/faults/b.md", "system/faults/a.md"]);
+});

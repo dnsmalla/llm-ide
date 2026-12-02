@@ -55,3 +55,54 @@ test("a main-tree Regression step keeps the legacy host call with no run id", as
   const verify = hostCalls.find((c) => c.command === "loop_run_fault_verify");
   assert.deepEqual(verify.args, { rel: "system/faults/f.md", approvalToken: "tok-1", timeoutSecs: null });
 });
+
+// A tree fake: `list` answers only for folders that exist, so a test can see exactly which fault folders were read.
+function treeFs(files, listed) {
+  return {
+    list: async (path) => {
+      listed.push(path);
+      const prefix = `${path}/`;
+      const names = new Map();
+      for (const p of Object.keys(files)) {
+        if (!p.startsWith(prefix)) continue;
+        const seg = p.slice(prefix.length).split("/")[0];
+        names.set(seg, p.slice(prefix.length).includes("/") ? "dir" : "file");
+      }
+      if (names.size === 0) throw new Error("not found");
+      return { entries: [...names].map(([name, kind]) => ({ name, kind, path: `${prefix}${name}` })) };
+    },
+    read: async (p) => ({ status: "ok", text: files[p] }),
+  };
+}
+
+function verifiedRels(hostCalls) {
+  return hostCalls.filter((c) => c.command === "loop_run_fault_verify").map((c) => c.args.rel).sort();
+}
+
+test("a main-tree run in a code/<repo> project reads the project faults and the repo's faults", async () => {
+  const files = {
+    "system/faults/p.md": FAULT_TEXT,
+    "code/app/system/faults/r.md": FAULT_TEXT,
+  };
+  const hostCalls = [];
+  const listed = [];
+  const ctx = { ...fakeCtx(null, hostCalls, listed), runRoot: "/p/code/app", fs: treeFs(files, listed) };
+  const result = await runOneStage(ctx, stage, target, [], { reason: null, isError: false });
+  assert.equal(result.ok, true, result.output);
+  assert.deepEqual(verifiedRels(hostCalls), ["code/app/system/faults/r.md", "system/faults/p.md"]);
+});
+
+test("a worktree run in a code/<repo> project reads the project faults and the repo's faults, never the worktree", async () => {
+  const files = {
+    "system/faults/p.md": FAULT_TEXT,
+    "code/app/system/faults/r.md": FAULT_TEXT,
+    "system/loop-worktrees/run-1/system/faults/w.md": FAULT_TEXT,
+  };
+  const hostCalls = [];
+  const listed = [];
+  const ctx = { ...fakeCtx("run-1", hostCalls, listed), workPrefix: "code/app", fs: treeFs(files, listed) };
+  const result = await runOneStage(ctx, stage, target, [], { reason: null, isError: false });
+  assert.equal(result.ok, true, result.output);
+  assert.deepEqual(verifiedRels(hostCalls), ["code/app/system/faults/r.md", "system/faults/p.md"]);
+  assert.ok(listed.every((p) => !p.includes("loop-worktrees")), "no fault folder inside the worktree is read");
+});

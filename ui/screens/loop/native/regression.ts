@@ -103,10 +103,32 @@ export async function listRegressionChecks(fs: RegressionFs): Promise<Regression
   return found.map((f) => ({ path: f.rel, title: f.prompt, verify: f.verify ?? "" })).sort((a, b) => a.title.localeCompare(b.title));
 }
 
+/**
+ * The fault folders a Regression step reads, as the host's fault list does: the project's `system/faults` always, plus
+ * `<workPrefix>/system/faults` when the main work tree is a `code/<repo>` subfolder ("" for the project root itself).
+ * `workPrefix` is the main work tree, never a run's worktree, so a worktree's own (empty) faults folder is not read.
+ */
+export function faultsRootsFor(workPrefix: string): string[] {
+  return workPrefix ? ["system/faults", `${workPrefix}/system/faults`] : ["system/faults"];
+}
+
+/** Fault folders as a list: one root or several, deduped, so each fault is read once. */
+const rootsOf = (faultsRoot: string | readonly string[]): string[] => [...new Set(typeof faultsRoot === "string" ? [faultsRoot] : faultsRoot)];
+
 /** How many regression checks and fixed faults a Regression step would re-check now. */
-export async function regressionInputs(fs: RegressionFs, faultsRoot = "system/faults"): Promise<{ checks: number; faults: number }> {
-  const [checks, faults] = await Promise.all([listRegressionChecks(fs), fixedFaults(fs, faultsRoot)]);
+export async function regressionInputs(fs: RegressionFs, faultsRoot: string | readonly string[] = "system/faults"): Promise<{ checks: number; faults: number }> {
+  const faults = await faultsFrom(fs, rootsOf(faultsRoot));
+  const checks = await listRegressionChecks(fs);
   return { checks: checks.length, faults: faults.length };
+}
+
+/** Fixed faults under every root, keyed by project-relative rel (a fault under two roots is counted once). */
+async function faultsFrom(fs: RegressionFs, roots: readonly string[]): Promise<FaultReport[]> {
+  const byRel = new Map<string, FaultReport>();
+  for (const root of roots) {
+    for (const f of await fixedFaults(fs, root)) if (!byRel.has(f.rel)) byRel.set(f.rel, f);
+  }
+  return [...byRel.values()];
 }
 
 /** Collapses a text to one line for a report line: command output must never add a line the reopen parser could read. */
@@ -115,14 +137,15 @@ const oneLine = (text: string, max: number): string => norm(text).slice(0, max);
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /**
+ * `faultsRoot`: one fault folder or several (see faultsRootsFor); rels stay project-relative whichever root holds them.
  * `checksRoot`: the user's regression checks folder (REGRESSIONS_DIR), checked after the fixed faults.
  *
  * Only two outcomes reopen a fault: a verify that ran to completion with a non-zero exit code (`verify failed`), and a
  * re-ask whose answer the judge says changed (`response changed`). Anything that could not be checked (a thrown verify,
  * a timeout, a re-ask that threw, an unparseable judge reply) fails the sweep as `could not ...` and reopens nothing.
  */
-export async function runRegression(fs: RegressionFs, faultsRoot: string, deps: RegressionDeps, checksRoot?: string): Promise<RegressionResult> {
-  const faults = await fixedFaults(fs, faultsRoot);
+export async function runRegression(fs: RegressionFs, faultsRoot: string | readonly string[], deps: RegressionDeps, checksRoot?: string): Promise<RegressionResult> {
+  const faults = await faultsFrom(fs, rootsOf(faultsRoot));
   if (checksRoot) await fixedFaults(fs, checksRoot, faults, parseCheck);
   const failures: string[] = [];
   const notes: string[] = [];

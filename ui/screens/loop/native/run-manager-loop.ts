@@ -258,7 +258,7 @@ async function runPrepared(d: LoopRunDeps, host: LoopRunHost, c: LoopRunContext,
     models.onChange(() => c.onModel(models.label()));
     const ran = await (async (): Promise<LoopRunOutcome> => {
     const stageCtx: StageExecContext = {
-      projectRoot, runId: activeRun?.runId ?? null, runRoot: runRoot(projectRoot, activeRun, p.workRoot), fs, host: d.host, core: d.core, log: followLog,
+      projectRoot, runId: activeRun?.runId ?? null, runRoot: runRoot(projectRoot, activeRun, p.workRoot), workPrefix: repoPrefixFor(projectRoot, activeRun ? activeRun.repo : (p.workRoot ?? projectRoot)), fs, host: d.host, core: d.core, log: followLog,
       approvalToken: async () => p.approvalToken, signal: c.signal, isCancelled: c.isCancelled, markCancelled: c.markCancelled, markLinkLost: c.markLinkLost,
       ...(p.oneItem && p.command ? { runCommand: p.command } : {}),
     };
