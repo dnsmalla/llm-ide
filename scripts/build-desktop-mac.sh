@@ -388,6 +388,9 @@ if [ "$INSTALL" = 1 ]; then
     ditto "$APP" "$DEST.new" || { rm -rf "$DEST.new"; exit 1; }
     refuse_if_running
     if [ -e "$DEST" ]; then
+      # Between the two moves /Applications has no app, so an interrupt there must put the old one back at once
+      # (the line above only recovers on the next run, after a kill -9 or power loss).
+      trap 'if [ ! -e "$DEST" ] && [ -e "$DEST.old" ]; then mv "$DEST.old" "$DEST"; fi; rm -rf "$DEST.new"; exit 1' INT TERM
       mv "$DEST" "$DEST.old" || { rm -rf "$DEST.new"; exit 1; }
     fi
     if ! mv "$DEST.new" "$DEST"; then
@@ -395,6 +398,7 @@ if [ "$INSTALL" = 1 ]; then
       rm -rf "$DEST.new"
       exit 1
     fi
+    trap - INT TERM
     rm -rf "$DEST.old"
   }
   run "Install into /Applications" install_app

@@ -15,11 +15,20 @@ import { runGrouped, sanitizedEnv } from '../core/process-group.mjs';
 import { config as serverConfig } from '../core/config.mjs';
 import { getCliLoginMarker, setCliLoginMarker } from '../kb/cli-login.mjs';
 
+// Limit for one CLI call.
 export const CLI_TIMEOUT_MS = 15_000;
+// Limit for the whole sign-in or sign-out. The calls run one after another (logout, status, login), so per-call limits
+// alone let a hung gh/glab hold the token save for ~50 s. Every call gets only what is left of this. A hung call can
+// last up to ~2 s longer than its limit (runGrouped's kill grace before SIGKILL).
+export const CLI_TOTAL_TIMEOUT_MS = 20_000;
+// A call is started only when at least this much of the overall limit is left. A login started with a few ms left
+// would have the token on stdin and be killed almost at once, so it is not started at all.
+export const MIN_CALL_MS = 1_000;
 const DEFAULT_GITLAB_HOST = 'gitlab.com';
 const GITHUB_HOST = 'github.com';
-// The limit the user is told about. The injected timeoutMs in tests is shorter, but the message names the real limit.
+// The limits the user is told about. Injected timeouts in tests are shorter, but the messages name the real limits.
 const TIMEOUT_TEXT = `${Math.round(CLI_TIMEOUT_MS / 1000)} s`;
+const TOTAL_TIMEOUT_TEXT = `${Math.round(CLI_TOTAL_TIMEOUT_MS / 1000)} s`;
 const SHARED_NOTE = "Shared server: gh/glab were not signed in; each user's token stays in the app.";
 
 const defaultStore = { get: getCliLoginMarker, set: setCliLoginMarker };
@@ -83,6 +92,24 @@ function planFor(provider, gitlabBaseUrl) {
 
 const note = (provider, status, message) => ({ provider, status, message });
 
+/**
+ * One deadline shared by the sequential CLI calls of a single sign-in or sign-out. Each call asks for its limit:
+ * the per-call limit, or what is left of the overall one when that is shorter. `text` is the limit the user is told
+ * about: when what is left is the shorter limit, the message names the overall one, not the per-call one.
+ * `usable` is false when less than `minMs` is left, and the call must then not start.
+ * @returns {() => { ms: number, text: string, usable: boolean }}
+ */
+function makeBudget(timeoutMs, totalMs, minMs) {
+  const deadline = Date.now() + totalMs;
+  return () => {
+    const left = deadline - Date.now();
+    const ms = Math.min(timeoutMs, left);
+    // Sign-out's budget has no separate overall limit (totalMs === timeoutMs), so it always names the per-call one.
+    const text = totalMs > timeoutMs && left < timeoutMs ? TOTAL_TIMEOUT_TEXT : TIMEOUT_TEXT;
+    return { ms, text, usable: ms >= minMs };
+  };
+}
+
 /** Runs one CLI call with the sanitized environment and a time limit. Never throws: { result } or { error }. */
 async function runCli(run, tool, args, { input, timeoutMs }) {
   const controller = new AbortController();
@@ -115,11 +142,13 @@ function forgetMarker(store, userId, key) {
  * Signs one host out and drops the marker when that succeeds. `ok: false` carries a short reason for the note.
  * @returns {Promise<{ ok: true } | { ok: false, reason: string }>}
  */
-async function logoutRecorded({ run, store, userId, plan, host, timeoutMs }) {
-  const { result, error } = await runCli(run, plan.tool, plan.logoutArgs(host), { timeoutMs });
+async function logoutRecorded({ run, store, userId, plan, host, budget }) {
+  const { ms, text, usable } = budget();
+  if (!usable) return { ok: false, reason: `it did not answer within ${text}` };
+  const { result, error } = await runCli(run, plan.tool, plan.logoutArgs(host), { timeoutMs: ms });
   if (error?.code === 'ENOENT') { forgetMarker(store, userId, plan.key); return { ok: true, gone: true }; }
   if (error) return { ok: false, reason: 'it could not be started' };
-  if (result.aborted) return { ok: false, reason: `it did not answer within ${TIMEOUT_TEXT}` };
+  if (result.aborted) return { ok: false, reason: `it did not answer within ${text}` };
   // Exit 1 with "not logged in" means the login is already gone, which is the state a sign-out wants.
   if (result.code === 0 || (result.code === 1 && /not logged in/i.test(result.stderr ?? ''))) {
     forgetMarker(store, userId, plan.key);
@@ -133,7 +162,8 @@ async function logoutRecorded({ run, store, userId, plan, host, timeoutMs }) {
  * A login the CLI already has (`auth status` exits 0) and the app did not make is left alone. A login the app made
  * for another host is signed out first.
  * @param {{ userId: string, provider: string, token: string, gitlabBaseUrl?: unknown }} args
- * @param {{ run?: typeof runGrouped, store?: { get: typeof getCliLoginMarker, set: typeof setCliLoginMarker }, timeoutMs?: number, env?: Record<string, string | undefined>, config?: { allowRemote?: boolean, hub?: boolean } }} [deps]
+ * @param {{ run?: typeof runGrouped, store?: { get: typeof getCliLoginMarker, set: typeof setCliLoginMarker }, timeoutMs?: number, totalTimeoutMs?: number, minCallMs?: number, env?: Record<string, string | undefined>, config?: { allowRemote?: boolean, hub?: boolean } }} [deps]
+ *   minCallMs: the least time left for a call to start (default MIN_CALL_MS, or timeoutMs when that is smaller).
  * @returns {Promise<CliLoginNote | null>} null for a provider this module does not sign in, or when the step is off.
  */
 export async function signInCli({ userId, provider, token, gitlabBaseUrl }, deps = {}) {
@@ -146,18 +176,22 @@ export async function signInCli({ userId, provider, token, gitlabBaseUrl }, deps
   const run = deps.run ?? runGrouped;
   const store = deps.store ?? defaultStore;
   const timeoutMs = deps.timeoutMs ?? CLI_TIMEOUT_MS;
+  const budget = makeBudget(timeoutMs, deps.totalTimeoutMs ?? CLI_TOTAL_TIMEOUT_MS, deps.minCallMs ?? Math.min(MIN_CALL_MS, timeoutMs));
+  const outOfTime = () => note(provider, 'failed', `Could not sign in ${plan.label}: it did not answer within ${TOTAL_TIMEOUT_TEXT}.`);
   const host = plan.host;
   const previous = readMarker(store, userId)[plan.key];
 
   if (previous && previous !== host) {
-    const out = await logoutRecorded({ run, store, userId, plan, host: previous, timeoutMs });
+    const out = await logoutRecorded({ run, store, userId, plan, host: previous, budget });
     if (!out.ok) {
       return note(provider, 'failed', `Could not sign out of ${plan.label} for ${previous} first (${out.reason}), so ${plan.label} was not signed in for ${host}.`);
     }
   }
 
   if (previous !== host) {
-    const status = await runCli(run, plan.tool, plan.statusArgs(host), { timeoutMs });
+    const left = budget();
+    if (!left.usable) return outOfTime();
+    const status = await runCli(run, plan.tool, plan.statusArgs(host), { timeoutMs: left.ms });
     if (status.error?.code === 'ENOENT') {
       return note(provider, 'not_installed', `${plan.label} is not installed here, so only the app uses this token.`);
     }
@@ -167,14 +201,18 @@ export async function signInCli({ userId, provider, token, gitlabBaseUrl }, deps
     }
   }
 
-  const login = await runCli(run, plan.tool, plan.loginArgs(host), { input: `${token}\n`, timeoutMs });
+  // The login carries the token, so it is the call that must not start with too little of the overall limit left:
+  // a login cut to a few ms would have the token on stdin and be killed almost at once.
+  const left = budget();
+  if (!left.usable) return outOfTime();
+  const login = await runCli(run, plan.tool, plan.loginArgs(host), { input: `${token}\n`, timeoutMs: left.ms });
   if (login.error) {
     if (login.error.code === 'ENOENT') {
       return note(provider, 'not_installed', `${plan.label} is not installed here, so only the app uses this token.`);
     }
     return note(provider, 'failed', `Could not sign in ${plan.label}: it could not be started.`);
   }
-  if (login.result.aborted) return note(provider, 'failed', `Could not sign in ${plan.label}: it did not answer within ${TIMEOUT_TEXT}.`);
+  if (login.result.aborted) return note(provider, 'failed', `Could not sign in ${plan.label}: it did not answer within ${left.text}.`);
   if (login.result.code !== 0) return note(provider, 'failed', `Could not sign in ${plan.label}: it exited with code ${login.result.code}.`);
   try {
     store.set(userId, { ...store.get(userId), [plan.key]: host });
@@ -199,7 +237,9 @@ export async function signOutCli({ userId, provider }, deps = {}) {
   const timeoutMs = deps.timeoutMs ?? CLI_TIMEOUT_MS;
   const host = readMarker(store, userId)[plan.key];
   if (!host) return null;
-  const out = await logoutRecorded({ run, store, userId, plan, host, timeoutMs });
+  // Sign-out is a single CLI call, so its per-call limit already bounds it; no overall limit is added.
+  const budget = makeBudget(timeoutMs, timeoutMs, Math.min(MIN_CALL_MS, timeoutMs));
+  const out = await logoutRecorded({ run, store, userId, plan, host, budget });
   if (out.ok && out.gone) return null;
   if (out.ok) return note(provider, 'signed_out', `Also signed out of ${plan.label} for ${host}.`);
   return note(provider, 'failed', `Could not sign out of ${plan.label} for ${host}: ${out.reason}.`);

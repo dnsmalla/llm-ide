@@ -298,6 +298,61 @@ test('a logout that is already "not logged in" counts as done', async () => {
   assert.deepEqual(store.get('u1'), {});
 });
 
+// ---- one overall time limit for the whole sign-in (logout + status + login run one after another) ----
+
+test('a status call that outlasts the overall limit stops the sign-in: the login (token) is never sent', async () => {
+  const store = memoryStore();
+  // The status call hangs until its signal aborts; the overall limit (50 ms) is shorter than the per-call limit.
+  const hangUntilAbort = async (ctx) => {
+    if (ctx.args.includes('status')) {
+      return new Promise((resolve) => {
+        ctx.opts.signal.addEventListener('abort', () => resolve({ code: null, signal: 'SIGTERM', stdout: '', stderr: '', aborted: true }));
+      });
+    }
+    return { code: 0, stdout: '', stderr: '' };
+  };
+  const { run, calls } = fakeRun(hangUntilAbort, hangUntilAbort);
+  // minCallMs 10 keeps the test independent of how early a timer fires: whatever is left after the 50 ms abort
+  // (about 0 ms) is below it, so the login is refused without spawning, every time.
+  const note = await signInCli({ userId: 'u1', provider: 'github', token: GH_TOKEN }, { run, store, totalTimeoutMs: 50, minCallMs: 10, config: SINGLE_USER });
+  assert.equal(note.status, 'failed');
+  assert.match(note.message, /did not answer within 20 s/);
+  assert.equal(loginCalls(calls).length, 0, 'the token is not sent once the overall limit has passed');
+  assert.ok(!JSON.stringify(note).includes(GH_TOKEN));
+  assert.deepEqual(store.get('u1'), {}, 'no marker after a sign-in that did not finish');
+});
+
+test('a login that hangs in the last part of the overall limit names the overall limit, not the per-call one', async () => {
+  // Per-call 100 ms, overall 150 ms. The status call takes ~90 ms, so the login gets ~60 ms (below the per-call
+  // limit) and hangs until it is cut short. The message must name the overall limit (20 s), not 15 s.
+  const slowStatus = ({ opts }) => new Promise((resolve) => {
+    const timer = setTimeout(() => resolve({ code: 1, stdout: '', stderr: 'not logged in' }), 90);
+    opts.signal.addEventListener('abort', () => clearTimeout(timer));
+  });
+  const hangLogin = ({ opts }) => new Promise((resolve) => {
+    opts.signal.addEventListener('abort', () => resolve({ code: null, signal: 'SIGTERM', stdout: '', stderr: '', aborted: true }));
+  });
+  const { run, calls } = fakeRun(hangLogin, slowStatus);
+  const store = memoryStore();
+  const note = await signInCli({ userId: 'u1', provider: 'github', token: GH_TOKEN }, {
+    run, store, timeoutMs: 100, totalTimeoutMs: 150, minCallMs: 10, config: SINGLE_USER,
+  });
+  assert.equal(loginCalls(calls).length, 1, 'the login did start: this test is about its message');
+  assert.equal(note.status, 'failed');
+  assert.match(note.message, /did not answer within 20 s\./);
+  assert.doesNotMatch(note.message, /15 s/);
+  assert.ok(!JSON.stringify(note).includes(GH_TOKEN));
+});
+
+test('a fast sign-in within the overall limit is unchanged: status, then login, then the marker', async () => {
+  const { run, calls } = fakeRun();
+  const store = memoryStore();
+  const note = await signInCli({ userId: 'u1', provider: 'github', token: GH_TOKEN }, { run, store, totalTimeoutMs: 5_000, config: SINGLE_USER });
+  assert.deepEqual(calls.map((c) => c.args.slice(0, 2)), [['auth', 'status'], ['auth', 'login']]);
+  assert.equal(note.status, 'signed_in');
+  assert.deepEqual(store.get('u1'), { gh: 'github.com' });
+});
+
 test('runGrouped passes input to stdin and closes it, so the child reads it and exits', async () => {
   const result = await runGrouped(process.execPath, ['-e', 'let d="";process.stdin.on("data",c=>d+=c);process.stdin.on("end",()=>process.stdout.write(d.trim()))'], {
     input: 'abc-123\n', env: { PATH: process.env.PATH ?? '' },
@@ -312,4 +367,16 @@ test('runGrouped without input gives the child no stdin', async () => {
   });
   assert.equal(result.code, 0);
   assert.equal(result.stdout, 'pipe-or-null');
+});
+
+test('a sign-out that does not answer names the per-call limit, since sign-out has no separate overall one', async () => {
+  const store = memoryStore({ u1: { gh: 'github.com' } });
+  const hang = ({ opts }) => new Promise((resolve) => {
+    opts.signal.addEventListener('abort', () => resolve({ code: null, signal: 'SIGTERM', stdout: '', stderr: '', aborted: true }));
+  });
+  const note = await signOutCli({ userId: 'u1', provider: 'github' }, { run: fakeRun(hang).run, store, timeoutMs: 20, env: {} });
+  assert.equal(note.status, 'failed');
+  assert.match(note.message, /did not answer within 15 s/);
+  assert.doesNotMatch(note.message, /20 s/);
+  assert.deepEqual(store.get('u1'), { gh: 'github.com' }, 'a hung logout keeps the marker for a retry');
 });
