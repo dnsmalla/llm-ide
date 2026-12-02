@@ -279,7 +279,8 @@ fn stage_job(stage_id: &str, loop_id: String, run_id: Option<&str>, hash: Option
     }
 }
 
-/// Runs one fault report's `verify:` command on the server after the host approved it for this path.
+/// Runs one fault report's `verify:` command on the server after the host approved it for this path. `run_id` names the
+/// run whose worktree on the server is the command's cwd; the fault report and the grant stay the project's.
 pub(crate) fn remote_fault(remote: &Remote, connector: &dyn Connector, grant: &Grant<'_>, rel: &str, run_id: Option<&str>, timeout_secs: Option<u64>) -> R<StageRun> {
     let saved: RemoteSpec = remote_short(remote, connector, "loop_spec", json!({"kind": "fault", "rel": rel}))?;
     let hash = checked_hash(&saved)?;

@@ -43,7 +43,7 @@ import { prepareLoopRun } from "./run-start.ts";
 import { branchDiscardRefusal, lastShipUrl } from "./loop-branch.ts";
 import { loadRunTombstones, tombstonesOfLoop, withTombstones } from "./run-tombstones.ts";
 import { setupNeeded } from "./loop-setup.ts";
-import { changedPathArgs, loopBranchSlug, newRunId, repoPrefixFor, runRoot, loopRunsInWorktree, stageHostArgs, worktreeBlockedStage, type RunInfo } from "./worktree-run.ts";
+import { changedPathArgs, loopBranchSlug, newRunId, repoPrefixFor, runRoot, loopRunsInWorktree, stageHostArgs, type RunInfo } from "./worktree-run.ts";
 import { FACTORY_INTAKE_SKILL, FACTORY_TEMPLATE, configFor, factoryStartRefusal, factoryVerifyProblem, isFactoryLoop, needsDecisionSummary, taskMarkdown, withDetectedVerify, type WorkItem } from "./factory.ts";
 import { createStageDeps, runOneStage, type StageExecContext } from "./stage-exec.ts";
 import { FactoryPicker } from "./FactoryPicker.tsx";
@@ -657,8 +657,6 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
     const unsupported = target.config.stages.find((s) => s.enabled && !isNativeRunnable(s));
     if (unsupported) { setNotice(`“${unsupported.name}” is a ${unsupported.kind} stage; it cannot run yet.`); return; }
     const useWorktree = loopRunsInWorktree(target, true);
-    const worktreeBlocked = useWorktree ? worktreeBlockedStage(target.config.stages) : null;
-    if (worktreeBlocked) { setNotice(`“${worktreeBlocked.name}” re-checks faults in the main working tree, so it cannot run in an isolated worktree. Turn that stage off or turn off “Always run in an isolated worktree”.`); return; }
     const batchBlock = batchRollbackReason(target);
     if (batchBlock) { setNotice(batchBlock); return; }
     const result = await prepareLoopRun({
@@ -1005,7 +1003,6 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
   const enabledGates = loop.config.stages.filter((s) => s.enabled && s.severity === "blocking");
   const oneItemLoop = loop !== null && !isFactoryLoop(loop) && loop.config.workMode === "one";
   const needsTask = oneItemLoop && !(runCommands[loop.id] ?? "").trim();
-  const regressionOnTree = loop !== null && !isFactoryLoop(loop) && loop.config.alwaysUseWorktree && worktreeBlockedStage(loop.config.stages) !== null;
   const pastFactory = runRecord ? decodeFactoryFields(runRecord) : null;
   // The page's own run (a Factory run or one stage) or a loop run in the manager.
   const busy = runningStage || managedActive !== null;
@@ -1111,7 +1108,7 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
             <ol>{loop.config.stages.filter((s) => s.enabled).map((s, i) => <li key={s.id}><span>{i + 1}</span> {s.name} <code>{s.severity === "blocking" ? "verify" : "advisory"}</code> <code>{stageCheck(s)}</code></li>)}</ol>
           </div>
           <dl className="loop-meta">
-            <dt>Runs in</dt><dd>{loopRunsInWorktree(loop, isFactoryLoop(loop)) ? `its own worktree and branch (loop/${loopBranchSlug(loop.name, loop.id)}), kept between runs: every run continues on that branch and its commits go to one draft merge request, which opens automatically after a passed run. Your working tree is not touched.` : regressionOnTree ? `${workRoot ?? projectRoot ?? ""} (your working tree): the Regression step re-checks faults there, so this loop cannot use its own branch.` : workRoot ?? projectRoot}</dd>
+            <dt>Runs in</dt><dd>{loopRunsInWorktree(loop, isFactoryLoop(loop)) ? `its own worktree and branch (loop/${loopBranchSlug(loop.name, loop.id)}), kept between runs: every run continues on that branch and its commits go to one draft merge request, which opens automatically after a passed run. Your working tree is not touched.` : workRoot ?? projectRoot}</dd>
             <dt>Project root</dt><dd>{projectRoot}</dd>
             {loopUsesInputPath(loop) ? <><dt>Working on</dt><dd>{loop.inputPath || "whole repository"}</dd></> : null}
             <dt>Bounded by</dt><dd>{loop.config.maxIterations} iterations (rounds) · {loop.config.wallClockBudgetSeconds ? `${Math.round(loop.config.wallClockBudgetSeconds / 60)} min time limit` : "no time limit"} · stop after {loop.config.consecutiveFailureStop} non-improving · {loop.config.maxRepairsPerStage} repairs/stage</dd>
@@ -1148,7 +1145,7 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
             {isCheckOnlyLoop(loop) ? <p className="loop-native-hint">{CHECK_ONLY_REASON}</p> : null}
             <label className="loop-check"><input type="checkbox" checked={loop.config.issueTrail === true} onChange={(e) => patchLoop((l) => { l.config.issueTrail = e.target.checked; })} /> Open an issue per run and comment each step on it</label>
             <label className="loop-check"><input type="checkbox" disabled checked={loop.config.useWorktreesForConcurrentRuns} onChange={() => undefined} /> Isolated worktree for concurrent runs (not ported)</label>
-            <label className="loop-check"><input type="checkbox" checked={loopRunsInWorktree(loop, isFactoryLoop(loop))} disabled={isFactoryLoop(loop) || regressionOnTree || isCheckOnlyLoop(loop)} title={isCheckOnlyLoop(loop) ? CHECK_ONLY_REASON : regressionOnTree ? "The Regression step re-checks faults in your working tree, so this loop cannot run on its own branch." : undefined} onChange={(e) => patchLoop((l) => { l.config.alwaysUseWorktree = e.target.checked; })} /> Always run in an isolated worktree</label>
+            <label className="loop-check"><input type="checkbox" checked={loopRunsInWorktree(loop, isFactoryLoop(loop))} disabled={isFactoryLoop(loop) || isCheckOnlyLoop(loop)} title={isCheckOnlyLoop(loop) ? CHECK_ONLY_REASON : undefined} onChange={(e) => patchLoop((l) => { l.config.alwaysUseWorktree = e.target.checked; })} /> Always run in an isolated worktree</label>
           </details>
           <details className="loop-advanced">
             <summary>Desktop limits (explicit)</summary>

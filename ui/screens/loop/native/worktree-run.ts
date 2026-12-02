@@ -3,7 +3,7 @@
 // branch for all its runs: `<project>/system/loop-worktrees/<slug>` on `loop/<slug>`, where the slug (see
 // `loopBranchSlug`) is also the run id. Each run continues on that branch and its commits join the loop's one draft MR.
 // Every host call of a run carries the run id. Pure: the host calls stay in NativeLoopScreen, so node tests can import this module.
-import type { LoopDefinition, LoopStage } from "./model.ts";
+import type { LoopDefinition } from "./model.ts";
 import { isCheckOnlyLoop } from "./check-only.ts";
 
 /** Mirrors the Rust `loop_worktree::RunInfo` (serde camelCase). `project`, `repo` and `worktree` are absolute paths. */
@@ -57,14 +57,6 @@ export function changedPathArgs(runId: string | null, projectRoot: string | null
   return projectRoot ? { expectedRoot: projectRoot } : {};
 }
 
-/**
- * The first enabled stage a worktree run cannot honour. A Regression stage re-runs fault verify commands through
- * `loop_run_fault_verify`, which takes no run id and so would run in the main working tree.
- */
-export function worktreeBlockedStage<S extends Pick<LoopStage, "kind" | "enabled">>(stages: readonly S[]): S | null {
-  return stages.find((s) => s.enabled && s.kind === "regressionSweep") ?? null;
-}
-
 /** The name part of a loop's slug: lowercase letters, digits and inner hyphens, at most 23 characters; "" when the name has none. */
 export function nameSlug(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+/, "").slice(0, 23).replace(/-+$/, "");
@@ -94,11 +86,11 @@ export function loopBranchSlug(name: string, id: string, existing: Iterable<stri
 
 /**
  * Whether a run works in its own worktree and branch. The Factory always does. Any other loop does when its switch is
- * on (the default), except a loop with an enabled Regression stage: that stage re-checks faults in the main working
- * tree (see `worktreeBlockedStage`), so it stays on the working tree, the one documented exception.
+ * on (the default). A Regression stage does not change that: its fault verify commands run in the run's worktree
+ * (`loop_run_fault_verify` with the run id), while the fault reports stay the project's.
  */
-export function runsInWorktree(config: { alwaysUseWorktree: boolean; stages: readonly Pick<LoopStage, "kind" | "enabled">[] }, isFactory: boolean): boolean {
-  return isFactory || (config.alwaysUseWorktree && worktreeBlockedStage(config.stages) === null);
+export function runsInWorktree(config: { alwaysUseWorktree: boolean }, isFactory: boolean): boolean {
+  return isFactory || config.alwaysUseWorktree;
 }
 
 /**

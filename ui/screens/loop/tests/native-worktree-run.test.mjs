@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
-import { newRunId, repoPrefixFor, runRoot, stageHostArgs, worktreeBlockedStage } from "../native/worktree-run.ts";
+import { newRunId, repoPrefixFor, runRoot, stageHostArgs } from "../native/worktree-run.ts";
 
 const RUN_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -39,16 +39,6 @@ test("newRunId matches the run id pattern and is unique for different rand value
 test("stageHostArgs adds runId only for a worktree run", () => {
   assert.deepEqual(stageHostArgs(null), {});
   assert.deepEqual(stageHostArgs("r1"), { runId: "r1" });
-});
-
-test("worktreeBlockedStage finds an enabled Regression stage only", () => {
-  const stages = [
-    { name: "Apply", kind: "skill", enabled: true },
-    { name: "Old sweep", kind: "regressionSweep", enabled: false },
-    { name: "Sweep", kind: "regressionSweep", enabled: true },
-  ];
-  assert.equal(worktreeBlockedStage(stages)?.name, "Sweep");
-  assert.equal(worktreeBlockedStage(stages.slice(0, 2)), null);
 });
 
 test("changed-path host calls are pinned: a worktree run by its id, a main-tree run by the project it started in", async () => {

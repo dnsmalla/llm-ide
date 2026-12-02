@@ -207,13 +207,15 @@ async function runShell(ctx: StageExecContext, s: LoopStage, target: LoopDefinit
 
 async function runRegressionStage(ctx: StageExecContext, s: LoopStage, prefix: string): Promise<StageRunResult> {
   const approvalToken = await ctx.approvalToken(s);
-  const faultsRoot = prefix ? `${prefix}/system/faults` : "system/faults";
+  // A worktree run reads the PROJECT's fault reports, never its worktree's (the worktree's prefix holds none): the
+  // fault reports are not part of the code tree. Only the verify command runs in the run's worktree (`runId`).
+  const faultsRoot = prefix && !ctx.runId ? `${prefix}/system/faults` : "system/faults";
   // The checks live in the project's self-improvement folder (beside lessons.json), never in a code/<repo> tree.
   const r = await runRegression(ctx.fs, faultsRoot, {
     async verify(f) {
       let v: ShellRun;
       try {
-        v = await ctx.host<ShellRun>("loop_run_fault_verify", { rel: f.rel, approvalToken, timeoutSecs: s.timeoutSeconds });
+        v = await ctx.host<ShellRun>("loop_run_fault_verify", { rel: f.rel, approvalToken, timeoutSecs: s.timeoutSeconds, ...stageHostArgs(ctx.runId) });
       } catch (e) {
         if (!isLostConnection(e)) throw e; // the sweep reports this as could-not-verify: nothing is reopened
         stopForLostLink(ctx);

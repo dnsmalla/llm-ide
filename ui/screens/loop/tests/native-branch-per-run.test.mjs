@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { heldFields, idHex8, loopBranchSlug, nameSlug, runChanged, runEndAction, runRoot, runsInWorktree, stageHostArgs, worktreeBlockedStage } from "../native/worktree-run.ts";
+import { heldFields, idHex8, loopBranchSlug, nameSlug, runChanged, runEndAction, runRoot, runsInWorktree, stageHostArgs } from "../native/worktree-run.ts";
 import { copyStateBackIfMissed, copyStateIn, endWorktreeRun } from "../native/run-end.ts";
 import { configWithSetup, isSetupStage, markSetupDone, setupNeeded, withSetupStage } from "../native/loop-setup.ts";
 import { branchDiscardRefusal, isNewestRunOfLoop, lastShipUrl, providerSaysMerged } from "../native/loop-branch.ts";
@@ -15,18 +15,14 @@ import { decodeRepoConfig } from "../../settings/repo-config.ts";
 
 const base = { passed: true, cancelled: false, changed: true, humanReview: false, openMergeRequest: true };
 
-test("every default loop runs on its own branch, Regression excepted because its fault check reads the working tree", () => {
+test("every default loop has its isolation switch on, the Regression loop included", () => {
   const store = initialProjectStore("npm test");
   const names = store.loops.map((l) => l.defaultKey);
   assert.ok(names.length >= 7, names.join());
   for (const l of store.loops) {
     assert.equal(l.config.alwaysUseWorktree, true, `${l.name} is isolated by default`);
-    const regression = l.config.stages.some((s) => s.enabled && s.kind === "regressionSweep");
-    assert.equal(runsInWorktree(l.config, l.defaultKey === "factory"), !regression || l.defaultKey === "factory", l.name);
+    assert.equal(runsInWorktree(l.config, l.defaultKey === "factory"), true, l.name);
   }
-  const regression = store.loops.find((l) => l.defaultKey === "regression");
-  assert.ok(worktreeBlockedStage(regression.config.stages), "the Regression loop has the stage that needs the working tree");
-  assert.equal(runsInWorktree(regression.config, false), false);
 });
 
 test("a recipe made from a built-in template is isolated; a saved custom recipe keeps its own choice", () => {
@@ -36,13 +32,10 @@ test("a recipe made from a built-in template is isolated; a saved custom recipe 
   assert.equal(applyTemplate(custom, "npm test").alwaysUseWorktree, false);
 });
 
-test("a loop with the switch on runs in a worktree; with it off, or with a Regression step, it does not", () => {
-  const stages = [{ kind: "shellCommand", enabled: true }];
-  assert.equal(runsInWorktree({ alwaysUseWorktree: true, stages }, false), true);
-  assert.equal(runsInWorktree({ alwaysUseWorktree: false, stages }, false), false);
-  assert.equal(runsInWorktree({ alwaysUseWorktree: false, stages }, true), true, "the Factory always does");
-  assert.equal(runsInWorktree({ alwaysUseWorktree: true, stages: [...stages, { kind: "regressionSweep", enabled: true }] }, false), false);
-  assert.equal(runsInWorktree({ alwaysUseWorktree: true, stages: [...stages, { kind: "regressionSweep", enabled: false }] }, false), true, "an off Regression step does not block");
+test("a loop runs in a worktree when its switch is on, and a Regression step does not change that", () => {
+  assert.equal(runsInWorktree({ alwaysUseWorktree: true }, false), true);
+  assert.equal(runsInWorktree({ alwaysUseWorktree: false }, false), false);
+  assert.equal(runsInWorktree({ alwaysUseWorktree: false }, true), true, "the Factory always does");
 });
 
 test("the refactor batch check accepts a loop that runs in a worktree and names the Regression reason otherwise", () => {
@@ -51,7 +44,7 @@ test("the refactor batch check accepts a loop that runs in a worktree and names 
   const onTree = { ...loop, config: { ...loop.config, alwaysUseWorktree: false } };
   assert.match(batchRollbackReason(onTree), /Always run in an isolated worktree/);
   const withRegression = { ...loop, config: { ...loop.config, stages: [...loop.config.stages, { ...loop.config.stages[0], kind: "regressionSweep", enabled: true }] } };
-  assert.match(batchRollbackReason(withRegression), /Regression step/);
+  assert.equal(batchRollbackReason(withRegression), null, "a Regression step runs in the worktree too");
 });
 
 const ID_A = "1a2b3c4d-1111-4222-8333-444455556666";
