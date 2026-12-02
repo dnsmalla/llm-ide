@@ -9,7 +9,7 @@ import { pickInputPath } from "../loop/native/pick-input-path.ts";
 import { regressionInputs } from "../loop/native/regression.ts";
 import { createHostFs } from "../explorer/fs";
 import { loadLoops, saveLoops } from "../loop/native/store.ts";
-import { setReviewMode } from "../loop/native/review-ui.ts";
+import { finalReviewUnavailableReason, setReviewMode } from "../loop/native/review-ui.ts";
 import { liveRuns, loopIdOfRun, shipHeldRun, subscribe as subscribeRuns } from "../loop/native/run-manager.ts";
 import { FinalReviewToggle } from "./FinalReviewToggle.tsx";
 import { decodeFactoryFields, deleteRunHistory, loadRunRecord, readRecentRuns, type LoopRunIndexEntry } from "../loop/native/history.ts";
@@ -525,7 +525,7 @@ export function LoopRuns({ projectRoot, scope, scopeId = null, active, serverFil
           <p className="fx-summary">{shownCards.length} run{plural(shownCards.length)}</p>
         </div>
         <span className="fx-spacer" />
-        <FinalReviewToggle mode={boardLoop ? (boardLoop.config.reviewMode === "human" ? "human" : "auto") : null} busy={modeBusy} onChoose={(mode) => void chooseReviewMode(mode)} />
+        <FinalReviewToggle mode={boardLoop ? (boardLoop.config.reviewMode === "human" ? "human" : "auto") : null} busy={modeBusy} disabledReason={boardLoop ? finalReviewUnavailableReason(boardLoop) : null} onChoose={(mode) => void chooseReviewMode(mode)} />
         <button type="button" className="fx-btn" onClick={() => { setReload((n) => n + 1); void refreshStatus(true); }}>Refresh</button>
       </header>
       {boardLoop && bar ? (

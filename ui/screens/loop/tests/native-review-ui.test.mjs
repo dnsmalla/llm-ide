@@ -33,3 +33,12 @@ test("setReviewMode deletes the key for auto and sets human", () => {
   assert.deepEqual(JSON.parse(JSON.stringify(config)), { reviewMode: "human" });
   assert.deepEqual(ui.REVIEW_MODE_OPTIONS.map((o) => o.value), ["auto", "human"]);
 });
+
+test("finalReviewUnavailableReason: Human holds only a worktree run that opens a merge request", () => {
+  const custom = (over = {}) => ({ defaultKey: null, config: { alwaysUseWorktree: true, openMergeRequest: true, ...over } });
+  assert.equal(ui.finalReviewUnavailableReason(custom()), null);
+  assert.match(ui.finalReviewUnavailableReason({ defaultKey: "regression", config: { alwaysUseWorktree: true, openMergeRequest: true } }), /Check-only/);
+  assert.match(ui.finalReviewUnavailableReason({ defaultKey: "plan", config: { alwaysUseWorktree: false, openMergeRequest: false } }), /Check-only/);
+  assert.match(ui.finalReviewUnavailableReason(custom({ alwaysUseWorktree: false })), /isolated worktree/);
+  assert.match(ui.finalReviewUnavailableReason(custom({ openMergeRequest: false })), /merge request/);
+});
