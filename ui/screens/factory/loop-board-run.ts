@@ -4,7 +4,7 @@ import { loopUsesInputPath, normalizeInputPath } from "../loop/native/input-path
 import { RUN_COMMAND_MAX } from "../loop/native/run-command.ts";
 import { branchDiscardRefusal, isNewestRunOfLoop } from "../loop/native/loop-branch.ts";
 import { decodeFactoryFields, type FactoryRunFields, type LoopRunIndexEntry } from "../loop/native/history.ts";
-import type { LoopDefinition } from "../loop/native/model.ts";
+import { isNativeRunnable, type LoopDefinition } from "../loop/native/model.ts";
 import type { RunInfo } from "../loop/native/worktree-run.ts";
 import type { WorktreeStatus } from "../loop/native/ship-model.ts";
 import { LANE_DONE, LANE_WAITING, stepLane, type CardAction, type CardResult, type CardView, type Lane } from "./board-model.ts";
@@ -259,7 +259,36 @@ export interface LoopRunCardInput {
   checkOnly?: boolean;
   /** The loop's running card: it sits at `lane`, shows `note` and offers no action. */
   live?: { lane: string; note: string; /** How far the run is through its steps, 0..1. */ progress?: number | null };
+  /** False when the run manager would refuse a task run of this loop, so Request changes is not offered. Default true. */
+  taskAccepted?: boolean;
   now?: number;
+}
+
+/** The fixed lead line of a Request changes run; the person's note follows it on the same line. */
+export const REQUEST_CHANGES_LEAD = "Address this review of the previous run's changes on this branch:";
+
+/**
+ * The task a Request changes run starts with: the lead line, then the note collapsed to one line. Cut so the whole task
+ * stays within RUN_COMMAND_MAX, because the bus would otherwise cut the note in the middle of a word.
+ */
+export function requestChangesTask(note: string): string {
+  const body = note.replace(/\s+/g, " ").trim();
+  const room = RUN_COMMAND_MAX - REQUEST_CHANGES_LEAD.length - 1;
+  return `${REQUEST_CHANGES_LEAD} ${body.slice(0, room)}`.trim();
+}
+
+/**
+ * Why the run manager would refuse a TASK run of this loop, or null when it accepts one. A task makes any loop a
+ * one-item run, so only the stage and batch checks of startRefusal (run-manager-loop.ts) can refuse it. The batch
+ * reason is passed in because it lives in store.ts, which this module does not import.
+ */
+export function taskRunRefusal(loop: Pick<LoopDefinition, "defaultKey" | "config">, batchReason: string | null): string | null {
+  // NOTE: a Refactoring run ignores the task text. loop-drivers.ts routes it to the refactor driver with one batch,
+  // which walks REFACTOR.md, so a note or a named item would be silently dropped. Refuse it here instead.
+  if (loop.defaultKey === "refactor") return "Request changes is not available for Refactoring: a task run applies the next plan batch (REFACTOR.md), not your note.";
+  const unsupported = loop.config.stages.find((s) => s.enabled && !isNativeRunnable(s));
+  if (unsupported) return `“${unsupported.name}” is a ${unsupported.kind} stage; it cannot run yet.`;
+  return batchReason;
 }
 
 /**
@@ -329,16 +358,21 @@ export function loopRunResult(run: Pick<LoopRunIndexEntry, "statusCode">, held: 
   return STOPPED_RESULTS[statusWord(run.statusCode)];
 }
 
+/** A held run's actions: Request changes sits next to Approve, unless the loop would refuse the task that starts it. */
+function waitingActions(canRequestChanges: boolean): CardAction[] {
+  return canRequestChanges ? ["approve", "requestChanges", "openLog", "discard"] : ["approve", "openLog", "discard"];
+}
+
 /** One run as a board card: the same CardView the Factory draws, so both boards render through Card. */
 export function loopRunCardView(input: LoopRunCardInput): CardView {
-  const { run, record, steps, held, live, now, done, checkOnly } = input;
+  const { run, record, steps, held, live, now, done, checkOnly, taskAccepted } = input;
   const at = live ?? laneOf(run, record, steps, held);
   const facts = decodeRunRecordFacts(record);
   const diff = decodeFactoryFields(record).diffSummary;
   const stopped = run.statusCode !== "success" && !held;
   const doneView = live ? null : doneCardView(done ?? null, checkOnly === true, decodeFactoryFields(record).worktree !== null);
   const result = live ? undefined : loopRunResult(run, held, done ?? null);
-  const actions: CardAction[] = live ? [] : doneView ? doneView.actions : held?.kind === "waiting" ? (checkOnly === true ? ["done", "openLog", "discard"] : ["approve", "openLog", "discard"]) : ["openLog", "discard"];
+  const actions: CardAction[] = live ? [] : doneView ? doneView.actions : held?.kind === "waiting" ? (checkOnly === true ? ["done", "openLog", "discard"] : waitingActions(taskAccepted !== false)) : ["openLog", "discard"];
   const cost = typeof record?.costUsd === "number" && Number.isFinite(record.costUsd) ? record.costUsd : facts?.costUsd ?? null;
   const changed = facts?.changed ?? (diff ? { files: diff.files.length, additions: null, deletions: null, truncated: diff.truncated } : null);
   return {
