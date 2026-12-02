@@ -67,6 +67,9 @@ pub struct ProposalDiff {
     pub patch_id: String,
     /// Paths in the staged patch, for the reviewer's file list.
     pub files: Vec<String>,
+    /// Existing test files (see `is_test_path`) the patch modifies or deletes. Newly added tests are not listed.
+    /// The reviewer is warned, nothing is reverted.
+    pub existing_tests: Vec<String>,
 }
 
 /// A run id is the core's lowercase uuid: it becomes a folder and a branch name, so nothing else is accepted.
@@ -75,9 +78,45 @@ pub fn valid_run_id(id: &str) -> bool {
         && id.char_indices().all(|(i, c)| if matches!(i, 8 | 13 | 18 | 23) { c == '-' } else { c.is_ascii_digit() || ('a'..='f').contains(&c) })
 }
 
-/// The verifier's own files: the Makefile gates, the scripts and the npm scripts `make regression` runs.
+/// The verifier's own files: every file that configures a gate `make regression` runs, so an edit to one can never
+/// make the gate pass by weakening it. Not protected on purpose: test files (a fix may change them; the UI warns,
+/// see `is_test_path`), source, and Cargo (`make regression` never runs cargo).
+/// - `Makefile`, `*.mk`: the gate targets themselves.
+/// - `scripts/` (any depth), `*.sh`: `self-heal-verify.sh`, the ratchet, conformance and the desktop check scripts.
+/// - `package.json`, `package-lock.json`, `.npmrc`: the npm scripts and the pinned installs they run with.
+/// - `eslint*.config.*`, `.eslintrc*`: the ESLint configs `lint-ui` and the extension lint run with.
+/// - `tsconfig*.json`: the type-check configs `typecheck-desktop` and the UI type-check run with.
+/// - `.github/`, `.gitlab/`, `.gitlab-ci.yml`: CI configuration.
+/// - `capabilities/*.json` (desktop Tauri permission grants): `check:security` (`check-capabilities.mjs`) reads them.
+/// `scripts/ui-lint-baseline.json` is under `scripts/`, so it is covered there.
 pub fn protected(path: &str) -> bool {
-    path == "Makefile" || path.starts_with("scripts/") || path.ends_with(".sh") || path == "package.json" || path.ends_with("/package.json")
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let dirs = &path.split('/').collect::<Vec<&str>>()[..path.matches('/').count()];
+    let in_dir = |dir: &str| dirs.contains(&dir);
+    name == "Makefile"
+        || name.ends_with(".mk")
+        || in_dir("scripts")
+        || name.ends_with(".sh")
+        || matches!(name, "package.json" | "package-lock.json" | ".npmrc")
+        || (name.starts_with("eslint") && name.contains(".config."))
+        || name.starts_with(".eslintrc")
+        || (name.starts_with("tsconfig") && name.ends_with(".json"))
+        || in_dir(".github")
+        || in_dir(".gitlab")
+        || name == ".gitlab-ci.yml"
+        || (in_dir("capabilities") && name.ends_with(".json"))
+}
+
+/// Test files by convention: a `tests/` or `test/` folder, `*.test.*`, `*.spec.*`, `*_test.*`, `*_tests.rs`.
+/// Only used to warn the reviewer about existing tests a patch changes; never to block a change.
+pub fn is_test_path(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let dirs = &path.split('/').collect::<Vec<&str>>()[..path.matches('/').count()];
+    dirs.iter().any(|d| *d == "tests" || *d == "test")
+        || name.contains(".test.")
+        || name.contains(".spec.")
+        || name.contains("_test.")
+        || name.ends_with("_tests.rs")
 }
 
 fn git(dir: &Path, args: &[&str], input: Option<&[u8]>) -> Result<Vec<u8>, String> {
@@ -193,18 +232,85 @@ fn pathspec() -> Vec<&'static str> {
     v
 }
 
-/// Stages everything outside the excludes and returns the diff against the base (HEAD: a run never commits).
+/// Kept in the run worktree's git dir (outside the tracked tree): the paths the agent changed, as measured after the
+/// protected revert and BEFORE the verify run. Build output the verify run writes is therefore never proposed.
+const RECORD_FILE: &str = "self-heal-paths";
+
+/// The worktree's private git dir (`<main>/.git/worktrees/<run id>`), where `RECORD_FILE` lives.
+fn record_file(wt: &Path) -> Result<PathBuf, String> {
+    let dir = text(git(wt, &["rev-parse", "--path-format=absolute", "--git-dir"], None)?);
+    Ok(PathBuf::from(dir).join(RECORD_FILE))
+}
+
+/// The recorded change list: `None` for a run prepared before the list existed (callers then use the whole tree).
+fn recorded_paths(wt: &Path) -> Result<Option<Vec<String>>, String> {
+    match std::fs::read_to_string(record_file(wt)?) {
+        Ok(s) => Ok(Some(s.split('\0').filter(|p| !p.is_empty()).map(str::to_string).collect())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("cannot read the recorded change list: {e}")),
+    }
+}
+
+/// The pathspec the staging and the diff are scoped to: the recorded paths (literal, so no glob in a name matches
+/// more than itself), or the whole tree outside the excludes when nothing was recorded.
+fn scope_args(recorded: Option<&[String]>) -> Vec<String> {
+    match recorded {
+        Some(paths) => std::iter::once("--".to_string()).chain(paths.iter().map(|p| format!(":(literal){p}"))).collect(),
+        None => pathspec().into_iter().map(str::to_string).collect(),
+    }
+}
+
+/// `(status, path)` of each path differing from HEAD inside `scope`. Renames are split so both sides are listed.
+fn staged_status(wt: &Path, scope: &[String]) -> Result<Vec<(String, String)>, String> {
+    let mut args = vec!["diff", "--cached", "--no-ext-diff", "--no-renames", "--name-status", "-z", "HEAD"];
+    args.extend(scope.iter().map(String::as_str));
+    let out = git(wt, &args, None)?;
+    let fields: Vec<String> = out.split(|b| *b == 0).filter(|f| !f.is_empty()).map(|f| String::from_utf8_lossy(f).into_owned()).collect();
+    Ok(fields.chunks(2).filter(|c| c.len() == 2).map(|c| (c[0].clone(), c[1].clone())).collect())
+}
+
+/// Stages the recorded paths (or, for an older run, everything outside the excludes) and returns the diff against
+/// the base (HEAD: a run never commits). A recorded empty list means nothing to propose.
 fn staged_patch(wt: &Path, binary: bool) -> Result<Vec<u8>, String> {
-    let mut add = vec!["add", "-A"];
-    add.extend(pathspec());
-    git(wt, &add, None)?;
+    let recorded = recorded_paths(wt)?;
+    if recorded.as_ref().is_some_and(Vec::is_empty) {
+        return Ok(Vec::new());
+    }
+    match &recorded {
+        Some(paths) => stage_recorded(wt, paths)?,
+        None => {
+            let mut add = vec!["add", "-A"];
+            add.extend(pathspec());
+            git(wt, &add, None)?;
+        }
+    }
+    let scope = scope_args(recorded.as_deref());
     let mut diff = vec!["diff", "--cached", "--no-ext-diff", "--no-textconv"];
     if binary {
         diff.push("--binary");
     }
     diff.push("HEAD");
-    diff.extend(pathspec());
+    diff.extend(scope.iter().map(String::as_str));
     git(wt, &diff, None)
+}
+
+/// Stages exactly the recorded paths. A path gone from the tree is unstaged from the index instead: `git add` refuses
+/// a pathspec that matches nothing, which is the case once an earlier stage already staged its deletion.
+fn stage_recorded(wt: &Path, paths: &[String]) -> Result<(), String> {
+    let (present, gone): (Vec<String>, Vec<String>) = paths.iter().cloned().partition(|p| wt.join(p).symlink_metadata().is_ok());
+    if !present.is_empty() {
+        let mut add: Vec<String> = vec!["add".into(), "-A".into(), "--".into()];
+        add.extend(present.iter().map(|p| format!(":(literal){p}")));
+        let refs: Vec<&str> = add.iter().map(String::as_str).collect();
+        git(wt, &refs, None)?;
+    }
+    if !gone.is_empty() {
+        let mut rm: Vec<String> = vec!["rm".into(), "--cached".into(), "--ignore-unmatch".into(), "-q".into(), "--".into()];
+        rm.extend(gone.iter().map(|p| format!(":(literal){p}")));
+        let refs: Vec<&str> = rm.iter().map(String::as_str).collect();
+        git(wt, &refs, None)?;
+    }
+    Ok(())
 }
 
 fn sh_quote(s: &str) -> String {
@@ -229,14 +335,18 @@ pub fn verify_in(main: &Path, dir: &Path, run_id: &str, timeout_secs: u64) -> Re
         let _ = f.take(BATCH_MAX as u64).read_to_string(&mut batch);
     }
     let _ = std::fs::remove_dir_all(wt.join(".self-heal"));
+    let _ = std::fs::remove_file(record_file(&wt)?);
     // The verifier's own files go back first, so an edit to them can never make `make regression` pass.
     let reverted: Vec<String> = crate::loop_runner::changed_paths_in(&wt)?.into_iter().filter(|p| protected(p)).collect();
     if !reverted.is_empty() {
         // A fresh worktree: nobody but the agent wrote in it, so every untracked path in it is the agent's.
         crate::loop_runner::revert_paths_in(&wt, &reverted, &reverted)?;
     }
-    // Before the verify run, which borrows dependencies into the worktree and may write build output.
+    // Before the verify run, which borrows dependencies into the worktree and may write build output. Recorded
+    // here so the proposal is the agent's change only, not what `make regression` writes afterwards.
     let has_changes = !staged_patch(&wt, false)?.is_empty();
+    let changed: Vec<String> = if has_changes { staged_status(&wt, &scope_args(None))?.into_iter().map(|(_, p)| p).collect() } else { Vec::new() };
+    std::fs::write(record_file(&wt)?, changed.join("\0")).map_err(|e| format!("cannot record the changed paths: {e}"))?;
     // Nothing to propose: `make regression` (up to 90 minutes) would only re-test the base commit. `passed` with
     // `has_changes: false` reads downstream as "the agent left no change", never as a failed regression.
     if !has_changes {
@@ -282,10 +392,16 @@ use crate::fsutil::sha256_hex;
 /// Stages once; the shown text and the applicable patch come from that one index state (the Mac's reviewedPatch).
 pub fn diff_in(main: &Path, dir: &Path, run_id: &str) -> Result<ProposalDiff, String> {
     let wt = worktree_of(main, dir, run_id)?;
+    let recorded = recorded_paths(&wt)?;
     let patch = staged_patch(&wt, true)?;
-    let mut args = vec!["diff", "--cached", "--no-ext-diff", "--no-textconv", "HEAD"];
-    args.extend(pathspec());
-    let full = String::from_utf8_lossy(&git(&wt, &args, None)?).into_owned();
+    let scope = scope_args(recorded.as_deref());
+    let full = if patch.is_empty() {
+        String::new()
+    } else {
+        let mut args = vec!["diff", "--cached", "--no-ext-diff", "--no-textconv", "HEAD"];
+        args.extend(scope.iter().map(String::as_str));
+        String::from_utf8_lossy(&git(&wt, &args, None)?).into_owned()
+    };
     let truncated = full.len() > DIFF_TEXT_MAX;
     let text = if truncated {
         let mut cut = DIFF_TEXT_MAX;
@@ -296,9 +412,11 @@ pub fn diff_in(main: &Path, dir: &Path, run_id: &str) -> Result<ProposalDiff, St
     } else {
         full
     };
-    let names = git(&wt, &["diff", "--cached", "--name-only", "--no-ext-diff", "HEAD"], None)?;
-    let files = String::from_utf8_lossy(&names).lines().filter(|l| !l.is_empty()).map(|l| l.to_string()).take(100).collect();
-    Ok(ProposalDiff { text, truncated, patch_id: sha256_hex(&patch), files })
+    let status = if patch.is_empty() { Vec::new() } else { staged_status(&wt, &scope)? };
+    let files: Vec<String> = status.iter().map(|(_, p)| p.clone()).take(100).collect();
+    // Modified or deleted tests only: a new test file cannot weaken an existing check.
+    let existing_tests = status.iter().filter(|(st, p)| matches!(st.as_str(), "M" | "D") && is_test_path(p)).map(|(_, p)| p.clone()).collect();
+    Ok(ProposalDiff { text, truncated, patch_id: sha256_hex(&patch), files, existing_tests })
 }
 
 /// Every path a patch touches: `git apply --numstat -z` (which names only the target of a rename) plus each
@@ -619,6 +737,81 @@ mod tests {
         assert!(d.truncated, "the review text is cut");
         assert!(apply_in(&main, &dir, RUN, &d.patch_id).unwrap_err().contains("too large to review"));
         assert!(!main.join("extension/big.txt").exists(), "the checkout is unchanged");
+        let _ = std::fs::remove_dir_all(main.parent().unwrap());
+    }
+
+    #[test]
+    fn protected_covers_every_gate_config_and_no_source_or_test() {
+        for p in [
+            "Makefile", "mk/gates.mk", "scripts/ui-lint-baseline.json", "desktop/scripts/check-capabilities.mjs",
+            "package.json", "desktop/package-lock.json", "ui/kit/.npmrc", "extension/eslint.config.mjs",
+            "extension/eslint.ui.config.mjs", "ui/.eslintrc.json", "desktop/tsconfig.json", "ui/kit/tsconfig.build.json",
+            ".github/workflows/ci.yml", ".gitlab-ci.yml", ".gitlab/ci/lint.yml",
+            "desktop/src-tauri/capabilities/default.json",
+        ] {
+            assert!(protected(p), "{p} must be protected");
+        }
+        for p in [
+            "extension/server.mjs", "docs/Makefile.md", "ui/kit/src/index.ts", "mk/scripts.txt",
+            "extension/src/eslint-helpers.ts", "desktop/src-tauri/src/tsconfig_notes.rs", "desktop/src-tauri/Cargo.toml",
+            "ui/screens/settings/tests/self-heal-run.test.ts", "extension/tests/a.test.mjs",
+        ] {
+            assert!(!protected(p), "{p} must not be protected");
+        }
+    }
+
+    #[test]
+    fn test_files_follow_the_common_conventions() {
+        for p in ["tests/a.mjs", "extension/tests/a.mjs", "src/test/b.ts", "ui/x.test.ts", "ui/x.spec.tsx", "pkg/y_test.go", "src/z_tests.rs"] {
+            assert!(is_test_path(p), "{p}");
+        }
+        for p in ["extension/server.mjs", "src/testing.ts", "desktop/src-tauri/src/latest.rs", "contest/x.rs", "ui/contest.ts"] {
+            assert!(!is_test_path(p), "{p}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_proposal_leaves_out_what_the_verify_run_writes_and_lists_changed_tests() {
+        let (main, dir) = checkout("record", 0);
+        std::fs::create_dir_all(main.join("extension/tests")).unwrap();
+        std::fs::write(main.join("extension/a.test.mjs"), "old\n").unwrap();
+        std::fs::write(main.join("extension/tests/c.mjs"), "old\n").unwrap();
+        sh_git(&main, &["add", "."]);
+        sh_git(&main, &["commit", "-q", "-m", "tests"]);
+        // The verify run writes build output into the worktree: it must not reach the proposal.
+        std::fs::write(main.join("scripts/self-heal-verify.sh"), "#!/usr/bin/env bash\necho log > build.log\nexit 0\n").unwrap();
+        let p = prepare_in(&main, &dir, RUN, "batch").unwrap();
+        let wt = PathBuf::from(&p.worktree_path);
+        std::fs::write(wt.join("extension/server.mjs"), "export const v = 2;\n").unwrap();
+        std::fs::write(wt.join("extension/a.test.mjs"), "new\n").unwrap();
+        std::fs::write(wt.join("extension/b_test.mjs"), "added\n").unwrap();
+        std::fs::remove_file(wt.join("extension/tests/c.mjs")).unwrap();
+        let v = verify_in(&main, &dir, RUN, 60).unwrap();
+        assert!(v.passed && v.has_changes, "{v:?}");
+        assert!(wt.join("build.log").is_file(), "the verify run did write build output");
+        let d = diff_in(&main, &dir, RUN).unwrap();
+        assert_eq!(d.files, ["extension/a.test.mjs", "extension/b_test.mjs", "extension/server.mjs", "extension/tests/c.mjs"], "{:?}", d.files);
+        assert!(!d.text.contains("build.log"));
+        assert_eq!(d.existing_tests, ["extension/a.test.mjs", "extension/tests/c.mjs"]);
+        apply_in(&main, &dir, RUN, &d.patch_id).unwrap();
+        assert!(!main.join("build.log").exists(), "the build output never reaches the checkout");
+        assert_eq!(std::fs::read_to_string(main.join("extension/server.mjs")).unwrap(), "export const v = 2;\n");
+        assert!(!main.join("extension/tests/c.mjs").exists());
+        let _ = std::fs::remove_dir_all(main.parent().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_run_without_a_recorded_list_falls_back_to_the_whole_tree() {
+        let (main, dir) = checkout("fallback", 0);
+        let p = prepare_in(&main, &dir, RUN, "batch").unwrap();
+        let wt = PathBuf::from(&p.worktree_path);
+        std::fs::write(wt.join("extension/server.mjs"), "export const v = 2;\n").unwrap();
+        let d = diff_in(&main, &dir, RUN).unwrap();
+        assert_eq!(d.files, ["extension/server.mjs"]);
+        assert!(d.existing_tests.is_empty());
+        remove_in(&main, &dir, RUN).unwrap();
         let _ = std::fs::remove_dir_all(main.parent().unwrap());
     }
 }
