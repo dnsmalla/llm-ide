@@ -1,11 +1,12 @@
 // Pure Factory board logic: grouping, card actions, fact assembly and decoders for host and core answers. No React,
 // no host: the board's columns come from these facts every time it is read, and nothing here writes anything.
 import { loadRunRecord, type HistoryFs } from "../loop/native/history.ts";
-import type { WorkItem } from "../loop/native/factory.ts";
+import { FACTORY_BUILT_IN_STAGES, type WorkItem } from "../loop/native/factory.ts";
 import type { LiveRun } from "../loop/native/run-manager.ts";
 import type { StepReviewCounts } from "../loop/native/issue-trail.ts";
 import { COLUMNS, COLUMN_LABELS, NOTE, columnFor, decodeRunRecordFacts, type Column, type ItemFacts, type LoopbackFacts, type RunRecordFacts, type ShipStatus } from "./columns.ts";
 import type { WorkItemRecord } from "./items.ts";
+import { LANE_DESCRIPTIONS, stageDescription } from "./lane-descriptions.ts";
 import { isRecord } from "../../kit/src/decode.ts";
 import { plural } from "../../kit/src/format.ts";
 
@@ -22,6 +23,8 @@ export interface CardView {
   request?: { label: string } | null;
   /** The status the card is in (the old column's label), shown as a badge. */
   status: string;
+  /** A finished card's outcome as one word, shown as a pill (absent while running or not finished). */
+  result?: CardResult;
   /** How far a live run is through its steps, 0..1; null when not running or not known. */
   progress?: number | null;
   costUsd?: number | null; durationSeconds?: number | null; progressLabel?: string | null; lastLine?: string | null;
@@ -36,6 +39,8 @@ export interface CardView {
   stepReviews?: StepReviewCounts | null;
   shipOverride?: { rule: string; file: string | null; line: number | null } | null;
 }
+/** A card's one-word outcome and its colour. */
+export interface CardResult { word: string; tone: "ok" | "alert" | "warn" | "idle" }
 /** The headline of a stopped looping run's warning card. */
 export function loopbackTitle(l: LoopbackFacts): string {
   if (l.reason === "tests") return `Tests still failing after ${l.rounds} rounds`;
@@ -121,7 +126,7 @@ export function laneFor(column: Column, f: ItemFacts, steps: readonly string[]):
   return stageLane(rec?.failingStage?.name ?? rec?.lastStage, steps) ?? (rec && steps[0] ? stepLane(steps[0]) : LANE_BACKLOG);
 }
 
-export interface Lane { id: string; label: string; cards: CardView[] }
+export interface Lane { id: string; label: string; cards: CardView[]; /** The one line under the title; absent or "" draws none. */ description?: string }
 /** Cards a lane draws before "Show more" (the Backlog alone can hold 1,000 per provider). */
 export const LANE_PAGE = 100;
 /** The lanes as drawn: each cut to its cap (`shown[lane.id]`, default one page). Keyboard navigation walks these. */
@@ -133,14 +138,17 @@ export const visibleLanes = (lanes: readonly Lane[], shown: Readonly<Record<stri
  */
 export function buildLanes(board: Record<Column, CardView[]>, steps: readonly string[], openIssues: readonly CardView[] = []): Lane[] {
   const cards = COLUMNS.flatMap((c) => board[c]);
-  const lanes: Lane[] = [{ id: LANE_BACKLOG, label: "Backlog", cards: [] }, ...steps.map((s) => ({ id: stepLane(s), label: s, cards: [] as CardView[] }))];
-  const done: Lane = { id: LANE_DONE, label: "Done", cards: [] };
+  // A Factory step is described by its built-in stage's id when its name is a built-in one (the steps list holds names only).
+  const factoryStepDescription = (name: string): string => stageDescription({ id: FACTORY_BUILT_IN_STAGES.find((st) => st.name === name)?.id, name, kind: "" });
+  const lanes: Lane[] = [{ id: LANE_BACKLOG, label: "Backlog", cards: [], description: LANE_DESCRIPTIONS.backlog }, ...steps.map((s) => ({ id: stepLane(s), label: s, cards: [] as CardView[], description: factoryStepDescription(s) }))];
+  const done: Lane = { id: LANE_DONE, label: "Done", cards: [], description: LANE_DESCRIPTIONS.done };
   const by = new Map<string, Lane>([...lanes, done].map((l) => [l.id, l]));
   for (const c of cards) {
     if (c.lane === LANE_MERGED) continue;
     let lane = by.get(c.lane);
     if (!lane) {
-      lane = { id: c.lane, label: c.lane.startsWith("step:") ? c.lane.slice(5) : c.lane, cards: [] };
+      const label = c.lane.startsWith("step:") ? c.lane.slice(5) : c.lane;
+      lane = { id: c.lane, label, cards: [], description: c.lane.startsWith("step:") ? factoryStepDescription(label) : "" };
       by.set(c.lane, lane);
       lanes.push(lane);
     }
@@ -202,7 +210,7 @@ export function buildBoard(items: readonly WorkItemRecord[], facts: ReadonlyMap<
     const f = facts.get(item.key) ?? EMPTY_FACTS;
     const lane = laneFor(column, f, steps);
     const request = lane === LANE_DONE ? requestLink(f.lastRecord?.ship?.url ?? null) : null;
-    board[column].push({ key: item.key, title: item.title, source: item.source, note, lane, ...(lane === LANE_DONE ? { request } : {}), status: COLUMN_LABELS[column], progress: f.live?.progress && f.live.progress.stageCount > 0 ? Math.min(1, (f.live.progress.stageIndex + 1) / f.live.progress.stageCount) : null, actions: lane === LANE_DONE ? doneActions(note) : actionsFor(column, note, process), costUsd: f.lastRecord?.costUsd ?? null, durationSeconds: f.lastRecord?.durationSeconds ?? null, progressLabel: f.live?.progress ? progressLabel(f.live.progress, nowMs) : null, lastLine: f.live?.log.at(-1) ?? null, verdict: f.lastRecord?.verdict ?? null, changed: f.lastRecord?.changed ?? null, test: f.lastRecord?.test ?? null, failingStage: f.lastRecord?.failingStage ?? null, readiness: column === "needsDecision" ? f.lastRecord?.readiness ?? null : null, notShipped: note === NOTE.notShipped ? f.lastRecord?.autoShipBlocked ?? null : null, shipOverride: f.lastRecord?.ship?.secretOverride ?? null, ...(note === NOTE.stoppedNoMr ? { loopback: f.lastRecord?.loopback ?? null } : {}), ...(f.lastRecord?.stepReviews ? { stepReviews: f.lastRecord.stepReviews } : {}) });
+    board[column].push({ key: item.key, title: item.title, source: item.source, note, lane, ...(lane === LANE_DONE ? { request } : {}), status: COLUMN_LABELS[column], ...(lane === LANE_DONE && (column === "shipped" || column === "done") ? { result: { word: COLUMN_LABELS[column], tone: "ok" as const } } : {}), progress: f.live?.progress && f.live.progress.stageCount > 0 ? Math.min(1, (f.live.progress.stageIndex + 1) / f.live.progress.stageCount) : null, actions: lane === LANE_DONE ? doneActions(note) : actionsFor(column, note, process), costUsd: f.lastRecord?.costUsd ?? null, durationSeconds: f.lastRecord?.durationSeconds ?? null, progressLabel: f.live?.progress ? progressLabel(f.live.progress, nowMs) : null, lastLine: f.live?.log.at(-1) ?? null, verdict: f.lastRecord?.verdict ?? null, changed: f.lastRecord?.changed ?? null, test: f.lastRecord?.test ?? null, failingStage: f.lastRecord?.failingStage ?? null, readiness: column === "needsDecision" ? f.lastRecord?.readiness ?? null : null, notShipped: note === NOTE.notShipped ? f.lastRecord?.autoShipBlocked ?? null : null, shipOverride: f.lastRecord?.ship?.secretOverride ?? null, ...(note === NOTE.stoppedNoMr ? { loopback: f.lastRecord?.loopback ?? null } : {}), ...(f.lastRecord?.stepReviews ? { stepReviews: f.lastRecord.stepReviews } : {}) });
   }
   return board;
 }

@@ -7,7 +7,8 @@ import { decodeFactoryFields, type FactoryRunFields, type LoopRunIndexEntry } fr
 import type { LoopDefinition } from "../loop/native/model.ts";
 import type { RunInfo } from "../loop/native/worktree-run.ts";
 import type { WorktreeStatus } from "../loop/native/ship-model.ts";
-import { LANE_DONE, LANE_WAITING, stepLane, type CardAction, type CardView, type Lane } from "./board-model.ts";
+import { LANE_DONE, LANE_WAITING, stepLane, type CardAction, type CardResult, type CardView, type Lane } from "./board-model.ts";
+import { LANE_DESCRIPTIONS } from "./lane-descriptions.ts";
 import { decodeRunRecordFacts, type ShipStatus } from "./columns.ts";
 import { plural } from "../../kit/src/format.ts";
 
@@ -104,9 +105,9 @@ const HIDDEN_KEY = "llmide.loopBoardHidden.";
 const HIDDEN_MAX = 200;
 
 /**
- * Run ids this board has discarded, hidden from its own view only: Discard removes the run's worktree and branch
- * (reverting every change it made), but the Loop journal is append-only and keeps no "deleted" concept, so there is
- * nothing to tell the next refresh to leave out except this per-viewer list.
+ * Run ids this board has closed (Done or Discard), hidden from its own view at once. The close also deletes the run's
+ * journal line and files (deleteRunHistory); this per-viewer list is what keeps the card hidden when that delete fails,
+ * so the next refresh still leaves it out.
  */
 export function loadHiddenRunIds(name: string, storage: Pick<Storage, "getItem"> | null): ReadonlySet<string> {
   try {
@@ -303,6 +304,31 @@ function doneCardView(done: DoneState | null, checkOnly: boolean, hasWorktree: b
   }
 }
 
+/** The stopped-run words a card's pill can say (any other status word gets no pill). */
+const STOPPED_RESULTS: Readonly<Record<string, CardResult>> = {
+  failed: { word: "Failed", tone: "alert" },
+  blocked: { word: "Blocked", tone: "alert" },
+  stopped: { word: "Stopped", tone: "alert" },
+  cancelled: { word: "Cancelled", tone: "idle" },
+};
+
+/**
+ * The one word a finished card shows, or undefined while the card runs or when its outcome has no word. Superseded is
+ * checked first: such a run can still carry an MR url from its own ship, which must not read as Shipped.
+ */
+export function loopRunResult(run: Pick<LoopRunIndexEntry, "statusCode">, held: HeldState | null, done: DoneState | null): CardResult | undefined {
+  if (held?.kind === "superseded") return { word: "Superseded", tone: "idle" };
+  if (done?.kind === "mrMerged") return { word: "Merged", tone: "ok" };
+  if (done?.kind === "mrClosed") return { word: "Closed", tone: "idle" };
+  if (done?.kind === "mrOpen") return { word: "Shipped", tone: "ok" };
+  // A held run that shipped with no MR state left (its record names no MR url: done is noMr) still reads Shipped.
+  if (held?.kind === "shipped") return { word: "Shipped", tone: "ok" };
+  if (done) return run.statusCode === "success" ? { word: "Passed", tone: "ok" } : undefined;
+  if (held?.kind === "waiting" || held?.kind === "reviewDiff") return { word: "Waiting", tone: "warn" };
+  if (held) return undefined;
+  return STOPPED_RESULTS[statusWord(run.statusCode)];
+}
+
 /** One run as a board card: the same CardView the Factory draws, so both boards render through Card. */
 export function loopRunCardView(input: LoopRunCardInput): CardView {
   const { run, record, steps, held, live, now, done, checkOnly } = input;
@@ -311,6 +337,7 @@ export function loopRunCardView(input: LoopRunCardInput): CardView {
   const diff = decodeFactoryFields(record).diffSummary;
   const stopped = run.statusCode !== "success" && !held;
   const doneView = live ? null : doneCardView(done ?? null, checkOnly === true, decodeFactoryFields(record).worktree !== null);
+  const result = live ? undefined : loopRunResult(run, held, done ?? null);
   const actions: CardAction[] = live ? [] : doneView ? doneView.actions : held?.kind === "waiting" ? (checkOnly === true ? ["done", "openLog", "discard"] : ["approve", "openLog", "discard"]) : ["openLog", "discard"];
   const cost = typeof record?.costUsd === "number" && Number.isFinite(record.costUsd) ? record.costUsd : facts?.costUsd ?? null;
   const changed = facts?.changed ?? (diff ? { files: diff.files.length, additions: null, deletions: null, truncated: diff.truncated } : null);
@@ -322,6 +349,7 @@ export function loopRunCardView(input: LoopRunCardInput): CardView {
     lane: laneIdOf(at.lane),
     ...(doneView?.request ? { request: doneView.request } : {}),
     status: held ? HELD_WORD[held.kind] : statusWord(run.statusCode),
+    ...(result ? { result } : {}),
     actions,
     durationSeconds: run.durationSeconds > 0 ? run.durationSeconds : null,
     costUsd: cost,
@@ -337,18 +365,25 @@ export function loopRunCardView(input: LoopRunCardInput): CardView {
 /** Label of a step lane whose step is switched off: it stays on the board (the Loop page lists it too), but no run stops there. */
 export const offLaneLabel = (name: string): string => `${name} · off`;
 
+/** One step of the loop as the board lists it: its name, whether it is switched off, and the line under its title. */
+export interface LoopLaneStep { name: string; off: boolean; description?: string }
+
 /**
  * The board's lanes for a loop: its steps, other lanes, Waiting for you, Done last, each holding its cards in order.
  * `allSteps` (every step of the loop, in order) keeps switched-off steps as labelled lanes, so the board shows the same
- * steps as the Loop page; without it only `steps` (the enabled ones) are drawn.
+ * steps as the Loop page; without it only `steps` (the enabled ones) are drawn. Done is always drawn, even when empty.
  */
-export function loopRunLanes(steps: readonly string[], cards: readonly CardView[], allSteps?: readonly { name: string; off: boolean }[]): Lane[] {
+export function loopRunLanes(steps: readonly string[], cards: readonly CardView[], allSteps?: readonly LoopLaneStep[]): Lane[] {
   const order = allSteps && allSteps.length > 0 ? allSteps.map((s) => s.name) : steps;
   const off = new Set((allSteps ?? []).filter((s) => s.off).map((s) => s.name));
-  return orderLanes(order, cards.map((c) => laneNameOf(c.lane))).map((name) => {
+  const described = new Map((allSteps ?? []).map((s) => [s.name, s.description ?? ""]));
+  const lanes: Lane[] = orderLanes(order, cards.map((c) => laneNameOf(c.lane))).map((name) => {
     const id = laneIdOf(name);
-    return { id, label: off.has(name) ? offLaneLabel(name) : name, cards: cards.filter((c) => c.lane === id) };
+    const description = id === LANE_DONE ? LANE_DESCRIPTIONS.done : id === LANE_WAITING ? LANE_DESCRIPTIONS.waiting : described.get(name) ?? "";
+    return { id, label: off.has(name) ? offLaneLabel(name) : name, description, cards: cards.filter((c) => c.lane === id) };
   });
+  if (!lanes.some((l) => l.id === LANE_DONE)) lanes.push({ id: LANE_DONE, label: DONE, description: LANE_DESCRIPTIONS.done, cards: [] });
+  return lanes;
 }
 
 /** Said when Done finds work in the branch that was never shipped; nothing is removed then. */

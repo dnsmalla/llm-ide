@@ -184,8 +184,8 @@ test("each Discard confirm carries its own action, so a later check of another c
   const { readFileSync } = await import("node:fs");
   const loopRuns = readFileSync(new URL("../LoopRuns.tsx", import.meta.url), "utf8");
   const cardSrc = readFileSync(new URL("../Card.tsx", import.meta.url), "utf8");
-  assert.match(loopRuns, /onConfirm: \(\) => confirmDiscard\(run\.id, worktreeRunId, run\.loopId\)/);
-  assert.match(loopRuns, /onConfirm: \(\) => confirmHide\(run\.id\)/);
+  assert.match(loopRuns, /onConfirm: \(\) => confirmDiscard\(run, worktreeRunId\)/);
+  assert.match(loopRuns, /onConfirm: \(\) => confirmHide\(run\)/);
   assert.equal(/pendingDiscard/.test(loopRuns), false, "no shared ref between cards");
   assert.match(cardSrc, /if \(confirm\) void confirm\(\); else onAction\("discard"\);/);
 });
@@ -283,12 +283,12 @@ test("the loop board shows every step of the loop in order, a switched-off one l
   const { loopRunLanes, offLaneLabel } = await import("../loop-board-run.ts");
   const all = [{ name: "Plan", off: false }, { name: "Apply", off: true }, { name: "Test", off: true }];
   const lanes = loopRunLanes(["Plan"], [], all);
-  assert.deepEqual(lanes.map((l) => l.label), ["Plan", offLaneLabel("Apply"), offLaneLabel("Test")]);
+  assert.deepEqual(lanes.map((l) => l.label), ["Plan", offLaneLabel("Apply"), offLaneLabel("Test"), "Done"]);
   assert.equal(offLaneLabel("Apply"), "Apply · off");
   // Lane ids stay the step's own, so a card that stopped at a step still lands in its lane.
   assert.deepEqual(lanes.map((l) => l.id), loopRunLanes(["Plan", "Apply", "Test"], []).map((l) => l.id));
   // Without the full list (older callers) only the enabled steps are drawn, as before.
-  assert.deepEqual(loopRunLanes(["Plan"], []).map((l) => l.label), ["Plan"]);
+  assert.deepEqual(loopRunLanes(["Plan"], []).map((l) => l.label), ["Plan", "Done"]);
 });
 
 test("a Regression loop's run bar says what it re-checks, not 'shell steps only'", () => {

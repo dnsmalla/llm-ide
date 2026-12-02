@@ -12,11 +12,13 @@ import { loadLoops, saveLoops } from "../loop/native/store.ts";
 import { setReviewMode } from "../loop/native/review-ui.ts";
 import { liveRuns, loopIdOfRun, shipHeldRun, subscribe as subscribeRuns } from "../loop/native/run-manager.ts";
 import { FinalReviewToggle } from "./FinalReviewToggle.tsx";
-import { decodeFactoryFields, loadRunRecord, readRecentRuns, type LoopRunIndexEntry } from "../loop/native/history.ts";
+import { decodeFactoryFields, deleteRunHistory, loadRunRecord, readRecentRuns, type LoopRunIndexEntry } from "../loop/native/history.ts";
 import type { RunInfo } from "../loop/native/worktree-run.ts";
 import { decodeAwaiting } from "./columns.ts";
 import type { LoopDefinition } from "../loop/native/model.ts";
-import { afterSend, buildRunEvent, discardTarget, doneState, doneStep, UNSHIPPED_MESSAGE, LOOP_BUSY_MESSAGE, CHECK_ONLY_APPROVE_MESSAGE, heldState, loopRunCardView, loopRunLanes, type HeldState, loadHiddenRunIds, loadRunBarInput, loopRunsRegression, runBarState, saveHiddenRunIds, saveRunBarInput, type RunBarInput } from "./loop-board-run.ts";
+import { afterSend, buildRunEvent, discardTarget, doneState, doneStep, UNSHIPPED_MESSAGE, LOOP_BUSY_MESSAGE, CHECK_ONLY_APPROVE_MESSAGE, heldState, loopRunCardView, loopRunLanes, type HeldState, type LoopLaneStep, loadHiddenRunIds, loadRunBarInput, loopRunsRegression, runBarState, saveHiddenRunIds, saveRunBarInput, type RunBarInput } from "./loop-board-run.ts";
+import { stageDescription } from "./lane-descriptions.ts";
+import { addRunTombstone, loadRunTombstones, saveRunTombstones, withTombstones, type RunTombstone } from "../loop/native/run-tombstones.ts";
 import { RUN_COMMAND_MAX } from "../loop/native/run-command.ts";
 import { liveCardNote, liveLoopCard, queuedLoopRuns } from "../loop/native/live-card.ts";
 import { LaneBoard } from "./LaneBoard.tsx";
@@ -41,6 +43,9 @@ export interface LoopRunsProps {
 interface RunCard { run: LoopRunIndexEntry; record: Record<string, unknown> | null; held: HeldState | null }
 
 const storage = (): Storage | null => { try { return window.localStorage; } catch { return null; } };
+// Runs whose history was deleted: not cards (nothing draws them), but still runs for the newest-run rule. Read from
+// storage at every use, never cached: another board or the Loop page may have added one since.
+const tombstones = (): RunTombstone[] => loadRunTombstones(storage());
 
 // A loop board lists at most 41 cards (40 journal runs + the live one), under LaneBoard's default page of 100, so "Show more" never appears.
 const NO_CAP: Readonly<Record<string, number>> = {};
@@ -52,7 +57,7 @@ export function LoopRuns({ projectRoot, scope, scopeId = null, active, serverFil
   const fs = useMemo(() => createHostFs(), []);
   const [steps, setSteps] = useState<string[]>([]);
   // Every step of the loop in order (the Loop page lists them all); `steps` above holds only the enabled ones that run.
-  const [laneSteps, setLaneSteps] = useState<{ name: string; off: boolean }[]>([]);
+  const [laneSteps, setLaneSteps] = useState<LoopLaneStep[]>([]);
   const [cards, setCards] = useState<RunCard[]>([]);
   const [error, setError] = useState<string | null>(null);
   // Bumped only by the Refresh button; the 5 s interval refreshes inside the effect without re-running it.
@@ -68,7 +73,8 @@ export function LoopRuns({ projectRoot, scope, scopeId = null, active, serverFil
   const pendingTimer = useRef<number | null>(null);
   const clearPending = () => { if (pendingTimer.current !== null) window.clearTimeout(pendingTimer.current); pendingTimer.current = null; setPending(false); };
   const boardLoop = loop !== null && (scopeId ? loop.id === scopeId : loop.name === scope && !ambiguous) ? loop : null;
-  // Run ids this viewer discarded: hidden here only, the journal entry itself is never deleted.
+  // Run ids this viewer discarded: hidden here at once. Done and Discard also delete the run's journal line and files
+  // (deleteRunHistory); this list still hides a card whose delete failed.
   const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set());
   useEffect(() => setHidden(loadHiddenRunIds(scope, storage())), [scope]);
   // A ref, not state: a confirm callback made in an earlier render must still see a removal that started since.
@@ -107,7 +113,7 @@ export function LoopRuns({ projectRoot, scope, scopeId = null, active, serverFil
         setAmbiguous(found.same > 1);
         const names = loop ? loop.config.stages.filter((s) => s.enabled).map((s) => s.name) : [];
         setSteps(names);
-        setLaneSteps(loop ? loop.config.stages.map((s) => ({ name: s.name, off: !s.enabled })) : []);
+        setLaneSteps(loop ? loop.config.stages.map((s) => ({ name: s.name, off: !s.enabled, description: stageDescription(s) })) : []);
         setLoop(loop);
         const shown = rows.filter((r) => (loop && r.loopId ? r.loopId === loop.id : r.loopName === scope)).slice(0, 40);
         const loaded = await Promise.all(shown.map(async (r) => {
@@ -119,8 +125,9 @@ export function LoopRuns({ projectRoot, scope, scopeId = null, active, serverFil
         }));
         if (!alive) return;
         setError(null);
+        const runsForHeld = withTombstones(shown, tombstones());
         setCards(shown.map((run, i) => {
-          const held = heldState(run, loaded[i], shown);
+          const held = heldState(run, loaded[i], runsForHeld);
           return { run, record: loaded[i], held };
         }));
       }, (e) => { if (alive) setError(e instanceof Error ? e.message : String(e)); }).finally(() => { inFlight = false; });
@@ -209,7 +216,7 @@ export function LoopRuns({ projectRoot, scope, scopeId = null, active, serverFil
   // MR status of finished cards that opened a merge request, keyed by url; a card stays on the board until its MR is merged.
   const [statusDown, setStatusDown] = useState(false);
   const [ship, setShip] = useState<ReadonlyMap<string, ShipStatus | "error">>(() => new Map());
-  /** Hides cards from this board's view (the journal entry itself is never deleted). */
+  /** Hides cards from this board's view. Done and Discard delete the run's files too (deleteClosedRun), so this is the fallback for a failed delete. */
   const hideRuns = useCallback((entryIds: readonly string[]) => {
     setHidden((h) => {
       const next = new Set(h);
@@ -323,46 +330,63 @@ export function LoopRuns({ projectRoot, scope, scopeId = null, active, serverFil
       .then((list) => ({ ok: true as const, list }))
       .catch(() => ({ ok: false as const }));
     const runningLoopId = live && live.loopId === run.loopId ? run.loopId : null;
-    const target = discardTarget(run, fields, worktrees, cards.map((c) => c.run), runningLoopId);
+    const target = discardTarget(run, fields, worktrees, withTombstones(cards.map((c) => c.run), tombstones()), runningLoopId);
     if (target.kind === "unreadable") { setDiscardMsg({ text: "Could not check this run's worktree; try again.", kind: "error" }); return { kind: "stop" }; }
     if (target.kind === "refused") { setDiscardMsg({ text: target.reason, kind: "error" }); return { kind: "stop" }; }
     if (target.kind === "gone") {
       hideRun(run.id);
-      setDiscardMsg({ text: "Nothing to revert for this run — its worktree is already gone (removed by discarding another run of the same loop). The card is hidden.", kind: "info" });
+      const explanation = "Nothing to revert for this run — its worktree is already gone (removed by discarding another run of the same loop). The card is hidden.";
+      const problem = await deleteClosedRun(run);
+      setDiscardMsg(problem ? { text: `${explanation} ${problem}`, kind: "error" } : { text: explanation, kind: "info" });
       return { kind: "stop" };
     }
     if (target.kind === "no-worktree") {
       // No worktree at all (it worked on the main tree): Discard only hides the card, after saying so — never auto-hidden.
-      return { kind: "confirm", label: "Hide card", onConfirm: () => confirmHide(run.id), text: "This run worked directly on the main tree: Discard cannot revert it through a worktree, and any uncommitted edits it left are still there. This only hides the card." };
+      return { kind: "confirm", label: "Hide card", onConfirm: () => confirmHide(run), text: "This run worked directly on the main tree: Discard cannot revert it through a worktree, and any uncommitted edits it left are still there. This only hides the card." };
     }
     const worktreeRunId = target.info.runId;
     return {
       kind: "confirm",
-      onConfirm: () => confirmDiscard(run.id, worktreeRunId, run.loopId),
+      onConfirm: () => confirmDiscard(run, worktreeRunId),
       text: "Remove this run's worktree and branch? This reverts every change it made that is not already shipped.",
       readStatus: () => invokeHost<unknown>("loop_worktree_status", { runId: worktreeRunId }),
       provider: fields.ok ? fields.ship?.provider ?? null : null,
     };
   };
 
+  /** Ends a closed card's files: its journal line, run record and archived summary (deleteRunHistory). Called only
+   *  after the card is hidden, on a user's completed Done or Discard. Returns the sentence for files that could not be
+   *  removed (the caller shows it), or null. */
+  const deleteClosedRun = async (run: LoopRunIndexEntry): Promise<string | null> => {
+    // The tombstone is recorded first: a delete that fails halfway must still leave the run counted as the loop's newest.
+    saveRunTombstones(addRunTombstone(tombstones(), run), storage());
+    const record = await loadRunRecord(fs, run.id, run.startedAt).catch(() => null);
+    const { failed } = await deleteRunHistory(fs, run, record);
+    return failed.length > 0 ? `The card is closed, but some of its files could not be removed: ${failed.length} file(s).` : null;
+  };
+
   /** This run never had a worktree (it worked directly on the main tree): Discard can only hide the card, after
    *  saying so in the confirm bar — any uncommitted edits it left are untouched. */
-  const confirmHide = (entryId: string) => {
+  const confirmHide = async (run: LoopRunIndexEntry) => {
     setDiscardMsg({ text: "The card is hidden. Its edits, if any, are still in the working tree — Discard did not revert anything.", kind: "info" });
-    hideRun(entryId);
+    hideRun(run.id);
+    const problem = await deleteClosedRun(run);
+    if (problem) setDiscardMsg({ text: problem, kind: "error" });
   };
 
   /** Removes the run's worktree and branch (reverting every change it made that was never shipped), then hides its
-   *  card: the Loop journal is append-only, so there is nothing to delete there. */
-  const confirmDiscard = async (entryId: string, worktreeRunId: string, runLoopId: string) => {
+   *  card and deletes its journal line and files. A failed removal deletes nothing. */
+  const confirmDiscard = async (run: LoopRunIndexEntry, worktreeRunId: string) => {
     if (discardBusy.current) { setDiscardMsg({ text: "Another worktree is still being removed; confirm again when it is done.", kind: "info" }); return; }
-    if (loopIsBusy(runLoopId)) { setDiscardMsg({ text: LOOP_BUSY_MESSAGE, kind: "error" }); return; }
+    if (loopIsBusy(run.loopId)) { setDiscardMsg({ text: LOOP_BUSY_MESSAGE, kind: "error" }); return; }
     discardBusy.current = true;
     setDiscardMsg({ text: "Removing the worktree…", kind: "info" });
     try {
       await invokeHost("loop_worktree_remove", { runId: worktreeRunId });
       setDiscardMsg(null);
-      hideRun(entryId);
+      hideRun(run.id);
+      const problem = await deleteClosedRun(run);
+      if (problem) setDiscardMsg({ text: problem, kind: "error" });
     } catch (e) {
       setDiscardMsg({ text: `The worktree could not be removed: ${e instanceof Error ? e.message : String(e)}`, kind: "error" });
     } finally {
@@ -372,10 +396,18 @@ export function LoopRuns({ projectRoot, scope, scopeId = null, active, serverFil
 
   /** Done: ends a finished card. A check-only loop works on the project folder, so Done only hides its card; any other
    *  loop's worktree is removed only when nothing in it is unshipped. A card that is not the loop's newest run, or any
-   *  card while the loop runs, is only hidden: a worktree is shared by every run of a loop. */
+   *  card while the loop runs, is only hidden: a worktree is shared by every run of a loop. Once the card is closed
+   *  its files are deleted too, except for a refused run. An MR card whose status cannot be read is only hidden (its MR may still be open). */
   const finishCard = async (run: LoopRunIndexEntry) => {
-    // Done on an MR card (offered only when its status cannot be read) just hides it: the MR may still be open, so its shared branch stays.
-    if (cardInfo.find((i) => i.card.run.id === run.id)?.done?.kind === "mrOpen") { hideRun(run.id); return; }
+    // Done on an MR card whose status cannot be read only hides it: the MR may still be open, so its shared branch stays.
+    // The card's files go too (owner decision): Done is a completed close, and a failed delete is reported by deleteClosedRun.
+    const mrDone = cardInfo.find((i) => i.card.run.id === run.id)?.done;
+    if (mrDone?.kind === "mrOpen" && mrDone.statusError) {
+      hideRun(run.id);
+      const problem = await deleteClosedRun(run);
+      if (problem) setDiscardMsg({ text: problem, kind: "error" });
+      return;
+    }
     if (discardBusy.current) { setDiscardMsg({ text: "Another worktree is still being removed; try again when it is done.", kind: "info" }); return; }
     discardBusy.current = true;
     setDiscardMsg(null);
@@ -384,7 +416,7 @@ export function LoopRuns({ projectRoot, scope, scopeId = null, active, serverFil
       const fields = record === null ? { ok: false as const } : { ok: true as const, ...decodeFactoryFields(record) };
       const worktrees = await invokeHost<RunInfo[]>("loop_worktree_list").then((list) => ({ ok: true as const, list })).catch(() => ({ ok: false as const }));
       const runningLoopId = live && live.loopId === run.loopId ? run.loopId : null;
-      const target = discardTarget(run, fields, worktrees, cards.map((c) => c.run), runningLoopId);
+      const target = discardTarget(run, fields, worktrees, withTombstones(cards.map((c) => c.run), tombstones()), runningLoopId);
       const status = target.kind === "ok" && !checkOnly
         ? await invokeHost<unknown>("loop_worktree_status", { runId: target.info.runId }).then(decodeWorktreeStatus).catch(() => null)
         : null;
@@ -396,6 +428,9 @@ export function LoopRuns({ projectRoot, scope, scopeId = null, active, serverFil
         await invokeHost("loop_worktree_remove", { runId: step.worktreeRunId });
       }
       hideRun(run.id);
+      // A refused run (not the loop's newest, or the loop is running) is hidden and its files deleted too: a completed Done.
+      const problem = await deleteClosedRun(run);
+      if (problem) setDiscardMsg({ text: problem, kind: "error" });
     } catch (e) {
       setDiscardMsg({ text: `Done did not finish, nothing else was changed: ${e instanceof Error ? e.message : String(e)}`, kind: "error" });
     } finally {
@@ -455,7 +490,7 @@ export function LoopRuns({ projectRoot, scope, scopeId = null, active, serverFil
       const record = await loadRunRecord(fs, run.id, run.startedAt).catch(() => null);
       const runs = await readRecentRuns(fs, 100).catch(() => null);
       if (runs === null) { setDiscardMsg({ text: "Could not read this loop's runs; try again.", kind: "error" }); return; }
-      const runsOfLoop = runs.filter((r) => r.loopId === run.loopId);
+      const runsOfLoop = withTombstones(runs.filter((r) => r.loopId === run.loopId), tombstones());
       const held = heldState(run, record, runsOfLoop);
       if (held?.kind !== "waiting" || record === null) { setDiscardMsg({ text: "This run is no longer waiting for approval. Refresh the board.", kind: "error" }); return; }
       const worktrees = await invokeHost<RunInfo[]>("loop_worktree_list").then((list) => ({ ok: true as const, list })).catch(() => ({ ok: false as const }));
