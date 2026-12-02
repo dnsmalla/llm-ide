@@ -82,7 +82,7 @@ test("a passed run whose step reviews were left open says so at the top of the M
   const w = world();
   await autoShipRun(w.d, ctx({ stepReviewNote: " · step reviews: 2 unresolved, 1 skipped" }));
   assert.equal(w.shipped[0].title, "Make buttons more colorful");
-  assert.match(w.shipped[0].body, /^> \*\*Step reviews left open: 2 unresolved, 1 skipped\.\*\*/);
+  assert.match(w.shipped[0].body, /^> \*\*Step reviews left open: 2 unresolved, 1 skipped\.\*\* Check those steps before merging\./);
   const clean = world();
   await autoShipRun(clean.d, ctx({ stepReviewNote: "" }));
   assert.doesNotMatch(clean.shipped[0].body, /Step reviews left open/);

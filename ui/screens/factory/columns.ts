@@ -3,7 +3,7 @@ import type { LiveRun, RunMode } from "../loop/native/run-manager.ts";
 import { factoryRole } from "../loop/native/factory.ts";
 import type { AutoShipKind } from "../loop/native/ship-model.ts";
 import type { StepReviewCounts } from "../loop/native/issue-trail.ts";
-import { decodeStepReviewNote } from "../loop/native/worktree-run.ts";
+import { decodeStepReviewNote, recordStepReviewNote } from "../loop/native/worktree-run.ts";
 import { LOOPBACK_STOPPED_CODE } from "../loop/native/loopback.ts";
 import { displayText } from "../explorer/scm/model.ts";
 import { isRecord } from "../../kit/src/decode.ts";
@@ -33,6 +33,8 @@ export interface RunRecordFacts {
   loopback?: LoopbackFacts | null;
   /** Set on a run held for a person (reviewMode human); null otherwise. */
   awaiting?: { held: "success" | "failed"; kind: AutoShipKind; failedStage: string | null; stepReviewNote?: string } | null;
+  /** The step-review warning the run's MR carries (the held note, else the one its own step reviews imply), or undefined. */
+  stepReviewNote?: string;
   reviewedPatchId: string | null; endedAt: string | null; entry: { id: string; startedAt: string } | null;
 }
 
@@ -84,6 +86,7 @@ export function decodeRunRecordFacts(raw: unknown, entry: { id: string; startedA
   const readiness = typeof raw.needsDecision === "string" && raw.needsDecision.trim() !== "" ? raw.needsDecision.slice(0, 2000) : null;
   const failed = raw.statusCode === "success" || readiness ? null : [...stages].reverse().find((st) => isRecord(st.run) && st.run.exitCode !== 0) ?? null;
   const changedFiles = Array.isArray(d?.files) ? d.files.filter((f): f is string => typeof f === "string").length : null;
+  const stepReviewNote = recordStepReviewNote(raw);
   return {
     runId,
     mode,
@@ -102,6 +105,7 @@ export function decodeRunRecordFacts(raw: unknown, entry: { id: string; startedA
     autoShipBlocked: isRecord(raw.autoShip) && typeof raw.autoShip.blocked === "string" && raw.autoShip.blocked.trim() !== "" ? displayText(raw.autoShip.blocked).slice(0, 300) : null,
     stepReviews: decodeStepReviewCounts(raw.stepReviews),
     awaiting: decodeAwaiting(raw.awaiting),
+    ...(stepReviewNote ? { stepReviewNote } : {}),
     loopback: decodeLoopback(raw.loopback),
     endedAt: typeof raw.endedAt === "string" ? raw.endedAt : null,
     entry,

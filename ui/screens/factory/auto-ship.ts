@@ -3,7 +3,7 @@
 import type { RepoConfig } from "../settings/repo-config.ts";
 import type { WorkItem } from "../loop/native/factory.ts";
 import type { RunInfo } from "../loop/native/worktree-run.ts";
-import { autoShipBlock, autoShipNote, autoShipTitle, shipBlockedReason, shipCopy, shipRequest, shipTarget, type AutoShipKind, type ShipBody, type ShipResult, type WorktreeDiff } from "../loop/native/ship-model.ts";
+import { autoShipBlock, autoShipNote, autoShipTitle, shipBlockedReason, shipCopy, shipRequest, shipTarget, stepReviewLead, type AutoShipKind, type ShipBody, type ShipResult, type WorktreeDiff } from "../loop/native/ship-model.ts";
 import { stageCommentBody } from "./issue-comments.ts";
 
 export interface AutoShipDeps {
@@ -22,12 +22,6 @@ export interface AutoShipDeps {
 
 export interface RunEntry { id: string; startedAt: string }
 export interface AutoShipContext { info: RunInfo; item: WorkItem; entry: RunEntry; kind: AutoShipKind; failedStage: string | null; runPrefix: string; /** Non-empty when step reviews ended unresolved or skipped. */ stepReviewNote?: string; /** The loop that ran, when it is not the Factory: it names the MR text. */ processName?: string; /** The loop's previous MR (see the ship route's `mergedMr`). */ mergedMr?: string | null }
-
-/** The MR's warning line when step reviews were left open; the run still passed its final review. */
-export function stepReviewLead(note: string | undefined): string {
-  const what = (note ?? "").replace(/^\s*·\s*step reviews:\s*/, "").trim();
-  return what ? `> **Step reviews left open: ${what}.** The final review approved, but check those steps before merging.` : "";
-}
 
 const quiet = async <T>(p: () => Promise<T>): Promise<T | null> => { try { return await p(); } catch { return null; } };
 

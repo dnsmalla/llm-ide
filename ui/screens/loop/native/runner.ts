@@ -15,7 +15,8 @@ export interface StageRunResult { ok: boolean; output: string; durationMs?: numb
 
 /** What the working tree looked like before a reviewed step ran; the review diffs against it. */
 export interface StepSnapshot { tree: string }
-export interface StepReviewResult { verdict: "approve" | "changes" | "skipped"; findings: string; reason?: string; usage?: { costUsd?: number } }
+/** `noChange`: the step touched no files, so there was nothing to review; the runner records no review for it. */
+export interface StepReviewResult { verdict: "approve" | "changes" | "skipped"; findings: string; reason?: string; usage?: { costUsd?: number }; noChange?: boolean }
 /** One review episode for a step: it ends approved, unresolved (budget spent, or findings stopped changing), or skipped. */
 export interface StepReviewOutcome { stageId: string; stageName: string; verdict: "approve" | "unresolved" | "skipped"; attempts: number; findings: string; reason?: string }
 
@@ -304,9 +305,13 @@ async function runLoopInner(config: LoopEngineConfig, deps: RunnerDeps, reviews:
   };
   const cancelledOutcome = (): LoopRunOutcome => ({ passed: false, costUsd: spentUsd, iterationsUsed, stages: outcomes, iterations, failedStage: null, statusSummary: "run cancelled", cancelled: true });
   // Records how one review episode ended. Anything but approval closes the step for the rest of the run.
-  const endStepReview = async (stage: LoopStage, verdict: StepReviewOutcome["verdict"], attempts: number, findings: string, reason?: string): Promise<null> => {
-    reviews.outcomes.push({ stageId: stage.id, stageName: stage.name, verdict, attempts, findings, ...(reason === undefined ? {} : { reason }) });
-    if (verdict !== "approve") reviews.closed.add(stage.id);
+  // `noChange`: a step that touched no files was never reviewed, so it records no outcome (the MR note and the board
+  // would otherwise count it as a skipped review) and does not close the step.
+  const endStepReview = async (stage: LoopStage, verdict: StepReviewOutcome["verdict"], attempts: number, findings: string, reason?: string, noChange = false): Promise<null> => {
+    if (!noChange) {
+      reviews.outcomes.push({ stageId: stage.id, stageName: stage.name, verdict, attempts, findings, ...(reason === undefined ? {} : { reason }) });
+      if (verdict !== "approve") reviews.closed.add(stage.id);
+    }
     deps.onProgress?.({ type: "step-review-result", stage, verdict, attempts });
     if (verdict === "unresolved") await deps.noteUnresolvedReview?.(stage, findings);
     return null;
@@ -345,7 +350,7 @@ async function runLoopInner(config: LoopEngineConfig, deps: RunnerDeps, reviews:
       if ("end" in reviewed) return reviewed.end;
       const review = reviewed.result;
       if (review.verdict === "approve") { await endStepReview(stage, "approve", attempts, ""); return null; }
-      if (review.verdict === "skipped") { await endStepReview(stage, "skipped", attempts, "", review.reason ?? "review skipped"); return null; }
+      if (review.verdict === "skipped") { await endStepReview(stage, "skipped", attempts, "", review.reason ?? "review skipped", review.noChange === true); return null; }
       const used = reviews.repairs.get(stage.id) ?? 0;
       if (used >= Math.max(1, config.maxRepairsPerStage)) { await endStepReview(stage, "unresolved", attempts, review.findings, "repair budget exhausted"); return null; }
       // Pause and Stop hold before a review repair, as they do before a stage repair.
@@ -503,7 +508,7 @@ async function runLoopInner(config: LoopEngineConfig, deps: RunnerDeps, reviews:
             await endStepReview(head, "approve", attempts, "");
             groupBaseline.delete(verifyGroup.closerId); groupAttempts.delete(verifyGroup.closerId);
           } else if (review.verdict === "skipped") {
-            await endStepReview(head, "skipped", attempts, "", review.reason ?? "review skipped");
+            await endStepReview(head, "skipped", attempts, "", review.reason ?? "review skipped", review.noChange === true);
             groupBaseline.delete(verifyGroup.closerId); groupAttempts.delete(verifyGroup.closerId);
           } else {
             groupAttempts.set(verifyGroup.closerId, attempts + 1);

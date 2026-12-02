@@ -1301,14 +1301,36 @@ test("reviewStep clears the verdict file, reviews the step diff since the snapsh
 });
 
 test("reviewStep skips without calling the agent when the step changed no files", async () => {
-  for (const diff of [{ text: "", truncated: false }, { text: "", files: [], truncated: false }, { text: "   \n", truncated: false }, { text: "x", files: [], truncated: false }]) {
+  for (const diff of [{ text: "", files: [], truncated: false }, { text: "x", files: [], truncated: false }]) {
     const { host, calls } = fakeHost({ loop_worktree_diff: diff });
     const { core } = fakeCore({ reply: "done", resultSubtype: "success", changedPaths: [".factory/reviews/s1.md"], createdPaths: [] });
     const { ctx } = ctxOf({ host, core, fs: fakeFs({}).fs });
     const r = await createStageDeps(ctx, reviewLoop()).reviewStep(buildStep, { tree: "t" }, 1);
-    assert.deepEqual(r, { verdict: "skipped", findings: "", reason: "the step changed no files" });
+    assert.deepEqual(r, { verdict: "skipped", findings: "", reason: "the step changed no files", noChange: true });
     assert.equal(calls.some(([c]) => c === "agent-run"), false);
   }
+});
+
+test("reviewStep: an empty or unknown-size diff is a counted skip, not a no-op, and calls no agent", async () => {
+  for (const diff of [{ text: "", truncated: false }, { text: "   \n", truncated: false }, { text: "", files: ["logo.png"], truncated: false }]) {
+    const { host, calls } = fakeHost({ loop_worktree_diff: diff });
+    const { core } = fakeCore({ reply: "done", resultSubtype: "success", changedPaths: [".factory/reviews/s1.md"], createdPaths: [] });
+    const { ctx } = ctxOf({ host, core, fs: fakeFs({}).fs });
+    const r = await createStageDeps(ctx, reviewLoop()).reviewStep(buildStep, { tree: "t" }, 1);
+    assert.deepEqual(r, { verdict: "skipped", findings: "", reason: "the step's diff is empty" }, JSON.stringify(diff));
+    assert.equal(calls.some(([c]) => c === "agent-run"), false);
+  }
+});
+
+test("reviewStep books the reviewer's cost when its own write halts the run", async () => {
+  const { host } = fakeHost({ loop_worktree_diff: { text: "+x", truncated: false } });
+  // The reviewer wrote a source file: a write violation halts the run, but the call still spent money.
+  const { core } = fakeCore({ reply: "done", resultSubtype: "success", changedPaths: ["src/a.ts"], createdPaths: [], usage: { costUsd: 0.4 } });
+  const { ctx } = ctxOf({ host, core, fs: fakeFs({}).fs });
+  const r = await createStageDeps(ctx, reviewLoop()).reviewStep(buildStep, { tree: "t" }, 1);
+  assert.equal(r.verdict, "skipped");
+  assert.equal(r.reason, "the review halted the run");
+  assert.deepEqual(r.usage, { costUsd: 0.4 });
 });
 
 test("reviewStep reads a changes verdict and passes the whole review text as findings", async () => {

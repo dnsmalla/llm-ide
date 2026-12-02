@@ -12,7 +12,7 @@ import { core } from "../../shell/runtime";
 import { readRepoConfig } from "../../settings/repo-config.ts";
 import type { WorkItem } from "./factory.ts";
 import { sensitiveChangedFiles } from "./protected.ts";
-import { decodeWorktreeDiff, decodeWorktreeStatus, diffLineKind, discardWarning, reviewedPatchIdWarning, shipBlockedReason, shipCopy, shipRequest, shipState, shipTarget, splitDiffByFile, type ShipResult, type WorktreeDiff, type WorktreeStatus } from "./ship-model.ts";
+import { decodeWorktreeDiff, decodeWorktreeStatus, diffLineKind, discardWarning, reviewedPatchIdWarning, shipBlockedReason, shipCopy, shipRequest, shipState, shipTarget, splitDiffByFile, stepReviewLead, type ShipResult, type WorktreeDiff, type WorktreeStatus } from "./ship-model.ts";
 import type { RunInfo } from "./worktree-run.ts";
 import { plural } from "../../../kit/src/format.ts";
 
@@ -35,6 +35,8 @@ export interface ShipPanelProps {
   branchDiscard?: boolean;
   /** The loop's previous MR, when this branch restarted after it merged (see the ship route's `mergedMr`). */
   mergedMr?: string | null;
+  /** Step reviews left open on the run (the runner's note): the MR body opens with the same warning the automatic MR has. */
+  stepReviewNote?: string;
   fs: Pick<FsApi, "read" | "gitStatus">;
   /** Project-relative folder of the run's worktree: `system/loop-worktrees/<run id>`. */
   runPrefix: string;
@@ -43,7 +45,7 @@ export interface ShipPanelProps {
   onClose(): void;
 }
 
-export function ShipPanel({ info, item, initialDiff, passed, reviewedPatchId = null, requestProvider = null, processName, branchDiscard = false, mergedMr = null, fs, runPrefix, onShipped, onDiscarded, onClose }: ShipPanelProps): ReactNode {
+export function ShipPanel({ info, item, initialDiff, passed, reviewedPatchId = null, requestProvider = null, processName, branchDiscard = false, mergedMr = null, stepReviewNote, fs, runPrefix, onShipped, onDiscarded, onClose }: ShipPanelProps): ReactNode {
   const [diff, setDiff] = useState<WorktreeDiff | null>(initialDiff ?? null);
   const [diffError, setDiffError] = useState<string | null>(null);
   const [review, setReview] = useState("");
@@ -72,8 +74,10 @@ export function ShipPanel({ info, item, initialDiff, passed, reviewedPatchId = n
   useEffect(() => {
     if (!target || diff === null) return;
     const req = shipRequest(info, item, { provider: target.provider, slug: target.slug, base: base.trim() || "main" }, review, diff.patchId, processName);
-    if (!edited.current) { setTitle(req.title); setBody(req.body); }
-  }, [target, diff, info, item, review, base, processName]);
+    // The lead goes into the editable description, so the reviewer sees and can edit it before Ship sends it.
+    const lead = stepReviewLead(stepReviewNote);
+    if (!edited.current) { setTitle(req.title); setBody(lead ? `${lead}\n\n${req.body}` : req.body); }
+  }, [target, diff, info, item, review, base, processName, stepReviewNote]);
 
   useEffect(() => {
     if (!confirming) { (lastOpener.current ?? opener.current)?.focus(); return; }

@@ -20,6 +20,8 @@ const STEP_REVIEW_TIMEOUT_MS = 15 * 60 * 1000;
 const isFactoryPath = (p: string): boolean => p === ".factory" || p.startsWith(".factory/");
 const skipped = (reason: string): StepReviewResult => ({ verdict: "skipped", findings: "", reason });
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+/** The agent's reported spend as a result field, or nothing when it reported none. */
+const costOf = (r: { usage?: { costUsd?: number } } | null): { usage?: { costUsd: number } } => (typeof r?.usage?.costUsd === "number" ? { usage: { costUsd: r.usage.costUsd } } : {});
 
 /** A root-relative file's text, or null when it is missing, unreadable or not text. */
 export async function readRunFile(ctx: StageExecContext, rel: string): Promise<string | null> {
@@ -109,7 +111,11 @@ export async function reviewStepOnce(ctx: StageExecContext, loop: LoopDefinition
     return skipped(`the step's diff could not be read (${messageOf(e)})`);
   }
   // Without this the skill turns "no diff" into a [high] finding, which would pay for a review and then a repair loop over nothing.
-  if (diff.changedFiles === 0 || diff.text.trim() === "") return skipped("the step changed no files");
+  // Not a skipped review: a no-op step is not reviewed at all, so it never counts as a left-open step in the MR note.
+  // Only the host's zero-file list makes a no-op. An empty text with files (binary, mode-only or empty new file) is a real
+  // change the text cannot show, so it stays a counted skip.
+  if (diff.changedFiles === 0) return { ...skipped("the step changed no files"), noChange: true };
+  if (diff.text.trim() === "") return skipped("the step's diff is empty");
   const message = reviewMessage(loop, stage, outputPath, ctx.runCommand, diff);
   const reviewMs = capByBudget(stage, STEP_REVIEW_TIMEOUT_MS);
   const before = await dirtyBefore(ctx);
@@ -124,13 +130,15 @@ export async function reviewStepOnce(ctx: StageExecContext, loop: LoopDefinition
     changedNow: () => changedPathsNow(ctx),
     check: (paths, b, created) => guardReviewWrites(ctx, paths, b, created),
   });
+  // The reviewer's spend is booked on every path that has an answer, so a halted or failed review still counts against the
+  // run's ceiling. A call that threw has no answer and so no reported cost.
+  const cost = costOf(g.result);
   if (g.violation !== null) {
     haltOn(ctx, halt, g.violation, stopReason(g));
-    return skipped("the review halted the run");
+    return { ...skipped("the review halted the run"), ...cost };
   }
   if (g.result === null) return skipped(`the review agent call failed (${g.error})`);
   const r = g.result;
-  const cost = typeof r.usage?.costUsd === "number" ? { usage: { costUsd: r.usage.costUsd } } : {};
   if (!agentCompleted(r)) return { ...skipped(`the review agent run did not finish (${r.resultSubtype ?? "no result"})`), ...cost };
   if (!wroteReport(r, outputPath)) return { ...skipped(`the step reviewer wrote no verdict file (${outputPath} not reported)`), ...cost };
   const text = await readRunFile(ctx, outputPath);

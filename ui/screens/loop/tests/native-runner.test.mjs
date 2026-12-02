@@ -466,6 +466,15 @@ test("step review: a repair that crosses the USD ceiling ends the run", async ()
   assert.equal(out.costUsd, 6.1);
 });
 
+test("step review: a step that changed no files is not reviewed, so it adds no skipped count to the note", async () => {
+  const out = await runNativeLoop(cfg([reviewed("a", "A")]), base({
+    async reviewStep() { return { verdict: "skipped", findings: "", reason: "the step changed no files", noChange: true }; },
+  }));
+  assert.equal(out.passed, true);
+  assert.equal(out.stepReviews, undefined, "no review outcome is recorded for a no-op step");
+  assert.doesNotMatch(out.statusSummary, /step reviews/);
+});
+
 test("step review: no baseline snapshot skips the review and records why", async () => {
   let reviewCalls = 0;
   const out = await runNativeLoop(cfg([reviewed("a", "A")]), base({

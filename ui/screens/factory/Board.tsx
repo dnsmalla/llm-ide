@@ -639,6 +639,7 @@ export default function Board({ active, projectRoot, focus, serverFiles = false 
                 passed={selFacts?.lastRecord?.statusCode === "success"}
                 reviewedPatchId={selFacts?.lastRecord?.reviewedPatchId ?? null}
                 requestProvider={selFacts?.lastRecord?.ship?.provider ?? null}
+                stepReviewNote={selFacts?.lastRecord?.stepReviewNote}
                 fs={fs}
                 runPrefix={repoPrefixFor(projectRoot, selInfo.worktree)}
                 onShipped={(r) => {
