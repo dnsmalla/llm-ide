@@ -298,6 +298,37 @@ test('a logout that is already "not logged in" counts as done', async () => {
   assert.deepEqual(store.get('u1'), {});
 });
 
+// ---- one overall time limit for the whole sign-in (logout + status + login run one after another) ----
+
+test('a status call that outlasts the overall limit stops the sign-in: the login (token) is never sent', async () => {
+  const store = memoryStore();
+  // The status call hangs until its signal aborts; the overall limit (50 ms) is shorter than the per-call limit.
+  const hangUntilAbort = async (ctx) => {
+    if (ctx.args.includes('status')) {
+      return new Promise((resolve) => {
+        ctx.opts.signal.addEventListener('abort', () => resolve({ code: null, signal: 'SIGTERM', stdout: '', stderr: '', aborted: true }));
+      });
+    }
+    return { code: 0, stdout: '', stderr: '' };
+  };
+  const { run, calls } = fakeRun(hangUntilAbort, hangUntilAbort);
+  const note = await signInCli({ userId: 'u1', provider: 'github', token: GH_TOKEN }, { run, store, totalTimeoutMs: 50, config: SINGLE_USER });
+  assert.equal(note.status, 'failed');
+  assert.match(note.message, /did not answer within 20 s/);
+  assert.equal(loginCalls(calls).length, 0, 'the token is not sent once the overall limit has passed');
+  assert.ok(!JSON.stringify(note).includes(GH_TOKEN));
+  assert.deepEqual(store.get('u1'), {}, 'no marker after a sign-in that did not finish');
+});
+
+test('a fast sign-in within the overall limit is unchanged: status, then login, then the marker', async () => {
+  const { run, calls } = fakeRun();
+  const store = memoryStore();
+  const note = await signInCli({ userId: 'u1', provider: 'github', token: GH_TOKEN }, { run, store, totalTimeoutMs: 1_000, config: SINGLE_USER });
+  assert.deepEqual(calls.map((c) => c.args.slice(0, 2)), [['auth', 'status'], ['auth', 'login']]);
+  assert.equal(note.status, 'signed_in');
+  assert.deepEqual(store.get('u1'), { gh: 'github.com' });
+});
+
 test('runGrouped passes input to stdin and closes it, so the child reads it and exits', async () => {
   const result = await runGrouped(process.execPath, ['-e', 'let d="";process.stdin.on("data",c=>d+=c);process.stdin.on("end",()=>process.stdout.write(d.trim()))'], {
     input: 'abc-123\n', env: { PATH: process.env.PATH ?? '' },
