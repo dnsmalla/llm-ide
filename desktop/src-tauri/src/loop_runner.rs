@@ -179,6 +179,8 @@ pub(crate) fn run_fault_verify_gated(root: &Path, rel: &str, timeout_secs: Optio
 
 /// Runs one already-saved stage. A shell stage requires a native host approval pinned to its exact command; a
 /// Regression stage runs its deterministic slice without shell. Nothing is spawned until the approval checks pass.
+/// NOTE: the commands call `run_stage_gated_at` directly; this project-root shorthand is kept for the tests.
+#[cfg(test)]
 pub(crate) fn run_stage_gated(root: &Path, stage_id: &str, loop_id: Option<&str>, timeout_secs: Option<u64>, store: &ApprovalStore, token: Option<&str>) -> Result<StageRun, String> {
     run_stage_gated_at(root, None, stage_id, loop_id, timeout_secs, store, token, false)
 }
