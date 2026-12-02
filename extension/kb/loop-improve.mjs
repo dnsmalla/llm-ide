@@ -10,6 +10,8 @@ export const SIGNAL_KINDS = Object.freeze([
 export const USER_SIGNAL_KINDS = Object.freeze(['loop_edited', 'sent_back', 'human_review', 'output_edited']);
 
 const MAX_STRING = 20_000;
+/** Most signals one review reads. A full window that yields no proposal still moves the cursor (see saveProposals). */
+export const REVIEW_WINDOW = 200;
 const BASELINE_RUNS = 10;
 const OUTCOME_RUNS = 5;
 const MIN_RUNS = 3;
@@ -95,7 +97,7 @@ const toSignal = (row) => ({
  * `lastId` is the highest signal id returned (pass it as the new `cursor`). Only signals after the
  * cursor are returned; an old outcome is never carried over (the panel highlights a "worse" one with Undo).
  */
-export function signalsSinceReview(db, userId, projectId, loopId, { limit = 200 } = {}) {
+export function signalsSinceReview(db, userId, projectId, loopId, { limit = REVIEW_WINDOW } = {}) {
   const cursor = storedCursor(db, userId, projectId, loopId);
   const fresh = db.prepare(
     `SELECT * FROM loop_signals WHERE user_id = ? AND project_id = ? AND loop_id = ? AND id > ?
@@ -120,6 +122,16 @@ function upsertCursor(db, userId, projectId, loopId, value) {
     `INSERT INTO loop_improve_cursor (user_id, project_id, loop_id, cursor) VALUES (?, ?, ?, ?)
      ON CONFLICT(user_id, project_id, loop_id) DO UPDATE SET cursor = excluded.cursor`,
   ).run(userId, projectId, loopId, value);
+}
+
+/** True when the signals after `from` up to `to` fill a review window: the review then covered all it could read. */
+function windowWasFull(db, userId, projectId, loopId, from, to) {
+  if (to <= from) return false;
+  const n = db.prepare(
+    `SELECT COUNT(*) AS n FROM loop_signals
+     WHERE user_id = ? AND project_id = ? AND loop_id = ? AND id > ? AND id <= ?`,
+  ).get(userId, projectId, loopId, from, to).n;
+  return n >= REVIEW_WINDOW;
 }
 
 /**
@@ -156,7 +168,11 @@ export function saveProposals(db, userId, { projectId, loopId, cursor, expectedC
       );
       ids.push(id);
     }
-    if (ids.length > 0) upsertCursor(db, userId, projectId, loopId, cursor);
+    // A review that read a FULL window and saved nothing still moves past it: otherwise the same 200 signals are read
+    // forever and later signals never reach the model.
+    if (ids.length > 0 || windowWasFull(db, userId, projectId, loopId, expectedCursor, cursor)) {
+      upsertCursor(db, userId, projectId, loopId, cursor);
+    }
     upsertCursor(db, userId, projectId, reviewMarkKey(loopId), cursor);
     return { ids };
   })();

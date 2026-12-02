@@ -277,3 +277,24 @@ test('output_edited: the same newest SHA is recorded once, a new newest SHA agai
   assert.equal(edit(['a1', 'b2']).duplicate, true);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM loop_signals WHERE loop_id = 'oe'").get().n, 2);
 });
+
+test('an empty review of a FULL signal window still advances the cursor, so later signals are read', () => {
+  const loop = 'win-full';
+  const total = store.REVIEW_WINDOW + 5;
+  for (let i = 0; i < total; i += 1) finish(userA, 'P1', loop, run(true));
+  const window = signalsSinceReview(db, userA.id, 'P1', loop);
+  assert.equal(window.signals.length, store.REVIEW_WINDOW);
+  saveProposals(db, userA.id, { projectId: 'P1', loopId: loop, cursor: window.lastId, expectedCursor: window.cursor, proposals: [] });
+  const next = signalsSinceReview(db, userA.id, 'P1', loop);
+  assert.equal(next.cursor, window.lastId);
+  assert.equal(next.signals.length, 5, 'the signals after the full window are read on the next review');
+});
+
+test('an empty review of a SHORT window keeps the cursor, so its signals are reviewed again', () => {
+  const loop = 'win-short';
+  for (let i = 0; i < 3; i += 1) finish(userA, 'P1', loop, run(true));
+  const window = signalsSinceReview(db, userA.id, 'P1', loop);
+  assert.equal(window.signals.length, 3);
+  saveProposals(db, userA.id, { projectId: 'P1', loopId: loop, cursor: window.lastId, expectedCursor: window.cursor, proposals: [] });
+  assert.equal(signalsSinceReview(db, userA.id, 'P1', loop).cursor, window.cursor);
+});
