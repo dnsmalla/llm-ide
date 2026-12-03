@@ -59,8 +59,9 @@ task list were in a plan that is no longer in the repo (D1–D11 approved).
 
 ## Limits (stated plainly)
 
-- The hub is one host. If it is down, the desktop offers **Work offline** (restart into local mode);
-  phones and browsers have no live data until it returns.
+- The hub is one host. If it is down, the desktop shows **Hub unreachable** and never starts a local core by
+  itself; to work locally meanwhile, switch to Local in Settings → Server & Backend. Phones and browsers have no
+  live data until it returns.
 - Sync/MEGA is a **local-mode** feature. A hub refuses `/kb/sync/*` with `SYNC_LOCAL_ONLY`.
 - On a hub, `/health` is public and says `hub: true` plus the API version. That is intentional.
 - The iPhone pairing QR must use a hostname the app accepts: a private/Tailscale name in v1, or the
