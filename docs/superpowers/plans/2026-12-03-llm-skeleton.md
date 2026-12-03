@@ -1,8 +1,8 @@
 # Plan: a strong LLM skeleton that heals itself and keeps up with better models
 
 Written 2026-12-03 at `4c933d3c6`, from four read-only surveys of that day (the Loop's boundaries, the LLM layer,
-existing plans and decisions, and the self-improvement loop). Status: **proposed**. Nothing here is built yet. The
-decisions in section 7 are yours; everything else is agent work. When a phase lands, its lines move to
+existing plans and decisions, and the self-improvement loop). Status: **accepted 2026-12-03** (decisions in section 7).
+Nothing here is built yet. When a phase lands, its lines move to
 [MASTER-PLAN.md](../MASTER-PLAN.md) and this file is deleted, as with earlier plans.
 
 ## 1. The goal in one paragraph
@@ -150,7 +150,7 @@ the core suite. Token-affecting changes ship switched off until the token bench 
   required steps, and Self-Heal fixes on seeded bugs.
 - `make eval MODEL=... PROMPT=...` runs the suite through the real engines, records results in a local table, and
   compares two runs: quality, tokens, time, cost. It reuses the token bench's comparison code.
-- A small set (about 20 tasks, a few dollars) for every proposal, and a full set before a release.
+- A small set (about 20 tasks) for every proposal, and a full set before a release or when you start it.
 - Done when: "is Sonnet 5.5 as good as Opus 5.5 for code review here, and what does it cost?" is one command with a
   stored answer.
 
@@ -182,17 +182,20 @@ the core suite. Token-affecting changes ship switched off until the token bench 
 Suggested order: P0 and P1 first (cheap, no risk), then P3 and P4 together (evals need structured answers), then P2
 and P5, with P6 alongside. P7 waits for its gate.
 
-## 7. Decisions for you
+## 7. Decisions (owner, 2026-12-03)
 
-1. **Loop repository:** keep it in this repo with an enforced boundary now, and split at the gate in section 3
-   (recommended)? Or split now?
-2. **Eval spending:** how much may one proposal's eval run cost? Recommendation: at most $5 for the small set, $30 for
-   a full pre-release run, shown before it starts.
-3. **Who may start eval runs:** automatically when a watcher fires (recommended, within the limit above), or only by
-   hand?
-4. **Accepting LLM updates:** always your click (recommended), or allow automatic acceptance of price-only updates?
-5. **Other vendors:** keep non-Claude models on the Vercel AI adapter behind the same task contract (recommended), or
-   drop the second stack?
+1. **Loop repository:** keep it in this repo behind an enforced boundary now (P0); split into `loop-kit` only at the
+   gate in section 3.
+2. **Eval runs start by themselves** when a watcher fires (new model, SDK release, SDK feature, price change), with
+   **no spending cap**. Each run's cost is recorded and shown with its proposal afterwards. A manual `make eval` stays
+   available for any comparison.
+3. **Accepting an LLM update is always your click.** Nothing a watcher or an eval run finds is applied by itself.
+4. **Other vendors stay:** non-Claude models keep the Vercel AI adapter and run through the same task contract and
+   evals, so they can be compared with Claude.
+
+Consequence of decision 2 for P4 and P5: with no cap, the run's size is the guard. A watcher runs only the small set
+(about 20 tasks); the full set runs only when you start it or before a release. A watcher that fires again for the same
+change does not start a second run, and every run's tokens and cost go to the usage ledger like any other turn.
 
 ## 8. Rules this plan keeps
 
