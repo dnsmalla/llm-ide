@@ -141,6 +141,21 @@
             "agentDown": { "type": "boolean" },
             "aborted": { "type": "boolean" },
             "verifyOutput": { "type": "string", "description": "a failed make regression's output, at most 256 KiB; its redacted 2000-character tail goes into each failed incident's history (API 151)" },
+            "results": {
+              "type": "array",
+              "x-optional": true,
+              "x-maxItems": 20,
+              "description": "the agent's structured verdicts (API 174): one per incident; when present they decide the outcome and the batch lines are not read; when absent the core reads the batch (an older desktop)",
+              "items": {
+                "type": "object",
+                "required": ["id", "verdict", "reason"],
+                "properties": {
+                  "id": { "type": "string", "x-pattern": "^[0-9a-f]{16}$" },
+                  "verdict": { "type": "string", "enum": ["fixed", "environmental", "cannot-reproduce"] },
+                  "reason": { "type": "string", "x-maxLength": 500 }
+                }
+              }
+            },
             "proposal": {
               "type": ["object", "null"],
               "required": ["mainRepo", "worktreePath", "branch", "baseCommit"],

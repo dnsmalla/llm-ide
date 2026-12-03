@@ -143,3 +143,46 @@ test('an incident that runs out of attempts is written down as needing a person'
   assert.match(notes, /· needs a person · server\n\n- error: Error: kappa broke\n[\s\S]*- earlier: attempt 3: the agent answered cannot-reproduce — saw \[REDACTED\] in the log; make regression failed/);
   assert.ok(!notes.includes('ghp_'), 'the agent\'s reason is redacted before it is stored');
 });
+
+test('API 174: the structured results decide the outcome; the batch is only a fallback; malformed results are 400', async () => {
+  const O = (runId) => `${RUNS}/${runId}/outcome`;
+  const base = { verifyPassed: false, hasChanges: false, agentDown: false, aborted: false };
+  const ids = async (...msgs) => Promise.all(msgs.map(async (m) => (await byMessage(m)).id));
+  await call('POST', R, { incidents: [report('Error: tau broke'), report('Error: upsilon broke'), report('Error: phi broke')] });
+  const start = await call('POST', RUNS, { repoRoot: repo, max: 20 });
+  const run = start.body.runId;
+  const [tau, ups, phi] = await ids('Error: tau broke', 'Error: upsilon broke', 'Error: phi broke');
+  const valid = { id: tau, verdict: 'environmental', reason: 'network down for a@b.example' };
+  for (const b of [
+    { results: 'x' }, { results: {} }, { results: null },
+    { results: [{ id: 'XYZ', verdict: 'fixed', reason: '' }] },
+    { results: [{ id: tau, verdict: 'merged', reason: '' }] },
+    { results: [{ id: tau, verdict: 'fixed', reason: 'x'.repeat(501) }] },
+    { results: [{ id: tau, verdict: 'fixed', reason: 1 }] },
+    { results: [null] },
+    { results: Array.from({ length: 21 }, () => valid) },
+  ]) {
+    const r = await call('POST', O(run), { ...base, batch: '', ...b });
+    assert.deepEqual([r.status, r.body.error.code], [400, 'VALIDATION_FAILED'], JSON.stringify(b).slice(0, 80));
+  }
+  assert.equal((await byMessage('Error: tau broke')).status, 'fixing', 'a refused outcome leaves the run open');
+  // The batch's own line for upsilon is ignored: the results are present, and upsilon has none of them.
+  const r = await call('POST', O(run), {
+    ...base, batch: `## Results\n\n- ${ups}: environmental — from the batch\n`,
+    results: [valid, { id: phi, verdict: 'cannot-reproduce', reason: 'no code cause' }],
+  });
+  assert.deepEqual(r, { status: 200, body: { proposed: 0 } });
+  const tauRow = await byMessage('Error: tau broke');
+  assert.deepEqual([tauRow.status, tauRow.note], ['ignored', 'environment: network down for [EMAIL]'], 'the reason is redacted');
+  const upsRow = await byMessage('Error: upsilon broke');
+  assert.deepEqual([upsRow.status, upsRow.attempts], ['new', 1], 'the batch line is not read when results are present');
+  assert.equal((await byMessage('Error: phi broke')).note, 'no code cause');
+
+  // No results key: the batch is read, as an older desktop sends it.
+  await call('POST', R, { incidents: [report('Error: chi broke')] });
+  const start2 = await call('POST', RUNS, { repoRoot: repo, max: 20 });
+  const [chi] = await ids('Error: chi broke');
+  const old = await call('POST', O(start2.body.runId), { ...base, batch: `## Results\n\n- ${chi}: environmental — from the batch\n` });
+  assert.deepEqual(old, { status: 200, body: { proposed: 0 } });
+  assert.deepEqual([(await byMessage('Error: chi broke')).status, (await byMessage('Error: chi broke')).note], ['ignored', 'environment: from the batch']);
+});

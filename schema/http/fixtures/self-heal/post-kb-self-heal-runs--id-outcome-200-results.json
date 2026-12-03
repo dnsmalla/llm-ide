@@ -1,0 +1,34 @@
+{
+  "endpoint": "POST /kb/self-heal/runs/:id/outcome",
+  "status": 200,
+  "description": "API 174: the agent's structured verdicts decide the outcome (the batch lines are not read).",
+  "request": {
+    "params": {
+      "id": "6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b"
+    },
+    "body": {
+      "batch": "# Self-Heal batch\n",
+      "results": [
+        {
+          "id": "3f9a1c0b7d2e4a65",
+          "verdict": "fixed",
+          "reason": "guard the null"
+        }
+      ],
+      "verifyPassed": true,
+      "hasChanges": true,
+      "agentDown": false,
+      "aborted": false,
+      "verifyOutput": "",
+      "proposal": {
+        "mainRepo": "/Users/dev/llm-ide",
+        "worktreePath": "/Users/dev/Library/Application Support/LLM-IDE/self-heal/loop-worktrees/6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b",
+        "branch": "self-heal/6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b",
+        "baseCommit": "1ae10e0bce9896cea485c71fb1d6e981428428fb"
+      }
+    }
+  },
+  "response": {
+    "proposed": 1
+  }
+}

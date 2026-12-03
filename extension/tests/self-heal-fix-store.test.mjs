@@ -129,7 +129,7 @@ test('history: a failed attempt, an applied fix and its recurrence are remembere
   store.applyRunOutcome(u, [a.id], new Map(), FAILED); // attempt 3: needs a person, who sees all four entries
   [i] = store.listIncidents(u);
   assert.deepEqual([i.status, i.history.length], ['needsHuman', store.HISTORY_MAX]);
-  assert.match(i.history.at(-1).text, /^attempt 3: the agent wrote no result line; the run did not succeed$/);
+  assert.match(i.history.at(-1).text, /^attempt 3: the agent gave no verdict; the run did not succeed$/);
 });
 
 test('a fix that does not hold spends an attempt: at the limit the incident goes to a person, not back to triage', () => {

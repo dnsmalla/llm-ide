@@ -559,7 +559,10 @@ const isSelfHealRoute = (url) => { const p = String(url || '').split('?')[0]; re
 //          → { update, next? } (an accepted model update points `tier` at it; an accepted SDK update answers next: 'POST /kb/agent-sdk/update').
 //   v173 — LLM progress (P5), additive: POST /kb/llm-updates/:id/evaluate → 202 { id, status: 'evaluating' } (the golden small set
 //          on the standard model and the candidate, in the background; the row ends proposed or failed with its numbers).
-const SERVER_API_VERSION = 173;
+//   v174 — Self-Heal, additive: POST /kb/self-heal/runs/:id/outcome may carry `results` [{ id, verdict, reason }] (at most 20; the agent's
+//          structured verdicts). When present they decide the outcome and the BATCH.md lines are not read; absent, the batch is read as before.
+//          POST /kb/loop/agent-run is unchanged (the desktop sends outputSchema, as v171 allows).
+const SERVER_API_VERSION = 174;
 // Every endpoint this server can serve. ENDPOINTS (below) is what /health
 // advertises: this list minus the paths of features LLMIDE_FEATURES disabled.
 const ALL_ENDPOINTS = [

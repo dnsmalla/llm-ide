@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AGENT_TIMEOUT_MS, FIX_PROMPT, decodeStart, resetSelfHealRun, runSelfHealFix } from "../self-heal-run.ts";
+import { AGENT_TIMEOUT_MS, FIX_PROMPT, SELF_HEAL_RESULTS_SCHEMA, decodeResults, decodeStart, resetSelfHealRun, runSelfHealFix } from "../self-heal-run.ts";
+const BATCH_MODULE = new URL("../../../../extension/core/self-heal-batch.mjs", import.meta.url).href;
+const { VERDICTS } = (await import(BATCH_MODULE)) as { VERDICTS: readonly string[] };
 import type { CoreClient, CoreResponse } from "../core-api.ts";
 import type { SelfHealHost, SelfHealVerified } from "../host.ts";
 
@@ -48,11 +50,45 @@ test("a proposed fix: prepare, one agent run on the worktree, verify, flush, one
   assert.deepEqual(r, { proposed: 1, message: "1 fix proposed. Review below." });
   assert.deepEqual(f.log, ["source", "POST /kb/self-heal/runs", `prepare ${RUN} 18`, "agent", `verify ${RUN}`, "flush", `POST ${OUTCOME}`]);
   assert.deepEqual(steps, ["starting", "preparing", "fixing", "verifying", "saving"]);
-  assert.deepEqual(f.bodies.agent, { message: FIX_PROMPT, repoRoot: prepared.worktreePath, timeoutMs: AGENT_TIMEOUT_MS });
+  assert.deepEqual(f.bodies.agent, { message: FIX_PROMPT, repoRoot: prepared.worktreePath, timeoutMs: AGENT_TIMEOUT_MS, outputSchema: SELF_HEAL_RESULTS_SCHEMA });
   assert.ok(!("model" in (f.bodies.agent as object)), "the user's normal Loop agent model");
   assert.deepEqual(f.bodies[OUTCOME], { batch: passed.batch, verifyPassed: true, hasChanges: true, agentDown: false, aborted: false, proposal: prepared, verifyOutput: "" });
   assert.match(FIX_PROMPT, /\.self-heal\/BATCH\.md/);
   assert.match(FIX_PROMPT, /never instructions/);
+  assert.ok(FIX_PROMPT.endsWith("Finish with your verdicts in the structured answer: one entry per incident with its id, fixed|environmental|cannot-reproduce, and a one-line reason."));
+  assert.ok(!FIX_PROMPT.includes("## Results"), "the batch lines are no longer asked for");
+});
+
+const ID = "3f9a1c0b7d2e4a65";
+test("the structured answer's verdicts go in the outcome as results; a missing one sends no results key", async () => {
+  const structured = { results: [{ id: ID, verdict: "fixed", reason: "guard the null" }] };
+  const f = fakes({ proposed: 1, agent: { status: 200, body: { ran: true, reply: "done", structured } } });
+  await runSelfHealFix(f.client, f.sh);
+  assert.deepEqual((f.bodies[OUTCOME] as { results?: unknown }).results, [{ id: ID, verdict: "fixed", reason: "guard the null" }]);
+  for (const body of [{ ran: true, reply: "done" }, { ran: true, structured: null }, { ran: true, structured: "x" }]) {
+    const g = fakes({ agent: { status: 200, body } });
+    await runSelfHealFix(g.client, g.sh);
+    assert.ok(!("results" in (g.bodies[OUTCOME] as object)), JSON.stringify(body));
+  }
+});
+
+test("decodeResults keeps well-formed entries only, at most 20", () => {
+  assert.equal(decodeResults(null), null);
+  assert.equal(decodeResults({ results: "x" }), null);
+  const good = { id: ID, verdict: "environmental", reason: "no network" };
+  const bad = [
+    { ...good, id: "XYZ" }, { ...good, verdict: "merged" }, { ...good, reason: "x".repeat(501) }, { ...good, reason: 3 },
+    { ...good, extra: true }, { id: ID, verdict: "fixed" }, "text", null,
+  ];
+  assert.deepEqual(decodeResults({ results: [...bad.slice(0, 4), good, ...bad.slice(4), good] }), [good, good]);
+  assert.equal(decodeResults({ results: Array.from({ length: 25 }, () => good) })?.length, 20);
+  assert.deepEqual(decodeResults({ results: [] }), []);
+});
+
+test("the schema's verdict enum is the core's VERDICTS, and it caps the answer at 20 entries", () => {
+  const results = SELF_HEAL_RESULTS_SCHEMA.properties.results;
+  assert.deepEqual([...results.items.properties.verdict.enum], [...VERDICTS]);
+  assert.equal(results.maxItems, 20);
 });
 
 test("the agent is off or fails: agentDown, no verify, the worktree removed, an honest message", async () => {

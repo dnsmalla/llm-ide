@@ -184,7 +184,7 @@ export function applyRunOutcome(userId, ids, results, { runSucceeded, agentDown,
         reopen.run(userId, id);
       } else {
         const attempts = row.attempts + 1;
-        const said = r ? `the agent answered ${r.verdict}${r.reason ? ` — ${r.reason}` : ''}` : 'the agent wrote no result line';
+        const said = r ? `the agent answered ${r.verdict}${r.reason ? ` — ${r.reason}` : ''}` : 'the agent gave no verdict';
         const entry = `attempt ${attempts}: ${said}${runSucceeded ? '' : `; ${failure || 'the run did not succeed'}`}`;
         failed.run(attempts, attempts >= MAX_ATTEMPTS ? 'needsHuman' : 'new', r?.reason || null, pushHistory(row.history, entry, now), userId, id);
       }

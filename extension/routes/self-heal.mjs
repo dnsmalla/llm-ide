@@ -19,7 +19,7 @@ import { dirname, isAbsolute, join } from 'node:path';
 import { send, readJson } from '../server/route-http.mjs';
 import { verifyBusHostProof } from '../core/host-approval.mjs';
 import { redactIncidentText } from '../core/incident.mjs';
-import { appendNotes, BATCH_MAX, notesFor, parseResults, renderBatch, renderNote } from '../core/self-heal-batch.mjs';
+import { appendNotes, BATCH_MAX, notesFor, parseResults, renderBatch, renderNote, VERDICTS } from '../core/self-heal-batch.mjs';
 import { buildTrustedRoots } from '../llm_agent/tools/handlers/repo-files.mjs';
 import { ensureOwnFolder, noteAppWrite } from '../graphkit/self-improvement-folder.mjs';
 import { selfImprovementDir } from '../graphkit/paths.mjs';
@@ -44,6 +44,9 @@ const VERIFY_OUTPUT_MAX = 256 * 1024;
 const IGNORE_RE = /^\/kb\/self-heal\/incidents\/([0-9a-f]{16})\/ignore$/;
 const RUN_RE = /^\/kb\/self-heal\/runs\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/(outcome|resolve)$/;
 const FLAGS = ['verifyPassed', 'hasChanges', 'agentDown', 'aborted'];
+// The agent's structured verdicts (API 174): at most one per incident of a run, so at most MAX_PER_RUN.
+const RESULT_ID = /^[0-9a-f]{16}$/;
+const RESULT_REASON_MAX = 500;
 const PROPOSAL_KEYS = ['mainRepo', 'worktreePath', 'branch', 'baseCommit'];
 const fail = (res, status, code, message, details) => {
   send(res, status, { error: { code, message, ...(details ? { details } : {}) } });
@@ -113,6 +116,17 @@ function readOutcome(body, runId) {
   if (FLAGS.some((k) => body[k] !== undefined && typeof body[k] !== 'boolean')) return null;
   if (body.batch != null && (typeof body.batch !== 'string' || body.batch.length > BATCH_MAX)) return null;
   if (body.verifyOutput != null && (typeof body.verifyOutput !== 'string' || body.verifyOutput.length > VERIFY_OUTPUT_MAX)) return null;
+  // API 174: the agent's structured verdicts; when absent the answer's batch lines are read (an older desktop).
+  let results = null;
+  if (body.results !== undefined) {
+    if (!Array.isArray(body.results) || body.results.length > MAX_PER_RUN) return null;
+    results = new Map();
+    for (const r of body.results) {
+      if (!r || typeof r !== 'object' || Array.isArray(r) || typeof r.id !== 'string' || !RESULT_ID.test(r.id)) return null;
+      if (!VERDICTS.includes(r.verdict) || typeof r.reason !== 'string' || r.reason.length > RESULT_REASON_MAX) return null;
+      results.set(r.id, { verdict: r.verdict, reason: r.reason });
+    }
+  }
   let proposal = null;
   if (body.proposal != null) {
     const p = body.proposal;
@@ -125,6 +139,7 @@ function readOutcome(body, runId) {
     flags: { verifyPassed: body.verifyPassed === true, hasChanges: body.hasChanges === true, agentDown: body.agentDown === true, aborted: body.aborted === true },
     proposal,
     verifyOutput: body.verifyOutput ?? '',
+    results,
   };
 }
 
@@ -218,7 +233,7 @@ export async function handleSelfHealRoute(req, res, { env = process.env } = {}) 
       runs.delete(userId);
       const runSucceeded = o.flags.verifyPassed && o.flags.hasChanges && o.proposal !== null;
       // The agent's one-line reasons are stored (incident note, history, notes file): redacted like incident text.
-      const results = new Map([...parseResults(o.batch)].map(([id, r]) => [id, { ...r, reason: redactIncidentText(r.reason, 500) }]));
+      const results = new Map([...(o.results ?? parseResults(o.batch))].map(([id, r]) => [id, { ...r, reason: redactIncidentText(r.reason, 500) }]));
       const proposed = applyRunOutcome(userId, open.ids, results, { runSucceeded, agentDown: o.flags.agentDown, aborted: o.flags.aborted, failure: runFailure(o) }, o.proposal);
       // An incident that just ran out of attempts is written down for the next person or run.
       const now = Date.now();

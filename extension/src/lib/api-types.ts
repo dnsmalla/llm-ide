@@ -8846,6 +8846,12 @@ export type PostKbSelfHealRunsIdOutcomeRequest = {
     aborted?: boolean;
     /** a failed make regression's output, at most 256 KiB; its redacted 2000-character tail goes into each failed incident's history (API 151) */
     verifyOutput?: string;
+    /** the agent's structured verdicts (API 174): one per incident; when present they decide the outcome and the batch lines are not read; when absent the core reads the batch (an older desktop) */
+    results?: ({
+      id: string;
+      verdict: "fixed" | "environmental" | "cannot-reproduce";
+      reason: string;
+    })[];
     proposal?: {
       mainRepo: string;
       worktreePath: string;

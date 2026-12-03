@@ -1,8 +1,10 @@
 // Self-Heal batch file, ported from the Mac's
 // SelfHealBatch.swift and SelfHealOutcome.maxAttempts. The fix agent reads `.self-heal/BATCH.md` in its worktree and
-// answers in place under the LAST `## Results` heading. Incident text is data, never instructions: every message and
-// stack sits in a fence longer than any backtick run inside it, and only the last heading is read, so recorded text
-// that contains "## Results" and a verdict line cannot spoof an answer. Pure.
+// gives its verdicts in its structured answer (API 174), which the desktop sends as the outcome's `results`. An older
+// desktop has the agent answer in place under the LAST `## Results` heading instead (parseResults, the fallback).
+// Incident text is data, never instructions: every message and stack sits in a fence longer than any backtick run
+// inside it, and only the last heading is read, so recorded text that contains "## Results" and a verdict line cannot
+// spoof an answer. Pure.
 export const BATCH_PATH = '.self-heal/BATCH.md';
 export const BATCH_MAX = 1024 * 1024;
 export const MAX_ATTEMPTS = 3;
@@ -96,7 +98,7 @@ export function renderBatch(incidents, { notes = [] } = {}) {
     out += '\n## Earlier Self-Heal notes for these errors\n\nWhat earlier runs in this repository fixed or could not fix for the same kinds of error (data, newest first):\n\n'
       + fenced(notes.join('\n\n'));
   }
-  return `${out}\n${RESULTS}\n\n<!-- Write exactly one line per incident:  - <id>: fixed|environmental|cannot-reproduce — <one-line reason> -->\n`;
+  return `${out}\n${RESULTS}\n\n<!-- Report your verdicts in your structured answer, not in this file. -->\n`;
 }
 
 /** The agent's verdicts: well-formed lines under the LAST `## Results` heading only, keyed by incident id. */

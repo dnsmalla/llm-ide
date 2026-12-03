@@ -19,8 +19,48 @@ export const FIX_PROMPT = [
   "An incident that lists earlier attempts was not fixed by them: read why they failed and take a different approach.",
   "Never weaken, skip or delete a test. Do not edit the Makefile, scripts/, any .sh file or any package.json: they are reverted before verification.",
   "If an incident is caused by the environment (network, permissions, missing tools) or you cannot find a code cause, change nothing for it.",
-  'Finish by writing exactly one line per incident under the last "## Results" heading of that file: `- <id>: fixed|environmental|cannot-reproduce — <one-line reason>`.',
+  "Finish with your verdicts in the structured answer: one entry per incident with its id, fixed|environmental|cannot-reproduce, and a one-line reason.",
 ].join(" ");
+
+// The agent's structured answer (API 174): the core's VERDICTS are the enum (a test keeps them equal).
+export const SELF_HEAL_RESULTS_SCHEMA = {
+  type: "object",
+  required: ["results"],
+  additionalProperties: false,
+  properties: {
+    results: {
+      type: "array",
+      maxItems: 20,
+      items: {
+        type: "object",
+        required: ["id", "verdict", "reason"],
+        additionalProperties: false,
+        properties: {
+          id: { type: "string", pattern: "^[0-9a-f]{16}$" },
+          verdict: { type: "string", enum: ["fixed", "environmental", "cannot-reproduce"] },
+          reason: { type: "string", maxLength: 500 },
+        },
+      },
+    },
+  },
+} as const;
+
+export interface SelfHealResult { id: string; verdict: string; reason: string }
+const RESULT_ID = /^[0-9a-f]{16}$/;
+const RESULT_VERDICTS = ["fixed", "environmental", "cannot-reproduce"];
+
+/** The agent's verdicts from its structured answer: malformed entries dropped, at most 20. Null when no answer came. */
+export function decodeResults(structured: unknown): SelfHealResult[] | null {
+  if (!isRecord(structured) || !Array.isArray(structured.results)) return null;
+  const out: SelfHealResult[] = [];
+  for (const r of structured.results) {
+    if (out.length === 20) break;
+    if (!isRecord(r) || Object.keys(r).length !== 3) continue;
+    if (typeof r.id === "string" && RESULT_ID.test(r.id) && typeof r.verdict === "string" && RESULT_VERDICTS.includes(r.verdict)
+      && typeof r.reason === "string" && r.reason.length <= 500) out.push({ id: r.id, verdict: r.verdict, reason: r.reason });
+  }
+  return out;
+}
 
 export const COST_TEXT =
   "Try to fix runs one agent (your normal Loop agent model, up to 30 minutes) on up to 5 new incidents in a separate git worktree of this source checkout, then runs the project's regression check there (up to 90 minutes). It costs tokens like one Loop agent step. Nothing changes in your checkout until you review a fix and apply it. Apply never commits.";
@@ -48,6 +88,8 @@ interface Outcome {
   proposal: SelfHealPrepared | null;
   /** A failed make regression's output; the core keeps its redacted tail so the next run learns why. */
   verifyOutput: string;
+  /** The agent's structured verdicts (API 174); absent when the answer carried none, so the core reads the batch. */
+  results?: SelfHealResult[];
 }
 
 const EMPTY: Outcome = { batch: "", verifyPassed: false, hasChanges: false, agentDown: false, aborted: false, proposal: null, verifyOutput: "" };
@@ -92,7 +134,7 @@ export async function runSelfHealFix(client: CoreClient, sh: SelfHealHost, onSte
     onStep("fixing");
     let agent: CoreResponse;
     try {
-      agent = await sh.agentRun({ message: FIX_PROMPT, repoRoot: prepared.worktreePath, timeoutMs: AGENT_TIMEOUT_MS });
+      agent = await sh.agentRun({ message: FIX_PROMPT, repoRoot: prepared.worktreePath, timeoutMs: AGENT_TIMEOUT_MS, outputSchema: SELF_HEAL_RESULTS_SCHEMA });
     } catch (e) {
       outcome.agentDown = true;
       throw e;
@@ -102,6 +144,8 @@ export async function runSelfHealFix(client: CoreClient, sh: SelfHealHost, onSte
       outcome.agentDown = true;
       throw new Error(down);
     }
+    const results = decodeResults(isRecord(agent.body) ? agent.body.structured : null);
+    if (results !== null) outcome.results = results;
     onStep("verifying");
     let v: Awaited<ReturnType<SelfHealHost["verify"]>>;
     try {

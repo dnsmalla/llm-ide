@@ -9,7 +9,7 @@ info:
   description: "Multi-user, self-hostable backend for the LLM-IDE conversation-driven\nproject system.  Every state-mutating endpoint requires a JWT access\ntoken; data is scoped per user (tenant) at the SQL layer.\n"
   license:
     name: "MIT"
-  x-api-version: 173
+  x-api-version: 174
 servers:
   - url: "https://{host}"
     variables:
@@ -15182,6 +15182,26 @@ paths:
                 verifyOutput:
                   type: "string"
                   description: "a failed make regression's output, at most 256 KiB; its redacted 2000-character tail goes into each failed incident's history (API 151)"
+                results:
+                  type: "array"
+                  description: "the agent's structured verdicts (API 174): one per incident; when present they decide the outcome and the batch lines are not read; when absent the core reads the batch (an older desktop)"
+                  items:
+                    type: "object"
+                    required:
+                      - "id"
+                      - "verdict"
+                      - "reason"
+                    properties:
+                      id:
+                        type: "string"
+                      verdict:
+                        type: "string"
+                        enum:
+                          - "fixed"
+                          - "environmental"
+                          - "cannot-reproduce"
+                      reason:
+                        type: "string"
                 proposal:
                   type:
                     - "object"
