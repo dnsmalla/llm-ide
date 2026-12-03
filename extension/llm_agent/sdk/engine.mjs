@@ -64,6 +64,7 @@ import { isBareGreeting } from '../memory/memory-extract.mjs';
 import { neutralizePromptFences } from '../../core/utils.mjs';
 import { selectAttachments, splitImageAttachments, buildSkillsText, buildModeSkillsText } from '../../core/prompt-framing.mjs';
 import { getDb } from '../../kb/db.mjs';
+import { recordModelFacts } from '../../kb/model-facts.mjs';
 import { usdCapForModel, remainingMonthlyUsd, getLimits } from '../../kb/usage.mjs';
 import { remainingMonthlyUsdForProject } from '../../kb/project-usage.mjs';
 import { config } from '../../core/config.mjs';
@@ -1218,7 +1219,20 @@ export function normalizeModelUsage(modelUsage) {
       cacheReadTokens: n(u.cacheReadInputTokens),
       cacheCreationTokens: n(u.cacheCreationInputTokens),
       costUsd: n(u.costUSD),
+      // Model facts (kb/model-facts.mjs). Not token totals: never summed into usage.
+      contextWindow: n(u.contextWindow),
+      maxOutputTokens: n(u.maxOutputTokens),
     }));
+}
+
+// The engine's own report of each model's limits, recorded for budgeting. A facts write must never break a turn.
+function recordTurnModelFacts(rows) {
+  try { recordModelFacts(rows); } catch (err) { console.warn(`model facts not recorded: ${err?.code ?? err?.name ?? 'error'}`); }
+}
+
+/** Usage rows without the model's limits: once recorded as facts, they are not usage and must not travel further. */
+export function usageOnly(rows) {
+  return rows.map(({ contextWindow: _c, maxOutputTokens: _m, ...usage }) => usage);
 }
 
 // --- Turn budget (spec §7: "maxBudgetUsd from the user's model-limits
@@ -2129,7 +2143,9 @@ export async function runAgentV2Turn(
           // one with no baseline (server restarted since) cannot be split, so
           // it keeps the streamed per-response sums instead of counting the
           // whole chat again.
-          const running = normalizeModelUsage(ev.modelUsage);
+          const reported = normalizeModelUsage(ev.modelUsage);
+          recordTurnModelFacts(reported);
+          const running = usageOnly(reported);
           const baseline = running.length ? (resume ? usageBaselineFor(resume) : []) : null;
           if (baseline) {
             const turn = usageDelta(running, baseline);

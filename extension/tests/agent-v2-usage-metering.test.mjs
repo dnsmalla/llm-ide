@@ -124,7 +124,7 @@ test('normalizeModelUsage drops malformed entries and never meters a negative', 
   assert.deepEqual(normalizeModelUsage(null), []);
   assert.deepEqual(normalizeModelUsage({ x: null }), []);
   assert.deepEqual(normalizeModelUsage({ m: { inputTokens: -5, outputTokens: 2 } }), [
-    { model: 'm', inputTokens: 0, outputTokens: 2, cacheReadTokens: 0, cacheCreationTokens: 0, costUsd: 0 },
+    { model: 'm', inputTokens: 0, outputTokens: 2, cacheReadTokens: 0, cacheCreationTokens: 0, costUsd: 0, contextWindow: 0, maxOutputTokens: 0 },
   ]);
 });
 

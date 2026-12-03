@@ -39,9 +39,10 @@ import { requireClaudeExecutable } from '../../providers/claude-path.mjs';
 import { z } from 'zod';
 import { handleFindCode, samePath, STALE_HINT } from '../tools/handlers/find-code.mjs';
 import { resolveRepoScope } from '../../kb/db.mjs';
+import { recordModelFacts } from '../../kb/model-facts.mjs';
 import {
   AGENT_SDK_PROVIDER, resolveAgentEngineAuth, agentEngineHomeFor, agentEngineEnv, normalizeModelUsage,
-  resolveMaxBudgetUsd,
+  resolveMaxBudgetUsd, usageOnly,
 } from './engine.mjs';
 import { isLearnedKnowledgePath, resolveWriteLanding, writePathGate } from '../tools/gates.mjs';
 import {
@@ -780,7 +781,10 @@ export async function runLoopAgent(
         if (typeof msg.result === 'string' && msg.result.trim()) reply = msg.result;
         // A fresh, unpersisted session: the result's running totals ARE this
         // run's totals (no resume baseline to subtract — see engine.mjs).
-        applyRows(normalizeModelUsage(msg.modelUsage));
+        const modelRows = normalizeModelUsage(msg.modelUsage);
+        // Model facts for budgeting; a facts write must never break a run.
+        try { recordModelFacts(modelRows); } catch (err) { console.warn(`model facts not recorded: ${err?.code ?? err?.name ?? 'error'}`); }
+        applyRows(usageOnly(modelRows));
         usage.costUsd = Number.isFinite(msg.total_cost_usd) ? msg.total_cost_usd : 0;
         usage.numTurns = Number.isFinite(msg.num_turns) ? msg.num_turns : 0;
         usage.durationMs = Number.isFinite(msg.duration_ms) ? msg.duration_ms : 0;

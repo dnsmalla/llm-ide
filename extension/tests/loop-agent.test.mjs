@@ -448,6 +448,13 @@ test('runLoopAgent: outputSchema becomes an outputFormat on the query, absent ot
   assert.equal(unrequested.structured, null);
 }));
 
+test('runLoopAgent: the result\'s model limits are recorded as model facts', () => withKey(async () => {
+  const { getModelFacts } = await import('../kb/model-facts.mjs');
+  const modelUsage = { 'claude-x': { inputTokens: 1, outputTokens: 1, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, costUSD: 0, contextWindow: 200000, maxOutputTokens: 64000 } };
+  await runLoopAgent({ message: 'x', root: REPO, userId: user.id, queryFactory: resultQuery({ subtype: 'success', result: 'ok', modelUsage }) }, noSkill);
+  assert.deepEqual(getModelFacts('claude-x'), { contextWindow: 200000, maxOutputTokens: 64000, updatedAt: getModelFacts('claude-x').updatedAt });
+}));
+
 test('runLoopAgent: remainingRunUsd tightens the per-call budget, never loosens it', () => withKey(async () => {
   const run = async (cap, rem) => { const c = {}; await runLoopAgent({ message: 'x', root: REPO, userId: user.id, budget: () => cap, remainingRunUsd: rem, queryFactory: toolPlayingQuery(c, []) }, noSkill); return c.options.maxBudgetUsd; };
   assert.equal(await run(0.5, 0.2), 0.2);

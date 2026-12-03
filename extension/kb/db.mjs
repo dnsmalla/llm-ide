@@ -552,6 +552,9 @@ export { recordToolEvents, summarizeToolEvents, summarizeToolEventsOn } from './
 // LLM progress per user (migration 0081): detected models and SDK releases kept as updates.
 export { recordScan as recordLlmScan, listUpdates as listLlmUpdates, getUpdate as getLlmUpdate, setStatus as setLlmUpdateStatus, decideUpdate as decideLlmUpdate } from './llm-updates.mjs';
 
+// Model facts (migration 0082): each model's context window and max output tokens, from the Agent SDK.
+export { recordModelFacts, getModelFacts, listModelFacts } from './model-facts.mjs';
+
 // Random id helper. Exported so the extracted helper modules
 // (reviews.mjs, plans.mjs) can mint plan/task/review ids without
 // duplicating the CSPRNG + base64url plumbing.
