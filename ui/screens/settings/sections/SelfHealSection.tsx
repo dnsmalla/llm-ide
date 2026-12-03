@@ -8,7 +8,7 @@ import { ApiError, call } from "../core-api.ts";
 import type { SelfHealDiff } from "../host.ts";
 import { Button, ErrorText } from "../ui.tsx";
 import { StatusBanner } from "@llmide/ui-kit";
-import { SOURCE_TEXT, STATUS_TEXT, decodeIncidents, existingTestsWarning, incidentSummary, isTestFile, proposalsOf, type IncidentView } from "../self-heal-model.ts";
+import { SOURCE_TEXT, STATUS_TEXT, decodeIncidents, existingTestsWarning, fixOutcomeSummary, incidentSummary, isTestFile, noTestWarning, proposalsOf, type IncidentView } from "../self-heal-model.ts";
 import { AppliedNotRecorded, COST_TEXT, STEP_TEXT, finishProposal, resetSelfHealRun, runSelfHealFix, type RunStep } from "../self-heal-run.ts";
 import SelfHealAutoControls from "./SelfHealAutoControls.tsx";
 import { autoRunInProgress, subscribeAutoRun } from "../self-heal-auto.ts";
@@ -159,6 +159,7 @@ export default function SelfHealSection() {
                 <>
                   {review.files.length > 0 && <ul className="sh-files" aria-label="Files in this proposal">{review.files.map((f) => <li key={f}><code>{f}</code>{isTestFile(f) ? <span className="sh-test-flag" role="note">test changed — check it was not weakened</span> : null}</li>)}</ul>}
                   {existingTestsWarning(review.existingTests) ? <StatusBanner severity="warning" message={existingTestsWarning(review.existingTests)} /> : null}
+                  {noTestWarning(review.files) ? <StatusBanner severity="warning" message={noTestWarning(review.files)} /> : null}
                   <pre aria-label="Proposed diff">{review.text || "(no changes)"}</pre>
                   {review.truncated ? <p className="st-hint">The diff is too long to show here. Review it in {p.worktreePath} and apply it by hand.</p> : null}
                   {confirm(`apply:${p.runId}`, "Apply to my checkout", () => void resolve("apply", p.runId), "primary", review.text === "" || review.truncated)}
@@ -169,6 +170,7 @@ export default function SelfHealSection() {
         </section>
       ) : null}
       <p className="st-hint" role="status">{items === null ? "Loading incidents..." : incidentSummary(items)}</p>
+      {items && fixOutcomeSummary(items) ? <p className="st-hint" data-testid="self-heal-outcomes">{fixOutcomeSummary(items)}</p> : null}
       {items && items.length > 0 ? (
         <ul className="st-stack" aria-label="Incidents">
           {items.map((i) => (

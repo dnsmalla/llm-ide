@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { decodeDiff, existingTestsWarning, isTestFile, decodeIncidents, decodePrepared, decodeVerified, incidentSummary, proposalsOf, STATUS_TEXT } from "../self-heal-model.ts";
+import { decodeDiff, existingTestsWarning, fixOutcomeSummary, noTestWarning, isTestFile, decodeIncidents, decodePrepared, decodeVerified, incidentSummary, proposalsOf, STATUS_TEXT } from "../self-heal-model.ts";
 
 const row = (o: Record<string, unknown> = {}) => ({
   id: "3f9a1c0b7d2e4a65", source: "server", category: "POST /kb/notes/:id", message: "db is locked",
@@ -87,4 +87,20 @@ test("decodeIncidents keeps the attempt history line by line, cleaned, and toler
   const [i] = decodeIncidents({ incidents: [row({ history: [{ at: 5, text: "attempt 1: fixed\nFAIL a‮b" }, { at: "x", text: "bad" }, null] })] });
   assert.deepEqual(i.history, [{ at: 5, text: "attempt 1: fixed\nFAIL ab" }]);
   assert.deepEqual(decodeIncidents({ incidents: [row()] })[0].history, []);
+});
+
+test("fixOutcomeSummary says whether applied fixes held, came back, or went to a person", () => {
+  const inc = (status: string, history: string[] = []) => decodeIncidents({ incidents: [{ id: "a".repeat(16), source: "ui", category: "c", message: "m", stack: [], environmental: null, firstSeen: 1, lastSeen: 2, count: 1, attempts: 0, status, note: null, history: history.map((text, at) => ({ at, text })) }] })[0]!;
+  assert.equal(fixOutcomeSummary([inc("new")]), null);
+  assert.equal(fixOutcomeSummary([inc("fixed")]), "Fix results: 1 fix held.");
+  assert.equal(
+    fixOutcomeSummary([inc("fixed"), inc("fixed"), inc("new", ["it came back after the applied fix, so that fix did not remove the cause"]), inc("needsHuman")]),
+    "Fix results: 2 fixes held, 1 came back after a fix, 1 needs a person.",
+  );
+});
+
+test("noTestWarning fires only for a fix that touches no test file", () => {
+  assert.equal(noTestWarning([]), null);
+  assert.equal(noTestWarning(["extension/a.mjs", "extension/tests/a.test.mjs"]), null);
+  assert.match(noTestWarning(["extension/a.mjs"])!, /no test/);
 });

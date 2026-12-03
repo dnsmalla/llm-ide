@@ -115,6 +115,30 @@ export function incidentSummary(list: readonly IncidentView[]): string {
   return env > 0 ? `${n}, ${env} environmental (not app bugs).` : `${n}.`;
 }
 
+/** The core's history entry for an applied fix that did not hold (extension/kb/incidents.mjs RECURRED_TEXT). */
+const RECURRED_PREFIX = "it came back after the applied fix";
+
+/**
+ * Whether the fix loop works: applied fixes that still hold, incidents whose applied fix did not hold, and incidents
+ * given to a person. null while there is nothing to say (no fix was ever applied and none is stuck).
+ */
+export function fixOutcomeSummary(list: readonly IncidentView[]): string | null {
+  const held = list.filter((i) => i.status === "fixed").length;
+  const cameBack = list.filter((i) => i.history.some((h) => h.text.startsWith(RECURRED_PREFIX))).length;
+  const stuck = list.filter((i) => i.status === "needsHuman").length;
+  if (held + cameBack + stuck === 0) return null;
+  const parts = [`${held} fix${plural(held, "", "es")} held`];
+  if (cameBack > 0) parts.push(`${cameBack} came back after a fix`);
+  if (stuck > 0) parts.push(`${stuck} need${stuck === 1 ? "s" : ""} a person`);
+  return `Fix results: ${parts.join(", ")}.`;
+}
+
+/** The warning shown when a fix changes code but no test: nothing then proves the problem is gone or stops its return. */
+export function noTestWarning(files: readonly string[]): string | null {
+  if (files.length === 0 || files.some(isTestFile)) return null;
+  return "This fix adds or changes no test, so nothing proves the problem is gone or would catch it coming back.";
+}
+
 export function proposalsOf(list: readonly IncidentView[]): ProposalView[] {
   const by = new Map<string, ProposalView>();
   for (const i of list) {
