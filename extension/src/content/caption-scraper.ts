@@ -502,7 +502,12 @@ function sendUpdate(speaker: string, text: string, sessionId: string, attempt = 
       handleSendError(
         e,
         attempt >= SEND_RETRIES
-          ? undefined
+          ? () => {
+              // Out of retries: forget that this text was sent, so the next scrape (while the caption is still on
+              // screen) sends it again instead of the `prev.text === text` check keeping it lost.
+              const cur = speakerState.get(speaker);
+              if (cur && cur.sessionId === sessionId && cur.text === text) cur.text = '';
+            }
           : () => {
               // Resend only while this is still the speaker's latest text: an older line must never overwrite a newer one.
               setTimeout(() => {

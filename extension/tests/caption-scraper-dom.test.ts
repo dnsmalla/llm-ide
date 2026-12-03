@@ -153,6 +153,21 @@ test('meet: a caption whose send fails while the worker wakes is re-sent', async
   assert.deepEqual([c[1].text, c[1].sessionId], [c[0].text, c[0].sessionId]);
 });
 
+test('meet: a caption still on screen after the retries ran out is sent again by the next scrape', async () => {
+  const h = await createHarness('meet', undefined, { failCaptionSends: 4 });
+  h.start();
+  h.load('basic');
+  h.tick();
+  await flush();
+  for (let i = 0; i < 3; i++) { h.tick(1000); await flush(); }
+  h.tick(800);
+  await flush();
+  const c = h.captions();
+  h.close();
+  assert.ok(c.length >= 5, `the send, three retries, then the scrape's resend (${c.length})`);
+  assert.deepEqual([c.at(-1)!.text, c.at(-1)!.sessionId], [c[0].text, c[0].sessionId]);
+});
+
 test('meet: a failed send is not re-sent once newer text for that speaker exists', async () => {
   const h = await createHarness('meet', undefined, { failCaptionSends: 1 });
   h.start();
