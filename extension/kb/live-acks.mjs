@@ -7,7 +7,7 @@
 // Bounds (see the constants): per user, a maximum number of unacked captures and
 // of bytes, a 7-day expiry, and 90-day retention of ack rows. Every helper takes
 // the owning userId, except the system jobs (expireCrashRows, pruneLiveAcks)
-// which run over all rows and are not wired to a timer yet.
+// which run over all rows from server.mjs's periodic sweep (runAuthGc).
 import { getDb, requireUser, lazyPrepare } from './db.mjs';
 import { checkNoteKey } from './note-index.mjs';
 import { errValidation } from '../core/errors.mjs';
@@ -134,7 +134,7 @@ export function expireCrashRow(userId, sessionId, { now = Date.now() } = {}) {
 }
 
 /**
- * System job (not wired): expire every durable capture past its TTL. Loud on
+ * System job (server.mjs runAuthGc): expire every durable capture past its TTL. Loud on
  * purpose: each expiry is logged, because it means unacked data was dropped.
  */
 export function expireCrashRows({ now = Date.now(), log = console.error } = {}) {
@@ -145,10 +145,10 @@ export function expireCrashRows({ now = Date.now(), log = console.error } = {}) 
     expireCrashRow(r.owner_user_id, r.session_id, { now });
     log(`[live] EXPIRED unacked capture ${r.session_id} (${r.lines} lines, "${r.title}") after 7 days; it was never acked by the Mac`);
   }
-  return due.map((r) => ({ userId: r.owner_user_id, sessionId: r.session_id }));
+  return due.map((r) => ({ userId: r.owner_user_id, sessionId: r.session_id, lines: r.lines }));
 }
 
-/** System job (not wired): drop ack rows older than the retention window (90 days). */
+/** System job (server.mjs runAuthGc): drop ack rows older than the retention window (90 days). */
 export function pruneLiveAcks({ now = Date.now(), retentionMs = ACK_RETENTION_MS } = {}) {
   return lazyPrepare(getDb(), 'DELETE FROM live_acks WHERE acked_at < ?').run(iso(now - retentionMs)).changes;
 }

@@ -14,6 +14,7 @@ import { handleKB, initFeatureRoutes } from './routes/router.mjs';
 import { pruneBackups } from './kb/backup-retention.mjs';
 import { clientIp } from './server/route-http.mjs';
 import { agentBusySummary } from './core/agent-busy.mjs';
+import { expireCrashRows, pruneLiveAcks } from './kb/live-acks.mjs';
 import { prewarmAgentEngine, benchFakeEngineEnabled } from './routes/agent-v2.mjs';
 import { enabledEndpoints, featureDisabledFor, sendFeatureDisabled } from './routes/feature-routes.mjs';
 import { handleAIRoutes } from './server/ai-routes.mjs';
@@ -1674,6 +1675,12 @@ function runAuthGc(stage) {
     const purgedTokens = purgeExpiredRefreshTokens(getDb({ logger }));
     const purgedReset  = purgeExpiredResetTokens(getDb({ logger }));
     const purgedAudit  = purgeOldAuditRows(getDb({ logger }));
+    // Extension captures the desktop never acked within 7 days are dropped (user decision 2026-12-03), so stale ones
+    // stop filling the per-user cap; each drop is logged by id and line count only, never the meeting's title.
+    const expiredCaptures = expireCrashRows({ log: () => {} });
+    for (const e of expiredCaptures) logger.warn('live_capture_expired', { sessionId: e.sessionId, lines: e.lines });
+    const prunedAcks = pruneLiveAcks();
+    if (prunedAcks > 0) logger.info(`live_ack_purge_${stage}`, { purged: prunedAcks });
     if (purgedJti    > 0) logger.info(`jti_purge_${stage}`,            { purged: purgedJti });
     if (purgedTokens > 0) logger.info(`refresh_token_purge_${stage}`,  { purged: purgedTokens });
     if (purgedReset  > 0) logger.info(`reset_token_purge_${stage}`,    { purged: purgedReset });
