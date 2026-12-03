@@ -290,7 +290,8 @@ fn stopping_the_graph_leaves_the_loop_jobs_alone() {
     };
     helper.wait_for("loop_job_start");
     let stage = spawn_job(remote.clone(), helper.clone(), stage_req("run-keep", "s", "h"), None);
-    helper.wait_for("loop_job_start");
+    // The graph's start already counts as one: wait for the stage job's own start, or its result could be sent first.
+    wait_until(|| helper.sent("loop_job_start").len() >= 2);
 
     assert_eq!(cancel_remote_key(Some(&remote), ":graph:code"), 1, "only the graph job is stopped");
     let cancels: Vec<Value> = helper.sent(CMD_LOOP_CANCEL);
