@@ -454,6 +454,8 @@ fn credential_config_text(key: &str, value: &str) -> Result<String, String> {
 /// made absolute falls back to `/tmp` on unix; elsewhere the given base is kept.
 fn credential_base(raw: PathBuf) -> PathBuf {
     if let Ok(canonical) = raw.canonicalize() {
+        // Windows: canonicalize gives `\\?\C:\...`, which git cannot open as an include.path.
+        let canonical = crate::paths::plain_path(&canonical);
         if canonical.is_absolute() {
             return canonical;
         }
@@ -461,7 +463,8 @@ fn credential_base(raw: PathBuf) -> PathBuf {
     if cfg!(unix) {
         PathBuf::from("/tmp")
     } else {
-        raw
+        // A relative base made absolute against the working folder (git refuses a relative include.path).
+        std::env::current_dir().map(|d| d.join(&raw)).unwrap_or(raw)
     }
 }
 
