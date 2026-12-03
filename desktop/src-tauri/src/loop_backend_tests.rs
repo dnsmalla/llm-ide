@@ -235,6 +235,23 @@ fn cancel_sends_loop_cancel_in_ssh() {
     job.join().unwrap().expect("the job ends with its result");
 }
 
+/// A Stop pressed while the host was still asking the server for the spec and roots (no job registered yet) is not lost:
+/// the job is stopped as soon as the helper has it.
+#[test]
+fn stop_before_the_job_starts_still_stops_it_in_ssh() {
+    let _serial = serial();
+    let helper = FakeHelper::new(LOOP_PROTOCOL, answers);
+    let remote = Arc::new(open_remote());
+    crate::loop_runner::request_cancel("run-early");
+    let job = spawn_job(remote.clone(), helper.clone(), stage_req("run-early", "s", "h"), None);
+    helper.wait_for("loop_cancel");
+    assert_eq!(helper.sent("loop_cancel"), vec![json!({"key": "run-early:s"})]);
+
+    helper.emit(EventKind::Loop, json!({"key": "run-early:s", "ok": {"cancelled": true}}));
+    job.join().unwrap().expect("the job ends with its result");
+    crate::loop_runner::clear_cancel("run-early");
+}
+
 #[test]
 fn same_job_key_is_refused_while_running() {
     let _serial = serial();

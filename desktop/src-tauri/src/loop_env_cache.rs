@@ -37,6 +37,8 @@ pub async fn loop_env_prepare(app: tauri::AppHandle, loop_id: String, run_id: St
     if !crate::loop_worktree::valid_run_id(&run_id) {
         return Err("invalid run id".into());
     }
+    // As loop_run_stage: the run starts uncancelled, so the SSH path's Stop check sees only a Stop pressed from here on.
+    clear_cancel(&run_id);
     let sink = env_output_sink(app, &run_id);
     let (remote_loop, remote_run, remote_token) = (loop_id.clone(), run_id.clone(), approval_token.clone());
     loop_backend::switch(

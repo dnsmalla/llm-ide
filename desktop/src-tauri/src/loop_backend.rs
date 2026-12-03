@@ -374,6 +374,11 @@ pub(crate) fn remote_job_paced(
         jobs.insert(key.clone(), Running { id, sink, done });
     }
     let _registered = Registered(key.clone(), id);
+    // A Stop pressed during the round trips before this point found no job to mark; the run's own flag still holds it.
+    // Graph jobs have their own stop and may carry no run id, so a stale legacy flag must not stop them.
+    if req.kind != JobKind::Graph && crate::loop_runner::is_cancelled(req.run_id.as_deref().unwrap_or("")) {
+        cancelled().insert(key.clone());
+    }
     let deadline = Instant::now() + ceiling;
     let started = remote.settle(client.call(CMD_LOOP_JOB_START, json!({"req": req}), None))?;
     if started.get("key").and_then(Value::as_str) != Some(key.as_str()) {
