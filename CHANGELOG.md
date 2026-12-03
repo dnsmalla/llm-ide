@@ -5,6 +5,21 @@ All notable changes to LLM-IDE are tracked here. Format loosely follows
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-03
+
+### Safety and self-improvement (2026-12-03 review)
+
+- **Chat reads stay in the project.** In every mode, the chat's file reads and searches are limited to the project's folders (and a loaded plugin's own folder) and skip secret files such as `.env` and SSH keys. A shell command that names a path outside your trusted folders asks first.
+- **Self-Heal is stricter and measured.** A fix can be applied only if that exact patch passed the regression check and it changes no build or CI file. On macOS the check runs in a sandbox that can write only to its own worktree and cannot read your SSH, cloud or Keychain folders. A problem that returns after a fix counts as a spent attempt and goes to you after three. Settings shows how many fixes held, came back, or need a person, and warns when a fix changes no test. A Loop on the app's own checkout that ends on a failing check is recorded as an incident.
+- **Email and Slack past the 200-message limit:** "fetch again" now brings in the older messages that were skipped.
+- **Box:** a file whose download fails for a moment keeps its place in the search index.
+- **Captions:** a caption line that could not be sent is sent again while it is still on screen.
+- **Loop over SSH:** Stop pressed before a server step has started now stops it; a busy server no longer cancels healthy steps after a minute.
+- **Server Stop and Restart** in Settings wait while a Loop run is in progress.
+- **Phone reconnects:** bad device tokens lock out only the address that sent them, not every phone.
+- **Clean-up:** recordings the desktop never confirmed are removed after 7 days; empty worktrees left by runs that ended early are removed in the background.
+- **GitHub/GitLab sign-in on token save** is skipped on a core with more than one account.
+
 ### Desktop: simpler Connect to SSH server
 
 - One **Connect** button replaces Test then Connect. The dialog shows its steps (checking the server, the facts box, installing or updating the server part, starting and connecting) and shows an error under the step that failed.
