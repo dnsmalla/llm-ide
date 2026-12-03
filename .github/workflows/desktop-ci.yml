@@ -48,7 +48,8 @@ jobs:
           - name: macOS
             os: macos-latest
           - name: Windows (MSVC)
-            os: windows-latest
+            # Same image as desktop-release (see the note there): windows-latest may be windows-2025-vs2026.
+            os: windows-2025
           - name: Linux
             os: ubuntu-latest
     defaults:

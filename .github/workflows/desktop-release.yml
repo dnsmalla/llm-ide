@@ -114,7 +114,9 @@ jobs:
         include:
           - { target: darwin-arm64, os: macos-latest, bundles: 'app,dmg' }
           - { target: darwin-x64, os: macos-15-intel, bundles: 'app,dmg' }
-          - { target: win32-x64, os: windows-latest, bundles: nsis }
+          # windows-2025, not windows-latest: windows-latest started handing out the windows-2025-vs2026 image, whose
+          # Visual Studio 18 node-gyp 11 cannot find, so better-sqlite3 failed to build (2026-12-04).
+          - { target: win32-x64, os: windows-2025, bundles: nsis }
           - { target: linux-x64, os: ubuntu-latest, bundles: 'deb,appimage' }
     defaults:
       run:
