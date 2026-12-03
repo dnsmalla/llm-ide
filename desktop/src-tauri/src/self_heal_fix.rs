@@ -90,6 +90,7 @@ pub fn valid_run_id(id: &str) -> bool {
 /// - `capabilities/*.json` (desktop Tauri permission grants): `check:security` (`check-capabilities.mjs`) reads them.
 /// - `build.rs`, `.cargo/`, `.githooks/`, `vite|vitest|jest|playwright.config.*`, `pytest.ini`, `conftest.py`: build
 ///   hooks and test-runner configs the checks load.
+///
 /// `scripts/ui-lint-baseline.json` is under `scripts/`, so it is covered there.
 pub fn protected(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path);
