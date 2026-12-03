@@ -244,8 +244,12 @@ mod tests {
         assert!(auto_due(5, 300));
     }
 
+    /// The run registry is process-wide: a test that starts a run and one that expects none in flight must not overlap.
+    static RUN_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn cancel_with_no_run_in_flight_reports_nothing_to_stop() {
+        let _run = RUN_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         assert!(!graph_cancel());
     }
 
@@ -261,6 +265,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_local_run_hands_the_spec_to_the_core_and_installs_the_graph() {
+        let _run = RUN_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         let dir = std::env::temp_dir().join(format!("llmide-host-graph-local-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
