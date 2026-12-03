@@ -49,6 +49,7 @@ import { runTurnShadow } from '../extensions/shadow.mjs';
 import { gateFor } from '../extensions/gate.mjs';
 import { composeSystemContext, composeRecentContext, composeGitContext, gitStateKey } from '../internal/context/compose.mjs';
 import { sdkSubprocessEnv } from './subprocess-env.mjs';
+import { withReadConfine } from './read-confine.mjs';
 import { withToolOutputCap } from './tool-output-cap.mjs';
 import { COMPACT_BASE_PROMPT, compactEnvironmentBlock, compactPromptEnabled } from './compact-system-prompt.mjs';
 import { contentHash, emptyDelivered, deliveredFor, commitDelivered, forgetDelivered } from './turn-context.mjs';
@@ -1878,7 +1879,9 @@ export async function runAgentV2Turn(
     // huge Bash/Grep result is re-read on every later hop, so it is trimmed
     // before the model sees it (not with native plugins — see there).
     // The shell guard for system/self-improvement/ (learned-guard.mjs) brackets every native Bash call.
-    hooks: withLearnedGuard(withToolOutputCap(pluginDelivery.hooks, { nativePlugins: pluginDelivery.sdkPlugins.length }), createLearnedGuard(allowedWriteRoots)),
+    // Read/Glob/Grep are auto-allowed (V2_ALLOWED_TOOLS), so their paths are confined here to the turn's readable
+    // roots and kept off secret files: without it an injected instruction could read any file and WebFetch it out.
+    hooks: withReadConfine(withLearnedGuard(withToolOutputCap(pluginDelivery.hooks, { nativePlugins: pluginDelivery.sdkPlugins.length }), createLearnedGuard(allowedWriteRoots)), allowedWriteRoots),
     mcpServers: {
       llmide: buildLlmIdeServer(userId, agentContext, message, {
         runClaude,

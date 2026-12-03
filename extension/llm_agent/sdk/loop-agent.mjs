@@ -45,7 +45,7 @@ import {
 } from './engine.mjs';
 import { isLearnedKnowledgePath, resolveWriteLanding, writePathGate } from '../tools/gates.mjs';
 import {
-  buildTrustedRoots, isDeniedPath, isTooBroadRoot, isWithinRoots,
+  buildTrustedRoots, isTooBroadRoot, isWithinRoots,
 } from '../tools/handlers/repo-files.mjs';
 import { readSkillInstructions } from '../skills/index.mjs';
 import { buildLoopSkillsText } from '../../core/prompt-framing.mjs';
@@ -56,6 +56,9 @@ import { createToolAccounting } from './tool-accounting.mjs';
 import { createProgressGuard } from './loop-progress.mjs';
 import { LOOP_BASE_PROMPT, compactEnvironmentBlock, loopCustomPromptEnabled } from './compact-system-prompt.mjs';
 import { MAX_LOOP_MESSAGE_CHARS } from './constants.mjs';
+import { patternEscapes, patternTargetsSecret, withSecretExclusions, LOOP_GREP_SECRET_EXCLUSIONS } from './read-confine.mjs';
+
+export { patternTargetsSecret, LOOP_GREP_SECRET_EXCLUSIONS };
 
 // The only built-ins a Loop run may see. Everything else — Bash, WebFetch,
 // WebSearch, Agent/Task, AskUserQuestion, NotebookEdit, Skill, … — is absent
@@ -209,62 +212,6 @@ export function validateLoopExtraRoots(extraRoots, repoRoot) {
     if (!roots.includes(real)) roots.push(real);
   }
   return { ok: true, roots };
-}
-
-// Glob patterns are resolved against `path` (or cwd); an absolute or
-// `..`-climbing pattern would reach past it.
-function patternEscapes(pattern) {
-  if (typeof pattern !== 'string' || !pattern) return false;
-  if (pattern.startsWith('/') || pattern.startsWith('~') || /^[A-Za-z]:[\\/]/.test(pattern)) return true;
-  return pattern.split(/[/\\]/).includes('..');
-}
-
-// One level of `{a,b}` alternation — enough to see `*.{pem,key}`.
-function expandBraces(token) {
-  const m = /\{([^{}]*)\}/.exec(token);
-  if (!m) return [token];
-  return m[1].split(',').map((alt) => token.slice(0, m.index) + alt + token.slice(m.index + m[0].length));
-}
-
-/**
- * True when a Glob pattern / Grep `glob` names a secret path the Loop may
- * never read — the same denylist Read/Edit/Write apply (repo-files.mjs
- * isDeniedPath): `.env*`, `*.pem`/`.key`/…, `id_rsa`, `.ssh/`, `.git/`, ….
- * Negated tokens (`!…`) exclude files, so they never count.
- */
-export function patternTargetsSecret(pattern) {
-  if (typeof pattern !== 'string' || !pattern) return false;
-  for (const token of pattern.split(/[\s,]+(?![^{]*\})/).filter(Boolean)) {
-    if (token.startsWith('!')) continue;
-    for (const alt of expandBraces(token)) {
-      // Drop glob metacharacters so `.env*` reads as `.env`, `*.p[e]m` as `.pem`.
-      const literal = alt.replace(/[*?[\]{}]/g, '');
-      if (literal && isDeniedPath(path.join(path.sep, literal))) return true;
-    }
-  }
-  return false;
-}
-
-// `[pP][eE][mM]` — ripgrep globs are case-sensitive, the denylist is not.
-const anyCase = (s) => s.replace(/[a-z]/gi, (c) => `[${c.toLowerCase()}${c.toUpperCase()}]`);
-
-/**
- * Negative globs Grep always carries in a Loop run, so a content search can
- * never print a secret file's lines (the denylist in rg --glob form). The CLI
- * splits Grep's `glob` on whitespace/commas into one `--glob` each, and a
- * later negation wins in ripgrep.
- */
-export const LOOP_GREP_SECRET_EXCLUSIONS = Object.freeze([
-  ...['.env', '.env.*', '.npmrc', '.netrc', '.pgpass', '.bash_history', '.zsh_history',
-    'id_rsa', 'id_ed25519', 'id_dsa'].map((b) => `!**/${anyCase(b)}`),
-  ...['.pem', '.key', '.p12', '.pfx', '.keystore'].map((e) => `!**/*${anyCase(e)}`),
-  ...['.git', '.ssh', '.aws', '.gnupg', '.docker', '.kube'].map((d) => `!**/${anyCase(d)}/**`),
-]);
-
-/** Grep's input with the secret exclusions appended to its `glob`. */
-function withSecretExclusions(input) {
-  const own = typeof input?.glob === 'string' ? input.glob.trim() : '';
-  return { ...(input || {}), glob: [own, ...LOOP_GREP_SECRET_EXCLUSIONS].filter(Boolean).join(' ') };
 }
 
 // The real path a write would land on: the nearest EXISTING ancestor's realpath plus the

@@ -167,6 +167,21 @@ function namesSensitivePath(cmd, cwd) {
   });
 }
 
+// True when a path token (absolute, `~/…`, or relative with `..`) resolves outside every root. A path that does not
+// exist counts as outside (isWithinRoots resolves links), so the answer is 'prompt', never a silent read.
+function namesPathOutside(cmd, cwd, roots) {
+  return cmd.split(/\s+/).some((token) => {
+    const bare = shellLiteral(token);
+    if (!bare || bare.startsWith('-')) return false;
+    let abs = null;
+    if (bare.startsWith('~/')) abs = path.join(homedir(), bare.slice(2));
+    else if (path.isAbsolute(bare)) abs = bare;
+    else if (hasDotDot(bare)) abs = typeof cwd === 'string' && path.isAbsolute(cwd) ? path.resolve(cwd, bare) : null;
+    else return false;
+    return !abs || !isWithinRoots(abs, roots);
+  });
+}
+
 /**
  * Classify a bash command for the approval ladder.
  *
@@ -199,6 +214,9 @@ export function runBashGate(command, cwd, { trustedRoots } = {}) {
   // token parsing of a shell string is heuristic, and a false positive must
   // stay approvable by the user.
   if (hasUnquotedExpansion(cmd) || namesSensitivePath(cmd, cwd)) return 'prompt';
+  // A caller that knows the trusted roots (the v2 engine) asks before an auto-safe read of a file outside them:
+  // `cat /some/other/file` would otherwise run unattended and feed an injected prompt anything readable.
+  if (Array.isArray(trustedRoots) && namesPathOutside(cmd, cwd, trustedRoots)) return 'prompt';
   return 'auto';
 }
 

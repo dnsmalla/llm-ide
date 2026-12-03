@@ -1,0 +1,48 @@
+// v2 chat auto-allows Read/Glob/Grep, so read-confine.mjs keeps them inside the turn's roots and off secret files,
+// and the bash gate asks before an auto-safe read of a path outside the trusted roots.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { readConfineHook, readToolRefusal, withReadConfine } from '../llm_agent/sdk/read-confine.mjs';
+import { runBashGate } from '../llm_agent/tools/gates.mjs';
+
+const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'read-confine-')));
+const outside = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'read-confine-out-')));
+fs.writeFileSync(path.join(root, 'a.txt'), 'a');
+fs.writeFileSync(path.join(outside, 'secret.txt'), 's');
+
+test('Read inside the roots runs; outside, or a secret file inside, is refused', () => {
+  assert.equal(readToolRefusal('Read', { file_path: path.join(root, 'a.txt') }, [root]), null);
+  assert.match(readToolRefusal('Read', { file_path: path.join(outside, 'secret.txt') }, [root]), /outside/);
+  assert.match(readToolRefusal('Read', { file_path: path.join(root, '.env') }, [root]), /refused/);
+  assert.match(readToolRefusal('Read', { file_path: path.join(root, 'a.txt') }, []), /refused/, 'no roots: nothing to read');
+});
+
+test('Glob/Grep need a search root inside and a pattern that stays in and names no secret', () => {
+  assert.equal(readToolRefusal('Grep', { path: root, pattern: 'x' }, [root]), null);
+  assert.match(readToolRefusal('Grep', { path: outside, pattern: 'x' }, [root]), /outside/);
+  assert.match(readToolRefusal('Glob', { pattern: '../**/*' }, [root]), /reaches outside/);
+  assert.match(readToolRefusal('Glob', { pattern: '**/.env*' }, [root]), /secret/);
+  assert.equal(readToolRefusal('WebFetch', { url: 'https://x' }, [root]), null, 'other tools are not judged here');
+});
+
+test('the hook denies a refused read and adds the secret exclusions to a Grep', async () => {
+  const [run] = readConfineHook([root]).hooks;
+  const denied = await run({ tool_name: 'Read', tool_input: { file_path: path.join(outside, 'secret.txt') } });
+  assert.equal(denied.hookSpecificOutput.permissionDecision, 'deny');
+  const grep = await run({ tool_name: 'Grep', tool_input: { path: root, pattern: 'x' } });
+  assert.match(grep.hookSpecificOutput.updatedInput.glob, /!\*\*\//);
+  assert.deepEqual(await run({ tool_name: 'Read', tool_input: { file_path: path.join(root, 'a.txt') } }), {});
+  const hooks = withReadConfine({ PreToolUse: [{ matcher: 'Bash', hooks: [] }] }, [root]);
+  assert.equal(hooks.PreToolUse[0].matcher, 'Read|Glob|Grep', 'the confinement runs first');
+  assert.equal(hooks.PreToolUse.length, 2);
+});
+
+test('an auto-safe shell read of a path outside the trusted roots asks first', () => {
+  assert.equal(runBashGate(`cat ${path.join(root, 'a.txt')}`, root, { trustedRoots: [root] }), 'auto');
+  assert.equal(runBashGate(`cat ${path.join(outside, 'secret.txt')}`, root, { trustedRoots: [root] }), 'prompt');
+  assert.equal(runBashGate('cat ../x', root, { trustedRoots: [root] }), 'prompt');
+  assert.equal(runBashGate('ls -la', root, { trustedRoots: [root] }), 'auto', 'flags and plain names are not paths');
+});
