@@ -36,3 +36,12 @@ test('windows: CommandLine with \\core\\node\\node.exe and server.mjs', () => {
   assert.deepEqual(coreProcessesWin(JSON.stringify({ ProcessId: 7, CommandLine: 'x\\core\\node\\node.exe y\\server.mjs' })), [7]);
   assert.deepEqual(coreProcessesWin(''), []);
 });
+
+test('descendants walks the whole tree below a pid, nearest first', async () => {
+  const { descendants } = await import('./smoke-app.mjs');
+  // 10 = AppImage runtime, 11 = the real app, 12 = its core, 13 = a tool the core started; 20 is unrelated.
+  const ps = '  10     1\n  11    10\n  12    11\n  13    12\n  20     1\n';
+  assert.deepEqual(descendants(10, ps), [11, 12, 13]);
+  assert.deepEqual(descendants(12, ps), [13]);
+  assert.deepEqual(descendants(20, ps), []);
+});

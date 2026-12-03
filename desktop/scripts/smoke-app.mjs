@@ -31,6 +31,26 @@ export function coreProcessesWin(json) {
   return rows.filter((r) => isCoreCmd(r?.CommandLine, '\\core\\node\\node.exe')).map((r) => Number(r.ProcessId));
 }
 
+/**
+ * The descendants of `root` in a `ps -axo pid=,ppid=` listing, nearest first. An AppImage's runtime starts the real app
+ * as its child, so a signal to the spawned pid alone never reached the app (and its core rightly stayed up).
+ */
+export function descendants(root, psText) {
+  const kids = new Map();
+  for (const m of psText.split('\n').map((l) => /^\s*(\d+)\s+(\d+)\s*$/.exec(l)).filter(Boolean)) {
+    const [pid, ppid] = [Number(m[1]), Number(m[2])];
+    if (!kids.has(ppid)) kids.set(ppid, []);
+    kids.get(ppid).push(pid);
+  }
+  const out = [];
+  for (let queue = [...(kids.get(root) ?? [])]; queue.length; ) {
+    const pid = queue.shift();
+    out.push(pid);
+    queue.push(...(kids.get(pid) ?? []));
+  }
+  return out;
+}
+
 function listCore() {
   if (WIN) {
     const ps = 'Get-CimInstance Win32_Process -Filter "Name=\'node.exe\'" | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress';
@@ -70,7 +90,13 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename
   console.log(`OK   core process(es): ${pids.join(', ')}`);
   // Windows: kill the host alone (no /T); the Job Object (KILL_ON_JOB_CLOSE) must take the core with it.
   if (WIN) execFileSync('taskkill', ['/PID', String(app.pid), '/F'], { stdio: 'ignore' });
-  else app.kill('SIGTERM');
+  else {
+    // The app itself and any launcher between (AppImage runtime), never a core or its children: the app must stop those.
+    const ps = execFileSync('ps', ['-axo', 'pid=,ppid='], { encoding: 'utf8' });
+    const coreSide = new Set(listCore().flatMap((pid) => [pid, ...descendants(pid, ps)]));
+    const appSide = descendants(app.pid, ps).filter((pid) => !coreSide.has(pid));
+    for (const pid of [app.pid, ...appSide]) { try { process.kill(pid, 'SIGTERM'); } catch { /* already gone */ } }
+  }
   const t1 = Date.now();
   while (Date.now() - t1 < STOP_MS && (listCore().length || (await probe()) !== null)) await sleep(500);
   const left = listCore();
