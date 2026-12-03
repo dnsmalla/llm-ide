@@ -297,6 +297,17 @@ fn main() {
     println!("cargo:rerun-if-changed=capabilities");
     let spike = std::env::var_os("CARGO_FEATURE_SPIKE").is_some();
     let mut attrs = tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(COMMANDS));
+    // Windows: tauri-build embeds its Common Controls v6 manifest into the app binary only, so the unit-test binary
+    // (which links Tauri too) failed to start with STATUS_ENTRYPOINT_NOT_FOUND. The same manifest (tauri-build's own
+    // file, copied from tauri-build 2.7.6: compare it again when tauri-build is updated) goes to the MSVC linker for
+    // every binary instead, and tauri-build is told not to embed it twice.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        let manifest = std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("windows-app-manifest.xml");
+        println!("cargo:rerun-if-changed=windows-app-manifest.xml");
+        println!("cargo:rustc-link-arg=/MANIFEST:EMBED");
+        println!("cargo:rustc-link-arg=/MANIFESTINPUT:{}", manifest.display());
+        attrs = attrs.windows_attributes(tauri_build::WindowsAttributes::new_without_app_manifest());
+    }
     if !spike {
         attrs = attrs.capabilities_path_pattern("./capabilities/default.json");
     }
