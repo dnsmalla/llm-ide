@@ -42,6 +42,8 @@ export function checkLayout(app) {
     ['model schema', join(core, 'root', 'schema', 'models', 'anthropic-models.json')],
     // The one-shot agents load their prompts at import, and the router imports them: no prompts, no core.
     ['prompt registry', join(core, 'root', 'schema', 'prompts', 'summarize.md')],
+    ['third-party notices', join(core, 'THIRD-PARTY-NOTICES.md')],
+    ['third-party licence texts', join(core, 'THIRD-PARTY-LICENSES.md')],
     ['STAGE.json', join(core, 'STAGE.json')],
   ];
   for (const [label, path] of need) if (!existsSync(path)) p.push(`missing: ${label} (${path})`);

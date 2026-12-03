@@ -233,6 +233,16 @@ notices-check:
 	node --test scripts/third-party-notices.test.mjs
 	node scripts/third-party-notices.mjs --check
 
+# Third-party licence texts: regenerate THIRD-PARTY-LICENSES.md from the packages on disk (run `npm ci` in each
+# NPM_DIRS directory first; this runs `cargo fetch --locked`). `licenses-check` says when it is stale.
+.PHONY: licenses licenses-check
+licenses:
+	node scripts/third-party-licenses.mjs
+
+licenses-check:
+	node --test scripts/third-party-licenses.test.mjs
+	node scripts/third-party-licenses.mjs --check
+
 # Feature matrix: every removable feature switched off, one row at a time,
 # server side (feature_disabled 404s, /health features and endpoints, extension
 # REQUIRED_ENDPOINTS, live contract in assert mode). Not in `regression`: it boots

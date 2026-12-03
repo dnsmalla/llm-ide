@@ -31,7 +31,7 @@ export function isStaged(relPath) {
 }
 
 export function sourceHash(repo = REPO) {
-  const listed = execFileSync('git', ['ls-files', '-z', '--', 'extension', 'schema/models/anthropic-models.json', 'schema/host-api', 'schema/prompts'], { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+  const listed = execFileSync('git', ['ls-files', '-z', '--', 'extension', 'schema/models/anthropic-models.json', 'schema/host-api', 'schema/prompts', 'THIRD-PARTY-NOTICES.md', 'THIRD-PARTY-LICENSES.md'], { cwd: repo, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
     .split('\0').filter(Boolean);
   const files = listed.filter((p) => !p.startsWith('extension/') || isStaged(p));
   // The graph-kit CLI is a submodule artifact, not tracked by this repo; hash it when it exists.

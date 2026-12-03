@@ -291,6 +291,8 @@ copyFileSync(join(REPO, 'schema', 'models', 'anthropic-models.json'), join(schem
 cpSync(join(REPO, 'schema', 'host-api'), join(OUT, 'root', 'schema', 'host-api'), { recursive: true });
 // 4c. One-shot prompt registry (extension/core/prompts.mjs reads ../../schema/prompts/<id>.md).
 cpSync(join(REPO, 'schema', 'prompts'), join(OUT, 'root', 'schema', 'prompts'), { recursive: true });
+// 4d. Third-party notices and licence texts (make notices / make licenses), beside the Node runtime's LICENSE.
+for (const f of ['THIRD-PARTY-NOTICES.md', 'THIRD-PARTY-LICENSES.md']) copyFileSync(join(REPO, f), join(OUT, f));
 
 const nmFinal = dirBytes(nm); // after the SDK binary package was removed
 const sizes = {

@@ -1,0 +1,67 @@
+name: notices
+
+# Checks that THIRD-PARTY-NOTICES.md and THIRD-PARTY-LICENSES.md match the lockfiles and the packages they name
+# (make notices-check, make licenses-check). The npm packages are installed with --ignore-scripts: only their files
+# are read. Never writes or commits the files; regenerate them with `make notices` and `make licenses`.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '**/package-lock.json'
+      - '**/Cargo.lock'
+      - 'scripts/third-party-notices.mjs'
+      - 'scripts/third-party-licenses.mjs'
+      - 'THIRD-PARTY-*.md'
+      - '.github/workflows/notices.yml'
+  pull_request:
+    paths:
+      - '**/package-lock.json'
+      - '**/Cargo.lock'
+      - 'scripts/third-party-notices.mjs'
+      - 'scripts/third-party-licenses.mjs'
+      - 'THIRD-PARTY-*.md'
+      - '.github/workflows/notices.yml'
+
+concurrency:
+  group: notices-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: notices-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            extension/package-lock.json
+            desktop/package-lock.json
+            web/package-lock.json
+            ui/kit/package-lock.json
+
+      - name: Install npm packages (files only)
+        run: |
+          for d in extension desktop web ui/kit; do
+            (cd "$d" && npm ci --ignore-scripts --no-audit --no-fund)
+          done
+
+      - name: Install Rust (stable)
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          cargo --version
+
+      - name: Notices and licence texts are up to date
+        run: |
+          make notices-check
+          make licenses-check

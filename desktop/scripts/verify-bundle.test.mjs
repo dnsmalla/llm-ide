@@ -33,6 +33,7 @@ function fakeApp({ sdk = false, db = false } = {}) {
   writeFileSync(join(core, 'root', 'extension', 'server.mjs'), '');
   writeFileSync(join(core, 'root', 'schema', 'models', 'anthropic-models.json'), '{}');
   writeFileSync(join(core, 'root', 'schema', 'prompts', 'summarize.md'), '');
+  for (const f of ['THIRD-PARTY-NOTICES.md', 'THIRD-PARTY-LICENSES.md']) writeFileSync(join(core, f), '');
   writeFileSync(join(core, 'STAGE.json'), '{}');
   if (sdk) { mkdirSync(join(core, 'root', 'extension', 'node_modules', '@anthropic-ai', 'claude-agent-sdk-darwin-arm64'), { recursive: true }); }
   if (db) writeFileSync(join(core, 'root', 'extension', 'data.db'), 'x');
