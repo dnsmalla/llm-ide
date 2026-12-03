@@ -43,10 +43,13 @@ Agent work that needs no decision:
   package with its declared licence. Still to do before a public binary: ship the licence texts themselves, and
   confirm the three npm packages whose lockfile entry declares none (`ssh2`, `buildcheck`, `cpu-features`).
 - **Self-improvement, closing the loop further:**
-  - Retire a Self-Heal note once its category has not come back for a set time, and mark a note superseded when a
-    later fix covers it.
-  - Use the chat's useful / noise feedback, which is stored today and read by nothing but a badge.
-  - Use the mechanism on this repository itself: it has no `system/` folder, so nothing is learned here.
+  - Run the Loop's Regression step on this repository in the app. Its `system/self-improvement/` folder (local: the
+    repo ignores `system/`) holds three checks from the 2026-12-03 breakages.
+  - Tune the meeting agent from its question thumbs (`/kb/agent/feedback`), which only a badge reads today.
+  - Checked and not needed: retiring Self-Heal notes. A note is quoted only when its category comes back (newest five),
+    and the file is capped at 256 KiB, so nothing stale is ever read.
+- **Keep `THIRD-PARTY-NOTICES.md` current**: nothing runs `make notices-check` yet, so it goes stale when a lockfile
+  changes.
 - **Linux sandbox for Self-Heal verify** (macOS has one; Linux runs it unconfined and says so).
 - **UN-070** Windows and Linux packaged runs. Neither packaged app has ever been started.
 
@@ -60,8 +63,9 @@ Agent work that needs no decision:
 
 ## Loose ends found on 2026-12-03 (yours to decide)
 
-- `kb/.dev-secrets.json` in the ignored root `kb/` folder is an old copy of the server secret that moved to the app
-  data folder. Delete it after checking the app-data copy is the one in use.
-- `deploy/vps/llmide-core.service` differs from the unit the desktop ships and its README calls it historical.
-  Delete it or keep it marked as such.
-- `marketing/` is deployed by hand and nothing checks it.
+- `kb/.dev-secrets.json` in the ignored root `kb/` folder: keep it. The core still reads it as the fallback key file
+  for a data folder that has none (`persistedDevSecrets` in `extension/core/config.mjs`), so deleting it could make an
+  encrypted store unreadable.
+- `deploy/vps/llmide-core.service`: its README already calls it the historical, disabled unit; nothing to do unless
+  you want it gone.
+- `marketing/` is deployed by hand, nothing checks it, and the repo does not record where it is deployed to or how.
