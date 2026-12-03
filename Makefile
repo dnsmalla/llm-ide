@@ -215,6 +215,16 @@ dep-audit:
 	node --test scripts/dep-audit.test.mjs
 	node scripts/dep-audit.mjs
 
+# Third-party notices: regenerate THIRD-PARTY-NOTICES.md from the lockfiles (names, versions, declared licences).
+# `cargo metadata` may need the network. Run it after a dependency change; `notices-check` says when it is stale.
+.PHONY: notices notices-check
+notices:
+	node scripts/third-party-notices.mjs
+
+notices-check:
+	node --test scripts/third-party-notices.test.mjs
+	node scripts/third-party-notices.mjs --check
+
 # Feature matrix: every removable feature switched off, one row at a time,
 # server side (feature_disabled 404s, /health features and endpoints, extension
 # REQUIRED_ENDPOINTS, live contract in assert mode). Not in `regression`: it boots
