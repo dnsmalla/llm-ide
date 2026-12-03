@@ -25,9 +25,11 @@ test('sourceHash changes with staged source and ignores what is never staged', (
     mkdirSync(join(repo, 'extension', 'tests'), { recursive: true });
     mkdirSync(join(repo, 'schema', 'models'), { recursive: true });
     mkdirSync(join(repo, 'schema', 'host-api'), { recursive: true });
+    mkdirSync(join(repo, 'schema', 'prompts'), { recursive: true });
     writeFileSync(join(repo, 'extension', 'server.mjs'), 'a');
     writeFileSync(join(repo, 'extension', 'tests', 't.mjs'), 'a');
     writeFileSync(join(repo, 'schema', 'models', 'anthropic-models.json'), '{}');
+    writeFileSync(join(repo, 'schema', 'prompts', 'summarize.md'), 'p');
     git('init', '-q');
     git('add', '-A');
     const base = sourceHash(repo);
@@ -37,6 +39,9 @@ test('sourceHash changes with staged source and ignores what is never staged', (
     assert.equal(sourceHash(repo), base, 'a test file is not part of the stage');
     writeFileSync(join(repo, 'extension', 'server.mjs'), 'b');
     assert.notEqual(sourceHash(repo), base, 'an uncommitted edit to staged source counts');
+    const withPrompt = sourceHash(repo);
+    writeFileSync(join(repo, 'schema', 'prompts', 'summarize.md'), 'q');
+    assert.notEqual(sourceHash(repo), withPrompt, 'a prompt file is staged, so its edit counts');
   } finally {
     rmSync(repo, { recursive: true, force: true });
   }

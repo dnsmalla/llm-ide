@@ -4,6 +4,9 @@
 import { classifyEmail } from '../agents/email-classify.mjs';
 import { classifyConnectorItem } from '../agents/connector-classify.mjs';
 import { summarizeTranscript } from '../agents/summarize.mjs';
+import { PROMPT_REF as EMAIL_PROMPT } from '../agents/email-classify.mjs';
+import { PROMPT_REF as CONNECTOR_PROMPT } from '../agents/connector-classify.mjs';
+import { PROMPT_REF as SUMMARIZE_PROMPT } from '../agents/summarize.mjs';
 
 // Keep in step with the keys returned by makeAdapters (a test checks it).
 export const FAMILIES = ['email-classify', 'connector-classify', 'summarize'];
@@ -23,12 +26,14 @@ export function makeAdapters({ runClaude, userId }) {
     signal, // lets the runner's timeout abort the call
     userId, // ledger attribution for this run's user
   });
+  // `promptRef` tells the runner which prompt version the adapter runs (recorded on each case result).
+  const adapter = (fn, promptRef) => Object.assign(fn, { promptRef });
   return {
-    'email-classify': (input, { model, signal } = {}) =>
-      classifyEmail({ ...input, userId, _runClaude: forced(model, signal) }),
-    'connector-classify': (input, { model, signal } = {}) =>
-      classifyConnectorItem({ ...input, userId, _runClaude: forced(model, signal) }),
-    summarize: (input, { model, signal } = {}) =>
-      summarizeTranscript({ ...input, userId, _runClaude: forced(model, signal) }),
+    'email-classify': adapter((input, { model, signal } = {}) =>
+      classifyEmail({ ...input, userId, _runClaude: forced(model, signal) }), EMAIL_PROMPT),
+    'connector-classify': adapter((input, { model, signal } = {}) =>
+      classifyConnectorItem({ ...input, userId, _runClaude: forced(model, signal) }), CONNECTOR_PROMPT),
+    summarize: adapter((input, { model, signal } = {}) =>
+      summarizeTranscript({ ...input, userId, _runClaude: forced(model, signal) }), SUMMARIZE_PROMPT),
   };
 }

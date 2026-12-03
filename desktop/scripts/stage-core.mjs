@@ -289,6 +289,8 @@ copyFileSync(join(REPO, 'schema', 'models', 'anthropic-models.json'), join(schem
 // 4b. Host API v1 contract (envelope, command registry, events, fixtures) so the desktop
 // host validates frames against the same bytes as the Mac and the conformance gate.
 cpSync(join(REPO, 'schema', 'host-api'), join(OUT, 'root', 'schema', 'host-api'), { recursive: true });
+// 4c. One-shot prompt registry (extension/core/prompts.mjs reads ../../schema/prompts/<id>.md).
+cpSync(join(REPO, 'schema', 'prompts'), join(OUT, 'root', 'schema', 'prompts'), { recursive: true });
 
 const nmFinal = dirBytes(nm); // after the SDK binary package was removed
 const sizes = {

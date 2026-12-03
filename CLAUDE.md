@@ -163,6 +163,7 @@ L4 routes       → any Node layer, never src/    (server.mjs, routes/*,
 | Add new AI feature | New server endpoint in `extension/server.mjs` + add to `ALL_ENDPOINTS` (a route owned by one excludable feature: own route module registered in `extension/routes/feature-routes.mjs`) + bump `SERVER_API_VERSION` + add to `REQUIRED_ENDPOINTS` in `extension/src/sidepanel/App.tsx` + new hook under `extension/src/sidepanel/hooks/` (with `language` param + AbortController) |
 | Add new UI language | `LANGUAGE_NAMES` in `extension/server.mjs` + `HEADING_LABELS` for questions + LanguageSelector option |
 | Change server port | `extension/src/lib/config.ts` default + `extension/server.mjs` `PORT` + CORS origin list |
+| Add or change a one-shot prompt | `schema/prompts/<id>.md` (bump `version` on any text change) + `loadPrompt` in the module + `promptRef` on `runClaude` |
 | Persist UI state | `chrome.storage.local` via the owning hook; do NOT add new store |
 | Add new tab | `TABS` array in `extension/src/sidepanel/App.tsx` + new panel block |
 | Persist meeting data | Extend `SavedTranscript` in `extension/src/lib/capture-store.ts`; write in `stopRecording()` |

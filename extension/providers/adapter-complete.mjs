@@ -28,7 +28,7 @@ const unavailable = (message) => Object.assign(new Error(message), { code: 'PROV
  * @param {string} o.prompt
  * @param {number} [o.maxTokens]
  * @param {AbortSignal} [o.signal]
- * @param {{ userId?: string, endpoint?: string, requestId?: string }} [o.meter]
+ * @param {{ userId?: string, endpoint?: string, requestId?: string, prompt?: string }} [o.meter]
  * @param {object} [o.deps]  test seams: { db, modelFor, sleepImpl }
  * @returns {Promise<string>} the reply text
  */
@@ -76,7 +76,7 @@ export async function completeViaAdapter(provider, { userId, model, prompt, maxT
       try {
         if (totals.inputTokens || totals.outputTokens) {
           // Same as the HTTP path: price the tokens so a one-shot call counts toward the monthly USD cap (F4).
-          recordUsage(db, { userId, provider, model: modelId, source: 'api', endpoint: meter?.endpoint, requestId: meter?.requestId,
+          recordUsage(db, { userId, provider, model: modelId, source: 'api', endpoint: meter?.endpoint, requestId: meter?.requestId, prompt: meter?.prompt,
             costUsd: estimateTurnCostUsd(modelId, totals), ...totals });
         }
         if (headers) recordRateLimits(userId, { provider, model: modelId, headers });

@@ -26,12 +26,13 @@ test('a good Info.plist passes; the Swift app id, a missing usage text or a wron
 function fakeApp({ sdk = false, db = false } = {}) {
   const app = mkdtempSync(join(tmpdir(), 'bundle-')) + '/LLM-IDE.app';
   const core = join(app, 'Contents', 'Resources', 'core');
-  for (const d of [join(app, 'Contents', 'MacOS'), join(core, 'node'), join(core, 'root', 'extension', 'node_modules', 'better-sqlite3'), join(core, 'root', 'schema', 'models')]) mkdirSync(d, { recursive: true });
+  for (const d of [join(app, 'Contents', 'MacOS'), join(core, 'node'), join(core, 'root', 'extension', 'node_modules', 'better-sqlite3'), join(core, 'root', 'schema', 'models'), join(core, 'root', 'schema', 'prompts')]) mkdirSync(d, { recursive: true });
   writeFileSync(join(app, 'Contents', 'Info.plist'), '');
   writeFileSync(join(app, 'Contents', 'MacOS', 'x'), '');
   writeFileSync(join(core, 'node', 'node'), ''); chmodSync(join(core, 'node', 'node'), 0o755);
   writeFileSync(join(core, 'root', 'extension', 'server.mjs'), '');
   writeFileSync(join(core, 'root', 'schema', 'models', 'anthropic-models.json'), '{}');
+  writeFileSync(join(core, 'root', 'schema', 'prompts', 'summarize.md'), '');
   writeFileSync(join(core, 'STAGE.json'), '{}');
   if (sdk) { mkdirSync(join(core, 'root', 'extension', 'node_modules', '@anthropic-ai', 'claude-agent-sdk-darwin-arm64'), { recursive: true }); }
   if (db) writeFileSync(join(core, 'root', 'extension', 'data.db'), 'x');

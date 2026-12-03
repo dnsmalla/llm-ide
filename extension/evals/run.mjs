@@ -29,9 +29,10 @@ export async function runEval({ cases, adapters, model, now = () => Date.now(), 
   for (const c of cases) {
     const adapter = adapters?.[c.family];
     if (typeof adapter !== 'function') {
-      results.push({ id: c.id, family: c.family, passed: false, score: 0, ms: 0, error: `no adapter for family ${c.family}`, checks: [] });
+      results.push({ id: c.id, family: c.family, prompt: null, passed: false, score: 0, ms: 0, error: `no adapter for family ${c.family}`, checks: [] });
       continue;
     }
+    const prompt = adapter.promptRef ?? null; // the prompt version the adapter's feature runs (schema/prompts)
     const start = now();
     const controller = new AbortController();
     let timer;
@@ -52,11 +53,11 @@ export async function runEval({ cases, adapters, model, now = () => Date.now(), 
     }
     const ms = now() - start;
     if (error !== null) {
-      results.push({ id: c.id, family: c.family, passed: false, score: 0, ms, error, checks: [] });
+      results.push({ id: c.id, family: c.family, prompt, passed: false, score: 0, ms, error, checks: [] });
       continue;
     }
     const scored = scoreCase(c.checks, output);
-    results.push({ id: c.id, family: c.family, passed: scored.passed, score: scored.score, ms, error: null, checks: scored.results });
+    results.push({ id: c.id, family: c.family, prompt, passed: scored.passed, score: scored.score, ms, error: null, checks: scored.results });
   }
   const n = results.length;
   const passed = results.filter((r) => r.passed).length;

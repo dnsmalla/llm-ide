@@ -267,7 +267,7 @@ function ranOn({ model, provider: explicitProvider }) {
   return { provider, model: (provider === 'anthropic' ? resolveModel(model) : model) ?? null };
 }
 
-async function runClaudeDirect(prompt, { userId, model, maxTokens, cacheTranscript, signal, provider: explicitProvider, images, endpoint, requestId, autoFallback = true, mcpConfig, cwd, warm = false, jsonSchema = null } = {}) {
+async function runClaudeDirect(prompt, { userId, model, maxTokens, cacheTranscript, signal, provider: explicitProvider, images, endpoint, requestId, autoFallback = true, mcpConfig, cwd, warm = false, jsonSchema = null, promptRef = null } = {}) {
   if (typeof prompt !== 'string') {
     throw new Error('runClaude: prompt must be a string');
   }
@@ -316,7 +316,7 @@ async function runClaudeDirect(prompt, { userId, model, maxTokens, cacheTranscri
   }
 
   // Metering context threaded into the provider HTTP path.
-  const meter = userId ? { userId, endpoint, requestId } : undefined;
+  const meter = userId ? { userId, endpoint, requestId, prompt: promptRef } : undefined;
 
   // Multi-provider routing. An explicit provider (from the client picker)
   // wins — required for `custom`, whose model ids aren't prefix-routable;
@@ -390,7 +390,7 @@ async function runClaudeDirect(prompt, { userId, model, maxTokens, cacheTranscri
     // NOTE: 'cli-default' rows therefore never count against a same-provider
     // quota chain (chains are keyed by real model ids) — by design: the
     // model that ran is unknown.
-    meterUsage({ userId, provider, model: cliModelId(provider, model) || 'cli-default', source: 'cli', endpoint, requestId });
+    meterUsage({ userId, provider, model: cliModelId(provider, model) || 'cli-default', source: 'cli', endpoint, requestId, prompt: promptRef });
     return cliText;
   }
 
@@ -494,7 +494,7 @@ async function runClaudeDirect(prompt, { userId, model, maxTokens, cacheTranscri
               cacheReadTokens: data.usage.cache_read_input_tokens ?? 0,
             });
             meterUsage({
-              userId, provider: 'anthropic', model: resolvedModel, source: 'api', endpoint, requestId,
+              userId, provider: 'anthropic', model: resolvedModel, source: 'api', endpoint, requestId, prompt: promptRef,
               inputTokens: data.usage.input_tokens, outputTokens: data.usage.output_tokens,
               cacheReadTokens: data.usage.cache_read_input_tokens,
               cacheCreationTokens: data.usage.cache_creation_input_tokens,
@@ -674,7 +674,7 @@ async function runClaudeDirect(prompt, { userId, model, maxTokens, cacheTranscri
       });
       const parsed = parseCliJsonResult(stdout);
       meterUsage({
-        userId, provider: 'anthropic', model: resolvedModel, source: 'cli', endpoint, requestId,
+        userId, provider: 'anthropic', model: resolvedModel, source: 'cli', endpoint, requestId, prompt: promptRef,
         ...(parsed?.usage?.length ? {
           inputTokens: parsed.usage.reduce((n, u) => n + u.inputTokens, 0),
           outputTokens: parsed.usage.reduce((n, u) => n + u.outputTokens, 0),

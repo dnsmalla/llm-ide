@@ -26,8 +26,9 @@ function setup() {
 test('returns the reply text, sends no tools, meters the call under the connection id', async () => {
   const s = setup();
   const model = modelOf(textChunks('the summary'));
-  const out = await completeViaAdapter(s.provider, { userId: s.a, model: 'deepseek-chat', prompt: 'summarise', meter: { userId: s.a, endpoint: '/generate-notes' }, deps: { db: s.db, modelFor: () => model } });
+  const out = await completeViaAdapter(s.provider, { userId: s.a, model: 'deepseek-chat', prompt: 'summarise', meter: { userId: s.a, endpoint: '/generate-notes', prompt: 'summarize@1' }, deps: { db: s.db, modelFor: () => model } });
   assert.equal(out, 'the summary');
+  assert.equal(s.db.prepare('SELECT prompt FROM usage_ledger WHERE user_id=?').get(s.a).prompt, 'summarize@1', 'a tier-routed call keeps its prompt version');
   assert.ok(!model.doStreamCalls[0].tools?.length, 'a completion never offers tools');
   const row = s.db.prepare('SELECT provider, model, endpoint, input_tokens, output_tokens, cost_usd FROM usage_ledger WHERE user_id=?').get(s.a);
   assert.deepEqual({ ...row, cost_usd: row.cost_usd > 0 }, { provider: s.provider, model: 'deepseek-chat', endpoint: '/generate-notes', input_tokens: 12, output_tokens: 3, cost_usd: true },

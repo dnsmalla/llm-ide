@@ -40,6 +40,8 @@ export function checkLayout(app) {
     ['server.mjs', join(core, 'root', 'extension', 'server.mjs')],
     ['better-sqlite3 prebuild', join(core, 'root', 'extension', 'node_modules', 'better-sqlite3')],
     ['model schema', join(core, 'root', 'schema', 'models', 'anthropic-models.json')],
+    // The one-shot agents load their prompts at import, and the router imports them: no prompts, no core.
+    ['prompt registry', join(core, 'root', 'schema', 'prompts', 'summarize.md')],
     ['STAGE.json', join(core, 'STAGE.json')],
   ];
   for (const [label, path] of need) if (!existsSync(path)) p.push(`missing: ${label} (${path})`);

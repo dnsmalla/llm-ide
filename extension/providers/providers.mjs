@@ -411,7 +411,7 @@ export async function completeViaApi(provider, { apiKey, model, prompt, maxToken
             userId: meter.userId, provider, model, source: 'api', endpoint: meter.endpoint,
             inputTokens: usage?.inputTokens, outputTokens: usage?.outputTokens,
             cacheReadTokens: usage?.cacheReadTokens, cacheCreationTokens: usage?.cacheCreationTokens,
-            requestId: meter.requestId,
+            requestId: meter.requestId, prompt: meter.prompt,
             costUsd: spent ? estimateTurnCostUsd(model, usage) : null,
           });
         } catch { /* ignore */ }

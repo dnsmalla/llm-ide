@@ -12,3 +12,5 @@ ios_app/SharedProtocol/Sources/SharedProtocol/HostApiCommands.swift text eol=lf
 *.ts text eol=lf
 *.tsx text eol=lf
 *.mjs text eol=lf
+# Prompt templates: byte-identical prompts on every checkout, and the loader parses the front matter by \n.
+schema/prompts/*.md text eol=lf

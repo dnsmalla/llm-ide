@@ -405,6 +405,8 @@ export function recordUsage(db, {
   // The project a project-scoped turn was clamped to (migration 0070). Null = no project in scope;
   // such rows never count against a project cap.
   projectId = null,
+  // The prompt the call ran, as `id@version` (schema/prompts, migration 0083). Anything else is stored NULL.
+  prompt = null,
 } = {}) {
   addToTurnTotals({ inputTokens, outputTokens, cacheReadTokens, cacheCreationTokens });
   if (!userId || !provider || !model) return null;
@@ -437,6 +439,7 @@ export function recordUsage(db, {
       stop_reason: clampStr(stopReason, 40),
       cost_usd: ledgerCost,
       project_id: clampStr(projectId, 128),
+      prompt: validPromptRef(prompt),
     };
     // `ts` comes back from the insert itself, so the mirror carries the exact
     // timestamp the ledger stored.
@@ -444,13 +447,13 @@ export function recordUsage(db, {
       `INSERT INTO usage_ledger
          (user_id, provider, model, source, endpoint, input_tokens, output_tokens,
           cache_read_tokens, cache_creation_tokens, runs, request_id, turns, stop_reason, cost_usd,
-          project_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          project_id, prompt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        RETURNING id, ts`
     ).get(
       v.user_id, v.provider, v.model, v.source, v.endpoint,
       v.input_tokens, v.output_tokens, v.cache_read_tokens, v.cache_creation_tokens,
-      v.runs, v.request_id, v.turns, v.stop_reason, v.cost_usd, v.project_id,
+      v.runs, v.request_id, v.turns, v.stop_reason, v.cost_usd, v.project_id, v.prompt,
     );
     const ledgerId = Number(info.id);
     // Shadow (Stage 2a): best-effort, synchronous, and isolated. The mirror
@@ -468,6 +471,42 @@ export function recordUsage(db, {
     } catch { /* logging must not break the turn */ }
     return null;
   }
+}
+
+const PROMPT_REF_RE = /^[a-z0-9-]+@\d+$/;
+function validPromptRef(v) {
+  return typeof v === 'string' && v.length <= 80 && PROMPT_REF_RE.test(v) ? v : null;
+}
+
+/**
+ * Usage grouped by the prompt version it ran (`id@version`), from `since` on (a Date or a local
+ * 'YYYY-MM-DD HH:MM:SS' string; default: all rows). Rows without a prompt are left out. `calls` counts
+ * ledger rows; `estimatedUsd` is the ledger's cost_usd sum (engine-reported or estimated at write time),
+ * null when no row in the group has a cost.
+ */
+export function usageByPrompt(db, userId, { sinceTs = null } = {}) {
+  const since = sinceTs instanceof Date ? toSqliteLocal(sinceTs) : (typeof sinceTs === 'string' ? sinceTs : '');
+  const rows = db.prepare(
+    `SELECT prompt, COUNT(*) AS calls,
+            COALESCE(SUM(input_tokens),0) AS inputTokens,
+            COALESCE(SUM(output_tokens),0) AS outputTokens,
+            COALESCE(SUM(cache_read_tokens),0) AS cacheReadTokens,
+            COALESCE(SUM(cache_creation_tokens),0) AS cacheCreationTokens,
+            SUM(cost_usd) AS estimatedUsd
+       FROM usage_ledger
+      WHERE user_id=? AND prompt IS NOT NULL AND ts>=?
+      GROUP BY prompt
+      ORDER BY prompt`
+  ).all(userId, since);
+  return rows.map((r) => ({
+    prompt: r.prompt,
+    calls: Number(r.calls),
+    inputTokens: Number(r.inputTokens),
+    outputTokens: Number(r.outputTokens),
+    cacheReadTokens: Number(r.cacheReadTokens),
+    cacheCreationTokens: Number(r.cacheCreationTokens),
+    estimatedUsd: r.estimatedUsd == null ? null : Number(r.estimatedUsd),
+  }));
 }
 
 // Opportunistic retention: the ledger is append-only and would otherwise grow

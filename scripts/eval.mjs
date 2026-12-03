@@ -97,9 +97,16 @@ function summaryLine(run) {
     + `tokens ${t.tokens}, est USD ${t.estimatedUsd}`;
 }
 
+function promptsLine(run) {
+  const refs = [...new Set(run.results.map((r) => r.prompt).filter(Boolean))];
+  return refs.length ? `prompts: ${refs.join(', ')}` : null;
+}
+
 function printRunSummary(run) {
   console.log(`eval: model ${run.meta.model}, set ${run.meta.set}${run.meta.family ? `, family ${run.meta.family}` : ''}`);
   console.log(summaryLine(run));
+  const prompts = promptsLine(run);
+  if (prompts) console.log(prompts);
   for (const r of run.results.filter((x) => !x.passed)) {
     const why = r.error
       ? `error: ${r.error}`
