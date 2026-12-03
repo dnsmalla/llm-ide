@@ -187,16 +187,22 @@ and P5, with P6 alongside. P7 waits for its gate.
 - [x] **P0** `loop.json` schema (`schema/loop/loop.v2.schema.json`), the Loop core boundary guard, and its baseline
   emptied: the Loop core imports no app code (`41cd7e8a6`, `784a28531`, `dcfcf82ed`).
 - [x] **P1** model family prices and the premium flag live in the catalog (`23aa5633b`).
-- [~] **P2** each model's context window and output limit are learned from real turns (`b05fd23ff`). Open: budgets
-  derived from them, shipped switched off until the token bench passes.
+- [x] **P2** each model's context window and output limit are learned from real turns (`b05fd23ff`); the chat budgets
+  can follow them (`0520b9e61`), switched off (`LLMIDE_BUDGETS_FROM_MODEL=1`) until the token bench and the evals pass.
+  One-shot CLI calls run in an empty folder (`2ad7167ec`): the repo's CLAUDE.md files no longer ride along, and the
+  small eval set fell from about 100k tokens to 22k (still 10/10).
 - [x] **P3** structured output on the Loop agent (`1a083ac5e`, API 171); Self-Heal verdicts from it (`88081bdb7`, API
-  174). Open: the Factory and step-review verdicts and the 26 `tryParseJSON` one-shots; the prompt registry.
+  174). The prompt registry (`schema/prompts/`, `usage_ledger.prompt`, migration 0083) holds the three eval-covered
+  one-shots. Open: the Factory and step-review verdicts (exact-line contracts written by the skills kit) and the other
+  `tryParseJSON` one-shots. Not done on purpose: a schema on the mode classifier, which on the CLI adds about 500 tokens
+  to the call that runs before every `auto` turn, while a parse failure already falls back to `execute`.
 - [x] **P4** the golden eval harness (`0a414c5a2`, `4a03daf75`): 12 cases, `make eval`, `make eval-check` in
   `make regression`. First real run: Haiku 5.5 passed 10/10 of the small set for about $0.014.
 - [x] **P5** LLM updates: detection (`84ffc82b1`, API 172), evaluation against the standard model (`9154651cd`, API
   173), Settings list and the daily background job (`5ebd58f70`).
 - [~] **P6** a regression check is offered after a Self-Heal fix that changed a test (`383cee86e`); a returning
-  incident goes to a person after three attempts (`84e85785e`). Open: rerun the gate after Apply; a Linux sandbox.
+  incident goes to a person after three attempts (`84e85785e`); the verify run is sandboxed with bubblewrap on Linux
+  (`16aab6557`). Open: rerun the gate after Apply (the regression-check offer covers fixes that change a test).
 - [ ] **P7** waits for its gate (section 3).
 
 ## 7. Decisions (owner, 2026-12-03)
