@@ -3,7 +3,7 @@
 // shareable record of what the Loop learned; the core DB keeps the bookkeeping (status, baseline, offers). Each line
 // carries the decide call it was made with, so a decision the DB missed (the app quit, the core was down) is sent
 // again on the next panel load instead of leaving the change applied but unrecorded.
-import { redactSecrets } from "../../../chat/approvals/redact.ts";
+import { redactSecrets } from "../../../../kit/src/redact.ts";
 import type { LoopFs } from "../store.ts";
 import { beforeLearnedWrite, createSelfImprovementFolder } from "../lessons.ts";
 import type { ImprovementChange } from "./change.ts";

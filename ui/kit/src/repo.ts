@@ -1,5 +1,50 @@
-// Whether a project has a linked repository for the Auto Tasks gate. Pure: node tests import it, so it imports only types.
-import type { RepoConfig, SavedRepo } from "../settings/repo-config.ts";
+// The repository model the desktop screens and the Loop core share: provider and saved-repository types, the owner/repo
+// key a URL reduces to, and which clone folders a repository can run from. Pure: node tests import it directly.
+
+export type RepoProvider = "gitlab" | "github";
+
+export type RepoOp =
+  | "sync" | "push" | "createBranch" | "autoCommit"
+  | "createIssue" | "editIssue" | "commentIssue" | "closeIssue" | "createPR";
+
+export const DEFAULT_GITLAB_BASE = "https://gitlab.com";
+
+export interface SavedRepo {
+  id: string;
+  displayName: string;
+  url: string;
+  /** The Mac's clone path. Local mode only: a server clone never writes it (see applyCloneResult). */
+  clonePath: string;
+  /** Absolute clone paths made on SSH servers, oldest first, at most MAX_SERVER_CLONES. */
+  serverClonePaths: string[];
+  active: boolean;
+}
+
+export interface RepoConfig {
+  /** The primary provider when both tokens are saved; null = no preference. */
+  primary: RepoProvider | null;
+  gitlabBaseUrl: string;
+  operations: Record<RepoProvider, RepoOp[]>;
+  saved: Record<RepoProvider, SavedRepo[]>;
+}
+
+/** The `owner/repo` a URL or slug names; null when there is no owner and repo pair to import from. */
+export function repoSlugOf(raw: string): string | null {
+  const m = /^(?:https?:\/\/[^/]+\/)?([^/]+)\/([^/?#]+?)(?:\.git)?\/?$/i.exec(raw.trim());
+  return m ? `${m[1]}/${m[2]}` : null;
+}
+
+/** The full path a URL or shorthand names (`owner/repo`, or a GitLab `group/sub/project`); null when there are fewer than two segments. */
+export function repoPathOf(raw: string): string | null {
+  const m = /^(?:https?:\/\/[^/]+\/)?([^?#]+?)(?:\.git)?\/?(?:[?#].*)?$/i.exec(raw.trim());
+  const segs = m ? m[1]!.split("/") : [];
+  return segs.length >= 2 && segs.length <= 20 && segs.every((x) => x !== "") ? segs.join("/") : null;
+}
+
+/** The key issues are imported and matched under: GitLab keeps its full nested-group path, GitHub is owner/repo. */
+export function repoKeyOf(provider: RepoProvider, raw: string): string | null {
+  return provider === "gitlab" ? repoPathOf(raw) : repoSlugOf(raw);
+}
 
 /** The refusal in ssh mode: the clone must be in the server folder, because the task runs there, not on this Mac. */
 export const NO_SSH_REPO_REASON = "No repository is cloned inside this server folder. In Settings → Repositories, press Clone on the repository while connected to this server; it is then linked here.";

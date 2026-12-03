@@ -3,7 +3,7 @@
 import { ALIASES, TASKS, TASK_BY_ID } from "./registry.generated.ts";
 import { PROMPTS, PROMPT_PARTS } from "./prompts.generated.ts";
 import type { Availability, TaskDef, TaskEnv } from "./types.ts";
-import { NO_SSH_REPO_REASON } from "./repo-link.ts";
+import { NO_SSH_REPO_REASON } from "../../kit/src/repo.ts";
 
 export { ALIASES, PROMPTS, TASKS, TASK_BY_ID };
 

@@ -5,7 +5,7 @@ import type { AutoShipKind } from "../loop/native/ship-model.ts";
 import type { StepReviewCounts } from "../loop/native/issue-trail.ts";
 import { decodeStepReviewNote, recordStepReviewNote } from "../loop/native/worktree-run.ts";
 import { LOOPBACK_STOPPED_CODE } from "../loop/native/loopback.ts";
-import { displayText } from "../explorer/scm/model.ts";
+import { displayText } from "../../kit/src/format.ts";
 import { isRecord } from "../../kit/src/decode.ts";
 
 export type Column = "inbox" | "needsDecision" | "working" | "needsYou" | "readyToShip" | "shipped" | "done";

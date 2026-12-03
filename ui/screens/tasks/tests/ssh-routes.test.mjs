@@ -13,7 +13,7 @@ const SCREENS = join(HERE, "../..");
 const PARITY_RS = join(HERE, "../../../../desktop/src-tauri/src/ssh_parity.rs");
 
 /** The files each allowed route reaches, reviewed by hand. A new allowed route must be added here with its files. */
-const COMMON = ["tasks/runner.ts", "tasks/run-registered.ts", "tasks/scheduler-host.ts", "tasks/repo-link.ts", "settings/repo-config.ts"];
+const COMMON = ["tasks/runner.ts", "tasks/run-registered.ts", "tasks/scheduler-host.ts", "../kit/src/repo.ts", "settings/repo-config.ts"];
 const ROUTE_FILES = new Map([
   ["shell", [...COMMON, "loop/native/stage-exec.ts"]],
   ["agent", COMMON],

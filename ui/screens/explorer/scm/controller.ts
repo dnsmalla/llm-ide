@@ -6,11 +6,12 @@ import {
   type Branch, type CommitDetail, type HunkDiff, type Identity, type LogEntry, type ScmApi, type ScmStatus, type Stash, type Tag,
 } from "./api";
 import {
-  GROUP_ORDER, MAX_DISCARD, NO_SELECTION, STAGE_CHUNK, actionsFor, branchNameError, buildGroups, chunk, describeError, displayText,
-  flatten, hunkIndexes, messageError, pruneSelection, rowKey, selectAllHunks, selectRow, selectedItems, displayLine, tagNameError, toggleHunk,
+  GROUP_ORDER, MAX_DISCARD, NO_SELECTION, STAGE_CHUNK, actionsFor, branchNameError, buildGroups, chunk, describeError,
+  flatten, hunkIndexes, messageError, pruneSelection, rowKey, selectAllHunks, selectRow, selectedItems, tagNameError, toggleHunk,
   validateAmend, validateCommit,
   type ErrorInfo, type FileItem, type GroupId, type Groups, type Row, type Selection,
 } from "./model";
+import { displayLine, displayText } from "../../../kit/src/format.ts";
 
 /** A branch the host refused to delete because it has commits no merged branch holds. Nothing was deleted. */
 export interface PendingBranchDelete { name: string; tip: string; unique: number }

@@ -2,8 +2,7 @@
 import { useState } from "react";
 import { StatusBanner } from "@llmide/ui-kit";
 import type { ScmController, ScmSnapshot } from "./controller";
-import { displayLine } from "./model";
-import { plural } from "../../../kit/src/format.ts";
+import { displayLine, plural } from "../../../kit/src/format.ts";
 
 const PREVIEW_LINES = 40;
 

@@ -3,7 +3,7 @@
 // hashes. The first edit detaches the stage: it keeps its own text from then on and is never relinked.
 import { DEFAULT_LOOP_SPECS } from "./defaults.ts";
 import type { LoopStage } from "./model.ts";
-import { sha256Hex } from "../../chat/approvals/digest.ts";
+import { sha256Hex } from "../../../kit/src/sha256.ts";
 import { TASK_BY_ID } from "../../tasks/registry.generated.ts";
 import { PROMPTS } from "../../tasks/prompts.generated.ts";
 

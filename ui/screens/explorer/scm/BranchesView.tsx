@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { StatusBanner } from "@llmide/ui-kit";
 import type { ScmController, ScmSnapshot } from "./controller";
-import { branchNameError, displayLine, messageError, tagNameError } from "./model";
+import { branchNameError, messageError, tagNameError } from "./model";
+import { displayLine } from "../../../kit/src/format.ts";
 
 /** Local tags, newest first, with a small form to create one at HEAD (the Mac's "Create Tag…"). */
 export function TagsList({ controller, snap }: { controller: ScmController; snap: ScmSnapshot }) {

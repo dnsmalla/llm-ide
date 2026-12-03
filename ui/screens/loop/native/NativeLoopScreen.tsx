@@ -8,7 +8,6 @@ import { listen } from "@tauri-apps/api/event";
 import type { SectionProps } from "@llmide/screens/shell";
 import { COPY_SERVER_PATH_LABEL, fileManagerActionFor } from "../../shell/server-path.ts";
 import { createHostFs } from "../../explorer/fs";
-import { displayText } from "../../explorer/scm/model";
 import { StatusBanner } from "@llmide/ui-kit";
 import { invokeHost } from "../../shell/host";
 import { core } from "../../shell/runtime";
@@ -21,13 +20,13 @@ import { REVIEW_MODE_OPTIONS, finalReviewUnavailableReason, reviewSwitch, setRev
 import { RUN_COMMAND_MAX } from "./run-command.ts";
 import { loopbackLogLine } from "./loopback.ts";
 import { loopUsesInputPath, normalizeInputPath } from "./input-path.ts";
-import { pickInputPath } from "./pick-input-path.ts";
+import { pickInputPath } from "./pick-input-path-host.ts";
 import { BUILT_IN_TEMPLATES, applyTemplate, factoryLoop, initialProjectStore, loadCustomTemplatesState, type LoopTemplate } from "./templates.ts";
 import { detectProjectTestCommand, detectTestCommand } from "./environment.ts";
 import { runStatusCode, type RunnerDeps } from "./runner.ts";
 import { runLoopWithDriver, withBaselineFor } from "./loop-drivers.ts";
 import { shellBus } from "../../shell/bus";
-import { approvalStatus, approveLoop, approveStage, revokeApprovals, type LoopApprovalStatus } from "./approvals.ts";
+import { approvalStatus, approveLoop, approveStage, revokeApprovals, type LoopApprovalStatus } from "./approvals-host.ts";
 import { writeRunArchive } from "./summary.ts";
 import { takeLegacyQueue } from "./queue.ts";
 import { describeCron, validateCron } from "../../autotasks/native/cron.ts";
@@ -60,7 +59,7 @@ import { SCHEDULE_NOTICE_EVENT, loadSchedule, markPageRun, saveSchedule } from "
 import { unsavedWork } from "../../shell/unsaved-work.ts";
 import "./native-loop.css";
 import { isRecord } from "../../../kit/src/decode.ts";
-import { plural } from "../../../kit/src/format.ts";
+import { displayText, plural } from "../../../kit/src/format.ts";
 
 /** Per-viewer memory of deleted runs; a blocked storage just means none are remembered. */
 const deletedRunsStorage = (): Storage | null => { try { return window.localStorage; } catch { return null; } };

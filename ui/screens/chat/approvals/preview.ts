@@ -1,7 +1,7 @@
 // What a card shows of a tool call's arguments: redacted, hidden characters escaped, size capped. The structure
 // (diff / write / command / json) is decided here so the component only lays it out. Pure.
 import type { PendingApproval } from "../state";
-import { redactSecretsCounted, redactValueDetailed } from "./redact";
+import { redactSecretsCounted, redactValueDetailed } from "../../../kit/src/redact.ts";
 import { sanitizeText, type Sanitized } from "./sanitize";
 
 /** Shown text per block before "Show all"; and the hard ceiling once expanded. */

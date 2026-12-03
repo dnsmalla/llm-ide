@@ -8,7 +8,7 @@ import { ChangesView } from "./ChangesView";
 import { ScmController, type ScmTab } from "./controller";
 import { HistoryView } from "./HistoryView";
 import { HunkPane } from "./HunkPane";
-import { displayLine } from "./model";
+import { displayLine } from "../../../kit/src/format.ts";
 
 export interface ScmPanelProps {
   /** The open project (any non-null value means "a project is open"; paths to the host are always root-relative). */

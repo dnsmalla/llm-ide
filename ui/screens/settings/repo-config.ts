@@ -1,7 +1,8 @@
 import { host, inSshMode, isHostAvailable } from "../shell/host.ts";
 import { isRecord } from "../../kit/src/decode.ts";
-// repo-link.ts imports repo-config only for types, so this runtime import is not a cycle.
-import { linkedFolderOf } from "../tasks/repo-link.ts";
+import { DEFAULT_GITLAB_BASE, linkedFolderOf, repoPathOf, type RepoConfig, type RepoOp, type RepoProvider, type SavedRepo } from "../../kit/src/repo.ts";
+// The types stay importable from here: most screens name them through this module.
+export type { RepoConfig, RepoOp, RepoProvider, SavedRepo } from "../../kit/src/repo.ts";
 
 // The Mac's Repositories card (Features/SourceControl/Views/RepoSettingsSection.swift) for the desktop:
 // GitLab/GitHub tabs, a write-only token per provider, the per-provider automation allow-list and the saved
@@ -9,11 +10,6 @@ import { linkedFolderOf } from "../tasks/repo-link.ts";
 // else is local app config (the Mac keeps it in AppConfig/UserDefaults), stored here in localStorage behind one key.
 //
 // Pure and defensive: a malformed or older blob reads as the defaults, and every array is clamped.
-export type RepoProvider = "gitlab" | "github";
-
-export type RepoOp =
-  | "sync" | "push" | "createBranch" | "autoCommit"
-  | "createIssue" | "editIssue" | "commentIssue" | "closeIssue" | "createPR";
 
 export const REPO_PROVIDERS: readonly { id: RepoProvider; label: string; tokenKey: string; placeholder: string }[] = [
   { id: "gitlab", label: "GitLab", tokenKey: "gitlab.token", placeholder: "glpat-xxxxxxxxxxxxxxxxxxxx" },
@@ -35,7 +31,6 @@ export const REPO_OP_GROUPS: readonly { title: string; ops: readonly { id: RepoO
 
 export const ALL_REPO_OPS: readonly RepoOp[] = REPO_OP_GROUPS.flatMap((g) => g.ops.map((o) => o.id));
 
-export const DEFAULT_GITLAB_BASE = "https://gitlab.com";
 const KEY = "llmide.repos.config";
 const MAX_REPOS = 50;
 const MAX_URL = 500;
@@ -43,25 +38,6 @@ const MAX_NAME = 120;
 const MAX_PATH = 4096;
 // NOTE: one repository can be cloned on several servers over time; the cap keeps the stored list small.
 const MAX_SERVER_CLONES = 8;
-
-export interface SavedRepo {
-  id: string;
-  displayName: string;
-  url: string;
-  /** The Mac's clone path. Local mode only: a server clone never writes it (see applyCloneResult). */
-  clonePath: string;
-  /** Absolute clone paths made on SSH servers, oldest first, at most MAX_SERVER_CLONES. */
-  serverClonePaths: string[];
-  active: boolean;
-}
-
-export interface RepoConfig {
-  /** The primary provider when both tokens are saved; null = no preference. */
-  primary: RepoProvider | null;
-  gitlabBaseUrl: string;
-  operations: Record<RepoProvider, RepoOp[]>;
-  saved: Record<RepoProvider, SavedRepo[]>;
-}
 
 const text = (v: unknown, max: number): string => (typeof v === "string" ? v.slice(0, max) : "");
 
@@ -315,24 +291,6 @@ export function validateRepoUrl(raw: string, provider?: RepoProvider): string | 
   // GitLab projects can sit in nested groups (group/sub/project, up to 20 segments); the clone checks the provider's own limit.
   if (/^[\w.-]+(\/[\w.-]+){1,19}$/.test(t)) return null;
   return "Use https://host/owner/repo or owner/repo.";
-}
-
-/** The `owner/repo` a URL or slug names; null when there is no owner and repo pair to import from. */
-export function repoSlugOf(raw: string): string | null {
-  const m = /^(?:https?:\/\/[^/]+\/)?([^/]+)\/([^/?#]+?)(?:\.git)?\/?$/i.exec(raw.trim());
-  return m ? `${m[1]}/${m[2]}` : null;
-}
-
-/** The full path a URL or shorthand names (`owner/repo`, or a GitLab `group/sub/project`); null when there are fewer than two segments. */
-export function repoPathOf(raw: string): string | null {
-  const m = /^(?:https?:\/\/[^/]+\/)?([^?#]+?)(?:\.git)?\/?(?:[?#].*)?$/i.exec(raw.trim());
-  const segs = m ? m[1]!.split("/") : [];
-  return segs.length >= 2 && segs.length <= 20 && segs.every((x) => x !== "") ? segs.join("/") : null;
-}
-
-/** The key issues are imported and matched under: GitLab keeps its full nested-group path, GitHub is owner/repo. */
-export function repoKeyOf(provider: RepoProvider, raw: string): string | null {
-  return provider === "gitlab" ? repoPathOf(raw) : repoSlugOf(raw);
 }
 
 /**

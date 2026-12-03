@@ -25,7 +25,7 @@ const PARITY_RS = join(HERE, "../../../../../desktop/src-tauri/src/ssh_parity.rs
 const SSH_GUARDED = new Map([
   ["pick_folder_redeem", {
     reason: "reached only through pickInputPath, and the \"+\" button that calls it is hidden in ssh mode",
-    calls: [{ file: "loop/native/pick-input-path.ts", count: 1 }],
+    calls: [{ file: "loop/native/pick-input-path-host.ts", count: 1 }],
     guards: [
       { file: "loop/native/NativeLoopScreen.tsx", locate: /pickInputPath\(/, count: 1, guard: /\{serverFiles \? null : </, window: 3 },
       // The Factory's run bar has no JSX guard of its own: the picker runs from pickFolder, which returns first in ssh mode.
@@ -105,7 +105,7 @@ test("the scan sees the Loop's known host calls, including ones through a ctx wr
   const found = commandOccurrences();
   assert.ok(found.some((o) => o.name === "loop_worktree_list" && o.file === "loop/native/NativeLoopScreen.tsx"), "a direct invokeHost call");
   assert.ok(found.some((o) => o.name === "graph_generate" && o.file === "loop/native/stage-exec.ts"), "a ctx.host wrapper call");
-  assert.ok(found.some((o) => o.name === "pick_folder_redeem" && o.file === "loop/native/pick-input-path.ts"), "a host call in a helper");
+  assert.ok(found.some((o) => o.name === "pick_folder_redeem" && o.file === "loop/native/pick-input-path-host.ts"), "a host call in a helper");
 });
 
 test("the scan covers the Factory screens: their host calls are found and classified", () => {

@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { shellBus } from "../shell/bus";
 import { invokeHost } from "../shell/host";
-import { pickInputPath } from "../loop/native/pick-input-path.ts";
+import { pickInputPath } from "../loop/native/pick-input-path-host.ts";
 import { regressionInputs } from "../loop/native/regression.ts";
 import { createHostFs } from "../explorer/fs";
 import { batchRollbackReason, loadLoops, saveLoops } from "../loop/native/store.ts";
@@ -23,7 +23,8 @@ import { RUN_COMMAND_MAX } from "../loop/native/run-command.ts";
 import { liveCardNote, liveLoopCard, queuedLoopRuns } from "../loop/native/live-card.ts";
 import { LaneBoard } from "./LaneBoard.tsx";
 import { Card, type DiscardCheck } from "./Card.tsx";
-import { STATUS_REFRESH_MS, chunkShipRequests, decodeShipResults, safeRequestUrl, type CardAction } from "./board-model.ts";
+import { STATUS_REFRESH_MS, chunkShipRequests, safeRequestUrl, type CardAction } from "./board-model.ts";
+import { decodeShipResults } from "../loop/native/ship-model.ts";
 import type { ShipStatus } from "./columns.ts";
 import { core } from "../shell/runtime";
 import { isCheckOnlyLoop } from "../loop/native/check-only.ts";

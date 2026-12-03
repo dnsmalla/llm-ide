@@ -5,7 +5,6 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { StatusBanner } from "@llmide/ui-kit";
 import { withShipLock } from "./ship-lock.ts";
 import type { FsApi } from "../../explorer/fs";
-import { displayText } from "../../explorer/scm/model";
 import { invokeHost } from "../../shell/host";
 import { shellBus } from "../../shell/bus";
 import { core } from "../../shell/runtime";
@@ -14,7 +13,7 @@ import type { WorkItem } from "./factory.ts";
 import { sensitiveChangedFiles } from "./protected.ts";
 import { decodeWorktreeDiff, decodeWorktreeStatus, diffLineKind, discardWarning, reviewedPatchIdWarning, shipBlockedReason, shipCopy, shipRequest, shipState, shipTarget, splitDiffByFile, stepReviewLead, type ShipResult, type WorktreeDiff, type WorktreeStatus } from "./ship-model.ts";
 import type { RunInfo } from "./worktree-run.ts";
-import { plural } from "../../../kit/src/format.ts";
+import { displayText, plural } from "../../../kit/src/format.ts";
 
 const PREVIEW_LINES = 400;
 

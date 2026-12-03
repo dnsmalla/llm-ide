@@ -1,12 +1,17 @@
 // Pure model behind the Factory's Review / Ship / Discard panel (spec A4). Node tests import it, so it imports only
 // types from the shell (shell/core and shell/host do not load under node --test's strip-only mode).
-import { DEFAULT_GITLAB_BASE, repoKeyOf, type RepoConfig, type RepoProvider } from "../../settings/repo-config.ts";
+import { DEFAULT_GITLAB_BASE, repoKeyOf, type RepoConfig, type RepoProvider } from "../../../kit/src/repo.ts";
 import { issueNumberOf, type FactoryRole, type WorkItem } from "./factory.ts";
 import type { LoopEngineConfig } from "./model.ts";
 import { reviewModeOf } from "./review.ts";
 import type { RunInfo } from "./worktree-run.ts";
 import { isCiHookPath } from "./protected.ts";
 import { plural } from "../../../kit/src/format.ts";
+import { isRecord } from "../../../kit/src/decode.ts";
+import type { ShipStatus } from "../../factory/columns.ts";
+
+/** The route takes at most this many ship-status requests per call, and one MR keeps at most this many comments. */
+export const SHIP_STATUS_BATCH = 20;
 
 /** The `POST /kb/loop/ship` body. `repo` is the provider slug (owner/name), never a path. */
 export interface ShipBody { worktree: string; branch: string; provider: "github" | "gitlab"; repo: string; base: string; title: string; body: string; patchId: string; allowSecret?: boolean; /** The loop's previous MR, only on the first ship of a branch restarted after it merged. */ mergedMr?: string }
@@ -271,4 +276,51 @@ export function diffLineKind(line: string): "add" | "del" | "hunk" | "ctx" {
   if (line.startsWith("-") && !line.startsWith("---")) return "del";
   if (line.startsWith("@@")) return "hunk";
   return "ctx";
+}
+
+const SHIP_STATES: readonly string[] = ["open", "merged", "closed"];
+const SHIP_CI: readonly string[] = ["none", "pending", "success", "failed"];
+
+/** The route's per-request answers: a status per URL, or "error" for a refused or malformed one. */
+export function decodeShipResults(body: unknown): Map<string, ShipStatus | "error"> {
+  const out = new Map<string, ShipStatus | "error">();
+  const rows = isRecord(body) && Array.isArray(body.results) ? body.results : [];
+  for (const row of rows) {
+    if (!isRecord(row) || typeof row.url !== "string") continue;
+    const url = row.url;
+    if (typeof row.error === "string" || typeof row.state !== "string" || !SHIP_STATES.includes(row.state) || typeof row.ci !== "string" || !SHIP_CI.includes(row.ci)) {
+      out.set(url, "error");
+      continue;
+    }
+    const comments: ShipStatus["comments"] = [];
+    if (Array.isArray(row.comments)) {
+      for (const c of row.comments) {
+        if (!isRecord(c) || typeof c.author !== "string" || typeof c.body !== "string" || typeof c.at !== "string") continue;
+        comments.push({ author: c.author.slice(0, 200), body: c.body.slice(0, 4000), at: c.at.slice(0, 40), ...((c as { bot?: unknown }).bot === true ? { bot: true } : {}) });
+        if (comments.length >= SHIP_STATUS_BATCH) break;
+      }
+    }
+    const commits = decodeCommits(row.commits);
+    out.set(url, {
+      url,
+      state: row.state as ShipStatus["state"],
+      ci: row.ci as ShipStatus["ci"],
+      ciSummary: typeof row.ciSummary === "string" ? row.ciSummary.slice(0, 4000) : null,
+      comments,
+      ...(commits ? { commits } : {}),
+    });
+  }
+  return out;
+}
+
+const SHA40 = /^[0-9a-f]{40}$/;
+const MAX_COMMITS_READ = 100;
+function decodeCommits(v: unknown): { sha: string }[] | null {
+  if (!Array.isArray(v)) return null;
+  const out: { sha: string }[] = [];
+  for (const c of v) {
+    if (isRecord(c) && typeof c.sha === "string" && SHA40.test(c.sha)) out.push({ sha: c.sha });
+    if (out.length >= MAX_COMMITS_READ) break;
+  }
+  return out;
 }

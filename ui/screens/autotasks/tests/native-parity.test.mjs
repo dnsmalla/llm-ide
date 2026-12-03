@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as m from "../native/model.ts";
+import { agentRunSucceeded } from "../../loop/native/agent-run.ts";
 import * as sk from "../native/skills.ts";
 import { TASK_BY_ID as REGISTRY } from "../../tasks/registry.generated.ts";
 
@@ -79,8 +80,8 @@ test("a cloned repo's skill manifest cannot name a catalog id or hide a code-app
 });
 
 test("an agent run refused for an unresolved skill is not reported as success", () => {
-  assert.equal(m.agentRunSucceeded({ reply: "", ran: false, unresolvedSkills: ["skills/x"], resultSubtype: null }), false);
-  assert.equal(m.agentRunSucceeded({ reply: "done", resultSubtype: "success" }), true);
-  assert.equal(m.agentRunSucceeded({ reply: "done" }), true);
-  assert.equal(m.agentRunSucceeded({ reply: "x", resultSubtype: "error_max_turns" }), false);
+  assert.equal(agentRunSucceeded({ reply: "", ran: false, unresolvedSkills: ["skills/x"], resultSubtype: null }), false);
+  assert.equal(agentRunSucceeded({ reply: "done", resultSubtype: "success" }), true);
+  assert.equal(agentRunSucceeded({ reply: "done" }), true);
+  assert.equal(agentRunSucceeded({ reply: "x", resultSubtype: "error_max_turns" }), false);
 });

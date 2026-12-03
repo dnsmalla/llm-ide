@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { decodeProjectStore, encodeProjectStore } from "../native/model.ts";
-import { sha256Hex } from "../../chat/approvals/digest.ts";
+import { sha256Hex } from "../../../kit/src/sha256.ts";
 import { taskPrompt } from "../../tasks/model.ts";
 import { initialProjectStore, ensureDefaultLoops } from "../native/templates.ts";
 import { detachedFields, followsRegistry, promptRefOf, registrySource, shownStagePrompt, stagePromptText, upgradeDefaultStage } from "../native/default-stage.ts";

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { load } from "../../tests/helpers.mjs";
 import { entry } from "./fakes.mjs";
 import { budget } from "../../../test-support/perf.ts";
+import { displayLine, displayText } from "../../../../kit/src/format.ts";
 
 const m = await load("scm/model.ts");
 
@@ -117,8 +118,8 @@ test("branch names", () => {
 });
 
 test("untrusted text: control and bidi characters never reach the display", () => {
-  assert.equal(m.displayText("a‮b​c\u0007d\u001b[31me\nf\tg"), "abcd[31me\nf\tg");
-  assert.equal(m.displayLine("a\nb\tc"), "a b c");
+  assert.equal(displayText("a‮b​c\u0007d\u001b[31me\nf\tg"), "abcd[31me\nf\tg");
+  assert.equal(displayLine("a\nb\tc"), "a b c");
   assert.deepEqual(m.splitPath("src/a/b.ts"), { dir: "src/a", name: "b.ts" });
   assert.deepEqual(m.splitPath("newdir/"), { dir: "", name: "newdir/" });
   assert.deepEqual(m.splitPath("x/newdir/"), { dir: "x", name: "newdir/" });

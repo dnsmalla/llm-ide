@@ -3,7 +3,8 @@
 import { projectIdFor } from "../docgen/docs-api";
 import { safeText } from "../shell/safe-text";
 import type { ProjectInfo } from "../shell/host";
-import { addSavedRepo, cloneFolderName, repoKeyOf, setActiveRepo, updateSavedRepo, validateRepoUrl, type RepoConfig, type RepoProvider } from "../settings/repo-config";
+import { addSavedRepo, cloneFolderName, setActiveRepo, updateSavedRepo, validateRepoUrl, type RepoConfig, type RepoProvider } from "../settings/repo-config";
+import { repoKeyOf } from "../../kit/src/repo.ts";
 
 export const NAME_MAX = 80;
 /** Language written into a new project's files (the Mac seeds it from the user's preference; the desktop has none yet). */

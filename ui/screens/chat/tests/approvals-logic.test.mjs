@@ -1,6 +1,7 @@
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { sha256Hex } from "../../../kit/src/sha256.ts";
 import { loadChat, fixtures } from "./helpers.mjs";
 
 let A;
@@ -28,7 +29,7 @@ test("sanitize: cap never splits a surrogate pair and reports the full length", 
 
 test("sha256 matches node:crypto, including multi-block and unicode input", () => {
   for (const s of ["", "abc", "x".repeat(55), "x".repeat(56), "x".repeat(64), "x".repeat(1000), "café \u{1F600}"]) {
-    assert.equal(A.sha256Hex(s), createHash("sha256").update(s).digest("hex"), JSON.stringify(s.slice(0, 20)));
+    assert.equal(sha256Hex(s), createHash("sha256").update(s).digest("hex"), JSON.stringify(s.slice(0, 20)));
   }
 });
 

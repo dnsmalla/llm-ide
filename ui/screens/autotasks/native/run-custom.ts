@@ -2,7 +2,7 @@
 // page and the shell-level scheduler share exactly one path.
 import { guardedAgentCall, type AgentWrites } from "../../loop/native/agent-call.ts";
 import { readOnlyCheck } from "./read-only.ts";
-import { agentRunSucceeded } from "./model.ts";
+import { agentRunSucceeded } from "../../loop/native/agent-run.ts";
 import { customTaskRunnable, customTaskMessage, CUSTOM_IMPLEMENT_MESSAGE, type CustomAutoTask } from "./custom.ts";
 import type { Resolve } from "./usage.ts";
 import { decideRun, resolvePath } from "./usage.ts";

@@ -1,6 +1,7 @@
 // Pure Source Control logic: grouping, flattening, windowing, selection, form validation, error wording.
 // No React, no host. The Rust side re-validates everything; these checks only give early, readable feedback.
 import type { ScmStatusEntry } from "./api";
+import { displayText, INVISIBLE_ONE } from "../../../kit/src/format.ts";
 
 export type GroupId = "conflicts" | "staged" | "changes" | "untracked";
 export const GROUP_ORDER: readonly GroupId[] = ["conflicts", "staged", "changes", "untracked"];
@@ -20,22 +21,7 @@ export const MAX_MESSAGE_BYTES = 20_000;
 /** Amend messages may be longer than a commit message (the host allows 64 KB). */
 export const MAX_AMEND_BYTES = 64 * 1024;
 
-// ---- untrusted text (paths, subjects, author names, diffs) -------------------------------------------------
-
-const INVISIBLE = /[\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF\uFFF9-\uFFFB]|\uDB40[\uDC00-\uDC7F]/g;
-const INVISIBLE_ONE = new RegExp(INVISIBLE.source);
-// eslint-disable-next-line no-control-regex
-const CONTROL = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/g;
-
-/** Plain display text: control characters and bidi/invisible format characters removed. */
-export function displayText(s: string): string {
-  return s.replace(CONTROL, "").replace(INVISIBLE, "");
-}
-
-/** Single-line variant for names and subjects. */
-export function displayLine(s: string): string {
-  return displayText(s).replace(/[\n\t]+/g, " ");
-}
+// ---- untrusted text: displayText/displayLine live in the kit (ui/kit/src/format.ts)
 
 export function splitPath(path: string): { dir: string; name: string } {
   const p = path.endsWith("/") ? path.slice(0, -1) : path;

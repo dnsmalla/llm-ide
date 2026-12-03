@@ -5,7 +5,7 @@
 // Facts only: step, result, changed file names, a safe test command, one verdict line, cost, duration, MR link. Never
 // tool output or code, which may hold secrets. Untrusted names sit in code spans so they cannot mention people or render
 // links. Nothing here throws into a run: a comment is a courtesy.
-import { displayLine } from "../../explorer/scm/model.ts";
+import { displayLine } from "../../../kit/src/format.ts";
 import { issueNumberOf } from "./factory.ts";
 
 export type IssueProvider = "github" | "gitlab";

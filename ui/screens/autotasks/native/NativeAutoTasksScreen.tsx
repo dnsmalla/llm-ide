@@ -19,7 +19,7 @@ import { CUSTOM_IMPLEMENT_MESSAGE, createCustomTask, customTaskRunnable, customT
 import { runCustomTask } from "./run-custom.ts";
 import { taskFocus, taskPromptWithFocus } from "../../tasks/model.ts";
 import { hasLinkedRepo, runRegisteredTask } from "../../tasks/run-registered.ts";
-import { NO_SSH_REPO_REASON } from "../../tasks/repo-link.ts";
+import { NO_SSH_REPO_REASON } from "../../../kit/src/repo.ts";
 import { loadTaskState, saveTaskState, takeTaskNotices, type TaskConfig, type TaskState } from "../../tasks/store.ts";
 import { appendTaskRun, readTaskRuns, runLabel, TASK_RUNS_EVENT, type TaskRunRecord } from "../../tasks/run-history.ts";
 import { SKIP_CODES } from "../../tasks/schedule.ts";

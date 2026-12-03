@@ -18,3 +18,18 @@ export function formatBytes(n: number): string {
 export function plural(n: number, one = "", many = "s"): string {
   return n === 1 ? one : many;
 }
+
+const INVISIBLE = /[\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF\uFFF9-\uFFFB]|\uDB40[\uDC00-\uDC7F]/g;
+export const INVISIBLE_ONE = new RegExp(INVISIBLE.source);
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F]/g;
+
+/** Plain display text: control characters and bidi/invisible format characters removed. */
+export function displayText(s: string): string {
+  return s.replace(CONTROL, "").replace(INVISIBLE, "");
+}
+
+/** Single-line variant for names and subjects. */
+export function displayLine(s: string): string {
+  return displayText(s).replace(/[\n\t]+/g, " ");
+}

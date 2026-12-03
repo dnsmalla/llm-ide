@@ -2,7 +2,7 @@
 // host checks that when it prepares the worktree); a squash or rebase merge leaves no trace in git, so the provider is
 // asked about the MR the loop last opened.
 import type { FsApi } from "../../explorer/fs";
-import { decodeShipResults } from "../../factory/board-model.ts";
+import { decodeShipResults } from "./ship-model.ts";
 import { decodeFactoryFields, loadRunRecord, type LoopRunIndexEntry } from "./history.ts";
 
 /** The URL of the draft MR this loop opened most recently, from its newest records, or null. */

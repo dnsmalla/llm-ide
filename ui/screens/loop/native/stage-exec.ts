@@ -6,7 +6,7 @@ import { runCommandLines } from "./run-command.ts";
 import { LINK_LOST_SUMMARY } from "./pending-records.ts";
 import type { FsApi } from "../../explorer/fs";
 import type { CoreClient } from "../../shell/core";
-import { agentRunSucceeded } from "../../autotasks/native/model.ts";
+import { agentRunSucceeded } from "./agent-run.ts";
 import { guardedAgentCall, type AgentWrites, type GuardedCallOutcome } from "./agent-call.ts";
 import { evaluateArtifact } from "./artifact.ts";
 import { ROADMAP_CONTRACT, checkRoadmap } from "./refactor-areas.ts";

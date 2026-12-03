@@ -8,7 +8,7 @@ import { configWithSetup, isSetupStage } from "./loop-setup.ts";
 import { providerSaysMerged } from "./loop-branch.ts";
 import { decodeWorktreeStatus, shipTarget } from "./ship-model.ts";
 import { loopBranchSlug, repoPrefixFor, type RunInfo } from "./worktree-run.ts";
-import type { LoopApproval, LoopApprovalStatus } from "./approvals.ts";
+import type { LoopApproval, LoopApprovalStatus } from "./approvals-model.ts";
 import { beforeLearnedWrite } from "./lessons.ts";
 import type { RepoConfig } from "../../settings/repo-config.ts";
 import { plural } from "../../../kit/src/format.ts";

@@ -25,7 +25,6 @@ import {
   shouldProvision,
   toggleAllowedOp,
   updateSavedRepo,
-  repoKeyOf,
   validateRepoUrl,
   writeRepoConfig,
   type RepoConfig,
@@ -33,6 +32,7 @@ import {
   type SavedRepo,
 } from "../repo-config.ts";
 import { REPOS_TEXT, sourcesError } from "../sources-model.ts";
+import { repoKeyOf } from "../../../kit/src/repo.ts";
 import { cliLoginNoteOf, type CliLoginNote } from "../cli-login-note.ts";
 import { forgetFacts, sshServerName, tokenPageUrl, type TokenFacts } from "../repo-token-help.ts";
 import { Button, ErrorText } from "../ui.tsx";

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { agentRunSucceeded } from "../../autotasks/native/model.ts";
+import { agentRunSucceeded } from "../native/agent-run.ts";
 
 test("a skill stage whose skill never ran is not a pass (the shape /kb/loop/agent-run returns for a missing skill)", () => {
   assert.equal(agentRunSucceeded({ ran: false, reply: "", resultSubtype: null, unresolvedSkills: ["family/missing"] }), false);

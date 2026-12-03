@@ -1,7 +1,7 @@
 // Question cards (AskUserQuestion). The answers dictionary is keyed by the question text and passed verbatim to the
 // SDK; multi-select answers are the chosen labels sorted and comma-joined (the Mac's ApprovalQuestionCard format).
 import type { Question } from "../events";
-import { looksSecret } from "./redact";
+import { looksSecret } from "../../../kit/src/redact.ts";
 import { sanitizeText } from "./sanitize";
 
 export const MAX_FREE_TEXT = 2_000;

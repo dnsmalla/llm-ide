@@ -4,19 +4,9 @@
 // list: editing system/loop.json invalidates the host approval and the run is refused.
 import { invokeHost } from "../../shell/host.ts";
 
-export interface LoopApproval {
-  token: string;
-  expiresAtMs: number;
-  stageIds: string[];
-  faultCount: number;
-}
+import type { LoopApproval, LoopApprovalStatus } from "./approvals-model.ts";
 
-export interface LoopApprovalStatus {
-  approved: boolean;
-  pending: number;
-  expiresAtMs: number | null;
-  token: string | null;
-}
+export type { LoopApproval, LoopApprovalStatus };
 
 /** Native dialog for a whole loop, or an existing valid grant for the exact same commands. `null` = declined. */
 export async function approveLoop(loopId: string): Promise<LoopApproval | null> {

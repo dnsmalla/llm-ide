@@ -2,7 +2,7 @@
 // (extension/routes/agent.mjs): /kb/agent/project-memory and /kb/agent/session-memory. Facts are text the model
 // wrote, so they are returned as plain strings and rendered as text only. The writes are explicit, one fact or one section at a time.
 import { ApiError, call, type CoreClient } from "../../settings/core-api.ts";
-import { displayLine } from "../scm/model.ts";
+import { displayLine } from "../../../kit/src/format.ts";
 import { isRecord } from "../../../kit/src/decode.ts";
 
 export interface ProjectMemory {

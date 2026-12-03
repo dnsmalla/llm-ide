@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { clonePathInProject, clonePathsFor, hasLinkedRepoFor, linkedFolderOf, NO_SSH_REPO_REASON } from "../repo-link.ts";
+import { clonePathInProject, clonePathsFor, hasLinkedRepoFor, linkedFolderOf, NO_SSH_REPO_REASON } from "../../../kit/src/repo.ts";
 import { taskAvailability } from "../model.ts";
 
 const repo = (over = {}) => ({ id: "r", displayName: "r", url: "https://github.com/o/r", clonePath: "/Users/me/src/r", serverClonePaths: [], active: true, ...over });

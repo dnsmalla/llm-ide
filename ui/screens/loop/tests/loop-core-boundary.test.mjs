@@ -19,17 +19,7 @@ const NOT_CORE_SUFFIXES = [".tsx", ".d.ts", ".generated.ts", "-host.ts", "-wirin
 
 // Imports from Loop core files into app code that existed when this guard was added (2026-12-03, LLM skeleton plan P0).
 // This list may only shrink: move app glue into a *-host.ts or *-wiring.ts file, or inject it, then delete the entry. Never add one.
-const BASELINE = {
-  "approvals.ts": ["../../shell/host.ts"],
-  "default-stage.ts": ["../../chat/approvals/digest.ts"],
-  "factory.ts": ["../../settings/repo-config.ts", "../../tasks/repo-link.ts"],
-  "improve/changes-log.ts": ["../../../chat/approvals/redact.ts"],
-  "issue-trail.ts": ["../../explorer/scm/model.ts"],
-  "loop-branch.ts": ["../../factory/board-model.ts"],
-  "pick-input-path.ts": ["../../shell/host", "../../shell/host-prefs"],
-  "ship-model.ts": ["../../settings/repo-config.ts"],
-  "stage-exec.ts": ["../../autotasks/native/model.ts"],
-};
+const BASELINE = {};
 
 /** Whether a module specifier is allowed from a file in `fileDir` (type-only imports are checked by the caller). */
 function allowedSpec(fileDir, spec) {

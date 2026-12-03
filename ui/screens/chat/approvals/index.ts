@@ -11,7 +11,7 @@ export * from "./rules";
 export * from "./preview";
 export * from "./questions";
 export * from "./digest";
-export * from "./redact";
+export * from "../../../kit/src/redact.ts";
 export * from "./sanitize";
 export * as trust from "./trust";
 export { makeDecider, showMembers, CHANGED_MESSAGE, type DeciderDeps } from "./decider";

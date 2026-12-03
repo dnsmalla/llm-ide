@@ -9,11 +9,11 @@ import type { WorkItemRecord } from "./items.ts";
 import { LANE_DESCRIPTIONS, stageDescription } from "./lane-descriptions.ts";
 import { isRecord } from "../../kit/src/decode.ts";
 import { plural } from "../../kit/src/format.ts";
+import { SHIP_STATUS_BATCH } from "../loop/native/ship-model.ts";
 
 export { factoryAnchor, focusKeyFromAnchor } from "./anchor.ts";
 
 export const STATUS_REFRESH_MS = 5 * 60 * 1000;
-export const SHIP_STATUS_BATCH = 20;
 export type CardAction = "start" | "openDiff" | "ship" | "sendBack" | "discard" | "openRequest" | "resume" | "finishChecks" | "rerun" | "intake" | "answer" | "approve" | "requestChanges" | "retryRecord" | "openLog" | "done";
 export interface CardView {
   key: string; title: string; source: WorkItemRecord["source"]; note: string | null; actions: CardAction[];
@@ -286,54 +286,7 @@ export function chunkShipRequests<T>(list: readonly T[], size = SHIP_STATUS_BATC
   return out;
 }
 
-const SHIP_STATES: readonly string[] = ["open", "merged", "closed"];
-const SHIP_CI: readonly string[] = ["none", "pending", "success", "failed"];
-
-/** The route's per-request answers: a status per URL, or "error" for a refused or malformed one. */
-export function decodeShipResults(body: unknown): Map<string, ShipStatus | "error"> {
-  const out = new Map<string, ShipStatus | "error">();
-  const rows = isRecord(body) && Array.isArray(body.results) ? body.results : [];
-  for (const row of rows) {
-    if (!isRecord(row) || typeof row.url !== "string") continue;
-    const url = row.url;
-    if (typeof row.error === "string" || typeof row.state !== "string" || !SHIP_STATES.includes(row.state) || typeof row.ci !== "string" || !SHIP_CI.includes(row.ci)) {
-      out.set(url, "error");
-      continue;
-    }
-    const comments: ShipStatus["comments"] = [];
-    if (Array.isArray(row.comments)) {
-      for (const c of row.comments) {
-        if (!isRecord(c) || typeof c.author !== "string" || typeof c.body !== "string" || typeof c.at !== "string") continue;
-        comments.push({ author: c.author.slice(0, 200), body: c.body.slice(0, 4000), at: c.at.slice(0, 40), ...((c as { bot?: unknown }).bot === true ? { bot: true } : {}) });
-        if (comments.length >= SHIP_STATUS_BATCH) break;
-      }
-    }
-    const commits = decodeCommits(row.commits);
-    out.set(url, {
-      url,
-      state: row.state as ShipStatus["state"],
-      ci: row.ci as ShipStatus["ci"],
-      ciSummary: typeof row.ciSummary === "string" ? row.ciSummary.slice(0, 4000) : null,
-      comments,
-      ...(commits ? { commits } : {}),
-    });
-  }
-  return out;
-}
-
-const SHA40 = /^[0-9a-f]{40}$/;
-const MAX_COMMITS_READ = 100;
 const MAX_EXTRA_COMMITS = 50;
-
-function decodeCommits(v: unknown): { sha: string }[] | null {
-  if (!Array.isArray(v)) return null;
-  const out: { sha: string }[] = [];
-  for (const c of v) {
-    if (isRecord(c) && typeof c.sha === "string" && SHA40.test(c.sha)) out.push({ sha: c.sha });
-    if (out.length >= MAX_COMMITS_READ) break;
-  }
-  return out;
-}
 
 /**
  * The commits on a run's MR that the loop did not push: every SHA listed after `ship.commit`. Null when there is

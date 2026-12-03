@@ -2,7 +2,7 @@
 // implement, verify, review — and the work-item helpers its picker uses. Pure: node tests import this module, so it
 // imports only types from the shell and explorer modules.
 import type { FsApi } from "../../explorer/fs";
-import { repoKeyOf, type RepoConfig } from "../../settings/repo-config.ts";
+import { clonePathsFor, linkedFolderOf, repoKeyOf, type RepoConfig } from "../../../kit/src/repo.ts";
 import { DETECTED_STRUCTURE, DETECTED_TEST } from "./environment.ts";
 import { clampIterations, type LoopDefinition, type LoopEngineConfig, type LoopStage } from "./model.ts";
 import { TEST_PLAN_PATH, isCiHookPath, isPytestIniPath, isTestFileName } from "./protected.ts";
@@ -10,7 +10,6 @@ import { STEP_REVIEW_SKILL } from "./review.ts";
 import type { LoopRunOutcome } from "./runner.ts";
 import type { LoopTemplate } from "./templates.ts";
 import { PROMPTS } from "../../tasks/prompts.generated.ts";
-import { clonePathsFor, linkedFolderOf } from "../../tasks/repo-link.ts";
 import { isRecord } from "../../../kit/src/decode.ts";
 
 export const FACTORY_DEFAULT_KEY = "factory";

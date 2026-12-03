@@ -27,7 +27,7 @@ import { createStageDeps, type CoreFetch, type HostInvoke, type StageExecContext
 import { writeRunArchive } from "./summary.ts";
 import { postSignal, runSignalPayload } from "./improve/signals.ts";
 import { changedPathArgs, repoPrefixFor, runRoot, loopRunsInWorktree, type RunInfo } from "./worktree-run.ts";
-import type { LoopApprovalStatus } from "./approvals.ts";
+import type { LoopApprovalStatus } from "./approvals-model.ts";
 import type { RepoConfig } from "../../settings/repo-config.ts";
 import type { LoopRunIndexEntry } from "./history.ts";
 import type { WorkItem } from "./factory.ts";

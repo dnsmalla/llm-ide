@@ -6,10 +6,10 @@ import { invokeHost } from "../../shell/host";
 import { COPY_SERVER_PATH_LABEL, REVEAL_LABEL, serverPathOf } from "../../shell/server-path.ts";
 import type { ScmController, ScmSnapshot } from "./controller";
 import {
-  GROUP_LABEL, HOOKS_NOTE, MAX_MESSAGE_BYTES, ROW_HEIGHT, TOO_MANY_NOTICE, displayLine, letterWord, rowKey, scrollToReveal, splitPath, validateAmend,
+  GROUP_LABEL, HOOKS_NOTE, MAX_MESSAGE_BYTES, ROW_HEIGHT, TOO_MANY_NOTICE, letterWord, rowKey, scrollToReveal, splitPath, validateAmend,
   validateCommit, windowRows, type FileItem, type Row,
 } from "./model";
-import { plural } from "../../../kit/src/format.ts";
+import { displayLine, plural } from "../../../kit/src/format.ts";
 import { copyText } from "../../../kit/src/clipboard.ts";
 
 export interface ChangesProps {

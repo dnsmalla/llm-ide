@@ -10,8 +10,6 @@ import {
   normalizeBase,
   readRepoConfig,
   removeSavedRepo,
-  repoPathOf,
-  repoSlugOf,
   resolveCloneGrant,
   shouldProvision,
   repoTitle,
@@ -25,6 +23,7 @@ import {
   writeRepoConfig,
 } from "../repo-config.ts";
 import { setSshModeProvider } from "../../shell/host.ts";
+import { repoPathOf, repoSlugOf } from "../../../kit/src/repo.ts";
 
 const mem = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k), m }; };
 

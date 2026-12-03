@@ -1,7 +1,8 @@
 // History tab: paged `git log` (no graph), commit detail with changed files, per-file diff loaded on click.
 import { StatusBanner } from "@llmide/ui-kit";
 import type { ScmController, ScmSnapshot } from "./controller";
-import { displayLine, displayText, relativeTime } from "./model";
+import { relativeTime } from "./model";
+import { displayLine, displayText } from "../../../kit/src/format.ts";
 
 export function HistoryView({ controller, snap, now }: { controller: ScmController; snap: ScmSnapshot; now?: number }) {
   const h = snap.history;

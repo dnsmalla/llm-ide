@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { setHostBridge } from "../../shell/host.ts";
-import { approvalStatus, approveLoop, approveStage, revokeApprovals } from "../native/approvals.ts";
+import { approvalStatus, approveLoop, approveStage, revokeApprovals } from "../native/approvals-host.ts";
 
 test("Loop approvals are host-minted and carry the exact loop/stage arguments", async () => {
   const calls = [];
