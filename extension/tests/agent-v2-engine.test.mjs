@@ -334,6 +334,27 @@ test('prompt: a message exactly at the cap is not flagged as truncated', () => {
   assert.equal(prompt.length, V2_PROMPT_CAP);
 });
 
+test('budgets: a model with a 1M context window lifts the message cap only with LLMIDE_BUDGETS_FROM_MODEL=1', async () => {
+  const { recordModelFacts } = await import('../kb/model-facts.mjs');
+  recordModelFacts([{ model: 'claude-budget-test-1m', contextWindow: 1_000_000, maxOutputTokens: 64_000 }]);
+  const build = () => buildEngineOptions(
+    { userId: 'u', mode: 'execute', model: 'claude-budget-test-1m', message: 'x'.repeat(V2_PROMPT_CAP + 1_000), agentContext: {} },
+    { readSkill: () => null, roots: () => [] },
+  );
+  const prev = process.env.LLMIDE_BUDGETS_FROM_MODEL;
+  try {
+    delete process.env.LLMIDE_BUDGETS_FROM_MODEL;
+    assert.equal(build().meta.promptTruncatedChars, 1_000, 'switch off: today\'s 120k cap');
+    process.env.LLMIDE_BUDGETS_FROM_MODEL = '1';
+    const on = build();
+    assert.equal(on.meta.promptTruncatedChars, 0, 'switch on: the 1M model\'s cap is 500k');
+    assert.equal(on.meta.budgets.source, 'model');
+    assert.equal(on.meta.budgets.promptChars, 400_000);
+  } finally {
+    if (prev === undefined) delete process.env.LLMIDE_BUDGETS_FROM_MODEL; else process.env.LLMIDE_BUDGETS_FROM_MODEL = prev;
+  }
+});
+
 test('prompt: the reported count is exactly what was dropped from what would be sent', () => {
   const message = 'z'.repeat(V2_PROMPT_CAP + 4_321);
   const { meta } = buildEngineOptions(

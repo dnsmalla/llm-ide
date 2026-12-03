@@ -51,6 +51,7 @@ import { composeSystemContext, composeRecentContext, composeGitContext, gitState
 import { sdkSubprocessEnv } from './subprocess-env.mjs';
 import { withReadConfine } from './read-confine.mjs';
 import { withToolOutputCap } from './tool-output-cap.mjs';
+import { turnBudgets } from './budgets.mjs';
 import { COMPACT_BASE_PROMPT, compactEnvironmentBlock, compactPromptEnabled } from './compact-system-prompt.mjs';
 import { contentHash, emptyDelivered, deliveredFor, commitDelivered, forgetDelivered } from './turn-context.mjs';
 import { usageBaselineFor, recordUsageBaseline, usageDelta } from './usage-baseline.mjs';
@@ -502,13 +503,9 @@ export { buildUserMcpServers };
 // case to ~320k chars — the very failure it was meant to prevent. Message and
 // attachments now draw on one budget, message first (see buildEngineOptions).
 //
-// 150k total can't overflow a 200k window even at 1 tok/char, leaving ~50k
-// for the claude_code preset, system context and tool schemas. The 120k
-// message cap is still 6× the old one, and guarantees attachments a 30k
-// floor. core's 500k stays the last-resort guard for every other prompt path;
-// these are the window-aware ones. Revisit if this engine is ever pointed at
-// a 1M-token model — and prefer real token counting to bigger char numbers.
-const V2_TURN_INPUT_CHAR_BUDGET = 150_000;
+// The 150k total, the 120k message cap and their defaults live in budgets.mjs
+// (turnBudgets): they scale with the model's context window only when
+// LLMIDE_BUDGETS_FROM_MODEL=1, and are today's numbers otherwise.
 
 // Reasoning effort per turn. Left unset, every turn ran at the SDK default
 // ('high') — a "hello" or a quick question paid for the same depth of
@@ -546,7 +543,6 @@ export function resolveTurnEffort({ requested, mode, message, modelLevels, env =
   }
   return effortForTurn(mode, message, { env });
 }
-const MAX_PROMPT_CHARS = 120_000;
 
 /**
  * Compose SDK query options from a Mac chat request. Pure except for the
@@ -635,14 +631,15 @@ export function buildEngineOptions(
     .filter((dir) => dir !== workspaceRoot);
 
   // Neutralise + measure the message BEFORE attachments, because the two
-  // share one budget (see V2_TURN_INPUT_CHAR_BUDGET) and the message — what
+  // share one budget (see turnBudgets in budgets.mjs) and the message — what
   // the user actually typed — has first claim on it. Attachments are context
   // the client added, they already report `truncatedPaths` for the Mac's
   // data-loss guard, and the message cap guarantees them a floor of
-  // BUDGET - MAX_PROMPT_CHARS, so this can never starve them to zero.
+  // inputChars - promptChars, so this can never starve them to zero.
+  const budgets = turnBudgets(model);
   const safeMessage = neutralizePromptFences(message);
-  const promptTruncatedChars = Math.max(0, safeMessage.length - MAX_PROMPT_CHARS);
-  const promptChars = Math.min(safeMessage.length, MAX_PROMPT_CHARS);
+  const promptTruncatedChars = Math.max(0, safeMessage.length - budgets.promptChars);
+  const promptChars = Math.min(safeMessage.length, budgets.promptChars);
   // Images leave the text path entirely — they ride as image content blocks
   // (see the runner), which is the only way the model can actually SEE a
   // pasted screenshot. Split FIRST: `capAttachments` clamps each attachment
@@ -652,7 +649,7 @@ export function buildEngineOptions(
   const { images, rest: textAttachments, dropped: droppedImages } =
     splitImageAttachments(attachments);
   const { files, truncatedPaths } = capAttachments(textAttachments, {
-    maxTotalChars: Math.max(0, V2_TURN_INPUT_CHAR_BUDGET - promptChars),
+    maxTotalChars: Math.max(0, budgets.inputChars - promptChars),
   });
 
   const appendParts = [];
@@ -960,9 +957,9 @@ export function buildEngineOptions(
     // because there is no `notice` event on this protocol and the Mac decoder
     // ignores event types it does not know, so a new type would be inert.
     prompt: withTurnContext(contextParts, promptTruncatedChars
-      ? `${safeMessage.slice(0, MAX_PROMPT_CHARS)}\n\n<<<LLMIDE_NOTICE>>>\n`
+      ? `${safeMessage.slice(0, budgets.promptChars)}\n\n<<<LLMIDE_NOTICE>>>\n`
         + `The message above was cut off by llm-ide: ${safeMessage.length} characters were sent, `
-        + `${MAX_PROMPT_CHARS} kept, ${promptTruncatedChars} missing from the end. `
+        + `${budgets.promptChars} kept, ${promptTruncatedChars} missing from the end. `
         + `Tell the user this happened if the missing part could change your answer.\n<<<LLMIDE_NOTICE_END>>>`
       : safeMessage),
     // The images this turn carries, for the runner to send as content blocks.
@@ -988,6 +985,8 @@ export function buildEngineOptions(
       model: typeof model === 'string' && model ? model : null,
       truncatedPaths,
       promptTruncatedChars,
+      // This turn's size budgets (budgets.mjs); the tool-output cap reads toolOutputChars.
+      budgets,
       images: images.length,
       droppedImages,
       sessionMemory: { facts: sessionMemoryFacts, chars: sessionMemoryChars },
@@ -1811,7 +1810,7 @@ export async function runAgentV2Turn(
   if (meta.promptTruncatedChars > 0) {
     console.warn(
       `[agent-v2] prompt truncated for user ${userId}: ${meta.promptTruncatedChars} chars dropped `
-      + `(cap ${MAX_PROMPT_CHARS}); the model was told in-band`,
+      + `(cap ${meta.budgets?.promptChars}); the model was told in-band`,
     );
   }
   // Same validated roots the READ path uses (buildReadableRoots / `roots`) —
@@ -1906,7 +1905,7 @@ export async function runAgentV2Turn(
     // Read/Glob/Grep are auto-allowed (V2_ALLOWED_TOOLS), so their paths are confined here to the turn's readable
     // roots and kept off secret files: without it an injected instruction could read any file and WebFetch it out.
     // A natively loaded plugin's own folder stays readable: its skills point at reference files beside them.
-    hooks: withReadConfine(withLearnedGuard(withToolOutputCap(pluginDelivery.hooks, { nativePlugins: pluginDelivery.sdkPlugins.length }), createLearnedGuard(allowedWriteRoots)), [...allowedWriteRoots, ...pluginReadRoots(pluginDelivery.sdkPlugins)]),
+    hooks: withReadConfine(withLearnedGuard(withToolOutputCap(pluginDelivery.hooks, { nativePlugins: pluginDelivery.sdkPlugins.length, limit: meta.budgets?.source === 'model' ? meta.budgets.toolOutputChars : undefined }), createLearnedGuard(allowedWriteRoots)), [...allowedWriteRoots, ...pluginReadRoots(pluginDelivery.sdkPlugins)]),
     mcpServers: {
       llmide: buildLlmIdeServer(userId, agentContext, message, {
         runClaude,

@@ -63,3 +63,13 @@ test('withToolOutputCap leaves the hooks alone when native plugins are loaded', 
   assert.deepEqual(withToolOutputCap({ PostToolUse: [plugin] }, { nativePlugins: 1 }), { PostToolUse: [plugin] });
   assert.equal(withToolOutputCap({}, { nativePlugins: 0 }).PostToolUse.length, 1);
 });
+
+test('a per-turn limit replaces the default cap; omitted = the default', async () => {
+  const big = { tool_name: 'Bash', tool_response: { stdout: lines(400), stderr: '' } };
+  assert.ok(capToolOutput('Bash', big.tool_response).stdout.length < big.tool_response.stdout.length, 'default trims ~24k');
+  assert.equal(capToolOutput('Bash', big.tool_response, 48_000), null, 'a 48k limit keeps the same output whole');
+  const hook = withToolOutputCap({}, { limit: 48_000 }).PostToolUse[0].hooks[0];
+  assert.deepEqual(await hook(big), {}, 'the hook built with the limit passes it through');
+  const trimmed = await withToolOutputCap({}, { limit: 4_000 }).PostToolUse[0].hooks[0](big);
+  assert.ok(trimmed.hookSpecificOutput.updatedToolOutput.stdout.length < 4_500, 'a 4k limit trims it');
+});

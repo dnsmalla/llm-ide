@@ -43,19 +43,22 @@ function trimHeadTail(text, cap) {
 /**
  * The trimmed output for `toolName`, or null when nothing needed trimming
  * (or the shape is not one this knows — then the original goes through).
+ * `limit` overrides the per-tool default (BASH_CAP_CHARS / GREP_CAP_CHARS).
  */
-export function capToolOutput(toolName, response) {
+export function capToolOutput(toolName, response, limit) {
   if (!response || typeof response !== 'object') return null;
   if (toolName === 'Bash') {
+    const cap = limit ?? BASH_CAP_CHARS;
     if (response.isImage || (Array.isArray(response.structuredContent) && response.structuredContent.length)) return null;
-    const stdout = trimHeadTail(response.stdout, BASH_CAP_CHARS);
-    const stderr = trimHeadTail(response.stderr, stdout !== null ? BASH_STDERR_CAP_CHARS : BASH_CAP_CHARS);
+    const stdout = trimHeadTail(response.stdout, cap);
+    const stderr = trimHeadTail(response.stderr, stdout !== null ? BASH_STDERR_CAP_CHARS : cap);
     if (stdout === null && stderr === null) return null;
     return { ...response, ...(stdout !== null ? { stdout } : {}), ...(stderr !== null ? { stderr } : {}) };
   }
   if (toolName === 'Grep') {
-    if (typeof response.content !== 'string' || response.content.length <= GREP_CAP_CHARS) return null;
-    const kept = headLines(response.content, GREP_CAP_CHARS);
+    const cap = limit ?? GREP_CAP_CHARS;
+    if (typeof response.content !== 'string' || response.content.length <= cap) return null;
+    const kept = headLines(response.content, cap);
     const dropped = response.content.split('\n').length - kept.split('\n').length;
     return {
       ...response,
@@ -66,22 +69,29 @@ export function capToolOutput(toolName, response) {
   return null;
 }
 
-/** PostToolUse hook callback (SDK HookCallback shape). */
-export async function toolOutputCapHook(input) {
-  const updated = capToolOutput(input?.tool_name, input?.tool_response);
-  return updated ? { hookSpecificOutput: { hookEventName: 'PostToolUse', updatedToolOutput: updated } } : {};
+/** A PostToolUse hook callback (SDK HookCallback shape) with a per-turn `limit`. */
+export function makeToolOutputCapHook(limit) {
+  return async function toolOutputCapHook(input) {
+    const updated = capToolOutput(input?.tool_name, input?.tool_response, limit);
+    return updated ? { hookSpecificOutput: { hookEventName: 'PostToolUse', updatedToolOutput: updated } } : {};
+  };
 }
+
+/** PostToolUse hook callback with the default caps (SDK HookCallback shape). */
+export const toolOutputCapHook = makeToolOutputCapHook();
 
 /** The hook matcher entry for `options.hooks.PostToolUse`. */
 export const TOOL_OUTPUT_CAP_HOOK = Object.freeze({ matcher: 'Bash|Grep', hooks: [toolOutputCapHook] });
 
 /**
  * `hooks` with the cap appended to PostToolUse, plugin hooks kept as they were.
+ * `limit` (optional) is this turn's cap; omitted = the default caps.
  * Not installed when native SDK plugins are loaded (`nativePlugins` > 0): all
  * PostToolUse hooks run on the ORIGINAL output and the last write wins, so a
  * trim built from the unredacted original could undo a plugin's redaction.
  */
-export function withToolOutputCap(hooks = {}, { nativePlugins = 0 } = {}) {
+export function withToolOutputCap(hooks = {}, { nativePlugins = 0, limit } = {}) {
   if (nativePlugins > 0) return hooks;
-  return { ...hooks, PostToolUse: [...(hooks.PostToolUse || []), TOOL_OUTPUT_CAP_HOOK] };
+  const entry = limit === undefined ? TOOL_OUTPUT_CAP_HOOK : { matcher: 'Bash|Grep', hooks: [makeToolOutputCapHook(limit)] };
+  return { ...hooks, PostToolUse: [...(hooks.PostToolUse || []), entry] };
 }
