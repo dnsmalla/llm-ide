@@ -1753,6 +1753,7 @@ mod tests {
     }
 
     /// A `.git` symlink does not make a folder a repository, so the outer rules still apply to it.
+    #[cfg(unix)]
     #[test]
     fn a_git_symlink_does_not_make_a_nested_repository() {
         let root = scratch("git-symlink");

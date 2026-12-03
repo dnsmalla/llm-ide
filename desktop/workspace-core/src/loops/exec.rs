@@ -346,6 +346,7 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(4), "{:?}", started.elapsed());
     }
 
+    #[cfg(unix)]
     #[test]
     fn grandchild_killed_with_group() {
         let dir = std::env::temp_dir().join(format!("llmide-exec-grandchild-{}", std::process::id()));

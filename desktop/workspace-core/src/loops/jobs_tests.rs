@@ -294,6 +294,8 @@ fn job_timeout_defaults_per_kind() {
 }
 
 /// A fake `ruff` on a private PATH: it records its arguments in `args.txt` beside itself and exits 1 (findings left).
+/// Unix only (a `#!/bin/sh` script with an execute bit), like the tests that use it.
+#[cfg(unix)]
 fn fake_ruff(name: &str) -> (std::path::PathBuf, ShellEnv) {
     use std::os::unix::fs::PermissionsExt;
     let bin = std::env::temp_dir().join(format!("llmide-fake-bin-{name}"));
@@ -306,6 +308,7 @@ fn fake_ruff(name: &str) -> (std::path::PathBuf, ShellEnv) {
     (bin, ShellEnv::Captured { path, vars: vec![] })
 }
 
+#[cfg(unix)]
 #[test]
 fn stage_job_with_fix_runs_the_derived_fixer_under_the_original_approval() {
     use crate::loops::worktree::prepare_in;
@@ -324,6 +327,7 @@ fn stage_job_with_fix_runs_the_derived_fixer_under_the_original_approval() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+#[cfg(unix)]
 #[test]
 fn stage_job_without_fix_runs_the_approved_lint_unchanged_and_a_stale_hash_still_refuses_a_fix() {
     use crate::loops::worktree::prepare_in;
@@ -345,6 +349,7 @@ fn stage_job_without_fix_runs_the_approved_lint_unchanged_and_a_stale_hash_still
     let _ = std::fs::remove_dir_all(&root);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_lint_fix_is_refused_without_a_run_worktree() {
     let root = project_with_stage("jobs-fix-main", "ruff check .");
