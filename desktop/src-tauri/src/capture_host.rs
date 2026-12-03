@@ -506,6 +506,7 @@ mod tests {
     }
     #[test]
     fn no_stop() {
+        let _mode = crate::core_host::process_mode_guard(); // the SSH-mode tests flip the process mode
         assert!(take_active().is_none());
         assert!(tauri::async_runtime::block_on(capture_stop("x".into()))
             .unwrap_err()
@@ -543,6 +544,7 @@ mod tests {
     }
     #[test]
     fn ids() {
+        let _mode = crate::core_host::process_mode_guard(); // the SSH-mode tests flip the process mode
         assert!(tauri::async_runtime::block_on(capture_recover_finish(
             "../../etc".into(),
             "".into()
