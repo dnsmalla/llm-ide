@@ -132,6 +132,24 @@ test('history: a failed attempt, an applied fix and its recurrence are remembere
   assert.match(i.history.at(-1).text, /^attempt 3: the agent wrote no result line; the run did not succeed$/);
 });
 
+test('a fix that does not hold spends an attempt: at the limit the incident goes to a person, not back to triage', () => {
+  const u = mkUser();
+  const a = rec(u, 'Error: keeps returning');
+  for (let n = 0; n < 2; n++) { // two failed attempts
+    store.triageIncidents(u, 5);
+    store.applyRunOutcome(u, [a.id], new Map(), FAILED);
+  }
+  const ids = store.triageIncidents(u, 5).map((x) => x.id);
+  store.applyRunOutcome(u, ids, new Map([[a.id, { verdict: 'fixed', reason: 'third try' }]]), OK, P());
+  store.resolveProposal(u, P().branch, true);
+  assert.equal(store.listIncidents(u)[0].status, 'fixed');
+  rec(u, 'Error: keeps returning'); // the applied fix did not hold
+  const [i] = store.listIncidents(u);
+  assert.deepEqual([i.status, i.attempts], ['needsHuman', 3]);
+  assert.equal(i.history.at(-1).text, store.RECURRED_TEXT);
+  assert.equal(store.triageIncidents(u, 5).length, 0, 'it is not picked again');
+});
+
 test('history: a down agent or an aborted run records nothing, and a discarded proposal adds nothing', () => {
   const u = mkUser();
   const a = rec(u, 'Error: delta broke');

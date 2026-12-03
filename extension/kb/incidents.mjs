@@ -27,6 +27,9 @@ function pushHistory(json, text, now = Date.now()) {
   return JSON.stringify([...readHistory(json), entry].slice(-HISTORY_MAX));
 }
 
+/** The history entry of an applied fix that did not hold. The Settings screen counts these (self-heal-model.ts). */
+export const RECURRED_TEXT = 'it came back after the applied fix, so that fix did not remove the cause';
+
 const toIncident = (r) => ({
   id: r.id,
   source: r.source,
@@ -53,15 +56,18 @@ export function recordIncident(userId, report, now = Date.now()) {
   if (!c) return null;
   const db = getDb();
   return db.transaction(() => {
-    const prev = db.prepare('SELECT status, history FROM self_heal_incidents WHERE user_id = ? AND id = ?').get(userId, c.id);
+    const prev = db.prepare('SELECT status, history, attempts FROM self_heal_incidents WHERE user_id = ? AND id = ?').get(userId, c.id);
     if (prev) {
       db.prepare(`UPDATE self_heal_incidents SET count = count + 1, last_seen = MAX(last_seen, ?), message = ?,
           stack = COALESCE(?, stack), environmental = ? WHERE user_id = ? AND id = ?`)
         .run(now, c.message, c.stack, c.environmental, userId, c.id);
       if (prev.status === 'fixed') {
-        db.prepare(`UPDATE self_heal_incidents SET status = 'new', attempts = attempts + 1, history = ?, proposal_main_repo = NULL,
+        // A fix that did not hold is a spent attempt like a failed run: at MAX_ATTEMPTS the incident goes to a person
+        // instead of back into triage, or an incident that keeps returning would be "fixed" again without end.
+        const status = (Number(prev.attempts) || 0) + 1 >= MAX_ATTEMPTS ? 'needsHuman' : 'new';
+        db.prepare(`UPDATE self_heal_incidents SET status = ?, attempts = attempts + 1, history = ?, proposal_main_repo = NULL,
             proposal_worktree = NULL, proposal_branch = NULL, proposal_base_commit = NULL WHERE user_id = ? AND id = ?`)
-          .run(pushHistory(prev.history, 'it came back after the applied fix, so that fix did not remove the cause', now), userId, c.id);
+          .run(status, pushHistory(prev.history, RECURRED_TEXT, now), userId, c.id);
       }
     } else {
       db.prepare(`INSERT INTO self_heal_incidents (user_id, id, source, category, message, stack, environmental, first_seen, last_seen)
