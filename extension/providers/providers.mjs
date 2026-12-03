@@ -815,8 +815,10 @@ export function neutralCliCwd() {
   try {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     const st = fs.lstatSync(dir);
-    const mine = !process.getuid || st.uid === process.getuid();
-    if (st.isDirectory() && mine && (st.mode & 0o022) === 0) return dir;
+    // Owner and mode mean something only on POSIX; Windows reports every folder as 0o666 and its temp folder is per user.
+    const posix = typeof process.getuid === 'function';
+    const ours = !posix || (st.uid === process.getuid() && (st.mode & 0o022) === 0);
+    if (st.isDirectory() && !st.isSymbolicLink() && ours) return dir;
   } catch { /* fall through to a private directory */ }
   if (!neutralFallback || !fs.existsSync(neutralFallback)) {
     neutralFallback = fs.mkdtempSync(path.join(os.tmpdir(), 'llmide-cli-neutral-x'));
