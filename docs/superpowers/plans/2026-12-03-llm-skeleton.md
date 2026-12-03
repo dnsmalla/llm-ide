@@ -192,17 +192,21 @@ and P5, with P6 alongside. P7 waits for its gate.
   One-shot CLI calls run in an empty folder (`2ad7167ec`): the repo's CLAUDE.md files no longer ride along, and the
   small eval set fell from about 100k tokens to 22k (still 10/10).
 - [x] **P3** structured output on the Loop agent (`1a083ac5e`, API 171); Self-Heal verdicts from it (`88081bdb7`, API
-  174). The prompt registry (`schema/prompts/`, `usage_ledger.prompt`, migration 0083) holds the three eval-covered
-  one-shots. Open: the Factory and step-review verdicts (exact-line contracts written by the skills kit) and the other
-  `tryParseJSON` one-shots. Not done on purpose: a schema on the mode classifier, which on the CLI adds about 500 tokens
-  to the call that runs before every `auto` turn, while a parse failure already falls back to `execute`.
+  174); the step reviewer's verdict (`1e2f57b5e`); the plan risk review (`796cb46e9`). Every other one-shot that decides
+  something already passed a schema. The prompt registry (`schema/prompts/`, `usage_ledger.prompt`, migration 0083)
+  holds the three eval-covered one-shots. Not done on purpose: (1) a schema on the mode classifier, which on the CLI
+  adds about 500 tokens to the call that runs before every `auto` turn, while a parse failure already falls back to
+  `execute`; (2) the Factory's Intake/Review gate, a loop.json artifact check on an exact last line that must be the
+  only `Verdict:` line in the report: a strict contract already, and the reports are what Ship and the issue comment
+  use.
 - [x] **P4** the golden eval harness (`0a414c5a2`, `4a03daf75`): 12 cases, `make eval`, `make eval-check` in
   `make regression`. First real run: Haiku 5.5 passed 10/10 of the small set for about $0.014.
 - [x] **P5** LLM updates: detection (`84ffc82b1`, API 172), evaluation against the standard model (`9154651cd`, API
   173), Settings list and the daily background job (`5ebd58f70`).
-- [~] **P6** a regression check is offered after a Self-Heal fix that changed a test (`383cee86e`); a returning
+- [x] **P6** a regression check is offered after a Self-Heal fix that changed a test (`383cee86e`); a returning
   incident goes to a person after three attempts (`84e85785e`); the verify run is sandboxed with bubblewrap on Linux
-  (`16aab6557`). Open: rerun the gate after Apply (the regression-check offer covers fixes that change a test).
+  (`16aab6557`); Apply says when the checkout changed since the fix was checked, so the user runs `make regression`
+  before committing (`a9998d3ec`). Nothing runs by itself on the user's checkout.
 - [ ] **P7** waits for its gate (section 3).
 
 ## 7. Decisions (owner, 2026-12-03)
