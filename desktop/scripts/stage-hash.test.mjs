@@ -11,6 +11,7 @@ test('isStaged follows the same rules stage-core copies by', () => {
   assert.equal(isStaged('extension/kb/migrations/001.sql'), true);
   assert.equal(isStaged('extension/kb/notes.md'), false, 'only .mjs/.json/.sql under kb/');
   assert.equal(isStaged('extension/tests/a.test.mjs'), false);
+  assert.equal(isStaged('extension/evals/run.mjs'), false, 'eval harness is not shipped in the app');
   assert.equal(isStaged('extension/src/sidepanel/App.tsx'), false);
   assert.equal(isStaged('extension/.env'), false);
   assert.equal(isStaged('extension/.env.example'), true);

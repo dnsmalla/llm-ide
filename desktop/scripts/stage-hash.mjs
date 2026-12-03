@@ -13,7 +13,7 @@ import { join, resolve, sep } from 'node:path';
 import { KB_ALLOWED_EXT, isSecretName } from './stage-filter.mjs';
 
 // Top-level extension entries that the server never loads at runtime (shared with stage-core.mjs).
-export const SKIP_TOP = new Set(['node_modules', 'tests', 'src', 'dist', 'docs', 'scripts', 'eslint.config.mjs',
+export const SKIP_TOP = new Set(['node_modules', 'tests', 'evals', 'src', 'dist', 'docs', 'scripts', 'eslint.config.mjs',
   'tsconfig.json', 'vite.config.ts', 'CLAUDE.md', 'README.md']);
 export const SKIP_FILE = /(\.db(-wal|-shm|-journal)?|\.log(\.old)?|\.DS_Store)$/;
 
