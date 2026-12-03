@@ -293,7 +293,7 @@ export function createGateway(overrides) {
     deps.pins.retireAll?.();
     audit('pair_budget_spent', { detail: 'live PINs retired' });
   } });
-  const tokenThrottle = new PairingThrottle();
+  const tokenThrottle = new PairingThrottle({ globalBudget: false });
   const rate = createRateLimiter();
   let nextNum = 0;
 

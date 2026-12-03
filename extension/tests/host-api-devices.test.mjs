@@ -122,6 +122,12 @@ test('the throttle locks a peer out after repeated failures and has a server-wid
   s.success('paired');
   for (let i = 0; i < 40; i++) s.failure(`peer-${i}`, 0);
   assert.equal(s.decision('fresh', 1).kind, 'serverThrottled');
+  // Device tokens: per-peer only, so the same flood never blocks another phone's reconnect.
+  const tok = new PairingThrottle({ globalBudget: false });
+  for (let i = 0; i < 40; i++) tok.failure(`10.0.${Math.floor(i / 8)}.${i}`, 0);
+  assert.equal(tok.decision('fresh', 1).kind, 'allow');
+  for (let i = 0; i < 8; i++) tok.failure('bad', 0);
+  assert.equal(tok.decision('bad', 1).kind, 'lockedOut', 'the misbehaving address is still locked out');
   assert.equal(s.decision('paired', 1).kind, 'allow', 'a paired peer is exempt');
 });
 

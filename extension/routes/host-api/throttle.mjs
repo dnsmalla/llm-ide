@@ -3,6 +3,7 @@
 // trusted (already paired) peers are exempt from. Clock injected; all times in ms.
 // With `onBudgetSpent` (pairing), a spent server-wide budget retires the live PINs instead of refusing every new
 // pairing for 15 minutes: a guessing run then gains nothing, and the user makes a fresh PIN rather than waiting.
+// Device tokens use per-peer limits only (`globalBudget: false`), so no stranger can block every phone's reconnect.
 export const LOCKOUT_THRESHOLD = 8;
 export const LOCKOUT_MS = 15 * 60 * 1000;
 export const BASE_DELAY_MS = 1000;
@@ -36,12 +37,18 @@ export class PairingThrottle {
   #globalStart = null;
   #trusted = new Set();
   #onBudgetSpent;
+  #globalBudget;
 
-  constructor({ onBudgetSpent = null } = {}) { this.#onBudgetSpent = onBudgetSpent; }
+  // `globalBudget: false`: per-peer limits only. For device tokens: they are long random values, so a server-wide
+  // budget stops no guessing, while it let any stranger block every untrusted phone's reconnect for 15 minutes.
+  constructor({ onBudgetSpent = null, globalBudget = true } = {}) {
+    this.#onBudgetSpent = onBudgetSpent;
+    this.#globalBudget = globalBudget;
+  }
 
   decision(peer, now) {
     peer = peerKey(peer);
-    if (this.#globalStart !== null && !this.#trusted.has(peer)
+    if (this.#globalBudget && this.#globalStart !== null && !this.#trusted.has(peer)
         && now - this.#globalStart < LOCKOUT_MS && this.#globalFailures >= GLOBAL_THRESHOLD) {
       return { kind: 'serverThrottled', ms: LOCKOUT_MS - (now - this.#globalStart) };
     }
@@ -55,15 +62,17 @@ export class PairingThrottle {
 
   failure(peer, now) {
     peer = peerKey(peer);
-    if (this.#globalStart !== null && now - this.#globalStart >= LOCKOUT_MS) { this.#globalFailures = 0; this.#globalStart = null; }
-    if (this.#globalStart === null) this.#globalStart = now;
-    this.#globalFailures += 1;
-    if (this.#onBudgetSpent && this.#globalFailures >= GLOBAL_THRESHOLD) {
-      this.#globalFailures = 0;
-      this.#globalStart = null;
-      this.#onBudgetSpent();
+    if (this.#globalBudget) {
+      if (this.#globalStart !== null && now - this.#globalStart >= LOCKOUT_MS) { this.#globalFailures = 0; this.#globalStart = null; }
+      if (this.#globalStart === null) this.#globalStart = now;
+      this.#globalFailures += 1;
+      if (this.#onBudgetSpent && this.#globalFailures >= GLOBAL_THRESHOLD) {
+        this.#globalFailures = 0;
+        this.#globalStart = null;
+        this.#onBudgetSpent();
+      }
     }
-    const r = this.#records.get(peer) ?? { failures: 0, lastFailure: now };
+    const r =this.#records.get(peer) ?? { failures: 0, lastFailure: now };
     r.failures += 1;
     r.lastFailure = now;
     this.#records.set(peer, r);
