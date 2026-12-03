@@ -2,13 +2,16 @@
 // Ignore, Refresh and Clear all. Plan B: Try to fix (one manual agent run in a git worktree of the source checkout,
 // then make test and make regression there) and the proposals it leaves: Review the diff, Apply it to the checkout (never a commit)
 // or Discard it. Text is shown as text, never run or sent.
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useEnv } from "../context.tsx";
 import { ApiError, call } from "../core-api.ts";
 import type { SelfHealDiff } from "../host.ts";
+import { createHostFs } from "../../explorer/fs.ts";
+import { addRegressionCheck, type CheckDraft } from "../self-improvement-model.ts";
 import { Button, ErrorText } from "../ui.tsx";
 import { StatusBanner } from "@llmide/ui-kit";
-import { SOURCE_TEXT, STATUS_TEXT, decodeIncidents, existingTestsWarning, fixOutcomeSummary, incidentSummary, isTestFile, noTestWarning, proposalsOf, type IncidentView } from "../self-heal-model.ts";
+import { isSourceCheckout } from "../../shell/self-heal-host.ts";
+import { SOURCE_TEXT, STATUS_TEXT, decodeIncidents, existingTestsWarning, fixOutcomeSummary, incidentSummary, isTestFile, noTestWarning, proposalsOf, regressionDraftFor, type IncidentView } from "../self-heal-model.ts";
 import { AppliedNotRecorded, COST_TEXT, STEP_TEXT, finishProposal, resetSelfHealRun, runSelfHealFix, type RunStep } from "../self-heal-run.ts";
 import SelfHealAutoControls from "./SelfHealAutoControls.tsx";
 import { autoRunInProgress, subscribeAutoRun } from "../self-heal-auto.ts";
@@ -30,6 +33,10 @@ export default function SelfHealSection() {
   const [review, setReview] = useState<(SelfHealDiff & { runId: string }) | null>(null);
   // A run whose patch is in the checkout but whose record failed: Apply only records it, Discard is refused.
   const [appliedRun, setAppliedRun] = useState<string | null>(null);
+  // After an applied fix that changed a test: the regression check it earns, offered until kept or dismissed.
+  const [offer, setOffer] = useState<CheckDraft | null>(null);
+  const [offerNote, setOfferNote] = useState<string | null>(null);
+  const fs = useMemo(() => createHostFs(), []);
   // The daily automatic run in progress: Try to fix would collide with it and Reset would delete its worktree.
   const autoRunning = useSyncExternalStore(subscribeAutoRun, autoRunInProgress, () => false);
   const load = useCallback(async () => {
@@ -61,6 +68,8 @@ export default function SelfHealSection() {
     setResult(null);
     setError(null);
     setStuckRun(null);
+    setOffer(null);
+    setOfferNote(null);
     try {
       setResult((await runSelfHealFix(client, sh, setStep)).message);
     } catch (e) {
@@ -70,6 +79,22 @@ export default function SelfHealSection() {
       setStep(null);
       setBusy(false);
       await load();
+    }
+  };
+  const keepCheck = async () => {
+    if (!offer) return;
+    setBusy(true);
+    setOfferNote(null);
+    try {
+      const root = (await host.projectMemory?.())?.root ?? null;
+      const claim = () => (root ? call(client, "POST", "/kb/agent/self-improvement/claim", { workspaceRoot: root }) : Promise.resolve());
+      const path = await addRegressionCheck(fs, offer, claim);
+      setOffer(null);
+      setOfferNote(`Saved as a regression check: ${path}`);
+    } catch (e) {
+      setOfferNote(`Could not save the regression check: ${why(e)}`);
+    } finally {
+      setBusy(false);
     }
   };
   const reset = async () => {
@@ -104,6 +129,14 @@ export default function SelfHealSection() {
       await finishProposal(client, sh, kind, runId, review?.runId === runId ? review.patchId : null, appliedRun === runId);
       setAppliedRun(null);
       setResult(kind === "apply" ? "Applied to your checkout, not committed. Review and commit it in Source Control." : "Proposal discarded.");
+      if (kind === "apply") {
+        const draft = regressionDraftFor(review?.runId === runId ? review.files : [], (items ?? []).filter((i) => i.proposal?.runId === runId));
+        // The check runs in the open project's folder; it is only meaningful when that is the checkout the fix went into.
+        const open = draft ? (await host.projectMemory?.().catch(() => null))?.root ?? null : null;
+        const source = draft ? await sh.source().catch(() => null) : null;
+        setOffer(draft && open && isSourceCheckout(open, source) ? draft : null);
+        setOfferNote(null);
+      }
       setReview(null);
     } catch (e) {
       if (e instanceof AppliedNotRecorded) setAppliedRun(runId);
@@ -142,6 +175,18 @@ export default function SelfHealSection() {
       {sh ? <SelfHealAutoControls /> : null}
       {step ? <p className="st-hint" role="status">{STEP_TEXT[step]}</p> : null}
       {result ? <p className="st-hint" role="status">{result}</p> : null}
+      {offer ? (
+        <div className="st-note" aria-label="Regression check offer">
+          <StatusBanner severity="info" message="This fix changed a test. Keep it as a Loop regression check, so every Regression sweep re-runs it and the fixed problem cannot quietly come back." />
+          <p className="st-label">{offer.title}</p>
+          <p className="st-hint"><code>{offer.verify}</code></p>
+          <div className="st-row">
+            <Button tone="primary" disabled={busy} onClick={() => void keepCheck()}>Keep as regression check</Button>
+            <Button disabled={busy} onClick={() => setOffer(null)}>No thanks</Button>
+          </div>
+        </div>
+      ) : null}
+      {offerNote ? <p className="st-hint" role="status">{offerNote}</p> : null}
       {autoRunning ? <p className="st-hint" role="status">The daily automatic run is in progress. Try to fix is available again when it ends.</p> : null}
       {stuckRun ? <Button disabled={busy || autoRunning} onClick={() => void reset()}>Reset the interrupted run</Button> : null}
       <ErrorText text={error} />

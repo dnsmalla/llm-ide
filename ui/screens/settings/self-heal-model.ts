@@ -5,6 +5,7 @@ import { safeText } from "../shell/safe-text.ts";
 import type { SelfHealDiff, SelfHealPrepared, SelfHealVerified } from "./host.ts";
 import { isRecord } from "../../kit/src/decode.ts";
 import { plural } from "../../kit/src/format.ts";
+import { MAX_CHECK_TITLE, checkProblem, type CheckDraft } from "./self-improvement-model.ts";
 
 export type IncidentStatus = "new" | "fixing" | "proposed" | "ignored" | "needsHuman" | "fixed";
 export type IncidentSource = "ui" | "log" | "crash" | "server";
@@ -192,4 +193,33 @@ export function existingTestsWarning(files: readonly string[]): string | null {
 export function isTestFile(path: string): boolean {
   const p = path.replaceAll("\\", "/");
   return /(^|\/)(tests?|__tests__)\//.test(p) || /\.(test|spec)\.[^/]+$/.test(p) || /_tests?\.[^/]+$/.test(p);
+}
+
+/** The command that runs one test file from the repo root (where the Loop's verify commands run), or null. */
+export function testCommandFor(path: string): string | null {
+  if (/[^A-Za-z0-9._/@-]/.test(path) || path.includes("..")) return null;
+  const ext = /^extension\/(tests\/[^/]+\.test\.mjs)$/.exec(path);
+  if (ext) return `cd extension && node --test ${ext[1]}`;
+  const ui = /^ui\/screens\/(?:[^/]+\/)*tests\/[^/]+\.test\.(?:mjs|ts)$/.test(path);
+  if (ui) return `cd desktop && node --test --experimental-strip-types ../${path}`;
+  const desk = /^desktop\/(scripts\/[^/]+\.test\.mjs)$/.exec(path);
+  if (desk) return `cd desktop && node --test --experimental-strip-types ${desk[1]}`;
+  if (/^scripts\/[^/]+\.test\.mjs$/.test(path)) return `node --test ${path}`;
+  return null;
+}
+
+/**
+ * The regression check a Self-Heal fix earns: its test files' commands (up to three), named after the first incident.
+ * Null when no changed file is a runnable test or the draft would not save.
+ */
+export function regressionDraftFor(files: readonly string[], incidents: readonly { message: string; category: string }[], now = new Date()): CheckDraft | null {
+  const commands = files.flatMap((f) => { const c = testCommandFor(f); return c ? [c] : []; }).slice(0, 3);
+  if (commands.length === 0) return null;
+  const first = incidents[0];
+  const line = first?.message.split("\n")[0].trim() ?? "";
+  const title = line ? `Self-Heal: ${line}`.slice(0, MAX_CHECK_TITLE).trimEnd() : "Self-Heal fix test";
+  const day = now.toISOString().slice(0, 10);
+  const from = first?.category ? ` (${first.category})` : "";
+  const draft = { title, verify: commands.join(" && "), why: `Added after a Self-Heal fix on ${day}${from}. It must pass while that bug stays fixed.` };
+  return checkProblem(draft) === null ? draft : null;
 }
