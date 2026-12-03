@@ -52,9 +52,9 @@ An unsigned dry run uses no environment and no secret.
 | `MAC_CERT_PASSWORD` | Password of that `.p12` | Every signed run |
 | `MAC_CI_KEYCHAIN_PASSWORD` | Any random string; protects the CI keychain | Every signed run |
 | `MAC_SIGN_IDENTITY` | `Developer ID Application: Name (TEAMID)` | Every signed run |
-| `MAC_NOTARY_APPLE_ID` | Apple ID used to notarize | Every signed run |
-| `MAC_NOTARY_PASSWORD` | App-specific password for that Apple ID | Every signed run |
-| `MAC_NOTARY_TEAM_ID` | Apple team id | Every signed run |
+| `MAC_NOTARY_API_KEY_P8_BASE64` | App Store Connect API key (`AuthKey_<id>.p8`), base64. Notarisation needs no Apple ID password | Every signed run |
+| `MAC_NOTARY_API_KEY_ID` | That key's Key ID | Every signed run |
+| `MAC_NOTARY_API_ISSUER` | The team's Issuer ID (App Store Connect, Users and Access, Integrations) | Every signed run |
 | `DESKTOP_UPDATER_PRIVATE_KEY` | Updater private key (file content) | Every signed run |
 | `DESKTOP_UPDATER_KEY_PASSWORD` | Its password | Every signed run |
 | `DESKTOP_WIN_AZURE_CLIENT_ID`, `..._CLIENT_SECRET`, `..._TENANT_ID`, `DESKTOP_WIN_SIGN_ENDPOINT`, `..._SIGN_ACCOUNT`, `..._SIGN_PROFILE` | Azure Artifact Signing | Only a dry run with `windows_signed`. Tag releases never need them |
@@ -77,6 +77,15 @@ Choose a password. Then:
 2. Put the content of `~/.llmide-desktop-updater.key` in the secret `DESKTOP_UPDATER_PRIVATE_KEY`, and the password
    in `DESKTOP_UPDATER_KEY_PASSWORD`.
 3. Keep two offline copies of the key file and the password: a password manager and an encrypted USB stick.
+
+Done on 2026-12-04: the public key is committed, the private key is `~/.llmide-desktop-updater.key` on the owner's Mac,
+and its random password is the login-keychain item `llmide-desktop-updater-key-password`
+(`security find-generic-password -s llmide-desktop-updater-key-password -w` prints it). Set the two secrets from them:
+
+```bash
+gh secret set DESKTOP_UPDATER_PRIVATE_KEY --env desktop-release < ~/.llmide-desktop-updater.key
+security find-generic-password -s llmide-desktop-updater-key-password -w | gh secret set DESKTOP_UPDATER_KEY_PASSWORD --env desktop-release
+```
 
 ## 3. Dry runs
 

@@ -63,15 +63,15 @@ jobs:
           MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
           MAC_CI_KEYCHAIN_PASSWORD: ${{ secrets.MAC_CI_KEYCHAIN_PASSWORD }}
           MAC_SIGN_IDENTITY: ${{ secrets.MAC_SIGN_IDENTITY }}
-          MAC_NOTARY_APPLE_ID: ${{ secrets.MAC_NOTARY_APPLE_ID }}
-          MAC_NOTARY_PASSWORD: ${{ secrets.MAC_NOTARY_PASSWORD }}
-          MAC_NOTARY_TEAM_ID: ${{ secrets.MAC_NOTARY_TEAM_ID }}
+          MAC_NOTARY_API_KEY_P8_BASE64: ${{ secrets.MAC_NOTARY_API_KEY_P8_BASE64 }}
+          MAC_NOTARY_API_KEY_ID: ${{ secrets.MAC_NOTARY_API_KEY_ID }}
+          MAC_NOTARY_API_ISSUER: ${{ secrets.MAC_NOTARY_API_ISSUER }}
           DESKTOP_UPDATER_PRIVATE_KEY: ${{ secrets.DESKTOP_UPDATER_PRIVATE_KEY }}
           DESKTOP_UPDATER_KEY_PASSWORD: ${{ secrets.DESKTOP_UPDATER_KEY_PASSWORD }}
         run: |
           missing=()
           for n in MAC_CERT_P12_BASE64 MAC_CERT_PASSWORD MAC_CI_KEYCHAIN_PASSWORD MAC_SIGN_IDENTITY \
-                   MAC_NOTARY_APPLE_ID MAC_NOTARY_PASSWORD MAC_NOTARY_TEAM_ID \
+                   MAC_NOTARY_API_KEY_P8_BASE64 MAC_NOTARY_API_KEY_ID MAC_NOTARY_API_ISSUER \
                    DESKTOP_UPDATER_PRIVATE_KEY DESKTOP_UPDATER_KEY_PASSWORD; do
             [ -z "${!n}" ] && missing+=("$n")
           done
@@ -180,6 +180,18 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_NAME"
           security list-keychains -d user -s "$KEYCHAIN_NAME" $(security list-keychains -d user | tr -d '"')
           rm -f "$p12"
+      # Notarisation uses an App Store Connect API key (no Apple ID password anywhere). The key file lives in a private
+      # folder for this job only; the clean-up step removes it.
+      - name: Write the notary API key
+        if: runner.os == 'macOS' && env.SIGNED == 'true'
+        env:
+          P8_BASE64: ${{ secrets.MAC_NOTARY_API_KEY_P8_BASE64 }}
+        run: |
+          mkdir -m 700 -p "$RUNNER_TEMP/notary"
+          (umask 077 && echo "$P8_BASE64" | base64 --decode > "$RUNNER_TEMP/notary/AuthKey.p8")
+          # Fail here, not after the whole build, when the secret is not a .p8 private key (nothing of it is printed).
+          grep -q -- '-----BEGIN PRIVATE KEY-----' "$RUNNER_TEMP/notary/AuthKey.p8" || { echo "::error::MAC_NOTARY_API_KEY_P8_BASE64 is not a base64 .p8 private key"; exit 1; }
+          echo "NOTARY_KEY_PATH=$RUNNER_TEMP/notary/AuthKey.p8" >> "$GITHUB_ENV"
       - name: Sign the core's nested binaries (Developer ID, hardened runtime)
         if: runner.os == 'macOS' && env.SIGNED == 'true'
         env:
@@ -238,9 +250,9 @@ jobs:
         env:
           LLMIDE_OMIT_SOURCE_ROOT: '1'
           APPLE_SIGNING_IDENTITY: ${{ env.SIGNED == 'true' && runner.os == 'macOS' && secrets.MAC_SIGN_IDENTITY || '' }}
-          APPLE_ID: ${{ env.SIGNED == 'true' && runner.os == 'macOS' && secrets.MAC_NOTARY_APPLE_ID || '' }}
-          APPLE_PASSWORD: ${{ env.SIGNED == 'true' && runner.os == 'macOS' && secrets.MAC_NOTARY_PASSWORD || '' }}
-          APPLE_TEAM_ID: ${{ env.SIGNED == 'true' && runner.os == 'macOS' && secrets.MAC_NOTARY_TEAM_ID || '' }}
+          APPLE_API_KEY: ${{ env.SIGNED == 'true' && runner.os == 'macOS' && secrets.MAC_NOTARY_API_KEY_ID || '' }}
+          APPLE_API_ISSUER: ${{ env.SIGNED == 'true' && runner.os == 'macOS' && secrets.MAC_NOTARY_API_ISSUER || '' }}
+          APPLE_API_KEY_PATH: ${{ env.SIGNED == 'true' && runner.os == 'macOS' && env.NOTARY_KEY_PATH || '' }}
           AZURE_CLIENT_ID: ${{ env.WIN_SIGNED == 'true' && runner.os == 'Windows' && secrets.DESKTOP_WIN_AZURE_CLIENT_ID || '' }}
           AZURE_CLIENT_SECRET: ${{ env.WIN_SIGNED == 'true' && runner.os == 'Windows' && secrets.DESKTOP_WIN_AZURE_CLIENT_SECRET || '' }}
           AZURE_TENANT_ID: ${{ env.WIN_SIGNED == 'true' && runner.os == 'Windows' && secrets.DESKTOP_WIN_AZURE_TENANT_ID || '' }}
@@ -266,22 +278,23 @@ jobs:
         if: runner.os == 'macOS' && env.SIGNED == 'true'
         env:
           IDENTITY: ${{ secrets.MAC_SIGN_IDENTITY }}
-          NOTARY_APPLE_ID: ${{ secrets.MAC_NOTARY_APPLE_ID }}
-          NOTARY_PASSWORD: ${{ secrets.MAC_NOTARY_PASSWORD }}
-          NOTARY_TEAM_ID: ${{ secrets.MAC_NOTARY_TEAM_ID }}
+          NOTARY_KEY_ID: ${{ secrets.MAC_NOTARY_API_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.MAC_NOTARY_API_ISSUER }}
         run: |
           app="$BUNDLE/macos/LLM-IDE.app"
           codesign --verify --deep --strict --verbose=2 "$app"
           spctl -a -vvv -t exec "$app"
           dmg=$(ls "$BUNDLE"/dmg/*.dmg | head -n1)
           codesign --force --timestamp --sign "$IDENTITY" "$dmg"
-          xcrun notarytool submit "$dmg" --apple-id "$NOTARY_APPLE_ID" --password "$NOTARY_PASSWORD" --team-id "$NOTARY_TEAM_ID" --wait
+          xcrun notarytool submit "$dmg" --key "$NOTARY_KEY_PATH" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER" --wait
           xcrun stapler staple "$dmg"
           xcrun stapler validate "$dmg"
           spctl -a -vvv -t open --context context:primary-signature "$dmg"
       - name: Clean up the ephemeral keychain
         if: always() && runner.os == 'macOS'
-        run: security delete-keychain "$KEYCHAIN_NAME" || true
+        run: |
+          security delete-keychain "$KEYCHAIN_NAME" || true
+          rm -rf "$RUNNER_TEMP/notary"
       - name: Verify the macOS bundle
         if: runner.os == 'macOS'
         run: node desktop/scripts/verify-bundle.mjs "$BUNDLE/macos/LLM-IDE.app"

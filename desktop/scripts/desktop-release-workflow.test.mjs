@@ -49,7 +49,7 @@ test('the Windows step re-checks the installed core for the SDK binary before sm
   assert.ok(i < wf.indexOf('smoke-app.mjs', wf.indexOf('(Windows)')));
 });
 
-const MAC_SECRETS = ['MAC_CERT_P12_BASE64', 'MAC_CERT_PASSWORD', 'MAC_CI_KEYCHAIN_PASSWORD', 'MAC_SIGN_IDENTITY', 'MAC_NOTARY_APPLE_ID', 'MAC_NOTARY_PASSWORD', 'MAC_NOTARY_TEAM_ID'];
+const MAC_SECRETS = ['MAC_CERT_P12_BASE64', 'MAC_CERT_PASSWORD', 'MAC_CI_KEYCHAIN_PASSWORD', 'MAC_SIGN_IDENTITY', 'MAC_NOTARY_API_KEY_P8_BASE64', 'MAC_NOTARY_API_KEY_ID', 'MAC_NOTARY_API_ISSUER'];
 
 test('a signed run checks every macOS secret before building', () => {
   const wf = rel();
@@ -60,7 +60,9 @@ test('a signed run checks every macOS secret before building', () => {
 test('macOS: nested binaries signed before the build, dmg notarized and stapled, Gatekeeper checked', () => {
   const wf = rel();
   assert.ok(wf.indexOf('macos-sign-nested.sh') < wf.indexOf('npm run tauri build'));
-  assert.match(wf, /xcrun notarytool submit .*--wait/);
+  assert.match(wf, /xcrun notarytool submit .*--key "\$NOTARY_KEY_PATH" .*--wait/);
+  assert.doesNotMatch(wf, /--apple-id|APPLE_PASSWORD|MAC_NOTARY_PASSWORD/, 'notarisation uses the API key, never an Apple ID password');
+  assert.match(wf, /rm -rf "\$RUNNER_TEMP\/notary"/, 'the key file is removed at the end');
   assert.match(wf, /xcrun stapler staple/);
   assert.match(wf, /spctl -a -vvv -t exec/);
   assert.match(wf, /security delete-keychain/);
