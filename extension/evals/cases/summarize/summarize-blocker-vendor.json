@@ -1,0 +1,47 @@
+{
+  "id": "summarize-blocker-vendor",
+  "family": "summarize",
+  "sets": [
+    "full"
+  ],
+  "input": {
+    "title": "Import feature status",
+    "language": "en",
+    "started_at": "2026-11-27T09:00:00Z",
+    "duration_seconds": 420,
+    "participants": [
+      "Sam",
+      "Ravi",
+      "Tom"
+    ],
+    "transcript": "Sam: Quick status on the import feature.\nRavi: The importer is done, but I am blocked on the vendor sandbox.\nSam: What exactly is missing?\nRavi: Their sandbox API key has not arrived, so I cannot test the import against real files.\nSam: Did you ask them again?\nRavi: Yes, twice. No reply since Monday.\nSam: Okay, that is a blocker. Who owns the vendor relationship?\nRavi: Tom does. I'll message him now.\nSam: Good. Anything else blocking?\nRavi: No, the rest of the tests pass.\nSam: Great. Let's revisit tomorrow.\nRavi: Sounds good.\nSam: Thanks.\nRavi: Bye.\nSam: Bye."
+  },
+  "note": "Full set only: a blocker transcript. blockers must name the vendor.",
+  "checks": [
+    {
+      "type": "type",
+      "path": "gist",
+      "value": "string"
+    },
+    {
+      "type": "minItems",
+      "path": "tldr",
+      "value": 1
+    },
+    {
+      "type": "maxItems",
+      "path": "tldr",
+      "value": 5
+    },
+    {
+      "type": "minItems",
+      "path": "blockers",
+      "value": 1
+    },
+    {
+      "type": "includes",
+      "path": "blockers.0.text",
+      "value": "vendor"
+    }
+  ]
+}

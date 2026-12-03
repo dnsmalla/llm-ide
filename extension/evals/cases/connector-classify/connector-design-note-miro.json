@@ -1,0 +1,9 @@
+{ "id": "connector-design-note-miro", "family": "connector-classify", "sets": ["small", "full"],
+  "input": { "source": "miro", "title": "Checkout flow board, sticky note", "date": "2026-11-22",
+    "text": "Design decision: the payment step moves before the address form, because 60 percent of users abandon at the address step. Revisit once we have the A/B results." },
+  "checks": [
+    { "type": "oneOf", "path": "category", "values": ["design", "decision"] },
+    { "type": "equals", "path": "noteWorthy", "value": true },
+    { "type": "type", "path": "summary", "value": "string" },
+    { "type": "maxLength", "path": "summary", "value": 140, "required": false }
+  ] }

@@ -1,0 +1,60 @@
+{
+  "id": "summarize-decision-ship",
+  "family": "summarize",
+  "sets": [
+    "small",
+    "full"
+  ],
+  "input": {
+    "title": "Release check-in",
+    "language": "en",
+    "started_at": "2026-11-25T10:00:00Z",
+    "duration_seconds": 900,
+    "participants": [
+      "Priya",
+      "Marco",
+      "Lena"
+    ],
+    "transcript": "Priya: Thanks everyone for joining. Let's start with the release.\nMarco: The beta has been stable for a week with no crashes.\nPriya: Good. Are we ready to go live?\nMarco: Yes, the only open item is the store listing screenshots, and those are done.\nLena: Support is asking for a rollback plan in case the import fails.\nPriya: Fair. The rollback is a feature flag, so we can switch it off in minutes.\nLena: That works for me.\nMarco: Then the risk is acceptable.\nPriya: We decided to ship on the 12th.\nPriya: Any other topics?\nMarco: Nothing from my side.\nLena: Nothing from me either.\nPriya: Thanks, that's all. Talk Friday.\nMarco: Bye.\nLena: Bye."
+  },
+  "checks": [
+    {
+      "type": "type",
+      "path": "gist",
+      "value": "string"
+    },
+    {
+      "type": "maxLength",
+      "path": "gist",
+      "value": 140,
+      "required": false
+    },
+    {
+      "type": "minItems",
+      "path": "tldr",
+      "value": 1
+    },
+    {
+      "type": "maxItems",
+      "path": "tldr",
+      "value": 5
+    },
+    {
+      "type": "minItems",
+      "path": "decisions",
+      "value": 1
+    },
+    {
+      "type": "matches",
+      "path": "decisions.0.text",
+      "pattern": "ship|release|go live|launch|12th",
+      "flags": "i"
+    },
+    {
+      "type": "maxItems",
+      "path": "blockers",
+      "value": 0,
+      "required": false
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+{ "id": "connector-bot-digest", "family": "connector-classify", "sets": ["small", "full"],
+  "input": { "source": "slack", "title": "#alerts bot", "date": "2026-11-24",
+    "text": "Daily digest bot: nothing new today. No action needed." },
+  "checks": [
+    { "type": "oneOf", "path": "category", "values": ["chatter", "noise"] },
+    { "type": "equals", "path": "noteWorthy", "value": false }
+  ] }

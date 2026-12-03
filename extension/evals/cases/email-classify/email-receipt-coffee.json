@@ -1,0 +1,7 @@
+{ "id": "email-receipt-coffee", "family": "email-classify", "sets": ["small", "full"],
+  "input": { "from": "Coffee Shop <receipts@coffeeshop.test>", "date": "2026-11-18", "subject": "Receipt for your order #88213",
+    "body": "Thanks for your order. Total paid: $14.50 (card ending 4242). Items: 2 x flat white, 1 x croissant. Picked up at 8:14 AM." },
+  "checks": [
+    { "type": "equals", "path": "category", "value": "receipt" },
+    { "type": "equals", "path": "noteWorthy", "value": false }
+  ] }

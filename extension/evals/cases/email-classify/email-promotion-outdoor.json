@@ -1,0 +1,7 @@
+{ "id": "email-promotion-outdoor", "family": "email-classify", "sets": ["small", "full"],
+  "input": { "from": "Outdoor Gear <deals@outdoorgear.test>", "date": "2026-11-21", "subject": "Flash sale: 40% off everything this weekend",
+    "body": "Save big this weekend only. Use code SUMMER40 at checkout for 40% off all jackets and boots. Shop now before the sale ends Sunday." },
+  "checks": [
+    { "type": "oneOf", "path": "category", "values": ["marketing", "newsletter"] },
+    { "type": "equals", "path": "noteWorthy", "value": false }
+  ] }

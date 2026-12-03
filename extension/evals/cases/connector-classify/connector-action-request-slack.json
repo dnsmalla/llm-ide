@@ -1,0 +1,9 @@
+{ "id": "connector-action-request-slack", "family": "connector-classify", "sets": ["small", "full"],
+  "input": { "source": "slack", "title": "#ops thread", "date": "2026-11-24",
+    "text": "@dana can you rotate the staging API keys before Wednesday's release? It is blocking the deploy. Thanks!" },
+  "checks": [
+    { "type": "oneOf", "path": "category", "values": ["action_request", "work"] },
+    { "type": "equals", "path": "noteWorthy", "value": true },
+    { "type": "minItems", "path": "todos", "value": 1 },
+    { "type": "includes", "path": "todos.0.title", "value": "key" }
+  ] }

@@ -1,0 +1,7 @@
+{ "id": "email-dinner-invite", "family": "email-classify", "sets": ["small", "full"],
+  "input": { "from": "Sam <sam.friend@mail.test>", "date": "2026-11-19", "subject": "Dinner Saturday?",
+    "body": "Hey! Are you free for dinner this Saturday at 7? I found a new Thai place near the station. Let me know by Thursday so I can book a table. Cheers, Sam" },
+  "checks": [
+    { "type": "oneOf", "path": "category", "values": ["personal", "meeting"] },
+    { "type": "equals", "path": "noteWorthy", "value": true, "required": false }
+  ] }

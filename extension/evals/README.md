@@ -36,3 +36,19 @@ Cases must be deterministic to score. There is no LLM judge yet: every check is 
 - Patterns must stay simple. Cases are trusted, repo-authored files and nothing guards against a slow regex, so avoid catastrophic constructs such as nested quantifiers (`(a+)+`).
 - Each case needs at least one required check. A case file over 1 MiB is rejected at load time.
 - `runEval` aborts a case after `timeoutMs` (default 120 s): the adapter gets `signal` and the case is recorded with `error: "timeout after N s"`.
+
+## Running
+
+`adapters.mjs` builds the adapters for `email-classify`, `connector-classify` and `summarize` (the real features, each with the model forced). `scripts/eval.mjs` is the CLI.
+
+- `make eval-check`: validates every case and runs the CLI and adapter tests. No model call. Part of `make regression`.
+- `make eval MODEL=<id> [SET=small|full]`: runs the cases against a real model. It costs money. `SET` defaults to `small`. For one family, run `node scripts/eval.mjs --model <id> --family summarize`.
+- `node scripts/eval.mjs --compare A.json B.json`: prints the cases that changed between two runs, the summary of each, and a verdict (`better`, `worse` or `same`).
+
+A real run spends money. It calls the model through `ANTHROPIC_API_KEY` when that variable is set, else through your logged-in `claude` CLI (your subscription). The run uses a throwaway user, so the Anthropic keys stored in Settings are not used. A failed API call may fall back to the CLI within the same run. `estimatedUsd` is an estimate from the model price table in `kb/usage.mjs`, not a bill.
+
+Exit codes: `0` when the run completes (failed cases still exit 0; read the pass rate), `1` for an infrastructure error (a missing case, a write failure, a thrown adapter setup), `2` for bad usage. There is no `--fail-under` threshold.
+
+Each real run uses a temp data dir that is deleted afterwards. The result file is written to the OS temp dir as `eval-<model>-<timestamp>.json` (override with `--out FILE`) and holds `meta` (model, set, family, git HEAD), one entry per case with its checks, and `totals`. Each case records its `usage` (input, output, cache read and cache creation tokens from the usage ledger) and `estimatedUsd`; the totals sum both. The printed summary gives the pass rate, mean score, median time, tokens and estimated USD, and one line per failed case.
+
+A case that times out may keep running in the feature after the runner moves on, so its usage can fold into the next case's numbers. Use `--timeout` generously when measuring cost.

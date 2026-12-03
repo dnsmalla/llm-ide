@@ -110,7 +110,7 @@ test-ios-app:
 # graph-kit-checkout goes FIRST: it is a one-line precondition. The extension
 # suite (`make test`) and cargo (`make test-desktop`) stay separate: the
 # pre-push hook runs `make test` for extension/ pushes, desktop-ci runs cargo.
-regression: graph-kit-checkout graphkit-pin-check contract-gates test-desktop-node typecheck-desktop lint-ui agent-v2-gates graph-gates
+regression: graph-kit-checkout graphkit-pin-check contract-gates test-desktop-node typecheck-desktop lint-ui agent-v2-gates graph-gates eval-check
 
 # React hook-bug gate (rules-of-hooks + exhaustive-deps) for ui/screens, ui/kit/src,
 # desktop/src and web/src; ratcheted against scripts/ui-lint-baseline.json. Uses
@@ -214,6 +214,14 @@ inventory-check:
 dep-audit:
 	node --test scripts/dep-audit.test.mjs
 	node scripts/dep-audit.mjs
+
+# Golden evals (extension/evals): `make eval MODEL=<id> [SET=small|full]` runs the cases against a real model (costs money); `eval-check` only validates the cases (no model call) and is part of `make regression`.
+.PHONY: eval eval-check
+eval:
+	node scripts/eval.mjs --model "$(MODEL)" --set "$(or $(SET),small)"
+eval-check:
+	node --test scripts/eval.test.mjs
+	node scripts/eval.mjs --dry-run --set full
 
 # Third-party notices: regenerate THIRD-PARTY-NOTICES.md from the lockfiles (names, versions, declared licences).
 # `cargo metadata` may need the network. Run it after a dependency change; `notices-check` says when it is stale.

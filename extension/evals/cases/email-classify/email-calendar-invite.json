@@ -1,0 +1,5 @@
+{ "id": "email-calendar-invite", "family": "email-classify", "sets": ["full"],
+  "input": { "from": "Calendar <invites@calendar.test>", "date": "2026-12-01", "subject": "Invitation: Design sync, Tue Dec 8 10:00-10:30",
+    "body": "You have been invited to Design sync. When: Tuesday, December 8, 2026, 10:00 to 10:30 (Europe/London). Where: Room 4B. Organizer: Lee Chen." },
+  "note": "Full set only: checks the category alone, noteWorthy is left to the model.",
+  "checks": [ { "type": "equals", "path": "category", "value": "meeting" } ] }

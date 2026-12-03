@@ -1,0 +1,65 @@
+{
+  "id": "summarize-actions-docs",
+  "family": "summarize",
+  "sets": [
+    "small",
+    "full"
+  ],
+  "input": {
+    "title": "Docs backlog",
+    "language": "en",
+    "started_at": "2026-11-26T14:00:00Z",
+    "duration_seconds": 600,
+    "participants": [
+      "Ana",
+      "Ben",
+      "Alice"
+    ],
+    "transcript": "Ana: Let's go through the documentation backlog.\nBen: The API reference is outdated since the v2 change.\nAna: Right. Alice, can you take the API reference update?\nAlice: Sure, I will update the docs by Monday.\nBen: Also the quickstart still shows the old login flow, which is a known gap.\nAna: Good to know, we will look at that later.\nAlice: Sounds good.\nAna: Good. Anything else?\nBen: No, that's it.\nAna: Thanks all, see you tomorrow.\nAlice: Thanks.\nBen: See you.\nAna: Bye."
+  },
+  "checks": [
+    {
+      "type": "type",
+      "path": "gist",
+      "value": "string"
+    },
+    {
+      "type": "maxLength",
+      "path": "gist",
+      "value": 140,
+      "required": false
+    },
+    {
+      "type": "minItems",
+      "path": "tldr",
+      "value": 1
+    },
+    {
+      "type": "maxItems",
+      "path": "tldr",
+      "value": 5
+    },
+    {
+      "type": "minItems",
+      "path": "actions",
+      "value": 1
+    },
+    {
+      "type": "includes",
+      "path": "actions.0.owner",
+      "value": "Alice"
+    },
+    {
+      "type": "matches",
+      "path": "actions.0.text",
+      "pattern": "updat|revis|refresh|rewrit",
+      "flags": "i"
+    },
+    {
+      "type": "maxItems",
+      "path": "blockers",
+      "value": 0,
+      "required": false
+    }
+  ]
+}

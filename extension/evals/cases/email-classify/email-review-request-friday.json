@@ -1,0 +1,10 @@
+{ "id": "email-review-request-friday", "family": "email-classify", "sets": ["small", "full"],
+  "input": { "from": "Priya Shah <priya@work.test>", "date": "2026-11-23", "subject": "Please review the Q3 budget draft by Friday",
+    "body": "Hi, could you review the attached Q3 budget draft and send me your comments by Friday? The finance review meeting is on Monday, so I need them before then. Thanks, Priya" },
+  "note": "Checks the todo title (todos is an array of objects, so includes cannot search it directly).",
+  "checks": [
+    { "type": "oneOf", "path": "category", "values": ["work", "action_request"] },
+    { "type": "equals", "path": "noteWorthy", "value": true },
+    { "type": "minItems", "path": "todos", "value": 1 },
+    { "type": "includes", "path": "todos.0.title", "value": "budget" }
+  ] }
