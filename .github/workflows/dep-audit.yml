@@ -4,7 +4,7 @@ name: dep-audit
 # never changes a dependency and never opens a pull request.
 #   npm:   `make dep-audit` (scripts/dep-audit.mjs). A high or critical advisory fails the job unless
 #          scripts/dep-audit-allow.json lists it with a reason and a date that has not passed.
-#   cargo: `cargo audit` over the three Cargo.lock files. Findings are warnings for now (see the job).
+#   cargo: `cargo audit` over the three Cargo.lock files. A vulnerability fails the job; its warnings do not.
 
 on:
   workflow_dispatch:
@@ -39,9 +39,8 @@ jobs:
   cargo:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # shortcut: findings do not fail the job yet, because cargo audit has never been run on these lockfiles; make it
-    # blocking (drop continue-on-error) after the first run has been read and any finding fixed or listed.
-    continue-on-error: true
+    # A vulnerability fails the job; cargo audit's warnings (unmaintained, unsound, yanked) do not. First read on
+    # 2026-12-03: no vulnerability in any of the three lockfiles, 11 warnings in desktop/src-tauri.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Install cargo-audit

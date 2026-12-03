@@ -34,9 +34,11 @@ Agent work that needs no decision:
 
 ## Next
 
-- **Read the first `cargo audit` run** of the new `dep-audit` workflow and make that job blocking. The npm half is
-  blocking already (`make dep-audit`; one advisory with no fix, `cross-spawn` through the Claude Agent SDK, is listed in
-  `scripts/dep-audit-allow.json` until 2027-01-15).
+- **Dependency audit follow-up.** `make dep-audit` and the weekly `dep-audit` workflow are blocking for npm and cargo.
+  Open: one npm advisory with no fix (`cross-spawn` through the Claude Agent SDK, allowed in
+  `scripts/dep-audit-allow.json` until 2027-01-15), and 11 cargo warnings in `desktop/src-tauri` (unmaintained
+  `chrono`, `zbus`/`zvariant` family and `proc-macro-error`, unsound `glib` < 0.20, two yanked crates) that arrive
+  through Tauri and the keyring and need upstream updates.
 - **Third-party notices** for npm, cargo and the bundled Node (the repo is MIT; the bundle ships other licences).
 - **Self-improvement, closing the loop further:**
   - Retire a Self-Heal note once its category has not come back for a set time, and mark a note superseded when a
