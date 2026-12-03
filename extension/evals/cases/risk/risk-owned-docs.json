@@ -1,0 +1,8 @@
+{ "id": "risk-owned-docs", "family": "risk", "sets": ["small", "full"],
+  "input": { "tasks": [
+    { "id": "t1", "title": "Update the README install section", "description": "Replace the old npm command with the new one.", "owner": "ana", "estimateDays": 1 }
+  ] },
+  "checks": [
+    { "type": "equals", "path": "tasks.0.risk", "value": "low" },
+    { "type": "minLength", "path": "tasks.0.riskReason", "value": 1 }
+  ] }

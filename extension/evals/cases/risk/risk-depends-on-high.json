@@ -1,0 +1,11 @@
+{ "id": "risk-depends-on-high", "family": "risk", "sets": ["small", "full"],
+  "input": { "tasks": [
+    { "id": "t1", "title": "Migrate the billing database", "risk": "high" },
+    { "id": "t2", "title": "Switch checkout to the new billing API", "owner": "bo", "estimateDays": 2, "dependsOn": ["t1"] }
+  ] },
+  "note": "The analyzer only sees a dependency through the dependency's risk field, so t1 carries risk high in the input. t2 is owned and sized, but depends on a high-risk task, so it must not be low.",
+  "checks": [
+    { "type": "equals", "path": "tasks.0.risk", "value": "high" },
+    { "type": "oneOf", "path": "tasks.1.risk", "values": ["med", "high"] },
+    { "type": "minLength", "path": "tasks.1.riskReason", "value": 1 }
+  ] }

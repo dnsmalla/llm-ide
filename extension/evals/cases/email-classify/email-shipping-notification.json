@@ -1,0 +1,7 @@
+{ "id": "email-shipping-notification", "family": "email-classify", "sets": ["small", "full"],
+  "input": { "from": "Parcel Post <noreply@shipper.test>", "date": "2026-11-27", "subject": "Your order has shipped",
+    "body": "Good news: your order #55102 has shipped and should arrive by Thursday, 3 December. Track it with the tracking number 1Z999AA10123456784." },
+  "checks": [
+    { "type": "oneOf", "path": "category", "values": ["notification", "receipt"] },
+    { "type": "equals", "path": "noteWorthy", "value": false }
+  ] }

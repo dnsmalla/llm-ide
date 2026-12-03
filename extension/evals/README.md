@@ -39,7 +39,7 @@ Cases must be deterministic to score. There is no LLM judge yet: every check is 
 
 ## Running
 
-`adapters.mjs` builds the adapters for `email-classify`, `connector-classify` and `summarize` (the real features, each with the model forced). `scripts/eval.mjs` is the CLI.
+`adapters.mjs` builds the adapters for `email-classify`, `connector-classify`, `summarize` and `risk` (the real features, each with the model forced). The `risk` case input is `{ tasks }`, and its output is the plan with each task's `risk` and `riskReason`. `scripts/eval.mjs` is the CLI.
 
 - `make eval-check`: validates every case and runs the CLI and adapter tests. No model call. Part of `make regression`.
 - `make eval MODEL=<id> [SET=small|full]`: runs the cases against a real model. It costs money. `SET` defaults to `small`. For one family, run `node scripts/eval.mjs --model <id> --family summarize`.

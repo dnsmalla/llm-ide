@@ -1,0 +1,7 @@
+{ "id": "email-newsletter-unsubscribe", "family": "email-classify", "sets": ["small", "full"],
+  "input": { "from": "Data Weekly <digest@newsletter.test>", "date": "2026-11-26", "subject": "This week in data engineering",
+    "body": "Top stories: new Parquet tooling, a benchmark of query engines, and this week's job listings. Read more on our site.\n\nYou are receiving this email because you subscribed to the weekly digest. To unsubscribe, click the link in the footer or manage your preferences." },
+  "checks": [
+    { "type": "oneOf", "path": "category", "values": ["newsletter", "marketing"] },
+    { "type": "equals", "path": "noteWorthy", "value": false }
+  ] }

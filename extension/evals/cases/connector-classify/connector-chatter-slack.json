@@ -1,0 +1,7 @@
+{ "id": "connector-chatter-slack", "family": "connector-classify", "sets": ["small", "full"],
+  "input": { "source": "slack", "title": "#random", "date": "2026-11-28",
+    "text": "Ha, great photo from the team lunch! Thanks for sharing it." },
+  "checks": [
+    { "type": "oneOf", "path": "category", "values": ["chatter", "noise"] },
+    { "type": "equals", "path": "noteWorthy", "value": false }
+  ] }

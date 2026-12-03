@@ -56,6 +56,28 @@ const CANNED = [
   { needle: 'blocked on the vendor sandbox', answer: SUMMARY({
     gist: 'Import feature blocked on a vendor key.', blockers: [{ text: 'Waiting on the vendor sandbox API key' }],
   }) },
+  { needle: 'Q4計画書', answer: {
+    category: 'work', noteWorthy: true, summary: 'Review the Q4 plan and reply by December 2.',
+    todos: [TODO('Review the Q4 plan and reply', 'Reply by 2026-12-02', '2026-12-02')],
+  } },
+  { needle: 'This week in data engineering', answer: EMAIL_NO('newsletter') },
+  { needle: 'order #55102 has shipped', answer: EMAIL_NO('notification') },
+  { needle: 'Decision: we keep the annual plan', answer: {
+    category: 'decision', noteWorthy: true, summary: 'Annual plan stays at 10 percent off.', todos: [],
+  } },
+  { needle: 'great photo from the team lunch', answer: { category: 'chatter', noteWorthy: false, summary: '', todos: [] } },
+  { needle: 'We agreed to approve two engineering hires', answer: SUMMARY({
+    gist: 'Hiring budget approved for two engineering hires.',
+    actions: [{ owner: 'Erin', text: 'Send the revised plan to finance', due: 'December 18' }],
+    decisions: [{ text: 'Approve the hiring budget' }],
+  }) },
+  { needle: 'Yesterday I finished the login page', answer: SUMMARY({ gist: 'Login page done, invoice export in progress.' }) },
+  { needle: 'Sort out the thing', answer: { risks: [{ idx: 0, risk: 'high', reason: 'No owner and no estimate on a vague task.' }] } },
+  { needle: 'Update the README install section', answer: { risks: [{ idx: 0, risk: 'low', reason: 'Small docs change with an owner and estimate.' }] } },
+  { needle: 'Switch checkout to the new billing API', answer: { risks: [
+    { idx: 0, risk: 'high', reason: 'Billing migration with no owner or estimate.' },
+    { idx: 1, risk: 'med', reason: 'Depends on the high-risk billing migration.' },
+  ] } },
 ];
 
 function fakeRunClaude(calls = []) {

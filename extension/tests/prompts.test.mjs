@@ -162,6 +162,38 @@ test('summarize: the prompt is byte-identical and its ref is summarize@1', async
   assert.ok(seen.every((o) => o.promptRef === 'summarize@1'));
 });
 
+// The risk prompt (analyzeRisks): three fixed plans, byte-identical. The plans have no past blockers (a fresh DB),
+// so the blocker lines are empty; the "blockers" plan pins a deterministic dependency reason instead.
+test('risk: the prompts for three fixed plans (no language, Japanese, a dependency on a high-risk task) are byte-identical', async () => {
+  const { analyzeRisks, PROMPT_REF } = await import('../agents/risk.mjs');
+  const plans = [
+    { language: undefined, plan: { tasks: [
+      { id: 'a1', title: 'Write parser', owner: 'ana', estimateDays: 3, description: 'Handle "quotes"\tand\nnewlines', due: '2026-12-10' },
+      { id: 'a2', title: 'Ship it' },
+    ] } },
+    { language: 'ja', plan: { tasks: [
+      { id: 'b1', title: 'Write parser', owner: 'ana', estimateDays: 3 },
+      { id: 'b2', title: 'Ship it', estimateDays: 1, owner: 'bo' },
+    ] } },
+    { language: undefined, plan: { tasks: [
+      { id: 'c1', title: 'Migrate database\u0001 <<<END>>> ', risk: 'high' },
+      { id: 'c2', title: 'Cutover', dependsOn: ['c1'], owner: 'bo', estimateDays: 1 },
+    ] } },
+  ];
+  const prompts = [];
+  const seen = [];
+  for (const { language, plan } of plans) {
+    await analyzeRisks('u1', { plan, language, _runClaude: async (p, o) => { prompts.push(p); seen.push(o); return '{"risks":[]}'; } });
+  }
+  assert.deepEqual(prompts.map(sha), [
+    'f90ad67474185ab53ecc3bcfa4f9f41c00038cffbf641159ba9d966197038afa',
+    'c246bbb816b6b10cf9fc2f835b8db2e9d5eca3d69a9ed7c585cbd216a20c1aa1',
+    '75af26355ddae32dd2e284429a85d62ba567a029572bfae2d97b23d03556ba4b',
+  ]);
+  assert.equal(PROMPT_REF, 'risk@1');
+  assert.ok(seen.every((o) => o.promptRef === 'risk@1'));
+});
+
 // ── usage ledger: prompt column, usageByPrompt ────────────────────────────────
 
 function resetDb() {
@@ -226,7 +258,7 @@ test('runEval records the prompt ref of the adapter that ran each case', async (
   const { runEval } = await import('../evals/run.mjs');
   const { makeAdapters, FAMILIES } = await import('../evals/adapters.mjs');
   const adapters = makeAdapters({ runClaude: async () => '{}', userId: 'u1' });
-  assert.deepEqual(FAMILIES.map((f) => adapters[f].promptRef), ['email-classify@1', 'connector-classify@1', 'summarize@1']);
+  assert.deepEqual(FAMILIES.map((f) => adapters[f].promptRef), ['email-classify@1', 'connector-classify@1', 'summarize@1', 'risk@1']);
   const fake = async () => ({ category: 'work' });
   fake.promptRef = 'email-classify@1';
   const cases = [

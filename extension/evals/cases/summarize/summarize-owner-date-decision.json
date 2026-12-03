@@ -1,0 +1,17 @@
+{
+  "id": "summarize-owner-date-decision",
+  "family": "summarize",
+  "sets": ["small", "full"],
+  "input": {
+    "title": "Hiring budget sign-off",
+    "language": "en",
+    "started_at": "2026-12-01T15:00:00Z",
+    "duration_seconds": 480,
+    "participants": ["Dev", "Erin"],
+    "transcript": "Dev: Let's settle the hiring budget.\nErin: We agreed to approve two engineering hires for Q1.\nDev: Good. Who sends the revised plan to finance?\nErin: I will send the revised plan to finance by December 18.\nDev: Decision made: the hiring budget is approved.\nErin: Thanks.\nDev: Bye."
+  },
+  "checks": [
+    { "type": "minItems", "path": "decisions", "value": 1 },
+    { "type": "includes", "path": "actions.0.owner", "value": "Erin" },
+    { "type": "matches", "path": "actions.0.due", "pattern": "18|dec", "flags": "i" }
+  ] }

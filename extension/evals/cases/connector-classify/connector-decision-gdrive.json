@@ -1,0 +1,8 @@
+{ "id": "connector-decision-gdrive", "family": "connector-classify", "sets": ["small", "full"],
+  "input": { "source": "gdrive", "title": "Pricing review notes", "date": "2026-11-28",
+    "text": "Decision: we keep the annual plan at 10 percent off. Chen owns the pricing page update, due 2026-12-15." },
+  "checks": [
+    { "type": "oneOf", "path": "category", "values": ["decision", "work"] },
+    { "type": "equals", "path": "noteWorthy", "value": true },
+    { "type": "type", "path": "summary", "value": "string" }
+  ] }

@@ -1,0 +1,17 @@
+{
+  "id": "summarize-standup-no-blockers",
+  "family": "summarize",
+  "sets": ["small", "full"],
+  "input": {
+    "title": "Daily standup",
+    "language": "en",
+    "started_at": "2026-12-02T09:30:00Z",
+    "duration_seconds": 240,
+    "participants": ["Ana", "Ben"],
+    "transcript": "Ana: Yesterday I finished the login page.\nBen: Today I am working on the invoice export.\nAna: No blockers from me.\nBen: No blockers either.\nAna: Thanks, see you tomorrow."
+  },
+  "checks": [
+    { "type": "type", "path": "gist", "value": "string" },
+    { "type": "minItems", "path": "tldr", "value": 1 },
+    { "type": "maxItems", "path": "blockers", "value": 0, "required": false }
+  ] }

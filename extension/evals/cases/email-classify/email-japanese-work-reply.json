@@ -1,0 +1,8 @@
+{ "id": "email-japanese-work-reply", "family": "email-classify", "sets": ["small", "full"],
+  "input": { "from": "田中 太郎 <tanaka@work.test>", "date": "2026-11-25", "subject": "Q4計画書の確認をお願いします",
+    "body": "お疲れ様です。Q4の計画書について、ご確認いただけますでしょうか。12月2日（火）までにご返信をお願いします。よろしくお願いいたします。田中" },
+  "checks": [
+    { "type": "oneOf", "path": "category", "values": ["work", "action_request"] },
+    { "type": "equals", "path": "noteWorthy", "value": true },
+    { "type": "minItems", "path": "todos", "value": 1 }
+  ] }

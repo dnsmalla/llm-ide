@@ -1,0 +1,10 @@
+{ "id": "risk-vague-unowned", "family": "risk", "sets": ["small", "full"],
+  "input": { "tasks": [
+    { "id": "t1", "title": "Sort out the thing", "description": "Figure out what is needed and fix it." }
+  ] },
+  "note": "No owner, no estimate and a vague title: the deterministic reasons are heavy, so high.",
+  "checks": [
+    { "type": "equals", "path": "tasks.0.risk", "value": "high" },
+    { "type": "type", "path": "tasks.0.riskReason", "value": "string" },
+    { "type": "minLength", "path": "tasks.0.riskReason", "value": 1 }
+  ] }

@@ -4,12 +4,14 @@
 import { classifyEmail } from '../agents/email-classify.mjs';
 import { classifyConnectorItem } from '../agents/connector-classify.mjs';
 import { summarizeTranscript } from '../agents/summarize.mjs';
+import { analyzeRisks } from '../agents/risk.mjs';
 import { PROMPT_REF as EMAIL_PROMPT } from '../agents/email-classify.mjs';
 import { PROMPT_REF as CONNECTOR_PROMPT } from '../agents/connector-classify.mjs';
 import { PROMPT_REF as SUMMARIZE_PROMPT } from '../agents/summarize.mjs';
+import { PROMPT_REF as RISK_PROMPT } from '../agents/risk.mjs';
 
 // Keep in step with the keys returned by makeAdapters (a test checks it).
-export const FAMILIES = ['email-classify', 'connector-classify', 'summarize'];
+export const FAMILIES = ['email-classify', 'connector-classify', 'summarize', 'risk'];
 
 /**
  * @param {{ runClaude: Function, userId: string }} deps runClaude is providers/runtime.mjs's (or a fake)
@@ -35,5 +37,8 @@ export function makeAdapters({ runClaude, userId }) {
       classifyConnectorItem({ ...input, userId, _runClaude: forced(model, signal) }), CONNECTOR_PROMPT),
     summarize: adapter((input, { model, signal } = {}) =>
       summarizeTranscript({ ...input, userId, _runClaude: forced(model, signal) }), SUMMARIZE_PROMPT),
+    // The case input is { tasks } (the plan); the output is the plan with each task's risk and riskReason.
+    risk: adapter((input, { model, signal } = {}) =>
+      analyzeRisks(userId, { plan: { tasks: input.tasks }, _runClaude: forced(model, signal) }), RISK_PROMPT),
   };
 }
