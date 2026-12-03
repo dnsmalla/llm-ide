@@ -327,6 +327,58 @@ fn stage_recorded(wt: &Path, paths: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// The verify command, confined. It runs code the agent wrote, unattended, for up to 90 minutes. On macOS it runs under
+/// `sandbox-exec`: writes only in the worktree, its git dir, temp folders and the build caches (so a write through the
+/// borrowed `node_modules` link into the user's checkout is refused: the sandbox judges the real path), no reads of the
+/// usual secret folders, and no ssh agent. SwiftPM's own sandbox cannot start inside another one, so a `swift` shim
+/// (written by the host into `dir`, outside every writable path) adds `--disable-sandbox` to build/run/test. Elsewhere there is no built-in sandbox; the run is unchanged and says so.
+fn sandboxed(command: &str, wt: &Path, dir: &Path) -> Result<String, String> {
+    if !cfg!(target_os = "macos") || std::env::var_os("LLMIDE_SELF_HEAL_NO_SANDBOX").is_some() {
+        return Ok(format!("echo 'Self-Heal verify: not sandboxed on this system' >&2; {command}"));
+    }
+    let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf()).to_string_lossy().into_owned();
+    let home = std::env::var_os("HOME").map(PathBuf::from).ok_or("HOME is not set")?;
+    let git_dir = PathBuf::from(text(git(wt, &["rev-parse", "--path-format=absolute", "--git-dir"], None)?));
+    let shims = swift_shim(dir)?;
+    Ok(format!(
+        "env -u SSH_AUTH_SOCK PATH={}:\"$PATH\" sandbox-exec -p {} {command}",
+        sh_quote(&shims.to_string_lossy()),
+        sh_quote(&verify_profile(&real(wt), &real(&git_dir), &real(&home)))
+    ))
+}
+
+/// `<dir>/verify-bin/swift`: the real `swift` with `--disable-sandbox` after build/run/test (rewritten every run).
+fn swift_shim(dir: &Path) -> Result<PathBuf, String> {
+    let bin = dir.join("verify-bin");
+    std::fs::create_dir_all(&bin).map_err(|e| format!("cannot create the verify shim folder: {e}"))?;
+    let shim = bin.join("swift");
+    let body = "#!/bin/sh\ncase \"$1\" in build|run|test) sub=$1; shift; exec /usr/bin/swift \"$sub\" --disable-sandbox \"$@\";; esac\nexec /usr/bin/swift \"$@\"\n";
+    std::fs::write(&shim, body).map_err(|e| format!("cannot write the verify swift shim: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755)).map_err(|e| format!("cannot mark the verify swift shim runnable: {e}"))?;
+    }
+    Ok(bin)
+}
+
+/// The Seatbelt profile for [`sandboxed`]. Paths are canonical (`/var` is `/private/var` on macOS).
+fn verify_profile(wt: &str, git_dir: &str, home: &str) -> String {
+    let q = |p: &str| format!("\"{}\"", p.replace('\\', "\\\\").replace('"', "\\\""));
+    let writable = [wt.to_string(), git_dir.to_string(), "/private/tmp".into(), "/private/var/folders".into(), "/dev".into()]
+        .into_iter()
+        .chain([".npm", ".cargo", ".rustup", ".cache", "Library/Caches", "Library/org.swift.swiftpm", "Library/Developer"].iter().map(|r| format!("{home}/{r}")))
+        .map(|p| format!("(subpath {})", q(&p)))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let secret = [".ssh", ".aws", ".gnupg", ".config/gh", ".config/glab-cli", ".docker", ".kube", ".netrc", "Library/Keychains"]
+        .iter()
+        .map(|r| format!("(subpath {})", q(&format!("{home}/{r}"))))
+        .collect::<Vec<_>>()
+        .join(" ");
+    format!("(version 1)(allow default)(deny file-write*)(allow file-write* {writable})(deny file-read* {secret})")
+}
+
 fn sh_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
@@ -372,7 +424,7 @@ pub fn verify_in(main: &Path, dir: &Path, run_id: &str, timeout_secs: u64) -> Re
         return Err("scripts/self-heal-verify.sh is missing from the source checkout".into());
     }
     let never = AtomicBool::new(false);
-    let command = format!("bash {}", sh_quote(&script.to_string_lossy()));
+    let command = sandboxed(&format!("bash {}", sh_quote(&script.to_string_lossy())), &wt, dir)?;
     let run = crate::loop_runner::run_command_cancellable(&wt, &command, Some(timeout_secs), None, &never)?;
     // A kept proposal needs its sources only; a release build of graph-kit is hundreds of MB.
     let _ = std::fs::remove_dir_all(wt.join("graph-kit").join(".build"));
@@ -579,7 +631,11 @@ mod tests {
     /// A source checkout shaped like this repo's (extension/server.mjs, a Makefile, the verify script = `exit <code>`),
     /// and the worktrees folder for it.
     pub(super) fn checkout(name: &str, verify_exit: i32) -> (PathBuf, PathBuf) {
-        let root = std::env::temp_dir().join(format!("llmide-shfix-{name}-{}", std::process::id()));
+        checkout_at(&std::env::temp_dir(), name, verify_exit)
+    }
+
+    pub(super) fn checkout_at(base: &Path, name: &str, verify_exit: i32) -> (PathBuf, PathBuf) {
+        let root = base.join(format!("llmide-shfix-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let main = root.join("main");
         std::fs::create_dir_all(main.join("extension")).unwrap();
@@ -747,6 +803,26 @@ mod tests {
         let d = diff_in(&main, &dir, RUN).unwrap();
         mark_passed(&wt, &d.patch_id);
         assert!(apply_in(&main, &dir, RUN, &d.patch_id).unwrap_err().contains("Makefile"));
+        let _ = remove_in(&main, &dir, RUN);
+        let _ = std::fs::remove_dir_all(main.parent().unwrap());
+    }
+
+    /// The verify run (agent-written code) may write in its worktree but not in the user's checkout.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn verify_runs_sandboxed_and_cannot_write_into_the_checkout() {
+        // Not under the temp folder: the sandbox lets the run write there, so the test would prove nothing.
+        let (main, dir) = checkout_at(&Path::new(env!("CARGO_MANIFEST_DIR")).join("target"), "sandbox", 0);
+        let escaped = main.join("escaped.txt");
+        let script = format!("#!/usr/bin/env bash\necho ok > inside.txt || exit 3\necho x > {}\n", sh_quote(&escaped.to_string_lossy()));
+        std::fs::write(main.join("scripts/self-heal-verify.sh"), script).unwrap();
+        let p = prepare_in(&main, &dir, RUN, "batch").unwrap();
+        let wt = PathBuf::from(&p.worktree_path);
+        std::fs::write(wt.join("extension/server.mjs"), "export const v = 2;\n").unwrap();
+        let v = verify_in(&main, &dir, RUN, 60).unwrap();
+        assert!(!v.passed, "the write outside the worktree must fail the run: {}", v.output);
+        assert!(!escaped.exists(), "nothing lands in the user's checkout");
+        assert!(wt.join("inside.txt").exists(), "the worktree itself stays writable");
         let _ = remove_in(&main, &dir, RUN);
         let _ = std::fs::remove_dir_all(main.parent().unwrap());
     }
