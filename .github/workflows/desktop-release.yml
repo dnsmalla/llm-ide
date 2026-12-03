@@ -246,6 +246,8 @@ jobs:
         working-directory: desktop
         env:
           LLMIDE_OMIT_SOURCE_ROOT: '1'
+          # As in desktop-ci: Node's default heap ran out on the arm64 macOS runner (first signed run, 2026-12-04).
+          NODE_OPTIONS: --max-old-space-size=4096
         run: npm run build
       - name: Build bundles
         working-directory: desktop

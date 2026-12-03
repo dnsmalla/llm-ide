@@ -49,6 +49,12 @@ test('the Windows step re-checks the installed core for the SDK binary before sm
   assert.ok(i < wf.indexOf('smoke-app.mjs', wf.indexOf('(Windows)')));
 });
 
+test('the release frontend build gets the same heap as desktop-ci (the arm64 runner ran out without it)', () => {
+  const wf = rel();
+  const step = wf.slice(wf.indexOf('Build the frontend (no secrets)'), wf.indexOf('Build bundles'));
+  assert.match(step, /NODE_OPTIONS: --max-old-space-size=4096/);
+});
+
 const MAC_SECRETS = ['MAC_CERT_P12_BASE64', 'MAC_CERT_PASSWORD', 'MAC_CI_KEYCHAIN_PASSWORD', 'MAC_SIGN_IDENTITY', 'MAC_NOTARY_API_KEY_P8_BASE64', 'MAC_NOTARY_API_KEY_ID', 'MAC_NOTARY_API_ISSUER'];
 
 test('a signed run checks every macOS secret before building', () => {
