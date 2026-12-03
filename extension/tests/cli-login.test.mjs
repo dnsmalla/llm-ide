@@ -14,6 +14,18 @@ const SINGLE_USER = { allowRemote: false, hub: false };
 const SHARED = { allowRemote: true, hub: false };
 const HUB = { allowRemote: false, hub: true };
 
+// A CLI that never answers until aborted. The module's timer is unref'd (a real child keeps the loop alive), so this
+// fake holds a ref'd timer in the child's place, or the test run ends before the abort fires.
+function untilAbort(signal) {
+  return new Promise((resolve) => {
+    const alive = setTimeout(() => {}, 10_000);
+    signal.addEventListener('abort', () => {
+      clearTimeout(alive);
+      resolve({ code: null, signal: 'SIGTERM', stdout: '', stderr: '', aborted: true });
+    });
+  });
+}
+
 /** An in-memory marker store keyed by user, like kb/cli-login.mjs. */
 function memoryStore(initial = {}) {
   const data = new Map(Object.entries(initial));
@@ -107,9 +119,7 @@ test('a failed sign-in is a note with the exit code only; the token is not in it
 
 test('a sign-in that does not answer in time is a note, and the token stays out of it', async () => {
   const store = memoryStore();
-  const hang = ({ opts }) => new Promise((resolve) => {
-    opts.signal.addEventListener('abort', () => resolve({ code: null, signal: 'SIGTERM', stdout: '', stderr: '', aborted: true }));
-  });
+  const hang = ({ opts }) => untilAbort(opts.signal);
   const note = await signInCli({ userId: 'u1', provider: 'github', token: GH_TOKEN }, { run: fakeRun(hang).run, store, timeoutMs: 20, config: SINGLE_USER });
   assert.equal(note.status, 'failed');
   assert.match(note.message, /did not answer within 15 s/);
@@ -305,9 +315,7 @@ test('a status call that outlasts the overall limit stops the sign-in: the login
   // The status call hangs until its signal aborts; the overall limit (50 ms) is shorter than the per-call limit.
   const hangUntilAbort = async (ctx) => {
     if (ctx.args.includes('status')) {
-      return new Promise((resolve) => {
-        ctx.opts.signal.addEventListener('abort', () => resolve({ code: null, signal: 'SIGTERM', stdout: '', stderr: '', aborted: true }));
-      });
+      return untilAbort(ctx.opts.signal);
     }
     return { code: 0, stdout: '', stderr: '' };
   };
@@ -329,9 +337,7 @@ test('a login that hangs in the last part of the overall limit names the overall
     const timer = setTimeout(() => resolve({ code: 1, stdout: '', stderr: 'not logged in' }), 90);
     opts.signal.addEventListener('abort', () => clearTimeout(timer));
   });
-  const hangLogin = ({ opts }) => new Promise((resolve) => {
-    opts.signal.addEventListener('abort', () => resolve({ code: null, signal: 'SIGTERM', stdout: '', stderr: '', aborted: true }));
-  });
+  const hangLogin = ({ opts }) => untilAbort(opts.signal);
   const { run, calls } = fakeRun(hangLogin, slowStatus);
   const store = memoryStore();
   const note = await signInCli({ userId: 'u1', provider: 'github', token: GH_TOKEN }, {
@@ -371,9 +377,7 @@ test('runGrouped without input gives the child no stdin', async () => {
 
 test('a sign-out that does not answer names the per-call limit, since sign-out has no separate overall one', async () => {
   const store = memoryStore({ u1: { gh: 'github.com' } });
-  const hang = ({ opts }) => new Promise((resolve) => {
-    opts.signal.addEventListener('abort', () => resolve({ code: null, signal: 'SIGTERM', stdout: '', stderr: '', aborted: true }));
-  });
+  const hang = ({ opts }) => untilAbort(opts.signal);
   const note = await signOutCli({ userId: 'u1', provider: 'github' }, { run: fakeRun(hang).run, store, timeoutMs: 20, env: {} });
   assert.equal(note.status, 'failed');
   assert.match(note.message, /did not answer within 15 s/);
