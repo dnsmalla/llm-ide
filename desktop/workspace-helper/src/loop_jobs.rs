@@ -492,6 +492,7 @@ mod tests {
             expected_hash: None,
             timeout_secs: None,
             graph: Some(llmide_workspace_core::graph_gen::GraphSpec { mode: mode.into(), ..Default::default() }),
+            fix: false,
         }
     }
 
