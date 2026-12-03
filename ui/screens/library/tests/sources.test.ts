@@ -233,6 +233,8 @@ test("email fetch: server errors are mapped and nothing is written or marked", a
   const t = setup([msg(1)], { oversize: 2, overCap: 5 });
   const o = await fetchEmail(EMAIL, t.deps());
   assert.deepEqual([o.skipped, o.more], [7, true]);
+  // Over the cap the high-water stays put, so "fetch again" still reaches the older mail it skipped.
+  assert.equal((t.core.to("/kb/email/seen")[0]!.body as { lastFetchedAt: string | null }).lastFetchedAt, null);
   // Nothing new: still records the (forward-only) mark.
   const e = setup([]);
   await fetchEmail(EMAIL, e.deps());

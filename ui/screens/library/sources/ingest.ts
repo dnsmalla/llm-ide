@@ -199,14 +199,17 @@ export async function fetchEmail(cfg: EmailConfig, deps: RunDeps): Promise<Fetch
     const r = isRecord(body) ? body : {};
     const msgs = (Array.isArray(r.messages) ? r.messages : []).slice(0, MAX_ITEMS).map(decodeEmail).filter((m): m is EmailMessage => m !== null);
     const sk = isRecord(r.skipped) ? r.skipped : {};
-    t.set({ phase: "writing", fetched: msgs.length, skipped: (Number(sk.oversize) || 0) + (Number(sk.overCap) || 0), more: (Number(sk.overCap) || 0) > 0 });
+    const overCap = Number(sk.overCap) || 0;
+    t.set({ phase: "writing", fetched: msgs.length, skipped: (Number(sk.oversize) || 0) + overCap, more: overCap > 0 });
     const plans: Plan[] = [];
     for (const m of msgs) plans.push(await planEmail(m, now));
     const { present, failed } = await writePlans(plans, deps, t);
     if (present.length > 0 || (failed === 0 && !deps.signal.aborted)) {
       t.set({ phase: "marking" });
       // Never abortable: the notes are written, so the ledger must be told (aborting here would re-import them as duplicates).
-      await callOk(deps.core, "POST", "/kb/email/seen", { messageIds: present, lastFetchedAt: failed === 0 && !deps.signal.aborted ? new Date(now).toISOString() : null }, new AbortController().signal, 30_000);
+      // Over the cap, the high-water stays put: the skipped mail is older than now, and "fetch again" must still reach it
+      // (the server skips the seen ids before it caps, so the next fetch returns the next batch).
+      await callOk(deps.core, "POST", "/kb/email/seen", { messageIds: present, lastFetchedAt: failed === 0 && !deps.signal.aborted && overCap === 0 ? new Date(now).toISOString() : null }, new AbortController().signal, 30_000);
     }
     return finish(t, deps.signal);
   } catch (e) {
@@ -276,7 +279,8 @@ export async function fetchSlack(channels: readonly SlackChannel[], lookbackDays
       const before = t.p.failed;
       const { present } = await writePlans([plan], deps, t);
       if (present.length > 0) {
-        const ok = t.p.failed === before && !deps.signal.aborted;
+        // Over the cap the high-water stays put, as for email: the skipped messages are older than the newest one.
+        const ok = t.p.failed === before && !deps.signal.aborted && sk === 0;
         const ts = msgs.map((m) => m.ts).sort((a, b) => Number(a) - Number(b));
         await callOk(deps.core, "POST", "/kb/slack/seen", { channelId: ch.id, messageTs: ts, lastTs: ok ? ts[ts.length - 1] : null }, new AbortController().signal, 30_000);
       }
