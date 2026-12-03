@@ -396,10 +396,12 @@ fn bwrap_args(wt: &Path, git_dir: &Path, home: &Path, tmp: &Path) -> Vec<String>
     if Path::new("/run/user").is_dir() {
         a.extend(["--tmpfs".into(), "/run/user".into()]);
     }
-    for sock in ["/run/docker.sock", "/var/run/docker.sock"] {
-        if Path::new(sock).exists() {
-            a.extend(["--ro-bind".into(), "/dev/null".into(), sock.into()]);
-        }
+    // /var/run is a symlink to /run on most systems, and bwrap cannot mount over a path through a symlink: hide each
+    // socket once, at its real path.
+    let mut socks: Vec<PathBuf> = ["/run/docker.sock", "/var/run/docker.sock"].iter().filter_map(|p| std::fs::canonicalize(p).ok()).collect();
+    socks.dedup();
+    for sock in socks {
+        a.extend(["--ro-bind".into(), "/dev/null".into(), s(&sock)]);
     }
     let netrc = home.join(".netrc");
     if netrc.exists() {
