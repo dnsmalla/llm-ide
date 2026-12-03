@@ -90,7 +90,17 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Sen
 
 #[tauri::command]
 pub async fn core_log_read() -> Result<CoreLog, String> {
-    blocking(|| read_from(&candidates()?)).await
+    blocking(|| {
+        let mut log = read_from(&candidates()?)?;
+        // The core's logger does not redact, so the screen gets the same masking the host applies to its own records.
+        log.text = redacted(&log.text);
+        Ok(log)
+    })
+    .await
+}
+
+fn redacted(text: &str) -> String {
+    text.lines().map(|l| crate::core_host::redact_line(l, &[])).collect::<Vec<_>>().join("\n")
 }
 
 #[tauri::command]
@@ -103,6 +113,13 @@ mod tests {
     use super::*;
     use std::fs;
     use std::io::Write;
+
+    #[test]
+    fn the_screen_gets_the_log_with_secrets_masked() {
+        let text = redacted("{\"msg\":\"x\"} token=abc123\nauthorization: Bearer eyJhbGciOiJIUzI1NiJ9.e30.abcdef0123456789");
+        assert!(!text.contains("abc123") && !text.contains("eyJhbGci"), "{text}");
+        assert_eq!(text.lines().count(), 2);
+    }
 
     fn scratch(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("llmide-corelog-{}-{name}", std::process::id()));
