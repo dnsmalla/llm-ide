@@ -9,7 +9,7 @@ info:
   description: "Multi-user, self-hostable backend for the LLM-IDE conversation-driven\nproject system.  Every state-mutating endpoint requires a JWT access\ntoken; data is scoped per user (tenant) at the SQL layer.\n"
   license:
     name: "MIT"
-  x-api-version: 170
+  x-api-version: 171
 servers:
   - url: "https://{host}"
     variables:
@@ -11635,6 +11635,10 @@ paths:
                 readOnly:
                   type: "boolean"
                   description: "No Edit/Write at all (the self-improvement review); any other non-null value is 400 invalid_read_only, and readOnly with writeScope is 400 (API 150)"
+                outputSchema:
+                  type: "object"
+                  description: "API v171: a JSON object schema (type \"object\", at most 16384 bytes of JSON) the run's final answer must match; the SDK's structured output comes back as the 200's structured. Absent = a plain answer. Any other value is 400 VALIDATION_FAILED naming outputSchema"
+                  additionalProperties: true
       responses:
         "200":
           description: "The run finished (or did not start because a skill is missing — see `ran`)"
@@ -11710,6 +11714,8 @@ paths:
                   noProgressReason:
                     type: "string"
                     description: "Present only with resultSubtype no_progress — why the step was stopped"
+                  structured:
+                    description: "API v171: present only when the request carried outputSchema; the SDK's validated structured output, or null when none was produced. A null with a resultSubtype other than success is a failure (e.g. error_max_structured_output_retries: the model could not produce valid output)"
         "400":
           description: "VALIDATION_FAILED, REPO_ROOT_NOT_ALLOWED — repoRoot outside the allow-list, EXTRA_ROOT_NOT_ALLOWED — an extraRoots entry is not the project's llm-doc, PROVIDER_UNAVAILABLE — the custom provider is missing, disabled or keyless, or PROVIDER_NOT_AGENT_CAPABLE — the provider has no Anthropic-compatible endpoint"
           content:

@@ -421,6 +421,33 @@ test('route: an SDK/plugin update refuses before any run row or counter is opene
   assert.equal(seen.remainingRunUsd, 0.25);
 });
 
+test('runLoopAgent: outputSchema becomes an outputFormat on the query, absent otherwise; structured_output comes back, missing is null', () => withKey(async () => {
+  const schema = { type: 'object', properties: { n: { type: 'number' } } };
+  const capture = {};
+  const structuredQuery = (prompt, options) => {
+    capture.options = options;
+    return (async function* () {
+      yield { type: 'result', subtype: 'success', result: 'ok', structured_output: { n: 3 } };
+    })();
+  };
+  const withSchema = await runLoopAgent({ message: 'x', root: REPO, userId: user.id, outputSchema: schema, queryFactory: structuredQuery }, noSkill);
+  assert.deepEqual(capture.options.outputFormat, { type: 'json_schema', schema });
+  assert.deepEqual(withSchema.structured, { n: 3 });
+
+  const plain = await runLoopAgent({ message: 'x', root: REPO, userId: user.id, queryFactory: structuredQuery }, noSkill);
+  assert.equal('outputFormat' in capture.options, false);
+  assert.deepEqual(plain.structured, { n: 3 }, 'the SDK still returned structured output');
+
+  const none = await runLoopAgent({ message: 'x', root: REPO, userId: user.id, outputSchema: schema, queryFactory: resultQuery({ subtype: 'success', result: 'ok' }) }, noSkill);
+  assert.equal(none.structured, null, 'no structured_output in the result gives null');
+
+  // The SDK gave up producing valid output: the subtype says so, and structured stays null.
+  const exhausted = await runLoopAgent({ message: 'x', root: REPO, userId: user.id, outputSchema: schema, queryFactory: resultQuery({ subtype: 'error_max_structured_output_retries', result: '' }) }, noSkill);
+  assert.deepEqual([exhausted.resultSubtype, exhausted.structured], ['error_max_structured_output_retries', null]);
+  const unrequested = await runLoopAgent({ message: 'x', root: REPO, userId: user.id, queryFactory: resultQuery({ subtype: 'success', result: 'ok' }) }, noSkill);
+  assert.equal(unrequested.structured, null);
+}));
+
 test('runLoopAgent: remainingRunUsd tightens the per-call budget, never loosens it', () => withKey(async () => {
   const run = async (cap, rem) => { const c = {}; await runLoopAgent({ message: 'x', root: REPO, userId: user.id, budget: () => cap, remainingRunUsd: rem, queryFactory: toolPlayingQuery(c, []) }, noSkill); return c.options.maxBudgetUsd; };
   assert.equal(await run(0.5, 0.2), 0.2);
@@ -455,6 +482,47 @@ test('route: 200 carries the contract fields and the validated root reaches the 
   assert.equal(seen.model, 'm1');
   assert.deepEqual(seen.skills, ['a/b']);
   assert.ok(seen.abortController instanceof AbortController);
+});
+
+test('route: outputSchema is forwarded to the engine and structured comes back in the 200', async () => {
+  const schema = { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'] };
+  let seen = null;
+  const res = makeRes();
+  await handleLoopAgentRoutes(
+    makeReq({ body: { message: 'fix', repoRoot: REPO, outputSchema: schema }, user }), res, { userId: user.id },
+    { runAgent: async (args) => { seen = args; return { reply: 'done', changedPaths: [], usage: {}, ran: true, denied: [], byModel: [], structured: { ok: true } }; } },
+  );
+  assert.equal(res.statusCode, 200, res._body);
+  assert.deepEqual(seen.outputSchema, schema);
+  assert.deepEqual(res.json().structured, { ok: true });
+});
+
+test('route: without outputSchema the engine gets none and the 200 has no structured key', async () => {
+  let seen = null;
+  const res = makeRes();
+  await handleLoopAgentRoutes(
+    makeReq({ body: { message: 'fix', repoRoot: REPO }, user }), res, { userId: user.id },
+    { runAgent: async (args) => { seen = args; return { reply: 'done', changedPaths: [], usage: {}, ran: true, denied: [], byModel: [], structured: null }; } },
+  );
+  assert.equal(res.statusCode, 200, res._body);
+  assert.equal('outputSchema' in seen, false);
+  assert.equal('structured' in res.json(), false);
+});
+
+test('route: an invalid outputSchema answers 400 naming it, and the engine is never called', async () => {
+  // The cap counts bytes: 9,000 two-byte characters (about 18 KB) are under 16,384 characters but over the cap.
+  const bad = [[], null, { type: 'string' }, { type: 'object', description: 'x'.repeat(16400) }, { type: 'object', description: '\u00e9'.repeat(9000) }];
+  for (const outputSchema of bad) {
+    const res = makeRes();
+    let called = false;
+    await handleLoopAgentRoutes(
+      makeReq({ body: { message: 'x', repoRoot: REPO, outputSchema }, user }), res, { userId: user.id },
+      { runAgent: async () => { called = true; return {}; } },
+    );
+    assert.equal(res.statusCode, 400, JSON.stringify(outputSchema).slice(0, 40));
+    assert.match(res.json().error.message, /outputSchema/);
+    assert.equal(called, false);
+  }
 });
 
 test('route: Settings model routing picks the model when the step names none (loop / autoTasks role)', async () => {

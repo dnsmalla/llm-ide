@@ -1,0 +1,20 @@
+{
+  "endpoint": "POST /kb/loop/agent-run",
+  "status": 400,
+  "description": "outputSchema must be a JSON object schema with type object; a schema whose type is not object is refused before the engine runs.",
+  "request": {
+    "body": {
+      "message": "Summarise the regression stage as JSON.",
+      "repoRoot": "/example/repo",
+      "outputSchema": {
+        "type": "string"
+      }
+    }
+  },
+  "response": {
+    "error": {
+      "code": "VALIDATION_FAILED",
+      "message": "outputSchema must be a JSON object schema with \"type\": \"object\", at most 16384 bytes"
+    }
+  }
+}

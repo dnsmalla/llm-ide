@@ -6,7 +6,8 @@
 //
 // Request  { message, skills?: [id], repoRoot, extraRoots?: [abs], language?,
 //            remainingRunUsd?: number > 0 (caps this call's spend), model?, provider?, role?: "loop"|"autoTasks"|"plan", timeoutMs?, writeScope?: ".factory"|"llm-doc", denyWrite?: ".factory",
-//            readOnly?: true (API 150: no Edit/Write at all; the self-improvement review) }
+//            readOnly?: true (API 150: no Edit/Write at all; the self-improvement review),
+//            outputSchema?: object schema, type "object", at most 16384 bytes (API 171: the SDK's structured output) }
 //
 // `role` (API v147): with neither model nor provider, the run takes that Settings → Model routing role's tier
 // (default loop; an unset role takes Standard; API v160: "plan" = the steps that write a plan), when it can run on the Claude engine; else the SDK default.
@@ -20,7 +21,7 @@
 // Response { reply, changedPaths: [repo-relative], changedExtraPaths: [abs],
 //            createdPaths: [repo-relative, the subset a Write created],
 //            usage, resolvedSkills, unresolvedSkills, truncatedSkills, ran,
-//            resultSubtype, denied, noProgressReason? }
+//            resultSubtype, denied, noProgressReason?, structured? (API 171: only when outputSchema was sent; the value or null) }
 //
 // Contract (mirrors the sibling route modules):
 //   handleLoopAgentRoutes(req, res, { userId }, deps) → Promise<boolean>
@@ -57,6 +58,8 @@ const MAX_PROVIDER_CHARS = 128;
 // engine failure, so they are a 400 with the code kept (as agent-v2.mjs does).
 const PROVIDER_ERROR_CODES = new Set(['PROVIDER_NOT_AGENT_CAPABLE', 'PROVIDER_UNAVAILABLE']);
 const MIN_TIMEOUT_MS = 1_000;
+// API 171: the largest outputSchema (its JSON text) a run accepts.
+const MAX_OUTPUT_SCHEMA_BYTES = 16384;
 // A Loop step is bounded by default: a headless run nobody is watching must
 // not be able to run forever. The Mac passes its own stage budget.
 export const DEFAULT_LOOP_AGENT_TIMEOUT_MS = 30 * 60 * 1000;
@@ -229,6 +232,12 @@ export async function handleLoopAgentRoutes(req, res, { userId } = {}, deps = {}
     return validationError(res, 'readOnly cannot be combined with writeScope', 'invalid_read_only');
   }
   const readOnly = body.readOnly === true ? true : undefined;
+  // API 171: a structured answer. Presence is `!== undefined` so an explicit null is refused, not ignored.
+  if (body.outputSchema !== undefined && (!body.outputSchema || typeof body.outputSchema !== 'object' || Array.isArray(body.outputSchema)
+    || body.outputSchema.type !== 'object' || Buffer.byteLength(JSON.stringify(body.outputSchema)) > MAX_OUTPUT_SCHEMA_BYTES)) {
+    return validationError(res, `outputSchema must be a JSON object schema with "type": "object", at most ${MAX_OUTPUT_SCHEMA_BYTES} bytes`);
+  }
+  const outputSchema = body.outputSchema;
 
   // R-021 #1: the Loop root decides the project. A body projectId that names another project is a mismatch, and a
   // hub run in an unregistered folder is refused. R-020 Q1: the project grant may only narrow the team grant.
@@ -348,6 +357,7 @@ export async function handleLoopAgentRoutes(req, res, { userId } = {}, deps = {}
       // The same auth ladder as /agent/v2/stream: vault key → env key →
       // the operator's ambient `claude login`.
       allowAmbientAuth: true,
+      ...(outputSchema ? { outputSchema } : {}),
     });
     // Metered first: a run cut off by the timeout or a disconnect still spent tokens.
     // A run whose stream just ENDS after an abort (no exception) has no result
@@ -377,6 +387,7 @@ export async function handleLoopAgentRoutes(req, res, { userId } = {}, deps = {}
       denied: out.denied,
       // Set with resultSubtype 'no_progress' (llm_agent/sdk/loop-progress.mjs).
       ...(out.noProgressReason ? { noProgressReason: out.noProgressReason } : {}),
+      ...(outputSchema ? { structured: out.structured ?? null } : {}),
     });
   } catch (err) {
     // A cut-off run still reports what it spent before it was stopped.

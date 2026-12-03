@@ -505,13 +505,14 @@ const sdkQueryFactory = (prompt, options) => {
  *   resolvedSkills: string[], unresolvedSkills: string[], truncatedSkills: string[],
  *   ran: boolean, resultSubtype: string|null, denied: Array<{toolName: string, reason: string}>,
  *   model: string|null, byModel: object[],
- *   toolEvents: Array<{tool: string, resultChars: number, truncated: boolean, isError: boolean}> }>}
+ *   toolEvents: Array<{tool: string, resultChars: number, truncated: boolean, isError: boolean}>,
+ *   structured: unknown }>}  (structured: the SDK's validated output when outputSchema was given, else null)
  */
 export async function runLoopAgent(
   {
     message, skills, root, extraRoots = [], userId, language, model, provider, abortController,
     authorityCheck = null, allowAmbientAuth = false, queryFactory = sdkQueryFactory, readOnly = false, writeScope = null, denyWrite = null,
-    projectId = null, budget = resolveMaxBudgetUsd, remainingRunUsd = null,
+    projectId = null, budget = resolveMaxBudgetUsd, remainingRunUsd = null, outputSchema = null,
   } = {},
   { readSkill = readSkillInstructions } = {},
 ) {
@@ -532,7 +533,7 @@ export async function runLoopAgent(
   if (unresolved.length > 0) {
     return {
       reply: '', changedPaths: [], changedExtraPaths: [], createdPaths: [], usage, ...base, ran: false, resultSubtype: null, denied: [],
-      model: null, byModel: [], toolEvents: [],
+      model: null, byModel: [], toolEvents: [], structured: null,
     };
   }
 
@@ -712,11 +713,13 @@ export async function runLoopAgent(
     // server secrets stripped, no claude.ai connectors.
     env: agentEngineEnv({ key, baseUrl: gatewayBaseUrl, sdkHome }),
     abortController: stepAc,
+    ...(outputSchema ? { outputFormat: { type: 'json_schema', schema: outputSchema } } : {}),
   });
 
   let reply = '';
   let lastAssistantText = '';
   let resultSubtype = null;
+  let structured = null;
   let resolvedModel = null;
   let byModel = [];
   let sawResult = false;
@@ -773,6 +776,7 @@ export async function runLoopAgent(
       } else if (msg?.type === 'result') {
         sawResult = true;
         resultSubtype = msg.subtype ?? null;
+        structured = msg.structured_output ?? null;
         if (typeof msg.result === 'string' && msg.result.trim()) reply = msg.result;
         // A fresh, unpersisted session: the result's running totals ARE this
         // run's totals (no resume baseline to subtract — see engine.mjs).
@@ -817,6 +821,7 @@ export async function runLoopAgent(
       model: resolvedModel ?? (typeof model === 'string' && model ? model : null),
       byModel,
       toolEvents: toolAccounting.events(),
+      structured,
       // Never over the caller's own timeout / disconnect, which the route names.
       ...(noProgressReason && !abortController?.signal?.aborted
         ? { resultSubtype: 'no_progress', noProgressReason } : {}),

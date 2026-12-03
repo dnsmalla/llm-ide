@@ -1,0 +1,45 @@
+{
+  "endpoint": "POST /kb/loop/agent-run",
+  "status": 200,
+  "description": "A request with outputSchema: the route adds structured (the SDK's validated structured output). Route response built from the engine result (engine stubbed in-process; no model call). usage is the run total for the primary model.",
+  "request": {
+    "body": {
+      "message": "Summarise the regression stage as JSON.",
+      "repoRoot": "/example/repo",
+      "timeoutMs": 60000,
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "passed": { "type": "boolean" }
+        },
+        "required": [
+          "passed"
+        ]
+      }
+    }
+  },
+  "response": {
+    "reply": "Regression passed.",
+    "changedPaths": [],
+    "changedExtraPaths": [],
+    "createdPaths": [],
+    "usage": {
+      "inputTokens": 900,
+      "outputTokens": 40,
+      "cacheReadTokens": 0,
+      "cacheCreationTokens": 0,
+      "costUsd": 0.004,
+      "numTurns": 2,
+      "durationMs": 3100
+    },
+    "resolvedSkills": [],
+    "unresolvedSkills": [],
+    "truncatedSkills": [],
+    "ran": true,
+    "resultSubtype": "success",
+    "denied": [],
+    "structured": {
+      "passed": true
+    }
+  }
+}

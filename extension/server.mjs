@@ -550,7 +550,9 @@ const isSelfHealRoute = (url) => { const p = String(url || '').split('?')[0]; re
 //   v170 — POST /auth/me/secrets, additive: the request may carry `gitlabBaseUrl` (self-hosted GitLab for the glab sign-in) and the answer may carry
 //          `cliLogin` { provider, status, message } when saving or clearing a GitHub/GitLab token also signs gh/glab in or out. status is
 //          signed_in | signed_out | already_signed_in | shared_server | not_installed | failed; a remote or hub core answers shared_server.
-const SERVER_API_VERSION = 170;
+//   v171 — POST /kb/loop/agent-run, additive: the request may carry `outputSchema` (a JSON object schema, type object, at most 16384 bytes)
+//          and the 200 then carries `structured` (the SDK's validated structured output, or null). Without it the answer is unchanged.
+const SERVER_API_VERSION = 171;
 // Every endpoint this server can serve. ENDPOINTS (below) is what /health
 // advertises: this list minus the paths of features LLMIDE_FEATURES disabled.
 const ALL_ENDPOINTS = [
