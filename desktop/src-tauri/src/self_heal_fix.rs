@@ -332,7 +332,8 @@ fn stage_recorded(wt: &Path, paths: &[String]) -> Result<(), String> {
 /// `sandbox-exec`: writes only in the worktree, its git dir, temp folders and the build caches (so a write through the
 /// borrowed `node_modules` link into the user's checkout is refused: the sandbox judges the real path), no reads of the
 /// usual secret folders, and no ssh agent. SwiftPM's own sandbox cannot start inside another one, so a `swift` shim
-/// (written by the host into `dir`, outside every writable path) adds `--disable-sandbox` to build/run/test. Elsewhere there is no built-in sandbox; the run is unchanged and says so.
+/// (written by the host into `dir`, outside every writable path) adds `--disable-sandbox` to build/run/test. Elsewhere
+/// there is no built-in sandbox; the run is unchanged and says so.
 fn sandboxed(command: &str, wt: &Path, dir: &Path) -> Result<String, String> {
     if !cfg!(target_os = "macos") || std::env::var_os("LLMIDE_SELF_HEAL_NO_SANDBOX").is_some() {
         return Ok(format!("echo 'Self-Heal verify: not sandboxed on this system' >&2; {command}"));

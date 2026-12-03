@@ -143,6 +143,11 @@ test('a trusted plugin reaches the SDK as a local plugin, MCP discovery off', as
   assert.equal(options.plugins[0].type, 'local');
   assert.equal(options.plugins[0].skipMcpDiscovery, true);
   assert.deepEqual(pluginHooksOf(options.hooks), {}, 'the SDK runs its hooks, so we must not too');
+  // The plugin's own folder stays readable under the chat's read confinement (its skills cite files beside them).
+  const confine = options.hooks.PreToolUse.find((e) => READ_CONFINE_HOOKS.has(e));
+  const read = (file_path) => confine.hooks[0]({ tool_name: 'Read', tool_input: { file_path } });
+  assert.deepEqual(await read(path.join(options.plugins[0].path, 'skills', 'ref.md')), {});
+  assert.equal((await read('/etc/hosts')).hookSpecificOutput.permissionDecision, 'deny');
 });
 
 test('turning the pref off swaps the plugin option for translated hooks', async () => {

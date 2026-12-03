@@ -352,8 +352,8 @@ export async function indexBoxFolder(userId, creds, opts = {}) {
 }
 
 /**
- * Swap a folder's indexed rows for `items` atomically (rows of `keepRefs`, files whose fetch failed, stay). Delete + ingest share
- * one transaction so a failure mid-ingest rolls back to the old index instead
+ * Swap a folder's indexed rows for `items` atomically (rows of `keepRefs`, files whose fetch failed, stay). Delete +
+ * ingest share one transaction so a failure mid-ingest rolls back to the old index instead
  * of leaving it empty; ingestSources caps a single call, so slice inside it.
  */
 export function replaceBoxIndex(userId, folderId, items, keepRefs = []) {

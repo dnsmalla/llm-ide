@@ -309,6 +309,16 @@ function buildImagesText(images, dropped) {
 
 // --- The composition ---------------------------------------------------------
 
+// The real folders of the plugins handed to the SDK, for the read confinement (roots are compared as real paths).
+function pluginReadRoots(sdkPlugins) {
+  const out = [];
+  for (const p of Array.isArray(sdkPlugins) ? sdkPlugins : []) {
+    if (typeof p?.path !== 'string' || !p.path) continue;
+    try { out.push(fs.realpathSync.native(p.path)); } catch { /* gone: nothing to read there */ }
+  }
+  return out;
+}
+
 // The v2 tool allowlist. `allowedTools` means exactly ONE thing to the SDK
 // (sdk.d.ts): "List of tool names that are auto-allowed without prompting for
 // permission. These tools will execute automatically without asking the user
@@ -1881,7 +1891,8 @@ export async function runAgentV2Turn(
     // The shell guard for system/self-improvement/ (learned-guard.mjs) brackets every native Bash call.
     // Read/Glob/Grep are auto-allowed (V2_ALLOWED_TOOLS), so their paths are confined here to the turn's readable
     // roots and kept off secret files: without it an injected instruction could read any file and WebFetch it out.
-    hooks: withReadConfine(withLearnedGuard(withToolOutputCap(pluginDelivery.hooks, { nativePlugins: pluginDelivery.sdkPlugins.length }), createLearnedGuard(allowedWriteRoots)), allowedWriteRoots),
+    // A natively loaded plugin's own folder stays readable: its skills point at reference files beside them.
+    hooks: withReadConfine(withLearnedGuard(withToolOutputCap(pluginDelivery.hooks, { nativePlugins: pluginDelivery.sdkPlugins.length }), createLearnedGuard(allowedWriteRoots)), [...allowedWriteRoots, ...pluginReadRoots(pluginDelivery.sdkPlugins)]),
     mcpServers: {
       llmide: buildLlmIdeServer(userId, agentContext, message, {
         runClaude,

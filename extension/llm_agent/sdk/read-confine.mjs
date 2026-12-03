@@ -81,13 +81,13 @@ export function readToolRefusal(toolName, input, roots, where = 'the project fol
   return null;
 }
 
+/** The entries readConfineHook made, so a caller listing a turn's plugin hooks can leave the app's own out. */
+export const READ_CONFINE_HOOKS = new WeakSet();
+
 /**
  * A PreToolUse hook entry that confines Read / Glob / Grep to `roots` (a Grep also gets the secret exclusions), for a
  * turn whose `allowedTools` auto-approves those tools. With no roots every read is refused: there is nothing to read.
  */
-/** The entries readConfineHook made, so a caller listing a turn's plugin hooks can leave the app's own out. */
-export const READ_CONFINE_HOOKS = new WeakSet();
-
 export function readConfineHook(roots) {
   const entry = {
     matcher: 'Read|Glob|Grep',

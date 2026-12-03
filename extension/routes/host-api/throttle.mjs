@@ -72,7 +72,7 @@ export class PairingThrottle {
         this.#onBudgetSpent();
       }
     }
-    const r =this.#records.get(peer) ?? { failures: 0, lastFailure: now };
+    const r = this.#records.get(peer) ?? { failures: 0, lastFailure: now };
     r.failures += 1;
     r.lastFailure = now;
     this.#records.set(peer, r);
