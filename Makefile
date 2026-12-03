@@ -208,6 +208,13 @@ inventory:
 inventory-check:
 	node scripts/http-inventory.mjs --check
 
+# Dependency audit: npm advisories (high and critical) in the production dependencies of every package, minus the
+# reviewed entries in scripts/dep-audit-allow.json. Needs the network; not a push gate (dep-audit.yml runs it).
+.PHONY: dep-audit
+dep-audit:
+	node --test scripts/dep-audit.test.mjs
+	node scripts/dep-audit.mjs
+
 # Feature matrix: every removable feature switched off, one row at a time,
 # server side (feature_disabled 404s, /health features and endpoints, extension
 # REQUIRED_ENDPOINTS, live contract in assert mode). Not in `regression`: it boots

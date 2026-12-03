@@ -1,0 +1,57 @@
+name: dep-audit
+
+# Known-vulnerability check for the dependencies: weekly, by hand, and when a lockfile changes. It reports only: it
+# never changes a dependency and never opens a pull request.
+#   npm:   `make dep-audit` (scripts/dep-audit.mjs). A high or critical advisory fails the job unless
+#          scripts/dep-audit-allow.json lists it with a reason and a date that has not passed.
+#   cargo: `cargo audit` over the three Cargo.lock files. Findings are warnings for now (see the job).
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * 1'
+  push:
+    branches: [main]
+    paths:
+      - '**/package-lock.json'
+      - '**/Cargo.lock'
+      - 'scripts/dep-audit*'
+      - '.github/workflows/dep-audit.yml'
+
+concurrency:
+  group: dep-audit-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  npm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 22
+      - run: make dep-audit
+
+  cargo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # shortcut: findings do not fail the job yet, because cargo audit has never been run on these lockfiles; make it
+    # blocking (drop continue-on-error) after the first run has been read and any finding fixed or listed.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked
+      - name: Audit the Cargo lockfiles
+        run: |
+          status=0
+          for dir in desktop/src-tauri desktop/workspace-core desktop/workspace-helper; do
+            echo "::group::cargo audit $dir"
+            (cd "$dir" && cargo audit) || status=1
+            echo "::endgroup::"
+          done
+          exit $status
