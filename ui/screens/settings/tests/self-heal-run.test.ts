@@ -28,7 +28,7 @@ function fakes(o: { start?: unknown; agent?: CoreResponse | Error; verify?: Self
     agentRun: async (body) => { log.push("agent"); bodies.agent = body; if (o.agent instanceof Error) throw o.agent; return o.agent ?? { status: 200, body: { ran: true, reply: "done" } }; },
     verify: async (runId) => { log.push(`verify ${runId}`); if (o.verify instanceof Error) throw o.verify; return o.verify ?? passed; },
     diff: async () => ({ text: "", truncated: false, patchId: "0".repeat(64), files: [], existingTests: [] }),
-    apply: async () => undefined,
+    apply: async () => ({ drifted: false }),
     remove: async (runId) => { log.push(`remove ${runId}`); },
     flushIncidents: async () => { log.push("flush"); },
   };
@@ -156,7 +156,7 @@ test("finishProposal: apply then record; a failed record says the fix is in the 
   const client: CoreClient = { async request(method, path, body) { calls.push(`${method} ${path} ${JSON.stringify(body)}`); if (path.endsWith("/resolve") && failResolve) throw new Error("core offline"); return { status: 200, body: { ok: true } }; } };
   const f = fakes();
   const applied: string[] = [];
-  f.sh.apply = async (runId) => { applied.push(runId); };
+  f.sh.apply = async (runId) => { applied.push(runId); return { drifted: false }; };
   await assert.rejects(finishProposal(client, f.sh, "apply", RUN, "p".repeat(64)), (e: unknown) => e instanceof AppliedNotRecorded && /in your checkout/.test((e as Error).message));
   assert.deepEqual(applied, [RUN]);
   await assert.rejects(finishProposal(client, f.sh, "discard", RUN, null, true), /already in your checkout/, "Discard is refused once the patch is in");
@@ -165,4 +165,15 @@ test("finishProposal: apply then record; a failed record says the fix is in the 
   assert.deepEqual(applied, [RUN], "the retry does not apply twice");
   assert.match(calls.at(-1)!, /resolve \{"result":"applied"\}/);
   await assert.rejects(finishProposal(client, f.sh, "apply", RUN, null), /Review first/);
+});
+
+test("finishProposal reports drift from the apply, and never for a discard", async () => {
+  const { finishProposal } = await import("../self-heal-run.ts");
+  const client: CoreClient = { async request() { return { status: 200, body: { ok: true } }; } };
+  const f = fakes();
+  f.sh.apply = async () => ({ drifted: true });
+  assert.deepEqual(await finishProposal(client, f.sh, "apply", RUN, "p".repeat(64)), { drifted: true });
+  f.sh.apply = async () => ({ drifted: false });
+  assert.deepEqual(await finishProposal(client, f.sh, "apply", RUN, "p".repeat(64)), { drifted: false });
+  assert.deepEqual(await finishProposal(client, f.sh, "discard", RUN, null), { drifted: false });
 });

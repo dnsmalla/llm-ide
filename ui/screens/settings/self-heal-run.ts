@@ -194,22 +194,25 @@ export class AppliedNotRecorded extends Error {
 /**
  * Apply (or discard) a proposal, then record it. `alreadyApplied`: an earlier Apply changed the checkout but its
  * record failed, so only the record is sent again (the worktree is gone; applying twice would fail).
+ * `drifted`: the checkout had moved since the fix was checked (only an Apply that ran can report it).
  */
-export async function finishProposal(client: CoreClient, sh: SelfHealHost, kind: "apply" | "discard", runId: string, patchId: string | null, alreadyApplied = false): Promise<void> {
+export async function finishProposal(client: CoreClient, sh: SelfHealHost, kind: "apply" | "discard", runId: string, patchId: string | null, alreadyApplied = false): Promise<{ drifted: boolean }> {
   if (!RUN_ID.test(runId)) throw new Error("invalid run id");
   if (kind === "discard") {
     if (alreadyApplied) throw new Error("This fix is already in your checkout. Press Apply to record it, or undo it in Source Control.");
     await sh.remove(runId);
     await call(client, "POST", `/kb/self-heal/runs/${runId}/resolve`, { result: "discarded" });
-    return;
+    return { drifted: false };
   }
+  let drifted = false;
   if (!alreadyApplied) {
     if (!patchId) throw new Error("Open the fix with Review first.");
-    await sh.apply(runId, patchId);
+    drifted = (await sh.apply(runId, patchId)).drifted;
   }
   try {
     await call(client, "POST", `/kb/self-heal/runs/${runId}/resolve`, { result: "applied" });
   } catch (e) {
     throw new AppliedNotRecorded(msg(e));
   }
+  return { drifted };
 }

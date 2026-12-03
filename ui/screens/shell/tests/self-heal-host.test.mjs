@@ -6,6 +6,15 @@ import { load } from "./helpers.mjs";
 const { createSelfHealHost } = await load("self-heal-host.ts");
 const { AGENT_TIMEOUT_MS } = await load("../settings/self-heal-run.ts");
 
+test("apply decodes drifted strictly: only an object with a true boolean counts", async () => {
+  const answers = [{ drifted: true }, { drifted: false }, null, "yes", { drifted: "true" }, {}];
+  const want = [true, false, false, false, false, false];
+  for (const [i, answer] of answers.entries()) {
+    const sh = createSelfHealHost({ invoke: async () => answer, core: { requestRaw: async () => ({ status: 200, body: null }) } });
+    assert.deepEqual(await sh.apply("r", "p"), { drifted: want[i] }, JSON.stringify(answer));
+  }
+});
+
 test("createSelfHealHost calls the same host commands Settings used", async () => {
   const calls = [];
   const raw = [];

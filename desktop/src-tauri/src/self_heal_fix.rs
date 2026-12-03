@@ -45,6 +45,13 @@ pub struct Prepared {
 
 #[derive(Serialize, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
+pub struct Applied {
+    /// The checkout moved since the fix was checked (its HEAD differs from the worktree's base, or another tracked file has edits).
+    pub drifted: bool,
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct Verified {
     /// The answered `.self-heal/BATCH.md` (the core parses it), at most 1 MiB.
     pub batch: String,
@@ -598,7 +605,7 @@ fn patch_paths(numstat: &str, patch: &[u8]) -> Result<Vec<String>, String> {
 }
 
 /// Applies exactly the reviewed patch to the source checkout, never a commit, then removes the worktree.
-pub fn apply_in(main: &Path, dir: &Path, run_id: &str, patch_id: &str) -> Result<(), String> {
+pub fn apply_in(main: &Path, dir: &Path, run_id: &str, patch_id: &str) -> Result<Applied, String> {
     let wt = worktree_of(main, dir, run_id)?;
     let patch = staged_patch(&wt, true)?;
     if patch.is_empty() {
@@ -628,12 +635,15 @@ pub fn apply_in(main: &Path, dir: &Path, run_id: &str, patch_id: &str) -> Result
             return Err(format!("Commit or stash your changes to {dirty} file(s) this fix touches, then Apply again."));
         }
     }
+    // Reported, not blocked: the tree after Apply is then not the tree that passed the regression check.
+    let drifted = text(git(main, &["rev-parse", "HEAD"], None)?) != text(git(&wt, &["rev-parse", "HEAD"], None)?)
+        || !text(git(main, &["status", "--porcelain", "--untracked-files=no"], None)?).is_empty();
     // All or nothing: a partial apply would leave the checkout half changed.
     git(main, &["apply", "--check", "-"], Some(&patch))?;
     git(main, &["apply", "-"], Some(&patch))?;
     // Applied: a failed cleanup must not read as a failed apply (a retry would then fail its --check).
     let _ = remove_in(main, dir, run_id);
-    Ok(())
+    Ok(Applied { drifted })
 }
 
 #[tauri::command]
@@ -669,7 +679,7 @@ pub async fn self_heal_diff(run_id: String) -> Result<ProposalDiff, String> {
 }
 
 #[tauri::command]
-pub async fn self_heal_apply(run_id: String, patch_id: String) -> Result<(), String> {
+pub async fn self_heal_apply(run_id: String, patch_id: String) -> Result<Applied, String> {
     blocking(move || {
         let (main, dir) = ready()?;
         apply_in(&main, &dir, &run_id, &patch_id)
@@ -858,6 +868,43 @@ mod tests {
         assert_eq!(sh_git(&main, &["rev-parse", "HEAD"]).trim(), p.base_commit);
         assert!(!wt.exists(), "the worktree is removed after apply");
         assert_eq!(self_heal_branches(&main), "");
+        let _ = std::fs::remove_dir_all(main.parent().unwrap());
+    }
+
+    /// A fix checked and passed in a worktree of `main`: the patch id Apply takes.
+    #[cfg(unix)]
+    fn passed_fix(main: &Path, dir: &Path) -> (PathBuf, String) {
+        let p = prepare_in(main, dir, RUN, "batch").unwrap();
+        let wt = PathBuf::from(&p.worktree_path);
+        std::fs::write(wt.join("extension/server.mjs"), "export const v = 2;\n").unwrap();
+        let d = diff_in(main, dir, RUN).unwrap();
+        mark_passed(&wt, &d.patch_id);
+        (wt, d.patch_id)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn apply_reports_drift_only_when_the_checkout_moved_since_the_fix_was_checked() {
+        let (main, dir) = checkout("drift", 0);
+        let (_wt, id) = passed_fix(&main, &dir);
+        assert!(!apply_in(&main, &dir, RUN, &id).unwrap().drifted, "a clean checkout is not drifted");
+        let _ = std::fs::remove_dir_all(main.parent().unwrap());
+
+        let (main, dir) = checkout("drift-commit", 0);
+        let (_wt, id) = passed_fix(&main, &dir);
+        std::fs::write(main.join("NOTES.md"), "later\n").unwrap();
+        sh_git(&main, &["add", "NOTES.md"]);
+        sh_git(&main, &["commit", "-q", "-m", "later"]);
+        assert!(apply_in(&main, &dir, RUN, &id).unwrap().drifted, "a commit after the check is drift");
+        assert_eq!(std::fs::read_to_string(main.join("extension/server.mjs")).unwrap(), "export const v = 2;\n", "the fix still lands");
+        let _ = std::fs::remove_dir_all(main.parent().unwrap());
+
+        let (main, dir) = checkout("drift-edit", 0);
+        let (_wt, id) = passed_fix(&main, &dir);
+        std::fs::write(main.join("Makefile"), "regression:\n\t@echo mine\n").unwrap();
+        assert!(apply_in(&main, &dir, RUN, &id).unwrap().drifted, "an uncommitted edit to another tracked file is drift");
+        assert_eq!(std::fs::read_to_string(main.join("Makefile")).unwrap(), "regression:\n\t@echo mine\n", "the user's edit is untouched");
+        assert_eq!(std::fs::read_to_string(main.join("extension/server.mjs")).unwrap(), "export const v = 2;\n");
         let _ = std::fs::remove_dir_all(main.parent().unwrap());
     }
 

@@ -126,9 +126,13 @@ export default function SelfHealSection() {
     if (!sh) return;
     setBusy(true);
     try {
-      await finishProposal(client, sh, kind, runId, review?.runId === runId ? review.patchId : null, appliedRun === runId);
+      const { drifted } = await finishProposal(client, sh, kind, runId, review?.runId === runId ? review.patchId : null, appliedRun === runId);
       setAppliedRun(null);
-      setResult(kind === "apply" ? "Applied to your checkout, not committed. Review and commit it in Source Control." : "Proposal discarded.");
+      setResult(kind === "apply"
+        ? drifted
+          ? "Applied to your checkout, not committed. Your checkout had changed since this fix was checked (new commits or other uncommitted edits), so run make regression before you commit."
+          : "Applied to your checkout, not committed. Review and commit it in Source Control."
+        : "Proposal discarded.");
       if (kind === "apply") {
         const draft = regressionDraftFor(review?.runId === runId ? review.files : [], (items ?? []).filter((i) => i.proposal?.runId === runId));
         // The check runs in the open project's folder; it is only meaningful when that is the checkout the fix went into.

@@ -216,7 +216,7 @@ export interface SelfHealHost {
   agentRun(body: Record<string, unknown>): Promise<CoreResponse>;
   verify(runId: string): Promise<SelfHealVerified>;
   diff(runId: string): Promise<SelfHealDiff>;
-  apply(runId: string, patchId: string): Promise<void>;
+  apply(runId: string, patchId: string): Promise<{ drifted: boolean }>;
   remove(runId: string): Promise<void>;
   flushIncidents(): Promise<void>;
 }

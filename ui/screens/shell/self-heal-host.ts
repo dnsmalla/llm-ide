@@ -39,7 +39,9 @@ export function createSelfHealHost(d: SelfHealHostDeps): SelfHealHost {
       return v;
     },
     async apply(runId, patchId) {
-      await d.invoke<unknown>("self_heal_apply", { runId, patchId });
+      const r = await d.invoke<unknown>("self_heal_apply", { runId, patchId });
+      // An older host answers null: no drift is reported then.
+      return { drifted: typeof r === "object" && r !== null && (r as { drifted?: unknown }).drifted === true };
     },
     async remove(runId) {
       await d.invoke<unknown>("self_heal_remove", { runId });
