@@ -34,6 +34,10 @@ Agent work that needs no decision:
 
 ## Next
 
+- **The LLM skeleton plan** ([plans/2026-12-03-llm-skeleton.md](plans/2026-12-03-llm-skeleton.md), proposed): model facts
+  as data, budgets that follow the model, structured outputs, a prompt registry, a golden eval suite, and a loop that
+  turns new models and SDK releases into measured proposals. It recommends keeping the Loop in this repo behind an
+  enforced boundary until a second consumer exists. Five decisions in its section 7 are yours.
 - **Dependency audit follow-up.** `make dep-audit` and the weekly `dep-audit` workflow are blocking for npm and cargo.
   Open: one npm advisory with no fix (`cross-spawn` through the Claude Agent SDK, allowed in
   `scripts/dep-audit-allow.json` until 2027-01-15), and 11 cargo warnings in `desktop/src-tauri` (unmaintained
