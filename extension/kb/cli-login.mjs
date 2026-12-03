@@ -44,3 +44,8 @@ export function setCliLoginMarker(userId, marker) {
     ON CONFLICT(user_id, flag) DO UPDATE SET value = excluded.value, set_at = datetime('now')
   `).run(userId, FLAG, JSON.stringify(clean));
 }
+
+/** Real accounts on this core (the synthetic `legacy` user is not one). Two or more share the core's one CLI login. */
+export function countAccounts() {
+  return getDb().prepare("SELECT COUNT(*) AS n FROM users WHERE id != 'legacy'").get().n;
+}

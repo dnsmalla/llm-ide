@@ -169,6 +169,8 @@ test('cliLoginMode: single-user cores are on, remote and hub cores are shared, t
   assert.equal(cliLoginMode({}, SINGLE_USER), 'on');
   assert.equal(cliLoginMode({}, SHARED), 'shared');
   assert.equal(cliLoginMode({}, HUB), 'shared');
+  assert.equal(cliLoginMode({}, { ...SINGLE_USER, accounts: 1 }), 'on', 'one account on a local core');
+  assert.equal(cliLoginMode({}, { ...SINGLE_USER, accounts: 2 }), 'shared', 'two accounts share the OS login');
   assert.equal(cliLoginMode({ LLMIDE_CLI_LOGIN: '1' }, SHARED), 'on', 'explicit opt-in');
   assert.equal(cliLoginMode({ LLMIDE_CLI_LOGIN: '0' }, SINGLE_USER), 'off');
 });

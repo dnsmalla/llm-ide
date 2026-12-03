@@ -8,12 +8,12 @@
 //   - Nothing here changes git configuration: `gh auth setup-git` is never run.
 //   - A logout runs only when the app's own marker says the app made that login. A login the user made by hand stays.
 //   - A login the user already has (`auth status` exits 0, no marker) is left alone.
-//   - A shared core (remote or hub: several members, one OS login for the CLI) never signs in, unless the operator
-//     sets LLMIDE_CLI_LOGIN=1; otherwise one member's token would reach every member's agent.
+//   - A shared core (remote, hub, or a local core with two or more accounts: one OS login for the CLI) never signs
+//     in, unless the operator sets LLMIDE_CLI_LOGIN=1; otherwise one member's token would reach every member's agent.
 //   - A failure is a short note for the UI, never an error: saving the token must not fail because of the CLI.
 import { runGrouped, sanitizedEnv } from '../core/process-group.mjs';
 import { config as serverConfig } from '../core/config.mjs';
-import { getCliLoginMarker, setCliLoginMarker } from '../kb/cli-login.mjs';
+import { countAccounts, getCliLoginMarker, setCliLoginMarker } from '../kb/cli-login.mjs';
 
 // Limit for one CLI call.
 export const CLI_TIMEOUT_MS = 15_000;
@@ -35,17 +35,17 @@ const defaultStore = { get: getCliLoginMarker, set: setCliLoginMarker };
 
 /**
  * 'off': LLMIDE_CLI_LOGIN=0. 'on': LLMIDE_CLI_LOGIN=1 (explicit opt-in, also on a shared core), or a single-user core.
- * 'shared': a remote or hub core with several members (the CLI login would be shared by all of them).
+ * 'shared': a remote or hub core, or a local core with two or more accounts (the CLI login would be shared by all of them).
  * Read per call, so a test can set the variable first.
  * @param {Record<string, string | undefined>} [env]
- * @param {{ allowRemote?: boolean, hub?: boolean }} [cfg]
+ * @param {{ allowRemote?: boolean, hub?: boolean, accounts?: number }} [cfg] accounts: real accounts on the core (absent = one).
  * @returns {'off' | 'on' | 'shared'}
  */
 export function cliLoginMode(env = process.env, cfg = serverConfig) {
   const flag = env.LLMIDE_CLI_LOGIN;
   if (flag === '0') return 'off';
   if (flag === '1') return 'on';
-  return cfg.allowRemote || cfg.hub ? 'shared' : 'on';
+  return cfg.allowRemote || cfg.hub || (cfg.accounts ?? 1) > 1 ? 'shared' : 'on';
 }
 
 /**
@@ -187,7 +187,7 @@ async function logoutRecorded({ run, store, userId, plan, host, budget, env }) {
  * @returns {Promise<CliLoginNote | null>} null for a provider this module does not sign in, or when the step is off.
  */
 export async function signInCli({ userId, provider, token, gitlabBaseUrl }, deps = {}) {
-  const mode = cliLoginMode(deps.env ?? process.env, deps.config ?? serverConfig);
+  const mode = cliLoginMode(deps.env ?? process.env, deps.config ?? { ...serverConfig, accounts: countAccounts() });
   if (mode === 'off') return null;
   const plan = planFor(provider, gitlabBaseUrl);
   if (!plan || typeof token !== 'string' || token === '') return null;
