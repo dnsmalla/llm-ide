@@ -182,6 +182,23 @@ the core suite. Token-affecting changes ship switched off until the token bench 
 Suggested order: P0 and P1 first (cheap, no risk), then P3 and P4 together (evals need structured answers), then P2
 and P5, with P6 alongside. P7 waits for its gate.
 
+## 6a. Progress (2026-12-03, Opus 5.5 plans, Haiku 5.5 codes, Sonnet 5.5 reviews)
+
+- [x] **P0** `loop.json` schema (`schema/loop/loop.v2.schema.json`), the Loop core boundary guard, and its baseline
+  emptied: the Loop core imports no app code (`41cd7e8a6`, `784a28531`, `dcfcf82ed`).
+- [x] **P1** model family prices and the premium flag live in the catalog (`23aa5633b`).
+- [~] **P2** each model's context window and output limit are learned from real turns (`b05fd23ff`). Open: budgets
+  derived from them, shipped switched off until the token bench passes.
+- [x] **P3** structured output on the Loop agent (`1a083ac5e`, API 171); Self-Heal verdicts from it (`88081bdb7`, API
+  174). Open: the Factory and step-review verdicts and the 26 `tryParseJSON` one-shots; the prompt registry.
+- [x] **P4** the golden eval harness (`0a414c5a2`, `4a03daf75`): 12 cases, `make eval`, `make eval-check` in
+  `make regression`. First real run: Haiku 5.5 passed 10/10 of the small set for about $0.014.
+- [x] **P5** LLM updates: detection (`84ffc82b1`, API 172), evaluation against the standard model (`9154651cd`, API
+  173), Settings list and the daily background job (`5ebd58f70`).
+- [~] **P6** a regression check is offered after a Self-Heal fix that changed a test (`383cee86e`); a returning
+  incident goes to a person after three attempts (`84e85785e`). Open: rerun the gate after Apply; a Linux sandbox.
+- [ ] **P7** waits for its gate (section 3).
+
 ## 7. Decisions (owner, 2026-12-03)
 
 1. **Loop repository:** keep it in this repo behind an enforced boundary now (P0); split into `loop-kit` only at the

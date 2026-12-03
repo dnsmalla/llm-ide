@@ -169,6 +169,8 @@ L4 routes       → any Node layer, never src/    (server.mjs, routes/*,
 | Install agent skills into a user project | Auto on New Project / Rebuild via `POST /kb/project/install-skills` (`extension/kb/install-project-skills.mjs`); kit lives in `.skills` |
 | Add a desktop screen or section | `ui/screens/<section>/` + `ui/screens/shell/sections.ts`; host commands in `desktop/src-tauri/src/` (registered in `lib.rs`, listed in `build.rs` COMMANDS, granted in `capabilities/default.json`) |
 | Add a Host API v1 command | `schema/host-api/v1` + `node scripts/generate-host-api.mjs` + `extension/routes/host-api/` + the web/iOS clients |
+| Add an eval case (golden task) | `extension/evals/cases/<family>/<id>.json` (format in `extension/evals/README.md`); a new family also needs an adapter in `extension/evals/adapters.mjs`. `make eval-check` validates (in `make regression`); `make eval MODEL=<id>` runs it against a real model |
+| Teach the system a new model, family or price | `schema/models/anthropic-models.json` only (`families`, `fallbackFamily`, `retired`): no code change. Context window and output limit are learned from real turns (`kb/model-facts.mjs`); new models and SDK releases reach the user as LLM updates (`routes/llm-updates.mjs`, Settings → Models) |
 
 ### One copy of shared code (do not re-duplicate)
 
