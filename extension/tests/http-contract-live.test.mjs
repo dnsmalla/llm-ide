@@ -103,6 +103,14 @@ const SKIP_RULES = [
     when: (fx) => fx.endpoint === 'POST /kb/tasks/:id/run' && fx.status !== 401 && fx.status !== 403,
   },
   {
+    // LLM updates (API 172-173): decide and evaluate address an update the replay user does not have (it comes from a
+    // scan of the live model list) and the busy/not-evaluable/unavailable answers need a running evaluation, an SDK
+    // update or a bundled core. Covered with the real handlers by tests/llm-updates.test.mjs, which recorded the
+    // fixtures; the 401 and the 404 for an unknown id still replay.
+    why: 'LLM updates: needs a scanned update or a running evaluation; covered by tests/llm-updates.test.mjs',
+    when: (fx) => /^POST \/kb\/llm-updates\/:id\/(decide|evaluate)$/.test(fx.endpoint) && fx.status !== 401 && fx.status !== 404,
+  },
+  {
     // Project roles: the replay user has no registered project row, so every id-addressed project route
     // answers 404 before its own status. Covered end to end by tests/project-e2e.test.mjs (a real server
     // that registers a project and grants roles); GET /projects itself still replays.
