@@ -88,6 +88,7 @@ const NON_WIRE_TYPE_LITERALS = new Set([
   'local',                    // sdk/engine.mjs — plugin mount descriptor
   'preset',                   // sdk/engine.mjs — systemPrompt: { type: 'preset' }
   'adaptive',                 // sdk/engine.mjs — SDK option thinking: { type: 'adaptive', display: 'summarized' }
+  'json_schema',              // sdk/loop-agent.mjs — SDK option outputFormat: { type: 'json_schema', schema } (API 171)
   'custom',                   // sdk/engine.mjs — systemPrompt: { type: 'custom' } (LLMIDE_V2_COMPACT_PROMPT)
   'function',                 // runtime/openai-tools.mjs — OpenAI tool definition
   'web_fetch_tool_result',    // tools/handlers/fetch-url.mjs — Anthropic content block
