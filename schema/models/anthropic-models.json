@@ -15,7 +15,13 @@
     "`retired` maps every id that is no longer listed (the pre-5.5 ids that used to",
     "sit in default/chain/models) to its 5.5-family successor. Successors are never",
     "themselves retired keys, so no mapping chains. The OPEN DECISION about chain",
-    "entries being retired keys is resolved: the chain now uses the live ids."
+    "entries being retired keys is resolved: the chain now uses the live ids.",
+    "",
+    "`families` holds per-family facts read by kb/usage.mjs: price estimates in USD per",
+    "million tokens, and `premium` (a helper call never inherits a premium model). A family",
+    "is matched as a substring of the model id, in key order (list premium families first, so an id naming two",
+    "families counts as premium). `fallbackFamily` prices any id",
+    "whose family is not listed. A new family or price is a data edit here, never a code change."
   ],
   "default": "claude-sonnet-5-5",
   "models": [
@@ -65,5 +71,28 @@
     "claude-haiku-4-5": "claude-haiku-5-5",
     "claude-haiku-4-5-20251001": "claude-haiku-5-5",
     "claude-fable-5": "claude-fable-5-1"
+  },
+  "fallbackFamily": "sonnet",
+  "families": {
+    "fable": {
+      "premium": true,
+      "prices": { "input": 8, "output": 40, "cacheRead": 0.2, "cacheWrite": 10 }
+    },
+    "mythos": {
+      "premium": true,
+      "prices": { "input": 8, "output": 40, "cacheRead": 0.2, "cacheWrite": 10 }
+    },
+    "opus": {
+      "premium": true,
+      "prices": { "input": 4, "output": 20, "cacheRead": 0.2, "cacheWrite": 5 }
+    },
+    "sonnet": {
+      "premium": false,
+      "prices": { "input": 2, "output": 10, "cacheRead": 0.1, "cacheWrite": 2.5 }
+    },
+    "haiku": {
+      "premium": false,
+      "prices": { "input": 0.1, "output": 0.5, "cacheRead": 0.01, "cacheWrite": 0.125 }
+    }
   }
 }

@@ -15,7 +15,7 @@
 // never throw into the model call that triggered it (mirrors activity.mjs).
 
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { ANTHROPIC_MODELS, canonicalModel, modelAliases } from './model-ids.mjs';
+import { ANTHROPIC_MODELS, canonicalModel, modelAliases, familyOf, familyFacts } from './model-ids.mjs';
 import { emitOsEvent } from '../core/os-events.mjs';
 import { mirrorUsageCall } from './agent-usage.mjs';
 import { learnFromSnapshot } from './learned-limits.mjs';
@@ -79,11 +79,12 @@ export function fastModelFor(provider) {
  * The model of a small helper call that runs on every chat turn (memory extraction, the mode classifier). Its own
  * setting wins. A GENERAL setting (LLMIDE_MODEL and the like) applies only when it is not a premium model: a helper
  * never inherits Opus, Fable or Mythos from a setting meant for the main work, which would bill every turn's
- * bookkeeping at the top rate. Otherwise the provider's fast model.
+ * bookkeeping at the top rate. Which families are premium comes from the catalog (`families.*.premium`).
+ * Otherwise the provider's fast model.
  */
 export function helperModelFor(provider, own, general = []) {
   if (typeof own === 'string' && own.trim()) return own.trim();
-  const inherited = general.find((m) => typeof m === 'string' && m.trim() && !/opus|fable|mythos/i.test(m));
+  const inherited = general.find((m) => typeof m === 'string' && m.trim() && familyFacts(m)?.premium !== true);
   return inherited ? inherited.trim() : fastModelFor(provider);
 }
 const VALID_UNITS = new Set(['runs', 'tokens']);
@@ -573,24 +574,23 @@ function costOrNull(v) {
 // Haiku 5.5 $0.10/$0.50 for prompts up to 100K tokens). Cache reads are the published rate where one is
 // published (Fable and Opus $0.20, Sonnet $0.10) and 0.1x input for Haiku; cache writes are 1.25x input (the
 // 5-minute cache). An older id of a family is priced at its family's current rate: close enough for an
-// estimate, and re-check this table when a family's price changes. An unknown family falls back to the
+// estimate. The prices live in schema/models/anthropic-models.json `families` (re-check them there when a
+// family's price changes). An unknown family falls back to the
 // Sonnet rates, the middle tier, never the most expensive one, because this number is money the user is shown.
+const priceRow = (p) => Object.freeze({ input: p.input, output: p.output, cacheRead: p.cacheRead, cacheWrite: p.cacheWrite });
+// A bad catalog edit fails at boot with a message that names the file, not with a TypeError from below.
+if (!ANTHROPIC_MODELS.families?.[ANTHROPIC_MODELS.fallbackFamily]?.prices) {
+  throw new Error('schema/models/anthropic-models.json: `families` is missing, or `fallbackFamily` names no family with prices');
+}
 export const MODEL_FAMILY_PRICES = Object.freeze({
-  fable: Object.freeze({ input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10 }),
-  mythos: Object.freeze({ input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10 }),
-  opus: Object.freeze({ input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 }),
-  sonnet: Object.freeze({ input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 }),
-  haiku: Object.freeze({ input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 }),
-  generic: Object.freeze({ input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 }),
+  ...Object.fromEntries(Object.entries(ANTHROPIC_MODELS.families).map(([f, v]) => [f, priceRow(v.prices)])),
+  generic: priceRow(ANTHROPIC_MODELS.families[ANTHROPIC_MODELS.fallbackFamily].prices),
 });
 
-/** The price row for `model` by family substring (`fable`, `mythos`, `opus`, `sonnet`, `haiku`), else `generic`. */
+/** The price row for `model` by its catalog family, else `generic`. */
 function priceForModel(model) {
-  const id = String(model ?? '').toLowerCase();
-  for (const family of Object.keys(MODEL_FAMILY_PRICES)) {
-    if (family !== 'generic' && id.includes(family)) return MODEL_FAMILY_PRICES[family];
-  }
-  return MODEL_FAMILY_PRICES.generic;
+  const f = familyOf(model);
+  return f ? MODEL_FAMILY_PRICES[f] : MODEL_FAMILY_PRICES.generic;
 }
 
 /**

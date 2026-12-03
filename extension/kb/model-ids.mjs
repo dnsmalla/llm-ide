@@ -17,6 +17,18 @@ export const ANTHROPIC_MODELS = JSON.parse(
 
 const RETIRED = ANTHROPIC_MODELS.retired || {};
 
+/** The first `families` key (catalog key order) that is a substring of `model`, else null. */
+export function familyOf(model) {
+  const id = String(model ?? '').toLowerCase();
+  return Object.keys(ANTHROPIC_MODELS.families ?? {}).find((f) => id.includes(f)) ?? null;
+}
+
+/** The catalog facts (`premium`, `prices`) of `model`'s family, else null. */
+export function familyFacts(model) {
+  const f = familyOf(model);
+  return f ? ANTHROPIC_MODELS.families[f] : null;
+}
+
 /** The live id for `model` (follows the retired map; ids it does not name pass through). */
 export function canonicalModel(provider, model) {
   if (provider !== 'anthropic' || typeof model !== 'string') return model;

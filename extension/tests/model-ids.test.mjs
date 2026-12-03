@@ -16,7 +16,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const tmpDb = path.join(__dirname, '_model-ids-test.db');
 process.env.LLMIDE_DB_PATH = tmpDb;
 
-const { ANTHROPIC_MODELS, canonicalModel, modelAliases, migrateRetiredModelIds } = await import('../kb/model-ids.mjs');
+const { ANTHROPIC_MODELS, canonicalModel, modelAliases, migrateRetiredModelIds, familyOf, familyFacts } = await import('../kb/model-ids.mjs');
 const usage = await import('../kb/usage.mjs');
 const dbMod = await import('../kb/db.mjs');
 const { registerUser } = await import('../server/users.mjs');
@@ -135,6 +135,58 @@ test('migration 0046 is registered and applied on a fresh DB', () => {
   const { db } = setup();
   const row = db.prepare('SELECT version FROM schema_migrations WHERE version=46').get();
   assert.ok(row, 'version 46 recorded');
+});
+
+test('catalog families: premium is boolean, prices are four finite non-negative numbers, fallbackFamily is a family', () => {
+  const fams = ANTHROPIC_MODELS.families;
+  assert.deepEqual(Object.keys(fams), ['fable', 'mythos', 'opus', 'sonnet', 'haiku']);
+  for (const [name, f] of Object.entries(fams)) {
+    assert.equal(typeof f.premium, 'boolean', `${name}.premium`);
+    for (const k of ['input', 'output', 'cacheRead', 'cacheWrite']) {
+      const v = f.prices[k];
+      assert.ok(Number.isFinite(v) && v >= 0, `${name}.prices.${k}`);
+    }
+  }
+  assert.ok(Object.hasOwn(fams, ANTHROPIC_MODELS.fallbackFamily));
+});
+
+test('familyOf matches the catalog family by substring, case-insensitively; null otherwise', () => {
+  assert.equal(familyOf('claude-opus-5-5'), 'opus');
+  assert.equal(familyOf('claude-fable-5-2'), 'fable');
+  assert.equal(familyOf('CLAUDE-HAIKU-5-5'), 'haiku');
+  assert.equal(familyOf('gpt-5'), null);
+  assert.equal(familyOf(undefined), null);
+});
+
+test('familyFacts carries the premium flag', () => {
+  assert.equal(familyFacts('claude-sonnet-5-5').premium, false);
+  assert.equal(familyFacts('claude-opus-5-5').premium, true);
+  assert.equal(familyFacts('gpt-5'), null);
+});
+
+test('helperModelFor never inherits a premium general model; a non-premium general model is inherited', () => {
+  assert.notEqual(usage.helperModelFor('anthropic', '', ['claude-opus-9-0']), 'claude-opus-9-0');
+  assert.equal(usage.helperModelFor('anthropic', '', ['claude-sonnet-9-0']), 'claude-sonnet-9-0');
+  assert.equal(usage.helperModelFor('anthropic', 'mine', ['x']), 'mine');
+});
+
+test('the price table is the catalog, exactly, frozen, and an unknown family is priced as the fallback', () => {
+  assert.deepEqual(JSON.parse(JSON.stringify(usage.MODEL_FAMILY_PRICES)), {
+    fable: { input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10 },
+    mythos: { input: 8, output: 40, cacheRead: 0.2, cacheWrite: 10 },
+    opus: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
+    sonnet: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
+    haiku: { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
+    generic: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
+  });
+  assert.ok(Object.isFrozen(usage.MODEL_FAMILY_PRICES) && Object.isFrozen(usage.MODEL_FAMILY_PRICES.opus));
+  const turn = { inputTokens: 1_000_000, outputTokens: 1_000_000 };
+  assert.equal(usage.estimateTurnCostUsd('claude-haiku-5-5', turn), 0.6);
+  assert.equal(usage.estimateTurnCostUsd('gpt-5', turn), 12, 'no catalog family: the fallback family (sonnet) rates');
+});
+
+test('helperModelFor inherits a non-Claude general model (no family, so not premium)', () => {
+  assert.equal(usage.helperModelFor('anthropic', '', ['gpt-5']), 'gpt-5');
 });
 
 test.after(() => {
