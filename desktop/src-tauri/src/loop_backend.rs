@@ -23,7 +23,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::sync::{LazyLock, Mutex, MutexGuard};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use llmide_workspace_core::loops::env_cache::{EnvPrepare, ENV_CACHE_STAGE_ID};
@@ -396,8 +396,13 @@ pub(crate) fn remote_job_paced(
             return Err(herr(TIMEOUT_CODE, TIMEOUT_MESSAGE));
         }
         if last_ping.elapsed() >= ping_every {
-            // The answer is not needed: a dead link shows up through `is_closed` below, not through a missed ping.
-            let _ = client.call(CMD_LOOP_PING, json!({}), None);
+            // The answer is not needed: a dead link shows up through `is_closed` below, not through a missed ping. Sent
+            // from its own thread: on a silently dropped network the call blocks for its whole timeout, and the wait
+            // (deadline, result, closed link) must go on meanwhile.
+            let pinger = Arc::clone(&client);
+            std::thread::spawn(move || {
+                let _ = pinger.call(CMD_LOOP_PING, json!({}), None);
+            });
             last_ping = Instant::now();
         }
         match outcome.recv_timeout(JOB_POLL.min(deadline - now)) {

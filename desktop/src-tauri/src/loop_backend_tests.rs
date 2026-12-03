@@ -734,6 +734,31 @@ fn host_pings_the_helper_only_while_a_job_runs() {
     assert_eq!(helper.sent(CMD_LOOP_PING).len(), after_end, "no ping once the job has ended");
 }
 
+/// A ping that gets no answer (a silently dropped network holds the call for its whole timeout) does not hold the
+/// wait: the job's result is still taken at once.
+#[test]
+fn a_ping_that_hangs_does_not_hold_the_wait() {
+    let _serial = serial();
+    let helper = FakeHelper::new(LOOP_PROTOCOL, |cmd, args| {
+        if cmd == CMD_LOOP_PING {
+            std::thread::sleep(Duration::from_secs(3));
+        }
+        answers(cmd, args)
+    });
+    let remote = Arc::new(open_remote());
+    let req = stage_req("run-hung-ping", "quiet", "h");
+    let (helper_for_job, remote_for_job) = (helper.clone(), remote.clone());
+    let job = std::thread::spawn(move || {
+        remote_job_paced(&remote_for_job, &FakeConnector(helper_for_job), &req, None, Duration::from_secs(60), Duration::from_millis(40))
+    });
+    helper.wait_for("loop_job_start");
+    wait_until(|| !helper.sent(CMD_LOOP_PING).is_empty());
+    let asked = Instant::now();
+    helper.emit(EventKind::Loop, json!({"key": "run-hung-ping:quiet", "ok": {}}));
+    job.join().unwrap().expect("the job ends with its result");
+    assert!(asked.elapsed() < Duration::from_secs(2), "the result did not wait for the hung ping");
+}
+
 /// Quitting the app stops an SSH stage: the exit sends `loop_cancel` for it, and the wait ends when the helper reports
 /// the job's end.
 #[test]
