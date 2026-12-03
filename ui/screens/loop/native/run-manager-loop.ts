@@ -1,6 +1,7 @@
 // A non-Factory loop run inside the run manager: the same steps the Loop page runs today (start, driver, issue trail,
 // archive, finish), through the same functions (run-start.ts, loop-drivers.ts, run-finish.ts). Nothing here owns state:
 // the manager passes a `LoopRunContext` (its log, cancel flag and worktree id) and a subset of its deps.
+import { regressionIncident, type RegressionIncident } from "./regression-incident.ts";
 import { LINK_LOST_SUMMARY, noteInflight, clearInflight } from "./pending-records.ts";
 import type { FsApi } from "../../explorer/fs";
 import { isManualOnly, loadLoops, batchRollbackReason } from "./store.ts";
@@ -73,6 +74,8 @@ export interface LoopRunHost {
   notify?(passed: boolean): void;
   /** A Self-Heal incident for a run that broke (not a stage verdict). */
   reportIncident?(message: string): void;
+  /** A run a failing check ended (regression-incident.ts); the host records it only for the app's own checkout. */
+  reportFailedCheck?(projectRoot: string, incident: RegressionIncident): void;
   /** Replaces a driver function (tests). */
   drivers?: Partial<DriverFns>;
 }
@@ -292,6 +295,8 @@ async function runPrepared(d: LoopRunDeps, host: LoopRunHost, c: LoopRunContext,
     const outcome: LoopRunOutcome = linkLost && !ran.passed
       ? { ...ran, cancelled: true, errored: false, blocked: false, statusSummary: LINK_LOST_SUMMARY }
       : c.projectLeft?.() && !ran.passed && !ran.cancelled ? { ...ran, cancelled: true, statusSummary: "Interrupted: its project was closed during this step." } : ran;
+    const failedCheck = regressionIncident(target.name, outcome);
+    if (failedCheck) try { host.reportFailedCheck?.(projectRoot, failedCheck); } catch { /* a listener must not stop the run's end */ }
     // The record, archive and state copy-back need the run's project open, and a cancelled run needs it too.
     await c.holdForProject();
     const settled = await settleOutcome(d, c, target, p, outcome, archiveLog, started, trail);

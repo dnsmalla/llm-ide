@@ -21,3 +21,10 @@ test("createSelfHealHost calls the same host commands Settings used", async () =
   assert.deepEqual(calls, [["self_heal_source", undefined], ["self_heal_remove", { runId: "r" }], ["self_heal_prepare", { runId: "r", batch: "b" }]]);
   assert.deepEqual(raw, [["/kb/loop/agent-run", { method: "POST", body, timeoutMs: AGENT_TIMEOUT_MS + 60_000 }]]);
 });
+
+test("a failed Loop check counts for Self-Heal only on the app's own source checkout", async () => {
+  const { isSourceCheckout } = await load("self-heal-host.ts");
+  assert.equal(isSourceCheckout("/Users/me/llm-ide", "/Users/me/llm-ide/"), true);
+  assert.equal(isSourceCheckout("/Users/me/other", "/Users/me/llm-ide"), false);
+  assert.equal(isSourceCheckout("/Users/me/llm-ide", null), false);
+});

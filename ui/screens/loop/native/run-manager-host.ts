@@ -12,6 +12,7 @@ import { readRepoConfig } from "../../settings/repo-config";
 import { approvalStatus, approveLoop } from "./approvals.ts";
 import { notifyTask } from "../../shell/notify/notify";
 import { reportUiIncident } from "../../shell/self-heal";
+import { reportFailedCheck } from "../../shell/self-heal-host";
 import { factoryRole, repoForIssue } from "./factory.ts";
 import { autoShipKind, decodeWorktreeDiff } from "./ship-model.ts";
 import { setRunRecordAutoShip, setRunRecordShip } from "./history.ts";
@@ -120,6 +121,7 @@ export function installRunManagerHost(): void {
       readRepoConfig,
       notify: (passed) => { void notifyTask("loop", passed); },
       reportIncident: (message) => reportUiIncident("loop", message),
+      reportFailedCheck,
     },
     // An issue runs in the clone Settings → Repositories maps its owner/name slug to (null = not mapped).
     repoForSlug: (provider, slug, projectRoot) => repoForIssue({ provider, repo: slug }, readRepoConfig().saved, projectRoot, inSshMode()),

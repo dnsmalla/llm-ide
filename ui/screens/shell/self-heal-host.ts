@@ -4,7 +4,8 @@ import type { SelfHealHost } from "../settings/host";
 import { decodeDiff, decodePrepared, decodeVerified } from "../settings/self-heal-model";
 import { AGENT_TIMEOUT_MS } from "../settings/self-heal-run";
 import type { CoreClient } from "./core";
-import { flushSelfHealNow } from "./self-heal";
+import { flushSelfHealNow, reportAppError } from "./self-heal";
+import { inSshMode, invokeHost } from "./host";
 
 export interface SelfHealHostDeps {
   invoke: <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
@@ -45,4 +46,21 @@ export function createSelfHealHost(d: SelfHealHostDeps): SelfHealHost {
     },
     flushIncidents: () => flushSelfHealNow(),
   };
+}
+
+/** Whether `projectRoot` is the Self-Heal source checkout (trailing separators aside). */
+export function isSourceCheckout(projectRoot: string, source: string | null): boolean {
+  const norm = (p: string) => p.replace(/[\\/]+$/, "");
+  return typeof source === "string" && source !== "" && norm(source) === norm(projectRoot);
+}
+
+/**
+ * A Loop run that a failing check ended (loop/native/regression-incident.ts). Self-Heal fixes the app, so the report is
+ * kept only when the Loop ran on the app's own source checkout, which is always on this computer (never in SSH mode).
+ */
+export function reportFailedCheck(projectRoot: string, incident: { message: string; stack: string }): void {
+  if (inSshMode()) return;
+  void invokeHost<unknown>("self_heal_source").then((source) => {
+    if (isSourceCheckout(projectRoot, typeof source === "string" ? source : null)) reportAppError("loop:regression", incident.message, incident.stack);
+  }, () => undefined);
 }
