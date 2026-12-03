@@ -798,6 +798,32 @@ export function minimalCliEnv(extraKeys = {}) {
   return env;
 }
 
+// Per user: on Linux /tmp is shared, so a name without the uid could be someone else's directory.
+const NEUTRAL_CLI_DIR = `llmide-cli-neutral-${process.getuid?.() ?? 'u'}`;
+let neutralFallback = null;
+/**
+ * Working directory for CLI spawns that were given no `cwd`. The server's own
+ * cwd (extension/) makes `claude -p` load the repo's CLAUDE.md files into every
+ * call (~9.8k input tokens vs ~1.9k from a neutral folder, measured 2026-12-03).
+ * Stays empty: nothing is written here. A caller that wants the project (an
+ * agentic codex/gemini run) passes its own cwd. Re-made on every call (a temp
+ * cleaner may remove it) and used only when it is our own, unshared, real
+ * directory: a planted CLAUDE.md, .mcp.json or hook there would run as us.
+ */
+export function neutralCliCwd() {
+  const dir = path.join(os.tmpdir(), NEUTRAL_CLI_DIR);
+  try {
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const st = fs.lstatSync(dir);
+    const mine = !process.getuid || st.uid === process.getuid();
+    if (st.isDirectory() && mine && (st.mode & 0o022) === 0) return dir;
+  } catch { /* fall through to a private directory */ }
+  if (!neutralFallback || !fs.existsSync(neutralFallback)) {
+    neutralFallback = fs.mkdtempSync(path.join(os.tmpdir(), 'llmide-cli-neutral-x'));
+  }
+  return neutralFallback;
+}
+
 /**
  * Spawn a provider's CLI for a prompt and resolve its raw `{ stdout, stderr,
  * bin }`. This is the single source of truth for HOW a provider CLI is
@@ -838,11 +864,9 @@ export function spawnCli(provider, prompt, { env, timeoutMs = CLI_TIMEOUT_MS, si
       const child = execFile(
         inv.bin, args,
         // `cwd` roots an agentic CLI (codex/gemini) in the user's project.
-        // Without it the child inherits the SERVER's cwd (extension/), so a
-        // "review my repo" turn read the wrong tree entirely. Undefined means
-        // "inherit", preserving the previous behaviour for every caller that
-        // does not pass one.
-        { timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, env: resolvedEnv, signal, ...(cwd ? { cwd } : {}) },
+        // Without one the child runs in neutralCliCwd(), not the SERVER's cwd
+        // (extension/), so the CLI does not load the repo's CLAUDE.md files.
+        { timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, env: resolvedEnv, signal, cwd: cwd || neutralCliCwd() },
         (err, stdout, stderr) => {
           if (err) {
             err.stdout = stdout;
@@ -866,7 +890,7 @@ export function spawnCli(provider, prompt, { env, timeoutMs = CLI_TIMEOUT_MS, si
   // semaphore slot only while it is answering, like a cold spawn would.
   const warmEligible = warm && provider === 'anthropic' && isWarmCliEnabled() && !process.env.LLMIDE_ANTHROPIC_CLI;
   if (!warmEligible) return cold();
-  return spawnWithWarm({ bin: inv.bin, args, env: resolvedEnv, cwd, userId, timeoutMs, signal, cold: () => cold(),
+  return spawnWithWarm({ bin: inv.bin, args, env: resolvedEnv, cwd: cwd || neutralCliCwd(), userId, timeoutMs, signal, cold: () => cold(),
                          withSlot: (fn) => cliSemaphore.run(fn) });
 }
 
@@ -930,7 +954,8 @@ export function spawnCliStream(provider, prompt, {
 } = {}) {
   const inv = binOverride
     ? { bin: binOverride, args: argsOverride }
-    : cliInvocation(provider, prompt, { cwd });
+    // No cwd = the neutral folder, which is not a git repo: codex needs --skip-git-repo-check there.
+    : cliInvocation(provider, prompt, { cwd, isolated: !cwd });
   if (!inv) return Promise.reject(new Error(`spawnCliStream: unknown provider '${provider}'`));
   const parser = STREAM_PARSERS[provider];
   const args = binOverride
@@ -944,7 +969,7 @@ export function spawnCliStream(provider, prompt, {
     return new Promise((resolve, reject) => {
       // See spawnCli for why `cwd` matters (agentic CLIs must run in the
       // user's project, not the server's directory).
-      const child = spawn(inv.bin, args, { env: env || minimalCliEnv(), signal, ...(cwd ? { cwd } : {}) });
+      const child = spawn(inv.bin, args, { env: env || minimalCliEnv(), signal, cwd: cwd || neutralCliCwd() });
       child.stdin?.end();
 
       let stdoutText = '';
@@ -1209,7 +1234,9 @@ export async function sweepStaleCliTempDirs({ root = os.tmpdir(), maxAgeMs = 3_6
   let names = [];
   try { names = await fs.promises.readdir(root); } catch { return 0; }
   for (const name of names) {
-    if (!name.startsWith(CLI_TMP_PREFIX)) continue;
+    // The neutral cwd is empty, so its mtime is its creation time: an hour-old
+    // server would otherwise sweep the directory it is still spawning into.
+    if (!name.startsWith(CLI_TMP_PREFIX) || name.startsWith('llmide-cli-neutral')) continue;
     const dir = path.join(root, name);
     try {
       const st = await fs.promises.lstat(dir);

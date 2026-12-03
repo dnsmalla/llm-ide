@@ -495,11 +495,64 @@ test('spawnCli: cwd really lands on the child process', async () => {
   try {
     const out = await spawnCli('openai', 'hi', { args: [], cwd: os.tmpdir() });
     assert.equal(fs.realpathSync(out.stdout.trim()), fs.realpathSync(os.tmpdir()));
-    // No cwd → inherits the server's directory (this test process).
-    const inherited = await spawnCli('openai', 'hi', { args: [] });
-    assert.equal(fs.realpathSync(inherited.stdout.trim()), fs.realpathSync(process.cwd()));
+    // No cwd → the neutral directory, never the server's (this test process),
+    // so `claude -p` does not load the repo's CLAUDE.md files.
+    const neutral = await spawnCli('openai', 'hi', { args: [] });
+    assert.equal(fs.realpathSync(neutral.stdout.trim()), fs.realpathSync(neutralCliCwd()));
+    assert.notEqual(fs.realpathSync(neutral.stdout.trim()), fs.realpathSync(process.cwd()));
+    assert.equal(fs.existsSync(path.join(neutralCliCwd(), 'CLAUDE.md')), false);
   } finally {
     delete process.env.LLMIDE_OPENAI_CLI;
+  }
+});
+
+test('neutralCliCwd: one stable existing directory', () => {
+  const dir = neutralCliCwd();
+  assert.equal(neutralCliCwd(), dir);
+  assert.ok(fs.statSync(dir).isDirectory());
+});
+
+test('neutralCliCwd: re-made after a temp cleaner removed it', () => {
+  const dir = neutralCliCwd();
+  fs.rmSync(dir, { recursive: true, force: true });
+  assert.equal(neutralCliCwd(), dir);
+  assert.ok(fs.statSync(dir).isDirectory());
+});
+
+test('neutralCliCwd: a directory others can write is not used', { skip: process.platform === 'win32' }, () => {
+  const dir = neutralCliCwd();
+  fs.chmodSync(dir, 0o777);
+  try {
+    const other = neutralCliCwd();
+    assert.notEqual(other, dir, 'a world-writable folder could hold a planted CLAUDE.md');
+    assert.equal(fs.statSync(other).mode & 0o077, 0);
+  } finally {
+    fs.chmodSync(dir, 0o700);
+  }
+  assert.equal(neutralCliCwd(), dir);
+});
+
+test('spawnCliStream: a codex run with no cwd skips the git-repo check (the neutral folder is no repo)', async () => {
+  process.env.LLMIDE_OPENAI_CLI = 'echo';
+  try {
+    const { spawnCliStream } = await import('../providers/providers.mjs');
+    const { stdoutText } = await spawnCliStream('openai', 'hi', { onChunk: () => {} });
+    assert.equal(stdoutText.trim(), 'exec --skip-git-repo-check -s read-only -- hi');
+  } finally {
+    delete process.env.LLMIDE_OPENAI_CLI;
+  }
+});
+
+test('sweepStaleCliTempDirs: never removes the neutral cwd, even when stale', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sweep-root-'));
+  try {
+    fs.mkdirSync(path.join(root, 'llmide-cli-neutral'));
+    fs.mkdirSync(path.join(root, 'llmide-cli-stale'));
+    await sweepStaleCliTempDirs({ root, maxAgeMs: 0, now: Date.now() + 1e7 });
+    assert.ok(fs.existsSync(path.join(root, 'llmide-cli-neutral')));
+    assert.ok(!fs.existsSync(path.join(root, 'llmide-cli-stale')));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });
 
@@ -600,7 +653,7 @@ test('resolveCustomProviderDispatch: a non-allowlisted vault key degrades to {er
 
 // ── Subscription (logged-in CLI) tiers: model flag + isolation ───────────
 
-const { cliModelId, sweepStaleCliTempDirs } = await import('../providers/providers.mjs');
+const { cliModelId, sweepStaleCliTempDirs, neutralCliCwd } = await import('../providers/providers.mjs');
 
 test('cliInvocation: the requested model rides the codex/gemini argv as -m', () => {
   // Without it a routed cheap model silently ran the CLI default and the
