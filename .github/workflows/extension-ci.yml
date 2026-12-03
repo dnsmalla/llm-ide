@@ -53,6 +53,24 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      # .skills is a private submodule, so a plain checkout has no kit and the tests that read it skip. With the
+      # CENTRAL_SKILLS_TOKEN secret the kit is fetched at the pinned commit and those tests must run
+      # (tests/skills-kit-required.test.mjs fails otherwise); without it the skip is reported, never silent.
+      - name: Check out the skills kit (pinned)
+        env:
+          TOKEN: ${{ secrets.CENTRAL_SKILLS_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::warning::The skills-kit tests were skipped (generation-library, install-project-skills, plan-pipeline): set the CENTRAL_SKILLS_TOKEN repo secret (read access to dnsmalla/agent-kit) to run them."
+            echo "### Skills-kit tests SKIPPED: CENTRAL_SKILLS_TOKEN is unset" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          sha=$(git -C .. ls-tree HEAD .skills | awk '{print $3}')
+          rm -rf ../.skills && git init -q ../.skills
+          git -C ../.skills fetch -q --depth 1 "https://x-access-token:${TOKEN}@github.com/dnsmalla/agent-kit.git" "$sha"
+          git -C ../.skills checkout -q FETCH_HEAD
+          echo "LLMIDE_REQUIRE_SKILLS=1" >> "$GITHUB_ENV"
+
       - name: Test
         run: npm test
 
