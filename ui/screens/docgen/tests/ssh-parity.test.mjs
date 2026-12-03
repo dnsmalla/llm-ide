@@ -53,7 +53,7 @@ function sourceFiles(dir) {
 }
 
 /** Source text of every Doc Gen file, keyed by its base name when unique, else by its path under the folder. */
-const SOURCES = new Map(sourceFiles(DOCGEN_DIR).map((file) => [file.slice(DOCGEN_DIR.length + 1), readFileSync(file, "utf8")]));
+const SOURCES = new Map(sourceFiles(DOCGEN_DIR).map((file) => [file.slice(DOCGEN_DIR.length + 1).replaceAll("\\", "/"), readFileSync(file, "utf8")]));
 
 /**
  * Each host command the Doc Gen folder mentions, with its file and line. Two passes so the scan cannot go vacuous: a

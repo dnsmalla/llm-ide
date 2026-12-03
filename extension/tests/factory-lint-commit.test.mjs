@@ -19,6 +19,9 @@ function git(cwd, args) {
 function makeRepo() {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'lint-commit-')));
   git(dir, ['init', '-q', '-b', 'main']);
+  // The code under test commits with the repo's own identity: a CI runner has no global git user.
+  git(dir, ['config', 'user.name', 'Test']);
+  git(dir, ['config', 'user.email', 'test@example.com']);
   fs.mkdirSync(path.join(dir, 'src'));
   fs.writeFileSync(path.join(dir, 'src', 'app.py'), 'x = 1\n');
   git(dir, ['add', '-A']);

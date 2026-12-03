@@ -22,8 +22,9 @@ test('the TS output exists and loads under strip-types with the full surface', (
 });
 
 test('the generated types accept contract payloads and reject unknown fields', (t) => {
-  const tsc = join(ROOT, 'desktop/node_modules/.bin/tsc');
-  if (!existsSync(tsc)) return t.skip('desktop/node_modules missing (cd desktop && npm ci)');
+  // The desktop's TypeScript, else the extension's own (extension CI installs only extension/node_modules).
+  const tsc = ['desktop', 'extension'].map((d) => join(ROOT, d, 'node_modules/.bin/tsc')).find((p) => existsSync(p));
+  if (!tsc) return t.skip('no TypeScript installed (cd extension && npm ci)');
   const dir = mkdtempSync(join(tmpdir(), 'host-api-ts-'));
   const check = join(dir, 'check.ts');
   writeFileSync(check, `import type { HostApiRequest, HostApiResult, HostApiEventMap } from ${JSON.stringify(OUT)};
@@ -37,7 +38,7 @@ const bad: HostApiRequest<"chat.cancel"> = { surprise: 1 };
 const always: HostApiRequest<"toolApprovals.answer"> = { requestId: "r", commandId: "c", decision: "always" };
 void send; void hello; void answers; void done; void bad; void always;
 `);
-  const r = spawnSync(tsc, ['--noEmit', '--strict', '--target', 'es2022', '--module', 'esnext', '--moduleResolution', 'bundler', '--allowImportingTsExtensions', check], { encoding: 'utf8' });
+  const r = spawnSync(tsc, ['--noEmit', '--strict', '--target', 'es2022', '--module', 'esnext', '--moduleResolution', 'bundler', '--allowImportingTsExtensions', check], { encoding: 'utf8', cwd: dir }); // no tsconfig there (TS 6 refuses one beside CLI files)
   rmSync(dir, { recursive: true, force: true });
   assert.equal(r.status, 0, r.stdout + r.stderr);
 });

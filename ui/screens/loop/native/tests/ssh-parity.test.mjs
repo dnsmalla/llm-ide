@@ -60,7 +60,7 @@ function sourceFiles(dir) {
 }
 
 /** Source text of every scanned file, keyed by its path relative to ui/screens (e.g. `loop/native/stage-exec.ts`). */
-const SOURCES = new Map(SCAN_DIRS.flatMap((dir) => sourceFiles(dir)).map((file) => [file.slice(SCREENS_DIR.length + 1), readFileSync(file, "utf8")]));
+const SOURCES = new Map(SCAN_DIRS.flatMap((dir) => sourceFiles(dir)).map((file) => [file.slice(SCREENS_DIR.length + 1).replaceAll("\\", "/"), readFileSync(file, "utf8")]));
 
 /**
  * Each host command name the Loop native folder mentions, with its file. Two passes so the scan cannot go vacuous:

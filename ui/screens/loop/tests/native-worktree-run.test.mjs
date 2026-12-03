@@ -67,7 +67,7 @@ test("no screen reads or reverts changed paths without saying which run or proje
   for (const f of files) {
     // NOTE: shell/host.ts lists every SHARED command name (SSH_SHARED_COMMANDS) as data, not as a call. The drift test
     // in shell/tests/ssh-shared-gate.test.mjs keeps that list equal to ssh_parity.rs, so it is skipped here.
-    if (f.endsWith("/shell/host.ts")) continue;
+    if (f.replaceAll("\\", "/").endsWith("/shell/host.ts")) continue;
     const src = readFileSync(f, "utf8");
     for (const m of src.matchAll(/"loop_(?:changed|revert)_paths"[^\n]*/g)) {
       // The run manager's worktree call passes its run id literally; every other call goes through changedPathArgs.
