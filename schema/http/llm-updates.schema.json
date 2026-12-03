@@ -211,6 +211,51 @@
         }
       },
       "x-description": "409: the update is already decided; error.details.status is its current status."
+    },
+    "POST /kb/llm-updates/:id/evaluate": {
+      "request": {
+        "params": {
+          "type": "object",
+          "required": [
+            "id"
+          ],
+          "properties": {
+            "id": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "responses": {
+        "202": {
+          "type": "object",
+          "required": [
+            "id",
+            "status"
+          ],
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "evaluating"
+              ]
+            }
+          }
+        },
+        "400": {
+          "$ref": "_common#/$defs/Error"
+        },
+        "404": {
+          "$ref": "_common#/$defs/Error"
+        },
+        "409": {
+          "$ref": "_common#/$defs/Error"
+        }
+      },
+      "x-description": "202: the golden small set runs on the standard model and the candidate in the background; the row ends proposed (with eval numbers) or failed. 409: NOT_EVALUABLE (an sdk update), EVAL_UNAVAILABLE (no source checkout), EVAL_BUSY (error.details.id is the running update), or TRANSITION_NOT_ALLOWED (error.details.status is the current status)."
     }
   }
 }

@@ -1,0 +1,15 @@
+{
+  "endpoint": "POST /kb/llm-updates/:id/evaluate",
+  "status": 409,
+  "request": {
+    "params": {
+      "id": "model:claude-fable-5-1"
+    }
+  },
+  "response": {
+    "error": {
+      "code": "EVAL_UNAVAILABLE",
+      "message": "evaluations need the app's source checkout; this app runs a bundled core"
+    }
+  }
+}

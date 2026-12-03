@@ -29,6 +29,7 @@ const FILES = {
   '/projects/:id/plan-tasks',
   '/kb/tasks/:id/run',
   '/kb/llm-updates/:id/decide',
+  '/kb/llm-updates/:id/evaluate',
 ];
 
 export function route(url, method) {

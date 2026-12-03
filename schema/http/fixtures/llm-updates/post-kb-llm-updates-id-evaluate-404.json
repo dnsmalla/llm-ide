@@ -1,0 +1,15 @@
+{
+  "endpoint": "POST /kb/llm-updates/:id/evaluate",
+  "status": 404,
+  "request": {
+    "params": {
+      "id": "model:claude-ghost-9-9"
+    }
+  },
+  "response": {
+    "error": {
+      "code": "NOT_FOUND",
+      "message": "No such LLM update"
+    }
+  }
+}

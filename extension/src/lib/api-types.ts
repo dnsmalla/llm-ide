@@ -7207,6 +7207,24 @@ export type PostKbLlmUpdatesIdDecideResponse404 = CommonError;
 
 export type PostKbLlmUpdatesIdDecideResponse409 = CommonError;
 
+/** Request parts for `POST /kb/llm-updates/:id/evaluate` (schema/http/llm-updates.schema.json). */
+export type PostKbLlmUpdatesIdEvaluateRequest = {
+  params: {
+    id: string;
+  };
+};
+
+export type PostKbLlmUpdatesIdEvaluateResponse202 = {
+  id: string;
+  status: "evaluating";
+};
+
+export type PostKbLlmUpdatesIdEvaluateResponse400 = CommonError;
+
+export type PostKbLlmUpdatesIdEvaluateResponse404 = CommonError;
+
+export type PostKbLlmUpdatesIdEvaluateResponse409 = CommonError;
+
 /** Request parts for `POST /generate-notes` (schema/http/notes-generation.schema.json). */
 export type PostGenerateNotesRequest = {
   body: {
@@ -11084,6 +11102,15 @@ export interface ApiEndpoints {
       400: PostKbLlmUpdatesIdDecideResponse400;
       404: PostKbLlmUpdatesIdDecideResponse404;
       409: PostKbLlmUpdatesIdDecideResponse409;
+    };
+  };
+  "POST /kb/llm-updates/:id/evaluate": {
+    request: PostKbLlmUpdatesIdEvaluateRequest;
+    responses: {
+      202: PostKbLlmUpdatesIdEvaluateResponse202;
+      400: PostKbLlmUpdatesIdEvaluateResponse400;
+      404: PostKbLlmUpdatesIdEvaluateResponse404;
+      409: PostKbLlmUpdatesIdEvaluateResponse409;
     };
   };
   "POST /generate-notes": {

@@ -1,0 +1,13 @@
+{
+  "endpoint": "POST /kb/llm-updates/:id/evaluate",
+  "status": 202,
+  "request": {
+    "params": {
+      "id": "model:claude-fable-5-1"
+    }
+  },
+  "response": {
+    "id": "model:claude-fable-5-1",
+    "status": "evaluating"
+  }
+}

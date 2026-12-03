@@ -131,3 +131,13 @@ export function decideUpdate(userId, id, decision, now = Date.now()) {
   if (decision !== 'accept' && decision !== 'dismiss') throw new Error(`unknown decision: ${decision}`);
   return setStatus(userId, id, decision === 'accept' ? 'accepted' : 'dismissed', { now });
 }
+
+/**
+ * Boot: an evaluation whose core quit mid-run can never finish, so every `evaluating` row (all users) becomes failed.
+ * Returns how many rows changed. Install-wide, like reopenOrphanedIncidents.
+ */
+export function failInterruptedEvaluations() {
+  return getDb().prepare(`
+    UPDATE llm_updates SET status = 'failed', eval = ? WHERE status = 'evaluating'
+  `).run(JSON.stringify({ error: 'interrupted: the app quit during the evaluation' })).changes;
+}

@@ -9,7 +9,7 @@ info:
   description: "Multi-user, self-hostable backend for the LLM-IDE conversation-driven\nproject system.  Every state-mutating endpoint requires a JWT access\ntoken; data is scoped per user (tenant) at the SQL layer.\n"
   license:
     name: "MIT"
-  x-api-version: 172
+  x-api-version: 173
 servers:
   - url: "https://{host}"
     variables:
@@ -11685,6 +11685,51 @@ paths:
                   next:
                     type: "string"
                     description: "Only for an accepted sdk update: the route the client calls next to install it."
+        "400":
+          description: "Bad Request"
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "404":
+          description: "Not Found"
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Conflict"
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+  /kb/llm-updates/{id}/evaluate:
+    post:
+      tags:
+        - "llm-updates"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      responses:
+        "202":
+          description: "Accepted"
+          content:
+            application/json:
+              schema:
+                type: "object"
+                required:
+                  - "id"
+                  - "status"
+                properties:
+                  id:
+                    type: "string"
+                  status:
+                    type: "string"
+                    enum:
+                      - "evaluating"
         "400":
           description: "Bad Request"
           content:

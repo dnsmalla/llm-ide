@@ -1,0 +1,15 @@
+{
+  "endpoint": "POST /kb/llm-updates/:id/evaluate",
+  "status": 409,
+  "request": {
+    "params": {
+      "id": "sdk:9.9.9"
+    }
+  },
+  "response": {
+    "error": {
+      "code": "NOT_EVALUABLE",
+      "message": "an SDK release is checked by its own update and rollback; there is nothing to evaluate"
+    }
+  }
+}

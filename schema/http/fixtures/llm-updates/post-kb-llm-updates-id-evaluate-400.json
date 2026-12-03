@@ -1,0 +1,15 @@
+{
+  "endpoint": "POST /kb/llm-updates/:id/evaluate",
+  "status": 400,
+  "request": {
+    "params": {
+      "id": "bogus id!"
+    }
+  },
+  "response": {
+    "error": {
+      "code": "VALIDATION_FAILED",
+      "message": "Invalid update id"
+    }
+  }
+}

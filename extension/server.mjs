@@ -48,6 +48,8 @@ import { closeAgentDb } from './kb/agent-db.mjs';
 import { stopAllAgents } from './agents/meeting-agent.mjs';
 
 import { migrationStatus } from './kb/migrations.mjs';
+import { failInterruptedEvaluations } from './kb/llm-updates.mjs';
+import { stopEvaluationsForExit } from './routes/llm-eval-job.mjs';
 import { config, configSummary } from './core/config.mjs';
 import { extensionOriginAllowed } from './core/extension-origins.mjs';
 import { sendJSON } from './core/utils.mjs';
@@ -555,7 +557,9 @@ const isSelfHealRoute = (url) => { const p = String(url || '').split('?')[0]; re
 //   v172 — LLM progress (Loop C, P5), additive: GET /kb/llm-updates → { updates }; POST /kb/llm-updates/scan → { created, errors }
 //          (the live model list and the SDK's latest release, recorded per user); POST /kb/llm-updates/:id/decide { decision: accept|dismiss, tier? }
 //          → { update, next? } (an accepted model update points `tier` at it; an accepted SDK update answers next: 'POST /kb/agent-sdk/update').
-const SERVER_API_VERSION = 172;
+//   v173 — LLM progress (P5), additive: POST /kb/llm-updates/:id/evaluate → 202 { id, status: 'evaluating' } (the golden small set
+//          on the standard model and the candidate, in the background; the row ends proposed or failed with its numbers).
+const SERVER_API_VERSION = 173;
 // Every endpoint this server can serve. ENDPOINTS (below) is what /health
 // advertises: this list minus the paths of features LLMIDE_FEATURES disabled.
 const ALL_ENDPOINTS = [
@@ -667,6 +671,7 @@ const ALL_ENDPOINTS = [
   '/kb/llm-updates',
   '/kb/llm-updates/scan',
   '/kb/llm-updates/:id/decide',
+  '/kb/llm-updates/:id/evaluate',
   '/kb/routing-tiers',
   '/kb/code-sync',
   '/kb/plan/:id',
@@ -868,6 +873,8 @@ function rateLimitProfile(url, method) {
   if (url === '/kb/providers/models')    return 'llmFast';        // provider model-list fetch
   // A scan asks the SDK for its model list (a CLI spawn on a cache miss) and the npm registry for the SDK release.
   if (url === '/kb/llm-updates/scan') return 'dispatch';
+  // An evaluation runs the golden set twice through a model (a child process, minutes).
+  if (/^\/kb\/llm-updates\/[^/]+\/evaluate$/.test(url)) return 'dispatch';
   if (url === '/kb/providers/catalog/test' || url === '/kb/providers/catalog/models') return 'llmFast';   // one free GET /models
   if (url === '/kb/providers/catalog/connect' || url === '/kb/providers/catalog/disconnect') return 'kbWrite';
   if (url === '/kb/dispatch')            return 'dispatch';
@@ -1599,6 +1606,8 @@ function shutdown(signal) {
   // Stop per-meeting agent tick loops so they don't fire (or publish a
   // late question) while we drain in-flight requests.
   try { stopAllAgents(); } catch (err) { logger.warn('shutdown_stop_agents_failed', { error: err.message }); }
+  // A running LLM-update evaluation runs in its own detached process group: stop it, or it keeps spending after the core is gone.
+  try { stopEvaluationsForExit(); } catch (err) { logger.warn('shutdown_stop_evaluations_failed', { error: err.message }); }
   const hardTimeout = setTimeout(() => {
     logger.warn('shutdown_hard_timeout');
     process.exit(1);
@@ -1835,6 +1844,10 @@ server.listen(PORT, HOST, () => {
     // so a restart doesn't reset all buckets to full.
     try { loadBuckets(getDb({ logger })); } catch (err) {
       logger.warn('rate_limit_load_failed', { error: err.message });
+    }
+    // LLM progress: an evaluation whose core quit mid-run is failed (the user can evaluate it again). Synchronous, so no request sees the row as running.
+    try { failInterruptedEvaluations(); } catch (err) {
+      logger.warn('llm_eval_reset_failed', { error: err.message });
     }
     runAuthGc('at_boot');
     // Code index rows of repos whose folder was deleted or moved: nothing else

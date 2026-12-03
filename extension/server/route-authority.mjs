@@ -311,6 +311,7 @@ export const ROUTE_POLICY = Object.freeze([
     '/kb/providers/catalog/disconnect',
     '/kb/llm-updates/scan',
     '/kb/llm-updates/:id/decide',
+    '/kb/llm-updates/:id/evaluate',
     '/kb/review/submit',
     '/kb/routing-tiers',
     '/kb/session-purges',

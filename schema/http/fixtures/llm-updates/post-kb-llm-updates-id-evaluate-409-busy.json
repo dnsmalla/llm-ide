@@ -1,0 +1,18 @@
+{
+  "endpoint": "POST /kb/llm-updates/:id/evaluate",
+  "status": 409,
+  "request": {
+    "params": {
+      "id": "model:claude-nova-5-2"
+    }
+  },
+  "response": {
+    "error": {
+      "code": "EVAL_BUSY",
+      "message": "an evaluation is already running for model:claude-fable-5-1",
+      "details": {
+        "id": "model:claude-fable-5-1"
+      }
+    }
+  }
+}
