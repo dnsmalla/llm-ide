@@ -90,10 +90,12 @@ if (!sdkBinaryAllowed()) {
   }
 }
 
-// Keep the engine import away from the live database and the server port.
+// Keep the engine import away from the live database, the server port and the staged tree: without a data dir the
+// core's config writes its dev secrets into <root>/kb/, which verify-bundle then finds (and refuses) inside the app.
 const scratch = mkdtempSync(join(tmpdir(), 'llmide-core-check-'));
 const env = {
   ...process.env,
+  LLMIDE_DATA_DIR: scratch,
   LLMIDE_DB_PATH: join(scratch, 'check.db'),
   LLMIDE_ENGINE_PREWARM: '0',
 };
