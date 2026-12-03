@@ -254,12 +254,16 @@ export function createSettingsEnv(d: SettingsAdapterDeps): SettingsEnv {
           return { node: typeof o.node === "string" ? o.node : "", dir: typeof o.dir === "string" ? o.dir : "" };
         },
         async coreStop() {
+          // A Loop step's agent runs in the core: stopping it mid-run would lose the step's edits.
+          if (await loopWorkRunning()) throw new Error(LOOP_BUSY_RESTART);
           await d.invoke<unknown>("core_stop");
         },
         async coreStart() {
           await d.invoke<unknown>("core_start");
         },
         async coreRestart() {
+          // A Loop step's agent runs in the core: stopping it mid-run would lose the step's edits.
+          if (await loopWorkRunning()) throw new Error(LOOP_BUSY_RESTART);
           await d.invoke<unknown>("core_restart");
         },
         async cloneRepository(args) {
