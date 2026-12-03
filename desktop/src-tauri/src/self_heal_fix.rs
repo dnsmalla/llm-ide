@@ -332,21 +332,103 @@ fn stage_recorded(wt: &Path, paths: &[String]) -> Result<(), String> {
 /// `sandbox-exec`: writes only in the worktree, its git dir, temp folders and the build caches (so a write through the
 /// borrowed `node_modules` link into the user's checkout is refused: the sandbox judges the real path), no reads of the
 /// usual secret folders, and no ssh agent. SwiftPM's own sandbox cannot start inside another one, so a `swift` shim
-/// (written by the host into `dir`, outside every writable path) adds `--disable-sandbox` to build/run/test. Elsewhere
-/// there is no built-in sandbox; the run is unchanged and says so.
+/// (written by the host into `dir`, outside every writable path) adds `--disable-sandbox` to build/run/test. On Linux
+/// it runs under bubblewrap (`bwrap`, see [`bwrap_args`]) when that is on PATH. Elsewhere there is no sandbox; the run
+/// is unchanged and says so.
 fn sandboxed(command: &str, wt: &Path, dir: &Path) -> Result<String, String> {
-    if !cfg!(target_os = "macos") || std::env::var_os("LLMIDE_SELF_HEAL_NO_SANDBOX").is_some() {
-        return Ok(format!("echo 'Self-Heal verify: not sandboxed on this system' >&2; {command}"));
+    let unconfined = |why: &str| format!("echo 'Self-Heal verify: not sandboxed ({why})' >&2; {command}");
+    if std::env::var_os("LLMIDE_SELF_HEAL_NO_SANDBOX").is_some() {
+        return Ok(unconfined("LLMIDE_SELF_HEAL_NO_SANDBOX is set"));
     }
-    let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf()).to_string_lossy().into_owned();
+    let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    if cfg!(target_os = "macos") {
+        let home = std::env::var_os("HOME").map(PathBuf::from).ok_or("HOME is not set")?;
+        let git_dir = PathBuf::from(text(git(wt, &["rev-parse", "--path-format=absolute", "--git-dir"], None)?));
+        let shims = swift_shim(dir)?;
+        return Ok(format!(
+            "env -u SSH_AUTH_SOCK PATH={}:\"$PATH\" sandbox-exec -p {} {command}",
+            sh_quote(&shims.to_string_lossy()),
+            sh_quote(&verify_profile(&canon(wt).to_string_lossy(), &canon(&git_dir).to_string_lossy(), &canon(&home).to_string_lossy()))
+        ));
+    }
+    let Some(bwrap) = usable_bwrap() else {
+        return Ok(unconfined(if cfg!(target_os = "linux") { "bubblewrap is missing or cannot start here" } else { "no sandbox on this system" }));
+    };
     let home = std::env::var_os("HOME").map(PathBuf::from).ok_or("HOME is not set")?;
     let git_dir = PathBuf::from(text(git(wt, &["rev-parse", "--path-format=absolute", "--git-dir"], None)?));
-    let shims = swift_shim(dir)?;
-    Ok(format!(
-        "env -u SSH_AUTH_SOCK PATH={}:\"$PATH\" sandbox-exec -p {} {command}",
-        sh_quote(&shims.to_string_lossy()),
-        sh_quote(&verify_profile(&real(wt), &real(&git_dir), &real(&home)))
-    ))
+    let args = bwrap_args(&canon(wt), &canon(&git_dir), &canon(&home), &canon(&std::env::temp_dir()));
+    let args: Vec<String> = args.iter().map(|a| sh_quote(a)).collect();
+    Ok(format!("env -u SSH_AUTH_SOCK {} {} -- sh -c {}", sh_quote(&bwrap.to_string_lossy()), args.join(" "), sh_quote(command)))
+}
+
+/// bubblewrap arguments for [`sandboxed`], up to the `--` before the command. Everything is read-only; writes are
+/// allowed only in the worktree, its git dir, the temp dir and the build caches under `home` that exist. The secret
+/// folders under `home` that exist are hidden behind empty tmpfs mounts, and `.netrc` reads as empty. Paths are canonical.
+/// The network stays shared (the tests bind localhost).
+fn bwrap_args(wt: &Path, git_dir: &Path, home: &Path, tmp: &Path) -> Vec<String> {
+    let s = |p: &Path| p.to_string_lossy().into_owned();
+    // `--proc` needs its own PID namespace when bwrap runs unprivileged.
+    let mut a: Vec<String> = ["--ro-bind", "/", "/", "--dev", "/dev", "--unshare-pid", "--proc", "/proc"].map(String::from).to_vec();
+    for p in [wt, git_dir, tmp] {
+        a.extend(["--bind".into(), s(p), s(p)]);
+    }
+    for d in [".npm", ".cargo", ".rustup", ".cache"] {
+        let p = home.join(d);
+        if p.exists() {
+            a.extend(["--bind".into(), s(&p), s(&p)]);
+        }
+    }
+    // bwrap cannot mount over a missing target, so only the folders that exist are hidden.
+    for d in [".ssh", ".aws", ".gnupg", ".config/gh", ".config/glab-cli", ".docker", ".kube"] {
+        let p = home.join(d);
+        if p.exists() {
+            a.extend(["--tmpfs".into(), s(&p)]);
+        }
+    }
+    // A read-only mount still lets a process connect to a socket: hide the per-user agent/bus sockets and Docker's.
+    if Path::new("/run/user").is_dir() {
+        a.extend(["--tmpfs".into(), "/run/user".into()]);
+    }
+    for sock in ["/run/docker.sock", "/var/run/docker.sock"] {
+        if Path::new(sock).exists() {
+            a.extend(["--ro-bind".into(), "/dev/null".into(), sock.into()]);
+        }
+    }
+    let netrc = home.join(".netrc");
+    if netrc.exists() {
+        a.extend(["--ro-bind".into(), "/dev/null".into(), s(&netrc)]);
+    }
+    a.extend(["--die-with-parent".into(), "--new-session".into(), "--chdir".into(), s(wt)]);
+    a
+}
+
+/// The first executable file called `name` on PATH.
+#[cfg(target_os = "linux")]
+fn find_on_path(name: &str) -> Option<PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+    std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(name)).find(|p| {
+        std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    })
+}
+
+/// bubblewrap, when it is installed AND can start: where unprivileged user namespaces are off (Ubuntu 24.04's AppArmor
+/// default, many containers) it is refused, and a verify run that cannot start would fail every fix.
+#[cfg(target_os = "linux")]
+fn usable_bwrap() -> Option<PathBuf> {
+    use std::process::{Command, Stdio};
+    let bwrap = find_on_path("bwrap")?;
+    let probe = Command::new(&bwrap)
+        .args(["--ro-bind", "/", "/", "--dev", "/dev", "--unshare-pid", "--proc", "/proc", "--", "true"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    probe.is_ok_and(|s| s.success()).then_some(bwrap)
+}
+
+/// Only Linux uses bubblewrap.
+#[cfg(not(target_os = "linux"))]
+fn usable_bwrap() -> Option<PathBuf> {
+    None
 }
 
 /// `<dir>/verify-bin/swift`: the real `swift` with `--disable-sandbox` after build/run/test (rewritten every run).
@@ -827,6 +909,57 @@ mod tests {
         assert!(wt.join("inside.txt").exists(), "the worktree itself stays writable");
         let _ = remove_in(&main, &dir, RUN);
         let _ = std::fs::remove_dir_all(main.parent().unwrap());
+    }
+
+    /// The verify run under bubblewrap may write in its worktree but not in the user's checkout.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn verify_runs_in_bubblewrap_and_cannot_write_into_the_checkout() {
+        if usable_bwrap().is_none() {
+            // CI installs bubblewrap and allows user namespaces, so there a skip would hide a broken sandbox.
+            assert!(std::env::var_os("CI").is_none(), "bwrap must be usable on CI");
+            eprintln!("bwrap is missing or cannot start here: skipping the bubblewrap verify test");
+            return;
+        }
+        // Not under the temp folder: the sandbox lets the run write there, so the test would prove nothing.
+        let (main, dir) = checkout_at(&Path::new(env!("CARGO_MANIFEST_DIR")).join("target"), "bwrap", 0);
+        let escaped = main.join("escaped.txt");
+        let script = format!("#!/usr/bin/env bash\necho ok > inside.txt || exit 3\necho x > {}\n", sh_quote(&escaped.to_string_lossy()));
+        std::fs::write(main.join("scripts/self-heal-verify.sh"), script).unwrap();
+        let p = prepare_in(&main, &dir, RUN, "batch").unwrap();
+        let wt = PathBuf::from(&p.worktree_path);
+        std::fs::write(wt.join("extension/server.mjs"), "export const v = 2;\n").unwrap();
+        let v = verify_in(&main, &dir, RUN, 60).unwrap();
+        assert!(!v.passed, "the write outside the worktree must fail the run: {}", v.output);
+        assert!(!escaped.exists(), "nothing lands in the user's checkout");
+        assert!(wt.join("inside.txt").exists(), "the worktree itself stays writable");
+        let _ = remove_in(&main, &dir, RUN);
+        let _ = std::fs::remove_dir_all(main.parent().unwrap());
+    }
+
+    #[test]
+    fn bwrap_args_hide_only_the_secrets_that_exist_and_write_only_the_run_paths() {
+        let home = std::env::temp_dir().join(format!("llmide-bwrap-home-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(home.join(".ssh")).unwrap();
+        std::fs::create_dir_all(home.join(".cache")).unwrap();
+        let tmp = std::env::temp_dir().canonicalize().unwrap();
+        let args = bwrap_args(Path::new("/work/wt"), Path::new("/work/main/.git/worktrees/wt"), &home, &tmp);
+        let has = |seq: &[&str]| args.windows(seq.len()).any(|w| w.iter().map(String::as_str).eq(seq.iter().copied()));
+        let ssh = home.join(".ssh").to_string_lossy().into_owned();
+        let cache = home.join(".cache").to_string_lossy().into_owned();
+        let tmp_s = tmp.to_string_lossy().into_owned();
+        assert!(has(&["--ro-bind", "/", "/"]), "{args:?}");
+        assert!(has(&["--bind", "/work/wt", "/work/wt"]), "{args:?}");
+        assert!(has(&["--bind", "/work/main/.git/worktrees/wt", "/work/main/.git/worktrees/wt"]), "{args:?}");
+        assert!(has(&["--bind", &tmp_s, &tmp_s]), "{args:?}");
+        assert!(has(&["--bind", &cache, &cache]), "{args:?}");
+        assert!(has(&["--tmpfs", &ssh]), "{args:?}");
+        assert!(!args.iter().any(|a| a.ends_with("/.aws") || a.ends_with("/.netrc") || a.ends_with("/.docker")), "absent paths are not mounted: {args:?}");
+        assert!(!args.iter().any(|a| a.ends_with("/.npm")), "{args:?}");
+        assert!(has(&["--die-with-parent"]) && has(&["--new-session"]), "{args:?}");
+        assert!(has(&["--chdir", "/work/wt"]), "{args:?}");
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]
