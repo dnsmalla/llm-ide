@@ -1,0 +1,24 @@
+{
+  "endpoint": "POST /kb/llm-updates/:id/decide",
+  "status": 200,
+  "request": {
+    "params": {
+      "id": "model:claude-lyra-5-3"
+    },
+    "body": {
+      "decision": "dismiss"
+    }
+  },
+  "response": {
+    "update": {
+      "id": "model:claude-lyra-5-3",
+      "kind": "model",
+      "subject": "claude-lyra-5-3",
+      "detail": null,
+      "status": "dismissed",
+      "eval": null,
+      "detectedAt": 1796302244134,
+      "decidedAt": 1796302244135
+    }
+  }
+}

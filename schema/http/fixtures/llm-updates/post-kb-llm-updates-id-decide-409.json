@@ -1,0 +1,21 @@
+{
+  "endpoint": "POST /kb/llm-updates/:id/decide",
+  "status": 409,
+  "request": {
+    "params": {
+      "id": "sdk:0.3.291"
+    },
+    "body": {
+      "decision": "accept"
+    }
+  },
+  "response": {
+    "error": {
+      "code": "TRANSITION_NOT_ALLOWED",
+      "message": "This update is already dismissed",
+      "details": {
+        "status": "dismissed"
+      }
+    }
+  }
+}

@@ -75,6 +75,7 @@ const ALLOWLIST = {
     '/kb/self-heal/runs/:id/resolve': 'dispatched by RUN_RE in extension/routes/self-heal.mjs (/^\\/kb\\/self-heal\\/runs\\/(<uuid>)\\/(outcome|resolve)$/)',
     '/projects/:id/plan-tasks': 'dispatched by PROJECT_PLAN_TASKS in extension/routes/project-routes.mjs (/^\\/projects\\/([A-Za-z0-9_-]{1,128})\\/plan-tasks$/), which the literal scanner cannot see',
     '/kb/tasks/:id/run': 'dispatched by the task-run RE in extension/routes/tasks.mjs (/^\\/kb\\/tasks\\/([^/]+)\\/run$/), which the literal scanner cannot see',
+    '/kb/llm-updates/:id/decide': 'dispatched by DECIDE_PATH in extension/routes/llm-updates.mjs (/^\\/kb\\/llm-updates\\/([^/]+)\\/decide$/), which the literal scanner cannot see',
   },
   clientNotInRoster: {
     '/auth/me/extensions': 'the BASE prefix ui/screens/library/extensions/api.ts builds its /auth/me/extensions/* calls from, not a call',

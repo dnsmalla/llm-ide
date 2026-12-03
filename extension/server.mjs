@@ -552,7 +552,10 @@ const isSelfHealRoute = (url) => { const p = String(url || '').split('?')[0]; re
 //          signed_in | signed_out | already_signed_in | shared_server | not_installed | failed; a remote or hub core answers shared_server.
 //   v171 — POST /kb/loop/agent-run, additive: the request may carry `outputSchema` (a JSON object schema, type object, at most 16384 bytes)
 //          and the 200 then carries `structured` (the SDK's validated structured output, or null). Without it the answer is unchanged.
-const SERVER_API_VERSION = 171;
+//   v172 — LLM progress (Loop C, P5), additive: GET /kb/llm-updates → { updates }; POST /kb/llm-updates/scan → { created, errors }
+//          (the live model list and the SDK's latest release, recorded per user); POST /kb/llm-updates/:id/decide { decision: accept|dismiss, tier? }
+//          → { update, next? } (an accepted model update points `tier` at it; an accepted SDK update answers next: 'POST /kb/agent-sdk/update').
+const SERVER_API_VERSION = 172;
 // Every endpoint this server can serve. ENDPOINTS (below) is what /health
 // advertises: this list minus the paths of features LLMIDE_FEATURES disabled.
 const ALL_ENDPOINTS = [
@@ -661,6 +664,9 @@ const ALL_ENDPOINTS = [
   '/kb/providers/settings',
   '/kb/agent-sdk',
   '/kb/agent-sdk/update',
+  '/kb/llm-updates',
+  '/kb/llm-updates/scan',
+  '/kb/llm-updates/:id/decide',
   '/kb/routing-tiers',
   '/kb/code-sync',
   '/kb/plan/:id',
@@ -860,6 +866,8 @@ function rateLimitProfile(url, method) {
   if (url === '/kb/conflict-questions')  return 'llm';            // runClaude
   if (url === '/kb/providers/verify')    return 'llmFast';        // tiny live probe / CLI check
   if (url === '/kb/providers/models')    return 'llmFast';        // provider model-list fetch
+  // A scan asks the SDK for its model list (a CLI spawn on a cache miss) and the npm registry for the SDK release.
+  if (url === '/kb/llm-updates/scan') return 'dispatch';
   if (url === '/kb/providers/catalog/test' || url === '/kb/providers/catalog/models') return 'llmFast';   // one free GET /models
   if (url === '/kb/providers/catalog/connect' || url === '/kb/providers/catalog/disconnect') return 'kbWrite';
   if (url === '/kb/dispatch')            return 'dispatch';

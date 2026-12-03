@@ -28,6 +28,7 @@ const FILES = {
   '/kb/self-heal/runs/:id/resolve',
   '/projects/:id/plan-tasks',
   '/kb/tasks/:id/run',
+  '/kb/llm-updates/:id/decide',
 ];
 
 export function route(url, method) {

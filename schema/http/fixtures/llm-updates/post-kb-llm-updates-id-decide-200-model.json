@@ -1,0 +1,25 @@
+{
+  "endpoint": "POST /kb/llm-updates/:id/decide",
+  "status": 200,
+  "request": {
+    "params": {
+      "id": "model:claude-fable-5-1"
+    },
+    "body": {
+      "decision": "accept",
+      "tier": "strong"
+    }
+  },
+  "response": {
+    "update": {
+      "id": "model:claude-fable-5-1",
+      "kind": "model",
+      "subject": "claude-fable-5-1",
+      "detail": null,
+      "status": "accepted",
+      "eval": null,
+      "detectedAt": 1796302243187,
+      "decidedAt": 1796302243189
+    }
+  }
+}

@@ -9,7 +9,7 @@ info:
   description: "Multi-user, self-hostable backend for the LLM-IDE conversation-driven\nproject system.  Every state-mutating endpoint requires a JWT access\ntoken; data is scoped per user (tenant) at the SQL layer.\n"
   license:
     name: "MIT"
-  x-api-version: 171
+  x-api-version: 172
 servers:
   - url: "https://{host}"
     variables:
@@ -32,6 +32,7 @@ tags:
   - name: "kb-sources"
   - name: "lifecycle"
   - name: "live-loop-misc"
+  - name: "llm-updates"
   - name: "notes-generation"
   - name: "os"
   - name: "planning"
@@ -11570,6 +11571,134 @@ paths:
                 "$ref": "#/components/schemas/Error"
         "429":
           description: "Too many concurrent live streams for this user"
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+  /kb/llm-updates:
+    get:
+      tags:
+        - "llm-updates"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                type: "object"
+                required:
+                  - "updates"
+                properties:
+                  updates:
+                    type: "array"
+                    description: "Newest first, at most 200."
+                    items:
+                      "$ref": "#/components/schemas/Update"
+  /kb/llm-updates/scan:
+    post:
+      tags:
+        - "llm-updates"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                type: "object"
+                required:
+                  - "created"
+                  - "errors"
+                properties:
+                  created:
+                    type: "array"
+                    description: "The updates this scan created (none on a user's first scan, which only seeds the known models)."
+                    items:
+                      type: "object"
+                      required:
+                        - "id"
+                        - "kind"
+                        - "subject"
+                      properties:
+                        id:
+                          type: "string"
+                        kind:
+                          type: "string"
+                          enum:
+                            - "model"
+                            - "sdk"
+                        subject:
+                          type: "string"
+                  errors:
+                    type: "object"
+                    description: "A source that failed is reported here; the other source is still scanned."
+                    properties:
+                      models:
+                        type: "string"
+                      sdk:
+                        type: "string"
+  /kb/llm-updates/{id}/decide:
+    post:
+      tags:
+        - "llm-updates"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: "object"
+              required:
+                - "decision"
+              properties:
+                decision:
+                  type: "string"
+                  enum:
+                    - "accept"
+                    - "dismiss"
+                tier:
+                  type: "string"
+                  enum:
+                    - "strong"
+                    - "standard"
+                    - "cheap"
+                    - "image"
+                    - "video"
+                    - "decision"
+                  description: "Required when accepting a model update: the routing tier that is pointed at the model."
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                type: "object"
+                required:
+                  - "update"
+                properties:
+                  update:
+                    "$ref": "#/components/schemas/Update"
+                  next:
+                    type: "string"
+                    description: "Only for an accepted sdk update: the route the client calls next to install it."
+        "400":
+          description: "Bad Request"
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "404":
+          description: "Not Found"
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Conflict"
           content:
             application/json:
               schema:
@@ -23141,6 +23270,56 @@ components:
         - "path"
         - "trusted"
         - "updatedAt"
+    Update:
+      type: "object"
+      required:
+        - "id"
+        - "kind"
+        - "subject"
+        - "detail"
+        - "status"
+        - "eval"
+        - "detectedAt"
+        - "decidedAt"
+      properties:
+        id:
+          type: "string"
+          description: "model:<modelId> or sdk:<version>"
+        kind:
+          type: "string"
+          enum:
+            - "model"
+            - "sdk"
+        subject:
+          type: "string"
+          description: "The model id or the SDK version"
+        detail:
+          type:
+            - "object"
+            - "null"
+          additionalProperties: true
+          description: "sdk updates carry { installed } (the version running); model updates carry null."
+        status:
+          type: "string"
+          enum:
+            - "new"
+            - "evaluating"
+            - "proposed"
+            - "failed"
+            - "accepted"
+            - "dismissed"
+        eval:
+          type:
+            - "object"
+            - "null"
+          additionalProperties: true
+          description: "Filled by the evaluation task; null until then."
+        detectedAt:
+          type: "integer"
+        decidedAt:
+          type:
+            - "integer"
+            - "null"
     UsageCounts:
       type: "object"
       required:

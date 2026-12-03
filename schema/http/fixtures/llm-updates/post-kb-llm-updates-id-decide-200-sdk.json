@@ -1,0 +1,27 @@
+{
+  "endpoint": "POST /kb/llm-updates/:id/decide",
+  "status": 200,
+  "request": {
+    "params": {
+      "id": "sdk:0.3.290"
+    },
+    "body": {
+      "decision": "accept"
+    }
+  },
+  "response": {
+    "update": {
+      "id": "sdk:0.3.290",
+      "kind": "sdk",
+      "subject": "0.3.290",
+      "detail": {
+        "installed": "0.3.283"
+      },
+      "status": "accepted",
+      "eval": null,
+      "detectedAt": 1796302243668,
+      "decidedAt": 1796302243669
+    },
+    "next": "POST /kb/agent-sdk/update"
+  }
+}

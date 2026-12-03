@@ -1,0 +1,14 @@
+{
+  "endpoint": "POST /kb/llm-updates/scan",
+  "status": 200,
+  "response": {
+    "created": [
+      {
+        "id": "model:claude-fable-5-1",
+        "kind": "model",
+        "subject": "claude-fable-5-1"
+      }
+    ],
+    "errors": {}
+  }
+}

@@ -17,6 +17,7 @@ test('POST profiles match with a query string appended', () => {
     assert.equal(rateLimitProfile(`${p}?x=1`, 'POST'), 'agentTurn', `${p}?x=1`);
   }
   assert.equal(rateLimitProfile('/kb/dispatch?a=b', 'POST'), 'dispatch');
+  assert.equal(rateLimitProfile('/kb/llm-updates/scan', 'POST'), 'dispatch', 'a scan calls the SDK and the npm registry');
   assert.equal(rateLimitProfile('/agent/v2/turns?x=1', 'GET'), 'kbWrite');
   assert.equal(rateLimitProfile('/kb/index/search?q=ab', 'GET'), 'kbWrite');
   assert.equal(rateLimitProfile('/kb/providers/custom', 'GET'), 'kbWrite');

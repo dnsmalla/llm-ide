@@ -1692,6 +1692,21 @@ export type LoopImproveOffer = {
   forLoopId: string;
 };
 
+export type Update = {
+  /** model:<modelId> or sdk:<version> */
+  id: string;
+  kind: "model" | "sdk";
+  /** The model id or the SDK version */
+  subject: string;
+  /** sdk updates carry { installed } (the version running); model updates carry null. */
+  detail: Record<string, unknown> | null;
+  status: "new" | "evaluating" | "proposed" | "failed" | "accepted" | "dismissed";
+  /** Filled by the evaluation task; null until then. */
+  eval: Record<string, unknown> | null;
+  detectedAt: number;
+  decidedAt: number | null;
+};
+
 /** One selected source for /generate-doc. name is the display name (sanitized to one line, 80 chars); content is the source text, budgeted by packSources. */
 export type NotesGenerationSource = {
   name?: string;
@@ -7143,6 +7158,55 @@ export type PostKbLoopImproveDecideResponse404 = FeatureDisabled | CommonError;
 
 export type PostKbLoopImproveDecideResponse409 = CommonError;
 
+/** Request parts for `GET /kb/llm-updates` (schema/http/llm-updates.schema.json). */
+export type GetKbLlmUpdatesRequest = Record<string, never>;
+
+export type GetKbLlmUpdatesResponse200 = {
+  /** Newest first, at most 200. */
+  updates: Update[];
+};
+
+/** Request parts for `POST /kb/llm-updates/scan` (schema/http/llm-updates.schema.json). */
+export type PostKbLlmUpdatesScanRequest = Record<string, never>;
+
+export type PostKbLlmUpdatesScanResponse200 = {
+  /** The updates this scan created (none on a user's first scan, which only seeds the known models). */
+  created: ({
+    id: string;
+    kind: "model" | "sdk";
+    subject: string;
+  })[];
+  /** A source that failed is reported here; the other source is still scanned. */
+  errors: {
+    models?: string;
+    sdk?: string;
+  };
+};
+
+/** Request parts for `POST /kb/llm-updates/:id/decide` (schema/http/llm-updates.schema.json). */
+export type PostKbLlmUpdatesIdDecideRequest = {
+  params: {
+    id: string;
+  };
+  body: {
+    decision: "accept" | "dismiss";
+    /** Required when accepting a model update: the routing tier that is pointed at the model. */
+    tier?: "strong" | "standard" | "cheap" | "image" | "video" | "decision";
+  };
+};
+
+export type PostKbLlmUpdatesIdDecideResponse200 = {
+  update: Update;
+  /** Only for an accepted sdk update: the route the client calls next to install it. */
+  next?: string;
+};
+
+export type PostKbLlmUpdatesIdDecideResponse400 = CommonError;
+
+export type PostKbLlmUpdatesIdDecideResponse404 = CommonError;
+
+export type PostKbLlmUpdatesIdDecideResponse409 = CommonError;
+
 /** Request parts for `POST /generate-notes` (schema/http/notes-generation.schema.json). */
 export type PostGenerateNotesRequest = {
   body: {
@@ -10999,6 +11063,27 @@ export interface ApiEndpoints {
       400: PostKbLoopImproveDecideResponse400;
       404: PostKbLoopImproveDecideResponse404;
       409: PostKbLoopImproveDecideResponse409;
+    };
+  };
+  "GET /kb/llm-updates": {
+    request: GetKbLlmUpdatesRequest;
+    responses: {
+      200: GetKbLlmUpdatesResponse200;
+    };
+  };
+  "POST /kb/llm-updates/scan": {
+    request: PostKbLlmUpdatesScanRequest;
+    responses: {
+      200: PostKbLlmUpdatesScanResponse200;
+    };
+  };
+  "POST /kb/llm-updates/:id/decide": {
+    request: PostKbLlmUpdatesIdDecideRequest;
+    responses: {
+      200: PostKbLlmUpdatesIdDecideResponse200;
+      400: PostKbLlmUpdatesIdDecideResponse400;
+      404: PostKbLlmUpdatesIdDecideResponse404;
+      409: PostKbLlmUpdatesIdDecideResponse409;
     };
   };
   "POST /generate-notes": {

@@ -1,0 +1,30 @@
+{
+  "endpoint": "GET /kb/llm-updates",
+  "status": 200,
+  "response": {
+    "updates": [
+      {
+        "id": "model:claude-lyra-5-3",
+        "kind": "model",
+        "subject": "claude-lyra-5-3",
+        "detail": null,
+        "status": "dismissed",
+        "eval": null,
+        "detectedAt": 1796302244134,
+        "decidedAt": 1796302244135
+      },
+      {
+        "id": "sdk:0.3.293",
+        "kind": "sdk",
+        "subject": "0.3.293",
+        "detail": {
+          "installed": "0.3.283"
+        },
+        "status": "new",
+        "eval": null,
+        "detectedAt": 1796302244134,
+        "decidedAt": null
+      }
+    ]
+  }
+}

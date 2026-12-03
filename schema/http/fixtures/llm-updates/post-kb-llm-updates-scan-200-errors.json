@@ -1,0 +1,16 @@
+{
+  "endpoint": "POST /kb/llm-updates/scan",
+  "status": 200,
+  "response": {
+    "created": [
+      {
+        "id": "sdk:1.2.0",
+        "kind": "sdk",
+        "subject": "1.2.0"
+      }
+    ],
+    "errors": {
+      "models": "SDK did not answer"
+    }
+  }
+}

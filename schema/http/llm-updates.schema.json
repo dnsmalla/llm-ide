@@ -1,0 +1,216 @@
+{
+  "description": "LLM progress per user (Loop C, P5): the models in the account's live list and the Agent SDK's latest release, kept as updates the user accepts or dismisses. Roster: all 3 method-paths are in ALL_ENDPOINTS (extension/server.mjs), handled by extension/routes/llm-updates.mjs (always on, dispatched from routes/router.mjs) over kb/llm-updates.mjs (migration 0081). All are token-protected: GET is self.read, the scan and the decision are self.write (server/route-authority.mjs). Every JSON route also answers a malformed body 400 (not declared, per SCHEMA.md). The scan calls the live model list and the SDK status (both with a network or CLI step); its fixtures stub both through the route's injected deps, so no network or model call is made. A model accept writes the routing tier (`tier`) through server/tier-routing.mjs; an SDK accept only records the decision, and `next` names the existing SDK update route the client then calls. Not captured: a 401 (the shared auth gate answers before the route).",
+  "$defs": {
+    "Update": {
+      "type": "object",
+      "required": [
+        "id",
+        "kind",
+        "subject",
+        "detail",
+        "status",
+        "eval",
+        "detectedAt",
+        "decidedAt"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "model:<modelId> or sdk:<version>"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "model",
+            "sdk"
+          ]
+        },
+        "subject": {
+          "type": "string",
+          "description": "The model id or the SDK version"
+        },
+        "detail": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": true,
+          "description": "sdk updates carry { installed } (the version running); model updates carry null."
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "new",
+            "evaluating",
+            "proposed",
+            "failed",
+            "accepted",
+            "dismissed"
+          ]
+        },
+        "eval": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": true,
+          "description": "Filled by the evaluation task; null until then."
+        },
+        "detectedAt": {
+          "type": "integer"
+        },
+        "decidedAt": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      }
+    }
+  },
+  "endpoints": {
+    "GET /kb/llm-updates": {
+      "responses": {
+        "200": {
+          "type": "object",
+          "required": [
+            "updates"
+          ],
+          "properties": {
+            "updates": {
+              "type": "array",
+              "description": "Newest first, at most 200.",
+              "items": {
+                "$ref": "#/$defs/Update"
+              }
+            }
+          }
+        }
+      }
+    },
+    "POST /kb/llm-updates/scan": {
+      "responses": {
+        "200": {
+          "type": "object",
+          "required": [
+            "created",
+            "errors"
+          ],
+          "properties": {
+            "created": {
+              "type": "array",
+              "description": "The updates this scan created (none on a user's first scan, which only seeds the known models).",
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "kind",
+                  "subject"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "model",
+                      "sdk"
+                    ]
+                  },
+                  "subject": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "errors": {
+              "type": "object",
+              "description": "A source that failed is reported here; the other source is still scanned.",
+              "properties": {
+                "models": {
+                  "type": "string",
+                  "x-optional": true
+                },
+                "sdk": {
+                  "type": "string",
+                  "x-optional": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "POST /kb/llm-updates/:id/decide": {
+      "request": {
+        "params": {
+          "type": "object",
+          "required": [
+            "id"
+          ],
+          "properties": {
+            "id": {
+              "type": "string"
+            }
+          }
+        },
+        "body": {
+          "type": "object",
+          "required": [
+            "decision"
+          ],
+          "properties": {
+            "decision": {
+              "type": "string",
+              "enum": [
+                "accept",
+                "dismiss"
+              ]
+            },
+            "tier": {
+              "type": "string",
+              "enum": [
+                "strong",
+                "standard",
+                "cheap",
+                "image",
+                "video",
+                "decision"
+              ],
+              "description": "Required when accepting a model update: the routing tier that is pointed at the model."
+            }
+          }
+        }
+      },
+      "responses": {
+        "200": {
+          "type": "object",
+          "required": [
+            "update"
+          ],
+          "properties": {
+            "update": {
+              "$ref": "#/$defs/Update"
+            },
+            "next": {
+              "type": "string",
+              "x-optional": true,
+              "description": "Only for an accepted sdk update: the route the client calls next to install it."
+            }
+          }
+        },
+        "400": {
+          "$ref": "_common#/$defs/Error"
+        },
+        "404": {
+          "$ref": "_common#/$defs/Error"
+        },
+        "409": {
+          "$ref": "_common#/$defs/Error"
+        }
+      },
+      "x-description": "409: the update is already decided; error.details.status is its current status."
+    }
+  }
+}
