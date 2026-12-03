@@ -164,7 +164,8 @@ const strArray = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x i
 /** A stored input path that normalizes; anything else (missing, invalid) is the whole repository. */
 const inputPathOf = (v: unknown): string => { const r = typeof v === "string" ? normalizeInputPath(v) : null; return r && "path" in r ? r.path : ""; };
 
-const KINDS = new Set<LoopStageKind>(["regressionSweep", "shellCommand", "skill", "artifactCheck", "testMap", "testPrune", "incidentTriage", "codeGraph", "sdkSurfaceDiff", "unsupported"]);
+export const LOOP_STAGE_KINDS: readonly LoopStageKind[] = ["regressionSweep", "shellCommand", "skill", "artifactCheck", "testMap", "testPrune", "incidentTriage", "codeGraph", "sdkSurfaceDiff", "unsupported"];
+const KINDS = new Set<LoopStageKind>(LOOP_STAGE_KINDS);
 
 export function decodeStage(v: unknown): LoopStage | null {
   if (!isRecord(v) || typeof v.name !== "string") return null;

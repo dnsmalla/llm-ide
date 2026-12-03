@@ -1,0 +1,363 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "LLM-IDE Loop project store (loop.v2)",
+  "description": "Describes <project>/system/loop.json as written by encodeProjectStore in ui/screens/loop/native/model.ts (LOOP_SCHEMA_VERSION 2). Readers must tolerate unknown fields: newer builds add fields, and a stage whose kind this build does not know is kept verbatim. A breaking change to this shape needs a new loop.v3.schema.json and a LOOP_SCHEMA_VERSION bump. The test ui/screens/loop/tests/loop-json-schema.test.mjs keeps this schema and the code in step.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "loops"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "loops": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Loop"
+      }
+    }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "nullableString": {
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "nullableNumber": {
+      "oneOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "nullableBoolean": {
+      "oneOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "Loop": {
+      "type": "object",
+      "required": [
+        "name",
+        "config"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "isPrimary": {
+          "type": "boolean"
+        },
+        "goal": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "acceptanceCriteria": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "scopeGlobs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "inputPath": {
+          "type": "string"
+        },
+        "defaultKey": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "runsOnSchedule": {
+          "type": "boolean"
+        },
+        "config": {
+          "$ref": "#/$defs/Config"
+        }
+      },
+      "additionalProperties": true
+    },
+    "Config": {
+      "type": "object",
+      "properties": {
+        "stages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Stage"
+          }
+        },
+        "maxIterations": {
+          "type": "number"
+        },
+        "consecutiveFailureStop": {
+          "type": "number"
+        },
+        "wallClockBudgetSeconds": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "pauseTimeoutSeconds": {
+          "type": "number"
+        },
+        "maxRepairsPerStage": {
+          "type": "number"
+        },
+        "repairModel": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "protectedPathPolicy": {
+          "type": "string",
+          "enum": [
+            "revert",
+            "stop",
+            "warn",
+            "off"
+          ]
+        },
+        "writeSummaryNote": {
+          "type": "boolean"
+        },
+        "extraProtectedGlobs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "useWorktreesForConcurrentRuns": {
+          "type": "boolean"
+        },
+        "alwaysUseWorktree": {
+          "type": "boolean"
+        },
+        "openMergeRequest": {
+          "type": "boolean"
+        },
+        "isolationDefault": {
+          "type": "boolean"
+        },
+        "issueTrail": {
+          "type": "boolean"
+        },
+        "stageDelaySeconds": {
+          "type": "number"
+        },
+        "refactorBatchesPerRun": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "maxCostUsd": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "reviewMode": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "human"
+          ]
+        },
+        "reviewEveryRuns": {
+          "type": "number"
+        },
+        "workMode": {
+          "type": "string",
+          "enum": [
+            "all",
+            "one"
+          ]
+        },
+        "maxPassesPerRun": {
+          "type": "number"
+        },
+        "envCache": {
+          "type": "object",
+          "properties": {
+            "keyFiles": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "setup": {
+              "type": "string"
+            },
+            "paths": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    },
+    "Stage": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "taskId": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "One of $defs.KnownKind, or a kind from a newer build, which this build keeps verbatim as `unsupported`."
+        },
+        "command": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "order": {
+          "type": "number"
+        },
+        "skillId": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "targetPath": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "outputPath": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "prompt": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "isDefault": {
+          "type": "boolean"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "defaultKey": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "severity": {
+          "type": "string",
+          "enum": [
+            "blocking",
+            "advisory"
+          ]
+        },
+        "timeoutSeconds": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "detectedCommand": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "check": {
+          "oneOf": [
+            {
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "testOp": {
+          "oneOf": [
+            {
+              "type": "string",
+              "enum": [
+                "structure",
+                "map",
+                "ledger"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "graphOp": {
+          "oneOf": [
+            {
+              "type": "string",
+              "enum": [
+                "snapshot",
+                "verify"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "allowsRepair": {
+          "type": "boolean"
+        },
+        "runOnce": {
+          "type": "boolean"
+        },
+        "defaultRevision": {
+          "$ref": "#/$defs/nullableNumber"
+        },
+        "promptRef": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "promptHash": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "disabledByDetection": {
+          "$ref": "#/$defs/nullableBoolean"
+        },
+        "reviewAfter": {
+          "$ref": "#/$defs/nullableBoolean"
+        },
+        "promptAddendum": {
+          "$ref": "#/$defs/nullableString"
+        },
+        "raw": {
+          "oneOf": [
+            {
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": true
+    },
+    "KnownKind": {
+      "description": "The stage kinds this build runs or recognises (LOOP_STAGE_KINDS in ui/screens/loop/native/model.ts). Not used to reject a file: a newer build's kind is kept verbatim and written back.",
+      "enum": [
+        "regressionSweep",
+        "shellCommand",
+        "skill",
+        "artifactCheck",
+        "testMap",
+        "testPrune",
+        "incidentTriage",
+        "codeGraph",
+        "sdkSurfaceDiff",
+        "unsupported"
+      ]
+    }
+  }
+}
