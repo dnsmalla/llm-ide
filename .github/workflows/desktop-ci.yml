@@ -48,8 +48,7 @@ jobs:
           - name: macOS
             os: macos-latest
           - name: Windows (MSVC)
-            # Same image as desktop-release (see the note there): windows-latest may be windows-2025-vs2026.
-            os: windows-2025
+            os: windows-latest
           - name: Linux
             os: ubuntu-latest
     defaults:
@@ -107,6 +106,14 @@ jobs:
           key: desktop-cargo-${{ runner.os }}-${{ hashFiles('desktop/src-tauri/Cargo.lock') }}
           restore-keys: desktop-cargo-${{ runner.os }}-
 
+      # Windows images now carry Visual Studio 18 (2026), which the node-gyp bundled with npm 10 cannot find, so
+      # better-sqlite3 failed to build (2026-12-04). node-gyp 13 knows it; npm uses it through npm_config_node_gyp.
+      - name: Use a node-gyp that knows Visual Studio 2026 on Windows
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          npm install -g node-gyp@13.1.0
+          echo "npm_config_node_gyp=$(npm prefix -g)/node_modules/node-gyp/bin/node-gyp.js" >> "$GITHUB_ENV"
       - name: Install npm dependencies
         working-directory: desktop
         run: npm ci

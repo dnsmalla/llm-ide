@@ -114,9 +114,7 @@ jobs:
         include:
           - { target: darwin-arm64, os: macos-latest, bundles: 'app,dmg' }
           - { target: darwin-x64, os: macos-15-intel, bundles: 'app,dmg' }
-          # windows-2025, not windows-latest: windows-latest started handing out the windows-2025-vs2026 image, whose
-          # Visual Studio 18 node-gyp 11 cannot find, so better-sqlite3 failed to build (2026-12-04).
-          - { target: win32-x64, os: windows-2025, bundles: nsis }
+          - { target: win32-x64, os: windows-latest, bundles: nsis }
           - { target: linux-x64, os: ubuntu-latest, bundles: 'deb,appimage' }
     defaults:
       run:
@@ -149,6 +147,14 @@ jobs:
         run: |
           rustup toolchain install "$RUST_VERSION" --profile minimal
           rustup default "$RUST_VERSION"
+      # Windows images now carry Visual Studio 18 (2026), which the node-gyp bundled with npm 10 cannot find, so
+      # better-sqlite3 failed to build (2026-12-04). node-gyp 13 knows it; npm uses it through npm_config_node_gyp.
+      - name: Use a node-gyp that knows Visual Studio 2026 on Windows
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          npm install -g node-gyp@13.1.0
+          echo "npm_config_node_gyp=$(npm prefix -g)/node_modules/node-gyp/bin/node-gyp.js" >> "$GITHUB_ENV"
       - name: Install npm dependencies
         run: |
           npm ci --prefix desktop
