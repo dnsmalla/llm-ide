@@ -27,7 +27,8 @@ import { coreStatusStore } from "../../shell/runtime";
 import { inSshMode, isHostAvailable } from "../../shell/host";
 import { chunkShipRequests, decodeShipResults, decodeWorktreeList } from "../../factory/board-model.ts";
 import type { ShipStatus } from "../../factory/columns.ts";
-import { cancelRun, configureRunManager, concurrency, liveRuns, postRunNotice, projectGuardedFs, setRunNote, startRun } from "./run-manager.ts";
+import { cancelRun, configureRunManager, concurrency, heldRunIds, liveRuns, postRunNotice, projectGuardedFs, setRunNote, startRun } from "./run-manager.ts";
+import { sweepLeftoverWorktrees } from "./worktree-sweep.ts";
 
 let installed = false;
 
@@ -154,6 +155,7 @@ export function installRunManagerHost(): void {
   installBusRunner();
   installMrWatch(hostFs, activeProject);
   installAutoResume(hostFs, activeProject);
+  installWorktreeSweep(activeProject);
 }
 
 let autoResumeInstalled = false;
@@ -199,6 +201,33 @@ function installAutoResume(hostFs: ReturnType<typeof createHostFs>, activeProjec
   };
   schedule(5_000);
   projectStore.subscribe(() => schedule(2_000));
+}
+
+let sweepInstalled = false;
+const SWEEP_FIRST_MS = 10 * 60 * 1000;
+const SWEEP_EVERY_MS = 6 * 60 * 60 * 1000;
+
+/** Removes empty leftover worktrees of the open project (worktree-sweep.ts): 10 minutes after launch, then every 6 hours. */
+function installWorktreeSweep(activeProject: () => string | null): void {
+  if (sweepInstalled) return;
+  sweepInstalled = true;
+  let busy = false;
+  const tick = () => {
+    const root = activeProject();
+    if (busy || !root) return;
+    busy = true;
+    void sweepLeftoverWorktrees({
+      worktreeRunIds: () => invokeHost<unknown>("loop_worktree_list").then((raw) => decodeWorktreeList(raw).keys()),
+      liveRunIds: () => new Set(liveRuns().map((r) => r.runId)),
+      heldRunIds: () => heldRunIds(root),
+      removeIfEmpty: (runId) => invokeHost<unknown>("loop_worktree_remove_if_empty", { runId }).then((r) => r === true),
+      now: () => Date.now(),
+    }).catch(() => [] as string[]).finally(() => { busy = false; });
+  };
+  const first = setTimeout(tick, SWEEP_FIRST_MS);
+  const timer = setInterval(tick, SWEEP_EVERY_MS);
+  (first as unknown as { unref?: () => void }).unref?.();
+  (timer as unknown as { unref?: () => void }).unref?.();
 }
 
 let mrWatchInstalled = false;
