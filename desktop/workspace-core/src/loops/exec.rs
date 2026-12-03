@@ -300,6 +300,8 @@ fn read_capped_stream<R: Read + Send + 'static>(mut reader: R, sink: Option<Outp
 mod tests {
     use super::*;
 
+    // sh syntax, sh argv or POSIX signals: Windows runs a stage through cmd.exe.
+    #[cfg(not(windows))]
     #[test]
     fn stage_shell_captured_env_sets_path_and_vars_and_is_sh_c() {
         let env = ShellEnv::Captured { path: "/probe/bin:/usr/bin".into(), vars: vec![("JAVA_HOME".into(), "/probe/jdk".into())] };
@@ -325,12 +327,16 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    // sh syntax, sh argv or POSIX signals: Windows runs a stage through cmd.exe.
+    #[cfg(not(windows))]
     #[test]
     fn stage_shell_login_is_sh_lc() {
         let args: Vec<String> = stage_shell("x", &ShellEnv::LoginShell).get_args().map(|a| a.to_string_lossy().into_owned()).collect();
         assert_eq!(args, ["-lc", "x"]);
     }
 
+    // sh syntax, sh argv or POSIX signals: Windows runs a stage through cmd.exe.
+    #[cfg(not(windows))]
     #[test]
     fn kill_order_term_then_kill() {
         let flag = AtomicBool::new(false);
@@ -368,6 +374,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    // sh syntax, sh argv or POSIX signals: Windows runs a stage through cmd.exe.
+    #[cfg(not(windows))]
     #[test]
     fn output_cap_same_as_before() {
         let never = AtomicBool::new(false);

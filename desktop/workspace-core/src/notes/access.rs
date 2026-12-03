@@ -217,7 +217,8 @@ mod tests {
 
     #[test]
     fn a_too_broad_folder_is_refused() {
-        assert!(check_chosen_root(Path::new("/")).unwrap_err().starts_with("invalid_root:"));
+        let root = if cfg!(windows) { Path::new("C:\\") } else { Path::new("/") };
+        assert!(check_chosen_root(root).unwrap_err().starts_with("invalid_root:"));
     }
 
     #[cfg(unix)]
