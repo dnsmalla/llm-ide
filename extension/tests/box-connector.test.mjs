@@ -287,6 +287,28 @@ test('replaceBoxIndex ingests >MAX_INGEST_BATCH rows and rolls back on failure',
   }
 });
 
+test('replaceBoxIndex keeps the rows of a file whose fetch failed and replaces the rest', async () => {
+  const dbmod = await import('../kb/db.mjs');
+  dbmod.closeDb();
+  for (const s of ['', '-wal', '-shm']) { try { fs.unlinkSync(tmpDb + s); } catch { /* ok */ } }
+  const { getDb } = await import('../kb/db.mjs');
+  const { registerUser } = await import('../server/users.mjs');
+  const db = getDb();
+  const userId = registerUser(db, { email: `boxkeep-${Math.floor(performance.now()*1000)}@ex.com`, password: 'pw-12345678' }).id;
+  const { replaceBoxIndex } = await import('../connectors/box.mjs');
+  const row = (id, body) => ({ kind: 'doc', ref: `box:F:${id}`, chunkIdx: 0, title: id, body, meta: {} });
+  const refs = () => db.prepare("SELECT ref, body FROM sources WHERE user_id=? AND kind='doc' ORDER BY ref").all(userId).map((r) => `${r.ref}=${r.body}`);
+  try {
+    replaceBoxIndex(userId, 'F', [row('a', 'a1'), row('b', 'b1'), row('gone', 'g1')]);
+    // b failed this run: it keeps b1; a is replaced; gone (no longer listed) is dropped.
+    replaceBoxIndex(userId, 'F', [row('a', 'a2')], ['box:F:b']);
+    assert.deepEqual(refs(), ['box:F:a=a2', 'box:F:b=b1']);
+  } finally {
+    dbmod.closeDb();
+    for (const s of ['', '-wal', '-shm']) { try { fs.unlinkSync(tmpDb + s); } catch { /* ok */ } }
+  }
+});
+
 const stubRes = (status, body = '', headers = {}) => new Response(status === 204 ? null : body, { status, headers });
 const staticSession = (t = 'tok') => ({ ensure: async () => t, refresh: async () => { throw new Error('no refresh'); } });
 

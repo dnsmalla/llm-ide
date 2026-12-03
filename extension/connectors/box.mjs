@@ -11,7 +11,7 @@
 // size-capped. Tests stub global.fetch (honoured by the pin under NODE_ENV=test).
 import { chunkLines, } from './git.mjs';
 import { makePinnedFetch } from '../server/pinned-fetch.mjs';
-import { ingestSources, deleteSourcesByPrefix, getDb, MAX_INGEST_BATCH } from '../kb/db.mjs';
+import { ingestSources, deleteSourcesByPrefix, deleteSourcesByRef, sourceContentHashes, getDb, MAX_INGEST_BATCH } from '../kb/db.mjs';
 import { readCappedBuffer as readCappedBytes } from '../core/capped-body.mjs';
 import { sleep } from '../providers/backoff.mjs';
 
@@ -257,14 +257,19 @@ async function listFolderRecursive(session, folderId, { depth = 0, prefix = '', 
   return acc;
 }
 
-/** Fetch a file's extracted text, or null when no text representation exists. */
+// A fetch that failed for a reason that may pass (a 5xx or 429 after boxGet's retries, or a network error): the file
+// keeps its previous index rows instead of dropping out of the KB until the next good run.
+const FETCH_FAILED = Symbol('box-fetch-failed');
+const transient = (res) => res.status >= 500 || res.status === 429;
+
+/** Fetch a file's extracted text, null when no text representation exists, or FETCH_FAILED. */
 async function fetchExtractedText(session, fileId, opts = {}) {
   const pollMs = opts.pollDelayMs ?? DEFAULT_POLL_MS;
   const retryDelayMs = opts.retryDelayMs;
   const infoUrl = `${API}/files/${encodeURIComponent(fileId)}?fields=representations`;
   const res = await boxGet(session, infoUrl, { headers: { 'X-Rep-Hints': '[extracted_text]' }, retryDelayMs });
   const json = await readJson(res);
-  if (!res.ok) return null;
+  if (!res.ok) return transient(res) ? FETCH_FAILED : null;
   const rep = (json?.representations?.entries || []).find(r => r.representation === 'extracted_text');
   if (!rep) return null;
   let state = rep.status?.state;
@@ -281,7 +286,7 @@ async function fetchExtractedText(session, fileId, opts = {}) {
   if (state !== 'success' || !contentTemplate) return null;
   const contentUrl = contentTemplate.replace('{+asset_path}', '');
   const cr = await boxGet(session, contentUrl, { retryDelayMs });
-  if (!cr.ok) return null;
+  if (!cr.ok) return transient(cr) ? FETCH_FAILED : null;
   return await readText(cr);
 }
 
@@ -329,29 +334,37 @@ export async function indexBoxFolder(userId, creds, opts = {}) {
     try {
       return await fetchExtractedText(session, f.id, opts);
     } catch {
-      return null;
+      return FETCH_FAILED;
     }
   });
   const items = [];
+  const keepRefs = [];
   let skipped = 0;
   for (let i = 0; i < files.length; i++) {
     const f = files[i];
     const text = texts[i];
-    if (!text) { skipped += 1; continue; }
+    if (text === FETCH_FAILED) keepRefs.push(`box:${creds.folderId}:${f.id}`);
+    if (!text || text === FETCH_FAILED) { skipped += 1; continue; }
     items.push(...toSourceRows({ folderId: creds.folderId, fileId: f.id, name: f.name, modifiedAt: f.modifiedAt, path: f.path, text }));
   }
-  const indexed = replaceBoxIndex(userId, creds.folderId, items);
+  const indexed = replaceBoxIndex(userId, creds.folderId, items, keepRefs);
   return { indexed, files: files.length - skipped, skipped, truncated: state.truncated };
 }
 
 /**
- * Swap a folder's indexed rows for `items` atomically. Delete + ingest share
+ * Swap a folder's indexed rows for `items` atomically (rows of `keepRefs`, files whose fetch failed, stay). Delete + ingest share
  * one transaction so a failure mid-ingest rolls back to the old index instead
  * of leaving it empty; ingestSources caps a single call, so slice inside it.
  */
-export function replaceBoxIndex(userId, folderId, items) {
+export function replaceBoxIndex(userId, folderId, items, keepRefs = []) {
   return getDb().transaction(() => {
-    deleteSourcesByPrefix(userId, 'doc', `box:${folderId}:`);
+    const prefix = `box:${folderId}:`;
+    if (keepRefs.length === 0) deleteSourcesByPrefix(userId, 'doc', prefix);
+    else {
+      // Files whose fetch failed this run keep their old rows; everything else under the folder is replaced.
+      const keep = new Set(keepRefs);
+      for (const ref of sourceContentHashes(userId, 'doc', prefix).keys()) if (!keep.has(ref)) deleteSourcesByRef(userId, 'doc', ref);
+    }
     let total = 0;
     for (let i = 0; i < items.length; i += MAX_INGEST_BATCH) {
       total += ingestSources(userId, items.slice(i, i + MAX_INGEST_BATCH));
