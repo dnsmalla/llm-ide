@@ -98,7 +98,7 @@ fn read_requests<R: BufRead>(mut reader: R, out: &Out, searches: &Searches, clon
             Line::Eof => return,
             Line::TooLong => {
                 let reply = err_response(0, "bad_request", "the request line is longer than 64 MB");
-                let _ = tx.send(Job::Refused(reply));
+                queue(tx, jobs, Job::Refused(reply));
             }
             Line::Text(bytes) | Line::Unterminated(bytes) if bytes.iter().all(u8::is_ascii_whitespace) => {}
             Line::Text(bytes) | Line::Unterminated(bytes) => route(out, searches, clones, jobs, tx, &bytes),
@@ -109,14 +109,31 @@ fn read_requests<R: BufRead>(mut reader: R, out: &Out, searches: &Searches, clon
 fn route(out: &Out, searches: &Searches, clones: &Clones, jobs: &Jobs, tx: &mpsc::SyncSender<Job>, bytes: &[u8]) {
     match parse_request(bytes) {
         Err(reply) => {
-            let _ = tx.send(Job::Refused(reply));
+            queue(tx, jobs, Job::Refused(reply));
         }
         Ok(req) if dispatch::is_immediate(&req) => {
             out.send(&dispatch::cancel_now(searches, clones, jobs, &req));
         }
         Ok(req) => {
             // The worker only stops after this loop ends, so the send cannot fail while input is still open.
-            let _ = tx.send(Job::Run(req));
+            queue(tx, jobs, Job::Run(req));
+        }
+    }
+}
+
+/// Hands `job` to the worker. While the queue is full the reader cannot read, so the host's pings go unread; the line
+/// being queued is itself a sign of life, so the idle watch is kept quiet until the worker takes it. Silence is then
+/// measured again only while the reader is waiting for input.
+fn queue(tx: &mpsc::SyncSender<Job>, jobs: &Jobs, mut job: Job) {
+    loop {
+        match tx.try_send(job) {
+            Err(mpsc::TrySendError::Full(back)) => {
+                jobs.heard_from_host();
+                job = back;
+                thread::sleep(std::time::Duration::from_millis(50));
+            }
+            // Sent, or the worker is gone (it only stops after the reader ends).
+            _ => return,
         }
     }
 }
@@ -124,6 +141,23 @@ fn route(out: &Out, searches: &Searches, clones: &Clones, jobs: &Jobs, tx: &mpsc
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A reader blocked on a full queue keeps the idle watch quiet, so a busy worker never gets healthy Loop jobs cancelled.
+    #[test]
+    fn a_reader_waiting_on_a_full_queue_is_not_host_silence() {
+        let jobs = Arc::new(Jobs::new());
+        let (tx, rx) = mpsc::sync_channel::<Job>(1);
+        tx.send(Job::Refused(Value::Null)).unwrap();
+        let waiter = {
+            let jobs = Arc::clone(&jobs);
+            thread::spawn(move || queue(&tx, &jobs, Job::Refused(Value::Null)))
+        };
+        thread::sleep(std::time::Duration::from_millis(300));
+        assert!(jobs.silent_for() < std::time::Duration::from_millis(200), "the blocked reader counts as hearing the host");
+        let _ = rx.recv();
+        waiter.join().unwrap();
+        assert!(rx.try_recv().is_ok(), "the queued job reaches the worker");
+    }
 
     /// A ping is answered by the reader itself and resets the host-silence clock, so a healthy link never looks dead.
     #[test]
