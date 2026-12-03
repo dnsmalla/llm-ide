@@ -24,37 +24,37 @@ Waiting on you (nothing else can start the first signed release):
 - **UN-115 / UN-073** Updater key pair: commit `desktop/release/updater.pubkey` and add the two updater secrets. The
   release workflow's preflight fails on every tag until the public key exists.
 - **UN-071** Apple Developer ID certificate and notarisation credentials (the seven `MAC_*` secrets of the
-  `desktop-release` environment).
+  `desktop-release` environment). The Developer ID Application certificate exists (in the login keychain, valid until
+  2028-01-02); what is left is exporting it as a .p12 and setting the secrets.
+- **`CENTRAL_SKILLS_TOKEN`** repo secret (read access to dnsmalla/agent-kit): with it, extension-ci checks the skills
+  kit out at its pinned commit and the kit tests must run; without it they are skipped with a visible warning.
 
 Agent work that needs no decision:
 
 - First signed macOS build once the secrets exist: run it, fix what the hardened runtime breaks (**UN-114** is the
   per-OS real-run checklist that follows).
-- Make the tests that silently skip in CI fail there instead (`plan-pipeline` skips without `.skills`).
 
 ## Next
 
-- **The LLM skeleton plan** ([plans/2026-12-03-llm-skeleton.md](plans/2026-12-03-llm-skeleton.md), accepted 2026-12-03): model facts
-  as data, budgets that follow the model, structured outputs, a prompt registry, a golden eval suite, and a loop that
-  turns new models and SDK releases into measured proposals. The Loop stays in this repo behind an
-  enforced boundary until a second consumer exists. P0 (boundary) and P1 (model facts as data) are first.
+- **The LLM skeleton plan** ([plans/2026-12-03-llm-skeleton.md](plans/2026-12-03-llm-skeleton.md)): P0-P6 are done. P7 (the
+  Loop in its own repository) waits for its gate. Open measurements: the budgets switch
+  (`LLMIDE_BUDGETS_FROM_MODEL=1`) changes only chat turns with very large inputs, so the golden set cannot judge it;
+  it needs chat-engine eval cases first.
 - **Dependency audit follow-up.** `make dep-audit` and the weekly `dep-audit` workflow are blocking for npm and cargo.
   Open: one npm advisory with no fix (`cross-spawn` through the Claude Agent SDK, allowed in
   `scripts/dep-audit-allow.json` until 2027-01-15), and 11 cargo warnings in `desktop/src-tauri` (unmaintained
   `chrono`, `zbus`/`zvariant` family and `proc-macro-error`, unsound `glib` < 0.20, two yanked crates) that arrive
   through Tauri and the keyring and need upstream updates.
-- **Third-party notices, second half.** `THIRD-PARTY-NOTICES.md` (`make notices`) lists every shipped npm and cargo
-  package with its declared licence. Still to do before a public binary: ship the licence texts themselves, and
-  confirm the three npm packages whose lockfile entry declares none (`ssh2`, `buildcheck`, `cpu-features`).
+- **Third-party licences.** `THIRD-PARTY-NOTICES.md` (`make notices`) and the licence texts in
+  `THIRD-PARTY-LICENSES.md` (`make licenses`) ship inside the app's core folder, and the `notices` workflow checks
+  both on every lockfile change. Open: 61 packages ship no licence file (listed with their declared licence) and the
+  optional packages are listed without their text; review the list before a public binary.
 - **Self-improvement, closing the loop further:**
   - Run the Loop's Regression step on this repository in the app. Its `system/self-improvement/` folder (local: the
     repo ignores `system/`) holds three checks from the 2026-12-03 breakages.
   - Tune the meeting agent from its question thumbs (`/kb/agent/feedback`), which only a badge reads today.
   - Checked and not needed: retiring Self-Heal notes. A note is quoted only when its category comes back (newest five),
     and the file is capped at 256 KiB, so nothing stale is ever read.
-- **Keep `THIRD-PARTY-NOTICES.md` current**: nothing runs `make notices-check` yet, so it goes stale when a lockfile
-  changes.
-- **Linux sandbox for Self-Heal verify** (macOS has one; Linux runs it unconfined and says so).
 - **UN-070** Windows and Linux packaged runs. Neither packaged app has ever been started.
 
 ## Later
