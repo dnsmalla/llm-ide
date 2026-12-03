@@ -63,7 +63,7 @@ llm-ide/
 ├── desktop/     Tauri desktop app (Rust host in src-tauri/)
 ├── ui/          React screens and shared kit used by the desktop and the web app
 ├── web/         Browser app        ios_app/   iPhone app (SwiftUI + SharedProtocol)
-├── deploy/      Team hub deployment (nginx, systemd, backups)
+├── deploy/      Team hub installer (its nginx/systemd/backup templates ship from desktop/src-tauri/resources/hub)
 ├── graph-kit/ and .skills/   Submodules: graph engine, shared agent skills
 ├── docs/        Documentation site      scripts/   setup, generators, gates
 └── setup.sh     One-shot install
