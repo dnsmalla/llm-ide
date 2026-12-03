@@ -8,7 +8,7 @@ import { agentRunBody, stepDiffSection } from "./factory.ts";
 import { ensureDir } from "./codegraph.ts";
 import type { LoopDefinition, LoopStage } from "./model.ts";
 import { revertPlan } from "./protected.ts";
-import { parseStepVerdict, STEP_REVIEW_SKILL, STEP_REVIEWS_FILE, stepReviewPath } from "./review.ts";
+import { decideStepVerdict, parseStepVerdict, STEP_REVIEW_SKILL, STEP_REVIEWS_FILE, STEP_VERDICT_SCHEMA, stepReviewPath, structuredStepVerdict } from "./review.ts";
 import { capByBudget, type StepReviewResult, type StepSnapshot } from "./runner.ts";
 import { AGENT_TRANSPORT_GRACE_MS, changedPathsNow, dirtyBefore, haltOn, stopReason, wroteReport } from "./stage-guard.ts";
 import { agentCompleted, type AgentRunReply, type HaltState, type StageExecContext } from "./stage-exec.ts";
@@ -86,7 +86,7 @@ function reviewMessage(loop: LoopDefinition, stage: LoopStage, outputPath: strin
   if (loop.acceptanceCriteria) parts.push(`Acceptance criteria: ${loop.acceptanceCriteria}`);
   // Only the task itself: the "do only this" line is an order for the doer, not for the judge.
   parts.push(...runCommandLines(command).slice(0, 1));
-  parts.push(`Output path: ${outputPath}`, stepDiffSection(diff));
+  parts.push(`Output path: ${outputPath}`, "Also give your verdict (approve or changes) in your structured answer, the same verdict as the last line of the file.", stepDiffSection(diff));
   return parts.join("\n\n");
 }
 
@@ -123,7 +123,7 @@ export async function reviewStepOnce(ctx: StageExecContext, loop: LoopDefinition
     before,
     call: () => ctx.core.request<AgentRunReply>("/kb/loop/agent-run", {
       method: "POST",
-      body: agentRunBody({ message, stage: { kind: "skill", skillId: STEP_REVIEW_SKILL, outputPath: null, budgetLeftUsd: (stage as { budgetLeftUsd?: number }).budgetLeftUsd }, repoRoot: ctx.runRoot, timeoutMs: reviewMs, projectRoot: ctx.projectRoot, llmDocExists: false }),
+      body: agentRunBody({ message, stage: { kind: "skill", skillId: STEP_REVIEW_SKILL, outputPath: null, budgetLeftUsd: (stage as { budgetLeftUsd?: number }).budgetLeftUsd }, repoRoot: ctx.runRoot, timeoutMs: reviewMs, projectRoot: ctx.projectRoot, llmDocExists: false, outputSchema: STEP_VERDICT_SCHEMA }),
       timeoutMs: reviewMs + AGENT_TRANSPORT_GRACE_MS,
       signal: ctx.signal,
     }),
@@ -142,7 +142,11 @@ export async function reviewStepOnce(ctx: StageExecContext, loop: LoopDefinition
   if (!agentCompleted(r)) return { ...skipped(`the review agent run did not finish (${r.resultSubtype ?? "no result"})`), ...cost };
   if (!wroteReport(r, outputPath)) return { ...skipped(`the step reviewer wrote no verdict file (${outputPath} not reported)`), ...cost };
   const text = await readRunFile(ctx, outputPath);
-  const verdict = parseStepVerdict(text);
+  const fromAnswer = structuredStepVerdict(r.structured);
+  const fromFile = parseStepVerdict(text);
+  if (fromAnswer !== null && fromFile !== null && fromAnswer !== fromFile) return { ...skipped(`the step reviewer's answer and ${outputPath} disagree`), ...cost };
+  // The file is required even for approve: it is the findings (for changes) and the human record.
+  const verdict = decideStepVerdict(fromAnswer, fromFile);
   if (verdict === null || text === null) return { ...skipped(`the step reviewer wrote no verdict line in ${outputPath}`), ...cost };
   return verdict === "approve" ? { verdict, findings: "", ...cost } : { verdict, findings: text, ...cost };
 }

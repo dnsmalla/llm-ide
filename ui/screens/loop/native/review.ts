@@ -53,6 +53,22 @@ export function parseStepVerdict(text: string | null): "approve" | "changes" | n
   return null;
 }
 
+/** The reviewer's structured final answer (the core validates it against this schema and returns it as `structured`). */
+export const STEP_VERDICT_SCHEMA = { type: "object", properties: { verdict: { type: "string", enum: ["approve", "changes"] } }, required: ["verdict"], additionalProperties: false };
+
+/** The verdict in the structured answer, or null unless it is an object whose `verdict` is exactly approve or changes. */
+export function structuredStepVerdict(structured: unknown): "approve" | "changes" | null {
+  if (typeof structured !== "object" || structured === null || Array.isArray(structured)) return null;
+  const verdict = (structured as { verdict?: unknown }).verdict;
+  return verdict === "approve" || verdict === "changes" ? verdict : null;
+}
+
+/** The structured answer is the agent's own final answer, bound to this run; the file line stays the fallback and the human record. */
+export function decideStepVerdict(fromAnswer: "approve" | "changes" | null, fromFile: "approve" | "changes" | null): "approve" | "changes" | null {
+  if (fromAnswer !== null && fromFile !== null) return fromAnswer === fromFile ? fromAnswer : null;
+  return fromAnswer ?? fromFile;
+}
+
 /** Findings are capped so one long review cannot bloat the run record; the rest of the findings stay in the Review. */
 const RECORD_FINDINGS_MAX = 2000;
 

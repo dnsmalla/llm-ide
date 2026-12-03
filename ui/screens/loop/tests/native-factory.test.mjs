@@ -552,6 +552,14 @@ test("a Structure stage's repair may create a missing pytest.ini, but never edit
   assert.deepEqual(f.guardedPaths(testLoop, null, paths, ["pytest.ini"]), paths, "no repairOf at all (the default) gets no exemption");
 });
 
+test("agentRunBody passes an outputSchema through unchanged and adds no key without one", () => {
+  const base = { message: "m", stage: { kind: "skill", skillId: "skills/step-review" }, repoRoot: "/p", timeoutMs: 1000, projectRoot: "/p", llmDocExists: false };
+  const schema = { type: "object", properties: { verdict: { type: "string", enum: ["approve", "changes"] } }, required: ["verdict"], additionalProperties: false };
+  assert.equal(f.agentRunBody({ ...base, outputSchema: schema }).outputSchema, schema);
+  assert.equal("outputSchema" in f.agentRunBody(base), false);
+  assert.deepEqual(f.agentRunBody(base), { message: "m", skills: ["skills/step-review"], repoRoot: "/p", timeoutMs: 1000, writeScope: ".factory" });
+});
+
 test("agentRunBody: only plan-writing skills carry role plan", () => {
   const base = { message: "m", repoRoot: "/p", timeoutMs: 1000, projectRoot: "/p", llmDocExists: false };
   for (const skillId of [f.FACTORY_PLAN_SKILL, "skills/refactor-planner", "skills/plan-structure-index", "skills/plan-director"]) {

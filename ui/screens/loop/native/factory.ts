@@ -166,6 +166,8 @@ export interface AgentRunBody {
   role?: "plan";
   /** What the run may still spend (its cost ceiling minus spend so far); the core caps the call's SDK budget at it. */
   remainingRunUsd?: number;
+  /** The JSON schema of the agent's structured final answer (returned as `structured`). */
+  outputSchema?: object;
 }
 
 /**
@@ -181,6 +183,7 @@ export function agentRunBody(a: {
   timeoutMs: number;
   projectRoot: string;
   llmDocExists: boolean;
+  outputSchema?: object;
 }): AgentRunBody {
   const scope = writeScopeFor(a.stage);
   // Implement and every custom skill step change code, tests or docs, never the reports under .factory/ that the gates judge.
@@ -198,6 +201,7 @@ export function agentRunBody(a: {
     ...(wantsDocs ? { extraRoots: [`${project}/llm-doc`] } : {}),
     // Set by runNativeLoop when the loop has a cost ceiling, so one call cannot spend past it.
     ...(typeof a.stage.budgetLeftUsd === "number" && a.stage.budgetLeftUsd > 0 ? { remainingRunUsd: a.stage.budgetLeftUsd } : {}),
+    ...(a.outputSchema ? { outputSchema: a.outputSchema } : {}),
   };
 }
 

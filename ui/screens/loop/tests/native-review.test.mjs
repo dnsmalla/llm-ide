@@ -50,6 +50,28 @@ test("parseStepVerdict reads only an exact verdict on the last non-empty line", 
   assert.equal(r.parseStepVerdict("Verdict: approve\nmore text\n"), null);
 });
 
+test("structuredStepVerdict reads only an object whose verdict is exactly approve or changes", () => {
+  assert.equal(r.structuredStepVerdict({ verdict: "approve" }), "approve");
+  assert.equal(r.structuredStepVerdict({ verdict: "changes" }), "changes");
+  for (const bad of [undefined, null, "approve", ["approve"], {}, { verdict: "Approve" }, { verdict: "approve." }, { verdict: null }, { verdict: 1 }]) {
+    assert.equal(r.structuredStepVerdict(bad), null, JSON.stringify(bad));
+  }
+});
+
+test("decideStepVerdict: agreement wins, one present is used, a disagreement is no verdict", () => {
+  assert.equal(r.decideStepVerdict("approve", "approve"), "approve");
+  assert.equal(r.decideStepVerdict("changes", "changes"), "changes");
+  assert.equal(r.decideStepVerdict("approve", null), "approve");
+  assert.equal(r.decideStepVerdict(null, "changes"), "changes");
+  assert.equal(r.decideStepVerdict("approve", "changes"), null);
+  assert.equal(r.decideStepVerdict("changes", "approve"), null);
+  assert.equal(r.decideStepVerdict(null, null), null);
+});
+
+test("STEP_VERDICT_SCHEMA is the approve-or-changes object the reviewer answers with", () => {
+  assert.deepEqual(r.STEP_VERDICT_SCHEMA, { type: "object", properties: { verdict: { type: "string", enum: ["approve", "changes"] } }, required: ["verdict"], additionalProperties: false });
+});
+
 test("the model type accepts the new optional fields", () => {
   const store = m.decodeProjectStore({ schemaVersion: 2, loops: [{ id: "l", name: "N", config: { reviewMode: "human", stages: [{ name: "s", kind: "skill", skillId: "skills/x", order: 0, reviewAfter: true }] } }] });
   assert.equal(store.loops[0].config.stages[0].reviewAfter, true);

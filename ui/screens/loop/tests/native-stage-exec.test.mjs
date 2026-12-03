@@ -1364,6 +1364,58 @@ test("reviewStep skips when the verdict file is missing or has no exact verdict 
   assert.match(malformed.reason, /wrote no verdict/);
 });
 
+/** One review with a fake core reply (optionally carrying `structured`) and an optional verdict file. */
+async function reviewWith({ file, structured, changed = [".factory/reviews/s1.md"] }) {
+  const { host } = fakeHost({ loop_worktree_diff: { text: "+x", truncated: false } });
+  const reply = { reply: "done", resultSubtype: "success", ran: true, changedPaths: changed, createdPaths: [], ...(structured === undefined ? {} : { structured }) };
+  const { core, calls } = fakeCore(reply);
+  const { fs } = fakeFs(file === undefined ? {} : { [verdictPath]: file });
+  const { ctx } = ctxOf({ host, core, fs });
+  const r = await createStageDeps(ctx, reviewLoop()).reviewStep(buildStep, { tree: "t" }, 1);
+  return { r, body: calls.find(([p]) => p === "/kb/loop/agent-run")?.[1].body };
+}
+
+test("reviewStep: the agent run asks for the verdict schema and tells the reviewer to answer with it", async () => {
+  const { body } = await reviewWith({ file: "Verdict: approve\n", structured: { verdict: "approve" } });
+  assert.deepEqual(body.outputSchema, { type: "object", properties: { verdict: { type: "string", enum: ["approve", "changes"] } }, required: ["verdict"], additionalProperties: false });
+  assert.match(body.message, /structured answer/);
+});
+
+test("reviewStep: a missing file line is fine when the structured answer says approve", async () => {
+  const { r } = await reviewWith({ file: "The change looks right.\n", structured: { verdict: "approve" } });
+  assert.deepEqual(r, { verdict: "approve", findings: "" });
+});
+
+test("reviewStep: changes in the file and in the answer is changes, with the file text as findings", async () => {
+  const text = "- [high] `src/a.ts:3` — wrong\n\nVerdict: changes\n";
+  const { r } = await reviewWith({ file: text, structured: { verdict: "changes" } });
+  assert.deepEqual(r, { verdict: "changes", findings: text });
+});
+
+test("reviewStep: changes in the answer still needs the file, so a missing file is a skip", async () => {
+  const { r } = await reviewWith({ file: undefined, structured: { verdict: "changes" } });
+  assert.equal(r.verdict, "skipped");
+  assert.match(r.reason, /wrote no verdict line/);
+});
+
+test("reviewStep: an answer and a file line that disagree skip the step with that reason", async () => {
+  const { r } = await reviewWith({ file: "Verdict: approve\n", structured: { verdict: "changes" } });
+  assert.deepEqual(r, { verdict: "skipped", findings: "", reason: "the step reviewer's answer and .factory/reviews/s1.md disagree" });
+});
+
+test("reviewStep: with no structured answer (an older core) the file line alone decides, as before", async () => {
+  assert.deepEqual((await reviewWith({ file: "Verdict: approve\n" })).r, { verdict: "approve", findings: "" });
+  const missing = (await reviewWith({ file: "Verdict: approve.\n" })).r;
+  assert.equal(missing.verdict, "skipped");
+  assert.match(missing.reason, /wrote no verdict/);
+});
+
+test("reviewStep: an answer does not rescue a review whose report file was not written", async () => {
+  const { r } = await reviewWith({ file: "Verdict: approve\n", structured: { verdict: "approve" }, changed: [] });
+  assert.equal(r.verdict, "skipped");
+  assert.match(r.reason, /wrote no verdict file/);
+});
+
 test("reviewStep retries the diff without the checkpoint when the snapshot is lost, and logs it", async () => {
   const diffCalls = [];
   const host = async (command, args) => {
