@@ -172,7 +172,7 @@ You said "do the best, secure, usable for big projects" and agents decided. Each
   - Why you: needs the machines and your eyes.
   - How: [desktop-release.md §7](../how-to/desktop-release.md#7-real-run-checklist).
   - Effort: 45 minutes per OS. Blocks: publishing the first desktop release. Status: not run.
-- [ ] **UN-115** Generate the desktop updater key pair, commit the public key as `desktop/release/updater.pubkey`, add the secrets `DESKTOP_UPDATER_PRIVATE_KEY` and `DESKTOP_UPDATER_KEY_PASSWORD`, back up the private key twice offline.
+- [ ] **UN-115** Generate the desktop updater key pair, commit the public key as `desktop/release/updater.pubkey`, add the secrets `DESKTOP_UPDATER_PRIVATE_KEY` and `DESKTOP_UPDATER_KEY_PASSWORD`, back up the private key twice offline. (2026-12-04: key pair generated, public key committed; the private key is `~/.llmide-desktop-updater.key` and its password the keychain item `llmide-desktop-updater-key-password`. Left: the two secrets and the two offline copies.)
   - Why you: the private key must be made and held by you.
   - How: [desktop-release.md §2](../how-to/desktop-release.md#the-updater-key-un-115).
   - Effort: 15 minutes. Blocks: any signed run and any tag release. Status: not done.

@@ -21,11 +21,14 @@ Principle: professional quality over speed; no gate is shortened to hit a date.
 
 Waiting on you (nothing else can start the first signed release):
 
-- **UN-115 / UN-073** Updater key pair: commit `desktop/release/updater.pubkey` and add the two updater secrets. The
-  release workflow's preflight fails on every tag until the public key exists.
+- **UN-115 / UN-073** Updater key pair: generated 2026-12-04 and the public key is committed. Left: set the two
+  updater secrets (commands in [desktop-release](../how-to/desktop-release.md)) and keep two offline copies of the key
+  and its password.
 - **UN-071** Apple Developer ID certificate and notarisation credentials (the seven `MAC_*` secrets of the
   `desktop-release` environment). The Developer ID Application certificate exists (in the login keychain, valid until
-  2028-01-02); what is left is exporting it as a .p12 and setting the secrets.
+  2028-01-02), and notarisation with the team's App Store Connect API key was verified on a local build (accepted,
+  stapled, Gatekeeper "Notarized Developer ID"). Left: export the certificate as a .p12 and set the secrets; the
+  notary secrets are now the API key (`MAC_NOTARY_API_KEY_P8_BASE64`, `_KEY_ID`, `_ISSUER`), no Apple ID password.
 - **`CENTRAL_SKILLS_TOKEN`** repo secret (read access to dnsmalla/agent-kit): with it, extension-ci checks the skills
   kit out at its pinned commit and the kit tests must run; without it they are skipped with a visible warning.
 
