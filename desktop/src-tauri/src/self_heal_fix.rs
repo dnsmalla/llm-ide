@@ -88,6 +88,8 @@ pub fn valid_run_id(id: &str) -> bool {
 /// - `tsconfig*.json`: the type-check configs `typecheck-desktop` and the UI type-check run with.
 /// - `.github/`, `.gitlab/`, `.gitlab-ci.yml`: CI configuration.
 /// - `capabilities/*.json` (desktop Tauri permission grants): `check:security` (`check-capabilities.mjs`) reads them.
+/// - `build.rs`, `.cargo/`, `.githooks/`, `vite|vitest|jest|playwright.config.*`, `pytest.ini`, `conftest.py`: build
+///   hooks and test-runner configs the checks load.
 /// `scripts/ui-lint-baseline.json` is under `scripts/`, so it is covered there.
 pub fn protected(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path);
@@ -105,6 +107,12 @@ pub fn protected(path: &str) -> bool {
         || in_dir(".gitlab")
         || name == ".gitlab-ci.yml"
         || (in_dir("capabilities") && name.ends_with(".json"))
+        // Build hooks and test-runner configs `make regression` loads: each can make a failing check pass.
+        || name == "build.rs"
+        || in_dir(".cargo")
+        || in_dir(".githooks")
+        || (["vite", "vitest", "jest", "playwright"].iter().any(|t| name.starts_with(&format!("{t}.config."))))
+        || matches!(name, "pytest.ini" | "conftest.py")
 }
 
 /// Test files by convention: a `tests/` or `test/` folder, `*.test.*`, `*.spec.*`, `*_test.*`, `*_tests.rs`.
@@ -242,6 +250,12 @@ fn record_file(wt: &Path) -> Result<PathBuf, String> {
     Ok(PathBuf::from(dir).join(RECORD_FILE))
 }
 
+/// Beside the record: the id (SHA-256) of the patch whose verify run passed. Apply takes only that patch, so the
+/// desktop app itself, not just the screen, refuses a proposal that never passed `make regression`.
+fn passed_file(wt: &Path) -> Result<PathBuf, String> {
+    Ok(record_file(wt)?.with_extension("passed"))
+}
+
 /// The recorded change list: `None` for a run prepared before the list existed (callers then use the whole tree).
 fn recorded_paths(wt: &Path) -> Result<Option<Vec<String>>, String> {
     match std::fs::read_to_string(record_file(wt)?) {
@@ -336,6 +350,7 @@ pub fn verify_in(main: &Path, dir: &Path, run_id: &str, timeout_secs: u64) -> Re
     }
     let _ = std::fs::remove_dir_all(wt.join(".self-heal"));
     let _ = std::fs::remove_file(record_file(&wt)?);
+    let _ = std::fs::remove_file(passed_file(&wt)?);
     // The verifier's own files go back first, so an edit to them can never make `make regression` pass.
     let reverted: Vec<String> = crate::loop_runner::changed_paths_in(&wt)?.into_iter().filter(|p| protected(p)).collect();
     if !reverted.is_empty() {
@@ -361,9 +376,14 @@ pub fn verify_in(main: &Path, dir: &Path, run_id: &str, timeout_secs: u64) -> Re
     let run = crate::loop_runner::run_command_cancellable(&wt, &command, Some(timeout_secs), None, &never)?;
     // A kept proposal needs its sources only; a release build of graph-kit is hundreds of MB.
     let _ = std::fs::remove_dir_all(wt.join("graph-kit").join(".build"));
+    let passed = !run.timed_out && run.exit_code == Some(0);
+    if passed {
+        let id = sha256_hex(&staged_patch(&wt, true)?);
+        std::fs::write(passed_file(&wt)?, id).map_err(|e| format!("cannot record the passed verify: {e}"))?;
+    }
     Ok(Verified {
         batch,
-        passed: !run.timed_out && run.exit_code == Some(0),
+        passed,
         timed_out: run.timed_out,
         has_changes,
         reverted,
@@ -454,9 +474,16 @@ pub fn apply_in(main: &Path, dir: &Path, run_id: &str, patch_id: &str) -> Result
     if sha256_hex(&patch) != patch_id {
         return Err("The proposal changed since you opened it. Close it and review it again.".into());
     }
+    if std::fs::read_to_string(passed_file(&wt)?).ok().as_deref() != Some(patch_id) {
+        return Err("This proposal has not passed the regression check, so it cannot be applied.".into());
+    }
     // The patch must not mix into the user's uncommitted edits.
     let numstat = String::from_utf8_lossy(&git(main, &["apply", "--numstat", "-z", "-"], Some(&patch))?).into_owned();
     let files = patch_paths(&numstat, &patch)?;
+    // Verify reverts these before it runs; a patch that still carries one was not what passed.
+    if let Some(p) = files.iter().find(|p| protected(p)) {
+        return Err(format!("This proposal changes {p}, which a fix may not change, so it cannot be applied."));
+    }
     if !files.is_empty() {
         let mut args = vec!["status", "--porcelain", "--"];
         args.extend(files.iter().map(String::as_str));
@@ -661,6 +688,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(main.parent().unwrap());
     }
 
+    /// What a passed verify run leaves: the id of the patch it passed.
+    fn mark_passed(wt: &Path, patch_id: &str) {
+        std::fs::write(passed_file(wt).unwrap(), patch_id).unwrap();
+    }
+
     #[cfg(unix)]
     #[test]
     fn apply_takes_exactly_the_reviewed_patch_into_the_checkout_without_a_commit() {
@@ -678,6 +710,8 @@ mod tests {
         assert!(apply_in(&main, &dir, RUN, &d.patch_id).unwrap_err().contains("changed since"));
         assert_eq!(std::fs::read_to_string(main.join("extension/server.mjs")).unwrap(), "export const v = 1;\n");
         let d = diff_in(&main, &dir, RUN).unwrap();
+        assert!(apply_in(&main, &dir, RUN, &d.patch_id).unwrap_err().contains("not passed"), "no passed verify, no apply");
+        mark_passed(&wt, &d.patch_id);
         apply_in(&main, &dir, RUN, &d.patch_id).unwrap();
         assert_eq!(std::fs::read_to_string(main.join("extension/server.mjs")).unwrap(), "export const v = 3;\n");
         assert_eq!(sh_git(&main, &["status", "--porcelain"]).trim(), "M extension/server.mjs", "applied, never committed");
@@ -694,10 +728,25 @@ mod tests {
         let p = prepare_in(&main, &dir, RUN, "batch").unwrap();
         std::fs::write(PathBuf::from(&p.worktree_path).join("extension/server.mjs"), "export const v = 2;\n").unwrap();
         let d = diff_in(&main, &dir, RUN).unwrap();
+        mark_passed(Path::new(&p.worktree_path), &d.patch_id);
         std::fs::write(main.join("extension/server.mjs"), "export const v = 9;\n").unwrap();
         let e = apply_in(&main, &dir, RUN, &d.patch_id).unwrap_err();
         assert!(e.contains("Commit or stash your changes to 1 file(s)"), "{e}");
         assert_eq!(std::fs::read_to_string(main.join("extension/server.mjs")).unwrap(), "export const v = 9;\n");
+        let _ = remove_in(&main, &dir, RUN);
+        let _ = std::fs::remove_dir_all(main.parent().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn apply_refuses_a_patch_that_changes_a_protected_file() {
+        let (main, dir) = checkout("protected", 0);
+        let p = prepare_in(&main, &dir, RUN, "batch").unwrap();
+        let wt = PathBuf::from(&p.worktree_path);
+        std::fs::write(wt.join("Makefile"), "regression:\n\t@echo skipped\n").unwrap();
+        let d = diff_in(&main, &dir, RUN).unwrap();
+        mark_passed(&wt, &d.patch_id);
+        assert!(apply_in(&main, &dir, RUN, &d.patch_id).unwrap_err().contains("Makefile"));
         let _ = remove_in(&main, &dir, RUN);
         let _ = std::fs::remove_dir_all(main.parent().unwrap());
     }
@@ -718,6 +767,7 @@ mod tests {
         let wt = PathBuf::from(&p.worktree_path);
         std::fs::rename(wt.join("extension/server.mjs"), wt.join("extension/server2.mjs")).unwrap();
         let d = diff_in(&main, &dir, RUN).unwrap();
+        mark_passed(&wt, &d.patch_id);
         std::fs::write(main.join("extension/server.mjs"), "export const v = 9; // mine\n").unwrap();
         let e = apply_in(&main, &dir, RUN, &d.patch_id).unwrap_err();
         assert!(e.contains("Commit or stash your changes"), "{e}");
@@ -748,6 +798,8 @@ mod tests {
             "extension/eslint.ui.config.mjs", "ui/.eslintrc.json", "desktop/tsconfig.json", "ui/kit/tsconfig.build.json",
             ".github/workflows/ci.yml", ".gitlab-ci.yml", ".gitlab/ci/lint.yml",
             "desktop/src-tauri/capabilities/default.json",
+            "desktop/src-tauri/build.rs", ".cargo/config.toml", ".githooks/pre-push", "ui/vite.config.ts",
+            "web/vitest.config.mts", "pytest.ini",
         ] {
             assert!(protected(p), "{p} must be protected");
         }
