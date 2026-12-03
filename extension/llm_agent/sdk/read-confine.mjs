@@ -85,8 +85,11 @@ export function readToolRefusal(toolName, input, roots, where = 'the project fol
  * A PreToolUse hook entry that confines Read / Glob / Grep to `roots` (a Grep also gets the secret exclusions), for a
  * turn whose `allowedTools` auto-approves those tools. With no roots every read is refused: there is nothing to read.
  */
+/** The entries readConfineHook made, so a caller listing a turn's plugin hooks can leave the app's own out. */
+export const READ_CONFINE_HOOKS = new WeakSet();
+
 export function readConfineHook(roots) {
-  return {
+  const entry = {
     matcher: 'Read|Glob|Grep',
     hooks: [async (input) => {
       const reason = readToolRefusal(input?.tool_name, input?.tool_input, roots);
@@ -95,6 +98,8 @@ export function readConfineHook(roots) {
       return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', updatedInput: withSecretExclusions(input?.tool_input) } };
     }],
   };
+  READ_CONFINE_HOOKS.add(entry);
+  return entry;
 }
 
 /** `hooks` with the read confinement first in PreToolUse, so a refused read never reaches a later hook. */
