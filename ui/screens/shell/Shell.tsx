@@ -56,6 +56,7 @@ import { quickSwitchRows } from "./menu-model";
 import { coreApiWarning } from "./core-api-floor";
 import { installGlobalErrorCapture, startSelfHealPump } from "./self-heal";
 import { startSelfHealAuto } from "./self-heal-auto-host";
+import { startLlmUpdatesAuto, sleepMs, unrefAfter } from "./llm-updates-auto";
 import { plural } from "../../kit/src/format.ts";
 declare const __FEATURE_AUTO_TASKS__: boolean | undefined;
 
@@ -211,10 +212,19 @@ export function Shell({ initialSection, themeOverride, spike }: ShellProps) {
       invoke: invokeHost,
       ready: () => core.getSnapshot().signedIn && coreStatusStore.getSnapshot().status?.state === "ready" && trustGate.allowed(),
     });
+    // LLM updates (P5): a daily scan and evaluation of new models. Only with the local core this app spawned.
+    const stopLlmUpdates = startLlmUpdatesAuto({
+      request: (method, path, body) => core.request<unknown>(path, body === undefined ? { method } : { method, body }),
+      ready: () => core.getSnapshot().signedIn && coreStatusStore.getSnapshot().status?.state === "ready" && coreStatusStore.getSnapshot().status?.trust === "spawned" && trustGate.allowed(),
+      now: () => Date.now(),
+      sleep: sleepMs,
+      after: unrefAfter,
+    });
     return () => {
       stopPump();
       stopCapture();
       stopAuto();
+      stopLlmUpdates();
     };
   }, []);
   useEffect(() => { if (shellHost.isAvailable()) void reportSection(nav.active); }, [nav.active]);
