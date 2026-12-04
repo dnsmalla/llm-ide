@@ -146,6 +146,78 @@ fn gate_with(
     credential_core(mode, verified)
 }
 
+/// [`verified_core`] for the owner session: in SSH mode the redeem key is read inside the STATUS confirmation, over the
+/// same verified link, so no second window opens between the gate and the key. Local mode has no key (`None`).
+fn verified_core_with_key(host: &CoreHost) -> Result<(Verified, Option<String>), FsError> {
+    let mut key = None;
+    let verified = gate_with(host, true, || host.ssh_forward(), |input| {
+        input.is_some_and(|input| {
+            let ok = input.confirms();
+            if ok {
+                key = input.redeem_key();
+            }
+            ok
+        })
+    })?;
+    Ok((verified, key))
+}
+
+/// Maps the core's answer to `/auth/host-session`: the login rules plus a distinct code for a core that does not offer
+/// it (404: hub, remote bind or an older core) and for real users without an owner (409), so the UI can fall back.
+fn parse_host_session_answer(status: u16, body: &str) -> Result<String, FsError> {
+    match status {
+        404 => Err(herr("owner_session_unavailable", "This core does not sign the owner in automatically.")),
+        409 => Err(herr("no_owner", "This core has accounts but no owner to sign in.")),
+        401 | 403 => Err(herr("host_proof_rejected", "The core did not accept this app's proof.")),
+        _ => parse_login_answer(status, body),
+    }
+}
+
+/// POSTs the proof header to the verified core. Redirects are refused; the secret is never logged.
+fn http_host_session(url: &str, header: &str, secret: &str) -> Result<String, FsError> {
+    let agent = ureq::AgentBuilder::new().redirects(0).timeout(LOGIN_TIMEOUT).build();
+    match agent.post(&format!("{url}/auth/host-session")).set("Content-Type", "application/json").set(header, secret).send_string("{}") {
+        Ok(resp) => {
+            let status = resp.status();
+            let text = resp.into_string().map_err(|_| herr("bad_core_response", "The core's sign-in answer was not understood."))?;
+            parse_host_session_answer(status, &text)
+        }
+        Err(ureq::Error::Status(code, _)) => parse_host_session_answer(code, ""),
+        Err(ureq::Error::Transport(_)) => Err(herr("unreachable", "The core did not answer.")),
+    }
+}
+
+/// The proof header and secret for the verified core: the bus proof (local) or the redeem key (SSH).
+fn host_session_with(
+    verified: &Verified,
+    key: Option<String>,
+    bus_proof: impl FnOnce() -> Result<String, String>,
+    post: impl FnOnce(&str, &str, &str) -> Result<String, FsError>,
+) -> Result<String, FsError> {
+    match verified.scope {
+        LoginScope::Local { .. } => {
+            let proof = bus_proof().map_err(|e| herr("io", e))?;
+            post(&verified.url, "x-llmide-host-nonce", &proof)
+        }
+        LoginScope::Ssh { .. } => {
+            let key = key.ok_or_else(|| herr("owner_session_unavailable", "The server's sign-in key could not be read."))?;
+            post(&verified.url, "x-llmide-redeem-key", &key)
+        }
+    }
+}
+
+/// Signs the owner in on a core this app started (local) or on the SSH user's own server core, without a password.
+/// The gate runs here, immediately before the request. Returns the refresh token only.
+#[tauri::command]
+pub async fn local_login_owner_session(host: State<'_, CoreHost>) -> Result<String, FsError> {
+    let host = host.inner().clone();
+    blocking(move |_| {
+        let (verified, key) = verified_core_with_key(&host)?;
+        host_session_with(&verified, key, crate::host_approval::bus_proof, http_host_session)
+    })
+    .await
+}
+
 /// Maps the core's answer to `/auth/login`. Only HTTP 200 with a refresh token is accepted: a 3xx, 201 or any
 /// other status is an error, so a redirect or an odd answer never counts as a verified login.
 fn parse_login_answer(status: u16, body: &str) -> Result<String, FsError> {
@@ -385,6 +457,43 @@ pub async fn local_login_forget(host: State<'_, CoreHost>) -> Result<(), FsError
 mod tests {
     use super::*;
     use crate::secrets::MemoryBackend;
+
+    fn code(e: FsError) -> String {
+        serde_json::to_value(e).unwrap()["code"].as_str().unwrap().to_string()
+    }
+
+    #[test]
+    fn host_session_answers_map_to_distinct_codes() {
+        let ok = r#"{"refreshToken":"abc123"}"#;
+        assert_eq!(parse_host_session_answer(200, ok).unwrap(), "abc123");
+        assert_eq!(code(parse_host_session_answer(404, "").unwrap_err()), "owner_session_unavailable");
+        assert_eq!(code(parse_host_session_answer(409, "").unwrap_err()), "no_owner");
+        assert_eq!(code(parse_host_session_answer(401, "").unwrap_err()), "host_proof_rejected");
+        assert_eq!(code(parse_host_session_answer(429, "").unwrap_err()), "login_failed");
+        assert_eq!(code(parse_host_session_answer(302, ok).unwrap_err()), "login_failed");
+        assert_eq!(code(parse_host_session_answer(201, ok).unwrap_err()), "login_failed");
+        assert_eq!(code(parse_host_session_answer(200, r#"{"refreshToken":"a b"}"#).unwrap_err()), "bad_core_response");
+        assert_eq!(code(parse_host_session_answer(200, "{}").unwrap_err()), "bad_core_response");
+    }
+
+    #[test]
+    fn host_session_picks_the_header_per_scope_and_needs_the_ssh_key() {
+        let local = Verified { url: "http://x".into(), scope: at(DIR) };
+        let ssh = Verified { url: "http://x".into(), scope: on(KEY_A) };
+        let post = |_: &str, h: &str, s: &str| Ok(format!("{h}={s}"));
+        assert_eq!(host_session_with(&local, None, || Ok("P".into()), post).unwrap(), "x-llmide-host-nonce=P");
+        assert_eq!(host_session_with(&ssh, Some("K".into()), || panic!("no bus proof over ssh"), post).unwrap(), "x-llmide-redeem-key=K");
+        let refused = host_session_with(&ssh, None, || panic!("no"), |_, _, _| panic!("no request without a key")).unwrap_err();
+        assert_eq!(code(refused), "owner_session_unavailable");
+    }
+
+    #[test]
+    fn remote_mode_is_refused_with_no_request() {
+        let host = CoreHost::new();
+        host.set_mode(ServerMode::Remote);
+        let refused = verified_core_with_key(&host).map(|_| ()).unwrap_err();
+        assert_eq!(code(refused), "untrusted_core");
+    }
 
     const DIR: &str = "/Users/a/Library/Application Support/llm-ide-desktop";
     const OTHER: &str = "/Users/a/elsewhere";

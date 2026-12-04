@@ -559,6 +559,15 @@ fi
 "##,
 );
 
+/// Prints the SSH server core's redeem key (`<data dir>/clone-redeem.key`, 0600, regenerated at every core start) and
+/// nothing else. Reads at most 65 bytes of a regular, non-symlink file; the host accepts exactly 64 lowercase hex.
+pub const REDEEM_KEY: &str = r##"set -u
+umask 077
+F="${HOME:?}/.llmide-server/data/clone-redeem.key"
+[ -f "$F" ] && [ ! -L "$F" ] || exit 1
+head -c 65 "$F"
+"##;
+
 /// Stops the core recorded in `state.json`.
 pub const STOP: &str = concat!(
     r##"set -u

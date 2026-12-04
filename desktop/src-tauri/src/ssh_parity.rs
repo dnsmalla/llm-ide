@@ -200,6 +200,7 @@ pub const MAC_ONLY: &[(&str, &str)] = &[
     ("local_login_save", "the secret is kept in this Mac's keychain"),
     ("local_login_session", "the secret is kept in this Mac's keychain"),
     ("local_login_relogin", "the secret is kept in this Mac's keychain"),
+    ("local_login_owner_session", "signs in the owner of the core this Mac started or reached over its verified link"),
     ("local_login_store_refresh", "the secret is kept in this Mac's keychain"),
     ("local_login_status", "the secret is kept in this Mac's keychain"),
     ("local_login_forget", "the secret is kept in this Mac's keychain"),

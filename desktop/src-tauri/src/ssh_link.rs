@@ -160,6 +160,27 @@ impl ConfirmInput {
     }
 }
 
+impl ConfirmInput {
+    /// The server core's redeem key, read over this verified link with the same short deadline as STATUS. Call it only
+    /// after [`ConfirmInput::confirms`] said yes. `None` unless the output is exactly one 64-hex key.
+    pub(crate) fn redeem_key(&self) -> Option<String> {
+        let link = Link {
+            exec: &*self.exec,
+            endpoint: &self.endpoint,
+            known_hosts: &self.known_hosts,
+            password: self.password.as_ref().map(Secret::as_str),
+        };
+        let output = link.run_within(crate::ssh_server_scripts::REDEEM_KEY, None, GATE_STATUS_DEADLINE).ok()?;
+        parse_redeem_key(&output.stdout)
+    }
+}
+
+/// Exactly 64 lowercase hex characters, optionally followed by one newline. Anything else is `None`.
+pub(crate) fn parse_redeem_key(stdout: &str) -> Option<String> {
+    let key = stdout.strip_suffix('\n').unwrap_or(stdout);
+    (key.len() == 64 && key.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))).then(|| key.to_string())
+}
+
 /// How long the login gate waits for STATUS. A timeout is "not confirmed", never a retry.
 const GATE_STATUS_DEADLINE: Duration = Duration::from_secs(10);
 
@@ -698,6 +719,16 @@ fn wipe(buf: &mut [u8]) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_redeem_key_output_is_exactly_64_lowercase_hex() {
+        let key = "ab12".repeat(16);
+        assert_eq!(parse_redeem_key(&key).as_deref(), Some(key.as_str()));
+        assert_eq!(parse_redeem_key(&format!("{key}\n")).as_deref(), Some(key.as_str()));
+        for bad in [format!("{key}\n\n"), format!("{key}x"), format!(" {key}"), key[..63].to_string(), format!("{key}0"), key.to_uppercase(), "g".repeat(64), String::new(), format!("warning\n{key}\n")] {
+            assert_eq!(parse_redeem_key(&bad), None, "{bad:?}");
+        }
+    }
+
     use super::*;
     use crate::remote::RawOutput;
     use crate::ssh_server_scripts::parse_probe;

@@ -194,6 +194,7 @@
     "allow-local-login-save",
     "allow-local-login-session",
     "allow-local-login-relogin",
+    "allow-local-login-owner-session",
     "allow-local-login-store-refresh",
     "allow-local-login-status",
     "allow-local-login-forget",

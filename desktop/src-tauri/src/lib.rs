@@ -526,6 +526,7 @@ macro_rules! product_handlers {
                 local_login::local_login_save,
                 local_login::local_login_session,
                 local_login::local_login_relogin,
+                local_login::local_login_owner_session,
                 local_login::local_login_store_refresh,
                 local_login::local_login_status,
                 local_login::local_login_forget,

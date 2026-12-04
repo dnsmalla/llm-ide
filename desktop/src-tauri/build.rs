@@ -207,6 +207,7 @@ const COMMANDS: &[&str] = &[
     "local_login_save",
     "local_login_session",
     "local_login_relogin",
+    "local_login_owner_session",
     "local_login_store_refresh",
     "local_login_status",
     "local_login_forget",
