@@ -15,27 +15,31 @@ Principle: professional quality over speed; no gate is shortened to hit a date.
   failing check is recorded as an incident.
 - **Extension release.** Version 2.3.0 everywhere (`package.json`, `manifest.json`, the `[2.3.0]` changelog section, the
   README badge), so a `v2.3.0` tag passes the release workflow's checks. No tag has been pushed.
-- **Production.** No signed desktop release has ever been built. What blocks it is yours to supply (below), not code.
+- **Production.** The first fully green signed release dry run passed on 2026-12-04 (desktop-release run 47259306564):
+  macOS arm64 and x64 signed, notarised and stapled; Windows built, installed, smoke-tested and uninstalled; Linux deb
+  and AppImage built and smoke-tested; latest.json with every updater signature verified, SHA256SUMS and both SBOMs.
+  A real release needs only a version and a tag (below).
 
 ## Now
 
-Waiting on you (nothing else can start the first signed release):
+Waiting on you:
 
-- **UN-115 / UN-073** Updater key pair: generated 2026-12-04 and the public key is committed. Left: set the two
-  updater secrets (commands in [desktop-release](../how-to/desktop-release.md)) and keep two offline copies of the key
-  and its password.
-- **UN-071** Apple Developer ID certificate and notarisation credentials (the seven `MAC_*` secrets of the
-  `desktop-release` environment). The Developer ID Application certificate exists (in the login keychain, valid until
-  2028-01-02), and notarisation with the team's App Store Connect API key was verified on a local build (accepted,
-  stapled, Gatekeeper "Notarized Developer ID"). Left: export the certificate as a .p12 and set the secrets; the
-  notary secrets are now the API key (`MAC_NOTARY_API_KEY_P8_BASE64`, `_KEY_ID`, `_ISSUER`), no Apple ID password.
+- **The first release:** choose its version (tauri.conf.json is still 0.0.0), add its `## [desktop-X.Y.Z]` section to
+  CHANGELOG.md, then push the tag `desktop-vX.Y.Z`: the workflow builds, signs and creates a DRAFT GitHub Release that
+  you publish by hand.
+- **UN-115** Keep two offline copies of the updater key (`~/.llmide-desktop-updater.key`) and its password (keychain
+  item `llmide-desktop-updater-key-password`). Losing them means installed apps can never update again.
 - **`CENTRAL_SKILLS_TOKEN`** repo secret (read access to dnsmalla/agent-kit): with it, extension-ci checks the skills
   kit out at its pinned commit and the kit tests must run; without it they are skipped with a visible warning.
 
+Done 2026-12-04: UN-071 (Developer ID certificate and notarisation through the team's App Store Connect API key; all
+`desktop-release` secrets set), UN-073 (updater key pair, public key committed). Release fixes found on the way:
+Windows core path (`\\?\`), node-gyp vs Visual Studio 2026, PowerShell archive paths, Git Bash rewriting a `/`
+secret, the AppImage smoke stopping the runtime only, the arm64 build heap, a dev-secrets file in the stage, SBOMs.
+
 Agent work that needs no decision:
 
-- First signed macOS build once the secrets exist: run it, fix what the hardened runtime breaks (**UN-114** is the
-  per-OS real-run checklist that follows).
+- **UN-114** the per-OS real-run checklist on the signed build (a person clicking through each app).
 
 ## Next
 
