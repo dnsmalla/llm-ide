@@ -5,6 +5,26 @@ All notable changes to LLM-IDE are tracked here. Format loosely follows
 
 ## [Unreleased]
 
+## [desktop-0.1.0] - 2026-12-04
+
+The first release of the LLM-IDE desktop app for macOS, Windows and Linux.
+
+- **One app for your AI meeting and coding work:** the Library (meetings, notes and connected sources), chat with
+  Claude in your projects, the Explorer with a code assistant, Issues and Gantt, the Loop for multi-step tasks, and
+  Self-Heal. Everything runs on your computer; the app starts and stops its own local server.
+- **macOS** (Apple silicon and Intel): signed with a Developer ID and notarized by Apple, so it opens without a
+  warning.
+- **Linux:** a `.deb` package and an AppImage.
+- **Updates:** the app checks once a day and always asks before installing. Every update is signed, and the app
+  refuses one whose signature does not match. You can turn the check off in Settings, Updates and About.
+- Sign in to Claude with `claude login` (Claude Code), or add your own API key in Settings.
+
+### First launch on Windows
+
+Windows shows "Windows protected your PC" because the installer is not signed. Click **More info**, then
+**Run anyway**. To check the file first, compare its hash with `SHA256SUMS` from this release:
+`Get-FileHash .\LLM-IDE_0.1.0_x64-setup.exe -Algorithm SHA256`.
+
 ## [2.3.0] - 2026-12-03
 
 ### Safety and self-improvement (2026-12-03 review)
