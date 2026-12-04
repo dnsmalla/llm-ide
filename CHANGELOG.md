@@ -5,14 +5,23 @@ All notable changes to LLM-IDE are tracked here. Format loosely follows
 
 ## [Unreleased]
 
+## [desktop-0.1.1] - 2026-12-04
+
 - **Loop page, one layout for every loop:** a header with the loop's name, badges (Built-in or Custom, Primary,
   Scheduled, Check only), its goal and the Run and Save buttons, which stay in view while you scroll. Below it the
   same tabs for every loop: Overview (description, how it runs, environment), Input (what each run works on, folder,
   scope), Steps, Settings (run size, limits, review and delivery, safety), Schedule, Output and Improvements. Each step
   is edited in the same four groups (Basics, What it runs, Behaviour, Lessons), with previous and next buttons.
 - **No account to create on the desktop:** the app signs in to its own local core (or your SSH server) by itself, so
-  there is no account screen on first run. The Chrome extension connects with a short code from Settings → Chrome
-  extension → Connect Chrome extension, instead of your password. Password sign-in is still there for existing accounts.
+  there is no account screen on first run. The Chrome extension connects with a short code from Settings → Phone and
+  browser → Chrome extension → Connect Chrome extension, instead of your password. Password sign-in is still there for existing accounts.
+- **Licences:** every bundled package now ships its licence text in the app.
+
+### First launch on Windows
+
+Windows shows "Windows protected your PC" because the installer is not signed. Click **More info**, then
+**Run anyway**. To check the file first, compare its hash with `SHA256SUMS` from this release:
+`Get-FileHash .\LLM-IDE_0.1.1_x64-setup.exe -Algorithm SHA256`.
 
 ## [desktop-0.1.0] - 2026-12-04
 
