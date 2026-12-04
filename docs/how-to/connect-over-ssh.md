@@ -111,14 +111,20 @@ after Connect; it asks first only when Loop work is running on this computer, be
 If you cancel, the app keeps its current mode, and a Connect still running when you cancel does not restart the app.
 The next start after that opens the local Welcome screen.
 
-### Keep me signed in
+### Signing in to the server core
 
-After the switch, the server core asks you to sign in (or sign up, for the first account). The login panel shows
-**Keep me signed in**, ticked by default. While it is ticked, the app keeps the account's email, password and refresh
-token in this computer's Keychain, for this server only, and signs in by itself after the next Connect. A login kept
-for one server is never used for another. The kept login is also tied to the server's host key: after a host-key
-change you sign in again. On a shared server, the app first confirms over SSH that the server part it is about to
-sign in to is the one it started. Hub servers never keep a login. Untick the box to sign in without keeping anything.
+After the switch, the app signs you in to the server core by itself. It reads the core's key file,
+`clone-redeem.key` in the server's data folder (`~/.llmide-server/data/`), over your SSH connection, and asks the core
+for your owner session. Only your SSH user can read that file, so you type nothing and no password is kept. The first
+connect creates the owner account on a new server. If the automatic sign-in is not possible (an older server part, or
+a server whose owner account is missing), the login panel offers **Sign in with an email and password** instead.
+
+The password sign-in has its own **Keep me signed in** box, ticked by default. While it is ticked, the app keeps the
+account's email, password and refresh token in this computer's Keychain, for this server only, and signs in by itself
+after the next Connect. A login kept for one server is never used for another. The kept login is also tied to the
+server's host key: after a host-key change you sign in again. On a shared server, the app first confirms over SSH that
+the server part it is about to sign in to is the one it started. Hub servers never keep a login. Untick the box to sign
+in without keeping anything.
 
 The kept login is forgotten when you sign out, when you choose **Forget** in Settings → Account, when you trust a
 different host key for the server, and on Uninstall. Removing a server from the recent list does not always remove a
@@ -549,8 +555,8 @@ work until `claude login` succeeds on the server.
   project and the clone on the server instead. Explorer has no `git init`.
 - **Other users on the server.** Other users on the same server can reach the core's loopback port. The
   core lets only its first account register; later sign-ups need an invite from the owner, and every
-  sign-in still needs a valid account. Until the first account exists, another account on the server could
-  create it first and own the core. Create your account right after the first connect.
+  sign-in still needs a valid account. Until the owner exists, another account on the server could register
+  first and own the core. The first connect creates the owner, so connect right after the install.
 - **Link only while connected.** The desktop sends no requests through the forward while the link is
   reconnecting. Requests wait until it is connected again.
 - **Host names.** Use the real host name or IP address. A host alias from `~/.ssh/config` cannot be used.
@@ -559,7 +565,7 @@ work until `claude login` succeeds on the server.
   only to a core it started on this computer. While a server is connected, Settings → Phone and browser shows
   one sentence that says so. Pairing and sync work with this computer's own core again after **Close server**.
 
-The first account created on the server core becomes its owner. After that, further sign-ups are refused
+The owner of the server core is created by the first connect (or is the first account registered). After that, further sign-ups are refused
 without an invite, and the sign-in screen stops offering sign-up. An invite from the owner still lets a
 new account in. The server core is started in this single-owner mode (`LLMIDE_REGISTRATION_SINGLE_OWNER=1`).
 

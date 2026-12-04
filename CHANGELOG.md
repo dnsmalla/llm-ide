@@ -10,6 +10,9 @@ All notable changes to LLM-IDE are tracked here. Format loosely follows
   same tabs for every loop: Overview (description, how it runs, environment), Input (what each run works on, folder,
   scope), Steps, Settings (run size, limits, review and delivery, safety), Schedule, Output and Improvements. Each step
   is edited in the same four groups (Basics, What it runs, Behaviour, Lessons), with previous and next buttons.
+- **No account to create on the desktop:** the app signs in to its own local core (or your SSH server) by itself, so
+  there is no account screen on first run. The Chrome extension connects with a short code from Settings → Chrome
+  extension → Connect Chrome extension, instead of your password. Password sign-in is still there for existing accounts.
 
 ## [desktop-0.1.0] - 2026-12-04
 

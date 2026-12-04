@@ -31,8 +31,16 @@ CSPRNG, hex encoded (64 chars; the server requires at least 32).
 ## Local login (`local-login`)
 
 Code: `desktop/src-tauri/src/local_login.rs`. The email, password and session of
-the local account are kept so that the app signs in at every start. They are one
-JSON entry under the account `local-login` (service `com.llmide.desktop`):
+a local account are kept so that the app can sign in at every start. They are one
+JSON entry under the account `local-login` (service `com.llmide.desktop`).
+
+The app no longer needs this entry for the normal start. A core the app started
+signs its owner in by itself (`local_login_owner_session`, ADR 0023), with no
+password and nothing kept here. The saved login is only a fallback for an existing
+account: it is used when the automatic sign-in is not available (an older core, or
+no owner account yet). Ticking "Keep me signed in" saves it only in that
+password sign-in.
+
 
 | Field | Holds |
 |---|---|
@@ -46,7 +54,7 @@ clears it, whatever data dir saved it. A different data dir is ignored when
 reading (the entry is never deleted by a read), so it reads as "no login" there.
 
 **When it is written:** with "Keep me signed in on this computer" ticked (the
-default in local mode), the login panel calls `local_login_save`. The host signs in
+default in local mode) during a password sign-in, the login panel calls `local_login_save`. The host signs in
 to the local core first and stores the login only when the core answers HTTP 200
 with a refresh token. A wrong password (401/403) writes nothing. On an adopted (dev)
 core the save is refused (`untrusted_core`): that sign-in goes ahead without saving,

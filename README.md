@@ -72,7 +72,7 @@ Get the latest version from the **[Releases page](https://github.com/dnsmalla/ll
 
 - **Check a download:** each release lists `SHA256SUMS` for every file, plus a software bill of materials.
 - **Updates:** the app checks once a day and always asks before installing. Every update is signed, and the app refuses one whose signature does not match. Turn the check off in Settings → Updates and About.
-- **First run:** sign in to Claude with [Claude Code](https://docs.claude.com/en/docs/claude-code/quickstart) (`claude login`), or add an API key in Settings.
+- **First run:** sign in to Claude with [Claude Code](https://docs.claude.com/en/docs/claude-code/quickstart) (`claude login`), or add an API key in Settings. There is no account to create on the desktop: the app signs its own local core in. To use the Chrome extension, open Settings → Chrome extension → **Connect Chrome extension**, then type the code it shows into the side panel.
 
 ## Apps
 
@@ -175,7 +175,7 @@ Everything is in [`docs/`](docs/): tutorials, how-to guides, reference and the d
 | Phone and web | [iPhone quick start](docs/mobile/quick-start.md) · [web app](https://llm-ide.com/app/) ([self-host](web/DEPLOY.md)) · [encrypted sync (ADR 0020)](docs/decisions/0020-box-encrypted-sync.md) |
 | Teams | [manage members](docs/how-to/manage-team-members.md) · [project roles](docs/how-to/project-roles.md) |
 | Automation | [configure Auto Tasks](docs/how-to/configure-auto-tasks.md) · [Factory demo board](docs/how-to/factory-demo-board.md) |
-| Decisions | [docs/decisions/](docs/decisions/) (ADRs 0001–0022) |
+| Decisions | [docs/decisions/](docs/decisions/) (ADRs 0001–0023) |
 | Contribute | [contribute](docs/how-to/contribute.md) · [naming convention](docs/decisions/0016-naming-convention.md) · [project layout](docs/reference/project-layout.md) |
 
 ## License
