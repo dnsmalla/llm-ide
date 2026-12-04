@@ -1,0 +1,13 @@
+{
+  "endpoint": "POST /auth/host-session",
+  "status": 404,
+  "request": {
+    "body": {}
+  },
+  "response": {
+    "error": {
+      "code": "NOT_FOUND",
+      "message": "Not found"
+    }
+  }
+}

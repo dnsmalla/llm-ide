@@ -1,0 +1,13 @@
+{
+  "endpoint": "POST /auth/host-session",
+  "status": 409,
+  "request": {
+    "body": {}
+  },
+  "response": {
+    "error": {
+      "code": "NO_OWNER",
+      "message": "No owner account exists; sign in with an email and password"
+    }
+  }
+}

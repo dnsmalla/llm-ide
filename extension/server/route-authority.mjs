@@ -173,7 +173,9 @@ export const ROUTE_POLICY = Object.freeze([
     // (<data dir>/clone-redeem.key, x-llmide-redeem-key, constant-time) and a live unused grant. POST only; 404 when the
     // core is not an SSH server core (LLMIDE_SSH_SERVER=1). The /health nonce does not redeem.
     '/internal/clone-credential',
+    '/auth/host-session',
     '/auth/login',
+    '/auth/pair',
     '/auth/refresh',
     '/auth/register',
     '/auth/reset-confirm',
@@ -269,6 +271,7 @@ export const ROUTE_POLICY = Object.freeze([
     '/kb/loop/improve/signal',
     '/agent/v2/cancel',
     '/agent/v2/sessions/purge',
+    '/auth/pair-code',
     '/auth/google/start',
     '/auth/logout',
     '/auth/me/connectors/add',

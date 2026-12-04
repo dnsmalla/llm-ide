@@ -90,6 +90,12 @@ for (const [key, { spec }] of endpoints) for (const s of Object.keys(spec.respon
 // endpoints whose success path is skipped.
 const SKIP_RULES = [
   {
+    // Local owner sign-in: host-session needs the bus host proof (the 401 replays; 404/409 depend on the server mode),
+    // pair and pair-code need a live owner-minted code. Covered by tests/auth-host-session.test.mjs.
+    why: 'local owner sign-in and extension pairing: need the host proof or a live code; covered by tests/auth-host-session.test.mjs',
+    when: (fx) => /^POST \/auth\/(host-session|pair-code|pair)$/.test(fx.endpoint) && fx.status !== 401 && fx.status !== 403,
+  },
+  {
     // Extension health check (API 156): the 200 rows need an extension already installed for the replay user.
     // Covered with real handlers and fake servers by tests/extensions-health.test.mjs and tests/extensions-catalog-routes.test.mjs.
     why: 'extension health check: needs an installed extension; covered by tests/extensions-health.test.mjs',

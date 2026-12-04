@@ -1342,6 +1342,80 @@
         }
       }
     },
+    "POST /auth/host-session": {
+      "request": {
+        "body": {
+          "type": "object",
+          "description": "no body; the proof is the x-llmide-host-nonce header (local desktop core) or x-llmide-redeem-key (SSH server core). 404 on a hub, a non-loopback bind or peer; 401 for a missing or wrong proof; 409 NO_OWNER when real users exist but none is an owner"
+        }
+      },
+      "responses": {
+        "200": {
+          "$ref": "#/$defs/Session"
+        },
+        "401": {
+          "$ref": "_common#/$defs/Error"
+        },
+        "404": {
+          "$ref": "_common#/$defs/Error"
+        },
+        "409": {
+          "$ref": "_common#/$defs/Error"
+        }
+      }
+    },
+    "POST /auth/pair-code": {
+      "request": {
+        "body": {
+          "type": "object",
+          "description": "no body; owner only (403 ROLE_DENIED otherwise); 404 on a hub"
+        }
+      },
+      "responses": {
+        "200": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "description": "XXXX-XXXX, single use, 10 minutes"
+            },
+            "expiresAt": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "expiresAt"
+          ]
+        },
+        "403": {
+          "$ref": "_common#/$defs/Error"
+        }
+      }
+    },
+    "POST /auth/pair": {
+      "request": {
+        "body": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "code"
+          ]
+        }
+      },
+      "responses": {
+        "200": {
+          "$ref": "#/$defs/Session"
+        },
+        "401": {
+          "$ref": "_common#/$defs/Error"
+        }
+      }
+    },
     "POST /auth/logout": {
       "request": {
         "body": {

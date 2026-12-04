@@ -1,0 +1,11 @@
+{
+  "endpoint": "POST /auth/pair-code",
+  "status": 200,
+  "request": {
+    "body": {}
+  },
+  "response": {
+    "code": "K7QM-4XWD",
+    "expiresAt": "2026-12-04T12:10:00.000Z"
+  }
+}

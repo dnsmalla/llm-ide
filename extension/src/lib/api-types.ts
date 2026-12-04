@@ -4589,6 +4589,43 @@ export type PostAuthRefreshResponse401 = CommonError;
 
 export type PostAuthRefreshResponse429 = CommonError;
 
+/** Request parts for `POST /auth/host-session` (schema/http/health-auth.schema.json). */
+export type PostAuthHostSessionRequest = {
+  body: Record<string, unknown>;
+};
+
+export type PostAuthHostSessionResponse200 = Session;
+
+export type PostAuthHostSessionResponse401 = CommonError;
+
+export type PostAuthHostSessionResponse404 = CommonError;
+
+export type PostAuthHostSessionResponse409 = CommonError;
+
+/** Request parts for `POST /auth/pair-code` (schema/http/health-auth.schema.json). */
+export type PostAuthPairCodeRequest = {
+  body: Record<string, unknown>;
+};
+
+export type PostAuthPairCodeResponse200 = {
+  /** XXXX-XXXX, single use, 10 minutes */
+  code: string;
+  expiresAt: string;
+};
+
+export type PostAuthPairCodeResponse403 = CommonError;
+
+/** Request parts for `POST /auth/pair` (schema/http/health-auth.schema.json). */
+export type PostAuthPairRequest = {
+  body: {
+    code: string;
+  };
+};
+
+export type PostAuthPairResponse200 = Session;
+
+export type PostAuthPairResponse401 = CommonError;
+
 /** Request parts for `POST /auth/logout` (schema/http/health-auth.schema.json). */
 export type PostAuthLogoutRequest = {
   body: {
@@ -10029,6 +10066,29 @@ export interface ApiEndpoints {
       200: PostAuthRefreshResponse200;
       401: PostAuthRefreshResponse401;
       429: PostAuthRefreshResponse429;
+    };
+  };
+  "POST /auth/host-session": {
+    request: PostAuthHostSessionRequest;
+    responses: {
+      200: PostAuthHostSessionResponse200;
+      401: PostAuthHostSessionResponse401;
+      404: PostAuthHostSessionResponse404;
+      409: PostAuthHostSessionResponse409;
+    };
+  };
+  "POST /auth/pair-code": {
+    request: PostAuthPairCodeRequest;
+    responses: {
+      200: PostAuthPairCodeResponse200;
+      403: PostAuthPairCodeResponse403;
+    };
+  };
+  "POST /auth/pair": {
+    request: PostAuthPairRequest;
+    responses: {
+      200: PostAuthPairResponse200;
+      401: PostAuthPairResponse401;
     };
   };
   "POST /auth/logout": {

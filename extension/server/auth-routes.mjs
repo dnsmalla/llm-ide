@@ -10,7 +10,7 @@ import { config } from '../core/config.mjs';
 import { errAuth, errInternal, errNotFound, errValidation } from '../core/errors.mjs';
 import { tryConsume, tryPeek } from './rate-limit.mjs';
 import {
-  changePassword, findUserById, login, logout, logoutAll, refreshSession, registerUser,
+  changePassword, findUserById, hostSession, login, sessionForUserId, logout, logoutAll, refreshSession, registerUser,
   createPasswordResetToken, consumePasswordResetToken, selfRegistrationOpen,
 } from './users.mjs';
 import { listSecretKeys, setSecret, VAULT_KEYS, isVaultError, isUserSettableVaultKey } from './vault.mjs';
@@ -34,6 +34,10 @@ import { persistTeamYaml } from '../kb/team-yaml.mjs';
 import { listProjectsForUser, repoRootRefusal } from '../kb/projects.mjs';
 import { enforceRouteAuthority } from './route-authority.mjs';
 import { signInCli, signOutCli } from './cli-login.mjs';
+import { verifyBusHostProof } from '../core/host-approval.mjs';
+import { currentCloneRedeemKey, isCloneRedeemServerMode, redeemKeyMatches } from './clone-redeem-key.mjs';
+import { issuePairCode, redeemPairCode } from './pair-codes.mjs';
+import { requireRole } from './auth.mjs';
 
 // The forge tokens that also sign the matching command-line tool in (see server/cli-login.mjs).
 const CLI_PROVIDER_BY_KEY = Object.freeze({ 'gitlab.token': 'gitlab', 'github.token': 'github' });
@@ -84,6 +88,9 @@ export function isAuthRoute(url) {
       || path === '/auth/register'
       || path === '/auth/login'
       || path === '/auth/refresh'
+      || path === '/auth/host-session'
+      || path === '/auth/pair-code'
+      || path === '/auth/pair'
       || path === '/auth/reset-request'
       || path === '/auth/reset-confirm'
       || path === '/auth/logout'
@@ -107,6 +114,17 @@ export function isAuthRoute(url) {
       || path === '/auth/slack/start'
       || path === '/auth/slack/callback'
       || path === '/auth/slack/status';
+}
+
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
+
+/** A core the app started for this person: not a hub, bound to loopback only, and this request came from a loopback socket. */
+function isLocalCoreRequest(req) {
+  const peer = String(req?.socket?.remoteAddress || '');
+  // Behind a reverse proxy every request arrives from loopback, so a proxied core is never "local".
+  return !config.hub && !config.allowRemote && !config.trustProxy && !req?.headers?.['x-forwarded-for']
+    && LOOPBACK_HOSTS.has(String(config.host || '').toLowerCase())
+    && (peer === '127.0.0.1' || peer === '::1' || peer === '::ffff:127.0.0.1');
 }
 
 const resetDir = () => path.join(config.dataDir ?? path.dirname(config.dbPath), 'password-reset');
@@ -300,6 +318,86 @@ export async function handleAuth(req, res, { db, logger, requestId }) {
     } catch (err) {
       send(res, err.status || 401, { error: { code: err.code || 'AUTH_REQUIRED', message: err.message } });
     }
+    return;
+  }
+
+  // POST /auth/host-session: a core the app started signs its owner in. Proof: the bus host proof (local desktop) or the
+  // SSH server core's redeem key (header x-llmide-redeem-key). 404 off a local core; 401 (one message) for a bad proof.
+  if (method === 'POST' && url === '/auth/host-session') {
+    if (!isLocalCoreRequest(req)) { send(res, 404, { error: { code: 'NOT_FOUND', message: 'Not found' } }); return; }
+    const key = isCloneRedeemServerMode({ hub: config.hub, host: config.host }) ? currentCloneRedeemKey() : null;
+    const via = verifyBusHostProof(req) ? 'proof'
+      : (key && redeemKeyMatches(req.headers['x-llmide-redeem-key'], key) ? 'redeem_key' : null);
+    // Only a WRONG proof spends the bucket, so junk requests from another local process can never lock the app out.
+    if (!via) {
+      const r = tryConsume('authPublic', `host-session:${ip}`);
+      if (!r.ok) {
+        res.setHeader('Retry-After', String(r.retryAfterSec));
+        send(res, 429, { error: { code: 'RATE_LIMITED', message: 'Too many requests' } });
+        return;
+      }
+      safeAudit(db, { userId: null, requestId, ip, userAgent: ua, action: 'auth.host_session', outcome: 'failure', detail: { error: 'AUTH_REQUIRED' } });
+      send(res, 401, { error: { code: 'AUTH_REQUIRED', message: 'Host proof required' } });
+      return;
+    }
+    try {
+      const session = hostSession(db, { userAgent: ua });
+      safeAudit(db, { userId: session.user.id, requestId, ip, userAgent: ua, action: 'auth.host_session', outcome: 'success', detail: { via } });
+      res.setHeader('Cache-Control', 'no-store');
+      send(res, 200, session);
+    } catch (err) {
+      safeAudit(db, { userId: null, requestId, ip, userAgent: ua, action: 'auth.host_session', outcome: 'failure', detail: { via, error: err.code || err.message } });
+      send(res, err.status || 500, { error: { code: err.code || 'INTERNAL', message: err.message } });
+    }
+    return;
+  }
+
+  // POST /auth/pair-code (JWT, owner only): a one-time code the Chrome extension trades for a session at POST /auth/pair.
+  if (method === 'POST' && url === '/auth/pair-code') {
+    if (config.hub) { send(res, 404, { error: { code: 'NOT_FOUND', message: 'Not found' } }); return; }
+    try {
+      requireRole(db, req, 'owner');
+    } catch (err) {
+      send(res, err.status || 403, { error: { code: err.code || 'ROLE_DENIED', message: err.message } });
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    send(res, 200, issuePairCode(req.user.id));
+    return;
+  }
+
+  // POST /auth/pair { code } (public): burns the code and answers the normal session body.
+  if (method === 'POST' && url === '/auth/pair') {
+    if (config.hub || !isLocalCoreRequest(req)) { send(res, 404, { error: { code: 'NOT_FOUND', message: 'Not found' } }); return; }
+    const r = tryConsume('authPublic', `pair:${ip}`);
+    if (!r.ok) {
+      res.setHeader('Retry-After', String(r.retryAfterSec));
+      send(res, 429, { error: { code: 'RATE_LIMITED', message: 'Too many requests' } });
+      return;
+    }
+    let body;
+    try { body = await readJson(req, bodyLimit); }
+    catch (err) { send(res, 400, { error: { code: 'VALIDATION_FAILED', message: err.message } }); return; }
+    // One failure bucket for the whole core, the authEmailFail profile under the key 'pair' (an email key has an @, no clash) (a guess is not tied to an account): 10 wrong codes, then one per 30 s.
+    const peek = tryPeek('authEmailFail', 'pair');
+    if (!peek.ok) {
+      res.setHeader('Retry-After', String(peek.retryAfterSec));
+      send(res, 429, { error: { code: 'RATE_LIMITED', message: 'Too many failed pairing attempts' } });
+      return;
+    }
+    const userId = redeemPairCode(body.code);
+    if (userId) {
+      try {
+        const session = sessionForUserId(db, userId, { userAgent: ua });
+        safeAudit(db, { userId, requestId, ip, userAgent: ua, action: 'auth.pair', outcome: 'success' });
+        res.setHeader('Cache-Control', 'no-store');
+        send(res, 200, session);
+        return;
+      } catch { /* account gone or disabled: same answer as a bad code */ }
+    }
+    tryConsume('authEmailFail', 'pair');
+    safeAudit(db, { userId: null, requestId, ip, userAgent: ua, action: 'auth.pair', outcome: 'failure', detail: { error: 'PAIR_CODE_INVALID' } });
+    send(res, 401, { error: { code: 'PAIR_CODE_INVALID', message: 'Pairing code is wrong, used or expired' } });
     return;
   }
 

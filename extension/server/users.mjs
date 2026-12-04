@@ -6,7 +6,7 @@ import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { config } from '../core/config.mjs';
 import { hashRefreshToken, newRefreshToken, signAccessToken } from './jwt.mjs';
-import { errAuth, errConflict, errForbidden, errValidation, errNotFound } from '../core/errors.mjs';
+import { AppError, errAuth, errConflict, errForbidden, errValidation, errNotFound } from '../core/errors.mjs';
 import { sha256Hex } from '../core/values.mjs';
 import { migrateLegacySecrets } from './vault.mjs';
 import { ensureMember, ownerCount } from '../kb/members.mjs';
@@ -175,6 +175,11 @@ export function login(db, { email, password, userAgent }) {
   if (!row || !ok) throw errAuth('Invalid credentials');
   if (row.status !== 'active') throw errForbidden('Account disabled');
 
+  return issueSession(db, row, userAgent);
+}
+
+/** The session body `/auth/login` answers (also host-session and pair): stamps last login, issues the token pair. */
+function issueSession(db, row, userAgent) {
   db.prepare("UPDATE users SET last_login_at = datetime('now') WHERE id = ?").run(row.id);
 
   // Best-effort legacy-vault migration: re-encrypt any pre-AAD secrets
@@ -191,6 +196,48 @@ export function login(db, { email, password, userAgent }) {
     refreshToken: refresh,
     accessTokenTTLSec: config.accessTokenTTLSec,
   };
+}
+
+/** Session for an active user id (pair code redeem). Throws 401 when the account is gone or disabled. */
+export function sessionForUserId(db, id, { userAgent } = {}) {
+  const row = db.prepare("SELECT * FROM users WHERE id = ? AND status = 'active'").get(String(id));
+  if (!row) throw errAuth('Invalid credentials');
+  return issueSession(db, row, userAgent);
+}
+
+/** The owner a host session signs in: the oldest active user with members.team_role = 'owner', never `legacy`. */
+export function ownerForHostSession(db) {
+  return db.prepare(`
+    SELECT u.* FROM users u JOIN members m ON m.user_id = u.id
+    WHERE m.team_role = 'owner' AND u.status = 'active' AND u.id != 'legacy'
+    ORDER BY u.created_at, u.rowid LIMIT 1
+  `).get() ?? null;
+}
+
+/** The one owner a fresh install gets (random unusable password, first-account grant). Call only when no real user exists. */
+export function createLocalOwner(db) {
+  const id = userId();
+  const hash = bcrypt.hashSync(crypto.randomBytes(32).toString('hex'), config.bcryptCost);
+  db.prepare("INSERT INTO users (id, email, display_name, password_hash, role) VALUES (?, 'owner@llm-ide.local', 'Owner', ?, 'admin')").run(id, hash);
+  ensureMember(db, id, { teamRole: 'owner', maxMode: 'execute', usdCapMonth: 0 });
+  return db.prepare('SELECT * FROM users WHERE id = ?').get(id);
+}
+
+/**
+ * Session for the local owner (POST /auth/host-session, after the route proved the caller is the app or the SSH user).
+ * One transaction picks or creates the owner, so two concurrent calls on a fresh install still make one owner.
+ * Real users but no owner: 409 NO_OWNER.
+ */
+export function hostSession(db, { userAgent } = {}) {
+  const row = db.transaction(() => {
+    const owner = ownerForHostSession(db);
+    if (owner) return owner;
+    if (db.prepare("SELECT COUNT(*) AS n FROM users WHERE id != 'legacy'").get().n > 0) {
+      throw new AppError('NO_OWNER', 'No owner account exists; sign in with an email and password', { status: 409 });
+    }
+    return createLocalOwner(db);
+  })();
+  return issueSession(db, row, userAgent);
 }
 
 function storeRefreshToken(db, userId, token, userAgent, id = refreshId()) {

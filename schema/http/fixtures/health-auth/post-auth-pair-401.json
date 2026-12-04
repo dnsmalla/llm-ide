@@ -1,0 +1,15 @@
+{
+  "endpoint": "POST /auth/pair",
+  "status": 401,
+  "request": {
+    "body": {
+      "code": "AAAA-BBBB"
+    }
+  },
+  "response": {
+    "error": {
+      "code": "PAIR_CODE_INVALID",
+      "message": "Pairing code is wrong, used or expired"
+    }
+  }
+}

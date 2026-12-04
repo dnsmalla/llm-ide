@@ -562,7 +562,12 @@ const isSelfHealRoute = (url) => { const p = String(url || '').split('?')[0]; re
 //   v174 — Self-Heal, additive: POST /kb/self-heal/runs/:id/outcome may carry `results` [{ id, verdict, reason }] (at most 20; the agent's
 //          structured verdicts). When present they decide the outcome and the BATCH.md lines are not read; absent, the batch is read as before.
 //          POST /kb/loop/agent-run is unchanged (the desktop sends outputSchema, as v171 allows).
-const SERVER_API_VERSION = 174;
+//   v175 — local owner sign-in, additive (/auth/* paths, not in ENDPOINTS by convention): POST /auth/host-session (no body; header
+//          x-llmide-host-nonce = bus host proof, or x-llmide-redeem-key on an SSH server core) → the /auth/login session body for the
+//          owner (created on a fresh install); 404 on a hub, non-loopback bind or peer; 401 AUTH_REQUIRED bad proof; 409 NO_OWNER.
+//          POST /auth/pair-code (JWT, owner) → { code: 'XXXX-XXXX', expiresAt } (10 min, single use); POST /auth/pair { code } →
+//          session body | 401 PAIR_CODE_INVALID | 429.
+const SERVER_API_VERSION = 175;
 // Every endpoint this server can serve. ENDPOINTS (below) is what /health
 // advertises: this list minus the paths of features LLMIDE_FEATURES disabled.
 const ALL_ENDPOINTS = [

@@ -34,6 +34,8 @@ const PUBLIC_PATHS = new Set([
   '/auth/register',
   '/auth/login',
   '/auth/refresh',
+  '/auth/host-session',                // local-core owner sign-in: host proof or SSH redeem key, loopback only (no JWT)
+  '/auth/pair',                        // extension pairing code redeem (rate-limited, no JWT)
   '/auth/reset-request',               // Password-reset request (rate-limited per IP)
   '/auth/reset-confirm',               // Password-reset confirm (rate-limited per IP)
   '/auth/google/callback',             // Google's OAuth redirect carries no bearer token

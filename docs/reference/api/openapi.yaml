@@ -9,7 +9,7 @@ info:
   description: "Multi-user, self-hostable backend for the LLM-IDE conversation-driven\nproject system.  Every state-mutating endpoint requires a JWT access\ntoken; data is scoped per user (tenant) at the SQL layer.\n"
   license:
     name: "MIT"
-  x-api-version: 174
+  x-api-version: 175
 servers:
   - url: "https://{host}"
     variables:
@@ -1025,6 +1025,42 @@ paths:
         "403":
           description: "State belongs to a different user"
           x-undeclared: true
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+  /auth/host-session:
+    post:
+      tags:
+        - "health-auth"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: "object"
+              description: "no body; the proof is the x-llmide-host-nonce header (local desktop core) or x-llmide-redeem-key (SSH server core). 404 on a hub, a non-loopback bind or peer; 401 for a missing or wrong proof; 409 NO_OWNER when real users exist but none is an owner"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Session"
+        "401":
+          description: "Unauthorized"
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "404":
+          description: "Not Found"
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Conflict"
           content:
             application/json:
               schema:
@@ -4128,6 +4164,67 @@ paths:
                 "$ref": "#/components/schemas/Error"
         "404":
           description: "Not Found"
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+  /auth/pair:
+    post:
+      tags:
+        - "health-auth"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: "object"
+              properties:
+                code:
+                  type: "string"
+              required:
+                - "code"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Session"
+        "401":
+          description: "Unauthorized"
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+  /auth/pair-code:
+    post:
+      tags:
+        - "health-auth"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: "object"
+              description: "no body; owner only (403 ROLE_DENIED otherwise); 404 on a hub"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                type: "object"
+                properties:
+                  code:
+                    type: "string"
+                    description: "XXXX-XXXX, single use, 10 minutes"
+                  expiresAt:
+                    type: "string"
+                required:
+                  - "code"
+                  - "expiresAt"
+        "403":
+          description: "Forbidden"
           content:
             application/json:
               schema:

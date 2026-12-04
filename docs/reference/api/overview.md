@@ -36,6 +36,8 @@ Human-readable summary of the LLM-IDE server API. For the machine-readable spec 
 | `POST` | `/auth/register` | Create an account |
 | `POST` | `/auth/login` | Exchange password for access + refresh tokens |
 | `POST` | `/auth/refresh` | Rotate refresh token, mint new access token |
+| `POST` | `/auth/host-session` | Local/SSH core only: the app proves itself (header `x-llmide-host-nonce`, or `x-llmide-redeem-key` on an SSH server core) and gets the owner's session; 404 on a hub, remote bind or non-loopback peer |
+| `POST` | `/auth/pair` | Trade a one-time pairing code (from `POST /auth/pair-code`, owner JWT) for a session; 401 `PAIR_CODE_INVALID` |
 | `POST` | `/auth/logout` | Revoke refresh token |
 | `POST` | `/kb/agent/bot-relay` | Caption relay from a self-hosted bot (signed) |
 

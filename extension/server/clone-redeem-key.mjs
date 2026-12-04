@@ -67,6 +67,7 @@ export function initCloneRedeemKey({ dataDir, serverMode }) {
 
 /** Constant-time check of a presented key against the in-memory key. A missing or wrong key is false. */
 export function redeemKeyMatches(given, expected) {
-  if (typeof given !== 'string' || typeof expected !== 'string' || given.length !== expected.length) return false;
+  // Hex only: a multibyte value of the same character length would make timingSafeEqual throw.
+  if (typeof given !== 'string' || typeof expected !== 'string' || !/^[0-9a-f]{64}$/.test(given) || given.length !== expected.length) return false;
   return timingSafeEqual(Buffer.from(given), Buffer.from(expected));
 }

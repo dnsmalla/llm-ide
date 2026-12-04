@@ -51,7 +51,7 @@ Every inbound HTTP request passes through these stages **in order** (`extension/
 
 ### API version and stale-server detection
 
-`SERVER_API_VERSION = 174` (in `server.mjs`). Clients compare this value against the `apiVersion` field returned in `GET /` and `GET /health`. If the client's expected version exceeds the server's, the client surfaces "restart the server to pick up new endpoints." The `ENDPOINTS` array (in `server.mjs`) is also returned in both responses so clients can detect missing capabilities by name.
+`SERVER_API_VERSION = 175` (in `server.mjs`). Clients compare this value against the `apiVersion` field returned in `GET /` and `GET /health`. If the client's expected version exceeds the server's, the client surfaces "restart the server to pick up new endpoints." The `ENDPOINTS` array (in `server.mjs`) is also returned in both responses so clients can detect missing capabilities by name.
 
 ### Server timeouts
 
@@ -167,6 +167,9 @@ GET  /launch-app   (and /launch-app?…)
 POST /auth/register
 POST /auth/login
 POST /auth/refresh
+POST /auth/host-session   (local core only: host proof or SSH redeem key; 404 on hub/remote)
+POST /auth/pair-code      (JWT, owner)
+POST /auth/pair           (pairing code -> session)
 POST /auth/reset-request
 POST /auth/reset-confirm
 GET  /auth/well-known
@@ -245,7 +248,7 @@ When a bucket is exhausted, `tryConsume()` returns `{ ok: false, retryAfterSec: 
 | `kbWrite` | 30 | 5/s | `/bus/` (every command bus route), `/kb/ingest`, `/kb/connect-*`, `/kb/review/*`, `/kb/plan-task/*`, `/kb/issue-schedule*`, `/kb/usage/limits`, `/kb/agent-history/clear`, `/kb/agent-history/compact`, `PUT /kb/agent-history/settings`, `PUT /kb/providers/settings`, `PUT /agent/v2/session/route`, `GET /agent/v2/turns`, `GET /agent/v2/turns/stream`, `GET /kb/index/search`, `GET /kb/providers/custom`, `/kb/providers/catalog/connect`, `/kb/providers/catalog/disconnect`, `/kb/usage/record`, `/kb/email/seen`, `/kb/slack/seen`, `/kb/mcp-connector/seen`, `/kb/google/start`, `/kb/google/options`, `/kb/google/disconnect`, `/kb/google/gmail/seen`, `/kb/calendar-ical/sources` (POST and GET), `/kb/calendar-ical/options`, `DELETE /kb/calendar-ical/` (prefix), `POST /kb/activity`, `POST /kb/activity/seen`, `/kb/project/install-skills`, `/kb/docs/*` (PUT and DELETE; `POST /kb/docs/seed`), `POST /kb/projects/register`, `POST /kb/index/notes`, `POST /kb/index/reconcile`, `POST /kb/index/scan`, `DELETE /kb/index/notes/*`, `POST /kb/session-purges`, `POST /kb/archive-receipts`, `POST /agent/v2/sessions/purge`, `POST /kb/chat/sessions/*/archive/begin`, `POST /kb/chat/sessions/*/archive/commit`, `POST /kb/live/*/ack`, `/host-api/` (the pairing PIN `/host-api/pin`, devices), `/kb/sync/` (status, MEGA setup and the enable toggle), `/kb/self-heal/` (Self-Heal incidents, debug desktop builds), `/kb/loop/improve/` (Loop self-improvement signals, state, proposals, decisions), `/admin/members` (PATCH), `/admin/invites` (POST, DELETE), `POST /projects`, `/projects/` (PATCH, DELETE) |
 | `liveAppend` | 30 | 5/s | `/kb/live/:id/append` (applied inside `routes/live.mjs:62`) |
 | `kbExport` | 5 | 1/10 s | `GET /kb/export-all` |
-| `authPublic` | 10 | 1/s | `/auth/login`, `/auth/refresh`, password-reset confirm/request |
+| `authPublic` | 10 | 1/s | `/auth/login`, `/auth/refresh`, `/auth/host-session`, `/auth/pair`, password-reset confirm/request |
 | `authRegister` | 3 | 1/60 s | `/auth/register` |
 
 Profile **definitions** (capacity + refill) are in `rate-limit.mjs:59–129`. The **URL→profile mapping** above is authoritative in `rateLimitProfile()` (`server.mjs:116–180`) — `rateLimitProfile()` returns the *first* match, so each URL has exactly one profile. The three `auth*`/`liveAppend` profiles are **not** dispatched by `rateLimitProfile()`; they are applied inside their own handlers (`server/auth-routes.mjs` for `authPublic`/`authRegister`, `routes/live.mjs` for `liveAppend`). This mapping is drift-guarded by `docs/_scripts/check_rate_limit_mapping.py`.
