@@ -885,8 +885,13 @@ mod tests {
         more.max_file_bytes = Some(4 * 1024 * 1024);
         more.max_matches = Some(10);
         let (f, d) = run(&root, &more);
-        assert_eq!(f.len(), 2, "raised file cap includes big.txt");
+        // The walk is parallel, so big.txt may fill the 10-match cap before ok.txt is reached: assert on big.txt only.
+        assert!(f.iter().any(|x| x.path.ends_with("big.txt")), "raised file cap includes big.txt");
         assert_eq!(done_fields(&d).2, Some("matches"));
+        match &d {
+            SearchEvent::Done { skipped_large, .. } => assert_eq!(*skipped_large, 0, "big.txt is not skipped as large"),
+            _ => unreachable!(),
+        }
         assert!(f.iter().map(|x| x.hits.len()).sum::<usize>() <= 10);
     }
 
