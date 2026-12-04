@@ -169,6 +169,7 @@ test('autobench: manual only, spike feature never in the release workflow', () =
 test('final review: the frontend SBOM reads the lockfile only, and Windows signing needs a signed run', () => {
   const y = readFileSync(new URL('../../.github/workflows/desktop-release.yml', import.meta.url), 'utf8');
   assert.match(y, /npm sbom --prefix desktop --omit dev --package-lock-only/);
+  assert.match(y, /npm sbom --prefix extension --omit dev --package-lock-only/, "a production-only install makes npm sbom fail on the missing dev packages");
   assert.match(y, /WIN_SIGNED: \$\{\{ inputs\.windows_signed == true && inputs\.signed == true \}\}/);
 });
 

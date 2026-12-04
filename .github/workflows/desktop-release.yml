@@ -377,9 +377,9 @@ jobs:
           merge-multiple: true
       - name: SBOM of the shipped Node core and the desktop frontend (CycloneDX)
         run: |
-          npm ci --prefix extension --omit dev --ignore-scripts
-          npm sbom --prefix extension --omit dev --sbom-format cyclonedx > "dist/LLM-IDE_${VERSION}_core.cdx.json"
-          # desktop/node_modules is never installed in this job: read the lockfile only.
+          # Both read the lockfile only: npm sbom over a production-only install reports every missing dev package as a
+          # problem (ESBOMPROBLEMS), which failed the first run that got this far (2026-12-04).
+          npm sbom --prefix extension --omit dev --package-lock-only --sbom-format cyclonedx > "dist/LLM-IDE_${VERSION}_core.cdx.json"
           npm sbom --prefix desktop --omit dev --package-lock-only --sbom-format cyclonedx > "dist/LLM-IDE_${VERSION}_frontend.cdx.json"
       # Signed runs: update-manifest.mjs is the ONLY SHA256SUMS writer (it covers latest.json and every SBOM above).
       - name: Update manifest (every signature verified) and SHA256SUMS
