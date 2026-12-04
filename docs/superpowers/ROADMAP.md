@@ -51,8 +51,9 @@ Agent work that needs no decision:
   through Tauri and the keyring and need upstream updates.
 - **Third-party licences.** `THIRD-PARTY-NOTICES.md` (`make notices`) and the licence texts in
   `THIRD-PARTY-LICENSES.md` (`make licenses`) ship inside the app's core folder, and the `notices` workflow checks
-  both on every lockfile change. Open: 61 packages ship no licence file (listed with their declared licence) and the
-  optional packages are listed without their text; review the list before a public binary.
+  both on every lockfile change. Reviewed 2026-12-04: every shipped package now has its licence text (a package with
+  no file gets the standard text of its declared licence, `scripts/licence-templates/`); nothing needs a decision.
+  Open: about 30 crates have no author data, so their copyright line names "the authors of <crate>" and the repo.
 - **Self-improvement, closing the loop further:**
   - Run the Loop's Regression step on this repository in the app. Its `system/self-improvement/` folder (local: the
     repo ignores `system/`) holds three checks from the 2026-12-03 breakages.

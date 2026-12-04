@@ -13,6 +13,7 @@ on:
       - '**/Cargo.lock'
       - 'scripts/third-party-notices.mjs'
       - 'scripts/third-party-licenses.mjs'
+      - 'scripts/licence-templates/**'
       - 'THIRD-PARTY-*.md'
       - '.github/workflows/notices.yml'
   pull_request:
@@ -21,6 +22,7 @@ on:
       - '**/Cargo.lock'
       - 'scripts/third-party-notices.mjs'
       - 'scripts/third-party-licenses.mjs'
+      - 'scripts/licence-templates/**'
       - 'THIRD-PARTY-*.md'
       - '.github/workflows/notices.yml'
 

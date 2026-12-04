@@ -44,6 +44,8 @@ export function cargoEntries(metadata) {
     version: p.version,
     licence: licenceText(p.license ?? (p.license_file ? `see ${p.license_file}` : null)),
     dir: dirname(p.manifest_path),
+    authors: p.authors ?? [],
+    repository: p.repository ?? null,
   }));
 }
 
