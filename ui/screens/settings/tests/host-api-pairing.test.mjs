@@ -28,16 +28,20 @@ const fake = (routes) => {
 
 let m;
 let ctx;
+let bridge;
+let shellHost;
 before(async () => {
   const outdir = bundleDir("settings-host-api");
   await build({
-    entryPoints: { card: join(SETTINGS, "sections/HostApiPairing.tsx"), context: join(SETTINGS, "context.tsx") },
+    entryPoints: { card: join(SETTINGS, "sections/HostApiPairing.tsx"), bridge: join(SETTINGS, "sections/MobileBridge.tsx"), context: join(SETTINGS, "context.tsx"), shellHost: resolve(SETTINGS, "../shell/host.ts") },
     outdir, bundle: true, splitting: true, format: "esm", platform: "node", packages: "external", jsx: "automatic", logLevel: "silent",
     loader: { ".css": "text" },
-    alias: { "@llmide/ui-kit/styles.css": resolve(SETTINGS, "../../kit/src/styles/kit.css"), "@llmide/ui-kit": resolve(SETTINGS, "../../kit/src/index.ts") },
+    alias: { "@llmide/ui-kit/styles.css": resolve(SETTINGS, "../../kit/src/styles/kit.css"), "@llmide/ui-kit": resolve(SETTINGS, "../../kit/src/index.ts"), "@llmide/screens/shell": resolve(SETTINGS, "../shell/index.ts") },
   });
   m = await import(`${pathToFileURL(join(outdir, "card.js")).href}?t=${Date.now()}`);
   ctx = await import(`${pathToFileURL(join(outdir, "context.js")).href}?t=${Date.now()}`);
+  bridge = await import(`${pathToFileURL(join(outdir, "bridge.js")).href}?t=${Date.now()}`);
+  shellHost = await import(`${pathToFileURL(join(outdir, "shellHost.js")).href}?t=${Date.now()}`);
 });
 
 test("the card hides on HOST_API_DISABLED and on a missing host proof, and shows the list otherwise", async () => {
@@ -243,4 +247,18 @@ test("the pairing link has a Copy link button; copyText uses the clipboard and r
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: { clipboard: { writeText: async () => { throw new Error("denied"); } } } });
   assert.equal(await m.copyText("x"), false, "a denied clipboard falls through to selection (no element here)");
   if (saved) Object.defineProperty(globalThis, "navigator", saved); else delete globalThis.navigator;
+});
+
+test("in SSH server mode the Phone and browser group says it is unavailable, with no switch or tab that cannot work there", () => {
+  const host = { getExtraPrefs: async () => ({ hostApiTls: false }), setExtraPrefs: async () => {} };
+  // The env carries no serverMode, as in the app (the shell's adapter never sets it): the mode comes from the shell host.
+  const render = () => renderToStaticMarkup(h(ctx.SettingsEnvProvider, { env: { client: fake({}), host } }, h(bridge.default)));
+  shellHost.setSshModeProvider(() => true);
+  let ssh;
+  try { ssh = render(); } finally { shellHost.setSshModeProvider(() => false); }
+  assert.ok(ssh.includes(bridge.SSH_UNAVAILABLE_NOTE.replaceAll("'", "&#x27;")));
+  assert.doesNotMatch(ssh, /role="tab"|pairing listener|restart the core/);
+  const local = render();
+  assert.match(local, /role="tab"[^>]*>Online</);
+  assert.match(local, /role="tab"[^>]*>Offline</);
 });

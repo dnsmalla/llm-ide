@@ -554,7 +554,10 @@ work until `claude login` succeeds on the server.
 - **Link only while connected.** The desktop sends no requests through the forward while the link is
   reconnecting. Requests wait until it is connected again.
 - **Host names.** Use the real host name or IP address. A host alias from `~/.ssh/config` cannot be used.
-- **Web and iPhone.** They cannot reach a core in SSH server mode.
+- **Web and iPhone.** They cannot reach a core in SSH server mode, neither live nor through offline sync. The
+  server core serves no pairing listener, and its pairing and sync routes need a proof that the desktop gives
+  only to a core it started on this computer. While a server is connected, Settings → Phone and browser shows
+  one sentence that says so. Pairing and sync work with this computer's own core again after **Close server**.
 
 The first account created on the server core becomes its owner. After that, further sign-ups are refused
 without an invite, and the sign-in screen stops offering sign-up. An invite from the owner still lets a
