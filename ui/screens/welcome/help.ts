@@ -191,7 +191,7 @@ const EXTRAS: Readonly<Record<string, Pick<HelpTopic, "oneLine" | "flow" | "faq"
   loop: { oneLine: "A loop repeats a fixed list of steps (for example fix → test) until every check passes or a budget runs out.", related: ["factory", "autotasks"],
     flow: [
       { label: "Pick a loop", tone: "start", detail: "Each loop on the left has its own fixed process, for example Regression, Test or Refactoring." },
-      { label: "Set the input path", detail: "Loops that work on a folder (such as Refactoring and Test) start with an Input path. Type a path inside the repository or press + to choose a folder. Empty means the whole repository." },
+      { label: "Set the input path", detail: "Every loop has an Input tab. Loops that work on a folder (such as Refactoring and Test) take an Input path there. Type a path inside the repository or press + to choose a folder. Empty means the whole repository." },
       { label: "Check its steps", detail: "Process lists the numbered steps. Click one to switch it off or change its command or prompt. While a run is going, this pane follows the running step." },
       { label: "Save, then run", tone: "check", detail: "Save changes sits at the top and turns red while something is unsaved; Run waits until you save. Every step runs in order. If a check fails, the AI repairs and the loop tries again." },
       { label: "Stops when green", tone: "end", detail: "It stops when every check passes, or at the iteration, time or cost budget. The log shows everything, and the run is archived. The Board tab shows its runs." },
@@ -199,10 +199,10 @@ const EXTRAS: Readonly<Record<string, Pick<HelpTopic, "oneLine" | "flow" | "faq"
     faq: [
       { q: "Why can't I add or reorder steps?", a: "Each loop has a fixed process so it behaves the same every time. Start a new loop from another template instead." },
       { q: "What does the Input path do?", a: "It limits a Refactoring or Test loop to one folder. The folder must be inside the project repository." },
-      { q: "Does a loop comment on my issues?", a: "Only if you turn it on. Under Advanced budgets and policy, tick Open an issue per run and comment each step on it. The loop then posts one comment per step and a summary at the end. It is off by default." },
+      { q: "Does a loop comment on my issues?", a: "Only if you turn it on. In the Settings tab, under Review and delivery, tick Open an issue per run and comment each step on it. The loop then posts one comment per step and a summary at the end. It is off by default." },
       { q: "Where are past runs kept?", a: "Every run writes a report (run.md with its plan, timing and log) under llm-doc/loop/runs/, shown in the Library under LLM DOC as Loop runs." },
       { q: "Can a loop spend too much?", a: "New AI loops such as Refactoring and Test start with a 10 USD ceiling per run. Change it with Cost ceiling per run (USD) in the Loop options; empty means no ceiling. The ceiling counts the cost the provider reports, so a provider that reports no cost is not capped by it. Also use the iteration and time budgets." },
-      { q: "How does Refactoring work?", a: "It plans once, then applies several batches in one run (3 by default). Each batch is checked on its own: a failed batch is rolled back and marked blocked, and batches that passed stay. Batches and rollback need the loop to run in an isolated worktree (Advanced budgets and policy → Always run in an isolated worktree). A passed run can ship as one draft MR." },
+      { q: "How does Refactoring work?", a: "It plans once, then applies several batches in one run (3 by default). Each batch is checked on its own: a failed batch is rolled back and marked blocked, and batches that passed stay. Batches and rollback need the loop to run in an isolated worktree (Settings tab → Review and delivery → Always run in an isolated worktree). A passed run can ship as one draft MR." },
       { q: "Can the Test loop change my existing tests?", a: "No. It may add new test files, but edits to existing tests are protected and reverted." },
     ] },
   docgen: { oneLine: "Pick a template and some sources; the assistant drafts the document for you.", related: ["library"],

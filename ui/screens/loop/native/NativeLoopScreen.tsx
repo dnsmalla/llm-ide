@@ -11,12 +11,14 @@ import { createHostFs } from "../../explorer/fs";
 import { StatusBanner } from "@llmide/ui-kit";
 import { invokeHost } from "../../shell/host";
 import { core } from "../../shell/runtime";
-import { SkillIdField, decodeSkillChoices, type SkillChoice } from "./SkillIdField";
+import { decodeSkillChoices, type SkillChoice } from "./SkillIdField";
+import { StepEditor } from "./StepEditor.tsx";
+import { stageCheck, stageKindLabel } from "./stage-labels.ts";
 import { isBatchSkill, isManualOnly, loadLoops, batchRollbackReason, primaryLoop, saveLoops, type LoopLoad } from "./store.ts";
 import { persistEnsuredDefaults } from "./defaults-save.ts";
-import { MAX_ITERATIONS, MIN_ITERATIONS, clampIterations, isNativeRunnable, maxPassesOf, reviewEveryRunsOf, stepLimitOf, type LoopDefinition, type LoopProjectStore, type LoopStage } from "./model.ts";
-import { MAX_LESSON_CHARS, setLearnedWriteHook } from "./lessons.ts";
-import { REVIEW_MODE_OPTIONS, finalReviewUnavailableReason, reviewSwitch, setReviewAfter, setReviewMode } from "./review-ui.ts";
+import { MAX_ITERATIONS, MIN_ITERATIONS, clampIterations, isNativeRunnable, maxPassesOf, reviewEveryRunsOf, stepLimitOf, type LoopDefinition, type LoopProjectStore } from "./model.ts";
+import { setLearnedWriteHook } from "./lessons.ts";
+import { REVIEW_MODE_OPTIONS, finalReviewUnavailableReason, setReviewMode } from "./review-ui.ts";
 import { RUN_COMMAND_MAX } from "./run-command.ts";
 import { loopbackLogLine } from "./loopback.ts";
 import { loopUsesInputPath, normalizeInputPath } from "./input-path.ts";
@@ -48,7 +50,6 @@ import { createStageDeps, runOneStage, type StageExecContext } from "./stage-exe
 import { FactoryPicker } from "./FactoryPicker.tsx";
 import { ShipPanel } from "./ShipPanel.tsx";
 import { copyReadiness, readinessCopyPath } from "./readiness-copy.ts";
-import { detachedFields, followsRegistry, registrySource, shownStagePrompt } from "./default-stage.ts";
 import { shipTarget, type WorktreeDiff } from "./ship-model.ts";
 import { stageIdForLogLine } from "./stage-follow.ts";
 import { runSummaryBody, stepCommentBody, summarizeSteps, trailForRun, type TrailDeps } from "./issue-trail.ts";
@@ -63,21 +64,6 @@ import { displayText, plural } from "../../../kit/src/format.ts";
 
 /** Per-viewer memory of deleted runs; a blocked storage just means none are remembered. */
 const deletedRunsStorage = (): Storage | null => { try { return window.localStorage; } catch { return null; } };
-
-const stageKindLabel: Record<string, string> = {
-  regressionSweep: "Regression sweep", shellCommand: "Shell command", skill: "Skill", artifactCheck: "Artifact check",
-  testMap: "Test map", testPrune: "Test prune", incidentTriage: "Incident triage", codeGraph: "Code graph",
-  sdkSurfaceDiff: "SDK diff", unsupported: "Unsupported",
-};
-
-function stageCheck(s: LoopStage): string {
-  if (s.command) return s.command;
-  if (s.skillId) return s.skillId;
-  if (s.testOp) return `test ${s.testOp}`;
-  if (s.graphOp) return `graph ${s.graphOp}`;
-  if (s.kind === "regressionSweep") return "system/faults/ + system/self-improvement/regressions/";
-  return stageKindLabel[s.kind] ?? s.kind;
-}
 
 /** The run's budgets as the run used them (the record's config snapshot), in the Mac inspector's wording. */
 function budgetsLine(config: unknown): string {
@@ -98,6 +84,14 @@ function protectedPolicyCopy(policy: string): string {
     default: return "";
   }
 }
+
+/** The selected loop's sections: the same tabs, in the same order, for every loop. */
+type LoopTab = "overview" | "input" | "steps" | "settings" | "schedule" | "output" | "improvements";
+const LOOP_TABS: readonly { id: LoopTab; label: string }[] = [
+  { id: "overview", label: "Overview" }, { id: "input", label: "Input" }, { id: "steps", label: "Steps" },
+  { id: "settings", label: "Settings" }, { id: "schedule", label: "Schedule" }, { id: "output", label: "Output" },
+  { id: "improvements", label: "Improvements" },
+];
 
 /** Padlock glyph for built-in loops (inline SVG, no emoji). */
 const LOCK_ICON = <svg width="9" height="9" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path fill="currentColor" d="M4 7V5a4 4 0 1 1 8 0v2h1v8H3V7h1zm2 0h4V5a2 2 0 1 0-4 0v2z" /></svg>;
@@ -135,6 +129,9 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
   const [loopDefaults, setLoopDefaults] = useState<LoopDefaults | undefined>(undefined);
   const [selectedLoopId, setSelectedLoopId] = useState<string | null>(null);
   const [selectedStageId, setSelectedStageId] = useState<string | null>(null);
+  const [tab, setTab] = useState<LoopTab>("overview");
+  /** A step the user picks opens in the Steps tab; a run following its stage only moves the selection. */
+  const openStep = (stageId: string) => { setSelectedStageId(stageId); setTab("steps"); };
   const [dirty, setDirty] = useState(false);
   const [skillChoices, setSkillChoices] = useState<SkillChoice[] | null>(null);
   useEffect(() => {
@@ -1041,14 +1038,13 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
 
       <aside className="loop-pane loop-stages" aria-label="Stages">
         <div className="loop-pane-head"><span>Process</span><span className="loop-pane-sub">{loop.name}</span></div>
-        {isFactoryLoop(loop) ? <p className="loop-native-hint" role="note">The Factory's steps come from system/factory-template.json (Factory → Process). Edits here are replaced at the next Factory run.</p> : null}
         <div className="loop-actions">
           <button type="button" className="loop-btn" onClick={() => void runSelectedStage()}  disabled={!stage || dirty || runningStage || managedActive !== null || managedQueued.some((r) => loopIdOfRun(r) === loop.id) || !isNativeRunnable(stage) || (stage.kind === "shellCommand" && !stage.command) || (stage.kind === "skill" && !stage.skillId)}>Run stage</button>
         </div>
         <ul className="loop-list loop-steps">
           {loop.config.stages.map((s, i) => (
             <li key={s.id} className="loop-step" data-enabled={s.enabled || undefined}>
-              <button type="button" className="loop-stage-row" data-on={s.id === stage?.id || undefined} onClick={() => setSelectedStageId(s.id)} aria-label={`Step ${i + 1}: ${s.name}${s.enabled ? "" : " (off)"}`}>
+              <button type="button" className="loop-stage-row" data-on={s.id === stage?.id || undefined} onClick={() => openStep(s.id)} aria-label={`Step ${i + 1}: ${s.name}${s.enabled ? "" : " (off)"}`}>
                 <span className="loop-step-num" aria-hidden="true">{i + 1}</span>
                 <span className="loop-step-text"><span className="loop-stage-name">{s.name}</span><span className="loop-step-kind">{s.enabled ? stageKindLabel[s.kind] ?? s.kind : "Off"}</span></span>
                 {s.enabled && s.kind === "shellCommand" && s.command && approvalState && !approvalState.approved ? <span className="loop-unapproved" title="The host has no valid approval for this loop's exact commands">needs host approval</span> : null}
@@ -1061,152 +1057,189 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
       </aside>
 
       <main className="loop-run" aria-label="Run">
-        <div className="loop-run-tabs"><span className="loop-run-tab" data-on="true">Run</span><span className="loop-spacer" />{queued > 0 && loop && managedQueued.some((r) => loopIdOfRun(r) === loop.id) ? <button type="button" className="loop-btn" onClick={leaveQueue}>Leave queue</button> : null}{queued > 0 ? <button type="button" className="loop-btn" onClick={clearQueued}>Clear queue</button> : null}{loopRunning || managedActive ? <button type="button" className="loop-btn" title={pausedNow ? "Continue with the next stage" : "Hold the loop once the current stage finishes"} onClick={() => (pausedNow ? resumeRun() : pauseRun())}>{pausedNow ? "Resume" : "Pause"}</button> : null}{busy || queued > 0 ? <button type="button" className="loop-btn" onClick={stopRun}>■ Stop</button> : null}{dirty ? <button type="button" className="loop-btn loop-save-btn" data-dirty="true" disabled={saving} title="Save the Loop changes" onClick={() => void save()}>{saving ? "Saving…" : "● Save changes"}</button> : null}<button type="button" className="loop-btn loop-run-btn" disabled={dirty || needsTask || loopHasManaged} title={dirty ? "Save the Loop first" : needsTask ? "Type what this run should do first" : loopHasManaged ? "This loop already has a run in progress or queued" : busy ? "Queue this loop behind the running one" : "Run the loop"} onClick={() => runLoop()}>{loopHasManaged ? (managedActive && loopIdOfRun(managedActive) === loop.id ? "Running…" : "Queued") : busy ? "▶ Queue" : "▶ Run"}</button></div>
-        {oneItemLoop ? <div className="loop-run-command"><label className="loop-field"><span>What should this run do?</span><input value={runCommands[loop.id] ?? ""} maxLength={RUN_COMMAND_MAX} placeholder="One item, one line" onChange={(e) => { const v = e.target.value.replace(/\s+/g, " ").slice(0, RUN_COMMAND_MAX); setRunCommands((c) => ({ ...c, [loop.id]: v })); }} /></label>{needsTask ? <p className="loop-native-hint">Required: ▶ Run starts once you name the item.</p> : null}</div> : null}
+        <header className="loop-run-head">
+          <div className="loop-head-row">
+            <div className="loop-head-text">
+              <div className="loop-head-title">
+                <h1>{loop.name || "Untitled loop"}</h1>
+                <span className="loop-chip">{loop.defaultKey !== null ? "Built-in" : "Custom"}</span>
+                {loop.isPrimary ? <span className="loop-chip" data-tone="accent">Primary</span> : null}
+                {loop.runsOnSchedule ? <span className="loop-chip" data-tone="accent">Scheduled</span> : null}
+                {isCheckOnlyLoop(loop) ? <span className="loop-chip" title={CHECK_ONLY_REASON}>Check only</span> : null}
+              </div>
+              <p className="loop-head-desc">{loop.goal ?? "No description yet. Add one in Overview."}</p>
+            </div>
+            <div className="loop-actionbar">{queued > 0 && loop && managedQueued.some((r) => loopIdOfRun(r) === loop.id) ? <button type="button" className="loop-btn" onClick={leaveQueue}>Leave queue</button> : null}{queued > 0 ? <button type="button" className="loop-btn" onClick={clearQueued}>Clear queue</button> : null}{loopRunning || managedActive ? <button type="button" className="loop-btn" title={pausedNow ? "Continue with the next stage" : "Hold the loop once the current stage finishes"} onClick={() => (pausedNow ? resumeRun() : pauseRun())}>{pausedNow ? "Resume" : "Pause"}</button> : null}{busy || queued > 0 ? <button type="button" className="loop-btn" onClick={stopRun}>■ Stop</button> : null}{dirty ? <button type="button" className="loop-btn loop-save-btn" data-dirty="true" disabled={saving} title="Save the Loop changes" onClick={() => void save()}>{saving ? "Saving…" : "● Save changes"}</button> : null}<button type="button" className="loop-btn loop-btn-primary loop-run-btn" disabled={dirty || needsTask || loopHasManaged} title={dirty ? "Save the Loop first" : needsTask ? "Type what this run should do first" : loopHasManaged ? "This loop already has a run in progress or queued" : busy ? "Queue this loop behind the running one" : "Run the loop"} onClick={() => runLoop()}>{loopHasManaged ? (managedActive && loopIdOfRun(managedActive) === loop.id ? "Running…" : "Queued") : busy ? "▶ Queue" : "▶ Run"}</button></div>
+          </div>
+          {needsTask && tab !== "input" ? <button type="button" className="loop-link" onClick={() => setTab("input")}>Name this run's item in Input before ▶ Run →</button> : null}
+          <div className="loop-tabs" role="tablist" aria-label="Loop sections">
+            {LOOP_TABS.map((t) => <button key={t.id} type="button" role="tab" id={`loop-tab-${t.id}`} aria-selected={tab === t.id} className="loop-tab" onClick={() => setTab(t.id)}>{t.label}{t.id === "steps" ? <span className="loop-tab-count">{loop.config.stages.length}</span> : null}{t.id === "improvements" && improveCounts[loop.id] ? <span className="loop-row-badge">{improveCounts[loop.id]}</span> : null}</button>)}
+          </div>
+        </header>
         {notice ? <StatusBanner severity={notice.startsWith("Loop configuration saved") || notice.startsWith("Added and saved") ? "info" : "warning"} message={notice} onDismiss={() => setNotice(null)} /> : null}
         {shipRun ? <ShipPanel key={shipRun.info.runId} info={shipRun.info} initialDiff={shipRun.diff} item={shipRun.item} passed={shipRun.passed} reviewedPatchId={shipRun.reviewedPatchId ?? shipRun.diff?.patchId ?? null} requestProvider={shipRun.requestProvider ?? null} processName={shipRun.processName} branchDiscard={shipRun.branchDiscard} mergedMr={shipRun.mergedMr ?? null} stepReviewNote={shipRun.stepReviewNote} fs={fs} runPrefix={repoPrefixFor(projectRoot, shipRun.info.worktree)} onShipped={(r) => { setRunLog((l) => [...l, `shipped: ${r.url}`]); void setRunRecordShip(fs, shipRun.entry, r).catch(() => false).then((ok) => { if (!ok) setNotice("Shipped, but the run record could not be updated."); }); }} onDiscarded={() => { setShipRun(null); setNotice("The run's worktree and branch were removed."); }} onClose={() => setShipRun(null)} /> : null}
         {pickerLoop ? <FactoryPicker fs={fs} projectRoot={projectRoot} workRoot={workRoot} onCancel={() => setPickerLoop(null)} onStart={(item, repoRel) => { const picked = pickerLoop; setPickerLoop(null); if (!picked) return; const current = store?.loops.find((l) => l.id === picked.id) ?? null; const refusal = factoryStartRefusal({ running: runningRef.current || managedActive !== null, starting: startingRef.current || startGateRef.current.held, dirty, loopExists: current !== null }); if (refusal || current === null) { setNotice(refusal ?? "That Factory loop no longer exists."); return; } void executeLoop(current, { repoRel, task: taskMarkdown(item), item }); }} /> : null}
-        <ImprovementsPanel fs={fs} core={core} projectRoot={projectRoot} loop={loop} load={{ store: load.store, hash: load.hash }} dirty={dirty}
-          runningLoopIds={runningLoopIdsOf({ store: load.store, projectRoot, activeLoopId: activeLoopId ?? (runningStage || starting ? loop.id : null), liveRuns: liveRuns() })}
-          isRunning={() => runningRef.current || startingRef.current || startGateRef.current.held || runningStageRef.current || managedActiveRef.current !== null}
-          refreshKey={improveTick} onCounts={setImproveCounts} onNotice={setNotice}
-          onApplied={(r) => { setLoad({ kind: "ok", store: r.store, hash: r.hash }); }} />
-        <section className="loop-card loop-overview">
-          <h2>Overview</h2>
-          {loopUsesInputPath(loop) ? (
-            <div className="loop-field">
-              <span>Input path — the folder to refactor</span>
-              <div className="loop-inline">
-                <input aria-label="Input path" value={inputDraft?.loopId === loop.id ? inputDraft.text : loop.inputPath} placeholder="(whole repository)" onChange={(e) => {
-                  const text = e.target.value;
-                  const r = normalizeInputPath(text);
-                  if ("error" in r) { setInputDraft({ loopId: loop.id, text, error: r.error }); return; }
-                  setInputDraft({ loopId: loop.id, text, error: null });
-                  patchLoop((l) => { l.inputPath = r.path; });
-                }} />
-                {/* The native folder picker shows this Mac's dialog, so in ssh mode only the typed path is offered. */}
-                {serverFiles ? null : <button type="button" className="loop-btn" title="Choose the folder to refactor" onClick={() => { void (async () => {
-                  const r = await pickInputPath(workRoot ?? projectRoot, "Choose the folder to refactor");
-                  if (!r) return;
-                  if ("error" in r) { setInputDraft({ loopId: loop.id, text: '', error: r.error }); return; }
-                  setInputDraft({ loopId: loop.id, text: r.path, error: null });
-                  patchLoop((l) => { l.inputPath = r.path; });
-                })(); }}>+</button>}
-              </div>
-              <span className="loop-native-hint">{serverFiles ? "Type a repository-relative path. Empty means the whole repository." : "Choose a folder, or type a repository-relative path. Empty means the whole repository."}</span>
-              {inputDraft?.loopId === loop.id && inputDraft.error ? <span className="loop-warn">{inputDraft.error}</span> : null}
+
+        {tab === "overview" ? <div role="tabpanel" id="loop-panel-overview" aria-labelledby="loop-tab-overview">
+          <section className="loop-card" aria-label="Description">
+            <h2>Description</h2>
+            <label className="loop-field"><span>Name</span><input value={loop.name} onChange={(e) => patchLoop((l) => { l.name = e.target.value; })} /></label>
+            <label className="loop-field"><span>Goal: what this loop is for</span><textarea rows={2} value={loop.goal ?? ""} onChange={(e) => patchLoop((l) => { l.goal = e.target.value || null; })} /></label>
+            <label className="loop-field"><span>Done when: the observable condition that means done</span><textarea rows={2} value={loop.acceptanceCriteria ?? ""} placeholder="Optional; included in repair/skill prompts." onChange={(e) => patchLoop((l) => { l.acceptanceCriteria = e.target.value || null; })} /></label>
+          </section>
+          <section className="loop-card" aria-label="How it runs">
+            <h2>How it runs</h2>
+            <div className="loop-gates">
+              <h3>{enabledGates.length} gating check{plural(enabledGates.length)}.</h3>
+              <p className="loop-native-hint">Every iteration re-runs all steps from the top until each gating check passes. Pick a step to edit it.</p>
+              <ol>{loop.config.stages.filter((s) => s.enabled).map((s, i) => <li key={s.id}><button type="button" className="loop-gate-row" onClick={() => openStep(s.id)}><span>{i + 1}</span> {s.name} <code>{s.severity === "blocking" ? "verify" : "advisory"}</code> <code>{stageCheck(s)}</code></button></li>)}</ol>
             </div>
-          ) : null}
-          <label className="loop-field"><span>Name</span><input value={loop.name} onChange={(e) => patchLoop((l) => { l.name = e.target.value; })} /></label>
-          <label className="loop-field"><span>Goal — what is this loop trying to achieve?</span><textarea rows={2} value={loop.goal ?? ""} onChange={(e) => patchLoop((l) => { l.goal = e.target.value || null; })} /></label>
-          <label className="loop-field"><span>Acceptance criteria — what observable condition means done?</span><textarea rows={2} value={loop.acceptanceCriteria ?? ""} placeholder="Optional; included in repair/skill prompts." onChange={(e) => patchLoop((l) => { l.acceptanceCriteria = e.target.value || null; })} /></label>
-          <label className="loop-field"><span>Scope globs (comma separated)</span><input value={loop.scopeGlobs.join(", ")} placeholder="src/**, tests/**" onChange={(e) => patchLoop((l) => { l.scopeGlobs = e.target.value.split(",").map((x) => x.trim()).filter(Boolean); })} /></label>
-          <div className="loop-gates">
-            <h3>{enabledGates.length} gating check{plural(enabledGates.length)}.</h3>
-            <p className="loop-native-hint">Every iteration re-runs all stages from the top until each gating check passes.</p>
-            <ol>{loop.config.stages.filter((s) => s.enabled).map((s, i) => <li key={s.id}><span>{i + 1}</span> {s.name} <code>{s.severity === "blocking" ? "verify" : "advisory"}</code> <code>{stageCheck(s)}</code></li>)}</ol>
-          </div>
-          <dl className="loop-meta">
-            <dt>Runs in</dt><dd>{loopRunsInWorktree(loop, isFactoryLoop(loop)) ? `its own worktree and branch (loop/${loopBranchSlug(loop.name, loop.id)}), kept between runs: every run continues on that branch and its commits go to one draft merge request, which opens automatically after a passed run. Your working tree is not touched.` : workRoot ?? projectRoot}</dd>
-            <dt>Project root</dt><dd>{projectRoot}</dd>
-            {loopUsesInputPath(loop) ? <><dt>Working on</dt><dd>{loop.inputPath || "whole repository"}</dd></> : null}
-            <dt>Bounded by</dt><dd>{loop.config.maxIterations} iterations (rounds) · {loop.config.wallClockBudgetSeconds ? `${Math.round(loop.config.wallClockBudgetSeconds / 60)} min time limit` : "no time limit"} · stop after {loop.config.consecutiveFailureStop} non-improving · {loop.config.maxRepairsPerStage} repairs/stage</dd>
-            <dt>Scheduled</dt><dd>{loop.runsOnSchedule ? "included in this page's cron schedule" : "no — run it from here"}</dd>
-          </dl>
-          <div className="loop-budgets">
-            {!isFactoryLoop(loop) ? <>
-              <label className="loop-field"><span>Work</span><select value={loop.config.workMode === "one" ? "one" : "all"} onChange={(e) => patchLoop((l) => { if (e.target.value === "one") l.config.workMode = "one"; else delete l.config.workMode; })}><option value="all">Everything it finds</option><option value="one">One item I name</option></select></label>
-              {loop.config.workMode !== "one" && loopRunsInWorktree(loop, false) ? (loop.defaultKey === "refactor" || loop.defaultKey === "test") ? <label className="loop-field"><span>Steps per run (1–50)</span><input type="number" min={1} max={50} title="One step is one small change, verified and rolled back if it fails. The time budget and cost ceiling still end the run early; the plan continues next run." value={loop.defaultKey === "test" ? stepLimitOf(loop.config) : (loop.config.refactorBatchesPerRun ?? 3)} onChange={(e) => patchLoop((l) => { const n = Math.min(50, Math.max(1, Math.floor(Number(e.target.value)) || 1)); if (l.defaultKey === "test") l.config.maxPassesPerRun = n; else l.config.refactorBatchesPerRun = n; })} /></label> : <label className="loop-field"><span>Passes per run (1–10)</span><input type="number" min={1} max={10} title="The loop repeats its steps until a pass changes nothing, up to this many passes. Time budget and cost ceiling still apply." value={maxPassesOf(loop.config)} onChange={(e) => patchLoop((l) => { l.config.maxPassesPerRun = Math.min(10, Math.max(1, Math.floor(Number(e.target.value)) || 1)); })} /></label> : null}
-              <label className="loop-field"><span>Final review</span><select value={loop.config.reviewMode === "human" ? "human" : "auto"} disabled={finalReviewUnavailableReason(loop) !== null && loop.config.reviewMode !== "human"} title={finalReviewUnavailableReason(loop) ?? undefined} onChange={(e) => patchLoop((l) => setReviewMode(l.config, e.target.value === "human" ? "human" : "auto"))}>{REVIEW_MODE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label>
-            </> : null}
-            <label className="loop-field"><span>Max iterations (rounds, {MIN_ITERATIONS}–{MAX_ITERATIONS})</span><input type="number" min={MIN_ITERATIONS} max={MAX_ITERATIONS} value={loop.config.maxIterations} onChange={(e) => patchLoop((l) => { l.config.maxIterations = clampIterations(Number(e.target.value) || MIN_ITERATIONS); })} /></label>
-            <label className="loop-field"><span>Time budget (min)</span><input type="number" min={0} step={15} placeholder="none" title="Empty = no time limit" value={loop.config.wallClockBudgetSeconds === null ? "" : Math.round(loop.config.wallClockBudgetSeconds / 60)} onChange={(e) => patchLoop((l) => { l.config.wallClockBudgetSeconds = e.target.value === "" ? null : Math.max(0, Number(e.target.value)) * 60; })} /></label>
-            <label className="loop-field"><span>Stop after non-improving</span><input type="number" min={1} max={10} value={loop.config.consecutiveFailureStop} onChange={(e) => patchLoop((l) => { l.config.consecutiveFailureStop = Math.max(1, Number(e.target.value) || 1); })} /></label>
-            <label className="loop-field"><span>Repairs per stage</span><input type="number" min={1} max={10} value={loop.config.maxRepairsPerStage} onChange={(e) => patchLoop((l) => { l.config.maxRepairsPerStage = Math.max(1, Number(e.target.value) || 1); })} /></label>
-            <label className="loop-field"><span>Suggest improvements every N runs</span><input type="number" min={1} max={50} value={reviewEveryRunsOf(loop.config)} onChange={(e) => patchLoop((l) => { l.config.reviewEveryRuns = Math.min(50, Math.max(1, Math.floor(Number(e.target.value)) || 1)); })} /></label>
-            <label className="loop-field"><span>Pause timeout (min)</span><input type="number" min={0} step={15} title="0 = no timeout" value={Math.round(loop.config.pauseTimeoutSeconds / 60)} onChange={(e) => patchLoop((l) => { l.config.pauseTimeoutSeconds = Math.max(0, Number(e.target.value) || 0) * 60; })} /></label>
-            <label className="loop-field"><span>Cost ceiling per run (USD)</span><input type="number" min={0} step={1} placeholder="no ceiling" value={loop.config.maxCostUsd ?? ""} onChange={(e) => patchLoop((l) => { const v = e.target.value.trim(); const n = Number(v); l.config.maxCostUsd = v === "" || !Number.isFinite(n) || n <= 0 ? null : Math.round(n * 100) / 100; })} /></label>
+            <dl className="loop-meta">
+              <dt>Runs in</dt><dd>{loopRunsInWorktree(loop, isFactoryLoop(loop)) ? `its own worktree and branch (loop/${loopBranchSlug(loop.name, loop.id)}), kept between runs: every run continues on that branch and its commits go to one draft merge request, which opens automatically after a passed run. Your working tree is not touched.` : workRoot ?? projectRoot}</dd>
+              <dt>Project root</dt><dd>{projectRoot}</dd>
+              <dt>Working on</dt><dd>{loopUsesInputPath(loop) ? loop.inputPath || "whole repository" : "whole repository"}{loop.scopeGlobs.length ? ` · scope ${loop.scopeGlobs.join(", ")}` : ""}</dd>
+              <dt>Bounded by</dt><dd>{loop.config.maxIterations} iterations (rounds) · {loop.config.wallClockBudgetSeconds ? `${Math.round(loop.config.wallClockBudgetSeconds / 60)} min time limit` : "no time limit"} · stop after {loop.config.consecutiveFailureStop} non-improving · {loop.config.maxRepairsPerStage} repairs/stage</dd>
+              <dt>Scheduled</dt><dd>{loop.runsOnSchedule ? "included in this page's cron schedule" : "no — run it from here"}</dd>
+            </dl>
+          </section>
+          <section className="loop-card" aria-label="Environment">
+            <h2>Environment</h2>
+            <p><span className="loop-ready" aria-hidden="true">●</span> {testCommand ? "Ready to run" : "No test command detected"}</p>
+            <p>Recommended test command: <code>{testCommand ?? "none"}</code></p>
+            <p className="loop-native-hint">{envReason} Nothing is installed or changed.</p>
+            {envVersions ? <p className="loop-native-hint">Python: {envVersions.python ?? "not found"} · Node: {envVersions.node ?? "not found"} · Git: {envVersions.git ?? "not found"}</p> : null}
+            <div className="loop-inline"><button type="button" className="loop-btn" disabled={checkingEnv} onClick={() => void checkEnvironment()}>{checkingEnv ? "Checking…" : "Check again"}</button><button type="button" className="loop-btn" disabled={checkingEnv} onClick={() => void checkToolchain()}>{checkingEnv ? "Checking…" : "Check Python environment…"}</button></div>
+          </section>
+        </div> : null}
+
+        {tab === "input" ? <div role="tabpanel" id="loop-panel-input" aria-labelledby="loop-tab-input">
+          <section className="loop-card" aria-label="Input">
+            <h2>Input</h2>
+            <p className="loop-card-lead">What each run works on.</p>
+            <h3 className="loop-subhead">Work</h3>
+            {isFactoryLoop(loop) ? <p className="loop-native-hint">One work item per run. ▶ Run opens the picker: a board issue, a ticket or a task you type.</p> : <>
+              <label className="loop-field"><span>Each run works on</span><select value={loop.config.workMode === "one" ? "one" : "all"} onChange={(e) => patchLoop((l) => { if (e.target.value === "one") l.config.workMode = "one"; else delete l.config.workMode; })}><option value="all">Everything it finds</option><option value="one">One item I name</option></select></label>
+              {oneItemLoop ? <div className="loop-run-command"><label className="loop-field"><span>What should this run do?</span><input value={runCommands[loop.id] ?? ""} maxLength={RUN_COMMAND_MAX} placeholder="One item, one line" onChange={(e) => { const v = e.target.value.replace(/\s+/g, " ").slice(0, RUN_COMMAND_MAX); setRunCommands((c) => ({ ...c, [loop.id]: v })); }} /></label><p className={needsTask ? "loop-warn" : "loop-native-hint"}>{needsTask ? "Required: ▶ Run starts once you name the item." : "Used for the next run only; it is not saved."}</p></div> : null}
+            </>}
+            <h3 className="loop-subhead">Folder</h3>
+            {loopUsesInputPath(loop) ? (
+              <div className="loop-field">
+                <span>Input path: the folder to work on</span>
+                <div className="loop-inline">
+                  <input aria-label="Input path" value={inputDraft?.loopId === loop.id ? inputDraft.text : loop.inputPath} placeholder="(whole repository)" onChange={(e) => {
+                    const text = e.target.value;
+                    const r = normalizeInputPath(text);
+                    if ("error" in r) { setInputDraft({ loopId: loop.id, text, error: r.error }); return; }
+                    setInputDraft({ loopId: loop.id, text, error: null });
+                    patchLoop((l) => { l.inputPath = r.path; });
+                  }} />
+                  {/* The native folder picker shows this Mac's dialog, so in ssh mode only the typed path is offered. */}
+                  {serverFiles ? null : <button type="button" className="loop-btn" title="Choose the folder to work on" onClick={() => { void (async () => {
+                    const r = await pickInputPath(workRoot ?? projectRoot, "Choose the folder to work on");
+                    if (!r) return;
+                    if ("error" in r) { setInputDraft({ loopId: loop.id, text: '', error: r.error }); return; }
+                    setInputDraft({ loopId: loop.id, text: r.path, error: null });
+                    patchLoop((l) => { l.inputPath = r.path; });
+                  })(); }}>+</button>}
+                </div>
+                <span className="loop-native-hint">{serverFiles ? "Type a repository-relative path. Empty means the whole repository." : "Choose a folder, or type a repository-relative path. Empty means the whole repository."}</span>
+                {inputDraft?.loopId === loop.id && inputDraft.error ? <span className="loop-warn">{inputDraft.error}</span> : null}
+              </div>
+            ) : <p className="loop-native-hint">The whole repository. This loop's steps do not take an input folder; each skill step names its own input in Steps.</p>}
+            <h3 className="loop-subhead">Scope</h3>
+            <label className="loop-field"><span>Scope globs (comma separated)</span><input value={loop.scopeGlobs.join(", ")} placeholder="src/**, tests/**" onChange={(e) => patchLoop((l) => { l.scopeGlobs = e.target.value.split(",").map((x) => x.trim()).filter(Boolean); })} /></label>
+            <p className="loop-native-hint">An edit outside these paths is handled by the protected path policy (Settings → Safety). Empty means no limit.</p>
+            {loop.config.protectedPathPolicy === "off" && loop.scopeGlobs.length > 0 ? <p className="loop-warn">Not enforced: the protected path policy is Off, which disables the scope check too.</p> : null}
+          </section>
+        </div> : null}
+
+        {tab === "steps" ? <div role="tabpanel" id="loop-panel-steps" aria-labelledby="loop-tab-steps">
+          {isFactoryLoop(loop) ? <p className="loop-native-hint" role="note">The Factory's steps come from system/factory-template.json (Factory → Process). Edits here are replaced at the next Factory run.</p> : null}
+          {stage ? <StepEditor loop={loop} stage={stage} skills={skillChoices} testCommand={testCommand} onSelect={setSelectedStageId} onNotice={setNotice}
+            patchStage={(fn) => patchLoop((l) => { const s = l.config.stages.find((x) => x.id === stage.id); if (s) fn(s); })} /> : <section className="loop-card"><p className="loop-native-hint">This loop has no steps yet.</p></section>}
+        </div> : null}
+
+        {tab === "settings" ? <div role="tabpanel" id="loop-panel-settings" aria-labelledby="loop-tab-settings">
+          <section className="loop-card" aria-label="Run size">
+            <h2>Run size</h2>
+            <div className="loop-grid">
+              {!isFactoryLoop(loop) && loop.config.workMode !== "one" && loopRunsInWorktree(loop, false) ? (loop.defaultKey === "refactor" || loop.defaultKey === "test") ? <label className="loop-field"><span>Steps per run (1–50)</span><input type="number" min={1} max={50} title="One step is one small change, verified and rolled back if it fails. The time budget and cost ceiling still end the run early; the plan continues next run." value={loop.defaultKey === "test" ? stepLimitOf(loop.config) : (loop.config.refactorBatchesPerRun ?? 3)} onChange={(e) => patchLoop((l) => { const n = Math.min(50, Math.max(1, Math.floor(Number(e.target.value)) || 1)); if (l.defaultKey === "test") l.config.maxPassesPerRun = n; else l.config.refactorBatchesPerRun = n; })} /></label> : <label className="loop-field"><span>Passes per run (1–10)</span><input type="number" min={1} max={10} title="The loop repeats its steps until a pass changes nothing, up to this many passes. Time budget and cost ceiling still apply." value={maxPassesOf(loop.config)} onChange={(e) => patchLoop((l) => { l.config.maxPassesPerRun = Math.min(10, Math.max(1, Math.floor(Number(e.target.value)) || 1)); })} /></label> : null}
+              <label className="loop-field"><span>Max iterations (rounds, {MIN_ITERATIONS}–{MAX_ITERATIONS})</span><input type="number" min={MIN_ITERATIONS} max={MAX_ITERATIONS} value={loop.config.maxIterations} onChange={(e) => patchLoop((l) => { l.config.maxIterations = clampIterations(Number(e.target.value) || MIN_ITERATIONS); })} /></label>
+              <label className="loop-field"><span>Stop after non-improving</span><input type="number" min={1} max={10} value={loop.config.consecutiveFailureStop} onChange={(e) => patchLoop((l) => { l.config.consecutiveFailureStop = Math.max(1, Number(e.target.value) || 1); })} /></label>
+              <label className="loop-field"><span>Repairs per stage</span><input type="number" min={1} max={10} value={loop.config.maxRepairsPerStage} onChange={(e) => patchLoop((l) => { l.config.maxRepairsPerStage = Math.max(1, Number(e.target.value) || 1); })} /></label>
+            </div>
+          </section>
+          <section className="loop-card" aria-label="Limits">
+            <h2>Limits</h2>
+            <div className="loop-grid">
+              <label className="loop-field"><span>Time budget (min)</span><input type="number" min={0} step={15} placeholder="none" title="Empty = no time limit" value={loop.config.wallClockBudgetSeconds === null ? "" : Math.round(loop.config.wallClockBudgetSeconds / 60)} onChange={(e) => patchLoop((l) => { l.config.wallClockBudgetSeconds = e.target.value === "" ? null : Math.max(0, Number(e.target.value)) * 60; })} /></label>
+              <label className="loop-field"><span>Cost ceiling per run (USD)</span><input type="number" min={0} step={1} placeholder="no ceiling" value={loop.config.maxCostUsd ?? ""} onChange={(e) => patchLoop((l) => { const v = e.target.value.trim(); const n = Number(v); l.config.maxCostUsd = v === "" || !Number.isFinite(n) || n <= 0 ? null : Math.round(n * 100) / 100; })} /></label>
+              <label className="loop-field"><span>Pause timeout (min)</span><input type="number" min={0} step={15} title="0 = no timeout" value={Math.round(loop.config.pauseTimeoutSeconds / 60)} onChange={(e) => patchLoop((l) => { l.config.pauseTimeoutSeconds = Math.max(0, Number(e.target.value) || 0) * 60; })} /></label>
+              <label className="loop-field"><span>Pause between stages (seconds)</span><input type="number" min={0} max={60} step={1} value={loop.config.stageDelaySeconds} onChange={(e) => patchLoop((l) => { l.config.stageDelaySeconds = Math.min(60, Math.max(0, Math.round(Number(e.target.value) || 0))); })} /></label>
+            </div>
+            <p className="loop-native-hint">Empty time budget or cost ceiling means no limit. The pause between stages gives files, git and the core a moment to settle; 0 turns it off.</p>
+          </section>
+          <section className="loop-card" aria-label="Review and delivery">
+            <h2>Review and delivery</h2>
             {/* A Factory loop's config is rebuilt from system/factory-template.json on every Board run (applyTemplate drops loop.json-only keys), so a control here would silently do nothing. */}
-            {isFactoryLoop(loop) ? <p className="loop-native-hint">Set Final review on the Factory board.</p> : null}
-            <label className="loop-field"><span>Pause between stages (seconds)</span><input type="number" min={0} max={60} step={1} value={loop.config.stageDelaySeconds} onChange={(e) => patchLoop((l) => { l.config.stageDelaySeconds = Math.min(60, Math.max(0, Math.round(Number(e.target.value) || 0))); })} /></label>
-          </div>
-          <p className="loop-native-hint">Gives files, git and the core a moment to settle between stages. 0 turns it off.</p>
-          <details className="loop-advanced">
-            <summary>Advanced budgets and policy</summary>
-            <label className="loop-field"><span>Repair model (empty = app default)</span><input value={loop.config.repairModel ?? ""} placeholder="model id" onChange={(e) => patchLoop((l) => { l.config.repairModel = e.target.value || null; })} /></label>
-            <label className="loop-field"><span>Protected path policy</span><select value={loop.config.protectedPathPolicy} onChange={(e) => patchLoop((l) => { l.config.protectedPathPolicy = e.target.value as "revert" | "stop" | "warn" | "off"; })}><option value="revert">Revert &amp; stop</option><option value="stop">Leave edits &amp; stop</option><option value="warn">Warn and continue</option><option value="off">Do not check</option></select></label>
-            <p className={loop.config.protectedPathPolicy === "off" ? "loop-warn" : "loop-native-hint"}>{protectedPolicyCopy(loop.config.protectedPathPolicy)}</p>
-            {loop.config.protectedPathPolicy === "off" && loop.scopeGlobs.length > 0 ? <p className="loop-warn">Not enforced: the policy above is Off, which disables the scope check too.</p> : null}
-            <label className="loop-field"><span>Extra protected globs (comma separated)</span><input value={loop.config.extraProtectedGlobs.join(", ")} onChange={(e) => patchLoop((l) => { l.config.extraProtectedGlobs = e.target.value.split(",").map((x) => x.trim()).filter(Boolean); })} /></label>
-            <label className="loop-check"><input type="checkbox" checked={loop.config.writeSummaryNote} onChange={(e) => patchLoop((l) => { l.config.writeSummaryNote = e.target.checked; })} /> Write a run-summary note into the Library</label>
-            <button type="button" className="loop-btn" onClick={() => { void revokeApprovals().then(() => { setApprovalState(null); if (loop) void refreshApproval(loop.id); setNotice("Revoked every host Loop command approval."); }).catch((e: unknown) => setNotice(e instanceof Error ? e.message : "The approvals could not be revoked.")); }}>Revoke command approvals</button>
+            {isFactoryLoop(loop) ? <p className="loop-native-hint">Set Final review on the Factory board.</p> : <label className="loop-field"><span>Final review</span><select value={loop.config.reviewMode === "human" ? "human" : "auto"} disabled={finalReviewUnavailableReason(loop) !== null && loop.config.reviewMode !== "human"} title={finalReviewUnavailableReason(loop) ?? undefined} onChange={(e) => patchLoop((l) => setReviewMode(l.config, e.target.value === "human" ? "human" : "auto"))}>{REVIEW_MODE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label>}
+            <label className="loop-check"><input type="checkbox" checked={loopRunsInWorktree(loop, isFactoryLoop(loop))} disabled={isFactoryLoop(loop) || isCheckOnlyLoop(loop)} title={isCheckOnlyLoop(loop) ? CHECK_ONLY_REASON : undefined} onChange={(e) => patchLoop((l) => { l.config.alwaysUseWorktree = e.target.checked; })} /> Always run in an isolated worktree</label>
             <label className="loop-check"><input type="checkbox" disabled={isCheckOnlyLoop(loop) || !loopRunsInWorktree(loop, isFactoryLoop(loop))} checked={opensMergeRequest(loop)} title={isCheckOnlyLoop(loop) ? CHECK_ONLY_REASON : !loopRunsInWorktree(loop, isFactoryLoop(loop)) ? "This loop runs in your working tree, so it never opens a merge request." : undefined} onChange={(e) => patchLoop((l) => { l.config.openMergeRequest = e.target.checked; })} /> Open a draft merge request automatically after a passed run</label>
             {isCheckOnlyLoop(loop) ? <p className="loop-native-hint">{CHECK_ONLY_REASON}</p> : null}
             <label className="loop-check"><input type="checkbox" checked={loop.config.issueTrail === true} onChange={(e) => patchLoop((l) => { l.config.issueTrail = e.target.checked; })} /> Open an issue per run and comment each step on it</label>
-            <label className="loop-check"><input type="checkbox" disabled checked={loop.config.useWorktreesForConcurrentRuns} onChange={() => undefined} /> Isolated worktree for concurrent runs (not ported)</label>
-            <label className="loop-check"><input type="checkbox" checked={loopRunsInWorktree(loop, isFactoryLoop(loop))} disabled={isFactoryLoop(loop) || isCheckOnlyLoop(loop)} title={isCheckOnlyLoop(loop) ? CHECK_ONLY_REASON : undefined} onChange={(e) => patchLoop((l) => { l.config.alwaysUseWorktree = e.target.checked; })} /> Always run in an isolated worktree</label>
-          </details>
-          <details className="loop-advanced">
-            <summary>Desktop limits (explicit)</summary>
-            <p className="loop-native-hint">Not ported yet: incident-triage execution and closed-window/background scheduling. These controls are disabled or marked above; a stage that needs them is refused rather than faked.</p>
-          </details>
-        </section>
-
-        <section className="loop-card">
-          <h2>Environment</h2>
-          <p><span className="loop-ready" aria-hidden="true">●</span> {testCommand ? "Ready to run" : "No test command detected"}</p>
-          <p>Recommended test command: <code>{testCommand ?? "none"}</code></p>
-          <p className="loop-native-hint">{envReason} Nothing is installed or changed.</p>
-          {envVersions ? <p className="loop-native-hint">Python: {envVersions.python ?? "not found"} · Node: {envVersions.node ?? "not found"} · Git: {envVersions.git ?? "not found"}</p> : null}
-          <div className="loop-inline"><button type="button" className="loop-btn" disabled={checkingEnv} onClick={() => void checkEnvironment()}>{checkingEnv ? "Checking…" : "Check again"}</button><button type="button" className="loop-btn" disabled={checkingEnv} onClick={() => void checkToolchain()}>{checkingEnv ? "Checking…" : "Check Python environment…"}</button></div>
-        </section>
-
-        <section className="loop-card">
-          <h2>Schedule</h2>
-          <label className="loop-field"><span>Cron</span><input value={scheduleCron} placeholder="0 2 * * *" onChange={(e) => saveScheduleCron(e.target.value)} /></label>
-          <p className="loop-native-hint">{scheduleCron && validateCron(scheduleCron) ? `${describeCron(scheduleCron)}. Fires in the background while the app is open and this project is the open one, with or without this page.` : "No valid schedule. The schedule runs in the background while the app is open."}</p>
-          <p className="loop-native-hint">Loops marked “Run on schedule” start when the cron fires; if a run of this project is active, the whole pass is skipped.</p>
-          <button type="button" className="loop-btn" onClick={runScheduledNow}>Run scheduled loops now</button>
-        </section>
-
-        <section className="loop-card" aria-label="Output">
-          <h2>Output</h2>
-          <dl className="loop-meta">
-            <dt>Run journal</dt><dd><span>system/loop-runs/ · one JSON record per run, plus an index</span>{outputExists.journal ? <button type="button" className="loop-btn" onClick={() => revealRel("system/loop-runs")}>{revealText("Reveal")}</button> : <span className="loop-native-hint">not yet</span>}</dd>
-            <dt>Fault state</dt><dd><span>system/faults.csv · refreshed by the Regression stage</span>{outputExists.faults ? <button type="button" className="loop-btn" onClick={() => revealRel("system/faults.csv")}>{revealText("Reveal")}</button> : <span className="loop-native-hint">not yet</span>}</dd>
-            <dt>Working tree</dt><dd><span>{workRoot ? "repair edits land here and stay; review with git before committing" : "not resolved yet"}</span>{workRoot ? <button type="button" className="loop-btn" onClick={() => revealRel(workRelative)}>{revealText("Reveal")}</button> : null}</dd>
-            <dt>Run reports</dt><dd><span>llm-doc/loop/runs/ · run.md, plan and log per run; shown in Library, LLM DOC</span><button type="button" className="loop-btn" onClick={() => revealRel("llm-doc/loop/runs")}>{revealText("Reveal")}</button></dd>
-            <dt>Run log</dt><dd><span>live, in the panel to the right</span></dd>
-            {loop.config.writeSummaryNote ? <><dt>Summary notes</dt><dd><span>llm-doc/loop/ · one readable note per run</span>{outputExists.summaries ? <button type="button" className="loop-btn" onClick={() => revealRel("llm-doc/loop")}>{revealText("Reveal")}</button> : <span className="loop-native-hint">none written yet</span>}</dd></> : null}
-          </dl>
-        </section>
-
-        {stage ? (
-          <section className="loop-card">
-            <h2>Step settings</h2>
-            <div className="loop-stage-editor">
-              <div className="loop-stage-editor-head"><span>{loop.config.stages.indexOf(stage) + 1}</span><span>{stage.enabled ? "●" : "○"} {stage.name}</span><span className="loop-native-hint">{stage.severity}</span></div>
-              <label className="loop-field"><span>Name</span><input value={stage.name} onChange={(e) => patchLoop((l) => { const s = l.config.stages.find((x) => x.id === stage.id); if (s) s.name = e.target.value; })} /></label>
-              <div className="loop-inline"><label className="loop-check"><input type="checkbox" checked={stage.enabled} onChange={(e) => patchLoop((l) => { const s = l.config.stages.find((x) => x.id === stage.id); if (s) s.enabled = e.target.checked; })} /> Enabled</label><label className="loop-field"><span>Severity</span><select value={stage.severity} onChange={(e) => patchLoop((l) => { const s = l.config.stages.find((x) => x.id === stage.id); if (s) s.severity = e.target.value as "blocking" | "advisory"; })}><option value="blocking">Blocking</option><option value="advisory">Advisory</option></select></label><label className="loop-check"><input type="checkbox" checked={stage.allowsRepair} onChange={(e) => patchLoop((l) => { const s = l.config.stages.find((x) => x.id === stage.id); if (s) s.allowsRepair = e.target.checked; })} /> Allows repair</label></div>
-              {reviewSwitch(stage).eligible && !isFactoryLoop(loop) ? <label className="loop-check"><input type="checkbox" checked={reviewSwitch(stage).on} onChange={(e) => patchLoop((l) => { const s = l.config.stages.find((x) => x.id === stage.id); if (s) setReviewAfter(s, e.target.checked); })} /> Review this step's changes{reviewSwitch(stage).isDefault ? " (default)" : ""}</label> : null}
-              {reviewSwitch(stage).eligible && isFactoryLoop(loop) ? <p className="loop-native-hint">Step reviews for a Factory loop are set in the Factory process (Process tab).</p> : null}
-              {stage.kind === "shellCommand" ? <label className="loop-field"><span>Command</span><input value={stage.command ?? ""} placeholder="npm test" onChange={(e) => patchLoop((l) => { const s = l.config.stages.find((x) => x.id === stage.id); if (s) s.command = e.target.value; })} />{testCommand && stage.command !== testCommand ? <button type="button" className="loop-btn" onClick={() => patchLoop((l) => { const s = l.config.stages.find((x) => x.id === stage.id); if (s) s.command = testCommand; })}>Use detected: {testCommand}</button> : null}</label> : null}
-              {stage.kind === "skill" ? <>
-                <SkillIdField value={stage.skillId ?? ""} skills={skillChoices} onChange={(id) => patchLoop((l) => { const s = l.config.stages.find((x) => x.id === stage.id); if (s) s.skillId = id || null; })} />
-                <label className="loop-field"><span>Input file or folder (target path)</span><input value={stage.targetPath ?? ""} readOnly={isFactoryLoop(loop)} onChange={(e) => patchLoop((l) => { const s = l.config.stages.find((x) => x.id === stage.id); if (s) s.targetPath = e.target.value || null; })} /></label>
-                <label className="loop-field"><span>Output file or folder (optional)</span><input value={stage.outputPath ?? ""} readOnly={isFactoryLoop(loop)} onChange={(e) => patchLoop((l) => { const s = l.config.stages.find((x) => x.id === stage.id); if (s) s.outputPath = e.target.value || null; })} /></label>
-                {!stage.targetPath?.trim() ? <p className="loop-warn">{isFactoryLoop(loop) ? "This step has no input file. Set it in the Factory process (Process tab) with \"input\", e.g. \".factory/PLAN.md\"." : "This step has no input file, so the skill is not told what to read. Set one, e.g. \".\" for the whole repository or the report an earlier step writes."}</p> : null}
-                <label className="loop-field"><span>Prompt (optional)</span><textarea rows={3} value={shownStagePrompt(stage)} onChange={(e) => patchLoop((l) => { const s = l.config.stages.find((x) => x.id === stage.id); if (s) { s.prompt = e.target.value || null; Object.assign(s, detachedFields()); } })} />{followsRegistry(stage) ? <small className="loop-native-hint">Built-in prompt, revision {registrySource(stage)?.revision}. Editing it makes this stage your own.</small> : null}</label>
-              </> : null}
-              <label className="loop-field"><span>Accepted lessons</span><textarea rows={3} maxLength={MAX_LESSON_CHARS} value={stage.promptAddendum ?? ""} placeholder="Optional; added to this step's prompt without changing it. Saved in system/self-improvement/lessons.json." onChange={(e) => patchLoop((l) => { const s = l.config.stages.find((x) => x.id === stage.id); if (s) s.promptAddendum = e.target.value || null; })} /></label>
-              {stage.kind === "testMap" ? <label className="loop-field"><span>Test map operation</span><select value={stage.testOp ?? "structure"} onChange={(e) => patchLoop((l) => { const s = l.config.stages.find((x) => x.id === stage.id); if (s) s.testOp = e.target.value as "structure" | "map" | "ledger"; })}><option value="structure">Structure</option><option value="map">Map</option><option value="ledger">Ledger</option></select></label> : null}
-              {stage.kind === "codeGraph" ? <label className="loop-field"><span>Code graph operation</span><select value={stage.graphOp ?? "snapshot"} onChange={(e) => patchLoop((l) => { const s = l.config.stages.find((x) => x.id === stage.id); if (s) s.graphOp = e.target.value as "snapshot" | "verify"; })}><option value="snapshot">Snapshot</option><option value="verify">Verify</option></select></label> : null}
-              <label className="loop-field"><span>Timeout (seconds, empty = runner default)</span><input type="number" min={0} value={stage.timeoutSeconds ?? ""} onChange={(e) => patchLoop((l) => { const s = l.config.stages.find((x) => x.id === stage.id); if (s) s.timeoutSeconds = e.target.value === "" ? null : Math.max(0, Number(e.target.value)); })} /></label>
-              {stage.kind === "artifactCheck" ? <label className="loop-field"><span>Check JSON</span><textarea key={stage.id} rows={6} defaultValue={JSON.stringify(stage.check ?? {}, null, 2)} onBlur={(e) => { try { const v = JSON.parse(e.target.value) as Record<string, unknown>; patchLoop((l) => { const s = l.config.stages.find((x) => x.id === stage.id); if (s) s.check = v; }); } catch { setNotice("Check JSON is not valid; the previous check is unchanged."); } }} /></label> : null}
-              <p className="loop-native-hint">{stageKindLabel[stage.kind] ?? stage.kind}{stage.defaultKey ? ` · ${stage.defaultKey}` : ""}</p>
-            </div>
+            <label className="loop-check"><input type="checkbox" checked={loop.config.writeSummaryNote} onChange={(e) => patchLoop((l) => { l.config.writeSummaryNote = e.target.checked; })} /> Write a run-summary note into the Library</label>
           </section>
-        ) : null}
+          <section className="loop-card" aria-label="Safety">
+            <h2>Safety</h2>
+            <label className="loop-field"><span>Protected path policy</span><select value={loop.config.protectedPathPolicy} onChange={(e) => patchLoop((l) => { l.config.protectedPathPolicy = e.target.value as "revert" | "stop" | "warn" | "off"; })}><option value="revert">Revert &amp; stop</option><option value="stop">Leave edits &amp; stop</option><option value="warn">Warn and continue</option><option value="off">Do not check</option></select></label>
+            <p className={loop.config.protectedPathPolicy === "off" ? "loop-warn" : "loop-native-hint"}>{protectedPolicyCopy(loop.config.protectedPathPolicy)}</p>
+            <label className="loop-field"><span>Extra protected globs (comma separated)</span><input value={loop.config.extraProtectedGlobs.join(", ")} onChange={(e) => patchLoop((l) => { l.config.extraProtectedGlobs = e.target.value.split(",").map((x) => x.trim()).filter(Boolean); })} /></label>
+            <label className="loop-field"><span>Repair model (empty = app default)</span><input value={loop.config.repairModel ?? ""} placeholder="model id" onChange={(e) => patchLoop((l) => { l.config.repairModel = e.target.value || null; })} /></label>
+            <div className="loop-inline"><button type="button" className="loop-btn" onClick={() => { void revokeApprovals().then(() => { setApprovalState(null); if (loop) void refreshApproval(loop.id); setNotice("Revoked every host Loop command approval."); }).catch((e: unknown) => setNotice(e instanceof Error ? e.message : "The approvals could not be revoked.")); }}>Revoke command approvals</button></div>
+            <p className="loop-native-hint">Not ported to the desktop yet: incident-triage execution, isolated worktrees for concurrent runs, and closed-window scheduling. A step that needs them is refused rather than faked.</p>
+          </section>
+        </div> : null}
+
+        {tab === "schedule" ? <div role="tabpanel" id="loop-panel-schedule" aria-labelledby="loop-tab-schedule">
+          <section className="loop-card" aria-label="Schedule">
+            <h2>Schedule</h2>
+            <label className="loop-check"><input type="checkbox" checked={loop.runsOnSchedule} disabled={isManualOnly(loop)} onChange={(e) => patchLoop((l) => { l.runsOnSchedule = e.target.checked; })} /> Run this loop on the schedule</label>
+            {isManualOnly(loop) ? <p className="loop-native-hint">Manual only: this loop applies code, so it never runs on a schedule.</p> : null}
+            <h3 className="loop-subhead">Project schedule</h3>
+            <label className="loop-field"><span>Cron (shared by every scheduled loop of this project)</span><input value={scheduleCron} placeholder="0 2 * * *" onChange={(e) => saveScheduleCron(e.target.value)} /></label>
+            <p className="loop-native-hint">{scheduleCron && validateCron(scheduleCron) ? `${describeCron(scheduleCron)}. Fires in the background while the app is open and this project is the open one, with or without this page.` : "No valid schedule. The schedule runs in the background while the app is open."}</p>
+            <p className="loop-native-hint">Loops marked “Run on schedule” start when the cron fires; if a run of this project is active, the whole pass is skipped.</p>
+            <div className="loop-inline"><button type="button" className="loop-btn" onClick={runScheduledNow}>Run scheduled loops now</button></div>
+          </section>
+        </div> : null}
+
+        {tab === "output" ? <div role="tabpanel" id="loop-panel-output" aria-labelledby="loop-tab-output">
+          <section className="loop-card" aria-label="Output">
+            <h2>Output</h2>
+            <dl className="loop-meta">
+              <dt>Run journal</dt><dd><span>system/loop-runs/ · one JSON record per run, plus an index</span>{outputExists.journal ? <button type="button" className="loop-btn" onClick={() => revealRel("system/loop-runs")}>{revealText("Reveal")}</button> : <span className="loop-native-hint">not yet</span>}</dd>
+              <dt>Fault state</dt><dd><span>system/faults.csv · refreshed by the Regression stage</span>{outputExists.faults ? <button type="button" className="loop-btn" onClick={() => revealRel("system/faults.csv")}>{revealText("Reveal")}</button> : <span className="loop-native-hint">not yet</span>}</dd>
+              <dt>Working tree</dt><dd><span>{workRoot ? "repair edits land here and stay; review with git before committing" : "not resolved yet"}</span>{workRoot ? <button type="button" className="loop-btn" onClick={() => revealRel(workRelative)}>{revealText("Reveal")}</button> : null}</dd>
+              <dt>Run reports</dt><dd><span>llm-doc/loop/runs/ · run.md, plan and log per run; shown in Library, LLM DOC</span><button type="button" className="loop-btn" onClick={() => revealRel("llm-doc/loop/runs")}>{revealText("Reveal")}</button></dd>
+              <dt>Run log</dt><dd><span>live, in the panel to the right</span></dd>
+              {loop.config.writeSummaryNote ? <><dt>Summary notes</dt><dd><span>llm-doc/loop/ · one readable note per run</span>{outputExists.summaries ? <button type="button" className="loop-btn" onClick={() => revealRel("llm-doc/loop")}>{revealText("Reveal")}</button> : <span className="loop-native-hint">none written yet</span>}</dd></> : null}
+            </dl>
+          </section>
+        </div> : null}
+
+        {/* Always mounted: it keeps the suggestion counts of the loop list and the tab badge current. */}
+        <div role="tabpanel" id="loop-panel-improvements" aria-labelledby="loop-tab-improvements" hidden={tab !== "improvements"}>
+          <section className="loop-card" aria-label="Review schedule">
+            <h2>Review schedule</h2>
+            <label className="loop-field"><span>Suggest improvements every N runs</span><input type="number" min={1} max={50} value={reviewEveryRunsOf(loop.config)} onChange={(e) => patchLoop((l) => { l.config.reviewEveryRuns = Math.min(50, Math.max(1, Math.floor(Number(e.target.value)) || 1)); })} /></label>
+            <p className="loop-native-hint">Suggestions are only proposals: nothing changes until you accept one.</p>
+          </section>
+          <ImprovementsPanel fs={fs} core={core} projectRoot={projectRoot} loop={loop} load={{ store: load.store, hash: load.hash }} dirty={dirty}
+            runningLoopIds={runningLoopIdsOf({ store: load.store, projectRoot, activeLoopId: activeLoopId ?? (runningStage || starting ? loop.id : null), liveRuns: liveRuns() })}
+            isRunning={() => runningRef.current || startingRef.current || startGateRef.current.held || runningStageRef.current || managedActiveRef.current !== null}
+            refreshKey={improveTick} onCounts={setImproveCounts} onNotice={setNotice}
+            onApplied={(r) => { setLoad({ kind: "ok", store: r.store, hash: r.hash }); }} />
+        </div>
       </main>
 
       <aside className="loop-log" aria-label="Run log">

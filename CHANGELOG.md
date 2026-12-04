@@ -5,6 +5,12 @@ All notable changes to LLM-IDE are tracked here. Format loosely follows
 
 ## [Unreleased]
 
+- **Loop page, one layout for every loop:** a header with the loop's name, badges (Built-in or Custom, Primary,
+  Scheduled, Check only), its goal and the Run and Save buttons, which stay in view while you scroll. Below it the
+  same tabs for every loop: Overview (description, how it runs, environment), Input (what each run works on, folder,
+  scope), Steps, Settings (run size, limits, review and delivery, safety), Schedule, Output and Improvements. Each step
+  is edited in the same four groups (Basics, What it runs, Behaviour, Lessons), with previous and next buttons.
+
 ## [desktop-0.1.0] - 2026-12-04
 
 The first release of the LLM-IDE desktop app for macOS, Windows and Linux.
