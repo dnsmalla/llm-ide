@@ -184,7 +184,9 @@ export async function fetchNodeRuntime(target, { cacheDir } = {}) {
   process.once('exit', release);
   if (isWindowsTarget(target)) {
     if (process.platform === 'win32') {
-      execFileSync('powershell', ['-NoProfile', '-Command', 'Expand-Archive -LiteralPath $args[0] -DestinationPath $args[1] -Force', archive, out], { stdio: 'inherit' });
+      // The paths ride in environment variables: with -Command, PowerShell does not bind trailing arguments to $args
+      // (the first Windows release run failed "LiteralPath ... is null or empty").
+      execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', 'Expand-Archive -LiteralPath $env:LLMIDE_NODE_ZIP -DestinationPath $env:LLMIDE_NODE_OUT -Force'], { stdio: 'inherit', env: { ...process.env, LLMIDE_NODE_ZIP: archive, LLMIDE_NODE_OUT: out } });
     } else {
       execFileSync('unzip', ['-q', archive, `${top}/node.exe`, `${top}/LICENSE`, '-d', out], { stdio: 'inherit' });
     }
