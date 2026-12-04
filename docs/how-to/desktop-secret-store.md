@@ -41,7 +41,6 @@ account: it is used when the automatic sign-in is not available (an older core, 
 no owner account yet). Ticking "Keep me signed in" saves it only in that
 password sign-in.
 
-
 | Field | Holds |
 |---|---|
 | `password` | The account password, so the app can sign in again without asking |
