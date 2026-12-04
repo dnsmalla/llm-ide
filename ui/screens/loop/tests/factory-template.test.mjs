@@ -223,6 +223,9 @@ test("an unedited loop of the previous default moves to the new default, keeping
   assert.deepEqual(up.stages.find((s) => s.role === "setup"), { role: "setup", command: "npm ci" });
   assert.deepEqual(up.stages.find((s) => s.role === "verify"), { role: "verify", command: "npm test" });
   assert.equal(up.budget.maxIterations, 2);
+  assert.equal(up.reviewMode, undefined);
+  old.config.reviewMode = "human";
+  assert.equal(upgradeOldDefault(templateFromLoop(old).template).reviewMode, "human", "Final review: Human survives the move");
   const edited = { ...migrated, stages: migrated.stages.map((s) => (s.role === "intake" ? { ...s, prompt: "Mine." } : s)) };
   assert.equal(upgradeOldDefault(edited), null);
   assert.equal(upgradeOldDefault(defaultFactoryTemplate()), null, "the current default is left alone");

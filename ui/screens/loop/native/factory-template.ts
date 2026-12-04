@@ -470,7 +470,7 @@ const OLD_DEFAULT_ROLES = ["setup", "intake", "intakeGate", "plan", "implement",
 
 /**
  * A project's Factory loop that is still the previous built-in default (Intake first, nothing else edited) moves to the
- * current default, keeping its Set up and Verify commands and its budget. Anything edited keeps its own steps.
+ * current default, keeping its Set up and Verify commands, its budget and its Final review. Anything edited keeps its own steps.
  */
 export function upgradeOldDefault(t: FactoryTemplate): FactoryTemplate | null {
   if (t.stages.length !== OLD_DEFAULT_ROLES.length || t.stages.some((s, i) => s.role !== OLD_DEFAULT_ROLES[i])) return null;
@@ -478,7 +478,7 @@ export function upgradeOldDefault(t: FactoryTemplate): FactoryTemplate | null {
   if (edited) return null;
   const next = defaultFactoryTemplate();
   const keep = (role: TemplateRole) => t.stages.find((s) => s.role === role)!;
-  return { ...next, ...(t.budget ? { budget: t.budget } : {}), stages: next.stages.map((s) => (s.role === "setup" || s.role === "verify" ? { ...keep(s.role) } : s)) };
+  return { ...next, ...(t.budget ? { budget: t.budget } : {}), ...(t.reviewMode ? { reviewMode: t.reviewMode } : {}), stages: next.stages.map((s) => (s.role === "setup" || s.role === "verify" ? { ...keep(s.role) } : s)) };
 }
 
 const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "step";
