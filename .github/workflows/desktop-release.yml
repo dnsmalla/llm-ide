@@ -270,6 +270,10 @@ jobs:
           AZURE_TENANT_ID: ${{ env.WIN_SIGNED == 'true' && runner.os == 'Windows' && secrets.DESKTOP_WIN_AZURE_TENANT_ID || '' }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ env.SIGNED == 'true' && secrets.DESKTOP_UPDATER_PRIVATE_KEY || '' }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ env.SIGNED == 'true' && secrets.DESKTOP_UPDATER_KEY_PASSWORD || '' }}
+          # Windows: Git Bash rewrites an env value that starts with '/' into a Windows path before a native program
+          # sees it; the updater key password does start with '/', so Tauri read a wrong password (release run 5).
+          # Prefix match: both TAURI_SIGNING_PRIVATE_KEY* values pass through unchanged. Ignored off Windows.
+          MSYS2_ENV_CONV_EXCL: TAURI_SIGNING_PRIVATE_KEY
         run: |
           # beforeBuildCommand is disabled by a config file (inline JSON quoting breaks through npm.cmd on Windows).
           echo '{"build":{"beforeBuildCommand":""}}' > "$RUNNER_TEMP/no-before-build.json"

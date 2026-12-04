@@ -55,6 +55,12 @@ test('the release frontend build gets the same heap as desktop-ci (the arm64 run
   assert.match(step, /NODE_OPTIONS: --max-old-space-size=4096/);
 });
 
+test('Windows: Git Bash never rewrites the updater key password (it can start with a slash)', () => {
+  const wf = rel();
+  const step = wf.slice(wf.indexOf('- name: Build bundles'), wf.indexOf('Verify Authenticode'));
+  assert.match(step, /MSYS2_ENV_CONV_EXCL: TAURI_SIGNING_PRIVATE_KEY\n/);
+});
+
 const MAC_SECRETS = ['MAC_CERT_P12_BASE64', 'MAC_CERT_PASSWORD', 'MAC_CI_KEYCHAIN_PASSWORD', 'MAC_SIGN_IDENTITY', 'MAC_NOTARY_API_KEY_P8_BASE64', 'MAC_NOTARY_API_KEY_ID', 'MAC_NOTARY_API_ISSUER'];
 
 test('a signed run checks every macOS secret before building', () => {
