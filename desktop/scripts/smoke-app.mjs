@@ -4,7 +4,7 @@
 // Memory keychain + a temp data dir, so the runner's keychain and real user data are never touched. No model call.
 //   node scripts/smoke-app.mjs <app executable>      (Linux: run under xvfb-run; AppImage: APPIMAGE_EXTRACT_AND_RUN=1)
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdtempSync, openSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, openSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -82,7 +82,9 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename
   let port = null;
   const t0 = Date.now();
   while (Date.now() - t0 < START_MS && port === null && app.exitCode === null) { port = await probe(); if (port === null) await sleep(1000); }
-  const fail = (m) => { console.error(`FAIL ${m}\n--- app log ---\n${readFileSync(log, 'utf8').slice(-4000)}`); try { app.kill('SIGKILL'); } catch {} process.exit(1); };
+  // The core's own failure log (core.log in the app data dir) says why it exited; the app log only points at it.
+  const coreLog = () => [join(data, 'core.log'), join(data, 'core', 'core.log')].filter((p) => existsSync(p)).map((p) => `\n--- ${p} ---\n${readFileSync(p, 'utf8').slice(-4000)}`).join('');
+  const fail = (m) => { console.error(`FAIL ${m}\n--- app log ---\n${readFileSync(log, 'utf8').slice(-4000)}${coreLog()}`); try { app.kill('SIGKILL'); } catch {} process.exit(1); };
   if (port === null) fail(`no app-spawned core answered /health on ${CORE_PORTS.join('/')} within ${START_MS / 1000}s (app exit ${app.exitCode})`);
   console.log(`OK   core healthy on :${port} after ${Date.now() - t0} ms`);
   const pids = listCore();
