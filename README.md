@@ -11,6 +11,10 @@
 </p>
 
 <p align="center">
+  <a href="https://llm-ide.com/"><strong>llm-ide.com</strong></a> · <a href="https://llm-ide.com/app/"><strong>Open the web app</strong></a>
+</p>
+
+<p align="center">
   <a href="https://github.com/dnsmalla/llm-ide/releases/latest"><img src="https://img.shields.io/github/v/release/dnsmalla/llm-ide?filter=desktop-v*&label=release&color=2ea44f" alt="Latest release"></a>
   <a href="https://github.com/dnsmalla/llm-ide/actions/workflows/desktop-ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/dnsmalla/llm-ide/desktop-ci.yml?branch=main&label=desktop%20CI" alt="Desktop CI"></a>
   <a href="https://github.com/dnsmalla/llm-ide/actions/workflows/extension-ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/dnsmalla/llm-ide/extension-ci.yml?branch=main&label=core%20CI" alt="Core CI"></a>
@@ -19,12 +23,15 @@
 </p>
 
 <p align="center">
+  <a href="https://llm-ide.com/"><img src="https://img.shields.io/badge/Website-llm--ide.com-6E56CF?style=for-the-badge&logo=googlechrome&logoColor=white" alt="Website: llm-ide.com"></a>
   <a href="https://github.com/dnsmalla/llm-ide/releases/latest"><img src="https://img.shields.io/badge/Download-macOS-000000?style=for-the-badge&logo=apple&logoColor=white" alt="Download for macOS"></a>
   <a href="https://github.com/dnsmalla/llm-ide/releases/latest"><img src="https://img.shields.io/badge/Download-Windows-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Download for Windows"></a>
   <a href="https://github.com/dnsmalla/llm-ide/releases/latest"><img src="https://img.shields.io/badge/Download-Linux-E95420?style=for-the-badge&logo=linux&logoColor=white" alt="Download for Linux"></a>
 </p>
 
 <p align="center">
+  <a href="https://llm-ide.com/">Website</a> ·
+  <a href="https://llm-ide.com/app/">Web app</a> ·
   <a href="#features">Features</a> ·
   <a href="#download">Download</a> ·
   <a href="#apps">Apps</a> ·
@@ -72,7 +79,7 @@ Get the latest version from the **[Releases page](https://github.com/dnsmalla/ll
 | | Use it for | Get it |
 |---|---|---|
 | **Desktop app** | Everything: Library, Explorer and Code Assistant, Issues, Gantt, Graph, the Loop, Settings. It starts and supervises its own local core. | [Download](https://github.com/dnsmalla/llm-ide/releases/latest) |
-| **Web app** | Chat, history and approvals from any browser, paired with your desktop by PIN. | [Run it](web/README.md) · [serve it on your domain](web/DEPLOY.md) |
+| **Web app** | Chat, history and approvals from any browser, paired with your desktop by PIN. | [Open it](https://llm-ide.com/app/) · [run your own](web/README.md) |
 | **iPhone app** | **Ask** (read-only chat), **Execute**, Auto Tasks, the Loop and history. Every start waits for your approval on the desktop. | [Quick start](docs/mobile/quick-start.md) |
 | **Chrome extension** | Capture live captions from Meet, Teams and Zoom on the web, and read notes in the side panel. | [Record your first meeting](docs/tutorials/01-first-meeting.md) |
 | **Team hub** | The same core on a server you own, always online for every member. | [Run a hub](docs/how-to/run-a-hub.md) · [connect the desktop](docs/how-to/configure-remote-server.md) |
@@ -165,7 +172,7 @@ Everything is in [`docs/`](docs/): tutorials, how-to guides, reference and the d
 |---|---|
 | Architecture and invariants | [architecture](docs/explanation/architecture.md) · [invariants](docs/explanation/invariants.md) |
 | API | [overview](docs/reference/api/overview.md) · [OpenAPI](docs/reference/api/openapi.yaml) |
-| Phone and web | [iPhone quick start](docs/mobile/quick-start.md) · [web app](web/README.md) · [encrypted sync (ADR 0020)](docs/decisions/0020-box-encrypted-sync.md) |
+| Phone and web | [iPhone quick start](docs/mobile/quick-start.md) · [web app](https://llm-ide.com/app/) ([self-host](web/DEPLOY.md)) · [encrypted sync (ADR 0020)](docs/decisions/0020-box-encrypted-sync.md) |
 | Teams | [manage members](docs/how-to/manage-team-members.md) · [project roles](docs/how-to/project-roles.md) |
 | Automation | [configure Auto Tasks](docs/how-to/configure-auto-tasks.md) · [Factory demo board](docs/how-to/factory-demo-board.md) |
 | Decisions | [docs/decisions/](docs/decisions/) (ADRs 0001–0022) |
