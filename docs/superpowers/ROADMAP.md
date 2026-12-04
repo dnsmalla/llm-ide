@@ -15,18 +15,15 @@ Principle: professional quality over speed; no gate is shortened to hit a date.
   failing check is recorded as an incident.
 - **Extension release.** Version 2.3.0 everywhere (`package.json`, `manifest.json`, the `[2.3.0]` changelog section, the
   README badge), so a `v2.3.0` tag passes the release workflow's checks. No tag has been pushed.
-- **Production.** The first fully green signed release dry run passed on 2026-12-04 (desktop-release run 47259306564):
-  macOS arm64 and x64 signed, notarised and stapled; Windows built, installed, smoke-tested and uninstalled; Linux deb
-  and AppImage built and smoke-tested; latest.json with every updater signature verified, SHA256SUMS and both SBOMs.
-  A real release needs only a version and a tag (below).
+- **Production.** LLM-IDE Desktop 0.1.0 was released on 2026-12-04
+  ([desktop-v0.1.0](https://github.com/dnsmalla/llm-ide/releases/tag/desktop-v0.1.0)): macOS arm64 and x64
+  signed and notarized, Windows installer (unsigned), Linux deb and AppImage, signed updates, and promoted to the
+  `desktop-stable` update channel.
 
 ## Now
 
 Waiting on you:
 
-- **The first release:** choose its version (tauri.conf.json is still 0.0.0), add its `## [desktop-X.Y.Z]` section to
-  CHANGELOG.md, then push the tag `desktop-vX.Y.Z`: the workflow builds, signs and creates a DRAFT GitHub Release that
-  you publish by hand.
 - **UN-115** Keep two offline copies of the updater key (`~/.llmide-desktop-updater.key`) and its password (keychain
   item `llmide-desktop-updater-key-password`). Losing them means installed apps can never update again.
 - **`CENTRAL_SKILLS_TOKEN`** repo secret (read access to dnsmalla/agent-kit): with it, extension-ci checks the skills
