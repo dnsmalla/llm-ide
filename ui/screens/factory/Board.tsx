@@ -7,7 +7,7 @@ import { StatusBanner } from "@llmide/ui-kit";
 import { createHostFs } from "../explorer/fs";
 import { inSshMode, invokeHost } from "../shell/host";
 import { setRunRecordShip } from "../loop/native/history.ts";
-import { LOOP_PAGE_NOTE, cancelRun, concurrency, dropHeldRecords, heldAndStuckRunIds, retryHeldRecords, factoryLiveRuns, setConcurrency, shipHeldRun, startRun, subscribe as subscribeRuns, takeRunNotice, type LiveRun } from "../loop/native/run-manager.ts";
+import { LOOP_PAGE_NOTE, cancelRun, loadOrCreateFactoryLoop, concurrency, dropHeldRecords, heldAndStuckRunIds, retryHeldRecords, factoryLiveRuns, setConcurrency, shipHeldRun, startRun, subscribe as subscribeRuns, takeRunNotice, type LiveRun } from "../loop/native/run-manager.ts";
 import { installRunManagerHost } from "../loop/native/run-manager-host.ts";
 import { ShipPanel } from "../loop/native/ShipPanel.tsx";
 import { decodeWorktreeDiff } from "../loop/native/ship-model.ts";
@@ -99,21 +99,28 @@ export default function Board({ active, projectRoot, focus, serverFiles = false 
   const [hasIntake, setHasIntake] = useState<boolean | null>(null);
   // The process steps in order (the board's lanes); null = not known yet.
   const [steps, setSteps] = useState<string[] | null>(null);
-  // The final-review toggle mirrors system/factory-template.json; null (missing or invalid file) disables it.
+  // The final-review toggle mirrors system/factory-template.json (missing: what the first run would write); null (invalid
+  // file) disables it. Refresh re-reads it, so a file the Process tab or a run created since is picked up.
+  const [issuesTick, setIssuesTick] = useState(0);
+  const reviewRoot = useRef<string | null>(null);
   useEffect(() => {
     if (!active || !projectRoot) return;
     let cancelled = false;
-    // Clear first so a project switch never shows the previous project's value while the new one loads.
-    setReviewModeState(null);
-    readReviewMode(fs).then((mode) => { if (!cancelled) setReviewModeState(mode); }, () => { if (!cancelled) setReviewModeState(null); });
+    // Clear on a project switch so it never shows the previous project's value while the new one loads.
+    if (reviewRoot.current !== projectRoot) setReviewModeState(null);
+    reviewRoot.current = projectRoot;
+    const factoryLoop = async () => (await loadLoops(fs).then((r) => (r.kind === "ok" ? r.store.loops.find(isFactoryLoop) ?? null : null), () => null));
+    readReviewMode(fs, factoryLoop).then((mode) => { if (!cancelled) setReviewModeState(mode); }, () => { if (!cancelled) setReviewModeState(null); });
     return () => { cancelled = true; };
-  }, [active, projectRoot, fs]);
+  }, [active, projectRoot, fs, issuesTick]);
   const chooseReviewMode = (mode: "auto" | "human") => {
     if (mode === reviewMode) return;
-    void writeReviewMode(fs, mode).then(
+    void writeReviewMode(fs, mode, () => loadOrCreateFactoryLoop(fs)).then(
       (r) => {
-        if (r.ok) setReviewModeState(mode);
-        else setError(r.message);
+        if (r.ok) {
+          setReviewModeState(mode);
+          if (r.note) setNotice(r.note);
+        } else setError(r.message);
       },
       (e) => setError(e instanceof Error ? e.message : String(e)),
     );
@@ -288,7 +295,6 @@ export default function Board({ active, projectRoot, focus, serverFiles = false 
   }, [selectedKey]);
 
   // Open issues fill the Backlog (and the Add picker): loaded when the board is shown and on Refresh.
-  const [issuesTick, setIssuesTick] = useState(0);
   useEffect(() => {
     if (!active || !projectRoot) return;
     const ctrl = new AbortController();
