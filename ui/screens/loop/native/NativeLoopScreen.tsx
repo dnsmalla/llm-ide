@@ -1073,7 +1073,7 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
           </div>
           {needsTask && tab !== "input" ? <button type="button" className="loop-link" onClick={() => setTab("input")}>Name this run's item in Input before ▶ Run →</button> : null}
           <div className="loop-tabs" role="tablist" aria-label="Loop sections">
-            {LOOP_TABS.map((t) => <button key={t.id} type="button" role="tab" id={`loop-tab-${t.id}`} aria-selected={tab === t.id} className="loop-tab" onClick={() => setTab(t.id)}>{t.label}{t.id === "steps" ? <span className="loop-tab-count">{loop.config.stages.length}</span> : null}{t.id === "improvements" && improveCounts[loop.id] ? <span className="loop-row-badge">{improveCounts[loop.id]}</span> : null}</button>)}
+            {LOOP_TABS.map((t) => <button key={t.id} type="button" role="tab" id={`loop-tab-${t.id}`} aria-selected={tab === t.id} className="loop-tab" onClick={() => setTab(t.id)}>{t.label}{t.id === "steps" ? <span className="loop-tab-count">{loop.config.stages.length}</span> : null}{t.id === "improvements" && improveCounts[loop.id] ? <span className="loop-row-badge" title="Suggestions to review">{improveCounts[loop.id]}</span> : null}</button>)}
           </div>
         </header>
         {notice ? <StatusBanner severity={notice.startsWith("Loop configuration saved") || notice.startsWith("Added and saved") ? "info" : "warning"} message={notice} onDismiss={() => setNotice(null)} /> : null}
