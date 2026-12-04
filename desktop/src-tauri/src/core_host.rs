@@ -1774,7 +1774,9 @@ pub(crate) struct Runtime {
 static RESOURCE_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
 pub fn set_resource_dir(dir: PathBuf) {
-    let _ = RESOURCE_DIR.set(dir);
+    // Windows: Tauri gives `\\?\C:\...`. Node cannot load an ES module from such a path, so the installed app's core
+    // exited at once (first Windows release run, 2026-12-04). Every core path is built from this one, so store it plain.
+    let _ = RESOURCE_DIR.set(crate::fsutil::plain_path(&dir));
 }
 
 /// The resource dir recorded at startup, for the SSH server bundle lookup. `None` before `set_resource_dir`.
