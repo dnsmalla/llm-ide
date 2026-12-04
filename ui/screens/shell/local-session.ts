@@ -17,6 +17,8 @@ import {
 import { hostErrorCode } from "../../kit/src/host-error.ts";
 
 export interface LocalSessionHost {
+  /** The owner's refresh token from the host (the core this app started, or the verified ssh server). Throws when unavailable. */
+  localOwnerSession(): Promise<string | null>;
   localLoginSession(): Promise<string | null>;
   localLoginRelogin(): Promise<string | null>;
   localLoginStoreRefresh(email: string, refresh: string): Promise<void>;
@@ -43,6 +45,9 @@ export interface LocalSessionOptions {
  */
 export const RESTORE_RETRY_MS = 1500;
 
+/** Counts explicit sign-outs in this app session: a binder that started before one must not sign the user back in. */
+let signOutCount = 0;
+
 function statusOf(e: unknown): number {
   return typeof (e as { status?: unknown })?.status === "number" ? (e as { status: number }).status : 0;
 }
@@ -61,6 +66,8 @@ export function createLocalSessionBinder(
   const isTrustedCore = options.isTrustedCore ?? (() => false);
   const pause = options.pause ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   let stopped = false;
+  const startedAt = signOutCount;
+  const signedOutSince = (): boolean => signOutCount !== startedAt;
   const off = sessionCore.subscribeRefreshToken((refresh) => {
     // A null token is a sign-out or an expired session: the saved login stays. A rotated token is stored only under
     // the email of the user it belongs to; the host refuses a different account too.
@@ -82,6 +89,20 @@ export function createLocalSessionBinder(
 
   void (async () => {
     // Already signed in (for example the login panel completed first): nothing to restore.
+    if (sessionCore.getSnapshot().signedIn) return;
+    // First choice: the owner of the core this app started. Any failure (old core, untrusted core, no owner, no
+    // keychain) falls through to the saved-login path below, unchanged.
+    try {
+      const owner = await sessionHost.localOwnerSession();
+      if (stopped || signedOutSince()) return;
+      if (owner) {
+        await sessionCore.restoreSession(owner);
+        onRejected(false);
+        return;
+      }
+    } catch {
+      if (stopped || signedOutSince()) return;
+    }
     if (sessionCore.getSnapshot().signedIn) return;
     let token: string | null = null;
     try { token = await readToken(); } catch { return; }
@@ -159,6 +180,7 @@ export async function forgetSavedLocalLogin(): Promise<void> {
  * Settings "Saved login" row shows it; the user can then forget the login there.
  */
 export async function signOutExplicitly(): Promise<void> {
+  signOutCount++;
   await core.logout();
   clearSavedLoginRejected();
   setSavedLoginNote(null);

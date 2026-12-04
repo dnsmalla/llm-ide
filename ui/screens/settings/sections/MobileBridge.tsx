@@ -3,6 +3,7 @@
 //   Offline — encrypted sync storage the phone and web app read while the desktop is off.
 import { useState, type ReactNode } from "react";
 import { inSshMode } from "../../shell/host.ts";
+import ChromeExtensionPairing from "./ChromeExtensionPairing.tsx";
 import HostApiPairing from "./HostApiPairing.tsx";
 import SyncSection from "./SyncSection.tsx";
 
@@ -31,6 +32,7 @@ export default function MobileBridge(): ReactNode {
           </button>
         ))}
       </div>
+      <ChromeExtensionPairing />
       <div role="tabpanel" id={`mobile-pane-${tab}`} aria-labelledby={`mobile-tab-${tab}`} className="st-stack">
         <p className="st-hint">{current.hint}</p>
         {tab === "online" ? <HostApiPairing /> : <SyncSection />}

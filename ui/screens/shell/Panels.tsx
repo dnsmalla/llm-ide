@@ -33,6 +33,19 @@ function hostErrorText(e: unknown): string {
   return code !== "" && typeof message === "string" ? message : "Sign-in failed.";
 }
 
+export const OWNER_EXPLAIN = "This app started its own LLM-IDE core, so you are its owner. No password needed.";
+export const OWNER_EXPLAIN_SSH = "You are connected to your own LLM-IDE server over SSH, so you are its owner. No password needed.";
+const NOTE_NO_OWNER = "This core has no owner account yet, or its owner is not on this computer. Sign in with an email and password.";
+
+/** What a failed "Continue" shows. Only `no_owner` is expected; anything else is a short error and the form stays available. */
+export function ownerContinueFailure(code: string): string {
+  if (code === "no_owner") return NOTE_NO_OWNER;
+  if (code === "untrusted_core") return "This core is not the one the app started, so it cannot sign you in. Use an email and password.";
+  if (code === "owner_session_unavailable") return "This core cannot sign you in automatically. Use an email and password.";
+  if (code === "unreachable") return "The core could not be reached. Try again, or use an email and password.";
+  return "Could not sign you in automatically. Use an email and password.";
+}
+
 /** Names the unverified core and the risk; credentials are held back until the user agrees. */
 export function UntrustedCoreNotice({ url, onConfirm }: { url: string | null; onConfirm: () => void }) {
   return (
@@ -121,7 +134,7 @@ export function CoreDownPanel({ view, onRetry, onStart, onOpenSettings }: { view
 }
 
 /** Sign-in / create-account panel. Credentials go to the core only; nothing is stored here. */
-export function LoginPanel({ client, gate, getStatus }: { client: CoreClient; gate?: TrustGate; getStatus?: () => CoreStatus | null }) {
+export function LoginPanel({ client, gate, getStatus, initialForm }: { client: CoreClient; gate?: TrustGate; getStatus?: () => CoreStatus | null; initialForm?: boolean }) {
   const trust = useSyncExternalStore(
     (l) => (gate ? gate.subscribe(l) : () => undefined),
     () => (gate ? gate.view() : null),
@@ -141,6 +154,10 @@ export function LoginPanel({ client, gate, getStatus }: { client: CoreClient; ga
   const sshMode = status?.mode === "ssh";
   const localMode = status?.mode === "local";
   const keepOffered = localMode || (sshMode && canKeepLogin(status));
+  // "Continue" (the owner session) is offered only where the host can vouch for the core: the one it started, or the verified ssh server.
+  const ownerOffered = (localMode || sshMode) && canKeepLogin(status);
+  const [showForm, setShowForm] = useState(!ownerOffered || initialForm === true);
+  const [ownerNote, setOwnerNote] = useState<string | null>(null);
   const rejectedLogin = useSyncExternalStore(subscribeSavedLoginRejected, savedLoginRejected, () => false);
   const savedNote = useSyncExternalStore(subscribeSavedLoginNote, savedLoginNote, () => null);
 
@@ -230,6 +247,48 @@ export function LoginPanel({ client, gate, getStatus }: { client: CoreClient; ga
     }
   };
 
+  const continueAsOwner = async () => {
+    if (blocked) return;
+    abort.current?.abort();
+    const ctl = (abort.current = new AbortController());
+    setPending(true);
+    setError(null);
+    setOwnerNote(null);
+    try {
+      const token = await host.localOwnerSession();
+      if (!token) throw { code: "owner_session_unavailable" };
+      await client.restoreSession(token, ctl.signal);
+      clearSavedLoginRejected();
+    } catch (err) {
+      if (isAbortError(err)) return;
+      const code = err instanceof CoreError ? "" : hostErrorCode(err);
+      const text = ownerContinueFailure(code);
+      if (code === "no_owner") setOwnerNote(text); else setError(text);
+      if (code === "no_owner") setShowForm(true);
+    } finally {
+      if (!ctl.signal.aborted) setPending(false);
+    }
+  };
+
+  if (!showForm) {
+    return (
+      <div className="sh-panel">
+        <h2 className="sh-panel-title">Welcome to LLM-IDE</h2>
+        <p className="sh-panel-text sh-muted">{sshMode ? OWNER_EXPLAIN_SSH : OWNER_EXPLAIN}</p>
+        {getStatus?.()?.url ? <p className="sh-panel-text sh-muted">Server: <code>{getStatus()!.url}</code></p> : null}
+        {error && <div role="alert" className="sh-form-error">{error}</div>}
+        <div className="sh-form-actions">
+          <button type="button" className="sh-button sh-button-primary" disabled={pending || blocked} autoFocus onClick={() => void continueAsOwner()}>
+            {pending ? "Please wait…" : "Continue"}
+          </button>
+          <button type="button" className="sh-button" disabled={pending} onClick={() => setShowForm(true)}>
+            Sign in with an email and password
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   const create = mode === "create";
   return (
     <div className="sh-panel">
@@ -242,6 +301,7 @@ export function LoginPanel({ client, gate, getStatus }: { client: CoreClient; ga
             ? "With “Keep me signed in” ticked, the email, password and session are kept in this computer's keychain for this server and reused each time you connect to it. Untick it to sign in again each time. Signing out forgets the saved login."
             : "You sign in again each time the app starts."}
       </p>
+      {ownerNote ? <div role="status" className="sh-panel-text">{ownerNote}</div> : null}
       {savedNote ? <div role="status" className="sh-panel-text">{savedNote}</div> : null}
       {rejectedLogin && !error ? (
         <div role="status" className="sh-panel-text">Your saved login was rejected. Sign in again to update it.</div>

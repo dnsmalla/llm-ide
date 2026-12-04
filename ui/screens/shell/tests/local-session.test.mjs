@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { load } from "./helpers.mjs";
 
-const { createLocalSessionBinder } = await load("local-session.ts");
+const { createLocalSessionBinder, signOutExplicitly } = await load("local-session.ts");
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const USER = "dev@example.com";
 
@@ -15,6 +15,7 @@ function harness({
   reloginError = null,
   restoreErrors = [],
   signedIn = false,
+  owner,
 } = {}) {
   const calls = [];
   let listener = null;
@@ -32,6 +33,12 @@ function harness({
     },
   };
   const host = {
+    async localOwnerSession() {
+      if (owner === undefined) throw { code: "owner_session_unavailable" };
+      calls.push(["owner"]);
+      if (owner instanceof Error || (owner && typeof owner === "object")) throw owner;
+      return owner;
+    },
     async localLoginSession() { calls.push(["session"]); return session; },
     async localLoginStatus() { calls.push(["status"]); return status; },
     async localLoginRelogin() {
@@ -148,4 +155,44 @@ test("after the binder is stopped, rotations are no longer stored", async () => 
   h.emit("r-late");
   await tick();
   assert.ok(!h.calls.some((c) => c[0] === "store"));
+});
+
+test("the owner session is tried first, and its token is restored without touching the saved login", async () => {
+  const h = harness({ owner: "r-owner", session: "r-saved" });
+  const off = h.bind();
+  await tick();
+  assert.deepEqual(h.calls, [["owner"], ["restore", "r-owner"]]);
+  assert.deepEqual(h.outcomes, [false]);
+  off();
+});
+
+test("any owner-session failure falls back to the saved-login path unchanged", async () => {
+  for (const owner of [{ code: "no_owner" }, { code: "untrusted_core" }, null]) {
+    const h = harness({ owner, session: "r-saved" });
+    const off = h.bind();
+    await tick();
+    assert.deepEqual(h.calls, [["owner"], ["session"], ["restore", "r-saved"]], JSON.stringify(owner));
+    off();
+  }
+  // an owner token the core refuses also falls back
+  const refused = harness({ owner: "r-owner", session: "r-saved", restoreErrors: [{ status: 401 }] });
+  const off = refused.bind();
+  await tick();
+  assert.deepEqual(refused.calls, [["owner"], ["restore", "r-owner"], ["session"], ["restore", "r-saved"]]);
+  off();
+});
+
+test("an explicit sign-out while the owner session is in flight is not undone", async () => {
+  const h = harness({ owner: "r-owner" });
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const inner = h.host.localOwnerSession;
+  h.host.localOwnerSession = async () => { const t = await inner(); await gate; return t; };
+  const off = h.bind();
+  await tick();
+  await signOutExplicitly().catch(() => undefined); // the singleton core is not signed in: only the counter matters here
+  release();
+  await tick();
+  assert.ok(!h.calls.some((c) => c[0] === "restore"), "no restore after the sign-out");
+  off();
 });

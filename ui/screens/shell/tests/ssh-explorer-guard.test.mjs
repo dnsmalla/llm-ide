@@ -125,7 +125,7 @@ test("refusal_text_names_ssh_mode in ssh mode, and keeps the remote text in hub 
 });
 
 // The saved-login commands: the host keeps the login per server in SSH mode and refuses them itself in hub mode.
-const SAVED_LOGIN = ["local_login_save", "local_login_session", "local_login_relogin", "local_login_store_refresh", "local_login_status", "local_login_forget"];
+const SAVED_LOGIN = ["local_login_save", "local_login_session", "local_login_relogin", "local_login_owner_session", "local_login_store_refresh", "local_login_status", "local_login_forget"];
 
 function recordingBridge() {
   const calls = [];
@@ -133,7 +133,7 @@ function recordingBridge() {
   return calls;
 }
 
-test("ssh mode admits the six saved-login commands", async () => {
+test("ssh mode admits the seven saved-login commands", async () => {
   const calls = recordingBridge();
   setRemoteModeProvider(() => true);
   setSshModeProvider(() => true);
@@ -178,8 +178,9 @@ test("ssh mode: the real host wrappers reach the bridge with the saved-login com
     await host.localLoginSave("a@b.c", "pw");
     await host.localLoginSession();
     await host.localLoginStatus();
+    await host.localOwnerSession();
     await host.localLoginForget();
-    assert.deepEqual(calls, ["local_login_save", "local_login_session", "local_login_status", "local_login_forget"]);
+    assert.deepEqual(calls, ["local_login_save", "local_login_session", "local_login_status", "local_login_owner_session", "local_login_forget"]);
   } finally {
     reset();
   }

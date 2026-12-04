@@ -247,6 +247,7 @@ export const SSH_MAC_LOCAL_ADMITTED: ReadonlyMap<string, string> = new Map([
   ["local_login_save", "saved login kept in this Mac's keychain, released only to the verified SSH forward"],
   ["local_login_session", "saved login kept in this Mac's keychain, released only to the verified SSH forward"],
   ["local_login_relogin", "saved login kept in this Mac's keychain, released only to the verified SSH forward"],
+  ["local_login_owner_session", "signs in the owner of the core this Mac started or reached over its verified SSH forward; nothing is stored"],
   ["local_login_store_refresh", "saved login kept in this Mac's keychain, released only to the verified SSH forward"],
   ["local_login_status", "saved login kept in this Mac's keychain, released only to the verified SSH forward"],
   ["local_login_forget", "saved login kept in this Mac's keychain, released only to the verified SSH forward"],
@@ -574,6 +575,13 @@ export const host = {
     if (!isHostAvailable()) return null;
     // The host signs in with the local core first; nothing is stored unless the core accepts the password.
     const t = await invokeHost<unknown>("local_login_save", { email, password });
+    return typeof t === "string" && t.length > 0 ? t : null;
+  },
+
+  /** The owner's refresh token, from the host (spawned core, or the verified ssh server). Throws a host error when unavailable. */
+  async localOwnerSession(): Promise<string | null> {
+    if (!isHostAvailable()) return null;
+    const t = await invokeHost<unknown>("local_login_owner_session");
     return typeof t === "string" && t.length > 0 ? t : null;
   },
 

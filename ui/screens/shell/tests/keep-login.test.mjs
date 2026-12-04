@@ -43,7 +43,7 @@ test("localSessionKey: empty for hub and for a down core, distinct per forward, 
 
 test("LoginPanel: ssh mode offers the checkbox with server-specific wording; hub offers none; local unchanged", () => {
   const client = createCoreClient({ baseUrl: () => null });
-  const render = (status) => renderToStaticMarkup(h(LoginPanel, { client, getStatus: () => status }));
+  const render = (status) => renderToStaticMarkup(h(LoginPanel, { client, getStatus: () => status, initialForm: true }));
   const s = render(ssh());
   assert.match(s, /name="keepSignedIn"/);
   assert.match(s, /for this server/);
@@ -54,6 +54,30 @@ test("LoginPanel: ssh mode offers the checkbox with server-specific wording; hub
   assert.match(l, /name="keepSignedIn"/);
   assert.match(l, /Keep me signed in on this computer/);
   assert.match(l, /at every start/);
+});
+
+test("LoginPanel: local and ssh offer Continue first (no form); hub and an adopted core show the form only", () => {
+  const client = createCoreClient({ baseUrl: () => null });
+  const render = (status) => renderToStaticMarkup(h(LoginPanel, { client, getStatus: () => status }));
+  for (const [name, status] of [["local", local()], ["ssh", ssh()]]) {
+    const out = render(status);
+    assert.match(out, />Continue</, name);
+    assert.match(out, /No password needed\./, name);
+    assert.match(out, /Sign in with an email and password/, name);
+    assert.ok(!/type="password"/.test(out), `${name}: the form is hidden until asked for`);
+  }
+  assert.match(render(local()), /started its own LLM-IDE core/);
+  for (const [name, status] of [["hub", hub()], ["adopted", local({ trust: "adopted_unverified" })], ["ssh reconnecting", ssh({ link: "reconnecting" })]]) {
+    const out = render(status);
+    assert.ok(!/>Continue</.test(out), name);
+    assert.match(out, /type="password"/, name);
+  }
+});
+
+test("ownerContinueFailure: no_owner points to the form; other codes give a short error", async () => {
+  const { ownerContinueFailure } = await load("Panels.tsx");
+  assert.match(ownerContinueFailure("no_owner"), /no owner account/);
+  for (const c of ["untrusted_core", "owner_session_unavailable", "unreachable", "io", ""]) assert.match(ownerContinueFailure(c), /email and password/, c);
 });
 
 function binder(opts) {

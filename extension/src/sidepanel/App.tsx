@@ -396,6 +396,7 @@ export default function App() {
     return (
       <LoginView
         onLogin={sess.login}
+        onPair={sess.pair}
         onRegister={sess.register}
         busy={sess.busy}
         error={sess.error}

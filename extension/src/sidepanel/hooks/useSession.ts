@@ -5,12 +5,14 @@ import {
   apiRegister,
   apiWellKnown,
   clearSession,
+  getServerUrl,
   getSession,
   loadStoredSession,
   onSessionChange,
   setSession,
   ServerError,
 } from '../../lib/config';
+import { pairErrorMessage, pairWithDesktop } from '../pairing';
 
 interface SessionUser {
   id: string;
@@ -82,6 +84,28 @@ export function useSession() {
     }
   }, []);
 
+  // Pairing with the desktop app; stores the session exactly like login().
+  const pair = useCallback(async (code: string, signal: AbortSignal) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const url = await getServerUrl();
+      const res = await pairWithDesktop(url, code, signal);
+      setSession({
+        accessToken: res.accessToken,
+        refreshToken: res.refreshToken,
+        user: res.user,
+      });
+      return true;
+    } catch (err) {
+      // Unmounted or cancelled: nothing to show.
+      if (!signal.aborted) setError(pairErrorMessage(err));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
   const register = useCallback(
     async (email: string, password: string, displayName?: string) => {
       setBusy(true);
@@ -112,5 +136,5 @@ export function useSession() {
     clearSession();
   }, []);
 
-  return { user, authenticated, loading, busy, error, registrationOpen, login, register, logout };
+  return { user, authenticated, loading, busy, error, registrationOpen, login, pair, register, logout };
 }
