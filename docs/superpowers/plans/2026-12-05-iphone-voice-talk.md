@@ -62,14 +62,17 @@ Not in this plan: Talk in the background or on the lock screen (needs the `audio
 
 **Files:** `extension/server/host-api-listener.mjs`, `extension/routes/host-api/http-routes.mjs` (`pairingAddresses`), `extension/core/config.mjs`, test `extension/tests/host-api-listener-tailscale.test.mjs` (new).
 
-- [ ] Failing tests first (inject the interface list; no real network):
+- [x] Failing tests first (inject the interface list; no real network):
   - SSH server mode + TLS: binds each Tailscale address (IPv4 `100.64.0.0/10`, IPv6 `fd7a:115c:a1e0::/48`), never `0.0.0.0`/`::`.
   - SSH server mode, no Tailscale address → the listener does not start; `/host-api/pin` answers 409 `HOST_API_NO_TAILSCALE` with a sentence ("Tailscale is not running on the server").
   - A peer outside the Tailscale ranges is refused at accept (defence in depth, audit `peer_refused`).
   - `pairingAddresses` in SSH server mode lists Tailscale addresses only.
   - Local desktop and hub behaviour unchanged (`0.0.0.0:3016+`).
-- [ ] Implement with `os.networkInterfaces()` behind an injectable function; one helper `isTailscaleAddress(ip)` with its own unit test.
-- [ ] If a new error code reaches the wire: add it to `schema/http` fixtures and bump the API version (Open checks).
+- [x] Implement with `os.networkInterfaces()` behind an injectable function; one helper `isTailscaleAddress(ip)` with its own unit test.
+- [x] If a new error code reaches the wire: add it to `schema/http` fixtures and bump the API version (Open checks).
+
+- [x] As built (2026-12-06): IPv4 only (one Tailscale IPv4; the phone's QR dials IPv4), so the IPv6 range is not bound. No Tailscale address → no listener, and `/host-api/pin` keeps `503 HOST_API_UNAVAILABLE` (no new code, no API bump) with a Tailscale sentence on an SSH core. The pin answer lists the one bound address. The address is read once at start: Tailscale started later needs a server-core restart. Tailscale in userspace-networking mode has no interface, so the listener does not start there (document in Task 6).
+- [x] Review (Sonnet 5.5): no High. Adopted: leading-zero octets rejected (octal false positive), `tailscaleOnly` throws without a Tailscale bind address, the address is picked before the TLS identity is created, the Tailscale 503 sentence, `peer_refused` in `extension/CLAUDE.md`. Accepted gap: no real-socket test of a non-Tailscale peer (no Tailscale address on a test machine); the pure `upgradeRefusal` rule is tested and the user's real check covers it.
 
 ### Task 3: The desktop turns it on and shows the pairing QR in SSH mode
 

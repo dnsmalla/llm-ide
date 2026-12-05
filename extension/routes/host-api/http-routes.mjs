@@ -31,18 +31,18 @@ import { listDevices, revokeDevice } from '../../kb/host-api-devices.mjs';
 import { sharedAuditSink } from './audit.mjs';
 import { hostApiCapabilities } from './gateway.mjs';
 import { isPushKind } from '../../server/push/kinds.mjs';
+import { isTailscaleAddress } from '../../core/tailscale.mjs';
 import { dispatchPush, pushGate, pushStatus, apnsStatus, setApnsCredentials, clearApnsCredentials } from './push.mjs';
 
 const DEVICE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const fail = (res, status, code, message) => { send(res, status, { error: { code, message } }); return true; };
 
-const isTailscale = (ip) => { const [a, b] = ip.split('.').map(Number); return a === 100 && b >= 64 && b <= 127; };
 const VIRTUAL_IFACE_RE = /^(docker|br-|veth|vmnet|vboxnet|virbr|vEthernet)/i;
 
 /** The IPv4s a phone can dial for the pairing QR, best first: Tailscale (100.64.0.0/10, works across networks, as the
  *  Mac prefers it), then LAN, then container/VM bridges. Never loopback, link-local 169.254 or IPv6. */
 export function pairingAddresses(ifaces = networkInterfaces()) {
-  const rank = (name, ip) => (isTailscale(ip) ? 0 : VIRTUAL_IFACE_RE.test(name) ? 2 : 1);
+  const rank = (name, ip) => (isTailscaleAddress(ip) ? 0 : VIRTUAL_IFACE_RE.test(name) ? 2 : 1);
   const out = [];
   for (const [name, list] of Object.entries(ifaces ?? {})) {
     for (const a of list ?? []) {
@@ -91,7 +91,12 @@ async function route(req, res, { hostApi = () => null, enabled = config.hostApiM
   if (req.method === 'POST' && path === '/host-api/pin') {
     const api = hostApi();
     const port = api?.listener?.port ?? null;
-    if (!port) return fail(res, 503, 'HOST_API_UNAVAILABLE', 'The Host API listener is not running');
+    if (!port) {
+      const msg = env.LLMIDE_SSH_SERVER === '1'
+        ? 'The phone listener is not running. Is Tailscale running on the server? Restart the server core after starting it.'
+        : 'The Host API listener is not running';
+      return fail(res, 503, 'HOST_API_UNAVAILABLE', msg);
+    }
     const { pin, expiresAt } = mintPin(userId);
     if (hub) {
       // P4.2: the hub's v1 listener is plaintext on loopback; the public origin is nginx, and the pin is the
@@ -105,7 +110,10 @@ async function route(req, res, { hostApi = () => null, enabled = config.hostApiM
     }
     const fingerprint = api.fingerprint ?? null;
     // Addresses only with TLS: the dev listener is loopback-only, and a plaintext host is never offered to a phone.
-    send(res, 200, { pin, expiresAt, port, fingerprint, addresses: fingerprint ? pairingAddresses(interfaces()) : [] });
+    // A listener bound to one address (the SSH server's Tailscale IP) is offered as that address only.
+    const bound = api.listener.address;
+    const specific = !!bound && bound !== '0.0.0.0' && bound !== '127.0.0.1';
+    send(res, 200, { pin, expiresAt, port, fingerprint, addresses: fingerprint ? (specific ? [bound] : pairingAddresses(interfaces())) : [] });
     return true;
   }
   if (req.method === 'GET' && path === '/host-api/devices') {

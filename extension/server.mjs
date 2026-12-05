@@ -1979,12 +1979,21 @@ server.listen(PORT, HOST, () => {
     void (async () => {
       try {
         const { startHostApiListener } = await import('./server/host-api-listener.mjs');
-        const { hostname } = await import('node:os');
+        const { hostname, networkInterfaces } = await import('node:os');
         const log = (l) => logger.info(l);
         const { sharedAuditSink, listenerRefusalAuditor, identityEventAuditor } = await import('./routes/host-api/audit.mjs');
         const audit = sharedAuditSink();
         let tls = null;
         let fingerprint = null;
+        // SSH server core, TLS: bind the Tailscale IPv4 only and refuse any non-Tailscale peer (ADR 0024). No address, no listener.
+        const tailscaleOnly = config.hostApiMode === 'tls' && isCloneRedeemServerMode({ hub: config.hub, host: HOST });
+        const { hostApiBindHost } = await import('./core/tailscale.mjs');
+        // Looked up once at start: if Tailscale comes up later, restart the server core (Server → Stop server, then Connect).
+        const bindHost = hostApiBindHost({ tls: config.hostApiMode === 'tls', tailscaleOnly, interfaces: networkInterfaces() });
+        if (bindHost === null) {
+          logger.warn('host_api_no_tailscale', { message: 'SSH server core: no Tailscale address, Host API listener not started' });
+          return;
+        }
         if (config.hostApiMode === 'tls') {
           const { loadOrCreateHostIdentity } = await import('./server/host-identity.mjs');
           const id = loadOrCreateHostIdentity(getDb(), { hostName: hostname(), onEvent: identityEventAuditor(audit) });
@@ -1994,9 +2003,9 @@ server.listen(PORT, HOST, () => {
         const gateway = await ensureHostApiGateway();
         // De-duplicated per peer for 60 s and capped per event type, so a refused flood cannot grow audit_log.
         const onRefused = listenerRefusalAuditor(audit);
-        const listener = await startHostApiListener({ gateway, tls, hub: config.hostApiHub, candidates: config.hostApiHub ? 1 : 10, log, onRefused });
+        const listener = await startHostApiListener({ gateway, tls, hub: config.hostApiHub, candidates: config.hostApiHub ? 1 : 10, log, onRefused, host: bindHost, tailscaleOnly });
         hostApi = { gateway, listener, fingerprint };
-        logger.info(tls ? `Host API v1 (TLS, all interfaces) on 0.0.0.0:${listener.port}, ${fingerprint}`
+        logger.info(tls ? `Host API v1 (TLS, ${listener.address === '0.0.0.0' ? 'all interfaces' : 'Tailscale only'}) on ${listener.address}:${listener.port}, ${fingerprint}`
           : `Host API v1 (development, loopback only) on 127.0.0.1:${listener.port}`);
       } catch (err) { logger.error('host_api_listener_failed', { error: err.message }); }
     })();

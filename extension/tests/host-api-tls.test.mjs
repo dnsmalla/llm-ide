@@ -106,6 +106,18 @@ test('upgradeRefusal: plaintext refuses a non-loopback peer; TLS does not; origi
   assert.deepEqual(upgradeRefusal({ ...req('127.0.0.1'), url: '/x' }, { tls: false, allowlist: [] }), { status: 404, event: null, detail: '' });
 });
 
+test('upgradeRefusal: tailscaleOnly refuses a non-Tailscale peer as peer_refused; off keeps today\'s result', () => {
+  const req = (remoteAddress) => ({ url: '/host-api/v1', headers: {}, socket: { remoteAddress } });
+  assert.deepEqual(upgradeRefusal(req('127.0.0.1'), { tls: true, allowlist: [], tailscaleOnly: true }), { status: 403, event: 'peer_refused', detail: '' });
+  assert.equal(upgradeRefusal(req('100.101.102.103'), { tls: true, allowlist: [], tailscaleOnly: true }), null);
+  assert.equal(upgradeRefusal(req('127.0.0.1'), { tls: false, allowlist: [], tailscaleOnly: false }), null);
+});
+
+test('tailscaleOnly never binds without a Tailscale address', async () => {
+  await assert.rejects(start({ tailscaleOnly: true, host: '127.0.0.1' }), /tailscaleOnly needs a Tailscale bind address/);
+  await assert.rejects(start({ tailscaleOnly: true }), /tailscaleOnly needs a Tailscale bind address/);
+});
+
 test('a reloaded identity pins the certificate actually served', async () => {
   const reloaded = loadOrCreateHostIdentity(getDb(), { hostName: 'Test' });
   assert.equal(reloaded.created, false);

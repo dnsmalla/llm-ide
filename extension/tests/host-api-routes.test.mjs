@@ -36,7 +36,7 @@ const audit = () => ({ record: (event, f) => audited.push([event, f.userId, f.de
 const hostApi = { listener: { port: 3016 }, gateway: { disconnectDevice: (u, d) => disconnects.push([u, d]) } };
 const server = http.createServer((req, res) => {
   req.user = { id: state.userId };
-  void handleHostApiRoute(req, res, { hostApi: () => (state.listenerUp ? hostApi : null), enabled: state.enabled, env, logger: state.logger, audit, interfaces: () => state.interfaces() });
+  void handleHostApiRoute(req, res, { hostApi: () => (state.listenerUp ? hostApi : null), enabled: state.enabled, env: state.env ?? env, logger: state.logger, audit, interfaces: () => state.interfaces() });
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}`;
@@ -111,6 +111,17 @@ test('pairingAddresses: Tailscale first, then LAN IPv4, virtual bridges last; no
   assert.deepEqual(pairingAddresses({}), []);
 });
 
+test('a listener bound to one address (Tailscale) offers only that address in the PIN', async () => {
+  state.userId = user();
+  state.interfaces = () => IFACES;
+  hostApi.fingerprint = 'sha256:' + 'A'.repeat(43);
+  hostApi.listener.address = '100.101.102.103';
+  try {
+    const r = await call('POST', '/host-api/pin');
+    assert.deepEqual(r.body.addresses, ['100.101.102.103']);
+  } finally { delete hostApi.fingerprint; delete hostApi.listener.address; state.interfaces = () => ({}); }
+});
+
 test('the PIN carries the LAN addresses in TLS mode only', async () => {
   state.userId = user();
   state.interfaces = () => IFACES;
@@ -169,6 +180,19 @@ test('a malformed device id is 400; the PIN route without a listener is 503', as
   hostApi.listener = saved;
   assert.equal(r.status, 503);
   assert.equal(r.body.error.code, 'HOST_API_UNAVAILABLE');
+  assert.equal(r.body.error.message, 'The Host API listener is not running');
+});
+
+test('an SSH server core with the listener down says to check Tailscale', async () => {
+  state.userId = user();
+  state.listenerUp = false;
+  state.env = { ...env, LLMIDE_SSH_SERVER: '1' };
+  try {
+    const r = await call('POST', '/host-api/pin');
+    assert.equal(r.status, 503);
+    assert.equal(r.body.error.code, 'HOST_API_UNAVAILABLE');
+    assert.match(r.body.error.message, /Tailscale/);
+  } finally { state.listenerUp = true; delete state.env; }
 });
 
 test('a host revoke is audited as revoke_host even while the v1 listener is down', async () => {

@@ -5,6 +5,7 @@ import http from 'node:http';
 import https from 'node:https';
 import { config } from '../core/config.mjs';
 import { originRefused } from '../core/host-api-origins.mjs';
+import { isTailscaleAddress } from '../core/tailscale.mjs';
 import { handshakeRefusal, acceptUpgrade } from './ws-server.mjs';
 
 const PATH = '/host-api/v1';
@@ -33,12 +34,13 @@ function refuse(socket, status, text) {
 /** The refusal for an upgrade request before the WebSocket handshake check, or null. `event` names the audit
  *  event (null for a wrong path). Plaintext refuses every non-loopback peer; TLS accepts any peer that pinned it.
  *  The plaintext listener honours only the loopback http:// entries: https:// entries exist for the TLS listener. */
-export function upgradeRefusal(req, { tls, hub = false, allowlist }) {
+export function upgradeRefusal(req, { tls, hub = false, allowlist, tailscaleOnly = false }) {
   if (!tls && !hub) allowlist = allowlist.filter((o) => o.startsWith('http://'));
   // Behind the hub's TLS terminator the socket peer is always nginx (loopback); the front must say https.
   if (hub && req.headers['x-forwarded-proto'] !== 'https') return { status: 403, event: 'plaintext_refused', detail: '' };
   if ((req.url ?? '').split('?')[0] !== PATH) return { status: 404, event: null, detail: '' };
   if (!tls && !LOOPBACK.has(req.socket?.remoteAddress)) return { status: 403, event: 'plaintext_refused', detail: '' };
+  if (tailscaleOnly && !isTailscaleAddress(req.socket?.remoteAddress)) return { status: 403, event: 'peer_refused', detail: '' };
   if (originRefused(req.headers, allowlist)) {
     return { status: 403, event: 'origin_refused', detail: String(req.headers.origin ?? '').slice(0, 200) };
   }
@@ -66,11 +68,14 @@ function listenOn(server, port, host) {
 }
 
 export async function startHostApiListener({ gateway, tls = null, hub = false, basePort = 3016, candidates = 10, log = () => {},
-  onRefused = () => {}, originAllowlist = config.hostApiWebOrigins, limits = LISTENER_LIMITS, pingIntervalMs = LIVENESS_PING_MS }) {
+  onRefused = () => {}, originAllowlist = config.hostApiWebOrigins, limits = LISTENER_LIMITS, pingIntervalMs = LIVENESS_PING_MS,
+  host = null, tailscaleOnly = false }) {
   let nextId = 0;
   const live = new Set();
   const notFound = (req, res) => { res.writeHead(404, { 'Content-Length': 0 }).end(); };
-  const host = tls ? '0.0.0.0' : '127.0.0.1';
+  const bind = host ?? (tls ? '0.0.0.0' : '127.0.0.1');
+  // Checked before anything is created: a Tailscale-only listener must never fall back to 0.0.0.0.
+  if (tailscaleOnly && !isTailscaleAddress(bind)) throw new Error('tailscaleOnly needs a Tailscale bind address');
   const server = tls
     ? https.createServer({ cert: tls.certPem, key: tls.keyPem, minVersion: 'TLSv1.2', handshakeTimeout: limits.handshakeTimeoutMs }, notFound)
     : http.createServer(notFound);
@@ -106,7 +111,7 @@ export async function startHostApiListener({ gateway, tls = null, hub = false, b
 
   server.on('upgrade', (req, socket, head) => {
     socket.on('error', () => {});
-    const why = upgradeRefusal(req, { tls: !!tls, hub, allowlist: originAllowlist });
+    const why = upgradeRefusal(req, { tls: !!tls, hub, allowlist: originAllowlist, tailscaleOnly });
     if (why) {
       if (why.event) onRefused(why.event, socket.remoteAddress ?? '-', why.detail);
       return refuse(socket, why.status, why.status === 404 ? 'Not Found' : 'Forbidden');
@@ -123,14 +128,14 @@ export async function startHostApiListener({ gateway, tls = null, hub = false, b
 
   let port = null;
   for (let i = 0; i < candidates && port === null; i++) {
-    try { port = await listenOn(server, basePort === 0 ? 0 : basePort + i, host); } catch (e) {
+    try { port = await listenOn(server, basePort === 0 ? 0 : basePort + i, bind); } catch (e) {
       if (e.code !== 'EADDRINUSE' || i === candidates - 1) { clearInterval(liveness); throw e; }
     }
   }
-  log(`Host API v1 listener (${tls ? 'TLS' : 'development plaintext'}) on ${host}:${port}`);
+  log(`Host API v1 listener (${tls ? 'TLS' : 'development plaintext'}) on ${bind}:${port}`);
   return {
     port,
-    address: host,
+    address: bind,
     close: () => new Promise((resolve) => {
       clearInterval(liveness);
       for (const c of live) { try { c.close(1001); } catch { /* closed */ } }
