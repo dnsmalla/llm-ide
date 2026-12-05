@@ -44,6 +44,7 @@ before(async () => {
       memory: join(SETTINGS, "sections/MemorySection.tsx"),
       token: join(SETTINGS, "sections/TokenSavingSection.tsx"),
       general: join(SETTINGS, "sections/GeneralSection.tsx"),
+      voices: join(SETTINGS, "sections/MeetingVoices.tsx"),
       appModel: join(SETTINGS, "app-model.ts"),
       componentsModel: join(SETTINGS, "components-model.ts"),
       sourcesModel: join(SETTINGS, "sources-model.ts"),
@@ -71,7 +72,7 @@ before(async () => {
   });
   const t = `?t=${Date.now()}`;
   m = {};
-  for (const k of ["screen", "providers", "history", "ui", "context", "registry", "groups", "toolperm", "sdk", "optional", "server", "repos", "paths", "memory", "token", "general", "appModel", "builtin", "componentsModel", "sourcesModel", "projectModel", "registryDefault", "historyModel", "secret", "routing", "selfheal", "group"]) m[k] = await import(pathToFileURL(join(outdir, `${k}.js`)).href + t);
+  for (const k of ["screen", "providers", "history", "ui", "context", "registry", "groups", "toolperm", "sdk", "optional", "server", "repos", "paths", "memory", "token", "general", "appModel", "builtin", "componentsModel", "sourcesModel", "projectModel", "registryDefault", "historyModel", "secret", "routing", "selfheal", "group", "voices"]) m[k] = await import(pathToFileURL(join(outdir, `${k}.js`)).href + t);
 });
 
 const env = (client) => ({ client, host: { diagnostics: async () => ({}), copyText: async () => {} } });
@@ -480,4 +481,28 @@ test("SettingsGroup: never opened renders no body; opened renders it visible; cl
   assert.ok(closedTag, "the body stays mounted once it was opened");
   assert.match(closedTag, /\shidden(=""|>|\s)/, "a closed body carries hidden");
   assert.match(closed, /Unsaved draft/, "the children are kept, not unmounted");
+});
+
+test("General: Meeting voices lists every speaker of the agent meeting with this computer's voices and a Test button", () => {
+  const voice = { available: true, voices: () => [{ name: "Samantha", lang: "en-US" }, { name: "Kyoko", lang: "ja-JP" }], onVoicesChanged: () => () => {}, voiceCount: () => 1, unlock() {}, cancel() {}, speak: async () => {} };
+  const deps = { voice, read: () => ({ "Docs agent": "Samantha", "Code agent": "Gone" }), write() {}, volume: () => 80 };
+  const out = html(h(m.voices.MeetingVoices, { deps }));
+  assert.match(out, /<span class="st-label">Meeting voices<\/span>/);
+  for (const speaker of ["Moderator", "Docs agent", "Code agent", "Graph agent", "Self-Heal agent", "Other agents"]) {
+    assert.match(out, new RegExp(`<select[^>]*aria-label="Voice of ${speaker}"`));
+    assert.match(out, new RegExp(`<button[^>]*aria-label="Test the voice of ${speaker}"[^>]*>Test</button>`));
+  }
+  assert.equal((out.match(/<option value=""(?: selected="")?>Automatic<\/option>/g) ?? []).length, 6, "every speaker can be left on Automatic");
+  assert.equal((out.match(/<option value="" selected="">Automatic<\/option>/g) ?? []).length, 4, "a speaker without a choice is on Automatic");
+  assert.match(out, /<option value="Samantha" selected="">Samantha \(en-US\)<\/option>/, "the chosen voice is selected");
+  assert.match(out, /<option value="Gone" selected="">Gone \(not installed\)<\/option>/, "a chosen voice that is gone stays visible");
+  assert.match(out, /<option value="Kyoko">Kyoko \(ja-JP\)<\/option>/);
+  assert.equal(m.voices.sampleLine("Docs agent"), "Docs agent. This is my voice.", "the name first, as in the meeting");
+});
+
+test("General: Meeting voices says so when this window has no voice, and offers nothing to choose", () => {
+  const voice = { available: false, voices: () => [], onVoicesChanged: () => () => {}, voiceCount: () => 0, unlock() {}, cancel() {}, speak: async () => {} };
+  const out = html(h(m.voices.MeetingVoices, { deps: { voice, read: () => ({}), write() {}, volume: () => 80 } }));
+  assert.match(out, /This window has no voice, so the agent meeting is shown as text only\./);
+  assert.doesNotMatch(out, /<select|>Test</);
 });

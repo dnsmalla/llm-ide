@@ -31,7 +31,7 @@ export const APP_GROUPS: readonly GroupDef[] = [
   // Team Hub (ADR 0021 H2 local part): members and invites over API 123. SettingsScreen shows this row
   // to every signed-in member (the project picker is per project); the body re-checks the enforced role for the team-wide panels.
   { id: "team", title: "Team", sf: "person.3", icon: "circle-user", status: "works", band: "app", keywords: "members roles invites team" },
-  { id: "general", title: "General", sf: "globe", icon: "globe", status: "works", band: "app", keywords: "theme appearance language tray account terminal developer" },
+  { id: "general", title: "General", sf: "globe", icon: "globe", status: "works", band: "app", keywords: "theme appearance language tray account terminal developer voice voices speaker sound meeting" },
   { id: "providers", title: "Providers", sf: "key.horizontal", icon: "key-round", status: "works", band: "app", keywords: "provider key api model connection" },
   { id: "model-routing", title: "Model routing", sf: "dial.medium", icon: "gauge", status: "works", band: "app", keywords: "model routing image video decision limits tiers roles" },
   { id: "agent-history", title: "Storage & history", sf: "clock.arrow.circlepath", icon: "rotate-ccw-clock", status: "works", band: "app", keywords: "history storage retention clear compact archive cache disk size logs" },

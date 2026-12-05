@@ -95,6 +95,8 @@
 /* A sub-heading that follows other content gets air above it, so it reads as the start of a new block. */
 .st-stack > * + :is(.st-label, h3.st-label) { margin-top: var(--st-gap-2); }
 .st-row { display: flex; align-items: center; gap: var(--st-gap-2); flex-wrap: wrap; }
+/* General → Meeting voices: the speaker names line up, so the voice lists do too. */
+.st-voice-speaker { flex: 0 0 130px; font-weight: 600; }
 .st-actions-inline { display: flex; align-items: center; gap: var(--st-gap-2); flex-wrap: wrap; }
 .st-grow { flex: 1; min-width: 0; }
 .st-spacer { flex: 1; }

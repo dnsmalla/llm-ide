@@ -6,6 +6,7 @@ import type { ThemeChoice } from "../host.ts";
 import { ErrorText, Field, NeedsHost, Switch } from "../ui.tsx";
 import { TerminalToggle } from "./SimpleSections.tsx";
 import AccountSection from "./AccountSection.tsx";
+import { MeetingVoices } from "./MeetingVoices.tsx";
 
 /**
  * The synced preferences (Mac: "Preferences (synced)"). Controls stay disabled while unloaded or saving. "Saving…"
@@ -37,7 +38,7 @@ export function PrefsBlock({ m, s }: { m: Pick<UserPrefsModel, "load" | "setLang
   );
 }
 
-/** The Mac's "General" group: Appearance, the menu-bar icon, synced preferences (language, native plugins), plus Account. */
+/** The Mac's "General" group: Appearance, the menu-bar icon, synced preferences (language, native plugins), the agent meeting's voices, plus Account. */
 export default function GeneralSection() {
   const { client, host } = useEnv();
   const [theme, setTheme] = useState<ThemeChoice | null>(null);
@@ -88,6 +89,7 @@ export default function GeneralSection() {
         </div>
       ) : null}
       <PrefsBlock m={m} s={s} />
+      <MeetingVoices />
       <TerminalToggle host={host} />
       {host.getDevTools && host.setDevTools ? (
         <div className="st-stack">
