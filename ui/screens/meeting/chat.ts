@@ -56,7 +56,7 @@ export const EMPTY_CHAT: ChatState = Object.freeze({ phase: "idle", moderator: "
 
 export type ChatAction =
   | { type: "start"; attendees: readonly string[]; moderator?: ModeratorKind }
-  | { type: "ask"; text: string; to: string | null }
+  | { type: "ask"; text: string; to: string | null; by?: "moderator" }
   | { type: "reply"; reply: AgentReply }
   | { type: "failed" }
   | { type: "end" }
@@ -86,7 +86,9 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       const waiting = action.to ?? "the agents";
       // A question asked again because it got no answer (stopped, failed, folder not allowed yet) is not written twice.
       const last = state.messages[state.messages.length - 1];
-      if (last?.role === "user" && last.text === action.text) return { ...state, waiting };
+      if (last && last.role !== "agent" && last.role !== "note" && last.text === action.text) return { ...state, waiting };
+      // A question of the app's Moderator (the round it runs after Start) is the Moderator's line, not the user's.
+      if (action.by === "moderator") return add(state, plain("moderator", MODERATOR, action.text), waiting);
       // The user speaks under the name Moderator when they moderate.
       return add(state, plain("user", state.moderator === "user" ? MODERATOR : USER, action.text), waiting);
     }
@@ -138,9 +140,9 @@ export function transcriptLines(messages: readonly ChatMessage[]): string[] {
   return messages.filter((m) => m.role !== "note").slice(0, MAX_SAVED_LINES).map((m) => `${m.speaker}\t${m.text.replace(/\s+/g, " ").slice(0, 1200)}`);
 }
 
-/** True when the chat holds something worth saving: at least one question and one answer. */
+/** True when the chat holds something worth saving: at least one agent's answer (every answer follows a question). */
 export function worthSaving(messages: readonly ChatMessage[]): boolean {
-  return messages.some((m) => m.role === "user") && messages.some((m) => m.role === "agent");
+  return messages.some((m) => m.role === "agent");
 }
 
 /** One or two letters for a speaker's avatar: "Docs agent" → "D", "Self-Heal agent" → "SH", "iOS app" → "IA". */

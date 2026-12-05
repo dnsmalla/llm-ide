@@ -88,3 +88,14 @@ test("with the user as Moderator: a note opens the meeting, the user speaks as M
   assert.equal(run({ type: "start", attendees: ["Code agent"] }).moderator, "agent", "the app's Moderator unless the user chose otherwise");
   assert.equal(chatReducer(s, { type: "reset" }), EMPTY_CHAT);
 });
+
+test("a question of the app's Moderator is the Moderator's line, and a meeting it ran alone is worth saving", () => {
+  const ask = { type: "ask", text: "Code agent, what is your status?", to: "Code agent", by: "moderator" };
+  let s = run({ type: "start", attendees: ["Code agent"] }, ask);
+  assert.deepEqual([s.messages.at(-1).role, s.messages.at(-1).speaker, s.waiting], ["moderator", "Moderator", "Code agent"]);
+  assert.equal(chatReducer(chatReducer(s, { type: "failed" }), ask).messages.length, s.messages.length, "asked again, written once");
+  s = chatReducer(s, { type: "reply", reply: reply() });
+  assert.equal(transcriptLines(s.messages)[1], "Moderator\tCode agent, what is your status?");
+  assert.equal(s.messages.some((m) => m.role === "user"), false);
+  assert.equal(worthSaving(s.messages), true);
+});

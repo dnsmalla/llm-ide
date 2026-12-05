@@ -7982,3 +7982,16 @@ A Haiku 5.5 implementer applied the task and its 13 files were compared byte for
 - No keyboard shortcut for the microphone (the Chat composer's Cmd+M belongs to Chat). After Speak the focus is in the message box, where Dictation needs it; Esc ends Dictation.
 - What needs a DOM is not tested (there is no DOM test tool in this repository): that the app's Moderator is not read aloud when the user moderates, that the microphone stops on Send, End and on leaving the tab, and the button clearing after 30 seconds without new text. The reducer, the saved lines, the dictation controller and the markup are tested.
 - `isMacPlatform` comes from the Chat composer's module, the one place that defines it.
+
+
+---
+
+## Follow-up 8 (2026-12-05): the app's Moderator runs the meeting it opens
+
+User: "when agent is moderator there need to be start button ... so it start and end the meeting."
+
+With **Moderator: Agent**, Start makes the Moderator ask every attending agent in turn for its status (each question once the answer before it was read aloud), say a closing line, and end the meeting. The user's own question, Stop or Stop voice cuts the round short and keeps the meeting open for them. With **Moderator: You** nothing changed.
+
+Built in `flow.ts` (`askEach` takes `onDone`, which runs once the last answer was said and never for a round that was cut short) and in `start` of `MeetingScreen.tsx`. Written and tested in the planning session; reviewed by Sonnet 5.5 afterwards.
+
+**Review.** One Medium, fixed: the round's questions were shown and saved as the user's ("You"). They are now the Moderator's own lines (`ask` with `by: "moderator"`), and a meeting the Moderator ran alone can be saved. Low, fixed: the setup and idle texts described only the meeting the user runs. Kept: the opening line is shown but not read aloud; stopping the voice during the closing line still ends the meeting (the round was complete); after a refused folder, Allow asks only the refused question again.

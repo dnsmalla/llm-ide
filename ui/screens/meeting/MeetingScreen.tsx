@@ -301,7 +301,9 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
     // The app's Moderator runs the meeting it opened: it asks every agent in turn, then closes the meeting.
     // The user's own question, Stop voice or Stop cuts the round short, and the meeting then stays open for them.
     if (moderator === "agent") {
-      flow.askEach(io, STATUS_QUESTION, here, () => {
+      // The round's questions are the Moderator's own lines, on the screen and in the saved meeting.
+      const asking: FlowIo = { ...io, onAsk: (question, to) => dispatch({ type: "ask", text: to ? `${to}, ${question.charAt(0).toLowerCase()}${question.slice(1)}` : question, to, by: "moderator" }) };
+      flow.askEach(asking, STATUS_QUESTION, here, () => {
         const closing: AgentReply = { speaker: MODERATOR, status: null, facts: [], text: "Everyone has reported. The meeting is closed.", model: null, note: null };
         dispatch({ type: "reply", reply: closing });
         void say(closing).then(() => {
@@ -358,7 +360,7 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
       <aside className="mt-setup" aria-label="Meeting setup">
         <header className="mt-setup-head">
           <h2 className="mt-title">Agent meeting</h2>
-          <p className="mt-hint">You run this meeting. Nothing happens until you start it, and an agent speaks only when you call it.</p>
+          <p className="mt-hint">Nothing happens until you start the meeting. Who runs it is your choice under Moderator.</p>
         </header>
         <div className="mt-setup-body">
           <div className="mt-card">
@@ -429,7 +431,7 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
         {chat.phase === "idle" ? (
           <div className="mt-empty">
             <p className="mt-empty-title">The room is ready.</p>
-            <p className="mt-hint">{projectRoot ? "Start the meeting, then call an agent by name or ask about its area. Nothing runs before you start." : "Open a project to hold a meeting about it."}</p>
+            <p className="mt-hint">{!projectRoot ? "Open a project to hold a meeting about it." : moderator === "agent" ? "Start the meeting: the Moderator asks every agent in turn, then closes it. Nothing runs before you start." : "Start the meeting, then call an agent by name or ask about its area. Nothing runs before you start."}</p>
             <Button tone="primary" onClick={start} disabled={!projectRoot}>Start meeting</Button>
           </div>
         ) : (
