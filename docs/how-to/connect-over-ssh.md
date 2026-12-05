@@ -522,6 +522,9 @@ You need Tailscale on the server and on the iPhone, signed in to the same tailne
 2. In the desktop app, open **Settings → Phone and browser** while connected to the SSH server. Turn on
    **Phone Talk over Tailscale**.
 3. Press **Stop server**, then **Connect**. The switch applies only when the server core starts.
+   Turning it off also takes effect only after **Stop server**, then **Connect**: a phone that is already paired
+   keeps access until then. The pairing is not removed by the switch. To remove a phone now, turn the switch back
+   on and press **Revoke** for that device in the same card.
 4. The same card now shows a pairing QR code. On the iPhone, open the **Talk** tab, choose pairing, and scan it.
 5. Tap the microphone once and ask. The reply is read aloud, then Talk listens again until you press Stop.
 

@@ -149,6 +149,11 @@ test("SSH mode card with ssh: no local capability switches, and the SSH sentence
   assert.doesNotMatch(html, /Open Server/);
 });
 
+test("the SSH off note tells the user that a paired phone keeps access until the core restarts, and how to revoke now", () => {
+  // The loaded Off state is not rendered (static render runs no effects), so the sentence is pinned as the constant.
+  assert.equal(bridge.SSH_OFF_RESTART_NOTE, "A phone that is already paired keeps access until the server core restarts: use Server → Stop server, then Connect. To remove a phone now, turn this back on and press Revoke.");
+});
+
 test("the Phone and browser group keeps its local rendering: the tabs and no Phone Talk switch", () => {
   const html = render(h(bridge.default), env({}));
   assert.match(html, /role="tab"[^>]*>Online</);

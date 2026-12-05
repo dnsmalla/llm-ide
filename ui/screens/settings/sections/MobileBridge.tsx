@@ -15,6 +15,8 @@ import SyncSection from "./SyncSection.tsx";
  *  sync) is not the one the phone would reach. Only Talk over Tailscale pairs a phone with the server. */
 export const SSH_UNAVAILABLE_NOTE = "Phone and browser pairing needs this computer's own core. Turn on Phone Talk over Tailscale to pair an iPhone with this server for voice Talk.";
 export const SSH_PHONE_TALK_HINT = "Lets your iPhone talk to this server's Claude by voice over Tailscale, also while this computer is off. Applies the next time the server core starts (Server → Stop server, then Connect).";
+/** Shown under SSH_UNAVAILABLE_NOTE when the switch is off: turning it off cuts access only at the next core start. */
+export const SSH_OFF_RESTART_NOTE = "A phone that is already paired keeps access until the server core restarts: use Server → Stop server, then Connect. To remove a phone now, turn this back on and press Revoke.";
 
 type Tab = "online" | "offline";
 const TABS: readonly { id: Tab; label: string; hint: string }[] = [
@@ -61,7 +63,12 @@ function SshMobile(): ReactNode {
     <div className="st-stack">
       <Switch label="Phone Talk over Tailscale" checked={on === true} disabled={on === null} hint={SSH_PHONE_TALK_HINT} onChange={save} />
       <ErrorText text={error} />
-      {on === null ? null : on ? <HostApiPairing client={client} ssh /> : <p className="st-hint" role="status">{SSH_UNAVAILABLE_NOTE}</p>}
+      {on === null ? null : on ? <HostApiPairing client={client} ssh /> : (
+        <>
+          <p className="st-hint" role="status">{SSH_UNAVAILABLE_NOTE}</p>
+          <p className="st-hint">{SSH_OFF_RESTART_NOTE}</p>
+        </>
+      )}
     </div>
   );
 }
