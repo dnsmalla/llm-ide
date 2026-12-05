@@ -1,44 +1,111 @@
-.mt-screen { display: flex; flex-direction: column; gap: 14px; padding: 16px; min-width: 0; max-width: 1180px; }
-.mt-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; justify-content: space-between; }
-.mt-title { margin: 0; font-size: 16px; font-weight: 600; }
-.mt-hint { margin: 4px 0 0; color: var(--tok-color-text-muted); font-size: 12px; max-width: 64ch; }
-.mt-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.mt-running { margin: 0; color: var(--tok-color-text-muted); }
-.mt-areas { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0; padding: 0; }
-.mt-area { display: flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--tok-color-border); border-radius: 999px; background: var(--tok-color-surface); font-size: 12px; }
-.mt-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--tok-color-text-muted); }
-.mt-area[data-status="ok"] .mt-dot { background: var(--tok-color-success); }
-.mt-area[data-status="warn"] .mt-dot { background: var(--tok-color-warning); }
-.mt-area[data-status="fail"] .mt-dot { background: var(--tok-color-danger); }
-.mt-area-name { font-weight: 600; }
-.mt-area-status { color: var(--tok-color-text-muted); }
-.mt-lines { display: flex; flex-direction: column; list-style: none; margin: 0; padding: 0; border: 1px solid var(--tok-color-border); border-radius: 8px; background: var(--tok-color-surface); }
-.mt-line { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px; padding: 8px 12px; border-top: 1px solid var(--tok-color-border); font-size: 13px; line-height: 1.45; }
-.mt-line:first-child { border-top: 0; }
-.mt-speaker { font-weight: 600; }
-.mt-line[data-speaker="moderator"] .mt-speaker, .mt-line[data-speaker="notes"] .mt-speaker { color: var(--tok-color-text-muted); }
-.mt-text { overflow-wrap: anywhere; }
-.mt-foot { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
-.mt-agents { display: flex; flex-direction: column; gap: 8px; }
-.mt-subtitle { margin: 0; font-size: 13px; font-weight: 600; }
-.mt-agent-list { display: flex; flex-direction: column; list-style: none; margin: 0; padding: 0; border: 1px solid var(--tok-color-border); border-radius: 8px; background: var(--tok-color-surface); }
-.mt-agent { display: grid; grid-template-columns: 140px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 6px 12px; border-top: 1px solid var(--tok-color-border); font-size: 13px; }
+/* The Agent tab of Live: the meeting's setup at the left, its chat at the right. Colours come from the theme tokens.
+   The kit's Button, Field and inputs take their sizes from the Settings scale on .st-root
+   (ui/screens/settings/settings.css); the first rule keeps that scale and replaces the page layout .st-root also sets. */
+.mt-screen.st-root { display: grid; grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); gap: 16px; box-sizing: border-box; height: 100%; min-height: 0; padding: 16px; background: none; font-size: 13px; }
+.mt-title { margin: 0; font-size: 15px; font-weight: 600; }
+.mt-hint { margin: 0; color: var(--tok-color-text-muted); font-size: 12px; line-height: 1.45; }
+.mt-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.mt-row { display: flex; gap: 10px; align-items: center; justify-content: space-between; min-width: 0; }
+
+/* Setup: the cards scroll, the room stays in view under them. */
+.mt-setup { display: flex; flex-direction: column; gap: 12px; min-height: 0; min-width: 0; }
+.mt-setup-head { display: flex; flex: none; flex-direction: column; gap: 4px; }
+.mt-setup-body { display: flex; flex: 1; flex-direction: column; gap: 12px; min-height: 0; overflow-y: auto; }
+.mt-card { display: flex; flex: none; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--tok-color-border); border-radius: 12px; background: var(--tok-color-surface); }
+.mt-label { margin: 0; color: var(--tok-color-text-muted); font-size: 11px; font-weight: 600; letter-spacing: .5px; text-transform: uppercase; }
+.mt-value { min-width: 0; margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.mt-agent-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.mt-agent { display: flex; gap: 10px; align-items: center; min-width: 0; padding: 6px 0; border-top: 1px solid var(--tok-color-border); }
 .mt-agent:first-child { border-top: 0; }
+.mt-agent-text { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 .mt-agent-name { font-weight: 600; overflow-wrap: anywhere; }
-.mt-agent-detail { color: var(--tok-color-text-muted); overflow-wrap: anywhere; }
-.mt-new { display: flex; flex-direction: column; gap: 8px; max-width: 520px; padding: 12px; border: 1px solid var(--tok-color-border); border-radius: 8px; background: var(--tok-color-surface); }
-.mt-actions { align-items: center; }
-.mt-sound { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.mt-volume { display: flex; align-items: center; gap: 6px; }
-.mt-stage { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
-.mt-stage[data-captions="true"] { grid-template-columns: minmax(0, 1fr) minmax(260px, 380px); }
-.mt-main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-.mt-cc { display: flex; flex-direction: column; gap: 8px; min-width: 0; position: sticky; top: 0; max-height: 70vh; }
-.mt-cc .mt-lines { overflow-y: auto; position: relative; }
-.mt-cc .mt-line { grid-template-columns: minmax(0, 1fr); gap: 2px; }
-.mt-line[aria-current="true"] { background: color-mix(in srgb, var(--tok-color-accent) 14%, var(--tok-color-surface)); }
-@media (max-width: 760px) { .mt-stage[data-captions="true"] { grid-template-columns: minmax(0, 1fr); } }
-/* The kit's Button, Field and input take their sizes from the Settings scale on .st-root (ui/screens/settings/settings.css).
-   This keeps that scale and undoes the page layout .st-root also sets. */
-.mt-screen.st-root { display: flex; flex-direction: column; height: auto; background: none; }
+.mt-agent-detail { color: var(--tok-color-text-muted); font-size: 11px; overflow-wrap: anywhere; }
+.mt-agent .st-btn { min-height: 26px; padding: 0 10px; }
+.mt-new { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--tok-color-border); }
+.mt-volume { display: flex; flex: 1; gap: 8px; align-items: center; min-width: 0; }
+.mt-volume input { flex: 1; min-width: 0; accent-color: var(--tok-color-accent); }
+
+/* A speaker's icon. Its own colour while it waits; the turn colours are the same for everyone, so a turn is seen at once:
+   amber while the agent is asked and works on its answer, green while its answer is read aloud. */
+.mt-avatar { --tone: var(--tok-color-text-muted); display: inline-flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 28px; border: 1.5px solid color-mix(in srgb, var(--tone) 55%, transparent); border-radius: 50%; background: color-mix(in srgb, var(--tone) 16%, var(--tok-color-surface)); color: var(--tone); font-size: 11px; font-weight: 700; letter-spacing: .3px; transition: background-color .2s, border-color .2s, color .2s, box-shadow .2s; }
+.mt-avatar[data-large] { width: 40px; height: 40px; font-size: 13px; }
+.mt-avatar[data-tone="1"] { --tone: var(--tok-color-accent2); }
+.mt-avatar[data-tone="2"] { --tone: var(--tok-color-category-purple); }
+.mt-avatar[data-tone="3"] { --tone: var(--tok-color-accent); }
+.mt-avatar[data-tone="4"] { --tone: var(--tok-color-category-amber); }
+.mt-avatar[data-tone="5"] { --tone: color-mix(in srgb, var(--tok-color-accent2) 50%, var(--tok-color-category-purple)); }
+.mt-avatar[data-turn="asked"] { border-color: var(--tok-color-warning); background: var(--tok-color-warning); color: var(--tok-color-body); }
+.mt-avatar[data-turn="speaking"] { border-color: var(--tok-color-success); background: var(--tok-color-success); color: var(--tok-color-body); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tok-color-success) 30%, transparent); }
+
+/* In the room: every attendee's icon. The seat of the one whose turn it is takes the turn colour too. */
+.mt-room-card { flex: none; }
+.mt-room { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; }
+.mt-seat { display: flex; flex-direction: column; gap: 4px; align-items: center; min-width: 0; padding: 8px 4px 6px; border: 1px solid transparent; border-radius: 10px; text-align: center; transition: background-color .2s, border-color .2s; }
+.mt-seat[data-turn="asked"] { border-color: color-mix(in srgb, var(--tok-color-warning) 55%, transparent); background: color-mix(in srgb, var(--tok-color-warning) 10%, transparent); }
+.mt-seat[data-turn="speaking"] { border-color: color-mix(in srgb, var(--tok-color-success) 55%, transparent); background: color-mix(in srgb, var(--tok-color-success) 12%, transparent); }
+.mt-seat-name { max-width: 100%; overflow: hidden; font-size: 11px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.mt-seat-turn { min-height: 14px; color: var(--tok-color-text-muted); font-size: 10px; font-weight: 600; }
+.mt-seat[data-turn="asked"] .mt-seat-turn { color: var(--tok-color-warning); }
+.mt-seat[data-turn="speaking"] .mt-seat-turn { color: var(--tok-color-success); }
+
+/* Chat */
+.mt-chat { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--tok-color-border); border-radius: 14px; background: var(--tok-color-surface); }
+.mt-chat-head { display: flex; flex: none; gap: 12px; align-items: center; justify-content: space-between; padding: 10px 16px; border-bottom: 1px solid var(--tok-color-border); }
+.mt-chat-title { display: flex; gap: 10px; align-items: center; min-width: 0; }
+.mt-phase { display: inline-flex; gap: 6px; align-items: center; padding: 2px 10px; border-radius: 999px; background: color-mix(in srgb, var(--tok-color-text-muted) 14%, transparent); color: var(--tok-color-text-muted); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.mt-phase::before { width: 6px; height: 6px; border-radius: 50%; background: currentColor; content: ""; }
+.mt-phase[data-phase="open"] { background: color-mix(in srgb, var(--tok-color-success) 14%, transparent); color: var(--tok-color-success); }
+.mt-empty { display: flex; flex: 1; flex-direction: column; gap: 10px; align-items: center; justify-content: center; padding: 32px 24px; text-align: center; }
+.mt-empty-title { margin: 0; font-size: 18px; font-weight: 600; }
+.mt-empty .mt-hint { max-width: 46ch; margin-bottom: 6px; }
+.mt-log { flex: 1; min-height: 0; padding: 16px; overflow-y: auto; background: var(--tok-color-body); }
+.mt-msgs { display: flex; flex-direction: column; gap: 14px; margin: 0; padding: 0; list-style: none; }
+.mt-msg { display: flex; gap: 10px; align-items: flex-start; max-width: min(720px, 88%); }
+.mt-msg[data-role="user"] { align-self: flex-end; }
+.mt-bubble { min-width: 0; padding: 10px 12px; border: 1px solid var(--tok-color-border); border-radius: 4px 14px 14px 14px; background: var(--tok-color-surface); line-height: 1.5; overflow-wrap: anywhere; transition: border-color .2s, box-shadow .2s; }
+.mt-msg[data-role="user"] .mt-bubble { border-color: transparent; border-radius: 14px 4px 14px 14px; background: color-mix(in srgb, var(--tok-color-accent) 22%, var(--tok-color-surface)); }
+.mt-msg[data-role="moderator"] .mt-bubble { background: color-mix(in srgb, var(--tok-color-text-muted) 8%, var(--tok-color-surface)); }
+.mt-msg[aria-current="true"] .mt-bubble { border-color: var(--tok-color-success); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tok-color-success) 16%, transparent); }
+.mt-msg-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 4px; }
+.mt-msg-name { font-weight: 600; }
+.mt-status { --tint: var(--tok-color-text-muted); display: inline-flex; gap: 5px; align-items: center; padding: 1px 8px; border-radius: 999px; background: color-mix(in srgb, var(--tint) 14%, transparent); color: var(--tint); font-size: 11px; font-weight: 600; }
+.mt-status[data-status="ok"] { --tint: var(--tok-color-success); }
+.mt-status[data-status="warn"] { --tint: var(--tok-color-warning); }
+.mt-status[data-status="fail"] { --tint: var(--tok-color-danger); }
+.mt-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.mt-msg-text { margin: 0; white-space: pre-wrap; }
+.mt-evidence { margin-top: 8px; color: var(--tok-color-text-muted); font-size: 12px; }
+.mt-evidence summary { font-weight: 600; cursor: pointer; }
+.mt-evidence ul { display: flex; flex-direction: column; gap: 2px; margin: 6px 0 0; padding-left: 18px; }
+.mt-msg-foot { margin: 6px 0 0; color: var(--tok-color-text-muted); font-size: 11px; }
+.mt-msg[data-role="waiting"] { align-items: center; color: var(--tok-color-text-muted); }
+.mt-msg[data-role="waiting"] .st-btn { min-height: 26px; padding: 0 10px; }
+.mt-typing { display: inline-flex; gap: 8px; align-items: center; font-size: 12px; }
+.mt-dots { display: inline-flex; gap: 3px; }
+.mt-dots i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .4; }
+.mt-chat > .ui-banner, .mt-allow { flex: none; margin: 10px 16px 0; width: auto; }
 .mt-allow { display: flex; flex-direction: column; gap: 8px; }
+.mt-compose { display: flex; flex: none; flex-direction: column; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--tok-color-border); }
+.mt-quick { display: flex; flex-wrap: wrap; gap: 6px; }
+.mt-quick .st-btn { min-height: 28px; padding: 0 12px; border-radius: 999px; }
+.mt-form { display: flex; gap: 8px; align-items: flex-end; }
+.mt-input { flex: 1; min-width: 0; min-height: 44px; padding: 10px 12px; line-height: 1.4; resize: none; }
+.mt-ended { display: flex; flex: none; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; padding: 12px 16px; border-top: 1px solid var(--tok-color-border); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .mt-dots i { animation: mt-blink 1.2s infinite ease-in-out; }
+  .mt-dots i:nth-child(2) { animation-delay: .2s; }
+  .mt-dots i:nth-child(3) { animation-delay: .4s; }
+  .mt-avatar[data-turn="asked"] { animation: mt-asked 1.4s infinite ease-in-out; }
+  .mt-avatar[data-turn="speaking"] { animation: mt-speaking 1.1s infinite ease-in-out; }
+}
+@keyframes mt-blink { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
+@keyframes mt-asked { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--tok-color-warning) 45%, transparent); } 50% { box-shadow: 0 0 0 6px transparent; } }
+@keyframes mt-speaking { 0%, 100% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--tok-color-success) 40%, transparent); } 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--tok-color-success) 12%, transparent); } }
+
+/* A narrow window: the setup above the chat, and the page scrolls. */
+@media (max-width: 860px) {
+  .mt-screen.st-root { grid-template-columns: minmax(0, 1fr); height: auto; }
+  .mt-setup-body { overflow: visible; }
+  .mt-chat { min-height: 480px; max-height: 85vh; }
+}

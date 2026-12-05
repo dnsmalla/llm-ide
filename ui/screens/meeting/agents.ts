@@ -25,7 +25,8 @@ export const DEFAULT_AGENTS: MeetingAgents = Object.freeze({ off: [], custom: []
 const PREFIX = "llmide.meeting.agents.v1:";
 // The same rules as the core's parseCustomAgent (extension/agents/repo-status.mjs).
 const NAME_RE = /^[\p{L}\p{N}][\p{L}\p{N} _-]{0,29}$/u;
-const RESERVED = new Set(["moderator", "note taker", ...BUILTIN_AGENTS.map((a) => a.label.toLowerCase())]);
+// "you" is the user's own name in the chat (chat.ts USER).
+const RESERVED = new Set(["moderator", "note taker", "you", ...BUILTIN_AGENTS.map((a) => a.label.toLowerCase())]);
 
 /** A folder as the core accepts it: relative to the project and inside it. "" is the whole project ("."). Null when refused. */
 export function normalizeFolder(input: string): string | null {

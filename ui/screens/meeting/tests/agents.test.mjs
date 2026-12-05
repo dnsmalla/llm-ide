@@ -36,7 +36,7 @@ test("a new agent is a name and a folder of the project; both are checked", () =
   assert.deepEqual(meetingArgs(added.agents).custom, ["Tests=extension/tests"]);
   assert.deepEqual(addFolderAgent(DEFAULT_AGENTS, "All", "").agents.custom, [{ name: "All", folder: "." }]);
   const refused = [["", "src"], ["Bad/name", "src"], ["x".repeat(31), "src"], ["Tests", "/etc"], ["Tests", "../x"], ["Tests", "~/x"], ["Tests", "C:/x"], ["Tests", ":(top)x"], ["Tests", "-rf"],
-    ["Moderator", "src"], ["note taker", "src"], ["code agent", "src"]];
+    ["Moderator", "src"], ["note taker", "src"], ["code agent", "src"], ["You", "src"]];
   for (const [name, folder] of refused) {
     const r = addFolderAgent(DEFAULT_AGENTS, name, folder);
     assert.equal(r.ok, false, `${name} / ${folder}`);

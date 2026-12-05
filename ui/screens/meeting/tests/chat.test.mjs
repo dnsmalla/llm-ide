@@ -1,0 +1,75 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { EMPTY_CHAT, MAX_SAVED_LINES, chatReducer, decodeReply, initials, spokenText, transcriptLines, worthSaving } from "../chat.ts";
+
+const reply = (over = {}) => ({ speaker: "Code agent", status: "warn", facts: ["3 files changed."], text: "Warning. Three files wait.", model: "claude-haiku-5-5", note: null, ...over });
+const run = (...actions) => actions.reduce(chatReducer, EMPTY_CHAT);
+
+test("nothing happens before the user starts: questions and replies are ignored while the meeting is not open", () => {
+  assert.equal(chatReducer(EMPTY_CHAT, { type: "ask", text: "hi", to: null }), EMPTY_CHAT);
+  assert.equal(chatReducer(EMPTY_CHAT, { type: "reply", reply: reply() }), EMPTY_CHAT);
+  assert.equal(chatReducer(EMPTY_CHAT, { type: "end" }), EMPTY_CHAT);
+  assert.deepEqual([EMPTY_CHAT.phase, EMPTY_CHAT.messages.length, EMPTY_CHAT.waiting], ["idle", 0, null]);
+});
+
+test("start opens the meeting with the Moderator saying who is here and that nobody speaks until asked", () => {
+  const s = run({ type: "start", attendees: ["Docs agent", "Tests"] });
+  assert.equal(s.phase, "open");
+  assert.equal(s.waiting, null);
+  assert.deepEqual(s.messages.map((m) => [m.id, m.role, m.speaker]), [[1, "moderator", "Moderator"]]);
+  assert.match(s.messages[0].text, /^The meeting is open\. Here: Docs agent, Tests\. Nobody speaks until you ask/);
+});
+
+test("a question waits for its answer; a second question is not taken meanwhile; the answer carries status and evidence", () => {
+  let s = run({ type: "start", attendees: ["Code agent"] }, { type: "ask", text: "Code agent, status?", to: null });
+  assert.equal(s.waiting, "the agents");
+  assert.deepEqual(s.messages.at(-1), { id: 2, role: "user", speaker: "You", text: "Code agent, status?", status: null, facts: [], model: null, note: null });
+  assert.equal(chatReducer(s, { type: "ask", text: "another", to: null }), s);
+  s = chatReducer(s, { type: "reply", reply: reply() });
+  assert.equal(s.waiting, null);
+  assert.deepEqual(s.messages.at(-1), { id: 3, role: "agent", speaker: "Code agent", text: "Warning. Three files wait.", status: "warn", facts: ["3 files changed."], model: "claude-haiku-5-5", note: null });
+  assert.equal(chatReducer(run({ type: "start", attendees: ["Docs agent"] }, { type: "ask", text: "x", to: "Docs agent" }), { type: "failed" }).waiting, null);
+  assert.equal(run({ type: "start", attendees: ["Docs agent"] }, { type: "ask", text: "x", to: "Docs agent" }).waiting, "Docs agent");
+});
+
+test("the Moderator's answer is a moderator message; ending stops the wait and closes the meeting; reset clears it", () => {
+  let s = run({ type: "start", attendees: ["Docs agent"] }, { type: "ask", text: "hello", to: null }, { type: "reply", reply: reply({ speaker: "Moderator", status: null, facts: [], text: "Who should answer?", model: null }) });
+  assert.equal(s.messages.at(-1).role, "moderator");
+  s = chatReducer(chatReducer(s, { type: "ask", text: "docs?", to: null }), { type: "end" });
+  assert.deepEqual([s.phase, s.waiting], ["ended", null]);
+  assert.equal(chatReducer(s, { type: "reply", reply: reply() }), s, "a late answer after the end is dropped");
+  assert.equal(chatReducer(s, { type: "reset" }), EMPTY_CHAT);
+});
+
+test("decodeReply reads the task's answer and refuses a failed or empty one in the task's words", () => {
+  const answer = { ok: true, summary: "x", output: "[Code agent] Warning. Three files wait.", warnings: ["The model could not be reached, so Code agent read out its facts."],
+    result: { kind: "reply", speaker: "Code agent", area: "code", status: "warn", facts: ["3 files changed.", 7], text: "Warning. Three files wait.", model: null } };
+  assert.deepEqual(decodeReply(answer), { speaker: "Code agent", status: "warn", facts: ["3 files changed."], text: "Warning. Three files wait.", model: null, note: "The model could not be reached, so Code agent read out its facts." });
+  assert.equal(decodeReply({ ...answer, warnings: [], result: { ...answer.result, status: "weird", model: "m" } }).status, null);
+  assert.throws(() => decodeReply({ ok: false, summary: "Ask the agents a question." }), /Ask the agents a question/);
+  assert.throws(() => decodeReply({ ok: true, result: { speaker: "", text: "" } }), /empty answer/);
+  assert.throws(() => decodeReply(null), /no answer/);
+});
+
+test("the voice says the speaker's name first; the saved lines are speaker, tab, one-line text", () => {
+  assert.equal(spokenText({ speaker: "Docs agent", text: "OK. All links work." }), "Docs agent. OK. All links work.");
+  const s = run({ type: "start", attendees: ["Code agent"] }, { type: "ask", text: "Code agent,\n status?", to: null }, { type: "reply", reply: reply() });
+  assert.deepEqual(transcriptLines(s.messages).slice(1), ["You\tCode agent, status?", "Code agent\tWarning. Three files wait."]);
+  assert.equal(worthSaving(s.messages), true);
+  assert.equal(worthSaving(run({ type: "start", attendees: ["Code agent"] }).messages), false);
+  const long = Array.from({ length: MAX_SAVED_LINES + 5 }, (_, i) => ({ ...s.messages[1], id: i + 1 }));
+  assert.equal(transcriptLines(long).length, MAX_SAVED_LINES, "the core files no more lines than this");
+});
+
+test("initials make a short avatar from any name", () => {
+  assert.deepEqual(["Docs agent", "Self-Heal agent", "iOS app", "Tests", "Moderator", "You", "  "].map(initials), ["D", "SH", "IA", "T", "M", "Y", "?"]);
+});
+
+test("a question asked again because it got no answer is written once; after an answer it is a new question", () => {
+  const ask = { type: "ask", text: "Code agent, status?", to: "Code agent" };
+  let s = run({ type: "start", attendees: ["Code agent"] }, ask, { type: "failed" }, ask);
+  assert.equal(s.waiting, "Code agent");
+  assert.equal(s.messages.filter((m) => m.role === "user").length, 1);
+  s = chatReducer(chatReducer(s, { type: "reply", reply: reply() }), ask);
+  assert.equal(s.messages.filter((m) => m.role === "user").length, 2);
+});

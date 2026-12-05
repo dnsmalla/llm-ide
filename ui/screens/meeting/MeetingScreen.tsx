@@ -1,87 +1,66 @@
-// The Meeting screen (the Agent tab of Live): start the Repo Status Meeting, hear it and read it. The core decides
-// every status and files the meeting (extension/agents/tasks/status-meeting.mjs). This screen starts the task, reads
-// the lines aloud with the webview's own voices (speech.ts) and shows them at the side as captions.
-import { useEffect, useRef, useState } from "react";
+// The Agent tab of Live: a meeting room. Left, the setup (project, agents, model, voice) and who is in the room;
+// right, the chat. The meeting is the user's: nothing is asked of the core until they start it and ask, an agent
+// answers only when it is called, and the chat is saved only when they say so. The core decides every status
+// (extension/agents/tasks/status-meeting.mjs); this screen shows it and reads the answers aloud.
+import { useEffect, useReducer, useRef, useState } from "react";
 import { Button, Chip, ErrorText, Field, StatusBanner } from "@llmide/ui-kit";
-import { STATUS_LABEL, needsFolderAllowed, type MeetingLine, type MeetingView } from "./meeting-model.ts";
+import { needsFolderAllowed } from "./meeting-model.ts";
 import { DEFAULT_AGENTS, addFolderAgent, attendees, meetingArgs, removeAgent, removedBuiltins, restoreBuiltin, type MeetingAgents, type MeetingArgs } from "./agents.ts";
-import { readLines, type SoundPrefs, type Voice } from "./speech.ts";
+import { EMPTY_CHAT, MAX_SAVED_LINES, MODERATOR, STATUS_LABEL, chatReducer, initials, spokenText, transcriptLines, worthSaving, type AgentReply, type ChatMessage, type ChatState } from "./chat.ts";
+import { createMeetingFlow, type FlowIo } from "./flow.ts";
+import { chosenVoice, voiceIndexFor, voiceOrder, type SoundPrefs, type Voice, type VoiceChoices } from "./speech.ts";
 
 export interface MeetingDeps {
-  run(projectRoot: string, signal: AbortSignal, args: MeetingArgs): Promise<MeetingView>;
+  /** One question to the agents (meeting-model.ts askAgent). `to` is the agent the user picked, or null. */
+  ask(projectRoot: string, question: string, to: string | null, args: MeetingArgs, signal: AbortSignal): Promise<AgentReply>;
+  /** Saves the chat as a meeting in the Library; resolves the core's confirmation. */
+  save(projectRoot: string, lines: string[]): Promise<string>;
+  /** The model the meeting uses, as Settings has it. */
+  modelLabel(): Promise<string>;
+  /** Puts the project folder on the account's allowed list. */
+  allowProject(projectRoot: string): Promise<void>;
   openLibrary(): void;
   openModelSettings(): void;
-  /** Puts the project folder on the account's allowed list (meeting-model.ts allowProjectFolder). */
-  allowProject(projectRoot: string): Promise<void>;
-  /** The project's attendee list (agents.ts readAgents / writeAgents). */
+  openVoiceSettings(): void;
   readAgents(projectRoot: string): MeetingAgents;
   writeAgents(projectRoot: string, agents: MeetingAgents): void;
-  /** The agents' voices (speech.ts createVoice), and the user's sound and captions choice. */
   voice: Voice;
   readSound(): SoundPrefs;
   writeSound(prefs: SoundPrefs): void;
+  readVoices(): VoiceChoices;
 }
 
-type Phase = "idle" | "running" | "done" | "failed";
+/** What an agent's icon shows: waiting its turn, being asked, or speaking. */
+type Turn = "idle" | "asked" | "speaking";
+const TONES = 6;
+const STATUS_QUESTION = "What is your status?";
+const projectName = (root: string): string => root.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || root;
 
-const speakerKind = (speaker: string): string => (speaker === "Moderator" ? "moderator" : speaker === "Note taker" ? "notes" : "agent");
-
-/** The meeting's lines at the side, like captions: the lines spoken so far, with the one being spoken marked. */
-export function Captions({ lines, revealed, spoken }: { lines: readonly MeetingLine[]; revealed: number; spoken: number | null }) {
-  const current = useRef<HTMLLIElement | null>(null);
-  // Follow the reading: the line being spoken (or the newest one) stays in view. Only the captions list scrolls
-  // (it is the line's offset parent, meeting.css): the page stays where the user left it.
-  useEffect(() => {
-    const line = current.current;
-    const box = line?.parentElement;
-    if (line && box) box.scrollTop = Math.max(0, line.offsetTop + line.offsetHeight - box.clientHeight);
-  }, [spoken, revealed]);
-  const shown = lines.slice(0, revealed);
-  const follow = spoken ?? shown.length - 1;
-  return (
-    <aside className="mt-cc" aria-label="Captions">
-      <h3 className="mt-subtitle">Captions</h3>
-      {shown.length === 0
-        ? <p className="mt-hint">The captions appear here as the agents speak.</p>
-        : (
-          <ol className="mt-lines">
-            {shown.map((line, i) => (
-              <li key={i} ref={i === follow ? current : undefined} className="mt-line" data-speaker={speakerKind(line.speaker)} aria-current={i === spoken ? "true" : undefined}>
-                <span className="mt-speaker">{line.speaker}</span>
-                <span className="mt-text">{line.text}</span>
-              </li>
-            ))}
-          </ol>
-        )}
-    </aside>
-  );
+/** A speaker's round icon: its initials, a colour of its own, and a ring while it is its turn. */
+function Avatar({ name, tone, turn = "idle", large = false }: { name: string; tone: number; turn?: Turn; large?: boolean }) {
+  return <span className="mt-avatar" data-tone={tone % TONES} data-turn={turn} data-large={large || undefined} aria-hidden="true">{initials(name)}</span>;
 }
 
-function MeetingResult({ view, captions, onOpenLibrary }: { view: MeetingView; captions: boolean; onOpenLibrary: () => void }) {
+/** Who is in the room, as icons. The one whose turn it is changes colour: asked (answering) or speaking (read aloud). */
+export function Room({ people, turnOf }: { people: readonly { name: string; tone: number }[]; turnOf(name: string): Turn }) {
   return (
-    <div className="mt-main">
-      <ul className="mt-areas" aria-label="Status of each area">
-        <li className="mt-area" data-status={view.overall}>
-          <span className="mt-dot" aria-hidden="true" /><span className="mt-area-name">Overall</span><span className="mt-area-status">{STATUS_LABEL[view.overall]}</span>
-        </li>
-        {view.areas.map((a) => (
-          <li key={`${a.area}:${a.label}`} className="mt-area" data-status={a.status} title={a.facts.join(" ")}>
-            <span className="mt-dot" aria-hidden="true" /><span className="mt-area-name">{a.label}</span><span className="mt-area-status">{STATUS_LABEL[a.status]}</span>
+    <ul className="mt-room" aria-label="In the room">
+      {people.map((p) => {
+        const turn = turnOf(p.name);
+        return (
+          <li key={p.name} className="mt-seat" data-turn={turn}>
+            <Avatar name={p.name} tone={p.tone} turn={turn} large />
+            <span className="mt-seat-name">{p.name}</span>
+            <span className="mt-seat-turn">{turn === "speaking" ? "Speaking" : turn === "asked" ? "Answering" : ""}</span>
           </li>
-        ))}
-      </ul>
-      {view.warnings.map((w) => <StatusBanner key={w} severity="warning" message={w} />)}
-      {!captions && <p className="mt-hint">Captions are off. Turn on CC to read what the agents said.</p>}
-      <footer className="mt-foot">
-        <span className="mt-hint">{view.model ? `Written by ${view.model}.` : "No model wrote this meeting: each agent read out its facts."}</span>
-        <Button onClick={onOpenLibrary}>Open Library</Button>
-      </footer>
-    </div>
+        );
+      })}
+    </ul>
   );
 }
 
 /** Who attends: every agent with its Remove button, and New agent (a name and a folder of the project). */
-function AgentsPanel({ agents, disabled, onChange, initialAdding = false }: { agents: MeetingAgents; disabled: boolean; onChange(next: MeetingAgents): void; initialAdding?: boolean }) {
+function AgentsPanel({ agents, toneOf, disabled, onChange, initialAdding = false }: { agents: MeetingAgents; toneOf(name: string): number; disabled: boolean; onChange(next: MeetingAgents): void; initialAdding?: boolean }) {
   const [adding, setAdding] = useState(initialAdding);
   const [name, setName] = useState("");
   const [folder, setFolder] = useState("");
@@ -104,14 +83,16 @@ function AgentsPanel({ agents, disabled, onChange, initialAdding = false }: { ag
     close();
   };
   return (
-    <section className="mt-agents" aria-label="Agents in this meeting">
-      <h3 className="mt-subtitle">Agents in this meeting</h3>
+    <>
       <ul className="mt-agent-list">
         {list.map((a) => (
           <li key={a.key} className="mt-agent">
-            <span className="mt-agent-name">{a.label}</span>
-            <span className="mt-agent-detail">{a.detail}</span>
-            <Button onClick={() => onChange(removeAgent(agents, a.key))} disabled={disabled || list.length === 1} label={list.length === 1 ? "A meeting needs at least one agent" : `Remove ${a.label} from the meeting`}>Remove</Button>
+            <Avatar name={a.label} tone={toneOf(a.label)} />
+            <span className="mt-agent-text">
+              <span className="mt-agent-name">{a.label}</span>
+              <span className="mt-agent-detail">{a.detail}</span>
+            </span>
+            <Button onClick={() => onChange(removeAgent(agents, a.key))} disabled={disabled || list.length === 1} label={list.length === 1 ? `Remove ${a.label} (a meeting needs at least one agent)` : `Remove ${a.label} from the meeting`}>Remove</Button>
           </li>
         ))}
       </ul>
@@ -125,7 +106,7 @@ function AgentsPanel({ agents, disabled, onChange, initialAdding = false }: { ag
             </div>
           )}
           <Field label="Name" hint="For example: Tests"><input className="st-input" value={name} maxLength={30} onChange={(e) => setName(e.target.value)} /></Field>
-          <Field label="Folder in the project" hint="For example: extension/tests. The agent reports what git says about this folder: uncommitted work there, its last change, and how far the rest of the code moved since.">
+          <Field label="Folder in the project" hint="For example: extension/tests. The agent reports what git says about this folder.">
             <input className="st-input" value={folder} maxLength={160} onChange={(e) => setFolder(e.target.value)} />
           </Field>
           <ErrorText text={error} />
@@ -135,167 +116,330 @@ function AgentsPanel({ agents, disabled, onChange, initialAdding = false }: { ag
           </div>
         </div>
       )}
-    </section>
+    </>
   );
 }
 
-export function MeetingScreen({ active, projectRoot, deps, initial = null, initialAdding = false, initialNeedsAllow = false }: { active: boolean; projectRoot: string | null; deps: MeetingDeps; initial?: MeetingView | null; initialAdding?: boolean; initialNeedsAllow?: boolean }) {
-  const [phase, setPhase] = useState<Phase>(initial ? "done" : "idle");
-  const [view, setView] = useState<MeetingView | null>(initial);
+/** One message of the chat. A reply opens with its speaker's name, then an agent's status, and can show the evidence behind it. */
+function Message({ message, tone, speaking }: { message: ChatMessage; tone: number; speaking: boolean }) {
+  if (message.role === "user") return <li className="mt-msg" data-role="user"><div className="mt-bubble">{message.text}</div></li>;
+  return (
+    <li className="mt-msg" data-role={message.role} aria-current={speaking ? "true" : undefined}>
+      <Avatar name={message.speaker} tone={tone} turn={speaking ? "speaking" : "idle"} />
+      <div className="mt-bubble">
+        <div className="mt-msg-head">
+          <span className="mt-msg-name">{message.speaker}</span>
+          {message.status && <span className="mt-status" data-status={message.status}><span className="mt-dot" aria-hidden="true" />{STATUS_LABEL[message.status]}</span>}
+        </div>
+        <p className="mt-msg-text">{message.text}</p>
+        {message.facts.length > 0 && (
+          <details className="mt-evidence">
+            <summary>Evidence</summary>
+            <ul>{message.facts.map((fact, i) => <li key={i}>{fact}</li>)}</ul>
+          </details>
+        )}
+        {(message.note ?? message.model) && <p className="mt-msg-foot">{message.note ?? `Written by ${message.model}.`}</p>}
+      </div>
+    </li>
+  );
+}
+
+export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_CHAT, initialAdding = false, initialNeedsAllow = false }: {
+  active: boolean;
+  projectRoot: string | null;
+  deps: MeetingDeps;
+  initialChat?: ChatState;
+  initialAdding?: boolean;
+  initialNeedsAllow?: boolean;
+}) {
+  const [chat, dispatch] = useReducer(chatReducer, initialChat);
+  const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
-  // The core refused the project folder: it is not on the account's allowed list yet. The screen then offers to allow it.
-  const [needsAllow, setNeedsAllow] = useState(initialNeedsAllow);
-  const abortRef = useRef<AbortController | null>(null);
+  // The question the core refused because the project folder is not on the allowed list yet; it is asked again once allowed.
+  const [blocked, setBlocked] = useState<{ question: string; to: string | null } | null>(initialNeedsAllow ? { question: STATUS_QUESTION, to: null } : null);
+  const [saved, setSaved] = useState<{ state: "saving" | "done" | "failed"; text: string } | null>(null);
+  const [model, setModel] = useState("…");
+  // One question at a time, "Ask everyone" and Stop: flow.ts. One flow for the life of the screen.
+  const [flow] = useState(() => createMeetingFlow(initialChat.phase === "open"));
+  const logRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+
   // The screen is mounted once per project (the shell keys a section by project), so reading the list once is enough.
   const [agents, setAgents] = useState<MeetingAgents>(() => (projectRoot ? deps.readAgents(projectRoot) : DEFAULT_AGENTS));
   const changeAgents = (next: MeetingAgents) => {
     setAgents(next);
     if (projectRoot) deps.writeAgents(projectRoot, next);
   };
+  const here = attendees(agents).map((a) => a.label);
+  const people = [MODERATOR, ...here].map((name, i) => ({ name, tone: i }));
+  const toneOf = (name: string): number => Math.max(0, people.findIndex((p) => p.name === name));
 
-  // Sound and captions. `spoken` is the line being read aloud (null when nothing is); `revealed` is how many lines
-  // the captions show: they follow the voice, and show everything at once when the meeting is not read aloud.
+  // Sound. `speaking` is the speaker whose reply is being read aloud, or null.
   const [sound, setSound] = useState<SoundPrefs>(() => deps.readSound());
-  // The newest choice, for the reading that is under way: it asks for the volume before each line.
   const soundRef = useRef(sound);
-  const [spoken, setSpoken] = useState<number | null>(null);
-  const [revealed, setRevealed] = useState(initial ? initial.lines.length : 0);
-  const stopReading = useRef<(() => void) | null>(null);
+  const [speaking, setSpeaking] = useState<string | null>(null);
+  const canSpeak = deps.voice.available;
   const changeSound = (next: SoundPrefs) => {
     soundRef.current = next;
     setSound(next);
     deps.writeSound(next);
   };
-  /** Stops the voice, if it is reading, and shows every line. */
-  const endReading = (lines: readonly MeetingLine[]) => {
-    stopReading.current?.();
-    stopReading.current = null;
-    setSpoken(null);
-    setRevealed(lines.length);
+  const hush = () => {
+    deps.voice.cancel();
+    setSpeaking(null);
   };
-  const readAloud = (lines: readonly MeetingLine[]) => {
-    stopReading.current?.();
-    setRevealed(0);
-    stopReading.current = readLines(deps.voice, lines, () => soundRef.current.volume, (i) => {
-      if (i === null) {
-        stopReading.current = null;
-        setSpoken(null);
-        setRevealed(lines.length);
-        return;
-      }
-      setSpoken(i);
-      setRevealed(i + 1);
-    });
-  };
-  const canSpeak = deps.voice.available;
-  // The voice belongs to the visible meeting: while the Agent tab or the Live section is not shown nothing is read
-  // aloud, because the Stop button is then out of reach. The captions keep every line.
   const activeRef = useRef(active);
+  /** Reads a reply aloud, the speaker's name first. Resolves when it was said, or at once when the voice is off. */
+  const say = (reply: AgentReply): Promise<void> => {
+    if (!soundRef.current.on || !canSpeak || !activeRef.current) return Promise.resolve();
+    setSpeaking(reply.speaker);
+    const options = { voice: voiceIndexFor(reply.speaker, voiceOrder(here), deps.voice.voiceCount()), voiceName: chosenVoice(reply.speaker, deps.readVoices()), volume: soundRef.current.volume };
+    return deps.voice.speak(spokenText(reply), options).then(() => setSpeaking((now) => (now === reply.speaker ? null : now)));
+  };
+
+  // The model in use is a setting the panel shows; reading it runs no agent and no model.
+  useEffect(() => {
+    let live = true;
+    deps.modelLabel().then((label) => { if (live) setModel(label); }, () => { if (live) setModel("Set in Settings"); });
+    return () => { live = false; };
+  }, [deps]);
+  // Leaving the tab or the section stops the voice: its Stop button is then out of reach.
   useEffect(() => {
     activeRef.current = active;
-    if (active || !stopReading.current) return;
-    stopReading.current();
-    stopReading.current = null;
-    setSpoken(null);
-    if (view) setRevealed(view.lines.length);
-  }, [active, view]);
-
-  // A meeting still running when the screen goes away is cancelled (the core then files nothing), and the voice stops.
+    if (!active) {
+      flow.clearQueue();
+      deps.voice.cancel();
+      setSpeaking(null);
+    }
+  }, [active, deps, flow]);
+  // Leaving the screen ends what is under way.
   useEffect(() => () => {
-    abortRef.current?.abort();
-    stopReading.current?.();
-  }, []);
+    flow.close();
+    deps.voice.cancel();
+  }, [deps, flow]);
+  // Start, Send and Stop take away the button that had the focus: it goes to the message box, not nowhere.
+  const canType = active && chat.phase === "open" && chat.waiting === null;
+  useEffect(() => {
+    if (canType && (document.activeElement === null || document.activeElement === document.body)) inputRef.current?.focus();
+  }, [canType]);
+  // The newest message stays in view; only the chat scrolls.
+  useEffect(() => {
+    const log = logRef.current;
+    if (log) log.scrollTop = log.scrollHeight;
+  }, [chat.messages.length, chat.waiting]);
+
+  const open = chat.phase === "open";
+  // What this render gives the flow: a question keeps the effects of the render that asked it.
+  const io: FlowIo = {
+    ask: (question, to, signal) => (projectRoot ? deps.ask(projectRoot, question, to, meetingArgs(agents), signal) : Promise.reject(new Error("No project is open."))),
+    say,
+    onAsk: (question, to) => {
+      dispatch({ type: "ask", text: to ? `${to}, ${question.charAt(0).toLowerCase()}${question.slice(1)}` : question, to });
+      setError(null);
+      setBlocked(null);
+    },
+    onReply: (reply) => dispatch({ type: "reply", reply }),
+    onFailed: (e, question, to) => {
+      dispatch({ type: "failed" });
+      if (needsFolderAllowed(e)) setBlocked({ question, to });
+      else setError(e instanceof Error ? e.message : String(e));
+    },
+  };
+  /** The user's own message or button. */
+  const send = (question: string, to: string | null) => {
+    const asked = question.trim();
+    if (!asked || flow.busy()) return;
+    hush();
+    setDraft("");
+    flow.ask(io, asked, to);
+  };
+  const askEveryone = () => {
+    if (flow.busy()) return;
+    hush();
+    flow.askEach(io, STATUS_QUESTION, here);
+  };
 
   const start = () => {
-    if (!projectRoot || phase === "running") return;
-    const abort = new AbortController();
-    abortRef.current = abort;
-    endReading([]);
-    // Inside the click: some webviews only speak after a user gesture, and the answer arrives seconds later.
+    if (!projectRoot) return;
+    // Inside the click: some webviews only speak after a user gesture.
     if (sound.on) deps.voice.unlock();
-    setPhase("running");
+    setSaved(null);
     setError(null);
-    setNeedsAllow(false);
-    deps.run(projectRoot, abort.signal, meetingArgs(agents)).then(
-      (next) => {
-        if (abortRef.current !== abort) return;
-        setView(next);
-        setPhase("done");
-        if (soundRef.current.on && canSpeak && activeRef.current) readAloud(next.lines);
-        else endReading(next.lines);
-      },
-      (e: unknown) => {
-        if (abortRef.current !== abort) return;
-        if (!abort.signal.aborted && needsFolderAllowed(e)) setNeedsAllow(true);
-        else setError(abort.signal.aborted ? "The meeting was stopped. Nothing was filed." : e instanceof Error ? e.message : String(e));
-        setPhase("failed");
-      },
+    setBlocked(null);
+    flow.open();
+    dispatch({ type: "start", attendees: here });
+  };
+  const stopWaiting = () => {
+    flow.stop();
+    dispatch({ type: "failed" });
+  };
+  const stopVoice = () => {
+    flow.clearQueue();
+    hush();
+  };
+  const end = () => {
+    flow.close();
+    hush();
+    setBlocked(null);
+    dispatch({ type: "end" });
+  };
+  const save = () => {
+    if (!projectRoot || saved?.state === "saving") return;
+    setSaved({ state: "saving", text: "Saving…" });
+    deps.save(projectRoot, transcriptLines(chat.messages)).then(
+      (text) => setSaved({ state: "done", text }),
+      (e: unknown) => setSaved({ state: "failed", text: e instanceof Error ? e.message : String(e) }),
     );
   };
-  const stop = () => abortRef.current?.abort();
-  /** The user's own click: allow the folder, then hold the meeting they asked for. */
-  const allowAndStart = () => {
-    if (!projectRoot) return;
-    deps.allowProject(projectRoot).then(start, (e: unknown) => {
-      setNeedsAllow(false);
-      setError(e instanceof Error ? e.message : String(e));
-    });
+  const allowAndAsk = () => {
+    if (!projectRoot || !blocked) return;
+    const again = blocked;
+    deps.allowProject(projectRoot).then(
+      () => { setBlocked(null); flow.ask(io, again.question, again.to); },
+      (e: unknown) => { setBlocked(null); setError(e instanceof Error ? e.message : String(e)); },
+    );
   };
-  const done = view !== null && phase === "done";
-  const toggleSound = () => {
-    const next = { ...sound, on: !sound.on };
-    changeSound(next);
-    if (!next.on && view) endReading(view.lines);
+  const turnOf = (name: string): Turn => {
+    if (speaking === name) return "speaking";
+    if (chat.waiting === name || (chat.waiting === "the agents" && name === MODERATOR)) return "asked";
+    return "idle";
   };
+  const lastSpoken = speaking === null ? -1 : chat.messages.map((m) => m.speaker).lastIndexOf(speaking);
 
   return (
-    <section className="mt-screen st-root" aria-label="Status meeting">
-      <header className="mt-head">
-        <div>
-          <h2 className="mt-title">Status meeting</h2>
-          <p className="mt-hint">The agents below report the current state of the open project. Each status comes from checks the app runs itself; the model only writes the discussion.</p>
+    <section className="mt-screen st-root" aria-label="Agent meeting">
+      <aside className="mt-setup" aria-label="Meeting setup">
+        <header className="mt-setup-head">
+          <h2 className="mt-title">Agent meeting</h2>
+          <p className="mt-hint">You run this meeting. Nothing happens until you start it, and an agent speaks only when you call it.</p>
+        </header>
+        <div className="mt-setup-body">
+          <div className="mt-card">
+            <h3 className="mt-label">Project</h3>
+            <p className="mt-value">{projectRoot ? projectName(projectRoot) : "No project open"}</p>
+          </div>
+          {projectRoot && (
+            <div className="mt-card">
+              <h3 className="mt-label">Agents</h3>
+              <AgentsPanel agents={agents} toneOf={toneOf} disabled={chat.waiting !== null || speaking !== null} onChange={changeAgents} initialAdding={initialAdding} />
+            </div>
+          )}
+          <div className="mt-card">
+            <h3 className="mt-label">Model</h3>
+            <div className="mt-row">
+              <p className="mt-value">{model}</p>
+              <Button onClick={deps.openModelSettings} label="Choose the meeting's model in Settings, Model routing">Change…</Button>
+            </div>
+          </div>
+          <div className="mt-card">
+            <h3 className="mt-label">Voice</h3>
+            {canSpeak ? (
+              <>
+                <div className="mt-row">
+                  <Chip label={sound.on ? "Sound on" : "Sound off"} active={sound.on} onClick={() => { const next = { ...sound, on: !sound.on }; changeSound(next); if (!next.on) hush(); }} />
+                  <label className="mt-volume">
+                    <span className="mt-hint">Volume</span>
+                    <input type="range" min={0} max={100} step={5} value={sound.volume} disabled={!sound.on} aria-label="Voice volume" onChange={(e) => changeSound({ ...sound, volume: Number(e.target.value) })} />
+                  </label>
+                </div>
+                <div className="mt-actions">
+                  <Button onClick={deps.openVoiceSettings} label="Choose each agent's voice in Settings, General">Voices…</Button>
+                  {speaking !== null && <Button onClick={stopVoice}>Stop voice</Button>}
+                </div>
+              </>
+            ) : <p className="mt-hint">This window has no voice, so the agents answer in text only.</p>}
+          </div>
         </div>
-        <div className="mt-actions">
-          {phase === "running"
-            ? <Button onClick={stop} tone="danger">Stop</Button>
-            : <Button onClick={start} tone="primary" disabled={!projectRoot}>{view ? "Start a new meeting" : "Start meeting"}</Button>}
-          <Button onClick={deps.openModelSettings} label="Choose the meeting's model in Settings, Model routing">Model…</Button>
+        <div className="mt-card mt-room-card">
+          <h3 className="mt-label">In the room</h3>
+          <Room people={people} turnOf={turnOf} />
         </div>
-      </header>
-      <div className="mt-sound" role="group" aria-label="Sound and captions">
-        {canSpeak
-          ? (
-            <>
-              <Chip label="Sound" active={sound.on} onClick={toggleSound} />
-              <label className="mt-volume">
-                <span className="mt-hint">Volume</span>
-                <input type="range" min={0} max={100} step={5} value={sound.volume} disabled={!sound.on} aria-label="Voice volume" onChange={(e) => changeSound({ ...sound, volume: Number(e.target.value) })} />
-              </label>
-            </>
-          )
-          : <span className="mt-hint">This window has no voice, so the meeting is shown as captions only.</span>}
-        <Chip label="CC" active={sound.captions} onClick={() => changeSound({ ...sound, captions: !sound.captions })} />
-        {done && view && canSpeak && sound.on && (spoken !== null
-          ? <Button onClick={() => endReading(view.lines)}>Stop voice</Button>
-          : <Button onClick={() => readAloud(view.lines)}>Read aloud</Button>)}
+      </aside>
+
+      <div className="mt-chat" aria-label="Meeting chat">
+        <header className="mt-chat-head">
+          <div className="mt-chat-title">
+            <h2 className="mt-title">Meeting</h2>
+            <span className="mt-phase" data-phase={chat.phase}>{chat.phase === "idle" ? "Not started" : open ? "In progress" : "Ended"}</span>
+          </div>
+          <div className="mt-actions">
+            {open && <Button onClick={end}>End meeting</Button>}
+            {chat.phase === "ended" && <Button onClick={() => { setSaved(null); setError(null); dispatch({ type: "reset" }); }} disabled={saved?.state === "saving"}>New meeting</Button>}
+          </div>
+        </header>
+
+        {chat.phase === "idle" ? (
+          <div className="mt-empty">
+            <p className="mt-empty-title">The room is ready.</p>
+            <p className="mt-hint">{projectRoot ? "Start the meeting, then call an agent by name or ask about its area. Nothing runs before you start." : "Open a project to hold a meeting about it."}</p>
+            <Button tone="primary" onClick={start} disabled={!projectRoot}>Start meeting</Button>
+          </div>
+        ) : (
+          <div className="mt-log" ref={logRef} role="log" aria-label="Messages">
+            <ol className="mt-msgs">
+              {chat.messages.map((m, i) => <Message key={m.id} message={m} tone={toneOf(m.speaker)} speaking={i === lastSpoken} />)}
+              {chat.waiting !== null && (
+                <li className="mt-msg" data-role="waiting">
+                  <Avatar name={chat.waiting === "the agents" ? MODERATOR : chat.waiting} tone={toneOf(chat.waiting === "the agents" ? MODERATOR : chat.waiting)} turn="asked" />
+                  <span className="mt-typing">{chat.waiting === "the agents" ? "Finding who should answer" : `${chat.waiting} is checking`}<span className="mt-dots" aria-hidden="true"><i /><i /><i /></span></span>
+                  <Button onClick={stopWaiting}>Stop</Button>
+                </li>
+              )}
+            </ol>
+          </div>
+        )}
+
+        {error && <StatusBanner severity="error" message={error} onDismiss={() => setError(null)} />}
+        {blocked && projectRoot && (
+          <div className="mt-allow">
+            <StatusBanner severity="warning" message="This project folder is not on your allowed list yet, so the agents may not read it. Allowing it lets the app's agents and tasks read and edit files in this folder, the same as adding it under Library → Sources → Repositories." />
+            <div className="mt-actions"><Button tone="primary" onClick={allowAndAsk}>Allow this folder and ask again</Button></div>
+          </div>
+        )}
+
+        {open && (
+          <footer className="mt-compose">
+            <div className="mt-quick" role="group" aria-label="Call an agent">
+              {here.map((name) => <Button key={name} onClick={() => send(STATUS_QUESTION, name)} disabled={chat.waiting !== null}>{`Ask ${name}`}</Button>)}
+              {here.length > 1 && <Button onClick={askEveryone} disabled={chat.waiting !== null}>Ask everyone</Button>}
+            </div>
+            <div className="mt-form">
+              <textarea
+                ref={inputRef}
+                className="st-input mt-input"
+                rows={2}
+                value={draft}
+                maxLength={1000}
+                placeholder="Call an agent by name, for example: Docs agent, are there dead links?"
+                aria-label="Your message to the agents"
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    send(draft, null);
+                  }
+                }}
+              />
+              <Button tone="primary" onClick={() => send(draft, null)} disabled={chat.waiting !== null || draft.trim() === ""}>Send</Button>
+            </div>
+          </footer>
+        )}
+        {chat.phase === "ended" && (
+          <footer className="mt-ended">
+            {saved?.state === "done" ? (
+              <>
+                <span className="mt-hint">{saved.text}</span>
+                <Button onClick={deps.openLibrary}>Open Library</Button>
+              </>
+            ) : (
+              <>
+                <span className="mt-hint">{saved?.state === "failed" ? saved.text : chat.messages.length > MAX_SAVED_LINES ? `The meeting has ended. Only its first ${MAX_SAVED_LINES} messages can be saved.` : worthSaving(chat.messages) ? "The meeting has ended. It is saved only if you save it." : "The meeting has ended. Nothing was asked, so there is nothing to save."}</span>
+                {worthSaving(chat.messages) && <Button tone="primary" onClick={save} disabled={saved?.state === "saving"}>{saved?.state === "saving" ? "Saving…" : "Save to Library"}</Button>}
+              </>
+            )}
+          </footer>
+        )}
       </div>
-      {projectRoot && <AgentsPanel agents={agents} disabled={phase === "running"} onChange={changeAgents} initialAdding={initialAdding} />}
-      {!projectRoot && <StatusBanner severity="info" message="Open a project to hold a status meeting about it." />}
-      {phase === "running" && <p className="mt-running" role="status">The agents are checking the project and meeting now. This usually takes under a minute.</p>}
-      {error && <StatusBanner severity="error" message={error} />}
-      {needsAllow && projectRoot && (
-        <div className="mt-allow">
-          <StatusBanner severity="warning" message="This project folder is not on your allowed list yet, so the agents may not read it. Allowing it lets the app's agents and tasks read and edit files in this folder, the same as adding it under Library → Sources → Repositories." />
-          <div className="mt-actions"><Button tone="primary" onClick={allowAndStart}>Allow this folder and start</Button></div>
-        </div>
-      )}
-      {/* Only the run that just finished: after a stopped or failed run an older result would read as current. */}
-      {done && view && (
-        <div className="mt-stage" data-captions={sound.captions}>
-          <MeetingResult view={view} captions={sound.captions} onOpenLibrary={deps.openLibrary} />
-          {sound.captions && <Captions lines={view.lines} revealed={revealed} spoken={spoken} />}
-        </div>
-      )}
     </section>
   );
 }
