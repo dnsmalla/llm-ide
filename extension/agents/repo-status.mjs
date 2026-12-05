@@ -1,0 +1,184 @@
+// Evidence for the repo status meeting (agents/tasks/status-meeting.mjs): four read-only collectors, one per meeting
+// agent. Each answers { area, status, facts }: status is ok | warn | fail | unknown, and every fact is one plain
+// sentence read from git, the file system or the incident list. No model call. A collector that cannot read its
+// source answers `unknown` and says why; it never guesses. `git` is injected (the tasks route passes the hardened
+// runner, routes/bus/git-safe.mjs): it resolves stdout without trailing whitespace, or null when git fails.
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { basename, dirname, join, resolve, sep } from 'node:path';
+
+/** More commits than this since the documentation last changed is a warning. */
+export const STALE_DOC_COMMITS = 50;
+const MAX_DOC_FILES = 400;
+const MAX_DOC_BYTES = 512 * 1024;
+const MAX_GRAPH_BYTES = 16 * 1024 * 1024;
+// What the desktop's graph generator writes (extension/graph_generation/README.md).
+const GRAPH_FILES = ['graph-all.json', 'graph-code.json', 'graph-memory.json'];
+const OPEN = ['new', 'fixing', 'proposed', 'needsHuman'];
+
+const report = (area, status, facts) => ({ area, status, facts });
+const n = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+const rows = (out) => (out ?? '').split('\n').filter(Boolean);
+
+/**
+ * The git work tree a project's status is read from: the project folder itself, else the first clone under code/.
+ * A clone reached through a symlink is skipped: it can point outside the project the caller was allowed on.
+ */
+export function findRepo(projectRoot) {
+  if (existsSync(join(projectRoot, '.git'))) return { root: projectRoot, label: '.' };
+  let top = projectRoot;
+  let names = [];
+  try {
+    top = realpathSync(projectRoot);
+    names = readdirSync(join(top, 'code')).sort();
+  } catch { /* no code/ folder */ }
+  const name = names.find((d) => {
+    const dir = join(top, 'code', d);
+    try { return existsSync(join(dir, '.git')) && realpathSync(dir) === dir; } catch { return false; }
+  });
+  return name ? { root: join(top, 'code', name), label: `code/${name}` } : null;
+}
+
+/** `git` here is already bound to the repository: (args) => Promise<string | null>. */
+export async function collectCode(git) {
+  const head = await git(['rev-parse', '--short', 'HEAD']);
+  if (!head) return report('code', 'unknown', ['No git repository with a commit was found, so the code state could not be read.']);
+  // A detached HEAD prints the literal "HEAD".
+  const branch = await git(['rev-parse', '--abbrev-ref', 'HEAD']);
+  const where = !branch || branch === 'HEAD' ? 'HEAD is detached' : `The branch is ${branch}`;
+  const subject = ((await git(['log', '-1', '--format=%s'])) ?? '').slice(0, 120);
+  const changed = rows(await git(['status', '--porcelain']));
+  const conflicts = changed.filter((l) => /^(U.|.U|AA|DD) /.test(l)).length;
+  const untracked = changed.filter((l) => l.startsWith('?? ')).length;
+  // "<only in upstream>\t<only in HEAD>"; null when the branch has no upstream.
+  const sync = /^(\d+)\s+(\d+)$/.exec((await git(['rev-list', '--left-right', '--count', '@{upstream}...HEAD'])) ?? '');
+  const [behind, ahead] = sync ? [Number(sync[1]), Number(sync[2])] : [0, 0];
+  const facts = [
+    `${where} at commit ${head}: "${subject}".`,
+    changed.length === 0 ? 'The working tree is clean.' : `${n(changed.length, 'file')} changed and not committed (${untracked} untracked).`,
+    !sync ? 'The branch has no upstream to compare with.'
+      : ahead + behind === 0 ? 'The branch is in sync with its upstream.'
+        : `${n(ahead, 'commit')} not pushed and ${n(behind, 'commit')} behind the upstream.`,
+  ];
+  if (conflicts > 0) facts.push(`${n(conflicts, 'file')} with an unresolved merge conflict.`);
+  return report('code', conflicts > 0 ? 'fail' : changed.length + ahead + behind > 0 ? 'warn' : 'ok', facts);
+}
+
+/** Relative link targets in one markdown text. Code (fenced or inline), URLs, anchors and mail links are skipped. */
+export function linkTargets(markdown) {
+  const prose = markdown.replace(/(```|~~~)[\s\S]*?\1/g, '').replace(/`[^`\n]*`/g, '');
+  const out = [];
+  for (const m of prose.matchAll(/\]\(([^)\s]+)/g)) {
+    const target = m[1].split('#')[0].split('?')[0];
+    if (target && !/^([a-z][a-z0-9+.-]*:|\/\/)/i.test(target)) out.push(target);
+  }
+  return out;
+}
+
+export async function collectDocs(repoRoot, git) {
+  const listed = await git(['ls-files', '-z', '--', '*.md']);
+  if (listed === null) return report('docs', 'unknown', ['No git repository was found, so the documentation could not be listed.']);
+  const files = listed.split('\0').filter(Boolean);
+  if (files.length === 0) return report('docs', 'unknown', ['The repository tracks no markdown file.']);
+  // A Set: the same link written twice in one file is one dead link.
+  const dead = new Set();
+  for (const rel of files.slice(0, MAX_DOC_FILES)) {
+    const abs = join(repoRoot, rel);
+    let text;
+    try {
+      // lstat: a tracked symlink is not read (it can point outside the repository).
+      const stat = lstatSync(abs);
+      if (!stat.isFile() || stat.size > MAX_DOC_BYTES) continue;
+      text = readFileSync(abs, 'utf8');
+    } catch { continue; }
+    for (const target of linkTargets(text)) {
+      let path = target;
+      try { path = decodeURIComponent(target); } catch { /* keep the raw target */ }
+      const to = path.startsWith('/') ? join(repoRoot, path) : resolve(dirname(abs), path);
+      // A link that leaves the repository (a site-relative link) cannot be checked here.
+      if (to !== repoRoot && !to.startsWith(repoRoot + sep)) continue;
+      if (!existsSync(to)) dead.add(`${rel} → ${target}`);
+    }
+  }
+  const lastDoc = await git(['log', '-1', '--format=%H', '--', '*.md']);
+  // `?? NaN`: a failed count must not read as "0 commits since".
+  const since = lastDoc ? Number((await git(['rev-list', '--count', `${lastDoc}..HEAD`])) ?? NaN) : NaN;
+  const facts = [`${n(files.length, 'markdown file')} tracked${files.length > MAX_DOC_FILES ? `; the first ${MAX_DOC_FILES} were checked` : ''}.`];
+  facts.push(dead.size === 0
+    ? 'Every relative link points at a file that exists.'
+    : `${n(dead.size, 'relative link')} point${dead.size === 1 ? 's' : ''} at a file that does not exist, for example ${[...dead].slice(0, 3).join('; ')}.`);
+  if (Number.isFinite(since)) {
+    facts.push(since === 0 ? 'The newest commit changed the documentation.' : `${n(since, 'commit')} landed after the documentation last changed.`);
+  }
+  return report('docs', dead.size > 0 || since > STALE_DOC_COMMITS ? 'warn' : 'ok', facts);
+}
+
+export async function collectGraph(projectRoot, git) {
+  const dir = join(projectRoot, 'system', 'graph');
+  const found = GRAPH_FILES
+    .flatMap((name) => { try { return [{ name, stat: statSync(join(dir, name)) }]; } catch { return []; } })
+    .sort((a, b) => b.stat.mtimeMs - a.stat.mtimeMs);
+  if (found.length === 0) return report('graph', 'warn', ['No code graph has been generated for this project (system/graph/ holds none).']);
+  const { name, stat } = found[0];
+  const facts = [`The newest graph is ${name}, generated at ${new Date(stat.mtimeMs).toISOString()}.`];
+  let empty = false;
+  if (stat.size <= MAX_GRAPH_BYTES) {
+    try {
+      const graph = JSON.parse(readFileSync(join(dir, name), 'utf8'));
+      const nodes = Array.isArray(graph.nodes) ? graph.nodes.length : 0;
+      empty = nodes === 0;
+      facts.push(`It holds ${n(nodes, 'node')} and ${n(Array.isArray(graph.edges) ? graph.edges.length : 0, 'edge')}.`);
+    } catch {
+      empty = true;
+      facts.push('The graph file could not be read as JSON.');
+    }
+  }
+  // When HEAD last moved: a commit, pull, checkout, rebase and reset all write the reflog ("HEAD@{<unix seconds>}").
+  // Commit dates are not used: a pulled commit can be older than the graph and still be new to this checkout.
+  const moved = /\{(\d+)\}/.exec((await git(['reflog', '-1', '--format=%gd', '--date=unix'])) ?? '');
+  const movedMs = moved ? Number(moved[1]) * 1000 : null;
+  const stale = movedMs === null ? null : movedMs > stat.mtimeMs;
+  facts.push(stale === null
+    ? 'Git could not say when the code last changed, so the graph could not be compared with it.'
+    : stale
+      ? `The checked-out code changed at ${new Date(movedMs).toISOString()}, after the graph was generated, so it may miss recent code.`
+      : 'No commit, pull or checkout happened after the graph was generated.');
+  return report('graph', empty ? 'fail' : stale === null ? 'unknown' : stale ? 'warn' : 'ok', facts);
+}
+
+/** `incidents` is kb/incidents.mjs listIncidents(userId); `enabled` is config.selfHeal. */
+export function collectSelfHeal(incidents, enabled) {
+  if (!enabled) return report('selfHeal', 'unknown', ['Self-Heal is switched off in this build, so no incident is recorded.']);
+  const count = (status) => incidents.filter((i) => i.status === status).length;
+  const open = incidents.filter((i) => OPEN.includes(i.status));
+  const facts = [
+    open.length === 0
+      ? 'No incident is open.'
+      : `${n(open.length, 'incident')} open: ${count('new')} new, ${count('fixing')} being fixed, ${count('proposed')} with a proposed fix, ${count('needsHuman')} waiting for a person.`,
+    `${count('fixed')} fixed and ${count('ignored')} ignored so far.`,
+  ];
+  const top = [...open].sort((a, b) => b.count - a.count)[0];
+  // The category only (a route or a source name): incident text stays in the incident store.
+  if (top) facts.push(`The most frequent open one is in ${String(top.category).slice(0, 80)}, seen ${n(top.count, 'time')}.`);
+  return report('selfHeal', count('needsHuman') > 0 ? 'fail' : open.length > 0 ? 'warn' : 'ok', facts);
+}
+
+/** All four reports for one project, in meeting order. `git` is (cwd, args) => Promise<string | null>. */
+export async function collectRepoStatus({ projectRoot, git, incidents = [], selfHealOn = false }) {
+  const repo = findRepo(projectRoot);
+  const inRepo = (args) => (repo ? git(repo.root, args) : Promise.resolve(null));
+  const name = basename(projectRoot);
+  return {
+    repo: repo && repo.label !== '.' ? `${name}/${repo.label}` : name,
+    reports: [
+      await collectDocs(repo?.root ?? projectRoot, inRepo),
+      await collectCode(inRepo),
+      await collectGraph(projectRoot, inRepo),
+      collectSelfHeal(incidents, selfHealOn),
+    ],
+  };
+}
+
+/** The worst known status; `unknown` only when no area could be read. */
+export function overallOf(reports) {
+  return ['fail', 'warn', 'ok'].find((s) => reports.some((r) => r.status === s)) ?? 'unknown';
+}
