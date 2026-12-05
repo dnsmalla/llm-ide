@@ -2,7 +2,7 @@ import Foundation
 import Security
 import SharedProtocol
 
-/// Persists the paired desktop. The address, v1 port and host name live in UserDefaults; the secrets —
+/// Persists one paired host. The address, v1 port and host name live in UserDefaults; the secrets —
 /// the PIN while pairing, then the device token the host issues for it, and the host's certificate pin —
 /// live in the Keychain.
 ///
@@ -10,9 +10,15 @@ import SharedProtocol
 /// stores the address, PIN and certificate pin → `host.auth.pair` returns a token → `saveHostApiToken`
 /// stores it and drops the PIN, which the host rotated. From then on the phone reconnects with the token
 /// alone. `clearCredentials` (removed on the host) returns the phone to the pairing screen.
+///
+/// `keyPrefix` namespaces every UserDefaults key and Keychain account this store touches, so a second
+/// pairing (the Talk server) lives beside the desktop's. The default `""` is the desktop's own keys, byte for
+/// byte what existing installs already store; only that prefix runs the legacy migrations.
 @MainActor
 final class ConnectionStore: ObservableObject {
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
+    private let keyPrefix: String
+    private let keychain: CredentialKeychain
 
     /// Every address the desktop's QR listed, in preference order (the one that last worked first). Never holds
     /// duplicates; empty until paired.
@@ -46,22 +52,31 @@ final class ConnectionStore: ObservableObject {
     /// Title for the paired home screen — prefers the host name over raw IP.
     var displayName: String { deviceName.isEmpty ? deviceIP : deviceName }
 
-    init() {
+    init(keyPrefix: String = "", defaults: UserDefaults = .standard) {
+        self.keyPrefix = keyPrefix
+        self.defaults = defaults
+        let keychain = CredentialKeychain(prefix: keyPrefix)
+        self.keychain = keychain
+        let key = { (name: String) in keyPrefix + name }
+        // Only the desktop's keys have legacy data to migrate; a new prefix starts empty.
+        let isDesktop = keyPrefix.isEmpty
         // Migration: builds before multi-address stored one `agent_ip`; it becomes a one-element list.
-        let storedList = defaults.stringArray(forKey: "agent_ips") ?? []
-        let legacyIP = defaults.string(forKey: "agent_ip") ?? ""
+        let storedList = defaults.stringArray(forKey: key("agent_ips")) ?? []
+        let legacyIP = isDesktop ? (defaults.string(forKey: "agent_ip") ?? "") : ""
         deviceAddresses = !storedList.isEmpty ? storedList : (legacyIP.isEmpty ? [] : [legacyIP])
-        deviceName = defaults.string(forKey: "agent_device_name") ?? ""
-        // Leftovers of the retired MobileProtocol v2 Mac link: its port, device id and token.
-        defaults.removeObject(forKey: "agent_port")
-        defaults.removeObject(forKey: "agent_device_id")
-        defaults.removeObject(forKey: "agent_pin")
-        CredentialKeychain.delete(account: .legacyV2Token)
-        devicePIN   = CredentialKeychain.load(account: .pin) ?? ""
-        hostApiToken = CredentialKeychain.load(account: .hostApiToken) ?? ""
-        hostApiPin = CredentialKeychain.load(account: .hostApiPin) ?? ""
-        hostApiPort = defaults.integer(forKey: "agent_h1port")
-        hostApiPairedAt = defaults.integer(forKey: "agent_h1paired_at")
+        deviceName = defaults.string(forKey: key("agent_device_name")) ?? ""
+        if isDesktop {
+            // Leftovers of the retired MobileProtocol v2 Mac link: its port, device id and token.
+            defaults.removeObject(forKey: "agent_port")
+            defaults.removeObject(forKey: "agent_device_id")
+            defaults.removeObject(forKey: "agent_pin")
+            keychain.delete(account: .legacyV2Token)
+        }
+        devicePIN   = keychain.load(account: .pin) ?? ""
+        hostApiToken = keychain.load(account: .hostApiToken) ?? ""
+        hostApiPin = keychain.load(account: .hostApiPin) ?? ""
+        hostApiPort = defaults.integer(forKey: key("agent_h1port"))
+        hostApiPairedAt = defaults.integer(forKey: key("agent_h1paired_at"))
     }
 
     /// A fresh PIN means a fresh pairing: any token from a previous pairing is
@@ -84,26 +99,28 @@ final class ConnectionStore: ObservableObject {
         let sameHost = list.contains { deviceAddresses.contains($0) }
         setAddresses(list)
         devicePIN  = pin
-        CredentialKeychain.save(pin, account: .pin)
+        keychain.save(pin, account: .pin)
         guard !pin.isEmpty else { return }
         clearToken()
         let newPin = HostApiPinning.pinAfterOffer(stored: hostApiPin.isEmpty ? nil : hostApiPin,
                                                   offered: hostApiOffer?.fingerprint, source: source, sameHost: sameHost)
         if source != .qrScan, newPin != nil { return }
         // A pin the Keychain refused is dropped: v1 is then not dialled, never dialled unpinned.
-        if let newPin, CredentialKeychain.save(newPin, account: .hostApiPin) { hostApiPin = newPin } else {
+        if let newPin, keychain.save(newPin, account: .hostApiPin) { hostApiPin = newPin } else {
             hostApiPin = ""
-            CredentialKeychain.delete(account: .hostApiPin)
+            keychain.delete(account: .hostApiPin)
         }
         hostApiPort = hostApiPin.isEmpty ? 0 : hostApiOffer?.port ?? 0
-        defaults.set(hostApiPort, forKey: "agent_h1port")
+        defaults.set(hostApiPort, forKey: key("agent_h1port"))
     }
+
+    private func key(_ name: String) -> String { keyPrefix + name }
 
     private func setAddresses(_ list: [String]) {
         deviceAddresses = list
-        defaults.set(list, forKey: "agent_ips")
+        defaults.set(list, forKey: key("agent_ips"))
         // Kept in step so a downgrade (or anything still reading the old key) sees the preferred address.
-        if let first = list.first { defaults.set(first, forKey: "agent_ip") } else { defaults.removeObject(forKey: "agent_ip") }
+        if let first = list.first { defaults.set(first, forKey: key("agent_ip")) } else { defaults.removeObject(forKey: key("agent_ip")) }
     }
 
     /// An address connected: try it first next time. No-op for an unknown or already-first address.
@@ -120,13 +137,13 @@ final class ConnectionStore: ObservableObject {
     /// then connected now but holds no credential for the next reconnect.
     @discardableResult
     func saveHostApiToken(_ token: String) -> Bool {
-        guard !token.isEmpty, CredentialKeychain.save(token, account: .hostApiToken) else { return false }
+        guard !token.isEmpty, keychain.save(token, account: .hostApiToken) else { return false }
         hostApiToken = token
         devicePIN = ""
-        CredentialKeychain.delete(account: .pin)
+        keychain.delete(account: .pin)
         // A token is issued at pairing, so this is the pairing time the host records in `paired_at`.
         hostApiPairedAt = Int(Date().timeIntervalSince1970 * 1000)
-        defaults.set(hostApiPairedAt, forKey: "agent_h1paired_at")
+        defaults.set(hostApiPairedAt, forKey: key("agent_h1paired_at"))
         return true
     }
 
@@ -139,7 +156,8 @@ final class ConnectionStore: ObservableObject {
     /// The endpoint at one specific address of this pairing (the connect loop dials each in turn).
     func hostApiEndpoint(for address: String) -> HostApiEndpoint? {
         #if DEBUG
-        if let dev = ProcessInfo.processInfo.environment["LLMIDE_HOST_API_URL"].flatMap(HostApiEndpoint.init) { return dev }
+        // Desktop pairing only: the dev URL must never redirect the Talk server's pairing.
+        if keyPrefix.isEmpty, let dev = ProcessInfo.processInfo.environment["LLMIDE_HOST_API_URL"].flatMap(HostApiEndpoint.init) { return dev }
         #endif
         guard !hostApiPin.isEmpty, !address.isEmpty, hostApiPort > 0 else { return nil }
         return HostApiPairingOffer(port: hostApiPort, fingerprint: hostApiPin).endpoint(host: address)
@@ -148,15 +166,15 @@ final class ConnectionStore: ObservableObject {
     private func clearToken() {
         hostApiToken = ""
         hostApiPairedAt = 0
-        defaults.removeObject(forKey: "agent_h1paired_at")
-        CredentialKeychain.delete(account: .hostApiToken)
+        defaults.removeObject(forKey: key("agent_h1paired_at"))
+        keychain.delete(account: .hostApiToken)
     }
 
     /// PIN and token gone; the address, pin and name stay so the host is still recognized. Used when the
     /// host removed this device.
     func clearCredentials() {
         devicePIN = ""
-        CredentialKeychain.delete(account: .pin)
+        keychain.delete(account: .pin)
         clearToken()
     }
 
@@ -164,7 +182,7 @@ final class ConnectionStore: ObservableObject {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         deviceName = trimmed
-        defaults.set(trimmed, forKey: "agent_device_name")
+        defaults.set(trimmed, forKey: key("agent_device_name"))
     }
 
     func clear() {
@@ -175,20 +193,24 @@ final class ConnectionStore: ObservableObject {
         hostApiPort = 0
         hostApiPairedAt = 0
         deviceName  = ""
-        defaults.removeObject(forKey: "agent_ip")
-        defaults.removeObject(forKey: "agent_ips")
-        defaults.removeObject(forKey: "agent_device_name")
-        defaults.removeObject(forKey: "agent_h1port")
-        defaults.removeObject(forKey: "agent_h1paired_at")
-        CredentialKeychain.delete(account: .hostApiPin)
-        CredentialKeychain.delete(account: .pin)
-        CredentialKeychain.delete(account: .hostApiToken)
+        defaults.removeObject(forKey: key("agent_ip"))
+        defaults.removeObject(forKey: key("agent_ips"))
+        defaults.removeObject(forKey: key("agent_device_name"))
+        defaults.removeObject(forKey: key("agent_h1port"))
+        defaults.removeObject(forKey: key("agent_h1paired_at"))
+        keychain.delete(account: .hostApiPin)
+        keychain.delete(account: .pin)
+        keychain.delete(account: .hostApiToken)
     }
 }
 
 // MARK: — Keychain wrapper for the pairing secrets
 
-private enum CredentialKeychain {
+/// Internal (not private) so the tests can pin the Keychain item names; behaviour is unchanged.
+struct CredentialKeychain {
+    /// Prepended to every account name, so two pairings never share an item.
+    let prefix: String
+
     /// One Keychain item per secret. `.pin` keeps the account name older
     /// builds used ("saved-mac"). `.legacyV2Token` is only ever deleted.
     enum Account: String {
@@ -198,10 +220,10 @@ private enum CredentialKeychain {
         case hostApiPin = "host-api-pin"
     }
 
-    private static func baseQuery(_ account: Account) -> [String: Any] {
+    func baseQuery(_ account: Account) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: "com.llmide.device-pin",
-         kSecAttrAccount as String: account.rawValue]
+         kSecAttrAccount as String: prefix + account.rawValue]
     }
 
     /// Returns true when the secret is stored. `ThisDeviceOnly` is the
@@ -211,7 +233,7 @@ private enum CredentialKeychain {
     /// onto a different phone. A pairing secret must never leave the handset —
     /// doubly so for the token, which is the long-lived credential.
     @discardableResult
-    static func save(_ secret: String, account: Account) -> Bool {
+    func save(_ secret: String, account: Account) -> Bool {
         delete(account: account)
         guard !secret.isEmpty else { return false }
         var query = baseQuery(account)
@@ -220,7 +242,7 @@ private enum CredentialKeychain {
         return SecItemAdd(query as CFDictionary, nil) == errSecSuccess
     }
 
-    static func load(account: Account) -> String? {
+    func load(account: Account) -> String? {
         var query = baseQuery(account)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -230,7 +252,7 @@ private enum CredentialKeychain {
         return String(data: data, encoding: .utf8)
     }
 
-    static func delete(account: Account) {
+    func delete(account: Account) {
         SecItemDelete(baseQuery(account) as CFDictionary)
     }
 }

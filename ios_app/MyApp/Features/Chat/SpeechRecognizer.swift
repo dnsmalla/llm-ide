@@ -17,6 +17,10 @@ final class SpeechRecognizer: ObservableObject {
     @Published var transcript: String = ""
     @Published var isListening: Bool = false
     @Published var errorMessage: String?
+    /// Every transcript the recognizer reports, partial or final. Talk's turn loop uses it for its silence timer.
+    var onTranscriptUpdate: ((String) -> Void)?
+    /// Runs once when a session is fully torn down (final result, error, watchdog or cancel).
+    var onEnded: (() -> Void)?
 
     private let recognizer = SFSpeechRecognizer()
     private var audioEngine: AVAudioEngine?
@@ -48,6 +52,9 @@ final class SpeechRecognizer: ObservableObject {
         // session — it would tear down a live dictation mid-sentence.
         finishWatchdog?.cancel()
         finishWatchdog = nil
+        // A task still collecting the previous finish()'s final result would be orphaned once the watchdog is gone.
+        task?.cancel()
+        task = nil
         transcript = ""
         errorMessage = nil
         SFSpeechRecognizer.requestAuthorization { [weak self] status in
@@ -90,7 +97,8 @@ final class SpeechRecognizer: ObservableObject {
     /// transcription. `stopCapture` makes the mic release immediate either way.
     func finish() {
         guard isListening || isStarting else { return }
-        startGeneration &+= 1   // cancel any in-flight start
+        // No generation bump here: the recognition callback drops results from a stale generation, and the
+        // final result must still land. A start() still in flight is cancelled by `isStarting = false` below.
         stopCapture()
         request?.endAudio()
         request = nil
@@ -171,6 +179,7 @@ final class SpeechRecognizer: ObservableObject {
                     guard generation == self.startGeneration else { return }
                     if let result {
                         self.transcript = result.bestTranscription.formattedString
+                        self.onTranscriptUpdate?(self.transcript)
                         if result.isFinal {
                             self.task = nil
                             self.tearDown()
@@ -219,5 +228,6 @@ final class SpeechRecognizer: ObservableObject {
             try? session.setCategory(previousCategory)
             self.previousCategory = nil
         }
+        onEnded?()
     }
 }

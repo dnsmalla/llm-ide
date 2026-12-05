@@ -1,7 +1,7 @@
 import SwiftUI
 import SharedProtocol
 
-/// The paired shell: Ask first, then Work (Execute / Auto Tasks / Loop / Changes behind one segmented
+/// The paired shell: Ask first, then Talk (voice-only research, no text field), then Work (Execute / Auto Tasks / Loop / Changes behind one segmented
 /// switch), the read-only History (Host API v1 `read` or offline sync) and Settings. Ask is the surface
 /// people open the app for, so it is the landing tab and the only one that badges when the desktop needs
 /// an answer. Work groups the four host-gated screens so the bar never exceeds iOS's five-tab limit
@@ -15,9 +15,11 @@ struct RootTabView: View {
     @EnvironmentObject var projectsStore: ProjectsStore
     @EnvironmentObject var connectionStore: ConnectionStore
 
-    enum Tab: Hashable { case chat, work, history, settings }
+    enum Tab: Hashable { case chat, talk, work, history, settings }
     @State private var selection: Tab = .chat
     @State private var showLiveScanner = false
+    /// The Talk server's pairing and turn loop, built once by AppModel (its own store and connection).
+    @EnvironmentObject var talk: TalkService
 
     /// The Work screens this host currently serves, in display order. Each keeps the capability gate the
     /// standalone tab had; the Work tab exists only while at least one is available.
@@ -53,6 +55,10 @@ struct RootTabView: View {
             .tabItem { Label("Ask", systemImage: selection == .chat ? "bubble.left.and.bubble.right.fill" : "bubble.left.and.bubble.right") }
             .badge(llmIdeStore.pendingApproval == nil ? 0 : 1)
             .tag(Tab.chat)
+
+            NavigationStack { TalkView(talk: talk) }
+                .tabItem { Label("Talk", systemImage: "waveform") }
+                .tag(Tab.talk)
 
             if !workSections.isEmpty {
                 NavigationStack { WorkView(sections: workSections) }

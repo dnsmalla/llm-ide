@@ -9,6 +9,11 @@ import SharedProtocol
 final class AppModel: ObservableObject {
     let connectionStore = ConnectionStore()
     let connection = ConnectionService()
+    /// The Talk server's own pairing (ADR 0024): separate keys and a separate connection, used only by the Talk tab;
+    /// it never sends a project id (it has no projects store) or drives push.
+    let talkConnectionStore = ConnectionStore(keyPrefix: "talk_")
+    let talkConnection = ConnectionService(drivesPush: false)
+    let talk: TalkService
     let llmIdeStore: LlmIdeChatStore
     let executeStore: ExecuteChatStore
     let usageStore: UsageStore
@@ -21,6 +26,8 @@ final class AppModel: ObservableObject {
 
     init() {
         connection.connectionStore = connectionStore
+        talkConnection.connectionStore = talkConnectionStore
+        talk = TalkService(store: talkConnectionStore, connection: talkConnection)
         PushRegistrar.shared.connection = connection
         llmIdeStore = LlmIdeChatStore(context: connection)
         executeStore = ExecuteChatStore(context: connection)
@@ -49,5 +56,6 @@ extension View {
             .environmentObject(model.sourceReadStore)
             .environmentObject(model.tasksStore)
             .environmentObject(model.loopStore)
+            .environmentObject(model.talk)
     }
 }

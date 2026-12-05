@@ -51,6 +51,14 @@
 		3741B7A6E5AE86E4C6B70668 /* HostScreenChrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34672EFDEE97C5F299D8C6E6 /* HostScreenChrome.swift */; };
 		5F8E400D8D7EB2AA6F31B5CE /* AppWiringTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E0718B32C09D3E6DAAC149C /* AppWiringTests.swift */; };
 		2B8C34037B9485754AB4D9DE /* SharedProtocol in Frameworks */ = {isa = PBXBuildFile; productRef = 86514D282F69B0AE82CC212B /* SharedProtocol */; };
+		7A1C0000000000000000B001 /* TalkController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1C0000000000000000F001 /* TalkController.swift */; };
+		7A1C0000000000000000B002 /* SpokenText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1C0000000000000000F002 /* SpokenText.swift */; };
+		7A1C0000000000000000B003 /* TalkView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1C0000000000000000F003 /* TalkView.swift */; };
+		7A1C0000000000000000B004 /* TalkAdapters.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1C0000000000000000F004 /* TalkAdapters.swift */; };
+		7A1C0000000000000000B005 /* TalkControllerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1C0000000000000000F005 /* TalkControllerTests.swift */; };
+		7A1C0000000000000000B008 /* TalkSender.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1C0000000000000000F008 /* TalkSender.swift */; };
+		7A1C0000000000000000B007 /* TalkPairingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1C0000000000000000F007 /* TalkPairingView.swift */; };
+		7A1C0000000000000000B006 /* SpokenTextTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1C0000000000000000F006 /* SpokenTextTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -109,6 +117,14 @@
 		34672EFDEE97C5F299D8C6E6 /* HostScreenChrome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostScreenChrome.swift; sourceTree = "<group>"; };
 		08F0883A9BFF99FAFA3DC657 /* MyAppTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = MyAppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		7E0718B32C09D3E6DAAC149C /* AppWiringTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppWiringTests.swift; sourceTree = "<group>"; };
+		7A1C0000000000000000F001 /* TalkController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TalkController.swift; sourceTree = "<group>"; };
+		7A1C0000000000000000F002 /* SpokenText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpokenText.swift; sourceTree = "<group>"; };
+		7A1C0000000000000000F003 /* TalkView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TalkView.swift; sourceTree = "<group>"; };
+		7A1C0000000000000000F004 /* TalkAdapters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TalkAdapters.swift; sourceTree = "<group>"; };
+		7A1C0000000000000000F005 /* TalkControllerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TalkControllerTests.swift; sourceTree = "<group>"; };
+		7A1C0000000000000000F008 /* TalkSender.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TalkSender.swift; sourceTree = "<group>"; };
+		7A1C0000000000000000F007 /* TalkPairingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TalkPairingView.swift; sourceTree = "<group>"; };
+		7A1C0000000000000000F006 /* SpokenTextTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpokenTextTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -214,6 +230,7 @@
 				2C3495591E10CB2A6AB17552 /* Settings */,
 				D1C410FF050A8E8F2EBC63C9 /* Sync */,
 				5ACFA0D8D54243C1A6BAF718 /* Tasks */,
+				7A1C0000000000000000A001 /* Talk */,
 			);
 			path = Features;
 			sourceTree = "<group>";
@@ -322,8 +339,23 @@
 			isa = PBXGroup;
 			children = (
 				7E0718B32C09D3E6DAAC149C /* AppWiringTests.swift */,
+				7A1C0000000000000000F005 /* TalkControllerTests.swift */,
+				7A1C0000000000000000F006 /* SpokenTextTests.swift */,
 			);
 			path = MyAppTests;
+			sourceTree = "<group>";
+		};
+		7A1C0000000000000000A001 /* Talk */ = {
+			isa = PBXGroup;
+			children = (
+				7A1C0000000000000000F001 /* TalkController.swift */,
+				7A1C0000000000000000F002 /* SpokenText.swift */,
+				7A1C0000000000000000F003 /* TalkView.swift */,
+				7A1C0000000000000000F004 /* TalkAdapters.swift */,
+				7A1C0000000000000000F008 /* TalkSender.swift */,
+				7A1C0000000000000000F007 /* TalkPairingView.swift */,
+			);
+			path = Talk;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -436,6 +468,12 @@
 				A1B2C3D4E5F60718293A4B02 /* RootTabView.swift in Sources */,
 				A1B2C3D4E5F607890A1B2C01 /* ConnectionStore.swift in Sources */,
 				C9D0E1F2A3B405060C9D0E01 /* SpeechRecognizer.swift in Sources */,
+				7A1C0000000000000000B001 /* TalkController.swift in Sources */,
+				7A1C0000000000000000B002 /* SpokenText.swift in Sources */,
+				7A1C0000000000000000B003 /* TalkView.swift in Sources */,
+				7A1C0000000000000000B004 /* TalkAdapters.swift in Sources */,
+				7A1C0000000000000000B008 /* TalkSender.swift in Sources */,
+				7A1C0000000000000000B007 /* TalkPairingView.swift in Sources */,
 				A7B80010CC00000000000001 /* ConnectionService.swift in Sources */,
 				86D51A8F64D3F1F7AF72109E /* DesignSystem.swift in Sources */,
 				AC1BAD40D67DE71FEE09690F /* HelpView.swift in Sources */,
@@ -464,6 +502,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				5F8E400D8D7EB2AA6F31B5CE /* AppWiringTests.swift in Sources */,
+				7A1C0000000000000000B005 /* TalkControllerTests.swift in Sources */,
+				7A1C0000000000000000B006 /* SpokenTextTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

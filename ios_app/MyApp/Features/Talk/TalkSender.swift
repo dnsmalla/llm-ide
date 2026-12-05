@@ -1,0 +1,226 @@
+import Foundation
+import Combine
+import SharedProtocol
+
+/// The Talk server's pairing, connection and turn loop, built once by `AppModel` and handed to the Talk tab.
+@MainActor
+final class TalkService: ObservableObject {
+    let store: ConnectionStore
+    let connection: ConnectionService
+    let sender: HostTalkSender
+    let controller: TalkController
+
+    init(store: ConnectionStore, connection: ConnectionService) {
+        self.store = store
+        self.connection = connection
+        let sender = HostTalkSender(store: store, connection: connection)
+        self.sender = sender
+        controller = TalkController(listener: SpeechTalkListener(), sender: sender,
+                                    speaker: SpeechTalkSpeaker(), timer: TaskTalkTimer())
+    }
+}
+
+/// Talk's turns over the Talk pairing's own connection. It makes the same Host API v1 calls the Ask chat makes
+/// (`chat.send`, `chat.resume`, `chat.cancel`) with no project id, so it is the global phone chat. The reply
+/// arrives as `chat.delta` events named by the command id, ended by `chat.done` (see `handle`).
+@MainActor
+final class HostTalkSender: TalkSending, HostEventSink {
+    /// One reply in flight. `outcome` is set once and the waiter is resumed once, whichever arrives first:
+    /// the events, the send's own reply, a drop, or Stop.
+    private final class Turn {
+        let id: String
+        var reply = ""
+        var outcome: Result<String, Error>?
+        var waiter: CheckedContinuation<String, Error>?
+        /// Ends the turn if the host goes quiet; re-armed on every delta.
+        var watchdog: Task<Void, Never>?
+        init(id: String) { self.id = id }
+    }
+
+    /// How long a send or resume waits for the handshake before the turn fails as unreachable.
+    private static let connectTimeoutNanos: UInt64 = 12_000_000_000
+    /// How long a turn may go without a delta or done before it is given up and cancelled on the host.
+    private static let replyIdleNanos: UInt64 = 90_000_000_000
+
+    private let store: ConnectionStore
+    private let connection: ConnectionService
+    private var current: Turn?
+
+    init(store: ConnectionStore, connection: ConnectionService) {
+        self.store = store
+        self.connection = connection
+        // Events from the Talk connection reach this sink; the Ask chat's sinks are on the desktop connection.
+        connection.registerSink(self)
+    }
+
+    // MARK: — TalkSending
+
+    func send(_ text: String) async throws -> String {
+        guard !store.hostApiToken.isEmpty else { throw TalkError.notPaired }
+        try await connectIfNeeded()
+        // The command id is the requestId the host names in every event, so a dropped turn can be resumed by it.
+        let turn = Turn(id: UUID().uuidString)
+        current = turn
+        Task { @MainActor in
+            do {
+                // No mode: the host runs its default read-only phone mode (auto_read_only).
+                let result = try await self.connection.host.send(
+                    .chatSend, HostApiChatSendRequest(text: text), id: turn.id, as: HostApiChatSendResult.self)
+                if result.accepted { self.armWatchdog(turn) } else { self.finish(turn, .failure(TalkError.noAnswer)) }
+            } catch let rejection as HostApiRejection where rejection.code == "host_unreachable" {
+                // The host may or may not have the turn; the caller resumes it by id.
+                self.finish(turn, .failure(TalkError.connectionDropped(requestId: turn.id)))
+            } catch let rejection as HostApiRejection where rejection.code == "busy" {
+                // The previous turn is still being cancelled on the host.
+                self.finish(turn, .failure(TalkError.busy))
+            } catch {
+                self.finish(turn, .failure(TalkError.noAnswer))
+            }
+        }
+        return try await wait(turn)
+    }
+
+    /// `chat.resume`: the host's kept outcome. `running` means the turn is still streaming, so the rest of the
+    /// reply is awaited from the events. Any other state, or a failure, is no answer.
+    func resume(requestId: String) async throws -> String {
+        guard !store.hostApiToken.isEmpty else { throw TalkError.notPaired }
+        try await connectIfNeeded()
+        let turn = Turn(id: requestId)
+        current = turn
+        do {
+            let result = try await connection.host.send(
+                .chatResume, HostApiChatResumeRequest(requestId: requestId), as: HostApiChatResumeResult.self)
+            switch result.state {
+            case "done": finish(turn, .success(result.text ?? turn.reply))
+            // `text` is the full reply so far: replace what the events have built, later deltas append.
+            case "running":
+                turn.reply = result.text ?? turn.reply
+                armWatchdog(turn)
+            default: finish(turn, .failure(TalkError.noAnswer))
+            }
+        } catch {
+            finish(turn, .failure(TalkError.noAnswer))
+        }
+        return try await wait(turn)
+    }
+
+    /// Stop: frees the caller at once and asks the host to cancel the turn. The host's answering error arrives
+    /// with no open turn and is dropped.
+    func cancel() {
+        guard let turn = current else { return }
+        finish(turn, .failure(CancellationError()))
+        sendCancel()
+    }
+
+    // MARK: — HostEventSink (routed by ConnectionService)
+
+    func handle(_ event: HostEvent) {
+        guard case .event(let kind, let payload, let replyTo) = event, let turn = current else { return }
+        let decoder = JSONDecoder()
+        switch kind {
+        case .chatDelta:
+            guard replyTo == turn.id, let delta = try? decoder.decode(HostApiChatDeltaEvent.self, from: payload) else { return }
+            turn.reply += delta.text
+            armWatchdog(turn)
+        case .chatDone:
+            guard let done = try? decoder.decode(HostApiChatDoneEvent.self, from: payload), done.requestId == turn.id else { return }
+            finish(turn, .success(turn.reply))
+        case .chatError:
+            guard replyTo == turn.id else { return }
+            finish(turn, .failure(TalkError.noAnswer))
+        default:
+            return
+        }
+    }
+
+    /// The link dropped with a turn in flight: the host keeps it, so the caller resumes it by id.
+    func connectionDropped() {
+        guard let turn = current else { return }
+        finish(turn, .failure(TalkError.connectionDropped(requestId: turn.id)))
+    }
+
+    /// Nil is a whole-connection teardown (disconnect or a refusal): the same resume-by-id path applies.
+    func handleChatError(commandId: String?) {
+        guard let turn = current, commandId == nil || commandId == turn.id else { return }
+        finish(turn, .failure(commandId == nil ? TalkError.connectionDropped(requestId: turn.id) : TalkError.noAnswer))
+    }
+
+    func clearPendingPrompts() {}
+
+    func resetForNewDevice() {
+        if let turn = current { finish(turn, .failure(TalkError.noAnswer)) }
+    }
+
+    // MARK: — Turn bookkeeping
+
+    private func finish(_ turn: Turn, _ outcome: Result<String, Error>) {
+        guard turn.outcome == nil else { return }
+        turn.outcome = outcome
+        if current === turn { current = nil }
+        turn.watchdog?.cancel()
+        turn.watchdog = nil
+        turn.waiter?.resume(with: outcome)
+        turn.waiter = nil
+    }
+
+    /// (Re)starts the idle timer: a turn with no delta or done for `replyIdleNanos` is given up and cancelled on the host.
+    private func armWatchdog(_ turn: Turn) {
+        guard turn.outcome == nil else { return }
+        turn.watchdog?.cancel()
+        turn.watchdog = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: Self.replyIdleNanos)
+            guard !Task.isCancelled, turn.outcome == nil else { return }
+            self.finish(turn, .failure(TalkError.noAnswer))
+            self.sendCancel()
+        }
+    }
+
+    /// Asks the host to stop the turn. Its answer arrives with no open turn and is dropped.
+    private func sendCancel() {
+        Task { @MainActor in
+            _ = try? await self.connection.host.send(.chatCancel, HostApiChatCancelRequest(), as: HostApiChatCancelResult.self)
+        }
+    }
+
+    private func wait(_ turn: Turn) async throws -> String {
+        if let outcome = turn.outcome { return try outcome.get() }
+        return try await withCheckedThrowingContinuation { turn.waiter = $0 }
+    }
+
+    // MARK: — Connection
+
+    /// Dials the Talk server if it is not live and waits for the handshake; a failed or slow dial throws
+    /// `unreachable`. This does not retry the turn. The connection may redial after a drop while paired, and
+    /// Unpair disconnects it.
+    private func connectIfNeeded() async throws {
+        if connection.connectionStatus == .connected { return }
+        connection.connect(ip: store.deviceIP, pin: store.devicePIN)
+        var subscription: AnyCancellable?
+        let ready = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+            var resolved = false
+            func settle(_ value: Bool) {
+                guard !resolved else { return }
+                resolved = true
+                subscription?.cancel()
+                continuation.resume(returning: value)
+            }
+            subscription = connection.$connectionStatus.sink { status in
+                switch status {
+                case .connected: settle(true)
+                case .disconnected: settle(false)
+                case .connecting: break
+                }
+            }
+            // A dial that failed before the sink attached has already settled.
+            if resolved { subscription?.cancel() }
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: Self.connectTimeoutNanos)
+                settle(false)
+            }
+        }
+        guard ready else {
+            connection.closeConnection()
+            throw TalkError.unreachable
+        }
+    }
+}

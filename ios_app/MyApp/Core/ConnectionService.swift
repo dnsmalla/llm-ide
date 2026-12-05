@@ -29,6 +29,9 @@ final class ConnectionService: ObservableObject {
     /// The transport the chat + approvals slice speaks. While nothing is connected it is a client that was
     /// never connected, whose `send` throws `host_unreachable`.
     var host: HostConnection { v1Client ?? idleHost }
+    /// Only the desktop's service drives the app-wide `PushRegistrar`; a second pairing (Talk) must not re-register it.
+    private let drivesPush: Bool
+    init(drivesPush: Bool = true) { self.drivesPush = drivesPush }
     private lazy var idleHost = HostApiV1Client(config: .init(clientName: "", clientVersion: ""),
                                                 makeSocket: { preconditionFailure("the idle host never connects") })
     private var v1Client: HostApiV1Client?
@@ -189,7 +192,7 @@ final class ConnectionService: ObservableObject {
                     }
                 }
                 self.connectionStatus = .connected
-                PushRegistrar.shared.hostReady()
+                if drivesPush { PushRegistrar.shared.hostReady() }
                 self.liveSinks.forEach { $0.connectionReady() }
             case .unreachable:
                 var message = "Couldn't reach the desktop. Check it's awake and on the same network (or Tailscale). Retrying…"
@@ -242,7 +245,7 @@ final class ConnectionService: ObservableObject {
             hostCapabilities = caps
             if !servesV1Read { reads.reset() }   // `read` revoked: clear what is on screen now
             liveSinks.forEach { $0.handle(event) }
-            PushRegistrar.shared.hostReady()
+            if drivesPush { PushRegistrar.shared.hostReady() }
         case .disconnected(let reason):
             if !reason.retryable { return handleRefusal(reason) }
             if errorMessage == nil { errorMessage = "Disconnected from the desktop. Retrying…" }
