@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createStageDeps, createdPytestInisWithoutCompetingConfig } from "../native/stage-exec.ts";
 import { runNativeLoop } from "../native/runner.ts";
 import { DEFAULT_LOOP_SPECS } from "../native/defaults.ts";
+import { BUILT_IN_TEMPLATES, applyTemplate } from "../native/templates.ts";
 
 /** A minimal fs for createdPytestInisWithoutCompetingConfig: `present` names the files that exist, content optional. */
 const presenceFs = (present) => ({
@@ -670,7 +671,8 @@ test("the Test loop's map stage writes the step plan first; its Test Map Check m
   const { fs, writes } = fakeWritableFs({ "system/loop-runs/r1/graph/graph-code.json": graph });
   const { ctx } = ctxOf({ fs });
   const s = stage({ id: "t1", name: "Test map", kind: "testMap", command: null, testOp: "map" });
-  await createStageDeps(ctx, { ...loopOf([s]), defaultKey: "test" }).runStage(s, []);
+  const writer = stage({ id: "t2", name: "Test write", kind: "skill", command: null, skillId: "skills/test-gap-writer" });
+  await createStageDeps(ctx, { ...loopOf([s, writer]), defaultKey: "test" }).runStage(s, []);
   assert.equal(writes[0][0], "system/loop-worktrees/r1/llm-doc/loop/test/TEST-PLAN.md");
   assert.match(writes[0][1], /### T1 src\/a\.ts \(status: todo\)/);
 });
@@ -748,7 +750,8 @@ test("a Test loop whose input path has no test layout uses the repository root's
   };
   const { ctx } = ctxOf({ fs, projectRoot: "/p", runRoot: "/p" });
   const s = stage({ id: "test/test-structure", name: "Test Structure", kind: "testMap", command: null, testOp: "structure" });
-  const r = await createStageDeps(ctx, { ...loopOf([s]), defaultKey: "test", inputPath: "src/billing" }).runStage(s, []);
+  const writer = stage({ id: "t2", name: "Test write", kind: "skill", command: null, skillId: "skills/test-gap-writer" });
+  const r = await createStageDeps(ctx, { ...loopOf([s, writer]), defaultKey: "test", inputPath: "src/billing" }).runStage(s, []);
   assert.equal(r.ok, true);
   assert.match(r.output, /^1 test root\(s\)\n\.: pytest/);
   assert.match(r.output, /No test layout inside src\/billing; using the repository root's\./);
@@ -1710,4 +1713,40 @@ test("a test writer's edit to an existing test the user had already changed is n
   await deps.runStage(gaps, []);
   assert.equal(calls.some(([c]) => c === "loop_revert_paths"), false, "the user's uncommitted edit is never discarded");
   assert.notEqual(deps.halt(), null, "the guard judges what could not be reverted");
+});
+
+test("a loop made from the Test Growth template (no keys anywhere) writes TEST-PLAN.md like the built-in Test loop", async () => {
+  const graph = JSON.stringify({ files: [{ path: "src/a.ts", name: "a.ts", loc: 2, functions: [{ name: "run", line: 1 }] }], calls: [] });
+  const config = applyTemplate(BUILT_IN_TEMPLATES.find((t) => t.id === "test-growth"), "npm test");
+  assert.ok(config.stages.every((st) => st.defaultKey === null), "a template-made loop has no keys");
+  const map = config.stages.find((st) => st.testOp === "map");
+  const { fs, writes } = fakeWritableFs({ "system/loop-runs/r1/graph/graph-code.json": graph });
+  const { ctx } = ctxOf({ fs });
+  const loop = { ...loopOf([]), defaultKey: null, config: { ...loopOf([]).config, stages: config.stages } };
+  await createStageDeps(ctx, loop).runStage(map, []);
+  assert.equal(writes[0][0], "system/loop-worktrees/r1/llm-doc/loop/test/TEST-PLAN.md");
+  assert.match(writes[0][1], /### T1 src\/a\.ts \(status: todo\)/);
+});
+
+test("Test Setup's newly created test files and pytest.ini are its job; anything else it changes is still judged", async () => {
+  const run = async (skillId, changedPaths, createdPaths) => {
+    const { host, calls } = fakeHost();
+    const { core } = fakeCore({ reply: "Created: tests (pytest)", resultSubtype: "success", changedPaths, createdPaths });
+    const { ctx } = ctxOf({ host, core });
+    const deps = createStageDeps(ctx, { ...loopOf([stage()]), defaultKey: "test" });
+    const r = await deps.runStage(stage({ id: "u1", name: "Test Setup", kind: "skill", command: null, skillId, targetPath: "llm-doc/loop/test/TEST-STRUCTURE.md", outputPath: "." }), []);
+    return { r, calls, halt: deps.halt() };
+  };
+  const created = ["tests/unit/test_a.py", "pytest.ini"];
+  const setup = await run("skills/test-structure-setup", created, created);
+  assert.equal(setup.calls.some(([c]) => c === "loop_revert_paths"), false, "nothing it created is reverted");
+  assert.equal(setup.r.ok, true, setup.r.output);
+  assert.equal(setup.halt, null);
+  // The same writes by a skill that is not Test Setup are judged (the protected-path guard reverts them): this is what Test Setup used to hit.
+  const other = await run("skills/something-else", created, created);
+  assert.equal(other.calls.some(([c]) => c === "loop_revert_paths"), true);
+  // An existing manifest Test Setup edits is not a file it created: still judged.
+  const edit = await run("skills/test-structure-setup", ["package.json", ...created], created);
+  assert.equal(edit.calls.some(([c, a]) => c === "loop_revert_paths" && a.paths.includes("package.json")), true);
+  assert.equal(edit.calls.some(([c, a]) => c === "loop_revert_paths" && a.paths.includes("pytest.ini")), false);
 });

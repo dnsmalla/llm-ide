@@ -5,6 +5,7 @@ import type { FsApi } from "../../explorer/fs";
 import { hasRealProgress, runAllPasses } from "./all-passes.ts";
 import { configFor, isFactoryLoop } from "./factory.ts";
 import { maxPassesOf, type LoopDefinition, type LoopEngineConfig } from "./model.ts";
+import { hasEnabledProcess, hasProcess } from "./processes.ts";
 import { TEST_PLAN_PATH } from "./protected.ts";
 import { runRefactorBatches } from "./refactor-batches.ts";
 import { runNativeLoop, type LoopRunOutcome, type RunnerDeps } from "./runner.ts";
@@ -33,13 +34,24 @@ export function withBaselineFor<T extends { baselineCheck?: unknown }>(deps: T, 
 }
 
 /**
+ * Which step driver a loop's steps call for, by what the loop contains (never its name or key), so a loop made from a
+ * template or the catalog drives like the built-in one: a Refactor Apply step -> Refactoring batches; Test Write with
+ * Test Map -> Test steps. The Loop page's "Steps per run" field reads the same answer.
+ */
+export function stepDriverOf(loop: Pick<LoopDefinition, "config">): "refactor" | "test" | null {
+  if (hasProcess(loop, "refactor.apply")) return "refactor";
+  return hasEnabledProcess(loop, "test.write") && hasEnabledProcess(loop, "test.map") ? "test" : null;
+}
+
+/**
  * Refactoring and Test walk their plan step by step and need a worktree to roll a failed step back; "one item I name" is
  * the person's own task, so it runs as one plain pass; "Everything" repeats passes; anything else is one plain run.
  */
 export function pickDriver(target: LoopDefinition, runConfig: LoopEngineConfig, hasWorktree: boolean, oneItem: boolean): DriverKind {
-  if (target.defaultKey === "refactor" && hasWorktree) return "refactor";
-  if (target.defaultKey === "test" && hasWorktree && !oneItem) return "test";
-  if (hasWorktree && !isFactoryLoop(target) && !oneItem && target.defaultKey !== "refactor" && maxPassesOf(runConfig) > 1) return "allPasses";
+  const stepDriver = stepDriverOf(target);
+  if (stepDriver === "refactor" && hasWorktree) return "refactor";
+  if (stepDriver === "test" && hasWorktree && !oneItem) return "test";
+  if (hasWorktree && !isFactoryLoop(target) && !oneItem && stepDriver !== "refactor" && maxPassesOf(runConfig) > 1) return "allPasses";
   return "plain";
 }
 

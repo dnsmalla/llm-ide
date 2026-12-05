@@ -530,7 +530,8 @@ test("the Test loop's step plan is bookkeeping: a skill call or a repair may edi
   const f = await import("../native/factory.ts");
   const plan = "llm-doc/loop/test/TEST-PLAN.md";
   const wt = `system/loop-worktrees/r1/${plan}`;
-  const testLoop = { defaultKey: "test", config: { stages: [] } };
+  // The plan is the Test loop's bookkeeping because the loop contains a Test Write step (not because of its key).
+  const testLoop = { defaultKey: "test", config: { stages: [{ kind: "skill", skillId: "skills/test-gap-writer", enabled: true }] } };
   const refactorLoop = { defaultKey: "refactor", config: { stages: [] } };
   const writer = { kind: "skill", skillId: "skills/test-gap-writer" };
   assert.deepEqual(f.guardedPaths(testLoop, null, [plan, wt, "tests/a.test.ts"]), ["tests/a.test.ts"], "a repair (no stage)");

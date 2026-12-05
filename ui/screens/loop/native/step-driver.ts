@@ -6,6 +6,7 @@
 // run), test steps do not (the run goes on, up to a streak of blocked ones).
 import { isSetupStage } from "./loop-setup.ts";
 import { MAX_STEPS_PER_RUN, clampIterations, type LoopEngineConfig, type LoopStage } from "./model.ts";
+import { procOf, type ProcessId } from "./processes.ts";
 import { pauseBetween, runBudget, runNativeLoop, stepReviewNote, type LoopIterationOutcome, type LoopRunOutcome, type RunnerDeps, type StageOutcome, type StepReviewOutcome } from "./runner.ts";
 
 export interface StepDriverOpts {
@@ -23,15 +24,15 @@ export interface StepDriverOpts {
 export interface StepRecipe {
   /** The step heading prefix: `### R1 …` or `### T1 …`. */
   prefix: string;
-  planningKeys: ReadonlySet<string>;
-  stepKeys: ReadonlySet<string>;
-  stepSkills: ReadonlySet<string>;
-  /** The driver applies only while this skill stage is enabled; else the loop only plans and checks, as one loop. */
-  applySkill: string;
-  /** defaultKeys tried in order for the pre-run test baseline (none = no baseline gate). */
-  baselineKeys: readonly string[];
-  /** A failure at this stage says nothing about the step itself: it is restored and left todo. */
-  baselineStageKey: string | null;
+  /** The processes that plan (run once, before the first step) and those that run per step. */
+  planning: ReadonlySet<ProcessId>;
+  steps: ReadonlySet<ProcessId>;
+  /** The driver applies only while a stage of this process is enabled; else the loop only plans and checks, as one loop. */
+  applyProcess: ProcessId;
+  /** Test processes tried in order for the pre-run test baseline (none = no baseline gate). */
+  baselineProcesses: readonly ProcessId[];
+  /** A failure at a stage of this process says nothing about the step itself: it is restored and left todo. */
+  baselineStageProcess: ProcessId | null;
   /** Run the baseline after planning and only to learn whether the suite was already red (see runSteps). */
   baselineAfterPlanning?: boolean;
   /** Run every step stage with repair off (see runSteps). */
@@ -61,18 +62,18 @@ export interface StepRecipe {
 const headerOf = (r: StepRecipe) => new RegExp(`^###\\s+(${r.prefix}\\d+)\\b.*\\(status:\\s*(todo|done|skipped|blocked)\\)\\s*$`);
 
 /**
- * Splits the stages into the planning phase and the step phase by defaultKey. A stage with no known key (a user's) keeps
- * its position: before the first step stage it plans, from there on it runs per step.
+ * Splits the stages into the planning phase and the step phase by process. A stage with no process of the recipe (a
+ * user's own) keeps its position: before the first step stage it plans, from there on it runs per step.
  */
 export function splitPhases(r: StepRecipe, stages: readonly LoopStage[]): { planning: LoopStage[]; batch: LoopStage[] } {
-  const firstBatch = stages.findIndex((s) => s.defaultKey !== null && r.stepKeys.has(s.defaultKey));
-  const firstBatchSkill = stages.findIndex((s) => r.stepSkills.has(s.skillId ?? ""));
-  const split = firstBatch >= 0 ? firstBatch : firstBatchSkill >= 0 ? firstBatchSkill : stages.length;
+  const inSteps = (s: LoopStage) => { const p = procOf(s); return p !== undefined && r.steps.has(p); };
+  const firstBatch = stages.findIndex(inSteps);
+  const split = firstBatch >= 0 ? firstBatch : stages.length;
   const planning: LoopStage[] = [];
   const batch: LoopStage[] = [];
   stages.forEach((s, i) => {
-    const key = s.defaultKey ?? "";
-    const isPlanning = r.planningKeys.has(key) || (!r.stepKeys.has(key) && i < split);
+    const p = procOf(s);
+    const isPlanning = (p !== undefined && r.planning.has(p)) || (!inSteps(s) && i < split);
     (isPlanning ? planning : batch).push(s);
   });
   return { planning, batch };
@@ -146,7 +147,7 @@ export async function runSteps(r: StepRecipe, config: LoopEngineConfig, deps: Ru
   const requested = opts.maxBatches ?? r.limitOf(config) ?? 3;
   const max = Number.isFinite(requested) ? Math.min(MAX_STEPS_PER_RUN, Math.max(1, Math.trunc(requested))) : 3;
   // A loop that applies nothing (no test command, or Apply turned off) only plans and checks: run it as one loop.
-  if (!config.stages.some((s) => s.enabled && s.kind === "skill" && s.skillId === r.applySkill)) return runNativeLoop(config, deps);
+  if (!config.stages.some((s) => s.enabled && procOf(s) === r.applyProcess)) return runNativeLoop(config, deps);
   const { planning, batch } = splitPhases(r, config.stages);
   const snapshot = planning.filter((s) => s.kind === "codeGraph" && s.graphOp === "snapshot");
 
@@ -155,7 +156,7 @@ export async function runSteps(r: StepRecipe, config: LoopEngineConfig, deps: Ru
 
   // Nothing is planned or changed until the tests can start and pass: a red baseline here means the test command or the tree.
   // Only a test stage is a baseline: a custom lint or build step must never become this gate.
-  const baseline = r.baselineKeys.map((key) => config.stages.find((s) => s.enabled && s.kind === "shellCommand" && s.defaultKey === key)).find((s) => s !== undefined) ?? null;
+  const baseline = r.baselineProcesses.map((p) => config.stages.find((s) => s.enabled && s.kind === "shellCommand" && procOf(s) === p)).find((s) => s !== undefined) ?? null;
   // Its own name, so the run record and the issue trail tell it apart from the step's own Test Baseline.
   const preCheck = (spent: number) => runNativeLoop({ ...config, ...remaining(spent), maxIterations: 1, stages: [{ ...baseline!, name: `${baseline!.name} (pre-check)`, allowsRepair: false }] }, deps);
   const pre = baseline && !r.baselineAfterPlanning ? await runNativeLoop({ ...config, ...remaining(0), maxIterations: 1, stages: [{ ...baseline, name: `${baseline.name} (pre-check)`, allowsRepair: false }] }, deps) : null;
@@ -275,7 +276,7 @@ export async function runSteps(r: StepRecipe, config: LoopEngineConfig, deps: Ru
     const stepDeps: RunnerDeps = !(r.skipChecksWhenSkipped || r.blockById) ? stepBase : {
       ...stepBase,
       async endAfter(stage) {
-        if (!(stage.kind === "skill" && stage.skillId === r.applySkill)) return false;
+        if (procOf(stage) !== r.applyProcess) return false;
         if (r.blockById) await keepMarks();
         if (!r.skipChecksWhenSkipped) return false;
         const untouched = stepStatus(r, await opts.readPlan(), todo.id) === "skipped" && (await opts.checkpoint()) === tree;
@@ -334,8 +335,9 @@ export async function runSteps(r: StepRecipe, config: LoopEngineConfig, deps: Ru
     const reason = (unmarked ? `${todo.id} is still todo after its run` : oneLine(sub.statusSummary)) + (failing ? ` (${oneLine(failing).slice(0, 160)})` : "");
     // A red Test Baseline or a failed agent/transport call says nothing about the step itself: it is restored and left
     // todo to be retried as-is. Anything else blocks it, so the next plan works around it.
-    const suiteWasRed = redBefore && r.baselineKeys.includes(sub.failedStage?.defaultKey ?? "");
-    const leftTodo = sub.errored === true || (r.baselineStageKey !== null && sub.failedStage?.defaultKey === r.baselineStageKey) || budgetStop(sub.statusSummary) || suiteWasRed;
+    const failedProcess = sub.failedStage ? procOf(sub.failedStage) : undefined;
+    const suiteWasRed = redBefore && failedProcess !== undefined && r.baselineProcesses.includes(failedProcess);
+    const leftTodo = sub.errored === true || (r.baselineStageProcess !== null && failedProcess === r.baselineStageProcess) || budgetStop(sub.statusSummary) || suiteWasRed;
     pending = null;
     try {
       await opts.restore(tree);

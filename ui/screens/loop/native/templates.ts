@@ -8,6 +8,7 @@ import { BUILT_IN_TEMPLATES as GENERATED_RECIPES } from "./templates.generated.t
 import { FACTORY_DEFAULT_KEY, FACTORY_TEMPLATE, withSetupCommand } from "./factory.ts";
 import { registrySource, upgradeDefaultStage } from "./default-stage.ts";
 import { withSetupStage } from "./loop-setup.ts";
+import { withProcess } from "./processes.ts";
 
 export interface LoopTemplate {
   id: string;
@@ -27,7 +28,8 @@ export function applyTemplate(t: LoopTemplate, detected: string | null, keepUnde
   if (GENERATED_RECIPES.some((r) => r.id === t.id)) c.alwaysUseWorktree = true;
   c.stages = c.stages.flatMap((s) => {
     // A "custom/" id is what makes a step custom (factoryRole), so it must survive the copy.
-    const copy = { ...s, id: s.id.startsWith("custom/") ? s.id : crypto.randomUUID(), isDefault: false, defaultKey: null };
+    // The process is read from the key BEFORE the key is dropped, so the copy keeps what the step is.
+    const copy = { ...withProcess(s), id: s.id.startsWith("custom/") ? s.id : crypto.randomUUID(), isDefault: false, defaultKey: null };
     if (copy.command === DETECTED_TEST) {
       if (!detected && !keepUndetected) return [];
       copy.command = detected ?? "";
@@ -157,7 +159,7 @@ type SpecStage = (typeof DEFAULT_LOOP_SPECS)[number]["config"]["stages"][number]
 
 function starterStage(s: SpecStage, testCommand: string | null) {
   const command = s.command === DETECTED_TEST ? testCommand : s.command;
-  return { ...structuredClone(s), id: crypto.randomUUID(), command, isDefault: true };
+  return { ...withProcess(structuredClone(s)), id: crypto.randomUUID(), command, isDefault: true };
 }
 
 function starterLoop(spec: (typeof DEFAULT_LOOP_SPECS)[number], testCommand: string | null): LoopDefinition {

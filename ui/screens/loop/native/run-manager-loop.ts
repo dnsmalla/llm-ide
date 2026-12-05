@@ -15,6 +15,7 @@ import { lastShipUrl } from "./loop-branch.ts";
 import { loopbackLogLine } from "./loopback.ts";
 import { DEFAULT_DRIVERS, runLoopWithDriver, withBaselineFor, type DriverFns } from "./loop-drivers.ts";
 import { isNativeRunnable, type LoopDefinition } from "./model.ts";
+import { hasProcess } from "./processes.ts";
 import { faultPathsFromOutput, reopenFault } from "./regression.ts";
 import { isOneItemRun } from "./run-command.ts";
 import { copyStateBackIfMissed } from "./run-end.ts";
@@ -375,7 +376,7 @@ async function settleOutcome(
   }
   let summaryPath: string | null = null;
   try {
-    const dir = await writeRunArchive(fs, target, outcome, archiveLog, new Date(), prefix, target.defaultKey === "test" ? target.inputPath ?? "" : "");
+    const dir = await writeRunArchive(fs, target, outcome, archiveLog, new Date(), prefix, !isFactoryLoop(target) && hasProcess(target, "test.write") ? target.inputPath ?? "" : "");
     if (dir) {
       summaryPath = `${dir}/run.md`;
       c.log(`run archive: ${dir}/run.md`);

@@ -240,8 +240,11 @@ test("two different loops of one project run one after the other, in start order
   setup({ loadFactoryLoop: async () => byKey("factory") });
   const a = start(byKey("test"));
   // Plan itself is check-only (no worktree, plain driver); a re-keyed Plan stands in for any other worktree loop.
+  // Plan by its steps only checks too, so a code-writing step is added: that is what makes it a worktree loop.
   const plan = byKey("plan");
+  const planStages = plan.config.stages;
   plan.defaultKey = "other";
+  plan.config.stages = [...planStages, { ...planStages[0], id: "extra", kind: "skill", skillId: "skills/custom", process: "custom.skill", name: "Custom" }];
   const b = start(plan);
   const factory = rm.startRun("/p", { key: "issue:1", source: "issue", id: "1", title: "Issue 1", body: "", repo: "", provider: null }, "full");
   await settle();
@@ -256,6 +259,7 @@ test("two different loops of one project run one after the other, in start order
   await finish(world.gates.findIndex((g) => g.kind === "allPasses"), PASSED);
   assert.equal(rm.loopRunActive("/p"), false);
   plan.defaultKey = "plan";
+  plan.config.stages = planStages;
 });
 
 test("the loop-run lock is released by a cancel and by a run that throws", async () => {

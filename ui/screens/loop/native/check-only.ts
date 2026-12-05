@@ -3,12 +3,20 @@
 // documents; neither goes to a merge request, so their finished runs are cleaned up with Done instead of waiting for a merge. They run in the project folder, never in a
 // worktree (loopRunsInWorktree), so Plan's output lands in llm-doc/loop/plan directly and Done only clears the card.
 import type { LoopDefinition } from "./model.ts";
+import { WRITES_CODE, isActiveStage, procOf, type StageIdent } from "./processes.ts";
 
+// The built-in Regression loop has a Test (shell) step and repairs in the working tree, so by its steps alone it would
+// not qualify: its key stays as the one extra signal. Plan qualifies by its steps too.
 const CHECK_ONLY_KEYS: ReadonlySet<string> = new Set(["regression", "plan"]);
 
-/** True for the Regression and Plan loops (by their built-in key). */
-export function isCheckOnlyLoop(loop: Pick<LoopDefinition, "defaultKey">): boolean {
-  return loop.defaultKey !== null && CHECK_ONLY_KEYS.has(loop.defaultKey);
+/**
+ * True for a loop that only checks: it has steps, and none of them writes code or tests or runs a shell command (and
+ * every one is a process this build knows). The built-in Regression and Plan loops by their key as well.
+ */
+export function isCheckOnlyLoop(loop: Pick<LoopDefinition, "defaultKey"> & { config?: { stages?: readonly StageIdent[] } }): boolean {
+  if (loop.defaultKey !== null && CHECK_ONLY_KEYS.has(loop.defaultKey)) return true;
+  const on = (loop.config?.stages ?? []).filter(isActiveStage);
+  return on.length > 0 && on.every((s) => { const p = procOf(s); return p !== undefined && !WRITES_CODE.has(p) && p !== "shell.test" && p !== "shell.test-baseline"; });
 }
 
 /** Whether a passed run of this loop may open a merge request: its setting, and never for a check-only loop. */

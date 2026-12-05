@@ -4,20 +4,20 @@
 import type { LoopEngineConfig } from "./model.ts";
 import { stepLimitOf } from "./model.ts";
 import type { LoopRunOutcome, RunnerDeps } from "./runner.ts";
+import type { ProcessId } from "./processes.ts";
 import { testSuiteExists } from "./test-plan.ts";
 import { runSteps, type StepDriverOpts, type StepRecipe } from "./step-driver.ts";
 
 export const TEST_RECIPE: StepRecipe = {
   prefix: "T",
   // Test Map writes the plan, so it plans; Test Map Check re-reads the code after each step and re-merges the plan.
-  planningKeys: new Set(["test-structure", "test-setup", "test-structure-check", "test-map"]),
-  stepKeys: new Set(["test-write", "test", "test-ledger", "test-map-check", "test-prune"]),
-  stepSkills: new Set(["skills/test-gap-writer"]),
-  applySkill: "skills/test-gap-writer",
+  planning: new Set<ProcessId>(["test.structure", "test.setup", "test.structure-check", "test.map"]),
+  steps: new Set<ProcessId>(["test.write", "shell.test", "test.ledger", "test.map-check", "test.prune"]),
+  applyProcess: "test.write",
   // The suite is checked once after planning (which may first create the test layout): if it was already red, a step
   // failing at Test is left todo and ends the run rather than being blocked.
-  baselineKeys: ["test"],
-  baselineStageKey: null,
+  baselineProcesses: ["shell.test"],
+  baselineStageProcess: null,
   baselineAfterPlanning: true,
   skipChecksWhenSkipped: true,
   noRepair: true,

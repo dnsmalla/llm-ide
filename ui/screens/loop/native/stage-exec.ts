@@ -22,6 +22,7 @@ import { followsRegistry, registrySource, stagePromptText } from "./default-stag
 import { graphDigest, rulesDigest } from "./graph-digest.ts";
 import { INPUT_PATH_SKILLS, pathInside } from "./input-path.ts";
 import type { LoopDefinition, LoopStage } from "./model.ts";
+import { hasProcess, procOf, type StageIdent } from "./processes.ts";
 import { isLintFixerBlockedPath, isPytestIniPath, isTestFileName, protectedPaths, revertPlan } from "./protected.ts";
 import { REGRESSIONS_DIR, faultsRootsFor, runRegression } from "./regression.ts";
 import { capByBudget, type RunnerDeps, type StageOutcome, type StageRunResult } from "./runner.ts";
@@ -324,7 +325,7 @@ async function runSkill(ctx: StageExecContext, s: LoopStage, target: LoopDefinit
   const scoped = inputPath !== "" && INPUT_PATH_SKILLS.has(s.skillId);
   let targetPath = scoped && s.skillId === "skills/refactor-planner" ? inputPath : s.targetPath;
   // A stored Test Write stage still names TEST-MAP.md; its unedited (registry) prompt now works the step plan instead.
-  if (s.skillId === "skills/test-gap-writer" && target.defaultKey === "test" && followsRegistry(s) && targetPath === "llm-doc/loop/test/TEST-MAP.md") targetPath = TEST_PLAN_PATH;
+  if (procOf(s) === "test.write" && followsRegistry(s) && targetPath === "llm-doc/loop/test/TEST-MAP.md") targetPath = TEST_PLAN_PATH;
   if (targetPath) parts.push(`Target path: ${targetPath}`);
   const outputPath = scoped && REFACTOR_MOVE_SKILLS.has(s.skillId) ? inputPath : s.outputPath;
   if (outputPath) parts.push(`Output path: ${outputPath}`);
@@ -476,8 +477,8 @@ function skillResult(r: AgentRunReply): StageRunResult {
   return { ok, output: [...why, r.reply ?? "(no reply)", ...(r.changedPaths?.length ? [`changed: ${r.changedPaths.join(", ")}`] : []), ...(r.unresolvedSkills?.length ? [`unresolved skills: ${r.unresolvedSkills.join(", ")}`] : [])].join("\n"), ...(typeof r.usage?.costUsd === "number" ? { usage: { costUsd: r.usage.costUsd } } : {}) };
 }
 
-/** The stage whose output the ledger records: a shell stage named like a test, but not the Refactoring baseline or its pre-check. */
-const isLedgerTest = (st: Pick<LoopStage, "kind" | "name">): boolean => st.kind === "shellCommand" && /test/i.test(st.name) && !/baseline|pre-check/i.test(st.name);
+/** The stage whose output the ledger records: a test-command step (not the Refactoring baseline, which is its own process) and not a pre-check copy. */
+const isLedgerTest = (st: Pick<LoopStage, "kind" | "name"> & StageIdent): boolean => procOf(st) === "shell.test" && !/pre-check/i.test(st.name);
 
 async function runLedger(ctx: StageExecContext, prior: Prior, prefix: string, target: LoopDefinition): Promise<StageRunResult> {
   const lastTest = [...prior].reverse().find((o) => isLedgerTest(o.stage));
@@ -531,7 +532,7 @@ function setupRanSinceLastStructure(prior: Prior, self: LoopStage): boolean {
  * root's layout is used.
  */
 async function detectRunStructure(ctx: StageExecContext, prefix: string, target: LoopDefinition): Promise<TestStructure> {
-  const inputPath = target.defaultKey === "test" ? target.inputPath ?? "" : "";
+  const inputPath = hasProcess(target, "test.write") ? target.inputPath ?? "" : "";
   const inside = scopeStructure(await detectTestStructure(ctx.fs, inputPath ? `${prefix ? `${prefix}/` : ""}${inputPath}` : prefix), inputPath);
   if (!inputPath || inside.status === "ok") return inside;
   const atRoot = await detectTestStructure(ctx.fs, prefix);
@@ -569,8 +570,8 @@ async function runTestMap(ctx: StageExecContext, s: LoopStage, prefix: string, p
   // Only the Test loop owns the file: Refactoring's map is scoped to its own Input, and merging that would drop the
   // Test loop's other steps, so it only computes the candidate list. Mid-run (Test Map Check) nothing is moved to the
   // finished file, or the step in flight would leave the plan the driver reads.
-  const plan = target.defaultKey === "test"
-    ? await writeTestPlan(ctx.fs, prefix, map, structure, s.defaultKey !== "test-map-check")
+  const plan = hasProcess(target, "test.write")
+    ? await writeTestPlan(ctx.fs, prefix, map, structure, procOf(s) !== "test.map-check")
     : mergeTestPlan(null, map, structure).info;
   const writes = await writeTestMap(ctx.fs, prefix, map, plan);
   return { ok: true, output: [`${map.entries.length} function(s) · ${map.untestedFunctions} untested · ${map.testedFunctions} tested`, ...map.notes, `wrote ${writes.md} and ${writes.json}`].join("\n") };
@@ -633,7 +634,7 @@ async function runArtifact(ctx: StageExecContext, s: LoopStage, target: LoopDefi
   // A worktree run must not accept a stale file from the main tree, so the project-root fallback is off there.
   const check = ctx.runId !== null ? { ...s.check, projectRootFallback: false } : s.check;
   const r = await evaluateArtifact(ctx.fs, check, target.config.stages, { repoPrefix: prefix, projectPrefix: "" });
-  if (r.passed && s.defaultKey === "refactor-plan-check") {
+  if (r.passed && procOf(s) === "check.refactor-plan") {
     // Same root as the check's plan (the worktree's, never the main tree's); a missing plan was already accepted above.
     const plan = await readPlanText(ctx);
     const problems = plan === null ? [] : checkRoadmap(plan, await readPlanText(ctx, "REFACTOR-AREAS.md"), !(target.inputPath ?? ""));

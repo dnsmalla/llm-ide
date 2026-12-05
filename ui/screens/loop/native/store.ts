@@ -4,6 +4,7 @@
 import type { FsApi } from "../../explorer/fs";
 import { loopRunsInWorktree } from "./worktree-run.ts";
 import { decodeProjectStore, encodeProjectStore, type LoopProjectStore } from "./model.ts";
+import { PROCESS_BY_ID, procOf } from "./processes.ts";
 import { beforeLearnedWrite, createSelfImprovementFolder, decodeLessons, encodeLessons, LESSONS_FILE, lessonsOf, overlayLessons, withoutLessons, type LessonEntry } from "./lessons.ts";
 import { hostErrorCode } from "../../../kit/src/host-error.ts";
 
@@ -129,10 +130,16 @@ export function primaryLoop(store: LoopProjectStore) {
   return store.loops.find((l) => l.isPrimary) ?? store.loops[0] ?? null;
 }
 
-/** Manual-only follows the recipe: the Refactoring built-in or any enabled code-applying stage. */
-const CODE_APPLY_SKILLS = new Set(["skills/refactor-apply", "skills/test-gap-writer", "skills/test-structure-setup", "skills/refactor-conform"]);
-export function isManualOnly(loop: LoopProjectStore["loops"][number]): boolean {
-  return loop.defaultKey === "refactor" || loop.config.stages.some((s) => s.enabled && s.kind === "skill" && s.skillId !== null && CODE_APPLY_SKILLS.has(s.skillId) && s.skillId !== "skills/test-gap-writer");
+/**
+ * Manual-only follows the steps: any enabled step whose process applies code (Refactor Apply or Conform, Test Setup),
+ * and any loop that has a Refactor Apply step at all (switching it off, by hand or for want of a test command, does not
+ * make a refactoring loop safe to schedule).
+ */
+export function isManualOnly(loop: Pick<LoopProjectStore["loops"][number], "config">): boolean {
+  return loop.config.stages.some((s) => {
+    const p = procOf(s);
+    return p !== undefined && PROCESS_BY_ID[p].requires.manualOnly === true && (s.enabled || p === "refactor.apply");
+  });
 }
 
 /**

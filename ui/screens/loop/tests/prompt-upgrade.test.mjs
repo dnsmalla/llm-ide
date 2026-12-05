@@ -99,7 +99,8 @@ test("a loop.json saved by the build before this change decodes and encodes byte
     l.config = Object.fromEntries(Object.entries(l.config).flatMap(([k, v]) => (k === "alwaysUseWorktree" ? [[k, true], ["isolationDefault", true]] : k === "maxIterations" ? [[k, Math.min(3, v)]] : [[k, v]])));
   }
   const once = encodeProjectStore(decodeProjectStore(JSON.parse(text)));
-  assert.equal(once, JSON.stringify(migrated, null, 2) + "\n");
+  // A stage also gets its derived `process` id once; every other byte is the old file's.
+  assert.equal(once.replace(/ *"process": "[a-z.-]+",\n/g, ""), JSON.stringify(migrated, null, 2) + "\n");
   assert.equal(encodeProjectStore(decodeProjectStore(JSON.parse(once))), once, "a second load changes nothing");
 });
 

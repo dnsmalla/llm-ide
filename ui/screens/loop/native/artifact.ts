@@ -4,6 +4,11 @@
 // passing a check it did not perform.
 import type { FsApi } from "../../explorer/fs";
 import type { LoopStage } from "./model.ts";
+import { procOf, type ProcessId } from "./processes.ts";
+
+/** The built-in step keys an output rule names, and the process each one is. */
+const PROCESS_OF_KEY: Readonly<Record<string, ProcessId>> = { "plan-structure-index": "plan.index", "plan-director": "plan.director", "refactor-plan": "refactor.plan", "doc-index": "docs.index", "doc-writer": "docs.write" };
+const KEY_OF_PROCESS: Readonly<Partial<Record<ProcessId, string>>> = Object.fromEntries(Object.entries(PROCESS_OF_KEY).map(([k, p]) => [p, k]));
 
 export interface ArtifactCheck {
   requiredPaths?: string[];
@@ -121,10 +126,19 @@ export async function evaluateArtifact(fs: ArtifactFs, check: ArtifactCheck, sta
   const sections = check.sectionRules ?? [];
   const sectionTargets: string[] = [];
   const outputs = new Map<string, string>();
+  // A rule names its sibling by the built-in key; the step is found by its process (a template-made step has no key),
+  // then by the old key, then by skill. `excludeStages` keys are matched the same way.
   for (const st of stages) {
-    if (st.outputPath) outputs.set(st.defaultKey ?? st.skillId ?? st.id, trimPath(st.outputPath));
+    if (!st.outputPath) continue;
+    const out = trimPath(st.outputPath);
+    outputs.set(st.defaultKey ?? st.skillId ?? st.id, out);
+    const p = procOf(st);
+    if (p && KEY_OF_PROCESS[p]) outputs.set(KEY_OF_PROCESS[p], out);
   }
-  const sibling = (key: string, skill?: string | null) => stages.find((s) => s.defaultKey === key) ?? (skill ? stages.find((s) => s.skillId === skill) : undefined);
+  const sibling = (key: string, skill?: string | null) => {
+    const p = PROCESS_OF_KEY[key];
+    return (p ? stages.find((s) => procOf(s) === p) : undefined) ?? stages.find((s) => s.defaultKey === key) ?? (skill ? stages.find((s) => s.skillId === skill) : undefined);
+  };
   for (const rule of check.outputRules ?? []) {
     const st = sibling(rule.stage, rule.skillId);
     const out = st?.outputPath ? trimPath(st.outputPath) : "";

@@ -5,7 +5,8 @@ import type { FsApi } from "../../explorer/fs";
 import { clonePathsFor, linkedFolderOf, repoKeyOf, type RepoConfig } from "../../../kit/src/repo.ts";
 import { DETECTED_STRUCTURE, DETECTED_TEST } from "./environment.ts";
 import { clampIterations, type LoopDefinition, type LoopEngineConfig, type LoopStage } from "./model.ts";
-import { TEST_PLAN_PATH, isCiHookPath, isPytestIniPath, isTestFileName } from "./protected.ts";
+import { hasProcess, procOf, type StageIdent } from "./processes.ts";
+import { TEST_PLAN_PATH, isCiHookPath, isPytestIniPath, isTestFileName, isTestPath } from "./protected.ts";
 import { STEP_REVIEW_SKILL } from "./review.ts";
 import type { LoopRunOutcome } from "./runner.ts";
 import type { LoopTemplate } from "./templates.ts";
@@ -223,14 +224,17 @@ export const REFACTOR_MOVE_SKILLS: ReadonlySet<string> = new Set(["skills/refact
  * but never edit one that already exists. This is the only thing `repairOf` affects; a repair otherwise still gets
  * none of the exemptions above (`stage` stays null for it).
  */
-export function guardedPaths(loop: LoopDefinition, stage: Pick<LoopStage, "kind" | "skillId"> | null, paths: readonly string[], created: readonly string[] = [], importOnly: readonly string[] = [], repairOf: Pick<LoopStage, "kind" | "testOp"> | null = null): string[] {
+export function guardedPaths(loop: LoopDefinition, stage: Pick<LoopStage, "kind" | "skillId"> & StageIdent | null, paths: readonly string[], created: readonly string[] = [], importOnly: readonly string[] = [], repairOf: Pick<LoopStage, "kind" | "testOp"> | null = null): string[] {
   const skill = stage && stage.kind === "skill" ? stage.skillId : null;
   const judged = (() => {
     if (!isFactoryLoop(loop)) {
       // The Test loop's step plan is its own bookkeeping (never in a diff or a merge request), not a test: Test Write
       // marks its step there, and a repair of that stage may correct the mark. llm-doc/loop/test/ is otherwise a
       // protected "test" folder, and an edit there halted the run.
-      const planEdit = (p: string) => loop.defaultKey === "test" && (p === TEST_PLAN_PATH || p.endsWith(`/${TEST_PLAN_PATH}`));
+      const planEdit = (p: string) => hasProcess(loop, "test.write") && (p === TEST_PLAN_PATH || p.endsWith(`/${TEST_PLAN_PATH}`));
+      // Test Setup creates the test layout (tests/, a runner config) when a project has none: what it NEWLY creates
+      // there is its job. An existing manifest it edits (package.json, Package.swift) is still judged.
+      if (stage && procOf(stage) === "test.setup") return paths.filter((p) => !(created.includes(p) && (isTestPath(p) || isPytestIniPath(p))) && !planEdit(p));
       if (skill === null || !(TEST_WRITING_SKILLS.has(skill) || REFACTOR_MOVE_SKILLS.has(skill))) return paths.filter((p) => !planEdit(p));
       // Only a NEW file named like a test is exempt: a new conftest.py or helper in tests/ can skip every test.
       const kept = REFACTOR_MOVE_SKILLS.has(skill) ? new Set(importOnly.filter((p) => isTestFileName(p))) : new Set<string>();

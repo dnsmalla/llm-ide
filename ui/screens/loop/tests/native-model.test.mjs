@@ -23,7 +23,8 @@ test("legacy bare config becomes one Primary Main Loop and unknown stages surviv
 test("primary/manual-only helpers follow the Mac rules", () => {
   const store = m.decodeProjectStore({ loops: [{ name: "A", isPrimary: false, config: { stages: [] } }, { name: "B", isPrimary: true, config: { stages: [] } }] });
   assert.equal(s.primaryLoop(store).name, "B");
-  const refactor = m.decodeProjectStore({ loops: [{ name: "R", defaultKey: "refactor", config: { stages: [] } }] }).loops[0];
+  // A refactoring loop is one with a Refactor Apply step (switched off or not), however it was made.
+  const refactor = m.decodeProjectStore({ loops: [{ name: "R", defaultKey: "refactor", config: { stages: [{ name: "x", kind: "skill", skillId: "skills/refactor-apply", enabled: false, order: 0 }] } }] }).loops[0];
   assert.equal(s.isManualOnly(refactor), true);
   const skill = m.decodeProjectStore({ loops: [{ name: "S", config: { stages: [{ name: "x", kind: "skill", skillId: "skills/refactor-apply", enabled: true, order: 0 }] } }] }).loops[0];
   assert.equal(s.isManualOnly(skill), true);

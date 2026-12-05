@@ -282,7 +282,7 @@ test("a loop without a worktree takes no host call and keeps the guard", async (
 
 test("a Test loop with no enabled shell step is refused before approval", async () => {
   const { deps, calls } = make();
-  const target = { ...plain, defaultKey: "test", config: { ...plain.config, stages: plain.config.stages.map((s) => ({ ...s, kind: "skill" })) } };
+  const target = { ...plain, defaultKey: "test", config: { ...plain.config, stages: [{ ...plain.config.stages[0], kind: "skill", skillId: "skills/test-gap-writer", process: "test.write", enabled: true }] } };
   const r = await prepareLoopRun(deps, input({ target }));
   assert.equal(r.ok, false);
   assert.match(r.notice, /has no test command/);

@@ -3,6 +3,7 @@
 // hashes. The first edit detaches the stage: it keeps its own text from then on and is never relinked.
 import { DEFAULT_LOOP_SPECS } from "./defaults.ts";
 import type { LoopStage } from "./model.ts";
+import { procOf, type ProcessId } from "./processes.ts";
 import { sha256Hex } from "../../../kit/src/sha256.ts";
 import { TASK_BY_ID } from "../../tasks/registry.generated.ts";
 import { PROMPTS } from "../../tasks/prompts.generated.ts";
@@ -25,12 +26,22 @@ const ALLOWS_REPAIR_BY_KEY: Readonly<Record<string, boolean>> = Object.freeze(Ob
   DEFAULT_LOOP_SPECS.flatMap((spec) => spec.config.stages.flatMap((s) => (s.defaultKey && typeof s.allowsRepair === "boolean" ? [[s.defaultKey, s.allowsRepair] as const] : []))),
 ));
 
-type Linkable = Pick<LoopStage, "isDefault" | "defaultKey" | "defaultRevision" | "promptRef">;
+/** Process -> registry task, so a stage whose key was dropped (a template-made one) still follows its prompt and keeps its reply-contract checks. */
+const REF_BY_PROCESS: Readonly<Partial<Record<ProcessId, string>>> = Object.freeze(Object.fromEntries(
+  DEFAULT_LOOP_SPECS.flatMap((spec) => spec.config.stages.flatMap((s) => { const p = procOf(s as LoopStage); return s.promptRef && p ? [[p, s.promptRef] as const] : []; })),
+));
 
-/** The registry task a default stage follows, or null for a user stage and for a stage the user detached. */
+type Linkable = Pick<LoopStage, "defaultKey" | "defaultRevision" | "promptRef"> & Partial<Pick<LoopStage, "isDefault" | "process">>;
+
+/**
+ * The registry task a stage follows, or null for a user stage and for a stage the user detached. A stage follows while
+ * it carries a revision (`defaultRevision`): built-in loops' stages do, and so do the copies a template or Duplicate
+ * makes (they are not "default" stages but are still unedited); editing the prompt clears it.
+ */
 export function promptRefOf(stage: Linkable): string | null {
-  if (!stage.isDefault || stage.defaultRevision === null) return null;
-  return stage.promptRef ?? (stage.defaultKey ? REF_BY_KEY[stage.defaultKey] ?? null : null);
+  if (stage.defaultRevision === null) return null;
+  const byProcess = stage.process ? REF_BY_PROCESS[stage.process] : undefined;
+  return stage.promptRef ?? (stage.defaultKey ? REF_BY_KEY[stage.defaultKey] ?? null : null) ?? byProcess ?? null;
 }
 
 /** The registry prompt a stage follows today, or null when it follows none. */

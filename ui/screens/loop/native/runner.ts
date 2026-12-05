@@ -3,6 +3,7 @@
 // up to maxRepairsPerStage; the run ends at a repair budget, the consecutive non-improving stop, or maxIterations.
 // A stage that runs once per run (runsOncePerRun) is skipped in later iterations once it has passed.
 import { clampIterations, type LoopEngineConfig, type LoopStage } from "./model.ts";
+import { PROCESS_BY_ID, procOf } from "./processes.ts";
 import { effectiveReviewAfter } from "./review.ts";
 import { LOOPBACK_IDENTICAL_STOP, LOOPBACK_MAX_ROUNDS, LOOPBACK_STOPPED_CODE, failureSignature, findingsText, headAndTail, groupOfCode, groupOfVerify, loopbackGroups, stoppedSummary, unchangedSummary, baselineSummary, type FindingsEntry, type LoopbackContext, type LoopbackGroup, type LoopbackSummary } from "./loopback.ts";
 import { plural } from "../../../kit/src/format.ts";
@@ -23,7 +24,8 @@ export interface StepReviewOutcome { stageId: string; stageName: string; verdict
 /** A stage that runs once per run, not once per iteration: a passed one is skipped, so a repair never re-plans or re-applies.
  *  The refactor Test Baseline is one too: a loopback round would otherwise re-run it on the batch's broken tree. */
 export function runsOncePerRun(stage: LoopStage): boolean {
-  return stage.runOnce || stage.defaultKey === "refactor-test-baseline" || (stage.kind === "codeGraph" && stage.graphOp === "snapshot") || (stage.kind === "skill" && ["skills/refactor-planner", "skills/test-gap-writer", "skills/refactor-apply", "skills/refactor-conform"].includes(stage.skillId ?? ""));
+  const p = procOf(stage);
+  return stage.runOnce || (p !== undefined && PROCESS_BY_ID[p].requires.runOnce === true);
 }
 export type ProgressEvent =
   | { type: "iteration"; iteration: number }

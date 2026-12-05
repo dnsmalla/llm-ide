@@ -3,6 +3,7 @@
 // effect goes through `StartDeps`, so node tests drive the exact order. The screen keeps its refs and calls this.
 import type { LoopDefinition } from "./model.ts";
 import { isFactoryLoop, type WorkItem } from "./factory.ts";
+import { hasEnabledProcess, hasProcess } from "./processes.ts";
 import { copyStateIn } from "./run-end.ts";
 import { configWithSetup, isSetupStage } from "./loop-setup.ts";
 import { providerSaysMerged } from "./loop-branch.ts";
@@ -164,7 +165,7 @@ export async function prepareLoopRun(d: StartDeps, i: StartInput): Promise<Start
   if (!i.target.config.stages.some((s) => s.enabled)) {
     return refuse(d, `“${i.target.name}” has no enabled steps. Add or turn on a step on the Loop page, then run it.`, false);
   }
-  if (i.target.defaultKey === "test" && !i.target.config.stages.some((s) => s.enabled && s.kind === "shellCommand")) {
+  if (!isFactoryLoop(i.target) && hasProcess(i.target, "test.write") && !hasEnabledProcess(i.target, "shell.test")) {
     return refuse(d, `“${i.target.name}” has no test command, so the tests it writes would never run. Add a test script (package.json, Makefile test target, Python config) or a test step, then run it.`, false);
   }
   // A missing input folder would leave the stages with nothing to work on; no side effects, so it refuses before approval.

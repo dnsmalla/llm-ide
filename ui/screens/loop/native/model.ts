@@ -1,5 +1,6 @@
 import { normalizeInputPath } from "./input-path.ts";
 import { isRecord } from "../../../kit/src/decode.ts";
+import { decodeProcessId, processOf, type ProcessId } from "./processes.ts";
 
 // Loop's persisted contract, mirroring the frozen Swift LoopEngineProjectStore/LoopDefinition/LoopStage/
 // LoopEngineConfig. This module is deliberately tolerant: loop.json is committed and older/newer builds must not
@@ -36,6 +37,11 @@ export interface LoopStage {
   isDefault: boolean;
   enabled: boolean;
   defaultKey: string | null;
+  /**
+   * The process this step is (processes.ts). Every rule reads it instead of a key or a name. Filled once from the
+   * key/kind/skill/op when a file or template without it is read; absent only for a kind the native runner does not run.
+   */
+  process?: ProcessId;
   severity: LoopStageSeverity;
   timeoutSeconds: number | null;
   detectedCommand: string | null;
@@ -171,7 +177,7 @@ export function decodeStage(v: unknown): LoopStage | null {
   if (!isRecord(v) || typeof v.name !== "string") return null;
   const kind = (typeof v.kind === "string" && KINDS.has(v.kind as LoopStageKind) ? v.kind : "unsupported") as LoopStageKind;
   const severity = v.severity === "advisory" ? "advisory" : "blocking";
-  return {
+  const stage: LoopStage = {
     id: str(v.id) ?? crypto.randomUUID(),
     taskId: str(v.taskId),
     name: v.name,
@@ -201,6 +207,9 @@ export function decodeStage(v: unknown): LoopStage | null {
     ...(typeof v.promptAddendum === "string" && v.promptAddendum.trim() !== "" ? { promptAddendum: v.promptAddendum } : {}),
     raw: kind === "unsupported" ? v : null,
   };
+  // An unknown (newer build's) or missing id is derived from the stage once; it is stored when the loop is saved.
+  const process = decodeProcessId(v.process) ?? processOf(stage);
+  return process ? { ...stage, process } : stage;
 }
 
 export function decodeConfig(v: unknown): LoopEngineConfig {
@@ -294,6 +303,7 @@ function encodeStage(s: LoopStage): Record<string, unknown> {
     ...(s.prompt !== null ? { prompt: s.prompt } : {}),
     isDefault: s.isDefault, enabled: s.enabled,
     ...(s.defaultKey !== null ? { defaultKey: s.defaultKey } : {}),
+    ...(s.process ? { process: s.process } : {}),
     severity: s.severity,
     ...(s.timeoutSeconds !== null ? { timeoutSeconds: s.timeoutSeconds } : {}),
     ...(s.detectedCommand !== null ? { detectedCommand: s.detectedCommand } : {}),
