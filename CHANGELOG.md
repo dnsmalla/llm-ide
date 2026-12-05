@@ -13,15 +13,20 @@ All notable changes to LLM-IDE are tracked here. Format loosely follows
   change its steps.
 - **Fixed:** a Refactoring or Test Growth loop added from ＋ New loop ran without its step-by-step engine and lost its
   plan checks; Test Setup's new test files were undone by the protected-file check.
-- **Status meeting:** Live now has two tabs: Online is the capture of a live online meeting, as before, and Agent holds
-  a short meeting about the open project. Four agents (Docs, Code, Graph, Self-Heal) each report a status that comes
-  from checks the app runs itself: uncommitted and unpushed work, dead documentation links, a code graph older than the
-  code, open Self-Heal incidents. One model call writes the discussion, and the meeting is filed in the Library like a
-  captured meeting. Choose who attends: remove an agent, or add one of your own for a folder of the project (New agent).
-  The agents read the meeting aloud in their own voices, with a Sound switch and a volume control, and the text shows at
-  the side as captions (CC). It is also an Auto Task ("Repo Status Meeting"), so it can run on a schedule. Choose its
-  model under Settings → Model routing → Status meeting: the meeting uses that model only, and when the model cannot be
-  used each agent reads out its facts instead.
+- **Status meeting:** Live now has two tabs: Online is the capture of a live online meeting, as before, and Agent is a
+  meeting room for the open project. The setup is at the left (project, agents, model, voice, and who is in the room)
+  and the chat is at the right. You run the meeting: nothing happens until you press Start, and an agent speaks only
+  when you call it, by name ("Docs agent, …" or "@code …"), with its Ask button, or by asking about its area. When it
+  is not clear who is meant, the Moderator asks you. Four agents (Docs, Code, Graph, Self-Heal) answer from checks the
+  app runs itself at that moment: uncommitted and unpushed work, dead documentation links, a code graph older than the
+  code, open Self-Heal incidents. A reply starts with the agent's name and its status, and shows its evidence. In the
+  room, an agent's icon changes colour on its turn: amber while it works on the answer, green while the answer is read
+  aloud. Choose who attends: remove an agent, or add one of your own for a folder of the project (New agent). Replies
+  are read aloud, the name first, with a Sound switch and a volume control; choose each speaker's voice under Settings
+  → General → Meeting voices. End the meeting and press Save to Library to keep it; nothing is saved otherwise. The
+  one-shot meeting stays as an Auto Task ("Repo Status Meeting"), so it can run on a schedule. Choose the model under
+  Settings → Model routing → Status meeting: the meeting uses that model only, and when the model cannot be used the
+  agent reads out its facts instead.
 - **Fixed:** an Auto Task that runs in the core (a review, Source Update, the status meeting) was cut off after 30
   seconds; it now gets the time its task allows.
 

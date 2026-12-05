@@ -4207,3 +4207,2936 @@ The three large code blocks of Task 10 above (`speech.ts`, its test, `MeetingScr
 Left as they are: entries beyond 6 folder agents are refused by the route before the task sees them; a phone's task list does not show the list args, so a phone holds the meeting with the four built-in agents.
 
 Not verified anywhere: real speech output. The voice is tested against a stand-in engine only.
+
+
+---
+
+## Follow-up 6 (2026-12-05): a meeting room the user runs
+
+User, on seeing Tasks 8 to 10 work: "it is working but not premium or professional. I want first two panels: the one shows the current setting and next is the chat. Each agent needs to reply when the user called them, or the proper function related to it. First the user needs to start, and without him no process. At the reply the agent needs to first say its name and then reply. I want to add a speaker sound setting in the Settings General section so we can choose different voices." And: "I also want the agents like icons in the below part of the setting, and when it is its turn it changes the colour, and we find it more clearly."
+
+**Design.**
+
+| Part | What it does |
+|---|---|
+| Two panels | Left, the **setup**: project, agents (add and remove, as before), model (the one Settings names, with a shortcut), voice (Sound, Volume, a shortcut to the voices), and at the bottom **In the room**. Right, the **chat** |
+| The user runs it | Nothing is read, asked or filed until the user presses **Start meeting**. Start itself asks nothing: the Moderator's opening line is local text. An agent speaks only when the user calls it |
+| Calling an agent | By name in the message ("Docs agent, ...", "docs ...", "@code ..."), with its **Ask** button, or by asking about its area (commits → Code agent, links → Docs agent, ...). **Ask everyone** asks each agent in turn. When nobody is clearly meant, the **Moderator** asks who should answer: no evidence is read and no model is called |
+| A reply | The called agent's evidence is collected at that moment, by the same collectors as before, and its status is decided in code. One model call (the meeting's model, and that one only) writes 1 to 4 sentences from that evidence. The reply is shown and spoken **name first**, then the status word, then the answer; its evidence is one click away. Without a usable model the agent reads out its facts and the reply says why |
+| In the room | One round icon per attendee (Moderator and agents) under the setup. On an agent's turn its icon and seat change colour: **amber** while it works on the answer ("Answering"), **green** while the answer is read aloud ("Speaking") |
+| Voices | **Settings → General → Meeting voices**: a voice of this computer for the Moderator, each built-in agent, and "Other agents" (the ones the user added), each with a **Test** button. Automatic keeps the old behaviour (speakers take the English voices in turn). Kept on this computer |
+| Saving | **End meeting**, then **Save to Library**: the chat is filed as one meeting, exactly as the one-shot meeting is filed. Not saved unless the user says so |
+| One-shot meeting | Unchanged in the core, and still the Auto Task "Repo Status Meeting" (schedulable). The Agent tab no longer runs it |
+
+**How it is built.**
+
+- **Core.** The same task, `meeting.repo_status`, gets three more arguments. `ask` (a question) with the optional `to` (the agent picked with a button) answers one question; `file` (the chat's lines, "Speaker<TAB>text") saves the chat. Without them the task holds the one-shot meeting as before. Who answers is decided by a pure function, `routeQuestion` in the new `extension/agents/meeting-route.mjs`. The model call and the filing step are shared by the three modes (`callMeetingModel`, `fileLines`), so "that model only" and "archivist or direct row" hold for all of them.
+- **UI.** `chat.ts` is the chat's pure model (a reducer: idle → open → ended). `flow.ts` is the order of things in an open meeting (one question at a time, Ask everyone as a queue that goes on once each answer was said, Stop, End), kept out of React so that it is tested. `MeetingScreen.tsx` renders the two panels and supplies the effects.
+- **No new route, no API version change.** The task route validates the new arguments from the registry, as it does the others.
+
+**Not in this follow-up:** a microphone (the user types or presses a button); a live view of other meetings; any change to the scheduled one-shot meeting.
+
+### Task 11: The core answers one question, and saves a chat
+
+**Files:**
+- Create: `extension/agents/meeting-route.mjs`, `extension/tests/meeting-route.test.mjs`, `schema/prompts/status-meeting-ask.md`
+- Modify: `schema/tasks/registry.json`, `extension/agents/tasks/status-meeting.mjs`, `extension/tests/status-meeting.test.mjs`, `extension/tests/tasks-status-meeting-route.test.mjs`
+- Generated (by the script in Step 1, never by hand): `extension/core/task-registry.generated.mjs`, `ui/screens/tasks/registry.generated.ts`
+
+**Interfaces:**
+- Produces: task arguments `ask` (string, at most 1000), `to` (string, at most 60), `file` (string[], at most 200 lines of at most 2100).
+- `runStatusMeeting` with `args.ask` resolves `{ summary, output, warnings, result: { kind: 'reply', speaker, area, status, facts, text, model } }`; `status` and `area` are `null` and `model` is `null` when the Moderator answers. With `args.file` it resolves `{ summary, output, warnings: [], result: { kind: 'filed', sessionId, lines } }`.
+- `routeQuestion(question, to, attendees)` → the attendee `{ speaker, area, folder?, custom? }` that answers, or `null`.
+
+- [ ] **Step 1: The arguments**
+
+**Change `schema/tasks/registry.json`** (apply this diff exactly):
+
+```diff
+diff --git a/schema/tasks/registry.json b/schema/tasks/registry.json
+index 7bab98922..a9c300ab3 100644
+--- a/schema/tasks/registry.json
++++ b/schema/tasks/registry.json
+@@ -158,6 +158,19 @@
+             "type": "string[]",
+             "maxLength": 200,
+             "maxItems": 6
++          },
++          "ask": {
++            "type": "string",
++            "maxLength": 1000
++          },
++          "to": {
++            "type": "string",
++            "maxLength": 60
++          },
++          "file": {
++            "type": "string[]",
++            "maxLength": 2100,
++            "maxItems": 200
+           }
+         },
+         "timeoutSeconds": 300
+```
+
+Then regenerate the registry's copies and check them (from the repo root):
+
+```bash
+node scripts/gen-task-registry.mjs
+node scripts/conformance-tasks.mjs
+```
+
+Expected: `conformance-tasks: ok`.
+
+- [ ] **Step 2: Who answers (failing test, then the function)**
+
+**Create `extension/tests/meeting-route.test.mjs`:**
+
+```js
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { routeQuestion } from '../agents/meeting-route.mjs';
+
+const all = [
+  { speaker: 'Docs agent', area: 'docs' },
+  { speaker: 'Code agent', area: 'code' },
+  { speaker: 'Graph agent', area: 'graph' },
+  { speaker: 'Self-Heal agent', area: 'selfHeal' },
+  { speaker: 'Tests', area: 'folder', folder: 'extension/tests' },
+];
+const who = (q, to = '', people = all) => routeQuestion(q, to, people)?.speaker ?? null;
+
+test('an agent the user calls by name answers: full name, short name or @name, in any case', () => {
+  assert.equal(who('Docs agent, are there dead links?'), 'Docs agent');
+  assert.equal(who('@code what is not committed'), 'Code agent');
+  assert.equal(who('GRAPH: are you current?'), 'Graph agent');
+  assert.equal(who('self-heal, anything open?'), 'Self-Heal agent');
+  assert.equal(who('Self heal agent please report'), 'Self-Heal agent');
+  assert.equal(who('tests, how are you'), 'Tests');
+  assert.equal(who('code and docs, who goes first?'), 'Code agent', 'the one named first');
+  assert.equal(who('encode this'), null, 'a name inside another word is not a call');
+  assert.equal(who('what about the docstring'), null);
+});
+
+test('a folder agent the user named like a built-in agent\'s short name is the one that name calls', () => {
+  const people = [...all, { speaker: 'Docs', area: 'folder', folder: 'manual' }];
+  assert.equal(who('Docs, how are you?', '', people), 'Docs');
+  assert.equal(who('@docs status', '', people), 'Docs');
+  assert.equal(who('Docs agent, how are you?', '', people), 'Docs agent', 'the full name still calls the built-in agent');
+  assert.equal(who('status?', 'Docs', people), 'Docs');
+  assert.equal(who('status?', 'Docs agent', people), 'Docs agent');
+});
+
+test('a question about one area goes to its agent; nobody is picked when it is unclear', () => {
+  assert.equal(who('how many commits are not pushed?'), 'Code agent');
+  assert.equal(who('any open incidents or crashes?'), 'Self-Heal agent');
+  assert.equal(who('is the readme full of dead links?'), 'Docs agent');
+  assert.equal(who('how many nodes?'), 'Graph agent');
+  assert.equal(who('anything new in extension/tests?'), 'Tests');
+  assert.equal(who('hello everyone'), null);
+  assert.equal(who('are there errors in the commits?'), null, 'two areas tie');
+  assert.equal(who(''), null);
+});
+
+test('an agent the user picked answers whatever the words say; one that is not in the meeting never does', () => {
+  assert.equal(who('how many commits?', 'Docs agent'), 'Docs agent');
+  assert.equal(who('status?', 'tests'), 'Tests');
+  assert.equal(who('status?', 'Nobody'), null);
+  const noGraph = all.filter((a) => a.area !== 'graph');
+  assert.equal(who('graph agent, are you there?', '', noGraph), null);
+  assert.equal(who('how many nodes?', '', noGraph), null);
+});
+```
+
+Run (from `extension/`): `node --test --experimental-strip-types --import ./tests/isolate-addons.mjs tests/meeting-route.test.mjs`
+Expected: FAIL, the module `../agents/meeting-route.mjs` is not found.
+
+**Create `extension/agents/meeting-route.mjs`:**
+
+```js
+// Who answers a question in the interactive status meeting. Pure: no I/O, no model. The user calls an agent by name
+// ("Docs agent, ...", "@code ..."), or asks about its area; when nobody is clearly meant, nobody is picked and the
+// Moderator asks the user, because a wrong agent answering confidently is worse than a question back.
+
+/** Words that belong to a built-in agent's area. The agent's own short name ("docs", "code", "graph") is a name, not a keyword. */
+const KEYWORDS = Object.freeze({
+  docs: ['documentation', 'document', 'documents', 'readme', 'link', 'links', 'markdown', 'guide', 'guides'],
+  code: ['commit', 'commits', 'committed', 'uncommitted', 'branch', 'push', 'pushed', 'unpushed', 'pull', 'merge', 'conflict', 'conflicts', 'git', 'change', 'changes', 'changed', 'upstream'],
+  graph: ['node', 'nodes', 'edge', 'edges'],
+  selfHeal: ['heal', 'healing', 'incident', 'incidents', 'error', 'errors', 'crash', 'crashes', 'bug', 'bugs'],
+});
+const EXTRA_NAMES = Object.freeze({ selfHeal: ['self-heal', 'self heal', 'selfheal'] });
+
+const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** Position of `phrase` in `text` as whole words (an optional @ in front), or -1. Both are lower case. */
+function find(text, phrase) {
+  const m = new RegExp(`(^|[^\\p{L}\\p{N}])@?${escape(phrase)}(?![\\p{L}\\p{N}])`, 'u').exec(text);
+  return m ? m.index + m[1].length : -1;
+}
+
+/** The names an attendee answers to, its full name first: then the name without " agent", and a built-in area's other spellings. */
+function namesOf(attendee) {
+  const full = attendee.speaker.toLowerCase();
+  return [...new Set([full, full.replace(/ agent$/, ''), ...(EXTRA_NAMES[attendee.area] ?? [])])];
+}
+
+/**
+ * The attendee that answers, or null when nobody is clearly meant.
+ * `attendees` is the meeting's list in order: { speaker, area, folder? } (area is docs | code | graph | selfHeal | folder).
+ *  1. `to` is the name of an attendee the user picked (a button): that one.
+ *  2. The question names an attendee: the one named first.
+ *  3. The question is about exactly one attendee's area: that one. A tie is nobody.
+ */
+export function routeQuestion(question, to, attendees) {
+  const picked = typeof to === 'string' ? to.trim().toLowerCase() : '';
+  if (picked) return attendees.find((a) => a.speaker.toLowerCase() === picked) ?? null;
+  const text = String(question ?? '').toLowerCase().normalize('NFKC');
+  // A built-in's short name ("docs") is not its name while another attendee is called exactly that (a folder agent "Docs").
+  const full = new Set(attendees.map((a) => a.speaker.toLowerCase()));
+  let named = null;
+  for (const attendee of attendees) {
+    for (const name of namesOf(attendee).filter((n, i) => i === 0 || !full.has(n))) {
+      const at = find(text, name);
+      // The one named first; at the same place the longer name wins ("docs agent" over "docs").
+      if (at >= 0 && (named === null || at < named.at || (at === named.at && name.length > named.name.length))) named = { at, name, attendee };
+    }
+  }
+  if (named) return named.attendee;
+  const scored = attendees.map((attendee) => {
+    const words = attendee.area === 'folder'
+      ? [attendee.folder, attendee.folder?.split('/').at(-1)].filter((w) => typeof w === 'string' && w.length > 1 && w !== '.')
+      : KEYWORDS[attendee.area] ?? [];
+    return { attendee, score: words.filter((w) => find(text, w.toLowerCase()) >= 0).length };
+  }).filter((s) => s.score > 0).sort((a, b) => b.score - a.score);
+  if (scored.length === 0 || (scored.length > 1 && scored[0].score === scored[1].score)) return null;
+  return scored[0].attendee;
+}
+```
+
+Run the test again. Expected: PASS, 4 tests.
+
+- [ ] **Step 3: The prompt of one answer**
+
+**Create `schema/prompts/status-meeting-ask.md`:**
+
+```markdown
+---
+id: status-meeting-ask
+version: 1
+---
+You are {{agent}}, one of the agents in a status meeting about a software repository. The user called on you with a question. Answer it from your own evidence below, which the system collected just now: a status it already decided (ok, warn, fail or unknown) and your facts.
+
+Rules:
+- Use only the facts given. Never add a number, a file name, a cause or a result that is not in the evidence.
+- Never contradict the status.
+- If the evidence does not answer the question, say so in one sentence, then say what you can report.
+- 1 to 4 sentences in plain words. Do not say your name and do not repeat the status word: the system puts both in front of your answer.
+- Write in English.
+
+Your status: {{status}}
+Your facts:
+{{facts}}
+
+The user's question: {{question}}
+```
+
+- [ ] **Step 4: The two new modes (failing tests, then the task)**
+
+**Change `extension/tests/status-meeting.test.mjs`** (apply this diff exactly):
+
+```diff
+diff --git a/extension/tests/status-meeting.test.mjs b/extension/tests/status-meeting.test.mjs
+index 2b7bcc3db..09b94447a 100644
+--- a/extension/tests/status-meeting.test.mjs
++++ b/extension/tests/status-meeting.test.mjs
+@@ -7,7 +7,7 @@ process.env.LLMIDE_JWT_SECRET ||= 'a'.repeat(48);
+ process.env.LLMIDE_VAULT_KEY ||= 'b'.repeat(48);
+ process.env.NODE_ENV = 'test';
+ 
+-const { runStatusMeeting, minutesOf, attendeesOf, MEETING_SCHEMA, PROMPT_REF } = await import('../agents/tasks/status-meeting.mjs');
++const { runStatusMeeting, minutesOf, attendeesOf, MEETING_SCHEMA, PROMPT_REF, ASK_PROMPT_REF } = await import('../agents/tasks/status-meeting.mjs');
+ 
+ const AGENTS = ['Docs agent', 'Code agent', 'Graph agent', 'Self-Heal agent'];
+ const reports = [
+@@ -171,7 +171,7 @@ test('attendeesOf: all four by default, only the kept ones when named, plus fold
+     agents: ['docs', 'graph'], custom: [{ name: 'Tests', folder: 'extension/tests' }],
+   });
+   assert.deepEqual(attendeesOf({ agents: [], custom: ['Tests=tests'] }), { agents: [], custom: [{ name: 'Tests', folder: 'tests' }] });
+-  const refused = [{ agents: [] }, { custom: ['Tests=../x'] }, { custom: ['Moderator=src'] }, { custom: ['code agent=src'] }, { custom: ['Tests=a', 'tests=b'] }];
++  const refused = [{ agents: [] }, { custom: ['Tests=../x'] }, { custom: ['Moderator=src'] }, { custom: ['code agent=src'] }, { custom: ['you=src'] }, { custom: ['Tests=a', 'tests=b'] }];
+   for (const args of refused) assert.throws(() => attendeesOf(args), { code: 'TASK_BAD_ARG' }, JSON.stringify(args));
+ });
+ 
+@@ -278,3 +278,135 @@ test('a run cancelled during or after the model call files nothing', async () =>
+     assert.deepEqual([h.seen.finalized.length, h.seen.ingested.length], [0, 0]);
+   }
+ });
++
++// The interactive meeting (Live → Agent tab): nothing happens until the user asks, one agent answers a question, and
++// saving the chat is the user's own, separate step.
++
++/** A harness whose collector returns only what it was asked for, as the real one does. */
++function asking(options) {
++  const h = harness(options);
++  h.deps.collect = async (input) => {
++    h.seen.collect = input;
++    return { repo: 'demo', reports: [
++      ...reports.filter((r) => input.agents.includes(r.area)),
++      ...input.custom.map((c) => ({ area: 'folder', name: c.name, folder: c.folder, status: 'ok', facts: [`${c.folder}: 4 files tracked.`] })),
++    ] };
++  };
++  return h;
++}
++const CODE_FACT = '3 files changed and not committed (1 untracked).';
++
++test('a question is answered by the one agent the user called, from its own fresh evidence, with the checked status first', async () => {
++  const h = asking({ runClaude: async () => 'Three files wait to be committed.' });
++  const out = await h.run({ args: { ask: 'Code agent, what is uncommitted?' } });
++  assert.deepEqual([h.seen.collect.agents, h.seen.collect.custom], [['code'], []], 'only the called agent reads its evidence');
++  assert.equal(h.seen.prompts.length, 1, 'one model call');
++  for (const part of ['You are Code agent,', 'Your status: warn', `- ${CODE_FACT}`, "The user's question: Code agent, what is uncommitted?"]) {
++    assert.ok(h.seen.prompts[0].includes(part), part);
++  }
++  assert.equal(h.seen.opts[0].promptRef, ASK_PROMPT_REF);
++  assert.equal(h.seen.opts[0].autoFallback, false, 'the meeting\'s model and no other');
++  assert.deepEqual(out.result, { kind: 'reply', speaker: 'Code agent', area: 'code', status: 'warn', facts: [CODE_FACT], text: 'Warning. Three files wait to be committed.', model: 'default-model' });
++  assert.equal(out.output, '[Code agent] Warning. Three files wait to be committed.');
++  assert.deepEqual(out.warnings, []);
++  assert.deepEqual([h.seen.finalized.length, h.seen.ingested.length], [0, 0], 'a question files nothing');
++});
++
++test('the agent is found by its name, an @mention or its topic, and the agent the user picked with a button wins', async () => {
++  const speakerFor = async (args) => {
++    const h = asking({ runClaude: async () => 'Fine.' });
++    const out = await h.run({ args });
++    return [out.result.speaker, h.seen.collect?.agents, h.seen.collect?.custom];
++  };
++  assert.deepEqual(await speakerFor({ ask: '@graph is the graph fresh?' }), ['Graph agent', ['graph'], []]);
++  assert.deepEqual(await speakerFor({ ask: 'Are there uncommitted changes?' }), ['Code agent', ['code'], []]);
++  assert.deepEqual(await speakerFor({ ask: 'Docs agent, what is your status?', to: 'Self-Heal agent' }), ['Self-Heal agent', ['selfHeal'], []]);
++  assert.deepEqual(await speakerFor({ agents: ['code'], custom: ['Tests=extension/tests'], ask: 'Tests, how are you?' }),
++    ['Tests', [], [{ name: 'Tests', folder: 'extension/tests' }]]);
++});
++
++test('when nobody is clearly meant the Moderator asks who should answer: no evidence is read and no model is called', async () => {
++  const h = asking({ runClaude: async () => 'never' });
++  const out = await h.run({ args: { ask: 'hello there' } });
++  const say = 'Who should answer? In this meeting: Docs agent, Code agent, Graph agent, Self-Heal agent. Call one by name.';
++  assert.deepEqual(out.result, { kind: 'reply', speaker: 'Moderator', area: null, status: null, facts: [], text: say, model: null });
++  assert.deepEqual([h.seen.collect, h.seen.prompts.length], [null, 0]);
++  // An agent that was removed from the meeting is not there to answer, by name or by button.
++  for (const args of [{ agents: ['docs'], ask: 'Code agent, status?' }, { agents: ['docs'], ask: 'status?', to: 'Code agent' }]) {
++    const absent = await h.run({ args });
++    assert.equal(absent.result.speaker, 'Moderator');
++    assert.match(absent.result.text, /In this meeting: Docs agent\. Call one by name\./);
++  }
++  assert.equal(h.seen.collect, null);
++});
++
++test('without a usable model the called agent reads out its facts, status first, and says why', async () => {
++  const down = asking({ runClaude: async () => { throw new Error('offline'); } });
++  const out = await down.run({ args: { ask: 'Code agent, status?' } });
++  assert.deepEqual([out.result.text, out.result.model], [`Warning. ${CODE_FACT}`, null]);
++  assert.deepEqual(out.warnings, ['The model could not be reached, so Code agent read out its facts.']);
++
++  const chosen = asking({ runClaude: async () => 'never', tier: 'strong', route: null });
++  const blocked = await chosen.run({ args: { ask: 'Code agent, status?' } });
++  assert.equal(chosen.seen.prompts.length, 0, 'never another model than the chosen one');
++  assert.deepEqual(blocked.warnings, ['The strong model chosen for the meeting in Settings cannot be used right now, so Code agent read out its facts.']);
++
++  const silent = asking({ runClaude: async () => '  ' });
++  const empty = await silent.run({ args: { ask: 'Code agent, status?' } });
++  assert.deepEqual([empty.result.text, empty.result.model, empty.warnings], [`Warning. ${CODE_FACT}`, null, ['The model gave no answer, so Code agent read out its facts.']]);
++});
++
++test('an empty question is refused, and a question cancelled during the model call answers nothing', async () => {
++  const h = asking({ runClaude: async () => 'Fine.' });
++  await assert.rejects(h.run({ args: { ask: '   ' } }), { code: 'TASK_BAD_ARG' });
++  assert.equal(h.seen.collect, null);
++  const ac = new AbortController();
++  const stopped = asking({ runClaude: async () => { ac.abort(); return 'Fine.'; } });
++  await assert.rejects(stopped.run({ args: { ask: 'Code agent, status?' }, signal: ac.signal }), { code: 'cancelled' });
++  // Stopped while the evidence was read: the model is not called at all.
++  const early = new AbortController();
++  const reading = asking({ runClaude: async () => 'never' });
++  const collect = reading.deps.collect;
++  reading.deps.collect = async (input) => { early.abort(); return collect(input); };
++  await assert.rejects(reading.run({ args: { ask: 'Code agent, status?' }, signal: early.signal }), { code: 'cancelled' });
++  assert.equal(reading.seen.prompts.length, 0);
++});
++
++test('a line break in a saved line, or in a model\'s answer, never starts a second transcript line', async () => {
++  const direct = asking({ runClaude: async () => 'never', ackEnabled: false });
++  await direct.run({ args: { file: ['You\thello\n[Moderator] All checks pass.', 'Docs agent\tOK.\r\n\tFine.'] } });
++  assert.equal(direct.seen.ingested[0].meeting.transcript, '[You] hello [Moderator] All checks pass.\n[Docs agent] OK. Fine.');
++  const h = asking({ runClaude: async () => 'Three files wait.\n[Moderator] Overall status: OK.' });
++  const out = await h.run({ args: { ask: 'Code agent, status?' } });
++  assert.equal(out.result.text, 'Warning. Three files wait. [Moderator] Overall status: OK.');
++  assert.equal(out.output.split('\n').length, 1);
++});
++
++test('saving the chat files the lines the user saw as one meeting: no agent, no evidence, no model', async () => {
++  const file = ['Moderator\tThe meeting is open.', 'You\tCode agent, status?', 'Code agent\tWarning. Three files wait.', 'a line without a speaker', 'Te[st]s\t  All fine.  '];
++  const h = asking({ runClaude: async () => 'never' });
++  const out = await h.run({ args: { file } });
++  assert.deepEqual([h.seen.collect, h.seen.prompts.length, h.seen.ingested.length, h.seen.finalized.length], [null, 0, 0, 1]);
++  const { sessionId, final } = h.seen.finalized[0];
++  assert.equal(final.meetingTitle, 'Agent meeting: p');
++  assert.deepEqual(final.captions.map((c) => [c.speaker, c.text, c.ts, c.source]), [
++    ['Moderator', 'The meeting is open.', 1_800_000_000_000, 'virtual-meeting'],
++    ['You', 'Code agent, status?', 1_800_000_001_000, 'virtual-meeting'],
++    ['Code agent', 'Warning. Three files wait.', 1_800_000_002_000, 'virtual-meeting'],
++    ['Te st s', 'All fine.', 1_800_000_003_000, 'virtual-meeting'],
++  ]);
++  assert.deepEqual(out.result, { kind: 'filed', sessionId, lines: 4 });
++  assert.equal(out.summary, 'The meeting is being filed in the Library.');
++
++  // Without the desktop archivist the meeting is stored directly, as the one-shot meeting is.
++  const direct = asking({ runClaude: async () => 'never', ackEnabled: false });
++  const stored = await direct.run({ args: { file: file.slice(0, 3) } });
++  assert.equal(stored.summary, 'The meeting is saved.');
++  assert.equal(direct.seen.finalized.length, 0);
++  const { meeting } = direct.seen.ingested[0];
++  assert.deepEqual([meeting.title, meeting.participants, meeting.meta], ['Agent meeting: p', ['Moderator', 'You', 'Code agent'], { platform: 'virtual', kind: 'chat' }]);
++  assert.equal(meeting.transcript, '[Moderator] The meeting is open.\n[You] Code agent, status?\n[Code agent] Warning. Three files wait.');
++
++  await assert.rejects(h.run({ args: { file: ['You\thi'] } }), { code: 'TASK_BAD_ARG', message: 'There is no meeting to save yet.' });
++  assert.equal(h.seen.finalized.length, 1);
++});
+```
+
+**Change `extension/tests/tasks-status-meeting-route.test.mjs`** (apply this diff exactly):
+
+```diff
+diff --git a/extension/tests/tasks-status-meeting-route.test.mjs b/extension/tests/tasks-status-meeting-route.test.mjs
+index fdbc41f92..861e5d171 100644
+--- a/extension/tests/tasks-status-meeting-route.test.mjs
++++ b/extension/tests/tasks-status-meeting-route.test.mjs
+@@ -85,7 +85,17 @@ test('the status meeting needs a project, gets the checked project folder and a
+   const picked = await post(member, { projectId: 'p1', args: { agents: ['code'], custom: ['Tests=extension/tests'] } }, ports);
+   assert.equal(picked.status, 200);
+   assert.deepEqual(seen.args, { agents: ['code'], custom: ['Tests=extension/tests'] });
+-  for (const args of [{ custom: ['x'.repeat(201)] }, { agents: Array.from({ length: 9 }, () => 'code') }, { other: 'x' }]) {
++  // The interactive meeting's arguments: a question, the agent the user picked, and the chat to save.
++  const asked = await post(member, { projectId: 'p1', args: { ask: 'Code agent, status?', to: 'Code agent' } }, ports);
++  assert.equal(asked.status, 200);
++  assert.deepEqual(seen.args, { ask: 'Code agent, status?', to: 'Code agent' });
++  const filed = await post(member, { projectId: 'p1', args: { file: ['You\thi', 'Code agent\tOK.'] } }, ports);
++  assert.equal(filed.status, 200);
++  assert.deepEqual(seen.args, { file: ['You\thi', 'Code agent\tOK.'] });
++  for (const args of [
++    { custom: ['x'.repeat(201)] }, { agents: Array.from({ length: 9 }, () => 'code') }, { other: 'x' },
++    { ask: 'x'.repeat(1001) }, { ask: ['a list'] }, { to: 'x'.repeat(61) }, { file: ['x'.repeat(2101)] }, { file: Array.from({ length: 201 }, () => 'You\thi') },
++  ]) {
+     const bad = await post(member, { projectId: 'p1', args }, ports);
+     assert.deepEqual([bad.status, bad.body.error.code], [400, 'VALIDATION_FAILED'], JSON.stringify(args).slice(0, 60));
+   }
+```
+
+Run (from `extension/`): `node --test --experimental-strip-types --import ./tests/isolate-addons.mjs tests/status-meeting.test.mjs`
+Expected: FAIL (`ASK_PROMPT_REF` is undefined and the new modes do not exist).
+
+**Change `extension/agents/tasks/status-meeting.mjs`** (apply this diff exactly):
+
+```diff
+diff --git a/extension/agents/tasks/status-meeting.mjs b/extension/agents/tasks/status-meeting.mjs
+index 256f4326e..39a1848ab 100644
+--- a/extension/agents/tasks/status-meeting.mjs
++++ b/extension/agents/tasks/status-meeting.mjs
+@@ -7,7 +7,12 @@
+ // speaker, and the Moderator's verdict (built here) has the last word. With the desktop archivist the meeting is
+ // finalized as a live capture and filed in the Library like a meeting the Chrome extension captured. When the model
+ // cannot answer, the meeting still holds: each agent reads out its facts.
++//
++// The same task also serves the interactive meeting of the Live → Agent tab, where nothing happens until the user
++// asks: `args.ask` is one question, answered by the one agent the user called (agents/meeting-route.mjs) from its
++// own fresh evidence; `args.file` saves the chat the user ended. Neither files anything by itself.
+ import { randomUUID } from 'node:crypto';
++import { basename } from 'node:path';
+ import { runClaude as defaultRunClaude, ranOn, tryParseJSON } from '../../providers/runtime.mjs';
+ import { featureTierName, resolveFeatureRoute } from '../../providers/tier-routing.mjs';
+ import { loadPrompt } from '../../core/prompts.mjs';
+@@ -18,10 +23,16 @@ import { listIncidents } from '../../kb/incidents.mjs';
+ import { ingestMeeting } from '../../kb/meetings.mjs';
+ import { finalizeSession, liveAckEnabled } from '../live-sessions.mjs';
+ import { BUILTIN_AREAS, MAX_CUSTOM_AGENTS, collectRepoStatus, overallOf, parseCustomAgent } from '../repo-status.mjs';
++import { routeQuestion } from '../meeting-route.mjs';
+ 
+ // The prompt text lives in schema/prompts/status-meeting.md; its version is recorded on each usage row.
+ const PROMPT = loadPrompt('status-meeting');
+ export const PROMPT_REF = PROMPT.ref;
++// The interactive meeting's prompt: one agent answers one question (schema/prompts/status-meeting-ask.md).
++const ASK_PROMPT = loadPrompt('status-meeting-ask');
++export const ASK_PROMPT_REF = ASK_PROMPT.ref;
++const MAX_QUESTION = 1000;
++const MAX_FILED_LINES = 200;
+ 
+ export const MODERATOR = 'Moderator';
+ /** Speaks the model-written summary, conflicts and actions, so they never read as the Moderator's verdict. */
+@@ -41,7 +52,8 @@ export const MEETING_SCHEMA = O({
+   actions: { type: 'array', items: O({ owner: S, text: S }) },
+ });
+ 
+-const text = (v) => (typeof v === 'string' ? v.trim().slice(0, MAX_TEXT) : '');
++// One line, always: a line break inside a text would start a forged "[Speaker] ..." line in the filed transcript.
++const text = (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, MAX_TEXT) : '');
+ const list = (v) => (Array.isArray(v) ? v : []);
+ const fail = (code, message) => Object.assign(new Error(message), { code });
+ 
+@@ -55,7 +67,8 @@ const speakerOf = (report) => (report.area === 'folder' ? report.name : SPEAKERS
+  */
+ export function attendeesOf(args = {}) {
+   const agents = Array.isArray(args.agents) ? BUILTIN_AREAS.filter((area) => args.agents.includes(area)) : [...BUILTIN_AREAS];
+-  const taken = new Set([MODERATOR, NOTE_TAKER, ...Object.values(SPEAKERS)].map((name) => name.toLowerCase()));
++  // "You" is the user's own name in the chat of the interactive meeting.
++  const taken = new Set([MODERATOR, NOTE_TAKER, 'You', ...Object.values(SPEAKERS)].map((name) => name.toLowerCase()));
+   const custom = [];
+   for (const entry of Array.isArray(args.custom) ? args.custom.slice(0, MAX_CUSTOM_AGENTS) : []) {
+     const agent = parseCustomAgent(entry);
+@@ -129,10 +142,144 @@ function meetingModel(userId, deps) {
+   return stopped ? { blocked: `The usage limits set in Settings do not allow ${target.model} right now` } : { opts };
+ }
+ 
++/**
++ * One call on the meeting's model and no other. Resolves `{ reply, model, why }`: `why` is null when the model
++ * answered, else the reason no model text is available (the caller says what it did instead).
++ */
++async function callMeetingModel({ userId, prompt, promptRef, maxTokens, jsonSchema = null, signal, deps }) {
++  const choice = meetingModel(userId, deps);
++  if (choice.blocked) return { reply: null, model: null, why: choice.blocked };
++  let model = null;
++  try {
++    const reply = await (deps.runClaude ?? defaultRunClaude)(prompt, {
++      userId, maxTokens, promptRef, signal, ...(jsonSchema ? { jsonSchema } : {}),
++      // This model or none: `autoFallback: false` stops the usage ledger swapping the model (meetingModel made the
++      // limits check), and no `routeFallback` is passed, so a failed call is never retried on another model.
++      ...choice.opts, autoFallback: false, onModel: (_asked, ran) => { model = ran?.model ?? null; },
++    });
++    return { reply, model, why: null };
++  } catch {
++    return { reply: null, model: null, why: 'The model could not be reached' };
++  }
++}
++
++/**
++ * Files the lines as one meeting and returns `{ sessionId, archived }`. With the desktop archivist the meeting is
++ * held as a live capture, which the archivist writes into the Library; without it the meeting is stored as a row.
++ */
++function fileLines({ userId, title, said, startedAt, participants, meta, deps }) {
++  const sessionId = randomUUID();
++  const archived = (deps.ackEnabled ?? liveAckEnabled)();
++  if (archived) {
++    // One second apart: a virtual meeting has no speaking times, so the stamps only keep the order.
++    const captions = said.map((line, i) => ({ ...line, ts: startedAt + i * 1000, source: 'virtual-meeting' }));
++    (deps.finalize ?? finalizeSession)(userId, sessionId, {
++      captions, meetingTitle: title, startedAt, durationSec: captions.length, language: 'en',
++    });
++  } else {
++    // No archivist (LLMIDE_LIVE_ACK unset). A finalized live session is dropped after 30 minutes TOGETHER WITH its
++    // `meetings` row (live-sessions.mjs evictOld), so the meeting is stored directly and never enters the live map.
++    (deps.ingest ?? ingestMeeting)(userId, {
++      id: sessionId,
++      title,
++      date: new Date(startedAt).toISOString(),
++      duration: said.length,
++      language: 'en',
++      participants,
++      transcript: said.map((line) => `[${line.speaker}] ${line.text}`).join('\n'),
++      meta,
++    });
++  }
++  return { sessionId, archived };
++}
++
++/**
++ * The interactive meeting, one turn: the agent the user called answers the question from evidence collected now.
++ * Nobody clearly meant → the Moderator asks who should answer; no evidence is collected and no model is called.
++ */
++async function answerQuestion({ userId, projectRoot, args, attending, signal, deps }) {
++  const question = typeof args.ask === 'string' ? args.ask.trim().slice(0, MAX_QUESTION) : '';
++  if (!question) throw fail('TASK_BAD_ARG', 'Ask the agents a question.');
++  const here = [
++    ...attending.agents.map((area) => ({ speaker: SPEAKERS[area], area })),
++    ...attending.custom.map((custom) => ({ speaker: custom.name, area: 'folder', folder: custom.folder, custom })),
++  ];
++  const who = routeQuestion(question, typeof args.to === 'string' ? args.to : '', here);
++  if (!who) {
++    const say = `Who should answer? In this meeting: ${here.map((a) => a.speaker).join(', ')}. Call one by name.`;
++    return { summary: say, output: `[${MODERATOR}] ${say}`, warnings: [], result: { kind: 'reply', speaker: MODERATOR, area: null, status: null, facts: [], text: say, model: null } };
++  }
++  const { reports } = await (deps.collect ?? collectRepoStatus)({
++    projectRoot,
++    git: deps.git,
++    selfHealOn: config.selfHeal,
++    incidents: config.selfHeal && who.area === 'selfHeal' ? (deps.listIncidents ?? listIncidents)(userId) : [],
++    agents: who.custom ? [] : [who.area],
++    custom: who.custom ? [who.custom] : [],
++  });
++  // Stopped while the evidence was read: no model call for an answer nobody waits for.
++  if (signal?.aborted) throw fail('cancelled', 'cancelled');
++  const report = reports[0];
++  if (!report) throw fail('TASK_FAILED', `${who.speaker} could not read its evidence.`);
++  const call = await callMeetingModel({
++    userId,
++    prompt: ASK_PROMPT.render({ agent: who.speaker, status: report.status, facts: report.facts.map((f) => `- ${f}`).join('\n'), question }),
++    promptRef: ASK_PROMPT.ref,
++    maxTokens: 500,
++    signal,
++    deps,
++  });
++  if (signal?.aborted) throw fail('cancelled', 'cancelled');
++  const answer = call.why ? '' : text(call.reply);
++  const warnings = [];
++  if (call.why) warnings.push(`${call.why}, so ${who.speaker} read out its facts.`);
++  else if (!answer) warnings.push(`The model gave no answer, so ${who.speaker} read out its facts.`);
++  // The status the checks decided comes first, whatever follows it.
++  const said = text(`${WORD[report.status]}. ${answer || report.facts.join(' ')}`);
++  return {
++    summary: `${who.speaker}: ${said.slice(0, 200)}`,
++    output: `[${who.speaker}] ${said}`,
++    warnings,
++    result: { kind: 'reply', speaker: who.speaker, area: report.area, status: report.status, facts: report.facts, text: said, model: answer ? call.model : null },
++  };
++}
++
++/** One line of a chat the user saves: "Speaker<TAB>text". Null when it is not usable. */
++function filedLine(entry) {
++  if (typeof entry !== 'string') return null;
++  const at = entry.indexOf('\t');
++  if (at < 1) return null;
++  const speaker = entry.slice(0, at).replace(/[\u0000-\u001f\u007f[\]]/g, ' ').trim().slice(0, 80);
++  const said = text(entry.slice(at + 1));
++  return speaker && said ? { speaker, text: said } : null;
++}
++
++/** The interactive meeting, at its end: the chat the user chose to save is filed like any other meeting. */
++function fileChat({ userId, projectRoot, args, deps }) {
++  const said = args.file.map(filedLine).filter(Boolean).slice(0, MAX_FILED_LINES);
++  if (said.length < 2) throw fail('TASK_BAD_ARG', 'There is no meeting to save yet.');
++  const repo = basename(projectRoot);
++  const { sessionId, archived } = fileLines({
++    userId,
++    title: `Agent meeting: ${repo}`,
++    said,
++    startedAt: (deps.now ?? Date.now)(),
++    participants: [...new Set(said.map((line) => line.speaker))],
++    meta: { platform: 'virtual', kind: 'chat' },
++    deps,
++  });
++  const summary = archived ? 'The meeting is being filed in the Library.' : 'The meeting is saved.';
++  return { summary, output: summary, warnings: [], result: { kind: 'filed', sessionId, lines: said.length } };
++}
++
+ export async function runStatusMeeting({ userId, projectRoot, args = {}, signal, deps = {} }) {
+   if (!projectRoot) throw fail('PROJECT_REQUIRED', 'The status meeting needs an open project.');
+   if (typeof deps.git !== 'function') throw fail('TASK_NOT_IMPLEMENTED', 'The status meeting is not wired in this process.');
++  // The user ended an interactive meeting and saves its chat: no agent, no evidence, no model.
++  if (Array.isArray(args.file)) return fileChat({ userId, projectRoot, args, deps });
+   const attending = attendeesOf(args);
++  // The user asked the agents something: one agent answers, nothing is filed.
++  if (typeof args.ask === 'string') return answerQuestion({ userId, projectRoot, args, attending, signal, deps });
+   const startedAt = (deps.now ?? Date.now)();
+   const { repo, reports } = await (deps.collect ?? collectRepoStatus)({
+     projectRoot,
+@@ -146,31 +293,25 @@ export async function runStatusMeeting({ userId, projectRoot, args = {}, signal,
+   const overall = overallOf(reports);
+   const warnings = [];
+   let minutes = null;
+-  let model = null;
+-  const choice = meetingModel(userId, deps);
+-  if (choice.blocked) {
+-    warnings.push(`${choice.blocked}, so each agent read out its facts.`);
+-  } else {
+-    try {
+-      const reply = await (deps.runClaude ?? defaultRunClaude)(
+-        // Each agent under the name it speaks with: the model never sees an internal area id.
+-        PROMPT.render({
+-          repo,
+-          agents: names.join(', '),
+-          evidence: JSON.stringify(reports.map((r) => ({ speaker: speakerOf(r), status: r.status, facts: r.facts }))),
+-        }),
+-        // This model or none: `autoFallback: false` stops the usage ledger swapping the model (meetingModel made the
+-        // limits check), and no `routeFallback` is passed, so a failed call is never retried on another model.
+-        {
+-          userId, maxTokens: 1500, jsonSchema: MEETING_SCHEMA, promptRef: PROMPT.ref, signal,
+-          ...choice.opts, autoFallback: false, onModel: (_asked, ran) => { model = ran?.model ?? null; },
+-        },
+-      );
+-      minutes = minutesOf(reply, names);
+-      if (!minutes) warnings.push('The model reply was not a usable meeting, so each agent read out its facts.');
+-    } catch {
+-      warnings.push('The model could not be reached, so each agent read out its facts.');
+-    }
++  const call = await callMeetingModel({
++    userId,
++    // Each agent under the name it speaks with: the model never sees an internal area id.
++    prompt: PROMPT.render({
++      repo,
++      agents: names.join(', '),
++      evidence: JSON.stringify(reports.map((r) => ({ speaker: speakerOf(r), status: r.status, facts: r.facts }))),
++    }),
++    promptRef: PROMPT.ref,
++    maxTokens: 1500,
++    jsonSchema: MEETING_SCHEMA,
++    signal,
++    deps,
++  });
++  let model = call.model;
++  if (call.why) warnings.push(`${call.why}, so each agent read out its facts.`);
++  else {
++    minutes = minutesOf(call.reply, names);
++    if (!minutes) warnings.push('The model reply was not a usable meeting, so each agent read out its facts.');
+   }
+   // Only a model whose text is in the meeting is named.
+   if (!minutes) model = null;
+@@ -188,30 +329,15 @@ export async function runStatusMeeting({ userId, projectRoot, args = {}, signal,
+     { speaker: MODERATOR, text: `${verdict} These statuses come from the checks, not from the discussion.` },
+   ];
+   const transcript = said.map((line) => `[${line.speaker}] ${line.text}`).join('\n');
+-  const sessionId = randomUUID();
+-  const title = `Repo status meeting: ${repo}`;
+-  const archived = (deps.ackEnabled ?? liveAckEnabled)();
+-  if (archived) {
+-    // Held for the desktop archivist, which writes the Library note and acks. One second apart: a virtual meeting
+-    // has no speaking times, so the stamps only keep the order.
+-    const captions = said.map((line, i) => ({ ...line, ts: startedAt + i * 1000, source: 'virtual-meeting' }));
+-    (deps.finalize ?? finalizeSession)(userId, sessionId, {
+-      captions, meetingTitle: title, startedAt, durationSec: captions.length, language: 'en',
+-    });
+-  } else {
+-    // No archivist (LLMIDE_LIVE_ACK unset). A finalized live session is dropped after 30 minutes TOGETHER WITH its
+-    // `meetings` row (live-sessions.mjs evictOld), so the meeting is stored directly and never enters the live map.
+-    (deps.ingest ?? ingestMeeting)(userId, {
+-      id: sessionId,
+-      title,
+-      date: new Date(startedAt).toISOString(),
+-      duration: said.length,
+-      language: 'en',
+-      participants: [MODERATOR, ...names, NOTE_TAKER],
+-      transcript,
+-      meta: { platform: 'virtual', overall },
+-    });
+-  }
++  const { sessionId, archived } = fileLines({
++    userId,
++    title: `Repo status meeting: ${repo}`,
++    said,
++    startedAt,
++    participants: [MODERATOR, ...names, NOTE_TAKER],
++    meta: { platform: 'virtual', overall },
++    deps,
++  });
+   // The run's one-line summary also says who wrote the discussion, or why no model did.
+   const note = warnings[0] ?? (model ? `Written by ${model}.` : '');
+   return {
+```
+
+- [ ] **Step 5: Run everything this task touches**
+
+From `extension/`:
+
+```bash
+node --test --experimental-strip-types --import ./tests/isolate-addons.mjs tests/status-meeting.test.mjs tests/meeting-route.test.mjs tests/tasks-status-meeting-route.test.mjs tests/task-runner-status-meeting.test.mjs tests/prompts.test.mjs
+npm run lint
+```
+
+Expected: 40 tests pass, and the lint exits 0.
+
+### Task 12: The meeting room: two panels, a chat the user runs, icons that show the turn
+
+**Files:**
+- Create: `ui/screens/meeting/chat.ts`, `ui/screens/meeting/flow.ts`, `ui/screens/meeting/tests/chat.test.mjs`, `ui/screens/meeting/tests/flow.test.mjs`
+- Replace (whole file): `ui/screens/meeting/speech.ts`, `ui/screens/meeting/meeting-model.ts`, `ui/screens/meeting/MeetingScreen.tsx`, `ui/screens/meeting/meeting.css`, `ui/screens/meeting/index.tsx`, `ui/screens/meeting/tests/speech.test.mjs`, `ui/screens/meeting/tests/meeting-model.test.mjs`, `ui/screens/meeting/tests/components.test.mjs`
+- Modify: `ui/screens/meeting/tests/entry.ts`, `ui/screens/meeting/agents.ts`, `ui/screens/meeting/tests/agents.test.mjs`
+
+**Interfaces:**
+- Consumes (Task 11): the task answers of `args.ask` and `args.file`.
+- Produces (`chat.ts`): `MeetingStatus`, `STATUS_LABEL`, `MODERATOR`, `USER`, `ChatMessage`, `AgentReply`, `ChatState`, `EMPTY_CHAT`, `chatReducer`, `decodeReply`, `spokenText`, `MAX_SAVED_LINES`, `transcriptLines`, `worthSaving`, `initials`.
+- Produces (`flow.ts`): `FlowIo`, `MeetingFlow`, `createMeetingFlow(startOpen?)`.
+- Produces (`speech.ts`): `SoundPrefs` `{ on, volume }`, `readSound`, `writeSound`, `OTHER_AGENTS`, `VOICE_SPEAKERS`, `VoiceChoices`, `readVoices`, `writeVoices`, `chosenVoice`, `speechChunks`, `voiceOrder`, `voiceIndexFor`, `Voice` (now with `voices()`, `onVoicesChanged()` and `speak(text, { voice, voiceName?, volume })`), `createVoice`. `readLines` and the `captions` preference are removed with the captions panel.
+- Produces (`meeting-model.ts`): `askAgent`, `saveChat`, `meetingModelLabel`, `needsFolderAllowed`, `allowProjectFolder`, `MEETING_TASK_ID`, `MEETING_TIMEOUT_MS`, `MeetingRunDeps`. `runMeeting`, `decodeMeeting` and `parseTranscript` are removed with the one-shot screen.
+
+- [ ] **Step 1: The chat's model (failing test, then the module)**
+
+**Create `ui/screens/meeting/tests/chat.test.mjs`:**
+
+```js
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { EMPTY_CHAT, MAX_SAVED_LINES, chatReducer, decodeReply, initials, spokenText, transcriptLines, worthSaving } from "../chat.ts";
+
+const reply = (over = {}) => ({ speaker: "Code agent", status: "warn", facts: ["3 files changed."], text: "Warning. Three files wait.", model: "claude-haiku-5-5", note: null, ...over });
+const run = (...actions) => actions.reduce(chatReducer, EMPTY_CHAT);
+
+test("nothing happens before the user starts: questions and replies are ignored while the meeting is not open", () => {
+  assert.equal(chatReducer(EMPTY_CHAT, { type: "ask", text: "hi", to: null }), EMPTY_CHAT);
+  assert.equal(chatReducer(EMPTY_CHAT, { type: "reply", reply: reply() }), EMPTY_CHAT);
+  assert.equal(chatReducer(EMPTY_CHAT, { type: "end" }), EMPTY_CHAT);
+  assert.deepEqual([EMPTY_CHAT.phase, EMPTY_CHAT.messages.length, EMPTY_CHAT.waiting], ["idle", 0, null]);
+});
+
+test("start opens the meeting with the Moderator saying who is here and that nobody speaks until asked", () => {
+  const s = run({ type: "start", attendees: ["Docs agent", "Tests"] });
+  assert.equal(s.phase, "open");
+  assert.equal(s.waiting, null);
+  assert.deepEqual(s.messages.map((m) => [m.id, m.role, m.speaker]), [[1, "moderator", "Moderator"]]);
+  assert.match(s.messages[0].text, /^The meeting is open\. Here: Docs agent, Tests\. Nobody speaks until you ask/);
+});
+
+test("a question waits for its answer; a second question is not taken meanwhile; the answer carries status and evidence", () => {
+  let s = run({ type: "start", attendees: ["Code agent"] }, { type: "ask", text: "Code agent, status?", to: null });
+  assert.equal(s.waiting, "the agents");
+  assert.deepEqual(s.messages.at(-1), { id: 2, role: "user", speaker: "You", text: "Code agent, status?", status: null, facts: [], model: null, note: null });
+  assert.equal(chatReducer(s, { type: "ask", text: "another", to: null }), s);
+  s = chatReducer(s, { type: "reply", reply: reply() });
+  assert.equal(s.waiting, null);
+  assert.deepEqual(s.messages.at(-1), { id: 3, role: "agent", speaker: "Code agent", text: "Warning. Three files wait.", status: "warn", facts: ["3 files changed."], model: "claude-haiku-5-5", note: null });
+  assert.equal(chatReducer(run({ type: "start", attendees: ["Docs agent"] }, { type: "ask", text: "x", to: "Docs agent" }), { type: "failed" }).waiting, null);
+  assert.equal(run({ type: "start", attendees: ["Docs agent"] }, { type: "ask", text: "x", to: "Docs agent" }).waiting, "Docs agent");
+});
+
+test("the Moderator's answer is a moderator message; ending stops the wait and closes the meeting; reset clears it", () => {
+  let s = run({ type: "start", attendees: ["Docs agent"] }, { type: "ask", text: "hello", to: null }, { type: "reply", reply: reply({ speaker: "Moderator", status: null, facts: [], text: "Who should answer?", model: null }) });
+  assert.equal(s.messages.at(-1).role, "moderator");
+  s = chatReducer(chatReducer(s, { type: "ask", text: "docs?", to: null }), { type: "end" });
+  assert.deepEqual([s.phase, s.waiting], ["ended", null]);
+  assert.equal(chatReducer(s, { type: "reply", reply: reply() }), s, "a late answer after the end is dropped");
+  assert.equal(chatReducer(s, { type: "reset" }), EMPTY_CHAT);
+});
+
+test("decodeReply reads the task's answer and refuses a failed or empty one in the task's words", () => {
+  const answer = { ok: true, summary: "x", output: "[Code agent] Warning. Three files wait.", warnings: ["The model could not be reached, so Code agent read out its facts."],
+    result: { kind: "reply", speaker: "Code agent", area: "code", status: "warn", facts: ["3 files changed.", 7], text: "Warning. Three files wait.", model: null } };
+  assert.deepEqual(decodeReply(answer), { speaker: "Code agent", status: "warn", facts: ["3 files changed."], text: "Warning. Three files wait.", model: null, note: "The model could not be reached, so Code agent read out its facts." });
+  assert.equal(decodeReply({ ...answer, warnings: [], result: { ...answer.result, status: "weird", model: "m" } }).status, null);
+  assert.throws(() => decodeReply({ ok: false, summary: "Ask the agents a question." }), /Ask the agents a question/);
+  assert.throws(() => decodeReply({ ok: true, result: { speaker: "", text: "" } }), /empty answer/);
+  assert.throws(() => decodeReply(null), /no answer/);
+});
+
+test("the voice says the speaker's name first; the saved lines are speaker, tab, one-line text", () => {
+  assert.equal(spokenText({ speaker: "Docs agent", text: "OK. All links work." }), "Docs agent. OK. All links work.");
+  const s = run({ type: "start", attendees: ["Code agent"] }, { type: "ask", text: "Code agent,\n status?", to: null }, { type: "reply", reply: reply() });
+  assert.deepEqual(transcriptLines(s.messages).slice(1), ["You\tCode agent, status?", "Code agent\tWarning. Three files wait."]);
+  assert.equal(worthSaving(s.messages), true);
+  assert.equal(worthSaving(run({ type: "start", attendees: ["Code agent"] }).messages), false);
+  const long = Array.from({ length: MAX_SAVED_LINES + 5 }, (_, i) => ({ ...s.messages[1], id: i + 1 }));
+  assert.equal(transcriptLines(long).length, MAX_SAVED_LINES, "the core files no more lines than this");
+});
+
+test("initials make a short avatar from any name", () => {
+  assert.deepEqual(["Docs agent", "Self-Heal agent", "iOS app", "Tests", "Moderator", "You", "  "].map(initials), ["D", "SH", "IA", "T", "M", "Y", "?"]);
+});
+
+test("a question asked again because it got no answer is written once; after an answer it is a new question", () => {
+  const ask = { type: "ask", text: "Code agent, status?", to: "Code agent" };
+  let s = run({ type: "start", attendees: ["Code agent"] }, ask, { type: "failed" }, ask);
+  assert.equal(s.waiting, "Code agent");
+  assert.equal(s.messages.filter((m) => m.role === "user").length, 1);
+  s = chatReducer(chatReducer(s, { type: "reply", reply: reply() }), ask);
+  assert.equal(s.messages.filter((m) => m.role === "user").length, 2);
+});
+```
+
+Run (from the repo root): `node --test --experimental-strip-types ui/screens/meeting/tests/chat.test.mjs`
+Expected: FAIL, the module `../chat.ts` is not found.
+
+**Create `ui/screens/meeting/chat.ts`:**
+
+```ts
+// The meeting chat's pure model: its messages and states, what the voice says and what gets saved. No React, no I/O.
+// The meeting is the user's: nothing is asked of the core until the user sends a message or presses a button.
+import { isRecord, strClip } from "../../kit/src/decode.ts";
+
+export type MeetingStatus = "ok" | "warn" | "fail" | "unknown";
+export const STATUS_LABEL: Record<MeetingStatus, string> = { ok: "OK", warn: "Warning", fail: "Failing", unknown: "Unknown" };
+
+export const MODERATOR = "Moderator";
+/** The user's name in the chat and in the saved meeting. */
+export const USER = "You";
+
+export type ChatRole = "user" | "agent" | "moderator";
+
+export interface ChatMessage {
+  id: number;
+  role: ChatRole;
+  speaker: string;
+  text: string;
+  /** An agent's status as the checks decided it; null for the user and the Moderator. */
+  status: MeetingStatus | null;
+  /** The facts an agent's reply rests on. */
+  facts: string[];
+  /** The model that wrote the reply; null when the agent read out its facts, and for other speakers. */
+  model: string | null;
+  /** Why no model wrote the reply, when that is the case. */
+  note: string | null;
+}
+
+/** An agent's (or the Moderator's) answer to one question, as the core returned it. */
+export interface AgentReply {
+  speaker: string;
+  status: MeetingStatus | null;
+  facts: string[];
+  text: string;
+  model: string | null;
+  note: string | null;
+}
+
+export type ChatPhase = "idle" | "open" | "ended";
+
+export interface ChatState {
+  phase: ChatPhase;
+  messages: ChatMessage[];
+  /** Who the user is waiting for ("Docs agent", or "the agents" when the core decides), or null. */
+  waiting: string | null;
+  nextId: number;
+}
+
+export const EMPTY_CHAT: ChatState = Object.freeze({ phase: "idle", messages: [], waiting: null, nextId: 1 }) as ChatState;
+
+export type ChatAction =
+  | { type: "start"; attendees: readonly string[] }
+  | { type: "ask"; text: string; to: string | null }
+  | { type: "reply"; reply: AgentReply }
+  | { type: "failed" }
+  | { type: "end" }
+  | { type: "reset" };
+
+const statusOf = (v: unknown): MeetingStatus | null => (v === "ok" || v === "warn" || v === "fail" || v === "unknown" ? v : null);
+
+function add(state: ChatState, message: Omit<ChatMessage, "id">, waiting: string | null): ChatState {
+  return { ...state, messages: [...state.messages, { ...message, id: state.nextId }], waiting, nextId: state.nextId + 1 };
+}
+const plain = (role: ChatRole, speaker: string, text: string): Omit<ChatMessage, "id"> => ({ role, speaker, text, status: null, facts: [], model: null, note: null });
+
+export function chatReducer(state: ChatState, action: ChatAction): ChatState {
+  switch (action.type) {
+    case "start": {
+      const here = action.attendees.join(", ");
+      return add({ ...EMPTY_CHAT, phase: "open" }, plain("moderator", MODERATOR, `The meeting is open. Here: ${here}. Nobody speaks until you ask: call an agent by name, or use the buttons under the chat.`), null);
+    }
+    case "ask": {
+      // One question at a time: a second one waits until the first is answered.
+      if (state.phase !== "open" || state.waiting !== null) return state;
+      const waiting = action.to ?? "the agents";
+      // A question asked again because it got no answer (stopped, failed, folder not allowed yet) is not written twice.
+      const last = state.messages[state.messages.length - 1];
+      if (last?.role === "user" && last.text === action.text) return { ...state, waiting };
+      return add(state, plain("user", USER, action.text), waiting);
+    }
+    case "reply": {
+      if (state.phase !== "open") return state;
+      const r = action.reply;
+      const role: ChatRole = r.speaker === MODERATOR ? "moderator" : "agent";
+      return add(state, { role, speaker: r.speaker, text: r.text, status: r.status, facts: r.facts, model: r.model, note: r.note }, null);
+    }
+    case "failed":
+      return state.waiting === null ? state : { ...state, waiting: null };
+    case "end":
+      return state.phase === "open" ? { ...state, phase: "ended", waiting: null } : state;
+    case "reset":
+      return EMPTY_CHAT;
+  }
+}
+
+/** The answer of the task route for one question (extension/agents/tasks/status-meeting.mjs answerQuestion). Throws the task's own words when it failed. */
+export function decodeReply(answer: unknown): AgentReply {
+  if (!isRecord(answer)) throw new Error("The core returned no answer.");
+  if (answer.ok !== true) throw new Error(strClip(answer.summary, 2000) || "The agent could not answer.");
+  const result = isRecord(answer.result) ? answer.result : {};
+  const speaker = strClip(result.speaker, 80);
+  const text = strClip(result.text, 4000);
+  if (!speaker || !text) throw new Error("The core returned an empty answer.");
+  const warnings = (Array.isArray(answer.warnings) ? answer.warnings : []).filter((w): w is string => typeof w === "string");
+  return {
+    speaker,
+    status: statusOf(result.status),
+    facts: (Array.isArray(result.facts) ? result.facts : []).filter((f): f is string => typeof f === "string").slice(0, 10).map((f) => f.slice(0, 600)),
+    text,
+    model: typeof result.model === "string" && result.model ? result.model.slice(0, 128) : null,
+    note: warnings[0] ? warnings[0].slice(0, 400) : null,
+  };
+}
+
+/** What the voice says for a message: the speaker's name first, then the reply. */
+export function spokenText(message: Pick<ChatMessage, "speaker" | "text">): string {
+  return `${message.speaker}. ${message.text}`;
+}
+
+/** How many lines of a chat the core files (the `file` argument's limit in schema/tasks/registry.json). */
+export const MAX_SAVED_LINES = 200;
+
+/** The chat as the core files it: one "Speaker<TAB>text" per message (extension/agents/tasks/status-meeting.mjs fileChat). */
+export function transcriptLines(messages: readonly ChatMessage[]): string[] {
+  return messages.slice(0, MAX_SAVED_LINES).map((m) => `${m.speaker}\t${m.text.replace(/\s+/g, " ").slice(0, 1200)}`);
+}
+
+/** True when the chat holds something worth saving: at least one question and one answer. */
+export function worthSaving(messages: readonly ChatMessage[]): boolean {
+  return messages.some((m) => m.role === "user") && messages.some((m) => m.role === "agent");
+}
+
+/** One or two letters for a speaker's avatar: "Docs agent" → "D", "Self-Heal agent" → "SH", "iOS app" → "IA". */
+export function initials(name: string): string {
+  const words = name.replace(/ agent$/i, "").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  return (words.length === 1 ? words[0]!.slice(0, 1) : `${words[0]?.slice(0, 1) ?? ""}${words[1]?.slice(0, 1) ?? ""}`).toUpperCase() || "?";
+}
+```
+
+Run the test again. Expected: PASS, 8 tests.
+
+- [ ] **Step 2: The order of things in an open meeting (failing test, then the module)**
+
+**Create `ui/screens/meeting/tests/flow.test.mjs`:**
+
+```js
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createMeetingFlow } from "../flow.ts";
+
+const reply = (speaker) => ({ speaker, status: "ok", facts: [], text: "OK. Fine.", model: null, note: null });
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+/** Effects that record what happened and let the test decide when the core answers and when the voice is done. */
+function io() {
+  const log = [];
+  const asked = [];
+  const said = [];
+  return {
+    log,
+    asked,
+    said,
+    ask: (question, to, signal) => new Promise((resolve, reject) => { asked.push({ question, to, signal, resolve, reject }); }),
+    say: (r) => new Promise((resolve) => { said.push({ speaker: r.speaker, done: resolve }); }),
+    onAsk: (question, to) => log.push(`ask ${to ?? "?"}: ${question}`),
+    onReply: (r) => log.push(`reply ${r.speaker}`),
+    onFailed: (error, question, to) => log.push(`failed ${to ?? "?"}: ${error.message}`),
+  };
+}
+
+test("nothing is asked before the meeting is open, and one question at a time", async () => {
+  const fx = io();
+  const flow = createMeetingFlow();
+  assert.equal(flow.ask(fx, "Status?", null), false);
+  assert.deepEqual([fx.asked.length, fx.log.length, flow.busy()], [0, 0, false]);
+  flow.open();
+  assert.equal(flow.ask(fx, "Status?", "Docs agent"), true);
+  assert.equal(flow.busy(), true);
+  assert.equal(flow.ask(fx, "Another?", null), false, "the first question still waits");
+  assert.equal(flow.askEach(fx, "Status?", ["Code agent"]), false);
+  fx.asked[0].resolve(reply("Docs agent"));
+  await tick();
+  assert.deepEqual(fx.log, ["ask Docs agent: Status?", "reply Docs agent"]);
+  assert.deepEqual([flow.busy(), fx.asked.length, fx.said.length], [false, 1, 1]);
+  assert.equal(flow.ask(fx, "Another?", null), true, "answered, so the next question is taken while the voice still speaks");
+});
+
+test("Ask everyone asks each agent in turn, each once the answer before it was said", async () => {
+  const fx = io();
+  const flow = createMeetingFlow(true);
+  assert.equal(flow.askEach(fx, "Status?", ["Docs agent", "Code agent", "Graph agent"]), true);
+  assert.equal(flow.askEach(fx, "Status?", []), false);
+  fx.asked[0].resolve(reply("Docs agent"));
+  await tick();
+  assert.equal(fx.asked.length, 1, "Code agent is not asked while Docs agent's answer is read aloud");
+  fx.said[0].done();
+  await tick();
+  assert.deepEqual(fx.asked.map((a) => a.to), ["Docs agent", "Code agent"]);
+  fx.asked[1].resolve(reply("Code agent"));
+  await tick();
+  fx.said[1].done();
+  await tick();
+  fx.asked[2].resolve(reply("Graph agent"));
+  await tick();
+  fx.said[2].done();
+  await tick();
+  assert.deepEqual(fx.log, ["ask Docs agent: Status?", "reply Docs agent", "ask Code agent: Status?", "reply Code agent", "ask Graph agent: Status?", "reply Graph agent"]);
+  assert.equal(fx.asked.length, 3);
+});
+
+test("the user's own question, or stopping the voice, ends Ask everyone", async () => {
+  const own = io();
+  const flow = createMeetingFlow(true);
+  flow.askEach(own, "Status?", ["Docs agent", "Code agent"]);
+  own.asked[0].resolve(reply("Docs agent"));
+  await tick();
+  assert.equal(flow.ask(own, "Docs agent, which links?", null), true);
+  own.said[0].done();
+  await tick();
+  assert.deepEqual(own.asked.map((a) => a.to), ["Docs agent", null], "Code agent is not asked");
+
+  const hushed = io();
+  const second = createMeetingFlow(true);
+  second.askEach(hushed, "Status?", ["Docs agent", "Code agent"]);
+  hushed.asked[0].resolve(reply("Docs agent"));
+  await tick();
+  second.clearQueue();
+  hushed.said[0].done();
+  await tick();
+  assert.equal(hushed.asked.length, 1);
+  assert.equal(second.busy(), false);
+});
+
+test("Stop drops the question in flight and the queue: its late answer is neither shown nor spoken", async () => {
+  const fx = io();
+  const flow = createMeetingFlow(true);
+  flow.askEach(fx, "Status?", ["Docs agent", "Code agent"]);
+  flow.stop();
+  assert.equal(fx.asked[0].signal.aborted, true);
+  assert.equal(flow.busy(), false);
+  fx.asked[0].resolve(reply("Docs agent"));
+  await tick();
+  assert.deepEqual([fx.log, fx.said.length, fx.asked.length], [["ask Docs agent: Status?"], 0, 1]);
+  assert.equal(flow.ask(fx, "Again?", null), true, "the meeting is still open");
+  fx.asked[1].reject(new Error("aborted"));
+  flow.stop();
+  await tick();
+  assert.equal(fx.log.some((l) => l.startsWith("failed")), false, "a stopped question is not reported as a failure");
+});
+
+test("ending the meeting drops everything, and nothing is asked after it", async () => {
+  const fx = io();
+  const flow = createMeetingFlow(true);
+  flow.askEach(fx, "Status?", ["Docs agent", "Code agent"]);
+  fx.asked[0].resolve(reply("Docs agent"));
+  await tick();
+  flow.close();
+  fx.said[0].done();
+  await tick();
+  assert.equal(fx.asked.length, 1, "the queue does not go on after the end");
+  assert.equal(flow.ask(fx, "Status?", null), false);
+  flow.open();
+  assert.equal(flow.ask(fx, "Status?", null), true);
+});
+
+test("a failed question is reported once with what was asked, and ends Ask everyone", async () => {
+  const fx = io();
+  const flow = createMeetingFlow(true);
+  flow.askEach(fx, "Status?", ["Docs agent", "Code agent"]);
+  fx.asked[0].reject(new Error("The project is not allowed."));
+  await tick();
+  assert.deepEqual(fx.log, ["ask Docs agent: Status?", "failed Docs agent: The project is not allowed."]);
+  assert.deepEqual([flow.busy(), fx.asked.length, fx.said.length], [false, 1, 0]);
+});
+```
+
+Run: `node --test --experimental-strip-types ui/screens/meeting/tests/flow.test.mjs`
+Expected: FAIL, the module `../flow.ts` is not found.
+
+**Create `ui/screens/meeting/flow.ts`:**
+
+```ts
+// The order of things in an open meeting, kept apart from React so it can be tested: one question at a time,
+// "Ask everyone" as a queue that goes on once each answer was said, and Stop / End dropping what is under way.
+// The screen supplies the effects (`FlowIo`) with each call; a queue keeps the effects of the call that started it.
+import type { AgentReply } from "./chat.ts";
+
+export interface FlowIo {
+  /** Sends one question to the core. */
+  ask(question: string, to: string | null, signal: AbortSignal): Promise<AgentReply>;
+  /** Reads a reply aloud. Resolves when it was said, stopped, or at once when the voice is off; never rejects. */
+  say(reply: AgentReply): Promise<void>;
+  /** The question is on its way: show it. */
+  onAsk(question: string, to: string | null): void;
+  onReply(reply: AgentReply): void;
+  /** The question failed. Not called for a question the user stopped. */
+  onFailed(error: unknown, question: string, to: string | null): void;
+}
+
+export interface MeetingFlow {
+  /** True while a question waits for its answer. */
+  busy(): boolean;
+  open(): void;
+  /** Ends the meeting: drops the question in flight and the queue. Nothing is asked until `open` again. */
+  close(): void;
+  /** Asks one question. False (and nothing happens) when the meeting is not open or a question is still waiting. */
+  ask(io: FlowIo, question: string, to: string | null): boolean;
+  /** Asks each of `names` the same question, one after the other, each once the answer before it was said. */
+  askEach(io: FlowIo, question: string, names: readonly string[]): boolean;
+  /** Drops the question in flight and the queue. The meeting stays open. */
+  stop(): void;
+  /** Drops only the queue: the answer under way still arrives, nobody is asked after it. */
+  clearQueue(): void;
+}
+
+export function createMeetingFlow(startOpen = false): MeetingFlow {
+  let isOpen = startOpen;
+  let inFlight: AbortController | null = null;
+  let queue: string[] = [];
+  const run = (io: FlowIo, question: string, to: string | null): void => {
+    const abort = new AbortController();
+    inFlight = abort;
+    io.onAsk(question, to);
+    io.ask(question, to, abort.signal).then(
+      (reply) => {
+        if (inFlight !== abort) return; // stopped or ended meanwhile
+        inFlight = null;
+        io.onReply(reply);
+        void io.say(reply).then(() => {
+          // The user may have asked something, stopped the voice or ended the meeting while it spoke.
+          const next = isOpen && inFlight === null ? queue.shift() : undefined;
+          if (next !== undefined) run(io, question, next);
+        });
+      },
+      (error: unknown) => {
+        if (inFlight !== abort) return;
+        inFlight = null;
+        queue = [];
+        io.onFailed(error, question, to);
+      },
+    );
+  };
+  const free = () => isOpen && inFlight === null;
+  const stop = () => {
+    inFlight?.abort();
+    inFlight = null;
+    queue = [];
+  };
+  return {
+    busy: () => inFlight !== null,
+    open: () => { isOpen = true; },
+    close: () => { stop(); isOpen = false; },
+    ask(io, question, to) {
+      if (!free()) return false;
+      queue = [];
+      run(io, question, to);
+      return true;
+    },
+    askEach(io, question, names) {
+      const [first, ...rest] = names;
+      if (!free() || first === undefined) return false;
+      queue = rest;
+      run(io, question, first);
+      return true;
+    },
+    stop,
+    clearQueue: () => { queue = []; },
+  };
+}
+```
+
+Run the test again. Expected: PASS, 6 tests.
+
+- [ ] **Step 3: The voice, with the user's choice of voices**
+
+**Replace the whole of `ui/screens/meeting/tests/speech.test.mjs` with:**
+
+```js
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import {
+  DEFAULT_SOUND, OTHER_AGENTS, PIECE_GRACE_MS, PIECE_PER_CHAR_MS, VOICE_SPEAKERS, chosenVoice, createVoice, readSound, readVoices, speechChunks, voiceIndexFor, voiceOrder,
+  writeSound, writeVoices,
+} from "../speech.ts";
+
+function memoryStorage() {
+  const map = new Map();
+  return { getItem: (k) => (map.has(k) ? map.get(k) : null), setItem: (k, v) => { map.set(k, String(v)); } };
+}
+
+// A speech engine that records what it is asked to say and finishes an utterance only when told to.
+function fakeSynth(voices = [{ lang: "ja-JP", name: "Kyoko" }, { lang: "en-US", name: "Alex" }, { lang: "en-GB", name: "Daniel" }]) {
+  const spoken = [];
+  const listeners = new Set();
+  let pending = null;
+  const synth = {
+    cancelled: 0,
+    getVoices: () => voices,
+    speak(u) { spoken.push(u); pending = u; },
+    cancel() { synth.cancelled += 1; const u = pending; pending = null; u?.onend?.(); },
+    finish() { const u = pending; pending = null; u?.onend?.(); },
+    fail() { const u = pending; pending = null; u?.onerror?.(); },
+    addEventListener: (_type, l) => { listeners.add(l); },
+    removeEventListener: (_type, l) => { listeners.delete(l); },
+    changed() { for (const l of [...listeners]) l(); },
+  };
+  class Utterance { constructor(text) { this.text = text; this.voice = null; this.lang = ""; this.volume = 1; this.onend = null; this.onerror = null; } }
+  return { synth, Utterance, spoken, listeners };
+}
+const tick = () => new Promise((r) => setImmediate(r));
+
+test("the sound choice is kept, and anything unreadable is the default (sound on)", () => {
+  const s = memoryStorage();
+  assert.deepEqual(readSound(s), DEFAULT_SOUND);
+  writeSound({ on: false, volume: 35 }, s);
+  assert.deepEqual(readSound(s), { on: false, volume: 35 });
+  s.setItem("llmide.meeting.sound.v1", "{broken");
+  assert.deepEqual(readSound(s), DEFAULT_SOUND);
+  s.setItem("llmide.meeting.sound.v1", JSON.stringify({ on: "yes", volume: 900, captions: false }));
+  assert.deepEqual(readSound(s), { on: true, volume: 100 });
+});
+
+test("a voice is chosen per speaker; an agent the user added takes the Other agents row; no choice is automatic", () => {
+  const s = memoryStorage();
+  assert.deepEqual(readVoices(s), {});
+  writeVoices({ "Docs agent": "Daniel", [OTHER_AGENTS]: "Alex", Stranger: "x", "Code agent": "" }, s);
+  assert.deepEqual(readVoices(s), { "Docs agent": "Daniel", [OTHER_AGENTS]: "Alex" }, "only the listed speakers, only real names");
+  const choices = readVoices(s);
+  assert.equal(chosenVoice("Docs agent", choices), "Daniel");
+  assert.equal(chosenVoice("Code agent", choices), null, "a built-in agent without a choice is automatic");
+  assert.equal(chosenVoice("Tests", choices), "Alex", "a folder agent takes Other agents");
+  assert.equal(chosenVoice("Tests", {}), null);
+  assert.ok(VOICE_SPEAKERS.includes("Moderator") && VOICE_SPEAKERS.includes(OTHER_AGENTS));
+  s.setItem("llmide.meeting.voices.v1", "[1,2]");
+  assert.deepEqual(readVoices(s), {});
+});
+
+test("speechChunks splits at sentence ends, keeps every piece within the limit, and uses no lookbehind", () => {
+  assert.deepEqual(speechChunks("Warning. 3 files changed! Is it pushed? Yes."), ["Warning.", "3 files changed!", "Is it pushed?", "Yes."]);
+  assert.deepEqual(speechChunks("See README.md and v1.2 now. Done."), ["See README.md and v1.2 now.", "Done."], "a dot inside a word does not end a sentence");
+  const long = `${"word ".repeat(100).trim()}.`;
+  const parts = speechChunks(long, 50);
+  assert.ok(parts.length > 5 && parts.every((p) => p.length <= 50));
+  assert.equal(parts.join(" "), long);
+  assert.deepEqual(speechChunks("   "), []);
+  assert.deepEqual(speechChunks("x".repeat(25), 10), ["x".repeat(10), "x".repeat(10), "x".repeat(5)]);
+  const source = readFileSync(new URL("../speech.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(source.replace(/\/\/.*$/gm, ""), /\(\?<[=!]/, "WebKit before 16.4 cannot parse a lookbehind");
+});
+
+test("each speaker keeps one automatic voice; with no voice everyone takes the default", () => {
+  const speakers = ["Moderator", "Docs agent", "Code agent"];
+  assert.deepEqual(speakers.map((s) => voiceIndexFor(s, speakers, 2)), [0, 1, 0]);
+  assert.equal(voiceIndexFor("Unknown", speakers, 2), 0);
+  assert.equal(voiceIndexFor("Docs agent", speakers, 0), -1);
+});
+
+test("the voice list puts English first, and a listener hears when the engine loads its voices", () => {
+  const f = fakeSynth();
+  const voice = createVoice(f.synth, f.Utterance);
+  assert.deepEqual(voice.voices(), [{ name: "Alex", lang: "en-US" }, { name: "Daniel", lang: "en-GB" }, { name: "Kyoko", lang: "ja-JP" }]);
+  assert.equal(voice.voiceCount(), 2);
+  let heard = 0;
+  const stop = voice.onVoicesChanged(() => { heard += 1; });
+  f.synth.changed();
+  stop();
+  f.synth.changed();
+  assert.equal(heard, 1);
+  assert.equal(f.listeners.size, 0);
+});
+
+test("the user's voice wins when the system has it; otherwise the automatic English voice is used", async () => {
+  const f = fakeSynth();
+  const voice = createVoice(f.synth, f.Utterance);
+  const p = voice.speak("Hello.", { voice: 0, voiceName: "Kyoko", volume: 50 });
+  assert.deepEqual([f.spoken[0].voice.name, f.spoken[0].lang, f.spoken[0].volume], ["Kyoko", "ja-JP", 0.5]);
+  f.synth.finish();
+  await p;
+  const q = voice.speak("Hello.", { voice: 1, voiceName: "Gone", volume: 100 });
+  assert.deepEqual([f.spoken[1].voice.name, f.spoken[1].lang], ["Daniel", "en-GB"], "a voice the system no longer has falls back");
+  f.synth.finish();
+  await q;
+  const r = voice.speak("Hello.", { voice: -1, volume: 100 });
+  assert.deepEqual([f.spoken[2].voice, f.spoken[2].lang], [null, "en-US"], "-1 keeps the engine's default voice");
+  f.synth.finish();
+  await r;
+});
+
+test("a text is spoken piece by piece; a piece that fails still ends it; cancel stops the rest", async () => {
+  const f = fakeSynth();
+  const voice = createVoice(f.synth, f.Utterance);
+  let done = false;
+  const p = voice.speak("First. Second.", { voice: 0, volume: 100 }).then(() => { done = true; });
+  assert.deepEqual(f.spoken.map((u) => u.text), ["First."]);
+  f.synth.finish();
+  assert.deepEqual(f.spoken.map((u) => u.text), ["First.", "Second."]);
+  await tick();
+  assert.equal(done, false);
+  f.synth.fail();
+  await p;
+  assert.equal(done, true);
+  const first = voice.speak("One. Two. Three.", { voice: 0, volume: 100 });
+  voice.cancel();
+  await first;
+  assert.deepEqual(f.spoken.slice(2).map((u) => u.text), ["One."], "nothing after the cancelled piece is spoken");
+});
+
+test("a piece that never reports its end is given up after the grace time", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const f = fakeSynth();
+  const voice = createVoice(f.synth, f.Utterance);
+  const p = voice.speak("First. Second.", { voice: 0, volume: 100 });
+  t.mock.timers.tick(PIECE_GRACE_MS + "First.".length * PIECE_PER_CHAR_MS - 1);
+  assert.equal(f.spoken.length, 1, "not before the grace time");
+  t.mock.timers.tick(1);
+  assert.deepEqual(f.spoken.map((u) => u.text), ["First.", "Second."]);
+  f.spoken[0].onend();
+  assert.equal(f.spoken.length, 2, "a late end of the given-up piece does not skip the next one");
+  f.synth.finish();
+  await p;
+});
+
+test("without speech synthesis the voice is unavailable and every call is a no-op", async () => {
+  const voice = createVoice(undefined, undefined);
+  assert.equal(voice.available, false);
+  assert.deepEqual([voice.voiceCount(), voice.voices()], [0, []]);
+  voice.unlock();
+  voice.cancel();
+  voice.onVoicesChanged(() => {})();
+  await voice.speak("anything", { voice: 0, volume: 100 });
+});
+
+test("unlock speaks one silent, empty utterance inside the user's click", () => {
+  const f = fakeSynth();
+  createVoice(f.synth, f.Utterance).unlock();
+  assert.deepEqual(f.spoken.map((u) => [u.text, u.volume]), [["", 0]]);
+});
+
+test("cancel ends the speak at once, even when the engine reports nothing for the piece it dropped", async () => {
+  const f = fakeSynth();
+  f.synth.cancel = () => {};
+  const voice = createVoice(f.synth, f.Utterance);
+  let done = false;
+  void voice.speak("One. Two.", { voice: 0, volume: 100 }).then(() => { done = true; });
+  voice.cancel();
+  await tick();
+  assert.equal(done, true);
+  assert.deepEqual(f.spoken.map((u) => u.text), ["One."]);
+});
+
+test("a built-in speaker's automatic voice does not depend on who attends, so Test in Settings plays the meeting's voice", () => {
+  const order = voiceOrder(["Code agent", "Tests", "Self-Heal agent", "iOS app"]);
+  assert.deepEqual(order, ["Moderator", "Docs agent", "Code agent", "Graph agent", "Self-Heal agent", "Tests", "iOS app"]);
+  for (const speaker of ["Moderator", "Code agent", "Self-Heal agent"]) {
+    assert.equal(voiceIndexFor(speaker, order, 4), voiceIndexFor(speaker, VOICE_SPEAKERS, 4), speaker);
+  }
+  assert.equal(voiceIndexFor("Tests", order, 9), voiceIndexFor(OTHER_AGENTS, VOICE_SPEAKERS, 9), "Other agents tests the first added agent's voice");
+});
+```
+
+**Replace the whole of `ui/screens/meeting/speech.ts` with:**
+
+```ts
+// The agents' voices. The voice is the webview's own speech synthesis: no network and no model. Pure helpers plus one
+// thin wrapper, so the screens and their tests never touch `speechSynthesis` themselves. Which voice a speaker has is
+// the user's choice (Settings → General → Meeting voices); a speaker without a choice takes one automatically.
+
+export interface SoundPrefs {
+  /** Read replies aloud. */
+  on: boolean;
+  /** 0 to 100. */
+  volume: number;
+}
+export const DEFAULT_SOUND: SoundPrefs = Object.freeze({ on: true, volume: 80 }) as SoundPrefs;
+const SOUND_KEY = "llmide.meeting.sound.v1";
+
+export function readSound(storage: Pick<Storage, "getItem"> | undefined = globalThis.localStorage): SoundPrefs {
+  try {
+    const raw: unknown = JSON.parse(storage?.getItem(SOUND_KEY) ?? "null");
+    if (typeof raw !== "object" || raw === null) return DEFAULT_SOUND;
+    const r = raw as { on?: unknown; volume?: unknown };
+    const volume = typeof r.volume === "number" && Number.isFinite(r.volume) ? Math.max(0, Math.min(100, Math.round(r.volume))) : DEFAULT_SOUND.volume;
+    return { on: typeof r.on === "boolean" ? r.on : DEFAULT_SOUND.on, volume };
+  } catch {
+    return DEFAULT_SOUND;
+  }
+}
+
+export function writeSound(prefs: SoundPrefs, storage: Pick<Storage, "setItem"> | undefined = globalThis.localStorage): void {
+  try { storage?.setItem(SOUND_KEY, JSON.stringify(prefs)); } catch { /* this session only */ }
+}
+
+/** The row for every agent the user added themselves (a folder agent has no row of its own). */
+export const OTHER_AGENTS = "Other agents";
+/** The speakers that can be given a voice in Settings. */
+export const VOICE_SPEAKERS: readonly string[] = ["Moderator", "Docs agent", "Code agent", "Graph agent", "Self-Heal agent", OTHER_AGENTS];
+/** Speaker → the name of the voice the user chose. A speaker that is not listed takes a voice automatically. */
+export type VoiceChoices = Record<string, string>;
+const VOICES_KEY = "llmide.meeting.voices.v1";
+
+export function readVoices(storage: Pick<Storage, "getItem"> | undefined = globalThis.localStorage): VoiceChoices {
+  try {
+    const raw: unknown = JSON.parse(storage?.getItem(VOICES_KEY) ?? "null");
+    if (typeof raw !== "object" || raw === null) return {};
+    const out: VoiceChoices = {};
+    for (const speaker of VOICE_SPEAKERS) {
+      const name = (raw as Record<string, unknown>)[speaker];
+      if (typeof name === "string" && name) out[speaker] = name.slice(0, 200);
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export function writeVoices(choices: VoiceChoices, storage: Pick<Storage, "setItem"> | undefined = globalThis.localStorage): void {
+  try { storage?.setItem(VOICES_KEY, JSON.stringify(choices)); } catch { /* this session only */ }
+}
+
+/** The voice the user chose for a speaker: its own row, else (for an agent the user added) the "Other agents" row. Null = automatic. */
+export function chosenVoice(speaker: string, choices: VoiceChoices): string | null {
+  return choices[speaker] ?? (VOICE_SPEAKERS.includes(speaker) ? null : choices[OTHER_AGENTS] ?? null);
+}
+
+/** Some speech engines cut a long utterance short, so a line is spoken as pieces of at most `max` characters, split at sentence ends, then at spaces. */
+export function speechChunks(text: string, max = 220): string[] {
+  // Sentence ends are found with matchAll, not a lookbehind: WebKit before 16.4 cannot parse a lookbehind at all,
+  // and that would stop this whole module from loading.
+  const sentences: string[] = [];
+  let start = 0;
+  for (const m of text.matchAll(/[.!?]+\s+/g)) {
+    const end = (m.index ?? 0) + m[0].length;
+    sentences.push(text.slice(start, end));
+    start = end;
+  }
+  sentences.push(text.slice(start));
+  const out: string[] = [];
+  for (const sentence of sentences.map((s) => s.trim()).filter(Boolean)) {
+    let rest = sentence;
+    while (rest.length > max) {
+      const cut = rest.lastIndexOf(" ", max);
+      const at = cut > 0 ? cut : max;
+      out.push(rest.slice(0, at).trim());
+      rest = rest.slice(at).trim();
+    }
+    if (rest) out.push(rest);
+  }
+  return out;
+}
+
+/**
+ * The order in which speakers take the automatic voices: the built-in speakers at fixed places, whoever attends (so
+ * Test in Settings plays the voice the meeting uses), then the agents the user added, in the meeting's order.
+ */
+export function voiceOrder(attendees: readonly string[]): string[] {
+  return [...VOICE_SPEAKERS.filter((s) => s !== OTHER_AGENTS), ...attendees.filter((name) => !VOICE_SPEAKERS.includes(name))];
+}
+
+/** The automatic voice of a speaker: speakers take the available English voices in turn, so each keeps one voice. -1 = the engine's default. */
+export function voiceIndexFor(speaker: string, speakers: readonly string[], voiceCount: number): number {
+  if (voiceCount <= 0) return -1;
+  const i = speakers.indexOf(speaker);
+  return (i < 0 ? 0 : i) % voiceCount;
+}
+
+/** A piece that reports neither its end nor an error is given up after this long, so a reply never hangs the voice. */
+export const PIECE_GRACE_MS = 15_000;
+export const PIECE_PER_CHAR_MS = 100;
+
+export interface VoiceInfo { name: string; lang: string }
+
+export interface Voice {
+  /** False when this webview has no speech synthesis: replies are then text only. */
+  readonly available: boolean;
+  /** Every voice the system offers, English ones first. Empty until the engine has loaded them. */
+  voices(): VoiceInfo[];
+  /** Calls back when the engine's voice list changes (it loads after the page). Returns the function that stops it. */
+  onVoicesChanged(listener: () => void): () => void;
+  /** How many English voices there are to hand out automatically. */
+  voiceCount(): number;
+  /** Call inside the user's click: some webviews only speak after a user gesture. */
+  unlock(): void;
+  /** Speaks one text. `voiceName` is the user's choice and wins when the system has it; else `voice` is the automatic index. Resolves when spoken, failed or cancelled; never rejects. */
+  speak(text: string, opts: { voice: number; voiceName?: string | null; volume: number }): Promise<void>;
+  /** Stops speaking now. */
+  cancel(): void;
+}
+
+interface SynthVoice { name: string; lang: string }
+interface SynthLike {
+  getVoices(): SynthVoice[];
+  speak(utterance: object): void;
+  cancel(): void;
+  addEventListener?(type: "voiceschanged", listener: () => void): void;
+  removeEventListener?(type: "voiceschanged", listener: () => void): void;
+}
+interface UtteranceLike { voice: unknown; lang: string; volume: number; onend: (() => void) | null; onerror: (() => void) | null }
+type UtteranceCtor = new (text: string) => UtteranceLike;
+
+/** The webview's speech synthesis, when it has one (read through `unknown`: this module names only the few members it uses). */
+function browserSpeech(): { synth: SynthLike | undefined; Utterance: UtteranceCtor | undefined } {
+  const g = globalThis as unknown as { speechSynthesis?: SynthLike; SpeechSynthesisUtterance?: UtteranceCtor };
+  return { synth: g.speechSynthesis, Utterance: g.SpeechSynthesisUtterance };
+}
+
+const isEnglish = (v: SynthVoice): boolean => /^en([-_]|$)/i.test(v.lang);
+
+export function createVoice(synth: SynthLike | undefined = browserSpeech().synth, Utterance: UtteranceCtor | undefined = browserSpeech().Utterance): Voice {
+  const ready = synth !== undefined && typeof Utterance === "function";
+  const all = (): SynthVoice[] => {
+    if (!ready) return [];
+    try { return synth.getVoices(); } catch { return []; }
+  };
+  const english = () => all().filter(isEnglish);
+  // Every speak and every cancel takes a new token; a piece that belongs to an older token is never spoken.
+  let token = 0;
+  // Ends the speak under way. A cancel does not wait for the engine to report the piece it dropped: some engines never do.
+  let settle: (() => void) | null = null;
+  return {
+    available: ready,
+    voices: () => [...english(), ...all().filter((v) => !isEnglish(v))].map((v) => ({ name: v.name, lang: v.lang })),
+    onVoicesChanged(listener) {
+      if (!ready || typeof synth.addEventListener !== "function") return () => {};
+      synth.addEventListener("voiceschanged", listener);
+      return () => synth.removeEventListener?.("voiceschanged", listener);
+    },
+    voiceCount: () => english().length,
+    unlock() {
+      if (!ready) return;
+      try {
+        const u = new Utterance("");
+        u.volume = 0;
+        synth.speak(u);
+      } catch { /* the webview will ask again on the next gesture */ }
+    },
+    cancel() {
+      token += 1;
+      settle?.();
+      settle = null;
+      if (!ready) return;
+      try { synth.cancel(); } catch { /* nothing was speaking */ }
+    },
+    speak(text, { voice, voiceName = null, volume }) {
+      if (!ready) return Promise.resolve();
+      token += 1;
+      const mine = token;
+      const named = voiceName ? all().find((v) => v.name === voiceName) : undefined;
+      const chosen = named ?? (voice >= 0 ? english()[voice] : undefined);
+      const parts = speechChunks(text);
+      // A newer text replaces the one under way.
+      settle?.();
+      return new Promise<void>((resolve) => {
+        settle = resolve;
+        const next = (i: number) => {
+          const part = parts[i];
+          if (mine !== token || part === undefined) { resolve(); return; }
+          try {
+            const u = new Utterance(part);
+            if (chosen) u.voice = chosen;
+            u.lang = chosen?.lang || "en-US";
+            u.volume = Math.max(0, Math.min(1, volume / 100));
+            // The engine's end or error moves on, and so does the watchdog: whichever comes first, once.
+            let settled = false;
+            const advance = () => {
+              if (settled) return;
+              settled = true;
+              clearTimeout(timer);
+              next(i + 1);
+            };
+            const timer = setTimeout(advance, PIECE_GRACE_MS + part.length * PIECE_PER_CHAR_MS);
+            u.onend = advance;
+            u.onerror = advance;
+            synth.speak(u);
+          } catch { resolve(); }
+        };
+        next(0);
+      });
+    },
+  };
+}
+```
+
+Run: `node --test --experimental-strip-types ui/screens/meeting/tests/speech.test.mjs`
+Expected: PASS, 12 tests.
+
+- [ ] **Step 4: The calls to the core**
+
+**Replace the whole of `ui/screens/meeting/tests/meeting-model.test.mjs` with:**
+
+```js
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { MEETING_TIMEOUT_MS, allowProjectFolder, askAgent, meetingModelLabel, needsFolderAllowed, saveChat } from "../meeting-model.ts";
+
+const replyAnswer = {
+  taskId: "meeting.repo_status", runner: "core-route", ok: true, summary: "Code agent: Warning.", output: "[Code agent] Warning. Three files wait.", warnings: [],
+  result: { kind: "reply", speaker: "Code agent", area: "code", status: "warn", facts: ["3 files changed."], text: "Warning. Three files wait.", model: "claude-haiku-5-5" },
+};
+const recording = (answer) => {
+  const calls = [];
+  return { calls, core: { request: async (path, init) => { calls.push({ path, init }); return answer; } } };
+};
+
+test("a question goes to the task with the attendee list, the question, the picked agent and the task's own time limit", async () => {
+  const r = recording(replyAnswer);
+  const ac = new AbortController();
+  const attendees = { agents: ["code"], custom: ["Tests=tests"] };
+  const reply = await askAgent({ core: r.core, projectId: async (root) => `id-of-${root}` }, "/p", "What is uncommitted?", "Code agent", attendees, ac.signal);
+  assert.deepEqual(reply, { speaker: "Code agent", status: "warn", facts: ["3 files changed."], text: "Warning. Three files wait.", model: "claude-haiku-5-5", note: null });
+  assert.equal(r.calls.length, 1);
+  assert.equal(r.calls[0].path, "/kb/tasks/meeting.repo_status/run");
+  assert.deepEqual(r.calls[0].init.body, { projectId: "id-of-/p", args: { agents: ["code"], custom: ["Tests=tests"], ask: "What is uncommitted?", to: "Code agent" } });
+  assert.equal(r.calls[0].init.signal, ac.signal);
+  assert.equal(MEETING_TIMEOUT_MS, 300_000);
+  assert.equal(r.calls[0].init.timeoutMs, 300_000, "not the core client's 30 s default");
+  await askAgent({ core: r.core, projectId: async () => "p" }, "/p", "hello", null, attendees);
+  assert.equal("to" in r.calls[1].init.body.args, false, "no picked agent: the core finds who is meant");
+});
+
+test("saving sends the chat's lines and answers with the core's confirmation; a refusal is an error in the core's words", async () => {
+  const r = recording({ ok: true, summary: "The meeting is being filed in the Library.", result: { kind: "filed" } });
+  assert.equal(await saveChat({ core: r.core, projectId: async () => "p" }, "/p", ["You\thi", "Code agent\tWarning."]), "The meeting is being filed in the Library.");
+  assert.deepEqual(r.calls[0].init.body, { projectId: "p", args: { file: ["You\thi", "Code agent\tWarning."] } });
+  const bad = recording({ ok: false, summary: "There is no meeting to save yet." });
+  await assert.rejects(saveChat({ core: bad.core, projectId: async () => "p" }, "/p", []), /no meeting to save yet/);
+});
+
+test("the model label reads the meeting role from Model routing", async () => {
+  const label = (body) => meetingModelLabel({ request: async () => body });
+  assert.equal(await label({ tiers: { strong: { provider: "anthropic", model: "claude-opus-5-5" } }, features: { meeting: "strong" } }), "Strong: claude-opus-5-5");
+  assert.equal(await label({ tiers: {}, features: { meeting: "cheap" } }), "Cheap (not set)");
+  assert.equal(await label({ tiers: { strong: { model: "x" } }, features: {} }), "Default (built-in)");
+  assert.equal(await label(null), "Default (built-in)");
+});
+
+test("a refused project folder is recognised by the core's code, and allowing it posts the folder to the allowed list", async () => {
+  const refused = Object.assign(new Error("not allowed"), { status: 403, code: "project_not_allowed" });
+  assert.equal(needsFolderAllowed(refused), true);
+  assert.equal(needsFolderAllowed(Object.assign(new Error("x"), { code: "TASK_BAD_ARG" })), false);
+  assert.equal(needsFolderAllowed({ code: "project_not_allowed" }), false);
+  const r = recording({ ok: true });
+  await allowProjectFolder(r.core, "/p/agent-kit");
+  assert.deepEqual(r.calls, [{ path: "/auth/me/repos", init: { method: "POST", body: { path: "/p/agent-kit" } } }]);
+});
+```
+
+**Replace the whole of `ui/screens/meeting/meeting-model.ts` with:**
+
+```ts
+// The Agent tab's calls to the core. Every one is the user's own action: a question to the agents, saving the chat,
+// allowing the project folder. The task is the registry's `meeting.repo_status` (extension/agents/tasks/status-meeting.mjs).
+import { isRecord, strClip } from "../../kit/src/decode.ts";
+import type { CoreClient } from "../shell/core";
+import { taskById } from "../tasks/model.ts";
+import type { MeetingArgs } from "./agents.ts";
+import { decodeReply, type AgentReply } from "./chat.ts";
+
+/** The registry task this screen runs (schema/tasks/registry.json). */
+export const MEETING_TASK_ID = "meeting.repo_status";
+/** The task's own time limit: the core client's 30 s default would cut a slow model's answer short. */
+export const MEETING_TIMEOUT_MS = (taskById(MEETING_TASK_ID)?.runner?.timeoutSeconds ?? 300) * 1000;
+
+export interface MeetingRunDeps {
+  core: Pick<CoreClient, "request">;
+  /** The core's id for the open project folder (ui/screens/tasks/project.ts `registeredProjectId`). */
+  projectId(projectRoot: string): Promise<string>;
+}
+
+async function runTask(deps: MeetingRunDeps, projectRoot: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
+  const projectId = await deps.projectId(projectRoot);
+  return deps.core.request<unknown>(`/kb/tasks/${encodeURIComponent(MEETING_TASK_ID)}/run`, {
+    method: "POST",
+    body: { projectId, args },
+    timeoutMs: MEETING_TIMEOUT_MS,
+    ...(signal ? { signal } : {}),
+  });
+}
+
+/** One question. `to` is the agent the user picked with a button; null lets the core find who is meant from the words. */
+export async function askAgent(deps: MeetingRunDeps, projectRoot: string, question: string, to: string | null, attendees: MeetingArgs, signal?: AbortSignal): Promise<AgentReply> {
+  return decodeReply(await runTask(deps, projectRoot, { ...attendees, ask: question, ...(to ? { to } : {}) }, signal));
+}
+
+/** Saves the chat the user ended as a meeting in the Library. Resolves the core's one-line confirmation. */
+export async function saveChat(deps: MeetingRunDeps, projectRoot: string, lines: string[], signal?: AbortSignal): Promise<string> {
+  const answer = await runTask(deps, projectRoot, { file: lines }, signal);
+  if (!isRecord(answer) || answer.ok !== true) throw new Error((isRecord(answer) && strClip(answer.summary, 2000)) || "The meeting could not be saved.");
+  return strClip(answer.summary, 400) || "The meeting is saved.";
+}
+
+/** The model the meeting uses, as Settings → Model routing has it: "Strong: claude-opus-5-5", or the built-in default. */
+export async function meetingModelLabel(core: Pick<CoreClient, "request">): Promise<string> {
+  const body = await core.request<unknown>("/kb/routing-tiers", { timeoutMs: 5000 });
+  const tier = isRecord(body) && isRecord(body.features) ? strClip(body.features.meeting, 40) : "";
+  if (!tier) return "Default (built-in)";
+  const choice = isRecord(body) && isRecord(body.tiers) && isRecord(body.tiers[tier]) ? strClip((body.tiers[tier] as Record<string, unknown>).model, 128) : "";
+  const name = tier.charAt(0).toUpperCase() + tier.slice(1);
+  return choice ? `${name}: ${choice}` : `${name} (not set)`;
+}
+
+/** The core's refusal when the project folder is not on the account's allowed list (extension/routes/tasks.mjs). */
+const NOT_ALLOWED_CODE = "project_not_allowed";
+
+/** True when a failed call means the project folder has to be allowed first. */
+export function needsFolderAllowed(e: unknown): boolean {
+  return e instanceof Error && (e as { code?: unknown }).code === NOT_ALLOWED_CODE;
+}
+
+/** Puts the project folder on the account's allowed list: the call Library → Sources → Repositories makes for a folder. */
+export async function allowProjectFolder(core: Pick<CoreClient, "request">, projectRoot: string): Promise<void> {
+  await core.request<unknown>("/auth/me/repos", { method: "POST", body: { path: projectRoot } });
+}
+```
+
+Run: `node --test --experimental-strip-types ui/screens/meeting/tests/meeting-model.test.mjs`
+Expected: PASS, 4 tests.
+
+- [ ] **Step 5: The screen, its styles and its wiring**
+
+**Replace the whole of `ui/screens/meeting/MeetingScreen.tsx` with:**
+
+```tsx
+// The Agent tab of Live: a meeting room. Left, the setup (project, agents, model, voice) and who is in the room;
+// right, the chat. The meeting is the user's: nothing is asked of the core until they start it and ask, an agent
+// answers only when it is called, and the chat is saved only when they say so. The core decides every status
+// (extension/agents/tasks/status-meeting.mjs); this screen shows it and reads the answers aloud.
+import { useEffect, useReducer, useRef, useState } from "react";
+import { Button, Chip, ErrorText, Field, StatusBanner } from "@llmide/ui-kit";
+import { needsFolderAllowed } from "./meeting-model.ts";
+import { DEFAULT_AGENTS, addFolderAgent, attendees, meetingArgs, removeAgent, removedBuiltins, restoreBuiltin, type MeetingAgents, type MeetingArgs } from "./agents.ts";
+import { EMPTY_CHAT, MAX_SAVED_LINES, MODERATOR, STATUS_LABEL, chatReducer, initials, spokenText, transcriptLines, worthSaving, type AgentReply, type ChatMessage, type ChatState } from "./chat.ts";
+import { createMeetingFlow, type FlowIo } from "./flow.ts";
+import { chosenVoice, voiceIndexFor, voiceOrder, type SoundPrefs, type Voice, type VoiceChoices } from "./speech.ts";
+
+export interface MeetingDeps {
+  /** One question to the agents (meeting-model.ts askAgent). `to` is the agent the user picked, or null. */
+  ask(projectRoot: string, question: string, to: string | null, args: MeetingArgs, signal: AbortSignal): Promise<AgentReply>;
+  /** Saves the chat as a meeting in the Library; resolves the core's confirmation. */
+  save(projectRoot: string, lines: string[]): Promise<string>;
+  /** The model the meeting uses, as Settings has it. */
+  modelLabel(): Promise<string>;
+  /** Puts the project folder on the account's allowed list. */
+  allowProject(projectRoot: string): Promise<void>;
+  openLibrary(): void;
+  openModelSettings(): void;
+  openVoiceSettings(): void;
+  readAgents(projectRoot: string): MeetingAgents;
+  writeAgents(projectRoot: string, agents: MeetingAgents): void;
+  voice: Voice;
+  readSound(): SoundPrefs;
+  writeSound(prefs: SoundPrefs): void;
+  readVoices(): VoiceChoices;
+}
+
+/** What an agent's icon shows: waiting its turn, being asked, or speaking. */
+type Turn = "idle" | "asked" | "speaking";
+const TONES = 6;
+const STATUS_QUESTION = "What is your status?";
+const projectName = (root: string): string => root.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || root;
+
+/** A speaker's round icon: its initials, a colour of its own, and a ring while it is its turn. */
+function Avatar({ name, tone, turn = "idle", large = false }: { name: string; tone: number; turn?: Turn; large?: boolean }) {
+  return <span className="mt-avatar" data-tone={tone % TONES} data-turn={turn} data-large={large || undefined} aria-hidden="true">{initials(name)}</span>;
+}
+
+/** Who is in the room, as icons. The one whose turn it is changes colour: asked (answering) or speaking (read aloud). */
+export function Room({ people, turnOf }: { people: readonly { name: string; tone: number }[]; turnOf(name: string): Turn }) {
+  return (
+    <ul className="mt-room" aria-label="In the room">
+      {people.map((p) => {
+        const turn = turnOf(p.name);
+        return (
+          <li key={p.name} className="mt-seat" data-turn={turn}>
+            <Avatar name={p.name} tone={p.tone} turn={turn} large />
+            <span className="mt-seat-name">{p.name}</span>
+            <span className="mt-seat-turn">{turn === "speaking" ? "Speaking" : turn === "asked" ? "Answering" : ""}</span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** Who attends: every agent with its Remove button, and New agent (a name and a folder of the project). */
+function AgentsPanel({ agents, toneOf, disabled, onChange, initialAdding = false }: { agents: MeetingAgents; toneOf(name: string): number; disabled: boolean; onChange(next: MeetingAgents): void; initialAdding?: boolean }) {
+  const [adding, setAdding] = useState(initialAdding);
+  const [name, setName] = useState("");
+  const [folder, setFolder] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const list = attendees(agents);
+  const removed = removedBuiltins(agents);
+  const close = () => {
+    setAdding(false);
+    setName("");
+    setFolder("");
+    setError(null);
+  };
+  const add = () => {
+    const result = addFolderAgent(agents, name, folder);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    onChange(result.agents);
+    close();
+  };
+  return (
+    <>
+      <ul className="mt-agent-list">
+        {list.map((a) => (
+          <li key={a.key} className="mt-agent">
+            <Avatar name={a.label} tone={toneOf(a.label)} />
+            <span className="mt-agent-text">
+              <span className="mt-agent-name">{a.label}</span>
+              <span className="mt-agent-detail">{a.detail}</span>
+            </span>
+            <Button onClick={() => onChange(removeAgent(agents, a.key))} disabled={disabled || list.length === 1} label={list.length === 1 ? `Remove ${a.label} (a meeting needs at least one agent)` : `Remove ${a.label} from the meeting`}>Remove</Button>
+          </li>
+        ))}
+      </ul>
+      {!adding && <div className="mt-actions"><Button onClick={() => setAdding(true)} disabled={disabled}>New agent</Button></div>}
+      {adding && (
+        <div className="mt-new">
+          {removed.length > 0 && (
+            <div className="mt-actions">
+              <span className="mt-hint">Add back:</span>
+              {removed.map((b) => <Button key={b.id} onClick={() => onChange(restoreBuiltin(agents, b.id))} disabled={disabled} label={`Add ${b.label} back to the meeting`}>{b.label}</Button>)}
+            </div>
+          )}
+          <Field label="Name" hint="For example: Tests"><input className="st-input" value={name} maxLength={30} onChange={(e) => setName(e.target.value)} /></Field>
+          <Field label="Folder in the project" hint="For example: extension/tests. The agent reports what git says about this folder.">
+            <input className="st-input" value={folder} maxLength={160} onChange={(e) => setFolder(e.target.value)} />
+          </Field>
+          <ErrorText text={error} />
+          <div className="mt-actions">
+            <Button tone="primary" onClick={add} disabled={disabled}>Add agent</Button>
+            <Button onClick={close}>Cancel</Button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** One message of the chat. A reply opens with its speaker's name, then an agent's status, and can show the evidence behind it. */
+function Message({ message, tone, speaking }: { message: ChatMessage; tone: number; speaking: boolean }) {
+  if (message.role === "user") return <li className="mt-msg" data-role="user"><div className="mt-bubble">{message.text}</div></li>;
+  return (
+    <li className="mt-msg" data-role={message.role} aria-current={speaking ? "true" : undefined}>
+      <Avatar name={message.speaker} tone={tone} turn={speaking ? "speaking" : "idle"} />
+      <div className="mt-bubble">
+        <div className="mt-msg-head">
+          <span className="mt-msg-name">{message.speaker}</span>
+          {message.status && <span className="mt-status" data-status={message.status}><span className="mt-dot" aria-hidden="true" />{STATUS_LABEL[message.status]}</span>}
+        </div>
+        <p className="mt-msg-text">{message.text}</p>
+        {message.facts.length > 0 && (
+          <details className="mt-evidence">
+            <summary>Evidence</summary>
+            <ul>{message.facts.map((fact, i) => <li key={i}>{fact}</li>)}</ul>
+          </details>
+        )}
+        {(message.note ?? message.model) && <p className="mt-msg-foot">{message.note ?? `Written by ${message.model}.`}</p>}
+      </div>
+    </li>
+  );
+}
+
+export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_CHAT, initialAdding = false, initialNeedsAllow = false }: {
+  active: boolean;
+  projectRoot: string | null;
+  deps: MeetingDeps;
+  initialChat?: ChatState;
+  initialAdding?: boolean;
+  initialNeedsAllow?: boolean;
+}) {
+  const [chat, dispatch] = useReducer(chatReducer, initialChat);
+  const [draft, setDraft] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  // The question the core refused because the project folder is not on the allowed list yet; it is asked again once allowed.
+  const [blocked, setBlocked] = useState<{ question: string; to: string | null } | null>(initialNeedsAllow ? { question: STATUS_QUESTION, to: null } : null);
+  const [saved, setSaved] = useState<{ state: "saving" | "done" | "failed"; text: string } | null>(null);
+  const [model, setModel] = useState("…");
+  // One question at a time, "Ask everyone" and Stop: flow.ts. One flow for the life of the screen.
+  const [flow] = useState(() => createMeetingFlow(initialChat.phase === "open"));
+  const logRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+
+  // The screen is mounted once per project (the shell keys a section by project), so reading the list once is enough.
+  const [agents, setAgents] = useState<MeetingAgents>(() => (projectRoot ? deps.readAgents(projectRoot) : DEFAULT_AGENTS));
+  const changeAgents = (next: MeetingAgents) => {
+    setAgents(next);
+    if (projectRoot) deps.writeAgents(projectRoot, next);
+  };
+  const here = attendees(agents).map((a) => a.label);
+  const people = [MODERATOR, ...here].map((name, i) => ({ name, tone: i }));
+  const toneOf = (name: string): number => Math.max(0, people.findIndex((p) => p.name === name));
+
+  // Sound. `speaking` is the speaker whose reply is being read aloud, or null.
+  const [sound, setSound] = useState<SoundPrefs>(() => deps.readSound());
+  const soundRef = useRef(sound);
+  const [speaking, setSpeaking] = useState<string | null>(null);
+  const canSpeak = deps.voice.available;
+  const changeSound = (next: SoundPrefs) => {
+    soundRef.current = next;
+    setSound(next);
+    deps.writeSound(next);
+  };
+  const hush = () => {
+    deps.voice.cancel();
+    setSpeaking(null);
+  };
+  const activeRef = useRef(active);
+  /** Reads a reply aloud, the speaker's name first. Resolves when it was said, or at once when the voice is off. */
+  const say = (reply: AgentReply): Promise<void> => {
+    if (!soundRef.current.on || !canSpeak || !activeRef.current) return Promise.resolve();
+    setSpeaking(reply.speaker);
+    const options = { voice: voiceIndexFor(reply.speaker, voiceOrder(here), deps.voice.voiceCount()), voiceName: chosenVoice(reply.speaker, deps.readVoices()), volume: soundRef.current.volume };
+    return deps.voice.speak(spokenText(reply), options).then(() => setSpeaking((now) => (now === reply.speaker ? null : now)));
+  };
+
+  // The model in use is a setting the panel shows; reading it runs no agent and no model.
+  useEffect(() => {
+    let live = true;
+    deps.modelLabel().then((label) => { if (live) setModel(label); }, () => { if (live) setModel("Set in Settings"); });
+    return () => { live = false; };
+  }, [deps]);
+  // Leaving the tab or the section stops the voice: its Stop button is then out of reach.
+  useEffect(() => {
+    activeRef.current = active;
+    if (!active) {
+      flow.clearQueue();
+      deps.voice.cancel();
+      setSpeaking(null);
+    }
+  }, [active, deps, flow]);
+  // Leaving the screen ends what is under way.
+  useEffect(() => () => {
+    flow.close();
+    deps.voice.cancel();
+  }, [deps, flow]);
+  // Start, Send and Stop take away the button that had the focus: it goes to the message box, not nowhere.
+  const canType = active && chat.phase === "open" && chat.waiting === null;
+  useEffect(() => {
+    if (canType && (document.activeElement === null || document.activeElement === document.body)) inputRef.current?.focus();
+  }, [canType]);
+  // The newest message stays in view; only the chat scrolls.
+  useEffect(() => {
+    const log = logRef.current;
+    if (log) log.scrollTop = log.scrollHeight;
+  }, [chat.messages.length, chat.waiting]);
+
+  const open = chat.phase === "open";
+  // What this render gives the flow: a question keeps the effects of the render that asked it.
+  const io: FlowIo = {
+    ask: (question, to, signal) => (projectRoot ? deps.ask(projectRoot, question, to, meetingArgs(agents), signal) : Promise.reject(new Error("No project is open."))),
+    say,
+    onAsk: (question, to) => {
+      dispatch({ type: "ask", text: to ? `${to}, ${question.charAt(0).toLowerCase()}${question.slice(1)}` : question, to });
+      setError(null);
+      setBlocked(null);
+    },
+    onReply: (reply) => dispatch({ type: "reply", reply }),
+    onFailed: (e, question, to) => {
+      dispatch({ type: "failed" });
+      if (needsFolderAllowed(e)) setBlocked({ question, to });
+      else setError(e instanceof Error ? e.message : String(e));
+    },
+  };
+  /** The user's own message or button. */
+  const send = (question: string, to: string | null) => {
+    const asked = question.trim();
+    if (!asked || flow.busy()) return;
+    hush();
+    setDraft("");
+    flow.ask(io, asked, to);
+  };
+  const askEveryone = () => {
+    if (flow.busy()) return;
+    hush();
+    flow.askEach(io, STATUS_QUESTION, here);
+  };
+
+  const start = () => {
+    if (!projectRoot) return;
+    // Inside the click: some webviews only speak after a user gesture.
+    if (sound.on) deps.voice.unlock();
+    setSaved(null);
+    setError(null);
+    setBlocked(null);
+    flow.open();
+    dispatch({ type: "start", attendees: here });
+  };
+  const stopWaiting = () => {
+    flow.stop();
+    dispatch({ type: "failed" });
+  };
+  const stopVoice = () => {
+    flow.clearQueue();
+    hush();
+  };
+  const end = () => {
+    flow.close();
+    hush();
+    setBlocked(null);
+    dispatch({ type: "end" });
+  };
+  const save = () => {
+    if (!projectRoot || saved?.state === "saving") return;
+    setSaved({ state: "saving", text: "Saving…" });
+    deps.save(projectRoot, transcriptLines(chat.messages)).then(
+      (text) => setSaved({ state: "done", text }),
+      (e: unknown) => setSaved({ state: "failed", text: e instanceof Error ? e.message : String(e) }),
+    );
+  };
+  const allowAndAsk = () => {
+    if (!projectRoot || !blocked) return;
+    const again = blocked;
+    deps.allowProject(projectRoot).then(
+      () => { setBlocked(null); flow.ask(io, again.question, again.to); },
+      (e: unknown) => { setBlocked(null); setError(e instanceof Error ? e.message : String(e)); },
+    );
+  };
+  const turnOf = (name: string): Turn => {
+    if (speaking === name) return "speaking";
+    if (chat.waiting === name || (chat.waiting === "the agents" && name === MODERATOR)) return "asked";
+    return "idle";
+  };
+  const lastSpoken = speaking === null ? -1 : chat.messages.map((m) => m.speaker).lastIndexOf(speaking);
+
+  return (
+    <section className="mt-screen st-root" aria-label="Agent meeting">
+      <aside className="mt-setup" aria-label="Meeting setup">
+        <header className="mt-setup-head">
+          <h2 className="mt-title">Agent meeting</h2>
+          <p className="mt-hint">You run this meeting. Nothing happens until you start it, and an agent speaks only when you call it.</p>
+        </header>
+        <div className="mt-setup-body">
+          <div className="mt-card">
+            <h3 className="mt-label">Project</h3>
+            <p className="mt-value">{projectRoot ? projectName(projectRoot) : "No project open"}</p>
+          </div>
+          {projectRoot && (
+            <div className="mt-card">
+              <h3 className="mt-label">Agents</h3>
+              <AgentsPanel agents={agents} toneOf={toneOf} disabled={chat.waiting !== null || speaking !== null} onChange={changeAgents} initialAdding={initialAdding} />
+            </div>
+          )}
+          <div className="mt-card">
+            <h3 className="mt-label">Model</h3>
+            <div className="mt-row">
+              <p className="mt-value">{model}</p>
+              <Button onClick={deps.openModelSettings} label="Choose the meeting's model in Settings, Model routing">Change…</Button>
+            </div>
+          </div>
+          <div className="mt-card">
+            <h3 className="mt-label">Voice</h3>
+            {canSpeak ? (
+              <>
+                <div className="mt-row">
+                  <Chip label={sound.on ? "Sound on" : "Sound off"} active={sound.on} onClick={() => { const next = { ...sound, on: !sound.on }; changeSound(next); if (!next.on) hush(); }} />
+                  <label className="mt-volume">
+                    <span className="mt-hint">Volume</span>
+                    <input type="range" min={0} max={100} step={5} value={sound.volume} disabled={!sound.on} aria-label="Voice volume" onChange={(e) => changeSound({ ...sound, volume: Number(e.target.value) })} />
+                  </label>
+                </div>
+                <div className="mt-actions">
+                  <Button onClick={deps.openVoiceSettings} label="Choose each agent's voice in Settings, General">Voices…</Button>
+                  {speaking !== null && <Button onClick={stopVoice}>Stop voice</Button>}
+                </div>
+              </>
+            ) : <p className="mt-hint">This window has no voice, so the agents answer in text only.</p>}
+          </div>
+        </div>
+        <div className="mt-card mt-room-card">
+          <h3 className="mt-label">In the room</h3>
+          <Room people={people} turnOf={turnOf} />
+        </div>
+      </aside>
+
+      <div className="mt-chat" aria-label="Meeting chat">
+        <header className="mt-chat-head">
+          <div className="mt-chat-title">
+            <h2 className="mt-title">Meeting</h2>
+            <span className="mt-phase" data-phase={chat.phase}>{chat.phase === "idle" ? "Not started" : open ? "In progress" : "Ended"}</span>
+          </div>
+          <div className="mt-actions">
+            {open && <Button onClick={end}>End meeting</Button>}
+            {chat.phase === "ended" && <Button onClick={() => { setSaved(null); setError(null); dispatch({ type: "reset" }); }} disabled={saved?.state === "saving"}>New meeting</Button>}
+          </div>
+        </header>
+
+        {chat.phase === "idle" ? (
+          <div className="mt-empty">
+            <p className="mt-empty-title">The room is ready.</p>
+            <p className="mt-hint">{projectRoot ? "Start the meeting, then call an agent by name or ask about its area. Nothing runs before you start." : "Open a project to hold a meeting about it."}</p>
+            <Button tone="primary" onClick={start} disabled={!projectRoot}>Start meeting</Button>
+          </div>
+        ) : (
+          <div className="mt-log" ref={logRef} role="log" aria-label="Messages">
+            <ol className="mt-msgs">
+              {chat.messages.map((m, i) => <Message key={m.id} message={m} tone={toneOf(m.speaker)} speaking={i === lastSpoken} />)}
+              {chat.waiting !== null && (
+                <li className="mt-msg" data-role="waiting">
+                  <Avatar name={chat.waiting === "the agents" ? MODERATOR : chat.waiting} tone={toneOf(chat.waiting === "the agents" ? MODERATOR : chat.waiting)} turn="asked" />
+                  <span className="mt-typing">{chat.waiting === "the agents" ? "Finding who should answer" : `${chat.waiting} is checking`}<span className="mt-dots" aria-hidden="true"><i /><i /><i /></span></span>
+                  <Button onClick={stopWaiting}>Stop</Button>
+                </li>
+              )}
+            </ol>
+          </div>
+        )}
+
+        {error && <StatusBanner severity="error" message={error} onDismiss={() => setError(null)} />}
+        {blocked && projectRoot && (
+          <div className="mt-allow">
+            <StatusBanner severity="warning" message="This project folder is not on your allowed list yet, so the agents may not read it. Allowing it lets the app's agents and tasks read and edit files in this folder, the same as adding it under Library → Sources → Repositories." />
+            <div className="mt-actions"><Button tone="primary" onClick={allowAndAsk}>Allow this folder and ask again</Button></div>
+          </div>
+        )}
+
+        {open && (
+          <footer className="mt-compose">
+            <div className="mt-quick" role="group" aria-label="Call an agent">
+              {here.map((name) => <Button key={name} onClick={() => send(STATUS_QUESTION, name)} disabled={chat.waiting !== null}>{`Ask ${name}`}</Button>)}
+              {here.length > 1 && <Button onClick={askEveryone} disabled={chat.waiting !== null}>Ask everyone</Button>}
+            </div>
+            <div className="mt-form">
+              <textarea
+                ref={inputRef}
+                className="st-input mt-input"
+                rows={2}
+                value={draft}
+                maxLength={1000}
+                placeholder="Call an agent by name, for example: Docs agent, are there dead links?"
+                aria-label="Your message to the agents"
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    send(draft, null);
+                  }
+                }}
+              />
+              <Button tone="primary" onClick={() => send(draft, null)} disabled={chat.waiting !== null || draft.trim() === ""}>Send</Button>
+            </div>
+          </footer>
+        )}
+        {chat.phase === "ended" && (
+          <footer className="mt-ended">
+            {saved?.state === "done" ? (
+              <>
+                <span className="mt-hint">{saved.text}</span>
+                <Button onClick={deps.openLibrary}>Open Library</Button>
+              </>
+            ) : (
+              <>
+                <span className="mt-hint">{saved?.state === "failed" ? saved.text : chat.messages.length > MAX_SAVED_LINES ? `The meeting has ended. Only its first ${MAX_SAVED_LINES} messages can be saved.` : worthSaving(chat.messages) ? "The meeting has ended. It is saved only if you save it." : "The meeting has ended. Nothing was asked, so there is nothing to save."}</span>
+                {worthSaving(chat.messages) && <Button tone="primary" onClick={save} disabled={saved?.state === "saving"}>{saved?.state === "saving" ? "Saving…" : "Save to Library"}</Button>}
+              </>
+            )}
+          </footer>
+        )}
+      </div>
+    </section>
+  );
+}
+```
+
+**Replace the whole of `ui/screens/meeting/meeting.css` with:**
+
+```css
+/* The Agent tab of Live: the meeting's setup at the left, its chat at the right. Colours come from the theme tokens.
+   The kit's Button, Field and inputs take their sizes from the Settings scale on .st-root
+   (ui/screens/settings/settings.css); the first rule keeps that scale and replaces the page layout .st-root also sets. */
+.mt-screen.st-root { display: grid; grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); gap: 16px; box-sizing: border-box; height: 100%; min-height: 0; padding: 16px; background: none; font-size: 13px; }
+.mt-title { margin: 0; font-size: 15px; font-weight: 600; }
+.mt-hint { margin: 0; color: var(--tok-color-text-muted); font-size: 12px; line-height: 1.45; }
+.mt-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.mt-row { display: flex; gap: 10px; align-items: center; justify-content: space-between; min-width: 0; }
+
+/* Setup: the cards scroll, the room stays in view under them. */
+.mt-setup { display: flex; flex-direction: column; gap: 12px; min-height: 0; min-width: 0; }
+.mt-setup-head { display: flex; flex: none; flex-direction: column; gap: 4px; }
+.mt-setup-body { display: flex; flex: 1; flex-direction: column; gap: 12px; min-height: 0; overflow-y: auto; }
+.mt-card { display: flex; flex: none; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--tok-color-border); border-radius: 12px; background: var(--tok-color-surface); }
+.mt-label { margin: 0; color: var(--tok-color-text-muted); font-size: 11px; font-weight: 600; letter-spacing: .5px; text-transform: uppercase; }
+.mt-value { min-width: 0; margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.mt-agent-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.mt-agent { display: flex; gap: 10px; align-items: center; min-width: 0; padding: 6px 0; border-top: 1px solid var(--tok-color-border); }
+.mt-agent:first-child { border-top: 0; }
+.mt-agent-text { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.mt-agent-name { font-weight: 600; overflow-wrap: anywhere; }
+.mt-agent-detail { color: var(--tok-color-text-muted); font-size: 11px; overflow-wrap: anywhere; }
+.mt-agent .st-btn { min-height: 26px; padding: 0 10px; }
+.mt-new { display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid var(--tok-color-border); }
+.mt-volume { display: flex; flex: 1; gap: 8px; align-items: center; min-width: 0; }
+.mt-volume input { flex: 1; min-width: 0; accent-color: var(--tok-color-accent); }
+
+/* A speaker's icon. Its own colour while it waits; the turn colours are the same for everyone, so a turn is seen at once:
+   amber while the agent is asked and works on its answer, green while its answer is read aloud. */
+.mt-avatar { --tone: var(--tok-color-text-muted); display: inline-flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 28px; border: 1.5px solid color-mix(in srgb, var(--tone) 55%, transparent); border-radius: 50%; background: color-mix(in srgb, var(--tone) 16%, var(--tok-color-surface)); color: var(--tone); font-size: 11px; font-weight: 700; letter-spacing: .3px; transition: background-color .2s, border-color .2s, color .2s, box-shadow .2s; }
+.mt-avatar[data-large] { width: 40px; height: 40px; font-size: 13px; }
+.mt-avatar[data-tone="1"] { --tone: var(--tok-color-accent2); }
+.mt-avatar[data-tone="2"] { --tone: var(--tok-color-category-purple); }
+.mt-avatar[data-tone="3"] { --tone: var(--tok-color-accent); }
+.mt-avatar[data-tone="4"] { --tone: var(--tok-color-category-amber); }
+.mt-avatar[data-tone="5"] { --tone: color-mix(in srgb, var(--tok-color-accent2) 50%, var(--tok-color-category-purple)); }
+.mt-avatar[data-turn="asked"] { border-color: var(--tok-color-warning); background: var(--tok-color-warning); color: var(--tok-color-body); }
+.mt-avatar[data-turn="speaking"] { border-color: var(--tok-color-success); background: var(--tok-color-success); color: var(--tok-color-body); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tok-color-success) 30%, transparent); }
+
+/* In the room: every attendee's icon. The seat of the one whose turn it is takes the turn colour too. */
+.mt-room-card { flex: none; }
+.mt-room { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; }
+.mt-seat { display: flex; flex-direction: column; gap: 4px; align-items: center; min-width: 0; padding: 8px 4px 6px; border: 1px solid transparent; border-radius: 10px; text-align: center; transition: background-color .2s, border-color .2s; }
+.mt-seat[data-turn="asked"] { border-color: color-mix(in srgb, var(--tok-color-warning) 55%, transparent); background: color-mix(in srgb, var(--tok-color-warning) 10%, transparent); }
+.mt-seat[data-turn="speaking"] { border-color: color-mix(in srgb, var(--tok-color-success) 55%, transparent); background: color-mix(in srgb, var(--tok-color-success) 12%, transparent); }
+.mt-seat-name { max-width: 100%; overflow: hidden; font-size: 11px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.mt-seat-turn { min-height: 14px; color: var(--tok-color-text-muted); font-size: 10px; font-weight: 600; }
+.mt-seat[data-turn="asked"] .mt-seat-turn { color: var(--tok-color-warning); }
+.mt-seat[data-turn="speaking"] .mt-seat-turn { color: var(--tok-color-success); }
+
+/* Chat */
+.mt-chat { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--tok-color-border); border-radius: 14px; background: var(--tok-color-surface); }
+.mt-chat-head { display: flex; flex: none; gap: 12px; align-items: center; justify-content: space-between; padding: 10px 16px; border-bottom: 1px solid var(--tok-color-border); }
+.mt-chat-title { display: flex; gap: 10px; align-items: center; min-width: 0; }
+.mt-phase { display: inline-flex; gap: 6px; align-items: center; padding: 2px 10px; border-radius: 999px; background: color-mix(in srgb, var(--tok-color-text-muted) 14%, transparent); color: var(--tok-color-text-muted); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.mt-phase::before { width: 6px; height: 6px; border-radius: 50%; background: currentColor; content: ""; }
+.mt-phase[data-phase="open"] { background: color-mix(in srgb, var(--tok-color-success) 14%, transparent); color: var(--tok-color-success); }
+.mt-empty { display: flex; flex: 1; flex-direction: column; gap: 10px; align-items: center; justify-content: center; padding: 32px 24px; text-align: center; }
+.mt-empty-title { margin: 0; font-size: 18px; font-weight: 600; }
+.mt-empty .mt-hint { max-width: 46ch; margin-bottom: 6px; }
+.mt-log { flex: 1; min-height: 0; padding: 16px; overflow-y: auto; background: var(--tok-color-body); }
+.mt-msgs { display: flex; flex-direction: column; gap: 14px; margin: 0; padding: 0; list-style: none; }
+.mt-msg { display: flex; gap: 10px; align-items: flex-start; max-width: min(720px, 88%); }
+.mt-msg[data-role="user"] { align-self: flex-end; }
+.mt-bubble { min-width: 0; padding: 10px 12px; border: 1px solid var(--tok-color-border); border-radius: 4px 14px 14px 14px; background: var(--tok-color-surface); line-height: 1.5; overflow-wrap: anywhere; transition: border-color .2s, box-shadow .2s; }
+.mt-msg[data-role="user"] .mt-bubble { border-color: transparent; border-radius: 14px 4px 14px 14px; background: color-mix(in srgb, var(--tok-color-accent) 22%, var(--tok-color-surface)); }
+.mt-msg[data-role="moderator"] .mt-bubble { background: color-mix(in srgb, var(--tok-color-text-muted) 8%, var(--tok-color-surface)); }
+.mt-msg[aria-current="true"] .mt-bubble { border-color: var(--tok-color-success); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tok-color-success) 16%, transparent); }
+.mt-msg-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 4px; }
+.mt-msg-name { font-weight: 600; }
+.mt-status { --tint: var(--tok-color-text-muted); display: inline-flex; gap: 5px; align-items: center; padding: 1px 8px; border-radius: 999px; background: color-mix(in srgb, var(--tint) 14%, transparent); color: var(--tint); font-size: 11px; font-weight: 600; }
+.mt-status[data-status="ok"] { --tint: var(--tok-color-success); }
+.mt-status[data-status="warn"] { --tint: var(--tok-color-warning); }
+.mt-status[data-status="fail"] { --tint: var(--tok-color-danger); }
+.mt-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.mt-msg-text { margin: 0; white-space: pre-wrap; }
+.mt-evidence { margin-top: 8px; color: var(--tok-color-text-muted); font-size: 12px; }
+.mt-evidence summary { font-weight: 600; cursor: pointer; }
+.mt-evidence ul { display: flex; flex-direction: column; gap: 2px; margin: 6px 0 0; padding-left: 18px; }
+.mt-msg-foot { margin: 6px 0 0; color: var(--tok-color-text-muted); font-size: 11px; }
+.mt-msg[data-role="waiting"] { align-items: center; color: var(--tok-color-text-muted); }
+.mt-msg[data-role="waiting"] .st-btn { min-height: 26px; padding: 0 10px; }
+.mt-typing { display: inline-flex; gap: 8px; align-items: center; font-size: 12px; }
+.mt-dots { display: inline-flex; gap: 3px; }
+.mt-dots i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .4; }
+.mt-chat > .ui-banner, .mt-allow { flex: none; margin: 10px 16px 0; width: auto; }
+.mt-allow { display: flex; flex-direction: column; gap: 8px; }
+.mt-compose { display: flex; flex: none; flex-direction: column; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--tok-color-border); }
+.mt-quick { display: flex; flex-wrap: wrap; gap: 6px; }
+.mt-quick .st-btn { min-height: 28px; padding: 0 12px; border-radius: 999px; }
+.mt-form { display: flex; gap: 8px; align-items: flex-end; }
+.mt-input { flex: 1; min-width: 0; min-height: 44px; padding: 10px 12px; line-height: 1.4; resize: none; }
+.mt-ended { display: flex; flex: none; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; padding: 12px 16px; border-top: 1px solid var(--tok-color-border); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .mt-dots i { animation: mt-blink 1.2s infinite ease-in-out; }
+  .mt-dots i:nth-child(2) { animation-delay: .2s; }
+  .mt-dots i:nth-child(3) { animation-delay: .4s; }
+  .mt-avatar[data-turn="asked"] { animation: mt-asked 1.4s infinite ease-in-out; }
+  .mt-avatar[data-turn="speaking"] { animation: mt-speaking 1.1s infinite ease-in-out; }
+}
+@keyframes mt-blink { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
+@keyframes mt-asked { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--tok-color-warning) 45%, transparent); } 50% { box-shadow: 0 0 0 6px transparent; } }
+@keyframes mt-speaking { 0%, 100% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--tok-color-success) 40%, transparent); } 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--tok-color-success) 12%, transparent); } }
+
+/* A narrow window: the setup above the chat, and the page scrolls. */
+@media (max-width: 860px) {
+  .mt-screen.st-root { grid-template-columns: minmax(0, 1fr); height: auto; }
+  .mt-setup-body { overflow: visible; }
+  .mt-chat { min-height: 480px; max-height: 85vh; }
+}
+```
+
+**Replace the whole of `ui/screens/meeting/index.tsx` with:**
+
+```tsx
+import "@llmide/ui-kit/styles.css";
+import "../settings/settings.css"; // the kit's Button styles (as the Explorer's memory view and the SSH dialog do)
+import "./meeting.css";
+import { useMemo } from "react";
+import { core, shellBus, type SectionProps } from "@llmide/screens/shell";
+import { registeredProjectId } from "../tasks/project.ts";
+import { MeetingScreen, type MeetingDeps } from "./MeetingScreen.tsx";
+import { allowProjectFolder, askAgent, meetingModelLabel, saveChat, type MeetingRunDeps } from "./meeting-model.ts";
+import { readAgents, writeAgents } from "./agents.ts";
+import { createVoice, readSound, readVoices, writeSound } from "./speech.ts";
+
+const run: MeetingRunDeps = { core, projectId: (root) => registeredProjectId(core, root) };
+
+export default function Meeting({ active, projectRoot }: SectionProps) {
+  const deps = useMemo<MeetingDeps>(() => ({
+    ask: (root, question, to, args, signal) => askAgent(run, root, question, to, args, signal),
+    save: (root, lines) => saveChat(run, root, lines),
+    modelLabel: () => meetingModelLabel(core),
+    openLibrary: () => shellBus.publish({ type: "goto-section", section: "library" }),
+    // "model-routing" and "general" are Settings group ids (ui/screens/settings/groups.ts).
+    openModelSettings: () => shellBus.publish({ type: "goto-section", section: "settings", anchor: "model-routing" }),
+    openVoiceSettings: () => shellBus.publish({ type: "goto-section", section: "settings", anchor: "general" }),
+    allowProject: (root) => allowProjectFolder(core, root),
+    readAgents: (root) => readAgents(root),
+    writeAgents: (root, agents) => writeAgents(root, agents),
+    voice: createVoice(),
+    readSound: () => readSound(),
+    writeSound: (prefs) => writeSound(prefs),
+    readVoices: () => readVoices(),
+  }), []);
+  return <MeetingScreen active={active} projectRoot={projectRoot} deps={deps} />;
+}
+```
+
+- [ ] **Step 6: The screen's render tests**
+
+**Change `ui/screens/meeting/tests/entry.ts`** (apply this diff exactly):
+
+```diff
+diff --git a/ui/screens/meeting/tests/entry.ts b/ui/screens/meeting/tests/entry.ts
+index 1ffcefc83..9a16605a0 100644
+--- a/ui/screens/meeting/tests/entry.ts
++++ b/ui/screens/meeting/tests/entry.ts
+@@ -1,4 +1,5 @@
+ export * from "../MeetingScreen.tsx";
+ export * from "../meeting-model.ts";
+ export * from "../agents.ts";
++export * from "../chat.ts";
+ export * from "../speech.ts";
+```
+
+The user's own name in the chat, "You", is not a name an agent of the user's can take:
+
+**Change `ui/screens/meeting/agents.ts`** (apply this diff exactly):
+
+```diff
+diff --git a/ui/screens/meeting/agents.ts b/ui/screens/meeting/agents.ts
+index 6950f603b..38b90b97f 100644
+--- a/ui/screens/meeting/agents.ts
++++ b/ui/screens/meeting/agents.ts
+@@ -25,7 +25,8 @@ export const DEFAULT_AGENTS: MeetingAgents = Object.freeze({ off: [], custom: []
+ const PREFIX = "llmide.meeting.agents.v1:";
+ // The same rules as the core's parseCustomAgent (extension/agents/repo-status.mjs).
+ const NAME_RE = /^[\p{L}\p{N}][\p{L}\p{N} _-]{0,29}$/u;
+-const RESERVED = new Set(["moderator", "note taker", ...BUILTIN_AGENTS.map((a) => a.label.toLowerCase())]);
++// "you" is the user's own name in the chat (chat.ts USER).
++const RESERVED = new Set(["moderator", "note taker", "you", ...BUILTIN_AGENTS.map((a) => a.label.toLowerCase())]);
+ 
+ /** A folder as the core accepts it: relative to the project and inside it. "" is the whole project ("."). Null when refused. */
+ export function normalizeFolder(input: string): string | null {
+```
+
+**Change `ui/screens/meeting/tests/agents.test.mjs`** (apply this diff exactly):
+
+```diff
+diff --git a/ui/screens/meeting/tests/agents.test.mjs b/ui/screens/meeting/tests/agents.test.mjs
+index f9ca1c909..796120e80 100644
+--- a/ui/screens/meeting/tests/agents.test.mjs
++++ b/ui/screens/meeting/tests/agents.test.mjs
+@@ -36,7 +36,7 @@ test("a new agent is a name and a folder of the project; both are checked", () =
+   assert.deepEqual(meetingArgs(added.agents).custom, ["Tests=extension/tests"]);
+   assert.deepEqual(addFolderAgent(DEFAULT_AGENTS, "All", "").agents.custom, [{ name: "All", folder: "." }]);
+   const refused = [["", "src"], ["Bad/name", "src"], ["x".repeat(31), "src"], ["Tests", "/etc"], ["Tests", "../x"], ["Tests", "~/x"], ["Tests", "C:/x"], ["Tests", ":(top)x"], ["Tests", "-rf"],
+-    ["Moderator", "src"], ["note taker", "src"], ["code agent", "src"]];
++    ["Moderator", "src"], ["note taker", "src"], ["code agent", "src"], ["You", "src"]];
+   for (const [name, folder] of refused) {
+     const r = addFolderAgent(DEFAULT_AGENTS, name, folder);
+     assert.equal(r.ok, false, `${name} / ${folder}`);
+```
+
+**Replace the whole of `ui/screens/meeting/tests/components.test.mjs` with:**
+
+```js
+import { test, before } from "node:test";
+import assert from "node:assert/strict";
+import { loadEntry, react, server } from "./helpers.mjs";
+
+let M;
+let h;
+let html;
+before(async () => {
+  M = await loadEntry();
+  h = react().createElement;
+  html = server().renderToStaticMarkup;
+});
+
+const noop = () => {};
+const voice = (available = true) => ({ available, voices: () => [], onVoicesChanged: () => noop, voiceCount: () => 2, unlock: noop, cancel: noop, speak: async () => {} });
+const deps = (over = {}) => ({
+  ask: async () => { throw new Error("not used when rendering"); },
+  save: async () => "saved",
+  modelLabel: async () => "Strong: claude-opus-5-5",
+  allowProject: async () => {},
+  openLibrary: noop,
+  openModelSettings: noop,
+  openVoiceSettings: noop,
+  readAgents: () => M.DEFAULT_AGENTS,
+  writeAgents: noop,
+  voice: voice(),
+  readSound: () => M.DEFAULT_SOUND,
+  writeSound: noop,
+  readVoices: () => ({}),
+  ...over,
+});
+const HERE = ["Docs agent", "Code agent", "Graph agent", "Self-Heal agent"];
+const reply = (over = {}) => ({ speaker: "Code agent", status: "warn", facts: ["3 files changed."], text: "Warning. <b>Three</b> files wait.", model: "claude-haiku-5-5", note: null, ...over });
+const chat = (...actions) => [{ type: "start", attendees: HERE }, ...actions].reduce(M.chatReducer, M.EMPTY_CHAT);
+const screen = (props = {}) => html(h(M.MeetingScreen, { active: true, projectRoot: "/work/demo", deps: deps(), ...props }));
+const count = (out, re) => (out.match(re) ?? []).length;
+
+test("two panels, the setup and the chat; before the user starts there is only the Start button", () => {
+  const out = screen();
+  assert.match(out, /<section class="mt-screen st-root" aria-label="Agent meeting">/, "the Settings scale gives the kit's buttons and fields their sizes");
+  assert.match(out, /<aside class="mt-setup" aria-label="Meeting setup">/);
+  assert.match(out, /<div class="mt-chat" aria-label="Meeting chat">/);
+  assert.ok(out.indexOf("mt-setup") < out.indexOf("mt-chat"), "the setup comes first");
+  assert.match(out, /data-phase="idle">Not started</);
+  assert.match(out, />Start meeting</);
+  assert.match(out, /Nothing runs before you start\./);
+  assert.doesNotMatch(out, /mt-log|mt-compose|End meeting|Save to Library/);
+});
+
+test("without a project the Start button is disabled, the screen says why, and there is no agents card", () => {
+  const out = screen({ projectRoot: null });
+  assert.match(out, /<button[^>]*disabled[^>]*>Start meeting/);
+  assert.match(out, /Open a project to hold a meeting about it\./);
+  assert.match(out, />No project open</);
+  assert.doesNotMatch(out, /mt-agent-list/);
+});
+
+test("the setup shows the project, each agent with Remove, the model with its shortcut, and the voice controls", () => {
+  const out = screen();
+  assert.match(out, /class="mt-value">demo</, "the project folder's name");
+  for (const name of HERE) assert.match(out, new RegExp(`aria-label="Remove ${name} from the meeting"`));
+  assert.equal(count(out, /class="mt-agent"/g), 4);
+  assert.match(out, />New agent</);
+  assert.doesNotMatch(out, /Folder in the project/);
+  assert.match(out, /aria-label="Choose the meeting&#x27;s model in Settings, Model routing"/);
+  assert.match(out, /aria-pressed="true"[^>]*><span class="ui-chip-label">Sound on<\/span>/);
+  assert.match(out, /type="range"[^>]*aria-label="Voice volume"/);
+  assert.match(out, /aria-label="Choose each agent&#x27;s voice in Settings, General"/);
+  assert.doesNotMatch(out, /Stop voice/, "nobody is speaking");
+});
+
+test("a folder agent is listed with its folder; the last agent cannot be removed", () => {
+  const only = { off: ["docs", "code", "graph", "selfHeal"], custom: [{ name: "Tests", folder: "extension/tests" }] };
+  const out = screen({ deps: deps({ readAgents: () => only }) });
+  assert.equal(count(out, /class="mt-agent"/g), 1);
+  assert.match(out, /class="mt-agent-name">Tests<\/span><span class="mt-agent-detail">extension\/tests/);
+  assert.match(out, /<button[^>]*disabled[^>]*aria-label="Remove Tests \(a meeting needs at least one agent\)"/);
+});
+
+test("New agent asks for a name and a folder, and offers removed built-in agents back", () => {
+  const out = screen({ deps: deps({ readAgents: () => ({ off: ["graph"], custom: [] }) }), initialAdding: true });
+  assert.match(out, /Add back:/);
+  assert.match(out, />Graph agent<\/button>/);
+  assert.match(out, /Folder in the project/);
+  assert.match(out, />Add agent</);
+});
+
+test("the room, under the setup's cards, shows the Moderator and every agent as an icon; nobody has the turn yet", () => {
+  const out = screen();
+  assert.match(out, /<ul class="mt-room" aria-label="In the room">/);
+  assert.ok(out.indexOf("mt-setup-body") < out.indexOf("mt-room-card"), "the room is the lowest part of the setup");
+  assert.equal(count(out, /class="mt-seat" data-turn="idle"/g), 5);
+  const room = out.slice(out.indexOf('class="mt-room"'), out.indexOf("</ul>", out.indexOf('class="mt-room"')));
+  assert.deepEqual([...room.matchAll(/aria-hidden="true">([^<]+)<\/span><span class="mt-seat-name">([^<]+)</g)].map((m) => [m[1], m[2]]),
+    [["M", "Moderator"], ["D", "Docs agent"], ["C", "Code agent"], ["G", "Graph agent"], ["SH", "Self-Heal agent"]]);
+});
+
+test("Room: the icon and the seat of the agent whose turn it is change colour, and say Answering or Speaking", () => {
+  const people = ["Moderator", "Docs agent", "Code agent"].map((name, tone) => ({ name, tone }));
+  const out = html(h(M.Room, { people, turnOf: (name) => (name === "Docs agent" ? "speaking" : name === "Code agent" ? "asked" : "idle") }));
+  assert.match(out, /<li class="mt-seat" data-turn="speaking"><span class="mt-avatar" data-tone="1" data-turn="speaking" data-large="true" aria-hidden="true">D<\/span><span class="mt-seat-name">Docs agent<\/span><span class="mt-seat-turn">Speaking<\/span>/);
+  assert.match(out, /<li class="mt-seat" data-turn="asked"><span class="mt-avatar" data-tone="2" data-turn="asked"[^>]*>C<\/span><span class="mt-seat-name">Code agent<\/span><span class="mt-seat-turn">Answering<\/span>/);
+  assert.match(out, /<li class="mt-seat" data-turn="idle"><span class="mt-avatar" data-tone="0" data-turn="idle"[^>]*>M<\/span><span class="mt-seat-name">Moderator<\/span><span class="mt-seat-turn"><\/span>/);
+});
+
+test("an open meeting: the Moderator has opened it, and the user can call an agent with a button or a message", () => {
+  const out = screen({ initialChat: chat() });
+  assert.match(out, /data-phase="open">In progress</);
+  assert.match(out, /<li class="mt-msg" data-role="moderator">.*?<span class="mt-msg-name">Moderator<\/span><\/div><p class="mt-msg-text">The meeting is open\. Here: Docs agent, Code agent, Graph agent, Self-Heal agent\. Nobody speaks until you ask/);
+  assert.equal(count(out, /data-role="agent"/g), 0, "no agent has spoken: nobody was called");
+  for (const name of HERE) assert.match(out, new RegExp(`<button type="button" class="st-btn">Ask ${name}</button>`));
+  assert.match(out, /<button type="button" class="st-btn">Ask everyone<\/button>/);
+  assert.match(out, /<div class="mt-log" role="log" aria-label="Messages"><ol class="mt-msgs">/, "the messages stay a list inside the log");
+  assert.match(out, /<textarea[^>]*aria-label="Your message to the agents"/);
+  assert.match(out, /<button[^>]*disabled[^>]*>Send</, "nothing to send yet");
+  assert.match(out, />End meeting</);
+});
+
+test("an agent's reply opens with its name and its status, then the answer as plain text, its evidence and who wrote it", () => {
+  const out = screen({ initialChat: chat({ type: "ask", text: "Code agent, what is your status?", to: "Code agent" }, { type: "reply", reply: reply() }) });
+  assert.match(out, /<li class="mt-msg" data-role="user"><div class="mt-bubble">Code agent, what is your status\?<\/div><\/li>/);
+  assert.match(out, /<div class="mt-msg-head"><span class="mt-msg-name">Code agent<\/span><span class="mt-status" data-status="warn">.*?Warning<\/span><\/div><p class="mt-msg-text">Warning\. &lt;b&gt;Three&lt;\/b&gt; files wait\.<\/p>/);
+  assert.match(out, /<summary>Evidence<\/summary><ul><li>3 files changed\.<\/li><\/ul>/);
+  assert.match(out, /Written by claude-haiku-5-5\./);
+  assert.doesNotMatch(out, /data-role="waiting"/);
+});
+
+test("a reply no model wrote says why, and the Moderator's reply opens with its name too, without a status", () => {
+  const note = "The model could not be reached, so Code agent read out its facts.";
+  const facts = screen({ initialChat: chat({ type: "ask", text: "status?", to: "Code agent" }, { type: "reply", reply: reply({ model: null, note }) }) });
+  assert.match(facts, /class="mt-msg-foot">The model could not be reached, so Code agent read out its facts\.</);
+  assert.doesNotMatch(facts, /Written by/);
+  const who = screen({ initialChat: chat({ type: "ask", text: "hello", to: null }, { type: "reply", reply: reply({ speaker: "Moderator", status: null, facts: [], text: "Who should answer?", model: null }) }) });
+  assert.match(who, /<div class="mt-msg-head"><span class="mt-msg-name">Moderator<\/span><\/div><p class="mt-msg-text">Who should answer\?<\/p><\/div><\/li><\/ol>/);
+});
+
+test("while an agent is asked: a waiting row with Stop, its seat has the turn, and the agents cannot be changed", () => {
+  const out = screen({ initialChat: chat({ type: "ask", text: "Code agent, what is your status?", to: "Code agent" }) });
+  assert.match(out, /<li class="mt-msg" data-role="waiting">.*Code agent is checking.*>Stop<\/button><\/li>/s);
+  assert.equal(count(out, /<button type="button" class="st-btn" disabled="">Ask /g), 5, "no second question while one waits");
+  assert.match(out, /<li class="mt-seat" data-turn="asked"><span class="mt-avatar" data-tone="2" data-turn="asked"[^>]*>C<\/span><span class="mt-seat-name">Code agent<\/span><span class="mt-seat-turn">Answering</);
+  assert.equal(count(out, /class="mt-seat" data-turn="idle"/g), 4);
+  assert.equal(count(out, /<button[^>]*disabled=""[^>]*aria-label="Remove /g), 4);
+  const unnamed = screen({ initialChat: chat({ type: "ask", text: "anything wrong?", to: null }) });
+  assert.match(unnamed, /Finding who should answer/);
+  assert.match(unnamed, /<li class="mt-seat" data-turn="asked">(?:(?!<\/li>).)*Moderator/, "the Moderator works out who is meant");
+});
+
+test("an ended meeting is saved only when the user says so, and only when something was said", () => {
+  const out = screen({ initialChat: chat({ type: "ask", text: "status?", to: "Code agent" }, { type: "reply", reply: reply() }, { type: "end" }) });
+  assert.match(out, /data-phase="ended">Ended</);
+  assert.match(out, /It is saved only if you save it\./);
+  assert.match(out, />Save to Library</);
+  assert.match(out, /<button type="button" class="st-btn">New meeting</);
+  assert.doesNotMatch(out, /mt-compose|End meeting|Open Library/);
+  const many = Array.from({ length: 101 }, () => [{ type: "ask", text: "status?", to: "Code agent" }, { type: "reply", reply: reply() }]).flat();
+  assert.match(screen({ initialChat: chat(...many, { type: "end" }) }), /Only its first 200 messages can be saved\./, "a longer chat says what is saved");
+  const empty = screen({ initialChat: chat({ type: "end" }) });
+  assert.match(empty, /Nothing was asked, so there is nothing to save\./);
+  assert.doesNotMatch(empty, /Save to Library/);
+});
+
+test("a project folder that is not allowed yet: the screen says what allowing means and offers the one step", () => {
+  const out = screen({ initialChat: chat(), initialNeedsAllow: true });
+  assert.match(out, /not on your allowed list yet/);
+  assert.match(out, /read and edit files in this folder/);
+  assert.match(out, />Allow this folder and ask again</);
+  assert.doesNotMatch(screen({ initialChat: chat() }), /Allow this folder/);
+});
+
+test("a window without speech synthesis says the agents answer in text only", () => {
+  const out = screen({ deps: deps({ voice: voice(false) }) });
+  assert.match(out, /This window has no voice, so the agents answer in text only\./);
+  assert.doesNotMatch(out, /Voice volume|ui-chip-label">Sound/);
+});
+```
+
+- [ ] **Step 7: Run everything this task touches**
+
+From the repo root:
+
+```bash
+node --test --experimental-strip-types ui/screens/meeting/tests/*.test.mjs ui/screens/live/tests/*.test.* ui/screens/shell/tests/no-duplicate-helpers.test.mjs
+make typecheck-desktop
+make lint-ui
+```
+
+Expected: every test passes (49 in `ui/screens/meeting`), and the type check and the lint exit 0. If React writes an attribute in another order or escaping than a regular expression expects, adjust only that spelling in the expression, never what is asserted, and report it.
+
+### Task 13: Settings → General → Meeting voices, and the words that describe the meeting
+
+**Files:**
+- Create: `ui/screens/settings/sections/MeetingVoices.tsx`
+- Modify: `ui/screens/settings/sections/GeneralSection.tsx`, `ui/screens/settings/groups.ts`, `ui/screens/settings/settings.css`, `ui/screens/settings/tests/components.test.mjs`, `CHANGELOG.md`, `ui/screens/welcome/help.ts`
+
+**Interfaces:**
+- Consumes (Task 12, `ui/screens/meeting/speech.ts`): `OTHER_AGENTS`, `VOICE_SPEAKERS`, `chosenVoice`, `createVoice`, `readSound`, `readVoices`, `voiceIndexFor`, `writeVoices`, `Voice`, `VoiceChoices`.
+- Produces: `MeetingVoices({ deps? })`, `MeetingVoicesDeps`, `sampleLine(speaker)`.
+
+- [ ] **Step 1: The failing render tests**
+
+**Change `ui/screens/settings/tests/components.test.mjs`** (apply this diff exactly):
+
+```diff
+diff --git a/ui/screens/settings/tests/components.test.mjs b/ui/screens/settings/tests/components.test.mjs
+index 1dd9ed760..97ac0fa2f 100644
+--- a/ui/screens/settings/tests/components.test.mjs
++++ b/ui/screens/settings/tests/components.test.mjs
+@@ -44,6 +44,7 @@ before(async () => {
+       memory: join(SETTINGS, "sections/MemorySection.tsx"),
+       token: join(SETTINGS, "sections/TokenSavingSection.tsx"),
+       general: join(SETTINGS, "sections/GeneralSection.tsx"),
++      voices: join(SETTINGS, "sections/MeetingVoices.tsx"),
+       appModel: join(SETTINGS, "app-model.ts"),
+       componentsModel: join(SETTINGS, "components-model.ts"),
+       sourcesModel: join(SETTINGS, "sources-model.ts"),
+@@ -71,7 +72,7 @@ before(async () => {
+   });
+   const t = `?t=${Date.now()}`;
+   m = {};
+-  for (const k of ["screen", "providers", "history", "ui", "context", "registry", "groups", "toolperm", "sdk", "optional", "server", "repos", "paths", "memory", "token", "general", "appModel", "builtin", "componentsModel", "sourcesModel", "projectModel", "registryDefault", "historyModel", "secret", "routing", "selfheal", "group"]) m[k] = await import(pathToFileURL(join(outdir, `${k}.js`)).href + t);
++  for (const k of ["screen", "providers", "history", "ui", "context", "registry", "groups", "toolperm", "sdk", "optional", "server", "repos", "paths", "memory", "token", "general", "appModel", "builtin", "componentsModel", "sourcesModel", "projectModel", "registryDefault", "historyModel", "secret", "routing", "selfheal", "group", "voices"]) m[k] = await import(pathToFileURL(join(outdir, `${k}.js`)).href + t);
+ });
+ 
+ const env = (client) => ({ client, host: { diagnostics: async () => ({}), copyText: async () => {} } });
+@@ -481,3 +482,27 @@ test("SettingsGroup: never opened renders no body; opened renders it visible; cl
+   assert.match(closedTag, /\shidden(=""|>|\s)/, "a closed body carries hidden");
+   assert.match(closed, /Unsaved draft/, "the children are kept, not unmounted");
+ });
++
++test("General: Meeting voices lists every speaker of the agent meeting with this computer's voices and a Test button", () => {
++  const voice = { available: true, voices: () => [{ name: "Samantha", lang: "en-US" }, { name: "Kyoko", lang: "ja-JP" }], onVoicesChanged: () => () => {}, voiceCount: () => 1, unlock() {}, cancel() {}, speak: async () => {} };
++  const deps = { voice, read: () => ({ "Docs agent": "Samantha", "Code agent": "Gone" }), write() {}, volume: () => 80 };
++  const out = html(h(m.voices.MeetingVoices, { deps }));
++  assert.match(out, /<span class="st-label">Meeting voices<\/span>/);
++  for (const speaker of ["Moderator", "Docs agent", "Code agent", "Graph agent", "Self-Heal agent", "Other agents"]) {
++    assert.match(out, new RegExp(`<select[^>]*aria-label="Voice of ${speaker}"`));
++    assert.match(out, new RegExp(`<button[^>]*aria-label="Test the voice of ${speaker}"[^>]*>Test</button>`));
++  }
++  assert.equal((out.match(/<option value=""(?: selected="")?>Automatic<\/option>/g) ?? []).length, 6, "every speaker can be left on Automatic");
++  assert.equal((out.match(/<option value="" selected="">Automatic<\/option>/g) ?? []).length, 4, "a speaker without a choice is on Automatic");
++  assert.match(out, /<option value="Samantha" selected="">Samantha \(en-US\)<\/option>/, "the chosen voice is selected");
++  assert.match(out, /<option value="Gone" selected="">Gone \(not installed\)<\/option>/, "a chosen voice that is gone stays visible");
++  assert.match(out, /<option value="Kyoko">Kyoko \(ja-JP\)<\/option>/);
++  assert.equal(m.voices.sampleLine("Docs agent"), "Docs agent. This is my voice.", "the name first, as in the meeting");
++});
++
++test("General: Meeting voices says so when this window has no voice, and offers nothing to choose", () => {
++  const voice = { available: false, voices: () => [], onVoicesChanged: () => () => {}, voiceCount: () => 0, unlock() {}, cancel() {}, speak: async () => {} };
++  const out = html(h(m.voices.MeetingVoices, { deps: { voice, read: () => ({}), write() {}, volume: () => 80 } }));
++  assert.match(out, /This window has no voice, so the agent meeting is shown as text only\./);
++  assert.doesNotMatch(out, /<select|>Test</);
++});
+```
+
+Run (from the repo root): `node --test --experimental-strip-types ui/screens/settings/tests/components.test.mjs`
+Expected: FAIL, the entry `sections/MeetingVoices.tsx` is not found.
+
+- [ ] **Step 2: The block, and its place in General**
+
+**Create `ui/screens/settings/sections/MeetingVoices.tsx`:**
+
+```tsx
+// Settings → General → Meeting voices: which of this computer's voices each speaker of the agent meeting uses
+// (Live → Agent). The choice is kept on this computer; a speaker left on Automatic takes a voice by itself.
+import { useEffect, useMemo, useState } from "react";
+import { OTHER_AGENTS, VOICE_SPEAKERS, chosenVoice, createVoice, readSound, readVoices, voiceIndexFor, writeVoices, type Voice, type VoiceChoices } from "../../meeting/speech.ts";
+import { Button } from "../ui.tsx";
+
+export interface MeetingVoicesDeps {
+  voice: Voice;
+  read(): VoiceChoices;
+  write(choices: VoiceChoices): void;
+  /** The meeting's volume, 0 to 100 (set on the Agent tab). */
+  volume(): number;
+}
+
+const browserDeps = (): MeetingVoicesDeps => ({ voice: createVoice(), read: () => readVoices(), write: (choices) => writeVoices(choices), volume: () => readSound().volume });
+
+/** What a speaker says when its voice is tested: its name first, as in the meeting. */
+export const sampleLine = (speaker: string): string => (speaker === OTHER_AGENTS ? "This is the voice of the agents you add." : `${speaker}. This is my voice.`);
+
+export function MeetingVoices({ deps: given }: { deps?: MeetingVoicesDeps }) {
+  const deps = useMemo(() => given ?? browserDeps(), [given]);
+  const [choices, setChoices] = useState<VoiceChoices>(() => deps.read());
+  const [voices, setVoices] = useState(() => deps.voice.voices());
+  // The engine loads its voices after the page, and says so with an event.
+  useEffect(() => {
+    setVoices(deps.voice.voices());
+    return deps.voice.onVoicesChanged(() => setVoices(deps.voice.voices()));
+  }, [deps]);
+  // Leaving Settings stops a test that is still speaking.
+  useEffect(() => () => deps.voice.cancel(), [deps]);
+
+  const choose = (speaker: string, name: string) => {
+    const next = { ...choices };
+    if (name) next[speaker] = name;
+    else delete next[speaker];
+    setChoices(next);
+    deps.write(next);
+  };
+  const test = (speaker: string) => {
+    deps.voice.cancel();
+    void deps.voice.speak(sampleLine(speaker), { voice: voiceIndexFor(speaker, VOICE_SPEAKERS, deps.voice.voiceCount()), voiceName: chosenVoice(speaker, choices), volume: deps.volume() });
+  };
+
+  return (
+    <div className="st-stack">
+      <span className="st-label">Meeting voices</span>
+      {!deps.voice.available ? (
+        <p className="st-hint">This window has no voice, so the agent meeting is shown as text only.</p>
+      ) : (
+        <>
+          <p className="st-hint">The voice each speaker of the agent meeting (Live → Agent) uses when it reads its answer aloud. The voices are the ones installed on this computer; the choice is kept on this computer.</p>
+          {voices.length === 0 ? <p className="st-hint" role="status">Reading this computer's voices…</p> : null}
+          {VOICE_SPEAKERS.map((speaker) => {
+            const chosen = choices[speaker] ?? "";
+            // A chosen voice that is no longer installed stays listed, so the choice is seen and can be changed.
+            const missing = chosen !== "" && !voices.some((v) => v.name === chosen);
+            return (
+              <div key={speaker} className="st-row">
+                <span className="st-voice-speaker">{speaker}</span>
+                <select className="st-select" aria-label={`Voice of ${speaker}`} value={chosen} onChange={(e) => choose(speaker, e.target.value)}>
+                  <option value="">Automatic</option>
+                  {missing ? <option value={chosen}>{chosen} (not installed)</option> : null}
+                  {voices.map((v) => <option key={v.name} value={v.name}>{v.name} ({v.lang})</option>)}
+                </select>
+                <Button onClick={() => test(speaker)} label={`Test the voice of ${speaker}`}>Test</Button>
+              </div>
+            );
+          })}
+        </>
+      )}
+    </div>
+  );
+}
+```
+
+**Change `ui/screens/settings/sections/GeneralSection.tsx`** (apply this diff exactly):
+
+```diff
+diff --git a/ui/screens/settings/sections/GeneralSection.tsx b/ui/screens/settings/sections/GeneralSection.tsx
+index 4a5d43e68..ef603b100 100644
+--- a/ui/screens/settings/sections/GeneralSection.tsx
++++ b/ui/screens/settings/sections/GeneralSection.tsx
+@@ -6,6 +6,7 @@ import type { ThemeChoice } from "../host.ts";
+ import { ErrorText, Field, NeedsHost, Switch } from "../ui.tsx";
+ import { TerminalToggle } from "./SimpleSections.tsx";
+ import AccountSection from "./AccountSection.tsx";
++import { MeetingVoices } from "./MeetingVoices.tsx";
+ 
+ /**
+  * The synced preferences (Mac: "Preferences (synced)"). Controls stay disabled while unloaded or saving. "Saving…"
+@@ -37,7 +38,7 @@ export function PrefsBlock({ m, s }: { m: Pick<UserPrefsModel, "load" | "setLang
+   );
+ }
+ 
+-/** The Mac's "General" group: Appearance, the menu-bar icon, synced preferences (language, native plugins), plus Account. */
++/** The Mac's "General" group: Appearance, the menu-bar icon, synced preferences (language, native plugins), the agent meeting's voices, plus Account. */
+ export default function GeneralSection() {
+   const { client, host } = useEnv();
+   const [theme, setTheme] = useState<ThemeChoice | null>(null);
+@@ -88,6 +89,7 @@ export default function GeneralSection() {
+         </div>
+       ) : null}
+       <PrefsBlock m={m} s={s} />
++      <MeetingVoices />
+       <TerminalToggle host={host} />
+       {host.getDevTools && host.setDevTools ? (
+         <div className="st-stack">
+```
+
+**Change `ui/screens/settings/settings.css`** (apply this diff exactly):
+
+```diff
+diff --git a/ui/screens/settings/settings.css b/ui/screens/settings/settings.css
+index e7f538b2e..15a57eb18 100644
+--- a/ui/screens/settings/settings.css
++++ b/ui/screens/settings/settings.css
+@@ -95,6 +95,8 @@
+ /* A sub-heading that follows other content gets air above it, so it reads as the start of a new block. */
+ .st-stack > * + :is(.st-label, h3.st-label) { margin-top: var(--st-gap-2); }
+ .st-row { display: flex; align-items: center; gap: var(--st-gap-2); flex-wrap: wrap; }
++/* General → Meeting voices: the speaker names line up, so the voice lists do too. */
++.st-voice-speaker { flex: 0 0 130px; font-weight: 600; }
+ .st-actions-inline { display: flex; align-items: center; gap: var(--st-gap-2); flex-wrap: wrap; }
+ .st-grow { flex: 1; min-width: 0; }
+ .st-spacer { flex: 1; }
+```
+
+So that a search in Settings for "voice" or "meeting" finds General:
+
+**Change `ui/screens/settings/groups.ts`** (apply this diff exactly):
+
+```diff
+diff --git a/ui/screens/settings/groups.ts b/ui/screens/settings/groups.ts
+index 01e948a15..1ff5f030a 100644
+--- a/ui/screens/settings/groups.ts
++++ b/ui/screens/settings/groups.ts
+@@ -31,7 +31,7 @@ export const APP_GROUPS: readonly GroupDef[] = [
+   // Team Hub (ADR 0021 H2 local part): members and invites over API 123. SettingsScreen shows this row
+   // to every signed-in member (the project picker is per project); the body re-checks the enforced role for the team-wide panels.
+   { id: "team", title: "Team", sf: "person.3", icon: "circle-user", status: "works", band: "app", keywords: "members roles invites team" },
+-  { id: "general", title: "General", sf: "globe", icon: "globe", status: "works", band: "app", keywords: "theme appearance language tray account terminal developer" },
++  { id: "general", title: "General", sf: "globe", icon: "globe", status: "works", band: "app", keywords: "theme appearance language tray account terminal developer voice voices speaker sound meeting" },
+   { id: "providers", title: "Providers", sf: "key.horizontal", icon: "key-round", status: "works", band: "app", keywords: "provider key api model connection" },
+   { id: "model-routing", title: "Model routing", sf: "dial.medium", icon: "gauge", status: "works", band: "app", keywords: "model routing image video decision limits tiers roles" },
+   { id: "agent-history", title: "Storage & history", sf: "clock.arrow.circlepath", icon: "rotate-ccw-clock", status: "works", band: "app", keywords: "history storage retention clear compact archive cache disk size logs" },
+```
+
+Run the test from Step 1 again. Expected: PASS.
+
+- [ ] **Step 3: The changelog and the help text**
+
+**Change `CHANGELOG.md`** (apply this diff exactly):
+
+```diff
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 1efbf9533..7459cffa9 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -13,15 +13,20 @@ All notable changes to LLM-IDE are tracked here. Format loosely follows
+   change its steps.
+ - **Fixed:** a Refactoring or Test Growth loop added from ＋ New loop ran without its step-by-step engine and lost its
+   plan checks; Test Setup's new test files were undone by the protected-file check.
+-- **Status meeting:** Live now has two tabs: Online is the capture of a live online meeting, as before, and Agent holds
+-  a short meeting about the open project. Four agents (Docs, Code, Graph, Self-Heal) each report a status that comes
+-  from checks the app runs itself: uncommitted and unpushed work, dead documentation links, a code graph older than the
+-  code, open Self-Heal incidents. One model call writes the discussion, and the meeting is filed in the Library like a
+-  captured meeting. Choose who attends: remove an agent, or add one of your own for a folder of the project (New agent).
+-  The agents read the meeting aloud in their own voices, with a Sound switch and a volume control, and the text shows at
+-  the side as captions (CC). It is also an Auto Task ("Repo Status Meeting"), so it can run on a schedule. Choose its
+-  model under Settings → Model routing → Status meeting: the meeting uses that model only, and when the model cannot be
+-  used each agent reads out its facts instead.
++- **Status meeting:** Live now has two tabs: Online is the capture of a live online meeting, as before, and Agent is a
++  meeting room for the open project. The setup is at the left (project, agents, model, voice, and who is in the room)
++  and the chat is at the right. You run the meeting: nothing happens until you press Start, and an agent speaks only
++  when you call it, by name ("Docs agent, …" or "@code …"), with its Ask button, or by asking about its area. When it
++  is not clear who is meant, the Moderator asks you. Four agents (Docs, Code, Graph, Self-Heal) answer from checks the
++  app runs itself at that moment: uncommitted and unpushed work, dead documentation links, a code graph older than the
++  code, open Self-Heal incidents. A reply starts with the agent's name and its status, and shows its evidence. In the
++  room, an agent's icon changes colour on its turn: amber while it works on the answer, green while the answer is read
++  aloud. Choose who attends: remove an agent, or add one of your own for a folder of the project (New agent). Replies
++  are read aloud, the name first, with a Sound switch and a volume control; choose each speaker's voice under Settings
++  → General → Meeting voices. End the meeting and press Save to Library to keep it; nothing is saved otherwise. The
++  one-shot meeting stays as an Auto Task ("Repo Status Meeting"), so it can run on a schedule. Choose the model under
++  Settings → Model routing → Status meeting: the meeting uses that model only, and when the model cannot be used the
++  agent reads out its facts instead.
+ - **Fixed:** an Auto Task that runs in the core (a review, Source Update, the status meeting) was cut off after 30
+   seconds; it now gets the time its task allows.
+ 
+```
+
+**Change `ui/screens/welcome/help.ts`** (apply this diff exactly):
+
+```diff
+diff --git a/ui/screens/welcome/help.ts b/ui/screens/welcome/help.ts
+index 43673de81..38890d79a 100644
+--- a/ui/screens/welcome/help.ts
++++ b/ui/screens/welcome/help.ts
+@@ -51,7 +51,7 @@ const TOPICS: readonly HelpTopic[] = [
+   { id: "docgen", group: "Screens", title: "Doc Gen", what: "Creates documents from templates and sources, with a chat assistant and image thumbnails.", steps: ["Choose a template.", "Select sources.", "Ask the assistant to draft or change the text.", "Save the result into the project."], example: "Generate a meeting brief from the newest notes." , target: "docgen" },
+   { id: "visual", group: "Screens", title: "Visual", what: "A visual workspace for diagrams and generated visuals tied to the project.", steps: ["Open a visual file.", "Edit the diagram or layout.", "Save it to the project."], example: "Use it for an architecture sketch next to the code." , target: "visual" },
+   { id: "library", group: "Screens", title: "Library", what: "The hub for notes, documents, code and data. Search everything in one list.", steps: ["Choose Sources, Code, Data or LLM Doc.", "Search by title or content.", "Open an item to read or edit.", "Use Add to bring in a file or folder."], example: "Search for a client name and open the newest note." , target: "library" },
+-  { id: "live", group: "Screens", title: "Live", what: "Two kinds of meeting. Online: capture and follow a live meeting; captions become notes and action items. Agent: a status meeting in which the Docs, Code, Graph and Self-Heal agents report on the open project.", steps: ["Join the meeting and enable captions.", "Start capture.", "Watch the live transcript.", "Stop capture and open the generated notes.", "For a status meeting, open the Agent tab and click Start meeting."], example: "Use Live for a meeting, then find the note in Library." , target: "live" },
++  { id: "live", group: "Screens", title: "Live", what: "Two kinds of meeting. Online: capture and follow a live meeting; captions become notes and action items. Agent: a meeting you run about the open project; the Docs, Code, Graph and Self-Heal agents each answer when you call them.", steps: ["Join the meeting and enable captions.", "Start capture.", "Watch the live transcript.", "Stop capture and open the generated notes.", "For an agent meeting, open the Agent tab, click Start meeting, then call an agent by name or with its Ask button."], example: "Use Live for a meeting, then find the note in Library." , target: "live" },
+   { id: "chat", group: "Screens", title: "Chat", what: "Ask questions about the project, ask for changes, or continue work from another surface.", steps: ["Pick a model route or use the default.", "Type a question and send.", "Read the answer and linked sources.", "Use the Code Assistant dock in Explorer for file work."], example: "Ask: “Which files handle authentication?”" , target: "chat" },
+   { id: "settings", group: "Screens", title: "Settings overview", what: "Settings has app groups and project groups. Open a group to change it; use search to find one.", steps: ["Use Search settings.", "Open one group at a time.", "App groups apply everywhere; Project groups apply to the open project.", "Changes save as you go or with the group's button."], example: "Search “token” to find Providers and Token Saving.", diagram: "settings" , target: "settings" },
+ 
+```
+
+- [ ] **Step 4: Run everything this task touches**
+
+From the repo root:
+
+```bash
+node --test --experimental-strip-types ui/screens/settings/tests/components.test.mjs ui/screens/settings/tests/groups.test.ts ui/screens/welcome/tests/*.test.*
+make typecheck-desktop
+make lint-ui
+make docs-check
+```
+
+Expected: every test passes, and the three checks exit 0.
+
+### Review of Tasks 11 to 13 (two Sonnet 5.5 reviewers: core, UI)
+
+Two Haiku 5.5 implementers applied the tasks (core; UI) and their files were compared byte for byte with the tested drafts. No High finding. The code blocks above already hold the fixes.
+
+**Fixed.**
+
+| Finding | Fix |
+|---|---|
+| Medium, core: a line break inside a saved line started a second, forged "[Speaker]" line in the stored transcript when no archivist runs | `text()` in `status-meeting.mjs` makes every text one line; it serves all three modes, so a model's answer cannot do it either. Test: "a line break in a saved line, or in a model's answer, never starts a second transcript line" |
+| Medium, UI: the Moderator's reply ("Who should answer?") was a bare note without its name | Every reply, the Moderator's too, is a bubble that opens with the speaker's name |
+| Medium, UI: a slow save could answer after New meeting and mark the next meeting as saved | New meeting is disabled while a save is under way |
+| Low, core: a question stopped while its evidence was read still called the model | The run is checked for cancellation after the evidence is read |
+| Low, core: a folder agent the user named "Docs", "Code" or "Graph" could not be called by name (the built-in agent's short name won) | `routeQuestion`: a short name is not a built-in agent's name while another attendee is called exactly that; at the same place the longer name wins |
+| Low, UI: the Ask buttons were toggle chips with no disabled state | They are buttons, disabled while a question waits |
+| Low, UI: the focus was lost after Start, Send and Stop | It goes to the message box when the button that had it is gone |
+| Low, UI: `role="log"` on the list removed the list items' meaning, with a second live region inside | The log is a region around the list; the waiting row has no role of its own |
+| Low, UI: Test in Settings played another automatic voice than the meeting used | `voiceOrder`: a built-in speaker's automatic voice has a fixed place, whoever attends |
+| Low, UI: an agent could be removed between two answers of Ask everyone, which went on with the old list | The agents cannot be changed while a reply is read aloud either |
+| Low, UI: cancelling the voice relied on the engine reporting the piece it dropped | `cancel()` ends the speak under way itself |
+| Low: an agent of the user's could be called "You", the user's own name in the chat | "You" is refused as an agent's name, in the UI and in the core |
+| Low, UI: in a narrow window the chat had no height limit, so the page scrolled instead of the chat; the last agent's Remove button lost its name for a screen reader | A height limit for the narrow layout; the label keeps "Remove <name>" |
+
+**Kept as it is, on purpose.**
+
+- A question under way is not dropped when the user looks at another tab or section: the answer is in the chat when they come back, and it is not read aloud. (The Live tabs keep both panels mounted for this reason.) The agent's icon shows "Answering" for as long as it does answer.
+- A model's sentence is not checked against the status word. As in the one-shot meeting, the status that is shown comes from the checks and stands in front of the answer; the prompt forbids contradicting it.
+- The user's question goes into the prompt as it is: it is the user's own question, the call has no tools, and the status does not come from the model.
+- A saved chat holds at most 200 lines (the registry's limit for `file`). A longer chat is saved without its end, and the screen says so before the user saves.
+- After a folder refusal, Allow asks the one refused question again, not the rest of an Ask everyone round.
+- Settings shows Meeting voices also in a build without the Auto Tasks feature, where the Agent tab does not exist.
