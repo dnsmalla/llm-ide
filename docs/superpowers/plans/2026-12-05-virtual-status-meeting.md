@@ -1237,3 +1237,377 @@ Left as they are, with the reason:
 
 - Spec coverage: Docs, Code, Graph and Self-Heal agents → Task 1 collectors and Task 2 speakers; "virtual meeting" stored like a real one → Task 2 filing; "confirm the current status correctly" → statuses decided in Task 1, shown in front of each agent's turn and in the closing verdict in Task 2; start it from the app → Task 3.
 - Names used across tasks: `collectRepoStatus`, `overallOf` (Task 1 → 2); `runStatusMeeting`, `deps.git` (Task 2 → 3); route id `status-meeting`, task id `meeting.repo_status`, need `projectRoot` (Task 3, registry ↔ runner ↔ route ↔ UI).
+
+---
+
+## Follow-up (2026-12-05): a model for the meeting, and that model only
+
+User request: "add a model that can be use for meeting in the setting. and use that model only."
+
+**Design.** Settings → Models → Model routing already lets each role pick a tier (Strong, Standard, Cheap), and a tier names one provider and model. The meeting becomes one more role there, `meeting` ("Status meeting"). The meeting call then uses that tier's model with every fallback off:
+
+| Case | What the meeting does |
+|---|---|
+| A tier is chosen and usable | Calls that provider and model with `autoFallback: false` and no `routeFallback`. If the call fails, no other model is tried: each agent reads out its facts |
+| No tier is chosen (the role's "Default" option) | Calls the built-in default model, also with `autoFallback: false` |
+| A tier is chosen but cannot be used (not set, a decision-only provider, a keyless OpenAI/Google agent CLI) | Calls no model at all: each agent reads out its facts, and the run's summary says why |
+| The usage limits would stop this model or run another one in its place | Calls no model at all, for the same reason |
+
+The role is an untrusted-input feature (its evidence carries commit subjects and file paths), so a keyless agent CLI tier never serves it. A new role key is a wire change: API 175 → 176.
+
+### Task 4: The `meeting` role in Model routing, used by the meeting alone
+
+**Files:**
+- Modify: `extension/server/tier-routing.mjs` (`ROUTED_FEATURES`)
+- Modify: `extension/providers/tier-routing.mjs` (`UNTRUSTED_INPUT_FEATURES`)
+- Modify: `extension/agents/tasks/status-meeting.mjs`
+- Modify: `extension/server.mjs` (history comment, `SERVER_API_VERSION`)
+- Modify: `ui/screens/shell/core-api-floor.ts`, `docs/spec/api-server.md`, `docs/spec/cross-cutting.md` (the number 175 → 176)
+- Modify: `schema/http/providers-usage.schema.json` (one description)
+- Regenerate: `extension/src/lib/api-types.ts`, `docs/reference/api/openapi.yaml`
+- Modify: `ui/screens/settings/routing-model.ts` (`ROLES`)
+- Test: `extension/tests/status-meeting.test.mjs`, `extension/tests/tier-routing.test.mjs`, `ui/screens/settings/tests/routing-models.test.ts`
+
+**Interfaces:**
+- Consumes: `featureTierName(userId, feature)` → the tier name configured for a role, or `null`; `resolveFeatureRoute(userId, feature)` → `{ provider, model }` or `null` (both in `extension/providers/tier-routing.mjs`); `runClaude`'s options `autoFallback` and `onModel(model, ran)` where `ran` is `{ provider, model }` with the default model id filled in (`extension/providers/runtime.mjs`).
+- Produces: the role key `meeting`; `runStatusMeeting` accepts `deps.tierName` and `deps.route` (test seams) and returns `result.model` (the model that wrote the meeting, or `null`).
+
+- [ ] **Step 1: Update the meeting's test first**
+
+In `extension/tests/status-meeting.test.mjs`:
+
+(a) Replace the whole `harness` function with:
+
+```js
+function harness({ runClaude, ackEnabled = true, tier = null, route = null } = {}) {
+  const seen = { finalized: [], ingested: [], prompts: [], opts: [], collect: null };
+  const deps = {
+    git: async () => null,
+    now: () => 1_800_000_000_000,
+    collect: async (input) => { seen.collect = input; return { repo: 'demo', reports }; },
+    // Settings → Model routing: the tier chosen for the `meeting` role, and the route that tier resolves to.
+    tierName: () => tier,
+    route: () => route,
+    runClaude: async (prompt, opts) => {
+      seen.prompts.push(prompt);
+      seen.opts.push(opts);
+      const out = await runClaude(prompt, opts);
+      // As the real runClaude reports the model that answered (the default id filled in).
+      opts.onModel?.(opts.model, { provider: opts.provider ?? 'anthropic', model: opts.model ?? 'default-model' });
+      return out;
+    },
+    finalize: (userId, sessionId, final) => { seen.finalized.push({ userId, sessionId, final }); return { sessionId, finalized: true }; },
+    ingest: (userId, meeting) => { seen.ingested.push({ userId, meeting }); },
+    ackEnabled: () => ackEnabled,
+  };
+  return { seen, deps, run: (over = {}) => runStatusMeeting({ userId: 'u1', projectRoot: '/p', deps, ...over }) };
+}
+```
+
+(b) In the first test (`the meeting is the model's discussion framed by statuses the collectors decided, finalized as one capture`), replace the line
+
+```js
+  assert.equal(out.summary, `${VERDICT} The meeting is being filed in the Library.`);
+```
+
+with
+
+```js
+  assert.equal(out.summary, `${VERDICT} Written by default-model. The meeting is being filed in the Library.`);
+  assert.equal(out.result.model, 'default-model');
+  // No tier is chosen for the meeting: the built-in default model, and still no second model.
+  assert.deepEqual([h.seen.opts[0].model, h.seen.opts[0].provider, h.seen.opts[0].autoFallback], [undefined, undefined, false]);
+  assert.equal('routeFallback' in h.seen.opts[0], false);
+```
+
+(c) In the test `without a model each agent reads out its facts, and a core without the archivist stores the meeting itself`, replace the line
+
+```js
+  assert.equal(out.summary, VERDICT);
+```
+
+with
+
+```js
+  assert.equal(out.summary, `${VERDICT} The model could not be reached, so each agent read out its facts.`);
+  assert.equal(out.result.model, null);
+```
+
+(d) Add these two tests directly after the first test:
+
+```js
+test('the meeting runs on the model Settings names for it, and on that model only', async () => {
+  const h = harness({ runClaude: async () => reply, tier: 'strong', route: { provider: 'anthropic', model: 'claude-opus-5-5' } });
+  const out = await h.run();
+  const opts = h.seen.opts[0];
+  assert.deepEqual([opts.provider, opts.model, opts.autoFallback], ['anthropic', 'claude-opus-5-5', false]);
+  assert.equal('routeFallback' in opts, false, 'no second model when this one fails');
+  assert.equal(out.result.model, 'claude-opus-5-5');
+  assert.equal(out.summary, `${VERDICT} Written by claude-opus-5-5. The meeting is being filed in the Library.`);
+});
+
+test('a chosen meeting model that cannot be used means no model at all, never another one', async () => {
+  const h = harness({ runClaude: async () => reply, tier: 'cheap', route: null });
+  const out = await h.run();
+  assert.equal(h.seen.prompts.length, 0, 'no model is called');
+  const why = 'The cheap model chosen for the meeting in Settings cannot be used right now, so each agent read out its facts.';
+  assert.deepEqual(out.warnings, [why]);
+  assert.equal(out.result.model, null);
+  assert.equal(out.output.split('\n').length, 6);
+  assert.equal(out.summary, `${VERDICT} ${why} The meeting is being filed in the Library.`);
+  assert.equal(h.seen.finalized.length, 1, 'the meeting is still filed');
+});
+```
+
+- [ ] **Step 2: Run it to see it fail**
+
+Run (from `extension/`): `node --test --experimental-strip-types --import ./tests/isolate-addons.mjs tests/status-meeting.test.mjs`
+Expected: FAIL in the first three tests and the two new ones (the summary has no "Written by", `result.model` is undefined, `autoFallback` is undefined).
+
+- [ ] **Step 3: Make the meeting use its own model**
+
+In `extension/agents/tasks/status-meeting.mjs`:
+
+(a) Replace the import line
+
+```js
+import { routeOpts } from '../../providers/tier-routing.mjs';
+```
+
+with
+
+```js
+import { featureTierName, resolveFeatureRoute } from '../../providers/tier-routing.mjs';
+```
+
+(b) Directly above the line `const fail = (code, message) => Object.assign(new Error(message), { code });` add:
+
+```js
+/** The Settings → Model routing role that names the meeting's model (API v176). */
+export const MEETING_ROLE = 'meeting';
+
+/**
+ * The one model the meeting may use: the tier Settings names for the `meeting` role, else the built-in default
+ * (no model option). `blocked` says why no model is called at all: any other model would not be the one the user
+ * chose. Two things block: a chosen tier that cannot be used, and the usage limits.
+ */
+function meetingModel(userId, deps) {
+  const tier = (deps.tierName ?? featureTierName)(userId, MEETING_ROLE);
+  const route = (deps.route ?? resolveFeatureRoute)(userId, MEETING_ROLE);
+  if (tier && !route) return { blocked: `The ${tier} model chosen for the meeting in Settings cannot be used right now` };
+  const opts = route ? { provider: route.provider, model: route.model } : {};
+  // The call passes `autoFallback: false`, which also skips runClaude's own usage-limit check, so the limits are
+  // read here. They may only confirm this model: where they would stop it or run another one, no model is called.
+  const target = ranOn(opts);
+  let decision = null;
+  try {
+    decision = (deps.usage ?? ((...args) => usageDecision(getDb(), ...args)))(userId, target.provider, new Date(), { preferModel: target.model });
+  } catch { /* as in runClaude: a limits read that fails never blocks the call */ }
+  const stopped = decision?.status === 'paused' || (decision?.engaged && decision.model && decision.model !== target.model);
+  return stopped ? { blocked: `The usage limits set in Settings do not allow ${target.model} right now` } : { opts };
+}
+```
+
+(c) Replace this block (from `const warnings = [];` to the end of the `catch`):
+
+```js
+  const warnings = [];
+  let minutes = null;
+  try {
+    const reply = await (deps.runClaude ?? defaultRunClaude)(
+      PROMPT.render({ repo, evidence: JSON.stringify(reports) }),
+      { userId, maxTokens: 1500, jsonSchema: MEETING_SCHEMA, promptRef: PROMPT.ref, signal, ...routeOpts(userId, 'autoTasks') },
+    );
+    minutes = minutesOf(reply);
+    if (!minutes) warnings.push('The model reply was not a usable meeting, so each agent read out its facts.');
+  } catch {
+    warnings.push('The model could not be reached, so each agent read out its facts.');
+  }
+```
+
+with
+
+```js
+  const warnings = [];
+  let minutes = null;
+  let model = null;
+  const choice = meetingModel(userId, deps);
+  if (choice.blocked) {
+    warnings.push(`${choice.blocked}, so each agent read out its facts.`);
+  } else {
+    try {
+      const reply = await (deps.runClaude ?? defaultRunClaude)(
+        PROMPT.render({ repo, evidence: JSON.stringify(reports) }),
+        // This model or none: `autoFallback: false` stops the usage ledger swapping the model (meetingModel made the
+        // limits check), and no `routeFallback` is passed, so a failed call is never retried on another model.
+        {
+          userId, maxTokens: 1500, jsonSchema: MEETING_SCHEMA, promptRef: PROMPT.ref, signal,
+          ...choice.opts, autoFallback: false, onModel: (_asked, ran) => { model = ran?.model ?? null; },
+        },
+      );
+      minutes = minutesOf(reply);
+      if (!minutes) warnings.push('The model reply was not a usable meeting, so each agent read out its facts.');
+    } catch {
+      warnings.push('The model could not be reached, so each agent read out its facts.');
+    }
+  }
+  // Only a model whose text is in the meeting is named.
+  if (!minutes) model = null;
+```
+
+(d) Replace the final `return { ... };` of `runStatusMeeting` with:
+
+```js
+  // The run's one-line summary also says who wrote the discussion, or why no model did.
+  const note = warnings[0] ?? (model ? `Written by ${model}.` : '');
+  return {
+    summary: [verdict, note, archived ? 'The meeting is being filed in the Library.' : ''].filter(Boolean).join(' '),
+    output: transcript,
+    warnings,
+    result: { sessionId, repo, overall, model, reports, summary: minutes.summary, conflicts: minutes.conflicts, actions: minutes.actions },
+  };
+```
+
+(e) In the file's header comment, after the sentence that ends `from that evidence only.`, add the sentence: `That call uses the model Settings → Model routing names for the "Status meeting" role and no other (no fallback).` Re-wrap the comment lines to at most 120 characters.
+
+- [ ] **Step 4: Run the meeting's test to see it pass**
+
+Run (from `extension/`): `node --test --experimental-strip-types --import ./tests/isolate-addons.mjs tests/status-meeting.test.mjs`
+Expected: PASS, 9 tests.
+
+- [ ] **Step 5: Add the role to the core, with its test**
+
+In `extension/tests/tier-routing.test.mjs`:
+
+(a) Make sure `featureTierName` is in the names the file imports from `../providers/tier-routing.mjs` (the destructured `await import` near the top). Add it if it is missing.
+
+(b) In the test `a jev tier routes ONLY the decisions feature; ...`, add `'meeting'` to the `others` array:
+
+```js
+  const others = ['subagents', 'loop', 'autoTasks', 'plan', 'quickChat', 'pipeline', 'internal', 'meeting'];
+```
+
+(c) Add this test at the end of the file:
+
+```js
+test('the meeting role (API v176) is stored and routed; a keyless agent CLI never serves it (its evidence is repository text)', () => {
+  const userId = freshUser();
+  syncTierRouting({
+    tiers: { cheap: { provider: 'openai', model: 'gpt-5' } },
+    features: { meeting: 'cheap' },
+  }, userId);
+  assert.deepEqual(getTierRoutingConfig(userId).features, { meeting: 'cheap' });
+  assert.equal(featureTierName(userId, 'meeting'), 'cheap');
+  cliInstalled.add('openai');
+  try {
+    assert.equal(resolveFeatureRoute(userId, 'meeting'), null);
+    assert.deepEqual(tierRoutingStatus(userId).featureStatus.meeting, { usable: false, reason: 'cli_untrusted_input' });
+    // With an API key the same tier is a plain HTTP completion, which may read the evidence.
+    setSecret(db.getDb(), userId, 'openai.apiKey', 'sk-oa');
+    assert.deepEqual(resolveFeatureRoute(userId, 'meeting'), { provider: 'openai', model: 'gpt-5' });
+    assert.deepEqual(tierRoutingStatus(userId).featureStatus.meeting, { usable: true });
+  } finally { cliInstalled.clear(); _resetRouteHealthForTests(); }
+});
+```
+
+Run (from `extension/`): `node --test --experimental-strip-types --import ./tests/isolate-addons.mjs tests/tier-routing.test.mjs`
+Expected: FAIL in the new test (`features` is `{}`: the server drops `meeting` as an unknown feature) and in the jev test.
+
+Then, in `extension/server/tier-routing.mjs`, replace the `ROUTED_FEATURES` line with (keep the comment lines above it, and add the two new comment lines):
+
+```js
+// `meeting` (API v176) — the Repo Status Meeting (agents/tasks/status-meeting.mjs). It runs on its tier's model
+// only: that module passes no fallback.
+export const ROUTED_FEATURES = Object.freeze(['subagents', 'loop', 'autoTasks', 'plan', 'quickChat', 'pipeline', 'internal', 'decisions', 'meeting']);
+```
+
+and in `extension/providers/tier-routing.mjs`, replace
+
+```js
+const UNTRUSTED_INPUT_FEATURES = new Set(['internal', 'pipeline', 'decisions']);
+```
+
+with
+
+```js
+// `meeting`: the status meeting's evidence carries repository text (commit subjects, file paths, link targets).
+const UNTRUSTED_INPUT_FEATURES = new Set(['internal', 'pipeline', 'decisions', 'meeting']);
+```
+
+Run the same command again. Expected: PASS for the whole file.
+
+- [ ] **Step 6: Bump the API version**
+
+(a) In `extension/server.mjs`, replace the line `const SERVER_API_VERSION = 175;` with:
+
+```js
+//   v176 — Model routing gains the role `meeting` (the Repo Status Meeting task), additive: POST/GET /kb/routing-tiers carry
+//          `features.meeting` (a tier name; an older server drops it as unknown_feature). The meeting runs on that tier's model
+//          only (no fallback); unset = the built-in default; a keyless OpenAI/Google CLI tier never serves it
+//          (featureStatus reason cli_untrusted_input). No route is added.
+const SERVER_API_VERSION = 176;
+```
+
+(b) In `ui/screens/shell/core-api-floor.ts`, change `export const APP_API_VERSION = 175;` to `export const APP_API_VERSION = 176;`.
+
+(c) In `docs/spec/api-server.md` and in `docs/spec/cross-cutting.md`, change the one occurrence of `` `SERVER_API_VERSION = 175` `` to `` `SERVER_API_VERSION = 176` ``.
+
+(d) In `schema/http/providers-usage.schema.json`, in the description that begins `Keys subagents | loop | autoTasks | plan (API v160+) | quickChat | pipeline | internal | decisions (API v73+)`, insert ` | meeting (API v176+)` directly after `decisions (API v73+)`, so it reads `... | decisions (API v73+) | meeting (API v176+); values a tier name`.
+
+(e) Regenerate and check (from the repo root):
+
+```bash
+node scripts/gen-api-types.mjs
+node scripts/gen-openapi.mjs
+node scripts/gen-api-types.mjs --check
+node scripts/gen-openapi.mjs --check
+```
+
+Expected: the first two rewrite `extension/src/lib/api-types.ts` and `docs/reference/api/openapi.yaml`; the last two exit 0. Never hand-edit those two files.
+
+- [ ] **Step 7: Show the role in Settings**
+
+In `ui/screens/settings/routing-model.ts`, in the `ROLES` array, add this line directly after the `autoTasks` line:
+
+```ts
+  { id: "meeting", label: "Status meeting" },
+```
+
+In `ui/screens/settings/tests/routing-models.test.ts`, add this test at the end (add `ROLES` and `roleEmptyOptionLabel` to the file's import from `"../routing-model.ts"` if they are not imported yet):
+
+```ts
+test("the status meeting has its own role, left on the default until the user picks a tier", () => {
+  assert.ok(ROLES.some((r) => r.id === "meeting" && r.label === "Status meeting"));
+  assert.equal(roleEmptyOptionLabel("meeting"), "Default");
+});
+```
+
+- [ ] **Step 8: Run everything this task touches**
+
+From `extension/`:
+
+```bash
+node --test --experimental-strip-types --import ./tests/isolate-addons.mjs tests/status-meeting.test.mjs tests/tier-routing.test.mjs tests/task-runner-status-meeting.test.mjs tests/tasks-status-meeting-route.test.mjs tests/prompts.test.mjs tests/http-contract-live.test.mjs
+npx eslint --max-warnings 0 agents/tasks/status-meeting.mjs server/tier-routing.mjs providers/tier-routing.mjs tests/status-meeting.test.mjs tests/tier-routing.test.mjs
+```
+
+From the repo root:
+
+```bash
+node --test --experimental-strip-types ui/screens/settings/tests/*.test.* ui/screens/shell/tests/core-api-floor.test.mjs
+```
+
+Expected: every test passes and the linter prints nothing. A test that lists the Settings roles in order may need the new `Status meeting` row added to its expectation: update only that, and report it.
+
+### Review round for Task 4 (Sonnet 5.5, 2026-12-05)
+
+Verdict: approve with fixes. No High finding; the "that model only" claim held in every state the reviewer walked through, except the one below.
+
+| Finding | Fix |
+|---|---|
+| Medium: `autoFallback: false` also skipped runClaude's usage-limit check, so the meeting would call a model past its cap | `meetingModel` reads the usage ledger itself for exactly this model (`ranOn` is now exported from `providers/runtime.mjs` to name it). The limits may only confirm the model: where they would stop it or run another, no model is called |
+| Low: the Settings row said "The default runs instead" for an unusable tier, which is untrue for this role | `roleRowStatus` in `ui/screens/settings/routing-model.ts` words the meeting's row itself; the meeting is left out of the "these roles run the default" warning; `decision_only` has its own reason text |
+| Low: the blocked message did not say the state can be temporary (a route another feature marked failed clears in 1 to 10 minutes) | The message says "cannot be used right now" |
+| Test gap: the meeting's test injects the routing lookups, so a typo in the real wiring would pass | `tier-routing.test.mjs` runs the meeting against the real role lookup, route check and usage ledger, with only the model stubbed |
+
+Kept as it is: `meeting` is not in `NEWER_ROLES`. That list hides a role by its absence from `featureStatus`, which lists a non-agent role only once it is configured, so adding it would hide the row on a current core. Against a core older than API 176 the row shows, a saved choice is reported as dropped ("that role is not used by the server") and the app's API warning is up.
