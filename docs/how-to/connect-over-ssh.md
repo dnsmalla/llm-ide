@@ -509,6 +509,33 @@ The app looks for the CLI in the server's login `PATH`, and also in `~/.local/bi
 `~/.claude/local` and `/usr/local/bin`. It checks only that `claude --version` runs. Claude features do not
 work until `claude login` succeeds on the server.
 
+## Phone Talk over Tailscale
+
+Talk lets your iPhone ask Claude general questions by voice, also while this computer is shut down. The answer
+comes from the Claude CLI on the server, so no API key is needed. Talk is for research, not for project work. It
+uses the phone's own chat with read-only tools (web search is allowed). It cannot see your projects.
+
+You need Tailscale on the server and on the iPhone, signed in to the same tailnet.
+
+1. On the server, install Tailscale and make sure it is running. Then connect the desktop to the server, so the server
+   core is running.
+2. In the desktop app, open **Settings → Phone and browser** while connected to the SSH server. Turn on
+   **Phone Talk over Tailscale**.
+3. Press **Stop server**, then **Connect**. The switch applies only when the server core starts.
+4. The same card now shows a pairing QR code. On the iPhone, open the **Talk** tab, choose pairing, and scan it.
+5. Tap the microphone once and ask. The reply is read aloud, then Talk listens again until you press Stop.
+
+What the phone can reach, in plain terms:
+
+- The server core listens only on the server's Tailscale address. It refuses every other network address. If
+  Tailscale is not running, it does not listen at all.
+- Pairing needs the one-use PIN from the desktop, which is valid for 10 minutes. The phone checks the server's
+  certificate. After pairing, the phone keeps a device token.
+- The desktop proves the pairing request with the server core's redeem key, sent over the verified SSH connection.
+  That key unlocks only pairing, nothing else.
+- The phone can send chat messages, read history and compose. It cannot write files, run shell commands or approve
+  tool use.
+
 ## Limits
 
 - **Verification.** Live against one Ubuntu 20.04 server: the connect path (password login, install, start,
@@ -560,10 +587,17 @@ work until `claude login` succeeds on the server.
 - **Link only while connected.** The desktop sends no requests through the forward while the link is
   reconnecting. Requests wait until it is connected again.
 - **Host names.** Use the real host name or IP address. A host alias from `~/.ssh/config` cannot be used.
-- **Web and iPhone.** They cannot reach a core in SSH server mode, neither live nor through offline sync. The
-  server core serves no pairing listener, and its pairing and sync routes need a proof that the desktop gives
-  only to a core it started on this computer. While a server is connected, Settings → Phone and browser shows
-  one sentence that says so. Pairing and sync work with this computer's own core again after **Close server**.
+- **Web and iPhone.** Except for Talk (see [Phone Talk over Tailscale](#phone-talk-over-tailscale)), they cannot
+  reach a core in SSH server mode, neither live nor through offline sync. Without Talk, the server core serves no
+  pairing listener, and its pairing and sync routes need a proof that the desktop gives only to a core it started on
+  this computer. While a server is connected, Settings → Phone and browser shows one sentence that says so. Pairing
+  and sync work with this computer's own core again after **Close server**.
+- **Phone Talk needs Tailscale when the server core starts.** The server core reads its Tailscale address once. If
+  Tailscale starts later, press **Stop server**, then **Connect**. In Tailscale's userspace-networking mode the
+  server has no network interface, so the listener does not start.
+- **Phone Talk after a server reboot.** The server core is down until the desktop connects again.
+- **Phone Talk on the iPhone.** Talk works only while the Talk tab is open. It does not work in the background or
+  on the lock screen. It has not yet been checked on a real iPhone with this computer shut down.
 
 The owner of the server core is created by the first connect (or is the first account registered). After that, further sign-ups are refused
 without an invite, and the sign-in screen stops offering sign-up. An invite from the owner still lets a

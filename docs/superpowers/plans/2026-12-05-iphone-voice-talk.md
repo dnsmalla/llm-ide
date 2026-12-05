@@ -90,32 +90,35 @@ Not in this plan: Talk in the background or on the lock screen (needs the `audio
 
 **Files:** `ios_app/MyApp/Core/ConnectionStore.swift` (a key prefix; `""` keeps every existing key), `ConnectionService.swift` (one more instance), `AppModel.swift`, `MyAppTests/` (new test file).
 
-- [ ] Failing tests first: a store with prefix `"talk_"` reads and writes only its own UserDefaults keys and Keychain items; the default store's keys are byte-for-byte unchanged (migration safety); clearing one leaves the other.
-- [ ] Talk pairing uses the existing QR scanner (`QRScannerView`) and `host.auth.pair`; the device name from `host.hello` is shown ("Talk server: <name>").
-- [ ] The Talk connection never sends a `projectId`.
+- [x] Failing tests first: a store with prefix `"talk_"` reads and writes only its own UserDefaults keys and Keychain items; the default store's keys are byte-for-byte unchanged (migration safety); clearing one leaves the other.
+- [x] Talk pairing uses the existing QR scanner (`QRScannerView`) and `host.auth.pair`; the device name from `host.hello` is shown ("Talk server: <name>").
+- [x] The Talk connection never sends a `projectId`.
 
 ### Task 5: The Talk tab: hands-free voice loop
 
 **Files:** `ios_app/MyApp/Features/Talk/TalkView.swift`, `TalkController.swift`, `SpokenText.swift` (new), `RootTabView.swift` (one tab), reuse `Features/Chat/SpeechRecognizer.swift` (add only what the loop needs: a partial-transcript callback), `MyAppTests/TalkControllerTests.swift`, `SpokenTextTests.swift`.
 
-- [ ] `TalkController` is a state machine with injected recognizer, sender and voice: `idle → listening → sending → speaking → listening … → idle`. Tests (fakes, no audio):
+- [x] `TalkController` is a state machine with injected recognizer, sender and voice: `idle → listening → sending → speaking → listening … → idle`. Tests (fakes, no audio):
   - 1.5 s with no new partial ends the turn; an empty transcript does not send and keeps listening.
   - Stop from any state ends the turn: cancels the recognizer, `chat.cancel` on a turn in flight, stops the voice.
   - A tap while speaking stops the voice and listens.
   - A dropped connection during `sending` calls `chat.resume` with the same `requestId` once, then reports a spoken error ("The server did not answer").
   - The mic is never on while `speaking`.
-- [ ] `SpokenText`: Markdown to speech text: drop code blocks ("code omitted"), links to their text, headings and list marks removed, tables skipped. Tests on fixed inputs.
-- [ ] Audio session `.playAndRecord`, mode `.voiceChat`, `.defaultToSpeaker`; released on Stop and when the tab disappears.
-- [ ] UI: one large mic button with the state as its label (Listening… / Thinking… / Speaking… / Tap to talk), the live transcript and the last answer as captions, Stop. No text field. Server unreachable → one sentence: "Can't reach the Talk server. Is Tailscale on?"
-- [ ] `Info.plist` microphone and speech descriptions already exist; reword them to mention Talk if needed.
-- [ ] `xcodebuild test` (scheme MyApp) green; `make test-shared-protocol` green.
+- [x] `SpokenText`: Markdown to speech text: drop code blocks ("code omitted"), links to their text, headings and list marks removed, tables skipped. Tests on fixed inputs.
+- [x] Audio session `.playAndRecord`, mode `.voiceChat`, `.defaultToSpeaker`; released on Stop and when the tab disappears.
+- [x] UI: one large mic button with the state as its label (Listening… / Thinking… / Speaking… / Tap to talk), the live transcript and the last answer as captions, Stop. No text field. Server unreachable → one sentence: "Can't reach the Talk server. Is Tailscale on?"
+- [x] `Info.plist` microphone and speech descriptions already exist; reword them to mention Talk if needed.
+- [x] `xcodebuild test` (scheme MyApp) green; `make test-shared-protocol` green.
 
 ### Task 6: Docs and records
 
-- [ ] `docs/how-to/connect-over-ssh.md`: section "Phone Talk over Tailscale" (Tailscale on the server and phone, the switch, pair from Settings, the server core must be running: connect once after a server reboot).
-- [ ] `extension/CLAUDE.md` Host API bullet: the SSH pairing authority and the Tailscale-only bind.
-- [ ] `CHANGELOG.md`, `docs/superpowers/ROADMAP.md` (Now), ADR 0024 status: Accepted 2026-12-05 (done).
-- [ ] Memory `ssh-mode-no-host-proof`: the decision taken (pairing only, by redeem key).
+- [x] `docs/how-to/connect-over-ssh.md`: section "Phone Talk over Tailscale" (Tailscale on the server and phone, the switch, pair from Settings, the server core must be running: connect once after a server reboot).
+- [x] `extension/CLAUDE.md` Host API bullet: the SSH pairing authority and the Tailscale-only bind.
+- [x] `CHANGELOG.md`, `docs/superpowers/ROADMAP.md` (Now), ADR 0024 status: Accepted 2026-12-05 (done).
+- [x] Memory `ssh-mode-no-host-proof`: the decision taken (pairing only, by redeem key).
+
+- [x] As built (2026-12-06), Tasks 4–5: one iOS commit (AppModel joins the pairing and the tab). `TalkService` (TalkSender.swift) owns the Talk store, connection, `HostTalkSender` and the controller and is injected by AppModel. `chat.send` carries no mode (the core's default `auto_read_only`; only the `chat` capability needed) and no projectId; a turn ends after 90 s without a delta or done (and is cancelled on the host); `busy` gets its own sentence. Sending needs a device token; a failed pairing clears the Talk store. The silence timer arms on the first spoken words; two silent turns in a row go idle. Spoken text: tables only when a line starts with `|`, URLs read as "link", 1500-character cap. The Keychain round-trip test skips in an unsigned Simulator host (writes are refused there).
+- [x] Reviews (Sonnet 5.5, three rounds on iOS): no High. Accepted: a desktop pairing QR is not rejected by the Talk scanner (harmless); approval prompts mid-turn are not answered (the 90 s timeout ends the turn); the watchdog and the pairing clear have no unit test (need an injected clock / a UI test).
 
 ## Gate (the orchestrating session)
 

@@ -5,6 +5,12 @@ All notable changes to LLM-IDE are tracked here. Format loosely follows
 
 ## [Unreleased]
 
+- **iPhone Talk over the SSH server (ADR 0024):** a Talk tab on the iPhone for general research by voice: tap once,
+  speak, hear the answer, and it listens again until Stop. The answer comes from the Claude CLI on the SSH server core,
+  so it works with the desktop shut down and needs no API key. The server core now pairs a phone with its redeem key
+  on an SSH core (pairing only, nothing else), and its phone listener binds to the server's Tailscale address only and
+  refuses other peers. The desktop switch is Settings → Phone and browser → **Phone Talk over Tailscale** (off by
+  default; applies at the next server-core start). See [Phone Talk over Tailscale](docs/how-to/connect-over-ssh.md#phone-talk-over-tailscale).
 - **Build your own loops from processes:** every Loop step is now a named process (27 of them: checks, tests, code
   graph, refactor, plans, docs, plus a custom command or skill) with what it needs and what it produces. On a loop you
   added, use Add process, Move up/down and Remove; a Structure check on the Steps tab says what is missing (for

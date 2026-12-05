@@ -37,6 +37,9 @@ secret, the AppImage smoke stopping the runtime only, the arm64 build heap, a de
 Agent work that needs no decision:
 
 - **UN-114** the per-OS real-run checklist on the signed build (a person clicking through each app).
+- **iPhone Talk over the SSH server (ADR 0024):** Tasks 1–6 built and reviewed (server pairing with the redeem key,
+  Tailscale-only listener, desktop switch and QR, iPhone Talk pairing and Talk tab, docs). Your real check is
+  pending: Tailscale on the server and the iPhone, desktop shut down, ask a question by voice.
 
 ## Next
 
