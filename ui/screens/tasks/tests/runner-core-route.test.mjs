@@ -37,3 +37,14 @@ test("a core-route failure keeps its code and message", async () => {
   assert.equal(out.code, "HOST_PROOF_REQUIRED");
   assert.match(out.summary, /refused/);
 });
+
+test("a core task run waits for the task's own time limit, not the core client's 30 s default", async () => {
+  const calls = [];
+  const request = async (path, init) => { calls.push({ path, init }); return { ok: true, runner: "core-route", summary: "done", output: "done", warnings: [] }; };
+  await runTask("sources.update", ctx(request));
+  await runTask("meeting.repo_status", ctx(request));
+  assert.deepEqual(calls.map((c) => [c.path, c.init.timeoutMs]), [
+    ["/kb/tasks/sources.update/run", 1_800_000],
+    ["/kb/tasks/meeting.repo_status/run", 300_000],
+  ]);
+});

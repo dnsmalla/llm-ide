@@ -166,6 +166,9 @@ async function runCore(task: TaskDef, ctx: TaskRunContext): Promise<TaskResult> 
     const answer = await ctx.core.request<CoreTaskAnswer>(`/kb/tasks/${encodeURIComponent(task.id)}/run`, {
       method: "POST",
       body: { ...(ctx.projectId ? { projectId: ctx.projectId } : {}), args: ctx.args ?? {} },
+      // The registry's limit for this task. Without it the core client's 30 s default cuts the run, which closes
+      // the connection, and the core then cancels the task.
+      ...(task.runner?.timeoutSeconds ? { timeoutMs: task.runner.timeoutSeconds * 1000 } : {}),
       ...(ctx.signal ? { signal: ctx.signal } : {}),
     });
     if (!answer || typeof answer !== "object") throw new TaskRunError("TASK_BAD_ANSWER", "The core returned no task result.");
