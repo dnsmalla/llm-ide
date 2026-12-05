@@ -1,5 +1,6 @@
-// The `meeting.repo_status` core task: a virtual status meeting about the open project. Four agents (Docs, Code,
-// Graph, Self-Heal) each bring evidence the core read itself (agents/repo-status.mjs, no model); ONE model call then
+// The `meeting.repo_status` core task: a virtual status meeting about the open project. The attendees are the built-in
+// agents the caller kept (Docs, Code, Graph, Self-Heal; all four by default) and its folder agents. Each brings evidence
+// the core read itself (agents/repo-status.mjs, no model); ONE model call then
 // writes what they say to each other and the notes, from that evidence only. That call uses the model Settings →
 // Model routing names for the "Status meeting" role and no other (no fallback). A status never depends on that
 // text: each agent's first turn opens with the status the collectors decided, the model's notes have their own
@@ -16,7 +17,7 @@ import { resolveModel as usageDecision } from '../../kb/usage.mjs';
 import { listIncidents } from '../../kb/incidents.mjs';
 import { ingestMeeting } from '../../kb/meetings.mjs';
 import { finalizeSession, liveAckEnabled } from '../live-sessions.mjs';
-import { collectRepoStatus, overallOf } from '../repo-status.mjs';
+import { BUILTIN_AREAS, MAX_CUSTOM_AGENTS, collectRepoStatus, overallOf, parseCustomAgent } from '../repo-status.mjs';
 
 // The prompt text lives in schema/prompts/status-meeting.md; its version is recorded on each usage row.
 const PROMPT = loadPrompt('status-meeting');
@@ -26,9 +27,8 @@ export const MODERATOR = 'Moderator';
 /** Speaks the model-written summary, conflicts and actions, so they never read as the Moderator's verdict. */
 export const NOTE_TAKER = 'Note taker';
 export const SPEAKERS = Object.freeze({ docs: 'Docs agent', code: 'Code agent', graph: 'Graph agent', selfHeal: 'Self-Heal agent' });
-const NAMES = Object.values(SPEAKERS);
 const WORD = Object.freeze({ ok: 'OK', warn: 'Warning', fail: 'Failing', unknown: 'Unknown' });
-const MAX_TURNS = 8;     // four reports and at most four replies (the prompt's rule)
+const MAX_REPLIES = 4;   // each agent reports once, then at most four replies (the prompt's rule)
 const MAX_TEXT = 1200;   // a caption holds 2000 characters (live-sessions.mjs MAX_TEXT_LEN)
 const MAX_LIST = 5;
 
@@ -43,16 +43,41 @@ export const MEETING_SCHEMA = O({
 
 const text = (v) => (typeof v === 'string' ? v.trim().slice(0, MAX_TEXT) : '');
 const list = (v) => (Array.isArray(v) ? v : []);
+const fail = (code, message) => Object.assign(new Error(message), { code });
 
-/** The model's reply as minutes, or null when it is not a usable meeting (every agent must have spoken). */
-export function minutesOf(reply) {
+/** The name an agent speaks under: a built-in area's fixed name, or the name the user gave a folder agent. */
+const speakerOf = (report) => (report.area === 'folder' ? report.name : SPEAKERS[report.area]);
+
+/**
+ * Who attends, from the task's args: the built-in agents the caller kept (all four when it names none) and its folder
+ * agents ("Name=folder"). A name is used once: no two agents, and no agent and the Moderator or the Note taker, speak
+ * under the same name.
+ */
+export function attendeesOf(args = {}) {
+  const agents = Array.isArray(args.agents) ? BUILTIN_AREAS.filter((area) => args.agents.includes(area)) : [...BUILTIN_AREAS];
+  const taken = new Set([MODERATOR, NOTE_TAKER, ...Object.values(SPEAKERS)].map((name) => name.toLowerCase()));
+  const custom = [];
+  for (const entry of Array.isArray(args.custom) ? args.custom.slice(0, MAX_CUSTOM_AGENTS) : []) {
+    const agent = parseCustomAgent(entry);
+    if (!agent || taken.has(agent.name.toLowerCase())) {
+      throw fail('TASK_BAD_ARG', `"${String(entry).slice(0, 60)}" is not a usable agent. Give it a name no other agent has (letters, digits, spaces) and a folder inside the project.`);
+    }
+    taken.add(agent.name.toLowerCase());
+    custom.push(agent);
+  }
+  if (agents.length + custom.length === 0) throw fail('TASK_BAD_ARG', 'The meeting needs at least one agent.');
+  return { agents, custom };
+}
+
+/** The model's reply as minutes, or null when it is not a usable meeting (every attending agent must have spoken). */
+export function minutesOf(reply, names) {
   const parsed = tryParseJSON(reply);
   if (!parsed || !Array.isArray(parsed.turns)) return null;
   const turns = parsed.turns
     .map((t) => ({ speaker: t?.speaker, text: text(t?.text) }))
-    .filter((t) => NAMES.includes(t.speaker) && t.text)
-    .slice(0, MAX_TURNS);
-  if (!NAMES.every((name) => turns.some((t) => t.speaker === name))) return null;
+    .filter((t) => names.includes(t.speaker) && t.text)
+    .slice(0, names.length + MAX_REPLIES);
+  if (!names.every((name) => turns.some((t) => t.speaker === name))) return null;
   return {
     turns,
     summary: text(parsed.summary),
@@ -63,7 +88,7 @@ export function minutesOf(reply) {
 
 /** No model: each agent reads out its own facts. */
 const scripted = (reports) => ({
-  turns: reports.map((r) => ({ speaker: SPEAKERS[r.area], text: text(r.facts.join(' ')) })),
+  turns: reports.map((r) => ({ speaker: speakerOf(r), text: text(r.facts.join(' ')) })),
   summary: '',
   conflicts: [],
   actions: [],
@@ -73,7 +98,7 @@ const scripted = (reports) => ({
 function withStatus(turns, reports) {
   const opened = new Set();
   return turns.map((turn) => {
-    const own = reports.find((r) => SPEAKERS[r.area] === turn.speaker);
+    const own = reports.find((r) => speakerOf(r) === turn.speaker);
     if (!own || opened.has(turn.speaker)) return turn;
     opened.add(turn.speaker);
     return { speaker: turn.speaker, text: text(`${WORD[own.status]}. ${turn.text}`) };
@@ -104,18 +129,20 @@ function meetingModel(userId, deps) {
   return stopped ? { blocked: `The usage limits set in Settings do not allow ${target.model} right now` } : { opts };
 }
 
-const fail = (code, message) => Object.assign(new Error(message), { code });
-
-export async function runStatusMeeting({ userId, projectRoot, signal, deps = {} }) {
+export async function runStatusMeeting({ userId, projectRoot, args = {}, signal, deps = {} }) {
   if (!projectRoot) throw fail('PROJECT_REQUIRED', 'The status meeting needs an open project.');
   if (typeof deps.git !== 'function') throw fail('TASK_NOT_IMPLEMENTED', 'The status meeting is not wired in this process.');
+  const attending = attendeesOf(args);
   const startedAt = (deps.now ?? Date.now)();
   const { repo, reports } = await (deps.collect ?? collectRepoStatus)({
     projectRoot,
     git: deps.git,
     selfHealOn: config.selfHeal,
     incidents: config.selfHeal ? (deps.listIncidents ?? listIncidents)(userId) : [],
+    agents: attending.agents,
+    custom: attending.custom,
   });
+  const names = reports.map(speakerOf);
   const overall = overallOf(reports);
   const warnings = [];
   let minutes = null;
@@ -126,7 +153,12 @@ export async function runStatusMeeting({ userId, projectRoot, signal, deps = {} 
   } else {
     try {
       const reply = await (deps.runClaude ?? defaultRunClaude)(
-        PROMPT.render({ repo, evidence: JSON.stringify(reports) }),
+        // Each agent under the name it speaks with: the model never sees an internal area id.
+        PROMPT.render({
+          repo,
+          agents: names.join(', '),
+          evidence: JSON.stringify(reports.map((r) => ({ speaker: speakerOf(r), status: r.status, facts: r.facts }))),
+        }),
         // This model or none: `autoFallback: false` stops the usage ledger swapping the model (meetingModel made the
         // limits check), and no `routeFallback` is passed, so a failed call is never retried on another model.
         {
@@ -134,7 +166,7 @@ export async function runStatusMeeting({ userId, projectRoot, signal, deps = {} 
           ...choice.opts, autoFallback: false, onModel: (_asked, ran) => { model = ran?.model ?? null; },
         },
       );
-      minutes = minutesOf(reply);
+      minutes = minutesOf(reply, names);
       if (!minutes) warnings.push('The model reply was not a usable meeting, so each agent read out its facts.');
     } catch {
       warnings.push('The model could not be reached, so each agent read out its facts.');
@@ -146,9 +178,9 @@ export async function runStatusMeeting({ userId, projectRoot, signal, deps = {} 
   if (signal?.aborted) throw fail('cancelled', 'cancelled');
   minutes ??= scripted(reports);
 
-  const verdict = `Overall status: ${WORD[overall]}. ${reports.map((r) => `${SPEAKERS[r.area]}: ${WORD[r.status]}`).join('. ')}.`;
+  const verdict = `Overall status: ${WORD[overall]}. ${reports.map((r) => `${speakerOf(r)}: ${WORD[r.status]}`).join('. ')}.`;
   const said = [
-    { speaker: MODERATOR, text: `Status meeting for ${repo}. On the agenda: documentation, code, graph and Self-Heal.` },
+    { speaker: MODERATOR, text: `Status meeting for ${repo}. Attending: ${names.join(', ')}.` },
     ...withStatus(minutes.turns, reports),
     ...(minutes.summary ? [{ speaker: NOTE_TAKER, text: `Summary: ${minutes.summary}` }] : []),
     ...minutes.conflicts.map((c) => ({ speaker: NOTE_TAKER, text: `Conflict: ${c}` })),
@@ -175,7 +207,7 @@ export async function runStatusMeeting({ userId, projectRoot, signal, deps = {} 
       date: new Date(startedAt).toISOString(),
       duration: said.length,
       language: 'en',
-      participants: [MODERATOR, ...NAMES, NOTE_TAKER],
+      participants: [MODERATOR, ...names, NOTE_TAKER],
       transcript,
       meta: { platform: 'virtual', overall },
     });

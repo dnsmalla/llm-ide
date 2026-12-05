@@ -82,6 +82,14 @@ test('the status meeting needs a project, gets the checked project folder and a 
   assert.ok(spawned.signal instanceof AbortSignal, "the run's signal reaches the git process, so Stop ends it");
   assert.equal(await seen.deps.git(projectRoot, ['rev-parse', 'HEAD']), null, 'a failed git is null, never its error text');
 
+  const picked = await post(member, { projectId: 'p1', args: { agents: ['code'], custom: ['Tests=extension/tests'] } }, ports);
+  assert.equal(picked.status, 200);
+  assert.deepEqual(seen.args, { agents: ['code'], custom: ['Tests=extension/tests'] });
+  for (const args of [{ custom: ['x'.repeat(201)] }, { agents: Array.from({ length: 9 }, () => 'code') }, { other: 'x' }]) {
+    const bad = await post(member, { projectId: 'p1', args }, ports);
+    assert.deepEqual([bad.status, bad.body.error.code], [400, 'VALIDATION_FAILED'], JSON.stringify(args).slice(0, 60));
+  }
+
   const refused = await post(member, { projectId: 'p1', args: {} }, { ...ports, projectAllowed: () => false });
   assert.deepEqual([refused.status, refused.body.error.code], [403, 'project_not_allowed']);
 });

@@ -102,7 +102,7 @@ export async function runCoreTask({ taskId, userId, projectRoot, projectId = nul
   if (runner.route === 'status-meeting') {
     if (signal?.aborted) return { taskId: task.id, runner: 'core-route', ok: false, summary: 'cancelled', output: '', warnings: [], code: 'cancelled' };
     try {
-      const r = await (deps.runStatusMeeting ?? runStatusMeeting)({ userId, projectRoot, signal, deps });
+      const r = await (deps.runStatusMeeting ?? runStatusMeeting)({ userId, projectRoot, args, signal, deps });
       return { taskId: task.id, runner: 'core-route', ok: true, summary: r.summary, output: r.output, warnings: r.warnings, result: r.result };
     } catch (err) {
       const code = typeof err?.code === 'string' ? err.code : 'TASK_FAILED';

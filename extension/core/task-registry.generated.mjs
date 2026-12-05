@@ -854,6 +854,18 @@ export const TASKS = Object.freeze([
       "needs": [
         "projectRoot"
       ],
+      "args": {
+        "agents": {
+          "type": "string[]",
+          "maxLength": 16,
+          "maxItems": 8
+        },
+        "custom": {
+          "type": "string[]",
+          "maxLength": 200,
+          "maxItems": 6
+        }
+      },
       "timeoutSeconds": 300
     },
     "input": {

@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  collectCode, collectDocs, collectGraph, collectSelfHeal, collectRepoStatus, findRepo, linkTargets, overallOf,
+  collectCode, collectDocs, collectGraph, collectSelfHeal, collectRepoStatus, collectFolder, findRepo, linkTargets, overallOf,
+  parseCustomAgent,
 } from '../agents/repo-status.mjs';
 
 // A canned git: the first key the command line starts with answers; no key = git failed (null).
@@ -186,4 +187,63 @@ test('overallOf is the worst known status; unknown only when nothing is known', 
   assert.equal(overallOf(r('ok', 'unknown', 'warn')), 'warn');
   assert.equal(overallOf(r('ok', 'unknown')), 'ok');
   assert.equal(overallOf(r('unknown', 'unknown')), 'unknown');
+});
+
+test('parseCustomAgent reads "Name=folder" and refuses a folder that could leave the repository or steer git', () => {
+  assert.deepEqual(parseCustomAgent('Tests=extension/tests/'), { name: 'Tests', folder: 'extension/tests' });
+  assert.deepEqual(parseCustomAgent(' iOS app = ./ios_app '), { name: 'iOS app', folder: 'ios_app' });
+  assert.deepEqual(parseCustomAgent('Everything='), { name: 'Everything', folder: '.' });
+  const bad = ['', 'no-separator', '=folder', 'Bad/name=src', 'A=/etc', 'A=~/x', 'A=../x', 'A=a/../../x', 'A=C:/x', 'A=:(top)x', 'A=-rf',
+    `${'n'.repeat(31)}=src`, `A=${'f'.repeat(161)}`, 'A=a\nb', 7, null];
+  for (const entry of bad) assert.equal(parseCustomAgent(entry), null, String(entry));
+});
+
+test('folder agent: uncommitted work there warns; a clean folder is ok; an untracked or missing one is unknown', async () => {
+  const agent = { name: 'Tests', folder: 'extension/tests' };
+  const seen = [];
+  const recording = (answers) => async (args) => { seen.push(args); return fakeGit(answers)(args); };
+  const clean = await collectFolder(agent, recording({ 'ls-files': 'a.mjs\0b.mjs\0', status: '', 'log -1': 'abc1234\tfix: a test', 'rev-list --count': '3' }));
+  assert.deepEqual(clean, {
+    area: 'folder',
+    name: 'Tests',
+    folder: 'extension/tests',
+    status: 'ok',
+    facts: ['2 files tracked under extension/tests.', 'Nothing there is uncommitted.', 'It last changed in commit abc1234: "fix: a test".', '3 commits landed elsewhere since.'],
+  });
+  // Every git call that names the folder names it literally, after `--`.
+  for (const args of seen.filter((a) => a[0] !== 'rev-list')) assert.deepEqual(args.slice(-2), ['--', ':(literal)extension/tests']);
+  const dirty = await collectFolder(agent, fakeGit({ 'ls-files': 'a.mjs\0', status: ' M a.mjs\n?? c.mjs', 'log -1': 'abc1234\tx', 'rev-list --count': '0' }));
+  assert.equal(dirty.status, 'warn');
+  assert.deepEqual(dirty.facts.slice(0, 2), ['1 file tracked under extension/tests.', '2 files there changed and not committed.']);
+  assert.equal(dirty.facts.length, 3, 'no "landed elsewhere" line when nothing did');
+  assert.equal((await collectFolder(agent, fakeGit({ 'ls-files': '' }))).status, 'unknown');
+  assert.equal((await collectFolder(agent, fakeGit({}))).status, 'unknown');
+  assert.equal((await collectFolder({ name: 'All', folder: '.' }, fakeGit({ 'ls-files': 'a\0', status: '' }))).facts[0], '1 file tracked under the repository.');
+});
+
+test('collectRepoStatus holds the meeting it is asked for: kept built-in agents in meeting order, then folder agents', async () => {
+  const root = tmp('pick');
+  try {
+    fs.mkdirSync(path.join(root, '.git'));
+    const out = await collectRepoStatus({
+      projectRoot: root, git: async () => null, selfHealOn: true, agents: ['selfHeal', 'code'], custom: [{ name: 'Tests', folder: 'tests' }],
+    });
+    assert.deepEqual(out.reports.map((r) => [r.area, r.name ?? null]), [['code', null], ['selfHeal', null], ['folder', 'Tests']]);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test("a folder agent's folder is relative to the project: inside a clone under code/ git reads it in that clone, outside it is unknown", async () => {
+  const root = tmp('clone');
+  try {
+    fs.mkdirSync(path.join(root, 'code', 'app', '.git'), { recursive: true });
+    const seen = [];
+    const git = async (cwd, args) => { seen.push([cwd, args.at(-1)]); return args[0] === 'ls-files' ? 'a.mjs\0' : args[0] === 'status' ? '' : null; };
+    const custom = [{ name: 'Tests', folder: 'code/app/tests' }, { name: 'Notes', folder: 'source' }, { name: 'App', folder: 'code/app' }];
+    const out = await collectRepoStatus({ projectRoot: root, git, agents: [], custom });
+    assert.deepEqual(out.reports.map((r) => [r.name, r.folder, r.status]), [['Tests', 'code/app/tests', 'ok'], ['Notes', 'source', 'unknown'], ['App', 'code/app', 'ok']]);
+    assert.deepEqual(out.reports[1].facts, ['source is outside the repository code/app, so git has nothing to say about it.']);
+    const clone = path.join(root, 'code', 'app');
+    assert.ok(seen.every(([cwd]) => cwd === clone), 'git runs in the clone');
+    assert.deepEqual([...new Set(seen.filter(([, spec]) => spec.startsWith(':(literal)')).map(([, spec]) => spec))], [':(literal)tests', ':(literal).']);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

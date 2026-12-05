@@ -14,6 +14,10 @@ const MAX_GRAPH_BYTES = 16 * 1024 * 1024;
 // What the desktop's graph generator writes (extension/graph_generation/README.md).
 const GRAPH_FILES = ['graph-all.json', 'graph-code.json', 'graph-memory.json'];
 const OPEN = ['new', 'fixing', 'proposed', 'needsHuman'];
+/** The built-in agents, in meeting order. */
+export const BUILTIN_AREAS = Object.freeze(['docs', 'code', 'graph', 'selfHeal']);
+export const MAX_CUSTOM_AGENTS = 6;
+const AGENT_NAME_RE = /^[\p{L}\p{N}][\p{L}\p{N} _-]{0,29}$/u;
 
 const report = (area, status, facts) => ({ area, status, facts });
 const n = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
@@ -162,20 +166,75 @@ export function collectSelfHeal(incidents, enabled) {
   return report('selfHeal', count('needsHuman') > 0 ? 'fail' : open.length > 0 ? 'warn' : 'ok', facts);
 }
 
-/** All four reports for one project, in meeting order. `git` is (cwd, args) => Promise<string | null>. */
-export async function collectRepoStatus({ projectRoot, git, incidents = [], selfHealOn = false }) {
+/**
+ * A folder agent from its "Name=folder" form, or null when it is not valid. The folder is relative to the repository
+ * and stays inside it: no absolute path, no `..`, and no leading `:` or `-` (git would read those as pathspec magic
+ * or an option). An empty folder is the whole repository.
+ */
+export function parseCustomAgent(entry) {
+  if (typeof entry !== 'string') return null;
+  const at = entry.indexOf('=');
+  if (at < 1) return null;
+  const name = entry.slice(0, at).trim();
+  const folder = entry.slice(at + 1).trim().replace(/\\/g, '/').replace(/^(\.\/)+/, '').replace(/\/+$/, '') || '.';
+  if (!AGENT_NAME_RE.test(name)) return null;
+  const bad = folder.length > 160 || /^[/~:-]/.test(folder) || /^[A-Za-z]:/.test(folder)
+    || folder.split('/').includes('..') || [...folder].some((c) => c.charCodeAt(0) < 32);
+  return bad ? null : { name, folder };
+}
+
+/** A folder agent's evidence: what git says about one folder. `git` is bound to the repository: (args) => Promise<string | null>. */
+export async function collectFolder({ name, folder }, git) {
+  const base = { area: 'folder', name, folder };
+  const where = folder === '.' ? 'the repository' : folder;
+  // A literal pathspec after `--`: no glob, no magic, never an option.
+  const spec = `:(literal)${folder}`;
+  const listed = await git(['ls-files', '-z', '--', spec]);
+  if (listed === null) return { ...base, status: 'unknown', facts: ['No git repository was found, so this folder could not be read.'] };
+  const files = listed.split('\0').filter(Boolean).length;
+  if (files === 0) return { ...base, status: 'unknown', facts: [`The repository tracks no file under ${where}.`] };
+  const changed = rows(await git(['status', '--porcelain', '--', spec])).length;
+  const last = /^([0-9a-f]{7,40})\t([\s\S]*)$/.exec((await git(['log', '-1', '--format=%h%x09%s', '--', spec])) ?? '');
+  const since = last ? Number((await git(['rev-list', '--count', `${last[1]}..HEAD`])) ?? NaN) : NaN;
+  const facts = [
+    `${n(files, 'file')} tracked under ${where}.`,
+    changed === 0 ? 'Nothing there is uncommitted.' : `${n(changed, 'file')} there changed and not committed.`,
+  ];
+  if (last) facts.push(`It last changed in commit ${last[1]}: "${last[2].slice(0, 120)}".`);
+  if (Number.isFinite(since) && since > 0) facts.push(`${n(since, 'commit')} landed elsewhere since.`);
+  return { ...base, status: changed > 0 ? 'warn' : 'ok', facts };
+}
+
+/**
+ * The reports for one project, in meeting order: the built-in agents named in `agents` (all four by default), then the
+ * folder agents in `custom`. `git` is (cwd, args) => Promise<string | null>.
+ */
+export async function collectRepoStatus({ projectRoot, git, incidents = [], selfHealOn = false, agents = BUILTIN_AREAS, custom = [] }) {
   const repo = findRepo(projectRoot);
   const inRepo = (args) => (repo ? git(repo.root, args) : Promise.resolve(null));
   const name = basename(projectRoot);
-  return {
-    repo: repo && repo.label !== '.' ? `${name}/${repo.label}` : name,
-    reports: [
-      await collectDocs(repo?.root ?? projectRoot, inRepo),
-      await collectCode(inRepo),
-      await collectGraph(projectRoot, inRepo),
-      collectSelfHeal(incidents, selfHealOn),
-    ],
+  const builtin = {
+    docs: () => collectDocs(repo?.root ?? projectRoot, inRepo),
+    code: () => collectCode(inRepo),
+    graph: () => collectGraph(projectRoot, inRepo),
+    selfHeal: () => collectSelfHeal(incidents, selfHealOn),
   };
+  const reports = [];
+  for (const area of BUILTIN_AREAS) if (agents.includes(area)) reports.push(await builtin[area]());
+  // A folder agent's folder is relative to the PROJECT (what the user sees); git runs in the repository, which can be
+  // a clone under code/. A folder outside that clone is not git's to describe.
+  const inClone = (folder) => {
+    if (!repo || repo.label === '.' || folder === '.') return folder;
+    if (folder === repo.label) return '.';
+    return folder.startsWith(`${repo.label}/`) ? folder.slice(repo.label.length + 1) : null;
+  };
+  for (const agent of custom) {
+    const folder = inClone(agent.folder);
+    reports.push(folder === null
+      ? { area: 'folder', name: agent.name, folder: agent.folder, status: 'unknown', facts: [`${agent.folder} is outside the repository ${repo.label}, so git has nothing to say about it.`] }
+      : { ...(await collectFolder({ name: agent.name, folder }, inRepo)), folder: agent.folder });
+  }
+  return { repo: repo && repo.label !== '.' ? `${name}/${repo.label}` : name, reports };
 }
 
 /** The worst known status; `unknown` only when no area could be read. */

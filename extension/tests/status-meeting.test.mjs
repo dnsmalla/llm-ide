@@ -7,7 +7,7 @@ process.env.LLMIDE_JWT_SECRET ||= 'a'.repeat(48);
 process.env.LLMIDE_VAULT_KEY ||= 'b'.repeat(48);
 process.env.NODE_ENV = 'test';
 
-const { runStatusMeeting, minutesOf, MEETING_SCHEMA, PROMPT_REF } = await import('../agents/tasks/status-meeting.mjs');
+const { runStatusMeeting, minutesOf, attendeesOf, MEETING_SCHEMA, PROMPT_REF } = await import('../agents/tasks/status-meeting.mjs');
 
 const AGENTS = ['Docs agent', 'Code agent', 'Graph agent', 'Self-Heal agent'];
 const reports = [
@@ -29,7 +29,7 @@ const reply = JSON.stringify({
   conflicts: ['The graph is older than the code.'],
   actions: [{ owner: 'Code agent', text: 'Commit the 3 files.' }, { owner: 'Graph agent', text: 'Regenerate the graph.' }],
 });
-const OPENING = '[Moderator] Status meeting for demo. On the agenda: documentation, code, graph and Self-Heal.';
+const OPENING = '[Moderator] Status meeting for demo. Attending: Docs agent, Code agent, Graph agent, Self-Heal agent.';
 const VERDICT = 'Overall status: Warning. Docs agent: OK. Code agent: Warning. Graph agent: Warning. Self-Heal agent: Unknown.';
 const CLOSING = `[Moderator] ${VERDICT} These statuses come from the checks, not from the discussion.`;
 
@@ -67,7 +67,10 @@ test('the meeting is the model\'s discussion framed by statuses the collectors d
   assert.equal(h.seen.collect.projectRoot, '/p');
   assert.equal(h.seen.collect.git, h.deps.git);
   assert.equal(h.seen.prompts.length, 1, 'one model call');
-  assert.ok(h.seen.prompts[0].includes(JSON.stringify(reports)));
+  // The model is given each agent under the name it speaks with, never an internal id.
+  assert.ok(h.seen.prompts[0].includes(JSON.stringify(reports.map((r, i) => ({ speaker: AGENTS[i], status: r.status, facts: r.facts })))));
+  assert.ok(h.seen.prompts[0].includes('These agents attend: Docs agent, Code agent, Graph agent, Self-Heal agent.'));
+  assert.deepEqual([h.seen.collect.agents, h.seen.collect.custom], [['docs', 'code', 'graph', 'selfHeal'], []]);
   assert.ok(h.seen.prompts[0].includes('Repository: demo'));
   assert.equal(h.seen.opts[0].promptRef, PROMPT_REF);
   assert.equal(h.seen.opts[0].jsonSchema, MEETING_SCHEMA);
@@ -162,6 +165,47 @@ test('the meeting runs on the model Settings names for it, and on that model onl
   assert.equal(out.summary, `${VERDICT} Written by claude-opus-5-5. The meeting is being filed in the Library.`);
 });
 
+test('attendeesOf: all four by default, only the kept ones when named, plus folder agents with free names', () => {
+  assert.deepEqual(attendeesOf(), { agents: ['docs', 'code', 'graph', 'selfHeal'], custom: [] });
+  assert.deepEqual(attendeesOf({ agents: ['graph', 'docs', 'nonsense'], custom: ['Tests=extension/tests'] }), {
+    agents: ['docs', 'graph'], custom: [{ name: 'Tests', folder: 'extension/tests' }],
+  });
+  assert.deepEqual(attendeesOf({ agents: [], custom: ['Tests=tests'] }), { agents: [], custom: [{ name: 'Tests', folder: 'tests' }] });
+  const refused = [{ agents: [] }, { custom: ['Tests=../x'] }, { custom: ['Moderator=src'] }, { custom: ['code agent=src'] }, { custom: ['Tests=a', 'tests=b'] }];
+  for (const args of refused) assert.throws(() => attendeesOf(args), { code: 'TASK_BAD_ARG' }, JSON.stringify(args));
+});
+
+test('a meeting with an agent removed and a folder agent added: they attend, speak and get a status under their own names', async () => {
+  const picked = [
+    { area: 'code', status: 'warn', facts: ['3 files changed and not committed (1 untracked).'] },
+    { area: 'folder', name: 'Tests', folder: 'extension/tests', status: 'ok', facts: ['2 files tracked under extension/tests.'] },
+  ];
+  const said = JSON.stringify({
+    turns: [{ speaker: 'Code agent', text: '3 files wait.' }, { speaker: 'Tests', text: '2 files tracked.' }, { speaker: 'Docs agent', text: 'I am not in this meeting.' }],
+    summary: '', conflicts: [], actions: [],
+  });
+  const h = harness({ runClaude: async () => said });
+  h.deps.collect = async (input) => { h.seen.collect = input; return { repo: 'demo', reports: picked }; };
+  const out = await h.run({ args: { agents: ['code'], custom: ['Tests=extension/tests'] } });
+  assert.deepEqual([h.seen.collect.agents, h.seen.collect.custom], [['code'], [{ name: 'Tests', folder: 'extension/tests' }]]);
+  assert.ok(h.seen.prompts[0].includes('These agents attend: Code agent, Tests.'));
+  assert.ok(h.seen.prompts[0].includes(JSON.stringify([
+    { speaker: 'Code agent', status: 'warn', facts: picked[0].facts },
+    { speaker: 'Tests', status: 'ok', facts: picked[1].facts },
+  ])));
+  assert.deepEqual(out.output.split('\n'), [
+    '[Moderator] Status meeting for demo. Attending: Code agent, Tests.',
+    '[Code agent] Warning. 3 files wait.',
+    '[Tests] OK. 2 files tracked.',
+    '[Moderator] Overall status: Warning. Code agent: Warning. Tests: OK. These statuses come from the checks, not from the discussion.',
+  ]);
+  // A meeting nobody attends is refused before anything is collected or filed.
+  h.seen.collect = null;
+  await assert.rejects(h.run({ args: { agents: [] } }), { code: 'TASK_BAD_ARG' });
+  assert.equal(h.seen.collect, null);
+  assert.equal(h.seen.finalized.length, 1);
+});
+
 test('a chosen meeting model that cannot be used means no model at all, never another one', async () => {
   const h = harness({ runClaude: async () => reply, tier: 'cheap', route: null });
   const out = await h.run();
@@ -197,8 +241,8 @@ test('the usage limits can stop the meeting\'s model but never swap it for the n
 
 test('a reply where an agent never speaks, or that is not JSON, is not a meeting', async () => {
   const partial = JSON.stringify({ turns: [{ speaker: 'Docs agent', text: 'x' }], summary: 's', conflicts: [], actions: [] });
-  assert.equal(minutesOf(partial), null);
-  assert.equal(minutesOf('not json'), null);
+  assert.equal(minutesOf(partial, AGENTS), null);
+  assert.equal(minutesOf('not json', AGENTS), null);
   const h = harness({ runClaude: async () => partial });
   const out = await h.run();
   assert.deepEqual(out.warnings, ['The model reply was not a usable meeting, so each agent read out its facts.']);
@@ -211,7 +255,7 @@ test('minutesOf caps the turns, the lists and the length of a turn', () => {
     summary: 5,
     conflicts: ['a', '', 7, 'b', 'c', 'd', 'e', 'f'],
     actions: [{ owner: 'Code agent', text: '' }, { text: 'do it' }],
-  }));
+  }), AGENTS);
   assert.equal(m.turns.length, 8);
   assert.equal(m.turns[0].text.length, 1200);
   assert.equal(m.summary, '');
