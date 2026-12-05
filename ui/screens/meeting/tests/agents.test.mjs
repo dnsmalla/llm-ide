@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  DEFAULT_AGENTS, addFolderAgent, attendees, meetingArgs, normalizeFolder, readAgents, removeAgent, removedBuiltins, restoreBuiltin, writeAgents,
+  DEFAULT_AGENTS, addFolderAgent, attendees, meetingArgs, normalizeFolder, readAgents, readModerator, removeAgent, removedBuiltins, restoreBuiltin, writeAgents,
+  writeModerator,
 } from "../agents.ts";
 
 function memoryStorage() {
@@ -67,4 +68,14 @@ test("the list is kept per project, and a damaged record falls back to the defau
   assert.deepEqual(readAgents("/p/odd", storage), { off: ["docs"], custom: [{ name: "Ok", folder: "src" }] });
   storage.setItem("llmide.meeting.agents.v1:/p/none", JSON.stringify({ off: ["docs", "code", "graph", "selfHeal"], custom: [] }));
   assert.deepEqual(readAgents("/p/none", storage), DEFAULT_AGENTS, "a stored list with nobody in it is not kept");
+});
+
+test("who moderates is kept: the app's Moderator unless the user chose themselves", () => {
+  const storage = memoryStorage();
+  assert.equal(readModerator(storage), "agent");
+  writeModerator("user", storage);
+  assert.equal(readModerator(storage), "user");
+  storage.map.set("llmide.meeting.moderator.v1", "nonsense");
+  assert.equal(readModerator(storage), "agent");
+  assert.equal(readModerator({ getItem: () => { throw new Error("blocked"); } }), "agent");
 });

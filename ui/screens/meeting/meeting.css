@@ -64,6 +64,8 @@
 .mt-msg[data-role="user"] { align-self: flex-end; }
 .mt-bubble { min-width: 0; padding: 10px 12px; border: 1px solid var(--tok-color-border); border-radius: 4px 14px 14px 14px; background: var(--tok-color-surface); line-height: 1.5; overflow-wrap: anywhere; transition: border-color .2s, box-shadow .2s; }
 .mt-msg[data-role="user"] .mt-bubble { border-color: transparent; border-radius: 14px 4px 14px 14px; background: color-mix(in srgb, var(--tok-color-accent) 22%, var(--tok-color-surface)); }
+.mt-msg[data-role="note"] { align-self: center; max-width: min(640px, 92%); }
+.mt-msg-note { padding: 6px 14px; border-radius: 12px; background: color-mix(in srgb, var(--tok-color-text-muted) 10%, transparent); color: var(--tok-color-text-muted); font-size: 12px; line-height: 1.45; text-align: center; }
 .mt-msg[data-role="moderator"] .mt-bubble { background: color-mix(in srgb, var(--tok-color-text-muted) 8%, var(--tok-color-surface)); }
 .mt-msg[aria-current="true"] .mt-bubble { border-color: var(--tok-color-success); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tok-color-success) 16%, transparent); }
 .mt-msg-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 4px; }
@@ -89,6 +91,9 @@
 .mt-quick { display: flex; flex-wrap: wrap; gap: 6px; }
 .mt-quick .st-btn { min-height: 28px; padding: 0 12px; border-radius: 999px; }
 .mt-form { display: flex; gap: 8px; align-items: flex-end; }
+/* The microphone while macOS Dictation listens. */
+.mt-mic[aria-pressed="true"] { border-color: var(--tok-color-danger); background: color-mix(in srgb, var(--tok-color-danger) 14%, var(--tok-color-surface2)); color: var(--tok-color-danger); }
+.mt-switch .ui-chip { padding: 5px 14px; font-size: 12px; }
 .mt-input { flex: 1; min-width: 0; min-height: 44px; padding: 10px 12px; line-height: 1.4; resize: none; }
 .mt-ended { display: flex; flex: none; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; padding: 12px 16px; border-top: 1px solid var(--tok-color-border); }
 

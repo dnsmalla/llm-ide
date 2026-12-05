@@ -27,6 +27,9 @@ const deps = (over = {}) => ({
   readSound: () => M.DEFAULT_SOUND,
   writeSound: noop,
   readVoices: () => ({}),
+  readModerator: () => "agent",
+  writeModerator: noop,
+  dictation: { available: false, start: async () => {}, stop: async () => {} },
   ...over,
 });
 const HERE = ["Docs agent", "Code agent", "Graph agent", "Self-Heal agent"];
@@ -172,4 +175,45 @@ test("a window without speech synthesis says the agents answer in text only", ()
   const out = screen({ deps: deps({ voice: voice(false) }) });
   assert.match(out, /This window has no voice, so the agents answer in text only\./);
   assert.doesNotMatch(out, /Voice volume|ui-chip-label">Sound/);
+});
+
+test("the Moderator switch: the app's Moderator by default, and the hint says what each choice means", () => {
+  const out = screen();
+  assert.match(out, /role="group" aria-label="Who moderates the meeting">/);
+  assert.match(out, /aria-pressed="true"[^>]*><span class="ui-chip-label">Agent<\/span>/);
+  assert.match(out, /aria-pressed="false"[^>]*><span class="ui-chip-label">You<\/span>/);
+  assert.match(out, /The app&#x27;s Moderator opens the meeting and asks you when it is not clear who is meant\./);
+  assert.doesNotMatch(out, /This applies to the next meeting/);
+  const you = screen({ deps: deps({ readModerator: () => "user" }) });
+  assert.match(you, /aria-pressed="true"[^>]*><span class="ui-chip-label">You<\/span>/);
+  assert.match(you, /You are the Moderator: you open the meeting and call the agents/);
+  assert.match(you, /<span class="mt-seat-name">Moderator<\/span><span class="mt-seat-turn">You<\/span>/, "the Moderator's seat is the user's");
+  assert.match(screen({ initialChat: chat(), deps: deps({ readModerator: () => "user" }) }), /This applies to the next meeting\./, "a meeting keeps the Moderator it started with");
+});
+
+test("with the user as Moderator: a note opens the meeting, the user's messages carry the name Moderator, and the app's Moderator never speaks", () => {
+  const start = { type: "start", attendees: HERE, moderator: "user" };
+  const mine = (...actions) => [start, ...actions].reduce(M.chatReducer, M.EMPTY_CHAT);
+  const youDeps = deps({ readModerator: () => "user" });
+  const opened = screen({ deps: youDeps, initialChat: mine() });
+  assert.match(opened, /<li class="mt-msg" data-role="note"><span class="mt-msg-note">You are the Moderator\. Here: Docs agent, Code agent, Graph agent, Self-Heal agent\./);
+  assert.equal(count(opened, /data-role="moderator"/g), 0, "no Moderator bubble of the app");
+  const asked = screen({ deps: youDeps, initialChat: mine({ type: "ask", text: "hello", to: null }) });
+  assert.match(asked, /<li class="mt-msg" data-role="user"><div class="mt-bubble"><div class="mt-msg-head"><span class="mt-msg-name">Moderator<\/span><\/div>hello<\/div><\/li>/);
+  assert.match(asked, /<li class="mt-msg" data-role="waiting"><span class="mt-typing">Finding who should answer/, "no icon: nobody of the app has the turn");
+  assert.equal(count(asked, /class="mt-seat" data-turn="asked"/g), 0);
+  const unclear = screen({ deps: youDeps, initialChat: mine({ type: "ask", text: "hello", to: null }, { type: "reply", reply: reply({ speaker: "Moderator", status: null, facts: [], text: "Who should answer?", model: null }) }) });
+  assert.match(unclear, /<li class="mt-msg" data-role="note"><span class="mt-msg-note">Who should answer\?<\/span><\/li>/);
+  // In the meeting the app's Moderator opens, the user's bubble has no name of its own.
+  assert.match(screen({ initialChat: chat({ type: "ask", text: "hello", to: null }) }), /<li class="mt-msg" data-role="user"><div class="mt-bubble">hello<\/div><\/li>/);
+});
+
+test("the microphone: a Speak button beside the message box where the host has Dictation, none elsewhere", () => {
+  const dictation = { available: true, start: async () => {}, stop: async () => {} };
+  const out = screen({ deps: deps({ dictation }), initialChat: chat() });
+  assert.match(out, /<button type="button" class="st-btn mt-mic" aria-pressed="false" aria-label="Speak your message: macOS Dictation writes it into the box">Speak<\/button>/);
+  assert.ok(out.indexOf("mt-mic") > out.indexOf("<textarea") && out.indexOf("mt-mic") < out.indexOf(">Send<"), "between the box and Send");
+  assert.match(screen({ deps: deps({ dictation }), initialChat: chat({ type: "ask", text: "status?", to: "Code agent" }) }), /class="st-btn mt-mic"[^>]*disabled=""/, "not while an agent is asked");
+  assert.doesNotMatch(screen({ initialChat: chat() }), /mt-mic/);
+  assert.doesNotMatch(screen({ deps: deps({ dictation }) }), /mt-mic/, "no message box before the meeting starts");
 });

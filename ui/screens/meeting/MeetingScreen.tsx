@@ -5,8 +5,9 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import { Button, Chip, ErrorText, Field, StatusBanner } from "@llmide/ui-kit";
 import { needsFolderAllowed } from "./meeting-model.ts";
+import { useDictation, type DictationHost } from "./dictation.ts";
 import { DEFAULT_AGENTS, addFolderAgent, attendees, meetingArgs, removeAgent, removedBuiltins, restoreBuiltin, type MeetingAgents, type MeetingArgs } from "./agents.ts";
-import { EMPTY_CHAT, MAX_SAVED_LINES, MODERATOR, STATUS_LABEL, chatReducer, initials, spokenText, transcriptLines, worthSaving, type AgentReply, type ChatMessage, type ChatState } from "./chat.ts";
+import { EMPTY_CHAT, MAX_SAVED_LINES, MODERATOR, STATUS_LABEL, USER, chatReducer, initials, spokenText, transcriptLines, worthSaving, type AgentReply, type ChatMessage, type ChatState, type ModeratorKind } from "./chat.ts";
 import { createMeetingFlow, type FlowIo } from "./flow.ts";
 import { chosenVoice, voiceIndexFor, voiceOrder, type SoundPrefs, type Voice, type VoiceChoices } from "./speech.ts";
 
@@ -28,6 +29,11 @@ export interface MeetingDeps {
   readSound(): SoundPrefs;
   writeSound(prefs: SoundPrefs): void;
   readVoices(): VoiceChoices;
+  /** Who moderates the next meeting: the app's Moderator, or the user. */
+  readModerator(): ModeratorKind;
+  writeModerator(kind: ModeratorKind): void;
+  /** The microphone: macOS Dictation in the message box. */
+  dictation: DictationHost;
 }
 
 /** What an agent's icon shows: waiting its turn, being asked, or speaking. */
@@ -41,8 +47,8 @@ function Avatar({ name, tone, turn = "idle", large = false }: { name: string; to
   return <span className="mt-avatar" data-tone={tone % TONES} data-turn={turn} data-large={large || undefined} aria-hidden="true">{initials(name)}</span>;
 }
 
-/** Who is in the room, as icons. The one whose turn it is changes colour: asked (answering) or speaking (read aloud). */
-export function Room({ people, turnOf }: { people: readonly { name: string; tone: number }[]; turnOf(name: string): Turn }) {
+/** Who is in the room, as icons. The one whose turn it is changes colour: asked (answering) or speaking (read aloud). `you` is the seat that is the user's own. */
+export function Room({ people, turnOf, you = null }: { people: readonly { name: string; tone: number }[]; turnOf(name: string): Turn; you?: string | null }) {
   return (
     <ul className="mt-room" aria-label="In the room">
       {people.map((p) => {
@@ -51,7 +57,7 @@ export function Room({ people, turnOf }: { people: readonly { name: string; tone
           <li key={p.name} className="mt-seat" data-turn={turn}>
             <Avatar name={p.name} tone={p.tone} turn={turn} large />
             <span className="mt-seat-name">{p.name}</span>
-            <span className="mt-seat-turn">{turn === "speaking" ? "Speaking" : turn === "asked" ? "Answering" : ""}</span>
+            <span className="mt-seat-turn">{turn === "speaking" ? "Speaking" : turn === "asked" ? "Answering" : p.name === you ? "You" : ""}</span>
           </li>
         );
       })}
@@ -122,7 +128,17 @@ function AgentsPanel({ agents, toneOf, disabled, onChange, initialAdding = false
 
 /** One message of the chat. A reply opens with its speaker's name, then an agent's status, and can show the evidence behind it. */
 function Message({ message, tone, speaking }: { message: ChatMessage; tone: number; speaking: boolean }) {
-  if (message.role === "user") return <li className="mt-msg" data-role="user"><div className="mt-bubble">{message.text}</div></li>;
+  if (message.role === "note") return <li className="mt-msg" data-role="note"><span className="mt-msg-note">{message.text}</span></li>;
+  if (message.role === "user") {
+    return (
+      <li className="mt-msg" data-role="user">
+        <div className="mt-bubble">
+          {message.speaker !== USER && <div className="mt-msg-head"><span className="mt-msg-name">{message.speaker}</span></div>}
+          {message.text}
+        </div>
+      </li>
+    );
+  }
   return (
     <li className="mt-msg" data-role={message.role} aria-current={speaking ? "true" : undefined}>
       <Avatar name={message.speaker} tone={tone} turn={speaking ? "speaking" : "idle"} />
@@ -153,6 +169,13 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
   initialNeedsAllow?: boolean;
 }) {
   const [chat, dispatch] = useReducer(chatReducer, initialChat);
+  // Who moderates the next meeting is the user's choice; a meeting keeps the one it started with.
+  const [moderator, setModerator] = useState<ModeratorKind>(() => deps.readModerator());
+  const changeModerator = (kind: ModeratorKind) => {
+    setModerator(kind);
+    deps.writeModerator(kind);
+  };
+  const youModerate = (chat.phase === "idle" ? moderator : chat.moderator) === "user";
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
   // The question the core refused because the project folder is not on the allowed list yet; it is asked again once allowed.
@@ -192,6 +215,8 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
   /** Reads a reply aloud, the speaker's name first. Resolves when it was said, or at once when the voice is off. */
   const say = (reply: AgentReply): Promise<void> => {
     if (!soundRef.current.on || !canSpeak || !activeRef.current) return Promise.resolve();
+    // With the user as Moderator the app has no Moderator voice: its line is a note on the screen.
+    if (reply.speaker === MODERATOR && youModerate) return Promise.resolve();
     setSpeaking(reply.speaker);
     const options = { voice: voiceIndexFor(reply.speaker, voiceOrder(here), deps.voice.voiceCount()), voiceName: chosenVoice(reply.speaker, deps.readVoices()), volume: soundRef.current.volume };
     return deps.voice.speak(spokenText(reply), options).then(() => setSpeaking((now) => (now === reply.speaker ? null : now)));
@@ -245,16 +270,21 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
       else setError(e instanceof Error ? e.message : String(e));
     },
   };
+  // The microphone writes into the message box. It is stopped when a question goes out, so that it does not write
+  // down the agents' voices.
+  const mic = useDictation(deps.dictation, inputRef, draft, active);
   /** The user's own message or button. */
   const send = (question: string, to: string | null) => {
     const asked = question.trim();
     if (!asked || flow.busy()) return;
+    mic.stop();
     hush();
     setDraft("");
     flow.ask(io, asked, to);
   };
   const askEveryone = () => {
     if (flow.busy()) return;
+    mic.stop();
     hush();
     flow.askEach(io, STATUS_QUESTION, here);
   };
@@ -267,7 +297,7 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
     setError(null);
     setBlocked(null);
     flow.open();
-    dispatch({ type: "start", attendees: here });
+    dispatch({ type: "start", attendees: here, moderator });
   };
   const stopWaiting = () => {
     flow.stop();
@@ -279,6 +309,7 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
   };
   const end = () => {
     flow.close();
+    mic.stop();
     hush();
     setBlocked(null);
     dispatch({ type: "end" });
@@ -301,10 +332,13 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
   };
   const turnOf = (name: string): Turn => {
     if (speaking === name) return "speaking";
-    if (chat.waiting === name || (chat.waiting === "the agents" && name === MODERATOR)) return "asked";
+    // While the app works out who is meant, its Moderator has the turn; not when the Moderator is the user.
+    if (chat.waiting === name || (chat.waiting === "the agents" && name === MODERATOR && !youModerate)) return "asked";
     return "idle";
   };
   const lastSpoken = speaking === null ? -1 : chat.messages.map((m) => m.speaker).lastIndexOf(speaking);
+  // Whose icon the waiting row shows: the agent that was called, the app's Moderator while it finds who is meant, or nobody's.
+  const waitingFor = chat.waiting === "the agents" ? (youModerate ? null : MODERATOR) : chat.waiting;
 
   return (
     <section className="mt-screen st-root" aria-label="Agent meeting">
@@ -317,6 +351,17 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
           <div className="mt-card">
             <h3 className="mt-label">Project</h3>
             <p className="mt-value">{projectRoot ? projectName(projectRoot) : "No project open"}</p>
+          </div>
+          <div className="mt-card">
+            <h3 className="mt-label">Moderator</h3>
+            <div className="mt-actions mt-switch" role="group" aria-label="Who moderates the meeting">
+              <Chip label="Agent" active={moderator === "agent"} onClick={() => changeModerator("agent")} />
+              <Chip label="You" active={moderator === "user"} onClick={() => changeModerator("user")} />
+            </div>
+            <p className="mt-hint">
+              {moderator === "user" ? "You are the Moderator: you open the meeting and call the agents, and the app's Moderator stays silent." : "The app's Moderator opens the meeting and asks you when it is not clear who is meant."}
+              {chat.phase !== "idle" && moderator !== chat.moderator ? " This applies to the next meeting." : ""}
+            </p>
           </div>
           {projectRoot && (
             <div className="mt-card">
@@ -352,7 +397,7 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
         </div>
         <div className="mt-card mt-room-card">
           <h3 className="mt-label">In the room</h3>
-          <Room people={people} turnOf={turnOf} />
+          <Room people={people} turnOf={turnOf} you={youModerate ? MODERATOR : null} />
         </div>
       </aside>
 
@@ -380,7 +425,7 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
               {chat.messages.map((m, i) => <Message key={m.id} message={m} tone={toneOf(m.speaker)} speaking={i === lastSpoken} />)}
               {chat.waiting !== null && (
                 <li className="mt-msg" data-role="waiting">
-                  <Avatar name={chat.waiting === "the agents" ? MODERATOR : chat.waiting} tone={toneOf(chat.waiting === "the agents" ? MODERATOR : chat.waiting)} turn="asked" />
+                  {waitingFor !== null && <Avatar name={waitingFor} tone={toneOf(waitingFor)} turn="asked" />}
                   <span className="mt-typing">{chat.waiting === "the agents" ? "Finding who should answer" : `${chat.waiting} is checking`}<span className="mt-dots" aria-hidden="true"><i /><i /><i /></span></span>
                   <Button onClick={stopWaiting}>Stop</Button>
                 </li>
@@ -420,8 +465,15 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
                   }
                 }}
               />
+              {deps.dictation.available && (
+                // Not the kit's Button: the press must not take the focus from the message box, where Dictation writes.
+                <button type="button" className="st-btn mt-mic" aria-pressed={mic.listening} aria-label="Speak your message: macOS Dictation writes it into the box" disabled={chat.waiting !== null || speaking !== null} onMouseDown={(e) => e.preventDefault()} onClick={mic.toggle}>
+                  {mic.listening ? "Stop" : "Speak"}
+                </button>
+              )}
               <Button tone="primary" onClick={() => send(draft, null)} disabled={chat.waiting !== null || draft.trim() === ""}>Send</Button>
             </div>
+            {mic.error && <p className="mt-hint" role="status">{mic.error}</p>}
           </footer>
         )}
         {chat.phase === "ended" && (

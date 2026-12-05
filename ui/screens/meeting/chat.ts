@@ -9,7 +9,11 @@ export const MODERATOR = "Moderator";
 /** The user's name in the chat and in the saved meeting. */
 export const USER = "You";
 
-export type ChatRole = "user" | "agent" | "moderator";
+/** Who moderates the meeting: the app's Moderator, or the user. */
+export type ModeratorKind = "agent" | "user";
+
+/** "note" is a line of the app itself (not a speaker): it is shown, never read aloud and never saved. */
+export type ChatRole = "user" | "agent" | "moderator" | "note";
 
 export interface ChatMessage {
   id: number;
@@ -40,16 +44,18 @@ export type ChatPhase = "idle" | "open" | "ended";
 
 export interface ChatState {
   phase: ChatPhase;
+  /** Who moderates this meeting; fixed when it starts. */
+  moderator: ModeratorKind;
   messages: ChatMessage[];
   /** Who the user is waiting for ("Docs agent", or "the agents" when the core decides), or null. */
   waiting: string | null;
   nextId: number;
 }
 
-export const EMPTY_CHAT: ChatState = Object.freeze({ phase: "idle", messages: [], waiting: null, nextId: 1 }) as ChatState;
+export const EMPTY_CHAT: ChatState = Object.freeze({ phase: "idle", moderator: "agent", messages: [], waiting: null, nextId: 1 }) as ChatState;
 
 export type ChatAction =
-  | { type: "start"; attendees: readonly string[] }
+  | { type: "start"; attendees: readonly string[]; moderator?: ModeratorKind }
   | { type: "ask"; text: string; to: string | null }
   | { type: "reply"; reply: AgentReply }
   | { type: "failed" }
@@ -67,7 +73,12 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
   switch (action.type) {
     case "start": {
       const here = action.attendees.join(", ");
-      return add({ ...EMPTY_CHAT, phase: "open" }, plain("moderator", MODERATOR, `The meeting is open. Here: ${here}. Nobody speaks until you ask: call an agent by name, or use the buttons under the chat.`), null);
+      const moderator = action.moderator ?? "agent";
+      const opened: ChatState = { ...EMPTY_CHAT, phase: "open", moderator };
+      // The user as Moderator opens the meeting themselves: the app only notes who is here.
+      return moderator === "user"
+        ? add(opened, plain("note", "", `You are the Moderator. Here: ${here}. Call an agent by name, or use the buttons under the chat.`), null)
+        : add(opened, plain("moderator", MODERATOR, `The meeting is open. Here: ${here}. Nobody speaks until you ask: call an agent by name, or use the buttons under the chat.`), null);
     }
     case "ask": {
       // One question at a time: a second one waits until the first is answered.
@@ -76,13 +87,15 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       // A question asked again because it got no answer (stopped, failed, folder not allowed yet) is not written twice.
       const last = state.messages[state.messages.length - 1];
       if (last?.role === "user" && last.text === action.text) return { ...state, waiting };
-      return add(state, plain("user", USER, action.text), waiting);
+      // The user speaks under the name Moderator when they moderate.
+      return add(state, plain("user", state.moderator === "user" ? MODERATOR : USER, action.text), waiting);
     }
     case "reply": {
       if (state.phase !== "open") return state;
       const r = action.reply;
-      const role: ChatRole = r.speaker === MODERATOR ? "moderator" : "agent";
-      return add(state, { role, speaker: r.speaker, text: r.text, status: r.status, facts: r.facts, model: r.model, note: r.note }, null);
+      // With the user as Moderator, the app's "who should answer?" is a note: there is no second Moderator to say it.
+      const role: ChatRole = r.speaker !== MODERATOR ? "agent" : state.moderator === "user" ? "note" : "moderator";
+      return add(state, { role, speaker: role === "note" ? "" : r.speaker, text: r.text, status: r.status, facts: r.facts, model: r.model, note: r.note }, null);
     }
     case "failed":
       return state.waiting === null ? state : { ...state, waiting: null };
@@ -122,7 +135,7 @@ export const MAX_SAVED_LINES = 200;
 
 /** The chat as the core files it: one "Speaker<TAB>text" per message (extension/agents/tasks/status-meeting.mjs fileChat). */
 export function transcriptLines(messages: readonly ChatMessage[]): string[] {
-  return messages.slice(0, MAX_SAVED_LINES).map((m) => `${m.speaker}\t${m.text.replace(/\s+/g, " ").slice(0, 1200)}`);
+  return messages.filter((m) => m.role !== "note").slice(0, MAX_SAVED_LINES).map((m) => `${m.speaker}\t${m.text.replace(/\s+/g, " ").slice(0, 1200)}`);
 }
 
 /** True when the chat holds something worth saving: at least one question and one answer. */

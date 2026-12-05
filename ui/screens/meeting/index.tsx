@@ -6,7 +6,9 @@ import { core, shellBus, type SectionProps } from "@llmide/screens/shell";
 import { registeredProjectId } from "../tasks/project.ts";
 import { MeetingScreen, type MeetingDeps } from "./MeetingScreen.tsx";
 import { allowProjectFolder, askAgent, meetingModelLabel, saveChat, type MeetingRunDeps } from "./meeting-model.ts";
-import { readAgents, writeAgents } from "./agents.ts";
+import { readAgents, readModerator, writeAgents, writeModerator } from "./agents.ts";
+import { invokeHost, isHostAvailable } from "../shell/host.ts";
+import { isMacPlatform } from "../chat/Composer.tsx";
 import { createVoice, readSound, readVoices, writeSound } from "./speech.ts";
 
 const run: MeetingRunDeps = { core, projectId: (root) => registeredProjectId(core, root) };
@@ -27,6 +29,14 @@ export default function Meeting({ active, projectRoot }: SectionProps) {
     readSound: () => readSound(),
     writeSound: (prefs) => writeSound(prefs),
     readVoices: () => readVoices(),
+    readModerator: () => readModerator(),
+    writeModerator: (kind) => writeModerator(kind),
+    // The Mac host starts the system's own Dictation in the focused box (as the Chat composer's mic does).
+    dictation: {
+      available: isHostAvailable() && isMacPlatform(),
+      start: () => invokeHost<void>("start_system_dictation"),
+      stop: () => invokeHost<void>("stop_system_dictation"),
+    },
   }), []);
   return <MeetingScreen active={active} projectRoot={projectRoot} deps={deps} />;
 }

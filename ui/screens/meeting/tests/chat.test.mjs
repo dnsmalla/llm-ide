@@ -73,3 +73,18 @@ test("a question asked again because it got no answer is written once; after an 
   s = chatReducer(chatReducer(s, { type: "reply", reply: reply() }), ask);
   assert.equal(s.messages.filter((m) => m.role === "user").length, 2);
 });
+
+test("with the user as Moderator: a note opens the meeting, the user speaks as Moderator, and the app's own Moderator line is a note", () => {
+  let s = run({ type: "start", attendees: ["Code agent"], moderator: "user" });
+  assert.deepEqual([s.phase, s.moderator, s.messages.length], ["open", "user", 1]);
+  assert.deepEqual([s.messages[0].role, s.messages[0].speaker], ["note", ""]);
+  assert.match(s.messages[0].text, /^You are the Moderator\. Here: Code agent\./);
+  s = chatReducer(s, { type: "ask", text: "hello", to: null });
+  assert.deepEqual([s.messages.at(-1).role, s.messages.at(-1).speaker], ["user", "Moderator"]);
+  s = chatReducer(s, { type: "reply", reply: reply({ speaker: "Moderator", status: null, facts: [], text: "Who should answer?", model: null }) });
+  assert.deepEqual([s.messages.at(-1).role, s.messages.at(-1).speaker, s.messages.at(-1).text], ["note", "", "Who should answer?"]);
+  s = chatReducer(chatReducer(s, { type: "ask", text: "Code agent, status?", to: null }), { type: "reply", reply: reply() });
+  assert.deepEqual(transcriptLines(s.messages), ["Moderator\thello", "Moderator\tCode agent, status?", "Code agent\tWarning. Three files wait."], "notes are not saved");
+  assert.equal(run({ type: "start", attendees: ["Code agent"] }).moderator, "agent", "the app's Moderator unless the user chose otherwise");
+  assert.equal(chatReducer(s, { type: "reset" }), EMPTY_CHAT);
+});

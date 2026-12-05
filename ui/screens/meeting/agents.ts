@@ -2,6 +2,7 @@
 // name and a folder of the project and reports what git says about that folder (extension/agents/repo-status.mjs
 // collectFolder). The list lives in the webview's storage, one key per project root. The core checks every value again.
 import { isRecord } from "../../kit/src/decode.ts";
+import type { ModeratorKind } from "./chat.ts";
 
 export interface BuiltinAgent { id: string; label: string; about: string }
 export const BUILTIN_AGENTS: readonly BuiltinAgent[] = [
@@ -27,6 +28,17 @@ const PREFIX = "llmide.meeting.agents.v1:";
 const NAME_RE = /^[\p{L}\p{N}][\p{L}\p{N} _-]{0,29}$/u;
 // "you" is the user's own name in the chat (chat.ts USER).
 const RESERVED = new Set(["moderator", "note taker", "you", ...BUILTIN_AGENTS.map((a) => a.label.toLowerCase())]);
+
+const MODERATOR_KEY = "llmide.meeting.moderator.v1";
+
+/** Who moderates the next meeting, as the user last chose: the app's Moderator unless they chose themselves. */
+export function readModerator(storage: Pick<Storage, "getItem"> | undefined = globalThis.localStorage): ModeratorKind {
+  try { return storage?.getItem(MODERATOR_KEY) === "user" ? "user" : "agent"; } catch { return "agent"; }
+}
+
+export function writeModerator(kind: ModeratorKind, storage: Pick<Storage, "setItem"> | undefined = globalThis.localStorage): void {
+  try { storage?.setItem(MODERATOR_KEY, kind); } catch { /* this session only */ }
+}
 
 /** A folder as the core accepts it: relative to the project and inside it. "" is the whole project ("."). Null when refused. */
 export function normalizeFolder(input: string): string | null {
