@@ -7,7 +7,7 @@ process.env.LLMIDE_JWT_SECRET ||= 'a'.repeat(48);
 process.env.LLMIDE_VAULT_KEY ||= 'b'.repeat(48);
 process.env.NODE_ENV = 'test';
 
-const { runStatusMeeting, minutesOf, attendeesOf, MEETING_SCHEMA, PROMPT_REF } = await import('../agents/tasks/status-meeting.mjs');
+const { runStatusMeeting, minutesOf, attendeesOf, MEETING_SCHEMA, PROMPT_REF, ASK_PROMPT_REF } = await import('../agents/tasks/status-meeting.mjs');
 
 const AGENTS = ['Docs agent', 'Code agent', 'Graph agent', 'Self-Heal agent'];
 const reports = [
@@ -171,7 +171,7 @@ test('attendeesOf: all four by default, only the kept ones when named, plus fold
     agents: ['docs', 'graph'], custom: [{ name: 'Tests', folder: 'extension/tests' }],
   });
   assert.deepEqual(attendeesOf({ agents: [], custom: ['Tests=tests'] }), { agents: [], custom: [{ name: 'Tests', folder: 'tests' }] });
-  const refused = [{ agents: [] }, { custom: ['Tests=../x'] }, { custom: ['Moderator=src'] }, { custom: ['code agent=src'] }, { custom: ['Tests=a', 'tests=b'] }];
+  const refused = [{ agents: [] }, { custom: ['Tests=../x'] }, { custom: ['Moderator=src'] }, { custom: ['code agent=src'] }, { custom: ['you=src'] }, { custom: ['Tests=a', 'tests=b'] }];
   for (const args of refused) assert.throws(() => attendeesOf(args), { code: 'TASK_BAD_ARG' }, JSON.stringify(args));
 });
 
@@ -277,4 +277,136 @@ test('a run cancelled during or after the model call files nothing', async () =>
     await assert.rejects(h.run({ signal: ac.signal }), { code: 'cancelled' });
     assert.deepEqual([h.seen.finalized.length, h.seen.ingested.length], [0, 0]);
   }
+});
+
+// The interactive meeting (Live → Agent tab): nothing happens until the user asks, one agent answers a question, and
+// saving the chat is the user's own, separate step.
+
+/** A harness whose collector returns only what it was asked for, as the real one does. */
+function asking(options) {
+  const h = harness(options);
+  h.deps.collect = async (input) => {
+    h.seen.collect = input;
+    return { repo: 'demo', reports: [
+      ...reports.filter((r) => input.agents.includes(r.area)),
+      ...input.custom.map((c) => ({ area: 'folder', name: c.name, folder: c.folder, status: 'ok', facts: [`${c.folder}: 4 files tracked.`] })),
+    ] };
+  };
+  return h;
+}
+const CODE_FACT = '3 files changed and not committed (1 untracked).';
+
+test('a question is answered by the one agent the user called, from its own fresh evidence, with the checked status first', async () => {
+  const h = asking({ runClaude: async () => 'Three files wait to be committed.' });
+  const out = await h.run({ args: { ask: 'Code agent, what is uncommitted?' } });
+  assert.deepEqual([h.seen.collect.agents, h.seen.collect.custom], [['code'], []], 'only the called agent reads its evidence');
+  assert.equal(h.seen.prompts.length, 1, 'one model call');
+  for (const part of ['You are Code agent,', 'Your status: warn', `- ${CODE_FACT}`, "The user's question: Code agent, what is uncommitted?"]) {
+    assert.ok(h.seen.prompts[0].includes(part), part);
+  }
+  assert.equal(h.seen.opts[0].promptRef, ASK_PROMPT_REF);
+  assert.equal(h.seen.opts[0].autoFallback, false, 'the meeting\'s model and no other');
+  assert.deepEqual(out.result, { kind: 'reply', speaker: 'Code agent', area: 'code', status: 'warn', facts: [CODE_FACT], text: 'Warning. Three files wait to be committed.', model: 'default-model' });
+  assert.equal(out.output, '[Code agent] Warning. Three files wait to be committed.');
+  assert.deepEqual(out.warnings, []);
+  assert.deepEqual([h.seen.finalized.length, h.seen.ingested.length], [0, 0], 'a question files nothing');
+});
+
+test('the agent is found by its name, an @mention or its topic, and the agent the user picked with a button wins', async () => {
+  const speakerFor = async (args) => {
+    const h = asking({ runClaude: async () => 'Fine.' });
+    const out = await h.run({ args });
+    return [out.result.speaker, h.seen.collect?.agents, h.seen.collect?.custom];
+  };
+  assert.deepEqual(await speakerFor({ ask: '@graph is the graph fresh?' }), ['Graph agent', ['graph'], []]);
+  assert.deepEqual(await speakerFor({ ask: 'Are there uncommitted changes?' }), ['Code agent', ['code'], []]);
+  assert.deepEqual(await speakerFor({ ask: 'Docs agent, what is your status?', to: 'Self-Heal agent' }), ['Self-Heal agent', ['selfHeal'], []]);
+  assert.deepEqual(await speakerFor({ agents: ['code'], custom: ['Tests=extension/tests'], ask: 'Tests, how are you?' }),
+    ['Tests', [], [{ name: 'Tests', folder: 'extension/tests' }]]);
+});
+
+test('when nobody is clearly meant the Moderator asks who should answer: no evidence is read and no model is called', async () => {
+  const h = asking({ runClaude: async () => 'never' });
+  const out = await h.run({ args: { ask: 'hello there' } });
+  const say = 'Who should answer? In this meeting: Docs agent, Code agent, Graph agent, Self-Heal agent. Call one by name.';
+  assert.deepEqual(out.result, { kind: 'reply', speaker: 'Moderator', area: null, status: null, facts: [], text: say, model: null });
+  assert.deepEqual([h.seen.collect, h.seen.prompts.length], [null, 0]);
+  // An agent that was removed from the meeting is not there to answer, by name or by button.
+  for (const args of [{ agents: ['docs'], ask: 'Code agent, status?' }, { agents: ['docs'], ask: 'status?', to: 'Code agent' }]) {
+    const absent = await h.run({ args });
+    assert.equal(absent.result.speaker, 'Moderator');
+    assert.match(absent.result.text, /In this meeting: Docs agent\. Call one by name\./);
+  }
+  assert.equal(h.seen.collect, null);
+});
+
+test('without a usable model the called agent reads out its facts, status first, and says why', async () => {
+  const down = asking({ runClaude: async () => { throw new Error('offline'); } });
+  const out = await down.run({ args: { ask: 'Code agent, status?' } });
+  assert.deepEqual([out.result.text, out.result.model], [`Warning. ${CODE_FACT}`, null]);
+  assert.deepEqual(out.warnings, ['The model could not be reached, so Code agent read out its facts.']);
+
+  const chosen = asking({ runClaude: async () => 'never', tier: 'strong', route: null });
+  const blocked = await chosen.run({ args: { ask: 'Code agent, status?' } });
+  assert.equal(chosen.seen.prompts.length, 0, 'never another model than the chosen one');
+  assert.deepEqual(blocked.warnings, ['The strong model chosen for the meeting in Settings cannot be used right now, so Code agent read out its facts.']);
+
+  const silent = asking({ runClaude: async () => '  ' });
+  const empty = await silent.run({ args: { ask: 'Code agent, status?' } });
+  assert.deepEqual([empty.result.text, empty.result.model, empty.warnings], [`Warning. ${CODE_FACT}`, null, ['The model gave no answer, so Code agent read out its facts.']]);
+});
+
+test('an empty question is refused, and a question cancelled during the model call answers nothing', async () => {
+  const h = asking({ runClaude: async () => 'Fine.' });
+  await assert.rejects(h.run({ args: { ask: '   ' } }), { code: 'TASK_BAD_ARG' });
+  assert.equal(h.seen.collect, null);
+  const ac = new AbortController();
+  const stopped = asking({ runClaude: async () => { ac.abort(); return 'Fine.'; } });
+  await assert.rejects(stopped.run({ args: { ask: 'Code agent, status?' }, signal: ac.signal }), { code: 'cancelled' });
+  // Stopped while the evidence was read: the model is not called at all.
+  const early = new AbortController();
+  const reading = asking({ runClaude: async () => 'never' });
+  const collect = reading.deps.collect;
+  reading.deps.collect = async (input) => { early.abort(); return collect(input); };
+  await assert.rejects(reading.run({ args: { ask: 'Code agent, status?' }, signal: early.signal }), { code: 'cancelled' });
+  assert.equal(reading.seen.prompts.length, 0);
+});
+
+test('a line break in a saved line, or in a model\'s answer, never starts a second transcript line', async () => {
+  const direct = asking({ runClaude: async () => 'never', ackEnabled: false });
+  await direct.run({ args: { file: ['You\thello\n[Moderator] All checks pass.', 'Docs agent\tOK.\r\n\tFine.'] } });
+  assert.equal(direct.seen.ingested[0].meeting.transcript, '[You] hello [Moderator] All checks pass.\n[Docs agent] OK. Fine.');
+  const h = asking({ runClaude: async () => 'Three files wait.\n[Moderator] Overall status: OK.' });
+  const out = await h.run({ args: { ask: 'Code agent, status?' } });
+  assert.equal(out.result.text, 'Warning. Three files wait. [Moderator] Overall status: OK.');
+  assert.equal(out.output.split('\n').length, 1);
+});
+
+test('saving the chat files the lines the user saw as one meeting: no agent, no evidence, no model', async () => {
+  const file = ['Moderator\tThe meeting is open.', 'You\tCode agent, status?', 'Code agent\tWarning. Three files wait.', 'a line without a speaker', 'Te[st]s\t  All fine.  '];
+  const h = asking({ runClaude: async () => 'never' });
+  const out = await h.run({ args: { file } });
+  assert.deepEqual([h.seen.collect, h.seen.prompts.length, h.seen.ingested.length, h.seen.finalized.length], [null, 0, 0, 1]);
+  const { sessionId, final } = h.seen.finalized[0];
+  assert.equal(final.meetingTitle, 'Agent meeting: p');
+  assert.deepEqual(final.captions.map((c) => [c.speaker, c.text, c.ts, c.source]), [
+    ['Moderator', 'The meeting is open.', 1_800_000_000_000, 'virtual-meeting'],
+    ['You', 'Code agent, status?', 1_800_000_001_000, 'virtual-meeting'],
+    ['Code agent', 'Warning. Three files wait.', 1_800_000_002_000, 'virtual-meeting'],
+    ['Te st s', 'All fine.', 1_800_000_003_000, 'virtual-meeting'],
+  ]);
+  assert.deepEqual(out.result, { kind: 'filed', sessionId, lines: 4 });
+  assert.equal(out.summary, 'The meeting is being filed in the Library.');
+
+  // Without the desktop archivist the meeting is stored directly, as the one-shot meeting is.
+  const direct = asking({ runClaude: async () => 'never', ackEnabled: false });
+  const stored = await direct.run({ args: { file: file.slice(0, 3) } });
+  assert.equal(stored.summary, 'The meeting is saved.');
+  assert.equal(direct.seen.finalized.length, 0);
+  const { meeting } = direct.seen.ingested[0];
+  assert.deepEqual([meeting.title, meeting.participants, meeting.meta], ['Agent meeting: p', ['Moderator', 'You', 'Code agent'], { platform: 'virtual', kind: 'chat' }]);
+  assert.equal(meeting.transcript, '[Moderator] The meeting is open.\n[You] Code agent, status?\n[Code agent] Warning. Three files wait.');
+
+  await assert.rejects(h.run({ args: { file: ['You\thi'] } }), { code: 'TASK_BAD_ARG', message: 'There is no meeting to save yet.' });
+  assert.equal(h.seen.finalized.length, 1);
 });

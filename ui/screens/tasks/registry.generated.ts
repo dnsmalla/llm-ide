@@ -865,6 +865,19 @@ export const TASKS: readonly TaskDef[] = [
           "type": "string[]",
           "maxLength": 200,
           "maxItems": 6
+        },
+        "ask": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "to": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "file": {
+          "type": "string[]",
+          "maxLength": 2100,
+          "maxItems": 200
         }
       },
       "timeoutSeconds": 300

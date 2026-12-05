@@ -7,7 +7,12 @@
 // speaker, and the Moderator's verdict (built here) has the last word. With the desktop archivist the meeting is
 // finalized as a live capture and filed in the Library like a meeting the Chrome extension captured. When the model
 // cannot answer, the meeting still holds: each agent reads out its facts.
+//
+// The same task also serves the interactive meeting of the Live → Agent tab, where nothing happens until the user
+// asks: `args.ask` is one question, answered by the one agent the user called (agents/meeting-route.mjs) from its
+// own fresh evidence; `args.file` saves the chat the user ended. Neither files anything by itself.
 import { randomUUID } from 'node:crypto';
+import { basename } from 'node:path';
 import { runClaude as defaultRunClaude, ranOn, tryParseJSON } from '../../providers/runtime.mjs';
 import { featureTierName, resolveFeatureRoute } from '../../providers/tier-routing.mjs';
 import { loadPrompt } from '../../core/prompts.mjs';
@@ -18,10 +23,16 @@ import { listIncidents } from '../../kb/incidents.mjs';
 import { ingestMeeting } from '../../kb/meetings.mjs';
 import { finalizeSession, liveAckEnabled } from '../live-sessions.mjs';
 import { BUILTIN_AREAS, MAX_CUSTOM_AGENTS, collectRepoStatus, overallOf, parseCustomAgent } from '../repo-status.mjs';
+import { routeQuestion } from '../meeting-route.mjs';
 
 // The prompt text lives in schema/prompts/status-meeting.md; its version is recorded on each usage row.
 const PROMPT = loadPrompt('status-meeting');
 export const PROMPT_REF = PROMPT.ref;
+// The interactive meeting's prompt: one agent answers one question (schema/prompts/status-meeting-ask.md).
+const ASK_PROMPT = loadPrompt('status-meeting-ask');
+export const ASK_PROMPT_REF = ASK_PROMPT.ref;
+const MAX_QUESTION = 1000;
+const MAX_FILED_LINES = 200;
 
 export const MODERATOR = 'Moderator';
 /** Speaks the model-written summary, conflicts and actions, so they never read as the Moderator's verdict. */
@@ -41,7 +52,8 @@ export const MEETING_SCHEMA = O({
   actions: { type: 'array', items: O({ owner: S, text: S }) },
 });
 
-const text = (v) => (typeof v === 'string' ? v.trim().slice(0, MAX_TEXT) : '');
+// One line, always: a line break inside a text would start a forged "[Speaker] ..." line in the filed transcript.
+const text = (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, MAX_TEXT) : '');
 const list = (v) => (Array.isArray(v) ? v : []);
 const fail = (code, message) => Object.assign(new Error(message), { code });
 
@@ -55,7 +67,8 @@ const speakerOf = (report) => (report.area === 'folder' ? report.name : SPEAKERS
  */
 export function attendeesOf(args = {}) {
   const agents = Array.isArray(args.agents) ? BUILTIN_AREAS.filter((area) => args.agents.includes(area)) : [...BUILTIN_AREAS];
-  const taken = new Set([MODERATOR, NOTE_TAKER, ...Object.values(SPEAKERS)].map((name) => name.toLowerCase()));
+  // "You" is the user's own name in the chat of the interactive meeting.
+  const taken = new Set([MODERATOR, NOTE_TAKER, 'You', ...Object.values(SPEAKERS)].map((name) => name.toLowerCase()));
   const custom = [];
   for (const entry of Array.isArray(args.custom) ? args.custom.slice(0, MAX_CUSTOM_AGENTS) : []) {
     const agent = parseCustomAgent(entry);
@@ -129,10 +142,144 @@ function meetingModel(userId, deps) {
   return stopped ? { blocked: `The usage limits set in Settings do not allow ${target.model} right now` } : { opts };
 }
 
+/**
+ * One call on the meeting's model and no other. Resolves `{ reply, model, why }`: `why` is null when the model
+ * answered, else the reason no model text is available (the caller says what it did instead).
+ */
+async function callMeetingModel({ userId, prompt, promptRef, maxTokens, jsonSchema = null, signal, deps }) {
+  const choice = meetingModel(userId, deps);
+  if (choice.blocked) return { reply: null, model: null, why: choice.blocked };
+  let model = null;
+  try {
+    const reply = await (deps.runClaude ?? defaultRunClaude)(prompt, {
+      userId, maxTokens, promptRef, signal, ...(jsonSchema ? { jsonSchema } : {}),
+      // This model or none: `autoFallback: false` stops the usage ledger swapping the model (meetingModel made the
+      // limits check), and no `routeFallback` is passed, so a failed call is never retried on another model.
+      ...choice.opts, autoFallback: false, onModel: (_asked, ran) => { model = ran?.model ?? null; },
+    });
+    return { reply, model, why: null };
+  } catch {
+    return { reply: null, model: null, why: 'The model could not be reached' };
+  }
+}
+
+/**
+ * Files the lines as one meeting and returns `{ sessionId, archived }`. With the desktop archivist the meeting is
+ * held as a live capture, which the archivist writes into the Library; without it the meeting is stored as a row.
+ */
+function fileLines({ userId, title, said, startedAt, participants, meta, deps }) {
+  const sessionId = randomUUID();
+  const archived = (deps.ackEnabled ?? liveAckEnabled)();
+  if (archived) {
+    // One second apart: a virtual meeting has no speaking times, so the stamps only keep the order.
+    const captions = said.map((line, i) => ({ ...line, ts: startedAt + i * 1000, source: 'virtual-meeting' }));
+    (deps.finalize ?? finalizeSession)(userId, sessionId, {
+      captions, meetingTitle: title, startedAt, durationSec: captions.length, language: 'en',
+    });
+  } else {
+    // No archivist (LLMIDE_LIVE_ACK unset). A finalized live session is dropped after 30 minutes TOGETHER WITH its
+    // `meetings` row (live-sessions.mjs evictOld), so the meeting is stored directly and never enters the live map.
+    (deps.ingest ?? ingestMeeting)(userId, {
+      id: sessionId,
+      title,
+      date: new Date(startedAt).toISOString(),
+      duration: said.length,
+      language: 'en',
+      participants,
+      transcript: said.map((line) => `[${line.speaker}] ${line.text}`).join('\n'),
+      meta,
+    });
+  }
+  return { sessionId, archived };
+}
+
+/**
+ * The interactive meeting, one turn: the agent the user called answers the question from evidence collected now.
+ * Nobody clearly meant → the Moderator asks who should answer; no evidence is collected and no model is called.
+ */
+async function answerQuestion({ userId, projectRoot, args, attending, signal, deps }) {
+  const question = typeof args.ask === 'string' ? args.ask.trim().slice(0, MAX_QUESTION) : '';
+  if (!question) throw fail('TASK_BAD_ARG', 'Ask the agents a question.');
+  const here = [
+    ...attending.agents.map((area) => ({ speaker: SPEAKERS[area], area })),
+    ...attending.custom.map((custom) => ({ speaker: custom.name, area: 'folder', folder: custom.folder, custom })),
+  ];
+  const who = routeQuestion(question, typeof args.to === 'string' ? args.to : '', here);
+  if (!who) {
+    const say = `Who should answer? In this meeting: ${here.map((a) => a.speaker).join(', ')}. Call one by name.`;
+    return { summary: say, output: `[${MODERATOR}] ${say}`, warnings: [], result: { kind: 'reply', speaker: MODERATOR, area: null, status: null, facts: [], text: say, model: null } };
+  }
+  const { reports } = await (deps.collect ?? collectRepoStatus)({
+    projectRoot,
+    git: deps.git,
+    selfHealOn: config.selfHeal,
+    incidents: config.selfHeal && who.area === 'selfHeal' ? (deps.listIncidents ?? listIncidents)(userId) : [],
+    agents: who.custom ? [] : [who.area],
+    custom: who.custom ? [who.custom] : [],
+  });
+  // Stopped while the evidence was read: no model call for an answer nobody waits for.
+  if (signal?.aborted) throw fail('cancelled', 'cancelled');
+  const report = reports[0];
+  if (!report) throw fail('TASK_FAILED', `${who.speaker} could not read its evidence.`);
+  const call = await callMeetingModel({
+    userId,
+    prompt: ASK_PROMPT.render({ agent: who.speaker, status: report.status, facts: report.facts.map((f) => `- ${f}`).join('\n'), question }),
+    promptRef: ASK_PROMPT.ref,
+    maxTokens: 500,
+    signal,
+    deps,
+  });
+  if (signal?.aborted) throw fail('cancelled', 'cancelled');
+  const answer = call.why ? '' : text(call.reply);
+  const warnings = [];
+  if (call.why) warnings.push(`${call.why}, so ${who.speaker} read out its facts.`);
+  else if (!answer) warnings.push(`The model gave no answer, so ${who.speaker} read out its facts.`);
+  // The status the checks decided comes first, whatever follows it.
+  const said = text(`${WORD[report.status]}. ${answer || report.facts.join(' ')}`);
+  return {
+    summary: `${who.speaker}: ${said.slice(0, 200)}`,
+    output: `[${who.speaker}] ${said}`,
+    warnings,
+    result: { kind: 'reply', speaker: who.speaker, area: report.area, status: report.status, facts: report.facts, text: said, model: answer ? call.model : null },
+  };
+}
+
+/** One line of a chat the user saves: "Speaker<TAB>text". Null when it is not usable. */
+function filedLine(entry) {
+  if (typeof entry !== 'string') return null;
+  const at = entry.indexOf('\t');
+  if (at < 1) return null;
+  const speaker = entry.slice(0, at).replace(/[\u0000-\u001f\u007f[\]]/g, ' ').trim().slice(0, 80);
+  const said = text(entry.slice(at + 1));
+  return speaker && said ? { speaker, text: said } : null;
+}
+
+/** The interactive meeting, at its end: the chat the user chose to save is filed like any other meeting. */
+function fileChat({ userId, projectRoot, args, deps }) {
+  const said = args.file.map(filedLine).filter(Boolean).slice(0, MAX_FILED_LINES);
+  if (said.length < 2) throw fail('TASK_BAD_ARG', 'There is no meeting to save yet.');
+  const repo = basename(projectRoot);
+  const { sessionId, archived } = fileLines({
+    userId,
+    title: `Agent meeting: ${repo}`,
+    said,
+    startedAt: (deps.now ?? Date.now)(),
+    participants: [...new Set(said.map((line) => line.speaker))],
+    meta: { platform: 'virtual', kind: 'chat' },
+    deps,
+  });
+  const summary = archived ? 'The meeting is being filed in the Library.' : 'The meeting is saved.';
+  return { summary, output: summary, warnings: [], result: { kind: 'filed', sessionId, lines: said.length } };
+}
+
 export async function runStatusMeeting({ userId, projectRoot, args = {}, signal, deps = {} }) {
   if (!projectRoot) throw fail('PROJECT_REQUIRED', 'The status meeting needs an open project.');
   if (typeof deps.git !== 'function') throw fail('TASK_NOT_IMPLEMENTED', 'The status meeting is not wired in this process.');
+  // The user ended an interactive meeting and saves its chat: no agent, no evidence, no model.
+  if (Array.isArray(args.file)) return fileChat({ userId, projectRoot, args, deps });
   const attending = attendeesOf(args);
+  // The user asked the agents something: one agent answers, nothing is filed.
+  if (typeof args.ask === 'string') return answerQuestion({ userId, projectRoot, args, attending, signal, deps });
   const startedAt = (deps.now ?? Date.now)();
   const { repo, reports } = await (deps.collect ?? collectRepoStatus)({
     projectRoot,
@@ -146,31 +293,25 @@ export async function runStatusMeeting({ userId, projectRoot, args = {}, signal,
   const overall = overallOf(reports);
   const warnings = [];
   let minutes = null;
-  let model = null;
-  const choice = meetingModel(userId, deps);
-  if (choice.blocked) {
-    warnings.push(`${choice.blocked}, so each agent read out its facts.`);
-  } else {
-    try {
-      const reply = await (deps.runClaude ?? defaultRunClaude)(
-        // Each agent under the name it speaks with: the model never sees an internal area id.
-        PROMPT.render({
-          repo,
-          agents: names.join(', '),
-          evidence: JSON.stringify(reports.map((r) => ({ speaker: speakerOf(r), status: r.status, facts: r.facts }))),
-        }),
-        // This model or none: `autoFallback: false` stops the usage ledger swapping the model (meetingModel made the
-        // limits check), and no `routeFallback` is passed, so a failed call is never retried on another model.
-        {
-          userId, maxTokens: 1500, jsonSchema: MEETING_SCHEMA, promptRef: PROMPT.ref, signal,
-          ...choice.opts, autoFallback: false, onModel: (_asked, ran) => { model = ran?.model ?? null; },
-        },
-      );
-      minutes = minutesOf(reply, names);
-      if (!minutes) warnings.push('The model reply was not a usable meeting, so each agent read out its facts.');
-    } catch {
-      warnings.push('The model could not be reached, so each agent read out its facts.');
-    }
+  const call = await callMeetingModel({
+    userId,
+    // Each agent under the name it speaks with: the model never sees an internal area id.
+    prompt: PROMPT.render({
+      repo,
+      agents: names.join(', '),
+      evidence: JSON.stringify(reports.map((r) => ({ speaker: speakerOf(r), status: r.status, facts: r.facts }))),
+    }),
+    promptRef: PROMPT.ref,
+    maxTokens: 1500,
+    jsonSchema: MEETING_SCHEMA,
+    signal,
+    deps,
+  });
+  let model = call.model;
+  if (call.why) warnings.push(`${call.why}, so each agent read out its facts.`);
+  else {
+    minutes = minutesOf(call.reply, names);
+    if (!minutes) warnings.push('The model reply was not a usable meeting, so each agent read out its facts.');
   }
   // Only a model whose text is in the meeting is named.
   if (!minutes) model = null;
@@ -188,30 +329,15 @@ export async function runStatusMeeting({ userId, projectRoot, args = {}, signal,
     { speaker: MODERATOR, text: `${verdict} These statuses come from the checks, not from the discussion.` },
   ];
   const transcript = said.map((line) => `[${line.speaker}] ${line.text}`).join('\n');
-  const sessionId = randomUUID();
-  const title = `Repo status meeting: ${repo}`;
-  const archived = (deps.ackEnabled ?? liveAckEnabled)();
-  if (archived) {
-    // Held for the desktop archivist, which writes the Library note and acks. One second apart: a virtual meeting
-    // has no speaking times, so the stamps only keep the order.
-    const captions = said.map((line, i) => ({ ...line, ts: startedAt + i * 1000, source: 'virtual-meeting' }));
-    (deps.finalize ?? finalizeSession)(userId, sessionId, {
-      captions, meetingTitle: title, startedAt, durationSec: captions.length, language: 'en',
-    });
-  } else {
-    // No archivist (LLMIDE_LIVE_ACK unset). A finalized live session is dropped after 30 minutes TOGETHER WITH its
-    // `meetings` row (live-sessions.mjs evictOld), so the meeting is stored directly and never enters the live map.
-    (deps.ingest ?? ingestMeeting)(userId, {
-      id: sessionId,
-      title,
-      date: new Date(startedAt).toISOString(),
-      duration: said.length,
-      language: 'en',
-      participants: [MODERATOR, ...names, NOTE_TAKER],
-      transcript,
-      meta: { platform: 'virtual', overall },
-    });
-  }
+  const { sessionId, archived } = fileLines({
+    userId,
+    title: `Repo status meeting: ${repo}`,
+    said,
+    startedAt,
+    participants: [MODERATOR, ...names, NOTE_TAKER],
+    meta: { platform: 'virtual', overall },
+    deps,
+  });
   // The run's one-line summary also says who wrote the discussion, or why no model did.
   const note = warnings[0] ?? (model ? `Written by ${model}.` : '');
   return {

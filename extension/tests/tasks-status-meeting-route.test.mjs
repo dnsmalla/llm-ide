@@ -85,7 +85,17 @@ test('the status meeting needs a project, gets the checked project folder and a 
   const picked = await post(member, { projectId: 'p1', args: { agents: ['code'], custom: ['Tests=extension/tests'] } }, ports);
   assert.equal(picked.status, 200);
   assert.deepEqual(seen.args, { agents: ['code'], custom: ['Tests=extension/tests'] });
-  for (const args of [{ custom: ['x'.repeat(201)] }, { agents: Array.from({ length: 9 }, () => 'code') }, { other: 'x' }]) {
+  // The interactive meeting's arguments: a question, the agent the user picked, and the chat to save.
+  const asked = await post(member, { projectId: 'p1', args: { ask: 'Code agent, status?', to: 'Code agent' } }, ports);
+  assert.equal(asked.status, 200);
+  assert.deepEqual(seen.args, { ask: 'Code agent, status?', to: 'Code agent' });
+  const filed = await post(member, { projectId: 'p1', args: { file: ['You\thi', 'Code agent\tOK.'] } }, ports);
+  assert.equal(filed.status, 200);
+  assert.deepEqual(seen.args, { file: ['You\thi', 'Code agent\tOK.'] });
+  for (const args of [
+    { custom: ['x'.repeat(201)] }, { agents: Array.from({ length: 9 }, () => 'code') }, { other: 'x' },
+    { ask: 'x'.repeat(1001) }, { ask: ['a list'] }, { to: 'x'.repeat(61) }, { file: ['x'.repeat(2101)] }, { file: Array.from({ length: 201 }, () => 'You\thi') },
+  ]) {
     const bad = await post(member, { projectId: 'p1', args }, ports);
     assert.deepEqual([bad.status, bad.body.error.code], [400, 'VALIDATION_FAILED'], JSON.stringify(args).slice(0, 60));
   }
