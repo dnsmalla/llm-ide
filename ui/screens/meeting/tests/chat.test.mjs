@@ -17,7 +17,7 @@ test("start opens the meeting with the Moderator saying who is here and that nob
   assert.equal(s.phase, "open");
   assert.equal(s.waiting, null);
   assert.deepEqual(s.messages.map((m) => [m.id, m.role, m.speaker]), [[1, "moderator", "Moderator"]]);
-  assert.match(s.messages[0].text, /^The meeting is open\. Here: Docs agent, Tests\. Nobody speaks until you ask/);
+  assert.match(s.messages[0].text, /^The meeting is open\. Here: Docs agent, Tests\. I will ask each agent for its status\./);
 });
 
 test("a question waits for its answer; a second question is not taken meanwhile; the answer carries status and evidence", () => {

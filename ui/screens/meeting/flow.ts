@@ -23,8 +23,8 @@ export interface MeetingFlow {
   close(): void;
   /** Asks one question. False (and nothing happens) when the meeting is not open or a question is still waiting. */
   ask(io: FlowIo, question: string, to: string | null): boolean;
-  /** Asks each of `names` the same question, one after the other, each once the answer before it was said. */
-  askEach(io: FlowIo, question: string, names: readonly string[]): boolean;
+  /** Asks each of `names` the same question, one after the other, each once the answer before it was said. `onDone` runs once the last answer was said, unless the round was cut short (a question of the user's, Stop, End). */
+  askEach(io: FlowIo, question: string, names: readonly string[], onDone?: () => void): boolean;
   /** Drops the question in flight and the queue. The meeting stays open. */
   stop(): void;
   /** Drops only the queue: the answer under way still arrives, nobody is asked after it. */
@@ -35,6 +35,7 @@ export function createMeetingFlow(startOpen = false): MeetingFlow {
   let isOpen = startOpen;
   let inFlight: AbortController | null = null;
   let queue: string[] = [];
+  let roundDone: (() => void) | null = null;
   const run = (io: FlowIo, question: string, to: string | null): void => {
     const abort = new AbortController();
     inFlight = abort;
@@ -46,14 +47,19 @@ export function createMeetingFlow(startOpen = false): MeetingFlow {
         io.onReply(reply);
         void io.say(reply).then(() => {
           // The user may have asked something, stopped the voice or ended the meeting while it spoke.
-          const next = isOpen && inFlight === null ? queue.shift() : undefined;
-          if (next !== undefined) run(io, question, next);
+          if (!isOpen || inFlight !== null) return;
+          const next = queue.shift();
+          if (next !== undefined) { run(io, question, next); return; }
+          const done = roundDone;
+          roundDone = null;
+          done?.();
         });
       },
       (error: unknown) => {
         if (inFlight !== abort) return;
         inFlight = null;
         queue = [];
+        roundDone = null;
         io.onFailed(error, question, to);
       },
     );
@@ -63,6 +69,7 @@ export function createMeetingFlow(startOpen = false): MeetingFlow {
     inFlight?.abort();
     inFlight = null;
     queue = [];
+    roundDone = null;
   };
   return {
     busy: () => inFlight !== null,
@@ -71,17 +78,19 @@ export function createMeetingFlow(startOpen = false): MeetingFlow {
     ask(io, question, to) {
       if (!free()) return false;
       queue = [];
+      roundDone = null;
       run(io, question, to);
       return true;
     },
-    askEach(io, question, names) {
+    askEach(io, question, names, onDone) {
       const [first, ...rest] = names;
       if (!free() || first === undefined) return false;
       queue = rest;
+      roundDone = onDone ?? null;
       run(io, question, first);
       return true;
     },
     stop,
-    clearQueue: () => { queue = []; },
+    clearQueue: () => { queue = []; roundDone = null; },
   };
 }

@@ -126,3 +126,33 @@ test("a failed question is reported once with what was asked, and ends Ask every
   assert.deepEqual(fx.log, ["ask Docs agent: Status?", "failed Docs agent: The project is not allowed."]);
   assert.deepEqual([flow.busy(), fx.asked.length, fx.said.length], [false, 1, 0]);
 });
+
+test("a round reports its end once the last answer was said, and not when it was cut short", async () => {
+  const fx = io();
+  const flow = createMeetingFlow(true);
+  let done = 0;
+  flow.askEach(fx, "Status?", ["Docs agent", "Code agent"], () => { done += 1; });
+  fx.asked[0].resolve(reply("Docs agent"));
+  await tick();
+  fx.said[0].done();
+  await tick();
+  fx.asked[1].resolve(reply("Code agent"));
+  await tick();
+  assert.equal(done, 0, "the last answer is still being read aloud");
+  fx.said[1].done();
+  await tick();
+  assert.equal(done, 1);
+
+  for (const cut of [(f) => f.clearQueue(), (f, x) => f.ask(x, "Mine?", null), (f) => f.close()]) {
+    const x = io();
+    const f = createMeetingFlow(true);
+    let ended = 0;
+    f.askEach(x, "Status?", ["Docs agent"], () => { ended += 1; });
+    x.asked[0].resolve(reply("Docs agent"));
+    await tick();
+    cut(f, x);
+    x.said[0].done();
+    await tick();
+    assert.equal(ended, 0);
+  }
+});

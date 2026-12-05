@@ -22,8 +22,9 @@ All notable changes to LLM-IDE are tracked here. Format loosely follows
   code, open Self-Heal incidents. A reply starts with the agent's name and its status, and shows its evidence. In the
   room, an agent's icon changes colour on its turn: amber while it works on the answer, green while the answer is read
   aloud. Choose who attends: remove an agent, or add one of your own for a folder of the project (New agent). Choose
-  who moderates (Moderator: Agent or You): as the Moderator you open the meeting and call the agents under that name,
-  and the app's own Moderator stays silent. On a Mac, Speak starts macOS Dictation in the message box, so you can talk
+  who moderates (Moderator: Agent or You). The app's Moderator runs the meeting: after Start it asks every agent in
+  turn and then closes the meeting; your own question stops the round and keeps the meeting open. As the Moderator
+  you open the meeting and call the agents under that name, and the app's own Moderator stays silent. On a Mac, Speak starts macOS Dictation in the message box, so you can talk
   instead of typing. Replies are read aloud, the name first, with a Sound switch and a volume control; choose each
   speaker's voice under Settings → General → Meeting voices. End the meeting and press Save to Library to keep it;
   nothing is saved otherwise. The one-shot meeting stays as an Auto Task ("Repo Status Meeting"), so it can run on a

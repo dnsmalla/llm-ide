@@ -298,6 +298,19 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
     setBlocked(null);
     flow.open();
     dispatch({ type: "start", attendees: here, moderator });
+    // The app's Moderator runs the meeting it opened: it asks every agent in turn, then closes the meeting.
+    // The user's own question, Stop voice or Stop cuts the round short, and the meeting then stays open for them.
+    if (moderator === "agent") {
+      flow.askEach(io, STATUS_QUESTION, here, () => {
+        const closing: AgentReply = { speaker: MODERATOR, status: null, facts: [], text: "Everyone has reported. The meeting is closed.", model: null, note: null };
+        dispatch({ type: "reply", reply: closing });
+        void say(closing).then(() => {
+          if (flow.busy()) return;
+          flow.close();
+          dispatch({ type: "end" });
+        });
+      });
+    }
   };
   const stopWaiting = () => {
     flow.stop();
@@ -359,7 +372,7 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
               <Chip label="You" active={moderator === "user"} onClick={() => changeModerator("user")} />
             </div>
             <p className="mt-hint">
-              {moderator === "user" ? "You are the Moderator: you open the meeting and call the agents, and the app's Moderator stays silent." : "The app's Moderator opens the meeting and asks you when it is not clear who is meant."}
+              {moderator === "user" ? "You are the Moderator: you open the meeting and call the agents, and the app's Moderator stays silent." : "The app's Moderator runs the meeting: after Start it asks every agent in turn, then closes the meeting. Your own question stops the round and keeps the meeting open."}
               {chat.phase !== "idle" && moderator !== chat.moderator ? " This applies to the next meeting." : ""}
             </p>
           </div>

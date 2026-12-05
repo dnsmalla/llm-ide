@@ -78,7 +78,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       // The user as Moderator opens the meeting themselves: the app only notes who is here.
       return moderator === "user"
         ? add(opened, plain("note", "", `You are the Moderator. Here: ${here}. Call an agent by name, or use the buttons under the chat.`), null)
-        : add(opened, plain("moderator", MODERATOR, `The meeting is open. Here: ${here}. Nobody speaks until you ask: call an agent by name, or use the buttons under the chat.`), null);
+        : add(opened, plain("moderator", MODERATOR, `The meeting is open. Here: ${here}. I will ask each agent for its status.`), null);
     }
     case "ask": {
       // One question at a time: a second one waits until the first is answered.

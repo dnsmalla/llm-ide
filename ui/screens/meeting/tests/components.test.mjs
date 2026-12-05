@@ -109,7 +109,7 @@ test("Room: the icon and the seat of the agent whose turn it is change colour, a
 test("an open meeting: the Moderator has opened it, and the user can call an agent with a button or a message", () => {
   const out = screen({ initialChat: chat() });
   assert.match(out, /data-phase="open">In progress</);
-  assert.match(out, /<li class="mt-msg" data-role="moderator">.*?<span class="mt-msg-name">Moderator<\/span><\/div><p class="mt-msg-text">The meeting is open\. Here: Docs agent, Code agent, Graph agent, Self-Heal agent\. Nobody speaks until you ask/);
+  assert.match(out, /<li class="mt-msg" data-role="moderator">.*?<span class="mt-msg-name">Moderator<\/span><\/div><p class="mt-msg-text">The meeting is open\. Here: Docs agent, Code agent, Graph agent, Self-Heal agent\. I will ask each agent for its status\./);
   assert.equal(count(out, /data-role="agent"/g), 0, "no agent has spoken: nobody was called");
   for (const name of HERE) assert.match(out, new RegExp(`<button type="button" class="st-btn">Ask ${name}</button>`));
   assert.match(out, /<button type="button" class="st-btn">Ask everyone<\/button>/);
@@ -182,7 +182,7 @@ test("the Moderator switch: the app's Moderator by default, and the hint says wh
   assert.match(out, /role="group" aria-label="Who moderates the meeting">/);
   assert.match(out, /aria-pressed="true"[^>]*><span class="ui-chip-label">Agent<\/span>/);
   assert.match(out, /aria-pressed="false"[^>]*><span class="ui-chip-label">You<\/span>/);
-  assert.match(out, /The app&#x27;s Moderator opens the meeting and asks you when it is not clear who is meant\./);
+  assert.match(out, /The app&#x27;s Moderator runs the meeting: after Start it asks every agent in turn, then closes the meeting\./);
   assert.doesNotMatch(out, /This applies to the next meeting/);
   const you = screen({ deps: deps({ readModerator: () => "user" }) });
   assert.match(you, /aria-pressed="true"[^>]*><span class="ui-chip-label">You<\/span>/);
