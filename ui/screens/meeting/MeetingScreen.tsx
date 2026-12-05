@@ -5,7 +5,8 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import { Button, Chip, ErrorText, Field, StatusBanner } from "@llmide/ui-kit";
 import { needsFolderAllowed } from "./meeting-model.ts";
-import { useDictation, type DictationHost } from "./dictation.ts";
+import { useDictation } from "./use-dictation.ts";
+import type { DictationHost } from "./dictation.ts";
 import { DEFAULT_AGENTS, addFolderAgent, attendees, meetingArgs, removeAgent, removedBuiltins, restoreBuiltin, type MeetingAgents, type MeetingArgs } from "./agents.ts";
 import { EMPTY_CHAT, MAX_SAVED_LINES, MODERATOR, STATUS_LABEL, USER, chatReducer, initials, spokenText, transcriptLines, worthSaving, type AgentReply, type ChatMessage, type ChatState, type ModeratorKind } from "./chat.ts";
 import { createMeetingFlow, type FlowIo } from "./flow.ts";

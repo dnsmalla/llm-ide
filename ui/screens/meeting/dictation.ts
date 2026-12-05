@@ -3,7 +3,7 @@
 // microphone itself, and it is not told when macOS ends Dictation on its own.
 // shortcut: a second, smaller copy of the Chat composer's system-dictation toggle (ui/screens/chat/Composer.tsx);
 // make one hook of the two when the composer is next refactored. Web speech (other platforms) is not offered here.
-import { useEffect, useState, type RefObject } from "react";
+// The React hook (useDictation) that drives this lives in use-dictation.ts.
 
 export interface DictationHost {
   /** False where the host cannot start Dictation (not the Mac app): no microphone button is shown. */
@@ -73,32 +73,4 @@ export function createDictation(host: DictationHost, events: DictationEvents): D
       if (on) set(false);
     },
   };
-}
-
-/** The microphone for one message box. `draft` is the box's text: new text means Dictation is still going. */
-export function useDictation(host: DictationHost, box: RefObject<HTMLTextAreaElement | null>, draft: string, active: boolean) {
-  const [listening, setListening] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [mic] = useState(() => createDictation(host, { focus: () => box.current?.focus(), onListening: setListening, onError: setError }));
-  useEffect(() => {
-    if (!listening) return undefined;
-    const el = box.current;
-    const off = () => mic.ended();
-    // An Esc that only cancels an input-method conversion leaves Dictation running.
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.isComposing) off(); };
-    el?.addEventListener("blur", off);
-    el?.addEventListener("keydown", onKey);
-    const idle = setTimeout(off, DICTATION_IDLE_MS);
-    return () => {
-      el?.removeEventListener("blur", off);
-      el?.removeEventListener("keydown", onKey);
-      clearTimeout(idle);
-    };
-  }, [listening, draft, box, mic]);
-  // Leaving the tab stops Dictation: its box is out of reach. So does leaving the screen.
-  useEffect(() => {
-    if (!active) mic.stop();
-  }, [active, mic]);
-  useEffect(() => () => mic.stop(), [mic]);
-  return { listening, error, toggle: mic.toggle, stop: mic.stop };
 }
