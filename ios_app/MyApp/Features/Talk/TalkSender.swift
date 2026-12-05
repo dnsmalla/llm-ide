@@ -58,6 +58,8 @@ final class HostTalkSender: TalkSending, HostEventSink {
     func send(_ text: String) async throws -> String {
         guard !store.hostApiToken.isEmpty else { throw TalkError.notPaired }
         try await connectIfNeeded()
+        // Stop during the dial must not send chat.send afterwards.
+        try Task.checkCancellation()
         // The command id is the requestId the host names in every event, so a dropped turn can be resumed by it.
         let turn = Turn(id: UUID().uuidString)
         current = turn
@@ -85,6 +87,8 @@ final class HostTalkSender: TalkSending, HostEventSink {
     func resume(requestId: String) async throws -> String {
         guard !store.hostApiToken.isEmpty else { throw TalkError.notPaired }
         try await connectIfNeeded()
+        // Stop during the dial must not send chat.resume afterwards.
+        try Task.checkCancellation()
         let turn = Turn(id: requestId)
         current = turn
         do {

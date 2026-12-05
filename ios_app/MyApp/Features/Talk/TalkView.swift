@@ -43,9 +43,9 @@ struct TalkView: View {
             Text("This phone forgets the Talk server only. The desktop's own connection is not affected.")
         }
         // The mic and the voice must not outlive the tab, the app going to the background, or an audio interruption.
-        .onDisappear { controller.stop() }
+        .onDisappear { stopAndClose() }
         .onChange(of: scenePhase) { phase in
-            if phase == .background { controller.stop() }
+            if phase == .background { stopAndClose() }
         }
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { note in
             let type = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init(rawValue:))
@@ -96,6 +96,12 @@ struct TalkView: View {
         .padding(DesignSystem.Layout.marginMobile)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(DesignSystem.Colors.background)
+    }
+
+    /// Closes the Talk socket and its reconnect loop, keeping the pairing: the next turn redials via the sender.
+    private func stopAndClose() {
+        controller.stop()
+        talk.connection.closeConnection()
     }
 
     /// Forgets the Talk pairing only: the desktop's keys and connection are a separate store and connection.

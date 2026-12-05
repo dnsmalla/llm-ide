@@ -66,9 +66,9 @@
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>LLM-IDE connects to the desktop you paired with on your local network.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>LLM-IDE uses the microphone so you can dictate chat messages to your desktop instead of typing them.</string>
+	<string>LLM-IDE uses the microphone for dictating chat messages and for hands-free voice Talk.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>LLM-IDE converts your speech to text on-device so dictated chat messages stay on your phone until you send them.</string>
+	<string>LLM-IDE turns your speech into text for dictation and voice Talk. Dictated text stays on your phone until you send it; in Talk, what you say is sent as text to the Talk server you paired.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
