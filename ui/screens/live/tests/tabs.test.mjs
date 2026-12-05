@@ -1,0 +1,54 @@
+// The Live section's two tabs (LiveTabs.tsx): Online is the capture screen, Agent the status meeting.
+import { test, before } from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { bundleDir } from "../../../../desktop/scripts/test-outdir.mjs";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const REPO = resolve(HERE, "../../../..");
+const req = createRequire(join(REPO, "desktop/package.json"));
+const h = req("react").createElement;
+const html = req("react-dom/server").renderToStaticMarkup;
+let M;
+before(async () => {
+  const { build } = req("esbuild");
+  const outfile = join(bundleDir("live-tabs"), "tabs.mjs");
+  await build({ entryPoints: [join(HERE, "../LiveTabs.tsx")], outfile, bundle: true, format: "esm", platform: "node", packages: "external", jsx: "automatic", logLevel: "silent" });
+  M = await import(pathToFileURL(outfile).href);
+});
+
+const online = () => h("p", null, "capture screen");
+
+test("Online is the first tab; the Agent panel is not mounted until it is opened", () => {
+  let calls = 0;
+  const out = html(h(M.LiveTabs, { online: online(), agent: () => { calls += 1; return h("p", null, "agent meeting"); } }));
+  assert.match(out, /role="tablist"/);
+  assert.match(out, /id="lv-tab-online"[^>]*aria-selected="true"/);
+  assert.match(out, /id="lv-tab-agent"[^>]*aria-selected="false"/);
+  assert.match(out, /capture screen/);
+  assert.doesNotMatch(out, /agent meeting/);
+  assert.equal(calls, 0);
+  assert.match(out, /id="lv-panel-agent"[^>]*hidden/);
+  assert.doesNotMatch(out, /id="lv-panel-online"[^>]*hidden/);
+});
+
+test("opening Agent keeps the Online panel mounted and hidden, so a capture keeps running", () => {
+  const seen = [];
+  const out = html(h(M.LiveTabs, { initialTab: "agent", online: online(), agent: (visible) => { seen.push(visible); return h("p", null, "agent meeting"); } }));
+  assert.match(out, /id="lv-tab-agent"[^>]*aria-selected="true"/);
+  assert.match(out, /id="lv-tab-online"[^>]*aria-selected="false"/);
+  assert.match(out, /id="lv-panel-online"[^>]*hidden[^>]*>.*capture screen/s);
+  assert.match(out, /agent meeting/);
+  assert.deepEqual(seen, [true]);
+  assert.doesNotMatch(out, /id="lv-panel-agent"[^>]*hidden/);
+});
+
+test("without the agent meeting there is no Agent tab and Online is shown", () => {
+  const out = html(h(M.LiveTabs, { initialTab: "agent", online: online(), agent: null }));
+  assert.doesNotMatch(out, /lv-tab-agent|lv-panel-agent/);
+  assert.match(out, /id="lv-tab-online"[^>]*aria-selected="true"/);
+  assert.doesNotMatch(out, /id="lv-panel-online"[^>]*hidden/);
+  assert.match(out, /capture screen/);
+});
