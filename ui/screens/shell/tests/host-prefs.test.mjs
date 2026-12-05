@@ -23,7 +23,7 @@ before(async () => {
 
 const LOOP = { maxIterations: 3, consecutiveFailureStop: 2, wallClockMinutes: 0, maxRepairsPerStage: 3, pauseTimeoutMinutes: 30, protectedPathPolicy: "revert", writeSummaryNote: false };
 const REMOTE = { mode: "local", host: "", port: 22, user: "", keyPath: "", label: "", hubUrl: "", tlsPin: "" };
-const P = { ltaMode: "off", router: false, cap: false, compress: false, learn: false, continueSummary: false, terminal: true, theme: "dark", features: [], backendSource: false, backendNode: "", backendDir: "", backendPort: 0, backendAutoStart: true, remoteServer: { ...REMOTE, sshAuth: "key", sshHostPin: "" }, hostApiTls: false, hostApiRead: false, hostApiCompose: false, hostApiPush: false, hostApiToolApprovals: false, hostApiWorkspaceWrite: false, hostApiShell: false, hostApiWebOrigins: [], hostApiCapsMigrated: true, loopDefaults: LOOP, graphAutoUpdateMinutes: 0, updateChecks: true, buildCleanGb: 20, notifications: { approvals: true, tasks: true, sync: true, updates: true, core: true }, bypassSkipConfirm: false };
+const P = { ltaMode: "off", router: false, cap: false, compress: false, learn: false, continueSummary: false, terminal: true, theme: "dark", features: [], backendSource: false, backendNode: "", backendDir: "", backendPort: 0, backendAutoStart: true, remoteServer: { ...REMOTE, sshAuth: "key", sshHostPin: "" }, hostApiTls: false, hostApiRead: false, hostApiCompose: false, hostApiPush: false, hostApiToolApprovals: false, hostApiWorkspaceWrite: false, hostApiShell: false, sshPhoneTalk: false, hostApiWebOrigins: [], hostApiCapsMigrated: true, loopDefaults: LOOP, graphAutoUpdateMinutes: 0, updateChecks: true, buildCleanGb: 20, notifications: { approvals: true, tasks: true, sync: true, updates: true, core: true }, bypassSkipConfirm: false };
 const view = (stored = P, launch = P) => ({ stored, launch, restartNeeded: JSON.stringify(stored) !== JSON.stringify(launch), persisted: true });
 
 function env(over = {}) {
@@ -76,7 +76,7 @@ test("archiving mode and router/cap round-trip through get_prefs/set_prefs with 
   assert.deepEqual(await host.getRoutePrefs(), { router: true, cap: true });
   await host.setExtraPrefs({ learn: true });
   assert.deepEqual(await host.getExtraPrefs(), { compress: false, learn: true, terminal: true, continueSummary: false,
-    hostApiTls: false, hostApiRead: false, hostApiCompose: false, hostApiPush: false, hostApiToolApprovals: false, hostApiWorkspaceWrite: false, hostApiShell: false, hostApiWebOrigins: [] });
+    hostApiTls: false, hostApiRead: false, hostApiCompose: false, hostApiPush: false, hostApiToolApprovals: false, hostApiWorkspaceWrite: false, hostApiShell: false, sshPhoneTalk: false, hostApiWebOrigins: [] });
   await host.setExtraPrefs({ hostApiWebOrigins: ["https://llm-ide.com"] });
   assert.deepEqual(calls.at(-1), ["set_prefs", { patch: { hostApiWebOrigins: ["https://llm-ide.com"] } }]);
   assert.deepEqual((await host.getExtraPrefs()).hostApiWebOrigins, ["https://llm-ide.com"]);

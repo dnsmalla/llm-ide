@@ -1,16 +1,20 @@
 // Settings → Phone and browser, in two tabs so the two ways a phone or browser connects are never mixed:
 //   Online  — live pairing with this desktop (Host API PIN and QR, paired devices, revoke); the desktop must be on.
 //   Offline — encrypted sync storage the phone and web app read while the desktop is off.
-import { useState, type ReactNode } from "react";
-import { inSshMode } from "../../shell/host.ts";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { inSshMode, invokeHost } from "../../shell/host.ts";
+import { useEnv } from "../context.tsx";
+import { describeError } from "../errors.ts";
+import { sshPairingClient } from "../ssh-pairing-client.ts";
+import { ErrorText, Switch } from "../ui.tsx";
 import ChromeExtensionPairing from "./ChromeExtensionPairing.tsx";
 import HostApiPairing from "./HostApiPairing.tsx";
 import SyncSection from "./SyncSection.tsx";
 
-/** SSH server mode: the server core has no pairing listener, and the desktop never sends it the host proof that the
- *  pairing and sync routes need (`host_bus_proof` answers only for a core this app spawned). Both tabs would only
- *  show hints that cannot work there, so the group says so instead. */
-export const SSH_UNAVAILABLE_NOTE = "A phone or browser cannot connect to a core on an SSH server. Pairing and sync need this computer's own core: close the server connection to use them.";
+/** SSH server mode, Phone Talk off: the server core's phone listener is not on, and this computer's core (pairing and
+ *  sync) is not the one the phone would reach. Only Talk over Tailscale pairs a phone with the server. */
+export const SSH_UNAVAILABLE_NOTE = "Phone and browser pairing needs this computer's own core. Turn on Phone Talk over Tailscale to pair an iPhone with this server for voice Talk.";
+export const SSH_PHONE_TALK_HINT = "Lets your iPhone talk to this server's Claude by voice over Tailscale, also while this computer is off. Applies the next time the server core starts (Server → Stop server, then Connect).";
 
 type Tab = "online" | "offline";
 const TABS: readonly { id: Tab; label: string; hint: string }[] = [
@@ -18,10 +22,52 @@ const TABS: readonly { id: Tab; label: string; hint: string }[] = [
   { id: "offline", label: "Offline", hint: "Read your chats, meetings and plans from your own storage while this desktop is off." },
 ];
 
-export default function MobileBridge(): ReactNode {
+/** SSH server mode: Talk over Tailscale is a desktop pref (applies at the next server core start). Pairing runs on the
+ *  server core through the host's forward, and only when the pref is on. Offline sync does not exist in this mode. */
+function SshMobile(): ReactNode {
+  const env = useEnv();
+  // null until the stored pref is read: the switch is disabled and neither the note nor the pairing card shows.
+  const [on, setOn] = useState<boolean | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const intended = useRef<boolean | null>(null); // the latest value the user chose; a load result never overwrites it
+  const stored = useRef<boolean | null>(null); // the last value the host confirmed
+  const queue = useRef<Promise<void>>(Promise.resolve()); // saves run one after another, so quick toggles land in order
+  const client = useMemo(() => sshPairingClient({ invoke: invokeHost }), []);
+  useEffect(() => {
+    let live = true;
+    void env.host.getExtraPrefs?.().then((p) => {
+      if (!live) return;
+      stored.current = p.sshPhoneTalk === true;
+      if (intended.current === null) setOn(stored.current);
+    }, (e) => { if (live) setError(describeError(e)); });
+    return () => { live = false; };
+  }, [env]);
+  const save = (v: boolean) => {
+    intended.current = v;
+    setOn(v);
+    setError(null);
+    queue.current = queue.current.then(async () => {
+      try {
+        await env.host.setExtraPrefs?.({ sshPhoneTalk: v });
+        stored.current = v;
+      } catch (e) {
+        setError(describeError(e));
+        // No newer toggle: show what is saved (the value before this toggle when the load never answered).
+        if (intended.current === v) setOn(stored.current ?? !v);
+      }
+    });
+  };
+  return (
+    <div className="st-stack">
+      <Switch label="Phone Talk over Tailscale" checked={on === true} disabled={on === null} hint={SSH_PHONE_TALK_HINT} onChange={save} />
+      <ErrorText text={error} />
+      {on === null ? null : on ? <HostApiPairing client={client} ssh /> : <p className="st-hint" role="status">{SSH_UNAVAILABLE_NOTE}</p>}
+    </div>
+  );
+}
+
+function LocalMobile(): ReactNode {
   const [tab, setTab] = useState<Tab>("online");
-  // inSshMode, not useEnv().serverMode: the shell's adapter never sets that field, so it is always undefined in the app.
-  if (inSshMode()) return <p className="st-hint" role="status">{SSH_UNAVAILABLE_NOTE}</p>;
   const current = TABS.find((t) => t.id === tab)!;
   return (
     <div className="st-stack">
@@ -39,4 +85,9 @@ export default function MobileBridge(): ReactNode {
       </div>
     </div>
   );
+}
+
+// inSshMode, not useEnv().serverMode: the shell's adapter never sets that field, so it is always undefined in the app.
+export default function MobileBridge(): ReactNode {
+  return inSshMode() ? <SshMobile /> : <LocalMobile />;
 }

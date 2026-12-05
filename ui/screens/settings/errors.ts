@@ -84,5 +84,19 @@ export function describeError(e: unknown, ctx?: ErrorContext): string {
   return "Something went wrong. Try again.";
 }
 
+/** SSH server mode, phone pairing (the server core answers the pairing routes): the code -> sentence that names the fix. */
+export const SSH_LISTENER_OFF_TEXT = "Phone Talk is on, but the server core started before it was turned on. Restart the server core.";
+const SSH_PAIRING_TEXT: ReadonlyMap<string, string> = new Map([
+  ["HOST_API_UNAVAILABLE", "The phone listener is not running on the server. Is Tailscale running there? Restart the server core after starting it."],
+  ["HOST_API_DISABLED", SSH_LISTENER_OFF_TEXT],
+  ["OWNER_SESSION_UNAVAILABLE", "The server's sign-in key could not be read. Reconnect to the server."],
+]);
+
+/** describeError for the SSH pairing calls: the codes above get their SSH sentence, everything else as usual. */
+export function describeSshPairingError(e: unknown): string {
+  const text = e instanceof ApiError ? SSH_PAIRING_TEXT.get(e.code) : undefined;
+  return text ?? describeError(e);
+}
+
 /** Codes that mean "the preview you confirmed no longer applies". */
 export const STALE_PREVIEW_CODES: ReadonlySet<string> = new Set(["PREVIEW_EXPIRED", "PREVIEW_INVALID", "preview_stale"]);

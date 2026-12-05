@@ -74,6 +74,7 @@ mod ssh_workspace;
 mod workspace_backend;
 mod ssh_workspace_cmds;
 mod local_login;
+mod ssh_host_api;
 mod login_scope;
 mod ssh_saved_password;
 mod repo_config_store;
@@ -530,6 +531,7 @@ macro_rules! product_handlers {
                 local_login::local_login_store_refresh,
                 local_login::local_login_status,
                 local_login::local_login_forget,
+                ssh_host_api::ssh_host_api_request,
                 repo_config_store::repo_config_load,
                 repo_config_store::repo_config_save,
                 remote_tls::remote_tls_probe,

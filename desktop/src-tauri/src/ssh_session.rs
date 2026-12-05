@@ -67,6 +67,8 @@ pub struct ConnectInput<'a> {
     pub bundle: &'a Path,
     pub version: &'a str,
     pub secrets_payload: &'a [u8],
+    /// Phone Talk (`prefs.ssh_phone_talk`): START turns the phone listener on for this core when true.
+    pub phone_talk: bool,
     /// The pinned one-key known_hosts file. `None` means the host key was never confirmed.
     pub known_hosts: Option<&'a Path>,
     /// The desktop's last-session record (`ssh-session.json`).
@@ -402,7 +404,7 @@ fn start_core(
     // the next connect must recognise that core. The record goes back to its earlier state only when START says that
     // it started nothing that is still running. Failing here stops the START before it is sent.
     let before = record_pending(input.session_file, input.endpoint, &nonce)?;
-    let stdin = start_stdin(version, &nonce, input.secrets_payload);
+    let stdin = start_stdin(version, &nonce, input.phone_talk, input.secrets_payload);
     // A transport error or deadline leaves the pending nonce in place: START's answer never came, so the core may be up.
     let output = link.run(START, Some(&stdin))?;
     if let Some((value, log)) = parse_start_failure(&output.stdout) {
@@ -1005,6 +1007,7 @@ pub(crate) mod tests {
             bundle: &scratch.bundle,
             version: "2.0.0",
             secrets_payload: PAYLOAD,
+            phone_talk: false,
             known_hosts: Some(Path::new(KNOWN)),
             session_file: &scratch.session,
             health_timeout: Duration::from_millis(5),

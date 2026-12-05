@@ -148,7 +148,7 @@ fn gate_with(
 
 /// [`verified_core`] for the owner session: in SSH mode the redeem key is read inside the STATUS confirmation, over the
 /// same verified link, so no second window opens between the gate and the key. Local mode has no key (`None`).
-fn verified_core_with_key(host: &CoreHost) -> Result<(Verified, Option<String>), FsError> {
+pub(crate) fn verified_core_with_key(host: &CoreHost) -> Result<(Verified, Option<String>), FsError> {
     let mut key = None;
     let verified = gate_with(host, true, || host.ssh_forward(), |input| {
         input.is_some_and(|input| {

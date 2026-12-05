@@ -256,7 +256,9 @@ test("in SSH server mode the Phone and browser group says it is unavailable, wit
   shellHost.setSshModeProvider(() => true);
   let ssh;
   try { ssh = render(); } finally { shellHost.setSshModeProvider(() => false); }
-  assert.ok(ssh.includes(bridge.SSH_UNAVAILABLE_NOTE.replaceAll("'", "&#x27;")));
+  // Server-side render runs no effects, so the pref is still loading here: the switch is disabled and the note waits.
+  assert.match(ssh, /role="switch"[^>]*disabled/);
+  assert.ok(!ssh.includes(bridge.SSH_UNAVAILABLE_NOTE.replaceAll("'", "&#x27;")));
   assert.doesNotMatch(ssh, /role="tab"|pairing listener|restart the core/);
   const local = render();
   assert.match(local, /role="tab"[^>]*>Online</);

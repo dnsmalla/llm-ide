@@ -488,6 +488,9 @@ pub struct Prefs {
     /// on, so the core never serves a full shell without the narrower capability.
     #[serde(default)]
     pub host_api_shell: bool,
+    /// Opt-in, default OFF: the SSH server core starts with its phone listener (`LLMIDE_HOST_API_TLS` and the
+    /// phone capabilities) on the next start. Read only by the SSH start script, never passed to the local core.
+    pub ssh_phone_talk: bool,
     /// Set once the three default-on capabilities above were restored for a file that predates this field. A missing
     /// key reads as false (the file is old); `Default` is true (a fresh install needs no migration).
     #[serde(default)]
@@ -516,7 +519,7 @@ impl Default for Prefs {
             lta_mode: LtaMode::Off, router: false, cap: false, compress: false, learn: false, continue_summary: false, terminal: true, theme: Theme::Dark,
             features: Vec::new(), backend_source: false, backend_node: String::new(), backend_dir: String::new(), backend_port: 0, backend_auto_start: true,
             remote_server: RemoteServerPrefs::default(),
-            host_api_tls: false, host_api_read: true, host_api_compose: true, host_api_push: false, host_api_tool_approvals: true, host_api_workspace_write: false, host_api_shell: false, host_api_caps_migrated: true,
+            host_api_tls: false, host_api_read: true, host_api_compose: true, host_api_push: false, host_api_tool_approvals: true, host_api_workspace_write: false, host_api_shell: false, ssh_phone_talk: false, host_api_caps_migrated: true,
             host_api_web_origins: Vec::new(),
             loop_defaults: LoopDefaults::default(), graph_auto_update_minutes: 0, update_checks: true, build_clean_gb: 20, notifications: NotifyPrefs::default(),
             bypass_skip_confirm: false,
@@ -550,6 +553,7 @@ pub struct PrefsPatch {
     pub host_api_tool_approvals: Option<bool>,
     pub host_api_workspace_write: Option<bool>,
     pub host_api_shell: Option<bool>,
+    pub ssh_phone_talk: Option<bool>,
     pub host_api_web_origins: Option<Vec<String>>,
     pub loop_defaults: Option<LoopDefaults>,
     pub graph_auto_update_minutes: Option<u32>,
@@ -657,6 +661,7 @@ impl Prefs {
         if let Some(v) = p.host_api_tool_approvals { n.host_api_tool_approvals = v; }
         if let Some(v) = p.host_api_workspace_write { n.host_api_workspace_write = v; }
         if let Some(v) = p.host_api_shell { n.host_api_shell = v; }
+        if let Some(v) = p.ssh_phone_talk { n.ssh_phone_talk = v; }
         if let Some(v) = &p.host_api_web_origins { n.host_api_web_origins = normalize_web_origins(v); }
         if let Some(v) = &p.loop_defaults {
             n.loop_defaults = v.clone().clamped();
@@ -757,6 +762,7 @@ fn from_stored(p: &Prefs) -> Prefs {
             host_api_tls: Some(p.host_api_tls), host_api_read: Some(p.host_api_read), host_api_compose: Some(p.host_api_compose),
             host_api_push: Some(p.host_api_push), host_api_tool_approvals: Some(p.host_api_tool_approvals),
             host_api_workspace_write: Some(p.host_api_workspace_write), host_api_shell: Some(p.host_api_shell),
+            ssh_phone_talk: Some(p.ssh_phone_talk),
             host_api_web_origins: Some(p.host_api_web_origins.clone()),
             loop_defaults: Some(p.loop_defaults.clone()), graph_auto_update_minutes: Some(p.graph_auto_update_minutes),
             update_checks: Some(p.update_checks), build_clean_gb: Some(p.build_clean_gb), notifications: Some(p.notifications),

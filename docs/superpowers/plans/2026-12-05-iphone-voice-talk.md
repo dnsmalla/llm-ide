@@ -78,10 +78,13 @@ Not in this plan: Talk in the background or on the lock screen (needs the `audio
 
 **Files:** `desktop/src-tauri/src/ssh_server_scripts.rs` (START env), `desktop/src-tauri/src/prefs.rs` (switch `sshPhoneTalk`, default false), a new host command `ssh_host_api_pin` / `ssh_host_api_devices` next to `local_login.rs` (Rust calls the server core through the forward with the session JWT + redeem key; registered in `lib.rs`, listed in `build.rs` COMMANDS, granted in `capabilities/default.json`), `ui/screens/settings/` (the switch under Server → SSH; Phone and browser card in SSH mode).
 
-- [ ] START passes `LLMIDE_HOST_API_TLS=1 LLMIDE_HOST_API_READ=1 LLMIDE_HOST_API_COMPOSE=1 LLMIDE_HOST_API_CHAT_CLEAR=1` only when `sshPhoneTalk` is on; never `WORKSPACE_WRITE`, `SHELL`, `TOOL_APPROVALS`. Rust test on the generated env both ways (extend the existing `START.contains` tests).
-- [ ] `ssh_host_api_pin`: refuses unless the link is SSH and verified; reads the redeem key the way `local_login.rs` does; `redirects(0)`; returns the pin answer. `cargo test --lib` for the refusal paths.
-- [ ] Settings: in SSH mode with the switch on, the Phone and browser card (made "unavailable" in `b5eb532f5`) shows the pairing QR from `ssh_host_api_pin` and the device list; with it off, the existing sentence plus "Turn on Phone Talk over Tailscale in Server settings". A toggle says it applies at the next server start (never restart the core by itself). Node tests in `ui/screens/settings/tests/`.
-- [ ] `make test-desktop` green.
+- [x] START passes `LLMIDE_HOST_API_TLS=1 LLMIDE_HOST_API_READ=1 LLMIDE_HOST_API_COMPOSE=1 LLMIDE_HOST_API_CHAT_CLEAR=1` only when `sshPhoneTalk` is on; never `WORKSPACE_WRITE`, `SHELL`, `TOOL_APPROVALS`. Rust test on the generated env both ways (extend the existing `START.contains` tests).
+- [x] `ssh_host_api_pin`: refuses unless the link is SSH and verified; reads the redeem key the way `local_login.rs` does; `redirects(0)`; returns the pin answer. `cargo test --lib` for the refusal paths.
+- [x] Settings: in SSH mode with the switch on, the Phone and browser card (made "unavailable" in `b5eb532f5`) shows the pairing QR from `ssh_host_api_pin` and the device list; with it off, the existing sentence plus "Turn on Phone Talk over Tailscale in Server settings". A toggle says it applies at the next server start (never restart the core by itself). Node tests in `ui/screens/settings/tests/`.
+- [x] `make test-desktop` green.
+
+- [x] As built (2026-12-06): the switch lives in Settings → Phone and browser (SSH mode), not Server. START's stdin header gains an optional third token (`VERSION NONCE 1|0`); only `1` adds TLS/READ/COMPOSE/CHAT_CLEAR. One host command `ssh_host_api_request {method, path}` (pin, devices, revoke only) takes the access token from the host's own chat binding (`ChatService::bound_token`), so the JWT never passes through Settings, and adds the redeem key itself. The pairing card in SSH mode hides the local-core capability switches and has no Offline/Chrome-extension parts.
+- [x] Reviews (Sonnet 5.5, Rust and UI): no High. Adopted: token from the host instead of a new public `accessToken()` on the shell client; the switch waits for its saved value and a late load never overwrites a toggle; SSH mode skips the revoke dialog's sync lookup. Accepted: the token and key cross the loopback end of the SSH forward as owner sign-in already does.
 
 ### Task 4: The iPhone holds a second pairing, for Talk
 

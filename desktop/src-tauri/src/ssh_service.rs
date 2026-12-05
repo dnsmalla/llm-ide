@@ -331,6 +331,7 @@ fn open_link_locked(deps: &Deps, target: &SshServerTarget, password: Option<&str
         bundle: bundle.as_path(),
         version: &deps.version,
         secrets_payload: secrets.as_bytes(),
+        phone_talk: prefs::stored().ssh_phone_talk,
         known_hosts: Some(known.file.as_path()),
         session_file: deps.session_file.as_path(),
         health_timeout: HEALTH_TIMEOUT,

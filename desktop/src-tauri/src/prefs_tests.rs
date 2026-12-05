@@ -100,6 +100,19 @@ fn workspace_write_and_shell_are_opt_in_and_shell_needs_write() {
 }
 
 #[test]
+fn ssh_phone_talk_defaults_off_round_trips_and_never_reaches_the_local_core() {
+    let d = Prefs::default();
+    assert!(!d.ssh_phone_talk);
+    let on = d.patched(&PrefsPatch { ssh_phone_talk: Some(true), ..Default::default() });
+    assert!(on.ssh_phone_talk);
+    assert!(parse(&serde_json::to_string(&on).unwrap()).ssh_phone_talk);
+    assert!(!parse(r#"{"terminal":true}"#).ssh_phone_talk, "old files default to off");
+    assert_eq!(core_env_pairs(&on, None), core_env_pairs(&d, None), "the local core env is unchanged");
+    let off = on.patched(&PrefsPatch { ssh_phone_talk: Some(false), ..Default::default() });
+    assert!(!off.ssh_phone_talk);
+}
+
+#[test]
 fn host_api_prefs_reach_the_core_as_exactly_one_and_nothing_else() {
     let p = Prefs { host_api_tls: true, host_api_read: true, host_api_compose: true, host_api_push: true, host_api_tool_approvals: true, ..Prefs::default() };
     assert_eq!(core_env_pairs(&p, None), vec![

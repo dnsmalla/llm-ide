@@ -397,7 +397,13 @@ case "$HEADER" in
   *) printf '__LLMIDE_START__=invalid\n'; exit 1 ;;
 esac
 VERSION=${HEADER%% *}
-NONCE=${HEADER#* }
+REST=${HEADER#* }
+NONCE=${REST%% *}
+# Optional third token: `1` turns the phone listener on; absent, `0` or anything else leaves it off.
+PHONE=""
+case "$REST" in
+  *" "*) PHONE=${REST#* } ;;
+esac
 if ! valid_version "$VERSION" || ! valid_nonce "$NONCE"; then
   printf '__LLMIDE_START__=invalid\n'
   exit 1
@@ -478,6 +484,11 @@ done
 # sets the core's CORS allow-list to the webview origins of every desktop OS, because one server core can be
 # reached from any of them. Registration is single-owner: the core refuses a sign-up once an owner exists.
 # The core is started without a parent-pid variable so it outlives this SSH session.
+# Phone Talk (ADR 0024): only the phone listener and its read/compose/chat-clear capabilities. Never the write, shell,
+# approval or push capabilities, which stay off on a server core.
+if [ "$PHONE" = "1" ]; then
+  set -- "$@" LLMIDE_HOST_API_TLS=1 LLMIDE_HOST_API_READ=1 LLMIDE_HOST_API_COMPOSE=1 LLMIDE_HOST_API_CHAT_CLEAR=1
+fi
 # A non-interactive shell gives a background job /dev/null as stdin, so the payload is first
 # duplicated onto fd 3 and then handed to the core as its stdin. fd 3 is closed in the core so
 # it does not keep the pipe open.
@@ -974,9 +985,10 @@ fn valid_nonce(n: &str) -> bool {
     (16..=128).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
-/// Stdin for [`START`]: the header line, then the secrets payload exactly as given.
-pub fn start_stdin(version: &str, nonce: &str, secrets_payload: &[u8]) -> Vec<u8> {
-    let mut out = format!("{version} {nonce}\n").into_bytes();
+/// Stdin for [`START`]: the header line (`VERSION NONCE 1|0`), then the secrets payload exactly as given.
+pub fn start_stdin(version: &str, nonce: &str, phone_talk: bool, secrets_payload: &[u8]) -> Vec<u8> {
+    let phone = if phone_talk { "1" } else { "0" };
+    let mut out = format!("{version} {nonce} {phone}\n").into_bytes();
     out.extend_from_slice(secrets_payload);
     out
 }
@@ -1238,8 +1250,10 @@ mod tests {
 
     #[test]
     fn start_stdin_header_then_payload() {
-        let out = start_stdin("1.2.3", VALID_NONCE, b"{\"k\":1}\n");
-        assert_eq!(out, format!("1.2.3 {VALID_NONCE}\n{{\"k\":1}}\n").into_bytes());
+        let out = start_stdin("1.2.3", VALID_NONCE, false, b"{\"k\":1}\n");
+        assert_eq!(out, format!("1.2.3 {VALID_NONCE} 0\n{{\"k\":1}}\n").into_bytes());
+        let on = start_stdin("1.2.3", VALID_NONCE, true, b"{}\n");
+        assert_eq!(on, format!("1.2.3 {VALID_NONCE} 1\n{{}}\n").into_bytes());
     }
 
     #[test]
@@ -1800,7 +1814,7 @@ http.createServer((req, res) => {
             ("HTTP_PROXY", ""),
             ("TMPDIR", ""),
         ];
-        let (ok, out) = run_sh_env(START, &home, &start_stdin("1.0.0", VALID_NONCE, b"{}\n"), &login_env);
+        let (ok, out) = run_sh_env(START, &home, &start_stdin("1.0.0", VALID_NONCE, false, b"{}\n"), &login_env);
         assert!(ok, "{out}");
 
         // START returns only after the stand-in answers /health with the nonce, so the env file is written.
@@ -1842,6 +1856,58 @@ http.createServer((req, res) => {
         assert!(!data.join(format!("{EXTENSION_IDS_FILE}.tmp")).exists(), "no temp file left");
     }
 
+    /// Runs START with `header` and returns the environment the core got, or None when no node is on PATH.
+    #[cfg(unix)]
+    fn core_env_for_header(tag: &str, header: &str) -> Option<std::collections::HashMap<String, String>> {
+        let home = live_home(tag)?;
+        let _cleanup = CoreCleanup(home.parent().expect("base").to_path_buf());
+        ensure_setsid(&home);
+        let (ok, out) = run_sh(START, &home, format!("{header}\n{{}}\n").as_bytes());
+        assert!(ok, "{out}");
+        let env_file = home.join("core-env.txt");
+        let mut waited = 0;
+        while !env_file.exists() && waited < 100 {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            waited += 1;
+        }
+        let text = std::fs::read_to_string(&env_file).expect("the stub saw the core's environment");
+        Some(text.lines().filter_map(|l| l.split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn phone_talk_header_turns_on_only_the_phone_listener_and_its_capabilities() {
+        let _guard = LINUX_CORE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        const PHONE_VARS: [&str; 4] = [
+            "LLMIDE_HOST_API_TLS",
+            "LLMIDE_HOST_API_READ",
+            "LLMIDE_HOST_API_COMPOSE",
+            "LLMIDE_HOST_API_CHAT_CLEAR",
+        ];
+        let on = format!("1.0.0 {VALID_NONCE} 1");
+        let Some(env) = core_env_for_header("phone-on", &on) else {
+            eprintln!("skipped: no node on PATH to borrow");
+            return;
+        };
+        for var in PHONE_VARS {
+            assert_eq!(env.get(var).map(String::as_str), Some("1"), "{var} missing with PHONE=1");
+        }
+        for (header, tag) in [
+            (format!("1.0.0 {VALID_NONCE} 0"), "phone-zero"),
+            (format!("1.0.0 {VALID_NONCE}"), "phone-absent"),
+            (format!("1.0.0 {VALID_NONCE} yes"), "phone-yes"),
+        ] {
+            let env = core_env_for_header(tag, &header).expect("node on PATH");
+            for var in PHONE_VARS {
+                assert!(!env.contains_key(var), "{var} set for header `{header}`");
+            }
+        }
+        // Never a write, shell, approval or push capability, whatever the header says.
+        for name in ["LLMIDE_HOST_API_WORKSPACE_WRITE", "LLMIDE_HOST_API_SHELL", "LLMIDE_HOST_API_TOOL_APPROVALS", "LLMIDE_HOST_API_PUSH"] {
+            assert!(!env.contains_key(name), "{name} reached the core");
+        }
+    }
+
     #[cfg(target_os = "linux")]
     fn pid_is_running(pid: u32) -> bool {
         match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
@@ -1867,7 +1933,7 @@ http.createServer((req, res) => {
             return;
         };
         let _cleanup = CoreCleanup(home.parent().expect("base").to_path_buf());
-        let (ok, out) = run_sh(START, &home, &start_stdin("1.0.0", VALID_NONCE, b"{}\n"));
+        let (ok, out) = run_sh(START, &home, &start_stdin("1.0.0", VALID_NONCE, false, b"{}\n"));
         assert!(ok, "{out}");
         let state = parse_core_state(&out).expect("START prints a state line");
         assert!(state.running);
@@ -1893,9 +1959,9 @@ http.createServer((req, res) => {
             return;
         };
         let _cleanup = CoreCleanup(home.parent().expect("base").to_path_buf());
-        let (ok, first) = run_sh(START, &home, &start_stdin("1.0.0", VALID_NONCE, b"{}\n"));
+        let (ok, first) = run_sh(START, &home, &start_stdin("1.0.0", VALID_NONCE, false, b"{}\n"));
         assert!(ok, "{first}");
-        let (ok, second) = run_sh(START, &home, &start_stdin("1.0.0", VALID_NONCE, b"{}\n"));
+        let (ok, second) = run_sh(START, &home, &start_stdin("1.0.0", VALID_NONCE, false, b"{}\n"));
         assert!(ok, "{second}");
         // The same pid comes back, so no second core was started.
         assert_eq!(started_pid(&second), started_pid(&first));
@@ -1911,7 +1977,7 @@ http.createServer((req, res) => {
             return;
         };
         let _cleanup = CoreCleanup(home.parent().expect("base").to_path_buf());
-        let (ok, started) = run_sh(START, &home, &start_stdin("1.0.0", VALID_NONCE, b"{}\n"));
+        let (ok, started) = run_sh(START, &home, &start_stdin("1.0.0", VALID_NONCE, false, b"{}\n"));
         assert!(ok, "{started}");
         let pid = started_pid(&started);
 
@@ -2092,7 +2158,7 @@ http.createServer((req, res) => {
         let _cleanup = CoreCleanup(home.parent().expect("base").to_path_buf());
         std::fs::write(home.join("answer-nonce"), "not-the-nonce-0000000000").expect("answer");
         ensure_setsid(&home);
-        let (ok, out) = run_sh(START, &home, &start_stdin("1.0.0", VALID_NONCE, b"{}\n"));
+        let (ok, out) = run_sh(START, &home, &start_stdin("1.0.0", VALID_NONCE, false, b"{}\n"));
         assert!(!ok, "{out}");
         assert!(out.contains("__LLMIDE_START__=timeout"), "{out}");
         assert_eq!(out.matches("__LLMIDE_START__=").count(), 1, "one result marker: {out}");
@@ -2115,7 +2181,7 @@ http.createServer((req, res) => {
         std::fs::write(home.join("answer-nonce"), "not-the-nonce-0000000000").expect("answer");
         ensure_setsid(&home);
         let state_path = home.join(".llmide-server/state.json");
-        let mut child = spawn_sh(START, &home, &start_stdin("1.0.0", VALID_NONCE, b"{}\n"), &[]);
+        let mut child = spawn_sh(START, &home, &start_stdin("1.0.0", VALID_NONCE, false, b"{}\n"), &[]);
         assert!(wait_until(|| state_path.exists()), "state.json is written before the health wait");
         let _ = std::process::Command::new("kill")
             .args(["-TERM", &child.id().to_string()])

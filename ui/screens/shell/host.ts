@@ -269,6 +269,9 @@ export const SSH_MAC_LOCAL_ADMITTED: ReadonlyMap<string, string> = new Map([
   ["attach_pick_files", "the Mac dialog picks the file and the webview reads it as data; nothing is written on this Mac"],
   ["attach_read", "reads a file the Mac dialog picked, as data; nothing is written on this Mac"],
   ["attach_release", "releases a file the Mac dialog picked"],
+  // Phone pairing over the SSH server: forwards one allowed Host API request (pin, devices, revoke) to the verified core
+  // with the signed-in access token; the redeem key never leaves this host.
+  ["ssh_host_api_request", "forwards one allowed pairing request to the verified SSH server core; the redeem key never leaves this host"],
 ]);
 
 /**

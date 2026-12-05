@@ -9,7 +9,7 @@ import qrcode from "qrcode-generator";
 import { ApiError, call, type CoreClient } from "../core-api.ts";
 import { useEnv, useRefreshOnFocus } from "../context.tsx";
 import { shellBus } from "../../shell/bus";
-import { describeError } from "../errors.ts";
+import { SSH_LISTENER_OFF_TEXT, describeError, describeSshPairingError } from "../errors.ts";
 import { Button, ErrorText, Switch } from "../ui.tsx";
 import { HOSTED_WEB_ORIGIN, addWebOrigin, webOriginError } from "../web-origins.ts";
 import AlsoRevoke, { ALSO_LOADING_NOTE, isAlsoLoading, type AlsoState } from "./AlsoRevoke.tsx";
@@ -102,6 +102,9 @@ export async function revokeDevice(client: CoreClient, deviceId: string): Promis
   const b = await call(client, "DELETE", `/host-api/devices/${encodeURIComponent(deviceId)}`);
   return isRecord(b) && b.revoked === true;
 }
+
+/** The pairing calls' error sentence: the SSH server's texts when the core is the server's. */
+const pairingError = (ssh: boolean, e: unknown): string => (ssh ? describeSshPairingError(e) : describeError(e));
 
 const remaining = (ms: number): string => {
   const s = Math.max(0, Math.ceil(ms / 1000));
@@ -297,8 +300,12 @@ export function HostApiSettingsView({ prefs, onSave }: { prefs: HostApiPrefs; on
  *  a missing host proof, e.g. an adopted core). */
 export const PAIRING_UNAVAILABLE_HINT = "The pairing listener is off. Turn on \u201cServe the pairing listener (TLS)\u201d above, then restart the core to pair a phone or browser.";
 
-export default function HostApiPairing(): ReactNode {
-  const { client, host } = useEnv();
+/** `client`: the SSH server's pairing client (SSH server mode); `ssh`: the core is the server's, so the desktop's own
+ *  capability switches (which configure this computer's core) are not shown and the errors say how to fix the server. */
+export default function HostApiPairing({ client: clientOverride, ssh = false }: { client?: CoreClient; ssh?: boolean } = {}): ReactNode {
+  const env = useEnv();
+  const host = env.host;
+  const client = clientOverride ?? env.client;
   const [devices, setDevices] = useState<HostDevice[] | null>(null);
   const [prefs, setPrefs] = useState<HostApiPrefs | null>(null);
   const [pin, setPin] = useState<HostPin | null>(null);
@@ -333,8 +340,8 @@ export default function HostApiPairing(): ReactNode {
     try {
       const d = await loadDevices(client, { alive: () => alive.current });
       if (alive.current) setDevices(d);
-    } catch (e) { if (alive.current) setError(describeError(e)); }
-  }, [client]);
+    } catch (e) { if (alive.current) setError(pairingError(ssh, e)); }
+  }, [client, ssh]);
   // On mount and on window focus: a core restarted with the flag, or a proof that arrived late, shows the card.
   useRefreshOnFocus(() => void refresh());
   useEffect(() => {
@@ -350,7 +357,7 @@ export default function HostApiPairing(): ReactNode {
   const run = async (f: () => Promise<void>) => {
     setBusy(true);
     setError(null);
-    try { await f(); } catch (e) { setError(describeError(e)); } finally { setBusy(false); }
+    try { await f(); } catch (e) { setError(pairingError(ssh, e)); } finally { setBusy(false); }
   };
   const closeConfirm = () => { askSeq.current++; setConfirming(null); setAlso(null); setAlsoChecked([]); };
   // Which offline-sync devices could be the same phone: read fresh when the confirmation opens. Any failure (feature off,
@@ -359,6 +366,8 @@ export default function HostApiPairing(): ReactNode {
     const seq = ++askSeq.current;
     setConfirming(id); setAlso(null); setAlsoChecked([]); setNotice(null);
     const device = devices?.find((d) => d.deviceId === id);
+    // SSH server mode has no offline sync on this core (its route is refused there), so there is no other list to read.
+    if (ssh) { setAlso({ candidates: [], unavailable: false }); return; }
     void loadSyncStatus(client).catch(() => null).then((status) => {
       syncKind.current = status?.storeKind ?? null;
       if (!alive.current || askSeq.current !== seq || !device) return;
@@ -382,9 +391,11 @@ export default function HostApiPairing(): ReactNode {
   };
   return (
     <div className="st-stack">
-      {prefs && host.getExtraPrefs ? <HostApiSettingsView prefs={prefs} onSave={(patch) => void savePrefs(patch)} /> : null}
+      {!ssh && prefs && host.getExtraPrefs ? <HostApiSettingsView prefs={prefs} onSave={(patch) => void savePrefs(patch)} /> : null}
       {devices === null
-        ? <div className="st-stack" role="status">
+        ? ssh
+          ? <p className="st-hint" role="status">{SSH_LISTENER_OFF_TEXT}</p>
+          : <div className="st-stack" role="status">
             <p className="st-hint">{prefs?.hostApiTls ? "The pairing listener is saved on, but the running core was started before that. Restart the core to apply it." : PAIRING_UNAVAILABLE_HINT}</p>
             {prefs?.hostApiTls ? <div className="st-row"><Button onClick={() => shellBus.publish({ type: "goto-section", section: "settings", anchor: "server" })}>Open Server &amp; Backend</Button></div> : null}
           </div>

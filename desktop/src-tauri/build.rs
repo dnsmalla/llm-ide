@@ -211,6 +211,7 @@ const COMMANDS: &[&str] = &[
     "local_login_store_refresh",
     "local_login_status",
     "local_login_forget",
+    "ssh_host_api_request",
     "repo_config_load",
     "repo_config_save",
     "remote_tls_probe",

@@ -101,6 +101,11 @@ impl ChatService {
         self.snapshot().map(|s| s.0)
     }
 
+    /// The bound session's access token, for host commands that forward one request to the verified core. Host memory only.
+    pub(crate) fn bound_token(&self) -> Option<String> {
+        lock(&self.0.bound).as_ref().map(|b| b.token.clone())
+    }
+
     /// Binds (or re-binds, refreshing the token) the signed-in session. The token is only ever sent to the
     /// core `core` resolves to (spawned and nonce-verified, loopback); otherwise `core_unverified`.
     pub fn bind(&self, core: CoreProvider, token: &str, layout_for: &dyn Fn(&str) -> Result<StoreLayout, String>, data_dir: Option<PathBuf>) -> Result<BindInfo, StoreError> {

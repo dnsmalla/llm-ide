@@ -195,6 +195,7 @@
     "allow-local-login-session",
     "allow-local-login-relogin",
     "allow-local-login-owner-session",
+    "allow-ssh-host-api-request",
     "allow-local-login-store-refresh",
     "allow-local-login-status",
     "allow-local-login-forget",

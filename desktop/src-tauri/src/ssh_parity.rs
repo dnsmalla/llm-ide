@@ -125,6 +125,7 @@ pub const SHARED: &[&str] = &[
 ];
 
 pub const MAC_ONLY: &[(&str, &str)] = &[
+    ("ssh_host_api_request", "the redeem key is read over this desktop's verified SSH link and never leaves this host"),
     ("core_status", "the core process is spawned and supervised by this Mac's host"),
     ("core_stop", "the core process is spawned and supervised by this Mac's host"),
     ("core_start", "the core process is spawned and supervised by this Mac's host"),
