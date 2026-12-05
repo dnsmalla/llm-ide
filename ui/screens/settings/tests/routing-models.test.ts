@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { RoutingModel, dropReasonText, modelIdProblem, roleFallbackWarning, roleFallbacks, roleStatusText, roleEmptyOptionLabel, draftFromLoaded, preselectedRoles, visibleRoles, isDirty, validateDraft } from "../routing-model.ts";
+import { RoutingModel, ROLES, dropReasonText, modelIdProblem, roleFallbackWarning, roleFallbacks, roleStatusText, roleRowStatus, roleEmptyOptionLabel, draftFromLoaded, preselectedRoles, visibleRoles, isDirty, validateDraft } from "../routing-model.ts";
 import { ModelListsModel, decodeBuiltinModels, pickerView, OTHER_MODEL } from "../routing-models.ts";
 import { fakeClient, reply } from "./helpers.ts";
 
@@ -293,4 +293,27 @@ test("new core (featureStatus.plan present): Plan is listed but never preselecte
   await m.load();
   assert.equal("plan" in m.getState().draft!.features, false);
   assert.equal(visibleRoles(m.getState().loaded).some((r) => r.id === "plan"), true);
+});
+
+test("the status meeting has its own role, left on the default until the user picks a tier", () => {
+  assert.ok(ROLES.some((r) => r.id === "meeting" && r.label === "Status meeting"));
+  assert.equal(roleEmptyOptionLabel("meeting"), "Default");
+});
+
+test("the status meeting's row never promises a fallback: its model runs, or no model does", () => {
+  const set = { tiers: { cheap: { provider: "anthropic", model: "claude-haiku-5-5" } }, features: { meeting: "cheap" } };
+  const unsetTier = { tiers: {}, features: { meeting: "cheap", subagents: "cheap" } };
+  assert.equal(roleRowStatus("meeting", { tiers: {}, features: {} }, undefined), "Uses the built-in default model, and no other.");
+  assert.equal(roleRowStatus("meeting", unsetTier, undefined), "Uses Cheap, which is not set; the meeting then calls no model.");
+  assert.equal(roleRowStatus("meeting", set, { usable: true }), "The meeting uses this model, and no other.");
+  assert.equal(
+    roleRowStatus("meeting", set, { usable: false, reason: "cli_untrusted_input" }),
+    "Not usable: a signed-in CLI is not used for text from outside, such as tickets and documents. The meeting then calls no model; each agent reads out its facts.",
+  );
+  assert.equal(roleRowStatus("meeting", set, { usable: false, reason: "decision_only" }), "Not usable: a decision model only answers decision calls. The meeting then calls no model; each agent reads out its facts.");
+  // The warning above the table lists roles that run the default; the meeting is never one of them.
+  assert.equal(roleFallbackWarning(unsetTier), "These roles run the default because their tier is not set: Sub-agents (Cheap).");
+  // Every other role keeps its wording.
+  assert.equal(roleRowStatus("subagents", unsetTier, undefined), "Uses Cheap, which is not set; the default runs.");
+  assert.equal(roleRowStatus("quickChat", set, { usable: false, reason: "no_key" }), "Skipped: no key is stored for it. The default runs instead.");
 });

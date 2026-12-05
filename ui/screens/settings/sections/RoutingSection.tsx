@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { cleanFallback, rowsFromCatalog } from "../providers-model.ts";
-import { EXTRA_TIERS, MIGRATION_TEXT, RoutingModel, visibleRoles, roleEmptyOptionLabel, preselectedRoles, PRESELECT_HINT, SWITCH_TEXT, TIERS, isDirty, roleFallbackWarning, roleStatusText, tierStatusText } from "../routing-model.ts";
+import { EXTRA_TIERS, MIGRATION_TEXT, RoutingModel, visibleRoles, roleEmptyOptionLabel, preselectedRoles, PRESELECT_HINT, SWITCH_TEXT, TIERS, isDirty, roleFallbackWarning, roleRowStatus, tierStatusText } from "../routing-model.ts";
 import { ModelListsModel, OTHER_MODEL, pickerView, type ModelListEntry } from "../routing-models.ts";
 import { sharedProvidersModel, useEnv, useModel, useRefreshOnFocus, useStore } from "../context.tsx";
 import type { CatalogMigration, ProviderSettings, TierChoice } from "../decoders.ts";
@@ -114,7 +114,7 @@ export default function RoutingSection() {
                       {(role.id === "decisions" ? EXTRA_TIERS.filter((t) => t.id === "decision") : TIERS).filter((t) => t.id in r.draft!.tiers).map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
                     </select>
                   </td>
-                  <td className="st-hint">{roleStatusText(role.id, r.draft!) ?? tierStatusText(r.loaded?.featureStatus[role.id])}</td>
+                  <td className="st-hint">{roleRowStatus(role.id, r.draft!, r.loaded?.featureStatus[role.id])}</td>
                 </tr>
               ))}
             </tbody>

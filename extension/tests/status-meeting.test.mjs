@@ -33,13 +33,27 @@ const OPENING = '[Moderator] Status meeting for demo. On the agenda: documentati
 const VERDICT = 'Overall status: Warning. Docs agent: OK. Code agent: Warning. Graph agent: Warning. Self-Heal agent: Unknown.';
 const CLOSING = `[Moderator] ${VERDICT} These statuses come from the checks, not from the discussion.`;
 
-function harness({ runClaude, ackEnabled = true } = {}) {
-  const seen = { finalized: [], ingested: [], prompts: [], opts: [], collect: null };
+// The usage ledger's answer when no limit is configured (kb/usage.mjs resolveModel).
+const NO_LIMITS = { status: 'unconfigured', model: null, engaged: false };
+
+function harness({ runClaude, ackEnabled = true, tier = null, route = null, usage = () => NO_LIMITS } = {}) {
+  const seen = { finalized: [], ingested: [], prompts: [], opts: [], usage: [], collect: null };
   const deps = {
     git: async () => null,
     now: () => 1_800_000_000_000,
     collect: async (input) => { seen.collect = input; return { repo: 'demo', reports }; },
-    runClaude: async (prompt, opts) => { seen.prompts.push(prompt); seen.opts.push(opts); return runClaude(prompt, opts); },
+    // Settings → Model routing: the tier chosen for the `meeting` role, and the route that tier resolves to.
+    tierName: () => tier,
+    route: () => route,
+    usage: (userId, provider, _now, { preferModel }) => { seen.usage.push([userId, provider, preferModel]); return usage(); },
+    runClaude: async (prompt, opts) => {
+      seen.prompts.push(prompt);
+      seen.opts.push(opts);
+      const out = await runClaude(prompt, opts);
+      // As the real runClaude reports the model that answered (the default id filled in).
+      opts.onModel?.(opts.model, { provider: opts.provider ?? 'anthropic', model: opts.model ?? 'default-model' });
+      return out;
+    },
     finalize: (userId, sessionId, final) => { seen.finalized.push({ userId, sessionId, final }); return { sessionId, finalized: true }; },
     ingest: (userId, meeting) => { seen.ingested.push({ userId, meeting }); },
     ackEnabled: () => ackEnabled,
@@ -83,7 +97,11 @@ test('the meeting is the model\'s discussion framed by statuses the collectors d
     speaker: 'Docs agent', text: 'OK. Docs are fine: 2 markdown files tracked.', ts: 1_800_000_001_000, source: 'virtual-meeting',
   });
   assert.equal(h.seen.ingested.length, 0, 'the desktop archivist files a held capture');
-  assert.equal(out.summary, `${VERDICT} The meeting is being filed in the Library.`);
+  assert.equal(out.summary, `${VERDICT} Written by default-model. The meeting is being filed in the Library.`);
+  assert.equal(out.result.model, 'default-model');
+  // No tier is chosen for the meeting: the built-in default model, and still no second model.
+  assert.deepEqual([h.seen.opts[0].model, h.seen.opts[0].provider, h.seen.opts[0].autoFallback], [undefined, undefined, false]);
+  assert.equal('routeFallback' in h.seen.opts[0], false);
   assert.deepEqual(out.warnings, []);
   assert.equal(out.result.overall, 'warn');
   assert.equal(out.result.sessionId, sessionId);
@@ -130,7 +148,51 @@ test('without a model each agent reads out its facts, and a core without the arc
   assert.equal(meeting.duration, 6);
   assert.deepEqual(meeting.participants, ['Moderator', ...AGENTS, 'Note taker']);
   assert.deepEqual(meeting.meta, { platform: 'virtual', overall: 'warn' });
-  assert.equal(out.summary, VERDICT);
+  assert.equal(out.summary, `${VERDICT} The model could not be reached, so each agent read out its facts.`);
+  assert.equal(out.result.model, null);
+});
+
+test('the meeting runs on the model Settings names for it, and on that model only', async () => {
+  const h = harness({ runClaude: async () => reply, tier: 'strong', route: { provider: 'anthropic', model: 'claude-opus-5-5' } });
+  const out = await h.run();
+  const opts = h.seen.opts[0];
+  assert.deepEqual([opts.provider, opts.model, opts.autoFallback], ['anthropic', 'claude-opus-5-5', false]);
+  assert.equal('routeFallback' in opts, false, 'no second model when this one fails');
+  assert.equal(out.result.model, 'claude-opus-5-5');
+  assert.equal(out.summary, `${VERDICT} Written by claude-opus-5-5. The meeting is being filed in the Library.`);
+});
+
+test('a chosen meeting model that cannot be used means no model at all, never another one', async () => {
+  const h = harness({ runClaude: async () => reply, tier: 'cheap', route: null });
+  const out = await h.run();
+  assert.equal(h.seen.prompts.length, 0, 'no model is called');
+  const why = 'The cheap model chosen for the meeting in Settings cannot be used right now, so each agent read out its facts.';
+  assert.deepEqual(out.warnings, [why]);
+  assert.equal(out.result.model, null);
+  assert.equal(out.output.split('\n').length, 6);
+  assert.equal(out.summary, `${VERDICT} ${why} The meeting is being filed in the Library.`);
+  assert.equal(h.seen.finalized.length, 1, 'the meeting is still filed');
+});
+
+test('the usage limits can stop the meeting\'s model but never swap it for the next one', async () => {
+  const route = { provider: 'anthropic', model: 'claude-opus-5-5' };
+  const why = 'The usage limits set in Settings do not allow claude-opus-5-5 right now, so each agent read out its facts.';
+  // The ledger would step down to another model, or every model is exhausted: no model is called.
+  for (const decision of [{ status: 'ok', model: 'claude-haiku-5-5', engaged: true }, { status: 'paused', model: null, engaged: true }]) {
+    const h = harness({ runClaude: async () => reply, tier: 'strong', route, usage: () => decision });
+    const out = await h.run();
+    assert.deepEqual(h.seen.usage, [['u1', 'anthropic', 'claude-opus-5-5']], 'the limits are read for exactly this model');
+    assert.equal(h.seen.prompts.length, 0, JSON.stringify(decision));
+    assert.deepEqual(out.warnings, [why]);
+    assert.equal(out.result.model, null);
+  }
+  // The ledger confirms this model, or a limits read fails: the call goes ahead on it.
+  for (const usage of [() => ({ status: 'degraded', model: 'claude-opus-5-5', engaged: true }), () => { throw new Error('db'); }]) {
+    const h = harness({ runClaude: async () => reply, tier: 'strong', route, usage });
+    const out = await h.run();
+    assert.equal(h.seen.prompts.length, 1);
+    assert.equal(out.result.model, 'claude-opus-5-5');
+  }
 });
 
 test('a reply where an agent never speaks, or that is not JSON, is not a meeting', async () => {

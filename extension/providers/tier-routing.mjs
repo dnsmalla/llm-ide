@@ -35,7 +35,8 @@ const log = logger.child({ component: 'tier-routing' });
 // sandbox can still read absolute paths — so those routes never serve these
 // features; an API-key route (plain HTTP completion) or Claude's tool-less
 // `claude -p` may.
-const UNTRUSTED_INPUT_FEATURES = new Set(['internal', 'pipeline', 'decisions']);
+// `meeting`: the status meeting's evidence carries repository text (commit subjects, file paths, link targets).
+const UNTRUSTED_INPUT_FEATURES = new Set(['internal', 'pipeline', 'decisions', 'meeting']);
 const AGENT_CLI_PROVIDERS = new Set(['openai', 'google']);
 
 // CLI health for a keyless OpenAI/Google route: 'ok' | 'failed' |

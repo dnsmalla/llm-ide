@@ -567,7 +567,11 @@ const isSelfHealRoute = (url) => { const p = String(url || '').split('?')[0]; re
 //          owner (created on a fresh install); 404 on a hub, non-loopback bind or peer; 401 AUTH_REQUIRED bad proof; 409 NO_OWNER.
 //          POST /auth/pair-code (JWT, owner) → { code: 'XXXX-XXXX', expiresAt } (10 min, single use); POST /auth/pair { code } →
 //          session body | 401 PAIR_CODE_INVALID | 429.
-const SERVER_API_VERSION = 175;
+//   v176 — Model routing gains the role `meeting` (the Repo Status Meeting task), additive: POST/GET /kb/routing-tiers carry
+//          `features.meeting` (a tier name; an older server drops it as unknown_feature). The meeting runs on that tier's model
+//          only (no fallback); unset = the built-in default; a keyless OpenAI/Google CLI tier never serves it
+//          (featureStatus reason cli_untrusted_input). No route is added.
+const SERVER_API_VERSION = 176;
 // Every endpoint this server can serve. ENDPOINTS (below) is what /health
 // advertises: this list minus the paths of features LLMIDE_FEATURES disabled.
 const ALL_ENDPOINTS = [

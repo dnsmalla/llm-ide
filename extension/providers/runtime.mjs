@@ -259,8 +259,9 @@ export async function runClaude(prompt, opts = {}) {
 }
 
 // The provider + model a call with these options runs on — resolveClaudeCall's
-// rule without its key lookup.
-function ranOn({ model, provider: explicitProvider }) {
+// rule without its key lookup. Exported for a caller that must know the model
+// before the call (the status meeting checks that one model's usage limits).
+export function ranOn({ model, provider: explicitProvider }) {
   const explicitOk = typeof explicitProvider === 'string'
     && (PROVIDER_IDS.includes(explicitProvider) || /^custom:./.test(explicitProvider));
   const provider = explicitOk ? explicitProvider : resolveProvider(model);

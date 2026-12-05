@@ -37,7 +37,7 @@ const {
   syncTierRouting, getTierRoutingConfig, handleTierRoutingSync, _resetTierRoutingCacheForTests,
 } = await import('../server/tier-routing.mjs');
 const {
-  resolveTier, resolveFeatureRoute, routeOpts, tierRoutingStatus, resolveAgentRoute, _setCliProbeForTests,
+  resolveTier, resolveFeatureRoute, routeOpts, tierRoutingStatus, resolveAgentRoute, _setCliProbeForTests, featureTierName,
 } = await import('../providers/tier-routing.mjs');
 // Default: no provider CLI installed, so results never depend on this
 // machine's PATH. Tests that need a CLI flip it and restore.
@@ -1006,7 +1006,7 @@ test('syncTierRouting accepts a jev tier and the decisions feature', () => {
 test('a jev tier routes ONLY the decisions feature; every other feature reports decision_only and keeps its default', () => {
   const userId = freshUser();
   setSecret(db.getDb(), userId, 'jev.apiKey', 'jev-test-key');
-  const others = ['subagents', 'loop', 'autoTasks', 'plan', 'quickChat', 'pipeline', 'internal'];
+  const others = ['subagents', 'loop', 'autoTasks', 'plan', 'quickChat', 'pipeline', 'internal', 'meeting'];
   syncTierRouting({
     tiers: { cheap: { provider: 'jev', model: 'jev-latest' } },
     features: Object.fromEntries(['decisions', ...others].map((f) => [f, 'cheap'])),
@@ -1073,4 +1073,55 @@ test('resolveAgentRoute: plan has its own tier; unset plan takes Standard even w
   assert.deepEqual(resolveAgentRoute(userId, 'plan'), { provider: 'anthropic', model: 'claude-opus-5-5', tier: 'strong' });
   assert.deepEqual(resolveAgentRoute(userId, 'loop'), { provider: 'anthropic', model: 'claude-haiku-5-5', tier: 'cheap' });
   assert.equal(getTierRoutingConfig(userId).features.plan, 'strong');
+});
+
+test('the meeting role (API v176) is stored and routed; a keyless agent CLI never serves it (its evidence is repository text)', () => {
+  const userId = freshUser();
+  syncTierRouting({
+    tiers: { cheap: { provider: 'openai', model: 'gpt-5' } },
+    features: { meeting: 'cheap' },
+  }, userId);
+  assert.deepEqual(getTierRoutingConfig(userId).features, { meeting: 'cheap' });
+  assert.equal(featureTierName(userId, 'meeting'), 'cheap');
+  cliInstalled.add('openai');
+  try {
+    assert.equal(resolveFeatureRoute(userId, 'meeting'), null);
+    assert.deepEqual(tierRoutingStatus(userId).featureStatus.meeting, { usable: false, reason: 'cli_untrusted_input' });
+    // With an API key the same tier is a plain HTTP completion, which may read the evidence.
+    setSecret(db.getDb(), userId, 'openai.apiKey', 'sk-oa');
+    assert.deepEqual(resolveFeatureRoute(userId, 'meeting'), { provider: 'openai', model: 'gpt-5' });
+    assert.deepEqual(tierRoutingStatus(userId).featureStatus.meeting, { usable: true });
+  } finally { cliInstalled.clear(); _resetRouteHealthForTests(); }
+});
+
+// The status meeting's unit test injects the routing lookups; this one runs them for real (only the model is a stub).
+test('the status meeting reads its own role: its tier\'s model with no fallback, or no model when that tier cannot serve it', async () => {
+  const { runStatusMeeting } = await import('../agents/tasks/status-meeting.mjs');
+  const userId = freshUser();
+  syncTierRouting({
+    tiers: { cheap: { provider: 'openai', model: 'gpt-5' } },
+    features: { meeting: 'cheap' },
+  }, userId);
+  const calls = [];
+  const deps = {
+    git: async () => null,
+    collect: async () => ({ repo: 'demo', reports: ['docs', 'code', 'graph', 'selfHeal'].map((area) => ({ area, status: 'ok', facts: ['Fine.'] })) }),
+    runClaude: async (_prompt, opts) => { calls.push(opts); return 'not json'; },
+    finalize: () => ({}),
+    ingest: () => {},
+    ackEnabled: () => true,
+  };
+  cliInstalled.add('openai');
+  try {
+    // A keyless agent CLI never reads the meeting's evidence, and no other model stands in for it.
+    const blocked = await runStatusMeeting({ userId, projectRoot: '/p', deps });
+    assert.equal(calls.length, 0);
+    assert.deepEqual(blocked.warnings, ['The cheap model chosen for the meeting in Settings cannot be used right now, so each agent read out its facts.']);
+    setSecret(db.getDb(), userId, 'openai.apiKey', 'sk-oa');
+    await runStatusMeeting({ userId, projectRoot: '/p', deps });
+    assert.equal(calls.length, 1);
+    assert.deepEqual([calls[0].provider, calls[0].model, calls[0].autoFallback], ['openai', 'gpt-5', false]);
+    assert.equal('routeFallback' in calls[0], false);
+    assert.equal(typeof calls[0].onModel, 'function');
+  } finally { cliInstalled.clear(); _resetRouteHealthForTests(); }
 });

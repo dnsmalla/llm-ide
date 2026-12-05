@@ -9,7 +9,7 @@ info:
   description: "Multi-user, self-hostable backend for the LLM-IDE conversation-driven\nproject system.  Every state-mutating endpoint requires a JWT access\ntoken; data is scoped per user (tenant) at the SQL layer.\n"
   license:
     name: "MIT"
-  x-api-version: 175
+  x-api-version: 176
 servers:
   - url: "https://{host}"
     variables:
@@ -14910,7 +14910,7 @@ paths:
                   type: "object"
                   additionalProperties:
                     type: "string"
-                  description: "Keys subagents | loop | autoTasks | plan (API v160+) | quickChat | pipeline | internal | decisions (API v73+); values a tier name"
+                  description: "Keys subagents | loop | autoTasks | plan (API v160+) | quickChat | pipeline | internal | decisions (API v73+) | meeting (API v176+); values a tier name"
       responses:
         "200":
           description: "Synced"

@@ -97,12 +97,16 @@ function hasExplicitEdits(loaded: RoutingTiers | null, draft: RoutingDraft | nul
   return JSON.stringify(sortKeys({ t: baseline.tiers, f: baseline.features })) !== JSON.stringify(sortKeys({ t: draft.tiers, f: draft.features }));
 }
 
+/** The Repo Status Meeting's role (API 176): its tier's model runs, and no other model ever stands in. */
+const MEETING_ROLE = "meeting";
+
 export const ROLES: readonly { id: string; label: string }[] = [
   { id: "subagents", label: "Sub-agents" },
   { id: "internal", label: "Internal tasks" },
   { id: "loop", label: "Loop and Factory" },
   { id: "plan", label: "Plan" },
   { id: "autoTasks", label: "Auto Tasks" },
+  { id: MEETING_ROLE, label: "Status meeting" },
   { id: "decisions", label: "Decision" },
 ];
 
@@ -146,6 +150,7 @@ const REASONS: Record<string, string> = {
   unset: "no model is set for it",
   unknown_provider: "the provider is not known",
   cli_untrusted_input: "a signed-in CLI is not used for text from outside, such as tickets and documents",
+  decision_only: "a decision model only answers decision calls",
 };
 
 export function reasonText(reason: string | undefined): string {
@@ -194,10 +199,13 @@ export interface RoleFallback {
   tierLabel: string;
 }
 
-/** Roles whose tier is not set in the draft: the server keeps the role, but the default runs. */
+/**
+ * Roles whose tier is not set in the draft: the server keeps the role, but the default runs. The status meeting is
+ * not one of them: it never runs another model (its own row says so).
+ */
 export function roleFallbacks(d: RoutingDraft): RoleFallback[] {
   return Object.entries(d.features)
-    .filter(([, tier]) => !(tier in d.tiers))
+    .filter(([role, tier]) => role !== MEETING_ROLE && !(tier in d.tiers))
     .map(([role, tier]) => ({ role, label: roleLabel(role), tier, tierLabel: tierLabel(tier) }));
 }
 
@@ -214,8 +222,26 @@ export function roleStatusText(role: string, d: RoutingDraft): string | null {
   if (!tier && role === "decisions") return "Decision uses the default model until you choose a Decision model.";
   // Loop and Auto Tasks leave the answer to the server: an unsaved one runs on Standard there.
   if (!tier && (role === "subagents" || role === "internal")) return "No tier saved; the built-in default runs.";
+  if (!tier && role === MEETING_ROLE) return "Uses the built-in default model, and no other.";
   if (!tier || tier in d.tiers) return null;
+  if (role === MEETING_ROLE) return `Uses ${tierLabel(tier)}, which is not set; the meeting then calls no model.`;
   return `Uses ${tierLabel(tier)}, which is not set; the default runs.`;
+}
+
+/**
+ * The status sentence of one role row: the draft's own answer first, else the server's status of the saved role.
+ * The status meeting uses its model and no other (extension/agents/tasks/status-meeting.mjs), so it never reads
+ * "the default runs instead".
+ */
+export function roleRowStatus(role: string, d: RoutingDraft, s: TierStatus | undefined): string {
+  const own = roleStatusText(role, d);
+  if (own) return own;
+  if (role === MEETING_ROLE && s) {
+    return s.usable
+      ? "The meeting uses this model, and no other."
+      : `Not usable: ${reasonText(s.reason)}. The meeting then calls no model; each agent reads out its facts.`;
+  }
+  return tierStatusText(s);
 }
 
 export interface RoutingDraft {

@@ -698,7 +698,7 @@
               "additionalProperties": {
                 "type": "string"
               },
-              "description": "Keys subagents | loop | autoTasks | plan (API v160+) | quickChat | pipeline | internal | decisions (API v73+); values a tier name"
+              "description": "Keys subagents | loop | autoTasks | plan (API v160+) | quickChat | pipeline | internal | decisions (API v73+) | meeting (API v176+); values a tier name"
             }
           }
         }

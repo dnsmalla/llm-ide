@@ -8477,7 +8477,7 @@ export type PostKbRoutingTiersRequest = {
         provider: string;
         model: string;
       }>;
-    /** Keys subagents | loop | autoTasks | plan (API v160+) | quickChat | pipeline | internal | decisions (API v73+); values a tier name */
+    /** Keys subagents | loop | autoTasks | plan (API v160+) | quickChat | pipeline | internal | decisions (API v73+) | meeting (API v176+); values a tier name */
     features?: Record<string, string>;
   };
 };
