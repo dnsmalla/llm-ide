@@ -203,7 +203,7 @@ export async function handleTaskRoutes(req, res, ctx) {
     try { projectRoot = scopedProjectRoot(userId, raw.projectId, { resolve: ports.resolveProjectRoot, allowed: ports.projectAllowed }); } catch (err) {
       return err.message === 'project_not_registered'
         ? failure(res, 404, 'project_not_registered', 'The project is not registered.')
-        : failure(res, 403, 'project_not_allowed', 'The project is not allowed.');
+        : failure(res, 403, 'project_not_allowed', 'This project folder is not on your allowed list. Add it under Library → Sources → Repositories, then run again.');
     }
   }
 
