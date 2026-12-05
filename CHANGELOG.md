@@ -13,12 +13,13 @@ All notable changes to LLM-IDE are tracked here. Format loosely follows
   change its steps.
 - **Fixed:** a Refactoring or Test Growth loop added from ＋ New loop ran without its step-by-step engine and lost its
   plan checks; Test Setup's new test files were undone by the protected-file check.
-- **Status meeting:** a new Meeting screen in the toolbar holds a short meeting about the open project. Four agents
-  (Docs, Code, Graph, Self-Heal) each report a status that comes from checks the app runs itself: uncommitted and
-  unpushed work, dead documentation links, a code graph older than the code, open Self-Heal incidents. One model call
-  writes the discussion, and the meeting is filed in the Library like a captured meeting. It is also an Auto Task
-  ("Repo Status Meeting"), so it can run on a schedule. Choose its model under Settings → Model routing → Status
-  meeting: the meeting uses that model only, and when the model cannot be used each agent reads out its facts instead.
+- **Status meeting:** Live now has two tabs: Online is the capture of a live online meeting, as before, and Agent
+  holds a short meeting about the open project. Four agents (Docs, Code, Graph, Self-Heal) each report a status that
+  comes from checks the app runs itself: uncommitted and unpushed work, dead documentation links, a code graph older
+  than the code, open Self-Heal incidents. One model call writes the discussion, and the meeting is filed in the
+  Library like a captured meeting. It is also an Auto Task ("Repo Status Meeting"), so it can run on a schedule.
+  Choose its model under Settings → Model routing → Status meeting: the meeting uses that model only, and when the
+  model cannot be used each agent reads out its facts instead.
 - **Fixed:** an Auto Task that runs in the core (a review, Source Update, the status meeting) was cut off after 30
   seconds; it now gets the time its task allows.
 

@@ -2166,3 +2166,270 @@ Review (Sonnet 5.5): approve with fixes, no High or Medium finding.
 | Low: "usually takes under a minute" is optimistic for a slow model (the limit is 300 s) | Left as it is; the Stop button stays available |
 
 Confirmed by the review: a project switch remounts the screen (the shell keys each section by project), so a result never shows under another project; transcript and facts are rendered as text only; the server sets no deadline of its own on a task run, so the task's limit is the one that applies.
+
+---
+
+## Follow-up 3 (2026-12-05): no new menu entry; Live gets Online and Agent tabs
+
+User, after seeing the running app: "do not add new menu" and "in the live ... i want the online and agent and in the agent we use current function and in the online we do meet or extention live."
+
+So the separate **Meeting** toolbar entry of Task 5 is removed, and the meeting moves inside the existing **Live** section, which gets two tabs:
+
+| Tab | What it shows |
+|---|---|
+| Online | The Live screen as it was: capture of a live online meeting. Nothing in it changes |
+| Agent | The status meeting screen (`ui/screens/meeting/`), unchanged |
+
+Already done by the orchestrating session: the shell files, the help file and the Rust host's section list are back to what they were before Task 5 (`sections.ts`, `toolbar-model.ts`, `Toolbar.tsx`, `screens.tsx`, `features.ts`, `shell.css`, the three shell test files, `welcome/help.ts`, `notify.rs`). The folder `ui/screens/meeting/` and its test glob in `desktop/package.json` stay.
+
+Rules of the design:
+
+- Both panels stay mounted and the hidden one gets the `hidden` attribute. A capture keeps running while the Agent tab shows, and a running meeting is not cancelled by a tab switch (the meeting screen aborts its run when it unmounts).
+- The Online panel gets the section's `active` flag unchanged, so the capture screen behaves exactly as before.
+- The Agent panel is mounted on first open, as its own chunk. A build compiled without the `auto_tasks` feature has no Agent tab, and neither has a launch where that feature is off: the meeting runs through that feature's task route.
+- Live always opens on Online, and a "start capture" request from the tray or a notification switches to Online so the capture is seen.
+
+### Task 7: The Online and Agent tabs in Live
+
+**Files:**
+- Create: `ui/screens/live/LiveTabs.tsx`
+- Create: `ui/screens/live/tests/tabs.test.mjs`
+- Modify: `ui/screens/live/index.tsx`, `ui/screens/live/live.css`
+- Modify: `ui/screens/welcome/help.ts` (the `live` topic only), `CHANGELOG.md` (the Status meeting entry only)
+
+**Interfaces:**
+- Consumes: `LiveScreen` and `LiveDeps` (`ui/screens/live/LiveScreen.tsx`); the default export of `ui/screens/meeting/index.tsx` (a component taking `SectionProps`); `useFeatures()`, `isSectionEnabled(section, usable)`, `shellBus.subscribe(type, handler)` (returns an unsubscribe function), `SectionProps` from `@llmide/screens/shell`.
+- Produces: `LiveTabs` with props `{ online: ReactNode; agent: ((visible: boolean) => ReactNode) | null; onCaptureRequest?(show: () => void): () => void; initialTab?: "online" | "agent" }`.
+
+- [ ] **Step 1: Write the failing test**
+
+Create `ui/screens/live/tests/tabs.test.mjs`:
+
+```js
+// The Live section's two tabs (LiveTabs.tsx): Online is the capture screen, Agent the status meeting.
+import { test, before } from "node:test";
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { bundleDir } from "../../../../desktop/scripts/test-outdir.mjs";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const REPO = resolve(HERE, "../../../..");
+const req = createRequire(join(REPO, "desktop/package.json"));
+const h = req("react").createElement;
+const html = req("react-dom/server").renderToStaticMarkup;
+let M;
+before(async () => {
+  const { build } = req("esbuild");
+  const outfile = join(bundleDir("live-tabs"), "tabs.mjs");
+  await build({ entryPoints: [join(HERE, "../LiveTabs.tsx")], outfile, bundle: true, format: "esm", platform: "node", packages: "external", jsx: "automatic", logLevel: "silent" });
+  M = await import(pathToFileURL(outfile).href);
+});
+
+const online = () => h("p", null, "capture screen");
+
+test("Online is the first tab; the Agent panel is not mounted until it is opened", () => {
+  let calls = 0;
+  const out = html(h(M.LiveTabs, { online: online(), agent: () => { calls += 1; return h("p", null, "agent meeting"); } }));
+  assert.match(out, /role="tablist"/);
+  assert.match(out, /id="lv-tab-online"[^>]*aria-selected="true"/);
+  assert.match(out, /id="lv-tab-agent"[^>]*aria-selected="false"/);
+  assert.match(out, /capture screen/);
+  assert.doesNotMatch(out, /agent meeting/);
+  assert.equal(calls, 0);
+  assert.match(out, /id="lv-panel-agent"[^>]*hidden/);
+  assert.doesNotMatch(out, /id="lv-panel-online"[^>]*hidden/);
+});
+
+test("opening Agent keeps the Online panel mounted and hidden, so a capture keeps running", () => {
+  const seen = [];
+  const out = html(h(M.LiveTabs, { initialTab: "agent", online: online(), agent: (visible) => { seen.push(visible); return h("p", null, "agent meeting"); } }));
+  assert.match(out, /id="lv-tab-agent"[^>]*aria-selected="true"/);
+  assert.match(out, /id="lv-tab-online"[^>]*aria-selected="false"/);
+  assert.match(out, /id="lv-panel-online"[^>]*hidden[^>]*>.*capture screen/s);
+  assert.match(out, /agent meeting/);
+  assert.deepEqual(seen, [true]);
+  assert.doesNotMatch(out, /id="lv-panel-agent"[^>]*hidden/);
+});
+
+test("without the agent meeting there is no Agent tab and Online is shown", () => {
+  const out = html(h(M.LiveTabs, { initialTab: "agent", online: online(), agent: null }));
+  assert.doesNotMatch(out, /lv-tab-agent|lv-panel-agent/);
+  assert.match(out, /id="lv-tab-online"[^>]*aria-selected="true"/);
+  assert.doesNotMatch(out, /id="lv-panel-online"[^>]*hidden/);
+  assert.match(out, /capture screen/);
+});
+```
+
+Run (from the repo root): `node --test --experimental-strip-types ui/screens/live/tests/tabs.test.mjs`
+Expected: FAIL, esbuild cannot resolve `../LiveTabs.tsx`.
+
+- [ ] **Step 2: Write the tabs**
+
+Create `ui/screens/live/LiveTabs.tsx`:
+
+```tsx
+// The Live section's two tabs. Online is the capture of a live online meeting; Agent is a status meeting the app's
+// agents hold about the open project. Both panels stay mounted and the hidden one is only hidden: a capture keeps
+// running while the Agent tab shows, and a running agent meeting is not cancelled by a tab switch.
+import { useEffect, useState, type ReactNode } from "react";
+
+export type LiveTab = "online" | "agent";
+
+export interface LiveTabsProps {
+  /** The Online panel. Always mounted. */
+  online: ReactNode;
+  /** The Agent panel for its current visibility, or null when this build or feature set has no agent meeting. Mounted on first open, then kept. */
+  agent: ((visible: boolean) => ReactNode) | null;
+  /** Subscribes to "start capture" requests (tray, notification): `show` switches to Online so the capture is seen. Returns the unsubscribe function. */
+  onCaptureRequest?(show: () => void): () => void;
+  initialTab?: LiveTab;
+}
+
+export function LiveTabs({ online, agent, onCaptureRequest, initialTab = "online" }: LiveTabsProps) {
+  const [tab, setTab] = useState<LiveTab>(initialTab);
+  const [agentOpened, setAgentOpened] = useState(initialTab === "agent");
+  useEffect(() => onCaptureRequest?.(() => setTab("online")), [onCaptureRequest]);
+  // Without an agent meeting (the feature is off) only Online exists, whatever tab was chosen before.
+  const shown: LiveTab = agent ? tab : "online";
+  const choose = (next: LiveTab) => {
+    setTab(next);
+    if (next === "agent") setAgentOpened(true);
+  };
+  return (
+    <div className="lv-section">
+      <div className="lv-tabs" role="tablist" aria-label="Kind of meeting">
+        <button type="button" role="tab" id="lv-tab-online" aria-selected={shown === "online"} aria-controls="lv-panel-online" className="lv-tab" title="Capture a live online meeting" onClick={() => choose("online")}>Online</button>
+        {agent && <button type="button" role="tab" id="lv-tab-agent" aria-selected={shown === "agent"} aria-controls="lv-panel-agent" className="lv-tab" title="A status meeting held by the app's agents about the open project" onClick={() => choose("agent")}>Agent</button>}
+      </div>
+      <div id="lv-panel-online" role="tabpanel" aria-labelledby="lv-tab-online" className="lv-panel" hidden={shown !== "online"}>{online}</div>
+      {agent && (
+        <div id="lv-panel-agent" role="tabpanel" aria-labelledby="lv-tab-agent" className="lv-panel" hidden={shown !== "agent"}>
+          {agentOpened && agent(shown === "agent")}
+        </div>
+      )}
+    </div>
+  );
+}
+```
+
+Run the test from Step 1 again. Expected: PASS, 3 tests.
+
+- [ ] **Step 3: Use the tabs in the Live section**
+
+In `ui/screens/live/index.tsx`:
+
+(a) Replace the first three lines
+
+```tsx
+import "./live.css";
+import { useMemo } from "react";
+import { core as shellCore, shellBus, type SectionProps } from "@llmide/screens/shell";
+```
+
+with
+
+```tsx
+import "./live.css";
+import { lazy, Suspense, useCallback, useMemo } from "react";
+import { core as shellCore, isSectionEnabled, shellBus, useFeatures, type SectionProps } from "@llmide/screens/shell";
+import { LiveTabs } from "./LiveTabs.tsx";
+```
+
+(b) Directly above the line `export default function Live(`, add:
+
+```tsx
+declare const __FEATURE_AUTO_TASKS__: boolean | undefined;
+// The Agent tab's screen is its own chunk. Like the Auto Tasks screen (shell/screens.tsx) it is left out of a build
+// compiled without the auto_tasks feature: the status meeting runs through that feature's task route.
+const AgentMeeting = typeof __FEATURE_AUTO_TASKS__ === "undefined" || __FEATURE_AUTO_TASKS__ ? lazy(() => import("../meeting/index.tsx")) : null;
+```
+
+(c) Change the function's signature from `export default function Live({ active }: SectionProps) {` to `export default function Live({ active, projectRoot }: SectionProps) {`. Leave the whole `const deps = useMemo<LiveDeps>(...)` statement exactly as it is.
+
+(d) Replace the last statement of the function
+
+```tsx
+  return <LiveScreen active={active} deps={deps} />;
+```
+
+with
+
+```tsx
+  const features = useFeatures();
+  // "autotasks" is the section of the auto_tasks feature; the meeting is available exactly when that section is.
+  const agentOn = AgentMeeting !== null && isSectionEnabled("autotasks", features.usable);
+  const onCaptureRequest = useCallback((show: () => void) => shellBus.subscribe("live-capture", show), []);
+  return (
+    <LiveTabs
+      online={<LiveScreen active={active} deps={deps} />}
+      agent={agentOn && AgentMeeting ? (visible) => (
+        <Suspense fallback={<p className="lv-loading" role="status">Loading the agent meeting…</p>}>
+          <AgentMeeting active={active && visible} projectRoot={projectRoot} />
+        </Suspense>
+      ) : null}
+      onCaptureRequest={onCaptureRequest}
+    />
+  );
+```
+
+(e) `ui/screens/live/live.css` is one long line. Add these rules at the end of the file, on new lines (design tokens only; the tab look follows the Graph section's page tabs):
+
+```css
+.lv-section{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0}
+.lv-tabs{flex:none;display:flex;gap:2px;padding:8px 12px;border-bottom:1px solid var(--tok-color-border);background:var(--tok-color-surface)}
+.lv-tab{min-height:28px;padding:0 14px;border:0;border-radius:6px;background:none;color:var(--tok-color-text-muted);font:inherit;font-weight:600;cursor:pointer}
+.lv-tab:hover{color:var(--tok-color-text)}
+.lv-tab[aria-selected="true"]{background:color-mix(in srgb,var(--tok-color-accent) 18%,var(--tok-color-surface2));color:var(--tok-color-text)}
+.lv-panel{flex:1;min-height:0;min-width:0;overflow:auto}
+.lv-loading{margin:16px;color:var(--tok-color-text-muted)}
+```
+
+Do not give `.lv-panel` a `display` value: the `hidden` attribute must keep hiding it.
+
+- [ ] **Step 4: Help and changelog**
+
+(a) In `ui/screens/welcome/help.ts`, in the `live` topic of `HELP_TOPICS` only, replace its `what` text
+
+```
+Capture and follow a live meeting. Captions become notes and action items.
+```
+
+with
+
+```
+Two kinds of meeting. Online: capture and follow a live meeting; captions become notes and action items. Agent: a status meeting in which the Docs, Code, Graph and Self-Heal agents report on the open project.
+```
+
+and add one more string at the end of that topic's `steps` array: `"For a status meeting, open the Agent tab and click Start meeting."`. Change nothing else in the file.
+
+(b) In `CHANGELOG.md`, in the `## [Unreleased]` entry that begins `- **Status meeting:**`, replace its first sentence
+
+```
+a new Meeting screen in the toolbar holds a short meeting about the open project.
+```
+
+with
+
+```
+Live now has two tabs: Online is the capture of a live online meeting, as before, and Agent holds a short meeting about the open project.
+```
+
+Re-wrap that entry's lines to at most 120 characters, keeping the two-space continuation indent. Change nothing else in the file.
+
+- [ ] **Step 5: Run the tests, the type check and the lint**
+
+From the repo root:
+
+```bash
+node --test --experimental-strip-types ui/screens/live/tests/*.test.* ui/screens/meeting/tests/*.test.mjs ui/screens/shell/tests/*.test.mjs ui/screens/welcome/tests/*.test.mjs
+make typecheck-desktop
+make lint-ui
+```
+
+Expected: every test passes, and the type check and the lint exit 0. A shell test that needs a local port fails in the sandbox with `listen EPERM`: rerun that command outside the sandbox and say so.
+
+### Review of Task 7 (Sonnet 5.5, 2026-12-05)
+
+Verdict: approve, no High or Medium finding and nothing to fix. Confirmed by reading the code: the restored shell files and `notify.rs` equal their state before Task 5; a stored "meeting" section id is ignored on the next launch (`readStoredSection` accepts only selectable ids); the new `live-capture` subscriber only switches the tab and never takes the pending event, so a capture still starts; the capture screen keeps its `active` flag, polls while hidden and is correct when shown again; the meeting code stays out of the always-loaded Live chunk. Not tested by the render tests: clicking between the tabs.
