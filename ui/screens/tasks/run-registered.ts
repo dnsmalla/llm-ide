@@ -15,6 +15,7 @@ import { issuesFromNotesArgs } from "../autotasks/native/model.ts";
 import { needsProjectRoot, taskById, taskFocus } from "./model.ts";
 import { hasLinkedRepoFor } from "../../kit/src/repo.ts";
 import { registeredProjectId, repoRelativeTo } from "./project.ts";
+import { meetingArgs, readAgents } from "../meeting/agents.ts";
 import { runTask, type TaskActions } from "./runner.ts";
 import type { ScheduledOutcome } from "./schedule.ts";
 
@@ -88,6 +89,8 @@ export async function runRegisteredTask(id: string, input: RegisteredRunInput): 
   const tracked = task.runner.kind === "core-route" && task.runner.route === "issues-from-notes";
   const tracker = tracked ? issuesFromNotesArgs(readRepoConfig()) : null;
   if (tracked && !tracker) return refuse("Make a saved repository active in Settings → Repositories first.", "NO_REPOSITORY");
+  // The status meeting runs with the attendee list the Live → Agent tab keeps for this project.
+  const meeting = task.runner.kind === "core-route" && task.runner.route === "status-meeting" ? meetingArgs(readAgents(projectRoot)) : null;
   const isAgent = task.runner.kind === "agent";
   const focusOverride = isAgent && input.promptOverride && input.promptOverride.trim() !== (taskFocus(id) ?? "").trim() ? input.promptOverride : undefined;
   let agentArgs: Record<string, unknown> = {};
@@ -107,7 +110,7 @@ export async function runRegisteredTask(id: string, input: RegisteredRunInput): 
   const needsProject = isAgent || tracker !== null || needsProjectRoot(task);
   const result = await runTask(id, {
     projectRoot,
-    ...(needsProject ? { projectId: await registeredProjectId(core, projectRoot), args: tracker ?? agentArgs } : {}),
+    ...(needsProject ? { projectId: await registeredProjectId(core, projectRoot), args: tracker ?? meeting ?? agentArgs } : {}),
     core,
     host: invokeHost,
     fs,

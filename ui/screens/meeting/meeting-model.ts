@@ -2,6 +2,7 @@
 import { isRecord, strClip } from "../../kit/src/decode.ts";
 import type { CoreClient } from "../shell/core";
 import { taskById } from "../tasks/model.ts";
+import type { MeetingArgs } from "./agents.ts";
 
 /** The registry task this screen runs (schema/tasks/registry.json). */
 export const MEETING_TASK_ID = "meeting.repo_status";
@@ -46,7 +47,9 @@ export function decodeMeeting(answer: unknown): MeetingView {
   const result = isRecord(answer.result) ? answer.result : {};
   const areas = (Array.isArray(result.reports) ? result.reports : []).filter(isRecord).slice(0, 8).map((r) => {
     const area = strClip(r.area, 40);
-    return { area, label: AREA_LABEL[area] ?? area, status: statusOf(r.status), facts: strings(r.facts, 10, 600) };
+    // A folder agent (area "folder") is shown under the name the user gave it.
+    const label = area === "folder" ? strClip(r.name, 40) || "Agent" : AREA_LABEL[area] ?? area;
+    return { area, label, status: statusOf(r.status), facts: strings(r.facts, 10, 600) };
   });
   return {
     summary,
@@ -64,12 +67,26 @@ export interface MeetingRunDeps {
   projectId(projectRoot: string): Promise<string>;
 }
 
-/** One meeting on the open project. The signal cancels it; the core then files nothing. */
-export async function runMeeting(deps: MeetingRunDeps, projectRoot: string, signal?: AbortSignal): Promise<MeetingView> {
+/** The core's refusal when the project folder is not on the account's allowed list (extension/routes/tasks.mjs). */
+const NOT_ALLOWED_CODE = "project_not_allowed";
+
+/** True when a failed run means the project folder has to be allowed first. */
+export function needsFolderAllowed(e: unknown): boolean {
+  return e instanceof Error && (e as { code?: unknown }).code === NOT_ALLOWED_CODE;
+}
+
+/** Puts the project folder on the account's allowed list: the call Library → Sources → Repositories makes for a folder. */
+export async function allowProjectFolder(core: Pick<CoreClient, "request">, projectRoot: string): Promise<void> {
+  await core.request<unknown>("/auth/me/repos", { method: "POST", body: { path: projectRoot } });
+}
+
+/** One meeting on the open project with the given attendee list. The signal cancels it; the core then files nothing. */
+export async function runMeeting(deps: MeetingRunDeps, projectRoot: string, signal?: AbortSignal, args?: MeetingArgs): Promise<MeetingView> {
   const projectId = await deps.projectId(projectRoot);
   const answer = await deps.core.request<unknown>(`/kb/tasks/${encodeURIComponent(MEETING_TASK_ID)}/run`, {
     method: "POST",
-    body: { projectId, args: {} },
+    // No args: the core holds the meeting with its four built-in agents.
+    body: { projectId, args: args ?? {} },
     timeoutMs: MEETING_TIMEOUT_MS,
     ...(signal ? { signal } : {}),
   });

@@ -1,4 +1,4 @@
-.mt-screen { display: flex; flex-direction: column; gap: 14px; padding: 16px; min-width: 0; max-width: 920px; }
+.mt-screen { display: flex; flex-direction: column; gap: 14px; padding: 16px; min-width: 0; max-width: 1180px; }
 .mt-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; justify-content: space-between; }
 .mt-title { margin: 0; font-size: 16px; font-weight: 600; }
 .mt-hint { margin: 4px 0 0; color: var(--tok-color-text-muted); font-size: 12px; max-width: 64ch; }
@@ -19,3 +19,26 @@
 .mt-line[data-speaker="moderator"] .mt-speaker, .mt-line[data-speaker="notes"] .mt-speaker { color: var(--tok-color-text-muted); }
 .mt-text { overflow-wrap: anywhere; }
 .mt-foot { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+.mt-agents { display: flex; flex-direction: column; gap: 8px; }
+.mt-subtitle { margin: 0; font-size: 13px; font-weight: 600; }
+.mt-agent-list { display: flex; flex-direction: column; list-style: none; margin: 0; padding: 0; border: 1px solid var(--tok-color-border); border-radius: 8px; background: var(--tok-color-surface); }
+.mt-agent { display: grid; grid-template-columns: 140px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 6px 12px; border-top: 1px solid var(--tok-color-border); font-size: 13px; }
+.mt-agent:first-child { border-top: 0; }
+.mt-agent-name { font-weight: 600; overflow-wrap: anywhere; }
+.mt-agent-detail { color: var(--tok-color-text-muted); overflow-wrap: anywhere; }
+.mt-new { display: flex; flex-direction: column; gap: 8px; max-width: 520px; padding: 12px; border: 1px solid var(--tok-color-border); border-radius: 8px; background: var(--tok-color-surface); }
+.mt-actions { align-items: center; }
+.mt-sound { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.mt-volume { display: flex; align-items: center; gap: 6px; }
+.mt-stage { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
+.mt-stage[data-captions="true"] { grid-template-columns: minmax(0, 1fr) minmax(260px, 380px); }
+.mt-main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.mt-cc { display: flex; flex-direction: column; gap: 8px; min-width: 0; position: sticky; top: 0; max-height: 70vh; }
+.mt-cc .mt-lines { overflow-y: auto; position: relative; }
+.mt-cc .mt-line { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.mt-line[aria-current="true"] { background: color-mix(in srgb, var(--tok-color-accent) 14%, var(--tok-color-surface)); }
+@media (max-width: 760px) { .mt-stage[data-captions="true"] { grid-template-columns: minmax(0, 1fr); } }
+/* The kit's Button, Field and input take their sizes from the Settings scale on .st-root (ui/screens/settings/settings.css).
+   This keeps that scale and undoes the page layout .st-root also sets. */
+.mt-screen.st-root { display: flex; flex-direction: column; height: auto; background: none; }
+.mt-allow { display: flex; flex-direction: column; gap: 8px; }
