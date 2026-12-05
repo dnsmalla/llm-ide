@@ -64,6 +64,11 @@ export function runsOverSsh(task: TaskDef): boolean {
   return kind === "desktop-action" && SSH_DESKTOP_ACTIONS.has(task.runner?.action ?? "");
 }
 
+/** A core task that works on the open project folder: the run then names the registered project. */
+export function needsProjectRoot(task: TaskDef): boolean {
+  return task.runner?.needs?.includes("projectRoot") ?? false;
+}
+
 /**
  * The one runnability decision. `features`/`coreFeatures` null means "every feature enabled";
  * an empty `task.features` means the task has no extra capability requirement. A hub (remote) refuses every local-host

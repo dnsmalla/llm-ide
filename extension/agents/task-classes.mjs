@@ -6,4 +6,6 @@ export const TASK_CLASS = Object.freeze({
   'plan-status': 'external.read',
   // The same class the Issues board's create route uses (routes/issue-writes.mjs).
   'issues-from-notes': 'external.write',
+  // One model call over evidence the core read itself; nothing is written to the project or sent out.
+  'status-meeting': 'model.exec',
 });

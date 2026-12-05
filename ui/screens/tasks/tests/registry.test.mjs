@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { ALIASES, TASKS, TASK_BY_ID } from "../registry.generated.ts";
+import { needsProjectRoot, taskById } from "../model.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
 
@@ -26,4 +27,14 @@ test("a retired task has no runner and an agent task has a prompt", () => {
     if (t.runner?.kind === "agent") assert.match(t.runner.prompt, /^prompts\/.+\.md$/, t.id);
     if (t.runner && t.runner.kind !== "agent") assert.equal(t.runner.prompt, undefined, t.id);
   }
+});
+
+test("the repo status meeting is a project task the core runs in the project folder", () => {
+  const meeting = taskById("meeting.repo_status");
+  assert.equal(meeting.runner.kind, "core-route");
+  assert.equal(meeting.runner.route, "status-meeting");
+  assert.equal(meeting.scope, "project");
+  assert.equal(meeting.schedule.schedulable, true);
+  assert.equal(needsProjectRoot(meeting), true);
+  assert.equal(needsProjectRoot(taskById("plan.status")), false);
 });

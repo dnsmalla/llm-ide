@@ -843,6 +843,46 @@ export const TASKS = Object.freeze([
     ]
   },
   {
+    "id": "meeting.repo_status",
+    "label": "Repo Status Meeting",
+    "group": "Automation",
+    "description": "A virtual meeting: the Docs, Code, Graph and Self-Heal agents each report the project's current state from what the core reads itself, and the meeting is filed in the Library.",
+    "aliases": [],
+    "runner": {
+      "kind": "core-route",
+      "route": "status-meeting",
+      "needs": [
+        "projectRoot"
+      ],
+      "timeoutSeconds": 300
+    },
+    "input": {
+      "kind": "project",
+      "required": false,
+      "paths": []
+    },
+    "output": {
+      "kind": "text",
+      "persist": "note",
+      "revertWrites": false
+    },
+    "schedule": {
+      "backend": "desktop",
+      "defaultCron": null,
+      "schedulable": true
+    },
+    "scope": "project",
+    "readOnly": false,
+    "requiresRepo": false,
+    "requiresLocalHost": true,
+    "features": [],
+    "availability": {
+      "status": "available",
+      "reason": null
+    },
+    "revision": 1
+  },
+  {
     "id": "plan.status",
     "label": "Update Plan Status",
     "group": "Automation",

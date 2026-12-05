@@ -12,7 +12,7 @@ import { loadLoops } from "../loop/native/store.ts";
 import { approveStage, approvalStatus } from "../loop/native/approvals-host.ts";
 import { decideRun, resolvePath, type Resolve } from "../autotasks/native/usage.ts";
 import { issuesFromNotesArgs } from "../autotasks/native/model.ts";
-import { taskById, taskFocus } from "./model.ts";
+import { needsProjectRoot, taskById, taskFocus } from "./model.ts";
 import { hasLinkedRepoFor } from "../../kit/src/repo.ts";
 import { registeredProjectId, repoRelativeTo } from "./project.ts";
 import { runTask, type TaskActions } from "./runner.ts";
@@ -104,7 +104,7 @@ export async function runRegisteredTask(id: string, input: RegisteredRunInput): 
       ...(repo !== null ? { repo } : {}),
     };
   }
-  const needsProject = isAgent || tracker !== null;
+  const needsProject = isAgent || tracker !== null || needsProjectRoot(task);
   const result = await runTask(id, {
     projectRoot,
     ...(needsProject ? { projectId: await registeredProjectId(core, projectRoot), args: tracker ?? agentArgs } : {}),

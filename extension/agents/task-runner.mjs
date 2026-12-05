@@ -5,6 +5,7 @@ import { config } from '../core/config.mjs';
 import { ALIASES, TASK_BY_ID } from '../core/task-registry.generated.mjs';
 import { runPlanStatus } from './tasks/plan-status.mjs';
 import { runIssuesFromNotes } from './tasks/issues-from-notes.mjs';
+import { runStatusMeeting } from './tasks/status-meeting.mjs';
 
 export class TaskCoreError extends Error {
   constructor(code, message, details) {
@@ -93,6 +94,16 @@ export async function runCoreTask({ taskId, userId, projectRoot, projectId = nul
     try {
       const result = await runPlanStatus({ userId, creds: deps.creds, deps });
       return { taskId: task.id, runner: 'core-route', ok: true, summary: result.summary, output: result.output, warnings: [], result: result.result };
+    } catch (err) {
+      const code = typeof err?.code === 'string' ? err.code : 'TASK_FAILED';
+      return { taskId: task.id, runner: 'core-route', ok: false, summary: err instanceof Error ? err.message : String(err), output: '', warnings: [], code };
+    }
+  }
+  if (runner.route === 'status-meeting') {
+    if (signal?.aborted) return { taskId: task.id, runner: 'core-route', ok: false, summary: 'cancelled', output: '', warnings: [], code: 'cancelled' };
+    try {
+      const r = await (deps.runStatusMeeting ?? runStatusMeeting)({ userId, projectRoot, signal, deps });
+      return { taskId: task.id, runner: 'core-route', ok: true, summary: r.summary, output: r.output, warnings: r.warnings, result: r.result };
     } catch (err) {
       const code = typeof err?.code === 'string' ? err.code : 'TASK_FAILED';
       return { taskId: task.id, runner: 'core-route', ok: false, summary: err instanceof Error ? err.message : String(err), output: '', warnings: [], code };

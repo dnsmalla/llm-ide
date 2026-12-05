@@ -33,6 +33,8 @@ const NEEDS = Object.freeze({
       linear: { apiKey: getSecret(getDb(), userId, 'linear.apiKey') || undefined },
     },
   }),
+  // The checked project folder. The handler resolves it (scopedProjectRoot) and passes it as `projectRoot`; no dep.
+  projectRoot: () => ({}),
 });
 
 // The real collaborators of the agent ports. A test replaces them through `ctx.taskPorts`; the router never does.
@@ -193,10 +195,11 @@ export async function handleTaskRoutes(req, res, ctx) {
     const decision = authorizeAction(getDb(), userId, cls, { req, ...(raw.projectId ? { projectId: raw.projectId } : {}) });
     if (!decision.ok) return failure(res, decision.status, decision.code, decision.message);
   }
-  // An agent task runs in one registered project; the root is the same realpath-checked one a bus job runs in.
+  // An agent task, and a core task that asks for it, runs in one registered project; the root is the same
+  // realpath-checked one a bus job runs in.
   const ports = { ...DEFAULT_PORTS, ...(ctx.taskPorts ?? {}) };
   let projectRoot = null;
-  if (task.runner?.kind === 'agent') {
+  if (task.runner?.kind === 'agent' || task.runner?.needs?.includes('projectRoot')) {
     try { projectRoot = scopedProjectRoot(userId, raw.projectId, { resolve: ports.resolveProjectRoot, allowed: ports.projectAllowed }); } catch (err) {
       return err.message === 'project_not_registered'
         ? failure(res, 404, 'project_not_registered', 'The project is not registered.')
@@ -212,6 +215,17 @@ export async function handleTaskRoutes(req, res, ctx) {
   const port = task.runner?.kind === 'agent' ? AGENT_PORTS[task.runner.busKind] : undefined;
   const deps = {
     runSourcesUpdate,
+    // Read-only git for a core task, through the hardened runner: stdout without its trailing whitespace, or null
+    // when git fails (not a repository, no upstream). A core task never sees git's error text. The run's signal goes
+    // to the process, so Stop ends a git that hangs.
+    git: async (cwd, args) => {
+      try {
+        const r = await ports.runGit((cmd, argv, opts = {}) => ports.spawn(cmd, argv, { ...opts, signal: ac.signal }), cwd, args);
+        return r.code === 0 ? String(r.stdout ?? '').trimEnd() : null;
+      } catch { return null; }
+    },
+    // A test replaces the meeting itself through `ctx.taskPorts`; the router never does.
+    ...(ports.runStatusMeeting ? { runStatusMeeting: ports.runStatusMeeting } : {}),
     ...(port ? { runAgent: (run) => port({ ...run, ports, projectId: raw.projectId ?? null }) } : {}),
     ...(task.runner?.needs ?? []).reduce((acc, need) => ({ ...acc, ...NEEDS[need]?.(userId) }), {}),
   };
