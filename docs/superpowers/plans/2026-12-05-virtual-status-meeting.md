@@ -1611,3 +1611,558 @@ Verdict: approve with fixes. No High finding; the "that model only" claim held i
 | Test gap: the meeting's test injects the routing lookups, so a typo in the real wiring would pass | `tier-routing.test.mjs` runs the meeting against the real role lookup, route check and usage ledger, with only the model stubbed |
 
 Kept as it is: `meeting` is not in `NEWER_ROLES`. That list hides a role by its absence from `featureStatus`, which lists a non-agent role only once it is configured, so adding it would hide the row on a current core. Against a core older than API 176 the row shows, a saved choice is reported as dropped ("that role is not used by the server") and the app's API warning is up.
+
+---
+
+## Follow-up 2 (2026-12-05): the meeting in the menu, and the root review's fixes
+
+User request: "where does this function is added, i want this in like menu." Until now the meeting was one row in Auto Tasks. It gets its own entry, **Meeting**, in the top toolbar (the app's menu of sections), with a small screen: a Start button, the status of each area, and the transcript.
+
+Review of the whole update from the repository root (gates: `make regression`, `make lint`, the extension type-check, `make test` and the desktop suite all pass) found two things, fixed in Task 6:
+
+| Finding | Fix |
+|---|---|
+| Medium: the desktop sends a core or agent task run with the core client's 30 s default timeout and ignores the task's own `runner.timeoutSeconds` (`ui/screens/tasks/runner.ts` `runCore`). A meeting on a slow model is cut off, and the cut closes the connection, so the core cancels the run and files nothing | `runCore` passes the task's `timeoutSeconds` as the request timeout |
+| Low: the update has no entry in `CHANGELOG.md` `[Unreleased]`, where the repository records user-visible changes | One entry |
+
+Checked and left as they are: the phone's task list also shows the meeting and can start it (same `model.exec` class and project grant as on the desktop); the two how-to pages that list Auto Tasks (`docs/how-to/configure-auto-tasks.md`, `quick-reference-auto-tasks-providers.md`) still describe the retired Mac settings and list none of the registry tasks, so the meeting is not added there.
+
+### Task 5: A Meeting entry in the toolbar, with its screen
+
+**Files:**
+- Create: `ui/screens/meeting/meeting-model.ts`, `ui/screens/meeting/MeetingScreen.tsx`, `ui/screens/meeting/index.tsx`, `ui/screens/meeting/meeting.css`
+- Create: `ui/screens/meeting/tests/meeting-model.test.mjs`, `ui/screens/meeting/tests/helpers.mjs`, `ui/screens/meeting/tests/entry.ts`, `ui/screens/meeting/tests/components.test.mjs`
+- Modify: `ui/screens/shell/sections.ts`, `ui/screens/shell/toolbar-model.ts`, `ui/screens/shell/Toolbar.tsx`, `ui/screens/shell/screens.tsx`, `ui/screens/shell/features.ts`, `ui/screens/shell/shell.css`, `ui/screens/welcome/help.ts`, `desktop/package.json`
+
+**Interfaces:**
+- Consumes: `POST /kb/tasks/meeting.repo_status/run` with `{ projectId, args: {} }` → `{ ok, summary, output, warnings, result: { overall, model, reports: [{ area, status, facts }] } }` (the task built in Tasks 2 to 4); `registeredProjectId(core, projectRoot)` (`ui/screens/tasks/project.ts`); `taskById(id)` (`ui/screens/tasks/model.ts`); `isRecord`, `strClip` (`ui/kit/src/decode.ts`); `Button`, `StatusBanner` (`@llmide/ui-kit`); `core`, `shellBus`, `SectionProps` (`@llmide/screens/shell`).
+- Produces: the section id `meeting` (label "Meeting"), local mode only (not in `REMOTE_SECTIONS` or `SSH_SECTIONS`), part of the `auto_tasks` feature because the task route is.
+
+- [ ] **Step 1: Write the model's failing test**
+
+Create `ui/screens/meeting/tests/meeting-model.test.mjs`:
+
+```js
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { MEETING_TIMEOUT_MS, decodeMeeting, parseTranscript, runMeeting } from "../meeting-model.ts";
+
+const answer = {
+  taskId: "meeting.repo_status",
+  runner: "core-route",
+  ok: true,
+  summary: "Overall status: Warning. Docs agent: OK. Code agent: Warning. Written by claude-haiku-5-5.",
+  output: "[Moderator] Status meeting for demo.\n[Docs agent] OK. 2 markdown files tracked.\n[Note taker] Action for Code agent: Commit [the] files.\nstray line",
+  warnings: [],
+  result: {
+    overall: "warn",
+    model: "claude-haiku-5-5",
+    reports: [
+      { area: "docs", status: "ok", facts: ["2 markdown files tracked."] },
+      { area: "code", status: "warn", facts: ["3 files changed."] },
+      { area: "other", status: "weird", facts: "x" },
+    ],
+  },
+};
+
+test("parseTranscript reads one speaker and text per line", () => {
+  assert.deepEqual(parseTranscript(answer.output), [
+    { speaker: "Moderator", text: "Status meeting for demo." },
+    { speaker: "Docs agent", text: "OK. 2 markdown files tracked." },
+    { speaker: "Note taker", text: "Action for Code agent: Commit [the] files." },
+    { speaker: "", text: "stray line" },
+  ]);
+  assert.deepEqual(parseTranscript("\n\n"), []);
+});
+
+test("decodeMeeting shows the statuses the core decided and who wrote the discussion", () => {
+  const v = decodeMeeting(answer);
+  assert.equal(v.overall, "warn");
+  assert.equal(v.model, "claude-haiku-5-5");
+  assert.deepEqual(v.areas.map((a) => [a.label, a.status]), [["Docs", "ok"], ["Code", "warn"], ["other", "unknown"]]);
+  assert.deepEqual(v.areas[0].facts, ["2 markdown files tracked."]);
+  assert.deepEqual(v.areas[2].facts, []);
+  assert.equal(v.lines.length, 4);
+  assert.equal(decodeMeeting({ ...answer, result: { overall: "ok", model: null, reports: [] } }).model, null);
+});
+
+test("a failed task is an error in the task's own words; a malformed answer is refused", () => {
+  assert.throws(() => decodeMeeting({ ok: false, summary: "The status meeting needs an open project." }), /needs an open project/);
+  assert.throws(() => decodeMeeting({ ok: false }), /could not run/);
+  assert.throws(() => decodeMeeting(null), /no meeting/);
+});
+
+test("runMeeting posts the task for the registered project with the task's own time limit", async () => {
+  const calls = [];
+  const core = { request: async (path, init) => { calls.push({ path, init }); return answer; } };
+  const ac = new AbortController();
+  const v = await runMeeting({ core, projectId: async (root) => `id-of-${root}` }, "/p", ac.signal);
+  assert.equal(v.overall, "warn");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].path, "/kb/tasks/meeting.repo_status/run");
+  assert.equal(calls[0].init.method, "POST");
+  assert.deepEqual(calls[0].init.body, { projectId: "id-of-/p", args: {} });
+  assert.equal(calls[0].init.signal, ac.signal);
+  assert.equal(MEETING_TIMEOUT_MS, 300_000);
+  assert.equal(calls[0].init.timeoutMs, 300_000, "not the core client's 30 s default");
+});
+```
+
+Run (from the repo root): `node --test --experimental-strip-types ui/screens/meeting/tests/meeting-model.test.mjs`
+Expected: FAIL, the module `../meeting-model.ts` is not found.
+
+- [ ] **Step 2: Write the model**
+
+Create `ui/screens/meeting/meeting-model.ts`:
+
+```ts
+// The Meeting screen's pure model: start the Repo Status Meeting task on the core and decode its answer. No React.
+import { isRecord, strClip } from "../../kit/src/decode.ts";
+import type { CoreClient } from "../shell/core";
+import { taskById } from "../tasks/model.ts";
+
+/** The registry task this screen runs (schema/tasks/registry.json). */
+export const MEETING_TASK_ID = "meeting.repo_status";
+/** The task's own time limit: the core client's 30 s default would cut a slow model's meeting short. */
+export const MEETING_TIMEOUT_MS = (taskById(MEETING_TASK_ID)?.runner?.timeoutSeconds ?? 300) * 1000;
+
+export type MeetingStatus = "ok" | "warn" | "fail" | "unknown";
+export const STATUS_LABEL: Record<MeetingStatus, string> = { ok: "OK", warn: "Warning", fail: "Failing", unknown: "Unknown" };
+const AREA_LABEL: Record<string, string> = { docs: "Docs", code: "Code", graph: "Graph", selfHeal: "Self-Heal" };
+const MAX_LINES = 200;
+
+export interface MeetingLine { speaker: string; text: string }
+export interface MeetingArea { area: string; label: string; status: MeetingStatus; facts: string[] }
+export interface MeetingView {
+  /** The run's one-line summary: the verdict, and who wrote the discussion or why no model did. */
+  summary: string;
+  overall: MeetingStatus;
+  areas: MeetingArea[];
+  lines: MeetingLine[];
+  /** The model that wrote the discussion; null when each agent read out its facts. */
+  model: string | null;
+  warnings: string[];
+}
+
+const statusOf = (v: unknown): MeetingStatus => (v === "ok" || v === "warn" || v === "fail" ? v : "unknown");
+const strings = (v: unknown, max: number, clip: number): string[] =>
+  (Array.isArray(v) ? v : []).filter((x): x is string => typeof x === "string").slice(0, max).map((x) => x.slice(0, clip));
+
+/** The task's output is one "[Speaker] text" line per turn. A line without that shape is kept under an empty speaker. */
+export function parseTranscript(output: string): MeetingLine[] {
+  return output.split("\n").filter((l) => l.trim() !== "").slice(0, MAX_LINES).map((line) => {
+    const m = /^\[([^\]]{1,80})\] (.*)$/.exec(line);
+    return m ? { speaker: m[1] ?? "", text: m[2] ?? "" } : { speaker: "", text: line };
+  });
+}
+
+/** The answer of POST /kb/tasks/meeting.repo_status/run as the screen shows it. Throws the task's own words when it failed. */
+export function decodeMeeting(answer: unknown): MeetingView {
+  if (!isRecord(answer)) throw new Error("The core returned no meeting.");
+  const summary = strClip(answer.summary, 2000);
+  if (answer.ok !== true) throw new Error(summary || "The meeting could not run.");
+  const result = isRecord(answer.result) ? answer.result : {};
+  const areas = (Array.isArray(result.reports) ? result.reports : []).filter(isRecord).slice(0, 8).map((r) => {
+    const area = strClip(r.area, 40);
+    return { area, label: AREA_LABEL[area] ?? area, status: statusOf(r.status), facts: strings(r.facts, 10, 600) };
+  });
+  return {
+    summary,
+    overall: statusOf(result.overall),
+    areas,
+    lines: parseTranscript(strClip(answer.output, 200_000)),
+    model: typeof result.model === "string" && result.model ? result.model.slice(0, 128) : null,
+    warnings: strings(answer.warnings, 5, 400),
+  };
+}
+
+export interface MeetingRunDeps {
+  core: Pick<CoreClient, "request">;
+  /** The core's id for the open project folder (ui/screens/tasks/project.ts `registeredProjectId`). */
+  projectId(projectRoot: string): Promise<string>;
+}
+
+/** One meeting on the open project. The signal cancels it; the core then files nothing. */
+export async function runMeeting(deps: MeetingRunDeps, projectRoot: string, signal?: AbortSignal): Promise<MeetingView> {
+  const projectId = await deps.projectId(projectRoot);
+  const answer = await deps.core.request<unknown>(`/kb/tasks/${encodeURIComponent(MEETING_TASK_ID)}/run`, {
+    method: "POST",
+    body: { projectId, args: {} },
+    timeoutMs: MEETING_TIMEOUT_MS,
+    ...(signal ? { signal } : {}),
+  });
+  return decodeMeeting(answer);
+}
+```
+
+Run the test from Step 1 again. Expected: PASS, 4 tests.
+
+- [ ] **Step 3: Write the screen**
+
+Create `ui/screens/meeting/MeetingScreen.tsx`:
+
+```tsx
+// The Meeting section: start the Repo Status Meeting and read it. The core decides every status and files the
+// meeting (extension/agents/tasks/status-meeting.mjs); this screen only starts the task and shows its answer.
+import { useEffect, useRef, useState } from "react";
+import { Button, StatusBanner } from "@llmide/ui-kit";
+import { STATUS_LABEL, type MeetingView } from "./meeting-model.ts";
+
+export interface MeetingDeps {
+  run(projectRoot: string, signal: AbortSignal): Promise<MeetingView>;
+  openLibrary(): void;
+  openModelSettings(): void;
+}
+
+type Phase = "idle" | "running" | "done" | "failed";
+
+const speakerKind = (speaker: string): string => (speaker === "Moderator" ? "moderator" : speaker === "Note taker" ? "notes" : "agent");
+
+function MeetingResult({ view, onOpenLibrary }: { view: MeetingView; onOpenLibrary: () => void }) {
+  return (
+    <>
+      <ul className="mt-areas" aria-label="Status of each area">
+        <li className="mt-area" data-status={view.overall}>
+          <span className="mt-dot" aria-hidden="true" /><span className="mt-area-name">Overall</span><span className="mt-area-status">{STATUS_LABEL[view.overall]}</span>
+        </li>
+        {view.areas.map((a) => (
+          <li key={a.area} className="mt-area" data-status={a.status} title={a.facts.join(" ")}>
+            <span className="mt-dot" aria-hidden="true" /><span className="mt-area-name">{a.label}</span><span className="mt-area-status">{STATUS_LABEL[a.status]}</span>
+          </li>
+        ))}
+      </ul>
+      {view.warnings.map((w) => <StatusBanner key={w} severity="warning" message={w} />)}
+      <ol className="mt-lines" aria-label="Meeting transcript">
+        {view.lines.map((line, i) => (
+          <li key={i} className="mt-line" data-speaker={speakerKind(line.speaker)}>
+            <span className="mt-speaker">{line.speaker}</span>
+            <span className="mt-text">{line.text}</span>
+          </li>
+        ))}
+      </ol>
+      <footer className="mt-foot">
+        <span className="mt-hint">{view.model ? `Written by ${view.model}.` : "No model wrote this meeting: each agent read out its facts."}</span>
+        <Button onClick={onOpenLibrary}>Open Library</Button>
+      </footer>
+    </>
+  );
+}
+
+export function MeetingScreen({ projectRoot, deps, initial = null }: { active: boolean; projectRoot: string | null; deps: MeetingDeps; initial?: MeetingView | null }) {
+  const [phase, setPhase] = useState<Phase>(initial ? "done" : "idle");
+  const [view, setView] = useState<MeetingView | null>(initial);
+  const [error, setError] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  // A meeting still running when the screen goes away is cancelled; the core then files nothing.
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  const start = () => {
+    if (!projectRoot || phase === "running") return;
+    const abort = new AbortController();
+    abortRef.current = abort;
+    setPhase("running");
+    setError(null);
+    deps.run(projectRoot, abort.signal).then(
+      (next) => {
+        if (abortRef.current !== abort) return;
+        setView(next);
+        setPhase("done");
+      },
+      (e: unknown) => {
+        if (abortRef.current !== abort) return;
+        setError(abort.signal.aborted ? "The meeting was stopped. Nothing was filed." : e instanceof Error ? e.message : String(e));
+        setPhase("failed");
+      },
+    );
+  };
+  const stop = () => abortRef.current?.abort();
+
+  return (
+    <section className="mt-screen" aria-label="Status meeting">
+      <header className="mt-head">
+        <div>
+          <h2 className="mt-title">Status meeting</h2>
+          <p className="mt-hint">The Docs, Code, Graph and Self-Heal agents report the current state of the open project. Each status comes from checks the app runs itself; the model only writes the discussion.</p>
+        </div>
+        <div className="mt-actions">
+          {phase === "running"
+            ? <Button onClick={stop} tone="danger">Stop</Button>
+            : <Button onClick={start} tone="primary" disabled={!projectRoot}>{view ? "Start a new meeting" : "Start meeting"}</Button>}
+          <Button onClick={deps.openModelSettings} label="Choose the meeting's model in Settings, Model routing">Model…</Button>
+        </div>
+      </header>
+      {!projectRoot && <StatusBanner severity="info" message="Open a project to hold a status meeting about it." />}
+      {phase === "running" && <p className="mt-running" role="status">The agents are checking the project and meeting now. This usually takes under a minute.</p>}
+      {error && <StatusBanner severity="error" message={error} />}
+      {/* Only the run that just finished: after a stopped or failed run an older result would read as current. */}
+      {view && phase === "done" && <MeetingResult view={view} onOpenLibrary={deps.openLibrary} />}
+    </section>
+  );
+}
+```
+
+Create `ui/screens/meeting/index.tsx`:
+
+```tsx
+import "@llmide/ui-kit/styles.css";
+import "../settings/settings.css"; // the kit's Button styles (as the Explorer's memory view and the SSH dialog do)
+import "./meeting.css";
+import { useMemo } from "react";
+import { core, shellBus, type SectionProps } from "@llmide/screens/shell";
+import { registeredProjectId } from "../tasks/project.ts";
+import { MeetingScreen, type MeetingDeps } from "./MeetingScreen.tsx";
+import { runMeeting } from "./meeting-model.ts";
+
+export default function Meeting({ active, projectRoot }: SectionProps) {
+  const deps = useMemo<MeetingDeps>(() => ({
+    run: (root, signal) => runMeeting({ core, projectId: (r) => registeredProjectId(core, r) }, root, signal),
+    openLibrary: () => shellBus.publish({ type: "goto-section", section: "library" }),
+    // "model-routing" is the Settings group id (ui/screens/settings/groups.ts).
+    openModelSettings: () => shellBus.publish({ type: "goto-section", section: "settings", anchor: "model-routing" }),
+  }), []);
+  return <MeetingScreen active={active} projectRoot={projectRoot} deps={deps} />;
+}
+```
+
+Create `ui/screens/meeting/meeting.css` (design tokens only, as the other screens):
+
+```css
+.mt-screen { display: flex; flex-direction: column; gap: 14px; padding: 16px; min-width: 0; max-width: 920px; }
+.mt-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; justify-content: space-between; }
+.mt-title { margin: 0; font-size: 16px; font-weight: 600; }
+.mt-hint { margin: 4px 0 0; color: var(--tok-color-text-muted); font-size: 12px; max-width: 64ch; }
+.mt-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.mt-running { margin: 0; color: var(--tok-color-text-muted); }
+.mt-areas { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.mt-area { display: flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--tok-color-border); border-radius: 999px; background: var(--tok-color-surface); font-size: 12px; }
+.mt-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--tok-color-text-muted); }
+.mt-area[data-status="ok"] .mt-dot { background: var(--tok-color-success); }
+.mt-area[data-status="warn"] .mt-dot { background: var(--tok-color-warning); }
+.mt-area[data-status="fail"] .mt-dot { background: var(--tok-color-danger); }
+.mt-area-name { font-weight: 600; }
+.mt-area-status { color: var(--tok-color-text-muted); }
+.mt-lines { display: flex; flex-direction: column; list-style: none; margin: 0; padding: 0; border: 1px solid var(--tok-color-border); border-radius: 8px; background: var(--tok-color-surface); }
+.mt-line { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px; padding: 8px 12px; border-top: 1px solid var(--tok-color-border); font-size: 13px; line-height: 1.45; }
+.mt-line:first-child { border-top: 0; }
+.mt-speaker { font-weight: 600; }
+.mt-line[data-speaker="moderator"] .mt-speaker, .mt-line[data-speaker="notes"] .mt-speaker { color: var(--tok-color-text-muted); }
+.mt-text { overflow-wrap: anywhere; }
+.mt-foot { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
+```
+
+- [ ] **Step 4: Test the screen's rendering**
+
+Create `ui/screens/meeting/tests/entry.ts`:
+
+```ts
+export * from "../MeetingScreen.tsx";
+export * from "../meeting-model.ts";
+```
+
+Create `ui/screens/meeting/tests/helpers.mjs` as a copy of `ui/screens/docgen/tests/helpers.mjs` with one change: `bundleDir("docgen")` becomes `bundleDir("meeting")`.
+
+Create `ui/screens/meeting/tests/components.test.mjs`:
+
+```js
+import { test, before } from "node:test";
+import assert from "node:assert/strict";
+import { loadEntry, react, server } from "./helpers.mjs";
+
+let M;
+let h;
+let html;
+before(async () => {
+  M = await loadEntry();
+  h = react().createElement;
+  html = server().renderToStaticMarkup;
+});
+
+const noop = () => {};
+const deps = { run: async () => { throw new Error("not used when rendering"); }, openLibrary: noop, openModelSettings: noop };
+const view = () => M.decodeMeeting({
+  ok: true,
+  summary: "Overall status: Warning.",
+  output: "[Moderator] Status meeting for demo.\n[Code agent] Warning. <b>3 files</b> changed.\n[Note taker] Summary: commit the files.",
+  warnings: ["The usage limits set in Settings do not allow claude-opus-5-5 right now, so each agent read out its facts."],
+  result: { overall: "warn", model: null, reports: [{ area: "code", status: "warn", facts: ["3 files changed."] }, { area: "graph", status: "fail", facts: [] }] },
+});
+
+test("idle with a project: a Start button and the model shortcut, no result yet", () => {
+  const out = html(h(M.MeetingScreen, { active: true, projectRoot: "/p", deps }));
+  assert.match(out, /Start meeting/);
+  assert.match(out, /aria-label="Choose the meeting&#x27;s model in Settings, Model routing"/);
+  assert.doesNotMatch(out, /mt-lines/);
+  assert.doesNotMatch(out, /disabled/);
+});
+
+test("without a project the Start button is disabled and the screen says why", () => {
+  const out = html(h(M.MeetingScreen, { active: true, projectRoot: null, deps }));
+  assert.match(out, /<button[^>]*disabled[^>]*>Start meeting/);
+  assert.match(out, /Open a project to hold a status meeting about it\./);
+});
+
+test("a finished meeting shows each status in words, the warning, the transcript as text, and who wrote it", () => {
+  const out = html(h(M.MeetingScreen, { active: true, projectRoot: "/p", deps, initial: view() }));
+  assert.match(out, /data-status="warn"[^>]*>.*Overall.*Warning/s);
+  assert.match(out, /data-status="fail"[^>]*>.*Graph.*Failing/s);
+  assert.match(out, /do not allow claude-opus-5-5 right now/);
+  assert.equal((out.match(/class="mt-line"/g) ?? []).length, 3);
+  assert.match(out, /&lt;b&gt;3 files&lt;\/b&gt; changed\./, "transcript text is never markup");
+  assert.match(out, /data-speaker="notes"/);
+  assert.match(out, /No model wrote this meeting: each agent read out its facts\./);
+  assert.match(out, /Start a new meeting/);
+  assert.match(out, /Open Library/);
+});
+```
+
+Run (from the repo root): `node --test --experimental-strip-types ui/screens/meeting/tests/*.test.mjs`
+Expected: PASS, 7 tests. If the escaped form of an attribute or apostrophe differs from the regular expression above (React's escaping), adjust only the escaping in the expression, never what is asserted, and report the change.
+
+- [ ] **Step 5: Put the section in the menu**
+
+(a) `ui/screens/shell/sections.ts`: add `| "meeting"` to the `SectionId` union (before `| "spike"`), and add this line to `SECTIONS` directly after the `live` line:
+
+```ts
+  { id: "meeting", label: "Meeting", enabled: true },
+```
+
+Do not add `meeting` to `REMOTE_SECTIONS` or `SSH_SECTIONS`: the task's route answers only the desktop's own core.
+
+(b) `ui/screens/shell/toolbar-model.ts`: append `"meeting"` to `TOOLBAR_IDS` after `"live"`.
+
+(c) `ui/screens/shell/Toolbar.tsx`: add to the `ICONS` map, after the `library` line:
+
+```ts
+  meeting: "message-square",
+```
+
+(d) `ui/screens/shell/screens.tsx`: inside the `__FEATURE_AUTO_TASKS__` block, after the `loaders.loop` line, add:
+
+```ts
+  loaders.meeting = () => import("../meeting/index.tsx");
+```
+
+(e) `ui/screens/shell/features.ts`: in `featureForSection`, add `case "meeting":` on its own line directly above `case "autotasks":` (the meeting runs through the Auto Tasks task route).
+
+(f) `ui/screens/shell/shell.css`: after the `.sh-tool[data-tb-id="live"]` line add:
+
+```css
+.sh-tool[data-tb-id="meeting"] { --tb: var(--tok-color-accent3); }
+```
+
+(g) `ui/screens/welcome/help.ts`: add a help topic directly after the `live` topic in `HELP_TOPICS`:
+
+```ts
+  { id: "meeting", group: "Screens", title: "Meeting", what: "Holds a status meeting about the open project: the Docs, Code, Graph and Self-Heal agents each report what the app's own checks found.", steps: ["Open a project.", "Open Meeting and click Start meeting.", "Read each area's status and the transcript.", "Find the meeting later in Library."], example: "Hold a meeting before a release to see uncommitted work, dead documentation links and an outdated graph in one place.", target: "meeting" },
+```
+
+and, in the object that holds each topic's `oneLine`, `related` and `flow` (the one with the `live:` entry), add directly after the `live` entry:
+
+```ts
+  meeting: { oneLine: "Four agents report the project's current state in one short meeting.", related: ["autotasks", "library", "set-routing"],
+    flow: [
+      { label: "Start meeting", tone: "start", detail: "Open Meeting and click Start meeting." },
+      { label: "Checks run", detail: "The app reads git, the documentation links, the code graph and the Self-Heal incidents." },
+      { label: "Agents report", tone: "check", detail: "Each agent states its status; the model chosen in Model routing writes the discussion." },
+      { label: "Filed", tone: "end", detail: "The meeting is saved as a note in Library." },
+    ] },
+```
+
+(h) `desktop/package.json`: in the `test` script, add ` ../ui/screens/meeting/tests/*.test.*` directly after `../ui/screens/live/tests/*.test.*`.
+
+- [ ] **Step 6: Run the shell, help and meeting tests, and the type check**
+
+From the repo root:
+
+```bash
+node --test --experimental-strip-types ui/screens/shell/tests/*.test.mjs ui/screens/welcome/tests/*.test.mjs ui/screens/meeting/tests/*.test.mjs
+make typecheck-desktop
+make lint-ui
+```
+
+Expected: every test passes, the type check and the lint exit 0. A shell test that lists the toolbar or the sections in order needs the new `meeting` entry added to that list: update only that expectation and report it (file, line, old, new). A shell test that needs a local port fails in the sandbox with `listen EPERM`: rerun that command outside the sandbox and say so.
+
+### Task 6: The task's own timeout on the desktop, and the changelog
+
+**Files:**
+- Modify: `ui/screens/tasks/runner.ts` (`runCore`)
+- Test: `ui/screens/tasks/tests/runner-core-route.test.mjs`
+- Modify: `CHANGELOG.md`
+
+- [ ] **Step 1: Write the failing test**
+
+In `ui/screens/tasks/tests/runner-core-route.test.mjs`, add this test at the end of the file:
+
+```js
+test("a core task run waits for the task's own time limit, not the core client's 30 s default", async () => {
+  const calls = [];
+  const request = async (path, init) => { calls.push({ path, init }); return { ok: true, runner: "core-route", summary: "done", output: "done", warnings: [] }; };
+  await runTask("sources.update", ctx(request));
+  await runTask("meeting.repo_status", ctx(request));
+  assert.deepEqual(calls.map((c) => [c.path, c.init.timeoutMs]), [
+    ["/kb/tasks/sources.update/run", 1_800_000],
+    ["/kb/tasks/meeting.repo_status/run", 300_000],
+  ]);
+});
+```
+
+Run (from the repo root): `node --test --experimental-strip-types ui/screens/tasks/tests/runner-core-route.test.mjs`
+Expected: FAIL, both `timeoutMs` values are `undefined`.
+
+- [ ] **Step 2: Pass the task's time limit**
+
+In `ui/screens/tasks/runner.ts`, in `runCore`, replace
+
+```ts
+      body: { ...(ctx.projectId ? { projectId: ctx.projectId } : {}), args: ctx.args ?? {} },
+      ...(ctx.signal ? { signal: ctx.signal } : {}),
+```
+
+with
+
+```ts
+      body: { ...(ctx.projectId ? { projectId: ctx.projectId } : {}), args: ctx.args ?? {} },
+      // The registry's limit for this task. Without it the core client's 30 s default cuts the run, which closes
+      // the connection, and the core then cancels the task.
+      ...(task.runner?.timeoutSeconds ? { timeoutMs: task.runner.timeoutSeconds * 1000 } : {}),
+      ...(ctx.signal ? { signal: ctx.signal } : {}),
+```
+
+Run the test again, then the whole folder: `node --test --experimental-strip-types ui/screens/tasks/tests/*.test.* ui/screens/autotasks/tests/*.test.*`
+Expected: PASS. If an existing test pins the exact `init` object of a core task request, add the `timeoutMs` the registry declares for that task to its expectation and report it.
+
+- [ ] **Step 3: Add the changelog entry**
+
+In `CHANGELOG.md`, in the `## [Unreleased]` section, add this entry directly after the section's last entry (before the next `## [` heading), keeping one blank line before that heading:
+
+```markdown
+- **Status meeting:** a new Meeting screen in the toolbar holds a short meeting about the open project. Four agents
+  (Docs, Code, Graph, Self-Heal) each report a status that comes from checks the app runs itself: uncommitted and
+  unpushed work, dead documentation links, a code graph older than the code, open Self-Heal incidents. One model call
+  writes the discussion, and the meeting is filed in the Library like a captured meeting. It is also an Auto Task
+  ("Repo Status Meeting"), so it can run on a schedule. Choose its model under Settings → Model routing → Status
+  meeting: the meeting uses that model only, and when the model cannot be used each agent reads out its facts instead.
+- **Fixed:** an Auto Task that runs in the core (a review, Source Update, the status meeting) was cut off after 30
+  seconds; it now gets the time its task allows.
+```
+
+### What the build and the review of Tasks 5 and 6 added (2026-12-05)
+
+Three places the plan had not listed, found while building:
+
+| Place | Why |
+|---|---|
+| `desktop/src-tauri/src/notify.rs` `SECTIONS` (now 16 ids) | The Rust host keeps its own list of section ids the webview may report; a TS test holds it equal to `sections.ts` |
+| `ui/screens/shell/tests/helpers.mjs` stub list | The shell tests stub every screen whose entry imports `@llmide/screens/shell`; the new one joins the list |
+| `ui/screens/meeting/index.tsx` stylesheet imports | The kit's `Button` takes its styles from `ui/screens/settings/settings.css`. Without the import the buttons are unstyled until Settings has been opened once |
+
+Two existing expectations changed, both label lists that now include "Meeting": `ui/screens/shell/tests/state.test.mjs` and `toolbar.test.mjs`.
+
+Review (Sonnet 5.5): approve with fixes, no High or Medium finding.
+
+| Finding | Fix |
+|---|---|
+| Low: after a finished meeting, a second run that failed or was stopped left the old result on screen under the error, where it read as current | The result is shown only while the phase is `done` |
+| Low: "usually takes under a minute" is optimistic for a slow model (the limit is 300 s) | Left as it is; the Stop button stays available |
+
+Confirmed by the review: a project switch remounts the screen (the shell keys each section by project), so a result never shows under another project; transcript and facts are rendered as text only; the server sets no deadline of its own on a task run, so the task's limit is the one that applies.
