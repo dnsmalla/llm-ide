@@ -179,7 +179,7 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
   // The question the core refused because the project folder is not on the allowed list yet; it is asked again once allowed.
-  const [blocked, setBlocked] = useState<{ question: string; to: string | null } | null>(initialNeedsAllow ? { question: STATUS_QUESTION, to: null } : null);
+  const [blocked, setBlocked] = useState<{ question: string; to: string | null; retry?: () => boolean } | null>(initialNeedsAllow ? { question: STATUS_QUESTION, to: null } : null);
   const [saved, setSaved] = useState<{ state: "saving" | "done" | "failed"; text: string } | null>(null);
   const [model, setModel] = useState("…");
   // One question at a time, "Ask everyone" and Stop: flow.ts. One flow for the life of the screen.
@@ -264,9 +264,9 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
       setBlocked(null);
     },
     onReply: (reply) => dispatch({ type: "reply", reply }),
-    onFailed: (e, question, to) => {
+    onFailed: (e, question, to, retry) => {
       dispatch({ type: "failed" });
-      if (needsFolderAllowed(e)) setBlocked({ question, to });
+      if (needsFolderAllowed(e)) setBlocked({ question, to, retry });
       else setError(e instanceof Error ? e.message : String(e));
     },
   };
@@ -308,8 +308,7 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
         dispatch({ type: "reply", reply: closing });
         void say(closing).then(() => {
           if (flow.busy()) return;
-          flow.close();
-          dispatch({ type: "end" });
+          end(); // also stops the microphone and the voice, as the user's End does
         });
       });
     }
@@ -341,7 +340,8 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
     if (!projectRoot || !blocked) return;
     const again = blocked;
     deps.allowProject(projectRoot).then(
-      () => { setBlocked(null); flow.ask(io, again.question, again.to); },
+      // A refused round goes on from the refused agent, so the rest are asked and the Moderator still closes it.
+      () => { setBlocked(null); if (!again.retry?.()) flow.ask(io, again.question, again.to); },
       (e: unknown) => { setBlocked(null); setError(e instanceof Error ? e.message : String(e)); },
     );
   };

@@ -11,8 +11,9 @@ export interface FlowIo {
   /** The question is on its way: show it. */
   onAsk(question: string, to: string | null): void;
   onReply(reply: AgentReply): void;
-  /** The question failed. Not called for a question the user stopped. */
-  onFailed(error: unknown, question: string, to: string | null): void;
+  /** The question failed. Not called for a question the user stopped. `retry` asks it again and, in a round, goes on
+   * with the agents after it and the round's end; false (and nothing happens) when the meeting is not free. */
+  onFailed(error: unknown, question: string, to: string | null, retry: () => boolean): void;
 }
 
 export interface MeetingFlow {
@@ -58,9 +59,18 @@ export function createMeetingFlow(startOpen = false): MeetingFlow {
       (error: unknown) => {
         if (inFlight !== abort) return;
         inFlight = null;
+        const rest = queue;
+        const done = roundDone;
         queue = [];
         roundDone = null;
-        io.onFailed(error, question, to);
+        const retry = (): boolean => {
+          if (!free()) return false;
+          queue = rest;
+          roundDone = done;
+          run(io, question, to);
+          return true;
+        };
+        io.onFailed(error, question, to, retry);
       },
     );
   };

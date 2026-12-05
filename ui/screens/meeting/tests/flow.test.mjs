@@ -156,3 +156,27 @@ test("a round reports its end once the last answer was said, and not when it was
     assert.equal(ended, 0);
   }
 });
+
+test("a refused round, asked again, goes on from the refused agent and still ends", async () => {
+  const fx = io();
+  let retry = null;
+  fx.onFailed = (error, question, to, again) => { fx.log.push(`failed ${to}`); retry = again; };
+  const flow = createMeetingFlow(true);
+  let done = 0;
+  flow.askEach(fx, "Status?", ["Docs agent", "Code agent"], () => done++);
+  fx.asked[0].reject(new Error("project_not_allowed"));
+  await tick();
+  assert.equal(flow.busy(), false);
+  assert.equal(retry(), true);
+  assert.equal(retry(), false, "one question at a time");
+  fx.asked[1].resolve(reply("Docs agent"));
+  await tick();
+  fx.said[0].done();
+  await tick();
+  fx.asked[2].resolve(reply("Code agent"));
+  await tick();
+  fx.said[1].done();
+  await tick();
+  assert.deepEqual(fx.asked.map((a) => a.to), ["Docs agent", "Docs agent", "Code agent"]);
+  assert.equal(done, 1, "the round's end runs once, after the last agent");
+});
