@@ -24,7 +24,7 @@ const ID_SET: ReadonlySet<string> = new Set(PROCESS_IDS);
 export const decodeProcessId = (v: unknown): ProcessId | undefined => (typeof v === "string" && ID_SET.has(v) ? (v as ProcessId) : undefined);
 
 /** The stage fields the identity is derived from; a partial stage (a test fixture, a template row) is enough. */
-export type StageIdent = Partial<Pick<LoopStage, "process" | "defaultKey" | "kind" | "skillId" | "testOp" | "graphOp" | "command" | "detectedCommand" | "allowsRepair" | "check" | "name" | "enabled" | "disabledByDetection">>;
+export type StageIdent = Partial<Pick<LoopStage, "process" | "defaultKey" | "kind" | "skillId" | "testOp" | "graphOp" | "command" | "detectedCommand" | "allowsRepair" | "check" | "name" | "targetPath" | "enabled" | "disabledByDetection">>;
 
 const SKILL_PROCESS: Readonly<Record<string, ProcessId>> = {
   "skills/test-structure-setup": "test.setup", "skills/test-gap-writer": "test.write",
@@ -64,9 +64,14 @@ export function processOf(s: StageIdent): ProcessId | undefined {
       if (!detected && !/test/i.test(s.name ?? "")) return "shell.command";
       return /baseline/i.test(s.name ?? "") || (detected && s.allowsRepair === false) ? "shell.test-baseline" : "shell.test";
     }
-    case "skill": return SKILL_PROCESS[s.skillId ?? ""] ?? "custom.skill";
+    // A copy of a built-in loop saved before process ids has no key: its name (and the Refactoring writer's target)
+    // tells the check variants and the Refactoring writer apart. shortcut: a renamed old copy still mis-derives; a stored process wins.
+    case "skill": return s.skillId === "skills/test-gap-writer" && /refactor/i.test(`${s.name ?? ""} ${s.targetPath ?? ""}`) ? "refactor.test-write" : SKILL_PROCESS[s.skillId ?? ""] ?? "custom.skill";
     case "artifactCheck": return checkProcess(s.check);
-    case "testMap": return s.testOp === "structure" ? "test.structure" : s.testOp === "map" ? "test.map" : s.testOp === "ledger" ? "test.ledger" : undefined;
+    case "testMap": {
+      const check = /check/i.test(s.name ?? "");
+      return s.testOp === "structure" ? (check ? "test.structure-check" : "test.structure") : s.testOp === "map" ? (check ? "test.map-check" : "test.map") : s.testOp === "ledger" ? "test.ledger" : undefined;
+    }
     case "testPrune": return "test.prune";
     case "codeGraph": return s.graphOp === "snapshot" ? "graph.snapshot" : s.graphOp === "verify" ? "graph.verify" : undefined;
     default: return undefined;

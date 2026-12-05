@@ -118,3 +118,13 @@ test("the catalog has one entry per process, every built-in stage maps to one, a
   assert.equal(PROCESS_BY_ID["refactor.apply"].template().skillId, "skills/refactor-apply");
   assert.ok(PROCESS_BY_ID["custom.skill"] && PROCESS_BY_ID["shell.command"], "the generic custom steps are entries");
 });
+
+test("a Test or Refactoring copy saved before process ids (no keys) derives the same processes and passes the structure check", async () => {
+  const { checkLoopStructure } = await import("../native/structure.ts");
+  for (const key of ["test", "refactor"]) {
+    const old = { schemaVersion: 2, loops: [{ name: "Copy", defaultKey: null, config: { ...specOf(key).config, stages: specOf(key).config.stages.map(({ process, ...s }) => ({ ...s, defaultKey: null })) } }] };
+    const loop = decodeProjectStore(old).loops[0];
+    assert.deepEqual(loop.config.stages.map((s) => s.process), idsOf(key), key);
+    assert.deepEqual(checkLoopStructure(loop, { testCommand: "npm test", isFactory: false }).errors, [], key);
+  }
+});
