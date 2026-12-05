@@ -172,9 +172,12 @@ export function createVoice(synth: SynthLike | undefined = browserSpeech().synth
     },
     cancel() {
       token += 1;
+      const speaking = settle !== null;
       settle?.();
       settle = null;
-      if (!ready) return;
+      // Only when something is being said: on WebKit a cancel with nothing to cancel (as before every typed
+      // question) can leave the engine silent for the next text, and it would drop the unlock from the Start click.
+      if (!ready || !speaking) return;
       try { synth.cancel(); } catch { /* nothing was speaking */ }
     },
     speak(text, { voice, voiceName = null, volume }) {
@@ -187,10 +190,14 @@ export function createVoice(synth: SynthLike | undefined = browserSpeech().synth
       // A newer text replaces the one under way.
       settle?.();
       return new Promise<void>((resolve) => {
-        settle = resolve;
+        const done = () => {
+          if (settle === done) settle = null;
+          resolve();
+        };
+        settle = done;
         const next = (i: number) => {
           const part = parts[i];
-          if (mine !== token || part === undefined) { resolve(); return; }
+          if (mine !== token || part === undefined) { done(); return; }
           try {
             const u = new Utterance(part);
             if (chosen) u.voice = chosen;
@@ -208,7 +215,7 @@ export function createVoice(synth: SynthLike | undefined = browserSpeech().synth
             u.onend = advance;
             u.onerror = advance;
             synth.speak(u);
-          } catch { resolve(); }
+          } catch { done(); }
         };
         next(0);
       });

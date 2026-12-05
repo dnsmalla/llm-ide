@@ -179,3 +179,19 @@ test("a built-in speaker's automatic voice does not depend on who attends, so Te
   }
   assert.equal(voiceIndexFor("Tests", order, 9), voiceIndexFor(OTHER_AGENTS, VOICE_SPEAKERS, 9), "Other agents tests the first added agent's voice");
 });
+
+test("cancel leaves the engine alone when nothing is being said (a cancel with nothing to cancel can silence WebKit)", async () => {
+  const f = fakeSynth();
+  const voice = createVoice(f.synth, f.Utterance);
+  voice.unlock();
+  voice.cancel();
+  assert.equal(f.synth.cancelled, 0, "the unlock from the Start click is not dropped");
+  const p = voice.speak("One.", { voice: 0, volume: 100 });
+  f.synth.finish();
+  await p;
+  voice.cancel();
+  assert.equal(f.synth.cancelled, 0, "the text was finished");
+  void voice.speak("Two. Three.", { voice: 0, volume: 100 });
+  voice.cancel();
+  assert.equal(f.synth.cancelled, 1);
+});
