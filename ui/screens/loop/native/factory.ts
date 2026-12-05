@@ -6,7 +6,7 @@ import { clonePathsFor, linkedFolderOf, repoKeyOf, type RepoConfig } from "../..
 import { DETECTED_STRUCTURE, DETECTED_TEST } from "./environment.ts";
 import { clampIterations, type LoopDefinition, type LoopEngineConfig, type LoopStage } from "./model.ts";
 import { hasProcess, procOf, type StageIdent } from "./processes.ts";
-import { TEST_PLAN_PATH, isCiHookPath, isPytestIniPath, isTestFileName, isTestPath } from "./protected.ts";
+import { TEST_PLAN_PATH, isCiHookPath, isPytestIniPath, isTestFileName } from "./protected.ts";
 import { STEP_REVIEW_SKILL } from "./review.ts";
 import type { LoopRunOutcome } from "./runner.ts";
 import type { LoopTemplate } from "./templates.ts";
@@ -233,8 +233,10 @@ export function guardedPaths(loop: LoopDefinition, stage: Pick<LoopStage, "kind"
       // protected "test" folder, and an edit there halted the run.
       const planEdit = (p: string) => hasProcess(loop, "test.write") && (p === TEST_PLAN_PATH || p.endsWith(`/${TEST_PLAN_PATH}`));
       // Test Setup creates the test layout (tests/, a runner config) when a project has none: what it NEWLY creates
-      // there is its job. An existing manifest it edits (package.json, Package.swift) is still judged.
-      if (stage && procOf(stage) === "test.setup") return paths.filter((p) => !(created.includes(p) && (isTestPath(p) || isPytestIniPath(p))) && !planEdit(p));
+      // there is its job: only a NEW file named like a test, or a new pytest.ini. A new conftest.py, __init__.py or helper in
+      // tests/ changes how every test runs (the skill never writes them), and CI/hook paths are never exempt. An existing
+      // manifest it edits (package.json, Package.swift) is still judged.
+      if (stage && procOf(stage) === "test.setup") return paths.filter((p) => !(created.includes(p) && (isTestFileName(p) || isPytestIniPath(p))) && !planEdit(p));
       if (skill === null || !(TEST_WRITING_SKILLS.has(skill) || REFACTOR_MOVE_SKILLS.has(skill))) return paths.filter((p) => !planEdit(p));
       // Only a NEW file named like a test is exempt: a new conftest.py or helper in tests/ can skip every test.
       const kept = REFACTOR_MOVE_SKILLS.has(skill) ? new Set(importOnly.filter((p) => isTestFileName(p))) : new Set<string>();

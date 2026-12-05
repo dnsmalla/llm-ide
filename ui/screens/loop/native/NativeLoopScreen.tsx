@@ -23,7 +23,13 @@ import { RUN_COMMAND_MAX } from "./run-command.ts";
 import { loopbackLogLine } from "./loopback.ts";
 import { loopUsesInputPath, normalizeInputPath } from "./input-path.ts";
 import { pickInputPath } from "./pick-input-path-host.ts";
-import { BUILT_IN_TEMPLATES, applyTemplate, factoryLoop, initialProjectStore, loadCustomTemplatesState, type LoopTemplate } from "./templates.ts";
+import { BUILT_IN_TEMPLATES, applyTemplate, deleteCustomTemplate, factoryLoop, initialProjectStore, loadCustomTemplatesState, saveCustomTemplate, type LoopTemplate } from "./templates.ts";
+import { checkLoopStructure, type Issue } from "./structure.ts";
+import { insertProcess, moveStage, removeStage, runStageRefusal, selectionAfterRemove } from "./compose.ts";
+import type { ProcessId } from "./processes.ts";
+import { StructurePanel } from "./StructurePanel";
+import { ProcessPicker } from "./ProcessPicker";
+import { SaveTemplatePanel } from "./SaveTemplatePanel";
 import { detectProjectTestCommand, detectTestCommand } from "./environment.ts";
 import { runStatusCode, type RunnerDeps } from "./runner.ts";
 import { runLoopWithDriver, stepDriverOf, withBaselineFor } from "./loop-drivers.ts";
@@ -131,7 +137,7 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
   const [selectedStageId, setSelectedStageId] = useState<string | null>(null);
   const [tab, setTab] = useState<LoopTab>("overview");
   /** A step the user picks opens in the Steps tab; a run following its stage only moves the selection. */
-  const openStep = (stageId: string) => { setSelectedStageId(stageId); setTab("steps"); };
+  const openStep = (stageId: string) => { setSelectedStageId(stageId); setTab("steps"); setPicking(false); };
   const [dirty, setDirty] = useState(false);
   const [skillChoices, setSkillChoices] = useState<SkillChoice[] | null>(null);
   useEffect(() => {
@@ -147,6 +153,8 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
   const [inputDraft, setInputDraft] = useState<{ loopId: string; text: string; error: string | null } | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [testCommand, setTestCommand] = useState<string | null>(null);
+  /** False until the project's test command has been looked for: edits that insert it wait, so they never insert an empty command. */
+  const [testCommandChecked, setTestCommandChecked] = useState(false);
   // The install command that matches the project's lockfile, found with the test command.
   const [setupCommand, setSetupCommand] = useState<string | null>(null);
   const [envReason, setEnvReason] = useState("Checking the project environment…");
@@ -239,10 +247,14 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
   /** The Factory loop waiting for its work item; the picker is shown while this is set. */
   const [pickerLoop, setPickerLoop] = useState<LoopDefinition | null>(null);
   // A picker card for a loop the user has since left must not start that loop over the one now shown.
-  useEffect(() => { setPickerLoop(null); }, [selectedLoopId]);
+  useEffect(() => { setPickerLoop(null); setPicking(false); setTemplatePanel(null); }, [selectedLoopId]);
   const openSeq = useRef(0);
   const [customLoad] = useState(() => loadCustomTemplatesState());
-  const customTemplates = customLoad.templates;
+  const [customTemplates, setCustomTemplates] = useState(customLoad.templates);
+  /** The Loops column's template panels: saving the selected loop, or the list of saved templates. */
+  const [templatePanel, setTemplatePanel] = useState<"save" | "manage" | null>(null);
+  const [templateError, setTemplateError] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -438,11 +450,12 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
       setTestCommand(r.command);
       setSetupCommand(r.setup ?? null);
       setEnvReason(r.reason);
-    } finally { setCheckingEnv(false); }
+    } finally { setCheckingEnv(false); setTestCommandChecked(true); }
   };
 
   useEffect(() => {
     if (!projectRoot) return;
+    setTestCommandChecked(false);
     void checkEnvironment();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fs, projectRoot]);
@@ -543,6 +556,7 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
   const duplicateLoop = () => {
     if (!loop) return;
     const id = crypto.randomUUID();
+    setPicking(false);
     mutateStore((s) => {
       const copy = structuredClone(loop);
       copy.id = id; copy.name = `${loop.name} Copy`; copy.isPrimary = false; copy.defaultKey = null; copy.runsOnSchedule = false;
@@ -569,6 +583,7 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
   };
 
   const selectLoop = (l: LoopDefinition) => {
+    setPicking(false);
     setSelectedLoopId(l.id);
     setSelectedStageId(l.config.stages[0]?.id ?? null);
   };
@@ -576,6 +591,32 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
   const patchLoop = (fn: (l: LoopDefinition) => void) => {
     if (!loop) return;
     mutateStore((s) => { const target = s.loops.find((l) => l.id === loop.id); if (target) fn(target); });
+  };
+
+  /** Replaces the selected loop with the result of a pure edit (a structure fix, add / move / remove a step). */
+  const replaceLoop = (fn: (l: LoopDefinition) => LoopDefinition) => {
+    if (!loop) return;
+    mutateStore((s) => { const i = s.loops.findIndex((l) => l.id === loop.id); if (i !== -1) s.loops[i] = fn(s.loops[i]); });
+  };
+  const addProcess = (id: ProcessId) => {
+    if (!loop) return;
+    const r = insertProcess(loop, id, stage?.id ?? null, testCommand);
+    replaceLoop(() => r.loop);
+    setSelectedStageId(r.stage.id);
+    setPicking(false);
+  };
+  const saveTemplate = (name: string, summary: string) => {
+    if (!loop) return;
+    try {
+      saveCustomTemplate(name, summary, loop.config);
+      setCustomTemplates(loadCustomTemplatesState().templates);
+      setTemplatePanel(null); setTemplateError(null);
+      setNotice(`Saved “${name.trim()}” under ＋ New loop → My templates.`);
+    } catch (e) { setTemplateError(e instanceof Error ? e.message : "The template could not be saved."); }
+  };
+  const removeTemplate = (id: string) => {
+    try { deleteCustomTemplate(id); setCustomTemplates(loadCustomTemplatesState().templates); setTemplateError(null); }
+    catch (e) { setTemplateError(e instanceof Error ? e.message : "The template could not be deleted."); }
   };
 
   /** `{ runId }` for every Loop host call made during a worktree run. */
@@ -919,6 +960,8 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
     if (!isNativeRunnable(stage)) { setNotice("This stage kind cannot run in the native runner yet."); return; }
     if (stage.kind === "shellCommand" && !stage.command) { setNotice("This stage has no command yet."); return; }
     if (stage.kind === "skill" && !stage.skillId) { setNotice("This skill stage has no skill id."); return; }
+    const stageBlock = isFactoryLoop(loop) ? null : runStageRefusal(loop, stage);
+    if (stageBlock) { setNotice(stageBlock); return; }
     if (stage.kind === "skill" && isBatchSkill(stage.skillId)) { setNotice("This refactor batch stage needs batch rollback, which is not ported to the desktop yet."); return; }
     // Shell stages and a Regression stage's fault verifies need the host's native approval for this exact stage.
     let approvalToken: string | null = null;
@@ -996,6 +1039,9 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
   if (load.kind === "corrupt") return <div className="loop-native-empty"><StatusBanner severity="error" message={load.message} /><p className="loop-native-hint">The file was not overwritten. Recover or remove it in the Mac app.</p></div>;
   if (!store || !loop) return <div className="loop-native-empty"><p>This project has no loops yet.</p></div>;
 
+  const canEditSteps = loop.defaultKey === null && !isFactoryLoop(loop);
+  const stageIndex = stage ? loop.config.stages.findIndex((s) => s.id === stage.id) : -1;
+  const structure = checkLoopStructure(loop, { testCommand, isFactory: isFactoryLoop(loop), commandPending: !testCommandChecked });
   const enabledGates = loop.config.stages.filter((s) => s.enabled && s.severity === "blocking");
   const oneItemLoop = loop !== null && !isFactoryLoop(loop) && loop.config.workMode === "one";
   const needsTask = oneItemLoop && !(runCommands[loop.id] ?? "").trim();
@@ -1016,9 +1062,17 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
           <button type="button" className="loop-btn" disabled={loop.isPrimary} onClick={setPrimary}>★ Primary</button>
           <button type="button" className="loop-btn" disabled={isManualOnly(loop)} title={isManualOnly(loop) ? "Manual-only: it applies code" : "Include in the scheduled run"} onClick={() => patchLoop((l) => { l.runsOnSchedule = !l.runsOnSchedule; })}>{loop.runsOnSchedule ? "◷ Scheduled" : "◷ Schedule"}</button>
           <button type="button" className="loop-btn" onClick={duplicateLoop}>Duplicate</button>
+          {loop.defaultKey === null ? <button type="button" className="loop-btn" onClick={() => { setTemplateError(null); setTemplatePanel(templatePanel === "save" ? null : "save"); }}>Save as my template</button> : null}
+          {customTemplates.length > 0 ? <button type="button" className="loop-btn" onClick={() => { setTemplateError(null); setTemplatePanel(templatePanel === "manage" ? null : "manage"); }}>Manage my templates</button> : null}
           {loop.defaultKey === null && store.loops.length > 1 ? <button type="button" className="loop-btn" onClick={() => setAsk({ key: `loop:${loop.id}`, label: "Delete loop", text: `Delete “${loop.name}”? Its stages stay in loop.json but the loop disappears from this project.` })}>Delete</button> : null}
         </div>
         {ask?.key === `loop:${loop.id}` ? <ConfirmBar ask={ask} run={deleteLoop} onDone={() => setAsk(null)} /> : null}
+        {templatePanel === "save" && loop.defaultKey === null ? <SaveTemplatePanel key={loop.id} initialName={loop.name} error={templateError} onSave={saveTemplate} onCancel={() => setTemplatePanel(null)} /> : null}
+        {templatePanel === "manage" ? <div className="loop-confirm" role="region" aria-label="My templates">
+          {customTemplates.length === 0 ? <p className="loop-native-hint">No saved templates.</p> : <ul className="loop-list">{customTemplates.map((t) => <li key={t.id}><div className="loop-inline"><span className="loop-row-name" title={t.summary}>{t.name}</span><span className="loop-spacer" /><button type="button" className="loop-btn" onClick={() => setAsk({ key: `tpl:${t.id}`, label: "Delete template", text: `Delete the template “${t.name}”? Loops already made from it are not changed.` })}>Delete</button></div>{ask?.key === `tpl:${t.id}` ? <ConfirmBar ask={ask} run={() => removeTemplate(t.id)} onDone={() => setAsk(null)} /> : null}</li>)}</ul>}
+          {templateError ? <p className="loop-warn" role="alert">{templateError}</p> : null}
+          <button type="button" className="loop-btn" onClick={() => setTemplatePanel(null)}>Close</button>
+        </div> : null}
         <ul className="loop-list">
           {store.loops.map((l) => (
             <li key={l.id}>
@@ -1040,7 +1094,14 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
         <div className="loop-pane-head"><span>Process</span><span className="loop-pane-sub">{loop.name}</span></div>
         <div className="loop-actions">
           <button type="button" className="loop-btn" onClick={() => void runSelectedStage()}  disabled={!stage || dirty || runningStage || managedActive !== null || managedQueued.some((r) => loopIdOfRun(r) === loop.id) || !isNativeRunnable(stage) || (stage.kind === "shellCommand" && !stage.command) || (stage.kind === "skill" && !stage.skillId)}>Run stage</button>
+          {canEditSteps ? <>
+            <button type="button" className="loop-btn" disabled={!testCommandChecked} title={testCommandChecked ? undefined : "Looking for the project's test command"} onClick={() => { setPicking(true); setTab("steps"); }}>Add process</button>
+            <button type="button" className="loop-btn" aria-label="Move step up" disabled={!stage || stageIndex <= 0} onClick={() => stage && replaceLoop((l) => moveStage(l, stage.id, -1))}>Move up</button>
+            <button type="button" className="loop-btn" aria-label="Move step down" disabled={!stage || stageIndex >= loop.config.stages.length - 1} onClick={() => stage && replaceLoop((l) => moveStage(l, stage.id, 1))}>Move down</button>
+            <button type="button" className="loop-btn" disabled={!stage} onClick={() => stage && setAsk({ key: `step:${stage.id}`, label: "Remove step", text: `Remove “${stage.name}” from this loop?` })}>Remove</button>
+          </> : null}
         </div>
+        {stage && ask?.key === `step:${stage.id}` ? <ConfirmBar ask={ask} run={() => { const next = selectionAfterRemove(loop, stage.id); replaceLoop((l) => removeStage(l, stage.id)); setSelectedStageId(next); }} onDone={() => setAsk(null)} /> : null}
         <ul className="loop-list loop-steps">
           {loop.config.stages.map((s, i) => (
             <li key={s.id} className="loop-step" data-enabled={s.enabled || undefined}>
@@ -1073,7 +1134,7 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
           </div>
           {needsTask && tab !== "input" ? <button type="button" className="loop-link" onClick={() => setTab("input")}>Name this run's item in Input before ▶ Run →</button> : null}
           <div className="loop-tabs" role="tablist" aria-label="Loop sections">
-            {LOOP_TABS.map((t) => <button key={t.id} type="button" role="tab" id={`loop-tab-${t.id}`} aria-selected={tab === t.id} className="loop-tab" onClick={() => setTab(t.id)}>{t.label}{t.id === "steps" ? <span className="loop-tab-count">{loop.config.stages.length}</span> : null}{t.id === "improvements" && improveCounts[loop.id] ? <span className="loop-row-badge" title="Suggestions to review">{improveCounts[loop.id]}</span> : null}</button>)}
+            {LOOP_TABS.map((t) => <button key={t.id} type="button" role="tab" id={`loop-tab-${t.id}`} aria-selected={tab === t.id} className="loop-tab" onClick={() => setTab(t.id)}>{t.label}{t.id === "steps" ? <span className="loop-tab-count" data-tone={structure.errors.length > 0 && loop.defaultKey === null ? "danger" : undefined} title={structure.errors.length > 0 && loop.defaultKey === null ? `${structure.errors.length} structure problem${structure.errors.length === 1 ? "" : "s"}` : undefined}>{structure.errors.length > 0 && loop.defaultKey === null ? structure.errors.length : loop.config.stages.length}</span> : null}{t.id === "improvements" && improveCounts[loop.id] ? <span className="loop-row-badge" title="Suggestions to review">{improveCounts[loop.id]}</span> : null}</button>)}
           </div>
         </header>
         {notice ? <StatusBanner severity={notice.startsWith("Loop configuration saved") || notice.startsWith("Added and saved") ? "info" : "warning"} message={notice} onDismiss={() => setNotice(null)} /> : null}
@@ -1155,7 +1216,10 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
 
         {tab === "steps" ? <div role="tabpanel" id="loop-panel-steps" aria-labelledby="loop-tab-steps">
           {isFactoryLoop(loop) ? <p className="loop-native-hint" role="note">The Factory's steps come from system/factory-template.json (Factory → Process). Edits here are replaced at the next Factory run.</p> : null}
-          {stage ? <StepEditor loop={loop} stage={stage} skills={skillChoices} testCommand={testCommand} onSelect={setSelectedStageId} onNotice={setNotice}
+          {loop.defaultKey !== null && !isFactoryLoop(loop) ? <p className="loop-native-hint" role="note">Built-in loop: Duplicate it to change its steps.</p> : null}
+          {isFactoryLoop(loop) ? null : <StructurePanel structure={structure} onFix={canEditSteps && testCommandChecked ? (issue: Issue) => { if (issue.fix) replaceLoop(issue.fix.apply); } : null} enforced={loop.defaultKey === null} />}
+          {picking && canEditSteps ? <ProcessPicker onPick={addProcess} onCancel={() => setPicking(false)} /> : null}
+          {stage ? picking && canEditSteps ? null : <StepEditor loop={loop} stage={stage} skills={skillChoices} testCommand={testCommand} onSelect={setSelectedStageId} onNotice={setNotice}
             patchStage={(fn) => patchLoop((l) => { const s = l.config.stages.find((x) => x.id === stage.id); if (s) fn(s); })} /> : <section className="loop-card"><p className="loop-native-hint">This loop has no steps yet.</p></section>}
         </div> : null}
 

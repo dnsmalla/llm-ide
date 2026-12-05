@@ -4,6 +4,7 @@ import { SkillIdField, type SkillChoice } from "./SkillIdField";
 import { MAX_LESSON_CHARS } from "./lessons.ts";
 import { reviewSwitch, setReviewAfter } from "./review-ui.ts";
 import { detachedFields, followsRegistry, registrySource, shownStagePrompt } from "./default-stage.ts";
+import { reprocess } from "./compose.ts";
 import { isFactoryLoop } from "./factory.ts";
 import { stageCheck, stageKindLabel } from "./stage-labels.ts";
 import type { LoopDefinition, LoopStage } from "./model.ts";
@@ -50,7 +51,7 @@ export function StepEditor({ loop, stage, skills, testCommand, patchStage, onSel
       <h3 className="loop-subhead">What it runs</h3>
       {stage.kind === "shellCommand" ? <label className="loop-field"><span>Command</span><input value={stage.command ?? ""} placeholder="npm test" onChange={(e) => patchStage((s) => { s.command = e.target.value; })} />{testCommand && stage.command !== testCommand ? <button type="button" className="loop-btn loop-btn-start" onClick={() => patchStage((s) => { s.command = testCommand; })}>Use detected: {testCommand}</button> : null}</label> : null}
       {stage.kind === "skill" ? <>
-        <SkillIdField value={stage.skillId ?? ""} skills={skills} onChange={(id) => patchStage((s) => { s.skillId = id || null; })} />
+        <SkillIdField value={stage.skillId ?? ""} skills={skills} onChange={(id) => patchStage((s) => { s.skillId = id || null; reprocess(s); })} />
         <div className="loop-grid">
           <label className="loop-field"><span>Input file or folder</span><input value={stage.targetPath ?? ""} readOnly={factory} onChange={(e) => patchStage((s) => { s.targetPath = e.target.value || null; })} /></label>
           <label className="loop-field"><span>Output file or folder (optional)</span><input value={stage.outputPath ?? ""} readOnly={factory} onChange={(e) => patchStage((s) => { s.outputPath = e.target.value || null; })} /></label>
@@ -58,9 +59,9 @@ export function StepEditor({ loop, stage, skills, testCommand, patchStage, onSel
         {!stage.targetPath?.trim() ? <p className="loop-warn">{factory ? "This step has no input file. Set it in the Factory process (Process tab) with \"input\", e.g. \".factory/PLAN.md\"." : "This step has no input file, so the skill is not told what to read. Set one, e.g. \".\" for the whole repository or the report an earlier step writes."}</p> : null}
         <label className="loop-field"><span>Prompt (optional)</span><textarea rows={3} value={shownStagePrompt(stage)} onChange={(e) => patchStage((s) => { s.prompt = e.target.value || null; Object.assign(s, detachedFields()); })} />{followsRegistry(stage) ? <small className="loop-native-hint">Built-in prompt, revision {registrySource(stage)?.revision}. Editing it makes this stage your own.</small> : null}</label>
       </> : null}
-      {stage.kind === "testMap" ? <label className="loop-field"><span>Test map operation</span><select value={stage.testOp ?? "structure"} onChange={(e) => patchStage((s) => { s.testOp = e.target.value as "structure" | "map" | "ledger"; })}><option value="structure">Structure</option><option value="map">Map</option><option value="ledger">Ledger</option></select></label> : null}
-      {stage.kind === "codeGraph" ? <label className="loop-field"><span>Code graph operation</span><select value={stage.graphOp ?? "snapshot"} onChange={(e) => patchStage((s) => { s.graphOp = e.target.value as "snapshot" | "verify"; })}><option value="snapshot">Snapshot</option><option value="verify">Verify</option></select></label> : null}
-      {stage.kind === "artifactCheck" ? <label className="loop-field"><span>Check JSON</span><textarea key={stage.id} rows={6} defaultValue={JSON.stringify(stage.check ?? {}, null, 2)} onBlur={(e) => { try { const v = JSON.parse(e.target.value) as Record<string, unknown>; patchStage((s) => { s.check = v; }); } catch { onNotice("Check JSON is not valid; the previous check is unchanged."); } }} /></label> : null}
+      {stage.kind === "testMap" ? <label className="loop-field"><span>Test map operation</span><select value={stage.testOp ?? "structure"} onChange={(e) => patchStage((s) => { s.testOp = e.target.value as "structure" | "map" | "ledger"; reprocess(s); })}><option value="structure">Structure</option><option value="map">Map</option><option value="ledger">Ledger</option></select></label> : null}
+      {stage.kind === "codeGraph" ? <label className="loop-field"><span>Code graph operation</span><select value={stage.graphOp ?? "snapshot"} onChange={(e) => patchStage((s) => { s.graphOp = e.target.value as "snapshot" | "verify"; reprocess(s); })}><option value="snapshot">Snapshot</option><option value="verify">Verify</option></select></label> : null}
+      {stage.kind === "artifactCheck" ? <label className="loop-field"><span>Check JSON</span><textarea key={stage.id} rows={6} defaultValue={JSON.stringify(stage.check ?? {}, null, 2)} onBlur={(e) => { try { const v = JSON.parse(e.target.value) as Record<string, unknown>; patchStage((s) => { s.check = v; reprocess(s); }); } catch { onNotice("Check JSON is not valid; the previous check is unchanged."); } }} /></label> : null}
       {hasOwnFields ? null : <p className="loop-native-hint">Built in, nothing to set: <code>{stageCheck(stage)}</code></p>}
 
       <h3 className="loop-subhead">Behaviour</h3>

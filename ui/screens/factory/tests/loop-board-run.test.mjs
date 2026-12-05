@@ -346,5 +346,7 @@ test("a task run is refused for an unsupported stage or a batch reason, and acce
 test("a task run is refused for a Refactoring loop, since the refactor driver ignores the task text", () => {
   const refactor = { defaultKey: "refactor", config: { stages: [stage({ kind: "skill", skillId: "skills/refactor-apply" })] } };
   assert.match(taskRunRefusal(refactor, null), /Request changes is not available for Refactoring/);
-  assert.equal(taskRunRefusal({ defaultKey: null, config: refactor.config }, null), null, "the same stages under a custom key are fine");
+  // The loop is judged by its steps (the refactor driver runs for any loop with Refactor Apply), not by its key.
+  assert.match(taskRunRefusal({ defaultKey: null, config: refactor.config }, null), /Request changes is not available for Refactoring/);
+  assert.equal(taskRunRefusal({ defaultKey: "refactor", config: { stages: [stage({ kind: "skill", skillId: "skills/doc-writer" })] } }, null), null);
 });

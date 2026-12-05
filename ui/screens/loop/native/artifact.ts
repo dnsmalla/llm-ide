@@ -141,7 +141,9 @@ export async function evaluateArtifact(fs: ArtifactFs, check: ArtifactCheck, sta
   };
   for (const rule of check.outputRules ?? []) {
     const st = sibling(rule.stage, rule.skillId);
-    const out = st?.outputPath ? trimPath(st.outputPath) : "";
+    // A rule whose step the loop does not have must fail, never pass on nothing (a loop built from the catalog can lack it).
+    if (!st) { failures.push(`this check needs the ${rule.stage} step, and the loop has none`); continue; }
+    const out = st.outputPath ? trimPath(st.outputPath) : "";
     if (!out) continue;
     if (rule.shape === "file") {
       required.push(out);

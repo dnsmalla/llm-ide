@@ -145,9 +145,9 @@ type Facts = Pick<ProcessDef, "name" | "description" | "group"> & Partial<Pick<P
 
 const FACTS: Readonly<Record<ProcessId, Facts>> = {
   "check.regression": { name: "Regression sweep", description: "Re-checks every known fault and repairs the ones that fail again.", group: "Checks", produces: ["Fault sweep result"] },
-  "check.plan": { name: "Plan check", description: "Checks the master plan and its index against the plan rules (size, structure).", group: "Checks", needs: [{ artifact: "Master plan", from: ["plan.index", "plan.director"], hard: true }] },
+  "check.plan": { name: "Plan check", description: "Checks the master plan and its index against the plan rules (size, structure).", group: "Checks", needs: [{ artifact: "Plan index", from: ["plan.index"], hard: true }, { artifact: "Master plan", from: ["plan.director"], hard: true }] },
   "check.refactor-plan": { name: "Refactor plan check", description: "Checks the refactor plan: valid batches and the area roadmap.", group: "Checks", needs: [{ artifact: "Refactor plan", from: ["refactor.plan"], hard: true }] },
-  "check.docs": { name: "Doc check", description: "Checks the written docs: size limits and that every cited file exists.", group: "Checks", needs: [{ artifact: "Docs", from: ["docs.index", "docs.write"], hard: true }] },
+  "check.docs": { name: "Doc check", description: "Checks the written docs: size limits and that every cited file exists.", group: "Checks", needs: [{ artifact: "Doc index", from: ["docs.index"], hard: true }, { artifact: "Docs", from: ["docs.write"], hard: true }] },
   "check.artifact": { name: "File check", description: "Checks that chosen files exist and meet size and citation rules you set.", group: "Checks" },
   "test.structure": { name: "Test structure", description: "Finds the project's test folders and runner and writes TEST-STRUCTURE.md.", group: "Tests", produces: ["Test structure"] },
   "test.structure-check": { name: "Test structure check", description: "Re-detects the test layout and fails if there is still none.", group: "Tests", needs: [{ artifact: "Test structure", from: ["test.structure"], hard: true }] },

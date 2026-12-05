@@ -154,3 +154,13 @@
 .loop-imp-worse { margin: 0; color: var(--tok-color-danger); font-size: var(--lp-fs-small); font-weight: 600; }
 .loop-imp-error { color: var(--tok-color-danger); }
 .loop-row-badge { min-width: 18px; padding: 0 6px; border-radius: 999px; background: var(--tok-color-accent); color: var(--tok-color-body); font-size: 11px; font-weight: 700; text-align: center; }
+.loop-chip[data-tone="danger"] { color: var(--tok-color-danger); border-color: var(--tok-color-danger); }
+.loop-tab-count[data-tone="danger"] { background: var(--tok-color-danger); color: var(--tok-color-body); }
+.loop-structure { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.loop-structure-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.loop-structure-text { flex: 1 1 260px; font-size: var(--lp-fs-small); }
+.loop-picker { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.loop-picker-item { display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; padding: 6px 10px; border: var(--lp-hair); border-radius: var(--lp-r); background: var(--tok-color-surface2); color: inherit; cursor: pointer; }
+.loop-picker-item:hover { border-color: var(--tok-color-accent); }
+.loop-picker-name { font-weight: 600; }
+.loop-picker-chips { display: flex; gap: 4px; flex-wrap: wrap; }

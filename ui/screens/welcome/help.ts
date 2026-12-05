@@ -197,7 +197,9 @@ const EXTRAS: Readonly<Record<string, Pick<HelpTopic, "oneLine" | "flow" | "faq"
       { label: "Stops when green", tone: "end", detail: "It stops when every check passes, or at the iteration, time or cost budget. The log shows everything, and the run is archived. The Board tab shows its runs." },
     ],
     faq: [
-      { q: "Why can't I add or reorder steps?", a: "Each loop has a fixed process so it behaves the same every time. Start a new loop from another template instead." },
+      { q: "How do I add or reorder steps?", a: "Built-in loops keep a fixed process; press Duplicate (or start from ＋ New loop) to get a loop you can change. On your own loop, Add process in the Process column opens the catalog: pick a process and it is added after the selected step. Move up, Move down and Remove change the order. Each process says what it needs and produces." },
+      { q: "What is the structure check?", a: "On the Steps tab, Structure lists what would stop your loop from running correctly, for example Graph verify with no Graph snapshot before it, or a code-changing step with no test step after it. Each problem has a Fix button. Errors stop ▶ Run until fixed; warnings are advice only." },
+      { q: "Can I reuse a loop's steps?", a: "Yes. Save as my template (Loops column) stores the steps of your loop under ＋ New loop → My templates. Manage my templates deletes one; loops already made from it are not changed." },
       { q: "What does the Input path do?", a: "It limits a Refactoring or Test loop to one folder. The folder must be inside the project repository." },
       { q: "Does a loop comment on my issues?", a: "Only if you turn it on. In the Settings tab, under Review and delivery, tick Open an issue per run and comment each step on it. The loop then posts one comment per step and a summary at the end. It is off by default." },
       { q: "Where are past runs kept?", a: "Every run writes a report (run.md with its plan, timing and log) under llm-doc/loop/runs/, shown in the Library under LLM DOC as Loop runs." },

@@ -5,6 +5,15 @@ All notable changes to LLM-IDE are tracked here. Format loosely follows
 
 ## [Unreleased]
 
+- **Build your own loops from processes:** every Loop step is now a named process (27 of them: checks, tests, code
+  graph, refactor, plans, docs, plus a custom command or skill) with what it needs and what it produces. On a loop you
+  added, use Add process, Move up/down and Remove; a Structure check on the Steps tab says what is missing (for
+  example "Doc Writer needs Doc index before it") with a one-click fix, and ▶ Run waits until the loop can work. Save
+  a loop as your own template under ＋ New loop → My templates. Built-in loops keep their structure: duplicate one to
+  change its steps.
+- **Fixed:** a Refactoring or Test Growth loop added from ＋ New loop ran without its step-by-step engine and lost its
+  plan checks; Test Setup's new test files were undone by the protected-file check.
+
 ## [desktop-0.1.1] - 2026-12-04
 
 - **Loop page, one layout for every loop:** a header with the loop's name, badges (Built-in or Custom, Primary,

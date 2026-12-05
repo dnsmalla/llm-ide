@@ -13,6 +13,7 @@ import { runSummaryBody, stepCommentBody, summarizeSteps, trailForRun, type Trai
 import { isSetupStage, markSetupDone, setupNeeded } from "./loop-setup.ts";
 import { lastShipUrl } from "./loop-branch.ts";
 import { loopbackLogLine } from "./loopback.ts";
+import { detectProjectTestCommand } from "./environment.ts";
 import { DEFAULT_DRIVERS, runLoopWithDriver, withBaselineFor, type DriverFns } from "./loop-drivers.ts";
 import { isNativeRunnable, type LoopDefinition } from "./model.ts";
 import { hasProcess } from "./processes.ts";
@@ -186,6 +187,8 @@ export async function runLoopRequest(d: LoopRunDeps, c: LoopRunContext): Promise
   const workRoot = await d.host<string>("loop_work_root").catch(() => null);
   const workRelative = workRoot && workRoot.startsWith(`${projectRoot}/`) ? workRoot.slice(projectRoot.length + 1) : "";
   let starting = false;
+  // Only a loop the user added is structure-checked, so the detection is skipped for the built-ins.
+  const testCommand = target.defaultKey === null ? (await detectProjectTestCommand(fs).catch(() => ({ command: null }))).command : undefined;
   const result = await prepareLoopRun({
     host: (name, args) => d.host(name, args),
     folderExists: (path) => fs.list(path).then(() => true, () => false),
@@ -205,7 +208,7 @@ export async function runLoopRequest(d: LoopRunDeps, c: LoopRunContext): Promise
     endStarting: () => { starting = false; },
     closePicker: () => undefined,
     log: c.log,
-  }, { target, scheduled: c.request.scheduled === true, start: null, command, oneItem, useWorktree: loopRunsInWorktree(target, false), projectRoot, workRoot, workRelative });
+  }, { target, scheduled: c.request.scheduled === true, start: null, command, oneItem, useWorktree: loopRunsInWorktree(target, false), projectRoot, workRoot, workRelative, testCommand });
   if (!result.ok) {
     if (result.notice !== null) c.refuse(result.notice); else c.log("Run cancelled before it started.");
     return;

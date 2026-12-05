@@ -5,6 +5,7 @@ import { RUN_COMMAND_MAX } from "../loop/native/run-command.ts";
 import { branchDiscardRefusal, isNewestRunOfLoop } from "../loop/native/loop-branch.ts";
 import { decodeFactoryFields, type FactoryRunFields, type LoopRunIndexEntry } from "../loop/native/history.ts";
 import { isNativeRunnable, type LoopDefinition } from "../loop/native/model.ts";
+import { hasProcess } from "../loop/native/processes.ts";
 import type { RunInfo } from "../loop/native/worktree-run.ts";
 import type { WorktreeStatus } from "../loop/native/ship-model.ts";
 import { LANE_DONE, LANE_WAITING, stepLane, type CardAction, type CardResult, type CardView, type Lane } from "./board-model.ts";
@@ -285,7 +286,7 @@ export function requestChangesTask(note: string): string {
 export function taskRunRefusal(loop: Pick<LoopDefinition, "defaultKey" | "config">, batchReason: string | null): string | null {
   // NOTE: a Refactoring run ignores the task text. loop-drivers.ts routes it to the refactor driver with one batch,
   // which walks REFACTOR.md, so a note or a named item would be silently dropped. Refuse it here instead.
-  if (loop.defaultKey === "refactor") return "Request changes is not available for Refactoring: a task run applies the next plan batch (REFACTOR.md), not your note.";
+  if (hasProcess(loop, "refactor.apply")) return "Request changes is not available for Refactoring: a task run applies the next plan batch (REFACTOR.md), not your note.";
   const unsupported = loop.config.stages.find((s) => s.enabled && !isNativeRunnable(s));
   if (unsupported) return `“${unsupported.name}” is a ${unsupported.kind} stage; it cannot run yet.`;
   return batchReason;

@@ -3,6 +3,7 @@
 // effect goes through `StartDeps`, so node tests drive the exact order. The screen keeps its refs and calls this.
 import type { LoopDefinition } from "./model.ts";
 import { isFactoryLoop, type WorkItem } from "./factory.ts";
+import { structureRefusal } from "./structure.ts";
 import { hasEnabledProcess, hasProcess } from "./processes.ts";
 import { copyStateIn } from "./run-end.ts";
 import { configWithSetup, isSetupStage } from "./loop-setup.ts";
@@ -49,6 +50,8 @@ export interface StartInput {
   projectRoot: string | null;
   workRoot: string | null;
   workRelative: string;
+  /** The project's detected test command; when given, a loop the user added is also refused on a structure error (structure.ts). */
+  testCommand?: string | null;
 }
 
 export type StartResult =
@@ -164,6 +167,11 @@ export async function prepareLoopRun(d: StartDeps, i: StartInput): Promise<Start
   // A loop with no enabled step (the empty Main Loop) is refused before the approval dialog and before any worktree.
   if (!i.target.config.stages.some((s) => s.enabled)) {
     return refuse(d, `“${i.target.name}” has no enabled steps. Add or turn on a step on the Loop page, then run it.`, false);
+  }
+  // A loop the user added is refused on its first structure error; built-in loops keep their own checks (and are covered by a test).
+  if (i.testCommand !== undefined && i.target.defaultKey === null && !isFactoryLoop(i.target)) {
+    const bad = structureRefusal(i.target, { testCommand: i.testCommand, isFactory: false });
+    if (bad) return refuse(d, bad, false);
   }
   if (!isFactoryLoop(i.target) && hasProcess(i.target, "test.write") && !hasEnabledProcess(i.target, "shell.test")) {
     return refuse(d, `“${i.target.name}” has no test command, so the tests it writes would never run. Add a test script (package.json, Makefile test target, Python config) or a test step, then run it.`, false);
