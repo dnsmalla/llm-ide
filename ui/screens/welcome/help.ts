@@ -52,6 +52,7 @@ const TOPICS: readonly HelpTopic[] = [
   { id: "visual", group: "Screens", title: "Visual", what: "A visual workspace for diagrams and generated visuals tied to the project.", steps: ["Open a visual file.", "Edit the diagram or layout.", "Save it to the project."], example: "Use it for an architecture sketch next to the code." , target: "visual" },
   { id: "library", group: "Screens", title: "Library", what: "The hub for notes, documents, code and data. Search everything in one list.", steps: ["Choose Sources, Code, Data or LLM Doc.", "Search by title or content.", "Open an item to read or edit.", "Use Add to bring in a file or folder."], example: "Search for a client name and open the newest note." , target: "library" },
   { id: "live", group: "Screens", title: "Live", what: "Capture and follow a live meeting. Captions become notes and action items.", steps: ["Join the meeting and enable captions.", "Start capture.", "Watch the live transcript.", "Stop capture and open the generated notes."], example: "Use Live for a meeting, then find the note in Library." , target: "live" },
+  { id: "meeting", group: "Screens", title: "Meeting", what: "Holds a status meeting about the open project: the Docs, Code, Graph and Self-Heal agents each report what the app's own checks found.", steps: ["Open a project.", "Open Meeting and click Start meeting.", "Read each area's status and the transcript.", "Find the meeting later in Library."], example: "Hold a meeting before a release to see uncommitted work, dead documentation links and an outdated graph in one place.", target: "meeting" },
   { id: "chat", group: "Screens", title: "Chat", what: "Ask questions about the project, ask for changes, or continue work from another surface.", steps: ["Pick a model route or use the default.", "Type a question and send.", "Read the answer and linked sources.", "Use the Code Assistant dock in Explorer for file work."], example: "Ask: “Which files handle authentication?”" , target: "chat" },
   { id: "settings", group: "Screens", title: "Settings overview", what: "Settings has app groups and project groups. Open a group to change it; use search to find one.", steps: ["Use Search settings.", "Open one group at a time.", "App groups apply everywhere; Project groups apply to the open project.", "Changes save as you go or with the group's button."], example: "Search “token” to find Providers and Token Saving.", diagram: "settings" , target: "settings" },
 
@@ -233,6 +234,13 @@ const EXTRAS: Readonly<Record<string, Pick<HelpTopic, "oneLine" | "flow" | "faq"
       { label: "Start capture", detail: "LLM-IDE reads the captions as the meeting goes." },
       { label: "Stop", tone: "check", detail: "When the meeting ends, stop capture." },
       { label: "Notes ready", tone: "end", detail: "A note with a summary and action items appears in Library." },
+    ] },
+  meeting: { oneLine: "Four agents report the project's current state in one short meeting.", related: ["autotasks", "library", "set-routing"],
+    flow: [
+      { label: "Start meeting", tone: "start", detail: "Open Meeting and click Start meeting." },
+      { label: "Checks run", detail: "The app reads git, the documentation links, the code graph and the Self-Heal incidents." },
+      { label: "Agents report", tone: "check", detail: "Each agent states its status; the model chosen in Model routing writes the discussion." },
+      { label: "Filed", tone: "end", detail: "The meeting is saved as a note in Library." },
     ] },
   chat: { oneLine: "Ask anything about your project in plain words; Execute mode can also change files.", related: ["explorer", "set-routing"],
     flow: [

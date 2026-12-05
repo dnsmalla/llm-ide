@@ -19,6 +19,7 @@ const ICONS: Partial<Record<SectionId, IconName>> = {
   docgen: "wand-sparkles",
   visual: "images",
   library: "library",
+  meeting: "message-square",
   spike: "gauge",
 };
 

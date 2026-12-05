@@ -133,6 +133,7 @@ export function featureForSection(section: string): AppFeature | null {
     case "docgen":
     case "visual":
       return "doc_gen";
+    case "meeting":
     case "autotasks":
     case "loop":
       return "auto_tasks";

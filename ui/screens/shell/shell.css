@@ -169,6 +169,7 @@
 .sh-tool[data-tb-id="visual"] { --tb: var(--tok-color-category-teal); }
 .sh-tool[data-tb-id="library"] { --tb: var(--tok-color-category-amber); }
 .sh-tool[data-tb-id="live"] { --tb: var(--tok-color-accent4); }
+.sh-tool[data-tb-id="meeting"] { --tb: var(--tok-color-accent3); }
 .sh-tool[data-tb-id="chat"] { --tb: var(--tok-color-accent2); }
 .sh-tool[data-tb-id] svg { color: var(--tb, currentColor); opacity: .9; }
 .sh-tool[data-tb-id]:hover:not([aria-disabled="true"]) { background: color-mix(in srgb, var(--tb, var(--tok-color-text)) 10%, transparent); }

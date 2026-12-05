@@ -50,6 +50,7 @@ if (typeof __FEATURE_DOC_GEN__ === "undefined" || __FEATURE_DOC_GEN__) {
 if (typeof __FEATURE_AUTO_TASKS__ === "undefined" || __FEATURE_AUTO_TASKS__) {
   loaders.autotasks = () => import("../autotasks/index.tsx");
   loaders.loop = () => import("../loop/index.tsx");
+  loaders.meeting = () => import("../meeting/index.tsx");
 }
 
 const cache = new Map<string, LazyExoticComponent<ComponentType<SectionProps>>>();
