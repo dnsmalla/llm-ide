@@ -2433,3 +2433,1777 @@ Expected: every test passes, and the type check and the lint exit 0. A shell tes
 ### Review of Task 7 (Sonnet 5.5, 2026-12-05)
 
 Verdict: approve, no High or Medium finding and nothing to fix. Confirmed by reading the code: the restored shell files and `notify.rs` equal their state before Task 5; a stored "meeting" section id is ignored on the next launch (`readStoredSection` accepts only selectable ids); the new `live-capture` subscriber only switches the tab and never takes the pending event, so a capture still starts; the capture screen keeps its `active` flag, polls while hidden and is correct when shown again; the meeting code stays out of the always-loaded Live chunk. Not tested by the render tests: clicking between the tabs.
+
+---
+
+## Follow-up 4 (2026-12-05): add an agent, remove an agent
+
+User: "i want to have options of new agent and remove agent too."
+
+**Design.** The meeting's attendee list becomes the user's, per project:
+
+| Action | What it does |
+|---|---|
+| Remove | Takes any agent out of the meeting. A removed built-in agent (Docs, Code, Graph, Self-Heal) can be added back. The last agent cannot be removed |
+| New agent | Adds a **folder agent**: a name and a folder of the project (for example "Tests" and `extension/tests`). It reports what git says about that folder: tracked files, uncommitted work there, its last change, and how many commits landed elsewhere since. Its status is a warning when the folder has uncommitted work. At most 6 |
+
+A new agent is a folder agent, not a free-text persona, because every status in the meeting comes from a check the core runs; an agent without evidence could only repeat what the model invents.
+
+How it travels: the Agent tab keeps the list in the webview's storage, one key per project. Each run sends it as the task's args: `agents` (the built-in ids that attend: `docs`, `code`, `graph`, `selfHeal`) and `custom` (folder agents, each `"Name=folder"`). A run that names no `agents` holds the meeting with all four, so the phone and older callers keep working. Auto Tasks and the scheduler send the same stored list. The core checks every value again: a folder stays inside the repository (no absolute path, no `..`) and reaches git only as a literal pathspec after `--`.
+
+No API-version bump: the route and its shapes are unchanged; the task gains optional args in the registry.
+
+Shared names (Tasks 8 and 9 run in parallel and must agree on these):
+
+- Task args: `{ agents?: string[]; custom?: string[] }`. `custom` entries are `"<name>=<folder>"`.
+- A folder agent's report in `result.reports`: `{ area: "folder", name: string, folder: string, status, facts }`.
+- Name rule (both sides): `/^[\p{L}\p{N}][\p{L}\p{N} _-]{0,29}$/u`. Folder rule: at most 160 characters, relative, `/` separators, no `..` segment, no control character, does not start with `/`, `~`, `:` or `-`, is not a Windows drive path. An empty folder means the whole repository (`.`).
+
+### Task 8: The core holds the meeting with the agents it is given
+
+**Files:**
+- Modify: `schema/tasks/registry.json` (args of `meeting.repo_status`), then regenerate
+- Modify: `extension/agents/repo-status.mjs`, `extension/agents/tasks/status-meeting.mjs`, `extension/agents/task-runner.mjs`, `schema/prompts/status-meeting.md`
+- Test: `extension/tests/repo-status.test.mjs`, `extension/tests/status-meeting.test.mjs`, `extension/tests/task-runner-status-meeting.test.mjs`, `extension/tests/tasks-status-meeting-route.test.mjs`
+
+- [ ] **Step 1: The collectors' failing tests**
+
+In `extension/tests/repo-status.test.mjs`, add `collectFolder` and `parseCustomAgent` to the import list from `'../agents/repo-status.mjs'`, and add these tests at the end of the file:
+
+```js
+test('parseCustomAgent reads "Name=folder" and refuses a folder that could leave the repository or steer git', () => {
+  assert.deepEqual(parseCustomAgent('Tests=extension/tests/'), { name: 'Tests', folder: 'extension/tests' });
+  assert.deepEqual(parseCustomAgent(' iOS app = ./ios_app '), { name: 'iOS app', folder: 'ios_app' });
+  assert.deepEqual(parseCustomAgent('Everything='), { name: 'Everything', folder: '.' });
+  const bad = ['', 'no-separator', '=folder', 'Bad/name=src', 'A=/etc', 'A=~/x', 'A=../x', 'A=a/../../x', 'A=C:/x', 'A=:(top)x', 'A=-rf',
+    `${'n'.repeat(31)}=src`, `A=${'f'.repeat(161)}`, 'A=a\nb', 7, null];
+  for (const entry of bad) assert.equal(parseCustomAgent(entry), null, String(entry));
+});
+
+test('folder agent: uncommitted work there warns; a clean folder is ok; an untracked or missing one is unknown', async () => {
+  const agent = { name: 'Tests', folder: 'extension/tests' };
+  const seen = [];
+  const recording = (answers) => async (args) => { seen.push(args); return fakeGit(answers)(args); };
+  const clean = await collectFolder(agent, recording({ 'ls-files': 'a.mjs\0b.mjs\0', status: '', 'log -1': 'abc1234\tfix: a test', 'rev-list --count': '3' }));
+  assert.deepEqual(clean, {
+    area: 'folder',
+    name: 'Tests',
+    folder: 'extension/tests',
+    status: 'ok',
+    facts: ['2 files tracked under extension/tests.', 'Nothing there is uncommitted.', 'It last changed in commit abc1234: "fix: a test".', '3 commits landed elsewhere since.'],
+  });
+  // Every git call that names the folder names it literally, after `--`.
+  for (const args of seen.filter((a) => a[0] !== 'rev-list')) assert.deepEqual(args.slice(-2), ['--', ':(literal)extension/tests']);
+  const dirty = await collectFolder(agent, fakeGit({ 'ls-files': 'a.mjs\0', status: ' M a.mjs\n?? c.mjs', 'log -1': 'abc1234\tx', 'rev-list --count': '0' }));
+  assert.equal(dirty.status, 'warn');
+  assert.deepEqual(dirty.facts.slice(0, 2), ['1 file tracked under extension/tests.', '2 files there changed and not committed.']);
+  assert.equal(dirty.facts.length, 3, 'no "landed elsewhere" line when nothing did');
+  assert.equal((await collectFolder(agent, fakeGit({ 'ls-files': '' }))).status, 'unknown');
+  assert.equal((await collectFolder(agent, fakeGit({}))).status, 'unknown');
+  assert.equal((await collectFolder({ name: 'All', folder: '.' }, fakeGit({ 'ls-files': 'a\0', status: '' }))).facts[0], '1 file tracked under the repository.');
+});
+
+test('collectRepoStatus holds the meeting it is asked for: kept built-in agents in meeting order, then folder agents', async () => {
+  const root = tmp('pick');
+  try {
+    fs.mkdirSync(path.join(root, '.git'));
+    const out = await collectRepoStatus({
+      projectRoot: root, git: async () => null, selfHealOn: true, agents: ['selfHeal', 'code'], custom: [{ name: 'Tests', folder: 'tests' }],
+    });
+    assert.deepEqual(out.reports.map((r) => [r.area, r.name ?? null]), [['code', null], ['selfHeal', null], ['folder', 'Tests']]);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+```
+
+Run (from `extension/`): `node --test --experimental-strip-types --import ./tests/isolate-addons.mjs tests/repo-status.test.mjs`
+Expected: FAIL, `collectFolder` and `parseCustomAgent` are not exported.
+
+- [ ] **Step 2: The folder agent's collector**
+
+In `extension/agents/repo-status.mjs`:
+
+(a) Directly below the line `const OPEN = ['new', 'fixing', 'proposed', 'needsHuman'];` add:
+
+```js
+/** The built-in agents, in meeting order. */
+export const BUILTIN_AREAS = Object.freeze(['docs', 'code', 'graph', 'selfHeal']);
+export const MAX_CUSTOM_AGENTS = 6;
+const AGENT_NAME_RE = /^[\p{L}\p{N}][\p{L}\p{N} _-]{0,29}$/u;
+```
+
+(b) Directly above the comment line `/** All four reports for one project, in meeting order. ...` add:
+
+```js
+/**
+ * A folder agent from its "Name=folder" form, or null when it is not valid. The folder is relative to the repository
+ * and stays inside it: no absolute path, no `..`, and no leading `:` or `-` (git would read those as pathspec magic
+ * or an option). An empty folder is the whole repository.
+ */
+export function parseCustomAgent(entry) {
+  if (typeof entry !== 'string') return null;
+  const at = entry.indexOf('=');
+  if (at < 1) return null;
+  const name = entry.slice(0, at).trim();
+  const folder = entry.slice(at + 1).trim().replace(/\\/g, '/').replace(/^(\.\/)+/, '').replace(/\/+$/, '') || '.';
+  if (!AGENT_NAME_RE.test(name)) return null;
+  const bad = folder.length > 160 || /^[/~:-]/.test(folder) || /^[A-Za-z]:/.test(folder)
+    || folder.split('/').includes('..') || [...folder].some((c) => c.charCodeAt(0) < 32);
+  return bad ? null : { name, folder };
+}
+
+/** A folder agent's evidence: what git says about one folder. `git` is bound to the repository: (args) => Promise<string | null>. */
+export async function collectFolder({ name, folder }, git) {
+  const base = { area: 'folder', name, folder };
+  const where = folder === '.' ? 'the repository' : folder;
+  // A literal pathspec after `--`: no glob, no magic, never an option.
+  const spec = `:(literal)${folder}`;
+  const listed = await git(['ls-files', '-z', '--', spec]);
+  if (listed === null) return { ...base, status: 'unknown', facts: ['No git repository was found, so this folder could not be read.'] };
+  const files = listed.split('\0').filter(Boolean).length;
+  if (files === 0) return { ...base, status: 'unknown', facts: [`The repository tracks no file under ${where}.`] };
+  const changed = rows(await git(['status', '--porcelain', '--', spec])).length;
+  const last = /^([0-9a-f]{7,40})\t([\s\S]*)$/.exec((await git(['log', '-1', '--format=%h%x09%s', '--', spec])) ?? '');
+  const since = last ? Number((await git(['rev-list', '--count', `${last[1]}..HEAD`])) ?? NaN) : NaN;
+  const facts = [
+    `${n(files, 'file')} tracked under ${where}.`,
+    changed === 0 ? 'Nothing there is uncommitted.' : `${n(changed, 'file')} there changed and not committed.`,
+  ];
+  if (last) facts.push(`It last changed in commit ${last[1]}: "${last[2].slice(0, 120)}".`);
+  if (Number.isFinite(since) && since > 0) facts.push(`${n(since, 'commit')} landed elsewhere since.`);
+  return { ...base, status: changed > 0 ? 'warn' : 'ok', facts };
+}
+```
+
+(c) Replace the whole `collectRepoStatus` function (and its comment line) with:
+
+```js
+/**
+ * The reports for one project, in meeting order: the built-in agents named in `agents` (all four by default), then the
+ * folder agents in `custom`. `git` is (cwd, args) => Promise<string | null>.
+ */
+export async function collectRepoStatus({ projectRoot, git, incidents = [], selfHealOn = false, agents = BUILTIN_AREAS, custom = [] }) {
+  const repo = findRepo(projectRoot);
+  const inRepo = (args) => (repo ? git(repo.root, args) : Promise.resolve(null));
+  const name = basename(projectRoot);
+  const builtin = {
+    docs: () => collectDocs(repo?.root ?? projectRoot, inRepo),
+    code: () => collectCode(inRepo),
+    graph: () => collectGraph(projectRoot, inRepo),
+    selfHeal: () => collectSelfHeal(incidents, selfHealOn),
+  };
+  const reports = [];
+  for (const area of BUILTIN_AREAS) if (agents.includes(area)) reports.push(await builtin[area]());
+  for (const agent of custom) reports.push(await collectFolder(agent, inRepo));
+  return { repo: repo && repo.label !== '.' ? `${name}/${repo.label}` : name, reports };
+}
+```
+
+Run the test from Step 1 again. Expected: PASS for the whole file (14 tests).
+
+- [ ] **Step 3: The meeting's failing tests**
+
+In `extension/tests/status-meeting.test.mjs`:
+
+(a) Add `attendeesOf` to the names destructured from `await import('../agents/tasks/status-meeting.mjs')`.
+
+(b) Replace the `OPENING` constant with:
+
+```js
+const OPENING = '[Moderator] Status meeting for demo. Attending: Docs agent, Code agent, Graph agent, Self-Heal agent.';
+```
+
+(c) Replace the line `  assert.ok(h.seen.prompts[0].includes(JSON.stringify(reports)));` with:
+
+```js
+  // The model is given each agent under the name it speaks with, never an internal id.
+  assert.ok(h.seen.prompts[0].includes(JSON.stringify(reports.map((r, i) => ({ speaker: AGENTS[i], status: r.status, facts: r.facts })))));
+  assert.ok(h.seen.prompts[0].includes('These agents attend: Docs agent, Code agent, Graph agent, Self-Heal agent.'));
+  assert.deepEqual([h.seen.collect.agents, h.seen.collect.custom], [['docs', 'code', 'graph', 'selfHeal'], []]);
+```
+
+(d) `minutesOf` now takes the attendee names as its second argument. Change the three calls in this file: `minutesOf(partial)` → `minutesOf(partial, AGENTS)`, `minutesOf('not json')` → `minutesOf('not json', AGENTS)`, and in the test `minutesOf caps the turns, the lists and the length of a turn` add `, AGENTS` as the second argument of its `minutesOf(JSON.stringify({ ... }))` call.
+
+(e) Add these two tests directly after the test `the meeting runs on the model Settings names for it, and on that model only`:
+
+```js
+test('attendeesOf: all four by default, only the kept ones when named, plus folder agents with free names', () => {
+  assert.deepEqual(attendeesOf(), { agents: ['docs', 'code', 'graph', 'selfHeal'], custom: [] });
+  assert.deepEqual(attendeesOf({ agents: ['graph', 'docs', 'nonsense'], custom: ['Tests=extension/tests'] }), {
+    agents: ['docs', 'graph'], custom: [{ name: 'Tests', folder: 'extension/tests' }],
+  });
+  assert.deepEqual(attendeesOf({ agents: [], custom: ['Tests=tests'] }), { agents: [], custom: [{ name: 'Tests', folder: 'tests' }] });
+  const refused = [{ agents: [] }, { custom: ['Tests=../x'] }, { custom: ['Moderator=src'] }, { custom: ['code agent=src'] }, { custom: ['Tests=a', 'tests=b'] }];
+  for (const args of refused) assert.throws(() => attendeesOf(args), { code: 'TASK_BAD_ARG' }, JSON.stringify(args));
+});
+
+test('a meeting with an agent removed and a folder agent added: they attend, speak and get a status under their own names', async () => {
+  const picked = [
+    { area: 'code', status: 'warn', facts: ['3 files changed and not committed (1 untracked).'] },
+    { area: 'folder', name: 'Tests', folder: 'extension/tests', status: 'ok', facts: ['2 files tracked under extension/tests.'] },
+  ];
+  const said = JSON.stringify({
+    turns: [{ speaker: 'Code agent', text: '3 files wait.' }, { speaker: 'Tests', text: '2 files tracked.' }, { speaker: 'Docs agent', text: 'I am not in this meeting.' }],
+    summary: '', conflicts: [], actions: [],
+  });
+  const h = harness({ runClaude: async () => said });
+  h.deps.collect = async (input) => { h.seen.collect = input; return { repo: 'demo', reports: picked }; };
+  const out = await h.run({ args: { agents: ['code'], custom: ['Tests=extension/tests'] } });
+  assert.deepEqual([h.seen.collect.agents, h.seen.collect.custom], [['code'], [{ name: 'Tests', folder: 'extension/tests' }]]);
+  assert.ok(h.seen.prompts[0].includes('These agents attend: Code agent, Tests.'));
+  assert.ok(h.seen.prompts[0].includes(JSON.stringify([
+    { speaker: 'Code agent', status: 'warn', facts: picked[0].facts },
+    { speaker: 'Tests', status: 'ok', facts: picked[1].facts },
+  ])));
+  assert.deepEqual(out.output.split('\n'), [
+    '[Moderator] Status meeting for demo. Attending: Code agent, Tests.',
+    '[Code agent] Warning. 3 files wait.',
+    '[Tests] OK. 2 files tracked.',
+    '[Moderator] Overall status: Warning. Code agent: Warning. Tests: OK. These statuses come from the checks, not from the discussion.',
+  ]);
+  // A meeting nobody attends is refused before anything is collected or filed.
+  h.seen.collect = null;
+  await assert.rejects(h.run({ args: { agents: [] } }), { code: 'TASK_BAD_ARG' });
+  assert.equal(h.seen.collect, null);
+  assert.equal(h.seen.finalized.length, 1);
+});
+```
+
+Run (from `extension/`): `node --test --experimental-strip-types --import ./tests/isolate-addons.mjs tests/status-meeting.test.mjs`
+Expected: FAIL (`attendeesOf` is not exported; the opening line and the evidence differ).
+
+- [ ] **Step 4: The meeting with its attendee list**
+
+In `extension/agents/tasks/status-meeting.mjs`:
+
+(a) Replace the import line `import { collectRepoStatus, overallOf } from '../repo-status.mjs';` with:
+
+```js
+import { BUILTIN_AREAS, MAX_CUSTOM_AGENTS, collectRepoStatus, overallOf, parseCustomAgent } from '../repo-status.mjs';
+```
+
+(b) Delete the line `const NAMES = Object.values(SPEAKERS);`, and replace the line `const MAX_TURNS = 8;     // four reports and at most four replies (the prompt's rule)` with:
+
+```js
+const MAX_REPLIES = 4;   // each agent reports once, then at most four replies (the prompt's rule)
+```
+
+(c) Move the line `const fail = (code, message) => Object.assign(new Error(message), { code });` from where it is now to directly below the line `const list = (v) => (Array.isArray(v) ? v : []);`, and directly below it add:
+
+```js
+/** The name an agent speaks under: a built-in area's fixed name, or the name the user gave a folder agent. */
+const speakerOf = (report) => (report.area === 'folder' ? report.name : SPEAKERS[report.area]);
+
+/**
+ * Who attends, from the task's args: the built-in agents the caller kept (all four when it names none) and its folder
+ * agents ("Name=folder"). A name is used once: no two agents, and no agent and the Moderator or the Note taker, speak
+ * under the same name.
+ */
+export function attendeesOf(args = {}) {
+  const agents = Array.isArray(args.agents) ? BUILTIN_AREAS.filter((area) => args.agents.includes(area)) : [...BUILTIN_AREAS];
+  const taken = new Set([MODERATOR, NOTE_TAKER, ...Object.values(SPEAKERS)].map((name) => name.toLowerCase()));
+  const custom = [];
+  for (const entry of Array.isArray(args.custom) ? args.custom.slice(0, MAX_CUSTOM_AGENTS) : []) {
+    const agent = parseCustomAgent(entry);
+    if (!agent || taken.has(agent.name.toLowerCase())) {
+      throw fail('TASK_BAD_ARG', `"${String(entry).slice(0, 60)}" is not a usable agent. Give it a name no other agent has (letters, digits, spaces) and a folder inside the project.`);
+    }
+    taken.add(agent.name.toLowerCase());
+    custom.push(agent);
+  }
+  if (agents.length + custom.length === 0) throw fail('TASK_BAD_ARG', 'The meeting needs at least one agent.');
+  return { agents, custom };
+}
+```
+
+(d) Replace the whole `minutesOf` function (with its comment) with:
+
+```js
+/** The model's reply as minutes, or null when it is not a usable meeting (every attending agent must have spoken). */
+export function minutesOf(reply, names) {
+  const parsed = tryParseJSON(reply);
+  if (!parsed || !Array.isArray(parsed.turns)) return null;
+  const turns = parsed.turns
+    .map((t) => ({ speaker: t?.speaker, text: text(t?.text) }))
+    .filter((t) => names.includes(t.speaker) && t.text)
+    .slice(0, names.length + MAX_REPLIES);
+  if (!names.every((name) => turns.some((t) => t.speaker === name))) return null;
+  return {
+    turns,
+    summary: text(parsed.summary),
+    conflicts: list(parsed.conflicts).map(text).filter(Boolean).slice(0, MAX_LIST),
+    actions: list(parsed.actions).map((a) => ({ owner: text(a?.owner), text: text(a?.text) })).filter((a) => a.text).slice(0, MAX_LIST),
+  };
+}
+```
+
+(e) In `scripted`, replace `speaker: SPEAKERS[r.area]` with `speaker: speakerOf(r)`. In `withStatus`, replace `reports.find((r) => SPEAKERS[r.area] === turn.speaker)` with `reports.find((r) => speakerOf(r) === turn.speaker)`.
+
+(f) In `runStatusMeeting`:
+- change the signature to `export async function runStatusMeeting({ userId, projectRoot, args = {}, signal, deps = {} }) {`;
+- directly after the two guard lines (`PROJECT_REQUIRED`, `TASK_NOT_IMPLEMENTED`) add `const attending = attendeesOf(args);`;
+- in the object passed to `collectRepoStatus`, after the `incidents:` line, add the two lines `agents: attending.agents,` and `custom: attending.custom,`;
+- directly after that call (before `const overall`), add `const names = reports.map(speakerOf);`;
+- replace `PROMPT.render({ repo, evidence: JSON.stringify(reports) }),` with:
+
+```js
+        // Each agent under the name it speaks with: the model never sees an internal area id.
+        PROMPT.render({
+          repo,
+          agents: names.join(', '),
+          evidence: JSON.stringify(reports.map((r) => ({ speaker: speakerOf(r), status: r.status, facts: r.facts }))),
+        }),
+```
+
+- replace `minutes = minutesOf(reply);` with `minutes = minutesOf(reply, names);`;
+- in the `verdict` line replace `${SPEAKERS[r.area]}` with `${speakerOf(r)}`;
+- replace the opening line's text `` `Status meeting for ${repo}. On the agenda: documentation, code, graph and Self-Heal.` `` with `` `Status meeting for ${repo}. Attending: ${names.join(', ')}.` ``;
+- replace `participants: [MODERATOR, ...NAMES, NOTE_TAKER],` with `participants: [MODERATOR, ...names, NOTE_TAKER],`.
+
+(g) In the file's header comment, replace `Four agents (Docs, Code,` + newline + `// Graph, Self-Heal) each bring` with wording that says the agents are the built-in four (Docs, Code, Graph, Self-Heal) the caller kept plus its folder agents; keep each comment line at most 120 characters.
+
+(h) Replace the whole of `schema/prompts/status-meeting.md` with (the version goes from 1 to 2 because the text changes; the file ends with one newline after `{{evidence}}`):
+
+```
+---
+id: status-meeting
+version: 2
+---
+You write the transcript of a short status meeting about one software repository. These agents attend: {{agents}}. Each agent knows only its own evidence, given below as JSON: the name it speaks under (speaker), a status the system already decided (ok, warn, fail or unknown) and its facts.
+
+Rules:
+- Use only the facts given. Never add a number, a file name, a cause or a result that is not in the evidence.
+- Never contradict a status. An agent whose status is unknown says what it could not check.
+- A speaker is always one of the names above, written exactly as given.
+- Round 1: each agent speaks once, in the order the names are given above. The system prints the agent's status in front of this turn, so the agent does not repeat the status word: it states its facts in 1 to 3 sentences.
+- Round 2: an agent speaks again only when another agent's facts bear on its own area (for example, the graph is older than commits another agent reported). At most 4 more turns; none when nothing connects.
+- summary: 2 to 4 sentences a busy person can act on. The overall state first, then what needs attention.
+- conflicts: one sentence for each place where two agents' facts disagree or one area lags behind another. An empty list when there is none.
+- actions: concrete next steps, most important first, at most 5, each owned by one of the names above. An empty list when every status is ok.
+- Write in English.
+
+Reply with one JSON object and nothing else, in this shape:
+{"turns":[{"speaker":"<one of the names>","text":"..."}],"summary":"...","conflicts":["..."],"actions":[{"owner":"<one of the names>","text":"..."}]}
+
+Repository: {{repo}}
+Evidence:
+{{evidence}}
+```
+
+Run the test from Step 3 again. Expected: PASS, 12 tests.
+
+- [ ] **Step 5: Args through the registry, the runner and the route**
+
+(a) In `schema/tasks/registry.json`, in the task whose `"id"` is `"meeting.repo_status"`, inside its `"runner"` object, add this member directly after the `"needs"` array (keep the file's two-space indentation):
+
+```json
+        "args": {
+          "agents": {
+            "type": "string[]",
+            "maxLength": 16,
+            "maxItems": 8
+          },
+          "custom": {
+            "type": "string[]",
+            "maxLength": 200,
+            "maxItems": 6
+          }
+        },
+```
+
+Then, from the repo root: `node scripts/gen-task-registry.mjs && node scripts/gen-task-registry.mjs --check && node scripts/conformance-tasks.mjs`. Expected: all exit 0. Never hand-edit the generated files.
+
+(b) In `extension/agents/task-runner.mjs`, in the `status-meeting` branch, replace `({ userId, projectRoot, signal, deps })` with `({ userId, projectRoot, args, signal, deps })`.
+
+(c) In `extension/tests/task-runner-status-meeting.test.mjs`, in the first test, change the `runCoreTask` call's `args: {}` to `args: { agents: ['code'] }` and add after the line `assert.equal(seen.projectRoot, '/p');`:
+
+```js
+  assert.deepEqual(seen.args, { agents: ['code'] });
+```
+
+(d) In `extension/tests/tasks-status-meeting-route.test.mjs`, in the first test, directly before the line that starts `const refused = await post(`, add:
+
+```js
+  const picked = await post(member, { projectId: 'p1', args: { agents: ['code'], custom: ['Tests=extension/tests'] } }, ports);
+  assert.equal(picked.status, 200);
+  assert.deepEqual(seen.args, { agents: ['code'], custom: ['Tests=extension/tests'] });
+  for (const args of [{ custom: ['x'.repeat(201)] }, { agents: Array.from({ length: 9 }, () => 'code') }, { other: 'x' }]) {
+    const bad = await post(member, { projectId: 'p1', args }, ports);
+    assert.deepEqual([bad.status, bad.body.error.code], [400, 'VALIDATION_FAILED'], JSON.stringify(args).slice(0, 60));
+  }
+```
+
+- [ ] **Step 6: Run everything this task touches**
+
+From `extension/`:
+
+```bash
+node --test --experimental-strip-types --import ./tests/isolate-addons.mjs tests/repo-status.test.mjs tests/status-meeting.test.mjs tests/task-runner-status-meeting.test.mjs tests/tasks-status-meeting-route.test.mjs tests/task-routes.test.mjs tests/tier-routing.test.mjs tests/prompts.test.mjs
+npx eslint --max-warnings 0 agents/repo-status.mjs agents/tasks/status-meeting.mjs agents/task-runner.mjs tests/repo-status.test.mjs tests/status-meeting.test.mjs tests/task-runner-status-meeting.test.mjs tests/tasks-status-meeting-route.test.mjs
+```
+
+and from the repo root: `node --test --experimental-strip-types ui/screens/tasks/tests/*.test.*`
+
+Expected: every test passes and the linter prints nothing.
+
+### Task 9: New agent and Remove in the Agent tab
+
+**Files:**
+- Create: `ui/screens/meeting/agents.ts`, `ui/screens/meeting/tests/agents.test.mjs`
+- Modify: `ui/screens/meeting/meeting-model.ts`, `ui/screens/meeting/MeetingScreen.tsx`, `ui/screens/meeting/index.tsx`, `ui/screens/meeting/meeting.css`, `ui/screens/meeting/tests/entry.ts`, `ui/screens/meeting/tests/meeting-model.test.mjs`, `ui/screens/meeting/tests/components.test.mjs`
+- Modify: `ui/screens/tasks/run-registered.ts`
+
+- [ ] **Step 1: The attendee list's failing test**
+
+Create `ui/screens/meeting/tests/agents.test.mjs`:
+
+```js
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  DEFAULT_AGENTS, addFolderAgent, attendees, meetingArgs, normalizeFolder, readAgents, removeAgent, removedBuiltins, restoreBuiltin, writeAgents,
+} from "../agents.ts";
+
+function memoryStorage() {
+  const map = new Map();
+  return { getItem: (k) => (map.has(k) ? map.get(k) : null), setItem: (k, v) => { map.set(k, String(v)); }, removeItem: (k) => { map.delete(k); }, map };
+}
+
+test("by default the four built-in agents attend and the args name them", () => {
+  assert.deepEqual(attendees(DEFAULT_AGENTS).map((a) => a.label), ["Docs agent", "Code agent", "Graph agent", "Self-Heal agent"]);
+  assert.deepEqual(meetingArgs(DEFAULT_AGENTS), { agents: ["docs", "code", "graph", "selfHeal"], custom: [] });
+  assert.deepEqual(removedBuiltins(DEFAULT_AGENTS), []);
+});
+
+test("removing and adding back a built-in agent; the last agent cannot be removed", () => {
+  let a = removeAgent(DEFAULT_AGENTS, "builtin:selfHeal");
+  assert.deepEqual(meetingArgs(a).agents, ["docs", "code", "graph"]);
+  assert.deepEqual(removedBuiltins(a).map((b) => b.id), ["selfHeal"]);
+  a = restoreBuiltin(a, "selfHeal");
+  assert.deepEqual(a, DEFAULT_AGENTS);
+  let one = DEFAULT_AGENTS;
+  for (const id of ["docs", "code", "graph"]) one = removeAgent(one, `builtin:${id}`);
+  assert.deepEqual(attendees(one).map((x) => x.label), ["Self-Heal agent"]);
+  assert.equal(removeAgent(one, "builtin:selfHeal"), one, "a meeting needs at least one agent");
+  assert.equal(removeAgent(one, "builtin:nope"), one);
+});
+
+test("a new agent is a name and a folder of the project; both are checked", () => {
+  const added = addFolderAgent(DEFAULT_AGENTS, "  Tests ", "./extension/tests/");
+  assert.equal(added.ok, true);
+  assert.deepEqual(added.agents.custom, [{ name: "Tests", folder: "extension/tests" }]);
+  assert.deepEqual(attendees(added.agents).at(-1), { key: "folder:Tests", label: "Tests", detail: "extension/tests", builtin: false });
+  assert.deepEqual(meetingArgs(added.agents).custom, ["Tests=extension/tests"]);
+  assert.deepEqual(addFolderAgent(DEFAULT_AGENTS, "All", "").agents.custom, [{ name: "All", folder: "." }]);
+  const refused = [["", "src"], ["Bad/name", "src"], ["x".repeat(31), "src"], ["Tests", "/etc"], ["Tests", "../x"], ["Tests", "~/x"], ["Tests", "C:/x"], ["Tests", ":(top)x"], ["Tests", "-rf"],
+    ["Moderator", "src"], ["note taker", "src"], ["code agent", "src"]];
+  for (const [name, folder] of refused) {
+    const r = addFolderAgent(DEFAULT_AGENTS, name, folder);
+    assert.equal(r.ok, false, `${name} / ${folder}`);
+    assert.ok(r.error.length > 10);
+  }
+  assert.equal(addFolderAgent(added.agents, "tests", "other").ok, false, "a name is used once, whatever its case");
+  let full = DEFAULT_AGENTS;
+  for (let i = 0; i < 6; i += 1) full = addFolderAgent(full, `Agent ${i}`, `f${i}`).agents;
+  assert.equal(addFolderAgent(full, "Seventh", "f7").ok, false, "at most 6 folder agents");
+  assert.equal(removeAgent(added.agents, "folder:Tests").custom.length, 0);
+});
+
+test("normalizeFolder keeps a folder inside the project", () => {
+  assert.equal(normalizeFolder(" a\\b/ "), "a/b");
+  assert.equal(normalizeFolder(""), ".");
+  for (const bad of ["/a", "~/a", "a/../b", "..", "C:\\a", ":x", "-x", "a\nb", "f".repeat(161)]) assert.equal(normalizeFolder(bad), null, bad);
+});
+
+test("the list is kept per project, and a damaged record falls back to the default", () => {
+  const storage = memoryStorage();
+  const mine = addFolderAgent(removeAgent(DEFAULT_AGENTS, "builtin:graph"), "Tests", "tests").agents;
+  writeAgents("/p/one", mine, storage);
+  assert.deepEqual(readAgents("/p/one", storage), mine);
+  assert.deepEqual(readAgents("/p/two", storage), DEFAULT_AGENTS);
+  storage.setItem("llmide.meeting.agents.v1:/p/bad", "{not json");
+  assert.deepEqual(readAgents("/p/bad", storage), DEFAULT_AGENTS);
+  storage.setItem("llmide.meeting.agents.v1:/p/odd", JSON.stringify({ off: ["docs", "nope", 7], custom: [{ name: "Ok", folder: "src" }, { name: "Bad", folder: "../x" }, "x"] }));
+  assert.deepEqual(readAgents("/p/odd", storage), { off: ["docs"], custom: [{ name: "Ok", folder: "src" }] });
+  storage.setItem("llmide.meeting.agents.v1:/p/none", JSON.stringify({ off: ["docs", "code", "graph", "selfHeal"], custom: [] }));
+  assert.deepEqual(readAgents("/p/none", storage), DEFAULT_AGENTS, "a stored list with nobody in it is not kept");
+});
+```
+
+Run (from the repo root): `node --test --experimental-strip-types ui/screens/meeting/tests/agents.test.mjs`
+Expected: FAIL, the module `../agents.ts` is not found.
+
+- [ ] **Step 2: The attendee list**
+
+Create `ui/screens/meeting/agents.ts`:
+
+```ts
+// Who attends the status meeting, per project. A built-in agent can be removed and added back; a folder agent has a
+// name and a folder of the project and reports what git says about that folder (extension/agents/repo-status.mjs
+// collectFolder). The list lives in the webview's storage, one key per project root. The core checks every value again.
+import { isRecord } from "../../kit/src/decode.ts";
+
+export interface BuiltinAgent { id: string; label: string; about: string }
+export const BUILTIN_AGENTS: readonly BuiltinAgent[] = [
+  { id: "docs", label: "Docs agent", about: "Dead documentation links, and how far the code moved since the docs changed" },
+  { id: "code", label: "Code agent", about: "Uncommitted and unpushed work, merge conflicts" },
+  { id: "graph", label: "Graph agent", about: "Whether the code graph is older than the code" },
+  { id: "selfHeal", label: "Self-Heal agent", about: "Open Self-Heal incidents of the app" },
+];
+export const MAX_CUSTOM_AGENTS = 6;
+
+export interface FolderAgent { name: string; folder: string }
+export interface MeetingAgents {
+  /** Ids of the built-in agents the user removed. */
+  off: string[];
+  custom: FolderAgent[];
+}
+export interface MeetingArgs { agents: string[]; custom: string[] }
+export const DEFAULT_AGENTS: MeetingAgents = Object.freeze({ off: [], custom: [] }) as MeetingAgents;
+
+const PREFIX = "llmide.meeting.agents.v1:";
+// The same rules as the core's parseCustomAgent (extension/agents/repo-status.mjs).
+const NAME_RE = /^[\p{L}\p{N}][\p{L}\p{N} _-]{0,29}$/u;
+const RESERVED = new Set(["moderator", "note taker", ...BUILTIN_AGENTS.map((a) => a.label.toLowerCase())]);
+
+/** A folder as the core accepts it: relative to the project and inside it. "" is the whole project ("."). Null when refused. */
+export function normalizeFolder(input: string): string | null {
+  const folder = input.trim().replace(/\\/g, "/").replace(/^(\.\/)+/, "").replace(/\/+$/, "") || ".";
+  const bad = folder.length > 160 || /^[/~:-]/.test(folder) || /^[A-Za-z]:/.test(folder)
+    || folder.split("/").includes("..") || [...folder].some((c) => c.charCodeAt(0) < 32);
+  return bad ? null : folder;
+}
+
+export interface Attendee { key: string; label: string; detail: string; builtin: boolean }
+
+/** The agents that attend, in meeting order: the built-in ones that are not removed, then the folder agents. */
+export function attendees(a: MeetingAgents): Attendee[] {
+  return [
+    ...BUILTIN_AGENTS.filter((b) => !a.off.includes(b.id)).map((b) => ({ key: `builtin:${b.id}`, label: b.label, detail: b.about, builtin: true })),
+    ...a.custom.map((c) => ({ key: `folder:${c.name}`, label: c.name, detail: c.folder === "." ? "the whole project" : c.folder, builtin: false })),
+  ];
+}
+
+/** The built-in agents the user removed, which New agent offers to add back. */
+export function removedBuiltins(a: MeetingAgents): BuiltinAgent[] {
+  return BUILTIN_AGENTS.filter((b) => a.off.includes(b.id));
+}
+
+/** Without the agent `key` names. The same list comes back when the key is unknown or it is the last agent. */
+export function removeAgent(a: MeetingAgents, key: string): MeetingAgents {
+  const list = attendees(a);
+  if (list.length <= 1 || !list.some((x) => x.key === key)) return a;
+  if (key.startsWith("builtin:")) return { ...a, off: [...a.off, key.slice("builtin:".length)] };
+  return { ...a, custom: a.custom.filter((c) => `folder:${c.name}` !== key) };
+}
+
+export function restoreBuiltin(a: MeetingAgents, id: string): MeetingAgents {
+  return a.off.includes(id) ? { ...a, off: a.off.filter((x) => x !== id) } : a;
+}
+
+export type AddResult = { ok: true; agents: MeetingAgents } | { ok: false; error: string };
+
+/** A new folder agent, or why it cannot be added. */
+export function addFolderAgent(a: MeetingAgents, nameInput: string, folderInput: string): AddResult {
+  const name = nameInput.trim();
+  if (!NAME_RE.test(name)) return { ok: false, error: "Give the agent a name of 1 to 30 letters, digits or spaces, starting with a letter or digit." };
+  const lower = name.toLowerCase();
+  if (RESERVED.has(lower) || a.custom.some((c) => c.name.toLowerCase() === lower)) return { ok: false, error: `Another speaker in the meeting is already called ${name}.` };
+  const folder = normalizeFolder(folderInput);
+  if (folder === null) return { ok: false, error: "The folder must be inside the project: a relative path such as extension/tests, without .. in it." };
+  if (a.custom.length >= MAX_CUSTOM_AGENTS) return { ok: false, error: `A meeting has at most ${MAX_CUSTOM_AGENTS} agents of your own.` };
+  return { ok: true, agents: { ...a, custom: [...a.custom, { name, folder }] } };
+}
+
+/** The task's args for this list (schema/tasks/registry.json `meeting.repo_status`: agents, custom). */
+export function meetingArgs(a: MeetingAgents): MeetingArgs {
+  return { agents: BUILTIN_AGENTS.filter((b) => !a.off.includes(b.id)).map((b) => b.id), custom: a.custom.map((c) => `${c.name}=${c.folder}`) };
+}
+
+/** The stored list for a project; anything unreadable, and a list nobody attends, is the default. */
+export function readAgents(projectRoot: string, storage: Pick<Storage, "getItem"> | undefined = globalThis.localStorage): MeetingAgents {
+  try {
+    const raw: unknown = JSON.parse(storage?.getItem(PREFIX + projectRoot) ?? "null");
+    if (!isRecord(raw)) return DEFAULT_AGENTS;
+    const off = (Array.isArray(raw.off) ? raw.off : []).filter((x): x is string => typeof x === "string" && BUILTIN_AGENTS.some((b) => b.id === x));
+    let agents: MeetingAgents = { off: [...new Set(off)], custom: [] };
+    for (const c of Array.isArray(raw.custom) ? raw.custom : []) {
+      if (!isRecord(c) || typeof c.name !== "string" || typeof c.folder !== "string") continue;
+      const added = addFolderAgent(agents, c.name, c.folder);
+      if (added.ok) agents = added.agents;
+    }
+    return attendees(agents).length === 0 ? DEFAULT_AGENTS : agents;
+  } catch {
+    return DEFAULT_AGENTS;
+  }
+}
+
+export function writeAgents(projectRoot: string, agents: MeetingAgents, storage: Pick<Storage, "setItem"> | undefined = globalThis.localStorage): void {
+  try { storage?.setItem(PREFIX + projectRoot, JSON.stringify(agents)); } catch { /* this session only */ }
+}
+```
+
+Run the test from Step 1 again. Expected: PASS, 5 tests.
+
+- [ ] **Step 3: The run sends the list, and a folder agent has its own name in the result**
+
+In `ui/screens/meeting/meeting-model.ts`:
+
+(a) Add this import below the existing imports: `import type { MeetingArgs } from "./agents.ts";`
+
+(b) In `decodeMeeting`, replace the line
+
+```ts
+    return { area, label: AREA_LABEL[area] ?? area, status: statusOf(r.status), facts: strings(r.facts, 10, 600) };
+```
+
+with
+
+```ts
+    // A folder agent (area "folder") is shown under the name the user gave it.
+    const label = area === "folder" ? strClip(r.name, 40) || "Agent" : AREA_LABEL[area] ?? area;
+    return { area, label, status: statusOf(r.status), facts: strings(r.facts, 10, 600) };
+```
+
+(c) Replace the `runMeeting` function (with its comment) with:
+
+```ts
+/** One meeting on the open project with the given attendee list. The signal cancels it; the core then files nothing. */
+export async function runMeeting(deps: MeetingRunDeps, projectRoot: string, signal?: AbortSignal, args?: MeetingArgs): Promise<MeetingView> {
+  const projectId = await deps.projectId(projectRoot);
+  const answer = await deps.core.request<unknown>(`/kb/tasks/${encodeURIComponent(MEETING_TASK_ID)}/run`, {
+    method: "POST",
+    // No args: the core holds the meeting with its four built-in agents.
+    body: { projectId, args: args ?? {} },
+    timeoutMs: MEETING_TIMEOUT_MS,
+    ...(signal ? { signal } : {}),
+  });
+  return decodeMeeting(answer);
+}
+```
+
+In `ui/screens/meeting/tests/meeting-model.test.mjs`:
+
+(d) In the `answer` object's `result.reports` array, add a fourth report after the `other` one: `{ area: "folder", name: "Tests", folder: "extension/tests", status: "ok", facts: ["2 files tracked under extension/tests."] },` and in the test `decodeMeeting shows the statuses the core decided and who wrote the discussion` replace the `assert.deepEqual(v.areas.map(...` line with:
+
+```js
+  assert.deepEqual(v.areas.map((a) => [a.label, a.status]), [["Docs", "ok"], ["Code", "warn"], ["other", "unknown"], ["Tests", "ok"]]);
+```
+
+(e) In the test `runMeeting posts the task for the registered project with the task's own time limit`, add at the end:
+
+```js
+  await runMeeting({ core, projectId: async () => "p" }, "/p", undefined, { agents: ["code"], custom: ["Tests=extension/tests"] });
+  assert.deepEqual(calls[1].init.body, { projectId: "p", args: { agents: ["code"], custom: ["Tests=extension/tests"] } });
+```
+
+Run: `node --test --experimental-strip-types ui/screens/meeting/tests/meeting-model.test.mjs`. Expected: PASS, 4 tests.
+
+- [ ] **Step 4: The Agents block on the screen**
+
+In `ui/screens/meeting/MeetingScreen.tsx`:
+
+(a) Replace the two import lines
+
+```tsx
+import { Button, StatusBanner } from "@llmide/ui-kit";
+import { STATUS_LABEL, type MeetingView } from "./meeting-model.ts";
+```
+
+with
+
+```tsx
+import { Button, ErrorText, Field, StatusBanner } from "@llmide/ui-kit";
+import { STATUS_LABEL, type MeetingView } from "./meeting-model.ts";
+import { DEFAULT_AGENTS, addFolderAgent, attendees, meetingArgs, removeAgent, removedBuiltins, restoreBuiltin, type MeetingAgents, type MeetingArgs } from "./agents.ts";
+```
+
+(b) Replace the `MeetingDeps` interface with:
+
+```tsx
+export interface MeetingDeps {
+  run(projectRoot: string, signal: AbortSignal, args: MeetingArgs): Promise<MeetingView>;
+  openLibrary(): void;
+  openModelSettings(): void;
+  /** The project's attendee list (agents.ts readAgents / writeAgents). */
+  readAgents(projectRoot: string): MeetingAgents;
+  writeAgents(projectRoot: string, agents: MeetingAgents): void;
+}
+```
+
+(c) In `MeetingResult`, the status list uses `key={a.area}`; two folder agents share that area. Replace `<li key={a.area} className="mt-area"` with `` <li key={`${a.area}:${a.label}`} className="mt-area" ``.
+
+(d) Directly above the line `export function MeetingScreen(` add this component:
+
+```tsx
+/** Who attends: every agent with its Remove button, and New agent (a name and a folder of the project). */
+function AgentsPanel({ agents, disabled, onChange, initialAdding = false }: { agents: MeetingAgents; disabled: boolean; onChange(next: MeetingAgents): void; initialAdding?: boolean }) {
+  const [adding, setAdding] = useState(initialAdding);
+  const [name, setName] = useState("");
+  const [folder, setFolder] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const list = attendees(agents);
+  const removed = removedBuiltins(agents);
+  const close = () => {
+    setAdding(false);
+    setName("");
+    setFolder("");
+    setError(null);
+  };
+  const add = () => {
+    const result = addFolderAgent(agents, name, folder);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    onChange(result.agents);
+    close();
+  };
+  return (
+    <section className="mt-agents" aria-label="Agents in this meeting">
+      <h3 className="mt-subtitle">Agents in this meeting</h3>
+      <ul className="mt-agent-list">
+        {list.map((a) => (
+          <li key={a.key} className="mt-agent">
+            <span className="mt-agent-name">{a.label}</span>
+            <span className="mt-agent-detail">{a.detail}</span>
+            <Button onClick={() => onChange(removeAgent(agents, a.key))} disabled={disabled || list.length === 1} label={list.length === 1 ? "A meeting needs at least one agent" : `Remove ${a.label} from the meeting`}>Remove</Button>
+          </li>
+        ))}
+      </ul>
+      {!adding && <div className="mt-actions"><Button onClick={() => setAdding(true)} disabled={disabled}>New agent</Button></div>}
+      {adding && (
+        <div className="mt-new">
+          {removed.length > 0 && (
+            <div className="mt-actions">
+              <span className="mt-hint">Add back:</span>
+              {removed.map((b) => <Button key={b.id} onClick={() => onChange(restoreBuiltin(agents, b.id))}>{b.label}</Button>)}
+            </div>
+          )}
+          <Field label="Name" hint="For example: Tests"><input className="st-input" value={name} maxLength={30} onChange={(e) => setName(e.target.value)} /></Field>
+          <Field label="Folder in the project" hint="For example: extension/tests. The agent reports what git says about this folder: uncommitted work there, its last change, and how far the rest of the code moved since.">
+            <input className="st-input" value={folder} maxLength={160} onChange={(e) => setFolder(e.target.value)} />
+          </Field>
+          <ErrorText text={error} />
+          <div className="mt-actions">
+            <Button tone="primary" onClick={add}>Add agent</Button>
+            <Button onClick={close}>Cancel</Button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+```
+
+(e) Change the `MeetingScreen` signature to accept one more optional prop used by tests, `initialAdding`: replace
+
+```tsx
+export function MeetingScreen({ projectRoot, deps, initial = null }: { active: boolean; projectRoot: string | null; deps: MeetingDeps; initial?: MeetingView | null }) {
+```
+
+with
+
+```tsx
+export function MeetingScreen({ projectRoot, deps, initial = null, initialAdding = false }: { active: boolean; projectRoot: string | null; deps: MeetingDeps; initial?: MeetingView | null; initialAdding?: boolean }) {
+```
+
+(f) Inside `MeetingScreen`, directly below the line `const abortRef = useRef<AbortController | null>(null);`, add:
+
+```tsx
+  // The screen is mounted once per project (the shell keys a section by project), so reading the list once is enough.
+  const [agents, setAgents] = useState<MeetingAgents>(() => (projectRoot ? deps.readAgents(projectRoot) : DEFAULT_AGENTS));
+  const changeAgents = (next: MeetingAgents) => {
+    setAgents(next);
+    if (projectRoot) deps.writeAgents(projectRoot, next);
+  };
+```
+
+(g) Replace `deps.run(projectRoot, abort.signal).then(` with `deps.run(projectRoot, abort.signal, meetingArgs(agents)).then(`.
+
+(h) In the JSX, directly below the closing `</header>` tag, add:
+
+```tsx
+      {projectRoot && <AgentsPanel agents={agents} disabled={phase === "running"} onChange={changeAgents} initialAdding={initialAdding} />}
+```
+
+(i) In the header's hint paragraph, replace the text `The Docs, Code, Graph and Self-Heal agents report the current state of the open project.` with `The agents below report the current state of the open project.`
+
+In `ui/screens/meeting/index.tsx`:
+
+(j) Add the import `import { readAgents, writeAgents } from "./agents.ts";` below the other local imports, replace the `run:` line with
+
+```tsx
+    run: (root, signal, args) => runMeeting({ core, projectId: (r) => registeredProjectId(core, r) }, root, signal, args),
+```
+
+and add these two members to the `deps` object after `openModelSettings`:
+
+```tsx
+    readAgents: (root) => readAgents(root),
+    writeAgents: (root, agents) => writeAgents(root, agents),
+```
+
+In `ui/screens/meeting/meeting.css`, add at the end:
+
+```css
+.mt-agents { display: flex; flex-direction: column; gap: 8px; }
+.mt-subtitle { margin: 0; font-size: 13px; font-weight: 600; }
+.mt-agent-list { display: flex; flex-direction: column; list-style: none; margin: 0; padding: 0; border: 1px solid var(--tok-color-border); border-radius: 8px; background: var(--tok-color-surface); }
+.mt-agent { display: grid; grid-template-columns: 140px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 6px 12px; border-top: 1px solid var(--tok-color-border); font-size: 13px; }
+.mt-agent:first-child { border-top: 0; }
+.mt-agent-name { font-weight: 600; overflow-wrap: anywhere; }
+.mt-agent-detail { color: var(--tok-color-text-muted); overflow-wrap: anywhere; }
+.mt-new { display: flex; flex-direction: column; gap: 8px; max-width: 520px; padding: 12px; border: 1px solid var(--tok-color-border); border-radius: 8px; background: var(--tok-color-surface); }
+.mt-actions { align-items: center; }
+```
+
+- [ ] **Step 5: The screen's render tests**
+
+In `ui/screens/meeting/tests/entry.ts`, add the line `export * from "../agents.ts";`.
+
+In `ui/screens/meeting/tests/components.test.mjs`:
+
+(a) Replace the `deps` constant with:
+
+```js
+const deps = {
+  run: async () => { throw new Error("not used when rendering"); },
+  openLibrary: noop,
+  openModelSettings: noop,
+  readAgents: () => M.DEFAULT_AGENTS,
+  writeAgents: noop,
+};
+```
+
+(Because `M` is set in `before`, turn `deps` into a function `const deps = () => ({ ... })` and call `deps()` at each use, or define it inside each test.)
+
+(b) Add these tests at the end:
+
+```js
+test("the agents of the meeting are listed, each with a Remove button, and New agent is offered", () => {
+  const out = html(h(M.MeetingScreen, { active: true, projectRoot: "/p", deps: deps() }));
+  assert.match(out, /Agents in this meeting/);
+  for (const name of ["Docs agent", "Code agent", "Graph agent", "Self-Heal agent"]) {
+    assert.match(out, new RegExp(`aria-label="Remove ${name} from the meeting"`));
+  }
+  assert.equal((out.match(/class="mt-agent"/g) ?? []).length, 4);
+  assert.match(out, />New agent</);
+  assert.doesNotMatch(out, /Folder in the project/);
+});
+
+test("a folder agent is listed with its folder; the last agent cannot be removed", () => {
+  const only = { off: ["docs", "code", "graph", "selfHeal"], custom: [{ name: "Tests", folder: "extension/tests" }] };
+  const out = html(h(M.MeetingScreen, { active: true, projectRoot: "/p", deps: { ...deps(), readAgents: () => only } }));
+  assert.equal((out.match(/class="mt-agent"/g) ?? []).length, 1);
+  assert.match(out, /Tests<\/span><span class="mt-agent-detail">extension\/tests/);
+  assert.match(out, /<button[^>]*disabled[^>]*aria-label="A meeting needs at least one agent"/);
+});
+
+test("New agent asks for a name and a folder, and offers removed built-in agents back", () => {
+  const some = { off: ["graph"], custom: [] };
+  const out = html(h(M.MeetingScreen, { active: true, projectRoot: "/p", deps: { ...deps(), readAgents: () => some }, initialAdding: true }));
+  assert.match(out, /Add back:/);
+  assert.match(out, />Graph agent<\/button>/);
+  assert.match(out, /Name/);
+  assert.match(out, /Folder in the project/);
+  assert.match(out, />Add agent</);
+});
+
+test("without a project there is no agents block", () => {
+  const out = html(h(M.MeetingScreen, { active: true, projectRoot: null, deps: deps() }));
+  assert.doesNotMatch(out, /Agents in this meeting/);
+});
+```
+
+Run: `node --test --experimental-strip-types ui/screens/meeting/tests/*.test.mjs`. Expected: PASS, 16 tests. If React writes an attribute in another order or escaping than a regular expression expects, adjust only that spelling in the expression, never what is asserted, and report it.
+
+- [ ] **Step 6: Auto Tasks and the scheduler send the same list**
+
+In `ui/screens/tasks/run-registered.ts`:
+
+(a) Add the import `import { meetingArgs, readAgents } from "../meeting/agents.ts";` below the import of `./project.ts`.
+
+(b) Directly below the line `if (tracked && !tracker) return refuse("Make a saved repository active in Settings → Repositories first.", "NO_REPOSITORY");` add:
+
+```ts
+  // The status meeting runs with the attendee list the Live → Agent tab keeps for this project.
+  const meeting = task.runner.kind === "core-route" && task.runner.route === "status-meeting" ? meetingArgs(readAgents(projectRoot)) : null;
+```
+
+(c) Replace `args: tracker ?? agentArgs }` with `args: tracker ?? meeting ?? agentArgs }`.
+
+- [ ] **Step 7: Run everything this task touches**
+
+From the repo root:
+
+```bash
+node --test --experimental-strip-types ui/screens/meeting/tests/*.test.mjs ui/screens/live/tests/*.test.* ui/screens/tasks/tests/*.test.* ui/screens/autotasks/tests/*.test.*
+make typecheck-desktop
+make lint-ui
+```
+
+Expected: every test passes, and the type check and the lint exit 0.
+
+
+---
+
+## Follow-up 5 (2026-12-05): the agents speak, with a sound control, and captions at the side
+
+User: "also add a agents sound control and that can te text in the side likre CC in the meet."
+
+**Design.**
+
+| Part | What it does |
+|---|---|
+| Voice | When a meeting finishes, its lines are read aloud in order with the webview's own speech synthesis (no network, no model). Each speaker keeps one of the available English voices |
+| Sound control | A **Sound** switch (on by default), a **Volume** slider, and **Stop voice** / **Read aloud** on a finished meeting. Turning Sound off stops the voice at once. The choice is kept |
+| Captions (CC) | The meeting's lines move to a panel at the side, like captions in Meet. While the voice reads, the panel shows the lines spoken so far, marks the one being spoken and keeps it in view. A **CC** switch hides or shows the panel |
+| No voice in this window | The Sound switch is replaced by a note, and the meeting is shown as captions only |
+
+The reading is local playback of text the core already returned: it changes nothing in the core, the task or the filed meeting. A long line is spoken in sentence-sized pieces, because some speech engines cut a long utterance short. The voice is unlocked inside the Start click, because some webviews only speak after a user gesture and the answer arrives seconds later.
+
+### Task 10: Voices, the sound control and the captions panel
+
+**Files:**
+- Create: `ui/screens/meeting/speech.ts`, `ui/screens/meeting/tests/speech.test.mjs`
+- Replace: `ui/screens/meeting/MeetingScreen.tsx` (whole file)
+- Modify: `ui/screens/meeting/index.tsx`, `ui/screens/meeting/meeting.css`, `ui/screens/meeting/tests/entry.ts`, `ui/screens/meeting/tests/components.test.mjs`, `CHANGELOG.md`
+
+**Interfaces:**
+- Produces (in `speech.ts`): `SoundPrefs` `{ on, volume, captions }`, `DEFAULT_SOUND`, `readSound(storage?)`, `writeSound(prefs, storage?)`, `speechChunks(text, max?)`, `voiceIndexFor(speaker, speakers, voiceCount)`, `Voice` `{ available, voiceCount(), unlock(), speak(text, { voice, volume }), cancel() }`, `createVoice(synth?, Utterance?)`, `readLines(voice, lines, volume, onLine)` → a stop function.
+- `MeetingDeps` gains `voice: Voice`, `readSound(): SoundPrefs`, `writeSound(prefs: SoundPrefs): void`. `MeetingScreen.tsx` also exports `Captions`.
+
+- [ ] **Step 1: The voice's failing test**
+
+Create `ui/screens/meeting/tests/speech.test.mjs`:
+
+```js
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { DEFAULT_SOUND, PIECE_GRACE_MS, PIECE_PER_CHAR_MS, createVoice, readLines, readSound, speechChunks, voiceIndexFor, writeSound } from "../speech.ts";
+
+function memoryStorage() {
+  const map = new Map();
+  return { getItem: (k) => (map.has(k) ? map.get(k) : null), setItem: (k, v) => { map.set(k, String(v)); } };
+}
+
+// A speech engine that records what it is asked to say and finishes an utterance only when told to.
+function fakeSynth(voices = [{ lang: "en-US", name: "A" }, { lang: "ja-JP", name: "J" }, { lang: "en-GB", name: "B" }]) {
+  const spoken = [];
+  let pending = null;
+  const synth = {
+    cancelled: 0,
+    getVoices: () => voices,
+    speak(u) { spoken.push(u); pending = u; },
+    cancel() { synth.cancelled += 1; const u = pending; pending = null; u?.onend?.(); },
+    finish() { const u = pending; pending = null; u?.onend?.(); },
+    fail() { const u = pending; pending = null; u?.onerror?.(); },
+  };
+  class Utterance { constructor(text) { this.text = text; this.voice = null; this.lang = ""; this.volume = 1; this.onend = null; this.onerror = null; } }
+  return { synth, Utterance, spoken };
+}
+const tick = () => new Promise((r) => setImmediate(r));
+
+test("the sound choice is kept, and anything unreadable is the default (sound on, captions on)", () => {
+  const s = memoryStorage();
+  assert.deepEqual(readSound(s), DEFAULT_SOUND);
+  writeSound({ on: false, volume: 35, captions: false }, s);
+  assert.deepEqual(readSound(s), { on: false, volume: 35, captions: false });
+  s.setItem("llmide.meeting.sound.v1", "{broken");
+  assert.deepEqual(readSound(s), DEFAULT_SOUND);
+  s.setItem("llmide.meeting.sound.v1", JSON.stringify({ on: "yes", volume: 900, captions: 1 }));
+  assert.deepEqual(readSound(s), { on: true, volume: 100, captions: true });
+});
+
+test("speechChunks splits at sentence ends and keeps every piece within the limit", () => {
+  assert.deepEqual(speechChunks("Warning. 3 files changed! Is it pushed? Yes."), ["Warning.", "3 files changed!", "Is it pushed?", "Yes."]);
+  const long = `${"word ".repeat(100).trim()}.`;
+  const parts = speechChunks(long, 50);
+  assert.ok(parts.length > 5 && parts.every((p) => p.length <= 50));
+  assert.equal(parts.join(" "), long);
+  assert.deepEqual(speechChunks("   "), []);
+  assert.deepEqual(speechChunks("x".repeat(25), 10), ["x".repeat(10), "x".repeat(10), "x".repeat(5)]);
+});
+
+test("each speaker keeps one voice; with no voice everyone takes the default", () => {
+  const speakers = ["Moderator", "Docs agent", "Code agent"];
+  assert.deepEqual(speakers.map((s) => voiceIndexFor(s, speakers, 2)), [0, 1, 0]);
+  assert.equal(voiceIndexFor("Docs agent", speakers, 2), 1);
+  assert.equal(voiceIndexFor("Unknown", speakers, 2), 0);
+  assert.equal(voiceIndexFor("Docs agent", speakers, 0), -1);
+});
+
+test("a line is spoken piece by piece in an English voice at the chosen volume", async () => {
+  const f = fakeSynth();
+  const voice = createVoice(f.synth, f.Utterance);
+  assert.equal(voice.available, true);
+  assert.equal(voice.voiceCount(), 2, "only the English voices are handed out");
+  let done = false;
+  const p = voice.speak("First. Second.", { voice: 1, volume: 50 }).then(() => { done = true; });
+  assert.deepEqual(f.spoken.map((u) => u.text), ["First."]);
+  assert.equal(f.spoken[0].voice.name, "B");
+  assert.equal(f.spoken[0].volume, 0.5);
+  f.synth.finish();
+  assert.deepEqual(f.spoken.map((u) => u.text), ["First.", "Second."]);
+  await tick();
+  assert.equal(done, false);
+  f.synth.fail();
+  await p;
+  assert.equal(done, true, "a piece that fails still ends the line");
+});
+
+test("cancel stops the rest of the line, and a later line is not held back by it", async () => {
+  const f = fakeSynth();
+  const voice = createVoice(f.synth, f.Utterance);
+  const first = voice.speak("One. Two. Three.", { voice: 0, volume: 100 });
+  voice.cancel();
+  await first;
+  assert.deepEqual(f.spoken.map((u) => u.text), ["One."], "nothing after the cancelled piece is spoken");
+  const second = voice.speak("Next.", { voice: -1, volume: 100 });
+  assert.equal(f.spoken.at(-1).text, "Next.");
+  assert.equal(f.spoken.at(-1).voice, null, "-1 keeps the engine's default voice");
+  f.synth.finish();
+  await second;
+});
+
+test("without speech synthesis the voice is unavailable and speaking is a no-op", async () => {
+  const voice = createVoice(undefined, undefined);
+  assert.equal(voice.available, false);
+  assert.equal(voice.voiceCount(), 0);
+  voice.unlock();
+  voice.cancel();
+  await voice.speak("anything", { voice: 0, volume: 100 });
+});
+
+test("unlock speaks one silent, empty utterance inside the user's click", () => {
+  const f = fakeSynth();
+  createVoice(f.synth, f.Utterance).unlock();
+  assert.deepEqual(f.spoken.map((u) => [u.text, u.volume]), [["", 0]]);
+});
+
+test("readLines speaks the meeting in order, one voice per speaker, and reports each line before it is spoken", async () => {
+  const f = fakeSynth([{ lang: "en-US", name: "A" }, { lang: "en-GB", name: "B" }]);
+  const voice = createVoice(f.synth, f.Utterance);
+  const lines = [{ speaker: "Moderator", text: "Welcome." }, { speaker: "Docs agent", text: "All fine." }, { speaker: "Moderator", text: "Thanks." }];
+  const seen = [];
+  let volume = 40;
+  readLines(voice, lines, () => volume, (i) => seen.push(i));
+  assert.deepEqual(seen, [0]);
+  assert.deepEqual(f.spoken.map((u) => [u.text, u.voice.name, u.volume]), [["Welcome.", "A", 0.4]]);
+  volume = 90;
+  f.synth.finish();
+  await tick();
+  assert.deepEqual(seen, [0, 1]);
+  assert.deepEqual([f.spoken[1].text, f.spoken[1].voice.name, f.spoken[1].volume], ["All fine.", "B", 0.9], "the volume is read for each line");
+  f.synth.finish();
+  await tick();
+  assert.equal(f.spoken[2].voice.name, "A", "a speaker keeps its voice");
+  f.synth.finish();
+  await tick();
+  assert.deepEqual(seen, [0, 1, 2, null], "null once the last line was spoken");
+});
+
+test("stopping a reading speaks nothing more and reports nothing more", async () => {
+  const f = fakeSynth();
+  const voice = createVoice(f.synth, f.Utterance);
+  const seen = [];
+  const stop = readLines(voice, [{ speaker: "A", text: "One." }, { speaker: "B", text: "Two." }], () => 100, (i) => seen.push(i));
+  stop();
+  stop();
+  await tick();
+  assert.deepEqual(seen, [0]);
+  assert.deepEqual(f.spoken.map((u) => u.text), ["One."]);
+  assert.equal(f.synth.cancelled, 1, "the engine is cancelled once");
+});
+
+test("with no voice available a reading still walks every line (captions only)", async () => {
+  const seen = [];
+  readLines(createVoice(undefined, undefined), [{ speaker: "A", text: "One." }, { speaker: "B", text: "Two." }], () => 100, (i) => seen.push(i));
+  await tick();
+  await tick();
+  await tick();
+  assert.deepEqual(seen, [0, 1, null]);
+});
+
+test("the voice module parses on an older webview: no regex lookbehind", () => {
+  const source = readFileSync(new URL("../speech.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(source.replace(/\/\/.*$/gm, ""), /\(\?<[=!]/);
+  assert.deepEqual(speechChunks("See README.md and v1.2 now. Done."), ["See README.md and v1.2 now.", "Done."], "a dot inside a word does not end a sentence");
+});
+
+test("a piece that never reports its end is given up after the grace time, so the reading goes on", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const f = fakeSynth();
+  const voice = createVoice(f.synth, f.Utterance);
+  let done = false;
+  const p = voice.speak("First. Second.", { voice: 0, volume: 100 }).then(() => { done = true; });
+  assert.deepEqual(f.spoken.map((u) => u.text), ["First."]);
+  t.mock.timers.tick(PIECE_GRACE_MS + "First.".length * PIECE_PER_CHAR_MS - 1);
+  assert.equal(f.spoken.length, 1, "not before the grace time");
+  t.mock.timers.tick(1);
+  assert.deepEqual(f.spoken.map((u) => u.text), ["First.", "Second."]);
+  f.spoken[0].onend();
+  assert.equal(f.spoken.length, 2, "a late end of the given-up piece does not skip the next one");
+  f.synth.finish();
+  await p;
+  assert.equal(done, true);
+});
+
+test("a speaker's voice is fixed for the whole reading, even when more voices load meanwhile", async () => {
+  const voices = [{ lang: "en-US", name: "A" }];
+  const f = fakeSynth(voices);
+  const voice = createVoice(f.synth, f.Utterance);
+  readLines(voice, [{ speaker: "X", text: "One." }, { speaker: "Y", text: "Two." }], () => 100, () => {});
+  voices.push({ lang: "en-GB", name: "B" });
+  f.synth.finish();
+  await tick();
+  assert.deepEqual(f.spoken.map((u) => u.voice.name), ["A", "A"]);
+});
+```
+
+Run (from the repo root): `node --test --experimental-strip-types ui/screens/meeting/tests/speech.test.mjs`
+Expected: FAIL, the module `../speech.ts` is not found.
+
+- [ ] **Step 2: The voice**
+
+Create `ui/screens/meeting/speech.ts`:
+
+```ts
+// The agents' voices and the captions choice. The voice is the webview's own speech synthesis: no network and no
+// model. Pure helpers plus one thin wrapper, so the screen and its tests never touch `speechSynthesis` themselves.
+
+export interface SoundPrefs {
+  /** Read the meeting aloud. */
+  on: boolean;
+  /** 0 to 100. */
+  volume: number;
+  /** Show the captions panel at the side. */
+  captions: boolean;
+}
+export const DEFAULT_SOUND: SoundPrefs = Object.freeze({ on: true, volume: 80, captions: true }) as SoundPrefs;
+const KEY = "llmide.meeting.sound.v1";
+
+export function readSound(storage: Pick<Storage, "getItem"> | undefined = globalThis.localStorage): SoundPrefs {
+  try {
+    const raw: unknown = JSON.parse(storage?.getItem(KEY) ?? "null");
+    if (typeof raw !== "object" || raw === null) return DEFAULT_SOUND;
+    const r = raw as { on?: unknown; volume?: unknown; captions?: unknown };
+    const volume = typeof r.volume === "number" && Number.isFinite(r.volume) ? Math.max(0, Math.min(100, Math.round(r.volume))) : DEFAULT_SOUND.volume;
+    return { on: typeof r.on === "boolean" ? r.on : DEFAULT_SOUND.on, volume, captions: typeof r.captions === "boolean" ? r.captions : DEFAULT_SOUND.captions };
+  } catch {
+    return DEFAULT_SOUND;
+  }
+}
+
+export function writeSound(prefs: SoundPrefs, storage: Pick<Storage, "setItem"> | undefined = globalThis.localStorage): void {
+  try { storage?.setItem(KEY, JSON.stringify(prefs)); } catch { /* this session only */ }
+}
+
+/** Some speech engines cut a long utterance short, so a line is spoken as pieces of at most `max` characters, split at sentence ends, then at spaces. */
+export function speechChunks(text: string, max = 220): string[] {
+  // Sentence ends are found with matchAll, not a lookbehind: WebKit before 16.4 cannot parse a lookbehind at all,
+  // and that would stop this whole module from loading.
+  const sentences: string[] = [];
+  let start = 0;
+  for (const m of text.matchAll(/[.!?]+\s+/g)) {
+    const end = (m.index ?? 0) + m[0].length;
+    sentences.push(text.slice(start, end));
+    start = end;
+  }
+  sentences.push(text.slice(start));
+  const out: string[] = [];
+  for (const sentence of sentences.map((s) => s.trim()).filter(Boolean)) {
+    let rest = sentence;
+    while (rest.length > max) {
+      const cut = rest.lastIndexOf(" ", max);
+      const at = cut > 0 ? cut : max;
+      out.push(rest.slice(0, at).trim());
+      rest = rest.slice(at).trim();
+    }
+    if (rest) out.push(rest);
+  }
+  return out;
+}
+
+/** The voice a speaker gets: speakers take the available voices in turn, so an agent keeps one voice through the meeting. -1 = the default voice. */
+export function voiceIndexFor(speaker: string, speakers: readonly string[], voiceCount: number): number {
+  if (voiceCount <= 0) return -1;
+  const i = speakers.indexOf(speaker);
+  return (i < 0 ? 0 : i) % voiceCount;
+}
+
+/** A piece that reports neither its end nor an error is given up after this long, so a reading never hangs on one line. */
+export const PIECE_GRACE_MS = 15_000;
+export const PIECE_PER_CHAR_MS = 100;
+
+export interface Voice {
+  /** False when this webview has no speech synthesis: the meeting is then captions only. */
+  readonly available: boolean;
+  /** How many English voices there are to hand out. */
+  voiceCount(): number;
+  /** Call inside the click that starts a meeting: some webviews only speak after a user gesture. */
+  unlock(): void;
+  /** Speaks one line. Resolves when it was spoken, failed, or was cancelled. Never rejects. */
+  speak(text: string, opts: { voice: number; volume: number }): Promise<void>;
+  /** Stops speaking now. */
+  cancel(): void;
+}
+
+interface SynthLike {
+  getVoices(): { lang: string }[];
+  speak(utterance: object): void;
+  cancel(): void;
+}
+interface UtteranceLike { voice: unknown; lang: string; volume: number; onend: (() => void) | null; onerror: (() => void) | null }
+
+type UtteranceCtor = new (text: string) => UtteranceLike;
+
+/** The webview's speech synthesis, when it has one (read through `unknown`: this module names only the few members it uses). */
+function browserSpeech(): { synth: SynthLike | undefined; Utterance: UtteranceCtor | undefined } {
+  const g = globalThis as unknown as { speechSynthesis?: SynthLike; SpeechSynthesisUtterance?: UtteranceCtor };
+  return { synth: g.speechSynthesis, Utterance: g.SpeechSynthesisUtterance };
+}
+
+export function createVoice(synth: SynthLike | undefined = browserSpeech().synth, Utterance: UtteranceCtor | undefined = browserSpeech().Utterance): Voice {
+  const ready = synth !== undefined && typeof Utterance === "function";
+  const english = () => (ready ? synth.getVoices().filter((v) => /^en([-_]|$)/i.test(v.lang)) : []);
+  // Every speak and every cancel takes a new token; a piece that belongs to an older token is never spoken.
+  let token = 0;
+  return {
+    available: ready,
+    voiceCount: () => english().length,
+    unlock() {
+      if (!ready) return;
+      try {
+        const u = new Utterance("");
+        u.volume = 0;
+        synth.speak(u);
+      } catch { /* the webview will ask again on the next gesture */ }
+    },
+    cancel() {
+      token += 1;
+      if (!ready) return;
+      try { synth.cancel(); } catch { /* nothing was speaking */ }
+    },
+    speak(text, { voice, volume }) {
+      if (!ready) return Promise.resolve();
+      token += 1;
+      const mine = token;
+      const voices = english();
+      const parts = speechChunks(text);
+      return new Promise<void>((resolve) => {
+        const next = (i: number) => {
+          const part = parts[i];
+          if (mine !== token || part === undefined) { resolve(); return; }
+          try {
+            const u = new Utterance(part);
+            const chosen = voice >= 0 ? voices[voice] : undefined;
+            if (chosen) u.voice = chosen;
+            u.lang = "en-US";
+            u.volume = Math.max(0, Math.min(1, volume / 100));
+            // The engine's end or error moves on, and so does the watchdog: whichever comes first, once.
+            let settled = false;
+            const advance = () => {
+              if (settled) return;
+              settled = true;
+              clearTimeout(timer);
+              next(i + 1);
+            };
+            const timer = setTimeout(advance, PIECE_GRACE_MS + part.length * PIECE_PER_CHAR_MS);
+            u.onend = advance;
+            u.onerror = advance;
+            synth.speak(u);
+          } catch { resolve(); }
+        };
+        next(0);
+      });
+    },
+  };
+}
+
+/**
+ * Reads the lines aloud in order, each speaker in its own voice. `onLine(i)` is called just before line `i` is spoken,
+ * and `onLine(null)` once, when the reading ends by itself. Returns a function that stops the reading: after it,
+ * `onLine` is not called again.
+ */
+export function readLines(
+  voice: Voice,
+  lines: readonly { speaker: string; text: string }[],
+  volume: () => number,
+  onLine: (index: number | null) => void,
+): () => void {
+  let stopped = false;
+  const speakers = [...new Set(lines.map((l) => l.speaker))];
+  // Counted once: voices that load during the reading must not move a speaker to another voice.
+  const voices = voice.voiceCount();
+  const step = (i: number): void => {
+    if (stopped) return;
+    const line = lines[i];
+    if (!line) { onLine(null); return; }
+    onLine(i);
+    void voice.speak(line.text, { voice: voiceIndexFor(line.speaker, speakers, voices), volume: volume() }).then(() => step(i + 1));
+  };
+  step(0);
+  return () => {
+    if (stopped) return;
+    stopped = true;
+    voice.cancel();
+  };
+}
+```
+
+Run the test from Step 1 again. Expected: PASS, 10 tests.
+
+- [ ] **Step 3: The screen**
+
+Replace the whole of `ui/screens/meeting/MeetingScreen.tsx` with the file below. Compared with the current file it adds the sound state, the reading, the `Captions` component and the sound controls, and moves the transcript list out of `MeetingResult` into `Captions`; the `AgentsPanel` component is unchanged.
+
+```tsx
+// The Meeting screen (the Agent tab of Live): start the Repo Status Meeting, hear it and read it. The core decides
+// every status and files the meeting (extension/agents/tasks/status-meeting.mjs). This screen starts the task, reads
+// the lines aloud with the webview's own voices (speech.ts) and shows them at the side as captions.
+import { useEffect, useRef, useState } from "react";
+import { Button, Chip, ErrorText, Field, StatusBanner } from "@llmide/ui-kit";
+import { STATUS_LABEL, needsFolderAllowed, type MeetingLine, type MeetingView } from "./meeting-model.ts";
+import { DEFAULT_AGENTS, addFolderAgent, attendees, meetingArgs, removeAgent, removedBuiltins, restoreBuiltin, type MeetingAgents, type MeetingArgs } from "./agents.ts";
+import { readLines, type SoundPrefs, type Voice } from "./speech.ts";
+
+export interface MeetingDeps {
+  run(projectRoot: string, signal: AbortSignal, args: MeetingArgs): Promise<MeetingView>;
+  openLibrary(): void;
+  openModelSettings(): void;
+  /** Puts the project folder on the account's allowed list (meeting-model.ts allowProjectFolder). */
+  allowProject(projectRoot: string): Promise<void>;
+  /** The project's attendee list (agents.ts readAgents / writeAgents). */
+  readAgents(projectRoot: string): MeetingAgents;
+  writeAgents(projectRoot: string, agents: MeetingAgents): void;
+  /** The agents' voices (speech.ts createVoice), and the user's sound and captions choice. */
+  voice: Voice;
+  readSound(): SoundPrefs;
+  writeSound(prefs: SoundPrefs): void;
+}
+
+type Phase = "idle" | "running" | "done" | "failed";
+
+const speakerKind = (speaker: string): string => (speaker === "Moderator" ? "moderator" : speaker === "Note taker" ? "notes" : "agent");
+
+/** The meeting's lines at the side, like captions: the lines spoken so far, with the one being spoken marked. */
+export function Captions({ lines, revealed, spoken }: { lines: readonly MeetingLine[]; revealed: number; spoken: number | null }) {
+  const current = useRef<HTMLLIElement | null>(null);
+  // Follow the reading: the line being spoken (or the newest one) stays in view. Only the captions list scrolls
+  // (it is the line's offset parent, meeting.css): the page stays where the user left it.
+  useEffect(() => {
+    const line = current.current;
+    const box = line?.parentElement;
+    if (line && box) box.scrollTop = Math.max(0, line.offsetTop + line.offsetHeight - box.clientHeight);
+  }, [spoken, revealed]);
+  const shown = lines.slice(0, revealed);
+  const follow = spoken ?? shown.length - 1;
+  return (
+    <aside className="mt-cc" aria-label="Captions">
+      <h3 className="mt-subtitle">Captions</h3>
+      {shown.length === 0
+        ? <p className="mt-hint">The captions appear here as the agents speak.</p>
+        : (
+          <ol className="mt-lines">
+            {shown.map((line, i) => (
+              <li key={i} ref={i === follow ? current : undefined} className="mt-line" data-speaker={speakerKind(line.speaker)} aria-current={i === spoken ? "true" : undefined}>
+                <span className="mt-speaker">{line.speaker}</span>
+                <span className="mt-text">{line.text}</span>
+              </li>
+            ))}
+          </ol>
+        )}
+    </aside>
+  );
+}
+
+function MeetingResult({ view, captions, onOpenLibrary }: { view: MeetingView; captions: boolean; onOpenLibrary: () => void }) {
+  return (
+    <div className="mt-main">
+      <ul className="mt-areas" aria-label="Status of each area">
+        <li className="mt-area" data-status={view.overall}>
+          <span className="mt-dot" aria-hidden="true" /><span className="mt-area-name">Overall</span><span className="mt-area-status">{STATUS_LABEL[view.overall]}</span>
+        </li>
+        {view.areas.map((a) => (
+          <li key={`${a.area}:${a.label}`} className="mt-area" data-status={a.status} title={a.facts.join(" ")}>
+            <span className="mt-dot" aria-hidden="true" /><span className="mt-area-name">{a.label}</span><span className="mt-area-status">{STATUS_LABEL[a.status]}</span>
+          </li>
+        ))}
+      </ul>
+      {view.warnings.map((w) => <StatusBanner key={w} severity="warning" message={w} />)}
+      {!captions && <p className="mt-hint">Captions are off. Turn on CC to read what the agents said.</p>}
+      <footer className="mt-foot">
+        <span className="mt-hint">{view.model ? `Written by ${view.model}.` : "No model wrote this meeting: each agent read out its facts."}</span>
+        <Button onClick={onOpenLibrary}>Open Library</Button>
+      </footer>
+    </div>
+  );
+}
+
+/** Who attends: every agent with its Remove button, and New agent (a name and a folder of the project). */
+function AgentsPanel({ agents, disabled, onChange, initialAdding = false }: { agents: MeetingAgents; disabled: boolean; onChange(next: MeetingAgents): void; initialAdding?: boolean }) {
+  const [adding, setAdding] = useState(initialAdding);
+  const [name, setName] = useState("");
+  const [folder, setFolder] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const list = attendees(agents);
+  const removed = removedBuiltins(agents);
+  const close = () => {
+    setAdding(false);
+    setName("");
+    setFolder("");
+    setError(null);
+  };
+  const add = () => {
+    const result = addFolderAgent(agents, name, folder);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    onChange(result.agents);
+    close();
+  };
+  return (
+    <section className="mt-agents" aria-label="Agents in this meeting">
+      <h3 className="mt-subtitle">Agents in this meeting</h3>
+      <ul className="mt-agent-list">
+        {list.map((a) => (
+          <li key={a.key} className="mt-agent">
+            <span className="mt-agent-name">{a.label}</span>
+            <span className="mt-agent-detail">{a.detail}</span>
+            <Button onClick={() => onChange(removeAgent(agents, a.key))} disabled={disabled || list.length === 1} label={list.length === 1 ? "A meeting needs at least one agent" : `Remove ${a.label} from the meeting`}>Remove</Button>
+          </li>
+        ))}
+      </ul>
+      {!adding && <div className="mt-actions"><Button onClick={() => setAdding(true)} disabled={disabled}>New agent</Button></div>}
+      {adding && (
+        <div className="mt-new">
+          {removed.length > 0 && (
+            <div className="mt-actions">
+              <span className="mt-hint">Add back:</span>
+              {removed.map((b) => <Button key={b.id} onClick={() => onChange(restoreBuiltin(agents, b.id))} disabled={disabled} label={`Add ${b.label} back to the meeting`}>{b.label}</Button>)}
+            </div>
+          )}
+          <Field label="Name" hint="For example: Tests"><input className="st-input" value={name} maxLength={30} onChange={(e) => setName(e.target.value)} /></Field>
+          <Field label="Folder in the project" hint="For example: extension/tests. The agent reports what git says about this folder: uncommitted work there, its last change, and how far the rest of the code moved since.">
+            <input className="st-input" value={folder} maxLength={160} onChange={(e) => setFolder(e.target.value)} />
+          </Field>
+          <ErrorText text={error} />
+          <div className="mt-actions">
+            <Button tone="primary" onClick={add} disabled={disabled}>Add agent</Button>
+            <Button onClick={close}>Cancel</Button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function MeetingScreen({ active, projectRoot, deps, initial = null, initialAdding = false, initialNeedsAllow = false }: { active: boolean; projectRoot: string | null; deps: MeetingDeps; initial?: MeetingView | null; initialAdding?: boolean; initialNeedsAllow?: boolean }) {
+  const [phase, setPhase] = useState<Phase>(initial ? "done" : "idle");
+  const [view, setView] = useState<MeetingView | null>(initial);
+  const [error, setError] = useState<string | null>(null);
+  // The core refused the project folder: it is not on the account's allowed list yet. The screen then offers to allow it.
+  const [needsAllow, setNeedsAllow] = useState(initialNeedsAllow);
+  const abortRef = useRef<AbortController | null>(null);
+  // The screen is mounted once per project (the shell keys a section by project), so reading the list once is enough.
+  const [agents, setAgents] = useState<MeetingAgents>(() => (projectRoot ? deps.readAgents(projectRoot) : DEFAULT_AGENTS));
+  const changeAgents = (next: MeetingAgents) => {
+    setAgents(next);
+    if (projectRoot) deps.writeAgents(projectRoot, next);
+  };
+
+  // Sound and captions. `spoken` is the line being read aloud (null when nothing is); `revealed` is how many lines
+  // the captions show: they follow the voice, and show everything at once when the meeting is not read aloud.
+  const [sound, setSound] = useState<SoundPrefs>(() => deps.readSound());
+  // The newest choice, for the reading that is under way: it asks for the volume before each line.
+  const soundRef = useRef(sound);
+  const [spoken, setSpoken] = useState<number | null>(null);
+  const [revealed, setRevealed] = useState(initial ? initial.lines.length : 0);
+  const stopReading = useRef<(() => void) | null>(null);
+  const changeSound = (next: SoundPrefs) => {
+    soundRef.current = next;
+    setSound(next);
+    deps.writeSound(next);
+  };
+  /** Stops the voice, if it is reading, and shows every line. */
+  const endReading = (lines: readonly MeetingLine[]) => {
+    stopReading.current?.();
+    stopReading.current = null;
+    setSpoken(null);
+    setRevealed(lines.length);
+  };
+  const readAloud = (lines: readonly MeetingLine[]) => {
+    stopReading.current?.();
+    setRevealed(0);
+    stopReading.current = readLines(deps.voice, lines, () => soundRef.current.volume, (i) => {
+      if (i === null) {
+        stopReading.current = null;
+        setSpoken(null);
+        setRevealed(lines.length);
+        return;
+      }
+      setSpoken(i);
+      setRevealed(i + 1);
+    });
+  };
+  const canSpeak = deps.voice.available;
+  // The voice belongs to the visible meeting: while the Agent tab or the Live section is not shown nothing is read
+  // aloud, because the Stop button is then out of reach. The captions keep every line.
+  const activeRef = useRef(active);
+  useEffect(() => {
+    activeRef.current = active;
+    if (active || !stopReading.current) return;
+    stopReading.current();
+    stopReading.current = null;
+    setSpoken(null);
+    if (view) setRevealed(view.lines.length);
+  }, [active, view]);
+
+  // A meeting still running when the screen goes away is cancelled (the core then files nothing), and the voice stops.
+  useEffect(() => () => {
+    abortRef.current?.abort();
+    stopReading.current?.();
+  }, []);
+
+  const start = () => {
+    if (!projectRoot || phase === "running") return;
+    const abort = new AbortController();
+    abortRef.current = abort;
+    endReading([]);
+    // Inside the click: some webviews only speak after a user gesture, and the answer arrives seconds later.
+    if (sound.on) deps.voice.unlock();
+    setPhase("running");
+    setError(null);
+    setNeedsAllow(false);
+    deps.run(projectRoot, abort.signal, meetingArgs(agents)).then(
+      (next) => {
+        if (abortRef.current !== abort) return;
+        setView(next);
+        setPhase("done");
+        if (soundRef.current.on && canSpeak && activeRef.current) readAloud(next.lines);
+        else endReading(next.lines);
+      },
+      (e: unknown) => {
+        if (abortRef.current !== abort) return;
+        if (!abort.signal.aborted && needsFolderAllowed(e)) setNeedsAllow(true);
+        else setError(abort.signal.aborted ? "The meeting was stopped. Nothing was filed." : e instanceof Error ? e.message : String(e));
+        setPhase("failed");
+      },
+    );
+  };
+  const stop = () => abortRef.current?.abort();
+  /** The user's own click: allow the folder, then hold the meeting they asked for. */
+  const allowAndStart = () => {
+    if (!projectRoot) return;
+    deps.allowProject(projectRoot).then(start, (e: unknown) => {
+      setNeedsAllow(false);
+      setError(e instanceof Error ? e.message : String(e));
+    });
+  };
+  const done = view !== null && phase === "done";
+  const toggleSound = () => {
+    const next = { ...sound, on: !sound.on };
+    changeSound(next);
+    if (!next.on && view) endReading(view.lines);
+  };
+
+  return (
+    <section className="mt-screen st-root" aria-label="Status meeting">
+      <header className="mt-head">
+        <div>
+          <h2 className="mt-title">Status meeting</h2>
+          <p className="mt-hint">The agents below report the current state of the open project. Each status comes from checks the app runs itself; the model only writes the discussion.</p>
+        </div>
+        <div className="mt-actions">
+          {phase === "running"
+            ? <Button onClick={stop} tone="danger">Stop</Button>
+            : <Button onClick={start} tone="primary" disabled={!projectRoot}>{view ? "Start a new meeting" : "Start meeting"}</Button>}
+          <Button onClick={deps.openModelSettings} label="Choose the meeting's model in Settings, Model routing">Model…</Button>
+        </div>
+      </header>
+      <div className="mt-sound" role="group" aria-label="Sound and captions">
+        {canSpeak
+          ? (
+            <>
+              <Chip label="Sound" active={sound.on} onClick={toggleSound} />
+              <label className="mt-volume">
+                <span className="mt-hint">Volume</span>
+                <input type="range" min={0} max={100} step={5} value={sound.volume} disabled={!sound.on} aria-label="Voice volume" onChange={(e) => changeSound({ ...sound, volume: Number(e.target.value) })} />
+              </label>
+            </>
+          )
+          : <span className="mt-hint">This window has no voice, so the meeting is shown as captions only.</span>}
+        <Chip label="CC" active={sound.captions} onClick={() => changeSound({ ...sound, captions: !sound.captions })} />
+        {done && view && canSpeak && sound.on && (spoken !== null
+          ? <Button onClick={() => endReading(view.lines)}>Stop voice</Button>
+          : <Button onClick={() => readAloud(view.lines)}>Read aloud</Button>)}
+      </div>
+      {projectRoot && <AgentsPanel agents={agents} disabled={phase === "running"} onChange={changeAgents} initialAdding={initialAdding} />}
+      {!projectRoot && <StatusBanner severity="info" message="Open a project to hold a status meeting about it." />}
+      {phase === "running" && <p className="mt-running" role="status">The agents are checking the project and meeting now. This usually takes under a minute.</p>}
+      {error && <StatusBanner severity="error" message={error} />}
+      {needsAllow && projectRoot && (
+        <div className="mt-allow">
+          <StatusBanner severity="warning" message="This project folder is not on your allowed list yet, so the agents may not read it. Allowing it lets the app's agents and tasks read and edit files in this folder, the same as adding it under Library → Sources → Repositories." />
+          <div className="mt-actions"><Button tone="primary" onClick={allowAndStart}>Allow this folder and start</Button></div>
+        </div>
+      )}
+      {/* Only the run that just finished: after a stopped or failed run an older result would read as current. */}
+      {done && view && (
+        <div className="mt-stage" data-captions={sound.captions}>
+          <MeetingResult view={view} captions={sound.captions} onOpenLibrary={deps.openLibrary} />
+          {sound.captions && <Captions lines={view.lines} revealed={revealed} spoken={spoken} />}
+        </div>
+      )}
+    </section>
+  );
+}
+```
+
+In `ui/screens/meeting/index.tsx`:
+
+(a) add the import `import { createVoice, readSound, writeSound } from "./speech.ts";` below the import of `./agents.ts`;
+
+(b) add these three members to the `deps` object, after `writeAgents`:
+
+```tsx
+    voice: createVoice(),
+    readSound: () => readSound(),
+    writeSound: (prefs) => writeSound(prefs),
+```
+
+In `ui/screens/meeting/meeting.css`:
+
+(c) in the first rule, `.mt-screen`, change `max-width: 920px` to `max-width: 1180px` (the screen now has a side panel);
+
+(d) add at the end:
+
+```css
+.mt-sound { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.mt-volume { display: flex; align-items: center; gap: 6px; }
+.mt-stage { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
+.mt-stage[data-captions="true"] { grid-template-columns: minmax(0, 1fr) minmax(260px, 380px); }
+.mt-main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.mt-cc { display: flex; flex-direction: column; gap: 8px; min-width: 0; position: sticky; top: 0; max-height: 70vh; }
+.mt-cc .mt-lines { overflow-y: auto; }
+.mt-cc .mt-line { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.mt-line[aria-current="true"] { background: color-mix(in srgb, var(--tok-color-accent) 14%, var(--tok-color-surface)); }
+@media (max-width: 760px) { .mt-stage[data-captions="true"] { grid-template-columns: minmax(0, 1fr); } }
+```
+
+- [ ] **Step 4: The screen's render tests**
+
+In `ui/screens/meeting/tests/entry.ts`, add the line `export * from "../speech.ts";`.
+
+In `ui/screens/meeting/tests/components.test.mjs`:
+
+(a) Directly above the `deps` function add:
+
+```js
+const voice = (available = true) => ({ available, voiceCount: () => 2, unlock: noop, cancel: noop, speak: async () => {} });
+```
+
+and add these three members to the object `deps()` returns: `voice: voice(),`, `readSound: () => M.DEFAULT_SOUND,`, `writeSound: noop,`.
+
+(b) Add these tests at the end:
+
+```js
+test("sound and captions controls: both on by default, with a volume slider", () => {
+  const out = html(h(M.MeetingScreen, { active: true, projectRoot: "/p", deps: deps() }));
+  assert.match(out, /aria-label="Sound and captions"/);
+  assert.match(out, /aria-pressed="true"[^>]*><span class="ui-chip-label">Sound<\/span>/);
+  assert.match(out, /aria-pressed="true"[^>]*><span class="ui-chip-label">CC<\/span>/);
+  assert.match(out, /type="range"[^>]*aria-label="Voice volume"/);
+  assert.doesNotMatch(out, /Read aloud|Stop voice/, "nothing to read before a meeting");
+});
+
+test("a finished meeting can be read aloud again, and its lines are at the side as captions", () => {
+  const out = html(h(M.MeetingScreen, { active: true, projectRoot: "/p", deps: deps(), initial: view() }));
+  assert.match(out, />Read aloud</);
+  assert.match(out, /class="mt-stage" data-captions="true"/);
+  assert.match(out, /<aside class="mt-cc" aria-label="Captions">/);
+  assert.equal((out.match(/class="mt-line"/g) ?? []).length, 3);
+});
+
+test("with captions off the lines are hidden and the screen says how to get them back", () => {
+  const off = { ...deps(), readSound: () => ({ on: false, volume: 80, captions: false }) };
+  const out = html(h(M.MeetingScreen, { active: true, projectRoot: "/p", deps: off, initial: view() }));
+  assert.doesNotMatch(out, /mt-cc|class="mt-line"/);
+  assert.match(out, /Captions are off\. Turn on CC to read what the agents said\./);
+  assert.match(out, /aria-pressed="false"[^>]*><span class="ui-chip-label">CC<\/span>/);
+  assert.doesNotMatch(out, /Read aloud/, "sound is off");
+});
+
+test("a window without speech synthesis shows captions only and says so", () => {
+  const out = html(h(M.MeetingScreen, { active: true, projectRoot: "/p", deps: { ...deps(), voice: voice(false) }, initial: view() }));
+  assert.match(out, /This window has no voice, so the meeting is shown as captions only\./);
+  assert.doesNotMatch(out, /ui-chip-label">Sound<|Voice volume|Read aloud/);
+  assert.equal((out.match(/class="mt-line"/g) ?? []).length, 3);
+});
+
+test("captions show only the lines spoken so far and mark the one being spoken", () => {
+  const lines = [{ speaker: "Moderator", text: "Welcome." }, { speaker: "Docs agent", text: "All fine." }, { speaker: "Note taker", text: "Summary: fine." }];
+  const out = html(h(M.Captions, { lines, revealed: 2, spoken: 1 }));
+  assert.equal((out.match(/class="mt-line"/g) ?? []).length, 2);
+  assert.doesNotMatch(out, /Summary: fine\./);
+  assert.match(out, /aria-current="true"[^>]*>.*Docs agent/s);
+  assert.equal((out.match(/aria-current/g) ?? []).length, 1);
+  assert.match(html(h(M.Captions, { lines, revealed: 0, spoken: null })), /The captions appear here as the agents speak\./);
+});
+```
+
+Run: `node --test --experimental-strip-types ui/screens/meeting/tests/*.test.mjs`. Expected: PASS (31 tests). If React writes an attribute in another order or escaping than a regular expression expects, adjust only that spelling in the expression, never what is asserted, and report it.
+
+- [ ] **Step 5: Changelog**
+
+In `CHANGELOG.md`, in the `## [Unreleased]` entry that begins `- **Status meeting:**`, add these two sentences directly after the sentence that ends `filed in the Library like a captured meeting.`:
+
+```
+Choose who attends: remove an agent, or add one of your own for a folder of the project (New agent). The agents read the meeting aloud in their own voices, with a Sound switch and a volume control, and the text shows at the side as captions (CC).
+```
+
+Re-wrap that entry's lines to at most 120 characters, keeping the two-space continuation indent. Change nothing else in the file.
+
+- [ ] **Step 6: Run everything this task touches**
+
+From the repo root:
+
+```bash
+node --test --experimental-strip-types ui/screens/meeting/tests/*.test.mjs ui/screens/live/tests/*.test.* ui/screens/shell/tests/no-duplicate-helpers.test.mjs
+make typecheck-desktop
+make lint-ui
+```
+
+Expected: every test passes, and the type check and the lint exit 0.
+
+
+### What the build, a first real use and the review added to Tasks 8 to 10 (2026-12-05)
+
+The three large code blocks of Task 10 above (`speech.ts`, its test, `MeetingScreen.tsx`) show the final files. Differences from the plan text elsewhere:
+
+**Found by using it.** The user's first Start answered "The project is not allowed." The tasks route runs only in a folder on the account's allowed list (`user_repos`, the list Library → Sources → Repositories manages), and the open project was not on it. Two changes:
+
+- The Agent tab recognises that refusal by its code (`project_not_allowed`) and offers **Allow this folder and start**, which posts the folder to `/auth/me/repos` and then holds the meeting. It says what allowing means (agents and tasks may then read and edit files there) and it is the user's own click, never automatic.
+- The route's message for every task now says what to do: "This project folder is not on your allowed list. Add it under Library → Sources → Repositories, then run again."
+- The screen's buttons looked plain: the kit's `Button`, `Field` and input take their sizes from variables on `.st-root`. The screen's root now carries that class, and `meeting.css` undoes the page layout `.st-root` also sets.
+
+**From Task 9's build.** `MeetingArgs` is a type alias, not an interface, so it is assignable to the runner's `Record<string, unknown>` args.
+
+**Review (Sonnet 5.5): approve with fixes, no High finding.** It confirmed the folder agents' git safety by running the pathspec checks in a throwaway repository (`:(literal)` lists nothing for a glob, does not follow a tracked symlink, and `.git` returns nothing).
+
+| Finding | Fix |
+|---|---|
+| Medium: `speechChunks` used a regex lookbehind, which WebKit before 16.4 (macOS 12 to 13.2, the app's minimum) cannot parse; the Agent tab's module would not load there | Sentence ends are found with `matchAll`; a test fails if a lookbehind comes back |
+| Medium: the voice kept reading after the user left the Agent tab or the Live section, where its Stop button is out of reach | The screen stops the voice when it is not shown, and a meeting that finishes while it is not shown is not read aloud |
+| Medium: with the repository as a clone under `code/<name>`, a folder agent's folder was read relative to the clone, while the screen says "Folder in the project" | `collectRepoStatus` maps the project-relative folder into the clone; a folder outside the clone is `unknown` with the reason |
+| Low: an utterance that never reports its end would hang the reading on that line | A watchdog per piece (15 s plus 100 ms per character) moves on |
+| Low: voices that load during a reading could move a speaker to another voice | The voice count is read once per reading |
+| Low: captions followed the voice with `scrollIntoView`, which also scrolled the page | Only the captions list scrolls |
+| Low: "Add back" and "Add agent" stayed enabled while a meeting ran | Disabled while running; "Add back" buttons have their own accessible names |
+
+Left as they are: entries beyond 6 folder agents are refused by the route before the task sees them; a phone's task list does not show the list args, so a phone holds the meeting with the four built-in agents.
+
+Not verified anywhere: real speech output. The voice is tested against a stand-in engine only.
