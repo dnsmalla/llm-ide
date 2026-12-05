@@ -5,6 +5,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { config } from '../core/config.mjs';
 import { logger } from '../core/logger.mjs';
 
 export const CLONE_REDEEM_KEY_FILE = 'clone-redeem.key';
@@ -70,4 +71,13 @@ export function redeemKeyMatches(given, expected) {
   // Hex only: a multibyte value of the same character length would make timingSafeEqual throw.
   if (typeof given !== 'string' || typeof expected !== 'string' || !/^[0-9a-f]{64}$/.test(given) || given.length !== expected.length) return false;
   return timingSafeEqual(Buffer.from(given), Buffer.from(expected));
+}
+
+/** A core the app started for this person: not a hub, bound to loopback only, and this request came from a loopback socket. */
+export function isLocalCoreRequest(req) {
+  const peer = String(req?.socket?.remoteAddress || '');
+  // Behind a reverse proxy every request arrives from loopback, so a proxied core is never "local".
+  return !config.hub && !config.allowRemote && !config.trustProxy && !req?.headers?.['x-forwarded-for']
+    && LOOPBACK_HOSTS.has(String(config.host || '').toLowerCase())
+    && (peer === '127.0.0.1' || peer === '::1' || peer === '::ffff:127.0.0.1');
 }

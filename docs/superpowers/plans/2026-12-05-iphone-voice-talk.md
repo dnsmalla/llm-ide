@@ -29,9 +29,9 @@ Not in this plan: Talk in the background or on the lock screen (needs the `audio
 
 ## Open checks (before Task 1, the orchestrating session)
 
-- [ ] **Web search in `auto_read_only`.** Research needs it. Read `extension/llm_agent/` mode tool lists: if `auto_read_only` excludes the web-search/fetch tools, stop and ask the user (changing a mode's tool set is a security decision).
-- [ ] **The CLI on the server.** `connect-over-ssh.md` says turns use the server's Claude CLI when signed in with `claude login`. Confirm that a phone `chat.send` turn on an SSH core runs on that login (no `claude.apiKey` in the vault), by reading `providers/` dispatch for SSH cores.
-- [ ] **API version.** Task 1 changes who may call `/host-api/pin`; if the answer shape stays the same, no wire change. Task 2 adds no field. If either adds one: bump `SERVER_API_VERSION` and the three docs (memory `ci-state`).
+- [x] **Web search in `auto_read_only`.** Research needs it. Read `extension/llm_agent/` mode tool lists: if `auto_read_only` excludes the web-search/fetch tools, stop and ask the user (changing a mode's tool set is a security decision).
+- [x] **The CLI on the server.** `connect-over-ssh.md` says turns use the server's Claude CLI when signed in with `claude login`. Confirm that a phone `chat.send` turn on an SSH core runs on that login (no `claude.apiKey` in the vault), by reading `providers/` dispatch for SSH cores.
+- [x] **API version.** Task 1 changes who may call `/host-api/pin`; if the answer shape stays the same, no wire change. Task 2 adds no field. If either adds one: bump `SERVER_API_VERSION` and the three docs (memory `ci-state`).
 
 ## Global Constraints
 
@@ -47,14 +47,16 @@ Not in this plan: Talk in the background or on the lock screen (needs the `audio
 
 **Files:** `extension/routes/host-api/http-routes.mjs` (the gate at the top of the handler), `extension/server/clone-redeem-key.mjs` (read only: `isCloneRedeemServerMode`, `currentCloneRedeemKey`, `redeemKeyMatches`), test `extension/tests/host-api-ssh-pairing.test.mjs` (new).
 
-- [ ] Write the failing tests first:
+- [x] Write the failing tests first:
   - SSH server mode (`LLMIDE_SSH_SERVER=1`, redeem key set), JWT + correct `x-llmide-redeem-key` → `POST /host-api/pin` 200 with `{ pin, expiresAt, port, fingerprint, addresses }`.
   - Same, wrong key / missing key / key of the wrong shape → 403 `HOST_PROOF_REQUIRED`, constant-time compare (reuse `redeemKeyMatches`).
   - Not SSH server mode, correct-looking redeem key → 403 (the key is no proof on a local core).
   - `GET /host-api/devices` and `DELETE /host-api/devices/:id` follow the same rule.
   - A different `HOST_PROOF_REQUIRED` route (e.g. `/kb/issues/detail`) with the redeem key on an SSH core → still 403.
-- [ ] Gate: `hub` → role (unchanged); else `isCloneRedeemServerMode() && redeemKeyMatches(header, currentCloneRedeemKey())` → allowed; else `verifyBusHostProof` (unchanged). Audit a refused attempt as today.
-- [ ] `cd extension && node --test tests/host-api-ssh-pairing.test.mjs tests/host-api-*.test.mjs` green.
+- [x] Gate: `hub` → role (unchanged); else `isCloneRedeemServerMode() && redeemKeyMatches(header, currentCloneRedeemKey())` → allowed; else `verifyBusHostProof` (unchanged). Audit a refused attempt as today.
+- [x] `cd extension && node --test tests/host-api-ssh-pairing.test.mjs tests/host-api-*.test.mjs` green.
+- [x] Review (Sonnet 5.5): no High/Medium. Adopted: the key counts only on a loopback, unproxied request (`isLocalCoreRequest`, moved from `server/auth-routes.mjs` into `server/clone-redeem-key.mjs` so both gates share it) and tests for hub, a proxied request and path tricks. Not adopted: a bucket on a wrong key (256-bit key, constant-time) and a pin-mint audit row (the proof path has none either).
+- [x] Open checks result (2026-12-05): `WebSearch`/`WebFetch` are in the read-only built-ins (`llm_agent/sdk/engine.mjs` `V2_BUILTIN_ALLOWED_TOOLS`); phone turns run with `allowAmbientAuth: true` (`routes/agent-v2.mjs`), so with no vault key they use the server's `claude login`; no wire change in Task 1, no API bump.
 
 ### Task 2: The SSH core's v1 listener binds to Tailscale only
 

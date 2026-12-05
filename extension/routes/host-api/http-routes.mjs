@@ -10,6 +10,10 @@
 //   GET    /host-api/devices       { devices: [...] }         the user's paired devices (never a token)
 //   DELETE /host-api/devices/:id   { revoked }                revoke one device and drop its live sessions
 //
+// ADR 0024: an SSH server core never gets the bus host proof, so there the SSH redeem key (x-llmide-redeem-key, sent
+// by the Rust host over its verified SSH forward) is the proof for pairing (pin, devices) only, and only from a
+// loopback, unproxied request; push keeps the proof.
+//
 // Order: proof/role first (403 HOST_PROOF_REQUIRED or ROLE_DENIED), then the flag (404 HOST_API_DISABLED), so an
 // unproven caller learns nothing about the flag. The PIN is returned once and never logged.
 import { networkInterfaces } from 'node:os';
@@ -18,6 +22,7 @@ import { sendError } from '../../core/errors.mjs';
 import { config } from '../../core/config.mjs';
 import { logger } from '../../core/logger.mjs';
 import { verifyBusHostProof } from '../../core/host-approval.mjs';
+import { currentCloneRedeemKey, isCloneRedeemServerMode, isLocalCoreRequest, redeemKeyMatches } from '../../server/clone-redeem-key.mjs';
 import fs from 'node:fs';
 import { requireRole } from '../../server/auth.mjs';
 import { getDb } from '../../kb/db.mjs';
@@ -65,7 +70,9 @@ export async function handleHostApiRoute(req, res, opts = {}) {
   }
 }
 
-async function route(req, res, { hostApi = () => null, enabled = config.hostApiMode !== 'off', hub = config.hub, env = process.env, audit = sharedAuditSink, interfaces = networkInterfaces, pushDeps = {} }) {
+const isPairingPath = (path) => path === '/host-api/pin' || path === '/host-api/devices' || path.startsWith('/host-api/devices/');
+
+async function route(req, res, { hostApi = () => null, enabled = config.hostApiMode !== 'off', hub = config.hub, env = process.env, audit = sharedAuditSink, interfaces = networkInterfaces, pushDeps = {}, redeemKey = () => (isCloneRedeemServerMode({ env, hub, host: config.host }) ? currentCloneRedeemKey() : null) }) {
   const path = String(req.url || '').split('?')[0];
   const userId = req.user?.id;
   if (hub) {
@@ -75,7 +82,7 @@ async function route(req, res, { hostApi = () => null, enabled = config.hostApiM
     try { requireRole(getDb(), req, 'member'); } catch (e) {
       return fail(res, e.status ?? 403, e.code ?? 'ROLE_DENIED', e.message);
     }
-  } else if (!verifyBusHostProof(req, env)) {
+  } else if (!verifyBusHostProof(req, env) && !(isPairingPath(path) && isLocalCoreRequest(req) && redeemKeyMatches(req.headers['x-llmide-redeem-key'], redeemKey()))) {
     return fail(res, 403, 'HOST_PROOF_REQUIRED', 'This route is for the desktop app only');
   }
   if (!enabled) return fail(res, 404, 'HOST_API_DISABLED', 'Host API is not enabled on this core');

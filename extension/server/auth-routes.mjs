@@ -35,7 +35,7 @@ import { listProjectsForUser, repoRootRefusal } from '../kb/projects.mjs';
 import { enforceRouteAuthority } from './route-authority.mjs';
 import { signInCli, signOutCli } from './cli-login.mjs';
 import { verifyBusHostProof } from '../core/host-approval.mjs';
-import { currentCloneRedeemKey, isCloneRedeemServerMode, redeemKeyMatches } from './clone-redeem-key.mjs';
+import { currentCloneRedeemKey, isCloneRedeemServerMode, isLocalCoreRequest, redeemKeyMatches } from './clone-redeem-key.mjs';
 import { issuePairCode, redeemPairCode } from './pair-codes.mjs';
 import { requireRole } from './auth.mjs';
 
@@ -114,17 +114,6 @@ export function isAuthRoute(url) {
       || path === '/auth/slack/start'
       || path === '/auth/slack/callback'
       || path === '/auth/slack/status';
-}
-
-const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
-
-/** A core the app started for this person: not a hub, bound to loopback only, and this request came from a loopback socket. */
-function isLocalCoreRequest(req) {
-  const peer = String(req?.socket?.remoteAddress || '');
-  // Behind a reverse proxy every request arrives from loopback, so a proxied core is never "local".
-  return !config.hub && !config.allowRemote && !config.trustProxy && !req?.headers?.['x-forwarded-for']
-    && LOOPBACK_HOSTS.has(String(config.host || '').toLowerCase())
-    && (peer === '127.0.0.1' || peer === '::1' || peer === '::ffff:127.0.0.1');
 }
 
 const resetDir = () => path.join(config.dataDir ?? path.dirname(config.dbPath), 'password-reset');
