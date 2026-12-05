@@ -108,7 +108,7 @@ Not in this plan: Talk in the background or on the lock screen (needs the `audio
 
 - [ ] `docs/how-to/connect-over-ssh.md`: section "Phone Talk over Tailscale" (Tailscale on the server and phone, the switch, pair from Settings, the server core must be running: connect once after a server reboot).
 - [ ] `extension/CLAUDE.md` Host API bullet: the SSH pairing authority and the Tailscale-only bind.
-- [ ] `CHANGELOG.md`, `docs/superpowers/ROADMAP.md` (Now), ADR 0024 status to Accepted once the user approves the security decision.
+- [ ] `CHANGELOG.md`, `docs/superpowers/ROADMAP.md` (Now), ADR 0024 status: Accepted 2026-12-05 (done).
 - [ ] Memory `ssh-mode-no-host-proof`: the decision taken (pairing only, by redeem key).
 
 ## Gate (the orchestrating session)

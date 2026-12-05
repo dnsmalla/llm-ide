@@ -1,13 +1,13 @@
 ---
 title: "0024. iPhone Talk runs on the SSH server core, reached over Tailscale"
-status: proposed
+status: accepted
 date: 2026-12-05
 amends: "0020 (with the desktop off there is AI for Talk when an SSH server core runs); 0023 (the SSH redeem key also authorises phone pairing on that core)"
 ---
 
 # ADR 0024: iPhone Talk runs on the SSH server core, reached over Tailscale
 
-**Status:** Proposed (2026-12-05). Plan: `docs/superpowers/plans/2026-12-05-iphone-voice-talk.md`.
+**Status:** Accepted (user decision 2026-12-05). Plan: `docs/superpowers/plans/2026-12-05-iphone-voice-talk.md`.
 **Builds on:** [ADR 0020](0020-box-encrypted-sync.md) (desktop off: snapshots and queued prompts only),
 [ADR 0023](0023-local-owner-auto-signin.md) (the SSH server core's redeem key).
 
