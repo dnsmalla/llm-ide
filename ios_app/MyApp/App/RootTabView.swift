@@ -1,10 +1,10 @@
 import SwiftUI
 import SharedProtocol
 
-/// The paired shell: Ask first, then Talk (voice-only research, no text field), then Work (Execute / Auto Tasks / Loop / Changes behind one segmented
-/// switch), the read-only History (Host API v1 `read` or offline sync) and Settings. Ask is the surface
-/// people open the app for, so it is the landing tab and the only one that badges when the desktop needs
-/// an answer. Work groups the four host-gated screens so the bar never exceeds iOS's five-tab limit
+/// The paired shell: Talk first, a segmented Talk | Type switch (Talk is voice-only research, no text field; Type is the
+/// typed Ask chat), then Work (Execute / Auto Tasks / Loop / Changes behind one segmented switch), the read-only
+/// History (Host API v1 `read` or offline sync) and Settings. The first tab is the landing tab and the only one that
+/// badges when the desktop needs an answer. Work groups the four host-gated screens so the bar never exceeds iOS's five-tab limit
 /// (a sixth would collapse into the system "More" tab).
 struct RootTabView: View {
     let deviceName: String
@@ -15,7 +15,7 @@ struct RootTabView: View {
     @EnvironmentObject var projectsStore: ProjectsStore
     @EnvironmentObject var connectionStore: ConnectionStore
 
-    enum Tab: Hashable { case chat, talk, work, history, settings }
+    enum Tab: Hashable { case chat, work, history, settings }
     @State private var selection: Tab = .chat
     @State private var showLiveScanner = false
     /// The Talk server's pairing and turn loop, built once by AppModel (its own store and connection).
@@ -43,22 +43,11 @@ struct RootTabView: View {
     var body: some View {
         TabView(selection: $selection) {
             NavigationStack {
-                if connectionStore.hasDevice, !connection.requiresRepair {
-                    LlmIdeControlView(embedded: true)
-                        .safeAreaInset(edge: .top, spacing: 0) {
-                            ContextBar(deviceName: deviceName)
-                        }
-                } else {
-                    LiveChatPairingView(message: connection.requiresRepair ? connection.errorMessage : nil) { showLiveScanner = true }
-                }
+                TalkHubView(deviceName: deviceName, talk: talk, onScan: { showLiveScanner = true })
             }
-            .tabItem { Label("Ask", systemImage: selection == .chat ? "bubble.left.and.bubble.right.fill" : "bubble.left.and.bubble.right") }
-            .badge(llmIdeStore.pendingApproval == nil ? 0 : 1)
+            .tabItem { Label("Talk", systemImage: "waveform") }
+            .badge(TalkHubView.typeNeedsAnswer(llmIdeStore) ? 1 : 0)
             .tag(Tab.chat)
-
-            NavigationStack { TalkView(talk: talk) }
-                .tabItem { Label("Talk", systemImage: "waveform") }
-                .tag(Tab.talk)
 
             if !workSections.isEmpty {
                 NavigationStack { WorkView(sections: workSections) }
@@ -116,6 +105,61 @@ struct RootTabView: View {
         guard connection.servesV1Read else { return }
         usageStore.refresh()
         Task { await connection.reads.refresh() }
+    }
+}
+
+// MARK: — Talk tab
+
+/// The first tab: Talk (voice-only research) or Type (the typed Ask chat), behind one segmented switch. Only the
+/// selected segment is shown, so its onDisappear runs on a switch: TalkView stops the voice loop and closes its
+/// connection, and the Type chat cancels dictation. Each segment sets its own title and toolbar while shown.
+struct TalkHubView: View {
+    let deviceName: String
+    let talk: TalkService
+    let onScan: () -> Void
+    @EnvironmentObject var connection: ConnectionService
+    @EnvironmentObject var connectionStore: ConnectionStore
+    @EnvironmentObject var llmIdeStore: LlmIdeChatStore
+
+    enum Mode: Hashable { case talk, type }
+    @State private var mode: Mode = .talk
+
+    /// A pending command or tool approval, either one, means the desktop needs an answer in Type.
+    static func typeNeedsAnswer(_ store: LlmIdeChatStore) -> Bool {
+        store.pendingApproval != nil || store.pendingToolApproval != nil
+    }
+
+    var body: some View {
+        Group {
+            if mode == .talk {
+                TalkView(talk: talk)
+            } else {
+                typeChat
+            }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            Picker("Talk or type", selection: $mode) {
+                Text("Talk").tag(Mode.talk)
+                Text(Self.typeNeedsAnswer(llmIdeStore) ? "Type •" : "Type").tag(Mode.type)
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, DesignSystem.Spacing.md)
+            .padding(.vertical, DesignSystem.Spacing.xs)
+            .background(.bar)
+        }
+    }
+
+    /// The former Ask tab, unchanged.
+    @ViewBuilder
+    private var typeChat: some View {
+        if connectionStore.hasDevice, !connection.requiresRepair {
+            LlmIdeControlView(embedded: true)
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    ContextBar(deviceName: deviceName)
+                }
+        } else {
+            LiveChatPairingView(message: connection.requiresRepair ? connection.errorMessage : nil, onScan: onScan)
+        }
     }
 }
 
