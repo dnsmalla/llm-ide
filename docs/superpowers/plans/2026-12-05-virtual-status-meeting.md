@@ -7140,3 +7140,845 @@ Two Haiku 5.5 implementers applied the tasks (core; UI) and their files were com
 - A saved chat holds at most 200 lines (the registry's limit for `file`). A longer chat is saved without its end, and the screen says so before the user saves.
 - After a folder refusal, Allow asks the one refused question again, not the rest of an Ask everyone round.
 - Settings shows Meeting voices also in a build without the Auto Tasks feature, where the Agent tab does not exist.
+
+
+---
+
+## Follow-up 7 (2026-12-05): the Moderator is the app or the user, and a microphone
+
+User, on seeing the meeting room work: "the moderator is user so user need to start the meeting, without him no other process needs. And I want all to in speaker for moderator, no text." Then: "wait, moderator can be agent or user, so can you make toggle that, so that can work current and user." Asked what "all in speaker, no text" means, the user chose: **"I talk, not type"**: a microphone button; macOS Dictation writes what they say into the message box, and Send (or Enter) sends it.
+
+**Design.**
+
+| Part | What it does |
+|---|---|
+| Moderator switch | A **Moderator** card in the setup with two choices, **Agent** and **You**. Kept on this computer. It applies to the meeting that starts next; a meeting keeps the Moderator it started with |
+| Moderator: Agent | As before: the app's Moderator opens the meeting and asks when it is not clear who is meant; the user is "You" |
+| Moderator: You | The user is the Moderator. A note of the app (not a speaker) opens the chat; the user's messages carry the name Moderator, on the screen and in the saved meeting; the app's Moderator never speaks: its "who should answer?" is a note, and nothing of it is read aloud. In the room the Moderator's seat says "You" |
+| Microphone | A **Speak** button beside the message box, on the Mac app only. It starts macOS Dictation in the box (the host commands the Chat composer already uses); the button shows Stop while it listens. It is stopped when a question goes out, so that it does not write down the agents' voices, and it is disabled while an agent is asked or read aloud |
+
+**How it is built.** UI only: the core is not changed (the task files whatever speaker names the chat holds, and "Moderator" was already a name no agent can take). `chat.ts` carries who moderates in its state and gets a fourth message role, `note` (shown, never read aloud, never saved). `dictation.ts` holds the microphone: a small controller without React (`createDictation`, tested) and the hook around it.
+
+**Not in this follow-up:** speech recognition by the app itself (the Mac web view refuses it, so the system's Dictation does the listening); a microphone on Windows and Linux; sending by voice (the user presses Send or Enter).
+
+### Task 14: The Moderator switch and the microphone
+
+**Files:**
+- Create: `ui/screens/meeting/dictation.ts`, `ui/screens/meeting/tests/dictation.test.mjs`
+- Modify: `ui/screens/meeting/chat.ts`, `ui/screens/meeting/agents.ts`, `ui/screens/meeting/MeetingScreen.tsx`, `ui/screens/meeting/meeting.css`, `ui/screens/meeting/index.tsx`, `ui/screens/meeting/tests/chat.test.mjs`, `ui/screens/meeting/tests/agents.test.mjs`, `ui/screens/meeting/tests/components.test.mjs`, `ui/screens/meeting/tests/entry.ts`, `CHANGELOG.md`, `ui/screens/welcome/help.ts`
+
+**Interfaces:**
+- Produces (`chat.ts`): `ModeratorKind` (`"agent" | "user"`), `ChatState.moderator`, the `start` action's optional `moderator`, the message role `"note"`.
+- Produces (`agents.ts`): `readModerator(storage?)`, `writeModerator(kind, storage?)`.
+- Produces (`dictation.ts`): `DictationHost` `{ available, start(), stop() }`, `createDictation(host, events)` → `{ toggle(), stop(), ended() }`, `useDictation(host, box, draft, active)` → `{ listening, error, toggle, stop }`, `DICTATION_IDLE_MS`.
+- `MeetingDeps` gains `readModerator()`, `writeModerator(kind)`, `dictation: DictationHost`. `Room` gains the optional `you` (the name of the seat that is the user's).
+
+- [ ] **Step 1: Who moderates, in the chat's model (failing tests, then the model)**
+
+**Change `ui/screens/meeting/tests/chat.test.mjs`** (apply this diff exactly):
+
+```diff
+diff --git a/ui/screens/meeting/tests/chat.test.mjs b/ui/screens/meeting/tests/chat.test.mjs
+index e8faebc58..021607fa0 100644
+--- a/ui/screens/meeting/tests/chat.test.mjs
++++ b/ui/screens/meeting/tests/chat.test.mjs
+@@ -73,3 +73,18 @@ test("a question asked again because it got no answer is written once; after an
+   s = chatReducer(chatReducer(s, { type: "reply", reply: reply() }), ask);
+   assert.equal(s.messages.filter((m) => m.role === "user").length, 2);
+ });
++
++test("with the user as Moderator: a note opens the meeting, the user speaks as Moderator, and the app's own Moderator line is a note", () => {
++  let s = run({ type: "start", attendees: ["Code agent"], moderator: "user" });
++  assert.deepEqual([s.phase, s.moderator, s.messages.length], ["open", "user", 1]);
++  assert.deepEqual([s.messages[0].role, s.messages[0].speaker], ["note", ""]);
++  assert.match(s.messages[0].text, /^You are the Moderator\. Here: Code agent\./);
++  s = chatReducer(s, { type: "ask", text: "hello", to: null });
++  assert.deepEqual([s.messages.at(-1).role, s.messages.at(-1).speaker], ["user", "Moderator"]);
++  s = chatReducer(s, { type: "reply", reply: reply({ speaker: "Moderator", status: null, facts: [], text: "Who should answer?", model: null }) });
++  assert.deepEqual([s.messages.at(-1).role, s.messages.at(-1).speaker, s.messages.at(-1).text], ["note", "", "Who should answer?"]);
++  s = chatReducer(chatReducer(s, { type: "ask", text: "Code agent, status?", to: null }), { type: "reply", reply: reply() });
++  assert.deepEqual(transcriptLines(s.messages), ["Moderator\thello", "Moderator\tCode agent, status?", "Code agent\tWarning. Three files wait."], "notes are not saved");
++  assert.equal(run({ type: "start", attendees: ["Code agent"] }).moderator, "agent", "the app's Moderator unless the user chose otherwise");
++  assert.equal(chatReducer(s, { type: "reset" }), EMPTY_CHAT);
++});
+```
+
+**Change `ui/screens/meeting/tests/agents.test.mjs`** (apply this diff exactly):
+
+```diff
+diff --git a/ui/screens/meeting/tests/agents.test.mjs b/ui/screens/meeting/tests/agents.test.mjs
+index 796120e80..490b11409 100644
+--- a/ui/screens/meeting/tests/agents.test.mjs
++++ b/ui/screens/meeting/tests/agents.test.mjs
+@@ -1,7 +1,8 @@
+ import { test } from "node:test";
+ import assert from "node:assert/strict";
+ import {
+-  DEFAULT_AGENTS, addFolderAgent, attendees, meetingArgs, normalizeFolder, readAgents, removeAgent, removedBuiltins, restoreBuiltin, writeAgents,
++  DEFAULT_AGENTS, addFolderAgent, attendees, meetingArgs, normalizeFolder, readAgents, readModerator, removeAgent, removedBuiltins, restoreBuiltin, writeAgents,
++  writeModerator,
+ } from "../agents.ts";
+ 
+ function memoryStorage() {
+@@ -68,3 +69,13 @@ test("the list is kept per project, and a damaged record falls back to the defau
+   storage.setItem("llmide.meeting.agents.v1:/p/none", JSON.stringify({ off: ["docs", "code", "graph", "selfHeal"], custom: [] }));
+   assert.deepEqual(readAgents("/p/none", storage), DEFAULT_AGENTS, "a stored list with nobody in it is not kept");
+ });
++
++test("who moderates is kept: the app's Moderator unless the user chose themselves", () => {
++  const storage = memoryStorage();
++  assert.equal(readModerator(storage), "agent");
++  writeModerator("user", storage);
++  assert.equal(readModerator(storage), "user");
++  storage.map.set("llmide.meeting.moderator.v1", "nonsense");
++  assert.equal(readModerator(storage), "agent");
++  assert.equal(readModerator({ getItem: () => { throw new Error("blocked"); } }), "agent");
++});
+```
+
+Run (from the repo root): `node --test --experimental-strip-types ui/screens/meeting/tests/chat.test.mjs ui/screens/meeting/tests/agents.test.mjs`
+Expected: FAIL (`readModerator` is not exported; a meeting has no `moderator`).
+
+**Change `ui/screens/meeting/chat.ts`** (apply this diff exactly):
+
+```diff
+diff --git a/ui/screens/meeting/chat.ts b/ui/screens/meeting/chat.ts
+index 4c236dc99..fc33b0988 100644
+--- a/ui/screens/meeting/chat.ts
++++ b/ui/screens/meeting/chat.ts
+@@ -9,7 +9,11 @@ export const MODERATOR = "Moderator";
+ /** The user's name in the chat and in the saved meeting. */
+ export const USER = "You";
+ 
+-export type ChatRole = "user" | "agent" | "moderator";
++/** Who moderates the meeting: the app's Moderator, or the user. */
++export type ModeratorKind = "agent" | "user";
++
++/** "note" is a line of the app itself (not a speaker): it is shown, never read aloud and never saved. */
++export type ChatRole = "user" | "agent" | "moderator" | "note";
+ 
+ export interface ChatMessage {
+   id: number;
+@@ -40,16 +44,18 @@ export type ChatPhase = "idle" | "open" | "ended";
+ 
+ export interface ChatState {
+   phase: ChatPhase;
++  /** Who moderates this meeting; fixed when it starts. */
++  moderator: ModeratorKind;
+   messages: ChatMessage[];
+   /** Who the user is waiting for ("Docs agent", or "the agents" when the core decides), or null. */
+   waiting: string | null;
+   nextId: number;
+ }
+ 
+-export const EMPTY_CHAT: ChatState = Object.freeze({ phase: "idle", messages: [], waiting: null, nextId: 1 }) as ChatState;
++export const EMPTY_CHAT: ChatState = Object.freeze({ phase: "idle", moderator: "agent", messages: [], waiting: null, nextId: 1 }) as ChatState;
+ 
+ export type ChatAction =
+-  | { type: "start"; attendees: readonly string[] }
++  | { type: "start"; attendees: readonly string[]; moderator?: ModeratorKind }
+   | { type: "ask"; text: string; to: string | null }
+   | { type: "reply"; reply: AgentReply }
+   | { type: "failed" }
+@@ -67,7 +73,12 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
+   switch (action.type) {
+     case "start": {
+       const here = action.attendees.join(", ");
+-      return add({ ...EMPTY_CHAT, phase: "open" }, plain("moderator", MODERATOR, `The meeting is open. Here: ${here}. Nobody speaks until you ask: call an agent by name, or use the buttons under the chat.`), null);
++      const moderator = action.moderator ?? "agent";
++      const opened: ChatState = { ...EMPTY_CHAT, phase: "open", moderator };
++      // The user as Moderator opens the meeting themselves: the app only notes who is here.
++      return moderator === "user"
++        ? add(opened, plain("note", "", `You are the Moderator. Here: ${here}. Call an agent by name, or use the buttons under the chat.`), null)
++        : add(opened, plain("moderator", MODERATOR, `The meeting is open. Here: ${here}. Nobody speaks until you ask: call an agent by name, or use the buttons under the chat.`), null);
+     }
+     case "ask": {
+       // One question at a time: a second one waits until the first is answered.
+@@ -76,13 +87,15 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
+       // A question asked again because it got no answer (stopped, failed, folder not allowed yet) is not written twice.
+       const last = state.messages[state.messages.length - 1];
+       if (last?.role === "user" && last.text === action.text) return { ...state, waiting };
+-      return add(state, plain("user", USER, action.text), waiting);
++      // The user speaks under the name Moderator when they moderate.
++      return add(state, plain("user", state.moderator === "user" ? MODERATOR : USER, action.text), waiting);
+     }
+     case "reply": {
+       if (state.phase !== "open") return state;
+       const r = action.reply;
+-      const role: ChatRole = r.speaker === MODERATOR ? "moderator" : "agent";
+-      return add(state, { role, speaker: r.speaker, text: r.text, status: r.status, facts: r.facts, model: r.model, note: r.note }, null);
++      // With the user as Moderator, the app's "who should answer?" is a note: there is no second Moderator to say it.
++      const role: ChatRole = r.speaker !== MODERATOR ? "agent" : state.moderator === "user" ? "note" : "moderator";
++      return add(state, { role, speaker: role === "note" ? "" : r.speaker, text: r.text, status: r.status, facts: r.facts, model: r.model, note: r.note }, null);
+     }
+     case "failed":
+       return state.waiting === null ? state : { ...state, waiting: null };
+@@ -122,7 +135,7 @@ export const MAX_SAVED_LINES = 200;
+ 
+ /** The chat as the core files it: one "Speaker<TAB>text" per message (extension/agents/tasks/status-meeting.mjs fileChat). */
+ export function transcriptLines(messages: readonly ChatMessage[]): string[] {
+-  return messages.slice(0, MAX_SAVED_LINES).map((m) => `${m.speaker}\t${m.text.replace(/\s+/g, " ").slice(0, 1200)}`);
++  return messages.filter((m) => m.role !== "note").slice(0, MAX_SAVED_LINES).map((m) => `${m.speaker}\t${m.text.replace(/\s+/g, " ").slice(0, 1200)}`);
+ }
+ 
+ /** True when the chat holds something worth saving: at least one question and one answer. */
+```
+
+**Change `ui/screens/meeting/agents.ts`** (apply this diff exactly):
+
+```diff
+diff --git a/ui/screens/meeting/agents.ts b/ui/screens/meeting/agents.ts
+index 38b90b97f..1ba1e6bcf 100644
+--- a/ui/screens/meeting/agents.ts
++++ b/ui/screens/meeting/agents.ts
+@@ -2,6 +2,7 @@
+ // name and a folder of the project and reports what git says about that folder (extension/agents/repo-status.mjs
+ // collectFolder). The list lives in the webview's storage, one key per project root. The core checks every value again.
+ import { isRecord } from "../../kit/src/decode.ts";
++import type { ModeratorKind } from "./chat.ts";
+ 
+ export interface BuiltinAgent { id: string; label: string; about: string }
+ export const BUILTIN_AGENTS: readonly BuiltinAgent[] = [
+@@ -28,6 +29,17 @@ const NAME_RE = /^[\p{L}\p{N}][\p{L}\p{N} _-]{0,29}$/u;
+ // "you" is the user's own name in the chat (chat.ts USER).
+ const RESERVED = new Set(["moderator", "note taker", "you", ...BUILTIN_AGENTS.map((a) => a.label.toLowerCase())]);
+ 
++const MODERATOR_KEY = "llmide.meeting.moderator.v1";
++
++/** Who moderates the next meeting, as the user last chose: the app's Moderator unless they chose themselves. */
++export function readModerator(storage: Pick<Storage, "getItem"> | undefined = globalThis.localStorage): ModeratorKind {
++  try { return storage?.getItem(MODERATOR_KEY) === "user" ? "user" : "agent"; } catch { return "agent"; }
++}
++
++export function writeModerator(kind: ModeratorKind, storage: Pick<Storage, "setItem"> | undefined = globalThis.localStorage): void {
++  try { storage?.setItem(MODERATOR_KEY, kind); } catch { /* this session only */ }
++}
++
+ /** A folder as the core accepts it: relative to the project and inside it. "" is the whole project ("."). Null when refused. */
+ export function normalizeFolder(input: string): string | null {
+   const folder = input.trim().replace(/\\/g, "/").replace(/^(\.\/)+/, "").replace(/\/+$/, "") || ".";
+```
+
+Run the tests again. Expected: PASS.
+
+- [ ] **Step 2: The microphone (failing test, then the module)**
+
+**Create `ui/screens/meeting/tests/dictation.test.mjs`:**
+
+```js
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createDictation } from "../dictation.ts";
+
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+/** A host whose start and stop finish when the test says so, and a record of what the button showed. */
+function rig({ startFails = null, stopFails = null } = {}) {
+  const log = [];
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const host = {
+    available: true,
+    start: () => { log.push("start"); return gate.then(() => { if (startFails) throw startFails; }); },
+    stop: () => { log.push("stop"); return stopFails ? Promise.reject(stopFails) : Promise.resolve(); },
+  };
+  const events = { focus: () => log.push("focus"), onListening: (on) => log.push(on ? "listening" : "idle"), onError: (m) => { if (m !== null) log.push(`error: ${m}`); } };
+  return { log, release, mic: createDictation(host, events) };
+}
+
+test("the button puts the focus in the message box, then starts Dictation; a second press stops it", async () => {
+  const r = rig();
+  r.mic.toggle();
+  assert.deepEqual(r.log, ["focus", "listening", "start"], "the focus first: Dictation writes where the focus is");
+  r.release();
+  await tick();
+  r.mic.toggle();
+  await tick();
+  assert.deepEqual(r.log.slice(3), ["idle", "stop"]);
+});
+
+test("a stop pressed while the start is still pending follows it, so Dictation is not left running", async () => {
+  const r = rig();
+  r.mic.toggle();
+  r.mic.toggle();
+  assert.deepEqual(r.log, ["focus", "listening", "start", "idle"], "the stop waits for the start");
+  r.release();
+  await tick();
+  assert.deepEqual(r.log.slice(4), ["stop"]);
+});
+
+test("Dictation that cannot start clears the button and says where to turn it on", async () => {
+  const r = rig({ startFails: "Dictation is turned off." });
+  r.mic.toggle();
+  r.release();
+  await tick();
+  assert.deepEqual(r.log.slice(3), ["idle", "error: Dictation is turned off. Check System Settings → Keyboard → Dictation."]);
+  const plain = rig({ startFails: new Error("") });
+  plain.mic.toggle();
+  plain.release();
+  await tick();
+  assert.match(plain.log.at(-1), /^error: Dictation could not start\. Check System Settings/);
+});
+
+test("stop does nothing when Dictation is not running; when macOS ends it, only the button is cleared", async () => {
+  const r = rig();
+  r.mic.stop();
+  r.mic.ended();
+  assert.deepEqual(r.log, []);
+  r.mic.toggle();
+  r.release();
+  await tick();
+  r.mic.ended();
+  assert.deepEqual(r.log.slice(3), ["idle"], "the host is not asked to stop what already ended");
+  r.mic.stop();
+  assert.deepEqual(r.log.slice(3), ["idle"]);
+  const failing = rig({ stopFails: "busy" });
+  failing.mic.toggle();
+  failing.release();
+  await tick();
+  failing.mic.stop();
+  await tick();
+  assert.deepEqual(failing.log.slice(3), ["idle", "stop", "error: busy"]);
+});
+```
+
+Run: `node --test --experimental-strip-types ui/screens/meeting/tests/dictation.test.mjs`
+Expected: FAIL, the module `../dictation.ts` is not found.
+
+**Create `ui/screens/meeting/dictation.ts`:**
+
+```ts
+// The microphone of the meeting: macOS Dictation, which the desktop host starts in the focused message box
+// (desktop/src-tauri/src/dictation.rs). What the user says arrives as text in that box; the app never hears the
+// microphone itself, and it is not told when macOS ends Dictation on its own.
+// shortcut: a second, smaller copy of the Chat composer's system-dictation toggle (ui/screens/chat/Composer.tsx);
+// make one hook of the two when the composer is next refactored. Web speech (other platforms) is not offered here.
+import { useEffect, useState, type RefObject } from "react";
+
+export interface DictationHost {
+  /** False where the host cannot start Dictation (not the Mac app): no microphone button is shown. */
+  readonly available: boolean;
+  start(): Promise<void>;
+  stop(): Promise<void>;
+}
+
+export interface DictationEvents {
+  /** Puts the focus in the message box: Dictation writes where the focus is. */
+  focus(): void;
+  onListening(on: boolean): void;
+  onError(message: string | null): void;
+}
+
+export interface Dictation {
+  /** The button: starts Dictation, or stops it when it runs. */
+  toggle(): void;
+  /** Stops Dictation when it runs; nothing otherwise. */
+  stop(): void;
+  /** macOS ended Dictation by itself (Esc, the box lost the focus, silence): only the pressed look is cleared. */
+  ended(): void;
+}
+
+/** How long the button stays pressed without new text (the app cannot see Dictation end). */
+export const DICTATION_IDLE_MS = 30_000;
+
+const words = (e: unknown, fallback: string): string => (typeof e === "string" && e ? e : e instanceof Error && e.message ? e.message : fallback);
+
+export function createDictation(host: DictationHost, events: DictationEvents): Dictation {
+  let on = false;
+  // The host waits up to about half a second for the box before it starts Dictation: a stop pressed in that time
+  // must follow the pending start, or the start would fire after it and leave Dictation running with the button off.
+  let starting: Promise<unknown> | null = null;
+  const set = (next: boolean) => {
+    on = next;
+    events.onListening(next);
+  };
+  const stopHost = () => {
+    const stop = () => host.stop().catch((e: unknown) => events.onError(words(e, "Dictation could not stop.")));
+    void (starting ? starting.then(stop, stop) : stop());
+  };
+  return {
+    toggle() {
+      events.onError(null);
+      if (on) {
+        set(false);
+        stopHost();
+        return;
+      }
+      events.focus();
+      set(true);
+      const started = host.start().catch((e: unknown) => {
+        set(false);
+        events.onError(`${words(e, "Dictation could not start.")} Check System Settings → Keyboard → Dictation.`);
+      }).finally(() => { if (starting === started) starting = null; });
+      starting = started;
+    },
+    stop() {
+      // A question went out or the meeting ended: an old "could not start" no longer belongs under the box.
+      events.onError(null);
+      if (!on) return;
+      set(false);
+      stopHost();
+    },
+    ended() {
+      if (on) set(false);
+    },
+  };
+}
+
+/** The microphone for one message box. `draft` is the box's text: new text means Dictation is still going. */
+export function useDictation(host: DictationHost, box: RefObject<HTMLTextAreaElement | null>, draft: string, active: boolean) {
+  const [listening, setListening] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [mic] = useState(() => createDictation(host, { focus: () => box.current?.focus(), onListening: setListening, onError: setError }));
+  useEffect(() => {
+    if (!listening) return undefined;
+    const el = box.current;
+    const off = () => mic.ended();
+    // An Esc that only cancels an input-method conversion leaves Dictation running.
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.isComposing) off(); };
+    el?.addEventListener("blur", off);
+    el?.addEventListener("keydown", onKey);
+    const idle = setTimeout(off, DICTATION_IDLE_MS);
+    return () => {
+      el?.removeEventListener("blur", off);
+      el?.removeEventListener("keydown", onKey);
+      clearTimeout(idle);
+    };
+  }, [listening, draft, box, mic]);
+  // Leaving the tab stops Dictation: its box is out of reach. So does leaving the screen.
+  useEffect(() => {
+    if (!active) mic.stop();
+  }, [active, mic]);
+  useEffect(() => () => mic.stop(), [mic]);
+  return { listening, error, toggle: mic.toggle, stop: mic.stop };
+}
+```
+
+Run the test again. Expected: PASS, 4 tests.
+
+- [ ] **Step 3: The screen, its styles and its wiring**
+
+**Change `ui/screens/meeting/MeetingScreen.tsx`** (apply this diff exactly):
+
+```diff
+diff --git a/ui/screens/meeting/MeetingScreen.tsx b/ui/screens/meeting/MeetingScreen.tsx
+index 94851ac83..7dbf23fe2 100644
+--- a/ui/screens/meeting/MeetingScreen.tsx
++++ b/ui/screens/meeting/MeetingScreen.tsx
+@@ -5,8 +5,9 @@
+ import { useEffect, useReducer, useRef, useState } from "react";
+ import { Button, Chip, ErrorText, Field, StatusBanner } from "@llmide/ui-kit";
+ import { needsFolderAllowed } from "./meeting-model.ts";
++import { useDictation, type DictationHost } from "./dictation.ts";
+ import { DEFAULT_AGENTS, addFolderAgent, attendees, meetingArgs, removeAgent, removedBuiltins, restoreBuiltin, type MeetingAgents, type MeetingArgs } from "./agents.ts";
+-import { EMPTY_CHAT, MAX_SAVED_LINES, MODERATOR, STATUS_LABEL, chatReducer, initials, spokenText, transcriptLines, worthSaving, type AgentReply, type ChatMessage, type ChatState } from "./chat.ts";
++import { EMPTY_CHAT, MAX_SAVED_LINES, MODERATOR, STATUS_LABEL, USER, chatReducer, initials, spokenText, transcriptLines, worthSaving, type AgentReply, type ChatMessage, type ChatState, type ModeratorKind } from "./chat.ts";
+ import { createMeetingFlow, type FlowIo } from "./flow.ts";
+ import { chosenVoice, voiceIndexFor, voiceOrder, type SoundPrefs, type Voice, type VoiceChoices } from "./speech.ts";
+ 
+@@ -28,6 +29,11 @@ export interface MeetingDeps {
+   readSound(): SoundPrefs;
+   writeSound(prefs: SoundPrefs): void;
+   readVoices(): VoiceChoices;
++  /** Who moderates the next meeting: the app's Moderator, or the user. */
++  readModerator(): ModeratorKind;
++  writeModerator(kind: ModeratorKind): void;
++  /** The microphone: macOS Dictation in the message box. */
++  dictation: DictationHost;
+ }
+ 
+ /** What an agent's icon shows: waiting its turn, being asked, or speaking. */
+@@ -41,8 +47,8 @@ function Avatar({ name, tone, turn = "idle", large = false }: { name: string; to
+   return <span className="mt-avatar" data-tone={tone % TONES} data-turn={turn} data-large={large || undefined} aria-hidden="true">{initials(name)}</span>;
+ }
+ 
+-/** Who is in the room, as icons. The one whose turn it is changes colour: asked (answering) or speaking (read aloud). */
+-export function Room({ people, turnOf }: { people: readonly { name: string; tone: number }[]; turnOf(name: string): Turn }) {
++/** Who is in the room, as icons. The one whose turn it is changes colour: asked (answering) or speaking (read aloud). `you` is the seat that is the user's own. */
++export function Room({ people, turnOf, you = null }: { people: readonly { name: string; tone: number }[]; turnOf(name: string): Turn; you?: string | null }) {
+   return (
+     <ul className="mt-room" aria-label="In the room">
+       {people.map((p) => {
+@@ -51,7 +57,7 @@ export function Room({ people, turnOf }: { people: readonly { name: string; tone
+           <li key={p.name} className="mt-seat" data-turn={turn}>
+             <Avatar name={p.name} tone={p.tone} turn={turn} large />
+             <span className="mt-seat-name">{p.name}</span>
+-            <span className="mt-seat-turn">{turn === "speaking" ? "Speaking" : turn === "asked" ? "Answering" : ""}</span>
++            <span className="mt-seat-turn">{turn === "speaking" ? "Speaking" : turn === "asked" ? "Answering" : p.name === you ? "You" : ""}</span>
+           </li>
+         );
+       })}
+@@ -122,7 +128,17 @@ function AgentsPanel({ agents, toneOf, disabled, onChange, initialAdding = false
+ 
+ /** One message of the chat. A reply opens with its speaker's name, then an agent's status, and can show the evidence behind it. */
+ function Message({ message, tone, speaking }: { message: ChatMessage; tone: number; speaking: boolean }) {
+-  if (message.role === "user") return <li className="mt-msg" data-role="user"><div className="mt-bubble">{message.text}</div></li>;
++  if (message.role === "note") return <li className="mt-msg" data-role="note"><span className="mt-msg-note">{message.text}</span></li>;
++  if (message.role === "user") {
++    return (
++      <li className="mt-msg" data-role="user">
++        <div className="mt-bubble">
++          {message.speaker !== USER && <div className="mt-msg-head"><span className="mt-msg-name">{message.speaker}</span></div>}
++          {message.text}
++        </div>
++      </li>
++    );
++  }
+   return (
+     <li className="mt-msg" data-role={message.role} aria-current={speaking ? "true" : undefined}>
+       <Avatar name={message.speaker} tone={tone} turn={speaking ? "speaking" : "idle"} />
+@@ -153,6 +169,13 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
+   initialNeedsAllow?: boolean;
+ }) {
+   const [chat, dispatch] = useReducer(chatReducer, initialChat);
++  // Who moderates the next meeting is the user's choice; a meeting keeps the one it started with.
++  const [moderator, setModerator] = useState<ModeratorKind>(() => deps.readModerator());
++  const changeModerator = (kind: ModeratorKind) => {
++    setModerator(kind);
++    deps.writeModerator(kind);
++  };
++  const youModerate = (chat.phase === "idle" ? moderator : chat.moderator) === "user";
+   const [draft, setDraft] = useState("");
+   const [error, setError] = useState<string | null>(null);
+   // The question the core refused because the project folder is not on the allowed list yet; it is asked again once allowed.
+@@ -192,6 +215,8 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
+   /** Reads a reply aloud, the speaker's name first. Resolves when it was said, or at once when the voice is off. */
+   const say = (reply: AgentReply): Promise<void> => {
+     if (!soundRef.current.on || !canSpeak || !activeRef.current) return Promise.resolve();
++    // With the user as Moderator the app has no Moderator voice: its line is a note on the screen.
++    if (reply.speaker === MODERATOR && youModerate) return Promise.resolve();
+     setSpeaking(reply.speaker);
+     const options = { voice: voiceIndexFor(reply.speaker, voiceOrder(here), deps.voice.voiceCount()), voiceName: chosenVoice(reply.speaker, deps.readVoices()), volume: soundRef.current.volume };
+     return deps.voice.speak(spokenText(reply), options).then(() => setSpeaking((now) => (now === reply.speaker ? null : now)));
+@@ -245,16 +270,21 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
+       else setError(e instanceof Error ? e.message : String(e));
+     },
+   };
++  // The microphone writes into the message box. It is stopped when a question goes out, so that it does not write
++  // down the agents' voices.
++  const mic = useDictation(deps.dictation, inputRef, draft, active);
+   /** The user's own message or button. */
+   const send = (question: string, to: string | null) => {
+     const asked = question.trim();
+     if (!asked || flow.busy()) return;
++    mic.stop();
+     hush();
+     setDraft("");
+     flow.ask(io, asked, to);
+   };
+   const askEveryone = () => {
+     if (flow.busy()) return;
++    mic.stop();
+     hush();
+     flow.askEach(io, STATUS_QUESTION, here);
+   };
+@@ -267,7 +297,7 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
+     setError(null);
+     setBlocked(null);
+     flow.open();
+-    dispatch({ type: "start", attendees: here });
++    dispatch({ type: "start", attendees: here, moderator });
+   };
+   const stopWaiting = () => {
+     flow.stop();
+@@ -279,6 +309,7 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
+   };
+   const end = () => {
+     flow.close();
++    mic.stop();
+     hush();
+     setBlocked(null);
+     dispatch({ type: "end" });
+@@ -301,10 +332,13 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
+   };
+   const turnOf = (name: string): Turn => {
+     if (speaking === name) return "speaking";
+-    if (chat.waiting === name || (chat.waiting === "the agents" && name === MODERATOR)) return "asked";
++    // While the app works out who is meant, its Moderator has the turn; not when the Moderator is the user.
++    if (chat.waiting === name || (chat.waiting === "the agents" && name === MODERATOR && !youModerate)) return "asked";
+     return "idle";
+   };
+   const lastSpoken = speaking === null ? -1 : chat.messages.map((m) => m.speaker).lastIndexOf(speaking);
++  // Whose icon the waiting row shows: the agent that was called, the app's Moderator while it finds who is meant, or nobody's.
++  const waitingFor = chat.waiting === "the agents" ? (youModerate ? null : MODERATOR) : chat.waiting;
+ 
+   return (
+     <section className="mt-screen st-root" aria-label="Agent meeting">
+@@ -318,6 +352,17 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
+             <h3 className="mt-label">Project</h3>
+             <p className="mt-value">{projectRoot ? projectName(projectRoot) : "No project open"}</p>
+           </div>
++          <div className="mt-card">
++            <h3 className="mt-label">Moderator</h3>
++            <div className="mt-actions mt-switch" role="group" aria-label="Who moderates the meeting">
++              <Chip label="Agent" active={moderator === "agent"} onClick={() => changeModerator("agent")} />
++              <Chip label="You" active={moderator === "user"} onClick={() => changeModerator("user")} />
++            </div>
++            <p className="mt-hint">
++              {moderator === "user" ? "You are the Moderator: you open the meeting and call the agents, and the app's Moderator stays silent." : "The app's Moderator opens the meeting and asks you when it is not clear who is meant."}
++              {chat.phase !== "idle" && moderator !== chat.moderator ? " This applies to the next meeting." : ""}
++            </p>
++          </div>
+           {projectRoot && (
+             <div className="mt-card">
+               <h3 className="mt-label">Agents</h3>
+@@ -352,7 +397,7 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
+         </div>
+         <div className="mt-card mt-room-card">
+           <h3 className="mt-label">In the room</h3>
+-          <Room people={people} turnOf={turnOf} />
++          <Room people={people} turnOf={turnOf} you={youModerate ? MODERATOR : null} />
+         </div>
+       </aside>
+ 
+@@ -380,7 +425,7 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
+               {chat.messages.map((m, i) => <Message key={m.id} message={m} tone={toneOf(m.speaker)} speaking={i === lastSpoken} />)}
+               {chat.waiting !== null && (
+                 <li className="mt-msg" data-role="waiting">
+-                  <Avatar name={chat.waiting === "the agents" ? MODERATOR : chat.waiting} tone={toneOf(chat.waiting === "the agents" ? MODERATOR : chat.waiting)} turn="asked" />
++                  {waitingFor !== null && <Avatar name={waitingFor} tone={toneOf(waitingFor)} turn="asked" />}
+                   <span className="mt-typing">{chat.waiting === "the agents" ? "Finding who should answer" : `${chat.waiting} is checking`}<span className="mt-dots" aria-hidden="true"><i /><i /><i /></span></span>
+                   <Button onClick={stopWaiting}>Stop</Button>
+                 </li>
+@@ -420,8 +465,15 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
+                   }
+                 }}
+               />
++              {deps.dictation.available && (
++                // Not the kit's Button: the press must not take the focus from the message box, where Dictation writes.
++                <button type="button" className="st-btn mt-mic" aria-pressed={mic.listening} aria-label="Speak your message: macOS Dictation writes it into the box" disabled={chat.waiting !== null || speaking !== null} onMouseDown={(e) => e.preventDefault()} onClick={mic.toggle}>
++                  {mic.listening ? "Stop" : "Speak"}
++                </button>
++              )}
+               <Button tone="primary" onClick={() => send(draft, null)} disabled={chat.waiting !== null || draft.trim() === ""}>Send</Button>
+             </div>
++            {mic.error && <p className="mt-hint" role="status">{mic.error}</p>}
+           </footer>
+         )}
+         {chat.phase === "ended" && (
+```
+
+**Change `ui/screens/meeting/meeting.css`** (apply this diff exactly):
+
+```diff
+diff --git a/ui/screens/meeting/meeting.css b/ui/screens/meeting/meeting.css
+index f5d4a0986..3ea5a2155 100644
+--- a/ui/screens/meeting/meeting.css
++++ b/ui/screens/meeting/meeting.css
+@@ -64,6 +64,8 @@
+ .mt-msg[data-role="user"] { align-self: flex-end; }
+ .mt-bubble { min-width: 0; padding: 10px 12px; border: 1px solid var(--tok-color-border); border-radius: 4px 14px 14px 14px; background: var(--tok-color-surface); line-height: 1.5; overflow-wrap: anywhere; transition: border-color .2s, box-shadow .2s; }
+ .mt-msg[data-role="user"] .mt-bubble { border-color: transparent; border-radius: 14px 4px 14px 14px; background: color-mix(in srgb, var(--tok-color-accent) 22%, var(--tok-color-surface)); }
++.mt-msg[data-role="note"] { align-self: center; max-width: min(640px, 92%); }
++.mt-msg-note { padding: 6px 14px; border-radius: 12px; background: color-mix(in srgb, var(--tok-color-text-muted) 10%, transparent); color: var(--tok-color-text-muted); font-size: 12px; line-height: 1.45; text-align: center; }
+ .mt-msg[data-role="moderator"] .mt-bubble { background: color-mix(in srgb, var(--tok-color-text-muted) 8%, var(--tok-color-surface)); }
+ .mt-msg[aria-current="true"] .mt-bubble { border-color: var(--tok-color-success); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tok-color-success) 16%, transparent); }
+ .mt-msg-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 4px; }
+@@ -89,6 +91,9 @@
+ .mt-quick { display: flex; flex-wrap: wrap; gap: 6px; }
+ .mt-quick .st-btn { min-height: 28px; padding: 0 12px; border-radius: 999px; }
+ .mt-form { display: flex; gap: 8px; align-items: flex-end; }
++/* The microphone while macOS Dictation listens. */
++.mt-mic[aria-pressed="true"] { border-color: var(--tok-color-danger); background: color-mix(in srgb, var(--tok-color-danger) 14%, var(--tok-color-surface2)); color: var(--tok-color-danger); }
++.mt-switch .ui-chip { padding: 5px 14px; font-size: 12px; }
+ .mt-input { flex: 1; min-width: 0; min-height: 44px; padding: 10px 12px; line-height: 1.4; resize: none; }
+ .mt-ended { display: flex; flex: none; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; padding: 12px 16px; border-top: 1px solid var(--tok-color-border); }
+ 
+```
+
+**Change `ui/screens/meeting/index.tsx`** (apply this diff exactly):
+
+```diff
+diff --git a/ui/screens/meeting/index.tsx b/ui/screens/meeting/index.tsx
+index 6bb144625..ce2637caf 100644
+--- a/ui/screens/meeting/index.tsx
++++ b/ui/screens/meeting/index.tsx
+@@ -6,7 +6,9 @@ import { core, shellBus, type SectionProps } from "@llmide/screens/shell";
+ import { registeredProjectId } from "../tasks/project.ts";
+ import { MeetingScreen, type MeetingDeps } from "./MeetingScreen.tsx";
+ import { allowProjectFolder, askAgent, meetingModelLabel, saveChat, type MeetingRunDeps } from "./meeting-model.ts";
+-import { readAgents, writeAgents } from "./agents.ts";
++import { readAgents, readModerator, writeAgents, writeModerator } from "./agents.ts";
++import { invokeHost, isHostAvailable } from "../shell/host.ts";
++import { isMacPlatform } from "../chat/Composer.tsx";
+ import { createVoice, readSound, readVoices, writeSound } from "./speech.ts";
+ 
+ const run: MeetingRunDeps = { core, projectId: (root) => registeredProjectId(core, root) };
+@@ -27,6 +29,14 @@ export default function Meeting({ active, projectRoot }: SectionProps) {
+     readSound: () => readSound(),
+     writeSound: (prefs) => writeSound(prefs),
+     readVoices: () => readVoices(),
++    readModerator: () => readModerator(),
++    writeModerator: (kind) => writeModerator(kind),
++    // The Mac host starts the system's own Dictation in the focused box (as the Chat composer's mic does).
++    dictation: {
++      available: isHostAvailable() && isMacPlatform(),
++      start: () => invokeHost<void>("start_system_dictation"),
++      stop: () => invokeHost<void>("stop_system_dictation"),
++    },
+   }), []);
+   return <MeetingScreen active={active} projectRoot={projectRoot} deps={deps} />;
+ }
+```
+
+- [ ] **Step 4: The render tests**
+
+**Change `ui/screens/meeting/tests/entry.ts`** (apply this diff exactly):
+
+```diff
+diff --git a/ui/screens/meeting/tests/entry.ts b/ui/screens/meeting/tests/entry.ts
+index 9a16605a0..89c5af6e0 100644
+--- a/ui/screens/meeting/tests/entry.ts
++++ b/ui/screens/meeting/tests/entry.ts
+@@ -2,4 +2,5 @@ export * from "../MeetingScreen.tsx";
+ export * from "../meeting-model.ts";
+ export * from "../agents.ts";
+ export * from "../chat.ts";
++export * from "../dictation.ts";
+ export * from "../speech.ts";
+```
+
+**Change `ui/screens/meeting/tests/components.test.mjs`** (apply this diff exactly):
+
+```diff
+diff --git a/ui/screens/meeting/tests/components.test.mjs b/ui/screens/meeting/tests/components.test.mjs
+index a74f7358e..07f1225da 100644
+--- a/ui/screens/meeting/tests/components.test.mjs
++++ b/ui/screens/meeting/tests/components.test.mjs
+@@ -27,6 +27,9 @@ const deps = (over = {}) => ({
+   readSound: () => M.DEFAULT_SOUND,
+   writeSound: noop,
+   readVoices: () => ({}),
++  readModerator: () => "agent",
++  writeModerator: noop,
++  dictation: { available: false, start: async () => {}, stop: async () => {} },
+   ...over,
+ });
+ const HERE = ["Docs agent", "Code agent", "Graph agent", "Self-Heal agent"];
+@@ -173,3 +176,44 @@ test("a window without speech synthesis says the agents answer in text only", ()
+   assert.match(out, /This window has no voice, so the agents answer in text only\./);
+   assert.doesNotMatch(out, /Voice volume|ui-chip-label">Sound/);
+ });
++
++test("the Moderator switch: the app's Moderator by default, and the hint says what each choice means", () => {
++  const out = screen();
++  assert.match(out, /role="group" aria-label="Who moderates the meeting">/);
++  assert.match(out, /aria-pressed="true"[^>]*><span class="ui-chip-label">Agent<\/span>/);
++  assert.match(out, /aria-pressed="false"[^>]*><span class="ui-chip-label">You<\/span>/);
++  assert.match(out, /The app&#x27;s Moderator opens the meeting and asks you when it is not clear who is meant\./);
++  assert.doesNotMatch(out, /This applies to the next meeting/);
++  const you = screen({ deps: deps({ readModerator: () => "user" }) });
++  assert.match(you, /aria-pressed="true"[^>]*><span class="ui-chip-label">You<\/span>/);
++  assert.match(you, /You are the Moderator: you open the meeting and call the agents/);
++  assert.match(you, /<span class="mt-seat-name">Moderator<\/span><span class="mt-seat-turn">You<\/span>/, "the Moderator's seat is the user's");
++  assert.match(screen({ initialChat: chat(), deps: deps({ readModerator: () => "user" }) }), /This applies to the next meeting\./, "a meeting keeps the Moderator it started with");
++});
++
++test("with the user as Moderator: a note opens the meeting, the user's messages carry the name Moderator, and the app's Moderator never speaks", () => {
++  const start = { type: "start", attendees: HERE, moderator: "user" };
++  const mine = (...actions) => [start, ...actions].reduce(M.chatReducer, M.EMPTY_CHAT);
++  const youDeps = deps({ readModerator: () => "user" });
++  const opened = screen({ deps: youDeps, initialChat: mine() });
++  assert.match(opened, /<li class="mt-msg" data-role="note"><span class="mt-msg-note">You are the Moderator\. Here: Docs agent, Code agent, Graph agent, Self-Heal agent\./);
++  assert.equal(count(opened, /data-role="moderator"/g), 0, "no Moderator bubble of the app");
++  const asked = screen({ deps: youDeps, initialChat: mine({ type: "ask", text: "hello", to: null }) });
++  assert.match(asked, /<li class="mt-msg" data-role="user"><div class="mt-bubble"><div class="mt-msg-head"><span class="mt-msg-name">Moderator<\/span><\/div>hello<\/div><\/li>/);
++  assert.match(asked, /<li class="mt-msg" data-role="waiting"><span class="mt-typing">Finding who should answer/, "no icon: nobody of the app has the turn");
++  assert.equal(count(asked, /class="mt-seat" data-turn="asked"/g), 0);
++  const unclear = screen({ deps: youDeps, initialChat: mine({ type: "ask", text: "hello", to: null }, { type: "reply", reply: reply({ speaker: "Moderator", status: null, facts: [], text: "Who should answer?", model: null }) }) });
++  assert.match(unclear, /<li class="mt-msg" data-role="note"><span class="mt-msg-note">Who should answer\?<\/span><\/li>/);
++  // In the meeting the app's Moderator opens, the user's bubble has no name of its own.
++  assert.match(screen({ initialChat: chat({ type: "ask", text: "hello", to: null }) }), /<li class="mt-msg" data-role="user"><div class="mt-bubble">hello<\/div><\/li>/);
++});
++
++test("the microphone: a Speak button beside the message box where the host has Dictation, none elsewhere", () => {
++  const dictation = { available: true, start: async () => {}, stop: async () => {} };
++  const out = screen({ deps: deps({ dictation }), initialChat: chat() });
++  assert.match(out, /<button type="button" class="st-btn mt-mic" aria-pressed="false" aria-label="Speak your message: macOS Dictation writes it into the box">Speak<\/button>/);
++  assert.ok(out.indexOf("mt-mic") > out.indexOf("<textarea") && out.indexOf("mt-mic") < out.indexOf(">Send<"), "between the box and Send");
++  assert.match(screen({ deps: deps({ dictation }), initialChat: chat({ type: "ask", text: "status?", to: "Code agent" }) }), /class="st-btn mt-mic"[^>]*disabled=""/, "not while an agent is asked");
++  assert.doesNotMatch(screen({ initialChat: chat() }), /mt-mic/);
++  assert.doesNotMatch(screen({ deps: deps({ dictation }) }), /mt-mic/, "no message box before the meeting starts");
++});
+```
+
+- [ ] **Step 5: The changelog and the help text**
+
+**Change `CHANGELOG.md`** (apply this diff exactly):
+
+```diff
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 7459cffa9..31c74ba67 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -21,12 +21,14 @@ All notable changes to LLM-IDE are tracked here. Format loosely follows
+   app runs itself at that moment: uncommitted and unpushed work, dead documentation links, a code graph older than the
+   code, open Self-Heal incidents. A reply starts with the agent's name and its status, and shows its evidence. In the
+   room, an agent's icon changes colour on its turn: amber while it works on the answer, green while the answer is read
+-  aloud. Choose who attends: remove an agent, or add one of your own for a folder of the project (New agent). Replies
+-  are read aloud, the name first, with a Sound switch and a volume control; choose each speaker's voice under Settings
+-  → General → Meeting voices. End the meeting and press Save to Library to keep it; nothing is saved otherwise. The
+-  one-shot meeting stays as an Auto Task ("Repo Status Meeting"), so it can run on a schedule. Choose the model under
+-  Settings → Model routing → Status meeting: the meeting uses that model only, and when the model cannot be used the
+-  agent reads out its facts instead.
++  aloud. Choose who attends: remove an agent, or add one of your own for a folder of the project (New agent). Choose
++  who moderates (Moderator: Agent or You): as the Moderator you open the meeting and call the agents under that name,
++  and the app's own Moderator stays silent. On a Mac, Speak starts macOS Dictation in the message box, so you can talk
++  instead of typing. Replies are read aloud, the name first, with a Sound switch and a volume control; choose each
++  speaker's voice under Settings → General → Meeting voices. End the meeting and press Save to Library to keep it;
++  nothing is saved otherwise. The one-shot meeting stays as an Auto Task ("Repo Status Meeting"), so it can run on a
++  schedule. Choose the model under Settings → Model routing → Status meeting: the meeting uses that model only, and
++  when the model cannot be used the agent reads out its facts instead.
+ - **Fixed:** an Auto Task that runs in the core (a review, Source Update, the status meeting) was cut off after 30
+   seconds; it now gets the time its task allows.
+ 
+```
+
+**Change `ui/screens/welcome/help.ts`** (apply this diff exactly):
+
+```diff
+diff --git a/ui/screens/welcome/help.ts b/ui/screens/welcome/help.ts
+index 38890d79a..214c0b6f3 100644
+--- a/ui/screens/welcome/help.ts
++++ b/ui/screens/welcome/help.ts
+@@ -51,7 +51,7 @@ const TOPICS: readonly HelpTopic[] = [
+   { id: "docgen", group: "Screens", title: "Doc Gen", what: "Creates documents from templates and sources, with a chat assistant and image thumbnails.", steps: ["Choose a template.", "Select sources.", "Ask the assistant to draft or change the text.", "Save the result into the project."], example: "Generate a meeting brief from the newest notes." , target: "docgen" },
+   { id: "visual", group: "Screens", title: "Visual", what: "A visual workspace for diagrams and generated visuals tied to the project.", steps: ["Open a visual file.", "Edit the diagram or layout.", "Save it to the project."], example: "Use it for an architecture sketch next to the code." , target: "visual" },
+   { id: "library", group: "Screens", title: "Library", what: "The hub for notes, documents, code and data. Search everything in one list.", steps: ["Choose Sources, Code, Data or LLM Doc.", "Search by title or content.", "Open an item to read or edit.", "Use Add to bring in a file or folder."], example: "Search for a client name and open the newest note." , target: "library" },
+-  { id: "live", group: "Screens", title: "Live", what: "Two kinds of meeting. Online: capture and follow a live meeting; captions become notes and action items. Agent: a meeting you run about the open project; the Docs, Code, Graph and Self-Heal agents each answer when you call them.", steps: ["Join the meeting and enable captions.", "Start capture.", "Watch the live transcript.", "Stop capture and open the generated notes.", "For an agent meeting, open the Agent tab, click Start meeting, then call an agent by name or with its Ask button."], example: "Use Live for a meeting, then find the note in Library." , target: "live" },
++  { id: "live", group: "Screens", title: "Live", what: "Two kinds of meeting. Online: capture and follow a live meeting; captions become notes and action items. Agent: a meeting you run about the open project; the Docs, Code, Graph and Self-Heal agents each answer when you call them.", steps: ["Join the meeting and enable captions.", "Start capture.", "Watch the live transcript.", "Stop capture and open the generated notes.", "For an agent meeting, open the Agent tab, choose who moderates (the app's Moderator or you), click Start meeting, then call an agent by name, with its Ask button, or by speaking (Speak, on a Mac)."], example: "Use Live for a meeting, then find the note in Library." , target: "live" },
+   { id: "chat", group: "Screens", title: "Chat", what: "Ask questions about the project, ask for changes, or continue work from another surface.", steps: ["Pick a model route or use the default.", "Type a question and send.", "Read the answer and linked sources.", "Use the Code Assistant dock in Explorer for file work."], example: "Ask: “Which files handle authentication?”" , target: "chat" },
+   { id: "settings", group: "Screens", title: "Settings overview", what: "Settings has app groups and project groups. Open a group to change it; use search to find one.", steps: ["Use Search settings.", "Open one group at a time.", "App groups apply everywhere; Project groups apply to the open project.", "Changes save as you go or with the group's button."], example: "Search “token” to find Providers and Token Saving.", diagram: "settings" , target: "settings" },
+ 
+```
+
+- [ ] **Step 6: Run everything this task touches**
+
+From the repo root:
+
+```bash
+node --test --experimental-strip-types ui/screens/meeting/tests/*.test.mjs ui/screens/live/tests/*.test.* ui/screens/welcome/tests/*.test.* ui/screens/shell/tests/no-duplicate-helpers.test.mjs
+make typecheck-desktop
+make lint-ui
+make docs-check
+```
+
+Expected: every test passes (58 in `ui/screens/meeting/`), and the three checks exit 0.
+
+### Review of Task 14 (Sonnet 5.5)
+
+A Haiku 5.5 implementer applied the task and its 13 files were compared byte for byte with the tested drafts. No High or Medium finding. The code above already holds the fixes.
+
+**Fixed (all Low).**
+
+| Finding | Fix |
+|---|---|
+| The opening note of a meeting the user moderates promised speech also where there is no Speak button | The note no longer mentions speech |
+| A "Dictation could not start" message stayed under the box into the next meeting | `stop()` clears it: it runs when a question goes out and when the meeting ends |
+| The Speak button's name changed with its state while `aria-pressed` changed too | The name is constant; `aria-pressed` carries the state |
+
+**Kept as it is, on purpose.**
+
+- No keyboard shortcut for the microphone (the Chat composer's Cmd+M belongs to Chat). After Speak the focus is in the message box, where Dictation needs it; Esc ends Dictation.
+- What needs a DOM is not tested (there is no DOM test tool in this repository): that the app's Moderator is not read aloud when the user moderates, that the microphone stops on Send, End and on leaving the tab, and the button clearing after 30 seconds without new text. The reducer, the saved lines, the dictation controller and the markup are tested.
+- `isMacPlatform` comes from the Chat composer's module, the one place that defines it.

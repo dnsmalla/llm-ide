@@ -21,12 +21,14 @@ All notable changes to LLM-IDE are tracked here. Format loosely follows
   app runs itself at that moment: uncommitted and unpushed work, dead documentation links, a code graph older than the
   code, open Self-Heal incidents. A reply starts with the agent's name and its status, and shows its evidence. In the
   room, an agent's icon changes colour on its turn: amber while it works on the answer, green while the answer is read
-  aloud. Choose who attends: remove an agent, or add one of your own for a folder of the project (New agent). Replies
-  are read aloud, the name first, with a Sound switch and a volume control; choose each speaker's voice under Settings
-  → General → Meeting voices. End the meeting and press Save to Library to keep it; nothing is saved otherwise. The
-  one-shot meeting stays as an Auto Task ("Repo Status Meeting"), so it can run on a schedule. Choose the model under
-  Settings → Model routing → Status meeting: the meeting uses that model only, and when the model cannot be used the
-  agent reads out its facts instead.
+  aloud. Choose who attends: remove an agent, or add one of your own for a folder of the project (New agent). Choose
+  who moderates (Moderator: Agent or You): as the Moderator you open the meeting and call the agents under that name,
+  and the app's own Moderator stays silent. On a Mac, Speak starts macOS Dictation in the message box, so you can talk
+  instead of typing. Replies are read aloud, the name first, with a Sound switch and a volume control; choose each
+  speaker's voice under Settings → General → Meeting voices. End the meeting and press Save to Library to keep it;
+  nothing is saved otherwise. The one-shot meeting stays as an Auto Task ("Repo Status Meeting"), so it can run on a
+  schedule. Choose the model under Settings → Model routing → Status meeting: the meeting uses that model only, and
+  when the model cannot be used the agent reads out its facts instead.
 - **Fixed:** an Auto Task that runs in the core (a review, Source Update, the status meeting) was cut off after 30
   seconds; it now gets the time its task allows.
 
