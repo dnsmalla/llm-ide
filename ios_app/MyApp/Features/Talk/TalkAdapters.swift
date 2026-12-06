@@ -37,8 +37,11 @@ final class SpeechTalkListener: TalkListening {
             // Safety net: a session with no recognition task never tears down, so resume after 5 s regardless.
             finishTimeout = Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
-                guard !Task.isCancelled else { return }
-                self?.completeFinish()
+                guard !Task.isCancelled, let self else { return }
+                // Hand back what was heard, then tear the recognizer down before the turn moves on: left running, its
+                // own watchdog would later release the audio session (and put back the record category) mid-reply.
+                self.completeFinish()
+                self.speech.cancel()
             }
             speech.finish()
         }
