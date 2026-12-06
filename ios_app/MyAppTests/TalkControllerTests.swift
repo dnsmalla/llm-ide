@@ -341,4 +341,21 @@ final class TalkControllerTests: XCTestCase {
         XCTAssertFalse(SpeechRecognizer.isNoSpeech(NSError(domain: "kAFAssistantErrorDomain", code: 203)))
         XCTAssertFalse(SpeechRecognizer.isNoSpeech(NSError(domain: "kLSRErrorDomain", code: 1110)))
     }
+
+    func testDialGateResumesOnceWithTheFirstOutcome() async {
+        let gate = DialGate()
+        let first = await withCheckedContinuation { continuation in
+            gate.begin(continuation)
+            gate.settle(false)
+            gate.settle(true)
+        }
+        XCTAssertFalse(first, "Stop or a failed dial wins; a later connected is ignored")
+    }
+
+    func testDialGateSettledBeforeItBeginsResumesAtOnce() async {
+        let gate = DialGate()
+        gate.settle(false)
+        let result = await withCheckedContinuation { gate.begin($0) }
+        XCTAssertFalse(result, "Stop pressed before the wait began still ends it")
+    }
 }

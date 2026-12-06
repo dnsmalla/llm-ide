@@ -194,37 +194,60 @@ final class HostTalkSender: TalkSending, HostEventSink {
     // MARK: — Connection
 
     /// Dials the Talk server if it is not live and waits for the handshake; a failed or slow dial throws
-    /// `unreachable`. This does not retry the turn. The connection may redial after a drop while paired, and
-    /// Unpair disconnects it.
+    /// `unreachable`. Stop (task cancellation) ends the wait at once, closes the dial and throws `CancellationError`.
+    /// This does not retry the turn. The connection may redial after a drop while paired, and Unpair disconnects it.
     private func connectIfNeeded() async throws {
         if connection.connectionStatus == .connected { return }
         connection.connect(ip: store.deviceIP, pin: store.devicePIN)
-        var subscription: AnyCancellable?
-        let ready = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
-            var resolved = false
-            func settle(_ value: Bool) {
-                guard !resolved else { return }
-                resolved = true
-                subscription?.cancel()
-                continuation.resume(returning: value)
-            }
-            subscription = connection.$connectionStatus.sink { status in
-                switch status {
-                case .connected: settle(true)
-                case .disconnected: settle(false)
-                case .connecting: break
+        let gate = DialGate()
+        let ready = await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+                gate.begin(continuation)
+                gate.subscription = connection.$connectionStatus.sink { status in
+                    switch status {
+                    case .connected: gate.settle(true)
+                    case .disconnected: gate.settle(false)
+                    case .connecting: break
+                    }
+                }
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: Self.connectTimeoutNanos)
+                    gate.settle(false)
                 }
             }
-            // A dial that failed before the sink attached has already settled.
-            if resolved { subscription?.cancel() }
-            Task { @MainActor in
-                try? await Task.sleep(nanoseconds: Self.connectTimeoutNanos)
-                settle(false)
-            }
+        } onCancel: {
+            Task { @MainActor in gate.settle(false) }
+        }
+        if Task.isCancelled {
+            if !ready { connection.closeConnection() }
+            throw CancellationError()
         }
         guard ready else {
             connection.closeConnection()
             throw TalkError.unreachable
         }
+    }
+}
+
+/// One dial's wait: resumed once, by the first of connected, disconnected, the timeout or Stop. A settle that comes
+/// before `begin` (Stop already pressed) is kept and resumes the waiter as soon as it begins.
+@MainActor
+final class DialGate {
+    /// A sink that settles while it is being attached (the dial already failed) is cancelled as soon as it is stored.
+    var subscription: AnyCancellable? { didSet { if result != nil { subscription?.cancel() } } }
+    private var continuation: CheckedContinuation<Bool, Never>?
+    private var result: Bool?
+
+    func begin(_ continuation: CheckedContinuation<Bool, Never>) {
+        if let result { continuation.resume(returning: result) } else { self.continuation = continuation }
+    }
+
+    func settle(_ value: Bool) {
+        guard result == nil else { return }
+        result = value
+        subscription?.cancel()
+        subscription = nil
+        continuation?.resume(returning: value)
+        continuation = nil
     }
 }
