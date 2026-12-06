@@ -9,7 +9,7 @@ import qrcode from "qrcode-generator";
 import { ApiError, call, type CoreClient } from "../core-api.ts";
 import { useEnv, useRefreshOnFocus } from "../context.tsx";
 import { shellBus } from "../../shell/bus";
-import { SSH_LISTENER_OFF_TEXT, describeError, describeSshPairingError } from "../errors.ts";
+import { describeError, describeSshPairingError } from "../errors.ts";
 import { Button, ErrorText, Switch } from "../ui.tsx";
 import { HOSTED_WEB_ORIGIN, addWebOrigin, webOriginError } from "../web-origins.ts";
 import AlsoRevoke, { ALSO_LOADING_NOTE, isAlsoLoading, type AlsoState } from "./AlsoRevoke.tsx";
@@ -17,6 +17,9 @@ import { OFFLINE_UNAVAILABLE_NOTE, SEPARATE_LISTS_HINT, offlineCandidates, runRe
 import { describeSyncError, loadSyncStatus, revokeSyncDevice } from "../sync-model.ts";
 import { isRecord } from "../../../kit/src/decode.ts";
 import { copyText } from "../../../kit/src/clipboard.ts";
+
+// Shown until the server answers the device list; a failed load shows its own sentence (HOST_API_DISABLED → listener off).
+export const SSH_CHECKING_TEXT = "Checking the server's phone listener…";
 
 /** `fingerprint`: the TLS listener's certificate pin (`sha256:` + 43 base64url characters); null for the dev listener.
  *  `addresses`: this computer's IPv4s for the pairing QR, best first; [] for the dev listener (or an older core). */
@@ -394,7 +397,7 @@ export default function HostApiPairing({ client: clientOverride, ssh = false }: 
       {!ssh && prefs && host.getExtraPrefs ? <HostApiSettingsView prefs={prefs} onSave={(patch) => void savePrefs(patch)} /> : null}
       {devices === null
         ? ssh
-          ? <p className="st-hint" role="status">{SSH_LISTENER_OFF_TEXT}</p>
+          ? <p className="st-hint" role="status">{error ?? SSH_CHECKING_TEXT}</p>
           : <div className="st-stack" role="status">
             <p className="st-hint">{prefs?.hostApiTls ? "The pairing listener is saved on, but the running core was started before that. Restart the core to apply it." : PAIRING_UNAVAILABLE_HINT}</p>
             {prefs?.hostApiTls ? <div className="st-row"><Button onClick={() => shellBus.publish({ type: "goto-section", section: "settings", anchor: "server" })}>Open Server &amp; Backend</Button></div> : null}

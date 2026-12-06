@@ -122,6 +122,10 @@ test("the SSH error sentences name the fix; the same codes on this computer keep
   assert.equal(errors.describeSshPairingError(e("HOST_API_DISABLED")), "Phone Talk is on, but the server core started before it was turned on. Restart the server core.");
   assert.equal(errors.describeSshPairingError(e("OWNER_SESSION_UNAVAILABLE")), "The server's sign-in key could not be read. Reconnect to the server.");
   assert.equal(errors.describeSshPairingError(e("NOT_FOUND")), errors.describeError(e("NOT_FOUND")));
+  // Every code the host command rejects with gets a sentence that names the fix, never the catch-all.
+  for (const code of ["NO_SESSION", "NOT_SSH", "UNREACHABLE", "BAD_CORE_RESPONSE", "IO", "BAD_REQUEST", "OWNER_SESSION_UNAVAILABLE"]) {
+    assert.notEqual(errors.describeSshPairingError(e(code)), "Something went wrong. Try again.", code);
+  }
   assert.notEqual(errors.describeError(e("HOST_API_UNAVAILABLE")), errors.describeSshPairingError(e("HOST_API_UNAVAILABLE")));
 });
 
@@ -141,11 +145,12 @@ test("SSH mode while the stored pref is still loading: the switch is disabled wi
   assert.doesNotMatch(html, /pairing QR|Live Chat pairing|Paired devices/);
 });
 
-test("SSH mode card with ssh: no local capability switches, and the SSH sentence until the device list loads", () => {
+test("SSH mode card with ssh: no local capability switches, and a checking line (not the listener-off text) until the device list loads", () => {
   const fake = { request: async () => ({ status: 404, body: null }) };
   const html = render(h(card.default, { client: fake, ssh: true }), env({ hostApiTls: true }));
   assert.doesNotMatch(html, /Serve the pairing listener|Host API settings|Turn on/);
-  assert.ok(html.includes(errors.SSH_LISTENER_OFF_TEXT));
+  assert.ok(html.includes(card.SSH_CHECKING_TEXT.replaceAll("'", "&#x27;")));
+  assert.ok(!html.includes(errors.SSH_LISTENER_OFF_TEXT), "a load in flight is not a listener that is off");
   assert.doesNotMatch(html, /Open Server/);
 });
 

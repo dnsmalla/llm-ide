@@ -90,6 +90,12 @@ const SSH_PAIRING_TEXT: ReadonlyMap<string, string> = new Map([
   ["HOST_API_UNAVAILABLE", "The phone listener is not running on the server. Is Tailscale running there? Restart the server core after starting it."],
   ["HOST_API_DISABLED", SSH_LISTENER_OFF_TEXT],
   ["OWNER_SESSION_UNAVAILABLE", "The server's sign-in key could not be read. Reconnect to the server."],
+  // The host command's own codes (ssh_host_api.rs), each with the step that fixes it.
+  ["NO_SESSION", "Sign in to the server first, then try again."],
+  ["NOT_SSH", "Phone pairing here works only while connected to an SSH server. Connect to the server, then try again."],
+  ["UNREACHABLE", "The server core did not answer. Check the SSH connection (Server & Backend), then try again."],
+  ["BAD_CORE_RESPONSE", "The server core's answer could not be read. Update the server core (reconnect to the server), then try again."],
+  ["IO", "The request to the server did not finish. Try again, and reconnect to the server if this keeps happening."],
 ]);
 
 /** describeError for the SSH pairing calls: the codes above get their SSH sentence, everything else as usual. */
