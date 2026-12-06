@@ -188,7 +188,8 @@ final class SpeechRecognizer: ObservableObject {
                     if let error {
                         // Surfaced, not swallowed: listening used to die
                         // silently while the UI kept an error slot unused.
-                        if self.isListening {
+                        // "No speech detected" is a quiet turn, not a failure: tearDown's onEnded lets Talk listen again.
+                        if self.isListening && !Self.isNoSpeech(error) {
                             self.errorMessage = "Speech recognition stopped: \(error.localizedDescription)"
                         }
                         self.task = nil
@@ -209,6 +210,12 @@ final class SpeechRecognizer: ObservableObject {
         audioEngine?.stop()
         audioEngine?.inputNode.removeTap(onBus: 0)
         audioEngine = nil
+    }
+
+    /// The recognizer's "No speech detected" end (kAFAssistantErrorDomain 1110), reported after a silent wait.
+    nonisolated static func isNoSpeech(_ error: Error) -> Bool {
+        let e = error as NSError
+        return e.domain == "kAFAssistantErrorDomain" && e.code == 1110
     }
 
     private func tearDown() {

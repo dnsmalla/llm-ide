@@ -335,4 +335,10 @@ final class TalkControllerTests: XCTestCase {
         XCTAssertEqual(talk.errorMessage, "Microphone access needed. Enable it in Settings → LLM-IDE.")
         XCTAssertGreaterThanOrEqual(listener.cancels, 1)
     }
+
+    func testOnlyTheNoSpeechErrorCountsAsAQuietTurn() {
+        XCTAssertTrue(SpeechRecognizer.isNoSpeech(NSError(domain: "kAFAssistantErrorDomain", code: 1110)))
+        XCTAssertFalse(SpeechRecognizer.isNoSpeech(NSError(domain: "kAFAssistantErrorDomain", code: 203)))
+        XCTAssertFalse(SpeechRecognizer.isNoSpeech(NSError(domain: "kLSRErrorDomain", code: 1110)))
+    }
 }
