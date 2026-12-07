@@ -1,7 +1,7 @@
 // Where the graph comes from: `graph.json` inside the open project, read ONLY through the host command
 // `read_graph_file` (root-confined, no symlink following, 128 MB cap; all enforced in Rust). The webview
 // builds absolute candidate paths from the project root the shell gave it; the host re-checks every one
-// and refuses anything outside the root or not named graph.json.
+// and refuses anything outside the root or not named like a graph file (graph.json or graph-<mode>.json).
 import { relativePath } from "./decode.ts";
 import { hostErrorCode, hostErrorMessage } from "../../kit/src/host-error.ts";
 

@@ -26,11 +26,11 @@ function OpenPath({ onOpen }: { onOpen: (path: string) => boolean }) {
       }}
     >
       <label className="gr-field">
-        <span>Open another graph.json (path inside this project)</span>
-        <input type="text" value={value} spellCheck={false} placeholder="system/graph/graph.json" aria-invalid={bad} onChange={(e) => { setValue(e.target.value); setBad(false); }} />
+        <span>Open another graph file (path inside this project)</span>
+        <input type="text" value={value} spellCheck={false} placeholder="system/graph/graph-code.json" aria-invalid={bad} onChange={(e) => { setValue(e.target.value); setBad(false); }} />
       </label>
-      <button type="submit" className="gr-btn">Open graph.json</button>
-      {bad && <p className="gr-error" role="alert">That is not a project-relative path to a file named graph.json.</p>}
+      <button type="submit" className="gr-btn">Open graph</button>
+      {bad && <p className="gr-error" role="alert">That is not a project-relative path to a graph file (graph.json, graph-code.json, graph-memory.json or graph-all.json).</p>}
     </form>
   );
 }

@@ -156,7 +156,7 @@ test("a cancelled load offers Reload instead of a spinner; too-large and error k
   const tooLarge = render(t);
   assert.match(tooLarge, /128 MB limit/);
   assert.match(tooLarge, /Generate Code Graph/, "a too-large graph can be regenerated from here");
-  assert.match(tooLarge, /Open graph\.json/);
+  assert.match(tooLarge, />Open graph</);
   const bad = mk(async () => "{}"); await bad.load("/p");
   const broken = render(bad);
   assert.match(broken, /could not be shown/);

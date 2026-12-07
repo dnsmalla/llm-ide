@@ -64,7 +64,7 @@ export class GraphStore {
     for (const l of [...this.listeners]) l();
   }
 
-  /** Load the project's graph. `rels` overrides the candidate paths (Open graph.json...). */
+  /** Load the project's graph. `rels` overrides the candidate paths (Open graph...). */
   load(root: string | null, rels?: readonly string[]): Promise<void> {
     return this.read(root, rels, false);
   }
