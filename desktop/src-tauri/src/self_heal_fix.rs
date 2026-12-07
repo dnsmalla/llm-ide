@@ -223,6 +223,11 @@ pub fn prepare_in(main: &Path, dir: &Path, run_id: &str, batch: &str) -> Result<
     let wt_s = wt.to_string_lossy().into_owned();
     git(main, &["worktree", "add", "--quiet", "-b", &branch, &wt_s, &base], None)?;
     let written = (|| -> Result<Prepared, String> {
+        // git names the admin folder after the run id unless a stale one holds the name; pin_git_pointers relies on it.
+        let admin = PathBuf::from(text(git(&wt, &["rev-parse", "--path-format=absolute", "--git-dir"], None)?));
+        if admin.canonicalize().ok() != main.join(".git").join("worktrees").join(run_id).canonicalize().ok() {
+            return Err("a stale Self-Heal worktree record holds this run's name; run `git worktree prune`".into());
+        }
         std::fs::create_dir_all(wt.join(".self-heal")).map_err(|e| e.to_string())?;
         std::fs::write(wt.join(BATCH_REL), batch).map_err(|e| e.to_string())?;
         let real = wt.canonicalize().map_err(|e| e.to_string())?;
