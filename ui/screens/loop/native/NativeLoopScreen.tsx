@@ -23,7 +23,7 @@ import { RUN_COMMAND_MAX } from "./run-command.ts";
 import { loopbackLogLine } from "./loopback.ts";
 import { loopUsesInputPath, normalizeInputPath } from "./input-path.ts";
 import { pickInputPath } from "./pick-input-path-host.ts";
-import { BUILT_IN_TEMPLATES, applyTemplate, deleteCustomTemplate, factoryLoop, initialProjectStore, loadCustomTemplatesState, saveCustomTemplate, type LoopTemplate } from "./templates.ts";
+import { BUILT_IN_TEMPLATES, applyTemplate, deleteCustomTemplate, factoryLoop, initialProjectStore, loadCustomTemplatesState, resetCustomTemplates, saveCustomTemplate, type LoopTemplate } from "./templates.ts";
 import { checkLoopStructure, type Issue } from "./structure.ts";
 import { insertProcess, moveStage, removeStage, runStageRefusal, selectionAfterRemove } from "./compose.ts";
 import type { ProcessId } from "./processes.ts";
@@ -251,6 +251,8 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
   const openSeq = useRef(0);
   const [customLoad] = useState(() => loadCustomTemplatesState());
   const [customTemplates, setCustomTemplates] = useState(customLoad.templates);
+  /** Stored recipes could not be read, so saving and deleting are refused until the user resets them. */
+  const [templatesUnreadable, setTemplatesUnreadable] = useState(customLoad.problem !== null);
   /** The Loops column's template panels: saving the selected loop, or the list of saved templates. */
   const [templatePanel, setTemplatePanel] = useState<"save" | "manage" | null>(null);
   const [templateError, setTemplateError] = useState<string | null>(null);
@@ -617,11 +619,17 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
       setCustomTemplates(loadCustomTemplatesState().templates);
       setTemplatePanel(null); setTemplateError(null);
       setNotice(`Saved “${name.trim()}” under ＋ New loop → My templates.`);
-    } catch (e) { setTemplateError(e instanceof Error ? e.message : "The template could not be saved."); }
+    } catch (e) { setTemplateError(e instanceof Error ? e.message : "The template could not be saved."); setTemplatesUnreadable(loadCustomTemplatesState().problem !== null); }
   };
   const removeTemplate = (id: string) => {
     try { deleteCustomTemplate(id); setCustomTemplates(loadCustomTemplatesState().templates); setTemplateError(null); }
-    catch (e) { setTemplateError(e instanceof Error ? e.message : "The template could not be deleted."); }
+    catch (e) { setTemplateError(e instanceof Error ? e.message : "The template could not be deleted."); setTemplatesUnreadable(loadCustomTemplatesState().problem !== null); }
+  };
+  const resetTemplates = () => {
+    resetCustomTemplates();
+    setCustomTemplates(loadCustomTemplatesState().templates);
+    setTemplatesUnreadable(false); setTemplateError(null);
+    setNotice("Custom templates reset. The old data is kept as a backup.");
   };
 
   /** `{ runId }` for every Loop host call made during a worktree run. */
@@ -1069,9 +1077,11 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
           <button type="button" className="loop-btn" onClick={duplicateLoop}>Duplicate</button>
           {loop.defaultKey === null ? <button type="button" className="loop-btn" onClick={() => { setTemplateError(null); setTemplatePanel(templatePanel === "save" ? null : "save"); }}>Save as my template</button> : null}
           {customTemplates.length > 0 ? <button type="button" className="loop-btn" onClick={() => { setTemplateError(null); setTemplatePanel(templatePanel === "manage" ? null : "manage"); }}>Manage my templates</button> : null}
+          {templatesUnreadable ? <button type="button" className="loop-btn" title="Saved templates could not be read, so saving and deleting are refused" onClick={() => setAsk({ key: "reset-templates", label: "Reset custom templates", text: "Reset custom templates? The stored recipes are kept as a backup in this app's storage, and the list starts empty." })}>Reset custom templates</button> : null}
           {loop.defaultKey === null && store.loops.length > 1 ? <button type="button" className="loop-btn" onClick={() => setAsk({ key: `loop:${loop.id}`, label: "Delete loop", text: `Delete “${loop.name}”? Its stages stay in loop.json but the loop disappears from this project.` })}>Delete</button> : null}
         </div>
         {ask?.key === `loop:${loop.id}` ? <ConfirmBar ask={ask} run={deleteLoop} onDone={() => setAsk(null)} /> : null}
+        {ask?.key === "reset-templates" ? <ConfirmBar ask={ask} run={resetTemplates} onDone={() => setAsk(null)} /> : null}
         {templatePanel === "save" && loop.defaultKey === null ? <SaveTemplatePanel key={loop.id} initialName={loop.name} error={templateError} onSave={saveTemplate} onCancel={() => setTemplatePanel(null)} /> : null}
         {templatePanel === "manage" ? <div className="loop-confirm" role="region" aria-label="My templates">
           {customTemplates.length === 0 ? <p className="loop-native-hint">No saved templates.</p> : <ul className="loop-list">{customTemplates.map((t) => <li key={t.id}><div className="loop-inline"><span className="loop-row-name" title={t.summary}>{t.name}</span><span className="loop-spacer" /><button type="button" className="loop-btn" onClick={() => setAsk({ key: `tpl:${t.id}`, label: "Delete template", text: `Delete the template “${t.name}”? Loops already made from it are not changed.` })}>Delete</button></div>{ask?.key === `tpl:${t.id}` ? <ConfirmBar ask={ask} run={() => removeTemplate(t.id)} onDone={() => setAsk(null)} /> : null}</li>)}</ul>}
