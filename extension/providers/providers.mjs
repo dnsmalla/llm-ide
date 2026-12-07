@@ -800,12 +800,12 @@ export function minimalCliEnv(extraKeys = {}) {
 }
 
 // The Claude CLI loads CLAUDE.md from every ancestor of its cwd, so the neutral folder must sit under a parent only
-// this user can write: $XDG_RUNTIME_DIR, else the core's data dir. The shared /tmp is never used for it: a planted
-// /tmp/CLAUDE.md would reach every one-shot call on a shared host.
+// this user can write: $XDG_RUNTIME_DIR, else the core's data dir, else the user's cache folder. The shared temp dir
+// comes last: a planted /tmp/CLAUDE.md would reach every one-shot call on a shared host.
 const NEUTRAL_CLI_DIR = 'cli-neutral';
-// Last resort when neither parent is usable: a private folder under the shared temp dir, at a stable per-user name
-// (the uid keeps users apart). Only when something unsafe already holds that name is a mkdtemp folder used instead;
-// those are swept after a day, and the one in use is never swept.
+// Last resort when no parent is usable (headless hosts with no home either): a private folder under the shared temp
+// dir, at a stable per-user name (the uid keeps users apart). Only when something unsafe already holds that name is a
+// mkdtemp folder used instead; those are swept after a day, and the one in use is never swept.
 const NEUTRAL_FALLBACK_NAME = `llmide-cli-neutral-x${process.getuid?.() ?? 'u'}`;
 const NEUTRAL_TEMP_PREFIX = 'llmide-cli-neutral-tmp-';
 const NEUTRAL_TEMP_MAX_AGE_MS = 24 * 3_600_000;
@@ -840,6 +840,24 @@ function neutralParentDir() {
 }
 
 /**
+ * The user's cache folder as the neutral parent: dev and headless runs have neither XDG_RUNTIME_DIR nor a data dir, and
+ * the home directory is private to this user. Returns the neutral folder under it, or null when it is not usable.
+ *
+ * @param {string} [home] Home directory; defaults to the current user's.
+ * @returns {string | null} The neutral folder, created 0700, or null.
+ */
+export function neutralHomeDir(home = os.homedir()) {
+  if (!home) return null;
+  const dir = path.join(home, '.cache', 'llmide', NEUTRAL_CLI_DIR);
+  try {
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  } catch {
+    return null;
+  }
+  return isOwnDir(dir, 0o022) ? dir : null;
+}
+
+/**
  * Working directory for CLI spawns that were given no `cwd`. The server's own
  * cwd (extension/) makes `claude -p` load the repo's CLAUDE.md files into every
  * call (~9.8k input tokens vs ~1.9k from a neutral folder, measured 2026-12-03).
@@ -855,8 +873,10 @@ export function neutralCliCwd() {
     try {
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
       if (isOwnDir(dir, 0o022)) return dir;
-    } catch { /* fall through to the private temp folder */ }
+    } catch { /* fall through to the home cache */ }
   }
+  const cached = neutralHomeDir();
+  if (cached) return cached;
   const stable = path.join(os.tmpdir(), NEUTRAL_FALLBACK_NAME);
   try {
     fs.mkdirSync(stable, { mode: 0o700 });

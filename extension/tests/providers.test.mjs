@@ -512,6 +512,25 @@ test('neutralCliCwd: one stable existing directory', () => {
   assert.ok(fs.statSync(dir).isDirectory());
 });
 
+test('neutralHomeDir: a private cache folder under the home, refused when a symlink holds its place', () => {
+  // Dev and headless hosts have no XDG_RUNTIME_DIR or data dir; the home cache is the next parent before /tmp.
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'neutral-home-'));
+  const planted = fs.mkdtempSync(path.join(os.tmpdir(), 'neutral-home-planted-'));
+  const target = fs.mkdtempSync(path.join(os.tmpdir(), 'neutral-home-target-'));
+  try {
+    const dir = neutralHomeDir(home);
+    assert.equal(dir, path.join(home, '.cache', 'llmide', 'cli-neutral'));
+    assert.ok(fs.statSync(dir).isDirectory());
+    if (process.platform !== 'win32') assert.equal(fs.statSync(dir).mode & 0o077, 0, 'private to the user');
+    assert.equal(neutralHomeDir(home), dir, 'stable across calls');
+    fs.mkdirSync(path.join(planted, '.cache', 'llmide'), { recursive: true });
+    fs.symlinkSync(target, path.join(planted, '.cache', 'llmide', 'cli-neutral'));
+    assert.equal(neutralHomeDir(planted), null, 'a planted symlink is never used');
+  } finally {
+    for (const d of [home, planted, target]) fs.rmSync(d, { recursive: true, force: true });
+  }
+});
+
 test('neutralCliCwd: re-made after a temp cleaner removed it', () => {
   const dir = neutralCliCwd();
   fs.rmSync(dir, { recursive: true, force: true });
@@ -696,7 +715,7 @@ test('resolveCustomProviderDispatch: a non-allowlisted vault key degrades to {er
 
 // ── Subscription (logged-in CLI) tiers: model flag + isolation ───────────
 
-const { cliModelId, sweepStaleCliTempDirs, neutralCliCwd } = await import('../providers/providers.mjs');
+const { cliModelId, sweepStaleCliTempDirs, neutralCliCwd, neutralHomeDir } = await import('../providers/providers.mjs');
 
 test('cliInvocation: the requested model rides the codex/gemini argv as -m', () => {
   // Without it a routed cheap model silently ran the CLI default and the
