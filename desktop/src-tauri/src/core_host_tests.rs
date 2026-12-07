@@ -1459,3 +1459,36 @@ fn the_backoff_curve_doubles_and_stops_at_the_cap() {
     let core: Vec<u64> = (1..=6).map(|a| secs(2, 30, a)).collect();
     assert_eq!(core, vec![2, 4, 8, 16, 30, 30]);
 }
+
+#[test]
+fn a_bare_auth_scheme_in_prose_keeps_its_plain_words() {
+    // Prose after `Basic` or `Bearer` is not a credential; masking it hid the meaning of the log line.
+    assert_eq!(redact_line("Basic auth failed for host", &[]), "Basic auth failed for host");
+    assert_eq!(redact_line("Bearer token rejected", &[]), "Bearer token rejected");
+    assert_eq!(redact_line("Basic authentication required", &[]), "Basic authentication required");
+}
+
+#[test]
+fn a_bare_auth_scheme_still_masks_a_word_that_looks_like_a_credential() {
+    // Opaque values after a bare scheme are masked: a digit, a token symbol, mixed case, or 20+ characters.
+    assert_eq!(redact_line("Basic dXNlcjpwYXNz ok", &[]), "Basic [redacted] ok");
+    assert_eq!(redact_line("Bearer abc123xyz9 ok", &[]), "Bearer [redacted] ok");
+    assert_eq!(redact_line("Bearer a+b/c=dEf ok", &[]), "Bearer [redacted] ok");
+    let jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijklmnop";
+    let out = redact_line(&format!("Bearer {jwt} ok"), &[]);
+    assert!(!out.contains(jwt) && out.ends_with(" ok"), "{out}");
+}
+
+#[test]
+fn authorization_masks_the_credential_after_its_scheme_whatever_it_looks_like() {
+    // A secret name before the scheme makes the next word strict: `Authorization: Bearer abc` is masked.
+    assert_eq!(redact_line("Authorization: Bearer abc done", &[]), "Authorization: Bearer [redacted] done");
+    assert_eq!(redact_line("Authorization:Basic shorty done", &[]), "Authorization:Basic [redacted] done");
+}
+
+#[test]
+fn a_secret_name_with_an_empty_value_masks_the_next_word_for_now() {
+    // NOTE: `token:` followed by a space cannot be told apart from a value (`token: abc123`), so the next word is
+    // masked. Pinned on purpose: masking only credential-looking words would unmask `password: hunter2`.
+    assert_eq!(redact_line("token: expired", &[]), "token: [redacted]");
+}

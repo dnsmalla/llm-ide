@@ -1662,15 +1662,27 @@ fn words(line: &str) -> Vec<(usize, &str)> {
     found
 }
 
+/// What the word before a word means for the word after it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Pending {
+    /// Ordinary text: nothing to mask next.
+    Plain,
+    /// A secret name whose value comes in the next word (`password:` then `hunter2`).
+    Value,
+    /// An auth scheme whose credential comes next. `strict` is set when a secret name came before the scheme
+    /// (`Authorization: Bearer x`): that next word is always masked. A bare scheme in prose is not strict.
+    Credential { strict: bool },
+}
+
 fn redact_words(line: &str) -> String {
-    // NOTE: the value state runs across words, not across lines: `Authorization:` then `Bearer x`
+    // NOTE: the pending state runs across words, not across lines: `Authorization:` then `Bearer x`
     // on the same line masks `x`; a value on the next line of a log is not inferred.
     let mut out = String::with_capacity(line.len());
     let mut cursor = 0;
-    let mut value_next = false;
+    let mut pending = Pending::Plain;
     for (start, word) in words(line) {
         out.push_str(&line[cursor..start]);
-        out.push_str(&redact_word(word, &mut value_next));
+        out.push_str(&redact_word(word, &mut pending));
         cursor = start + word.len();
     }
     out.push_str(&line[cursor..]);
@@ -1684,6 +1696,19 @@ fn is_auth_scheme(word: &str) -> bool {
     last.eq_ignore_ascii_case("bearer") || last.eq_ignore_ascii_case("basic")
 }
 
+/// True when a word after a bare `Basic` or `Bearer` looks like a credential rather than prose: at least 8 characters,
+/// and a digit, a token symbol, mixed case, or 20 or more characters. Plain words such as `auth` or `authentication`
+/// stay visible, so "Basic auth failed for host" keeps its meaning.
+fn looks_like_credential(word: &str) -> bool {
+    let core = word.trim_matches(|c: char| matches!(c, '"' | '\'' | ',' | ';' | '.' | '!' | '?' | '(' | ')' | '[' | ']' | '{' | '}'));
+    if core.len() < 8 {
+        return false;
+    }
+    let inner_upper = core.chars().skip(1).any(|c| c.is_ascii_uppercase());
+    let mixed_case = inner_upper && core.chars().any(|c| c.is_ascii_lowercase());
+    core.len() >= 20 || mixed_case || core.chars().any(|c| c.is_ascii_digit() || matches!(c, '+' | '/' | '=' | '.' | '_' | '-'))
+}
+
 /// True when a name is a secret name (`password`, `token`, ...), matched as a substring.
 fn is_secret_name(name: &str) -> bool {
     const SECRET_WORDS: [&str; 8] =
@@ -1692,19 +1717,30 @@ fn is_secret_name(name: &str) -> bool {
     SECRET_WORDS.iter().any(|w| lower.contains(w))
 }
 
-/// Masks one word. `value_next` is set when the word names a secret and its value comes in the
-/// next word (`password: hunter2`, `Authorization: Bearer x`); the next word is then masked.
-fn redact_word(word: &str, value_next: &mut bool) -> String {
-    if std::mem::take(value_next) {
-        // `Authorization: Bearer x`: the scheme word is kept and its value is masked.
-        if is_auth_scheme(word) {
-            *value_next = true;
-            return word.to_string();
+/// Masks one word. `pending` says what the previous word announced: a secret name's value, or the credential after an
+/// auth scheme. A bare scheme in prose (`Basic auth failed`) only masks a word that looks like a credential.
+fn redact_word(word: &str, pending: &mut Pending) -> String {
+    match std::mem::replace(pending, Pending::Plain) {
+        Pending::Value => {
+            // `Authorization: Bearer x`: the scheme word is kept and its value is masked.
+            if is_auth_scheme(word) {
+                *pending = Pending::Credential { strict: true };
+                return word.to_string();
+            }
+            return "[redacted]".to_string();
         }
-        return "[redacted]".to_string();
+        Pending::Credential { strict } => {
+            if strict || looks_like_credential(word) {
+                return "[redacted]".to_string();
+            }
+            // Prose after a bare scheme: not a credential, so it is handled as an ordinary word below.
+        }
+        Pending::Plain => {}
     }
     if is_auth_scheme(word) {
-        *value_next = true;
+        // A scheme glued to a secret name (`Authorization:Basic`) is strict like the spaced form.
+        let strict = word.find(['=', ':']).is_some_and(|i| is_secret_name(&word[..i]));
+        *pending = Pending::Credential { strict };
         return word.to_string();
     }
     if let Some(masked) = mask_url_password(word) {
@@ -1715,11 +1751,11 @@ fn redact_word(word: &str, value_next: &mut bool) -> String {
         let value = &word[i + 1..];
         if is_secret_name(name) {
             if value.is_empty() {
-                *value_next = true;
+                *pending = Pending::Value;
                 return word.to_string();
             }
             if is_auth_scheme(value) {
-                *value_next = true;
+                *pending = Pending::Credential { strict: true };
                 return word.to_string();
             }
             return format!("{}[redacted]", &word[..=i]);
