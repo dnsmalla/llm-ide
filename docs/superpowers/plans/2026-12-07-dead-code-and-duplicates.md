@@ -89,7 +89,33 @@ Rough cost: ~400k source lines read once by Sonnet, ~5-6M input tokens.
 
 - [x] Phase 0 — green except 2 load-flaky tests that pass alone
   (`note-index-shadow.test.mjs` slice back-off, `project::tests::opening_an_empty_folder_scaffolds_it_like_the_mac_app`)
-- [x] Phase 3 review done (12 areas); 1d done (all 13 Rust allows justified)
-- [ ] Phase 1a-1d
-- [ ] Phase 2a-2b
-- [ ] Phase 3
+- [x] Phase 1 — 34 core + 58 UI exports, iOS host leftovers (Rust: all 13 allows justified)
+- [x] Phase 2 — copy-paste merges (core, plugins, UI kit, Rust test helpers); B7/B11-B14/B16/B20/B23 skipped (<8 lines or a new file for <15)
+- [x] Phase 3 — 12-area review; helpers merged into fsutil.rs, workspace-core, core/, route-http.mjs, ui/kit
+- [x] Spike/bench prototype deleted (user decision 2026-12-08)
+- [x] Reviewed (3 Sonnet reviews: 0 high, 0 medium) and pushed at acc86d816 (2026-12-08)
+
+Result: 21 commits, +1,891 / -9,057 lines (net about -7,170), no behaviour change except the
+llm-sources slug fix (a 42-character id on collision that failed its own SLUG_RE).
+
+Left on purpose: the caption scraper Zoom loops (a change needs the real-meeting checklist); merges whose
+copies differ in behaviour (each listed in its commit message).
+
+## Open decisions (owner)
+
+- Planning endpoints with no client: `POST /kb/generate-plan`, `/kb/analyze-risks`, `/kb/code-sync` and
+  their agents (~450 lines; CLAUDE.md still documents the flow); also `GET /kb/plan/:id`,
+  `POST /kb/agent/feedback` (stats are always empty without it), `GET /kb/usage/turn-composition`.
+- Half-wired: `usageByPrompt` (cost by prompt version), `replaySessionPurges` (no retry timer),
+  `getSubscriptionLimit` / `recordSubscriptionLimit` (written, never read), `getDataMigrationReport`,
+  `chat_store.trashed()` (restore-chat never built), `PROJECT_WORK_ROUTES`, Box `REVOKE_URL`
+  (disconnect never revokes the token), `slugFor`/`uniqueSlug`/`slugForUnique` chain (tests only).
+- Legacy shims: legacy-import CLI (~920 lines), env-compat, graphkit N-1 layout fallbacks (the Mac app
+  that migrated them is gone, so they may be the only reader of old data), legacy loop queue,
+  iOS v2 Mac-link token cleanup, settings `LEGACY_ANCHORS`.
+- Merges needing a design call: chat vs library Markdown parsers (security-sensitive), remote_deploy
+  `redact_logs` -> `core_host::redact_line` (stronger; marker text changes), testmap.ts `ensureDir`
+  (swallows non-object errors), zero-caller shell API `describeCoreError`/`explainCoreError`.
+- Bugs found (not cleanup): `llm_agent/adapter/provider-turn.mjs` passes `engine: 'v2'`, which the plan
+  pipeline does not know, so provider plan turns get the retired engine's tool text; Loop
+  `templates.ts` tells the user to "Reset custom templates" but that button was removed in a088d5888.
