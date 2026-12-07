@@ -245,14 +245,34 @@ fn worktree_of(main: &Path, dir: &Path, run_id: &str) -> Result<PathBuf, String>
         return Err("invalid run id".into());
     }
     let wt = dir.join(run_id);
-    if !wt.join(".git").is_file() {
+    if !std::fs::symlink_metadata(wt.join(".git")).is_ok_and(|m| !m.is_dir()) {
         return Err("that Self-Heal worktree no longer exists".into());
     }
+    pin_git_pointers(main, &wt, run_id)?;
     let common = PathBuf::from(text(git(&wt, &["rev-parse", "--path-format=absolute", "--git-common-dir"], None)?));
     if common.canonicalize().ok() != main.join(".git").canonicalize().ok() {
         return Err("that worktree does not belong to the source checkout".into());
     }
     Ok(wt)
+}
+
+/// Rewrites the pointers that tell git where the worktree's repository and config are. The fix agent and the verify
+/// run can both write them (the worktree's `.git` file, its admin folder's `commondir`, `config.worktree`): left alone,
+/// a planted config (`core.fsmonitor`, a filter driver) would run when the host next calls git here, unsandboxed.
+fn pin_git_pointers(main: &Path, wt: &Path, run_id: &str) -> Result<(), String> {
+    let admin = main.join(".git").join("worktrees").join(run_id);
+    // A symlink in place of the admin folder would point every pointer below somewhere else.
+    if !std::fs::symlink_metadata(&admin).is_ok_and(|m| m.is_dir()) {
+        return Err("that worktree does not belong to the source checkout".into());
+    }
+    // remove first: a write through a planted symlink would land wherever it points.
+    let rewrite = |path: &Path, body: &str| -> Result<(), String> {
+        let _ = std::fs::remove_file(path);
+        std::fs::write(path, body).map_err(|e| format!("cannot restore the worktree's git link: {e}"))
+    };
+    rewrite(&admin.join("commondir"), "../..\n")?;
+    let _ = std::fs::remove_file(admin.join("config.worktree"));
+    rewrite(&wt.join(".git"), &format!("gitdir: {}\n", admin.to_string_lossy()))
 }
 
 fn pathspec() -> Vec<&'static str> {
@@ -363,7 +383,8 @@ fn sandboxed(command: &str, wt: &Path, dir: &Path) -> Result<String, String> {
     let no_sandbox = no_sandbox_opt_in();
     // macOS uses Seatbelt, which needs no probe; elsewhere bwrap is probed once per verify.
     let bwrap = if cfg!(target_os = "macos") { None } else { usable_bwrap() };
-    sandbox_command(command, wt, dir, no_sandbox, bwrap)
+    // The unset runs in the outer shell, before (never inside) the sandboxed command, which inherits the result.
+    sandbox_command(command, wt, dir, no_sandbox, bwrap).map(|c| format!("{}{c}", unset_secret_env()))
 }
 
 /// The verify command for an explicit sandbox choice: `no_sandbox` is the opt-in, `bwrap` the usable bubblewrap on
@@ -394,6 +415,16 @@ fn sandbox_command(command: &str, wt: &Path, dir: &Path, no_sandbox: bool, bwrap
     let args = bwrap_args(&canon(wt), &canon(&git_dir), &canon(&home), &canon(&std::env::temp_dir()));
     let args: Vec<String> = args.iter().map(|a| sh_quote(a)).collect();
     Ok(format!("env -u SSH_AUTH_SOCK {} {} -- sh -c {}", sh_quote(&bwrap.to_string_lossy()), args.join(" "), sh_quote(command)))
+}
+
+/// Names of environment variables that look like credentials (`GH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, `*_API_KEY`,
+/// `NPM_CONFIG__AUTH`...). The network stays open during verify, so none of them may reach the agent's code.
+const SECRET_ENV_RE: &str = "TOKEN|SECRET|PASSW|API_?KEY|ACCESS_KEY|PRIVATE_KEY|CREDENTIAL|_AUTH|AUTH_";
+
+/// A shell prefix that unsets every such variable, read when the command runs so a Loop environment's values are
+/// covered too. A multi-line value can yield a bogus name; unsetting a variable that does not exist is harmless.
+fn unset_secret_env() -> String {
+    format!("unset $(env | sed -n 's/^\\([A-Za-z_][A-Za-z0-9_]*\\)=.*/\\1/p' | grep -iE '{SECRET_ENV_RE}'); ")
 }
 
 /// Why a verify run cannot be confined, for the given target OS. Linux is the only platform with a bubblewrap sandbox to
@@ -496,8 +527,17 @@ fn bwrap_args(wt: &Path, git_dir: &Path, home: &Path, tmp: &Path) -> Vec<String>
     // socket once, at its real path.
     let mut socks: Vec<PathBuf> = ["/run/docker.sock", "/var/run/docker.sock"].iter().filter_map(|p| std::fs::canonicalize(p).ok()).collect();
     socks.dedup();
+    // The ssh agent: unsetting SSH_AUTH_SOCK only hides its name, and the socket usually sits in the temp dir bound
+    // above, so the one it names and every `ssh-*` agent folder there are covered too.
+    socks.extend(std::env::var_os("SSH_AUTH_SOCK").and_then(|p| std::fs::canonicalize(p).ok()));
+    socks.dedup();
     for sock in socks {
         a.extend(["--ro-bind".into(), "/dev/null".into(), s(&sock)]);
+    }
+    for entry in std::fs::read_dir(tmp).into_iter().flatten().flatten() {
+        if entry.file_name().to_string_lossy().starts_with("ssh-") && entry.path().is_dir() {
+            a.extend(["--tmpfs".into(), s(&entry.path())]);
+        }
     }
     a.extend(["--die-with-parent".into(), "--new-session".into(), "--chdir".into(), s(wt)]);
     a
@@ -584,11 +624,17 @@ fn verify_profile(wt: &str, git_dir: &str, home: &str) -> String {
         .collect::<Vec<_>>()
         .join(" ");
     let bin_dirs = PATH_BIN_DIRS.iter().map(|r| format!("(subpath {})", q(&format!("{home}/{r}")))).collect::<Vec<_>>().join(" ");
+    // The ssh agent: launchd's socket, plus the one SSH_AUTH_SOCK names (1Password and others live elsewhere).
+    let named_agent = std::env::var_os("SSH_AUTH_SOCK")
+        .and_then(|p| std::fs::canonicalize(p).ok())
+        .map(|p| format!(" (remote unix-socket (path-literal {}))", q(&p.to_string_lossy())))
+        .unwrap_or_default();
+    let agents = format!("(deny network-outbound (remote unix-socket (path-regex #\"^/private/tmp/com\\.apple\\.launchd\\.[^/]+/Listeners$\")){named_agent})");
     // The last matching rule wins, so the PATH-folder and credential write denies come after the writable allow above.
     // Hiding Library/Keychains is not enough: securityd reads the files for any caller, so `security
     // find-generic-password` would still hand over the claude CLI's login. Its Mach service is closed instead.
     format!(
-        "(version 1)(allow default)(deny file-write*)(allow file-write* {writable})(deny file-read* {secret})(deny file-write* {secret} {bin_dirs})(deny mach-lookup (global-name \"com.apple.SecurityServer\"))"
+        "(version 1)(allow default)(deny file-write*)(allow file-write* {writable})(deny file-read* {secret})(deny file-write* {secret} {bin_dirs})(deny mach-lookup (global-name \"com.apple.SecurityServer\")){agents}"
     )
 }
 
@@ -642,6 +688,7 @@ pub fn verify_in(main: &Path, dir: &Path, run_id: &str, timeout_secs: u64) -> Re
     let never = AtomicBool::new(false);
     let command = sandboxed(&format!("bash {}", sh_quote(&script.to_string_lossy())), &wt, dir)?;
     let run = crate::loop_runner::run_command_cancellable(&wt, &command, Some(timeout_secs), None, &never)?;
+    pin_git_pointers(main, &wt, run_id)?;
     // A kept proposal needs its sources only; a release build of graph-kit is hundreds of MB.
     let _ = std::fs::remove_dir_all(wt.join("graph-kit").join(".build"));
     let passed = !run.timed_out && run.exit_code == Some(0);
@@ -1256,7 +1303,8 @@ mod tests {
         assert!(!p.contains(".rustup"), "{p}");
         assert!(p.contains(&format!("(literal \"{home}/.cargo/.package-cache\")")), "{p}");
         assert!(p.contains(&format!("(literal \"{home}/.claude/.credentials.json\")")), "{p}");
-        assert!(p.ends_with("(deny mach-lookup (global-name \"com.apple.SecurityServer\"))"), "the Keychain service is closed: {p}");
+        assert!(p.contains("(deny mach-lookup (global-name \"com.apple.SecurityServer\"))"), "the Keychain service is closed: {p}");
+        assert!(p.contains("(deny network-outbound (remote unix-socket (path-regex #\"^/private/tmp/com\\.apple\\.launchd\\."), "the ssh agent is closed: {p}");
         // The last deny for writes names the PATH folders and the credentials, and it comes after the writable allow.
         let allow = p.find("(allow file-write* ").unwrap();
         let last_write_deny = p.rfind("(deny file-write* ").unwrap();
