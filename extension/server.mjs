@@ -33,7 +33,7 @@ import { applyTeamYamlAtBoot } from './server/team-boot.mjs';
 import { handleBusRoute, isBusRoute, closeBusStreams } from './routes/bus/bus-routes.mjs';
 import { handleHostApiRoute, isHostApiRoute } from './routes/host-api/http-routes.mjs';
 import { createBus, busEnabled } from './routes/bus/executor.mjs';
-import { purgeExpiredRefreshTokens, purgeExpiredResetTokens } from './server/users.mjs';
+import { ensureLocalOwnerAtBoot, purgeExpiredRefreshTokens, purgeExpiredResetTokens } from './server/users.mjs';
 import { purgeOldAuditRows } from './server/audit.mjs';
 import { AppError, sendError, errInternal, errNotFound, errValidation, errRateLimit } from './core/errors.mjs';
 import { tryConsume, saveBuckets, loadBuckets } from './server/rate-limit.mjs';
@@ -1799,6 +1799,18 @@ initCloneRedeemKey({
   dataDir: config.dataDir ?? path.dirname(config.dbPath),
   serverMode: isCloneRedeemServerMode({ hub: config.hub, host: HOST }),
 });
+// ADR 0023: an app-started core's owner exists before the first connection, so single-owner registration is closed
+// from the start rather than after the app's first host-session call. Failure refuses the boot, as a DB failure does.
+try {
+  ensureLocalOwnerAtBoot(getDb({ logger }), {
+    hub: config.hub,
+    host: HOST,
+    dataDir: config.dataDir ?? path.dirname(config.dbPath),
+  });
+} catch (err) {
+  logger.error('local_owner_boot_failed', { error: err.message });
+  process.exit(1);
+}
 server.listen(PORT, HOST, () => {
   // Even when remote binding is explicitly allowed, warn loudly so the
   // operator is reminded the app itself terminates no TLS.

@@ -87,7 +87,7 @@ test("non-loopback peer answers 404", async () => {
 });
 
 for (const [name, env, want] of [["hub", { LLMIDE_HUB: "1" }, "404,404,404"], ["remote bind", { LLMIDE_ALLOW_REMOTE: "1", LLMIDE_HOST: "0.0.0.0" }, "404,404,404"]]) {
-  test(`${name}: host-session and pair answer 404 (pair-code: 404 on a hub, owner-only elsewhere)`, () => {
+  test(`${name}: host-session, pair-code and pair answer 404 (ADR 0023 §4: local core only)`, () => {
     const script = `
       const { handleAuth } = await import("./server/auth-routes.mjs");
       const { busHostProof } = await import("./core/host-approval.mjs");
@@ -179,6 +179,74 @@ test("pair: repeated wrong codes hit the failure bucket (429)", async () => {
   let last;
   for (let i = 0; i < 12; i += 1) last = await call(req("POST", "/auth/pair", { body: { code: "AAAA-AAAA" } }));
   assert.equal(last.status, 429);
+});
+
+test("boot: an app-started fresh core creates its owner before any request, and host-session signs that owner in", async () => {
+  reset();
+  const env = { LLMIDE_HOST_APPROVAL_KEY: KEY };
+  const made = users.ensureLocalOwnerAtBoot(kb.getDb(), { hub: false, host: "127.0.0.1", dataDir: DATA, env });
+  assert.deepEqual(made, { created: true, reason: "created" });
+  assert.equal(count("SELECT COUNT(*) AS n FROM users WHERE id != 'legacy'"), 1);
+  const session = await hs();
+  assert.equal(session.status, 200);
+  assert.equal(session.json.user.email, "owner@llm-ide.local");
+  assert.deepEqual(users.ensureLocalOwnerAtBoot(kb.getDb(), { hub: false, host: "127.0.0.1", dataDir: DATA, env }),
+    { created: false, reason: "users_exist" }, "a second boot creates nothing");
+});
+
+test("boot: a plain core (no host proof, not SSH) creates no owner", () => {
+  reset();
+  const made = users.ensureLocalOwnerAtBoot(kb.getDb(), { hub: false, host: "127.0.0.1", dataDir: DATA, env: {} });
+  assert.deepEqual(made, { created: false, reason: "not_app_started" });
+  assert.equal(count("SELECT COUNT(*) AS n FROM users WHERE id != 'legacy'"), 0);
+});
+
+test("boot: an SSH server core creates its owner (redeem-key mode, loopback, not a hub)", () => {
+  reset();
+  const made = users.ensureLocalOwnerAtBoot(kb.getDb(), { hub: false, host: "127.0.0.1", dataDir: DATA, env: { LLMIDE_SSH_SERVER: "1" } });
+  assert.deepEqual(made, { created: true, reason: "created" });
+  reset();
+  const remote = users.ensureLocalOwnerAtBoot(kb.getDb(), { hub: false, host: "0.0.0.0", dataDir: DATA, env: { LLMIDE_SSH_SERVER: "1" } });
+  assert.equal(remote.created, false, "a non-loopback bind is never SSH server mode");
+});
+
+test("boot: hub mode never creates an owner, even with the app's proof", () => {
+  reset();
+  const made = users.ensureLocalOwnerAtBoot(kb.getDb(), { hub: true, host: "127.0.0.1", dataDir: DATA, env: { LLMIDE_HOST_APPROVAL_KEY: KEY } });
+  assert.deepEqual(made, { created: false, reason: "hub" });
+  assert.equal(count("SELECT COUNT(*) AS n FROM users WHERE id != 'legacy'"), 0);
+});
+
+test("boot: an existing team.yaml or real users block the boot-time owner", () => {
+  reset();
+  const env = { LLMIDE_HOST_APPROVAL_KEY: KEY };
+  fs.mkdirSync(DATA, { recursive: true });
+  fs.writeFileSync(path.join(DATA, "team.yaml"), "members:\n");
+  assert.deepEqual(users.ensureLocalOwnerAtBoot(kb.getDb(), { hub: false, host: "127.0.0.1", dataDir: DATA, env }),
+    { created: false, reason: "team_file_present" });
+  fs.rmSync(path.join(DATA, "team.yaml"));
+  mk("exists@example.com");
+  assert.deepEqual(users.ensureLocalOwnerAtBoot(kb.getDb(), { hub: false, host: "127.0.0.1", dataDir: DATA, env }),
+    { created: false, reason: "users_exist" });
+});
+
+test("boot: with single-owner registration the owner closes sign-up before any request", () => {
+  reset();
+  const dbFile = path.join(HERE, `_auth-hs-owner-${process.pid}.db`);
+  const script = `
+    const users = await import("./server/users.mjs");
+    const kb = await import("./kb/db.mjs");
+    const db = kb.getDb();
+    const made = users.ensureLocalOwnerAtBoot(db, { hub: false, host: "127.0.0.1", dataDir: ${JSON.stringify(path.join(HERE, "_nonexistent-team-dir"))}, env: process.env });
+    console.log("RESULT " + made.created + " " + users.selfRegistrationOpen(db));
+    kb.closeDb();`;
+  try {
+    const out = execFileSync(process.execPath, ["--input-type=module", "-e", script], {
+      cwd: path.join(HERE, ".."), encoding: "utf8",
+      env: { ...process.env, LLMIDE_HOST_APPROVAL_KEY: KEY, LLMIDE_REGISTRATION_SINGLE_OWNER: "1", LLMIDE_ALLOW_REMOTE_REGISTRATION: "1", LLMIDE_DB_PATH: dbFile },
+    });
+    assert.match(out, /RESULT true false/, "owner created and sign-up closed");
+  } finally { for (const f of [dbFile, `${dbFile}-shm`, `${dbFile}-wal`]) fs.rmSync(f, { force: true }); }
 });
 
 test("audit rows carry no secret", async () => {
