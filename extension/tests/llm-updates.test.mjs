@@ -446,7 +446,11 @@ fs.writeFileSync(a[a.indexOf('--out') + 1], JSON.stringify({
   try {
     const run = await job.spawnEvalCli({ cliPath: cli, repoRoot: dir, model: 'm', set: 'small', timeoutMs: 20000 });
     assert.deepEqual(run.meta.llmide, [], 'no LLMIDE_* variable reaches the eval child');
-    assert.deepEqual(run.meta.anthropic, ['ANTHROPIC_TEST_MARKER']);
+    // Compare with the parent's own ANTHROPIC_* set, not a fixed list: a shell (e.g. a Claude Code session setting
+    // ANTHROPIC_MODEL) may carry more, and the child must get exactly those, no fewer and no extra.
+    const expected = Object.keys(process.env).filter((k) => k.startsWith('ANTHROPIC_')).sort();
+    assert.ok(expected.includes('ANTHROPIC_TEST_MARKER'));
+    assert.deepEqual([...run.meta.anthropic].sort(), expected);
   } finally {
     delete process.env.LLMIDE_TEST_MARKER;
     delete process.env.ANTHROPIC_TEST_MARKER;
