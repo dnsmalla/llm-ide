@@ -24,8 +24,9 @@ import { existsSync, readdirSync, readFileSync, mkdirSync, writeFileSync, rmSync
 import { parseTomlLite } from '../core/toml-lite.mjs';
 import { defaultPluginDir } from './loader.mjs';
 import {
-  PLUGIN_NAME_RE, semverNewer, copySkills, copyCmds, countSkills, countCommands,
+  PLUGIN_NAME_RE, copySkills, copyCmds, countSkills, countCommands,
   listImportedNames, getImportedVersion, copyPluginTree, findVendorManifestRel,
+  validateImportOpts, readVendorManifest, checkVendorUpdates,
 } from './vendor-import-shared.mjs';
 
 export { listImportedNames, getImportedVersion };
@@ -144,12 +145,8 @@ export function importPlugin(opts) {
   const mnDir = opts.llmidePluginDir || defaultPluginDir();
   const { source, name } = opts;
 
-  if (source !== 'installed' && source !== 'marketplace') {
-    return { ok: false, error: `source must be 'installed' or 'marketplace' (got ${JSON.stringify(source)})` };
-  }
-  if (typeof name !== 'string' || !PLUGIN_NAME_RE.test(name)) {
-    return { ok: false, error: `name must match ${PLUGIN_NAME_RE} (got ${JSON.stringify(name)})` };
-  }
+  const invalid = validateImportOpts(source, name);
+  if (invalid) return invalid;
 
   const sourceDir = findCodexPlugin(codexRoot, source, name);
   if (!sourceDir) {
@@ -168,16 +165,11 @@ export function importPlugin(opts) {
   // path; the adapted path below survives for a manifest-less directory.
   const vendorRel = findVendorManifestRel(sourceDir);
   if (vendorRel) {
-    let vendorManifest;
-    try { vendorManifest = JSON.parse(readFileSync(join(sourceDir, vendorRel), 'utf8')); }
-    catch { return { ok: false, error: 'vendor plugin.json is not valid JSON' }; }
-    if (typeof vendorManifest.name !== 'string' || !PLUGIN_NAME_RE.test(vendorManifest.name)) {
-      return { ok: false, error: `vendor manifest name invalid (got ${JSON.stringify(vendorManifest.name)})` };
-    }
     // Codex versions are calendar-ish (26.521.10419) but still dotted
-    // integers, so the same semver-ish gate applies.
-    const vendorVersion = (typeof vendorManifest.version === 'string' && /^\d+\.\d+\.\d+/.test(vendorManifest.version))
-      ? vendorManifest.version : '0.0.0';
+    // integers, so the shared semver-ish gate applies.
+    const vendor = readVendorManifest(sourceDir, vendorRel);
+    if (vendor.error) return { ok: false, error: vendor.error };
+    const { manifest: vendorManifest, version: vendorVersion } = vendor;
     rmSync(targetDir, { recursive: true, force: true });
     let copied;
     try { copied = copyPluginTree(sourceDir, targetDir); }
@@ -351,54 +343,13 @@ function findMarketplaceName(root, pluginName) {
  */
 export function checkForUpdates(opts = {}) {
   const codexRoot = opts.codexRoot || codexHome();
-  const mnDir = opts.llmidePluginDir || defaultPluginDir();
-
-  const imported = listImportedNames(mnDir);
-  const updates = [];
-
-  for (const mnName of imported) {
-    // Own-format imports carry `origin` in their generated manifest; a
-    // whole-tree vendor copy carries `llmideOrigin` in the vendor manifest the
-    // import stamped. Either way an update is only ever offered for a plugin
-    // THIS import created — a vendor-format plugin the user installed himself
-    // is left alone even when the cache holds a same-named package.
-    const vendorRel = findVendorManifestRel(join(mnDir, mnName));
-    let importedVersion;
-    let sourceNames;
-    if (vendorRel) {
-      let vendorManifest;
-      try { vendorManifest = JSON.parse(readFileSync(join(mnDir, mnName, vendorRel), 'utf8')); }
-      catch { continue; }
-      if (vendorManifest.llmideOrigin !== 'codex') continue;
-      importedVersion = vendorManifest.version || '0.0.0';
-      sourceNames = [vendorManifest.llmideSourcePlugin || mnName.replace(/^codex-/, '')];
-    } else {
-      const manifestPath = join(mnDir, mnName, 'plugin.json');
-      if (!existsSync(manifestPath)) continue;
-      let manifest;
-      try { manifest = JSON.parse(readFileSync(manifestPath, 'utf8')); } catch { continue; }
-      if (manifest.origin !== 'codex') continue;
-      importedVersion = manifest.version || '0.0.0';
-      sourceNames = [manifest.sourcePlugin || mnName.replace(/^codex-/, '')];
-    }
-
-    let found = false;
-    for (const source of ['installed', 'marketplace']) {
-      for (const sourceName of sourceNames) {
-        const sourceDir = findCodexPlugin(codexRoot, source, sourceName);
-        if (!sourceDir) continue;
-        found = true;
-
-        const sourceManifest = readCodexManifest(sourceDir);
-        const sourceVersion = typeof sourceManifest?.version === 'string' ? sourceManifest.version : '0.0.0';
-
-        if (semverNewer(sourceVersion, importedVersion)) {
-          updates.push({ name: mnName, importedVersion, sourceVersion, source });
-        }
-        break;
-      }
-      if (found) break;
-    }
-  }
-  return updates;
+  return checkVendorUpdates({
+    mnDir: opts.llmidePluginDir || defaultPluginDir(),
+    origin: 'codex',
+    findSource: (source, name) => findCodexPlugin(codexRoot, source, name),
+    readSourceVersion: (sourceDir) => {
+      const m = readCodexManifest(sourceDir);
+      return typeof m?.version === 'string' ? m.version : '0.0.0';
+    },
+  });
 }

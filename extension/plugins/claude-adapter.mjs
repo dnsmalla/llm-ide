@@ -6,8 +6,9 @@ import {
 import { isNewer } from './plugin-version.mjs';
 import { defaultPluginDir } from './loader.mjs';
 import {
-  PLUGIN_NAME_RE, semverNewer, copySkills, copyCmds, countSkills, countCommands,
+  PLUGIN_NAME_RE, copySkills, copyCmds, countSkills, countCommands,
   listImportedNames, getImportedVersion, copyPluginTree, findVendorManifestRel,
+  validateImportOpts, readVendorManifest, checkVendorUpdates,
 } from './vendor-import-shared.mjs';
 
 export { listImportedNames, getImportedVersion };
@@ -135,12 +136,8 @@ export function importPlugin(opts) {
   // Validate BEFORE any path join — `name` and `source` reach the
   // filesystem in findClaudePlugin/targetDir and an unvalidated name
   // ("../../etc") would traverse outside the plugin roots.
-  if (source !== 'installed' && source !== 'marketplace') {
-    return { ok: false, error: `source must be 'installed' or 'marketplace' (got ${JSON.stringify(source)})` };
-  }
-  if (typeof name !== 'string' || !PLUGIN_NAME_RE.test(name)) {
-    return { ok: false, error: `name must match ${PLUGIN_NAME_RE} (got ${JSON.stringify(name)})` };
-  }
+  const invalid = validateImportOpts(source, name);
+  if (invalid) return invalid;
 
   let sourceDir;
   if (opts.installPath !== undefined && opts.installPath !== null) {
@@ -168,14 +165,9 @@ export function importPlugin(opts) {
   // path below.
   const vendorRel = findVendorManifestRel(sourceDir);
   if (vendorRel) {
-    let vendorManifest;
-    try { vendorManifest = JSON.parse(readFileSync(join(sourceDir, vendorRel), 'utf8')); }
-    catch { return { ok: false, error: 'vendor plugin.json is not valid JSON' }; }
-    if (typeof vendorManifest.name !== 'string' || !PLUGIN_NAME_RE.test(vendorManifest.name)) {
-      return { ok: false, error: `vendor manifest name invalid (got ${JSON.stringify(vendorManifest.name)})` };
-    }
-    const vendorVersion = (typeof vendorManifest.version === 'string' && /^\d+\.\d+\.\d+/.test(vendorManifest.version))
-      ? vendorManifest.version : '0.0.0';
+    const vendor = readVendorManifest(sourceDir, vendorRel);
+    if (vendor.error) return { ok: false, error: vendor.error };
+    const { manifest: vendorManifest, version: vendorVersion } = vendor;
     // Copy-then-swap: the live plugin is untouched until the new tree is
     // complete, so a failed copy never leaves a half-replaced plugin.
     let copied;
@@ -431,71 +423,24 @@ function findMarketplaceName(root, pluginName) {
  */
 export function checkForUpdates(opts = {}) {
   const claudeRoot = opts.claudeRoot || claudePluginsRoot();
-  const mnDir = opts.llmidePluginDir || defaultPluginDir();
-
-  const imported = listImportedNames(mnDir);
-  const updates = [];
-
-  for (const mnName of imported) {
-    // Own-format imports carry `origin` in their generated manifest; a
-    // whole-tree vendor copy carries `llmideOrigin` in the vendor manifest the
-    // import stamped. Either way an update is only ever offered for a plugin
-    // THIS import created — a vendor-format plugin the user installed himself
-    // is left alone even when the cache holds a same-named package.
-    const vendorRel = findVendorManifestRel(join(mnDir, mnName));
-    let importedVersion;
-    let sourceNames;
-    if (vendorRel) {
-      let vendorManifest;
-      try { vendorManifest = JSON.parse(readFileSync(join(mnDir, mnName, vendorRel), 'utf8')); }
-      catch { continue; }
-      if (vendorManifest.llmideOrigin !== 'claude') continue;
-      importedVersion = vendorManifest.version || '0.0.0';
-      sourceNames = [vendorManifest.llmideSourcePlugin || mnName.replace(/^claude-/, '')];
-    } else {
-      const manifestPath = join(mnDir, mnName, 'plugin.json');
-      if (!existsSync(manifestPath)) continue;
-      let manifest;
-      try { manifest = JSON.parse(readFileSync(manifestPath, 'utf8')); } catch { continue; }
-      if (manifest.origin !== 'claude') continue;
-      importedVersion = manifest.version || '0.0.0';
-      sourceNames = [manifest.sourcePlugin || mnName.replace(/^claude-/, '')];
-    }
-
-    // Check installed first, then marketplace
-    let found = false;
-    for (const source of ['installed', 'marketplace']) {
-      for (const sourceName of sourceNames) {
-        const sourceDir = findClaudePlugin(claudeRoot, source, sourceName);
-        if (!sourceDir) continue;
-        found = true;
-
-        // A vendor manifest outranks package.json for the source version;
-        // first present file wins.
-        let sourceVersion = '0.0.0';
-        for (const rel of [findVendorManifestRel(sourceDir), 'package.json']) {
-          if (!rel) continue;
-          const p = join(sourceDir, rel);
-          if (!existsSync(p)) continue;
-          try {
-            const parsed = JSON.parse(readFileSync(p, 'utf8'));
-            if (typeof parsed.version === 'string') sourceVersion = parsed.version;
-          } catch { /* use default */ }
-          break;
-        }
-
-        if (semverNewer(sourceVersion, importedVersion)) {
-          updates.push({
-            name: mnName,
-            importedVersion,
-            sourceVersion,
-            source,
-          });
-        }
+  return checkVendorUpdates({
+    mnDir: opts.llmidePluginDir || defaultPluginDir(),
+    origin: 'claude',
+    findSource: (source, name) => findClaudePlugin(claudeRoot, source, name),
+    // A vendor manifest outranks package.json for the source version;
+    // first present file wins.
+    readSourceVersion: (sourceDir) => {
+      for (const rel of [findVendorManifestRel(sourceDir), 'package.json']) {
+        if (!rel) continue;
+        const p = join(sourceDir, rel);
+        if (!existsSync(p)) continue;
+        try {
+          const parsed = JSON.parse(readFileSync(p, 'utf8'));
+          if (typeof parsed.version === 'string') return parsed.version;
+        } catch { /* use default */ }
         break;
       }
-      if (found) break; // Found source, stop checking
-    }
-  }
-  return updates;
+      return '0.0.0';
+    },
+  });
 }

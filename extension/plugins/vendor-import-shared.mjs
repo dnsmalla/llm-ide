@@ -249,3 +249,84 @@ export function getImportedVersion(pluginName, mnDirOverride) {
     return manifest.version || null;
   } catch { return null; }
 }
+
+/** Validate `source` and `name` BEFORE any path join. Returns an error result or null. */
+export function validateImportOpts(source, name) {
+  if (source !== 'installed' && source !== 'marketplace') {
+    return { ok: false, error: `source must be 'installed' or 'marketplace' (got ${JSON.stringify(source)})` };
+  }
+  if (typeof name !== 'string' || !PLUGIN_NAME_RE.test(name)) {
+    return { ok: false, error: `name must match ${PLUGIN_NAME_RE} (got ${JSON.stringify(name)})` };
+  }
+  return null;
+}
+
+/** Read + validate a source's vendor manifest. Returns { manifest, version } or { error }. */
+export function readVendorManifest(sourceDir, vendorRel) {
+  let manifest;
+  try { manifest = JSON.parse(readFileSync(join(sourceDir, vendorRel), 'utf8')); }
+  catch { return { error: 'vendor plugin.json is not valid JSON' }; }
+  if (typeof manifest.name !== 'string' || !PLUGIN_NAME_RE.test(manifest.name)) {
+    return { error: `vendor manifest name invalid (got ${JSON.stringify(manifest.name)})` };
+  }
+  const version = (typeof manifest.version === 'string' && /^\d+\.\d+\.\d+/.test(manifest.version))
+    ? manifest.version : '0.0.0';
+  return { manifest, version };
+}
+
+/**
+ * Compare imported plugin versions against their vendor source.
+ * @param {object} p
+ * @param {string} p.mnDir - llm-ide plugin dir
+ * @param {string} p.origin - 'claude' | 'codex' (imports are named `<origin>-<name>`)
+ * @param {(source: string, name: string) => string|null} p.findSource
+ * @param {(sourceDir: string) => string} p.readSourceVersion
+ */
+export function checkVendorUpdates({ mnDir, origin, findSource, readSourceVersion }) {
+  const prefixRe = new RegExp(`^${origin}-`);
+  const updates = [];
+
+  for (const mnName of listImportedNames(mnDir)) {
+    // Own-format imports carry `origin` in their generated manifest; a
+    // whole-tree vendor copy carries `llmideOrigin` in the vendor manifest the
+    // import stamped. Either way an update is only ever offered for a plugin
+    // THIS import created — a vendor-format plugin the user installed himself
+    // is left alone even when the cache holds a same-named package.
+    const vendorRel = findVendorManifestRel(join(mnDir, mnName));
+    let importedVersion;
+    let sourceNames;
+    if (vendorRel) {
+      let vendorManifest;
+      try { vendorManifest = JSON.parse(readFileSync(join(mnDir, mnName, vendorRel), 'utf8')); }
+      catch { continue; }
+      if (vendorManifest.llmideOrigin !== origin) continue;
+      importedVersion = vendorManifest.version || '0.0.0';
+      sourceNames = [vendorManifest.llmideSourcePlugin || mnName.replace(prefixRe, '')];
+    } else {
+      const manifestPath = join(mnDir, mnName, 'plugin.json');
+      if (!existsSync(manifestPath)) continue;
+      let manifest;
+      try { manifest = JSON.parse(readFileSync(manifestPath, 'utf8')); } catch { continue; }
+      if (manifest.origin !== origin) continue;
+      importedVersion = manifest.version || '0.0.0';
+      sourceNames = [manifest.sourcePlugin || mnName.replace(prefixRe, '')];
+    }
+
+    // Check installed first, then marketplace; the first source that has it wins.
+    let found = false;
+    for (const source of ['installed', 'marketplace']) {
+      for (const sourceName of sourceNames) {
+        const sourceDir = findSource(source, sourceName);
+        if (!sourceDir) continue;
+        found = true;
+        const sourceVersion = readSourceVersion(sourceDir);
+        if (semverNewer(sourceVersion, importedVersion)) {
+          updates.push({ name: mnName, importedVersion, sourceVersion, source });
+        }
+        break;
+      }
+      if (found) break;
+    }
+  }
+  return updates;
+}
