@@ -188,3 +188,30 @@ test("a saved recipe with a process id this build does not know is applied with 
   assert.equal(applied.stages[0].process, "shell.test");
   assert.equal(applied.stages[1].process, undefined);
 });
+
+// A read that fails for a reason other than "no such file" (permissions, I/O) is a failed check, not an absent file.
+test("detection rethrows a failed read instead of reporting no test command", async () => {
+  const denied = Object.assign(new Error("permission denied"), { code: "permission_denied" });
+  const fs = { async read(path) { if (path === "package.json") throw denied; throw Object.assign(new Error("missing"), { code: "not_found" }); } };
+  await assert.rejects(e.detectTestCommand(fs), (err) => err === denied);
+  await assert.rejects(e.detectStructureCommand(fs), (err) => err === denied);
+});
+
+test("a missing file is an absent file, for every manifest the detection reads", async () => {
+  const none = { async read() { throw Object.assign(new Error("no such file"), { code: "not_found" }); }, async list() { throw Object.assign(new Error("no such folder"), { code: "not_found" }); } };
+  assert.deepEqual(await e.detectProjectTestCommand(none), { command: null, reason: "No test command could be detected from package.json, Package.swift, Python config or Makefile.", prefix: "" });
+  assert.deepEqual(await e.detectProjectStructureCommand(none), { command: null, prefix: "" });
+});
+
+test("a malformed package.json is a real 'no commands', not a failed read", async () => {
+  const fs = { async read(path) { if (path === "package.json") return { status: "ok", text: "{ not json" }; throw Object.assign(new Error("missing"), { code: "not_found" }); } };
+  assert.equal((await e.detectTestCommand(fs)).command, null);
+  assert.equal((await e.detectStructureCommand(fs)).command, null);
+});
+
+test("a failed listing of code/ rethrows; a missing code/ is no linked clone", async () => {
+  const denied = Object.assign(new Error("permission denied"), { code: "permission_denied" });
+  const failingList = { async read() { throw Object.assign(new Error("missing"), { code: "not_found" }); }, async list() { throw denied; } };
+  await assert.rejects(e.detectProjectTestCommand(failingList), (err) => err === denied);
+  await assert.rejects(e.detectProjectStructureCommand(failingList), (err) => err === denied);
+});

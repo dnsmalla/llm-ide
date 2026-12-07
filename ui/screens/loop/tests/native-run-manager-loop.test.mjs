@@ -487,3 +487,21 @@ test("a failed test-command detection skips the test-command requirement and say
   assert.equal(await detectRunTestCommand({}, log, async () => ({ command: "npm test" })), "npm test");
   assert.equal(logs.length, 1, "only the failure is logged");
 });
+
+// The real detection path: a failed manifest read must not come back as null, which would refuse the run.
+test("a failed manifest read does not refuse a loop for a missing test command", async () => {
+  const { detectRunTestCommand } = await import("../native/run-manager-loop.ts");
+  const logs = [];
+  const denied = Object.assign(new Error("permission denied"), { code: "permission_denied" });
+  const fs = { async read() { throw denied; }, async list() { throw denied; } };
+  assert.equal(await detectRunTestCommand(fs, (line) => logs.push(line)), undefined);
+  assert.equal(logs.length, 1);
+  assert.match(logs[0], /permission denied/);
+});
+
+test("a missing manifest is still an actual absence (null) for the run", async () => {
+  const { detectRunTestCommand } = await import("../native/run-manager-loop.ts");
+  const missing = Object.assign(new Error("no such file"), { code: "not_found" });
+  const fs = { async read() { throw missing; }, async list() { throw missing; } };
+  assert.equal(await detectRunTestCommand(fs, () => {}), null);
+});

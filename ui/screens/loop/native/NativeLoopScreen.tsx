@@ -450,6 +450,11 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
       setTestCommand(r.command);
       setSetupCommand(r.setup ?? null);
       setEnvReason(r.reason);
+    } catch (e) {
+      // A failed read is not "no test command": say the check failed instead of showing a false absence.
+      setTestCommand(null);
+      setSetupCommand(null);
+      setEnvReason(`The test command could not be checked: ${e instanceof Error ? e.message : String(e)}`);
     } finally { setCheckingEnv(false); setTestCommandChecked(true); }
   };
 
