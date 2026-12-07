@@ -439,8 +439,12 @@ test('runTalkTurn: a stalled stream is cut off by its own timeout and reported a
   const stalled = (_prompt, { signal }) => new Promise((_resolve, reject) => {
     signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
   });
-  await runTalkTurn({ userId: 'nobody', chatSessionId: 'missing', message: 'hi', signal: new AbortController().signal,
-    onEvent: (e) => events.push(e), route: null, stream: stalled, timeoutMs: 20 });
+  // AbortSignal.timeout's timer is unref'd; hold the loop open or the runner cancels the test before it fires.
+  const keepAlive = setTimeout(() => {}, 5_000);
+  try {
+    await runTalkTurn({ userId: 'nobody', chatSessionId: 'missing', message: 'hi', signal: new AbortController().signal,
+      onEvent: (e) => events.push(e), route: null, stream: stalled, timeoutMs: 20 });
+  } finally { clearTimeout(keepAlive); }
   const last = events.at(-1);
   assert.equal(last.type, 'error');
   assert.equal(last.retryable, true);
