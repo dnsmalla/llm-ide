@@ -550,7 +550,11 @@ fn swift_shim(dir: &Path) -> Result<PathBuf, String> {
 /// Folders under `home` whose contents are credentials: no read, no write.
 const SECRET_DIRS: &[&str] = &[".ssh", ".aws", ".gnupg", ".config/gh", ".config/glab-cli", ".docker", ".kube", ".config/gcloud", ".azure", "Library/Keychains"];
 /// Files under `home` that hold tokens or passwords a package tool reads: hidden the same way as [`SECRET_DIRS`].
-const SECRET_FILES: &[&str] = &[".netrc", ".npmrc", ".git-credentials", ".cargo/credentials", ".cargo/credentials.toml", ".pypirc"];
+const SECRET_FILES: &[&str] = &[
+    ".netrc", ".npmrc", ".git-credentials", ".cargo/credentials", ".cargo/credentials.toml", ".pypirc",
+    // The claude CLI's login on Linux (on macOS it is in the Keychain, closed by the profile's mach-lookup deny).
+    ".claude/.credentials.json",
+];
 /// Folders on PATH: a write here would run again after the verify run, outside the sandbox.
 const PATH_BIN_DIRS: &[&str] = &[".cargo/bin", ".local/bin"];
 /// The files cargo itself writes directly under `~/.cargo` (package lock, global cache tracker database).
@@ -581,8 +585,10 @@ fn verify_profile(wt: &str, git_dir: &str, home: &str) -> String {
         .join(" ");
     let bin_dirs = PATH_BIN_DIRS.iter().map(|r| format!("(subpath {})", q(&format!("{home}/{r}")))).collect::<Vec<_>>().join(" ");
     // The last matching rule wins, so the PATH-folder and credential write denies come after the writable allow above.
+    // Hiding Library/Keychains is not enough: securityd reads the files for any caller, so `security
+    // find-generic-password` would still hand over the claude CLI's login. Its Mach service is closed instead.
     format!(
-        "(version 1)(allow default)(deny file-write*)(allow file-write* {writable})(deny file-read* {secret})(deny file-write* {secret} {bin_dirs})"
+        "(version 1)(allow default)(deny file-write*)(allow file-write* {writable})(deny file-read* {secret})(deny file-write* {secret} {bin_dirs})(deny mach-lookup (global-name \"com.apple.SecurityServer\"))"
     )
 }
 
@@ -1158,10 +1164,10 @@ mod tests {
     fn bwrap_args_bind_only_the_cargo_caches_and_hide_the_credential_files() {
         let home = std::env::temp_dir().join(format!("llmide-bwrap-cargo-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
-        for d in [".cargo/registry", ".cargo/bin", ".rustup", ".config/gcloud", ".azure"] {
+        for d in [".cargo/registry", ".cargo/bin", ".rustup", ".claude", ".config/gcloud", ".azure"] {
             std::fs::create_dir_all(home.join(d)).unwrap();
         }
-        for f in [".npmrc", ".cargo/credentials.toml", ".pypirc"] {
+        for f in [".npmrc", ".cargo/credentials.toml", ".pypirc", ".claude/.credentials.json"] {
             std::fs::write(home.join(f), "token=x\n").unwrap();
         }
         let tmp = std::env::temp_dir().canonicalize().unwrap();
@@ -1174,7 +1180,7 @@ mod tests {
         assert!(!args.iter().any(|a| a.ends_with("/.cargo/bin")), "{args:?}");
         assert!(!has(&["--bind", &at(".rustup"), &at(".rustup")]), "toolchain binaries are never writable: {args:?}");
         // The credential files read as empty, and the folders are hidden.
-        for f in [".npmrc", ".cargo/credentials.toml", ".pypirc"] {
+        for f in [".npmrc", ".cargo/credentials.toml", ".pypirc", ".claude/.credentials.json"] {
             assert!(has(&["--ro-bind", "/dev/null", &at(f)]), "{f}: {args:?}");
         }
         for d in [".config/gcloud", ".azure"] {
@@ -1249,6 +1255,8 @@ mod tests {
         assert!(!p.contains(&format!("(subpath \"{home}/.cargo\")")), "{p}");
         assert!(!p.contains(".rustup"), "{p}");
         assert!(p.contains(&format!("(literal \"{home}/.cargo/.package-cache\")")), "{p}");
+        assert!(p.contains(&format!("(literal \"{home}/.claude/.credentials.json\")")), "{p}");
+        assert!(p.ends_with("(deny mach-lookup (global-name \"com.apple.SecurityServer\"))"), "the Keychain service is closed: {p}");
         // The last deny for writes names the PATH folders and the credentials, and it comes after the writable allow.
         let allow = p.find("(allow file-write* ").unwrap();
         let last_write_deny = p.rfind("(deny file-write* ").unwrap();
