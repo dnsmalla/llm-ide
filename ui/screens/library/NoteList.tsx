@@ -78,12 +78,22 @@ export function NoteList({ store, state, bulk = null, initialHeight = 600, activ
   // Where the list starts inside the scroll: 0 above the sections, lower when placed under a folder row.
   const canvas = useRef<HTMLDivElement | null>(null);
   const [canvasTop, setCanvasTop] = useState(0);
-  useLayoutEffect(() => {
+  const footerBox = useRef<HTMLDivElement | null>(null);
+  const measureCanvas = (): void => {
     const el = scroller.current;
     const c = canvas.current;
     const top = el && c ? Math.round(c.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop) : 0;
-    if (top !== canvasTop) setCanvasTop(top);
-  });
+    setCanvasTop((cur) => (cur === top ? cur : top));
+  };
+  useLayoutEffect(measureCanvas);
+  // Folding a group above the list moves it without re-rendering this component: measure again on any resize.
+  useEffect(() => {
+    const box = footerBox.current;
+    if (!box || typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(() => measureCanvas());
+    ro.observe(box);
+    return () => ro.disconnect();
+  }, []);
   useEffect(() => {
     if (!active) return undefined;
     const onKey = (e: globalThis.KeyboardEvent) => {
@@ -357,7 +367,7 @@ export function NoteList({ store, state, bulk = null, initialHeight = 600, activ
         onKeyDown={rows.length === 0 ? undefined : onKey}
       >
         {typeof footer === "function" ? (
-          <div className="lib-footer-nav">{footer(list)}</div>
+          <div ref={footerBox} className="lib-footer-nav">{footer(list)}</div>
         ) : (
           <>
             {list}
