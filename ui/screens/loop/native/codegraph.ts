@@ -5,7 +5,8 @@
 //
 // A refactor may rightly shrink the graph (a dead file deleted, duplicates merged), so fewer nodes or edges is reported,
 // not failed. What fails: a new import cycle, a new file over 500 lines (old shape only), or a graph that came back empty.
-import { hostErrorCode } from "../../../kit/src/host-error.ts";
+import { ensureDir } from "../../../kit/src/host-error.ts";
+import { parentOf } from "../../../kit/src/paths.ts";
 import type { FsApi } from "../../explorer/fs";
 
 export type CodeGraphFs = Pick<FsApi, "read" | "write" | "create">;
@@ -122,12 +123,6 @@ export function cycleCount(calls: readonly { from?: string; to?: string }[]): nu
   return cycleGroups(calls).length;
 }
 
-/** Creates the folders above a file path (the last segment is the file). */
-export async function ensureDir(fs: CodeGraphFs, path: string): Promise<void> {
-  let at = "";
-  for (const seg of path.split("/").slice(0, -1)) { at = at ? `${at}/${seg}` : seg; try { await fs.create(at, "dir"); } catch (e) { if (hostErrorCode(e) !== "exists") throw e; } }
-}
-
 export async function runCodeGraph(fs: CodeGraphFs, op: "snapshot" | "verify", graphPath: string, beforePath: string, rescan?: () => Promise<void>): Promise<CodeGraphResult> {
   if (rescan) {
     try { await rescan(); } catch (e) { return { passed: false, output: `graph rescan failed: ${e instanceof Error ? e.message : String(e)}` }; }
@@ -142,7 +137,7 @@ export async function runCodeGraph(fs: CodeGraphFs, op: "snapshot" | "verify", g
   if (op === "snapshot") {
     if (Array.isArray(cur.doc.nodes) && cur.doc.nodes.length === 0) return { passed: false, output: "the scan found no code, so there is nothing to refactor" };
     // The validated text is what gets saved, so the baseline is exactly the graph that passed.
-    await ensureDir(fs, beforePath);
+    await ensureDir(fs, parentOf(beforePath));
     await fs.write(beforePath, text, { expected_hash: null, force: true });
     const limit = Array.isArray(cur.doc.nodes) && current.files >= GRAPH_FILE_LIMIT ? `\nwarning: the scan reached graph-kit's ${GRAPH_FILE_LIMIT}-file limit; files beyond it are not in the graph` : "";
     return { passed: true, output: `snapshot · ${current.files} file(s), ${current.nodes} node(s), ${current.edges} edge(s), ${current.cycles} cycle(s), ${current.over500} over 500 lines → ${beforePath}${limit}`, graph: cur.doc };

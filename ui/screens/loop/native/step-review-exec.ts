@@ -5,7 +5,8 @@
 import { runCommandLines } from "./run-command.ts";
 import { guardedAgentCall, type GuardedCallOutcome } from "./agent-call.ts";
 import { agentRunBody, stepDiffSection } from "./factory.ts";
-import { ensureDir } from "./codegraph.ts";
+import { ensureDir } from "../../../kit/src/host-error.ts";
+import { parentOf } from "../../../kit/src/paths.ts";
 import type { LoopDefinition, LoopStage } from "./model.ts";
 import { revertPlan } from "./protected.ts";
 import { decideStepVerdict, parseStepVerdict, STEP_REVIEW_SKILL, STEP_REVIEWS_FILE, STEP_VERDICT_SCHEMA, stepReviewPath, structuredStepVerdict } from "./review.ts";
@@ -161,7 +162,7 @@ export async function noteUnresolvedStep(ctx: StageExecContext, stage: LoopStage
     const prefix = repoPrefixFor(ctx.projectRoot, ctx.runRoot);
     const rel = prefix ? `${prefix}/${STEP_REVIEWS_FILE}` : STEP_REVIEWS_FILE;
     const separator = previous === "" || previous.endsWith("\n\n") ? "" : previous.endsWith("\n") ? "\n" : "\n\n";
-    await ensureDir(ctx.fs, rel);
+    await ensureDir(ctx.fs, parentOf(rel));
     await ctx.fs.write(rel, `${previous}${separator}## ${stage.name}\n\n${findings.trim()}\n`, { expected_hash: null, force: true });
   } catch (e) {
     ctx.log(`step review notes not written: ${messageOf(e)}`);

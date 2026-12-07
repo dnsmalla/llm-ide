@@ -4,7 +4,7 @@
 // app already wrote uses the hash of what it wrote (compare-and-swap), so an edit made elsewhere is never lost.
 import type { FsApi } from "../explorer/fs";
 import { candidateName, GENERATED_DIR } from "./naming.ts";
-import { hostErrorCode } from "../../kit/src/host-error.ts";
+import { ensureDir, hostErrorCode } from "../../kit/src/host-error.ts";
 
 export type SaveFs = Pick<FsApi, "create" | "write">;
 
@@ -28,18 +28,6 @@ const MAX_SUFFIX = 200;
 /** Documents are plain UTF-8, LF, one trailing newline. */
 export function normalizeDocument(text: string): string {
   return text.replace(/\r\n?/g, "\n").replace(/\n*$/, "\n");
-}
-
-async function ensureDir(fs: SaveFs, dir: string): Promise<void> {
-  let at = "";
-  for (const seg of dir.split("/")) {
-    at = at === "" ? seg : `${at}/${seg}`;
-    try {
-      await fs.create(at, "dir");
-    } catch (e) {
-      if (hostErrorCode(e) !== "exists") throw e; // an existing folder is what we want
-    }
-  }
 }
 
 /** Creates `<dir>/<stem>.md`, or the first free `<stem>-N.md`. Never overwrites. */

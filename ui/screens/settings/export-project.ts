@@ -1,7 +1,7 @@
 // Canonical project export, ported from the Mac's ProjectExporter: meetings -> source/meetings/YYYY/MM,
 // plans -> llm-doc/plans, source/_index.json, README badge and system/sync.json last. All paths are
 // project-relative and go through the root-confined host fs; the webview never supplies an absolute path.
-import { hostErrorCode } from "../../kit/src/host-error.ts";
+import { ensureDir } from "../../kit/src/host-error.ts";
 import type { FsApi } from "../explorer/fs.ts";
 import { isRecord, strClip as str, strOrNull } from "../../kit/src/decode.ts";
 
@@ -174,14 +174,6 @@ export function addReadmeBadge(existing: string | null, nowIso: string, meetings
   return `${existing}\n---\n${badge}\n`;
 }
 
-async function ensureDir(fs: FsApi, path: string): Promise<void> {
-  let current = "";
-  for (const part of path.split("/").filter(Boolean)) {
-    current = current ? `${current}/${part}` : part;
-    try { await fs.create(current, "dir"); } catch (e) { if (hostErrorCode(e) !== "exists") throw e; }
-  }
-}
-
 async function writeFile(fs: FsApi, path: string, text: string): Promise<void> {
   await fs.write(path, text, { expected_hash: null, force: true });
 }
@@ -218,7 +210,7 @@ export async function runProjectExport({ bundle, projectId, fs, nowIso, plansOnl
   const { files, index } = meetingFiles(bundle, projectId, nowIso);
   for (const f of files) {
     const dir = f.path.slice(0, f.path.lastIndexOf("/"));
-    await ensureDir(fs, dir);
+    await ensureDir(fs, dir.split("/").filter(Boolean).join("/"));
     await writeFile(fs, f.path, f.text);
   }
   await ensureDir(fs, "source");

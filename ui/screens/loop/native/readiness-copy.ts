@@ -1,7 +1,8 @@
 // The app (not the agent) copies a Factory run's .factory/READINESS.md to llm-doc/factory/<yyyy>/<MM>/ after the run
 // (spec A3), so the Review Conflicts tree shows it. This is the only write a Factory run makes outside its worktree.
 import type { FsApi } from "../../explorer/fs";
-import { hostErrorCode } from "../../../kit/src/host-error.ts";
+import { ensureDir, hostErrorCode } from "../../../kit/src/host-error.ts";
+import { parentOf } from "../../../kit/src/paths.ts";
 
 export type ReadinessFs = Pick<FsApi, "read" | "create" | "write">;
 
@@ -25,11 +26,7 @@ export async function copyReadiness(fs: ReadinessFs, runRootPrefix: string, runI
     throw e;
   }
   const path = readinessCopyPath(runId, at);
-  let dir = "";
-  for (const seg of path.split("/").slice(0, -1)) {
-    dir = dir ? `${dir}/${seg}` : seg;
-    try { await fs.create(dir, "dir"); } catch (e) { if (hostErrorCode(e) !== "exists") throw e; }
-  }
+  await ensureDir(fs, parentOf(path));
   // A retried record write comes back here with the copy already made.
   try { await fs.write(path, text, { expected_hash: null }); } catch (e) { if (hostErrorCode(e) !== "exists") throw e; }
   return true;

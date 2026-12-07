@@ -2,7 +2,8 @@
 // Loop screen and the factory run manager, so it closes over nothing: every host call, core call, file read and log
 // line goes through the StageExecContext. Host commands the host scopes by run carry the run id, so a run keeps
 // working in its own worktree after the user opens another project.
-import { hostErrorCode } from "../../../kit/src/host-error.ts";
+import { ensureDir, hostErrorCode } from "../../../kit/src/host-error.ts";
+import { parentOf } from "../../../kit/src/paths.ts";
 import { runCommandLines } from "./run-command.ts";
 import { LINK_LOST_SUMMARY } from "./pending-records.ts";
 import type { FsApi } from "../../explorer/fs";
@@ -12,7 +13,7 @@ import { guardedAgentCall, type AgentWrites, type GuardedCallOutcome } from "./a
 import { evaluateArtifact } from "./artifact.ts";
 import { ROADMAP_CONTRACT, checkRoadmap } from "./refactor-areas.ts";
 import { TEST_PLAN_PATH, mergeTestPlan, writeTestPlan } from "./test-plan.ts";
-import { ensureDir, runCodeGraph, type GraphDoc } from "./codegraph.ts";
+import { runCodeGraph, type GraphDoc } from "./codegraph.ts";
 import { FACTORY_INTAKE_SKILL, FACTORY_REPAIR_HINT, FACTORY_REVIEW_SKILL, FINDINGS_FILE, PLAN_FILE, REFACTOR_MOVE_SKILLS, REVIEW_PATH, TEST_WRITING_SKILLS, agentRunBody, factoryRole, fencedBlock, findingsSection, guardedPaths, isFactoryLoop, reviewDiffSection, unresolvedStepReviewsSection } from "./factory.ts";
 import { changesCode, headAndTail, isBookkeeping, type FindingsEntry, type LoopbackContext } from "./loopback.ts";
 import { lintOf } from "./lint.ts";
@@ -597,7 +598,7 @@ async function writeRefactorDigests(ctx: StageExecContext, prefix: string, scope
   const write = async (name: string, make: () => Promise<string>) => {
     try {
       const text = await make();
-      await ensureDir(ctx.fs, `${dir}/${name}`);
+      await ensureDir(ctx.fs, parentOf(`${dir}/${name}`));
       await ctx.fs.write(`${dir}/${name}`, text, { expected_hash: null, force: true });
     } catch (e) {
       ctx.log(`${name} not written: ${e instanceof Error ? e.message : String(e)}`);
@@ -797,7 +798,7 @@ async function recordRoundFindings(ctx: StageExecContext, loop: LoopDefinition, 
     const prefix = repoPrefixFor(ctx.projectRoot, ctx.runRoot);
     const rel = prefix ? `${prefix}/${file}` : file;
     const separator = previous === "" || previous.endsWith("\n\n") ? "" : previous.endsWith("\n") ? "\n" : "\n\n";
-    await ensureDir(ctx.fs, rel);
+    await ensureDir(ctx.fs, parentOf(rel));
     await ctx.fs.write(rel, `${previous}${separator}${findingsNote(entry)}`, { expected_hash: null, force: true });
   } catch (e) {
     ctx.log(`findings notes not written: ${e instanceof Error ? e.message : String(e)}`);

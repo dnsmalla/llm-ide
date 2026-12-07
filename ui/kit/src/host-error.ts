@@ -29,3 +29,16 @@ export function hostErrorMessage(e: unknown): string {
   if (e instanceof Error) return e.message.trim();
   return isRecord(e) && typeof e.message === "string" ? e.message.trim() : "";
 }
+
+/** Creates each folder of `dir` ("/" separated; "" is a no-op). An existing folder is fine; any other error is thrown. */
+export async function ensureDir(fs: { create(path: string, kind: "file" | "dir"): Promise<unknown> }, dir: string): Promise<void> {
+  let at = "";
+  for (const seg of dir === "" ? [] : dir.split("/")) {
+    at = at === "" ? seg : `${at}/${seg}`;
+    try {
+      await fs.create(at, "dir");
+    } catch (e) {
+      if (hostErrorCode(e) !== "exists") throw e;
+    }
+  }
+}
