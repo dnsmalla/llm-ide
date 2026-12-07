@@ -209,12 +209,18 @@ fn query_secrets_flags_spaced_values_and_other_schemes_are_masked() {
     assert_eq!(redact_line("password = hunter2 done", &[]), "password = [redacted] done");
     assert_eq!(redact_line("Authorization: Token abc123", &[]), "Authorization: Token [redacted]");
     assert_eq!(redact_line("GH_TOKEN=abc apiKey: x", &[]), "GH_TOKEN=[redacted] apiKey: [redacted]");
+    // Glued and plural names stay secret names (the substring rule).
+    for name in ["SECRETKEY", "SIGNINGKEY", "refresh_tokens", "API_KEYS", "client_secrets", "setcookie"] {
+        assert_eq!(redact_line(&format!("{name}=abc123"), &[]), format!("{name}=[redacted]"), "{name}");
+    }
 }
 
 #[test]
 fn counts_and_ordinary_words_are_not_secret_names() {
-    let line = "inputTokens=1200 outputTokens:300 maxTokens=4096 --max-tokens 300 keyboard=us monkey:1";
+    let line = r#"inputTokens=1200 outputTokens:300 maxTokens=4096 --max-tokens 300 monkey:1 {"input_tokens": 52,"#;
     assert_eq!(redact_line(line, &[]), line);
+    // A number under a whole secret word is still a secret.
+    assert_eq!(redact_line("token=123456 apiKey: 987654", &[]), "token=[redacted] apiKey: [redacted]");
     // The word `token` in prose is not a value announcement.
     assert_eq!(redact_line("the token expired at noon", &[]), "the token expired at noon");
 }

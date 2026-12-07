@@ -1667,8 +1667,9 @@ fn words(line: &str) -> Vec<(usize, &str)> {
 enum Pending {
     /// Ordinary text: nothing to mask next.
     Plain,
-    /// A secret name whose value comes in the next word (`password:` then `hunter2`).
-    Value,
+    /// A secret name whose value comes in the next word (`password:` then `hunter2`). `countable` is set when the
+    /// name holds no whole secret word (`"inputTokens":`), so a plain number next is a count and stays visible.
+    Value { countable: bool },
     /// A bare secret name: a lone `=` or `:` next makes the word after it the value (`password = hunter2`).
     Name,
     /// An auth scheme whose credential comes next. `strict` is set when a secret name came before the scheme
@@ -1728,10 +1729,19 @@ fn looks_like_credential(word: &str) -> bool {
     core.len() >= 20 || mixed_case || core.chars().any(|c| c.is_ascii_digit() || matches!(c, '+' | '/' | '=' | '.' | '_' | '-'))
 }
 
-/// True when a name is a secret name (`password`, `GH_TOKEN`, `apiKey`, `x-api-key`, `accesstoken`). Matched per
-/// name segment (split on punctuation and camelCase), so counts and words such as `inputTokens`, `maxTokens` and
-/// `keyboard` stay visible; a glued compound counts when it ends in a long secret word (`clientsecret`).
+/// True when a name is a secret name (`password`, `token`, ...), matched as a substring, so glued and plural names
+/// (`SECRETKEY`, `refresh_tokens`) are caught. A count under such a name is exempt where the value is read
+/// ([`is_count_value`]).
 fn is_secret_name(name: &str) -> bool {
+    const SECRET_WORDS: [&str; 8] =
+        ["secret", "token", "key", "password", "passwd", "authorization", "cookie", "credential"];
+    let lower = name.to_ascii_lowercase();
+    SECRET_WORDS.iter().any(|w| lower.contains(w))
+}
+
+/// True when a whole name segment is a secret word (`GH_TOKEN`, `apiKey`, `accesstoken`), the stricter test for a flag
+/// or a bare word, where the next word is masked: `--max-tokens 300` and `keyboard` are not secret names here.
+fn names_a_secret(name: &str) -> bool {
     const EXACT: [&str; 12] = [
         "secret", "token", "key", "password", "passwd", "authorization", "cookie", "credential", "credentials",
         "apikey", "privatekey", "accesskey",
@@ -1740,6 +1750,13 @@ fn is_secret_name(name: &str) -> bool {
     name_segments(name)
         .iter()
         .any(|seg| EXACT.contains(&seg.as_str()) || SUFFIX.iter().any(|w| seg.len() > w.len() && seg.ends_with(w)))
+}
+
+/// A plain number (`1200`, `"300",`) under a name with no whole secret word: a count such as `inputTokens=1200`, never
+/// masked. A number under `token`, `password` or `apiKey` is still masked.
+fn is_count_value(name: &str, value: &str) -> bool {
+    let v = value.trim_matches(|c: char| matches!(c, '"' | '\'' | ',' | ';' | '}' | ']' | ')'));
+    !v.is_empty() && v.chars().all(|c| c.is_ascii_digit()) && !names_a_secret(name)
 }
 
 /// Lower-cased segments of a name: split on every non-alphanumeric character and before an upper-case letter that
@@ -1784,7 +1801,7 @@ fn mask_query_secrets(word: &str) -> Option<String> {
             out.push('&');
         }
         match pair.split_once('=') {
-            Some((name, value)) if is_secret_name(name) && !value.is_empty() => {
+            Some((name, value)) if is_secret_name(name) && !value.is_empty() && !is_count_value(name, value) => {
                 out.push_str(name);
                 out.push_str("=[redacted]");
                 changed = true;
@@ -1800,7 +1817,10 @@ fn mask_query_secrets(word: &str) -> Option<String> {
 /// auth scheme. A bare scheme in prose (`Basic auth failed`) only masks a word that looks like a credential.
 fn redact_word(word: &str, pending: &mut Pending) -> String {
     match std::mem::replace(pending, Pending::Plain) {
-        Pending::Value => {
+        Pending::Value { countable } => {
+            if countable && is_count_value("", word) {
+                return word.to_string();
+            }
             // `Authorization: Bearer x`: the scheme word is kept and its value is masked.
             if is_auth_scheme(word) || is_other_scheme(word) {
                 *pending = Pending::Credential { strict: true, bearer: is_bearer_scheme(word) };
@@ -1809,7 +1829,7 @@ fn redact_word(word: &str, pending: &mut Pending) -> String {
             return "[redacted]".to_string();
         }
         Pending::Name if word == "=" || word == ":" => {
-            *pending = Pending::Value;
+            *pending = Pending::Value { countable: false };
             return word.to_string();
         }
         Pending::Name => {}
@@ -1836,17 +1856,17 @@ fn redact_word(word: &str, pending: &mut Pending) -> String {
     }
     // `--token abc`: a secret-named flag takes the next word as its value.
     if let Some(flag) = word.strip_prefix('-') {
-        if !flag.contains(['=', ':']) && is_secret_name(flag.trim_start_matches('-')) {
-            *pending = Pending::Value;
+        if !flag.contains(['=', ':']) && names_a_secret(flag.trim_start_matches('-')) {
+            *pending = Pending::Value { countable: false };
             return word.to_string();
         }
     }
     if let Some(i) = word.find(['=', ':']) {
         let name = &word[..i];
         let value = &word[i + 1..];
-        if is_secret_name(name) {
+        if is_secret_name(name) && !is_count_value(name, value) {
             if value.is_empty() {
-                *pending = Pending::Value;
+                *pending = Pending::Value { countable: !names_a_secret(name) };
                 return word.to_string();
             }
             if is_auth_scheme(value) {
@@ -1860,7 +1880,7 @@ fn redact_word(word: &str, pending: &mut Pending) -> String {
     if known != word {
         return known;
     }
-    if !word.contains(['=', ':']) && is_secret_name(credential_core(word)) {
+    if !word.contains(['=', ':']) && names_a_secret(credential_core(word)) {
         *pending = Pending::Name;
     }
     let core = word.trim_matches(|c: char| matches!(c, '"' | '\'' | ',' | '{' | '}' | '[' | ']' | '(' | ')' | ';'));
