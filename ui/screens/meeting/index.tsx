@@ -16,8 +16,8 @@ const run: MeetingRunDeps = { core, projectId: (root) => registeredProjectId(cor
 export default function Meeting({ active, projectRoot }: SectionProps) {
   const deps = useMemo<MeetingDeps>(() => ({
     ask: (root, question, to, args, signal) => askAgent(run, root, question, to, args, signal),
-    save: (root, lines) => saveChat(run, root, lines),
-    modelLabel: () => meetingModelLabel(core),
+    save: (root, lines, signal) => saveChat(run, root, lines, signal),
+    modelLabel: (signal) => meetingModelLabel(core, signal),
     openLibrary: () => shellBus.publish({ type: "goto-section", section: "library" }),
     // "model-routing" and "general" are Settings group ids (ui/screens/settings/groups.ts).
     openModelSettings: () => shellBus.publish({ type: "goto-section", section: "settings", anchor: "model-routing" }),

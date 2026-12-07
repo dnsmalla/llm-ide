@@ -15,10 +15,10 @@ import { chosenVoice, voiceIndexFor, voiceOrder, type SoundPrefs, type Voice, ty
 export interface MeetingDeps {
   /** One question to the agents (meeting-model.ts askAgent). `to` is the agent the user picked, or null. */
   ask(projectRoot: string, question: string, to: string | null, args: MeetingArgs, signal: AbortSignal): Promise<AgentReply>;
-  /** Saves the chat as a meeting in the Library; resolves the core's confirmation. */
-  save(projectRoot: string, lines: string[]): Promise<string>;
+  /** Saves the chat as a meeting in the Library; resolves the core's confirmation. Aborted when the screen unmounts. */
+  save(projectRoot: string, lines: string[], signal: AbortSignal): Promise<string>;
   /** The model the meeting uses, as Settings has it. */
-  modelLabel(): Promise<string>;
+  modelLabel(signal: AbortSignal): Promise<string>;
   /** Puts the project folder on the account's allowed list. */
   allowProject(projectRoot: string): Promise<void>;
   openLibrary(): void;
@@ -183,6 +183,8 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
   const [blocked, setBlocked] = useState<{ question: string; to: string | null; retry?: () => boolean } | null>(initialNeedsAllow ? { question: STATUS_QUESTION, to: null } : null);
   const [saved, setSaved] = useState<{ state: "saving" | "done" | "failed"; text: string } | null>(null);
   const [model, setModel] = useState("…");
+  // The one save in flight, if any. Its signal is aborted on unmount; a settled or aborted save clears it.
+  const saveAbort = useRef<AbortController | null>(null);
   // One question at a time, "Ask everyone" and Stop: flow.ts. One flow for the life of the screen.
   const [flow] = useState(() => createMeetingFlow(initialChat.phase === "open"));
   const logRef = useRef<HTMLDivElement | null>(null);
@@ -225,10 +227,15 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
 
   // The model in use is a setting the panel shows; reading it runs no agent and no model.
   useEffect(() => {
-    let live = true;
-    deps.modelLabel().then((label) => { if (live) setModel(label); }, () => { if (live) setModel("Set in Settings"); });
-    return () => { live = false; };
+    const ac = new AbortController();
+    deps.modelLabel(ac.signal).then((label) => { if (!ac.signal.aborted) setModel(label); }, () => { if (!ac.signal.aborted) setModel("Set in Settings"); });
+    return () => ac.abort();
   }, [deps]);
+  // Leaving the screen cancels a save still on its way; the core files it at most once (the same chat saves under one id).
+  useEffect(() => () => {
+    saveAbort.current?.abort();
+    saveAbort.current = null;
+  }, []);
   // Leaving the tab or the section stops the voice: its Stop button is then out of reach.
   useEffect(() => {
     activeRef.current = active;
@@ -331,10 +338,12 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
   };
   const save = () => {
     if (!projectRoot || saved?.state === "saving") return;
+    const ac = new AbortController();
+    saveAbort.current = ac;
     setSaved({ state: "saving", text: "Saving…" });
-    deps.save(projectRoot, transcriptLines(chat.messages)).then(
-      (text) => setSaved({ state: "done", text }),
-      (e: unknown) => setSaved({ state: "failed", text: e instanceof Error ? e.message : String(e) }),
+    deps.save(projectRoot, transcriptLines(chat.messages), ac.signal).then(
+      (text) => { if (saveAbort.current === ac) { saveAbort.current = null; setSaved({ state: "done", text }); } },
+      (e: unknown) => { if (saveAbort.current === ac) { saveAbort.current = null; setSaved({ state: "failed", text: e instanceof Error ? e.message : String(e) }); } },
     );
   };
   const allowAndAsk = () => {

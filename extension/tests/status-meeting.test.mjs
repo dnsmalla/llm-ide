@@ -411,7 +411,7 @@ test('saving the chat files the lines the user saw as one meeting: no agent, no 
   assert.equal(h.seen.finalized.length, 1);
 });
 
-const { cleanFact } = await import('../agents/tasks/status-meeting.mjs');
+const { cleanFact, chatSaveId } = await import('../agents/tasks/status-meeting.mjs');
 
 test('a fact or name is one prompt line: line breaks become spaces, tabs too, other control characters go', () => {
   assert.equal(cleanFact('a\r\nb\nc\td\u0001e\u2028f'), 'a b c de f');
@@ -446,3 +446,27 @@ test('the ask prompt fences its facts and the question, and a question cannot fo
   assert.match(PROMPT_REF, /^status-meeting@3$/);
 });
 
+test('saving the same chat twice files it under one id (ingest and archive), a changed chat as a new meeting', async () => {
+  const lines = ['You\thi', 'Code agent\tWarning.'];
+  const plain = harness({ runClaude: async () => reply, ackEnabled: false });
+  await plain.run({ args: { file: lines } });
+  await plain.run({ args: { file: lines } });
+  await plain.run({ args: { file: [...lines, 'Docs agent\tOK.'] } });
+  const [first, second, third] = plain.seen.ingested.map((i) => i.meeting.id);
+  assert.equal(first, second, 'the same chat keeps its id');
+  assert.notEqual(first, third, 'a changed chat is a new meeting');
+  assert.match(first, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/);
+
+  const archive = harness({ runClaude: async () => reply, ackEnabled: true });
+  await archive.run({ args: { file: lines } });
+  await archive.run({ args: { file: lines } });
+  assert.equal(archive.seen.finalized[0].sessionId, archive.seen.finalized[1].sessionId);
+});
+
+test('the save id depends on the owner, the project and the lines', () => {
+  const lines = [{ speaker: 'You', text: 'hi' }];
+  const id = chatSaveId('u1', 'demo', lines);
+  assert.equal(chatSaveId('u1', 'demo', lines), id);
+  assert.notEqual(chatSaveId('u2', 'demo', lines), id, 'another account never shares an id');
+  assert.notEqual(chatSaveId('u1', 'other', lines), id);
+});

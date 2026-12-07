@@ -11,7 +11,7 @@
 // The same task also serves the interactive meeting of the Live → Agent tab, where nothing happens until the user
 // asks: `args.ask` is one question, answered by the one agent the user called (agents/meeting-route.mjs) from its
 // own fresh evidence; `args.file` saves the chat the user ended. Neither files anything by itself.
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
 import { runClaude as defaultRunClaude, ranOn, tryParseJSON } from '../../providers/runtime.mjs';
 import { featureTierName, resolveFeatureRoute } from '../../providers/tier-routing.mjs';
@@ -133,6 +133,15 @@ export function cleanFact(value) {
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '');
 }
 
+/**
+ * The id a saved chat is filed under: a hash of the owner, the project and the lines. Saving the same chat again then
+ * replaces the meeting it filed the first time (kb ingest and finalize both upsert by id) instead of filing a copy.
+ * A chat the user has changed has other lines, so it is filed as a new meeting. The id is shaped as a version-4 UUID.
+ */
+export function chatSaveId(userId, repo, said) {
+  const hex = createHash('sha256').update(JSON.stringify([userId, repo, said])).digest('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
 
 /**
  * The one model the meeting may use: the tier Settings names for the `meeting` role, else the built-in default
@@ -180,8 +189,7 @@ async function callMeetingModel({ userId, prompt, promptRef, maxTokens, jsonSche
  * Files the lines as one meeting and returns `{ sessionId, archived }`. With the desktop archivist the meeting is
  * held as a live capture, which the archivist writes into the Library; without it the meeting is stored as a row.
  */
-function fileLines({ userId, title, said, startedAt, participants, meta, deps }) {
-  const sessionId = randomUUID();
+function fileLines({ userId, title, said, startedAt, participants, meta, deps, sessionId = randomUUID() }) {
   const archived = (deps.ackEnabled ?? liveAckEnabled)();
   if (archived) {
     // One second apart: a virtual meeting has no speaking times, so the stamps only keep the order.
@@ -285,6 +293,7 @@ function fileChat({ userId, projectRoot, args, deps }) {
     participants: [...new Set(said.map((line) => line.speaker))],
     meta: { platform: 'virtual', kind: 'chat' },
     deps,
+    sessionId: chatSaveId(userId, repo, said),
   });
   const summary = archived ? 'The meeting is being filed in the Library.' : 'The meeting is saved.';
   return { summary, output: summary, warnings: [], result: { kind: 'filed', sessionId, lines: said.length } };
