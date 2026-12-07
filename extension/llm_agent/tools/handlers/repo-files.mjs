@@ -37,7 +37,7 @@ const DENY_SEGMENTS = new Set(['.git', '.ssh', '.aws', '.gnupg', '.docker', '.ku
 // NOTE: package-registry and git tokens live in these files in plain text; the Loop and chat must never read them.
 const DENY_BASENAMES = new Set([
   '.npmrc', '.netrc', 'id_rsa', 'id_ed25519', 'id_dsa', '.pgpass', '.bash_history', '.zsh_history',
-  '.git-credentials', '.pypirc', 'credentials', 'credentials.json', 'credentials.toml',
+  '.git-credentials', '.pypirc', 'credentials.json', 'credentials.toml',
   'terraform.tfstate', 'terraform.tfstate.backup',
 ]);
 const DENY_EXT = new Set(['.pem', '.key', '.p12', '.pfx', '.keystore', '.p8']);

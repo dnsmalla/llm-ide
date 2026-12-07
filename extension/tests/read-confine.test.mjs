@@ -5,7 +5,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { readConfineHook, readToolRefusal, withReadConfine, withSecretExclusions } from '../llm_agent/sdk/read-confine.mjs';
+import {
+  LOOP_GREP_SECRET_EXCLUSIONS, readConfineHook, readToolRefusal, withReadConfine, withSecretExclusions,
+} from '../llm_agent/sdk/read-confine.mjs';
 import { runBashGate } from '../llm_agent/tools/gates.mjs';
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'read-confine-')));
@@ -48,7 +50,7 @@ test('an auto-safe shell read of a path outside the trusted roots asks first', (
 });
 
 test('credential and state files are refused for Read, Glob and Grep, in any letter case', () => {
-  const names = ['.git-credentials', '.pypirc', 'credentials', 'credentials.json', 'credentials.toml', 'AuthKey_ABC.p8',
+  const names = ['.git-credentials', '.pypirc', 'credentials.json', 'credentials.toml', 'AuthKey_ABC.p8',
     'terraform.tfstate', 'terraform.tfstate.backup', '.npmrc', '.netrc'];
   for (const name of names) {
     assert.match(readToolRefusal('Read', { file_path: path.join(root, name) }, [root]), /refused/, name);
@@ -65,4 +67,23 @@ test('a Grep carries the new credential exclusions in ripgrep form', () => {
   assert.ok(globs.includes('!**/.[pP][yY][pP][iI][rR][cC]'));
   assert.ok(globs.includes('!**/[tT][eE][rR][rR][aA][fF][oO][rR][mM].[tT][fF][sS][tT][aA][tT][eE].[bB][aA][cC][kK][uU][pP]'));
   assert.ok(globs.includes('!**/*.[pP]8'));
+});
+
+// A bare `credentials` exclusion is a directory glob in ripgrep, so it would hide whole Go/Java/Rails
+// `credentials/` packages from Grep. Only the secret file names may be excluded.
+test('a Go-style credentials/ package stays searchable; credentials.json stays excluded', async () => {
+  const pkgDir = path.join(root, 'pkg', 'credentials');
+  fs.mkdirSync(pkgDir, { recursive: true });
+  fs.writeFileSync(path.join(pkgDir, 'a.go'), 'package credentials\n');
+  assert.equal(readToolRefusal('Grep', { path: pkgDir, pattern: 'package' }, [root]), null);
+  assert.equal(readToolRefusal('Glob', { pattern: 'pkg/credentials/*.go' }, [root]), null);
+  assert.equal(readToolRefusal('Read', { file_path: path.join(pkgDir, 'a.go') }, [root]), null);
+  const bareCredentials = '/[cC][rR][eE][dD][eE][nN][tT][iI][aA][lL][sS]';
+  assert.ok(!LOOP_GREP_SECRET_EXCLUSIONS.some((g) => g.endsWith(bareCredentials)), 'a bare credentials glob hides directories');
+  assert.ok(LOOP_GREP_SECRET_EXCLUSIONS.some((g) => g.endsWith('[jJ][sS][oO][nN]') && g.includes('[cC][rR][eE][dD]')));
+  assert.ok(LOOP_GREP_SECRET_EXCLUSIONS.some((g) => g.endsWith('[tT][oO][mM][lL]') && g.includes('[cC][rR][eE][dD]')));
+  const [run] = readConfineHook([root]).hooks;
+  const grep = await run({ tool_name: 'Grep', tool_input: { path: pkgDir, pattern: 'package' } });
+  assert.doesNotMatch(grep.hookSpecificOutput.updatedInput.glob, /(^|\s)!\*\*\/credentials(\s|$)/);
+  assert.match(readToolRefusal('Read', { file_path: path.join(root, 'credentials.json') }, [root]), /refused/);
 });
