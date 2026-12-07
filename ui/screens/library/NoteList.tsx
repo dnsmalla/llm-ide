@@ -87,13 +87,14 @@ export function NoteList({ store, state, bulk = null, initialHeight = 600, activ
   };
   useLayoutEffect(measureCanvas);
   // Folding a group above the list moves it without re-rendering this component: measure again on any resize.
+  const hasNavBox = typeof footer === "function";
   useEffect(() => {
     const box = footerBox.current;
     if (!box || typeof ResizeObserver === "undefined") return undefined;
     const ro = new ResizeObserver(() => measureCanvas());
     ro.observe(box);
     return () => ro.disconnect();
-  }, []);
+  }, [hasNavBox]);
   useEffect(() => {
     if (!active) return undefined;
     const onKey = (e: globalThis.KeyboardEvent) => {
