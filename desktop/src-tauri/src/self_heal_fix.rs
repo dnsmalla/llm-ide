@@ -356,11 +356,21 @@ fn stage_recorded(wt: &Path, paths: &[String]) -> Result<(), String> {
 /// borrowed `node_modules` link into the user's checkout is refused: the sandbox judges the real path), no reads of the
 /// usual secret folders, and no ssh agent. SwiftPM's own sandbox cannot start inside another one, so a `swift` shim
 /// (written by the host into `dir`, outside every writable path) adds `--disable-sandbox` to build/run/test. On Linux
-/// it runs under bubblewrap (`bwrap`, see [`bwrap_args`]) when that is on PATH. Elsewhere there is no sandbox; the run
-/// is unchanged and says so.
+/// it runs under bubblewrap (`bwrap`, see [`bwrap_args`]), and a verify run is REFUSED when bwrap is missing or cannot
+/// start: running the agent's code unconfined is never the silent fallback. `LLMIDE_SELF_HEAL_NO_SANDBOX=1` is the
+/// explicit opt-in for that.
 fn sandboxed(command: &str, wt: &Path, dir: &Path) -> Result<String, String> {
+    let no_sandbox = std::env::var_os("LLMIDE_SELF_HEAL_NO_SANDBOX").is_some();
+    // macOS uses Seatbelt, which needs no probe; elsewhere bwrap is probed once per verify.
+    let bwrap = if cfg!(target_os = "macos") { None } else { usable_bwrap() };
+    sandbox_command(command, wt, dir, no_sandbox, bwrap)
+}
+
+/// The verify command for an explicit sandbox choice: `no_sandbox` is the opt-in, `bwrap` the usable bubblewrap on
+/// Linux. Split from [`sandboxed`] so the tests can drive each branch without the environment.
+fn sandbox_command(command: &str, wt: &Path, dir: &Path, no_sandbox: bool, bwrap: Option<PathBuf>) -> Result<String, String> {
     let unconfined = |why: &str| format!("echo 'Self-Heal verify: not sandboxed ({why})' >&2; {command}");
-    if std::env::var_os("LLMIDE_SELF_HEAL_NO_SANDBOX").is_some() {
+    if no_sandbox {
         return Ok(unconfined("LLMIDE_SELF_HEAL_NO_SANDBOX is set"));
     }
     let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
@@ -374,8 +384,12 @@ fn sandboxed(command: &str, wt: &Path, dir: &Path) -> Result<String, String> {
             sh_quote(&verify_profile(&canon(wt).to_string_lossy(), &canon(&git_dir).to_string_lossy(), &canon(&home).to_string_lossy()))
         ));
     }
-    let Some(bwrap) = usable_bwrap() else {
-        return Ok(unconfined(if cfg!(target_os = "linux") { "bubblewrap is missing or cannot start here" } else { "no sandbox on this system" }));
+    let Some(bwrap) = bwrap else {
+        return Err(
+            "Self-Heal verify needs bubblewrap (bwrap) installed and able to start, so it cannot run the agent's code confined here. \
+             Install it, or set LLMIDE_SELF_HEAL_NO_SANDBOX=1 to run verify unsandboxed (the code then runs with your full account)."
+                .into(),
+        );
     };
     let home = std::env::var_os("HOME").map(PathBuf::from).ok_or("HOME is not set")?;
     let git_dir = PathBuf::from(text(git(wt, &["rev-parse", "--path-format=absolute", "--git-dir"], None)?));
@@ -1085,6 +1099,18 @@ mod tests {
         }
         assert!(!args.iter().any(|a| a.ends_with("/.git-credentials")), "absent files are not mounted: {args:?}");
         let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// Off macOS, a verify run without a usable bwrap is refused: the agent's code never runs unconfined by default.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn verify_without_bubblewrap_is_refused_unless_the_opt_in_is_set() {
+        let wt = Path::new("/nonexistent/self-heal-wt");
+        let dir = Path::new("/nonexistent/self-heal-dir");
+        let e = sandbox_command("bash verify.sh", wt, dir, false, None).unwrap_err();
+        assert!(e.contains("bubblewrap") && e.contains("LLMIDE_SELF_HEAL_NO_SANDBOX=1"), "{e}");
+        let opted_in = sandbox_command("bash verify.sh", wt, dir, true, None).unwrap();
+        assert!(opted_in.contains("not sandboxed") && opted_in.ends_with("bash verify.sh"), "{opted_in}");
     }
 
     #[test]
