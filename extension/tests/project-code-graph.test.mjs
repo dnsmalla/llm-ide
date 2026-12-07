@@ -170,3 +170,20 @@ test('find-code answers from a graph no one loaded yet (timer refresh, older gra
   assert.equal(nodeCount(u, repo), 2, 'the file was loaded before the search');
   assert.ok(JSON.stringify(out).includes('startServer'), JSON.stringify(out).slice(0, 400));
 });
+
+test('a graph that cannot load is not read again until the file or the allow-list changes', () => {
+  const u = newUser();
+  const { root, repo } = project('failed-memo', { graph: null });
+  addUserRepo(u, root);
+  const good = JSON.stringify(graphOf(['src/app.js']));
+  const f = path.join(root, 'system', 'graph', 'graph-code.json');
+  // Same size and time as the good graph, so only a fresh read could tell them apart.
+  fs.writeFileSync(f, 'x'.repeat(good.length)); fs.utimesSync(f, 1_700_000_000, 1_700_000_000);
+  assert.equal(refreshProjectCodeGraph(u, root).status, 'invalid');
+  fs.writeFileSync(f, good); fs.utimesSync(f, 1_700_000_000, 1_700_000_000);
+  assert.equal(refreshProjectCodeGraph(u, root).status, 'invalid', 'the unchanged file is not parsed again');
+  // The graph's files live in code/app, which is not allowed yet: not_for_repo, until the user approves it.
+  assert.equal(refreshProjectCodeGraph(u, root, { force: true }).status, 'not_for_repo');
+  addUserRepo(u, repo);
+  assert.equal(refreshProjectCodeGraph(u, root).status, 'ingested', 'a changed allow-list loads again');
+});

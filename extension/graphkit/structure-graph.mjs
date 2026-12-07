@@ -137,6 +137,9 @@ export const PROJECT_CODE_GRAPH = path.join('system', 'graph', 'graph-code.json'
 // The Graph screen reads up to 128 MB; ingesting is heavier (parse + rows), so stop at half.
 const GRAPH_FILE_MAX_BYTES = 64 * 1024 * 1024;
 const OWNER_SAMPLE = 50;
+// Per graph file, the last load that stored nothing (invalid, not_for_repo): find-code calls this on every search, so an
+// unchanged file that cannot load must not be read and parsed again. The key holds what decides the outcome.
+const failedLoads = new Map();
 
 /** Repo-relative paths of the first file nodes: what tells which folder the graph was scanned from. */
 function sampledFilePaths(nodes) {
@@ -193,12 +196,18 @@ export function refreshProjectCodeGraph(userId, root, { force = false } = {}) {
     if (done) return { status: 'fresh', repo: done.repo_id };
   }
 
+  const loadKey = `${userId}\0${st.mtimeMs}\0${st.size}\0${candidates.join('\0')}`;
+  const failed = failedLoads.get(file);
+  if (!force && failed?.key === loadKey) return { status: failed.status };
+  const fail = (status) => { failedLoads.set(file, { key: loadKey, status }); return { status }; };
+
   let graph;
-  try { graph = JSON.parse(readFileSync(file, 'utf8')); } catch { return { status: 'invalid' }; }
-  if (!graph || typeof graph !== 'object' || !Array.isArray(graph.nodes) || !Array.isArray(graph.edges)) return { status: 'invalid' };
+  try { graph = JSON.parse(readFileSync(file, 'utf8')); } catch { return fail('invalid'); }
+  if (!graph || typeof graph !== 'object' || !Array.isArray(graph.nodes) || !Array.isArray(graph.edges)) return fail('invalid');
   const samples = sampledFilePaths(graph.nodes);
   const repo = candidates.find((c) => graphIsOf(c, samples));
-  if (!repo) return { status: 'not_for_repo' };
+  if (!repo) return fail('not_for_repo');
+  failedLoads.delete(file);
 
   const commitSha = headCommit(repo);
   // One outer transaction: a failure part-way leaves the previous graph, never half of the new one.
