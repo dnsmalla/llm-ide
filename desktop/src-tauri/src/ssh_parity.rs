@@ -159,6 +159,7 @@ pub const MAC_ONLY: &[(&str, &str)] = &[
     ("tray_report", "the window, tray or notification belongs to this Mac's app"),
     ("tray_status", "the window, tray or notification belongs to this Mac's app"),
     ("tray_set_icon_visible", "the window, tray or notification belongs to this Mac's app"),
+    ("tray_set_close_to_tray", "the window, tray or notification belongs to this Mac's app"),
     ("bench", "the benchmark harness drives this Mac's window"),
     ("bench_done", "the benchmark harness drives this Mac's window"),
     ("autobench_mode", "the benchmark harness drives this Mac's window"),
