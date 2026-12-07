@@ -13,7 +13,7 @@ import { runSummaryBody, stepCommentBody, summarizeSteps, trailForRun, type Trai
 import { isSetupStage, markSetupDone, setupNeeded } from "./loop-setup.ts";
 import { lastShipUrl } from "./loop-branch.ts";
 import { loopbackLogLine } from "./loopback.ts";
-import { detectProjectTestCommand } from "./environment.ts";
+import { detectProjectTestCommand, type DetectFs } from "./environment.ts";
 import { DEFAULT_DRIVERS, runLoopWithDriver, withBaselineFor, type DriverFns } from "./loop-drivers.ts";
 import { isNativeRunnable, type LoopDefinition } from "./model.ts";
 import { hasProcess } from "./processes.ts";
@@ -170,6 +170,24 @@ function startRefusal(target: LoopDefinition, c: LoopRunContext, oneItem: boolea
 }
 
 /**
+ * The test command a user-made loop is checked against. A detection that fails is not "no command": it returns
+ * undefined, which skips the test-command requirement (the run still meets its own checks), and the log says why.
+ * Returning null here would refuse a loop whose project does have tests, with a message that blames the project.
+ */
+export async function detectRunTestCommand(
+  fs: DetectFs,
+  log: (line: string) => void,
+  detect: (fs: DetectFs) => Promise<{ command: string | null }> = detectProjectTestCommand,
+): Promise<string | null | undefined> {
+  try {
+    return (await detect(fs)).command;
+  } catch (e) {
+    log(`Could not detect the test command, so the test-command check is skipped: ${e instanceof Error ? e.message : String(e)}`);
+    return undefined;
+  }
+}
+
+/**
  * Runs one non-Factory loop to its record. Returns normally for every ending (passed, failed, cancelled, refused); a
  * throw is a run that broke and is reported by the manager. A refusal before the worktree exists writes no record.
  */
@@ -188,7 +206,7 @@ export async function runLoopRequest(d: LoopRunDeps, c: LoopRunContext): Promise
   const workRelative = workRoot && workRoot.startsWith(`${projectRoot}/`) ? workRoot.slice(projectRoot.length + 1) : "";
   let starting = false;
   // Only a loop the user added is structure-checked, so the detection is skipped for the built-ins.
-  const testCommand = target.defaultKey === null ? (await detectProjectTestCommand(fs).catch(() => ({ command: null }))).command : undefined;
+  const testCommand = target.defaultKey === null ? await detectRunTestCommand(fs, c.log) : undefined;
   const result = await prepareLoopRun({
     host: (name, args) => d.host(name, args),
     folderExists: (path) => fs.list(path).then(() => true, () => false),

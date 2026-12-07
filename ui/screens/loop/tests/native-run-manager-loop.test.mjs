@@ -473,3 +473,17 @@ test("cancelling a queued loop run tells its listeners", async () => {
   await settle();
   await finish(0, PASSED);
 });
+
+// A failed detection is not "no test command": claiming none would refuse a loop whose project does have tests.
+test("a failed test-command detection skips the test-command requirement and says why in the log", async () => {
+  const { detectRunTestCommand } = await import("../native/run-manager-loop.ts");
+  const logs = [];
+  const log = (line) => logs.push(line);
+  const failing = async () => { throw new Error("manifest read failed"); };
+  assert.equal(await detectRunTestCommand({}, log, failing), undefined);
+  assert.equal(logs.length, 1);
+  assert.match(logs[0], /manifest read failed/);
+  assert.equal(await detectRunTestCommand({}, log, async () => ({ command: null })), null, "an actual absence is still null");
+  assert.equal(await detectRunTestCommand({}, log, async () => ({ command: "npm test" })), "npm test");
+  assert.equal(logs.length, 1, "only the failure is logged");
+});
