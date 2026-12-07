@@ -1858,36 +1858,12 @@ mod tests {
     use std::ops::Deref;
     use std::process::Command;
 
-    /// Owns a scratch folder and removes it when dropped. Drop also runs while a panic unwinds, so a failing
-    /// assertion cleans up too. The 10k-file repository is about 118 MB; fifteen leftover copies filled the disk.
-    /// Derefs to `Path`, so a test uses the guard as the folder itself.
-    pub(super) struct RemoveOnDrop(pub(super) PathBuf);
-
-    impl Drop for RemoveOnDrop {
-        fn drop(&mut self) {
-            // A marker file is removed too; a folder is removed by the first call, so the second finds nothing.
-            let _ = fs::remove_dir_all(&self.0);
-            let _ = fs::remove_file(&self.0);
-        }
-    }
-
-    impl Deref for RemoveOnDrop {
-        type Target = Path;
-        fn deref(&self) -> &Path {
-            &self.0
-        }
-    }
-
-    impl AsRef<Path> for RemoveOnDrop {
-        fn as_ref(&self) -> &Path {
-            &self.0
-        }
-    }
+    pub(super) use crate::test_util::TempDirGuard;
 
     /// A home directory holding the user's git identity (or none). The commands take `&Option<PathBuf>`, so
     /// this derefs to that; the folder goes away with the guard.
     pub(super) struct Home {
-        _dir: RemoveOnDrop,
+        _dir: TempDirGuard,
         path: Option<PathBuf>,
     }
 
@@ -1902,11 +1878,8 @@ mod tests {
         Command::new("git").arg("--version").output().is_ok_and(|o| o.status.success())
     }
 
-    fn scratch(name: &str) -> RemoveOnDrop {
-        let d = std::env::temp_dir().join(format!("llmide-scm-{}-{name}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(&d).unwrap();
-        RemoveOnDrop(fs::canonicalize(&d).unwrap())
+    fn scratch(name: &str) -> TempDirGuard {
+        TempDirGuard::scratch("llmide-scm", name)
     }
 
     fn try_g(root: &Path, args: &[&str]) -> bool {
@@ -1925,7 +1898,7 @@ mod tests {
         assert!(try_g(root, args), "git {args:?} failed");
     }
 
-    fn repo(name: &str) -> RemoveOnDrop {
+    fn repo(name: &str) -> TempDirGuard {
         let r = scratch(name);
         g(&r, &["init", "-q"]);
         r
@@ -2138,7 +2111,7 @@ mod tests {
         g(&r, &["commit", "-q", "-m", "i"]);
         fs::write(r.join("a.txt"), "edited\n").unwrap();
         fs::write(r.join("u.txt"), "u\n").unwrap();
-        let bin = RemoveOnDrop(r.parent().unwrap().join(format!("{}-bin", r.file_name().unwrap().to_string_lossy())));
+        let bin = TempDirGuard(r.parent().unwrap().join(format!("{}-bin", r.file_name().unwrap().to_string_lossy())));
         let fake = crate::trash::tests::FakeTrash::into(&bin);
         // The user keeps typing while the dialog is open.
         let edit_during = |_: &str| {
@@ -2555,7 +2528,7 @@ mod tests {
         // Linked worktree
         g(&outer, &["commit", "-q", "-m", "add sub"]);
         // A sibling of the scratch folder, so it needs its own guard: a failing assertion must not leave it behind.
-        let wt = RemoveOnDrop(outer.parent().unwrap().join(format!("{}-wt", outer.file_name().unwrap().to_string_lossy())));
+        let wt = TempDirGuard(outer.parent().unwrap().join(format!("{}-wt", outer.file_name().unwrap().to_string_lossy())));
         let _ = fs::remove_dir_all(&wt);
         g(&outer, &["worktree", "add", "-q", "-b", "wtb", crate::paths::plain_path(&wt).to_str().unwrap()]);
         let wst = status(&wt).unwrap();
@@ -2692,33 +2665,17 @@ mod tests {
 #[cfg(test)]
 mod tag_tests {
     use super::*;
-    use super::tests::RemoveOnDrop;
+    use super::tests::TempDirGuard;
     use std::fs;
     use std::process::Command;
+    use crate::test_util::g_at;
 
     fn have_git() -> bool {
         Command::new("git").arg("--version").output().is_ok_and(|o| o.status.success())
     }
 
-    fn scratch(name: &str) -> RemoveOnDrop {
-        let d = std::env::temp_dir().join(format!("llmide-tags-{}-{name}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(&d).unwrap();
-        RemoveOnDrop(fs::canonicalize(&d).unwrap())
-    }
-
-    /// Runs git with a fixed identity and no global config; `date` pins the committer date.
-    fn g_at(root: &Path, args: &[&str], date: Option<&str>) {
-        let mut c = Command::new("git");
-        c.args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", "-c", "init.defaultBranch=main"])
-            .args(args)
-            .current_dir(root)
-            .env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1");
-        if let Some(d) = date {
-            c.env("GIT_COMMITTER_DATE", d).env("GIT_AUTHOR_DATE", d);
-        }
-        let out = c.output().unwrap();
-        assert!(out.status.success(), "git {args:?} failed: {}", String::from_utf8_lossy(&out.stderr));
+    fn scratch(name: &str) -> TempDirGuard {
+        TempDirGuard::scratch("llmide-tags", name)
     }
 
     fn g(root: &Path, args: &[&str]) {
@@ -2855,33 +2812,18 @@ mod tag_tests {
 #[cfg(test)]
 mod mutate_tests {
     use super::*;
-    use super::tests::{home, RemoveOnDrop};
+    use super::tests::{home, TempDirGuard};
     use std::cell::Cell;
     use std::fs;
     use std::process::Command;
+    use crate::test_util::g_at;
 
     fn have_git() -> bool {
         Command::new("git").arg("--version").output().is_ok_and(|o| o.status.success())
     }
 
-    fn scratch(name: &str) -> RemoveOnDrop {
-        let d = std::env::temp_dir().join(format!("llmide-mut-{}-{name}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(&d).unwrap();
-        RemoveOnDrop(fs::canonicalize(&d).unwrap())
-    }
-
-    fn g_at(root: &Path, args: &[&str], date: Option<&str>) {
-        let mut c = Command::new("git");
-        c.args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", "-c", "init.defaultBranch=main"])
-            .args(args)
-            .current_dir(root)
-            .env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1");
-        if let Some(d) = date {
-            c.env("GIT_COMMITTER_DATE", d).env("GIT_AUTHOR_DATE", d);
-        }
-        let out = c.output().unwrap();
-        assert!(out.status.success(), "git {args:?} failed: {}", String::from_utf8_lossy(&out.stderr));
+    fn scratch(name: &str) -> TempDirGuard {
+        TempDirGuard::scratch("llmide-mut", name)
     }
 
     fn g(root: &Path, args: &[&str]) {
@@ -2898,7 +2840,7 @@ mod mutate_tests {
     }
 
     /// A repository with one commit on `main` (a.txt = "base").
-    fn repo(name: &str) -> RemoveOnDrop {
+    fn repo(name: &str) -> TempDirGuard {
         let r = scratch(name);
         g(&r, &["init", "-q"]);
         fs::write(r.join("a.txt"), "base\n").unwrap();
@@ -3406,7 +3348,7 @@ mod mutate_tests {
 #[cfg(test)]
 mod merge_amend_discard_tests {
     use super::*;
-    use super::tests::{home, Home, RemoveOnDrop};
+    use super::tests::{home, Home, TempDirGuard};
     use crate::trash::tests::FakeTrash;
     use std::cell::{Cell, RefCell};
     use std::fs;
@@ -3416,11 +3358,8 @@ mod merge_amend_discard_tests {
         Command::new("git").arg("--version").output().is_ok_and(|o| o.status.success())
     }
 
-    fn scratch(name: &str) -> RemoveOnDrop {
-        let d = std::env::temp_dir().join(format!("llmide-mad-{}-{name}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(&d).unwrap();
-        RemoveOnDrop(fs::canonicalize(&d).unwrap())
+    fn scratch(name: &str) -> TempDirGuard {
+        TempDirGuard::scratch("llmide-mad", name)
     }
 
     /// Git with a fixed identity and no global config; an optional author and pinned dates.
@@ -3453,7 +3392,7 @@ mod merge_amend_discard_tests {
     }
 
     /// A repository with one commit on `main`: a.txt = "base".
-    fn repo(name: &str) -> RemoveOnDrop {
+    fn repo(name: &str) -> TempDirGuard {
         let r = scratch(name);
         g(&r, &["init", "-q"]);
         fs::write(r.join("a.txt"), "base\n").unwrap();
@@ -3492,7 +3431,7 @@ mod merge_amend_discard_tests {
     }
 
     /// `main` at base plus a `feat` branch with one commit (b.txt), HEAD on main.
-    fn repo_with_feat(name: &str) -> RemoveOnDrop {
+    fn repo_with_feat(name: &str) -> TempDirGuard {
         let r = repo(name);
         g(&r, &["checkout", "-q", "-b", "feat"]);
         commit_file(&r, "b.txt", "feat\n", "feat work");
@@ -3501,7 +3440,7 @@ mod merge_amend_discard_tests {
     }
 
     /// Both branches change a.txt: merging `feat` into `main` conflicts. Leaves the merge in progress.
-    fn conflicted_merge(name: &str) -> RemoveOnDrop {
+    fn conflicted_merge(name: &str) -> TempDirGuard {
         let r = repo(name);
         g(&r, &["checkout", "-q", "-b", "feat"]);
         commit_file(&r, "a.txt", "feat\n", "feat edit");
@@ -3670,7 +3609,7 @@ mod merge_amend_discard_tests {
     // ---- amend ------------------------------------------------------------------------------
 
     /// A repository with two commits on `main`: a.txt = "second".
-    fn two_commits(name: &str) -> RemoveOnDrop {
+    fn two_commits(name: &str) -> TempDirGuard {
         let r = repo(name);
         commit_file(&r, "a.txt", "second\n", "second");
         r
@@ -4127,9 +4066,9 @@ mod merge_amend_discard_tests {
     }
 
     #[cfg(unix)]
-    fn hostile_hooks(r: &Path) -> RemoveOnDrop {
+    fn hostile_hooks(r: &Path) -> TempDirGuard {
         use std::os::unix::fs::PermissionsExt;
-        let marker = RemoveOnDrop(r.parent().unwrap().join(format!("{}-hook-ran", r.file_name().unwrap().to_string_lossy())));
+        let marker = TempDirGuard(r.parent().unwrap().join(format!("{}-hook-ran", r.file_name().unwrap().to_string_lossy())));
         let _ = fs::remove_file(&marker);
         for h in ["pre-commit", "commit-msg", "prepare-commit-msg", "post-commit", "pre-merge-commit", "post-merge", "post-rewrite", "post-checkout", "reference-transaction"] {
             let p = r.join(".git/hooks").join(h);
@@ -4175,7 +4114,7 @@ mod merge_amend_discard_tests {
         fs::write(r.join(".gitattributes"), "* merge=evil\n").unwrap();
         g(&r, &["add", "."]);
         g(&r, &["commit", "-q", "-m", "attrs"]);
-        let marker = RemoveOnDrop(r.parent().unwrap().join("rv-driver-ran"));
+        let marker = TempDirGuard(r.parent().unwrap().join("rv-driver-ran"));
         let _ = fs::remove_file(&marker);
         let clean = fs::read_to_string(r.join(".git/config")).unwrap();
         fs::write(r.join(".git/config"), format!("{clean}[merge \"evil\"]\n\tdriver = touch {} %A\n", marker.display())).unwrap();
@@ -4218,7 +4157,7 @@ mod merge_amend_discard_tests {
             return;
         }
         let r = repo_with_feat("rv-wt");
-        let wt = RemoveOnDrop(r.parent().unwrap().join(format!("llmide-mad-{}-rv-wt-linked", std::process::id())));
+        let wt = TempDirGuard(r.parent().unwrap().join(format!("llmide-mad-{}-rv-wt-linked", std::process::id())));
         let _ = fs::remove_dir_all(&wt);
         g(&r, &["worktree", "add", "-q", crate::paths::plain_path(&wt).to_str().unwrap(), "feat"]);
         let tip = out(&r, &["rev-parse", "refs/heads/feat"]);

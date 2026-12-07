@@ -284,28 +284,7 @@ mod tests {
     use std::cell::{Cell, RefCell};
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    /// Owns a temp folder (or marker file) and removes it on drop, so a failing test leaves nothing behind.
-    pub(super) struct TempDirGuard(std::path::PathBuf);
-
-    impl Drop for TempDirGuard {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-            let _ = std::fs::remove_file(&self.0);
-        }
-    }
-
-    impl std::ops::Deref for TempDirGuard {
-        type Target = std::path::Path;
-        fn deref(&self) -> &std::path::Path {
-            &self.0
-        }
-    }
-
-    impl AsRef<std::path::Path> for TempDirGuard {
-        fn as_ref(&self) -> &std::path::Path {
-            &self.0
-        }
-    }
+    pub(super) use llmide_workspace_core::test_util::TempDirGuard;
 
     pub(super) fn scratch(t: &str) -> TempDirGuard {
         static N: AtomicUsize = AtomicUsize::new(0);

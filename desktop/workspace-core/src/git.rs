@@ -900,36 +900,10 @@ mod tests {
         Command::new("git").arg("--version").output().is_ok_and(|o| o.status.success())
     }
 
-    /// Owns a scratch folder and removes it when dropped, including while a panic unwinds, so a failing
-    /// assertion leaves nothing in the temp directory. Derefs to `Path` so tests use it as the folder itself.
-    struct RemoveOnDrop(PathBuf);
+    use crate::test_util::TempDirGuard;
 
-    impl Drop for RemoveOnDrop {
-        fn drop(&mut self) {
-            // A marker file is removed too; a folder is removed by the first call, so the second finds nothing.
-            let _ = fs::remove_dir_all(&self.0);
-            let _ = fs::remove_file(&self.0);
-        }
-    }
-
-    impl std::ops::Deref for RemoveOnDrop {
-        type Target = Path;
-        fn deref(&self) -> &Path {
-            &self.0
-        }
-    }
-
-    impl AsRef<Path> for RemoveOnDrop {
-        fn as_ref(&self) -> &Path {
-            &self.0
-        }
-    }
-
-    fn scratch(name: &str) -> RemoveOnDrop {
-        let d = std::env::temp_dir().join(format!("llmide-git-{}-{name}", std::process::id()));
-        let _ = fs::remove_dir_all(&d);
-        fs::create_dir_all(&d).unwrap();
-        RemoveOnDrop(fs::canonicalize(&d).unwrap())
+    fn scratch(name: &str) -> TempDirGuard {
+        TempDirGuard::scratch("llmide-git", name)
     }
 
     fn g(root: &Path, args: &[&str]) {
@@ -1400,7 +1374,7 @@ u UU N... 1 2 3 4 h1 h2 h3 conflict.txt\0\
         assert_eq!(status(&root).unwrap_err().code, "untrusted_repo_config");
     }
 
-    fn worktree_config_repo(name: &str) -> RemoveOnDrop {
+    fn worktree_config_repo(name: &str) -> TempDirGuard {
         let root = scratch(name);
         g(&root, &["init", "-q"]);
         cfg_append(&root, b"[extensions]\n\tworktreeConfig = true\n");

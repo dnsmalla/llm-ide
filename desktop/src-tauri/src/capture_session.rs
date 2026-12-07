@@ -36,28 +36,7 @@ fn flush_idle(&mut self,now:Instant){let due:Vec<u64>=self.pending.iter().filter
 pub fn close_out(&mut self)->Result<(),String>{let rows:Vec<u64>=self.pending.keys().copied().collect();for r in rows{self.flush_row(r)}self.writer.sync()}
 pub fn finish(mut self,root:Result<PathBuf,String>,title:&str,now_ms:i64)->StopResult{let _=self.close_out();let partial=self.writer.path().to_path_buf();if self.rows.is_empty(){let _=std::fs::remove_file(&partial);return StopResult{note:None,kept_partial:false,reason:Some("empty".into())}}let rows:Vec<Row>=self.rows.values().cloned().collect();let title=capture_store::clean_title(title);let meta=FinalMeta{id:&self.header.id,title:&title,started_at_ms:self.header.started_at_ms,ended_at_ms:now_ms,platform:self.platform.unwrap_or("mic"),language:&self.header.language};match root.and_then(|r|capture_store::finalize(&r,Some(&partial),&meta,&rows)){Ok(note)=>StopResult{note:Some(note),kept_partial:false,reason:None},Err(e)=>StopResult{note:None,kept_partial:true,reason:Some(e)}}}}
 #[cfg(test)]mod tests{use super::*;use crate::capture_model::AxNode;use std::collections::VecDeque;use std::sync::atomic::{AtomicUsize,Ordering};
-/// Owns a temp folder (or marker file) and removes it on drop, so a failing test leaves nothing behind.
-struct TempDirGuard(std::path::PathBuf);
-
-impl Drop for TempDirGuard {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-        let _ = std::fs::remove_file(&self.0);
-    }
-}
-
-impl std::ops::Deref for TempDirGuard {
-    type Target = std::path::Path;
-    fn deref(&self) -> &std::path::Path {
-        &self.0
-    }
-}
-
-impl AsRef<std::path::Path> for TempDirGuard {
-    fn as_ref(&self) -> &std::path::Path {
-        &self.0
-    }
-}
+use llmide_workspace_core::test_util::TempDirGuard;
 
 fn scratch(t:&str)->TempDirGuard{static N:AtomicUsize=AtomicUsize::new(0);let d=std::env::temp_dir().join(format!("llmide-sess-{t}-{}-{}",std::process::id(),N.fetch_add(1,Ordering::Relaxed)));let _=std::fs::remove_dir_all(&d);std::fs::create_dir_all(&d).unwrap();TempDirGuard(d)}
 struct Fake{trusted:bool,teams:VecDeque<Result<Option<AxAppTree>,AxReadError>>}impl SnapshotSource for Fake{fn trusted(&self)->bool{self.trusted}fn read(&mut self,b:&str)->Result<Option<AxAppTree>,AxReadError>{if b!="com.microsoft.teams2"{return Ok(None)}self.teams.pop_front().unwrap_or(Ok(None))}}

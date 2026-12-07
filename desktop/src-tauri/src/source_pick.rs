@@ -127,15 +127,7 @@ pub fn pick_folder_redeem(token: String) -> Result<PickedFolder, String> {
 mod tests {
     use super::*;
 
-    /// Removes the temp folder or marker file it owns on drop, so a failing test leaves nothing behind.
-    struct TempDirGuard(std::path::PathBuf);
-
-    impl Drop for TempDirGuard {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-            let _ = std::fs::remove_file(&self.0);
-        }
-    }
+    use llmide_workspace_core::test_util::TempDirGuard;
 
     #[test]
     fn accepts_a_project_folder_and_canonicalises() {

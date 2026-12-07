@@ -713,37 +713,8 @@ mod tests {
         }
     }
 
-    /// `ETXTBSY` ("Text file busy") on macOS and Linux. A script written while another test thread forks can still
-    /// be open for writing in that child, so its exec fails until the child execs.
     #[cfg(unix)]
-    const ETXTBSY: i32 = 26;
-
-    /// Writes an executable `sh` script that stands in for git. `body` runs with git's arguments in `$@`. The file is
-    /// synced and closed before any spawn, and a probe run (`--llmide-probe`, which exits at once) is retried on
-    /// `ETXTBSY` a bounded number of times, so the first real spawn cannot race another thread's fork.
-    #[cfg(unix)]
-    fn fake_git(dir: &Path, body: &str) -> PathBuf {
-        use std::io::Write;
-        use std::os::unix::fs::PermissionsExt;
-        let path = dir.join("fake-git");
-        {
-            let mut file = std::fs::File::create(&path).unwrap();
-            file.write_all(format!("#!/bin/sh\n[ \"$1\" = --llmide-probe ] && exit 0\n{body}\n").as_bytes()).unwrap();
-            file.sync_all().unwrap();
-        }
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        for attempt in 1..=50 {
-            match Command::new(&path).arg("--llmide-probe").status() {
-                Ok(status) => {
-                    assert!(status.success(), "the fake git probe exits 0");
-                    return path;
-                }
-                Err(e) if e.raw_os_error() == Some(ETXTBSY) && attempt < 50 => std::thread::sleep(Duration::from_millis(20)),
-                Err(e) => panic!("the fake git cannot run: {e}"),
-            }
-        }
-        unreachable!("the last attempt returns or panics")
-    }
+    use crate::test_util::fake_git;
 
     /// Shell prefix for a stand-in git that reads the credential the way Git 2.25 does: only from
     /// `-c include.path=<file>`, never from `GIT_CONFIG_*`. It appends the header it found (or `none`) to `calls`,

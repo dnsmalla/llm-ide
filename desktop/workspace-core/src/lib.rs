@@ -42,6 +42,8 @@ pub mod project;
 pub(crate) mod private_dir;
 pub mod search;
 pub mod text;
+#[cfg(any(test, feature = "test-util"))]
+pub mod test_util;
 pub mod trash;
 pub mod watch;
 pub mod wire;

@@ -910,36 +910,8 @@ mod tests {
         assert!(ok_of(&f.call(r#"{"id":10,"cmd":"hello","args":{}}"#))["protocol"] == 3);
     }
 
-    /// `ETXTBSY` ("Text file busy") on macOS and Linux. A script written while another thread forks can still be open
-    /// for writing in that child, so its exec fails until the child execs.
     #[cfg(unix)]
-    const ETXTBSY: i32 = 26;
-
-    /// A stand-in git. `body` runs with git's arguments in `$@`. The file is synced and closed before any spawn, and
-    /// the probe run (`--llmide-probe`, which exits at once) is retried on `ETXTBSY` a bounded number of times.
-    #[cfg(unix)]
-    fn fake_git(dir: &Path, body: &str) -> PathBuf {
-        use std::io::Write;
-        use std::os::unix::fs::PermissionsExt;
-        let path = dir.join("fake-git");
-        {
-            let mut file = std::fs::File::create(&path).unwrap();
-            file.write_all(format!("#!/bin/sh\n[ \"$1\" = --llmide-probe ] && exit 0\n{body}\n").as_bytes()).unwrap();
-            file.sync_all().unwrap();
-        }
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        for attempt in 1..=50 {
-            match std::process::Command::new(&path).arg("--llmide-probe").status() {
-                Ok(status) => {
-                    assert!(status.success(), "the fake git probe exits 0");
-                    return path;
-                }
-                Err(e) if e.raw_os_error() == Some(ETXTBSY) && attempt < 50 => std::thread::sleep(std::time::Duration::from_millis(20)),
-                Err(e) => panic!("the fake git cannot run: {e}"),
-            }
-        }
-        unreachable!("the last attempt returns or panics")
-    }
+    use llmide_workspace_core::test_util::fake_git;
 
     /// Creates the destination (the last argument, as a real clone does), then hangs until it is cancelled.
     #[cfg(unix)]
