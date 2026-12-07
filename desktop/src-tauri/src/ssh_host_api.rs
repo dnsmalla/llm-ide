@@ -7,6 +7,7 @@
 //! Only SSH mode qualifies: a local core has no redeem key.
 
 use std::io::Read;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use serde::Serialize;
@@ -120,9 +121,80 @@ fn read_capped(status: u16, reader: impl Read) -> Result<(u16, String), FsError>
     Ok((status, text))
 }
 
+/// The owner access token this host minted for an SSH server core, with that core's scope id. SSH mode never binds a
+/// desktop session (the chat binding is local only), so pairing signs the owner in with the redeem key instead, as
+/// `local_login_owner_session` does. Host memory only, reused so each click does not open a new server session.
+/// Pairing therefore acts as the server core's owner, whoever is signed in. That grants nothing new: the core runs
+/// under one Linux account (`~/.llmide-server`), and only someone who can SSH into it, as this host has just done
+/// over its verified link, can read the redeem key that already signs the owner in.
+static OWNER_ACCESS: Mutex<Option<(String, String)>> = Mutex::new(None);
+
+/// Signs the owner in on the verified SSH core (`/auth/host-session` with the redeem key) and returns the access token.
+fn mint_owner_access(url: &str, key: &str) -> Result<String, FsError> {
+    let agent = ureq::AgentBuilder::new().redirects(0).timeout(REQUEST_TIMEOUT).build();
+    let sent = agent.post(&format!("{url}/auth/host-session")).set("Content-Type", "application/json").set("x-llmide-redeem-key", key).send_string("{}");
+    let (status, body) = match sent {
+        Ok(resp) => read_capped(resp.status(), resp.into_reader())?,
+        Err(ureq::Error::Status(code, _)) => (code, String::new()),
+        Err(ureq::Error::Transport(_)) => return Err(herr("unreachable", "The server core did not answer.")),
+    };
+    parse_owner_access(status, &body)
+}
+
+/// Only HTTP 200 with a well-formed access token counts; the rest map to the codes the pairing card explains.
+fn parse_owner_access(status: u16, body: &str) -> Result<String, FsError> {
+    match status {
+        200 => serde_json::from_str::<serde_json::Value>(body)
+            .ok()
+            .and_then(|v| v.get("accessToken").and_then(|t| t.as_str()).map(str::to_string))
+            .filter(|t| check_token(t).is_ok())
+            .ok_or_else(|| herr("bad_core_response", "The server core did not issue a session.")),
+        404 | 401 | 403 | 409 => Err(herr("owner_session_unavailable", "The server core did not sign the owner in.")),
+        code => Err(herr("bad_core_response", format!("The server core refused the sign-in (HTTP {code})."))),
+    }
+}
+
+/// One pairing call with the bound session when there is one, else with the cached or a freshly minted owner token.
+/// A cached token the core refuses (401: expired, or the core restarted) is dropped and minted again once.
+#[allow(clippy::too_many_arguments)]
+fn pairing_request_with(
+    verified: &Verified,
+    key: Option<String>,
+    bound: Option<String>,
+    method: &str,
+    path: &str,
+    cache: &Mutex<Option<(String, String)>>,
+    mint: impl Fn(&str, &str) -> Result<String, FsError>,
+    send: impl Fn(&Call<'_>) -> Result<(u16, String), FsError>,
+) -> Result<HostApiAnswer, FsError> {
+    check_request(method, path)?;
+    if let Some(token) = bound {
+        return owner_request_with(verified, key, method, path, &token, send);
+    }
+    if !matches!(verified.scope, LoginScope::Ssh { .. }) {
+        return Err(herr("not_ssh", "Phone pairing is managed on an SSH server core only."));
+    }
+    let key = key.ok_or_else(|| herr("owner_session_unavailable", "The server's sign-in key could not be read."))?;
+    let scope = verified.scope.id();
+    let lock = || cache.lock().unwrap_or_else(|e| e.into_inner());
+    let cached = lock().as_ref().filter(|(id, _)| *id == scope).map(|(_, t)| t.clone());
+    let token = match &cached {
+        Some(t) => t.clone(),
+        None => mint(&verified.url, &key)?,
+    };
+    let mut answer = owner_request_with(verified, Some(key.clone()), method, path, &token, &send)?;
+    let mut token = token;
+    if answer.status == 401 && cached.is_some() {
+        token = mint(&verified.url, &key)?;
+        answer = owner_request_with(verified, Some(key), method, path, &token, &send)?;
+    }
+    *lock() = (answer.status != 401).then_some((scope, token));
+    Ok(answer)
+}
+
 /// Mints a pairing PIN, lists paired devices or revokes one on the SSH server core. `method` and `path` must be one of
-/// the three allowed calls. The access token is the signed-in session bound on this host (`chat_bind_session`); the
-/// webview never supplies it.
+/// the three allowed calls. The access token is the session bound on this host (`chat_bind_session`, local only) or an
+/// owner session this host mints with the redeem key; the webview never supplies it.
 #[tauri::command]
 pub async fn ssh_host_api_request(
     host: State<'_, CoreHost>,
@@ -131,12 +203,11 @@ pub async fn ssh_host_api_request(
     path: String,
 ) -> Result<HostApiAnswer, FsError> {
     check_request(&method, &path)?;
-    let token = chat.bound_token().ok_or_else(|| herr("no_session", "Sign in first."))?;
-    check_token(&token)?;
+    let bound = chat.bound_token();
     let host = host.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let (verified, key) = verified_core_with_key(&host)?;
-        owner_request_with(&verified, key, &method, &path, &token, send_http)
+        pairing_request_with(&verified, key, bound, &method, &path, &OWNER_ACCESS, mint_owner_access, send_http)
     })
     .await
     .map_err(|_| herr("io", "The server request did not finish."))?
@@ -162,6 +233,91 @@ mod tests {
 
     fn code_of(r: Result<HostApiAnswer, FsError>) -> &'static str {
         r.err().expect("refused").code
+    }
+
+    use std::cell::{Cell, RefCell};
+
+    #[test]
+    fn without_a_bound_session_the_owner_is_signed_in_once_and_the_token_reused() {
+        let cache = Mutex::new(None);
+        let mints = Cell::new(0);
+        let sent = RefCell::new(Vec::new());
+        let mint = |url: &str, key: &str| {
+            assert_eq!((url, key), ("http://127.0.0.1:3460", KEY));
+            mints.set(mints.get() + 1);
+            Ok(format!("{TOKEN}{}", mints.get()))
+        };
+        let send = |c: &Call<'_>| {
+            sent.borrow_mut().push(c.bearer.to_string());
+            Ok((200, "{}".to_string()))
+        };
+        for _ in 0..2 {
+            let a = pairing_request_with(&ssh(), Some(KEY.into()), None, "GET", "/host-api/devices", &cache, mint, send).unwrap();
+            assert_eq!(a.status, 200);
+        }
+        assert_eq!(mints.get(), 1, "the second call reuses the cached token");
+        assert_eq!(*sent.borrow(), vec![format!("{TOKEN}1"), format!("{TOKEN}1")]);
+    }
+
+    #[test]
+    fn a_refused_cached_token_is_minted_again_once() {
+        let cache = Mutex::new(Some((ssh().scope.id(), "old".to_string())));
+        let mints = Cell::new(0);
+        let send = |c: &Call<'_>| Ok((if c.bearer == "old" { 401 } else { 200 }, "{}".to_string()));
+        let mint = |_: &str, _: &str| {
+            mints.set(mints.get() + 1);
+            Ok(TOKEN.to_string())
+        };
+        let a = pairing_request_with(&ssh(), Some(KEY.into()), None, "POST", "/host-api/pin", &cache, mint, send).unwrap();
+        assert_eq!((a.status, mints.get()), (200, 1));
+        assert_eq!(cache.lock().unwrap().as_ref().map(|(_, t)| t.as_str()), Some(TOKEN));
+    }
+
+    #[test]
+    fn a_second_refusal_is_returned_and_clears_the_cache_while_other_errors_keep_it() {
+        let cache = Mutex::new(Some((ssh().scope.id(), "old".to_string())));
+        let refuse = |_: &Call<'_>| Ok((401, "{}".to_string()));
+        let a = pairing_request_with(&ssh(), Some(KEY.into()), None, "GET", "/host-api/devices", &cache, |_, _| Ok(TOKEN.to_string()), refuse).unwrap();
+        assert_eq!(a.status, 401);
+        assert!(cache.lock().unwrap().is_none(), "a token the core refuses is not kept");
+        let busy = |_: &Call<'_>| Ok((503, "{}".to_string()));
+        let a = pairing_request_with(&ssh(), Some(KEY.into()), None, "GET", "/host-api/devices", &cache, |_, _| Ok(TOKEN.to_string()), busy).unwrap();
+        assert_eq!(a.status, 503);
+        assert_eq!(cache.lock().unwrap().as_ref().map(|(_, t)| t.as_str()), Some(TOKEN), "the token is still valid");
+    }
+
+    #[test]
+    fn a_token_for_another_server_is_not_reused() {
+        let cache = Mutex::new(Some(("another-server".to_string(), "theirs".to_string())));
+        let send = |c: &Call<'_>| {
+            assert_eq!(c.bearer, TOKEN);
+            Ok((200, "{}".to_string()))
+        };
+        pairing_request_with(&ssh(), Some(KEY.into()), None, "GET", "/host-api/devices", &cache, |_, _| Ok(TOKEN.to_string()), send).unwrap();
+    }
+
+    #[test]
+    fn no_owner_sign_in_without_ssh_or_without_the_key() {
+        let cache = Mutex::new(None);
+        let never_mint = |_: &str, _: &str| -> Result<String, FsError> { panic!("must not sign in") };
+        let never_send = |_: &Call<'_>| -> Result<(u16, String), FsError> { panic!("must not send") };
+        let local_err = pairing_request_with(&local(), Some(KEY.into()), None, "GET", "/host-api/devices", &cache, never_mint, never_send);
+        assert_eq!(code_of(local_err), "not_ssh");
+        let no_key = pairing_request_with(&ssh(), None, None, "GET", "/host-api/devices", &cache, never_mint, never_send);
+        assert_eq!(code_of(no_key), "owner_session_unavailable");
+        let bad = pairing_request_with(&ssh(), Some(KEY.into()), None, "GET", "/auth/me", &cache, never_mint, never_send);
+        assert_eq!(code_of(bad), "bad_request");
+    }
+
+    #[test]
+    fn the_owner_sign_in_answer_is_read_strictly() {
+        assert_eq!(parse_owner_access(200, &format!(r#"{{"accessToken":"{TOKEN}"}}"#)).unwrap(), TOKEN);
+        assert_eq!(parse_owner_access(200, "{}").err().unwrap().code, "bad_core_response");
+        assert_eq!(parse_owner_access(200, r#"{"accessToken":"a b"}"#).err().unwrap().code, "bad_core_response");
+        for code in [401, 403, 404, 409] {
+            assert_eq!(parse_owner_access(code, "").err().unwrap().code, "owner_session_unavailable");
+        }
+        assert_eq!(parse_owner_access(500, "").err().unwrap().code, "bad_core_response");
     }
 
     #[test]
@@ -209,12 +365,6 @@ mod tests {
         for bad in ["", over.as_str(), "a b", "a\n", "a\tb", "a\u{0}", "\u{e9}"] {
             assert_eq!(check_token(bad).err().expect("refused").code, "bad_request", "{bad:?}");
         }
-    }
-
-    #[test]
-    fn with_no_bound_session_there_is_no_token_to_send() {
-        // The command refuses with `no_session` when this is None; the token is never taken from the webview.
-        assert!(ChatService::new().bound_token().is_none());
     }
 
     #[test]

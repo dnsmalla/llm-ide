@@ -34,6 +34,8 @@ export interface LibraryNavProps {
   connections?: readonly LibraryExtension[];
   /** The project-file trees (Code/Data) rendered between Sources and LLM Doc, when the host can list them. */
   projectNav?: ReactNode;
+  /** The selected section's note list; drawn under that folder row, or above the sections when none is open. */
+  sectionList?: ReactNode;
   onSection: (id: string | null) => void;
   onExtension: (id: string) => void;
   onRefresh: () => void;
@@ -102,9 +104,18 @@ export function LibraryNav(p: LibraryNavProps): ReactNode {
   const root: NotesRoot | null = state.root;
   const sources = state.sections.filter((s) => s.group === "sources");
   const docs = state.sections.filter((s) => s.group === "docs");
+  const isSelected = (id: string) => p.extensionId === null && state.sectionId === id;
+  const placed = (open("sources") && sources.some((s) => isSelected(s.id))) || (open("docs") && docs.some((s) => isSelected(s.id)));
+  const sectionRows = (list: readonly SectionDef[]) => list.map((s) => (
+    <Fragment key={s.id}>
+      <SectionButton def={s} count={state.counts.get(s.id) ?? 0} selected={isSelected(s.id)} onClick={() => p.onSection(s.id)} />
+      {isSelected(s.id) && p.sectionList ? <li className="lib-nav-notes">{p.sectionList}</li> : null}
+    </Fragment>
+  ));
   const busy = p.rebuild !== null && ["reading", "scanning", "uploading"].includes(p.rebuild.phase);
   return (
     <nav className="lib-nav" aria-label="Library sections">
+      {placed ? null : p.sectionList}
       <div className="lib-nav-head">
         <h2 className="lib-nav-title">Library</h2>
         <button type="button" className="ui-icon-button" aria-label="Refresh notes" title="Refresh notes" onClick={p.onRefresh} disabled={state.listing.phase === "listing"}>
@@ -114,9 +125,7 @@ export function LibraryNav(p: LibraryNavProps): ReactNode {
       <GroupHead id="sources" icon={<WaveIcon />} label="Sources" count={sources.reduce((n, s) => n + (state.counts.get(s.id) ?? 0), 0)} onAdd={() => p.onExtension("connectors")} addLabel="Open connectors to add a source" />
       {open("sources") ? (
         <ul className="lib-nav-list">
-          {sources.map((s) => (
-            <SectionButton key={s.id} def={s} count={state.counts.get(s.id) ?? 0} selected={p.extensionId === null && state.sectionId === s.id} onClick={() => p.onSection(s.id)} />
-          ))}
+          {sectionRows(sources)}
         </ul>
       ) : null}
       {p.projectNav}
@@ -124,9 +133,7 @@ export function LibraryNav(p: LibraryNavProps): ReactNode {
           <GroupHead id="docs" icon={<DocIcon />} label="LLM Doc" count={docs.reduce((n, s) => n + (state.counts.get(s.id) ?? 0), 0)} />
           {open("docs") ? (
             <ul className="lib-nav-list">
-              {docs.map((s) => (
-                <SectionButton key={s.id} def={s} count={state.counts.get(s.id) ?? 0} selected={p.extensionId === null && state.sectionId === s.id} onClick={() => p.onSection(s.id)} />
-              ))}
+              {sectionRows(docs)}
             </ul>
           ) : null}
       </>
