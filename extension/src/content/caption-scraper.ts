@@ -70,7 +70,10 @@ interface ResendBackoff {
 }
 const resendBackoff: Map<string, ResendBackoff> = new Map();
 const RESEND_BACKOFF_BASE_MS = 1_000;
-const RESEND_BACKOFF_MAX_MS = 30_000;
+// NOTE: the cap is short on purpose. The backoff holds back the first scrape after the worker recovers, and Meet's
+// caption text is rolling, so a long hold loses what was said meanwhile. 5 s still keeps a dead worker from being
+// re-sent on every scrape.
+const RESEND_BACKOFF_MAX_MS = 5_000;
 let sessionCounter = 0;
 // Per-injection nonce: sessionIds must be unique across tabs, because the
 // side panel merges captions by sessionId and every tab's counter restarts at 0.

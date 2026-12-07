@@ -181,10 +181,26 @@ test('meet: while the worker stays down, a caption on screen is resent on an exp
   for (let i = 0; i < 75; i++) { h.tick(800); await flush(); }
   const c = h.captions();
   h.close();
-  // One send chain is four attempts (the first plus three retries). Backoff 1, 2, 4, 8, 16, 30 s gives about six
-  // chains in 60 s; without it the chains restart about every 4 s and this count would be far higher.
+  // One send chain is four attempts (the first plus three retries). Backoff 1, 2, 4, 5, 5 … s gives about seven
+  // chains in 60 s (28 sends); without it the chains restart about every 4 s and this count would be far higher.
   assert.ok(c.length >= 8, `at least two chains ran (${c.length})`);
-  assert.ok(c.length <= 28, `the backoff bounds the chains to about six in 60 s (${c.length})`);
+  assert.ok(c.length <= 32, `the backoff bounds the chains to about seven in 60 s (${c.length})`);
+});
+
+test('meet: after the worker recovers, the next caption send follows within the 5 s backoff cap', async () => {
+  // 40 failed sends push the backoff to its cap (1, 2, 4, 5 … s); the worker answers from send 41 on.
+  const h = await createHarness('meet', undefined, { failCaptionSends: 40 });
+  h.start();
+  h.load('basic');
+  h.tick();
+  await flush();
+  for (let i = 0; i < 1_000 && h.captions().length <= 40; i++) { h.tick(100); await flush(); }
+  const c = h.captions();
+  h.close();
+  assert.ok(c.length > 40, `the worker recovered and a send got through (${c.length})`);
+  // The scraper checks its backoff once per 800 ms tick, so the first send after the cap can land up to one tick late.
+  const latency = c[40].timestamp - c[39].timestamp;
+  assert.ok(latency <= 5_000 + 800, `recovery latency ${latency} ms`);
 });
 
 test('meet: a failed send is not re-sent once newer text for that speaker exists', async () => {
