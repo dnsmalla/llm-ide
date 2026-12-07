@@ -34,6 +34,8 @@
 .fx-primary { background: var(--tok-color-accent); border-color: var(--tok-color-accent); color: var(--tok-color-body); }
 .fx-primary:hover:not(:disabled) { background: var(--tok-color-accent); filter: brightness(1.08); }
 .fx-primary:disabled { opacity: 1; background: var(--tok-color-surface2); border-color: var(--tok-color-border); color: var(--tok-color-text-muted); }
+/* A locked toggle (Final review on a check-only loop) must still show which choice is in force. */
+.fx-primary[aria-pressed="true"]:disabled { background: var(--tok-color-accent); border-color: var(--tok-color-accent); color: var(--tok-color-body); opacity: .75; }
 .fx-danger { border-color: color-mix(in srgb, var(--tok-color-danger) 55%, var(--tok-color-border)); color: var(--tok-color-danger); }
 .fx-hint { margin: 0; color: var(--tok-color-text-muted); font-size: var(--fx-fs-small); }
 .fx-empty { margin: auto; color: var(--tok-color-text-muted); }
