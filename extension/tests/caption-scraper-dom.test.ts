@@ -160,12 +160,31 @@ test('meet: a caption still on screen after the retries ran out is sent again by
   h.tick();
   await flush();
   for (let i = 0; i < 3; i++) { h.tick(1000); await flush(); }
+  // The chain gave up at ~3.8 s; the first resend backoff is 1 s, so the scrape at ~4.6 s is still held.
+  h.tick(800);
+  await flush();
+  assert.equal(h.captions().length, 4, 'held by the backoff: no resend yet');
   h.tick(800);
   await flush();
   const c = h.captions();
   h.close();
-  assert.ok(c.length >= 5, `the send, three retries, then the scrape's resend (${c.length})`);
+  assert.ok(c.length >= 5, `the send, three retries, then the scrape's resend after the backoff (${c.length})`);
   assert.deepEqual([c.at(-1)!.text, c.at(-1)!.sessionId], [c[0].text, c[0].sessionId]);
+});
+
+test('meet: while the worker stays down, a caption on screen is resent on an exponential backoff, not every second', async () => {
+  const h = await createHarness('meet', undefined, { failCaptionSends: 10_000 });
+  h.start();
+  h.load('basic');
+  h.tick();
+  await flush();
+  for (let i = 0; i < 75; i++) { h.tick(800); await flush(); }
+  const c = h.captions();
+  h.close();
+  // One send chain is four attempts (the first plus three retries). Backoff 1, 2, 4, 8, 16, 30 s gives about six
+  // chains in 60 s; without it the chains restart about every 4 s and this count would be far higher.
+  assert.ok(c.length >= 8, `at least two chains ran (${c.length})`);
+  assert.ok(c.length <= 28, `the backoff bounds the chains to about six in 60 s (${c.length})`);
 });
 
 test('meet: a failed send is not re-sent once newer text for that speaker exists', async () => {

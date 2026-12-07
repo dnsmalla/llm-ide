@@ -62,6 +62,15 @@ interface SpeakerState {
   lastSeen: number;
 }
 const speakerState: Map<string, SpeakerState> = new Map();
+// Per-speaker backoff for re-sending a caption whose send chain ran out of retries. Without it, while the
+// worker is down the same caption is re-sent about once a second for as long as it stays on screen.
+interface ResendBackoff {
+  failures: number;
+  retryAt: number;
+}
+const resendBackoff: Map<string, ResendBackoff> = new Map();
+const RESEND_BACKOFF_BASE_MS = 1_000;
+const RESEND_BACKOFF_MAX_MS = 30_000;
 let sessionCounter = 0;
 // Per-injection nonce: sessionIds must be unique across tabs, because the
 // side panel merges captions by sessionId and every tab's counter restarts at 0.
@@ -482,6 +491,12 @@ function handleSendError(e: Error, retry?: () => void): void {
 const SEND_RETRY_MS = 1000;
 const SEND_RETRIES = 3;
 
+function recordResendFailure(speaker: string, now: number): void {
+  const failures = (resendBackoff.get(speaker)?.failures ?? 0) + 1;
+  const delay = Math.min(RESEND_BACKOFF_BASE_MS * 2 ** (failures - 1), RESEND_BACKOFF_MAX_MS);
+  resendBackoff.set(speaker, { failures, retryAt: now + delay });
+}
+
 function sendUpdate(speaker: string, text: string, sessionId: string, attempt = 0): void {
   if (contextInvalidated) return;
 
@@ -495,6 +510,8 @@ function sendUpdate(speaker: string, text: string, sessionId: string, attempt = 
   chrome.runtime
     .sendMessage(msg)
     .then((resp: { ok?: boolean; reason?: string } | undefined) => {
+      // Any answer from the worker means it is reachable again, so the backoff starts over.
+      resendBackoff.delete(speaker);
       if (resp?.ok === false && resp.reason === 'no_panel') showPanelClosedBanner();
       else clearPanelClosedBanner();
     })
@@ -507,6 +524,7 @@ function sendUpdate(speaker: string, text: string, sessionId: string, attempt = 
               // screen) sends it again instead of the `prev.text === text` check keeping it lost.
               const cur = speakerState.get(speaker);
               if (cur && cur.sessionId === sessionId && cur.text === text) cur.text = '';
+              recordResendFailure(speaker, Date.now());
             }
           : () => {
               // Resend only while this is still the speaker's latest text: an older line must never overwrite a newer one.
@@ -552,6 +570,14 @@ function scrape(): void {
       continue;
     }
 
+    // Still inside a resend backoff: hold the text (prev.text stays as it was, so the first scrape after
+    // retryAt sends the then-current text) but keep the speaker alive in speakerState.
+    const backoff = resendBackoff.get(speaker);
+    if (backoff && now < backoff.retryAt) {
+      prev.lastSeen = now;
+      continue;
+    }
+
     prev.text = text;
     prev.lastSeen = now;
     debug(`UPD ${speaker} [${prev.sessionId}]:`, text.slice(0, 60));
@@ -562,6 +588,7 @@ function scrape(): void {
   for (const [speaker, state] of speakerState) {
     if (now - state.lastSeen > MAX_BLOCK_AGE_MS) {
       speakerState.delete(speaker);
+      resendBackoff.delete(speaker);
     }
   }
 }
