@@ -91,7 +91,7 @@ a real packaged-app run on Windows and Linux (see "Production sidecar" below).
 ## Production sidecar (T6)
 
 What the host guarantees about the Node core. Code: `src-tauri/src/core_host.rs`
-(lifecycle), `proc_tree.rs` (tree stop), `core_env.rs` (environment), `fsutil.rs`
+(lifecycle), `workspace-core/src/proc_group.rs` (tree stop), `core_env.rs` (environment), `fsutil.rs`
 (data dir); staging: `scripts/stage-core.mjs`, `node-runtime.mjs`, `node-pin.json`.
 
 **Lifecycle.** The core starts on launch (a healthy `:3456` is NOT adopted in a release build: it is reported as
