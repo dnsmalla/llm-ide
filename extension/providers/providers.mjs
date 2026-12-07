@@ -19,6 +19,7 @@ import { ipRefusal } from '../server/ip-classifier.mjs';
 import { makePinnedFetch } from '../server/pinned-fetch.mjs';
 import { getCustomProvider } from '../server/custom-providers.mjs';
 import { getDb } from '../kb/db.mjs';
+import { config } from '../core/config.mjs';
 import { logger } from '../core/logger.mjs';
 import { resolveClaudeExecutable, CLAUDE_INSTALL_MESSAGE } from './claude-path.mjs';
 import { RETRY_DELAYS_MS, sleep, jittered } from './backoff.mjs';
@@ -798,9 +799,46 @@ export function minimalCliEnv(extraKeys = {}) {
   return env;
 }
 
-// Per user: on Linux /tmp is shared, so a name without the uid could be someone else's directory.
-const NEUTRAL_CLI_DIR = `llmide-cli-neutral-${process.getuid?.() ?? 'u'}`;
-let neutralFallback = null;
+// The Claude CLI loads CLAUDE.md from every ancestor of its cwd, so the neutral folder must sit under a parent only
+// this user can write: $XDG_RUNTIME_DIR, else the core's data dir. The shared /tmp is never used for it: a planted
+// /tmp/CLAUDE.md would reach every one-shot call on a shared host.
+const NEUTRAL_CLI_DIR = 'cli-neutral';
+// Last resort when neither parent is usable: a private folder under the shared temp dir, at a stable per-user name
+// (the uid keeps users apart). Only when something unsafe already holds that name is a mkdtemp folder used instead;
+// those are swept after a day, and the one in use is never swept.
+const NEUTRAL_FALLBACK_NAME = `llmide-cli-neutral-x${process.getuid?.() ?? 'u'}`;
+const NEUTRAL_TEMP_PREFIX = 'llmide-cli-neutral-tmp-';
+const NEUTRAL_TEMP_MAX_AGE_MS = 24 * 3_600_000;
+let neutralTempDir = null;
+
+// A real directory that is ours and has none of the `unsafeBits` (group/other write, or any access for XDG).
+// Owner and mode mean something only on POSIX; Windows reports every folder as 0o666 and its temp folder is per user.
+function isOwnDir(dir, unsafeBits) {
+  try {
+    const st = fs.lstatSync(dir);
+    if (!st.isDirectory() || st.isSymbolicLink()) return false;
+    if (typeof process.getuid !== 'function') return true;
+    return st.uid === process.getuid() && (st.mode & unsafeBits) === 0;
+  } catch {
+    return false;
+  }
+}
+
+// NOTE: a data dir inside a repo would put that repo's CLAUDE.md on the neutral folder's ancestor path; the packaged
+// app and the SSH/hub installs keep the data dir outside any repo, so this is not checked here.
+function neutralParentDir() {
+  const runtime = process.env.XDG_RUNTIME_DIR;
+  if (runtime && isOwnDir(runtime, 0o077)) return runtime;
+  const dataDir = config.dataDir;
+  if (!dataDir) return null;
+  try {
+    fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  } catch {
+    return null;
+  }
+  return isOwnDir(dataDir, 0o022) ? dataDir : null;
+}
+
 /**
  * Working directory for CLI spawns that were given no `cwd`. The server's own
  * cwd (extension/) makes `claude -p` load the repo's CLAUDE.md files into every
@@ -811,19 +849,23 @@ let neutralFallback = null;
  * directory: a planted CLAUDE.md, .mcp.json or hook there would run as us.
  */
 export function neutralCliCwd() {
-  const dir = path.join(os.tmpdir(), NEUTRAL_CLI_DIR);
-  try {
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const st = fs.lstatSync(dir);
-    // Owner and mode mean something only on POSIX; Windows reports every folder as 0o666 and its temp folder is per user.
-    const posix = typeof process.getuid === 'function';
-    const ours = !posix || (st.uid === process.getuid() && (st.mode & 0o022) === 0);
-    if (st.isDirectory() && !st.isSymbolicLink() && ours) return dir;
-  } catch { /* fall through to a private directory */ }
-  if (!neutralFallback || !fs.existsSync(neutralFallback)) {
-    neutralFallback = fs.mkdtempSync(path.join(os.tmpdir(), 'llmide-cli-neutral-x'));
+  const parent = neutralParentDir();
+  if (parent) {
+    const dir = path.join(parent, NEUTRAL_CLI_DIR);
+    try {
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      if (isOwnDir(dir, 0o022)) return dir;
+    } catch { /* fall through to the private temp folder */ }
   }
-  return neutralFallback;
+  const stable = path.join(os.tmpdir(), NEUTRAL_FALLBACK_NAME);
+  try {
+    fs.mkdirSync(stable, { mode: 0o700 });
+  } catch { /* already there: checked next */ }
+  if (isOwnDir(stable, 0o022)) return stable;
+  if (!neutralTempDir || !isOwnDir(neutralTempDir, 0o022)) {
+    neutralTempDir = fs.mkdtempSync(path.join(os.tmpdir(), NEUTRAL_TEMP_PREFIX));
+  }
+  return neutralTempDir;
 }
 
 /**
@@ -1236,13 +1278,18 @@ export async function sweepStaleCliTempDirs({ root = os.tmpdir(), maxAgeMs = 3_6
   let names = [];
   try { names = await fs.promises.readdir(root); } catch { return 0; }
   for (const name of names) {
-    // The neutral cwd is empty, so its mtime is its creation time: an hour-old
-    // server would otherwise sweep the directory it is still spawning into.
-    if (!name.startsWith(CLI_TMP_PREFIX) || name.startsWith('llmide-cli-neutral')) continue;
+    if (!name.startsWith(CLI_TMP_PREFIX)) continue;
     const dir = path.join(root, name);
+    // The neutral cwd is empty, so its mtime is its creation time: an hour-old
+    // server would otherwise sweep the directory it is still spawning into. The
+    // temp neutral folders are ours too: a day-old one that is not in use goes.
+    const isTempNeutral = name.startsWith(NEUTRAL_TEMP_PREFIX);
+    if (isTempNeutral ? dir === neutralTempDir : name.startsWith('llmide-cli-neutral')) continue;
     try {
       const st = await fs.promises.lstat(dir);
-      if (!st.isDirectory() || now - st.mtimeMs < maxAgeMs) continue;
+      const ageLimit = isTempNeutral ? NEUTRAL_TEMP_MAX_AGE_MS : maxAgeMs;
+      if (!st.isDirectory() || now - st.mtimeMs < ageLimit) continue;
+      if (isTempNeutral && typeof process.getuid === 'function' && st.uid !== process.getuid()) continue;
       await fs.promises.rm(dir, { recursive: true, force: true });
       removed += 1;
     } catch { /* raced or not ours to remove — skip */ }

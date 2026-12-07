@@ -532,6 +532,32 @@ test('neutralCliCwd: a directory others can write is not used', { skip: process.
   assert.equal(neutralCliCwd(), dir);
 });
 
+test('neutralCliCwd: lives under the per-user runtime dir, not the shared temp dir', { skip: process.platform === 'win32' }, () => {
+  const runtime = fs.mkdtempSync(path.join(os.tmpdir(), 'xdg-runtime-'));
+  const saved = process.env.XDG_RUNTIME_DIR;
+  process.env.XDG_RUNTIME_DIR = runtime;
+  try {
+    assert.equal(neutralCliCwd(), path.join(runtime, 'cli-neutral'));
+    assert.equal(fs.statSync(path.join(runtime, 'cli-neutral')).mode & 0o077, 0);
+  } finally {
+    if (saved === undefined) delete process.env.XDG_RUNTIME_DIR; else process.env.XDG_RUNTIME_DIR = saved;
+    fs.rmSync(runtime, { recursive: true, force: true });
+  }
+});
+
+test('neutralCliCwd: a group-readable runtime dir is not used as the parent', { skip: process.platform === 'win32' }, () => {
+  const runtime = fs.mkdtempSync(path.join(os.tmpdir(), 'xdg-runtime-shared-'));
+  fs.chmodSync(runtime, 0o755);
+  const saved = process.env.XDG_RUNTIME_DIR;
+  process.env.XDG_RUNTIME_DIR = runtime;
+  try {
+    assert.ok(!neutralCliCwd().startsWith(runtime), 'another user could plant a CLAUDE.md in a shared runtime dir');
+  } finally {
+    if (saved === undefined) delete process.env.XDG_RUNTIME_DIR; else process.env.XDG_RUNTIME_DIR = saved;
+    fs.rmSync(runtime, { recursive: true, force: true });
+  }
+});
+
 test('spawnCliStream: a codex run with no cwd skips the git-repo check (the neutral folder is no repo)', async () => {
   process.env.LLMIDE_OPENAI_CLI = 'echo';
   try {
@@ -551,6 +577,23 @@ test('sweepStaleCliTempDirs: never removes the neutral cwd, even when stale', as
     await sweepStaleCliTempDirs({ root, maxAgeMs: 0, now: Date.now() + 1e7 });
     assert.ok(fs.existsSync(path.join(root, 'llmide-cli-neutral')));
     assert.ok(!fs.existsSync(path.join(root, 'llmide-cli-stale')));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('sweepStaleCliTempDirs: removes a day-old temp neutral folder, keeps a fresh one', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sweep-fallback-'));
+  try {
+    const old = path.join(root, 'llmide-cli-neutral-tmp-OLD001');
+    const fresh = path.join(root, 'llmide-cli-neutral-tmp-NEW002');
+    fs.mkdirSync(old);
+    fs.mkdirSync(fresh);
+    const twoDaysAgo = (Date.now() - 2 * 24 * 3_600_000) / 1000;
+    fs.utimesSync(old, twoDaysAgo, twoDaysAgo);
+    await sweepStaleCliTempDirs({ root });
+    assert.ok(!fs.existsSync(old), 'a stale fallback folder we created is swept');
+    assert.ok(fs.existsSync(fresh), 'a fresh one is kept');
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
