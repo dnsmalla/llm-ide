@@ -4,6 +4,7 @@
 import { call, type CoreClient } from "./core-api.ts";
 import { decodeRoutingSave, decodeRoutingTiers, type RoutingSaveResult, type RoutingTiers, type TierChoice, type TierStatus } from "./decoders.ts";
 import { describeError } from "./errors.ts";
+import { browserStorage } from "../../kit/src/storage.ts";
 import { Store } from "./store.ts";
 
 export const TIERS: readonly { id: string; label: string; hint: string }[] = [
@@ -65,14 +66,6 @@ function readDeclined(storage: Storage | null): Set<string> {
     return new Set(Array.isArray(parsed) ? parsed.filter((r): r is string => typeof r === "string" && PRESELECT_ROLES.includes(r)) : []);
   } catch {
     return new Set();
-  }
-}
-
-function defaultStorage(): Storage | null {
-  try {
-    return globalThis.localStorage ?? null;
-  } catch {
-    return null;
   }
 }
 
@@ -297,7 +290,7 @@ export class RoutingModel extends Store<RoutingState> {
   /** `#persisted` plus unsaved Default/Standard picks; written to storage only after a successful save. */
   #declined: Set<string>;
 
-  constructor(client: CoreClient, storage: Storage | null = defaultStorage()) {
+  constructor(client: CoreClient, storage: Storage | null = browserStorage()) {
     super({ phase: "idle", loaded: null, draft: null, saving: false, error: null, notice: null, noticeKind: "info", pendingDecision: false });
     this.#client = client;
     this.#storage = storage;

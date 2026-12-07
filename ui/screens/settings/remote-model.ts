@@ -367,28 +367,12 @@ export class RemoteServerModel extends Store<RemoteServerState> {
     };
   }
 
-  /** URL-first validation: the public HTTPS address (localhost only when the caller allows it). */
-  validateHub(allowLocalhost = false): boolean {
-    const state = this.getState();
-    const result = validateHubUrl(state.hubUrl, { allowLocalhost });
-    const fieldErrors = result.ok ? {} : { hubUrl: result.error };
-    this.set({ fieldErrors });
-    return result.ok;
-  }
-
   /** The Advanced SSH fields; local mode never needs them. */
   validateSsh(): boolean {
     const state = this.getState();
     const fieldErrors = state.mode === "remote" ? validateRemote(this.config()) : {};
     this.set({ fieldErrors });
     return Object.keys(fieldErrors).length === 0;
-  }
-
-  /** Back-compat alias used by the card/tests: in remote mode the URL is the primary requirement. */
-  validate(): boolean {
-    if (this.getState().mode === "remote") return this.validateHub();
-    this.set({ fieldErrors: {} });
-    return true;
   }
 
   /** Test connection: TLS/health only, no credentials and no mode change. */

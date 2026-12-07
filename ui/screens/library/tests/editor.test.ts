@@ -5,11 +5,12 @@ import { FakeWriteHost } from "./fake-write-host.ts";
 import { EditorSession, detectEol, toFileEol } from "../write/editor-session.ts";
 import { WriteQueue } from "../write/write-queue.ts";
 import { WriteError, type SavedNote } from "../write/write-host.ts";
-import { conflictCopyRel, dateStamp, initialNoteText, nameProblem, newNoteRel, renamedRel, slugify, uniqueRel, withExtension } from "../write/note-ops.ts";
+import { conflictCopyRel, initialNoteText, nameProblem, newNoteRel, renamedRel, slugify, uniqueRel, withExtension } from "../write/note-ops.ts";
 import { applySummaryDetailed, buildRequest, decodeSummary, extractTranscript, renderSummarySection, resummarize, SummarizeError, summarizeErrorText } from "../write/resummarize.ts";
 import { readKey } from "../write/frontmatter-edit.ts";
 import { parseNote } from "../frontmatter.ts";
 import { baseName } from "../../../kit/src/paths.ts";
+import { formatDate } from "../notes-model.ts";
 
 const REL = "notes/a.md";
 const mk = (text: string) => {
@@ -165,7 +166,7 @@ test("names: slugs, validation, never-overwrite candidates", () => {
   assert.equal(withExtension("idea.txt"), "idea.txt");
   const taken = new Set(["notes/2026-10-31-x.md", "notes/2026-10-31-x-2.md"]);
   const t = Date.parse("2026-10-31T12:00:00");
-  assert.equal(dateStamp(t), "2026-10-31");
+  assert.equal(formatDate(t), "2026-10-31");
   assert.equal(newNoteRel("notes", "X", t, (r) => taken.has(r)), "notes/2026-10-31-x-3.md");
   assert.equal(newNoteRel("", "X", t, () => false), "2026-10-31-x.md");
   assert.equal(uniqueRel("a/b/", "n", "md", () => false), "a/b/n.md");

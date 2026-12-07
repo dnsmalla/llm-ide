@@ -4,47 +4,17 @@
 // Rules: the secret address is a write-only password input, cleared the moment it is sent, never echoed, logged or
 // stored; after saving only the calendar id prefix and the host are shown; names and every core string render as
 // text only. The core indexes the events itself, so this card writes no notes.
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Form, StatusBanner } from "@llmide/ui-kit";
+import { useCancellableTask, type CancellableTask } from "../../../../kit/src/cancellable-task.ts";
 import { Dialog } from "../../write/Dialog";
 import * as A from "./ical-api.ts";
 import * as E from "./easy.ts";
 import { GuideCard } from "./GuideCard";
 import { Field, formatWhen } from "./shared";
 
-interface IcalTask {
-  busy: boolean;
-  error: A.IcalError | null;
-  run: <R>(fn: (signal: AbortSignal) => Promise<R>) => Promise<R | undefined>;
-  stop: () => void;
-  clear: () => void;
-}
-
-/** One cancellable operation at a time, with errors mapped to `IcalError`. */
-function useIcalTask(): IcalTask {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<A.IcalError | null>(null);
-  const abort = useRef<AbortController | null>(null);
-  useEffect(() => () => abort.current?.abort(), []);
-  const run = useCallback(async <R,>(fn: (signal: AbortSignal) => Promise<R>): Promise<R | undefined> => {
-    if (abort.current) return undefined;
-    const ac = new AbortController();
-    abort.current = ac;
-    setBusy(true);
-    setError(null);
-    try {
-      return await fn(ac.signal);
-    } catch (e) {
-      const err = A.mapIcalThrown(e, ac.signal);
-      if (err.code !== "cancelled") setError(err);
-      return undefined;
-    } finally {
-      abort.current = null;
-      setBusy(false);
-    }
-  }, []);
-  return { busy, error, run, stop: () => abort.current?.abort(), clear: () => setError(null) };
-}
+type IcalTask = CancellableTask<A.IcalError>;
+const useIcalTask = (): IcalTask => useCancellableTask(A.mapIcalThrown);
 
 // ---- add form --------------------------------------------------------------------------------
 

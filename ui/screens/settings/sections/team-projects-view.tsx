@@ -2,9 +2,8 @@
 // Team container owns loading, the selected project and the calls, so these views are render-tested
 // without a live core.
 import { Button, Field } from "../ui.tsx";
-import {
-  MAX_MODES, MAX_USD_CAP_MONTH, formatUsdCap, maxModeLabel, roleLabel, roleAtLeast, statusLabel,
-} from "../team-model.ts";
+import { MaxModeSelect, UsdCapField } from "./team-view.tsx";
+import { formatUsdCap, maxModeLabel, roleLabel, roleAtLeast, statusLabel } from "../team-model.ts";
 import {
   addProjectMemberProblem, assignmentControl, assigneeChoices, canManageProject, grantableProjectRoles,
   projectMemberDraftProblem, projectMemberEditBlock, type AssignmentControl, type PlanTaskAssignee,
@@ -126,30 +125,8 @@ export function ProjectMemberEditorView({
               {grantableProjectRoles(actorRole).map((r) => <option key={r} value={r}>{roleLabel(r)}</option>)}
             </select>
           </Field>
-          <Field label="Max mode">
-            <select
-              className="st-select"
-              value={draft.maxMode}
-              onChange={(e) => {
-                const v = e.target.value;
-                if ((MAX_MODES as readonly string[]).includes(v)) onChange({ ...draft, maxMode: v as ProjectMemberDraft["maxMode"] });
-              }}
-            >
-              {MAX_MODES.map((m) => <option key={m} value={m}>{maxModeLabel(m)}</option>)}
-            </select>
-          </Field>
-          <Field label="Monthly USD cap" hint="0 means no cap; up to 100000.">
-            <input
-              className="st-input"
-              type="number"
-              inputMode="decimal"
-              min={0}
-              max={MAX_USD_CAP_MONTH}
-              step="0.01"
-              value={draft.usdCapMonth}
-              onChange={(e) => onChange({ ...draft, usdCapMonth: e.target.value })}
-            />
-          </Field>
+          <MaxModeSelect value={draft.maxMode} onChange={(maxMode) => onChange({ ...draft, maxMode })} />
+          <UsdCapField value={draft.usdCapMonth} hint="0 means no cap; up to 100000." onChange={(usdCapMonth) => onChange({ ...draft, usdCapMonth })} />
         </div>
         {problem ? <p className="st-error" role="alert">{problem}</p> : null}
         <div className="st-row">
@@ -206,27 +183,8 @@ export function ProjectAddMemberView({
             {grantableProjectRoles(actorRole).map((r) => <option key={r} value={r}>{roleLabel(r)}</option>)}
           </select>
         </Field>
-        <Field label="Max mode">
-          <select
-            className="st-select"
-            value={maxMode}
-            onChange={(e) => onChange({ email, role, maxMode: e.target.value as ProjectMemberDraft["maxMode"], usdCapMonth })}
-          >
-            {MAX_MODES.map((m) => <option key={m} value={m}>{maxModeLabel(m)}</option>)}
-          </select>
-        </Field>
-        <Field label="Monthly USD cap" hint="0 means no cap.">
-          <input
-            className="st-input"
-            type="number"
-            inputMode="decimal"
-            min={0}
-            max={MAX_USD_CAP_MONTH}
-            step="0.01"
-            value={usdCapMonth}
-            onChange={(e) => onChange({ email, role, maxMode, usdCapMonth: e.target.value })}
-          />
-        </Field>
+        <MaxModeSelect value={maxMode} onChange={(next) => onChange({ email, role, maxMode: next, usdCapMonth })} />
+        <UsdCapField value={usdCapMonth} hint="0 means no cap." onChange={(next) => onChange({ email, role, maxMode, usdCapMonth: next })} />
       </div>
       {problem ? <p className="st-error" role="alert">{problem}</p> : null}
       <div className="st-row">

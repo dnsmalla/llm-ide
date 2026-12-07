@@ -7,10 +7,11 @@
 //    the request, never put in localStorage (only non-secret settings are, see source-config.ts).
 //  - Every long action shows progress and has a Stop button; an error is shown in our words (source-core.ts).
 //  - Destructive actions (disconnect, remove) ask first and say exactly what is and is not deleted.
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Form, isImeKey, StatusBanner } from "@llmide/ui-kit";
 import type { LibraryExtension } from "../LibraryNav";
 import { Dialog } from "../write/Dialog";
+import { useCancellableTask, type CancellableTask } from "../../../kit/src/cancellable-task.ts";
 import type { WriteHost } from "../write/write-host.ts";
 import { fetchEmail, fetchMcp, fetchMessage, fetchSlack, IDLE_FETCH, startEmailFromNow, type FetchProgress } from "./ingest.ts";
 import {
@@ -46,39 +47,8 @@ export interface PaneEnv {
 
 // ---- shared pieces ---------------------------------------------------------------------------
 
-interface Task {
-  busy: boolean;
-  error: SourceError | null;
-  /** Runs `fn` with a fresh abort signal; at most one at a time. Resolves undefined on failure or cancel. */
-  run: <R>(fn: (signal: AbortSignal) => Promise<R>) => Promise<R | undefined>;
-  stop: () => void;
-  clear: () => void;
-}
-
-function useTask(): Task {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<SourceError | null>(null);
-  const abort = useRef<AbortController | null>(null);
-  useEffect(() => () => abort.current?.abort(), []);
-  const run = useCallback(async <R,>(fn: (signal: AbortSignal) => Promise<R>): Promise<R | undefined> => {
-    if (abort.current) return undefined;
-    const ac = new AbortController();
-    abort.current = ac;
-    setBusy(true);
-    setError(null);
-    try {
-      return await fn(ac.signal);
-    } catch (e) {
-      const err = mapThrown(e, ac.signal);
-      if (err.code !== "cancelled") setError(err);
-      return undefined;
-    } finally {
-      abort.current = null;
-      setBusy(false);
-    }
-  }, []);
-  return useMemo(() => ({ busy, error, run, stop: () => abort.current?.abort(), clear: () => setError(null) }), [busy, error, run]);
-}
+type Task = CancellableTask<SourceError>;
+const useTask = (): Task => useCancellableTask(mapThrown);
 
 function ErrorLine({ task, what }: { task: Task; what: string }): ReactNode {
   if (!task.error) return null;

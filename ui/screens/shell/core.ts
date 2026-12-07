@@ -350,18 +350,16 @@ export function createCoreClient(options: CoreClientOptions): CoreClient {
     }
   };
 
+  // A JSON POST through rawFetch; every session call sends the same content headers.
+  const postJson = (path: string, body: unknown, timeoutMs: number, parent: AbortSignal | undefined, headers: Record<string, string> = {}): Promise<Response> =>
+    rawFetch(path, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json", ...headers }, body: JSON.stringify(body) }, timeoutMs, parent);
   const doRefresh = (): Promise<void> => {
     refreshing ??= (async () => {
       const current = tokens;
       if (!current) throw new CoreError(401, "NO_SESSION", "Not signed in.");
       requireTrusted();
       const startEpoch = epoch;
-      const res = await rawFetch(
-        "/auth/refresh",
-        { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ refreshToken: current.refresh }) },
-        defaultTimeout,
-        undefined,
-      );
+      const res = await postJson("/auth/refresh", { refreshToken: current.refresh }, defaultTimeout, undefined);
       if (res.status === 401 || res.status === 400 || res.status === 403) {
         drop();
         throw new CoreError(401, "SESSION_EXPIRED", "Your session expired. Sign in again.");
@@ -537,12 +535,7 @@ export function createCoreClient(options: CoreClientOptions): CoreClient {
     async login(email, password, signal) {
       requireTrusted();
       const startEpoch = ++epoch;
-      const res = await rawFetch(
-        "/auth/login",
-        { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ email, password }) },
-        defaultTimeout,
-        signal,
-      );
+      const res = await postJson("/auth/login", { email, password }, defaultTimeout, signal);
       if (!res.ok) throw await errorFromResponse(res);
       let parsed;
       try {
@@ -559,16 +552,7 @@ export function createCoreClient(options: CoreClientOptions): CoreClient {
     async register(email, password, displayName, signal, invite) {
       requireTrusted();
       const token = typeof invite === "string" ? invite.trim() : "";
-      const res = await rawFetch(
-        "/auth/register",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "application/json" },
-          body: JSON.stringify({ email, password, displayName, ...(token ? { invite: token } : {}) }),
-        },
-        defaultTimeout,
-        signal,
-      );
+      const res = await postJson("/auth/register", { email, password, displayName, ...(token ? { invite: token } : {}) }, defaultTimeout, signal);
       if (!res.ok) throw await errorFromResponse(res);
       await res.body?.cancel().catch(() => undefined);
     },
@@ -589,12 +573,7 @@ export function createCoreClient(options: CoreClientOptions): CoreClient {
       const refresh = typeof refreshToken === "string" ? refreshToken.trim() : "";
       if (!refresh) throw new CoreError(401, "NO_SESSION", "No stored session to restore.");
       const startEpoch = ++epoch;
-      const res = await rawFetch(
-        "/auth/refresh",
-        { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ refreshToken: refresh }) },
-        defaultTimeout,
-        signal,
-      );
+      const res = await postJson("/auth/refresh", { refreshToken: refresh }, defaultTimeout, signal);
       if (!res.ok) throw await errorFromResponse(res);
       let parsed;
       try {
@@ -621,12 +600,7 @@ export function createCoreClient(options: CoreClientOptions): CoreClient {
       drop(); // local sign-out never waits on the network
       if (!t || !trusted()) return; // the refresh token never goes to an unconfirmed core
       try {
-        await rawFetch(
-          "/auth/logout",
-          { method: "POST", headers: { Authorization: `Bearer ${t.access}`, "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ refreshToken: t.refresh }) },
-          5_000,
-          undefined,
-        );
+        await postJson("/auth/logout", { refreshToken: t.refresh }, 5_000, undefined, { Authorization: `Bearer ${t.access}` });
       } catch {
         // best effort: the server expires the session on its own
       }

@@ -1,42 +1,13 @@
 // Small pieces shared by the Google pane and its easy-setup cards: a cancellable task hook, error line, copy button,
 // checkbox and field wrappers. Text only; nothing here renders HTML from a string.
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { StatusBanner } from "@llmide/ui-kit";
 import { googleErrorText, mapGoogleThrown, type GoogleError } from "./google-core.ts";
 import { copyText } from "../../../../kit/src/clipboard.ts";
+import { useCancellableTask, type CancellableTask } from "../../../../kit/src/cancellable-task.ts";
 
-export interface Task {
-  busy: boolean;
-  error: GoogleError | null;
-  run: <R>(fn: (signal: AbortSignal) => Promise<R>) => Promise<R | undefined>;
-  stop: () => void;
-  clear: () => void;
-}
-
-export function useTask(): Task {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<GoogleError | null>(null);
-  const abort = useRef<AbortController | null>(null);
-  useEffect(() => () => abort.current?.abort(), []);
-  const run = useCallback(async <R,>(fn: (signal: AbortSignal) => Promise<R>): Promise<R | undefined> => {
-    if (abort.current) return undefined;
-    const ac = new AbortController();
-    abort.current = ac;
-    setBusy(true);
-    setError(null);
-    try {
-      return await fn(ac.signal);
-    } catch (e) {
-      const err = mapGoogleThrown(e, ac.signal);
-      if (err.code !== "cancelled") setError(err);
-      return undefined;
-    } finally {
-      abort.current = null;
-      setBusy(false);
-    }
-  }, []);
-  return useMemo(() => ({ busy, error, run, stop: () => abort.current?.abort(), clear: () => setError(null) }), [busy, error, run]);
-}
+export type Task = CancellableTask<GoogleError>;
+export const useTask = (): Task => useCancellableTask(mapGoogleThrown);
 
 export function ErrorLine({ task }: { task: Task }): ReactNode {
   if (!task.error) return null;

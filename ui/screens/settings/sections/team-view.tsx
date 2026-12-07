@@ -6,7 +6,7 @@ import {
   MAX_INVITE_TTL_HOURS, MAX_MODES, MAX_USD_CAP_MONTH, TOKEN_ONCE_WARNING,
   buildMemberPatch, canManageTeam, dbTimeLabel, formatUsdCap, grantableRoles, inviteDraftProblem,
   inviteRolesFor, inviteState, isMaxMode, isTeamRole, maxModeLabel, memberDraftProblem, memberEditBlock,
-  roleLabel, statusLabel, type CreatedInvite, type InviteDraft, type MemberDraft, type TeamInvite, type TeamMember,
+  roleLabel, statusLabel, type CreatedInvite, type InviteDraft, type MaxMode, type MemberDraft, type TeamInvite, type TeamMember,
   type TeamRole,
 } from "../team-model.ts";
 
@@ -16,6 +16,42 @@ export function TeamAccessNotice({ teamRole }: { teamRole: TeamRole | null }) {
     <p className="st-hint" role="status">
       Project roles are below. Only the team owner and admins can see members and invites.{teamRole ? ` Your team role is ${roleLabel(teamRole)}.` : ""}
     </p>
+  );
+}
+
+/** The max-mode choice: only a known mode is taken; the list is the one the core enforces. */
+export function MaxModeSelect({ value, onChange }: { value: MaxMode; onChange: (mode: MaxMode) => void }) {
+  return (
+    <Field label="Max mode">
+      <select
+        className="st-select"
+        value={value}
+        onChange={(e) => {
+          const v = e.target.value;
+          if (isMaxMode(v)) onChange(v);
+        }}
+      >
+        {MAX_MODES.map((m) => <option key={m} value={m}>{maxModeLabel(m)}</option>)}
+      </select>
+    </Field>
+  );
+}
+
+/** The monthly USD cap as typed text; the draft validates it. */
+export function UsdCapField({ value, hint, onChange }: { value: string; hint: string; onChange: (usd: string) => void }) {
+  return (
+    <Field label="Monthly USD cap" hint={hint}>
+      <input
+        className="st-input"
+        type="number"
+        inputMode="decimal"
+        min={0}
+        max={MAX_USD_CAP_MONTH}
+        step="0.01"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    </Field>
   );
 }
 
@@ -80,30 +116,8 @@ export function MemberEditorView({ member, actorRole, selfId, draft, onChange, o
               {grantableRoles(actorRole).map((r) => <option key={r} value={r}>{roleLabel(r)}</option>)}
             </select>
           </Field>
-          <Field label="Max mode">
-            <select
-              className="st-select"
-              value={draft.maxMode}
-              onChange={(e) => {
-                const v = e.target.value;
-                if (isMaxMode(v)) onChange({ ...draft, maxMode: v });
-              }}
-            >
-              {MAX_MODES.map((m) => <option key={m} value={m}>{maxModeLabel(m)}</option>)}
-            </select>
-          </Field>
-          <Field label="Monthly USD cap" hint="0 means no cap; up to 100000.">
-            <input
-              className="st-input"
-              type="number"
-              inputMode="decimal"
-              min={0}
-              max={MAX_USD_CAP_MONTH}
-              step="0.01"
-              value={draft.usdCapMonth}
-              onChange={(e) => onChange({ ...draft, usdCapMonth: e.target.value })}
-            />
-          </Field>
+          <MaxModeSelect value={draft.maxMode} onChange={(maxMode) => onChange({ ...draft, maxMode })} />
+          <UsdCapField value={draft.usdCapMonth} hint="0 means no cap; up to 100000." onChange={(usdCapMonth) => onChange({ ...draft, usdCapMonth })} />
         </div>
         {problem ? <p className="st-error" role="alert">{problem}</p> : null}
         <div className="st-row">
@@ -148,30 +162,8 @@ export function InviteFormView({ actorRole, draft, onChange, onSubmit, busy }: I
             {roles.map((r) => <option key={r} value={r}>{roleLabel(r)}</option>)}
           </select>
         </Field>
-        <Field label="Max mode">
-          <select
-            className="st-select"
-            value={draft.maxMode}
-            onChange={(e) => {
-              const v = e.target.value;
-              if (isMaxMode(v)) onChange({ ...draft, maxMode: v });
-            }}
-          >
-            {MAX_MODES.map((m) => <option key={m} value={m}>{maxModeLabel(m)}</option>)}
-          </select>
-        </Field>
-        <Field label="Monthly USD cap" hint="0 means no cap.">
-          <input
-            className="st-input"
-            type="number"
-            inputMode="decimal"
-            min={0}
-            max={MAX_USD_CAP_MONTH}
-            step="0.01"
-            value={draft.usdCapMonth}
-            onChange={(e) => onChange({ ...draft, usdCapMonth: e.target.value })}
-          />
-        </Field>
+        <MaxModeSelect value={draft.maxMode} onChange={(maxMode) => onChange({ ...draft, maxMode })} />
+        <UsdCapField value={draft.usdCapMonth} hint="0 means no cap." onChange={(usdCapMonth) => onChange({ ...draft, usdCapMonth })} />
         <Field label="Expires in hours" hint={`1 to ${MAX_INVITE_TTL_HOURS} hours (one week).`}>
           <input
             className="st-input"

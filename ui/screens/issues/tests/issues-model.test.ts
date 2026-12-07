@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CORE_LIST_CAP, columnsFor, repoMatches, decodeIssues, filterIssues, createFingerprint, errorMessageOf, createKeyAfter, idemKeyFor, issueOpenUrl, labelNamespace, openedAgo, overlayRepoSupported, rawIssueCount, repoSlug } from "../issues-model.ts";
+import { CORE_LIST_CAP, columnsFor, repoMatches, decodeIssues, filterIssues, createFingerprint, errorMessageOf, createKeyAfter, idemKeyFor, issueOpenUrl, labelNamespace, overlayRepoSupported, rawIssueCount, repoSlug } from "../issues-model.ts";
+import { openedAgo } from "../../shell/relative-time.ts";
 
 test("an edited create gets a new idempotency key; the same content keeps its key", () => {
   let n = 0;

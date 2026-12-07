@@ -5,6 +5,7 @@
 import type { FsApi } from "../../explorer/fs";
 import type { LoopStage } from "./model.ts";
 import { procOf, type ProcessId } from "./processes.ts";
+import { globRe } from "./protected.ts";
 
 /** The built-in step keys an output rule names, and the process each one is. */
 const PROCESS_OF_KEY: Readonly<Record<string, ProcessId>> = { "plan-structure-index": "plan.index", "plan-director": "plan.director", "refactor-plan": "refactor.plan", "doc-index": "docs.index", "doc-writer": "docs.write" };
@@ -22,22 +23,6 @@ export interface ArtifactCheck {
 }
 
 export type ArtifactFs = Pick<FsApi, "read" | "list">;
-
-function globRe(glob: string): RegExp {
-  let out = "";
-  for (let i = 0; i < glob.length; i++) {
-    const c = glob[i];
-    if (c === "*") {
-      if (glob[i + 1] === "*") {
-        i++;
-        if (glob[i + 1] === "/") { out += "(?:.*/)?"; i++; }
-        else out += ".*";
-      } else out += "[^/]*";
-    } else if (c === "?") out += "[^/]";
-    else out += c.replace(/[.+^${}()|[\]\\]/g, "\\$&");
-  }
-  return new RegExp(`^${out}$`);
-}
 
 function trimPath(p: string): string {
   let s = p.trim();

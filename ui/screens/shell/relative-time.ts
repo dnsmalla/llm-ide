@@ -1,5 +1,5 @@
-// A relative age shared by always-compiled screens (Welcome). Lives in the shell, not in an excludable screen:
-// Welcome is always compiled and must not pull in `issues/` (gantt_issues can be off). Issues has its own copy.
+// A relative age shared by always-compiled screens (Welcome) and Issues. Lives in the shell, not in an excludable screen:
+// Welcome is always compiled and must not pull in `issues/` (gantt_issues can be off).
 /**
  * A relative age as the Mac's RelativeDateTimeFormatter (.short, numeric) words it: the largest whole elapsed unit,
  * truncated — "1 day ago", "2 wk. ago", "3 mo. ago", "in 2 hr."; "" when the timestamp is missing or malformed.

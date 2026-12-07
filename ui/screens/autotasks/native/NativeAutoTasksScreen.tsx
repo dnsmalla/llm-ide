@@ -18,7 +18,7 @@ import { scanProjectSkills, skillOptionLabel, skillRunId, type ProjectSkill } fr
 import { CUSTOM_IMPLEMENT_MESSAGE, createCustomTask, customTaskRunnable, customTaskStatus, loadCustomTasks, saveCustomTasks, updateCustomTask, validateCustomTask, type CustomAutoTask, type CustomTaskMode } from "./custom.ts";
 import { runCustomTask } from "./run-custom.ts";
 import { taskFocus, taskPromptWithFocus } from "../../tasks/model.ts";
-import { hasLinkedRepo, runRegisteredTask } from "../../tasks/run-registered.ts";
+import { changedPathsNow, hasLinkedRepo, runRegisteredTask } from "../../tasks/run-registered.ts";
 import { NO_SSH_REPO_REASON } from "../../../kit/src/repo.ts";
 import { loadTaskState, saveTaskState, takeTaskNotices, type TaskConfig, type TaskState } from "../../tasks/store.ts";
 import { appendTaskRun, readTaskRuns, runLabel, TASK_RUNS_EVENT, type TaskRunRecord } from "../../tasks/run-history.ts";
@@ -28,11 +28,6 @@ import { getScheduledRun, stopScheduledRun, subscribeScheduledRun } from "./sche
 import { appendCustomRun, CUSTOM_RUNS_EVENT, readCustomRuns, type CustomTaskRun } from "./custom-schedule.ts";
 import "./native-autotasks.css";
 import { plural } from "../../../kit/src/format.ts";
-
-/** Paths git reports as changed right now; null when git cannot say. */
-async function changedPathsNow(projectRoot: string | null): Promise<string[] | null> {
-  try { return await invokeHost<string[]>("loop_changed_paths", changedPathArgs(null, projectRoot)); } catch { return null; }
-}
 
 /** The focus text a task runs with: the user's own when it is set, else the registry's. */
 const promptText = (c: TaskConfig, id: string): string => c.promptOverride ?? taskFocus(id) ?? "";

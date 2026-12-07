@@ -3,7 +3,8 @@
 // ScheduleEditor. Comments, settings and close use the core's issue routes for GitHub and GitLab.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Form, isImeKey, useDialogFocus } from "@llmide/ui-kit";
-import { issueNumber, issueOpenUrl, openedAgo, type Issue } from "./issues-model.ts";
+import { issueNumber, issueOpenUrl, type Issue } from "./issues-model.ts";
+import { openedAgo } from "../shell/relative-time.ts";
 import { DETAIL_NESTED_HINT, issueDatesView, localDatesNote, readIssueSchedule, type Schedule } from "../gantt/gantt-model.ts";
 import { normalizeBase, readRepoConfig } from "../settings/repo-config.ts";
 import { ScheduleEditor } from "../gantt/ScheduleEditor.tsx";

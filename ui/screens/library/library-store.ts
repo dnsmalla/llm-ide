@@ -12,6 +12,7 @@ import { applyHead, buildRows, countBySection, NO_FILTERS, recordFromEntry, sect
 import { NotesError, toNotesError, type NotesErrorCode, type NotesHost, type NotesRoot } from "./host.ts";
 import { IDLE_SEARCH, SearchController, type SearchHit, type SearchRun, type SearchState } from "./search.ts";
 import { hideRels, isVisible, loadHidden, pruneHidden, saveHidden, unhideRels, type KeyValue } from "./hidden-notes.ts";
+import { browserStorage } from "../../kit/src/storage.ts";
 
 export const LIST_PAGE = 2000;
 export const HEAD_BATCH = 200;
@@ -21,14 +22,6 @@ export const HEAD_CONCURRENCY = 3;
 export const HEAD_PUBLISH_MS = 250;
 
 export type RootStatus = "unknown" | "loading" | "ready" | "none" | "error";
-
-function defaultStorage(): KeyValue | null {
-  try {
-    return globalThis.localStorage ?? null;
-  } catch {
-    return null;
-  }
-}
 
 const PREFS_KEY = "llmide.library.prefs";
 interface LibraryPrefs { sectionId?: string | null; filters?: Partial<Filters>; sort?: SortKey; group?: GroupKey }
@@ -126,7 +119,7 @@ export class LibraryStore {
   constructor(deps: StoreDeps) {
     this.host = deps.host;
     this.now = deps.now ?? (() => Date.now());
-    this.storage = deps.storage === undefined ? defaultStorage() : deps.storage;
+    this.storage = deps.storage === undefined ? browserStorage() : deps.storage;
     this.search = deps.searchRun
       ? new SearchController({
           run: deps.searchRun,

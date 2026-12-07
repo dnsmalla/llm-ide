@@ -2,7 +2,7 @@
 // turn runs, queue while streaming. File attachments need a host dialog command (the page never supplies a
 // path): `onAttach` is optional and the button is hidden without it.
 import { useEffect, useRef, useState } from "react";
-import { ImeGuard } from "./ime";
+import { ImeGuard } from "../../kit/src/ime.ts";
 import type { ComposerExtras, SendExtra } from "./slash/extras";
 import type { ReactNode } from "react";
 import { MAX_QUEUE } from "./state";

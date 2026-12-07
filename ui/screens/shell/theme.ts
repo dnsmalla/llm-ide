@@ -1,6 +1,7 @@
 // Theme choice persistence (per-viewer convenience: the webview's own storage, which lives in the
 // app data folder; a failure only means the choice lasts for this session).
 import { DEFAULT_THEME_ID, applyTheme, isThemeId, type ThemeId } from "@llmide/ui-kit";
+import { browserStorage } from "../../kit/src/storage.ts";
 
 export { THEMES, applyTheme, type ThemeId } from "@llmide/ui-kit";
 
@@ -12,15 +13,7 @@ interface StorageLike {
   setItem(k: string, v: string): void;
 }
 
-const defaultStorage = (): StorageLike | null => {
-  try {
-    return globalThis.localStorage ?? null;
-  } catch {
-    return null;
-  }
-};
-
-export function readStoredTheme(storage: StorageLike | null = defaultStorage()): ThemeId {
+export function readStoredTheme(storage: StorageLike | null = browserStorage()): ThemeId {
   try {
     for (const k of [KEY, LEGACY_KEY]) {
       const v = storage?.getItem(k) ?? null;
@@ -32,7 +25,7 @@ export function readStoredTheme(storage: StorageLike | null = defaultStorage()):
   return DEFAULT_THEME_ID;
 }
 
-export function storeTheme(id: ThemeId, storage: StorageLike | null = defaultStorage()): void {
+export function storeTheme(id: ThemeId, storage: StorageLike | null = browserStorage()): void {
   try {
     storage?.setItem(KEY, id);
   } catch {
@@ -41,7 +34,7 @@ export function storeTheme(id: ThemeId, storage: StorageLike | null = defaultSto
 }
 
 /** True when the webview's own storage already holds a theme choice. */
-export function hasStoredTheme(storage: StorageLike | null = defaultStorage()): boolean {
+export function hasStoredTheme(storage: StorageLike | null = browserStorage()): boolean {
   try {
     return [KEY, LEGACY_KEY].some((k) => isThemeId(storage?.getItem(k) ?? null));
   } catch {
@@ -78,7 +71,7 @@ export function setTheme(id: ThemeId, opts: { persist?: boolean } = {}): void {
  * Boot-time fallback: when the webview's storage lost the choice (cleared site data), use the one the host
  * kept in `prefs.json`. Never overrides a stored choice; an invalid value is ignored.
  */
-export function seedThemeFromHost(id: unknown, storage: StorageLike | null = defaultStorage()): boolean {
+export function seedThemeFromHost(id: unknown, storage: StorageLike | null = browserStorage()): boolean {
   if (!isThemeId(id) || hasStoredTheme(storage)) return false;
   setTheme(id, { persist: false });
   return true;

@@ -23,7 +23,7 @@ export * from "../ChatScreen";
 export * from "../memory-client";
 export * as approvals from "../approvals";
 export * from "../slash/sanitize";
-export * from "../ime";
+export * from "../../../kit/src/ime.ts";
 export * from "../slash/builtins";
 export * from "../slash/rank";
 export * from "../slash/trigger";

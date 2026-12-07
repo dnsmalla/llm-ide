@@ -35,6 +35,24 @@ export default function RoutingSection() {
   const setProvider = (tier: string, current: TierChoice | undefined, provider: string) =>
     routing.setTier(tier, provider ? { provider, model: current && current.provider === provider ? current.model : "" } : null);
   const dirty = isDirty(r.loaded, r.draft) || r.pendingDecision;
+  // One tier row. The media and decision tiers say "None" while unset; the core tiers show their saved status.
+  const tierRow = (t: { id: string; label: string; hint: string }, modelWord: string, unsetStatus: string | null) => {
+    const c = r.draft!.tiers[t.id];
+    return (
+      <tr key={t.id}>
+        <th scope="row">{t.label}<div className="st-hint">{t.hint}</div></th>
+        <td>
+          <select className="st-select" aria-label={`${t.label} provider`} value={c?.provider ?? ""} onChange={(e) => setProvider(t.id, c, e.target.value)}>
+            <option value="">None</option>
+            {c && !options.some((o) => o.id === c.provider) ? <option value={c.provider}>{`Not connected (${c.provider})`}</option> : null}
+            {options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+          </select>
+        </td>
+        <td><ModelCell label={`${t.label} ${modelWord}`} tier={t.id} choice={c} entry={c ? lists[c.provider] : undefined} onChange={(choice) => routing.setTier(t.id, choice)} onRetry={() => c && void modelLists.ensure(c.provider)} /></td>
+        <td className="st-hint">{!c && unsetStatus !== null ? unsetStatus : tierStatusText(r.loaded?.status[t.id])}</td>
+      </tr>
+    );
+  };
   const { getRoutePrefs, setRoutePrefs } = host;
   const [routePrefs, setRouteLocal] = useState<{ router: boolean; cap: boolean } | null>(null);
   const [prefsError, setPrefsError] = useState<string | null>(null);
@@ -57,46 +75,14 @@ export default function RoutingSection() {
           <table className="st-table" aria-label="Tiers">
             <thead><tr><th scope="col">Tier</th><th scope="col">Provider</th><th scope="col">Model</th><th scope="col">Status</th></tr></thead>
             <tbody>
-              {TIERS.map((t) => {
-                const c = r.draft!.tiers[t.id];
-                return (
-                  <tr key={t.id}>
-                    <th scope="row">{t.label}<div className="st-hint">{t.hint}</div></th>
-                    <td>
-                      <select className="st-select" aria-label={`${t.label} provider`} value={c?.provider ?? ""} onChange={(e) => setProvider(t.id, c, e.target.value)}>
-                        <option value="">None</option>
-                        {c && !options.some((o) => o.id === c.provider) ? <option value={c.provider}>{`Not connected (${c.provider})`}</option> : null}
-                        {options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-                      </select>
-                    </td>
-                    <td><ModelCell label={`${t.label} model`} tier={t.id} choice={c} entry={c ? lists[c.provider] : undefined} onChange={(choice) => routing.setTier(t.id, choice)} onRetry={() => c && void modelLists.ensure(c.provider)} /></td>
-                    <td className="st-hint">{tierStatusText(r.loaded?.status[t.id])}</td>
-                  </tr>
-                );
-              })}
+              {TIERS.map((t) => tierRow(t, "model", null))}
             </tbody>
           </table>
           <p className="st-hint">Media and decision models are optional. None is the default: nothing runs on them until you choose one.</p>
           <table className="st-table" aria-label="Media and decision models">
             <thead><tr><th scope="col">Model</th><th scope="col">Provider</th><th scope="col">Model id</th><th scope="col">Status</th></tr></thead>
             <tbody>
-              {EXTRA_TIERS.map((t) => {
-                const c = r.draft!.tiers[t.id];
-                return (
-                  <tr key={t.id}>
-                    <th scope="row">{t.label}<div className="st-hint">{t.hint}</div></th>
-                    <td>
-                      <select className="st-select" aria-label={`${t.label} provider`} value={c?.provider ?? ""} onChange={(e) => setProvider(t.id, c, e.target.value)}>
-                        <option value="">None</option>
-                        {c && !options.some((o) => o.id === c.provider) ? <option value={c.provider}>{`Not connected (${c.provider})`}</option> : null}
-                        {options.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-                      </select>
-                    </td>
-                    <td><ModelCell label={`${t.label} model id`} tier={t.id} choice={c} entry={c ? lists[c.provider] : undefined} onChange={(choice) => routing.setTier(t.id, choice)} onRetry={() => c && void modelLists.ensure(c.provider)} /></td>
-                    <td className="st-hint">{c ? tierStatusText(r.loaded?.status[t.id]) : "None"}</td>
-                  </tr>
-                );
-              })}
+              {EXTRA_TIERS.map((t) => tierRow(t, "model id", "None"))}
             </tbody>
           </table>
           {dirty && preselectedRoles(r.loaded, r.draft).length > 0 ? <p className="st-hint" role="status">{PRESELECT_HINT}</p> : null}

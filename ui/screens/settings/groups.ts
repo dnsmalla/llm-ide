@@ -1,6 +1,7 @@
 // The Settings page's groups: list, order, titles and icons (taken over from the retired Swift app's one "App" page).
 // Pure: no React, no DOM. The page renders these as collapsible rows; a group's body comes from the registry.
 import type { IconName } from "@llmide/ui-kit";
+import { browserStorage } from "../../kit/src/storage.ts";
 
 /** Whether a group always shows, or only when the host reports Self-Heal on. */
 export type GroupStatus =
@@ -98,21 +99,12 @@ export interface KeyValueStorage {
 
 export const expandedKey = (id: string): string => `settings.group.${id}.expanded`;
 
-/** The browser's storage when it works; null in a private window, with site data blocked, or on the server. */
-export function defaultStorage(): KeyValueStorage | null {
-  try {
-    return typeof window !== "undefined" && window.localStorage ? window.localStorage : null;
-  } catch {
-    return null;
-  }
-}
-
 /** Which groups are open. Default collapsed (the page is an index, like the Mac). Storage may throw or lie: both are survivable. */
 export class ExpandedGroups {
   readonly #storage: KeyValueStorage | null;
   readonly #memory = new Map<string, boolean>();
 
-  constructor(storage: KeyValueStorage | null = defaultStorage()) {
+  constructor(storage: KeyValueStorage | null = browserStorage()) {
     this.#storage = storage;
   }
 

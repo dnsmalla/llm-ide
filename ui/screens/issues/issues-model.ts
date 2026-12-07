@@ -275,30 +275,6 @@ export function overlayRepoSupported(repo: string, provider: string): boolean {
 }
 
 /**
- * A relative age as the Mac's RelativeDateTimeFormatter (.short, numeric) words it: the largest whole elapsed unit,
- * truncated — "1 day ago", "2 wk. ago", "3 mo. ago", "in 2 hr."; "" when the timestamp is missing or malformed.
- */
-export function openedAgo(iso: string | null, now: Date = new Date()): string {
-  if (!iso) return "";
-  const t = Date.parse(iso);
-  if (!Number.isFinite(t)) return "";
-  const ms = t - now.getTime();
-  const sign = ms < 0 ? -1 : 1;
-  const sec = Math.floor(Math.abs(ms) / 1000);
-  const rtf = new Intl.RelativeTimeFormat("en", { numeric: "always", style: "short" });
-  const days = Math.floor(sec / 86_400);
-  const [n, unit]: [number, Intl.RelativeTimeFormatUnit] =
-    sec < 60 ? [sec, "second"]
-    : sec < 3_600 ? [Math.floor(sec / 60), "minute"]
-    : sec < 86_400 ? [Math.floor(sec / 3_600), "hour"]
-    : days < 7 ? [days, "day"]
-    : days < 30 ? [Math.floor(days / 7), "week"]
-    : days < 365 ? [Math.floor(days / 30), "month"]
-    : [Math.floor(days / 365), "year"];
-  return rtf.format(sign * n, unit);
-}
-
-/**
  * The URL behind "Open on GitHub/GitLab": the core's stored issue URL only when its origin (scheme, host, port) is
  * exactly https://github.com (GitHub; the Mac and the core importer support no other GitHub host) or the saved
  * GitLab base's origin (the user's own server, which may be http or a private address), with no credentials.

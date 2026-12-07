@@ -50,7 +50,7 @@ function globMatch(glob: string, path: string): boolean {
   return globRe(glob).test(path) || globRe(glob.toLowerCase()).test(path.toLowerCase());
 }
 
-function globRe(glob: string): RegExp {
+export function globRe(glob: string): RegExp {
   let out = "";
   for (let i = 0; i < glob.length; i++) {
     const c = glob[i];

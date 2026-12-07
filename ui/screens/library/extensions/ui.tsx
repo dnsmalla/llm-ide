@@ -1,6 +1,7 @@
 // Small shared pieces: the modal, badges, the scan-finding list. Every string reaching these components
 // was cleaned in the decoders; they still render only as React text (no HTML, no links, no images).
-import { useEffect, useRef, type ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
+import { useDialogFocus } from "@llmide/ui-kit";
 import type { Finding } from "./decoders.ts";
 
 export function Badge({ children, tone = "neutral", title }: { children: ReactNode; tone?: "neutral" | "warn" | "ok" | "accent"; title?: string }): ReactNode {
@@ -11,18 +12,10 @@ export function Badge({ children, tone = "neutral", title }: { children: ReactNo
   );
 }
 
-const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), [href], [tabindex]:not([tabindex="-1"])';
-
 /** A modal dialog: labelled, Escape closes, Tab stays inside, focus returns to the opener. */
 export function Modal({ titleId, title, onClose, footer, children, wide = false }: { titleId: string; title: string; onClose: () => void; footer: ReactNode; children: ReactNode; wide?: boolean }): ReactNode {
   const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
-    const el = box.current;
-    const first = el?.querySelector<HTMLElement>(FOCUSABLE);
-    (first ?? el)?.focus();
-    return () => opener?.focus?.();
-  }, []);
+  useDialogFocus(box);
   return (
     <div className="ext-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div
@@ -37,19 +30,6 @@ export function Modal({ titleId, title, onClose, footer, children, wide = false 
           if (e.key === "Escape") {
             e.stopPropagation();
             onClose();
-            return;
-          }
-          if (e.key !== "Tab" || !box.current) return;
-          const nodes = [...box.current.querySelectorAll<HTMLElement>(FOCUSABLE)];
-          if (nodes.length === 0) return;
-          const firstN = nodes[0]!;
-          const lastN = nodes[nodes.length - 1]!;
-          if (e.shiftKey && document.activeElement === firstN) {
-            e.preventDefault();
-            lastN.focus();
-          } else if (!e.shiftKey && document.activeElement === lastN) {
-            e.preventDefault();
-            firstN.focus();
           }
         }}
       >

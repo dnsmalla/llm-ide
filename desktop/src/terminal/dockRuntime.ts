@@ -16,33 +16,9 @@ import { invokeHost as invoke } from "@llmide/screens/shell/host";
 import { spawnShell, type PtyHandle } from "./ptyClient";
 import { terminalFont, xtermTheme } from "./xtermTheme";
 import { copyText } from "../../../ui/kit/src/clipboard.ts";
+import type { TermView, TermViewOptions } from "../../../ui/screens/explorer/terminal/runtime-types.ts";
 
-export interface ViewOptions {
-  scrollback: number;
-  /** A link was activated; the caller opens it through the host. */
-  onLink(url: string): void;
-  /** Multi-line paste into a non-bracketed shell: resolve true to paste. */
-  confirmPaste(text: string): Promise<boolean>;
-  onData(data: string): void;
-  onResize(cols: number, rows: number): void;
-  sanitizePaste(text: string): string;
-  needsPasteConfirm(text: string, bracketed: boolean): boolean;
-  findUrls(line: string): Array<{ start: number; end: number; url: string }>;
-  isMac: boolean;
-  onTitle?(title: string): void;
-}
-
-export interface TermView {
-  write(bytes: Uint8Array, parsed: () => void): void;
-  /** Fits to the container and returns the new size. */
-  fit(): { cols: number; rows: number };
-  size(): { cols: number; rows: number };
-  focus(): void;
-  notice(text: string): void;
-  dispose(): void;
-}
-
-export function createTermView(el: HTMLElement, o: ViewOptions): TermView {
+export function createTermView(el: HTMLElement, o: TermViewOptions): TermView {
   const t = new Terminal({ ...terminalFont(), theme: xtermTheme(), cursorBlink: true, scrollback: o.scrollback, allowProposedApi: true, macOptionIsMeta: false,
     // OSC 8 hyperlinks carry program-chosen text and scheme: xterm's default handler window.open()s them. Route
     // through the host (http/https only; the dock re-validates). No clipboard addon is loaded, so OSC 52 stays inert,

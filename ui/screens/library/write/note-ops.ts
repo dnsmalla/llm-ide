@@ -3,6 +3,7 @@
 
 import { renderNote } from "./frontmatter-edit.ts";
 import { baseName, parentOf } from "../../../kit/src/paths.ts";
+import { formatDate } from "../notes-model.ts";
 
 export const NOTE_EXTENSIONS = ["md", "markdown", "txt"] as const;
 export const MAX_NAME_CHARS = 120;
@@ -62,13 +63,6 @@ export function withExtension(name: string): string {
   return (NOTE_EXTENSIONS as readonly string[]).includes(ext) ? t : `${t}.md`;
 }
 
-const pad = (n: number): string => String(n).padStart(2, "0");
-
-export function dateStamp(ms: number): string {
-  const d = new Date(ms);
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
 /** Folder-relative path with a numeric suffix until `taken` says it is free. */
 export function uniqueRel(folder: string, base: string, ext: string, taken: (rel: string) => boolean): string {
   const dir = folder === "" ? "" : `${folder.replace(/\/+$/, "")}/`;
@@ -81,7 +75,7 @@ export function uniqueRel(folder: string, base: string, ext: string, taken: (rel
 
 /** `<folder>/<YYYY-MM-DD>-<slug>.md` for a new note. */
 export function newNoteRel(folder: string, title: string, nowMs: number, taken: (rel: string) => boolean): string {
-  return uniqueRel(folder, `${dateStamp(nowMs)}-${slugify(title)}`, "md", taken);
+  return uniqueRel(folder, `${formatDate(nowMs)}-${slugify(title)}`, "md", taken);
 }
 
 /** The text a new note starts with: a header with its title and creation time, then a heading. */

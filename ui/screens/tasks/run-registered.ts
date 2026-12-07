@@ -40,7 +40,7 @@ export function hasLinkedRepo(projectRoot: string | null = null, ssh = false): b
 }
 
 /** Paths git reports as changed right now; null when git cannot say. */
-async function changedPathsNow(projectRoot: string): Promise<string[] | null> {
+export async function changedPathsNow(projectRoot: string | null): Promise<string[] | null> {
   try { return await invokeHost<string[]>("loop_changed_paths", changedPathArgs(null, projectRoot)); } catch { return null; }
 }
 
