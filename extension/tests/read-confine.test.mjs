@@ -102,4 +102,10 @@ test('CLI token folders are denied to Read and excluded from Grep', () => {
   assert.match(readToolRefusal('Read', { file_path: path.join(root, '.azure', 'x') }, [root]), /refused/);
   assert.equal(readToolRefusal('Read', { file_path: path.join(root, 'credentials', 'a.js') }, [root]), null);
   assert.ok(LOOP_GREP_SECRET_EXCLUSIONS.includes('!**/gh/hosts.yml'));
+  // gh on Windows: %AppData%\GitHub CLI\hosts.yml, any case.
+  assert.match(readToolRefusal('Read', { file_path: path.join(root, 'AppData', 'Roaming', 'GitHub CLI', 'hosts.yml') }, [root]), /refused/);
+  assert.match(readToolRefusal('Read', { file_path: path.join(root, 'github cli', 'config.yml') }, [root]), /refused/);
+  assert.ok(LOOP_GREP_SECRET_EXCLUSIONS.some((g) => g.includes('[bB]?[cC][lL][iI]/**')));
+  // Grep's glob is space-separated: a space would split an exclusion into a positive glob.
+  assert.ok(LOOP_GREP_SECRET_EXCLUSIONS.every((g) => !/\s/.test(g)));
 });

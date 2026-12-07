@@ -35,7 +35,8 @@ const SKIP_DIRS = new Set([
 // Path SEGMENTS whose presence denies the whole path (secret stores).
 const DENY_SEGMENTS = new Set(['.git', '.ssh', '.aws', '.gnupg', '.docker', '.kube', '.azure']);
 // Multi-segment secret stores (CLI token files), matched on segment boundaries.
-const DENY_SUBPATHS = ['.config/gh', '.config/glab-cli', '.config/gcloud', 'gh/hosts.yml', 'glab-cli/config.yml']
+// `github cli` is gh's folder on Windows (%AppData%\GitHub CLI); paths are compared lower-cased.
+const DENY_SUBPATHS = ['.config/gh', '.config/glab-cli', '.config/gcloud', 'gh/hosts.yml', 'glab-cli/config.yml', 'github cli']
   .map((p) => sep + p.split('/').join(sep) + sep);
 // NOTE: package-registry and git tokens live in these files in plain text; the Loop and chat must never read them.
 const DENY_BASENAMES = new Set([

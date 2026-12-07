@@ -52,12 +52,12 @@ export const LOOP_GREP_SECRET_EXCLUSIONS = Object.freeze([
     'id_rsa', 'id_ed25519', 'id_dsa', '.git-credentials', '.pypirc', 'credentials.json',
     'credentials.toml', 'terraform.tfstate', 'terraform.tfstate.backup'].map((b) => `!**/${anyCase(b)}`),
   ...['.pem', '.key', '.p12', '.pfx', '.keystore', '.p8'].map((e) => `!**/*${anyCase(e)}`),
-  ...['.git', '.ssh', '.aws', '.gnupg', '.docker', '.kube', '.azure', '.config/gh', '.config/glab-cli', '.config/gcloud']
+  ...['.git', '.ssh', '.aws', '.gnupg', '.docker', '.kube', '.azure', '.config/gh', '.config/glab-cli', '.config/gcloud', 'GitHub?CLI']
     .map((d) => `!**/${anyCase(d)}/**`),
   '!**/gh/hosts.yml', '!**/glab-cli/config.yml',
 ]);
 
-/** Grep's input with the secret exclusions appended to its `glob`. */
+/** Grep's input with the secret exclusions appended to its `glob` (space-separated, so no exclusion may hold a space). */
 export function withSecretExclusions(input) {
   const own = typeof input?.glob === 'string' ? input.glob.trim() : '';
   return { ...(input || {}), glob: [own, ...LOOP_GREP_SECRET_EXCLUSIONS].filter(Boolean).join(' ') };
