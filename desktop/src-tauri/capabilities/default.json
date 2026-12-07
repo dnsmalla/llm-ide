@@ -137,6 +137,7 @@
     "allow-tray-report",
     "allow-tray-status",
     "allow-tray-set-icon-visible",
+    "allow-tray-set-close-to-tray",
     "allow-pty-status",
     "allow-pty-retry-consent",
     "allow-pty-spawn",

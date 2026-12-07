@@ -131,6 +131,7 @@ const COMMANDS: &[&str] = &[
     "tray_report",
     "tray_status",
     "tray_set_icon_visible",
+    "tray_set_close_to_tray",
     "bench",
     "bench_done",
     "autobench_mode",

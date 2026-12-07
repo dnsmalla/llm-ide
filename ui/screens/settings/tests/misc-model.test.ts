@@ -21,3 +21,9 @@ test("the menu-bar hint names the close-to-tray consequence", () => {
   assert.match(TRAY_TEXT.hint, /close to tray/);
   assert.equal(TRAY_TEXT.label, "Menu-bar icon");
 });
+
+test("keep-running text says what stays on and how to stop it", () => {
+  assert.match(TRAY_TEXT.keepRunningLabel, /Keep running when the window is closed/);
+  assert.match(TRAY_TEXT.keepRunningHint, /core keeps running/);
+  assert.match(TRAY_TEXT.keepRunningHint, /Quit from the menu-bar icon/);
+});

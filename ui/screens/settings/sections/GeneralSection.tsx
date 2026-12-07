@@ -46,18 +46,33 @@ export default function GeneralSection() {
   const [devTools, setDevToolsState] = useState(() => host.getDevTools?.() ?? false);
   const [trayIcon, setTrayIcon] = useState<boolean | null>(null);
   const [trayError, setTrayError] = useState<string | null>(null);
+  const [keepRunning, setKeepRunning] = useState<boolean | null>(null);
   useEffect(() => {
     if (!host.getTrayIcon) return;
     let live = true;
     host.getTrayIcon().then((v) => { if (live) setTrayIcon(v); }, () => { if (live) setTrayIcon(null); });
+    host.getKeepRunning?.().then((v) => { if (live) setKeepRunning(v); }, () => { if (live) setKeepRunning(null); });
     return () => { live = false; };
   }, [host]);
+  const toggleKeepRunning = async (on: boolean) => {
+    if (!host.setKeepRunning) return;
+    setKeepRunning(on);
+    setTrayError(null);
+    try {
+      setKeepRunning(await host.setKeepRunning(on));
+    } catch {
+      setTrayError("The host could not change “keep running when the window is closed”.");
+      try { setKeepRunning(await host.getKeepRunning?.() ?? null); } catch { /* leave as is */ }
+    }
+  };
   const toggleTray = async (on: boolean) => {
     if (!host.setTrayIcon) return;
     setTrayIcon(on); // optimistic; corrected by the host's answer
     setTrayError(null);
     try {
       setTrayIcon(await host.setTrayIcon(on));
+      // Hiding the icon also turns keep-running off in the host.
+      if (host.getKeepRunning) setKeepRunning(await host.getKeepRunning());
     } catch {
       setTrayError("The host could not change the menu-bar icon.");
       try { setTrayIcon(await host.getTrayIcon?.() ?? null); } catch { /* leave as is */ }
@@ -85,6 +100,9 @@ export default function GeneralSection() {
           ) : (
             <Switch label={TRAY_TEXT.label} hint={TRAY_TEXT.hint} checked={trayIcon} onChange={(v) => void toggleTray(v)} />
           )}
+          {trayIcon === true && keepRunning !== null && host.setKeepRunning ? (
+            <Switch label={TRAY_TEXT.keepRunningLabel} hint={TRAY_TEXT.keepRunningHint} checked={keepRunning} onChange={(v) => void toggleKeepRunning(v)} />
+          ) : null}
           {trayError ? <ErrorText text={trayError} /> : null}
         </div>
       ) : null}

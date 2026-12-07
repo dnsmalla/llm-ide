@@ -375,6 +375,16 @@ export function createSettingsEnv(d: SettingsAdapterDeps): SettingsEnv {
           if (!s) throw new Error("the desktop host returned a tray status this app cannot read");
           return s.iconVisible;
         },
+        async getKeepRunning() {
+          const s = decodeTrayStatus(await d.invoke<unknown>("tray_status"));
+          if (!s) throw new Error("the desktop host returned a tray status this app cannot read");
+          return s.closeToTray;
+        },
+        async setKeepRunning(on) {
+          const s = decodeTrayStatus(await d.invoke<unknown>("tray_set_close_to_tray", { enabled: on }));
+          if (!s) throw new Error("the desktop host returned a tray status this app cannot read");
+          return s.closeToTray;
+        },
       }
     : {};
   const host: SettingsHost = {

@@ -462,6 +462,7 @@ macro_rules! product_handlers {
                 tray::tray_report,
                 tray::tray_status,
                 tray::tray_set_icon_visible,
+                tray::tray_set_close_to_tray,
                 pty_status,
                 pty_retry_consent,
                 pty_spawn,

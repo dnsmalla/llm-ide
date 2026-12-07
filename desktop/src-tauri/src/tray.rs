@@ -123,6 +123,26 @@ pub fn tray_set_icon_visible(app: AppHandle, visible: bool) -> Result<TrayStatus
     Ok(tray_status())
 }
 
+/// Turns "keep running when the window is closed" on or off. Only with a visible menu-bar icon: without one the
+/// hidden window (and the core it keeps running) would be unreachable.
+#[tauri::command]
+pub fn tray_set_close_to_tray(app: AppHandle, enabled: bool) -> Result<TrayStatus, String> {
+    close_to_tray_allowed(TRAY_READY.load(Ordering::Relaxed), ICON_VISIBLE.load(Ordering::Relaxed), enabled)?;
+    CLOSE_TO_TRAY.store(enabled, Ordering::Relaxed);
+    save_settings(&app, current());
+    Ok(tray_status())
+}
+
+fn close_to_tray_allowed(tray_ready: bool, icon_visible: bool, enabled: bool) -> Result<(), String> {
+    if !tray_ready {
+        return Err("no tray icon is available on this desktop".into());
+    }
+    if enabled && !icon_visible {
+        return Err("turn the menu-bar icon on first".into());
+    }
+    Ok(())
+}
+
 /// True when a window close should hide to the tray instead of closing.
 pub fn should_hide_on_close() -> bool {
     CLOSE_TO_TRAY.load(Ordering::Relaxed) && TRAY_READY.load(Ordering::Relaxed) && ICON_VISIBLE.load(Ordering::Relaxed)
@@ -157,7 +177,8 @@ fn toggle_main_window(app: &AppHandle) {
 /// Builds the tray icon; failure is logged and leaves the app tray-less.
 pub fn setup(app: &AppHandle) {
     let s = load_settings(app);
-    CLOSE_TO_TRAY.store(s.close_to_tray, Ordering::Relaxed);
+    // A hidden icon never keeps a close-to-tray on, whatever the file says (the window would be unreachable).
+    CLOSE_TO_TRAY.store(s.close_to_tray && s.icon_visible, Ordering::Relaxed);
     ICON_VISIBLE.store(s.icon_visible, Ordering::Relaxed);
     if let Err(e) = build(app) {
         eprintln!("tray: not available: {e}");
@@ -419,6 +440,14 @@ mod tests {
 
 
 
+
+    #[test]
+    fn keep_running_can_be_turned_on_only_with_a_visible_icon() {
+        assert!(close_to_tray_allowed(false, true, true).is_err(), "no tray");
+        assert!(close_to_tray_allowed(true, false, true).is_err(), "hidden icon");
+        assert!(close_to_tray_allowed(true, false, false).is_ok(), "turning it off is always allowed");
+        assert!(close_to_tray_allowed(true, true, true).is_ok());
+    }
 
     #[test]
     fn close_to_tray_needs_a_tray() {

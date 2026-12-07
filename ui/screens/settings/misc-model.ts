@@ -30,6 +30,8 @@ export const TRAY_TEXT = {
   label: "Menu-bar icon",
   hint: "Shows the LLM-IDE icon in the menu bar. Hiding it also turns off “close to tray”, so the window can never become unreachable.",
   unavailable: "This desktop does not provide a menu-bar icon.",
+  keepRunningLabel: "Keep running when the window is closed",
+  keepRunningHint: "Closing the window hides LLM-IDE in the menu bar and the core keeps running, so the iPhone (Talk) can still reach this computer. Quit from the menu-bar icon to stop it.",
 } as const;
 
 // ---- live-then-archive mode (host pref, applies at next start) ---------------------------------
