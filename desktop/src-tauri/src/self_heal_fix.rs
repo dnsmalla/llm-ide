@@ -378,6 +378,7 @@ fn sandbox_command(command: &str, wt: &Path, dir: &Path, no_sandbox: bool, bwrap
         let home = std::env::var_os("HOME").map(PathBuf::from).ok_or("HOME is not set")?;
         let git_dir = PathBuf::from(text(git(wt, &["rev-parse", "--path-format=absolute", "--git-dir"], None)?));
         let shims = swift_shim(dir)?;
+        ensure_cargo_caches(&home)?;
         return Ok(format!(
             "env -u SSH_AUTH_SOCK PATH={}:\"$PATH\" sandbox-exec -p {} {command}",
             sh_quote(&shims.to_string_lossy()),
@@ -467,7 +468,7 @@ fn bwrap_args(wt: &Path, git_dir: &Path, home: &Path, tmp: &Path) -> Vec<String>
         a.extend(["--bind".into(), s(p), s(p)]);
     }
     // NOTE: `.cargo` itself is not writable: only its download caches are, so a write cannot reach `.cargo/bin` (on PATH).
-    for d in [".npm", ".cargo/registry", ".cargo/git", ".rustup", ".cache"] {
+    for d in [".npm", ".cargo/registry", ".cargo/git", ".cache"] {
         let p = home.join(d);
         if p.exists() {
             a.extend(["--bind".into(), s(&p), s(&p)]);
@@ -552,6 +553,10 @@ const SECRET_DIRS: &[&str] = &[".ssh", ".aws", ".gnupg", ".config/gh", ".config/
 const SECRET_FILES: &[&str] = &[".netrc", ".npmrc", ".git-credentials", ".cargo/credentials", ".cargo/credentials.toml", ".pypirc"];
 /// Folders on PATH: a write here would run again after the verify run, outside the sandbox.
 const PATH_BIN_DIRS: &[&str] = &[".cargo/bin", ".local/bin"];
+/// The files cargo itself writes directly under `~/.cargo` (package lock, global cache tracker database).
+const CARGO_STATE_FILES: &[&str] = &[
+    ".package-cache", ".package-cache-mutate", ".global-cache", ".global-cache-journal", ".global-cache-wal", ".global-cache-shm",
+];
 
 /// The Seatbelt profile for [`sandboxed`]. Paths are canonical (`/var` is `/private/var` on macOS).
 ///
@@ -559,10 +564,13 @@ const PATH_BIN_DIRS: &[&str] = &[".cargo/bin", ".local/bin"];
 /// tests bind localhost, so cutting the network would fail honest fixes. Credentials are guarded by file access instead.
 fn verify_profile(wt: &str, git_dir: &str, home: &str) -> String {
     let q = |p: &str| format!("\"{}\"", p.replace('\\', "\\\\").replace('"', "\\\""));
+    // NOTE: not `.cargo` (config.toml, env) or `.rustup` (toolchain binaries): a write there would run outside the
+    // sandbox at the user's next cargo call. Only the download caches and cargo's own lock/cache files are writable.
     let writable = [wt.to_string(), git_dir.to_string(), "/private/tmp".into(), "/private/var/folders".into(), "/dev".into()]
         .into_iter()
-        .chain([".npm", ".cargo", ".rustup", ".cache", "Library/Caches", "Library/org.swift.swiftpm", "Library/Developer"].iter().map(|r| format!("{home}/{r}")))
+        .chain([".npm", ".cargo/registry", ".cargo/git", ".cache", "Library/Caches", "Library/org.swift.swiftpm", "Library/Developer"].iter().map(|r| format!("{home}/{r}")))
         .map(|p| format!("(subpath {})", q(&p)))
+        .chain(CARGO_STATE_FILES.iter().map(|f| format!("(literal {})", q(&format!("{home}/.cargo/{f}")))))
         .collect::<Vec<_>>()
         .join(" ");
     let secret = SECRET_DIRS
@@ -1150,7 +1158,7 @@ mod tests {
     fn bwrap_args_bind_only_the_cargo_caches_and_hide_the_credential_files() {
         let home = std::env::temp_dir().join(format!("llmide-bwrap-cargo-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
-        for d in [".cargo/registry", ".cargo/bin", ".config/gcloud", ".azure"] {
+        for d in [".cargo/registry", ".cargo/bin", ".rustup", ".config/gcloud", ".azure"] {
             std::fs::create_dir_all(home.join(d)).unwrap();
         }
         for f in [".npmrc", ".cargo/credentials.toml", ".pypirc"] {
@@ -1164,6 +1172,7 @@ mod tests {
         assert!(has(&["--bind", &at(".cargo/registry"), &at(".cargo/registry")]), "{args:?}");
         assert!(!has(&["--bind", &at(".cargo"), &at(".cargo")]), "{args:?}");
         assert!(!args.iter().any(|a| a.ends_with("/.cargo/bin")), "{args:?}");
+        assert!(!has(&["--bind", &at(".rustup"), &at(".rustup")]), "toolchain binaries are never writable: {args:?}");
         // The credential files read as empty, and the folders are hidden.
         for f in [".npmrc", ".cargo/credentials.toml", ".pypirc"] {
             assert!(has(&["--ro-bind", "/dev/null", &at(f)]), "{f}: {args:?}");
@@ -1236,6 +1245,10 @@ mod tests {
         for d in [".config/gcloud", ".azure", ".ssh", "Library/Keychains"] {
             assert!(p.contains(&format!("(subpath \"{home}/{d}\")")), "{d} must be hidden: {p}");
         }
+        // Cargo's config/env and the rustup toolchains run outside the sandbox later, so they are never writable.
+        assert!(!p.contains(&format!("(subpath \"{home}/.cargo\")")), "{p}");
+        assert!(!p.contains(".rustup"), "{p}");
+        assert!(p.contains(&format!("(literal \"{home}/.cargo/.package-cache\")")), "{p}");
         // The last deny for writes names the PATH folders and the credentials, and it comes after the writable allow.
         let allow = p.find("(allow file-write* ").unwrap();
         let last_write_deny = p.rfind("(deny file-write* ").unwrap();
