@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getDb } from '../kb/db.mjs';
 import { sendJSON, readBody, parseJSON } from '../core/utils.mjs';
+import { fail } from '../server/route-http.mjs';
 import { AppError } from '../core/errors.mjs';
 import { projectIdForRoot } from '../kb/projects.mjs';
 import { authorizeAction } from '../server/route-authority.mjs';
@@ -25,10 +26,6 @@ const MAX_PROPOSALS = 20;
 const MAX_CHANGE_CHARS = 10_000;
 const DECIDE_ACTIONS = ['accept', 'reject', 'revert', 'adopt', 'dismiss'];
 
-function fail(res, status, code, message) {
-  sendJSON(res, status, { error: { code, message } });
-  return true;
-}
 const invalid = (res, message) => fail(res, 400, 'VALIDATION_FAILED', message);
 
 const isId = (value) => typeof value === 'string' && value.length > 0 && value.length <= MAX_ID_CHARS;

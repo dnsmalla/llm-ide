@@ -2,61 +2,7 @@ import { runClaude, runClaudeStream, resolveLanguage } from '../providers/runtim
 import { readBody, parseJSON, sanitizeForPrompt, sanitizeLine, sendJSON, onClientDisconnect } from '../core/utils.mjs';
 import { codeAssistErrorResponse } from './code-assist-errors.mjs';
 import { routeOpts } from '../providers/tier-routing.mjs';
-import * as kb from '../kb/db.mjs';
-import { scanForSecrets } from '../guardrails/scan.mjs';
-
-// Best-effort ingestion of a generated doc into the KB so future
-// searches and agent loops can surface it. Failures are swallowed —
-// the user already has the content in the response; missing them in
-// search later is a degradation, not a fatal error worth a 5xx.
-//
-// Tenancy: `sources` has a GLOBAL UNIQUE(kind, ref, chunk_idx). Two
-// users generating a doc with the same key would collide on INSERT.
-// Prefix the ref with `u:<userId>:` so the unique key is per-user
-// without changing the constraint.
-// UTF-16 surrogate-pair-safe truncation. JS strings are sequences of
-// UTF-16 code units; a naive .slice(0, N) can cut between the high
-// and low halves of an emoji or non-BMP character, producing a lone
-// surrogate that JSON.stringify happily emits but downstream UTF-8
-// consumers reject. Step back one if we'd split a pair.
-function safeTruncate(s, max) {
-  if (typeof s !== 'string' || s.length <= max) return String(s ?? '');
-  let end = max;
-  const code = s.charCodeAt(end - 1);
-  // High surrogate at end-1 with no low surrogate after → step back.
-  if (code >= 0xD800 && code <= 0xDBFF) end -= 1;
-  return s.slice(0, end);
-}
-
-function ingestGeneratedDoc({ userId, ref, title, body, meta }) {
-  if (!userId || !body) return;
-  // Guard: if the generated content contains anything shaped like a
-  // secret token, skip the KB ingest entirely.  Claude can occasionally
-  // hallucinate token-like strings that match our guardrail patterns; if
-  // we stored and later surfaced those in search they could be mistaken
-  // for real credentials by the user or by downstream agents.
-  // Failures in scanForSecrets are treated conservatively — skip ingest.
-  try {
-    if (scanForSecrets(String(body))) {
-      process.stderr.write('[ai-routes] ingestGeneratedDoc skipped: possible secret in generated output\n');
-      return;
-    }
-  } catch {
-    return; // scanner threw → safer to skip than to ingest
-  }
-  const scopedRef = `u:${userId}:${ref || `gen-${Date.now()}`}`;
-  try {
-    kb.ingestSources(userId, [{
-      kind: 'doc',
-      ref: safeTruncate(scopedRef, 1000),
-      title: safeTruncate(String(title || 'Generated document'), 500),
-      body: safeTruncate(String(body), 50_000),
-      meta: meta || {},
-    }]);
-  } catch (err) {
-    process.stderr.write(`[ai-routes] ingestGeneratedDoc failed: ${err?.message || err}\n`);
-  }
-}
+import { ingestGeneratedDoc } from './export-routes.mjs';
 
 // codeAssistErrorResponse lives in ./code-assist-errors.mjs (shared with /kb/complete);
 // re-exported so existing imports from this module keep working.

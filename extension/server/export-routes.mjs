@@ -13,17 +13,15 @@ async function loadDocx() {
   return docxModule;
 }
 
-// Mirror of ai-routes.mjs#ingestGeneratedDoc — kept inline here to avoid
-// a cross-file import cycle. Best-effort, swallows errors so a KB write
-// hiccup never blocks the actual export.
+// Best-effort KB ingest of a generated doc (also used by ai-routes); swallows errors so a KB write
+// hiccup never blocks the response.
 //
 // Tenancy: the `sources` table has a GLOBAL UNIQUE(kind, ref, chunk_idx)
 // constraint. Two users generating a doc with the same template name
 // would collide on INSERT (the second user's ingest would throw).
 // Prefix `ref` with `u:<userId>:` so the unique key is effectively
 // per-user without needing a migration to change the constraint.
-// UTF-16 surrogate-pair-safe truncation. See ai-routes.mjs for the
-// rationale — duplicated here to avoid a cross-file utility import.
+// UTF-16 surrogate-pair-safe truncation: never leaves a lone surrogate from a cut inside an emoji.
 export function safeTruncate(s, max) {
   if (typeof s !== 'string' || s.length <= max) return String(s ?? '');
   let end = max;
@@ -37,8 +35,7 @@ export function ingestGeneratedDoc({ userId, ref, title, body, meta }) {
   // Guard: if the generated content contains anything shaped like a
   // secret token, skip the KB ingest entirely. Doc Gen can now source
   // code files (not just notes/data/meetings), so a hard-coded token
-  // quoted from source can end up in the generated output — mirrors
-  // ai-routes.mjs#ingestGeneratedDoc; keep the two scan calls in sync.
+  // quoted from source can end up in the generated output.
   // Failures in scanForSecrets are treated conservatively — skip ingest.
   try {
     if (scanForSecrets(String(body))) {

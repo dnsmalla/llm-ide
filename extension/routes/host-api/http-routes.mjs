@@ -17,7 +17,7 @@
 // Order: proof/role first (403 HOST_PROOF_REQUIRED or ROLE_DENIED), then the flag (404 HOST_API_DISABLED), so an
 // unproven caller learns nothing about the flag. The PIN is returned once and never logged.
 import { networkInterfaces } from 'node:os';
-import { send, readJson } from '../../server/route-http.mjs';
+import { send, readJson, fail } from '../../server/route-http.mjs';
 import { sendError } from '../../core/errors.mjs';
 import { config } from '../../core/config.mjs';
 import { logger } from '../../core/logger.mjs';
@@ -35,7 +35,6 @@ import { isTailscaleAddress } from '../../core/tailscale.mjs';
 import { dispatchPush, pushGate, pushStatus, apnsStatus, setApnsCredentials, clearApnsCredentials } from './push.mjs';
 
 const DEVICE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
-const fail = (res, status, code, message) => { send(res, status, { error: { code, message } }); return true; };
 
 const VIRTUAL_IFACE_RE = /^(docker|br-|veth|vmnet|vboxnet|virbr|vEthernet)/i;
 

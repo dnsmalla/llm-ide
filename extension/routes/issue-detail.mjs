@@ -4,9 +4,9 @@ import * as kb from '../kb/db.mjs';
 import { verifyBusHostProof } from '../core/host-approval.mjs';
 import { getSecret } from '../server/vault.mjs';
 import { sendJSON } from '../core/utils.mjs';
+import { fail } from '../server/route-http.mjs';
 import { NAME, WEB_ORIGIN, readIssueDetail } from '../agents/issue-writer.mjs';
 
-const fail = (res, status, code, message) => { sendJSON(res, status, { error: { code, message } }); return true; };
 
 export async function handleIssueDetailRoute(req, res, { userId, url }) {
   if (req.method !== 'GET') return false;

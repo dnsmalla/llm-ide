@@ -9,12 +9,11 @@ import { authorizeAction, projectScopeRefusal } from '../server/route-authority.
 import { sendJSON, readBody, parseJSON } from '../core/utils.mjs';
 import { verifyBusHostProof } from '../core/host-approval.mjs';
 import { getSecret } from '../server/vault.mjs';
-import { safeAudit, clientIp } from '../server/route-http.mjs';
+import { safeAudit, clientIp, fail } from '../server/route-http.mjs';
 import { NAME, WEB_ORIGIN, parseIssueWrite, parseIssueUpdate, updateIssue, callProvider, onceForIdem, recordCreatedIssue } from '../agents/issue-writer.mjs';
 
 // The writer lives in agents/ (the Sources -> Issue task calls it too); these names keep their old import path.
 export { ISSUE_LIMITS, IDEM_TTL_MS, parseIssueWrite, parseIssueUpdate, providerCall, mapProviderFailure, onceForIdem, _resetIssueWriteIdemForTests } from '../agents/issue-writer.mjs';
-const fail = (res, status, code, message) => { sendJSON(res, status, { error: { code, message } }); return true; };
 
 /** POST /kb/issues/{create,comment,close}. false for anything else (the caller keeps dispatching). */
 export async function handleIssueWriteRoutes(req, res, { userId, url }) {

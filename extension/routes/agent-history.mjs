@@ -15,6 +15,7 @@
 //
 // Every route is scoped to the authenticated user (userId from the router).
 import { sendJSON, readBody, parseJSON } from '../core/utils.mjs';
+import { fail } from '../server/route-http.mjs';
 import { getAgentDb } from '../kb/agent-db.mjs';
 import {
   clearHistory, compact, getRetentionSettings, setRetentionDays,
@@ -27,10 +28,6 @@ import { anyMeetingRunInFlight } from '../agents/meeting-agent.mjs';
 const SCOPES = new Set(['raw', 'all']);
 const MAX_BEFORE_DAYS = 3650;
 
-function fail(res, status, code, message) {
-  sendJSON(res, status, { error: { code, message } });
-  return true;
-}
 
 function storeDown(res) {
   return fail(res, 503, 'AGENT_STORE_UNAVAILABLE', 'The agent history store is not available. Restart the server to reopen it.');

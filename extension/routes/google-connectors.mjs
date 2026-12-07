@@ -23,7 +23,7 @@ import { redactSecrets } from '../core/redact-secrets.mjs';
 import { getDb } from '../kb/db.mjs';
 import { recordActivity } from '../kb/activity.mjs';
 import { getGoogleAccount, listGoogleAccounts, getSyncState, patchSyncState, listSyncStates } from '../kb/google-store.mjs';
-import { safeAudit } from '../server/route-http.mjs';
+import { safeAudit, fail } from '../server/route-http.mjs';
 import { GoogleApiError } from '../connectors/google/google-fetch.mjs';
 import {
   startAuthFlow, flowStatus, disconnectAccount, googleSession, legacyMailTokenPresent,
@@ -43,10 +43,6 @@ const STATUS_FOR_CODE = {
   GOOGLE_PRODUCT_NOT_GRANTED: 409, GOOGLE_SYNC_RUNNING: 409, GOOGLE_BATCH_UNKNOWN: 409,
 };
 
-function fail(res, status, code, message) {
-  sendJSON(res, status, { error: { code, message } });
-  return true;
-}
 
 function googleFail(res, e, where) {
   if (e instanceof GoogleApiError) {

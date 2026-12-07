@@ -1,6 +1,6 @@
 // /kb/sync/* for the desktop Settings card: JWT + bus host proof (desktop UI only), per user. Never returns the MEGA
 // password, the full MEGA email, the SSH private key, the root key or a folder capability; errors carry codes, never secrets.
-import { send, readJson, oauthCallbackHtml } from '../../server/route-http.mjs';
+import { send, readJson, oauthCallbackHtml, fail } from '../../server/route-http.mjs';
 import { config } from '../../core/config.mjs';
 import { verifyBusHostProof } from '../../core/host-approval.mjs';
 import { getDb } from '../../kb/db.mjs';
@@ -30,7 +30,6 @@ async function leaveStoreKind(userId) {
   resetSyncPublish(userId);
 }
 const DEVICE_RE = /^\/kb\/sync\/devices\/([A-Za-z0-9_-]{22})$/;
-const fail = (res, status, code, message, details) => { send(res, status, { error: { code, message, ...(details ? { details } : {}) } }); return true; };
 
 function status(userId) {
   const s = getSyncState(userId);

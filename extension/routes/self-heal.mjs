@@ -16,7 +16,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
-import { send, readJson } from '../server/route-http.mjs';
+import { send, readJson, fail } from '../server/route-http.mjs';
 import { verifyBusHostProof } from '../core/host-approval.mjs';
 import { redactIncidentText } from '../core/incident.mjs';
 import { appendNotes, BATCH_MAX, notesFor, parseResults, renderBatch, renderNote, VERDICTS } from '../core/self-heal-batch.mjs';
@@ -48,10 +48,6 @@ const FLAGS = ['verifyPassed', 'hasChanges', 'agentDown', 'aborted'];
 const RESULT_ID = /^[0-9a-f]{16}$/;
 const RESULT_REASON_MAX = 500;
 const PROPOSAL_KEYS = ['mainRepo', 'worktreePath', 'branch', 'baseCommit'];
-const fail = (res, status, code, message, details) => {
-  send(res, status, { error: { code, message, ...(details ? { details } : {}) } });
-  return true;
-};
 const samePath = (a, b) => (process.platform === 'linux' ? a === b : a.toLowerCase() === b.toLowerCase());
 
 /** `repoRoot`'s real path when it is one of the user's allow-listed repos, else null. */

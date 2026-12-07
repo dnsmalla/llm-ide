@@ -21,7 +21,7 @@ import { getDb } from '../kb/db.mjs';
 import { config } from '../core/config.mjs';
 import path from 'node:path';
 import { requireRole } from '../server/auth.mjs';
-import { send, readJson, clientIp, safeAudit } from '../server/route-http.mjs';
+import { send, fail, closedObject, readObjectBody, clientIp, safeAudit } from '../server/route-http.mjs';
 import {
   MAX_USD_CAP_MONTH, createInvite, getMemberSnapshot, listInvites, listMembers, restoreMemberSnapshot,
   revokeInvite, setMember,
@@ -38,29 +38,6 @@ export function isTeamRoute(url) {
   const p = String(url || '').split('?')[0];
   return p === '/admin/members' || p.startsWith('/admin/members/')
     || p === '/admin/invites' || p.startsWith('/admin/invites/');
-}
-
-const fail = (res, status, code, message) => {
-  send(res, status, { error: { code, message } });
-  return true;
-};
-
-function closedObject(body, allowed) {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
-  const out = {};
-  for (const [k, v] of Object.entries(body)) {
-    if (!allowed.includes(k)) return null;
-    out[k] = v;
-  }
-  return out;
-}
-
-/** A bounded JSON object body: { ok, body }. ok:false = malformed JSON or a non-object body (400). */
-async function readBody(req) {
-  let body;
-  try { body = await readJson(req, BODY_MAX); } catch { return { ok: false, body: null }; }
-  if (body === null || typeof body !== 'object' || Array.isArray(body)) return { ok: false, body: null };
-  return { ok: true, body };
 }
 
 export async function handleTeamRoute(req, res, { db = getDb(), logger, requestId, dir } = {}) {
@@ -108,7 +85,7 @@ export async function handleTeamRoute(req, res, { db = getDb(), logger, requestI
 
   const memberMatch = MEMBER_PATH.exec(url);
   if (method === 'PATCH' && memberMatch) {
-    const parsed = await readBody(req);
+    const parsed = await readObjectBody(req, BODY_MAX);
     const patch = parsed.ok ? closedObject(parsed.body, PATCH_KEYS) : null;
     if (!patch) return fail(res, 400, 'VALIDATION_FAILED', 'Invalid member patch');
     if (patch.usdCapMonth !== undefined) {
@@ -142,7 +119,7 @@ export async function handleTeamRoute(req, res, { db = getDb(), logger, requestI
   }
 
   if (method === 'POST' && url === '/admin/invites') {
-    const parsed = await readBody(req);
+    const parsed = await readObjectBody(req, BODY_MAX);
     if (!parsed.ok) return fail(res, 400, 'VALIDATION_FAILED', 'Invalid invite');
     const input = closedObject(parsed.body, INVITE_KEYS);
     if (!input) return fail(res, 400, 'VALIDATION_FAILED', 'Invalid invite');

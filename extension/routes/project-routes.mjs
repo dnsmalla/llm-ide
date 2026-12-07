@@ -14,7 +14,7 @@
 import path from 'node:path';
 import { getDb } from '../kb/db.mjs';
 import { config } from '../core/config.mjs';
-import { send, readJson, clientIp, safeAudit } from '../server/route-http.mjs';
+import { send, fail, closedObject, readObjectBody, clientIp, safeAudit } from '../server/route-http.mjs';
 import { persistTeamYaml } from '../kb/team-yaml.mjs';
 import { listProjectPlanTasks } from '../kb/plan-assignments.mjs';
 import {
@@ -37,28 +37,6 @@ export function isProjectRoute(url) {
   if (!p.startsWith('/projects/')) return false;
   if (PROJECT_PLAN_TASKS.test(p)) return true;
   return p.endsWith(MEMBERS_SUFFIX) || p.includes(`${MEMBERS_SUFFIX}/`);
-}
-
-const fail = (res, status, code, message) => {
-  send(res, status, { error: { code, message } });
-  return true;
-};
-
-function closedObject(body, allowed) {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
-  const out = {};
-  for (const [k, v] of Object.entries(body)) {
-    if (!allowed.includes(k)) return null;
-    out[k] = v;
-  }
-  return out;
-}
-
-async function readBody(req) {
-  let body;
-  try { body = await readJson(req, BODY_MAX); } catch { return { ok: false, body: null }; }
-  if (body === null || typeof body !== 'object' || Array.isArray(body)) return { ok: false, body: null };
-  return { ok: true, body };
 }
 
 function assertManage(db, userId, projectId) {
@@ -131,7 +109,7 @@ export async function handleProjectRoute(req, res, { db = getDb(), logger, reque
       }
 
       if (method === 'POST') {
-        const parsed = await readBody(req);
+        const parsed = await readObjectBody(req, BODY_MAX);
         const input = parsed.ok ? closedObject(parsed.body, ADD_KEYS) : null;
         if (!input) return fail(res, 400, 'VALIDATION_FAILED', 'Invalid project member');
         if (typeof input.email !== 'string' || !input.email.trim()) {
@@ -166,7 +144,7 @@ export async function handleProjectRoute(req, res, { db = getDb(), logger, reque
       assertManage(db, req.user.id, projectId);
 
       if (method === 'PATCH') {
-        const parsed = await readBody(req);
+        const parsed = await readObjectBody(req, BODY_MAX);
         const patch = parsed.ok ? closedObject(parsed.body, PATCH_KEYS) : null;
         if (!patch) return fail(res, 400, 'VALIDATION_FAILED', 'Invalid project member patch');
         if (patch.usdCapMonth !== undefined && !validUsdCap(patch.usdCapMonth)) {

@@ -4,7 +4,7 @@
 // Lifted verbatim out of auth-routes.mjs so both modules behave identically.
 
 import { config } from '../core/config.mjs';
-import { readBody, parseJSON } from '../core/utils.mjs';
+import { readBody, parseJSON, sendJSON } from '../core/utils.mjs';
 import { isVaultError } from './vault.mjs';
 import { recordAudit } from './audit.mjs';
 import { escapeHtml } from '../core/values.mjs';
@@ -18,10 +18,23 @@ export function publicMessageFor(err) {
   return err?.message || 'Request failed';
 }
 
-export function send(res, status, body) {
-  if (res.headersSent) return;
-  res.writeHead(status, { 'Content-Type': 'application/json' });
-  res.end(JSON.stringify(body));
+export { sendJSON as send };
+
+/** Writes the {error:{code,message[,details]}} envelope and returns true (handlers `return fail(...)` = handled). */
+export function fail(res, status, code, message, details) {
+  sendJSON(res, status, { error: { code, message, ...(details ? { details } : {}) } });
+  return true;
+}
+
+/** Keeps only `allowed` keys of a plain-object body; null (caller answers 400) for a non-object or any unknown key. */
+export function closedObject(body, allowed) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
+  const out = {};
+  for (const [k, v] of Object.entries(body)) {
+    if (!allowed.includes(k)) return null;
+    out[k] = v;
+  }
+  return out;
 }
 
 // Hardened body reader: delegates to core/utils readBody (uses req.pause()
@@ -43,6 +56,14 @@ export async function readJson(req, max) {
   const parsed = parseJSON(raw);
   if (parsed === null) throw new Error('Body must be valid JSON');
   return parsed;
+}
+
+/** A bounded JSON object body: { ok, body }. ok:false = malformed JSON or a non-object body (400). */
+export async function readObjectBody(req, max) {
+  let body;
+  try { body = await readJson(req, max); } catch { return { ok: false, body: null }; }
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) return { ok: false, body: null };
+  return { ok: true, body };
 }
 
 // Raw-bytes reader for binary uploads (plugin install zips). Uses
