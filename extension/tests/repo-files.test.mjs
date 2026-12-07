@@ -102,3 +102,15 @@ test('read-file refuses a symlink that escapes the root', () => {
 test('cleanup', () => {
   fs.rmSync(base, { recursive: true, force: true });
 });
+
+test('a credentials/ code package is listed and readable; credentials.json stays denied', () => {
+  const pkgDir = path.join(ws, 'pkg', 'credentials');
+  fs.mkdirSync(pkgDir, { recursive: true });
+  fs.writeFileSync(path.join(pkgDir, 'a.go'), 'package credentials\n');
+  fs.writeFileSync(path.join(ws, 'credentials.json'), '{"token":"x"}\n');
+  const { files } = handleListFiles({ query: 'credentials' }, { roots });
+  assert.ok(files.includes(path.join('pkg', 'credentials', 'a.go')), 'the package must not be skipped');
+  assert.ok(!files.includes('credentials.json'), 'credentials.json must be excluded');
+  assert.equal(handleReadFile({ path: path.join('pkg', 'credentials', 'a.go') }, { roots }).error, undefined);
+  assert.ok(handleReadFile({ path: 'credentials.json' }, { roots }).error, 'credentials.json must be denied');
+});

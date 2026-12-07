@@ -120,6 +120,67 @@ fn redaction_masks_literals_pairs_and_opaque_tokens() {
 }
 
 #[test]
+fn bearer_and_basic_values_are_masked_even_when_short_or_without_digits() {
+    let out = redact_line("Authorization: Bearer abc Authorization: Basic dXNlcg", &[]);
+    assert!(!out.contains("abc") && !out.contains("dXNlcg"), "{out}");
+    assert!(out.contains("Bearer") && out.contains("Basic"), "{out}");
+    let glued = redact_line("Authorization:Bearer shorty", &[]);
+    assert!(!glued.contains("shorty"), "{glued}");
+}
+
+#[test]
+fn secret_names_with_a_space_after_the_colon_or_quoted_are_masked() {
+    let out = redact_line("login password: hunter2 done", &[]);
+    assert!(!out.contains("hunter2"), "{out}");
+    assert!(out.contains("login password:") && out.contains("done"), "{out}");
+    let json = redact_line(r#"{"token": "abc", "ok": "yes"}"#, &[]);
+    assert!(!json.contains("abc"), "{json}");
+    assert!(json.contains(r#""ok": "yes""#), "{json}");
+}
+
+#[test]
+fn url_userinfo_password_is_masked_and_the_rest_of_the_url_kept() {
+    let out = redact_line("clone https://deploy:s3cret@git.example.com/org/repo.git now", &[]);
+    assert!(!out.contains("s3cret"), "{out}");
+    assert!(out.contains("https://deploy:[redacted]@git.example.com/org/repo.git"), "{out}");
+    let plain = redact_line("see https://example.com/a:b", &[]);
+    assert_eq!(plain, "see https://example.com/a:b");
+}
+
+#[test]
+fn known_prefixes_are_masked_regardless_of_length_and_digits() {
+    for token in [
+        "ghp_abc", "gho_x", "ghu_y", "github_pat_11AB", "glpat-zz", "sk-ant-api", "sk-short", "xoxb-1",
+        "xoxp-2", "xoxa-3", "xoxs-4",
+    ] {
+        let out = redact_line(&format!("auth {token} end"), &[]);
+        assert!(!out.contains(token), "{token} leaked: {out}");
+        assert_eq!(out, "auth [redacted] end", "{token}");
+    }
+}
+
+#[test]
+fn prefix_lookalikes_inside_words_are_not_masked() {
+    let line = "task-runner risk-analysis mask_key-value disk-usage";
+    assert_eq!(redact_line(line, &[]), line);
+}
+
+#[test]
+fn short_jwts_are_masked_and_eyj_words_are_not() {
+    let out = redact_line("jwt eyJa.eyJb.c ok", &[]);
+    assert!(!out.contains("eyJa.eyJb.c"), "{out}");
+    assert_eq!(redact_line("eyJust words", &[]), "eyJust words");
+}
+
+#[test]
+fn whitespace_of_a_line_is_preserved() {
+    let line = "  a   b\tc  d \t";
+    assert_eq!(redact_line(line, &[]), line);
+    let masked = redact_line("x\t password=zzz  y", &[]);
+    assert_eq!(masked, "x\t password=[redacted]  y");
+}
+
+#[test]
 fn stop_leaves_stopped_where_shutdown_leaves_ready_so_start_can_run_again() {
     let host = CoreHost::new();
     lock(&host.inner.status).state = Phase::Ready;
@@ -1397,4 +1458,37 @@ fn the_backoff_curve_doubles_and_stops_at_the_cap() {
     // A core-restart style curve: 2 s base, 30 s cap.
     let core: Vec<u64> = (1..=6).map(|a| secs(2, 30, a)).collect();
     assert_eq!(core, vec![2, 4, 8, 16, 30, 30]);
+}
+
+#[test]
+fn a_bare_auth_scheme_in_prose_keeps_its_plain_words() {
+    // Prose after `Basic` or `Bearer` is not a credential; masking it hid the meaning of the log line.
+    assert_eq!(redact_line("Basic auth failed for host", &[]), "Basic auth failed for host");
+    assert_eq!(redact_line("Bearer token rejected", &[]), "Bearer token rejected");
+    assert_eq!(redact_line("Basic authentication required", &[]), "Basic authentication required");
+}
+
+#[test]
+fn a_bare_auth_scheme_still_masks_a_word_that_looks_like_a_credential() {
+    // Opaque values after a bare scheme are masked: a digit, a token symbol, mixed case, or 20+ characters.
+    assert_eq!(redact_line("Basic dXNlcjpwYXNz ok", &[]), "Basic [redacted] ok");
+    assert_eq!(redact_line("Bearer abc123xyz9 ok", &[]), "Bearer [redacted] ok");
+    assert_eq!(redact_line("Bearer a+b/c=dEf ok", &[]), "Bearer [redacted] ok");
+    let jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijklmnop";
+    let out = redact_line(&format!("Bearer {jwt} ok"), &[]);
+    assert!(!out.contains(jwt) && out.ends_with(" ok"), "{out}");
+}
+
+#[test]
+fn authorization_masks_the_credential_after_its_scheme_whatever_it_looks_like() {
+    // A secret name before the scheme makes the next word strict: `Authorization: Bearer abc` is masked.
+    assert_eq!(redact_line("Authorization: Bearer abc done", &[]), "Authorization: Bearer [redacted] done");
+    assert_eq!(redact_line("Authorization:Basic shorty done", &[]), "Authorization:Basic [redacted] done");
+}
+
+#[test]
+fn a_secret_name_with_an_empty_value_masks_the_next_word_for_now() {
+    // NOTE: `token:` followed by a space cannot be told apart from a value (`token: abc123`), so the next word is
+    // masked. Pinned on purpose: masking only credential-looking words would unmask `password: hunter2`.
+    assert_eq!(redact_line("token: expired", &[]), "token: [redacted]");
 }

@@ -23,10 +23,21 @@ import { CoreError, type CoreClient } from "./core";
 /**
  * True while a Loop run is live or queued in this window. The host refuses only while a step's command executes; an
  * update install or rebuild restarts the app, so it must also wait out the gap between steps. Loaded lazily (as Welcome
- * does) so Settings does not pull the run manager into its chunk; an unreadable answer counts as busy.
+ * does) so Settings does not pull the run manager into its chunk.
+ *
+ * A module that cannot load has no runs of its own, so it answers false: treating it as busy would block core Stop and
+ * Restart with a misleading "Loop run in progress" for as long as the chunk stays broken. A failed `liveRuns()` call is
+ * different (the module is there but its state is unreadable), so that one still counts as busy.
  */
 export async function loopWorkRunning(load: () => Promise<{ liveRuns: () => readonly unknown[] }> = () => import("../loop/native/run-manager")): Promise<boolean> {
-  try { return (await load()).liveRuns().length > 0; } catch { return true; }
+  let runManager: { liveRuns: () => readonly unknown[] };
+  try {
+    runManager = await load();
+  } catch (e) {
+    console.warn("[settings] Loop run manager failed to load; treating as no Loop run in progress", e);
+    return false;
+  }
+  try { return runManager.liveRuns().length > 0; } catch { return true; }
 }
 export const LOOP_BUSY_RESTART = "A Loop run is in progress; it would be stopped by the restart. Try again when it ends, or stop it on the Loop page.";
 import { createSshServerIo } from "../settings/ssh-server-model";

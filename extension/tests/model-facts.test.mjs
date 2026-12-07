@@ -72,6 +72,15 @@ test('a zero limit never overwrites a stored fact; a 1M variant is its own row; 
   assert.deepEqual(row, { model: 'm', inputTokens: 3 });
 });
 
+test('values above the sanity ceilings are ignored, not clamped', () => {
+  assert.equal(recordModelFacts([row('huge-ctx', 10_000_001, 5)], 1), 0);
+  assert.equal(recordModelFacts([row('huge-out', 10, 1_000_001)], 1), 0);
+  assert.equal(getModelFacts('huge-ctx'), null);
+  assert.equal(getModelFacts('huge-out'), null);
+  assert.equal(recordModelFacts([row('at-ceiling', 10_000_000, 1_000_000)], 1), 1, 'exactly at the ceiling is kept');
+  assert.deepEqual(getModelFacts('at-ceiling'), { contextWindow: 10_000_000, maxOutputTokens: 1_000_000, updatedAt: 1 });
+});
+
 test('getModelFacts returns null for an unknown model; listModelFacts is sorted by model', () => {
   assert.equal(getModelFacts('nope'), null);
   const models = listModelFacts().map((r) => r.model);

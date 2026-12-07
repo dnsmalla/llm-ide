@@ -124,8 +124,10 @@ export function expireCrashRow(userId, sessionId, { now = Date.now() } = {}) {
   requireUser(userId);
   const db = getDb();
   const tx = db.transaction(() => {
+    // INSERT OR IGNORE, not REPLACE: an 'acked' row is the Mac's proof that the note exists.
+    // Overwriting it with 'expired' would make a copied capture look lost.
     lazyPrepare(db, `
-      INSERT OR REPLACE INTO live_acks (session_id, owner_user_id, note_key_hash, content_hash, lines, outcome, acked_at)
+      INSERT OR IGNORE INTO live_acks (session_id, owner_user_id, note_key_hash, content_hash, lines, outcome, acked_at)
       VALUES (?, ?, '', '', 0, 'expired', ?)
     `).run(sessionId, userId, iso(now));
     lazyPrepare(db, 'DELETE FROM live_crash_rows WHERE owner_user_id = ? AND session_id = ?').run(userId, sessionId);
@@ -138,14 +140,24 @@ export function expireCrashRow(userId, sessionId, { now = Date.now() } = {}) {
  * purpose: each expiry is logged, because it means unacked data was dropped.
  */
 export function expireCrashRows({ now = Date.now(), log = console.error } = {}) {
-  const due = lazyPrepare(getDb(),
-    'SELECT owner_user_id, session_id, title, lines FROM live_crash_rows WHERE expires_at <= ?',
-  ).all(iso(now));
-  for (const r of due) {
-    expireCrashRow(r.owner_user_id, r.session_id, { now });
-    log(`[live] EXPIRED unacked capture ${r.session_id} (${r.lines} lines, "${r.title}") after 7 days; it was never acked by the Mac`);
-  }
-  return due.map((r) => ({ userId: r.owner_user_id, sessionId: r.session_id, lines: r.lines }));
+  const db = getDb();
+  const messages = [];
+  // One transaction so the select and the expiries see the same snapshot: a capture acked
+  // between them cannot be expired and then logged as "never acked".
+  const expired = db.transaction(() => {
+    const due = lazyPrepare(db,
+      'SELECT owner_user_id, session_id, title, lines FROM live_crash_rows WHERE expires_at <= ?',
+    ).all(iso(now));
+    for (const r of due) {
+      expireCrashRow(r.owner_user_id, r.session_id, { now });
+      messages.push(`[live] EXPIRED unacked capture ${r.session_id} (${r.lines} lines, "${r.title}") after 7 days; it was never acked by the Mac`);
+    }
+    return due.map((r) => ({ userId: r.owner_user_id, sessionId: r.session_id, lines: r.lines }));
+  })();
+  // NOTE: logged after the commit. A line written inside the transaction would survive a rollback and report
+  // expiries that never happened.
+  for (const message of messages) log(message);
+  return expired;
 }
 
 /** System job (server.mjs runAuthGc): drop ack rows older than the retention window (90 days). */

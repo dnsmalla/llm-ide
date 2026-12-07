@@ -6,11 +6,17 @@ import { getDb } from './db.mjs';
 const MAX_MODEL_CHARS = 128;
 const lastWritten = new Map(); // model -> "contextWindow:maxOutputTokens"
 
+// NOTE: the ceilings reject, they do not clamp. A custom Anthropic-compatible gateway that reports an
+// absurd limit would otherwise change the install-wide value for every user, so such a row is dropped.
+export const MAX_CONTEXT_WINDOW_TOKENS = 10_000_000;
+export const MAX_OUTPUT_TOKENS = 1_000_000;
+
 const isPositiveInt = (v) => Number.isInteger(v) && v > 0;
 
 function validRow(r) {
   return r && typeof r.model === 'string' && r.model.length > 0 && r.model.length <= MAX_MODEL_CHARS
-    && isPositiveInt(r.contextWindow) && isPositiveInt(r.maxOutputTokens);
+    && isPositiveInt(r.contextWindow) && r.contextWindow <= MAX_CONTEXT_WINDOW_TOKENS
+    && isPositiveInt(r.maxOutputTokens) && r.maxOutputTokens <= MAX_OUTPUT_TOKENS;
 }
 
 /** Upserts the rows whose values differ from what is stored. Returns how many were written. */

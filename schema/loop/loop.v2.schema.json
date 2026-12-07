@@ -54,8 +54,7 @@
     "Loop": {
       "type": "object",
       "required": [
-        "name",
-        "config"
+        "name"
       ],
       "properties": {
         "id": {

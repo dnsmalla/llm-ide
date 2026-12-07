@@ -388,6 +388,7 @@ Run through this against a real meeting before merging:
 - **WAL mode is enabled.** Readers never block writers and writers never block readers in WAL mode; concurrent read + write is safe as long as there is only one writer process (which is always true here).
 - **DO NOT open a second Node process** (e.g. a migration CLI running while the server is up) and write to the same database file at the same time. better-sqlite3 uses synchronous I/O; two writers on the same WAL file will corrupt it.
 - **All multi-step mutations must use `db.transaction()`** — for example `mergeTaskMeta()` and `registerUser()`. better-sqlite3 transactions are the only mechanism that provides atomicity + isolation against interleaved event-loop ticks.
+- **`model_facts` (`extension/kb/model-facts.mjs`) is deliberately install-wide, with no `userId`.** It holds public model facts (context window and output limit as the SDK reports them), not user data, so every user shares one row per model. Do not add per-user scoping to it, and do not store anything user-specific in it.
 - **`getDb()` returns a module-singleton** — the same `Database` instance is reused for the server's lifetime. Do not close and re-open it within a request handler.
 
 ### ❌ DO NOT do these

@@ -88,9 +88,13 @@ pub fn valid_run_id(id: &str) -> bool {
 /// The verifier's own files: every file that configures a gate `make regression` runs, so an edit to one can never
 /// make the gate pass by weakening it. Not protected on purpose: test files (a fix may change them; the UI warns,
 /// see `is_test_path`), source, and Cargo (`make regression` never runs cargo).
-/// - `Makefile`, `*.mk`: the gate targets themselves.
+/// - `makefile`, `gnumakefile`, `*.mk`: the gate targets themselves. GNU make reads `GNUmakefile` before `makefile` before
+///   `Makefile`, so every spelling is protected.
 /// - `scripts/` (any depth), `*.sh`: `self-heal-verify.sh`, the ratchet, conformance and the desktop check scripts.
-/// - `package.json`, `package-lock.json`, `.npmrc`: the npm scripts and the pinned installs they run with.
+/// - `package.json`, `package-lock.json`, `.npmrc`, `.yarnrc`, `.yarnrc.yml`, `bunfig.toml`: the npm/yarn/bun scripts and
+///   the pinned installs they run with.
+/// - `pyproject.toml`: the Python tool settings (pytest, ruff, build backend) the Python checks run with.
+/// - `.husky/`: git hooks that run the checks before a commit or push.
 /// - `eslint*.config.*`, `.eslintrc*`: the ESLint configs `lint-ui` and the extension lint run with.
 /// - `tsconfig*.json`: the type-check configs `typecheck-desktop` and the UI type-check run with.
 /// - `.github/`, `.gitlab/`, `.gitlab-ci.yml`: CI configuration.
@@ -99,15 +103,24 @@ pub fn valid_run_id(id: &str) -> bool {
 ///   hooks and test-runner configs the checks load.
 ///
 /// `scripts/ui-lint-baseline.json` is under `scripts/`, so it is covered there.
+///
+/// NOTE: the match is on the ASCII-lowercased path. macOS volumes are case-insensitive by default, so `Package.JSON`,
+/// `.SH` or `Scripts/` are the same files as the listed names, and a case-sensitive match lets an agent edit them.
 pub fn protected(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    let path = lower.as_str();
     let name = path.rsplit('/').next().unwrap_or(path);
     let dirs = &path.split('/').collect::<Vec<&str>>()[..path.matches('/').count()];
     let in_dir = |dir: &str| dirs.contains(&dir);
-    name == "Makefile"
+    matches!(name, "makefile" | "gnumakefile")
         || name.ends_with(".mk")
         || in_dir("scripts")
         || name.ends_with(".sh")
-        || matches!(name, "package.json" | "package-lock.json" | ".npmrc")
+        || matches!(
+            name,
+            "package.json" | "package-lock.json" | ".npmrc" | ".yarnrc" | ".yarnrc.yml" | "bunfig.toml" | "pyproject.toml"
+        )
+        || in_dir(".husky")
         || (name.starts_with("eslint") && name.contains(".config."))
         || name.starts_with(".eslintrc")
         || (name.starts_with("tsconfig") && name.ends_with(".json"))
@@ -248,25 +261,28 @@ fn pathspec() -> Vec<&'static str> {
     v
 }
 
-/// Kept in the run worktree's git dir (outside the tracked tree): the paths the agent changed, as measured after the
-/// protected revert and BEFORE the verify run. Build output the verify run writes is therefore never proposed.
-const RECORD_FILE: &str = "self-heal-paths";
+/// The paths the agent changed, as measured after the protected revert and BEFORE the verify run. Build output the
+/// verify run writes is therefore never proposed.
+const RECORD_FILE: &str = "paths";
+/// The id (SHA-256) of the patch whose verify run passed. Apply takes only that patch, so the desktop app itself, not
+/// just the screen, refuses a proposal that never passed `make regression`.
+const PASSED_FILE: &str = "passed";
 
-/// The worktree's private git dir (`<main>/.git/worktrees/<run id>`), where `RECORD_FILE` lives.
-fn record_file(wt: &Path) -> Result<PathBuf, String> {
-    let dir = text(git(wt, &["rev-parse", "--path-format=absolute", "--git-dir"], None)?);
-    Ok(PathBuf::from(dir).join(RECORD_FILE))
+/// The run's record folder: `<data dir>/self-heal/verify-records/<run id>`, beside the worktrees folder the host owns.
+/// NOTE: never inside a worktree or its git dir. The verify sandbox may write both, so a record there could be forged
+/// by the very code being verified. Only the host writes here, and only after the verify run exits.
+fn records_dir(dir: &Path, run_id: &str) -> Result<PathBuf, String> {
+    let state = dir.parent().ok_or("the Self-Heal worktrees folder has no parent folder")?;
+    Ok(state.join("verify-records").join(run_id))
 }
 
-/// Beside the record: the id (SHA-256) of the patch whose verify run passed. Apply takes only that patch, so the
-/// desktop app itself, not just the screen, refuses a proposal that never passed `make regression`.
-fn passed_file(wt: &Path) -> Result<PathBuf, String> {
-    Ok(record_file(wt)?.with_extension("passed"))
+fn passed_file(rec: &Path) -> PathBuf {
+    rec.join(PASSED_FILE)
 }
 
-/// The recorded change list: `None` for a run prepared before the list existed (callers then use the whole tree).
-fn recorded_paths(wt: &Path) -> Result<Option<Vec<String>>, String> {
-    match std::fs::read_to_string(record_file(wt)?) {
+/// The recorded change list: `None` for a run with no record (callers then use the whole tree).
+fn recorded_paths(rec: &Path) -> Result<Option<Vec<String>>, String> {
+    match std::fs::read_to_string(rec.join(RECORD_FILE)) {
         Ok(s) => Ok(Some(s.split('\0').filter(|p| !p.is_empty()).map(str::to_string).collect())),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(format!("cannot read the recorded change list: {e}")),
@@ -293,8 +309,8 @@ fn staged_status(wt: &Path, scope: &[String]) -> Result<Vec<(String, String)>, S
 
 /// Stages the recorded paths (or, for an older run, everything outside the excludes) and returns the diff against
 /// the base (HEAD: a run never commits). A recorded empty list means nothing to propose.
-fn staged_patch(wt: &Path, binary: bool) -> Result<Vec<u8>, String> {
-    let recorded = recorded_paths(wt)?;
+fn staged_patch(wt: &Path, rec: &Path, binary: bool) -> Result<Vec<u8>, String> {
+    let recorded = recorded_paths(rec)?;
     if recorded.as_ref().is_some_and(Vec::is_empty) {
         return Ok(Vec::new());
     }
@@ -340,11 +356,21 @@ fn stage_recorded(wt: &Path, paths: &[String]) -> Result<(), String> {
 /// borrowed `node_modules` link into the user's checkout is refused: the sandbox judges the real path), no reads of the
 /// usual secret folders, and no ssh agent. SwiftPM's own sandbox cannot start inside another one, so a `swift` shim
 /// (written by the host into `dir`, outside every writable path) adds `--disable-sandbox` to build/run/test. On Linux
-/// it runs under bubblewrap (`bwrap`, see [`bwrap_args`]) when that is on PATH. Elsewhere there is no sandbox; the run
-/// is unchanged and says so.
+/// it runs under bubblewrap (`bwrap`, see [`bwrap_args`]), and a verify run is REFUSED when bwrap is missing or cannot
+/// start: running the agent's code unconfined is never the silent fallback. `LLMIDE_SELF_HEAL_NO_SANDBOX=1` is the
+/// explicit opt-in for that.
 fn sandboxed(command: &str, wt: &Path, dir: &Path) -> Result<String, String> {
+    let no_sandbox = std::env::var_os("LLMIDE_SELF_HEAL_NO_SANDBOX").is_some();
+    // macOS uses Seatbelt, which needs no probe; elsewhere bwrap is probed once per verify.
+    let bwrap = if cfg!(target_os = "macos") { None } else { usable_bwrap() };
+    sandbox_command(command, wt, dir, no_sandbox, bwrap)
+}
+
+/// The verify command for an explicit sandbox choice: `no_sandbox` is the opt-in, `bwrap` the usable bubblewrap on
+/// Linux. Split from [`sandboxed`] so the tests can drive each branch without the environment.
+fn sandbox_command(command: &str, wt: &Path, dir: &Path, no_sandbox: bool, bwrap: Option<PathBuf>) -> Result<String, String> {
     let unconfined = |why: &str| format!("echo 'Self-Heal verify: not sandboxed ({why})' >&2; {command}");
-    if std::env::var_os("LLMIDE_SELF_HEAL_NO_SANDBOX").is_some() {
+    if no_sandbox {
         return Ok(unconfined("LLMIDE_SELF_HEAL_NO_SANDBOX is set"));
     }
     let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
@@ -358,20 +384,54 @@ fn sandboxed(command: &str, wt: &Path, dir: &Path) -> Result<String, String> {
             sh_quote(&verify_profile(&canon(wt).to_string_lossy(), &canon(&git_dir).to_string_lossy(), &canon(&home).to_string_lossy()))
         ));
     }
-    let Some(bwrap) = usable_bwrap() else {
-        return Ok(unconfined(if cfg!(target_os = "linux") { "bubblewrap is missing or cannot start here" } else { "no sandbox on this system" }));
+    let Some(bwrap) = bwrap else {
+        return Err(UNCONFINED_REFUSAL.into());
     };
     let home = std::env::var_os("HOME").map(PathBuf::from).ok_or("HOME is not set")?;
+    ensure_cargo_caches(&home)?;
     let git_dir = PathBuf::from(text(git(wt, &["rev-parse", "--path-format=absolute", "--git-dir"], None)?));
     let args = bwrap_args(&canon(wt), &canon(&git_dir), &canon(&home), &canon(&std::env::temp_dir()));
     let args: Vec<String> = args.iter().map(|a| sh_quote(a)).collect();
     Ok(format!("env -u SSH_AUTH_SOCK {} {} -- sh -c {}", sh_quote(&bwrap.to_string_lossy()), args.join(" "), sh_quote(command)))
 }
 
+/// Why a verify run cannot be confined. Shared by the prepare-time check and the verify-time backstop, so both refuse
+/// with the same words.
+const UNCONFINED_REFUSAL: &str =
+    "Self-Heal verify needs bubblewrap (bwrap) installed and able to start, so it cannot run the agent's code confined here. \
+     Install it, or set LLMIDE_SELF_HEAL_NO_SANDBOX=1 to run verify unsandboxed (the code then runs with your full account).";
+
+/// The refusal when verify could not confine the agent's code, as a pure decision: the explicit opt-in passes, macOS
+/// confines with Seatbelt (no probe), and Linux needs a usable bwrap.
+fn confinement_refusal(no_sandbox: bool, bwrap_usable: bool) -> Option<&'static str> {
+    if no_sandbox || cfg!(target_os = "macos") || bwrap_usable {
+        None
+    } else {
+        Some(UNCONFINED_REFUSAL)
+    }
+}
+
+/// Checked when the run is prepared, before the fix agent is started: a run that verify would refuse later must not
+/// spend the agent's tokens first. Verify checks again, because the sandbox can break between the two.
+fn confinement_ready() -> Result<(), String> {
+    let no_sandbox = std::env::var_os("LLMIDE_SELF_HEAL_NO_SANDBOX").is_some();
+    let bwrap_usable = !no_sandbox && usable_bwrap().is_some();
+    confinement_refusal(no_sandbox, bwrap_usable).map_or(Ok(()), |m| Err(m.into()))
+}
+
+/// Creates the cargo download caches that [`bwrap_args`] binds writable. bwrap cannot bind a missing path, and on a
+/// fresh machine cargo cannot create them itself: `.cargo` is read-only inside the sandbox.
+fn ensure_cargo_caches(home: &Path) -> Result<(), String> {
+    for d in [".cargo/registry", ".cargo/git"] {
+        std::fs::create_dir_all(home.join(d)).map_err(|e| format!("cannot create ~/{d} for the verify sandbox: {e}"))?;
+    }
+    Ok(())
+}
+
 /// bubblewrap arguments for [`sandboxed`], up to the `--` before the command. Everything is read-only; writes are
-/// allowed only in the worktree, its git dir, the temp dir and the build caches under `home` that exist. The secret
-/// folders under `home` that exist are hidden behind empty tmpfs mounts, and `.netrc` reads as empty. Paths are canonical.
-/// The network stays shared (the tests bind localhost).
+/// allowed only in the worktree, its git dir, the temp dir and the build caches under `home` that exist (`.cargo` only
+/// its `registry` and `git`). The secret folders under `home` that exist are hidden behind empty tmpfs mounts, and the
+/// credential files read as empty. Paths are canonical. The network stays shared on purpose (see [`verify_profile`]).
 fn bwrap_args(wt: &Path, git_dir: &Path, home: &Path, tmp: &Path) -> Vec<String> {
     let s = |p: &Path| p.to_string_lossy().into_owned();
     // `--proc` needs its own PID namespace when bwrap runs unprivileged.
@@ -379,17 +439,25 @@ fn bwrap_args(wt: &Path, git_dir: &Path, home: &Path, tmp: &Path) -> Vec<String>
     for p in [wt, git_dir, tmp] {
         a.extend(["--bind".into(), s(p), s(p)]);
     }
-    for d in [".npm", ".cargo", ".rustup", ".cache"] {
+    // NOTE: `.cargo` itself is not writable: only its download caches are, so a write cannot reach `.cargo/bin` (on PATH).
+    for d in [".npm", ".cargo/registry", ".cargo/git", ".rustup", ".cache"] {
         let p = home.join(d);
         if p.exists() {
             a.extend(["--bind".into(), s(&p), s(&p)]);
         }
     }
     // bwrap cannot mount over a missing target, so only the folders that exist are hidden.
-    for d in [".ssh", ".aws", ".gnupg", ".config/gh", ".config/glab-cli", ".docker", ".kube"] {
+    for d in SECRET_DIRS {
         let p = home.join(d);
         if p.exists() {
             a.extend(["--tmpfs".into(), s(&p)]);
+        }
+    }
+    // A read-only mount still shows the file, so the credential files are replaced by an empty one, as `.netrc` always was.
+    for f in SECRET_FILES {
+        let p = home.join(f);
+        if p.exists() {
+            a.extend(["--ro-bind".into(), "/dev/null".into(), s(&p)]);
         }
     }
     // A read-only mount still lets a process connect to a socket: hide the per-user agent/bus sockets and Docker's.
@@ -402,10 +470,6 @@ fn bwrap_args(wt: &Path, git_dir: &Path, home: &Path, tmp: &Path) -> Vec<String>
     socks.dedup();
     for sock in socks {
         a.extend(["--ro-bind".into(), "/dev/null".into(), s(&sock)]);
-    }
-    let netrc = home.join(".netrc");
-    if netrc.exists() {
-        a.extend(["--ro-bind".into(), "/dev/null".into(), s(&netrc)]);
     }
     a.extend(["--die-with-parent".into(), "--new-session".into(), "--chdir".into(), s(wt)]);
     a
@@ -455,7 +519,17 @@ fn swift_shim(dir: &Path) -> Result<PathBuf, String> {
     Ok(bin)
 }
 
+/// Folders under `home` whose contents are credentials: no read, no write.
+const SECRET_DIRS: &[&str] = &[".ssh", ".aws", ".gnupg", ".config/gh", ".config/glab-cli", ".docker", ".kube", ".config/gcloud", ".azure", "Library/Keychains"];
+/// Files under `home` that hold tokens or passwords a package tool reads: hidden the same way as [`SECRET_DIRS`].
+const SECRET_FILES: &[&str] = &[".netrc", ".npmrc", ".git-credentials", ".cargo/credentials", ".cargo/credentials.toml", ".pypirc"];
+/// Folders on PATH: a write here would run again after the verify run, outside the sandbox.
+const PATH_BIN_DIRS: &[&str] = &[".cargo/bin", ".local/bin"];
+
 /// The Seatbelt profile for [`sandboxed`]. Paths are canonical (`/var` is `/private/var` on macOS).
+///
+/// NOTE: the network stays open on purpose. A verify run fetches dependencies (npm, cargo, Swift packages) and its
+/// tests bind localhost, so cutting the network would fail honest fixes. Credentials are guarded by file access instead.
 fn verify_profile(wt: &str, git_dir: &str, home: &str) -> String {
     let q = |p: &str| format!("\"{}\"", p.replace('\\', "\\\\").replace('"', "\\\""));
     let writable = [wt.to_string(), git_dir.to_string(), "/private/tmp".into(), "/private/var/folders".into(), "/dev".into()]
@@ -464,12 +538,17 @@ fn verify_profile(wt: &str, git_dir: &str, home: &str) -> String {
         .map(|p| format!("(subpath {})", q(&p)))
         .collect::<Vec<_>>()
         .join(" ");
-    let secret = [".ssh", ".aws", ".gnupg", ".config/gh", ".config/glab-cli", ".docker", ".kube", ".netrc", "Library/Keychains"]
+    let secret = SECRET_DIRS
         .iter()
         .map(|r| format!("(subpath {})", q(&format!("{home}/{r}"))))
+        .chain(SECRET_FILES.iter().map(|r| format!("(literal {})", q(&format!("{home}/{r}")))))
         .collect::<Vec<_>>()
         .join(" ");
-    format!("(version 1)(allow default)(deny file-write*)(allow file-write* {writable})(deny file-read* {secret})")
+    let bin_dirs = PATH_BIN_DIRS.iter().map(|r| format!("(subpath {})", q(&format!("{home}/{r}")))).collect::<Vec<_>>().join(" ");
+    // The last matching rule wins, so the PATH-folder and credential write denies come after the writable allow above.
+    format!(
+        "(version 1)(allow default)(deny file-write*)(allow file-write* {writable})(deny file-read* {secret})(deny file-write* {secret} {bin_dirs})"
+    )
 }
 
 fn sh_quote(s: &str) -> String {
@@ -494,8 +573,11 @@ pub fn verify_in(main: &Path, dir: &Path, run_id: &str, timeout_secs: u64) -> Re
         let _ = f.take(BATCH_MAX as u64).read_to_string(&mut batch);
     }
     let _ = std::fs::remove_dir_all(wt.join(".self-heal"));
-    let _ = std::fs::remove_file(record_file(&wt)?);
-    let _ = std::fs::remove_file(passed_file(&wt)?);
+    // A fresh record folder: nothing from an earlier verify of this run survives, a passed marker included, so a
+    // failed run cannot leave a marker that an earlier pass wrote.
+    let rec = records_dir(dir, run_id)?;
+    let _ = std::fs::remove_dir_all(&rec);
+    std::fs::create_dir_all(&rec).map_err(|e| format!("cannot create the verify record folder: {e}"))?;
     // The verifier's own files go back first, so an edit to them can never make `make regression` pass.
     let reverted: Vec<String> = crate::loop_runner::changed_paths_in(&wt)?.into_iter().filter(|p| protected(p)).collect();
     if !reverted.is_empty() {
@@ -504,9 +586,9 @@ pub fn verify_in(main: &Path, dir: &Path, run_id: &str, timeout_secs: u64) -> Re
     }
     // Before the verify run, which borrows dependencies into the worktree and may write build output. Recorded
     // here so the proposal is the agent's change only, not what `make regression` writes afterwards.
-    let has_changes = !staged_patch(&wt, false)?.is_empty();
+    let has_changes = !staged_patch(&wt, &rec, false)?.is_empty();
     let changed: Vec<String> = if has_changes { staged_status(&wt, &scope_args(None))?.into_iter().map(|(_, p)| p).collect() } else { Vec::new() };
-    std::fs::write(record_file(&wt)?, changed.join("\0")).map_err(|e| format!("cannot record the changed paths: {e}"))?;
+    std::fs::write(rec.join(RECORD_FILE), changed.join("\0")).map_err(|e| format!("cannot record the changed paths: {e}"))?;
     // Nothing to propose: `make regression` (up to 90 minutes) would only re-test the base commit. `passed` with
     // `has_changes: false` reads downstream as "the agent left no change", never as a failed regression.
     if !has_changes {
@@ -522,9 +604,11 @@ pub fn verify_in(main: &Path, dir: &Path, run_id: &str, timeout_secs: u64) -> Re
     // A kept proposal needs its sources only; a release build of graph-kit is hundreds of MB.
     let _ = std::fs::remove_dir_all(wt.join("graph-kit").join(".build"));
     let passed = !run.timed_out && run.exit_code == Some(0);
+    // Only the host writes the marker, and only on a pass: a failed or timed-out run leaves none (the folder was
+    // emptied before the run, and nothing writes it during the run).
     if passed {
-        let id = sha256_hex(&staged_patch(&wt, true)?);
-        std::fs::write(passed_file(&wt)?, id).map_err(|e| format!("cannot record the passed verify: {e}"))?;
+        let id = sha256_hex(&staged_patch(&wt, &rec, true)?);
+        std::fs::write(passed_file(&rec), id).map_err(|e| format!("cannot record the passed verify: {e}"))?;
     }
     Ok(Verified {
         batch,
@@ -549,6 +633,9 @@ pub fn remove_in(main: &Path, dir: &Path, run_id: &str) -> Result<(), String> {
         let _ = git(main, &["worktree", "prune"], None);
     }
     let _ = git(main, &["branch", "-D", &format!("self-heal/{run_id}")], None);
+    if let Ok(rec) = records_dir(dir, run_id) {
+        let _ = std::fs::remove_dir_all(rec);
+    }
     Ok(())
 }
 
@@ -557,8 +644,9 @@ use crate::fsutil::sha256_hex;
 /// Stages once; the shown text and the applicable patch come from that one index state (the Mac's reviewedPatch).
 pub fn diff_in(main: &Path, dir: &Path, run_id: &str) -> Result<ProposalDiff, String> {
     let wt = worktree_of(main, dir, run_id)?;
-    let recorded = recorded_paths(&wt)?;
-    let patch = staged_patch(&wt, true)?;
+    let rec = records_dir(dir, run_id)?;
+    let recorded = recorded_paths(&rec)?;
+    let patch = staged_patch(&wt, &rec, true)?;
     let scope = scope_args(recorded.as_deref());
     let full = if patch.is_empty() {
         String::new()
@@ -609,7 +697,8 @@ fn patch_paths(numstat: &str, patch: &[u8]) -> Result<Vec<String>, String> {
 /// Applies exactly the reviewed patch to the source checkout, never a commit, then removes the worktree.
 pub fn apply_in(main: &Path, dir: &Path, run_id: &str, patch_id: &str) -> Result<Applied, String> {
     let wt = worktree_of(main, dir, run_id)?;
-    let patch = staged_patch(&wt, true)?;
+    let rec = records_dir(dir, run_id)?;
+    let patch = staged_patch(&wt, &rec, true)?;
     if patch.is_empty() {
         return Err("The proposal has no changes.".into());
     }
@@ -619,7 +708,7 @@ pub fn apply_in(main: &Path, dir: &Path, run_id: &str, patch_id: &str) -> Result
     if sha256_hex(&patch) != patch_id {
         return Err("The proposal changed since you opened it. Close it and review it again.".into());
     }
-    if std::fs::read_to_string(passed_file(&wt)?).ok().as_deref() != Some(patch_id) {
+    if std::fs::read_to_string(passed_file(&rec)).ok().as_deref() != Some(patch_id) {
         return Err("This proposal has not passed the regression check, so it cannot be applied.".into());
     }
     // The patch must not mix into the user's uncommitted edits.
@@ -657,6 +746,7 @@ pub async fn self_heal_source() -> Result<String, String> {
 pub async fn self_heal_prepare(run_id: String, batch: String) -> Result<Prepared, String> {
     blocking(move || {
         let (main, dir) = ready()?;
+        confinement_ready()?;
         prepare_in(&main, &dir, &run_id, &batch)
     })
     .await
@@ -841,8 +931,10 @@ mod tests {
     }
 
     /// What a passed verify run leaves: the id of the patch it passed.
-    fn mark_passed(wt: &Path, patch_id: &str) {
-        std::fs::write(passed_file(wt).unwrap(), patch_id).unwrap();
+    fn mark_passed(dir: &Path, patch_id: &str) {
+        let rec = records_dir(dir, RUN).unwrap();
+        std::fs::create_dir_all(&rec).unwrap();
+        std::fs::write(passed_file(&rec), patch_id).unwrap();
     }
 
     #[cfg(unix)]
@@ -863,7 +955,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(main.join("extension/server.mjs")).unwrap(), "export const v = 1;\n");
         let d = diff_in(&main, &dir, RUN).unwrap();
         assert!(apply_in(&main, &dir, RUN, &d.patch_id).unwrap_err().contains("not passed"), "no passed verify, no apply");
-        mark_passed(&wt, &d.patch_id);
+        mark_passed(&dir, &d.patch_id);
         apply_in(&main, &dir, RUN, &d.patch_id).unwrap();
         assert_eq!(std::fs::read_to_string(main.join("extension/server.mjs")).unwrap(), "export const v = 3;\n");
         assert_eq!(sh_git(&main, &["status", "--porcelain"]).trim(), "M extension/server.mjs", "applied, never committed");
@@ -880,7 +972,7 @@ mod tests {
         let wt = PathBuf::from(&p.worktree_path);
         std::fs::write(wt.join("extension/server.mjs"), "export const v = 2;\n").unwrap();
         let d = diff_in(main, dir, RUN).unwrap();
-        mark_passed(&wt, &d.patch_id);
+        mark_passed(&dir, &d.patch_id);
         (wt, d.patch_id)
     }
 
@@ -917,7 +1009,7 @@ mod tests {
         let p = prepare_in(&main, &dir, RUN, "batch").unwrap();
         std::fs::write(PathBuf::from(&p.worktree_path).join("extension/server.mjs"), "export const v = 2;\n").unwrap();
         let d = diff_in(&main, &dir, RUN).unwrap();
-        mark_passed(Path::new(&p.worktree_path), &d.patch_id);
+        mark_passed(&dir, &d.patch_id);
         std::fs::write(main.join("extension/server.mjs"), "export const v = 9;\n").unwrap();
         let e = apply_in(&main, &dir, RUN, &d.patch_id).unwrap_err();
         assert!(e.contains("Commit or stash your changes to 1 file(s)"), "{e}");
@@ -934,7 +1026,7 @@ mod tests {
         let wt = PathBuf::from(&p.worktree_path);
         std::fs::write(wt.join("Makefile"), "regression:\n\t@echo skipped\n").unwrap();
         let d = diff_in(&main, &dir, RUN).unwrap();
-        mark_passed(&wt, &d.patch_id);
+        mark_passed(&dir, &d.patch_id);
         assert!(apply_in(&main, &dir, RUN, &d.patch_id).unwrap_err().contains("Makefile"));
         let _ = remove_in(&main, &dir, RUN);
         let _ = std::fs::remove_dir_all(main.parent().unwrap());
@@ -1012,6 +1104,92 @@ mod tests {
     }
 
     #[test]
+    fn ensure_cargo_caches_creates_both_dirs_so_bwrap_binds_them_on_a_fresh_machine() {
+        let home = std::env::temp_dir().join(format!("llmide-bwrap-fresh-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        ensure_cargo_caches(&home).unwrap();
+        assert!(home.join(".cargo/registry").is_dir() && home.join(".cargo/git").is_dir());
+        let tmp = std::env::temp_dir().canonicalize().unwrap();
+        let args = bwrap_args(Path::new("/work/wt"), Path::new("/work/main/.git/worktrees/wt"), &home, &tmp);
+        for d in [".cargo/registry", ".cargo/git"] {
+            let p = home.join(d).to_string_lossy().into_owned();
+            assert!(args.windows(3).any(|w| w == ["--bind", p.as_str(), p.as_str()]), "{d}: {args:?}");
+        }
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn bwrap_args_bind_only_the_cargo_caches_and_hide_the_credential_files() {
+        let home = std::env::temp_dir().join(format!("llmide-bwrap-cargo-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        for d in [".cargo/registry", ".cargo/bin", ".config/gcloud", ".azure"] {
+            std::fs::create_dir_all(home.join(d)).unwrap();
+        }
+        for f in [".npmrc", ".cargo/credentials.toml", ".pypirc"] {
+            std::fs::write(home.join(f), "token=x\n").unwrap();
+        }
+        let tmp = std::env::temp_dir().canonicalize().unwrap();
+        let args = bwrap_args(Path::new("/work/wt"), Path::new("/work/main/.git/worktrees/wt"), &home, &tmp);
+        let has = |seq: &[&str]| args.windows(seq.len()).any(|w| w.iter().map(String::as_str).eq(seq.iter().copied()));
+        let at = |rel: &str| home.join(rel).to_string_lossy().into_owned();
+        // The download caches are writable; `.cargo` and `.cargo/bin` (on PATH) never are.
+        assert!(has(&["--bind", &at(".cargo/registry"), &at(".cargo/registry")]), "{args:?}");
+        assert!(!has(&["--bind", &at(".cargo"), &at(".cargo")]), "{args:?}");
+        assert!(!args.iter().any(|a| a.ends_with("/.cargo/bin")), "{args:?}");
+        // The credential files read as empty, and the folders are hidden.
+        for f in [".npmrc", ".cargo/credentials.toml", ".pypirc"] {
+            assert!(has(&["--ro-bind", "/dev/null", &at(f)]), "{f}: {args:?}");
+        }
+        for d in [".config/gcloud", ".azure"] {
+            assert!(has(&["--tmpfs", &at(d)]), "{d}: {args:?}");
+        }
+        assert!(!args.iter().any(|a| a.ends_with("/.git-credentials")), "absent files are not mounted: {args:?}");
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// Off macOS, a run without a usable bwrap is refused before the agent starts, unless the opt-in is set.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn prepare_refuses_before_the_agent_when_verify_could_not_be_confined() {
+        assert!(confinement_refusal(false, false).is_some_and(|m| m.contains("bubblewrap")));
+        assert!(confinement_refusal(true, false).is_none(), "the explicit opt-in passes");
+        assert!(confinement_refusal(false, true).is_none(), "a usable bwrap passes");
+    }
+
+    /// Off macOS, a verify run without a usable bwrap is refused: the agent's code never runs unconfined by default.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn verify_without_bubblewrap_is_refused_unless_the_opt_in_is_set() {
+        let wt = Path::new("/nonexistent/self-heal-wt");
+        let dir = Path::new("/nonexistent/self-heal-dir");
+        let e = sandbox_command("bash verify.sh", wt, dir, false, None).unwrap_err();
+        assert!(e.contains("bubblewrap") && e.contains("LLMIDE_SELF_HEAL_NO_SANDBOX=1"), "{e}");
+        let opted_in = sandbox_command("bash verify.sh", wt, dir, true, None).unwrap();
+        assert!(opted_in.contains("not sandboxed") && opted_in.ends_with("bash verify.sh"), "{opted_in}");
+    }
+
+    #[test]
+    fn verify_profile_hides_credentials_and_denies_writes_to_the_path_folders() {
+        let home = "/Users/tester";
+        let p = verify_profile("/work/wt", "/work/main/.git/worktrees/wt", home);
+        for f in [".netrc", ".npmrc", ".git-credentials", ".cargo/credentials", ".cargo/credentials.toml", ".pypirc"] {
+            assert!(p.contains(&format!("(literal \"{home}/{f}\")")), "{f} must be hidden: {p}");
+        }
+        for d in [".config/gcloud", ".azure", ".ssh", "Library/Keychains"] {
+            assert!(p.contains(&format!("(subpath \"{home}/{d}\")")), "{d} must be hidden: {p}");
+        }
+        // The last deny for writes names the PATH folders and the credentials, and it comes after the writable allow.
+        let allow = p.find("(allow file-write* ").unwrap();
+        let last_write_deny = p.rfind("(deny file-write* ").unwrap();
+        assert!(last_write_deny > allow, "{p}");
+        let tail = &p[last_write_deny..];
+        assert!(tail.contains(&format!("(subpath \"{home}/.cargo/bin\")")), "{p}");
+        assert!(tail.contains(&format!("(subpath \"{home}/.local/bin\")")), "{p}");
+        assert!(tail.contains(&format!("(literal \"{home}/.npmrc\")")), "{p}");
+    }
+
+    #[test]
     fn patch_paths_lists_both_sides_of_a_rename() {
         assert_eq!(patch_paths("1\t0\ta.txt\0-\t-\tbin.png\0", b"").unwrap(), ["a.txt", "bin.png"]);
         assert_eq!(patch_paths("0\t0\t\0old.txt\0new.txt\0", b"").unwrap(), ["old.txt", "new.txt"]);
@@ -1027,7 +1205,7 @@ mod tests {
         let wt = PathBuf::from(&p.worktree_path);
         std::fs::rename(wt.join("extension/server.mjs"), wt.join("extension/server2.mjs")).unwrap();
         let d = diff_in(&main, &dir, RUN).unwrap();
-        mark_passed(&wt, &d.patch_id);
+        mark_passed(&dir, &d.patch_id);
         std::fs::write(main.join("extension/server.mjs"), "export const v = 9; // mine\n").unwrap();
         let e = apply_in(&main, &dir, RUN, &d.patch_id).unwrap_err();
         assert!(e.contains("Commit or stash your changes"), "{e}");
@@ -1068,6 +1246,31 @@ mod tests {
             "extension/src/eslint-helpers.ts", "desktop/src-tauri/src/tsconfig_notes.rs", "desktop/src-tauri/Cargo.toml",
             "ui/screens/settings/tests/self-heal-run.test.ts", "extension/tests/a.test.mjs",
         ] {
+            assert!(!protected(p), "{p} must not be protected");
+        }
+    }
+
+    #[test]
+    fn protected_matches_every_make_file_name_and_case_variant() {
+        // GNU make's own file names: `GNUmakefile` wins over `makefile`, which wins over `Makefile`.
+        for p in ["GNUmakefile", "gnumakefile", "makefile", "GNUMAKEFILE", "tools/makefile", "Makefile"] {
+            assert!(protected(p), "{p} must be protected");
+        }
+        // Case variants of the existing list (APFS is case-insensitive).
+        for p in ["Package.JSON", "PACKAGE-LOCK.json", "Scripts/run.txt", "x/SCRIPTS/y", "build/CHECK.SH", "mk/GATES.MK", "Desktop/Build.RS"] {
+            assert!(protected(p), "{p} must be protected");
+        }
+        for p in [".husky/pre-commit", ".Husky/pre-push", "web/.husky/commit-msg"] {
+            assert!(protected(p), "{p} must be protected");
+        }
+        for p in ["pyproject.toml", "PyProject.toml", "services/api/pyproject.toml"] {
+            assert!(protected(p), "{p} must be protected");
+        }
+        for p in [".yarnrc", ".YARNRC", ".yarnrc.yml", "bunfig.toml", "Bunfig.toml", ".npmrc", "web/.NPMRC"] {
+            assert!(protected(p), "{p} must be protected");
+        }
+        // Names that only contain a protected word are not the protected file.
+        for p in ["docs/makefile-notes.md", "makefile.txt", "src/pyproject_helpers.py", "docs/husky.md"] {
             assert!(!protected(p), "{p} must not be protected");
         }
     }
@@ -1124,6 +1327,51 @@ mod tests {
         assert_eq!(d.files, ["extension/server.mjs"]);
         assert!(d.existing_tests.is_empty());
         remove_in(&main, &dir, RUN).unwrap();
+        let _ = std::fs::remove_dir_all(main.parent().unwrap());
+    }
+
+    /// The git dir of a run's worktree: the one place inside the worktree's own tree the sandbox can write to.
+    #[cfg(unix)]
+    fn worktree_git_dir(wt: &Path) -> PathBuf {
+        PathBuf::from(sh_git(wt, &["rev-parse", "--path-format=absolute", "--git-dir"]).trim())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_marker_forged_in_the_worktree_git_dir_is_ignored_by_apply() {
+        let (main, dir) = checkout("forged", 0);
+        let p = prepare_in(&main, &dir, RUN, "batch").unwrap();
+        let wt = PathBuf::from(&p.worktree_path);
+        std::fs::write(wt.join("extension/server.mjs"), "export const v = 2;\n").unwrap();
+        let d = diff_in(&main, &dir, RUN).unwrap();
+        // What agent code run by verify can do: write the digest of its own patch where the old marker lived.
+        std::fs::write(worktree_git_dir(&wt).join("self-heal-paths.passed"), &d.patch_id).unwrap();
+        let e = apply_in(&main, &dir, RUN, &d.patch_id).unwrap_err();
+        assert!(e.contains("not passed"), "{e}");
+        assert_eq!(std::fs::read_to_string(main.join("extension/server.mjs")).unwrap(), "export const v = 1;\n", "nothing applied");
+        remove_in(&main, &dir, RUN).unwrap();
+        let _ = std::fs::remove_dir_all(main.parent().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_verify_leaves_no_passed_marker_even_after_an_earlier_pass() {
+        let (main, dir) = checkout("nomarker", 1);
+        let p = prepare_in(&main, &dir, RUN, "batch").unwrap();
+        let wt = PathBuf::from(&p.worktree_path);
+        std::fs::write(wt.join("extension/server.mjs"), "export const v = 2;\n").unwrap();
+        let d = diff_in(&main, &dir, RUN).unwrap();
+        // A marker from an earlier pass of this run must not outlive a later failed verify.
+        mark_passed(&dir, &d.patch_id);
+        let v = verify_in(&main, &dir, RUN, 60).unwrap();
+        assert!(!v.passed && v.has_changes, "{v:?}");
+        let rec = records_dir(&dir, RUN).unwrap();
+        assert!(!passed_file(&rec).exists(), "a failed verify writes no marker");
+        assert!(!worktree_git_dir(&wt).join("self-heal-paths.passed").exists());
+        let d = diff_in(&main, &dir, RUN).unwrap();
+        assert!(apply_in(&main, &dir, RUN, &d.patch_id).unwrap_err().contains("not passed"));
+        remove_in(&main, &dir, RUN).unwrap();
+        assert!(!rec.exists(), "remove clears the record folder");
         let _ = std::fs::remove_dir_all(main.parent().unwrap());
     }
 }
