@@ -129,6 +129,25 @@ fn bearer_and_basic_values_are_masked_even_when_short_or_without_digits() {
 }
 
 #[test]
+fn a_bare_bearer_masks_any_eight_plus_character_token() {
+    // A bearer token is never prose, so the lowercase token has no digit or case to prove it is a credential.
+    let out = redact_line("request failed with Bearer abcdefgh", &[]);
+    assert!(!out.contains("abcdefgh") && out.contains("Bearer"), "{out}");
+}
+
+#[test]
+fn a_bare_basic_keeps_the_stricter_credential_test_so_prose_stays_readable() {
+    let out = redact_line("Basic auth failed for host", &[]);
+    assert_eq!(out, "Basic auth failed for host");
+}
+
+#[test]
+fn a_bare_bearer_followed_by_a_short_word_is_left_alone() {
+    let out = redact_line("Bearer token", &[]);
+    assert_eq!(out, "Bearer token");
+}
+
+#[test]
 fn secret_names_with_a_space_after_the_colon_or_quoted_are_masked() {
     let out = redact_line("login password: hunter2 done", &[]);
     assert!(!out.contains("hunter2"), "{out}");

@@ -1671,7 +1671,8 @@ enum Pending {
     Value,
     /// An auth scheme whose credential comes next. `strict` is set when a secret name came before the scheme
     /// (`Authorization: Bearer x`): that next word is always masked. A bare scheme in prose is not strict.
-    Credential { strict: bool },
+    /// `bearer` marks the `Bearer` scheme: its token is never prose, so any 8+ character word after it is masked.
+    Credential { strict: bool, bearer: bool },
 }
 
 fn redact_words(line: &str) -> String {
@@ -1689,18 +1690,34 @@ fn redact_words(line: &str) -> String {
     out
 }
 
+/// The scheme name of a word, with any glued secret name and punctuation removed (`Authorization:Bearer` gives `Bearer`).
+fn auth_scheme_name(word: &str) -> &str {
+    let last = word.rsplit([':', '=']).next().unwrap_or(word);
+    last.trim_matches(|c: char| !c.is_ascii_alphanumeric())
+}
+
 /// True for an HTTP auth scheme word (`Bearer`, `Basic`), also when glued to a name (`Authorization:Bearer`).
 fn is_auth_scheme(word: &str) -> bool {
-    let last = word.rsplit([':', '=']).next().unwrap_or(word);
-    let last = last.trim_matches(|c: char| !c.is_ascii_alphanumeric());
+    let last = auth_scheme_name(word);
     last.eq_ignore_ascii_case("bearer") || last.eq_ignore_ascii_case("basic")
+}
+
+/// True for the `Bearer` scheme only. Its credential is never prose, unlike `Basic`.
+fn is_bearer_scheme(word: &str) -> bool {
+    auth_scheme_name(word).eq_ignore_ascii_case("bearer")
+}
+
+/// The word without surrounding quotes and sentence punctuation, the part a credential test should look at.
+fn credential_core(word: &str) -> &str {
+    word.trim_matches(|c: char| matches!(c, '"' | '\'' | ',' | ';' | '.' | '!' | '?' | '(' | ')' | '[' | ']' | '{' | '}'))
 }
 
 /// True when a word after a bare `Basic` or `Bearer` looks like a credential rather than prose: at least 8 characters,
 /// and a digit, a token symbol, mixed case, or 20 or more characters. Plain words such as `auth` or `authentication`
-/// stay visible, so "Basic auth failed for host" keeps its meaning.
+/// stay visible, so "Basic auth failed for host" keeps its meaning. NOTE: a bare `Bearer` skips this stricter test and
+/// masks any 8+ character word, because a bearer token is never prose the way `Basic auth` can be.
 fn looks_like_credential(word: &str) -> bool {
-    let core = word.trim_matches(|c: char| matches!(c, '"' | '\'' | ',' | ';' | '.' | '!' | '?' | '(' | ')' | '[' | ']' | '{' | '}'));
+    let core = credential_core(word);
     if core.len() < 8 {
         return false;
     }
@@ -1724,13 +1741,13 @@ fn redact_word(word: &str, pending: &mut Pending) -> String {
         Pending::Value => {
             // `Authorization: Bearer x`: the scheme word is kept and its value is masked.
             if is_auth_scheme(word) {
-                *pending = Pending::Credential { strict: true };
+                *pending = Pending::Credential { strict: true, bearer: is_bearer_scheme(word) };
                 return word.to_string();
             }
             return "[redacted]".to_string();
         }
-        Pending::Credential { strict } => {
-            if strict || looks_like_credential(word) {
+        Pending::Credential { strict, bearer } => {
+            if strict || (bearer && credential_core(word).len() >= 8) || looks_like_credential(word) {
                 return "[redacted]".to_string();
             }
             // Prose after a bare scheme: not a credential, so it is handled as an ordinary word below.
@@ -1740,7 +1757,7 @@ fn redact_word(word: &str, pending: &mut Pending) -> String {
     if is_auth_scheme(word) {
         // A scheme glued to a secret name (`Authorization:Basic`) is strict like the spaced form.
         let strict = word.find(['=', ':']).is_some_and(|i| is_secret_name(&word[..i]));
-        *pending = Pending::Credential { strict };
+        *pending = Pending::Credential { strict, bearer: is_bearer_scheme(word) };
         return word.to_string();
     }
     if let Some(masked) = mask_url_password(word) {
@@ -1755,7 +1772,7 @@ fn redact_word(word: &str, pending: &mut Pending) -> String {
                 return word.to_string();
             }
             if is_auth_scheme(value) {
-                *pending = Pending::Credential { strict: true };
+                *pending = Pending::Credential { strict: true, bearer: is_bearer_scheme(value) };
                 return word.to_string();
             }
             return format!("{}[redacted]", &word[..=i]);
