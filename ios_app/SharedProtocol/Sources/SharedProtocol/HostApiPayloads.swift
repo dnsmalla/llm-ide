@@ -225,11 +225,13 @@ public struct HostApiChatSessionsRequest: Codable, Equatable, Sendable {
     public var limit: Int?
     public var offset: Int?
     public var projectId: String?
+    public var surface: String?
 
-    public init(limit: Int? = nil, offset: Int? = nil, projectId: String? = nil) {
+    public init(limit: Int? = nil, offset: Int? = nil, projectId: String? = nil, surface: String? = nil) {
         self.limit = limit
         self.offset = offset
         self.projectId = projectId
+        self.surface = surface
     }
 }
 

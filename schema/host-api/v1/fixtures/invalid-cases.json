@@ -66,6 +66,11 @@
       "kind": "request",
       "at": ".x"
     },
+    "chat.sessions.surface-unknown.json": {
+      "command": "chat.sessions",
+      "kind": "request",
+      "at": ".surface"
+    },
     "chat.snapshot.message-missing-content.json": {
       "command": "chat.snapshot",
       "kind": "result",

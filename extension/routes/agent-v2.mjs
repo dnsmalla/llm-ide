@@ -35,7 +35,7 @@ import {
   markAgentSessionUsed,
   deleteAgentSession,
 } from '../kb/agent-sessions.mjs';
-import { recordUsage, pickMainModelRow, newTurnTokenTotals, countTurnTokens, usedUsdMonth, usdCapForModel, estimateTurnCostUsd } from '../kb/usage.mjs';
+import { recordUsage, pickMainModelRow, newTurnTokenTotals, countTurnTokens, chargeUsageToProject, usedUsdMonth, usdCapForModel, estimateTurnCostUsd } from '../kb/usage.mjs';
 import { usedUsdMonthForProject } from '../kb/project-usage.mjs';
 import { effectiveProjectGrant, getProject, getProjectMember, projectIdForFolder } from '../kb/projects.mjs';
 import { authorizeAction } from '../server/route-authority.mjs';
@@ -60,6 +60,8 @@ import {
   handleRouteGet, handleRoutePut, handleRouteHistory,
 } from './agent-v2-router.mjs';
 import { RouteError, deleteRoute, setHandoffPointer, recordRouteEvent, commitTurnUsage } from '../kb/chat-route.mjs';
+import { runTalkTurn } from './host-api/talk.mjs';
+import { resolveTier } from '../providers/tier-routing.mjs';
 import { buildHandoff } from '../providers/handoff.mjs';
 import { planContinuation } from '../providers/continuation.mjs';
 import { runClaude } from '../providers/runtime.mjs';
@@ -191,6 +193,12 @@ const turnSlots = new Semaphore(config.maxConcurrentTurns, { maxQueue: Math.max(
 
 function acquireTurnSlot(queueMs) {
   return turnSlots.acquire(queueMs).then(() => true, () => false);
+}
+
+/** Test hook: holds one global turn slot until the returned release() runs (the LLMIDE_MAX_TURNS gate). */
+export async function holdTurnSlotForTests() {
+  await turnSlots.acquire();
+  return () => turnSlots.release();
 }
 
 // The abort controller of each chat's in-flight turn, by the same lock key —
@@ -388,6 +396,46 @@ function updateRefusal() {
 // A session-router refusal (402 SESSION_TOKEN_LIMIT, 503 ROUTE_UNAVAILABLE): answered by sendRouteRefusal.
 const routeRefusal = (r) => ({ code: r.code, status: r.status, message: r.message, route: r });
 
+/** The session router's cap probe (402 SESSION_TOKEN_LIMIT), read-only: null when the chat may spend. Off unless LLMIDE_ROUTER=on. */
+function routeCapRefusal({ userId, chatSessionId, body }) {
+  if (!routerEnabled()) return null;
+  try {
+    const early = beginRouteTurn({
+      db: getDb(), userId, chatSessionId, apply: false, seed: routeSeedFrom(body, userId, getDb()),
+      requested: { provider: typeof body.provider === 'string' && body.provider ? body.provider : AGENT_SDK_PROVIDER, model: typeof body.model === 'string' ? body.model : null },
+    });
+    return early.refusal ? routeRefusal(early.refusal) : null;
+  } catch (err) {
+    if (err instanceof RouteError) return routeRefusal(err);
+    throw err;
+  }
+}
+
+/** The monthly USD caps, the member's then the project's, read from the ledger. Null when the turn may spend. */
+function usdCapRefusal({ userId, member, turnProjectId }) {
+  const db = getDb();
+  const usdCap = Number(member?.usdCapMonth ?? 0);
+  if (usdCap > 0 && usedUsdMonth(db, userId) >= usdCap) {
+    recordAudit(db, { userId, action: 'team.deny', outcome: 'denied', detail: { reason: 'usd_cap' } });
+    return { code: 'USD_CAP', status: 429, message: 'Monthly USD cap reached' };
+  }
+  const projectMember = turnProjectId ? getProjectMember(db, userId, turnProjectId) : null;
+  const projectCap = Number(projectMember?.usdCapMonth ?? 0);
+  const globalCap = Number(member?.usdCapMonth ?? 0);
+  if (turnProjectId && projectCap > 0 && (globalCap === 0 || projectCap <= globalCap)
+      && usedUsdMonthForProject(db, userId, turnProjectId) >= projectCap) {
+    recordAudit(db, { userId, action: 'team.deny', outcome: 'denied', detail: { reason: 'usd_cap' } });
+    return { code: 'USD_CAP', status: 429, message: 'Monthly USD cap reached' };
+  }
+  return null;
+}
+
+/** A refusal as a thrown Error carrying its code (and the cap's used/limit), for the in-process callers. */
+function refusalError(r) {
+  const details = r.route?.used !== undefined ? { details: { used: r.route.used, limit: r.route.limit } } : {};
+  return Object.assign(new Error(r.message), { code: r.code, ...details });
+}
+
 /** The HTTP io.refuse: the JSON answer each refusal always had. */
 function sendRefusal(req, res, r) {
   if (r.route) { sendRouteRefusal(req, res, r.route); return true; }
@@ -530,18 +578,8 @@ async function runV2Turn({ userId, chatSessionId, agentContext, message, body, d
   if (inFlightChatSessions.has(lockKey)) return io.refuse(turnInProgressRefusal());
   // Session router, early probe: a chat at its cap (or a route store that cannot be read) is refused
   // BEFORE the classifier's model call below. Read-only; the authoritative check runs under the lock.
-  if (routerEnabled()) {
-    try {
-      const early = beginRouteTurn({
-        db: getDb(), userId, chatSessionId, apply: false, seed: routeSeedFrom(body, userId, getDb()),
-        requested: { provider: typeof body.provider === 'string' && body.provider ? body.provider : AGENT_SDK_PROVIDER, model: typeof body.model === 'string' ? body.model : null },
-      });
-      if (early.refusal) return io.refuse(routeRefusal(early.refusal));
-    } catch (err) {
-      if (err instanceof RouteError) return io.refuse(routeRefusal(err));
-      throw err;
-    }
-  }
+  const routeEarly = routeCapRefusal({ userId, chatSessionId, body });
+  if (routeEarly) return io.refuse(routeEarly);
 
   // Mode resolution — parity with the legacy loop (the deleted
   // llm_agent/runtime/route.mjs): "auto" (the Mac client's default) classifies the message
@@ -603,7 +641,6 @@ async function runV2Turn({ userId, chatSessionId, agentContext, message, body, d
   }
   if (turnProjectId) body.projectId = turnProjectId;
   const projectGrant = turnProjectId ? effectiveProjectGrant(getDb(), userId, turnProjectId) : null;
-  const projectMember = turnProjectId ? getProjectMember(getDb(), userId, turnProjectId) : null;
   const authority = projectGrant
     ? { teamRole: projectGrant.role, maxMode: projectGrant.maxMode, usdCapMonth: projectGrant.usdCapMonth }
     // R-034 #1 / D1: a projectless turn is still clamped on a hub (a solo install is unchanged).
@@ -615,18 +652,8 @@ async function runV2Turn({ userId, chatSessionId, agentContext, message, body, d
     recordAudit(getDb(), { userId, action: 'team.deny', outcome: 'denied', detail: { reason: 'max_mode_none' } });
     return io.refuse({ code: 'ROLE_DENIED', status: 403, message: 'Your team role cannot run turns' });
   }
-  const usdCap = Number(member?.usdCapMonth ?? 0);
-  if (usdCap > 0 && usedUsdMonth(getDb(), userId) >= usdCap) {
-    recordAudit(getDb(), { userId, action: 'team.deny', outcome: 'denied', detail: { reason: 'usd_cap' } });
-    return io.refuse({ code: 'USD_CAP', status: 429, message: 'Monthly USD cap reached' });
-  }
-  const projectCap = Number(projectMember?.usdCapMonth ?? 0);
-  const globalCap = Number(member?.usdCapMonth ?? 0);
-  if (turnProjectId && projectCap > 0 && (globalCap === 0 || projectCap <= globalCap)
-      && usedUsdMonthForProject(getDb(), userId, turnProjectId) >= projectCap) {
-    recordAudit(getDb(), { userId, action: 'team.deny', outcome: 'denied', detail: { reason: 'usd_cap' } });
-    return io.refuse({ code: 'USD_CAP', status: 429, message: 'Monthly USD cap reached' });
-  }
+  const usdRefusal = usdCapRefusal({ userId, member, turnProjectId });
+  if (usdRefusal) return io.refuse(usdRefusal);
   const readOnly = requestedMode === AUTO_READ_ONLY;
   let mode;
   if (authority?.teamRole === 'viewer') {
@@ -698,21 +725,33 @@ async function runV2Turn({ userId, chatSessionId, agentContext, message, body, d
   // Global in-flight cap. Waiting can outlive the checks above (another turn may start or an update may
   // begin while queued), so both are re-checked after the slot is held.
   const queueMs = Number.isFinite(deps.turnQueueMs) ? deps.turnQueueMs : TURN_QUEUE_MS;
+  return withTurnSlotAndChatLock({
+    userId, chatSessionId, mode, turnStartedAt, queueMs, refuse: io.refuse,
+    run: () => runV2Stream(io, userId, chatSessionId, agentContext, mode, model, provider, effectiveMessage, body, deps, turnStartedAt),
+  });
+}
+
+/**
+ * The global turn slot (BUSY) and the per-chat lock (TURN_IN_PROGRESS), held for `run()` and released on every exit.
+ * Shared by runV2Turn and the Talk turn. `refuse(refusal)` answers a refusal (the HTTP JSON or a thrown Error).
+ */
+async function withTurnSlotAndChatLock({ userId, chatSessionId, mode, turnStartedAt, queueMs, refuse, run }) {
+  const lockKey = chatSessionLockKey(userId, chatSessionId);
   if (!(await acquireTurnSlot(queueMs))) {
-    return io.refuse({ code: 'BUSY', status: 429, message: 'The computer is busy with other turns — try again in a moment.' });
+    return refuse({ code: 'BUSY', status: 429, message: 'The computer is busy with other turns — try again in a moment.' });
   }
   let holdsChat = false;
   let endChatBusy = null;
   try {
-    if (inFlightChatSessions.has(lockKey)) return io.refuse(turnInProgressRefusal());
+    if (inFlightChatSessions.has(lockKey)) return refuse(turnInProgressRefusal());
     const updatingAfterQueue = updateRefusal();
-    if (updatingAfterQueue) return io.refuse(updatingAfterQueue);
+    if (updatingAfterQueue) return refuse(updatingAfterQueue);
     inFlightChatSessions.add(lockKey);
     holdsChat = true;
     endChatBusy = beginChatTurn();
     inFlightTurns.set(lockKey, { userId, chatSessionId, startedAt: turnStartedAt, mode });
     emitOsEvent(userId, 'turn-start');
-    return await runV2Stream(io, userId, chatSessionId, agentContext, mode, model, provider, effectiveMessage, body, deps, turnStartedAt);
+    return await run();
   } finally {
     if (typeof endChatBusy === 'function') endChatBusy();
     if (holdsChat) {
@@ -1320,15 +1359,59 @@ export async function startHostTurn({ userId, chatSessionId, message, files = []
   // A non-Bypass turn ends the chat's Bypass grant, as gateBypassRequest does on HTTP.
   if (hostApprovalEnabled()) bypassGrants.revoke(userId, chatSessionId);
   await runV2Turn({ userId, chatSessionId, agentContext, message, body, deps: { ...DEFAULT_DEPS, ...deps }, turnStartedAt: Date.now() }, {
-    refuse: (r) => {
-      // The same details.used/limit the HTTP 402 body carries (sendRouteRefusal).
-      const details = r.route?.used !== undefined ? { details: { used: r.route.used, limit: r.route.limit } } : {};
-      throw Object.assign(new Error(r.message), { code: r.code, ...details });
-    },
+    // The same details.used/limit the HTTP 402 body carries (sendRouteRefusal).
+    refuse: (r) => { throw refusalError(r); },
     start: () => {},
     send: onEvent,
     isGone: () => false,
     onGone: () => {},
     end: () => {},
+  });
+}
+
+/**
+ * One Talk turn (the phone's speaking practice) under the spend and load rules of runV2Turn: the updating
+ * refusal, the session cap (SESSION_TOKEN_LIMIT), the monthly USD caps, the global slot (BUSY) and the per-chat
+ * lock (TURN_IN_PROGRESS). Refusals throw with the engine's code, so the gateway answers them as it answers an
+ * engine refusal. The model call's usage lands in usage_ledger (monthly and project caps) and, with the router
+ * on, in the chat's session counter, as the engine's turns do.
+ */
+export async function startHostTalkTurn({ userId, chatSessionId, projectId = null, message, signal, onEvent, stream, queueMs = TURN_QUEUE_MS }) {
+  const db = getDb();
+  const refuse = (r) => { throw refusalError(r); };
+  const updating = updateRefusal();
+  if (updating) refuse(updating);
+  const early = routeCapRefusal({ userId, chatSessionId, body: {} });
+  if (early) refuse(early);
+  const member = getMember(db, userId);
+  if (!member) {
+    recordAudit(db, { userId, action: 'team.deny', outcome: 'denied', detail: { reason: 'no_member' } });
+    refuse({ code: 'ROLE_DENIED', status: 403, message: 'No team authority row for this account' });
+  }
+  const turnProjectId = projectId || null;
+  const authority = turnProjectId ? effectiveProjectGrant(db, userId, turnProjectId) : hubClampedMember(member, config.hub);
+  if ((authority?.maxMode ?? 'read_only') === 'none') {
+    recordAudit(db, { userId, action: 'team.deny', outcome: 'denied', detail: { reason: 'max_mode_none' } });
+    refuse({ code: 'ROLE_DENIED', status: 403, message: 'Your team role cannot run turns' });
+  }
+  const capRefusal = usdCapRefusal({ userId, member, turnProjectId });
+  if (capRefusal) refuse(capRefusal);
+  const route = resolveTier(userId, 'cheap', db);
+  return withTurnSlotAndChatLock({
+    userId, chatSessionId, mode: 'ask', turnStartedAt: Date.now(), queueMs, refuse,
+    run: async () => {
+      // Authoritative under the chat's lock, as runV2Stream does: a turn that queued past the cap is refused here.
+      const capped = routeCapRefusal({ userId, chatSessionId, body: {} });
+      if (capped) refuse(capped);
+      const totals = newTurnTokenTotals();
+      await countTurnTokens(totals, () => chargeUsageToProject(turnProjectId, () => runTalkTurn({
+        userId, chatSessionId, message, signal, onEvent, route, stream,
+      })));
+      if (routerEnabled() && totals.calls > 0) {
+        try { commitTurnUsage(db, userId, chatSessionId, totals, { provider: route?.provider, model: route?.model }); } catch (e) {
+          log.warn('talk_tokens_not_counted', { message: String(e?.message || e).slice(0, 120) });
+        }
+      }
+    },
   });
 }

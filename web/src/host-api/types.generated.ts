@@ -57,13 +57,13 @@ export interface HostApiCommandMap {
   "chat.cancel": { request: { projectId?: string }; result: { cancelled: boolean } };
   "chat.delete": { request: { projectId?: string; sessionId: string }; result: { deleted: boolean } };
   "chat.history": { request: { beforeSeq?: number; limit?: number; projectId?: string; sessionId: string }; result: { messages: Array<{ content: string; role: "user" | "assistant"; seq: number }>; nextBeforeSeq?: number } };
-  "chat.history.clear": { request: { projectId?: string; surface?: "ask" | "execute" }; result: { cleared: boolean } };
-  "chat.new": { request: { projectId?: string; surface?: "ask" | "execute" }; result: { sessionId: string } };
+  "chat.history.clear": { request: { projectId?: string; surface?: "ask" | "execute" | "talk" }; result: { cleared: boolean } };
+  "chat.new": { request: { projectId?: string; surface?: "ask" | "execute" | "talk" }; result: { sessionId: string } };
   "chat.options": { request: { projectId?: string }; result: { models: Array<{ label?: string; model: string }>; modes: Array<"auto" | "ask" | "plan" | "assist_plan" | "review" | "document" | "execute"> } };
   "chat.resume": { request: { projectId?: string; requestId: string }; result: { message?: string; state: "running" | "done" | "error" | "unknown"; stopReason?: string; text?: string; truncated?: boolean } };
-  "chat.send": { request: { attachments?: Array<{ name: string; text: string }>; mode?: "auto" | "ask" | "plan" | "assist_plan" | "review" | "document" | "execute"; model?: string; projectId?: string; surface?: "ask" | "execute"; text: string }; result: { accepted: boolean; requestId?: string } };
-  "chat.sessions": { request: { limit?: number; offset?: number; projectId?: string }; result: { nextOffset?: number; sessions: Array<{ id: string; phoneChat?: boolean; title: string; updatedAt: number }> } };
-  "chat.snapshot": { request: { limit?: number; projectId?: string; surface?: "ask" | "execute" }; result: { messages: Array<{ content: string; role: "user" | "assistant" }> } };
+  "chat.send": { request: { attachments?: Array<{ name: string; text: string }>; mode?: "auto" | "ask" | "plan" | "assist_plan" | "review" | "document" | "execute"; model?: string; projectId?: string; surface?: "ask" | "execute" | "talk"; text: string }; result: { accepted: boolean; requestId?: string } };
+  "chat.sessions": { request: { limit?: number; offset?: number; projectId?: string; surface?: "ask" | "execute" | "talk" }; result: { nextOffset?: number; sessions: Array<{ id: string; phoneChat?: boolean; title: string; updatedAt: number }> } };
+  "chat.snapshot": { request: { limit?: number; projectId?: string; surface?: "ask" | "execute" | "talk" }; result: { messages: Array<{ content: string; role: "user" | "assistant" }> } };
   "files.list": { request: { path?: string; projectId: string }; result: { entries: Array<{ kind: "file" | "dir"; name: string; path: string; size?: number }> } };
   "files.read": { request: { maxBytes?: number; path: string; projectId: string }; result: { size: number; text: string; truncated: boolean } };
   "files.stat": { request: { path: string; projectId: string }; result: { hash: string; mtimeMs: number; size: number } };
