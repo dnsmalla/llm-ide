@@ -200,6 +200,26 @@ fn whitespace_of_a_line_is_preserved() {
 }
 
 #[test]
+fn query_secrets_flags_spaced_values_and_other_schemes_are_masked() {
+    assert_eq!(
+        redact_line("GET https://api.x/v1?page=2&access_token=abc#top ok", &[]),
+        "GET https://api.x/v1?page=2&access_token=[redacted]#top ok"
+    );
+    assert_eq!(redact_line("run --token abc --api-key=xyz", &[]), "run --token [redacted] --api-key=[redacted]");
+    assert_eq!(redact_line("password = hunter2 done", &[]), "password = [redacted] done");
+    assert_eq!(redact_line("Authorization: Token abc123", &[]), "Authorization: Token [redacted]");
+    assert_eq!(redact_line("GH_TOKEN=abc apiKey: x", &[]), "GH_TOKEN=[redacted] apiKey: [redacted]");
+}
+
+#[test]
+fn counts_and_ordinary_words_are_not_secret_names() {
+    let line = "inputTokens=1200 outputTokens:300 maxTokens=4096 --max-tokens 300 keyboard=us monkey:1";
+    assert_eq!(redact_line(line, &[]), line);
+    // The word `token` in prose is not a value announcement.
+    assert_eq!(redact_line("the token expired at noon", &[]), "the token expired at noon");
+}
+
+#[test]
 fn stop_leaves_stopped_where_shutdown_leaves_ready_so_start_can_run_again() {
     let host = CoreHost::new();
     lock(&host.inner.status).state = Phase::Ready;

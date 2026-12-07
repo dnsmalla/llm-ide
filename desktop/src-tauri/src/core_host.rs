@@ -1669,6 +1669,8 @@ enum Pending {
     Plain,
     /// A secret name whose value comes in the next word (`password:` then `hunter2`).
     Value,
+    /// A bare secret name: a lone `=` or `:` next makes the word after it the value (`password = hunter2`).
+    Name,
     /// An auth scheme whose credential comes next. `strict` is set when a secret name came before the scheme
     /// (`Authorization: Bearer x`): that next word is always masked. A bare scheme in prose is not strict.
     /// `bearer` marks the `Bearer` scheme: its token is never prose, so any 8+ character word after it is masked.
@@ -1726,12 +1728,72 @@ fn looks_like_credential(word: &str) -> bool {
     core.len() >= 20 || mixed_case || core.chars().any(|c| c.is_ascii_digit() || matches!(c, '+' | '/' | '=' | '.' | '_' | '-'))
 }
 
-/// True when a name is a secret name (`password`, `token`, ...), matched as a substring.
+/// True when a name is a secret name (`password`, `GH_TOKEN`, `apiKey`, `x-api-key`, `accesstoken`). Matched per
+/// name segment (split on punctuation and camelCase), so counts and words such as `inputTokens`, `maxTokens` and
+/// `keyboard` stay visible; a glued compound counts when it ends in a long secret word (`clientsecret`).
 fn is_secret_name(name: &str) -> bool {
-    const SECRET_WORDS: [&str; 8] =
-        ["secret", "token", "key", "password", "passwd", "authorization", "cookie", "credential"];
-    let lower = name.to_ascii_lowercase();
-    SECRET_WORDS.iter().any(|w| lower.contains(w))
+    const EXACT: [&str; 12] = [
+        "secret", "token", "key", "password", "passwd", "authorization", "cookie", "credential", "credentials",
+        "apikey", "privatekey", "accesskey",
+    ];
+    const SUFFIX: [&str; 4] = ["token", "secret", "password", "passwd"];
+    name_segments(name)
+        .iter()
+        .any(|seg| EXACT.contains(&seg.as_str()) || SUFFIX.iter().any(|w| seg.len() > w.len() && seg.ends_with(w)))
+}
+
+/// Lower-cased segments of a name: split on every non-alphanumeric character and before an upper-case letter that
+/// follows a lower-case one (`inputTokens` gives `input`, `tokens`).
+fn name_segments(name: &str) -> Vec<String> {
+    let mut segs = Vec::new();
+    let mut cur = String::new();
+    let mut prev_lower = false;
+    for c in name.chars() {
+        if !c.is_ascii_alphanumeric() || (c.is_ascii_uppercase() && prev_lower) {
+            if !cur.is_empty() {
+                segs.push(std::mem::take(&mut cur));
+            }
+        }
+        if c.is_ascii_alphanumeric() {
+            cur.push(c.to_ascii_lowercase());
+        }
+        prev_lower = c.is_ascii_lowercase();
+    }
+    if !cur.is_empty() {
+        segs.push(cur);
+    }
+    segs
+}
+
+/// Schemes other than `Bearer`/`Basic` that come before a credential right after a secret name
+/// (`Authorization: Token abc`). Only recognised there, so the word `token` in prose stays ordinary.
+fn is_other_scheme(word: &str) -> bool {
+    const SCHEMES: [&str; 7] = ["token", "digest", "bot", "ssws", "negotiate", "ntlm", "dpop"];
+    let core = credential_core(word);
+    core.chars().next().is_some_and(|c| c.is_ascii_uppercase()) && SCHEMES.contains(&core.to_ascii_lowercase().as_str())
+}
+
+/// The word with the values of secret-named query parameters masked (`/v1?token=abc&page=2`); `None` when none is.
+fn mask_query_secrets(word: &str) -> Option<String> {
+    let q = word.find('?')? + 1;
+    let end = word[q..].find('#').map_or(word.len(), |i| q + i);
+    let mut out = word[..q].to_string();
+    let mut changed = false;
+    for (i, pair) in word[q..end].split('&').enumerate() {
+        if i > 0 {
+            out.push('&');
+        }
+        match pair.split_once('=') {
+            Some((name, value)) if is_secret_name(name) && !value.is_empty() => {
+                out.push_str(name);
+                out.push_str("=[redacted]");
+                changed = true;
+            }
+            _ => out.push_str(pair),
+        }
+    }
+    out.push_str(&word[end..]);
+    changed.then_some(out)
 }
 
 /// Masks one word. `pending` says what the previous word announced: a secret name's value, or the credential after an
@@ -1740,12 +1802,17 @@ fn redact_word(word: &str, pending: &mut Pending) -> String {
     match std::mem::replace(pending, Pending::Plain) {
         Pending::Value => {
             // `Authorization: Bearer x`: the scheme word is kept and its value is masked.
-            if is_auth_scheme(word) {
+            if is_auth_scheme(word) || is_other_scheme(word) {
                 *pending = Pending::Credential { strict: true, bearer: is_bearer_scheme(word) };
                 return word.to_string();
             }
             return "[redacted]".to_string();
         }
+        Pending::Name if word == "=" || word == ":" => {
+            *pending = Pending::Value;
+            return word.to_string();
+        }
+        Pending::Name => {}
         Pending::Credential { strict, bearer } => {
             if strict || (bearer && credential_core(word).len() >= 8) || looks_like_credential(word) {
                 return "[redacted]".to_string();
@@ -1760,8 +1827,19 @@ fn redact_word(word: &str, pending: &mut Pending) -> String {
         *pending = Pending::Credential { strict, bearer: is_bearer_scheme(word) };
         return word.to_string();
     }
-    if let Some(masked) = mask_url_password(word) {
+    let url_masked = mask_url_password(word);
+    if let Some(masked) = mask_query_secrets(url_masked.as_deref().unwrap_or(word)) {
         return masked;
+    }
+    if let Some(masked) = url_masked {
+        return masked;
+    }
+    // `--token abc`: a secret-named flag takes the next word as its value.
+    if let Some(flag) = word.strip_prefix('-') {
+        if !flag.contains(['=', ':']) && is_secret_name(flag.trim_start_matches('-')) {
+            *pending = Pending::Value;
+            return word.to_string();
+        }
     }
     if let Some(i) = word.find(['=', ':']) {
         let name = &word[..i];
@@ -1781,6 +1859,9 @@ fn redact_word(word: &str, pending: &mut Pending) -> String {
     let known = mask_secret_runs(word);
     if known != word {
         return known;
+    }
+    if !word.contains(['=', ':']) && is_secret_name(credential_core(word)) {
+        *pending = Pending::Name;
     }
     let core = word.trim_matches(|c: char| matches!(c, '"' | '\'' | ',' | '{' | '}' | '[' | ']' | '(' | ')' | ';'));
     let opaque = core.len() >= 24
