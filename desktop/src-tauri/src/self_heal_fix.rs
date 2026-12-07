@@ -88,9 +88,13 @@ pub fn valid_run_id(id: &str) -> bool {
 /// The verifier's own files: every file that configures a gate `make regression` runs, so an edit to one can never
 /// make the gate pass by weakening it. Not protected on purpose: test files (a fix may change them; the UI warns,
 /// see `is_test_path`), source, and Cargo (`make regression` never runs cargo).
-/// - `Makefile`, `*.mk`: the gate targets themselves.
+/// - `makefile`, `gnumakefile`, `*.mk`: the gate targets themselves. GNU make reads `GNUmakefile` before `makefile` before
+///   `Makefile`, so every spelling is protected.
 /// - `scripts/` (any depth), `*.sh`: `self-heal-verify.sh`, the ratchet, conformance and the desktop check scripts.
-/// - `package.json`, `package-lock.json`, `.npmrc`: the npm scripts and the pinned installs they run with.
+/// - `package.json`, `package-lock.json`, `.npmrc`, `.yarnrc`, `.yarnrc.yml`, `bunfig.toml`: the npm/yarn/bun scripts and
+///   the pinned installs they run with.
+/// - `pyproject.toml`: the Python tool settings (pytest, ruff, build backend) the Python checks run with.
+/// - `.husky/`: git hooks that run the checks before a commit or push.
 /// - `eslint*.config.*`, `.eslintrc*`: the ESLint configs `lint-ui` and the extension lint run with.
 /// - `tsconfig*.json`: the type-check configs `typecheck-desktop` and the UI type-check run with.
 /// - `.github/`, `.gitlab/`, `.gitlab-ci.yml`: CI configuration.
@@ -99,15 +103,24 @@ pub fn valid_run_id(id: &str) -> bool {
 ///   hooks and test-runner configs the checks load.
 ///
 /// `scripts/ui-lint-baseline.json` is under `scripts/`, so it is covered there.
+///
+/// NOTE: the match is on the ASCII-lowercased path. macOS volumes are case-insensitive by default, so `Package.JSON`,
+/// `.SH` or `Scripts/` are the same files as the listed names, and a case-sensitive match lets an agent edit them.
 pub fn protected(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    let path = lower.as_str();
     let name = path.rsplit('/').next().unwrap_or(path);
     let dirs = &path.split('/').collect::<Vec<&str>>()[..path.matches('/').count()];
     let in_dir = |dir: &str| dirs.contains(&dir);
-    name == "Makefile"
+    matches!(name, "makefile" | "gnumakefile")
         || name.ends_with(".mk")
         || in_dir("scripts")
         || name.ends_with(".sh")
-        || matches!(name, "package.json" | "package-lock.json" | ".npmrc")
+        || matches!(
+            name,
+            "package.json" | "package-lock.json" | ".npmrc" | ".yarnrc" | ".yarnrc.yml" | "bunfig.toml" | "pyproject.toml"
+        )
+        || in_dir(".husky")
         || (name.starts_with("eslint") && name.contains(".config."))
         || name.starts_with(".eslintrc")
         || (name.starts_with("tsconfig") && name.ends_with(".json"))
@@ -1083,6 +1096,31 @@ mod tests {
             "extension/src/eslint-helpers.ts", "desktop/src-tauri/src/tsconfig_notes.rs", "desktop/src-tauri/Cargo.toml",
             "ui/screens/settings/tests/self-heal-run.test.ts", "extension/tests/a.test.mjs",
         ] {
+            assert!(!protected(p), "{p} must not be protected");
+        }
+    }
+
+    #[test]
+    fn protected_matches_every_make_file_name_and_case_variant() {
+        // GNU make's own file names: `GNUmakefile` wins over `makefile`, which wins over `Makefile`.
+        for p in ["GNUmakefile", "gnumakefile", "makefile", "GNUMAKEFILE", "tools/makefile", "Makefile"] {
+            assert!(protected(p), "{p} must be protected");
+        }
+        // Case variants of the existing list (APFS is case-insensitive).
+        for p in ["Package.JSON", "PACKAGE-LOCK.json", "Scripts/run.txt", "x/SCRIPTS/y", "build/CHECK.SH", "mk/GATES.MK", "Desktop/Build.RS"] {
+            assert!(protected(p), "{p} must be protected");
+        }
+        for p in [".husky/pre-commit", ".Husky/pre-push", "web/.husky/commit-msg"] {
+            assert!(protected(p), "{p} must be protected");
+        }
+        for p in ["pyproject.toml", "PyProject.toml", "services/api/pyproject.toml"] {
+            assert!(protected(p), "{p} must be protected");
+        }
+        for p in [".yarnrc", ".YARNRC", ".yarnrc.yml", "bunfig.toml", "Bunfig.toml", ".npmrc", "web/.NPMRC"] {
+            assert!(protected(p), "{p} must be protected");
+        }
+        // Names that only contain a protected word are not the protected file.
+        for p in ["docs/makefile-notes.md", "makefile.txt", "src/pyproject_helpers.py", "docs/husky.md"] {
             assert!(!protected(p), "{p} must not be protected");
         }
     }
