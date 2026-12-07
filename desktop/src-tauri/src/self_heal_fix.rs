@@ -383,8 +383,8 @@ fn sandboxed(command: &str, wt: &Path, dir: &Path) -> Result<String, String> {
     let no_sandbox = no_sandbox_opt_in();
     // macOS uses Seatbelt, which needs no probe; elsewhere bwrap is probed once per verify.
     let bwrap = if cfg!(target_os = "macos") { None } else { usable_bwrap() };
-    // The unset runs in the outer shell, before (never inside) the sandboxed command, which inherits the result.
-    sandbox_command(command, wt, dir, no_sandbox, bwrap).map(|c| format!("{}{c}", unset_secret_env()))
+    // Credential-named env vars are already removed from every stage command (workspace-core strip_credential_env).
+    sandbox_command(command, wt, dir, no_sandbox, bwrap)
 }
 
 /// The verify command for an explicit sandbox choice: `no_sandbox` is the opt-in, `bwrap` the usable bubblewrap on
@@ -415,16 +415,6 @@ fn sandbox_command(command: &str, wt: &Path, dir: &Path, no_sandbox: bool, bwrap
     let args = bwrap_args(&canon(wt), &canon(&git_dir), &canon(&home), &canon(&std::env::temp_dir()));
     let args: Vec<String> = args.iter().map(|a| sh_quote(a)).collect();
     Ok(format!("env -u SSH_AUTH_SOCK {} {} -- sh -c {}", sh_quote(&bwrap.to_string_lossy()), args.join(" "), sh_quote(command)))
-}
-
-/// Names of environment variables that look like credentials (`GH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, `*_API_KEY`,
-/// `NPM_CONFIG__AUTH`...). The network stays open during verify, so none of them may reach the agent's code.
-const SECRET_ENV_RE: &str = "TOKEN|SECRET|PASSW|API_?KEY|ACCESS_KEY|PRIVATE_KEY|CREDENTIAL|_AUTH|AUTH_";
-
-/// A shell prefix that unsets every such variable, read when the command runs so a Loop environment's values are
-/// covered too. A multi-line value can yield a bogus name; unsetting a variable that does not exist is harmless.
-fn unset_secret_env() -> String {
-    format!("unset $(env | sed -n 's/^\\([A-Za-z_][A-Za-z0-9_]*\\)=.*/\\1/p' | grep -iE '{SECRET_ENV_RE}'); ")
 }
 
 /// Why a verify run cannot be confined, for the given target OS. Linux is the only platform with a bubblewrap sandbox to
