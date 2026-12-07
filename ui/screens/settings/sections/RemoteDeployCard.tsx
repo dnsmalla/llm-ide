@@ -4,6 +4,7 @@
 import { useState, type ReactNode } from "react";
 import { useEnv, useModel, useStore } from "../context.tsx";
 import { Button, ErrorText } from "../ui.tsx";
+import { Form } from "@llmide/ui-kit";
 import type { RemoteServerConfig } from "../host.ts";
 import { canDeploy, deployReady, describeDeployCode, RemoteDeployModel, type DeployIo } from "../remote-deploy-model.ts";
 import { AgentSdkModel, busyNote } from "../app-model.ts";
@@ -59,33 +60,37 @@ export default function RemoteDeployCard({ config }: { config: RemoteServerConfi
     <div className="st-note" role="group" aria-label="Deploy the hub">
       <span className="st-label">Deploy the hub</span>
       <p className="st-hint">The deploy adds a dedicated service user and installs the hub as a background service on the server, generates its secrets, and serves it over HTTPS through nginx. An existing hub is backed up first. Nothing changes until you confirm.</p>
-      <label className="st-field">
-        <span className="st-label">Hub domain</span>
-        <input className="st-input" value={s.domain} onChange={(e) => m.setDomain(e.currentTarget.value)} placeholder="hub.example.com" spellCheck={false} />
-        <span className="st-hint">The certificate must already exist for this name (certbot).</span>
-      </label>
-      <label className="st-row">
-        <input type="checkbox" checked={s.reviewAck} onChange={(e) => m.setReviewAck(e.currentTarget.checked)} />
-        <span>External security review completed or explicitly accepted for this public hub</span>
-      </label>
-      <div className="st-row">
-        <Button disabled={s.phase === "planning" || s.phase === "deploying" || !s.reviewAck} onClick={() => void m.preflight()}>{s.phase === "planning" ? "Checking…" : "Run preflight"}</Button>
-        <Button disabled={s.phase === "bootstrapping" || s.phase === "deploying"} onClick={() => void m.bootstrapHelper()}>{s.phase === "bootstrapping" ? "Installing…" : "Install helper"}</Button>
-      </div>
+      <Form onSubmit={() => void m.preflight()}>
+        <label className="st-field">
+          <span className="st-label">Hub domain</span>
+          <input className="st-input" value={s.domain} onChange={(e) => m.setDomain(e.currentTarget.value)} placeholder="hub.example.com" spellCheck={false} />
+          <span className="st-hint">The certificate must already exist for this name (certbot).</span>
+        </label>
+        <label className="st-row">
+          <input type="checkbox" checked={s.reviewAck} onChange={(e) => m.setReviewAck(e.currentTarget.checked)} />
+          <span>External security review completed or explicitly accepted for this public hub</span>
+        </label>
+        <div className="st-row">
+          <Button type="submit" disabled={s.phase === "planning" || s.phase === "deploying" || !s.reviewAck}>{s.phase === "planning" ? "Checking…" : "Run preflight"}</Button>
+          <Button disabled={s.phase === "bootstrapping" || s.phase === "deploying"} onClick={() => void m.bootstrapHelper()}>{s.phase === "bootstrapping" ? "Installing…" : "Install helper"}</Button>
+        </div>
+      </Form>
       {s.bootstrap && !s.bootstrap.installed ? <p className="st-hint" role="alert">{s.bootstrap.command}</p> : null}
       {s.plan ? (
         <div className="st-stack">
           <p className="st-hint">{s.plan.blockers.length ? `Cannot deploy yet: ${s.plan.blockers.map(describeDeployCode).join("; ")}.` : "Nothing blocks this deploy."}</p>
           {s.plan.warnings.length ? <p className="st-hint">Note: {s.plan.warnings.map(describeDeployCode).join("; ")}.</p> : null}
           <ol className="st-hint">{s.plan.stages.map((st) => <li key={st.id}>{st.title} — {st.detail}</li>)}</ol>
-          <label className="st-field">
-            <span className="st-label">Type {s.plan.confirmation} to confirm</span>
-            <input className="st-input" value={s.confirmation} onChange={(e) => m.setConfirmation(e.currentTarget.value)} spellCheck={false} />
-          </label>
-          <div className="st-row">
-            <Button tone="primary" disabled={!canDeploy(s)} onClick={() => void m.deploy()}>{s.phase === "deploying" ? "Deploying…" : "Deploy"}</Button>
-            <Button disabled={s.phase === "deploying"} onClick={() => void (async () => { if (await idleOrForced()) await m.rollback(forceBusy); })()}>Roll back</Button>
-          </div>
+          <Form onSubmit={() => void m.deploy()}>
+            <label className="st-field">
+              <span className="st-label">Type {s.plan.confirmation} to confirm</span>
+              <input className="st-input" value={s.confirmation} onChange={(e) => m.setConfirmation(e.currentTarget.value)} spellCheck={false} />
+            </label>
+            <div className="st-row">
+              <Button tone="primary" type="submit" disabled={!canDeploy(s)}>{s.phase === "deploying" ? "Deploying…" : "Deploy"}</Button>
+              <Button disabled={s.phase === "deploying"} onClick={() => void (async () => { if (await idleOrForced()) await m.rollback(forceBusy); })()}>Roll back</Button>
+            </div>
+          </Form>
         </div>
       ) : null}
       {s.report ? (
@@ -108,11 +113,13 @@ export default function RemoteDeployCard({ config }: { config: RemoteServerConfi
       <ErrorText text={s.error} />
       <div className="st-note">
         <span className="st-label">Operations</span>
-        <div className="st-row">
-          <input className="st-input" value={version} onChange={(e) => setVersion(e.currentTarget.value)} placeholder="Hub version (x.y.z)" />
-          <input className="st-input" value={updateConfirm} onChange={(e) => setUpdateConfirm(e.currentTarget.value)} placeholder={`Type ${config.host} to update`} />
-          <Button disabled={ops.busy !== null || !version.trim() || updateConfirm !== config.host} onClick={() => void run("update")}>{ops.busy === "update" ? "Updating…" : "Update hub"}</Button>
-        </div>
+          <Form onSubmit={() => void run("update")}>
+            <div className="st-row">
+              <input className="st-input" value={version} onChange={(e) => setVersion(e.currentTarget.value)} placeholder="Hub version (x.y.z)" />
+              <input className="st-input" value={updateConfirm} onChange={(e) => setUpdateConfirm(e.currentTarget.value)} placeholder={`Type ${config.host} to update`} />
+              <Button type="submit" disabled={ops.busy !== null || !version.trim() || updateConfirm !== config.host}>{ops.busy === "update" ? "Updating…" : "Update hub"}</Button>
+            </div>
+          </Form>
         <label className="st-row">
           <input type="checkbox" checked={forceBusy} onChange={(e) => setForceBusy(e.currentTarget.checked)} />
           <span>Force the restart while chats or Loop runs are in progress</span>
@@ -122,11 +129,13 @@ export default function RemoteDeployCard({ config }: { config: RemoteServerConfi
           <Button disabled={ops.busy !== null} onClick={() => void run("logs")}>{ops.busy === "logs" ? "Reading…" : "Show logs"}</Button>
           <Button disabled={ops.busy !== null} onClick={() => void run("diag")}>{ops.busy === "diag" ? "Checking…" : "Diagnostics"}</Button>
         </div>
-        <div className="st-row">
-          <input className="st-input" value={uninstallConfirm} onChange={(e) => setUninstallConfirm(e.currentTarget.value)} placeholder={`Type ${config.host} to uninstall (data is kept)`} />
-          <Button tone="danger" disabled={ops.busy !== null || uninstallConfirm !== config.host} onClick={() => void run("uninstall")}>{ops.busy === "uninstall" ? "Removing…" : "Uninstall"}</Button>
-        </div>
-        {ops.note ? <p className="st-ok" role="status">{ops.note}</p> : null}
+          <Form onSubmit={() => void run("uninstall")}>
+            <div className="st-row">
+              <input className="st-input" value={uninstallConfirm} onChange={(e) => setUninstallConfirm(e.currentTarget.value)} placeholder={`Type ${config.host} to uninstall (data is kept)`} />
+              <Button tone="danger" type="submit" disabled={ops.busy !== null || uninstallConfirm !== config.host}>{ops.busy === "uninstall" ? "Removing…" : "Uninstall"}</Button>
+            </div>
+          </Form>
+        {ops.note ?<p className="st-ok" role="status">{ops.note}</p> : null}
         <ErrorText text={ops.error} />
         {ops.diag ? <p className="st-hint" role="status">{ops.diag}</p> : null}
         {ops.logs ? <pre className="st-log" aria-label="Hub logs">{ops.logs}</pre> : null}

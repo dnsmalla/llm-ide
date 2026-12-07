@@ -8,7 +8,7 @@
 //  - Every long action shows progress and has a Stop button; an error is shown in our words (source-core.ts).
 //  - Destructive actions (disconnect, remove) ask first and say exactly what is and is not deleted.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { StatusBanner } from "@llmide/ui-kit";
+import { Form, isImeKey, StatusBanner } from "@llmide/ui-kit";
 import type { LibraryExtension } from "../LibraryNav";
 import { Dialog } from "../write/Dialog";
 import type { WriteHost } from "../write/write-host.ts";
@@ -144,7 +144,8 @@ export function SecretField({ env, label, secretKey, kind, saved, onSaved, onTes
         </span>
       </label>
       <div className="lib-editor-bar">
-        <input id={`secret-${secretKey}`} type="password" autoComplete="off" spellCheck={false} value={value} placeholder={saved ? "Saved. Type to replace." : "Paste the value"} onChange={(e) => { setValue(e.target.value); setNote(null); }} aria-invalid={problem !== null} />
+        {/* Not a <form>: SecretField sits inside the IMAP, Gmail and Box groups' forms, and nested forms are invalid. Enter is handled here instead so it does not submit the enclosing group. */}
+        <input id={`secret-${secretKey}`} type="password" autoComplete="off" spellCheck={false} value={value} placeholder={saved ? "Saved. Type to replace." : "Paste the value"} onChange={(e) => { setValue(e.target.value); setNote(null); }} onKeyDown={(e) => { if (e.key === "Enter" && !isImeKey(e)) { e.preventDefault(); if (!task.busy && value !== "") save(); } }} aria-invalid={problem !== null} />
         <button type="button" className="lib-btn" onClick={save} disabled={task.busy || value === ""}>
           {saved ? "Replace" : "Save"}
         </button>
@@ -264,6 +265,7 @@ export function EmailPane({ env }: { env: PaneEnv }): ReactNode {
       <PersistNote persisted={persisted} />
       <section className="lib-pane-section" aria-label="Mailbox settings">
         <h3>Mailbox</h3>
+        <Form onSubmit={saveSettings}>
         <Field label="IMAP server" error={problems.host}>
           <input type="text" value={cfg.host} onChange={(e) => set("host", e.target.value)} aria-invalid={!!problems.host} />
         </Field>
@@ -310,7 +312,7 @@ export function EmailPane({ env }: { env: PaneEnv }): ReactNode {
         />
         <p className="lib-muted">{T.EMAIL_GOOGLE_POINTER}</p>
         <div className="lib-editor-bar">
-          <button type="button" className="lib-btn lib-btn-primary" onClick={saveSettings} disabled={!valid || saved}>
+          <button type="submit" className="lib-btn lib-btn-primary" disabled={!valid || saved}>
             Save settings
           </button>
           <button
@@ -327,6 +329,7 @@ export function EmailPane({ env }: { env: PaneEnv }): ReactNode {
             Test connection
           </button>
         </div>
+        </Form>
       </section>
       <section className="lib-pane-section" aria-label="Fetch">
         <h3>Fetch</h3>
@@ -413,6 +416,7 @@ export function GmailEasyCard({ env }: { env: PaneEnv }): ReactNode {
         </button>
       </p>
       <PersistNote persisted={persisted} />
+      <Form onSubmit={() => { update({ email: cfg }); setSaved(true); setInfo("Saved. Press Fetch new mail, or Start from now to import only mail that arrives from now on."); }}>
       <Field label="Gmail address" error={addrProblem ?? undefined}>
         <input type="text" autoComplete="off" spellCheck={false} value={address} onChange={(e) => { setAddress(e.target.value); setSaved(false); }} aria-invalid={addrProblem !== null} />
       </Field>
@@ -429,16 +433,7 @@ export function GmailEasyCard({ env }: { env: PaneEnv }): ReactNode {
         }}
       />
       <div className="lib-editor-bar">
-        <button
-          type="button"
-          className="lib-btn lib-btn-primary"
-          disabled={address === "" || addrProblem !== null || saved}
-          onClick={() => {
-            update({ email: cfg });
-            setSaved(true);
-            setInfo("Saved. Press Fetch new mail, or Start from now to import only mail that arrives from now on.");
-          }}
-        >
+        <button type="submit" className="lib-btn lib-btn-primary" disabled={address === "" || addrProblem !== null || saved}>
           Save address
         </button>
         <button
@@ -458,6 +453,7 @@ export function GmailEasyCard({ env }: { env: PaneEnv }): ReactNode {
           Start from now
         </button>
       </div>
+      </Form>
       <FetchStatus p={progress} onStop={task.stop} busy={task.busy} />
       {progress.phase === "error" && progress.error && <StatusBanner severity="error" message={`${sourceErrorText(progress.error, "the mailbox")}${progress.serverCode ? ` (${progress.serverCode})` : ""}`} />}
       {info && <StatusBanner severity="info" message={info} onDismiss={() => setInfo(null)} />}
@@ -616,31 +612,34 @@ export function SlackPane({ env }: { env: PaneEnv }): ReactNode {
           </ul>
         )}
         <div className="lib-editor-bar">
+          <Form onSubmit={() => {
+            toggle({ id: manual.trim(), name: "" });
+            setManual("");
+          }}>
           <Field label="Add a channel by id" error={manual !== "" && !validateSlackChannelId(manual) ? "Channel ids start with C, G or D (open the channel's details in Slack)." : undefined}>
             <input type="text" value={manual} onChange={(e) => setManual(e.target.value.toUpperCase())} />
           </Field>
           <button
-            type="button"
+            type="submit"
             className="lib-btn"
             disabled={!validateSlackChannelId(manual) || chosen.has(manual.trim())}
-            onClick={() => {
-              toggle({ id: manual.trim(), name: "" });
-              setManual("");
-            }}
           >
             Add
           </button>
+          </Form>
         </div>
         <p className="lib-muted" aria-live="polite">
           {cfg.channels.length === 0 ? "No channels chosen." : `Chosen: ${cfg.channels.map((c) => `#${c.name || c.id}`).join(", ")}`}
         </p>
         {problems.channels && cfg.channels.length > 0 && <span className="lib-muted">{problems.channels}</span>}
+        <Form onSubmit={() => { update({ slack: cfg }); setSaved(true); setInfo("Settings saved."); }}>
         <Field label="Days to look back on each fetch" error={problems.lookbackDays}>
           <input type="number" min={1} max={90} value={cfg.lookbackDays} onChange={(e) => { setCfg((x) => ({ ...x, lookbackDays: Number(e.target.value) })); setSaved(false); }} />
         </Field>
-        <button type="button" className="lib-btn lib-btn-primary" disabled={!valid || saved} onClick={() => { update({ slack: cfg }); setSaved(true); setInfo("Settings saved."); }}>
+        <button type="submit" className="lib-btn lib-btn-primary" disabled={!valid || saved}>
           Save settings
         </button>
+        </Form>
       </section>
       <section className="lib-pane-section" aria-label="Fetch">
         <h3>Fetch</h3>
@@ -722,6 +721,7 @@ export function BoxPane({ env }: { env: PaneEnv }): ReactNode {
       <PersistNote persisted={persisted} />
       <section className="lib-pane-section" aria-label="Box settings">
         <h3>Folder and app</h3>
+        <Form onSubmit={() => { update({ box: cfg }); setSaved(true); setInfo("Settings saved."); }}>
         <Field label="Client ID" error={problems.clientId}>
           <input type="text" autoComplete="off" value={cfg.clientId} onChange={(e) => set("clientId", e.target.value)} aria-invalid={!!problems.clientId} />
         </Field>
@@ -748,7 +748,7 @@ export function BoxPane({ env }: { env: PaneEnv }): ReactNode {
           </button>
         </p>
         <div className="lib-editor-bar">
-          <button type="button" className="lib-btn lib-btn-primary" disabled={!valid || saved} onClick={() => { update({ box: cfg }); setSaved(true); setInfo("Settings saved."); }}>
+          <button type="submit" className="lib-btn lib-btn-primary" disabled={!valid || saved}>
             Save settings
           </button>
           <button
@@ -765,6 +765,7 @@ export function BoxPane({ env }: { env: PaneEnv }): ReactNode {
             Test connection
           </button>
         </div>
+        </Form>
       </section>
       <section className="lib-pane-section" aria-label="Index">
         <h3>Index</h3>
@@ -911,6 +912,11 @@ export function ReposPane({ env }: { env: PaneEnv }): ReactNode {
       <section className="lib-pane-section" aria-label="GitHub issues">
         <h3>GitHub issues</h3>
         <p className="lib-muted">{T.GITHUB_NOTE}</p>
+        <Form onSubmit={() => void task.run(async (signal) => {
+          update({ github: gh });
+          const res = await indexGithubIssues(env.core, gh, signal);
+          setInfo(`Indexed issues of ${gh.repo}: ${describe(res.counts)}.`);
+        })}>
         <Field label="Repository (owner/name)" error={gh.repo !== "" ? ghProblems.repo : undefined}>
           <input type="text" value={gh.repo} onChange={(e) => setGh((g) => ({ ...g, repo: e.target.value }))} />
         </Field>
@@ -922,19 +928,13 @@ export function ReposPane({ env }: { env: PaneEnv }): ReactNode {
           </select>
         </Field>
         <button
-          type="button"
+          type="submit"
           className="lib-btn"
           disabled={Object.keys(ghProblems).length > 0 || task.busy}
-          onClick={() =>
-            void task.run(async (signal) => {
-              update({ github: gh });
-              const res = await indexGithubIssues(env.core, gh, signal);
-              setInfo(`Indexed issues of ${gh.repo}: ${describe(res.counts)}.`);
-            })
-          }
         >
           Index issues
         </button>
+        </Form>
       </section>
       <PersistNote persisted={persisted} />
       {info && <StatusBanner severity="info" message={info} onDismiss={() => setInfo(null)} />}

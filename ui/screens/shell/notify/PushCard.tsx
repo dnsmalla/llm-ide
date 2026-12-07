@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, call } from "../../settings/core-api.ts";
 import { useEnv } from "../../settings/context.tsx";
-import { Button, ErrorText, Field } from "@llmide/ui-kit";
+import { Button, ErrorText, Field, Form } from "@llmide/ui-kit";
 
 export interface PushDevice { deviceId: string; name: string; kind: "webpush" | "apns"; lastResult: string | null; lastAt: number | null }
 export interface PushStatus { served: boolean; apns: { configured: boolean; keyId: string | null; teamId: string | null }; devices: PushDevice[] }
@@ -62,9 +62,11 @@ export function PushBody({ status, error, onSave, onRemove }: { status: PushStat
           <Field label="Apple Push key (.p8)" hint="From developer.apple.com → Keys, with Apple Push Notifications service enabled. Stored in this computer's vault and never shown again.">
             <input type="file" accept=".p8" aria-label="Apple Push key file" onChange={(e) => { const f = e.currentTarget.files?.[0]; if (f) void f.text().then(setKey); }} />
           </Field>
-          <Field label="Key ID"><input value={keyId} maxLength={10} aria-label="Key ID" onChange={(e) => setKeyId(e.currentTarget.value.trim().toUpperCase())} /></Field>
-          <Field label="Team ID"><input value={teamId} maxLength={10} aria-label="Team ID" onChange={(e) => setTeamId(e.currentTarget.value.trim().toUpperCase())} /></Field>
-          <Button tone="primary" disabled={!ready} onClick={() => { onSave({ key, keyId, teamId }); setKey(""); }}>Save key</Button>
+          <Form onSubmit={() => { onSave({ key, keyId, teamId }); setKey(""); }}>
+            <Field label="Key ID"><input value={keyId} maxLength={10} aria-label="Key ID" onChange={(e) => setKeyId(e.currentTarget.value.trim().toUpperCase())} /></Field>
+            <Field label="Team ID"><input value={teamId} maxLength={10} aria-label="Team ID" onChange={(e) => setTeamId(e.currentTarget.value.trim().toUpperCase())} /></Field>
+            <div className="st-row"><Button type="submit" tone="primary" disabled={!ready}>Save key</Button></div>
+          </Form>
         </>
       )}
       {error ? <ErrorText text={error} /> : null}

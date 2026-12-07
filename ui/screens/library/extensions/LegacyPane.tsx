@@ -2,7 +2,7 @@
 // row, the two consent gates (plugin hook trust, MCP server consent), status badges and a detail pane per row.
 // The add and import dialogs are exported so the screen's Add tab opens the same ones.
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { StatusBanner } from "@llmide/ui-kit";
+import { isImeKey, StatusBanner } from "@llmide/ui-kit";
 import type { ExtCore } from "./api.ts";
 import { healthKey, rowBadge } from "./health-model.ts";
 import { createLegacyApi, filterRows, HEALTH_KIND, LegacyModel, RELOAD_BUSY, type ClaudePluginRow, type LegacyKind, type LegacyRow, type LegacyState, type LlmSourceRow, type McpRow, type PluginRow } from "./legacy.ts";
@@ -173,9 +173,10 @@ export function InstallPluginGitDialog({ model, onClose }: { model: LegacyModel;
   const [ref, setRef] = useState("");
   const [busy, setBusy] = useState(false);
   const valid = url.trim().startsWith("https://") || url.trim().startsWith("git@");
+  const install = () => { setBusy(true); void model.installPluginGit(url.trim(), ref.trim() || undefined).then((ok) => { if (ok) onClose(); }).finally(() => setBusy(false)); };
   return (
-    <Modal titleId="plugin-git-title" title="Add a plugin from Git" onClose={onClose} footer={<><button type="button" className="lib-btn" disabled={busy} onClick={onClose}>Cancel</button><button type="button" className="lib-btn lib-btn-primary" disabled={!valid || busy} onClick={() => { setBusy(true); void model.installPluginGit(url.trim(), ref.trim() || undefined).then((ok) => { if (ok) onClose(); }).finally(() => setBusy(false)); }}>{busy ? "Installing…" : "Install"}</button></>}>
-      <div className="ext-form" aria-label="Add a plugin from Git">
+    <Modal titleId="plugin-git-title" title="Add a plugin from Git" onClose={onClose} footer={<><button type="button" className="lib-btn" disabled={busy} onClick={onClose}>Cancel</button><button type="button" className="lib-btn lib-btn-primary" disabled={!valid || busy} onClick={install}>{busy ? "Installing…" : "Install"}</button></>}>
+      <div className="ext-form" aria-label="Add a plugin from Git" onKeyDown={(e) => { if (e.key === "Enter" && e.target instanceof HTMLInputElement && e.target.type !== "checkbox" && e.target.type !== "radio" && !isImeKey(e) && valid && !busy) { e.preventDefault(); install(); } }}>
         <p className="lib-muted">Public HTTPS or git@ URL. The server clones it shallowly, packages and validates it before install. The plugin is installed switched off.</p>
         <div className="ext-field"><label htmlFor="plugin-git-url">Git URL</label><input id="plugin-git-url" type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://github.com/owner/repo" spellCheck={false} /></div>
         <div className="ext-field"><label htmlFor="plugin-git-ref">Branch or tag (optional)</label><input id="plugin-git-ref" value={ref} onChange={(e) => setRef(e.target.value)} placeholder="main" spellCheck={false} /></div>
@@ -266,15 +267,16 @@ export function AddSourceDialog({ model, onClose }: { model: LegacyModel; onClos
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const valid = mode === "git" ? url.trim().startsWith("https://") : path.trim() !== "";
+  const add = () => {
+    setBusy(true);
+    const body = mode === "git"
+      ? { url: url.trim(), ...(ref.trim() ? { ref: ref.trim() } : {}), ...(name.trim() ? { name: name.trim() } : {}) }
+      : { path: path.trim(), ...(name.trim() ? { name: name.trim() } : {}) };
+    void model.addLlmSource(body).then((ok) => { if (ok) onClose(); }).finally(() => setBusy(false));
+  };
   return (
-    <Modal titleId="source-add-title" title="Add a skill kit" onClose={onClose} footer={<><button type="button" className="lib-btn" onClick={onClose} disabled={busy}>Cancel</button><button type="button" className="lib-btn lib-btn-primary" disabled={!valid || busy} onClick={() => {
-      setBusy(true);
-      const body = mode === "git"
-        ? { url: url.trim(), ...(ref.trim() ? { ref: ref.trim() } : {}), ...(name.trim() ? { name: name.trim() } : {}) }
-        : { path: path.trim(), ...(name.trim() ? { name: name.trim() } : {}) };
-      void model.addLlmSource(body).then((ok) => { if (ok) onClose(); }).finally(() => setBusy(false));
-    }}>{busy ? "Adding…" : "Add"}</button></>}>
-      <div className="ext-form" aria-label="Add a skill kit">
+    <Modal titleId="source-add-title" title="Add a skill kit" onClose={onClose} footer={<><button type="button" className="lib-btn" onClick={onClose} disabled={busy}>Cancel</button><button type="button" className="lib-btn lib-btn-primary" disabled={!valid || busy} onClick={add}>{busy ? "Adding…" : "Add"}</button></>}>
+      <div className="ext-form" aria-label="Add a skill kit" onKeyDown={(e) => { if (e.key === "Enter" && e.target instanceof HTMLInputElement && e.target.type !== "checkbox" && e.target.type !== "radio" && !isImeKey(e) && valid && !busy) { e.preventDefault(); add(); } }}>
         <div className="ext-field"><label htmlFor="source-add-mode">Kind</label><select id="source-add-mode" value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}><option value="git">Git URL</option><option value="local">Local path</option></select></div>
         {mode === "git" ? (
           <>
@@ -299,15 +301,16 @@ export function AddMcpDialog({ model, onClose }: { model: LegacyModel; onClose: 
   const [busy, setBusy] = useState(false);
   const parts = commandLine.split(/\s+/).filter(Boolean);
   const valid = transport === "stdio" ? parts.length > 0 : url.trim() !== "";
+  const add = () => {
+    setBusy(true);
+    const body = transport === "stdio"
+      ? { name: name.trim() || undefined, transport, command: parts[0]!, args: parts.slice(1) }
+      : { name: name.trim() || undefined, transport, url: url.trim() };
+    void model.addMcp(body).then((ok) => { if (ok) onClose(); }).finally(() => setBusy(false));
+  };
   return (
-    <Modal titleId="mcp-add-title" title="Add an MCP server" onClose={onClose} footer={<><button type="button" className="lib-btn" onClick={onClose} disabled={busy}>Cancel</button><button type="button" className="lib-btn lib-btn-primary" disabled={!valid || busy} onClick={() => {
-      setBusy(true);
-      const body = transport === "stdio"
-        ? { name: name.trim() || undefined, transport, command: parts[0]!, args: parts.slice(1) }
-        : { name: name.trim() || undefined, transport, url: url.trim() };
-      void model.addMcp(body).then((ok) => { if (ok) onClose(); }).finally(() => setBusy(false));
-    }}>{busy ? "Adding…" : "Add"}</button></>}>
-      <div className="ext-form" aria-label="Add an MCP server">
+    <Modal titleId="mcp-add-title" title="Add an MCP server" onClose={onClose} footer={<><button type="button" className="lib-btn" onClick={onClose} disabled={busy}>Cancel</button><button type="button" className="lib-btn lib-btn-primary" disabled={!valid || busy} onClick={add}>{busy ? "Adding…" : "Add"}</button></>}>
+      <div className="ext-form" aria-label="Add an MCP server" onKeyDown={(e) => { if (e.key === "Enter" && e.target instanceof HTMLInputElement && e.target.type !== "checkbox" && e.target.type !== "radio" && !isImeKey(e) && valid && !busy) { e.preventDefault(); add(); } }}>
         <div className="ext-field"><label htmlFor="mcp-add-name">Name (optional)</label><input id="mcp-add-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="my-server" maxLength={80} /></div>
         <div className="ext-field"><label htmlFor="mcp-add-transport">Transport</label><select id="mcp-add-transport" value={transport} onChange={(e) => setTransport(e.target.value as typeof transport)}><option value="stdio">Local (stdio)</option><option value="http">Hosted (http)</option><option value="sse">Hosted (sse)</option></select></div>
         {transport === "stdio" ? (

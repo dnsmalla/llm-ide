@@ -5,7 +5,7 @@
 // stored; after saving only the calendar id prefix and the host are shown; names and every core string render as
 // text only. The core indexes the events itself, so this card writes no notes.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { StatusBanner } from "@llmide/ui-kit";
+import { Form, StatusBanner } from "@llmide/ui-kit";
 import { Dialog } from "../../write/Dialog";
 import * as A from "./ical-api.ts";
 import * as E from "./easy.ts";
@@ -65,7 +65,7 @@ export function AddFeedForm({ count, busy, onAdd }: { count: number; busy: boole
     onAdd(n.name, u.url);
   };
   return (
-    <div className="lib-form" aria-label="Add a calendar">
+    <Form className="lib-form" label="Add a calendar" onSubmit={submit}>
       {full && <StatusBanner severity="info" message={A.icalErrorText("too_many")} />}
       <Field label="Name (only for you; shown in the list)" error={nameCheck && !nameCheck.ok ? nameCheck.problem : undefined}>
         <input type="text" autoComplete="off" spellCheck={false} maxLength={400} value={name} onChange={(e) => setName(e.target.value)} aria-invalid={nameCheck !== null && !nameCheck.ok} disabled={full} />
@@ -78,10 +78,10 @@ export function AddFeedForm({ count, busy, onAdd }: { count: number; busy: boole
           This is the public address of a public calendar; it works, but it is not the secret address.
         </span>
       )}
-      <button type="button" className="lib-btn lib-btn-primary" onClick={submit} disabled={busy || full || !ready}>
+      <button type="submit" className="lib-btn lib-btn-primary" disabled={busy || full || !ready}>
         Add calendar
       </button>
-    </div>
+    </Form>
   );
 }
 
@@ -95,6 +95,7 @@ export function FeedOptionsEditor({ feed, busy, onSave }: { feed: A.Feed; busy: 
   return (
     <fieldset className="lib-form" aria-label={`Window for ${feed.name}`}>
       <legend>Window</legend>
+      <Form onSubmit={() => { if (check.ok) onSave(check.options); }}>
       <Field label={`Days back (0 to ${A.DAYS_BACK_MAX})`}>
         <input type="text" inputMode="numeric" autoComplete="off" value={back} onChange={(e) => setBack(e.target.value)} aria-invalid={!check.ok} />
       </Field>
@@ -107,9 +108,10 @@ export function FeedOptionsEditor({ feed, busy, onSave }: { feed: A.Feed; busy: 
         </span>
       )}
       <span className="lib-muted">{A.OPTIONS_CHANGED_NOTE}</span>
-      <button type="button" className="lib-btn" disabled={busy || !changed} onClick={() => check.ok && onSave(check.options)}>
+      <button type="submit" className="lib-btn" disabled={busy || !changed}>
         Save window
       </button>
+      </Form>
     </fieldset>
   );
 }
@@ -121,7 +123,7 @@ export function DeleteFeedDialog({ feed, busy, error, onConfirm, onClose }: { fe
   const ok = typed.trim().toLowerCase() === A.DELETE_WORD;
   return (
     <Dialog title="Delete this calendar?" onClose={onClose} role="alertdialog" busy={busy}>
-      <div className="lib-form">
+      <Form className="lib-form" onSubmit={() => { if (!busy && ok) onConfirm(); }}>
         <p>{A.deleteExplanation(feed.name)}</p>
         <label className="lib-field">
           <span>Type {A.DELETE_WORD} to confirm</span>
@@ -132,11 +134,11 @@ export function DeleteFeedDialog({ feed, busy, error, onConfirm, onClose }: { fe
           <button type="button" className="lib-btn" onClick={onClose} disabled={busy}>
             Cancel
           </button>
-          <button type="button" className="lib-btn lib-btn-danger" onClick={onConfirm} disabled={busy || !ok}>
+          <button type="submit" className="lib-btn lib-btn-danger" disabled={busy || !ok}>
             Delete
           </button>
         </div>
-      </div>
+      </Form>
     </Dialog>
   );
 }

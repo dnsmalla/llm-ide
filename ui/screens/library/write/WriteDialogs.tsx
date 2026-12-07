@@ -109,7 +109,7 @@ export function DeleteDialog({ rels, titles, progress, onConfirm, onCancelRun, o
   const heading = n === 1 ? "Move this note to the Trash?" : `Move ${n.toLocaleString()} notes to the Trash?`;
   return (
     <Dialog title={heading} onClose={onClose} role="alertdialog" busy={running}>
-      <div className="lib-form">
+      <form className="lib-form" onSubmit={(e) => { e.preventDefault(); if (ok) onConfirm(); }}>
         {!progress && (
           <>
             <p>
@@ -162,13 +162,13 @@ export function DeleteDialog({ rels, titles, progress, onConfirm, onCancelRun, o
               <button type="button" className="lib-btn" onClick={onClose} data-autofocus={!typedNeeded || undefined}>
                 Cancel
               </button>
-              <button type="button" className="lib-btn lib-btn-danger" onClick={onConfirm} disabled={!ok}>
+              <button type="submit" className="lib-btn lib-btn-danger" disabled={!ok}>
                 {n === 1 ? "Move to Trash" : `Move ${n.toLocaleString()} notes to Trash`}
               </button>
             </>
           )}
         </Actions>
-      </div>
+      </form>
     </Dialog>
   );
 }
@@ -184,7 +184,7 @@ export function TagDialog({ count, progress, onApply, onCancelRun, onClose }: { 
   const finished = progress !== null && (progress.phase === "done" || progress.phase === "cancelled");
   return (
     <Dialog title={`Tag ${count.toLocaleString()} ${count === 1 ? "note" : "notes"}`} onClose={onClose} busy={running}>
-      <div className="lib-form">
+      <form className="lib-form" onSubmit={(e) => { e.preventDefault(); if (tags.length > 0) onApply(tags, mode); }}>
         {!progress && (
           <>
             <fieldset className="lib-field lib-radio">
@@ -233,13 +233,13 @@ export function TagDialog({ count, progress, onApply, onCancelRun, onClose }: { 
               <button type="button" className="lib-btn" onClick={onClose}>
                 Cancel
               </button>
-              <button type="button" className="lib-btn lib-btn-primary" disabled={tags.length === 0} onClick={() => onApply(tags, mode)}>
+              <button type="submit" className="lib-btn lib-btn-primary" disabled={tags.length === 0}>
                 {mode === "add" ? "Add" : "Remove"} {tags.length || ""} {tags.length === 1 ? "tag" : "tags"}
               </button>
             </>
           )}
         </Actions>
-      </div>
+      </form>
     </Dialog>
   );
 }

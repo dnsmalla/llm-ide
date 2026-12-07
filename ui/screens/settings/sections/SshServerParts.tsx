@@ -1,7 +1,7 @@
 // Settings → Server & Backend → SSH server: the small parts of the card. Presentational only; the host answers live in
 // SshServerModel. Each confirmation is an inline dialog that closes itself before its action runs, so nothing waits on it.
 import { useState, type ReactNode } from "react";
-import { StatusBanner } from "@llmide/ui-kit";
+import { Form, StatusBanner } from "@llmide/ui-kit";
 import { Button, Field } from "../ui.tsx";
 import type { SshServerTest } from "../host.ts";
 import { uninstallConfirmed } from "../ssh-server-model.ts";
@@ -59,14 +59,16 @@ export function UninstallConfirm({ host, busy, onConfirm, onCancel }: { host: st
   return (
     <div className="st-dialog" role="alertdialog" aria-label="Uninstall the server part">
       <p>{`This removes the server part from ${host}. Your data on the server is kept.`}</p>
-      <Field label="Type the host name to confirm">
-        <input className="st-input" value={typed} onChange={(e) => setTyped(e.currentTarget.value)} autoComplete="off" spellCheck={false} />
-      </Field>
-      <div className="st-row">
-        {/* The guard is in the handler too, not only the disabled attribute: the typed name is what the model checks. */}
-        <Button tone="danger" disabled={!ready || busy} onClick={() => { if (ready) onConfirm(typed); }}>Uninstall</Button>
-        <Button disabled={busy} onClick={onCancel}>Cancel</Button>
-      </div>
+      <Form onSubmit={() => { if (ready) onConfirm(typed); }}>
+        <Field label="Type the host name to confirm">
+          <input className="st-input" value={typed} onChange={(e) => setTyped(e.currentTarget.value)} autoComplete="off" spellCheck={false} />
+        </Field>
+        <div className="st-row">
+          {/* The guard is in the handler too, not only the disabled attribute: the typed name is what the model checks. */}
+          <Button tone="danger" type="submit" disabled={!ready || busy}>Uninstall</Button>
+          <Button disabled={busy} onClick={onCancel}>Cancel</Button>
+        </div>
+      </Form>
     </div>
   );
 }

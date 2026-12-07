@@ -4,7 +4,7 @@
 // Disconnect, Stop, Uninstall; Welcome: the switch step). Nothing here knows which caller shows it. The password is a
 // prop from the caller's memory; it is never stored in the model.
 import { useEffect, useRef, type ReactNode } from "react";
-import { StatusBanner } from "@llmide/ui-kit";
+import { Form, StatusBanner } from "@llmide/ui-kit";
 import { ErrorText, Field, Button } from "../ui.tsx";
 import { SSH_TAKE_OVER_TEXT, sshBadgeText, sshBundleBlock, type SshServerModel, type SshServerState } from "../ssh-server-model.ts";
 import type { SshServerStatus } from "../host.ts";
@@ -141,7 +141,7 @@ export function SshServerForm({ m, s, password, onPassword, readOnly = false, fo
     : (s.passwordSaved ? PASSWORD_HINT_REMOVE : PASSWORD_HINT_NOT_SAVED);
 
   return (
-    <>
+    <Form onSubmit={() => void connect()}>
       <Field label="Host or IP">
         <input className="st-input" value={s.host} onChange={set("host")} readOnly={readOnly} placeholder="server.example.com" autoComplete="off" spellCheck={false} />
         <ErrorText text={s.fieldErrors.host ?? null} />
@@ -200,10 +200,10 @@ export function SshServerForm({ m, s, password, onPassword, readOnly = false, fo
 
       {noBundle !== null ? <p className="st-hint" role="status">{noBundle}</p> : null}
       <div className="st-row">
-        {linkUp ? linkActions : <Button tone="primary" disabled={connectBlocked || disableActions || noBundle !== null} onClick={() => void connect()}>Connect</Button>}
+        {linkUp ? linkActions : <Button tone="primary" type="submit" disabled={connectBlocked || disableActions || noBundle !== null}>Connect</Button>}
       </div>
 
       <ErrorText text={s.error} />
-    </>
+    </Form>
   );
 }

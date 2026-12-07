@@ -3,7 +3,7 @@
 // answers only when it is called, and the chat is saved only when they say so. The core decides every status
 // (extension/agents/tasks/status-meeting.mjs); this screen shows it and reads the answers aloud.
 import { useEffect, useReducer, useRef, useState } from "react";
-import { Button, Chip, ErrorText, Field, StatusBanner } from "@llmide/ui-kit";
+import { Button, Chip, ErrorText, Field, Form, StatusBanner } from "@llmide/ui-kit";
 import { needsFolderAllowed } from "./meeting-model.ts";
 import { useDictation } from "./use-dictation.ts";
 import type { DictationHost } from "./dictation.ts";
@@ -112,15 +112,17 @@ function AgentsPanel({ agents, toneOf, disabled, onChange, initialAdding = false
               {removed.map((b) => <Button key={b.id} onClick={() => onChange(restoreBuiltin(agents, b.id))} disabled={disabled} label={`Add ${b.label} back to the meeting`}>{b.label}</Button>)}
             </div>
           )}
-          <Field label="Name" hint="For example: Tests"><input className="st-input" value={name} maxLength={30} onChange={(e) => setName(e.target.value)} /></Field>
-          <Field label="Folder in the project" hint="For example: extension/tests. The agent reports what git says about this folder.">
-            <input className="st-input" value={folder} maxLength={160} onChange={(e) => setFolder(e.target.value)} />
-          </Field>
-          <ErrorText text={error} />
-          <div className="mt-actions">
-            <Button tone="primary" onClick={add} disabled={disabled}>Add agent</Button>
-            <Button onClick={close}>Cancel</Button>
-          </div>
+          <Form onSubmit={add}>
+            <Field label="Name" hint="For example: Tests"><input className="st-input" value={name} maxLength={30} onChange={(e) => setName(e.target.value)} /></Field>
+            <Field label="Folder in the project" hint="For example: extension/tests. The agent reports what git says about this folder.">
+              <input className="st-input" value={folder} maxLength={160} onChange={(e) => setFolder(e.target.value)} />
+            </Field>
+            <ErrorText text={error} />
+            <div className="mt-actions">
+              <Button type="submit" tone="primary" disabled={disabled}>Add agent</Button>
+              <Button onClick={close}>Cancel</Button>
+            </div>
+          </Form>
         </div>
       )}
     </>

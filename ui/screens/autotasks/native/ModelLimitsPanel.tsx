@@ -1,7 +1,7 @@
 // Model & Limits: the per-user model chain and its caps, read from and saved to the server (/kb/usage/*). The runner
 // reads the same chain through /kb/usage/resolve before each run, so a cap set here applies to desktop runs.
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { useDialogFocus } from "@llmide/ui-kit";
+import { Form, useDialogFocus } from "@llmide/ui-kit";
 import { core } from "../../shell/runtime";
 import { limitsBody, meterText, moveRow, providersToSave, type ChainRow, type RateSnapshot, type Summary, type SummaryRow, type UsageUnit, type UsageWindow } from "./usage.ts";
 
@@ -69,7 +69,7 @@ export function ModelLimitsPanel({ onClose, embedded = false }: { onClose: () =>
   };
 
   const body = (
-    <>
+    <Form onSubmit={() => void save()}>
         <p className="atn-hint">Models are tried in this order. When a model reaches its cap, the next enabled one is used. A task does not run when every model is at its cap.</p>
         {error ? <p className="atn-error" role="alert">{error}</p> : null}
         {saved ? <p className="atn-notice" role="status">{saved}</p> : null}
@@ -103,9 +103,9 @@ export function ModelLimitsPanel({ onClose, embedded = false }: { onClose: () =>
         <div className="atn-modal-actions">
           <button type="button" className="atn-btn" disabled={busy} onClick={() => void load()}>Refresh</button>
           {embedded ? null : <button type="button" className="atn-btn" onClick={onClose}>Close</button>}
-          <button type="button" className="atn-btn atn-primary" disabled={busy || dirty.size === 0} onClick={() => void save()}>Save</button>
+          <button type="submit" className="atn-btn atn-primary" disabled={busy || dirty.size === 0}>Save</button>
         </div>
-    </>
+    </Form>
   );
   if (embedded) return <div className="atn-limits-embed">{body}</div>;
   return (

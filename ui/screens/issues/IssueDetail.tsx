@@ -2,7 +2,7 @@
 // RepoIssueDetailSheet, read side). It also shows the schedule overlay's dates and edits them with the Gantt's
 // ScheduleEditor. Comments, settings and close use the core's issue routes for GitHub and GitLab.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { useDialogFocus } from "@llmide/ui-kit";
+import { Form, isImeKey, useDialogFocus } from "@llmide/ui-kit";
 import { issueNumber, issueOpenUrl, openedAgo, type Issue } from "./issues-model.ts";
 import { DETAIL_NESTED_HINT, issueDatesView, localDatesNote, readIssueSchedule, type Schedule } from "../gantt/gantt-model.ts";
 import { normalizeBase, readRepoConfig } from "../settings/repo-config.ts";
@@ -29,8 +29,11 @@ function SideField({ label, editing, busy, onEdit, onCancel, onSave, children }:
   return (
     <div className="iss-side-block">
       <div className="iss-side-head"><span className="iss-side-label">{label}</span>{editing ? null : <button type="button" className="iss-side-edit" onClick={onEdit} aria-label={`Edit ${label.toLowerCase()}`}>Edit</button>}</div>
-      {children}
-      {editing ? <div className="iss-side-actions"><button type="button" className="iss-btn iss-primary" disabled={busy} onClick={onSave}>{busy ? "Saving…" : "Save"}</button><button type="button" className="iss-btn" disabled={busy} onClick={onCancel}>Cancel</button></div> : null}
+      {/* The Form spans the field and its Save so Enter in the title input presses Save; other fields have no single-line input that submits. */}
+      <Form onSubmit={onSave}>
+        {children}
+        {editing ? <div className="iss-side-actions"><button type="submit" className="iss-btn iss-primary" disabled={busy}>{busy ? "Saving…" : "Save"}</button><button type="button" className="iss-btn" disabled={busy} onClick={onCancel}>Cancel</button></div> : null}
+      </Form>
     </div>
   );
 }
@@ -168,6 +171,10 @@ export function IssueDetail({ issue, deps, onClose, onNotice, onScheduleChanged,
     const ok = await write("/kb/issues/update", body, "Issue updated.");
     if (ok) { setEditField(null); onChanged?.(); void loadDetail(); }
   };
+  const postComment = (): void => {
+    const body = comment.trim();
+    void write("/kb/issues/comment", { body }, "Comment posted.").then((ok) => { if (ok) { setComment(""); void loadDetail(); } });
+  };
 
   return (
     <div className="iss-detail-backdrop" role="presentation" onClick={onClose}>
@@ -207,9 +214,9 @@ export function IssueDetail({ issue, deps, onClose, onNotice, onScheduleChanged,
             {writeError ? <p className="iss-error" role="alert">{writeError}</p> : null}
             {issue.state !== "closed" ? (
               <section className="iss-write" aria-label="Comment on this issue">
-                <label className="iss-field"><span>Comment</span><textarea rows={3} value={comment} onChange={(e) => setComment(e.target.value)} disabled={writeBusy} placeholder="Write a comment…" /></label>
+                <label className="iss-field"><span>Comment</span><textarea rows={3} value={comment} onChange={(e) => setComment(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !isImeKey(e)) { e.preventDefault(); if (!writeBusy && comment.trim() !== "") postComment(); } }} disabled={writeBusy} placeholder="Write a comment…" /></label>
                 <div className="iss-detail-actions">
-                  <button type="button" className="iss-btn iss-primary" disabled={writeBusy || comment.trim() === ""} onClick={() => { const body = comment.trim(); void write("/kb/issues/comment", { body }, "Comment posted.").then((ok) => { if (ok) { setComment(""); void loadDetail(); } }); }}>{writeBusy ? "Posting…" : "Comment"}</button>
+                  <button type="button" className="iss-btn iss-primary" disabled={writeBusy || comment.trim() === ""} onClick={postComment}>{writeBusy ? "Posting…" : "Comment"}</button>
                 </div>
               </section>
             ) : <p className="iss-hint">This issue is closed.</p>}

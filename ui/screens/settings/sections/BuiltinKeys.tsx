@@ -16,7 +16,7 @@ import {
   type BuiltinKey,
 } from "../builtin-keys-model.ts";
 import { SecretField } from "../secret-field.ts";
-import { Button, ErrorText, SecretInput } from "../ui.tsx";
+import { Button, ErrorText, Form, SecretInput } from "../ui.tsx";
 
 export interface KeyMessage {
   ok: boolean;
@@ -63,19 +63,21 @@ export function BuiltinKeyRow({ row, stored, checkFailed = false, resetKey, fiel
         <span className="st-status" data-tone={stored ? "ok" : undefined}>{stored === null && checkFailed ? "Could not check" : keyStateLabel(stored)}</span>
       </div>
       <p className="st-hint">{row.hint}</p>
-      <SecretInput
-        label={`API key for ${row.label}`}
-        field={field}
-        resetKey={resetKey}
-        placeholder={row.placeholder}
-        hint={stored ? "Enter a new key to replace the stored one." : undefined}
-      />
-      <div className="st-row">
-        <Button label={`Save key for ${row.label}`} disabled={busy} onClick={onSave}>{row.verifyAs ? "Save & verify" : "Save key"}</Button>
-        {stored ? (
-          <Button label={`Clear the key for ${row.label}`} disabled={busy || confirming} onClick={onAskClear}>Clear key…</Button>
-        ) : null}
-      </div>
+      <Form onSubmit={onSave}>
+        <SecretInput
+          label={`API key for ${row.label}`}
+          field={field}
+          resetKey={resetKey}
+          placeholder={row.placeholder}
+          hint={stored ? "Enter a new key to replace the stored one." : undefined}
+        />
+        <div className="st-row">
+          <Button type="submit" label={`Save key for ${row.label}`} disabled={busy}>{row.verifyAs ? "Save & verify" : "Save key"}</Button>
+          {stored ? (
+            <Button label={`Clear the key for ${row.label}`} disabled={busy || confirming} onClick={onAskClear}>Clear key…</Button>
+          ) : null}
+        </div>
+      </Form>
       {confirming ? <ClearConfirm row={row} busy={busy} onCancel={onCancelClear} onClear={onClear} /> : null}
       {message ? (message.ok ? <p className="st-hint" role="status">{message.text}</p> : <ErrorText text={message.text} />) : null}
     </div>

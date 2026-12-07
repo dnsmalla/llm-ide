@@ -12,7 +12,7 @@
 //  - Long lists are windowed (the Drive folder picker); big runs are chunked with a Stop button and show counters.
 //  - Every failure is shown in our wording (google-core.ts); the server's own text is never shown.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { StatusBanner } from "@llmide/ui-kit";
+import { Form, StatusBanner } from "@llmide/ui-kit";
 import { Dialog } from "../../write/Dialog";
 import { windowRange } from "../../windowing.ts";
 import type { PaneEnv } from "../SourcePanes";
@@ -137,6 +137,7 @@ export function ConnectCard({
           </button>
         </p>
       )}
+      <Form onSubmit={onConnect}>
       <Field label="OAuth client ID" error={form.clientId !== "" || !reuse ? problems.clientId : undefined}>
         <input type="text" autoComplete="off" spellCheck={false} value={form.clientId} disabled={busy} onChange={(e) => set({ clientId: e.target.value })} aria-invalid={!!problems.clientId && form.clientId !== ""} placeholder="123456789-abc.apps.googleusercontent.com" />
       </Field>
@@ -165,7 +166,7 @@ export function ConnectCard({
         )}
       </fieldset>
       <div className="lib-editor-bar">
-        <button type="button" className="lib-btn lib-btn-primary" onClick={onConnect} disabled={!valid || busy}>
+        <button type="submit" className="lib-btn lib-btn-primary" disabled={!valid || busy}>
           {reuse ? "Reconnect" : "Connect"}
         </button>
         {busy && (
@@ -174,6 +175,7 @@ export function ConnectCard({
           </button>
         )}
       </div>
+      </Form>
       <div role="status" aria-live="polite">
         <ConnectPhaseText phase={phase} />
       </div>
@@ -230,6 +232,7 @@ export function GmailOptionsEditor({ initial, busy, onSave }: { initial: GmailOp
   const problems = validateGmailOptions(o);
   return (
     <div className="lib-form" role="group" aria-label="Gmail options">
+      <Form onSubmit={() => onSave(o)}>
       <Field label="Labels to read (label ids, comma separated; INBOX is the usual one)" error={problems.labels}>
         <input
           type="text"
@@ -251,9 +254,10 @@ export function GmailOptionsEditor({ initial, busy, onSave }: { initial: GmailOp
         Include the Social tab
       </Check>
       <p className="lib-muted">Spam, Trash and Drafts are never read. Changing the labels makes the next fetch start over for the new selection; notes already saved are not duplicated.</p>
-      <button type="button" className="lib-btn" disabled={busy || Object.keys(problems).length > 0} onClick={() => onSave(o)}>
+      <button type="submit" className="lib-btn" disabled={busy || Object.keys(problems).length > 0}>
         Save Gmail options
       </button>
+      </Form>
     </div>
   );
 }
@@ -287,11 +291,13 @@ export function CalendarOptionsEditor({ initial, busy, calendars, onLoadCalendar
           {problems.calendarIds}
         </span>
       )}
+      <Form onSubmit={() => onSave(o)}>
       <NumberField label="Days back" value={o.daysBack} min={0} max={365} error={problems.daysBack} onChange={(n) => setO({ ...o, daysBack: n })} />
       <NumberField label="Days ahead" value={o.daysAhead} min={0} max={730} error={problems.daysAhead} onChange={(n) => setO({ ...o, daysAhead: n })} />
-      <button type="button" className="lib-btn" disabled={busy || Object.keys(problems).length > 0} onClick={() => onSave(o)}>
+      <button type="submit" className="lib-btn" disabled={busy || Object.keys(problems).length > 0}>
         Save Calendar options
       </button>
+      </Form>
     </div>
   );
 }
@@ -619,7 +625,7 @@ export function DisconnectDialog({ account, busy, error, onConfirm, onClose, ope
   const ok = typed.trim().toLowerCase() === expected.toLowerCase();
   return (
     <Dialog title={`Disconnect ${expected}?`} onClose={onClose} role="alertdialog" busy={busy}>
-      <div className="lib-form">
+      <Form className="lib-form" onSubmit={() => { if (!busy && ok) onConfirm(); }}>
         <p>{G.DISCONNECT_EXPLAIN}</p>
         <button type="button" className="lib-link-btn" onClick={() => void openExternal(G.PERMISSIONS_URL)}>
           Open myaccount.google.com/permissions
@@ -633,11 +639,11 @@ export function DisconnectDialog({ account, busy, error, onConfirm, onClose, ope
           <button type="button" className="lib-btn" onClick={onClose} disabled={busy}>
             Cancel
           </button>
-          <button type="button" className="lib-btn lib-btn-danger" onClick={onConfirm} disabled={busy || !ok}>
+          <button type="submit" className="lib-btn lib-btn-danger" disabled={busy || !ok}>
             Disconnect
           </button>
         </div>
-      </div>
+      </Form>
     </Dialog>
   );
 }

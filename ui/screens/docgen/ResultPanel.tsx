@@ -2,7 +2,7 @@
 // with notices, refine, save and open actions. Model output is untrusted: it only ever reaches the screen through the
 // Library's markdown renderer (no HTML, no images, links only through the host opener).
 import { useCallback, useState, type FormEvent, type ReactNode } from "react";
-import { StatusBanner } from "@llmide/ui-kit";
+import { isImeKey, StatusBanner } from "@llmide/ui-kit";
 import { MarkdownView } from "../library/MarkdownView";
 import { MermaidView } from "./mermaid/MermaidView";
 import type { MermaidRuntimeApi } from "./mermaid/renderer.ts";
@@ -204,7 +204,7 @@ function Done(p: ResultPanelProps): ReactNode {
       <form className="dg-refine" onSubmit={submitRefine}>
         <label className="dg-field">
           <span>Ask for a change</span>
-          <textarea rows={2} value={instruction} maxLength={MAX_PROMPT - 400} disabled={revising} onChange={(e) => setInstruction(e.target.value)} placeholder="Shorten the summary; add a risks section" />
+          <textarea rows={2} value={instruction} maxLength={MAX_PROMPT - 400} disabled={revising} onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !isImeKey(e)) { e.preventDefault(); if (!revising && instruction.trim() !== "") e.currentTarget.form?.requestSubmit(); } }} onChange={(e) => setInstruction(e.target.value)} placeholder="Shorten the summary; add a risks section" />
         </label>
         <button type="submit" className="dg-btn" disabled={revising || instruction.trim() === ""}>
           Revise

@@ -8,7 +8,7 @@ import { listen } from "@tauri-apps/api/event";
 import type { SectionProps } from "@llmide/screens/shell";
 import { COPY_SERVER_PATH_LABEL, fileManagerActionFor } from "../../shell/server-path.ts";
 import { createHostFs } from "../../explorer/fs";
-import { StatusBanner } from "@llmide/ui-kit";
+import { isImeKey, StatusBanner } from "@llmide/ui-kit";
 import { invokeHost } from "../../shell/host";
 import { core } from "../../shell/runtime";
 import { decodeSkillChoices, type SkillChoice } from "./SkillIdField";
@@ -1185,7 +1185,7 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
             <h3 className="loop-subhead">Work</h3>
             {isFactoryLoop(loop) ? <p className="loop-native-hint">One work item per run. ▶ Run opens the picker: a board issue, a ticket or a task you type.</p> : <>
               <label className="loop-field"><span>Each run works on</span><select value={loop.config.workMode === "one" ? "one" : "all"} onChange={(e) => patchLoop((l) => { if (e.target.value === "one") l.config.workMode = "one"; else delete l.config.workMode; })}><option value="all">Everything it finds</option><option value="one">One item I name</option></select></label>
-              {oneItemLoop ? <div className="loop-run-command"><label className="loop-field"><span>What should this run do?</span><input value={runCommands[loop.id] ?? ""} maxLength={RUN_COMMAND_MAX} placeholder="One item, one line" onChange={(e) => { const v = e.target.value.replace(/\s+/g, " ").slice(0, RUN_COMMAND_MAX); setRunCommands((c) => ({ ...c, [loop.id]: v })); }} /></label><p className={needsTask ? "loop-warn" : "loop-native-hint"}>{needsTask ? "Required: ▶ Run starts once you name the item." : "Used for the next run only; it is not saved."}</p></div> : null}
+              {oneItemLoop ? <div className="loop-run-command"><label className="loop-field"><span>What should this run do?</span><input value={runCommands[loop.id] ?? ""} maxLength={RUN_COMMAND_MAX} placeholder="One item, one line" onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !isImeKey(e) && !(dirty || needsTask || loopHasManaged)) runLoop(); }} onChange={(e) => { const v = e.target.value.replace(/\s+/g, " ").slice(0, RUN_COMMAND_MAX); setRunCommands((c) => ({ ...c, [loop.id]: v })); }} /></label><p className={needsTask ? "loop-warn" : "loop-native-hint"}>{needsTask ? "Required: ▶ Run starts once you name the item." : "Used for the next run only; it is not saved."}</p></div> : null}
             </>}
             <h3 className="loop-subhead">Folder</h3>
             {loopUsesInputPath(loop) ? (
