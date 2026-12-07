@@ -11,12 +11,13 @@
 // The same task also serves the interactive meeting of the Live → Agent tab, where nothing happens until the user
 // asks: `args.ask` is one question, answered by the one agent the user called (agents/meeting-route.mjs) from its
 // own fresh evidence; `args.file` saves the chat the user ended. Neither files anything by itself.
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
 import { runClaude as defaultRunClaude, ranOn, tryParseJSON } from '../../providers/runtime.mjs';
 import { featureTierName, resolveFeatureRoute } from '../../providers/tier-routing.mjs';
 import { loadPrompt } from '../../core/prompts.mjs';
 import { config } from '../../core/config.mjs';
+import { sanitizeForPrompt } from '../../core/utils.mjs';
 import { getDb } from '../../kb/db.mjs';
 import { resolveModel as usageDecision } from '../../kb/usage.mjs';
 import { listIncidents } from '../../kb/incidents.mjs';
@@ -122,6 +123,27 @@ function withStatus(turns, reports) {
 export const MEETING_ROLE = 'meeting';
 
 /**
+ * One fact or name as one prompt line. A file name or a commit subject can hold a line break, which would start a
+ * fake fact line for the model; so line breaks become spaces, tabs too, and other control characters are removed.
+ */
+export function cleanFact(value) {
+  return String(value ?? '')
+    .replace(new RegExp("\\r\\n|[\\r\\n\\u2028\\u2029]", "g"), ' ')
+    .replace(/\t/g, ' ')
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '');
+}
+
+/**
+ * The id a saved chat is filed under: a hash of the owner, the project and the lines. Saving the same chat again then
+ * replaces the meeting it filed the first time (kb ingest and finalize both upsert by id) instead of filing a copy.
+ * A chat the user has changed has other lines, so it is filed as a new meeting. The id is shaped as a version-4 UUID.
+ */
+export function chatSaveId(userId, repo, said) {
+  const hex = createHash('sha256').update(JSON.stringify([userId, repo, said])).digest('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+/**
  * The one model the meeting may use: the tier Settings names for the `meeting` role, else the built-in default
  * (no model option). `blocked` says why no model is called at all: any other model would not be the one the user
  * chose. Two things block: a chosen tier that cannot be used, and the usage limits.
@@ -167,8 +189,7 @@ async function callMeetingModel({ userId, prompt, promptRef, maxTokens, jsonSche
  * Files the lines as one meeting and returns `{ sessionId, archived }`. With the desktop archivist the meeting is
  * held as a live capture, which the archivist writes into the Library; without it the meeting is stored as a row.
  */
-function fileLines({ userId, title, said, startedAt, participants, meta, deps }) {
-  const sessionId = randomUUID();
+function fileLines({ userId, title, said, startedAt, participants, meta, deps, sessionId = randomUUID() }) {
   const archived = (deps.ackEnabled ?? liveAckEnabled)();
   if (archived) {
     // One second apart: a virtual meeting has no speaking times, so the stamps only keep the order.
@@ -223,7 +244,12 @@ async function answerQuestion({ userId, projectRoot, args, attending, signal, de
   if (!report) throw fail('TASK_FAILED', `${who.speaker} could not read its evidence.`);
   const call = await callMeetingModel({
     userId,
-    prompt: ASK_PROMPT.render({ agent: who.speaker, status: report.status, facts: report.facts.map((f) => `- ${f}`).join('\n'), question }),
+    prompt: ASK_PROMPT.render({
+      agent: cleanFact(who.speaker),
+      status: report.status,
+      facts: sanitizeForPrompt(report.facts.map((f) => `- ${cleanFact(f)}`).join('\n')),
+      question: sanitizeForPrompt(cleanFact(question)),
+    }),
     promptRef: ASK_PROMPT.ref,
     maxTokens: 500,
     signal,
@@ -267,6 +293,7 @@ function fileChat({ userId, projectRoot, args, deps }) {
     participants: [...new Set(said.map((line) => line.speaker))],
     meta: { platform: 'virtual', kind: 'chat' },
     deps,
+    sessionId: chatSaveId(userId, repo, said),
   });
   const summary = archived ? 'The meeting is being filed in the Library.' : 'The meeting is saved.';
   return { summary, output: summary, warnings: [], result: { kind: 'filed', sessionId, lines: said.length } };
@@ -297,9 +324,9 @@ export async function runStatusMeeting({ userId, projectRoot, args = {}, signal,
     userId,
     // Each agent under the name it speaks with: the model never sees an internal area id.
     prompt: PROMPT.render({
-      repo,
-      agents: names.join(', '),
-      evidence: JSON.stringify(reports.map((r) => ({ speaker: speakerOf(r), status: r.status, facts: r.facts }))),
+      repo: sanitizeForPrompt(cleanFact(repo)),
+      agents: cleanFact(names.join(', ')),
+      evidence: sanitizeForPrompt(JSON.stringify(reports.map((r) => ({ speaker: speakerOf(r), status: r.status, facts: r.facts.map(cleanFact) })))),
     }),
     promptRef: PROMPT.ref,
     maxTokens: 1500,

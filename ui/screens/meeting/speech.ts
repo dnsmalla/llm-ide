@@ -187,10 +187,15 @@ export function createVoice(synth: SynthLike | undefined = browserSpeech().synth
       const named = voiceName ? all().find((v) => v.name === voiceName) : undefined;
       const chosen = named ?? (voice >= 0 ? english()[voice] : undefined);
       const parts = speechChunks(text);
-      // A newer text replaces the one under way.
+      // A newer text replaces the one under way. Ending the old speak only stops this module's queue: the engine
+      // still holds the old piece, so the new one would wait behind it. `replacing` makes the engine drop it too.
+      const replacing = settle !== null;
       settle?.();
       return new Promise<void>((resolve) => {
+        // The deferred start of a replacement, cleared when this speak ends (cancelled, replaced or finished).
+        let startTimer: ReturnType<typeof setTimeout> | undefined;
         const done = () => {
+          if (startTimer !== undefined) clearTimeout(startTimer);
           if (settle === done) settle = null;
           resolve();
         };
@@ -217,6 +222,14 @@ export function createVoice(synth: SynthLike | undefined = browserSpeech().synth
             synth.speak(u);
           } catch { done(); }
         };
+        if (replacing) {
+          // Cancelled after `settle` is set, so the old piece's end (some engines report it on cancel) cannot end this speak.
+          try { synth.cancel(); } catch { /* nothing was speaking */ }
+          // WebKit can drop an utterance queued in the same turn as cancel(), so the new text starts on the next
+          // macrotask. A replacement or cancel() in that gap takes a newer token, and the start then speaks nothing.
+          startTimer = setTimeout(() => { startTimer = undefined; next(0); }, 0);
+          return;
+        }
         next(0);
       });
     },

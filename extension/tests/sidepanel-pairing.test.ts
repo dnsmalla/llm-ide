@@ -21,20 +21,42 @@ const json = (status: number, body: unknown) =>
 const session = { accessToken: 'a.b.c', refreshToken: 'r-1', user: { id: 'u1', email: 'o@x', displayName: 'O', role: 'owner' } };
 
 test('normalizePairCode trims, upper-cases and drops spaces and dashes', () => {
-  assert.equal(normalizePairCode('  ab12-cd34 '), 'AB12CD34');
-  assert.equal(normalizePairCode('AB12 CD34'), 'AB12CD34');
-  assert.equal(normalizePairCode('ab12cd34'), 'AB12CD34');
-  assert.equal(normalizePairCode('\tab-12\n-cd-34'), 'AB12CD34');
+  assert.equal(normalizePairCode('  ab23-cd4k '), 'AB23CD4K');
+  assert.equal(normalizePairCode('AB23 CD4K'), 'AB23CD4K');
+  assert.equal(normalizePairCode('ab23cd4k'), 'AB23CD4K');
+  assert.equal(normalizePairCode('\tab-23\n-cd-4k'), 'AB23CD4K');
 });
 
-test('isCompletePairCode accepts exactly 8 characters from A-Z0-9', () => {
-  assert.equal(isCompletePairCode('AB12CD34'), true);
+test('isCompletePairCode accepts exactly 8 characters of the server alphabet', () => {
+  assert.equal(isCompletePairCode('AB23CD4K'), true);
   assert.equal(isCompletePairCode(''), false);
-  assert.equal(isCompletePairCode('AB12CD3'), false);
-  assert.equal(isCompletePairCode('AB12CD345'), false);
-  assert.equal(isCompletePairCode('AB12CD3!'), false);
-  assert.equal(isCompletePairCode(normalizePairCode('ab12-cd3')), false);
-  assert.equal(isCompletePairCode(normalizePairCode('ab12-cd34')), true);
+  assert.equal(isCompletePairCode('AB23CD4'), false);
+  assert.equal(isCompletePairCode('AB23CD4KZ'), false);
+  assert.equal(isCompletePairCode('AB23CD4!'), false);
+  assert.equal(isCompletePairCode(normalizePairCode('ab23-cd4')), false);
+  assert.equal(isCompletePairCode(normalizePairCode('ab23-cd4k')), true);
+});
+
+test('isCompletePairCode refuses I, O, 0 and 1, which the server never issues', () => {
+  for (const ch of ['I', 'O', '0', '1']) {
+    assert.equal(isCompletePairCode(`AB${ch}3CD4K`), false, `contains ${ch}`);
+  }
+});
+
+test('pairWithDesktop refuses an impossible code locally, without a request', async () => {
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    calls += 1;
+    return json(200, session);
+  }) as typeof fetch;
+  for (const bad of ['AB12CD34', 'AB23CD4', 'AB23CD4O', '0000-0000']) {
+    await assert.rejects(pairWithDesktop('http://127.0.0.1:3456', bad), (e: unknown) => {
+      assert.ok(e instanceof PairError);
+      assert.equal(e.code, 'PAIR_CODE_FORMAT');
+      return true;
+    });
+  }
+  assert.equal(calls, 0);
 });
 
 test('pairWithDesktop POSTs the 8-character code without the dash and returns the session body', async () => {
@@ -44,10 +66,10 @@ test('pairWithDesktop POSTs the 8-character code without the dash and returns th
     return json(200, session);
   }) as typeof fetch;
 
-  const out = await pairWithDesktop('http://127.0.0.1:3456', 'AB12CD34');
+  const out = await pairWithDesktop('http://127.0.0.1:3456', 'AB23CD4K');
   assert.equal(seen!.url, 'http://127.0.0.1:3456/auth/pair');
   assert.equal(seen!.init.method, 'POST');
-  assert.deepEqual(JSON.parse(String(seen!.init.body)), { code: 'AB12CD34' });
+  assert.deepEqual(JSON.parse(String(seen!.init.body)), { code: 'AB23CD4K' });
   assert.equal(out.refreshToken, 'r-1');
   assert.equal(out.accessToken, 'a.b.c');
 });
@@ -55,19 +77,24 @@ test('pairWithDesktop POSTs the 8-character code without the dash and returns th
 test('pairWithDesktop rejects a 200 body without string tokens', async () => {
   for (const bad of [{}, { accessToken: 'a' }, { accessToken: 'a', refreshToken: 3 }, { accessToken: '', refreshToken: 'r' }]) {
     globalThis.fetch = (async () => json(200, bad)) as typeof fetch;
-    await assert.rejects(pairWithDesktop('http://127.0.0.1:3456', 'AB12CD34'), PairError);
+    await assert.rejects(pairWithDesktop('http://127.0.0.1:3456', 'AB23CD4K'), PairError);
   }
 });
 
 test('pairWithDesktop carries the server error code and status', async () => {
   globalThis.fetch = (async () =>
     json(401, { error: { code: 'PAIR_CODE_INVALID', message: 'nope' } })) as typeof fetch;
-  await assert.rejects(pairWithDesktop('http://127.0.0.1:3456', 'AB12CD34'), (e: unknown) => {
+  await assert.rejects(pairWithDesktop('http://127.0.0.1:3456', 'AB23CD4K'), (e: unknown) => {
     assert.ok(e instanceof PairError);
     assert.equal(e.status, 401);
     assert.equal(e.code, 'PAIR_CODE_INVALID');
     return true;
   });
+});
+
+test('pairErrorMessage explains an impossible code instead of showing the wrong-code text', () => {
+  const msg = pairErrorMessage(new PairError('x', 400, 'PAIR_CODE_FORMAT'));
+  assert.match(msg, /no I, O, 0 or 1/);
 });
 
 test('pairErrorMessage maps each failure to the agreed text', () => {
@@ -84,7 +111,7 @@ test('pairWithDesktop stops when the caller aborts (unmount)', async () => {
       init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
     })) as typeof fetch;
   const ctrl = new AbortController();
-  const p = pairWithDesktop('http://127.0.0.1:3456', 'AB12CD34', ctrl.signal);
+  const p = pairWithDesktop('http://127.0.0.1:3456', 'AB23CD4K', ctrl.signal);
   ctrl.abort();
   await assert.rejects(p, (e: unknown) => e instanceof DOMException && e.name === 'AbortError');
 });

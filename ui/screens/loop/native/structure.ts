@@ -4,7 +4,7 @@
 import { isCheckOnlyLoop } from "./check-only.ts";
 import { insertStageAt, removeStage } from "./compose.ts";
 import { isNativeRunnable, type LoopDefinition, type LoopStage } from "./model.ts";
-import { PROCESS_BY_ID, procOf, type ProcessId } from "./processes.ts";
+import { PROCESS_BY_ID, procOf, processDef, type ProcessId } from "./processes.ts";
 
 export interface Issue {
   stepId?: string;
@@ -61,7 +61,8 @@ export function checkLoopStructure(loop: LoopDefinition, env: StructureEnv): Str
       const cmd = env.testCommand;
       out.errors.push({ stepId: s.id, text, ...(isTest && cmd ? { fix: { label: `Use detected command: ${cmd}`, apply: (l: LoopDefinition) => ({ ...l, config: { ...l.config, stages: l.config.stages.map((x) => (x.id === s.id ? { ...x, command: cmd } : x)) } }) } } : {}) });
     }
-    const def = PROCESS_BY_ID[p];
+    const def = processDef(p);
+    if (!def) return;
     const earlier = on.slice(0, i).map(procOf);
     const later = on.slice(i + 1);
 

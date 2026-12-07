@@ -4,7 +4,12 @@
 
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { config } from '../core/config.mjs';
+import { busHostProof } from '../core/host-approval.mjs';
+import { TEAM_YAML_FILENAME } from '../kb/team-yaml.mjs';
+import { isCloneRedeemServerMode } from './clone-redeem-key.mjs';
 import { hashRefreshToken, newRefreshToken, signAccessToken } from './jwt.mjs';
 import { AppError, errAuth, errConflict, errForbidden, errValidation, errNotFound } from '../core/errors.mjs';
 import { sha256Hex } from '../core/values.mjs';
@@ -221,6 +226,41 @@ export function createLocalOwner(db) {
   db.prepare("INSERT INTO users (id, email, display_name, password_hash, role) VALUES (?, 'owner@llm-ide.local', 'Owner', ?, 'admin')").run(id, hash);
   ensureMember(db, id, { teamRole: 'owner', maxMode: 'execute', usdCapMonth: 0 });
   return db.prepare('SELECT * FROM users WHERE id = ?').get(id);
+}
+
+/**
+ * Create the local owner before the core starts listening, when the app (or the SSH user) started this core.
+ *
+ * Without this, a fresh install's owner is created by the first `/auth/host-session` call. Until the desktop makes
+ * that call, a local process could take the open `/auth/register` slot and become the owner the app later signs in
+ * as (ADR 0023). Creating the owner at boot closes single-owner registration from the first connection.
+ *
+ * Creates the owner only when all hold: this is not a hub; the core was started by the app (the bus host proof is
+ * configured) or as an SSH server core; no real account exists yet; and no `team.yaml` exists. The file check is
+ * there because a file that names accounts means the install was used before. Creating an owner the file does not
+ * list would make the next boot's apply demote that account, or refuse the boot for lack of an owner.
+ *
+ * @param db An open database handle, migrations applied.
+ * @param options.hub Whether this core runs in hub mode (never creates an owner).
+ * @param options.host The address the core binds.
+ * @param options.dataDir The data directory holding `team.yaml`.
+ * @param options.env Environment to read the proof and SSH flag from (defaults to process.env).
+ * @returns {{ created: boolean, reason: string }} Why the owner was or was not created.
+ */
+export function ensureLocalOwnerAtBoot(db, { hub, host, dataDir, env = process.env }) {
+  if (hub) return { created: false, reason: 'hub' };
+  const appStarted = Boolean(busHostProof(env)) || isCloneRedeemServerMode({ env, hub, host });
+  if (!appStarted) return { created: false, reason: 'not_app_started' };
+  if (dataDir && fs.existsSync(path.join(dataDir, TEAM_YAML_FILENAME))) {
+    return { created: false, reason: 'team_file_present' };
+  }
+  // Count and insert in one transaction, as hostSession does: a concurrent registration cannot slip in between.
+  return db.transaction(() => {
+    const realUsers = db.prepare("SELECT COUNT(*) AS n FROM users WHERE id != 'legacy'").get().n;
+    if (realUsers > 0) return { created: false, reason: 'users_exist' };
+    createLocalOwner(db);
+    return { created: true, reason: 'created' };
+  })();
 }
 
 /**

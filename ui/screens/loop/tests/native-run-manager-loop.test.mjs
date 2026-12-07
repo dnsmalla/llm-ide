@@ -473,3 +473,35 @@ test("cancelling a queued loop run tells its listeners", async () => {
   await settle();
   await finish(0, PASSED);
 });
+
+// A failed detection is not "no test command": claiming none would refuse a loop whose project does have tests.
+test("a failed test-command detection skips the test-command requirement and says why in the log", async () => {
+  const { detectRunTestCommand } = await import("../native/run-manager-loop.ts");
+  const logs = [];
+  const log = (line) => logs.push(line);
+  const failing = async () => { throw new Error("manifest read failed"); };
+  assert.equal(await detectRunTestCommand({}, log, failing), undefined);
+  assert.equal(logs.length, 1);
+  assert.match(logs[0], /manifest read failed/);
+  assert.equal(await detectRunTestCommand({}, log, async () => ({ command: null })), null, "an actual absence is still null");
+  assert.equal(await detectRunTestCommand({}, log, async () => ({ command: "npm test" })), "npm test");
+  assert.equal(logs.length, 1, "only the failure is logged");
+});
+
+// The real detection path: a failed manifest read must not come back as null, which would refuse the run.
+test("a failed manifest read does not refuse a loop for a missing test command", async () => {
+  const { detectRunTestCommand } = await import("../native/run-manager-loop.ts");
+  const logs = [];
+  const denied = Object.assign(new Error("permission denied"), { code: "permission_denied" });
+  const fs = { async read() { throw denied; }, async list() { throw denied; } };
+  assert.equal(await detectRunTestCommand(fs, (line) => logs.push(line)), undefined);
+  assert.equal(logs.length, 1);
+  assert.match(logs[0], /permission denied/);
+});
+
+test("a missing manifest is still an actual absence (null) for the run", async () => {
+  const { detectRunTestCommand } = await import("../native/run-manager-loop.ts");
+  const missing = Object.assign(new Error("no such file"), { code: "not_found" });
+  const fs = { async read() { throw missing; }, async list() { throw missing; } };
+  assert.equal(await detectRunTestCommand(fs, () => {}), null);
+});

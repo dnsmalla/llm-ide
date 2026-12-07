@@ -8,13 +8,53 @@ export const DETECTED_TEST = "<detected-test-command>";
 /** The Factory's Structure verify command until detection fills it; never the test command's placeholder. */
 export const DETECTED_STRUCTURE = "<detected-structure-command>";
 
+// Only "no such file" means absent. A read that fails for any other reason (permissions, I/O) must throw, because
+// treating it as absent makes the Loop report "no test command" for a project that has one.
+const NOT_FOUND_CODES = new Set(["not_found", "missing", "ENOENT"]);
+
 async function exists(fs: DetectFs, path: string, limit = 200_000): Promise<boolean> {
   try {
     const r = await fs.read(path, limit);
     return r.status === "ok";
   } catch (e) {
-    if (hostErrorCode(e) === "missing" || hostErrorCode(e) === "not_found") return false;
-    return false;
+    if (NOT_FOUND_CODES.has(hostErrorCode(e))) return false;
+    throw e;
+  }
+}
+
+/** The file's text, or null when the file is absent or not readable as text. Any other read error throws. */
+async function readOptionalText(fs: DetectFs, path: string, limit: number): Promise<string | null> {
+  try {
+    const r = await fs.read(path, limit);
+    return r.status === "ok" ? r.text : null;
+  } catch (e) {
+    if (NOT_FOUND_CODES.has(hostErrorCode(e))) return null;
+    throw e;
+  }
+}
+
+/**
+ * The manifest's fields, or null when there is no text. A malformed package.json is a real "no commands" and is
+ * not an error: the project still gets a Loop, just without a detected test command.
+ */
+function parseManifest(text: string | null): { scripts?: Record<string, unknown> } | null {
+  if (!text) return null;
+  try {
+    return JSON.parse(text) as { scripts?: Record<string, unknown> } | null;
+  } catch {
+    return null;
+  }
+}
+
+/** Folder names directly under code/ (the linked clones). A missing code/ is none; any other listing error throws. */
+async function linkedCloneNames(fs: DetectFs): Promise<string[]> {
+  if (!fs.list) return [];
+  try {
+    const listed = await fs.list("code");
+    return listed.entries.filter((e) => e.kind === "dir").map((e) => e.name);
+  } catch (e) {
+    if (NOT_FOUND_CODES.has(hostErrorCode(e))) return [];
+    throw e;
   }
 }
 
@@ -37,24 +77,16 @@ async function detectInstall(fs: DetectFs, path: (name: string) => string): Prom
 
 export async function detectTestCommand(fs: DetectFs, prefix = ""): Promise<{ command: string | null; reason: string; setup?: string }> {
   const path = (name: string) => (prefix ? `${prefix}/${name}` : name);
-  try {
-    const pkg = await fs.read(path("package.json"), 500_000);
-    if (pkg.status === "ok" && pkg.text) {
-      const script = JSON.parse(pkg.text) as { scripts?: Record<string, unknown> };
-      const test = script.scripts?.test;
-      // `npm init` writes a placeholder test script that only fails; it is not a test command.
-      if (typeof test === "string" && test.trim() !== "" && !/no test specified/i.test(test)) {
-        return { command: "npm test", reason: "package.json declares a test script.", setup: await detectInstall(fs, path) };
-      }
-    }
-  } catch { /* no package.json */ }
+  const test = parseManifest(await readOptionalText(fs, path("package.json"), 500_000))?.scripts?.test;
+  // `npm init` writes a placeholder test script that only fails; it is not a test command.
+  if (typeof test === "string" && test.trim() !== "" && !/no test specified/i.test(test)) {
+    return { command: "npm test", reason: "package.json declares a test script.", setup: await detectInstall(fs, path) };
+  }
   if (await exists(fs, path("Package.swift"))) return { command: "swift test", reason: "Swift Package manifest found." };
   if (await exists(fs, path("pyproject.toml")) || await exists(fs, path("pytest.ini")) || await exists(fs, path("tox.ini"))) return { command: pytestCommand(), reason: "Python test configuration found." };
   if (await exists(fs, path("Makefile"))) {
-    try {
-      const mk = await fs.read(path("Makefile"), 500_000);
-      if (mk.status === "ok" && mk.text && /^test\s*:/m.test(mk.text)) return { command: "make test", reason: "Makefile has a test target." };
-    } catch { /* ignore */ }
+    const makefile = await readOptionalText(fs, path("Makefile"), 500_000);
+    if (makefile !== null && /^test\s*:/m.test(makefile)) return { command: "make test", reason: "Makefile has a test target." };
   }
   return { command: null, reason: "No test command could be detected from package.json, Package.swift, Python config or Makefile." };
 }
@@ -63,33 +95,23 @@ export async function detectTestCommand(fs: DetectFs, prefix = ""): Promise<{ co
 /** A command that checks the code's structure without running it: lint script, TypeScript, or Ruff. */
 export async function detectStructureCommand(fs: DetectFs, prefix = ""): Promise<{ command: string | null; reason: string }> {
   const path = (name: string) => (prefix ? `${prefix}/${name}` : name);
-  try {
-    const pkg = await fs.read(path("package.json"), 500_000);
-    if (pkg.status === "ok" && pkg.text) {
-      const parsed = JSON.parse(pkg.text) as { scripts?: Record<string, unknown> };
-      if (typeof parsed.scripts?.lint === "string" && parsed.scripts.lint.trim() !== "") return { command: "npm run lint", reason: "package.json declares a lint script." };
-    }
-  } catch { /* no package.json */ }
+  const lint = parseManifest(await readOptionalText(fs, path("package.json"), 500_000))?.scripts?.lint;
+  if (typeof lint === "string" && lint.trim() !== "") return { command: "npm run lint", reason: "package.json declares a lint script." };
   if (await exists(fs, path("tsconfig.json"))) return { command: "npx tsc --noEmit", reason: "tsconfig.json found." };
   if (await exists(fs, path("ruff.toml")) || await exists(fs, path(".ruff.toml"))) return { command: "ruff check .", reason: "Ruff configuration found." };
-  try {
-    const py = await fs.read(path("pyproject.toml"), 500_000);
-    if (py.status === "ok" && py.text && /^\[tool\.ruff/m.test(py.text)) return { command: "ruff check .", reason: "pyproject.toml configures Ruff." };
-  } catch { /* no pyproject.toml */ }
+  const pyproject = await readOptionalText(fs, path("pyproject.toml"), 500_000);
+  if (pyproject !== null && /^\[tool\.ruff/m.test(pyproject)) return { command: "ruff check .", reason: "pyproject.toml configures Ruff." };
   return { command: null, reason: "No lint script, tsconfig.json or Ruff configuration found." };
 }
 
 /** Detect the structure check at the project root, else in the first linked clone under code/. */
 export async function detectProjectStructureCommand(fs: DetectFs): Promise<{ command: string | null; prefix: string }> {
   const root = await detectStructureCommand(fs);
-  if (root.command || !fs.list) return { command: root.command, prefix: "" };
-  try {
-    for (const e of (await fs.list("code")).entries) {
-      if (e.kind !== "dir") continue;
-      const found = await detectStructureCommand(fs, `code/${e.name}`);
-      if (found.command) return { command: found.command, prefix: `code/${e.name}` };
-    }
-  } catch { /* no code folder */ }
+  if (root.command) return { command: root.command, prefix: "" };
+  for (const name of await linkedCloneNames(fs)) {
+    const found = await detectStructureCommand(fs, `code/${name}`);
+    if (found.command) return { command: found.command, prefix: `code/${name}` };
+  }
   return { command: null, prefix: "" };
 }
 
@@ -97,14 +119,9 @@ export async function detectProjectStructureCommand(fs: DetectFs): Promise<{ com
 export async function detectProjectTestCommand(fs: DetectFs): Promise<{ command: string | null; reason: string; prefix: string; setup?: string }> {
   const root = await detectTestCommand(fs);
   if (root.command) return { ...root, prefix: "" };
-  if (!fs.list) return { ...root, prefix: "" };
-  try {
-    const entries = (await fs.list("code")).entries;
-    for (const e of entries) {
-      if (e.kind !== "dir") continue;
-      const found = await detectTestCommand(fs, `code/${e.name}`);
-      if (found.command) return { ...found, prefix: `code/${e.name}` };
-    }
-  } catch { /* no code folder */ }
+  for (const name of await linkedCloneNames(fs)) {
+    const found = await detectTestCommand(fs, `code/${name}`);
+    if (found.command) return { ...found, prefix: `code/${name}` };
+  }
   return { ...root, prefix: "" };
 }

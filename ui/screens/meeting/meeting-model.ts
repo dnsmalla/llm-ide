@@ -40,8 +40,8 @@ export async function saveChat(deps: MeetingRunDeps, projectRoot: string, lines:
 }
 
 /** The model the meeting uses, as Settings → Model routing has it: "Strong: claude-opus-5-5", or the built-in default. */
-export async function meetingModelLabel(core: Pick<CoreClient, "request">): Promise<string> {
-  const body = await core.request<unknown>("/kb/routing-tiers", { timeoutMs: 5000 });
+export async function meetingModelLabel(core: Pick<CoreClient, "request">, signal?: AbortSignal): Promise<string> {
+  const body = await core.request<unknown>("/kb/routing-tiers", { timeoutMs: 5000, ...(signal ? { signal } : {}) });
   const tier = isRecord(body) && isRecord(body.features) ? strClip(body.features.meeting, 40) : "";
   if (!tier) return "Default (built-in)";
   const choice = isRecord(body) && isRecord(body.tiers) && isRecord(body.tiers[tier]) ? strClip((body.tiers[tier] as Record<string, unknown>).model, 128) : "";

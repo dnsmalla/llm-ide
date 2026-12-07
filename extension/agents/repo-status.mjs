@@ -3,7 +3,8 @@
 // sentence read from git, the file system or the incident list. No model call. A collector that cannot read its
 // source answers `unknown` and says why; it never guesses. `git` is injected (the tasks route passes the hardened
 // runner, routes/bus/git-safe.mjs): it resolves stdout without trailing whitespace, or null when git fails.
-import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { readFile, realpath, stat as statFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 
 /** More commits than this since the documentation last changed is a warning. */
@@ -20,6 +21,11 @@ export const MAX_CUSTOM_AGENTS = 6;
 const AGENT_NAME_RE = /^[\p{L}\p{N}][\p{L}\p{N} _-]{0,29}$/u;
 
 const report = (area, status, facts) => ({ area, status, facts });
+/**
+ * True when a real (symlink-resolved) path lies at or under the real root. A tracked folder can be a symlink to
+ * somewhere else (docs -> /etc), so every read is checked against the resolved path, never the name it was listed by.
+ */
+const isInside = (real, rootReal) => real === rootReal || real.startsWith(rootReal + sep);
 const n = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 const rows = (out) => (out ?? '').split('\n').filter(Boolean);
 
@@ -84,15 +90,20 @@ export async function collectDocs(repoRoot, git) {
   const files = listed.split('\0').filter(Boolean);
   if (files.length === 0) return report('docs', 'unknown', ['The repository tracks no markdown file.']);
   // A Set: the same link written twice in one file is one dead link.
+  // Resolved once: a file is read only when its real path is inside the real repository.
+  let rootReal;
+  try { rootReal = realpathSync(repoRoot); } catch { return report('docs', 'unknown', ['The repository folder could not be read.']); }
   const dead = new Set();
+  // NOTE: read synchronously. At most MAX_DOC_FILES files of at most MAX_DOC_BYTES each, so the loop is bounded.
   for (const rel of files.slice(0, MAX_DOC_FILES)) {
     const abs = join(repoRoot, rel);
     let text;
     try {
-      // lstat: a tracked symlink is not read (it can point outside the repository).
-      const stat = lstatSync(abs);
+      const real = realpathSync(abs);
+      if (!isInside(real, rootReal)) continue;
+      const stat = statSync(real);
       if (!stat.isFile() || stat.size > MAX_DOC_BYTES) continue;
-      text = readFileSync(abs, 'utf8');
+      text = readFileSync(real, 'utf8');
     } catch { continue; }
     for (const target of linkTargets(text)) {
       let path = target;
@@ -100,7 +111,11 @@ export async function collectDocs(repoRoot, git) {
       const to = path.startsWith('/') ? join(repoRoot, path) : resolve(dirname(abs), path);
       // A link that leaves the repository (a site-relative link) cannot be checked here.
       if (to !== repoRoot && !to.startsWith(repoRoot + sep)) continue;
-      if (!existsSync(to)) dead.add(`${rel} → ${target}`);
+      let toReal = null;
+      try { toReal = realpathSync(to); } catch { /* missing or a dangling link: dead below */ }
+      // A link whose target resolves outside the repository is not ours to check either.
+      if (toReal !== null && !isInside(toReal, rootReal)) continue;
+      if (toReal === null) dead.add(`${rel} → ${target}`);
     }
   }
   const lastDoc = await git(['log', '-1', '--format=%H', '--', '*.md']);
@@ -118,16 +133,27 @@ export async function collectDocs(repoRoot, git) {
 
 export async function collectGraph(projectRoot, git) {
   const dir = join(projectRoot, 'system', 'graph');
-  const found = GRAPH_FILES
-    .flatMap((name) => { try { return [{ name, stat: statSync(join(dir, name)) }]; } catch { return []; } })
-    .sort((a, b) => b.stat.mtimeMs - a.stat.mtimeMs);
+  // A graph is read only from a real path inside the real project: a symlink to a file elsewhere is not the project's graph.
+  let rootReal = null;
+  try { rootReal = await realpath(projectRoot); } catch { /* no project folder: no graph */ }
+  const found = [];
+  for (const name of GRAPH_FILES) {
+    try {
+      const real = await realpath(join(dir, name));
+      if (rootReal === null || !isInside(real, rootReal)) continue;
+      found.push({ name, real, stat: await statFile(real) });
+    } catch { /* absent */ }
+  }
+  found.sort((a, b) => b.stat.mtimeMs - a.stat.mtimeMs);
   if (found.length === 0) return report('graph', 'warn', ['No code graph has been generated for this project (system/graph/ holds none).']);
-  const { name, stat } = found[0];
+  const { name, real, stat } = found[0];
   const facts = [`The newest graph is ${name}, generated at ${new Date(stat.mtimeMs).toISOString()}.`];
   let empty = false;
+  // The read is async so a large graph does not hold the event loop. NOTE: JSON.parse itself is synchronous; the
+  // MAX_GRAPH_BYTES cap is what bounds that parse, so an oversized graph is reported by size and never parsed.
   if (stat.size <= MAX_GRAPH_BYTES) {
     try {
-      const graph = JSON.parse(readFileSync(join(dir, name), 'utf8'));
+      const graph = JSON.parse(await readFile(real, 'utf8'));
       const nodes = Array.isArray(graph.nodes) ? graph.nodes.length : 0;
       empty = nodes === 0;
       facts.push(`It holds ${n(nodes, 'node')} and ${n(Array.isArray(graph.edges) ? graph.edges.length : 0, 'edge')}.`);

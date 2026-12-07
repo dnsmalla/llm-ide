@@ -52,3 +52,15 @@ test("a refused project folder is recognised by the core's code, and allowing it
   await allowProjectFolder(r.core, "/p/agent-kit");
   assert.deepEqual(r.calls, [{ path: "/auth/me/repos", init: { method: "POST", body: { path: "/p/agent-kit" } } }]);
 });
+
+test("saving and the model label pass the caller's AbortSignal to the request, so an unmounted screen cancels them", async () => {
+  const r = recording({ ok: true, summary: "saved" });
+  const ac = new AbortController();
+  await saveChat({ core: r.core, projectId: async () => "p" }, "/p", ["You\thi", "Code agent\tWarning."], ac.signal);
+  assert.equal(r.calls[0].init.signal, ac.signal);
+  const label = recording({ tiers: {}, features: {} });
+  await meetingModelLabel(label.core, ac.signal);
+  assert.equal(label.calls[0].init.signal, ac.signal);
+  await meetingModelLabel(label.core);
+  assert.equal("signal" in label.calls[1].init, false, "no signal given: none is passed");
+});

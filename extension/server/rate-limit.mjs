@@ -170,6 +170,24 @@ PROFILES.authEmailFail = { capacity: 10, refillRate: 1 / 30 };
 // from another address, and a correct password is never pre-blocked by the looser email bucket.
 PROFILES.authEmailIpFail = { capacity: 10, refillRate: 1 / 30 };
 
+// Failed Chrome-extension pairing codes, one bucket for the whole core (/auth/pair has no account to key on). A
+// guess cannot be tied to a code, so this is the brute-force guard: 100 wrong codes burst, then one per 6 s. With
+// codes of 40 bits, a 10-minute life and single use, that is still infeasible. The bucket is reset when the owner
+// issues a new code (resetRateLimit), so a shared-loopback lockout can always be cleared from the desktop app.
+PROFILES.pairFail = { capacity: 100, refillRate: 100 / 600 };
+
+/**
+ * Forget one bucket so its next request starts from full. Used only when a caller that already proved the right
+ * to decide (the owner, issuing a new pairing code) clears a lockout it caused or can recover from. Never called
+ * from a request that the bucket is meant to throttle.
+ *
+ * @param {string} profileName A profile key of PROFILES.
+ * @param {string} scope The scope the bucket was charged under.
+ */
+export function resetRateLimit(profileName, scope) {
+  buckets.delete(`${profileName}::${scope}`);
+}
+
 // Tighter dedicated bucket for account registration.
 // 3 burst (covers a mistype/retry flow) then 1 per 60 s per IP.
 // Registration is infrequent by design; spam registrations create
