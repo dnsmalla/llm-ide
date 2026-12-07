@@ -13,7 +13,7 @@ runbook follows the same shape:
 4. **Postmortem hooks** — what to capture for the audit log / follow-up
 
 These are operator docs, not user docs. They assume shell access to the
-machine running `node server.mjs` and read access to the data dir's `data.db` (the packaged app's `~/Library/Application Support/llm-ide/system`, or the checkout's `kb/data.db`).
+machine running `node server.mjs` and read access to the data dir's `data.db` (the desktop app's `~/Library/Application Support/llm-ide-desktop/core`, or the checkout's `kb/data.db`).
 
 ## Index
 

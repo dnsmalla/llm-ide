@@ -3,8 +3,8 @@
 // Two layouts exist:
 //   - repo kb (default, dev and tests): <repo>/kb/{data.db, agent.db, backups/,
 //     agent-sdk/} and extension/kb/server.log.
-//   - a data dir (LLMIDE_DATA_DIR, set by the Mac app to
-//     ~/Library/Application Support/llm-ide/system): the same files under that
+//   - a data dir (LLMIDE_DATA_DIR, set by the desktop app to
+//     ~/Library/Application Support/llm-ide-desktop/core): the same files under that
 //     directory, so a packaged app works and the data is not tied to a checkout.
 //
 // Precedence for every location (first match wins):
