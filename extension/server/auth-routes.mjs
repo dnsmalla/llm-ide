@@ -355,8 +355,8 @@ export async function handleAuth(req, res, { db, logger, requestId }) {
     // A fresh code is the owner's recovery path after a lockout: the owner is the one who can read it from the
     // desktop app, so clearing the wrong-code bucket here cannot help an attacker. Both buckets are cleared because
     // every loopback caller shares the one per-IP key.
-    resetRateLimit('pairFail', 'pair');
-    resetRateLimit('authPublic', `pair:${ip}`);
+    resetRateLimit('pairFail', 'pair', db);
+    resetRateLimit('authPublic', `pair:${ip}`, db);
     send(res, 200, issuePairCode(req.user.id));
     return;
   }

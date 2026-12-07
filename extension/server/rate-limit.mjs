@@ -184,8 +184,11 @@ PROFILES.pairFail = { capacity: 100, refillRate: 100 / 600 };
  * @param {string} profileName A profile key of PROFILES.
  * @param {string} scope The scope the bucket was charged under.
  */
-export function resetRateLimit(profileName, scope) {
-  buckets.delete(`${profileName}::${scope}`);
+export function resetRateLimit(profileName, scope, db) {
+  const key = `${profileName}::${scope}`;
+  buckets.delete(key);
+  // The persisted row would be restored by loadBuckets on the next boot.
+  try { db?.prepare('DELETE FROM rate_limit_buckets WHERE key = ?').run(key); } catch { /* table/db missing or closed */ }
 }
 
 // Tighter dedicated bucket for account registration.

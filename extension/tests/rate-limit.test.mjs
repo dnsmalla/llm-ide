@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
-import { tryConsume, saveBuckets, loadBuckets, _resetForTests } from '../server/rate-limit.mjs';
+import { tryConsume, saveBuckets, loadBuckets, resetRateLimit, _resetForTests } from '../server/rate-limit.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -154,4 +154,15 @@ test('agentTurn absorbs an auto-chain burst that llm would 429', () => {
   assert.ok(denied.retryAfterSec <= 5);
   // And it no longer drains the budget of generate-plan & co.
   assert.equal(tryConsume('llm', 'u-chain').ok, true);
+});
+
+test('resetRateLimit also deletes the persisted row, so a reboot does not restore the lockout', () => {
+  _resetForTests();
+  const db = freshDb();
+  tryConsume('llm', 'u9');
+  saveBuckets(db);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM rate_limit_buckets WHERE key = ?').get('llm::u9').n, 1);
+  resetRateLimit('llm', 'u9', db);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM rate_limit_buckets WHERE key = ?').get('llm::u9').n, 0);
+  resetRateLimit('llm', 'u9', null); // no db: in-memory only, no throw
 });
