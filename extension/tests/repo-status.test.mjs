@@ -247,3 +247,50 @@ test("a folder agent's folder is relative to the project: inside a clone under c
     assert.deepEqual([...new Set(seen.filter(([, spec]) => spec.startsWith(':(literal)')).map(([, spec]) => spec))], [':(literal)tests', ':(literal).']);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
+
+test('docs: a tracked folder that is a symlink out of the repository is not read, and a link into it is not dead', { skip: NO_SYMLINKS }, async () => {
+  const root = tmp('docs-link');
+  const outside = tmp('docs-outside');
+  try {
+    // The tracked folder docs/ points at a folder outside the repository, which holds a file with a dead link.
+    fs.writeFileSync(path.join(outside, 'secret.md'), '[leak](nope-outside.md)');
+    fs.symlinkSync(outside, path.join(root, 'docs'));
+    fs.writeFileSync(path.join(root, 'README.md'), '[into](docs/secret.md)');
+    const git = fakeGit({ 'ls-files': 'README.md\0docs/secret.md\0', 'log -1': 'd0c', 'rev-list --count': '0' });
+    const r = await collectDocs(root, git);
+    assert.equal(r.status, 'ok');
+    assert.ok(r.facts.every((f) => !f.includes('nope-outside')), 'the file outside the repository is never read');
+    assert.ok(r.facts.includes('Every relative link points at a file that exists.'), 'a link resolving outside is not counted as dead');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test('graph: a graph file that is a symlink to a file outside the project is not read', { skip: NO_SYMLINKS }, async () => {
+  const root = tmp('graph-link');
+  const outside = tmp('graph-outside');
+  try {
+    fs.mkdirSync(path.join(root, 'system'));
+    fs.symlinkSync(outside, path.join(root, 'system', 'graph'));
+    fs.writeFileSync(path.join(outside, 'graph-all.json'), JSON.stringify({ nodes: [{}, {}], edges: [] }));
+    const r = await collectGraph(root, fakeGit({}));
+    assert.equal(r.status, 'warn');
+    assert.deepEqual(r.facts, ['No code graph has been generated for this project (system/graph/ holds none).']);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test('graph: a graph inside the project is read and counted', async () => {
+  const root = tmp('graph-real');
+  try {
+    fs.mkdirSync(path.join(root, 'system', 'graph'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'system', 'graph', 'graph-all.json'), JSON.stringify({ nodes: [{}, {}], edges: [{}] }));
+    const r = await collectGraph(root, fakeGit({}));
+    assert.ok(r.facts.includes('It holds 2 nodes and 1 edge.'));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
