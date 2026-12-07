@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::access::*;
+use crate::fs::mtime_ms;
 use super::read::*;
 use crate::fs as fs_ops;
 
@@ -108,7 +109,7 @@ pub fn join(root: &Path, segs: &[&str]) -> PathBuf {
 }
 
 pub fn mtime(m: &std::fs::Metadata) -> i64 {
-    mtime_ms(m)
+    mtime_ms(m) as i64
 }
 
 /// The entry for `rel` WITHOUT resolving a final symlink: canonical parent (inside the root) +

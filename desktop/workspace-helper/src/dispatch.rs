@@ -94,20 +94,8 @@ fn run_command(session: &mut Session, req: &Request) -> R<Value> {
         "list_dirs" => session.list_dirs(&arg::<String>(args, "path")?, arg_or_false(args, "hidden")?),
         "mkdir" => session.mkdir(&arg::<String>(args, "path")?, &arg::<String>(args, "name")?),
         "project_search_start" => session.search_start(arg(args, "req")?),
-        "project_search_cancel" => {
-            session.searches.cancel(arg(args, "id")?);
-            Ok(Value::Null)
-        }
         "repo_clone" => session.clone_start(arg::<CloneRequest>(args, "req")?),
-        "clone_cancel" => {
-            session.clones.cancel(arg::<u64>(args, "id")?);
-            Ok(Value::Null)
-        }
         CMD_LOOP_JOB_START => session.loop_job_start(arg::<JobReq>(args, "req")?),
-        CMD_LOOP_CANCEL => {
-            session.jobs.cancel(&arg::<String>(args, "key")?);
-            Ok(Value::Null)
-        }
         "graph_read" => {
             let root = session.root()?;
             let path = arg::<String>(args, "path")?;

@@ -15,7 +15,7 @@ impl PrivateDir {
     pub(crate) fn create(base: &Path, prefix: &str) -> Result<Self, String> {
         let mut bytes = [0u8; 16];
         getrandom::fill(&mut bytes).map_err(|e| format!("cannot make a scratch folder: {e}"))?;
-        let name: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+        let name: String = crate::text::hex(&bytes);
         let dir = base.join(format!("{prefix}{name}"));
         let mut builder = std::fs::DirBuilder::new();
         #[cfg(unix)]

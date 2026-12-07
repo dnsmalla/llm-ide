@@ -6,7 +6,7 @@
 //! Lifecycle (production): start on launch; a supervisor thread watches the child
 //! (exit and `/health` with the nonce) and restarts a crashed or hung core with bounded
 //! exponential backoff (`RestartPolicy`: N crashes inside M minutes is a fatal state,
-//! never a restart loop); quit stops the whole process tree (`proc_tree`), SIGTERM then
+//! never a restart loop); quit stops the whole process tree (`proc_group`), SIGTERM then
 //! SIGKILL on unix, a Job Object on Windows, so no Node or `claude` child survives.
 //! `core_status` reports `restarting` while a restart is pending (additive fields).
 //!
@@ -34,7 +34,7 @@ use crate::prefs::{ServerMode, SshAuthKind};
 use crate::remote_proxy::ProxyHandle;
 use crate::ssh_link::{LinkState, SshLink};
 use crate::fsutil;
-use crate::proc_tree::ManagedChild;
+use llmide_workspace_core::proc_group::ManagedChild;
 
 /// The port the Chrome extension talks to. Probed first: a server already there is adopted (when
 /// adopting is on) or reported as foreign; never spawned over, never killed. When it is free, this app

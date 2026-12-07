@@ -257,7 +257,7 @@ fn open_verified(root: &Path, canonical: &Path) -> R<(File, Metadata)> {
     Ok((f, meta))
 }
 
-fn mtime_ms(m: &Metadata) -> u64 {
+pub fn mtime_ms(m: &Metadata) -> u64 {
     m.modified()
         .ok()
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())

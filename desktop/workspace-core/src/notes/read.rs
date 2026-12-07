@@ -9,6 +9,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use super::access::*;
+use crate::fs::mtime_ms;
 
 pub const MAX_PAGE: usize = 2000;
 /// Files examined per `notes_list` call (matching or not), so a folder full of other files
@@ -85,7 +86,7 @@ pub fn read_chunk(root: &Path, rel: &str, offset: u64, max_bytes: usize) -> Resu
     Ok(ReadChunk {
         rel: rel.to_string(),
         size,
-        mtime_ms: mtime_ms(&meta),
+        mtime_ms: mtime_ms(&meta) as i64,
         offset,
         text,
         next_offset: if end >= size { None } else { Some(end) },
@@ -112,7 +113,7 @@ pub fn read_heads(root: &Path, rels: &[String], head_max: usize) -> Result<Vec<N
             file.take(head_max as u64).read_to_end(&mut buf).map_err(|e| err("io", e))?;
             let at_eof = buf.len() as u64 >= meta.len();
             let (text, _) = utf8_chunk(&buf, at_eof);
-            Ok((text, meta.len(), mtime_ms(&meta)))
+            Ok((text, meta.len(), mtime_ms(&meta) as i64))
         });
         match one {
             Ok((text, size, m)) => {
@@ -219,7 +220,7 @@ impl Walk {
                     self.out.push(NoteEntry {
                         rel: child_rel,
                         size: if placeholder { 0 } else { m.len() },
-                        mtime_ms: mtime_ms(&m),
+                        mtime_ms: mtime_ms(&m) as i64,
                         placeholder,
                     });
                 }

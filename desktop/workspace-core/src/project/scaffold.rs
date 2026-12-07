@@ -107,7 +107,7 @@ fn random_id(now_ms: u64) -> String {
         ts.insert(0, char::from_digit((n % 32) as u32, 32).unwrap_or('0'));
         n /= 32;
     }
-    let rand: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    let rand: String = crate::text::hex(&bytes);
     format!("{ts}{rand}")
 }
 

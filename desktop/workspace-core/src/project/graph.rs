@@ -92,14 +92,7 @@ fn check_location(p: &Path, root: &Path) -> Result<(), String> {
 
 /// Opens read-only without following a symlink on the last component.
 fn open_nofollow(p: &Path) -> Result<std::fs::File, String> {
-    let mut opts = std::fs::OpenOptions::new();
-    opts.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    }
-    opts.open(p).map_err(|e| format!("cannot open graph.json: {e}"))
+    crate::fs::open_nofollow(p, false).map_err(|e| format!("cannot open graph.json: {e}"))
 }
 
 #[cfg(test)]

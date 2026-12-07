@@ -40,14 +40,7 @@ pub fn canonical_root(root: &Path) -> Result<PathBuf, String> {
 }
 
 pub fn open_nofollow(p: &Path) -> Result<std::fs::File, String> {
-    let mut opts = std::fs::OpenOptions::new();
-    opts.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    }
-    opts.open(p).map_err(|e| err("io", format!("cannot open: {e}")))
+    crate::fs::open_nofollow(p, false).map_err(|e| err("io", format!("cannot open: {e}")))
 }
 
 #[cfg(target_os = "macos")]
@@ -59,14 +52,6 @@ pub fn is_dataless(m: &std::fs::Metadata) -> bool {
 #[cfg(not(target_os = "macos"))]
 pub fn is_dataless(_: &std::fs::Metadata) -> bool {
     false
-}
-
-pub fn mtime_ms(m: &std::fs::Metadata) -> i64 {
-    m.modified()
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
 }
 
 /// Opens `rel` inside `root` (see the module docs) and returns the open file and its metadata.

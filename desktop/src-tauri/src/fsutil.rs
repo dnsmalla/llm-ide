@@ -11,14 +11,7 @@ use std::path::{Path, PathBuf};
 // The path rule lives in the core crate; this re-export keeps `crate::fsutil::plain_path` for the host.
 pub use llmide_workspace_core::paths::{plain_path, plain_windows_path};
 
-/// Lower-case hex of `bytes`.
-pub fn hex(bytes: &[u8]) -> String {
-    use std::fmt::Write as _;
-    bytes.iter().fold(String::with_capacity(bytes.len() * 2), |mut out, byte| {
-        let _ = write!(out, "{byte:02x}");
-        out
-    })
-}
+pub use llmide_workspace_core::text::hex;
 
 // The SHA-256 lives in the core crate: an approval hash must agree between the host and the SSH helper, so there
 // is one implementation. This re-export keeps `crate::fsutil::sha256_hex` for the host's other callers.

@@ -124,14 +124,7 @@ pub fn mime_guess(name: &str) -> &'static str {
 }
 
 fn open_nofollow(p: &Path) -> std::io::Result<File> {
-    let mut o = std::fs::OpenOptions::new();
-    o.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        o.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    }
-    o.open(p)
+    llmide_workspace_core::fs::open_nofollow(p, false)
 }
 
 /// Opens one picked path for attachment: canonicalise, `O_NOFOLLOW` open, `fstat`, regular

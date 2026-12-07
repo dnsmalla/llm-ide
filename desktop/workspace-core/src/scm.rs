@@ -476,7 +476,7 @@ fn fingerprint(root: &Path, rel: &str) -> String {
             }
         }
     }
-    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+    crate::text::hex(&h.finalize())
 }
 
 fn fingerprints(root: &Path, plan: &[Plan]) -> Vec<String> {

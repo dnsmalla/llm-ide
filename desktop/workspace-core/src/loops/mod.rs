@@ -31,5 +31,5 @@ pub(crate) mod worktree_test_support;
 /// so the fingerprint must be computed the same way on the host and on the helper.
 pub fn sha256_hex(bytes: &[u8]) -> String {
     use sha2::Digest;
-    sha2::Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
+    crate::text::hex(&sha2::Sha256::digest(bytes))
 }

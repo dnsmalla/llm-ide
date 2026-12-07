@@ -164,7 +164,7 @@ pub fn cache_key(work: &Path, spec: &EnvCacheSpec) -> Result<String, String> {
         }
         h.update([0]);
     }
-    Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
+    Ok(crate::text::hex(&h.finalize()))
 }
 
 fn tail(s: &str) -> String {
