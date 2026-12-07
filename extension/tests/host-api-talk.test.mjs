@@ -288,6 +288,8 @@ test('buildTalkPrompt keeps the newest history window, the mistake rule, and the
   const prompt = buildTalkPrompt({ history, message: 'NEW LINE' });
   assert.ok(prompt.startsWith(TALK_INSTRUCTION));
   assert.match(TALK_INSTRUCTION, /Small tip/);
+  assert.match(TALK_INSTRUCTION, /native English speaker/);
+  assert.match(TALK_INSTRUCTION, /contractions/);
   assert.ok(prompt.includes('m29') && prompt.includes('m18'), 'the newest twelve are in');
   assert.ok(!prompt.includes('m17') && !prompt.includes('m0 '), 'older lines are out');
   assert.equal(prompt.includes('SYSTEM-LINE'), false, 'only learner and partner lines');
