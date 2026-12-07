@@ -17,6 +17,7 @@ import { OFFLINE_UNAVAILABLE_NOTE, SEPARATE_LISTS_HINT, offlineCandidates, runRe
 import { describeSyncError, loadSyncStatus, revokeSyncDevice } from "../sync-model.ts";
 import { isRecord } from "../../../kit/src/decode.ts";
 import { copyText } from "../../../kit/src/clipboard.ts";
+import { isImeKey } from "../../../kit/src/ime.ts";
 
 // Shown until the server answers the device list; a failed load shows its own sentence (HOST_API_DISABLED → listener off).
 export const SSH_CHECKING_TEXT = "Checking the server's phone listener…";
@@ -266,7 +267,7 @@ export function AllowedOriginsEditor({ origins, onChange }: { origins: readonly 
       <div className="st-row">
         <input className="st-input st-grow" type="text" aria-label="New origin" placeholder="https://app.example.com" value={draft}
           onChange={(ev) => { setDraft(ev.target.value); setDraftError(null); }}
-          onKeyDown={(ev) => { if (ev.key === "Enter") add(draft); }} />
+          onKeyDown={(ev) => { if (ev.key === "Enter" && !isImeKey(ev)) add(draft); }} />
         <Button onClick={() => add(draft)}>Add</Button>
       </div>
       {!origins.includes(HOSTED_WEB_ORIGIN) ? <div className="st-row"><Button onClick={() => add(HOSTED_WEB_ORIGIN)}>{`Add ${HOSTED_WEB_ORIGIN}`}</Button></div> : null}

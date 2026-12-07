@@ -152,3 +152,26 @@ test("isImeKey: Chrome's isComposing and WKWebView's keyCode 229 commit Enter co
   assert.equal(kit.isImeKey({ nativeEvent: { isComposing: false, keyCode: 229 } }), true);
   assert.equal(kit.isImeKey({ keyCode: 13, nativeEvent: { isComposing: false, keyCode: 13 } }), false, "a plain Enter");
 });
+
+test("Form: Enter right after compositionend and a held Enter do not submit; a later Enter does", () => {
+  let form;
+  let submitted = 0;
+  html(h(() => { form = kit.Form({ onSubmit: () => { submitted++; }, children: null }); return null; }));
+  const p = form.props;
+  let now = 1000;
+  const realNow = performance.now;
+  performance.now = () => now; // Form's ImeGuard reads performance.now
+  try {
+    const submit = (key) => {
+      p.onKeyDown({ key: "Enter", keyCode: 13, repeat: false, ...key });
+      p.onSubmit({ preventDefault() {} });
+      p.onKeyUp();
+    };
+    p.onCompositionStart();
+    submit({}); assert.equal(submitted, 0, "while composing");
+    p.onCompositionEnd();
+    now += 30; submit({}); assert.equal(submitted, 0, "inside the post-compositionend window");
+    now += 200; submit({ repeat: true }); assert.equal(submitted, 0, "held Enter");
+    submit({}); assert.equal(submitted, 1, "a deliberate Enter after the window submits");
+  } finally { performance.now = realNow; }
+});

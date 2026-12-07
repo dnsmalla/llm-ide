@@ -7,7 +7,7 @@ export { Button } from "./components/Button";
 export { ErrorText } from "./components/ErrorText";
 export { Field } from "./components/Field";
 export { Form } from "./components/Form";
-export { isImeKey } from "./ime";
+export { isImeKey, ImeGuard, IME_COMMIT_WINDOW_MS } from "./ime";
 export { InlineConfirm } from "./components/InlineConfirm";
 export { Chip } from "./components/Chip";
 export { EditorTabBar, tabAccessibleName, tabKeyTarget, type EditorTab } from "./components/EditorTabBar";

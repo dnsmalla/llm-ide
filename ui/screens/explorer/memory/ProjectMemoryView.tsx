@@ -24,6 +24,7 @@ import {
   type MemoryTarget,
 } from "./memory-model";
 import { plural } from "../../../kit/src/format.ts";
+import { isImeKey } from "../../../kit/src/ime.ts";
 
 export interface ProjectMemoryViewProps extends MemoryTarget {
   client: CoreClient;
@@ -51,7 +52,7 @@ function FactRow({ fact, stale, busy, actions }: { fact: string; stale: boolean;
       <li className="mem-fact mem-fact-edit">
         <Field label="Edit this fact" hint={problem ?? undefined}>
           <input className="st-input" value={draft} maxLength={MAX_HAND_FACT} autoFocus
-            onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") save(); if (e.key === "Escape") setDraft(null); }} />
+            onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !isImeKey(e)) save(); if (e.key === "Escape") setDraft(null); }} />
         </Field>
         <span className="mem-inbox-actions">
           <Button tone="primary" disabled={busy || problem !== null} onClick={save}>Save</Button>

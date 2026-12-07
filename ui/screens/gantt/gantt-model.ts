@@ -5,6 +5,7 @@
 import { MAX_LOADED, overlayRepoSupported, type Issue } from "../issues/issues-model.ts";
 import { issuesLoadError, loadIssuePages, mergePaging, type PagingProgress, type PagingResult } from "../issues/issue-paging.ts";
 import { isRecord } from "../../kit/src/decode.ts";
+import { isImeKey, type ImeKeyLike } from "../../kit/src/ime.ts";
 
 
 /** GitHub titles imported by the local importer may already start with "#<number>"; don't render it twice. */
@@ -445,8 +446,8 @@ export function todayScrollLeft(todayLeft: number, viewportWidth: number): numbe
 }
 
 /** Cmd/Ctrl+Enter saves the schedule editor, as the Mac's sheet does. */
-export function isSaveShortcut(e: { key: string; metaKey: boolean; ctrlKey: boolean }): boolean {
-  return e.key === "Enter" && (e.metaKey || e.ctrlKey);
+export function isSaveShortcut(e: { key: string; metaKey: boolean; ctrlKey: boolean } & ImeKeyLike): boolean {
+  return e.key === "Enter" && (e.metaKey || e.ctrlKey) && !isImeKey(e);
 }
 
 /** The Mac IssueScheduleEditorSheet stepper's upper bound. */
