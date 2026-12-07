@@ -4,13 +4,19 @@ import type { PostAuthLoginResponse200 } from '../lib/api-types';
 
 const PAIR_TIMEOUT_MS = 15_000;
 
-/** Trim, upper-case, drop spaces and dashes: `ab12-cd34` and ` AB12 CD34 ` both become `AB12CD34`. */
+// The server's alphabet (extension/server/pair-codes.mjs, ALPHABET). Duplicated on purpose: the extension must not
+// import server code. Change both together. It has no I, O, 0 or 1, because the server never issues them, so a
+// typed one can never match and is refused here without a request.
+const PAIR_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+/** Trim, upper-case, drop spaces and dashes: `ab23-cd4k` and ` AB23 CD4K ` both become `AB23CD4K`. */
 export function normalizePairCode(input: string): string {
   return input.trim().toUpperCase().replace(/[\s-]/g, '');
 }
 
+/** True only for exactly 8 characters of the server's alphabet. Pass a normalized code. */
 export function isCompletePairCode(code: string): boolean {
-  return /^[A-Z0-9]{8}$/.test(code);
+  return code.length === 8 && [...code].every((c) => PAIR_CODE_ALPHABET.includes(c));
 }
 
 export class PairError extends Error {
@@ -30,6 +36,11 @@ export async function pairWithDesktop(
   code: string,
   signal?: AbortSignal,
 ): Promise<PostAuthLoginResponse200> {
+  const normalized = normalizePairCode(code);
+  if (!isCompletePairCode(normalized)) {
+    // Refused here, without a request: the server would answer 401 for any code outside its alphabet.
+    throw new PairError(PAIR_FORMAT_MESSAGE, 400, 'PAIR_CODE_FORMAT');
+  }
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), PAIR_TIMEOUT_MS);
   const onAbort = () => ctrl.abort();
@@ -39,7 +50,7 @@ export async function pairWithDesktop(
     const r = await fetch(`${serverUrl}/auth/pair`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code }),
+      body: JSON.stringify({ code: normalized }),
       signal: ctrl.signal,
     });
     let data: unknown = null;
@@ -71,9 +82,13 @@ export async function pairWithDesktop(
   }
 }
 
+const PAIR_FORMAT_MESSAGE =
+  'Enter the 8-character code from the desktop app. It uses letters and digits only, with no I, O, 0 or 1.';
+
 /** The line shown under the pairing field for any failure of pairWithDesktop. */
 export function pairErrorMessage(err: unknown): string {
   if (err instanceof PairError) {
+    if (err.code === 'PAIR_CODE_FORMAT') return PAIR_FORMAT_MESSAGE;
     if (err.code === 'PAIR_CODE_INVALID' || err.status === 401) {
       return 'That code is wrong or has expired. Show a new one in the desktop app: Settings → Chrome extension.';
     }
