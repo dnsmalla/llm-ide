@@ -385,9 +385,9 @@ fn sandboxed(command: &str, wt: &Path, dir: &Path) -> Result<String, String> {
 }
 
 /// bubblewrap arguments for [`sandboxed`], up to the `--` before the command. Everything is read-only; writes are
-/// allowed only in the worktree, its git dir, the temp dir and the build caches under `home` that exist. The secret
-/// folders under `home` that exist are hidden behind empty tmpfs mounts, and `.netrc` reads as empty. Paths are canonical.
-/// The network stays shared (the tests bind localhost).
+/// allowed only in the worktree, its git dir, the temp dir and the build caches under `home` that exist (`.cargo` only
+/// its `registry` and `git`). The secret folders under `home` that exist are hidden behind empty tmpfs mounts, and the
+/// credential files read as empty. Paths are canonical. The network stays shared on purpose (see [`verify_profile`]).
 fn bwrap_args(wt: &Path, git_dir: &Path, home: &Path, tmp: &Path) -> Vec<String> {
     let s = |p: &Path| p.to_string_lossy().into_owned();
     // `--proc` needs its own PID namespace when bwrap runs unprivileged.
@@ -395,17 +395,25 @@ fn bwrap_args(wt: &Path, git_dir: &Path, home: &Path, tmp: &Path) -> Vec<String>
     for p in [wt, git_dir, tmp] {
         a.extend(["--bind".into(), s(p), s(p)]);
     }
-    for d in [".npm", ".cargo", ".rustup", ".cache"] {
+    // NOTE: `.cargo` itself is not writable: only its download caches are, so a write cannot reach `.cargo/bin` (on PATH).
+    for d in [".npm", ".cargo/registry", ".cargo/git", ".rustup", ".cache"] {
         let p = home.join(d);
         if p.exists() {
             a.extend(["--bind".into(), s(&p), s(&p)]);
         }
     }
     // bwrap cannot mount over a missing target, so only the folders that exist are hidden.
-    for d in [".ssh", ".aws", ".gnupg", ".config/gh", ".config/glab-cli", ".docker", ".kube"] {
+    for d in SECRET_DIRS {
         let p = home.join(d);
         if p.exists() {
             a.extend(["--tmpfs".into(), s(&p)]);
+        }
+    }
+    // A read-only mount still shows the file, so the credential files are replaced by an empty one, as `.netrc` always was.
+    for f in SECRET_FILES {
+        let p = home.join(f);
+        if p.exists() {
+            a.extend(["--ro-bind".into(), "/dev/null".into(), s(&p)]);
         }
     }
     // A read-only mount still lets a process connect to a socket: hide the per-user agent/bus sockets and Docker's.
@@ -418,10 +426,6 @@ fn bwrap_args(wt: &Path, git_dir: &Path, home: &Path, tmp: &Path) -> Vec<String>
     socks.dedup();
     for sock in socks {
         a.extend(["--ro-bind".into(), "/dev/null".into(), s(&sock)]);
-    }
-    let netrc = home.join(".netrc");
-    if netrc.exists() {
-        a.extend(["--ro-bind".into(), "/dev/null".into(), s(&netrc)]);
     }
     a.extend(["--die-with-parent".into(), "--new-session".into(), "--chdir".into(), s(wt)]);
     a
@@ -471,7 +475,17 @@ fn swift_shim(dir: &Path) -> Result<PathBuf, String> {
     Ok(bin)
 }
 
+/// Folders under `home` whose contents are credentials: no read, no write.
+const SECRET_DIRS: &[&str] = &[".ssh", ".aws", ".gnupg", ".config/gh", ".config/glab-cli", ".docker", ".kube", ".config/gcloud", ".azure", "Library/Keychains"];
+/// Files under `home` that hold tokens or passwords a package tool reads: hidden the same way as [`SECRET_DIRS`].
+const SECRET_FILES: &[&str] = &[".netrc", ".npmrc", ".git-credentials", ".cargo/credentials", ".cargo/credentials.toml", ".pypirc"];
+/// Folders on PATH: a write here would run again after the verify run, outside the sandbox.
+const PATH_BIN_DIRS: &[&str] = &[".cargo/bin", ".local/bin"];
+
 /// The Seatbelt profile for [`sandboxed`]. Paths are canonical (`/var` is `/private/var` on macOS).
+///
+/// NOTE: the network stays open on purpose. A verify run fetches dependencies (npm, cargo, Swift packages) and its
+/// tests bind localhost, so cutting the network would fail honest fixes. Credentials are guarded by file access instead.
 fn verify_profile(wt: &str, git_dir: &str, home: &str) -> String {
     let q = |p: &str| format!("\"{}\"", p.replace('\\', "\\\\").replace('"', "\\\""));
     let writable = [wt.to_string(), git_dir.to_string(), "/private/tmp".into(), "/private/var/folders".into(), "/dev".into()]
@@ -480,12 +494,17 @@ fn verify_profile(wt: &str, git_dir: &str, home: &str) -> String {
         .map(|p| format!("(subpath {})", q(&p)))
         .collect::<Vec<_>>()
         .join(" ");
-    let secret = [".ssh", ".aws", ".gnupg", ".config/gh", ".config/glab-cli", ".docker", ".kube", ".netrc", "Library/Keychains"]
+    let secret = SECRET_DIRS
         .iter()
         .map(|r| format!("(subpath {})", q(&format!("{home}/{r}"))))
+        .chain(SECRET_FILES.iter().map(|r| format!("(literal {})", q(&format!("{home}/{r}")))))
         .collect::<Vec<_>>()
         .join(" ");
-    format!("(version 1)(allow default)(deny file-write*)(allow file-write* {writable})(deny file-read* {secret})")
+    let bin_dirs = PATH_BIN_DIRS.iter().map(|r| format!("(subpath {})", q(&format!("{home}/{r}")))).collect::<Vec<_>>().join(" ");
+    // The last matching rule wins, so the PATH-folder and credential write denies come after the writable allow above.
+    format!(
+        "(version 1)(allow default)(deny file-write*)(allow file-write* {writable})(deny file-read* {secret})(deny file-write* {secret} {bin_dirs})"
+    )
 }
 
 fn sh_quote(s: &str) -> String {
@@ -1037,6 +1056,55 @@ mod tests {
         assert!(has(&["--die-with-parent"]) && has(&["--new-session"]), "{args:?}");
         assert!(has(&["--chdir", "/work/wt"]), "{args:?}");
         let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn bwrap_args_bind_only_the_cargo_caches_and_hide_the_credential_files() {
+        let home = std::env::temp_dir().join(format!("llmide-bwrap-cargo-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        for d in [".cargo/registry", ".cargo/bin", ".config/gcloud", ".azure"] {
+            std::fs::create_dir_all(home.join(d)).unwrap();
+        }
+        for f in [".npmrc", ".cargo/credentials.toml", ".pypirc"] {
+            std::fs::write(home.join(f), "token=x\n").unwrap();
+        }
+        let tmp = std::env::temp_dir().canonicalize().unwrap();
+        let args = bwrap_args(Path::new("/work/wt"), Path::new("/work/main/.git/worktrees/wt"), &home, &tmp);
+        let has = |seq: &[&str]| args.windows(seq.len()).any(|w| w.iter().map(String::as_str).eq(seq.iter().copied()));
+        let at = |rel: &str| home.join(rel).to_string_lossy().into_owned();
+        // The download caches are writable; `.cargo` and `.cargo/bin` (on PATH) never are.
+        assert!(has(&["--bind", &at(".cargo/registry"), &at(".cargo/registry")]), "{args:?}");
+        assert!(!has(&["--bind", &at(".cargo"), &at(".cargo")]), "{args:?}");
+        assert!(!args.iter().any(|a| a.ends_with("/.cargo/bin")), "{args:?}");
+        // The credential files read as empty, and the folders are hidden.
+        for f in [".npmrc", ".cargo/credentials.toml", ".pypirc"] {
+            assert!(has(&["--ro-bind", "/dev/null", &at(f)]), "{f}: {args:?}");
+        }
+        for d in [".config/gcloud", ".azure"] {
+            assert!(has(&["--tmpfs", &at(d)]), "{d}: {args:?}");
+        }
+        assert!(!args.iter().any(|a| a.ends_with("/.git-credentials")), "absent files are not mounted: {args:?}");
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn verify_profile_hides_credentials_and_denies_writes_to_the_path_folders() {
+        let home = "/Users/tester";
+        let p = verify_profile("/work/wt", "/work/main/.git/worktrees/wt", home);
+        for f in [".netrc", ".npmrc", ".git-credentials", ".cargo/credentials", ".cargo/credentials.toml", ".pypirc"] {
+            assert!(p.contains(&format!("(literal \"{home}/{f}\")")), "{f} must be hidden: {p}");
+        }
+        for d in [".config/gcloud", ".azure", ".ssh", "Library/Keychains"] {
+            assert!(p.contains(&format!("(subpath \"{home}/{d}\")")), "{d} must be hidden: {p}");
+        }
+        // The last deny for writes names the PATH folders and the credentials, and it comes after the writable allow.
+        let allow = p.find("(allow file-write* ").unwrap();
+        let last_write_deny = p.rfind("(deny file-write* ").unwrap();
+        assert!(last_write_deny > allow, "{p}");
+        let tail = &p[last_write_deny..];
+        assert!(tail.contains(&format!("(subpath \"{home}/.cargo/bin\")")), "{p}");
+        assert!(tail.contains(&format!("(subpath \"{home}/.local/bin\")")), "{p}");
+        assert!(tail.contains(&format!("(literal \"{home}/.npmrc\")")), "{p}");
     }
 
     #[test]
