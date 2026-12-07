@@ -242,6 +242,14 @@ const QUESTION_CLAUSE_LEGACY =
   + '`ask-user` is not in your tool list, or the answer is open-ended, ask in '
   + 'your reply the way the skill says to.';
 
+// A provider-model turn (llm_agent/adapter) has neither `AskUserQuestion` nor
+// `ask-user`, so its only question channel is the reply.
+const QUESTION_CLAUSE_PROVIDER =
+  '- **Ask in your reply.** You have no question tool here. Where the skill '
+  + 'says to ask your human partner, ask in your reply: for a fixed choice, '
+  + 'give 2-4 labelled options with your recommendation first. Asking ends the '
+  + 'turn, so ask only what changes what you do next.';
+
 // Nothing decided whether a request needed a plan at all. The stop clause
 // below (rightly) says a small task still gets one, and the only exit from a
 // plan is the card's Execute — so a question, an investigation, or a change
@@ -267,8 +275,8 @@ const TRIAGE_CLAUSE =
 // did the next message's "ok, go" as an implementation. The plan card's
 // Execute is the ONLY start of work, because it is what loads the execution
 // skill and the progress tracker.
-function stopClause(engine) {
-  const delivered = engine === 'agent'
+function stopClause(inReply) {
+  const delivered = inReply
     ? 'Delivering the plan document ends your work in this mode'
     : 'Calling `save-plan` ends your work in this mode';
   return `- **The saved plan is where this mode stops.** ${delivered}; the user `
@@ -347,13 +355,16 @@ export function buildPlanBinding(mode, { skillName, engine = 'legacy', planWrite
   const modeLabel = mode === 'assist_plan' ? 'ASSIST_PLAN' : 'PLAN';
   // Which channel carries the document differs per engine (see
   // AGENT_ARTIFACT_CLAUSE); everything else in the binding is shared.
-  const artifactClauses = engine === 'agent'
+  // 'provider' (the adapter) has no save-plan either: its document is the reply, like the Agent engine's.
+  const inReply = engine === 'agent' || engine === 'provider';
+  const artifactClauses = inReply
     ? `${ONE_DOCUMENT_CLAUSE}\n${AGENT_ARTIFACT_CLAUSE}\n`
     : `${ONE_DOCUMENT_CLAUSE}\n${ARTIFACT_CLAUSE}\n${REPLY_BREVITY_CLAUSE}\n`;
   // Which question channel exists is an engine fact, exactly like the
   // artifact channel above. This clause used to be shared, which is how a
   // classic-engine turn came to be told to call a tool it was never given.
-  const questionClause = engine === 'agent' ? QUESTION_CLAUSE_AGENT : QUESTION_CLAUSE_LEGACY;
+  const questionClause = engine === 'agent' ? QUESTION_CLAUSE_AGENT
+    : engine === 'provider' ? QUESTION_CLAUSE_PROVIDER : QUESTION_CLAUSE_LEGACY;
   return `You are in ${modeLabel} mode. ${named.charAt(0).toUpperCase()}${named.slice(1)} `
     + 'in the skills block of this prompt is your process for this turn — follow it as '
     + 'written. The bindings below are the parts of this environment that skill '
@@ -366,13 +377,13 @@ export function buildPlanBinding(mode, { skillName, engine = 'legacy', planWrite
     + `${TRIAGE_CLAUSE}\n`
     + writingClause(mode, planWrite)
     + `${questionClause}\n`
-    + `${stopClause(engine)}\n`
+    + `${stopClause(inReply)}\n`
     + artifactClauses
     + `${FACTS_CLAUSE}\n`
     + `${VERIFY_CLAUSE}\n`
     + '- **No other write tool.** File edits, shell commands, git operations '
     + 'and issue/PR actions are unavailable in this mode'
-    + (engine === 'agent' ? '.' : '; `save-plan` (and `ask-user`, for a question) is the only write action; read tools such as `find-code` and `check-citations` stay available.');
+    + (inReply ? '.' : '; `save-plan` (and `ask-user`, for a question) is the only write action; read tools such as `find-code` and `check-citations` stay available.');
 }
 
 /**

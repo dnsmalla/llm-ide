@@ -141,6 +141,19 @@ test('ask mode mounts only read tools; execute adds the act tools', async () => 
   assert.ok(exec.includes('run-bash') && exec.includes('task-create'));
 });
 
+test('a plan turn is never told to call a tool it was not given', async () => {
+  // Neither save-plan nor a question tool is mounted here; the plan is the reply and questions go in prose.
+  const s = setup();
+  const { evs, model } = await turn(s, { args: { mode: 'plan' } });
+  const tools = evs.find((e) => e.type === 'init').tools;
+  assert.ok(tools.includes('load-skill'));
+  for (const t of ['save-plan', 'ask-user', 'AskUserQuestion']) assert.ok(!tools.includes(t), t);
+  const system = model.doStreamCalls[0].prompt.find((m) => m.role === 'system').content;
+  assert.match(system, /The document is your reply/);
+  assert.match(system, /Ask in your reply/);
+  assert.doesNotMatch(system, /goes through `save-plan`|Calling `save-plan`|ask-user|AskUserQuestion/);
+});
+
 test('a tool call runs through our registry and its result goes back to the model', async () => {
   const s = setup();
   const { evs, model } = await turn(s, { args: { mode: 'execute' }, agentContext: { sessionId: 'chat-1' } },

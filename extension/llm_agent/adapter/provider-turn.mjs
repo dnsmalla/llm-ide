@@ -50,7 +50,8 @@ function cleanHistory(history) {
 function systemFor({ mode, model, connName, workspaceRoot, toolNames }) {
   // With no tools mounted the persona of a tool mode ("edit the files", "run the command") would invite tool calls
   // the model cannot make, so a degraded turn gets the plain-chat persona.
-  const persona = personaForMode(toolNames.length ? mode : (TOOL_MODES.has(mode) ? 'ask' : mode), { engine: 'v2' });
+  // 'provider': this path mounts no save-plan and no question tool, so the plan binding must not name them.
+  const persona = personaForMode(toolNames.length ? mode : (TOOL_MODES.has(mode) ? 'ask' : mode), { engine: 'provider' });
   return [
     `You are the LLM-IDE assistant, running on ${model} through ${connName}.`,
     toolNames.length
