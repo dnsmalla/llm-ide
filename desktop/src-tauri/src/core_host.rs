@@ -1631,34 +1631,194 @@ fn port_in_use(port: u16) -> bool {
     TcpStream::connect_timeout(&addr, Duration::from_millis(200)).is_ok()
 }
 
-/// Masks secrets in one log line: known literal values, `name=value` / `"name":"value"`
-/// pairs whose name looks secret, and long opaque tokens (JWTs, hex and base64 keys).
+/// Masks secrets in one log line: known literal values, `name=value` / `"name": value` pairs whose
+/// name looks secret, auth scheme values, URL passwords, known key prefixes and JWTs, and long opaque
+/// tokens. Whitespace is kept as it was, so the masked line still reads like the original.
 pub(crate) fn redact_line(line: &str, literals: &[String]) -> String {
     let mut out = line.to_string();
     for lit in literals.iter().filter(|l| l.len() >= 8) {
         out = out.replace(lit.as_str(), "[redacted]");
     }
-    out.split_whitespace().map(redact_token).collect::<Vec<_>>().join(" ")
+    redact_words(&out)
 }
 
-fn redact_token(tok: &str) -> String {
-    const SECRET_WORDS: [&str; 8] =
-        ["secret", "token", "key", "password", "passwd", "authorization", "cookie", "credential"];
-    if let Some(i) = tok.find(['=', ':']) {
-        let name = tok[..i].to_ascii_lowercase();
-        if tok.len() > i + 1 && SECRET_WORDS.iter().any(|w| name.contains(w)) {
-            return format!("{}[redacted]", &tok[..=i]);
+/// Words of `line` as `(byte offset, word)`, split on Unicode whitespace.
+fn words(line: &str) -> Vec<(usize, &str)> {
+    let mut found = Vec::new();
+    let mut start: Option<usize> = None;
+    for (i, c) in line.char_indices() {
+        match (c.is_whitespace(), start) {
+            (false, None) => start = Some(i),
+            (true, Some(s)) => {
+                found.push((s, &line[s..i]));
+                start = None;
+            }
+            _ => {}
         }
     }
-    let core = tok.trim_matches(|c: char| matches!(c, '"' | '\'' | ',' | '{' | '}' | '[' | ']' | '(' | ')' | ';'));
+    if let Some(s) = start {
+        found.push((s, &line[s..]));
+    }
+    found
+}
+
+fn redact_words(line: &str) -> String {
+    // NOTE: the value state runs across words, not across lines: `Authorization:` then `Bearer x`
+    // on the same line masks `x`; a value on the next line of a log is not inferred.
+    let mut out = String::with_capacity(line.len());
+    let mut cursor = 0;
+    let mut value_next = false;
+    for (start, word) in words(line) {
+        out.push_str(&line[cursor..start]);
+        out.push_str(&redact_word(word, &mut value_next));
+        cursor = start + word.len();
+    }
+    out.push_str(&line[cursor..]);
+    out
+}
+
+/// True for an HTTP auth scheme word (`Bearer`, `Basic`), also when glued to a name (`Authorization:Bearer`).
+fn is_auth_scheme(word: &str) -> bool {
+    let last = word.rsplit([':', '=']).next().unwrap_or(word);
+    let last = last.trim_matches(|c: char| !c.is_ascii_alphanumeric());
+    last.eq_ignore_ascii_case("bearer") || last.eq_ignore_ascii_case("basic")
+}
+
+/// True when a name is a secret name (`password`, `token`, ...), matched as a substring.
+fn is_secret_name(name: &str) -> bool {
+    const SECRET_WORDS: [&str; 8] =
+        ["secret", "token", "key", "password", "passwd", "authorization", "cookie", "credential"];
+    let lower = name.to_ascii_lowercase();
+    SECRET_WORDS.iter().any(|w| lower.contains(w))
+}
+
+/// Masks one word. `value_next` is set when the word names a secret and its value comes in the
+/// next word (`password: hunter2`, `Authorization: Bearer x`); the next word is then masked.
+fn redact_word(word: &str, value_next: &mut bool) -> String {
+    if std::mem::take(value_next) {
+        // `Authorization: Bearer x`: the scheme word is kept and its value is masked.
+        if is_auth_scheme(word) {
+            *value_next = true;
+            return word.to_string();
+        }
+        return "[redacted]".to_string();
+    }
+    if is_auth_scheme(word) {
+        *value_next = true;
+        return word.to_string();
+    }
+    if let Some(masked) = mask_url_password(word) {
+        return masked;
+    }
+    if let Some(i) = word.find(['=', ':']) {
+        let name = &word[..i];
+        let value = &word[i + 1..];
+        if is_secret_name(name) {
+            if value.is_empty() {
+                *value_next = true;
+                return word.to_string();
+            }
+            if is_auth_scheme(value) {
+                *value_next = true;
+                return word.to_string();
+            }
+            return format!("{}[redacted]", &word[..=i]);
+        }
+    }
+    let known = mask_secret_runs(word);
+    if known != word {
+        return known;
+    }
+    let core = word.trim_matches(|c: char| matches!(c, '"' | '\'' | ',' | '{' | '}' | '[' | ']' | '(' | ')' | ';'));
     let opaque = core.len() >= 24
         && core.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '+' | '/' | '=' | '.'))
         && core.chars().any(|c| c.is_ascii_digit());
     if opaque {
         "[redacted]".to_string()
     } else {
-        tok.to_string()
+        word.to_string()
     }
+}
+
+/// `https://user:secret@host/path` with the password masked; `None` when the word has no password.
+fn mask_url_password(word: &str) -> Option<String> {
+    let scheme_end = word.find("://")? + 3;
+    let rest = &word[scheme_end..];
+    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority = &rest[..authority_end];
+    let at = authority.rfind('@')?;
+    let colon = authority[..at].find(':')?;
+    let password_start = scheme_end + colon + 1;
+    let password_end = scheme_end + at;
+    Some(format!("{}[redacted]{}", &word[..password_start], &word[password_end..]))
+}
+
+/// Key prefixes of well-known API tokens. Matched only at the start of a word or after a
+/// non-alphanumeric character, so `task-runner` and `risk-analysis` are left alone.
+const KNOWN_SECRET_PREFIXES: [&str; 13] = [
+    "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "glpat-", "sk-ant-", "sk-", "xoxb-", "xoxp-", "xoxa-",
+    "xoxs-",
+];
+
+/// Characters that can appear inside a token, a JWT or a base64 key.
+fn is_secret_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '+' | '/' | '=' | '.')
+}
+
+/// Byte ranges of `word` that hold a known-prefix token or a JWT.
+fn secret_ranges(word: &str) -> Vec<(usize, usize)> {
+    let mut ranges = Vec::new();
+    let at_boundary = |start: usize| !word[..start].chars().next_back().is_some_and(|c| c.is_ascii_alphanumeric());
+    for prefix in KNOWN_SECRET_PREFIXES {
+        for (start, _) in word.match_indices(prefix) {
+            if !at_boundary(start) {
+                continue;
+            }
+            let body = &word[start + prefix.len()..];
+            let run = body.find(|c: char| !is_secret_char(c)).unwrap_or(body.len());
+            if run > 0 {
+                ranges.push((start, start + prefix.len() + run));
+            }
+        }
+    }
+    for (start, _) in word.match_indices("eyJ") {
+        if !at_boundary(start) {
+            continue;
+        }
+        let rest = &word[start..];
+        let run = rest.find(|c: char| !is_secret_char(c)).unwrap_or(rest.len());
+        let parts: Vec<&str> = rest[..run].split('.').collect();
+        if parts.len() == 3 && parts.iter().all(|p| !p.is_empty()) {
+            ranges.push((start, start + run));
+        }
+    }
+    ranges
+}
+
+/// Replaces each known-prefix token and JWT in `word` with `[redacted]`.
+fn mask_secret_runs(word: &str) -> String {
+    let mut ranges = secret_ranges(word);
+    if ranges.is_empty() {
+        return word.to_string();
+    }
+    ranges.sort_unstable();
+    let mut out = String::with_capacity(word.len());
+    let mut cursor = 0;
+    for (start, end) in ranges {
+        if end <= cursor {
+            continue;
+        }
+        if start < cursor {
+            // Overlaps the previous mask (`sk-` inside `sk-ant-`): extend it instead of masking twice.
+            cursor = end;
+            continue;
+        }
+        out.push_str(&word[cursor..start]);
+        out.push_str("[redacted]");
+        cursor = end;
+    }
+    out.push_str(&word[cursor..]);
+    out
 }
 
 /// Keep the pipe drained so the child never blocks on a full buffer.

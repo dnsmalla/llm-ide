@@ -120,6 +120,67 @@ fn redaction_masks_literals_pairs_and_opaque_tokens() {
 }
 
 #[test]
+fn bearer_and_basic_values_are_masked_even_when_short_or_without_digits() {
+    let out = redact_line("Authorization: Bearer abc Authorization: Basic dXNlcg", &[]);
+    assert!(!out.contains("abc") && !out.contains("dXNlcg"), "{out}");
+    assert!(out.contains("Bearer") && out.contains("Basic"), "{out}");
+    let glued = redact_line("Authorization:Bearer shorty", &[]);
+    assert!(!glued.contains("shorty"), "{glued}");
+}
+
+#[test]
+fn secret_names_with_a_space_after_the_colon_or_quoted_are_masked() {
+    let out = redact_line("login password: hunter2 done", &[]);
+    assert!(!out.contains("hunter2"), "{out}");
+    assert!(out.contains("login password:") && out.contains("done"), "{out}");
+    let json = redact_line(r#"{"token": "abc", "ok": "yes"}"#, &[]);
+    assert!(!json.contains("abc"), "{json}");
+    assert!(json.contains(r#""ok": "yes""#), "{json}");
+}
+
+#[test]
+fn url_userinfo_password_is_masked_and_the_rest_of_the_url_kept() {
+    let out = redact_line("clone https://deploy:s3cret@git.example.com/org/repo.git now", &[]);
+    assert!(!out.contains("s3cret"), "{out}");
+    assert!(out.contains("https://deploy:[redacted]@git.example.com/org/repo.git"), "{out}");
+    let plain = redact_line("see https://example.com/a:b", &[]);
+    assert_eq!(plain, "see https://example.com/a:b");
+}
+
+#[test]
+fn known_prefixes_are_masked_regardless_of_length_and_digits() {
+    for token in [
+        "ghp_abc", "gho_x", "ghu_y", "github_pat_11AB", "glpat-zz", "sk-ant-api", "sk-short", "xoxb-1",
+        "xoxp-2", "xoxa-3", "xoxs-4",
+    ] {
+        let out = redact_line(&format!("auth {token} end"), &[]);
+        assert!(!out.contains(token), "{token} leaked: {out}");
+        assert_eq!(out, "auth [redacted] end", "{token}");
+    }
+}
+
+#[test]
+fn prefix_lookalikes_inside_words_are_not_masked() {
+    let line = "task-runner risk-analysis mask_key-value disk-usage";
+    assert_eq!(redact_line(line, &[]), line);
+}
+
+#[test]
+fn short_jwts_are_masked_and_eyj_words_are_not() {
+    let out = redact_line("jwt eyJa.eyJb.c ok", &[]);
+    assert!(!out.contains("eyJa.eyJb.c"), "{out}");
+    assert_eq!(redact_line("eyJust words", &[]), "eyJust words");
+}
+
+#[test]
+fn whitespace_of_a_line_is_preserved() {
+    let line = "  a   b\tc  d \t";
+    assert_eq!(redact_line(line, &[]), line);
+    let masked = redact_line("x\t password=zzz  y", &[]);
+    assert_eq!(masked, "x\t password=[redacted]  y");
+}
+
+#[test]
 fn stop_leaves_stopped_where_shutdown_leaves_ready_so_start_can_run_again() {
     let host = CoreHost::new();
     lock(&host.inner.status).state = Phase::Ready;
