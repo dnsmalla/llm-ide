@@ -11,13 +11,13 @@ use super::scaffold::NewProject;
 
 /// The canonical folders the Mac's Paths card talks about, relative to the project root.
 pub const LAYOUT: &[&str] = &[
-    "source",
-    "source/meetings",
-    "source/emails",
-    "source/documents",
     "code",
     "data",
     "llm-doc",
+    "llm-doc/source",
+    "llm-doc/source/meetings",
+    "llm-doc/source/emails",
+    "llm-doc/source/documents",
     "llm-doc/plans",
     "llm-doc/generated",
     "templates",
@@ -193,7 +193,7 @@ mod tests {
         assert!(get("system"));
         assert!(get("llm-doc/plans"));
         assert!(get("llm-doc"), "a parent that exists is reported even when not listed itself");
-        assert!(!get("source/meetings"));
+        assert!(!get("llm-doc/source/meetings"));
         let _ = fs::remove_dir_all(&root);
     }
 

@@ -122,7 +122,8 @@ test("the notes folder sync badge recognises the Mac's four providers", () => {
 
 test("canonical folders carry the Mac Paths explanations", () => {
   assert.equal(folderNote("code"), "Code files");
-  assert.equal(folderNote("source"), "Meeting & email transcripts");
+  assert.equal(folderNote("llm-doc/source/meetings"), "Recorded meeting transcripts");
+  assert.equal(folderNote("source"), null, "the scaffold no longer creates a top-level source/");
   assert.match(folderNote("llm-doc/plans")!, /KB plans/);
   assert.equal(folderNote("nope"), null);
 });

@@ -661,7 +661,7 @@ mod tests {
         let info = activate(&data, &root).unwrap();
         assert_eq!(info.name, "new_llm");
         assert!(root.join("system/project.json").is_file(), "the marker the core registers");
-        for dir in ["source", "code", "data", "llm-doc", "templates", "commands", "system"] {
+        for dir in ["llm-doc/source/meetings", "code", "data", "llm-doc", "templates", "commands", "system"] {
             assert!(root.join(dir).is_dir(), "{dir} must exist");
         }
         assert!(root.join("README.md").is_file());

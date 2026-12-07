@@ -34,14 +34,16 @@ truth for these paths; its header comment states the same rule.
 
 ```text
 <project>/
-├── source/          raw inputs (your Sources)
-│   ├── meetings/    YYYY/MM/<ts>-<slug>.md
-│   ├── emails/      YYYY/MM/<ts>-<slug>
-│   ├── documents/   YYYY/MM/…
-│   └── <noteType>/  YYYY/MM/…   (connectors, e.g. slack/)
 ├── code/            code files / cloned repos (code/<repo> child git repos)
 ├── data/            user-added documents, data files, images (not Doc Gen output)
-├── llm-doc/         human-readable generated content — detailed below
+├── source/          created only by Settings → Paths → Export project:
+│                    source/meetings/YYYY/MM/ copies of the server's meetings + source/_index.json
+├── llm-doc/         the Library root: everything a person reads — detailed below
+│   ├── source/      raw inputs (your Sources), written by capture and ingest
+│   │   ├── meetings/    YYYY/MM/YYYY-MM-DD-<slug>-<id>.md (live capture)
+│   │   ├── emails/      YYYY/MM/YYYY-MM-DD-<hhmmss>-<slug>-<hash>.md
+│   │   ├── documents/   YYYY/MM/…
+│   │   └── <noteType>/  YYYY/MM/…   (connectors, e.g. slack/)
 │   ├── meetings/ emails/ documents/ <noteType>/   YYYY/MM/…  (generated notes)
 │   ├── plans/       KB plans exported as Markdown
 │   ├── loop/<key>/  Loop outputs (plan/, refactor/, test/, … per loop key)

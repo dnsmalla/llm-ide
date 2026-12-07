@@ -28,13 +28,14 @@ const NAME_MAX_BYTES: usize = 200;
 
 /// Directories that exist under every project root (`ProjectScaffolder.requiredDirectories`).
 pub(crate) const REQUIRED_DIRECTORIES: [&str; 17] = [
-    "source",
-    "source/meetings",
-    "source/emails",
-    "source/documents",
     "code",
     "data",
     "llm-doc",
+    // Raw inputs live under the Library root (llm-doc): capture and email ingest write source/<kind>/YYYY/MM there.
+    "llm-doc/source",
+    "llm-doc/source/meetings",
+    "llm-doc/source/emails",
+    "llm-doc/source/documents",
     "llm-doc/plans",
     "llm-doc/loop",
     "llm-doc/generated",
@@ -50,7 +51,7 @@ pub(crate) const REQUIRED_DIRECTORIES: [&str; 17] = [
 /// Note templates under `templates/<folder>/template.md`; the one list for both the pre-flight check and the writes.
 const TEMPLATES: [(&str, &str); 2] = [("meeting-note", MEETING_TEMPLATE), ("email-note", EMAIL_TEMPLATE)];
 
-const GITKEEP_DIRS: [&str; 7] = ["llm-doc", "llm-doc/plans", "llm-doc/loop", "data", "source/meetings", "source/emails", "source/documents"];
+const GITKEEP_DIRS: [&str; 7] = ["llm-doc", "llm-doc/plans", "llm-doc/loop", "data", "llm-doc/source/meetings", "llm-doc/source/emails", "llm-doc/source/documents"];
 
 const WINDOWS_RESERVED: [&str; 22] = [
     "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5",
@@ -393,18 +394,19 @@ const README: &str = "# @NAME@
 
 ```
 @NAME@/
-\u{251c}\u{2500}\u{2500} source/     \u{2190} raw inputs (your Sources: meetings/emails/documents/\u{2026})
 \u{251c}\u{2500}\u{2500} code/       \u{2190} code files
 \u{251c}\u{2500}\u{2500} data/       \u{2190} documents, data files, images
-\u{251c}\u{2500}\u{2500} llm-doc/    \u{2190} notes generated from meetings/email
+\u{251c}\u{2500}\u{2500} llm-doc/    \u{2190} the Library: notes, plans, generated docs
+\u{2502}   \u{2514}\u{2500}\u{2500} source/ \u{2190} raw inputs: meetings/emails/documents
 \u{251c}\u{2500}\u{2500} templates/  \u{2190} Doc Gen templates (`<slug>/template.md`)
 \u{2514}\u{2500}\u{2500} system/     \u{2190} LLM-IDE managed: settings, faults, graph, index (most git-ignored)
 ```
 
 ## Meetings
 
-Meeting files land under `source/YYYY/MM/YYYY-MM-DD-<slug>-<id>.md` when
-you close or export the project.  Each file has YAML frontmatter, an action
+Recorded meetings land under `llm-doc/source/meetings/YYYY/MM/` and show in
+the Library. Settings \u{2192} Paths \u{2192} Export project also copies the server's
+meetings to `source/meetings/YYYY/MM/`.  Each file has YAML frontmatter, an action
 items / decisions / blockers summary, and the full transcript (fenced).
 
 ---
@@ -489,10 +491,10 @@ const ENTRY_FILE: &str = "# @NAME@
 
 | Path | Purpose |
 |------|---------|
-| `source/` | Raw inputs (meetings/emails/documents/\u{2026}) |
 | `code/` | Code / cloned repos |
 | `data/` | Documents & data files |
-| `llm-doc/` | Generated notes |
+| `llm-doc/` | The Library: notes, plans, generated docs |
+| `llm-doc/source/` | Raw inputs (meetings/emails/documents/\u{2026}) |
 | `templates/` | Doc Gen templates (`<slug>/template.md`) |
 | `system/` | LLM-IDE settings (mostly git-ignored) |
 

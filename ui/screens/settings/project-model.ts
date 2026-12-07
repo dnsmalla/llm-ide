@@ -99,13 +99,13 @@ export function fileManagerLabel(platform: string = typeof navigator === "undefi
 /** The Mac Paths panel's one-line explanation per canonical folder. */
 export function folderNote(name: string): string | null {
   switch (name) {
-    case "source": return "Meeting & email transcripts";
-    case "source/meetings": return "Meeting transcripts";
-    case "source/emails": return "Ingested email";
-    case "source/documents": return "Ingested documents";
     case "code": return "Code files";
     case "data": return "Documents, data, images";
-    case "llm-doc": return "Generated LLM docs";
+    case "llm-doc": return "The Library: notes, plans and generated docs";
+    case "llm-doc/source": return "Raw inputs: meetings, email, documents";
+    case "llm-doc/source/meetings": return "Recorded meeting transcripts";
+    case "llm-doc/source/emails": return "Ingested email";
+    case "llm-doc/source/documents": return "Ingested documents";
     case "llm-doc/plans": return "KB plans as Markdown (auto-generated)";
     case "llm-doc/generated": return "Generated documents";
     case "templates": return "Templates for generated documents";
