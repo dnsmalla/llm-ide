@@ -1376,7 +1376,7 @@ export async function startHostTurn({ userId, chatSessionId, message, files = []
  * engine refusal. The model call's usage lands in usage_ledger (monthly and project caps) and, with the router
  * on, in the chat's session counter, as the engine's turns do.
  */
-export async function startHostTalkTurn({ userId, chatSessionId, projectId = null, message, signal, onEvent, stream, queueMs = TURN_QUEUE_MS }) {
+export async function startHostTalkTurn({ userId, chatSessionId, projectId = null, message, language, signal, onEvent, stream, queueMs = TURN_QUEUE_MS }) {
   const db = getDb();
   const refuse = (r) => { throw refusalError(r); };
   const updating = updateRefusal();
@@ -1405,7 +1405,7 @@ export async function startHostTalkTurn({ userId, chatSessionId, projectId = nul
       if (capped) refuse(capped);
       const totals = newTurnTokenTotals();
       await countTurnTokens(totals, () => chargeUsageToProject(turnProjectId, () => runTalkTurn({
-        userId, chatSessionId, message, signal, onEvent, route, stream,
+        userId, chatSessionId, message, language, signal, onEvent, route, stream,
       })));
       if (routerEnabled() && totals.calls > 0) {
         try { commitTurnUsage(db, userId, chatSessionId, totals, { provider: route?.provider, model: route?.model }); } catch (e) {

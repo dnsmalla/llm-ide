@@ -195,14 +195,16 @@ public struct HostApiChatSendRequestAttachmentsItem: Codable, Equatable, Sendabl
 
 public struct HostApiChatSendRequest: Codable, Equatable, Sendable {
     public var attachments: [HostApiChatSendRequestAttachmentsItem]?
+    public var language: String?
     public var mode: String?
     public var model: String?
     public var projectId: String?
     public var surface: String?
     public var text: String
 
-    public init(attachments: [HostApiChatSendRequestAttachmentsItem]? = nil, mode: String? = nil, model: String? = nil, projectId: String? = nil, surface: String? = nil, text: String) {
+    public init(attachments: [HostApiChatSendRequestAttachmentsItem]? = nil, language: String? = nil, mode: String? = nil, model: String? = nil, projectId: String? = nil, surface: String? = nil, text: String) {
         self.attachments = attachments
+        self.language = language
         self.mode = mode
         self.model = model
         self.projectId = projectId
