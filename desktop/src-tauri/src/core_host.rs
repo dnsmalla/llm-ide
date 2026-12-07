@@ -21,8 +21,9 @@ use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use crate::fsutil::lock;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -410,7 +411,7 @@ pub(crate) fn attached_helper_spawn() -> Result<crate::ssh_link::HelperSpawn, cr
 
 /// Lets a test outside this module take the lock the mode tests share, so no other test changes `MODE` meanwhile.
 #[cfg(test)]
-pub(crate) fn process_mode_guard() -> MutexGuard<'static, ()> {
+pub(crate) fn process_mode_guard() -> std::sync::MutexGuard<'static, ()> {
     tests::mode_guard()
 }
 
@@ -483,10 +484,6 @@ fn ssh_fields(view: SshView, phase: Phase, stored_error: Option<String>) -> (Str
         None => "failed",
     };
     (view.url.unwrap_or_default(), error, label)
-}
-
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// How long a core found on the live port at launch is given to go away before it is treated as someone else's.
@@ -1192,7 +1189,7 @@ impl CoreHost {
     fn start_once(&self, data_dir: &Path, started: Instant, held: Option<u16>) -> Started {
         let is_restart = held.is_some();
         let t = &self.inner.tuning;
-        let nonce = match random_nonce() {
+        let nonce = match crate::fsutil::random_hex(32).map_err(|e| format!("cannot generate a launch nonce: {e}")) {
             Ok(n) => n,
             Err(e) => {
                 self.set_failed(spawn_url(t.ports[0]), e);
@@ -1616,11 +1613,6 @@ fn url_port(url: &str) -> Option<u16> {
     url.strip_prefix("http://127.0.0.1:")?.parse().ok()
 }
 
-/// 32 random bytes, hex.
-pub(crate) fn random_nonce() -> Result<String, String> {
-    crate::fsutil::random_hex(32).map_err(|e| format!("cannot generate a launch nonce: {e}"))
-}
-
 pub(crate) use crate::fsutil::ct_eq;
 
 /// True when something accepts connections on `port` (so a spawn there would fail
@@ -1732,7 +1724,7 @@ fn looks_like_credential(word: &str) -> bool {
 /// True when a name is a secret name (`password`, `token`, ...), matched as a substring, so glued and plural names
 /// (`SECRETKEY`, `refresh_tokens`) are caught. A count under such a name is exempt where the value is read
 /// ([`is_count_value`]).
-fn is_secret_name(name: &str) -> bool {
+pub(crate) fn is_secret_name(name: &str) -> bool {
     const SECRET_WORDS: [&str; 8] =
         ["secret", "token", "key", "password", "passwd", "authorization", "cookie", "credential"];
     let lower = name.to_ascii_lowercase();

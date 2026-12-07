@@ -7,6 +7,7 @@
 //!
 //! The minimal DER walker below extracts only SubjectPublicKeyInfo; it is not a general X.509 parser.
 
+use crate::fsutil::now_secs;
 use std::io::Write;
 use std::net::TcpStream;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -111,10 +112,6 @@ struct PinVerifier {
 fn last_mismatch() -> &'static Mutex<Option<(u64, String)>> {
     static LAST: OnceLock<Mutex<Option<(u64, String)>>> = OnceLock::new();
     LAST.get_or_init(|| Mutex::new(None))
-}
-
-fn now_secs() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
 fn note_mismatch(got: &str) {

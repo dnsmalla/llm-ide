@@ -18,12 +18,13 @@
 
 use std::collections::VecDeque;
 use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::fs_ops::FsError;
+use crate::fsutil::now_ms;
 
-pub(crate) fn now_ms() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+/// The error for a server answer whose shape this app does not know.
+pub(crate) fn bad_answer() -> FsError {
+    herr("bad_response", "The server sent an answer this app does not understand.")
 }
 
 pub(crate) fn herr(code: &'static str, message: impl Into<String>) -> FsError {

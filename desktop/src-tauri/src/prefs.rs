@@ -16,6 +16,7 @@
 //!   exact value `on` (see `extension/core/router-flags.mjs`); the core's environment is otherwise
 //!   scrubbed, so nothing in the host's own environment can turn them on.
 
+use crate::fsutil::now_secs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
@@ -1327,10 +1328,6 @@ pub(crate) fn forget_ssh_recent_folder(server: &str, path: &str) -> Result<(), F
         Ok(())
     })
     .map(|_| ())
-}
-
-fn now_secs() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
 /// Applies one host-side edit to the stored SSH block and saves it. The edit runs on a copy, so a refused edit or a

@@ -9,6 +9,7 @@
 
 use std::collections::HashSet;
 use std::path::PathBuf;
+use crate::fsutil::lock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -73,10 +74,6 @@ impl Default for Svc {
 /// Cheap-to-clone state managed by Tauri.
 #[derive(Clone, Default)]
 pub struct ChatService(Arc<Svc>);
-
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
 
 #[derive(Serialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -333,7 +330,7 @@ pub(crate) fn truncate_text(title: &str, old: usize, new: usize) -> String {
 
 impl ChatService {
     pub(crate) fn mint_truncate_token_at(&self, id: &str, now: u64) -> String {
-        let tok = crate::core_host::random_nonce().unwrap_or_default();
+        let tok = crate::fsutil::random_hex(32).unwrap_or_default();
         let mut v = lock(&self.0.truncate_tokens);
         v.retain(|(_, _, exp)| *exp > now);
         v.truncate(3);
@@ -354,7 +351,7 @@ impl ChatService {
     }
 
     fn consume_truncate_token(&self, id: &str, token: &str) -> bool {
-        self.consume_truncate_token_at(id, token, crate::confirm::now_ms())
+        self.consume_truncate_token_at(id, token, crate::fsutil::now_ms())
     }
 
     /// Native, Cancel-first confirmation for a save that drops messages; returns a one-time token for `chat_save`.
@@ -369,7 +366,7 @@ impl ChatService {
         if !confirm(&truncate_text(&title, old, new_count)) {
             return Err(err("declined", "the replace was not confirmed"));
         }
-        Ok(self.mint_truncate_token_at(&id, crate::confirm::now_ms()))
+        Ok(self.mint_truncate_token_at(&id, crate::fsutil::now_ms()))
     }
 }
 
@@ -418,7 +415,7 @@ impl ChatService {
         // Best effort, bounded: the tombstone is already durable, so a miss is retried by the sweep.
         let tombstone = match url.and_then(|u| HttpRemote::new(u, token).ok()) {
             Some(remote) => {
-                let iso = crate::chat_archive::iso_utc(crate::chat_store::now_unix());
+                let iso = llmide_workspace_core::text::format_rfc3339_utc(crate::chat_store::now_unix().max(0.0) as i64);
                 match remote.session_purge(&id, &iso, Duration::from_secs(2)) {
                     Ok(s) if s == "done" => {
                         let _ = store.remove_tombstone(&id);

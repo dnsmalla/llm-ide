@@ -21,10 +21,6 @@ fn active_root() -> Result<PathBuf, String> {
     crate::project::active_root().ok_or_else(|| "no project is open".to_string())
 }
 
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| format!("project layout task failed: {e}"))
-}
-
 /// SSH branch of `project_paths`: the helper's `project_paths` on the open server folder.
 pub(crate) fn ssh_paths(remote: &Remote, connector: &dyn Connector) -> R<Value> {
     workspace_backend::project_call_with(remote, connector, "project_paths", json!({}))
@@ -50,7 +46,7 @@ pub async fn project_paths() -> Result<Value, CommandError> {
         return Ok(workspace_backend::on_remote(ssh_paths).await?);
     }
     let root = active_root()?;
-    Ok(to_json(&blocking(move || layout::paths(&root)).await?)?)
+    Ok(to_json(&crate::workspace_backend::on_blocking(move || layout::paths(&root)).await?)?)
 }
 
 #[tauri::command]
@@ -59,7 +55,7 @@ pub async fn project_memory() -> Result<Value, CommandError> {
         return Ok(workspace_backend::on_remote(ssh_memory).await?);
     }
     let root = active_root()?;
-    Ok(to_json(&blocking(move || layout::memory(&root)).await?)?)
+    Ok(to_json(&crate::workspace_backend::on_blocking(move || layout::memory(&root)).await?)?)
 }
 
 /// Re-create missing canonical folders/files for the active project (the Mac's "Rebuild missing folders").
@@ -72,5 +68,5 @@ pub async fn project_rebuild_folders() -> Result<(), CommandError> {
         return Ok(());
     }
     let root = active_root()?;
-    Ok(blocking(move || scaffold::rebuild(&root)).await??)
+    Ok(crate::workspace_backend::on_blocking(move || scaffold::rebuild(&root)).await??)
 }

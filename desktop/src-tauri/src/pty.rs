@@ -21,6 +21,7 @@
 use std::collections::HashMap;
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
+use crate::fsutil::lock;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
@@ -130,7 +131,7 @@ impl Gate {
 
     /// `unasked` / `granted` / `denied`, for the UI's pre-explanation and denied state.
     pub fn label(&self) -> &'static str {
-        self.label_at(crate::confirm::now_ms())
+        self.label_at(crate::fsutil::now_ms())
     }
 
     pub fn label_at(&self, now: u64) -> &'static str {
@@ -177,7 +178,7 @@ impl Gate {
 
     #[cfg(test)]
     pub fn granted(&self) -> bool {
-        self.granted_at(crate::confirm::now_ms())
+        self.granted_at(crate::fsutil::now_ms())
     }
 
     #[cfg(test)]
@@ -190,7 +191,7 @@ impl Gate {
     /// True when terminals are allowed; `ask` (the native dialog) runs only while the
     /// state is `Unasked`, and its answer is recorded.
     pub fn check(&self, ask: impl FnOnce() -> bool) -> bool {
-        self.check_at(crate::confirm::now_ms(), ask)
+        self.check_at(crate::fsutil::now_ms(), ask)
     }
 
     pub fn check_at(&self, now: u64, ask: impl FnOnce() -> bool) -> bool {
@@ -410,10 +411,6 @@ fn table() -> &'static Mutex<HashMap<u32, Shared>> {
 
 fn lock_table() -> MutexGuard<'static, HashMap<u32, Shared>> {
     table().lock().unwrap_or_else(|e| e.into_inner())
-}
-
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// The shell to run and its arguments, per OS. Unix: `$SHELL -l` (else zsh on macOS, sh elsewhere,

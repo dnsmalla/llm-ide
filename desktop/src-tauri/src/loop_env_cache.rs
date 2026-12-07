@@ -22,7 +22,7 @@ pub(crate) fn prepare_gated(root: &Path, worktree: &Path, run_id: &str, loop_id:
     let begin = || clear_cancel(run_id);
     let authorize = |spec: &EnvCacheSpec, project: &Path, work: &Path| -> Result<(), String> {
         let token = token.ok_or_else(|| "the environment setup needs a native host approval before it can run".to_string())?;
-        store.authorize_stage_at(token, project, work, loop_id, ENV_CACHE_STAGE_ID, &spec.setup, None, crate::confirm::now_ms())
+        store.authorize_stage_at(token, project, work, loop_id, ENV_CACHE_STAGE_ID, &spec.setup, None, crate::fsutil::now_ms())
     };
     // The host's own runner: the exit gate, the live output and the cancel registry apply to the setup command too.
     let run = |work: &Path, command: &str, timeout: Option<u64>| run_command_keyed(work, command, timeout, run_id);
@@ -48,7 +48,7 @@ pub async fn loop_env_prepare(app: tauri::AppHandle, loop_id: String, run_id: St
         },
         move |remote, connector| {
             let backend = loop_backend::backend_identity().map_err(loop_backend::approval_error)?;
-            let grant = loop_backend::Grant { store: crate::loop_approval::store(), token: remote_token.as_deref(), backend: backend.as_deref(), now: crate::confirm::now_ms() };
+            let grant = loop_backend::Grant { store: crate::loop_approval::store(), token: remote_token.as_deref(), backend: backend.as_deref(), now: crate::fsutil::now_ms() };
             loop_backend::remote_env(remote, connector, &grant, &remote_loop, &remote_run, timeout_secs, Some(sink))
         },
     )

@@ -9,6 +9,7 @@
 //! - Nothing here auto-starts the app at login.
 
 use std::path::PathBuf;
+use crate::fsutil::lock;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 use tauri::Emitter;
@@ -339,10 +340,6 @@ struct Items {
     approvals: MenuItem<Wry>,
     capture: MenuItem<Wry>,
     sync: MenuItem<Wry>,
-}
-
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 

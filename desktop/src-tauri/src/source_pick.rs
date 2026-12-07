@@ -103,9 +103,9 @@ pub async fn pick_folder(title: Option<String>) -> Result<Option<PickedChoice>, 
     *PICK_OPEN.lock().unwrap_or_else(|p| p.into_inner()) = false;
     let Some(handle) = chosen else { return Ok(None) };
     let folder = picked(handle.path())?;
-    let token = crate::core_host::random_nonce()?;
+    let token = crate::fsutil::random_hex(32)?;
     let name = folder.name.clone();
-    PICKS.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(PickTable::default).insert(token.clone(), folder, crate::confirm::now_ms());
+    PICKS.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(PickTable::default).insert(token.clone(), folder, crate::fsutil::now_ms());
     Ok(Some(PickedChoice { token, name }))
 }
 
@@ -119,7 +119,7 @@ pub fn pick_folder_redeem(token: String) -> Result<PickedFolder, String> {
         .lock()
         .unwrap_or_else(|p| p.into_inner())
         .get_or_insert_with(PickTable::default)
-        .redeem(&token, crate::confirm::now_ms())
+        .redeem(&token, crate::fsutil::now_ms())
         .ok_or_else(|| "unknown_token: choose the folder again".to_string())
 }
 

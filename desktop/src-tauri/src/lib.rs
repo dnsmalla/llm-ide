@@ -51,7 +51,6 @@ mod os_open;
 mod proc_tree;
 mod project;
 mod project_layout;
-mod project_scaffold;
 mod git_credential;
 mod repo_clone;
 mod backend_pick;
@@ -91,7 +90,6 @@ mod self_heal_fix;
 mod source_pick;
 #[cfg(feature = "spike")]
 mod sse_replay;
-mod trash_guard;
 #[cfg(not(windows))]
 mod user_path;
 mod updater;

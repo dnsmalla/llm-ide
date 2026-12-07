@@ -25,8 +25,6 @@ use crate::workspace_backend::{is_ssh_mode, older_helper, on_remote};
 const ROOT_FILE_MAX_BYTES: u64 = 16 * 1024;
 /// The notes folder chosen on each SSH server. Its own file, so choosing one never changes this computer's folder.
 const SSH_FILE: &str = "notes-root-ssh.json";
-/// What the app shows when the server answers with something it cannot read.
-const BAD_ANSWER: &str = "bad_response: The server sent an answer this app does not understand.";
 
 static ROOT: Mutex<Option<PathBuf>> = Mutex::new(None);
 
@@ -110,7 +108,10 @@ pub(crate) async fn notes_remote<T: DeserializeOwned + Send + 'static>(cmd: &'st
     let value = on_remote(move |remote, connector| remote.call(connector, cmd, args, &no_ask))
         .await
         .map_err(notes_error)?;
-    serde_json::from_value(value).map_err(|_| BAD_ANSWER.to_string())
+    serde_json::from_value(value).map_err(|_| {
+        let e = crate::confirm::bad_answer();
+        format!("{}: {}", e.code, e.message)
+    })
 }
 
 /// No confirmation is ever asked for a notes command, so the answer is always "no".

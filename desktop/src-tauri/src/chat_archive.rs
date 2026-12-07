@@ -231,10 +231,6 @@ pub fn parse_server_time(s: &str) -> Option<f64> {
     Some((days_from_civil(y, mo, d) * 86_400 + h * 3600 + mi * 60 + se) as f64)
 }
 
-pub fn iso_utc(unix: f64) -> String {
-    llmide_workspace_core::text::format_rfc3339_utc(unix.max(0.0) as i64)
-}
-
 // ---- journal and report ---------------------------------------------------------------------
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -374,7 +370,7 @@ impl<R: LifecycleRemote> Archiver<R> {
                     report.deadline_hit = true;
                     break;
                 }
-                let iso = iso_utc(entry.requested_at + APPLE_EPOCH_UNIX);
+                let iso = llmide_workspace_core::text::format_rfc3339_utc((entry.requested_at + APPLE_EPOCH_UNIX).max(0.0) as i64);
                 match self.remote.session_purge(&entry.id, &iso, left(&deadline)) {
                     Ok(state) if state == "done" => {
                         let _ = self.store.remove_tombstone(&entry.id);

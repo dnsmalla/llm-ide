@@ -115,11 +115,7 @@ fn mask_known_secrets(s: &str) -> String {
             out.push("[redacted]".into());
             continue;
         }
-        let lower = tok.to_ascii_lowercase();
-        let empty_secret_pair = tok.ends_with([':', '='])
-            && ["secret", "token", "key", "password", "passwd", "authorization", "cookie", "credential"]
-                .iter()
-                .any(|w| lower.contains(w));
+        let empty_secret_pair = tok.ends_with([':', '=']) && crate::core_host::is_secret_name(tok);
         if scheme || empty_secret_pair {
             // `Authorization: Bearer x`: the cue carries over the scheme word to the value after it.
             after_scheme_word = true;

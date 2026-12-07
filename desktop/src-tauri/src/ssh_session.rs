@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::confirm::herr;
-use crate::core_host::{ct_eq, random_nonce};
+use crate::core_host::ct_eq;
 use crate::fs_ops::FsError;
 use crate::remote::RawOutput;
 use crate::ssh_askpass::{grant, AskpassGrant};
@@ -399,7 +399,7 @@ fn start_core(
     version: &str,
     expect_our_nonce: bool,
 ) -> Result<RunningCore, FsError> {
-    let nonce = random_nonce().map_err(|e| herr("SSH_START_FAILED", e))?;
+    let nonce = crate::fsutil::random_hex(32).map_err(|e| herr("SSH_START_FAILED", format!("cannot generate a launch nonce: {e}")))?;
     // Recorded before START is sent. A START whose reply is lost can still leave a core running with this nonce, and
     // the next connect must recognise that core. The record goes back to its earlier state only when START says that
     // it started nothing that is still running. Failing here stops the START before it is sent.

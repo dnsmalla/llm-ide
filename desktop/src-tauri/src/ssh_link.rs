@@ -9,8 +9,9 @@
 //! formatted, logged, or placed in an argv or environment variable by this module.
 
 use std::path::PathBuf;
+use crate::fsutil::lock as locked;
 use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -703,12 +704,6 @@ fn wait_briefly(worker: &Mutex<Option<JoinHandle<()>>>) {
         }
         std::thread::sleep(Duration::from_millis(10));
     }
-}
-
-/// Locks a mutex, recovering the data from a poisoned lock. The guarded values are plain state, so a
-/// panic elsewhere cannot leave them half-written in a way that matters here.
-fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// Overwrites a buffer with zeros. `black_box` keeps the compiler from removing the stores as dead.

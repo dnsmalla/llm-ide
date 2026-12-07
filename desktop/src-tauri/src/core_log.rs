@@ -84,19 +84,15 @@ pub fn clear_all(candidates: &[PathBuf]) -> Result<(), String> {
     Ok(())
 }
 
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| format!("task failed: {e}"))?
-}
-
 #[tauri::command]
 pub async fn core_log_read() -> Result<CoreLog, String> {
-    blocking(|| {
+    crate::workspace_backend::on_blocking(|| {
         let mut log = read_from(&candidates()?)?;
         // The core's logger does not redact, so the screen gets the same masking the host applies to its own records.
         log.text = redacted(&log.text);
         Ok(log)
     })
-    .await
+    .await?
 }
 
 fn redacted(text: &str) -> String {
@@ -105,7 +101,7 @@ fn redacted(text: &str) -> String {
 
 #[tauri::command]
 pub async fn core_log_clear() -> Result<(), String> {
-    blocking(|| clear_all(&candidates()?)).await
+    crate::workspace_backend::on_blocking(|| clear_all(&candidates()?)).await?
 }
 
 #[cfg(test)]

@@ -96,7 +96,7 @@ fn helper_exe() -> std::io::Result<std::path::PathBuf> {
 /// Postconditions: the listener is bound to `127.0.0.1` on an ephemeral port. It closes after one
 /// successful answer, after 60 s without one, or when the grant is dropped.
 pub fn grant(secret: &str) -> std::io::Result<AskpassGrant> {
-    let token = crate::core_host::random_nonce().map_err(std::io::Error::other)?;
+    let token = crate::fsutil::random_hex(32).map_err(std::io::Error::other)?;
     let helper = helper_exe()?;
     let listener = TcpListener::bind(("127.0.0.1", 0))?;
     // Nonblocking so the worker can notice `stop` and the deadline between polls.

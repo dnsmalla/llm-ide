@@ -9,9 +9,10 @@
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
 use std::path::Path;
+use crate::fsutil::lock as locked;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -50,8 +51,6 @@ pub(crate) const VERSION_CODE: &str = "workspace_version";
 pub(crate) const VERSION_MESSAGE: &str = "The server part does not match this app's version. In Settings → Server & Backend → SSH server, press Disconnect and then Connect to update it, then try again.";
 const CHANNEL_CODE: &str = "SSH_CHANNEL_FAILED";
 const CHANNEL_MESSAGE: &str = "The connection to the server could not be opened.";
-const BAD_ANSWER_CODE: &str = "bad_response";
-const BAD_ANSWER_MESSAGE: &str = "The server sent an answer this app does not understand.";
 const REMOTE_CODE: &str = "remote_error";
 /// Protocol 2 is the Explorer-only helper a server may still run after an app update. It keeps working for the
 /// Explorer, while Loop commands need protocol [`LOOP_PROTOCOL`] and are refused on an older helper before sent.
@@ -394,7 +393,7 @@ fn parse_answer(value: &Value) -> Result<Value, FsError> {
     match Answer::parse(value) {
         Answer::Ok(ok) => Ok(ok),
         Answer::Err(err) => Err(decode_error(&err)),
-        Answer::Unknown => Err(herr(BAD_ANSWER_CODE, BAD_ANSWER_MESSAGE)),
+        Answer::Unknown => Err(crate::confirm::bad_answer()),
     }
 }
 
@@ -443,11 +442,6 @@ fn join_briefly(handle: JoinHandle<()>) {
     if handle.is_finished() {
         let _ = handle.join();
     }
-}
-
-/// Locks a mutex, recovering the data from a poisoned lock. The guarded values are plain state.
-fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 // The fake helper below talks over Unix socket pairs, so the whole test module is Unix-only. The build on Windows

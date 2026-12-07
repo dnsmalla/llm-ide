@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use llmide_workspace_core::{FsError, R};
+use llmide_workspace_core::R;
 use serde_json::json;
 
 use crate::workspace_backend::{self, Connector, Remote};
@@ -26,10 +26,7 @@ const DEFAULT_PROJECT_REL: &str = "Desktop/LLM/code/affiliate";
 /// The helper keeps the read inside that folder; the local root is never used.
 pub(crate) fn ssh_read(remote: &Remote, connector: &dyn Connector, path: &str) -> R<String> {
     let answer = workspace_backend::project_call_with(remote, connector, "graph_read", json!({"path": path}))?;
-    answer.as_str().map(str::to_string).ok_or_else(|| FsError {
-        code: "bad_response",
-        message: "The server sent an answer this app does not understand.".into(),
-    })
+    answer.as_str().map(str::to_string).ok_or_else(crate::confirm::bad_answer)
 }
 
 pub fn project_root() -> Option<PathBuf> {

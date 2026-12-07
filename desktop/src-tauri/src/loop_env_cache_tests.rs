@@ -45,7 +45,7 @@ fn write_loop(root: &Path, setup: &str) {
 }
 
 fn approved(store: &ApprovalStore, root: &Path) -> String {
-    approve_loop_with(store, root, "l1", None, crate::confirm::now_ms(), |_, _| true).unwrap().expect("accepted").token
+    approve_loop_with(store, root, "l1", None, crate::fsutil::now_ms(), |_, _| true).unwrap().expect("accepted").token
 }
 
 #[cfg(unix)]

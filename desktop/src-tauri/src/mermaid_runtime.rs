@@ -415,7 +415,7 @@ mod tests {
     }
 
     fn tmp(name: &str) -> TempDirGuard {
-        let d = std::env::temp_dir().join(format!("llmide-mermaid-{name}-{}-{}", std::process::id(), crate::confirm::now_ms()));
+        let d = std::env::temp_dir().join(format!("llmide-mermaid-{name}-{}-{}", std::process::id(), crate::fsutil::now_ms()));
         std::fs::create_dir_all(&d).unwrap();
         TempDirGuard(d)
     }

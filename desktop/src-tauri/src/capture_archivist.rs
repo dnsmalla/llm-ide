@@ -200,7 +200,7 @@ impl Slot {
         Self { inner: Mutex::new((0, None)) }
     }
     fn lock(&self) -> std::sync::MutexGuard<'_, (u64, Option<Bound>)> {
-        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+        crate::fsutil::lock(&self.inner)
     }
     pub fn bind(&self, core: crate::chat_cmds::CoreProvider, token: &str) {
         let mut g = self.lock();

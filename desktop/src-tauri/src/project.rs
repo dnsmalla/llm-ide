@@ -435,13 +435,13 @@ pub async fn project_close(app: tauri::AppHandle) {
 #[tauri::command]
 pub async fn project_create(app: tauri::AppHandle, name: String) -> Result<Option<CreatedProjectInfo>, String> {
     crate::workspace_backend::refuse_in_ssh_mode().map_err(|e| e.message)?;
-    let name = crate::project_scaffold::validate_name(&name)?;
+    let name = llmide_workspace_core::project::scaffold::validate_name(&name)?;
     let picked = rfd::AsyncFileDialog::new()
         .set_title(format!("Choose where to create \"{name}\""))
         .pick_folder()
         .await;
     let Some(handle) = picked else { return Ok(None) };
-    let created = crate::project_scaffold::create_project(handle.path(), &name)?;
+    let created = llmide_workspace_core::project::scaffold::create_project(handle.path(), &name, &local_home())?;
     let project = activate(&data_dir(&app)?, &created.root)?;
     crate::tray::set_project_label(&app, Some(&project.name));
     Ok(Some(CreatedProjectInfo { project, warning: created.warning }))

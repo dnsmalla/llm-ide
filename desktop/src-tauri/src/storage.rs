@@ -191,10 +191,6 @@ fn report_of(specs: &[Spec]) -> StorageReport {
     StorageReport { items, total_bytes }
 }
 
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| format!("task failed: {e}"))?
-}
-
 /// Cargo never removes old artefacts, so the checkout's debug build output only grows. 0 = never; strictly greater.
 fn should_clean(bytes: u64, cap_gb: u32) -> bool {
     cap_gb > 0 && bytes > u64::from(cap_gb) * (1 << 30)
@@ -237,12 +233,12 @@ pub fn auto_clean_build_output() {
 
 #[tauri::command]
 pub async fn storage_report() -> Result<StorageReport, String> {
-    blocking(|| Ok(report_of(&specs()?))).await
+    crate::workspace_backend::on_blocking(|| Ok(report_of(&specs()?))).await?
 }
 
 #[tauri::command]
 pub async fn storage_clear(id: String) -> Result<u64, String> {
-    blocking(move || clear_in(&specs()?, &id)).await
+    crate::workspace_backend::on_blocking(move || clear_in(&specs()?, &id)).await?
 }
 
 #[cfg(test)]

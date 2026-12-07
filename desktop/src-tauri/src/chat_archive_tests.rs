@@ -7,6 +7,10 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 
+fn iso_utc(unix: f64) -> String {
+    llmide_workspace_core::text::format_rfc3339_utc(unix as i64)
+}
+
 const A: &str = "AAAAAAAA-0000-4000-8000-00000000000A";
 const B: &str = "AAAAAAAA-0000-4000-8000-00000000000B";
 const C: &str = "AAAAAAAA-0000-4000-8000-00000000000C";

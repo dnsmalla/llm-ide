@@ -107,7 +107,7 @@ fn snapshot() -> UpdateStatus {
 async fn check_now(app: &tauri::AppHandle) -> Result<UpdateStatus, FsError> {
     if let Some(r) = with(|s| s.reason) { return Err(herr(r, "This build has no update channel.")); }
     let busy = with(|s| {
-        let now = confirm::now_ms();
+        let now = crate::fsutil::now_ms();
         let too_soon = s.last_checked_ms.is_some_and(|t| now.saturating_sub(t) < MANUAL_GAP_MS);
         if s.checking || too_soon { true } else { s.checking = true; false }
     });
@@ -118,7 +118,7 @@ async fn check_now(app: &tauri::AppHandle) -> Result<UpdateStatus, FsError> {
     };
     with(|s| {
         s.checking = false;
-        s.last_checked_ms = Some(confirm::now_ms());
+        s.last_checked_ms = Some(crate::fsutil::now_ms());
         match result {
             Ok(found) => { s.pending = found; s.error = None; }
             Err(e) => s.error = Some(confirm::sanitize_line(&e, 200)),

@@ -11,6 +11,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use crate::fsutil::lock as locked;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
@@ -636,11 +637,6 @@ fn saved_target_endpoint(target: &SshServerTarget, password: Option<&str>) -> Re
         return Err(herr("confirm_mismatch", "Those are not the saved server's details."));
     }
     saved_endpoint(password)
-}
-
-/// Locks a process-wide slot. A poisoned lock still holds valid data, so the guard is taken anyway.
-fn locked<T>(slot: &Mutex<T>) -> MutexGuard<'_, T> {
-    slot.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// Panic-hook cleanup: drops the known_hosts folder and the remembered state. Only try-locks, because the panicking

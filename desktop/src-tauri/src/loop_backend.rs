@@ -44,8 +44,6 @@ use crate::workspace_backend::{is_ssh_mode, on_blocking, on_remote, Connector, R
 
 /// What the user sees when the server link has no pinned host key, so no identity can bind an approval.
 const RECONNECT_MESSAGE: &str = "Connect to the server again before running a Loop.";
-const BAD_ANSWER_CODE: &str = "bad_response";
-const BAD_ANSWER_MESSAGE: &str = "The server sent an answer this app does not understand.";
 /// How often a waiting job checks that its channel is still up. A dropped link ends the wait within this.
 const JOB_POLL: Duration = Duration::from_millis(250);
 /// The grace the host adds to a job's own timeout before it gives up on the helper's result: the helper kills the
@@ -174,7 +172,7 @@ pub(crate) fn remote_short<T: DeserializeOwned>(remote: &Remote, connector: &dyn
 
 /// Decodes a helper answer; one that does not fit the expected shape is the app's `bad_response`.
 pub(crate) fn decode<T: DeserializeOwned>(value: Value) -> R<T> {
-    serde_json::from_value(value).map_err(|_| herr(BAD_ANSWER_CODE, BAD_ANSWER_MESSAGE))
+    serde_json::from_value(value).map_err(|_| crate::confirm::bad_answer())
 }
 
 /// The host's approval inputs for one remote run: the store, the token the user's dialog minted, the identity the
@@ -382,7 +380,7 @@ pub(crate) fn remote_job_paced(
     let deadline = Instant::now() + ceiling;
     let started = remote.settle(client.call(CMD_LOOP_JOB_START, json!({"req": req}), None))?;
     if started.get("key").and_then(Value::as_str) != Some(key.as_str()) {
-        return Err(herr(BAD_ANSWER_CODE, BAD_ANSWER_MESSAGE));
+        return Err(crate::confirm::bad_answer());
     }
     // A Stop pressed before the reply reached the helper while it had no job to stop. It is sent again now.
     if cancelled().contains(&key) {

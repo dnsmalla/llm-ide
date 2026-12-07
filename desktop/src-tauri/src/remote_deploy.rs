@@ -11,6 +11,7 @@
 
 use std::collections::HashMap;
 use std::time::Duration;
+use crate::fsutil::lock;
 use std::sync::{Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
@@ -446,8 +447,6 @@ fn plans() -> &'static Mutex<HashMap<String, DeployPlan>> {
     PLANS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
-
 pub fn remember_plan(plan: DeployPlan) { lock(plans()).insert(plan.id.clone(), plan); }
 
 pub fn confirm_plan(id: &str, confirmation: &str, now: u64) -> Result<DeployPlan, FsError> {
@@ -607,7 +606,7 @@ pub async fn remote_deploy_plan(target: SshTarget, domain: String, review_ack: b
         let p = run_preflight(&SystemDeploy, &prepared)?;
         let version = env!("CARGO_PKG_VERSION").to_string();
         let bundle = bundle_path(&version).unwrap_or_default();
-        let plan = build_plan(&p, &domain.trim().to_ascii_lowercase(), &version, &bundle, crate::confirm::now_ms(), review_ack)?;
+        let plan = build_plan(&p, &domain.trim().to_ascii_lowercase(), &version, &bundle, crate::fsutil::now_ms(), review_ack)?;
         remember_plan(plan.clone());
         Ok(plan)
     }).await.map_err(|e| herr("internal", format!("the preflight did not finish: {e}")))?
@@ -630,7 +629,7 @@ pub async fn remote_deploy_run(target: SshTarget, plan_id: String, confirmation:
     tauri::async_runtime::spawn_blocking(move || {
         let prepared = prepare(&target)?;
         require_confirmed_host_key(&prepared)?;
-        let plan = confirm_plan(&plan_id, &confirmation, crate::confirm::now_ms())?;
+        let plan = confirm_plan(&plan_id, &confirmation, crate::fsutil::now_ms())?;
         if !crate::confirm::ask("Deploy the LLM-IDE hub?", &format!("Install the hub for {} and start its service?", plan.domain), "Deploy hub", true) {
             return Err(herr("cancelled", "the deploy was cancelled at the host confirmation"));
         }

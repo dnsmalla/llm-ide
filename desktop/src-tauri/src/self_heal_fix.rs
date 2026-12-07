@@ -822,53 +822,53 @@ pub fn apply_in(main: &Path, dir: &Path, run_id: &str, patch_id: &str) -> Result
 
 #[tauri::command]
 pub async fn self_heal_source() -> Result<String, String> {
-    blocking(|| Ok(ready()?.0.to_string_lossy().into_owned())).await
+    crate::workspace_backend::on_blocking(|| Ok(ready()?.0.to_string_lossy().into_owned())).await?
 }
 
 #[tauri::command]
 pub async fn self_heal_prepare(run_id: String, batch: String) -> Result<Prepared, String> {
-    blocking(move || {
+    crate::workspace_backend::on_blocking(move || {
         let (main, dir) = ready()?;
         confinement_ready()?;
         prepare_in(&main, &dir, &run_id, &batch)
     })
-    .await
+    .await?
 }
 
 #[tauri::command]
 pub async fn self_heal_verify(run_id: String) -> Result<Verified, String> {
-    blocking(move || {
+    crate::workspace_backend::on_blocking(move || {
         let (main, dir) = ready()?;
         verify_in(&main, &dir, &run_id, VERIFY_TIMEOUT_SECS)
     })
-    .await
+    .await?
 }
 
 #[tauri::command]
 pub async fn self_heal_diff(run_id: String) -> Result<ProposalDiff, String> {
-    blocking(move || {
+    crate::workspace_backend::on_blocking(move || {
         let (main, dir) = ready()?;
         diff_in(&main, &dir, &run_id)
     })
-    .await
+    .await?
 }
 
 #[tauri::command]
 pub async fn self_heal_apply(run_id: String, patch_id: String) -> Result<Applied, String> {
-    blocking(move || {
+    crate::workspace_backend::on_blocking(move || {
         let (main, dir) = ready()?;
         apply_in(&main, &dir, &run_id, &patch_id)
     })
-    .await
+    .await?
 }
 
 #[tauri::command]
 pub async fn self_heal_remove(run_id: String) -> Result<(), String> {
-    blocking(move || {
+    crate::workspace_backend::on_blocking(move || {
         let (main, dir) = ready()?;
         remove_in(&main, &dir, &run_id)
     })
-    .await
+    .await?
 }
 
 fn ready() -> Result<(PathBuf, PathBuf), String> {
@@ -876,10 +876,6 @@ fn ready() -> Result<(PathBuf, PathBuf), String> {
         return Err("Self-Heal is off: it runs by default in a debug build, or in a release build with LLMIDE_SELF_HEAL=1".into());
     }
     Ok((source_root()?, worktrees_dir()?))
-}
-
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| format!("Self-Heal task failed: {e}"))?
 }
 
 #[cfg(test)]

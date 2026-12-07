@@ -47,7 +47,8 @@ use serde::{Deserialize, Serialize};
 
 use serde_json::json;
 
-use crate::confirm::{herr, now_ms, OpenFlag, RateLimit};
+use crate::confirm::{herr, OpenFlag, RateLimit};
+use crate::fsutil::now_ms;
 use crate::fs_ops::R;
 use crate::loop_backend::{self, LoopError};
 use crate::workspace_backend::{Connector, Remote};
@@ -167,7 +168,7 @@ impl ApprovalStore {
     }
 
     fn lock(&self) -> MutexGuard<'_, HashMap<String, Grant>> {
-        let mut grants = self.grants.lock().unwrap_or_else(|p| p.into_inner());
+        let mut grants = crate::fsutil::lock(&self.grants);
         // Checked under the map lock, so exactly one caller loads.
         if !self.loaded.swap(true, Ordering::SeqCst) {
             if let Some(file) = &self.file {

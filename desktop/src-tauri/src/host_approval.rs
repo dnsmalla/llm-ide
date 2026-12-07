@@ -121,7 +121,7 @@ pub fn mint_with(key: &[u8], purpose: &str, now: u64, nonce_hex: &str) -> String
 
 pub fn mint(purpose: &str) -> Result<String, String> {
     let nonce = crate::fsutil::random_hex(16).map_err(|e| format!("cannot generate a nonce: {e}"))?;
-    Ok(mint_with(key()?, purpose, crate::confirm::now_ms(), &nonce))
+    Ok(mint_with(key()?, purpose, crate::fsutil::now_ms(), &nonce))
 }
 
 /// Remembers used nonces until they expire (single use). Reference verifier: the core (Node) implements

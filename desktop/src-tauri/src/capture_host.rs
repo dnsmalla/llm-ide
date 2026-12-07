@@ -1,10 +1,11 @@
 //! Live capture host commands. One capture at a time on its own thread; no paths reach the webview.
+use crate::fsutil::now_ms;
 use crate::capture_ax_macos as ax;
 use crate::capture_session::{
     CaptureEvent, CaptureState, MacSource, Session, SnapshotSource, StopResult, TickOutcome,
 };
 use crate::capture_store::{self, FinalMeta, PartialSummary};
-use crate::trash_guard::{OsTrash, Trasher};
+use llmide_workspace_core::trash::{OsTrash, Trasher};
 use serde::Serialize;
 use std::{
     path::PathBuf,
@@ -13,7 +14,7 @@ use std::{
         mpsc, Arc, Mutex,
     },
     thread::JoinHandle,
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, UNIX_EPOCH},
 };
 use tauri::ipc::Channel;
 const TICK: Duration = Duration::from_millis(800);
@@ -67,12 +68,6 @@ impl Active {
     }
 }
 static ACTIVE: Mutex<Option<Active>> = Mutex::new(None);
-fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
-}
 fn capture_dir() -> Result<PathBuf, String> {
     Ok(crate::fsutil::desktop_data_dir()?.join("capture"))
 }
@@ -206,7 +201,7 @@ fn start_capture(language: String, on_event: Channel<CaptureEvent>) -> Result<St
         &capture_dir()?,
         root,
         language,
-        now_ms(),
+        now_ms() as i64,
         Instant::now(),
         crate::capture_readers::all_readers(),
     )?;
@@ -236,7 +231,7 @@ fn start_capture(language: String, on_event: Channel<CaptureEvent>) -> Result<St
 fn finish(session: Session, title: &str) -> StopResult {
     let root = crate::notes_fs::validate_notes_root(session.notes_root())
         .or_else(|_| crate::notes_fs::current_root());
-    session.finish(root, title, now_ms())
+    session.finish(root, title, now_ms() as i64)
 }
 fn run(
     mut session: Session,
@@ -249,7 +244,7 @@ fn run(
     let mut n: u32 = 0;
     loop {
         let mut out = Vec::new();
-        let outcome = session.tick(src.as_mut(), Instant::now(), now_ms(), &mut out);
+        let outcome = session.tick(src.as_mut(), Instant::now(), now_ms() as i64, &mut out);
         for e in out {
             let _ = chan.send(e);
         }
@@ -446,7 +441,7 @@ pub async fn capture_recover_finish(id: String, title: String) -> Result<StopRes
             .ok()
             .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
             .map(|d| d.as_millis() as i64)
-            .unwrap_or_else(now_ms);
+            .unwrap_or_else(|| now_ms() as i64);
         let title = capture_store::clean_title(&title);
         let meta = FinalMeta {
             id: &r.header.id,

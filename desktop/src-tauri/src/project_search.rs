@@ -46,7 +46,7 @@ async fn remote_search_start(req: Query, on_event: Channel<serde_json::Value>) -
     });
     tauri::async_runtime::spawn_blocking(move || {
         let answer = workspace_backend::remote().search_start(&LinkConnector, query, sink)?;
-        serde_json::from_value::<Started>(answer).map_err(|_| FsError { code: "bad_response", message: "The server sent an answer this app does not understand.".into() })
+        serde_json::from_value::<Started>(answer).map_err(|_| crate::confirm::bad_answer())
     })
     .await
     .map_err(|e| FsError { code: "io", message: format!("task failed: {e}") })?

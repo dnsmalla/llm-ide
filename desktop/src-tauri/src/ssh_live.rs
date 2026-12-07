@@ -195,7 +195,7 @@ impl Run {
         // Production wiring for exec, scan, health, keygen and version. Its session file is replaced below.
         // NOTE: production_deps() also creates the app's data folder if it is missing; nothing is written there.
         let mut deps = ssh_cmds::production_deps()?;
-        let payload = core_host::secrets_stdin_payload(&random_hex()?, &random_hex()?, &random_hex()?);
+        let payload = core_host::secrets_stdin_payload(&fsutil::random_hex(32).map_err(|m| herr("LIVE_RANDOM", m))?, &fsutil::random_hex(32).map_err(|m| herr("LIVE_RANDOM", m))?, &fsutil::random_hex(32).map_err(|m| herr("LIVE_RANDOM", m))?);
         deps.secrets_payload = Arc::new(move || Ok(payload.clone()));
         deps.ask = Arc::new(|shown: &str, key_type: &str, fingerprint: &str| {
             println!("  trusting {key_type} key {fingerprint} for {shown} (live check: answered yes)");
@@ -247,13 +247,9 @@ fn live_bundle() -> Option<PathBuf> {
         .or_else(|| ssh_session::search_bundle(desktop.parent()?, &names))
 }
 
-fn random_hex() -> Result<String, FsError> {
-    core_host::random_nonce().map_err(|message| herr("LIVE_RANDOM", message))
-}
-
 fn new_account() -> Result<Account, FsError> {
-    let tag = random_hex()?;
-    Ok(Account { email: format!("live-check-{}@example.invalid", &tag[..12]), password: random_hex()? })
+    let tag = fsutil::random_hex(32).map_err(|m| herr("LIVE_RANDOM", m))?;
+    Ok(Account { email: format!("live-check-{}@example.invalid", &tag[..12]), password: fsutil::random_hex(32).map_err(|m| herr("LIVE_RANDOM", m))? })
 }
 
 /// The parts of an HTTP answer the checks read. The body can hold a token, so it is parsed and never printed.
@@ -545,7 +541,7 @@ fn chunk_files(chunk: &Value) -> Vec<(String, usize)> {
 /// outer folder lets the close step delete `work` through the helper (a project root cannot delete itself); the
 /// outer folder is removed by the test-only cleanup command. The name is random, so it cannot collide.
 fn step_workspace_open(run: &mut Run) -> Result<Outcome, Failed> {
-    let tag: String = random_hex()?.chars().take(8).collect();
+    let tag: String = fsutil::random_hex(32).map_err(|m| herr("LIVE_RANDOM", m))?.chars().take(8).collect();
     let name = format!("llmide-live-{tag}");
     let made = block(remote_ssh_workspace_mkdir("~".to_string(), name.clone()))?;
     let outer = made["path"]
@@ -904,7 +900,7 @@ fn stage_on_server(
     backend: Option<&str>,
     run_id: &str,
 ) -> Result<llmide_workspace_core::loops::exec::StageRun, FsError> {
-    let grant = loop_backend::Grant { store: loop_approval::store(), token: Some(token), backend, now: crate::confirm::now_ms() };
+    let grant = loop_backend::Grant { store: loop_approval::store(), token: Some(token), backend, now: crate::fsutil::now_ms() };
     loop_backend::remote_stage(
         workspace_backend::remote(),
         &workspace_backend::LinkConnector,
@@ -948,7 +944,7 @@ fn step_loop(run: &mut Run) -> Result<Outcome, Failed> {
         .map_err(|message| failed("LOOP_APPROVE_FAILED", message.into_text()))?
         .ok_or_else(|| failed("LOOP_NOT_APPROVED", "the approval dialog was declined"))?;
     let backend = loop_backend::backend_identity().map_err(|message| failed("LOOP_IDENTITY", message))?;
-    let run_id = format!("live-{}", &random_hex()?[..12]);
+    let run_id = format!("live-{}", &fsutil::random_hex(32).map_err(|m| herr("LIVE_RANDOM", m))?[..12]);
     let info = block(loop_worktree::loop_worktree_prepare(
         "code/Hello-World".to_string(),
         run_id.clone(),

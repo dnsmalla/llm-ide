@@ -219,17 +219,14 @@ pub struct Outcome {
 
 // ---- process state and commands --------------------------------------------------------------------------------
 
-use std::sync::{Mutex, MutexGuard};
+use crate::fsutil::lock;
+use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_notification::{NotificationExt, PermissionState};
 
 static GATE: Mutex<Option<Gate>> = Mutex::new(None);
 static ACTIVE_SECTION: Mutex<&'static str> = Mutex::new("welcome");
 static PENDING_ROUTE: Mutex<Option<(&'static str, u64)>> = Mutex::new(None);
-
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
 
 fn main_focused(app: &AppHandle) -> bool {
     app.get_webview_window("main").is_some_and(|w| w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false))
@@ -247,7 +244,7 @@ fn fire(app: &AppHandle, kind: Kind, key: Option<&str>, count: u32) -> Outcome {
     if suppressed(kind, focused, active) {
         return Outcome::default();
     }
-    let now = crate::confirm::now_ms();
+    let now = crate::fsutil::now_ms();
     if !lock(&GATE).get_or_insert_with(Gate::default).admit(kind, key, now) {
         return Outcome::default();
     }
@@ -300,7 +297,7 @@ pub fn notify_focus(section: String) -> Result<(), String> {
 
 /// The main window gained focus or the tray opened it: hand a fresh notification's route to the webview once.
 pub fn on_main_focused(app: &AppHandle) {
-    let route = take_route(&mut lock(&PENDING_ROUTE), crate::confirm::now_ms());
+    let route = take_route(&mut lock(&PENDING_ROUTE), crate::fsutil::now_ms());
     if let Some(r) = route {
         let _ = app.emit("tray-action", format!("route:{r}"));
     }

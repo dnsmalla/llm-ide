@@ -15,7 +15,8 @@
 
 use std::collections::VecDeque;
 use std::path::Path;
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use crate::fsutil::lock;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -200,10 +201,6 @@ pub fn crash_incidents(dir: &Path, seen_path: &Path) -> Vec<HostIncident> {
 
 static QUEUE: Mutex<VecDeque<HostIncident>> = Mutex::new(VecDeque::new());
 static PARSER: Mutex<Option<StderrParser>> = Mutex::new(None);
-
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
 
 fn with_parser<R>(f: impl FnOnce(&mut StderrParser) -> R) -> R {
     f(lock(&PARSER).get_or_insert_with(StderrParser::default))

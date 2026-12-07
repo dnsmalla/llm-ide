@@ -80,7 +80,7 @@ fn redirects_are_not_followed() {
 
 #[test]
 fn nonce_is_random_hex_and_compared_exactly() {
-    let (a, b) = (random_nonce().unwrap(), random_nonce().unwrap());
+    let (a, b) = (crate::fsutil::random_hex(32).unwrap(), crate::fsutil::random_hex(32).unwrap());
     assert_eq!(a.len(), 64);
     assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
     assert_ne!(a, b);
@@ -893,7 +893,7 @@ use std::sync::atomic::AtomicUsize;
 /// `MODE` is process-wide (`require_local_mode` reads it), so tests that set it run one at a time.
 static MODE_TESTS: Mutex<()> = Mutex::new(());
 
-pub(crate) fn mode_guard() -> MutexGuard<'static, ()> {
+pub(crate) fn mode_guard() -> std::sync::MutexGuard<'static, ()> {
     MODE_TESTS.lock().unwrap_or_else(|e| e.into_inner())
 }
 

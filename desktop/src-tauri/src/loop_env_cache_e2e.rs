@@ -33,7 +33,7 @@ fn env_cache_e2e_on_a_real_project() {
     let project = std::fs::canonicalize(project).unwrap();
     let repo = crate::loop_runner::work_root(&project);
     let store = ApprovalStore::new();
-    let token = approve_loop_with(&store, &project, &loop_id, None, crate::confirm::now_ms(), |_, text| {
+    let token = approve_loop_with(&store, &project, &loop_id, None, crate::fsutil::now_ms(), |_, text| {
         println!("--- approval dialog ---\n{text}\n-----------------------");
         true
     })

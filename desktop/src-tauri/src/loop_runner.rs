@@ -181,7 +181,7 @@ pub(crate) fn run_fault_verify_gated_at(root: &Path, run: Option<(&Path, &str)>,
     let key = normalized_rel(rel)?;
     let token = token.ok_or_else(|| "this fault verify command needs a native host approval before it can run".to_string())?;
     // This path runs on this computer only, so the grant is bound to no backend (None), as it always was.
-    store.authorize_fault_at(token, &project, &work, &key, &command, None, crate::confirm::now_ms())?;
+    store.authorize_fault_at(token, &project, &work, &key, &command, None, crate::fsutil::now_ms())?;
     match run {
         Some((worktree, run_id)) => run_command_keyed(worktree, &command, timeout_secs, run_id),
         None => run_command_at(&work, &command, timeout_secs),
@@ -213,7 +213,7 @@ pub(crate) fn run_stage_gated_at(root: &Path, run: Option<(&Path, &str)>, stage_
             if fix && run.is_none() { return Err("a lint auto-fix runs only in a Factory run's worktree".into()); }
             let (project, work) = canonical_roots(root)?;
             let token = token.ok_or_else(|| "this shell stage needs a native host approval before it can run".to_string())?;
-            store.authorize_stage_at(token, &project, &work, &spec.loop_id, &spec.stage_id, &spec.command, None, crate::confirm::now_ms())?;
+            store.authorize_stage_at(token, &project, &work, &spec.loop_id, &spec.stage_id, &spec.command, None, crate::fsutil::now_ms())?;
             let command = if fix { llmide_workspace_core::loops::lint::fix_command(&spec.command).ok_or("this stage has no auto-fixer")? } else { spec.command.clone() };
             match run {
                 Some((worktree, run_id)) => run_command_keyed(worktree, &command, timeout_secs, run_id),
@@ -346,7 +346,7 @@ fn run_stage_local(app: tauri::AppHandle, stage_id: String, loop_id: Option<Stri
 #[allow(clippy::too_many_arguments)]
 fn remote_run_stage(remote: &crate::workspace_backend::Remote, connector: &dyn crate::workspace_backend::Connector, app: &tauri::AppHandle, stage_id: &str, loop_id: Option<&str>, token: Option<&str>, run_id: Option<&str>, timeout_secs: Option<u64>, fix: bool) -> Result<StageRun, llmide_workspace_core::FsError> {
     let backend = loop_backend::backend_identity().map_err(loop_backend::approval_error)?;
-    let grant = loop_backend::Grant { store: crate::loop_approval::store(), token, backend: backend.as_deref(), now: crate::confirm::now_ms() };
+    let grant = loop_backend::Grant { store: crate::loop_approval::store(), token, backend: backend.as_deref(), now: crate::fsutil::now_ms() };
     let sink = {
         let (app, stage, run) = (app.clone(), stage_id.to_string(), run_id.map(str::to_string));
         capped_sink(move |text, stdout| {
@@ -459,7 +459,7 @@ pub async fn loop_run_fault_verify(rel: String, approval_token: Option<String>, 
         },
         move |remote, connector| {
             let backend = loop_backend::backend_identity().map_err(loop_backend::approval_error)?;
-            let grant = loop_backend::Grant { store: crate::loop_approval::store(), token: remote_token.as_deref(), backend: backend.as_deref(), now: crate::confirm::now_ms() };
+            let grant = loop_backend::Grant { store: crate::loop_approval::store(), token: remote_token.as_deref(), backend: backend.as_deref(), now: crate::fsutil::now_ms() };
             loop_backend::remote_fault(remote, connector, &grant, &remote_rel, remote_run.as_deref(), timeout_secs)
         },
     )
@@ -502,7 +502,7 @@ mod tests {
     }
 
     fn approve_stage(store: &ApprovalStore, root: &Path, stage_id: &str) -> String {
-        approve_stage_with(store, root, stage_id, Some("l1"), None, crate::confirm::now_ms(), |_, _| true)
+        approve_stage_with(store, root, stage_id, Some("l1"), None, crate::fsutil::now_ms(), |_, _| true)
             .expect("the approval step itself failed").expect("the fake dialog accepted").token
     }
 
@@ -550,7 +550,7 @@ mod tests {
         let root = project("denied", "printf ran > marker.txt");
         let marker = root.join("marker.txt");
         let store = ApprovalStore::new();
-        let denial = approve_loop_with(&store, &root, "l1", None, crate::confirm::now_ms(), |_, _| false).unwrap();
+        let denial = approve_loop_with(&store, &root, "l1", None, crate::fsutil::now_ms(), |_, _| false).unwrap();
         assert!(denial.is_none(), "Cancel mints no approval");
         let err = run_stage_gated(&root, "s1", Some("l1"), Some(10), &store, None).unwrap_err();
         assert!(err.contains("native host approval"), "{err}");

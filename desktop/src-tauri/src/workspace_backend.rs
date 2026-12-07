@@ -9,8 +9,9 @@
 //! open folder is opened again and watching is re-registered. `reset` closes it; Disconnect, Stop server, Uninstall
 //! and app exit reach it through the link's detach.
 
+use crate::fsutil::lock as locked;
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use llmide_workspace_core::commands::{self, is_confirmed_command};
@@ -154,10 +155,6 @@ pub struct Remote {
     opening: Mutex<()>,
 }
 
-fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|p| p.into_inner())
-}
-
 fn no_project() -> FsError {
     FsError { code: "no_project", message: "no project is open".into() }
 }
@@ -225,7 +222,7 @@ fn clone_outcome(data: &Value) -> R<Value> {
     };
     match (event.path, event.name) {
         (Some(path), Some(name)) => Ok(json!({"path": path, "name": name})),
-        _ => Err(FsError { code: "bad_response", message: "The server sent an answer this app does not understand.".into() }),
+        _ => Err(crate::confirm::bad_answer()),
     }
 }
 
@@ -510,7 +507,7 @@ impl Remote {
         let outcome = match client.call("repo_clone", json!({"req": req}), None) {
             Ok(started) => match serde_json::from_value::<CloneStarted>(started).ok() {
                 Some(started) => wait_for_clone(&*client, &events, started.id, cap),
-                None => Err(FsError { code: "bad_response", message: "The server sent an answer this app does not understand.".into() }),
+                None => Err(crate::confirm::bad_answer()),
             },
             Err(e) => Err(e),
         };
@@ -600,7 +597,7 @@ impl Remote {
         };
         let Some(id) = event_id(&answer) else {
             self.abort_search();
-            return Err(FsError { code: "bad_response", message: "The server sent an answer this app does not understand.".into() });
+            return Err(crate::confirm::bad_answer());
         };
         // Events that came before the reply, for this search only, are delivered now and in order. One that is
         // already the search's `done` ends it here, as it would in route_search.
