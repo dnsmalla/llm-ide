@@ -388,6 +388,7 @@ fn sandbox_command(command: &str, wt: &Path, dir: &Path, no_sandbox: bool, bwrap
         return Err(UNCONFINED_REFUSAL.into());
     };
     let home = std::env::var_os("HOME").map(PathBuf::from).ok_or("HOME is not set")?;
+    ensure_cargo_caches(&home)?;
     let git_dir = PathBuf::from(text(git(wt, &["rev-parse", "--path-format=absolute", "--git-dir"], None)?));
     let args = bwrap_args(&canon(wt), &canon(&git_dir), &canon(&home), &canon(&std::env::temp_dir()));
     let args: Vec<String> = args.iter().map(|a| sh_quote(a)).collect();
@@ -416,6 +417,15 @@ fn confinement_ready() -> Result<(), String> {
     let no_sandbox = std::env::var_os("LLMIDE_SELF_HEAL_NO_SANDBOX").is_some();
     let bwrap_usable = !no_sandbox && usable_bwrap().is_some();
     confinement_refusal(no_sandbox, bwrap_usable).map_or(Ok(()), |m| Err(m.into()))
+}
+
+/// Creates the cargo download caches that [`bwrap_args`] binds writable. bwrap cannot bind a missing path, and on a
+/// fresh machine cargo cannot create them itself: `.cargo` is read-only inside the sandbox.
+fn ensure_cargo_caches(home: &Path) -> Result<(), String> {
+    for d in [".cargo/registry", ".cargo/git"] {
+        std::fs::create_dir_all(home.join(d)).map_err(|e| format!("cannot create ~/{d} for the verify sandbox: {e}"))?;
+    }
+    Ok(())
 }
 
 /// bubblewrap arguments for [`sandboxed`], up to the `--` before the command. Everything is read-only; writes are
@@ -1090,6 +1100,22 @@ mod tests {
         assert!(!args.iter().any(|a| a.ends_with("/.npm")), "{args:?}");
         assert!(has(&["--die-with-parent"]) && has(&["--new-session"]), "{args:?}");
         assert!(has(&["--chdir", "/work/wt"]), "{args:?}");
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn ensure_cargo_caches_creates_both_dirs_so_bwrap_binds_them_on_a_fresh_machine() {
+        let home = std::env::temp_dir().join(format!("llmide-bwrap-fresh-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        ensure_cargo_caches(&home).unwrap();
+        assert!(home.join(".cargo/registry").is_dir() && home.join(".cargo/git").is_dir());
+        let tmp = std::env::temp_dir().canonicalize().unwrap();
+        let args = bwrap_args(Path::new("/work/wt"), Path::new("/work/main/.git/worktrees/wt"), &home, &tmp);
+        for d in [".cargo/registry", ".cargo/git"] {
+            let p = home.join(d).to_string_lossy().into_owned();
+            assert!(args.windows(3).any(|w| w == ["--bind", p.as_str(), p.as_str()]), "{d}: {args:?}");
+        }
         let _ = std::fs::remove_dir_all(&home);
     }
 
