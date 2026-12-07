@@ -177,7 +177,8 @@ fn toggle_main_window(app: &AppHandle) {
 /// Builds the tray icon; failure is logged and leaves the app tray-less.
 pub fn setup(app: &AppHandle) {
     let s = load_settings(app);
-    CLOSE_TO_TRAY.store(s.close_to_tray, Ordering::Relaxed);
+    // A hidden icon never keeps a close-to-tray on, whatever the file says (the window would be unreachable).
+    CLOSE_TO_TRAY.store(s.close_to_tray && s.icon_visible, Ordering::Relaxed);
     ICON_VISIBLE.store(s.icon_visible, Ordering::Relaxed);
     if let Err(e) = build(app) {
         eprintln!("tray: not available: {e}");
