@@ -184,9 +184,9 @@ final class TalkController: ObservableObject {
         sendTask = nil
     }
 
-    /// A turn that ended before any text arrived leaves no empty partner bubble behind.
+    /// A turn that ended with no text (or only whitespace) leaves no empty partner bubble behind.
     private func removeEmptyPartnerLine() {
-        if let last = messages.last, last.role == .partner, last.text.isEmpty { messages.removeLast() }
+        if let last = messages.last, last.role == .partner, last.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { messages.removeLast() }
     }
 
     /// Listens without a silence timer: the window opens only once speech has been heard.

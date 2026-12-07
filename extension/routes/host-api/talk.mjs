@@ -41,6 +41,10 @@ export function buildTalkPrompt({ history, message }) {
   ].join('\n');
 }
 
+/** A spoken reply is at most a few sentences; a stream silent this long has stalled and must free its turn slot.
+ *  runClaudeStream applies its own 30-minute hang breaker only when the caller passes no signal. */
+export const TALK_TIMEOUT_MS = 60_000;
+
 /**
  * Runs one Talk reply and reports it as engine-shaped events. Reads the session's own history before emitting
  * `init`, so the learner's new line is not in the prompt twice (the gateway saves it on `init`).
@@ -58,10 +62,6 @@ export function buildTalkPrompt({ history, message }) {
  * @returns {Promise<void>} Resolves once a terminal event has been emitted; never rejects for a model failure.
  *   The caller (startHostTalkTurn) owns the spend and load gates and the usage accounting around this call.
  */
-/** A spoken reply is at most a few sentences; a stream silent this long has stalled and must free its turn slot.
- *  runClaudeStream applies its own 30-minute hang breaker only when the caller passes no signal. */
-export const TALK_TIMEOUT_MS = 60_000;
-
 export async function runTalkTurn({ userId, chatSessionId, message, signal, onEvent, route = null, stream: streamFn, timeoutMs = TALK_TIMEOUT_MS }) {
   const session = getChatSession(userId, chatSessionId, { messageLimit: TALK_HISTORY_MESSAGES });
   const prompt = buildTalkPrompt({ history: session?.messages ?? [], message });
