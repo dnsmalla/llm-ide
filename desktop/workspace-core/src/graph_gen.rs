@@ -343,7 +343,23 @@ fn generate_in(base: &Path, root: &Path, tools: &GraphTools, spec: &GraphSpec, t
     };
     // One graph per mode: a memory graph never replaces the code graph.
     write_atomic(&out_dir.join(file), text.as_bytes(), &rel)?;
+    // The project's code graph also gets its markdown overview, which the core's project memory reads
+    // (extension/graphkit/paths.mjs graphIndexFile). A Loop run's graph does not. Best effort: the graph is installed.
+    if mode == "code" && spec.out.is_none() {
+        if let Err(e) = write_index(tools, &paths, &source, &scratch, &out_dir, deadline, cancel) {
+            eprintln!("graph-kit index: {e}");
+        }
+    }
     Ok(GraphGenerated { path: rel, nodes, edges })
+}
+
+/// Renders `system/graph/index.md` from the generated code graph and installs it atomically.
+fn write_index(tools: &GraphTools, paths: &Paths, source: &Path, scratch: &PrivateDir, out_dir: &Path, deadline: Instant, cancel: &AtomicBool) -> Result<(), String> {
+    let md = scratch.path().join("index.md");
+    let args = ["index".into(), source.to_string_lossy().into_owned(), "--out".into(), md.to_string_lossy().into_owned()];
+    run_cli(tools, &paths.script, &args, left(deadline), cancel)?;
+    let text = std::fs::read(&md).map_err(|e| format!("cannot read the graph index: {e}"))?;
+    write_atomic(&out_dir.join("index.md"), &text, "system/graph/index.md")
 }
 
 /// Runs a graph job the helper was asked for. The job's spec comes from its request; the result is a
@@ -491,6 +507,22 @@ mod tests {
         let done = generate(&dir, &tools, &spec, Duration::from_secs(30), &cancel).unwrap();
         assert_eq!(done, GraphGenerated { path: "system/graph/graph-code.json".into(), nodes: 1, edges: 0 });
         assert!(dir.join("system/graph/graph-code.json").is_file());
+        assert!(dir.join("system/graph/index.md").is_file(), "the project's code graph gets its overview for the core's project memory");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The overview is best effort: a failing `index` step never fails a generation whose graph is installed.
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_index_step_still_installs_the_graph() {
+        let dir = scratch("index-fails");
+        let body = format!("if [ \"$1\" = index ]; then exit 4; fi\n{WRITES_ONE_NODE}");
+        let tools = fake_tools(&dir, &body);
+        let cancel = AtomicBool::new(false);
+        let spec = GraphSpec { mode: "code".into(), ..GraphSpec::default() };
+        assert_eq!(generate(&dir, &tools, &spec, Duration::from_secs(30), &cancel).unwrap().nodes, 1);
+        assert!(dir.join("system/graph/graph-code.json").is_file());
+        assert!(!dir.join("system/graph/index.md").exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -536,6 +568,7 @@ mod tests {
         let loop_spec = GraphSpec { mode: "code".into(), out: Some("system/loop-runs/r1/graph".into()), ..GraphSpec::default() };
         generate(&dir, &tools, &loop_spec, Duration::from_secs(30), &cancel).unwrap();
         assert!(std::fs::read_to_string(&args_file).unwrap().lines().any(|a| a == "--no-calls"));
+        assert!(!dir.join("system/loop-runs/r1/graph/index.md").exists() && !dir.join("system/graph/index.md").exists(), "a Loop run writes no overview");
         let screen_spec = GraphSpec { mode: "code".into(), ..GraphSpec::default() };
         generate(&dir, &tools, &screen_spec, Duration::from_secs(30), &cancel).unwrap();
         assert!(!std::fs::read_to_string(&args_file).unwrap().lines().any(|a| a == "--no-calls"));
