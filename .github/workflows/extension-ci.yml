@@ -71,6 +71,9 @@ jobs:
           # error output and the step log. It is passed through GIT_CONFIG_* env vars, not `git -c`, so it is also
           # kept out of the process argument list.
           auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          # The base64 form is not the secret, so the runner does not mask it: register it before any use, or the step
+          # log would show it wherever git or the shell echoes the header.
+          echo "::add-mask::$auth"
           GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader \
             GIT_CONFIG_VALUE_0="Authorization: basic ${auth}" \
             git -C ../.skills fetch -q --depth 1 "https://github.com/dnsmalla/agent-kit.git" "$sha"
