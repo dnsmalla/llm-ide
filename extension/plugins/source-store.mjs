@@ -7,10 +7,11 @@
 // Kept outside the plugin directory on purpose: a plugin package cannot ship
 // its own record. Writes are atomic (tmp + rename), mode 0o600.
 
-import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { defaultPluginDir } from './loader.mjs';
 import { logger } from '../core/logger.mjs';
+import { writeJsonFile } from '../core/json-state.mjs';
 
 const KINDS = new Set(['git', 'marketplace', 'zip']);
 const MAX_URL = 512;
@@ -159,11 +160,7 @@ export function readSources(pluginDir) {
 }
 
 function writeSources(sources, pluginDir) {
-  const path = sourcesFilePath(pluginDir);
-  mkdirSync(dirname(path), { recursive: true });
-  const tmp = `${path}.tmp`;
-  writeFileSync(tmp, JSON.stringify(sources, null, 2), { encoding: 'utf8', mode: 0o600 });
-  renameSync(tmp, path);
+  writeJsonFile(sourcesFilePath(pluginDir), sources, 0o600);
 }
 
 export function getSource(name, pluginDir) {

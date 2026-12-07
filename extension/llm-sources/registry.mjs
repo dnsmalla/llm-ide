@@ -33,7 +33,8 @@ import { promisify } from 'node:util';
 import * as yaml from 'js-yaml';
 import { resolveCentralSkillsRepo } from '../core/skills-repo.mjs';
 import { scrubbedChildEnv } from '../core/child-env.mjs';
-import { writeJsonFile } from '../core/json-state.mjs';
+import { writeJsonFile, readJsonListFile } from '../core/json-state.mjs';
+import { slugifyId } from '../core/values.mjs';
 import { listEnabled, pruneOrphans, migrateLegacyDefaultSources, listDisabledItems, itemKey, pruneMissingItems } from './state.mjs';
 
 // Git operations (clone/fetch/checkout/submodule-update) run async — the
@@ -87,12 +88,7 @@ function registryFilePath() {
 }
 
 export function readRegistry() {
-  const p = registryFilePath();
-  if (!existsSync(p)) return [];
-  try {
-    const data = JSON.parse(readFileSync(p, 'utf8'));
-    return Array.isArray(data?.sources) ? data.sources.filter((s) => s && typeof s === 'object') : [];
-  } catch { return []; }
+  return readJsonListFile(registryFilePath(), 'sources');
 }
 
 export function writeRegistry(list) {
@@ -547,8 +543,6 @@ export function snapshotSource(src) {
   };
 }
 
-const SLUG_RE = /^[a-z][a-z0-9-]{1,40}$/;
-
 // A git ref must be a simple branch/tag name, never an option. Rejects
 // anything starting with '-' (arg-injection vector: a single argv element
 // like '-cCore.fsMonitor=...' is parsed by git as an option, not a ref) and
@@ -577,16 +571,6 @@ export function normalizeGitUrl(raw) {
   return { ok: true, url: u };
 }
 
-function slugify(name, existing) {
-  let base = String(name || '').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '');
-  if (!/^[a-z]/.test(base)) base = `s-${base}`;
-  base = base.slice(0, 40);
-  if (!SLUG_RE.test(base)) base = `source-${Date.now().toString(36)}`;
-  let id = base, i = 2;
-  while (existing.has(id)) { id = `${base}-${i++}`; }
-  return id;
-}
-
 // Shallow clone into <sourcesDir>/<id>. Hardened: -- guard, no prompts, detached stdin.
 async function cloneShallow(url, ref, dest) {
   const args = ['clone', '--depth', '1', '--single-branch'];
@@ -611,7 +595,7 @@ export async function addSource({ url, path, ref, name } = {}) {
   if (path) {
     if (!existsSync(path)) return { error: 'path does not exist', status: 400 };
     if (!isValidLlmSource(path)) return { error: 'not a valid LLM source (needs registry.yaml, .claude-plugin/plugin.json + skills/, agents/, commands/, templates/, a hooks manifest, or an .mcp.json manifest)', status: 400 };
-    const id = slugify(name || path.split('/').pop(), existing);
+    const id = slugifyId(name || path.split('/').pop(), existing, 'source');
     const src = { id, name: name || id, origin: 'local', location: path, builtin: false, version: readVersion(path),
       knownItems: [...itemKeysOf(path)].sort() };
     list.push(src); writeRegistry(list);
@@ -623,7 +607,7 @@ export async function addSource({ url, path, ref, name } = {}) {
     if (!n.ok) return { error: n.error, status: 400 };
     if (ref && !isValidRef(ref)) return { error: 'invalid ref', status: 400 };
     const nameBase = name || n.url.replace(/\.git$/, '').split('/').pop();
-    const provId = slugify(nameBase, existing);
+    const provId = slugifyId(nameBase, existing, 'source');
     const dest = join(defaultSourcesDir(), provId);
     mkdirSync(defaultSourcesDir(), { recursive: true });
     const cl = await cloneShallow(n.url, ref, dest);
@@ -634,7 +618,7 @@ export async function addSource({ url, path, ref, name } = {}) {
     // above. Re-dedup the id against the fresh list; if a concurrent add
     // claimed the provisional id, move the clone into the deduped name.
     const fresh = readRegistry();
-    const id = slugify(nameBase, new Set(fresh.map((s) => s.id)));
+    const id = slugifyId(nameBase, new Set(fresh.map((s) => s.id)), 'source');
     let location = dest;
     if (id !== provId) {
       location = join(defaultSourcesDir(), id);

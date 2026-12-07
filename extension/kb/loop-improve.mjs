@@ -3,6 +3,7 @@
 // every row is user-scoped so one user never reads another's signals, proposals or offers.
 import { randomUUID } from 'node:crypto';
 import { AppError } from '../core/errors.mjs';
+import { parseJSON } from '../core/utils.mjs';
 
 export const SIGNAL_KINDS = Object.freeze([
   'run_finished', 'loop_edited', 'sent_back', 'human_review', 'output_edited', 'improvement_outcome',
@@ -32,11 +33,6 @@ function clampStrings(value) {
     return Object.fromEntries(Object.entries(value).map(([key, val]) => [key, clampStrings(val)]));
   }
   return value;
-}
-
-function parseJson(text) {
-  if (text == null) return null;
-  try { return JSON.parse(text); } catch { return null; }
 }
 
 /** Stores one signal. A repeated `run_finished` for the same run is a duplicate and stores nothing. */
@@ -88,7 +84,7 @@ function storedCursor(db, userId, projectId, loopId) {
 
 const toSignal = (row) => ({
   id: row.id, kind: row.kind, stageKey: row.stage_key, runId: row.run_id,
-  payload: parseJson(row.payload), createdAt: row.created_at,
+  payload: parseJSON(row.payload), createdAt: row.created_at,
 });
 
 /**
@@ -179,9 +175,9 @@ export function saveProposals(db, userId, { projectId, loopId, cursor, expectedC
 
 const toRow = (row) => (row ? {
   id: row.id, projectId: row.project_id, loopId: row.loop_id, templateKey: row.template_key,
-  stageKey: row.stage_key, change: parseJson(row.change), rationale: row.rationale,
-  evidence: parseJson(row.evidence), suggestedScope: row.suggested_scope, status: row.status,
-  scope: row.scope, origin: row.origin, baseline: parseJson(row.baseline), outcome: parseJson(row.outcome),
+  stageKey: row.stage_key, change: parseJSON(row.change), rationale: row.rationale,
+  evidence: parseJSON(row.evidence), suggestedScope: row.suggested_scope, status: row.status,
+  scope: row.scope, origin: row.origin, baseline: parseJSON(row.baseline), outcome: parseJSON(row.outcome),
   createdAt: row.created_at, decidedAt: row.decided_at,
 } : null);
 
@@ -216,12 +212,12 @@ function baselineFor(db, userId, row) {
      WHERE user_id = ? AND project_id = ? AND loop_id = ? AND kind = 'run_finished' AND ${COUNTED_RUN_SQL}
      ORDER BY id DESC LIMIT ?`,
   ).all(userId, row.project_id, row.loop_id, BASELINE_RUNS);
-  const stageName = parseJson(row.change)?.stageName;
+  const stageName = parseJSON(row.change)?.stageName;
   const sinceId = db.prepare(
     'SELECT COALESCE(MAX(id), 0) AS id FROM loop_signals WHERE user_id = ? AND project_id = ? AND loop_id = ?',
   ).get(userId, row.project_id, row.loop_id).id;
   return JSON.stringify({
-    ...runStats(recent.map((r) => parseJson(r.payload) ?? {}), stageName), sinceId, stageName: stageName ?? null,
+    ...runStats(recent.map((r) => parseJSON(r.payload) ?? {}), stageName), sinceId, stageName: stageName ?? null,
   });
 }
 
@@ -356,7 +352,7 @@ function evaluateOutcomes(db, userId, projectId, loopId) {
      WHERE user_id = ? AND project_id = ? AND loop_id = ? AND status = 'accepted' AND outcome IS NULL`,
   ).all(userId, projectId, loopId);
   for (const row of due) {
-    const baseline = parseJson(row.baseline);
+    const baseline = parseJSON(row.baseline);
     if (!baseline) continue;
     const after = db.prepare(
       `SELECT payload FROM loop_signals
@@ -364,7 +360,7 @@ function evaluateOutcomes(db, userId, projectId, loopId) {
        ORDER BY id LIMIT ?`,
     ).all(userId, projectId, loopId, baseline.sinceId ?? 0, OUTCOME_RUNS);
     if (after.length < OUTCOME_RUNS) continue;
-    const afterStats = runStats(after.map((r) => parseJson(r.payload) ?? {}), baseline.stageName);
+    const afterStats = runStats(after.map((r) => parseJSON(r.payload) ?? {}), baseline.stageName);
     const verdict = compareOutcome(baseline, afterStats);
     db.transaction(() => {
       const claimed = db.prepare(

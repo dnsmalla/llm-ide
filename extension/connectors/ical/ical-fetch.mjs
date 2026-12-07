@@ -10,6 +10,7 @@
 // request has a 20 s deadline. Conditional GET with ETag / Last-Modified. 429 and 5xx back off and retry.
 import { makePinnedFetch } from '../../server/pinned-fetch.mjs';
 import { readCappedText } from '../../core/capped-body.mjs';
+import { sleep, retryAfterMs } from '../../providers/backoff.mjs';
 
 export const ICAL_FETCH_LIMITS = Object.freeze({ maxBytes: 5 * 1024 * 1024, deadlineMs: 20_000, maxRedirects: 2, maxRetries: 3, maxUrlChars: 2048 });
 export const DEFAULT_ICAL_HOSTS = Object.freeze(['calendar.google.com']);
@@ -77,11 +78,11 @@ export function _setIcalFetchForTests(fn) {
   if (process.env.NODE_ENV !== 'test') throw new Error('_setIcalFetchForTests is test-only');
   testTransport = fn;
 }
-let sleepFn = (ms) => (ms > 0 ? new Promise((r) => setTimeout(r, ms)) : Promise.resolve());
+let sleepFn = sleep;
 /** Test seam (NODE_ENV=test only): replace the backoff sleep. Pass null to restore. */
 export function _setIcalSleepForTests(fn) {
   if (process.env.NODE_ENV !== 'test') throw new Error('_setIcalSleepForTests is test-only');
-  sleepFn = fn || ((ms) => (ms > 0 ? new Promise((r) => setTimeout(r, ms)) : Promise.resolve()));
+  sleepFn = fn || sleep;
 }
 
 function transport() {
@@ -91,15 +92,6 @@ function transport() {
 }
 
 const readCapped = (res, max) => readCappedText(res, max, () => new IcalError('ICAL_TOO_LARGE', 'The calendar feed is larger than the 5 MB limit.'));
-
-function retryAfter(res) {
-  const h = res.headers?.get?.('retry-after');
-  if (!h) return null;
-  const secs = Number(h);
-  if (Number.isFinite(secs)) return Math.max(0, Math.min(secs, 120) * 1000);
-  const when = Date.parse(h);
-  return Number.isFinite(when) ? Math.max(0, Math.min(when - Date.now(), 120_000)) : null;
-}
 
 const safeHeader = (v) => (typeof v === 'string' && v.length <= 300 && /^[\x20-\x7e]+$/.test(v) ? v : null);
 
@@ -141,7 +133,7 @@ async function once(url, { etag, lastModified, env }) {
         return { status: res.status, text, etag: safeHeader(res.headers?.get?.('etag')), lastModified: safeHeader(res.headers?.get?.('last-modified')) };
       }
       try { await res.body?.cancel?.(); } catch { /* ignore */ }
-      return { status: res.status, error: true, retryAfterMs: retryAfter(res) };
+      return { status: res.status, error: true, retryAfterMs: retryAfterMs(res) };
     }
   } finally { clearTimeout(timer); }
 }

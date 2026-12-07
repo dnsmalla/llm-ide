@@ -1,14 +1,13 @@
 // extension/mcp/state.mjs
 // MCP-plugin registry + per-user consent/enable. Atomic JSON writes; per-user
 // state keyed by userId. Mirrors llm-sources/registry.mjs + state.mjs.
-import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import { catalogEntry } from './catalog.mjs';
 import { parseRunnerSpec, withVersion, isValidVersion } from './package-spec.mjs';
-import { writeJsonFile } from '../core/json-state.mjs';
-
-export const SLUG_RE = /^[a-z][a-z0-9-]{1,40}$/;
+import { readJsonListFile, readJsonObjectFile, writeJsonFile } from '../core/json-state.mjs';
+import { SLUG_RE, slugifyId } from '../core/values.mjs';
+export { SLUG_RE };
 
 function baseDir() {
   return process.env.LLMIDE_PLUGIN_DIR
@@ -20,42 +19,12 @@ function registryPath() { return join(dirname(baseDir()), 'mcp-plugins.json'); }
 function statePath() { return join(dirname(baseDir()), 'mcp-plugins-state.json'); }
 
 export function readMcpRegistry() {
-  const p = registryPath();
-  if (!existsSync(p)) return [];
-  try {
-    const data = JSON.parse(readFileSync(p, 'utf8'));
-    return Array.isArray(data?.plugins) ? data.plugins.filter((s) => s && typeof s === 'object') : [];
-  } catch { return []; }
+  return readJsonListFile(registryPath(), 'plugins');
 }
 export function writeMcpRegistry(list) {
   writeJsonFile(registryPath(), { plugins: list });
 }
 export function getMcpPlugin(id) { return readMcpRegistry().find((s) => s.id === id) || null; }
-
-export function slugifyMcp(name, existing) {
-  let base = String(name || '').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '');
-  if (!/^[a-z]/.test(base)) base = `s-${base}`;
-  // Truncate BEFORE testing SLUG_RE (mirrors llm-sources/registry.mjs's
-  // slugify) — testing the untruncated base first meant any name whose
-  // sanitized form exceeded 41 chars fell straight to an opaque
-  // `mcp-<timestamp>` id, discarding the name entirely.
-  base = base.slice(0, 40);
-  if (!SLUG_RE.test(base)) base = `mcp-${Date.now().toString(36)}`;
-  let id = base, i = 2;
-  // On collision, truncate base to leave room for '-{suffix}' so id always fits SLUG_RE (max 40).
-  while (existing.has(id)) {
-    const suffix = `-${i}`;
-    const maxBaseLen = 40 - suffix.length;
-    const truncated = base.slice(0, maxBaseLen);
-    id = `${truncated}${suffix}`;
-    i++;
-  }
-  // Final guard: if we somehow produced an invalid id, fall back to timestamp.
-  if (!SLUG_RE.test(id)) {
-    id = `mcp-${Date.now().toString(36)}`;
-  }
-  return id;
-}
 
 // A registry record's transport. Records written before transports existed
 // carry no field and are always stdio (they required `command`), so absence
@@ -126,7 +95,7 @@ export function addMcpPlugin({ name, command, args, env, url, headers, transport
   }
 
   const list = readMcpRegistry();
-  const id = slugifyMcp(name || resolved.command || resolved.url, new Set(list.map((s) => s.id)));
+  const id = slugifyId(name || resolved.command || resolved.url, new Set(list.map((s) => s.id)), 'mcp');
   if (credential && typeof credential === 'object') {
     if (!allowCatalogKey) {
       return { error: 'a credential can only be attached to a catalog server', status: 400 };
@@ -298,10 +267,7 @@ export function removeMcpPlugin(id) {
 
 // ---- per-user state ----
 function readState() {
-  const p = statePath();
-  if (!existsSync(p)) return {};
-  try { const d = JSON.parse(readFileSync(p, 'utf8')); return d && typeof d === 'object' ? d : {}; }
-  catch { return {}; }
+  return readJsonObjectFile(statePath());
 }
 function writeState(st) {
   writeJsonFile(statePath(), st);

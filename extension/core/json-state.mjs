@@ -38,6 +38,15 @@ export function writeJsonFile(path, data, mode) {
   writeFileAtomic(path, JSON.stringify(data, null, 2), { mode, tmp: `${path}.tmp` });
 }
 
+/** The array under `data[key]` (non-object entries dropped); a missing, unreadable or wrong-shape file is []. */
+export function readJsonListFile(path, key) {
+  if (!existsSync(path)) return [];
+  try {
+    const data = JSON.parse(readFileSync(path, 'utf8'));
+    return Array.isArray(data?.[key]) ? data[key].filter((s) => s && typeof s === 'object') : [];
+  } catch { return []; }
+}
+
 /** Parsed JSON of a file, or null when it is missing or unparsable. */
 export function readJsonOrNull(file) {
   try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return null; }

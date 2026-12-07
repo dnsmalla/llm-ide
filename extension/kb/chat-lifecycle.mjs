@@ -14,6 +14,7 @@ import { deleteRoute } from './chat-route.mjs';
 import { deleteContinuation } from './chat-continuations.mjs';
 import { deleteSessionMemory } from './session-memory.mjs';
 import { errValidation } from '../core/errors.mjs';
+import { parseJSON } from '../core/utils.mjs';
 import { nowIso } from '../core/values.mjs';
 
 export const SESSION_PURGE_REASONS = new Set(['user_delete', 'meeting_end']);
@@ -122,10 +123,6 @@ export function purgeWorkingState(userId, chatSessionIds) {
   return { purged, sdkSessionIds };
 }
 
-function safeParse(s) {
-  try { return JSON.parse(s); } catch { return null; }
-}
-
 function sessionRow(db, userId, sessionId) {
   return lazyPrepare(db, `
     SELECT id, title, surface, mode, project_id, created_at, updated_at, lifecycle, fence,
@@ -152,7 +149,7 @@ function messagePage(db, userId, sessionId, after, limit) {
       seq: m.seq,
       role: m.role,
       content: m.content,
-      meta: m.meta_json ? safeParse(m.meta_json) : null,
+      meta: m.meta_json ? parseJSON(m.meta_json) : null,
       createdAt: m.created_at,
     });
   }

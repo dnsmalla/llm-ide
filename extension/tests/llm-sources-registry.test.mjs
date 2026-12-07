@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { slugifyId, SLUG_RE } from '../core/values.mjs';
 
 process.env.LLMIDE_JWT_SECRET = 'a'.repeat(48);
 process.env.LLMIDE_VAULT_KEY  = 'b'.repeat(48);
@@ -439,3 +440,9 @@ test('listSourcesWithState joins per-user enable + live metadata, including agen
 });
 
 test('cleanup', () => { fs.rmSync(tmpRoot, { recursive: true, force: true }); });
+
+test('a colliding source id stays within SLUG_RE at 40 chars', () => {
+  const id = slugifyId('a'.repeat(40), new Set(['a'.repeat(40)]), 'source');
+  assert.match(id, SLUG_RE);
+  assert.equal(id.length, 40);
+});

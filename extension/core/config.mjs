@@ -8,7 +8,6 @@
 // directly and let the deployer use whatever .env loader they prefer
 // (docker-compose env_file, systemd EnvironmentFile, k8s ConfigMap...).
 
-import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -16,6 +15,7 @@ import { fileURLToPath } from 'url';
 import { resolveDataLayout, getDataDirOverride } from './data-dir.mjs';
 import { loadDevSecrets } from './dev-secrets.mjs';
 import { legacyTripwire } from './legacy-tripwire.mjs';
+import { sha256Hex } from './values.mjs';
 import { parseOriginAllowlist } from './host-api-origins.mjs';
 import { loadPinnedExtensionIds } from './extension-origins.mjs';
 
@@ -468,7 +468,7 @@ export const config = Object.freeze({
 // actual secrets — only their digests so you can verify config drift
 // without exposing the values themselves.
 export function configSummary() {
-  const digest = (s) => crypto.createHash('sha256').update(s).digest('hex').slice(0, 8);
+  const digest = (s) => sha256Hex(s).slice(0, 8);
   return {
     env: config.env,
     host: config.host,

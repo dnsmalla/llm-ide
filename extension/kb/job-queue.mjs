@@ -4,13 +4,13 @@
 import crypto from 'node:crypto';
 import { getDb } from './db.mjs';
 import { nowIso } from '../core/values.mjs';
+import { parseJSON } from '../core/utils.mjs';
 
 const TERMINAL = new Set(['succeeded', 'failed', 'cancelled', 'interrupted']);
 
-const parse = (s) => { try { return s == null ? null : JSON.parse(s); } catch { return null; } };
 const shape = (r) => !r ? null : ({
   id: r.id, userId: r.user_id, kind: r.kind, lane: r.lane, state: r.state, runner: r.runner ?? 'core',
-  payload: parse(r.payload_json) ?? {}, result: parse(r.result_json), error: r.error,
+  payload: parseJSON(r.payload_json) ?? {}, result: parseJSON(r.result_json), error: r.error,
   attempts: r.attempts, cancelRequested: !!r.cancel_requested,
   createdAt: r.created_at, startedAt: r.started_at, finishedAt: r.finished_at,
 });

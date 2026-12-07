@@ -13,6 +13,7 @@
 import { makePinnedFetch } from '../../server/pinned-fetch.mjs';
 import { GOOGLE_HOSTS } from './google-scopes.mjs';
 import { readCappedText } from '../../core/capped-body.mjs';
+import { sleep, retryAfterMs } from '../../providers/backoff.mjs';
 
 const MAX_REDIRECTS = 3;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
@@ -28,11 +29,11 @@ export function _setGoogleFetchForTests(fn) {
   testTransport = fn;
 }
 
-let sleepFn = (ms) => (ms > 0 ? new Promise((r) => setTimeout(r, ms)) : Promise.resolve());
+let sleepFn = sleep;
 /** Test seam (NODE_ENV=test only): replace the backoff sleep. Pass null to restore. */
 export function _setGoogleSleepForTests(fn) {
   if (process.env.NODE_ENV !== 'test') throw new Error('_setGoogleSleepForTests is test-only');
-  sleepFn = fn || ((ms) => (ms > 0 ? new Promise((r) => setTimeout(r, ms)) : Promise.resolve()));
+  sleepFn = fn || sleep;
 }
 
 export class GoogleApiError extends Error {
@@ -65,15 +66,6 @@ function transport() {
 const refuse = (msg) => new GoogleApiError('GOOGLE_FETCH_REFUSED', `Google fetch refused: ${msg}`);
 
 const readCapped = (res, max) => readCappedText(res, max, () => refuse(`response larger than ${max} bytes`));
-
-function retryAfterMs(res) {
-  const h = res.headers?.get?.('retry-after');
-  if (!h) return null;
-  const secs = Number(h);
-  if (Number.isFinite(secs)) return Math.max(0, Math.min(secs, 120) * 1000);
-  const when = Date.parse(h);
-  return Number.isFinite(when) ? Math.max(0, Math.min(when - Date.now(), 120_000)) : null;
-}
 
 /**
  * One request, no retry. Resolves `{ status, ok, headers, text }` with the body already read under the cap.

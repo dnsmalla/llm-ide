@@ -11,18 +11,18 @@
 // (`<data>/extension-chat/<user>`), so two members' phone/browser/extension
 // chats never share a workspace on a hub. No userId keeps the old shared path
 // for tests and single-user callers.
-import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { config } from './config.mjs';
+import { sha256Hex } from './values.mjs';
 
 function userSegment(userId) {
   if (userId === null || userId === undefined || userId === '') return null;
   const raw = String(userId);
   // Ids are server-generated (u<id> / a UUID); anything else is hashed rather than trusted as a path.
   if (/^[A-Za-z0-9_-]{1,64}$/.test(raw)) return raw;
-  return createHash('sha256').update(raw).digest('hex').slice(0, 32);
+  return sha256Hex(raw).slice(0, 32);
 }
 
 export function extensionChatWorkspace(dataDir = config.dataDir, userId = null) {

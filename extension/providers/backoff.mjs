@@ -13,3 +13,13 @@ export function jittered(ms) {
   const factor = 0.75 + Math.random() * 0.5;
   return Math.round(ms * factor);
 }
+
+// Retry-After as ms: delta-seconds or an HTTP-date, clamped to [0, capMs]; null when absent or unparseable.
+export function retryAfterMs(res, capMs = 120_000) {
+  const h = res.headers?.get?.('retry-after');
+  if (!h) return null;
+  const secs = Number(h);
+  if (Number.isFinite(secs)) return Math.max(0, Math.min(secs * 1000, capMs));
+  const when = Date.parse(h);
+  return Number.isFinite(when) ? Math.max(0, Math.min(when - Date.now(), capMs)) : null;
+}

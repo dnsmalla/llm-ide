@@ -2,9 +2,9 @@
 // app (IncidentRedactor, IncidentSignature, IncidentClassifier). Pure: no I/O, no DB. Incident text is data, never
 // instructions: capture never hands it to a model, logs it or sends it anywhere; only a fix run (manual or the user's
 // daily schedule) shows it to the agent, fenced in BATCH.md (core/self-heal-batch.mjs).
-import crypto from 'node:crypto';
 import { homedir } from 'node:os';
 import { redactSecretsForStorage } from './redact-secrets.mjs';
+import { sha256Hex } from './values.mjs';
 
 export const INCIDENT_SOURCES = Object.freeze(['ui', 'log', 'crash', 'server']);
 export const INCIDENT_STATUSES = Object.freeze(['new', 'fixing', 'proposed', 'ignored', 'needsHuman', 'fixed']);
@@ -57,7 +57,7 @@ export function topOwnFrame(stack) {
 export function incidentSignature({ source, category, message, stack }) {
   const frame = topOwnFrame(stack);
   const material = [source, category, normalizeIncidentText(message), frame ? normalizeIncidentText(frame) : ''].join('\0');
-  return crypto.createHash('sha256').update(material).digest('hex').slice(0, 16);
+  return sha256Hex(material).slice(0, 16);
 }
 
 // Environment problems, not app bugs (plan B never sends them to the fix agent). The Mac's NSURLErrorDomain needles
