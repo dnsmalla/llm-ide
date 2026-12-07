@@ -187,3 +187,13 @@ test('a graph that cannot load is not read again until the file or the allow-lis
   addUserRepo(u, repo);
   assert.equal(refreshProjectCodeGraph(u, root).status, 'ingested', 'a changed allow-list loads again');
 });
+
+test('file nodes that carry only source_file (no legacy path) still find their folder', () => {
+  const u = newUser();
+  const g = graphOf(['src/app.js']);
+  for (const n of g.nodes) delete n.metadata.path;
+  const { root, repo } = project('source-file-only', { graph: g });
+  addUserRepo(u, root); addUserRepo(u, repo);
+  assert.equal(refreshProjectCodeGraph(u, root).status, 'ingested');
+  assert.equal(nodeCount(u, repo), 2);
+});

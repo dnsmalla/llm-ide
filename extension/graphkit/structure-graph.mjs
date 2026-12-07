@@ -146,7 +146,8 @@ function sampledFilePaths(nodes) {
   const out = [];
   for (const n of nodes) {
     if (out.length >= OWNER_SAMPLE) break;
-    const p = n?.metadata?.path;
+    // source_file is graph-kit's field; path is its legacy alias.
+    const p = n?.metadata?.source_file || n?.metadata?.path;
     if (n?.kind === 'file' && typeof p === 'string' && p !== '' && !path.isAbsolute(p) && !p.split(/[\\/]/).includes('..')) out.push(p);
   }
   return out;
