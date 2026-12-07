@@ -67,7 +67,7 @@ pub struct GraphFile {
 #[serde(rename_all = "camelCase")]
 pub struct ProjectMemory {
     pub root: String,
-    /// The first graph.json that exists (`system/graph/graph.json`, then `system/graph.json`), if any.
+    /// The first graph file that exists (a generated `system/graph/graph-<mode>.json`, then the legacy `graph.json` names), if any.
     pub graph: Option<GraphFile>,
     /// Direct children of `system/` that are plain files, newest name order, bounded.
     pub files: Vec<MemoryFile>,
@@ -125,7 +125,14 @@ fn is_db_file(name: &str) -> bool {
 }
 
 fn graph(root: &Path) -> Option<GraphFile> {
-    for rel in ["system/graph/graph.json", "system/graph.json"] {
+    // Generate Graph writes one file per mode (graph_gen::graph_rel); graph.json is the legacy name.
+    for rel in [
+        "system/graph/graph-code.json",
+        "system/graph/graph-all.json",
+        "system/graph/graph-memory.json",
+        "system/graph/graph.json",
+        "system/graph.json",
+    ] {
         let p = root.join(rel);
         if let Ok(md) = std::fs::metadata(&p) {
             if md.is_file() {
@@ -219,6 +226,9 @@ mod tests {
         fs::create_dir_all(root.join("system/graph")).unwrap();
         fs::write(root.join("system/graph/graph.json"), "{}").unwrap();
         assert_eq!(graph(&root).unwrap().path, "system/graph/graph.json", "the nested candidate wins");
+        // What Generate Graph actually writes (the user's real project had only this file).
+        fs::write(root.join("system/graph/graph-code.json"), "{}").unwrap();
+        assert_eq!(graph(&root).unwrap().path, "system/graph/graph-code.json", "a generated mode file counts");
         let _ = fs::remove_dir_all(&root);
     }
 
