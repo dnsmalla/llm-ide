@@ -124,8 +124,9 @@ fn read_capped(status: u16, reader: impl Read) -> Result<(u16, String), FsError>
 /// The owner access token this host minted for an SSH server core, with that core's scope id. SSH mode never binds a
 /// desktop session (the chat binding is local only), so pairing signs the owner in with the redeem key instead, as
 /// `local_login_owner_session` does. Host memory only, reused so each click does not open a new server session.
-/// Pairing therefore acts as the server's owner: an SSH server core has a single owner account (registration is
-/// closed after it), and only this host can read the redeem key, over its own verified SSH link.
+/// Pairing therefore acts as the server core's owner, whoever is signed in. That grants nothing new: the core runs
+/// under one Linux account (`~/.llmide-server`), and only someone who can SSH into it, as this host has just done
+/// over its verified link, can read the redeem key that already signs the owner in.
 static OWNER_ACCESS: Mutex<Option<(String, String)>> = Mutex::new(None);
 
 /// Signs the owner in on the verified SSH core (`/auth/host-session` with the redeem key) and returns the access token.
