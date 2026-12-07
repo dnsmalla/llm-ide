@@ -104,47 +104,11 @@ struct SettingsView: View {
                 SourceReadSettingsCard()
 
                 if connection.servesV1Read {
-                    NavigationLink { UsageView() } label: {
-                        HStack(spacing: DesignSystem.Spacing.md) {
-                            Image(systemName: "gauge.with.dots.needle.67percent")
-                                .font(.title3)
-                                .foregroundColor(DesignSystem.Colors.primary)
-                            Text("Usage & limits")
-                                .font(DesignSystem.Typography.bodyFont.weight(.medium))
-                                .foregroundColor(DesignSystem.Colors.textPrimary)
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.footnote.weight(.semibold))
-                                .foregroundColor(DesignSystem.Colors.textTertiary)
-                        }
-                        .padding(DesignSystem.Spacing.md)
-                        .background(DesignSystem.Colors.surface)
-                        .clipShape(RoundedRectangle(cornerRadius: DesignSystem.Layout.cornerRadiusL, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
+                    linkRow("gauge.with.dots.needle.67percent", "Usage & limits") { UsageView() }
                 }
 
                 // Help
-                NavigationLink {
-                    HelpView()
-                } label: {
-                    HStack(spacing: DesignSystem.Spacing.md) {
-                        Image(systemName: "questionmark.circle.fill")
-                            .font(.title3)
-                            .foregroundColor(DesignSystem.Colors.primary)
-                        Text("Help & FAQ")
-                            .font(DesignSystem.Typography.bodyFont.weight(.medium))
-                            .foregroundColor(DesignSystem.Colors.textPrimary)
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.footnote.weight(.semibold))
-                            .foregroundColor(DesignSystem.Colors.textTertiary)
-                    }
-                    .padding(DesignSystem.Spacing.md)
-                    .background(DesignSystem.Colors.surface)
-                    .clipShape(RoundedRectangle(cornerRadius: DesignSystem.Layout.cornerRadiusL, style: .continuous))
-                }
-                .buttonStyle(.plain)
+                linkRow("questionmark.circle.fill", "Help & FAQ") { HelpView() }
 
                 // About
                 VStack(spacing: 0) {
@@ -178,6 +142,30 @@ struct SettingsView: View {
         .background(DesignSystem.Colors.background)
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.large)
+    }
+
+    /// A card row that opens `destination`: icon, title and a disclosure chevron.
+    private func linkRow<D: View>(_ icon: String, _ title: String, @ViewBuilder destination: @escaping () -> D) -> some View {
+        NavigationLink {
+            destination()
+        } label: {
+            HStack(spacing: DesignSystem.Spacing.md) {
+                Image(systemName: icon)
+                    .font(.title3)
+                    .foregroundColor(DesignSystem.Colors.primary)
+                Text(title)
+                    .font(DesignSystem.Typography.bodyFont.weight(.medium))
+                    .foregroundColor(DesignSystem.Colors.textPrimary)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundColor(DesignSystem.Colors.textTertiary)
+            }
+            .padding(DesignSystem.Spacing.md)
+            .background(DesignSystem.Colors.surface)
+            .clipShape(RoundedRectangle(cornerRadius: DesignSystem.Layout.cornerRadiusL, style: .continuous))
+        }
+        .buttonStyle(.plain)
     }
 
     /// What the paired desktop says it serves, so a missing feature is explained rather than mysterious.

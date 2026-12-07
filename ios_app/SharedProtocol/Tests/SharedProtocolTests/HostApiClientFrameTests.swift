@@ -6,16 +6,18 @@ import Foundation
 struct HostApiClientFrameTests {
     private func obj(_ d: Data) -> [String: Any] { try! JSONSerialization.jsonObject(with: d) as! [String: Any] }
 
-    @Test("every command's request fixture builds a frame the host codec accepts")
-    func requestsRoundTripThroughHostCodec() throws {
+    @Test("every command's request fixture builds a frame the envelope schema accepts")
+    func requestsValidateAgainstEnvelope() throws {
+        let defs = HostApiSchemas.envelope["$defs"] as? [String: Any] ?? [:]
         for command in HostApiCommand.allCases {
             let payload = try JSONDecoder().decode(HostApiJSONValue.self,
                 from: HostApiFixtures.data("fixtures/commands/\(command.rawValue).request.json"))
             let id = HostApiFrame.newClientId()
             let frame = try HostApiFrame.request(id: id, command: command, payload: payload)
-            let parsed = try HostApiFrame.parseRequest(frame).get()
-            #expect(parsed.command == command)
-            #expect(parsed.id == id)
+            let sent = obj(frame)
+            #expect(HostApiSchemaValidator.validate(defs["Request"] ?? [:], sent, defs: defs).isEmpty)
+            #expect(sent["command"] as? String == command.rawValue)
+            #expect(sent["id"] as? String == id)
         }
     }
 
@@ -64,10 +66,10 @@ struct HostApiClientFrameTests {
 
     @Test("host-built frames parse back, retryable and retryAfterMs included")
     func hostBuiltFrames() throws {
-        let r = try HostApiFrame.response(replyTo: "c-9", command: .chatCancel, result: HostApiChatCancelResult(cancelled: true), rev: 7)
+        let r = try FakeHostFrame.response(replyTo: "c-9", command: .chatCancel, result: HostApiChatCancelResult(cancelled: true), rev: 7)
         guard case .response(_, .chatCancel, let result, 7) = try HostApiFrame.parseInbound(r).get() else { Issue.record("response"); return }
         #expect(try JSONDecoder().decode(HostApiChatCancelResult.self, from: result).cancelled)
-        let e = HostApiFrame.error(replyTo: "c-9", code: "rate_limited", message: "slow down", retryable: true, retryAfterMs: 500, rev: 7)
+        let e = FakeHostFrame.error(replyTo: "c-9", code: "rate_limited", message: "slow down", retryable: true, retryAfterMs: 500, rev: 7)
         guard case .error(_, let rejection, _) = try HostApiFrame.parseInbound(e).get() else { Issue.record("error"); return }
         #expect(rejection == HostApiRejection(replyTo: "c-9", code: "rate_limited", message: "slow down", retryable: true, retryAfterMs: 500))
     }

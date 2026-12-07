@@ -54,10 +54,10 @@ struct HostApiV1ClientTests {
     func happyHost(rev: Int = 0, caps: [String] = ["host", "chat", "approvals"]) {
         socket.reply = { command, id in
             switch command {
-            case "host.hello": return [try! HostApiFrame.response(replyTo: id, command: .hostHello, result: Self.hello, rev: rev)]
-            case "host.auth.pair": return [try! HostApiFrame.response(replyTo: id, command: .hostAuthPair,
+            case "host.hello": return [try! FakeHostFrame.response(replyTo: id, command: .hostHello, result: Self.hello, rev: rev)]
+            case "host.auth.pair": return [try! FakeHostFrame.response(replyTo: id, command: .hostAuthPair,
                                            result: HostApiHostAuthPairResult(capabilities: caps, token: Self.token), rev: rev)]
-            case "host.auth.token": return [try! HostApiFrame.response(replyTo: id, command: .hostAuthToken,
+            case "host.auth.token": return [try! FakeHostFrame.response(replyTo: id, command: .hostAuthToken,
                                             result: HostApiHostAuthTokenResult(capabilities: caps), rev: rev)]
             default: return []
             }
@@ -91,7 +91,7 @@ struct HostApiV1ClientTests {
         let silent = await client().connect(.pin("123456"))
         #expect(silent == .unreachable)
 
-        socket.reply = { _, id in [HostApiFrame.error(replyTo: id, code: "capability_unavailable", message: "v1 only", retryable: false, rev: 0)] }
+        socket.reply = { _, id in [FakeHostFrame.error(replyTo: id, code: "capability_unavailable", message: "v1 only", retryable: false, rev: 0)] }
         #expect(await client().connect(.pin("123456")) == .unreachable)
     }
 
@@ -99,8 +99,8 @@ struct HostApiV1ClientTests {
     func refused() async {
         socket.reply = { command, id in
             command == "host.hello"
-                ? [try! HostApiFrame.response(replyTo: id, command: .hostHello, result: Self.hello, rev: 0)]
-                : [HostApiFrame.error(replyTo: id, code: "auth_failed", message: "Wrong PIN", retryable: false, rev: 0)]
+                ? [try! FakeHostFrame.response(replyTo: id, command: .hostHello, result: Self.hello, rev: 0)]
+                : [FakeHostFrame.error(replyTo: id, code: "auth_failed", message: "Wrong PIN", retryable: false, rev: 0)]
         }
         guard case .refused(let r) = await client().connect(.pin("123456")) else { Issue.record("expected refused"); return }
         #expect(r.code == "auth_failed"); #expect(!r.retryable)
@@ -108,7 +108,7 @@ struct HostApiV1ClientTests {
 
     @Test("an unsolicited busy before hello is answered is a refusal, not a v2 fallback")
     func busyBeforeHello() async {
-        socket.reply = { _, _ in [HostApiFrame.error(replyTo: nil, code: "busy", message: "full", retryable: true, rev: 0)] }
+        socket.reply = { _, _ in [FakeHostFrame.error(replyTo: nil, code: "busy", message: "full", retryable: true, rev: 0)] }
         guard case .refused(let r) = await client().connect(.pin("123456")) else { Issue.record("expected refused"); return }
         #expect(r.code == "busy"); #expect(r.retryable)
     }
@@ -120,8 +120,8 @@ struct HostApiV1ClientTests {
         _ = await c.connect(.token(Self.token))
         socket.reply = { command, id in
             switch command {
-            case "chat.cancel": return [try! HostApiFrame.response(replyTo: id, command: .chatCancel, result: HostApiChatCancelResult(cancelled: true), rev: 0)]
-            case "chat.history.clear": return [HostApiFrame.error(replyTo: id, code: "denied", message: "Off on the Mac", retryable: false, rev: 0)]
+            case "chat.cancel": return [try! FakeHostFrame.response(replyTo: id, command: .chatCancel, result: HostApiChatCancelResult(cancelled: true), rev: 0)]
+            case "chat.history.clear": return [FakeHostFrame.error(replyTo: id, code: "denied", message: "Off on the Mac", retryable: false, rev: 0)]
             default: return []
             }
         }
@@ -145,9 +145,9 @@ struct HostApiV1ClientTests {
         var events: [HostEvent] = []
         c.onEvent = { events.append($0) }
         _ = await c.connect(.token(Self.token))
-        socket.push(try HostApiFrame.event("chat.delta", payload: HostApiChatDeltaEvent(text: "a"), rev: 5, replyTo: "c-1"))
-        socket.push(try HostApiFrame.event("chat.delta", payload: HostApiChatDeltaEvent(text: "b"), rev: 9, replyTo: "c-1"))
-        socket.push(try HostApiFrame.event("host.capabilities", payload: HostApiHostCapabilitiesEvent(capabilities: ["host"]), rev: 10))
+        socket.push(try FakeHostFrame.event("chat.delta", payload: HostApiChatDeltaEvent(text: "a"), rev: 5, replyTo: "c-1"))
+        socket.push(try FakeHostFrame.event("chat.delta", payload: HostApiChatDeltaEvent(text: "b"), rev: 9, replyTo: "c-1"))
+        socket.push(try FakeHostFrame.event("host.capabilities", payload: HostApiHostCapabilitiesEvent(capabilities: ["host"]), rev: 10))
         try await Task.sleep(nanoseconds: 50_000_000)
         #expect(events.count == 5)
         #expect(events[0] == .event(.chatDelta, payload: try JSONEncoder().encode(HostApiChatDeltaEvent(text: "a")), replyTo: "c-1"))
@@ -161,9 +161,9 @@ struct HostApiV1ClientTests {
         socket.reply = { command, id in
             switch command {
             case "host.hello":
-                return [try! HostApiFrame.event("chat.delta", payload: HostApiChatDeltaEvent(text: "early"), rev: 0, replyTo: "c-1"),
-                        try! HostApiFrame.response(replyTo: id, command: .hostHello, result: Self.hello, rev: 0)]
-            case "host.auth.token": return [try! HostApiFrame.response(replyTo: id, command: .hostAuthToken,
+                return [try! FakeHostFrame.event("chat.delta", payload: HostApiChatDeltaEvent(text: "early"), rev: 0, replyTo: "c-1"),
+                        try! FakeHostFrame.response(replyTo: id, command: .hostHello, result: Self.hello, rev: 0)]
+            case "host.auth.token": return [try! FakeHostFrame.response(replyTo: id, command: .hostAuthToken,
                                             result: HostApiHostAuthTokenResult(capabilities: ["host"]), rev: 0)]
             default: return []
             }
@@ -183,7 +183,7 @@ struct HostApiV1ClientTests {
         var events: [HostEvent] = []
         c.onEvent = { events.append($0) }
         _ = await c.connect(.token(Self.token))
-        socket.push(HostApiFrame.error(replyTo: nil, code: "auth_failed", message: "This device was removed on the Mac.", retryable: false, rev: 0))
+        socket.push(FakeHostFrame.error(replyTo: nil, code: "auth_failed", message: "This device was removed on the Mac.", retryable: false, rev: 0))
         try await Task.sleep(nanoseconds: 50_000_000)
         guard case .disconnected(let r) = events.last else { Issue.record("expected disconnected"); return }
         #expect(r.code == "auth_failed")
@@ -223,7 +223,7 @@ struct HostApiV1ClientTests {
         happyHost()
         let c = client(requestTimeout: 0.3)
         _ = await c.connect(.token(Self.token))
-        let answer = { (id: String) in try! HostApiFrame.response(replyTo: id, command: .hostPing, result: HostApiHostPingResult(), rev: 0) }
+        let answer = { (id: String) in try! FakeHostFrame.response(replyTo: id, command: .hostPing, result: HostApiHostPingResult(), rev: 0) }
         socket.reply = { _, id in [answer(id)] }
         _ = try await c.send(.hostPing, HostApiHostPingRequest(), id: "c-r", as: HostApiHostPingResult.self)
         try await Task.sleep(nanoseconds: 200_000_000)
@@ -239,7 +239,7 @@ struct HostApiV1ClientTests {
     func capabilitiesFresh() async {
         let open = HostApiHostHelloResult(apiVersion: 1, apiVersions: [1], capabilities: ["host"],
                                           hostKind: "mac", hostName: "Open Mac", protocolVersion: 3, requiresAuth: false)
-        socket.reply = { _, id in [try! HostApiFrame.response(replyTo: id, command: .hostHello, result: open, rev: 0)] }
+        socket.reply = { _, id in [try! FakeHostFrame.response(replyTo: id, command: .hostHello, result: open, rev: 0)] }
         let c = client()
         #expect(await c.connect(.token(Self.token)) == .ready(hello: open, token: nil))
         #expect(c.capabilities == ["host"])

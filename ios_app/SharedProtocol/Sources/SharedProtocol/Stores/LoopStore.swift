@@ -28,7 +28,7 @@ public final class LoopStore: ObservableObject {
                 history = try await host.send(.loopHistory, HostApiLoopHistoryRequest(projectId: projectId), as: HostApiLoopHistoryResult.self).runs
             } else { history = [] }
             error = nil
-        } catch { self.error = message(error) }
+        } catch { self.error = error.hostApiText }
     }
 
     public func loadIssues(projectId: String?) async {
@@ -37,7 +37,7 @@ public final class LoopStore: ObservableObject {
         do {
             issues = try await host.send(.loopIssues, HostApiLoopIssuesRequest(limit: 50, projectId: projectId), as: HostApiLoopIssuesResult.self).issues
             error = nil
-        } catch { self.error = message(error) }
+        } catch { self.error = error.hostApiText }
         loading = false
     }
 
@@ -50,7 +50,7 @@ public final class LoopStore: ObservableObject {
             error = nil
             await refresh(projectId: projectId)
             return true
-        } catch { self.error = message(error); return false }
+        } catch { self.error = error.hostApiText; return false }
     }
 
     public func cancel(_ run: HostApiLoopListResultRunsItem, projectId: String?) async {
@@ -58,12 +58,7 @@ public final class LoopStore: ObservableObject {
         do {
             _ = try await host.send(.loopCancel, HostApiLoopCancelRequest(id: run.id), as: HostApiLoopCancelResult.self)
             error = nil
-        } catch { self.error = message(error) }
+        } catch { self.error = error.hostApiText }
         await refresh(projectId: projectId)
-    }
-
-    private func message(_ error: Error) -> String {
-        if let rejection = error as? HostApiRejection { return rejection.message }
-        return error.localizedDescription
     }
 }

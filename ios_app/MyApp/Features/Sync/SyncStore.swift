@@ -150,6 +150,32 @@ final class SyncStore: ObservableObject {
     /// Back to the sign-in form for the same QR; the prepared claim is reused.
     func retryEnrollment() { if pendingPair != nil { enrollStep = .login } }
 
+    /// The device a pairing finishes: reused when an earlier try already prepared it, else made and prepared now.
+    private func preparedDevice(pair: SyncPair, name: String, store: SyncRemoteStore) async throws -> (SyncDevice, StoredKeys) {
+        if let p = prepared { return p }
+        let (keys, s) = try Self.makeKeys()
+        let nd = try await SyncDevice.prepare(pair: pair, name: name, keys: keys, store: store, nowMs: nowMs)
+        prepared = (nd, s)
+        return (nd, s)
+    }
+
+    /// Writes this phone's claim, then waits for the desktop's code and its wrapped key. Shared by the three pairings.
+    private func awaitDesktop(_ d: SyncDevice, _ store: SyncRemoteStore) async throws {
+        if d.state.userId == nil {  // not acked yet: (re)write the same claim; after the ack the slot may be gone
+            _ = try await poll(SyncDevice.ackWindowMs) { try await d.writeClaim(store); return true }
+        }
+        enrollStep = .working("Waiting for the desktop…")
+        // A retry after the ack: the slot is gone once the desktop confirmed, so go straight to the wrap.
+        let sas: String?
+        if d.state.userId != nil { sas = try await d.readAck(store) }
+        else { sas = try await poll(SyncDevice.ackWindowMs) { try await d.readAck(store) } }
+        if let sas {
+            enrollStep = .sas(sas)
+            UIAccessibility.post(notification: .announcement, argument: "Code ready. Compare it with the desktop.")
+        }
+        _ = try await poll(SyncDevice.wrapWindowMs) { try await d.readWrap(store, nowMs: self.nowMs) ? true : nil }
+    }
+
     private func runEnrollment(pair: SyncPair, email: String, password: String, name: String) async {
         if pair.st.hasPrefix("sftp:") { await runServerEnrollment(pair: pair, name: name); return }
         let folder = String(pair.st.dropFirst("mega:".count))
@@ -160,26 +186,8 @@ final class SyncStore: ObservableObject {
             let c = MegaClient(folder: folder, session: session)
             client = c
             enrollStep = .working("Checking the desktop's key…")
-            let (d, stored): (SyncDevice, StoredKeys)
-            if let p = prepared { (d, stored) = p } else {
-                let (keys, s) = try Self.makeKeys()
-                let nd = try await SyncDevice.prepare(pair: pair, name: name, keys: keys, store: c, nowMs: nowMs)
-                (d, stored) = (nd, s)
-                prepared = (nd, s)
-            }
-            if d.state.userId == nil {  // not acked yet: (re)write the same claim; after the ack the slot may be gone
-                _ = try await poll(SyncDevice.ackWindowMs) { try await d.writeClaim(c); return true }
-            }
-            enrollStep = .working("Waiting for the desktop…")
-            // A retry after the ack: the slot is gone once the desktop confirmed, so go straight to the wrap.
-            let sas: String?
-            if d.state.userId != nil { sas = try await d.readAck(c) }
-            else { sas = try await poll(SyncDevice.ackWindowMs) { try await d.readAck(c) } }
-            if let sas {
-                enrollStep = .sas(sas)
-                UIAccessibility.post(notification: .announcement, argument: "Code ready. Compare it with the desktop.")
-            }
-            _ = try await poll(SyncDevice.wrapWindowMs) { try await d.readWrap(c, nowMs: self.nowMs) ? true : nil }
+            let (d, stored) = try await preparedDevice(pair: pair, name: name, store: c)
+            try await awaitDesktop(d, c)
             // `c` stays the live session (`mega = c` below), so it is not logged out here; only a superseded `mega` is.
             let saved = Keychain.save(stored, .keys) && Keychain.save(d.state, .state)
                 && Keychain.save(StoredMega(email: email, folder: folder, session: session), .mega)
@@ -207,17 +215,8 @@ final class SyncStore: ObservableObject {
             enrollStep = .working("Connecting to your server…")
             let store = try SyncHttpsClient(host: String(pair.st.dropFirst("sftp:".count)))
             enrollStep = .working("Checking the desktop's key…")
-            let (d, stored): (SyncDevice, StoredKeys)
-            if let p = prepared { (d, stored) = p } else {
-                let (keys, s) = try Self.makeKeys()
-                let nd = try await SyncDevice.prepare(pair: pair, name: name, keys: keys, store: store, nowMs: nowMs)
-                (d, stored) = (nd, s); prepared = (nd, s)
-            }
-            if d.state.userId == nil { _ = try await poll(SyncDevice.ackWindowMs) { try await d.writeClaim(store); return true } }
-            enrollStep = .working("Waiting for the desktop…")
-            let sas = d.state.userId != nil ? try await d.readAck(store) : try await poll(SyncDevice.ackWindowMs) { try await d.readAck(store) }
-            if let sas { enrollStep = .sas(sas); UIAccessibility.post(notification: .announcement, argument: "Code ready. Compare it with the desktop.") }
-            _ = try await poll(SyncDevice.wrapWindowMs) { try await d.readWrap(store, nowMs: self.nowMs) ? true : nil }
+            let (d, stored) = try await preparedDevice(pair: pair, name: name, store: store)
+            try await awaitDesktop(d, store)
             guard Keychain.save(stored, .keys) && Keychain.save(d.state, .state) else { enrollStep = .failed("This phone couldn't save the sign-in to its Keychain. Try again."); return }
             prepared = nil; pendingPair = nil
             await retireStores(keeping: .sftp)  // re-pairing to the own server drops the old MEGA or Box session secrets
@@ -235,17 +234,8 @@ final class SyncStore: ObservableObject {
             let store = BoxClient(folder: folder, app: app, tokens: t)
             opened = store
             enrollStep = .working("Checking the desktop's key…")
-            let (d, stored): (SyncDevice, StoredKeys)
-            if let p = prepared { (d, stored) = p } else {
-                let (keys, s) = try Self.makeKeys()
-                let nd = try await SyncDevice.prepare(pair: pair, name: name, keys: keys, store: store, nowMs: nowMs)
-                (d, stored) = (nd, s); prepared = (nd, s)
-            }
-            if d.state.userId == nil { _ = try await poll(SyncDevice.ackWindowMs) { try await d.writeClaim(store); return true } }
-            enrollStep = .working("Waiting for the desktop…")
-            let sas = d.state.userId != nil ? try await d.readAck(store) : try await poll(SyncDevice.ackWindowMs) { try await d.readAck(store) }
-            if let sas { enrollStep = .sas(sas); UIAccessibility.post(notification: .announcement, argument: "Code ready. Compare it with the desktop.") }
-            _ = try await poll(SyncDevice.wrapWindowMs) { try await d.readWrap(store, nowMs: self.nowMs) ? true : nil }
+            let (d, stored) = try await preparedDevice(pair: pair, name: name, store: store)
+            try await awaitDesktop(d, store)
             await retireStores(keeping: .box)  // before the save: the old Box session must not overwrite the new tokens
             // store.tokens, not t: a rotation during the pairing replaced t, which Box has already spent.
             guard Keychain.save(stored, .keys) && Keychain.save(d.state, .state) && Keychain.save(StoredBox(folder: folder, app: app, tokens: store.tokens), .box) else {

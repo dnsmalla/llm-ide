@@ -194,15 +194,6 @@ final class TaskTalkTimer: TalkTimer {
     }
 }
 
-/// Placeholder until the Talk connection exists: every turn fails with the pairing message.
-@MainActor
-final class UnpairedTalkSender: TalkSending {
-    var language = "en-US"
-    func send(_ text: String, onDelta: @escaping @MainActor (String) -> Void) async throws -> String { throw TalkError.notPaired }
-    func resume(requestId: String, onDelta: @escaping @MainActor (String) -> Void) async throws -> String { throw TalkError.notPaired }
-    func cancel() {}
-}
-
 /// One practice language Talk can both hear and speak.
 struct TalkLanguage: Identifiable, Hashable {
     /// BCP-47 identifier, e.g. "ja-JP".

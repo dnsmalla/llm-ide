@@ -34,7 +34,7 @@ public final class TasksStore: ObservableObject {
         do {
             tasks = try await host.send(.tasksList, HostApiTasksListRequest(), as: HostApiTasksListResult.self).tasks
         } catch {
-            self.error = message(error)
+            self.error = error.hostApiText
         }
         loading = false
     }
@@ -49,7 +49,7 @@ public final class TasksStore: ObservableObject {
             runs.insert(run, at: 0)
             poll(runId: r.runId)
         } catch {
-            self.error = message(error)
+            self.error = error.hostApiText
         }
     }
 
@@ -71,7 +71,7 @@ public final class TasksStore: ObservableObject {
                     self.update(runId) { $0.status = s.status; $0.summary = s.summary; $0.output = s.output; $0.error = s.error }
                     if s.status != "running" { break }
                 } catch {
-                    self.update(runId) { $0.status = "failed"; $0.error = self.message(error) }
+                    self.update(runId) { $0.status = "failed"; $0.error = error.hostApiText }
                     break
                 }
             }
@@ -81,10 +81,5 @@ public final class TasksStore: ObservableObject {
     private func update(_ id: String, _ change: (inout Run) -> Void) {
         guard let i = runs.firstIndex(where: { $0.id == id }) else { return }
         change(&runs[i])
-    }
-
-    private func message(_ error: Error) -> String {
-        if let rejection = error as? HostApiRejection { return rejection.message }
-        return error.localizedDescription
     }
 }
