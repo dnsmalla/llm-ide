@@ -31,6 +31,8 @@ function fakeSynth(voices = [{ lang: "ja-JP", name: "Kyoko" }, { lang: "en-US", 
   return { synth, Utterance, spoken, listeners };
 }
 const tick = () => new Promise((r) => setImmediate(r));
+// A timer set before this one fires first, so this waits out a deferred start made earlier (real timers only).
+const nextTurn = () => new Promise((r) => setTimeout(r, 0));
 
 test("the sound choice is kept, and anything unreadable is the default (sound on)", () => {
   const s = memoryStorage();
@@ -203,9 +205,71 @@ test("a newer text cancels the engine's queue, so it is not spoken behind the ol
   const next = voice.speak("Three.", { voice: 0, volume: 100 });
   assert.equal(f.synth.cancelled, 1, "the engine drops the old piece");
   await old;
+  assert.deepEqual(f.spoken.map((u) => u.text), ["One."], "the new text waits one turn after the cancel");
+  await nextTurn();
   assert.deepEqual(f.spoken.map((u) => u.text), ["One.", "Three."], "the old text's second piece is not spoken");
   f.synth.finish();
   await next;
+});
+
+test("a replacement speaks on the next tick, after the cancel, never in the same turn", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const f = fakeSynth();
+  const voice = createVoice(f.synth, f.Utterance);
+  void voice.speak("One. Two.", { voice: 0, volume: 100 });
+  const next = voice.speak("Three.", { voice: 0, volume: 100 });
+  assert.equal(f.synth.cancelled, 1);
+  assert.deepEqual(f.spoken.map((u) => u.text), ["One."], "the cancel is not followed by a speak in the same turn");
+  t.mock.timers.tick(0);
+  assert.deepEqual(f.spoken.map((u) => u.text), ["One.", "Three."]);
+  f.synth.finish();
+  await next;
+});
+
+test("hush during the gap between a replacement's cancel and its start speaks nothing", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const f = fakeSynth();
+  const voice = createVoice(f.synth, f.Utterance);
+  void voice.speak("One. Two.", { voice: 0, volume: 100 });
+  const next = voice.speak("Three.", { voice: 0, volume: 100 });
+  voice.cancel();
+  t.mock.timers.tick(0);
+  assert.deepEqual(f.spoken.map((u) => u.text), ["One."], "the hushed text is never started");
+  await next;
+});
+
+test("a further replacement during the gap speaks only the newest text", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const f = fakeSynth();
+  const voice = createVoice(f.synth, f.Utterance);
+  void voice.speak("One. Two.", { voice: 0, volume: 100 });
+  const middle = voice.speak("Three.", { voice: 0, volume: 100 });
+  const last = voice.speak("Four.", { voice: 0, volume: 100 });
+  t.mock.timers.tick(0);
+  assert.deepEqual(f.spoken.map((u) => u.text), ["One.", "Four."], "the middle text is never started");
+  await middle;
+  f.synth.finish();
+  await last;
+});
+
+test("the old utterance's late end does not settle the replacement", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const f = fakeSynth();
+  // This engine reports nothing for the piece it drops, so its end arrives late, after the replacement has started.
+  f.synth.cancel = () => { f.synth.cancelled += 1; };
+  const voice = createVoice(f.synth, f.Utterance);
+  void voice.speak("One. Two.", { voice: 0, volume: 100 });
+  let done = false;
+  const next = voice.speak("Three.", { voice: 0, volume: 100 }).then(() => { done = true; });
+  t.mock.timers.tick(0);
+  assert.deepEqual(f.spoken.map((u) => u.text), ["One.", "Three."]);
+  f.spoken[0].onend();
+  await tick();
+  assert.equal(done, false, "the old end does not finish the new text");
+  assert.deepEqual(f.spoken.map((u) => u.text), ["One.", "Three."], "and does not start the old text's next piece");
+  f.synth.finish();
+  await next;
+  assert.equal(done, true);
 });
 
 test("a first text with nothing under way does not cancel the engine", async () => {

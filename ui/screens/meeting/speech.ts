@@ -192,15 +192,14 @@ export function createVoice(synth: SynthLike | undefined = browserSpeech().synth
       const replacing = settle !== null;
       settle?.();
       return new Promise<void>((resolve) => {
+        // The deferred start of a replacement, cleared when this speak ends (cancelled, replaced or finished).
+        let startTimer: ReturnType<typeof setTimeout> | undefined;
         const done = () => {
+          if (startTimer !== undefined) clearTimeout(startTimer);
           if (settle === done) settle = null;
           resolve();
         };
         settle = done;
-        // Cancelled after `settle` is set, so the old piece's end (some engines report it on cancel) cannot end this speak.
-        if (replacing) {
-          try { synth.cancel(); } catch { /* nothing was speaking */ }
-        }
         const next = (i: number) => {
           const part = parts[i];
           if (mine !== token || part === undefined) { done(); return; }
@@ -223,6 +222,14 @@ export function createVoice(synth: SynthLike | undefined = browserSpeech().synth
             synth.speak(u);
           } catch { done(); }
         };
+        if (replacing) {
+          // Cancelled after `settle` is set, so the old piece's end (some engines report it on cancel) cannot end this speak.
+          try { synth.cancel(); } catch { /* nothing was speaking */ }
+          // WebKit can drop an utterance queued in the same turn as cancel(), so the new text starts on the next
+          // macrotask. A replacement or cancel() in that gap takes a newer token, and the start then speaks nothing.
+          startTimer = setTimeout(() => { startTimer = undefined; next(0); }, 0);
+          return;
+        }
         next(0);
       });
     },
