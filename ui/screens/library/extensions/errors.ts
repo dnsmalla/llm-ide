@@ -1,6 +1,7 @@
 // Error envelope handling and the user text for every known error code of the Extensions routes.
 // The server's own message is never shown for a known code (the text below is the contract), and for an
 // unknown code only the code itself is shown, cleaned: a hostile or odd answer cannot put its words on screen.
+import { hostErrorCode } from "../../../kit/src/host-error.ts";
 import { cleanText } from "./sanitize.ts";
 import { isRecord } from "../../../kit/src/decode.ts";
 
@@ -25,8 +26,8 @@ export class ExtApiError extends Error {
 
 /** Code for a transport failure: the shell's own code (UNTRUSTED_CORE, NO_SESSION, TIMEOUT...) survives; only a genuine NETWORK failure is UNREACHABLE. */
 export function shellCode(e: unknown): string {
-  const c = typeof e === "object" && e !== null ? (e as { code?: unknown }).code : undefined;
-  return typeof c === "string" && /^[A-Z_]{3,32}$/.test(c) && c !== "NETWORK" ? c : "UNREACHABLE";
+  const c = hostErrorCode(e);
+  return /^[A-Z_]{3,32}$/.test(c) && c !== "NETWORK" ? c : "UNREACHABLE";
 }
 
 

@@ -1,6 +1,7 @@
 // History of generated documents: the files in the output folder, newest first. The folder listing is paged by the
 // host; we fold pages in as they arrive. Above HISTORY_MAX documents the newest are kept, so memory stays bounded and
 // the list is usable after the first page.
+import { hostErrorCode } from "../../kit/src/host-error.ts";
 import type { FsApi } from "../explorer/fs";
 import { GENERATED_DIR } from "./naming.ts";
 
@@ -50,7 +51,7 @@ export async function loadHistory(fs: HistoryFs, signal: AbortSignal, onPage?: (
     try {
       page = await fs.list(dir, { offset, limit: HISTORY_PAGE, show_hidden: false });
     } catch (e) {
-      const code = typeof e === "object" && e !== null ? (e as { code?: unknown }).code : "";
+      const code = hostErrorCode(e);
       if (code === "not_found" && items.length === 0) return { items: [], capped: false, missing: true };
       throw e;
     }

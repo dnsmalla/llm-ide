@@ -1,6 +1,7 @@
 // The LLM updates background job (P5): once a day the app asks the core to scan for new Claude models and SDK releases,
 // then evaluates each new model, one at a time, against the user's standard model. It never accepts anything: an
 // evaluation only leaves the update `proposed` for the user to decide. Pure apart from the injected deps (tested with node).
+import { hostErrorCode } from "../../kit/src/host-error.ts";
 import { decodeUpdates, shouldAutoEvaluate, type LlmUpdate } from "../settings/llm-updates-model.ts";
 
 export const FIRST_MS = 60_000;
@@ -32,11 +33,6 @@ export const sleepMs = (ms: number): Promise<void> => new Promise((resolve) => {
 
 export type RoundOutcome = "not-ready" | "list-failed" | "done" | "EVAL_UNAVAILABLE" | "EVAL_BUSY";
 
-const codeOf = (e: unknown): string => {
-  const c = typeof e === "object" && e !== null ? (e as { code?: unknown }).code : undefined;
-  return typeof c === "string" ? c : "";
-};
-
 /** Waits until the evaluation leaves `evaluating` (or the 70 minutes are up). Never throws. */
 async function waitForEvaluation(d: LlmUpdatesAutoDeps, id: string): Promise<void> {
   const until = d.now() + MAX_EVAL_MS;
@@ -65,7 +61,7 @@ export async function runLlmUpdatesRound(d: LlmUpdatesAutoDeps): Promise<RoundOu
       try {
         await d.request("POST", `${LIST}/${encodeURIComponent(u.id)}/evaluate`);
       } catch (e) {
-        const code = codeOf(e);
+        const code = hostErrorCode(e);
         if (code === "EVAL_UNAVAILABLE" || code === "EVAL_BUSY") return code;
         continue; // NOT_EVALUABLE or a moved row: skip it
       }

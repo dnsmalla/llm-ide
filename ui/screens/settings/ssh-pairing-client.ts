@@ -3,6 +3,7 @@
 // to the verified server core with the session the host has bound (chat_bind_session). The webview sends no token. The
 // host answers {status, body} for any HTTP status, or rejects with a coded error (bad_request, no_session, not_ssh,
 // owner_session_unavailable, unreachable, bad_core_response).
+import { hostErrorCode } from "../../kit/src/host-error.ts";
 import { invokeHost } from "../shell/host.ts";
 import { ApiError, type CoreClient, type CoreResponse } from "./core-api.ts";
 
@@ -12,8 +13,8 @@ export interface SshPairingClientDeps {
 
 /** A host rejection carries a lowercase code; the UI maps UPPER_CASE codes (errors.ts). */
 function hostRejection(e: unknown): ApiError {
-  const code = typeof e === "object" && e !== null ? (e as { code?: unknown }).code : undefined;
-  if (typeof code === "string" && /^[a-z_]{3,32}$/.test(code)) return new ApiError(0, code.toUpperCase());
+  const code = hostErrorCode(e);
+  if (/^[a-z_]{3,32}$/.test(code)) return new ApiError(0, code.toUpperCase());
   return new ApiError(0, "UNREACHABLE");
 }
 

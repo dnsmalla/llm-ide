@@ -1,4 +1,4 @@
-import { hostErrorMessage } from "../../kit/src/host-error.ts";
+import { hostErrorCode, hostErrorMessage } from "../../kit/src/host-error.ts";
 import { isRecord } from "../../kit/src/decode.ts";
 // Pure parts of the "Connections" and "Repositories" groups: decode the core's catalog and repo allow-list,
 // keep untrusted text inert, and turn error codes into plain sentences. Selection is a visibility setting
@@ -86,7 +86,7 @@ export const REPOS_TEXT = {
 
 /** A plain sentence for a failed catalog or repo call; never the server's raw text. */
 export function sourcesError(e: unknown): string {
-  const code = (e as { code?: unknown } | null)?.code;
+  const code = hostErrorCode(e);
   switch (code) {
     case "VALIDATION_FAILED":
     case "INVALID_PATH":

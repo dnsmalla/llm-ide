@@ -1,6 +1,7 @@
 // Canonical project export, ported from the Mac's ProjectExporter: meetings -> source/meetings/YYYY/MM,
 // plans -> llm-doc/plans, source/_index.json, README badge and system/sync.json last. All paths are
 // project-relative and go through the root-confined host fs; the webview never supplies an absolute path.
+import { hostErrorCode } from "../../kit/src/host-error.ts";
 import type { FsApi } from "../explorer/fs.ts";
 import { isRecord, strClip as str, strOrNull } from "../../kit/src/decode.ts";
 
@@ -177,7 +178,7 @@ async function ensureDir(fs: FsApi, path: string): Promise<void> {
   let current = "";
   for (const part of path.split("/").filter(Boolean)) {
     current = current ? `${current}/${part}` : part;
-    try { await fs.create(current, "dir"); } catch (e) { if ((e as { code?: unknown }).code !== "exists") throw e; }
+    try { await fs.create(current, "dir"); } catch (e) { if (hostErrorCode(e) !== "exists") throw e; }
   }
 }
 

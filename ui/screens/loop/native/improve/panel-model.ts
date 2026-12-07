@@ -1,5 +1,6 @@
 // Page-level model of the Improvements panel: applying, reverting and listing improvements. Every rule (allowlist,
 // direction, staleness) lives in change.ts and is re-checked there against the CURRENT loop; nothing is reimplemented.
+import { hostErrorCode } from "../../../../kit/src/host-error.ts";
 import { reviewEveryRunsOf, type LoopDefinition } from "../model.ts";
 import type { LoopProjectStore } from "../model.ts";
 import { isFactoryLoop } from "../factory.ts";
@@ -68,7 +69,7 @@ export function runningLoopIdsOf(input: { store: LoopProjectStore; projectRoot: 
   return ids;
 }
 
-const isConflict = (e: unknown): boolean => typeof e === "object" && e !== null && (e as { code?: unknown }).code === "conflict";
+const isConflict = (e: unknown): boolean => hostErrorCode(e) === "conflict";
 
 function withChange(store: LoopProjectStore, loopId: string, change: ImprovementChange, mode: "forward" | "revert"): LoopProjectStore {
   const loop = store.loops.find((l) => l.id === loopId);
@@ -180,7 +181,7 @@ export async function decideSimple(core: CoreFetch, projectRoot: string, body: {
 
 /** One plain line for a failed improve call; PROJECT_UNKNOWN is the unregistered-folder case. */
 export function improveErrorLine(e: unknown): { unavailable: boolean; text: string } {
-  const code = typeof e === "object" && e !== null ? (e as { code?: unknown }).code : undefined;
+  const code = hostErrorCode(e);
   if (code === "PROJECT_UNKNOWN") return { unavailable: true, text: "Not available for this folder" };
   return { unavailable: false, text: e instanceof Error ? e.message : "Something went wrong" };
 }

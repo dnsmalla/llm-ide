@@ -5,6 +5,7 @@
 //
 // A refactor may rightly shrink the graph (a dead file deleted, duplicates merged), so fewer nodes or edges is reported,
 // not failed. What fails: a new import cycle, a new file over 500 lines (old shape only), or a graph that came back empty.
+import { hostErrorCode } from "../../../kit/src/host-error.ts";
 import type { FsApi } from "../../explorer/fs";
 
 export type CodeGraphFs = Pick<FsApi, "read" | "write" | "create">;
@@ -124,7 +125,7 @@ export function cycleCount(calls: readonly { from?: string; to?: string }[]): nu
 /** Creates the folders above a file path (the last segment is the file). */
 export async function ensureDir(fs: CodeGraphFs, path: string): Promise<void> {
   let at = "";
-  for (const seg of path.split("/").slice(0, -1)) { at = at ? `${at}/${seg}` : seg; try { await fs.create(at, "dir"); } catch (e) { if ((e as { code?: string })?.code !== "exists") throw e; } }
+  for (const seg of path.split("/").slice(0, -1)) { at = at ? `${at}/${seg}` : seg; try { await fs.create(at, "dir"); } catch (e) { if (hostErrorCode(e) !== "exists") throw e; } }
 }
 
 export async function runCodeGraph(fs: CodeGraphFs, op: "snapshot" | "verify", graphPath: string, beforePath: string, rescan?: () => Promise<void>): Promise<CodeGraphResult> {

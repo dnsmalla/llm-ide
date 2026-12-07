@@ -5,6 +5,7 @@
 //   catch (e) { setError(describeCoreError(e, "Could not load notes.")); }
 //
 // Plain text only: it names a status word, never a path, URL, token or server text.
+import { hostErrorCode } from "../../kit/src/host-error.ts";
 import { sshForwardReady, type CoreStatus } from "./host";
 
 /** The status word to show when the core cannot serve requests, or `null` when it can. */
@@ -22,7 +23,7 @@ export function coreNotReadyReason(status: CoreStatus | null): string | null {
  * known status says the core is not usable; every other error keeps its own message (or `fallback`).
  */
 export function describeCoreErrorFor(e: unknown, status: CoreStatus | null, fallback = "Something went wrong."): string {
-  const code = typeof e === "object" && e !== null ? (e as { code?: unknown }).code : undefined;
+  const code = hostErrorCode(e);
   const message = e instanceof Error && e.message ? e.message : fallback;
   if (code === "NETWORK") {
     const reason = coreNotReadyReason(status);
@@ -65,11 +66,9 @@ export function sentenceForCoreCode(code: string, status: CoreStatus | null): st
  * error keeps its own message, or `fallback`.
  */
 export function explainCoreErrorFor(e: unknown, status: CoreStatus | null, fallback = "Something went wrong."): string | null {
-  const code = typeof e === "object" && e !== null ? (e as { code?: unknown }).code : undefined;
+  const code = hostErrorCode(e);
   if (code === "ABORTED" || (e instanceof Error && e.name === "AbortError")) return null;
-  if (typeof code === "string") {
-    const s = sentenceForCoreCode(code, status);
-    if (s !== null) return s;
-  }
+  const s = sentenceForCoreCode(code, status);
+  if (s !== null) return s;
   return e instanceof Error && e.message ? e.message : fallback;
 }

@@ -1,6 +1,8 @@
 // Error mapping: every error the core (or the host fs) can raise for Doc Gen / Visual becomes a short, actionable
 // sentence. Server text is never shown raw (it may echo user content); only the code and status pick the wording.
 
+import { hostErrorCode } from "../../kit/src/host-error.ts";
+
 export interface Failure {
   /** Wording for the user. */
   message: string;
@@ -87,7 +89,7 @@ const STATUS_FALLBACK: Readonly<Record<number, string>> = {
 /** Maps a thrown value (CoreError, FsError, anything) to a user-facing failure. Never returns raw server text. */
 export function describeFailure(e: unknown): Failure {
   const o: ErrLike = typeof e === "object" && e !== null ? (e as ErrLike) : {};
-  const code = typeof o.code === "string" ? o.code : "";
+  const code = hostErrorCode(e);
   const status = typeof o.status === "number" ? o.status : 0;
   if (code && Object.hasOwn(BY_CODE, code)) return BY_CODE[code]!;
   if (code && Object.hasOwn(BY_FS, code)) return { message: BY_FS[code]!, retryable: code === "io" || code === "conflict", action: code === "no_project" ? "open_project" : "none" };
@@ -97,5 +99,5 @@ export function describeFailure(e: unknown): Failure {
 
 /** True when the failure is the user's own cancel (silent). */
 export function isCancel(e: unknown): boolean {
-  return (typeof e === "object" && e !== null && ((e as ErrLike).code === "ABORTED" || (e as { name?: unknown }).name === "AbortError"));
+  return hostErrorCode(e) === "ABORTED" || (typeof e === "object" && e !== null && (e as { name?: unknown }).name === "AbortError");
 }

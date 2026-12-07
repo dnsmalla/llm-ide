@@ -1,5 +1,6 @@
 // Replace support for the project search: the SAME query/options semantics as the search host for literal and
 // regex queries. Pure, so the rules are testable without the host.
+import { hostErrorCode } from "../../../kit/src/host-error.ts";
 import { visibleFiles, type FileHits, type Hit, type SearchOptions } from "./model";
 
 export function buildReplacer(query: string, opts: SearchOptions): RegExp | null {
@@ -299,7 +300,7 @@ export async function replaceListedInFiles<E extends string>(
       summary.files++;
       summary.replacements += r.count;
     } catch (e) {
-      const code = typeof e === "object" && e !== null && "code" in e ? (e as { code: unknown }).code : undefined;
+      const code = hostErrorCode(e);
       if (code === "conflict") summary.changed.push(t.path);
       else summary.failed.push(t.path);
     }

@@ -1,6 +1,7 @@
 // TestMap `structure` operation: detect where a repo's tests live and write the Mac's TEST-STRUCTURE.md/.json.
 // This slice covers SwiftPM, Node, pytest, Go and Cargo at package depth 0–2. `map` and `ledger` are separate,
 // larger operations and are refused rather than approximated.
+import { hostErrorCode } from "../../../kit/src/host-error.ts";
 import type { FsApi } from "../../explorer/fs";
 import { pathInside } from "./input-path.ts";
 import { isTestFileName, isTestPath } from "./protected.ts";
@@ -93,7 +94,7 @@ function renderMarkdown(s: TestStructure): string {
 
 export async function ensureDir(fs: TestMapFs, dir: string): Promise<void> {
   let at = "";
-  for (const seg of dir.split("/")) { at = at ? `${at}/${seg}` : seg; try { await fs.create(at, "dir"); } catch (e) { if (typeof e === "object" && e !== null && (e as { code?: unknown }).code !== "exists") throw e; } }
+  for (const seg of dir.split("/")) { at = at ? `${at}/${seg}` : seg; try { await fs.create(at, "dir"); } catch (e) { if (typeof e === "object" && e !== null && hostErrorCode(e) !== "exists") throw e; } }
 }
 
 export async function writeTestStructure(fs: TestMapFs, repoPrefix: string, s: TestStructure): Promise<{ md: string; json: string }> {

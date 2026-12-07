@@ -1,5 +1,6 @@
 // Board header "Final review" toggle. system/factory-template.json stays the single source of truth: the toggle reads
 // and writes it through the same read/parse/format path as the Process tab, so the two can never disagree.
+import { hostErrorCode } from "../../kit/src/host-error.ts";
 import type { FsApi } from "../explorer/fs";
 import type { LoopDefinition } from "../loop/native/model.ts";
 import { TEMPLATE_FILE, formatFactoryTemplate, parseFactoryTemplate, readTemplateFile } from "../loop/native/factory-template.ts";
@@ -44,7 +45,7 @@ export async function writeReviewMode(fs: Pick<FsApi, "read" | "write">, mode: "
   try {
     await fs.write(TEMPLATE_FILE, formatFactoryTemplate(next), { expected_hash: file.hash });
   } catch (e) {
-    const code = typeof e === "object" && e !== null ? (e as { code?: unknown }).code : undefined;
+    const code = hostErrorCode(e);
     return { ok: false, message: code === "conflict" ? "The file changed on disk; try again." : e instanceof Error ? e.message : String(e) };
   }
   return note === undefined ? { ok: true } : { ok: true, note };

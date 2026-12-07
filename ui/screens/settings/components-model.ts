@@ -2,6 +2,7 @@
 //   - Optional components: the on-demand Mermaid runtime (status, install, remove);
 //   - Server & Backend: the core's log tail (read, clear).
 // Decoders are defensive because the answers cross the IPC boundary; the renderer shows text only.
+import { hostErrorCode } from "../../kit/src/host-error.ts";
 import type { ComponentStatus, CoreLogText, RtkStatus } from "./host.ts";
 
 export const MERMAID_TEXT = {
@@ -123,7 +124,7 @@ export function shortPath(path: string): string {
 /** A plain error sentence for the component/log actions (the host code is technical only). */
 export function componentError(e: unknown): string {
   if (typeof e === "string" && e.trim()) return e.slice(0, 200);
-  const code = (e as { code?: unknown } | null)?.code;
+  const code = hostErrorCode(e);
   switch (code) {
     case "busy":
       return "Another install is already running. Try again when it finishes.";

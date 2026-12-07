@@ -2,6 +2,7 @@
 // Loop screen and the factory run manager, so it closes over nothing: every host call, core call, file read and log
 // line goes through the StageExecContext. Host commands the host scopes by run carry the run id, so a run keeps
 // working in its own worktree after the user opens another project.
+import { hostErrorCode } from "../../../kit/src/host-error.ts";
 import { runCommandLines } from "./run-command.ts";
 import { LINK_LOST_SUMMARY } from "./pending-records.ts";
 import type { FsApi } from "../../explorer/fs";
@@ -184,7 +185,7 @@ async function outsideInputPath(ctx: StageExecContext, inputPath: string, paths:
 
 /** The host's code when the SSH channel to the server is gone (desktop/workspace-core). */
 export function isLostConnection(e: unknown): boolean {
-  return typeof e === "object" && e !== null && (e as { code?: unknown }).code === "lost_connection";
+  return hostErrorCode(e) === "lost_connection";
 }
 
 /**
@@ -460,7 +461,7 @@ async function postAgentRun(ctx: StageExecContext, body: ReturnType<typeof agent
   try {
     return await send(body);
   } catch (e) {
-    const code = typeof e === "object" && e !== null ? (e as { code?: unknown }).code : undefined;
+    const code = hostErrorCode(e);
     if (body.role === undefined || code !== "invalid_role") throw e;
     const { role: _role, ...withoutRole } = body;
     ctx.log("the backend does not know the Plan model role (it is older than this app); this step runs on the Loop model");
@@ -763,7 +764,7 @@ async function readExisting(ctx: StageExecContext, rel: string): Promise<Existin
     const r = await ctx.fs.read(prefix ? `${prefix}/${rel}` : rel, 200_000);
     return r.status === "ok" && typeof r.text === "string" ? { state: "ok", text: r.text } : { state: "missing" };
   } catch (e) {
-    if ((e as { code?: string })?.code === "not_found") return { state: "missing" };
+    if (hostErrorCode(e) === "not_found") return { state: "missing" };
     return { state: "error", message: e instanceof Error ? e.message : String(e) };
   }
 }

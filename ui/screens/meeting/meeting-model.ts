@@ -1,5 +1,6 @@
 // The Agent tab's calls to the core. Every one is the user's own action: a question to the agents, saving the chat,
 // allowing the project folder. The task is the registry's `meeting.repo_status` (extension/agents/tasks/status-meeting.mjs).
+import { hostErrorCode } from "../../kit/src/host-error.ts";
 import { isRecord, strClip } from "../../kit/src/decode.ts";
 import type { CoreClient } from "../shell/core";
 import { taskById } from "../tasks/model.ts";
@@ -54,7 +55,7 @@ const NOT_ALLOWED_CODE = "project_not_allowed";
 
 /** True when a failed call means the project folder has to be allowed first. */
 export function needsFolderAllowed(e: unknown): boolean {
-  return e instanceof Error && (e as { code?: unknown }).code === NOT_ALLOWED_CODE;
+  return e instanceof Error && hostErrorCode(e) === NOT_ALLOWED_CODE;
 }
 
 /** Puts the project folder on the account's allowed list: the call Library → Sources → Repositories makes for a folder. */

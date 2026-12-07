@@ -1,6 +1,7 @@
 // Report-only Test Prune scan. Never edits a test: it lists no-assertion tests, commented-out tests, focused tests
 // (.only / fit / fdescribe), gap duplicates and tests whose source file is gone. Integration/performance tests are
 // exempt from the source-gone rule. Mirrors the Mac scanner's finding kinds this slice can verify.
+import { hostErrorCode } from "../../../kit/src/host-error.ts";
 import type { FsApi } from "../../explorer/fs";
 import { CODE_FILE, WALK_STOP_NOTE, walkFiles, type TestMapFs, type TestStructure } from "./testmap.ts";
 
@@ -74,7 +75,7 @@ export async function writeTestPrune(fs: PruneFs, repoPrefix: string, findings: 
   const prefix = repoPrefix ? `${repoPrefix}/` : "";
   const path = `${prefix}llm-doc/loop/test/TEST-PRUNE.md`;
   let at = "";
-  for (const seg of path.split("/").slice(0, -1)) { at = at ? `${at}/${seg}` : seg; try { await fs.create(at, "dir"); } catch (e) { if ((e as { code?: string })?.code !== "exists") throw e; } }
+  for (const seg of path.split("/").slice(0, -1)) { at = at ? `${at}/${seg}` : seg; try { await fs.create(at, "dir"); } catch (e) { if (hostErrorCode(e) !== "exists") throw e; } }
   await fs.write(path, renderTestPrune(findings), { expected_hash: null, force: true });
   return path;
 }

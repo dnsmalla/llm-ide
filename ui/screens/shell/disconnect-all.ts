@@ -1,6 +1,7 @@
 // "Sign out and disconnect all accounts" (Mac HeaderAccountMenu.swift:58-63). The Mac wipes its Keychain (GitHub and
 // GitLab tokens, and the session) and its saved repositories. Here the tokens are vault keys, so the set is exactly
 // the two git tokens; provider keys, Slack, Box, email and Google connections are left alone, as on the Mac.
+import { hostErrorCode } from "../../kit/src/host-error.ts";
 import { decodeSecretNames } from "../settings/decoders.ts";
 import { clearSavedRepos, readRepoConfig } from "../settings/repo-config.ts";
 
@@ -60,8 +61,8 @@ export async function readDisconnectPlan(client: SecretsClient, storage?: Storag
 }
 
 function codeOf(e: unknown): string {
-  const code = typeof e === "object" && e !== null ? (e as { code?: unknown }).code : undefined;
-  return typeof code === "string" && /^[A-Z_]{3,40}$/.test(code) ? code : "FAILED";
+  const code = hostErrorCode(e);
+  return /^[A-Z_]{3,40}$/.test(code) ? code : "FAILED";
 }
 
 /**
