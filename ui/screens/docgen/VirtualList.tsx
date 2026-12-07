@@ -1,7 +1,7 @@
 // A small windowed list: only the rows in view are mounted, so 50,000 rows scroll like 50. Fixed row height,
 // listbox semantics with aria-setsize/posinset so assistive tech still hears "3 of 50,000".
 import { useCallback, useState, type ReactNode } from "react";
-import { windowRange } from "../library/windowing.ts";
+import { windowRange } from "../../kit/src/windowing.ts";
 
 export interface VirtualListProps<T> {
   items: readonly T[];

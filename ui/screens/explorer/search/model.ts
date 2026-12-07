@@ -169,32 +169,6 @@ export function flattenRows(files: readonly FileHits[], collapsed: ReadonlySet<s
   return rows;
 }
 
-export interface Windowed {
-  start: number;
-  end: number;
-  padTop: number;
-  padBottom: number;
-}
-
-/** Fixed-height row windowing. */
-export function windowRows(count: number, scrollTop: number, viewport: number, rowHeight: number, overscan = 8): Windowed {
-  if (count <= 0 || rowHeight <= 0) return { start: 0, end: 0, padTop: 0, padBottom: 0 };
-  const first = Math.max(0, Math.floor(Math.max(0, scrollTop) / rowHeight) - overscan);
-  const last = Math.min(count, Math.ceil((Math.max(0, scrollTop) + Math.max(0, viewport)) / rowHeight) + overscan);
-  const start = Math.min(first, count);
-  const end = Math.max(start, last);
-  return { start, end, padTop: start * rowHeight, padBottom: (count - end) * rowHeight };
-}
-
-/** Scroll offset that brings `index` into view, or null when it already is. */
-export function scrollToReveal(index: number, scrollTop: number, viewport: number, rowHeight: number): number | null {
-  if (index < 0) return null;
-  const top = index * rowHeight;
-  if (top < scrollTop) return top;
-  if (top + rowHeight > scrollTop + viewport) return top + rowHeight - viewport;
-  return null;
-}
-
 /** Next selectable row index for an arrow key (`-1` start picks the first/last). */
 export function moveSelection(rows: readonly Row[], selected: number, delta: number): number {
   if (rows.length === 0) return -1;

@@ -60,19 +60,6 @@ test("panel tabs: tablist ARIA, one tab stop, selected state, panel wiring", () 
   assert.match(out, /id="ex-ptab-scm"[^>]*aria-selected="false"[^>]*tabindex="-1"/);
 });
 
-test("model: windowing renders only the visible slice and keeps total height", () => {
-  const w = model.windowRows(10000, 22 * 500, 400, 22, 8);
-  assert.equal(w.start, 492);
-  assert.ok(w.end - w.start < 40);
-  assert.equal(w.padTop + (w.end - w.start) * 22 + w.padBottom, 10000 * 22);
-  assert.deepEqual(model.windowRows(0, 0, 400, 22), { start: 0, end: 0, padTop: 0, padBottom: 0 });
-  const tail = model.windowRows(100, 1e9, 400, 22);
-  assert.ok(tail.end === 100 && tail.start <= 100);
-  assert.equal(model.scrollToReveal(50, 0, 400, 22), 50 * 22 + 22 - 400);
-  assert.equal(model.scrollToReveal(2, 0, 400, 22), null);
-  assert.equal(model.scrollToReveal(1, 100, 400, 22), 22);
-});
-
 test("model: rows group by file, collapse hides hits, selection clamps", () => {
   const files = [file("a.ts", 2), file("b/c.ts", 1)];
   const rows = model.flattenRows(files, new Set());

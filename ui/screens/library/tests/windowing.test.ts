@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sectionRanges, windowRange } from "../windowing.ts";
+import { scrollToReveal, windowRange } from "../../../kit/src/windowing.ts";
+import { sectionRanges } from "../windowing.ts";
 
 test("windowRange renders only the viewport plus overscan, with exact padding", () => {
   const w = windowRange({ total: 50_000, rowHeight: 40, scrollTop: 400_000, viewportHeight: 800, overscan: 8 });
@@ -24,4 +25,11 @@ test("windowRange edges: empty, top, bottom, bad numbers", () => {
 test("sections are split into consecutive ranges", () => {
   assert.deepEqual(sectionRanges(5, 2), [{ start: 0, end: 2 }, { start: 2, end: 4 }, { start: 4, end: 5 }]);
   assert.deepEqual(sectionRanges(0, 10), []);
+});
+
+test("scrollToReveal returns the nearest scroll offset, or null when the row is already visible", () => {
+  assert.equal(scrollToReveal(0, 24, 100, 480), 0);
+  assert.equal(scrollToReveal(50, 22, 0, 400), 50 * 22 + 22 - 400);
+  assert.equal(scrollToReveal(2, 22, 0, 400), null);
+  assert.equal(scrollToReveal(-1, 22, 0, 400), null);
 });

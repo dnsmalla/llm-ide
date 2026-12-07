@@ -9,7 +9,8 @@ import {
 import { ApiError } from "../core-api.ts";
 import { decodeCatalog, decodeConnectResult, decodeCustomEndpoints, decodeModelList, decodeTestResult, type Catalog, type CatalogProvider } from "../decoders.ts";
 import { fakeClient, fixture, reply, deferred } from "./helpers.ts";
-import { filterBy, windowRange } from "../virtual.ts";
+import { windowRange } from "../../../kit/src/windowing.ts";
+import { filterBy } from "../filter.ts";
 import { budget } from "../../test-support/perf.ts";
 
 const catalogBody = (): unknown => ({

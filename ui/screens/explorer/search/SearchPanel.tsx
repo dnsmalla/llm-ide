@@ -4,9 +4,10 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore, type Keyboard
 import { StatusBanner } from "@llmide/ui-kit";
 import { baseName, parentOf } from "../../../kit/src/paths.ts";
 import type { SearchController } from "./controller";
-import { skippedNotice, summaryText, scrollToReveal, truncationNotice, visibleFiles, windowRows, type FileHits, type Hit, type Row, type SearchOptions } from "./model";
+import { skippedNotice, summaryText, truncationNotice, visibleFiles, type FileHits, type Hit, type Row, type SearchOptions } from "./model";
 import { listedTargets, type ReplaceAllSummary, type ReplaceTarget } from "./replace";
 import { plural } from "../../../kit/src/format.ts";
+import { scrollToReveal, windowRange } from "../../../kit/src/windowing.ts";
 
 export const ROW_HEIGHT = 22;
 const DEFAULT_VIEWPORT = 400;
@@ -100,12 +101,12 @@ export function SearchPanel({ controller, focusSignal = 0, initialViewport = DEF
   useEffect(() => {
     const el = list.current;
     if (!el) return;
-    const to = scrollToReveal(snap.selected, el.scrollTop, el.clientHeight || viewport, ROW_HEIGHT);
+    const to = scrollToReveal(snap.selected, ROW_HEIGHT, el.scrollTop, el.clientHeight || viewport);
     if (to !== null) el.scrollTop = to;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [snap.selected]);
 
-  const win = windowRows(rows.length, scrollTop, viewport, ROW_HEIGHT);
+  const win = windowRange({ total: rows.length, rowHeight: ROW_HEIGHT, scrollTop, viewportHeight: viewport });
   const rowId = (i: number) => `${uid}-r${i}`;
   const o = snap.opts;
 

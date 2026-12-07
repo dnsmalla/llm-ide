@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, ErrorText, Field, Form } from "@llmide/ui-kit";
 import type { SecretField } from "./secret-field.ts";
-import { windowRange } from "./virtual.ts";
+import { windowRange } from "../../kit/src/windowing.ts";
 
 // Button, Field, ErrorText and Form live in the kit; re-exported so the settings sections keep one import.
 export { Button, ErrorText, Field, Form };
@@ -73,7 +73,7 @@ export function VirtualList<T>({ items, rowHeight, height = 360, label, keyOf, r
   useEffect(() => {
     if (ref.current) setViewport(ref.current.clientHeight || height);
   }, [height]);
-  const w = windowRange({ total: items.length, rowHeight, scrollTop, viewportHeight: viewport });
+  const w = windowRange({ total: items.length, rowHeight, scrollTop, viewportHeight: viewport, overscan: 6 });
   return (
     <div ref={ref} className="st-list" role="list" aria-label={label} aria-rowcount={items.length} style={{ height: Math.min(height, Math.max(rowHeight, items.length * rowHeight)) }} onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}>
       <div style={{ height: w.padTop }} aria-hidden="true" />

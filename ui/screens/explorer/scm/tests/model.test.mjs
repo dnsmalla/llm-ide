@@ -4,6 +4,7 @@ import { load } from "../../tests/helpers.mjs";
 import { entry } from "./fakes.mjs";
 import { budget } from "../../../test-support/perf.ts";
 import { displayLine, displayText } from "../../../../kit/src/format.ts";
+import { windowRange } from "../../../../kit/src/windowing.ts";
 
 const m = await load("scm/model.ts");
 
@@ -34,27 +35,12 @@ test("flatten: headers, collapsed groups keep only the header, empty groups vani
   assert.equal(rows[0].collapsed, true);
 });
 
-test("windowing: a 50,000 row list renders only a small window; spacers add up", () => {
-  const w = m.windowRows(50_000, 12_000, 480);
-  assert.ok(w.end - w.start < 60, `${w.end - w.start}`);
-  assert.equal(w.padTop + (w.end - w.start) * m.ROW_HEIGHT + w.padBottom, 50_000 * m.ROW_HEIGHT);
-  assert.equal(m.windowRows(0, 0, 480).end, 0);
-  const top = m.windowRows(100, 0, 480);
-  assert.equal(top.start, 0);
-  // scrolled past the end clamps instead of producing negative padding
-  const past = m.windowRows(10, 99_999, 480);
-  assert.ok(past.padBottom >= 0 && past.padTop <= 10 * m.ROW_HEIGHT && past.end <= 10);
-  assert.equal(m.scrollToReveal(0, 100, 480), 0);
-  assert.equal(m.scrollToReveal(50, 0, 480), 50 * 24 + 24 - 480);
-  assert.equal(m.scrollToReveal(5, 0, 480), null);
-});
-
 test("windowing handles 10k+ entries fast (grouping + flatten + window)", () => {
   const entries = Array.from({ length: 20_000 }, (_, i) => entry(`d${i % 200}/f${i}.txt`, ".", "M"));
   const t = performance.now();
   const g = m.buildGroups(entries);
   const rows = m.flatten(g, new Set());
-  const w = m.windowRows(rows.length, 0, 480);
+  const w = windowRange({ total: rows.length, rowHeight: m.ROW_HEIGHT, scrollTop: 0, viewportHeight: 480 });
   const ms = performance.now() - t;
   assert.equal(rows.length, 20_001);
   assert.ok(w.end <= 60);

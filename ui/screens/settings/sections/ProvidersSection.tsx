@@ -4,7 +4,7 @@ import { sharedProvidersModel, useEnv, useModel, useRefreshOnFocus, useStore } f
 import { CLAUDE_COMPATIBLE_ID, CLAUDE_COMPATIBLE_LIMITS, CLAUDE_COMPATIBLE_PROVIDER, COPYABLE_LEGACY_KEYS, ProvidersApi, ProvidersModel, addChoices, contextText, newConnectForm, rowDetail, sortModels, toolsBadge, overrideKey, type ConnectForm, type ProviderRow } from "../providers-model.ts";
 import { keyStatusLabel } from "../secret-field.ts";
 import { describeError } from "../errors.ts";
-import { filterBy } from "../virtual.ts";
+import { filterBy } from "../filter.ts";
 import type { ModelList } from "../decoders.ts";
 import { Button, ErrorText, Field, Form, SecretInput, Switch, VirtualList } from "../ui.tsx";
 import { BuiltinProviders } from "./BuiltinProviders.tsx";

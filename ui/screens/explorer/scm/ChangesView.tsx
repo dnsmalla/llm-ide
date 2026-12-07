@@ -6,10 +6,11 @@ import { invokeHost } from "../../shell/host";
 import { COPY_SERVER_PATH_LABEL, REVEAL_LABEL, serverPathOf } from "../../shell/server-path.ts";
 import type { ScmController, ScmSnapshot } from "./controller";
 import {
-  GROUP_LABEL, HOOKS_NOTE, MAX_MESSAGE_BYTES, ROW_HEIGHT, TOO_MANY_NOTICE, letterWord, rowKey, scrollToReveal, splitPath, validateAmend,
-  validateCommit, windowRows, type FileItem, type Row,
+  GROUP_LABEL, HOOKS_NOTE, MAX_MESSAGE_BYTES, ROW_HEIGHT, TOO_MANY_NOTICE, letterWord, rowKey, splitPath, validateAmend,
+  validateCommit, type FileItem, type Row,
 } from "./model";
 import { displayLine, plural } from "../../../kit/src/format.ts";
+import { scrollToReveal, windowRange } from "../../../kit/src/windowing.ts";
 import { copyText } from "../../../kit/src/clipboard.ts";
 
 export interface ChangesProps {
@@ -46,7 +47,7 @@ export function ChangesView({ controller, snap, onOpenFile, onOpenDiff, initialV
   }, [initialViewport]);
 
   const rows = snap.rows;
-  const win = windowRows(rows.length, scrollTop, viewport);
+  const win = windowRange({ total: rows.length, rowHeight: ROW_HEIGHT, scrollTop, viewportHeight: viewport });
   const open = (item: FileItem) => {
     const { entry, group } = item;
     if (group === "conflicts" || group === "untracked") onOpenFile(entry.path.replace(/\/$/, ""));
@@ -58,7 +59,7 @@ export function ChangesView({ controller, snap, onOpenFile, onOpenDiff, initialV
     const el = scroller.current;
     if (!el || !key) return;
     const i = rows.findIndex((r) => rowKey(r) === key);
-    const to = i < 0 ? null : scrollToReveal(i, el.scrollTop, el.clientHeight || viewport);
+    const to = i < 0 ? null : scrollToReveal(i, ROW_HEIGHT, el.scrollTop, el.clientHeight || viewport);
     if (to !== null) el.scrollTop = to;
   };
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {

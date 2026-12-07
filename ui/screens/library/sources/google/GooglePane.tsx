@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Form, StatusBanner } from "@llmide/ui-kit";
 import { Dialog } from "../../write/Dialog";
-import { windowRange } from "../../windowing.ts";
+import { windowRange } from "../../../../kit/src/windowing.ts";
 import type { PaneEnv } from "../SourcePanes";
 import {
   ACCOUNT_ID_RE, googleAccounts, googleCalendars, googleDisconnect, googleDriveFolders, googleErrorText, googleSetOptions, lastErrorText, mapGoogleThrown, PRODUCT_LABEL, PRODUCTS,

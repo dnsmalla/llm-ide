@@ -12,8 +12,7 @@ export const GROUP_LABEL: Record<GroupId, string> = {
   untracked: "Untracked files",
 };
 
-/** Row height used by the virtual list (px). */
-export const ROW_HEIGHT = 24;
+export { ROW_HEIGHT } from "../tree-model";
 /** Limits that mirror the host (`MAX_STAGE_PATHS`, `MAX_DISCARD_PATHS`, commit message cap). */
 export const STAGE_CHUNK = 500;
 export const MAX_DISCARD = 200;
@@ -77,33 +76,6 @@ export function flatten(groups: Groups, collapsed: ReadonlySet<GroupId>): Row[] 
 
 export function rowKey(r: Row): string {
   return r.type === "header" ? `h:${r.group}` : r.item.key;
-}
-
-// ---- windowing ---------------------------------------------------------------------------------------------
-
-export interface Win {
-  start: number;
-  end: number;
-  padTop: number;
-  padBottom: number;
-  total: number;
-}
-
-/** Which rows to render for a scroll offset: a fixed window plus overscan, spacers for the rest. */
-export function windowRows(count: number, scrollTop: number, viewport: number, rowH = ROW_HEIGHT, overscan = 8): Win {
-  const first = Math.max(0, Math.floor(scrollTop / rowH) - overscan);
-  const visible = Math.ceil(Math.max(viewport, rowH) / rowH) + overscan * 2;
-  const start = Math.min(first, count);
-  const end = Math.min(count, start + visible);
-  return { start, end, padTop: start * rowH, padBottom: (count - end) * rowH, total: count * rowH };
-}
-
-/** Scroll offset that brings row `index` fully into view, or null if it already is. */
-export function scrollToReveal(index: number, scrollTop: number, viewport: number, rowH = ROW_HEIGHT): number | null {
-  const top = index * rowH;
-  if (top < scrollTop) return top;
-  if (top + rowH > scrollTop + viewport) return top + rowH - viewport;
-  return null;
 }
 
 // ---- selection ---------------------------------------------------------------------------------------------

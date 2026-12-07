@@ -5,6 +5,7 @@
 // status line), not as one row object per entry. A 100k-entry folder is then ~200 segments plus
 // the entry objects the host returned; scrolling renders only the window and asks for the pages
 // the window touches. Layout is rebuilt on expand/collapse/load, never on scroll.
+import { windowRange as kitWindowRange, type WindowRange } from "../../kit/src/windowing.ts";
 import type { Entry } from "./fs";
 
 export const PAGE_SIZE = 500;
@@ -144,23 +145,10 @@ export function indexOfPath(l: Layout, path: string): number {
   return -1;
 }
 
-export interface WindowRange {
-  start: number;
-  /** Exclusive. */
-  end: number;
-  padTop: number;
-  padBottom: number;
-  totalHeight: number;
-}
-
+/** Kit windowing, except an unmeasured viewport renders no rows and an over-scroll still shows the last rows. */
 export function windowRange(count: number, scrollTop: number, viewportHeight: number, rowHeight = ROW_HEIGHT, overscan = 8): WindowRange {
-  const totalHeight = count * rowHeight;
-  if (count === 0 || viewportHeight <= 0) return { start: 0, end: 0, padTop: 0, padBottom: totalHeight, totalHeight };
-  const first = Math.min(count - 1, Math.max(0, Math.floor(scrollTop / rowHeight)));
-  const last = Math.min(count, Math.ceil((scrollTop + viewportHeight) / rowHeight));
-  const start = Math.max(0, first - overscan);
-  const end = Math.min(count, last + overscan);
-  return { start, end, padTop: start * rowHeight, padBottom: (count - end) * rowHeight, totalHeight };
+  if (viewportHeight <= 0) return { start: 0, end: 0, padTop: 0, padBottom: count * rowHeight, totalHeight: count * rowHeight };
+  return kitWindowRange({ total: count, rowHeight, scrollTop: Math.min(scrollTop, Math.max(0, count - 1) * rowHeight), viewportHeight, overscan });
 }
 
 /** Pages the window needs that are neither loaded nor loading. */
