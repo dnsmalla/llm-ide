@@ -8,7 +8,8 @@ final class SpeechTalkListener: TalkListening {
     var onTranscript: ((String) -> Void)?
     var onFailure: ((String) -> Void)?
     var onEnded: (() -> Void)?
-    private let speech = SpeechRecognizer()
+    // English practice: recognise en-US whatever the phone's language is.
+    private let speech = SpeechRecognizer(locale: Locale(identifier: "en-US"))
     private var pendingFinish: CheckedContinuation<String, Never>?
     private var finishTimeout: Task<Void, Never>?
     private var failures: AnyCancellable?
@@ -58,13 +59,17 @@ final class SpeechTalkListener: TalkListening {
     }
 }
 
-/// Talk's voice: AVSpeechSynthesizer. The audio session is held only while a reply plays, and the category
-/// is put back afterwards so the next listen starts from the app's own audio state.
+/// Talk's voice: AVSpeechSynthesizer, English (en-US) whatever the phone's language is. Utterances queue behind
+/// each other, so a reply can be spoken sentence by sentence while it is still streaming. The audio session is
+/// held only while something is queued, and the category is put back afterwards so the next listen starts from
+/// the app's own audio state.
 @MainActor
 final class SpeechTalkSpeaker: NSObject, TalkSpeaking, AVSpeechSynthesizerDelegate {
     private let synthesizer = AVSpeechSynthesizer()
-    private var current: AVSpeechUtterance?
-    private var done: CheckedContinuation<Void, Never>?
+    private let voice = SpeechTalkSpeaker.englishVoice()
+    /// Utterances queued or playing. Holding them keeps their object identity unique for the delegate callbacks.
+    private var outstanding: [ObjectIdentifier: AVSpeechUtterance] = [:]
+    private var waiters: [CheckedContinuation<Void, Never>] = []
     private var savedCategory: AVAudioSession.Category?
 
     override init() {
@@ -74,40 +79,54 @@ final class SpeechTalkSpeaker: NSObject, TalkSpeaking, AVSpeechSynthesizerDelega
                                                name: AVAudioSession.interruptionNotification, object: nil)
     }
 
-    func speak(_ text: String) async {
-        guard !text.isEmpty else { return }
-        // A second speak() must not orphan the first one's continuation: end the first before starting.
-        if done != nil {
-            current = nil
-            synthesizer.stopSpeaking(at: .immediate)
-            done?.resume()
-            done = nil
-        }
-        let session = AVAudioSession.sharedInstance()
-        if savedCategory == nil { savedCategory = session.category }
-        try? session.setCategory(.playback, mode: .spokenAudio)
-        try? session.setActive(true)
-        let utterance = AVSpeechUtterance(string: text)
-        // BCP-47 tag ("en-US") from the user's locale; nil falls back to the system voice.
-        utterance.voice = AVSpeechSynthesisVoice(language: Locale.current.identifier.replacingOccurrences(of: "_", with: "-"))
-        current = utterance
-        await withCheckedContinuation { continuation in
-            done = continuation
-            synthesizer.speak(utterance)
-        }
+    /// The best en-US voice installed (premium, then enhanced), else the system's default en-US voice.
+    private nonisolated static func englishVoice() -> AVSpeechSynthesisVoice? {
+        let voices = AVSpeechSynthesisVoice.speechVoices().filter { $0.language == "en-US" }
+        return voices.first { $0.quality == .premium }
+            ?? voices.first { $0.quality == .enhanced }
+            ?? AVSpeechSynthesisVoice(language: "en-US")
     }
 
-    /// Does nothing unless a reply is playing, so it never releases a session the microphone is using.
+    func enqueue(_ text: String) {
+        guard !text.isEmpty else { return }
+        if outstanding.isEmpty {
+            let session = AVAudioSession.sharedInstance()
+            if savedCategory == nil { savedCategory = session.category }
+            try? session.setCategory(.playback, mode: .spokenAudio)
+            try? session.setActive(true)
+        }
+        let utterance = AVSpeechUtterance(string: text)
+        utterance.voice = voice
+        outstanding[ObjectIdentifier(utterance)] = utterance
+        synthesizer.speak(utterance)
+    }
+
+    func waitUntilFinished() async {
+        // Nothing queued: the reply is done and the queue already drained, so the session is released here.
+        guard !outstanding.isEmpty else { return releaseSession() }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
+    /// Drops everything queued. Does nothing unless speech is queued, so it never releases a session the
+    /// microphone is using.
     func stop() {
-        guard current != nil else { return }
+        guard !outstanding.isEmpty || savedCategory != nil else { return }
+        // Cleared first: the cancel callbacks of the dropped utterances then find nothing and are ignored.
+        outstanding.removeAll()
         synthesizer.stopSpeaking(at: .immediate)
         endSpeech()
     }
 
     private func endSpeech() {
-        current = nil
-        done?.resume()
-        done = nil
+        let pending = waiters
+        waiters = []
+        pending.forEach { $0.resume() }
+        releaseSession()
+    }
+
+    /// Gives the audio session back and restores the category; a no-op while it is not held.
+    private func releaseSession() {
+        guard savedCategory != nil else { return }
         let session = AVAudioSession.sharedInstance()
         try? session.setActive(false, options: .notifyOthersOnDeactivation)
         if let savedCategory {
@@ -124,18 +143,19 @@ final class SpeechTalkSpeaker: NSObject, TalkSpeaking, AVSpeechSynthesizerDelega
         utteranceEnded(ObjectIdentifier(utterance))
     }
 
-    /// A call or Siri takes the audio session: the reply ends, so the controller never waits in `.speaking`.
+    /// A call or Siri takes the audio session: the speech ends, so the controller never waits in `.speaking`.
     @objc private func audioInterrupted(_ note: Notification) {
         let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
         guard type == AVAudioSession.InterruptionType.began.rawValue else { return }
         Task { @MainActor [weak self] in self?.stop() }
     }
 
-    /// A late callback for an utterance that is no longer current is ignored.
+    /// A late callback for an utterance that is no longer queued is ignored. The last one out ends the speech.
     private nonisolated func utteranceEnded(_ id: ObjectIdentifier) {
         Task { @MainActor in
-            guard let current = self.current, ObjectIdentifier(current) == id else { return }
-            self.endSpeech()
+            guard self.outstanding.removeValue(forKey: id) != nil, self.outstanding.isEmpty else { return }
+            // A drain mid-reply keeps the session: only a waiting caller (reply done) or `stop()` releases it.
+            if !self.waiters.isEmpty { self.endSpeech() }
         }
     }
 }
@@ -163,7 +183,7 @@ final class TaskTalkTimer: TalkTimer {
 /// Placeholder until the Talk connection exists: every turn fails with the pairing message.
 @MainActor
 final class UnpairedTalkSender: TalkSending {
-    func send(_ text: String) async throws -> String { throw TalkError.notPaired }
-    func resume(requestId: String) async throws -> String { throw TalkError.notPaired }
+    func send(_ text: String, onDelta: @escaping @MainActor (String) -> Void) async throws -> String { throw TalkError.notPaired }
+    func resume(requestId: String, onDelta: @escaping @MainActor (String) -> Void) async throws -> String { throw TalkError.notPaired }
     func cancel() {}
 }

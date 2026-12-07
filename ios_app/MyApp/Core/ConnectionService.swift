@@ -31,7 +31,12 @@ final class ConnectionService: ObservableObject {
     var host: HostConnection { v1Client ?? idleHost }
     /// Only the desktop's service drives the app-wide `PushRegistrar`; a second pairing (Talk) must not re-register it.
     private let drivesPush: Bool
-    init(drivesPush: Bool = true) { self.drivesPush = drivesPush }
+    /// The chat surface this connection's session list is limited to (Talk: "talk"); nil is the default list.
+    private let readSurface: String?
+    init(drivesPush: Bool = true, readSurface: String? = nil) {
+        self.drivesPush = drivesPush
+        self.readSurface = readSurface
+    }
     private lazy var idleHost = HostApiV1Client(config: .init(clientName: "", clientVersion: ""),
                                                 makeSocket: { preconditionFailure("the idle host never connects") })
     private var v1Client: HostApiV1Client?
@@ -43,7 +48,8 @@ final class ConnectionService: ObservableObject {
     private(set) lazy var reads: HostApiReadController = {
         // The History tab follows the Chat tab's project (API 128): the same selectedId the picker persists.
         let r = HostApiReadController(host: { [weak self] in self?.v1Client },
-                                      projectId: { [weak self] in self?.projectsStore?.selectedId })
+                                      projectId: { [weak self] in self?.projectsStore?.selectedId },
+                                      surface: { [weak self] in self?.readSurface })
         r.onChange = { [weak self] in self?.readState = $0 }
         return r
     }()

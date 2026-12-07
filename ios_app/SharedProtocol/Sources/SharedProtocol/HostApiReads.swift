@@ -71,15 +71,19 @@ public final class HostApiReadController {
     private var deleted = Set<String>()
     /// The project every read names (API 128); nil keeps the legacy/global (no-project) list.
     private let projectId: () -> String?
+    /// The chat surface every list names (Talk lists only its own sessions); nil lists the default surface.
+    private let surface: () -> String?
 
-    public init(host: @escaping () -> HostConnection?, projectId: @escaping () -> String? = { nil }) {
+    public init(host: @escaping () -> HostConnection?, projectId: @escaping () -> String? = { nil },
+                surface: @escaping () -> String? = { nil }) {
         self.host = host
         self.projectId = projectId
+        self.surface = surface
     }
 
     public func refresh() async {
         await run(.chatSessions,
-                  HostApiChatSessionsRequest(limit: Self.sessionsPage, projectId: projectId()),
+                  HostApiChatSessionsRequest(limit: Self.sessionsPage, projectId: projectId(), surface: surface()),
                   as: HostApiChatSessionsResult.self) { s, r in
             s.sessions = r.sessions.filter { !deleted.contains($0.id) }; s.nextOffset = r.nextOffset
         }
@@ -102,7 +106,7 @@ public final class HostApiReadController {
         // unblock (or block) "more" after a reconnect.
         let gen = generation
         defer { if gen == generation { moreBusy = false } }
-        await run(.chatSessions, HostApiChatSessionsRequest(limit: Self.sessionsPage, offset: offset, projectId: projectId()),
+        await run(.chatSessions, HostApiChatSessionsRequest(limit: Self.sessionsPage, offset: offset, projectId: projectId(), surface: surface()),
                   as: HostApiChatSessionsResult.self) { s, r in
             let seen = Set(s.sessions.map(\.id))
             s.sessions = Array((s.sessions + r.sessions.filter { !seen.contains($0.id) && !deleted.contains($0.id) }).prefix(Self.maxSessions))
