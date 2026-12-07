@@ -78,6 +78,7 @@ export function runStageRefusal(loop: LoopDefinition, stage: LoopStage): string 
  * command edits do not call this: renaming a step never changes its identity. Mutates `s`.
  */
 export function reprocess(s: LoopStage): void {
-  const p = processOf({ ...s, process: undefined });
+  // Re-derives from what the step is now, not from the id it stored before the edit: that id is exactly what the edit may have changed.
+  const p = processOf(s);
   if (p) s.process = p; else delete s.process;
 }

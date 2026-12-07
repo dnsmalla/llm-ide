@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PROCESS_BY_ID, PROCESS_CATALOG, PROCESS_GROUPS, PROCESS_IDS, hasProcess, procOf, processOf, withProcess } from "../native/processes.ts";
+import { reprocess } from "../native/compose.ts";
 import { checkLoopStructure } from "../native/structure.ts";
 import { DEFAULT_LOOP_SPECS } from "../native/defaults.ts";
 import { BUILT_IN_TEMPLATES, applyTemplate, initialProjectStore } from "../native/templates.ts";
@@ -128,6 +129,34 @@ test("a Test or Refactoring copy saved before process ids (no keys) derives the 
     assert.deepEqual(loop.config.stages.map((s) => s.process), idsOf(key), key);
     assert.deepEqual(checkLoopStructure(loop, { testCommand: "npm test", isFactory: false }).errors, [], key);
   }
+});
+
+// A Test Write step and the Refactoring writer run the same skill. Only the name tells them apart: a path under a
+// `refactor/` folder must not turn a test step into a refactor step (its hard need would then block ▶ Run).
+test("a Test Write step aimed at a refactor folder stays test.write; the old Refactoring writer stays refactor.test-write", () => {
+  const writer = { kind: "skill", skillId: "skills/test-gap-writer" };
+  assert.equal(processOf({ ...writer, name: "Test Write", targetPath: "src/refactor/x" }), "test.write");
+  assert.equal(processOf({ ...writer, name: "Test Write", targetPath: "src/refactor/x.test.ts" }), "test.write");
+  assert.equal(processOf({ ...writer, name: "Test Write", targetPath: "llm-doc/loop/test/TEST-PLAN.md" }), "test.write");
+  assert.equal(processOf({ ...writer, name: "Refactor Test Write", targetPath: "llm-doc/loop/refactor/REFACTOR.md" }), "refactor.test-write");
+});
+
+// The derivation must hold for every built-in step once its key and stored process are gone (a copy saved before process
+// ids), so the name, skill and kind signals alone have to reproduce each built-in process.
+test("every built-in step derives the same process with its key and stored process stripped", () => {
+  for (const spec of DEFAULT_LOOP_SPECS) {
+    for (const s of spec.config.stages) {
+      const bare = { ...s, defaultKey: null, process: undefined };
+      assert.equal(processOf(bare), processOf(s), `${spec.name}/${s.name}`);
+    }
+  }
+});
+
+test("re-deriving after a target-only edit keeps a test step a test step", () => {
+  const stage = { kind: "skill", skillId: "skills/test-gap-writer", name: "Test Write", targetPath: "src/refactor/a", process: "test.write" };
+  stage.targetPath = "src/refactor/b";
+  reprocess(stage);
+  assert.equal(stage.process, "test.write");
 });
 
 // A template or loop written by a newer build can carry a process id this build lacks. Every reader must treat that id

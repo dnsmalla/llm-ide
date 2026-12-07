@@ -73,9 +73,10 @@ export function processOf(s: StageIdent): ProcessId | undefined {
       if (!detected && !/test/i.test(s.name ?? "")) return "shell.command";
       return /baseline/i.test(s.name ?? "") || (detected && s.allowsRepair === false) ? "shell.test-baseline" : "shell.test";
     }
-    // A copy of a built-in loop saved before process ids has no key: its name (and the Refactoring writer's target)
-    // tells the check variants and the Refactoring writer apart. shortcut: a renamed old copy still mis-derives; a stored process wins.
-    case "skill": return s.skillId === "skills/test-gap-writer" && /refactor/i.test(`${s.name ?? ""} ${s.targetPath ?? ""}`) ? "refactor.test-write" : SKILL_PROCESS[s.skillId ?? ""] ?? "custom.skill";
+    // The Refactoring writer and Test Write run the same skill; only the step's name tells them apart. The target path
+    // is not a signal: a Test Write step aimed at a `refactor/` folder is still a test step. A copy of a built-in loop
+    // saved before process ids has its name, so this holds for it too. shortcut: a renamed old copy still mis-derives; a stored process wins.
+    case "skill": return s.skillId === "skills/test-gap-writer" && /refactor/i.test(s.name ?? "") ? "refactor.test-write" : SKILL_PROCESS[s.skillId ?? ""] ?? "custom.skill";
     case "artifactCheck": return checkProcess(s.check);
     case "testMap": {
       const check = /check/i.test(s.name ?? "");
