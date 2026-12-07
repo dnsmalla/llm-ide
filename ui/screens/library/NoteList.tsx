@@ -1,7 +1,7 @@
 // The item list: search box, filters, grouping, and the virtualised, keyboard-operable listbox.
 // Only the rows in view are mounted, so 50,000+ notes scroll like 50; the visible rows' headers are
 // requested first from the background head reader.
-import { useEffect, useMemo, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { RefreshIcon, SearchIcon, StatusBanner, XIcon } from "@llmide/ui-kit";
 import type { LibraryState, LibraryStore } from "./library-store.ts";
 import { isVisible, refusedMessage } from "./hidden-notes.ts";
@@ -62,8 +62,9 @@ export interface NoteListProps {
   active?: boolean;
   /** A note row was right-clicked (project-relative path, viewport coordinates). */
   onContext?: (rel: string, x: number, y: number) => void;
-  /** Sections rendered after the notes inside the SAME scroll (Mac's one sectioned list). */
-  footer?: ReactNode;
+  /** Sections rendered after the notes inside the SAME scroll (Mac's one sectioned list). As a function it
+   *  receives the note list and places it itself (under the selected folder row) instead of above the sections. */
+  footer?: ReactNode | ((list: ReactNode) => ReactNode);
   /** Refresh every section, like the Mac search bar's refresh button. */
   onRefresh?: () => void;
   /** A plain notice (for example, the hidden list is full). */
@@ -74,6 +75,15 @@ export function NoteList({ store, state, bulk = null, initialHeight = 600, activ
   const scroller = useRef<HTMLDivElement | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const { scrollTop, height } = useScroller(scroller, initialHeight);
+  // Where the list starts inside the scroll: 0 above the sections, lower when placed under a folder row.
+  const canvas = useRef<HTMLDivElement | null>(null);
+  const [canvasTop, setCanvasTop] = useState(0);
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    const c = canvas.current;
+    const top = el && c ? Math.round(c.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop) : 0;
+    if (top !== canvasTop) setCanvasTop(top);
+  });
   useEffect(() => {
     if (!active) return undefined;
     const onKey = (e: globalThis.KeyboardEvent) => {
@@ -89,8 +99,8 @@ export function NoteList({ store, state, bulk = null, initialHeight = 600, activ
   const rows = store.rows();
   const offsets = useMemo(() => rowOffsets(rows), [rows]);
   const total = offsets[rows.length] ?? 0;
-  const first = rowAt(offsets, scrollTop);
-  const last = Math.min(rows.length, rowAt(offsets, scrollTop + height) + 1);
+  const first = rowAt(offsets, Math.max(0, scrollTop - canvasTop));
+  const last = Math.min(rows.length, rowAt(offsets, Math.max(0, scrollTop + height - canvasTop)) + 1);
   const OVERSCAN = 8;
   const start = Math.max(0, first - OVERSCAN);
   const end = Math.min(rows.length, last + OVERSCAN);
@@ -114,11 +124,11 @@ export function NoteList({ store, state, bulk = null, initialHeight = 600, activ
     if (!el || state.selectedRel === lastSel.current) return;
     lastSel.current = state.selectedRel;
     if (selectedIdx < 0) return;
-    const top = offsets[selectedIdx]!;
-    const bottom = offsets[selectedIdx + 1]!;
+    const top = offsets[selectedIdx]! + canvasTop;
+    const bottom = offsets[selectedIdx + 1]! + canvasTop;
     if (top < el.scrollTop) el.scrollTop = top;
     else if (bottom > el.scrollTop + el.clientHeight) el.scrollTop = bottom - el.clientHeight;
-  }, [state.selectedRel, selectedIdx, offsets]);
+  }, [state.selectedRel, selectedIdx, offsets, canvasTop]);
 
   /** Mac: "Remove All <group> from List" on a date header. Hides only; the files stay. */
   const removeGroup = (header: number): void => {
@@ -245,6 +255,13 @@ export function NoteList({ store, state, bulk = null, initialHeight = 600, activ
     );
   }
 
+  const list = rows.length === 0 ? (
+    <Empty state={state} />
+  ) : (
+    <div ref={canvas} className="lib-canvas" style={{ height: total }}>
+      {visible}
+    </div>
+  );
   return (
     <section className="lib-list" aria-label={`${title} list`}>
       <div className="lib-list-head">
@@ -339,14 +356,14 @@ export function NoteList({ store, state, bulk = null, initialHeight = 600, activ
         aria-activedescendant={state.selectedRel ? optionId(state.selectedRel) : undefined}
         onKeyDown={rows.length === 0 ? undefined : onKey}
       >
-        {rows.length === 0 ? (
-          <Empty state={state} />
+        {typeof footer === "function" ? (
+          <div className="lib-footer-nav">{footer(list)}</div>
         ) : (
-          <div className="lib-canvas" style={{ height: total }}>
-            {visible}
-          </div>
+          <>
+            {list}
+            {footer ? <div className="lib-footer-nav">{footer}</div> : null}
+          </>
         )}
-        {footer ? <div className="lib-footer-nav">{footer}</div> : null}
       </div>
     </section>
   );

@@ -277,9 +277,10 @@ export function LibraryScreen({ openPane = null, store, host, write = null, conn
             onRefresh={refresh}
             onContext={(rel, x, y) => setNoteMenu({ rel, x, y })}
             onNotice={setLinkNotice}
-            footer={
+            footer={(list) => (
               <LibraryNav
                 state={state}
+                sectionList={list}
                 extensionId={extensionId}
                 extensions={countedExtensions}
                 connections={connections}
@@ -309,7 +310,7 @@ export function LibraryScreen({ openPane = null, store, host, write = null, conn
                 onRebuild={runRebuild ? startRebuild : null}
                 onCancelRebuild={cancelRebuild}
               />
-            }
+            )}
           />
         </div>
       </div>

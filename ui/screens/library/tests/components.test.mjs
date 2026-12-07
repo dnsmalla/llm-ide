@@ -236,3 +236,15 @@ test("the Extensions entry shows a problem indicator with an accessible label on
   assert.doesNotMatch(nav(0), /with a problem/);
   assert.doesNotMatch(nav(undefined), /with a problem/);
 });
+
+test("the selected folder's note list is drawn right under that folder row; with none selected it stays above the sections", async () => {
+  const { store } = await mkStore();
+  const base = store.getSnapshot();
+  const sections = [{ id: "doc:loop", label: "Loop runs", group: "docs" }, { id: "doc:plans", label: "Plans", group: "docs" }];
+  const nav = (sectionId) => html(h(L.LibraryNav, { state: { ...base, sections, sectionId }, sectionList: h("div", { id: "the-list" }), extensionId: null, extensions: [], onSection() {}, onExtension() {}, onRefresh() {}, onChangeFolder: null, rebuild: null, onRebuild: null, onCancelRebuild() {} }));
+  const placed = nav("doc:loop");
+  assert.ok(placed.indexOf("Loop runs") < placed.indexOf("the-list") && placed.indexOf("the-list") < placed.indexOf("Plans"), "between its own row and the next one");
+  assert.equal(count(placed, /the-list/g), 1, "drawn once");
+  const none = nav(null);
+  assert.ok(none.indexOf("the-list") < none.indexOf("Loop runs"), "above the sections when no folder is selected");
+});
