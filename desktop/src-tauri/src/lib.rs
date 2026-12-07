@@ -697,7 +697,10 @@ pub fn run() {
                 // Opt-in close-to-tray (default off); only when a tray icon exists.
                 if window.label() == "main" && tray::should_hide_on_close() {
                     api.prevent_close();
-                    let _ = window.hide();
+                    // Linux: tray-icon reports a tray even when the desktop has no StatusNotifier host to show it, and
+                    // a second launch exits on the instance lock, so a hidden window could be lost. Minimized, it is
+                    // always back from the taskbar or Alt-Tab.
+                    let _ = if cfg!(target_os = "linux") { window.minimize() } else { window.hide() };
                 }
             }
             if matches!(event, tauri::WindowEvent::Destroyed) {
