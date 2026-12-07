@@ -141,18 +141,23 @@ export function expireCrashRow(userId, sessionId, { now = Date.now() } = {}) {
  */
 export function expireCrashRows({ now = Date.now(), log = console.error } = {}) {
   const db = getDb();
+  const messages = [];
   // One transaction so the select and the expiries see the same snapshot: a capture acked
   // between them cannot be expired and then logged as "never acked".
-  return db.transaction(() => {
+  const expired = db.transaction(() => {
     const due = lazyPrepare(db,
       'SELECT owner_user_id, session_id, title, lines FROM live_crash_rows WHERE expires_at <= ?',
     ).all(iso(now));
     for (const r of due) {
       expireCrashRow(r.owner_user_id, r.session_id, { now });
-      log(`[live] EXPIRED unacked capture ${r.session_id} (${r.lines} lines, "${r.title}") after 7 days; it was never acked by the Mac`);
+      messages.push(`[live] EXPIRED unacked capture ${r.session_id} (${r.lines} lines, "${r.title}") after 7 days; it was never acked by the Mac`);
     }
     return due.map((r) => ({ userId: r.owner_user_id, sessionId: r.session_id, lines: r.lines }));
   })();
+  // NOTE: logged after the commit. A line written inside the transaction would survive a rollback and report
+  // expiries that never happened.
+  for (const message of messages) log(message);
+  return expired;
 }
 
 /** System job (server.mjs runAuthGc): drop ack rows older than the retention window (90 days). */

@@ -230,6 +230,14 @@ test('expiry never overwrites an existing ack: an acked capture stays acked', ()
   assert.equal(ackRow('acked-then-expired').outcome, 'acked');
 }));
 
+test('expireCrashRows: the EXPIRED lines are written only after the transaction commits', () => {
+  conn.prepare("INSERT INTO live_crash_rows (session_id, owner_user_id, title, started_at, duration_sec, transcript, lines, content_hash, bytes, finalized_at, expires_at, caption_hash, language) VALUES ('tx-2', ?, 't', 'x', 0, 'x', 1, 'h', 1, 'x', '2000-01-01T00:00:00.000Z', '', '')").run(U);
+  const seen = [];
+  acks.expireCrashRows({ now: Date.now(), log: (m) => seen.push({ m, inTransaction: conn.inTransaction }) });
+  assert.ok(seen.some((s) => s.m.includes('tx-2')), 'the expiry is logged');
+  assert.ok(seen.every((s) => s.inTransaction === false), 'no line is written before the commit');
+});
+
 test('expireCrashRows: the select and the expiries run in one transaction and stay consistent', () => {
   conn.prepare("INSERT INTO live_crash_rows (session_id, owner_user_id, title, started_at, duration_sec, transcript, lines, content_hash, bytes, finalized_at, expires_at, caption_hash, language) VALUES ('tx-1', ?, 't', 'x', 0, 'x', 1, 'h', 1, 'x', '2000-01-01T00:00:00.000Z', '', '')").run(U);
   const expired = acks.expireCrashRows({ now: Date.now(), log: () => {} });
