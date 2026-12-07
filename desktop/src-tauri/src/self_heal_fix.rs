@@ -385,17 +385,37 @@ fn sandbox_command(command: &str, wt: &Path, dir: &Path, no_sandbox: bool, bwrap
         ));
     }
     let Some(bwrap) = bwrap else {
-        return Err(
-            "Self-Heal verify needs bubblewrap (bwrap) installed and able to start, so it cannot run the agent's code confined here. \
-             Install it, or set LLMIDE_SELF_HEAL_NO_SANDBOX=1 to run verify unsandboxed (the code then runs with your full account)."
-                .into(),
-        );
+        return Err(UNCONFINED_REFUSAL.into());
     };
     let home = std::env::var_os("HOME").map(PathBuf::from).ok_or("HOME is not set")?;
     let git_dir = PathBuf::from(text(git(wt, &["rev-parse", "--path-format=absolute", "--git-dir"], None)?));
     let args = bwrap_args(&canon(wt), &canon(&git_dir), &canon(&home), &canon(&std::env::temp_dir()));
     let args: Vec<String> = args.iter().map(|a| sh_quote(a)).collect();
     Ok(format!("env -u SSH_AUTH_SOCK {} {} -- sh -c {}", sh_quote(&bwrap.to_string_lossy()), args.join(" "), sh_quote(command)))
+}
+
+/// Why a verify run cannot be confined. Shared by the prepare-time check and the verify-time backstop, so both refuse
+/// with the same words.
+const UNCONFINED_REFUSAL: &str =
+    "Self-Heal verify needs bubblewrap (bwrap) installed and able to start, so it cannot run the agent's code confined here. \
+     Install it, or set LLMIDE_SELF_HEAL_NO_SANDBOX=1 to run verify unsandboxed (the code then runs with your full account).";
+
+/// The refusal when verify could not confine the agent's code, as a pure decision: the explicit opt-in passes, macOS
+/// confines with Seatbelt (no probe), and Linux needs a usable bwrap.
+fn confinement_refusal(no_sandbox: bool, bwrap_usable: bool) -> Option<&'static str> {
+    if no_sandbox || cfg!(target_os = "macos") || bwrap_usable {
+        None
+    } else {
+        Some(UNCONFINED_REFUSAL)
+    }
+}
+
+/// Checked when the run is prepared, before the fix agent is started: a run that verify would refuse later must not
+/// spend the agent's tokens first. Verify checks again, because the sandbox can break between the two.
+fn confinement_ready() -> Result<(), String> {
+    let no_sandbox = std::env::var_os("LLMIDE_SELF_HEAL_NO_SANDBOX").is_some();
+    let bwrap_usable = !no_sandbox && usable_bwrap().is_some();
+    confinement_refusal(no_sandbox, bwrap_usable).map_or(Ok(()), |m| Err(m.into()))
 }
 
 /// bubblewrap arguments for [`sandboxed`], up to the `--` before the command. Everything is read-only; writes are
@@ -716,6 +736,7 @@ pub async fn self_heal_source() -> Result<String, String> {
 pub async fn self_heal_prepare(run_id: String, batch: String) -> Result<Prepared, String> {
     blocking(move || {
         let (main, dir) = ready()?;
+        confinement_ready()?;
         prepare_in(&main, &dir, &run_id, &batch)
     })
     .await
@@ -1099,6 +1120,15 @@ mod tests {
         }
         assert!(!args.iter().any(|a| a.ends_with("/.git-credentials")), "absent files are not mounted: {args:?}");
         let _ = std::fs::remove_dir_all(&home);
+    }
+
+    /// Off macOS, a run without a usable bwrap is refused before the agent starts, unless the opt-in is set.
+    #[cfg(not(target_os = "macos"))]
+    #[test]
+    fn prepare_refuses_before_the_agent_when_verify_could_not_be_confined() {
+        assert!(confinement_refusal(false, false).is_some_and(|m| m.contains("bubblewrap")));
+        assert!(confinement_refusal(true, false).is_none(), "the explicit opt-in passes");
+        assert!(confinement_refusal(false, true).is_none(), "a usable bwrap passes");
     }
 
     /// Off macOS, a verify run without a usable bwrap is refused: the agent's code never runs unconfined by default.
