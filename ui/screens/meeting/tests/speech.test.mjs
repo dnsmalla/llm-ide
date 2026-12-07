@@ -195,3 +195,24 @@ test("cancel leaves the engine alone when nothing is being said (a cancel with n
   voice.cancel();
   assert.equal(f.synth.cancelled, 1);
 });
+
+test("a newer text cancels the engine's queue, so it is not spoken behind the old text", async () => {
+  const f = fakeSynth();
+  const voice = createVoice(f.synth, f.Utterance);
+  const old = voice.speak("One. Two.", { voice: 0, volume: 100 });
+  const next = voice.speak("Three.", { voice: 0, volume: 100 });
+  assert.equal(f.synth.cancelled, 1, "the engine drops the old piece");
+  await old;
+  assert.deepEqual(f.spoken.map((u) => u.text), ["One.", "Three."], "the old text's second piece is not spoken");
+  f.synth.finish();
+  await next;
+});
+
+test("a first text with nothing under way does not cancel the engine", async () => {
+  const f = fakeSynth();
+  const voice = createVoice(f.synth, f.Utterance);
+  const p = voice.speak("One.", { voice: 0, volume: 100 });
+  assert.equal(f.synth.cancelled, 0);
+  f.synth.finish();
+  await p;
+});

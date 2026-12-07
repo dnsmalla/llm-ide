@@ -187,7 +187,9 @@ export function createVoice(synth: SynthLike | undefined = browserSpeech().synth
       const named = voiceName ? all().find((v) => v.name === voiceName) : undefined;
       const chosen = named ?? (voice >= 0 ? english()[voice] : undefined);
       const parts = speechChunks(text);
-      // A newer text replaces the one under way.
+      // A newer text replaces the one under way. Ending the old speak only stops this module's queue: the engine
+      // still holds the old piece, so the new one would wait behind it. `replacing` makes the engine drop it too.
+      const replacing = settle !== null;
       settle?.();
       return new Promise<void>((resolve) => {
         const done = () => {
@@ -195,6 +197,10 @@ export function createVoice(synth: SynthLike | undefined = browserSpeech().synth
           resolve();
         };
         settle = done;
+        // Cancelled after `settle` is set, so the old piece's end (some engines report it on cancel) cannot end this speak.
+        if (replacing) {
+          try { synth.cancel(); } catch { /* nothing was speaking */ }
+        }
         const next = (i: number) => {
           const part = parts[i];
           if (mine !== token || part === undefined) { done(); return; }
