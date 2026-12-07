@@ -343,7 +343,7 @@ export async function handleAuth(req, res, { db, logger, requestId }) {
 
   // POST /auth/pair-code (JWT, owner only): a one-time code the Chrome extension trades for a session at POST /auth/pair.
   if (method === 'POST' && url === '/auth/pair-code') {
-    if (config.hub) { send(res, 404, { error: { code: 'NOT_FOUND', message: 'Not found' } }); return; }
+    if (!isLocalCoreRequest(req)) { send(res, 404, { error: { code: 'NOT_FOUND', message: 'Not found' } }); return; }
     try {
       requireRole(db, req, 'owner');
     } catch (err) {

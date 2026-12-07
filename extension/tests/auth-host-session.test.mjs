@@ -86,7 +86,7 @@ test("non-loopback peer answers 404", async () => {
   assert.equal(count("SELECT COUNT(*) AS n FROM users WHERE id != 'legacy'"), 0);
 });
 
-for (const [name, env, want] of [["hub", { LLMIDE_HUB: "1" }, "404,404,404"], ["remote bind", { LLMIDE_ALLOW_REMOTE: "1", LLMIDE_HOST: "0.0.0.0" }, "404,403,404"]]) {
+for (const [name, env, want] of [["hub", { LLMIDE_HUB: "1" }, "404,404,404"], ["remote bind", { LLMIDE_ALLOW_REMOTE: "1", LLMIDE_HOST: "0.0.0.0" }, "404,404,404"]]) {
   test(`${name}: host-session and pair answer 404 (pair-code: 404 on a hub, owner-only elsewhere)`, () => {
     const script = `
       const { handleAuth } = await import("./server/auth-routes.mjs");
