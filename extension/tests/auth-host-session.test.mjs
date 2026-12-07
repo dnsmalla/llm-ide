@@ -22,7 +22,7 @@ const users = await import("../server/users.mjs");
 const pair = await import("../server/pair-codes.mjs");
 const redeemKey = await import("../server/clone-redeem-key.mjs");
 const { busHostProof } = await import("../core/host-approval.mjs");
-const { _resetForTests } = await import("../server/rate-limit.mjs");
+const { _resetForTests, resetRateLimit } = await import("../server/rate-limit.mjs");
 const PROOF = busHostProof();
 
 function wipe() {
@@ -179,6 +179,37 @@ test("pair: repeated wrong codes hit the failure bucket (429)", async () => {
   let last;
   for (let i = 0; i < 12; i += 1) last = await call(req("POST", "/auth/pair", { body: { code: "AAAA-AAAA" } }));
   assert.equal(last.status, 429);
+});
+
+test("pair: the failure bucket caps guesses, and the owner issuing a new code clears the lockout", async () => {
+  reset();
+  const owner = mk("lock@example.com");
+  const statuses = [];
+  for (let i = 0; i < 101; i += 1) {
+    // The per-IP authPublic bucket (10 burst) would answer first; clear it so only the failure bucket is measured.
+    resetRateLimit("authPublic", "pair:127.0.0.1");
+    statuses.push((await call(req("POST", "/auth/pair", { body: { code: "AAAA-AAAA" } }))).status);
+  }
+  assert.ok(statuses.slice(0, 100).every((s) => s === 401), "the first 100 wrong codes answer 401");
+  assert.equal(statuses[100], 429, "the 101st is refused by the failure bucket");
+  const fresh = (await call(req("POST", "/auth/pair-code", { user: { id: owner.id } }))).json.code;
+  const ok = await call(req("POST", "/auth/pair", { body: { code: fresh } }));
+  assert.equal(ok.status, 200, "a new owner code clears the lockout");
+  assert.equal(ok.json.user.id, owner.id);
+});
+
+test("pair-code: a non-owner or non-local caller never clears the failure bucket", async () => {
+  reset();
+  const owner = mk("keep@example.com");
+  for (let i = 0; i < 100; i += 1) {
+    resetRateLimit("authPublic", "pair:127.0.0.1");
+    await call(req("POST", "/auth/pair", { body: { code: "AAAA-AAAA" } }));
+  }
+  const member = mk("mem@example.com");
+  assert.equal((await call(req("POST", "/auth/pair-code", { user: { id: member.id } }))).status, 403);
+  assert.equal((await call(req("POST", "/auth/pair-code", { user: { id: owner.id }, remoteAddress: "10.0.0.5" }))).status, 404);
+  resetRateLimit("authPublic", "pair:127.0.0.1");
+  assert.equal((await call(req("POST", "/auth/pair", { body: { code: "AAAA-AAAA" } }))).status, 429, "still locked");
 });
 
 test("boot: an app-started fresh core creates its owner before any request, and host-session signs that owner in", async () => {

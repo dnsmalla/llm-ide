@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { config } from '../core/config.mjs';
 import { errAuth, errInternal, errNotFound, errValidation } from '../core/errors.mjs';
-import { tryConsume, tryPeek } from './rate-limit.mjs';
+import { resetRateLimit, tryConsume, tryPeek } from './rate-limit.mjs';
 import {
   changePassword, findUserById, hostSession, login, sessionForUserId, logout, logoutAll, refreshSession, registerUser,
   createPasswordResetToken, consumePasswordResetToken, selfRegistrationOpen,
@@ -342,6 +342,7 @@ export async function handleAuth(req, res, { db, logger, requestId }) {
   }
 
   // POST /auth/pair-code (JWT, owner only): a one-time code the Chrome extension trades for a session at POST /auth/pair.
+  // The owner's own request: a local core only (ADR 0023 §4), 404 everywhere else, hub included.
   if (method === 'POST' && url === '/auth/pair-code') {
     if (!isLocalCoreRequest(req)) { send(res, 404, { error: { code: 'NOT_FOUND', message: 'Not found' } }); return; }
     try {
@@ -351,6 +352,11 @@ export async function handleAuth(req, res, { db, logger, requestId }) {
       return;
     }
     res.setHeader('Cache-Control', 'no-store');
+    // A fresh code is the owner's recovery path after a lockout: the owner is the one who can read it from the
+    // desktop app, so clearing the wrong-code bucket here cannot help an attacker. Both buckets are cleared because
+    // every loopback caller shares the one per-IP key.
+    resetRateLimit('pairFail', 'pair');
+    resetRateLimit('authPublic', `pair:${ip}`);
     send(res, 200, issuePairCode(req.user.id));
     return;
   }
@@ -367,8 +373,8 @@ export async function handleAuth(req, res, { db, logger, requestId }) {
     let body;
     try { body = await readJson(req, bodyLimit); }
     catch (err) { send(res, 400, { error: { code: 'VALIDATION_FAILED', message: err.message } }); return; }
-    // One failure bucket for the whole core, the authEmailFail profile under the key 'pair' (an email key has an @, no clash) (a guess is not tied to an account): 10 wrong codes, then one per 30 s.
-    const peek = tryPeek('authEmailFail', 'pair');
+    // One failure bucket for the whole core (a guess is not tied to an account); see PROFILES.pairFail.
+    const peek = tryPeek('pairFail', 'pair');
     if (!peek.ok) {
       res.setHeader('Retry-After', String(peek.retryAfterSec));
       send(res, 429, { error: { code: 'RATE_LIMITED', message: 'Too many failed pairing attempts' } });
@@ -384,7 +390,7 @@ export async function handleAuth(req, res, { db, logger, requestId }) {
         return;
       } catch { /* account gone or disabled: same answer as a bad code */ }
     }
-    tryConsume('authEmailFail', 'pair');
+    tryConsume('pairFail', 'pair');
     safeAudit(db, { userId: null, requestId, ip, userAgent: ua, action: 'auth.pair', outcome: 'failure', detail: { error: 'PAIR_CODE_INVALID' } });
     send(res, 401, { error: { code: 'PAIR_CODE_INVALID', message: 'Pairing code is wrong, used or expired' } });
     return;
