@@ -49,8 +49,9 @@ const anyCase = (s) => s.replace(/[a-z]/gi, (c) => `[${c.toLowerCase()}${c.toUpp
  */
 export const LOOP_GREP_SECRET_EXCLUSIONS = Object.freeze([
   ...['.env', '.env.*', '.npmrc', '.netrc', '.pgpass', '.bash_history', '.zsh_history',
-    'id_rsa', 'id_ed25519', 'id_dsa'].map((b) => `!**/${anyCase(b)}`),
-  ...['.pem', '.key', '.p12', '.pfx', '.keystore'].map((e) => `!**/*${anyCase(e)}`),
+    'id_rsa', 'id_ed25519', 'id_dsa', '.git-credentials', '.pypirc', 'credentials', 'credentials.json',
+    'credentials.toml', 'terraform.tfstate', 'terraform.tfstate.backup'].map((b) => `!**/${anyCase(b)}`),
+  ...['.pem', '.key', '.p12', '.pfx', '.keystore', '.p8'].map((e) => `!**/*${anyCase(e)}`),
   ...['.git', '.ssh', '.aws', '.gnupg', '.docker', '.kube'].map((d) => `!**/${anyCase(d)}/**`),
 ]);
 
