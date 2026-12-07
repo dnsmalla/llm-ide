@@ -248,25 +248,28 @@ fn pathspec() -> Vec<&'static str> {
     v
 }
 
-/// Kept in the run worktree's git dir (outside the tracked tree): the paths the agent changed, as measured after the
-/// protected revert and BEFORE the verify run. Build output the verify run writes is therefore never proposed.
-const RECORD_FILE: &str = "self-heal-paths";
+/// The paths the agent changed, as measured after the protected revert and BEFORE the verify run. Build output the
+/// verify run writes is therefore never proposed.
+const RECORD_FILE: &str = "paths";
+/// The id (SHA-256) of the patch whose verify run passed. Apply takes only that patch, so the desktop app itself, not
+/// just the screen, refuses a proposal that never passed `make regression`.
+const PASSED_FILE: &str = "passed";
 
-/// The worktree's private git dir (`<main>/.git/worktrees/<run id>`), where `RECORD_FILE` lives.
-fn record_file(wt: &Path) -> Result<PathBuf, String> {
-    let dir = text(git(wt, &["rev-parse", "--path-format=absolute", "--git-dir"], None)?);
-    Ok(PathBuf::from(dir).join(RECORD_FILE))
+/// The run's record folder: `<data dir>/self-heal/verify-records/<run id>`, beside the worktrees folder the host owns.
+/// NOTE: never inside a worktree or its git dir. The verify sandbox may write both, so a record there could be forged
+/// by the very code being verified. Only the host writes here, and only after the verify run exits.
+fn records_dir(dir: &Path, run_id: &str) -> Result<PathBuf, String> {
+    let state = dir.parent().ok_or("the Self-Heal worktrees folder has no parent folder")?;
+    Ok(state.join("verify-records").join(run_id))
 }
 
-/// Beside the record: the id (SHA-256) of the patch whose verify run passed. Apply takes only that patch, so the
-/// desktop app itself, not just the screen, refuses a proposal that never passed `make regression`.
-fn passed_file(wt: &Path) -> Result<PathBuf, String> {
-    Ok(record_file(wt)?.with_extension("passed"))
+fn passed_file(rec: &Path) -> PathBuf {
+    rec.join(PASSED_FILE)
 }
 
-/// The recorded change list: `None` for a run prepared before the list existed (callers then use the whole tree).
-fn recorded_paths(wt: &Path) -> Result<Option<Vec<String>>, String> {
-    match std::fs::read_to_string(record_file(wt)?) {
+/// The recorded change list: `None` for a run with no record (callers then use the whole tree).
+fn recorded_paths(rec: &Path) -> Result<Option<Vec<String>>, String> {
+    match std::fs::read_to_string(rec.join(RECORD_FILE)) {
         Ok(s) => Ok(Some(s.split('\0').filter(|p| !p.is_empty()).map(str::to_string).collect())),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(format!("cannot read the recorded change list: {e}")),
@@ -293,8 +296,8 @@ fn staged_status(wt: &Path, scope: &[String]) -> Result<Vec<(String, String)>, S
 
 /// Stages the recorded paths (or, for an older run, everything outside the excludes) and returns the diff against
 /// the base (HEAD: a run never commits). A recorded empty list means nothing to propose.
-fn staged_patch(wt: &Path, binary: bool) -> Result<Vec<u8>, String> {
-    let recorded = recorded_paths(wt)?;
+fn staged_patch(wt: &Path, rec: &Path, binary: bool) -> Result<Vec<u8>, String> {
+    let recorded = recorded_paths(rec)?;
     if recorded.as_ref().is_some_and(Vec::is_empty) {
         return Ok(Vec::new());
     }
@@ -494,8 +497,11 @@ pub fn verify_in(main: &Path, dir: &Path, run_id: &str, timeout_secs: u64) -> Re
         let _ = f.take(BATCH_MAX as u64).read_to_string(&mut batch);
     }
     let _ = std::fs::remove_dir_all(wt.join(".self-heal"));
-    let _ = std::fs::remove_file(record_file(&wt)?);
-    let _ = std::fs::remove_file(passed_file(&wt)?);
+    // A fresh record folder: nothing from an earlier verify of this run survives, a passed marker included, so a
+    // failed run cannot leave a marker that an earlier pass wrote.
+    let rec = records_dir(dir, run_id)?;
+    let _ = std::fs::remove_dir_all(&rec);
+    std::fs::create_dir_all(&rec).map_err(|e| format!("cannot create the verify record folder: {e}"))?;
     // The verifier's own files go back first, so an edit to them can never make `make regression` pass.
     let reverted: Vec<String> = crate::loop_runner::changed_paths_in(&wt)?.into_iter().filter(|p| protected(p)).collect();
     if !reverted.is_empty() {
@@ -504,9 +510,9 @@ pub fn verify_in(main: &Path, dir: &Path, run_id: &str, timeout_secs: u64) -> Re
     }
     // Before the verify run, which borrows dependencies into the worktree and may write build output. Recorded
     // here so the proposal is the agent's change only, not what `make regression` writes afterwards.
-    let has_changes = !staged_patch(&wt, false)?.is_empty();
+    let has_changes = !staged_patch(&wt, &rec, false)?.is_empty();
     let changed: Vec<String> = if has_changes { staged_status(&wt, &scope_args(None))?.into_iter().map(|(_, p)| p).collect() } else { Vec::new() };
-    std::fs::write(record_file(&wt)?, changed.join("\0")).map_err(|e| format!("cannot record the changed paths: {e}"))?;
+    std::fs::write(rec.join(RECORD_FILE), changed.join("\0")).map_err(|e| format!("cannot record the changed paths: {e}"))?;
     // Nothing to propose: `make regression` (up to 90 minutes) would only re-test the base commit. `passed` with
     // `has_changes: false` reads downstream as "the agent left no change", never as a failed regression.
     if !has_changes {
@@ -522,9 +528,11 @@ pub fn verify_in(main: &Path, dir: &Path, run_id: &str, timeout_secs: u64) -> Re
     // A kept proposal needs its sources only; a release build of graph-kit is hundreds of MB.
     let _ = std::fs::remove_dir_all(wt.join("graph-kit").join(".build"));
     let passed = !run.timed_out && run.exit_code == Some(0);
+    // Only the host writes the marker, and only on a pass: a failed or timed-out run leaves none (the folder was
+    // emptied before the run, and nothing writes it during the run).
     if passed {
-        let id = sha256_hex(&staged_patch(&wt, true)?);
-        std::fs::write(passed_file(&wt)?, id).map_err(|e| format!("cannot record the passed verify: {e}"))?;
+        let id = sha256_hex(&staged_patch(&wt, &rec, true)?);
+        std::fs::write(passed_file(&rec), id).map_err(|e| format!("cannot record the passed verify: {e}"))?;
     }
     Ok(Verified {
         batch,
@@ -549,6 +557,9 @@ pub fn remove_in(main: &Path, dir: &Path, run_id: &str) -> Result<(), String> {
         let _ = git(main, &["worktree", "prune"], None);
     }
     let _ = git(main, &["branch", "-D", &format!("self-heal/{run_id}")], None);
+    if let Ok(rec) = records_dir(dir, run_id) {
+        let _ = std::fs::remove_dir_all(rec);
+    }
     Ok(())
 }
 
@@ -557,8 +568,9 @@ use crate::fsutil::sha256_hex;
 /// Stages once; the shown text and the applicable patch come from that one index state (the Mac's reviewedPatch).
 pub fn diff_in(main: &Path, dir: &Path, run_id: &str) -> Result<ProposalDiff, String> {
     let wt = worktree_of(main, dir, run_id)?;
-    let recorded = recorded_paths(&wt)?;
-    let patch = staged_patch(&wt, true)?;
+    let rec = records_dir(dir, run_id)?;
+    let recorded = recorded_paths(&rec)?;
+    let patch = staged_patch(&wt, &rec, true)?;
     let scope = scope_args(recorded.as_deref());
     let full = if patch.is_empty() {
         String::new()
@@ -609,7 +621,8 @@ fn patch_paths(numstat: &str, patch: &[u8]) -> Result<Vec<String>, String> {
 /// Applies exactly the reviewed patch to the source checkout, never a commit, then removes the worktree.
 pub fn apply_in(main: &Path, dir: &Path, run_id: &str, patch_id: &str) -> Result<Applied, String> {
     let wt = worktree_of(main, dir, run_id)?;
-    let patch = staged_patch(&wt, true)?;
+    let rec = records_dir(dir, run_id)?;
+    let patch = staged_patch(&wt, &rec, true)?;
     if patch.is_empty() {
         return Err("The proposal has no changes.".into());
     }
@@ -619,7 +632,7 @@ pub fn apply_in(main: &Path, dir: &Path, run_id: &str, patch_id: &str) -> Result
     if sha256_hex(&patch) != patch_id {
         return Err("The proposal changed since you opened it. Close it and review it again.".into());
     }
-    if std::fs::read_to_string(passed_file(&wt)?).ok().as_deref() != Some(patch_id) {
+    if std::fs::read_to_string(passed_file(&rec)).ok().as_deref() != Some(patch_id) {
         return Err("This proposal has not passed the regression check, so it cannot be applied.".into());
     }
     // The patch must not mix into the user's uncommitted edits.
@@ -841,8 +854,10 @@ mod tests {
     }
 
     /// What a passed verify run leaves: the id of the patch it passed.
-    fn mark_passed(wt: &Path, patch_id: &str) {
-        std::fs::write(passed_file(wt).unwrap(), patch_id).unwrap();
+    fn mark_passed(dir: &Path, patch_id: &str) {
+        let rec = records_dir(dir, RUN).unwrap();
+        std::fs::create_dir_all(&rec).unwrap();
+        std::fs::write(passed_file(&rec), patch_id).unwrap();
     }
 
     #[cfg(unix)]
@@ -863,7 +878,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(main.join("extension/server.mjs")).unwrap(), "export const v = 1;\n");
         let d = diff_in(&main, &dir, RUN).unwrap();
         assert!(apply_in(&main, &dir, RUN, &d.patch_id).unwrap_err().contains("not passed"), "no passed verify, no apply");
-        mark_passed(&wt, &d.patch_id);
+        mark_passed(&dir, &d.patch_id);
         apply_in(&main, &dir, RUN, &d.patch_id).unwrap();
         assert_eq!(std::fs::read_to_string(main.join("extension/server.mjs")).unwrap(), "export const v = 3;\n");
         assert_eq!(sh_git(&main, &["status", "--porcelain"]).trim(), "M extension/server.mjs", "applied, never committed");
@@ -880,7 +895,7 @@ mod tests {
         let wt = PathBuf::from(&p.worktree_path);
         std::fs::write(wt.join("extension/server.mjs"), "export const v = 2;\n").unwrap();
         let d = diff_in(main, dir, RUN).unwrap();
-        mark_passed(&wt, &d.patch_id);
+        mark_passed(&dir, &d.patch_id);
         (wt, d.patch_id)
     }
 
@@ -917,7 +932,7 @@ mod tests {
         let p = prepare_in(&main, &dir, RUN, "batch").unwrap();
         std::fs::write(PathBuf::from(&p.worktree_path).join("extension/server.mjs"), "export const v = 2;\n").unwrap();
         let d = diff_in(&main, &dir, RUN).unwrap();
-        mark_passed(Path::new(&p.worktree_path), &d.patch_id);
+        mark_passed(&dir, &d.patch_id);
         std::fs::write(main.join("extension/server.mjs"), "export const v = 9;\n").unwrap();
         let e = apply_in(&main, &dir, RUN, &d.patch_id).unwrap_err();
         assert!(e.contains("Commit or stash your changes to 1 file(s)"), "{e}");
@@ -934,7 +949,7 @@ mod tests {
         let wt = PathBuf::from(&p.worktree_path);
         std::fs::write(wt.join("Makefile"), "regression:\n\t@echo skipped\n").unwrap();
         let d = diff_in(&main, &dir, RUN).unwrap();
-        mark_passed(&wt, &d.patch_id);
+        mark_passed(&dir, &d.patch_id);
         assert!(apply_in(&main, &dir, RUN, &d.patch_id).unwrap_err().contains("Makefile"));
         let _ = remove_in(&main, &dir, RUN);
         let _ = std::fs::remove_dir_all(main.parent().unwrap());
@@ -1027,7 +1042,7 @@ mod tests {
         let wt = PathBuf::from(&p.worktree_path);
         std::fs::rename(wt.join("extension/server.mjs"), wt.join("extension/server2.mjs")).unwrap();
         let d = diff_in(&main, &dir, RUN).unwrap();
-        mark_passed(&wt, &d.patch_id);
+        mark_passed(&dir, &d.patch_id);
         std::fs::write(main.join("extension/server.mjs"), "export const v = 9; // mine\n").unwrap();
         let e = apply_in(&main, &dir, RUN, &d.patch_id).unwrap_err();
         assert!(e.contains("Commit or stash your changes"), "{e}");
@@ -1124,6 +1139,51 @@ mod tests {
         assert_eq!(d.files, ["extension/server.mjs"]);
         assert!(d.existing_tests.is_empty());
         remove_in(&main, &dir, RUN).unwrap();
+        let _ = std::fs::remove_dir_all(main.parent().unwrap());
+    }
+
+    /// The git dir of a run's worktree: the one place inside the worktree's own tree the sandbox can write to.
+    #[cfg(unix)]
+    fn worktree_git_dir(wt: &Path) -> PathBuf {
+        PathBuf::from(sh_git(wt, &["rev-parse", "--path-format=absolute", "--git-dir"]).trim())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_marker_forged_in_the_worktree_git_dir_is_ignored_by_apply() {
+        let (main, dir) = checkout("forged", 0);
+        let p = prepare_in(&main, &dir, RUN, "batch").unwrap();
+        let wt = PathBuf::from(&p.worktree_path);
+        std::fs::write(wt.join("extension/server.mjs"), "export const v = 2;\n").unwrap();
+        let d = diff_in(&main, &dir, RUN).unwrap();
+        // What agent code run by verify can do: write the digest of its own patch where the old marker lived.
+        std::fs::write(worktree_git_dir(&wt).join("self-heal-paths.passed"), &d.patch_id).unwrap();
+        let e = apply_in(&main, &dir, RUN, &d.patch_id).unwrap_err();
+        assert!(e.contains("not passed"), "{e}");
+        assert_eq!(std::fs::read_to_string(main.join("extension/server.mjs")).unwrap(), "export const v = 1;\n", "nothing applied");
+        remove_in(&main, &dir, RUN).unwrap();
+        let _ = std::fs::remove_dir_all(main.parent().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_verify_leaves_no_passed_marker_even_after_an_earlier_pass() {
+        let (main, dir) = checkout("nomarker", 1);
+        let p = prepare_in(&main, &dir, RUN, "batch").unwrap();
+        let wt = PathBuf::from(&p.worktree_path);
+        std::fs::write(wt.join("extension/server.mjs"), "export const v = 2;\n").unwrap();
+        let d = diff_in(&main, &dir, RUN).unwrap();
+        // A marker from an earlier pass of this run must not outlive a later failed verify.
+        mark_passed(&dir, &d.patch_id);
+        let v = verify_in(&main, &dir, RUN, 60).unwrap();
+        assert!(!v.passed && v.has_changes, "{v:?}");
+        let rec = records_dir(&dir, RUN).unwrap();
+        assert!(!passed_file(&rec).exists(), "a failed verify writes no marker");
+        assert!(!worktree_git_dir(&wt).join("self-heal-paths.passed").exists());
+        let d = diff_in(&main, &dir, RUN).unwrap();
+        assert!(apply_in(&main, &dir, RUN, &d.patch_id).unwrap_err().contains("not passed"));
+        remove_in(&main, &dir, RUN).unwrap();
+        assert!(!rec.exists(), "remove clears the record folder");
         let _ = std::fs::remove_dir_all(main.parent().unwrap());
     }
 }
