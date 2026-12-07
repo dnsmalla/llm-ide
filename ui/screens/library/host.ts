@@ -7,7 +7,7 @@
 // `io` and the other known codes always show their generic wording.
 
 import type { NoteEntry } from "./notes-model.ts";
-import { isRecord } from "../../kit/src/decode.ts";
+import { isRecord, looseNum as num, looseStr as str } from "../../kit/src/decode.ts";
 import { NotesError, toNotesError, type NotesErrorCode } from "../../kit/src/notes-error.ts";
 
 // The decoder lives in ui/kit so Settings → Paths shows the same reasons; re-exported here for the Library modules.
@@ -58,8 +58,6 @@ export interface NotesHost {
 
 type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
 
-const str = (v: unknown): string => (typeof v === "string" ? v : "");
-const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 
 function decodeRoot(v: unknown): NotesRoot | null {
   return isRecord(v) && typeof v.root === "string" ? { name: str(v.name) || "notes", root: v.root, project: v.project === true } : null;

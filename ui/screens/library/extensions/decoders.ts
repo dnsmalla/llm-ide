@@ -3,35 +3,16 @@
 // field is run through `cleanText` and every list is size-capped (a catalog or a diff can be huge).
 // Ids and commits are validated strictly instead of being cleaned: they go back to the server verbatim.
 import { cleanText, hasUnsafeChars, isCommit } from "./sanitize.ts";
-import { isRecord } from "../../../kit/src/decode.ts";
+import { DecodeError, isRecord, arr, bool, rec } from "../../../kit/src/decode.ts";
 
-export class DecodeError extends Error {
-  constructor(where: string, expected: string) {
-    super(`bad response at ${where}: expected ${expected}`);
-    this.name = "DecodeError";
-  }
-}
+export { DecodeError };
 
-type Rec = Record<string, unknown>;
-
-function rec(v: unknown, at: string): Rec {
-  if (!isRecord(v)) throw new DecodeError(at, "object");
-  return v;
-}
-function arr(v: unknown, at: string, cap: number): unknown[] {
-  if (!Array.isArray(v)) throw new DecodeError(at, "array");
-  return v.length > cap ? v.slice(0, cap) : v;
-}
-function bool(v: unknown, at: string): boolean {
-  if (typeof v !== "boolean") throw new DecodeError(at, "boolean");
-  return v;
-}
 function int(v: unknown, at: string): number {
   if (typeof v !== "number" || !Number.isFinite(v)) throw new DecodeError(at, "number");
   return Math.max(0, Math.trunc(v));
 }
 const optInt = (v: unknown, at: string): number | undefined => (v == null ? undefined : int(v, at));
-function text(v: unknown, at: string, max = 300): string {
+export function text(v: unknown, at: string, max = 300): string {
   if (typeof v !== "string") throw new DecodeError(at, "string");
   return cleanText(v, max);
 }

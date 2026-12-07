@@ -1,37 +1,10 @@
-import { isRecord } from "../../kit/src/decode.ts";
+import { DecodeError, isRecord, arr, bool, num, rec, str } from "../../kit/src/decode.ts";
 // Typed decoders for every response Settings reads. They validate the shape at the
 // boundary (a wrong or hostile answer becomes DecodeError, never a half-typed object) and
 // keep only the fields the screen uses. Fixtures in schema/http/fixtures pin them (tests).
 
-export class DecodeError extends Error {
-  constructor(where: string, expected: string) {
-    super(`bad response at ${where}: expected ${expected}`);
-    this.name = "DecodeError";
-  }
-}
+export { DecodeError };
 
-type Rec = Record<string, unknown>;
-
-function rec(v: unknown, at: string): Rec {
-  if (!isRecord(v)) throw new DecodeError(at, "object");
-  return v;
-}
-function str(v: unknown, at: string): string {
-  if (typeof v !== "string") throw new DecodeError(at, "string");
-  return v;
-}
-function num(v: unknown, at: string): number {
-  if (typeof v !== "number" || !Number.isFinite(v)) throw new DecodeError(at, "number");
-  return v;
-}
-function bool(v: unknown, at: string): boolean {
-  if (typeof v !== "boolean") throw new DecodeError(at, "boolean");
-  return v;
-}
-function arr(v: unknown, at: string): unknown[] {
-  if (!Array.isArray(v)) throw new DecodeError(at, "array");
-  return v;
-}
 const optStr = (v: unknown, at: string): string | undefined => (v == null ? undefined : str(v, at));
 const optNum = (v: unknown, at: string): number | undefined => (v == null ? undefined : num(v, at));
 const strList = (v: unknown, at: string): string[] => arr(v, at).map((x, i) => str(x, `${at}[${i}]`));

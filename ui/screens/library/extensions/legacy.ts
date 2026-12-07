@@ -3,31 +3,17 @@
 // update. Same rules as the catalog screen: decoders at the boundary, untrusted text cleaned and capped, one request
 // per row at a time, nothing is switched on without its consent.
 import { cleanText, hasUnsafeChars } from "./sanitize.ts";
-import { DecodeError, type HealthResult } from "./decoders.ts";
+import { text, type HealthResult } from "./decoders.ts";
 import { ExtApiError, shellCode, errorText, toExtApiError, type ExtResponse } from "./errors.ts";
 import { checkHealth, type ExtCore, type HealthKind } from "./api.ts";
 import { autoChecksOnOpen, healthKey, linkedSignal, withKey, withoutKey } from "./health-model.ts";
-import { isRecord } from "../../../kit/src/decode.ts";
+import { DecodeError, arr, bool, rec } from "../../../kit/src/decode.ts";
 import { plural } from "../../../kit/src/format.ts";
 
 type Rec = Record<string, unknown>;
-const rec = (v: unknown, at: string): Rec => {
-  if (!isRecord(v)) throw new DecodeError(at, "object");
-  return v;
-};
-const list = (v: unknown, at: string, cap: number): unknown[] => {
-  if (!Array.isArray(v)) throw new DecodeError(at, "array");
-  return v.length > cap ? v.slice(0, cap) : v;
-};
-const str = (v: unknown, at: string, max = 200): string => {
-  if (typeof v !== "string") throw new DecodeError(at, "string");
-  return cleanText(v, max);
-};
+const list = arr;
+const str = (v: unknown, at: string, max = 200): string => text(v, at, max);
 const optStr = (v: unknown, at: string, max = 200): string | undefined => (v == null ? undefined : str(v, at, max));
-const bool = (v: unknown, at: string): boolean => {
-  if (typeof v !== "boolean") throw new DecodeError(at, "boolean");
-  return v;
-};
 const optBool = (v: unknown): boolean | undefined => (typeof v === "boolean" ? v : undefined);
 const count = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.trunc(v)) : 0);
 /** Identifiers go back to the server verbatim: validated, never edited. */

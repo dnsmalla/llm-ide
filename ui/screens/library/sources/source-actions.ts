@@ -6,10 +6,9 @@
 
 import { callOk, SourceError, type SourcesCore } from "./source-core.ts";
 import type { BoxConfig, EmailConfig, GithubIssuesConfig } from "./source-config.ts";
-import { isRecord } from "../../../kit/src/decode.ts";
+import { isRecord, looseNum as num, strClip } from "../../../kit/src/decode.ts";
 
-const str = (v: unknown): string => (typeof v === "string" ? v.slice(0, 500) : "");
-const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+const str = (v: unknown): string => strClip(v, 500);
 const SHORT = 60_000;
 const LONG = 600_000;
 
