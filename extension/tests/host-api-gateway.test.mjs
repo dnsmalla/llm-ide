@@ -507,7 +507,7 @@ test('reads: served and granted at pairing — sessions, history and usage answe
   assert.deepEqual(t.last().result.capabilities, ['host', 'chat', 'approvals', 'read']);
   await t.g.receive(s, req('c-1', 'chat.sessions', { limit: 1 }));
   assert.deepEqual(t.last().result, { sessions: [{ id: 'chat-1', title: 'Phone chat', updatedAt: 1000 }], nextOffset: 1 });
-  assert.deepEqual(t.readCalls.at(-1), ['sessions', 'u1', { limit: 2, offset: 0, projectId: null }]);
+  assert.deepEqual(t.readCalls.at(-1), ['sessions', 'u1', { limit: 2, offset: 0, projectId: null, talk: 'exclude' }]);
   await t.g.receive(s, req('c-2', 'chat.history', { sessionId: 'chat-2' }));
   assert.deepEqual(t.last().result.messages.map((m) => m.seq), [1, 2]);
   assert.deepEqual(t.readCalls.at(-1), ['history', 'u1', 'chat-2', { limit: 100, beforeSeq: undefined }]);

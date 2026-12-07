@@ -346,6 +346,15 @@ export function countTurnTokens(totals, fn) {
   return turnTokens.run(totals, fn);
 }
 
+// The project a non-engine model call is charged to (the Talk turn): recordUsage reads it when its caller names none,
+// so the project's monthly cap sums the call like an engine turn's rows.
+const projectUsageScope = new AsyncLocalStorage();
+
+/** Run `fn` so every `recordUsage` inside it (any await depth) without a projectId is charged to `projectId`. */
+export function chargeUsageToProject(projectId, fn) {
+  return projectUsageScope.run({ projectId: projectId || null }, fn);
+}
+
 /** The running turn's totals (the object countTurnTokens was given), or null outside a turn. */
 export function currentTurnTokenTotals() {
   return turnTokens.getStore() ?? null;
@@ -438,7 +447,7 @@ export function recordUsage(db, {
       turns: turns == null ? null : tokenCountOrNull(turns),
       stop_reason: clampStr(stopReason, 40),
       cost_usd: ledgerCost,
-      project_id: clampStr(projectId, 128),
+      project_id: clampStr(projectId ?? projectUsageScope.getStore()?.projectId ?? null, 128),
       prompt: validPromptRef(prompt),
     };
     // `ts` comes back from the insert itself, so the mirror carries the exact

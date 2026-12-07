@@ -1,8 +1,9 @@
 import SwiftUI
 import AVFoundation
+import UIKit
 
-/// Voice-only research: one large mic button that runs the hands-free loop, the live transcript and the last
-/// answer as captions, and Stop. There is no text field on purpose. Until the Talk server is paired, the tab
+/// English speaking practice: the conversation as chat bubbles, one large mic orb that runs the hands-free loop,
+/// a one-line state caption and Stop. There is no text field on purpose. Until the Talk server is paired, the tab
 /// shows the pairing instead.
 struct TalkView: View {
     let talk: TalkService
@@ -10,6 +11,8 @@ struct TalkView: View {
     @ObservedObject private var controller: TalkController
     @Environment(\.scenePhase) private var scenePhase
     @State private var confirmUnpair = false
+    @State private var showSessions = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(talk: TalkService) {
         self.talk = talk
@@ -31,6 +34,12 @@ struct TalkView: View {
         .navigationTitle("Talk")
         .toolbar {
             if isPaired {
+                ToolbarItemGroup(placement: .topBarLeading) {
+                    Button { openSessions() } label: { Image(systemName: "clock.arrow.circlepath") }
+                        .accessibilityLabel("Talk sessions")
+                    Button { Task { await talk.startNewSession() } } label: { Image(systemName: "square.and.pencil") }
+                        .accessibilityLabel("New talk")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Unpair") { confirmUnpair = true }
                         .accessibilityLabel("Unpair Talk server")
@@ -41,6 +50,9 @@ struct TalkView: View {
             Button("Unpair Talk server", role: .destructive) { unpair() }
         } message: {
             Text("This phone forgets the Talk server only. The desktop's own connection is not affected.")
+        }
+        .sheet(isPresented: $showSessions, onDismiss: { Task { await reloadCurrent(onlyIfEmpty: false) } }) {
+            TalkSessionsView(talk: talk)
         }
         // The mic and the voice must not outlive the tab, the app going to the background, or an audio interruption.
         .onDisappear { stopAndClose() }
@@ -54,35 +66,79 @@ struct TalkView: View {
     }
 
     private var talkContent: some View {
-        VStack(spacing: DesignSystem.Spacing.lg) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: DesignSystem.Spacing.md) {
-                    if !controller.transcript.isEmpty {
-                        Text(controller.transcript)
-                            .font(DesignSystem.Typography.bodyFont)
-                            .foregroundColor(DesignSystem.Colors.textSecondary)
-                            .accessibilityLabel("You said: \(controller.transcript)")
-                    }
-                    if !controller.lastAnswer.isEmpty {
-                        Text(controller.lastAnswer)
-                            .font(DesignSystem.Typography.bodyFont)
-                            .foregroundColor(DesignSystem.Colors.textPrimary)
-                            .accessibilityLabel("Answer: \(controller.lastAnswer)")
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-
+        VStack(spacing: DesignSystem.Spacing.sm) {
+            conversation
             if let error = controller.errorMessage {
                 Text(error)
                     .font(DesignSystem.Typography.captionFont)
                     .foregroundColor(DesignSystem.Colors.danger)
                     .multilineTextAlignment(.center)
+                    .padding(.horizontal, DesignSystem.Layout.marginMobile)
                     .accessibilityLabel("Error: \(error)")
             }
+            controls
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(DesignSystem.Colors.background)
+        .task { await reloadCurrent(onlyIfEmpty: true) }
+        .onChange(of: controller.state) { _ in
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        }
+    }
 
-            micButton
+    /// The bubbles, newest at the bottom. The partner's last bubble grows while its reply streams, and the words
+    /// heard so far show as a faded learner bubble while listening.
+    private var conversation: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: DesignSystem.Spacing.sm) {
+                    if controller.messages.isEmpty && controller.state == .idle {
+                        Text("Practise your English. Tap the orb and start talking.")
+                            .font(DesignSystem.Typography.bodyFont)
+                            .foregroundColor(DesignSystem.Colors.textTertiary)
+                            .multilineTextAlignment(.center)
+                            .padding(.top, DesignSystem.Spacing.xl)
+                    }
+                    ForEach(controller.messages) { message in
+                        TalkBubble(text: message.text, isLearner: message.role == .learner,
+                                   isPending: message.role == .partner && message.text.isEmpty)
+                    }
+                    if controller.state == .listening, !controller.transcript.isEmpty {
+                        TalkBubble(text: controller.transcript, isLearner: true, isFaded: true)
+                    }
+                    Color.clear.frame(height: 1).id(Self.bottomId)
+                }
+                .padding(.horizontal, DesignSystem.Layout.marginMobile)
+                .padding(.top, DesignSystem.Spacing.sm)
+            }
+            .onChange(of: controller.messages) { _ in scrollToBottom(proxy) }
+            .onChange(of: controller.transcript) { _ in scrollToBottom(proxy) }
+        }
+    }
 
+    private static let bottomId = "talk-bottom"
+
+    private func scrollToBottom(_ proxy: ScrollViewProxy) {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
+            proxy.scrollTo(Self.bottomId, anchor: .bottom)
+        }
+    }
+
+    private var controls: some View {
+        VStack(spacing: DesignSystem.Spacing.sm) {
+            Text(stateLabel)
+                .font(DesignSystem.Typography.headlineFont)
+                .foregroundColor(DesignSystem.Colors.textSecondary)
+                .accessibilityHidden(true)
+            Button {
+                controller.tap()
+            } label: {
+                TalkOrb(state: controller.state, reduceMotion: reduceMotion)
+            }
+            .buttonStyle(.plain)
+            .disabled(controller.state == .sending)
+            .accessibilityLabel(stateLabel)
+            .accessibilityHint(stateHint)
             Button {
                 controller.stop()
             } label: {
@@ -93,9 +149,20 @@ struct TalkView: View {
             .disabled(controller.state == .idle)
             .accessibilityLabel("Stop talking")
         }
-        .padding(DesignSystem.Layout.marginMobile)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(DesignSystem.Colors.background)
+        .padding(.bottom, DesignSystem.Spacing.md)
+    }
+
+    /// Stops the turn before the list opens, so the microphone is never on behind a sheet.
+    private func openSessions() {
+        controller.stop()
+        showSessions = true
+    }
+
+    /// Shows the current Talk session's earlier lines. A failed read keeps what is on screen.
+    private func reloadCurrent(onlyIfEmpty: Bool) async {
+        guard !onlyIfEmpty || controller.messages.isEmpty else { return }
+        guard let history = await talk.loadCurrentMessages() else { return }
+        if !onlyIfEmpty || controller.messages.isEmpty { controller.showHistory(history) }
     }
 
     /// Closes the Talk socket and its reconnect loop, keeping the pairing: the next turn redials via the sender.
@@ -109,26 +176,6 @@ struct TalkView: View {
         controller.stop()
         talk.connection.disconnect()
         talk.store.clear()
-    }
-
-    private var micButton: some View {
-        Button {
-            controller.tap()
-        } label: {
-            VStack(spacing: DesignSystem.Spacing.sm) {
-                Image(systemName: controller.state == .listening ? "mic.fill" : "mic")
-                    .font(.system(size: 44))
-                Text(stateLabel)
-                    .font(DesignSystem.Typography.headlineFont)
-            }
-            .foregroundColor(DesignSystem.Colors.onPrimary)
-            .frame(width: 180, height: 180)
-            .background(Circle().fill(controller.state == .listening ? DesignSystem.Colors.danger : DesignSystem.Colors.primary))
-        }
-        .buttonStyle(.plain)
-        .disabled(controller.state == .sending)
-        .accessibilityLabel(stateLabel)
-        .accessibilityHint(stateHint)
     }
 
     private var stateLabel: String {
@@ -145,6 +192,109 @@ struct TalkView: View {
         case .idle, .sending: return ""
         case .listening: return "Sends what you have said so far"
         case .speaking: return "Stops the reply and listens"
+        }
+    }
+}
+
+/// One line of a conversation: the learner on the right, the partner on the left.
+struct TalkBubble: View {
+    let text: String
+    let isLearner: Bool
+    /// The partner has not said anything yet (the reply is still being written).
+    var isPending = false
+    /// The words heard so far, before the turn is sent.
+    var isFaded = false
+
+    var body: some View {
+        HStack {
+            if isLearner { Spacer(minLength: DesignSystem.Spacing.xl) }
+            Text(isPending ? "…" : text)
+                .font(DesignSystem.Typography.bodyFont)
+                .foregroundColor(isLearner ? DesignSystem.Colors.onPrimary : DesignSystem.Colors.textPrimary)
+                .padding(.horizontal, DesignSystem.Spacing.md)
+                .padding(.vertical, DesignSystem.Spacing.sm)
+                .background(
+                    RoundedRectangle(cornerRadius: DesignSystem.Layout.cornerRadiusL, style: .continuous)
+                        .fill(isLearner ? DesignSystem.Colors.primary : DesignSystem.Colors.surfaceSecondary)
+                )
+                .opacity(isFaded ? 0.5 : 1)
+            if !isLearner { Spacer(minLength: DesignSystem.Spacing.xl) }
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel((isLearner ? "You: " : "Partner: ") + (isPending ? "thinking" : text))
+    }
+}
+
+/// The big round mic button. Listening breathes, thinking spins a ring, speaking pulses; with Reduce Motion on
+/// nothing moves and only the colour and icon change.
+struct TalkOrb: View {
+    let state: TalkState
+    let reduceMotion: Bool
+    @ScaledMetric(relativeTo: .title) private var size: CGFloat = 132
+    @State private var pulse = false
+    @State private var spin = false
+
+    private var color: Color {
+        switch state {
+        case .idle: return DesignSystem.Colors.primary
+        case .listening: return DesignSystem.Colors.danger
+        case .sending: return DesignSystem.Colors.primaryDark
+        case .speaking: return DesignSystem.Colors.success
+        }
+    }
+
+    private var icon: String {
+        switch state {
+        case .idle: return "mic"
+        case .listening: return "mic.fill"
+        case .sending: return "ellipsis"
+        case .speaking: return "waveform"
+        }
+    }
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(color.opacity(0.18))
+                .frame(width: size * 1.45, height: size * 1.45)
+                .scaleEffect(state == .listening && pulse ? 1.12 : 1)
+            if state == .sending {
+                Circle()
+                    .trim(from: 0, to: 0.3)
+                    .stroke(color, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                    .frame(width: size * 1.2, height: size * 1.2)
+                    .rotationEffect(.degrees(spin ? 360 : 0))
+            }
+            Circle()
+                .fill(color)
+                .frame(width: size, height: size)
+                .scaleEffect(state == .speaking && pulse ? 1.08 : 1)
+            Image(systemName: icon)
+                .font(.system(size: size * 0.38))
+                .foregroundColor(DesignSystem.Colors.onPrimary)
+        }
+        .frame(width: size * 1.45, height: size * 1.45)
+        .onAppear { restartAnimation() }
+        .onChange(of: state) { _ in restartAnimation() }
+    }
+
+    /// Resets both flags without animating, then starts the loop for the new state on the next turn of the run loop.
+    private func restartAnimation() {
+        var reset = Transaction()
+        reset.disablesAnimations = true
+        withTransaction(reset) {
+            pulse = false
+            spin = false
+        }
+        guard !reduceMotion, state != .idle else { return }
+        DispatchQueue.main.async {
+            if state == .sending {
+                withAnimation(.linear(duration: 1).repeatForever(autoreverses: false)) { spin = true }
+            } else {
+                let duration = state == .listening ? 1.2 : 0.5
+                withAnimation(.easeInOut(duration: duration).repeatForever(autoreverses: true)) { pulse = true }
+            }
         }
     }
 }

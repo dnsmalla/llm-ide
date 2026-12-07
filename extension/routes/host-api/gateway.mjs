@@ -11,10 +11,10 @@ import { sessionsOf, historyOf, usageOf, READ_LIMITS } from './reads.mjs';
 import { attachmentsToFiles, isBinaryAttachment, optionsOf, offersModel } from './compose.mjs';
 import { pushTargetOf } from './push-target.mjs';
 import { HOST_API_COMMANDS, HOST_API_LIMITS } from './commands.generated.mjs';
-import { issueDeviceToken, authenticateDeviceToken, revokeDevice, getQuickChatId, setQuickChatId, LEGACY_SCOPES, MAX_LIFETIME_MS } from '../../kb/host-api-devices.mjs';
+import { issueDeviceToken, authenticateDeviceToken, revokeDevice, getQuickChatId, setQuickChatId, markTalkSession, isTalkSession, LEGACY_SCOPES, MAX_LIFETIME_MS } from '../../kb/host-api-devices.mjs';
 import { getDb } from '../../kb/db.mjs';
 import { effectiveProjectGrant, projectPermissions } from '../../kb/projects.mjs';
-import { deleteChatSession } from '../../kb/chat-sessions.mjs';
+import { deleteChatSession, getChatSession, updateChatSession } from '../../kb/chat-sessions.mjs';
 import { config } from '../../core/config.mjs';
 import { getMember, classRefusal } from '../../kb/members.mjs';
 import { listCommands, getCommand, getCommandArgs, listEvents, lastSeq, expireStale } from '../../kb/bus-store.mjs';
@@ -148,6 +148,7 @@ function defaultDeps() {
     projectScope: () => ({}), // test hook: scopedProjectRoot options (resolve/allowed)
     chatClearEnabled: () => process.env.LLMIDE_HOST_API_CHAT_CLEAR === '1',
     turn: async (args) => (await agentV2()).startHostTurn(args),
+    talkTurn: async (args) => (await agentV2()).startHostTalkTurn(args), // the spend/load gates and usage live there, shared with the engine
     cancel: async (userId, chatSessionId) => (await agentV2()).cancelChatTurn(userId, chatSessionId),
     clear: async (userId, chatSessionId) => (await agentV2()).clearChatSessionState(userId, chatSessionId),
     decide: async (args) => (await import('../../llm_agent/sdk/decisions.mjs')).answerDecision(args),
@@ -162,7 +163,7 @@ function defaultDeps() {
     // A Host API list is project-scoped: with a projectId it is that project; without one it is the
     // legacy/global (NULL) chats only, so a project's chats never leak into another project's list.
     read: {
-      sessions: async (userId, { limit, offset, projectId }) => (await chatSessions()).listChatSessions(userId, { limit, offset, projectId, scopedProject: true }),
+      sessions: async (userId, { limit, offset, projectId, talk }) => (await chatSessions()).listChatSessions(userId, { limit, offset, projectId, talk, scopedProject: true }),
       history: async (userId, sessionId, { limit, beforeSeq }) => (await chatSessions()).getChatSession(userId, sessionId, { messageLimit: limit, beforeSeq }),
       usage: async (userId) => {
         const [{ usageSummary }, { getDb }] = await Promise.all([import('../../kb/usage.mjs'), import('../../kb/db.mjs')]);
@@ -179,7 +180,16 @@ function defaultDeps() {
     quickChat: {
       get: getQuickChatId,
       set: setQuickChatId,
-      create: async (userId, projectId, surface = 'ask') => (await chatSessions()).createChatSession(userId, { title: surface === 'execute' ? 'Execute chat' : 'Phone chat', surface: 'any', mode: 'agent', projectId }).id,
+      create: async (userId, projectId, surface = 'ask') => {
+        const store = await chatSessions();
+        if (surface === 'talk') {
+          // Talk is read-only practice (no tools), so its transcript is an 'ask'-mode chat, marked as talk.
+          const talkId = store.createChatSession(userId, { title: 'Talk', surface: 'any', mode: 'ask', projectId }).id;
+          markTalkSession(userId, talkId);
+          return talkId;
+        }
+        return store.createChatSession(userId, { title: surface === 'execute' ? 'Execute chat' : 'Phone chat', surface: 'any', mode: 'agent', projectId }).id;
+      },
     },
     devices: { issueDeviceToken, authenticateDeviceToken, revokeDevice },
     pins: { consumePin, retireAll: retireAllPins },
@@ -440,6 +450,7 @@ export function createGateway(overrides) {
   }
 
   function cancelTurn(o) {
+    if (o.controller) return o.controller.abort(); // Talk: no engine turn to cancel
     const failed = (e) => deps.log(`Host API v1 cancel failed (${e?.code ?? 'error'})`);
     try { Promise.resolve(deps.cancel(o.userId, o.chatSessionId)).catch(failed); } catch (e) { failed(e); }
   }
@@ -579,10 +590,19 @@ export function createGateway(overrides) {
     try { return await deps.models(userId); } catch (e) { deps.log(`Host API v1 model list unavailable (${e?.code ?? 'error'})`); return []; }
   }
 
+  // A Talk chat is named after the learner's first line, once: its first assistant reply finds the title still 'Talk'.
+  function nameTalkChat(userId, chatSessionId, text) {
+    if (getChatSession(userId, chatSessionId, { messageLimit: 1 })?.title !== 'Talk') return;
+    const firstLine = String(text).split('\n').map((l) => l.trim()).find(Boolean);
+    if (firstLine) updateChatSession(userId, chatSessionId, { title: [...firstLine].slice(0, 40).join('') });
+  }
+
   function startTurn(s, entry, id, p, chatSessionId) {
     const iid = internalId(entry.num, id);
+    const talk = p.surface === 'talk';
     const o = { session: s, iid, detachTimer: null, external: id, cancelRequested: false, started: false, zombie: false, userId: entry.state.userId, deviceId: entry.state.deviceId, chatSessionId,
-      translator: null, sdkSessionId: null, open: new Set(), pending: new Map(), reply: '', saved: Promise.resolve() };
+      translator: null, sdkSessionId: null, open: new Set(), pending: new Map(), reply: '', saved: Promise.resolve(),
+      controller: talk ? new AbortController() : null };
     // The coalescing timer fires between engine events; a detached turn sends nothing.
     o.translator = createTranslator({ external: id, onFlush: (events) => {
       if (owned.get(iid) !== o || o.zombie || !o.session) return;
@@ -618,7 +638,11 @@ export function createGateway(overrides) {
           if (o.cancelRequested) cancelTurn(o);
         }
         if (ev?.type === 'delta' && typeof ev.text === 'string') o.reply += ev.text;
-        if (ev?.type === 'result' && o.started && o.reply) { save('assistant', o.reply); o.reply = ''; }
+        if (ev?.type === 'result' && o.started && o.reply) {
+          save('assistant', o.reply);
+          o.reply = '';
+          if (talk) nameTalkChat(o.userId, chatSessionId, p.text);
+        }
         if (o.zombie) return;
         if (ev?.type === 'approval_request' && typeof ev.requestId === 'string') o.open.add(ev.requestId);
         if (ev?.type === 'approval_resolved') o.open.delete(ev.requestId);
@@ -627,7 +651,9 @@ export function createGateway(overrides) {
       } catch (e) { deps.log(`Host API v1 engine event ${ev?.type ?? '?'} dropped (${e?.code ?? 'error'})`); }
     };
     Promise.resolve()
-      .then(() => deps.turn({ userId: o.userId, chatSessionId, message: p.text, files: attachmentsToFiles(p.attachments), mode: p.mode ?? 'auto', model: p.model ?? null, projectId: p.projectId ?? null, allowExecute: executeAllowed(entry), onEvent }))
+      .then(() => (talk
+        ? deps.talkTurn({ userId: o.userId, chatSessionId, projectId: p.projectId ?? null, message: p.text, signal: o.controller.signal, onEvent })
+        : deps.turn({ userId: o.userId, chatSessionId, message: p.text, files: attachmentsToFiles(p.attachments), mode: p.mode ?? 'auto', model: p.model ?? null, projectId: p.projectId ?? null, allowExecute: executeAllowed(entry), onEvent })))
       // An aborted turn resolves without a terminal event: end it here (a cancelled done when the client asked).
       .then(() => push({ type: 'error', message: 'The turn ended without a reply.', retryable: true }))
       .catch((err) => {
@@ -1088,6 +1114,9 @@ export function createGateway(overrides) {
       case 'chat.send': {
         // Text only (fixtures/security/compose.json imagesAllowed:false): the engine would read `[binary:` framing as an image.
         if ((p.attachments ?? []).some(isBinaryAttachment)) return fail(s, id, 'invalid_payload', 'Attachments must be plain text; images are not accepted.');
+        // Talk picks no mode or model and takes no files: it is spoken practice, text only.
+        if (p.surface === 'talk' && (p.attachments ?? []).length) return fail(s, id, 'invalid_payload', 'Talk takes text only.');
+        if (p.surface === 'talk' && (p.mode !== undefined || p.model !== undefined)) return fail(s, id, 'invalid_payload', 'Talk takes no mode or model.');
         const picks = p.mode !== undefined || p.model !== undefined;
         if (picks && composeRefused(s, entry, id)) return;
         if (p.mode === 'execute' && !executeAllowed(entry)) return fail(s, id, 'denied', 'This account or project cannot run code changes from the phone.');
@@ -1122,7 +1151,8 @@ export function createGateway(overrides) {
       }
       case 'chat.delete': {
         // Gated like chat.history.clear, and scoped like chat.history: only a chat chat.sessions lists for this projectId.
-        if (!deps.chatClearEnabled()) return fail(s, id, 'denied', 'Deleting chats is turned off on this computer.');
+        // Talk transcripts are the phone's own practice log, so they go even when chat clearing is off.
+        if (!deps.chatClearEnabled() && !isTalkSession(userId, p.sessionId)) return fail(s, id, 'denied', 'Deleting chats is turned off on this computer.');
         if ([...owned.values()].some((o) => o.userId === userId)) return fail(s, id, 'busy', 'A chat turn is running — try again when it ends.', { retryable: true });
         const session = await deps.read.history(userId, p.sessionId, { limit: 1 });
         if (!session) return respond(s, id, command, { deleted: false });
@@ -1154,8 +1184,10 @@ export function createGateway(overrides) {
         const limit = p.limit ?? READ_LIMITS.sessionsDefault;
         const offset = p.offset ?? 0;
         const projectId = p.projectId ?? null;
-        const rows = await deps.read.sessions(userId, { limit: limit + 1, offset, projectId });
-        return respond(s, id, command, sessionsOf(rows, limit, offset, deps.quickChat.get(userId, projectId)));
+        // The phone's Talk list and its normal Chat list are disjoint: each filter runs in SQL, before the page.
+        const talk = p.surface === 'talk';
+        const rows = await deps.read.sessions(userId, { limit: limit + 1, offset, projectId, talk: talk ? 'only' : 'exclude' });
+        return respond(s, id, command, sessionsOf(rows, limit, offset, deps.quickChat.get(userId, projectId, talk ? 'talk' : 'ask')));
       }
       case 'chat.history': {
         if (readRefused(s, entry, id)) return;

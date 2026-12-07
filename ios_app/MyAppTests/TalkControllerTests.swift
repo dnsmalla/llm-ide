@@ -32,40 +32,60 @@ private final class FakeSpeaker: TalkSpeaking {
     /// Must stay false: Talk never listens while it speaks.
     private(set) var micWasOnWhileSpeaking = false
     private var continuation: CheckedContinuation<Void, Never>?
+    /// True while something is queued, like the real speaker's queue.
+    private var isPlaying = false
 
-    func speak(_ text: String) async {
+    func enqueue(_ text: String) {
         spoken.append(text)
+        isPlaying = true
         if listener?.isActive == true { micWasOnWhileSpeaking = true }
+    }
+
+    func waitUntilFinished() async {
+        guard isPlaying else { return }
         await withCheckedContinuation { continuation = $0 }
     }
 
+    /// Stop clears the queue and frees the waiter.
     func stop() { stops += 1; finishSpeaking() }
 
-    /// The reply has played to its end.
-    func finishSpeaking() { continuation?.resume(); continuation = nil }
+    /// The queue has played to its end.
+    func finishSpeaking() { isPlaying = false; continuation?.resume(); continuation = nil }
 }
 
 @MainActor
 private final class FakeSender: TalkSending {
     var sendResults: [Result<String, Error>] = []
     var resumeResults: [Result<String, Error>] = []
+    /// Streamed before `send` / `resume` return, like deltas that arrive before the drop or after the resume.
+    var sendDeltas: [String] = []
+    var resumeDeltas: [String] = []
     private(set) var sent: [String] = []
     private(set) var resumed: [String] = []
     private(set) var cancels = 0
     /// When true, `send` waits until `cancel()`, like a server still working on the turn.
     var holdSend = false
     private var held: CheckedContinuation<String, Error>?
+    /// The delta hook of the turn in flight; a test calls it to stream text.
+    private(set) var hook: (@MainActor (String) -> Void)?
 
-    func send(_ text: String) async throws -> String {
+    /// The held turn completes with `reply`, as the host's `chat.done` would.
+    func complete(_ reply: String) { held?.resume(returning: reply); held = nil }
+
+    func send(_ text: String, onDelta: @escaping @MainActor (String) -> Void) async throws -> String {
         sent.append(text)
+        hook = onDelta
         if holdSend {
             return try await withCheckedThrowingContinuation { held = $0 }
         }
+        sendDeltas.forEach { onDelta($0) }
         return try sendResults.removeFirst().get()
     }
 
-    func resume(requestId: String) async throws -> String {
+    func resume(requestId: String, onDelta: @escaping @MainActor (String) -> Void) async throws -> String {
         resumed.append(requestId)
+        hook = onDelta
+        resumeDeltas.forEach { onDelta($0) }
         return try resumeResults.removeFirst().get()
     }
 
@@ -340,6 +360,157 @@ final class TalkControllerTests: XCTestCase {
         XCTAssertTrue(SpeechRecognizer.isNoSpeech(NSError(domain: "kAFAssistantErrorDomain", code: 1110)))
         XCTAssertFalse(SpeechRecognizer.isNoSpeech(NSError(domain: "kAFAssistantErrorDomain", code: 203)))
         XCTAssertFalse(SpeechRecognizer.isNoSpeech(NSError(domain: "kLSRErrorDomain", code: 1110)))
+    }
+
+    /// Starts a turn whose reply the test streams by hand through the sender's delta hook.
+    private func startStreamingTurn(_ talk: TalkController) async {
+        sender.holdSend = true
+        talk.tap()
+        listener.partial("tell me a story")
+        timer.fire()
+        await settle(sender.hook != nil)
+    }
+
+    func testSentencesAreSpokenInOrderAsDeltasArrive() async {
+        let talk = makeTalk()
+        await startStreamingTurn(talk)
+
+        sender.hook?("Once upon a time. There was a ")
+        XCTAssertEqual(speaker.spoken, ["Once upon a time."], "a finished sentence is spoken before the reply ends")
+        XCTAssertEqual(talk.state, .speaking)
+        XCTAssertEqual(talk.messages.last?.text, "Once upon a time. There was a ")
+
+        sender.hook?("dragon! Who knew")
+        XCTAssertEqual(speaker.spoken, ["Once upon a time.", "There was a dragon!"])
+        XCTAssertFalse(speaker.micWasOnWhileSpeaking)
+        XCTAssertEqual(listener.starts, 1, "no listening while the reply is still streaming")
+    }
+
+    func testRemainderIsSpokenWhenTheReplyIsDone() async {
+        let talk = makeTalk()
+        await startStreamingTurn(talk)
+
+        sender.hook?("First one. And the rest")
+        XCTAssertEqual(speaker.spoken, ["First one."])
+        sender.complete("First one. And the rest")
+        await settle(speaker.spoken.count == 2)
+
+        XCTAssertEqual(speaker.spoken, ["First one.", "And the rest."])
+        XCTAssertEqual(talk.lastAnswer, "First one. And the rest")
+        XCTAssertEqual(listener.starts, 1, "listening waits for the last sentence to end")
+
+        speaker.finishSpeaking()
+        await settle(listener.starts == 2)
+        XCTAssertEqual(talk.state, .listening)
+    }
+
+    func testTextTheDeltasMissedIsSpokenFromTheFinalReply() async {
+        let talk = makeTalk()
+        await startStreamingTurn(talk)
+
+        sender.hook?("Part one. ")
+        sender.complete("Part one. Part two.")
+        await settle(speaker.spoken.count == 2)
+
+        XCTAssertEqual(speaker.spoken, ["Part one.", "Part two."])
+    }
+
+    func testEmptyFinalReplyLeavesNoPartnerBubble() async {
+        sender.sendResults = [.success("")]
+        let talk = makeTalk()
+        talk.tap()
+        listener.partial("hello")
+        timer.fire()
+        await settle(sender.sent.count == 1)
+        await flush()
+
+        XCTAssertEqual(talk.messages.map(\.role), [.learner], "no empty partner bubble stays after an empty reply")
+        XCTAssertTrue(speaker.spoken.isEmpty)
+    }
+
+    func testResumedGapIsDeliveredInOrderAndSpokenOnce() async {
+        sender.sendDeltas = ["Part one. "]
+        sender.sendResults = [.failure(TalkError.connectionDropped(requestId: "r1"))]
+        // The sender hands the dropped gap over as a delta, then the rest of the reply.
+        sender.resumeDeltas = ["Part two. ", "Part three."]
+        sender.resumeResults = [.success("Part one. Part two. Part three.")]
+        let talk = makeTalk()
+        talk.tap()
+        listener.partial("question")
+        timer.fire()
+        await settle(speaker.spoken.count == 3)
+
+        XCTAssertEqual(speaker.spoken, ["Part one.", "Part two.", "Part three."])
+        XCTAssertEqual(talk.lastAnswer, "Part one. Part two. Part three.")
+        XCTAssertEqual(talk.messages.last?.text, "Part one. Part two. Part three.")
+    }
+
+    func testFinalReplyThatContradictsTheStreamShowsFinalTextWithoutRespeaking() async {
+        let talk = makeTalk()
+        await startStreamingTurn(talk)
+        sender.hook?("Old words. ")
+        sender.complete("Different text entirely.")
+        await settle(talk.lastAnswer == "Different text entirely.")
+
+        XCTAssertEqual(talk.messages.last?.text, "Different text entirely.")
+        XCTAssertEqual(speaker.spoken, ["Old words."], "a mismatching final text is shown, not spoken again")
+    }
+
+    func testStopClearsTheQueueAndIgnoresLaterDeltas() async {
+        let talk = makeTalk()
+        await startStreamingTurn(talk)
+        sender.hook?("Sentence one. Sentence two. ")
+        let hook = sender.hook
+
+        talk.stop()
+        hook?("Late words. More. ")
+        await flush()
+
+        XCTAssertEqual(speaker.stops, 1)
+        XCTAssertEqual(sender.cancels, 1, "the host is told to stop the reply that was still streaming")
+        XCTAssertEqual(talk.state, .idle)
+        XCTAssertEqual(speaker.spoken, ["Sentence one.", "Sentence two."], "nothing is queued after Stop")
+        XCTAssertEqual(listener.starts, 1)
+    }
+
+    func testTapWhileSpeakingAStreamingReplyCancelsItAndListens() async {
+        let talk = makeTalk()
+        await startStreamingTurn(talk)
+        sender.hook?("Sentence one. Sentence two. ")
+
+        talk.tap()
+        await flush()
+
+        XCTAssertEqual(speaker.stops, 1)
+        XCTAssertEqual(sender.cancels, 1)
+        XCTAssertEqual(talk.state, .listening)
+        XCTAssertEqual(listener.starts, 2)
+    }
+
+    func testConversationShowsBothSidesAndDropsAnEmptyPartnerLineOnStop() async {
+        let talk = makeTalk()
+        await startStreamingTurn(talk)
+        XCTAssertEqual(talk.messages.map(\.role), [.learner, .partner])
+        XCTAssertEqual(talk.messages.first?.text, "tell me a story")
+
+        talk.stop()
+        XCTAssertEqual(talk.messages.map(\.role), [.learner], "no empty partner bubble is left behind")
+    }
+
+    func testSentenceSplitterCutsAtSentenceEndsLinesAndKeepsFencesWhole() {
+        var splitter = TalkSentenceSplitter()
+        XCTAssertEqual(splitter.push("Hello there. How are"), ["Hello there."])
+        XCTAssertEqual(splitter.push(" you? Fine"), ["How are you?"])
+        XCTAssertEqual(splitter.push("\nNext line"), ["Fine"])
+        XCTAssertEqual(splitter.flush(), ["Next line"])
+        XCTAssertEqual(splitter.flush(), [])
+
+        var numbers = TalkSentenceSplitter()
+        XCTAssertEqual(numbers.push("1. First item. 3.5 is a number. "), ["1. First item.", "3.5 is a number."])
+
+        var fence = TalkSentenceSplitter()
+        XCTAssertEqual(fence.push("Try this. ```swift\nlet a = 1. b\n"), ["Try this."], "an open fence waits")
+        XCTAssertEqual(fence.push("``` Done. "), ["```swift\nlet a = 1. b\n```", "Done."])
     }
 
     func testDialGateResumesOnceWithTheFirstOutcome() async {

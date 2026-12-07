@@ -75,9 +75,14 @@ export function listDevices(userId) {
 // The pointer is valid only while its session still exists AND belongs to the same project. A stale or
 // cross-project row reads as absent, so a turn creates a chat in the frame's project instead of writing
 // history into another project's session (API 128 PROJECT_MISMATCH).
-// The Execute surface keeps its own chat: its pointer is stored under a prefixed key (no migration), while the
+// The Execute and Talk surfaces keep their own chat: their pointers are stored under a prefixed key (no migration), while the
 // session itself still belongs to the real project, which is what the JOIN checks.
-const surfaceKey = (pid, surface) => (surface === 'execute' ? `~execute:${pid}` : pid);
+// The Talk surface (speaking practice) keeps its own pointer too, so Talk never replaces the Ask chat.
+const surfaceKey = (pid, surface) => {
+  if (surface === 'execute') return `~execute:${pid}`;
+  if (surface === 'talk') return `~talk:${pid}`;
+  return pid;
+};
 
 export function getQuickChatId(userId, projectId = null, surface = 'ask') {
   requireUser(userId);
@@ -98,4 +103,17 @@ export function setQuickChatId(userId, chatSessionId, projectId = null, surface 
     INSERT INTO host_api_project_chat (user_id, project_id, chat_session_id) VALUES (?, ?, ?)
     ON CONFLICT(user_id, project_id) DO UPDATE SET chat_session_id = excluded.chat_session_id
   `).run(userId, surfaceKey(projectId || '', surface), String(chatSessionId));
+}
+
+// Talk sessions (migration 0084) are marked here; chat.sessions splits them in SQL (chat-sessions.mjs `talk`).
+export function markTalkSession(userId, chatSessionId) {
+  requireUser(userId);
+  getDb().prepare('INSERT OR IGNORE INTO host_api_talk_sessions (user_id, chat_session_id) VALUES (?, ?)')
+    .run(userId, String(chatSessionId));
+}
+
+export function isTalkSession(userId, chatSessionId) {
+  requireUser(userId);
+  return getDb().prepare('SELECT 1 FROM host_api_talk_sessions WHERE user_id = ? AND chat_session_id = ?')
+    .get(userId, String(chatSessionId)) !== undefined;
 }

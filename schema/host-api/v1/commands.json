@@ -346,7 +346,8 @@
             "type": "string",
             "enum": [
               "ask",
-              "execute"
+              "execute",
+              "talk"
             ]
           }
         }
@@ -450,7 +451,8 @@
             "type": "string",
             "enum": [
               "ask",
-              "execute"
+              "execute",
+              "talk"
             ]
           }
         }
@@ -575,7 +577,8 @@
             "type": "string",
             "enum": [
               "ask",
-              "execute"
+              "execute",
+              "talk"
             ]
           }
         }
@@ -715,6 +718,14 @@
           "projectId": {
             "type": "string",
             "pattern": "^[A-Za-z0-9_-]{1,128}$"
+          },
+          "surface": {
+            "type": "string",
+            "enum": [
+              "ask",
+              "execute",
+              "talk"
+            ]
           }
         }
       },
@@ -1042,7 +1053,8 @@
             "type": "string",
             "enum": [
               "ask",
-              "execute"
+              "execute",
+              "talk"
             ]
           }
         }

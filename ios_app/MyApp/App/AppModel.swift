@@ -12,7 +12,7 @@ final class AppModel: ObservableObject {
     /// The Talk server's own pairing (ADR 0024): separate keys and a separate connection, used only by the Talk tab;
     /// it never sends a project id (it has no projects store) or drives push.
     let talkConnectionStore = ConnectionStore(keyPrefix: "talk_")
-    let talkConnection = ConnectionService(drivesPush: false)
+    let talkConnection = ConnectionService(drivesPush: false, readSurface: "talk")
     let talk: TalkService
     let llmIdeStore: LlmIdeChatStore
     let executeStore: ExecuteChatStore

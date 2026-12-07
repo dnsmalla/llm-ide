@@ -22,7 +22,7 @@ final class SpeechRecognizer: ObservableObject {
     /// Runs once when a session is fully torn down (final result, error, watchdog or cancel).
     var onEnded: (() -> Void)?
 
-    private let recognizer = SFSpeechRecognizer()
+    private let recognizer: SFSpeechRecognizer?
     private var audioEngine: AVAudioEngine?
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
@@ -42,6 +42,12 @@ final class SpeechRecognizer: ObservableObject {
     /// Category to restore on teardown: leaving the app in `.record` affects
     /// any later playback.
     private var previousCategory: AVAudioSession.Category?
+
+    /// `locale` pins the recognition language (Talk practises English whatever the phone's language is);
+    /// nil follows the system.
+    init(locale: Locale? = nil) {
+        recognizer = locale.flatMap { SFSpeechRecognizer(locale: $0) } ?? SFSpeechRecognizer()
+    }
 
     func start() {
         guard !isStarting, !isListening else { return }

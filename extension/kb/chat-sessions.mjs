@@ -47,10 +47,10 @@ export function createChatSession(userId, { title, surface = 'any', mode = 'ask'
 /**
  * List a user's chats, newest first. `projectId` narrows to one project; `scopedProject: true` with no
  * `projectId` narrows to the LEGACY/GLOBAL chats (project_id IS NULL), which is what a Host API client
- * that sends no project sees. Without either the list is unchanged (every chat), so the extension's
+ * that sends no project sees. `talk: 'only' | 'exclude'` lists / drops the Talk transcripts. Without any of these the list is unchanged (every chat), so the extension's
  * existing `/kb/chat/sessions` call is untouched.
  */
-export function listChatSessions(userId, { surface, mode, projectId, scopedProject = false, limit, offset } = {}) {
+export function listChatSessions(userId, { surface, mode, projectId, scopedProject = false, talk, limit, offset } = {}) {
   requireUser(userId);
   const cap = Math.min(
     Math.max(Number.isFinite(limit) ? Number(limit) : DEFAULT_LIST_LIMIT, 1),
@@ -76,6 +76,13 @@ export function listChatSessions(userId, { surface, mode, projectId, scopedProje
     params.push(projectId);
   } else if (scopedProject) {
     sql += ' AND project_id IS NULL';
+  }
+  // The phone's Talk transcripts (migration 0084) are kept out of its normal Chat list, or listed alone.
+  // Filtered here so the LIMIT/OFFSET page is already the right set.
+  if (talk === 'only') {
+    sql += ' AND EXISTS (SELECT 1 FROM host_api_talk_sessions t WHERE t.user_id = chat_sessions.user_id AND t.chat_session_id = chat_sessions.id)';
+  } else if (talk === 'exclude') {
+    sql += ' AND NOT EXISTS (SELECT 1 FROM host_api_talk_sessions t WHERE t.user_id = chat_sessions.user_id AND t.chat_session_id = chat_sessions.id)';
   }
   sql += ' ORDER BY updated_at DESC, id ASC LIMIT ? OFFSET ?';
   params.push(cap, Number.isInteger(offset) && offset > 0 ? offset : 0);
