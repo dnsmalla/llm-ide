@@ -361,6 +361,9 @@ export interface SettingsHost {
   /** The menu-bar icon switch (host tray). Hidden also disables close-to-tray in the host. */
   getTrayIcon?(): Promise<boolean>;
   setTrayIcon?(on: boolean): Promise<boolean>;
+  /** Close-to-tray: closing the window hides it and keeps the core running. Needs a visible menu-bar icon. */
+  getKeepRunning?(): Promise<boolean>;
+  setKeepRunning?(on: boolean): Promise<boolean>;
   /** The developer-tools switch (shows the Spike item in the toolbar): per viewer, applies at once. */
   getDevTools?(): boolean;
   setDevTools?(on: boolean): void;
