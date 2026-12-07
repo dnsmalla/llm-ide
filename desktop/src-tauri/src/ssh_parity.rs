@@ -23,7 +23,6 @@
 #![allow(dead_code)]
 
 pub const SHARED: &[&str] = &[
-    "ping",
     "repo_clone",
     "read_graph_file",
     "project_active",
@@ -160,16 +159,8 @@ pub const MAC_ONLY: &[(&str, &str)] = &[
     ("tray_status", "the window, tray or notification belongs to this Mac's app"),
     ("tray_set_icon_visible", "the window, tray or notification belongs to this Mac's app"),
     ("tray_set_close_to_tray", "the window, tray or notification belongs to this Mac's app"),
-    ("bench", "the benchmark harness drives this Mac's window"),
-    ("bench_done", "the benchmark harness drives this Mac's window"),
-    ("autobench_mode", "the benchmark harness drives this Mac's window"),
     ("pty_retry_consent", "re-arms the local-shell consent dialog on this Mac"),
     ("pty_status", "reads the terminal feature toggle, consent and shell name on this Mac; never spawns"),
-    ("sse_replay_start", "dev chat-bench replay server on this Mac's loopback"),
-    ("sse_replay_stop", "dev chat-bench replay server on this Mac's loopback"),
-    ("sse_channel_stream", "dev chat-bench replay server on this Mac's loopback"),
-    ("ax_probe", "screen and accessibility capture needs this Mac's permissions"),
-    ("capture_dump_tree", "screen and accessibility capture needs this Mac's permissions"),
     ("source_pick_folder", "the native dialog is shown on this Mac"),
     ("pick_folder", "the native dialog is shown on this Mac"),
     ("host_platform", "reports this Mac's OS for the window chrome, not the server"),
@@ -233,7 +224,6 @@ pub const MAC_ONLY: &[(&str, &str)] = &[
     ("mermaid_runtime_read", "the Mermaid renderer is kept in this Mac's data dir and drawn by this Mac's webview"),
     ("host_bus_proof", "the secret is kept in this Mac's keychain"),
     ("notes_root_choose", "the folder dialog is shown on this Mac; SSH picks the server folder with notes_root_set_server"),
-    ("graph_path_override", "reads this Mac's LLMIDE_POC_GRAPH spike override, a dev-only path on this Mac"),
 ];
 
 pub const SSH_NOT_YET: &[&str] = &[
@@ -252,8 +242,6 @@ pub const SSH_NOT_YET: &[&str] = &[
     "self_heal_diff",
     "self_heal_apply",
     "self_heal_remove",
-    "theme_override",
-    "section_override",
     "chat_bind_session",
     "chat_unbind_session",
     "chat_list",

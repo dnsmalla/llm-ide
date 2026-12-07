@@ -7,12 +7,6 @@ rust-version = "1.90"
 resolver = "3"
 publish = false
 
-[features]
-# Default OFF and never in a release build: the Phase-0 spike/bench host commands (ping, bench, autobench_mode,
-# graph_path_override, theme_override, section_override, sse_replay_*, ax_probe) and capabilities/spike.json.
-# Dev and autobench runs: `npm run tauri dev -- --features spike` / `cargo run --features spike`.
-spike = []
-
 [lib]
 name = "llmide_desktop_lib"
 # rlib only: the Tauri template's staticlib (iOS) and cdylib (Android) are for mobile targets this app does not have
@@ -53,7 +47,7 @@ regex = "=1.13.2"
 # Tauri-free file, path and trash logic (desktop/workspace-core); the SSH workspace helper compiles the same crate.
 llmide-workspace-core = { path = "../workspace-core" }
 
-# Autobench runs bring the app frontmost (activateIgnoringOtherApps); same versions tao already locks.
+# Native dictation on macOS; same versions tao already locks.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "=0.6.5"
 objc2-app-kit = { version = "=0.3.2", features = ["NSApplication", "NSRunningApplication"] }

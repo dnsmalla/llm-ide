@@ -120,7 +120,7 @@ export function usableFeatures(active: ReadonlySet<AppFeature>, compiled: Readon
   return validateFeatures([...active].filter((f) => compiled.has(f)));
 }
 
-/** The feature a section belongs to; Library, Settings, Home and Spike are always available. */
+/** The feature a section belongs to; Library, Settings and Home are always available. */
 export function featureForSection(section: string): AppFeature | null {
   switch (section) {
     case "explorer":

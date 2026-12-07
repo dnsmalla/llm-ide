@@ -86,7 +86,7 @@ test("the board says it is per user, and project switches remount the section (s
   const issues = read("../IssuesScreen.tsx");
   assert.match(issues, /Issues come from the repositories you added in Settings → Repositories/);
   const shell = readFileSync(new URL("../../shell/Shell.tsx", import.meta.url), "utf8");
-  assert.match(shell, /key=\{`\$\{def\.id\}:\$\{def\.id === "spike" \? "" : \(project\?\.root \?\? ""\)\}`\}/, "the shell keys section slots by project root");
+  assert.match(shell, /key=\{`\$\{def\.id\}:\$\{project\?\.root \?\? ""\}`\}/, "the shell keys section slots by project root");
 });
 
 test("Send to Factory: offered only when the entry provides it, single from the detail, batch from picked cards", () => {

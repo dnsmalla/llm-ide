@@ -1,6 +1,6 @@
 // Section registry and navigation state. Pure (no React, no DOM) so it is tested with node.
 
-export type SectionId = "welcome" | "chat" | "explorer" | "library" | "live" | "settings" | "graph" | "issues" | "gantt" | "loop" | "docgen" | "visual" | "autotasks" | "conflicts" | "spike";
+export type SectionId = "welcome" | "chat" | "explorer" | "library" | "live" | "settings" | "graph" | "issues" | "gantt" | "loop" | "docgen" | "visual" | "autotasks" | "conflicts";
 
 export interface SectionDef {
   id: SectionId;
@@ -17,8 +17,7 @@ export interface SectionDef {
  * Section registry. The top toolbar (`toolbar-model.ts`) lists the ids of `TOOLBAR_IDS` in the Mac's
  * `ShellSection.toolbarOrder` (a drift test parses the Swift source); Home (the Welcome page) is the toolbar's Home
  * button, Settings lives in the account menu and Chat in the status bar and the Explorer dock, like the Mac. Review
- * Conflicts has no desktop screen yet (listed, "Soon"). The developer-only Spike item is hidden unless developer
- * tools are on.
+ * Conflicts has no desktop screen yet (listed, "Soon").
  */
 export const SECTIONS: readonly SectionDef[] = [
   { id: "welcome", label: "Home", enabled: true },
@@ -35,73 +34,13 @@ export const SECTIONS: readonly SectionDef[] = [
   { id: "live", label: "Live", enabled: true },
   { id: "chat", label: "Chat", enabled: true, shortcut: 1 },
   { id: "settings", label: "Settings", enabled: true, shortcut: 4 },
-  { id: "spike", label: "Spike", enabled: true, note: "Phase 0 bench, graph, terminal and editor spikes (developer tool)" },
 ];
-
-// ---- developer tools (the Spike item) ------------------------------------------------------------------------
-// A first-time user never needs Spike: it is hidden unless this is a dev build (`vite dev`), the user turned on
-// "developer tools" (storage flag below; Settings > About can call `setDevTools`), or this launch opened a spike route.
-
-const DEV_KEY = "llmide.devtools";
-let devSession = false;
-const devListeners = new Set<() => void>();
-
-function devFlagFromStorage(): boolean {
-  try {
-    return globalThis.localStorage?.getItem(DEV_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function devBuild(): boolean {
-  try {
-    return (import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV === true;
-  } catch {
-    return false;
-  }
-}
-
-/** True when the developer-only Spike item is shown. */
-export function devToolsEnabled(): boolean {
-  return devSession || devBuild() || devFlagFromStorage();
-}
-
-/** Turn developer tools on or off (persisted per viewer; a storage failure keeps the choice for this session). */
-export function setDevTools(on: boolean): void {
-  devSession = on;
-  try {
-    if (on) globalThis.localStorage?.setItem(DEV_KEY, "1");
-    else globalThis.localStorage?.removeItem(DEV_KEY);
-  } catch {
-    // storage unavailable: session only
-  }
-  for (const l of [...devListeners]) l();
-}
-
-/** Show developer tools for this launch only (a spike launch override). Not persisted. */
-export function enableDevToolsForSession(): void {
-  if (devSession) return;
-  devSession = true;
-  for (const l of [...devListeners]) l();
-}
-
-export function subscribeDevTools(l: () => void): () => void {
-  devListeners.add(l);
-  return () => devListeners.delete(l);
-}
-
-/** Sections to list in the nav now (Spike only with developer tools). */
-export function visibleSections(): readonly SectionDef[] {
-  return devToolsEnabled() ? SECTIONS : SECTIONS.filter((s) => s.id !== "spike");
-}
 
 const BY_ID = new Map<string, SectionDef>(SECTIONS.map((s) => [s.id, s]));
 
 
 export function isSelectable(id: string): id is SectionId {
-  const d = BY_ID.get(id);
-  return d?.enabled === true && (id !== "spike" || devToolsEnabled());
+  return BY_ID.get(id)?.enabled === true;
 }
 
 /** Sections reachable by keyboard navigation, in nav order. */
@@ -175,10 +114,10 @@ export function localOnlyNotice(mode: NavMode): string {
 export function visibleSectionsFor(mode: NavMode): readonly SectionDef[] {
   if (mode === "remote") return SECTIONS.filter((s) => REMOTE_SECTIONS.includes(s.id));
   if (mode === "ssh") return SECTIONS.filter((s) => SSH_SECTIONS.includes(s.id));
-  return visibleSections();
+  return SECTIONS;
 }
 export function isSelectableFor(id: string, mode: NavMode): id is SectionId {
-  return visibleSectionsFor(mode).some((s) => s.id === id) && BY_ID.get(id)?.enabled === true && (id !== "spike" || devToolsEnabled());
+  return visibleSectionsFor(mode).some((s) => s.id === id) && BY_ID.get(id)?.enabled === true;
 }
 
 export interface SectionProps {
@@ -206,23 +145,4 @@ export function sectionForShortcut(e: KeyLike, mode: NavMode = "local"): Section
   if (!/^[1-9]$/.test(e.key)) return null;
   const n = Number(e.key);
   return selectableSections(mode).find((s) => s.shortcut === n)?.id ?? null;
-}
-
-/**
- * Section for this launch. `override` is the host's `section_override` (screenshot tooling) and
- * `autobench` the host's `autobench_mode`: any autobench or a legacy spike id opens the Spike route.
- */
-export const SPIKE_TABS = ["graph", "editor", "terminal", "chat", "bench"] as const;
-export type SpikeTab = (typeof SPIKE_TABS)[number];
-export function isSpikeTab(v: unknown): v is SpikeTab {
-  return typeof v === "string" && (SPIKE_TABS as readonly string[]).includes(v);
-}
-
-export function launchSection(autobench: string | null, override: string | null): SectionId {
-  if (autobench) return "spike";
-  if (override) {
-    if (isSpikeTab(override) || override === "spike") return "spike";
-    if (isSelectable(override)) return override;
-  }
-  return DEFAULT_SECTION;
 }

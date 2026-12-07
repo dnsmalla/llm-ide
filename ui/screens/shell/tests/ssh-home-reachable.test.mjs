@@ -45,8 +45,8 @@ test("reachable welcome is not inert under the core and restarting gates; the lo
 
 test("the gate for a down link is core before first use and restarting after", () => {
   const view = { down: true, fatal: false };
-  assert.equal(computeGate({ view, signedIn: true, everUsable: false, bypass: false }), "core");
-  assert.equal(computeGate({ view, signedIn: true, everUsable: true, bypass: false }), "restarting");
+  assert.equal(computeGate({ view, signedIn: true, everUsable: false }), "core");
+  assert.equal(computeGate({ view, signedIn: true, everUsable: true }), "restarting");
 });
 
 test("the restarting banner does not promise a reconnect when the link will not come back by itself", () => {

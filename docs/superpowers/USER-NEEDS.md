@@ -43,11 +43,11 @@ Open count: 52 open, 43 done, 95 total
   - Why you: your Google login and your choice of which folders to sync.
   - How: install Drive for desktop, sign in, choose the folders to mirror, then add that folder as a Library source ("Easy setup" card, Drive). No API, no Cloud project.
   - Effort: 10 minutes. Blocks: the Drive-as-folder real run. Status: not run.
-- [ ] **UN-008** Mac autobench with the window frontmost.
+- [ ] **UN-008** Mac autobench with the window frontmost. (spike/bench removed 2026-12-08)
   - Why you: a hidden or agent-run window changes the numbers (Phase 3 exit condition).
   - How: run the autobench from [RUN-ON-MAC.md](../../desktop/RUN-ON-MAC.md) and the Phase 0 report with the app window frontmost for the whole run; send the result file. Confirms the 30-second hidden phase.
   - Effort: 10 minutes. Blocks: Phase 3 exit, the ADR 0018 condition. Status: not run.
-- [ ] **UN-009** One Windows autobench run.
+- [ ] **UN-009** One Windows autobench run. (spike/bench removed 2026-12-08)
   - Why you: needs a Windows machine; ADR 0018 pauses the work if it fails, so earlier is cheaper.
   - How: build and run the desktop app on Windows; record graph frame rate (need at least 30 fps), sidecar start and quit, installer size. Steps in the Phase 3 plan and the Phase 0 report.
   - Effort: 60 minutes. Blocks: Phase 3 exit, any Windows work. Status: not run.

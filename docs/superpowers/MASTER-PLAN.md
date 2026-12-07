@@ -120,8 +120,8 @@ Code and docs an agent (or I) can do now, from the linked plans.
 Your decision, confirmation or real run (device, account, meeting, money). Commands and steps: [USER-NEEDS.md](USER-NEEDS.md).
 
 - **Desktop multi-OS (Tauri)**
-  - Phase 0 open: user-run autobench with the window frontmost, to confirm numbers and the 30 s hidden phase
-  - Phase 0 open: one Windows autobench run
+  - Phase 0 open: user-run autobench with the window frontmost, to confirm numbers and the 30 s hidden phase (spike/bench removed 2026-12-08)
+  - Phase 0 open: one Windows autobench run (spike/bench removed 2026-12-08)
   - Phase 0 open: Accessibility grant to measure caption read cadence in the desktop app
   - ~ Signing, notarisation
   - ~ Phase 3: Chat + Explorer + Library + Settings screens on ui/kit are built and integrated
@@ -287,8 +287,8 @@ Recommendation was **A**, built last (sync-kit), after Tauri K3 provides the sha
 - [x] Chat renders incrementally, no dropped events in benches (Phase 0 condition 3) (me)
 - [~] Node sidecar: `desktop/src-tauri/src/core_host.rs`, `stage-core.mjs`, `PACKAGING.md`; production lifecycle built (see the T6 line), no Windows run yet (me)
 - [~] Do not bundle the SDK's `claude` binary (condition 2): the report measures 67 MB without it; `stage-core.mjs` removes the SDK platform package and fails if a `claude` binary remains, `check-core-deps` re-verifies (me)
-- [ ] Phase 0 open: user-run autobench with the window frontmost, to confirm numbers and the 30 s hidden phase (you)
-- [ ] Phase 0 open: one Windows autobench run (graph >= 30 fps, sidecar start/quit, installer size) (you)
+- [ ] Phase 0 open: user-run autobench with the window frontmost, to confirm numbers and the 30 s hidden phase (you) (spike/bench removed 2026-12-08)
+- [ ] Phase 0 open: one Windows autobench run (graph >= 30 fps, sidecar start/quit, installer size) (you) (spike/bench removed 2026-12-08)
 - [ ] Phase 0 open: Accessibility grant to measure caption read cadence in the desktop app (you)
 - [~] ADR 0018 accepted for the Phase 3 start, conditional (user decision 2026-10-31): the Phase 0 measurements above are recorded before Phase 3 exits, a failed Windows run pauses work; the gate itself has not passed yet (me)
 - [~] Graph layout in Rust or WASM (condition 1; ForceAtlas2 in WKWebView is 4-7x slower than Node): graph-kit's shared Rust kernel `rust/graph-layout` (no dependencies, plain wasm32 C ABI) is pinned at `6de363f` (`263aff4e`) and matches Swift in `scripts/layout-conformance.sh` as native and wasm (8 cases each); the desktop Code Graph runs it in a worker from the vendored `ui/screens/graph/wasm/graph-layout.wasm`, rebuilt from that public commit (`08ffbf81`); `6de363f` also fixed a wasm32 overflow that dropped links above ~65k nodes (the desktop accepts 100k). Open: the 50k-node speed target in a real window (me)

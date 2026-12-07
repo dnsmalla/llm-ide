@@ -235,8 +235,8 @@ else
   printf '  %-56s %s\n' "Build the SSH server bundle" "skipped (--no-server-bundle)"
 fi
 
-# Always, even with the other checks skipped: the product build must not carry the spike/bench commands.
-run "Product security gate (no spike, least-privilege)" bash -c 'cd "$1" && npm run --silent check:security:product' _ "$DESKTOP"
+# Always, even with the other checks skipped: the product build must keep the least-privilege capability set.
+run "Product security gate (least-privilege)" bash -c 'cd "$1" && npm run --silent check:security:product' _ "$DESKTOP"
 
 if [ "$CHECKS" = 1 ]; then
   run "Security checks (capabilities, DOMPurify pin)" bash -c 'cd "$1" && npm run --silent check:security' _ "$DESKTOP"
@@ -324,13 +324,6 @@ run "Sign ($SIGN_NAME)" sign_app
 
 verify_app() {
   node "$DESKTOP/scripts/verify-bundle.mjs" "$APP"
-  # The spike commands are compiled out without `--features spike`; prove it on the finished binary.
-  for bin in "$APP"/Contents/MacOS/*; do
-    if grep -aq "LLMIDE_POC_AUTOBENCH" "$bin"; then
-      echo "product binary $bin still contains the spike/autobench code (built with --features spike?)" >&2
-      exit 1
-    fi
-  done
   echo "bundle id: $(plutil -extract CFBundleIdentifier raw "$APP/Contents/Info.plist")"
 }
 run "Verify the bundle" verify_app

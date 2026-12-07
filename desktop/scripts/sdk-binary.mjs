@@ -3,7 +3,7 @@
 // user's installed CLI instead. This module removes the platform packages at staging
 // time and verifies the staged tree, so a dependency change cannot silently re-add it.
 //
-// Opt-out for spike/bench builds that still rely on the bundled binary (the server
+// Opt-out for builds that still rely on the bundled binary (the server
 // does not yet pass pathToClaudeCodeExecutable): LLMIDE_STAGE_ALLOW_SDK_BINARY=1.
 import { existsSync, readdirSync, rmSync, lstatSync } from 'node:fs';
 import { join } from 'node:path';

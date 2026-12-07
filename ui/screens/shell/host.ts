@@ -147,7 +147,7 @@ export function isHostAvailable(): boolean {
  */
 const REMOTE_SAFE_COMMANDS = new Set([
   "core_status", "core_start", "core_stop", "core_restart",
-  "get_prefs", "set_prefs", "app_restart", "host_platform", "ping",
+  "get_prefs", "set_prefs", "app_restart", "host_platform",
   "open_external_url", "trust_confirm",
   // The saved repository list is app configuration, not hub data. Refusing it in remote mode would let a later
   // local launch overwrite edits made meanwhile, so it stays reachable in both modes.
@@ -218,7 +218,7 @@ function remoteSafe(command: string): boolean {
  * ssh mode only once it is classified SHARED. `ui/screens/shell/tests/ssh-shared-gate.test.mjs` fails on any drift.
  */
 export const SSH_SHARED_COMMANDS: ReadonlySet<string> = new Set([
-  "ping", "repo_clone", "read_graph_file", "project_active", "project_close", "project_paths", "project_rebuild_folders",
+  "repo_clone", "read_graph_file", "project_active", "project_close", "project_paths", "project_rebuild_folders",
   "project_memory", "fs_list_dir", "fs_read_file", "fs_read_image", "fs_read_range", "fs_write_file", "fs_create",
   "fs_rename", "fs_delete", "fs_copy", "fs_watch_start", "fs_watch_set", "fs_watch_stop", "project_search_start",
   "project_search_cancel", "git_status", "git_diff", "git_show", "git_stage", "git_diff_hunks", "git_stage_hunks",

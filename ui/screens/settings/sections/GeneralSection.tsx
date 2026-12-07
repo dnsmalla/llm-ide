@@ -43,7 +43,6 @@ export default function GeneralSection() {
   const { client, host } = useEnv();
   const [theme, setTheme] = useState<ThemeChoice | null>(null);
   useEffect(() => { setTheme(host.getTheme?.() ?? null); }, [host]);
-  const [devTools, setDevToolsState] = useState(() => host.getDevTools?.() ?? false);
   const [trayIcon, setTrayIcon] = useState<boolean | null>(null);
   const [trayError, setTrayError] = useState<string | null>(null);
   const [keepRunning, setKeepRunning] = useState<boolean | null>(null);
@@ -109,16 +108,6 @@ export default function GeneralSection() {
       <PrefsBlock m={m} s={s} />
       <MeetingVoices />
       <TerminalToggle host={host} />
-      {host.getDevTools && host.setDevTools ? (
-        <div className="st-stack">
-          <Switch
-            label="Show developer tools"
-            hint="Shows the Spike developer section in the toolbar. Kept on this computer."
-            checked={devTools}
-            onChange={(v) => { setDevToolsState(v); host.setDevTools!(v); }}
-          />
-        </div>
-      ) : null}
       <div className="st-stack">
         <AccountSection />
       </div>

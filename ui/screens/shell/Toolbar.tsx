@@ -19,7 +19,6 @@ const ICONS: Partial<Record<SectionId, IconName>> = {
   docgen: "wand-sparkles",
   visual: "images",
   library: "library",
-  spike: "gauge",
 };
 
 const MORE_ID = "__more";
@@ -28,8 +27,6 @@ const GAP = 2;
 export interface ToolbarProps {
   active: SectionId;
   onSelect: (id: SectionId) => void;
-  /** Developer tools on: the Spike item joins the list. */
-  devTools: boolean;
   /** Connected to a hub: local-only sections are not offered (they cannot be opened there). */
   mode?: NavMode;
 }
@@ -57,7 +54,7 @@ const ToolButton = memo(function ToolButton({ def, active, stop, onSelect, onFoc
   );
 });
 
-export const SectionToolbar = memo(function SectionToolbar({ active, onSelect, devTools, mode = "local" }: ToolbarProps) {
+export const SectionToolbar = memo(function SectionToolbar({ active, onSelect, mode = "local" }: ToolbarProps) {
   const features = useFeatures();
   const [hiddenIds, setHiddenIds] = useState(() => readHiddenToolbar());
   useEffect(() => {
@@ -65,7 +62,7 @@ export const SectionToolbar = memo(function SectionToolbar({ active, onSelect, d
     window.addEventListener("llmide-toolbar", refresh);
     return () => window.removeEventListener("llmide-toolbar", refresh);
   }, []);
-  const defs = useMemo(() => toolbarSections(devTools, features.usable, hiddenIds, mode), [devTools, features.usable, hiddenIds, mode]);
+  const defs = useMemo(() => toolbarSections(features.usable, hiddenIds, mode), [features.usable, hiddenIds, mode]);
   const bar = useRef<HTMLDivElement>(null);
   const els = useRef(new Map<string, HTMLElement>());
   const widths = useRef(new Map<string, number>());

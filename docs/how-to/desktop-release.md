@@ -208,18 +208,6 @@ each (UN-114). Use the files from the draft release.
 
 Record each result in USER-NEEDS (UN-114 and UN-070) with the date and version.
 
-## 8. Autobench (UN-009)
-
-Indicative numbers from a runner (it has no GPU, so the graph frame rate is not a real result):
-
-```bash
-gh workflow run desktop-autobench.yml -f os=windows-latest
-```
-
-It builds a spike binary (never a release), runs `LLMIDE_POC_AUTOBENCH=all` and uploads `bench.txt` and
-`autobench.log` for 30 days. For the real numbers (graph at 30 fps or more, sidecar start and quit, installer size),
-run the same steps from the workflow on your Windows machine.
-
 ## First launch on Windows
 
 Put this in the release notes (the template in section 4 has it). The Windows installer is unsigned, so

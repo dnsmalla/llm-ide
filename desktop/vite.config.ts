@@ -67,7 +67,7 @@ const freezeSafeXterm = (): Plugin => ({
 });
 
 // Tauri expects a fixed dev port (see src-tauri/tauri.conf.json devUrl).
-export default defineConfig(({ mode }) => ({
+export default defineConfig({
   plugins: [useNpmDompurify(), freezeSafeMonaco(), freezeSafeXterm(), react()],
   resolve: {
     // @llmide/ui-kit is consumed from source (../ui/kit): one React for kit and app.
@@ -127,8 +127,6 @@ export default defineConfig(({ mode }) => ({
   define: {
     __APP_VERSION__: JSON.stringify(appVersion),
     ...featureDefines,
-    // The Phase 0 spike views ship only in dev or when asked for (they pull monaco/sigma/xterm copies).
-    __INCLUDE_SPIKE__: JSON.stringify(process.env.LLMIDE_INCLUDE_SPIKE === "1" || mode !== "production"),
   },
   clearScreen: false,
   server: { port: 5173, strictPort: true, host: "127.0.0.1", fs: { allow: [".."] } },
@@ -141,4 +139,4 @@ export default defineConfig(({ mode }) => ({
     // Gzip sizes describe network transfer, which a desktop bundle never does; skipping them saves build time.
     reportCompressedSize: false,
   },
-}));
+});

@@ -126,7 +126,6 @@ test("status store: stop then start while a poll is in flight leaves exactly one
 });
 
 test("navigation: select keeps visited sections, ignores disabled/unknown, steps wrap", () => {
-  nav.setDevTools(false);
   let s = nav.initialNav(null);
   assert.deepEqual([s.active, s.visited], ["welcome", ["welcome"]], "nothing known: the Welcome page");
   s = nav.navReducer(s, { type: "select", id: "library" });
@@ -139,43 +138,25 @@ test("navigation: select keeps visited sections, ignores disabled/unknown, steps
   }
   assert.equal(nav.navReducer(s, { type: "select", id: "nope" }), before);
   assert.equal(nav.navReducer(s, { type: "select", id: "chat" }), before, "same section: same object (no re-render)");
-  assert.equal(nav.navReducer(s, { type: "select", id: "spike" }), before, "Spike is not selectable without developer tools");
   const back = nav.navReducer(nav.initialNav("welcome"), { type: "step", delta: -1 });
-  assert.equal(back.active, "settings", "wraps to the last selectable item (Settings, not Spike)");
+  assert.equal(back.active, "settings", "wraps to the last selectable item (Settings)");
   assert.equal(nav.initialNav("issues").active, "issues");
-  nav.setDevTools(true);
-  assert.equal(nav.navReducer(s, { type: "select", id: "spike" }).active, "spike", "developer tools make Spike selectable");
-  assert.equal(nav.navReducer(nav.initialNav("welcome"), { type: "step", delta: -1 }).active, "spike");
-  nav.setDevTools(false);
 });
 
-test("section registry: toolbar sections first in the Mac's order; Settings last; Spike only with developer tools", () => {
-  nav.setDevTools(false);
-  const labels = nav.visibleSections().map((d) => d.label);
+test("section registry: toolbar sections first in the Mac's order; Settings last", () => {
+  const labels = nav.visibleSectionsFor("local").map((d) => d.label);
   assert.deepEqual(labels, ["Home", "Explorer", "Graph", "Auto Tasks", "Factory", "Issues", "Gantt", "Loop", "Doc Gen", "Visual", "Library", "Live", "Chat", "Settings"]);
-  assert.equal(nav.devToolsEnabled(), false);
-  nav.setDevTools(true);
-  assert.equal(nav.visibleSections().at(-1).id, "spike");
-  assert.equal(nav.visibleSections().at(-2).id, "settings");
-  nav.setDevTools(false);
-  nav.enableDevToolsForSession();
-  assert.equal(nav.devToolsEnabled(), true, "a spike launch shows its item for this session");
-  nav.setDevTools(false);
   for (const id of ["autotasks", "loop"]) assert.equal(nav.SECTIONS.find((d) => d.id === id).enabled, true, `${id} is a real screen now`);
   assert.equal(nav.SECTIONS.find((d) => d.id === "issues").enabled, true, "Issues is a real screen now");
   assert.equal(nav.SECTIONS.find((d) => d.id === "conflicts").enabled, true, "Factory is a real screen now");
   assert.equal(nav.SECTIONS.find((d) => d.id === "gantt").enabled, true, "Gantt is a real screen now");
 });
 
-test("navigation: shortcuts, nav keys, launch section", () => {
+test("navigation: shortcuts and nav keys", () => {
   const k = (key, o = {}) => ({ key, ctrlKey: true, metaKey: false, altKey: false, shiftKey: false, ...o });
   assert.equal(nav.sectionForShortcut(k("2")), "explorer");
   assert.equal(nav.sectionForShortcut(k("2", { ctrlKey: false, metaKey: true })), "explorer");
   assert.equal(nav.sectionForShortcut(k("9")), null);
   assert.equal(nav.sectionForShortcut(k("2", { ctrlKey: false })), null);
   assert.equal(nav.sectionForShortcut(k("2", { shiftKey: true })), null);
-  assert.equal(nav.launchSection("all", null), "spike");
-  assert.equal(nav.launchSection(null, "terminal"), "spike");
-  assert.equal(nav.launchSection(null, "library"), "library");
-  assert.equal(nav.launchSection(null, "graphzzz"), "welcome");
 });

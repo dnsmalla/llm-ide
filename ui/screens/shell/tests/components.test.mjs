@@ -19,12 +19,12 @@ const html = (el) => renderToStaticMarkup(el);
 const view = (o = {}) => deriveStatusView({ status: { url: "http://127.0.0.1:1", adopted: false, pid: 1, ms_to_healthy: 5, state: "ready", error: null, trust: "spawned", notice: null, restarts: 0, restart_in_ms: null, fatal: false, claude: "found", claude_source: null, claude_notice: null, ...o }, pollError: null, everReady: false });
 
 test("Shell renders landmarks, skip link, top toolbar and a visible starting state (never blank)", () => {
-  const out = html(h(Shell, { spike: () => null }));
+  const out = html(h(Shell, {}));
   assert.match(out, /<a class="sh-skip" href="#shell-main">Skip to content/);
   assert.match(out, /<header[^>]*data-tauri-drag-region/);
   // The first look (Welcome, no project) shows no section menu; any section shows the top toolbar.
   assert.doesNotMatch(out, /class="sh-toolbar"/, "Welcome with no project hides the section menu");
-  const explorer = html(h(Shell, { initialSection: "explorer", spike: () => null }));
+  const explorer = html(h(Shell, { initialSection: "explorer" }));
   assert.match(explorer, /<div[^>]*class="sh-toolbar"[^>]*role="toolbar"[^>]*aria-label="Sections"/, "the Mac's top toolbar replaces the left nav");
   assert.doesNotMatch(out, /class="sh-nav"|Hide sidebar/, "no sidebar");
   assert.match(out, /<main id="shell-main"[^>]*tabindex="-1"/);
@@ -32,10 +32,9 @@ test("Shell renders landmarks, skip link, top toolbar and a visible starting sta
   assert.match(out, /role="status"[^>]*>[\s\S]*Starting core/);
   assert.match(out, /aria-label="Home"/, "Home button");
   assert.doesNotMatch(out, /aria-label="Toggle Code Assistant"/, "the Code Assistant button belongs to Explorer, not every section");
-  assert.match(html(h(Shell, { initialSection: "explorer", spike: () => null })), /aria-label="Toggle Code Assistant"[^>]*aria-controls="ex-chat-dock"[^>]*aria-expanded="false"/, "Code Assistant is reachable from Explorer's top right and announces its state");
+  assert.match(html(h(Shell, { initialSection: "explorer" })), /aria-label="Toggle Code Assistant"[^>]*aria-controls="ex-chat-dock"[^>]*aria-expanded="false"/, "Code Assistant is reachable from Explorer's top right and announces its state");
   for (const l of ["Explorer", "Graph", "Auto Tasks", "Issues", "Gantt", "Loop", "Doc Gen", "Visual", "Library"]) assert.match(explorer, new RegExp(`>${l}<`));
   for (const l of ["Chat", "Settings"]) assert.doesNotMatch(explorer, new RegExp(`class="sh-tool-label">${l}<`), `${l} is not a toolbar item (Mac: status bar / account menu)`);
-  assert.doesNotMatch(explorer, />Spike</, "the developer-only item is hidden by default");
   assert.match(out, /aria-current="page"/);
   assert.doesNotMatch(out, /aria-disabled="true"[^>]*>[\s\S]*?Auto Tasks/, "Auto Tasks is a real screen");
   assert.match(out, /data-platform="(macos|windows|linux|other)"/);
@@ -44,7 +43,7 @@ test("Shell renders landmarks, skip link, top toolbar and a visible starting sta
 });
 
 test("Shell with an initial section marks it current; unknown/disabled falls back to Home", () => {
-  const cur = (init) => /aria-label="Home" aria-current="page"|data-tb-id="(\w+)"[^>]*aria-current="page"|aria-current="page"[^>]*data-tb-id="(\w+)"/.exec(html(h(Shell, { initialSection: init, spike: () => null })));
+  const cur = (init) => /aria-label="Home" aria-current="page"|data-tb-id="(\w+)"[^>]*aria-current="page"|aria-current="page"[^>]*data-tb-id="(\w+)"/.exec(html(h(Shell, { initialSection: init })));
   assert.equal(cur("library")[1] ?? cur("library")[2], "library");
   assert.equal(cur("issues")[1] ?? cur("issues")[2], "issues");
   assert.equal(cur("loop")[1] ?? cur("loop")[2], "loop");
@@ -97,15 +96,14 @@ test("MenuButton: collapsed menu exposes aria-haspopup/expanded", () => {
   assert.ok(!out.includes('role="menu"'));
 });
 
-test("gate: bypass, core down, restarting keeps screens, login, open", () => {
+test("gate: core down, restarting keeps screens, login, open", () => {
   const up = view();
   const down = view({ state: "starting" });
-  assert.equal(computeGate({ view: down, signedIn: false, everUsable: false, bypass: true }), "open");
-  assert.equal(computeGate({ view: down, signedIn: false, everUsable: false, bypass: false }), "core");
-  assert.equal(computeGate({ view: view({ state: "restarting" }), signedIn: true, everUsable: true, bypass: false }), "restarting");
-  assert.equal(computeGate({ view: view({ state: "failed", fatal: true }), signedIn: true, everUsable: true, bypass: false }), "core");
-  assert.equal(computeGate({ view: up, signedIn: false, everUsable: false, bypass: false }), "login");
-  assert.equal(computeGate({ view: up, signedIn: true, everUsable: false, bypass: false }), "open");
+  assert.equal(computeGate({ view: down, signedIn: false, everUsable: false }), "core");
+  assert.equal(computeGate({ view: view({ state: "restarting" }), signedIn: true, everUsable: true }), "restarting");
+  assert.equal(computeGate({ view: view({ state: "failed", fatal: true }), signedIn: true, everUsable: true }), "core");
+  assert.equal(computeGate({ view: up, signedIn: false, everUsable: false }), "login");
+  assert.equal(computeGate({ view: up, signedIn: true, everUsable: false }), "open");
   assert.ok(shouldMountSections("login", true) && !shouldMountSections("login", false));
   assert.ok(isInert("login") && isInert("core") && isInert("restarting") && !isInert("open"));
 });
@@ -188,7 +186,7 @@ test("the server-out-of-date chip carries the /health sentence and opens Server 
 });
 
 test("Loop owns Editor and Board tabs instead of a Factory toolbar item", () => {
-  const out = html(h(Shell, { initialSection: "loop", spike: () => null }));
+  const out = html(h(Shell, { initialSection: "loop" }));
   assert.match(out, /role="tablist"[^>]*aria-label="Loop views"/);
   assert.match(out, />Editor</);
   assert.match(out, />Board</);

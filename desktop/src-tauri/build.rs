@@ -5,7 +5,6 @@
 // unknown permission, and `scripts/check-capabilities.mjs` fails on a command with
 // no grant or a wildcard / broad permission.
 const COMMANDS: &[&str] = &[
-    "ping",
     "core_status",
     "core_stop",
     "core_start",
@@ -132,12 +131,6 @@ const COMMANDS: &[&str] = &[
     "tray_status",
     "tray_set_icon_visible",
     "tray_set_close_to_tray",
-    "bench",
-    "bench_done",
-    "autobench_mode",
-    "graph_path_override",
-    "theme_override",
-    "section_override",
     "pty_status",
     "pty_retry_consent",
     "pty_spawn",
@@ -145,11 +138,6 @@ const COMMANDS: &[&str] = &[
     "pty_resize",
     "pty_ack",
     "pty_kill",
-    "sse_replay_start",
-    "sse_replay_stop",
-    "sse_channel_stream",
-    "ax_probe",
-    "capture_dump_tree",
     "chat_bind_session",
     "chat_unbind_session",
     "chat_list",
@@ -294,11 +282,7 @@ fn fail(message: &str) -> ! {
 
 fn main() {
     check_staged_core();
-    // Without the `spike` cargo feature the spike commands are not registered, and their capability file
-    // is not even embedded: only `default.json` is compiled in. (The commands stay in the manifest so
-    // `capabilities/spike.json` still validates when the feature is on.)
     println!("cargo:rerun-if-changed=capabilities");
-    let spike = std::env::var_os("CARGO_FEATURE_SPIKE").is_some();
     let mut attrs = tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(COMMANDS));
     // Windows: tauri-build embeds its Common Controls v6 manifest into the app binary only, so the unit-test binary
     // (which links Tauri too) failed to start with STATUS_ENTRYPOINT_NOT_FOUND. The same manifest (tauri-build's own
@@ -310,9 +294,6 @@ fn main() {
         println!("cargo:rustc-link-arg=/MANIFEST:EMBED");
         println!("cargo:rustc-link-arg=/MANIFESTINPUT:{}", manifest.display());
         attrs = attrs.windows_attributes(tauri_build::WindowsAttributes::new_without_app_manifest());
-    }
-    if !spike {
-        attrs = attrs.capabilities_path_pattern("./capabilities/default.json");
     }
     tauri_build::try_build(attrs).expect("tauri build failed");
 }

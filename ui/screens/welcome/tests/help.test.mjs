@@ -6,7 +6,7 @@ import { ALL_GROUPS } from "../../settings/groups.ts";
 
 test("Help covers every toolbar screen and every Settings group", () => {
   const text = HELP_TOPICS.map((t) => `${t.title} ${t.what}`).join(" ").toLowerCase();
-  for (const s of SECTIONS.filter((x) => x.id !== "welcome" && x.id !== "spike")) {
+  for (const s of SECTIONS.filter((x) => x.id !== "welcome")) {
     assert.ok(text.includes(s.label.toLowerCase()), `missing screen: ${s.label}`);
   }
   for (const g of ALL_GROUPS.filter((x) => x.status !== "dev-only")) {

@@ -2,8 +2,6 @@ mod attach;
 mod ssh_parity;
 #[cfg(test)]
 mod ssh_parity_tests;
-#[cfg(feature = "spike")]
-mod ax_probe;
 mod capture_validate;
 mod capture_delta;
 mod capture_model;
@@ -87,8 +85,6 @@ mod secrets_bundle;
 mod self_heal;
 mod self_heal_fix;
 mod source_pick;
-#[cfg(feature = "spike")]
-mod sse_replay;
 #[cfg(not(windows))]
 mod user_path;
 mod updater;
@@ -147,12 +143,6 @@ static CORE: OnceLock<CoreHost> = OnceLock::new();
 /// Kept for the process lifetime; dropping it would release the single-instance lock.
 static INSTANCE_LOCK: OnceLock<fsutil::InstanceLock> = OnceLock::new();
 
-#[cfg(feature = "spike")]
-#[tauri::command]
-fn ping() -> &'static str {
-    "pong"
-}
-
 /// The OS the window chrome is for, as a fixed token (`macos`, `windows`, `linux`, `other`). The webview uses it
 /// to leave room for the macOS traffic lights (`titleBarStyle: "Overlay"`); it reveals nothing else.
 fn platform_name() -> &'static str {
@@ -179,78 +169,6 @@ async fn read_graph_file(path: String) -> Result<String, workspace_backend::Comm
     }
     let root = graph_file::project_root().ok_or_else(|| "no project root configured".to_string())?;
     Ok(graph_file::read_within(&root, &path)?)
-}
-
-/// Prints one measurement as `BENCH <json>` on stdout. The line must be a
-/// single JSON object so the report task can parse it.
-#[cfg(feature = "spike")]
-#[tauri::command]
-fn bench(line: String) -> Result<(), String> {
-    if line.contains('\n') {
-        return Err("bench line must be single-line JSON".into());
-    }
-    serde_json::from_str::<serde_json::Value>(&line)
-        .map_err(|e| format!("bench line is not JSON: {e}"))?;
-    println!("BENCH {line}");
-    Ok(())
-}
-
-/// Ends the bench run through the normal exit path, so `RunEvent::ExitRequested`
-/// shuts the Node core child down.
-#[cfg(feature = "spike")]
-#[tauri::command]
-fn bench_done(app: tauri::AppHandle) {
-    app.exit(0);
-}
-
-/// Value of `LLMIDE_POC_AUTOBENCH` (e.g. `graph`), if set and non-empty.
-#[cfg(feature = "spike")]
-#[tauri::command]
-fn autobench_mode() -> Option<String> {
-    autobench_env()
-}
-
-/// The autobench env switch. Product builds (no `spike` feature) never honour it: it also skips the
-/// single-instance lock and brings the window to the front.
-#[cfg(feature = "spike")]
-fn autobench_env() -> Option<String> {
-    std::env::var("LLMIDE_POC_AUTOBENCH").ok().filter(|v| !v.is_empty())
-}
-
-#[cfg(not(feature = "spike"))]
-fn autobench_env() -> Option<String> {
-    None
-}
-
-/// Value of `LLMIDE_POC_GRAPH` (a graph.json path), if set and non-empty. The
-/// Graph tab falls back to its built-in path when this is absent.
-#[cfg(feature = "spike")]
-#[tauri::command]
-fn graph_path_override() -> Option<String> {
-    std::env::var("LLMIDE_POC_GRAPH")
-        .ok()
-        .filter(|v| !v.is_empty())
-}
-
-/// Value of `LLMIDE_POC_THEME` (dark | light | midnight), if set. Used by the
-/// parity screenshots to launch the shell in a given theme; the webview
-/// validates it, so any other value is ignored.
-#[cfg(feature = "spike")]
-#[tauri::command]
-fn theme_override() -> Option<String> {
-    std::env::var("LLMIDE_POC_THEME")
-        .ok()
-        .filter(|v| !v.is_empty())
-}
-
-/// Value of `LLMIDE_POC_SECTION` (a section id such as `editor`), if set. Lets the
-/// parity screenshots open a section directly; the webview validates the id.
-#[cfg(feature = "spike")]
-#[tauri::command]
-fn section_override() -> Option<String> {
-    std::env::var("LLMIDE_POC_SECTION")
-        .ok()
-        .filter(|v| !v.is_empty())
 }
 
 /// Runs PTY work on the blocking pool: async commands never run on the main thread,
@@ -311,28 +229,9 @@ async fn pty_kill(id: u32) -> Result<(), String> {
     pty_blocking(move || pty::kill(id)).await
 }
 
-/// Shows and focuses the main window, and activates the app on macOS.
-fn bring_to_front(app: &tauri::AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
-    #[cfg(target_os = "macos")]
-    if let Some(mtm) = objc2::MainThreadMarker::new() {
-        let app_kit = objc2_app_kit::NSApplication::sharedApplication(mtm);
-        // Best effort: macOS refuses self-activation for a process the user did
-        // not launch (a terminal-started bench stays inactive ~30 s), so benches
-        // still activate it from outside. A Finder/Dock launch is frontmost anyway.
-        #[allow(deprecated)]
-        app_kit.activateIgnoringOtherApps(true);
-    }
-}
-
-/// The command list. Product commands are listed once here; the Phase-0 spike/bench commands are added only
-/// when the `spike` cargo feature is on (off by default and in every release build), so a product binary does
-/// not even contain them. `scripts/check-capabilities.mjs` parses this block.
-macro_rules! product_handlers {
-    ($($spike:path),* $(,)?) => {
+/// The command list, listed once. `scripts/check-capabilities.mjs` parses this block.
+macro_rules! app_handler {
+    () => {
         tauri::generate_handler![
                 capture_host::capture_status,
                 capture_host::capture_request_permission,
@@ -560,35 +459,7 @@ macro_rules! product_handlers {
                 mermaid_runtime::mermaid_runtime_read,
                 rtk::rtk_status,
                 rtk::rtk_install,
-            $($spike),*
         ]
-    };
-}
-
-#[cfg(feature = "spike")]
-macro_rules! app_handler {
-    () => {
-        product_handlers![
-                ping,
-                bench,
-                bench_done,
-                autobench_mode,
-                graph_path_override,
-                theme_override,
-                section_override,
-                sse_replay::sse_replay_start,
-                sse_replay::sse_replay_stop,
-                sse_replay::sse_channel_stream,
-                ax_probe::ax_probe,
-                capture_ax_macos::capture_dump_tree
-        ]
-    };
-}
-
-#[cfg(not(feature = "spike"))]
-macro_rules! app_handler {
-    () => {
-        product_handlers![]
     };
 }
 
@@ -707,26 +578,24 @@ pub fn run() {
         })
         .setup(move |app| {
             // One instance per data dir: two first-run instances would race on the
-            // keychain secrets and the DB. (Benches opt out and run on a temp setup.)
-            if autobench_env().is_none() {
-                if let Ok(dir) = fsutil::desktop_data_dir() {
-                    // A configured data root on a drive that is gone is a startup error, not a fresh install on
-                    // another disk. Failing here (instead of skipping the lock silently) keeps the message visible.
-                    if let Err(e) = fsutil::data_root_available(&dir) {
-                        // A GUI launch has no visible stderr: show the reason in a native dialog, then stop.
-                        eprintln!("{e}");
-                        show_data_root_error(&e);
-                        return Err(e.into());
+            // keychain secrets and the DB.
+            if let Ok(dir) = fsutil::desktop_data_dir() {
+                // A configured data root on a drive that is gone is a startup error, not a fresh install on
+                // another disk. Failing here (instead of skipping the lock silently) keeps the message visible.
+                if let Err(e) = fsutil::data_root_available(&dir) {
+                    // A GUI launch has no visible stderr: show the reason in a native dialog, then stop.
+                    eprintln!("{e}");
+                    show_data_root_error(&e);
+                    return Err(e.into());
+                }
+                let dir = fsutil::private_dir(&dir)?;
+                match fsutil::acquire_instance_lock(&dir) {
+                    Ok(lock) => {
+                        let _ = INSTANCE_LOCK.set(lock);
                     }
-                    let dir = fsutil::private_dir(&dir)?;
-                    match fsutil::acquire_instance_lock(&dir) {
-                        Ok(lock) => {
-                            let _ = INSTANCE_LOCK.set(lock);
-                        }
-                        Err(e) => {
-                            eprintln!("{e}; exiting");
-                            return Err(e.into());
-                        }
+                    Err(e) => {
+                        eprintln!("{e}; exiting");
+                        return Err(e.into());
                     }
                 }
             }
@@ -776,10 +645,6 @@ pub fn run() {
         .expect("error while building LLM-IDE Desktop PoC");
 
     app.run(|app_handle, event| match event {
-        // Autobench runs must be frontmost: WKWebView does not paint or run rAF/timers for a
-        // window that is not key, which stalls the benches. Done after launch so the
-        // activation takes effect; the bench needs no external activation step.
-        RunEvent::Ready if autobench_env().is_some() => bring_to_front(app_handle),
         RunEvent::ExitRequested { .. } | RunEvent::Exit => {
             exit_cleanup(app_handle);
             crash_report::clear_own_on_clean_exit();
@@ -805,8 +670,6 @@ pub(crate) fn exit_cleanup(app: &tauri::AppHandle) {
     ssh_service::disconnect(&host);
     host.shutdown();
     pty::kill_all();
-    #[cfg(feature = "spike")]
-    sse_replay::stop();
     graph_gen::graph_cancel();
     repo_clone::cancel_for_exit();
 }

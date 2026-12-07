@@ -364,9 +364,6 @@ export interface SettingsHost {
   /** Close-to-tray: closing the window hides it and keeps the core running. Needs a visible menu-bar icon. */
   getKeepRunning?(): Promise<boolean>;
   setKeepRunning?(on: boolean): Promise<boolean>;
-  /** The developer-tools switch (shows the Spike item in the toolbar): per viewer, applies at once. */
-  getDevTools?(): boolean;
-  setDevTools?(on: boolean): void;
   /** Sign-in/out through the shell's core client, which owns the tokens. */
   signIn?(email: string, password: string): Promise<void>;
   signOut?(): Promise<void>;

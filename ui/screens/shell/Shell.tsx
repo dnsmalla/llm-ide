@@ -1,4 +1,4 @@
-import { Suspense, memo, useCallback, useEffect, useMemo, useReducer, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { Suspense, memo, useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { HomeIcon, Icon, StatusBanner, type ThemeId } from "@llmide/ui-kit";
 import { AccountMenu, type AccountActions } from "./AccountMenu";
 import { forgetLocalSettings } from "./forget-device";
@@ -34,7 +34,7 @@ import { setTerminalDockOpen, toggleTerminalDock, useTerminalDockOpen } from "..
 import { computeGate, keptScreensText, sectionInert, serverHomeReachable, settingsReachableOverCoreDown, shouldMountSections } from "./gate";
 import { MissingScreen, screenFor } from "./screens";
 import { deepLinkSection } from "./deep-link.ts";
-import { SECTIONS, devToolsEnabled, enableDevToolsForSession, initialNav, isSelectable, isSelectableFor, localOnlyNotice, navReducer, sectionForShortcut, subscribeDevTools, visibleSectionsFor, type NavAction, type NavMode, type SectionDef, type SectionId } from "./sections";
+import { SECTIONS, initialNav, isSelectable, isSelectableFor, localOnlyNotice, navReducer, sectionForShortcut, visibleSectionsFor, type NavAction, type NavMode, type SectionDef, type SectionId } from "./sections";
 import { RemoteProjectBar } from "./RemoteProjectBar";
 import { getHubError, remoteBanner, subscribeHubError } from "./remote-status";
 import { bindRemoteSession } from "./remote-session";
@@ -65,32 +65,24 @@ export interface ShellProps {
   initialSection?: SectionId | null;
   /** Theme for this launch only (screenshot tooling); not persisted. */
   themeOverride?: ThemeId | null;
-  /** The Spike route: Phase 0 bench/graph/terminal/editor views (lazy). Receives no props. */
-  spike: ComponentType;
 }
 
 /** One mounted section: lazy screen inside its own error boundary and Suspense. */
-export const SectionSlot = memo(function SectionSlot({ def, active, projectRoot, mode, onOpenServerFolder, inert, spike: Spike }: { def: SectionDef; active: boolean; projectRoot: string | null; mode: NavMode; onOpenServerFolder?: () => void; inert: boolean; spike: ComponentType }) {
-  const Screen = def.id === "spike" ? null : screenFor(def.id, def.label);
+export const SectionSlot = memo(function SectionSlot({ def, active, projectRoot, mode, onOpenServerFolder, inert }: { def: SectionDef; active: boolean; projectRoot: string | null; mode: NavMode; onOpenServerFolder?: () => void; inert: boolean }) {
+  const Screen = screenFor(def.id, def.label);
   return (
     <div className="sh-section" hidden={!active} inert={inert || !active} data-section={def.id}>
       <SectionErrorBoundary name={def.label}>
         <Suspense fallback={<div className="sh-panel" role="status" aria-busy="true"><span className="sh-spinner" aria-hidden="true" /><p className="sh-panel-text sh-muted">Loading {def.label}…</p></div>}>
-          {def.id === "spike" ? <Spike /> : Screen ? <Screen active={active} projectRoot={projectRoot} mode={mode} onOpenServerFolder={onOpenServerFolder} /> : <MissingScreen name={def.label} />}
+          {Screen ? <Screen active={active} projectRoot={projectRoot} mode={mode} onOpenServerFolder={onOpenServerFolder} /> : <MissingScreen name={def.label} />}
         </Suspense>
       </SectionErrorBoundary>
     </div>
   );
 });
 
-export function Shell({ initialSection, themeOverride, spike }: ShellProps) {
-  const [nav, rawDispatch] = useReducer(navReducer, undefined, () => {
-    if (initialSection === "spike") enableDevToolsForSession(); // a spike launch needs its own item
-    return initialNav(initialSection ?? null);
-  });
-  // Developer tools (the Spike item) can be switched on while the app runs: re-render the nav when they change.
-  const [, bumpDev] = useReducer((n: number) => n + 1, 0);
-  useEffect(() => subscribeDevTools(() => bumpDev()), []);
+export function Shell({ initialSection, themeOverride }: ShellProps) {
+  const [nav, rawDispatch] = useReducer(navReducer, undefined, () => initialNav(initialSection ?? null));
   useEffect(() => { if (shellHost.isAvailable()) void syncLiveRecordingFromHost(); }, []);
   useEffect(() => {
     const onState = (e: Event) => { const d = (e as CustomEvent<{ open?: unknown; fits?: unknown }>).detail; setAssistant({ open: d?.open === true, fits: d?.fits !== false }); };
@@ -241,7 +233,6 @@ export function Shell({ initialSection, themeOverride, spike }: ShellProps) {
   const everUsable = useRef(false);
   const main = useRef<HTMLElement>(null);
 
-  const bypass = nav.active === "spike";
   const [sectionNotice, setSectionNotice] = useState<SectionNotice | null>(null);
   // Shown only on the section it was left on: navigating anywhere else clears it (declared before the effect that sets it).
   useEffect(() => setSectionNotice((n) => keepSectionNotice(n, nav.active)), [nav.active]);
@@ -265,15 +256,15 @@ export function Shell({ initialSection, themeOverride, spike }: ShellProps) {
     );
     return () => { live = false; };
   }, [view.down]);
-  const gate = computeGate({ view, signedIn: session.signedIn, everUsable: everUsable.current, bypass });
-  if (gate === "open" && !bypass) everUsable.current = true;
+  const gate = computeGate({ view, signedIn: session.signedIn, everUsable: everUsable.current });
+  if (gate === "open") everUsable.current = true;
   // ssh mode, link down: the server home (Welcome) and Settings stay mounted and interactive, because that is where the
   // user connects again, switches, or fixes the server or password. Under the core gate they sit under a slim notice.
   // `overlayHidden` lets the user bring the core-down panel back.
   const [overlayHidden, setOverlayHidden] = useState(false);
   useEffect(() => { setOverlayHidden(false); }, [nav.active]);
   const homeReachable = (serverHomeReachable(serverMode, sshLink, nav.active) || settingsReachableOverCoreDown(serverMode, gate, nav.active)) && !overlayHidden;
-  const mount = (shouldMountSections(gate, everUsable.current) || homeReachable) && (projectLoaded || bypass);
+  const mount = (shouldMountSections(gate, everUsable.current) || homeReachable) && projectLoaded;
 
   useEffect(() => {
     coreStatusStore.start();
@@ -479,7 +470,7 @@ export function Shell({ initialSection, themeOverride, spike }: ShellProps) {
         </button>
         {/* The first look (Welcome, no project open) shows no section menu: nothing there works before a project is open.
             Remote (hub) mode keeps it: its sections work from the hub without a local project. */}
-        {nav.active === "welcome" && !projectRoot && !remoteMode ? null : <SectionToolbar active={nav.active === "conflicts" ? "loop" : nav.active} onSelect={onSelect} devTools={devToolsEnabled()} mode={navMode} />}
+        {nav.active === "welcome" && !projectRoot && !remoteMode ? null : <SectionToolbar active={nav.active === "conflicts" ? "loop" : nav.active} onSelect={onSelect} mode={navMode} />}
         <SshBadge />
         {nav.active === "explorer" && (
           <button
@@ -536,7 +527,7 @@ export function Shell({ initialSection, themeOverride, spike }: ShellProps) {
           )}
           {mount &&
             visibleSections.filter((s) => nav.visited.includes(s.id)).map((def) => (
-              <SectionSlot key={`${def.id}:${def.id === "spike" ? "" : (project?.root ?? "")}`} def={def} active={nav.active === def.id} projectRoot={project?.root ?? null} mode={navMode} onOpenServerFolder={serverOpener} inert={sectionInert(gate, def.id, homeReachable)} spike={spike} />
+              <SectionSlot key={`${def.id}:${project?.root ?? ""}`} def={def} active={nav.active === def.id} projectRoot={project?.root ?? null} mode={navMode} onOpenServerFolder={serverOpener} inert={sectionInert(gate, def.id, homeReachable)} />
             ))}
           {gate === "core" && homeReachable && (
             <div className="sh-notice" role="status" data-testid="core-down-notice">

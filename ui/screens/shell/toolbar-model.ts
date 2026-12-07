@@ -1,6 +1,6 @@
 // The top toolbar's pure model (Mac `AppShell.shellToolbar` + `ToolbarToolButton`): which sections it lists and in
 // what order, the roving-focus rules, and the overflow partition for narrow windows. No React, no DOM: tested with node.
-import { SECTIONS, devToolsEnabled, visibleSectionsFor, type NavMode, type SectionDef, type SectionId } from "./sections";
+import { SECTIONS, visibleSectionsFor, type NavMode, type SectionDef, type SectionId } from "./sections";
 import { ALL_FEATURES, isSectionEnabled, type AppFeature } from "./features";
 
 /**
@@ -26,9 +26,8 @@ export function writeHiddenToolbar(hidden: Iterable<SectionId>, storage: Storage
 
 const BY_ID = new Map<string, SectionDef>(SECTIONS.map((s) => [s.id, s]));
 
-/** The sections the toolbar lists now: the Mac list, plus the developer-only Spike item when developer tools are on. */
+/** The sections the toolbar lists now (the Mac list). */
 export function toolbarSections(
-  devTools: boolean = devToolsEnabled(),
   usable: ReadonlySet<AppFeature> = new Set(ALL_FEATURES),
   hidden: ReadonlySet<SectionId> = readHiddenToolbar(),
   mode: NavMode = "local",
@@ -40,8 +39,6 @@ export function toolbarSections(
     // A section a hub cannot serve is not listed in remote mode: selecting it would show an empty main area.
     if (d && isSectionEnabled(d.id, usable) && !hidden.has(d.id) && (mode === "local" || visibleSectionsFor(mode).some((s) => s.id === d.id))) out.push(d);
   }
-  const spike = BY_ID.get("spike");
-  if (devTools && spike && mode === "local") out.push(spike);
   return out;
 }
 

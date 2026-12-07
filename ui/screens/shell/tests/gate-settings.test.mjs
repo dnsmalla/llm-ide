@@ -40,10 +40,10 @@ test("sections: only Settings is exempt from inert, and only while reachable", (
 test("rendered: Settings' section wrapper is visible and not inert while reachable; others are inert", () => {
   const settings = SECTIONS.find((s) => s.id === "settings");
   const explorer = SECTIONS.find((s) => s.id === "explorer");
-  const reachable = renderToStaticMarkup(h(SectionSlot, { def: settings, active: true, projectRoot: null, inert: sectionInert("core", "settings", true), spike: () => null }));
+  const reachable = renderToStaticMarkup(h(SectionSlot, { def: settings, active: true, projectRoot: null, inert: sectionInert("core", "settings", true) }));
   assert.match(reachable, /data-section="settings"/);
   assert.doesNotMatch(reachable, /\binert\b/, "Settings is not inert");
   assert.doesNotMatch(reachable, / hidden[ >=]/, "Settings is shown");
-  const other = renderToStaticMarkup(h(SectionSlot, { def: explorer, active: false, projectRoot: null, inert: sectionInert("core", "explorer", true), spike: () => null }));
+  const other = renderToStaticMarkup(h(SectionSlot, { def: explorer, active: false, projectRoot: null, inert: sectionInert("core", "explorer", true) }));
   assert.match(other, /\binert\b/);
 });

@@ -89,14 +89,14 @@ test("first run: Welcome, sign-in/register, New project scaffold + core registra
   // 2. The core is up but nobody is signed in: the gate shows the sign-in panel, not a blank screen.
   const client = m.createCoreClient({ baseUrl: () => core.base });
   const view = m.deriveStatusView({ status: m.normalizeCoreStatus({ url: core.base, state: "ready", trust: "spawned" }), pollError: null, everReady: false });
-  assert.equal(m.computeGate({ view, signedIn: client.getSnapshot().signedIn, everUsable: false, bypass: false }), "login");
+  assert.equal(m.computeGate({ view, signedIn: client.getSnapshot().signedIn, everUsable: false }), "login");
   assert.equal(await client.registrationOpen(), true, "a clean data directory allows creating the first account");
   const email = "first-run@example.com";
   const password = "first-run-password-123";
   await client.register(email, password, "First Run");
   const snap = await client.login(email, password);
   assert.equal(snap.signedIn, true);
-  assert.equal(m.computeGate({ view, signedIn: true, everUsable: false, bypass: false }), "open");
+  assert.equal(m.computeGate({ view, signedIn: true, everUsable: false }), "open");
 
   // 3. New project through the (fake) host: a bad name never reaches the dialog; a good one creates the scaffold,
   //    then the core is told (register + install skills) BEFORE the shell switches.

@@ -16,12 +16,9 @@ export interface GateInput {
   signedIn: boolean;
   /** True once the screens have been usable at least once (they stay mounted afterwards). */
   everUsable: boolean;
-  /** The Spike route needs neither the core nor a login. */
-  bypass: boolean;
 }
 
-export function computeGate({ view, signedIn, everUsable, bypass }: GateInput): Gate {
-  if (bypass) return "open";
+export function computeGate({ view, signedIn, everUsable }: GateInput): Gate {
   if (view.down) return view.fatal || !everUsable ? "core" : "restarting";
   return signedIn ? "open" : "login";
 }

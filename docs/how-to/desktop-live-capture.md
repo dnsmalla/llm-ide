@@ -24,7 +24,7 @@ These attribution statements are assumptions until the manual checklist confirms
 
 ## Recording a fixture
 
-Spike builds only: run `npm run tauri dev -- --features spike`, call `capture_dump_tree("us.zoom.xos")`, and find JSON under `capture-fixtures/`. Replace every name and caption with invented text before committing, then add `raw` and `clean` expectations under `desktop/src-tauri/tests/fixtures/captions/`.
+The tree-dump command (`capture_dump_tree`) was removed with the spike prototype; write the fixture by hand in the shape `capture_model.rs` reads. Replace every name and caption with invented text before committing, then add `raw` and `clean` expectations under `desktop/src-tauri/tests/fixtures/captions/`.
 
 ## Tests
 

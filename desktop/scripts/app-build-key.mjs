@@ -85,7 +85,7 @@ export function appBuildKey({ repo = REPO, env = process.env } = {}) {
     add('no-graph-kit\n');
   }
 
-  add(`env\0${env.LLMIDE_BUILD_FEATURES ?? ''}\0${env.LLMIDE_INCLUDE_SPIKE ?? ''}\n`);
+  add(`env\0${env.LLMIDE_BUILD_FEATURES ?? ''}\n`);
   // A toolchain change recompiles everything, so it must invalidate the stamp too.
   add(`tools\0${process.version}\0${tryRun('rustc', ['-V']) ?? 'no-rustc'}\0${process.platform}\0${process.arch}\n`);
   return key.digest('hex');

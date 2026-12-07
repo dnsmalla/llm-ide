@@ -36,7 +36,7 @@ test("a home whose feature is off resolves to Library, like the Mac's resolveHom
 test("home preference: default Explorer, only available sections, storage failures are harmless", () => {
   assert.equal(landing.readHome(), "explorer");
   assert.equal(landing.resolveHome("graph"), "graph");
-  for (const bad of ["issues", "autotasks", "spike", "welcome", "nope", "", null, undefined, 3]) assert.equal(landing.resolveHome(bad), "explorer", String(bad));
+  for (const bad of ["issues", "autotasks", "bogus", "welcome", "nope", "", null, undefined, 3]) assert.equal(landing.resolveHome(bad), "explorer", String(bad));
   assert.doesNotThrow(() => landing.storeHome("library"));
   assert.doesNotThrow(() => landing.storeHome("issues"));
   const store = new Map();
@@ -46,7 +46,7 @@ test("home preference: default Explorer, only available sections, storage failur
     assert.equal(landing.readHome(), "library");
     landing.storeHome("issues"); // disabled: ignored
     assert.equal(landing.readHome(), "library");
-    store.set("llmide.home", "spike");
+    store.set("llmide.home", "bogus");
     assert.equal(landing.readHome(), "explorer");
     globalThis.localStorage = { getItem() { throw new Error("blocked"); }, setItem() { throw new Error("blocked"); } };
     assert.equal(landing.readHome(), "explorer");

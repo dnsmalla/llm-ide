@@ -157,15 +157,6 @@ test('a tag release never requires or uses a DESKTOP_WIN_* secret and has exactl
   assert.match(pub, /name: SHA256SUMS \(unsigned dry run only\)\n\s+if: env\.SIGNED != 'true'/);
 });
 
-test('autobench: manual only, spike feature never in the release workflow', () => {
-  const ab = readFileSync(join(WF, 'desktop-autobench.yml'), 'utf8');
-  assert.match(ab, /workflow_dispatch:/);
-  assert.doesNotMatch(ab, /\bpush:|pull_request:/);
-  assert.match(ab, /--features spike/);
-  assert.match(ab, /LLMIDE_POC_AUTOBENCH: all/);
-  assert.doesNotMatch(rel(), /--features spike/);
-});
-
 test('final review: the frontend SBOM reads the lockfile only, and Windows signing needs a signed run', () => {
   const y = readFileSync(new URL('../../.github/workflows/desktop-release.yml', import.meta.url), 'utf8');
   assert.match(y, /npm sbom --prefix desktop --omit dev --package-lock-only/);

@@ -98,10 +98,9 @@ describe('appBuildKey', () => {
     assert.equal(key(), base);
   });
 
-  it('changes with LLMIDE_BUILD_FEATURES and LLMIDE_INCLUDE_SPIKE', () => {
+  it('changes with LLMIDE_BUILD_FEATURES', () => {
     const { key } = makeRepo();
     assert.notEqual(key({ LLMIDE_BUILD_FEATURES: 'kb' }), key({}));
-    assert.notEqual(key({ LLMIDE_INCLUDE_SPIKE: '1' }), key({}));
   });
 
   it('does not throw on an untracked nested git repo, and includes it', () => {

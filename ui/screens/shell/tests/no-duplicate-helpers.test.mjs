@@ -15,20 +15,11 @@ const ISRECORD_HOME = "ui/kit/src/decode.ts";
 
 /**
  * Files and folders (relative to the repo root) that may value-import "@tauri-apps/api" or "@tauri-apps/api/core".
- * main.tsx installs the bridge; tauriChannel.ts hands screens a Channel; bench/ and spike/ are measurement code.
- * The listed views predate the rule: this list may only shrink, never grow. New code uses `invokeHost`.
+ * main.tsx installs the bridge; tauriChannel.ts hands screens a Channel. New code uses `invokeHost`; this list may only shrink, never grow.
  */
 const INVOKE_ALLOWED = [
   "desktop/src/main.tsx",
   "desktop/src/tauriChannel.ts",
-  "desktop/src/bench/",
-  "desktop/src/spike/",
-  "desktop/src/chat/replay.ts",
-  "desktop/src/graph/sources.ts",
-  "desktop/src/views/ChatView.tsx",
-  "desktop/src/views/EditorView.tsx",
-  "desktop/src/views/GraphView.tsx",
-  "desktop/src/views/TerminalView.tsx",
 ];
 
 function sources(dir) {

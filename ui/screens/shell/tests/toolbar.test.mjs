@@ -14,10 +14,8 @@ const plat = await load("platform.ts");
 const { SectionToolbar } = await load("Toolbar.tsx");
 const { accountMenuItems, SignOutDialog, AccountMenu, SIGN_OUT_TITLE, SIGN_OUT_BODY } = await load("AccountMenu.tsx");
 
-test("toolbar sections follow TOOLBAR_IDS; developer tools append Spike", () => {
-  assert.deepEqual(tb.toolbarSections(false).map((d) => d.id), [...tb.TOOLBAR_IDS]);
-  assert.equal(tb.toolbarSections(true).at(-1).id, "spike", "developer tools append Spike");
-  assert.equal(tb.toolbarSections(true).length, tb.TOOLBAR_IDS.length + 1);
+test("toolbar sections follow TOOLBAR_IDS", () => {
+  assert.deepEqual(tb.toolbarSections().map((d) => d.id), [...tb.TOOLBAR_IDS]);
 });
 
 test("account menu rows and their order", () => {
@@ -130,8 +128,7 @@ test("window chrome config: overlay title bar on, drag permission granted, no br
 // ---- markup ------------------------------------------------------------------------------------------------------
 
 test("toolbar markup: role=toolbar, aria-current on the active item, disabled items announced, one tab stop", () => {
-  nav.setDevTools(false);
-  const out = html(h(SectionToolbar, { active: "library", onSelect() {}, devTools: false }));
+  const out = html(h(SectionToolbar, { active: "library", onSelect() {} }));
   assert.match(out, /role="toolbar"[^>]*aria-label="Sections"[^>]*aria-orientation="horizontal"/);
   assert.match(out, /data-tauri-drag-region/);
   const labels = [...out.matchAll(/<span class="sh-tool-label">([^<]*)<\/span>/g)].map((m) => m[1]);
@@ -142,10 +139,8 @@ test("toolbar markup: role=toolbar, aria-current on the active item, disabled it
   assert.match(out, /data-tb-id="library"[^>]*tabindex="0"/);
   for (const id of ["autotasks", "loop"]) assert.doesNotMatch(out, new RegExp(`aria-disabled="true"[^>]*data-tb-id="${id}"|data-tb-id="${id}"[^>]*aria-disabled="true"`), `${id} is a real screen`);
   assert.equal((out.match(/Soon/g) ?? []).length, 0);
-  assert.doesNotMatch(out, /Spike/);
-  assert.match(html(h(SectionToolbar, { active: "welcome", onSelect() {}, devTools: true })), /Spike/);
   // Active section outside the toolbar (Home, Chat, Settings): the first enabled item is the tab stop.
-  const home = html(h(SectionToolbar, { active: "chat", onSelect() {}, devTools: false }));
+  const home = html(h(SectionToolbar, { active: "chat", onSelect() {} }));
   assert.equal((home.match(/aria-current="page"/g) ?? []).length, 0);
   assert.match(home, /data-tb-id="explorer"[^>]*tabindex="0"/);
 });
@@ -158,21 +153,6 @@ test("sign-out dialog: alert dialog with Cancel first, text from the Mac wording
   assert.ok(out.indexOf("Cancel") < out.indexOf(">Sign out<"), "Cancel precedes the destructive action");
   const both = html(h(SignOutDialog, { onCancel() {}, onConfirm() {}, onForget() {} }));
   assert.match(both, />Sign out and forget this device</);
-});
-
-test("Settings > General developer-tools switch: the adapter exposes it only when wired, and it drives Spike", async () => {
-  const { createSettingsEnv } = await load("settings-adapter.ts");
-  const base = { core: {}, coreStatus: () => null, invoke: async () => null, hostAvailable: () => false, activeProjectRoot: () => null, theme: { get: () => "dark", set() {} }, appVersion: () => "t", platform: () => "x", clipboard: () => null };
-  assert.equal(createSettingsEnv(base).host.getDevTools, undefined, "not wired: no switch");
-  nav.setDevTools(false);
-  const env = createSettingsEnv({ ...base, devTools: { get: nav.devToolsEnabled, set: nav.setDevTools } });
-  assert.equal(env.host.getDevTools(), false);
-  env.host.setDevTools(true);
-  assert.equal(env.host.getDevTools(), true);
-  assert.equal(tb.toolbarSections(nav.devToolsEnabled()).at(-1).id, "spike", "the toolbar follows the flag");
-  env.host.setDevTools(false);
-  assert.equal(nav.devToolsEnabled(), false);
-  assert.equal(tb.toolbarSections(nav.devToolsEnabled()).some((d) => d.id === "spike"), false);
 });
 
 test("sign-out copy says what forget removes and what stays (no claim that keys or repos stay unless forgotten)", () => {
@@ -196,9 +176,9 @@ test("sign-out copy names exactly what sign-out removes, in plain words (no 'cha
 });
 
 test("the toolbar lists no local-only section in remote mode", () => {
-  const ids = tb.toolbarSections(false, undefined, new Set(), "remote").map((d) => d.id);
+  const ids = tb.toolbarSections(undefined, new Set(), "remote").map((d) => d.id);
   assert.ok(ids.every((id) => ["welcome","issues","gantt","library","chat","settings"].includes(id)));
-  assert.ok(tb.toolbarSections(false, undefined, new Set(), "local").some((d) => d.id === "explorer"));
+  assert.ok(tb.toolbarSections(undefined, new Set(), "local").some((d) => d.id === "explorer"));
 });
 
 test("an update install or rebuild waits while a Loop run is live or queued (the host only sees a step that executes)", async () => {

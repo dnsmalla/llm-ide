@@ -12,14 +12,13 @@ use crate::workspace_backend::{self, Connector, Remote};
 
 pub(crate) use llmide_workspace_core::project::graph::read_within;
 
-/// Used when neither `LLMIDE_POC_PROJECT_ROOT` nor `LLMIDE_POC_GRAPH` is set: the
-/// spike's default project (the frontend's default graph path lives under it).
+/// Debug builds only: used when neither `LLMIDE_POC_PROJECT_ROOT` nor `LLMIDE_POC_GRAPH` is set.
 #[cfg(debug_assertions)]
 const DEFAULT_PROJECT_REL: &str = "Desktop/LLM/code/affiliate";
 
 /// The active project root: the folder opened through `project_open*` (host dialog).
 /// Debug builds only fall back to `LLMIDE_POC_PROJECT_ROOT`, the parent of
-/// `LLMIDE_POC_GRAPH`, then the spike's default project under `$HOME`; a release
+/// `LLMIDE_POC_GRAPH`, then a default project under `$HOME`; a release
 /// build has no environment or default root, so nothing is readable until the user
 /// opens a project.
 /// SSH branch of `read_graph_file`: the helper reads `path` under the open server folder with `graph_read`.

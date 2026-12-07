@@ -71,7 +71,7 @@ for all three themes (`tests/contrast.test.mjs`; light `textMuted` was darkened 
 
 - `EditorTabBar`: `role="tab"` wraps two buttons (select and close), which a screen
   reader announces awkwardly. Restructure at the first K3 screen that uses it.
-- `LibrarySidebar` and `SelectItemEmpty` carry the spike's demo content (hard-coded
+- `LibrarySidebar` and `SelectItemEmpty` carry demo content (hard-coded
   sections and counts). They are layout fixtures until Library's real data arrives (K3).
 
 ## Icons

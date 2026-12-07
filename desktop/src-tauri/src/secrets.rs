@@ -144,8 +144,8 @@ impl SecretBackend for OsBackend {
 
 /// `memory` selects the in-process store; unset or empty selects the OS store.
 ///
-/// The in-process store is allowed in release builds too: the packaged-app smoke test and the autobench of the
-/// release pipeline launch the real release binary with it, because a CI runner has no usable OS keychain. What a
+/// The in-process store is allowed in release builds too: the packaged-app smoke test of the
+/// release pipeline launches the real release binary with it, because a CI runner has no usable OS keychain. What a
 /// release build must not do is use it SILENTLY (it forgets everything at exit, so the core gets fresh secrets and an
 /// unreadable vault on every launch), so there it is announced on stderr.
 pub fn backend_from_env(value: Option<&str>) -> Result<Box<dyn SecretBackend>, SecretError> {
