@@ -90,6 +90,7 @@ const NON_WIRE_TYPE_LITERALS = new Set([
   'adaptive',                 // sdk/engine.mjs — SDK option thinking: { type: 'adaptive', display: 'summarized' }
   'json_schema',              // sdk/loop-agent.mjs — SDK option outputFormat: { type: 'json_schema', schema } (API 171)
   'custom',                   // sdk/engine.mjs — systemPrompt: { type: 'custom' } (LLMIDE_V2_COMPACT_PROMPT)
+  'language',                 // routes/host-api/talk.mjs — Intl.DisplayNames option { type: 'language' }, names the Talk practice language
   'function',                 // runtime/openai-tools.mjs — OpenAI tool definition
   'web_fetch_tool_result',    // tools/handlers/fetch-url.mjs — Anthropic content block
   'web_fetch_result',
