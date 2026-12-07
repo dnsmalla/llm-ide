@@ -52,7 +52,9 @@ export const LOOP_GREP_SECRET_EXCLUSIONS = Object.freeze([
     'id_rsa', 'id_ed25519', 'id_dsa', '.git-credentials', '.pypirc', 'credentials.json',
     'credentials.toml', 'terraform.tfstate', 'terraform.tfstate.backup'].map((b) => `!**/${anyCase(b)}`),
   ...['.pem', '.key', '.p12', '.pfx', '.keystore', '.p8'].map((e) => `!**/*${anyCase(e)}`),
-  ...['.git', '.ssh', '.aws', '.gnupg', '.docker', '.kube'].map((d) => `!**/${anyCase(d)}/**`),
+  ...['.git', '.ssh', '.aws', '.gnupg', '.docker', '.kube', '.azure', '.config/gh', '.config/glab-cli', '.config/gcloud']
+    .map((d) => `!**/${anyCase(d)}/**`),
+  '!**/gh/hosts.yml', '!**/glab-cli/config.yml',
 ]);
 
 /** Grep's input with the secret exclusions appended to its `glob`. */

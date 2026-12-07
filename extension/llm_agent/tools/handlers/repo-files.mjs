@@ -33,7 +33,10 @@ const SKIP_DIRS = new Set([
   '.next', 'Pods', 'vendor', '.venv', '.svn', '.hg', '.idea', '.gradle',
 ]);
 // Path SEGMENTS whose presence denies the whole path (secret stores).
-const DENY_SEGMENTS = new Set(['.git', '.ssh', '.aws', '.gnupg', '.docker', '.kube']);
+const DENY_SEGMENTS = new Set(['.git', '.ssh', '.aws', '.gnupg', '.docker', '.kube', '.azure']);
+// Multi-segment secret stores (CLI token files), matched on segment boundaries.
+const DENY_SUBPATHS = ['.config/gh', '.config/glab-cli', '.config/gcloud', 'gh/hosts.yml', 'glab-cli/config.yml']
+  .map((p) => sep + p.split('/').join(sep) + sep);
 // NOTE: package-registry and git tokens live in these files in plain text; the Loop and chat must never read them.
 const DENY_BASENAMES = new Set([
   '.npmrc', '.netrc', 'id_rsa', 'id_ed25519', 'id_dsa', '.pgpass', '.bash_history', '.zsh_history',
@@ -58,6 +61,7 @@ function isWithin(child, root) {
 export function isDeniedPath(absPath) {
   const lower = absPath.toLowerCase();
   if (lower.split(sep).some((s) => DENY_SEGMENTS.has(s))) return true;
+  if (DENY_SUBPATHS.some((sp) => (lower + sep).includes(sp))) return true;
   const base = basename(lower);
   if (DENY_BASENAMES.has(base)) return true;
   if (base === '.env' || base.startsWith('.env.')) return true; // .env, .env.local, …

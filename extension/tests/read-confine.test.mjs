@@ -87,3 +87,19 @@ test('a Go-style credentials/ package stays searchable; credentials.json stays e
   assert.doesNotMatch(grep.hookSpecificOutput.updatedInput.glob, /(^|\s)!\*\*\/credentials(\s|$)/);
   assert.match(readToolRefusal('Read', { file_path: path.join(root, 'credentials.json') }, [root]), /refused/);
 });
+
+test('broad globs stay allowed (names are listed by design; contents are what is denied), CLI token paths are refused', () => {
+  for (const pattern of ['**/gh/hosts.yml', '**/.config/gh/*', '**/.azure/**']) {
+    assert.match(readToolRefusal('Glob', { pattern }, [root]) ?? '', /secret/, pattern);
+  }
+  for (const pattern of ['src/**/*.ts', '*.md', '**/*', '**/*.json', '**/*.toml', '**/.*', '**/*rc', 'credentials/**/*.js']) {
+    assert.equal(readToolRefusal('Glob', { pattern }, [root]), null, pattern);
+  }
+});
+
+test('CLI token folders are denied to Read and excluded from Grep', () => {
+  assert.match(readToolRefusal('Read', { file_path: path.join(root, '.config', 'gh', 'hosts.yml') }, [root]), /refused/);
+  assert.match(readToolRefusal('Read', { file_path: path.join(root, '.azure', 'x') }, [root]), /refused/);
+  assert.equal(readToolRefusal('Read', { file_path: path.join(root, 'credentials', 'a.js') }, [root]), null);
+  assert.ok(LOOP_GREP_SECRET_EXCLUSIONS.includes('!**/gh/hosts.yml'));
+});
