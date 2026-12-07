@@ -19,7 +19,7 @@ Tool results (knip 6, jscpd 4, cargo check, name-reference scan):
 |---|---|---|
 | Symbols referenced nowhere | 15 | 50 |
 | Production exports only tests call | 257 (ext 139, ui 118) | 1,430 + their tests |
-| Unused files (hand-checked) | 2 (`connectors/structure-graph.mjs`, `routes/bus/sequence.mjs`) | 150 |
+| Unused files (hand-checked) | 0: `routes/bus/sequence.mjs` is used by the bus conformance gate; `connectors/structure-graph.mjs` moved to `graphkit/` and is live since 6930cc829 (keep it, `ingestStructureGraph`, `MAX_NODES_PER_REQUEST`, `getCodeGraphMeta`, `graphkit/paths.mjs codeChildNames`) | 0 |
 | Copy-paste blocks >= 12 lines, source only | 76 | 1,366 |
 | Copy-paste blocks in tests | 157 | ~2,900 |
 | Rust private dead code | 0 (compiler); 13 `allow(dead_code/unused)` to recheck | ? |
