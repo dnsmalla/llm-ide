@@ -385,7 +385,7 @@ fn sandbox_command(command: &str, wt: &Path, dir: &Path, no_sandbox: bool, bwrap
         ));
     }
     let Some(bwrap) = bwrap else {
-        return Err(UNCONFINED_REFUSAL.into());
+        return Err(unconfined_refusal().into());
     };
     let home = std::env::var_os("HOME").map(PathBuf::from).ok_or("HOME is not set")?;
     ensure_cargo_caches(&home)?;
@@ -395,11 +395,23 @@ fn sandbox_command(command: &str, wt: &Path, dir: &Path, no_sandbox: bool, bwrap
     Ok(format!("env -u SSH_AUTH_SOCK {} {} -- sh -c {}", sh_quote(&bwrap.to_string_lossy()), args.join(" "), sh_quote(command)))
 }
 
-/// Why a verify run cannot be confined. Shared by the prepare-time check and the verify-time backstop, so both refuse
+/// Why a verify run cannot be confined, for the given target OS. Linux is the only platform with a bubblewrap sandbox to
+/// install; elsewhere the text must not point the user at a tool that does not exist there.
+fn unconfined_refusal_for(os: &str) -> &'static str {
+    if os == "linux" {
+        "Self-Heal verify needs bubblewrap (bwrap) installed and able to start, so it cannot run the agent's code confined here. \
+         Install it, or set LLMIDE_SELF_HEAL_NO_SANDBOX=1 to run verify unsandboxed (the code then runs with your full account)."
+    } else {
+        "Self-Heal verify has no sandbox on this platform; set LLMIDE_SELF_HEAL_NO_SANDBOX=1 to run it unsandboxed \
+         (the code then runs with your full account)."
+    }
+}
+
+/// The refusal for the running build. Shared by the prepare-time check and the verify-time backstop, so both refuse
 /// with the same words.
-const UNCONFINED_REFUSAL: &str =
-    "Self-Heal verify needs bubblewrap (bwrap) installed and able to start, so it cannot run the agent's code confined here. \
-     Install it, or set LLMIDE_SELF_HEAL_NO_SANDBOX=1 to run verify unsandboxed (the code then runs with your full account).";
+fn unconfined_refusal() -> &'static str {
+    unconfined_refusal_for(std::env::consts::OS)
+}
 
 /// Parses the `LLMIDE_SELF_HEAL_NO_SANDBOX` value. Only `1` or `true` (any case, surrounding whitespace ignored) opt in;
 /// `0`, an empty value or any other text keeps the sandbox on. Presence alone must not disable it: the refusal text
@@ -422,7 +434,7 @@ fn confinement_refusal(no_sandbox: bool, bwrap_usable: bool) -> Option<&'static 
     if no_sandbox || cfg!(target_os = "macos") || bwrap_usable {
         None
     } else {
-        Some(UNCONFINED_REFUSAL)
+        Some(unconfined_refusal())
     }
 }
 
@@ -1167,7 +1179,7 @@ mod tests {
     #[cfg(not(target_os = "macos"))]
     #[test]
     fn prepare_refuses_before_the_agent_when_verify_could_not_be_confined() {
-        assert!(confinement_refusal(false, false).is_some_and(|m| m.contains("bubblewrap")));
+        assert_eq!(confinement_refusal(false, false), Some(unconfined_refusal()));
         assert!(confinement_refusal(true, false).is_none(), "the explicit opt-in passes");
         assert!(confinement_refusal(false, true).is_none(), "a usable bwrap passes");
     }
@@ -1192,9 +1204,26 @@ mod tests {
         let wt = Path::new("/nonexistent/self-heal-wt");
         let dir = Path::new("/nonexistent/self-heal-dir");
         let e = sandbox_command("bash verify.sh", wt, dir, false, None).unwrap_err();
-        assert!(e.contains("bubblewrap") && e.contains("LLMIDE_SELF_HEAL_NO_SANDBOX=1"), "{e}");
+        assert_eq!(e, unconfined_refusal());
+        assert!(e.contains("LLMIDE_SELF_HEAL_NO_SANDBOX=1"), "{e}");
         let opted_in = sandbox_command("bash verify.sh", wt, dir, true, None).unwrap();
         assert!(opted_in.contains("not sandboxed") && opted_in.ends_with("bash verify.sh"), "{opted_in}");
+    }
+
+    /// The refusal names bubblewrap only on Linux; other targets get the no-sandbox text. Pure, so it runs on every OS.
+    #[test]
+    fn unconfined_refusal_names_bubblewrap_only_on_linux() {
+        let linux = unconfined_refusal_for("linux");
+        assert!(linux.contains("bubblewrap") && linux.contains("LLMIDE_SELF_HEAL_NO_SANDBOX=1"), "{linux}");
+        for os in ["windows", "freebsd"] {
+            let text = unconfined_refusal_for(os);
+            assert!(!text.contains("bubblewrap"), "{os}: {text}");
+            assert_eq!(
+                text,
+                "Self-Heal verify has no sandbox on this platform; set LLMIDE_SELF_HEAL_NO_SANDBOX=1 to run it unsandboxed \
+                 (the code then runs with your full account).",
+            );
+        }
     }
 
     #[test]
