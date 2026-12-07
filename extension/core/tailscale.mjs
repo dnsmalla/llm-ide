@@ -15,9 +15,27 @@ export function isTailscaleAddress(ip) {
   return octets[0] === 100 && octets[1] >= 64 && octets[1] <= 127;
 }
 
-/** The first non-internal IPv4 in `ifaces` (shape of os.networkInterfaces()) that is a Tailscale address, or null. */
-export function tailscaleIPv4(ifaces) {
-  for (const list of Object.values(ifaces ?? {})) {
+// The interface names Tailscale creates per platform. The CGNAT range alone is not proof: carrier NAT, some clouds and
+// other VPNs also hand out 100.64.0.0/10 addresses, so an address counts only on an interface Tailscale names.
+// NOTE: Linux names it tailscale0 (userspace mode has no interface and so no listener, which fails closed). macOS
+// runs the Tailscale network extension on a utun*; Windows names its adapter "Tailscale".
+const TAILSCALE_IFACE_BY_PLATFORM = Object.freeze({
+  linux: /^tailscale\d*$/,
+  darwin: /^utun\d+$/,
+  win32: /^Tailscale$/,
+});
+
+/**
+ * The Tailscale IPv4 on this machine, or null. Fails closed: a platform without a known Tailscale interface name, or an
+ * address on any other interface, gives null, so the Host API listener does not start instead of binding a non-Tailscale address.
+ * @param ifaces Shape of os.networkInterfaces(): interface name -> address list.
+ * @param platform process.platform by default; injectable so each platform can be tested on any host.
+ */
+export function tailscaleIPv4(ifaces, platform = process.platform) {
+  const named = TAILSCALE_IFACE_BY_PLATFORM[platform];
+  if (!named) return null;
+  for (const [name, list] of Object.entries(ifaces ?? {})) {
+    if (!named.test(name)) continue;
     for (const a of list ?? []) {
       if (a.internal || (a.family !== 'IPv4' && a.family !== 4)) continue;
       if (isTailscaleAddress(a.address)) return a.address;
@@ -28,8 +46,8 @@ export function tailscaleIPv4(ifaces) {
 
 /** The Host API bind host: loopback for plaintext; every interface for TLS; with `tailscaleOnly` (TLS) the Tailscale
  *  address alone, or null when there is none (the listener must not start). */
-export function hostApiBindHost({ tls, tailscaleOnly, interfaces }) {
+export function hostApiBindHost({ tls, tailscaleOnly, interfaces, platform = process.platform }) {
   if (!tls) return '127.0.0.1';
   if (!tailscaleOnly) return '0.0.0.0';
-  return tailscaleIPv4(interfaces);
+  return tailscaleIPv4(interfaces, platform);
 }
