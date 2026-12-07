@@ -206,6 +206,15 @@ test("an update install or rebuild waits while a Loop run is live or queued (the
   const { loopWorkRunning, LOOP_BUSY_RESTART } = await load("settings-adapter.ts");
   assert.equal(await loopWorkRunning(async () => ({ liveRuns: () => [{ runId: "r" }] })), true);
   assert.equal(await loopWorkRunning(async () => ({ liveRuns: () => [] })), false);
-  assert.equal(await loopWorkRunning(async () => { throw new Error("chunk failed"); }), true, "unknown counts as busy");
+  const warnings = [];
+  const originalWarn = console.warn;
+  console.warn = (...args) => warnings.push(args);
+  try {
+    assert.equal(await loopWorkRunning(async () => { throw new Error("chunk failed"); }), false, "a module that cannot load has no runs");
+  } finally {
+    console.warn = originalWarn;
+  }
+  assert.equal(warnings.length, 1, "the failed import is logged once");
+  assert.equal(await loopWorkRunning(async () => ({ liveRuns: () => { throw new Error("state unreadable"); } })), true, "an unreadable run state counts as busy");
   assert.match(LOOP_BUSY_RESTART, /Loop run is in progress/);
 });
