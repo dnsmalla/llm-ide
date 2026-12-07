@@ -122,6 +122,62 @@ export function isExtensionRoute(url) {
 }
 
 /**
+ * Shared body of the Claude and Codex plugin import routes: validate, import
+ * with the trust check, drop any git/marketplace record, reload, audit.
+ */
+async function handlePluginImport(req, res, { db, logger, requestId, bodyLimit, ip, ua }, { prefix, auditAction, importArgs, importPlugin }) {
+  { const d = authorizeAction(db, req.user?.id, 'install', { req }); if (!d.ok) { send(res, d.status, { error: { code: d.code, message: d.message } }); return; } }
+  let body;
+  try { body = await readJson(req, bodyLimit); }
+  catch { send(res, 400, { error: { code: 'VALIDATION_FAILED', message: 'Invalid JSON body' } }); return; }
+  if (!body || !body.name || !body.source) {
+    send(res, 400, { error: { code: 'VALIDATION_FAILED', message: 'name and source required' } });
+    return;
+  }
+  if (!['installed', 'marketplace'].includes(body.source)) {
+    send(res, 400, { error: { code: 'VALIDATION_FAILED', message: 'source must be installed or marketplace' } });
+    return;
+  }
+  // Validate plugin name to prevent path traversal
+  if (!/^[a-z][a-z0-9-]{1,40}$/.test(body.name)) {
+    send(res, 400, { error: { code: 'VALIDATION_FAILED', message: 'Invalid plugin name' } });
+    return;
+  }
+  const args = importArgs(body);
+  const { importWithTrustCheck } = await import('../plugins/import-trust.mjs');
+  const { defaultPluginDir } = await import('../plugins/loader.mjs');
+  const { clearHooksTrustForPlugin } = await import('../plugins/state.mjs');
+  const { clearPluginMcpConsents } = await import('../mcp/state.mjs');
+  // A re-import over an existing copy can swap in new hooks/MCP servers;
+  // trust granted to the old executables must not carry over.
+  const mnName = body.name.startsWith(prefix) ? body.name : `${prefix}${body.name}`;
+  const result = importWithTrustCheck({
+    dir: join(defaultPluginDir(), mnName),
+    doImport: () => importPlugin(args),
+    clearTrust: clearHooksTrustForPlugin,
+    clearMcpConsents: clearPluginMcpConsents,
+  });
+  if (!result.ok) {
+    send(res, 404, { error: { code: 'NOT_FOUND', message: result.error } });
+    return;
+  }
+  // An import that overwrote a same-named dir must not keep a git/marketplace record.
+  try {
+    (await import('../plugins/source-store.mjs')).removeSource(result.plugin.name);
+  } catch (err) {
+    logger.warn('plugin source record removal failed', { plugin: result.plugin.name, error: err.message });
+  }
+  const { reloadPlugins } = await import('../llm_agent/skills/index.mjs');
+  reloadPlugins();
+  safeAudit(db, {
+    userId: req.user.id, requestId, ip, userAgent: ua,
+    action: auditAction, resource: result.plugin.name, outcome: 'success',
+    detail: { source: body.source, version: result.plugin.version },
+  });
+  send(res, 200, result);
+}
+
+/**
  * Handle one extension route. Mirrors handleAuth's contract: writes the
  * response itself and returns; thrown errors are the caller's to map.
  */
@@ -425,63 +481,22 @@ export async function handleExtensionRoute(req, res, { db, logger, requestId }) 
   }
 
   if (method === 'POST' && url === '/auth/me/claude-plugins/import') {
-    { const d = authorizeAction(db, req.user?.id, 'install', { req }); if (!d.ok) { send(res, d.status, { error: { code: d.code, message: d.message } }); return; } }
-    let body;
-    try { body = await readJson(req, bodyLimit); }
-    catch { send(res, 400, { error: { code: 'VALIDATION_FAILED', message: 'Invalid JSON body' } }); return; }
-    if (!body || !body.name || !body.source) {
-      send(res, 400, { error: { code: 'VALIDATION_FAILED', message: 'name and source required' } });
-      return;
-    }
-    if (!['installed', 'marketplace'].includes(body.source)) {
-      send(res, 400, { error: { code: 'VALIDATION_FAILED', message: 'source must be installed or marketplace' } });
-      return;
-    }
-    // Validate plugin name to prevent path traversal
-    if (!/^[a-z][a-z0-9-]{1,40}$/.test(body.name)) {
-      send(res, 400, { error: { code: 'VALIDATION_FAILED', message: 'Invalid plugin name' } });
-      return;
-    }
-    const { importPlugin, scanInstalled } = await import('../plugins/claude-adapter.mjs');
-    // An installed import is stamped with the Claude install it copied, so the
-    // update check can tell "Claude is ahead" from "same version". Without the
-    // stamp every route import reads as Tier 1 forever. Marketplace imports
-    // have no Claude install to stamp from.
-    const installed = body.source === 'installed' ? scanInstalled().find((p) => p.name === body.name) : null;
-    const { importWithTrustCheck } = await import('../plugins/import-trust.mjs');
-    const { defaultPluginDir } = await import('../plugins/loader.mjs');
-    const { clearHooksTrustForPlugin } = await import('../plugins/state.mjs');
-    const { clearPluginMcpConsents } = await import('../mcp/state.mjs');
-    // A re-import over an existing copy can swap in new hooks/MCP servers;
-    // trust granted to the old executables must not carry over.
-    const mnName = body.name.startsWith('claude-') ? body.name : `claude-${body.name}`;
-    const result = importWithTrustCheck({
-      dir: join(defaultPluginDir(), mnName),
-      doImport: () => importPlugin({
-        source: body.source, name: body.name,
-        ...(installed ? { installPath: installed.installPath, sourceVersion: installed.version, scope: installed.scope ?? null } : {}),
-      }),
-      clearTrust: clearHooksTrustForPlugin,
-      clearMcpConsents: clearPluginMcpConsents,
+    const adapter = await import('../plugins/claude-adapter.mjs');
+    await handlePluginImport(req, res, { db, logger, requestId, bodyLimit, ip, ua }, {
+      prefix: 'claude-', auditAction: 'claude-plugin.import',
+      // An installed import is stamped with the Claude install it copied, so the
+      // update check can tell "Claude is ahead" from "same version". Without the
+      // stamp every route import reads as Tier 1 forever. Marketplace imports
+      // have no Claude install to stamp from.
+      importArgs: (body) => {
+        const installed = body.source === 'installed' ? adapter.scanInstalled().find((p) => p.name === body.name) : null;
+        return {
+          source: body.source, name: body.name,
+          ...(installed ? { installPath: installed.installPath, sourceVersion: installed.version, scope: installed.scope ?? null } : {}),
+        };
+      },
+      importPlugin: adapter.importPlugin,
     });
-    if (!result.ok) {
-      send(res, 404, { error: { code: 'NOT_FOUND', message: result.error } });
-      return;
-    }
-    // An import that overwrote a same-named dir must not keep a git/marketplace record.
-    try {
-      (await import('../plugins/source-store.mjs')).removeSource(result.plugin.name);
-    } catch (err) {
-      logger.warn('plugin source record removal failed', { plugin: result.plugin.name, error: err.message });
-    }
-    const { reloadPlugins } = await import('../llm_agent/skills/index.mjs');
-    reloadPlugins();
-    safeAudit(db, {
-      userId: req.user.id, requestId, ip, userAgent: ua,
-      action: 'claude-plugin.import', resource: result.plugin.name, outcome: 'success',
-      detail: { source: body.source, version: result.plugin.version },
-    });
-    send(res, 200, result);
     return;
   }
 
@@ -580,53 +595,12 @@ export async function handleExtensionRoute(req, res, { db, logger, requestId }) 
   }
 
   if (method === 'POST' && url === '/auth/me/codex-plugins/import') {
-    { const d = authorizeAction(db, req.user?.id, 'install', { req }); if (!d.ok) { send(res, d.status, { error: { code: d.code, message: d.message } }); return; } }
-    let body;
-    try { body = await readJson(req, bodyLimit); }
-    catch { send(res, 400, { error: { code: 'VALIDATION_FAILED', message: 'Invalid JSON body' } }); return; }
-    if (!body || !body.name || !body.source) {
-      send(res, 400, { error: { code: 'VALIDATION_FAILED', message: 'name and source required' } });
-      return;
-    }
-    if (!['installed', 'marketplace'].includes(body.source)) {
-      send(res, 400, { error: { code: 'VALIDATION_FAILED', message: 'source must be installed or marketplace' } });
-      return;
-    }
-    if (!/^[a-z][a-z0-9-]{1,40}$/.test(body.name)) {
-      send(res, 400, { error: { code: 'VALIDATION_FAILED', message: 'Invalid plugin name' } });
-      return;
-    }
     const { importPlugin } = await import('../plugins/codex-adapter.mjs');
-    const { importWithTrustCheck } = await import('../plugins/import-trust.mjs');
-    const { defaultPluginDir } = await import('../plugins/loader.mjs');
-    const { clearHooksTrustForPlugin } = await import('../plugins/state.mjs');
-    const { clearPluginMcpConsents } = await import('../mcp/state.mjs');
-    // Same rule as the Claude import: new executables lose the old grant.
-    const mnName = body.name.startsWith('codex-') ? body.name : `codex-${body.name}`;
-    const result = importWithTrustCheck({
-      dir: join(defaultPluginDir(), mnName),
-      doImport: () => importPlugin({ source: body.source, name: body.name }),
-      clearTrust: clearHooksTrustForPlugin,
-      clearMcpConsents: clearPluginMcpConsents,
+    await handlePluginImport(req, res, { db, logger, requestId, bodyLimit, ip, ua }, {
+      prefix: 'codex-', auditAction: 'codex-plugin.import',
+      importArgs: (body) => ({ source: body.source, name: body.name }),
+      importPlugin,
     });
-    if (!result.ok) {
-      send(res, 404, { error: { code: 'NOT_FOUND', message: result.error } });
-      return;
-    }
-    // An import that overwrote a same-named dir must not keep a git/marketplace record.
-    try {
-      (await import('../plugins/source-store.mjs')).removeSource(result.plugin.name);
-    } catch (err) {
-      logger.warn('plugin source record removal failed', { plugin: result.plugin.name, error: err.message });
-    }
-    const { reloadPlugins } = await import('../llm_agent/skills/index.mjs');
-    reloadPlugins();
-    safeAudit(db, {
-      userId: req.user.id, requestId, ip, userAgent: ua,
-      action: 'codex-plugin.import', resource: result.plugin.name, outcome: 'success',
-      detail: { source: body.source, version: result.plugin.version },
-    });
-    send(res, 200, result);
     return;
   }
 

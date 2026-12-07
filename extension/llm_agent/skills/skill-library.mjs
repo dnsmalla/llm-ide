@@ -12,12 +12,11 @@
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import * as yaml from 'js-yaml';
 // Repo location resolution ($SKILLS_REPO → <repo>/.skills → ~/skills → …)
 // lives in core/skills-repo.mjs — the LLM-sources registry and
 // kb/install-project-skills.mjs need the same resolution, and importing it
 // from here made registry.mjs ↔ skill-library.mjs a real import cycle.
-import { listSources, snapshotSource, BUILTIN_ID, seedBuiltinOnce } from '../../llm-sources/registry.mjs';
+import { listSources, snapshotSource, BUILTIN_ID, seedBuiltinOnce, readFrontmatterNameDesc } from '../../llm-sources/registry.mjs';
 import { listEnabled, listDisabledItems, itemKey } from '../../llm-sources/state.mjs';
 import { gateFor } from '../extensions/gate.mjs';
 import { activeInstalled } from '../extensions/installed-runtime.mjs';
@@ -25,37 +24,12 @@ import { activeInstalled } from '../extensions/installed-runtime.mjs';
 // Families NOT already surfaced via /kb/agent/catalog (which covers
 // agent-globals + agent-tools). These are the "all the other skills".
 const LIBRARY_FAMILIES = ['skills', 'runtime'];
-const MAX_DESC = 200;
 
 // Keyed by userId (each user's enabled-sources set differs) — a single
 // shared slot here would leak one user's catalog (including which private
 // sources they've registered) to every other user's next request. The
 // no-user/test caller uses '' as its key.
 const _cache = new Map();
-
-// Pull name + description from a SKILL.md frontmatter block. Parses the YAML
-// with js-yaml — the SAME parser the skill loader uses — so a quoted or folded
-// (block-scalar) description reads identically in this catalog and in the
-// loader's Library view, instead of the old hand-rolled regex that captured
-// just ">" for a folded value. Uses the loader's closing-`---`-on-its-own-line
-// regex too, so a `---` inside a value can't prematurely end the block.
-function readNameDesc(file) {
-  try {
-    const raw = readFileSync(file, 'utf8');
-    const m = raw.match(/^---\n([\s\S]*?)\n^---\s*$/m);
-    if (!m) return null;
-    const fm = yaml.load(m[1]);
-    if (!fm || typeof fm !== 'object') return null;
-    const name = typeof fm.name === 'string' ? fm.name.trim() : '';
-    if (!name) return null;
-    const description = typeof fm.description === 'string'
-      ? fm.description.trim().slice(0, MAX_DESC)
-      : '';
-    return { name, description };
-  } catch {
-    return null;
-  }
-}
 
 // { repo: <builtin path|null>, skills: [{ id, family, name, description, path, sourceId, sourceName }] }.
 // Iterates the user's ENABLED skills sources (per-user state). Backward-compatible:
@@ -101,7 +75,7 @@ export function listSkillLibrary(userId, { gate } = {}) {
         const skillMd = join(src.location, family, e.name, 'SKILL.md');
         const id = `${family}/${e.name}`;
         if (seenIds.has(id)) continue; // duplicate across enabled sources — first enabled source wins
-        const fm = readNameDesc(skillMd);
+        const fm = readFrontmatterNameDesc(skillMd);
         if (!fm) continue;
         if (disabled.has(itemKey('skill', fm.name))) continue;
         if (g && !g.librarySkillActive(src.id, fm.name)) continue;

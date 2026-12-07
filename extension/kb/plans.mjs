@@ -140,22 +140,8 @@ export function savePlan(userId, plan) {
   return getPlan(userId, id);
 }
 
-export function getPlan(userId, planId) {
-  requireUser(userId);
-  const db = getDb();
-  const p = db.prepare(
-    'SELECT * FROM plans WHERE id = ? AND user_id = ?'
-  ).get(String(planId), userId);
-  if (!p) return null;
-  const tasks = db.prepare(`
-    SELECT t.*, a.assignee_user_id, a.assigned_at,
-           au.display_name AS assignee_name, au.email AS assignee_email
-      FROM plan_tasks t
-      LEFT JOIN plan_task_assignments a ON a.task_id = t.id
-      LEFT JOIN users au ON au.id = a.assignee_user_id
-     WHERE t.plan_id = ? AND t.user_id = ?
-     ORDER BY t.position, t.milestone
-  `).all(p.id, userId).map((t) => ({
+function mapTaskRow(t) {
+  return {
     id: t.id,
     planId: t.plan_id,
     position: t.position,
@@ -178,7 +164,25 @@ export function getPlan(userId, planId) {
       assignedAt: t.assigned_at,
     } : null,
     meta: safeParseMeta(t.meta),
-  }));
+  };
+}
+
+export function getPlan(userId, planId) {
+  requireUser(userId);
+  const db = getDb();
+  const p = db.prepare(
+    'SELECT * FROM plans WHERE id = ? AND user_id = ?'
+  ).get(String(planId), userId);
+  if (!p) return null;
+  const tasks = db.prepare(`
+    SELECT t.*, a.assignee_user_id, a.assigned_at,
+           au.display_name AS assignee_name, au.email AS assignee_email
+      FROM plan_tasks t
+      LEFT JOIN plan_task_assignments a ON a.task_id = t.id
+      LEFT JOIN users au ON au.id = a.assignee_user_id
+     WHERE t.plan_id = ? AND t.user_id = ?
+     ORDER BY t.position, t.milestone
+  `).all(p.id, userId).map(mapTaskRow);
   const meta = safeParseMeta(p.meta);
   return {
     id: p.id,
@@ -361,29 +365,6 @@ export function getTaskById(userId, taskId) {
      WHERE t.id = ? AND t.user_id = ?
   `).get(String(taskId), userId);
   if (!t) return null;
-  return {
-    id: t.id,
-    planId: t.plan_id,
-    position: t.position,
-    milestone: t.milestone,
-    title: t.title,
-    description: t.description,
-    owner: t.owner,
-    due: t.due,
-    estimateDays: t.estimate_days,
-    dependsOn: safeParseMeta(t.depends_on) || [],
-    status: t.status,
-    risk: t.risk,
-    riskReason: t.risk_reason,
-    files: safeParseMeta(t.files) || [],
-    symbols: safeParseMeta(t.symbols) || [],
-    assignee: t.assignee_user_id ? {
-      userId: t.assignee_user_id,
-      displayName: t.assignee_name ?? '',
-      email: t.assignee_email ?? '',
-      assignedAt: t.assigned_at,
-    } : null,
-    meta: safeParseMeta(t.meta),
-  };
+  return mapTaskRow(t);
 }
 

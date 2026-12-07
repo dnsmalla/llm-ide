@@ -48,6 +48,7 @@ import { writeFileAtomic as writeAtomic } from '../core/atomic-write.mjs';
 import { readJsonOrNull as readJson } from '../core/json-state.mjs';
 import { fileURLToPath, pathToFileURL } from 'url';
 import Database from 'better-sqlite3';
+import { closeQuietly, sidecarState, cleanupCreatedSidecars, fsyncPath, removeStrictIfExists } from './sqlite-files.mjs';
 
 export const FORMAT_VERSION = 1;
 export const MARKER = 'legacy-import.json';
@@ -572,27 +573,6 @@ function snapshotDatabase(srcFile, destFile) {
   }
 }
 
-function sidecarState(file) {
-  return {
-    wal: fs.existsSync(`${file}-wal`),
-    shm: fs.existsSync(`${file}-shm`),
-  };
-}
-
-function cleanupCreatedSidecars(file, before) {
-  for (const [suffix, key] of [['-wal', 'wal'], ['-shm', 'shm']]) {
-    const p = `${file}${suffix}`;
-    if (before[key] || !fs.existsSync(p)) continue;
-    // A non-empty WAL that we did not have before means a writer raced us; keep it
-    // (deleting it could lose data) and let the caller's note/report show the folder
-    // changed.
-    try {
-      if (suffix === '-wal' && fs.statSync(p).size > 0) continue;
-      fs.unlinkSync(p);
-    } catch { /* best effort: a leftover empty sidecar is harmless */ }
-  }
-}
-
 function fingerprint(db) {
   const names = tableNames(db);
   const tables = {};
@@ -813,24 +793,6 @@ function writeJsonAtomic(file, value) {
 
 function writePrivate(file, body, mode = 0o600) {
   writeAtomic(file, body, { mode, mkdir: true, fsync: true });
-}
-
-function fsyncPath(p) {
-  const fd = fs.openSync(p, 'r');
-  try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
-}
-
-function removeStrictIfExists(p) {
-  if (!fs.existsSync(p) && !isSymlink(p)) return;
-  fs.rmSync(p, { recursive: true, force: true });
-}
-
-function isSymlink(p) {
-  try { return fs.lstatSync(p).isSymbolicLink(); } catch { return false; }
-}
-
-function closeQuietly(db) {
-  try { if (db && db.open) db.close(); } catch { /* already closed */ }
 }
 
 // ---------------------------------------------------------------------------

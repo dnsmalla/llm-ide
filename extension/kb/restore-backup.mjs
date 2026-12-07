@@ -22,6 +22,7 @@ import fs from 'fs';
 import path from 'path';
 import Database from 'better-sqlite3';
 import { config } from '../core/config.mjs';
+import { closeQuietly, sidecarState, cleanupCreatedSidecars, fsyncPath, removeStrictIfExists } from './sqlite-files.mjs';
 
 const MAIN_MIGRATIONS = 'schema_migrations';
 const AGENT_MIGRATIONS = 'agent_schema_migrations';
@@ -30,25 +31,6 @@ function fail(code, message) {
   const e = new Error(message);
   e.code = code;
   return e;
-}
-
-function closeQuietly(db) {
-  try { if (db && db.open) db.close(); } catch { /* already closed */ }
-}
-
-function sidecarState(file) {
-  return { wal: fs.existsSync(`${file}-wal`), shm: fs.existsSync(`${file}-shm`) };
-}
-
-function cleanupCreatedSidecars(file, before) {
-  for (const [suffix, key] of [['-wal', 'wal'], ['-shm', 'shm']]) {
-    const p = `${file}${suffix}`;
-    if (before[key] || !fs.existsSync(p)) continue;
-    try {
-      if (suffix === '-wal' && fs.statSync(p).size > 0) continue;
-      fs.unlinkSync(p);
-    } catch { /* harmless leftover */ }
-  }
 }
 
 function tableNames(db) {
@@ -152,20 +134,6 @@ function assertQuiescent(file) {
   } finally {
     closeQuietly(db);
   }
-}
-
-function fsyncPath(p) {
-  const fd = fs.openSync(p, 'r');
-  try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
-}
-
-function removeStrictIfExists(p) {
-  if (!fs.existsSync(p) && !isSymlink(p)) return;
-  fs.rmSync(p, { recursive: true, force: true });
-}
-
-function isSymlink(p) {
-  try { return fs.lstatSync(p).isSymbolicLink(); } catch { return false; }
 }
 
 function verifyFile(file, expected, kind) {

@@ -7,6 +7,7 @@ import { runClaude as defaultRunClaude, tryParseJSON } from '../providers/runtim
 import { routeOpts } from '../providers/tier-routing.mjs';
 import { readFileSync } from 'node:fs';
 import { loadPrompt } from '../core/prompts.mjs';
+import { classifySchema, normalizeClassification } from './classify-shared.mjs';
 
 // The one source for Claude model ids — see schema/models/anthropic-models.json.
 const ANTHROPIC_DEFAULT_MODEL = JSON.parse(
@@ -31,35 +32,13 @@ const CATEGORIES = new Set([
 ]);
 // Categories that are never note-worthy regardless of what the model says.
 const SKIP = new Set(['newsletter', 'marketing', 'receipt', 'notification', 'otp']);
-const PRIORITIES = new Set(['low', 'med', 'high']);
-// The reply shape as a structured-output schema, built from the sets above so they cannot drift apart. On the direct
-// API path the reply is then guaranteed to parse; the normalizers below still clean and bound every field.
-const SCHEMA_OBJECT = (properties) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
-export const CLASSIFY_SCHEMA = SCHEMA_OBJECT({
-  category: { type: 'string', enum: [...CATEGORIES] },
-  noteWorthy: { type: 'boolean' },
-  summary: { type: 'string' },
-  todos: { type: 'array', items: SCHEMA_OBJECT({
-    title: { type: 'string' }, detail: { type: 'string' }, due: { type: ['string', 'null'] }, priority: { type: 'string', enum: [...PRIORITIES] },
-  }) },
-});
+export const CLASSIFY_SCHEMA = classifySchema(CATEGORIES);
 
 function buildPrompt({ subject, from, date, body }, { strict = false } = {}) {
   const header = strict
     ? 'You MUST respond with a single JSON object and nothing else. No prose, no markdown fences. If you violate this, the call fails.'
     : 'Respond with a single JSON object matching the schema.';
   return PROMPT.render({ header, from, date, subject, body });
-}
-
-function normalizeTodo(t) {
-  const due = typeof t?.due === 'string' && /^\d{4}-\d{2}-\d{2}/.test(t.due) ? t.due.slice(0, 10) : null;
-  const priority = PRIORITIES.has(t?.priority) ? t.priority : 'med';
-  return {
-    title: String(t?.title ?? '').slice(0, 200),
-    detail: String(t?.detail ?? '').slice(0, 500),
-    due,
-    priority,
-  };
 }
 
 export async function classifyEmail(opts) {
@@ -82,17 +61,5 @@ export async function classifyEmail(opts) {
     err.code = 'EMAIL_CLASSIFY_FAILED';
     throw err;
   }
-  const category = CATEGORIES.has(parsed.category) ? parsed.category : 'other';
-  // Skip categories are never note-worthy; note-worthy also requires the model's flag.
-  const noteWorthy = !SKIP.has(category) && parsed.noteWorthy === true;
-  const todos = noteWorthy && Array.isArray(parsed.todos)
-    ? parsed.todos.slice(0, 20).map(normalizeTodo)
-    : [];
-  return {
-    category,
-    noteWorthy,
-    summary: noteWorthy ? String(parsed.summary ?? '').slice(0, 200) : '',
-    todos,
-    model: ranModel,
-  };
+  return { ...normalizeClassification(parsed, { categories: CATEGORIES, skip: SKIP }), model: ranModel };
 }

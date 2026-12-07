@@ -157,7 +157,7 @@ function readVersion(dir) {
 // agents/*.md subagent definition — same shape, both are just "name +
 // description + body"). Uses js-yaml so a folded/quoted description parses
 // the same way the skill-library reader and the agent-loader do.
-function readFrontmatterNameDesc(file) {
+export function readFrontmatterNameDesc(file) {
   try {
     const raw = readBoundedText(file);
     if (raw == null) return null;

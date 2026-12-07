@@ -123,27 +123,32 @@ async function dispatchGithub(userId, { plan, tasks, repo, token, labels = [] })
         state: issue.state,
         dispatchedAt: new Date().toISOString(),
       };
-      mergeTaskMeta(userId, task.id, { dispatched }); // overwrites the sentinel
-      try {
-        recordActivity({
-          userId,
-          kind: 'dispatch_issue_created',
-          title: `Dispatched issue to ${dispatched.provider} — #${dispatched.number}`,
-          detail: { provider: dispatched.provider, url: dispatched.url, number: dispatched.number },
-          link: dispatched.url,
-        });
-      } catch (activityErr) {
-        // Non-fatal — the issue was already created and mergeTaskMeta above
-        // already persisted the dispatch; only the activity-feed entry is lost.
-        log.warn('dispatch_activity_record_failed', { taskId: task.id, error: activityErr?.message });
-      }
-      return { taskId: task.id, status: 'ok', ...dispatched };
+      return finishDispatch(userId, task, dispatched);
     } catch (err) {
       // Network error / timeout — free the claim so a retry can re-dispatch.
       releaseTaskDispatchClaim(userId, task.id, DISPATCH_SENTINEL);
       return { taskId: task.id, status: 'error', error: String(err?.message || err).slice(0, 300) };
     }
   });
+}
+
+// Persist the dispatch (overwrites the claim sentinel), log it, build the ok result.
+function finishDispatch(userId, task, dispatched) {
+  mergeTaskMeta(userId, task.id, { dispatched });
+  try {
+    recordActivity({
+      userId,
+      kind: 'dispatch_issue_created',
+      title: `Dispatched issue to ${dispatched.provider} — #${dispatched.number}`,
+      detail: { provider: dispatched.provider, url: dispatched.url, number: dispatched.number },
+      link: dispatched.url,
+    });
+  } catch (activityErr) {
+    // Non-fatal — the issue was already created and mergeTaskMeta above
+    // already persisted the dispatch; only the activity-feed entry is lost.
+    log.warn('dispatch_activity_record_failed', { taskId: task.id, error: activityErr?.message });
+  }
+  return { taskId: task.id, status: 'ok', ...dispatched };
 }
 
 // --- Backlog adapter ------------------------------------------------------
@@ -199,21 +204,7 @@ async function dispatchBacklog(userId, { plan, tasks, space, projectId, apiKey, 
         state: 'open',
         dispatchedAt: new Date().toISOString(),
       };
-      mergeTaskMeta(userId, task.id, { dispatched }); // overwrites the sentinel
-      try {
-        recordActivity({
-          userId,
-          kind: 'dispatch_issue_created',
-          title: `Dispatched issue to ${dispatched.provider} — #${dispatched.number}`,
-          detail: { provider: dispatched.provider, url: dispatched.url, number: dispatched.number },
-          link: dispatched.url,
-        });
-      } catch (activityErr) {
-        // Non-fatal — the issue was already created and mergeTaskMeta above
-        // already persisted the dispatch; only the activity-feed entry is lost.
-        log.warn('dispatch_activity_record_failed', { taskId: task.id, error: activityErr?.message });
-      }
-      return { taskId: task.id, status: 'ok', ...dispatched };
+      return finishDispatch(userId, task, dispatched);
     } catch (err) {
       releaseTaskDispatchClaim(userId, task.id, DISPATCH_SENTINEL);
       return { taskId: task.id, status: 'error', error: String(err?.message || err).slice(0, 300) };
@@ -291,21 +282,7 @@ async function dispatchLinear(userId, { plan, tasks, teamId, apiKey, projectId }
         state: issue.state?.name || 'open',
         dispatchedAt: new Date().toISOString(),
       };
-      mergeTaskMeta(userId, task.id, { dispatched }); // overwrites the sentinel
-      try {
-        recordActivity({
-          userId,
-          kind: 'dispatch_issue_created',
-          title: `Dispatched issue to ${dispatched.provider} — #${dispatched.number}`,
-          detail: { provider: dispatched.provider, url: dispatched.url, number: dispatched.number },
-          link: dispatched.url,
-        });
-      } catch (activityErr) {
-        // Non-fatal — the issue was already created and mergeTaskMeta above
-        // already persisted the dispatch; only the activity-feed entry is lost.
-        log.warn('dispatch_activity_record_failed', { taskId: task.id, error: activityErr?.message });
-      }
-      return { taskId: task.id, status: 'ok', ...dispatched };
+      return finishDispatch(userId, task, dispatched);
     } catch (err) {
       releaseTaskDispatchClaim(userId, task.id, DISPATCH_SENTINEL);
       return { taskId: task.id, status: 'error', error: String(err?.message || err).slice(0, 300) };
