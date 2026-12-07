@@ -15,12 +15,12 @@
 // desktop writes the raw capture only.
 
 import { fmtDay, slugify } from "./names.ts";
-import { sha256HexWebCrypto } from "../index-rebuild.ts";
 import { renderNote } from "../write/frontmatter-edit.ts";
 import { toWriteError, type WriteHost } from "../write/write-host.ts";
 import { callOk, SourceError, mapThrown, type SourceErrorCode, type SourcesCore } from "./source-core.ts";
 import type { EmailConfig, SlackChannel } from "./source-config.ts";
 import { isRecord } from "../../../kit/src/decode.ts";
+import { sha256HexAsync } from "../../../kit/src/sha256.ts";
 
 export const BODY_MAX_CHARS = 200_000;
 export const FETCH_TIMEOUT_MS = 120_000;
@@ -83,7 +83,7 @@ export interface Plan {
 }
 
 async function hash8(s: string): Promise<string> {
-  return (await sha256HexWebCrypto(new TextEncoder().encode(s))).slice(0, 8);
+  return (await sha256HexAsync(s)).slice(0, 8);
 }
 
 function dayDir(kind: string, ms: number): { dir: string; day: string; clock: string } {
@@ -113,7 +113,7 @@ export async function planEmail(m: EmailMessage, nowMs: number): Promise<Plan> {
   const { dir, day, clock } = dayDir("emails", t);
   const h = await hash8(m.messageId);
   const rel = `${dir}/${day}-${clock}-${slugify(m.subject || "email")}-${h}.md`;
-  const sourceHash = await sha256HexWebCrypto(new TextEncoder().encode(m.messageId));
+  const sourceHash = await sha256HexAsync(m.messageId);
   const text = renderNote(
     [
       ["id", `email-${h}`],

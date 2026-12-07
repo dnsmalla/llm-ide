@@ -6,7 +6,8 @@ import { readFileSync } from 'node:fs';
 import { generateKeyPairSync } from 'node:crypto';
 import * as NE from '../../extension/core/sync-enroll.mjs';
 import * as W from '../src/sync/enroll.ts';
-import { importVerify, SyncCryptoError, hex } from '../src/sync/envelope.ts';
+import { importVerify, SyncCryptoError } from '../src/sync/envelope.ts';
+import { toHex } from '../../ui/kit/src/sha256.ts';
 import { unb64u } from '../src/sync/wire.ts';
 
 const V = JSON.parse(readFileSync(new URL('../../schema/sync/v1/vectors/v1.json', import.meta.url), 'utf8'));
@@ -35,8 +36,8 @@ test('derived keys are non-extractable; deviceId, MAC, claim hash and SAS match 
   for (const key of Object.values(k)) assert.equal(key.extractable, false);
   assert.equal(await W.deviceIdOf(signingSpki), X.deviceId);
   const f = { ...X.pair, tier: X.tier, ...claimOf() };
-  assert.equal(hex(await W.claimMac(k.bind, f)), X.macHex);
-  assert.equal(hex(await W.claimHash(claimOf())), X.claimHashHex);
+  assert.equal(toHex(await W.claimMac(k.bind, f)), X.macHex);
+  assert.equal(toHex(await W.claimHash(claimOf())), X.claimHashHex);
   assert.equal(await W.sasCode(k.sas, { ...f, nD: hexb(X.nDHex) }), X.sas);
   await assert.rejects(W.enrollKeys(new Uint8Array(15), X.pair.sid, X.pair.slot), (e) => e.code === 'bad_secret');
 });
@@ -53,7 +54,7 @@ test('claim: WebCrypto reproduces the vector ciphertext and the Node desktop ope
 test('ack: the browser opens the vector ack with the pinned desktop key', async () => {
   const out = await W.openAck({ env: X.ack.env, pair: X.pair, tier: X.tier, claim: claimOf(), keys: await keysOf(), desktopVerifyKey: await desktopVK() });
   assert.equal(out.userId, X.userId);
-  assert.equal(hex(out.nD), X.nDHex);
+  assert.equal(toHex(out.nD), X.nDHex);
 });
 
 test('every enroll negative fails closed with its vector code', async () => {

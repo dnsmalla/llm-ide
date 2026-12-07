@@ -2,6 +2,7 @@
 // A per-viewer convenience only: never durable state, content is never stored, and every read and
 // write is guarded (private windows and cleared site data must not break the screen).
 import type { SessionTabs } from "./tabs-model";
+import { fnv1a32Hex } from "../../kit/src/sha256.ts";
 
 export interface ExplorerSession {
   tabs: SessionTabs | null;
@@ -16,12 +17,7 @@ export interface KV {
 
 /** FNV-1a over the project root: a short stable key (the root path itself is not put in the key). */
 export function projectKey(root: string): string {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < root.length; i++) {
-    h ^= root.charCodeAt(i);
-    h = Math.imul(h, 0x01000193) >>> 0;
-  }
-  return `llmide.explorer.session.${h.toString(16).padStart(8, "0")}`;
+  return `llmide.explorer.session.${fnv1a32Hex(root)}`;
 }
 
 const MAX_EXPANDED = 500;

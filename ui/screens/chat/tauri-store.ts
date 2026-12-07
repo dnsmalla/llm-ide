@@ -11,6 +11,7 @@
 import { CoreHttpError } from "./transport";
 import type { ChatStore, ListHealth, MessagePage, SessionSummary, StoredMessage } from "./store";
 import { decodeUsage } from "./usage";
+import { toHex } from "../../kit/src/sha256.ts";
 
 type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
 
@@ -94,7 +95,7 @@ function newChatId(): string {
   c.getRandomValues(b);
   b[6] = (b[6]! & 0x0f) | 0x40;
   b[8] = (b[8]! & 0x3f) | 0x80;
-  const h = [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+  const h = toHex(b);
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`.toUpperCase();
 }
 

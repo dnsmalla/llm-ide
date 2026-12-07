@@ -17,3 +17,4 @@ export { ResizableDivider, clampWidth, dragWidth, keyWidth } from "./components/
 export { SectionChromeBar, type SectionToggle } from "./components/SectionChromeBar";
 export { SettingsSectionCard } from "./components/SettingsSectionCard";
 export { StatusBanner, type Severity } from "./components/StatusBanner";
+export { toHex, sha256HexAsync, fnv1a32Hex } from "./sha256";

@@ -3,7 +3,7 @@
 // come from config.ts (D5). Nothing read from a provider is stored.
 import { authorizeUrl, callbackUrl, challengeFor, checkConfig, CHANNEL, exchangeCode, OAuthError, randomString, refreshTokens, revokeToken, waitForCode,
   type ChannelLike, type Every, type Provider, type ProviderConfig, type Tokens } from "./oauth.ts";
-import { MAX_QUERY, SourceError, type Auth } from "./http.ts";
+import { MAX_QUERY, realSleep, SourceError, type Auth } from "./http.ts";
 import { createGitLabClient } from "./gitlab.ts";
 import { createBoxClient } from "./box.ts";
 import { indexedDbSourcesConfig, memorySourcesConfig, type SourcesConfig, type SourcesConfigStore } from "./config.ts";
@@ -58,7 +58,6 @@ export interface SourcesController {
 }
 
 const both = <T>(v: T): Record<Provider, T> => ({ gitlab: v, box: v });
-const realSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 function onNetworkEvents(fn: (online: boolean) => void): () => void {
   if (typeof addEventListener !== "function") return () => {};
   const on = () => fn(true), off = () => fn(false);

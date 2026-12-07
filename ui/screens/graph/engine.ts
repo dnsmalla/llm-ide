@@ -1,7 +1,8 @@
 // Main-thread side of the layout worker: one job at a time, cache by graph hash, cancel by terminating the
 // worker, a watchdog so a hung worker cannot leave the screen "loading" forever.
-import { LayoutCache, sha256Hex, type CacheEntry } from "./cache.ts";
+import { LayoutCache, type CacheEntry } from "./cache.ts";
 import type { GraphModel, LayoutResult } from "./model.ts";
+import { sha256HexAsync } from "../../kit/src/sha256.ts";
 import { isFromWorker, type JobStage, type WorkerLike } from "./protocol.ts";
 
 export interface EngineDeps {
@@ -54,7 +55,7 @@ export class LayoutEngine {
     this.cancel();
     const job = ++this.job;
     onProgress?.("hash");
-    const hash = await (this.deps.hash ?? sha256Hex)(text);
+    const hash = await (this.deps.hash ?? sha256HexAsync)(text);
     if (job !== this.job) return { kind: "cancelled" };
     const key = LayoutCache.key(hash);
     const hit = this.cache.get(key);

@@ -1,7 +1,7 @@
 // Box documents at the source (design 9, Q11): folder listing, one file's content or Box's extracted text, search.
 // Scope root_readonly only. Paced at 240/min, well under Box's 1000/min per user. Shapes follow
 // extension/connectors/box.mjs (parseFolderItems, fetchExtractedText, page length as the end signal).
-import { checkQuery, createPacer, guardedGet, parseJson, SourceError, type Auth, type HttpDeps } from "./http.ts";
+import { checkQuery, createPacer, guardedGet, parseJson, realSleep, SourceError, type Auth, type HttpDeps } from "./http.ts";
 import { CAPS, loadPreview, previewKind } from "./preview.ts";
 import { dedupe, type Entry, type SourceClient } from "./model.ts";
 
@@ -19,7 +19,7 @@ export function parseBoxEntry(o: any, parentPath: string): Entry | null {
 
 export function createBoxClient(auth: Auth, d: HttpDeps = {}): SourceClient {
   const pacer = createPacer(240, d);
-  const sleep = d.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const sleep = d.sleep ?? realSleep;
   const get = (url: string, cap: number = CAPS.json, headers: Record<string, string> = {}) => guardedGet(url, auth, pacer, cap, d, headers);
   async function obj(url: string, headers: Record<string, string> = {}): Promise<any> {
     const j = parseJson(await get(url, CAPS.json, headers));

@@ -32,7 +32,6 @@ function coded<T>(f: () => T): T {
 }
 export const decodeEnc = (b: Uint8Array, count: number) => coded(() => rawDecodeEnc(b, count));
 const b64 = (s: unknown): Uint8Array => (typeof s === "string" ? coded(() => unb64u(s)) : fail("bad_base64"));
-export const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 const context = (p: string) => utf8(`llmide/${p}/v1\0`);
 const headerFields = (h: SyncHeader) => [1, h.purpose, h.userId, h.desktopId, h.from, h.to, h.epoch, h.session, h.seq, h.issuedAt, h.tier];
 const headerOf = (e: SyncHeader): SyncHeader => Object.fromEntries(ID_KEYS.map((k) => [k, e[k]])) as unknown as SyncHeader;

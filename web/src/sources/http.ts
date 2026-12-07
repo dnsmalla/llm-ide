@@ -22,7 +22,7 @@ export interface Pacer { wait(): Promise<void> }
 export interface HttpDeps { fetchImpl?: typeof fetch; sleep?: (ms: number) => Promise<void>; online?: () => boolean; now?: () => number }
 export interface Got { status: number; headers: Headers; bytes: Uint8Array; truncated: boolean }
 
-const realSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+export const realSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 export function createPacer(perMinute: number, d: HttpDeps = {}): Pacer {
   const gap = 60_000 / perMinute; const now = d.now ?? Date.now; const sleep = d.sleep ?? realSleep;
   let nextAt = 0;

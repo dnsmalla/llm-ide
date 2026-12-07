@@ -3,6 +3,7 @@
 // guard, timeouts live there). Every path is built from validated pieces; the project is addressed by an id the
 // webview derives from the host-reported root, never by a path in a URL.
 import type { CoreClient } from "../shell/core";
+import { sha256HexAsync } from "../../kit/src/sha256.ts";
 import { decodeCommandWrite, decodeCommands, decodeDeleted, decodeGenerateResult, decodeRegistered, decodeSeed, decodeTemplateWrite, decodeTemplates, type Page } from "./decode.ts";
 import type { DocCommand, DocTemplate, GenerateBody, GenerateResult, Surface } from "./model.ts";
 
@@ -17,10 +18,8 @@ export const FOLDER_RE = /^[a-z0-9][a-z0-9-]{0,79}$/;
 const GENERATE_TIMEOUT_MS = 60 * 60 * 1000;
 
 /** Stable project id from the host-reported root: `p` + 32 hex of SHA-256. Same root, same id. */
-export async function projectIdFor(root: string, subtle: SubtleCrypto = globalThis.crypto.subtle): Promise<string> {
-  const digest = await subtle.digest("SHA-256", new TextEncoder().encode(root));
-  const hex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
-  return `p${hex.slice(0, 32)}`;
+export async function projectIdFor(root: string): Promise<string> {
+  return `p${(await sha256HexAsync(root)).slice(0, 32)}`;
 }
 
 export interface DocsApi {

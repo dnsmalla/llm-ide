@@ -17,8 +17,8 @@
 //  - Core output is treated as untrusted: the file name must match the core's own pattern (no path escape), the
 //    text must be a Gmail note carrying `untrusted: true`, and its size is capped before it is written.
 
-import { sha256HexWebCrypto } from "../../index-rebuild.ts";
 import { toWriteError, type WriteHost } from "../../write/write-host.ts";
+import { sha256HexAsync } from "../../../../kit/src/sha256.ts";
 import type { SourcesCore } from "../source-core.ts";
 import { GoogleError, googleGmailFetch, googleGmailSeen, mapGoogleThrown, type GmailFetch, type GmailNoteIn, type GoogleErrorCode, type Tombstone } from "./google-core.ts";
 
@@ -112,7 +112,7 @@ export function checkNote(n: GmailNoteIn): "ok" | "bad_name" | "bad_text" | "too
 export const noteRel = (noteFile: string): string => `${NOTE_DIR}/${noteFile}`;
 
 async function sibling(noteFile: string, text: string): Promise<string> {
-  const h = (await sha256HexWebCrypto(new TextEncoder().encode(text))).slice(0, 8);
+  const h = (await sha256HexAsync(text)).slice(0, 8);
   return noteRel(noteFile.replace(/\.md$/, `-u${h}.md`));
 }
 

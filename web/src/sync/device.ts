@@ -2,10 +2,11 @@
 // 5.3). Every byte read from storage is verified with the desktop key pinned by the QR's sfp before use, and persisted
 // state moves only after a file verified. The device writes only its sealed claim and sealed requests, each new unique.
 import { b64u, unb64u, utf8 } from "./wire.ts";
-import { fail, hex, importVerify, open, seal, sha256, unwrapSync, type SyncEnvelope } from "./envelope.ts";
+import { fail, importVerify, open, seal, sha256, unwrapSync, type SyncEnvelope } from "./envelope.ts";
 import { deviceIdOf, enrollKeys, newId22, openAck, p256Spki, sasCode, sealClaim, type EnrollKeys, type Pair } from "./enroll.ts";
 import { generateDeviceKeys, type DeviceKeyPairs, type LinkedDevice } from "./keystore.ts";
 import { KINDS, type Snapshot } from "./kinds.ts";
+import { toHex } from "../../../ui/kit/src/sha256.ts";
 
 export interface DeviceStore { get(path: string): Promise<Uint8Array | null>; put(path: string, bytes: Uint8Array, mkdirFrom?: number): Promise<void> }
 export type BlobCache = Map<string, { sha256: string; frame: unknown }>;
@@ -128,7 +129,7 @@ export async function readSnapshot(store: DeviceStore, d: LinkedDevice, now: num
     if (hit && hit.sha256 === e.sha256) { kinds[kind] = hit.frame; continue; }
     const bytes = await store.get(`${base(d)}/${e.file}`);
     if (!bytes) fail("updating");
-    if (hex(await sha256(bytes!)) !== e.sha256) fail("bad_blob");
+    if (toHex(await sha256(bytes!)) !== e.sha256) fail("bad_blob");
     const frame = json(await open({ env: json(bytes!, "bad_envelope"), key: d.keys.snapshot, verifyKey, expect: { ...expect, purpose: "snapshot", seq: e.seq } }), "bad_snapshot");
     if (!frame || frame.v !== 1 || frame.kind !== kind || !Array.isArray(frame.items) || typeof frame.truncated !== "boolean" || !safeInt(frame.generatedAt)) fail("bad_snapshot");
     cache.set(ck, { sha256: e.sha256, frame });

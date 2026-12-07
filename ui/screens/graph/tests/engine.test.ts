@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { LayoutEngine, layoutTimeoutMs, LAYOUT_TIMEOUT_BASE_MS, LAYOUT_TIMEOUT_MAX_MS, LAYOUT_TIMEOUT_NOTICE } from "../engine.ts";
-import { LayoutCache, sha256Hex, estimateBytes, type CacheEntry } from "../cache.ts";
+import { LayoutCache, estimateBytes, type CacheEntry } from "../cache.ts";
+import { sha256HexAsync } from "../../../kit/src/sha256.ts";
 import type { FromWorker, ToWorker, WorkerLike } from "../protocol.ts";
 import { decodeGraph } from "../decode.ts";
 import { runJob } from "../layout-job.ts";
@@ -143,14 +144,14 @@ test("cache: LRU by entries and by bytes, key includes the layout version, real 
   byCount.set("a", e); byCount.set("b", e);
   assert.equal(byCount.size, 1);
   assert.match(LayoutCache.key("abc"), /^k\d+:abc$/);
-  assert.equal(await sha256Hex("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+  assert.equal(await sha256HexAsync("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
   c.clear();
   assert.equal(c.retainedBytes, 0);
 });
 
 test("an end-to-end worker substitute: the real job function behind the fake worker", async () => {
   const ws: FakeWorker[] = [];
-  const eng = new LayoutEngine({ wasmUrl: "x", hash: sha256Hex, createWorker: () => { const w = new FakeWorker(); ws.push(w); w.postMessage = (m) => { void runJob(m.text, { loadWasm: loadWasmBytes }).then((r) => w.emit({ type: "done", job: m.job, model: r.model, layout: r.layout, notices: r.notices })); }; return w; } });
+  const eng = new LayoutEngine({ wasmUrl: "x", hash: sha256HexAsync, createWorker: () => { const w = new FakeWorker(); ws.push(w); w.postMessage = (m) => { void runJob(m.text, { loadWasm: loadWasmBytes }).then((r) => w.emit({ type: "done", job: m.job, model: r.model, layout: r.layout, notices: r.notices })); }; return w; } });
   const out = await eng.load(JSON.stringify({ files: [{ path: "a.ts", imports: ["b.ts"] }, { path: "b.ts" }] }));
   assert.equal(out.kind, "done");
   assert.equal(out.kind === "done" && out.entry.model.n, 2);

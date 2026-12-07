@@ -18,6 +18,7 @@ import { fmDateMs, fmInt, fmList, fmString, parseNote } from "./frontmatter.ts";
 import type { NotesHost } from "./host.ts";
 import type { NoteRecord } from "./notes-model.ts";
 import { isRecord } from "../../kit/src/decode.ts";
+import { sha256HexAsync, toHex } from "../../kit/src/sha256.ts";
 
 export const SCAN_CHUNK_ENTRIES = 500;
 export const SCAN_CHUNKS_MAX = 100;
@@ -67,18 +68,10 @@ export interface RebuildDeps {
   projectId?: string;
 }
 
-export async function sha256HexWebCrypto(bytes: Uint8Array): Promise<string> {
-  const buf = new Uint8Array(bytes).buffer; // detach from any larger backing buffer
-  const d = new Uint8Array(await crypto.subtle.digest("SHA-256", buf));
-  let s = "";
-  for (const b of d) s += b.toString(16).padStart(2, "0");
-  return s;
-}
-
 function randomScanId(): string {
   const a = new Uint8Array(12);
   crypto.getRandomValues(a);
-  return `scan-${[...a].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+  return `scan-${toHex(a)}`;
 }
 
 /** The index kind of a note, from where the Library classified it (the kinds the core accepts, API 98). */
@@ -224,7 +217,7 @@ type Reporter = (p: RebuildProgress) => void;
  * `records` is the current listing (the store's records).
  */
 export async function rebuildIndex(records: readonly NoteRecord[], deps: RebuildDeps, report: Reporter, signal: AbortSignal): Promise<RebuildProgress> {
-  const sha = deps.sha256Hex ?? sha256HexWebCrypto;
+  const sha = deps.sha256Hex ?? sha256HexAsync;
   const projectId = deps.projectId ?? "";
   const { keep, skipped, leftOut } = indexable(records);
   let p: RebuildProgress = { ...IDLE_REBUILD, phase: "reading", total: keep.length, skipped, leftOut };

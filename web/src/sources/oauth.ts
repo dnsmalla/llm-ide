@@ -1,6 +1,8 @@
 // Device OAuth for direct reads (design 9, Q11, Q12): authorization code + PKCE (S256) in a pop-up; the same-origin
 // callback page hands the code back over BroadcastChannel. Read-only scopes by default. Shared with SP6, which passes its
 // own `scope`. Nothing here touches localStorage or sessionStorage: verifier and state live in the caller's memory.
+import { b64u } from "../sync/wire.ts";
+
 export type Provider = "gitlab" | "box";
 export interface ProviderConfig { clientId: string; clientSecret?: string }
 export interface Tokens { access: string; refresh: string | null; expiresAt: number }
@@ -18,11 +20,10 @@ export class OAuthError extends Error {
   constructor(code: string) { super(code); this.code = code; this.name = "OAuthError"; }
 }
 
-const b64url = (u: Uint8Array) => btoa(String.fromCharCode(...u)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const realRandom = (n: number) => crypto.getRandomValues(new Uint8Array(n));
-export const randomString = (bytes = 32, rand: (n: number) => Uint8Array = realRandom): string => b64url(rand(bytes));
+export const randomString = (bytes = 32, rand: (n: number) => Uint8Array = realRandom): string => b64u(rand(bytes));
 export async function challengeFor(verifier: string): Promise<string> {
-  return b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
+  return b64u(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
 }
 
 const CLIENT_ID = /^[A-Za-z0-9_-]{8,128}$/;

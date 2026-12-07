@@ -1,5 +1,6 @@
 // A synchronous, pure SHA-256 (no DOM, no host). The chat approval digest and the Loop prompt hashes both use it, and
-// node tests run it directly, so it lives in the kit.
+// node tests run it directly, so it lives in the kit. The hex, WebCrypto and FNV-1a helpers below sit beside it so
+// screens do not hand-roll them.
 
 const K = new Uint32Array([
   0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
@@ -41,4 +42,26 @@ export function sha256Hex(input: string): string {
     h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
   }
   return Array.from(h, (x) => x.toString(16).padStart(8, "0")).join("");
+}
+
+/** Lowercase hex of raw bytes. */
+export function toHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+/** SHA-256 as lowercase hex via WebCrypto. A string is hashed as UTF-8. */
+export async function sha256HexAsync(data: string | Uint8Array): Promise<string> {
+  // Copy into an exact-length buffer: a view's backing buffer may be larger than the view.
+  const bytes = typeof data === "string" ? new TextEncoder().encode(data) : new Uint8Array(data);
+  return toHex(new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", bytes.buffer)));
+}
+
+/** FNV-1a 32-bit over UTF-16 code units, as eight lowercase hex digits. A short stable key, not a security hash. */
+export function fnv1a32Hex(s: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, "0");
 }
