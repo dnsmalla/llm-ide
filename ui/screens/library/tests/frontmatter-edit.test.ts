@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseHeader, parseNote, parseScalarText } from "../frontmatter.ts";
-import { addTags, locateHeader, normalizeTag, readKey, removeKey, removeTags, renderBlock, setKey, yamlScalar } from "../write/frontmatter-edit.ts";
+import { locateHeader, readKey, removeKey, renderBlock, setKey, yamlScalar } from "../write/frontmatter-edit.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const fixtures = JSON.parse(readFileSync(join(HERE, "../fixtures/frontmatter.json"), "utf8")) as { cases: { name: string; input: string; hasFrontmatter: boolean }[] };
@@ -92,30 +92,11 @@ test("a malicious key name is refused (no header injection)", () => {
   assert.equal(parseNote(out).data.k, "v\n---\nevil: 1");
 });
 
-test("tags: add de-duplicates case-insensitively, keeps order; remove empties the key", () => {
-  let t = "---\nid: 1\n---\nbody\n";
-  t = addTags(t, ["Alpha", " beta ", "alpha", "#gamma", "bad,tag", "", "x".repeat(200)]);
-  assert.deepEqual(readKey(t, "tags"), ["Alpha", "beta", "gamma"]);
-  assert.equal(addTags(t, ["ALPHA"]), t, "nothing new: byte-identical");
-  t = removeTags(t, ["alpha", "GAMMA"]);
-  assert.deepEqual(readKey(t, "tags"), ["beta"]);
-  t = removeTags(t, ["beta"]);
-  assert.equal(t, "---\nid: 1\n---\nbody\n");
-  assert.equal(removeTags(t, ["nope"]), t);
-  assert.equal(normalizeTag("  #a  b "), "a b");
-  assert.equal(normalizeTag("[x]"), null);
-});
-
-test("a single-scalar tags value is upgraded to a list on add", () => {
-  const out = addTags("---\ntags: solo\n---\n", ["two"]);
-  assert.equal(out, "---\ntags:\n- solo\n- two\n---\n");
-});
-
 test("an empty header is empty: tags go into the header, never into a later `---` in the body", () => {
   const src = "---\n---\nbody\n\n---\nhr above\n";
-  const out = addTags(src, ["x"]);
+  const out = setKey(src, "tags", ["x"]);
   assert.ok(out.startsWith("---\ntags:\n- x\n---\nbody\n\n---\nhr above\n"), JSON.stringify(out));
-  const crlf = addTags("---\r\n---\r\nbody\r\n---\r\n", ["x"]);
+  const crlf = setKey("---\r\n---\r\nbody\r\n---\r\n", "tags", ["x"]);
   assert.ok(crlf.startsWith("---\r\ntags:\r\n- x\r\n---\r\nbody"), JSON.stringify(crlf));
   assert.equal(setKey("---\n---\nb\n---\n", "k", "v"), "---\nk: v\n---\nb\n---\n");
 });

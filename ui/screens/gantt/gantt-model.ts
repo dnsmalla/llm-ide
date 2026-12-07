@@ -154,15 +154,6 @@ export function buildRows(issues: readonly Issue[], schedules: readonly Schedule
 /** The Mac's GanttViewModel.defaultSpanDays: a single known date without an estimate spans this many days. */
 export const DEFAULT_SPAN_DAYS = 7;
 
-/**
- * Whole days the Mac draws for an estimate. The Mac measures calendar days between startOfDay of its two instants:
- * a start-anchored bar ends at startOfDay(start + est), which truncates (2.5 -> 2); a due-anchored bar starts at
- * startOfDay(due - est), which rounds up (2.5 -> 3). Never less than one day.
- */
-export function estimateSpanDays(est: number, anchor: "start" | "due"): number {
-  return Math.max(1, anchor === "start" ? Math.floor(est) : Math.ceil(est));
-}
-
 export interface QueuedShift { key: string; row: GanttRow; days: number }
 export const shiftKey = (row: GanttRow): string => `${row.issue.provider}:${row.issue.repo}#${row.issue.number ?? row.issue.id}`;
 /** Queue a shift; a second shift of the same issue while a save is in flight accumulates on the original row. */
@@ -199,12 +190,6 @@ function shiftedDates(row: Pick<GanttRow, "schedule" | "start" | "end">, days: n
   }
   if (row.start === null || row.end === null) return null;
   return { startDate: dayString(row.start + days), dueDate: dayString(row.end + days + 1) };
-}
-
-/** Shift a row's actual schedule dates by whole days, preserving a missing side; fall back to the drawn bar for an
- *  estimate-only row (where moving the bar must materialise dates). Null for a zero/no-span shift. */
-export function shiftSchedule(row: Pick<GanttRow, "schedule" | "start" | "end">, days: number): { startDate: string | null; dueDate: string | null } | null {
-  return days === 0 ? null : shiftedDates(row, days);
 }
 
 /** The PUT body for a queued target, including 0. Null only when the row has no span/number. */
@@ -304,10 +289,6 @@ export function visibleRowWindow(s: { scrollTop: number; viewportHeight: number;
 
 export function datedRows(rows: readonly GanttRow[]): GanttRow[] {
   return rows.filter((r) => r.start !== null && r.end !== null);
-}
-
-export function undatedRows(rows: readonly GanttRow[]): GanttRow[] {
-  return rows.filter((r) => r.start === null || r.end === null);
 }
 
 /** The Mac's legend categories: closed wins, then overdue (end before today), else open. */
@@ -421,17 +402,6 @@ export function dependencyLines(rows: readonly GanttRow[], range: TimelineRange,
     }
   });
   return out;
-}
-
-/**
- * The Gantt's project picker options: the saved repositories of the provider plus any repository the cached issues
- * name, de-duplicated and sorted, narrowed by the search text. The current choice always stays in the list so the
- * select can show it.
- */
-export function projectOptions(saved: readonly string[], cached: readonly string[], query: string, current: string): string[] {
-  const all = [...new Set([...saved, ...cached].filter((r) => r.trim() !== ""))].sort((a, b) => a.localeCompare(b, "en"));
-  const q = query.trim().toLowerCase();
-  return all.filter((r) => r === current || !q || r.toLowerCase().includes(q));
 }
 
 /** The Mac draws at least a viewport of days (GanttView displayDays), so the grid never stops short of the right edge. */

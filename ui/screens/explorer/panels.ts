@@ -18,10 +18,6 @@ export const PANELS: readonly PanelDef[] = [
 
 export const DEFAULT_PANEL: PanelId = "explorer";
 
-export function parsePanel(raw: unknown): PanelId {
-  return PANELS.some((p) => p.id === raw) ? (raw as PanelId) : DEFAULT_PANEL;
-}
-
 /** Roving-tabindex arrow navigation inside the tablist (wraps). */
 export function stepPanel(current: PanelId, delta: 1 | -1): PanelId {
   const i = PANELS.findIndex((p) => p.id === current);
@@ -46,9 +42,4 @@ export function panelForKey(e: KeyLike, mac: boolean): PanelId | null {
   // Source Control keeps Ctrl+Shift+G on every OS (the VS Code convention).
   if (e.ctrlKey && !e.metaKey && k === "g") return "scm";
   return null;
-}
-
-/** Terminal dock toggle: Ctrl+` on every OS. */
-export function isDockToggleKey(e: KeyLike): boolean {
-  return e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && (e.key === "`" || e.key === "Dead");
 }

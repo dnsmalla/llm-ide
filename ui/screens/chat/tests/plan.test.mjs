@@ -123,7 +123,6 @@ test("planCardFor: plan card after a finished plan-mode reply, 'nothing' marker,
   assert.equal(c.planCardFor(nothing, { mode: "plan" }).kind, "nothing");
   assert.equal(c.planCardFor(planTurn("Sure, here is a short answer."), { mode: "plan" }).kind, "none");
   assert.equal(c.planCardFor(c.initialState("x"), { mode: "plan" }).kind, "none");
-  assert.deepEqual([c.sessionIsPlanning(["execute", null]), c.sessionIsPlanning(["execute", "assist_plan"])], [false, true]);
   const edited = c.effectivePlan(card, { title: "Mine", content: "# Mine\n\n1. only step" });
   assert.deepEqual([edited.title, edited.steps], ["Mine", ["only step"]]);
 });
@@ -375,7 +374,6 @@ test("mode badge, route history decoding, ended-chat banner", () => {
   assert.equal(c.isEndedChat({ ended: true }), true);
   assert.equal(c.isEndedChat({ title: "x" }), false);
   assert.equal(c.isEndedChat(undefined), false);
-  assert.match(html(h(c.EndedBanner, { onNewChat() {} })), /role="status"[^>]*><span>[^<]*read-only[^<]*<\/span> <button[^>]*>New chat/);
 });
 
 test("Composer with extras: blocked while reading, built-ins never reach onSend, attachments ride along", () => {

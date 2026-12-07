@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { formatBytes } from "../../../kit/src/format.ts";
-import { AgentHistoryModel, CLEAR_CONFIRM_WORD, clearConfirmed, compactSuccess, healthLines, scopeSentence, whenText } from "../agent-history-model.ts";
+import { AgentHistoryModel, compactSuccess, healthLines, scopeSentence, whenText } from "../agent-history-model.ts";
 import { RoutingModel, TIERS, draftFromLoaded, dropReasonText, isDirty, tierStatusText, validateDraft } from "../routing-model.ts";
 import { decodeCompactResult, decodeRoutingTiers, type RoutingTiers } from "../decoders.ts";
 import { deferred, fakeClient, fixture, reply } from "./helpers.ts";
@@ -139,8 +139,6 @@ test("history: compact success and busy; retention save reports a clamped value"
 });
 
 test("history words: confirm word, byte format, scope sentence", () => {
-  assert.equal(clearConfirmed(` ${CLEAR_CONFIRM_WORD} `), true);
-  assert.equal(clearConfirmed("delete"), false);
   assert.equal(formatBytes(524288), "512 KB");
   assert.equal(formatBytes(12), "12 B");
   assert.match(scopeSentence("raw", "older30"), /daily summaries are kept.*older than 30 days/);

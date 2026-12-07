@@ -156,8 +156,6 @@ export function navReducer(state: NavState, action: NavAction): NavState {
 /** Props every section screen receives from the shell. */
 /** Sections that work against a hub (all data over HTTP; no local filesystem or host process). */
 export const REMOTE_SECTIONS: readonly SectionId[] = ["welcome", "issues", "gantt", "library", "chat", "settings"];
-/** Settings groups that are local-only in remote mode. */
-export const REMOTE_GROUP_HIDDEN: readonly string[] = ["workspace", "build", "token-saving", "paths", "repositories", "memory", "code-graph", "doc-gen", "optional-components", "self-heal"];
 /**
  * Sections the ssh server mode lists: the hub screens plus the Explorer, Loop, Factory, Auto Tasks, Graph, Doc Gen and
  * Visual. The project lives on the server, so the Explorer's files, git, search, watch and terminal commands run there
@@ -210,24 +208,6 @@ export function sectionForShortcut(e: KeyLike, mode: NavMode = "local"): Section
   return selectableSections(mode).find((s) => s.shortcut === n)?.id ?? null;
 }
 
-/** Roving-tabindex keys inside the nav list. */
-export function navKeyTarget(key: string, index: number, count: number): number | null {
-  switch (key) {
-    case "ArrowDown":
-    case "ArrowRight":
-      return (index + 1) % count;
-    case "ArrowUp":
-    case "ArrowLeft":
-      return (index - 1 + count) % count;
-    case "Home":
-      return 0;
-    case "End":
-      return count - 1;
-    default:
-      return null;
-  }
-}
-
 /**
  * Section for this launch. `override` is the host's `section_override` (screenshot tooling) and
  * `autobench` the host's `autobench_mode`: any autobench or a legacy spike id opens the Spike route.
@@ -246,16 +226,3 @@ export function launchSection(autobench: string | null, override: string | null)
   }
   return DEFAULT_SECTION;
 }
-
-const STORAGE_KEY = "llmide.section";
-
-/** Last section the user used (per-viewer convenience; any storage failure -> null). */
-export function readStoredSection(): SectionId | null {
-  try {
-    const v = globalThis.localStorage?.getItem(STORAGE_KEY);
-    return v && isSelectable(v) && v !== "spike" ? v : null;
-  } catch {
-    return null;
-  }
-}
-

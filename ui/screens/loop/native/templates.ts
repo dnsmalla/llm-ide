@@ -78,11 +78,6 @@ export function loadCustomTemplatesState(storage: Storage | undefined = globalTh
   return { templates, problem: kept.length === arr.length && arr.length <= MAX_CUSTOM ? null : "incomplete" };
 }
 
-/** The readable recipes only. Use `loadCustomTemplatesState` to learn whether anything was left out. */
-export function loadCustomTemplates(storage: Storage | undefined = globalThis.localStorage): LoopTemplate[] {
-  return loadCustomTemplatesState(storage).templates;
-}
-
 /** Keeps a copy of the stored bytes (once) before anything is refused or reset. */
 function backUpStored(storage: Storage | undefined): void {
   try {

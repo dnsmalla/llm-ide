@@ -267,4 +267,3 @@ export class AgentHistoryModel extends Store<AgentHistoryState> {
 
 /** The word the user types to enable the real delete (explicit confirm for a destructive action). */
 export const CLEAR_CONFIRM_WORD = "DELETE";
-export const clearConfirmed = (typed: string): boolean => typed.trim() === CLEAR_CONFIRM_WORD;

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   applyHead, areaOf, buildRows, classify, countBySection, dateFromPath, filtersActive, formatDate, formatDuration, matchesFilters, monthKey, NO_FILTERS,
-  recordFromEntry, rowIndexOf, sectionLabel, sectionsFor, stepNoteRow, titleFromName, UNSORTED, type NoteRecord,
+  recordFromEntry, sectionLabel, sectionsFor, stepNoteRow, titleFromName, UNSORTED, type NoteRecord,
 } from "../notes-model.ts";
 
 const entry = (rel: string, mtimeMs = Date.UTC(2026, 9, 31), placeholder = false) => ({ rel, size: 100, mtimeMs, placeholder });
@@ -119,7 +119,6 @@ test("rows: filter by section, sort, group by month with counts; headers are ski
     ["# 2026-10 (2)", "b.md", "a.md", "# 2026-09 (1)", "c.md"],
   );
   assert.equal(monthKey(Date.parse("2026-10-31T23:59:59Z")), "2026-10");
-  assert.equal(rowIndexOf(rows, "a.md"), 2);
   assert.equal(stepNoteRow(rows, 1, 1), 2);
   assert.equal(stepNoteRow(rows, 2, 1), 4, "skips the header");
   assert.equal(stepNoteRow(rows, 4, 1), 4, "stays at the end");

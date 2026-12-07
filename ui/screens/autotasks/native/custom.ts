@@ -2,7 +2,7 @@
 // `CustomAutoTask`; the desktop keeps the same fields in localStorage and never invents an Implement runner
 // (there is no desktop worktree/branch host command yet). A custom task is a prompt plus an optional cron;
 // Review runs are reverted by the runner, exactly like the built-in read-only tasks.
-import { cronMatches, nextFireAfter, validateCron } from "./cron.ts";
+import { nextFireAfter, validateCron } from "./cron.ts";
 
 export type CustomTaskMode = "review" | "implement";
 
@@ -112,13 +112,6 @@ export const CUSTOM_IMPLEMENT_MESSAGE = "Implement mode is not available in the 
 /** The exact prompt sent for a custom task. Custom tasks have no folder settings yet, so the whole project is the scope. */
 export function customTaskMessage(task: Pick<CustomAutoTask, "prompt">): string {
   return task.prompt.trim();
-}
-
-/** Tasks due at this tick. `fired` carries a per-task minute key so a resumed tab cannot double-fire in one minute. */
-export function dueCustomTasks(tasks: readonly CustomAutoTask[], masterEnabled: boolean, now: Date, fired: Readonly<Record<string, string>> = {}): CustomAutoTask[] {
-  if (!masterEnabled) return [];
-  const minute = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}-${now.getHours()}-${now.getMinutes()}`;
-  return tasks.filter((t) => t.mode === "review" && t.enabled && t.cron !== "" && validateCron(t.cron) && cronMatches(t.cron, now) && fired[`${t.id}:${minute}`] !== minute);
 }
 
 /** One-line status for a custom task, matching the built-in wording where it overlaps. */

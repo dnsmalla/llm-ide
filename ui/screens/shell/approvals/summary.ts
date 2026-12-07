@@ -23,9 +23,6 @@ const ORIGINS: Readonly<Record<string, string>> = {
 const SRC: Readonly<Record<string, string>> = { gcal: "Google Calendar", gdrive: "Google Drive", ical: "iCal feed" };
 const SRC_ID = /^(gcal|gdrive|ical):([a-f0-9]{12})$/;
 
-/** Our own title for a kind (also the notification detail): never server text. */
-export const kindTitle = (kind: string): string => KIND_TITLES[kind] ?? "A job";
-
 export function decodeSourceNames(google: unknown, ical: unknown): SourceNames {
   const out: SourceNames = {};
   const accounts = isRecord(google) && Array.isArray(google.accounts) ? google.accounts.slice(0, 50) : [];

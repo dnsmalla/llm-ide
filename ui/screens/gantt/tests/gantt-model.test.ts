@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { DEFAULT_SPAN_DAYS, DETAIL_NESTED_HINT, GANTT_NESTED_HINT, issueDatesView, loadTimeline, readIssueSchedule, GITLAB_LOCAL_DATES_NOTE, localDatesNote, barDates, GANTT_ROW_ACTIONS, canSchedule, estimateSpanDays, macBounds, projectOptions, presetRange, scheduleSaveBody, shiftSchedule, shiftScheduleBody, scheduleBody, enqueueShift, settleShift, dragShift, barGeometry, buildRows, countCategories, dayNumber, dayString, decodeSchedules, dependencyLines, filterRows, fillRange, isSaveShortcut, isWeekend, localToday, rowCategory, span, timelineRange, todayScrollLeft, undatedRows } from "../gantt-model.ts";
+import { DEFAULT_SPAN_DAYS, DETAIL_NESTED_HINT, GANTT_NESTED_HINT, issueDatesView, loadTimeline, readIssueSchedule, GITLAB_LOCAL_DATES_NOTE, localDatesNote, barDates, GANTT_ROW_ACTIONS, canSchedule, macBounds, presetRange, scheduleSaveBody, shiftScheduleBody, scheduleBody, enqueueShift, settleShift, dragShift, barGeometry, buildRows, countCategories, dayNumber, dayString, decodeSchedules, dependencyLines, filterRows, fillRange, isSaveShortcut, isWeekend, localToday, rowCategory, span, timelineRange, todayScrollLeft } from "../gantt-model.ts";
 
 const issue = (over: Record<string, unknown> = {}) => ({
   id: String(over.number ?? 1), title: "T", body: "", url: "", provider: "github", repo: "o/r",
@@ -46,7 +46,6 @@ test("estimates: the Mac truncates a start-anchored estimate and rounds a due-an
   assert.deepEqual(d({ dueDate: "2026-01-07", estimateDays: 2.5 }), { start: 20457, end: 20459 });
   // 0 is "no estimate" in the editor; a stored 0 still draws the Mac's one day, not the 7-day default.
   assert.deepEqual(d({ startDate: "2026-01-05", estimateDays: 0 }), { start: 20458, end: 20458 });
-  assert.equal(estimateSpanDays(0.2, "due"), 1);
   // Negative and NaN estimates are never stored (decode drops them) so they fall back to the default span.
   assert.deepEqual(d({ startDate: "2026-01-05", estimateDays: Number.NaN }), { start: 20458, end: 20464 });
   assert.deepEqual(d({ startDate: "2026-01-05", estimateDays: -1 }), { start: 20458, end: 20464 });
@@ -96,7 +95,6 @@ test("rows merge by provider/repo/number, skip PRs, and sort dated before undate
   assert.deepEqual(rows.map((r) => r.issue.number), [1, 2]);
   assert.equal(rows[0]!.start !== null, true);
   assert.equal(rows[1]!.start, null);
-  assert.deepEqual(undatedRows(rows).map((r) => r.issue.number), [2]);
 });
 
 test("range covers every bar padded and is today-centred when nothing is dated", () => {
@@ -200,15 +198,6 @@ test("today is the local calendar day, not the UTC day (Mac Calendar.current)", 
   assert.equal(localToday(new Date(2026, 10, 2, 23, 30)), dayNumber("2026-11-02"));
   // DST change days still map to one calendar day.
   assert.equal(localToday(new Date(2026, 2, 8, 12, 0)), dayNumber("2026-03-08"));
-});
-
-test("project picker: saved repos and cached repos, de-duplicated, searched, current choice kept", () => {
-  const saved = ["acme/web", "acme/api"];
-  const cached = ["acme/api", "other/tool"];
-  assert.deepEqual(projectOptions(saved, cached, "", ""), ["acme/api", "acme/web", "other/tool"]);
-  assert.deepEqual(projectOptions(saved, cached, "  WEB ", ""), ["acme/web"]);
-  assert.deepEqual(projectOptions(saved, cached, "zzz", "other/tool"), ["other/tool"], "the current choice stays visible");
-  assert.deepEqual(projectOptions([], [], "", ""), []);
 });
 
 test("schedule editor save rules: due before start is rejected, bad dates/deps/estimate are rejected, valid input is the PUT body", () => {
@@ -539,12 +528,15 @@ test("an older core (before API 106) answers 400 for a nested key: one request, 
 });
 
 
-test("shiftSchedule moves both inclusive bar days and refuses zero/no-span shifts", () => {
+test("a shifted body moves both inclusive bar days and refuses no-span shifts", () => {
+  const shiftSchedule = (r: { schedule: ReturnType<typeof sched> | null; start: number | null; end: number | null }, days: number) => {
+    const b = scheduleBody({ ...r, issue: issue({ number: 1 }), dependsOn: [] } as never, days);
+    return b && { startDate: b.startDate, dueDate: b.dueDate };
+  };
   const schedule = sched({ startDate: "2026-01-05", dueDate: "2026-01-08" });
   const row = { ...span(schedule), schedule };
   assert.deepEqual(shiftSchedule(row, 1), { startDate: "2026-01-06", dueDate: "2026-01-09" });
   assert.deepEqual(shiftSchedule(row, -2), { startDate: "2026-01-03", dueDate: "2026-01-06" });
-  assert.equal(shiftSchedule(row, 0), null);
   assert.equal(shiftSchedule({ ...row, start: null, schedule: null }, 1), null);
   assert.equal(shiftSchedule(row, 1.5), null);
   const sameDay = sched({ startDate: "2026-01-05", dueDate: "2026-01-05" });

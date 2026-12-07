@@ -143,10 +143,6 @@ export function requestClose(s: TabsState, id: string): CloseOutcome {
   return t.dirty ? "prompt" : "close";
 }
 
-export function dirtyTabs(s: TabsState): Tab[] {
-  return s.tabs.filter((t) => t.dirty);
-}
-
 // ---- session restore ------------------------------------------------------------------------
 
 export interface SessionTabs {

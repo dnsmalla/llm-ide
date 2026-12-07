@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   DecodeError, decodeAgentHistorySettings, decodeAllowlist, decodeCatalog, decodeClearResult, decodeCompactResult, decodeConnectResult,
-  decodeHealth, decodeMe, decodeModelList, decodeProviderSettings, decodeRemoved, decodeRoutingSave, decodeRoutingTiers, decodeSdkStatus,
+  decodeHealth, decodeMe, decodeModelList, decodeProviderSettings, decodeRemoved, decodeRoutingSave, decodeRoutingTiers,
   decodeSecretNames, decodeStorageReport, decodeTestResult, decodeWorkspaceTrustList, decodeWorkspaceTrustSet,
 } from "../decoders.ts";
 import { fixture } from "./helpers.ts";
@@ -41,7 +41,6 @@ test("routing fixtures decode", () => {
   assert.equal(t.status.standard!.agentReason, "not_agent_capable");
   assert.equal(t.featureStatus.loop!.usable, false);
   assert.equal(decodeRoutingSave(r("providers-usage/post-kb-routing-tiers-200-dropped.json")).dropped.length, 2);
-  assert.equal(decodeSdkStatus(r("providers-usage/get-kb-agent-sdk-200-offline.json")).running, "0.3.301");
 });
 
 test("agent history fixtures decode", () => {

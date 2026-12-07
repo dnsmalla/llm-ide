@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CORE_LIST_CAP, columnsFor, repoMatches, decodeIssues, filterIssues, assigneeSummary, createFingerprint, errorMessageOf, formatDueDate, createKeyAfter, idemKeyFor, importSummary, issueOpenUrl, labelNamespace, openedAgo, overlayRepoSupported, rawIssueCount, repoOptions, repoSlug } from "../issues-model.ts";
+import { CORE_LIST_CAP, columnsFor, repoMatches, decodeIssues, filterIssues, createFingerprint, errorMessageOf, createKeyAfter, idemKeyFor, issueOpenUrl, labelNamespace, openedAgo, overlayRepoSupported, rawIssueCount, repoSlug } from "../issues-model.ts";
 
 test("an edited create gets a new idempotency key; the same content keeps its key", () => {
   let n = 0;
@@ -28,16 +28,6 @@ test("an ambiguous create keeps its key across a retry; only a created issue or 
   // An edited form gets a new key regardless of what was kept.
   const edited = idemKeyFor(afterTimeout, createFingerprint("github", "acme/web", "Bug", "other"), mint);
   assert.notEqual(edited.key, first.key, "changed content is a new issue");
-});
-
-test("a truncated import says the rest was not read; a complete one reads as a count", () => {
-  assert.equal(importSummary({ count: 1, truncated: false }), "Imported 1 issue.");
-  assert.equal(importSummary({ count: 2400, truncated: false }), "Imported 2,400 issues.");
-  const stopped = importSummary({ count: 300, truncated: true, retryAfter: 42.2 });
-  assert.match(stopped, /^Imported 300 issues, but the import stopped early/);
-  assert.match(stopped, /wait 43 s/);
-  assert.match(importSummary({ count: 5, truncated: true, retryAfter: null }), /stopped early.*Import again to continue\.$/);
-  assert.equal(importSummary(null), "Issues imported.");
 });
 
 test("an error message comes from the core's envelope, else the fallback", () => {
@@ -94,7 +84,6 @@ test("filters: provider, state, repo substring, text; pull requests never appear
   assert.deepEqual(filterIssues(rows, { ...base, query: "login" }).map((i) => i.id), ["a"]);
   assert.deepEqual(filterIssues(rows, { ...base, state: "closed" }).map((i) => i.id), ["b"]);
   assert.deepEqual(filterIssues(rows, { ...base, repo: "docs" }).map((i) => i.id), ["b"]);
-  assert.deepEqual(repoOptions(rows), ["g/p", "o/app", "o/docs"]);
 });
 
 test("decodeIssues strips a duplicated #number prefix from old cached titles", () => {
@@ -214,9 +203,6 @@ test("milestone (title and due day) and assignee logins decode as plain values, 
   assert.deepEqual(c!.milestone, { title: "x", dueOn: null }, "a malformed due date is dropped, the title kept");
   const [d] = decodeIssues({ issues: [issue({ assignees: Array.from({ length: 80 }, (_, k) => `u${k}`) })] });
   assert.equal(d!.assignees.length, 50, "at most 50 logins, as the schema says");
-  assert.equal(formatDueDate(null), "");
-  assert.match(formatDueDate("2026-11-30T12:00:00Z"), /^(Nov 30|Dec 1), 2026$/);
-  assert.equal(formatDueDate("2026-11-30"), "Nov 30, 2026", "a bare day is the local day, never a day early");
   const [e] = decodeIssues({ issues: [issue({ milestone: { title: "x", dueOn: "1" } })] });
   assert.equal(e!.milestone!.dueOn, null, "a non-ISO date that Date.parse accepts is still dropped");
 });
@@ -253,13 +239,6 @@ test("'Open on GitHub/GitLab' uses the core's url only on https://github.com or 
   // An over-long stored URL is dropped at decode, never cut into a different link.
   const [long] = decodeIssues({ issues: [issue({ url: `https://github.com/o/r/issues/1?${"a".repeat(3000)}` })] });
   assert.equal(long!.url, "");
-});
-
-test("the card's assignee line lists the first three logins as plain text, then a count", () => {
-  assert.equal(assigneeSummary([]), "");
-  assert.equal(assigneeSummary(["ann"]), "ann");
-  assert.equal(assigneeSummary(["ann", "bo", "cy"]), "ann, bo, cy");
-  assert.equal(assigneeSummary(["ann", "bo", "cy", "di", "ed"]), "ann, bo, cy +2");
 });
 
 test("the overlay's 255-character limit is inclusive, as in the core (review)", () => {

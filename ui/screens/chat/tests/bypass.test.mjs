@@ -205,17 +205,6 @@ test("no token in any controller state, snapshot or log output after a Bypass tu
   for (const k of Object.keys(gate)) assert.ok(!String(gate[k]).includes(needle));
 });
 
-test("ModeBanner: red BYPASS ON only while the grant is live, otherwise 'needs approval'", () => {
-  const A = c.approvals;
-  const live = html(h(A.ModeBanner, { mode: "bypass", bypassLive: true }));
-  assert.match(live, /data-mode="bypass"/);
-  assert.match(live, /BYPASS ON/);
-  const pending = html(h(A.ModeBanner, { mode: "bypass", bypassLive: false }));
-  assert.match(pending, /data-mode="bypass-pending"/);
-  assert.match(pending, /needs approval/);
-  assert.doesNotMatch(pending, /BYPASS ON/);
-});
-
 test("the host is asked to sign for THIS chat (the token is chat-bound), and a legacy v1 token is dropped unseen", async () => {
   const { gate, asked } = gateWith([tok(20), tok(21).replace("v2.", "v1.")]);
   assert.equal(await gate.request("chat-a", "s"), "approved");

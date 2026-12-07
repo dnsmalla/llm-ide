@@ -21,9 +21,6 @@ export function guessPlatform(nav: { userAgent?: unknown; platform?: unknown } |
   return "other";
 }
 
-/** Left room (px) the toolbar keeps for the macOS traffic lights; none anywhere else or outside the desktop host. */
-export const TRAFFIC_LIGHT_INSET_PX = 78;
-
 /** True when the window draws OS controls over the toolbar row (macOS desktop app only). */
 export function hasOverlayTitlebar(platform: Platform, hostAvailable: boolean): boolean {
   return hostAvailable && platform === "macos";

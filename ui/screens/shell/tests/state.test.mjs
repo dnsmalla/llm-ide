@@ -174,13 +174,8 @@ test("navigation: shortcuts, nav keys, launch section", () => {
   assert.equal(nav.sectionForShortcut(k("9")), null);
   assert.equal(nav.sectionForShortcut(k("2", { ctrlKey: false })), null);
   assert.equal(nav.sectionForShortcut(k("2", { shiftKey: true })), null);
-  assert.equal(nav.navKeyTarget("ArrowDown", 4, 5), 0);
-  assert.equal(nav.navKeyTarget("ArrowUp", 0, 5), 4);
-  assert.equal(nav.navKeyTarget("Home", 3, 5), 0);
-  assert.equal(nav.navKeyTarget("x", 3, 5), null);
   assert.equal(nav.launchSection("all", null), "spike");
   assert.equal(nav.launchSection(null, "terminal"), "spike");
   assert.equal(nav.launchSection(null, "library"), "library");
   assert.equal(nav.launchSection(null, "graphzzz"), "welcome");
-  assert.equal(nav.readStoredSection(), null, "no storage in node: no throw");
 });

@@ -63,9 +63,6 @@ test("text: URL detection strips sentence punctuation, keeps balanced parens, on
 
 test("text: scrollback is bounded and credit is batched below the host's high-water mark", () => {
   assert.equal(text.DEFAULT_SCROLLBACK, 10_000);
-  assert.equal(text.clampScrollback(1e9), text.MAX_SCROLLBACK);
-  assert.equal(text.clampScrollback(5), text.MIN_SCROLLBACK);
-  assert.equal(text.clampScrollback("x"), 10_000);
   const sent = [];
   const a = new text.AckBatcher((n) => sent.push(n), 100);
   a.processed(60); a.processed(30);

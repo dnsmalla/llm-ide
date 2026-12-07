@@ -29,18 +29,3 @@ export function openModelRouting(bus: Pick<ShellBus, "publish"> = shellBus): voi
 export async function enableProviderTools(core: Pick<CoreTransport, "json">): Promise<void> {
   await core.json("PUT", "/kb/providers/settings", { toolsEnabled: true });
 }
-
-export function ModelNotices({ kinds, onAllowTools }: { kinds: readonly ModelNoticeKind[]; onAllowTools?: () => void }) {
-  return (
-    <>
-      {kinds.map((k) => {
-        const n = k === "tools" ? TOOLS_NOTICE : ROUTER_NOTICE;
-        return (
-          <span key={k} className="chat-note" role="note">
-            {n.text} <button type="button" className="chat-link-btn" onClick={() => (k === "tools" && onAllowTools ? onAllowTools() : openModelRouting())}>{n.label}</button>
-          </span>
-        );
-      })}
-    </>
-  );
-}

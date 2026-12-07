@@ -43,7 +43,6 @@ test("panels: switcher order, wrap-around, shortcuts per OS", () => {
   assert.deepEqual(panels.PANELS.map((p) => p.id), ["explorer", "search", "scm"]);
   assert.equal(panels.stepPanel("scm", 1), "explorer");
   assert.equal(panels.stepPanel("explorer", -1), "scm");
-  assert.equal(panels.parsePanel("nope"), "explorer");
   const k = (key, o = {}) => ({ key, ctrlKey: false, metaKey: false, shiftKey: true, altKey: false, ...o });
   assert.equal(panels.panelForKey(k("F", { metaKey: true }), true), "search");
   assert.equal(panels.panelForKey(k("F", { ctrlKey: true }), true), null, "Ctrl+Shift+F is not Mod on a Mac");
@@ -51,8 +50,6 @@ test("panels: switcher order, wrap-around, shortcuts per OS", () => {
   assert.equal(panels.panelForKey(k("E", { metaKey: true }), true), "explorer");
   assert.equal(panels.panelForKey(k("G", { ctrlKey: true }), true), "scm");
   assert.equal(panels.panelForKey(k("f", { ctrlKey: true, shiftKey: false }), false), null);
-  assert.equal(panels.isDockToggleKey({ key: "`", ctrlKey: true, metaKey: false, shiftKey: false, altKey: false }), true);
-  assert.equal(panels.isDockToggleKey({ key: "`", ctrlKey: false, metaKey: true, shiftKey: false, altKey: false }), false);
 });
 
 test("panel tabs: tablist ARIA, one tab stop, selected state, panel wiring", () => {
@@ -254,7 +251,7 @@ test("replace: preserve-case, per-file replace and Replace All render only when 
 });
 
 test("replace all guard: only a finished, untruncated search; targets are exactly the listed files with hits", () => {
-  const { canReplaceAll, replaceTargets } = SearchPanelMod;
+  const { canReplaceAll } = SearchPanelMod;
   const files = [file("a.ts", 2), { path: "b.ts", hits: [], more: false }];
   const base = { phase: "done", query: "needle", files, done: { truncated: null } };
   assert.equal(canReplaceAll(base), true);
@@ -262,7 +259,6 @@ test("replace all guard: only a finished, untruncated search; targets are exactl
   for (const t of ["matches", "files", "time"]) assert.equal(canReplaceAll({ ...base, done: { truncated: t } }), false, `truncated: ${t}`);
   assert.equal(canReplaceAll({ ...base, query: "" }), false);
   assert.equal(canReplaceAll({ ...base, files: [files[1]] }), false);
-  assert.deepEqual(replaceTargets(base), ["a.ts"]);
 });
 
 test("panel: Replace all is disabled while the search is still running", async () => {

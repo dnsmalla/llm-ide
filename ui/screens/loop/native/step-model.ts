@@ -17,10 +17,6 @@ export function routedRoleModel(r: RoutingTiers | null | undefined, role: Routed
   return typeof model === "string" && model.trim() ? model.trim() : null;
 }
 
-export function routedLoopModel(r: RoutingTiers | null | undefined): string | null {
-  return routedRoleModel(r, "loop");
-}
-
 /** `claude-haiku-5-5` → `Haiku 5.5` (a trailing date stamp is dropped); any other id is shown as it is. */
 export function modelLabel(id: string): string {
   const m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(id.trim());

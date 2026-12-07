@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { scrollToReveal, sectionRanges, sectionsToRender, windowRange } from "../windowing.ts";
+import { sectionRanges, windowRange } from "../windowing.ts";
 
 test("windowRange renders only the viewport plus overscan, with exact padding", () => {
   const w = windowRange({ total: 50_000, rowHeight: 40, scrollTop: 400_000, viewportHeight: 800, overscan: 8 });
@@ -21,17 +21,7 @@ test("windowRange edges: empty, top, bottom, bad numbers", () => {
   assert.ok(nan.start >= 0 && nan.end <= 10);
 });
 
-test("scrollToReveal moves the least", () => {
-  assert.equal(scrollToReveal(5, 40, 0, 800), 0);
-  assert.equal(scrollToReveal(30, 40, 0, 800), 1200 + 40 - 800);
-  assert.equal(scrollToReveal(1, 40, 400, 800), 40);
-});
-
-test("progressive sections grow near the end only, never past the total", () => {
-  const base = { total: 5, viewportHeight: 600, contentHeight: 3000 };
-  assert.equal(sectionsToRender({ ...base, rendered: 1, scrollTop: 0 }), 1);
-  assert.equal(sectionsToRender({ ...base, rendered: 1, scrollTop: 2000 }), 2);
-  assert.equal(sectionsToRender({ ...base, rendered: 5, scrollTop: 99_999 }), 5);
+test("sections are split into consecutive ranges", () => {
   assert.deepEqual(sectionRanges(5, 2), [{ start: 0, end: 2 }, { start: 2, end: 4 }, { start: 4, end: 5 }]);
   assert.deepEqual(sectionRanges(0, 10), []);
 });

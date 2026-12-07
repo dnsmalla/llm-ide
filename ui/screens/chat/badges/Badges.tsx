@@ -98,12 +98,3 @@ export function isEndedChat(s: object | null | undefined): boolean {
 }
 
 export const ENDED_REASON = "This chat has ended and is read-only. Start a new chat to continue.";
-
-export function EndedBanner({ onNewChat }: { onNewChat: () => void }) {
-  return (
-    <div className="chat-ended" role="status">
-      <span>{ENDED_REASON}</span>{" "}
-      <button type="button" className="chat-link-btn" onClick={onNewChat}>New chat</button>
-    </div>
-  );
-}

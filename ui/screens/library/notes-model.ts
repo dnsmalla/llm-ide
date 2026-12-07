@@ -363,11 +363,6 @@ export function buildRows(records: readonly NoteRecord[], opts: { sectionId: str
   return rows;
 }
 
-/** Index of `rel` among note rows, or -1. */
-export function rowIndexOf(rows: readonly Row[], rel: string): number {
-  return rows.findIndex((r) => r.kind === "note" && r.rec.rel === rel);
-}
-
 /** Next or previous NOTE row index from `from` (headers skipped); stays on `from` at an end; -1 when there are no notes. */
 export function stepNoteRow(rows: readonly Row[], from: number, delta: 1 | -1): number {
   for (let i = from + delta; i >= 0 && i < rows.length; i += delta) {

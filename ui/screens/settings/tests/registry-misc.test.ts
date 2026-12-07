@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { SettingsRegistry } from "../registry.ts";
 import {
-  LTA_MODES, LTA_TEXT, buildDiagnostics, coreTrustLabel, coreTrustTone, featureRows, isLtaMode, ltaNeedsRestart, ltaRestartText, needsOffConfirm,
+  LTA_MODES, LTA_TEXT, buildDiagnostics, coreTrustLabel, coreTrustTone, isLtaMode, ltaNeedsRestart, ltaRestartText, needsOffConfirm,
 } from "../misc-model.ts";
 import { decodeHealth } from "../decoders.ts";
 import { PREFS_TEXT, SDK_TEXT } from "../app-model.ts";
@@ -53,15 +53,6 @@ test("live-then-archive: off-confirm rule, restart note, parsing", () => {
   assert.ok(LTA_MODES.every(isLtaMode));
   assert.equal(isLtaMode("ON"), false);
   assert.match(LTA_TEXT.explanation("on"), /removed|removes/);
-});
-
-test("features: null means all on; a list is shown sorted and read-only", () => {
-  const h = decodeHealth(fixture("health-auth/get-health-200.json").response);
-  assert.equal(featureRows(h).allOn, true);
-  const some = featureRows({ ...h, features: ["library", "chat"] });
-  assert.deepEqual(some.enabled, ["chat", "library"]);
-  assert.match(some.note, /next time the backend starts/);
-  assert.match(featureRows(null).note, /unknown/);
 });
 
 test("core trust states are told apart", () => {

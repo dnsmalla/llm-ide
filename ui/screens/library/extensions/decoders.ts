@@ -235,30 +235,6 @@ export function decodeRepair(body: unknown): RepairResult {
   return { repaired: bool(o.repaired, "repair.repaired"), status: text(o.status, "repair.status", 40), was: optText(o.was, "repair.was", 40), item: decodeItem(o.item, "repair.item") };
 }
 
-export interface UpdatesList {
-  corrupt: boolean;
-  items: { id: string; name: string; kind: string; current: string; latest: string; checkedAt: string | null; ref?: string; hasPrevious: boolean }[];
-}
-export function decodeUpdates(body: unknown): UpdatesList {
-  const o = rec(body, "updates");
-  return {
-    corrupt: bool(o.corrupt, "updates.corrupt"),
-    items: arr(o.items, "updates.items", MAX_ITEMS).map((x, i) => {
-      const r = rec(x, `updates.items[${i}]`);
-      return {
-        id: ident(r.id, `updates.items[${i}].id`),
-        name: text(r.name, `updates.items[${i}].name`, 120),
-        kind: text(r.kind, `updates.items[${i}].kind`, 30),
-        current: commit(r.current, `updates.items[${i}].current`),
-        latest: commit(r.latest, `updates.items[${i}].latest`),
-        checkedAt: r.checkedAt == null ? null : text(r.checkedAt, `updates.items[${i}].checkedAt`, 40),
-        ref: optText(r.ref, `updates.items[${i}].ref`, 120),
-        hasPrevious: bool(r.hasPrevious, `updates.items[${i}].hasPrevious`),
-      };
-    }),
-  };
-}
-
 export interface CheckResult {
   checkedAt: string;
   results: { id: string; current: string; latest?: string; updateAvailable: boolean; error?: string }[];

@@ -203,10 +203,8 @@ test("the Memory chip is always rendered (not only after a turn), and closing th
 });
 
 
-test("the plain-chat notice offers the Mac's one-click Allow tools, with Settings as the fallback", async () => {
-  const notices = src("model-notices.tsx");
-  assert.match(notices, /label: "Allow tools"/);
-  assert.match(notices, /onAllowTools \? onAllowTools\(\) : openModelRouting\(\)/);
+test("the plain-chat notice offers the Mac's one-click Allow tools", async () => {
+  assert.equal(src("model-notices.tsx").includes('label: "Allow tools"'), true);
   const screen = src("ChatScreen.tsx");
   assert.match(screen, /enableProviderTools\(core\)/);
   assert.match(screen, /label: TOOLS_NOTICE\.label, run: \(\) => void allowProviderTools\(\)/, "Allow tools is the notice's action in the prompt strip");

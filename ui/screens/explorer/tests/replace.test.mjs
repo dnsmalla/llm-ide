@@ -4,50 +4,35 @@ import { load } from "./helpers.mjs";
 
 const m = await load("search/replace.ts");
 
-test("literal replacement honours case and whole-word options", () => {
+const count = (re, text) => [...text.matchAll(re)].length;
+
+test("literal queries honour case and whole-word options", () => {
   const o = { regex: false, caseSensitive: false, wholeWord: false, include: "", exclude: "" };
-  const re = m.buildReplacer("alpha", o);
-  assert.deepEqual(m.replaceAll("Alpha alpha ALPHA alphabet", re, "X"), { text: "X X X Xbet", count: 4 });
-  assert.equal(m.replaceAll("alpha", m.buildReplacer("alpha", { ...o, caseSensitive: true }), "X").count, 1);
-  assert.equal(m.replaceAll("alphabet", m.buildReplacer("alpha", { ...o, wholeWord: true }), "X").count, 0);
+  assert.equal(count(m.buildReplacer("alpha", o), "Alpha alpha ALPHA alphabet"), 4);
+  assert.equal(count(m.buildReplacer("alpha", { ...o, caseSensitive: true }), "Alpha alpha"), 1);
+  assert.equal(count(m.buildReplacer("alpha", { ...o, wholeWord: true }), "alphabet"), 0);
 });
 
 test("regex replacement supports groups and invalid patterns fail closed", () => {
   const o = { regex: true, caseSensitive: true, wholeWord: false, include: "", exclude: "" };
-  assert.equal(m.replaceAll("a1 b2", m.buildReplacer("([a-z])(\\d)", o), "$2$1").text, "1a 2b");
+  const mode = { regex: true, preserveCase: false };
+  assert.equal("a1 b2".replace(m.buildReplacer("([a-z])(\\d)", o), (...args) => m.renderMatch(args, "$2$1", mode)), "1a 2b");
   assert.equal(m.buildReplacer("(", o), null);
 });
 
 test("literal replacement is not a template: $ and & are written as typed", () => {
-  const o = { regex: false, caseSensitive: true, wholeWord: false, include: "", exclude: "", openFilesOnly: false, useIgnore: true };
-  assert.deepEqual(m.replaceAll("cost", m.buildReplacer("cost", o), "$&$1", { regex: false, preserveCase: false }), { text: "$&$1", count: 1 });
-  assert.equal(m.replaceAll("cost", m.buildReplacer("cost", { ...o, regex: true }), "$&", { regex: true, preserveCase: false }).text, "cost");
+  assert.equal(m.renderMatch(["cost", 0, "cost"], "$&$1", { regex: false, preserveCase: false }), "$&$1");
+  assert.equal(m.renderMatch(["cost", 0, "cost"], "$&", { regex: true, preserveCase: false }), "cost");
 });
 
 test("preserve case mirrors each match: ALL CAPS, Capitalised and lower-case (the Mac's rule)", () => {
-  const o = { regex: false, caseSensitive: false, wholeWord: false, include: "", exclude: "", openFilesOnly: false, useIgnore: true };
-  const re = m.buildReplacer("alpha", o);
-  assert.equal(m.replaceAll("ALPHA Alpha alpha", re, "beta", { regex: false, preserveCase: true }).text, "BETA Beta beta");
+  const lit = { regex: false, preserveCase: true };
+  for (const [matched, want] of [["ALPHA", "BETA"], ["Alpha", "Beta"], ["alpha", "beta"]]) assert.equal(m.renderMatch([matched, 0, matched], "beta", lit), want);
   assert.equal(m.preserveCaseReplacement("ALPHA", "x"), "X");
   assert.equal(m.preserveCaseReplacement("Alpha", "beta"), "Beta");
   assert.equal(m.preserveCaseReplacement("alpha", "Beta"), "Beta");
   assert.equal(m.preserveCaseReplacement("123", "x"), "x", "a match with no letters keeps the replacement as written");
-  assert.equal(m.replaceAll("Alpha", re, "beta", { regex: true, preserveCase: true }).text, "beta", "preserve case is for literal queries only");
-});
-
-test("replaceAll skip: a skipped match stays and is not counted, keyed by 1-based line and UTF-16 column", () => {
-  const re = /a\d/g;
-  assert.deepEqual(m.replaceAll("a1 a2 a3\na4", re, "X", { regex: true, preserveCase: false }, (l, c) => l === 1 && c === 4), { text: "X a2 X\nX", count: 3 });
-  assert.deepEqual(m.replaceAll("a1 a2 a3\na4", re, "X", { regex: true, preserveCase: false }, (l, c) => l === 2 && c === 1), { text: "X X X\na4", count: 3 });
-  assert.deepEqual(m.replaceAll("a1 a2", re, "X", { regex: true, preserveCase: false }, () => true), { text: "a1 a2", count: 0 });
-});
-
-test("positionWalker: lines split on LF, columns in UTF-16 (an emoji counts two)", () => {
-  const at = m.positionWalker("ab\r\n\u{1F600} x\ny");
-  assert.deepEqual(at(0), { line: 1, col: 1 });
-  assert.deepEqual(at(4), { line: 2, col: 1 }, "after the CRLF");
-  assert.deepEqual(at(7), { line: 2, col: 4 }, "x is after the emoji (2 units) and a space");
-  assert.deepEqual(at(9), { line: 3, col: 1 });
+  assert.equal(m.renderMatch(["Alpha", 0, "Alpha"], "beta", { regex: true, preserveCase: true }), "beta", "preserve case is for literal queries only");
 });
 
 test("replaceOneAt: replaces only the match at line and column, and returns null when it is no longer there", () => {
@@ -78,21 +63,23 @@ test("replaceOneAt: a literal replacement keeps $ and honours preserve case", ()
   assert.equal(m.replaceOneAt("cost alpha", re, 1, 6, "$&", { regex: false, preserveCase: false }), "cost $&");
 });
 
+const listed = (line, col, matched) => ({ line, col, matched, clipped: false });
+
 test("review: matching is per line, as the host lists matches (a pattern never eats the newline)", () => {
   const rx = (q) => m.buildReplacer(q, { regex: true, caseSensitive: true, wholeWord: false });
   const mode = { regex: true, preserveCase: false };
   // The host matched "x" on line 1 (per line); a whole-text match would also take the LF and join the lines.
   assert.equal(m.replaceOneAt("x\nz", rx("x\\s*"), 1, 1, "y", mode), "y\nz");
   assert.equal(m.replaceOneAt("x\r\nz", rx("x\\s*"), 1, 1, "y", mode), "y\r\nz", "the CR of a CRLF is not part of the line");
-  assert.deepEqual(m.replaceAll("x\nz", rx("x\\s*"), "y", mode), { text: "y\nz", count: 1 });
-  assert.deepEqual(m.replaceAll("a\nb", rx("a\\s*b"), "Q", mode), { text: "a\nb", count: 0 }, "the search never listed a cross-line match");
+  assert.deepEqual(m.replaceListed("x\nz", rx("x\\s*"), [listed(1, 1, "x")], "y", mode, false), { ok: true, text: "y\nz", count: 1 });
+  assert.equal(m.replaceOneAt("a\nb", rx("a\\s*b"), 1, 1, "Q", mode), null, "the search never listed a cross-line match");
   // `$` and `^` anchor at each line, as the host's per-line scan does.
   assert.equal(m.replaceOneAt("ab\ncd", rx("\\w+$"), 1, 1, "Q", mode), "Q\ncd");
-  assert.deepEqual(m.replaceAll("ab\ncd\r\nef", rx("^\\w"), "Q", mode), { text: "Qb\nQd\r\nQf", count: 3 });
+  assert.deepEqual(m.replaceListed("ab\ncd\r\nef", rx("^\\w"), [listed(1, 1, "a"), listed(2, 1, "c"), listed(3, 1, "e")], "Q", mode, false), { ok: true, text: "Qb\nQd\r\nQf", count: 3 });
   // Empty matches are never listed, so never replaced.
-  assert.deepEqual(m.replaceAll("ab", rx("x*"), "Q", mode), { text: "ab", count: 0 });
+  assert.equal(m.replaceOneAt("ab", rx("x*"), 1, 1, "Q", mode), null);
   // A trailing newline and a lone CR are kept byte for byte.
-  assert.deepEqual(m.replaceAll("a\r\n\na\r", rx("a"), "b", mode), { text: "b\r\n\nb\r", count: 2 });
+  assert.deepEqual(m.replaceListed("a\r\n\na\r", rx("a"), [listed(1, 1, "a"), listed(3, 1, "a")], "b", mode, false), { ok: true, text: "b\r\n\nb\r", count: 2 });
 });
 
 test("review: skip keys and per-match replace use the host's columns with emoji, CJK and tabs before the match", () => {
@@ -102,7 +89,7 @@ test("review: skip keys and per-match replace use the host's columns with emoji,
   // Host: 😀 = 2 UTF-16 units, 日本 = 2, tab = 1, so the first needle is at col 6 and the second at col 13.
   assert.equal(m.replaceOneAt(text, re, 1, 6, "X", mode), "\u{1F600}日本\tX needle\n");
   assert.equal(m.replaceOneAt(text, re, 1, 13, "X", mode), "\u{1F600}日本\tneedle X\n");
-  assert.deepEqual(m.replaceAll(text, re, "X", mode, (l, c) => l === 1 && c === 6), { text: "\u{1F600}日本\tneedle X\n", count: 1 });
+  assert.deepEqual(m.replaceListed(text, re, [listed(1, 13, "needle")], "X", mode, false), { ok: true, text: "\u{1F600}日本\tneedle X\n", count: 1 });
 });
 
 test("review: a UTF-8 BOM shifts the host's line-1 columns by one; the shift lands the replace on the shown match", () => {

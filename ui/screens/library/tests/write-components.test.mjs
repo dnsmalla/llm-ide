@@ -76,10 +76,6 @@ test("new note, rename, tag, discard dialogs: labelled fields, validation messag
   assert.match(r, /New file name/);
   assert.match(r, /value="old\.md"/);
   assert.match(r, /<button type="submit"[^>]*disabled=""[^>]*>Rename<\/button>/, "unchanged name cannot be submitted");
-  const t = html(h(L.TagDialog, { count: 1000, progress: null, onApply: noop, onCancelRun: noop, onClose: noop }));
-  assert.match(t, /Tag 1,000 notes/);
-  assert.match(t, /<legend>Action<\/legend>/);
-  assert.match(t, /byte for byte/);
   const d = html(h(L.DiscardDialog, { onDiscard: noop, onKeep: noop }));
   assert.match(d, /role="alertdialog"/);
   assert.match(d, /data-autofocus="true"[^>]*>Keep editing/);

@@ -1,5 +1,4 @@
 import { isRecord } from "../../kit/src/decode.ts";
-import { plural } from "../../kit/src/format.ts";
 // The Issues data as the core returns it (`GET /kb/issues`) plus the board's column derivation. The Mac's board
 // uses the label namespace shared by the most issues as its columns, falling back to Open/Closed; the same rule is
 // applied here so the desktop board cannot invent a different shape from the same rows.
@@ -228,11 +227,6 @@ export function labelOptions(issues: readonly Issue[]): string[] {
   return [...new Set(issues.filter((i) => !i.isPR).flatMap((i) => i.labels))].sort((a, b) => a.localeCompare(b, "en"));
 }
 
-/** Distinct repositories of the loaded rows, for the filter datalist. */
-export function repoOptions(issues: readonly Issue[]): string[] {
-  return [...new Set(issues.filter((i) => !i.isPR).map((i) => i.repo).filter(Boolean))].sort((a, b) => a.localeCompare(b, "en"));
-}
-
 /** A safe label for a card's number (`#12`), or "" when unknown. */
 export function issueNumber(i: Issue): string {
   return i.number !== null ? `#${i.number}` : "";
@@ -323,16 +317,6 @@ export function issueOpenUrl(issue: Pick<Issue, "url" | "provider">, gitlabOrigi
   return u.toString();
 }
 
-/** A milestone's due day in the Mac's short form (`Nov 30, 2026`), local calendar; "" when absent or malformed. */
-export function formatDueDate(iso: string | null): string {
-  if (!iso) return "";
-  // A bare day is a local calendar day (the Mac's parseDateOnly), not UTC midnight, so it never shows a day early.
-  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
-  const d = day ? new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3])) : new Date(Date.parse(iso));
-  if (!Number.isFinite(d.getTime())) return "";
-  return new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric" }).format(d);
-}
-
 /** The create form's content as one string: the same repo, title and body always give the same fingerprint. */
 export function createFingerprint(provider: string, repo: string, title: string, body: string): string {
   return JSON.stringify([provider, repo, title.trim(), body]);
@@ -361,30 +345,8 @@ export function createKeyAfter<K>(prev: K | null, outcome: CreateOutcome): K | n
   return outcome === "created" || outcome === "conflict" ? null : prev;
 }
 
-/**
- * The banner for a finished GitHub import. The core upserts what it fetched and deletes nothing when it stops early
- * (page cap, row cap, time budget or a secondary limit), so a truncated import says so instead of reading "Imported N".
- */
-export function importSummary(body: unknown): string {
-  const b = body && typeof body === "object" ? body as Record<string, unknown> : {};
-  const n = typeof b.count === "number" ? b.count : typeof b.imported === "number" ? b.imported : null;
-  const head = n !== null ? `Imported ${n.toLocaleString("en")} issue${plural(n)}` : "Issues imported";
-  if (b.truncated !== true) return `${head}.`;
-  const wait = typeof b.retryAfter === "number" && Number.isFinite(b.retryAfter) && b.retryAfter > 0
-    ? ` GitHub asked to wait ${Math.ceil(b.retryAfter)} s before more requests.`
-    : "";
-  return `${head}, but the import stopped early, so the rest of the repository was not read.${wait} Import again to continue.`;
-}
-
 /** The banner for a failed request: the core's own `{ error: { message } }` when it sent one, else the fallback. */
 export function errorMessageOf(body: unknown, fallback: string): string {
   const e = body && typeof body === "object" ? (body as { error?: { message?: unknown } }).error : undefined;
   return typeof e?.message === "string" && e.message.trim() !== "" ? e.message : fallback;
-}
-
-/** The card's assignee line: the first three logins, then how many more. Plain text. */
-export function assigneeSummary(logins: readonly string[], shown = 3): string {
-  const head = logins.slice(0, shown).join(", ");
-  const more = logins.length - shown;
-  return more > 0 ? `${head} +${more}` : head;
 }

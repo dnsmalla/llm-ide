@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createCustomTask, customTaskRunnable, customTaskStatus, dueCustomTasks, loadCustomTasks, newCustomTaskId, saveCustomTasks, updateCustomTask, validateCustomTask } from "../native/custom.ts";
+import { createCustomTask, customTaskRunnable, customTaskStatus, loadCustomTasks, newCustomTaskId, saveCustomTasks, updateCustomTask, validateCustomTask } from "../native/custom.ts";
 
 function storage() {
   const map = new Map();
@@ -46,27 +46,15 @@ test("custom task: corrupt storage fails closed", () => {
   assert.equal(loadCustomTasks(ROOT, s).length, 1);
 });
 
-test("custom task: due selection honours master, enabled, cron and the fired minute", () => {
-  const at = new Date("2026-11-05T02:00:10");
-  const task = (id, over = {}) => ({ id, projectRoot: ROOT, name: id, prompt: "p", mode: "review", cron: "0 * * * *", enabled: true, createdAt: "x", ...over });
-  assert.equal(dueCustomTasks([task("a")], false, at).length, 0);
-  assert.equal(dueCustomTasks([task("a", { enabled: false })], true, at).length, 0);
-  assert.equal(dueCustomTasks([task("a", { cron: "" })], true, at).length, 0);
-  assert.equal(dueCustomTasks([task("a")], true, at).length, 1);
-  assert.equal(dueCustomTasks([task("a")], true, at, { [`a:2026-11-5-2-0`]: "2026-11-5-2-0" }).length, 0);
-  assert.equal(dueCustomTasks([task("a")], true, new Date("2026-11-05T02:01:10")).length, 0);
-});
-
 test("custom task: ids are filesystem/ARIA-safe", () => {
   const id = newCustomTaskId("../../bad id!!");
   assert.match(id, /^custom-[A-Za-z0-9_-]+$/);
   assert.ok(id.length <= 55);
 });
 
-test("custom task: Implement is excluded from due and status branches are honest", () => {
+test("custom task: status branches are honest", () => {
   const at = new Date("2026-11-05T02:00:10");
   const t = (over = {}) => ({ id: "x", projectRoot: ROOT, name: "x", prompt: "p", mode: "review", cron: "0 * * * *", enabled: true, createdAt: "x", ...over });
-  assert.equal(dueCustomTasks([t({ mode: "implement" })], true, at).length, 0);
   assert.match(customTaskStatus(t({ cron: "" }), true, at), /Manual only/);
   assert.match(customTaskStatus(t(), false, at), /paused/);
   assert.match(customTaskStatus(t({ enabled: false }), true, at), /disabled/);

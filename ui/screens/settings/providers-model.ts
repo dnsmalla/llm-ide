@@ -329,11 +329,6 @@ export class ProvidersApi {
   }
 }
 
-/** The one-time carry-over left the older built-in key (`openai.apiKey` ...) in the vault beside the connection. */
-export function hasLegacyKeyNote(row: ProviderRow, storedKeyNames: readonly string[]): boolean {
-  return COPYABLE_LEGACY_KEYS.includes(row.catalogId) && storedKeyNames.includes(`${row.catalogId}.apiKey`);
-}
-
 export interface ProvidersState {
   phase: "idle" | "loading" | "ready" | "failed";
   /** Key names the user has stored (never values). */

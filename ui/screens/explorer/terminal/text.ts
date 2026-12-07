@@ -2,13 +2,6 @@
 
 /** Default scrollback per terminal (lines): bounds memory at roughly 8 terminals x 10k lines. */
 export const DEFAULT_SCROLLBACK = 10_000;
-export const MIN_SCROLLBACK = 1_000;
-export const MAX_SCROLLBACK = 100_000;
-
-export function clampScrollback(n: unknown): number {
-  const v = typeof n === "number" && Number.isFinite(n) ? Math.floor(n) : DEFAULT_SCROLLBACK;
-  return Math.min(MAX_SCROLLBACK, Math.max(MIN_SCROLLBACK, v));
-}
 
 /** A paste larger than this is cut (a clipboard of megabytes would freeze the shell and the webview). */
 export const MAX_PASTE_CHARS = 100_000;

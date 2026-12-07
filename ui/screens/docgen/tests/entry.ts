@@ -1,6 +1,5 @@
 // Bundled by the component tests (esbuild): everything they render, in one module.
 export { DocGenScreen, ServerFolderPick, pickServerOutputFolder } from "../DocGenScreen.tsx";
-export { SetupPanel } from "../SetupPanel.tsx";
 export { SourcePanel, siblingImages } from "../SourcePanel.tsx";
 export { ResultPanel } from "../ResultPanel.tsx";
 export { HistoryPanel } from "../HistoryPanel.tsx";

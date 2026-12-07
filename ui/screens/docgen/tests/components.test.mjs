@@ -11,44 +11,6 @@ before(async () => {
 
 const noop = () => {};
 const tpl = (n, sections = ["Summary", "Decisions"], extra = {}) => ({ id: n, name: n, sections, rawContent: "", isBuiltin: false, folderName: n.toLowerCase(), isProjectTemplate: true, surface: "doc", ...extra });
-const cmd = (n) => ({ id: n, name: n, instruction: "Do it", rawContent: "", isBuiltin: false, folderName: n, isProjectCommand: true, surface: "doc" });
-
-function setupProps(over = {}) {
-  return {
-    surface: "doc", templates: [tpl("Decision Log"), tpl("Retro")], commands: [cmd("Summarize")], truncated: false, templateId: null, commandId: null, command: "", prompt: "",
-    fit: null, sourceCount: 0, run: E.INITIAL_RUN, onTemplate: noop, onCommandPick: noop, onCommandText: noop, onPrompt: noop, onManage: noop, onGenerate: noop, onCancel: noop, ...over,
-  };
-}
-
-test("SetupPanel: labelled controls, Generate disabled with the reason announced, enabled when valid", () => {
-  const off = html(h(E.SetupPanel, setupProps()));
-  assert.match(off, /<legend>Template<\/legend>/);
-  assert.match(off, /<span class="dg-sr">Template<\/span>/);
-  assert.match(off, /<button[^>]*disabled=""[^>]*aria-describedby="dg-missing"[^>]*>Generate document<\/button>/);
-  assert.match(off, /id="dg-missing"[^>]*>Choose a template or write a command\./);
-  const noSrc = html(h(E.SetupPanel, setupProps({ templateId: "Retro" })));
-  assert.match(noSrc, /Select at least one source\./);
-  const on = html(h(E.SetupPanel, setupProps({ templateId: "Retro", sourceCount: 2, fit: { whole: 2, shortened: 0, omitted: 0, packedChars: 400, tokens: 100 } })));
-  assert.doesNotMatch(on, /<button[^>]*disabled=""[^>]*>Generate document/);
-  assert.match(on, /about 100 input tokens/);
-  assert.match(on, /Sections: Summary, Decisions/);
-  const cmdOnly = html(h(E.SetupPanel, setupProps({ command: "Summarise", sourceCount: 1 })));
-  assert.doesNotMatch(cmdOnly, /<button[^>]*disabled=""[^>]*>Generate document/);
-  const noSections = html(h(E.SetupPanel, setupProps({ templates: [tpl("Empty", [])], templateId: "Empty", sourceCount: 1 })));
-  assert.match(noSections, /a template needs at least one ## section/);
-  assert.match(noSections, /<button[^>]*disabled=""[^>]*>Generate document/);
-});
-
-test("SetupPanel: visual wording; running shows Cancel, fields are disabled while busy; language note", () => {
-  const v = html(h(E.SetupPanel, setupProps({ surface: "visual", templateId: "Retro", sourceCount: 1 })));
-  assert.match(v, />Generate visual</);
-  const busy = html(h(E.SetupPanel, setupProps({ run: { ...E.INITIAL_RUN, phase: "generating" } })));
-  assert.match(busy, /<fieldset class="dg-group" disabled="">/);
-  assert.match(busy, />Cancel</);
-  assert.doesNotMatch(busy, />Generate document</);
-  assert.match(busy, /Say here which language/);
-  assert.match(busy, /maxLength="10000"|maxlength="10000"/i);
-});
 
 function resultProps(run, over = {}) {
   return { surface: "doc", run: { ...E.INITIAL_RUN, ...run }, onCancel: noop, onRetry: noop, onRefine: noop, onSave: noop, onSaveAsNew: noop, onOpenSaved: noop, onDiscard: noop, onOpenExternal: noop, onOpenSettings: noop, onSignIn: noop, initialSections: 99, ...over };

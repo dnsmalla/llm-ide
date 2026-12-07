@@ -59,7 +59,6 @@ test("close others / close all skip pinned and dirty tabs", () => {
   assert.deepEqual(ids(T.tabsReduce(s, { type: "closeOthers", id: "b" })), ["a", "b", "d"]);
   assert.equal(T.tabsReduce(s, { type: "closeOthers", id: "b" }).activeId, "b");
   assert.deepEqual(ids(T.tabsReduce(s, { type: "closeAll" })), ["a", "d"]);
-  assert.deepEqual(T.dirtyTabs(s).map((t) => t.id), ["d"]);
 });
 
 test("rename moves tabs under a renamed folder; remove keeps dirty tabs", () => {

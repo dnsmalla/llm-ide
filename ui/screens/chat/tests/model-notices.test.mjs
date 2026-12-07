@@ -19,12 +19,6 @@ test("the tools notice shows when a chat is plain because tools are off; the rou
   assert.deepEqual(c.modelNotices({ plainChat: "toolsOff", routerOn: false, groups: [catalog] }), ["tools", "router"]);
 });
 
-test("the notice buttons carry the Mac's labels", () => {
-  const out = html(h(c.ModelNotices, { kinds: ["tools", "router"] }));
-  assert.match(out, /Allow tools/);
-  assert.match(out, /Turn on the session router \(applies at next backend start\)/);
-});
-
 test("Allow tools writes the provider settings switch and never opens Settings", async () => {
   const calls = [];
   const core = { async json(method, path, body) { calls.push({ method, path, body }); return {}; } };

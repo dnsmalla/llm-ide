@@ -3,11 +3,9 @@
 // stopped. Cancelling leaves the work already done in place (nothing is rolled back; moved-to-Trash
 // notes can be restored from the Trash) and reports exactly how far it got.
 
-import { addTags, removeTags } from "./frontmatter-edit.ts";
-import { BULK_HOST_MAX, toWriteError, WriteError, type SavedNote, type WriteErrorCode, type WriteHost } from "./write-host.ts";
+import { BULK_HOST_MAX, toWriteError, type WriteErrorCode, type WriteHost } from "./write-host.ts";
 
 export const DELETE_CHUNK = 100;
-export const TAG_CONCURRENCY = 4;
 /** Failures kept in the progress report (the count keeps going). */
 export const MAX_REPORTED_ERRORS = 50;
 /** A bulk delete of more than one note asks for the typed phrase. */
@@ -100,59 +98,6 @@ export async function bulkDelete(rels: readonly string[], deps: BulkDeleteDeps):
     if (gone.length) deps.onDeleted(gone);
     deps.onProgress({ ...p, errors: p.errors.slice() });
   }
-  const out = finish(p, deps.signal);
-  deps.onProgress(out);
-  return out;
-}
-
-export interface BulkTagDeps {
-  host: WriteHost;
-  signal: AbortSignal;
-  onProgress: (p: BulkProgress) => void;
-  /** Called with each saved note and its new text (the list reads its head from it). */
-  onSaved: (saved: SavedNote, text: string) => void;
-  concurrency?: number;
-}
-
-/** Adds or removes tags on many notes: read, edit the header surgically, save with compare-and-swap. */
-export async function bulkTag(rels: readonly string[], tags: readonly string[], mode: "add" | "remove", deps: BulkTagDeps): Promise<BulkProgress> {
-  const unique = [...new Set(rels)];
-  const p = start(unique.length);
-  deps.onProgress({ ...p });
-  let next = 0;
-  const one = async (rel: string): Promise<void> => {
-    // One retry: if the note changed between our read and our save, redo the (idempotent) edit on the fresh text.
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const o = await deps.host.open(rel);
-        const edited = mode === "add" ? addTags(o.text, tags) : removeTags(o.text, tags);
-        if (edited === o.text) {
-          p.skipped += 1;
-          p.done += 1;
-          return;
-        }
-        const saved = await deps.host.save(rel, edited, o.bom, o.hash);
-        deps.onSaved(saved, edited);
-        p.ok += 1;
-        p.done += 1;
-        return;
-      } catch (e) {
-        const err = e instanceof WriteError ? e : toWriteError(e);
-        if (err.code === "conflict" && attempt === 0) continue;
-        fail(p, rel, err.code);
-        return;
-      }
-    }
-  };
-  const worker = async (): Promise<void> => {
-    while (!deps.signal.aborted) {
-      const i = next++;
-      if (i >= unique.length) return;
-      await one(unique[i]!);
-      deps.onProgress({ ...p, errors: p.errors.slice() });
-    }
-  };
-  await Promise.all(Array.from({ length: Math.max(1, Math.min(deps.concurrency ?? TAG_CONCURRENCY, 8)) }, worker));
   const out = finish(p, deps.signal);
   deps.onProgress(out);
   return out;

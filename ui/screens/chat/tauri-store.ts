@@ -87,13 +87,6 @@ export function needsTruncateConfirm(oldCount: number, newCount: number): boolea
   return oldCount > 4 && newCount * 2 < oldCount;
 }
 
-export function unreadableNotice(h: ListHealth): string | null {
-  const parts: string[] = [];
-  if (h.unreadable > 0) parts.push(`${h.unreadable} ${h.unreadable === 1 ? "chat" : "chats"} could not be read (not touched)`);
-  if (h.unsupported > 0) parts.push(`${h.unsupported} ${h.unsupported === 1 ? "chat uses" : "chats use"} a format this version does not read (not touched)`);
-  return parts.length ? parts.join(". ") : null;
-}
-
 function newChatId(): string {
   const c = globalThis.crypto;
   if (c?.randomUUID) return c.randomUUID().toUpperCase();

@@ -111,12 +111,6 @@ export function AddModelDialog({ groupLabel, onAdd, onCancel }: { groupLabel: st
   );
 }
 
-/** "Applies to your next message: X" under the model picker (the Mac's pending-switch line). */
-export function PendingSwitchNote({ pending }: { pending: { model: string } | null | undefined }) {
-  if (!pending) return null;
-  return <span className="chat-note" role="status">Applies to your next message: {pending.model || "Not pinned"}</span>;
-}
-
 export function PermissionChip({ value, onChange }: { value: PermissionMode; onChange: (m: PermissionMode) => void }) {
   const shown = PERMISSION_MODES.find((m) => m.id === value);
   return (

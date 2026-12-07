@@ -153,17 +153,6 @@ test("TrustBanner: wording per kind, the folder named, a button that only opens 
   assert.match(html(h(A.TrustBanner, { trust: trust([{ kind: "mcp-stdio", name: "<img onerror=1>", file: "f", withheld: true }]), core, onTrusted: noop })), /&lt;img onerror=1&gt;/);
 });
 
-test("ModeBanner: Bypass is a persistent red header, Accept Edits is explained, Ask shows nothing", () => {
-  assert.equal(html(h(A.ModeBanner, { mode: "ask" })), "");
-  const b = html(h(A.ModeBanner, { mode: "bypass" }));
-  assert.match(b, /data-mode="bypass"/);
-  assert.match(b, /BYPASS ON/);
-  assert.match(b, /without asking/);
-  const e = html(h(A.ModeBanner, { mode: "accept-edits" }));
-  assert.match(e, /file edits inside the project are applied without asking/);
-  assert.match(e, /Commands, network access and extension tools still ask/);
-});
-
 test("approvals sources never use dangerouslySetInnerHTML or timers that could resolve a request", () => {
   const dir = join(CHAT, "approvals");
   for (const f of readdirSync(dir).filter((x) => /\.tsx?$/.test(x))) {

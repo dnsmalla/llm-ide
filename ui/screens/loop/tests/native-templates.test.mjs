@@ -33,9 +33,9 @@ test("custom Loop templates persist, unique-name and delete", () => {
   const a = t.saveCustomTemplate("Test & Fix", "mine", cfg, storage);
   assert.equal(a.name, "Test & Fix 2");
   const b = t.saveCustomTemplate("Mine", "", cfg, storage);
-  assert.equal(t.loadCustomTemplates(storage).length, 2);
+  assert.equal(t.loadCustomTemplatesState(storage).templates.length, 2);
   t.deleteCustomTemplate(a.id, storage);
-  assert.deepEqual(t.loadCustomTemplates(storage).map((x) => x.name), ["Mine"]);
+  assert.deepEqual(t.loadCustomTemplatesState(storage).templates.map((x) => x.name), ["Mine"]);
   assert.equal(b.name, "Mine");
 });
 
@@ -106,7 +106,7 @@ test("reset keeps a backup and lets saving work again", () => {
   assert.equal(t.loadCustomTemplatesState(storage).problem, null);
   assert.equal(storage.map.get(t.CUSTOM_BACKUP_KEY), "{broken");
   t.saveCustomTemplate("Fresh", "", t.BUILT_IN_TEMPLATES[0].config, storage);
-  assert.deepEqual(t.loadCustomTemplates(storage).map((x) => x.name), ["Fresh"]);
+  assert.deepEqual(t.loadCustomTemplatesState(storage).templates.map((x) => x.name), ["Fresh"]);
 });
 
 test("a write that does not reach storage throws instead of reading as saved", () => {

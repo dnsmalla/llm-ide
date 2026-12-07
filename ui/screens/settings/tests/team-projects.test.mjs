@@ -87,8 +87,6 @@ test("decoders accept the API 126 project and member shapes, and reject a bad ro
 test("projectsFromMe reads /auth/me.projects and returns null for an older core", () => {
   assert.deepEqual(m.model.projectsFromMe({ projects: [PROJECT] }).map((p) => p.id), ["p-one"]);
   assert.equal(m.model.projectsFromMe({}), null);
-  assert.equal(m.model.projectFromMe({ projects: [PROJECT] }, "p-one").role, "admin");
-  assert.equal(m.model.projectFromMe({ projects: [PROJECT] }, "p-two"), null);
 });
 
 test("role gating: a project admin manages this project, a viewer does not", () => {
@@ -98,9 +96,6 @@ test("role gating: a project admin manages this project, a viewer does not", () 
   assert.equal(m.model.canManageProject("viewer"), false);
   assert.deepEqual(m.model.grantableProjectRoles("admin"), ["viewer", "member", "admin"]);
   assert.deepEqual(m.model.grantableProjectRoles("owner"), ["viewer", "member", "admin", "owner"]);
-  assert.equal(m.model.teamPanelVisible("member", "admin"), true);
-  assert.equal(m.model.teamPanelVisible("member", "viewer"), false);
-  assert.equal(m.model.teamPanelVisible("owner", null), true);
 });
 
 test("member edit rules mirror the core: no self-change, no grant above the actor", () => {
@@ -131,12 +126,11 @@ test("add-by-email validates the address and builds the body", () => {
 });
 
 test("permissions feed the chat mode gate: a project viewer is Ask only", () => {
-  const adminPerms = m.model.projectPermissions(m.model.decodeProject(PROJECT));
+  const adminPerms = new Set(m.model.decodeProject(PROJECT).permissions);
   assert.ok(adminPerms.has("model.exec"));
-  const viewerPerms = m.model.projectPermissions(m.model.decodeProject(VIEWER_PROJECT));
+  const viewerPerms = new Set(m.model.decodeProject(VIEWER_PROJECT).permissions);
   assert.ok(viewerPerms.has("model.ask"));
   assert.ok(!viewerPerms.has("model.exec"));
-  assert.equal(m.model.projectPermissions(null), null);
 });
 
 test("the project picker renders every project, the selected one and the no-project hint", () => {

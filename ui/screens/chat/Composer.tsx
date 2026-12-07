@@ -159,9 +159,6 @@ export function isDictationShortcut(e: { key: string; metaKey: boolean; ctrlKey:
   return e.key.toLowerCase() === "m" && primary && !e.altKey && !e.shiftKey;
 }
 
-/** The key the Dictate tooltip names. */
-export const dictationShortcutLabel = (mac = isMacPlatform()): string => (mac ? "Cmd+M" : "Ctrl+M");
-
 /** The window-level shortcut is enabled only while this surface is on screen. */
 /** Which voice input the mic uses: the Mac host's system Dictation, else the web speech engine, else none. Pure.
  *  The Mac web view does expose webkitSpeechRecognition, but WebKit refuses it: the app declares no mic/speech usage. */

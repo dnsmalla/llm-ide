@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { classifyHref, inlineText, outline, parseInline, parseMarkdown, resolveNoteLink, type Block, type Inline } from "../markdown.ts";
+import { classifyHref, inlineText, parseInline, parseMarkdown, resolveNoteLink, type Block, type Inline } from "../markdown.ts";
 import { budget } from "../../test-support/perf.ts";
 
 const first = (src: string): Block => parseMarkdown(src)[0]!;
@@ -104,7 +104,6 @@ test("inline links: a blocked target keeps its text, an allowed one becomes a li
 test("blocks: headings with unique ids, paragraphs, hr, quotes, code (any fence), unclosed fence", () => {
   const blocks = parseMarkdown("# Title\n\npara one\nstill one\n\n---\n\n> quoted\n> more\n\n## Title\n\n~~~js\nlet a = '<b>';\n~~~\n\n```\nunclosed\n");
   assert.deepEqual(blocks.map((b) => b.t), ["heading", "paragraph", "hr", "quote", "heading", "code", "code"]);
-  assert.deepEqual(outline(blocks).map((o) => [o.level, o.text, o.id]), [[1, "Title", "title"], [2, "Title", "title-1"]]);
   assert.equal((blocks[5] as { text: string }).text, "let a = '<b>';");
   assert.equal((blocks[5] as { lang: string }).lang, "js");
   assert.equal((blocks[6] as { text: string }).text, "unclosed");

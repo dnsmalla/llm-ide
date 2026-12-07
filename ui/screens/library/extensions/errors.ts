@@ -164,4 +164,3 @@ export function extErrorText(e: ExtApiError): string {
 }
 
 export const errorText = (e: unknown): string => (e instanceof ExtApiError ? extErrorText(e) : "Something went wrong.");
-export const errorCode = (e: unknown): string | null => (e instanceof ExtApiError ? e.code : null);

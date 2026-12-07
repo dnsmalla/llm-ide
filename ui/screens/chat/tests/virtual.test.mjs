@@ -59,7 +59,7 @@ test("follow-the-stream and load-older triggers", () => {
   assert.equal(c.shouldLoadOlder(1000), false);
 });
 
-test("session groups: labels by age, headers only on change, fixed heights", () => {
+test("session groups: labels by age", () => {
   const now = new Date(2026, 9, 31, 15, 0, 0).getTime();
   const day = 86_400_000;
   assert.equal(c.groupLabel(now - 3600_000, now), "Today");
@@ -67,10 +67,6 @@ test("session groups: labels by age, headers only on change, fixed heights", () 
   assert.equal(c.groupLabel(now - 3 * day, now), "Previous 7 days");
   assert.equal(c.groupLabel(now - 20 * day, now), "Previous 30 days");
   assert.match(c.groupLabel(now - 90 * day, now), /^\d{4}-\d{2}$/);
-  const items = [{ id: "a", t: now }, { id: "b", t: now - 1000 }, { id: "c", t: now - 3 * day }];
-  const rows = c.groupRows(items, (i) => i.t, (i) => i.id, now);
-  assert.deepEqual(rows.map((r) => r.kind), ["header", "item", "item", "header", "item"]);
-  assert.deepEqual(c.rowHeights(rows), [28, 44, 44, 28, 44]);
 });
 
 test("older history pages in by itself only near the top, once, and never again after a failure", () => {

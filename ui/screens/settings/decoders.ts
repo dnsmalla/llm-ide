@@ -525,15 +525,6 @@ export function decodeSecretNames(v: unknown): string[] {
   return arr(r.secrets, "secrets").map((s, i) => str(rec(s, `secrets[${i}]`).key, "key"));
 }
 
-export interface SdkStatus {
-  running: string | null;
-  restartNeeded: boolean;
-}
-export function decodeSdkStatus(v: unknown): SdkStatus {
-  const r = rec(v, "agent-sdk");
-  return { running: optStr(r.running, "running") ?? null, restartNeeded: r.restartNeeded === true };
-}
-
 // ---- Mirror-the-Mac groups: Claude Agent SDK, Tool permissions, General preferences -------------
 
 export interface AgentSdkStatus {

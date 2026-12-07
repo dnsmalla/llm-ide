@@ -72,11 +72,6 @@ export const toolsHeading = (n: number): string => `Tools (${n})`;
 /** The row badge: only a KNOWN problem shows. */
 export const rowBadge = (r: HealthResult | undefined): "Problem" | null => (r?.status === "problem" ? "Problem" : null);
 
-/** The Problems filter: items whose known result is `problem`. */
-export function onlyProblems<T extends { id: string }>(items: readonly T[], health: Readonly<Record<string, HealthResult>>, kindOf: (i: T) => HealthKind): readonly T[] {
-  return items.filter((i) => health[healthKey(kindOf(i), i.id)]?.status === "problem");
-}
-
 /** Aborts when either signal does (AbortSignal.any is not in every webview this app runs in). */
 export function linkedSignal(a: AbortSignal, b?: AbortSignal): AbortSignal {
   if (!b) return a;

@@ -138,15 +138,11 @@ test("pending_corrupt on save or delete shows the non-alarming bookkeeping notic
   assert.match(m.PENDING_CORRUPT_NOTICE, /core\.log \/ Settings > Diagnostics/);
 });
 
-test("unreadable and unsupported files are counted and worded, never hidden", async () => {
+test("unreadable and unsupported files are counted, never hidden", async () => {
   const { store, host } = await boundStore();
   await store.createSession({});
-  assert.equal(m.unreadableNotice(store.listHealth()), null);
   host.knobs.unreadable = 2;
   host.knobs.unsupported = 1;
   await store.listSessions({ limit: 5, offset: 0 });
   assert.deepEqual(store.listHealth(), { unreadable: 2, unsupported: 1 });
-  const text = m.unreadableNotice(store.listHealth());
-  assert.match(text, /2 chats could not be read \(not touched\)/);
-  assert.match(text, /1 chat uses a format this version does not read/);
 });

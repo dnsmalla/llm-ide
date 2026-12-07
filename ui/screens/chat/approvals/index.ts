@@ -2,7 +2,7 @@ export { ApprovalsPanel, type ApprovalsPanelProps, type DecideRequest } from "./
 export { ApprovalCard, type ApprovalCardProps, type ToolAction } from "./ApprovalCard";
 export { QuestionCard, type QuestionCardProps } from "./QuestionCard";
 export { TrustBanner, type TrustBannerProps } from "./TrustBanner";
-export { ModeBanner, MODE_EXPLANATION } from "./ModeBanner";
+export { MODE_EXPLANATION } from "./ModeBanner";
 export { ArgsPreview } from "./ArgsPreview";
 export * from "./machine";
 export * from "./risk";

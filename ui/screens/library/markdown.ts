@@ -509,15 +509,3 @@ export function inlineText(nodes: readonly Inline[]): string {
   }
   return s;
 }
-
-export interface OutlineItem {
-  level: number;
-  text: string;
-  id: string;
-}
-
-export function outline(blocks: readonly Block[]): OutlineItem[] {
-  const out: OutlineItem[] = [];
-  for (const b of blocks) if (b.t === "heading" && out.length < 500) out.push({ level: b.level, text: inlineText(b.children), id: b.id });
-  return out;
-}

@@ -24,13 +24,6 @@ test("a saved limit with the cap switch off shows the not-enforced warning; no l
   assert.doesNotMatch(html(h(c.CapNotes, { used: 0, tokenLimit: 200000 })), /not enforced/, "an absent flag is not a warning");
 });
 
-test("a switch saved during a turn shows \"Applies to your next message: X\" until it applies", () => {
-  assert.match(html(h(c.PendingSwitchNote, { pending: { model: "claude-opus-4" } })), /Applies to your next message: claude-opus-4/);
-  assert.equal(html(h(c.PendingSwitchNote, { pending: null })), "");
-  assert.equal(html(h(c.PendingSwitchNote, { pending: undefined })), "");
-  assert.match(html(h(c.PendingSwitchNote, { pending: { provider: "", model: "" } })), /Applies to your next message: Not pinned/, "a pending unpin");
-});
-
 test("choosing \"Default\" in the model picker reports an empty pick (the unpin), and a model reports its pair", () => {
   const calls = [];
   const tree = c.ModelPicker({ groups: [{ id: "anthropic", label: "Claude", catalog: false, models: [{ provider: "anthropic", model: "m1", label: "M1" }] }],

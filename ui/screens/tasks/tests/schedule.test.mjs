@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dueTasks, runDueScheduled, startTaskScheduler } from "../schedule.ts";
+import { dueCustomTasks, dueTasks, runDueScheduled, startTaskScheduler } from "../schedule.ts";
 import { defaultTaskState, saveTaskState } from "../store.ts";
 import { runTask } from "../runner.ts";
 import { createCustomTask, loadCustomTasks, saveCustomTasks } from "../../autotasks/native/custom.ts";
@@ -181,6 +181,21 @@ test("an ssh-mode scheduler still fires the Regression task, whose stage runs on
   const ssh = deps(s, { mode: "ssh" });
   assert.equal(await runDueScheduled(ROOT, ssh), 1);
   assert.deepEqual(ssh.runs, [{ kind: "task", id: "loop.regression" }]);
+});
+
+test("custom task: due selection honours master, enabled, runnable mode, cron and the fired minute", () => {
+  const at = new Date("2026-11-05T02:00:10");
+  const task = (id, over = {}) => ({ id, projectRoot: ROOT, name: id, prompt: "p", mode: "review", cron: "0 * * * *", enabled: true, createdAt: "x", ...over });
+  const due = (tasks, master = true, when = at, fired = new Set()) => dueCustomTasks(tasks, master, when, fired, ROOT).length;
+  assert.equal(due([task("a")], false), 0);
+  assert.equal(due([task("a", { enabled: false })]), 0);
+  assert.equal(due([task("a", { cron: "" })]), 0);
+  assert.equal(due([task("a", { mode: "implement" })]), 0);
+  assert.equal(due([task("a")]), 1);
+  const fired = new Set();
+  assert.equal(due([task("a")], true, at, fired), 1);
+  assert.equal(due([task("a")], true, at, fired), 0, "the same minute never fires twice");
+  assert.equal(due([task("a")], true, new Date("2026-11-05T02:01:10")), 0);
 });
 
 test("a custom task goes through the same queue and fires once per minute", async () => {

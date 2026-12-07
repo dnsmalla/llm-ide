@@ -79,13 +79,6 @@ export function normalizeAppPassword(raw: string): string {
   return raw.replace(/\s+/g, "");
 }
 
-export function appPasswordProblem(raw: string): string | null {
-  const p = normalizeAppPassword(raw);
-  if (p === "") return null;
-  if (!/^[A-Za-z]{16}$/.test(p)) return "A Google app password is 16 letters (Google shows it in four groups of four). Copy it again.";
-  return null;
-}
-
 /** The https address the "open Google account" button may open: Google's account home only. */
 export function isGoogleAccountHome(url: string): boolean {
   try {

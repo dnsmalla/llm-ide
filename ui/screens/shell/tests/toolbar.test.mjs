@@ -107,7 +107,6 @@ test("platform: host token decode, navigator guess, overlay only on the macOS de
   assert.ok(!plat.hasOverlayTitlebar("macos", false), "a browser tab on a Mac has no traffic lights");
   assert.ok(!plat.hasOverlayTitlebar("windows", true));
   assert.ok(!plat.hasOverlayTitlebar("linux", true));
-  assert.equal(plat.TRAFFIC_LIGHT_INSET_PX, 78);
 });
 
 test("the CSS inset is macOS-only and matches the documented 78px", () => {

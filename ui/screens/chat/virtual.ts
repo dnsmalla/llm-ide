@@ -100,19 +100,3 @@ export function groupLabel(updatedMs: number, nowMs: number): string {
   const d = new Date(updatedMs);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 }
-
-/** Flattens items (already sorted newest first) into header and item rows. */
-export function groupRows<T>(items: readonly T[], updatedMs: (t: T) => number, key: (t: T) => string, nowMs: number): SessionRowModel<T>[] {
-  const rows: SessionRowModel<T>[] = [];
-  let current = "";
-  for (const item of items) {
-    const label = groupLabel(updatedMs(item), nowMs);
-    if (label !== current) { rows.push({ kind: "header", key: `h:${label}`, label }); current = label; }
-    rows.push({ kind: "item", key: key(item), item });
-  }
-  return rows;
-}
-
-export function rowHeights<T>(rows: readonly SessionRowModel<T>[]): number[] {
-  return rows.map((r) => (r.kind === "header" ? HEADER_HEIGHT : ITEM_HEIGHT));
-}

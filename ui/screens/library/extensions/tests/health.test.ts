@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createExtensionsApi } from "../api.ts";
 import { DecodeError, decodeHealth, type HealthResult } from "../decoders.ts";
-import { autoChecksOnOpen, checkedText, fixPlan, healthKey, onlyProblems, rowBadge, statusLine } from "../health-model.ts";
+import { autoChecksOnOpen, checkedText, fixPlan, healthKey, rowBadge, statusLine } from "../health-model.ts";
 import { ExtensionsModel, filterItems } from "../model.ts";
 import { LegacyModel, createLegacyApi, HEALTH_KIND } from "../legacy.ts";
 import { fakeCore, fx, reply } from "./helpers.ts";
@@ -65,14 +65,11 @@ test("auto check on open: never for a program-starting item", () => {
   assert.equal(autoChecksOnOpen("skill-kit", false), true);
 });
 
-test("row badge and the Problems filter use only known results", () => {
+test("row badge uses only known results", () => {
   assert.equal(rowBadge(undefined), null);
   assert.equal(rowBadge(res("ok")), null);
   assert.equal(rowBadge(res("unknown")), null);
   assert.equal(rowBadge(res("problem")), "Problem");
-  const items = [{ id: "a" }, { id: "b" }, { id: "c" }];
-  const health = { [healthKey("catalog", "a")]: res("problem"), [healthKey("catalog", "b")]: res("ok") };
-  assert.deepEqual(onlyProblems(items, health, () => "catalog").map((i) => i.id), ["a"]);
 });
 
 test("model: Check sends force, keeps the result, and the Problems filter shows only problem rows", async () => {

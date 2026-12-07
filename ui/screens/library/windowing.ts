@@ -31,25 +31,6 @@ export function windowRange(i: WindowInput): WindowRange {
   return { start, end, padTop: start * rowHeight, padBottom: (total - end) * rowHeight, totalHeight: total * rowHeight };
 }
 
-/** Scroll offset that brings row `index` fully into view with the least movement. */
-export function scrollToReveal(index: number, rowHeight: number, scrollTop: number, viewportHeight: number): number {
-  const top = index * rowHeight;
-  const bottom = top + rowHeight;
-  if (top < scrollTop) return top;
-  if (bottom > scrollTop + viewportHeight) return Math.max(0, bottom - viewportHeight);
-  return scrollTop;
-}
-
-/**
- * Progressive sections for a long document: how many sections to render for a scroll position.
- * `nearEndPx` before the end of what is rendered, one more section is added, up to `total`.
- */
-export function sectionsToRender(opts: { rendered: number; total: number; scrollTop: number; viewportHeight: number; contentHeight: number; nearEndPx?: number }): number {
-  const near = opts.nearEndPx ?? 800;
-  if (opts.rendered >= opts.total) return opts.total;
-  return opts.scrollTop + opts.viewportHeight + near >= opts.contentHeight ? opts.rendered + 1 : opts.rendered;
-}
-
 /** Splits `n` items into consecutive section ranges of at most `size` items. */
 export function sectionRanges(n: number, size: number): { start: number; end: number }[] {
   const out: { start: number; end: number }[] = [];

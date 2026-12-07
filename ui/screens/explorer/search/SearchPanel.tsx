@@ -50,11 +50,6 @@ export function canReplaceAll(snap: { phase: string; query: string; files: { hit
   return snap.phase === "done" && snap.query !== "" && snap.done !== null && snap.done.truncated === null && snap.files.some((f) => f.hits.length > 0);
 }
 
-/** The files a Replace All rewrites: exactly the listed files with at least one hit. */
-export function replaceTargets(snap: { files: { path: string; hits: unknown[] }[] }): string[] {
-  return snap.files.filter((f) => f.hits.length > 0).map((f) => f.path);
-}
-
 /**
  * What a confirmed Replace All asks for, and the question the confirm puts (the Mac's wording): the listed matches
  * still shown (dismissed ones hidden), grouped per file at their listed positions.

@@ -6,7 +6,7 @@ import { EditorSession, detectEol, toFileEol } from "../write/editor-session.ts"
 import { WriteQueue } from "../write/write-queue.ts";
 import { WriteError, type SavedNote } from "../write/write-host.ts";
 import { conflictCopyRel, dateStamp, initialNoteText, nameProblem, newNoteRel, renamedRel, slugify, uniqueRel, withExtension } from "../write/note-ops.ts";
-import { applySummary, applySummaryDetailed, buildRequest, decodeSummary, extractTranscript, renderSummarySection, resummarize, SummarizeError, summarizeErrorText } from "../write/resummarize.ts";
+import { applySummaryDetailed, buildRequest, decodeSummary, extractTranscript, renderSummarySection, resummarize, SummarizeError, summarizeErrorText } from "../write/resummarize.ts";
 import { readKey } from "../write/frontmatter-edit.ts";
 import { parseNote } from "../frontmatter.ts";
 import { baseName } from "../../../kit/src/paths.ts";
@@ -191,7 +191,7 @@ test("summary: transcript extraction, request body, section and header rewrite l
   const req = buildRequest(MEETING, tr);
   assert.deepEqual(req.body, { transcript: tr, title: "Weekly", language: "ja", started_at: "2026-10-01T10:00:00Z", duration_seconds: 600, participants: ["Alice", "Bob"] });
   const s = decodeSummary(REPLY)!;
-  const out = applySummary(MEETING, s)!;
+  const out = applySummaryDetailed(MEETING, s)!.text;
   assert.ok(out.endsWith("## Transcript\n\n[10:00:01] **Alice**: hello\n[10:00:05] **Bob**: hi\n"));
   assert.ok(out.includes("x-custom: keep\n") && out.includes("participants:\n- Alice\n- Bob\n") && out.includes("platform: meet\n"));
   assert.equal(readKey(out, "gist"), "New gist");
@@ -204,11 +204,11 @@ test("summary: transcript extraction, request body, section and header rewrite l
   assert.ok(out.includes("Old summary text"));
   assert.equal(applySummaryDetailed(MEETING, s)!.keptExisting, true);
   // Idempotent: applying again changes nothing about the body.
-  assert.equal(parseNote(applySummary(out, s)!).body, parseNote(out).body);
-  assert.equal(applySummary("---\na: b\n---\nnothing\n", s), null);
+  assert.equal(parseNote(applySummaryDetailed(out, s)!.text).body, parseNote(out).body);
+  assert.equal(applySummaryDetailed("---\na: b\n---\nnothing\n", s), null);
   assert.equal(renderSummarySection({ ...s, actions: [], decisions: [], blockers: [] }), "\nNew summary.\n\n");
   // CRLF notes get CRLF everywhere.
-  const crlf = applySummary(MEETING.replaceAll("\n", "\r\n"), s)!;
+  const crlf = applySummaryDetailed(MEETING.replaceAll("\n", "\r\n"), s)!.text;
   assert.ok(!/[^\r]\n/.test(crlf), "no bare LF in a CRLF note");
   // A transcript over the cap is clipped and flagged.
   assert.equal(buildRequest(MEETING, "x".repeat(400_001)).truncated, true);
@@ -216,7 +216,7 @@ test("summary: transcript extraction, request body, section and header rewrite l
 
 test("M11: re-summarise replaces only the marked section; text around it survives byte for byte", () => {
   const s = decodeSummary(REPLY)!;
-  const first = applySummary(MEETING, s)!;
+  const first = applySummaryDetailed(MEETING, s)!.text;
   const withNotes = first.replace("<!-- llmide:summary:start -->", "My own notes\n\n<!-- llmide:summary:start -->").replace("## Transcript", "Closing remarks\n\n## Transcript");
   const again = decodeSummary({ ...REPLY, full: "Second summary.", actions: [], decisions: [] })!;
   const out = applySummaryDetailed(withNotes, again)!;

@@ -5,7 +5,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as A from "../sources/google/ical-api.ts";
-import { appPasswordProblem, classifyDriveFolder, driveCardState, driveFolderLabel, driveFolders, isGoogleAccountHome, normalizeAppPassword, validateGmailAddress } from "../sources/google/easy.ts";
+import { classifyDriveFolder, driveCardState, driveFolderLabel, driveFolders, isGoogleAccountHome, normalizeAppPassword, validateGmailAddress } from "../sources/google/easy.ts";
 import { FakeIcal } from "./fake-ical.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -250,10 +250,6 @@ test("gmail easy card checks: address, app password shape, account page host", (
   assert.ok(validateGmailAddress(""));
   assert.ok(validateGmailAddress("not an address"));
   assert.match(validateGmailAddress("me@company.example")!, /work or school address/);
-  assert.equal(appPasswordProblem(""), null);
-  assert.equal(appPasswordProblem("abcd efgh ijkl mnop"), null);
-  assert.ok(appPasswordProblem("short"));
-  assert.ok(appPasswordProblem("abcd efgh ijkl mno1"));
   assert.equal(normalizeAppPassword(" abcd efgh\tijkl\nmnop "), "abcdefghijklmnop");
   assert.equal(isGoogleAccountHome("https://myaccount.google.com/"), true);
   for (const u of ["http://myaccount.google.com/", "https://myaccount.google.com.evil.example/", "https://evil.example/", "https://u@myaccount.google.com/", "https://myaccount.google.com:444/", "javascript:1", "not a url"]) assert.equal(isGoogleAccountHome(u), false, u);

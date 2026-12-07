@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { routedLoopModel, routedRoleModel, stepModel, fetchRoutedModels, modelLabel } from "../native/step-model.ts";
+import { routedRoleModel, stepModel, fetchRoutedModels, modelLabel } from "../native/step-model.ts";
 
 test("modelLabel: Claude ids read as family + version, anything else as it is", () => {
   assert.equal(modelLabel("claude-haiku-5-5"), "Haiku 5.5");
@@ -13,12 +13,12 @@ test("modelLabel: Claude ids read as family + version, anything else as it is", 
 
 const payload = (loop) => ({ tiers: { strong: { provider: "anthropic", model: "claude-opus-5-5" }, cheap: { provider: "x", model: "small" } }, featureStatus: { loop } });
 
-test("routedLoopModel follows the loop feature's tier only when usable", () => {
-  assert.equal(routedLoopModel(payload({ usable: true, tier: "strong" })), "claude-opus-5-5");
-  assert.equal(routedLoopModel(payload({ usable: false, tier: "strong" })), null);
-  assert.equal(routedLoopModel(payload({ usable: true, tier: "standard" })), null);
-  assert.equal(routedLoopModel(payload(undefined)), null);
-  assert.equal(routedLoopModel(null), null);
+test("the loop role follows the loop feature's tier only when usable", () => {
+  assert.equal(routedRoleModel(payload({ usable: true, tier: "strong" }), "loop"), "claude-opus-5-5");
+  assert.equal(routedRoleModel(payload({ usable: false, tier: "strong" }), "loop"), null);
+  assert.equal(routedRoleModel(payload({ usable: true, tier: "standard" }), "loop"), null);
+  assert.equal(routedRoleModel(payload(undefined), "loop"), null);
+  assert.equal(routedRoleModel(null, "loop"), null);
 });
 
 test("stepModel: repairModel wins only for repairs", () => {

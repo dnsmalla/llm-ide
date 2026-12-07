@@ -37,29 +37,6 @@ export function preserveCaseReplacement(matched: string, replacement: string): s
   return replacement;
 }
 
-/** Where a match starts: 1-based line and 1-based UTF-16 column, as the search host reports a hit. */
-export type MatchPosition = (offset: number) => { line: number; col: number };
-
-/**
- * A walker from match offsets to line/column. Offsets must be ascending (String.replace and exec both yield them so);
- * the walk is then linear over the text.
- */
-export function positionWalker(text: string): MatchPosition {
-  let line = 1;
-  let lineStart = 0;
-  let scanned = 0;
-  return (offset) => {
-    for (;;) {
-      const nl = text.indexOf("\n", scanned);
-      if (nl === -1 || nl >= offset) break;
-      line++;
-      lineStart = nl + 1;
-      scanned = nl + 1;
-    }
-    return { line, col: offset - lineStart + 1 };
-  };
-}
-
 /** Number of trailing String.replace arguments after the captures: offset, string, and the groups object if any. */
 function trailingCount(args: unknown[]): number {
   const last = args[args.length - 1];
@@ -94,42 +71,6 @@ export function* hostLines(text: string): Generator<{ start: number; end: number
     yield { start, end: nl > start && text[nl - 1] === "\r" ? nl - 1 : nl, next: nl + 1 };
     start = nl + 1;
   }
-}
-
-/**
- * Replace every match, returning the new text and the number of replacements. Defaults to a regex template, as
- * before; a literal (non-regex) query replaces with the text exactly, so a `$` is not expanded, and `preserveCase`
- * adjusts the case of each replacement to its match. `skip(line, col)` leaves a match untouched and uncounted (the
- * dismissed matches, which Replace All must not change).
- *
- * Matching is LINE BY LINE, exactly as the search host matches (and as the Mac's `SearchEngine.replacingAll`): a
- * pattern never spans a newline, `^`/`$` anchor at each line, and empty matches are left alone (the host never lists
- * them). Replace must change exactly what the results listed.
- */
-export function replaceAll(
-  text: string,
-  re: RegExp,
-  replacement: string,
-  mode: ReplaceMode = { regex: true, preserveCase: false },
-  skip?: (line: number, col: number) => boolean,
-): { text: string; count: number } {
-  let count = 0;
-  const g = new RegExp(re.source, re.flags.includes("g") ? re.flags : `${re.flags}g`);
-  const out: string[] = [];
-  let lineNo = 0;
-  for (const l of hostLines(text)) {
-    lineNo++;
-    out.push(text.slice(l.start, l.end).replace(g, (...args: unknown[]) => {
-      const matched = String(args[0]);
-      if (matched === "") return matched;
-      const offset = Number(args[args.length - trailingCount(args)]);
-      if (skip && skip(lineNo, offset + 1)) return matched;
-      count++;
-      return renderMatch(args, replacement, mode);
-    }));
-    if (l.next !== -1) out.push(text.slice(l.end, l.next));
-  }
-  return { text: out.join(""), count };
 }
 
 /**

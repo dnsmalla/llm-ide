@@ -3,10 +3,9 @@ import assert from "node:assert/strict";
 import { FakeHost, meetingText, settle } from "./fake-host.ts";
 import { FakeWriteHost } from "./fake-write-host.ts";
 import { LibraryStore } from "../library-store.ts";
-import { bulkDelete, bulkMessage, bulkTag, confirmMatches, deletePhrase, needsTypedConfirm, previewNames, type BulkProgress } from "../write/bulk.ts";
+import { bulkDelete, bulkMessage, confirmMatches, deletePhrase, needsTypedConfirm, previewNames, type BulkProgress } from "../write/bulk.ts";
 import { WriteQueue } from "../write/write-queue.ts";
 import { createWriteHost, decodeOutcomes, decodeSaved, toWriteError, WriteError, writeErrorText } from "../write/write-host.ts";
-import { readKey } from "../write/frontmatter-edit.ts";
 
 const never = new AbortController().signal;
 
@@ -135,52 +134,6 @@ test("typed confirmation: required from two notes, exact phrase, previews name w
   assert.equal(confirmMatches("delete 36 notes", 37), false);
   assert.equal(confirmMatches("", 37), false);
   assert.deepEqual(previewNames(["a", "b", "c"], 2), { shown: ["a", "b"], more: 1 });
-});
-
-test("bulk tag: edits headers surgically, skips unchanged, retries a conflict once, saves only changes", async () => {
-  const host = mk(30, "x-unknown: keep me\n");
-  host.add("source/meetings/2026/10/has.md", meetingText(99, "meet", "tags:\n- Urgent\n"));
-  const w = new FakeWriteHost(host);
-  const rels = [...host.files.keys()];
-  const saved: string[] = [];
-  const out = await bulkTag(rels, ["urgent", "Q4"], "add", { host: w, signal: never, onProgress: () => {}, onSaved: (s) => saved.push(s.rel) });
-  assert.equal(out.ok, 31);
-  assert.equal(out.skipped, 0);
-  assert.deepEqual(readKey(host.files.get("source/meetings/2026/10/has.md")!.text, "tags"), ["Urgent", "Q4"]);
-  const one = host.files.get("source/meetings/2026/10/n0003.md")!.text;
-  assert.deepEqual(readKey(one, "tags"), ["urgent", "Q4"]);
-  assert.ok(one.includes("x-unknown: keep me\n") && one.includes("participants:\n- Alice\n- Bob\n"), "other header lines untouched");
-  // Second run: everything already tagged -> nothing saved.
-  const before = w.calls.save;
-  const again = await bulkTag(rels, ["URGENT"], "add", { host: w, signal: never, onProgress: () => {}, onSaved: () => {} });
-  assert.equal(again.skipped, 31);
-  assert.equal(w.calls.save, before);
-  // Remove.
-  const rm = await bulkTag(rels, ["urgent", "q4"], "remove", { host: w, signal: never, onProgress: () => {}, onSaved: () => {} });
-  assert.equal(rm.ok, 31);
-  assert.equal(readKey(host.files.get("source/meetings/2026/10/n0003.md")!.text, "tags"), undefined);
-  // Conflict once: retried and succeeds; conflict twice: reported.
-  const k = "source/meetings/2026/10/n0001.md";
-  w.failSave.set(k, new WriteError("conflict"));
-  const r1 = await bulkTag([k], ["z"], "add", { host: w, signal: never, onProgress: () => {}, onSaved: () => {} });
-  assert.equal(r1.ok, 1);
-  const k2 = "source/meetings/2026/10/n0002.md";
-  const origSave = w.save.bind(w);
-  w.save = async (...a) => {
-    if (a[0] === k2) throw new WriteError("conflict");
-    return origSave(...a);
-  };
-  const r2 = await bulkTag([k2], ["z"], "add", { host: w, signal: never, onProgress: () => {}, onSaved: () => {} });
-  assert.deepEqual(r2.errors, [{ rel: k2, code: "conflict" }]);
-});
-
-test("bulk tag: cancel stops workers promptly", async () => {
-  const host = mk(100);
-  const w = new FakeWriteHost(host);
-  const ac = new AbortController();
-  const out = await bulkTag([...host.files.keys()], ["t"], "add", { host: w, signal: ac.signal, onProgress: (p) => { if (p.done >= 10) ac.abort(); }, onSaved: () => {}, concurrency: 2 });
-  assert.equal(out.phase, "cancelled");
-  assert.ok(out.done >= 10 && out.done < 20, String(out.done));
 });
 
 test("store: writes update the list incrementally, with no folder rescan", async () => {

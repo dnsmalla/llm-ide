@@ -4,7 +4,7 @@
 // the core re-checks every call.
 import { ApiError, call, type CoreClient } from "./core-api.ts";
 import {
-  MAX_MODES, MAX_USD_CAP_MONTH, TEAM_ROLES, canManageTeam, isMaxMode, isTeamRole,
+  MAX_MODES, MAX_USD_CAP_MONTH, TEAM_ROLES, isMaxMode, isTeamRole,
   roleAtLeast, type MaxMode, type TeamRole,
 } from "./team-model.ts";
 import { isRecord } from "../../kit/src/decode.ts";
@@ -136,12 +136,6 @@ export function projectsFromMe(v: unknown): ProjectSummary[] | null {
   }
 }
 
-/** The caller's project row from `/auth/me.projects`, or null when unassigned/absent. */
-export function projectFromMe(v: unknown, projectId: string | null | undefined): ProjectSummary | null {
-  if (!projectId) return null;
-  return projectsFromMe(v)?.find((p) => p.id === projectId) ?? null;
-}
-
 /** A project admin/owner may manage that project; the core re-checks. */
 export function canManageProject(role: TeamRole | null | undefined): role is "admin" | "owner" {
   return role === "admin" || role === "owner";
@@ -150,12 +144,6 @@ export function canManageProject(role: TeamRole | null | undefined): role is "ad
 /** Project roles this actor may grant: never above their own (a global team admin/owner maps to owner). */
 export function grantableProjectRoles(actorRole: TeamRole): TeamRole[] {
   return PROJECT_ROLES.filter((r) => roleAtLeast(actorRole, r));
-}
-
-/** What the selected project allows: a viewer sees Ask only, an engineer sees every mode. */
-export function projectPermissions(project: ProjectSummary | null): ReadonlySet<string> | null {
-  if (!project) return null;
-  return new Set(project.permissions);
 }
 
 /** Why this member row cannot be edited by this actor, or null. Mirrors the core's hierarchy rules. */
@@ -222,11 +210,6 @@ export function buildAddProjectMemberBody(
 }
 
 
-
-/** Whether the selected project unlocks project-member management, or the global team panels too. */
-export function teamPanelVisible(teamRole: TeamRole | null, projectRole: TeamRole | null): boolean {
-  return canManageTeam(teamRole) || canManageProject(projectRole);
-}
 
 export { MAX_MODES, MAX_USD_CAP_MONTH };
 export { decodeTeamIdentity } from "./team-model.ts";

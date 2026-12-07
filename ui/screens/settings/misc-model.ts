@@ -71,22 +71,6 @@ export function isLtaMode(v: unknown): v is LtaMode {
   return v === "off" || v === "shadow" || v === "on";
 }
 
-// ---- Features ---------------------------------------------------------------------------------
-
-export interface FeatureRows {
-  allOn: boolean;
-  enabled: string[];
-  note: string;
-}
-
-/** `/health` features: null (unset) means every feature is on. Read-only: no toggling here. */
-export function featureRows(h: Health | null): FeatureRows {
-  if (!h) return { allOn: false, enabled: [], note: "The backend did not answer, so the feature set is unknown." };
-  if (h.features === null) return { allOn: true, enabled: [], note: "Every feature is on." };
-  const enabled = h.features.slice().sort((a, b) => a.localeCompare(b));
-  return { allOn: false, enabled, note: "A change to the feature set applies the next time the backend starts." };
-}
-
 // ---- Account / About ---------------------------------------------------------------------------
 
 export function coreTrustLabel(t: CoreTrust): string {

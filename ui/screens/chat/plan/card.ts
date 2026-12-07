@@ -16,10 +16,6 @@ export interface PlanContext {
   sessionPlanning?: boolean;
 }
 
-export function sessionIsPlanning(modes: ReadonlyArray<string | null | undefined>): boolean {
-  return modes.some((m) => typeof m === "string" && PLAN_MODES.has(m));
-}
-
 /** Plan actions show on the LAST message only, once it is complete and the chat is idle. */
 export function planCardFor(state: Pick<ChatState, "messages" | "phase">, ctx: PlanContext): PlanCard {
   if (state.phase !== "idle") return { kind: "none" };

@@ -4,7 +4,7 @@ import { inspect } from "node:util";
 import { SecretField, keyStatusLabel, scrubSecrets } from "../secret-field.ts";
 import {
   CLAUDE_COMPATIBLE_ID, CLAUDE_COMPATIBLE_CATALOG_ID, CLAUDE_COMPATIBLE_LIMITS, CLAUDE_COMPATIBLE_PROVIDER, CLAUDE_KIND_LABEL, OPENAI_KIND_LABEL, describeClaudeConnectError, rowsFromCustom, slugOfRow, ProvidersApi, ProvidersModel, addChoices, buildConnectBody, cleanFallback, describeTest,
-  newConnectForm, rowsFromCatalog, sortModels, toolsBadge, validateConnect, baseUrlIssue, hasLegacyKeyNote,
+  newConnectForm, rowsFromCatalog, sortModels, toolsBadge, validateConnect, baseUrlIssue,
 } from "../providers-model.ts";
 import { ApiError } from "../core-api.ts";
 import { decodeCatalog, decodeConnectResult, decodeCustomEndpoints, decodeModelList, decodeTestResult, type Catalog, type CatalogProvider } from "../decoders.ts";
@@ -428,10 +428,6 @@ test("the catalog decoder keeps the migration report when present and omits the 
 });
 
 test("an older built-in key that is still stored is noted on its connection row, by key name only", async () => {
-  const openaiRow = { id: "cat-openai-main", provider: "openai", catalogId: "openai", name: "OpenAI", baseURL: "", kindLabel: OPENAI_KIND_LABEL, hasKey: true, keyRequired: true, enabled: true, allowPrivate: false };
-  assert.equal(hasLegacyKeyNote(openaiRow, ["openai.apiKey", "claude.apiKey"]), true);
-  assert.equal(hasLegacyKeyNote(openaiRow, ["claude.apiKey"]), false);
-  assert.equal(hasLegacyKeyNote({ ...openaiRow, catalogId: "groq" }, ["groq.apiKey"]), false);
   // The model reads the names from GET /auth/me/secrets and keeps no values.
   const client = fakeClient({
     "GET /kb/providers/catalog": () => ({ status: 200, body: catalogBody() }),

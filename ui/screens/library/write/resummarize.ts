@@ -169,10 +169,6 @@ export function applySummaryDetailed(text: string, s: SummarizeReply): AppliedSu
   return { text: out, keptExisting };
 }
 
-export function applySummary(text: string, s: SummarizeReply): string | null {
-  return applySummaryDetailed(text, s)?.text ?? null;
-}
-
 /** The request body the Mac sends (LlmIdeAPIClient.summarize). */
 export function buildRequest(text: string, transcript: string): { body: Record<string, unknown>; truncated: boolean } {
   const p = parseNote(text);

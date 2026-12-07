@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  DecodeError, decodeActive, decodeCatalog, decodeCheck, decodeHealth, decodeInstalled, decodeItem, decodeItemResult, decodeOk, decodePreview, decodeRefresh, decodeRepair, decodeRollback, decodeUpdateApplied, decodeUpdates,
+  DecodeError, decodeActive, decodeCatalog, decodeCheck, decodeHealth, decodeInstalled, decodeItem, decodeItemResult, decodeOk, decodePreview, decodeRefresh, decodeRepair, decodeRollback, decodeUpdateApplied,
 } from "../decoders.ts";
 import { cleanText, capChars, hasUnsafeChars } from "../sanitize.ts";
 import { allFixtureNames, fx } from "./helpers.ts";
@@ -16,7 +16,6 @@ const DECODERS: Record<string, (b: unknown) => unknown> = {
   "GET /auth/me/extensions/catalog": decodeCatalog,
   "POST /auth/me/extensions/catalog/refresh": decodeRefresh,
   "GET /auth/me/extensions/active": decodeActive,
-  "GET /auth/me/extensions/updates": decodeUpdates,
   "POST /auth/me/extensions/updates/check": decodeCheck,
   "POST /auth/me/extensions/update/preview": decodePreview,
   "POST /auth/me/extensions/update": decodeUpdateApplied,
@@ -25,12 +24,14 @@ const DECODERS: Record<string, (b: unknown) => unknown> = {
   "POST /auth/me/extensions/check": decodeHealth,
 };
 const SETTINGS_OWNED = /allowlist|workspace-trust/;
+// The screen never reads GET updates (it checks with POST updates/check), so it has no decoder.
+const NOT_READ = /^get-auth-me-extensions-updates-/;
 
 test("every 200 fixture of the Extensions routes decodes", () => {
   let decoded = 0;
   for (const name of allFixtureNames()) {
     const f = fx(name);
-    if (SETTINGS_OWNED.test(name) || f.status !== 200) continue;
+    if (SETTINGS_OWNED.test(name) || NOT_READ.test(name) || f.status !== 200) continue;
     const dec = DECODERS[f.endpoint];
     assert.ok(dec, `no decoder for ${f.endpoint} (${name})`);
     assert.doesNotThrow(() => dec(f.response), name);
@@ -43,7 +44,7 @@ test("every error fixture has the envelope shape the screen maps", () => {
   let n = 0;
   for (const name of allFixtureNames()) {
     const f = fx(name);
-    if (SETTINGS_OWNED.test(name) || f.status < 400) continue;
+    if (SETTINGS_OWNED.test(name) || NOT_READ.test(name) || f.status < 400) continue;
     const env = (f.response as { error?: { code?: unknown } }).error;
     assert.equal(typeof env?.code, "string", name);
     n++;

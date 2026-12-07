@@ -6,7 +6,6 @@ import { Dialog } from "./Dialog";
 import { bulkMessage, confirmMatches, deletePhrase, needsTypedConfirm, previewNames, type BulkProgress } from "./bulk.ts";
 import { writeErrorText } from "./write-host.ts";
 import { nameProblem, nameProblemText, withExtension } from "./note-ops.ts";
-import { normalizeTag } from "./frontmatter-edit.ts";
 import { baseName } from "../../../kit/src/paths.ts";
 
 /** A folder path for a new note: relative, visible segments only. Null when fine. */
@@ -164,77 +163,6 @@ export function DeleteDialog({ rels, titles, progress, onConfirm, onCancelRun, o
               </button>
               <button type="submit" className="lib-btn lib-btn-danger" disabled={!ok}>
                 {n === 1 ? "Move to Trash" : `Move ${n.toLocaleString()} notes to Trash`}
-              </button>
-            </>
-          )}
-        </Actions>
-      </form>
-    </Dialog>
-  );
-}
-
-export function TagDialog({ count, progress, onApply, onCancelRun, onClose }: { count: number; progress: BulkProgress | null; onApply: (tags: string[], mode: "add" | "remove") => void; onCancelRun: () => void; onClose: () => void }): ReactNode {
-  const [text, setText] = useState("");
-  const [mode, setMode] = useState<"add" | "remove">("add");
-  const tags = text
-    .split(/[\n,]/)
-    .map((t) => normalizeTag(t))
-    .filter((t): t is string => t !== null);
-  const running = progress?.phase === "running";
-  const finished = progress !== null && (progress.phase === "done" || progress.phase === "cancelled");
-  return (
-    <Dialog title={`Tag ${count.toLocaleString()} ${count === 1 ? "note" : "notes"}`} onClose={onClose} busy={running}>
-      <form className="lib-form" onSubmit={(e) => { e.preventDefault(); if (tags.length > 0) onApply(tags, mode); }}>
-        {!progress && (
-          <>
-            <fieldset className="lib-field lib-radio">
-              <legend>Action</legend>
-              <label>
-                <input type="radio" name="tagmode" checked={mode === "add"} onChange={() => setMode("add")} /> Add tags
-              </label>
-              <label>
-                <input type="radio" name="tagmode" checked={mode === "remove"} onChange={() => setMode("remove")} /> Remove tags
-              </label>
-            </fieldset>
-            <label className="lib-field">
-              <span>Tags (separated by commas)</span>
-              <input data-autofocus type="text" value={text} onChange={(e) => setText(e.target.value)} />
-            </label>
-            <p className="lib-muted">
-              Only the <code>tags</code> line of each note&apos;s header changes. Other header lines and the note text stay byte for byte as they are.
-            </p>
-          </>
-        )}
-        {progress && (
-          <div role="status" aria-live="polite">
-            <p>{bulkMessage(progress, "Updating")}</p>
-            {progress.errors.length > 0 && (
-              <ul className="lib-delete-list" aria-label="Notes that could not be updated">
-                {progress.errors.slice(0, 8).map((e) => (
-                  <li key={e.rel}>
-                    <span className="lib-path">{e.rel}</span> <span className="lib-muted">{writeErrorText(e.code)}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        )}
-        <Actions>
-          {running ? (
-            <button type="button" className="lib-btn" onClick={onCancelRun}>
-              Stop
-            </button>
-          ) : finished ? (
-            <button type="button" className="lib-btn lib-btn-primary" onClick={onClose} data-autofocus>
-              Close
-            </button>
-          ) : (
-            <>
-              <button type="button" className="lib-btn" onClick={onClose}>
-                Cancel
-              </button>
-              <button type="submit" className="lib-btn lib-btn-primary" disabled={tags.length === 0}>
-                {mode === "add" ? "Add" : "Remove"} {tags.length || ""} {tags.length === 1 ? "tag" : "tags"}
               </button>
             </>
           )}
