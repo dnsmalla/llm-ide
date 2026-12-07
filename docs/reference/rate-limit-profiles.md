@@ -22,4 +22,5 @@ Token-bucket per `(profile, scope)`. Scope is `userId` for authenticated routes,
 | `llm` | 3 | 30 s / token | ~1 every 30s, burst 3 |
 | `llmFast` | 6 | 5 s / token | ~1 every 5s, burst 6 |
 | `outcomePoll` | 6 | 30 s / token | ~1 every 30s, burst 6 |
+| `pairFail` | 100 | 100 / 600 | Failed Chrome-extension pairing codes, one bucket for the whole core (/auth/pair has no account to key on). A guess cannot be tied to a code, so this is the brute-force guard: 100 wrong codes burst, then one per 6 s. With codes of 40 bits, a 10-minute life and single use, that is still infeasible. The bucket is reset when the owner issues a new code (resetRateLimit), so a shared-loopback lockout can always be cleared from the desktop app. |
 | `unknownFallback` | 10 | 1 s / token | Applied to any profile name tryConsume does not recognize. Before this existed an unknown name FAILED OPEN — a route whose profile was typo'd or never added ran unthrottled forever, with only a one-line warning to show for it. Tight enough that a runaway loop is still stopped, loose enough that a config gap degrades to back-pressure rather than an outage. |

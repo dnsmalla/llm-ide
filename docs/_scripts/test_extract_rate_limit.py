@@ -111,8 +111,8 @@ def test_real_source_extracts_all_profiles() -> None:
     if not real_src.exists():
         pytest.skip("real source not found")
     rows = extract(real_src)
-    # 8 in PROFILES block + 4 appended (authPublic, authEmailFail, authEmailIpFail, authRegister) = 12
-    assert len(rows) == 12
+    # 8 in PROFILES block + 5 appended (authPublic, authEmailFail, authEmailIpFail, authRegister, pairFail) = 13
+    assert len(rows) == 13
     names = {r["name"] for r in rows}
     assert "agentTurn" in names
     assert "llm" in names
