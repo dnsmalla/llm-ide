@@ -1,6 +1,7 @@
 import Foundation
 import AVFoundation
 import Combine
+import Speech
 
 /// Talk's microphone: the shared SpeechRecognizer, with the events the turn loop needs.
 @MainActor
@@ -8,7 +9,10 @@ final class SpeechTalkListener: TalkListening {
     var onTranscript: ((String) -> Void)?
     var onFailure: ((String) -> Void)?
     var onEnded: (() -> Void)?
-    // English practice: recognise en-US whatever the phone's language is.
+    /// Recognise the practice language whatever the phone's language is.
+    var language = "en-US" {
+        didSet { speech.setLocale(Locale(identifier: language)) }
+    }
     private let speech = SpeechRecognizer(locale: Locale(identifier: "en-US"))
     private var pendingFinish: CheckedContinuation<String, Never>?
     private var finishTimeout: Task<Void, Never>?
@@ -59,14 +63,17 @@ final class SpeechTalkListener: TalkListening {
     }
 }
 
-/// Talk's voice: AVSpeechSynthesizer, English (en-US) whatever the phone's language is. Utterances queue behind
+/// Talk's voice: AVSpeechSynthesizer, in the practice language (default en-US) whatever the phone's language is. Utterances queue behind
 /// each other, so a reply can be spoken sentence by sentence while it is still streaming. The audio session is
 /// held only while something is queued, and the category is put back afterwards so the next listen starts from
 /// the app's own audio state.
 @MainActor
 final class SpeechTalkSpeaker: NSObject, TalkSpeaking, AVSpeechSynthesizerDelegate {
     private let synthesizer = AVSpeechSynthesizer()
-    private let voice = SpeechTalkSpeaker.englishVoice()
+    var language = "en-US" {
+        didSet { voice = SpeechTalkSpeaker.bestVoice(for: language) }
+    }
+    private var voice = SpeechTalkSpeaker.bestVoice(for: "en-US")
     /// Utterances queued or playing. Holding them keeps their object identity unique for the delegate callbacks.
     private var outstanding: [ObjectIdentifier: AVSpeechUtterance] = [:]
     private var waiters: [CheckedContinuation<Void, Never>] = []
@@ -79,12 +86,19 @@ final class SpeechTalkSpeaker: NSObject, TalkSpeaking, AVSpeechSynthesizerDelega
                                                name: AVAudioSession.interruptionNotification, object: nil)
     }
 
-    /// The best en-US voice installed (premium, then enhanced), else the system's default en-US voice.
-    private nonisolated static func englishVoice() -> AVSpeechSynthesisVoice? {
-        let voices = AVSpeechSynthesisVoice.speechVoices().filter { $0.language == "en-US" }
-        return voices.first { $0.quality == .premium }
-            ?? voices.first { $0.quality == .enhanced }
-            ?? AVSpeechSynthesisVoice(language: "en-US")
+    /// Best installed voice: exact locale premium, then enhanced, then the system default for it, else any
+    /// voice of the same language in another region.
+    private nonisolated static func bestVoice(for identifier: String) -> AVSpeechSynthesisVoice? {
+        let all = AVSpeechSynthesisVoice.speechVoices()
+        let exact = all.filter { $0.language == identifier }
+        if let premium = exact.first(where: { $0.quality == .premium }) { return premium }
+        if let enhanced = exact.first(where: { $0.quality == .enhanced }) { return enhanced }
+        if let standard = AVSpeechSynthesisVoice(language: identifier) { return standard }
+        let base = identifier.split(separator: "-").first.map(String.init) ?? identifier
+        let sameLanguage = all.filter { $0.language.hasPrefix(base + "-") }
+        return sameLanguage.first { $0.quality == .premium }
+            ?? sameLanguage.first { $0.quality == .enhanced }
+            ?? sameLanguage.first
     }
 
     func enqueue(_ text: String) {
@@ -183,7 +197,37 @@ final class TaskTalkTimer: TalkTimer {
 /// Placeholder until the Talk connection exists: every turn fails with the pairing message.
 @MainActor
 final class UnpairedTalkSender: TalkSending {
+    var language = "en-US"
     func send(_ text: String, onDelta: @escaping @MainActor (String) -> Void) async throws -> String { throw TalkError.notPaired }
     func resume(requestId: String, onDelta: @escaping @MainActor (String) -> Void) async throws -> String { throw TalkError.notPaired }
     func cancel() {}
+}
+
+/// One practice language Talk can both hear and speak.
+struct TalkLanguage: Identifiable, Hashable {
+    /// BCP-47 identifier, e.g. "ja-JP".
+    let id: String
+    /// Name in the phone's language, with the region, e.g. "Japanese (Japan)".
+    let name: String
+}
+
+enum TalkLanguages {
+    static let defaultId = "en-US"
+    static let storageKey = "talk.language"
+
+    static func name(for identifier: String) -> String {
+        Locale.current.localizedString(forIdentifier: identifier) ?? identifier
+    }
+
+    /// Languages with both speech recognition and an installed voice (matched on language and region).
+    /// English (US) and Japanese first, then alphabetical. Nepali and other unsupported ones never appear.
+    nonisolated static func supported() -> [TalkLanguage] {
+        let heard = Set(SFSpeechRecognizer.supportedLocales().map { $0.identifier.replacingOccurrences(of: "_", with: "-") })
+        let spoken = Set(AVSpeechSynthesisVoice.speechVoices().map(\.language))
+        let ids = heard.intersection(spoken)
+        let pinned = [defaultId, "ja-JP"]
+        let rest = ids.subtracting(pinned).map { TalkLanguage(id: $0, name: name(for: $0)) }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        return pinned.filter(ids.contains).map { TalkLanguage(id: $0, name: name(for: $0)) } + rest
+    }
 }

@@ -2,6 +2,7 @@ import Foundation
 
 /// Cuts a streamed reply into sentences as the text arrives, so Talk can speak the first sentence while the
 /// rest is still being written. A sentence ends at ".", "!" or "?" followed by whitespace, or at a line break.
+/// "。", "！" and "？" end a sentence with no whitespace after them (Japanese and Chinese are written without spaces).
 /// A fenced code block (three backticks) is held back until it closes and comes out as one piece.
 struct TalkSentenceSplitter {
     private var buffer = ""
@@ -41,6 +42,12 @@ struct TalkSentenceSplitter {
             let character = buffer[index]
             let after = buffer.index(after: index)
             if character == "\n" { return (index, after) }
+            if "。！？".contains(character) {
+                // A closing quote or bracket belongs to the sentence it ends, never to the next one.
+                var end = after
+                while end < range.upperBound, "」』）】”’".contains(buffer[end]) { end = buffer.index(after: end) }
+                return (end, end)
+            }
             if ".!?".contains(character), after < range.upperBound, buffer[after].isWhitespace,
                !(character == "." && isListNumber(before: index, from: range.lowerBound)) {
                 return (after, after)

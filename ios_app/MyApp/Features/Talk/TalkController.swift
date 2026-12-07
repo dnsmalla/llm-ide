@@ -26,6 +26,8 @@ enum TalkError: LocalizedError {
 
 @MainActor
 protocol TalkListening: AnyObject {
+    /// Practice language as a BCP-47 identifier ("ja-JP"); applies from the next `start()`.
+    var language: String { get set }
     var isActive: Bool { get }
     /// Called with each new transcript while listening.
     var onTranscript: ((String) -> Void)? { get set }
@@ -41,6 +43,8 @@ protocol TalkListening: AnyObject {
 
 @MainActor
 protocol TalkSending: AnyObject {
+    /// Practice language (BCP-47) sent with every turn.
+    var language: String { get set }
     /// Sends one question and returns the full reply. `onDelta` is called with each streamed piece of the reply as
     /// it arrives. Throws `TalkError.connectionDropped` if the link drops mid-turn.
     func send(_ text: String, onDelta: @escaping @MainActor (String) -> Void) async throws -> String
@@ -53,6 +57,8 @@ protocol TalkSending: AnyObject {
 
 @MainActor
 protocol TalkSpeaking: AnyObject {
+    /// Practice language (BCP-47); picks the voice for utterances queued afterwards.
+    var language: String { get set }
     /// Queues one utterance behind the ones already queued and returns at once.
     func enqueue(_ text: String)
     /// Returns when every queued utterance has been spoken, or `stop()` is called. Returns at once if none is queued.
@@ -89,6 +95,8 @@ final class TalkController: ObservableObject {
     @Published private(set) var errorMessage: String?
     /// The conversation on screen, oldest first. The partner's last line grows while its reply streams.
     @Published private(set) var messages: [TalkMessage] = []
+    /// The practice language (BCP-47, "-" separated).
+    @Published private(set) var language = "en-US"
 
     private let listener: TalkListening
     private let sender: TalkSending
@@ -118,6 +126,18 @@ final class TalkController: ObservableObject {
         listener.onTranscript = { [weak self] text in self?.heard(text) }
         listener.onFailure = { [weak self] message in self?.listeningFailed(message) }
         listener.onEnded = { [weak self] in self?.listenerEnded() }
+    }
+
+    /// Switches the practice language: stops any running turn (the next tap listens in the new language) and keeps
+    /// the conversation.
+    func setLanguage(_ identifier: String) {
+        let normalized = identifier.replacingOccurrences(of: "_", with: "-")
+        guard normalized != language else { return }
+        stop()
+        language = normalized
+        listener.language = normalized
+        sender.language = normalized
+        speaker.language = normalized
     }
 
     /// The one mic button. Idle: start listening. Listening: send what was heard now. Speaking: stop the

@@ -9,6 +9,9 @@ final class TalkService: ObservableObject {
     let connection: ConnectionService
     let sender: HostTalkSender
     let controller: TalkController
+    /// Languages Talk can hear and speak; empty until computed once, off the main thread.
+    @Published private(set) var languages: [TalkLanguage] = []
+    @Published private(set) var language = TalkLanguages.defaultId
 
     init(store: ConnectionStore, connection: ConnectionService) {
         self.store = store
@@ -17,6 +20,25 @@ final class TalkService: ObservableObject {
         self.sender = sender
         controller = TalkController(listener: SpeechTalkListener(), sender: sender,
                                     speaker: SpeechTalkSpeaker(), timer: TaskTalkTimer())
+        let stored = UserDefaults.standard.string(forKey: TalkLanguages.storageKey) ?? TalkLanguages.defaultId
+        applyLanguage(stored)
+        Task { @MainActor in
+            let found = await Task.detached { TalkLanguages.supported() }.value
+            languages = found
+            // A stored language that is no longer supported falls back to English.
+            if !found.isEmpty, !found.contains(where: { $0.id == language }) { setLanguage(TalkLanguages.defaultId) }
+        }
+    }
+
+    /// The user's pick: stored, and applied to the listener, voice and sender (a running turn stops).
+    func setLanguage(_ identifier: String) {
+        UserDefaults.standard.set(identifier, forKey: TalkLanguages.storageKey)
+        applyLanguage(identifier)
+    }
+
+    private func applyLanguage(_ identifier: String) {
+        controller.setLanguage(identifier)
+        language = controller.language
     }
 
     /// Refreshes the Talk session list (surface "talk") over the Talk connection, dialling it if needed.
@@ -96,6 +118,7 @@ final class HostTalkSender: TalkSending, HostEventSink {
     /// How long a turn may go without a delta or done before it is given up and cancelled on the host.
     private static let replyIdleNanos: UInt64 = 90_000_000_000
 
+    var language = "en-US"
     private let store: ConnectionStore
     private let connection: ConnectionService
     private var current: Turn?
@@ -125,7 +148,7 @@ final class HostTalkSender: TalkSending, HostEventSink {
             do {
                 // Surface "talk": the host answers with its fast conversation profile and needs no compose grant.
                 let result = try await self.connection.host.send(
-                    .chatSend, HostApiChatSendRequest(surface: "talk", text: text), id: turn.id, as: HostApiChatSendResult.self)
+                    .chatSend, HostApiChatSendRequest(language: language, surface: "talk", text: text), id: turn.id, as: HostApiChatSendResult.self)
                 if result.accepted { self.armWatchdog(turn) } else { self.finish(turn, .failure(TalkError.noAnswer)) }
             } catch let rejection as HostApiRejection where rejection.code == "host_unreachable" {
                 // The host may or may not have the turn; the caller resumes it by id.

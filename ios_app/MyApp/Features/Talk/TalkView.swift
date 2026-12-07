@@ -12,6 +12,7 @@ struct TalkView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var confirmUnpair = false
     @State private var showSessions = false
+    @State private var showLanguages = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(talk: TalkService) {
@@ -54,6 +55,7 @@ struct TalkView: View {
         .sheet(isPresented: $showSessions, onDismiss: { Task { await reloadCurrent(onlyIfEmpty: false) } }) {
             TalkSessionsView(talk: talk)
         }
+        .sheet(isPresented: $showLanguages) { TalkLanguageView(talk: talk) }
         // The mic and the voice must not outlive the tab, the app going to the background, or an audio interruption.
         .onDisappear { stopAndClose() }
         .onChange(of: scenePhase) { phase in
@@ -93,7 +95,7 @@ struct TalkView: View {
             ScrollView {
                 LazyVStack(spacing: DesignSystem.Spacing.sm) {
                     if controller.messages.isEmpty && controller.state == .idle {
-                        Text("Practise your English. Tap the orb and start talking.")
+                        Text("Practise \(TalkLanguages.name(for: talk.language)). Tap the orb and start talking.")
                             .font(DesignSystem.Typography.bodyFont)
                             .foregroundColor(DesignSystem.Colors.textTertiary)
                             .multilineTextAlignment(.center)
@@ -126,6 +128,16 @@ struct TalkView: View {
 
     private var controls: some View {
         VStack(spacing: DesignSystem.Spacing.sm) {
+            Button {
+                // The mic must not stay on behind the sheet.
+                controller.stop()
+                showLanguages = true
+            } label: {
+                Label(languageName, systemImage: "globe")
+                    .font(DesignSystem.Typography.captionFont)
+            }
+            .buttonStyle(.bordered)
+            .accessibilityLabel("Practice language, \(languageName)")
             Text(stateLabel)
                 .font(DesignSystem.Typography.headlineFont)
                 .foregroundColor(DesignSystem.Colors.textSecondary)
@@ -178,6 +190,8 @@ struct TalkView: View {
         talk.store.clear()
     }
 
+    private var languageName: String { TalkLanguages.name(for: talk.language) }
+
     private var stateLabel: String {
         switch controller.state {
         case .idle: return "Tap to talk"
@@ -192,6 +206,41 @@ struct TalkView: View {
         case .idle, .sending: return ""
         case .listening: return "Sends what you have said so far"
         case .speaking: return "Stops the reply and listens"
+        }
+    }
+}
+
+/// Searchable list of the practice languages, a checkmark on the current one. Picking one keeps the conversation.
+struct TalkLanguageView: View {
+    @ObservedObject var talk: TalkService
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+
+    private var shown: [TalkLanguage] {
+        let all = talk.languages.isEmpty ? [TalkLanguage(id: talk.language, name: TalkLanguages.name(for: talk.language))] : talk.languages
+        return query.isEmpty ? all : all.filter { $0.name.localizedCaseInsensitiveContains(query) || $0.id.localizedCaseInsensitiveContains(query) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List(shown) { language in
+                Button {
+                    talk.setLanguage(language.id)
+                    dismiss()
+                } label: {
+                    HStack {
+                        Text(language.name)
+                        Spacer()
+                        if language.id == talk.language { Image(systemName: "checkmark") }
+                    }
+                }
+                .foregroundColor(DesignSystem.Colors.textPrimary)
+                .accessibilityAddTraits(language.id == talk.language ? .isSelected : [])
+            }
+            .searchable(text: $query)
+            .navigationTitle("Practice language")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
         }
     }
 }

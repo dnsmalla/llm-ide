@@ -22,7 +22,7 @@ final class SpeechRecognizer: ObservableObject {
     /// Runs once when a session is fully torn down (final result, error, watchdog or cancel).
     var onEnded: (() -> Void)?
 
-    private let recognizer: SFSpeechRecognizer?
+    private var recognizer: SFSpeechRecognizer?
     private var audioEngine: AVAudioEngine?
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
@@ -47,6 +47,13 @@ final class SpeechRecognizer: ObservableObject {
     /// nil follows the system.
     init(locale: Locale? = nil) {
         recognizer = locale.flatMap { SFSpeechRecognizer(locale: $0) } ?? SFSpeechRecognizer()
+    }
+
+    /// Switches the recognition language; takes effect from the next `start()` (Talk stops the turn first).
+    func setLocale(_ locale: Locale) {
+        // Never swap the recognizer under a live task; an unsupported locale keeps the current one.
+        guard !isListening, !isStarting, let next = SFSpeechRecognizer(locale: locale) else { return }
+        recognizer = next
     }
 
     func start() {
