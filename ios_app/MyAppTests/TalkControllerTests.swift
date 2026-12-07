@@ -3,6 +3,7 @@ import XCTest
 
 @MainActor
 private final class FakeListener: TalkListening {
+    var language = "en-US"
     var onTranscript: ((String) -> Void)?
     var onFailure: ((String) -> Void)?
     var onEnded: (() -> Void)?
@@ -25,6 +26,7 @@ private final class FakeListener: TalkListening {
 
 @MainActor
 private final class FakeSpeaker: TalkSpeaking {
+    var language = "en-US"
     /// Set by the test so the fake can tell whether the microphone is on while the voice plays.
     weak var listener: FakeListener?
     private(set) var spoken: [String] = []
@@ -55,6 +57,9 @@ private final class FakeSpeaker: TalkSpeaking {
 
 @MainActor
 private final class FakeSender: TalkSending {
+    var language = "en-US"
+    /// The language each `send` went out with.
+    private(set) var sentLanguages: [String] = []
     var sendResults: [Result<String, Error>] = []
     var resumeResults: [Result<String, Error>] = []
     /// Streamed before `send` / `resume` return, like deltas that arrive before the drop or after the resume.
@@ -74,6 +79,7 @@ private final class FakeSender: TalkSending {
 
     func send(_ text: String, onDelta: @escaping @MainActor (String) -> Void) async throws -> String {
         sent.append(text)
+        sentLanguages.append(language)
         hook = onDelta
         if holdSend {
             return try await withCheckedThrowingContinuation { held = $0 }
@@ -511,6 +517,32 @@ final class TalkControllerTests: XCTestCase {
         var fence = TalkSentenceSplitter()
         XCTAssertEqual(fence.push("Try this. ```swift\nlet a = 1. b\n"), ["Try this."], "an open fence waits")
         XCTAssertEqual(fence.push("``` Done. "), ["```swift\nlet a = 1. b\n```", "Done."])
+    }
+
+    func testLanguageReachesListenerSpeakerAndTheSentTurn() async {
+        sender.sendResults = [.success("はい。")]
+        let talk = makeTalk()
+        talk.setLanguage("ja_JP")
+        XCTAssertEqual(talk.language, "ja-JP", "an underscore identifier is sent with a hyphen")
+        XCTAssertEqual([listener.language, speaker.language, sender.language], ["ja-JP", "ja-JP", "ja-JP"])
+
+        talk.tap()
+        listener.partial("こんにちは")
+        timer.fire()
+        await settle(!sender.sentLanguages.isEmpty)
+        XCTAssertEqual(sender.sentLanguages, ["ja-JP"])
+    }
+
+    func testSplitterCutsJapaneseSentencesWithoutSpaces() {
+        var splitter = TalkSentenceSplitter()
+        XCTAssertEqual(splitter.push("こんにちは。元気ですか？はい。"), ["こんにちは。", "元気ですか？", "はい。"])
+        XCTAssertEqual(splitter.flush(), [])
+    }
+
+    func testSplitterKeepsAClosingQuoteWithItsSentence() {
+        var splitter = TalkSentenceSplitter()
+        XCTAssertEqual(splitter.push("「おはよう。」元気？"), ["「おはよう。」", "元気？"])
+        XCTAssertEqual(splitter.flush(), [])
     }
 
     func testDialGateResumesOnceWithTheFirstOutcome() async {

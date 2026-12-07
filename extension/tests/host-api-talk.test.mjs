@@ -21,7 +21,7 @@ const { getQuickChatId, setQuickChatId, markTalkSession, isTalkSession } = await
 const { createGateway } = await import('../routes/host-api/gateway.mjs');
 const v2 = await import('../routes/agent-v2.mjs');
 const { recordUsage } = await import('../kb/usage.mjs');
-const { buildTalkPrompt, runTalkTurn, TALK_INSTRUCTION, TALK_HISTORY_MESSAGES, TALK_MAX_TOKENS } = await import('../routes/host-api/talk.mjs');
+const { buildTalkPrompt, runTalkTurn, talkInstruction, canonicalTalkLanguage, TALK_INSTRUCTION, TALK_HISTORY_MESSAGES, TALK_MAX_TOKENS } = await import('../routes/host-api/talk.mjs');
 
 after(() => {
   try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* ignore */ }
@@ -297,6 +297,72 @@ test('buildTalkPrompt keeps the newest history window, the mistake rule, and the
   const tail = prompt.slice(prompt.indexOf('Learner: NEW LINE'));
   assert.equal(tail.split('\n')[0], 'Learner: NEW LINE', 'the learner line comes right after the transcript');
   assert.doesNotMatch(TALK_INSTRUCTION, /```|markdown table/i);
+});
+
+test('English talk prompts keep the original instruction word for word', () => {
+  assert.equal(talkInstruction('en-US'), TALK_INSTRUCTION);
+  assert.equal(talkInstruction('en-GB'), TALK_INSTRUCTION);
+  assert.ok(buildTalkPrompt({ history: [], message: 'hi', language: 'en-GB' }).startsWith(TALK_INSTRUCTION));
+  assert.equal(buildTalkPrompt({ history: [], message: 'hi' }), buildTalkPrompt({ history: [], message: 'hi', language: 'en-US' }));
+});
+
+test('a non-English talk prompt names the language and asks for corrections in it', () => {
+  const prompt = buildTalkPrompt({ history: [], message: 'こんにちは', language: 'ja-JP' });
+  assert.match(prompt, /native Japanese speaker/);
+  assert.match(prompt, /Reply only in Japanese/);
+  assert.match(prompt, /correction IN Japanese/);
+  assert.equal(prompt.includes(TALK_INSTRUCTION), false);
+  assert.ok(prompt.endsWith('Reply as the Partner with only the words to say aloud.'));
+  assert.match(prompt, /Learner: こんにちは\n\nReply as the Partner/);
+});
+
+test('canonicalTalkLanguage: absent is en-US, valid tags are canonical, structurally invalid tags are null', () => {
+  assert.equal(canonicalTalkLanguage(undefined), 'en-US');
+  assert.equal(canonicalTalkLanguage('und'), null, 'undetermined is not a practice language');
+  assert.equal(canonicalTalkLanguage('und-JP'), null);
+  assert.equal(canonicalTalkLanguage('ja-jp'), 'ja-JP');
+  assert.equal(canonicalTalkLanguage('en-ab-cd'), null);
+});
+
+test('talk send passes the canonical language to the talk turn; absent means en-US', async () => {
+  const u = user();
+  const g = gatewayFor(u);
+  await g.open();
+  await g.ask('c-ja', 'chat.send', { surface: 'talk', text: 'konnichiwa', language: 'ja-jp' });
+  await settle();
+  await g.ask('c-def', 'chat.send', { surface: 'talk', text: 'hello' });
+  await settle();
+  assert.equal(g.talkCalls[0].language, 'ja-JP');
+  assert.equal(g.talkCalls[1].language, 'en-US');
+});
+
+test('talk send with a structurally invalid language is invalid_payload and starts no turn', async () => {
+  const u = user();
+  const g = gatewayFor(u);
+  await g.open();
+  await g.ask('c-bad', 'chat.send', { surface: 'talk', text: 'hi', language: 'en-ab-cd' });
+  assert.equal(g.lastError().code, 'invalid_payload');
+  assert.equal(g.lastError().message, 'Unknown language.');
+  assert.equal(g.talkCalls.length, 0);
+});
+
+test('the language reaches the talk prompt through runTalkTurn', async () => {
+  let prompt;
+  await runTalkTurn({ userId: 'nobody', chatSessionId: 'missing', message: 'hi', language: 'ja-JP', signal: new AbortController().signal,
+    onEvent: () => {}, route: null, stream: async (p) => { prompt = p; return ''; } });
+  assert.match(prompt, /native Japanese speaker/);
+});
+
+test('ask send ignores language: the engine turn runs unchanged and no talk call happens', async () => {
+  const u = user();
+  const g = gatewayFor(u);
+  await g.open();
+  await g.ask('c-ask-lang', 'chat.send', { text: 'hello ask', language: 'ja-JP' });
+  await settle();
+  assert.equal(g.turns.length, 1);
+  assert.equal(g.turns[0].language, undefined);
+  assert.equal(g.talkCalls.length, 0);
+  assert.equal(g.sent.some((f) => f.type === 'error'), false);
 });
 
 test('runTalkTurn emits init, deltas and result with the cheap route and the talk token cap', async () => {

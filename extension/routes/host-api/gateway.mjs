@@ -10,6 +10,7 @@ import { consumePin, retireAllPins } from './pin.mjs';
 import { sessionsOf, historyOf, usageOf, READ_LIMITS } from './reads.mjs';
 import { attachmentsToFiles, isBinaryAttachment, optionsOf, offersModel } from './compose.mjs';
 import { pushTargetOf } from './push-target.mjs';
+import { canonicalTalkLanguage } from './talk.mjs';
 import { HOST_API_COMMANDS, HOST_API_LIMITS } from './commands.generated.mjs';
 import { issueDeviceToken, authenticateDeviceToken, revokeDevice, getQuickChatId, setQuickChatId, markTalkSession, isTalkSession, LEGACY_SCOPES, MAX_LIFETIME_MS } from '../../kb/host-api-devices.mjs';
 import { getDb } from '../../kb/db.mjs';
@@ -652,7 +653,7 @@ export function createGateway(overrides) {
     };
     Promise.resolve()
       .then(() => (talk
-        ? deps.talkTurn({ userId: o.userId, chatSessionId, projectId: p.projectId ?? null, message: p.text, signal: o.controller.signal, onEvent })
+        ? deps.talkTurn({ userId: o.userId, chatSessionId, projectId: p.projectId ?? null, message: p.text, language: canonicalTalkLanguage(p.language), signal: o.controller.signal, onEvent })
         : deps.turn({ userId: o.userId, chatSessionId, message: p.text, files: attachmentsToFiles(p.attachments), mode: p.mode ?? 'auto', model: p.model ?? null, projectId: p.projectId ?? null, allowExecute: executeAllowed(entry), onEvent })))
       // An aborted turn resolves without a terminal event: end it here (a cancelled done when the client asked).
       .then(() => push({ type: 'error', message: 'The turn ended without a reply.', retryable: true }))
@@ -1117,6 +1118,7 @@ export function createGateway(overrides) {
         // Talk picks no mode or model and takes no files: it is spoken practice, text only.
         if (p.surface === 'talk' && (p.attachments ?? []).length) return fail(s, id, 'invalid_payload', 'Talk takes text only.');
         if (p.surface === 'talk' && (p.mode !== undefined || p.model !== undefined)) return fail(s, id, 'invalid_payload', 'Talk takes no mode or model.');
+        if (p.surface === 'talk' && canonicalTalkLanguage(p.language) === null) return fail(s, id, 'invalid_payload', 'Unknown language.');
         const picks = p.mode !== undefined || p.model !== undefined;
         if (picks && composeRefused(s, entry, id)) return;
         if (p.mode === 'execute' && !executeAllowed(entry)) return fail(s, id, 'denied', 'This account or project cannot run code changes from the phone.');
