@@ -24,6 +24,13 @@
 import { sendJSON } from '../core/utils.mjs';
 
 export const FEATURE_ROUTE_GROUPS = Object.freeze({
+  // The Graph section's "load the generated code graph into the code index" (POST /kb/ingest-code-graph).
+  // graphkit itself stays loaded: find-code, code-relations and the planner read the index, and find-code
+  // refreshes it from the project's graph file on its own.
+  code_graph_3d: Object.freeze({
+    prefixes: Object.freeze(['/kb/ingest-code-graph']),
+    load: async () => (await import('./code-graph.mjs')).handleCodeGraphRoutes,
+  }),
   // Gantt schedule overlay and the hosted issue writes (create, comment, close), Issues/Gantt only.
   // GET /kb/issues (the board read) stays always-on: the Chrome extension's chat grounds on it.
   gantt_issues: Object.freeze({

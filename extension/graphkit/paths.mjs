@@ -46,7 +46,7 @@ export function projectRootOf(root) {
 }
 
 /** Child repo folder names under `<project>/code/` (sorted, hidden skipped). */
-function codeChildNames(project) {
+export function codeChildNames(project) {
   try {
     return readdirSync(join(project, 'code'), { withFileTypes: true })
       .filter((d) => d.isDirectory() && !d.name.startsWith('.'))

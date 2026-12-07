@@ -12,7 +12,7 @@
 import {
   findSymbolsByTitle, graphNeighbors, hydrateSymbols, resolveRepoScope,
 } from '../../../kb/db.mjs';
-import { shapeSymbol, staleGraphs, STALE_HINT } from './find-code.mjs';
+import { shapeSymbol, staleGraphs, STALE_HINT, refreshIndexFor } from './find-code.mjs';
 import { redactFence } from '../redaction.mjs';
 
 const RELATIONS = {
@@ -72,6 +72,7 @@ export function handleCodeRelations(args, ctx) {
   let repoIds;
   let seeds;
   try {
+    refreshIndexFor(ctx.userId, workspaceRoot);
     repoIds = resolveRepoScope(ctx.userId, { activeRepoRoot: ctx.activeRepoRoot || '', workspaceRoot });
     seeds = findSymbolsByTitle(ctx.userId, name, { repoIds, limit: MAX_CANDIDATES })
       .filter((r) => pathMatches(r, pathFilter))

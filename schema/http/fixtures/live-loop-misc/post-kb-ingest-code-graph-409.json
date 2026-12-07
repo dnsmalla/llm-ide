@@ -1,0 +1,16 @@
+{
+  "endpoint": "POST /kb/ingest-code-graph",
+  "status": 409,
+  "description": "Recorded from the handler by tests/project-code-graph.test.mjs: it needs an allow-listed project folder, which the live replay account does not have.",
+  "request": {
+    "body": {
+      "root": "/example/workspace"
+    }
+  },
+  "response": {
+    "error": {
+      "code": "GRAPH_NOT_FOR_REPO",
+      "message": "The graph was generated for a folder that is not on your repo allow-list"
+    }
+  }
+}

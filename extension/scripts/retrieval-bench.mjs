@@ -37,7 +37,7 @@ process.once('SIGINT', () => { cleanup(); process.exit(130); });
 
 const db = await import('../kb/db.mjs');
 const users = await import('../server/users.mjs');
-const { ingestStructureGraph } = await import('../connectors/structure-graph.mjs');
+const { ingestStructureGraph } = await import('../graphkit/structure-graph.mjs');
 const { indexLocalRepo } = await import('../connectors/git.mjs');
 const { handleFindCode } = await import('../llm_agent/tools/handlers/find-code.mjs');
 

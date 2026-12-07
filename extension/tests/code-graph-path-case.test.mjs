@@ -21,7 +21,7 @@ for (const f of [tmpDb, `${tmpDb}-wal`, `${tmpDb}-shm`]) fs.rmSync(f, { force: t
 
 const db = await import('../kb/db.mjs');
 const users = await import('../server/users.mjs');
-const { ingestStructureGraph } = await import('../connectors/structure-graph.mjs');
+const { ingestStructureGraph } = await import('../graphkit/structure-graph.mjs');
 const { writeCodeGraph, workspaceRepoIds, GRAPH_SOURCE_STRUCTURE } = await import('../kb/code-graph.mjs');
 const { canonicalPathCase } = await import('../core/path-case.mjs');
 

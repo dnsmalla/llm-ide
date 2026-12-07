@@ -6815,6 +6815,51 @@ export type PostKbLoopLintCommitResponse404 = FeatureDisabled;
 
 export type PostKbLoopLintCommitResponse502 = CommonError;
 
+/** Request parts for `POST /kb/ingest-code-graph` (schema/http/live-loop-misc.schema.json). */
+export type PostKbIngestCodeGraphRequest = {
+  body: {
+    /** Required (a missing or empty root is 400 VALIDATION_FAILED). The open project, or one of its code/<child> repos; must be on the user's repo allow-list. The core reads <project>/system/graph/graph-code.json; the client never names a file. */
+    root?: string;
+    /** Load the file even when it has not changed since the last load */
+    force?: boolean;
+  };
+};
+
+export type PostKbIngestCodeGraphResponse200 = {
+  ok: true;
+  /** fresh: the file has not changed since the last load, nothing was read */
+  status: "ingested" | "fresh";
+  /** The folder the graph was scanned from (the code index's repo key) */
+  repo?: string;
+  /** The repo's HEAD when loaded; find-code warns when HEAD moves on */
+  commitSha?: string | null;
+  /** The graph file's modification time (ISO-8601) */
+  generatedAt?: string;
+  nodes?: number;
+  edges?: number;
+  droppedNodes?: number;
+  droppedEdges?: number;
+};
+
+export type PostKbIngestCodeGraphResponse400 = CommonError;
+
+export type PostKbIngestCodeGraphResponse401 = CommonError;
+
+/** PATH_NOT_APPROVED: root is not on the repo allow-list */
+export type PostKbIngestCodeGraphResponse403 = CommonError;
+
+/** feature_disabled (code_graph_3d off), or GRAPH_NOT_FOUND: no system/graph/graph-code.json */
+export type PostKbIngestCodeGraphResponse404 = FeatureDisabled | CommonError;
+
+/** GRAPH_NOT_FOR_REPO: the graph's files are in no allow-listed folder of the project */
+export type PostKbIngestCodeGraphResponse409 = CommonError;
+
+/** GRAPH_TOO_LARGE: the file is over 64 MB */
+export type PostKbIngestCodeGraphResponse413 = CommonError;
+
+/** GRAPH_INVALID: not a graph document (nodes[] and edges[]) */
+export type PostKbIngestCodeGraphResponse422 = CommonError;
+
 /** Request parts for `GET /kb/issue-schedule` (schema/http/live-loop-misc.schema.json). */
 export type GetKbIssueScheduleRequest = {
   query: {
@@ -11016,6 +11061,19 @@ export interface ApiEndpoints {
       403: PostKbLoopLintCommitResponse403;
       404: PostKbLoopLintCommitResponse404;
       502: PostKbLoopLintCommitResponse502;
+    };
+  };
+  "POST /kb/ingest-code-graph": {
+    request: PostKbIngestCodeGraphRequest;
+    responses: {
+      200: PostKbIngestCodeGraphResponse200;
+      400: PostKbIngestCodeGraphResponse400;
+      401: PostKbIngestCodeGraphResponse401;
+      403: PostKbIngestCodeGraphResponse403;
+      404: PostKbIngestCodeGraphResponse404;
+      409: PostKbIngestCodeGraphResponse409;
+      413: PostKbIngestCodeGraphResponse413;
+      422: PostKbIngestCodeGraphResponse422;
     };
   };
   "GET /kb/issue-schedule": {

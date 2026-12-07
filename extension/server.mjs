@@ -571,7 +571,11 @@ const isSelfHealRoute = (url) => { const p = String(url || '').split('?')[0]; re
 //          `features.meeting` (a tier name; an older server drops it as unknown_feature). The meeting runs on that tier's model
 //          only (no fallback); unset = the built-in default; a keyless OpenAI/Google CLI tier never serves it
 //          (featureStatus reason cli_untrusted_input). No route is added.
-const SERVER_API_VERSION = 176;
+//   v177 — additive (feature code_graph_3d): POST /kb/ingest-code-graph { root, force? } loads <project>/system/graph/graph-code.json
+//          (the desktop's code-mode graph) into the code index; the core reads the file, the client names only an allow-listed
+//          project or code/<child>. → 200 { ok, status: 'ingested'|'fresh', repo, … } | 403 PATH_NOT_APPROVED | 404 GRAPH_NOT_FOUND
+//          | 409 GRAPH_NOT_FOR_REPO | 413 GRAPH_TOO_LARGE | 422 GRAPH_INVALID. find-code / code-relations refresh the same way.
+const SERVER_API_VERSION = 177;
 // Every endpoint this server can serve. ENDPOINTS (below) is what /health
 // advertises: this list minus the paths of features LLMIDE_FEATURES disabled.
 const ALL_ENDPOINTS = [
@@ -622,6 +626,7 @@ const ALL_ENDPOINTS = [
   '/kb/project/install-skills',
   '/kb/stats',
   '/kb/connect-git',
+  '/kb/ingest-code-graph',
   '/kb/connect-github-issues',
   '/kb/repos/check-token',
   '/kb/repos/clone-grant',

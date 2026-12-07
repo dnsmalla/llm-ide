@@ -1,0 +1,21 @@
+{
+  "endpoint": "POST /kb/ingest-code-graph",
+  "status": 200,
+  "description": "Recorded from the handler by tests/project-code-graph.test.mjs: a 200 needs an allow-listed project folder holding a generated graph, which the live replay account does not have.",
+  "request": {
+    "body": {
+      "root": "/example/workspace"
+    }
+  },
+  "response": {
+    "ok": true,
+    "status": "ingested",
+    "repo": "/example/workspace/code/app",
+    "commitSha": null,
+    "generatedAt": "2026-12-08T00:00:00.000Z",
+    "nodes": 2,
+    "edges": 1,
+    "droppedNodes": 0,
+    "droppedEdges": 0
+  }
+}

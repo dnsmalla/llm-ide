@@ -303,6 +303,7 @@ export const ROUTE_POLICY = Object.freeze([
     '/kb/google/start',
     '/kb/index/notes',
     '/kb/ingest',
+    '/kb/ingest-code-graph',
     '/kb/live/:id/ack',
     '/kb/live/:id/append',
     '/kb/live/:id/finalize',

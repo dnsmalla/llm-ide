@@ -306,6 +306,12 @@ const SKIP_RULES = [
     when: (fx) => fx.endpoint === 'POST /kb/agent/project-memory' && fx.status === 200 && fx.request?.body?.replace !== undefined,
   },
   {
+    // The core reads <root>/system/graph/graph-code.json itself, so a 200 needs an allow-listed project folder holding a
+    // generated graph (or a broken one), which a fresh replay account does not have. The 400, 401 and 403 replay live.
+    why: 'needs an allow-listed project folder (covered by tests/project-code-graph.test.mjs)',
+    when: (fx) => fx.endpoint === 'POST /kb/ingest-code-graph' && (fx.status === 200 || String(fx.response?.error?.code ?? '').startsWith('GRAPH_')),
+  },
+  {
     why: 'handler parses structured JSON from the model; the canned stub replies in plain text',
     when: (fx) => fx.status === 200 && (fx.endpoint === 'POST /extract-entities' || fx.endpoint === 'POST /generate-docx'),
   },

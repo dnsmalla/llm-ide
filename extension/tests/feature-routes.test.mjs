@@ -130,7 +130,7 @@ test('with only agent_chat, the disabled route modules were never imported', { s
   assert.equal(wasLoaded('/routes/loop-agent.mjs'), false);
   assert.equal(wasLoaded('/llm_agent/sdk/loop-agent.mjs'), false);
   assert.equal(wasLoaded('/routes/issue-schedule.mjs'), false);
-  assert.equal(wasLoaded('/connectors/structure-graph.mjs'), false);
+  assert.equal(wasLoaded('/routes/code-graph.mjs'), false);
   assert.deepEqual(loadedGroups(), []);
 });
 

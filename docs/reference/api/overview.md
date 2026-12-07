@@ -67,6 +67,7 @@ Human-readable summary of the LLM-IDE server API. For the machine-readable spec 
 | Method | Path | Purpose |
 |---|---|---|
 | `POST` | `/kb/ingest` | Add a meeting and its entities |
+| `POST` | `/kb/ingest-code-graph` | Load the project's generated code graph (`system/graph/graph-code.json`) into the code index (feature `code_graph_3d`) |
 | `GET` | `/kb/search?q=…` | Unified search across all KB types |
 | `GET` | `/kb/stats` | Counts by table |
 

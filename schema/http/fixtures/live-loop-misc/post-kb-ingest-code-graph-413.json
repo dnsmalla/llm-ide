@@ -1,0 +1,16 @@
+{
+  "endpoint": "POST /kb/ingest-code-graph",
+  "status": 413,
+  "description": "Transcribed from routes/code-graph.mjs: producing it needs a graph file over 64 MB in an allow-listed project.",
+  "request": {
+    "body": {
+      "root": "/example/workspace"
+    }
+  },
+  "response": {
+    "error": {
+      "code": "GRAPH_TOO_LARGE",
+      "message": "The code graph is larger than 64 MB"
+    }
+  }
+}

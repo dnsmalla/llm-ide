@@ -9,7 +9,7 @@ info:
   description: "Multi-user, self-hostable backend for the LLM-IDE conversation-driven\nproject system.  Every state-mutating endpoint requires a JWT access\ntoken; data is scoped per user (tenant) at the SQL layer.\n"
   license:
     name: "MIT"
-  x-api-version: 176
+  x-api-version: 177
 servers:
   - url: "https://{host}"
     variables:
@@ -10414,6 +10414,104 @@ paths:
                 "$ref": "#/components/schemas/Error"
         "401":
           description: "Unauthorized"
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+  /kb/ingest-code-graph:
+    post:
+      tags:
+        - "live-loop-misc"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: "object"
+              properties:
+                root:
+                  type: "string"
+                  description: "Required (a missing or empty root is 400 VALIDATION_FAILED). The open project, or one of its code/<child> repos; must be on the user's repo allow-list. The core reads <project>/system/graph/graph-code.json; the client never names a file."
+                force:
+                  type: "boolean"
+                  description: "Load the file even when it has not changed since the last load"
+      responses:
+        "200":
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                type: "object"
+                required:
+                  - "ok"
+                  - "status"
+                properties:
+                  ok:
+                    const: true
+                  status:
+                    enum:
+                      - "ingested"
+                      - "fresh"
+                    description: "fresh: the file has not changed since the last load, nothing was read"
+                  repo:
+                    type: "string"
+                    description: "The folder the graph was scanned from (the code index's repo key)"
+                  commitSha:
+                    type:
+                      - "string"
+                      - "null"
+                    description: "The repo's HEAD when loaded; find-code warns when HEAD moves on"
+                  generatedAt:
+                    type: "string"
+                    description: "The graph file's modification time (ISO-8601)"
+                  nodes:
+                    type: "integer"
+                  edges:
+                    type: "integer"
+                  droppedNodes:
+                    type: "integer"
+                  droppedEdges:
+                    type: "integer"
+        "400":
+          description: "Bad Request"
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "401":
+          description: "Unauthorized"
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "403":
+          description: "Forbidden"
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "404":
+          description: "feature_disabled (code_graph_3d off), or GRAPH_NOT_FOUND: no system/graph/graph-code.json"
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - "$ref": "#/components/schemas/FeatureDisabled"
+                  - "$ref": "#/components/schemas/Error"
+        "409":
+          description: "Conflict"
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "413":
+          description: "Payload Too Large"
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "422":
+          description: "Unprocessable Entity"
           content:
             application/json:
               schema:

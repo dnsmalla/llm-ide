@@ -1,0 +1,14 @@
+{
+  "endpoint": "POST /kb/ingest-code-graph",
+  "status": 404,
+  "description": "Answers 404 feature_disabled when the desktop has code_graph_3d off.",
+  "request": {
+    "body": {
+      "root": "/example/repo"
+    }
+  },
+  "response": {
+    "error": "feature_disabled",
+    "feature": "code_graph_3d"
+  }
+}

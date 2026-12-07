@@ -564,6 +564,10 @@ export async function handleKB(req, res) {
       return true;
     }
 
+    // The project's generated code graph → the code index (code_graph_3d). Lives in
+    // routes/code-graph.mjs; absent when that feature is disabled.
+    if (await featureHandlers.code_graph_3d?.(req, res, { userId, url })) return true;
+
     if (req.method === 'POST' && url === '/kb/connect-github-issues') {
       const body = parseJSON(await readBody(req, 1024 * 1024));
       if (!body?.repo) {

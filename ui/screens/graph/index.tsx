@@ -6,7 +6,7 @@ import "@llmide/ui-kit/styles.css";
 import "./graph.css";
 import { Suspense, lazy, useMemo, useState } from "react";
 import { notifyTask } from "../shell/notify/notify";
-import { invokeHost, shellBus } from "@llmide/screens/shell";
+import { core, invokeHost, shellBus } from "@llmide/screens/shell";
 import type { SectionProps } from "@llmide/screens/shell";
 import { LayoutEngine } from "./engine.ts";
 import { GraphScreen } from "./GraphScreen";
@@ -44,6 +44,9 @@ function CodeGraphPage({ active, projectRoot }: SectionProps) {
       onGenerate={async (mode, target) => {
         try { await invokeHost("graph_generate", { mode, target: target || null }); void notifyTask("graph", true); }
         catch (e) { void notifyTask("graph", false); throw e; }
+        // Load the new code graph into the core's code index (find-code, the planner). Best effort: the chat's
+        // code tools also load it on their next call.
+        if (mode === "code" && projectRoot) void core.request("/kb/ingest-code-graph", { method: "POST", body: { root: projectRoot } }).catch(() => undefined);
       }}
       onCancel={() => { void invokeHost("graph_cancel").catch(() => undefined); }}
       openFile={(path) => shellBus.publish({ type: "open-file", path })}

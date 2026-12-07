@@ -23,7 +23,7 @@ const users = await import('../server/users.mjs');
 const { findRelatedSymbols } = await import('../graphkit/index.mjs');
 const {
   ingestStructureGraph, normalizeNode, normalizeEdge, MAX_NODES_PER_REQUEST,
-} = await import('../connectors/structure-graph.mjs');
+} = await import('../graphkit/structure-graph.mjs');
 const { GRAPH_SOURCE_SCIP, GRAPH_SOURCE_STRUCTURE } = await import('../kb/code-graph.mjs');
 
 const U = users.registerUser(db.getDb(), {

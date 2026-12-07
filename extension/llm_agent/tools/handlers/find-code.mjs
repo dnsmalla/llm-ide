@@ -28,6 +28,7 @@ import { existsSync, realpathSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { searchCodeIndex } from '../../../graphkit/index.mjs';
+import { refreshProjectCodeGraph } from '../../../graphkit/structure-graph.mjs';
 import { resolveRepoScope, getCodeGraphMeta } from '../../../kb/db.mjs';
 import { expandTilde } from '../../../graphkit/memory.mjs';
 import { redactFence } from '../redaction.mjs';
@@ -53,6 +54,16 @@ function headCommit(repo, maxAgeMs) {
   } catch { sha = null; }
   headCache.set(repo, { sha, at: Date.now() });
   return sha;
+}
+
+/**
+ * Load the open project's generated graph (system/graph/graph-code.json) into the index when the file changed
+ * since the last load: a timer refresh or a graph generated before the Graph screen loaded it still answers.
+ * A no-op stat when nothing changed. Best effort: any failure leaves the index as it was.
+ */
+export function refreshIndexFor(userId, workspaceRoot) {
+  if (!workspaceRoot) return;
+  try { refreshProjectCodeGraph(userId, workspaceRoot); } catch { /* the previous index still answers */ }
 }
 
 /** Scoped repos whose graph commit differs from HEAD (short SHAs), or []. */
@@ -215,6 +226,7 @@ export function handleFindCode(args, ctx) {
     // Scope to the repos graphed for the open workspace; null (no match, or
     // no workspace) keeps the unscoped search so another clone still answers.
     const scopeRoot = typeof ctx.scopeRoot === 'string' && ctx.scopeRoot ? ctx.scopeRoot : workspaceRoot;
+    refreshIndexFor(ctx.userId, workspaceRoot);
     repoIds = resolveRepoScope(ctx.userId, { activeRepoRoot, workspaceRoot: scopeRoot });
     result = searchCodeIndex(ctx.userId, query, { limit, hops, repoIds });
   } catch (err) {
@@ -277,7 +289,7 @@ function buildHint({ result, symbols, related, files }) {
     return 'The index matched, but those files are outside the readable workspace — ask the user to open the project folder or add the repo, or search a path they have open.';
   }
   if (!result.indexPresent) {
-    return 'This project has no code index yet (generate the graph in the Mac app). Fall back to run-bash grep.';
+    return 'This project has no code index yet (the user can build it in the Graph section: Code graph, Generate Code Graph). Fall back to run-bash grep.';
   }
   return 'No match in the index. Refine the query to a single symbol or filename, or fall back to run-bash grep.';
 }

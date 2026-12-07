@@ -1,0 +1,15 @@
+{
+  "endpoint": "POST /kb/ingest-code-graph",
+  "status": 401,
+  "request": {
+    "body": {
+      "root": "/example/repo"
+    }
+  },
+  "response": {
+    "error": {
+      "code": "AUTH_REQUIRED",
+      "message": "Missing access token"
+    }
+  }
+}
