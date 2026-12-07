@@ -513,6 +513,8 @@ final class TalkControllerTests: XCTestCase {
 
         var numbers = TalkSentenceSplitter()
         XCTAssertEqual(numbers.push("1. First item. 3.5 is a number. "), ["1. First item.", "3.5 is a number."])
+        var year = TalkSentenceSplitter()
+        XCTAssertEqual(year.push("I moved to Japan in 1995. It was great. "), ["I moved to Japan in 1995.", "It was great."])
 
         var fence = TalkSentenceSplitter()
         XCTAssertEqual(fence.push("Try this. ```swift\nlet a = 1. b\n"), ["Try this."], "an open fence waits")

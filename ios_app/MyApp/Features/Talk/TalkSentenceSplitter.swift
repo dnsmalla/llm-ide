@@ -57,9 +57,10 @@ struct TalkSentenceSplitter {
         return nil
     }
 
-    /// "1." at the start of a list item is not a sentence end.
+    /// "1." at the start of a list item is not a sentence end; "in 1995." is. Every newline cuts, so the buffer
+    /// starts a line: a list number is only digits since the start.
     private func isListNumber(before dot: String.Index, from start: String.Index) -> Bool {
-        let word = buffer[start..<dot].reversed().prefix { !$0.isWhitespace }
-        return !word.isEmpty && word.allSatisfy { $0.isNumber }
+        let head = buffer[start..<dot].drop { $0.isWhitespace }
+        return !head.isEmpty && head.allSatisfy { $0.isNumber }
     }
 }
