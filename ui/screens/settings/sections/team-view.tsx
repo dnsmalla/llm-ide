@@ -198,7 +198,7 @@ export function InviteFormView({ actorRole, draft, onChange, onSubmit, busy }: I
       </Field>
       {problem ? <p className="st-error" role="alert">{problem}</p> : null}
       <div className="st-row">
-        <Button tone="primary" disabled={busy || problem !== null} onClick={onSubmit}>Create invite</Button>
+        <Button type="submit" tone="primary" disabled={busy || problem !== null}>Create invite</Button>
       </div>
     </form>
   );

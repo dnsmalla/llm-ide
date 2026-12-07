@@ -72,7 +72,7 @@ export default function AccountSection() {
         <form className="st-stack" onSubmit={(e) => { e.preventDefault(); void signIn(); }}>
           <Field label="Email"><input className="st-input" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
           <SecretInput label="Password" field={password} resetKey={resetKey} />
-          <div className="st-row"><Button tone="primary" disabled={busy || !email.trim()} onClick={() => void signIn()}>Sign in</Button></div>
+          <div className="st-row"><Button tone="primary" type="submit" disabled={busy || !email.trim()}>Sign in</Button></div>
         </form>
       ) : <NeedsHost what="Signing in" />}
       {(serverMode ?? "local") !== "remote" ? <SavedLoginRow key={loginRowKey} host={host} serverMode={serverMode} /> : null}

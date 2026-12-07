@@ -11,7 +11,7 @@ import { unsavedWork } from "../../shell/unsaved-work.ts";
 import { createHostFs } from "../../explorer/fs";
 import { GROUPS, RESET_TEMPLATE_MESSAGE, resetTemplateTitle, AUTO_TASK_ROWS, enabledTaskOrder, AUTO_TASK_BY_ID, composeTaskMessage, desktopRunnable, isSchedulable, takeMergedNotice, taskEnvFor, taskUnavailableReason, scheduleStatusLine, normalizeProjectPath, requiresLinkedRepo, SSH_READ_ONLY_SCHEDULE_WARNING, sshReadOnlyScheduleWarning, type AutoTaskId } from "./model.ts";
 import { describeCron, validateCron } from "./cron.ts";
-import { StatusBanner } from "@llmide/ui-kit";
+import { Form, StatusBanner } from "@llmide/ui-kit";
 import { addTemplate, loadTemplates, removeTemplate, saveTemplates, type PromptTemplate } from "./prompt-templates.ts";
 import { scanLibraryFolders, type LibraryFolder } from "./folders.ts";
 import { scanProjectSkills, skillOptionLabel, skillRunId, type ProjectSkill } from "./skills.ts";
@@ -420,6 +420,7 @@ export function NativeAutoTasksScreen({ projectRoot, mode }: SectionProps): Reac
         <div className="atn-modal" role="dialog" aria-modal="true" aria-labelledby="atn-custom-title">
           <div className="atn-modal-card atn-custom-editor">
             <header><h2 id="atn-custom-title">{customEdit === "new" ? "New custom task" : "Custom task"}</h2><span className="atn-spacer" /><button type="button" className="atn-icon" aria-label="Close custom task" onClick={() => setCustomEdit(null)}>×</button></header>
+            <Form onSubmit={saveCustom}>
             <label className="atn-field"><span>Name</span><input value={customDraft.name} maxLength={80} autoFocus placeholder="Nightly cleanup" onChange={(e) => setCustomDraft((d) => ({ ...d, name: e.target.value }))} /></label>
             <label className="atn-field"><span>Mode</span><select value={customDraft.mode} onChange={(e) => setCustomDraft((d) => ({ ...d, mode: e.target.value as CustomTaskMode }))}><option value="review">Review — edits are reverted</option><option value="implement">Implement — Mac only</option></select><em>{customDraft.mode === "implement" ? CUSTOM_IMPLEMENT_MESSAGE : "The task runs against the whole project and every file it changes is reverted."}</em></label>
             <label className="atn-field"><span>Schedule</span><input className="atn-cron" value={customDraft.cron} spellCheck={false} placeholder="0 * * * * — empty for manual only" onChange={(e) => setCustomDraft((d) => ({ ...d, cron: e.target.value }))} /><em>{customDraft.cron.trim() ? (validateCron(customDraft.cron) ? describeCron(customDraft.cron) : "Invalid five-field cron expression.") : "Manual only."}</em></label>
@@ -433,8 +434,9 @@ export function NativeAutoTasksScreen({ projectRoot, mode }: SectionProps): Reac
               <span className="atn-spacer" />
               {customEdit !== "new" ? <button type="button" className="atn-btn" disabled={!customRunning && !customTaskRunnable(customEdit)} title={!customTaskRunnable(customEdit) ? CUSTOM_IMPLEMENT_MESSAGE : undefined} onClick={() => (customRunning ? stopTask() : void runCustom(customEdit))}>{customRunning ? "■ Stop" : "▶ Run now"}</button> : null}
               <button type="button" className="atn-btn" onClick={() => setCustomEdit(null)}>Cancel</button>
-              <button type="button" className="atn-btn atn-primary" onClick={saveCustom}>{customEdit === "new" ? "Create" : "Save"}</button>
+              <button type="submit" className="atn-btn atn-primary">{customEdit === "new" ? "Create" : "Save"}</button>
             </div>
+            </Form>
           </div>
         </div>
       ) : null}
@@ -469,9 +471,11 @@ export function NativeAutoTasksScreen({ projectRoot, mode }: SectionProps): Reac
         <div className="atn-modal" role="dialog" aria-modal="true" aria-labelledby="atn-template-title">
           <div className="atn-modal-card">
             <header><h2 id="atn-template-title">Save prompt template</h2><span className="atn-spacer" /><button type="button" className="atn-icon" aria-label="Close template" onClick={() => setTemplateOpen(false)}>×</button></header>
+            <Form onSubmit={() => { const r = addTemplate(templates, templateName, promptText(config, selected)); if (!r) return; setTemplates(r.list); saveTemplates(r.list); setTemplateSaved(r.saved.id); setTemplateOpen(false); setNotice(`Saved template “${r.saved.name}”.`); }}>
             <label className="atn-field"><span>Name</span><input value={templateName} autoFocus maxLength={80} placeholder="Review checklist" onChange={(e) => setTemplateName(e.target.value)} /></label>
             <p className="atn-hint">Saves this task's current prompt as a reusable template.</p>
-            <div className="atn-modal-actions"><button type="button" className="atn-btn" onClick={() => setTemplateOpen(false)}>Cancel</button><button type="button" className="atn-btn atn-primary" disabled={!templateName.trim() || !promptText(config, selected).trim()} onClick={() => { const r = addTemplate(templates, templateName, promptText(config, selected)); if (!r) return; setTemplates(r.list); saveTemplates(r.list); setTemplateSaved(r.saved.id); setTemplateOpen(false); setNotice(`Saved template “${r.saved.name}”.`); }}>Save</button></div>
+            <div className="atn-modal-actions"><button type="button" className="atn-btn" onClick={() => setTemplateOpen(false)}>Cancel</button><button type="submit" className="atn-btn atn-primary" disabled={!templateName.trim() || !promptText(config, selected).trim()}>Save</button></div>
+            </Form>
           </div>
         </div>
       ) : null}
@@ -480,10 +484,12 @@ export function NativeAutoTasksScreen({ projectRoot, mode }: SectionProps): Reac
           <div className="atn-modal-card">
             <header><h2 id="atn-schedule-title">Schedule · {task.label}</h2><span className="atn-spacer" /><button type="button" className="atn-icon" aria-label="Close schedule" onClick={() => setScheduleOpen(false)}>×</button></header>
             <label className="atn-inline"><input type="checkbox" checked={scheduleActiveDraft} onChange={(e) => setScheduleActiveDraft(e.target.checked)} /> Run on schedule</label>
+            <Form onSubmit={() => { if (!validateCron(cronDraft)) { setScheduleError(true); return; } update({ cron: cronDraft.trim(), scheduleActive: scheduleActiveDraft }); setScheduleOpen(false); setNotice(scheduleActiveDraft ? "Schedule saved and active while the app is open." : "Schedule saved; turn on Run on schedule to arm it."); }}>
             <label className="atn-field"><span>Cron expression</span><input className="atn-cron" value={cronDraft} spellCheck={false} placeholder="0 * * * *" onChange={(e) => { setCronDraft(e.target.value); setScheduleError(!validateCron(e.target.value)); }} /><em>{scheduleError ? "Invalid five-field cron expression." : describeCron(cronDraft)}</em></label>
             <p className="atn-hint">Schedules run while the app is open; missed runs are not backfilled.</p>
             {sshReadOnlyScheduleWarning(mode, task.readOnlyOutput === true, scheduleActiveDraft) ? <StatusBanner severity="warning" message={SSH_READ_ONLY_SCHEDULE_WARNING} /> : null}
-            <div className="atn-modal-actions"><button type="button" className="atn-btn" onClick={() => setScheduleOpen(false)}>Cancel</button><button type="button" className="atn-btn atn-primary" disabled={!validateCron(cronDraft)} onClick={() => { if (!validateCron(cronDraft)) { setScheduleError(true); return; } update({ cron: cronDraft.trim(), scheduleActive: scheduleActiveDraft }); setScheduleOpen(false); setNotice(scheduleActiveDraft ? "Schedule saved and active while the app is open." : "Schedule saved; turn on Run on schedule to arm it."); }}>Save</button></div>
+            <div className="atn-modal-actions"><button type="button" className="atn-btn" onClick={() => setScheduleOpen(false)}>Cancel</button><button type="submit" className="atn-btn atn-primary" disabled={!validateCron(cronDraft)}>Save</button></div>
+            </Form>
           </div>
         </div>
       ) : null}

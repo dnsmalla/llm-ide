@@ -3,7 +3,7 @@
 // a plain function over props (tested to markup); the container owns the models and reads the live link from the core
 // status, as the toolbar does. The password lives in the container's state only, so it goes when the page unmounts.
 import { useEffect, useState, type ReactNode } from "react";
-import { Button, ErrorText, Field, InlineConfirm, StatusBanner } from "@llmide/ui-kit";
+import { Button, ErrorText, Field, Form, InlineConfirm, StatusBanner } from "@llmide/ui-kit";
 import "./server-home.css";
 import { useModel, useStore } from "../settings/context.tsx";
 import { SshServerModel, SSH_FOREIGN_TEXT, sshLinkPresentation, sshServerErrorText, type SshServerIo } from "../settings/ssh-server-model.ts";
@@ -121,21 +121,23 @@ export function ServerHomeView(p: ServerHomeViewProps): ReactNode {
       {p.link === "needs_password" ? (
         <section className="sh-home-section" aria-label="Server password">
           <div className="sh-home-password-body">
-            <Field label="Password" hint={SERVER_PASSWORD_HINT}>
-              <input
-                className="st-input"
-                type="password"
-                value={p.password}
-                onChange={(e) => p.onPassword(e.currentTarget.value)}
-                autoComplete="off"
-                autoCorrect="off"
-                autoCapitalize="off"
-                spellCheck={false}
-              />
-            </Field>
-            <div className="st-row">
-              <Button tone="primary" disabled={p.busy || p.password.length === 0} onClick={p.onConnectPassword}>Connect</Button>
-            </div>
+            <Form onSubmit={() => p.onConnectPassword()}>
+              <Field label="Password" hint={SERVER_PASSWORD_HINT}>
+                <input
+                  className="st-input"
+                  type="password"
+                  value={p.password}
+                  onChange={(e) => p.onPassword(e.currentTarget.value)}
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="off"
+                  spellCheck={false}
+                />
+              </Field>
+              <div className="st-row">
+                <Button tone="primary" type="submit" disabled={p.busy || p.password.length === 0}>Connect</Button>
+              </div>
+            </Form>
           </div>
         </section>
       ) : null}

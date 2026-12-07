@@ -7,7 +7,7 @@ import { LOG_POLL_MS, LOG_TEXT, componentError, shortPath, singleFlight } from "
 import { parseBackendUrl } from "../project-model.ts";
 import { serverRows } from "../notices.ts";
 import { useEnv, useRefreshOnFocus } from "../context.tsx";
-import { Button, ErrorText } from "../ui.tsx";
+import { Button, ErrorText, Form } from "../ui.tsx";
 import RemoteServerCard from "./RemoteServerCard.tsx";
 import SshServerCard from "./SshServerCard.tsx";
 import type { ServerMode } from "../host.ts";
@@ -246,6 +246,7 @@ function BackendForm({ host, onSaved }: { host: SettingsHost; onSaved: () => voi
 
   return (
     <div className="st-stack">
+      <Form onSubmit={() => void save()}>
       <label className="st-row">
         <input type="checkbox" checked={cfg.source} onChange={(e) => setCfg({ ...cfg, source: e.target.checked })} />
         <span>Use a source checkout instead of the bundled core</span>
@@ -278,8 +279,9 @@ function BackendForm({ host, onSaved }: { host: SettingsHost; onSaved: () => voi
         <span>Start backend on app launch</span>
       </label>
       <div className="st-row">
-        <Button disabled={saving} onClick={() => void save()}>{saving ? "Saving…" : "Save backend settings"}</Button>
+        <Button type="submit" disabled={saving}>{saving ? "Saving…" : "Save backend settings"}</Button>
       </div>
+      </Form>
       {notice ? <p className="st-ok" role="status">{notice}</p> : null}
       <ErrorText text={error} />
     </div>

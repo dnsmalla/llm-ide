@@ -1,12 +1,12 @@
 // Small presentational pieces shared by the sections. Text goes in as React children
 // (escaped); nothing here renders raw HTML or builds a URL from content.
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Button, ErrorText, Field } from "@llmide/ui-kit";
+import { Button, ErrorText, Field, Form } from "@llmide/ui-kit";
 import type { SecretField } from "./secret-field.ts";
 import { windowRange } from "./virtual.ts";
 
-// Button, Field and ErrorText live in the kit; re-exported so the settings sections keep one import.
-export { Button, ErrorText, Field };
+// Button, Field, ErrorText and Form live in the kit; re-exported so the settings sections keep one import.
+export { Button, ErrorText, Field, Form };
 
 export function Switch({ label, checked, onChange, disabled, hint }: { label: string; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; hint?: string }) {
   return (
@@ -50,13 +50,15 @@ export function TypedConfirm({ title, body, word, actionLabel, onConfirm, onCanc
     <div className="st-dialog" role="alertdialog" aria-modal="false" aria-label={title}>
       <strong>{title}</strong>
       <div>{body}</div>
-      <Field label={`Type ${word} to confirm`}>
-        <input className="st-input" value={typed} autoComplete="off" spellCheck={false} onChange={(e) => setTyped(e.target.value)} />
-      </Field>
-      <div className="st-row">
-        <Button tone="danger" disabled={!ok || busy} onClick={onConfirm}>{actionLabel}</Button>
-        <Button onClick={onCancel} disabled={busy}>Cancel</Button>
-      </div>
+      <Form onSubmit={onConfirm}>
+        <Field label={`Type ${word} to confirm`}>
+          <input className="st-input" value={typed} autoComplete="off" spellCheck={false} onChange={(e) => setTyped(e.target.value)} />
+        </Field>
+        <div className="st-row">
+          <Button type="submit" tone="danger" disabled={!ok || busy}>{actionLabel}</Button>
+          <Button onClick={onCancel} disabled={busy}>Cancel</Button>
+        </div>
+      </Form>
     </div>
   );
 }

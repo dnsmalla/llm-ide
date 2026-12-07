@@ -2,7 +2,7 @@
 // the title and the wording; both generate through the same core route, like the Mac app).
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { formatBytes, plural } from "../../kit/src/format.ts";
-import { StatusBanner } from "@llmide/ui-kit";
+import { isImeKey, StatusBanner } from "@llmide/ui-kit";
 import { chooseServerFolder } from "../remote-folder/chooser.ts";
 import { NoProjectCard } from "../shell/NoProjectCard";
 import { unsavedWork } from "../shell/unsaved-work.ts";
@@ -374,7 +374,7 @@ function PromptBar(p: { surface: "doc" | "visual"; prompt: string; sourceCount: 
   const chatSavedNow = p.chatReply !== null && p.chatSaved !== null && p.chatSaved.reply === p.chatReply;
   return (
     <section className="dg-prompt" aria-label="Prompt">
-      <label className="dg-field"><span className="dg-sr">Prompt</span><textarea rows={2} value={p.prompt} maxLength={MAX_PROMPT} placeholder="Add a short prompt (optional)" onChange={(e) => p.onPrompt(e.target.value)} /></label>
+      <label className="dg-field"><span className="dg-sr">Prompt</span><textarea rows={2} value={p.prompt} maxLength={MAX_PROMPT} placeholder="Add a short prompt (optional)" onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !isImeKey(e)) { e.preventDefault(); if (!busy && p.missing === null && !confirmReplace) generate(); } }} onChange={(e) => p.onPrompt(e.target.value)} /></label>
       <div className="dg-prompt-actions"><span className="dg-muted">{p.missing ?? `${p.sourceCount} source${plural(p.sourceCount)}${p.fit ? ` · ${p.fit.tokens.toLocaleString("en")} tokens` : ""}`}</span>{busy ? <button type="button" className="dg-btn" onClick={p.onCancel}>Cancel</button> : confirmReplace ? <><button type="button" className="dg-btn" onClick={() => setConfirmReplace(false)}>Keep document</button><button type="button" className="dg-btn dg-primary" disabled={p.missing !== null} onClick={generate}>Replace it</button></> : <button type="button" className="dg-btn dg-primary" disabled={p.missing !== null} aria-describedby={p.missing ? "dg-prompt-missing" : undefined} onClick={generate}>Generate</button>}</div>{confirmReplace ? <p className="dg-muted" role="alert">The current document is not saved. Generating again replaces it.</p> : null}{p.missing ? <p id="dg-prompt-missing" className="dg-muted">{p.missing}</p> : null}
       {p.useChat ? (
         <div className="dg-chat-save">

@@ -3,6 +3,7 @@
 // (shell bus "run-loop", answered through the run manager): execution (approval dialog, worktree, queue, ship) is the
 // manager's, so this board never runs or edits anything.
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { isImeKey } from "@llmide/ui-kit";
 import { shellBus } from "../shell/bus";
 import { invokeHost } from "../shell/host";
 import { pickInputPath } from "../loop/native/pick-input-path-host.ts";
@@ -572,7 +573,7 @@ export function LoopRuns({ projectRoot, scope, scopeId = null, active, serverFil
             </div>
           ) : <p className="fx-hint">{bar.reads}{regression ? <> <button type="button" className="fx-btn" onClick={() => shellBus.publish({ type: "goto-section", section: "settings", anchor: "self-improvement" })}>Add a check</button></> : null}</p>}
           <label className="fx-field fx-grow"><span>Task{bar.taskRequired ? " (required)" : " (optional)"}</span>
-            <textarea rows={2} value={input.task} maxLength={RUN_COMMAND_MAX} placeholder="One item, one line" onChange={(e) => edit({ ...input, task: e.target.value })} />
+            <textarea rows={2} value={input.task} maxLength={RUN_COMMAND_MAX} placeholder="One item, one line" onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !isImeKey(e)) { e.preventDefault(); if (bar.blocked === null && !pending) e.currentTarget.form?.requestSubmit(); } }} onChange={(e) => edit({ ...input, task: e.target.value })} />
           </label>
           <button type="submit" className="fx-btn fx-primary" disabled={bar.blocked !== null || pending} title={bar.blocked ?? undefined}>▶ Run</button>
           {bar.blocked && !bar.inputError ? <p className="fx-hint">{bar.blocked}</p> : null}

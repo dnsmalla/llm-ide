@@ -6,7 +6,7 @@ import { LTA_MODES, LTA_TEXT, isLtaMode, ltaRestartText, needsOffConfirm, type L
 import { describeError } from "../errors.ts";
 import { useEnv, useModel, useRefreshOnFocus, useStore } from "../context.tsx";
 import type { ClearScope } from "../decoders.ts";
-import { Button, ErrorText, Field, NeedsHost, TypedConfirm } from "../ui.tsx";
+import { Button, ErrorText, Field, Form, NeedsHost, TypedConfirm } from "../ui.tsx";
 import { KIND_LABEL, confirmText, offersClear } from "../storage-model.ts";
 import type { StorageDiskReport } from "../host.ts";
 
@@ -39,18 +39,20 @@ export default function AgentHistorySection() {
         <p key={l.text} className={l.warn ? "st-error" : "st-hint"}>{l.text}</p>
       )) : null}
 
-      <Field label={`Keep raw history for (days, ${range.min} to ${range.max})`}>
-        <div className="st-row">
-          <input className="st-input" type="number" min={range.min} max={range.max} step={1} value={text ?? String(s.retentionDraft)} onChange={(e) => { setText(e.target.value); setTextError(null); }} aria-label="Retention in days" />
-          <Button tone="primary" disabled={(text === null && !m.retentionChanged) || s.savingRetention} onClick={() => {
-            const n = text === null ? s.retentionDraft : Number(text);
-            if (text !== null && (text.trim() === "" || !Number.isInteger(n) || n < range.min || n > range.max)) { setTextError(`Enter a whole number of days from ${range.min} to ${range.max}.`); return; }
-            m.setRetentionDraft(n);
-            setText(null);
-            void m.saveRetention();
-          }}>Save</Button>
-        </div>
-      </Field>
+      <Form onSubmit={() => {
+        const n = text === null ? s.retentionDraft : Number(text);
+        if (text !== null && (text.trim() === "" || !Number.isInteger(n) || n < range.min || n > range.max)) { setTextError(`Enter a whole number of days from ${range.min} to ${range.max}.`); return; }
+        m.setRetentionDraft(n);
+        setText(null);
+        void m.saveRetention();
+      }}>
+        <Field label={`Keep raw history for (days, ${range.min} to ${range.max})`}>
+          <div className="st-row">
+            <input className="st-input" type="number" min={range.min} max={range.max} step={1} value={text ?? String(s.retentionDraft)} onChange={(e) => { setText(e.target.value); setTextError(null); }} aria-label="Retention in days" />
+            <Button type="submit" tone="primary" disabled={(text === null && !m.retentionChanged) || s.savingRetention}>Save</Button>
+          </div>
+        </Field>
+      </Form>
       <ErrorText text={textError} />
       {s.retentionMessage ? <p className="st-hint" role="status">{s.retentionMessage}</p> : null}
 

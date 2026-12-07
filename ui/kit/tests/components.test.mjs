@@ -138,3 +138,17 @@ test("no raw-HTML or remote-resource sinks anywhere in the kit source", () => {
     assert.doesNotMatch(text, /@import\s+(url\()?['"]?(https?:)?\/\//i, f);
   }
 });
+
+test("Button stays type=button by default; type=submit inside a Form lets Enter run onSubmit", () => {
+  assert.match(html(h(kit.Button, { onClick: () => {} }, "Go")), /<button type="button"/);
+  const out = html(h(kit.Form, { onSubmit: () => {}, label: "Sign in" }, h("input", { type: "text" }), h(kit.Button, { type: "submit", tone: "primary" }, "Sign in")));
+  assert.match(out, /^<form style="display:contents" aria-label="Sign in">/);
+  assert.match(out, /<button type="submit"[^>]*>Sign in<\/button><\/form>$/);
+});
+
+test("isImeKey: Chrome's isComposing and WKWebView's keyCode 229 commit Enter count as input-method keys", () => {
+  assert.equal(kit.isImeKey({ nativeEvent: { isComposing: true } }), true);
+  assert.equal(kit.isImeKey({ keyCode: 229, nativeEvent: { isComposing: false } }), true, "WKWebView commit after compositionend");
+  assert.equal(kit.isImeKey({ nativeEvent: { isComposing: false, keyCode: 229 } }), true);
+  assert.equal(kit.isImeKey({ keyCode: 13, nativeEvent: { isComposing: false, keyCode: 13 } }), false, "a plain Enter");
+});

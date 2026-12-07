@@ -35,7 +35,7 @@ import { REPOS_TEXT, sourcesError } from "../sources-model.ts";
 import { repoKeyOf } from "../../../kit/src/repo.ts";
 import { cliLoginNoteOf, type CliLoginNote } from "../cli-login-note.ts";
 import { forgetFacts, sshServerName, tokenPageUrl, type TokenFacts } from "../repo-token-help.ts";
-import { Button, ErrorText } from "../ui.tsx";
+import { Button, ErrorText, Form } from "../ui.tsx";
 import { SshTokenNote, TokenCheckResult, TokenPermissionsBox } from "./TokenHelp.tsx";
 import { plural } from "../../../kit/src/format.ts";
 
@@ -390,34 +390,36 @@ export default function RepositoriesSection() {
           </label>
         ) : null}
 
-        <label className="st-field">
-          <span className="st-label">Access Token</span>
-          <div className="st-row">
-            <input
-              className="st-input"
-              type={visible ? "text" : "password"}
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              placeholder={connected ? "Saved — paste a new token to replace it" : provider.placeholder}
-              autoComplete="off"
-              autoCapitalize="off"
-              spellCheck={false}
-              aria-label={`${provider.label} access token`}
-            />
-            {draft ? (
-              <Button onClick={() => setVisible((v) => !v)}>{visible ? "Hide" : "Show"}</Button>
-            ) : null}
-            <Button tone="primary" disabled={busy || draft.trim() === ""} onClick={() => void saveToken()}>{busy ? "Saving…" : "Save token"}</Button>
-            {connected ? <Button disabled={busy || checking || !checkSupported} label={checkSupported ? "Check token" : CHECK_URL_HINT} onClick={() => void checkToken()}>{checking ? "Checking…" : "Check token"}</Button> : null}
-            {connected ? <Button tone="danger" disabled={busy || checking} onClick={() => void clearToken()}>Clear token</Button> : null}
-          </div>
-          {connected && !checkSupported ? <span className="st-hint">{CHECK_URL_HINT}</span> : null}
-          {tokenUrl ? <Button onClick={() => void openTokenPage()}>Create a token</Button> : null}
-          {ssh ? <SshTokenNote server={sshServer} /> : null}
-          <span className="st-hint">
-            Stored write-only in the core vault; the saved value is never shown again. {REPOS_TEXT.saveOnly}
-          </span>
-        </label>
+        <Form onSubmit={() => void saveToken()}>
+          <label className="st-field">
+            <span className="st-label">Access Token</span>
+            <div className="st-row">
+              <input
+                className="st-input"
+                type={visible ? "text" : "password"}
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                placeholder={connected ? "Saved — paste a new token to replace it" : provider.placeholder}
+                autoComplete="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                aria-label={`${provider.label} access token`}
+              />
+              {draft ? (
+                <Button onClick={() => setVisible((v) => !v)}>{visible ? "Hide" : "Show"}</Button>
+              ) : null}
+              <Button type="submit" tone="primary" disabled={busy || draft.trim() === ""}>{busy ? "Saving…" : "Save token"}</Button>
+              {connected ? <Button disabled={busy || checking || !checkSupported} label={checkSupported ? "Check token" : CHECK_URL_HINT} onClick={() => void checkToken()}>{checking ? "Checking…" : "Check token"}</Button> : null}
+              {connected ? <Button tone="danger" disabled={busy || checking} onClick={() => void clearToken()}>Clear token</Button> : null}
+            </div>
+            {connected && !checkSupported ? <span className="st-hint">{CHECK_URL_HINT}</span> : null}
+            {tokenUrl ? <Button onClick={() => void openTokenPage()}>Create a token</Button> : null}
+            {ssh ? <SshTokenNote server={sshServer} /> : null}
+            <span className="st-hint">
+              Stored write-only in the core vault; the saved value is never shown again. {REPOS_TEXT.saveOnly}
+            </span>
+          </label>
+        </Form>
         {secretsError ? <p className="st-error" role="alert">{secretsError}</p> : null}
         {connected ? <p className="st-ok" role="status">Connected · {provider.id === "gitlab" ? hostOf(cfg.gitlabBaseUrl) || "custom instance" : "github.com"}</p> : null}
         {status ? <p className="st-ok" role="status">{status}</p> : null}
@@ -499,20 +501,22 @@ export default function RepositoriesSection() {
                   {host.cloneRepository && !codeDir ? <p className="st-hint">{noCodeReason}</p> : null}
                   {host.cloneRepository && codeDir && cloneDestination(r) ? (
                     cloneFor === r.id ? (
-                      <div className="st-row">
-                        <input
-                          className="st-input st-grow"
-                          type="password"
-                          value={cloneToken}
-                          placeholder={(memoryTokens[provider.id] || (ssh && secrets?.has(provider.tokenKey))) ? "Saved token will be used" : "Token (optional for public repositories)"}
-                          onChange={(e) => setCloneToken(e.target.value)}
-                          aria-label={`${provider.label} token for clone`}
-                        />
-                        <Button tone="primary" disabled={cloning !== null} onClick={() => void doClone(r, cloneToken || memoryTokens[provider.id] || "")}>
-                          {cloning === r.id ? "Cloning…" : "Clone"}
-                        </Button>
-                        <Button disabled={cloning !== null} onClick={() => setCloneFor(null)}>Cancel</Button>
-                      </div>
+                      <Form onSubmit={() => void doClone(r, cloneToken || memoryTokens[provider.id] || "")}>
+                        <div className="st-row">
+                          <input
+                            className="st-input st-grow"
+                            type="password"
+                            value={cloneToken}
+                            placeholder={(memoryTokens[provider.id] || (ssh && secrets?.has(provider.tokenKey))) ? "Saved token will be used" : "Token (optional for public repositories)"}
+                            onChange={(e) => setCloneToken(e.target.value)}
+                            aria-label={`${provider.label} token for clone`}
+                          />
+                          <Button type="submit" tone="primary" disabled={cloning !== null}>
+                            {cloning === r.id ? "Cloning…" : "Clone"}
+                          </Button>
+                          <Button disabled={cloning !== null} onClick={() => setCloneFor(null)}>Cancel</Button>
+                        </div>
+                      </Form>
                     ) : (
                       <div className="st-row">
                         <Button disabled={cloning !== null || !r.url.trim()} onClick={() => startClone(r)}>{cloning === r.id ? "Cloning…" : "Clone repository"}</Button>

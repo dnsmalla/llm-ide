@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useEnv } from "../context.tsx";
 import { describeError } from "../errors.ts";
-import { Button, ErrorText } from "../ui.tsx";
+import { Button, ErrorText, Form } from "../ui.tsx";
 import { loadSyncStatus, saveMega, saveSftp, testSync, setSyncEnabled, publishNow, syncErrorText, describeSyncError, storeSummary, isSftpStore,
   type SyncStatus, type StoreKind, type SftpSetup, STORE_CHOICES } from "../sync-model.ts";
 import SyncDevices from "./SyncDevices.tsx";
@@ -63,20 +63,22 @@ export default function SyncSection(): ReactNode {
             <p className="st-hint">Turn off two-factor login on that account: the desktop logs in by itself in the background. Keep two-factor on for your personal account.</p>
             <p className="st-hint">The email and password are kept in this computer's encrypted vault and are never shown again.</p>
           </div>
-          <div className="st-grid-2">
-            <label className="st-field">MEGA email
-              <input className="st-input" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} aria-label="MEGA email" autoComplete="off" spellCheck={false} />
-            </label>
-            <label className="st-field">MEGA password
-              <input className="st-input" type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} aria-label="MEGA password" autoComplete="new-password" />
-            </label>
-          </div>
-          <div className="st-grid-2">
-            <label className="st-field">Folder name
-              <input className="st-input" value={form.folder} onChange={(e) => setForm({ ...form, folder: e.target.value })} aria-label="Folder name" spellCheck={false} />
-            </label>
-            <div className="st-field st-field-action"><span className="st-label">&nbsp;</span><Button onClick={() => guarded(saveMegaNow)} disabled={!form.email.trim() || !form.password}>Save and test</Button></div>
-          </div>
+          <Form onSubmit={() => guarded(saveMegaNow)}>
+            <div className="st-grid-2">
+              <label className="st-field">MEGA email
+                <input className="st-input" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} aria-label="MEGA email" autoComplete="off" spellCheck={false} />
+              </label>
+              <label className="st-field">MEGA password
+                <input className="st-input" type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} aria-label="MEGA password" autoComplete="new-password" />
+              </label>
+            </div>
+            <div className="st-grid-2">
+              <label className="st-field">Folder name
+                <input className="st-input" value={form.folder} onChange={(e) => setForm({ ...form, folder: e.target.value })} aria-label="Folder name" spellCheck={false} />
+              </label>
+              <div className="st-field st-field-action"><span className="st-label">&nbsp;</span><Button type="submit" disabled={!form.email.trim() || !form.password}>Save and test</Button></div>
+            </div>
+          </Form>
         </>
       ) : (
         kind === "box" ? <SyncBoxForm folder={status?.storeKind === "box" && status.store && "folder" in status.store ? status.store.folder : "llmide-sync"} switching={!!status?.storeKind && status.storeKind !== "box" && status.devices.length > 0} run={run} onConnect={guarded} /> : <SyncOwnServer status={status} onSave={(cfg) => guarded(() => saveSftpNow(cfg))} />

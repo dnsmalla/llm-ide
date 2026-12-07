@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { host as shellHost, invokeHost } from "@llmide/screens/shell";
 import { useEnv } from "../context.tsx";
-import { Button } from "../ui.tsx";
+import { Button, Form } from "../ui.tsx";
 import { BOX_DESKTOP_REDIRECT, boxConnectFailureText, startBoxConnect, testSync, waitBoxConnect } from "../sync-model.ts";
 
 export default function SyncBoxForm({ folder, switching, run, onConnect }: { folder: string; switching: boolean; run: (fn: () => Promise<unknown>, ok?: string) => Promise<void>; onConnect: (fn: () => Promise<void>) => void }): ReactNode {
@@ -28,16 +28,18 @@ export default function SyncBoxForm({ folder, switching, run, onConnect }: { fol
         <p className="st-hint">The client secret stays in this computer's encrypted vault. Phones and browsers receive the client ID and secret inside the pairing code.</p>
         {switching && <p className="st-hint"><strong>Switching storage removes every paired phone and browser</strong> and deletes the encrypted files in the old storage. Pair them again afterwards.</p>}
       </div>
-      <label className="st-field">Box client ID
-        <input className="st-input" value={form.clientId} onChange={(e) => setForm({ ...form, clientId: e.target.value })} aria-label="Box client ID" autoComplete="off" spellCheck={false} />
-      </label>
-      <label className="st-field">Box client secret
-        <input className="st-input" type="password" value={form.clientSecret} onChange={(e) => setForm({ ...form, clientSecret: e.target.value })} aria-label="Box client secret" autoComplete="new-password" />
-      </label>
-      <label className="st-field">Folder name
-        <input className="st-input" value={form.folder} onChange={(e) => setForm({ ...form, folder: e.target.value })} aria-label="Box folder name" spellCheck={false} />
-      </label>
-      <div className="st-row"><Button onClick={() => onConnect(connect)} disabled={!form.clientId.trim() || !form.clientSecret.trim()}>Connect Box</Button></div>
+      <Form onSubmit={() => onConnect(connect)}>
+        <label className="st-field">Box client ID
+          <input className="st-input" value={form.clientId} onChange={(e) => setForm({ ...form, clientId: e.target.value })} aria-label="Box client ID" autoComplete="off" spellCheck={false} />
+        </label>
+        <label className="st-field">Box client secret
+          <input className="st-input" type="password" value={form.clientSecret} onChange={(e) => setForm({ ...form, clientSecret: e.target.value })} aria-label="Box client secret" autoComplete="new-password" />
+        </label>
+        <label className="st-field">Folder name
+          <input className="st-input" value={form.folder} onChange={(e) => setForm({ ...form, folder: e.target.value })} aria-label="Box folder name" spellCheck={false} />
+        </label>
+        <div className="st-row"><Button type="submit" disabled={!form.clientId.trim() || !form.clientSecret.trim()}>Connect Box</Button></div>
+      </Form>
       {link && <p className="st-hint" aria-live="polite">Open this address in your browser to sign in to Box: <code>{link}</code></p>}
     </div>
   );

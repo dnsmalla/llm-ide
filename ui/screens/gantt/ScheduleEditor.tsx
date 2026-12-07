@@ -2,6 +2,7 @@
 // the Mac's IssueScheduleEditorSheet for GitHub: start, due, estimate and dependencies, with the same validation
 // (due before start is rejected) and Cmd/Ctrl+Enter to save.
 import { useState, type ReactNode } from "react";
+import { Form } from "@llmide/ui-kit";
 import type { Issue } from "../issues/issues-model.ts";
 import { isSaveShortcut, issueLabel, localDatesNote, scheduleSaveBody, type Schedule } from "./gantt-model.ts";
 import "./gantt.css";
@@ -66,6 +67,7 @@ export function ScheduleEditor({ issue, schedule, deps, onClose, onSaved, onOpen
         <button type="button" className="gnt-btn" onClick={onClose}>Close</button>
       </div>
       {localDatesNote(issue) ? <p className="gnt-hint" role="note">{localDatesNote(issue)}</p> : null}
+      <Form onSubmit={() => void save()}>
       <div className="gnt-editor-grid">
         <label className="gnt-field"><span>Start</span><input type="date" value={start} onChange={(e) => setStart(e.target.value)} /></label>
         <label className="gnt-field"><span>Due</span><input type="date" value={due} onChange={(e) => setDue(e.target.value)} /></label>
@@ -74,9 +76,10 @@ export function ScheduleEditor({ issue, schedule, deps, onClose, onSaved, onOpen
       </div>
       {error ? <p className="gnt-error" role="alert">{error}</p> : null}
       <div className="gnt-editor-actions">
-        <button type="button" className="gnt-btn gnt-primary" disabled={busy || issue.number === null} onClick={() => void save()}>{busy ? "Saving…" : "Save"}</button>
+        <button type="submit" className="gnt-btn gnt-primary" disabled={busy || issue.number === null}>{busy ? "Saving…" : "Save"}</button>
         <button type="button" className="gnt-btn" disabled={busy || !schedule} onClick={() => void save(true)}>Clear dates</button>
       </div>
+      </Form>
     </div>
   );
 }

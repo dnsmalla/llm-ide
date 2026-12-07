@@ -1,7 +1,7 @@
 // Work-item picker for a Factory loop (spec A3): an issue from GET /kb/issues, a spec under llm-doc/, or free text.
 // The choice becomes .factory/TASK.md (factory.ts taskMarkdown) in a new worktree of the chosen repository.
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { StatusBanner } from "@llmide/ui-kit";
+import { isImeKey, StatusBanner } from "@llmide/ui-kit";
 import type { FsApi } from "../../explorer/fs";
 import { core } from "../../shell/runtime";
 import { inSshMode } from "../../shell/host";
@@ -110,7 +110,7 @@ export function FactoryPicker({ fs, projectRoot, workRoot, onCancel, onStart }: 
       {source === "spec" ? (specs === null ? <p className="loop-native-hint" role="status">Listing llm-doc/…</p>
         : specs.length === 0 ? <p className="loop-native-hint">No Markdown files under llm-doc/.</p>
         : <label className="loop-field"><span>Spec</span><select value={specPath} onChange={(e) => setSpecPath(e.target.value)}><option value="">Choose…</option>{specs.map((p) => <option key={p} value={p}>{p}</option>)}</select></label>) : null}
-      {source === "text" ? <label className="loop-field"><span>What should change?</span><textarea rows={5} value={text} onChange={(e) => setText(e.target.value)} /></label> : null}
+      {source === "text" ? <label className="loop-field"><span>What should change?</span><textarea rows={5} value={text} onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !isImeKey(e)) { e.preventDefault(); if (!busy) void start(); } }} onChange={(e) => setText(e.target.value)} /></label> : null}
       <label className="loop-field"><span>Repository</span><select value={repoRel} onChange={(e) => setRepoRel(e.target.value)}>{repos.map((r) => <option key={r} value={r}>{r === "" ? "(project root)" : r}</option>)}</select></label>
       <div className="loop-inline">
         <button type="button" className="loop-btn loop-btn-primary" disabled={busy} onClick={() => void start()}>Start run</button>

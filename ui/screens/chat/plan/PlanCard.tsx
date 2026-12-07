@@ -1,6 +1,7 @@
 // The plan card under the last reply of a plan turn: Save plan, Edit, Execute plan, Refine in chat. The plan text is
 // the model's reply (untrusted): rendered through the safe markdown view or as plain text in the editor, never as HTML.
 import { useState } from "react";
+import { isImeKey } from "@llmide/ui-kit";
 import { Markdown } from "../MarkdownView";
 import type { PlanActionState } from "./controller";
 import type { PlanCard as Card } from "./card";
@@ -75,7 +76,8 @@ export function PlanCardView(p: PlanCardProps) {
       {editing && (
         <div role="group" aria-label="Edit plan" className="chat-plan-edit">
           <label className="chat-muted" htmlFor="plan-title">Title</label>
-          <input id="plan-title" className="chat-input" value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} />
+          {/* Enter here runs the Save edits action directly: a <form> would also wrap the Markdown preview, which is untrusted content. */}
+          <input id="plan-title" className="chat-input" value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !isImeKey(e) && !saving && p.canSave && body.trim() !== "") { e.preventDefault(); p.onSave(title.trim() || p.card.title, body, true); setEditing(false); } }} />
           <PlanEditBody body={body} onBody={setBody} onOpenLink={p.onOpenLink} onCopy={p.onCopy} />
           <div className="chat-plan-actions">
             <button type="button" className="chat-btn chat-primary" disabled={saving || !p.canSave || body.trim() === ""} onClick={() => { p.onSave(title.trim() || p.card.title, body, true); setEditing(false); }}>Save edits</button>

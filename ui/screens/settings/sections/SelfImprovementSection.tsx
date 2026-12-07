@@ -8,7 +8,7 @@ import { fileManagerLabel, projectError } from "../project-model.ts";
 import { useEnv, useRefreshOnFocus } from "../context.tsx";
 import { inSshMode } from "../../shell/host.ts";
 import { COPY_SERVER_PATH_LABEL, fileManagerActionFor } from "../../shell/server-path.ts";
-import { Button, ErrorText, Field, NeedsHost } from "../ui.tsx";
+import { Button, ErrorText, Field, Form, NeedsHost } from "../ui.tsx";
 import { MAX_CHECK_COMMAND, MAX_CHECK_TITLE, addRegressionCheck, checkProblem, loadFolder, type CheckDraft, type SiFolder } from "../self-improvement-model.ts";
 
 const EMPTY_DRAFT: CheckDraft = { title: "", verify: "", why: "" };
@@ -90,20 +90,22 @@ export default function SelfImprovementSection() {
                 ))}
               </ul>
             ) : <p className="st-hint">None yet. Add one when you fix something that must stay fixed.</p>}
-            <Field label="Check name">
-              <input className="st-input" value={draft.title} maxLength={MAX_CHECK_TITLE} placeholder="e.g. Login keeps the session after a restart"
-                onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
-            </Field>
-            <Field label="Command" hint={problem ?? "Runs in the project folder. It must exit 0 while the behaviour still works."}>
-              <input className="st-input st-pre" value={draft.verify} maxLength={MAX_CHECK_COMMAND} placeholder="e.g. npm test -- --test-name-pattern=session"
-                onChange={(e) => setDraft({ ...draft, verify: e.target.value })} />
-            </Field>
-            <Field label="Why it matters (optional)">
-              <input className="st-input" value={draft.why} maxLength={500} onChange={(e) => setDraft({ ...draft, why: e.target.value })} />
-            </Field>
-            <div className="st-row">
-              <Button tone="primary" disabled={busy || !draft.title || !draft.verify || problem !== null} onClick={addCheck}>Add regression check</Button>
-            </div>
+            <Form onSubmit={addCheck}>
+              <Field label="Check name">
+                <input className="st-input" value={draft.title} maxLength={MAX_CHECK_TITLE} placeholder="e.g. Login keeps the session after a restart"
+                  onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
+              </Field>
+              <Field label="Command" hint={problem ?? "Runs in the project folder. It must exit 0 while the behaviour still works."}>
+                <input className="st-input st-pre" value={draft.verify} maxLength={MAX_CHECK_COMMAND} placeholder="e.g. npm test -- --test-name-pattern=session"
+                  onChange={(e) => setDraft({ ...draft, verify: e.target.value })} />
+              </Field>
+              <Field label="Why it matters (optional)">
+                <input className="st-input" value={draft.why} maxLength={500} onChange={(e) => setDraft({ ...draft, why: e.target.value })} />
+              </Field>
+              <div className="st-row">
+                <Button type="submit" tone="primary" disabled={busy || !draft.title || !draft.verify || problem !== null}>Add regression check</Button>
+              </div>
+            </Form>
           </div>
         </>
       ) : null}

@@ -2,7 +2,7 @@
 // minutes. File-watch debouncing is still Mac-only; this card says so instead of claiming full parity.
 import { useEffect, useState } from "react";
 import { useEnv } from "../context.tsx";
-import { Button, ErrorText, Field, NeedsHost } from "../ui.tsx";
+import { Button, ErrorText, Field, Form, NeedsHost } from "../ui.tsx";
 
 export default function CodeGraphSection() {
   const { host } = useEnv();
@@ -46,17 +46,19 @@ export default function CodeGraphSection() {
   return (
     <div className="st-stack">
       <p className="st-hint">The host refreshes the code graph when a project opens or switches, then on this interval while the app runs. 0 turns it off. File edits are not watched yet; use Generate in Graph for an immediate refresh.</p>
-      <Field label="Refresh every (minutes)" hint="0 = off, otherwise 5-1440">
-        <input className="st-input" type="text" inputMode="numeric" value={draft} aria-label="Code graph refresh interval in minutes" onChange={(e) => {
-          setDraft(e.target.value.replace(/[^0-9]/g, "").slice(0, 4));
-          setSaved(false);
-        }} />
-      </Field>
-      <div className="st-row">
-        <Button tone="primary" disabled={busy} onClick={() => void save()}>{busy ? "Saving…" : "Save"}</Button>
-        {draft !== String(minutes) ? <span className="st-hint" role="status">Not saved yet.</span> : null}
-        {saved ? <span className="st-ok" role="status">Saved; the running timer uses it from now on.</span> : null}
-      </div>
+      <Form onSubmit={() => void save()}>
+        <Field label="Refresh every (minutes)" hint="0 = off, otherwise 5-1440">
+          <input className="st-input" type="text" inputMode="numeric" value={draft} aria-label="Code graph refresh interval in minutes" onChange={(e) => {
+            setDraft(e.target.value.replace(/[^0-9]/g, "").slice(0, 4));
+            setSaved(false);
+          }} />
+        </Field>
+        <div className="st-row">
+          <Button type="submit" tone="primary" disabled={busy}>{busy ? "Saving…" : "Save"}</Button>
+          {draft !== String(minutes) ? <span className="st-hint" role="status">Not saved yet.</span> : null}
+          {saved ? <span className="st-ok" role="status">Saved; the running timer uses it from now on.</span> : null}
+        </div>
+      </Form>
       {error ? <ErrorText text={error} /> : null}
     </div>
   );

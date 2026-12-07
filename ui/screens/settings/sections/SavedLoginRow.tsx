@@ -88,7 +88,7 @@ export function SavedLoginRow({ host, serverMode }: { host: SettingsHost; server
         <form className="st-stack" onSubmit={(e) => { e.preventDefault(); void change(); }}>
           <Field label="Email"><input className="st-input" type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
           <SecretInput label="Password" field={password} resetKey={resetKey} />
-          <div className="st-row"><Button tone="primary" disabled={busy || !email.trim()} onClick={() => void change()}>Verify and save</Button></div>
+          <div className="st-row"><Button tone="primary" type="submit" disabled={busy || !email.trim()}>Verify and save</Button></div>
         </form>
       ) : null}
     </div>

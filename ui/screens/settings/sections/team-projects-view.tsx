@@ -230,7 +230,7 @@ export function ProjectAddMemberView({
       </div>
       {problem ? <p className="st-error" role="alert">{problem}</p> : null}
       <div className="st-row">
-        <Button tone="primary" disabled={busy || problem !== null} onClick={onSubmit}>Add to project</Button>
+        <Button type="submit" tone="primary" disabled={busy || problem !== null}>Add to project</Button>
       </div>
     </form>
   );

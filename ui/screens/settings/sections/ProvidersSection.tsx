@@ -6,7 +6,7 @@ import { keyStatusLabel } from "../secret-field.ts";
 import { describeError } from "../errors.ts";
 import { filterBy } from "../virtual.ts";
 import type { ModelList } from "../decoders.ts";
-import { Button, ErrorText, Field, SecretInput, Switch, VirtualList } from "../ui.tsx";
+import { Button, ErrorText, Field, Form, SecretInput, Switch, VirtualList } from "../ui.tsx";
 import { BuiltinProviders } from "./BuiltinProviders.tsx";
 import { BuiltinKeys } from "./BuiltinKeys.tsx";
 import { MIGRATION_TEXT } from "../routing-model.ts";
@@ -45,13 +45,15 @@ export default function ProvidersSection() {
         <div className="st-dialog" role="alertdialog" aria-label={`Remove ${s.pendingRemove.name}`}>
           <strong>Remove {s.pendingRemove.name}?</strong>
           <p>This deletes the connection and its stored key from this computer. Chats that used it fall back to your default model. It cannot be undone; you can connect it again with a new key.</p>
-          <Field label={`Type the name "${s.pendingRemove.name}" to confirm`}>
-            <input className="st-input" value={typed} autoComplete="off" spellCheck={false} onChange={(e) => setTyped(e.target.value)} />
-          </Field>
-          <div className="st-row">
-            <Button tone="danger" disabled={!ProvidersModel.confirmMatches(s.pendingRemove, typed)} onClick={() => { void model.confirmRemove(typed); setTyped(""); }}>Remove connection</Button>
-            <Button onClick={() => { model.cancelRemove(); setTyped(""); }}>Cancel</Button>
-          </div>
+          <Form onSubmit={() => { void model.confirmRemove(typed); setTyped(""); }}>
+            <Field label={`Type the name "${s.pendingRemove.name}" to confirm`}>
+              <input className="st-input" value={typed} autoComplete="off" spellCheck={false} onChange={(e) => setTyped(e.target.value)} />
+            </Field>
+            <div className="st-row">
+              <Button type="submit" tone="danger" disabled={!ProvidersModel.confirmMatches(s.pendingRemove, typed)}>Remove connection</Button>
+              <Button onClick={() => { model.cancelRemove(); setTyped(""); }}>Cancel</Button>
+            </div>
+          </Form>
         </div>
       ) : null}
       {s.custom.length > 0 && !adding ? <ClaudeLimits /> : null}
@@ -141,41 +143,39 @@ function AddPanel({ model, onDone }: { model: ProvidersModel; onDone: () => void
         <>
           {provider.notes ? <p className="st-hint">{provider.notes}</p> : null}
           {provider.id === CLAUDE_COMPATIBLE_PROVIDER.id ? <ClaudeLimits /> : null}
-          {provider.keyRequired ? <SecretInput label="API key" field={form.apiKey} resetKey={resetKey} hint="Stored in the secure vault on this computer. It is never shown again." /> : null}
-          {provider.customBaseURL || provider.local ? (
-            <Field label="Address" hint="The full address, for example https://gateway.example.com/v1">
-              <input className="st-input" value={form.baseURL} onChange={(e) => patch({ baseURL: e.target.value })} autoComplete="off" spellCheck={false} />
-            </Field>
-          ) : null}
-          {provider.customBaseURL ? (
-            <>
-              <Field label="Name"><input className="st-input" value={form.name} onChange={(e) => patch({ name: e.target.value })} /></Field>
-              <Field label="Short name" hint="1 to 24 lowercase letters or digits. Needed to add a second endpoint.">
-                <input className="st-input" value={form.slug} onChange={(e) => patch({ slug: e.target.value })} />
+          <Form onSubmit={() => {
+            void model.connect(provider, form).then((ok) => {
+              setResetKey((k) => k + 1);
+              if (ok) onDone();
+            });
+          }}>
+            {provider.keyRequired ? <SecretInput label="API key" field={form.apiKey} resetKey={resetKey} hint="Stored in the secure vault on this computer. It is never shown again." /> : null}
+            {provider.customBaseURL || provider.local ? (
+              <Field label="Address" hint="The full address, for example https://gateway.example.com/v1">
+                <input className="st-input" value={form.baseURL} onChange={(e) => patch({ baseURL: e.target.value })} autoComplete="off" spellCheck={false} />
               </Field>
-            </>
-          ) : null}
-          {provider.allowPrivate ? (
-            <Switch label="This address is on my own network (allow a private-network address)" checked={form.allowPrivate} onChange={(v) => patch({ allowPrivate: v })} />
-          ) : null}
-          {COPYABLE_LEGACY_KEYS.includes(provider.id) && s.storedKeyNames.includes(`${provider.id}.apiKey`) ? (
-            <Switch label="Copy the key I already stored for this provider" checked={form.copyKey} onChange={(v) => patch({ copyKey: v })} hint="The older key stays where it is; nothing is shown." />
-          ) : null}
-          <div className="st-row">
-            <Button
-              tone="primary"
-              disabled={s.adding}
-              onClick={() => {
-                void model.connect(provider, form).then((ok) => {
-                  setResetKey((k) => k + 1);
-                  if (ok) onDone();
-                });
-              }}
-            >
-              Connect
-            </Button>
-            <Button onClick={() => { form.apiKey.clear(); onDone(); }}>Cancel</Button>
-          </div>
+            ) : null}
+            {provider.customBaseURL ? (
+              <>
+                <Field label="Name"><input className="st-input" value={form.name} onChange={(e) => patch({ name: e.target.value })} /></Field>
+                <Field label="Short name" hint="1 to 24 lowercase letters or digits. Needed to add a second endpoint.">
+                  <input className="st-input" value={form.slug} onChange={(e) => patch({ slug: e.target.value })} />
+                </Field>
+              </>
+            ) : null}
+            {provider.allowPrivate ? (
+              <Switch label="This address is on my own network (allow a private-network address)" checked={form.allowPrivate} onChange={(v) => patch({ allowPrivate: v })} />
+            ) : null}
+            {COPYABLE_LEGACY_KEYS.includes(provider.id) && s.storedKeyNames.includes(`${provider.id}.apiKey`) ? (
+              <Switch label="Copy the key I already stored for this provider" checked={form.copyKey} onChange={(v) => patch({ copyKey: v })} hint="The older key stays where it is; nothing is shown." />
+            ) : null}
+            <div className="st-row">
+              <Button type="submit" tone="primary" disabled={s.adding}>
+                Connect
+              </Button>
+              <Button onClick={() => { form.apiKey.clear(); onDone(); }}>Cancel</Button>
+            </div>
+          </Form>
         </>
       ) : null}
     </div>
@@ -254,14 +254,16 @@ function EditConnection({ row, onSave, onCancel }: { row: ProviderRow; onSave: (
   return (
     <SettingsSectionCard icon={<PlusIcon />} title={`Edit ${row.name}`} defaultExpanded>
       <div className="st-stack" role="group" aria-label={`Edit ${row.name}`}>
-        <Field label="Name"><input className="st-input" value={name} onChange={(e) => setName(e.target.value)} /></Field>
-        <Field label="Address" hint="The full endpoint address. Leave unchanged unless the gateway moved."><input className="st-input" value={baseURL} onChange={(e) => setBaseURL(e.target.value)} spellCheck={false} /></Field>
-        <Switch label="This address is on my own network" checked={allowPrivate} onChange={setAllowPrivate} />
-        <p className="st-hint">The API key is write-only and is kept unchanged. Rotate it by reconnecting the provider, or remove it.</p>
-        <div className="st-row">
-          <Button tone="primary" disabled={busy || name.trim() === ""} onClick={() => { setBusy(true); void onSave({ name, baseURL, allowPrivate }).finally(() => setBusy(false)); }}>{busy ? "Saving…" : "Save changes"}</Button>
-          <Button onClick={onCancel}>Cancel</Button>
-        </div>
+        <Form onSubmit={() => { setBusy(true); void onSave({ name, baseURL, allowPrivate }).finally(() => setBusy(false)); }}>
+          <Field label="Name"><input className="st-input" value={name} onChange={(e) => setName(e.target.value)} /></Field>
+          <Field label="Address" hint="The full endpoint address. Leave unchanged unless the gateway moved."><input className="st-input" value={baseURL} onChange={(e) => setBaseURL(e.target.value)} spellCheck={false} /></Field>
+          <Switch label="This address is on my own network" checked={allowPrivate} onChange={setAllowPrivate} />
+          <p className="st-hint">The API key is write-only and is kept unchanged. Rotate it by reconnecting the provider, or remove it.</p>
+          <div className="st-row">
+            <Button type="submit" tone="primary" disabled={busy || name.trim() === ""}>{busy ? "Saving…" : "Save changes"}</Button>
+            <Button onClick={onCancel}>Cancel</Button>
+          </div>
+        </Form>
       </div>
     </SettingsSectionCard>
   );

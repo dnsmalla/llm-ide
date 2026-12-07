@@ -10,6 +10,7 @@ import { call } from "../core-api.ts";
 import { decodeMe, type Me } from "../decoders.ts";
 import { useEnv, useModel, useStore } from "../context.tsx";
 import { ErrorText, Field } from "../ui.tsx";
+import { Form } from "@llmide/ui-kit";
 import { LOCAL_COPY, REMOTE_TEXT, RemoteServerModel, type RemoteServerIo, type RemoteServerState } from "../remote-model.ts";
 import type { ServerMode } from "../host.ts";
 import RemoteDeployCard from "./RemoteDeployCard.tsx";
@@ -276,6 +277,7 @@ export default function RemoteServerCard({ chosen, onChoose, live, modeSettings 
       <span className="st-label">Remote server</span>
       <p className="st-hint">{REMOTE_TEXT.hint}</p>
 
+      <Form onSubmit={() => void connect()}>
       <Field label="Server URL" hint="The https:// address of a running hub. Public domain only; localhost is accepted in development builds.">
         <input className="st-input" value={s.hubUrl} onChange={(e) => m.setHubUrl(e.currentTarget.value)} placeholder="https://hub.example.com" autoComplete="off" spellCheck={false} />
         <ErrorText text={s.fieldErrors.hubUrl ?? null} />
@@ -290,7 +292,7 @@ export default function RemoteServerCard({ chosen, onChoose, live, modeSettings 
       </Field>
 
       <div className="st-row">
-        <button type="button" className="st-btn" data-tone="primary" disabled={busy || !s.hubUrl.trim() || !email.trim() || !password} onClick={() => void connect()}>
+        <button type="submit" className="st-btn" data-tone="primary" disabled={busy || !s.hubUrl.trim() || !email.trim() || !password}>
           {s.hubBusy === "connect" ? "Connecting…" : "Connect"}
         </button>
         <button type="button" className="st-btn" disabled={busy || !s.hubUrl.trim()} onClick={() => void m.checkConnection(DEV)}>
@@ -300,6 +302,7 @@ export default function RemoteServerCard({ chosen, onChoose, live, modeSettings 
           <button type="button" className="st-btn" data-tone="danger" disabled={busy} onClick={() => void m.signOut()}>Sign out</button>
         ) : null}
       </div>
+      </Form>
 
       {s.hubCheck ? (
         <p className="st-ok" role="status" aria-label="Connection test result">
