@@ -124,6 +124,8 @@ fn read_capped(status: u16, reader: impl Read) -> Result<(u16, String), FsError>
 /// The owner access token this host minted for an SSH server core, with that core's scope id. SSH mode never binds a
 /// desktop session (the chat binding is local only), so pairing signs the owner in with the redeem key instead, as
 /// `local_login_owner_session` does. Host memory only, reused so each click does not open a new server session.
+/// Pairing therefore acts as the server's owner: an SSH server core has a single owner account (registration is
+/// closed after it), and only this host can read the redeem key, over its own verified SSH link.
 static OWNER_ACCESS: Mutex<Option<(String, String)>> = Mutex::new(None);
 
 /// Signs the owner in on the verified SSH core (`/auth/host-session` with the redeem key) and returns the access token.
@@ -268,6 +270,19 @@ mod tests {
         let a = pairing_request_with(&ssh(), Some(KEY.into()), None, "POST", "/host-api/pin", &cache, mint, send).unwrap();
         assert_eq!((a.status, mints.get()), (200, 1));
         assert_eq!(cache.lock().unwrap().as_ref().map(|(_, t)| t.as_str()), Some(TOKEN));
+    }
+
+    #[test]
+    fn a_second_refusal_is_returned_and_clears_the_cache_while_other_errors_keep_it() {
+        let cache = Mutex::new(Some((ssh().scope.id(), "old".to_string())));
+        let refuse = |_: &Call<'_>| Ok((401, "{}".to_string()));
+        let a = pairing_request_with(&ssh(), Some(KEY.into()), None, "GET", "/host-api/devices", &cache, |_, _| Ok(TOKEN.to_string()), refuse).unwrap();
+        assert_eq!(a.status, 401);
+        assert!(cache.lock().unwrap().is_none(), "a token the core refuses is not kept");
+        let busy = |_: &Call<'_>| Ok((503, "{}".to_string()));
+        let a = pairing_request_with(&ssh(), Some(KEY.into()), None, "GET", "/host-api/devices", &cache, |_, _| Ok(TOKEN.to_string()), busy).unwrap();
+        assert_eq!(a.status, 503);
+        assert_eq!(cache.lock().unwrap().as_ref().map(|(_, t)| t.as_str()), Some(TOKEN), "the token is still valid");
     }
 
     #[test]
