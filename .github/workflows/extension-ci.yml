@@ -67,7 +67,13 @@ jobs:
           fi
           sha=$(git -C .. ls-tree HEAD .skills | awk '{print $3}')
           rm -rf ../.skills && git init -q ../.skills
-          git -C ../.skills fetch -q --depth 1 "https://x-access-token:${TOKEN}@github.com/dnsmalla/agent-kit.git" "$sha"
+          # The token goes in an Authorization header, never in the URL: a URL with credentials can end up in git's
+          # error output and the step log. It is passed through GIT_CONFIG_* env vars, not `git -c`, so it is also
+          # kept out of the process argument list.
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader \
+            GIT_CONFIG_VALUE_0="Authorization: basic ${auth}" \
+            git -C ../.skills fetch -q --depth 1 "https://github.com/dnsmalla/agent-kit.git" "$sha"
           git -C ../.skills checkout -q FETCH_HEAD
           echo "LLMIDE_REQUIRE_SKILLS=1" >> "$GITHUB_ENV"
 
