@@ -17,6 +17,7 @@ import { runClaude as defaultRunClaude, ranOn, tryParseJSON } from '../../provid
 import { featureTierName, resolveFeatureRoute } from '../../providers/tier-routing.mjs';
 import { loadPrompt } from '../../core/prompts.mjs';
 import { config } from '../../core/config.mjs';
+import { sanitizeForPrompt } from '../../core/utils.mjs';
 import { getDb } from '../../kb/db.mjs';
 import { resolveModel as usageDecision } from '../../kb/usage.mjs';
 import { listIncidents } from '../../kb/incidents.mjs';
@@ -122,6 +123,18 @@ function withStatus(turns, reports) {
 export const MEETING_ROLE = 'meeting';
 
 /**
+ * One fact or name as one prompt line. A file name or a commit subject can hold a line break, which would start a
+ * fake fact line for the model; so line breaks become spaces, tabs too, and other control characters are removed.
+ */
+export function cleanFact(value) {
+  return String(value ?? '')
+    .replace(new RegExp("\\r\\n|[\\r\\n\\u2028\\u2029]", "g"), ' ')
+    .replace(/\t/g, ' ')
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '');
+}
+
+
+/**
  * The one model the meeting may use: the tier Settings names for the `meeting` role, else the built-in default
  * (no model option). `blocked` says why no model is called at all: any other model would not be the one the user
  * chose. Two things block: a chosen tier that cannot be used, and the usage limits.
@@ -223,7 +236,12 @@ async function answerQuestion({ userId, projectRoot, args, attending, signal, de
   if (!report) throw fail('TASK_FAILED', `${who.speaker} could not read its evidence.`);
   const call = await callMeetingModel({
     userId,
-    prompt: ASK_PROMPT.render({ agent: who.speaker, status: report.status, facts: report.facts.map((f) => `- ${f}`).join('\n'), question }),
+    prompt: ASK_PROMPT.render({
+      agent: cleanFact(who.speaker),
+      status: report.status,
+      facts: sanitizeForPrompt(report.facts.map((f) => `- ${cleanFact(f)}`).join('\n')),
+      question: sanitizeForPrompt(cleanFact(question)),
+    }),
     promptRef: ASK_PROMPT.ref,
     maxTokens: 500,
     signal,
@@ -297,9 +315,9 @@ export async function runStatusMeeting({ userId, projectRoot, args = {}, signal,
     userId,
     // Each agent under the name it speaks with: the model never sees an internal area id.
     prompt: PROMPT.render({
-      repo,
-      agents: names.join(', '),
-      evidence: JSON.stringify(reports.map((r) => ({ speaker: speakerOf(r), status: r.status, facts: r.facts }))),
+      repo: sanitizeForPrompt(cleanFact(repo)),
+      agents: cleanFact(names.join(', ')),
+      evidence: sanitizeForPrompt(JSON.stringify(reports.map((r) => ({ speaker: speakerOf(r), status: r.status, facts: r.facts.map(cleanFact) })))),
     }),
     promptRef: PROMPT.ref,
     maxTokens: 1500,
