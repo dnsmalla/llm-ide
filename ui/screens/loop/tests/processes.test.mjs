@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PROCESS_BY_ID, PROCESS_CATALOG, PROCESS_GROUPS, PROCESS_IDS, hasProcess, processOf } from "../native/processes.ts";
+import { PROCESS_BY_ID, PROCESS_CATALOG, PROCESS_GROUPS, PROCESS_IDS, hasProcess, procOf, processOf, withProcess } from "../native/processes.ts";
+import { checkLoopStructure } from "../native/structure.ts";
 import { DEFAULT_LOOP_SPECS } from "../native/defaults.ts";
 import { BUILT_IN_TEMPLATES, applyTemplate, initialProjectStore } from "../native/templates.ts";
 import { decodeProjectStore, decodeStage, encodeProjectStore } from "../native/model.ts";
@@ -127,4 +128,18 @@ test("a Test or Refactoring copy saved before process ids (no keys) derives the 
     assert.deepEqual(loop.config.stages.map((s) => s.process), idsOf(key), key);
     assert.deepEqual(checkLoopStructure(loop, { testCommand: "npm test", isFactory: false }).errors, [], key);
   }
+});
+
+// A template or loop written by a newer build can carry a process id this build lacks. Every reader must treat that id
+// as absent and derive the process from the step, rather than indexing the catalog with it.
+test("an unknown stored process id is ignored: the derived id wins and no reader throws", () => {
+  const tests = { name: "Tests", kind: "shellCommand", command: "npm test", process: "from.the.future" };
+  assert.equal(procOf(tests), "shell.test");
+  assert.equal(withProcess(tests).process, "shell.test");
+  assert.equal(withProcess({ name: "Odd", kind: "futureKind", process: "from.the.future" }).process, undefined);
+  const apply = { id: "a", name: "Apply", kind: "skill", skillId: "skills/refactor-apply", enabled: true, process: "from.the.future" };
+  assert.equal(isManualOnly({ config: { stages: [apply] } }), true, "the derived refactor.apply still makes the loop manual-only");
+  const future = { id: "b", name: "Future", kind: "skill", skillId: "skills/future", enabled: true, process: "from.the.future" };
+  assert.equal(isManualOnly({ config: { stages: [future] } }), false);
+  assert.doesNotThrow(() => checkLoopStructure({ name: "L", config: { stages: [{ ...tests, id: "c", enabled: true }, future] } }, { testCommand: "npm test", isFactory: false }));
 });

@@ -4,7 +4,7 @@
 import type { FsApi } from "../../explorer/fs";
 import { loopRunsInWorktree } from "./worktree-run.ts";
 import { decodeProjectStore, encodeProjectStore, type LoopProjectStore } from "./model.ts";
-import { PROCESS_BY_ID, procOf } from "./processes.ts";
+import { processDef, procOf } from "./processes.ts";
 import { beforeLearnedWrite, createSelfImprovementFolder, decodeLessons, encodeLessons, LESSONS_FILE, lessonsOf, overlayLessons, withoutLessons, type LessonEntry } from "./lessons.ts";
 import { hostErrorCode } from "../../../kit/src/host-error.ts";
 
@@ -138,7 +138,7 @@ export function primaryLoop(store: LoopProjectStore) {
 export function isManualOnly(loop: Pick<LoopProjectStore["loops"][number], "config">): boolean {
   return loop.config.stages.some((s) => {
     const p = procOf(s);
-    return p !== undefined && PROCESS_BY_ID[p].requires.manualOnly === true && (s.enabled || p === "refactor.apply");
+    return processDef(p)?.requires.manualOnly === true && (s.enabled || p === "refactor.apply");
   });
 }
 

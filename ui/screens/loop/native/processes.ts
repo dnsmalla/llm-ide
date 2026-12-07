@@ -23,6 +23,15 @@ const ID_SET: ReadonlySet<string> = new Set(PROCESS_IDS);
 /** A stored process id this build knows, else undefined (a newer build's id decodes to undefined, never throws). */
 export const decodeProcessId = (v: unknown): ProcessId | undefined => (typeof v === "string" && ID_SET.has(v) ? (v as ProcessId) : undefined);
 
+/**
+ * The catalog entry for a stored id, or undefined for an id this build does not know. Templates and loops saved by a
+ * newer build reach the readers with ids the catalog lacks; indexing PROCESS_BY_ID with those would throw mid-render.
+ */
+export const processDef = (v: unknown): ProcessDef | undefined => {
+  const id = decodeProcessId(v);
+  return id === undefined ? undefined : PROCESS_BY_ID[id];
+};
+
 /** The stage fields the identity is derived from; a partial stage (a test fixture, a template row) is enough. */
 export type StageIdent = Partial<Pick<LoopStage, "process" | "defaultKey" | "kind" | "skillId" | "testOp" | "graphOp" | "command" | "detectedCommand" | "allowsRepair" | "check" | "name" | "targetPath" | "enabled" | "disabledByDetection">>;
 
@@ -78,8 +87,11 @@ export function processOf(s: StageIdent): ProcessId | undefined {
   }
 }
 
-/** The step's process: the stored one, else the derived one. The one reader every rule uses. */
-export const procOf = (s: StageIdent): ProcessId | undefined => s.process ?? processOf(s);
+/**
+ * The step's process: the stored one when this build knows it, else the derived one. The one reader every rule uses.
+ * An unknown stored id is ignored here, so no caller can receive an id the catalog lacks.
+ */
+export const procOf = (s: StageIdent): ProcessId | undefined => decodeProcessId(s.process) ?? processOf(s);
 
 type WithStages = { config?: { stages?: readonly StageIdent[] } };
 const stagesOf = (loop: WithStages): readonly StageIdent[] => loop.config?.stages ?? [];
@@ -97,11 +109,14 @@ export function hasEnabledProcess(loop: WithStages, id: ProcessId): boolean {
   return stagesOf(loop).some((s) => s.enabled !== false && procOf(s) === id);
 }
 
-/** The stage with its `process` filled when it has none (never overwrites a stored one). */
+/**
+ * The stage with `process` set to what it is: a stored id this build knows is kept, anything else (missing, or a newer
+ * build's id) is replaced by the derived one. Templates are copied through this, so a user recipe written by a newer
+ * build never carries an unknown id into the loop.
+ */
 export function withProcess<T extends StageIdent>(s: T): T {
-  if (s.process) return s;
-  const p = processOf(s);
-  return p ? { ...s, process: p } : s;
+  const p = procOf(s);
+  return p === s.process ? s : { ...s, process: p };
 }
 
 // ---- The catalog (phase 2) ----------------------------------------------------------------------------------------
