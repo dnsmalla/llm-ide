@@ -219,6 +219,25 @@ test('memory TTL keeps a 1-day-old unacked capture (the expiry is 7 days, not th
   assert.equal(live.liveSessionStatus(U, 'kept').state, 'finalized');
 }));
 
+test('expiry never overwrites an existing ack: an acked capture stays acked', () => withFlag(true, () => {
+  live.appendCaptions(U, 'acked-then-expired', captions, 'AE');
+  live.finalizeSession(U, 'acked-then-expired');
+  const cap = unackedOf('acked-then-expired');
+  acks.ackCapture(U, 'acked-then-expired', { noteKey: KEY, hash: cap.hash, lines: cap.lines });
+  // a stale durable row can survive an ack only through a bug; expiry must still leave the ack intact
+  conn.prepare("INSERT INTO live_crash_rows (session_id, owner_user_id, title, started_at, duration_sec, transcript, lines, content_hash, bytes, finalized_at, expires_at, caption_hash, language) VALUES ('acked-then-expired', ?, 't', 'x', 0, 'x', 1, 'h', 1, 'x', 'x', '', '')").run(U);
+  acks.expireCrashRow(U, 'acked-then-expired', { now: Date.now() });
+  assert.equal(ackRow('acked-then-expired').outcome, 'acked');
+}));
+
+test('expireCrashRows: the select and the expiries run in one transaction and stay consistent', () => {
+  conn.prepare("INSERT INTO live_crash_rows (session_id, owner_user_id, title, started_at, duration_sec, transcript, lines, content_hash, bytes, finalized_at, expires_at, caption_hash, language) VALUES ('tx-1', ?, 't', 'x', 0, 'x', 1, 'h', 1, 'x', '2000-01-01T00:00:00.000Z', '', '')").run(U);
+  const expired = acks.expireCrashRows({ now: Date.now(), log: () => {} });
+  assert.ok(expired.some((e) => e.sessionId === 'tx-1'));
+  assert.equal(acks.getCrashRow(U, 'tx-1') ?? undefined, undefined);
+  assert.equal(ackRow('tx-1').outcome, 'expired');
+});
+
 test('retention: acks older than 90 days are pruned; newer ones stay', () => {
   const old = new Date(Date.now() - acks.ACK_RETENTION_MS - 60_000).toISOString();
   conn.prepare("INSERT INTO live_acks (session_id, owner_user_id, note_key_hash, content_hash, lines, outcome, acked_at) VALUES ('ret-old', ?, 'h', 'h', 1, 'acked', ?)").run(U, old);
