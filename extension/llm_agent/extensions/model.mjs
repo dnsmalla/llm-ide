@@ -135,8 +135,3 @@ export function normalizeItem(raw) {
     },
   };
 }
-
-/** Is a member on? Members are on unless unchecked (the LLM-source rule: new members arrive on). */
-export function isMemberEnabled(item, id) {
-  return !item.state.disabledMembers.includes(id);
-}

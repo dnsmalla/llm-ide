@@ -6,7 +6,7 @@ import { freshDb } from './provider-test-env.mjs';
 const { setSecret, getSecret } = await import('../server/vault.mjs');
 const conns = await import('../server/provider-connections.mjs');
 const { syncCustomProviders } = await import('../server/custom-providers.mjs');
-const { migrateLegacyProviderKeys, migrationView, getMigrationRecord } = await import('../providers/legacy-key-migration.mjs');
+const { migrateLegacyProviderKeys, migrationView } = await import('../providers/legacy-key-migration.mjs');
 const { logger } = await import('../core/logger.mjs');
 
 const DS_KEY = 'sk-deepseek-0123456789abcdef';
@@ -88,7 +88,7 @@ test('a failure for one provider does not block the others, and the key is never
   try { rec = migrateLegacyProviderKeys(a, { db }); } finally { process.stderr.write = orig; process.stdout.write = origOut; }
   assert.deepEqual(rec.created.map((c) => c.provider), ['deepseek']);
   assert.deepEqual(rec.needsReview.map((r) => r.provider), ['custom:bad']);
-  const all = lines.join('') + JSON.stringify(rec) + JSON.stringify(getMigrationRecord(a, db));
+  const all = lines.join('') + JSON.stringify(rec) + JSON.stringify(migrateLegacyProviderKeys(a, { db }));
   assert.ok(!all.includes('sk-secretbad-0123456789abcdef') && !all.includes(DS_KEY), 'no key in logs or the stored record');
   void logger;
 });

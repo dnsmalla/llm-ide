@@ -32,11 +32,6 @@ async function leaveStoreKind(userId) {
 const DEVICE_RE = /^\/kb\/sync\/devices\/([A-Za-z0-9_-]{22})$/;
 const fail = (res, status, code, message, details) => { send(res, status, { error: { code, message, ...(details ? { details } : {}) } }); return true; };
 
-export function isSyncRoute(url) {
-  const p = String(url || '').split('?')[0];
-  return p === '/kb/sync' || p.startsWith('/kb/sync/');
-}
-
 function status(userId) {
   const s = getSyncState(userId);
   if (!s) return { configured: false, enabled: false, storeKind: null, store: null, syncId: null, epoch: null, signingFingerprint: null, devices: [], rotationPending: false, lastPublishAt: null, lastError: null, passwordChangedAt: null };

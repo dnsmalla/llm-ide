@@ -26,7 +26,6 @@ export function fenced(text) {
 // ── Self-Heal notes: <repo>/system/self-improvement/self-heal.md (plan 2026-11-19, phase 4) ──
 // One `## <date> · <outcome> · <category>` section per applied fix or incident that needs a person. The notes are
 // what Self-Heal learned in this repo; the next batch quotes the newest ones for the same category, fenced as data.
-export const NOTES_REL = 'system/self-improvement/self-heal.md';
 export const NOTES_MAX = 256 * 1024;
 export const NOTES_PER_BATCH = 5;
 const NOTES_HEADER = '# Self-Heal notes\n\n_What Self-Heal learned in this repository: fixes that were applied and errors that needed a person. Written by the app; quoted to the fix agent as data._\n';

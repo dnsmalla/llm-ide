@@ -190,47 +190,6 @@ export function lastReconciledAt(userId, projectId = '') {
   return row ? row.t : null;
 }
 
-/**
- * Compare a manifest of (noteKey, contentHash) with the index for one project.
- * Reports missing (in the manifest, not indexed), stale (indexed with another hash) and
- * extra (indexed, named by neither the manifest nor `keep`). `prune` deletes the extras.
- * An empty manifest with prune is refused (409 EMPTY_MANIFEST_REFUSED) unless allowEmpty:
- * an emptied or unmounted folder must not look like "every note was deleted".
- */
-export function reconcileNotes(userId, { projectId = '', manifest, keep, prune = false, allowEmpty = false, now = new Date() } = {}) {
-  requireUser(userId);
-  if (!Array.isArray(manifest)) throw errValidation('manifest must be an array');
-  if (manifest.length > MAX_MANIFEST) throw errValidation(`manifest holds at most ${MAX_MANIFEST} entries`);
-  if (typeof prune !== 'boolean' || typeof allowEmpty !== 'boolean') throw errValidation('prune and allowEmpty must be booleans');
-  if (prune && manifest.length === 0 && !allowEmpty) {
-    throw new AppError('EMPTY_MANIFEST_REFUSED', 'an empty manifest does not prune unless allowEmpty is true', { status: 409 });
-  }
-  const kept = keepSetOf(keep);
-  const pid = projectIdOf(projectId);
-  const db = getDb();
-  const indexed = new Map(lazyPrepare(db,
-    'SELECT note_key, content_hash FROM note_index WHERE user_id = ? AND project_id = ?',
-  ).all(userId, pid).map((r) => [r.note_key, r.content_hash]));
-  const missing = [];
-  const stale = [];
-  const seen = new Set();
-  for (const e of manifest) {
-    const key = checkNoteKey(e?.noteKey);
-    const hash = str(e?.contentHash, 'contentHash', 128);
-    seen.add(key);
-    if (!indexed.has(key)) missing.push(key);
-    else if (indexed.get(key) !== hash) stale.push(key);
-  }
-  const extra = [...indexed.keys()].filter((k) => !seen.has(k) && !kept.has(k));
-  let pruned = 0;
-  if (prune && extra.length > 0) {
-    const del = lazyPrepare(db, 'DELETE FROM note_index WHERE user_id = ? AND project_id = ? AND note_key = ?');
-    db.transaction((keys) => { for (const k of keys) pruned += del.run(userId, pid, k).changes; })(extra);
-  }
-  recordReconciledPass(userId, pid, now);
-  return { missing, stale, extra, pruned };
-}
-
 /** Delete one note's row (and, by trigger, its FTS row). Returns true if it existed. */
 export function deleteNote(userId, { projectId = '', noteKey } = {}) {
   requireUser(userId);
@@ -405,9 +364,6 @@ export function searchNotes(userId, { q, limit = SEARCH_LIMIT_DEFAULT, projectId
   }
   return out;
 }
-
-/** The internal note search (kept for callers of the earlier name). */
-export const searchNoteIndex = noteIndexHits;
 
 // ---------------------------------------------------------------------------
 // Chunked scan (live-then-archive Phase 2, plan 3.8). A library too large for one reconcile is

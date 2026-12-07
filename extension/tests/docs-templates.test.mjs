@@ -232,7 +232,7 @@ test('testReloadPublishesProjectCommands', () => {
       kitEntry('commands/aa-long', '# Zulu Long\n\nBody.'),
       kitEntry('commands/zz-brief', '# Alpha Brief\n\nBody.'),
     ] });
-    const commands = F.scanCommands(root);
+    const commands = F.scanCommandsPage(root).commands;
     assert.equal(commands.length, 2);
     assert.ok(commands.every((c) => c.isProjectCommand === true));
     assert.deepEqual(commands.map((c) => c.name), ['Alpha Brief', 'Zulu Long']);
@@ -247,7 +247,7 @@ test('testFallsBackToBuiltinsWithNoProject', () => {
   // is: a project with no commands/ folder lists nothing and invents nothing.
   const root = tmpProject();
   try {
-    assert.deepEqual(F.scanCommands(root), []);
+    assert.deepEqual(F.scanCommandsPage(root).commands, []);
   } finally {
     cleanup(root);
   }
@@ -265,7 +265,7 @@ test('testImportWritesIntoProjectAndSelectsIt', () => {
     const saved = F.writeCommand(root, folder, { name: 'Tighten', rawContent: raw });
     assert.equal(saved.name, 'Tighten');
     assert.equal(saved.instruction, 'Remove filler words.');
-    assert.ok(F.scanCommands(root).some((c) => c.name === 'Tighten'));
+    assert.ok(F.scanCommandsPage(root).commands.some((c) => c.name === 'Tighten'));
   } finally {
     cleanup(root);
   }
@@ -276,10 +276,10 @@ test('testDeleteRemovesTheFolder', () => {
   const root = tmpProject();
   try {
     F.seedProjectFiles(root, { commands: [kitEntry('commands/summarize', '# Summarize\n\nShorten it.')] });
-    const target = F.scanCommands(root).find((c) => c.folderName === 'summarize');
+    const target = F.scanCommandsPage(root).commands.find((c) => c.folderName === 'summarize');
     assert.ok(target);
     assert.deepEqual(F.deleteFolder(root, 'commands', target.folderName), { folderName: 'summarize', folderRemoved: true });
-    assert.ok(!F.scanCommands(root).some((c) => c.folderName === 'summarize'));
+    assert.ok(!F.scanCommandsPage(root).commands.some((c) => c.folderName === 'summarize'));
     assert.ok(!fs.existsSync(path.join(root, 'commands', 'summarize')));
   } finally {
     cleanup(root);
@@ -352,30 +352,6 @@ test('duplicateHeadings', () => {
 });
 
 // ---------------------------------------------------------------------------
-// DocGenOutputConfigTests: the three resolution rules (the rest stays Swift).
-// ---------------------------------------------------------------------------
-
-test('testResolvedDirectoryDefaultsToLlmDocGenerated', () => {
-  // ported from DocGenOutputConfigTests:testResolvedDirectoryDefaultsToLlmDocGenerated
-  assert.equal(F.resolveOutputDirectory({ projectRoot: '/tmp/proj' }), path.join('/tmp/proj', 'llm-doc', 'generated'));
-});
-
-test('testSavedCustomPathStillWinsOverNewDefault', () => {
-  // ported from DocGenOutputConfigTests:testSavedCustomPathStillWinsOverNewDefault
-  assert.equal(F.resolveOutputDirectory({ localFolderPath: '/tmp/legacy-data-folder', projectRoot: '/tmp/proj' }), '/tmp/legacy-data-folder');
-});
-
-test('testResolvedDirectoryPrefersExplicitPath', () => {
-  // ported from DocGenOutputConfigTests:testResolvedDirectoryPrefersExplicitPath
-  assert.equal(F.resolveOutputDirectory({ localFolderPath: '/tmp/custom-out', projectRoot: '/tmp/proj' }), '/tmp/custom-out');
-});
-
-test('testResolvedDirectoryIsNilWithNoProjectAndNoPath', () => {
-  // ported from DocGenOutputConfigTests:testResolvedDirectoryIsNilWithNoProjectAndNoPath
-  assert.equal(F.resolveOutputDirectory({}), null);
-});
-
-// ---------------------------------------------------------------------------
 // DocGenLegacyStateTests (project-folder cases) and AutoTaskTemplateStoreTests
 // (auto_task skip). Read straight from the K1a fixtures.
 // ---------------------------------------------------------------------------
@@ -389,7 +365,7 @@ test('testProjectTemplatesWithBareAndSurfaceMarkersParse', () => {
     write(root, 'templates/auto_task/prompt.md', '# Prompt\n\nDo the thing.');
     write(root, 'templates/meeting-note/template.md',
       '# {{title}}\n\n<!-- llmide:ingest-template source=meeting -->\n\n## Summary\n');
-    const templates = F.scanTemplates(root);
+    const templates = F.scanTemplatesPage(root).templates;
     assert.deepEqual(templates.map((t) => t.folderName), ['retro', 'sprint-review']);
     const retro = templates.find((t) => t.folderName === 'retro');
     assert.equal(retro.name, 'Retro');
@@ -409,7 +385,7 @@ test('testProjectCommandWithBareMarkerParsesInstructionAndSurface', () => {
     write(root, 'commands/summarize/command.md', fixture('command-md.v0-bare-marker.md'));
     write(root, 'commands/visual-brief/command.md',
       '# Visual Brief\n\n<!-- llmide:doc-command surface=visual -->\n\nDescribe the frame.');
-    const commands = F.scanCommands(root);
+    const commands = F.scanCommandsPage(root).commands;
     const summarize = commands.find((c) => c.folderName === 'summarize');
     assert.equal(summarize.name, 'Summarize');
     assert.equal(summarize.instruction, 'Summarize the source into five bullet points.',
@@ -428,7 +404,7 @@ test('auto_task folder is skipped by the template scan', () => {
   const root = tmpProject();
   try {
     write(root, 'templates/auto_task/prompt.md', '# Prompt\n\nDo the thing.');
-    assert.deepEqual(F.scanTemplates(root), []);
+    assert.deepEqual(F.scanTemplatesPage(root).templates, []);
   } finally {
     cleanup(root);
   }
@@ -537,7 +513,7 @@ test('scan: a symlinked template file pointing outside the project is skipped', 
     fs.mkdirSync(path.join(root, 'templates', 'leak'), { recursive: true });
     fs.symlinkSync(path.join(outside, 'secret.md'), path.join(root, 'templates', 'leak', 'template.md'));
     write(root, 'templates/ok/template.md', '# Ok\n\n## A\n');
-    assert.deepEqual(F.scanTemplates(root).map((t) => t.folderName), ['ok']);
+    assert.deepEqual(F.scanTemplatesPage(root).templates.map((t) => t.folderName), ['ok']);
   } finally {
     cleanup(root);
     cleanup(outside);
@@ -551,7 +527,7 @@ test('scan: a symlinked folder pointing outside the project is not followed', ()
     fs.writeFileSync(path.join(outside, 'template.md'), '# Out\n\n## X\n');
     fs.mkdirSync(path.join(root, 'templates'), { recursive: true });
     fs.symlinkSync(outside, path.join(root, 'templates', 'evil'));
-    assert.deepEqual(F.scanTemplates(root), []);
+    assert.deepEqual(F.scanTemplatesPage(root).templates, []);
   } finally {
     cleanup(root);
     cleanup(outside);
@@ -564,7 +540,7 @@ test('scan: dotfiles and oversize files are skipped', () => {
     write(root, 'templates/.hidden/template.md', '# Hidden\n\n## A\n');
     write(root, 'templates/big/template.md', `# Big\n\n${'x'.repeat(F.MAX_FILE_BYTES + 1)}`);
     write(root, 'templates/fine/template.md', '# Fine\n\n## A\n');
-    assert.deepEqual(F.scanTemplates(root).map((t) => t.folderName), ['fine']);
+    assert.deepEqual(F.scanTemplatesPage(root).templates.map((t) => t.folderName), ['fine']);
   } finally {
     cleanup(root);
   }
@@ -575,7 +551,7 @@ test('scan: invalid UTF-8 is skipped (Swift String(contentsOf:encoding:.utf8) fa
   try {
     fs.mkdirSync(path.join(root, 'templates', 'bad'), { recursive: true });
     fs.writeFileSync(path.join(root, 'templates', 'bad', 'template.md'), Buffer.from([0x23, 0x20, 0xff, 0xfe, 0x0a]));
-    assert.deepEqual(F.scanTemplates(root), []);
+    assert.deepEqual(F.scanTemplatesPage(root).templates, []);
   } finally {
     cleanup(root);
   }
@@ -675,9 +651,9 @@ test('latency: scanTemplates over 200 template folders', (t) => {
       write(root, `templates/t-${String(i).padStart(3, '0')}/template.md`,
         `# Template ${i}\n\n<!-- llmide:doc-template -->\n\n## Summary\n\n## Details\n\nBody ${i}.\n`);
     }
-    F.scanTemplates(root);                      // warm the page cache once
+    F.scanTemplatesPage(root);                  // warm the page cache once
     const started = performance.now();
-    const templates = F.scanTemplates(root);
+    const templates = F.scanTemplatesPage(root).templates;
     const ms = performance.now() - started;
     t.diagnostic(`scanTemplates(200) took ${ms.toFixed(1)} ms`);
     assert.equal(templates.length, 200);
@@ -774,10 +750,6 @@ test('isOverBroadRoot mirrors SystemBridge.isOverBroadRoot', () => {
   assert.equal(F.isOverBroadRoot('/Users/ab', '/Users/a'), false, 'a prefix of a name is not an ancestor');
 });
 
-test('resolveOutputDirectory: explicit path wins over the project data folder', () => {
-  assert.equal(F.resolveOutputDirectory({ localFolderPath: '/x', projectRoot: '/p' }), '/x');
-});
-
 // ---------------------------------------------------------------------------
 // Hardening (docs-kit K1 review): ingest layouts, delete scope, races, caps,
 // root denylist, case-insensitive names, temp-file cleanup.
@@ -801,7 +773,7 @@ test('M1: an ingest layout in a non-reserved folder is refused by write and dele
     assert.equal(put?.code, 'RESERVED_FOLDER');
     assert.equal(put?.status, 409);
     assert.equal(fs.readFileSync(path.join(root, 'templates/house-meeting/template.md'), 'utf8'), before, 'the ingest layout was changed');
-    assert.equal(F.scanTemplates(root).length, 0, 'the layout is still hidden from the scan');
+    assert.equal(F.scanTemplatesPage(root).templates.length, 0, 'the layout is still hidden from the scan');
   } finally {
     cleanup(root);
   }
@@ -1015,7 +987,7 @@ test('L6: a request that differs only by case writes into the existing folder an
     assert.equal(first.folderName, 'Case-Test');
     const second = F.writeTemplate(root, 'case-test', { name: 'Two', sections: ['B'] });
     assert.equal(second.folderName, 'Case-Test', 'the response names the directory entry, not the request');
-    assert.equal(F.scanTemplates(root).length, 1, 'a second folder was created');
+    assert.equal(F.scanTemplatesPage(root).templates.length, 1, 'a second folder was created');
     assert.equal(F.deleteFolder(root, 'templates', 'CASE-TEST').folderName, 'Case-Test');
   } finally {
     cleanup(root);

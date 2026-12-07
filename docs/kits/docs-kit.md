@@ -477,7 +477,7 @@ Confinement (the server enforces what the Mac got from the file system): the roo
 | `DocCommandTests` | 13 | 13 (one `test.skip`, as in Swift: `seedDefinitions` is empty) | none |
 | `DocCommandStoreTests` | 6 | 6 (four full; `testFallsBackToBuiltinsWithNoProject` and `testImportWritesIntoProjectAndSelectsIt` partial) | the fallback is the Swift kit cache (client-side); import reads an `.md` file in Swift, the server takes the text |
 | `DocTemplateRewriteTests` | 6 | 6 | none |
-| `DocGenOutputConfigTests` | 7 | 3 (the resolution rule, via `resolveOutputDirectory`) | the other four are enum and store tests; the output config stays in Swift until K3 (§5a) |
+| `DocGenOutputConfigTests` | 7 | 3 (the resolution rule) | the other four are enum and store tests; the output config stays in Swift until K3 (§5a) |
 | `DocGenLegacyStateTests` (project-folder cases) | 2 | 2, read from the K1a fixtures copied to `tests/fixtures/docgen/project/` | the other cases are app-support stores, which stay in Swift |
 | `AutoTaskTemplateStoreTests` (`auto_task` skip, line 325) | 1 | 1 | the rest of that file is Auto Task's |
 | `GenerationContractLab` | 19 `expect` calls | 18 tests covering 19 calls (one test checks two) | none |

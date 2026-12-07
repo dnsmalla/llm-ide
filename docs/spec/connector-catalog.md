@@ -41,7 +41,7 @@ Meeting and Email are fixed defaults and are deliberately not catalog entries (`
 
 - Store: one JSON file, `connector-state.json`, beside the plugin directory (`dirname($LLMIDE_PLUGIN_DIR)`, default `~/Library/Application Support/llm-ide/` on macOS, `~/.local/share/llm-ide/` elsewhere). Shape `{ "<userId>": { "selected": ["box", ...] } }`. Writes go to a temp file then `rename` (atomic). A corrupt file reads as empty and the next write replaces it.
 - First read for a user pre-selects `box` and `slack` and persists that, so an upgrading user's Settings does not change (the two shipped hardcoded before the catalog).
-- `selectConnector(userId, id)` returns false for an id not in the catalog. `deselectConnector` only removes the id: **no fetched file, note or credential is deleted**. `pruneOrphanSelections()` drops ids that left the catalog.
+- `selectConnector(userId, id)` returns false for an id not in the catalog. `deselectConnector` only removes the id: **no fetched file, note or credential is deleted**.
 - Selection is a visibility setting, not an authorisation: a deselected connector's `/kb/mcp-connector/*` routes still work for a user who holds tokens. Not enforced server-side by design today.
 
 Routes (all authenticated; user from the bearer token):

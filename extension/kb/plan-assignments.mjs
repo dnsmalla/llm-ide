@@ -27,9 +27,6 @@ const PROJECT_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const MAX_ASSIGNMENTS = 200;
 const MAX_ASSIGNMENTS_LIMIT = 200;
 
-/** Policy: a member may self-assign only when the task is unassigned or already theirs. */
-export const SELF_ASSIGN_POLICY = 'unassigned_or_self';
-
 const err = (code, message, status) => new AppError(code, message, { status });
 
 const isTaskId = (v) => typeof v === 'string' && TASK_ID_RE.test(v);

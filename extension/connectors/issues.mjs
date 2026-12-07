@@ -278,20 +278,3 @@ export async function indexGitlabIssues(userId, { repo, token, state = 'all', bu
     toItem: (issue) => toGitlabItem(issue, slug),
   });
 }
-
-// Generic importer — accepts an array of { id, title, body, url?, meta? }
-// objects.  Lets users paste a Backlog / Jira / Linear export without us
-// shipping per-provider auth code.
-export function indexTicketsJson(userId, { tickets, provider = 'manual' }) {
-  if (!Array.isArray(tickets)) throw new Error('tickets must be an array');
-  const items = tickets.map((t, i) => ({
-    kind: 'ticket',
-    ref: String(t.url || t.id || `manual-${Date.now()}-${i}`),
-    chunkIdx: 0,
-    title: String(t.title || t.id || `Ticket ${i + 1}`).slice(0, 500),
-    body: String(t.body || '').slice(0, 50_000),
-    meta: { provider, ...(t.meta || {}) },
-  }));
-  const written = ingestSources(userId, items);
-  return { count: items.length, chunks: written };
-}

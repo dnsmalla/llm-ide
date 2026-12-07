@@ -53,33 +53,11 @@ test('a changed note is updated in place and re-indexed', () => {
   assert.equal(ni.indexStatus(U).consistent, true);
 });
 
-test('reconcile reports missing, stale and extra; prune deletes only the extras', () => {
-  ni.upsertNotes(U, [note('rec/keep.md'), note('rec/stale.md'), note('rec/extra.md')]);
-  const manifest = [
-    { noteKey: 'rec/keep.md', contentHash: 'hash-rec/keep.md' },
-    { noteKey: 'rec/stale.md', contentHash: 'NEW' },
-    { noteKey: 'rec/missing.md', contentHash: 'm' },
-  ];
-  const dry = ni.reconcileNotes(U, { manifest });
-  assert.deepEqual(dry.missing, ['rec/missing.md']);
-  assert.deepEqual(dry.stale, ['rec/stale.md']);
-  assert.ok(dry.extra.includes('rec/extra.md'));
-  assert.equal(dry.pruned, 0);
-  assert.equal(conn.prepare("SELECT COUNT(*) AS n FROM note_index WHERE user_id = ? AND note_key = 'rec/extra.md'").get(U).n, 1, 'dry run keeps the extra');
-
-  const pruned = ni.reconcileNotes(U, { manifest, prune: true });
-  assert.equal(pruned.pruned, pruned.extra.length);
-  assert.equal(conn.prepare("SELECT COUNT(*) AS n FROM note_index WHERE user_id = ? AND note_key = 'rec/extra.md'").get(U).n, 0);
-  assert.equal(conn.prepare("SELECT COUNT(*) AS n FROM note_index WHERE user_id = ? AND note_key = 'rec/keep.md'").get(U).n, 1, 'a matching note is kept');
-  assert.equal(ni.indexStatus(U).consistent, true, 'the FTS rows went with the pruned notes');
-});
-
-test('project scoping: the same key in two projects is two rows, and reconcile sees one project only', () => {
+test('project scoping: the same key in two projects is two rows, and a delete reaches one project only', () => {
   ni.upsertNotes(U, [note('shared/x.md', { body: 'in alpha' })], { projectId: 'alpha' });
   ni.upsertNotes(U, [note('shared/x.md', { body: 'in beta' })], { projectId: 'beta' });
   assert.equal(conn.prepare("SELECT COUNT(*) AS n FROM note_index WHERE user_id = ? AND note_key = 'shared/x.md'").get(U).n, 2);
-  const r = ni.reconcileNotes(U, { projectId: 'alpha', manifest: [], prune: true, allowEmpty: true });
-  assert.ok(r.extra.includes('shared/x.md'));
+  assert.equal(ni.deleteNote(U, { projectId: 'alpha', noteKey: 'shared/x.md' }), true);
   assert.equal(conn.prepare("SELECT COUNT(*) AS n FROM note_index WHERE user_id = ? AND project_id = 'beta' AND note_key = 'shared/x.md'").get(U).n, 1, 'the other project is untouched');
   assert.equal(ni.indexStatus(U, { projectId: 'beta' }).notes, 1);
 });
@@ -112,13 +90,11 @@ test('hidden notes are never indexed and are counted', () => {
   assert.equal(conn.prepare("SELECT COUNT(*) AS n FROM note_index WHERE user_id = ? AND note_key = 'hidden/h.md'").get(U).n, 0);
 });
 
-test('per-user isolation: another user cannot read, reconcile or delete these notes', () => {
+test('per-user isolation: another user cannot read or delete these notes', () => {
   ni.upsertNotes(U, [note('iso/u.md')]);
   assert.equal(ni.indexStatus(V).notes, 0, 'V has no notes of its own');
   assert.equal(ni.deleteNote(V, { noteKey: 'iso/u.md' }), false, 'V cannot delete U\'s note');
   assert.equal(conn.prepare("SELECT COUNT(*) AS n FROM note_index WHERE user_id = ? AND note_key = 'iso/u.md'").get(U).n, 1);
-  const r = ni.reconcileNotes(V, { manifest: [], prune: true, allowEmpty: true });
-  assert.ok(!r.extra.includes('iso/u.md'), 'V\'s reconcile does not see U\'s notes');
   assert.equal(conn.prepare("SELECT COUNT(*) AS n FROM note_index WHERE user_id = ? AND note_key = 'iso/u.md'").get(U).n, 1);
 });
 
@@ -128,7 +104,6 @@ test('validation: bad keys, oversized batches and bad shapes are refused', () =>
   assert.throws(() => ni.upsertNotes(U, Array.from({ length: 101 }, (_, i) => note(`b/${i}.md`))), /per batch/);
   assert.throws(() => ni.upsertNotes(U, [note('ok.md', { kind: 'chat' })]), /kind/);
   assert.throws(() => ni.upsertNotes(U, [note('ok.md', { durationSec: -1 })]), /durationSec/);
-  assert.throws(() => ni.reconcileNotes(U, { manifest: 'nope' }), /manifest/);
   assert.throws(() => ni.upsertNotes(null, []), /userId/);
 });
 
@@ -144,10 +119,10 @@ test('a note indexed while visible and later hidden is REMOVED: row, FTS row and
   assert.equal(ni.indexStatus(U).consistent, true);
 });
 
-test('moving a note to another project: reconcile removes the old project FTS row, the new project gets its own', () => {
+test('moving a note to another project: deleting it removes the old project FTS row, the new project gets its own', () => {
   ni.upsertNotes(U, [note('move/x.md', { body: 'movable words' })], { projectId: 'old-proj' });
   const oldId = conn.prepare("SELECT id FROM note_index WHERE user_id = ? AND project_id = 'old-proj' AND note_key = 'move/x.md'").get(U).id;
-  ni.reconcileNotes(U, { projectId: 'old-proj', manifest: [], prune: true, allowEmpty: true });
+  ni.deleteNote(U, { projectId: 'old-proj', noteKey: 'move/x.md' });
   assert.equal(conn.prepare("SELECT COUNT(*) AS n FROM search WHERE meeting_id = ?").get('\u0001note:' + oldId).n, 0, 'old project FTS row removed');
   ni.upsertNotes(U, [note('move/x.md', { body: 'movable words' })], { projectId: 'new-proj' });
   assert.equal(conn.prepare("SELECT COUNT(*) AS n FROM note_index WHERE user_id = ? AND note_key = 'move/x.md'").get(U).n, 1);

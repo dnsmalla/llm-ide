@@ -135,12 +135,10 @@ test('withAgentRun works and passes through with the store down', async () => {
   await assert.rejects(withAgentRun(U, { runId: 'down2', source: 'dispatch' }, async () => { throw new Error('real'); }), /real/);
 });
 
-test('legacy turn totals come from the running turn and fail closed when partial', async () => {
-  const { newTurnTokenTotals, countTurnTokens, currentTurnTokenTotals, recordUsage, turnTokenUsageFields } = await import('../kb/usage.mjs');
-  assert.equal(currentTurnTokenTotals(), null);
+test('legacy turn totals are counted over the running turn and fail closed when partial', async () => {
+  const { newTurnTokenTotals, countTurnTokens, recordUsage, turnTokenUsageFields } = await import('../kb/usage.mjs');
   const totals = newTurnTokenTotals();
   await countTurnTokens(totals, async () => {
-    assert.equal(currentTurnTokenTotals(), totals);
     recordUsage(null, { userId: U, provider: 'p', model: 'm', inputTokens: 3, outputTokens: 1 });
   });
   assert.ok(turnTokenUsageFields(totals) === null || turnTokenUsageFields(totals).inputTokens === 3);

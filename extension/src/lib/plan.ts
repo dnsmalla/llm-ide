@@ -41,12 +41,3 @@ export interface Plan {
   updatedAt?: string;
   tasks: PlanTask[];
 }
-
-export interface PlanSummary {
-  id: string;
-  title: string;
-  meetingId: string | null;
-  createdAt: string;
-  updatedAt: string;
-  taskCount: number;
-}

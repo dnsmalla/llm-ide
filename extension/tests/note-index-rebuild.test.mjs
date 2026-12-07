@@ -56,11 +56,11 @@ function snapshot() {
   const queries = [...titles, ...words, '予算', '設計', '見積', 'rollback', 'standup', 'budget'];
   const out = {};
   for (const q of queries) {
-    out[q] = ni.searchNoteIndex(U, { q, limit: 10 })
+    out[q] = ni.noteIndexHits(U, { q, limit: 10 })
       .map((h) => `${h.meetingId}|${h.title}|${h.date}|${h.rank}`)
       .sort();
   }
-  out['(list newest)'] = ni.searchNoteIndex(U, { q: '', limit: 10 })
+  out['(list newest)'] = ni.noteIndexHits(U, { q: '', limit: 10 })
     .map((h) => `${h.meetingId}|${h.title}|${h.date}`).sort();
   return out;
 }
@@ -92,7 +92,7 @@ test('drop every note row and note FTS row, re-feed: counts and search results a
   conn.prepare("DELETE FROM search WHERE kind = 'note'").run();
   conn.prepare('DELETE FROM note_index_search').run();
   assert.deepEqual(counts(), { notes: 0, noteFts: 0, noteMap: 0 });
-  assert.deepEqual(ni.searchNoteIndex(U, { q: 'budget', limit: 10 }), []);
+  assert.deepEqual(ni.noteIndexHits(U, { q: 'budget', limit: 10 }), []);
 
   feedAll();
   assert.deepEqual(counts(), before);

@@ -3,12 +3,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  MCP_CONNECTOR_DEFS, MCP_CONNECTOR_IDS, mcpConnectorDef,
+  MCP_CONNECTOR_DEFS, mcpConnectorDef,
   pickPath, toItemArray, pickText, stripHtml, defaultMcpItemMapper,
 } from '../connectors/mcp-connector-defs.mjs';
 
 test('phase 2a ships exactly one connector: Miro', () => {
-  assert.deepEqual([...MCP_CONNECTOR_IDS], ['miro']);
+  assert.deepEqual(MCP_CONNECTOR_DEFS.map((d) => d.id), ['miro']);
   assert.equal(MCP_CONNECTOR_DEFS.length, 1);
 });
 

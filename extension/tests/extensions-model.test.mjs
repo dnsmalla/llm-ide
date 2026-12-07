@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  KINDS, TRUST_LEVELS, itemId, parseItemId, memberId, parseMemberId, publisherFromSource, normalizeItem, isMemberEnabled,
+  KINDS, TRUST_LEVELS, itemId, parseItemId, memberId, parseMemberId, publisherFromSource, normalizeItem,
 } from '../llm_agent/extensions/model.mjs';
 
 const SHA = 'a'.repeat(40);
@@ -65,8 +65,6 @@ test('normalizeItem validates source with the plugin provenance rules and keeps 
   assert.equal(ok.item.publisher.trust, 'unknown');
   assert.deepEqual(ok.item.members.map((m) => [m.memberId, m.executable]), [['skill:brainstorming', false], ['hook:hooks', true]]);
   assert.deepEqual(ok.item.state.disabledMembers, ['skill:brainstorming']);
-  assert.equal(isMemberEnabled(ok.item, 'skill:brainstorming'), false);
-  assert.equal(isMemberEnabled(ok.item, 'skill:other'), true, 'a member nobody unchecked is on');
 
   for (const [raw, why] of [
     [{ id: 'plugin:a/b', source: { kind: 'git', url: 'https://github.com/a/b', commit: 'main' } }, /commit/],

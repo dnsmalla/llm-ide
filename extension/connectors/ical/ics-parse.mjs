@@ -634,13 +634,3 @@ export function expandEvents(events, { windowStartMs, windowEndMs, limits: limIn
   const list = [...instances.values()].sort((a, b) => a.startMs - b.startMs || (a.uid < b.uid ? -1 : 1));
   return { instances: list, tombstones, truncated, warnings: [...warnings] };
 }
-
-/** Convenience: parse and expand in one call (used by the connector and the tests). */
-export function readFeed(text, { windowStartMs, windowEndMs, limits } = {}) {
-  const parsed = parseIcs(text, limits);
-  const ex = expandEvents(parsed.events, { windowStartMs, windowEndMs, limits });
-  return {
-    instances: ex.instances, tombstones: ex.tombstones, eventCount: parsed.events.length,
-    truncated: parsed.truncated || ex.truncated, warnings: [...new Set([...parsed.warnings, ...ex.warnings])],
-  };
-}

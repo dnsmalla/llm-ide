@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { HostApiSession, helloRefusal, internalId, parseId, isV1Id } from '../routes/host-api/session.mjs';
+import { HostApiSession, helloRefusal, internalId, parseId } from '../routes/host-api/session.mjs';
 import { HOST_API_COMMANDS } from '../routes/host-api/commands.generated.mjs';
 
 const all = new Set(['host', 'chat', 'approvals', 'tool_approvals']);
@@ -60,7 +60,6 @@ test('internal command ids round-trip and never look like a v2 UUID', () => {
   for (const bad of ['9D2F6A1E-0000-0000-0000-000000000000', 'h1.x.c-1', 'h1.007.x', 'h1.-1.x', 'h1.+7.x', 'h1.', 'h1.7.']) {
     assert.equal(parseId(bad), null, bad);
   }
-  assert.equal(isV1Id('llmide_chat_history'), false);
 });
 
 test('an unknown command is refused as unknown_command in every phase', () => {

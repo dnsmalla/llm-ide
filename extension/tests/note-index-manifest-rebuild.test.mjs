@@ -163,13 +163,13 @@ test('the index agrees with the notes list, drops to nothing, and rebuilds to th
   assert.deepEqual(snapshot(notesList), before, 'the rebuilt index answers the same as before the drop');
 });
 
-test('a manifest reconcile against the rebuilt index prunes a note that left the folder, and nothing else', () => {
+test('a scan against the rebuilt index prunes a note that left the folder, and nothing else', async () => {
   const scanned = scanFolder(tmpRoot);
   const manifest = scanned.filter((e) => e.note).map((e) => ({ noteKey: e.key, contentHash: e.contentHash }));
   // A note removed from the folder is extra on the server; the rest must stay.
   fs.rmSync(path.join(tmpRoot, '2026/10/planning.md'));
   const after = scanFolder(tmpRoot).filter((e) => e.note).map((e) => ({ noteKey: e.key, contentHash: e.contentHash }));
-  const r = ni.reconcileNotes(U, { projectId: PROJECT, manifest: after, prune: true });
+  const r = await ni.scanNoteChunk(U, { projectId: PROJECT, scanId: 'rebuild-prune-001', index: 0, total: 1, complete: true, prune: true, totalEntries: after.length, entries: after });
   assert.deepEqual(r.extra, ['2026/10/planning.md']);
   assert.equal(r.pruned, 1);
   assert.equal(manifest.length - 1, after.length);

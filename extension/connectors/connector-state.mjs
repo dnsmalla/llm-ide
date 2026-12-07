@@ -74,18 +74,3 @@ export function deselectConnector(userId, id) {
   all[userId] = { selected: current.filter((x) => x !== id) };
   writeAll(all);
 }
-
-/** Drop selections whose ids no longer exist in the catalog. */
-export function pruneOrphanSelections() {
-  const all = readAll();
-  let changed = false;
-  for (const [userId, entry] of Object.entries(all)) {
-    if (!entry || !Array.isArray(entry.selected)) continue;
-    const kept = entry.selected.filter((id) => catalogEntry(id));
-    if (kept.length !== entry.selected.length) {
-      all[userId] = { selected: kept };
-      changed = true;
-    }
-  }
-  if (changed) writeAll(all);
-}

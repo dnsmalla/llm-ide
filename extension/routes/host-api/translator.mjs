@@ -109,6 +109,3 @@ export function createTranslator({ external, onFlush = null, flushBytes = FLUSH_
     dispose() { ended = true; stopTimer(); },
   };
 }
-
-// One-shot helper: with no timer, deltas below the byte threshold are only flushed by the next flushing event.
-export const translate = (e, { external, cancelledByClient } = {}) => createTranslator({ external }).push(e, { cancelledByClient });

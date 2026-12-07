@@ -26,11 +26,10 @@ const { getDb } = await import('../kb/db.mjs');
 const {
   getOrCreateAgentSession,
   markAgentSessionUsed,
-  replaceAgentSession,
   deleteAgentSession,
 } = await import('../kb/agent-sessions.mjs');
 
-test('agent_sessions: create, mark used, replace, delete', () => {
+test('agent_sessions: create, mark used, delete', () => {
   const db = getDb();
   const u = registerUser(db, { email: 'v2sess@example.com', password: 'CorrectHorseBattery', displayName: 't' });
   const u2 = registerUser(db, { email: 'v2sess-other@example.com', password: 'CorrectHorseBattery', displayName: 'o' });
@@ -54,12 +53,7 @@ test('agent_sessions: create, mark used, replace, delete', () => {
   assert.notEqual(other.id, row2.id);
   assert.equal(other.sdk_session_id, null);
 
-  // Replace nulls the sdk id for a fresh start, keeping the same row.
-  replaceAgentSession(db, u.id, 'chat-1');
-  assert.equal(getOrCreateAgentSession(db, u.id, 'chat-1', 'explorer').sdk_session_id, null);
-
   // Delete returns the row's sdkSessionId so the caller can clean transcripts.
-  assert.equal(deleteAgentSession(db, u.id, 'chat-1').sdkSessionId, null); // already nulled by replace
   // The load-bearing return path: a row holding a LIVE sdk id hands that id
   // back on delete — Task 7 uses it to clean up SDK transcripts.
   markAgentSessionUsed(db, u.id, 'chat-1', { sdkSessionId: 'sdk-2', model: 'claude-sonnet-5', mode: 'execute' });

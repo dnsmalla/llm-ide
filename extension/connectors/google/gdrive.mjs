@@ -242,12 +242,6 @@ export async function syncDrive({ session, userId, accountId, cursor, options: r
   }
 }
 
-/** The user's shared drives, for the options picker. */
-export async function listSharedDrives({ session, sleepImpl }) {
-  const page = await googleCall(session, apiUrl(`${DRIVE_API}/drives`, { pageSize: 100, fields: 'drives(id,name)' }), { sleepImpl });
-  return (Array.isArray(page.drives) ? page.drives : []).filter((d) => d?.id).map((d) => ({ id: String(d.id), name: oneLine(d.name, 200) }));
-}
-
 /** Folders directly under a parent (default root), for the folder picker. Names only, no content. */
 export async function listFolders({ session, parentId, sleepImpl }) {
   const parent = parentId && ID_RE.test(parentId) ? parentId : 'root';

@@ -56,5 +56,3 @@ export function parseId(id) {
   if (!external || internalId(session, external) !== id) return null;
   return { session, external };
 }
-
-export const isV1Id = (id) => parseId(id) !== null;

@@ -189,12 +189,10 @@ test('per-user isolation and error handling: no cross-user rows; malformed JSON 
   await assert.rejects(() => gd.syncDrive({ session, userId: u2, accountId: ACCT, cursor: JSON.stringify({ startToken: 'T' }), options: {}, contentGranted: false, sleepImpl }), (e) => !/LEAK/.test(e.message));
 });
 
-test('folder and shared-drive pickers use the API by id and return names only', async () => {
+test('folder picker uses the API by id and return names only', async () => {
   const t = makeTransport();
   t.on('/drive/v3/files', () => jsonResponse(200, { files: [{ id: 'f1', name: 'A' }] }));
-  t.on('/drive/v3/drives', () => jsonResponse(200, { drives: [{ id: 'd1', name: 'Team' }] }));
   gf._setGoogleFetchForTests(t);
   assert.deepEqual(await gd.listFolders({ session, parentId: "x' or '1'='1", sleepImpl }), [{ id: 'f1', name: 'A' }]);
   assert.match(t.calls[0].query.get('q'), /^'root' in parents/, 'an unsafe parent id never reaches the query');
-  assert.deepEqual(await gd.listSharedDrives({ session, sleepImpl }), [{ id: 'd1', name: 'Team' }]);
 });

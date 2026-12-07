@@ -18,7 +18,7 @@ const { listActivity } = await import('../kb/activity.mjs');
 const users = await import('../server/users.mjs');
 const vault = await import('../server/vault.mjs');
 const st = await import('../kb/sync-state.mjs');
-const { handleSyncRoute, isSyncRoute } = await import('../routes/sync/http-routes.mjs');
+const { handleSyncRoute } = await import('../routes/sync/http-routes.mjs');
 const { recordCycleFailure, publishNow, withUserLock, storeFor, dropStore } = await import('../routes/sync/scheduler.mjs');
 const { createFakeBox } = await import('./helpers/fake-box.mjs');
 const { createMemoryStore } = await import('../connectors/sync-store/index.mjs');
@@ -47,8 +47,6 @@ test('a hub refuses every sync route with SYNC_LOCAL_ONLY', async () => {
 const MEGA = { email: 'llmide-sync@example.com', password: 'a long dedicated password', folder: 'llmide-sync' };
 
 test('routes need the bus host proof, then a user', async () => {
-  assert.ok(isSyncRoute('/kb/sync/status'));
-  assert.ok(!isSyncRoute('/kb/synchronize'));
   assert.equal((await call('GET', '/kb/sync/status', { userId: user(), proof: false })).status, 403);
   assert.equal((await call('GET', '/kb/sync/status', {})).status, 401);
 });

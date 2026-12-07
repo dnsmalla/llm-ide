@@ -1717,10 +1717,10 @@ export async function runAgentV2Turn(
       const decision = entry.gate(input);
       if (decision === 'blocked') return { behavior: 'deny', message: 'Command blocked for safety.' };
       if (decision === 'auto') return { behavior: 'allow', updatedInput: input };
-      // decision === 'prompt' — allow-all, or an always-allow row (kb/
-      // tool-approvals.mjs), skips straight to auto-run here, exactly as it
-      // would after a live 'always-allow' answer below; a fresh 'prompt'
-      // decision genuinely blocks on a human when neither applies.
+      // decision === 'prompt' — allow-all, or a saved rule, skips straight to
+      // auto-run here, exactly as it would after a live 'always-allow' answer
+      // below; a fresh 'prompt' decision genuinely blocks on a human when
+      // neither applies.
       if (allowAll || ruleAllows(entry.name, input)) return { behavior: 'allow', updatedInput: input };
       // Genuinely block on a human decision, parked
       // the same way an AskUserQuestion is (requestId, approval_request/

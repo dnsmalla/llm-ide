@@ -82,20 +82,6 @@ export function markAgentSessionUsed(db, userId, chatSessionId, { sdkSessionId, 
 }
 
 /**
- * Drop the SDK binding for a fresh start (e.g. the SDK session became
- * unresumable) while keeping the mapping row and its scope.
- */
-export function replaceAgentSession(db, userId, chatSessionId) {
-  requireUser(userId);
-  requireChatSessionId(chatSessionId);
-  lazyPrepare(db, `
-    UPDATE agent_sessions
-       SET sdk_session_id = NULL, last_used_at = ${NOW_SQL}
-     WHERE user_id = ? AND mac_chat_session_id = ?
-  `).run(userId, chatSessionId);
-}
-
-/**
  * Delete the mapping, returning the row's `sdkSessionId` (or null when it
  * had none / never existed) so the caller can clean up transcripts.
  */

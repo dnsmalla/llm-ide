@@ -287,20 +287,10 @@ export function scanTemplatesPage(root) {
   return { templates: page.items, truncated: page.truncated, scannedFolders: page.scannedFolders };
 }
 
-/** `scanTemplatesPage(root).templates`. */
-export function scanTemplates(root) {
-  return scanTemplatesPage(root).templates;
-}
-
 /** Every Doc Gen command in `root/commands/` with the scan bounds, sorted by name. */
 export function scanCommandsPage(root) {
   const page = scanFamily(root, 'commands', 'command.md', (folder, content) => commandRecord({ folderName: folder, content }));
   return { commands: page.items, truncated: page.truncated, scannedFolders: page.scannedFolders };
-}
-
-/** `scanCommandsPage(root).commands`. */
-export function scanCommands(root) {
-  return scanCommandsPage(root).commands;
 }
 
 /**
@@ -668,16 +658,4 @@ function folderOf(entry) {
   const lower = stem.toLowerCase();
   if ([...RESERVED_TEMPLATE_FOLDERS, ...INGEST_TEMPLATE_FOLDERS].includes(lower)) return null;
   return stem;
-}
-
-/**
- * Where a Doc Gen save goes (`DocGenOutputConfig.resolvedDirectory`): the
- * explicit folder when set, else `<project>/llm-doc/generated`, else null (the caller falls
- * back to Downloads). The output config is still owned by Swift until K3
- * (docs-kit §5a); this is its server twin, pinned by the same tests.
- */
-export function resolveOutputDirectory({ localFolderPath, projectRoot } = {}) {
-  if (typeof localFolderPath === 'string' && localFolderPath !== '') return localFolderPath;
-  if (typeof projectRoot === 'string' && projectRoot !== '') return join(projectRoot, 'llm-doc', 'generated');
-  return null;
 }

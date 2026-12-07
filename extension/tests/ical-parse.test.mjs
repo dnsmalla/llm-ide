@@ -4,10 +4,18 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseIcs, readFeed, parseRrule, parseContentLine, parseDuration, resolveZone, wallToUtc, IcsError, cleanText } from '../connectors/ical/ics-parse.mjs';
+import { parseIcs, expandEvents, parseRrule, parseContentLine, parseDuration, resolveZone, wallToUtc, IcsError, cleanText } from '../connectors/ical/ics-parse.mjs';
 
 const FIX = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'ical');
 const fx = (n) => fs.readFileSync(path.join(FIX, n), 'utf8');
+const readFeed = (text, { windowStartMs, windowEndMs, limits } = {}) => {
+  const parsed = parseIcs(text, limits);
+  const ex = expandEvents(parsed.events, { windowStartMs, windowEndMs, limits });
+  return {
+    instances: ex.instances, tombstones: ex.tombstones, eventCount: parsed.events.length,
+    truncated: parsed.truncated || ex.truncated, warnings: [...new Set([...parsed.warnings, ...ex.warnings])],
+  };
+};
 const NOW = Date.parse('2025-11-10T00:00:00Z');
 const win = { windowStartMs: NOW - 30 * 86_400_000, windowEndMs: NOW + 90 * 86_400_000 };
 const feed = (t, extra = {}) => readFeed(t, { ...win, ...extra });

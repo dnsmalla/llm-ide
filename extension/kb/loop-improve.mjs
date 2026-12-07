@@ -7,7 +7,6 @@ import { AppError } from '../core/errors.mjs';
 export const SIGNAL_KINDS = Object.freeze([
   'run_finished', 'loop_edited', 'sent_back', 'human_review', 'output_edited', 'improvement_outcome',
 ]);
-export const USER_SIGNAL_KINDS = Object.freeze(['loop_edited', 'sent_back', 'human_review', 'output_edited']);
 
 const MAX_STRING = 20_000;
 /** Most signals one review reads. A full window that yields no proposal still moves the cursor (see saveProposals). */

@@ -34,7 +34,6 @@ export const ZERO_WIDTH_RE = /\p{Cf}+/gu;
 const BLANK_LETTERS = '\u0000\u115F\u1160\u2800\u3164\uFFA0';
 const ZERO_WIDTH_CHAR_RE = /^\p{Cf}$/u;
 const SEPARATOR_CHAR_RE = new RegExp('^(?:\\s|\\p{Cf}|\\p{Mn}|[' + BLANK_LETTERS + '])$', 'u');
-const SEPARATOR_RUN_RE = new RegExp('(?:\\s|\\p{Cf}|\\p{Mn}|[' + BLANK_LETTERS + '])+', 'gu');
 
 // The stored-text pattern set. `apiKey=<anything>` is right for an error body
 // (a query string echoed back) but wrong for prose that will be persisted:
@@ -43,10 +42,6 @@ const SEPARATOR_RUN_RE = new RegExp('(?:\\s|\\p{Cf}|\\p{Mn}|[' + BLANK_LETTERS +
 const STORAGE_PATTERNS = SECRET_PATTERNS.map((re) => (
   re.source === 'apiKey=[A-Za-z0-9_-]+' ? /apiKey=[A-Za-z0-9_-]{16,}/gi : re
 ));
-
-// Non-global twins for `.test()`: a global regex carries lastIndex between
-// calls, so `re.test()` on one would silently alternate true/false.
-const PROBE_PATTERNS = STORAGE_PATTERNS.map((re) => new RegExp(re.source, re.flags.replace('g', '')));
 
 /**
  * Replace every recognized secret shape in `input` with `[REDACTED]`.
@@ -58,19 +53,6 @@ export function redactSecrets(input) {
   let s = typeof input === 'string' ? input : String(input);
   for (const re of SECRET_PATTERNS) s = s.replace(re, MARKER);
   return s;
-}
-
-/**
- * True if `input` still contains a secret shape in any of three views: as
- * written, with zero-width characters removed, or with all whitespace and
- * zero-width characters removed (a token wrapped across lines or laced with
- * invisible separators). Pure and stateless.
- */
-export function hasSecretShape(input) {
-  const s = typeof input === 'string' ? input : String(input ?? '');
-  if (!s) return false;
-  const views = [s, s.replace(ZERO_WIDTH_RE, ''), s.replace(SEPARATOR_RUN_RE, '')];
-  return PROBE_PATTERNS.some((re) => views.some((v) => re.test(v)));
 }
 
 // Removing WHITESPACE glues the next word onto a token ("ghp_…aaaaAlice"),

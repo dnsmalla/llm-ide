@@ -79,10 +79,6 @@ export function listDisabledItems(userId, sourceId) {
   return new Set(Array.isArray(arr) ? arr.filter((k) => typeof k === 'string') : []);
 }
 
-export function isItemEnabled(userId, sourceId, kind, name) {
-  return !listDisabledItems(userId, sourceId).has(itemKey(kind, name));
-}
-
 export function setItemsEnabled(userId, sourceId, kind, names, enabled) {
   if (!userId || typeof sourceId !== 'string' || !ITEM_KINDS.includes(kind)) {
     return listDisabledItems(userId, sourceId);

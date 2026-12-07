@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { SECRET_SHAPES } from '../core/secret-patterns.mjs';
-import { redactSecrets, hasSecretShape } from '../core/redact-secrets.mjs';
+import { redactSecrets, redactSecretsForStorage } from '../core/redact-secrets.mjs';
 import { SECRET_PATTERNS } from '../guardrails/rules.mjs';
 import { scanForSecrets as guardScan } from '../guardrails/scan.mjs';
 import { scanForSecrets as shipScan, scanForSecretsDetailed } from '../agents/github-pr.mjs';
@@ -44,7 +44,7 @@ test('every new shape is caught by redaction, the guardrails and the Ship scan',
     const redacted = redactSecrets(`before ${value} after`);
     assert.equal(redacted.includes(value), false, `${name}: raw value survived: ${redacted}`);
     assert.match(redacted, /\[REDACTED\]/, name);
-    assert.equal(hasSecretShape(value), true, `${name}: hasSecretShape`);
+    assert.notEqual(redactSecretsForStorage(value), value, `${name}: storage redaction`);
     assert.equal(shipScan(`+const k = "${value}"`), name, `${name}: Ship scan`);
     assert.equal(guardScan(`const k = "${value}"`), true, `${name}: guard pre-ingest scan`);
   }
@@ -63,7 +63,7 @@ const NEAR_MISS = [
 test('near misses are not redacted and not blocked', () => {
   for (const { name, value } of NEAR_MISS) {
     assert.equal(redactSecrets(`see ${value} now`), `see ${value} now`, `${name}: redaction changed it`);
-    assert.equal(hasSecretShape(value), false, `${name}: hasSecretShape`);
+    assert.equal(redactSecretsForStorage(value), value, `${name}: storage redaction`);
     assert.equal(shipScan(`+${value}`), null, `${name}: Ship scan`);
     assert.equal(guardScan(value), false, `${name}: guard scan`);
   }

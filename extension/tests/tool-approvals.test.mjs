@@ -12,44 +12,16 @@ const tmpDb = path.join(__dirname, '_tool-approvals-test.db');
 process.env.LLMIDE_DB_PATH = tmpDb;
 for (const s of ['', '-wal', '-shm']) { try { fs.unlinkSync(tmpDb + s); } catch { /* ok */ } }
 
-test('a tool starts with no always-allow row', async () => {
-  const { registerUser } = await import('../server/users.mjs');
-  const { getDb } = await import('../kb/db.mjs');
-  const { hasAlwaysAllow } = await import('../kb/tool-approvals.mjs');
-  const u = registerUser(getDb(), { email: 'toolapprovals@example.com', password: 'CorrectHorseBattery', displayName: 't' });
-  assert.equal(hasAlwaysAllow(u.id, 'run-bash'), false);
-});
+// No code writes this table any more (rules replaced Always Allow); rows from older installs are seeded by hand.
+const { getDb } = await import('../kb/db.mjs');
+const setAlwaysAllow = (userId, tool) => getDb().prepare('INSERT OR IGNORE INTO tool_approvals (user_id, tool_name) VALUES (?, ?)').run(userId, tool);
+const hasAlwaysAllow = (userId, tool) => !!getDb().prepare('SELECT 1 FROM tool_approvals WHERE user_id = ? AND tool_name = ?').get(userId, tool);
 
-test('setAlwaysAllow persists, scoped per (user, tool)', async () => {
-  const { registerUser } = await import('../server/users.mjs');
-  const { getDb } = await import('../kb/db.mjs');
-  const { hasAlwaysAllow, setAlwaysAllow } = await import('../kb/tool-approvals.mjs');
-  const u = registerUser(getDb(), { email: 'toolapprovals2@example.com', password: 'CorrectHorseBattery', displayName: 't' });
-  const other = registerUser(getDb(), { email: 'toolapprovals3@example.com', password: 'CorrectHorseBattery', displayName: 'o' });
-  setAlwaysAllow(u.id, 'run-bash');
-  assert.equal(hasAlwaysAllow(u.id, 'run-bash'), true);
-  assert.equal(hasAlwaysAllow(u.id, 'task-create'), false, 'always-allow is per-tool, not global');
-  assert.equal(hasAlwaysAllow(other.id, 'run-bash'), false, 'always-allow is per-user');
-});
-
-test('setAlwaysAllow is idempotent (no unique-constraint error on repeat)', async () => {
-  const { registerUser } = await import('../server/users.mjs');
-  const { getDb } = await import('../kb/db.mjs');
-  const { setAlwaysAllow, hasAlwaysAllow } = await import('../kb/tool-approvals.mjs');
-  const u = registerUser(getDb(), { email: 'toolapprovals4@example.com', password: 'CorrectHorseBattery', displayName: 't' });
-  setAlwaysAllow(u.id, 'run-bash');
-  setAlwaysAllow(u.id, 'run-bash');
-  assert.equal(hasAlwaysAllow(u.id, 'run-bash'), true);
-});
-
-// Revocation. "Always Allow" used to be a one-way door — granted once, with
-// no list, no delete and no route, so a standing permission to run shell
-// commands could never be withdrawn from any surface.
+// Revocation of standing approvals that older installs still hold.
 
 test('listAlwaysAllow reports the grants with their timestamps, per user', async () => {
   const { registerUser } = await import('../server/users.mjs');
-  const { getDb } = await import('../kb/db.mjs');
-  const { setAlwaysAllow, listAlwaysAllow } = await import('../kb/tool-approvals.mjs');
+  const { listAlwaysAllow } = await import('../kb/tool-approvals.mjs');
   const u = registerUser(getDb(), { email: 'toolapprovals5@example.com', password: 'CorrectHorseBattery', displayName: 't' });
   const other = registerUser(getDb(), { email: 'toolapprovals6@example.com', password: 'CorrectHorseBattery', displayName: 'o' });
   assert.deepEqual(listAlwaysAllow(u.id), [], 'no grants to start');
@@ -62,8 +34,7 @@ test('listAlwaysAllow reports the grants with their timestamps, per user', async
 
 test('clearAlwaysAllow revokes exactly one tool and reports whether it removed anything', async () => {
   const { registerUser } = await import('../server/users.mjs');
-  const { getDb } = await import('../kb/db.mjs');
-  const { setAlwaysAllow, hasAlwaysAllow, clearAlwaysAllow } = await import('../kb/tool-approvals.mjs');
+  const { clearAlwaysAllow } = await import('../kb/tool-approvals.mjs');
   const u = registerUser(getDb(), { email: 'toolapprovals7@example.com', password: 'CorrectHorseBattery', displayName: 't' });
   setAlwaysAllow(u.id, 'run-bash');
   setAlwaysAllow(u.id, 'task-create');
@@ -75,8 +46,7 @@ test('clearAlwaysAllow revokes exactly one tool and reports whether it removed a
 
 test('clearAlwaysAllow cannot revoke another user\'s grant', async () => {
   const { registerUser } = await import('../server/users.mjs');
-  const { getDb } = await import('../kb/db.mjs');
-  const { setAlwaysAllow, hasAlwaysAllow, clearAlwaysAllow } = await import('../kb/tool-approvals.mjs');
+  const { clearAlwaysAllow } = await import('../kb/tool-approvals.mjs');
   const u = registerUser(getDb(), { email: 'toolapprovals8@example.com', password: 'CorrectHorseBattery', displayName: 't' });
   const other = registerUser(getDb(), { email: 'toolapprovals9@example.com', password: 'CorrectHorseBattery', displayName: 'o' });
   setAlwaysAllow(other.id, 'run-bash');
@@ -86,10 +56,7 @@ test('clearAlwaysAllow cannot revoke another user\'s grant', async () => {
 
 test('clearAllAlwaysAllow revokes only the calling user\'s grants', async () => {
   const { registerUser } = await import('../server/users.mjs');
-  const { getDb } = await import('../kb/db.mjs');
-  const {
-    setAlwaysAllow, hasAlwaysAllow, clearAllAlwaysAllow, listAlwaysAllow,
-  } = await import('../kb/tool-approvals.mjs');
+  const { clearAllAlwaysAllow, listAlwaysAllow } = await import('../kb/tool-approvals.mjs');
   const u = registerUser(getDb(), { email: 'toolapprovals10@example.com', password: 'CorrectHorseBattery', displayName: 't' });
   const other = registerUser(getDb(), { email: 'toolapprovals11@example.com', password: 'CorrectHorseBattery', displayName: 'o' });
   setAlwaysAllow(u.id, 'run-bash');

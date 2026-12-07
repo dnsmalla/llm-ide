@@ -111,9 +111,6 @@ export function migrateLegacyProviderKeys(userId, { db = getDb() } = {}) {
   }
 }
 
-/** The stored record without running anything. */
-export function getMigrationRecord(userId, db = getDb()) { return userId ? readRecord(db, userId) : null; }
-
 /**
  * The stored key behind one legacy provider id, for an explicit "Move to catalog" copy: a built-in
  * (openai, google, deepseek), the shared "custom" endpoint, or one of the caller's own `custom:<id>`

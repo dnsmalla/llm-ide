@@ -199,14 +199,6 @@ test('open scans are capped per user and never touch another user', async () => 
   assert.deepEqual(conn.prepare('SELECT note_key FROM note_index WHERE user_id = ? AND project_id = ?').all(V, 'p').map((r) => r.note_key), []);
 });
 
-test('the shared quick rebuild: an empty reconcile with allowEmpty clears a project, without it is refused', () => {
-  U = newUser();
-  seedRows(U, ['z-1.md']);
-  assert.throws(() => ni.reconcileNotes(U, { projectId: 'p', manifest: [], prune: true }), refusal('EMPTY_MANIFEST_REFUSED'));
-  const r = ni.reconcileNotes(U, { projectId: 'p', manifest: [], prune: true, allowEmpty: true });
-  assert.equal(r.pruned, 1);
-});
-
 test('a 20 000-note library is sent in 40 chunks and prunes only its own stale rows', async () => {
   U = newUser();
   ni.resetNoteIndexScans();

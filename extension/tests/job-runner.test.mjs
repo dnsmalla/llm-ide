@@ -24,6 +24,7 @@ const A = mk('job-a@example.test');
 const B = mk('job-b@example.test');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (fn, ms = budget(3000)) => { const t = Date.now(); while (!fn()) { if (Date.now() - t > ms) throw new Error('timeout'); await sleep(10); } };
+const listJobs = (u, { state } = {}) => main.getDb().prepare(`SELECT id FROM jobs WHERE user_id = ?${state ? ' AND state = ?' : ''}`).all(...[u, state].filter(Boolean));
 const reset = () => main.getDb().prepare('DELETE FROM jobs').run();
 
 test.after(() => { main.closeDb(); for (const f of [tmpDb, `${tmpDb}-wal`, `${tmpDb}-shm`]) fs.rmSync(f, { force: true }); });
@@ -55,12 +56,12 @@ test('lane lock: same user+lane serial, other lane/user parallel', async () => {
   const r = createJobRunner({ handlers: { slow }, maxConcurrent: 5 });
   q.enqueueJob(A, { kind: 'slow', lane: 'x' }); q.enqueueJob(A, { kind: 'slow', lane: 'x' });
   r.start();
-  await until(() => q.listJobs(A, { state: 'succeeded' }).length === 2);
+  await until(() => listJobs(A, { state: 'succeeded' }).length === 2);
   assert.equal(maxLive, 1);
   maxLive = 0;
   q.enqueueJob(A, { kind: 'slow', lane: 'x' }); q.enqueueJob(A, { kind: 'slow', lane: 'y' }); q.enqueueJob(B, { kind: 'slow', lane: 'x' });
   r.pump();
-  await until(() => q.listJobs(A, { state: 'succeeded' }).length === 4 && q.listJobs(B, { state: 'succeeded' }).length === 1);
+  await until(() => listJobs(A, { state: 'succeeded' }).length === 4 && listJobs(B, { state: 'succeeded' }).length === 1);
   assert.equal(maxLive, 3);
   await r.stop();
 });
@@ -80,7 +81,7 @@ test('bounded concurrency', async () => {
   const r = createJobRunner({ handlers: { slow }, maxConcurrent: 2 });
   for (let i = 0; i < 5; i++) q.enqueueJob(A, { kind: 'slow', lane: `l${i}` });
   r.start();
-  await until(() => q.listJobs(A, { state: 'succeeded' }).length === 5);
+  await until(() => listJobs(A, { state: 'succeeded' }).length === 5);
   assert.equal(maxLive, 2);
   await r.stop();
 });
@@ -104,7 +105,7 @@ test('tenancy: another user cannot see or cancel a job', async () => {
   reset();
   const j = q.enqueueJob(A, { kind: 'k', lane: 'l' });
   assert.equal(q.getJob(B, j.id), null);
-  assert.equal(q.listJobs(B).length, 0);
+  assert.equal(listJobs(B).length, 0);
   assert.equal(q.requestCancel(B, j.id).reason, 'not_found');
   assert.equal(q.getJob(A, j.id).state, 'queued');
 });
@@ -187,7 +188,7 @@ test('M4: the runner tracks only live pids (pruned on exit)', async () => {
   const r = createJobRunner({ handlers: { sh: async ({ spawn }) => { await spawn('true', [], { onSpawn: () => { seen += 1; } }); return 'ok'; } } });
   q.enqueueJob(A, { kind: 'sh', lane: 'm4' });
   r.start();
-  await until(() => q.listJobs(A, { state: 'succeeded' }).length === 1);
+  await until(() => listJobs(A, { state: 'succeeded' }).length === 1);
   assert.equal(seen, 1);
   await r.stop();
 });

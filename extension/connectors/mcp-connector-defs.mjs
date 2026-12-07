@@ -94,8 +94,6 @@ export const MCP_CONNECTOR_DEFS = Object.freeze([
   }),
 ]);
 
-export const MCP_CONNECTOR_IDS = Object.freeze(MCP_CONNECTOR_DEFS.map((d) => d.id));
-
 // Test/staging seam: LLMIDE_MCP_<ID>_URL repoints one connector's server
 // without a code change. Read on EVERY call, never memoised — tests start an
 // ephemeral fixture on port 0 and can only set the variable afterwards.

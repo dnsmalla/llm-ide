@@ -94,7 +94,7 @@ const { setSecret } = await import("../server/vault.mjs");
 const { _setPinnedFetchForTests } = await import("../server/pinned-fetch.mjs");
 const users = await import("../server/users.mjs");
 const { busHostProof } = await import("../core/host-approval.mjs");
-const { indexTicketsJson } = await import("../connectors/issues.mjs");
+const { indexTicketsJson } = await import("./helpers/seed-tickets.mjs");
 const PROOF = busHostProof();
 
 function reset() {

@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  redactSecrets, redactWithKey, redactSecretsForStorage, hasSecretShape,
+  redactSecrets, redactWithKey, redactSecretsForStorage,
 } from '../core/redact-secrets.mjs';
 import { redact as auditRedact } from '../core/redact-object.mjs';
 
@@ -25,7 +25,7 @@ test('redactSecretsForStorage: a key laced with zero-width characters is caught,
   const laced = 'AKIA' + 'Q'.repeat(8) + '\u200B' + 'Q'.repeat(4) + '\u200D' + 'Q'.repeat(4);
   const out = redactSecretsForStorage(`the key is ${laced} ok`);
   assert.equal(out, 'the key is [REDACTED] ok');
-  assert.equal(hasSecretShape(out), false);
+  assert.equal(redactSecretsForStorage(out), out);
 });
 
 test('redactSecretsForStorage: a fixed-length key wrapped across a caption line break is caught whole', () => {
@@ -34,7 +34,7 @@ test('redactSecretsForStorage: a fixed-length key wrapped across a caption line 
   // glues "Alice" onto the token, which is exactly what used to hide it.
   const out = redactSecretsForStorage(`Bob: the PAT is ${wrapped}\nAlice: rotate quarterly`);
   assert.equal(out, 'Bob: the PAT is [REDACTED]\nAlice: rotate quarterly');
-  assert.equal(hasSecretShape(out), false);
+  assert.equal(redactSecretsForStorage(out), out);
   const aws = 'AKIA' + 'Q'.repeat(9) + '\n' + 'Q'.repeat(7);
   assert.equal(redactSecretsForStorage(`key ${aws} end`), 'key [REDACTED] end');
 });
@@ -54,13 +54,13 @@ test('redactSecretsForStorage: a Bearer token with an embedded zero-width char i
   // zero-width-only view has to run first.
   const out = redactSecretsForStorage('Authorization: Bearer abc\u200Bdefghijklmnopqrstuvwxyz');
   assert.ok(out.includes('[REDACTED]'), out);
-  assert.equal(hasSecretShape(out), false);
+  assert.equal(redactSecretsForStorage(out), out);
 });
 
 test('redactSecretsForStorage: legitimate zero-width joiners and ordinary text are untouched', () => {
   const family = 'Team lunch \u{1F468}\u200D\u{1F469}\u200D\u{1F467} at noon; ZWNJ in می\u200Cخواهم stays';
   assert.equal(redactSecretsForStorage(family), family);
-  assert.equal(hasSecretShape(family), false);
+  assert.equal(redactSecretsForStorage(family), family);
   const notes = 'Decision: rotate keys quarterly. Owner: Bob. Deadline 2026-10-01.';
   assert.equal(redactSecretsForStorage(notes), notes);
 });
@@ -106,15 +106,6 @@ test('redactSecretsForStorage: blank-rendering letters (Hangul fillers, braille 
   // Real Hangul text next to an identifier is untouched.
   const ko = '회의 메모: ghp_ 토큰을 교체합니다';
   assert.equal(redactSecretsForStorage(ko), ko);
-});
-
-test('hasSecretShape is stateless across calls (no global-regex lastIndex carry-over)', () => {
-  const key = 'AKIA' + 'Q'.repeat(16);
-  assert.equal(hasSecretShape(key), true);
-  assert.equal(hasSecretShape(key), true);
-  assert.equal(hasSecretShape(key), true);
-  assert.equal(hasSecretShape(''), false);
-  assert.equal(hasSecretShape(null), false);
 });
 
 test('redactSecrets scrubs every known token shape', () => {
@@ -217,7 +208,7 @@ test('PEM private key blocks are redacted whole (RSA, EC, OPENSSH, PGP), a trunc
     const block = `-----BEGIN ${kind}-----\n${B64(64)}\n${B64(64, 'xY9')}\n-----END ${kind}-----`;
     assert.equal(redactSecrets(`before\n${block}\nafter`), 'before\n[REDACTED]\nafter', kind);
     assert.equal(redactSecretsForStorage(`before\n${block}\nafter`), 'before\n[REDACTED]\nafter', `${kind} (storage)`);
-    assert.equal(hasSecretShape(block), true, `${kind} (probe)`);
+    assert.notEqual(redactSecretsForStorage(block), block, `${kind} (probe)`);
   }
   const cut = `log start\n-----BEGIN OPENSSH PRIVATE KEY-----\n${B64(70)}\n${B64(70, 'q7Z')}`;
   const out = redactSecrets(cut);

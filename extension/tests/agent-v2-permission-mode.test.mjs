@@ -26,7 +26,7 @@ for (const s of ['', '-wal', '-shm']) { try { fs.unlinkSync(tmpDb + s); } catch 
 const { runAgentV2Turn } = await import('../llm_agent/sdk/engine.mjs');
 const { registerUser } = await import('../server/users.mjs');
 const { getDb } = await import('../kb/db.mjs');
-const { setAlwaysAllow } = await import('../kb/tool-approvals.mjs');
+const setAlwaysAllow = (userId, tool) => getDb().prepare('INSERT OR IGNORE INTO tool_approvals (user_id, tool_name) VALUES (?, ?)').run(userId, tool);
 const { addRule, listRules, _resetSessionEditsForTest } = await import('../kb/tool-permissions.mjs');
 const { answerDecision } = await import('../llm_agent/sdk/decisions.mjs');
 

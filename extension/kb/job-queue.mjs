@@ -5,7 +5,6 @@ import crypto from 'node:crypto';
 import { getDb } from './db.mjs';
 import { nowIso } from '../core/values.mjs';
 
-export const JOB_STATES = ['queued', 'running', 'succeeded', 'failed', 'cancelled', 'interrupted'];
 const TERMINAL = new Set(['succeeded', 'failed', 'cancelled', 'interrupted']);
 
 const parse = (s) => { try { return s == null ? null : JSON.parse(s); } catch { return null; } };
@@ -42,16 +41,6 @@ export function enqueueJob(userId, { kind, lane, payload = {}, id: givenId, runn
 
 export function getJob(userId, id) {
   return shape(getDb().prepare('SELECT * FROM jobs WHERE user_id = ? AND id = ?').get(userId, id));
-}
-
-export function listJobs(userId, { state, lane, limit = 50 } = {}) {
-  const where = ['user_id = ?'];
-  const args = [userId];
-  if (state) { where.push('state = ?'); args.push(state); }
-  if (lane) { where.push('lane = ?'); args.push(lane); }
-  const n = Math.max(1, Math.min(500, Math.floor(limit) || 50));
-  return getDb().prepare(`SELECT * FROM jobs WHERE ${where.join(' AND ')} ORDER BY created_at DESC, rowid DESC LIMIT ${n}`)
-    .all(...args).map(shape);
 }
 
 /** Queued job -> cancelled now; running job -> cancel_requested (the runner aborts it). */
@@ -157,17 +146,3 @@ export function reapOrphanedRunningSystem(activeIds = [], { staleMs = 30_000, no
     return out;
   })();
 }
-
-/**
- * Queued desktop-runner jobs of the given kinds, oldest first (the desktop's `GET /bus/claimable`). Never reaches a
- * request: the route filters by the caller's user id.
- */
-export function listClaimableJobsSystem(kinds = [], { limit = 50 } = {}) {
-  const wanted = (Array.isArray(kinds) ? kinds : []).filter((k) => typeof k === 'string' && k);
-  if (wanted.length === 0) return [];
-  const n = Math.max(1, Math.min(200, Math.floor(limit) || 50));
-  const ph = wanted.map(() => '?').join(',');
-  return getDb().prepare(`SELECT * FROM jobs WHERE state = 'queued' AND runner = 'desktop' AND kind IN (${ph})
-    ORDER BY created_at, rowid LIMIT ${n}`).all(...wanted).map(shape);
-}
-

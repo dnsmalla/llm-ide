@@ -64,18 +64,3 @@ test("the orphan reap leaves a running desktop job to the lease sweep", () => {
   assert.deepEqual(reaped.map((r) => r.id), [core.id], 'only the core row this runner does not hold is reaped');
   assert.equal(q.getJob(A, desktop.id).state, 'running', 'the desktop row is still held by its lease');
 });
-
-test("listClaimableJobsSystem lists queued desktop rows of the asked kinds, oldest first, bounded", () => {
-  reset();
-  const a = q.enqueueJob(A, { kind: 'issues.implement', lane: 'l1', payload: { args: {} }, runner: 'desktop' });
-  const b = q.enqueueJob(A, { kind: 'issues.implement', lane: 'l2', payload: { args: {} }, runner: 'desktop' });
-  q.enqueueJob(A, { kind: 'review', lane: 'l3', payload: { args: {} } });
-  q.enqueueJob(A, { kind: 'issues.implement', lane: 'l4', payload: { args: {} } }); // core runner row of the same kind
-  db.getDb().prepare("UPDATE jobs SET created_at='2026-11-09T10:00:00.000Z' WHERE id=?").run(a.id);
-  db.getDb().prepare("UPDATE jobs SET created_at='2026-11-09T10:01:00.000Z' WHERE id=?").run(b.id);
-  assert.deepEqual(q.listClaimableJobsSystem(['issues.implement']).map((r) => r.id), [a.id, b.id]);
-  assert.deepEqual(q.listClaimableJobsSystem(['issues.implement'], { limit: 1 }).map((r) => r.id), [a.id]);
-  assert.deepEqual(q.listClaimableJobsSystem(['other.kind']), []);
-  db.getDb().prepare("UPDATE jobs SET state='running' WHERE id=?").run(a.id);
-  assert.deepEqual(q.listClaimableJobsSystem(['issues.implement']).map((r) => r.id), [b.id], 'a running row is not claimable');
-});

@@ -137,8 +137,6 @@ const RELEASED_MARKER_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const SERVER_MAX_CAPTIONS = 2000;
 /** The assembled limit the multi-part finalize allows (R-023 #8: the old 2,000-line `tooLarge` made that path dead). */
 const MAX_FINALIZE_LINES = 50_000;
-/** The server's finalize body limit is 4 MB; stay well under it. */
-export const MAX_BODY_BYTES = 3 * 1024 * 1024;
 /** An automatic re-send of the same draft is attempted at most this often. */
 const RESEND_BACKOFF_MS = 5 * 60 * 1000;
 

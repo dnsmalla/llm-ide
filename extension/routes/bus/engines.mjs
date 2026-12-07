@@ -32,7 +32,6 @@ import {
 } from '../../providers/providers.mjs';
 import { completeViaAdapter } from '../../providers/adapter-complete.mjs';
 
-export const ENGINE_IDS = ['claude', 'adapter', 'codex', 'gemini'];
 export const MAX_ENGINE_TEXT = 256 * 1024;
 
 const fail = (code, message) => Object.assign(new Error(message), { code });

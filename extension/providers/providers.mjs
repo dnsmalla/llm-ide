@@ -96,13 +96,6 @@ const DEFAULT_OPENAI_BASE = 'https://api.openai.com/v1';
 // the removed classic native loop's base) — one of which is how this
 // constant ended up declared-but-unused in the first place.
 export const DEFAULT_DEEPSEEK_BASE = 'https://api.deepseek.com';
-// Gemini's OpenAI-compatible surface. Google exposes /chat/completions with
-// `tools` + `tool_choice` here (ai.google.dev/gemini-api/docs/openai), which is
-// what lets `google` join the native tool-calling loop through callOpenAI
-// instead of needing a second, Gemini-shaped agent loop. The native
-// generativelanguage endpoints (callGoogle, MODELS_ENDPOINT.google) stay as
-// they are — this base is only for the OpenAI-compatible path.
-export const DEFAULT_GEMINI_OPENAI_BASE = 'https://generativelanguage.googleapis.com/v1beta/openai';
 
 // ── SSRF guard ────────────────────────────────────────────────────────
 //

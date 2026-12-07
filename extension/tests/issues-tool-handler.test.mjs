@@ -17,7 +17,7 @@ const { setSecret } = await import("../server/vault.mjs");
 const { _setPinnedFetchForTests } = await import("../server/pinned-fetch.mjs");
 const { _resetIssueWriteIdemForTests } = await import("../server/issue-writer.mjs");
 const users = await import("../server/users.mjs");
-const { indexTicketsJson } = await import("../connectors/issues.mjs");
+const { indexTicketsJson } = await import("./helpers/seed-tickets.mjs");
 const { handleIssueComment } = await import("../llm_agent/tools/handlers/issues.mjs");
 
 test("a retried identical issue-comment posts once; a different body or a failed first attempt posts again", async () => {

@@ -16,7 +16,7 @@
 //     unreachable, so nothing can be approved. The opt-in LLMIDE_BUS_TRUST_CLIENT_HEADER=1 treats the declared class as
 //     proven; it is for loopback development and tests only, /health does not advertise it, and it is REFUSED when the
 //     server is bound to a non-loopback address or NODE_ENV=production.
-import { REGISTRY, classInfo } from './registry.mjs';
+import { classInfo } from './registry.mjs';
 import { verifyBusHostProof } from '../../core/host-approval.mjs';
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
@@ -45,5 +45,3 @@ export function resolveClient(req) {
   const capped = rank(declared) <= rank('extension') ? declared : 'extension';
   return { client: capped, declared, proven };
 }
-
-export const CLIENT_CLASS_IDS = Object.keys(REGISTRY.clientClasses);

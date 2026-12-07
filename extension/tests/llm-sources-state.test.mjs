@@ -14,8 +14,10 @@ const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ss-state-'));
 process.env.LLMIDE_PLUGIN_DIR = path.join(tmpRoot, 'plugins'); // defaultSourcesDir derives from this
 
 const { listEnabled, setEnabled, pruneOrphans, migrateLegacyDefaultSources,
-  itemKey, listDisabledItems, isItemEnabled, setItemsEnabled, pruneMissingItems } =
+  itemKey, listDisabledItems, setItemsEnabled, pruneMissingItems } =
   await import('../llm-sources/state.mjs');
+
+const isItemEnabled = (userId, sourceId, kind, name) => !listDisabledItems(userId, sourceId).has(itemKey(kind, name));
 
 test('first-time user implicitly has the builtin (.skills) source enabled', () => {
   // No persisted entry yet — builtin (.skills) is genuinely on by default for
