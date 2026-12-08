@@ -38,8 +38,14 @@ export interface TargetDeps {
 /** What a starter reports: the run it started (null when none), or why it did not start. */
 interface StartReply { runId: string | null; failure?: string }
 
-/** How a run ended, kept when it ends before its id is known (a starter may finish a run while it is still starting it). */
-type RunEnd = { kind: "finished"; run: FinishedRun } | { kind: "refused"; notice: string | null };
+/**
+ * How a run ended, kept when it ends before its id is known (a starter may finish a run while it is still starting it).
+ * `errored`: the run threw after it started, so it has no finished notice; its notice is the error text.
+ */
+type RunEnd =
+  | { kind: "finished"; run: FinishedRun }
+  | { kind: "refused"; notice: string | null }
+  | { kind: "errored"; notice: string | null };
 
 const NO_LOOP = "That loop no longer exists.";
 const NOT_APPROVED = "The Factory's commands are not approved. Approve them once on the Loop page.";
@@ -111,6 +117,7 @@ function waitFor(d: TargetDeps, signal: AbortSignal, start: () => Promise<StartR
   let ownId: string | null = null;
   let stopRequested = false;
   let timer: number | null = null;
+  let lastNotice: string | null = null;
   let done = false;
   let resolveOutcome: (outcome: StepOutcome) => void = () => undefined;
   const outcome = new Promise<StepOutcome>((resolve) => { resolveOutcome = resolve; });
@@ -129,6 +136,11 @@ function waitFor(d: TargetDeps, signal: AbortSignal, start: () => Promise<StartR
       settle(failed(end.notice ?? DID_NOT_START, ownId));
       return;
     }
+    if (end.kind === "errored") {
+      if (end.notice !== null && end.notice !== "") lastNotice = end.notice;
+      startGrace();
+      return;
+    }
     const { run } = end;
     settle({
       ok: run.statusCode === "success",
@@ -141,20 +153,28 @@ function waitFor(d: TargetDeps, signal: AbortSignal, start: () => Promise<StartR
   const onEnd = (runId: string, end: RunEnd): void => {
     if (done) return;
     if (ownId === null) {
-      if (!before.has(runId)) early.set(runId, end);
+      // A thrown run's notice must not hide a finished or refused end that came first for the same run.
+      const previous = early.get(runId);
+      if (!before.has(runId) && !(end.kind === "errored" && previous !== undefined && previous.kind !== "errored")) early.set(runId, end);
       return;
     }
     if (runId === ownId) applyEnd(end);
   };
 
-  // Fact B: a run refused before its record leaves the live list without a notice, so give the notice a grace period.
-  const checkGone = (): void => {
+  // The notice may still be on its way: a refused run (fact B) leaves the live list with none, and a thrown run sends its
+  // error text a moment after it ends. A finished notice that arrives during the grace wins.
+  const startGrace = (): void => {
     if (done || ownId === null || timer !== null) return;
-    if (d.liveRunIds().includes(ownId)) return;
     timer = d.setTimeout(() => {
       timer = null;
-      settle(failed(d.takeRunNotice() ?? DID_NOT_START, ownId));
+      settle(failed(lastNotice ?? d.takeRunNotice() ?? DID_NOT_START, ownId));
     }, GONE_GRACE_MS);
+  };
+
+  const checkGone = (): void => {
+    if (done || ownId === null) return;
+    if (d.liveRunIds().includes(ownId)) return;
+    startGrace();
   };
 
   const own = (reply: StartReply): void => {
@@ -184,7 +204,8 @@ function waitFor(d: TargetDeps, signal: AbortSignal, start: () => Promise<StartR
 
   releases.push(d.onRunFinished((runId, run) => onEnd(runId, { kind: "finished", run })));
   releases.push(d.subscribeLoopRunEvents((e) => {
-    if (e.type === "finished" && e.refused) onEnd(e.runId, { kind: "refused", notice: e.notice });
+    if (e.type !== "finished") return;
+    onEnd(e.runId, e.refused ? { kind: "refused", notice: e.notice } : { kind: "errored", notice: e.notice });
   }));
   releases.push(d.subscribeRuns(checkGone));
   const onAbort = (): void => {

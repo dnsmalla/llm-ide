@@ -254,3 +254,53 @@ test("a task that throws fails the step", async () => {
   const w2 = createStartTarget(w.deps);
   assert.deepEqual(await w2({ kind: "task", taskId: "x" }, new AbortController().signal), { ok: false, note: "task crashed", runId: null, costUsd: null });
 });
+
+const erroredEnd = (notice) => ({ type: "finished", runId: "r1", loopId: "test", projectRoot: "/p", notice, log: [], refused: false, manualShip: null });
+
+test("a loop run that threw after it started fails with the error text when the grace ends", async () => {
+  const w = world();
+  const p = w.start({ kind: "loop", loopId: "test" }, new AbortController().signal);
+  await tick();
+  w.emit(erroredEnd("The stage runner threw: boom"));
+  assert.equal(w.pendingTimers().length, 1);
+  w.fire();
+  assert.deepEqual(await p, { ok: false, note: "The stage runner threw: boom", runId: "r1", costUsd: null });
+  assert.equal(w.listeners(), 0);
+});
+
+test("a finished notice after a thrown run's error text still wins and clears the timer", async () => {
+  const w = world();
+  const p = w.start({ kind: "loop", loopId: "test" }, new AbortController().signal);
+  await tick();
+  w.emit(erroredEnd("The stage runner threw: boom"));
+  w.finish("r1", { statusCode: "success", statusSummary: "The loop passed.", costUsd: 0.1 });
+  assert.deepEqual(await p, { ok: true, note: "The loop passed.", runId: "r1", costUsd: 0.1 });
+  assert.equal(w.pendingTimers().length, 0);
+  assert.equal(w.listeners(), 0);
+});
+
+test("a thrown run with no notice falls back to the run manager's reason, then to the default", async () => {
+  const w = world({ notice: "The worktree is gone." });
+  const p = w.start({ kind: "loop", loopId: "test" }, new AbortController().signal);
+  await tick();
+  w.emit(erroredEnd(null));
+  w.fire();
+  assert.equal((await p).note, "The worktree is gone.");
+
+  const w2 = world({ notice: null });
+  const p2 = w2.start({ kind: "loop", loopId: "test" }, new AbortController().signal);
+  await tick();
+  w2.emit(erroredEnd(null));
+  w2.fire();
+  assert.equal((await p2).note, "The run did not start.");
+  assert.equal(w2.listeners(), 0);
+});
+
+test("a thrown run whose error arrives before its id is returned still fails with the error text", async () => {
+  const w = world({ text: (world) => { world.emit(erroredEnd("The stage runner threw: early")); return { runId: "r1" }; } });
+  const p = w.start({ kind: "factory", title: "t", body: "b" }, new AbortController().signal);
+  await tick();
+  w.fire();
+  assert.deepEqual(await p, { ok: false, note: "The stage runner threw: early", runId: "r1", costUsd: null });
+  assert.equal(w.listeners(), 0);
+});

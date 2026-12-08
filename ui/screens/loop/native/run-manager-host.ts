@@ -289,7 +289,8 @@ export async function startIssueRuns(projectRoot: string, issueIds: readonly str
   const runIds: string[] = [];
   for (const item of items) {
     const runId = startRun(projectRoot, item, "full");
-    await attachRun(fs, item.key, runId);
+    // Best-effort: the attach only links the board card to the run; the caller needs the id to wait for and cancel it.
+    await attachRun(fs, item.key, runId).catch(() => undefined);
     runIds.push(runId);
   }
   return { runIds, missing };
@@ -304,7 +305,8 @@ export async function startTextRun(projectRoot: string, title: string, body: str
     // runIntake false: nothing starts here, and a text card has a fresh key, so `existing` cannot name a live card.
     await sendToFactory(fs, [item], { runIntake: false, projectRoot, start: startRun });
     const runId = startRun(projectRoot, item, "full");
-    await attachRun(fs, item.key, runId);
+    // Best-effort: the attach only links the board card to the run; the caller needs the id to wait for and cancel it.
+    await attachRun(fs, item.key, runId).catch(() => undefined);
     return { runId };
   } catch (error) {
     return { runId: null, reason: error instanceof Error ? error.message : String(error) };
