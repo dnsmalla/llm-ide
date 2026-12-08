@@ -1,11 +1,11 @@
 // The planner: one read-only model call that writes a plan. The model never runs anything itself; checkPlan and the
 // step runner apply the plan. This module builds the message the model reads and decodes its answer, and never throws.
-import { hostErrorMessage } from "../../../../kit/src/host-error.ts";
-import type { CoreClient } from "../../../shell/core";
-import { PROMPTS } from "../../../tasks/prompts.generated.ts";
-import { isFactoryLoop } from "../factory.ts";
-import { AGENT_TRANSPORT_GRACE_MS } from "../stage-guard.ts";
-import type { AgentRunReply } from "../stage-exec.ts";
+import { hostErrorMessage } from "../../../kit/src/host-error.ts";
+import type { CoreClient } from "../../shell/core";
+import { PROMPTS } from "../../tasks/prompts.generated.ts";
+import { isFactoryLoop } from "../../loop/native/factory.ts";
+import { AGENT_TRANSPORT_GRACE_MS } from "../../loop/native/stage-guard.ts";
+import type { AgentRunReply } from "../../loop/native/stage-exec.ts";
 import { MAX_BODY_CHARS, MAX_TASK_CHARS, MAX_TITLE_CHARS, type CheckWorld, type PlanProblem } from "./check.ts";
 import type { DataKey } from "./data-keys.ts";
 import { decodePlan, MAX_GOAL_CHARS, MAX_PLAN_STEPS, PLAN_SCHEMA } from "./plan.ts";

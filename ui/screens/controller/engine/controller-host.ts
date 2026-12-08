@@ -2,18 +2,18 @@
 // pure engine (run.ts, planner.ts, targets.ts) and the one-run holder (live.ts). This is the only controller file that
 // imports the shell; it decides nothing itself, it only connects the pieces the engine is given.
 import { isThemeId } from "@llmide/ui-kit";
-import { isRecord } from "../../../../kit/src/decode.ts";
-import { createHostFs, type FsApi } from "../../../explorer/fs";
-import { invokeHost, isHostAvailable } from "../../../shell/host";
-import { projectStore } from "../../../shell/project-store";
-import { core } from "../../../shell/runtime";
-import { setTheme } from "../../../shell/theme.ts";
-import { validateCron } from "../../../autotasks/native/cron.ts";
-import { TASKS } from "../../../tasks/registry.generated.ts";
-import { runRegisteredTask } from "../../../tasks/run-registered.ts";
-import { approvalStatus } from "../approvals-host.ts";
-import type { LoopDefinition } from "../model.ts";
-import { installRunManagerHost, startIssueRuns, startTextRun } from "../run-manager-host.ts";
+import { isRecord } from "../../../kit/src/decode.ts";
+import { createHostFs, type FsApi } from "../../explorer/fs";
+import { invokeHost, isHostAvailable } from "../../shell/host";
+import { projectStore } from "../../shell/project-store";
+import { core } from "../../shell/runtime";
+import { setTheme } from "../../shell/theme.ts";
+import { validateCron } from "../../autotasks/native/cron.ts";
+import { TASKS } from "../../tasks/registry.generated.ts";
+import { runRegisteredTask } from "../../tasks/run-registered.ts";
+import { approvalStatus } from "../../loop/native/approvals-host.ts";
+import type { LoopDefinition } from "../../loop/native/model.ts";
+import { installRunManagerHost, startIssueRuns, startTextRun } from "../../loop/native/run-manager-host.ts";
 import {
   cancelRun,
   liveRuns,
@@ -22,10 +22,10 @@ import {
   subscribe,
   subscribeLoopRunEvents,
   takeRunNotice,
-} from "../run-manager.ts";
-import { isFactoryLoop } from "../factory.ts";
-import { loadLoops } from "../store.ts";
-import { newRunId } from "../worktree-run.ts";
+} from "../../loop/native/run-manager.ts";
+import { isFactoryLoop } from "../../loop/native/factory.ts";
+import { loadLoops } from "../../loop/native/store.ts";
+import { newRunId } from "../../loop/native/worktree-run.ts";
 import type { CheckWorld } from "./check.ts";
 import { DATA_KEYS } from "./key-table.ts";
 import type { KeyEnv } from "./data-keys.ts";

@@ -329,7 +329,7 @@ export function Shell({ initialSection, themeOverride }: ShellProps) {
   useEffect(() => {
     if (!loopRoot || !session.signedIn || gate !== "open" || !features.usable || !isSectionEnabled("loop", features.usable)) return undefined;
     if (typeof __FEATURE_AUTO_TASKS__ === "boolean" && !__FEATURE_AUTO_TASKS__) return undefined;
-    void import("../loop/native/controller/controller-host.ts").then((m) => m.installControllerHost()).catch(() => undefined);
+    void import("../controller/engine/controller-host.ts").then((m) => m.installControllerHost()).catch(() => undefined);
     return undefined;
   }, [loopRoot, session.signedIn, gate, features.usable]);
   // The command-bus scheduler (docs/spec/command-bus.md section 9): not tied to a project or a feature, idle on a core

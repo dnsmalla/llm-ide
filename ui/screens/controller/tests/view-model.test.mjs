@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_LIMITS, newRecord } from "../../loop/native/controller/record.ts";
+import { DEFAULT_LIMITS, newRecord } from "../engine/record.ts";
 import { changeText, viewOf } from "../view-model.ts";
 
 const LIMITS = DEFAULT_LIMITS;

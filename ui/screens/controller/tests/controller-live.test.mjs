@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createLive } from "../native/controller/live.ts";
+import { createLive } from "../engine/live.ts";
 
 /** A fake LiveDeps. `hold` keeps the run pending; `fail` rejects it. `t` is both the fake state and the live API. */
 function live(opts = {}) {

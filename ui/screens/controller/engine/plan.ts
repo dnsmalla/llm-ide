@@ -1,7 +1,7 @@
 // Plan types for the Master Controller. The model returns a plan as structured
 // output; decodePlan is the only gate between that untrusted JSON and the runner,
 // so every union branch is checked here (PLAN_SCHEMA cannot express them).
-import { isRecord } from "../../../../kit/src/decode.ts";
+import { isRecord } from "../../../kit/src/decode.ts";
 
 export const MAX_PLAN_STEPS = 20;
 export const MAX_GOAL_CHARS = 4000;

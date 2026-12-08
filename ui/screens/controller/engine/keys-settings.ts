@@ -1,10 +1,10 @@
 // The three settings keys a plan may set: model routing, UI preferences and desktop preferences. Each one
 // reuses the decoder and the write path of its Settings screen; nothing here re-states that logic.
-import { isRecord } from "../../../../kit/src/decode.ts";
-import { isLanguage } from "../../../settings/app-model.ts";
-import { decodeRoutingSave, decodeRoutingTiers, decodeUserPrefs } from "../../../settings/decoders.ts";
-import { EXTRA_TIERS, TIERS, modelIdProblem } from "../../../settings/routing-model.ts";
-import { decodePrefsView } from "../../../shell/host-prefs.ts";
+import { isRecord } from "../../../kit/src/decode.ts";
+import { isLanguage } from "../../settings/app-model.ts";
+import { decodeRoutingSave, decodeRoutingTiers, decodeUserPrefs } from "../../settings/decoders.ts";
+import { EXTRA_TIERS, TIERS, modelIdProblem } from "../../settings/routing-model.ts";
+import { decodePrefsView } from "../../shell/host-prefs.ts";
 import type { DataKey, KeyEnv, KeyWorld } from "./data-keys.ts";
 
 const ROUTING_FIELDS = ["tiers", "features"];

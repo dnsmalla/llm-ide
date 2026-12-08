@@ -1,7 +1,7 @@
 // The step runner: asks the planner for a plan, has fixed code check it, then runs its steps in order with no person
 // in the loop, saving the record after every step. Every run ends in a record: runController never throws, because
 // the record is the only evidence of what changed.
-import { hostErrorMessage } from "../../../../kit/src/host-error.ts";
+import { hostErrorMessage } from "../../../kit/src/host-error.ts";
 import { checkPlan, type CheckWorld, type PlanProblem } from "./check.ts";
 import { sameValue, type DataKey, type KeyEnv } from "./data-keys.ts";
 import type { ControllerPlan, ControllerStep, RunTarget } from "./plan.ts";

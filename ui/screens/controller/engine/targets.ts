@@ -1,9 +1,9 @@
 // Starts the run a plan step names and waits until that run ends. No person is in the loop: nothing here opens a
 // dialog (a Factory run is checked for approval first, a loop run is started as scheduled and refuses instead), and a
 // run this step did not start is never waited for or cancelled.
-import type { LoopDefinition } from "../model.ts";
-import { loopRunItem, type LoopRunEvent, type RunItem } from "../run-manager.ts";
-import type { ScheduledOutcome } from "../../../tasks/schedule.ts";
+import type { LoopDefinition } from "../../loop/native/model.ts";
+import { loopRunItem, type LoopRunEvent, type RunItem } from "../../loop/native/run-manager.ts";
+import type { ScheduledOutcome } from "../../tasks/schedule.ts";
 import type { RunTarget } from "./plan.ts";
 import type { StepOutcome } from "./run.ts";
 

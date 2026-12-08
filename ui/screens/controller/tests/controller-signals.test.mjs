@@ -5,7 +5,7 @@ import {
   noteControllerRunFinished,
   onControllerRunFinished,
   setControllerBusy,
-} from "../native/controller/signals.ts";
+} from "../engine/signals.ts";
 
 const RUN = { statusCode: "passed", statusSummary: "ok", costUsd: 0.5 };
 

@@ -1,10 +1,10 @@
 // The data-key contract: one allow-listed piece of app data the controller may set. Fixed code checks the
 // value, reads what it would replace, and writes through the path the Settings screen already uses.
-import { isRecord } from "../../../../kit/src/decode.ts";
-import type { LoopDefinition } from "../model.ts";
-import type { LoopFs } from "../store.ts";
-import type { CoreClient } from "../../../shell/core";
-import type { HostInvoke } from "../stage-exec.ts";
+import { isRecord } from "../../../kit/src/decode.ts";
+import type { LoopDefinition } from "../../loop/native/model.ts";
+import type { LoopFs } from "../../loop/native/store.ts";
+import type { CoreClient } from "../../shell/core";
+import type { HostInvoke } from "../../loop/native/stage-exec.ts";
 
 export interface KeyEnv {
   projectRoot: string;

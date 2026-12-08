@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { neverSetReason, sameValue } from "../native/controller/data-keys.ts";
-import { DESKTOP_PREFS, ROUTING_TIERS, UI_PREFS } from "../native/controller/keys-settings.ts";
+import { neverSetReason, sameValue } from "../engine/data-keys.ts";
+import { DESKTOP_PREFS, ROUTING_TIERS, UI_PREFS } from "../engine/keys-settings.ts";
 import { DEFAULT_LOOP_DEFAULTS, DEFAULT_NOTIFY_PREFS, DEFAULT_REMOTE_SERVER } from "../../shell/host-prefs.ts";
 
 const world = { loops: [], taskIds: new Set(), validCron: () => true, hostAvailable: true };

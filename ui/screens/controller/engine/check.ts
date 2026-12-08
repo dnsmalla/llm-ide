@@ -1,9 +1,9 @@
 // The whole-plan check: fixed code that decides, before anything runs and with no person in the loop, whether every
 // step of a model's plan is allowed. It is a security boundary, so it reports every problem rather than stopping at
 // the first: the planner's second try needs all of them.
-import { isRecord } from "../../../../kit/src/decode.ts";
-import { isFactoryLoop } from "../factory.ts";
-import type { LoopDefinition } from "../model.ts";
+import { isRecord } from "../../../kit/src/decode.ts";
+import { isFactoryLoop } from "../../loop/native/factory.ts";
+import type { LoopDefinition } from "../../loop/native/model.ts";
 import { neverSetReason, type DataKey, type KeyWorld } from "./data-keys.ts";
 import type { ControllerPlan, ControllerStep, RunTarget } from "./plan.ts";
 

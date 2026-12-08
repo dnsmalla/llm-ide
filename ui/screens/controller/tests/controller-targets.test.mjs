@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createStartTarget, GONE_GRACE_MS } from "../native/controller/targets.ts";
+import { createStartTarget, GONE_GRACE_MS } from "../engine/targets.ts";
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 

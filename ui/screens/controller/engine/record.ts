@@ -1,10 +1,10 @@
 // The run record: one JSON file per Master Controller run, rewritten after every step. It holds the goal, the plan,
 // each step's status, every data change with its before and after value, and the log, so a run the app was closed
 // during can still be seen and reverted. decodeRecord is the gate for a file read back from disk.
-import type { FsApi } from "../../../explorer/fs";
-import { ensureDir, hostErrorCode } from "../../../../kit/src/host-error.ts";
-import { isRecord } from "../../../../kit/src/decode.ts";
-import { isMissing, isSafeRunId } from "../history.ts";
+import type { FsApi } from "../../explorer/fs";
+import { ensureDir, hostErrorCode } from "../../../kit/src/host-error.ts";
+import { isRecord } from "../../../kit/src/decode.ts";
+import { isMissing, isSafeRunId } from "../../loop/native/history.ts";
 import type { PlanProblem } from "./check.ts";
 import { decodePlan, type ControllerPlan } from "./plan.ts";
 

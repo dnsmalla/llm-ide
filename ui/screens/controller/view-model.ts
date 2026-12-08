@@ -1,7 +1,7 @@
 // The Controller screen's pure view model: turns a run record into the rows, status line and flags the screen shows.
 // No React and no host import, so every rule here is tested with node.
-import { isLiveStatus, type ControllerRecord, type DataChange, type StepStatus } from "../loop/native/controller/record.ts";
-import type { ControllerStep, RunTarget } from "../loop/native/controller/plan.ts";
+import { isLiveStatus, type ControllerRecord, type DataChange, type StepStatus } from "./engine/record.ts";
+import type { ControllerStep, RunTarget } from "./engine/plan.ts";
 
 const CHANGE_TEXT_MAX = 60;
 const MS_PER_MINUTE = 60 * 1000;

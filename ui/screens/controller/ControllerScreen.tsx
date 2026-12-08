@@ -1,16 +1,16 @@
 // The Controller screen: the owner types a goal, presses Start once, then only watches the plan, the changes and the log.
-// The run itself lives in loop/native/controller (the one-run holder); this screen reads its live state and past records.
+// The run itself lives in controller/engine (the one-run holder); this screen reads its live state and past records.
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
 import { Button, ErrorText, Field, Form, ImeGuard, StatusBanner, isImeKey } from "@llmide/ui-kit";
 import { shellBus } from "../shell/bus";
-import { DEFAULT_LIMITS, type ControllerRecord } from "../loop/native/controller/record.ts";
+import { DEFAULT_LIMITS, type ControllerRecord } from "./engine/record.ts";
 import {
   controllerLive,
   pastControllerRuns,
   startController,
   stopController,
   subscribeController,
-} from "../loop/native/controller/controller-host.ts";
+} from "./engine/controller-host.ts";
 import { viewOf, type ControllerView, type StepRow } from "./view-model.ts";
 import "./controller.css";
 

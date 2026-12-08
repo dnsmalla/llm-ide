@@ -12,7 +12,7 @@ import {
   readRecord,
   recordPath,
   writeRecord,
-} from "../native/controller/record.ts";
+} from "../engine/record.ts";
 
 /** A fake RecordFs over an in-memory folder tree, with the host's rules: create is not recursive, write needs a
  * parent folder, `expected_hash: null` means the file must not exist, `force` overwrites, read/list of a missing

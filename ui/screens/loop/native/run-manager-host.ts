@@ -31,7 +31,7 @@ import { decodeShipResults } from "./ship-model.ts";
 import type { ShipStatus } from "../../factory/columns.ts";
 import { cancelRun, configureRunManager, concurrency, heldRunIds, liveRuns, postRunNotice, projectGuardedFs, setRunNote, startRun } from "./run-manager.ts";
 import { sweepLeftoverWorktrees } from "./worktree-sweep.ts";
-import { noteControllerRunFinished } from "./controller/signals.ts";
+import { noteControllerRunFinished } from "../../controller/engine/signals.ts";
 
 let installed = false;
 
