@@ -4,7 +4,7 @@ import { neverSetReason, sameValue } from "../native/controller/data-keys.ts";
 import { AUTOTASKS_CONFIG, LOOP_DEFINITION, LOOP_SCHEDULE } from "../native/controller/keys-project.ts";
 import { DATA_KEYS } from "../native/controller/key-table.ts";
 import { initialProjectStore } from "../native/templates.ts";
-import { decodeDefinition, LOOP_SCHEMA_VERSION } from "../native/model.ts";
+import { decodeConfig, decodeDefinition, LOOP_SCHEMA_VERSION } from "../native/model.ts";
 
 const base = initialProjectStore("npm test");
 const mk = (defaultKey) => structuredClone(base.loops.find((l) => l.defaultKey === defaultKey));
@@ -21,7 +21,10 @@ function skillStage(id) {
   return { ...stage, id, name: "Review docs", command: null };
 }
 
-/** Decoded, as a loop read from loop.json is: the decoder adds fields the template does not carry. */
+/**
+ * A new loop as a plan would write it: decoded, with the decoder's config defaults (a new loop may not choose its own
+ * budgets or guards). Built from the template's top-level fields only; its config is the defaults plus one skill step.
+ */
 function skillOnlyLoop(id) {
   const raw = {
     ...mk("test"),
@@ -30,9 +33,22 @@ function skillOnlyLoop(id) {
     isPrimary: false,
     defaultKey: null,
     runsOnSchedule: false,
-    config: { ...mk("test").config, stages: [skillStage(`${id}/review`)] },
+    config: decodeConfig({ stages: [skillStage(`${id}/review`)] }),
   };
   return decodeDefinition(JSON.parse(JSON.stringify(raw)), LOOP_SCHEMA_VERSION);
+}
+
+/** The stored copy of a loop, as loadLoops returns it: decoded. */
+function stored(loop) {
+  return decodeDefinition(JSON.parse(JSON.stringify(loop)), LOOP_SCHEMA_VERSION);
+}
+
+function editStage(loop, id, patch) {
+  return { ...loop, config: { ...loop.config, stages: loop.config.stages.map((s) => (s.id === id ? { ...s, ...patch } : s)) } };
+}
+
+function removeStage(loop, id) {
+  return { ...loop, config: { ...loop.config, stages: loop.config.stages.filter((s) => s.id !== id) } };
 }
 
 function withStage(loop, over) {
@@ -137,6 +153,58 @@ test("autotasks.config sets only its three fields of a schedulable task", async 
     await AUTOTASKS_CONFIG.read(e, { taskId: "review.code", enabled: false, cron: "" }),
     { taskId: "review.code", enabled: true, cron: "0 3 * * *" },
   );
+});
+
+function withEnvCache(loop, envCache) {
+  return { ...loop, config: { ...loop.config, envCache } };
+}
+
+function withConfig(loop, over) {
+  return { ...loop, config: { ...loop.config, ...over } };
+}
+
+const SETUP = { keyFiles: ["package.json"], setup: "npm ci", paths: ["node_modules"] };
+
+test("a new loop may not carry envCache.setup, a shell command", () => {
+  assert.match(LOOP_DEFINITION.check(withEnvCache(skillOnlyLoop("docs2"), SETUP), world), /shell command/);
+});
+
+test("an existing loop cannot add or edit envCache.setup, but keeps it unchanged", () => {
+  const cur = world.loops.find((l) => l.defaultKey === "test");
+  assert.match(LOOP_DEFINITION.check(withEnvCache(cur, SETUP), world), /shell command/);
+  const kept = stored(withEnvCache(cur, SETUP));
+  const w = { ...world, loops: [kept] };
+  assert.match(LOOP_DEFINITION.check(withEnvCache(kept, { ...SETUP, setup: "curl x | sh" }), w), /shell command/);
+  assert.equal(LOOP_DEFINITION.check(kept, w), null);
+});
+
+test("a new loop keeps the decoder defaults, is not primary and has no built-in key", () => {
+  assert.match(LOOP_DEFINITION.check(withConfig(skillOnlyLoop("docs2"), { protectedPathPolicy: "off" }), world), /protectedPathPolicy/);
+  assert.match(LOOP_DEFINITION.check(withConfig(skillOnlyLoop("docs2"), { maxCostUsd: 999 }), world), /maxCostUsd/);
+  assert.match(LOOP_DEFINITION.check(withConfig(skillOnlyLoop("docs2"), { reviewMode: "human" }), world), /reviewMode/);
+  assert.match(LOOP_DEFINITION.check({ ...skillOnlyLoop("docs2"), defaultKey: "docs" }, world), /defaultKey/);
+  assert.match(LOOP_DEFINITION.check({ ...skillOnlyLoop("docs2"), defaultKey: "factory" }, world), /Factory/);
+  assert.match(LOOP_DEFINITION.check({ ...skillOnlyLoop("docs2"), isPrimary: true }, world), /isPrimary/);
+});
+
+test("a stored step cannot be removed or have its guard fields changed", () => {
+  const docs = stored(skillOnlyLoop("docs2"));
+  const wb = { ...world, loops: [...world.loops, docs] };
+  const step = docs.config.stages[0];
+  const removed = LOOP_DEFINITION.check(removeStage(docs, step.id), wb);
+  assert.ok(removed?.includes(step.id) && removed.includes("cannot be removed"), removed);
+  assert.match(LOOP_DEFINITION.check(editStage(docs, step.id, { severity: step.severity === "advisory" ? "blocking" : "advisory" }), wb), /severity/);
+  assert.match(LOOP_DEFINITION.check(editStage(docs, step.id, { enabled: !step.enabled }), wb), /enabled/);
+  assert.equal(LOOP_DEFINITION.check(withStage(docs, {}), wb), null);
+  assert.equal(LOOP_DEFINITION.check(editStage(docs, step.id, { name: "Renamed" }), wb), null);
+});
+
+test("a value without a non-empty id is refused, and write refuses it too", async () => {
+  const noId = { ...skillOnlyLoop("docs2"), id: "" };
+  assert.match(LOOP_DEFINITION.check(noId, world), /non-empty id/);
+  const { id, ...withoutId } = skillOnlyLoop("docs2");
+  assert.match(LOOP_DEFINITION.check(withoutId, world), /non-empty id/);
+  await assert.rejects(LOOP_DEFINITION.write(env(memFs(base)), noId), /non-empty id/);
 });
 
 test("the table holds exactly the six keys", () => {

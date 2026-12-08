@@ -2,7 +2,7 @@
 // check is a security boundary: it decides what a plan may change without a person, so every refusal names the field.
 import { isRecord } from "../../../../kit/src/decode.ts";
 import { isFactoryLoop } from "../factory.ts";
-import { decodeDefinition, LOOP_SCHEMA_VERSION, type LoopDefinition, type LoopProjectStore } from "../model.ts";
+import { decodeConfig, decodeDefinition, LOOP_SCHEMA_VERSION, type LoopDefinition, type LoopProjectStore } from "../model.ts";
 import { loadSchedule, saveSchedule } from "../loop-schedule.ts";
 import { loadLoops, saveLoops, type LoopFs } from "../store.ts";
 import { defaultTaskState, loadTaskState, saveTaskState, type TaskConfig } from "../../../tasks/store.ts";
@@ -36,7 +36,23 @@ function changedFieldRefusal(stored: LoopDefinition, loop: LoopDefinition): stri
   return null;
 }
 
-/** The first command-running step that is new or differs from the stored step with the same id, or null. */
+const NOT_A_LOOP = "loop.definition is not a loop definition.";
+const ID_REFUSAL = "loop.definition needs a non-empty id: it names the one loop to add or replace.";
+const STAGE_LOCKED_FIELDS: readonly string[] = ["kind", "severity", "enabled", "allowsRepair", "reviewAfter"];
+
+/** Why a value cannot be a loop definition the controller acts on, or null. */
+function valueRefusal(value: unknown): string | null {
+  if (decodeDefinition(value, LOOP_SCHEMA_VERSION) === null) return NOT_A_LOOP;
+  // Without a stored id the decoder invents a new one on every call, so check, read and write would disagree.
+  const hasId = isRecord(value) && typeof value.id === "string" && value.id.trim() !== "";
+  return hasId ? null : ID_REFUSAL;
+}
+
+function decodeLoopValue(value: unknown): LoopDefinition | null {
+  return valueRefusal(value) === null ? decodeDefinition(value, LOOP_SCHEMA_VERSION) : null;
+}
+
+/** The first step that runs a command and is new or differs from the stored step with the same id, or null. */
 function commandRefusal(loop: LoopDefinition, stored: LoopDefinition | undefined): string | null {
   const storedSteps = new Map((stored?.config.stages ?? []).map((s) => [s.id, s]));
   for (const stage of loop.config.stages) {
@@ -48,9 +64,43 @@ function commandRefusal(loop: LoopDefinition, stored: LoopDefinition | undefined
   return null;
 }
 
+/** envCache.setup is a shell string the run executes, so it is a command like a step: refused unless stored unchanged. */
+function envSetupRefusal(loop: LoopDefinition, stored: LoopDefinition | undefined): string | null {
+  if ((loop.config.envCache?.setup ?? "").trim() === "") return null;
+  if (stored !== undefined && sameValue(stored.config.envCache, loop.config.envCache)) return null;
+  return `“${loop.name}” sets envCache.setup, a shell command run before its runs: the controller cannot add or change one.`;
+}
+
+/** A new loop may not choose its own guards: it is not primary, has no built-in key, and keeps the decoder's config defaults. */
+function newLoopRefusal(loop: LoopDefinition): string | null {
+  if (loop.isPrimary) return `isPrimary of a new loop must be false: the controller cannot make “${loop.name}” the primary loop.`;
+  if (loop.defaultKey !== null) return `defaultKey of a new loop must be null: only the built-in loops have one.`;
+  const defaults: Record<string, unknown> = { ...decodeConfig({}) };
+  const actual: Record<string, unknown> = { ...loop.config };
+  for (const key of [...new Set([...Object.keys(defaults), ...Object.keys(actual)])].sort()) {
+    if (CONFIG_EDITABLE_FIELDS.has(key) || sameValue(actual[key], defaults[key])) continue;
+    return `"${key}" of a new loop must keep its default: the controller cannot choose a loop's own guards or budgets.`;
+  }
+  return null;
+}
+
+/** A stored step stays: it cannot be removed, and its kind, severity, enabled, allowsRepair and reviewAfter cannot change. */
+function stageRefusal(loop: LoopDefinition, stored: LoopDefinition): string | null {
+  const now = new Map(loop.config.stages.map((s) => [s.id, s]));
+  for (const before of stored.config.stages) {
+    const after = now.get(before.id);
+    if (after === undefined) return `step "${before.id}" cannot be removed by the controller.`;
+    const was: Record<string, unknown> = { ...before };
+    const is: Record<string, unknown> = { ...after };
+    const changed = STAGE_LOCKED_FIELDS.find((field) => !sameValue(was[field], is[field]));
+    if (changed !== undefined) return `step "${before.id}" cannot change "${changed}" by the controller.`;
+  }
+  return null;
+}
+
 function loopRefusal(value: unknown, world: KeyWorld): string | null {
-  const loop = decodeDefinition(value, LOOP_SCHEMA_VERSION);
-  if (loop === null) return "loop.definition is not a loop definition.";
+  const loop = decodeLoopValue(value);
+  if (loop === null) return valueRefusal(value) ?? NOT_A_LOOP;
   if (isFactoryLoop(loop)) return "The Factory loop cannot be set by the controller: start it with ▶ Run and pick a work item.";
   if (loop.runsOnSchedule && loop.config.workMode === "one") {
     return `“${loop.name}” is set to run one item you name, so it cannot run on a schedule.`;
@@ -58,11 +108,11 @@ function loopRefusal(value: unknown, world: KeyWorld): string | null {
   // Both sides go through the decoder, so a field the decoder defaults (issueTrail, say) is equal on both.
   const found = world.loops.find((l) => l.id === loop.id);
   const stored = found === undefined ? undefined : decodeDefinition(found, LOOP_SCHEMA_VERSION) ?? undefined;
-  if (stored !== undefined) {
-    const changed = changedFieldRefusal(stored, loop);
-    if (changed !== null) return changed;
-  }
-  return commandRefusal(loop, stored);
+  return commandRefusal(loop, stored)
+    ?? envSetupRefusal(loop, stored)
+    ?? (stored === undefined
+      ? newLoopRefusal(loop)
+      : changedFieldRefusal(stored, loop) ?? stageRefusal(loop, stored));
 }
 
 /** The stored loop file. Null when there is none; a corrupt file throws, since the controller never repairs it. */
@@ -87,14 +137,14 @@ export const LOOP_DEFINITION: DataKey = {
   },
   check: (value, world) => loopRefusal(value, world),
   async read(env: KeyEnv, value: unknown) {
-    const loop = decodeDefinition(value, LOOP_SCHEMA_VERSION);
+    const loop = decodeLoopValue(value);
     if (loop === null) return null;
     const stored = await readStore(env.fs);
     return stored?.store.loops.find((l) => l.id === loop.id) ?? null;
   },
   async write(env: KeyEnv, value: unknown) {
-    const loop = decodeDefinition(value, LOOP_SCHEMA_VERSION);
-    if (loop === null) throw new Error("loop.definition: the value is not a loop definition");
+    const loop = decodeLoopValue(value);
+    if (loop === null) throw new Error(valueRefusal(value) ?? NOT_A_LOOP);
     const stored = await readStore(env.fs);
     if (stored === null) throw new Error(MISSING_LOOP_FILE);
     const { store, hash } = stored;
@@ -103,9 +153,11 @@ export const LOOP_DEFINITION: DataKey = {
     else store.loops[at] = loop;
     await saveLoops(env.fs, store, hash);
   },
+  // Puts back a loop a run itself added (rollback and Revert). It is never reachable from a plan step, and it is not
+  // gated by `check`: the removal is the undo of the controller's own write.
   async remove(env: KeyEnv, value: unknown) {
-    const loop = decodeDefinition(value, LOOP_SCHEMA_VERSION);
-    if (loop === null) throw new Error("loop.definition: the value is not a loop definition");
+    const loop = decodeLoopValue(value);
+    if (loop === null) throw new Error(valueRefusal(value) ?? NOT_A_LOOP);
     const stored = await readStore(env.fs);
     if (stored === null) return;
     const { store, hash } = stored;
