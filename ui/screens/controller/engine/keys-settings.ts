@@ -151,11 +151,14 @@ function loopDefaultsRefusal(value: unknown): string | null {
   return sameValue(value, decodeLoopDefaults(value)) ? null : "desktop.prefs loopDefaults has a field missing or out of range.";
 }
 
+/** Every present field is checked; the first refusal in this order is returned, and null only when all pass. */
 function desktopFieldsCheck(value: Record<string, unknown>): string | null {
-  if (value.theme !== undefined && !THEMES.some((t) => t === value.theme)) return "desktop.prefs theme must be dark, light or midnight.";
-  if (value.notifications !== undefined) return notificationsRefusal(value.notifications);
-  if (value.loopDefaults !== undefined) return loopDefaultsRefusal(value.loopDefaults);
-  return null;
+  const themeRefusal = value.theme !== undefined && !THEMES.some((t) => t === value.theme)
+    ? "desktop.prefs theme must be dark, light or midnight."
+    : null;
+  const notificationsResult = value.notifications !== undefined ? notificationsRefusal(value.notifications) : null;
+  const loopDefaultsResult = value.loopDefaults !== undefined ? loopDefaultsRefusal(value.loopDefaults) : null;
+  return themeRefusal ?? notificationsResult ?? loopDefaultsResult;
 }
 
 export const DESKTOP_PREFS: DataKey = {

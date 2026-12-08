@@ -139,3 +139,15 @@ test("the desktop.prefs example and a theme change pass check", () => {
   assert.equal(DESKTOP_PREFS.check(DESKTOP_PREFS.example, world), null);
   assert.equal(DESKTOP_PREFS.check({ theme: "dark" }, world), null);
 });
+
+test("desktop.prefs check validates every present field, not only the first", () => {
+  const validNotify = { approvals: false, tasks: true, sync: true, updates: true, core: true };
+  const badLoop = { ...decodeLoopDefaults({}), maxIterations: 99 };
+  assert.match(DESKTOP_PREFS.check({ notifications: validNotify, loopDefaults: badLoop }, world), /loopDefaults/);
+  assert.match(DESKTOP_PREFS.check({ notifications: { approvals: "yes" }, loopDefaults: decodeLoopDefaults({}) }, world), /notifications/);
+  assert.equal(
+    DESKTOP_PREFS.check({ theme: "dark", notifications: validNotify, loopDefaults: decodeLoopDefaults({}) }, world),
+    null,
+  );
+  assert.match(DESKTOP_PREFS.check({ theme: "neon", notifications: validNotify }, world), /theme/);
+});
