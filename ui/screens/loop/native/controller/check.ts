@@ -70,7 +70,8 @@ function loopTargetReason(target: LoopTarget, made: ReadonlySet<string>, world: 
   }
   const taskProblem = target.task === undefined ? null : tooLong("the loop task", target.task, MAX_TASK_CHARS);
   if (taskProblem !== null) return taskProblem;
-  // A loop made earlier in this plan has no commands (its own check refuses them), so it needs no approval.
+  // `made` holds only ids no stored loop has, so a new loop has no stored commands to approve. A loop that
+  // exists keeps its stored commands and review mode, so it always goes through the rules below.
   if (made.has(target.loopId)) return null;
   if (existing === undefined) return `loop "${target.loopId}" does not exist and no earlier step makes it.`;
   if (world.loopApproved.get(target.loopId) !== true) {
@@ -133,7 +134,8 @@ export function checkPlan(plan: ControllerPlan, world: CheckWorld, keys: readonl
       return;
     }
     const loopId = madeLoopId(step);
-    if (loopId !== null) made.add(loopId);
+    // An id that a stored loop already has is a rewrite, not a new loop: it keeps the approval and review rules.
+    if (loopId !== null && !world.loops.some((l) => l.id === loopId)) made.add(loopId);
   });
   return problems;
 }

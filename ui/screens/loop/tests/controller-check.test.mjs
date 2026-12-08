@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { checkPlan, MAX_BODY_CHARS, MAX_TASK_CHARS, MAX_TITLE_CHARS } from "../native/controller/check.ts";
 import { DATA_KEYS } from "../native/controller/key-table.ts";
 import { initialProjectStore } from "../native/templates.ts";
-import { decodeDefinition, LOOP_SCHEMA_VERSION } from "../native/model.ts";
+import { decodeConfig, decodeDefinition, LOOP_SCHEMA_VERSION } from "../native/model.ts";
 
 const base = initialProjectStore("npm test");
 const mk = (defaultKey) => structuredClone(base.loops.find((l) => l.defaultKey === defaultKey));
@@ -16,7 +16,7 @@ function skillStage(id) {
   return { ...stage, id, name: "Review docs", command: null };
 }
 
-/** Decoded, as a loop read from loop.json is: the decoder adds fields the template does not carry. */
+/** A new loop with one skill stage. Its config is the decoder's defaults, as a new loop must keep them. */
 function skillOnlyLoop(id) {
   const raw = {
     ...mk("test"),
@@ -25,7 +25,7 @@ function skillOnlyLoop(id) {
     isPrimary: false,
     defaultKey: null,
     runsOnSchedule: false,
-    config: { ...mk("test").config, stages: [skillStage(`${id}/review`)] },
+    config: { ...decodeConfig({}), stages: [skillStage(`${id}/review`)] },
   };
   return decodeDefinition(JSON.parse(JSON.stringify(raw)), LOOP_SCHEMA_VERSION);
 }
@@ -75,6 +75,16 @@ test("a loop made earlier in the plan can be run later, not before", () => {
   const make = dataStep("loop.definition", skillOnlyLoop("docs2"));
   assert.deepEqual(checkPlan(plan(make, runLoop("docs2")), world, DATA_KEYS), []);
   assert.equal(checkPlan(plan(runLoop("docs2"), make), world, DATA_KEYS)[0].step, 1);
+});
+
+test("rewriting an existing loop earlier in the plan does not skip its approval or review rules", () => {
+  const renamed = { ...unapprovedLoop, name: "Renamed" };
+  const p1 = checkPlan(plan(dataStep("loop.definition", renamed), runLoop("unapproved")), world, DATA_KEYS);
+  assert.match(p1.find((x) => x.step === 2)?.reason ?? "", /approv/);
+  const p2 = checkPlan(plan(dataStep("loop.definition", unapprovedLoop), runLoop("unapproved")), world, DATA_KEYS);
+  assert.match(p2.find((x) => x.step === 2)?.reason ?? "", /approv/);
+  const p3 = checkPlan(plan(dataStep("loop.definition", humanLoop), runLoop("humanReview")), world, DATA_KEYS);
+  assert.match(p3.find((x) => x.step === 2)?.reason ?? "", /person/);
 });
 
 test("a loop made by a step that has a problem does not count", () => {
