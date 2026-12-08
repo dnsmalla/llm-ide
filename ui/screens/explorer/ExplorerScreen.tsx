@@ -495,7 +495,7 @@ export function ExplorerScreen({ active, projectRoot, mode, onOpenServerFolder, 
           onContextMenu={(id, x, y) => setMenu({ x, y, target: { kind: "tab", id } })}
         />
         <EditorPane controller={controller} snap={snap} loadEditor={loadEditor} editorRef={editorRef} onCloseTab={closeTab} serverFiles={serverFiles} />
-        {TERMINAL_BUILT && dockEver && runtime && (
+        {active && TERMINAL_BUILT && dockEver && runtime && (
           <TerminalDock
             manager={terminal}
             runtime={runtime}

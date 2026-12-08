@@ -201,12 +201,18 @@ interface PaneProps {
 function TerminalPane({ id, manager, runtime, visible, exited, scrollback, confirmPaste, onRestart }: PaneProps) {
   const el = useRef<HTMLDivElement>(null);
   const view = useRef<TermView | null>(null);
+  const started = useRef(false);
+  const disposeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
 
   useEffect(() => {
     const host = el.current;
     if (!host) return;
+    if (disposeTimer.current !== null) {
+      clearTimeout(disposeTimer.current);
+      disposeTimer.current = null;
+    }
     let gone = false;
     let backlog = 0;
     const ack = new AckBatcher((n) => {
@@ -214,7 +220,7 @@ function TerminalPane({ id, manager, runtime, visible, exited, scrollback, confi
       if (h) void h.ack(n);
       else backlog += n;
     });
-    const v = runtime.create(host, {
+    const v = view.current ?? runtime.create(host, {
       scrollback,
       isMac: isMac(),
       onTitle: (title) => manager.setTitle(id, title),
@@ -248,24 +254,33 @@ function TerminalPane({ id, manager, runtime, visible, exited, scrollback, confi
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(refit) : null;
     ro?.observe(host);
     const { cols, rows } = v.fit();
-    void manager
-      .start(id, Math.max(2, cols), Math.max(2, rows), (bytes) => v.write(bytes, () => ack.processed(bytes.length)))
-      .then((h) => {
-        if (!h) return;
-        if (gone) return;
-        if (backlog > 0) {
-          void h.ack(backlog);
-          backlog = 0;
-        }
-        if (visibleRef.current) v.focus();
-      });
+    if (!started.current) {
+      started.current = true;
+      void manager
+        .start(id, Math.max(2, cols), Math.max(2, rows), (bytes) => v.write(bytes, () => ack.processed(bytes.length)))
+        .then((h) => {
+          if (!h) return;
+          if (gone) return;
+          if (backlog > 0) {
+            void h.ack(backlog);
+            backlog = 0;
+          }
+          if (visibleRef.current) v.focus();
+        });
+    }
     return () => {
       gone = true;
       cancelAnimationFrame(raf);
       ro?.disconnect();
       ack.flush();
-      v.dispose();
-      view.current = null;
+      // React StrictMode runs effect, cleanup, effect in one go. Defer disposal one tick so the
+      // second mount can reuse the view (and its shell); a real unmount still disposes it.
+      disposeTimer.current = setTimeout(() => {
+        if (view.current !== v) return;
+        view.current = null;
+        started.current = false;
+        v.dispose();
+      }, 0);
     };
     // The pane lives exactly as long as its tab.
     // eslint-disable-next-line react-hooks/exhaustive-deps

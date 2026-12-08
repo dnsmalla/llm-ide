@@ -71,6 +71,7 @@ export class TerminalManager {
   private snap: DockState = { phase: "loading", status: null, error: null, tabs: [], active: null, retryMessage: null };
   private listeners = new Set<() => void>();
   private handles = new Map<number, PtyHandle>();
+  private starts = new Map<number, Promise<PtyHandle | null>>();
   private nextId = 1;
   private disposed = false;
 
@@ -123,8 +124,21 @@ export class TerminalManager {
     return id;
   }
 
-  /** Spawns the shell for a tab once its view has a size. Resolves the handle, or null on failure. */
+  /** Spawns the shell for a tab once its view has a size. Resolves the handle, or null on failure.
+   *  Concurrent calls for the same tab (React StrictMode, or a second dock) share one spawn. */
   async start(id: number, cols: number, rows: number, onBytes: (b: Uint8Array) => void): Promise<PtyHandle | null> {
+    const pending = this.starts.get(id);
+    if (pending) return pending;
+    const promise = this.startOnce(id, cols, rows, onBytes);
+    this.starts.set(id, promise);
+    try {
+      return await promise;
+    } finally {
+      if (this.starts.get(id) === promise) this.starts.delete(id);
+    }
+  }
+
+  private async startOnce(id: number, cols: number, rows: number, onBytes: (b: Uint8Array) => void): Promise<PtyHandle | null> {
     const tab = this.snap.tabs.find((t) => t.id === id);
     if (!tab || tab.state !== "starting") return null;
     // A shell that exits before `spawn` resolves reports it here; applied once the tab is running.
