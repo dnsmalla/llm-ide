@@ -242,6 +242,7 @@ async function answerQuestion({ userId, projectRoot, args, attending, signal, de
   if (signal?.aborted) throw fail('cancelled', 'cancelled');
   const report = reports[0];
   if (!report) throw fail('TASK_FAILED', `${who.speaker} could not read its evidence.`);
+  const role = typeof deps.roleCard === 'function' ? deps.roleCard(report, { userId }) : '';
   const call = await callMeetingModel({
     userId,
     prompt: ASK_PROMPT.render({
@@ -249,6 +250,7 @@ async function answerQuestion({ userId, projectRoot, args, attending, signal, de
       status: report.status,
       facts: sanitizeForPrompt(report.facts.map((f) => `- ${cleanFact(f)}`).join('\n')),
       question: sanitizeForPrompt(cleanFact(question)),
+      roleCard: sanitizeForPrompt(role || 'No role card is available; use the evidence only.'),
     }),
     promptRef: ASK_PROMPT.ref,
     maxTokens: 500,
@@ -327,6 +329,7 @@ export async function runStatusMeeting({ userId, projectRoot, args = {}, signal,
       repo: sanitizeForPrompt(cleanFact(repo)),
       agents: cleanFact(names.join(', ')),
       evidence: sanitizeForPrompt(JSON.stringify(reports.map((r) => ({ speaker: speakerOf(r), status: r.status, facts: r.facts.map(cleanFact) })))),
+      roleCards: sanitizeForPrompt(typeof deps.roleCards === 'function' ? deps.roleCards(reports, { userId }) : 'No per-agent role cards are available; use the evidence only.'),
     }),
     promptRef: PROMPT.ref,
     maxTokens: 1500,

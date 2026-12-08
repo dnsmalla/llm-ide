@@ -57,6 +57,8 @@ function harness({ runClaude, ackEnabled = true, tier = null, route = null, usag
     finalize: (userId, sessionId, final) => { seen.finalized.push({ userId, sessionId, final }); return { sessionId, finalized: true }; },
     ingest: (userId, meeting) => { seen.ingested.push({ userId, meeting }); },
     ackEnabled: () => ackEnabled,
+    roleCard: (report) => `ROLE skills/meeting-${report.area === 'selfHeal' ? 'self-heal' : report.area}`,
+    roleCards: (reports) => `${reports.map((r) => `ROLE skills/meeting-${r.area === 'selfHeal' ? 'self-heal' : r.area}`).join('\n')}\nROLE skills/meeting-moderator`,
   };
   return { seen, deps, run: (over = {}) => runStatusMeeting({ userId: 'u1', projectRoot: '/p', deps, ...over }) };
 }
@@ -70,6 +72,9 @@ test('the meeting is the model\'s discussion framed by statuses the collectors d
   // The model is given each agent under the name it speaks with, never an internal id.
   assert.ok(h.seen.prompts[0].includes(JSON.stringify(reports.map((r, i) => ({ speaker: AGENTS[i], status: r.status, facts: r.facts })))));
   assert.ok(h.seen.prompts[0].includes('These agents attend: Docs agent, Code agent, Graph agent, Self-Heal agent.'));
+  for (const id of ['meeting-docs', 'meeting-code', 'meeting-graph', 'meeting-self-heal', 'meeting-moderator']) {
+    assert.ok(h.seen.prompts[0].includes(`ROLE skills/${id}`), id);
+  }
   assert.deepEqual([h.seen.collect.agents, h.seen.collect.custom], [['docs', 'code', 'graph', 'selfHeal'], []]);
   assert.ok(h.seen.prompts[0].includes('Repository: demo'));
   assert.equal(h.seen.opts[0].promptRef, PROMPT_REF);
@@ -301,7 +306,7 @@ test('a question is answered by the one agent the user called, from its own fres
   const out = await h.run({ args: { ask: 'Code agent, what is uncommitted?' } });
   assert.deepEqual([h.seen.collect.agents, h.seen.collect.custom], [['code'], []], 'only the called agent reads its evidence');
   assert.equal(h.seen.prompts.length, 1, 'one model call');
-  for (const part of ['You are Code agent,', 'Your status: warn', `- ${CODE_FACT}`, "The user's question: Code agent, what is uncommitted?"]) {
+  for (const part of ['You are Code agent,', 'Your status: warn', `- ${CODE_FACT}`, "The user's question: Code agent, what is uncommitted?", 'ROLE skills/meeting-code']) {
     assert.ok(h.seen.prompts[0].includes(part), part);
   }
   assert.equal(h.seen.opts[0].promptRef, ASK_PROMPT_REF);
@@ -442,8 +447,8 @@ test('the ask prompt fences its facts and the question, and a question cannot fo
   assert.equal(prompt.split('<<<END>>>').length, 2, 'the question cannot close the fence');
   assert.doesNotMatch(prompt, /\n- Injected/);
   assert.equal(h.seen.opts[0].promptRef, ASK_PROMPT_REF);
-  assert.match(ASK_PROMPT_REF, /^status-meeting-ask@2$/);
-  assert.match(PROMPT_REF, /^status-meeting@3$/);
+  assert.match(ASK_PROMPT_REF, /^status-meeting-ask@3$/);
+  assert.match(PROMPT_REF, /^status-meeting@4$/);
 });
 
 test('saving the same chat twice files it under one id (ingest and archive), a changed chat as a new meeting', async () => {

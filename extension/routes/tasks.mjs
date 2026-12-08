@@ -51,6 +51,17 @@ const DEFAULT_PORTS = Object.freeze({
 
 const MODEL_RE = /^[A-Za-z0-9._:/[\]-]{1,128}$/;
 
+/** The status meeting's per-agent role cards, loaded on the first meeting request (never at boot). */
+async function meetingRoleDeps() {
+  try {
+    const { meetingRoleCards, roleCard } = await import('../llm_agent/meeting-roles.mjs');
+    return { roleCards: meetingRoleCards, roleCard };
+  } catch {
+    // A broken skill module must not refuse the meeting: the task falls back to a neutral role card.
+    return {};
+  }
+}
+
 // The agent runner's port per bus kind: the engine, git and spawn come from `ports`; agents/ never imports them.
 const AGENT_PORTS = Object.freeze({
   review: async ({ task, userId, projectRoot, projectId, args, signal, emit, ports }) => {
@@ -226,6 +237,9 @@ export async function handleTaskRoutes(req, res, ctx) {
     },
     // A test replaces the meeting itself through `ctx.taskPorts`; the router never does.
     ...(ports.runStatusMeeting ? { runStatusMeeting: ports.runStatusMeeting } : {}),
+    // Lazy: the meeting role cards read the agent-kit skills. The import stays off the boot path and
+    // agents/ never imports llm_agent/ (ESLint boundary); the route is the only layer that may.
+    ...(task.id === 'meeting.repo_status' ? await meetingRoleDeps() : {}),
     ...(port ? { runAgent: (run) => port({ ...run, ports, projectId: raw.projectId ?? null }) } : {}),
     ...(task.runner?.needs ?? []).reduce((acc, need) => ({ ...acc, ...NEEDS[need]?.(userId) }), {}),
   };

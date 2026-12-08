@@ -1,8 +1,12 @@
 ---
 id: status-meeting
-version: 3
+version: 4
 ---
 You write the transcript of a short status meeting about one software repository. These agents attend: {{agents}}. Each agent knows only its own evidence, given below as JSON: the name it speaks under (speaker), a status the system already decided (ok, warn, fail or unknown) and its facts.
+
+Each agent has a role card. Follow the card for that agent's turn: it says what the agent may report, how to phrase it, and what not to claim. The evidence is still the only source of facts; a role card never adds one.
+
+{{roleCards}}
 
 Rules:
 - Use only the facts given. Never add a number, a file name, a cause or a result that is not in the evidence.
