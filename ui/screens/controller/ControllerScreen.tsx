@@ -11,7 +11,8 @@ import {
   stopController,
   subscribeController,
 } from "./engine/controller-host.ts";
-import { viewOf, type ControllerView, type StepRow } from "./view-model.ts";
+import type { SectionProps } from "@llmide/screens/shell";
+import { shownRecord, viewOf, type ControllerView, type StepRow } from "./view-model.ts";
 import "./controller.css";
 
 const GOAL_LINE_MAX = 80;
@@ -36,7 +37,7 @@ function sectionForRun(kind: string | null): "loop" | "conflicts" {
   return kind === "factory" || kind === "factoryIssue" ? "conflicts" : "loop";
 }
 
-export default function ControllerScreen(): ReactNode {
+export default function ControllerScreen({ projectRoot }: Pick<SectionProps, "projectRoot">): ReactNode {
   const live = useSyncExternalStore(subscribeController, controllerLive, controllerLive);
   const [goal, setGoal] = useState("");
   const [minutes, setMinutes] = useState(String(DEFAULT_LIMITS.minutes));
@@ -65,6 +66,8 @@ export default function ControllerScreen(): ReactNode {
   useEffect(() => {
     if (wasBusy.current && !live.busy) refreshPast();
     wasBusy.current = live.busy;
+    // An error from a start refused while a run was going must not outlive the form that showed it.
+    setFormError(null);
   }, [live.busy, refreshPast]);
 
   const onStart = (): void => {
@@ -85,8 +88,8 @@ export default function ControllerScreen(): ReactNode {
     onStart();
   };
 
-  const shown = live.busy ? live.record : (picked ?? live.record);
-  const view: ControllerView | null = shown ? viewOf(shown, live.busy, new Date()) : null;
+  const { record: shown, live: isLive, starting } = shownRecord(live, picked, projectRoot);
+  const view: ControllerView | null = shown ? viewOf(shown, isLive, new Date()) : null;
 
   return (
     <section className="ctl" aria-label="Controller">
@@ -122,7 +125,14 @@ export default function ControllerScreen(): ReactNode {
         </Form>
       ) : null}
 
-      {view && shown ? (
+      {starting ? (
+        <article className="ctl-record" aria-label="Run">
+          <p className="ctl-status" role="status">Starting…</p>
+          <Button tone="danger" onClick={stopController}>Stop</Button>
+        </article>
+      ) : null}
+
+      {!starting && view && shown ? (
         <RecordView record={shown} view={view} onStop={stopController} />
       ) : null}
 
@@ -181,7 +191,7 @@ function RecordView({ record, view, onStop }: {
 
       {view.problems.length > 0 ? (
         <div className="ctl-problems">
-          {view.problems.map((p) => <StatusBanner key={p} severity="error" message={p} />)}
+          {view.problems.map((p, i) => <StatusBanner key={`${i}:${p}`} severity="error" message={p} />)}
         </div>
       ) : null}
 

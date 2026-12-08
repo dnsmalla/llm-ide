@@ -34,6 +34,33 @@ export interface ControllerView {
   canRevert: boolean;
 }
 
+export interface ShownRecord {
+  record: ControllerRecord | null;
+  /** True when `record` is the run going on now (Stop applies). */
+  live: boolean;
+  /** True while a run is busy but its first record has not arrived: show "Starting…" and Stop, nothing else. */
+  starting: boolean;
+}
+
+/** Decides what the Controller screen shows.
+ *
+ * While a run is busy only the live record counts (a finished record there is the previous run's, so it is starting);
+ * `picked` is ignored. Otherwise the picked record, else the last record, is shown, but only one of the open project.
+ */
+export function shownRecord(
+  live: { record: ControllerRecord | null; busy: boolean },
+  picked: ControllerRecord | null,
+  activeProject: string | null,
+): ShownRecord {
+  if (live.busy) {
+    if (live.record === null || !isLiveStatus(live.record.status)) return { record: null, live: true, starting: true };
+    return { record: live.record, live: true, starting: false };
+  }
+  const candidate = picked ?? live.record;
+  const visible = candidate !== null && candidate.projectRoot === activeProject ? candidate : null;
+  return { record: visible, live: false, starting: false };
+}
+
 /** `live` = this record is the run going on now. */
 export function viewOf(record: ControllerRecord, live: boolean, now: Date): ControllerView {
   return {

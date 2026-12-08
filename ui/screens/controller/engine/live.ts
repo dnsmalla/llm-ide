@@ -76,7 +76,8 @@ export function createLive(d: LiveDeps): {
       signal: controller.signal,
     };
     d.onBusy(true);
-    publish({ record: current.record, busy: true });
+    // The previous run's record is dropped: until this run's first change arrives, a view must not show it as the live run.
+    publish({ record: null, busy: true });
     try {
       d.run(input, (record) => publish({ record, busy: true })).then(
         (record) => finish(record),

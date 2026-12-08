@@ -157,3 +157,31 @@ test("projectChanged keeps a run whose project is still open", () => {
   l.projectChanged();
   assert.equal(l.inputs[0].signal.aborted, false);
 });
+
+test("a new start drops the previous run's record until its own first change arrives", async () => {
+  const previous = { id: "run-1", goal: "old", status: "passed", changes: [] };
+  const fresh = { id: "run-2", goal: "new", status: "planning", changes: [] };
+  const onChanges = [];
+  let calls = 0;
+  const l = createLive({
+    activeProject: () => "/p",
+    newId: () => "run",
+    now: () => new Date(0),
+    setTimeout: () => 1,
+    clearTimeout() {},
+    onBusy() {},
+    run(input, onChange) {
+      calls += 1;
+      onChanges.push(onChange);
+      return calls === 1 ? Promise.resolve(previous) : new Promise(() => {});
+    },
+  });
+  assert.deepEqual(l.start("first", {}), { ok: true });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(l.get(), { record: previous, busy: false });
+  assert.deepEqual(l.start("second", {}), { ok: true });
+  assert.deepEqual(l.get(), { record: null, busy: true });
+  onChanges[1](fresh);
+  assert.equal(l.get().record, fresh);
+  assert.equal(l.get().busy, true);
+});

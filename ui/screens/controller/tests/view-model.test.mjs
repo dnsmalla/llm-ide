@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULT_LIMITS, newRecord } from "../engine/record.ts";
-import { changeText, viewOf } from "../view-model.ts";
+import { changeText, shownRecord, viewOf } from "../view-model.ts";
 
 const LIMITS = DEFAULT_LIMITS;
 const STEP_ROW = (status, runId = null, note = "") => ({ status, note, runId, costUsd: null });
@@ -124,4 +124,32 @@ test("plan problems for step 0 read as Plan", () => {
   const record = refusedRecord();
   record.problems = [{ step: 0, reason: "The plan is empty." }];
   assert.deepEqual(viewOf(record, false, new Date()).problems, ["Plan: The plan is empty."]);
+});
+
+test("busy with a finished record is starting: the previous run is never shown as live", () => {
+  const finished = refusedRecord();
+  const v = shownRecord({ record: finished, busy: true }, null, "/p");
+  assert.deepEqual(v, { record: null, live: true, starting: true });
+});
+
+test("busy with no record yet is starting", () => {
+  assert.deepEqual(shownRecord({ record: null, busy: true }, null, "/p"), { record: null, live: true, starting: true });
+});
+
+test("busy with a running record shows that record as live, ignoring a picked one", () => {
+  const running = runningRecord();
+  const picked = refusedRecord();
+  assert.deepEqual(shownRecord({ record: running, busy: true }, picked, "/p"), { record: running, live: true, starting: false });
+});
+
+test("not busy with a record of another project shows nothing", () => {
+  const record = refusedRecord();
+  assert.deepEqual(shownRecord({ record, busy: false }, null, "/other"), { record: null, live: false, starting: false });
+});
+
+test("not busy with a picked record of this project shows the picked one", () => {
+  const picked = refusedRecord();
+  const last = runningRecord();
+  assert.deepEqual(shownRecord({ record: last, busy: false }, picked, "/p"), { record: picked, live: false, starting: false });
+  assert.deepEqual(shownRecord({ record: last, busy: false }, null, "/p"), { record: last, live: false, starting: false });
 });
