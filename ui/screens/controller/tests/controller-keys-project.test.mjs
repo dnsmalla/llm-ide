@@ -324,3 +324,37 @@ test("loop.definition revert: removing a loop the run added is allowed only if i
   assert.equal(LOOP_DEFINITION.revertRefusal(null, skillOnlyLoop("docs-new"), lworld), null);
   assert.match(LOOP_DEFINITION.revertRefusal(null, lcur(), lworld), /shell command/);
 });
+
+test("loop.definition revert: a before that adds a command to a step with none is refused", () => {
+  const after = withStage(lcur(), { id: "docs/review", command: null });
+  const before = {
+    ...after,
+    config: { ...after.config, stages: after.config.stages.map((s) => (s.command === null ? { ...s, command: "evil" } : s)) },
+  };
+  assert.match(LOOP_DEFINITION.revertRefusal(before, after, lworld), /shell command/);
+});
+
+test("loop.definition revert: a before that adds envCache.setup where after has none is refused", () => {
+  const after = lcur();
+  assert.equal(after.config.envCache?.setup ?? "", "");
+  const before = withEnvCache(after, { keyFiles: [], setup: "evil", paths: [] });
+  assert.match(LOOP_DEFINITION.revertRefusal(before, after, lworld), /shell command/);
+});
+
+test("loop.definition revert: a before with an extra shellCommand step is refused", () => {
+  const after = lcur();
+  const extra = { ...skillStage(`${after.id}/shell`), kind: "shellCommand", command: null };
+  const before = { ...after, config: { ...after.config, stages: [...after.config.stages, extra] } };
+  assert.match(LOOP_DEFINITION.revertRefusal(before, after, lworld), /shell command/);
+});
+
+test("loop.definition revert: putting back a stored loop without a step the run added is allowed", () => {
+  const stored = lcur();
+  const after = withStage(stored, { id: "docs/review", command: null });
+  assert.equal(LOOP_DEFINITION.revertRefusal(stored, after, lworld), null);
+});
+
+test("loop.definition revert: a before that differs from after only in name is allowed", () => {
+  const after = lcur();
+  assert.equal(LOOP_DEFINITION.revertRefusal({ ...after, name: "Old name" }, after, lworld), null);
+});

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { neverSetReason, sameValue } from "../engine/data-keys.ts";
 import { defaultRevertRefusal } from "../engine/revert.ts";
 import { DESKTOP_PREFS, ROUTING_TIERS, UI_PREFS } from "../engine/keys-settings.ts";
-import { DEFAULT_LOOP_DEFAULTS, DEFAULT_NOTIFY_PREFS, DEFAULT_REMOTE_SERVER } from "../../shell/host-prefs.ts";
+import { DEFAULT_LOOP_DEFAULTS, DEFAULT_NOTIFY_PREFS, DEFAULT_REMOTE_SERVER, decodeLoopDefaults } from "../../shell/host-prefs.ts";
 
 const world = { loops: [], taskIds: new Set(), validCron: () => true, hostAvailable: true };
 
@@ -122,4 +122,20 @@ test("routing.tiers revert allows the empty table, and any other table through t
 test("desktop.prefs revert uses the default rule: its own fields only, and the same names", () => {
   assert.equal(defaultRevertRefusal(DESKTOP_PREFS, { theme: "light" }, { theme: "dark" }, world), null);
   assert.match(defaultRevertRefusal(DESKTOP_PREFS, { theme: "light", hostApiShell: true }, { theme: "dark" }, world), /same fields/);
+});
+
+test("desktop.prefs check refuses a notification switch that is not a boolean", () => {
+  assert.match(DESKTOP_PREFS.check({ notifications: { approvals: "yes" } }, world), /approvals/);
+  assert.match(DESKTOP_PREFS.check({ notifications: { bogus: true } }, world), /bogus/);
+  assert.equal(DESKTOP_PREFS.check({ notifications: { approvals: false, core: true } }, world), null);
+});
+
+test("desktop.prefs check refuses loopDefaults out of range, and allows the decoded defaults", () => {
+  assert.match(DESKTOP_PREFS.check({ loopDefaults: { ...decodeLoopDefaults({}), maxIterations: 99 } }, world), /loopDefaults/);
+  assert.equal(DESKTOP_PREFS.check({ loopDefaults: decodeLoopDefaults({}) }, world), null);
+});
+
+test("the desktop.prefs example and a theme change pass check", () => {
+  assert.equal(DESKTOP_PREFS.check(DESKTOP_PREFS.example, world), null);
+  assert.equal(DESKTOP_PREFS.check({ theme: "dark" }, world), null);
 });

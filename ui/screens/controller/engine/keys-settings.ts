@@ -4,8 +4,8 @@ import { isRecord } from "../../../kit/src/decode.ts";
 import { isLanguage } from "../../settings/app-model.ts";
 import { decodeRoutingSave, decodeRoutingTiers, decodeUserPrefs } from "../../settings/decoders.ts";
 import { EXTRA_TIERS, TIERS, modelIdProblem } from "../../settings/routing-model.ts";
-import { decodePrefsView } from "../../shell/host-prefs.ts";
-import type { DataKey, KeyEnv, KeyWorld } from "./data-keys.ts";
+import { DEFAULT_NOTIFY_PREFS, decodeLoopDefaults, decodePrefsView } from "../../shell/host-prefs.ts";
+import { sameValue, type DataKey, type KeyEnv, type KeyWorld } from "./data-keys.ts";
 import { defaultRevertRefusal, definedNames } from "./revert.ts";
 
 const ROUTING_FIELDS = ["tiers", "features"];
@@ -134,10 +134,27 @@ export const UI_PREFS: DataKey = {
   },
 };
 
+/** notifications: an object of the five category switches, each a boolean (the NotifyPrefs shape). */
+function notificationsRefusal(value: unknown): string | null {
+  if (!isRecord(value)) return "desktop.prefs notifications must be an object.";
+  const categories = Object.keys(DEFAULT_NOTIFY_PREFS);
+  for (const field of definedNames(value)) {
+    if (!categories.includes(field)) return `desktop.prefs notifications cannot set "${field}": only ${categories.join(", ")} are allowed.`;
+    if (typeof value[field] !== "boolean") return `desktop.prefs notifications "${field}" must be true or false.`;
+  }
+  return null;
+}
+
+/** loopDefaults: a complete object that decodeLoopDefaults would keep as it is, so every field is already in range. */
+function loopDefaultsRefusal(value: unknown): string | null {
+  if (!isRecord(value)) return "desktop.prefs loopDefaults must be an object.";
+  return sameValue(value, decodeLoopDefaults(value)) ? null : "desktop.prefs loopDefaults has a field missing or out of range.";
+}
+
 function desktopFieldsCheck(value: Record<string, unknown>): string | null {
   if (value.theme !== undefined && !THEMES.some((t) => t === value.theme)) return "desktop.prefs theme must be dark, light or midnight.";
-  if (value.notifications !== undefined && !isRecord(value.notifications)) return "desktop.prefs notifications must be an object.";
-  if (value.loopDefaults !== undefined && !isRecord(value.loopDefaults)) return "desktop.prefs loopDefaults must be an object.";
+  if (value.notifications !== undefined) return notificationsRefusal(value.notifications);
+  if (value.loopDefaults !== undefined) return loopDefaultsRefusal(value.loopDefaults);
   return null;
 }
 

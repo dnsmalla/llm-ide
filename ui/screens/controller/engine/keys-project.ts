@@ -215,6 +215,14 @@ function loopRevertRefusal(before: unknown, after: unknown, world: KeyWorld): st
   const old = decodeLoopValue(before);
   if (old === null) return valueRefusal(before) ?? NOT_A_LOOP;
   if (old.id !== id) return "the recorded values name different loops.";
+  // The forward check looks only at what `after` adds. Writing `before` back adds whatever `before` holds over `after`,
+  // so the reverse direction must add no command and no setup either. The full check is not run in reverse: it would
+  // refuse removing a step the run itself added, which is an honest revert. Commands are checked first, so the reason
+  // names the command rather than a step the value lacks.
+  const current = decodeLoopValue(after);
+  if (current === null) return NOT_A_LOOP;
+  const reverse = commandRefusal(old, current) ?? envSetupRefusal(old, current);
+  if (reverse !== null) return reverse;
   return LOOP_DEFINITION.check(after, { ...world, loops: [...others, old] });
 }
 

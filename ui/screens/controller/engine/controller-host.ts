@@ -208,6 +208,7 @@ const live = createLive(liveDeps());
 let installed = false;
 /** True while a revert call is going: a run must not start over the data that revert is putting back. */
 let reverting = false;
+const REVERT_GOING = "A revert is going. Wait until it ends.";
 
 /** Installs the run manager host and follows the open project. Idempotent: the Shell calls it once per session. */
 export function installControllerHost(): void {
@@ -233,7 +234,7 @@ export function subscribeController(listener: () => void): () => void {
 }
 
 export function startController(goal: string, limits: Partial<ControllerLimits>): { ok: true } | { ok: false; reason: string } {
-  if (reverting) return refused("A revert is going. Wait until it ends.");
+  if (reverting) return refused(REVERT_GOING);
   installControllerHost();
   return live.start(goal, limits);
 }
@@ -257,6 +258,8 @@ function refused(reason: string): { ok: false; reason: string } {
  * shown in the open window. Work a run did on the code is not undone.
  */
 export async function revertController(id: string): Promise<RevertReply> {
+  // A second call while one is going is refused at once, so the flag is never cleared under a call still writing.
+  if (reverting) return refused(REVERT_GOING);
   reverting = true;
   try {
     return await revertRun(id);
