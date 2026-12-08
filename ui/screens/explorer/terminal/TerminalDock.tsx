@@ -56,7 +56,7 @@ export function TerminalDock({ manager, runtime, projectRoot, projectName, open,
     if (snap.tabs.length === 0) newTab();
   };
 
-  const body = renderBody(snap, projectRoot, projectName, startFirst, () => void manager.retry());
+  const body = renderBody(snap, projectRoot, projectName, startFirst, () => void manager.retry(), () => void manager.refresh());
   const showPanes = snap.tabs.length > 0;
 
   return (
@@ -144,7 +144,7 @@ export function TerminalDock({ manager, runtime, projectRoot, projectName, open,
   );
 }
 
-function renderBody(snap: DockState, projectRoot: string | null, projectName: string, start: () => void, retry: () => void) {
+function renderBody(snap: DockState, projectRoot: string | null, projectName: string, start: () => void, retry: () => void, refresh: () => void) {
   if (!projectRoot) return <p className="tm-empty" role="status">Open a project to use the terminal. Shells start in the project folder.</p>;
   switch (snap.phase) {
     case "loading":
@@ -165,7 +165,7 @@ function renderBody(snap: DockState, projectRoot: string | null, projectName: st
           <p className="tm-consent-title">Terminal access was not approved</p>
           <p>No shell was started. You can ask again; your system will show the confirmation once more.</p>
           {snap.retryMessage && <p className="tm-note" role="alert">{snap.retryMessage}</p>}
-          <button type="button" className="ex-btn ex-btn-primary" onClick={retry}>Try again</button>
+          <button type="button" className="ex-btn ex-btn-primary" onClick={refresh}>Try again</button>
         </div>
       );
     default:
