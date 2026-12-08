@@ -128,7 +128,7 @@ test("an open meeting: the Moderator has opened it, and the user can call an age
 test("an agent's reply opens with its name and its status, then the answer as plain text, its evidence and who wrote it", () => {
   const out = screen({ initialChat: chat({ type: "ask", text: "Code agent, what is your status?", to: "Code agent" }, { type: "reply", reply: reply() }) });
   assert.match(out, /<li class="mt-msg" data-role="user"><div class="mt-bubble">Code agent, what is your status\?<\/div><\/li>/);
-  assert.match(out, /<div class="mt-msg-head"><span class="mt-msg-name">Code agent<\/span><span class="mt-status" data-status="warn">.*?Warning<\/span><\/div><p class="mt-msg-text">Warning\. &lt;b&gt;Three&lt;\/b&gt; files wait\.<\/p>/);
+  assert.match(out, /<div class="mt-msg-head"><span class="mt-msg-name">Code agent<\/span><span class="mt-status" data-status="warn">.*?Warning<\/span><\/div><p class="mt-msg-text">&lt;b&gt;Three&lt;\/b&gt; files wait\.<\/p>/);
   assert.match(out, /<summary>Evidence<\/summary><ul><li>3 files changed\.<\/li><\/ul>/);
   assert.match(out, /Written by claude-haiku-5-5\./);
   assert.doesNotMatch(out, /data-role="waiting"/);

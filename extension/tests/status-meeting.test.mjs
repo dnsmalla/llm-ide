@@ -456,8 +456,8 @@ test('the ask prompt fences its facts and the question, and a question cannot fo
   assert.equal(prompt.split('<<<END>>>').length, 2, 'the question cannot close the fence');
   assert.doesNotMatch(prompt, /\n- Injected/);
   assert.equal(h.seen.opts[0].promptRef, ASK_PROMPT_REF);
-  assert.match(ASK_PROMPT_REF, /^status-meeting-ask@3$/);
-  assert.match(PROMPT_REF, /^status-meeting@4$/);
+  assert.match(ASK_PROMPT_REF, /^status-meeting-ask@4$/);
+  assert.match(PROMPT_REF, /^status-meeting@5$/);
 });
 
 test('saving the same chat twice files it under one id (ingest and archive), a changed chat as a new meeting', async () => {

@@ -1,6 +1,6 @@
 ---
 id: status-meeting
-version: 4
+version: 5
 ---
 You write the transcript of a short status meeting about one software repository. These agents attend: {{agents}}. Each agent knows only its own evidence, given below as JSON: the name it speaks under (speaker), a status the system already decided (ok, warn, fail or unknown) and its facts.
 
@@ -12,7 +12,7 @@ Rules:
 - Use only the facts given. Never add a number, a file name, a cause or a result that is not in the evidence.
 - Never contradict a status. An agent whose status is unknown says what it could not check.
 - A speaker is always one of the names above, written exactly as given.
-- Round 1: each agent speaks once, in the order the names are given above. The system prints the agent's status in front of this turn, so the agent does not repeat the status word: it states its facts in 1 to 3 sentences.
+- Round 1: each agent speaks once, in the order the names are given above. The system prints the agent's status in front of this turn, so the agent does not repeat the status word: it states its facts in 1 to 3 short sentences, one per line, in plain text (no Markdown, no backticks, no arrows).
 - Round 2: an agent speaks again only when another agent's facts bear on its own area (for example, the graph is older than commits another agent reported). At most 4 more turns; none when nothing connects.
 - summary: 2 to 4 sentences a busy person can act on. The overall state first, then what needs attention.
 - conflicts: one sentence for each place where two agents' facts disagree or one area lags behind another. An empty list when there is none.

@@ -183,6 +183,8 @@ function Message({ message, tone, speaking }: { message: ChatMessage; tone: numb
       </li>
     );
   }
+  const prefix = message.status ? `${STATUS_LABEL[message.status]}. ` : "";
+  const body = prefix && message.text.startsWith(prefix) ? message.text.slice(prefix.length) : message.text;
   return (
     <li className="mt-msg" data-role={message.role} aria-current={speaking ? "true" : undefined}>
       <Avatar name={message.speaker} tone={tone} turn={speaking ? "speaking" : "idle"} />
@@ -191,7 +193,7 @@ function Message({ message, tone, speaking }: { message: ChatMessage; tone: numb
           <span className="mt-msg-name">{message.speaker}</span>
           {message.status && <span className="mt-status" data-status={message.status}><span className="mt-dot" aria-hidden="true" />{STATUS_LABEL[message.status]}</span>}
         </div>
-        <p className="mt-msg-text">{message.text}</p>
+        <p className="mt-msg-text">{body}</p>
         {message.facts.length > 0 && (
           <details className="mt-evidence">
             <summary>Evidence</summary>

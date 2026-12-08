@@ -1,7 +1,7 @@
 /* The Agent tab of Live: the meeting's setup at the left, its chat at the right. Colours come from the theme tokens.
    The kit's Button, Field and inputs take their sizes from the Settings scale on .st-root
    (ui/screens/settings/settings.css); the first rule keeps that scale and replaces the page layout .st-root also sets. */
-.mt-screen.st-root { display: grid; grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); gap: 16px; box-sizing: border-box; height: 100%; min-height: 0; padding: 16px; background: none; font-size: 13px; }
+.mt-screen.st-root { display: grid; grid-template-columns: minmax(280px, 2fr) minmax(0, 3fr); gap: 16px; box-sizing: border-box; height: 100%; min-height: 0; padding: 16px; background: none; font-size: 13px; }
 .mt-title { margin: 0; font-size: 15px; font-weight: 600; }
 .mt-hint { margin: 0; color: var(--tok-color-text-muted); font-size: 12px; line-height: 1.45; }
 .mt-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
