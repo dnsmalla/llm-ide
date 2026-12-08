@@ -37,7 +37,7 @@ export const TASKS = Object.freeze([
     },
     "revision": 1,
     "knownPromptHashes": [
-      "d67cecec3c0c31cd0280204cc4f49d8b38af23d4e3ea597c93f9ae68bda11a1c"
+      "25931fecd4e0fedab15998772b6c65cb9634444e69d5b8f5f1b3fc0ce435d21f"
     ]
   },
   {
