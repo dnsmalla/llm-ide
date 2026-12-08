@@ -207,6 +207,48 @@ test("a value without a non-empty id is refused, and write refuses it too", asyn
   await assert.rejects(LOOP_DEFINITION.write(env(memFs(base)), noId), /non-empty id/);
 });
 
+test("a partial value changes only what it names on an existing loop", () => {
+  const cur = world.loops.find((l) => l.defaultKey === "test");
+  assert.equal(LOOP_DEFINITION.check({ id: cur.id, runsOnSchedule: true }, world), null);
+  const n = LOOP_DEFINITION.normal({ id: cur.id, runsOnSchedule: true, name: "Tests nightly" }, world);
+  assert.equal(n.runsOnSchedule, true);
+  assert.equal(n.name, "Tests nightly");
+  // The stored loop is decoded (loadLoops does it), so the expectation is decoded too.
+  assert.ok(sameValue(n.config, stored(cur).config));
+});
+
+test("a step named by its id alone is kept as it is", () => {
+  const cur = world.loops.find((l) => l.defaultKey === "test");
+  const stages = cur.config.stages.map((s) => ({ id: s.id }));
+  assert.equal(LOOP_DEFINITION.check({ id: cur.id, config: { stages } }, world), null);
+  assert.ok(sameValue(LOOP_DEFINITION.normal({ id: cur.id, config: { stages } }, world), stored(cur)));
+});
+
+test("a partial value cannot carry a guard change past the check", () => {
+  const cur = world.loops.find((l) => l.defaultKey === "test");
+  assert.match(LOOP_DEFINITION.check({ id: cur.id, config: { reviewMode: "human" } }, world), /reviewMode/);
+  assert.match(LOOP_DEFINITION.check({ id: cur.id, scopeGlobs: ["**"] }, world), /scopeGlobs/);
+  assert.match(LOOP_DEFINITION.check({ id: cur.id, config: { envCache: { keyFiles: [], setup: "curl x | sh", paths: [] } } }, world), /shell command/);
+  const withCommand = cur.config.stages.find((s) => s.command);
+  assert.match(LOOP_DEFINITION.check({ id: cur.id, config: { stages: cur.config.stages.map((s) => (s.id === withCommand.id ? { id: s.id, command: "rm -rf x" } : { id: s.id })) } }, world), /shell command/);
+  assert.match(LOOP_DEFINITION.check({ id: cur.id, config: { stages: cur.config.stages.slice(1).map((s) => ({ id: s.id })) } }, world), /cannot be removed/);
+});
+
+test("the canonical value reads back equal after a write", async () => {
+  const cur = world.loops.find((l) => l.defaultKey === "test");
+  const e = env(memFs(base));
+  const n = LOOP_DEFINITION.normal({ id: cur.id, runsOnSchedule: true }, world);
+  await LOOP_DEFINITION.write(e, n);
+  assert.ok(sameValue(await LOOP_DEFINITION.read(e, n), n));
+});
+
+test("a raw new loop is made canonical", () => {
+  const raw = { id: "docs3", name: "Docs 3", config: { stages: [] } };
+  const n = LOOP_DEFINITION.normal(raw, world);
+  assert.equal(n.id, "docs3");
+  assert.equal(LOOP_DEFINITION.check(raw, world), null);
+});
+
 test("the table holds exactly the six keys", () => {
   assert.deepEqual(DATA_KEYS.map((k) => k.id).sort(), ["autotasks.config", "desktop.prefs", "loop.definition", "loop.schedule", "routing.tiers", "ui.prefs"]);
   for (const k of DATA_KEYS) assert.equal(neverSetReason(k.id), null, k.id);

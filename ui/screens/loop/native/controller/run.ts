@@ -193,8 +193,11 @@ function problemLine(problem: PlanProblem): string {
   return problem.step === 0 ? problem.reason : `Step ${problem.step}: ${problem.reason}`;
 }
 
-/** Asks for a plan and checks it. Returns the plan to run, or null once the run has ended. */
-async function planChecked(ctx: RunContext): Promise<ControllerPlan | null> {
+/**
+ * Asks for a plan and checks it. Returns the plan to run with the world it was checked against, or null once the run
+ * has ended.
+ */
+async function planChecked(ctx: RunContext): Promise<{ plan: ControllerPlan; world: CheckWorld } | null> {
   let problems: PlanProblem[] = [];
   for (let attempt = 1; attempt <= PLAN_ATTEMPTS; attempt += 1) {
     report(ctx, attempt === 1 ? "Asking the planner for a plan." : "Asking the planner once more.");
@@ -215,7 +218,7 @@ async function planChecked(ctx: RunContext): Promise<ControllerPlan | null> {
     }
     problems = checkPlan(reply.plan, world, ctx.deps.keys);
     ctx.record.problems = problems;
-    if (problems.length === 0) return reply.plan;
+    if (problems.length === 0) return { plan: reply.plan, world };
     if (attempt < PLAN_ATTEMPTS) {
       report(ctx, `The plan has ${problems.length} problem(s); the planner gets one more try.`);
     }
@@ -276,6 +279,7 @@ async function finishFailedWrite(
   number: number,
   key: DataKey,
   step: DataStep,
+  value: unknown,
   before: unknown,
   note: string,
   restoreError: string | null,
@@ -285,10 +289,10 @@ async function finishFailedWrite(
     report(ctx, `Could not put the old value of ${key.id} back: ${restoreError}`);
     result = `${result} The old value could not be put back: ${restoreError}`;
   }
-  const left = await readBackValue(key, ctx.deps.keyEnv, step.value);
+  const left = await readBackValue(key, ctx.deps.keyEnv, value);
   if (left.error !== null || !sameValue(left.value, before)) {
     // NOTE: when the stored value cannot be read, the value the write tried to store is the best record of it.
-    const after = left.error === null ? left.value : step.value;
+    const after = left.error === null ? left.value : value;
     ctx.record.changes.push({ step: number, key: step.key, before, after, at: ctx.deps.now().toISOString() });
     touch(ctx);
     result = `${result} The change could not be put back, so it is listed to be reverted.`;
@@ -296,21 +300,26 @@ async function finishFailedWrite(
   return result;
 }
 
-/** Writes a data key, reads it back, and records the change. A value that does not read back is put back. */
-async function writeData(ctx: RunContext, number: number, step: DataStep): Promise<StepOutcome> {
+/**
+ * Writes a data key, reads it back, and records the change. A value that does not read back is put back.
+ * The key's canonical form of the value (its `normal`, against the world the plan was checked against) is what is
+ * read, written and compared; the plan keeps the value as the planner wrote it.
+ */
+async function writeData(ctx: RunContext, number: number, step: DataStep, world: CheckWorld): Promise<StepOutcome> {
   const { keyEnv } = ctx.deps;
   const key = ctx.deps.keys.find((k) => k.id === step.key);
   if (key === undefined) return failure(`Unknown key "${step.key}".`);
-  const before = await key.read(keyEnv, step.value);
+  const value = key.normal !== undefined ? key.normal(step.value, world) : step.value;
+  const before = await key.read(keyEnv, value);
   try {
-    await key.write(keyEnv, step.value);
+    await key.write(keyEnv, value);
   } catch (error: unknown) {
-    const restoreError = await restoreAfterFailedWrite(key, keyEnv, before, step.value);
-    const note = await finishFailedWrite(ctx, number, key, step, before, errorText(error), restoreError);
+    const restoreError = await restoreAfterFailedWrite(key, keyEnv, before, value);
+    const note = await finishFailedWrite(ctx, number, key, step, value, before, errorText(error), restoreError);
     return failure(note);
   }
-  const readBack = await readBackValue(key, keyEnv, step.value);
-  if (readBack.error === null && sameValue(readBack.value, step.value)) {
+  const readBack = await readBackValue(key, keyEnv, value);
+  if (readBack.error === null && sameValue(readBack.value, value)) {
     ctx.record.changes.push({
       step: number,
       key: step.key,
@@ -321,24 +330,29 @@ async function writeData(ctx: RunContext, number: number, step: DataStep): Promi
     touch(ctx);
     return { ok: true, note: "" };
   }
-  const restoreError = await tryPutBack(key, keyEnv, before, step.value);
+  const restoreError = await tryPutBack(key, keyEnv, before, value);
   const reason = readBack.error === null
     ? `${key.id} did not read back as written; the old value was put back.`
     : `Reading ${key.id} back failed: ${readBack.error}`;
-  return failure(await finishFailedWrite(ctx, number, key, step, before, reason, restoreError));
+  return failure(await finishFailedWrite(ctx, number, key, step, value, before, reason, restoreError));
 }
 
-async function performStep(ctx: RunContext, number: number, step: ControllerStep): Promise<StepOutcome> {
+async function performStep(
+  ctx: RunContext,
+  number: number,
+  step: ControllerStep,
+  world: CheckWorld,
+): Promise<StepOutcome> {
   if (step.type === "run") return ctx.deps.startTarget(step.target, ctx.input.signal);
-  return writeData(ctx, number, step);
+  return writeData(ctx, number, step, world);
 }
 
 /** Runs one step and records its outcome. Its note is the error text when it throws. */
-async function runStep(ctx: RunContext, index: number, step: ControllerStep): Promise<StepOutcome> {
+async function runStep(ctx: RunContext, index: number, step: ControllerStep, world: CheckWorld): Promise<StepOutcome> {
   const number = index + 1;
   setStep(ctx, index, { status: "running" });
   report(ctx, `Step ${number} started: ${step.title}`);
-  const outcome = await performStep(ctx, number, step).catch(
+  const outcome = await performStep(ctx, number, step, world).catch(
     (error: unknown): StepOutcome => failure(errorText(error)),
   );
   ctx.record.costUsd += costOf(outcome.costUsd);
@@ -357,7 +371,7 @@ function failedSummary(number: number, note: string): string {
 }
 
 /** Runs the accepted plan's steps in order. Ends the run at the first failed step, a stop, or a limit. */
-async function runSteps(ctx: RunContext, plan: ControllerPlan): Promise<void> {
+async function runSteps(ctx: RunContext, plan: ControllerPlan, world: CheckWorld): Promise<void> {
   const last = plan.steps.length - 1;
   for (const [index, step] of plan.steps.entries()) {
     const ending = stopEnding(ctx);
@@ -365,7 +379,7 @@ async function runSteps(ctx: RunContext, plan: ControllerPlan): Promise<void> {
       await endRun(ctx, ending);
       return;
     }
-    const outcome = await runStep(ctx, index, step);
+    const outcome = await runStep(ctx, index, step, world);
     if (!outcome.ok) {
       // A step that failed because the run was stopped or limited ends the run by that rule, not as a failure.
       const ended = abortEnding(ctx.input.signal) ?? { status: "failed", summary: failedSummary(index + 1, outcome.note) };
@@ -391,8 +405,8 @@ export async function runController(input: ControllerInput, deps: ControllerDeps
   );
   const ctx: RunContext = { input, deps, record };
   try {
-    const plan = await planChecked(ctx);
-    if (plan !== null && (await acceptPlan(ctx, plan))) await runSteps(ctx, plan);
+    const checked = await planChecked(ctx);
+    if (checked !== null && (await acceptPlan(ctx, checked.plan))) await runSteps(ctx, checked.plan, checked.world);
   } catch (error: unknown) {
     // A call that rejects because the run was stopped or limited ends by that rule, not as a failure.
     await endRun(ctx, abortEnding(input.signal) ?? { status: "failed", summary: errorText(error) });

@@ -31,6 +31,11 @@ export interface DataKey {
   example: unknown;
   /** null = allowed, else the reason shown in the refusal. */
   check(value: unknown, world: KeyWorld): string | null;
+  /**
+   * The canonical form of a value that passed `check`: exactly what `write` stores and `read` returns for it.
+   * A key without it takes the value as it is. Pure: no file or network call.
+   */
+  normal?(value: unknown, world: KeyWorld): unknown;
   /** The stored value this write would replace, in the shape `write` takes; null = nothing stored. */
   read(env: KeyEnv, value: unknown): Promise<unknown>;
   write(env: KeyEnv, value: unknown): Promise<void>;

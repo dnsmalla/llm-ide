@@ -33,6 +33,7 @@ const input = (over = {}) => ({
 function deps(opts = {}) {
   const stored = new Map(Object.entries(opts.stored ?? {}));
   const dropWrites = new Set(opts.dropWrites ?? []);
+  const normals = opts.normal ?? {};
   const plans = [...(opts.plans ?? [])];
   const outcomes = [...(opts.outcomes ?? [])];
   const ids = new Set([
@@ -46,6 +47,7 @@ function deps(opts = {}) {
       describe: id,
       example: 1,
       check: () => null,
+      ...(normals[id] ? { normal: normals[id] } : {}),
       read: async () => (stored.has(id) ? stored.get(id) : null),
       write: async (_env, value) => {
         d.writes.push([id, value]);
@@ -83,6 +85,16 @@ function deps(opts = {}) {
   };
   return d;
 }
+
+test("a key's canonical form is what is written and compared", async () => {
+  // A fake key whose normal() upper-cases a string, whose write stores what it is given.
+  const d = deps({ plans: [plan(dataStep("k.norm", "abc"))], normal: { "k.norm": (v) => String(v).toUpperCase() } });
+  const r = await runController(input(), d);
+  assert.equal(r.status, "passed");
+  assert.deepEqual(d.writes, [["k.norm", "ABC"]]);
+  assert.equal(r.changes[0].after, "ABC");
+  assert.equal(r.plan.steps[0].value, "abc");
+});
 
 test("runs the steps in order and records each change", async () => {
   const d = deps({ plans: [plan(dataStep("k.a", 1), runLoop(testLoopId), dataStep("k.b", 2))] });

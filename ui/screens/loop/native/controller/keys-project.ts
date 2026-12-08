@@ -2,7 +2,7 @@
 // check is a security boundary: it decides what a plan may change without a person, so every refusal names the field.
 import { isRecord } from "../../../../kit/src/decode.ts";
 import { isFactoryLoop } from "../factory.ts";
-import { decodeConfig, decodeDefinition, LOOP_SCHEMA_VERSION, type LoopDefinition, type LoopProjectStore } from "../model.ts";
+import { decodeConfig, decodeDefinition, LOOP_SCHEMA_VERSION, type LoopDefinition, type LoopProjectStore, type LoopStage } from "../model.ts";
 import { loadSchedule, saveSchedule } from "../loop-schedule.ts";
 import { loadLoops, saveLoops, type LoopFs } from "../store.ts";
 import { defaultTaskState, loadTaskState, saveTaskState, type TaskConfig } from "../../../tasks/store.ts";
@@ -98,6 +98,53 @@ function stageRefusal(loop: LoopDefinition, stored: LoopDefinition): string | nu
   return null;
 }
 
+/** The entries of an object whose value is not undefined: JSON cannot carry an undefined field, so it names nothing. */
+function definedEntries(o: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
+}
+
+/** A plan's stage list: an entry whose id is stored is that stored step with the entry's own fields laid over it. */
+function mergedStages(entries: readonly unknown[], stored: readonly LoopStage[]): unknown[] {
+  const byId = new Map(stored.map((s) => [s.id, s]));
+  return entries.map((entry) => {
+    if (!isRecord(entry) || typeof entry.id !== "string") return entry;
+    const before = byId.get(entry.id);
+    return before === undefined ? entry : { ...before, ...definedEntries(entry) };
+  });
+}
+
+/**
+ * The stored loop with the value's fields laid over it. Every field the value names is kept, even one a plan may not
+ * change, so that `check` still sees and refuses it.
+ */
+function mergedLoop(value: Record<string, unknown>, stored: LoopDefinition): Record<string, unknown> {
+  const { config: valueConfig, ...topLevel } = definedEntries(value);
+  const merged: Record<string, unknown> = { ...stored, ...topLevel };
+  if (valueConfig === undefined) return merged;
+  if (!isRecord(valueConfig)) {
+    merged.config = valueConfig;
+    return merged;
+  }
+  const config: Record<string, unknown> = { ...stored.config, ...definedEntries(valueConfig) };
+  if (Array.isArray(valueConfig.stages)) config.stages = mergedStages(valueConfig.stages, stored.config.stages);
+  merged.config = config;
+  return merged;
+}
+
+/**
+ * The canonical form of a loop value: what `write` stores and `read` returns. A value naming an existing loop is that
+ * loop with the value's fields laid over it, so a plan can send only the fields it changes.
+ */
+function canonicalLoop(value: unknown, world: KeyWorld): unknown {
+  if (!isRecord(value) || typeof value.id !== "string" || value.id.trim() === "") return value;
+  const id = value.id;
+  const found = world.loops.find((l) => l.id === id);
+  if (found === undefined) return decodeDefinition(value, LOOP_SCHEMA_VERSION) ?? value;
+  const stored = decodeDefinition(found, LOOP_SCHEMA_VERSION);
+  if (stored === null) return value;
+  return decodeDefinition(mergedLoop(value, stored), LOOP_SCHEMA_VERSION) ?? value;
+}
+
 function loopRefusal(value: unknown, world: KeyWorld): string | null {
   const loop = decodeLoopValue(value);
   if (loop === null) return valueRefusal(value) ?? NOT_A_LOOP;
@@ -135,7 +182,9 @@ export const LOOP_DEFINITION: DataKey = {
     inputPath: "",
     config: { stages: [{ id: "docs/review", name: "Review docs", kind: "skill", skillId: "skills/writing-plans", enabled: true, order: 0 }] },
   },
-  check: (value, world) => loopRefusal(value, world),
+  // Every rule sees the canonical form, so a partial value is checked as the loop it would become.
+  check: (value, world) => loopRefusal(canonicalLoop(value, world), world),
+  normal: canonicalLoop,
   async read(env: KeyEnv, value: unknown) {
     const loop = decodeLoopValue(value);
     if (loop === null) return null;
