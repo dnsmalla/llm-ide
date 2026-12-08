@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULT_LIMITS, newRecord } from "../engine/record.ts";
-import { changeText, shownRecord, viewOf } from "../view-model.ts";
+import { changeText, revertSummary, shownRecord, viewOf } from "../view-model.ts";
 
 const LIMITS = DEFAULT_LIMITS;
 const STEP_ROW = (status, runId = null, note = "") => ({ status, note, runId, costUsd: null });
@@ -126,10 +126,10 @@ test("plan problems for step 0 read as Plan", () => {
   assert.deepEqual(viewOf(record, false, new Date()).problems, ["Plan: The plan is empty."]);
 });
 
-test("busy with a finished record is starting: the previous run is never shown as live", () => {
+test("busy with a finished record shows that record as live, not as starting", () => {
   const finished = refusedRecord();
   const v = shownRecord({ record: finished, busy: true }, null, "/p");
-  assert.deepEqual(v, { record: null, live: true, starting: true });
+  assert.deepEqual(v, { record: finished, live: true, starting: false });
 });
 
 test("busy with no record yet is starting", () => {
@@ -152,4 +152,29 @@ test("not busy with a picked record of this project shows the picked one", () =>
   const last = runningRecord();
   assert.deepEqual(shownRecord({ record: last, busy: false }, picked, "/p"), { record: picked, live: false, starting: false });
   assert.deepEqual(shownRecord({ record: last, busy: false }, null, "/p"), { record: last, live: false, starting: false });
+});
+
+test("revertSummary names the count, with the singular for one", () => {
+  assert.equal(revertSummary({ reverted: [2, 1], skipped: [] }), "Reverted 2 changes.");
+  assert.equal(revertSummary({ reverted: [1], skipped: [] }), "Reverted 1 change.");
+});
+
+test("revertSummary says nothing was reverted when none was", () => {
+  assert.equal(revertSummary({ reverted: [], skipped: [] }), "Nothing was reverted.");
+});
+
+test("revertSummary lists each skipped step with its reason", () => {
+  const summary = revertSummary({
+    reverted: [1],
+    skipped: [
+      { step: 3, reason: "Changed since the run." },
+      { step: 2, reason: "Already reverted." },
+    ],
+  });
+  assert.equal(summary, "Reverted 1 change. Skipped: step 3: Changed since the run.; step 2: Already reverted.");
+});
+
+test("revertSummary does not double a full stop from a reason", () => {
+  const summary = revertSummary({ reverted: [], skipped: [{ step: 4, reason: "The old value could not be put back." }] });
+  assert.equal(summary, "Nothing was reverted. Skipped: step 4: The old value could not be put back.");
 });

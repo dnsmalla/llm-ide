@@ -2,6 +2,7 @@
 // No React and no host import, so every rule here is tested with node.
 import { isLiveStatus, type ControllerRecord, type DataChange, type StepStatus } from "./engine/record.ts";
 import type { ControllerStep, RunTarget } from "./engine/plan.ts";
+import type { RevertResult } from "./engine/revert.ts";
 
 const CHANGE_TEXT_MAX = 60;
 const MS_PER_MINUTE = 60 * 1000;
@@ -44,8 +45,9 @@ export interface ShownRecord {
 
 /** Decides what the Controller screen shows.
  *
- * While a run is busy only the live record counts (a finished record there is the previous run's, so it is starting);
- * `picked` is ignored. Otherwise the picked record, else the last record, is shown, but only one of the open project.
+ * While a run is busy only the live record counts; the holder drops the previous record when a run starts, so a record
+ * it holds is the current run's, whatever its status. `picked` is ignored. Otherwise the picked record, else the last
+ * record, is shown, but only one of the open project.
  */
 export function shownRecord(
   live: { record: ControllerRecord | null; busy: boolean },
@@ -53,7 +55,7 @@ export function shownRecord(
   activeProject: string | null,
 ): ShownRecord {
   if (live.busy) {
-    if (live.record === null || !isLiveStatus(live.record.status)) return { record: null, live: true, starting: true };
+    if (live.record === null) return { record: null, live: true, starting: true };
     return { record: live.record, live: true, starting: false };
   }
   const candidate = picked ?? live.record;
@@ -85,6 +87,17 @@ function changeSide(v: unknown): string {
   if (v === null || v === undefined) return "(none)";
   const text = JSON.stringify(v) ?? "(none)";
   return text.length > CHANGE_TEXT_MAX ? `${text.slice(0, CHANGE_TEXT_MAX - 1)}…` : text;
+}
+
+/** The one result line after a revert: how many changes went back, and why each skipped one was left alone. */
+export function revertSummary(result: RevertResult): string {
+  const count = result.reverted.length;
+  const head = count === 0 ? "Nothing was reverted." : `Reverted ${count} ${count === 1 ? "change" : "changes"}.`;
+  if (result.skipped.length === 0) return head;
+  const skips = result.skipped.map((s) => `step ${s.step}: ${s.reason}`).join("; ");
+  // A reason that already ends in a full stop must not get a second one.
+  const end = skips.endsWith(".") ? "" : ".";
+  return `${head} Skipped: ${skips}${end}`;
 }
 
 function changeRow(change: DataChange): ChangeRow {

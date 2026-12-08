@@ -7,15 +7,17 @@ import { DEFAULT_LIMITS, type ControllerRecord } from "./engine/record.ts";
 import {
   controllerLive,
   pastControllerRuns,
+  revertController,
   startController,
   stopController,
   subscribeController,
 } from "./engine/controller-host.ts";
 import type { SectionProps } from "@llmide/screens/shell";
-import { shownRecord, viewOf, type ControllerView, type StepRow } from "./view-model.ts";
+import { revertSummary, shownRecord, viewOf, type ControllerView, type StepRow } from "./view-model.ts";
 import "./controller.css";
 
 const GOAL_LINE_MAX = 80;
+const REVERT_NOTE = "Puts back the data only. Work a started run did on the code is not undone.";
 const STEP_MARK: Record<StepRow["state"], string> = { pending: "○", running: "▶", done: "✓", failed: "✗", notRun: "–" };
 const STEP_STATE_LABEL: Record<StepRow["state"], string> = {
   pending: "pending", running: "running", done: "done", failed: "failed", notRun: "not run",
@@ -45,6 +47,8 @@ export default function ControllerScreen({ projectRoot }: Pick<SectionProps, "pr
   const [formError, setFormError] = useState<string | null>(null);
   const [past, setPast] = useState<ControllerRecord[]>([]);
   const [picked, setPicked] = useState<ControllerRecord | null>(null);
+  const [reverting, setReverting] = useState(false);
+  const [revertLine, setRevertLine] = useState<{ text: string; failed: boolean } | null>(null);
   const ime = useRef(new ImeGuard());
   const alive = useRef(false);
   const wasBusy = useRef(live.busy);
@@ -78,6 +82,23 @@ export default function ControllerScreen({ projectRoot }: Pick<SectionProps, "pr
     }
     setFormError(null);
     setPicked(null);
+    setRevertLine(null);
+  };
+
+  const onRevert = async (run: ControllerRecord): Promise<void> => {
+    setReverting(true);
+    setRevertLine(null);
+    const reply = await revertController(run.id);
+    if (!alive.current) return;
+    setReverting(false);
+    if (!reply.ok) {
+      setRevertLine({ text: reply.reason, failed: true });
+      return;
+    }
+    setRevertLine({ text: revertSummary(reply.result), failed: false });
+    // A live run's record is updated by the host; a picked past run is replaced here.
+    setPicked((current) => (current !== null && current.id === reply.record.id ? reply.record : current));
+    refreshPast();
   };
 
   // Enter in the goal starts the run (the field is multi-line, so Shift+Enter makes a new line). An IME commit or a held
@@ -133,7 +154,14 @@ export default function ControllerScreen({ projectRoot }: Pick<SectionProps, "pr
       ) : null}
 
       {!starting && view && shown ? (
-        <RecordView record={shown} view={view} onStop={stopController} />
+        <RecordView
+          record={shown}
+          view={view}
+          onStop={stopController}
+          onRevert={() => void onRevert(shown)}
+          reverting={reverting}
+          revertLine={revertLine}
+        />
       ) : null}
 
       {!live.busy ? (
@@ -143,7 +171,7 @@ export default function ControllerScreen({ projectRoot }: Pick<SectionProps, "pr
           <ul className="ctl-list">
             {past.map((r) => (
               <li key={r.id}>
-                <Button onClick={() => setPicked(r)} label={`Show run: ${goalLine(r.goal)}`}>
+                <Button onClick={() => { setPicked(r); setRevertLine(null); }} label={`Show run: ${goalLine(r.goal)}`}>
                   <span className="ctl-past-goal">{goalLine(r.goal)}</span>
                   <span className="ctl-hint">{r.status} · {new Date(r.startedAt).toLocaleString()}</span>
                 </Button>
@@ -156,10 +184,13 @@ export default function ControllerScreen({ projectRoot }: Pick<SectionProps, "pr
   );
 }
 
-function RecordView({ record, view, onStop }: {
+function RecordView({ record, view, onStop, onRevert, reverting, revertLine }: {
   record: ControllerRecord;
   view: ControllerView;
   onStop: () => void;
+  onRevert: () => void;
+  reverting: boolean;
+  revertLine: { text: string; failed: boolean } | null;
 }): ReactNode {
   return (
     <article className="ctl-record" aria-label="Run">
@@ -195,7 +226,14 @@ function RecordView({ record, view, onStop }: {
         </div>
       ) : null}
 
-      <h3>Changes</h3>
+      <div className="ctl-changes-head">
+        <h3>Changes</h3>
+        {view.canRevert ? <Button onClick={onRevert} disabled={reverting}>Revert</Button> : null}
+        {view.canRevert ? <span className="ctl-hint">{REVERT_NOTE}</span> : null}
+      </div>
+      {revertLine === null ? null : revertLine.failed
+        ? <ErrorText text={revertLine.text} />
+        : <p className="ctl-hint" role="status">{revertLine.text}</p>}
       {view.changes.length === 0 ? <p className="ctl-hint">No changes.</p> : null}
       <ul className="ctl-changes">
         {view.changes.map((c, i) => (

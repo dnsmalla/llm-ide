@@ -3,6 +3,7 @@
 // imports the shell; it decides nothing itself, it only connects the pieces the engine is given.
 import { isThemeId } from "@llmide/ui-kit";
 import { isRecord } from "../../../kit/src/decode.ts";
+import { hostErrorMessage } from "../../../kit/src/host-error.ts";
 import { createHostFs, type FsApi } from "../../explorer/fs";
 import { invokeHost, isHostAvailable } from "../../shell/host";
 import { projectStore } from "../../shell/project-store";
@@ -30,7 +31,8 @@ import type { CheckWorld } from "./check.ts";
 import { DATA_KEYS } from "./key-table.ts";
 import type { KeyEnv } from "./data-keys.ts";
 import { createLive, type ControllerLive, type LiveDeps } from "./live.ts";
-import { listRecords, writeRecord, type ControllerLimits, type ControllerRecord } from "./record.ts";
+import { listRecords, readRecord, writeRecord, type ControllerLimits, type ControllerRecord } from "./record.ts";
+import { revertChanges, type RevertResult } from "./revert.ts";
 import { planOnce } from "./planner.ts";
 import { runController, type ControllerDeps, type PlanReply } from "./run.ts";
 import { createStartTarget } from "./targets.ts";
@@ -177,6 +179,11 @@ function applyRecordedTheme(record: ControllerRecord): void {
       theme = change.after.theme;
     }
   }
+  applyTheme(theme);
+}
+
+/** Shows a theme in the open window; a value that is not a theme id is ignored. */
+function applyTheme(theme: unknown): void {
   if (isThemeId(theme)) setTheme(theme);
 }
 
@@ -230,6 +237,52 @@ export function startController(goal: string, limits: Partial<ControllerLimits>)
 
 export function stopController(): void {
   live.stop();
+}
+
+export type RevertReply =
+  | { ok: true; result: RevertResult; record: ControllerRecord }
+  | { ok: false; reason: string };
+
+function refused(reason: string): { ok: false; reason: string } {
+  return { ok: false, reason };
+}
+
+/** Puts back the data a saved run changed, in the open project. Never throws: every failure is a reason to show.
+ *
+ * Preconditions: none; `id` is the run's id as the screen shows it.
+ * Postconditions: on success the record on disk and the live holder carry the reverted marks, and a reverted theme is
+ * shown in the open window. Work a run did on the code is not undone.
+ */
+export async function revertController(id: string): Promise<RevertReply> {
+  try {
+    if (live.get().busy) return refused("A controller run is going. Wait until it ends.");
+    const root = activeProject();
+    if (root === null) return refused("Open a project first.");
+    const fs = fsFor(root);
+    const record = await readRecord(fs, id).catch(() => null);
+    if (record === null) return refused("That run was not found in this project.");
+    if (record.projectRoot !== root) return refused("Open that run's project first.");
+    const { record: next, result } = await revertChanges(record, DATA_KEYS, keyEnvFor(root), () => new Date());
+    try {
+      await writeRecord(fs, next);
+    } catch (error: unknown) {
+      return refused(`The changes were put back, but the record could not be saved: ${hostErrorMessage(error)}`);
+    }
+    live.replaceRecord(next);
+    applyRevertedTheme(record, next);
+    return { ok: true, result, record: next };
+  } catch (error: unknown) {
+    return refused(hostErrorMessage(error) || "The run could not be reverted.");
+  }
+}
+
+/** The theme the revert put back: the oldest newly reverted desktop.prefs change's "before" theme, since the oldest
+ * change is reverted last and its value is what stays stored. revertChanges keeps the order of the changes, so an
+ * index names the same change in both records. */
+function applyRevertedTheme(before: ControllerRecord, next: ControllerRecord): void {
+  const undone = next.changes.filter((c, i) => c.revertedAt !== undefined && before.changes[i]?.revertedAt === undefined);
+  const oldest = undone.find((c) => c.key === "desktop.prefs" && isRecord(c.before) && c.before.theme !== undefined);
+  if (oldest !== undefined && isRecord(oldest.before)) applyTheme(oldest.before.theme);
 }
 
 /** The most recent saved runs of the open project, newest first. Empty when no project is open or the read fails. */

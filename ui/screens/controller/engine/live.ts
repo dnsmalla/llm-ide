@@ -37,6 +37,8 @@ export function createLive(d: LiveDeps): {
   stop(): void;
   /** The open project changed: a run of another project is stopped. */
   projectChanged(): void;
+  /** Swaps in a record changed outside a run (a revert). Ignored while a run is going or for another run's id. */
+  replaceRecord(record: ControllerRecord): void;
 } {
   let current: ControllerLive = { record: null, busy: false };
   let active: ActiveRun | null = null;
@@ -103,6 +105,10 @@ export function createLive(d: LiveDeps): {
     },
     projectChanged() {
       if (active !== null && d.activeProject() !== active.projectRoot) active.controller.abort("stop");
+    },
+    replaceRecord(record) {
+      if (current.busy || current.record === null || current.record.id !== record.id) return;
+      publish({ record, busy: false });
     },
   };
 }

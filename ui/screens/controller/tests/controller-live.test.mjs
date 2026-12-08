@@ -185,3 +185,31 @@ test("a new start drops the previous run's record until its own first change arr
   assert.equal(l.get().record, fresh);
   assert.equal(l.get().busy, true);
 });
+
+test("replaceRecord swaps the held record when no run is going and the id matches", async () => {
+  const l = live();
+  l.start("g", {});
+  await l.settled();
+  let calls = 0;
+  l.subscribe(() => { calls += 1; });
+  const changed = { id: "run-1", goal: "g", status: "passed", changes: [{ revertedAt: "x" }] };
+  l.replaceRecord(changed);
+  assert.equal(l.get().record, changed);
+  assert.equal(l.get().busy, false);
+  assert.equal(calls, 1);
+});
+
+test("replaceRecord does nothing while a run is going, or for another run's id", async () => {
+  const l = live({ hold: true });
+  l.start("g", {});
+  const before = l.get();
+  l.replaceRecord({ id: "run-1", goal: "g", status: "passed", changes: [] });
+  assert.equal(l.get(), before);
+
+  const done = live();
+  done.start("g", {});
+  await done.settled();
+  const held = done.get();
+  done.replaceRecord({ id: "other", goal: "g", status: "passed", changes: [] });
+  assert.equal(done.get(), held);
+});

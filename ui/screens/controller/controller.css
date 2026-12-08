@@ -21,6 +21,8 @@
 .ctl-link { font: inherit; font-size: var(--tok-type-caption-size); border: 0; background: none; color: var(--tok-color-accent); padding: 0 2px; cursor: pointer; }
 .ctl-problems { display: flex; flex-direction: column; gap: 6px; }
 .ctl-changes li { padding: 3px 0; overflow-wrap: anywhere; }
+.ctl-changes-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.ctl-changes-head h3 { margin-right: auto; }
 .ctl-change-key { font-family: var(--tok-type-mono-family); }
 .ctl-log-box summary { cursor: pointer; color: var(--tok-color-text-muted); font-size: var(--tok-type-caption-size); margin-top: 10px; }
 .ctl-log { margin: 6px 0 0; max-height: 360px; overflow: auto; white-space: pre-wrap; font-family: var(--tok-type-mono-family); font-size: var(--tok-type-caption-size); }
