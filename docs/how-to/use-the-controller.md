@@ -18,11 +18,11 @@ The Controller runs loops and Factory runs, so their commands must be approved f
 
 A step that uses a loop with no approval is refused before anything runs.
 
-A project must be open before you start a run.
+A project must be open before you start a run. A run does not start while another loop or Factory run is going, even one you started yourself. Wait until it ends, or stop it first.
 
 ## Starting a run
 
-1. Type your goal in the box. A goal can be up to 4000 characters. Press Enter to start. Press Shift+Enter for a new line.
+1. Type your goal in the box. A goal can be up to 4000 characters; a longer goal is refused and nothing starts, so the end of your instructions is never cut. Press Enter to start. Press Shift+Enter for a new line.
 2. Set the two limits before you press Start:
    - **Minutes:** from 1 to 1440. The default is 120.
    - **USD:** from 0.5 to 500. The default is 10.
@@ -75,7 +75,7 @@ The Controller never sets these things, and there is no switch to turn that off.
 - Approvals of a loop's commands.
 - Deleting notes, chats, history or an account.
 
-The Controller never approves, ships or merges anything. A loop or Factory run it starts can open a draft merge request, but only if that loop is already set to do so.
+The Controller itself never pushes, opens a merge request or merges anything, and it never approves commands. A Factory run it starts ends the way a Factory run started from the Factory page ends: when it succeeds, its branch is pushed and a draft merge request is opened. A loop run does so only if that loop's own setting is on. Nothing is merged without a person.
 
 ## While a run is going
 
@@ -96,6 +96,8 @@ Each run writes one file in the project: `system/controller/runs/<id>.json`. The
 - the ids of the runs it started,
 - every setting change, with the value before and after,
 - a log.
+
+The records are ordinary files in the project folder, so they are committed and shared with the project unless the project ignores that folder. They hold the goal, the plan and the changed setting values, but no secrets.
 
 The file is rewritten after every step. If the app closes during a run, the record keeps what was done so far, and the run shows as "interrupted". The newest 200 records are kept.
 

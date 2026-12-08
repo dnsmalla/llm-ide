@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULT_LIMITS, newRecord } from "../engine/record.ts";
-import { changeText, revertSummary, shownRecord, viewOf } from "../view-model.ts";
+import { changeText, pastOf, revertSummary, shownRecord, viewOf } from "../view-model.ts";
 
 const LIMITS = DEFAULT_LIMITS;
 const STEP_ROW = (status, runId = null, note = "") => ({ status, note, runId, costUsd: null });
@@ -177,4 +177,28 @@ test("revertSummary lists each skipped step with its reason", () => {
 test("revertSummary does not double a full stop from a reason", () => {
   const summary = revertSummary({ reverted: [], skipped: [{ step: 4, reason: "The old value could not be put back." }] });
   assert.equal(summary, "Nothing was reverted. Skipped: step 4: The old value could not be put back.");
+});
+
+test("change text of a value that cannot be serialised reads (cannot be shown)", () => {
+  const cyclic = { name: "loop" };
+  cyclic.self = cyclic;
+  assert.equal(changeText(cyclic, 1), "(cannot be shown) → 1");
+  assert.equal(changeText(1, cyclic), "1 → (cannot be shown)");
+});
+
+test("change text of a deeply nested value does not throw and is cut like any other", () => {
+  let deep = [];
+  for (let i = 0; i < 20000; i += 1) deep = [deep];
+  const text = changeText(deep, null);
+  assert.ok(text.endsWith(" → (none)"));
+  assert.ok(text.length <= 60 + " → (none)".length);
+});
+
+test("pastOf keeps only the records of the open project, in their order", () => {
+  const mine = (id) => ({ ...newRecord({ id, goal: "g", projectRoot: "/mine", limits: DEFAULT_LIMITS }, new Date(0)) });
+  const theirs = { ...mine("x"), projectRoot: "/other" };
+  const list = [mine("a"), theirs, mine("b")];
+  assert.deepEqual(pastOf(list, "/mine").map((r) => r.id), ["a", "b"]);
+  assert.deepEqual(pastOf(list, "/other").map((r) => r.id), ["x"]);
+  assert.deepEqual(pastOf(list, null), []);
 });

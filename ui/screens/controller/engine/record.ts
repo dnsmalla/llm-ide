@@ -11,6 +11,13 @@ import { decodePlan, type ControllerPlan } from "./plan.ts";
 export const CONTROLLER_RUNS_DIR = "system/controller/runs";
 export const MAX_CONTROLLER_RECORDS = 200;
 export const MAX_LOG_LINES = 500;
+/** A record a run wrote never has this many changes; a file that does is damaged or not ours, so it is not a record. */
+export const MAX_RECORD_CHANGES = 1000;
+/** The JSON text of one change's before or after value. Larger values are refused, so a file cannot load huge data. */
+export const MAX_CHANGE_VALUE_CHARS = 200_000;
+/** The deepest nesting a change value may have. Settings nest a few levels; a value this deep is refused even when its
+ * text is short, because JSON.stringify does not fail on such nesting (it only grows the text). */
+export const MAX_CHANGE_VALUE_DEPTH = 100;
 
 export type StepStatus = "pending" | "running" | "done" | "failed" | "notRun";
 export type ControllerStatus = "planning" | "running" | "passed" | "failed" | "refused" | "stopped" | "limit";
@@ -127,9 +134,35 @@ function decodeStepRecord(v: unknown): StepRecord | null {
   return { status: v.status, note: v.note, runId, costUsd };
 }
 
-/** before and after are carried as they were written: only the shape of the change is checked here. */
+/** False when the value nests deeper than MAX_CHANGE_VALUE_DEPTH. Walks with an explicit stack, so a deep value cannot
+ * overflow the walk itself. */
+function withinDepth(v: unknown): boolean {
+  const pending: [unknown, number][] = [[v, 1]];
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const [item, depth] = next;
+    if (typeof item !== "object" || item === null) continue;
+    if (depth > MAX_CHANGE_VALUE_DEPTH) return false;
+    for (const child of Object.values(item)) pending.push([child, depth + 1]);
+  }
+  return true;
+}
+
+/** False when the value nests too deep, its JSON text is over MAX_CHANGE_VALUE_CHARS, or it cannot be made into JSON
+ * text at all. A value that JSON drops (undefined) is not too big, so it passes as it was carried. */
+function changeValueFits(v: unknown): boolean {
+  if (!withinDepth(v)) return false;
+  try {
+    const text = JSON.stringify(v);
+    return text === undefined || text.length <= MAX_CHANGE_VALUE_CHARS;
+  } catch {
+    return false;
+  }
+}
+
+/** before and after are carried as they were written: only the shape and the size of the change are checked here. */
 function decodeChange(v: unknown): DataChange | null {
   if (!isRecord(v) || typeof v.step !== "number" || typeof v.key !== "string" || typeof v.at !== "string") return null;
+  if (!changeValueFits(v.before) || !changeValueFits(v.after)) return null;
   const change: DataChange = { step: v.step, key: v.key, before: v.before, after: v.after, at: v.at };
   if (typeof v.revertedAt === "string") change.revertedAt = v.revertedAt;
   return change;
@@ -149,8 +182,8 @@ function numberOrUndefined(v: unknown): number | undefined {
  * Preconditions: none; `v` may be any JSON value.
  * Postconditions: a fresh object with only the record's fields. Strict about what the view needs (strings, the status
  * enums, arrays, a plan that decodePlan accepts, a parseable startedAt); lenient about `before`, `after` and the
- * plan's values, which are carried as written. `limits` are clamped. A log of any length is kept: the cap is applied
- * when lines are appended.
+ * plan's values, which are carried as written. `limits` are clamped. A log keeps its newest MAX_LOG_LINES lines; more
+ * than MAX_RECORD_CHANGES changes, or a change value over MAX_CHANGE_VALUE_CHARS, makes the record null.
  */
 export function decodeRecord(v: unknown): ControllerRecord | null {
   if (!isRecord(v)) return null;
@@ -163,7 +196,7 @@ export function decodeRecord(v: unknown): ControllerRecord | null {
   if (plan === null && v.plan !== null) return null;
   const problems = decodeEach(v.problems, decodeProblem);
   const steps = decodeEach(v.steps, decodeStepRecord);
-  const changes = decodeEach(v.changes, decodeChange);
+  const changes = Array.isArray(v.changes) && v.changes.length > MAX_RECORD_CHANGES ? null : decodeEach(v.changes, decodeChange);
   const log = decodeEach(v.log, (line) => (typeof line === "string" ? line : null));
   if (problems === null || steps === null || changes === null || log === null) return null;
   const rawLimits = isRecord(v.limits) ? v.limits : {};
@@ -182,7 +215,8 @@ export function decodeRecord(v: unknown): ControllerRecord | null {
     changes,
     costUsd: v.costUsd,
     limits,
-    log,
+    // An older record may hold more lines than the view keeps: the newest MAX_LOG_LINES are what it shows.
+    log: log.slice(-MAX_LOG_LINES),
   };
 }
 
@@ -228,24 +262,44 @@ async function saveRecordFile(fs: RecordFs, path: string, text: string): Promise
 
 /** The record with this id, or null when there is none or the file does not decode. */
 export async function readRecord(fs: RecordFs, id: string): Promise<ControllerRecord | null> {
-  return readRecordFile(fs, recordPath(id));
+  return readRecordFile(fs, id);
 }
 
-/** Newest first. A file that cannot be read or decoded is skipped; a project without the folder lists nothing. */
+/** The newest `limit` records, newest first by startedAt. Only the newest files by last write are read: at most
+ * `limit` of them, plus up to `limit` more to replace files that do not decode. A project without the folder lists
+ * nothing. */
 export async function listRecords(fs: RecordFs, limit = 50): Promise<ControllerRecord[]> {
+  const newest = (await listRecordFiles(fs))
+    .flatMap((file) => {
+      const id = idOfFile(file.path);
+      return id === null ? [] : [{ id, mtime_ms: file.mtime_ms }];
+    })
+    .sort((a, b) => b.mtime_ms - a.mtime_ms);
   const records: ControllerRecord[] = [];
-  for (const file of await listRecordFiles(fs)) {
-    const record = await readRecordFile(fs, file.path).catch(() => null);
+  let reads = 0;
+  for (const file of newest) {
+    if (records.length >= limit || reads >= limit * 2) break;
+    reads += 1;
+    const record = await readRecordFile(fs, file.id).catch(() => null);
     if (record !== null) records.push(record);
   }
   records.sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
-  return records.slice(0, limit);
+  return records;
 }
 
-async function readRecordFile(fs: RecordFs, path: string): Promise<ControllerRecord | null> {
+/** The run id a listed file is named for, or null when its name is not `<id>.json` with an id that is safe. */
+function idOfFile(path: string): string | null {
+  const name = path.split("/").at(-1) ?? "";
+  if (!name.endsWith(".json")) return null;
+  const id = name.slice(0, -".json".length);
+  return isSafeRunId(id) ? id : null;
+}
+
+/** The record stored under `id`. A file whose inner id is not `id` is not that run's record, so it is null. */
+async function readRecordFile(fs: RecordFs, id: string): Promise<ControllerRecord | null> {
   let read;
   try {
-    read = await fs.read(path, RECORD_READ_BYTES);
+    read = await fs.read(recordPath(id), RECORD_READ_BYTES);
   } catch (e) {
     if (isMissing(e)) return null;
     throw e;
@@ -257,7 +311,8 @@ async function readRecordFile(fs: RecordFs, path: string): Promise<ControllerRec
   } catch {
     return null;
   }
-  return decodeRecord(parsed);
+  const record = decodeRecord(parsed);
+  return record !== null && record.id === id ? record : null;
 }
 
 /** Every record file in the runs folder, with its last-write time. A missing folder has none. */

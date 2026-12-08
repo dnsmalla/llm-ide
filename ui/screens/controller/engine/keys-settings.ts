@@ -1,5 +1,6 @@
 // The three settings keys a plan may set: model routing, UI preferences and desktop preferences. Each one
 // reuses the decoder and the write path of its Settings screen; nothing here re-states that logic.
+import { isThemeId } from "../../../kit/src/theme.ts";
 import { isRecord } from "../../../kit/src/decode.ts";
 import { isLanguage } from "../../settings/app-model.ts";
 import { decodeRoutingSave, decodeRoutingTiers, decodeUserPrefs } from "../../settings/decoders.ts";
@@ -11,7 +12,6 @@ import { defaultRevertRefusal, definedNames } from "./revert.ts";
 const ROUTING_FIELDS = ["tiers", "features"];
 const UI_FIELDS = ["language", "bilingual"];
 const DESKTOP_FIELDS = ["theme", "notifications", "loopDefaults"];
-const THEMES = ["dark", "light", "midnight"];
 const HOST_PREFS_UNREADABLE = "the desktop host returned preferences this app cannot read";
 
 /** Refusal for a value that is not an object, names a field outside `allowed`, or names none. Null when fine. */
@@ -153,9 +153,7 @@ function loopDefaultsRefusal(value: unknown): string | null {
 
 /** Every present field is checked; the first refusal in this order is returned, and null only when all pass. */
 function desktopFieldsCheck(value: Record<string, unknown>): string | null {
-  const themeRefusal = value.theme !== undefined && !THEMES.some((t) => t === value.theme)
-    ? "desktop.prefs theme must be dark, light or midnight."
-    : null;
+  const themeRefusal = value.theme !== undefined && !isThemeId(value.theme) ? "desktop.prefs theme is not a known theme." : null;
   const notificationsResult = value.notifications !== undefined ? notificationsRefusal(value.notifications) : null;
   const loopDefaultsResult = value.loopDefaults !== undefined ? loopDefaultsRefusal(value.loopDefaults) : null;
   return themeRefusal ?? notificationsResult ?? loopDefaultsResult;

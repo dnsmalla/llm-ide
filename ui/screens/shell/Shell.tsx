@@ -235,11 +235,14 @@ export function Shell({ initialSection, themeOverride }: ShellProps) {
   // Read by the app-menu listener, which is registered once and must see the current lock.
   const lockRef = useRef(controllerLocked);
   useEffect(() => { lockRef.current = controllerLocked; }, [controllerLocked]);
-  // A run can start while Quick Switch or a leave-project prompt is open: close them, so no project switch can be confirmed under the run.
+  // A run can start while Quick Switch, a leave-project prompt or an ssh folder dialog is open: close them, so no project
+  // switch or server folder can be chosen under the run.
   useEffect(() => {
     if (!controllerLocked) return;
     setQuickOpen(false);
     if (leave) cancelLeave();
+    setPickerOpen(false);
+    cancelServerFolderChooser();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [controllerLocked]);
   const [permissionsOpen, setPermissionsOpen] = useState(false);

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Ke
 import { Button, ErrorText, Field, Form, ImeGuard, StatusBanner, isImeKey } from "@llmide/ui-kit";
 import { shellBus } from "../shell/bus";
 import { DEFAULT_LIMITS, type ControllerRecord } from "./engine/record.ts";
+import { MAX_GOAL_CHARS } from "./engine/plan.ts";
 import {
   controllerLive,
   pastControllerRuns,
@@ -13,7 +14,7 @@ import {
   subscribeController,
 } from "./engine/controller-host.ts";
 import type { SectionProps } from "@llmide/screens/shell";
-import { revertSummary, shownRecord, viewOf, type ControllerView, type StepRow } from "./view-model.ts";
+import { pastOf, revertSummary, shownRecord, viewOf, type ControllerView, type StepRow } from "./view-model.ts";
 import "./controller.css";
 
 const GOAL_LINE_MAX = 80;
@@ -126,6 +127,7 @@ export default function ControllerScreen({ projectRoot }: Pick<SectionProps, "pr
               className="st-input ctl-goal"
               rows={3}
               value={goal}
+              maxLength={MAX_GOAL_CHARS}
               onChange={(e) => setGoal(e.target.value)}
               onKeyDown={onGoalKeyDown}
               onCompositionStart={ime.current.onCompositionStart}
@@ -167,10 +169,10 @@ export default function ControllerScreen({ projectRoot }: Pick<SectionProps, "pr
       {!live.busy ? (
         <section className="ctl-past" aria-label="Past runs">
           <h3>Past runs</h3>
-          {past.length === 0 ? <p className="ctl-hint">No runs yet in this project.</p> : null}
+          {pastOf(past, projectRoot).length === 0 ? <p className="ctl-hint">No runs yet in this project.</p> : null}
           <ul className="ctl-list">
-            {past.map((r) => (
-              <li key={r.id}>
+            {pastOf(past, projectRoot).map((r, i) => (
+              <li key={`${i}:${r.id}`}>
                 <Button onClick={() => { setPicked(r); setRevertLine(null); }} label={`Show run: ${goalLine(r.goal)}`}>
                   <span className="ctl-past-goal">{goalLine(r.goal)}</span>
                   <span className="ctl-hint">{r.status} · {new Date(r.startedAt).toLocaleString()}</span>

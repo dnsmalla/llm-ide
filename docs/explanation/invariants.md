@@ -1055,8 +1055,8 @@ The Controller turns one goal into a model-written plan and runs it with no pers
 - **The record is written after every step, and a change that could not be put back is recorded, so an interrupted run can still be reverted** (`engine/run.ts`, `engine/record.ts`).
 - **Revert writes a recorded value back only after the same checks allow it, because the record is a file in the project** (`engine/revert.ts`).
 - **Planning writes nothing: the world is read with read-only calls** (`engine/controller-host.ts`).
-- **The engine lives outside the Loop core (`ui/screens/loop/native/`), which may not import app code; only `engine/controller-host.ts` imports the shell** (`engine/controller-host.ts`).
-- **While a run is going, every section but Controller, the terminal, the side chat, project switching and the account menu are inert, and the schedulers hold; the controller's own start functions are never behind that lock** (`ui/screens/shell/gate.ts`, `ui/screens/shell/Shell.tsx`, `engine/signals.ts`).
+- **The engine lives outside the Loop core (`ui/screens/loop/native/`), which may not import app code; no engine file imports `shell/host` or Tauri, and only `engine/controller-host.ts` imports the shell runtime and the project store (`engine/keys-settings.ts` uses the pure decoder module `shell/host-prefs.ts`)** (`engine/controller-host.ts`, `engine/keys-settings.ts`).
+- **While a run is going, every section but Controller, the terminal, the side chat, project switching and the account menu are inert. A scheduled Auto Task or loop that comes due is skipped, not run later; the daily Self-Heal run and phone-queued commands wait until the run ends. The controller's own start functions are never behind that lock** (`ui/screens/shell/gate.ts`, `ui/screens/shell/Shell.tsx`, `engine/signals.ts`).
 
 ### ❌ MUST NOT
 

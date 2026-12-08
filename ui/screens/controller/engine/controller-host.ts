@@ -209,6 +209,7 @@ let installed = false;
 /** True while a revert call is going: a run must not start over the data that revert is putting back. */
 let reverting = false;
 const REVERT_GOING = "A revert is going. Wait until it ends.";
+const ANOTHER_RUN_GOING = "Another run is going. Wait until it ends, or stop it first.";
 
 /** Installs the run manager host and follows the open project. Idempotent: the Shell calls it once per session. */
 export function installControllerHost(): void {
@@ -235,6 +236,8 @@ export function subscribeController(listener: () => void): () => void {
 
 export function startController(goal: string, limits: Partial<ControllerLimits>): { ok: true } | { ok: false; reason: string } {
   if (reverting) return refused(REVERT_GOING);
+  // A controller step would queue behind a run the owner started, and that run's screen is view-only: refuse instead.
+  if (liveRuns().length > 0) return refused(ANOTHER_RUN_GOING);
   installControllerHost();
   return live.start(goal, limits);
 }

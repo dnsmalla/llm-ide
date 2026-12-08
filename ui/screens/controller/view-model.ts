@@ -85,8 +85,20 @@ export function changeText(before: unknown, after: unknown): string {
 
 function changeSide(v: unknown): string {
   if (v === null || v === undefined) return "(none)";
-  const text = JSON.stringify(v) ?? "(none)";
+  let json: string | undefined;
+  try {
+    json = JSON.stringify(v);
+  } catch {
+    // A value JSON cannot write (a cycle, a BigInt) must not break the screen that lists the changes.
+    return "(cannot be shown)";
+  }
+  const text = json ?? "(none)";
   return text.length > CHANGE_TEXT_MAX ? `${text.slice(0, CHANGE_TEXT_MAX - 1)}…` : text;
+}
+
+/** The records of the open project, in their order: the past-runs list shows no other project's runs. */
+export function pastOf(records: readonly ControllerRecord[], activeProject: string | null): ControllerRecord[] {
+  return records.filter((r) => r.projectRoot === activeProject);
 }
 
 /** The one result line after a revert: how many changes went back, and why each skipped one was left alone. */

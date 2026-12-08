@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 import {
   CONTROLLER_RUNS_DIR,
   DEFAULT_LIMITS,
+  MAX_CHANGE_VALUE_CHARS,
   MAX_CONTROLLER_RECORDS,
   MAX_LOG_LINES,
+  MAX_RECORD_CHANGES,
   clampLimits,
   decodeRecord,
   listRecords,
@@ -89,6 +91,41 @@ test("a project that never ran the controller lists nothing", async () => {
   assert.deepEqual(await listRecords(memFs()), []);
 });
 
+test("a record whose inner id is not its file name is not a record", async () => {
+  const other = newOne("b", "01");
+  const fs = memFs({ [`${CONTROLLER_RUNS_DIR}/a.json`]: JSON.stringify(other) });
+  assert.equal(await readRecord(fs, "a"), null);
+  assert.deepEqual(await listRecords(fs), []);
+});
+
+test("only the newest limit of 500 files is read, and at most twice the limit when some do not decode", async () => {
+  const seed = {};
+  for (let i = 0; i < 500; i += 1) {
+    seed[`${CONTROLLER_RUNS_DIR}/r${i}.json`] = JSON.stringify(newOne(`r${i}`, "01"));
+  }
+  const fs = memFs(seed);
+  let reads = 0;
+  const read = fs.read;
+  fs.read = async (path, bytes) => {
+    reads += 1;
+    return read(path, bytes);
+  };
+  const runs = await listRecords(fs, 50);
+  assert.equal(runs.length, 50);
+  assert.ok(reads <= 100, `reads: ${reads}`);
+  assert.equal(reads, 50);
+});
+
+test("files that do not decode are replaced by older ones, up to the limit extra reads", async () => {
+  // Seeded oldest first: the five good files are older than the fifteen damaged ones, which are the newest.
+  const seed = {};
+  for (let i = 0; i < 5; i += 1) seed[`${CONTROLLER_RUNS_DIR}/good${i}.json`] = JSON.stringify(newOne(`good${i}`, "02"));
+  for (let i = 0; i < 15; i += 1) seed[`${CONTROLLER_RUNS_DIR}/bad${i}.json`] = "{}";
+  const fs = memFs(seed);
+  assert.equal((await listRecords(fs, 3)).length, 0);
+  assert.equal((await listRecords(fs, 10)).length, 5);
+});
+
 test("lists newest first and skips a file it cannot read", async () => {
   const fs = memFs({ [`${CONTROLLER_RUNS_DIR}/bad.json`]: "{not json" });
   await writeRecord(fs, newOne("a", "01"));
@@ -115,7 +152,33 @@ test("decodeRecord keeps a log longer than MAX_LOG_LINES, since the cap is enfor
   const r = newOne("l1", "04");
   const log = Array.from({ length: MAX_LOG_LINES + 5 }, (_, i) => `line ${i}`);
   const back = decodeRecord({ ...r, log });
-  assert.equal(back.log.length, MAX_LOG_LINES + 5);
+  assert.equal(back.log.length, MAX_LOG_LINES);
+  assert.equal(back.log[0], "line 5");
+  assert.equal(back.log.at(-1), `line ${MAX_LOG_LINES + 4}`);
+});
+
+const change = (before, after = 1) => ({ step: 1, key: "ui.prefs", before, after, at: "2026-12-08T01:00:00Z" });
+
+test("decodeRecord refuses more than MAX_RECORD_CHANGES changes", () => {
+  const r = newOne("c1", "05");
+  const changes = Array.from({ length: MAX_RECORD_CHANGES + 1 }, () => change({ language: "en" }, { language: "ja" }));
+  assert.equal(decodeRecord({ ...r, changes }), null);
+  assert.notEqual(decodeRecord({ ...r, changes: changes.slice(1) }), null);
+});
+
+test("decodeRecord refuses a before value nested too deep to serialise, without throwing", () => {
+  const r = newOne("c2", "05");
+  let deep = [];
+  for (let i = 0; i < 20000; i += 1) deep = [deep];
+  assert.doesNotThrow(() => decodeRecord({ ...r, changes: [change(deep)] }));
+  assert.equal(decodeRecord({ ...r, changes: [change(deep)] }), null);
+});
+
+test("decodeRecord refuses a change value whose JSON text is longer than MAX_CHANGE_VALUE_CHARS", () => {
+  const r = newOne("c3", "05");
+  const big = "x".repeat(MAX_CHANGE_VALUE_CHARS + 1);
+  assert.equal(decodeRecord({ ...r, changes: [change(big)] }), null);
+  assert.notEqual(decodeRecord({ ...r, changes: [change("x")] }), null);
 });
 
 test("writeRecord keeps only the newest MAX_CONTROLLER_RECORDS files", async () => {

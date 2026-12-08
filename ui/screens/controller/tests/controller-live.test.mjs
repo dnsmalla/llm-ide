@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createLive } from "../engine/live.ts";
+import { ABORT_GRACE_MS, createLive } from "../engine/live.ts";
 
 /** A fake LiveDeps. `hold` keeps the run pending; `fail` rejects it. `t` is both the fake state and the live API. */
 function live(opts = {}) {
@@ -212,4 +212,101 @@ test("replaceRecord does nothing while a run is going, or for another run's id",
   const held = done.get();
   done.replaceRecord({ id: "other", goal: "g", status: "passed", changes: [] });
   assert.equal(done.get(), held);
+});
+
+test("a goal over MAX_GOAL_CHARS after trimming is refused and nothing starts; exactly MAX_GOAL_CHARS is accepted", () => {
+  const over = live({ hold: true });
+  assert.deepEqual(over.start(`${"a".repeat(4000)}b`, {}), { ok: false, reason: "The goal is over 4000 characters." });
+  assert.equal(over.get().busy, false);
+  assert.deepEqual(over.busyLog, []);
+  assert.equal(over.inputs.length, 0);
+  assert.deepEqual(over.start(`  ${"a".repeat(4000)}  `, {}), { ok: true });
+  assert.equal(over.inputs[0].goal.length, 4000);
+});
+
+/** A holder whose runs settle only when the test says so: `runs[i].settle(record)` and `runs[i].onChange(record)`. */
+function controlled() {
+  const c = { runs: [], timers: [], cleared: [], busyLog: [] };
+  c.l = createLive({
+    activeProject: () => "/p",
+    newId: () => `run-${c.runs.length + 1}`,
+    now: () => new Date(0),
+    setTimeout(fn, ms) {
+      const id = c.timers.length + 1;
+      c.timers.push({ fn, ms, id });
+      return id;
+    },
+    clearTimeout(id) {
+      c.cleared.push(id);
+    },
+    onBusy(busy) {
+      c.busyLog.push(busy);
+    },
+    run(input, onChange) {
+      let settle;
+      const outcome = new Promise((resolve) => { settle = resolve; });
+      c.runs.push({ input, onChange, settle });
+      return outcome;
+    },
+  });
+  return c;
+}
+
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+test("a stopped run that does not settle within ABORT_GRACE_MS is abandoned, and a new start is accepted", async () => {
+  const c = controlled();
+  assert.deepEqual(c.l.start("first", {}), { ok: true });
+  c.l.stop();
+  assert.ok(c.runs[0].input.signal.aborted);
+  const grace = c.timers.find((t) => t.ms === ABORT_GRACE_MS);
+  assert.ok(grace, "a grace timer is started on abort");
+  grace.fn();
+  assert.equal(c.l.get().busy, false);
+  assert.deepEqual(c.busyLog, [true, false]);
+  assert.deepEqual(c.l.start("second", {}), { ok: true });
+  assert.deepEqual(c.busyLog, [true, false, true]);
+  assert.equal(c.l.get().busy, true);
+});
+
+test("a late onChange or settle from an abandoned run changes nothing of the run after it", async () => {
+  const c = controlled();
+  c.l.start("first", {});
+  c.l.stop();
+  c.timers.find((t) => t.ms === ABORT_GRACE_MS).fn();
+  c.l.start("second", {});
+  const before = c.l.get();
+  const late = { id: "run-1", goal: "late", status: "passed", changes: [] };
+  c.runs[0].onChange(late);
+  assert.equal(c.l.get(), before);
+  c.runs[0].settle(late);
+  await flush();
+  assert.equal(c.l.get(), before);
+  assert.equal(c.l.get().busy, true);
+  assert.deepEqual(c.busyLog, [true, false, true]);
+  const fresh = { id: "run-2", goal: "fresh", status: "running", changes: [] };
+  c.runs[1].onChange(fresh);
+  assert.equal(c.l.get().record, fresh);
+});
+
+test("the abandoned run keeps the last record it published", async () => {
+  const c = controlled();
+  c.l.start("first", {});
+  const seen = { id: "run-1", goal: "first", status: "running", changes: [] };
+  c.runs[0].onChange(seen);
+  c.l.stop();
+  c.timers.find((t) => t.ms === ABORT_GRACE_MS).fn();
+  assert.deepEqual(c.l.get(), { record: seen, busy: false });
+});
+
+test("a stopped run that settles inside the grace clears the grace timer", async () => {
+  const c = controlled();
+  c.l.start("g", {});
+  c.l.stop();
+  const grace = c.timers.find((t) => t.ms === ABORT_GRACE_MS);
+  c.runs[0].settle({ id: "run-1", goal: "g", status: "stopped", changes: [] });
+  await flush();
+  assert.equal(c.l.get().busy, false);
+  assert.ok(c.cleared.includes(grace.id), "the grace timer is cleared");
+  assert.deepEqual(c.busyLog, [true, false]);
 });
