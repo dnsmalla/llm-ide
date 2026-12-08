@@ -68,6 +68,30 @@ test("routing.tiers writes the POST body and reads the same shape back", async (
   assert.deepEqual(e.calls[0], { path: "/kb/routing-tiers", method: "POST", body: v });
   assert.ok(sameValue(await ROUTING_TIERS.read(e, v), v));
 });
+const validTable = { tiers: { cheap: { provider: "anthropic", model: "m" } }, features: { review: "cheap" } };
+test("routing.tiers check accepts the valid table", () => {
+  assert.equal(ROUTING_TIERS.check(validTable, world), null);
+});
+test("routing.tiers check refuses an empty table", () => {
+  assert.match(ROUTING_TIERS.check({ tiers: {}, features: {} }, world), /empty/);
+});
+test("routing.tiers check refuses an unknown tier name", () => {
+  const v = { tiers: { bogus: { provider: "anthropic", model: "m" } }, features: {} };
+  assert.match(ROUTING_TIERS.check(v, world), /bogus/);
+});
+test("routing.tiers check refuses a feature whose tier is missing", () => {
+  assert.match(ROUTING_TIERS.check({ ...validTable, features: { review: "strong" } }, world), /review/);
+});
+test("routing.tiers write throws when the server dropped an entry", async () => {
+  const e = env({ "POST /kb/routing-tiers": { success: true, dropped: [{ entry: "tiers.x", reason: "unknown_tier" }] } });
+  await assert.rejects(ROUTING_TIERS.write(e, validTable), /tiers\.x/);
+});
+test("ui.prefs write sends only the named fields in one PUT", async () => {
+  const e = env({ "PUT /auth/me/prefs": { prefs: { language: "ja", bilingual: false, nativePlugins: true } } });
+  await UI_PREFS.write(e, { language: "ja" });
+  assert.equal(e.calls.length, 1);
+  assert.deepEqual(e.calls[0], { path: "/auth/me/prefs", method: "PUT", body: { language: "ja" } });
+});
 test("desktop.prefs reads only the fields the value names", async () => {
   const e = env({ get_prefs: { stored: hostPrefs({ theme: "light", hostApiTls: true }), launch: hostPrefs(), restartNeeded: false, persisted: true } });
   assert.deepEqual(await DESKTOP_PREFS.read(e, { theme: "dark" }), { theme: "light" });

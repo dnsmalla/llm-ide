@@ -3,6 +3,7 @@
 import { isRecord } from "../../../../kit/src/decode.ts";
 import { isLanguage } from "../../../settings/app-model.ts";
 import { decodeRoutingSave, decodeRoutingTiers, decodeUserPrefs } from "../../../settings/decoders.ts";
+import { EXTRA_TIERS, TIERS, modelIdProblem } from "../../../settings/routing-model.ts";
 import { decodePrefsView } from "../../../shell/host-prefs.ts";
 import type { DataKey, KeyEnv, KeyWorld } from "./data-keys.ts";
 
@@ -30,18 +31,37 @@ function pickNamed(source: Record<string, unknown>, value: unknown): Record<stri
   return picked;
 }
 
+/** The tier ids and model ids the server keeps; the server drops anything else without failing the save. */
+function routingTableProblem(value: Record<string, unknown>): string | null {
+  let table: ReturnType<typeof decodeRoutingTiers>;
+  try {
+    // The save body carries no status; the decoder wants the (empty) status maps to be present.
+    table = decodeRoutingTiers({ ...value, status: {}, featureStatus: {} });
+  } catch (e) {
+    return e instanceof Error ? e.message : "routing.tiers is not a valid routing table.";
+  }
+  const tierIds = Object.keys(table.tiers);
+  // An empty table is saved as a delete: the stored routing would be wiped.
+  if (tierIds.length === 0) return "routing.tiers is empty: a table needs at least one tier, and saving it would delete the stored routing.";
+  const knownTiers = new Set([...TIERS, ...EXTRA_TIERS].map((t) => t.id));
+  for (const id of tierIds) {
+    if (!knownTiers.has(id)) return `routing.tiers names an unknown tier "${id}".`;
+    const problem = modelIdProblem(table.tiers[id].model);
+    if (problem !== null) return `routing.tiers tier "${id}" has a bad model id: ${problem}`;
+  }
+  const tierSet = new Set(tierIds);
+  for (const [feature, tier] of Object.entries(table.features)) {
+    if (!tierSet.has(tier)) return `routing.tiers feature "${feature}" points at tier "${tier}", which is not in this table.`;
+  }
+  return null;
+}
+
 function routingCheck(value: unknown): string | null {
   const shape = namedFields(value, ROUTING_FIELDS, "routing.tiers");
   if (shape !== null || !isRecord(value)) return shape;
   // The server replaces the whole table, so a value with only one of the two would drop the other.
   if (value.tiers === undefined || value.features === undefined) return "routing.tiers needs both tiers and features: the server replaces the whole table.";
-  try {
-    // The save body carries no status; the decoder wants the (empty) status maps to be present.
-    decodeRoutingTiers({ ...value, status: {}, featureStatus: {} });
-    return null;
-  } catch (e) {
-    return e instanceof Error ? e.message : "routing.tiers is not a valid routing table.";
-  }
+  return routingTableProblem(value);
 }
 
 export const ROUTING_TIERS: DataKey = {
@@ -56,7 +76,12 @@ export const ROUTING_TIERS: DataKey = {
   async write(env: KeyEnv, value: unknown) {
     if (!isRecord(value)) throw new Error("routing.tiers: the value is not a routing table");
     const body = { tiers: value.tiers, features: value.features };
-    decodeRoutingSave(await env.core.request("/kb/routing-tiers", { method: "POST", body }));
+    const saved = decodeRoutingSave(await env.core.request("/kb/routing-tiers", { method: "POST", body }));
+    // The server answers 200 and drops what it does not accept; a write that lost entries must not look done.
+    if (saved.dropped.length > 0) {
+      const named = saved.dropped.map((d) => `${d.entry} (${d.reason})`).join(", ");
+      throw new Error(`routing.tiers: the server dropped ${saved.dropped.length} entries: ${named}`);
+    }
   },
 };
 
@@ -77,13 +102,9 @@ export const UI_PREFS: DataKey = {
   },
   async write(env: KeyEnv, value: unknown) {
     if (!isRecord(value)) throw new Error("ui.prefs: the value is not an object");
-    // The server may reset a field the PUT leaves out, so the current values are sent back unchanged.
-    const current = decodeUserPrefs(await env.core.request("/auth/me/prefs", { method: "GET" }));
+    // Only the named fields are sent: the server merges the patch into the stored prefs in one transaction.
     const body: Record<string, unknown> = {};
-    if (current.language !== null) body.language = current.language;
-    if (current.bilingual !== null) body.bilingual = current.bilingual;
-    if (current.nativePlugins !== null) body.nativePlugins = current.nativePlugins;
-    Object.assign(body, value);
+    for (const k of Object.keys(value)) if (value[k] !== undefined) body[k] = value[k];
     decodeUserPrefs(await env.core.request("/auth/me/prefs", { method: "PUT", body }));
   },
 };
