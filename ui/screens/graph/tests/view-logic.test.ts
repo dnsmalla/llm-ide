@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { decodeGraph } from "../decode.ts";
 import { runJob } from "../layout-job.ts";
-import { EDGE_BUDGET, LABEL_BUDGET, NODE_BUDGET, WEIGHT_BUCKETS, planLod, weightHistogram } from "../lod.ts";
+import { EDGE_BUDGET, LABEL_BUDGET, NODE_BUDGET, REVEAL_START, WEIGHT_BUCKETS, planLod, planReveal, weightHistogram } from "../lod.ts";
 import { buildAdjacency, communitySummary, edgeWeights, initialFilters, kindAllowed, nodeMask } from "../filters.ts";
 import { edgeShown, labelShown, visibleNodes } from "../visibility.ts";
 import { fixedWindow, searchNodes } from "../search.ts";
@@ -22,18 +22,34 @@ test("LOD: a small graph is always shown in full at any zoom", () => {
   }
 });
 
-test("LOD: show-all lifts the node and edge budgets even zoomed out; labels stay budgeted", () => {
-  const n = 50_000, m = 250_000;
+test("reveal: each step shows more nodes and heavier-or-more edges, and the last step is the whole graph", () => {
+  const m = 250_000;
   const w = new Float32Array(m);
   for (let i = 0; i < m; i++) w[i] = [0.9, 0.8, 0.6, 0.36, 0.24, 0.18][i % 6];
   const hist = weightHistogram(w);
-  const far = planLod(n, m, 1, hist);
-  const all = planLod(n, m, 1, hist, true);
-  assert.equal(all.nodeFraction, 1);
-  assert.equal(all.edgeFloor, 0);
-  assert.ok(all.labelFraction < 1, "labels are still budgeted");
-  assert.ok(far.nodeFraction < all.nodeFraction);
-  assert.notEqual(far.key, all.key, "the plan key changes so the view re-processes");
+  let share = REVEAL_START;
+  let prev = planReveal(m, hist, share, 0.5);
+  assert.ok(prev.nodeFraction < 1, "the first step is a part, not the whole");
+  while (share < 1) {
+    share = Math.min(1, share * 2);
+    const next = planReveal(m, hist, share, 0.5);
+    assert.ok(next.nodeFraction > prev.nodeFraction || next.nodeFraction === 1);
+    assert.ok(next.edgeFloor <= prev.edgeFloor, "the edge floor only falls");
+    prev = next;
+  }
+  assert.equal(prev.nodeFraction, 1);
+  assert.equal(prev.edgeFloor, 0, "the whole graph keeps every edge");
+});
+
+test("reveal: a step keeps about its share of the edges, never more than that", () => {
+  const m = 250_000;
+  const w = new Float32Array(m);
+  for (let i = 0; i < m; i++) w[i] = [0.9, 0.8, 0.6, 0.36, 0.24, 0.18][i % 6];
+  const hist = weightHistogram(w);
+  const plan = planReveal(m, hist, 0.25, 0.5);
+  let kept = 0;
+  for (const x of w) if (x >= plan.edgeFloor - 1e-9) kept++;
+  assert.ok(kept <= m * 0.25 + 1, `kept ${kept}`);
 });
 
 test("LOD: 50k nodes zoomed out reduce nodes by budget; zooming in brings them back", () => {

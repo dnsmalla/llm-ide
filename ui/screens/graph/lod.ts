@@ -30,17 +30,13 @@ export function weightHistogram(weights: ArrayLike<number>): Uint32Array {
   return h;
 }
 
-/**
- * `showAll` lifts the node and edge budgets (the user chose "Show remaining"); labels stay budgeted because more
- * labels only clutter the canvas, they do not reveal data.
- */
-export function planLod(n: number, m: number, ratio: number, hist: Uint32Array, showAll = false): LodPlan {
+export function planLod(n: number, m: number, ratio: number, hist: Uint32Array): LodPlan {
   const r = Number.isFinite(ratio) && ratio > 0 ? ratio : 1;
   const area = Math.min(1, r * r);
-  const nodeFraction = showAll || n === 0 ? 1 : Math.min(1, NODE_BUDGET / Math.max(1, n * area));
+  const nodeFraction = n === 0 ? 1 : Math.min(1, NODE_BUDGET / Math.max(1, n * area));
   const labelFraction = n === 0 ? 1 : Math.min(1, LABEL_BUDGET / Math.max(1, n * area));
   let edgeFloorBucket = 0;
-  if (!showAll && m > 0 && m * area > EDGE_BUDGET) {
+  if (m > 0 && m * area > EDGE_BUDGET) {
     // Smallest bucket b whose edges at-or-above b fit the budget (scaled by the visible area).
     let above = 0;
     edgeFloorBucket = WEIGHT_BUCKETS;
@@ -57,5 +53,33 @@ export function planLod(n: number, m: number, ratio: number, hist: Uint32Array, 
     edgeFloor: edgeFloorBucket / 100,
     labelFraction: labelFraction >= 1 ? 1 : 2 ** (lb / 2),
     key: `${nb}:${edgeFloorBucket}:${lb}`,
+  };
+}
+
+/** The first step of the step-by-step reveal: this share of each community's nodes. Each step doubles it. */
+export const REVEAL_START = 1 / 64;
+
+/**
+ * The plan for one reveal step: `share` of the nodes (each community's top-ranked members first), and the heaviest
+ * `share` of the edges. Nothing is dropped for good: a share of 1 is the whole graph with no edge floor.
+ */
+export function planReveal(m: number, hist: Uint32Array, share: number, labelFraction: number): LodPlan {
+  const s = share >= 1 ? 1 : Math.max(0, share);
+  let edgeFloorBucket = 0;
+  if (s < 1 && m > 0) {
+    // Smallest bucket b whose edges at-or-above b still fit the share of all edges.
+    let above = 0;
+    edgeFloorBucket = WEIGHT_BUCKETS;
+    for (let b = WEIGHT_BUCKETS - 1; b >= 0; b--) {
+      above += hist[b];
+      if (above > s * m) break;
+      edgeFloorBucket = b;
+    }
+  }
+  return {
+    nodeFraction: s,
+    edgeFloor: edgeFloorBucket / 100,
+    labelFraction,
+    key: `${Math.round(s * 1024)}:${edgeFloorBucket}:${labelFraction.toFixed(4)}`,
   };
 }
