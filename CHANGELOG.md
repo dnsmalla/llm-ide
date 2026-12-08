@@ -5,6 +5,12 @@ All notable changes to LLM-IDE are tracked here. Format loosely follows
 
 ## [Unreleased]
 
+- **Controller (new screen, desktop):** type one goal and press Start once. The app asks a model for a plan, checks the
+  whole plan, and then runs it: loops, Factory runs and Auto Tasks, plus a short list of settings (the loop schedule,
+  Auto Task settings, model routing, language and preferences). It never sets secrets, permissions, remote access or
+  loop approvals. While a run is going the other screens are view-only, and Stop ends it. Every change is listed with
+  its value before and after, and Revert puts back the settings a run changed. It runs only while the app is open. See
+  [Use the Controller](docs/how-to/use-the-controller.md).
 - **iPhone Talk over the SSH server (ADR 0024):** a Talk tab on the iPhone for general research by voice: tap once,
   speak, hear the answer, and it listens again until Stop. The answer comes from the Claude CLI on the SSH server core,
   so it works with the desktop shut down and needs no API key. The server core now pairs a phone with its redeem key

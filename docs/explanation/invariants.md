@@ -1040,3 +1040,30 @@ The desktop installs, starts and forwards to the core on a Linux server reached 
 - Copy a helper from another screen or from `remote*`/`ssh_*` to "keep the change small"; move it to the shared home and import it.
 - Put a Loop project rule in the host or the helper alone; it belongs in `workspace-core/src/loops/`.
 - Merge `joinRel` and `joinAbs`: one is root-relative (`""` is the root), the other absolute (`/` is the root).
+
+## Controller (`ui/screens/controller/`)
+
+The Controller turns one goal into a model-written plan and runs it with no person in the loop, so the rules below are the only check between a model's plan and the app's data. The engine lives in `ui/screens/controller/engine/`; the guards in `ui/screens/controller/tests/`.
+
+### ✅ MUST preserve
+
+- **The model writes a plan and holds no tool that writes app data; fixed code checks the whole plan before anything runs** (`engine/check.ts`, `engine/run.ts`).
+- **A data key that is not in the table is refused, and the never-set list has no switch** (`engine/key-table.ts`, `engine/data-keys.ts`).
+- **The loop key runs every rule on the merged, decoded loop:** no new or changed shell command or setup command, no removed or weakened stored step, no change to review mode, budgets or scope, and new loops only with default settings (`engine/keys-project.ts`).
+- **Every loop run the controller starts carries `scheduled: true`; a Factory step needs a valid approval at check time and again right before it starts; the controller never approves, ships or merges** (`engine/targets.ts`, `engine/check.ts`).
+- **A run it did not start is never waited on or cancelled; a started run that disappears fails its step instead of hanging** (`engine/targets.ts`).
+- **The record is written after every step, and a change that could not be put back is recorded, so an interrupted run can still be reverted** (`engine/run.ts`, `engine/record.ts`).
+- **Revert writes a recorded value back only after the same checks allow it, because the record is a file in the project** (`engine/revert.ts`).
+- **Planning writes nothing: the world is read with read-only calls** (`engine/controller-host.ts`).
+- **The engine lives outside the Loop core (`ui/screens/loop/native/`), which may not import app code; only `engine/controller-host.ts` imports the shell** (`engine/controller-host.ts`).
+- **While a run is going, every section but Controller, the terminal, the side chat, project switching and the account menu are inert, and the schedulers hold; the controller's own start functions are never behind that lock** (`ui/screens/shell/gate.ts`, `ui/screens/shell/Shell.tsx`, `engine/signals.ts`).
+
+### ❌ MUST NOT
+
+- Add a data key without a `check` and a test.
+- Add a write tool for the model.
+- Call `approveLoop` / `approveStage` or a ship route from the engine.
+- Make the plan check a warning.
+- Write a recorded value in Revert without the refusal check.
+
+Guards: ui/screens/controller/tests/controller-guard.test.mjs, controller-lock.test.mjs.
