@@ -36,6 +36,46 @@ pub fn read_within_max(root: &Path, path: &str, max: u64) -> Result<String, Stri
 }
 
 fn read_within_limited(root: &Path, path: &str, max: u64) -> Result<String, String> {
+    let (file, _) = open_checked(root, path, max)?;
+    use std::io::Read;
+    let mut body = String::new();
+    // `take` bounds the read even if the file grows after fstat.
+    let file = file;
+    file.take(max + 1).read_to_string(&mut body).map_err(|e| format!("read failed: {e}"))?;
+    if body.len() as u64 > max {
+        return Err(GRAPH_TOO_LARGE.into());
+    }
+    Ok(body)
+}
+
+/// The size of a graph file the caller may read, without reading its bytes. Used by the SSH
+/// helper so a large graph can be fetched in bounded chunks instead of one protocol line.
+pub fn graph_size(root: &Path, path: &str, max: u64) -> Result<u64, String> {
+    Ok(open_checked(root, path, max)?.1)
+}
+
+/// `length` bytes at `offset` from a graph file the caller may read. The helper serves this
+/// in bounded chunks; the range must lie inside the file and the file inside the same limits.
+pub fn read_range(root: &Path, path: &str, offset: u64, length: u64, max: u64) -> Result<Vec<u8>, String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let (mut file, size) = open_checked(root, path, max)?;
+    if offset > size || length > size - offset {
+        return Err("graph read range is outside the file".into());
+    }
+    if length == 0 {
+        return Ok(Vec::new());
+    }
+    file.seek(SeekFrom::Start(offset)).map_err(|e| format!("seek failed: {e}"))?;
+    let want = usize::try_from(length).map_err(|_| "graph read range is too large".to_string())?;
+    let mut bytes = vec![0_u8; want];
+    file.read_exact(&mut bytes).map_err(|e| format!("read failed: {e}"))?;
+    Ok(bytes)
+}
+
+/// Validates the root, path and file exactly as `read_within` does, and returns the open file
+/// and its size. The caller reads from this descriptor, so a path swap after the check cannot
+/// change what is read.
+fn open_checked(root: &Path, path: &str, max: u64) -> Result<(std::fs::File, u64), String> {
     if path.is_empty() || path.contains('\0') {
         return Err("invalid path".into());
     }
@@ -65,14 +105,7 @@ fn read_within_limited(root: &Path, path: &str, max: u64) -> Result<String, Stri
     if nlink(&file, &meta) > 1 {
         return Err("graph file has several hard links; refusing to follow it".into());
     }
-    use std::io::Read;
-    let mut body = String::new();
-    // `take` bounds the read even if the file grows after fstat.
-    file.take(max + 1).read_to_string(&mut body).map_err(|e| format!("read failed: {e}"))?;
-    if body.len() as u64 > max {
-        return Err(GRAPH_TOO_LARGE.into());
-    }
-    Ok(body)
+    Ok((file, meta.len()))
 }
 
 /// The graph filenames the host may read: the legacy one plus one per generation mode.
@@ -148,6 +181,21 @@ mod tests {
         let f = root.join("secrets.json");
         fs::write(&f, "x").unwrap();
         assert!(read_within(&root, f.to_str().unwrap()).is_err());
+    }
+
+    #[test]
+    fn reads_a_graph_in_bounded_ranges() {
+        let root = scratch("ranges");
+        fs::create_dir_all(root.join("system/graph")).unwrap();
+        let g = root.join("system/graph/graph.json");
+        fs::write(&g, br#"{"nodes":[1]}"#).unwrap();
+        let p = g.to_string_lossy().into_owned();
+        assert_eq!(graph_size(&root, &p, 100).unwrap(), 13);
+        assert_eq!(read_range(&root, &p, 0, 4, 100).unwrap(), br#"{"no"#);
+        assert_eq!(read_range(&root, &p, 9, 4, 100).unwrap(), br#"[1]}"#);
+        assert!(read_range(&root, &p, 14, 1, 100).is_err());
+        assert!(read_range(&root, &p, 10, 10, 100).is_err());
+        assert!(graph_size(&root, &p, 4).is_err(), "the same size limit applies");
     }
 
     #[test]

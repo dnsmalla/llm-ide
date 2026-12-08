@@ -4,7 +4,8 @@
 
 use std::path::Path;
 
-use llmide_workspace_core::project::graph::{read_within_max, GRAPH_TOO_LARGE};
+use base64::Engine;
+use llmide_workspace_core::project::graph::{graph_size, read_range, read_within_max, GRAPH_TOO_LARGE};
 use llmide_workspace_core::project::{layout, scaffold};
 use llmide_workspace_core::{err, FsError, R};
 use serde_json::Value;
@@ -13,9 +14,16 @@ use crate::protocol::MAX_LINE_BYTES;
 use llmide_workspace_core::wire::ProjectCreated;
 use crate::session::{home_path, home_root, to_value, Session};
 
-/// The largest graph file the helper reads. A real graph is about 1 MB, so this only refuses a file that could not
-/// be sent back in one line anyway.
+/// The largest graph file the helper reads in one old-style `graph_read` answer. A real graph is about 1 MB, so
+/// this only refuses a file that could not be sent back in one line anyway.
 pub const GRAPH_MAX_FILE_BYTES: u64 = 48 * 1024 * 1024;
+
+/// The largest graph a desktop can fetch through the chunked commands: the top of the Settings range
+/// (4096 MB), so a server-side read is not capped lower than the local one.
+pub const GRAPH_MAX_CHUNKED_BYTES: u64 = 4096 * 1024 * 1024;
+
+/// One chunk of a large graph. Base64 adds a third, and the answer (about 11 MB) still fits one protocol line.
+pub const GRAPH_CHUNK_BYTES: u64 = 8 * 1024 * 1024;
 
 /// The room a graph answer needs around its text (the request id and the envelope). The answer must fit one line.
 const ANSWER_ENVELOPE_BYTES: usize = 4096;
@@ -59,6 +67,23 @@ pub fn rebuild(session: &Session) -> R<Value> {
 /// an answer whose JSON encoding would not fit one protocol line: the escapes can make the encoding longer than the file.
 pub fn graph_read(root: &Path, path: &str) -> R<Value> {
     graph_read_capped(root, path, GRAPH_MAX_FILE_BYTES, MAX_LINE_BYTES - ANSWER_ENVELOPE_BYTES)
+}
+
+/// The graph file's size, so the desktop can fetch a large one in bounded chunks.
+pub fn graph_file_size(root: &Path, path: &str) -> R<Value> {
+    graph_size(root, path, GRAPH_MAX_CHUNKED_BYTES)
+        .map(|n| Value::Number(n.into()))
+        .map_err(|message| FsError { code: if message == GRAPH_TOO_LARGE { "too_large" } else { "graph_read_failed" }, message })
+}
+
+/// One bounded chunk of a large graph, base64-encoded so arbitrary bytes never reach the JSON line raw.
+pub fn graph_file_range(root: &Path, path: &str, offset: u64, length: u64) -> R<Value> {
+    if length > GRAPH_CHUNK_BYTES {
+        return err("too_large", "the requested graph chunk is larger than the chunk size");
+    }
+    let bytes = read_range(root, path, offset, length, GRAPH_MAX_CHUNKED_BYTES)
+        .map_err(|message| FsError { code: if message == GRAPH_TOO_LARGE { "too_large" } else { "graph_read_failed" }, message })?;
+    Ok(Value::String(base64::engine::general_purpose::STANDARD.encode(bytes)))
 }
 
 /// `graph_read` with the limits given, so a test can check the encoded-size rule with small numbers.

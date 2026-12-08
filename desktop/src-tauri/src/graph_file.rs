@@ -4,13 +4,14 @@
 
 use std::path::PathBuf;
 
+use base64::Engine;
 use llmide_workspace_core::R;
 use serde_json::json;
 
 use crate::workspace_backend::{self, Connector, Remote};
 
 
-pub(crate) use llmide_workspace_core::project::graph::{read_within, read_within_max};
+pub(crate) use llmide_workspace_core::project::graph::{read_within_max, GRAPH_TOO_LARGE};
 
 /// The largest graph file the host reads, from the user's Settings (`graphMaxMb`, MB). Read on every call, so a change applies at once.
 pub(crate) fn graph_max_bytes() -> u64 {
@@ -29,8 +30,36 @@ const DEFAULT_PROJECT_REL: &str = "Desktop/LLM/code/affiliate";
 /// SSH branch of `read_graph_file`: the helper reads `path` under the open server folder with `graph_read`.
 /// The helper keeps the read inside that folder; the local root is never used.
 pub(crate) fn ssh_read(remote: &Remote, connector: &dyn Connector, path: &str) -> R<String> {
-    let answer = workspace_backend::project_call_with(remote, connector, "graph_read", json!({"path": path}))?;
-    answer.as_str().map(str::to_string).ok_or_else(crate::confirm::bad_answer)
+    // A large graph cannot fit one helper line (the old answer was capped at 48 MiB). Ask for its
+    // size, then fetch bounded base64 chunks; an older helper answers `unsupported`, so fall back
+    // to the one-line `graph_read` and its own size error.
+    let size = match workspace_backend::project_call_with(remote, connector, "graph_size", json!({"path": path})) {
+        Ok(answer) => answer.as_u64().ok_or_else(crate::confirm::bad_answer)?,
+        Err(error) if error.code == "unsupported" => {
+            let answer = workspace_backend::project_call_with(remote, connector, "graph_read", json!({"path": path}))?;
+            return answer.as_str().map(str::to_string).ok_or_else(crate::confirm::bad_answer);
+        }
+        Err(error) => return Err(error),
+    };
+    let max = graph_max_bytes();
+    if size > max {
+        return Err(crate::confirm::herr("too_large", GRAPH_TOO_LARGE));
+    }
+    const CHUNK: u64 = 8 * 1024 * 1024;
+    let mut bytes = Vec::with_capacity(usize::try_from(size).unwrap_or(0));
+    let mut offset = 0_u64;
+    while offset < size {
+        let length = CHUNK.min(size - offset);
+        let answer = workspace_backend::project_call_with(remote, connector, "graph_read_range", json!({"path": path, "offset": offset, "length": length}))?;
+        let encoded = answer.as_str().ok_or_else(crate::confirm::bad_answer)?;
+        let chunk = base64::engine::general_purpose::STANDARD.decode(encoded).map_err(|e| crate::confirm::herr("bad_response", format!("graph chunk is not base64: {e}")))?;
+        if chunk.len() as u64 != length {
+            return Err(crate::confirm::herr("bad_response", "the server returned a short graph chunk"));
+        }
+        bytes.extend_from_slice(&chunk);
+        offset += length;
+    }
+    String::from_utf8(bytes).map_err(|e| crate::confirm::herr("bad_response", format!("graph.json is not UTF-8: {e}")))
 }
 
 pub fn project_root() -> Option<PathBuf> {

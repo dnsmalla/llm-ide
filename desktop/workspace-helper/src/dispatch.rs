@@ -101,6 +101,18 @@ fn run_command(session: &mut Session, req: &Request) -> R<Value> {
             let path = arg::<String>(args, "path")?;
             project_setup::graph_read(&root, &path)
         }
+        "graph_size" => {
+            let root = session.root()?;
+            let path = arg::<String>(args, "path")?;
+            project_setup::graph_file_size(&root, &path)
+        }
+        "graph_read_range" => {
+            let root = session.root()?;
+            let path = arg::<String>(args, "path")?;
+            let offset = arg::<u64>(args, "offset")?;
+            let length = arg::<u64>(args, "length")?;
+            project_setup::graph_file_range(&root, &path, offset, length)
+        }
         "fs_watch_start" => session.watch_start(),
         "fs_watch_set" => session.watch_set(&arg::<Vec<String>>(args, "dirs")?),
         "fs_watch_stop" => Ok(session.watch_stop()),
@@ -939,6 +951,14 @@ mod tests {
         json!({"id": id, "cmd": "graph_read", "args": {"path": path.to_string_lossy()}}).to_string()
     }
 
+    fn graph_size_line(id: u64, path: &Path) -> String {
+        json!({"id": id, "cmd": "graph_size", "args": {"path": path.to_string_lossy()}}).to_string()
+    }
+
+    fn graph_range_line(id: u64, path: &Path, offset: u64, length: u64) -> String {
+        json!({"id": id, "cmd": "graph_read_range", "args": {"path": path.to_string_lossy(), "offset": offset, "length": length}}).to_string()
+    }
+
     /// The reply to `clone_cancel {id}`, taken the way the reader answers it: outside the serial worker.
     fn cancel_clone(f: &Fixture, id: u64) -> Value {
         let line = json!({"id": 90, "cmd": "clone_cancel", "args": {"id": id}}).to_string();
@@ -1321,6 +1341,21 @@ mod tests {
         let typed = llmide_workspace_core::project::clone::base64(b"x-access-token:ghp_TYPED_8");
         assert!(header.contains(&typed), "git got the typed token: {header}");
         assert!(!seen.is_finished(), "no redeem was sent when a token was typed");
+    }
+
+    #[test]
+    fn graph_size_and_ranges_serve_a_large_graph_without_one_huge_line() {
+        let mut f = Fixture::new("graph-chunks");
+        let project = f.open_project();
+        let graph = project.join("graph.json");
+        // Sparse: 48 MiB + 1 is over the old one-line cap, but the size and a small range never read it all.
+        std::fs::File::create(&graph).unwrap().set_len(48 * 1024 * 1024 + 1).unwrap();
+        let size = f.call(&graph_size_line(1, &graph));
+        assert_eq!(size["ok"], 48 * 1024 * 1024 + 1, "{size}");
+        let chunk = f.call(&graph_range_line(2, &graph, 0, 16));
+        assert_eq!(ok_of(&chunk), "AAAAAAAAAAAAAAAAAAAAAA==", "16 zero bytes, base64");
+        let bad = f.call(&graph_range_line(3, &graph, 48 * 1024 * 1024, 16));
+        assert_eq!(code_of(&bad), "graph_read_failed", "a range past the end is refused");
     }
 
     #[test]
