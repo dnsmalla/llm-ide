@@ -58,6 +58,7 @@ import { installGlobalErrorCapture, startSelfHealPump } from "./self-heal";
 import { startSelfHealAuto } from "./self-heal-auto-host";
 import { startLlmUpdatesAuto, sleepMs, unrefAfter } from "./llm-updates-auto";
 import { plural } from "../../kit/src/format.ts";
+import { controllerBusy, subscribeControllerBusy } from "../controller/engine/signals.ts";
 declare const __FEATURE_AUTO_TASKS__: boolean | undefined;
 
 export interface ShellProps {
@@ -168,6 +169,8 @@ export function Shell({ initialSection, themeOverride }: ShellProps) {
   }, [localSessionKey]);
   const session = useCoreSession();
   const hubError = useSyncExternalStore(subscribeHubError, getHubError, getHubError);
+  // A controller run locks every section but Controller (view-only) until it ends.
+  const controllerLocked = useSyncExternalStore(subscribeControllerBusy, controllerBusy, controllerBusy);
   const hubBanner = remoteBanner(view.down ? "offline" : "online", session.signedIn, hubError);
   const features = useFeatures();
   const { project, loaded: projectLoaded, notice, dismissNotice, recentAll, openRecent, leave, confirmLeave, cancelLeave } = useActiveProject();
@@ -534,7 +537,7 @@ export function Shell({ initialSection, themeOverride }: ShellProps) {
           )}
           {mount &&
             visibleSections.filter((s) => nav.visited.includes(s.id)).map((def) => (
-              <SectionSlot key={`${def.id}:${project?.root ?? ""}`} def={def} active={nav.active === def.id} projectRoot={project?.root ?? null} mode={navMode} onOpenServerFolder={serverOpener} inert={sectionInert(gate, def.id, homeReachable)} />
+              <SectionSlot key={`${def.id}:${project?.root ?? ""}`} def={def} active={nav.active === def.id} projectRoot={project?.root ?? null} mode={navMode} onOpenServerFolder={serverOpener} inert={sectionInert(gate, def.id, homeReachable, controllerLocked)} />
             ))}
           {gate === "core" && homeReachable && (
             <div className="sh-notice" role="status" data-testid="core-down-notice">

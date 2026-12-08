@@ -9,6 +9,7 @@ import { notifyUser } from "./notify/notify";
 import { selfHealEnabled } from "./self-heal";
 import { createSelfHealHost } from "./self-heal-host";
 import { settingsClientFrom } from "./settings-adapter";
+import { controllerBusy } from "../controller/engine/signals.ts";
 
 const FIRST_CHECK_MS = 60_000;
 
@@ -35,7 +36,7 @@ export function startSelfHealAuto(d: {
     save: saveAutoState,
     recording: selfHealEnabled,
     ready: d.ready,
-    loopBusy: () => (liveRuns?.().length ?? 0) > 0,
+    loopBusy: () => controllerBusy() || (liveRuns?.().length ?? 0) > 0,
     needsHuman: () => needsHumanIds(d.core),
     run: () => runSelfHealFix(settingsClientFrom(d.core), createSelfHealHost(d), undefined, { auto: true }),
     notify: () => notifyUser("self_heal"),

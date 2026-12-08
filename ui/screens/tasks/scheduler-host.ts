@@ -12,6 +12,7 @@ import { beginScheduledPass, beginScheduledRun, endScheduledRun, scheduledPassSt
 import { appendCustomRun } from "../autotasks/native/custom-schedule.ts";
 import { normaliseProjectRoot, type CustomAutoTask } from "../autotasks/native/custom.ts";
 import { liveRuns } from "../loop/native/run-manager.ts";
+import { controllerBusy } from "../controller/engine/signals.ts";
 import { taskById } from "./model.ts";
 import { loadTaskState } from "./store.ts";
 import { hasLinkedRepo, runRegisteredTask } from "./run-registered.ts";
@@ -86,7 +87,7 @@ export function startDesktopScheduler(projectRoot: string, sshMode = false): () 
     // server folder, or work left there after a reconnect, is invisible here, so a scheduled read-only task
     // (revertWrites) can revert it. A known limit, documented in docs/how-to/connect-over-ssh.md ("Auto Tasks on the
     // server"); a cross-client lock is not built.
-    writeRunLive: () => liveRuns().some((r) => normaliseProjectRoot(r.projectRoot) === normalised),
+    writeRunLive: () => controllerBusy() || liveRuns().some((r) => normaliseProjectRoot(r.projectRoot) === normalised),
     acquire: () => { const ok = tryAcquireAutoTask(); if (ok) beginScheduledPass(); return ok; },
     release: releaseAutoTask,
     run,

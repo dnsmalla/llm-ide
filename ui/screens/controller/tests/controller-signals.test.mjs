@@ -5,6 +5,7 @@ import {
   noteControllerRunFinished,
   onControllerRunFinished,
   setControllerBusy,
+  subscribeControllerBusy,
 } from "../engine/signals.ts";
 
 const RUN = { statusCode: "passed", statusSummary: "ok", costUsd: 0.5 };
@@ -33,4 +34,31 @@ test("controllerBusy follows setControllerBusy", () => {
   assert.equal(controllerBusy(), true);
   setControllerBusy(false);
   assert.equal(controllerBusy(), false);
+});
+
+test("a busy listener hears only real changes, and not after unsubscribe", () => {
+  setControllerBusy(false);
+  let calls = 0;
+  const off = subscribeControllerBusy(() => { calls += 1; });
+  setControllerBusy(false);
+  assert.equal(calls, 0);
+  setControllerBusy(true);
+  assert.equal(calls, 1);
+  setControllerBusy(true);
+  assert.equal(calls, 1);
+  off();
+  setControllerBusy(false);
+  assert.equal(calls, 1);
+});
+
+test("a busy listener that throws does not stop the next one", () => {
+  setControllerBusy(false);
+  let heard = 0;
+  const offBad = subscribeControllerBusy(() => { throw new Error("listener failure"); });
+  const offGood = subscribeControllerBusy(() => { heard += 1; });
+  setControllerBusy(true);
+  offBad();
+  offGood();
+  setControllerBusy(false);
+  assert.equal(heard, 1);
 });

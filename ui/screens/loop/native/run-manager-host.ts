@@ -31,7 +31,7 @@ import { decodeShipResults } from "./ship-model.ts";
 import type { ShipStatus } from "../../factory/columns.ts";
 import { cancelRun, configureRunManager, concurrency, heldRunIds, liveRuns, postRunNotice, projectGuardedFs, setRunNote, startRun } from "./run-manager.ts";
 import { sweepLeftoverWorktrees } from "./worktree-sweep.ts";
-import { noteControllerRunFinished } from "../../controller/engine/signals.ts";
+import { controllerBusy, noteControllerRunFinished } from "../../controller/engine/signals.ts";
 
 let installed = false;
 
@@ -327,6 +327,8 @@ export async function factoryItemKeys(projectRoot: string): Promise<Set<string>>
  * work; the core created the job on the phone's T2 approval and never runs it. Idempotent: one timer per app.
  */
 function kickPoll(deps: Parameters<typeof pollOnce>[0]): void {
+  // A controller run holds the bus: a phone-queued command stays queued on the core and is claimed after the run.
+  if (controllerBusy()) return;
   if (polling) return; // one poll at a time: a stage boundary and the timer must not race a claim
   polling = true;
   void pollOnce(deps).catch(() => undefined).finally(() => { polling = false; });
