@@ -10,7 +10,12 @@ use serde_json::json;
 use crate::workspace_backend::{self, Connector, Remote};
 
 
-pub(crate) use llmide_workspace_core::project::graph::read_within;
+pub(crate) use llmide_workspace_core::project::graph::{read_within, read_within_max};
+
+/// The largest graph file the host reads, from the user's Settings (`graphMaxMb`, MB). Read on every call, so a change applies at once.
+pub(crate) fn graph_max_bytes() -> u64 {
+    u64::from(crate::prefs::stored().graph_max_mb) * 1024 * 1024
+}
 
 /// Debug builds only: used when neither `LLMIDE_POC_PROJECT_ROOT` nor `LLMIDE_POC_GRAPH` is set.
 #[cfg(debug_assertions)]

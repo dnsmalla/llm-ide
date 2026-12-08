@@ -9,7 +9,10 @@ import Graph from "graphology";
 import Sigma from "sigma";
 import type { GraphModel, LayoutResult } from "./model.ts";
 import { buildAdjacency, edgeWeights, type Adjacency, type FilterState } from "./filters.ts";
-import { planLod, weightHistogram, type LodPlan } from "./lod.ts";
+import { NODE_BUDGET, planLod, planReveal, REVEAL_START, weightHistogram, type LodPlan } from "./lod.ts";
+
+/** Time between two reveal steps: long enough to see the graph grow, short enough that a big graph is whole in seconds. */
+const REVEAL_STEP_MS = 400;
 import { edgeFocusDim, edgeShown, labelShown, nodeTone, visibleNodes } from "./visibility.ts";
 import { communityColor, darken, DIM_COLOR, EDGE_COLORS, LIGHT_DIM_COLOR, LIGHT_EDGE_COLORS, NEIGHBOUR_COLOR, SELECT_COLOR } from "./colors.ts";
 
@@ -74,6 +77,9 @@ export class GraphView {
   private light = false;
   private showLabels = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  /** Share of the nodes (and their heaviest edges) drawn so far; the reveal doubles it until 1. */
+  private share: number;
+  private revealTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly adj: Adjacency;
   private readonly weights: Float32Array;
   private readonly hist: Uint32Array;
@@ -92,7 +98,9 @@ export class GraphView {
     let mr = 1;
     for (let i = 0; i < o.layout.n; i++) if (o.layout.radius[i] > mr) mr = o.layout.radius[i];
     this.maxRadius = mr;
-    this.plan = planLod(o.model.n, o.model.m, o.camera?.ratio ?? 1, this.hist);
+    this.share = o.model.n > NODE_BUDGET ? REVEAL_START : 1;
+    this.plan = this.composePlan(o.camera?.ratio ?? 1);
+    if (this.share < 1) this.scheduleReveal();
     this.ring = document.createElement("div");
     this.ring.className = "gr-ring";
     this.ring.hidden = true;
@@ -247,11 +255,30 @@ export class GraphView {
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       this.timer = null;
-      const next = planLod(this.o.model.n, this.o.model.m, st.ratio, this.hist);
+      const next = this.composePlan(st.ratio);
       if (next.key === this.plan.key) return;
       this.plan = next;
       this.apply();
     }, 160);
+  }
+
+  /** The plan for the current reveal share, with the labels the camera zoom allows. */
+  private composePlan(ratio: number): LodPlan {
+    const labels = planLod(this.o.model.n, this.o.model.m, ratio, this.hist).labelFraction;
+    return planReveal(this.o.model.m, this.hist, this.share, labels);
+  }
+
+  /** Draws the graph one step at a time (each step doubles the share) until every node and edge is shown. */
+  private scheduleReveal(): void {
+    this.revealTimer = setTimeout(() => {
+      this.revealTimer = null;
+      if (this.disposed) return;
+      if (!this.sigma) { this.scheduleReveal(); return; }
+      this.share = Math.min(1, this.share * 2);
+      this.plan = this.composePlan(this.sigma.getCamera().getState().ratio);
+      this.apply();
+      if (this.share < 1) this.scheduleReveal();
+    }, REVEAL_STEP_MS);
   }
 
   private apply(): void {
@@ -323,6 +350,7 @@ export class GraphView {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    if (this.revealTimer !== null) clearTimeout(this.revealTimer);
     if (this.timer !== null) clearTimeout(this.timer);
     const container = this.o.container;
     try {

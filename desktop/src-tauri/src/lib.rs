@@ -168,7 +168,7 @@ async fn read_graph_file(path: String) -> Result<String, workspace_backend::Comm
         return Ok(workspace_backend::on_remote(move |remote, connector| graph_file::ssh_read(remote, connector, &path)).await?);
     }
     let root = graph_file::project_root().ok_or_else(|| "no project root configured".to_string())?;
-    Ok(graph_file::read_within(&root, &path)?)
+    Ok(graph_file::read_within_max(&root, &path, graph_file::graph_max_bytes())?)
 }
 
 /// Runs PTY work on the blocking pool: async commands never run on the main thread,

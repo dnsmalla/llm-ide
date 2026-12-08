@@ -133,6 +133,8 @@ export function createSettingsEnv(d: SettingsAdapterDeps): SettingsEnv {
         setGraphAutoUpdate: async (graphAutoUpdateMinutes) => (await writePrefs({ graphAutoUpdateMinutes })).stored.graphAutoUpdateMinutes,
         getBuildCleanGb: async () => (await readPrefs()).stored.buildCleanGb,
         setBuildCleanGb: async (buildCleanGb) => (await writePrefs({ buildCleanGb })).stored.buildCleanGb,
+        getGraphMaxMb: async () => (await readPrefs()).stored.graphMaxMb,
+        setGraphMaxMb: async (graphMaxMb) => (await writePrefs({ graphMaxMb })).stored.graphMaxMb,
         getUpdateChecks: async () => (await readPrefs()).stored.updateChecks,
         setUpdateChecks: async (updateChecks) => (await writePrefs({ updateChecks })).stored.updateChecks,
         getBypassSkipConfirm: async () => (await readPrefs()).stored.bypassSkipConfirm,

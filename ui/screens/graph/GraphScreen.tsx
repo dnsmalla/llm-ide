@@ -13,7 +13,6 @@ import { CancelledState, EmptyState, ErrorState, LoadingState, NoProjectState, T
 import { FullPageGraph } from "./FullPage.tsx";
 import { buildAdjacency, communitySummary, countOnes, docSplit, isDocKind, nodeMask, setSymbolsShown, symbolKinds, symbolsShown } from "./filters.ts";
 import { DOC_LEGEND, kindColor } from "./colors.ts";
-import { NODE_BUDGET } from "./lod.ts";
 import { searchNodes } from "./search.ts";
 import type { GraphStore } from "./store.ts";
 import { graphCandidates } from "./source.ts";
@@ -237,7 +236,7 @@ export function GraphScreen({ store, active, projectRoot, openFile, createView, 
       <header className="gr-top">
         <div className="gr-heading">
           <h2 className="gr-title">Code Graph</h2>
-          <p className="gr-summary" role="status">{num(model.n)} nodes, {num(model.m)} edges, {num(layout.communityCount)} communities{split && split.doc > 0 ? ` · ${num(split.code)} code · ${num(split.doc)} doc` : ""}{model.n > NODE_BUDGET ? " · overview: click a node to reveal its neighbours" : ""}</p>
+          <p className="gr-summary" role="status">{num(model.n)} nodes, {num(model.m)} edges, {num(layout.communityCount)} communities{split && split.doc > 0 ? ` · ${num(split.code)} code · ${num(split.doc)} doc` : ""}</p>
         </div>
         <div role="tablist" aria-label="Graph views" className="gr-seg">
           <button type="button" role="tab" id="gr-tab-graph" aria-selected={s.tab === "graph"} aria-controls="gr-panel-graph" className="gr-seg-btn" data-on={s.tab === "graph"} onClick={() => store.setTab("graph")}>Graph</button>
