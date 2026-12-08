@@ -41,7 +41,9 @@ const MAX_TITLE_CHARS = 256;
 const MAX_DOC_CHARS = 2000;
 
 function str(v, max) {
-  return typeof v === 'string' ? v.slice(0, max) : '';
+  // Well-formed: SQLite stores a lone surrogate (or a pair cut at `max`) as U+FFFD, so the load's sweep would not
+  // recognise the stored key and would delete the row on every load.
+  return typeof v === 'string' ? v.slice(0, max).toWellFormed() : '';
 }
 
 /**

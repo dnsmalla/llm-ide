@@ -234,3 +234,12 @@ test('file nodes that carry only source_file (no legacy path) still find their f
   assert.equal((await refreshProjectCodeGraph(u, root)).status, 'ingested');
   assert.equal(nodeCount(u, repo), 2);
 });
+
+test('an id with a broken surrogate survives the sweep', async () => {
+  const u = newUser();
+  const odd = { id: 'symbol:src/app.js#bad\uD800', kind: 'function', title: 'bad', metadata: { source_file: 'src/app.js' } };
+  const { root, repo } = project('surrogate', { graph: graphOf(['src/app.js'], [odd]) });
+  addUserRepo(u, root); addUserRepo(u, repo);
+  assert.equal((await refreshProjectCodeGraph(u, root)).status, 'ingested');
+  assert.equal(nodeCount(u, repo), 3);
+});
