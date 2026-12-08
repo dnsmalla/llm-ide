@@ -22,6 +22,20 @@ test("LOD: a small graph is always shown in full at any zoom", () => {
   }
 });
 
+test("LOD: show-all lifts the node and edge budgets even zoomed out; labels stay budgeted", () => {
+  const n = 50_000, m = 250_000;
+  const w = new Float32Array(m);
+  for (let i = 0; i < m; i++) w[i] = [0.9, 0.8, 0.6, 0.36, 0.24, 0.18][i % 6];
+  const hist = weightHistogram(w);
+  const far = planLod(n, m, 1, hist);
+  const all = planLod(n, m, 1, hist, true);
+  assert.equal(all.nodeFraction, 1);
+  assert.equal(all.edgeFloor, 0);
+  assert.ok(all.labelFraction < 1, "labels are still budgeted");
+  assert.ok(far.nodeFraction < all.nodeFraction);
+  assert.notEqual(far.key, all.key, "the plan key changes so the view re-processes");
+});
+
 test("LOD: 50k nodes zoomed out reduce nodes by budget; zooming in brings them back", () => {
   const n = 50_000, m = 250_000;
   const w = new Float32Array(m);

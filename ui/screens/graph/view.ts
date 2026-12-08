@@ -28,6 +28,8 @@ export interface ViewOptions {
   camera: ViewCamera | null;
   /** Draw node labels; the canvas toolbar can turn them off without rebuilding the graph. */
   showLabels?: boolean;
+  /** Lift the node and edge budgets: draw everything the model holds. Off = the first part, zoom reveals more. */
+  showAll?: boolean;
   /** The focused node (double-click on the Mac), or -1. Nodes outside its neighbourhood are dimmed. */
   focused?: number;
   onSelect(i: number): void;
@@ -73,6 +75,7 @@ export class GraphView {
   private disposed = false;
   private light = false;
   private showLabels = false;
+  private showAll = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private readonly adj: Adjacency;
   private readonly weights: Float32Array;
@@ -92,7 +95,8 @@ export class GraphView {
     let mr = 1;
     for (let i = 0; i < o.layout.n; i++) if (o.layout.radius[i] > mr) mr = o.layout.radius[i];
     this.maxRadius = mr;
-    this.plan = planLod(o.model.n, o.model.m, o.camera?.ratio ?? 1, this.hist);
+    this.showAll = o.showAll === true;
+    this.plan = planLod(o.model.n, o.model.m, o.camera?.ratio ?? 1, this.hist, this.showAll);
     this.ring = document.createElement("div");
     this.ring.className = "gr-ring";
     this.ring.hidden = true;
@@ -247,7 +251,7 @@ export class GraphView {
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       this.timer = null;
-      const next = planLod(this.o.model.n, this.o.model.m, st.ratio, this.hist);
+      const next = planLod(this.o.model.n, this.o.model.m, st.ratio, this.hist, this.showAll);
       if (next.key === this.plan.key) return;
       this.plan = next;
       this.apply();
@@ -265,6 +269,17 @@ export class GraphView {
     if (this.showLabels === on) return;
     this.showLabels = on;
     this.sigma?.refresh();
+  }
+
+  /** The "Show remaining" switch: lifts or restores the node and edge budgets without rebuilding the graph. */
+  setShowAll(on: boolean): void {
+    if (this.showAll === on) return;
+    this.showAll = on;
+    const sigma = this.sigma;
+    if (!sigma) return;
+    const st = sigma.getCamera().getState();
+    this.plan = planLod(this.o.model.n, this.o.model.m, st.ratio, this.hist, this.showAll);
+    this.apply();
   }
 
   update(filters: FilterState, selected: number, focused = -1): void {

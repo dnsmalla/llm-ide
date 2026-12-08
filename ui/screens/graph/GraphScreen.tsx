@@ -48,6 +48,7 @@ export function GraphScreen({ store, active, projectRoot, openFile, createView, 
   const [generateError, setGenerateError] = useState<string | null>(null);
   const cancelRequested = useRef(false);
   const [showLabels, setShowLabels] = useState(false);
+  const [showAll, setShowAll] = useState(false);
   const [repos, setRepos] = useState<string[]>([]);
   const [target, setTarget] = useState("");
   // Full page shows the canvas alone over the window (the Mac's expanded overlay). It is a view state, not a graph state.
@@ -192,6 +193,8 @@ export function GraphScreen({ store, active, projectRoot, openFile, createView, 
   if (s.phase === "error" || !entry || !adj) return withRunPanel(<ErrorState message={s.error ?? "Unknown error."} onRetry={() => void reloadCurrent()} />);
 
   const { model, layout } = entry;
+  // Above the node budget the canvas draws only the first part until the user asks for the rest.
+  const partial = model.n > NODE_BUDGET;
   const sel = s.selected;
   const hasSymbols = symbolKinds(model).length > 0;
   const symbolsOn = symbolsShown(model, s.filters);
@@ -215,6 +218,7 @@ export function GraphScreen({ store, active, projectRoot, openFile, createView, 
           active={active}
           camera={camera}
           showLabels={showLabels}
+          showAll={showAll}
           onSelect={(i) => store.select(i)}
           onFocus={(i) => store.setFocus(i < 0 || i === store.getSnapshot().focus ? -1 : i)}
           onFatal={setFatal}
@@ -237,7 +241,7 @@ export function GraphScreen({ store, active, projectRoot, openFile, createView, 
       <header className="gr-top">
         <div className="gr-heading">
           <h2 className="gr-title">Code Graph</h2>
-          <p className="gr-summary" role="status">{num(model.n)} nodes, {num(model.m)} edges, {num(layout.communityCount)} communities{split && split.doc > 0 ? ` · ${num(split.code)} code · ${num(split.doc)} doc` : ""}{model.n > NODE_BUDGET ? " · overview: click a node to reveal its neighbours" : ""}</p>
+          <p className="gr-summary" role="status">{num(model.n)} nodes, {num(model.m)} edges, {num(layout.communityCount)} communities{split && split.doc > 0 ? ` · ${num(split.code)} code · ${num(split.doc)} doc` : ""}{partial && !showAll ? ` · showing the first part (about ${num(NODE_BUDGET)} nodes at a time; zoom in or click a node to reveal more)` : ""}</p>
         </div>
         <div role="tablist" aria-label="Graph views" className="gr-seg">
           <button type="button" role="tab" id="gr-tab-graph" aria-selected={s.tab === "graph"} aria-controls="gr-panel-graph" className="gr-seg-btn" data-on={s.tab === "graph"} onClick={() => store.setTab("graph")}>Graph</button>
@@ -248,6 +252,9 @@ export function GraphScreen({ store, active, projectRoot, openFile, createView, 
             <button type="button" className="gr-btn" aria-pressed={symbolsOn} onClick={() => store.setFilters({ hiddenKinds: setSymbolsShown(model, s.filters, !symbolsOn) })}>Symbols</button>
           ) : null}
           <button type="button" className="gr-btn" aria-pressed={showLabels} onClick={() => setShowLabels((v) => !v)}>Labels</button>
+          {partial ? (
+            <button type="button" className="gr-btn" aria-pressed={showAll} onClick={() => setShowAll((v) => !v)}>{showAll ? "Show first part only" : `Show remaining (all ${num(model.n)} nodes)`}</button>
+          ) : null}
           {focusedName !== null ? (
             <button type="button" className="gr-btn gr-chip" title="Clear focus (or double-click empty space)" onClick={() => store.setFocus(-1)}>Focus: {focusedName} ✕</button>
           ) : null}
@@ -305,6 +312,7 @@ export function GraphScreen({ store, active, projectRoot, openFile, createView, 
               active={active && s.tab === "graph"}
               camera={camera}
               showLabels={showLabels}
+              showAll={showAll}
               hud={hud}
               onSelect={(i) => store.select(i)}
               onFocus={(i) => store.setFocus(i < 0 || i === store.getSnapshot().focus ? -1 : i)}

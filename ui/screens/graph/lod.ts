@@ -30,13 +30,17 @@ export function weightHistogram(weights: ArrayLike<number>): Uint32Array {
   return h;
 }
 
-export function planLod(n: number, m: number, ratio: number, hist: Uint32Array): LodPlan {
+/**
+ * `showAll` lifts the node and edge budgets (the user chose "Show remaining"); labels stay budgeted because more
+ * labels only clutter the canvas, they do not reveal data.
+ */
+export function planLod(n: number, m: number, ratio: number, hist: Uint32Array, showAll = false): LodPlan {
   const r = Number.isFinite(ratio) && ratio > 0 ? ratio : 1;
   const area = Math.min(1, r * r);
-  const nodeFraction = n === 0 ? 1 : Math.min(1, NODE_BUDGET / Math.max(1, n * area));
+  const nodeFraction = showAll || n === 0 ? 1 : Math.min(1, NODE_BUDGET / Math.max(1, n * area));
   const labelFraction = n === 0 ? 1 : Math.min(1, LABEL_BUDGET / Math.max(1, n * area));
   let edgeFloorBucket = 0;
-  if (m > 0 && m * area > EDGE_BUDGET) {
+  if (!showAll && m > 0 && m * area > EDGE_BUDGET) {
     // Smallest bucket b whose edges at-or-above b fit the budget (scaled by the visible area).
     let above = 0;
     edgeFloorBucket = WEIGHT_BUCKETS;

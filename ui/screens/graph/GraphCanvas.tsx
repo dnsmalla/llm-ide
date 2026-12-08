@@ -17,6 +17,8 @@ export interface GraphCanvasProps {
   active: boolean;
   camera: { current: ViewCamera | null };
   showLabels?: boolean;
+  /** Draw the whole graph instead of the first part (the "Show remaining" control). */
+  showAll?: boolean;
   /** Quiet status shown over the canvas corner (counts, legend). */
   hud?: React.ReactNode;
   onSelect: (node: number) => void;
@@ -52,6 +54,7 @@ export function GraphCanvas(p: GraphCanvasProps) {
       selected: latest.current.selected,
       camera: p.camera.current,
       showLabels: p.showLabels,
+      showAll: p.showAll,
       focused: latest.current.focused,
       onSelect: p.onSelect,
       onFocus: (i) => p.onFocus?.(i),
@@ -92,6 +95,9 @@ export function GraphCanvas(p: GraphCanvasProps) {
   useEffect(() => {
     view.current?.setLabels(p.showLabels === true);
   }, [p.showLabels]);
+  useEffect(() => {
+    view.current?.setShowAll(p.showAll === true);
+  }, [p.showAll]);
   useEffect(() => {
     view.current?.update(p.filters, p.selected, p.focused);
     if (p.selected >= 0 && p.selected !== prevSel.current) view.current?.focus(p.selected);
