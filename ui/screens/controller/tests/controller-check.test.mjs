@@ -46,6 +46,7 @@ const world = {
   taskIds: new Set(["review.code"]),
   validCron: (cron) => cron.trim().split(/\s+/).length === 5,
   hostAvailable: true,
+  routing: { tiers: { cheap: { provider: "anthropic", model: "m" } }, features: {} },
   loopApproved: new Map([...base.loops, humanLoop].map((l) => [l.id, true])),
   factoryLoop,
 };

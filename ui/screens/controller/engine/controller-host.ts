@@ -29,6 +29,7 @@ import { loadLoops } from "../../loop/native/store.ts";
 import { newRunId } from "../../loop/native/worktree-run.ts";
 import type { CheckWorld } from "./check.ts";
 import { DATA_KEYS } from "./key-table.ts";
+import { readRoutingTable } from "./keys-settings.ts";
 import type { KeyEnv } from "./data-keys.ts";
 import { createLive, type ControllerLive, type LiveDeps } from "./live.ts";
 import { listRecords, readRecord, writeRecord, type ControllerLimits, type ControllerRecord } from "./record.ts";
@@ -81,8 +82,17 @@ function factoryOf(loops: readonly LoopDefinition[]): LoopDefinition | null {
   return loops.find(isFactoryLoop) ?? null;
 }
 
+/** The stored routing, or null when it cannot be read: the routing check refuses then. A GET only. */
+async function routingNow(env: KeyEnv): Promise<CheckWorld["routing"]> {
+  try {
+    return await readRoutingTable(env);
+  } catch {
+    return null;
+  }
+}
+
 /** The world the checks use. Read-only: one load of the loop file, shared by every field that needs it. */
-async function worldFor(fs: FsApi): Promise<CheckWorld> {
+async function worldFor(fs: FsApi, env: KeyEnv): Promise<CheckWorld> {
   const loops = await loopsOf(fs);
   const factoryLoop = factoryOf(loops);
   const candidates = factoryLoop === null ? loops : [...loops, factoryLoop];
@@ -94,6 +104,7 @@ async function worldFor(fs: FsApi): Promise<CheckWorld> {
     validCron: validateCron,
     hostAvailable: isHostAvailable(),
     loopApproved: new Map(approvals),
+    routing: await routingNow(env),
   };
 }
 
@@ -155,12 +166,13 @@ function startTargetFor(projectRoot: string, fs: FsApi): ControllerDeps["startTa
 }
 
 function depsFor(projectRoot: string, onChange: (record: ControllerRecord) => void): ControllerDeps {
+  const keyEnv = keyEnvFor(projectRoot);
   const fs = fsFor(projectRoot);
   return {
     now: () => new Date(),
     keys: DATA_KEYS,
-    keyEnv: keyEnvFor(projectRoot),
-    world: () => worldFor(fs),
+    keyEnv,
+    world: () => worldFor(fs, keyEnv),
     plan: planFor(projectRoot),
     startTarget: startTargetFor(projectRoot, fs),
     save: (record) => writeRecord(fs, record),
@@ -278,11 +290,12 @@ async function revertRun(id: string): Promise<RevertReply> {
   const root = activeProject();
   if (root === null) return refused("Open a project first.");
   const fs = fsFor(root);
+  const env = keyEnvFor(root);
   const record = await readRecord(fs, id).catch(() => null);
   if (record === null) return refused("That run was not found in this project.");
   if (record.projectRoot !== root) return refused("Open that run's project first.");
-  const world = await worldFor(fs);
-  const { record: next, result } = await revertChanges(record, DATA_KEYS, keyEnvFor(root), world, () => new Date());
+  const world = await worldFor(fs, env);
+  const { record: next, result } = await revertChanges(record, DATA_KEYS, env, world, () => new Date());
   try {
     await writeRecord(fs, next);
   } catch (error: unknown) {

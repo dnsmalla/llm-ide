@@ -85,6 +85,8 @@ function envSetupRefusal(loop: LoopDefinition, stored: LoopDefinition | undefine
 
 /** A new loop may not choose its own guards: it is not primary, has no built-in key, and keeps the decoder's config defaults. */
 function newLoopRefusal(loop: LoopDefinition): string | null {
+  // NOTE: a plan-made loop has no command, so it needs no approval; scheduled, it would run a plan-written prompt forever.
+  if (loop.runsOnSchedule) return "a new loop cannot be put on the schedule by the controller";
   if (loop.isPrimary) return `isPrimary of a new loop must be false: the controller cannot make “${loop.name}” the primary loop.`;
   if (loop.defaultKey !== null) return `defaultKey of a new loop must be null: only the built-in loops have one.`;
   const defaults: Record<string, unknown> = { ...decodeConfig({}) };

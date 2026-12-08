@@ -5,13 +5,14 @@ import { isRecord } from "../../../kit/src/decode.ts";
 import { isLanguage } from "../../settings/app-model.ts";
 import { decodeRoutingSave, decodeRoutingTiers, decodeUserPrefs } from "../../settings/decoders.ts";
 import { EXTRA_TIERS, TIERS, modelIdProblem } from "../../settings/routing-model.ts";
-import { DEFAULT_NOTIFY_PREFS, decodeLoopDefaults, decodePrefsView } from "../../shell/host-prefs.ts";
-import { sameValue, type DataKey, type KeyEnv, type KeyWorld } from "./data-keys.ts";
+import { DEFAULT_NOTIFY_PREFS, decodePrefsView } from "../../shell/host-prefs.ts";
+import { type DataKey, type KeyEnv, type KeyWorld } from "./data-keys.ts";
 import { defaultRevertRefusal, definedNames } from "./revert.ts";
 
 const ROUTING_FIELDS = ["tiers", "features"];
 const UI_FIELDS = ["language", "bilingual"];
-const DESKTOP_FIELDS = ["theme", "notifications", "loopDefaults"];
+// NOTE: loopDefaults is not settable here. A loop made later takes its guards from it, so a plan must not change them.
+const DESKTOP_FIELDS = ["theme", "notifications"];
 const HOST_PREFS_UNREADABLE = "the desktop host returned preferences this app cannot read";
 
 /** Refusal for a value that is not an object, names a field outside `allowed`, or names none. Null when fine. */
@@ -62,23 +63,45 @@ function isEmptyTable(value: unknown): boolean {
   return [value.tiers, value.features].every((map) => isRecord(map) && Object.keys(map).length === 0);
 }
 
-function routingCheck(value: unknown): string | null {
+/**
+ * The provider rules, against the table stored now. A plan may change a tier's model, but may not send a tier to a
+ * provider no current tier uses (the user's key for it would carry code and meeting text), nor drop a current tier.
+ */
+function routingProviderProblem(value: Record<string, unknown>, world: KeyWorld): string | null {
+  if (world.routing === null) return "routing.tiers cannot be checked because the current routing could not be read.";
+  const current = world.routing.tiers;
+  const inUse = new Set(Object.values(current).map((tier) => tier.provider));
+  const next = decodeRoutingTiers({ ...value, status: {}, featureStatus: {} }).tiers;
+  for (const [id, tier] of Object.entries(next)) {
+    if (!inUse.has(tier.provider)) return `routing.tiers tier "${id}" would use provider "${tier.provider}", which no current tier uses.`;
+  }
+  const nextIds = new Set(Object.keys(next));
+  for (const id of Object.keys(current)) {
+    if (!nextIds.has(id)) return `routing.tiers tier "${id}" is in the stored routing and cannot be removed.`;
+  }
+  return null;
+}
+
+function routingCheck(value: unknown, world: KeyWorld): string | null {
   const shape = namedFields(value, ROUTING_FIELDS, "routing.tiers");
   if (shape !== null || !isRecord(value)) return shape;
   // The server replaces the whole table, so a value with only one of the two would drop the other.
   if (value.tiers === undefined || value.features === undefined) return "routing.tiers needs both tiers and features: the server replaces the whole table.";
-  return routingTableProblem(value);
+  return routingTableProblem(value) ?? routingProviderProblem(value, world);
+}
+
+/** The routing table the server stores now, in the shape `ROUTING_TIERS.read` returns. */
+export async function readRoutingTable(env: KeyEnv): Promise<NonNullable<KeyWorld["routing"]>> {
+  const table = decodeRoutingTiers(await env.core.request("/kb/routing-tiers", { method: "GET" }));
+  return { tiers: table.tiers, features: table.features };
 }
 
 export const ROUTING_TIERS: DataKey = {
   id: "routing.tiers",
   describe: "Model routing: the tier table (tiers) and the tier each feature uses (features). Replaces the whole table.",
   example: { tiers: { cheap: { provider: "anthropic", model: "claude-haiku-5-5" } }, features: {} },
-  check: (value) => routingCheck(value),
-  async read(env: KeyEnv) {
-    const table = decodeRoutingTiers(await env.core.request("/kb/routing-tiers", { method: "GET" }));
-    return { tiers: table.tiers, features: table.features };
-  },
+  check: (value, world) => routingCheck(value, world),
+  read: (env: KeyEnv) => readRoutingTable(env),
   /** The table before any routing was saved (both maps empty) is what a revert puts back by deleting the row. */
   revertRefusal(before: unknown, after: unknown, world: KeyWorld) {
     if (isEmptyTable(before)) return null;
@@ -145,23 +168,16 @@ function notificationsRefusal(value: unknown): string | null {
   return null;
 }
 
-/** loopDefaults: a complete object that decodeLoopDefaults would keep as it is, so every field is already in range. */
-function loopDefaultsRefusal(value: unknown): string | null {
-  if (!isRecord(value)) return "desktop.prefs loopDefaults must be an object.";
-  return sameValue(value, decodeLoopDefaults(value)) ? null : "desktop.prefs loopDefaults has a field missing or out of range.";
-}
-
 /** Every present field is checked; the first refusal in this order is returned, and null only when all pass. */
 function desktopFieldsCheck(value: Record<string, unknown>): string | null {
   const themeRefusal = value.theme !== undefined && !isThemeId(value.theme) ? "desktop.prefs theme is not a known theme." : null;
   const notificationsResult = value.notifications !== undefined ? notificationsRefusal(value.notifications) : null;
-  const loopDefaultsResult = value.loopDefaults !== undefined ? loopDefaultsRefusal(value.loopDefaults) : null;
-  return themeRefusal ?? notificationsResult ?? loopDefaultsResult;
+  return themeRefusal ?? notificationsResult;
 }
 
 export const DESKTOP_PREFS: DataKey = {
   id: "desktop.prefs",
-  describe: "Desktop app appearance (theme: dark, light or midnight), notifications and Loop defaults (loopDefaults).",
+  describe: "Desktop app appearance (theme: dark, light or midnight) and notifications.",
   example: { theme: "dark" },
   check(value: unknown, world: KeyWorld) {
     if (!world.hostAvailable) return "desktop.prefs needs the desktop app, which is not available here.";

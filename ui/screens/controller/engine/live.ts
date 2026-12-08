@@ -90,17 +90,18 @@ export function createLive(d: LiveDeps): {
     // The time limit is a stop with its own reason, so the record can say the run ran out of time.
     run.timer = d.setTimeout(() => abort(run, "limit"), clamped.minutes * MS_PER_MINUTE);
     active = run;
-    const input: ControllerInput = {
-      id: d.newId(),
-      goal: text,
-      projectRoot,
-      limits: clamped,
-      signal: controller.signal,
-    };
-    d.onBusy(true);
-    // The previous run's record is dropped: until this run's first change arrives, a view must not show it as the live run.
-    publish({ record: null, busy: true });
+    // Everything after `active` is set is guarded: a throw (a subscriber, the run itself) ends the run like a failed start.
     try {
+      const input: ControllerInput = {
+        id: d.newId(),
+        goal: text,
+        projectRoot,
+        limits: clamped,
+        signal: controller.signal,
+      };
+      d.onBusy(true);
+      // The previous run's record is dropped: until this run's first change arrives, a view must not show it as the live run.
+      publish({ record: null, busy: true });
       d.run(input, (record) => {
         if (active === run) publish({ record, busy: true });
       }).then(

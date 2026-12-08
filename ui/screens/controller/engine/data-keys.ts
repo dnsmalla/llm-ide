@@ -21,6 +21,8 @@ export interface KeyWorld {
   taskIds: ReadonlySet<string>;
   validCron(cron: string): boolean;
   hostAvailable: boolean;
+  /** The routing table stored now, in the shape `ROUTING_TIERS.read` returns; null when it could not be read. */
+  routing: { tiers: Record<string, { provider: string; model: string }>; features: Record<string, string> } | null;
 }
 
 export interface DataKey {

@@ -48,7 +48,7 @@ There are two kinds of step.
 | Auto Task settings | `autotasks.config` | One schedulable Auto Task's on or off switch, its cron line and its schedule switch. |
 | Model routing | `routing.tiers` | Which model each tier and role uses. |
 | Language | `ui.prefs` | The language and the bilingual preference. |
-| Desktop preferences | `desktop.prefs` | The theme, the notification preferences and the Loop defaults. |
+| Desktop preferences | `desktop.prefs` | The theme and the notification preferences. |
 
 A setting step has more limits than the list above.
 
@@ -57,7 +57,8 @@ A setting step has more limits than the list above.
 - It cannot change the review mode, the budgets, the scope or the protected-path settings.
 - It does not change the Factory loop. It does not change a loop that has a step from a newer version of the app.
 - A plan may change a given loop only once.
-- A new loop is allowed only with default settings and no shell commands. This version does not make new loops reliably, because the planner does not see the list of step types.
+- A plan cannot add or change a shell command, but it can add an agent step to a loop you already approved. That agent can edit files in the project that are not protected, and a command step that is already in the loop may then run what it wrote. Approve a loop for the controller only if you trust its command steps to run on changed files.
+- A new loop is allowed only with default settings, no shell commands and no schedule. This version does not make new loops reliably, because the planner does not see the list of step types.
 
 ## What it never sets
 

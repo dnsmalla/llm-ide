@@ -14,6 +14,7 @@ const world = {
   taskIds: new Set(["review.code"]),
   validCron: (cron) => cron.trim().split(/\s+/).length === 5,
   hostAvailable: true,
+  routing: { tiers: { cheap: { provider: "anthropic", model: "m" } }, features: {} },
 };
 
 /** A skill stage taken from the Factory loop, so it carries no command. */
@@ -103,6 +104,16 @@ function env(fs, storageItems = new Map()) {
 test("a new loop without commands is allowed, with one is refused", () => {
   assert.equal(LOOP_DEFINITION.check(skillOnlyLoop("docs2"), world), null);
   assert.match(LOOP_DEFINITION.check(withStage(skillOnlyLoop("docs2"), { kind: "shellCommand", command: "rm -rf x" }), world), /shell command/);
+});
+
+test("a new loop cannot be put on the schedule, but an existing loop can be switched on", () => {
+  assert.equal(
+    LOOP_DEFINITION.check({ ...skillOnlyLoop("nightly"), runsOnSchedule: true }, world),
+    "a new loop cannot be put on the schedule by the controller",
+  );
+  assert.equal(LOOP_DEFINITION.check({ ...skillOnlyLoop("daytime"), runsOnSchedule: false }, world), null);
+  const cur = world.loops.find((l) => l.defaultKey === "test");
+  assert.equal(LOOP_DEFINITION.check({ ...cur, runsOnSchedule: true }, world), null);
 });
 
 test("an existing loop keeps its commands, review mode, budgets and scope", () => {

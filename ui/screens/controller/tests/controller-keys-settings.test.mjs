@@ -5,7 +5,9 @@ import { defaultRevertRefusal } from "../engine/revert.ts";
 import { DESKTOP_PREFS, ROUTING_TIERS, UI_PREFS } from "../engine/keys-settings.ts";
 import { DEFAULT_LOOP_DEFAULTS, DEFAULT_NOTIFY_PREFS, DEFAULT_REMOTE_SERVER, decodeLoopDefaults } from "../../shell/host-prefs.ts";
 
-const world = { loops: [], taskIds: new Set(), validCron: () => true, hostAvailable: true };
+// The routing table stored now: every provider a plan may move a tier to must already be in use here.
+const storedRouting = { tiers: { cheap: { provider: "anthropic", model: "m" } }, features: { review: "cheap" } };
+const world = { loops: [], taskIds: new Set(), validCron: () => true, hostAvailable: true, routing: storedRouting };
 
 /** A full HostPrefs value the real decoder accepts, with overrides. */
 function hostPrefs(over = {}) {
@@ -53,8 +55,9 @@ test("ui.prefs allows only language and bilingual", () => {
   assert.match(UI_PREFS.check({ nativePlugins: true }, world), /nativePlugins/);
   assert.match(UI_PREFS.check({}, world), /empty/);
 });
-test("desktop.prefs allows only theme, notifications, loopDefaults", () => {
+test("desktop.prefs allows only theme and notifications", () => {
   assert.equal(DESKTOP_PREFS.check({ theme: "dark" }, world), null);
+  assert.equal(DESKTOP_PREFS.check({ notifications: { approvals: false } }, world), null);
   for (const k of ["hostApiTls", "hostApiShell", "hostApiWorkspaceWrite", "features", "remoteServer", "backend", "bypassSkipConfirm"])
     assert.match(DESKTOP_PREFS.check({ [k]: true }, world), new RegExp(k));
   assert.match(DESKTOP_PREFS.check({ theme: "dark" }, { ...world, hostAvailable: false }), /desktop app/);
@@ -82,6 +85,28 @@ test("routing.tiers check refuses an unknown tier name", () => {
 });
 test("routing.tiers check refuses a feature whose tier is missing", () => {
   assert.match(ROUTING_TIERS.check({ ...validTable, features: { review: "strong" } }, world), /review/);
+});
+test("routing.tiers check refuses a tier moved to a provider no current tier uses", () => {
+  const moved = { tiers: { cheap: { provider: "openai", model: "m" } }, features: { review: "cheap" } };
+  assert.match(ROUTING_TIERS.check(moved, world), /provider/);
+  assert.match(ROUTING_TIERS.check(moved, world), /openai/);
+});
+test("routing.tiers check allows a provider that a current tier already uses", () => {
+  const current = { tiers: { cheap: { provider: "anthropic", model: "m" }, strong: { provider: "openai", model: "m" } }, features: {} };
+  const value = { tiers: { cheap: { provider: "openai", model: "m" }, strong: { provider: "openai", model: "m" } }, features: {} };
+  assert.equal(ROUTING_TIERS.check(value, { ...world, routing: current }), null);
+});
+test("routing.tiers check refuses a value that drops a current tier", () => {
+  const current = { tiers: { cheap: { provider: "anthropic", model: "m" }, strong: { provider: "anthropic", model: "m" } }, features: {} };
+  assert.match(ROUTING_TIERS.check(validTable, { ...world, routing: current }), /cannot be removed/);
+  assert.match(ROUTING_TIERS.check(validTable, { ...world, routing: current }), /strong/);
+});
+test("routing.tiers check refuses everything when the stored routing could not be read", () => {
+  assert.match(ROUTING_TIERS.check(validTable, { ...world, routing: null }), /could not be read/);
+});
+test("routing.tiers check allows a model-only change to a current tier", () => {
+  const value = { tiers: { cheap: { provider: "anthropic", model: "other-model" } }, features: { review: "cheap" } };
+  assert.equal(ROUTING_TIERS.check(value, world), null);
 });
 test("routing.tiers write throws when the server dropped an entry", async () => {
   const e = env({ "POST /kb/routing-tiers": { success: true, dropped: [{ entry: "tiers.x", reason: "unknown_tier" }] } });
@@ -130,9 +155,10 @@ test("desktop.prefs check refuses a notification switch that is not a boolean", 
   assert.equal(DESKTOP_PREFS.check({ notifications: { approvals: false, core: true } }, world), null);
 });
 
-test("desktop.prefs check refuses loopDefaults out of range, and allows the decoded defaults", () => {
-  assert.match(DESKTOP_PREFS.check({ loopDefaults: { ...decodeLoopDefaults({}), maxIterations: 99 } }, world), /loopDefaults/);
-  assert.equal(DESKTOP_PREFS.check({ loopDefaults: decodeLoopDefaults({}) }, world), null);
+test("desktop.prefs refuses loopDefaults, even a valid object: a plan cannot change the guards of later loops", () => {
+  assert.match(DESKTOP_PREFS.check({ loopDefaults: decodeLoopDefaults({}) }, world), /loopDefaults/);
+  assert.match(DESKTOP_PREFS.check({ loopDefaults: { ...decodeLoopDefaults({}), protectedPathPolicy: "off" } }, world), /loopDefaults/);
+  assert.match(DESKTOP_PREFS.check({ loopDefaults: { ...decodeLoopDefaults({}), wallClockMinutes: 0 } }, world), /loopDefaults/);
 });
 
 test("the desktop.prefs example and a theme change pass check", () => {
@@ -142,12 +168,7 @@ test("the desktop.prefs example and a theme change pass check", () => {
 
 test("desktop.prefs check validates every present field, not only the first", () => {
   const validNotify = { approvals: false, tasks: true, sync: true, updates: true, core: true };
-  const badLoop = { ...decodeLoopDefaults({}), maxIterations: 99 };
-  assert.match(DESKTOP_PREFS.check({ notifications: validNotify, loopDefaults: badLoop }, world), /loopDefaults/);
-  assert.match(DESKTOP_PREFS.check({ notifications: { approvals: "yes" }, loopDefaults: decodeLoopDefaults({}) }, world), /notifications/);
-  assert.equal(
-    DESKTOP_PREFS.check({ theme: "dark", notifications: validNotify, loopDefaults: decodeLoopDefaults({}) }, world),
-    null,
-  );
+  assert.match(DESKTOP_PREFS.check({ notifications: { approvals: "yes" }, theme: "dark" }, world), /notifications/);
+  assert.equal(DESKTOP_PREFS.check({ theme: "dark", notifications: validNotify }, world), null);
   assert.match(DESKTOP_PREFS.check({ theme: "neon", notifications: validNotify }, world), /theme/);
 });

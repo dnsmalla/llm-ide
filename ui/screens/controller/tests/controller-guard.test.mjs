@@ -94,6 +94,37 @@ test("the data-key table is exactly the six keys and none is a never-set name", 
   for (const k of DATA_KEYS) assert.equal(neverSetReason(k.id), null, k.id);
 });
 
+// Pins what each key lets a plan name. A later widening of a field list, or a field that becomes editable, fails here.
+test("the fields each key lets a plan name are pinned", async () => {
+  const { DESKTOP_PREFS, UI_PREFS } = await import("../engine/keys-settings.ts");
+  const { AUTOTASKS_CONFIG, LOOP_DEFINITION } = await import("../engine/keys-project.ts");
+  const { initialProjectStore } = await import("../../loop/native/templates.ts");
+  const routing = { tiers: { cheap: { provider: "anthropic", model: "m" } }, features: {} };
+  const base = initialProjectStore("npm test");
+  const world = { loops: base.loops, taskIds: new Set(["review.code"]), validCron: () => true, hostAvailable: true, routing };
+  for (const field of ["loopDefaults", "hostApiTls", "hostApiShell", "hostApiWorkspaceWrite", "features", "remoteServer", "backend", "bypassSkipConfirm"]) {
+    assert.match(DESKTOP_PREFS.check({ [field]: true }, world), new RegExp(field), field);
+  }
+  assert.match(UI_PREFS.check({ nativePlugins: true }, world), /nativePlugins/);
+  for (const field of ["promptOverride", "inputPath", "outputPath", "skillName"]) {
+    assert.match(AUTOTASKS_CONFIG.check({ taskId: "review.code", [field]: "x" }, world), new RegExp(field), field);
+  }
+  const cur = structuredClone(base.loops.find((l) => l.defaultKey === "test"));
+  const topLevel = [["scopeGlobs", ["**"]], ["isPrimary", !cur.isPrimary], ["defaultKey", null]];
+  for (const [field, value] of topLevel) {
+    assert.match(LOOP_DEFINITION.check({ ...cur, [field]: value }, world), new RegExp(field), field);
+  }
+  const configFields = [
+    ["reviewMode", "human"],
+    ["maxCostUsd", 999],
+    ["protectedPathPolicy", "off"],
+    ["wallClockBudgetSeconds", cur.config.wallClockBudgetSeconds + 1],
+  ];
+  for (const [field, value] of configFields) {
+    assert.match(LOOP_DEFINITION.check({ ...cur, config: { ...cur.config, [field]: value } }, world), new RegExp(field), field);
+  }
+});
+
 test("every loop run the engine starts is a scheduled one", () => {
   const targets = sources.find(([name]) => name === "targets.ts")[1];
   // targets.ts builds the request object in a const and passes that const to loopRunItem, so the check follows the name.

@@ -174,7 +174,7 @@ const EXTRAS: Readonly<Record<string, Pick<HelpTopic, "oneLine" | "flow" | "faq"
       { label: "Watch, or Stop", tone: "end", detail: "Every change is listed with its value before and after. Stop ends the run." },
     ],
     faq: [
-      { q: "What can it change?", a: "It can start a loop, a Factory run or an Auto Task. It can set a loop's name, goal, schedule flag and input folder, the loop schedule, Auto Task settings, model routing, the language preference, and the theme, notification and loop-default preferences." },
+      { q: "What can it change?", a: "It can start a loop, a Factory run or an Auto Task. It can set a loop's name, goal, schedule flag and input folder, the loop schedule, Auto Task settings, model routing, the language preference, and the theme and notification preferences." },
       { q: "What will it never change?", a: "Secrets and API keys, permissions, trust, installs, remote access and usage limits. It never approves a loop's commands: a loop must have had its commands approved once on the Loop page before the controller can run it." },
       { q: "Does it keep running when I close the app?", a: "No. It runs only while the app is open. Each run has a time limit and a cost limit that you set before Start." },
       { q: "How do I see what it did?", a: "Every change is listed with its value before and after. Stop ends the run." },

@@ -151,6 +151,23 @@ test("a run that throws before it returns is a refused start, and the next start
   assert.equal(l.get().busy, true);
 });
 
+test("a subscriber that throws on the first publish refuses the start, and the next start is accepted", () => {
+  const l = live({ hold: true });
+  let throwsOnce = true;
+  l.subscribe(() => {
+    if (throwsOnce) {
+      throwsOnce = false;
+      throw new Error("subscriber");
+    }
+  });
+  assert.deepEqual(l.start("g", {}), { ok: false, reason: "The run could not start." });
+  assert.equal(l.get().busy, false);
+  assert.equal(l.cleared.length, 1);
+  assert.deepEqual(l.busyLog, [true, false]);
+  assert.deepEqual(l.start("g", {}), { ok: true });
+  assert.equal(l.get().busy, true);
+});
+
 test("projectChanged keeps a run whose project is still open", () => {
   const l = live({ hold: true });
   l.start("g", {});
