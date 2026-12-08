@@ -27,6 +27,9 @@ export interface TaskState {
   notices: string[];
 }
 
+/** The only storage methods the task state uses. */
+export type TaskStorage = Pick<Storage, "getItem" | "setItem">;
+
 const PREFIX = "llmide.tasks.v2:";
 const MIGRATED_KEY = "llmide.tasks.v2.migrated";
 const LEGACY_KEY = "llmide.autoTasks.v1";
@@ -116,7 +119,7 @@ function parseState(raw: string): TaskState | null {
   } catch { return null; }
 }
 
-function readLegacy(storage: Storage | undefined): Record<string, unknown> | null {
+function readLegacy(storage: TaskStorage | undefined): Record<string, unknown> | null {
   try {
     const raw = storage?.getItem(LEGACY_KEY);
     if (!raw) return null;
@@ -159,7 +162,7 @@ function migrateLegacy(legacy: Record<string, unknown>): TaskState {
   return state;
 }
 
-function migratedRoots(storage: Storage | undefined): string[] {
+function migratedRoots(storage: TaskStorage | undefined): string[] {
   try {
     const v = JSON.parse(storage?.getItem(MIGRATED_KEY) ?? "[]") as unknown;
     return Array.isArray(v) ? v.filter((r): r is string => typeof r === "string") : [];
@@ -170,7 +173,7 @@ function migratedRoots(storage: Storage | undefined): string[] {
  * The task state of one project. A project with no stored state is seeded once from the legacy global config; a later
  * change to the legacy key does not reach it. A project root that is empty gets defaults and is never written.
  */
-export function loadTaskState(projectRoot: string, storage: Storage | undefined = globalThis.localStorage): TaskState {
+export function loadTaskState(projectRoot: string, storage: TaskStorage | undefined = globalThis.localStorage): TaskState {
   const root = normaliseProjectRoot(projectRoot);
   if (!root) return defaultTaskState();
   let raw: string | null = null;
@@ -184,7 +187,7 @@ export function loadTaskState(projectRoot: string, storage: Storage | undefined 
   return state;
 }
 
-export function saveTaskState(projectRoot: string, state: TaskState, storage: Storage | undefined = globalThis.localStorage): void {
+export function saveTaskState(projectRoot: string, state: TaskState, storage: TaskStorage | undefined = globalThis.localStorage): void {
   const root = normaliseProjectRoot(projectRoot);
   if (!root || !storage) return;
   const key = PREFIX + root;
