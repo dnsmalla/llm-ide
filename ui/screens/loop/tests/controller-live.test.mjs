@@ -29,6 +29,7 @@ function live(opts = {}) {
     },
     run(input) {
       t.inputs.push(input);
+      if (opts.throwOnce && t.inputs.length === 1) throw new Error("sync");
       const record = { id: input.id, goal: input.goal, status: "passed", changes: [] };
       let outcome;
       if (opts.hold) outcome = new Promise(() => {});
@@ -138,6 +139,16 @@ test("subscribers are told about starts and ends, and can unsubscribe", async ()
   l.start("g", {});
   await l.settled();
   assert.equal(calls, seen);
+});
+
+test("a run that throws before it returns is a refused start, and the next start is accepted", () => {
+  const l = live({ throwOnce: true, hold: true });
+  assert.deepEqual(l.start("g", {}), { ok: false, reason: "The run could not start." });
+  assert.equal(l.get().busy, false);
+  assert.equal(l.cleared.length, 1);
+  assert.deepEqual(l.busyLog, [true, false]);
+  assert.deepEqual(l.start("g", {}), { ok: true });
+  assert.equal(l.get().busy, true);
 });
 
 test("projectChanged keeps a run whose project is still open", () => {

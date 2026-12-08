@@ -77,10 +77,16 @@ export function createLive(d: LiveDeps): {
     };
     d.onBusy(true);
     publish({ record: current.record, busy: true });
-    d.run(input, (record) => publish({ record, busy: true })).then(
-      (record) => finish(record),
-      () => finish(null),
-    );
+    try {
+      d.run(input, (record) => publish({ record, busy: true })).then(
+        (record) => finish(record),
+        () => finish(null),
+      );
+    } catch {
+      // A run that throws before it returns a promise ends like a rejected one, and the start is refused.
+      finish(null);
+      return { ok: false, reason: "The run could not start." };
+    }
     return { ok: true };
   }
 

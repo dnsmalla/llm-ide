@@ -17,13 +17,13 @@ import { installRunManagerHost, startIssueRuns, startTextRun } from "../run-mana
 import {
   cancelRun,
   liveRuns,
-  loadOrCreateFactoryLoop,
   projectGuardedFs,
   startRun,
   subscribe,
   subscribeLoopRunEvents,
   takeRunNotice,
 } from "../run-manager.ts";
+import { isFactoryLoop } from "../factory.ts";
 import { loadLoops } from "../store.ts";
 import { newRunId } from "../worktree-run.ts";
 import type { CheckWorld } from "./check.ts";
@@ -74,9 +74,15 @@ async function isApproved(loopId: string): Promise<boolean> {
   }
 }
 
+/** The project's Factory loop among `loops`, read only: loadOrCreateFactoryLoop would write the project's loop file. */
+function factoryOf(loops: readonly LoopDefinition[]): LoopDefinition | null {
+  return loops.find(isFactoryLoop) ?? null;
+}
+
+/** The world the checks use. Read-only: one load of the loop file, shared by every field that needs it. */
 async function worldFor(fs: FsApi): Promise<CheckWorld> {
   const loops = await loopsOf(fs);
-  const factoryLoop = await loadOrCreateFactoryLoop(fs);
+  const factoryLoop = factoryOf(loops);
   const candidates = factoryLoop === null ? loops : [...loops, factoryLoop];
   const approvals = await Promise.all(candidates.map(async (loop) => [loop.id, await isApproved(loop.id)] as const));
   return {
@@ -117,7 +123,7 @@ function startTargetFor(projectRoot: string, fs: FsApi): ControllerDeps["startTa
     loops: () => loopsOf(fs),
     factoryApproved: async () => {
       try {
-        const factory = await loadOrCreateFactoryLoop(fs);
+        const factory = factoryOf(await loopsOf(fs));
         return factory === null ? false : await isApproved(factory.id);
       } catch {
         return false;
@@ -137,6 +143,7 @@ function startTargetFor(projectRoot: string, fs: FsApi): ControllerDeps["startTa
       promptOverride: null,
       scheduled: true,
       core,
+      fs,
       signal,
       log: () => undefined,
     }),
@@ -181,10 +188,12 @@ function liveDeps(): LiveDeps {
     setTimeout: (fn, ms) => window.setTimeout(fn, ms),
     clearTimeout: (id) => window.clearTimeout(id),
     onBusy: setControllerBusy,
-    run: (input, onChange) => runController(input, depsFor(input.projectRoot, onChange)).then((record) => {
+    // async: a throw while the deps are built becomes a rejection, which the holder already handles.
+    run: async (input, onChange) => {
+      const record = await runController(input, depsFor(input.projectRoot, onChange));
       applyRecordedTheme(record);
       return record;
-    }),
+    },
   };
 }
 
@@ -194,7 +203,6 @@ let installed = false;
 /** Installs the run manager host and follows the open project. Idempotent: the Shell calls it once per session. */
 export function installControllerHost(): void {
   if (installed) return;
-  installed = true;
   installRunManagerHost();
   let lastRoot = activeProject();
   projectStore.subscribe(() => {
@@ -203,6 +211,8 @@ export function installControllerHost(): void {
     lastRoot = root;
     live.projectChanged();
   });
+  // Set last: a call that threw above is retried by the next call.
+  installed = true;
 }
 
 export function controllerLive(): ControllerLive {
