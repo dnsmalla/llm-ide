@@ -155,6 +155,8 @@ async function endRun(ctx: RunContext, ending: Ending): Promise<void> {
   record.summary = ending.summary;
   record.endedAt = ctx.deps.now().toISOString();
   addLog(record, ending.summary);
+  // A view driven by onChange must see the final status and endedAt, not only what the save receives.
+  touch(ctx);
   try {
     await ctx.deps.save(snapshot(ctx));
   } catch {
@@ -267,11 +269,31 @@ async function restoreAfterFailedWrite(
   return tryPutBack(key, env, before, value);
 }
 
-/** The step's note with a failed put-back appended; the failure is logged as well. */
-function noteWithRestore(ctx: RunContext, keyId: string, note: string, restoreError: string | null): string {
-  if (restoreError === null) return note;
-  report(ctx, `Could not put the old value of ${keyId} back: ${restoreError}`);
-  return `${note} The old value could not be put back: ${restoreError}`;
+/** After a put-back was tried, the failed step's note. A value still stored that differs from `before` is recorded as
+ * a change, so the Changes list shows it and Revert can put it back: nothing is left changed without a trace. */
+async function finishFailedWrite(
+  ctx: RunContext,
+  number: number,
+  key: DataKey,
+  step: DataStep,
+  before: unknown,
+  note: string,
+  restoreError: string | null,
+): Promise<string> {
+  let result = note;
+  if (restoreError !== null) {
+    report(ctx, `Could not put the old value of ${key.id} back: ${restoreError}`);
+    result = `${result} The old value could not be put back: ${restoreError}`;
+  }
+  const left = await readBackValue(key, ctx.deps.keyEnv, step.value);
+  if (left.error !== null || !sameValue(left.value, before)) {
+    // NOTE: when the stored value cannot be read, the value the write tried to store is the best record of it.
+    const after = left.error === null ? left.value : step.value;
+    ctx.record.changes.push({ step: number, key: step.key, before, after, at: ctx.deps.now().toISOString() });
+    touch(ctx);
+    result = `${result} The change could not be put back, so it is listed to be reverted.`;
+  }
+  return result;
 }
 
 /** Writes a data key, reads it back, and records the change. A value that does not read back is put back. */
@@ -284,7 +306,8 @@ async function writeData(ctx: RunContext, number: number, step: DataStep): Promi
     await key.write(keyEnv, step.value);
   } catch (error: unknown) {
     const restoreError = await restoreAfterFailedWrite(key, keyEnv, before, step.value);
-    return failure(noteWithRestore(ctx, key.id, errorText(error), restoreError));
+    const note = await finishFailedWrite(ctx, number, key, step, before, errorText(error), restoreError);
+    return failure(note);
   }
   const readBack = await readBackValue(key, keyEnv, step.value);
   if (readBack.error === null && sameValue(readBack.value, step.value)) {
@@ -302,7 +325,7 @@ async function writeData(ctx: RunContext, number: number, step: DataStep): Promi
   const reason = readBack.error === null
     ? `${key.id} did not read back as written; the old value was put back.`
     : `Reading ${key.id} back failed: ${readBack.error}`;
-  return failure(noteWithRestore(ctx, key.id, reason, restoreError));
+  return failure(await finishFailedWrite(ctx, number, key, step, before, reason, restoreError));
 }
 
 async function performStep(ctx: RunContext, number: number, step: ControllerStep): Promise<StepOutcome> {
@@ -344,7 +367,9 @@ async function runSteps(ctx: RunContext, plan: ControllerPlan): Promise<void> {
     }
     const outcome = await runStep(ctx, index, step);
     if (!outcome.ok) {
-      await endRun(ctx, { status: "failed", summary: failedSummary(index + 1, outcome.note) });
+      // A step that failed because the run was stopped or limited ends the run by that rule, not as a failure.
+      const ended = abortEnding(ctx.input.signal) ?? { status: "failed", summary: failedSummary(index + 1, outcome.note) };
+      await endRun(ctx, ended);
       return;
     }
     if (index < last && !(await saveRecord(ctx))) return;
@@ -369,7 +394,8 @@ export async function runController(input: ControllerInput, deps: ControllerDeps
     const plan = await planChecked(ctx);
     if (plan !== null && (await acceptPlan(ctx, plan))) await runSteps(ctx, plan);
   } catch (error: unknown) {
-    await endRun(ctx, { status: "failed", summary: errorText(error) });
+    // A call that rejects because the run was stopped or limited ends by that rule, not as a failure.
+    await endRun(ctx, abortEnding(input.signal) ?? { status: "failed", summary: errorText(error) });
   }
   return record;
 }

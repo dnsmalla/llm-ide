@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { runController } from "../native/controller/run.ts";
 import { initialProjectStore } from "../native/templates.ts";
+import { MAX_LOG_LINES } from "../native/controller/record.ts";
 
 const base = initialProjectStore("npm test");
 const testLoopId = base.loops.find((l) => l.defaultKey === "test").id;
@@ -208,4 +209,153 @@ test("a record that cannot be saved ends the run", async () => {
   const r = await runController(input(), d);
   assert.equal(r.status, "failed");
   assert.deepEqual(d.writes.map((w) => w[0]), ["k.a"]);
+});
+
+test("a step that fails while the run is stopped ends the run as stopped", async () => {
+  const ac = new AbortController();
+  const d = deps({
+    plans: [plan(runLoop(testLoopId), dataStep("k.a", 1))],
+    onStart: () => ac.abort("stop"),
+    outcomes: [{ ok: false, note: "Stopped." }],
+  });
+  const r = await runController(input({ signal: ac.signal }), d);
+  assert.equal(r.status, "stopped");
+  assert.equal(r.steps[0].status, "failed");
+  assert.equal(r.steps[1].status, "notRun");
+});
+
+test("a step that fails while the run is limited ends the run as limit", async () => {
+  const ac = new AbortController();
+  const d = deps({
+    plans: [plan(runLoop(testLoopId), dataStep("k.a", 1))],
+    onStart: () => ac.abort("limit"),
+    outcomes: [{ ok: false, note: "Stopped." }],
+  });
+  const r = await runController(input({ signal: ac.signal }), d);
+  assert.equal(r.status, "limit");
+  assert.equal(r.steps[0].status, "failed");
+  assert.equal(r.steps[1].status, "notRun");
+});
+
+test("a step that throws while the run is stopped ends the run as stopped", async () => {
+  const ac = new AbortController();
+  const d = deps({ plans: [plan(runLoop(testLoopId), dataStep("k.a", 1))] });
+  d.startTarget = async () => {
+    ac.abort("stop");
+    throw new Error("AbortError");
+  };
+  const r = await runController(input({ signal: ac.signal }), d);
+  assert.equal(r.status, "stopped");
+  assert.equal(r.steps[0].status, "failed");
+});
+
+test("a planner that aborts the run and gives no plan ends it as stopped, with no step run", async () => {
+  const ac = new AbortController();
+  const d = deps({ plans: [plan(runLoop(testLoopId))] });
+  d.plan = async () => {
+    ac.abort("stop");
+    return { plan: null, costUsd: 0, error: "aborted" };
+  };
+  const r = await runController(input({ signal: ac.signal }), d);
+  assert.equal(r.status, "stopped");
+  assert.deepEqual(d.started, []);
+});
+
+test("a planner that aborts the run and throws ends it as stopped", async () => {
+  const ac = new AbortController();
+  const d = deps({ plans: [plan(runLoop(testLoopId))] });
+  d.plan = async () => {
+    ac.abort("stop");
+    throw new Error("aborted");
+  };
+  const r = await runController(input({ signal: ac.signal }), d);
+  assert.equal(r.status, "stopped");
+});
+
+test("the last record given to onChange is the final one", async () => {
+  const d = deps({ plans: [plan(dataStep("k.a", 1))] });
+  let last = null;
+  d.onChange = (record) => {
+    last = record;
+  };
+  const r = await runController(input(), d);
+  assert.equal(last.status, "passed");
+  assert.ok(last.endedAt);
+  assert.equal(last.endedAt, r.endedAt);
+});
+
+test("the planner is told the budget left, less the cost of its earlier reply", async () => {
+  const d = deps({ plans: [plan(dataStep("vault.apiKey", "x")), plan(dataStep("k.a", 1))] });
+  const planOnce = d.plan;
+  d.plan = async (...args) => ({ ...(await planOnce(...args)), costUsd: 0.25 });
+  await runController(input(), d);
+  assert.equal(d.planCalls[0].remainingUsd, 10);
+  assert.equal(d.planCalls[1].remainingUsd, 10 - 0.25);
+});
+
+test("the log keeps only the newest MAX_LOG_LINES lines", async () => {
+  const steps = Array.from({ length: 260 }, () => runLoop(testLoopId));
+  const r = await runController(input(), deps({ plans: [plan(...steps)] }));
+  assert.equal(r.status, "passed");
+  assert.equal(r.log.length, MAX_LOG_LINES);
+  assert.equal(r.log.at(-1), "All 260 steps finished.");
+});
+
+test("changing the records given to save or onChange does not change the returned record", async () => {
+  const d = deps({ plans: [plan(dataStep("k.a", 1))] });
+  const tamper = (record) => {
+    record.status = "stopped";
+    record.log.push("tampered");
+    record.changes.push({});
+  };
+  d.save = async (record) => tamper(record);
+  d.onChange = tamper;
+  const r = await runController(input(), d);
+  assert.equal(r.status, "passed");
+  assert.ok(!r.log.includes("tampered"));
+  assert.equal(r.changes.length, 1);
+});
+
+test("a changed value whose put-back also fails is listed as a change so it can be reverted", async () => {
+  const stored = new Map([["k.t", 1]]);
+  const key = {
+    id: "k.t",
+    describe: "t",
+    example: 1,
+    check: () => null,
+    read: async () => (stored.has("k.t") ? stored.get("k.t") : null),
+    write: async (_env, value) => {
+      if (value === 1) throw new Error("cannot restore");
+      stored.set("k.t", value);
+      throw new Error("disk went away");
+    },
+  };
+  const d = { ...deps({ plans: [plan(dataStep("k.t", 5))] }), keys: [key] };
+  const r = await runController(input(), d);
+  assert.equal(r.steps[0].status, "failed");
+  assert.match(r.steps[0].note, /could not be put back/);
+  assert.equal(r.changes.length, 1);
+  assert.equal(r.changes[0].before, 1);
+  assert.equal(r.changes[0].after, stored.get("k.t"));
+});
+
+test("a value with nothing before it and no remove is listed as a change when its write lands and throws", async () => {
+  const stored = new Map();
+  const key = {
+    id: "k.n",
+    describe: "n",
+    example: 1,
+    check: () => null,
+    read: async () => (stored.has("k.n") ? stored.get("k.n") : null),
+    write: async (_env, value) => {
+      stored.set("k.n", value);
+      throw new Error("disk went away");
+    },
+  };
+  const d = { ...deps({ plans: [plan(dataStep("k.n", 5))] }), keys: [key] };
+  const r = await runController(input(), d);
+  assert.equal(r.steps[0].status, "failed");
+  assert.equal(r.changes.length, 1);
+  assert.equal(r.changes[0].before, null);
+  assert.equal(r.changes[0].after, 5);
 });
