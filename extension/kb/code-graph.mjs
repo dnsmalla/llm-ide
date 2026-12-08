@@ -102,6 +102,19 @@ function requireGraphSource(source) {
   return source;
 }
 
+const NODE_COLUMNS = '(user_id, repo_id, symbol_id, title, kind, source_file, line, language, doc, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
+const EDGE_COLUMNS = '(user_id, repo_id, from_id, to_id, kind, confidence, source) VALUES (?, ?, ?, ?, ?, ?, ?)';
+
+function nodeArgs(userId, repoId, n, source) {
+  const m = n.metadata || {};
+  const lineNum = Number(String(m.line || 'L0').replace(/^L/, '')) || 0;
+  return [userId, repoId, n.id, n.title || n.id, n.kind || 'symbol', m.source_file || '', lineNum, m.language || null, m.doc || null, source];
+}
+
+function edgeArgs(userId, repoId, e, source) {
+  return [userId, repoId, e.fromId, e.toId, e.kind, e.confidence || 'EXTRACTED', source];
+}
+
 /**
  * Upsert CGData { nodes, edges } for a repo. Idempotent (INSERT OR IGNORE).
  * `source` tags provenance so each producer can replace only its own rows.
@@ -113,29 +126,70 @@ export function writeCodeGraph(userId, repoId, cg, { source = GRAPH_SOURCE_SCIP 
   const nodes = (cg && cg.nodes) || [];
   const edges = (cg && cg.edges) || [];
   const db = getDb();
-  const upsertNode = db.prepare(
-    `INSERT OR IGNORE INTO code_graph_nodes
-       (user_id, repo_id, symbol_id, title, kind, source_file, line, language, doc, source)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  );
-  const upsertEdge = db.prepare(
-    `INSERT OR IGNORE INTO code_graph_edges
-       (user_id, repo_id, from_id, to_id, kind, confidence, source)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-  );
+  const upsertNode = db.prepare(`INSERT OR IGNORE INTO code_graph_nodes ${NODE_COLUMNS}`);
+  const upsertEdge = db.prepare(`INSERT OR IGNORE INTO code_graph_edges ${EDGE_COLUMNS}`);
   const tx = db.transaction(() => {
-    for (const n of nodes) {
-      const m = n.metadata || {};
-      const lineNum = Number(String(m.line || 'L0').replace(/^L/, '')) || 0;
-      upsertNode.run(userId, repoId, n.id, n.title || n.id, n.kind || 'symbol',
-        m.source_file || '', lineNum, m.language || null, m.doc || null, source);
-    }
-    for (const e of edges) {
-      upsertEdge.run(userId, repoId, e.fromId, e.toId, e.kind, e.confidence || 'EXTRACTED', source);
-    }
+    for (const n of nodes) upsertNode.run(...nodeArgs(userId, repoId, n, source));
+    for (const e of edges) upsertEdge.run(...edgeArgs(userId, repoId, e, source));
   });
   tx();
   return { nodes: nodes.length, edges: edges.length };
+}
+
+/**
+ * One slice of a load that writes a repo's graph a slice per transaction, so the event loop is free between slices.
+ * Inserts new rows and updates changed ones; an unchanged row is not rewritten, and a row with the same key that
+ * another producer owns is left alone (as writeCodeGraph's INSERT OR IGNORE does). The rows the new graph no longer
+ * has are removed afterwards with sweepCodeGraphPage.
+ */
+export function upsertCodeGraphSlice(userId, repoId, cg, { source }) {
+  requireUser(userId);
+  if (!repoId || typeof repoId !== 'string') throw new Error('repoId is required');
+  requireGraphSource(source);
+  const db = getDb();
+  const node = db.prepare(`INSERT INTO code_graph_nodes ${NODE_COLUMNS}
+     ON CONFLICT(user_id, repo_id, symbol_id) DO UPDATE SET title=excluded.title, kind=excluded.kind,
+       source_file=excluded.source_file, line=excluded.line, language=excluded.language, doc=excluded.doc
+     WHERE code_graph_nodes.source=excluded.source AND (code_graph_nodes.title IS NOT excluded.title
+       OR code_graph_nodes.kind IS NOT excluded.kind OR code_graph_nodes.source_file IS NOT excluded.source_file
+       OR code_graph_nodes.line IS NOT excluded.line OR code_graph_nodes.language IS NOT excluded.language
+       OR code_graph_nodes.doc IS NOT excluded.doc)`);
+  const edge = db.prepare(`INSERT INTO code_graph_edges ${EDGE_COLUMNS}
+     ON CONFLICT(user_id, repo_id, from_id, to_id, kind) DO UPDATE SET confidence=excluded.confidence
+     WHERE code_graph_edges.source=excluded.source AND code_graph_edges.confidence IS NOT excluded.confidence`);
+  db.transaction(() => {
+    for (const n of cg.nodes || []) node.run(...nodeArgs(userId, repoId, n, source));
+    for (const e of cg.edges || []) edge.run(...edgeArgs(userId, repoId, e, source));
+  })();
+}
+
+/** The key sweepCodeGraphPage compares an edge by: its primary key minus user and repo. */
+export function codeGraphEdgeKey(e) {
+  return `${e.fromId}\x1f${e.toId}\x1f${e.kind}`;
+}
+
+const SWEEP = {
+  nodes: { table: 'code_graph_nodes', key: 'symbol_id' },
+  edges: { table: 'code_graph_edges', key: 'from_id || char(31) || to_id || char(31) || kind' },
+};
+
+/**
+ * One page of the sweep that ends a sliced load: of `source`'s `kind` rows ('nodes' or 'edges') for the repo with
+ * a rowid above `after`, up to `limit`, delete those whose key (a symbol id, or codeGraphEdgeKey) is not in `keep`.
+ * Returns the page's last rowid to pass as the next `after`, or null when the sweep is done.
+ */
+export function sweepCodeGraphPage(userId, repoId, kind, keep, { source, after = 0, limit = 1000 }) {
+  requireUser(userId);
+  requireGraphSource(source);
+  const { table, key } = SWEEP[kind];
+  const db = getDb();
+  const page = db.prepare(
+    `SELECT rowid AS r, ${key} AS k FROM ${table} WHERE user_id=? AND repo_id=? AND source=? AND rowid>? ORDER BY rowid LIMIT ?`,
+  ).all(userId, repoId, source, after, limit);
+  if (page.length === 0) return null;
+  const del = db.prepare(`DELETE FROM ${table} WHERE rowid=?`);
+  db.transaction(() => { for (const row of page) if (!keep.has(row.k)) del.run(row.r); })();
+  return page.length < limit ? null : page[page.length - 1].r;
 }
 
 /**

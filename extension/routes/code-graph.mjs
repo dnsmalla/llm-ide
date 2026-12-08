@@ -30,7 +30,7 @@ export async function handleCodeGraphRoutes(req, res, { userId, url }) {
     sendJSON(res, 400, { error: { code: 'VALIDATION_FAILED', message: 'root is required' } });
     return true;
   }
-  const result = refreshProjectCodeGraph(userId, body.root, { force: body.force === true });
+  const result = await refreshProjectCodeGraph(userId, body.root, { force: body.force === true });
   const refused = REFUSALS[result.status];
   if (refused) {
     sendJSON(res, refused[0], { error: { code: refused[1], message: refused[2] } });

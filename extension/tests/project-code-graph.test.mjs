@@ -60,18 +60,18 @@ function writeGraph(root, graph, mtimeSec) {
 }
 const nodeCount = (u, repo) => db.getDb().prepare('SELECT COUNT(*) n FROM code_graph_nodes WHERE user_id=? AND repo_id=?').get(u, repo).n;
 
-test('a project not on the allow-list is refused and nothing is stored', () => {
+test('a project not on the allow-list is refused and nothing is stored', async () => {
   const u = newUser();
   const { root, repo } = project('refused');
-  assert.equal(refreshProjectCodeGraph(u, root).status, 'not_allowed');
+  assert.equal((await refreshProjectCodeGraph(u, root)).status, 'not_allowed');
   assert.equal(nodeCount(u, repo), 0);
 });
 
-test('the graph is stored under the code/<child> it was scanned from, with its file time', () => {
+test('the graph is stored under the code/<child> it was scanned from, with its file time', async () => {
   const u = newUser();
   const { root, repo } = project('stored');
   addUserRepo(u, root); addUserRepo(u, repo);
-  const r = refreshProjectCodeGraph(u, root);
+  const r = await refreshProjectCodeGraph(u, root);
   assert.equal(r.status, 'ingested');
   assert.equal(r.repo, repo);
   assert.equal(r.nodes, 2);
@@ -80,40 +80,40 @@ test('the graph is stored under the code/<child> it was scanned from, with its f
   assert.equal(getCodeGraphMeta(u, [repo])[0].generated_at, fs.statSync(path.join(root, 'system/graph/graph-code.json')).mtime.toISOString());
 });
 
-test('an unchanged file is not read again; a newer one replaces the old graph', () => {
+test('an unchanged file is not read again; a newer one replaces the old graph', async () => {
   const u = newUser();
   const { root, repo } = project('fresh', { files: ['a.js', 'b.js'] });
   addUserRepo(u, root); addUserRepo(u, repo);
-  assert.equal(refreshProjectCodeGraph(u, root).status, 'ingested');
-  assert.equal(refreshProjectCodeGraph(u, root).status, 'fresh');
+  assert.equal((await refreshProjectCodeGraph(u, root)).status, 'ingested');
+  assert.equal((await refreshProjectCodeGraph(u, root)).status, 'fresh');
   writeGraph(root, graphOf(['a.js']), Date.now() / 1000 + 60);
-  const again = refreshProjectCodeGraph(u, root);
+  const again = await refreshProjectCodeGraph(u, root);
   assert.equal(again.status, 'ingested');
   assert.equal(nodeCount(u, repo), 2, 'the replaced graph has only a.js and its symbol');
 });
 
-test('a graph whose files are not in any allowed folder is refused', () => {
+test('a graph whose files are not in any allowed folder is refused', async () => {
   const u = newUser();
   const { root, repo } = project('elsewhere', { graph: graphOf(['not/here.js']) });
   addUserRepo(u, root); addUserRepo(u, repo);
-  assert.equal(refreshProjectCodeGraph(u, root).status, 'not_for_repo');
+  assert.equal((await refreshProjectCodeGraph(u, root)).status, 'not_for_repo');
 });
 
-test('a missing or broken file is reported, never thrown', () => {
+test('a missing or broken file is reported, never thrown', async () => {
   const u = newUser();
   const { root, repo } = project('missing', { graph: null });
   addUserRepo(u, root); addUserRepo(u, repo);
-  assert.equal(refreshProjectCodeGraph(u, root).status, 'missing');
+  assert.equal((await refreshProjectCodeGraph(u, root)).status, 'missing');
   fs.writeFileSync(path.join(root, 'system/graph/graph-code.json'), '{"nodes": oops');
-  assert.equal(refreshProjectCodeGraph(u, root).status, 'invalid');
+  assert.equal((await refreshProjectCodeGraph(u, root)).status, 'invalid');
 });
 
-test('a graph larger than one ingest batch is stored whole', () => {
+test('a graph larger than one ingest batch is stored whole', async () => {
   const u = newUser();
   const extra = Array.from({ length: MAX_NODES_PER_REQUEST + 10 }, (_, i) => ({ id: `symbol:src/app.js#f${i}`, kind: 'function', title: `f${i}`, metadata: { path: 'src/app.js' } }));
   const { root, repo } = project('big', { graph: graphOf(['src/app.js'], extra) });
   addUserRepo(u, root); addUserRepo(u, repo);
-  const r = refreshProjectCodeGraph(u, root);
+  const r = await refreshProjectCodeGraph(u, root);
   assert.equal(r.status, 'ingested');
   assert.equal(nodeCount(u, repo), MAX_NODES_PER_REQUEST + 12);
 });
@@ -161,17 +161,54 @@ test('the route validates, refuses and loads', async () => {
 
 // ---- find-code loads it on its own -----------------------------------------------------------------
 
-test('find-code answers from a graph no one loaded yet (timer refresh, older graphs)', async () => {
+test('find-code starts loading a graph no one loaded yet, and a later search answers from it', async () => {
   const u = newUser();
   const { root, repo } = project('lazy');
   addUserRepo(u, root); addUserRepo(u, repo);
   assert.equal(nodeCount(u, repo), 0);
-  const out = await handleFindCode({ query: 'startServer' }, { userId: u, roots: [root], workspaceRoot: root });
-  assert.equal(nodeCount(u, repo), 2, 'the file was loaded before the search');
+  const first = handleFindCode({ query: 'startServer' }, { userId: u, roots: [root], workspaceRoot: root });
+  assert.match(first.hint, /still loading/, 'an empty index that is loading says so, not "no index"');
+  await refreshProjectCodeGraph(u, root); // joins the load find-code started
+  assert.equal(nodeCount(u, repo), 2);
+  const out = handleFindCode({ query: 'startServer' }, { userId: u, roots: [root], workspaceRoot: root });
   assert.ok(JSON.stringify(out).includes('startServer'), JSON.stringify(out).slice(0, 400));
 });
 
-test('a graph that cannot load is not read again until the file or the allow-list changes', () => {
+test('a large load leaves the event loop free between slices, and two callers share one load', async () => {
+  const u = newUser();
+  const extra = Array.from({ length: 5000 }, (_, i) => ({ id: `symbol:src/app.js#g${i}`, kind: 'function', title: `g${i}`, metadata: { source_file: 'src/app.js' } }));
+  const { root, repo } = project('sliced', { graph: graphOf(['src/app.js'], extra) });
+  addUserRepo(u, root); addUserRepo(u, repo);
+  let ticks = 0;
+  const timer = setInterval(() => { ticks += 1; }, 0);
+  const [a, b] = await Promise.all([refreshProjectCodeGraph(u, root), refreshProjectCodeGraph(u, root)]);
+  clearInterval(timer);
+  assert.equal(a, b, 'the second call joined the running load');
+  assert.equal(a.status, 'ingested');
+  assert.ok(ticks > 0, 'timers ran while the graph loaded');
+  assert.equal(nodeCount(u, repo), 5002);
+});
+
+test('a reload updates changed rows, removes dropped ones and leaves SCIP rows alone', async () => {
+  const u = newUser();
+  const { root, repo } = project('reload', { files: ['a.js', 'b.js'] });
+  addUserRepo(u, root); addUserRepo(u, repo);
+  db.getDb().prepare(`INSERT INTO code_graph_nodes (user_id, repo_id, symbol_id, title, kind, source_file, line, source)
+    VALUES (?, ?, 'scip-a', 'a', 'function', 'a.js', 1, 'scip')`).run(u, repo);
+  assert.equal((await refreshProjectCodeGraph(u, root)).status, 'ingested');
+  const g = graphOf(['a.js']);
+  g.nodes[1].title = 'renamed';
+  writeGraph(root, g, Date.now() / 1000 + 120);
+  assert.equal((await refreshProjectCodeGraph(u, root)).status, 'ingested');
+  const rows = db.getDb().prepare('SELECT symbol_id, title, source FROM code_graph_nodes WHERE user_id=? AND repo_id=? ORDER BY symbol_id').all(u, repo);
+  assert.deepEqual(rows.map((r) => [r.symbol_id, r.title, r.source]), [
+    ['file:a.js', 'a.js', 'structure'], ['scip-a', 'a', 'scip'], ['symbol:a.js#startServer', 'renamed', 'structure'],
+  ]);
+  const edges = db.getDb().prepare('SELECT from_id FROM code_graph_edges WHERE user_id=? AND repo_id=?').all(u, repo);
+  assert.deepEqual(edges.map((e) => e.from_id), ['file:a.js']);
+});
+
+test('a graph that cannot load is not read again until the file or the allow-list changes', async () => {
   const u = newUser();
   const { root, repo } = project('failed-memo', { graph: null });
   addUserRepo(u, root);
@@ -179,21 +216,21 @@ test('a graph that cannot load is not read again until the file or the allow-lis
   const f = path.join(root, 'system', 'graph', 'graph-code.json');
   // Same size and time as the good graph, so only a fresh read could tell them apart.
   fs.writeFileSync(f, 'x'.repeat(good.length)); fs.utimesSync(f, 1_700_000_000, 1_700_000_000);
-  assert.equal(refreshProjectCodeGraph(u, root).status, 'invalid');
+  assert.equal((await refreshProjectCodeGraph(u, root)).status, 'invalid');
   fs.writeFileSync(f, good); fs.utimesSync(f, 1_700_000_000, 1_700_000_000);
-  assert.equal(refreshProjectCodeGraph(u, root).status, 'invalid', 'the unchanged file is not parsed again');
+  assert.equal((await refreshProjectCodeGraph(u, root)).status, 'invalid', 'the unchanged file is not parsed again');
   // The graph's files live in code/app, which is not allowed yet: not_for_repo, until the user approves it.
-  assert.equal(refreshProjectCodeGraph(u, root, { force: true }).status, 'not_for_repo');
+  assert.equal((await refreshProjectCodeGraph(u, root, { force: true })).status, 'not_for_repo');
   addUserRepo(u, repo);
-  assert.equal(refreshProjectCodeGraph(u, root).status, 'ingested', 'a changed allow-list loads again');
+  assert.equal((await refreshProjectCodeGraph(u, root)).status, 'ingested', 'a changed allow-list loads again');
 });
 
-test('file nodes that carry only source_file (no legacy path) still find their folder', () => {
+test('file nodes that carry only source_file (no legacy path) still find their folder', async () => {
   const u = newUser();
   const g = graphOf(['src/app.js']);
   for (const n of g.nodes) delete n.metadata.path;
   const { root, repo } = project('source-file-only', { graph: g });
   addUserRepo(u, root); addUserRepo(u, repo);
-  assert.equal(refreshProjectCodeGraph(u, root).status, 'ingested');
+  assert.equal((await refreshProjectCodeGraph(u, root)).status, 'ingested');
   assert.equal(nodeCount(u, repo), 2);
 });

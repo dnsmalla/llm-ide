@@ -18,10 +18,14 @@
 // findRelatedCode's per-file rollup.
 
 import path from 'node:path';
-import { existsSync, lstatSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { getDb } from '../kb/db.mjs';
-import { writeCodeGraph, clearCodeGraph, setCodeGraphMeta, getCodeGraphMeta, removeCaseVariantRepos, GRAPH_SOURCE_STRUCTURE } from '../kb/code-graph.mjs';
+import {
+  writeCodeGraph, clearCodeGraph, setCodeGraphMeta, getCodeGraphMeta, removeCaseVariantRepos, GRAPH_SOURCE_STRUCTURE,
+  upsertCodeGraphSlice, sweepCodeGraphPage, codeGraphEdgeKey,
+} from '../kb/code-graph.mjs';
 import { filteredRepoAllowlist } from '../kb/projects.mjs';
 import { canonicalPathCase } from '../core/path-case.mjs';
 import { projectRootOf, codeChildNames } from './paths.mjs';
@@ -140,6 +144,19 @@ const OWNER_SAMPLE = 50;
 // Per graph file, the last load that stored nothing (invalid, not_for_repo): find-code calls this on every search, so an
 // unchanged file that cannot load must not be read and parsed again. The key holds what decides the outcome.
 const failedLoads = new Map();
+// Rows per write transaction in a load. About 7 µs a row (four indexes per table), so a slice holds the event loop
+// for under 10 ms and a large graph no longer stalls every other request for seconds.
+const SLICE_ROWS = 1000;
+// `${userId}\0${file}` → the running load, so the route and the chat tools never load one file twice at once.
+const inflight = new Map();
+const nextTick = () => new Promise((resolve) => setImmediate(resolve));
+
+/** True while a graph load for this user runs: find-code says the index is loading instead of "no index". */
+export function codeGraphLoading(userId) {
+  for (const key of inflight.keys()) if (key.startsWith(`${userId}\0`)) return true;
+  return false;
+}
+export const CODE_GRAPH_LOADING_HINT = 'The code index is still loading from the project\'s graph; search again shortly, or fall back to run-bash grep.';
 
 /** Repo-relative paths of the first file nodes: what tells which folder the graph was scanned from. */
 function sampledFilePaths(nodes) {
@@ -173,11 +190,15 @@ function headCommit(repo) {
  * scanned from (a `code/<child>`, else the project), and only when that folder is on the user's repo
  * allow-list: the repo path is the storage key and is echoed to agents.
  *
- * Returns `{ status }`: `ingested` (with the counts), `fresh` (the file has not changed since the last
+ * Resolves to `{ status }`: `ingested` (with the counts), `fresh` (the file has not changed since the last
  * ingest), `missing`, `not_allowed`, `too_large`, `invalid`, or `not_for_repo` (no allowed folder holds
- * the graph's files). Never throws for a file problem.
+ * the graph's files). Never rejects for a file problem.
+ *
+ * The rows are written a slice per transaction with the event loop free in between, so a reader can see a mix of
+ * the old and the new graph while a load runs. The meta row (the file time) is written last: a load that stops
+ * part-way is not `fresh`, and the next refresh finishes it.
  */
-export function refreshProjectCodeGraph(userId, root, { force = false } = {}) {
+export async function refreshProjectCodeGraph(userId, root, { force = false } = {}) {
   if (typeof root !== 'string' || root.trim() === '') return { status: 'missing' };
   const project = projectRootOf(root);
   const allowed = new Set(filteredRepoAllowlist(getDb(), userId).map((p) => canonicalPathCase(path.resolve(p))));
@@ -196,34 +217,58 @@ export function refreshProjectCodeGraph(userId, root, { force = false } = {}) {
     const done = getCodeGraphMeta(userId, candidates.map(canonicalPathCase)).find((m) => m.generated_at === generatedAt);
     if (done) return { status: 'fresh', repo: done.repo_id };
   }
-
   const loadKey = `${userId}\0${st.mtimeMs}\0${st.size}\0${candidates.join('\0')}`;
   const failed = failedLoads.get(file);
   if (!force && failed?.key === loadKey) return { status: failed.status };
-  const fail = (status) => { failedLoads.set(file, { key: loadKey, status }); return { status }; };
 
+  const flight = `${userId}\0${file}`;
+  if (inflight.has(flight)) return inflight.get(flight);
+  const load = loadGraphFile(userId, file, candidates, generatedAt, (status) => {
+    failedLoads.set(file, { key: loadKey, status });
+    return { status };
+  }).finally(() => inflight.delete(flight));
+  inflight.set(flight, load);
+  return load;
+}
+
+async function loadGraphFile(userId, file, candidates, generatedAt, fail) {
   let graph;
-  try { graph = JSON.parse(readFileSync(file, 'utf8')); } catch { return fail('invalid'); }
+  // shortcut: JSON.parse runs on the event loop (about 2 ms a MB, so up to ~130 ms at the 64 MB cap); move it to a
+  // worker if graphs that large become common.
+  try { graph = JSON.parse(await readFile(file, 'utf8')); } catch { return fail('invalid'); }
   if (!graph || typeof graph !== 'object' || !Array.isArray(graph.nodes) || !Array.isArray(graph.edges)) return fail('invalid');
   const samples = sampledFilePaths(graph.nodes);
   const repo = candidates.find((c) => graphIsOf(c, samples));
   if (!repo) return fail('not_for_repo');
   failedLoads.delete(file);
 
+  const repoId = canonicalPathCase(repo);
   const commitSha = headCommit(repo);
-  // One outer transaction: a failure part-way leaves the previous graph, never half of the new one.
-  const totals = getDb().transaction(() => {
-    const sum = { nodes: 0, edges: 0, droppedNodes: 0, droppedEdges: 0 };
-    const add = (r) => { sum.nodes += r.nodes; sum.edges += r.edges; sum.droppedNodes += r.droppedNodes; sum.droppedEdges += r.droppedEdges; };
-    const { nodes, edges } = graph;
-    for (let i = 0; i === 0 || i < nodes.length; i += MAX_NODES_PER_REQUEST) {
-      add(ingestStructureGraph(userId, repo, { nodes: nodes.slice(i, i + MAX_NODES_PER_REQUEST), edges: [] },
-        i === 0 ? { replace: true, commitSha, generatedAt } : {}));
+  const nodes = graph.nodes.map(normalizeNode).filter(Boolean);
+  const edges = graph.edges.map(normalizeEdge).filter(Boolean);
+  const opts = { source: GRAPH_SOURCE_STRUCTURE };
+  for (let i = 0; i < nodes.length; i += SLICE_ROWS) {
+    upsertCodeGraphSlice(userId, repoId, { nodes: nodes.slice(i, i + SLICE_ROWS) }, opts);
+    await nextTick();
+  }
+  for (let i = 0; i < edges.length; i += SLICE_ROWS) {
+    upsertCodeGraphSlice(userId, repoId, { edges: edges.slice(i, i + SLICE_ROWS) }, opts);
+    await nextTick();
+  }
+  // Remove what the new graph no longer has.
+  const keep = { nodes: new Set(nodes.map((n) => n.id)), edges: new Set(edges.map(codeGraphEdgeKey)) };
+  for (const kind of ['nodes', 'edges']) {
+    for (let after = 0; after !== null; await nextTick()) {
+      after = sweepCodeGraphPage(userId, repoId, kind, keep[kind], { ...opts, after, limit: SLICE_ROWS });
     }
-    for (let i = 0; i < edges.length; i += MAX_EDGES_PER_REQUEST) {
-      add(ingestStructureGraph(userId, repo, { nodes: [], edges: edges.slice(i, i + MAX_EDGES_PER_REQUEST) }));
-    }
-    return sum;
+  }
+  getDb().transaction(() => {
+    removeCaseVariantRepos(userId, repoId);
+    setCodeGraphMeta(userId, repoId, { commitSha, generatedAt });
   })();
-  return { status: 'ingested', repo: canonicalPathCase(repo), commitSha, generatedAt, ...totals };
+  return {
+    status: 'ingested', repo: repoId, commitSha, generatedAt,
+    nodes: nodes.length, edges: edges.length,
+    droppedNodes: graph.nodes.length - nodes.length, droppedEdges: graph.edges.length - edges.length,
+  };
 }

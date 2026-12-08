@@ -14,6 +14,7 @@ import {
 } from '../../../kb/db.mjs';
 import { shapeSymbol, staleGraphs, STALE_HINT, refreshIndexFor } from './find-code.mjs';
 import { redactFence } from '../redaction.mjs';
+import { codeGraphLoading, CODE_GRAPH_LOADING_HINT } from '../../../graphkit/structure-graph.mjs';
 
 const RELATIONS = {
   // `references` too: a SCIP graph has no `calls` edges at all, so without it
@@ -87,7 +88,8 @@ export function handleCodeRelations(args, ctx) {
   if (seeds.length === 0) {
     return {
       symbol: [], relation, results: [],
-      hint: 'No symbol with exactly that name is in the code graph. Use find-code to locate it first, then pass its exact name (and `path` if several share it).',
+      hint: codeGraphLoading(ctx.userId) ? CODE_GRAPH_LOADING_HINT
+        : 'No symbol with exactly that name is in the code graph. Use find-code to locate it first, then pass its exact name (and `path` if several share it).',
     };
   }
 

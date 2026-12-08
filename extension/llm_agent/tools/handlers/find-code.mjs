@@ -28,7 +28,7 @@ import { existsSync, realpathSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { searchCodeIndex } from '../../../graphkit/index.mjs';
-import { refreshProjectCodeGraph } from '../../../graphkit/structure-graph.mjs';
+import { refreshProjectCodeGraph, codeGraphLoading, CODE_GRAPH_LOADING_HINT } from '../../../graphkit/structure-graph.mjs';
 import { resolveRepoScope, getCodeGraphMeta } from '../../../kb/db.mjs';
 import { expandTilde } from '../../../graphkit/memory.mjs';
 import { redactFence } from '../redaction.mjs';
@@ -57,13 +57,14 @@ function headCommit(repo, maxAgeMs) {
 }
 
 /**
- * Load the open project's generated graph (system/graph/graph-code.json) into the index when the file changed
- * since the last load: a timer refresh or a graph generated before the Graph screen loaded it still answers.
- * A no-op stat when nothing changed. Best effort: any failure leaves the index as it was.
+ * Start loading the open project's generated graph (system/graph/graph-code.json) into the index when the file
+ * changed since the last load: a timer refresh or a graph generated before the Graph screen loaded it still answers.
+ * A no-op stat when nothing changed. Not awaited: a large graph loads in slices in the background, so this search
+ * answers from the index as it is and a later one sees the new graph. Any failure leaves the index as it was.
  */
 export function refreshIndexFor(userId, workspaceRoot) {
   if (!workspaceRoot) return;
-  try { refreshProjectCodeGraph(userId, workspaceRoot); } catch { /* the previous index still answers */ }
+  refreshProjectCodeGraph(userId, workspaceRoot).catch(() => { /* the previous index still answers */ });
 }
 
 /** Scoped repos whose graph commit differs from HEAD (short SHAs), or []. */
@@ -256,7 +257,7 @@ export function handleFindCode(args, ctx) {
     try { return staleGraphs(ctx.userId, repoIds, Number.isFinite(ctx.freshnessCacheMs) ? ctx.freshnessCacheMs : 30_000); }
     catch { return []; }
   })();
-  const hint = buildHint({ result, symbols, related, files });
+  const hint = buildHint({ result, symbols, related, files, loading: codeGraphLoading(ctx.userId) });
 
   return {
     query,
@@ -272,7 +273,7 @@ export function handleFindCode(args, ctx) {
   };
 }
 
-function buildHint({ result, symbols, related, files }) {
+function buildHint({ result, symbols, related, files, loading }) {
   const found = symbols.length > 0 || related.length > 0 || files.length > 0;
   if (found) {
     return 'Read only the ranges you need: read-file on a listed path, or run-bash sed -n on the given line (paths are relative to the workspace root, which is run-bash\'s cwd).';
@@ -289,6 +290,7 @@ function buildHint({ result, symbols, related, files }) {
     return 'The index matched, but those files are outside the readable workspace — ask the user to open the project folder or add the repo, or search a path they have open.';
   }
   if (!result.indexPresent) {
+    if (loading) return CODE_GRAPH_LOADING_HINT;
     return 'This project has no code index yet (the user can build it in the Graph section: Code graph, Generate Code Graph). Fall back to run-bash grep.';
   }
   return 'No match in the index. Refine the query to a single symbol or filename, or fall back to run-bash grep.';
