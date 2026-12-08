@@ -1,0 +1,123 @@
+# Use the Controller
+
+This page is for people who use the desktop app. It explains what the Controller does, how to start a run, and how to undo its changes.
+
+## What the Controller is
+
+The Controller is a screen in the desktop app, after Loop in the toolbar. You type one goal and press Start once. The app asks a model for a plan, checks the whole plan, and then runs it step by step. It does not ask you anything on the way.
+
+The Controller works in local mode and in SSH server mode. It is not in the iPhone app, the web app or the Chrome extension. Only one run can go at a time.
+
+## Before the first run
+
+The Controller runs loops and Factory runs, so their commands must be approved first.
+
+1. Open the Loop page for each loop the plan may run.
+2. Approve its commands once. The Controller never approves commands for you.
+3. A loop that is set to human review is refused. A run would wait for a person, and the Controller does not wait.
+
+A step that uses a loop with no approval is refused before anything runs.
+
+A project must be open before you start a run. A run does not start while another loop or Factory run is going, even one you started yourself. Wait until it ends, or stop it first.
+
+## Starting a run
+
+1. Type your goal in the box. A goal can be up to 4000 characters; a longer goal is refused and nothing starts, so the end of your instructions is never cut. Press Enter to start. Press Shift+Enter for a new line.
+2. Set the two limits before you press Start:
+   - **Minutes:** from 1 to 1440. The default is 120.
+   - **USD:** from 0.5 to 500. The default is 10.
+3. Press Start.
+
+The run stops at whichever limit comes first. The time limit stops the run where it is. The cost limit is checked between steps.
+
+## What a run can do
+
+A plan has at most 20 steps. The app checks every step before the first one runs. If a step is not allowed, the planner gets one more try with the reasons. If the plan is still not allowed, the run ends as "refused" and nothing has changed. A plan with no steps is also refused.
+
+Steps run in order, one at a time. The first step that fails ends the run. The steps after it show "not run".
+
+There are two kinds of step.
+
+- **Run steps** start work. A run step can start a loop of the project, with an optional task text or input folder. It can start a Factory run for a work item you describe, or for an issue by its id. It can start an Auto Task that can be scheduled.
+- **Setting steps** change one of six settings. Each setting has a key id, shown in code font below.
+
+| Setting | Key | What it sets |
+|---|---|---|
+| Loop settings | `loop.definition` | An existing loop's name, goal, acceptance criteria, schedule flag and input folder. It can also add steps that have no shell command. |
+| Loop schedule | `loop.schedule` | The project's one loop schedule, as a cron line. An empty line turns it off. |
+| Auto Task settings | `autotasks.config` | One schedulable Auto Task's on or off switch, its cron line and its schedule switch. |
+| Model routing | `routing.tiers` | Which model each tier and role uses. |
+| Language | `ui.prefs` | The language and the bilingual preference. |
+| Desktop preferences | `desktop.prefs` | The theme and the notification preferences. |
+
+A setting step has more limits than the list above.
+
+- `loop.definition` cannot add or change a shell command or a setup command.
+- It cannot remove a step that is already there. It cannot change a step's kind, severity, on or off switch, repair switch or review switch.
+- It cannot change the review mode, the budgets, the scope or the protected-path settings.
+- It does not change the Factory loop. It does not change a loop that has a step from a newer version of the app.
+- A plan may change a given loop only once.
+- A plan cannot add or change a shell command, but it can add an agent step to a loop you already approved. That agent can edit files in the project that are not protected, and a command step that is already in the loop may then run what it wrote. Approve a loop for the controller only if you trust its command steps to run on changed files.
+- A new loop is allowed only with default settings, no shell commands and no schedule. This version does not make new loops reliably, because the planner does not see the list of step types.
+
+## What it never sets
+
+The Controller never sets these things, and there is no switch to turn that off.
+
+- Secrets, API keys and tokens.
+- Provider connections.
+- Login, account and password.
+- Team members, invites and project members.
+- Workspace trust, tool permission rules, the permission mode, bypass and the repository allow-list.
+- Installing, switching, consenting to or trusting a plugin, MCP server, extension or LLM source.
+- Remote access: the pairing listener, workspace write, remote shell, server mode and the remote server.
+- Usage limits and the limits of the run itself.
+- Feature switches.
+- Approvals of a loop's commands.
+- Deleting notes, chats, history or an account.
+
+The Controller itself never pushes, opens a merge request or merges anything, and it never approves commands. A Factory run it starts ends the way a Factory run started from the Factory page ends: when it succeeds, its branch is pushed and a draft merge request is opened. A loop run does so only if that loop's own setting is on. Nothing is merged without a person.
+
+## While a run is going
+
+The screen changes to master control mode.
+
+- You can open and read the other screens. You cannot press anything in them.
+- The chat, the terminal, switching project and signing out are off until the run ends.
+- A scheduled Auto Task or loop that comes due during the run is skipped. It does not run later.
+- The daily Self-Heal run and commands queued from the phone wait until the run ends.
+- Press **Stop** on the Controller screen to end the run. Stop also cancels the run the Controller started, and gives control back to you.
+
+## The record and past runs
+
+Each run writes one file in the project: `system/controller/runs/<id>.json`. The file holds:
+
+- the goal and the plan,
+- each step's status,
+- the ids of the runs it started,
+- every setting change, with the value before and after,
+- a log.
+
+The records are ordinary files in the project folder, so they are committed and shared with the project unless the project ignores that folder. They hold the goal, the plan and the changed setting values, but no secrets.
+
+The file is rewritten after every step. If the app closes during a run, the record keeps what was done so far, and the run shows as "interrupted". The newest 200 records are kept.
+
+The Controller screen shows the plan, the changes, the log and a list of past runs.
+
+## Revert
+
+On a run that has ended, press **Revert**. It puts back the settings the run changed, newest change first.
+
+- If a value was changed again after the run, Revert leaves it alone and says so.
+- Every value is checked again by the same rules before it is written back. The record is a file in the project, so something else could have changed it.
+- Revert puts back settings only. It does not undo work a started run did on the code.
+- A run cannot start while a Revert is going, and a Revert cannot start while a run is going.
+
+## Known limits
+
+- The Controller runs only while the desktop app is open. If you close the app, the run ends and its record shows "interrupted".
+- A phone or a browser paired with the desktop is not locked during a run.
+- The tray's capture action can still start a recording during a run.
+- The cost limit counts the planner call and the loop and Factory runs the Controller started. It does not count the cost of an Auto Task step.
+- A status-meeting step passes on whatever the meeting finds.
+- Revert does not undo work a started run did on the code.

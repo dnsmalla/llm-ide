@@ -7,6 +7,7 @@ import { installRunManagerHost } from "./run-manager-host.ts";
 import { LOOP_PAGE_NOTE, liveRuns, loopIdOfRun, loopRunActive, postRunNotice, projectGuardedFs, startRun } from "./run-manager.ts";
 import { SCHEDULE_NOTICE_EVENT, pageRunStarting, startLoopSchedule, type ScheduleDeps } from "./loop-schedule.ts";
 import { loadLoops } from "./store.ts";
+import { controllerBusy } from "../../controller/engine/signals.ts";
 
 const activeProject = (): string | null => projectStore.getSnapshot().project?.root ?? null;
 
@@ -17,7 +18,7 @@ export function realDeps(): ScheduleDeps {
     projectRoot: activeProject,
     loadLoops: (root) => loadLoops(projectGuardedFs(createHostFs(), root, activeProject)),
     loopHasRun: (root, loopId) => liveRuns().some((r) => r.projectRoot === root && loopIdOfRun(r) === loopId),
-    runActive: (root) => pageRunStarting(root) || loopRunActive(root) || liveRuns().some((r) => r.projectRoot === root && r.note === LOOP_PAGE_NOTE),
+    runActive: (root) => pageRunStarting(root) || loopRunActive(root) || liveRuns().some((r) => r.projectRoot === root && r.note === LOOP_PAGE_NOTE) || controllerBusy(),
     start: (root, item) => { installRunManagerHost(); startRun(root, item, "full"); },
     tell: (message) => window.dispatchEvent(new CustomEvent(SCHEDULE_NOTICE_EVENT, { detail: { message } })),
     notify: postRunNotice,

@@ -1,6 +1,6 @@
 // Section registry and navigation state. Pure (no React, no DOM) so it is tested with node.
 
-export type SectionId = "welcome" | "chat" | "explorer" | "library" | "live" | "settings" | "graph" | "issues" | "gantt" | "loop" | "docgen" | "visual" | "autotasks" | "conflicts";
+export type SectionId = "welcome" | "chat" | "explorer" | "library" | "live" | "settings" | "graph" | "issues" | "gantt" | "loop" | "controller" | "docgen" | "visual" | "autotasks" | "conflicts";
 
 export interface SectionDef {
   id: SectionId;
@@ -28,6 +28,7 @@ export const SECTIONS: readonly SectionDef[] = [
   { id: "issues", label: "Issues", enabled: true },
   { id: "gantt", label: "Gantt", enabled: true },
   { id: "loop", label: "Loop", enabled: true },
+  { id: "controller", label: "Controller", enabled: true },
   { id: "docgen", label: "Doc Gen", enabled: true },
   { id: "visual", label: "Visual", enabled: true },
   { id: "library", label: "Library", enabled: true, shortcut: 3 },
@@ -103,7 +104,7 @@ export const REMOTE_SECTIONS: readonly SectionId[] = ["welcome", "issues", "gant
  * guard on the server folder. Graph is generated there by the helper. Doc Gen and Visual generate with the server's core
  * and save into a server folder. The other local-only screens stay out. Its own list, so the two can diverge later.
  */
-export const SSH_SECTIONS: readonly SectionId[] = [...REMOTE_SECTIONS, "explorer", "autotasks", "loop", "conflicts", "graph", "docgen", "visual"];
+export const SSH_SECTIONS: readonly SectionId[] = [...REMOTE_SECTIONS, "explorer", "autotasks", "loop", "controller", "conflicts", "graph", "docgen", "visual"];
 export const LOCAL_ONLY_NOTICE = "This screen reads files or runs processes on the local computer. It is unavailable when the app is connected to a hub.";
 const LOCAL_ONLY_NOTICE_SSH = "This screen reads files or runs processes on the local computer. It is unavailable when the app is connected to an SSH server.";
 /** The notice for a section the current mode cannot serve: hub mode keeps its text, ssh mode names the server instead. */

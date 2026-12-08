@@ -2,7 +2,7 @@
 // installRunManagerHost() on mount; it is idempotent, so runs survive the board unmounting.
 import { withShipLock } from "./ship-lock.ts";
 import { createHostFs } from "../../explorer/fs";
-import { sendToFactory, workItemFromIssue } from "../../factory/intake.ts";
+import { sendToFactory, workItemFromIssue, workItemFromText } from "../../factory/intake.ts";
 import { attachRun, readItems, type WorkItemRecord } from "../../factory/items.ts";
 import { issueRowsFor, noteRunFinished, pollOnce } from "./bus-runner.ts";
 import { invokeHost } from "../../shell/host";
@@ -31,6 +31,7 @@ import { decodeShipResults } from "./ship-model.ts";
 import type { ShipStatus } from "../../factory/columns.ts";
 import { cancelRun, configureRunManager, concurrency, heldRunIds, liveRuns, postRunNotice, projectGuardedFs, setRunNote, startRun } from "./run-manager.ts";
 import { sweepLeftoverWorktrees } from "./worktree-sweep.ts";
+import { controllerBusy, noteControllerRunFinished } from "../../controller/engine/signals.ts";
 
 let installed = false;
 
@@ -141,6 +142,8 @@ export function installRunManagerHost(): void {
     autoShip: shipFinishedRun,
     // The bus runner reports a finished Factory run to the phone's claimed command (B5).
     onRunFinished: (info) => {
+      // First, so a controller step that started a loop run hears its end too (the loop return below would skip it).
+      noteControllerRunFinished(info.runId, { statusCode: info.statusCode, statusSummary: info.statusSummary, costUsd: info.costUsd });
       // A loop run is no phone claim and has no Factory issue trail; keeping it out of the bus runner's map stops it growing per run.
       if (info.itemKey.startsWith("loop:")) return;
       noteRunFinished(info.runId, info.statusCode, info.statusSummary);
@@ -289,10 +292,28 @@ export async function startIssueRuns(projectRoot: string, issueIds: readonly str
   const runIds: string[] = [];
   for (const item of items) {
     const runId = startRun(projectRoot, item, "full");
-    await attachRun(fs, item.key, runId);
+    // Best-effort: the attach only links the board card to the run; the caller needs the id to wait for and cancel it.
+    await attachRun(fs, item.key, runId).catch(() => undefined);
     runIds.push(runId);
   }
   return { runIds, missing };
+}
+
+/** The Factory's own path for typed work: stores it as a card and starts one `full` run, as startIssueRuns does for an issue. */
+export async function startTextRun(projectRoot: string, title: string, body: string): Promise<{ runId: string | null; reason?: string }> {
+  installRunManagerHost();
+  const fs = projectGuardedFs(createHostFs(), projectRoot, () => projectStore.getSnapshot().project?.root ?? null);
+  try {
+    const item = workItemFromText(title, body);
+    // runIntake false: nothing starts here, and a text card has a fresh key, so `existing` cannot name a live card.
+    await sendToFactory(fs, [item], { runIntake: false, projectRoot, start: startRun });
+    const runId = startRun(projectRoot, item, "full");
+    // Best-effort: the attach only links the board card to the run; the caller needs the id to wait for and cancel it.
+    await attachRun(fs, item.key, runId).catch(() => undefined);
+    return { runId };
+  } catch (error) {
+    return { runId: null, reason: error instanceof Error ? error.message : String(error) };
+  }
 }
 
 /** The keys of every card on the Factory board for a project (any column), so a task never starts an issue twice. */
@@ -306,6 +327,8 @@ export async function factoryItemKeys(projectRoot: string): Promise<Set<string>>
  * work; the core created the job on the phone's T2 approval and never runs it. Idempotent: one timer per app.
  */
 function kickPoll(deps: Parameters<typeof pollOnce>[0]): void {
+  // A controller run holds the bus: a phone-queued command stays queued on the core and is claimed after the run.
+  if (controllerBusy()) return;
   if (polling) return; // one poll at a time: a stage boundary and the timer must not race a claim
   polling = true;
   void pollOnce(deps).catch(() => undefined).finally(() => { polling = false; });

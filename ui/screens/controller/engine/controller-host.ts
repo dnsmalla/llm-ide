@@ -1,0 +1,327 @@
+// The Master Controller's real wiring: the shell's file API, project, core and host, and the run manager, behind the
+// pure engine (run.ts, planner.ts, targets.ts) and the one-run holder (live.ts). This is the only controller file that
+// imports the shell; it decides nothing itself, it only connects the pieces the engine is given.
+import { isThemeId } from "@llmide/ui-kit";
+import { isRecord } from "../../../kit/src/decode.ts";
+import { hostErrorMessage } from "../../../kit/src/host-error.ts";
+import { createHostFs, type FsApi } from "../../explorer/fs";
+import { invokeHost, isHostAvailable } from "../../shell/host";
+import { projectStore } from "../../shell/project-store";
+import { core } from "../../shell/runtime";
+import { setTheme } from "../../shell/theme.ts";
+import { validateCron } from "../../autotasks/native/cron.ts";
+import { TASKS } from "../../tasks/registry.generated.ts";
+import { runRegisteredTask } from "../../tasks/run-registered.ts";
+import { approvalStatus } from "../../loop/native/approvals-host.ts";
+import type { LoopDefinition } from "../../loop/native/model.ts";
+import { installRunManagerHost, startIssueRuns, startTextRun } from "../../loop/native/run-manager-host.ts";
+import {
+  cancelRun,
+  liveRuns,
+  projectGuardedFs,
+  startRun,
+  subscribe,
+  subscribeLoopRunEvents,
+  takeRunNotice,
+} from "../../loop/native/run-manager.ts";
+import { isFactoryLoop } from "../../loop/native/factory.ts";
+import { loadLoops } from "../../loop/native/store.ts";
+import { newRunId } from "../../loop/native/worktree-run.ts";
+import type { CheckWorld } from "./check.ts";
+import { DATA_KEYS } from "./key-table.ts";
+import { readRoutingTable } from "./keys-settings.ts";
+import type { KeyEnv } from "./data-keys.ts";
+import { createLive, type ControllerLive, type LiveDeps } from "./live.ts";
+import { listRecords, readRecord, writeRecord, type ControllerLimits, type ControllerRecord } from "./record.ts";
+import { revertChanges, type RevertResult } from "./revert.ts";
+import { planOnce } from "./planner.ts";
+import { runController, type ControllerDeps, type PlanReply } from "./run.ts";
+import { createStartTarget } from "./targets.ts";
+import { onControllerRunFinished, setControllerBusy } from "./signals.ts";
+
+export { controllerBusy, noteControllerRunFinished } from "./signals.ts";
+
+/** The keys the planner is shown with their current values. Nothing else is read for `current`. */
+const READ_KEY_IDS: readonly string[] = ["routing.tiers", "ui.prefs", "desktop.prefs", "loop.schedule"];
+
+const hostFs = createHostFs();
+const activeProject = (): string | null => projectStore.getSnapshot().project?.root ?? null;
+
+function fsFor(projectRoot: string): FsApi {
+  return projectGuardedFs(hostFs, projectRoot, activeProject);
+}
+
+function keyEnvFor(projectRoot: string): KeyEnv {
+  return {
+    projectRoot,
+    fs: fsFor(projectRoot),
+    storage: localStorage,
+    core,
+    host: invokeHost,
+    hostAvailable: isHostAvailable(),
+  };
+}
+
+/** The loops of the project; a file that is missing or unreadable as a store means there are none. */
+async function loopsOf(fs: FsApi): Promise<readonly LoopDefinition[]> {
+  const loaded = await loadLoops(fs);
+  return loaded.kind === "ok" ? loaded.store.loops : [];
+}
+
+/** A valid host approval covers the loop's commands. Never opens a dialog; a failed call counts as not approved. */
+async function isApproved(loopId: string): Promise<boolean> {
+  try {
+    return (await approvalStatus(loopId)).approved;
+  } catch {
+    return false;
+  }
+}
+
+/** The project's Factory loop among `loops`, read only: loadOrCreateFactoryLoop would write the project's loop file. */
+function factoryOf(loops: readonly LoopDefinition[]): LoopDefinition | null {
+  return loops.find(isFactoryLoop) ?? null;
+}
+
+/** The stored routing, or null when it cannot be read: the routing check refuses then. A GET only. */
+async function routingNow(env: KeyEnv): Promise<CheckWorld["routing"]> {
+  try {
+    return await readRoutingTable(env);
+  } catch {
+    return null;
+  }
+}
+
+/** The world the checks use. Read-only: one load of the loop file, shared by every field that needs it. */
+async function worldFor(fs: FsApi, env: KeyEnv): Promise<CheckWorld> {
+  const loops = await loopsOf(fs);
+  const factoryLoop = factoryOf(loops);
+  const candidates = factoryLoop === null ? loops : [...loops, factoryLoop];
+  const approvals = await Promise.all(candidates.map(async (loop) => [loop.id, await isApproved(loop.id)] as const));
+  return {
+    loops,
+    factoryLoop,
+    taskIds: new Set(TASKS.filter((task) => task.schedule.schedulable).map((task) => task.id)),
+    validCron: validateCron,
+    hostAvailable: isHostAvailable(),
+    loopApproved: new Map(approvals),
+    routing: await routingNow(env),
+  };
+}
+
+async function currentValues(env: KeyEnv): Promise<Record<string, unknown>> {
+  const current: Record<string, unknown> = {};
+  for (const key of DATA_KEYS) {
+    if (!READ_KEY_IDS.includes(key.id)) continue;
+    try {
+      current[key.id] = await key.read(env, key.example);
+    } catch {
+      // A key that cannot be read is left out: the planner then sees no current value for it.
+    }
+  }
+  return current;
+}
+
+function planFor(projectRoot: string): ControllerDeps["plan"] {
+  return async (goal, world, problems, remainingUsd, signal): Promise<PlanReply> => {
+    const current = await currentValues(keyEnvFor(projectRoot));
+    // The planner runs in the work root; without one (the host call failed) it runs in the project root, as the scheduler does.
+    const repoRoot = await invokeHost<string>("loop_work_root").catch(() => projectRoot);
+    return planOnce({ goal, world, keys: DATA_KEYS, current, problems, repoRoot, remainingUsd, signal }, core);
+  };
+}
+
+function startTargetFor(projectRoot: string, fs: FsApi): ControllerDeps["startTarget"] {
+  return createStartTarget({
+    projectRoot,
+    loops: () => loopsOf(fs),
+    factoryApproved: async () => {
+      try {
+        const factory = factoryOf(await loopsOf(fs));
+        return factory === null ? false : await isApproved(factory.id);
+      } catch {
+        return false;
+      }
+    },
+    liveRunIds: () => liveRuns().map((r) => r.runId),
+    subscribeRuns: subscribe,
+    takeRunNotice,
+    startRun: (root, item) => startRun(root, item, "full"),
+    cancelRun,
+    subscribeLoopRunEvents,
+    onRunFinished: onControllerRunFinished,
+    startIssueRuns,
+    startTextRun,
+    runTask: (taskId, signal) => runRegisteredTask(taskId, {
+      projectRoot,
+      promptOverride: null,
+      scheduled: true,
+      core,
+      fs,
+      signal,
+      log: () => undefined,
+    }),
+    setTimeout: (fn, ms) => window.setTimeout(fn, ms),
+    clearTimeout: (id) => window.clearTimeout(id),
+  });
+}
+
+function depsFor(projectRoot: string, onChange: (record: ControllerRecord) => void): ControllerDeps {
+  const keyEnv = keyEnvFor(projectRoot);
+  const fs = fsFor(projectRoot);
+  return {
+    now: () => new Date(),
+    keys: DATA_KEYS,
+    keyEnv,
+    world: () => worldFor(fs, keyEnv),
+    plan: planFor(projectRoot),
+    startTarget: startTargetFor(projectRoot, fs),
+    save: (record) => writeRecord(fs, record),
+    onChange,
+  };
+}
+
+/**
+ * A theme the run set is applied to the open window when the run ends. The preference itself is already saved by the
+ * desktop.prefs step; this only makes the open window show it now, through the store Settings uses.
+ */
+function applyRecordedTheme(record: ControllerRecord): void {
+  let theme: unknown = undefined;
+  for (const change of record.changes) {
+    if (change.key === "desktop.prefs" && isRecord(change.after) && change.after.theme !== undefined) {
+      theme = change.after.theme;
+    }
+  }
+  applyTheme(theme);
+}
+
+/** Shows a theme in the open window; a value that is not a theme id is ignored. */
+function applyTheme(theme: unknown): void {
+  if (isThemeId(theme)) setTheme(theme);
+}
+
+function liveDeps(): LiveDeps {
+  return {
+    activeProject,
+    newId: () => newRunId(new Date(), Math.random),
+    now: () => new Date(),
+    setTimeout: (fn, ms) => window.setTimeout(fn, ms),
+    clearTimeout: (id) => window.clearTimeout(id),
+    onBusy: setControllerBusy,
+    // async: a throw while the deps are built becomes a rejection, which the holder already handles.
+    run: async (input, onChange) => {
+      const record = await runController(input, depsFor(input.projectRoot, onChange));
+      applyRecordedTheme(record);
+      return record;
+    },
+  };
+}
+
+const live = createLive(liveDeps());
+let installed = false;
+/** True while a revert call is going: a run must not start over the data that revert is putting back. */
+let reverting = false;
+const REVERT_GOING = "A revert is going. Wait until it ends.";
+const ANOTHER_RUN_GOING = "Another run is going. Wait until it ends, or stop it first.";
+
+/** Installs the run manager host and follows the open project. Idempotent: the Shell calls it once per session. */
+export function installControllerHost(): void {
+  if (installed) return;
+  installRunManagerHost();
+  let lastRoot = activeProject();
+  projectStore.subscribe(() => {
+    const root = activeProject();
+    if (root === lastRoot) return;
+    lastRoot = root;
+    live.projectChanged();
+  });
+  // Set last: a call that threw above is retried by the next call.
+  installed = true;
+}
+
+export function controllerLive(): ControllerLive {
+  return live.get();
+}
+
+export function subscribeController(listener: () => void): () => void {
+  return live.subscribe(listener);
+}
+
+export function startController(goal: string, limits: Partial<ControllerLimits>): { ok: true } | { ok: false; reason: string } {
+  if (reverting) return refused(REVERT_GOING);
+  // A controller step would queue behind a run the owner started, and that run's screen is view-only: refuse instead.
+  if (liveRuns().length > 0) return refused(ANOTHER_RUN_GOING);
+  installControllerHost();
+  return live.start(goal, limits);
+}
+
+export function stopController(): void {
+  live.stop();
+}
+
+export type RevertReply =
+  | { ok: true; result: RevertResult; record: ControllerRecord }
+  | { ok: false; reason: string };
+
+function refused(reason: string): { ok: false; reason: string } {
+  return { ok: false, reason };
+}
+
+/** Puts back the data a saved run changed, in the open project. Never throws: every failure is a reason to show.
+ *
+ * Preconditions: none; `id` is the run's id as the screen shows it.
+ * Postconditions: on success the record on disk and the live holder carry the reverted marks, and a reverted theme is
+ * shown in the open window. Work a run did on the code is not undone.
+ */
+export async function revertController(id: string): Promise<RevertReply> {
+  // A second call while one is going is refused at once, so the flag is never cleared under a call still writing.
+  if (reverting) return refused(REVERT_GOING);
+  reverting = true;
+  try {
+    return await revertRun(id);
+  } catch (error: unknown) {
+    return refused(hostErrorMessage(error) || "The run could not be reverted.");
+  } finally {
+    reverting = false;
+  }
+}
+
+async function revertRun(id: string): Promise<RevertReply> {
+  if (live.get().busy) return refused("A controller run is going. Wait until it ends.");
+  const root = activeProject();
+  if (root === null) return refused("Open a project first.");
+  const fs = fsFor(root);
+  const env = keyEnvFor(root);
+  const record = await readRecord(fs, id).catch(() => null);
+  if (record === null) return refused("That run was not found in this project.");
+  if (record.projectRoot !== root) return refused("Open that run's project first.");
+  const world = await worldFor(fs, env);
+  const { record: next, result } = await revertChanges(record, DATA_KEYS, env, world, () => new Date());
+  try {
+    await writeRecord(fs, next);
+  } catch (error: unknown) {
+    return refused(`The changes were put back, but the record could not be saved: ${hostErrorMessage(error)}`);
+  }
+  live.replaceRecord(next);
+  applyRevertedTheme(record, next);
+  return { ok: true, result, record: next };
+}
+
+/** The theme the revert put back: the oldest newly reverted desktop.prefs change's "before" theme, since the oldest
+ * change is reverted last and its value is what stays stored. revertChanges keeps the order of the changes, so an
+ * index names the same change in both records. */
+function applyRevertedTheme(before: ControllerRecord, next: ControllerRecord): void {
+  const undone = next.changes.filter((c, i) => c.revertedAt !== undefined && before.changes[i]?.revertedAt === undefined);
+  const oldest = undone.find((c) => c.key === "desktop.prefs" && isRecord(c.before) && c.before.theme !== undefined);
+  if (oldest !== undefined && isRecord(oldest.before)) applyTheme(oldest.before.theme);
+}
+
+/** The most recent saved runs of the open project, newest first. Empty when no project is open or the read fails. */
+export async function pastControllerRuns(limit = 50): Promise<ControllerRecord[]> {
+  const root = activeProject();
+  if (root === null) return [];
+  try {
+    return await listRecords(fsFor(root), limit);
+  } catch {
+    return [];
+  }
+}

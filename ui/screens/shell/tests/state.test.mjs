@@ -145,7 +145,7 @@ test("navigation: select keeps visited sections, ignores disabled/unknown, steps
 
 test("section registry: toolbar sections first in the Mac's order; Settings last", () => {
   const labels = nav.visibleSectionsFor("local").map((d) => d.label);
-  assert.deepEqual(labels, ["Home", "Explorer", "Graph", "Auto Tasks", "Factory", "Issues", "Gantt", "Loop", "Doc Gen", "Visual", "Library", "Live", "Chat", "Settings"]);
+  assert.deepEqual(labels, ["Home", "Explorer", "Graph", "Auto Tasks", "Factory", "Issues", "Gantt", "Loop", "Controller", "Doc Gen", "Visual", "Library", "Live", "Chat", "Settings"]);
   for (const id of ["autotasks", "loop"]) assert.equal(nav.SECTIONS.find((d) => d.id === id).enabled, true, `${id} is a real screen now`);
   assert.equal(nav.SECTIONS.find((d) => d.id === "issues").enabled, true, "Issues is a real screen now");
   assert.equal(nav.SECTIONS.find((d) => d.id === "conflicts").enabled, true, "Factory is a real screen now");

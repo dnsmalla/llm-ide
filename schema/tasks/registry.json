@@ -1217,6 +1217,45 @@
       "knownPromptHashes": [
         "41d7e99ddc9d66b2a272f79dd679d54eb56993c67552ccc1b1decc5c46e8d8e6"
       ]
+    },
+    {
+      "id": "controller.plan",
+      "label": "Controller plan",
+      "group": "Loop",
+      "description": "Controller: turn the owner's goal into a plan of run and data steps. Changes nothing.",
+      "aliases": [],
+      "runner": {
+        "kind": "agent",
+        "prompt": "prompts/controller.plan.md"
+      },
+      "input": {
+        "kind": "repo",
+        "required": true,
+        "paths": []
+      },
+      "output": {
+        "kind": "file",
+        "persist": "file",
+        "revertWrites": false
+      },
+      "schedule": {
+        "backend": "none",
+        "defaultCron": null,
+        "schedulable": false
+      },
+      "scope": "project",
+      "readOnly": true,
+      "requiresRepo": true,
+      "requiresLocalHost": true,
+      "features": [],
+      "availability": {
+        "status": "available",
+        "reason": null
+      },
+      "revision": 1,
+      "knownPromptHashes": [
+        "25931fecd4e0fedab15998772b6c65cb9634444e69d5b8f5f1b3fc0ce435d21f"
+      ]
     }
   ]
 }

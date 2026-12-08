@@ -23,6 +23,8 @@ test("Tasks the desktop cannot run are not runnable; the registry decides", () =
 test("Loop-stage agent tasks are not Auto Tasks rows (the core task route cannot run them)", () => {
   assert.equal(m.AUTO_TASK_ROWS.some((t) => t.id.startsWith("loop.") && t.id !== "loop.regression"), false);
   assert.equal(m.AUTO_TASK_ROWS.some((t) => t.id.startsWith("factory.")), false);
+  // The controller's planner is an agent task with no busKind, so it is hidden the same way as factory.plan.
+  assert.equal(m.AUTO_TASK_ROWS.some((t) => t.id === "controller.plan"), false);
   for (const id of ["loop.regression", "review.code", "review.doc", "review.conflicts", "sources.update", "plan.status"]) {
     assert.ok(m.AUTO_TASK_BY_ID[id], id);
   }

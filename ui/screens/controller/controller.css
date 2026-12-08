@@ -1,0 +1,31 @@
+/* Controller section: the goal form, the run record (status, plan, problems, changes, log) and the past-runs list. Colours
+   and spacing come from the design tokens only. */
+.ctl { display: flex; flex-direction: column; gap: 14px; padding: 20px 24px 32px; overflow: auto; min-width: 0; color: var(--tok-color-text); }
+.ctl h2 { margin: 0; font-size: 24px; letter-spacing: -0.02em; }
+.ctl h3 { margin: 14px 0 6px; font-size: var(--tok-type-caption-size); text-transform: uppercase; letter-spacing: .4px; color: var(--tok-color-text-muted); }
+.ctl-hint { margin: 0; color: var(--tok-color-text-muted); font-size: var(--tok-type-caption-size); }
+.ctl-form { display: flex; flex-direction: column; gap: 10px; max-width: 640px; }
+.ctl-goal { width: 100%; resize: vertical; }
+.ctl-limits { display: flex; gap: 12px; }
+.ctl-limits input { max-width: 140px; }
+.ctl-record { display: flex; flex-direction: column; gap: 6px; max-width: 880px; }
+.ctl-goal-text { margin: 0; white-space: pre-wrap; }
+.ctl-status { margin: 0; font-family: var(--tok-type-mono-family); font-size: var(--tok-type-caption-size); }
+.ctl-status[data-interrupted] { color: var(--tok-color-accent); }
+.ctl-steps, .ctl-changes, .ctl-list { list-style: none; margin: 0; padding: 0; }
+.ctl-step { display: grid; grid-template-columns: 16px 56px minmax(0, 1fr) minmax(0, 2fr) auto; gap: 8px; align-items: baseline; padding: 4px 0; border-bottom: 1px solid var(--tok-color-border); }
+.ctl-step-type { color: var(--tok-color-text-muted); font-size: var(--tok-type-caption-size); }
+.ctl-step-label { font-family: var(--tok-type-mono-family); overflow-wrap: anywhere; }
+.ctl-step-detail { color: var(--tok-color-text-muted); overflow-wrap: anywhere; }
+.ctl-step[data-state="failed"] .ctl-mark { color: var(--tok-color-accent); }
+.ctl-link { font: inherit; font-size: var(--tok-type-caption-size); border: 0; background: none; color: var(--tok-color-accent); padding: 0 2px; cursor: pointer; }
+.ctl-problems { display: flex; flex-direction: column; gap: 6px; }
+.ctl-changes li { padding: 3px 0; overflow-wrap: anywhere; }
+.ctl-changes-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.ctl-changes-head h3 { margin-right: auto; }
+.ctl-change-key { font-family: var(--tok-type-mono-family); }
+.ctl-log-box summary { cursor: pointer; color: var(--tok-color-text-muted); font-size: var(--tok-type-caption-size); margin-top: 10px; }
+.ctl-log { margin: 6px 0 0; max-height: 360px; overflow: auto; white-space: pre-wrap; font-family: var(--tok-type-mono-family); font-size: var(--tok-type-caption-size); }
+.ctl-past { max-width: 880px; }
+.ctl-past .st-btn { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; margin-bottom: 6px; }
+.ctl-past-goal { overflow-wrap: anywhere; }

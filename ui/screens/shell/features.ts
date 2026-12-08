@@ -135,6 +135,7 @@ export function featureForSection(section: string): AppFeature | null {
       return "doc_gen";
     case "autotasks":
     case "loop":
+    case "controller":
       return "auto_tasks";
     case "chat":
       return "agent_chat";

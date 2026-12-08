@@ -1,5 +1,5 @@
 // Theme ids come from tokens.json (via themes.generated.ts), never typed by hand.
-import { THEMES, type ThemeId } from "./themes.generated";
+import { THEMES, type ThemeId } from "./themes.generated.ts";
 
 export { THEMES };
 export type { ThemeId };

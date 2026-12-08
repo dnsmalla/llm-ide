@@ -47,3 +47,18 @@ test("rendered: Settings' section wrapper is visible and not inert while reachab
   const other = renderToStaticMarkup(h(SectionSlot, { def: explorer, active: false, projectRoot: null, inert: sectionInert("core", "explorer", true) }));
   assert.match(other, /\binert\b/);
 });
+
+test("a controller run makes every other section view-only", () => {
+  for (const id of ["chat", "explorer", "loop", "conflicts", "autotasks", "settings", "library"]) {
+    assert.equal(sectionInert("open", id, true, true), true, id);
+  }
+  assert.equal(sectionInert("open", "controller", true, true), false);
+});
+
+test("with no controller run nothing changes", () => {
+  for (const gate of ["open", "core", "restarting"]) {
+    for (const id of ["chat", "settings", "welcome", "controller"]) {
+      assert.equal(sectionInert(gate, id, true, false), sectionInert(gate, id, true), `${gate} ${id}`);
+    }
+  }
+});

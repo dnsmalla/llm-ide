@@ -3,6 +3,45 @@ import type { TaskDef } from "./types.ts";
 
 export const TASKS: readonly TaskDef[] = [
   {
+    "id": "controller.plan",
+    "label": "Controller plan",
+    "group": "Loop",
+    "description": "Controller: turn the owner's goal into a plan of run and data steps. Changes nothing.",
+    "aliases": [],
+    "runner": {
+      "kind": "agent",
+      "prompt": "prompts/controller.plan.md"
+    },
+    "input": {
+      "kind": "repo",
+      "required": true,
+      "paths": []
+    },
+    "output": {
+      "kind": "file",
+      "persist": "file",
+      "revertWrites": false
+    },
+    "schedule": {
+      "backend": "none",
+      "defaultCron": null,
+      "schedulable": false
+    },
+    "scope": "project",
+    "readOnly": true,
+    "requiresRepo": true,
+    "requiresLocalHost": true,
+    "features": [],
+    "availability": {
+      "status": "available",
+      "reason": null
+    },
+    "revision": 1,
+    "knownPromptHashes": [
+      "25931fecd4e0fedab15998772b6c65cb9634444e69d5b8f5f1b3fc0ce435d21f"
+    ]
+  },
+  {
     "id": "docs.generate",
     "label": "Generate Documentation",
     "group": "Automation",

@@ -1,0 +1,196 @@
+// The Controller screen's pure view model: turns a run record into the rows, status line and flags the screen shows.
+// No React and no host import, so every rule here is tested with node.
+import { isLiveStatus, type ControllerRecord, type DataChange, type StepStatus } from "./engine/record.ts";
+import type { ControllerStep, RunTarget } from "./engine/plan.ts";
+import type { RevertResult } from "./engine/revert.ts";
+
+const CHANGE_TEXT_MAX = 60;
+const MS_PER_MINUTE = 60 * 1000;
+
+export interface StepRow {
+  n: number;
+  type: "run" | "data";
+  label: string;
+  detail: string;
+  state: StepStatus;
+  runId: string | null;
+}
+
+export interface ChangeRow {
+  step: number;
+  key: string;
+  text: string;
+  reverted: boolean;
+}
+
+export interface ControllerView {
+  goal: string;
+  statusLine: string;
+  interrupted: boolean;
+  steps: StepRow[];
+  changes: ChangeRow[];
+  problems: string[];
+  log: string[];
+  canStop: boolean;
+  canRevert: boolean;
+}
+
+export interface ShownRecord {
+  record: ControllerRecord | null;
+  /** True when `record` is the run going on now (Stop applies). */
+  live: boolean;
+  /** True while a run is busy but its first record has not arrived: show "Starting…" and Stop, nothing else. */
+  starting: boolean;
+}
+
+/** Decides what the Controller screen shows.
+ *
+ * While a run is busy only the live record counts; the holder drops the previous record when a run starts, so a record
+ * it holds is the current run's, whatever its status. `picked` is ignored. Otherwise the picked record, else the last
+ * record, is shown, but only one of the open project.
+ */
+export function shownRecord(
+  live: { record: ControllerRecord | null; busy: boolean },
+  picked: ControllerRecord | null,
+  activeProject: string | null,
+): ShownRecord {
+  if (live.busy) {
+    if (live.record === null) return { record: null, live: true, starting: true };
+    return { record: live.record, live: true, starting: false };
+  }
+  const candidate = picked ?? live.record;
+  const visible = candidate !== null && candidate.projectRoot === activeProject ? candidate : null;
+  return { record: visible, live: false, starting: false };
+}
+
+/** `live` = this record is the run going on now. */
+export function viewOf(record: ControllerRecord, live: boolean, now: Date): ControllerView {
+  return {
+    goal: record.goal,
+    statusLine: statusLine(record, live, now),
+    interrupted: isLiveStatus(record.status) && !live,
+    steps: stepRows(record),
+    changes: record.changes.map(changeRow),
+    problems: record.problems.map((p) => (p.step === 0 ? `Plan: ${p.reason}` : `Step ${p.step}: ${p.reason}`)),
+    log: record.log,
+    canStop: live,
+    canRevert: !live && record.changes.some((c) => c.revertedAt === undefined),
+  };
+}
+
+/** "<before> → <after>", each side cut at 60 characters; null reads "(none)". */
+export function changeText(before: unknown, after: unknown): string {
+  return `${changeSide(before)} → ${changeSide(after)}`;
+}
+
+function changeSide(v: unknown): string {
+  if (v === null || v === undefined) return "(none)";
+  let json: string | undefined;
+  try {
+    json = JSON.stringify(v);
+  } catch {
+    // A value JSON cannot write (a cycle, a BigInt) must not break the screen that lists the changes.
+    return "(cannot be shown)";
+  }
+  const text = json ?? "(none)";
+  return text.length > CHANGE_TEXT_MAX ? `${text.slice(0, CHANGE_TEXT_MAX - 1)}…` : text;
+}
+
+/** The records of the open project, in their order: the past-runs list shows no other project's runs. */
+export function pastOf(records: readonly ControllerRecord[], activeProject: string | null): ControllerRecord[] {
+  return records.filter((r) => r.projectRoot === activeProject);
+}
+
+/** The one result line after a revert: how many changes went back, and why each skipped one was left alone. */
+export function revertSummary(result: RevertResult): string {
+  const count = result.reverted.length;
+  const head = count === 0 ? "Nothing was reverted." : `Reverted ${count} ${count === 1 ? "change" : "changes"}.`;
+  if (result.skipped.length === 0) return head;
+  const skips = result.skipped.map((s) => `step ${s.step}: ${s.reason}`).join("; ");
+  // A reason that already ends in a full stop must not get a second one.
+  const end = skips.endsWith(".") ? "" : ".";
+  return `${head} Skipped: ${skips}${end}`;
+}
+
+function changeRow(change: DataChange): ChangeRow {
+  return {
+    step: change.step,
+    key: change.key,
+    text: changeText(change.before, change.after),
+    reverted: change.revertedAt !== undefined,
+  };
+}
+
+/** One row per plan step; a step without a record yet is pending. */
+function stepRows(record: ControllerRecord): StepRow[] {
+  const planSteps = record.plan?.steps ?? [];
+  return planSteps.map((step, index) => {
+    const state = record.steps[index];
+    return {
+      n: index + 1,
+      type: step.type,
+      label: stepLabel(step),
+      detail: stepDetail(step, state?.note ?? ""),
+      state: state?.status ?? "pending",
+      runId: state?.runId ?? null,
+    };
+  });
+}
+
+function stepLabel(step: ControllerStep): string {
+  if (step.type === "data") return step.key;
+  return targetLabel(step.target);
+}
+
+function targetLabel(target: RunTarget): string {
+  switch (target.kind) {
+    case "loop":
+      return `Loop "${target.loopId}"`;
+    case "factory":
+      return `Factory "${target.title}"`;
+    case "factoryIssue":
+      return `Factory issue ${target.issueId}`;
+    case "task":
+      return `Auto Task ${target.taskId}`;
+  }
+}
+
+function stepDetail(step: ControllerStep, note: string): string {
+  return note === "" ? step.title : `${step.title} — ${note}`;
+}
+
+function statusLine(record: ControllerRecord, live: boolean, now: Date): string {
+  const cost = `$${record.costUsd.toFixed(2)}`;
+  const total = record.plan?.steps.length ?? 0;
+  if (live && isLiveStatus(record.status)) {
+    const minutes = wholeMinutes(new Date(record.startedAt), now);
+    if (record.status === "planning") return `planning · ${minutes} min · ${cost}`;
+    return `running · step ${currentStepNumber(record)} of ${total} · ${minutes} min · ${cost}`;
+  }
+  const interrupted = isLiveStatus(record.status);
+  const label = interrupted ? "interrupted" : record.status;
+  const done = record.steps.filter((s) => s.status === "done").length;
+  const end = interrupted ? interruptedEnd(record) : new Date(record.endedAt ?? now.toISOString());
+  const minutes = wholeMinutes(new Date(record.startedAt), end);
+  const line = `${label} · ${done} of ${total} steps · ${minutes} min · ${cost}`;
+  return record.summary === "" ? line : `${line} · ${record.summary}`;
+}
+
+/** The 1-based number of the running step, else of the first pending one, else the total. */
+function currentStepNumber(record: ControllerRecord): number {
+  const total = record.plan?.steps.length ?? 0;
+  const running = record.steps.findIndex((s) => s.status === "running");
+  if (running !== -1) return running + 1;
+  const pending = record.steps.findIndex((s) => s.status === "pending");
+  return pending === -1 ? total : pending + 1;
+}
+
+/** An interrupted run never wrote its end: its last change, or its start, is the latest time it is known to have reached. */
+function interruptedEnd(record: ControllerRecord): Date {
+  const last = record.changes[record.changes.length - 1];
+  return new Date(last?.at ?? record.startedAt);
+}
+
+function wholeMinutes(from: Date, to: Date): number {
+  return Math.max(0, Math.floor((to.getTime() - from.getTime()) / MS_PER_MINUTE));
+}
