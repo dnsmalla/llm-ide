@@ -17,8 +17,8 @@ use std::path::Path;
 use crate::fs::nlink;
 use crate::paths::{fd_path, home_or_empty, is_too_broad};
 
-/// Upper bound on a graph file the webview may load (the real graph is ~1 MB).
-pub(crate) const GRAPH_FILE_MAX_BYTES: u64 = 128 * 1024 * 1024;
+/// Upper bound on a graph file the webview may load (the real graph is ~1 MB; 1 GB is the largest the owner accepts).
+pub(crate) const GRAPH_FILE_MAX_BYTES: u64 = 1024 * 1024 * 1024;
 
 /// The error for a graph file over the size limit. The helper maps this text to its own `too_large` code, so the
 /// text is fixed.
@@ -242,7 +242,7 @@ mod tests {
         fs::write(&g, vec![b'a'; 100]).unwrap();
         assert!(read_within_limited(&root, g.to_str().unwrap(), 99).is_err());
         assert_eq!(read_within_limited(&root, g.to_str().unwrap(), 100).unwrap().len(), 100);
-        assert_eq!(GRAPH_FILE_MAX_BYTES, 128 * 1024 * 1024);
+        assert_eq!(GRAPH_FILE_MAX_BYTES, 1024 * 1024 * 1024);
     }
 
     #[test]
