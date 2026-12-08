@@ -31,6 +31,7 @@ import { decodeShipResults } from "./ship-model.ts";
 import type { ShipStatus } from "../../factory/columns.ts";
 import { cancelRun, configureRunManager, concurrency, heldRunIds, liveRuns, postRunNotice, projectGuardedFs, setRunNote, startRun } from "./run-manager.ts";
 import { sweepLeftoverWorktrees } from "./worktree-sweep.ts";
+import { noteControllerRunFinished } from "./controller/signals.ts";
 
 let installed = false;
 
@@ -141,6 +142,8 @@ export function installRunManagerHost(): void {
     autoShip: shipFinishedRun,
     // The bus runner reports a finished Factory run to the phone's claimed command (B5).
     onRunFinished: (info) => {
+      // First, so a controller step that started a loop run hears its end too (the loop return below would skip it).
+      noteControllerRunFinished(info.runId, { statusCode: info.statusCode, statusSummary: info.statusSummary, costUsd: info.costUsd });
       // A loop run is no phone claim and has no Factory issue trail; keeping it out of the bus runner's map stops it growing per run.
       if (info.itemKey.startsWith("loop:")) return;
       noteRunFinished(info.runId, info.statusCode, info.statusSummary);

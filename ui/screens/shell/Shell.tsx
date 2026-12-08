@@ -325,6 +325,13 @@ export function Shell({ initialSection, themeOverride }: ShellProps) {
     void import("../loop/native/loop-schedule-wiring.ts").then((m) => { if (live) stop = m.installLoopSchedule(); }).catch(() => undefined);
     return () => { live = false; stop?.(); };
   }, [loopRoot, session.signedIn, gate, features.usable]);
+  // The Master Controller's host wiring (Start, Stop, the open project's runs). Installed once; it starts nothing by itself.
+  useEffect(() => {
+    if (!loopRoot || !session.signedIn || gate !== "open" || !features.usable || !isSectionEnabled("loop", features.usable)) return undefined;
+    if (typeof __FEATURE_AUTO_TASKS__ === "boolean" && !__FEATURE_AUTO_TASKS__) return undefined;
+    void import("../loop/native/controller/controller-host.ts").then((m) => m.installControllerHost()).catch(() => undefined);
+    return undefined;
+  }, [loopRoot, session.signedIn, gate, features.usable]);
   // The command-bus scheduler (docs/spec/command-bus.md section 9): not tied to a project or a feature, idle on a core
   // that does not see this UI as the desktop class.
   useEffect(() => {

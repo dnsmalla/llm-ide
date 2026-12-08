@@ -1,0 +1,234 @@
+// The Master Controller's real wiring: the shell's file API, project, core and host, and the run manager, behind the
+// pure engine (run.ts, planner.ts, targets.ts) and the one-run holder (live.ts). This is the only controller file that
+// imports the shell; it decides nothing itself, it only connects the pieces the engine is given.
+import { isThemeId } from "@llmide/ui-kit";
+import { isRecord } from "../../../../kit/src/decode.ts";
+import { createHostFs, type FsApi } from "../../../explorer/fs";
+import { invokeHost, isHostAvailable } from "../../../shell/host";
+import { projectStore } from "../../../shell/project-store";
+import { core } from "../../../shell/runtime";
+import { setTheme } from "../../../shell/theme.ts";
+import { validateCron } from "../../../autotasks/native/cron.ts";
+import { TASKS } from "../../../tasks/registry.generated.ts";
+import { runRegisteredTask } from "../../../tasks/run-registered.ts";
+import { approvalStatus } from "../approvals-host.ts";
+import type { LoopDefinition } from "../model.ts";
+import { installRunManagerHost, startIssueRuns, startTextRun } from "../run-manager-host.ts";
+import {
+  cancelRun,
+  liveRuns,
+  loadOrCreateFactoryLoop,
+  projectGuardedFs,
+  startRun,
+  subscribe,
+  subscribeLoopRunEvents,
+  takeRunNotice,
+} from "../run-manager.ts";
+import { loadLoops } from "../store.ts";
+import { newRunId } from "../worktree-run.ts";
+import type { CheckWorld } from "./check.ts";
+import { DATA_KEYS } from "./key-table.ts";
+import type { KeyEnv } from "./data-keys.ts";
+import { createLive, type ControllerLive, type LiveDeps } from "./live.ts";
+import { listRecords, writeRecord, type ControllerLimits, type ControllerRecord } from "./record.ts";
+import { planOnce } from "./planner.ts";
+import { runController, type ControllerDeps, type PlanReply } from "./run.ts";
+import { createStartTarget } from "./targets.ts";
+import { onControllerRunFinished, setControllerBusy } from "./signals.ts";
+
+export { controllerBusy, noteControllerRunFinished } from "./signals.ts";
+
+/** The keys the planner is shown with their current values. Nothing else is read for `current`. */
+const READ_KEY_IDS: readonly string[] = ["routing.tiers", "ui.prefs", "desktop.prefs", "loop.schedule"];
+
+const hostFs = createHostFs();
+const activeProject = (): string | null => projectStore.getSnapshot().project?.root ?? null;
+
+function fsFor(projectRoot: string): FsApi {
+  return projectGuardedFs(hostFs, projectRoot, activeProject);
+}
+
+function keyEnvFor(projectRoot: string): KeyEnv {
+  return {
+    projectRoot,
+    fs: fsFor(projectRoot),
+    storage: localStorage,
+    core,
+    host: invokeHost,
+    hostAvailable: isHostAvailable(),
+  };
+}
+
+/** The loops of the project; a file that is missing or unreadable as a store means there are none. */
+async function loopsOf(fs: FsApi): Promise<readonly LoopDefinition[]> {
+  const loaded = await loadLoops(fs);
+  return loaded.kind === "ok" ? loaded.store.loops : [];
+}
+
+/** A valid host approval covers the loop's commands. Never opens a dialog; a failed call counts as not approved. */
+async function isApproved(loopId: string): Promise<boolean> {
+  try {
+    return (await approvalStatus(loopId)).approved;
+  } catch {
+    return false;
+  }
+}
+
+async function worldFor(fs: FsApi): Promise<CheckWorld> {
+  const loops = await loopsOf(fs);
+  const factoryLoop = await loadOrCreateFactoryLoop(fs);
+  const candidates = factoryLoop === null ? loops : [...loops, factoryLoop];
+  const approvals = await Promise.all(candidates.map(async (loop) => [loop.id, await isApproved(loop.id)] as const));
+  return {
+    loops,
+    factoryLoop,
+    taskIds: new Set(TASKS.filter((task) => task.schedule.schedulable).map((task) => task.id)),
+    validCron: validateCron,
+    hostAvailable: isHostAvailable(),
+    loopApproved: new Map(approvals),
+  };
+}
+
+async function currentValues(env: KeyEnv): Promise<Record<string, unknown>> {
+  const current: Record<string, unknown> = {};
+  for (const key of DATA_KEYS) {
+    if (!READ_KEY_IDS.includes(key.id)) continue;
+    try {
+      current[key.id] = await key.read(env, key.example);
+    } catch {
+      // A key that cannot be read is left out: the planner then sees no current value for it.
+    }
+  }
+  return current;
+}
+
+function planFor(projectRoot: string): ControllerDeps["plan"] {
+  return async (goal, world, problems, remainingUsd, signal): Promise<PlanReply> => {
+    const current = await currentValues(keyEnvFor(projectRoot));
+    // The planner runs in the work root; without one (the host call failed) it runs in the project root, as the scheduler does.
+    const repoRoot = await invokeHost<string>("loop_work_root").catch(() => projectRoot);
+    return planOnce({ goal, world, keys: DATA_KEYS, current, problems, repoRoot, remainingUsd, signal }, core);
+  };
+}
+
+function startTargetFor(projectRoot: string, fs: FsApi): ControllerDeps["startTarget"] {
+  return createStartTarget({
+    projectRoot,
+    loops: () => loopsOf(fs),
+    factoryApproved: async () => {
+      try {
+        const factory = await loadOrCreateFactoryLoop(fs);
+        return factory === null ? false : await isApproved(factory.id);
+      } catch {
+        return false;
+      }
+    },
+    liveRunIds: () => liveRuns().map((r) => r.runId),
+    subscribeRuns: subscribe,
+    takeRunNotice,
+    startRun: (root, item) => startRun(root, item, "full"),
+    cancelRun,
+    subscribeLoopRunEvents,
+    onRunFinished: onControllerRunFinished,
+    startIssueRuns,
+    startTextRun,
+    runTask: (taskId, signal) => runRegisteredTask(taskId, {
+      projectRoot,
+      promptOverride: null,
+      scheduled: true,
+      core,
+      signal,
+      log: () => undefined,
+    }),
+    setTimeout: (fn, ms) => window.setTimeout(fn, ms),
+    clearTimeout: (id) => window.clearTimeout(id),
+  });
+}
+
+function depsFor(projectRoot: string, onChange: (record: ControllerRecord) => void): ControllerDeps {
+  const fs = fsFor(projectRoot);
+  return {
+    now: () => new Date(),
+    keys: DATA_KEYS,
+    keyEnv: keyEnvFor(projectRoot),
+    world: () => worldFor(fs),
+    plan: planFor(projectRoot),
+    startTarget: startTargetFor(projectRoot, fs),
+    save: (record) => writeRecord(fs, record),
+    onChange,
+  };
+}
+
+/**
+ * A theme the run set is applied to the open window when the run ends. The preference itself is already saved by the
+ * desktop.prefs step; this only makes the open window show it now, through the store Settings uses.
+ */
+function applyRecordedTheme(record: ControllerRecord): void {
+  let theme: unknown = undefined;
+  for (const change of record.changes) {
+    if (change.key === "desktop.prefs" && isRecord(change.after) && change.after.theme !== undefined) {
+      theme = change.after.theme;
+    }
+  }
+  if (isThemeId(theme)) setTheme(theme);
+}
+
+function liveDeps(): LiveDeps {
+  return {
+    activeProject,
+    newId: () => newRunId(new Date(), Math.random),
+    now: () => new Date(),
+    setTimeout: (fn, ms) => window.setTimeout(fn, ms),
+    clearTimeout: (id) => window.clearTimeout(id),
+    onBusy: setControllerBusy,
+    run: (input, onChange) => runController(input, depsFor(input.projectRoot, onChange)).then((record) => {
+      applyRecordedTheme(record);
+      return record;
+    }),
+  };
+}
+
+const live = createLive(liveDeps());
+let installed = false;
+
+/** Installs the run manager host and follows the open project. Idempotent: the Shell calls it once per session. */
+export function installControllerHost(): void {
+  if (installed) return;
+  installed = true;
+  installRunManagerHost();
+  let lastRoot = activeProject();
+  projectStore.subscribe(() => {
+    const root = activeProject();
+    if (root === lastRoot) return;
+    lastRoot = root;
+    live.projectChanged();
+  });
+}
+
+export function controllerLive(): ControllerLive {
+  return live.get();
+}
+
+export function subscribeController(listener: () => void): () => void {
+  return live.subscribe(listener);
+}
+
+export function startController(goal: string, limits: Partial<ControllerLimits>): { ok: true } | { ok: false; reason: string } {
+  installControllerHost();
+  return live.start(goal, limits);
+}
+
+export function stopController(): void {
+  live.stop();
+}
+
+/** The most recent saved runs of the open project, newest first. Empty when no project is open or the read fails. */
+export async function pastControllerRuns(limit = 50): Promise<ControllerRecord[]> {
+  const root = activeProject();
+  if (root === null) return [];
+  try {
+    return await listRecords(fsFor(root), limit);
+  } catch {
+    return [];
+  }
+}

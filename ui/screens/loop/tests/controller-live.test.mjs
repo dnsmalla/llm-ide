@@ -1,0 +1,148 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createLive } from "../native/controller/live.ts";
+
+/** A fake LiveDeps. `hold` keeps the run pending; `fail` rejects it. `t` is both the fake state and the live API. */
+function live(opts = {}) {
+  const t = {
+    project: "project" in opts ? opts.project : "/p",
+    timers: [],
+    cleared: [],
+    inputs: [],
+    busyLog: [],
+  };
+  let markSettled;
+  const finished = new Promise((resolve) => { markSettled = resolve; });
+  const deps = {
+    activeProject: () => t.project,
+    newId: () => "run-1",
+    now: () => new Date("2026-12-08T00:00:00.000Z"),
+    setTimeout(fn, ms) {
+      t.timers.push({ fn, ms });
+      return t.timers.length;
+    },
+    clearTimeout(id) {
+      t.cleared.push(id);
+    },
+    onBusy(busy) {
+      t.busyLog.push(busy);
+    },
+    run(input) {
+      t.inputs.push(input);
+      const record = { id: input.id, goal: input.goal, status: "passed", changes: [] };
+      let outcome;
+      if (opts.hold) outcome = new Promise(() => {});
+      else if (opts.fail) outcome = Promise.reject(new Error("boom"));
+      else outcome = Promise.resolve(record);
+      outcome.then(() => markSettled(), () => markSettled());
+      return outcome;
+    },
+  };
+  const api = createLive(deps);
+  return Object.assign(t, api, {
+    settled: () => finished.then(() => new Promise((resolve) => setImmediate(resolve))),
+  });
+}
+
+test("start refuses without a project, without a goal, and while a run is going", () => {
+  assert.deepEqual(live({ project: null }).start("g", {}), { ok: false, reason: "Open a project first." });
+  assert.deepEqual(live().start("   ", {}), { ok: false, reason: "Type a goal first." });
+  const l = live({ hold: true });
+  assert.deepEqual(l.start("g", {}), { ok: true });
+  assert.deepEqual(l.start("g2", {}), { ok: false, reason: "A controller run is already going." });
+});
+
+test("the time limit aborts with the limit reason, Stop with another", async () => {
+  const a = live({ hold: true });
+  a.start("g", { minutes: 5 });
+  assert.equal(a.timers[0].ms, 5 * 60 * 1000);
+  a.timers[0].fn();
+  assert.equal(a.inputs[0].signal.reason, "limit");
+  const b = live({ hold: true });
+  b.start("g", {});
+  b.stop();
+  assert.ok(b.inputs[0].signal.aborted);
+  assert.notEqual(b.inputs[0].signal.reason, "limit");
+});
+
+test("a project switch stops the run", () => {
+  const l = live({ hold: true });
+  l.start("g", {});
+  l.project = "/other";
+  l.projectChanged();
+  assert.ok(l.inputs[0].signal.aborted);
+});
+
+test("the timer is cleared and busy is false when the run ends", async () => {
+  const l = live();
+  l.start("g", {});
+  await l.settled();
+  assert.equal(l.get().busy, false);
+  assert.equal(l.cleared.length, 1);
+  assert.equal(l.get().record.status, "passed");
+});
+
+test("the goal is trimmed and the input carries the id, project and clamped limits", () => {
+  const l = live({ hold: true });
+  l.start("  tidy up  ", { minutes: 99999 });
+  assert.equal(l.inputs[0].goal, "tidy up");
+  assert.equal(l.inputs[0].id, "run-1");
+  assert.equal(l.inputs[0].projectRoot, "/p");
+  assert.equal(l.inputs[0].limits.minutes, 1440);
+  assert.equal(l.inputs[0].limits.usd, 10);
+  assert.equal(l.timers[0].ms, 1440 * 60 * 1000);
+});
+
+test("onBusy is true at start and false when the run settles", async () => {
+  const l = live();
+  l.start("g", {});
+  assert.deepEqual(l.busyLog, [true]);
+  await l.settled();
+  assert.deepEqual(l.busyLog, [true, false]);
+});
+
+test("a refused start does not touch busy", () => {
+  const l = live({ hold: true });
+  l.start("g", {});
+  l.start("g2", {});
+  assert.deepEqual(l.busyLog, [true]);
+});
+
+test("a rejected run ends not busy, keeps the last record and clears the timer", async () => {
+  const l = live({ fail: true });
+  l.start("g", {});
+  await l.settled();
+  assert.equal(l.get().busy, false);
+  assert.equal(l.get().record, null);
+  assert.equal(l.cleared.length, 1);
+  assert.deepEqual(l.busyLog, [true, false]);
+});
+
+test("get returns the same object until something changes", () => {
+  const l = live({ hold: true });
+  const before = l.get();
+  assert.equal(l.get(), before);
+  l.start("g", {});
+  assert.notEqual(l.get(), before);
+});
+
+test("subscribers are told about starts and ends, and can unsubscribe", async () => {
+  const l = live();
+  let calls = 0;
+  const off = l.subscribe(() => { calls += 1; });
+  l.start("g", {});
+  await l.settled();
+  assert.ok(calls >= 2);
+  const seen = calls;
+  off();
+  l.start("g", {});
+  await l.settled();
+  assert.equal(calls, seen);
+});
+
+test("projectChanged keeps a run whose project is still open", () => {
+  const l = live({ hold: true });
+  l.start("g", {});
+  l.projectChanged();
+  assert.equal(l.inputs[0].signal.aborted, false);
+});
