@@ -23,7 +23,8 @@ const users = await import('../server/users.mjs');
 const { addUserRepo } = await import('../kb/user.mjs');
 const { refreshProjectCodeGraph, MAX_NODES_PER_REQUEST } = await import('../graphkit/structure-graph.mjs');
 const { handleCodeGraphRoutes } = await import('../routes/code-graph.mjs');
-const { handleFindCode } = await import('../llm_agent/tools/handlers/find-code.mjs');
+const { handleFindCode, staleGraphs } = await import('../llm_agent/tools/handlers/find-code.mjs');
+const { execFileSync } = await import('node:child_process');
 const { getCodeGraphMeta } = await import('../kb/code-graph.mjs');
 
 const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'llmide-pcg-')));
@@ -242,4 +243,20 @@ test('an id with a broken surrogate survives the sweep', async () => {
   addUserRepo(u, root); addUserRepo(u, repo);
   assert.equal((await refreshProjectCodeGraph(u, root)).status, 'ingested');
   assert.equal(nodeCount(u, repo), 3);
+});
+
+test('the graph records the commit it was generated at, so later commits show it stale', async () => {
+  const u = newUser();
+  const { root, repo } = project('commit-at', { graph: null });
+  const git = (args, date) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.test', '-c', 'commit.gpgsign=false', ...args],
+    { cwd: repo, encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } }).trim();
+  git(['init', '-q'], '2020-01-01T00:00:00Z');
+  git(['add', '.'], '2020-01-01T00:00:00Z');
+  git(['commit', '-q', '-m', 'a'], '2020-01-01T00:00:00Z');
+  const generatedAt = git(['rev-parse', 'HEAD'], '2020-01-01T00:00:00Z');
+  writeGraph(root, graphOf(['src/app.js']), Date.parse('2021-01-01T00:00:00Z') / 1000);
+  git(['commit', '-q', '--allow-empty', '-m', 'b'], '2022-01-01T00:00:00Z');
+  addUserRepo(u, root); addUserRepo(u, repo);
+  assert.equal((await refreshProjectCodeGraph(u, root)).commitSha, generatedAt, 'not HEAD at load time');
+  assert.equal(staleGraphs(u, [repo], 0).length, 1, 'find-code flags the graph as older than HEAD');
 });
