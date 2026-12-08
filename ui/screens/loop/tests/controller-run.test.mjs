@@ -1,0 +1,211 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { runController } from "../native/controller/run.ts";
+import { initialProjectStore } from "../native/templates.ts";
+
+const base = initialProjectStore("npm test");
+const testLoopId = base.loops.find((l) => l.defaultKey === "test").id;
+const WORLD = {
+  loops: base.loops,
+  taskIds: new Set(["review.code"]),
+  validCron: (cron) => cron.trim().split(/\s+/).length === 5,
+  hostAvailable: true,
+  loopApproved: new Map(base.loops.map((l) => [l.id, true])),
+  factoryLoop: base.loops.find((l) => l.defaultKey === "factory") ?? null,
+};
+
+const plan = (...steps) => ({ summary: "s", steps });
+const dataStep = (key, value) => ({ type: "data", title: "d", key, value });
+const runLoop = (loopId) => ({ type: "run", title: "t", target: { kind: "loop", loopId } });
+const input = (over = {}) => ({
+  id: "run-1",
+  goal: "tidy the project",
+  projectRoot: "/p",
+  limits: { minutes: 120, usd: 10 },
+  signal: new AbortController().signal,
+  ...over,
+});
+
+/** Fake ControllerDeps. `plans` are ControllerPlan objects (null = a planner that gave no plan), `outcomes` the
+ * startTarget replies (default ok). Each `k.*` key in a plan is a fake over `stored`; `writes` logs every write
+ * call, and a write to an id in `dropWrites` does not store. */
+function deps(opts = {}) {
+  const stored = new Map(Object.entries(opts.stored ?? {}));
+  const dropWrites = new Set(opts.dropWrites ?? []);
+  const plans = [...(opts.plans ?? [])];
+  const outcomes = [...(opts.outcomes ?? [])];
+  const ids = new Set([
+    ...stored.keys(),
+    ...plans.filter(Boolean).flatMap((p) => p.steps.filter((s) => s.type === "data").map((s) => s.key)),
+  ]);
+  let saveNumber = 0;
+  function fakeKey(id) {
+    return {
+      id,
+      describe: id,
+      example: 1,
+      check: () => null,
+      read: async () => (stored.has(id) ? stored.get(id) : null),
+      write: async (_env, value) => {
+        d.writes.push([id, value]);
+        if (!dropWrites.has(id)) stored.set(id, value);
+      },
+    };
+  }
+  const d = {
+    planCalls: [],
+    started: [],
+    writes: [],
+    saves: [],
+    keyEnv: {},
+    now: () => new Date("2026-12-08T00:00:00.000Z"),
+    keys: [...ids].map(fakeKey),
+    world: async () => WORLD,
+    async plan(goal, world, problems, remainingUsd) {
+      d.planCalls.push({ goal, problems, remainingUsd });
+      if (!plans.length) return { plan: null, costUsd: 0, error: "no plan left" };
+      const next = plans.shift();
+      if (next === null) return { plan: null, costUsd: 0, error: "The planner failed." };
+      return { plan: next, costUsd: 0 };
+    },
+    async startTarget(target) {
+      d.started.push(target);
+      if (opts.onStart) opts.onStart();
+      return outcomes.shift() ?? { ok: true, note: "" };
+    },
+    async save(record) {
+      saveNumber += 1;
+      if (saveNumber === opts.failSaveAt) throw new Error("disk full");
+      d.saves.push(record);
+    },
+    onChange() {},
+  };
+  return d;
+}
+
+test("runs the steps in order and records each change", async () => {
+  const d = deps({ plans: [plan(dataStep("k.a", 1), runLoop(testLoopId), dataStep("k.b", 2))] });
+  const r = await runController(input(), d);
+  assert.equal(r.status, "passed");
+  assert.deepEqual(r.steps.map((s) => s.status), ["done", "done", "done"]);
+  assert.deepEqual(r.changes.map((c) => [c.step, c.key, c.before, c.after]), [[1, "k.a", null, 1], [3, "k.b", null, 2]]);
+  assert.equal(d.saves.length, 4);
+  assert.equal(d.saves.at(-1).status, "passed");
+  assert.ok(d.saves.at(-1).endedAt);
+  assert.ok(r.log.length >= 7);
+});
+
+test("an invalid plan gets one more try, then the run is refused and nothing is written", async () => {
+  const bad = plan(dataStep("vault.apiKey", "x"));
+  const d = deps({ plans: [bad, bad] });
+  const r = await runController(input(), d);
+  assert.equal(r.status, "refused");
+  assert.equal(d.planCalls.length, 2);
+  assert.equal(d.planCalls[1].problems.length, 1);
+  assert.deepEqual(d.writes, []);
+  assert.deepEqual(d.started, []);
+  assert.equal(d.saves.length, 1);
+  assert.equal(d.saves[0].status, "refused");
+});
+
+test("the second try can fix the plan", async () => {
+  const r = await runController(input(), deps({ plans: [plan(dataStep("vault.apiKey", "x")), plan(dataStep("k.a", 1))] }));
+  assert.equal(r.status, "passed");
+});
+
+test("a plan with no steps is refused", async () => {
+  assert.equal((await runController(input(), deps({ plans: [plan()] }))).status, "refused");
+});
+
+test("a planner that gives no plan refuses the run with its error", async () => {
+  const d = deps({ plans: [null] });
+  const r = await runController(input(), d);
+  assert.equal(r.status, "refused");
+  assert.equal(r.summary, "The planner failed.");
+  assert.equal(r.plan, null);
+  assert.equal(d.planCalls.length, 1);
+});
+
+test("the first failed step ends the run", async () => {
+  const d = deps({ plans: [plan(dataStep("k.a", 1), runLoop(testLoopId), dataStep("k.b", 2))], outcomes: [{ ok: false, note: "The loop failed." }] });
+  const r = await runController(input(), d);
+  assert.equal(r.status, "failed");
+  assert.deepEqual(r.steps.map((s) => s.status), ["done", "failed", "notRun"]);
+  assert.equal(r.changes.length, 1);
+});
+
+test("a write that does not read back is put back and fails the step", async () => {
+  const d = deps({ plans: [plan(dataStep("k.drop", 5))], dropWrites: ["k.drop"], stored: { "k.drop": 1 } });
+  const r = await runController(input(), d);
+  assert.equal(r.steps[0].status, "failed");
+  assert.deepEqual(r.changes, []);
+  assert.deepEqual(d.writes.at(-1), ["k.drop", 1]);
+});
+
+test("a write that stores and then throws is put back, and the step fails with the error's message", async () => {
+  const stored = new Map([["k.t", 1]]);
+  const key = {
+    id: "k.t",
+    describe: "t",
+    example: 1,
+    check: () => null,
+    read: async () => (stored.has("k.t") ? stored.get("k.t") : null),
+    write: async (_env, value) => {
+      stored.set("k.t", value);
+      if (value === 5) throw new Error("disk went away");
+    },
+  };
+  const d = { ...deps({ plans: [plan(dataStep("k.t", 5))] }), keys: [key] };
+  const r = await runController(input(), d);
+  assert.equal(stored.get("k.t"), 1);
+  assert.equal(r.steps[0].status, "failed");
+  assert.equal(r.steps[0].note, "disk went away");
+  assert.deepEqual(r.changes, []);
+});
+
+test("a failed put-back is appended to the note and the log, never thrown", async () => {
+  const stored = new Map([["k.t", 1]]);
+  const key = {
+    id: "k.t",
+    describe: "t",
+    example: 1,
+    check: () => null,
+    read: async () => (stored.has("k.t") ? stored.get("k.t") : null),
+    write: async (_env, value) => {
+      stored.set("k.t", value);
+      throw new Error(value === 5 ? "disk went away" : "cannot restore");
+    },
+  };
+  const d = { ...deps({ plans: [plan(dataStep("k.t", 5))] }), keys: [key] };
+  const r = await runController(input(), d);
+  assert.equal(r.status, "failed");
+  assert.equal(r.steps[0].status, "failed");
+  assert.match(r.steps[0].note, /disk went away/);
+  assert.match(r.steps[0].note, /cannot restore/);
+  assert.ok(r.log.some((line) => line.includes("cannot restore")));
+  assert.deepEqual(r.changes, []);
+});
+
+test("Stop ends the run where it is", async () => {
+  const ac = new AbortController();
+  const d = deps({ plans: [plan(runLoop(testLoopId), dataStep("k.a", 1))], onStart: () => ac.abort("stop") });
+  const r = await runController(input({ signal: ac.signal }), d);
+  assert.equal(r.status, "stopped");
+  assert.equal(r.steps[1].status, "notRun");
+});
+
+test("the time limit and the cost limit end the run as limit", async () => {
+  const ac = new AbortController();
+  const timed = await runController(input({ signal: ac.signal }), deps({ plans: [plan(runLoop(testLoopId), dataStep("k.a", 1))], onStart: () => ac.abort("limit") }));
+  assert.equal(timed.status, "limit");
+  const cost = await runController(input({ limits: { minutes: 60, usd: 1 } }), deps({ plans: [plan(runLoop(testLoopId), dataStep("k.a", 1))], outcomes: [{ ok: true, note: "", costUsd: 1.5 }] }));
+  assert.equal(cost.status, "limit");
+  assert.equal(cost.steps[1].status, "notRun");
+});
+
+test("a record that cannot be saved ends the run", async () => {
+  const d = deps({ plans: [plan(dataStep("k.a", 1), dataStep("k.b", 2))], failSaveAt: 2 });
+  const r = await runController(input(), d);
+  assert.equal(r.status, "failed");
+  assert.deepEqual(d.writes.map((w) => w[0]), ["k.a"]);
+});
