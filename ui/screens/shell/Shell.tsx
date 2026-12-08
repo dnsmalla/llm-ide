@@ -232,6 +232,16 @@ export function Shell({ initialSection, themeOverride }: ShellProps) {
   useEffect(() => { if (guideFirstRun) markGuideSeen(); }, [guideFirstRun]);
   const { tour, start: startTour, next: nextTour, back: backTour, skip: skipTour } = useTour();
   const [quickOpen, setQuickOpen] = useState(false);
+  // Read by the app-menu listener, which is registered once and must see the current lock.
+  const lockRef = useRef(controllerLocked);
+  useEffect(() => { lockRef.current = controllerLocked; }, [controllerLocked]);
+  // A run can start while Quick Switch or a leave-project prompt is open: close them, so no project switch can be confirmed under the run.
+  useEffect(() => {
+    if (!controllerLocked) return;
+    setQuickOpen(false);
+    if (leave) cancelLeave();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [controllerLocked]);
   const [permissionsOpen, setPermissionsOpen] = useState(false);
   const everUsable = useRef(false);
   const main = useRef<HTMLElement>(null);
@@ -451,7 +461,7 @@ export function Shell({ initialSection, themeOverride }: ShellProps) {
     let gone = false;
     void import("@tauri-apps/api/event").then(({ listen }) => listen<string>("app-menu", (ev) => {
       if (ev.payload === "menu_help") { setGuideOpen(true); return; }
-      if (ev.payload === "menu_quick_switch") { setQuickOpen(true); return; }
+      if (ev.payload === "menu_quick_switch") { if (!lockRef.current) setQuickOpen(true); return; }
       const action = menuAction(ev.payload);
       if (action) shellBus.publish(action);
     })).then((un) => { if (gone) un(); else off = un; }).catch(() => undefined);
@@ -475,6 +485,8 @@ export function Shell({ initialSection, themeOverride }: ShellProps) {
           aria-current={nav.active === "welcome" || nav.active === (projectRoot ? usableHome() : "welcome") ? "page" : undefined}
           title={projectRoot ? "Home (your home section)" : "Home (Welcome)"}
           onClick={() => dispatch({ type: "select", id: projectRoot ? usableHome() : "welcome" })}
+          data-controller-lock="project-switch"
+          inert={controllerLocked}
         >
           <HomeIcon />
         </button>
@@ -507,7 +519,9 @@ export function Shell({ initialSection, themeOverride }: ShellProps) {
           if (target === null) setSideChat(true);
           else dispatch({ type: "select", id: target as SectionId });
         }} />
-        <AccountMenu user={session.user} actions={account} mac={platform === "macos"} />
+        <span data-controller-lock="account" inert={controllerLocked} style={{ display: "contents" }}>
+          <AccountMenu user={session.user} actions={account} mac={platform === "macos"} />
+        </span>
       </header>
       <div className="sh-body">
         <div className="sh-section-column">
@@ -561,16 +575,18 @@ export function Shell({ initialSection, themeOverride }: ShellProps) {
             </div>
           )}
         </main>
+        <span data-controller-lock="terminal" inert={controllerLocked} style={{ display: "contents" }}>
         <ShellTerminalDock
           activeSection={nav.active}
           projectRoot={project?.root ?? null}
           projectName={project?.name ?? ""}
           open={terminalOpen}
-          onToggle={(open) => setTerminalDockOpen(open)}
+          onToggle={(open) => { if (!controllerLocked) setTerminalDockOpen(open); }}
         />
+        </span>
         </div>
         {sideChat ? (
-          <aside id="sh-side-chat" className="sh-side-chat" aria-label="Chat popup" style={{ width: popupSize.w, height: popupSize.h }}>
+          <aside id="sh-side-chat" className="sh-side-chat" aria-label="Chat popup" data-controller-lock="side-chat" inert={controllerLocked} style={{ width: popupSize.w, height: popupSize.h }}>
             <div className="sh-side-chat-resize" onPointerDown={startPopupResize} title="Drag to resize" aria-hidden="true" />
             <ChatDockSlot active={gate === "open"} projectRoot={project?.root ?? null} surface="side" readOnly onCollapse={() => setSideChat(false)} />
           </aside>
@@ -581,9 +597,10 @@ export function Shell({ initialSection, themeOverride }: ShellProps) {
         theme={theme}
         onTheme={onTheme}
         chatActive={sideChat}
-        onChat={() => setSideChat((v) => !v)}
+        onChat={() => { if (!controllerLocked) setSideChat((v) => !v); }}
+        controllerLocked={controllerLocked}
         onHelp={() => setGuideOpen(true)}
-        terminalItem={<ShellTerminalItem built={TERMINAL_BUILT} open={terminalOpen} onToggle={toggleTerminalDock} />}
+        terminalItem={<span data-controller-lock="terminal" inert={controllerLocked} style={{ display: "contents" }}><ShellTerminalItem built={TERMINAL_BUILT} open={terminalOpen} onToggle={toggleTerminalDock} /></span>}
         ssh={navMode === "ssh"}
         openServerFolder={serverOpener ?? null}
       /> : null}

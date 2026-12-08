@@ -218,14 +218,18 @@ interface Props {
   ssh?: boolean;
   /** The SSH server folder picker; absent until it ships, and then no server folder action is offered. */
   openServerFolder?: (() => void) | null;
+  /** A controller run is going: the project switcher is inert until it ends. */
+  controllerLocked?: boolean;
 }
 
-export const StatusBar = memo(function StatusBar({ apiWarning = null, theme, onTheme, chatActive = false, onChat, terminalItem = null, onHelp, ssh = false, openServerFolder = null }: Props) {
+export const StatusBar = memo(function StatusBar({ apiWarning = null, theme, onTheme, chatActive = false, onChat, terminalItem = null, onHelp, ssh = false, openServerFolder = null, controllerLocked = false }: Props) {
   const { signedIn } = useCoreSession();
   const themeLabel = THEMES.find((t) => t.id === theme)?.label ?? theme;
   return (
     <footer className="sh-statusbar" aria-label="Status">
-      <ProjectSwitcher ssh={ssh} openServerFolder={openServerFolder} />
+      <span data-controller-lock="project-switch" inert={controllerLocked} style={{ display: "contents" }}>
+        <ProjectSwitcher ssh={ssh} openServerFolder={openServerFolder} />
+      </span>
       <CoreChip />
       {apiWarning && <ServerOutdatedChip warning={apiWarning} />}
       <span className="sh-spacer" />
