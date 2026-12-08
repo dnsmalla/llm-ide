@@ -29,6 +29,21 @@ function stripComments(raw) {
     .join("\n");
 }
 
+/** The text of a function from its header to its matching closing brace (braces counted, so nesting is fine). */
+function functionBody(src, name) {
+  const header = src.search(new RegExp(`function ${name}\\b`));
+  assert.notEqual(header, -1, `${name} not found`);
+  let depth = 0;
+  for (let i = src.indexOf("{", header); i < src.length; i += 1) {
+    if (src[i] === "{") depth += 1;
+    if (src[i] === "}") {
+      depth -= 1;
+      if (depth === 0) return src.slice(header, i + 1);
+    }
+  }
+  throw new Error(`${name} has no closing brace`);
+}
+
 const sources = readdirSync(ENGINE_DIR)
   .filter((name) => name.endsWith(".ts"))
   .sort()
@@ -39,7 +54,7 @@ test("only controller-host.ts imports the shell runtime or a host file", () => {
     if (name === "controller-host.ts") continue;
     assert.doesNotMatch(
       text,
-      /from\s+["'][^"']*-host(\.ts)?["']|from\s+["'][^"']*shell\/(host|runtime|project-store)(\.ts)?["']|@tauri-apps/,
+      /(?:from|import)\s*\(?\s*["'][^"']*(?:-host(?:\.ts)?|shell\/(?:host|runtime|project-store)(?:\.ts)?)["']|@tauri-apps/,
       name,
     );
   }
@@ -81,13 +96,25 @@ test("the data-key table is exactly the six keys and none is a never-set name", 
 
 test("every loop run the engine starts is a scheduled one", () => {
   const targets = sources.find(([name]) => name === "targets.ts")[1];
-  assert.match(targets, /scheduled:\s*true/);
-  for (const [name, text] of sources) assert.doesNotMatch(text, /scheduled:\s*false/, name);
+  // targets.ts builds the request object in a const and passes that const to loopRunItem, so the check follows the name.
+  const call = targets.match(/loopRunItem\(\s*[^,()]+,\s*(\w+)\s*\)/);
+  assert.ok(call, "targets.ts calls loopRunItem(loop, request)");
+  assert.match(targets, new RegExp(`\\b${call[1]}\\b[^=\\n]*=\\s*\\{\\s*scheduled:\\s*true\\b`));
+  // A value other than the literal true (or the type boolean) is refused in every engine file.
+  for (const [name, text] of sources) assert.doesNotMatch(text, /scheduled:(?!\s*(?:true|boolean)\b)/, name);
 });
 
-test("Revert asks the refusal before it writes", () => {
+test("Revert asks the refusal before it writes or removes, and returns on it", () => {
   const revert = sources.find(([name]) => name === "revert.ts")[1];
-  const refusal = revert.search(/revertRefusal|defaultRevertRefusal/);
-  const write = revert.search(/\.write\(/);
-  assert.ok(refusal !== -1 && write !== -1 && refusal < write);
+  const body = functionBody(revert, "revertOne");
+  // The call sites only: the definition `function defaultRevertRefusal(` is not a call.
+  const refusal = body.search(/\.revertRefusal\(|(?<!function\s)\bdefaultRevertRefusal\(/);
+  const write = body.search(/\.write\(/);
+  const remove = body.search(/\bremove\(/);
+  assert.notEqual(refusal, -1, "revertOne calls the refusal");
+  assert.notEqual(write, -1, "revertOne writes");
+  assert.notEqual(remove, -1, "revertOne removes");
+  assert.ok(refusal < write, "the refusal call comes before the write");
+  assert.ok(refusal < remove, "the refusal call comes before the remove");
+  assert.match(body.slice(refusal, write), /if\s*\(\s*refusal\b[^)]*\)\s*return\b/);
 });

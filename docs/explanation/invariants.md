@@ -1066,4 +1066,4 @@ The Controller turns one goal into a model-written plan and runs it with no pers
 - Make the plan check a warning.
 - Write a recorded value in Revert without the refusal check.
 
-Guards: ui/screens/controller/tests/controller-guard.test.mjs, controller-lock.test.mjs.
+Guards: `ui/screens/controller/tests/controller-guard.test.mjs`, `ui/screens/controller/tests/controller-lock.test.mjs`.
