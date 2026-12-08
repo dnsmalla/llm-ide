@@ -60,8 +60,8 @@ export const FACTORY_BUILT_IN_STAGES: readonly LoopStage[] = [
 /** Skills whose job is writing tests: in a Factory loop they get Implement's test-glob exemption (CI/hook files stay guarded). */
 export const TEST_WRITING_SKILLS: ReadonlySet<string> = new Set([FACTORY_IMPLEMENT_SKILL, "skills/test-gap-writer"]);
 
-export const TEST_GAPS_PROMPT = "Read .factory/PLAN.md and the files this run changed. Add or extend tests only where that changed behaviour has none, following the repository's own test layout. Do not change application code or behaviour, and write nothing under .factory/.";
-export const DOC_REVIEW_PROMPT = "Read .factory/PLAN.md and the files this run changed. Bring the documentation and docstrings that describe that changed behaviour up to date. Change documentation only, never code or behaviour, and write nothing under .factory/.";
+export const TEST_GAPS_PROMPT = "Read .factory/PLAN.md and the files this run changed. Use the test-gap-writer skill's Factory mode: the input is .factory/PLAN.md, not TEST-PLAN.md. Add or extend tests only where that changed behaviour has none, following the repository's own test layout. Do not change application code or behaviour, and write nothing under .factory/. End with `Covered: <path> — <behaviours>` or `Covered: none — <reason>`.";
+export const DOC_REVIEW_PROMPT = "Read .factory/PLAN.md and the files this run changed. Use the doc-writer skill's Doc review mode: the input is .factory/PLAN.md, not a doc index. Bring the documentation and docstrings that describe that changed behaviour up to date. Change documentation only, never code or behaviour, and write nothing under .factory/. End with `Docs: <paths>` or `Docs: none — <reason>`.";
 
 const builtIn = (id: string, order: number): LoopStage => ({ ...structuredClone(FACTORY_BUILT_IN_STAGES.find((s) => s.id === id)!), order });
 
