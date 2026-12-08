@@ -507,6 +507,8 @@ pub struct Prefs {
     pub update_checks: bool,
     /// Clear the checkout's Rust debug build output at app start when it passes this many GB; 0 = never. Applies at once.
     pub build_clean_gb: u32,
+    /// Largest graph file, in MB, the host reads for the Code Graph screen (16-4096). Applies at once.
+    pub graph_max_mb: u32,
     /// Per-category notification switches. Applies at once.
     pub notifications: NotifyPrefs,
     /// Host-owned, default OFF: `bypass_confirm_signed` signs without its dialog. Never in `PrefsPatch`, so only
@@ -522,7 +524,7 @@ impl Default for Prefs {
             remote_server: RemoteServerPrefs::default(),
             host_api_tls: false, host_api_read: true, host_api_compose: true, host_api_push: false, host_api_tool_approvals: true, host_api_workspace_write: false, host_api_shell: false, ssh_phone_talk: false, host_api_caps_migrated: true,
             host_api_web_origins: Vec::new(),
-            loop_defaults: LoopDefaults::default(), graph_auto_update_minutes: 0, update_checks: true, build_clean_gb: 20, notifications: NotifyPrefs::default(),
+            loop_defaults: LoopDefaults::default(), graph_auto_update_minutes: 0, update_checks: true, build_clean_gb: 20, graph_max_mb: 1024, notifications: NotifyPrefs::default(),
             bypass_skip_confirm: false,
         }
     }
@@ -560,6 +562,7 @@ pub struct PrefsPatch {
     pub graph_auto_update_minutes: Option<u32>,
     pub update_checks: Option<bool>,
     pub build_clean_gb: Option<u32>,
+    pub graph_max_mb: Option<u32>,
     pub notifications: Option<NotifyPrefs>,
 }
 
@@ -679,6 +682,9 @@ impl Prefs {
         if let Some(v) = p.build_clean_gb {
             n.build_clean_gb = v.min(500);
         }
+        if let Some(v) = p.graph_max_mb {
+            n.graph_max_mb = v.clamp(16, 4096);
+        }
         if let Some(v) = &p.features {
             if v.is_empty() {
                 // Empty stays "inherit every feature"; the Terminal flag is left as it was.
@@ -766,7 +772,7 @@ fn from_stored(p: &Prefs) -> Prefs {
             ssh_phone_talk: Some(p.ssh_phone_talk),
             host_api_web_origins: Some(p.host_api_web_origins.clone()),
             loop_defaults: Some(p.loop_defaults.clone()), graph_auto_update_minutes: Some(p.graph_auto_update_minutes),
-            update_checks: Some(p.update_checks), build_clean_gb: Some(p.build_clean_gb), notifications: Some(p.notifications),
+            update_checks: Some(p.update_checks), build_clean_gb: Some(p.build_clean_gb), graph_max_mb: Some(p.graph_max_mb), notifications: Some(p.notifications),
         });
         out.backend_node = p.backend_node.trim().to_string();
         out.backend_dir = p.backend_dir.trim().to_string();
@@ -956,10 +962,10 @@ pub struct PrefsView {
     pub persisted: bool,
 }
 
-fn view(stored: Prefs, persisted: bool) -> PrefsView {
+pub(crate) fn view(stored: Prefs, persisted: bool) -> PrefsView {
     let launch = launch();
     // The theme (and the stored remote choice, which phase 1 does not act on) applies at once; only the others need a restart.
-    let restart_needed = Prefs { theme: launch.theme, loop_defaults: launch.loop_defaults.clone(), graph_auto_update_minutes: launch.graph_auto_update_minutes, update_checks: launch.update_checks, build_clean_gb: launch.build_clean_gb, notifications: launch.notifications, bypass_skip_confirm: launch.bypass_skip_confirm, remote_server: launch.remote_server.clone(), ..stored.clone() } != launch;
+    let restart_needed = Prefs { theme: launch.theme, loop_defaults: launch.loop_defaults.clone(), graph_auto_update_minutes: launch.graph_auto_update_minutes, update_checks: launch.update_checks, build_clean_gb: launch.build_clean_gb, graph_max_mb: launch.graph_max_mb, notifications: launch.notifications, bypass_skip_confirm: launch.bypass_skip_confirm, remote_server: launch.remote_server.clone(), ..stored.clone() } != launch;
     PrefsView { stored, launch, restart_needed, persisted }
 }
 

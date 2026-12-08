@@ -23,7 +23,7 @@ before(async () => {
 
 const LOOP = { maxIterations: 3, consecutiveFailureStop: 2, wallClockMinutes: 0, maxRepairsPerStage: 3, pauseTimeoutMinutes: 30, protectedPathPolicy: "revert", writeSummaryNote: false };
 const REMOTE = { mode: "local", host: "", port: 22, user: "", keyPath: "", label: "", hubUrl: "", tlsPin: "" };
-const P = { ltaMode: "off", router: false, cap: false, compress: false, learn: false, continueSummary: false, terminal: true, theme: "dark", features: [], backendSource: false, backendNode: "", backendDir: "", backendPort: 0, backendAutoStart: true, remoteServer: { ...REMOTE, sshAuth: "key", sshHostPin: "" }, hostApiTls: false, hostApiRead: false, hostApiCompose: false, hostApiPush: false, hostApiToolApprovals: false, hostApiWorkspaceWrite: false, hostApiShell: false, sshPhoneTalk: false, hostApiWebOrigins: [], hostApiCapsMigrated: true, loopDefaults: LOOP, graphAutoUpdateMinutes: 0, updateChecks: true, buildCleanGb: 20, notifications: { approvals: true, tasks: true, sync: true, updates: true, core: true }, bypassSkipConfirm: false };
+const P = { ltaMode: "off", router: false, cap: false, compress: false, learn: false, continueSummary: false, terminal: true, theme: "dark", features: [], backendSource: false, backendNode: "", backendDir: "", backendPort: 0, backendAutoStart: true, remoteServer: { ...REMOTE, sshAuth: "key", sshHostPin: "" }, hostApiTls: false, hostApiRead: false, hostApiCompose: false, hostApiPush: false, hostApiToolApprovals: false, hostApiWorkspaceWrite: false, hostApiShell: false, sshPhoneTalk: false, hostApiWebOrigins: [], hostApiCapsMigrated: true, loopDefaults: LOOP, graphAutoUpdateMinutes: 0, updateChecks: true, buildCleanGb: 20, graphMaxMb: 1024, notifications: { approvals: true, tasks: true, sync: true, updates: true, core: true }, bypassSkipConfirm: false };
 const view = (stored = P, launch = P) => ({ stored, launch, restartNeeded: JSON.stringify(stored) !== JSON.stringify(launch), persisted: true });
 
 function env(over = {}) {
@@ -205,6 +205,14 @@ test("updateChecks decodes, defaults on for older files, and is written through 
   assert.equal(m.decodePrefs({ ...P, updateChecks: false }).updateChecks, false);
   const { updateChecks, ...old } = P;
   assert.equal(m.decodePrefs(old).updateChecks, true);
+});
+
+test("graphMaxMb decodes, defaults to 1024 and rejects out-of-range values", () => {
+  assert.equal(m.decodePrefs({ ...P, graphMaxMb: 16 }).graphMaxMb, 16);
+  assert.equal(m.decodePrefs({ ...P, graphMaxMb: 4096 }).graphMaxMb, 4096);
+  assert.equal(m.decodePrefs({ ...P, graphMaxMb: 15 }).graphMaxMb, 1024, "out of range falls back to the default");
+  const { graphMaxMb: _ignored, ...withoutIt } = P;
+  assert.equal(m.decodePrefs(withoutIt).graphMaxMb, 1024, "a missing key reads as the default");
 });
 
 test("buildCleanGb decodes, defaults to 20 and rejects out-of-range values", () => {

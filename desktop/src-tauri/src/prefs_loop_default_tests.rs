@@ -44,6 +44,22 @@ fn build_clean_gb_defaults_to_20_clamps_and_never_needs_a_restart() {
 }
 
 #[test]
+fn graph_max_mb_defaults_to_1024_and_clamps_to_16_4096() {
+    assert_eq!(Prefs::default().graph_max_mb, 1024);
+    let big = Prefs::default().patched(&PrefsPatch { graph_max_mb: Some(999_999), ..Default::default() });
+    assert_eq!(big.graph_max_mb, 4096);
+    let small = Prefs::default().patched(&PrefsPatch { graph_max_mb: Some(1), ..Default::default() });
+    assert_eq!(small.graph_max_mb, 16);
+    assert_eq!(parse(r#"{"ltaMode":"off"}"#).graph_max_mb, 1024);
+}
+
+#[test]
+fn graph_max_mb_applies_at_once_without_a_restart() {
+    let changed = Prefs { graph_max_mb: 2048, ..Prefs::default() };
+    assert!(!view(changed, true).restart_needed, "a changed limit needs no restart");
+}
+
+#[test]
 fn update_checks_default_on_patchable_and_never_need_a_restart() {
     assert!(Prefs::default().update_checks);
     let off = Prefs::default().patched(&PrefsPatch { update_checks: Some(false), ..Default::default() });

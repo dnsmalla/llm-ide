@@ -5,6 +5,15 @@ import { useEnv } from "../context.tsx";
 import { Button, ErrorText, Field, Form, NeedsHost } from "../ui.tsx";
 
 export default function CodeGraphSection() {
+  return (
+    <div className="st-stack">
+      <CodeGraphTimer />
+      <GraphFileLimit />
+    </div>
+  );
+}
+
+function CodeGraphTimer() {
   const { host } = useEnv();
   const [minutes, setMinutes] = useState<number | null>(null);
   const [draft, setDraft] = useState("0");
@@ -57,6 +66,57 @@ export default function CodeGraphSection() {
           <Button type="submit" tone="primary" disabled={busy}>{busy ? "Saving…" : "Save"}</Button>
           {draft !== String(minutes) ? <span className="st-hint" role="status">Not saved yet.</span> : null}
           {saved ? <span className="st-ok" role="status">Saved; the running timer uses it from now on.</span> : null}
+        </div>
+      </Form>
+      {error ? <ErrorText text={error} /> : null}
+    </div>
+  );
+}
+
+/** The largest graph file the Code Graph screen reads (MB, 16-4096). Stored on this computer and applied at once. */
+function GraphFileLimit() {
+  const { host } = useEnv();
+  const [mb, setMb] = useState<number | null>(null);
+  const [draft, setDraft] = useState("1024");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!host.getGraphMaxMb) return;
+    let live = true;
+    host.getGraphMaxMb().then((v) => { if (live) { setMb(v); setDraft(String(v)); } }, () => { if (live) setError("The host could not read the graph file size limit."); });
+    return () => { live = false; };
+  }, [host]);
+
+  if (!host.getGraphMaxMb || !host.setGraphMaxMb) return <NeedsHost what="The graph file size limit, stored on this computer" />;
+  if (mb === null) return error ? <ErrorText text={error} /> : <p className="st-hint" role="status">Reading the graph file size limit...</p>;
+
+  const save = async () => {
+    const v = Number(draft);
+    if (!Number.isInteger(v) || v < 16 || v > 4096) { setError("Enter a whole number from 16 to 4096 (MB)."); return; }
+    setBusy(true);
+    setError(null);
+    try {
+      const saved = await host.setGraphMaxMb!(v);
+      setMb(saved);
+      setDraft(String(saved));
+    } catch {
+      setError("The graph file size limit could not be saved.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="st-stack">
+      <p className="st-hint">The largest graph file the Code Graph screen will read, in MB (16-4096). The default is 1024 MB (1 GB). Larger files need more memory and may be slow to show.</p>
+      <Form onSubmit={() => void save()}>
+        <Field label="Largest graph file (MB)" hint="16-4096">
+          <input className="st-input" type="text" inputMode="numeric" value={draft} aria-label="Largest graph file in MB" onChange={(e) => setDraft(e.target.value.replace(/[^0-9]/g, "").slice(0, 5))} />
+        </Field>
+        <div className="st-row">
+          <Button type="submit" tone="primary" disabled={busy}>{busy ? "Saving…" : "Save"}</Button>
+          {draft !== String(mb) ? <span className="st-hint" role="status">Not saved yet.</span> : null}
         </div>
       </Form>
       {error ? <ErrorText text={error} /> : null}

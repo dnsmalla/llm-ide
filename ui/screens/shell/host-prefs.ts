@@ -100,6 +100,8 @@ export interface HostPrefs {
   updateChecks: boolean;
   /** Clear the Rust debug build output at app start past this many GB; 0 = never. */
   buildCleanGb: number;
+  /** Largest graph file the host reads, in MB (16-4096). */
+  graphMaxMb: number;
   /** Per-category notification switches; apply at once. */
   notifications: NotifyPrefs;
   /** Host-owned "Don't ask before Bypass": the host signs Bypass without its dialog. Read-only here: only the host command
@@ -173,13 +175,14 @@ export function decodePrefs(raw: unknown): HostPrefs | null {
     : 0;
   const updateChecks = raw.updateChecks !== false;
   const buildCleanGb = typeof raw.buildCleanGb === "number" && Number.isInteger(raw.buildCleanGb) && raw.buildCleanGb >= 0 && raw.buildCleanGb <= 500 ? raw.buildCleanGb : 20;
+  const graphMaxMb = typeof raw.graphMaxMb === "number" && Number.isInteger(raw.graphMaxMb) && raw.graphMaxMb >= 16 && raw.graphMaxMb <= 4096 ? raw.graphMaxMb : 1024;
   const continueSummary = raw.continueSummary === true;
   const remoteServer = decodeRemoteServer(raw.remoteServer);
   return { ltaMode, router: router as boolean, cap: cap as boolean, compress: compress as boolean, learn: learn as boolean, continueSummary, terminal: terminal as boolean, theme, features, backendSource, backendNode, backendDir, backendPort, backendAutoStart, remoteServer,
     hostApiTls: raw.hostApiTls === true, hostApiRead: raw.hostApiRead === true, hostApiCompose: raw.hostApiCompose === true, hostApiPush: raw.hostApiPush === true, hostApiToolApprovals: raw.hostApiToolApprovals === true,
     hostApiWorkspaceWrite: raw.hostApiWorkspaceWrite === true, hostApiShell: raw.hostApiShell === true, sshPhoneTalk: raw.sshPhoneTalk === true,
     hostApiWebOrigins: Array.isArray(raw.hostApiWebOrigins) ? raw.hostApiWebOrigins.filter((x): x is string => typeof x === "string" && x.length <= 300).slice(0, 10) : [],
-    hostApiCapsMigrated: raw.hostApiCapsMigrated === true, loopDefaults, graphAutoUpdateMinutes, updateChecks, buildCleanGb, notifications: decodeNotifyPrefs(raw.notifications), bypassSkipConfirm: raw.bypassSkipConfirm === true };
+    hostApiCapsMigrated: raw.hostApiCapsMigrated === true, loopDefaults, graphAutoUpdateMinutes, updateChecks, buildCleanGb, graphMaxMb, notifications: decodeNotifyPrefs(raw.notifications), bypassSkipConfirm: raw.bypassSkipConfirm === true };
 }
 
 export function decodePrefsView(raw: unknown): HostPrefsView | null {
