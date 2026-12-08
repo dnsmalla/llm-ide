@@ -206,6 +206,8 @@ function liveDeps(): LiveDeps {
 
 const live = createLive(liveDeps());
 let installed = false;
+/** True while a revert call is going: a run must not start over the data that revert is putting back. */
+let reverting = false;
 
 /** Installs the run manager host and follows the open project. Idempotent: the Shell calls it once per session. */
 export function installControllerHost(): void {
@@ -231,6 +233,7 @@ export function subscribeController(listener: () => void): () => void {
 }
 
 export function startController(goal: string, limits: Partial<ControllerLimits>): { ok: true } | { ok: false; reason: string } {
+  if (reverting) return refused("A revert is going. Wait until it ends.");
   installControllerHost();
   return live.start(goal, limits);
 }
@@ -254,26 +257,34 @@ function refused(reason: string): { ok: false; reason: string } {
  * shown in the open window. Work a run did on the code is not undone.
  */
 export async function revertController(id: string): Promise<RevertReply> {
+  reverting = true;
   try {
-    if (live.get().busy) return refused("A controller run is going. Wait until it ends.");
-    const root = activeProject();
-    if (root === null) return refused("Open a project first.");
-    const fs = fsFor(root);
-    const record = await readRecord(fs, id).catch(() => null);
-    if (record === null) return refused("That run was not found in this project.");
-    if (record.projectRoot !== root) return refused("Open that run's project first.");
-    const { record: next, result } = await revertChanges(record, DATA_KEYS, keyEnvFor(root), () => new Date());
-    try {
-      await writeRecord(fs, next);
-    } catch (error: unknown) {
-      return refused(`The changes were put back, but the record could not be saved: ${hostErrorMessage(error)}`);
-    }
-    live.replaceRecord(next);
-    applyRevertedTheme(record, next);
-    return { ok: true, result, record: next };
+    return await revertRun(id);
   } catch (error: unknown) {
     return refused(hostErrorMessage(error) || "The run could not be reverted.");
+  } finally {
+    reverting = false;
   }
+}
+
+async function revertRun(id: string): Promise<RevertReply> {
+  if (live.get().busy) return refused("A controller run is going. Wait until it ends.");
+  const root = activeProject();
+  if (root === null) return refused("Open a project first.");
+  const fs = fsFor(root);
+  const record = await readRecord(fs, id).catch(() => null);
+  if (record === null) return refused("That run was not found in this project.");
+  if (record.projectRoot !== root) return refused("Open that run's project first.");
+  const world = await worldFor(fs);
+  const { record: next, result } = await revertChanges(record, DATA_KEYS, keyEnvFor(root), world, () => new Date());
+  try {
+    await writeRecord(fs, next);
+  } catch (error: unknown) {
+    return refused(`The changes were put back, but the record could not be saved: ${hostErrorMessage(error)}`);
+  }
+  live.replaceRecord(next);
+  applyRevertedTheme(record, next);
+  return { ok: true, result, record: next };
 }
 
 /** The theme the revert put back: the oldest newly reverted desktop.prefs change's "before" theme, since the oldest

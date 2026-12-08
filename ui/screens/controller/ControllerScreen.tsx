@@ -141,7 +141,7 @@ export default function ControllerScreen({ projectRoot }: Pick<SectionProps, "pr
               <input className="st-input" type="number" min={0.5} max={500} step={0.5} value={usd} onChange={(e) => setUsd(e.target.value)} />
             </Field>
           </div>
-          <Button type="submit">Start</Button>
+          <Button type="submit" disabled={reverting}>Start</Button>
           <ErrorText text={formError} />
         </Form>
       ) : null}

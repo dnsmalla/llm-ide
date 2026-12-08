@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { neverSetReason, sameValue } from "../engine/data-keys.ts";
+import { defaultRevertRefusal } from "../engine/revert.ts";
 import { DESKTOP_PREFS, ROUTING_TIERS, UI_PREFS } from "../engine/keys-settings.ts";
 import { DEFAULT_LOOP_DEFAULTS, DEFAULT_NOTIFY_PREFS, DEFAULT_REMOTE_SERVER } from "../../shell/host-prefs.ts";
 
@@ -104,4 +105,21 @@ test("no never-set name is a key id", () => {
   for (const k of [ROUTING_TIERS, UI_PREFS, DESKTOP_PREFS]) assert.equal(neverSetReason(k.id), null);
   for (const k of ["secrets.apiKey", "vault.x", "trust.workspace", "permission.rules", "usage.limits", "features", "team.members", "mcp.servers", "plugin.state", "hostApi.tls"])
     assert.ok(neverSetReason(k));
+});
+
+test("ui.prefs revert allows an unset field put back as null, and names an outside field", () => {
+  assert.equal(UI_PREFS.revertRefusal({ language: null }, { language: "ja" }, world), null);
+  assert.match(UI_PREFS.revertRefusal({ language: null, nativePlugins: true }, { language: "ja" }, world), /nativePlugins/);
+  assert.match(UI_PREFS.revertRefusal({ language: "xx" }, { language: "ja" }, world), /language/);
+});
+
+test("routing.tiers revert allows the empty table, and any other table through the default rule", () => {
+  assert.equal(ROUTING_TIERS.revertRefusal({ tiers: {}, features: {} }, validTable, world), null);
+  assert.equal(ROUTING_TIERS.revertRefusal(validTable, { tiers: {}, features: {} }, world), null);
+  assert.match(ROUTING_TIERS.revertRefusal({ tiers: { bogus: { provider: "anthropic", model: "m" } }, features: {} }, validTable, world), /bogus/);
+});
+
+test("desktop.prefs revert uses the default rule: its own fields only, and the same names", () => {
+  assert.equal(defaultRevertRefusal(DESKTOP_PREFS, { theme: "light" }, { theme: "dark" }, world), null);
+  assert.match(defaultRevertRefusal(DESKTOP_PREFS, { theme: "light", hostApiShell: true }, { theme: "dark" }, world), /same fields/);
 });

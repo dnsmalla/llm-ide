@@ -6,6 +6,7 @@ import { decodeRoutingSave, decodeRoutingTiers, decodeUserPrefs } from "../../se
 import { EXTRA_TIERS, TIERS, modelIdProblem } from "../../settings/routing-model.ts";
 import { decodePrefsView } from "../../shell/host-prefs.ts";
 import type { DataKey, KeyEnv, KeyWorld } from "./data-keys.ts";
+import { defaultRevertRefusal, definedNames } from "./revert.ts";
 
 const ROUTING_FIELDS = ["tiers", "features"];
 const UI_FIELDS = ["language", "bilingual"];
@@ -56,6 +57,11 @@ function routingTableProblem(value: Record<string, unknown>): string | null {
   return null;
 }
 
+function isEmptyTable(value: unknown): boolean {
+  if (!isRecord(value) || Object.keys(value).sort().join() !== "features,tiers") return false;
+  return [value.tiers, value.features].every((map) => isRecord(map) && Object.keys(map).length === 0);
+}
+
 function routingCheck(value: unknown): string | null {
   const shape = namedFields(value, ROUTING_FIELDS, "routing.tiers");
   if (shape !== null || !isRecord(value)) return shape;
@@ -73,6 +79,11 @@ export const ROUTING_TIERS: DataKey = {
     const table = decodeRoutingTiers(await env.core.request("/kb/routing-tiers", { method: "GET" }));
     return { tiers: table.tiers, features: table.features };
   },
+  /** The table before any routing was saved (both maps empty) is what a revert puts back by deleting the row. */
+  revertRefusal(before: unknown, after: unknown, world: KeyWorld) {
+    if (isEmptyTable(before)) return null;
+    return defaultRevertRefusal(ROUTING_TIERS, before, after, world);
+  },
   async write(env: KeyEnv, value: unknown) {
     if (!isRecord(value)) throw new Error("routing.tiers: the value is not a routing table");
     const body = { tiers: value.tiers, features: value.features };
@@ -89,6 +100,20 @@ export const UI_PREFS: DataKey = {
   id: "ui.prefs",
   describe: "UI and LLM output language (language) and bilingual output (bilingual, true or false).",
   example: { language: "ja" },
+  /** A recorded "before" may name only the two fields, and a field that was unset (null) is put back as unset. */
+  revertRefusal(before: unknown, after: unknown, world: KeyWorld) {
+    if (!isRecord(before) || !isRecord(after)) return "ui.prefs values must be objects.";
+    const names = definedNames(before);
+    const outside = names.find((k) => !UI_FIELDS.includes(k));
+    if (outside !== undefined) return `ui.prefs cannot set "${outside}" on revert: only ${UI_FIELDS.join(", ")} are allowed.`;
+    if (names.join() !== definedNames(after).join()) return "the recorded values do not name the same fields.";
+    for (const k of names) {
+      if (before[k] === null) continue;
+      const reason = UI_PREFS.check({ [k]: before[k] }, world);
+      if (reason !== null) return reason;
+    }
+    return null;
+  },
   check(value: unknown) {
     const shape = namedFields(value, UI_FIELDS, "ui.prefs");
     if (shape !== null || !isRecord(value)) return shape;

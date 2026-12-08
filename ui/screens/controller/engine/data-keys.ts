@@ -41,6 +41,12 @@ export interface DataKey {
   write(env: KeyEnv, value: unknown): Promise<void>;
   /** Only for a key whose `read` can be null: puts "nothing stored" back. */
   remove?(env: KeyEnv, value: unknown): Promise<void>;
+  /**
+   * Revert only: null when writing `before` back over `after` is allowed, else the reason. `before` is null when
+   * nothing was stored before the run. Both values come from a file on disk and are untrusted.
+   * A key without it gets the default rule in revert.ts.
+   */
+  revertRefusal?(before: unknown, after: unknown, world: KeyWorld): string | null;
 }
 
 // NOTE: these are prefixes of a key id, matched case-insensitively. Secrets, trust, permissions, usage limits,

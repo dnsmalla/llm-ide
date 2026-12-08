@@ -201,6 +201,23 @@ async function readStore(fs: LoopFs): Promise<{ store: LoopProjectStore; hash: s
   return { store: load.store, hash: load.hash };
 }
 
+/**
+ * Why writing `before` back over `after` is refused, or null. A "before" of null means the run added the loop, so
+ * putting it back removes it: allowed only if the controller could have created that loop. Otherwise the change from
+ * `before` to `after` must itself be one the controller may make, so the write-back touches nothing a plan could not.
+ */
+function loopRevertRefusal(before: unknown, after: unknown, world: KeyWorld): string | null {
+  const refusal = valueRefusal(after);
+  if (refusal !== null || !isRecord(after) || typeof after.id !== "string") return refusal ?? ID_REFUSAL;
+  const id = after.id;
+  const others = world.loops.filter((l) => l.id !== id);
+  if (before === null || before === undefined) return LOOP_DEFINITION.check(after, { ...world, loops: others });
+  const old = decodeLoopValue(before);
+  if (old === null) return valueRefusal(before) ?? NOT_A_LOOP;
+  if (old.id !== id) return "the recorded values name different loops.";
+  return LOOP_DEFINITION.check(after, { ...world, loops: [...others, old] });
+}
+
 export const LOOP_DEFINITION: DataKey = {
   id: "loop.definition",
   describe: "One Loop, added or changed by id. For an existing loop send its id and only the fields to change (name, goal, acceptanceCriteria, runsOnSchedule, inputPath). Existing steps, commands and review settings cannot change.",
@@ -208,6 +225,7 @@ export const LOOP_DEFINITION: DataKey = {
   // Every rule sees the canonical form, so a partial value is checked as the loop it would become.
   check: (value, world) => loopRefusal(canonicalLoop(value, world), world),
   normal: canonicalLoop,
+  revertRefusal: loopRevertRefusal,
   async read(env: KeyEnv, value: unknown) {
     const loop = decodeLoopValue(value);
     if (loop === null) return null;
