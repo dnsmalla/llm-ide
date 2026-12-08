@@ -149,3 +149,17 @@ test("a key whose check throws is a problem with the error's message", () => {
   const p = checkPlan(plan(dataStep("fake.key", 1)), world, [fake]);
   assert.deepEqual(p, [{ step: 1, reason: "boom" }]);
 });
+
+test("a loop can be changed only once in a plan", () => {
+  const partial = (id, name) => dataStep("loop.definition", { id, name });
+  const twice = checkPlan(plan(partial(testLoopId, "A"), partial(testLoopId, "B")), world, DATA_KEYS);
+  assert.deepEqual(twice, [{ step: 2, reason: "A loop can be changed only once in a plan." }]);
+  assert.deepEqual(checkPlan(plan(partial("unapproved", "A"), partial("humanReview", "B")), world, DATA_KEYS), []);
+});
+
+test("a second change to a loop is refused even when the first step had a problem of its own", () => {
+  const bad = dataStep("loop.definition", { id: testLoopId, scopeGlobs: ["**"] });
+  const p = checkPlan(plan(bad, dataStep("loop.definition", { id: testLoopId, name: "B" })), world, DATA_KEYS);
+  assert.match(p.find((x) => x.step === 1)?.reason ?? "", /scopeGlobs/);
+  assert.deepEqual(p.find((x) => x.step === 2), { step: 2, reason: "A loop can be changed only once in a plan." });
+});

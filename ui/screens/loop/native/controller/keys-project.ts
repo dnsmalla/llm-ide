@@ -2,7 +2,7 @@
 // check is a security boundary: it decides what a plan may change without a person, so every refusal names the field.
 import { isRecord } from "../../../../kit/src/decode.ts";
 import { isFactoryLoop } from "../factory.ts";
-import { decodeConfig, decodeDefinition, LOOP_SCHEMA_VERSION, type LoopDefinition, type LoopProjectStore, type LoopStage } from "../model.ts";
+import { decodeConfig, decodeDefinition, decodeStage, LOOP_SCHEMA_VERSION, type LoopDefinition, type LoopProjectStore, type LoopStage } from "../model.ts";
 import { loadSchedule, saveSchedule } from "../loop-schedule.ts";
 import { loadLoops, saveLoops, type LoopFs } from "../store.ts";
 import { defaultTaskState, loadTaskState, saveTaskState, type TaskConfig } from "../../../tasks/store.ts";
@@ -48,8 +48,20 @@ function valueRefusal(value: unknown): string | null {
   return hasId ? null : ID_REFUSAL;
 }
 
+/**
+ * decodeDefinition, except that a boolean alwaysUseWorktree already in the object is kept. decodeDefinition reads a
+ * config with no isolationDefault mark as "on", so decoding an in-memory loop (which carries no mark) would flip a
+ * stored "off" to "on". The file always carries the mark, so the decoder itself is right for files.
+ */
+function decodeKeepingIsolation(value: unknown): LoopDefinition | null {
+  const decoded = decodeDefinition(value, LOOP_SCHEMA_VERSION);
+  if (decoded === null || !isRecord(value) || !isRecord(value.config)) return decoded;
+  const flag = value.config.alwaysUseWorktree;
+  return typeof flag === "boolean" ? { ...decoded, config: { ...decoded.config, alwaysUseWorktree: flag } } : decoded;
+}
+
 function decodeLoopValue(value: unknown): LoopDefinition | null {
-  return valueRefusal(value) === null ? decodeDefinition(value, LOOP_SCHEMA_VERSION) : null;
+  return valueRefusal(value) === null ? decodeKeepingIsolation(value) : null;
 }
 
 /** The first step that runs a command and is new or differs from the stored step with the same id, or null. */
@@ -103,46 +115,59 @@ function definedEntries(o: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 }
 
-/** A plan's stage list: an entry whose id is stored is that stored step with the entry's own fields laid over it. */
+/**
+ * A plan's stage list. An entry whose id is stored is that stored step with the entry's own fields laid over it; only
+ * a genuinely new step is decoded, since the stored steps are already in decoded form.
+ */
 function mergedStages(entries: readonly unknown[], stored: readonly LoopStage[]): unknown[] {
   const byId = new Map(stored.map((s) => [s.id, s]));
   return entries.map((entry) => {
     if (!isRecord(entry) || typeof entry.id !== "string") return entry;
     const before = byId.get(entry.id);
-    return before === undefined ? entry : { ...before, ...definedEntries(entry) };
+    if (before !== undefined) return { ...before, ...definedEntries(entry) };
+    return decodeStage(entry) ?? entry;
   });
 }
 
 /**
- * The stored loop with the value's fields laid over it. Every field the value names is kept, even one a plan may not
+ * The stored loop with the value's fields laid over it, without decoding the parts the value does not name: a stored
+ * field the value leaves out keeps its stored object. Every field the value names is kept, even one a plan may not
  * change, so that `check` still sees and refuses it.
  */
 function mergedLoop(value: Record<string, unknown>, stored: LoopDefinition): Record<string, unknown> {
   const { config: valueConfig, ...topLevel } = definedEntries(value);
-  const merged: Record<string, unknown> = { ...stored, ...topLevel };
-  if (valueConfig === undefined) return merged;
-  if (!isRecord(valueConfig)) {
-    merged.config = valueConfig;
-    return merged;
-  }
+  if (valueConfig === undefined) return { ...stored, ...topLevel };
+  if (!isRecord(valueConfig)) return { ...stored, ...topLevel, config: valueConfig };
   const config: Record<string, unknown> = { ...stored.config, ...definedEntries(valueConfig) };
   if (Array.isArray(valueConfig.stages)) config.stages = mergedStages(valueConfig.stages, stored.config.stages);
-  merged.config = config;
-  return merged;
+  return { ...stored, ...topLevel, config };
 }
 
 /**
  * The canonical form of a loop value: what `write` stores and `read` returns. A value naming an existing loop is that
- * loop with the value's fields laid over it, so a plan can send only the fields it changes.
+ * loop as stored, with the value's fields laid over it, so a plan can send only the fields it changes.
  */
 function canonicalLoop(value: unknown, world: KeyWorld): unknown {
   if (!isRecord(value) || typeof value.id !== "string" || value.id.trim() === "") return value;
   const id = value.id;
   const found = world.loops.find((l) => l.id === id);
-  if (found === undefined) return decodeDefinition(value, LOOP_SCHEMA_VERSION) ?? value;
-  const stored = decodeDefinition(found, LOOP_SCHEMA_VERSION);
-  if (stored === null) return value;
-  return decodeDefinition(mergedLoop(value, stored), LOOP_SCHEMA_VERSION) ?? value;
+  if (found === undefined) return decodeKeepingIsolation(value) ?? value;
+  return mergedLoop(value, found);
+}
+
+/** True when a step is of a kind this build does not know (a newer build wrote it, or the plan named an unknown kind). */
+function hasUnknownStep(loop: LoopDefinition): boolean {
+  return loop.config.stages.some((s) => s.kind === "unsupported");
+}
+
+/** The first step id a loop names twice, or null. Two steps with one id would be read as one by the stored-step rules. */
+function repeatedStageId(loop: LoopDefinition): string | null {
+  const seen = new Set<string>();
+  for (const stage of loop.config.stages) {
+    if (seen.has(stage.id)) return stage.id;
+    seen.add(stage.id);
+  }
+  return null;
 }
 
 function loopRefusal(value: unknown, world: KeyWorld): string | null {
@@ -154,7 +179,13 @@ function loopRefusal(value: unknown, world: KeyWorld): string | null {
   }
   // Both sides go through the decoder, so a field the decoder defaults (issueTrail, say) is equal on both.
   const found = world.loops.find((l) => l.id === loop.id);
-  const stored = found === undefined ? undefined : decodeDefinition(found, LOOP_SCHEMA_VERSION) ?? undefined;
+  const stored = found === undefined ? undefined : decodeKeepingIsolation(found) ?? undefined;
+  if (stored !== undefined && hasUnknownStep(stored)) {
+    return `“${stored.name}” has a step this build does not know (a newer version wrote it): the controller does not change it.`;
+  }
+  if (hasUnknownStep(loop)) return `“${loop.name}” has a step of an unknown step kind: the controller cannot add or change one.`;
+  const repeated = repeatedStageId(loop);
+  if (repeated !== null) return `step "${repeated}" is named more than once: each step may appear only once in a loop.`;
   return commandRefusal(loop, stored)
     ?? envSetupRefusal(loop, stored)
     ?? (stored === undefined
@@ -172,16 +203,8 @@ async function readStore(fs: LoopFs): Promise<{ store: LoopProjectStore; hash: s
 
 export const LOOP_DEFINITION: DataKey = {
   id: "loop.definition",
-  describe: "One Loop, added or replaced by id: a full loop definition. Existing commands and review settings cannot change.",
-  example: {
-    id: "docs",
-    name: "Docs",
-    goal: "Keep the docs in step with the code",
-    acceptanceCriteria: null,
-    runsOnSchedule: false,
-    inputPath: "",
-    config: { stages: [{ id: "docs/review", name: "Review docs", kind: "skill", skillId: "skills/writing-plans", enabled: true, order: 0 }] },
-  },
+  describe: "One Loop, added or changed by id. For an existing loop send its id and only the fields to change (name, goal, acceptanceCriteria, runsOnSchedule, inputPath). Existing steps, commands and review settings cannot change.",
+  example: { id: "<loop id>", runsOnSchedule: true },
   // Every rule sees the canonical form, so a partial value is checked as the loop it would become.
   check: (value, world) => loopRefusal(canonicalLoop(value, world), world),
   normal: canonicalLoop,

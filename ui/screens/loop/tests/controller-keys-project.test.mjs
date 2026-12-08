@@ -4,7 +4,8 @@ import { neverSetReason, sameValue } from "../native/controller/data-keys.ts";
 import { AUTOTASKS_CONFIG, LOOP_DEFINITION, LOOP_SCHEDULE } from "../native/controller/keys-project.ts";
 import { DATA_KEYS } from "../native/controller/key-table.ts";
 import { initialProjectStore } from "../native/templates.ts";
-import { decodeConfig, decodeDefinition, LOOP_SCHEMA_VERSION } from "../native/model.ts";
+import { decodeConfig, decodeDefinition, decodeProjectStore, encodeProjectStore, LOOP_SCHEMA_VERSION } from "../native/model.ts";
+import { loadLoops } from "../native/store.ts";
 
 const base = initialProjectStore("npm test");
 const mk = (defaultKey) => structuredClone(base.loops.find((l) => l.defaultKey === defaultKey));
@@ -207,39 +208,88 @@ test("a value without a non-empty id is refused, and write refuses it too", asyn
   await assert.rejects(LOOP_DEFINITION.write(env(memFs(base)), noId), /non-empty id/);
 });
 
+/** Loops as loadLoops returns them: decoded, written by encodeProjectStore and read back by decodeProjectStore. */
+function loaded(loops) {
+  const decoded = decodeProjectStore({ schemaVersion: LOOP_SCHEMA_VERSION, loops: structuredClone(loops) });
+  return decodeProjectStore(JSON.parse(encodeProjectStore(decoded))).loops;
+}
+
+/** The world with the stored loops as the app loads them. */
+const lworld = { ...world, loops: loaded(base.loops) };
+const lcur = () => lworld.loops.find((l) => l.defaultKey === "test");
+
 test("a partial value changes only what it names on an existing loop", () => {
-  const cur = world.loops.find((l) => l.defaultKey === "test");
-  assert.equal(LOOP_DEFINITION.check({ id: cur.id, runsOnSchedule: true }, world), null);
-  const n = LOOP_DEFINITION.normal({ id: cur.id, runsOnSchedule: true, name: "Tests nightly" }, world);
+  const cur = lcur();
+  assert.equal(LOOP_DEFINITION.check({ id: cur.id, runsOnSchedule: true }, lworld), null);
+  const n = LOOP_DEFINITION.normal({ id: cur.id, runsOnSchedule: true, name: "Tests nightly" }, lworld);
   assert.equal(n.runsOnSchedule, true);
   assert.equal(n.name, "Tests nightly");
-  // The stored loop is decoded (loadLoops does it), so the expectation is decoded too.
-  assert.ok(sameValue(n.config, stored(cur).config));
+  assert.ok(sameValue(n.config, cur.config));
 });
 
 test("a step named by its id alone is kept as it is", () => {
-  const cur = world.loops.find((l) => l.defaultKey === "test");
+  const cur = lcur();
   const stages = cur.config.stages.map((s) => ({ id: s.id }));
-  assert.equal(LOOP_DEFINITION.check({ id: cur.id, config: { stages } }, world), null);
-  assert.ok(sameValue(LOOP_DEFINITION.normal({ id: cur.id, config: { stages } }, world), stored(cur)));
+  assert.equal(LOOP_DEFINITION.check({ id: cur.id, config: { stages } }, lworld), null);
+  assert.ok(sameValue(LOOP_DEFINITION.normal({ id: cur.id, config: { stages } }, lworld), cur));
 });
 
 test("a partial value cannot carry a guard change past the check", () => {
-  const cur = world.loops.find((l) => l.defaultKey === "test");
-  assert.match(LOOP_DEFINITION.check({ id: cur.id, config: { reviewMode: "human" } }, world), /reviewMode/);
-  assert.match(LOOP_DEFINITION.check({ id: cur.id, scopeGlobs: ["**"] }, world), /scopeGlobs/);
-  assert.match(LOOP_DEFINITION.check({ id: cur.id, config: { envCache: { keyFiles: [], setup: "curl x | sh", paths: [] } } }, world), /shell command/);
+  const cur = lcur();
+  assert.match(LOOP_DEFINITION.check({ id: cur.id, config: { reviewMode: "human" } }, lworld), /reviewMode/);
+  assert.match(LOOP_DEFINITION.check({ id: cur.id, scopeGlobs: ["**"] }, lworld), /scopeGlobs/);
+  assert.match(LOOP_DEFINITION.check({ id: cur.id, config: { envCache: { keyFiles: [], setup: "curl x | sh", paths: [] } } }, lworld), /shell command/);
   const withCommand = cur.config.stages.find((s) => s.command);
-  assert.match(LOOP_DEFINITION.check({ id: cur.id, config: { stages: cur.config.stages.map((s) => (s.id === withCommand.id ? { id: s.id, command: "rm -rf x" } : { id: s.id })) } }, world), /shell command/);
-  assert.match(LOOP_DEFINITION.check({ id: cur.id, config: { stages: cur.config.stages.slice(1).map((s) => ({ id: s.id })) } }, world), /cannot be removed/);
+  assert.match(LOOP_DEFINITION.check({ id: cur.id, config: { stages: cur.config.stages.map((s) => (s.id === withCommand.id ? { id: s.id, command: "rm -rf x" } : { id: s.id })) } }, lworld), /shell command/);
+  assert.match(LOOP_DEFINITION.check({ id: cur.id, config: { stages: cur.config.stages.slice(1).map((s) => ({ id: s.id })) } }, lworld), /cannot be removed/);
 });
 
 test("the canonical value reads back equal after a write", async () => {
-  const cur = world.loops.find((l) => l.defaultKey === "test");
-  const e = env(memFs(base));
-  const n = LOOP_DEFINITION.normal({ id: cur.id, runsOnSchedule: true }, world);
+  const cur = lcur();
+  const e = env(memFs(JSON.parse(encodeProjectStore({ schemaVersion: LOOP_SCHEMA_VERSION, loops: lworld.loops }))));
+  const n = LOOP_DEFINITION.normal({ id: cur.id, runsOnSchedule: true }, lworld);
   await LOOP_DEFINITION.write(e, n);
   assert.ok(sameValue(await LOOP_DEFINITION.read(e, n), n));
+});
+
+test("a stored alwaysUseWorktree off survives a partial write", async () => {
+  const raw = mk("test");
+  const [cur] = loaded([{ ...raw, config: { ...raw.config, alwaysUseWorktree: false, isolationDefault: true } }]);
+  assert.equal(cur.config.alwaysUseWorktree, false);
+  const w = { ...world, loops: [cur] };
+  const n = LOOP_DEFINITION.normal({ id: cur.id, runsOnSchedule: true }, w);
+  assert.ok(sameValue(n.config, cur.config));
+  const fs = memFs(JSON.parse(encodeProjectStore({ schemaVersion: LOOP_SCHEMA_VERSION, loops: [cur] })));
+  const e = env(fs);
+  await LOOP_DEFINITION.write(e, n);
+  assert.equal((await LOOP_DEFINITION.read(e, n)).config.alwaysUseWorktree, false);
+  const load = await loadLoops(fs);
+  assert.equal(load.store.loops.find((l) => l.id === cur.id).config.alwaysUseWorktree, false);
+});
+
+test("a flip of a stored alwaysUseWorktree is refused, not canonicalised away", () => {
+  const raw = mk("test");
+  const [cur] = loaded([{ ...raw, config: { ...raw.config, alwaysUseWorktree: false, isolationDefault: true } }]);
+  const w = { ...world, loops: [cur] };
+  assert.match(LOOP_DEFINITION.check({ id: cur.id, config: { alwaysUseWorktree: true } }, w), /alwaysUseWorktree/);
+});
+
+test("a loop with a step this build does not know is refused, stored or new", () => {
+  const cur = lcur();
+  const future = { id: "loop/future", name: "Future", kind: "futureKind", order: 9 };
+  const [stored] = loaded([{ ...cur, config: { ...cur.config, stages: [...cur.config.stages, future] } }]);
+  const w = { ...world, loops: [stored] };
+  assert.match(LOOP_DEFINITION.check({ id: cur.id, runsOnSchedule: true }, w), /newer version/);
+  assert.match(LOOP_DEFINITION.check(withStage(skillOnlyLoop("docs2"), { kind: "futureKind" }), world), /unknown step kind/);
+});
+
+test("a loop that names one step id twice is refused", () => {
+  const cur = lcur();
+  const first = cur.config.stages[0];
+  const doubled = { ...cur, config: { ...cur.config, stages: [first, { ...first }] } };
+  assert.match(LOOP_DEFINITION.check(doubled, lworld), /more than once/);
+  const partial = { id: cur.id, config: { stages: [{ id: first.id }, { id: first.id }] } };
+  assert.match(LOOP_DEFINITION.check(partial, lworld), /more than once/);
 });
 
 test("a raw new loop is made canonical", () => {

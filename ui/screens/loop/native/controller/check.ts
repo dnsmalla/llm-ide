@@ -127,13 +127,21 @@ function stepReason(
 export function checkPlan(plan: ControllerPlan, world: CheckWorld, keys: readonly DataKey[]): PlanProblem[] {
   const problems: PlanProblem[] = [];
   const made = new Set<string>();
+  // NOTE: a second write to one loop would be canonicalised from the loop as it was before the run, silently undoing the
+  // first write, so a loop is changed at most once per plan. Counted even when the first step had a problem.
+  const changed = new Set<string>();
   plan.steps.forEach((step, index) => {
+    const loopId = madeLoopId(step);
+    if (loopId !== null && changed.has(loopId)) {
+      problems.push({ step: index + 1, reason: "A loop can be changed only once in a plan." });
+      return;
+    }
+    if (loopId !== null) changed.add(loopId);
     const reason = safeReason(() => stepReason(step, made, keys, world));
     if (reason !== null) {
       problems.push({ step: index + 1, reason });
       return;
     }
-    const loopId = madeLoopId(step);
     // An id that a stored loop already has is a rewrite, not a new loop: it keeps the approval and review rules.
     if (loopId !== null && !world.loops.some((l) => l.id === loopId)) made.add(loopId);
   });
