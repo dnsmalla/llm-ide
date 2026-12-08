@@ -23,7 +23,7 @@ import { resolveModel as usageDecision } from '../../kb/usage.mjs';
 import { listIncidents } from '../../kb/incidents.mjs';
 import { ingestMeeting } from '../../kb/meetings.mjs';
 import { finalizeSession, liveAckEnabled } from '../live-sessions.mjs';
-import { BUILTIN_AREAS, MAX_CUSTOM_AGENTS, collectRepoStatus, overallOf, parseCustomAgent } from '../repo-status.mjs';
+import { BUILTIN_AREAS, MAX_CUSTOM_AGENTS, collectRepoStatus, overallOf, parseCustomAgent, parseAgentProfile, defaultSkillFor } from '../repo-status.mjs';
 import { routeQuestion } from '../meeting-route.mjs';
 
 // The prompt text lives in schema/prompts/status-meeting.md; its version is recorded on each usage row.
@@ -59,14 +59,35 @@ const list = (v) => (Array.isArray(v) ? v : []);
 const fail = (code, message) => Object.assign(new Error(message), { code });
 
 /** The name an agent speaks under: a built-in area's fixed name, or the name the user gave a folder agent. */
-const speakerOf = (report) => (report.area === 'folder' ? report.name : SPEAKERS[report.area]);
+const speakerOf = (report) => report.name || (report.area === 'folder' ? report.name : SPEAKERS[report.area]);
 
 /**
  * Who attends, from the task's args: the built-in agents the caller kept (all four when it names none) and its folder
  * agents ("Name=folder"). A name is used once: no two agents, and no agent and the Moderator or the Note taker, speak
  * under the same name.
  */
+const MAX_PROFILES = 8;
+
+/** The desktop's per-agent profiles, when it sent them. Null when it sent the legacy area/folder args. */
+function profilesOf(args) {
+  if (!Array.isArray(args.profiles)) return null;
+  const taken = new Set([MODERATOR, NOTE_TAKER, 'You'].map((name) => name.toLowerCase()));
+  const profiles = [];
+  for (const raw of args.profiles.slice(0, MAX_PROFILES)) {
+    const profile = parseAgentProfile(raw);
+    if (!profile || taken.has(profile.name.toLowerCase())) {
+      throw fail('TASK_BAD_ARG', 'An agent needs a unique name, a valid source, and a skill id when one is given.');
+    }
+    taken.add(profile.name.toLowerCase());
+    profiles.push(profile);
+  }
+  if (profiles.length === 0) throw fail('TASK_BAD_ARG', 'The meeting needs at least one agent.');
+  return profiles;
+}
+
 export function attendeesOf(args = {}) {
+  const profiles = profilesOf(args);
+  if (profiles) return { profiles };
   const agents = Array.isArray(args.agents) ? BUILTIN_AREAS.filter((area) => args.agents.includes(area)) : [...BUILTIN_AREAS];
   // "You" is the user's own name in the chat of the interactive meeting.
   const taken = new Set([MODERATOR, NOTE_TAKER, 'You', ...Object.values(SPEAKERS)].map((name) => name.toLowerCase()));
@@ -81,6 +102,15 @@ export function attendeesOf(args = {}) {
   }
   if (agents.length + custom.length === 0) throw fail('TASK_BAD_ARG', 'The meeting needs at least one agent.');
   return { agents, custom };
+}
+
+/** The unified profile list for either arg shape. */
+function profilesFor(attending) {
+  if (Array.isArray(attending.profiles)) return attending.profiles;
+  return [
+    ...attending.agents.map((area) => ({ name: SPEAKERS[area], source: area, folder: '', skillId: defaultSkillFor(area), template: '' })),
+    ...attending.custom.map((c) => ({ name: c.name, source: 'folder', folder: c.folder, skillId: defaultSkillFor('folder'), template: '' })),
+  ];
 }
 
 /** The model's reply as minutes, or null when it is not a usable meeting (every attending agent must have spoken). */
@@ -221,10 +251,8 @@ function fileLines({ userId, title, said, startedAt, participants, meta, deps, s
 async function answerQuestion({ userId, projectRoot, args, attending, signal, deps }) {
   const question = typeof args.ask === 'string' ? args.ask.trim().slice(0, MAX_QUESTION) : '';
   if (!question) throw fail('TASK_BAD_ARG', 'Ask the agents a question.');
-  const here = [
-    ...attending.agents.map((area) => ({ speaker: SPEAKERS[area], area })),
-    ...attending.custom.map((custom) => ({ speaker: custom.name, area: 'folder', folder: custom.folder, custom })),
-  ];
+  const profiles = profilesFor(attending);
+  const here = profiles.map((profile) => ({ speaker: profile.name, area: profile.source, folder: profile.folder, profile }));
   const who = routeQuestion(question, typeof args.to === 'string' ? args.to : '', here);
   if (!who) {
     const say = `Who should answer? In this meeting: ${here.map((a) => a.speaker).join(', ')}. Call one by name.`;
@@ -235,8 +263,11 @@ async function answerQuestion({ userId, projectRoot, args, attending, signal, de
     git: deps.git,
     selfHealOn: config.selfHeal,
     incidents: config.selfHeal && who.area === 'selfHeal' ? (deps.listIncidents ?? listIncidents)(userId) : [],
-    agents: who.custom ? [] : [who.area],
-    custom: who.custom ? [who.custom] : [],
+    ...(Array.isArray(attending.profiles)
+      ? { profiles: [who.profile] }
+      : who.area === 'folder'
+        ? { agents: [], custom: [{ name: who.speaker, folder: who.folder }] }
+        : { agents: [who.area], custom: [] }),
   });
   // Stopped while the evidence was read: no model call for an answer nobody waits for.
   if (signal?.aborted) throw fail('cancelled', 'cancelled');
@@ -315,10 +346,9 @@ export async function runStatusMeeting({ userId, projectRoot, args = {}, signal,
     git: deps.git,
     selfHealOn: config.selfHeal,
     incidents: config.selfHeal ? (deps.listIncidents ?? listIncidents)(userId) : [],
-    agents: attending.agents,
-    custom: attending.custom,
+    ...(Array.isArray(attending.profiles) ? { profiles: attending.profiles } : { agents: attending.agents, custom: attending.custom }),
   });
-  const names = reports.map(speakerOf);
+  const names = reports.map((r) => r.name || speakerOf(r));
   const overall = overallOf(reports);
   const warnings = [];
   let minutes = null;

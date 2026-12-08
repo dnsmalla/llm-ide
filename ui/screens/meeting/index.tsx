@@ -25,6 +25,11 @@ export default function Meeting({ active, projectRoot }: SectionProps) {
     allowProject: (root) => allowProjectFolder(core, root),
     readAgents: (root) => readAgents(root),
     writeAgents: (root, agents) => writeAgents(root, agents),
+    listSkills: async () => {
+      const body = await core.request<{ skills?: Array<{ id?: unknown; name?: unknown }> } | null>("/kb/agent/skill-library", { timeoutMs: 5000 });
+      const list = Array.isArray(body?.skills) ? body.skills : [];
+      return list.flatMap((s) => (typeof s?.id === "string" && s.id ? [{ id: s.id, name: typeof s.name === "string" ? s.name : s.id }] : []));
+    },
     voice: createVoice(),
     readSound: () => readSound(),
     writeSound: (prefs) => writeSound(prefs),

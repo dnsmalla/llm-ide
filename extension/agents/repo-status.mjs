@@ -209,6 +209,43 @@ export function parseCustomAgent(entry) {
   return bad ? null : { name, folder };
 }
 
+/** The evidence sources an agent can be built on. `folder` is the generic one; the rest are the collectors below. */
+export const AGENT_SOURCES = Object.freeze(['docs', 'code', 'graph', 'selfHeal', 'folder']);
+const SKILL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,299}$/;
+const MAX_TEMPLATE_CHARS = 4000;
+
+/** The role skill an agent gets when the caller names none. */
+export function defaultSkillFor(source) {
+  return source === 'selfHeal' ? 'skills/meeting-self-heal' : source === 'folder' ? 'skills/meeting-folder' : `skills/meeting-${source}`;
+}
+
+/**
+ * One agent definition from the desktop: `{ name, source, folder?, skillId?, template? }`.
+ * Accepts the object or its JSON string (task args are strings). Null when it is not usable.
+ */
+export function parseAgentProfile(raw) {
+  let v = raw;
+  if (typeof v === 'string') {
+    try { v = JSON.parse(v); } catch { return null; }
+  }
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+  const name = typeof v.name === 'string' ? v.name.trim() : '';
+  if (!AGENT_NAME_RE.test(name)) return null;
+  const source = AGENT_SOURCES.includes(v.source) ? v.source : null;
+  if (!source) return null;
+  let folder = '';
+  if (source === 'folder') {
+    folder = typeof v.folder === 'string' ? v.folder.trim().replace(/\\/g, '/').replace(/^(\.\/)+/, '').replace(/\/+$/, '') || '.' : '.';
+    const bad = folder.length > 160 || /^[/~:-]/.test(folder) || /^[A-Za-z]:/.test(folder)
+      || folder.split('/').includes('..') || [...folder].some((c) => c.charCodeAt(0) < 32);
+    if (bad) return null;
+  }
+  const skillId = typeof v.skillId === 'string' && v.skillId.trim() ? v.skillId.trim() : defaultSkillFor(source);
+  if (!SKILL_ID_RE.test(skillId)) return null;
+  const template = typeof v.template === 'string' ? v.template.slice(0, MAX_TEMPLATE_CHARS) : '';
+  return { name, source, folder, skillId, template };
+}
+
 /** A folder agent's evidence: what git says about one folder. `git` is bound to the repository: (args) => Promise<string | null>. */
 export async function collectFolder({ name, folder }, git) {
   const base = { area: 'folder', name, folder };
@@ -235,7 +272,7 @@ export async function collectFolder({ name, folder }, git) {
  * The reports for one project, in meeting order: the built-in agents named in `agents` (all four by default), then the
  * folder agents in `custom`. `git` is (cwd, args) => Promise<string | null>.
  */
-export async function collectRepoStatus({ projectRoot, git, incidents = [], selfHealOn = false, agents = BUILTIN_AREAS, custom = [] }) {
+export async function collectRepoStatus({ projectRoot, git, incidents = [], selfHealOn = false, agents = BUILTIN_AREAS, custom = [], profiles = null }) {
   const repo = findRepo(projectRoot);
   const inRepo = (args) => (repo ? git(repo.root, args) : Promise.resolve(null));
   const name = basename(projectRoot);
@@ -245,8 +282,6 @@ export async function collectRepoStatus({ projectRoot, git, incidents = [], self
     graph: () => collectGraph(projectRoot, inRepo),
     selfHeal: () => collectSelfHeal(incidents, selfHealOn),
   };
-  const reports = [];
-  for (const area of BUILTIN_AREAS) if (agents.includes(area)) reports.push(await builtin[area]());
   // A folder agent's folder is relative to the PROJECT (what the user sees); git runs in the repository, which can be
   // a clone under code/. A folder outside that clone is not git's to describe.
   const inClone = (folder) => {
@@ -254,6 +289,24 @@ export async function collectRepoStatus({ projectRoot, git, incidents = [], self
     if (folder === repo.label) return '.';
     return folder.startsWith(`${repo.label}/`) ? folder.slice(repo.label.length + 1) : null;
   };
+  const reports = [];
+  if (Array.isArray(profiles)) {
+    const cache = new Map();
+    for (const profile of profiles) {
+      if (profile.source === 'folder') {
+        const folder = inClone(profile.folder);
+        const report = folder === null
+          ? { area: 'folder', name: profile.name, folder: profile.folder, status: 'unknown', facts: [`${profile.folder} is outside the repository ${repo?.label ?? ''}, so git has nothing to say about it.`] }
+          : { ...(await collectFolder({ name: profile.name, folder }, inRepo)), folder: profile.folder };
+        reports.push({ ...report, name: profile.name, skillId: profile.skillId, template: profile.template });
+        continue;
+      }
+      if (!cache.has(profile.source)) cache.set(profile.source, await builtin[profile.source]());
+      reports.push({ ...cache.get(profile.source), name: profile.name, skillId: profile.skillId, template: profile.template });
+    }
+    return { repo: repo && repo.label !== '.' ? `${name}/${repo.label}` : name, reports };
+  }
+  for (const area of BUILTIN_AREAS) if (agents.includes(area)) reports.push(await builtin[area]());
   for (const agent of custom) {
     const folder = inClone(agent.folder);
     reports.push(folder === null

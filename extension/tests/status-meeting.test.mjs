@@ -41,7 +41,16 @@ function harness({ runClaude, ackEnabled = true, tier = null, route = null, usag
   const deps = {
     git: async () => null,
     now: () => 1_800_000_000_000,
-    collect: async (input) => { seen.collect = input; return { repo: 'demo', reports }; },
+    collect: async (input) => {
+      seen.collect = input;
+      if (Array.isArray(input.profiles)) {
+        return {
+          repo: 'demo',
+          reports: input.profiles.map((p) => ({ area: p.source, name: p.name, skillId: p.skillId, template: p.template, status: 'ok', facts: [`${p.name}: evidence.`] })),
+        };
+      }
+      return { repo: 'demo', reports };
+    },
     // Settings → Model routing: the tier chosen for the `meeting` role, and the route that tier resolves to.
     tierName: () => tier,
     route: () => route,
@@ -57,8 +66,8 @@ function harness({ runClaude, ackEnabled = true, tier = null, route = null, usag
     finalize: (userId, sessionId, final) => { seen.finalized.push({ userId, sessionId, final }); return { sessionId, finalized: true }; },
     ingest: (userId, meeting) => { seen.ingested.push({ userId, meeting }); },
     ackEnabled: () => ackEnabled,
-    roleCard: (report) => `ROLE skills/meeting-${report.area === 'selfHeal' ? 'self-heal' : report.area}`,
-    roleCards: (reports) => `${reports.map((r) => `ROLE skills/meeting-${r.area === 'selfHeal' ? 'self-heal' : r.area}`).join('\n')}\nROLE skills/meeting-moderator`,
+    roleCard: (report) => `ROLE ${report.skillId ?? `skills/meeting-${report.area === 'selfHeal' ? 'self-heal' : report.area}`}${report.template ? ` TEMPLATE ${report.template}` : ''}`,
+    roleCards: (reports) => `${reports.map((r) => `ROLE ${r.skillId ?? `skills/meeting-${r.area === 'selfHeal' ? 'self-heal' : r.area}`}${r.template ? ` TEMPLATE ${r.template}` : ''}`).join('\n')}\nROLE skills/meeting-moderator`,
   };
   return { seen, deps, run: (over = {}) => runStatusMeeting({ userId: 'u1', projectRoot: '/p', deps, ...over }) };
 }
@@ -474,4 +483,35 @@ test('the save id depends on the owner, the project and the lines', () => {
   assert.equal(chatSaveId('u1', 'demo', lines), id);
   assert.notEqual(chatSaveId('u2', 'demo', lines), id, 'another account never shares an id');
   assert.notEqual(chatSaveId('u1', 'other', lines), id);
+});
+
+
+test('profiles: an agent keeps its own name, skill and template through the meeting and the ask path', async () => {
+  const profile = JSON.stringify({ name: 'Security', source: 'code', skillId: 'skills/code-review', template: 'Name one risky file.' });
+  const h = harness({
+    runClaude: async (prompt) => prompt.includes('The user\'s question:')
+      ? 'One risky file: extension/server.mjs.'
+      : JSON.stringify({ turns: [{ speaker: 'Security', text: 'One file changed.' }], summary: 'One change.', conflicts: [], actions: [] }),
+  });
+  const out = await h.run({ args: { profiles: [profile] } });
+  assert.deepEqual(h.seen.collect.profiles.map((p) => [p.name, p.skillId, p.template]), [['Security', 'skills/code-review', 'Name one risky file.']]);
+  assert.match(h.seen.prompts[0], /TEMPLATE Name one risky file\./);
+  assert.equal(out.result.reports[0].name, 'Security');
+
+  const asked = await h.run({ args: { profiles: [profile], ask: 'Security, what is uncommitted?' } });
+  assert.deepEqual(h.seen.collect.profiles.map((p) => p.name), ['Security']);
+  assert.match(h.seen.prompts.at(-1), /ROLE skills\/code-review TEMPLATE Name one risky file\./);
+  assert.equal(asked.result.speaker, 'Security');
+});
+
+test('profiles: two agents can share a source with different skills, and invalid profiles are refused', async () => {
+  const h = harness({ runClaude: async () => JSON.stringify({ turns: [{ speaker: 'Docs A', text: 'A.' }, { speaker: 'Docs B', text: 'B.' }], summary: 'Two.', conflicts: [], actions: [] }) });
+  const out = await h.run({ args: { profiles: [
+    JSON.stringify({ name: 'Docs A', source: 'docs', skillId: 'skills/meeting-docs', template: '' }),
+    JSON.stringify({ name: 'Docs B', source: 'docs', skillId: 'skills/meeting-intelligence', template: 'Short.' }),
+  ] } });
+  assert.equal(out.result.reports.length, 2);
+  assert.deepEqual(h.seen.collect.profiles.map((p) => p.skillId), ['skills/meeting-docs', 'skills/meeting-intelligence']);
+  assert.throws(() => attendeesOf({ profiles: ['{not json'] }), { code: 'TASK_BAD_ARG' });
+  assert.throws(() => attendeesOf({ profiles: [JSON.stringify({ name: 'Moderator', source: 'docs' })] }), { code: 'TASK_BAD_ARG' });
 });

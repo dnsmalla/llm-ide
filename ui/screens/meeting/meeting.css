@@ -114,3 +114,13 @@
   .mt-setup-body { overflow: visible; }
   .mt-chat { min-height: 480px; max-height: 85vh; }
 }
+
+/* The agent editor is a modal over the meeting, not a form under the list: the setup panel stays in place and
+   Save/Cancel close it. Fixed positioning is what keeps it out of the setup's scrolling body. */
+.mt-modal-backdrop { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgb(0 0 0 / 55%); }
+.mt-modal { display: flex; flex-direction: column; width: min(560px, 100%); max-height: min(86vh, 760px); border: 1px solid var(--tok-color-border); border-radius: 14px; background: var(--tok-color-surface); box-shadow: 0 24px 64px rgb(0 0 0 / 35%); }
+.mt-modal-head { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--tok-color-border); }
+.mt-modal-title { margin: 0; font-size: 15px; font-weight: 600; }
+.mt-modal-body { display: flex; flex-direction: column; min-height: 0; padding: 14px 16px; overflow-y: auto; }
+.mt-modal-body form, .mt-agent-form { display: flex; flex-direction: column; gap: 10px; }
+.mt-modal .mt-actions { justify-content: flex-end; padding-top: 4px; }

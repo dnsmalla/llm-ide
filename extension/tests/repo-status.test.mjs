@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   collectCode, collectDocs, collectGraph, collectSelfHeal, collectRepoStatus, collectFolder, findRepo, linkTargets, overallOf,
-  parseCustomAgent,
+  parseCustomAgent, parseAgentProfile, defaultSkillFor,
 } from '../agents/repo-status.mjs';
 
 // A canned git: the first key the command line starts with answers; no key = git failed (null).
@@ -293,4 +293,40 @@ test('graph: a graph inside the project is read and counted', async () => {
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+
+test('agent profiles: a name, source, skill and template survive; invalid profiles are refused', () => {
+  assert.deepEqual(parseAgentProfile({ name: 'Security', source: 'code', skillId: 'skills/code-review', template: 'One line.' }),
+    { name: 'Security', source: 'code', folder: '', skillId: 'skills/code-review', template: 'One line.' });
+  assert.deepEqual(parseAgentProfile({ name: 'Tests', source: 'folder', folder: './src/' }), { name: 'Tests', source: 'folder', folder: 'src', skillId: 'skills/meeting-folder', template: '' });
+  assert.equal(defaultSkillFor('docs'), 'skills/meeting-docs');
+  for (const bad of [null, {}, { name: 'X', source: 'nope' }, { name: 'X', source: 'folder', folder: '../x' }, { name: 'X', source: 'code', skillId: 'bad skill' }]) {
+    assert.equal(parseAgentProfile(bad), null, JSON.stringify(bad));
+  }
+  assert.deepEqual(parseAgentProfile('{"name":"A","source":"graph"}'), { name: 'A', source: 'graph', folder: '', skillId: 'skills/meeting-graph', template: '' });
+  assert.equal(parseAgentProfile('{not json'), null);
+});
+
+test('collectRepoStatus: profiles keep their own name, skill and template, and share one collector', async () => {
+  const root = tmp('profiles');
+  try {
+    fs.mkdirSync(path.join(root, '.git'));
+    fs.mkdirSync(path.join(root, 'src'));
+    fs.writeFileSync(path.join(root, 'src', 'a.js'), 'x');
+    const git = fakeGit({ ...HEAD, status: '', 'rev-list --left-right': '0\t0', 'ls-files': 'src/a.js\0', 'log -1 --': 'a1\tfeat: a' });
+    const profiles = [
+      parseAgentProfile({ name: 'Code A', source: 'code', skillId: 'skills/meeting-code' }),
+      parseAgentProfile({ name: 'Code B', source: 'code', skillId: 'skills/code-review', template: 'Short.' }),
+      parseAgentProfile({ name: 'Src', source: 'folder', folder: 'src' }),
+    ];
+    const out = await collectRepoStatus({ projectRoot: root, git: (_cwd, args) => git(args), profiles });
+    assert.deepEqual(out.reports.map((r) => [r.name, r.skillId, r.template]), [
+      ['Code A', 'skills/meeting-code', ''],
+      ['Code B', 'skills/code-review', 'Short.'],
+      ['Src', 'skills/meeting-folder', ''],
+    ]);
+    assert.equal(out.reports[0].facts, out.reports[1].facts, 'one collector is read once per source');
+    assert.equal(out.reports[2].area, 'folder');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

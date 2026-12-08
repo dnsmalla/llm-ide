@@ -61,7 +61,10 @@ test("without a project the Start button is disabled, the screen says why, and t
 test("the setup shows the project, each agent with Remove, the model with its shortcut, and the voice controls", () => {
   const out = screen();
   assert.match(out, /class="mt-value">demo</, "the project folder's name");
-  for (const name of HERE) assert.match(out, new RegExp(`aria-label="Remove ${name} from the meeting"`));
+  for (const name of HERE) {
+    assert.match(out, new RegExp(`aria-label="Remove ${name} from the meeting"`));
+    assert.match(out, new RegExp(`aria-label="Edit ${name}"`));
+  }
   assert.equal(count(out, /class="mt-agent"/g), 4);
   assert.match(out, />New agent</);
   assert.doesNotMatch(out, /Folder in the project/);
@@ -73,18 +76,21 @@ test("the setup shows the project, each agent with Remove, the model with its sh
 });
 
 test("a folder agent is listed with its folder; the last agent cannot be removed", () => {
-  const only = { off: ["docs", "code", "graph", "selfHeal"], custom: [{ name: "Tests", folder: "extension/tests" }] };
+  const only = { agents: [{ id: "custom-tests", name: "Tests", source: "folder", folder: "extension/tests", skillId: "skills/meeting-folder", template: "" }] };
   const out = screen({ deps: deps({ readAgents: () => only }) });
   assert.equal(count(out, /class="mt-agent"/g), 1);
-  assert.match(out, /class="mt-agent-name">Tests<\/span><span class="mt-agent-detail">extension\/tests/);
+  assert.match(out, /class="mt-agent-name">Tests<\/span><span class="mt-agent-detail">extension\/tests · meeting-folder/);
   assert.match(out, /<button[^>]*disabled[^>]*aria-label="Remove Tests \(a meeting needs at least one agent\)"/);
 });
 
-test("New agent asks for a name and a folder, and offers removed built-in agents back", () => {
-  const out = screen({ deps: deps({ readAgents: () => ({ off: ["graph"], custom: [] }) }), initialAdding: true });
-  assert.match(out, /Add back:/);
-  assert.match(out, />Graph agent<\/button>/);
+test("New agent asks for a name, an evidence source, a skill and a template", () => {
+  const out = screen({ deps: deps({ readAgents: () => M.DEFAULT_AGENTS }), initialAdding: true });
+  assert.match(out, /Evidence source/);
   assert.match(out, /Folder in the project/);
+  assert.match(out, />Skill</);
+  assert.match(out, /Output template/);
+  assert.match(out, /role="dialog" aria-modal="true" aria-labelledby="mt-agent-title"/);
+  assert.match(out, /class="mt-modal-backdrop"/);
   assert.match(out, />Add agent</);
 });
 

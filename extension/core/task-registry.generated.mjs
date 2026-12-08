@@ -904,6 +904,11 @@ export const TASKS = Object.freeze([
           "maxLength": 200,
           "maxItems": 6
         },
+        "profiles": {
+          "type": "string[]",
+          "maxLength": 4000,
+          "maxItems": 8
+        },
         "ask": {
           "type": "string",
           "maxLength": 1000
