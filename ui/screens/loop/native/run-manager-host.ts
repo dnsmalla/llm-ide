@@ -2,7 +2,7 @@
 // installRunManagerHost() on mount; it is idempotent, so runs survive the board unmounting.
 import { withShipLock } from "./ship-lock.ts";
 import { createHostFs } from "../../explorer/fs";
-import { sendToFactory, workItemFromIssue } from "../../factory/intake.ts";
+import { sendToFactory, workItemFromIssue, workItemFromText } from "../../factory/intake.ts";
 import { attachRun, readItems, type WorkItemRecord } from "../../factory/items.ts";
 import { issueRowsFor, noteRunFinished, pollOnce } from "./bus-runner.ts";
 import { invokeHost } from "../../shell/host";
@@ -293,6 +293,22 @@ export async function startIssueRuns(projectRoot: string, issueIds: readonly str
     runIds.push(runId);
   }
   return { runIds, missing };
+}
+
+/** The Factory's own path for typed work: stores it as a card and starts one `full` run, as startIssueRuns does for an issue. */
+export async function startTextRun(projectRoot: string, title: string, body: string): Promise<{ runId: string | null; reason?: string }> {
+  installRunManagerHost();
+  const fs = projectGuardedFs(createHostFs(), projectRoot, () => projectStore.getSnapshot().project?.root ?? null);
+  try {
+    const item = workItemFromText(title, body);
+    // runIntake false: nothing starts here, and a text card has a fresh key, so `existing` cannot name a live card.
+    await sendToFactory(fs, [item], { runIntake: false, projectRoot, start: startRun });
+    const runId = startRun(projectRoot, item, "full");
+    await attachRun(fs, item.key, runId);
+    return { runId };
+  } catch (error) {
+    return { runId: null, reason: error instanceof Error ? error.message : String(error) };
+  }
 }
 
 /** The keys of every card on the Factory board for a project (any column), so a task never starts an issue twice. */
