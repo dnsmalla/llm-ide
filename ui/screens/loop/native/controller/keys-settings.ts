@@ -1,0 +1,118 @@
+// The three settings keys a plan may set: model routing, UI preferences and desktop preferences. Each one
+// reuses the decoder and the write path of its Settings screen; nothing here re-states that logic.
+import { isRecord } from "../../../../kit/src/decode.ts";
+import { isLanguage } from "../../../settings/app-model.ts";
+import { decodeRoutingSave, decodeRoutingTiers, decodeUserPrefs } from "../../../settings/decoders.ts";
+import { decodePrefsView } from "../../../shell/host-prefs.ts";
+import type { DataKey, KeyEnv, KeyWorld } from "./data-keys.ts";
+
+const ROUTING_FIELDS = ["tiers", "features"];
+const UI_FIELDS = ["language", "bilingual"];
+const DESKTOP_FIELDS = ["theme", "notifications", "loopDefaults"];
+const THEMES = ["dark", "light", "midnight"];
+const HOST_PREFS_UNREADABLE = "the desktop host returned preferences this app cannot read";
+
+/** Refusal for a value that is not an object, names a field outside `allowed`, or names none. Null when fine. */
+function namedFields(value: unknown, allowed: readonly string[], label: string): string | null {
+  if (!isRecord(value)) return `${label} must be an object naming some of: ${allowed.join(", ")}.`;
+  const named = Object.keys(value).filter((k) => value[k] !== undefined);
+  const refused = named.find((k) => !allowed.includes(k));
+  if (refused !== undefined) return `${label} cannot set "${refused}": only ${allowed.join(", ")} are allowed.`;
+  if (named.length === 0) return `${label} is empty: name at least one of ${allowed.join(", ")}.`;
+  return null;
+}
+
+/** The fields `value` names, taken from `source` (what a read-back compares with the value). */
+function pickNamed(source: Record<string, unknown>, value: unknown): Record<string, unknown> {
+  const picked: Record<string, unknown> = {};
+  if (!isRecord(value)) return picked;
+  for (const k of Object.keys(value)) if (value[k] !== undefined) picked[k] = source[k];
+  return picked;
+}
+
+function routingCheck(value: unknown): string | null {
+  const shape = namedFields(value, ROUTING_FIELDS, "routing.tiers");
+  if (shape !== null || !isRecord(value)) return shape;
+  // The server replaces the whole table, so a value with only one of the two would drop the other.
+  if (value.tiers === undefined || value.features === undefined) return "routing.tiers needs both tiers and features: the server replaces the whole table.";
+  try {
+    // The save body carries no status; the decoder wants the (empty) status maps to be present.
+    decodeRoutingTiers({ ...value, status: {}, featureStatus: {} });
+    return null;
+  } catch (e) {
+    return e instanceof Error ? e.message : "routing.tiers is not a valid routing table.";
+  }
+}
+
+export const ROUTING_TIERS: DataKey = {
+  id: "routing.tiers",
+  describe: "Model routing: the tier table (tiers) and the tier each feature uses (features). Replaces the whole table.",
+  example: { tiers: { cheap: { provider: "anthropic", model: "claude-haiku-5-5" } }, features: {} },
+  check: (value) => routingCheck(value),
+  async read(env: KeyEnv) {
+    const table = decodeRoutingTiers(await env.core.request("/kb/routing-tiers", { method: "GET" }));
+    return { tiers: table.tiers, features: table.features };
+  },
+  async write(env: KeyEnv, value: unknown) {
+    if (!isRecord(value)) throw new Error("routing.tiers: the value is not a routing table");
+    const body = { tiers: value.tiers, features: value.features };
+    decodeRoutingSave(await env.core.request("/kb/routing-tiers", { method: "POST", body }));
+  },
+};
+
+export const UI_PREFS: DataKey = {
+  id: "ui.prefs",
+  describe: "UI and LLM output language (language) and bilingual output (bilingual, true or false).",
+  example: { language: "ja" },
+  check(value: unknown) {
+    const shape = namedFields(value, UI_FIELDS, "ui.prefs");
+    if (shape !== null || !isRecord(value)) return shape;
+    if (value.language !== undefined && !isLanguage(value.language)) return `ui.prefs language "${String(value.language)}" is not a supported language.`;
+    if (value.bilingual !== undefined && typeof value.bilingual !== "boolean") return "ui.prefs bilingual must be true or false.";
+    return null;
+  },
+  async read(env: KeyEnv, value: unknown) {
+    const prefs: Record<string, unknown> = { ...decodeUserPrefs(await env.core.request("/auth/me/prefs", { method: "GET" })) };
+    return pickNamed(prefs, value);
+  },
+  async write(env: KeyEnv, value: unknown) {
+    if (!isRecord(value)) throw new Error("ui.prefs: the value is not an object");
+    // The server may reset a field the PUT leaves out, so the current values are sent back unchanged.
+    const current = decodeUserPrefs(await env.core.request("/auth/me/prefs", { method: "GET" }));
+    const body: Record<string, unknown> = {};
+    if (current.language !== null) body.language = current.language;
+    if (current.bilingual !== null) body.bilingual = current.bilingual;
+    if (current.nativePlugins !== null) body.nativePlugins = current.nativePlugins;
+    Object.assign(body, value);
+    decodeUserPrefs(await env.core.request("/auth/me/prefs", { method: "PUT", body }));
+  },
+};
+
+function desktopFieldsCheck(value: Record<string, unknown>): string | null {
+  if (value.theme !== undefined && !THEMES.some((t) => t === value.theme)) return "desktop.prefs theme must be dark, light or midnight.";
+  if (value.notifications !== undefined && !isRecord(value.notifications)) return "desktop.prefs notifications must be an object.";
+  if (value.loopDefaults !== undefined && !isRecord(value.loopDefaults)) return "desktop.prefs loopDefaults must be an object.";
+  return null;
+}
+
+export const DESKTOP_PREFS: DataKey = {
+  id: "desktop.prefs",
+  describe: "Desktop app appearance (theme: dark, light or midnight), notifications and Loop defaults (loopDefaults).",
+  example: { theme: "dark" },
+  check(value: unknown, world: KeyWorld) {
+    if (!world.hostAvailable) return "desktop.prefs needs the desktop app, which is not available here.";
+    const shape = namedFields(value, DESKTOP_FIELDS, "desktop.prefs");
+    if (shape !== null || !isRecord(value)) return shape;
+    return desktopFieldsCheck(value);
+  },
+  async read(env: KeyEnv, value: unknown) {
+    const view = decodePrefsView(await env.host<unknown>("get_prefs"));
+    if (!view) throw new Error(HOST_PREFS_UNREADABLE);
+    const stored: Record<string, unknown> = { ...view.stored };
+    return pickNamed(stored, value);
+  },
+  async write(env: KeyEnv, value: unknown) {
+    const view = decodePrefsView(await env.host<unknown>("set_prefs", { patch: value }));
+    if (!view) throw new Error(HOST_PREFS_UNREADABLE);
+  },
+};
