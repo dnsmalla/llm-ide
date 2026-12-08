@@ -127,3 +127,35 @@ test("writeRecord keeps only the newest MAX_CONTROLLER_RECORDS files", async () 
   assert.equal(fs.files.has(recordPath("r0")), false);
   assert.equal(fs.files.has(recordPath(`r${MAX_CONTROLLER_RECORDS}`)), true);
 });
+
+test("a failed prune does not fail the write: the new record is saved and readable", async () => {
+  const fs = memFs();
+  for (let i = 0; i < MAX_CONTROLLER_RECORDS; i += 1) {
+    await writeRecord(fs, newRecord({ id: `f${i}`, goal: "g", projectRoot: "/p", limits: DEFAULT_LIMITS }, new Date(Date.UTC(2026, 0, 1, 0, i))));
+  }
+  fs.remove = async () => {
+    throw Object.assign(new Error("no trash here"), { code: "trash_unavailable" });
+  };
+  const over = newRecord({ id: "over", goal: "g", projectRoot: "/p", limits: DEFAULT_LIMITS }, new Date("2026-06-01T00:00:00Z"));
+  await writeRecord(fs, over);
+  const back = await readRecord(fs, "over");
+  assert.equal(back.id, "over");
+});
+
+test("rewriting an existing record does not prune, even over the cap", async () => {
+  const same = newRecord({ id: "same", goal: "g", projectRoot: "/p", limits: DEFAULT_LIMITS }, new Date("2026-12-08T01:00:00Z"));
+  // Over the cap on purpose: a prune on rewrite would have something to remove.
+  const seed = { [recordPath("same")]: JSON.stringify(same) };
+  for (let i = 0; i < MAX_CONTROLLER_RECORDS + 1; i += 1) seed[`${CONTROLLER_RUNS_DIR}/s${i}.json`] = "{}";
+  const fs = memFs(seed);
+  let removes = 0;
+  const remove = fs.remove;
+  fs.remove = async (path) => {
+    removes += 1;
+    return remove(path);
+  };
+  await writeRecord(fs, { ...same, status: "running" });
+  await writeRecord(fs, { ...same, status: "passed" });
+  assert.equal(removes, 0);
+  assert.equal((await readRecord(fs, "same")).status, "passed");
+});

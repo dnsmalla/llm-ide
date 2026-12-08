@@ -2,7 +2,7 @@
 // each step's status, every data change with its before and after value, and the log, so a run the app was closed
 // during can still be seen and reverted. decodeRecord is the gate for a file read back from disk.
 import type { FsApi } from "../../../explorer/fs";
-import { ensureDir } from "../../../../kit/src/host-error.ts";
+import { ensureDir, hostErrorCode } from "../../../../kit/src/host-error.ts";
 import { isRecord } from "../../../../kit/src/decode.ts";
 import { isMissing, isSafeRunId } from "../history.ts";
 import type { PlanProblem } from "./check.ts";
@@ -199,12 +199,31 @@ export function recordPath(id: string): string {
   return `${CONTROLLER_RUNS_DIR}/${id}.json`;
 }
 
-/** Writes the record, replacing any earlier copy, then drops the oldest records beyond MAX_CONTROLLER_RECORDS. */
+/** Writes the record, replacing any earlier copy. The first write of a run also drops the oldest records beyond
+ * MAX_CONTROLLER_RECORDS. */
 export async function writeRecord(fs: RecordFs, record: ControllerRecord): Promise<void> {
   await ensureDir(fs, CONTROLLER_RUNS_DIR);
   const path = recordPath(record.id);
-  await fs.write(path, JSON.stringify(record, null, 2) + "\n", { expected_hash: null, force: true });
-  await pruneOldest(fs, path);
+  const created = await saveRecordFile(fs, path, JSON.stringify(record, null, 2) + "\n");
+  if (!created) return;
+  try {
+    await pruneOldest(fs, path);
+  } catch {
+    // Best-effort: the record is already saved, and a failed prune (no trash on this host, say) must not fail the run.
+  }
+}
+
+/** Saves the file; true when it did not exist before. The exclusive write is the existence check: a refusal with
+ * "exists" means the file is there, so it is overwritten. */
+async function saveRecordFile(fs: RecordFs, path: string, text: string): Promise<boolean> {
+  try {
+    await fs.write(path, text, { expected_hash: null });
+    return true;
+  } catch (e) {
+    if (hostErrorCode(e) !== "exists") throw e;
+  }
+  await fs.write(path, text, { expected_hash: null, force: true });
+  return false;
 }
 
 /** The record with this id, or null when there is none or the file does not decode. */
