@@ -20,7 +20,8 @@
 import path from 'node:path';
 import { existsSync, lstatSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { getDb } from '../kb/db.mjs';
 import {
   writeCodeGraph, clearCodeGraph, setCodeGraphMeta, getCodeGraphMeta, removeCaseVariantRepos, GRAPH_SOURCE_STRUCTURE,
@@ -179,9 +180,16 @@ function graphIsOf(repo, samples) {
   return hits * 5 >= samples.length * 4;
 }
 
-function headCommit(repo) {
+/**
+ * The commit the graph was generated at: the newest commit on HEAD dated no later than the file. HEAD at load time
+ * would hide staleness from a graph loaded after later commits. Null when there is none (no git, or no older commit).
+ */
+async function commitAt(repo, fileTime) {
   try {
-    const sha = execFileSync('git', ['-C', repo, 'rev-parse', 'HEAD'], { encoding: 'utf8', timeout: 1500, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    // Async: rev-list walks back through history, which can take a while on a long one.
+    const { stdout } = await promisify(execFile)('git', ['-C', repo, 'rev-list', '-1', `--before=${fileTime}`, 'HEAD'],
+      { encoding: 'utf8', timeout: 1500 });
+    const sha = stdout.trim();
     return /^[0-9a-f]{7,64}$/i.test(sha) ? sha : null;
   } catch { return null; }
 }
@@ -245,7 +253,7 @@ async function loadGraphFile(userId, file, candidates, generatedAt, fail) {
   failedLoads.delete(file);
 
   const repoId = canonicalPathCase(repo);
-  const commitSha = headCommit(repo);
+  const commitSha = await commitAt(repo, generatedAt);
   const nodes = graph.nodes.map(normalizeNode).filter(Boolean);
   const edges = graph.edges.map(normalizeEdge).filter(Boolean);
   const opts = { source: GRAPH_SOURCE_STRUCTURE };
