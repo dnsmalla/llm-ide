@@ -31,9 +31,9 @@ import { bomShift, buildReplacer, replaceListedInFiles, replaceOneAt, type Repla
 import { folderIncludeGlob, type SearchOptions } from "./search/model";
 import { NoProjectCard } from "../shell/NoProjectCard";
 import { TerminalManager, type TermHost } from "./terminal/manager";
-import { setTerminalDockOpen, useTerminalDockOpen } from "./terminal/dock-state";
+import { setTerminalDockHeight, setTerminalDockOpen, useTerminalDockHeight, useTerminalDockOpen } from "./terminal/dock-state";
 import { TERMINAL_BUILT as SHARED_TERMINAL_BUILT, loadTerminalRuntime as sharedLoadRuntime, sharedTerminalManager } from "./terminal/shared";
-import { TerminalDock, DOCK_DEFAULT, clampDock } from "./terminal/TerminalDock";
+import { TerminalDock, clampDock } from "./terminal/TerminalDock";
 import type { TerminalRuntime } from "./terminal/runtime-types";
 import { plural } from "../../kit/src/format.ts";
 import { copyText } from "../../kit/src/clipboard.ts";
@@ -134,7 +134,7 @@ export function ExplorerScreen({ active, projectRoot, mode, onOpenServerFolder, 
   const [dockEver, setDockEver] = useState(dockOpen);
   // The status bar (outside this screen) can open the shared dock; keep the Explorer copy mounted then too.
   useEffect(() => { if (dockOpen) setDockEver(true); }, [dockOpen]);
-  const [dockHeight, setDockHeight] = useState(DOCK_DEFAULT);
+  const dockHeight = useTerminalDockHeight();
   const [runtime, setRuntime] = useState<TerminalRuntime | null>(deps?.terminal?.runtime ?? null);
   const [runtimeError, setRuntimeError] = useState<string | null>(null);
   const [runtimeAttempt, setRuntimeAttempt] = useState(0);
@@ -503,7 +503,7 @@ export function ExplorerScreen({ active, projectRoot, mode, onOpenServerFolder, 
             projectName={name}
             open={dockOpen}
             height={dockHeight}
-            onHeightChange={(h) => setDockHeight(clampDock(h, typeof window === "undefined" ? 1000 : window.innerHeight))}
+            onHeightChange={(h) => setTerminalDockHeight(clampDock(h, typeof window === "undefined" ? 1000 : window.innerHeight))}
             onClose={() => openDock(false)}
           />
         )}

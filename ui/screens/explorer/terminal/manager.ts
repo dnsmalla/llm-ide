@@ -42,6 +42,8 @@ export interface DockState {
 }
 
 export const MAX_TABS = 8;
+/** A host that never answers must not leave the dock saying "Checking terminal…" forever. */
+const STATUS_TIMEOUT_MS = 5000;
 
 export function classifySpawnError(message: string): "denied" | "disabled" | "limit" | "other" {
   const m = message.toLowerCase();
@@ -91,12 +93,20 @@ export class TerminalManager {
 
   /** Reads feature + consent state. Never prompts, never spawns. */
   async refresh(): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const status = await this.host.status();
+      const status = await Promise.race([
+        this.host.status(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("The terminal host did not answer within 5s.")), STATUS_TIMEOUT_MS);
+        }),
+      ]);
       if (this.disposed) return;
       this.set({ status, phase: this.snap.tabs.length > 0 && status.consent === "granted" ? "ready" : phaseFor(status), error: null });
     } catch (e) {
       if (!this.disposed) this.set({ phase: "error", error: errText(e) });
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
     }
   }
 

@@ -152,7 +152,13 @@ function renderBody(snap: DockState, projectRoot: string | null, projectName: st
     case "disabled":
       return <p className="tm-empty" role="status">The Terminal feature is turned off in this build (<code>LLMIDE_FEATURES</code>), so no shell can be started.</p>;
     case "error":
-      return <p className="tm-empty" role="alert">Terminal unavailable: {snap.error}</p>;
+      return (
+        <div className="tm-consent" role="alert">
+          <p className="tm-consent-title">Terminal unavailable</p>
+          <p>{snap.error}</p>
+          <button type="button" className="ex-btn ex-btn-primary" onClick={retry}>Try again</button>
+        </div>
+      );
     case "denied":
       return (
         <div className="tm-consent" role="status">

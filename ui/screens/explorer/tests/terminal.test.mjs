@@ -210,7 +210,9 @@ test("dock: denied, disabled, no-project and error states", async () => {
   assert.match(dock(den, { projectRoot: null }), /Open a project to use the terminal/);
   const bad = new mgr.TerminalManager({ status: async () => { throw new Error("pty down"); } });
   await bad.refresh();
-  assert.match(dock(bad), /Terminal unavailable: pty down/);
+  assert.match(dock(bad), /Terminal unavailable/);
+  assert.match(dock(bad), /pty down/);
+  assert.match(dock(bad), /Try again/);
 });
 
 test("dock: tabs render with labelled close buttons; hidden dock stays in the DOM (sessions survive)", async () => {
