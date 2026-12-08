@@ -133,16 +133,29 @@ pub(crate) use llmide_workspace_core::text::sanitize_line;
 /// True only if the user pressed `accept` in a modal native dialog. Cancel is listed first
 /// (the default button) and wins on any other outcome. Blocks: call from a blocking thread.
 pub(crate) fn ask(title: &str, description: &str, accept: &str, warn: bool) -> bool {
-    let result = rfd::MessageDialog::new()
+    ask_dialog(title, description, accept, warn, None)
+}
+
+/// Like `ask`, but attached to the app window. Without a parent rfd falls back to a deprecated
+/// `CFUserNotification` alert that can open behind the window (or not at all); a parent makes it
+/// a normal app-modal sheet the user can see and answer.
+pub(crate) fn ask_parented(title: &str, description: &str, accept: &str, warn: bool, parent: &tauri::Window) -> bool {
+    ask_dialog(title, description, accept, warn, Some(parent))
+}
+
+fn ask_dialog(title: &str, description: &str, accept: &str, warn: bool, parent: Option<&tauri::Window>) -> bool {
+    let mut dialog = rfd::MessageDialog::new()
         .set_level(if warn { rfd::MessageLevel::Warning } else { rfd::MessageLevel::Info })
         .set_title(title)
         .set_description(description)
         .set_buttons({
             let (first, second) = button_labels(accept);
             rfd::MessageButtons::OkCancelCustom(first, second)
-        })
-        .show();
-    accepted(&result, accept)
+        });
+    if let Some(parent) = parent {
+        dialog = dialog.set_parent(parent);
+    }
+    accepted(&dialog.show(), accept)
 }
 
 /// The two button labels in dialog order: Cancel FIRST (the default / Return button), accept second.

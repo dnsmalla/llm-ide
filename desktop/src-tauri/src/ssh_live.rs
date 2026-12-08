@@ -695,7 +695,7 @@ fn step_terminal(run: &mut Run) -> Result<Outcome, Failed> {
     let root = run.folder_root.clone().ok_or_else(|| failed("LIVE_ORDER", "the workspace step did not open a folder"))?;
     let (output_channel, output) = queue::<Response>();
     let (exit_channel, exits) = queue::<Value>();
-    let spawned = block(crate::pty_spawn(80, 24, output_channel, exit_channel))
+    let spawned = crate::pty::spawn_remote(80, 24, output_channel, exit_channel, None)
         .map_err(|message| failed("TERMINAL_FAILED", message))?;
     let session = terminal_session(spawned.id, &output, &exits);
     let _ = crate::pty::kill(spawned.id);

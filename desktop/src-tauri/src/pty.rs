@@ -234,21 +234,29 @@ pub fn reset_consent() {
 /// Terminal feature on AND user consent (native dialog on first use per page load).
 /// Runs on a blocking thread: the dialog blocks until answered.
 /// Returns the consent epoch the new session is bound to.
-pub fn authorize() -> Result<u64, String> {
+pub fn authorize(parent: Option<&tauri::Window>) -> Result<u64, String> {
     if !terminal_enabled() {
         return Err("the Terminal feature is disabled".into());
     }
     // Read BEFORE asking: a reset during the dialog then yields a stale epoch, which only ever refuses input.
     let epoch = GATE.session_epoch();
     // Cancel-first (the default button, Return key): only an explicit click on "Allow terminal" counts.
-    let allowed = GATE.check(|| {
-        crate::confirm::ask(
+    let allowed = GATE.check(|| match parent {
+        Some(window) => crate::confirm::ask_parented(
             "Allow terminal access?",
             "LLM-IDE wants to open a terminal: a real shell that runs with all of your user permissions. \
              The approval lets new terminals open for 30 minutes. Only allow this if you just asked for a terminal.",
             TERMINAL_ACCEPT,
             true,
-        )
+            window,
+        ),
+        None => crate::confirm::ask(
+            "Allow terminal access?",
+            "LLM-IDE wants to open a terminal: a real shell that runs with all of your user permissions. \
+             The approval lets new terminals open for 30 minutes. Only allow this if you just asked for a terminal.",
+            TERMINAL_ACCEPT,
+            true,
+        ),
     });
     if allowed {
         Ok(epoch)
@@ -487,8 +495,8 @@ fn get(id: u32) -> Result<Shared, String> {
 
 /// Starts `$SHELL -l` in a new pty and returns its id and name. Output is sent to
 /// `on_data` as raw bytes (see `Response`): one message per batch.
-pub fn spawn(cols: u16, rows: u16, on_data: Channel<Response>, on_exit: Channel<serde_json::Value>) -> Result<Spawned, String> {
-    let consent_epoch = authorize()?;
+pub fn spawn(cols: u16, rows: u16, on_data: Channel<Response>, on_exit: Channel<serde_json::Value>, parent: Option<&tauri::Window>) -> Result<Spawned, String> {
+    let consent_epoch = authorize(parent)?;
     ensure_capacity()?;
     let (shell, shell_args) = login_shell();
     let mut cmd = CommandBuilder::new(&shell);
@@ -512,10 +520,10 @@ pub fn spawn(cols: u16, rows: u16, on_data: Channel<Response>, on_exit: Channel<
 
 /// Starts an SSH terminal: `ssh -tt` to the server, in the open server folder. It uses the same session table, output
 /// channels and cap as a local shell; only the process and what is written to its pty first differ.
-pub fn spawn_remote(cols: u16, rows: u16, on_data: Channel<Response>, on_exit: Channel<serde_json::Value>) -> Result<Spawned, String> {
+pub fn spawn_remote(cols: u16, rows: u16, on_data: Channel<Response>, on_exit: Channel<serde_json::Value>, parent: Option<&tauri::Window>) -> Result<Spawned, String> {
     // The folder is checked before the consent dialog, so a request without one never shows it.
     let folder = crate::workspace_backend::project_info().ok_or_else(|| "no project is open".to_string())?;
-    let consent_epoch = authorize()?;
+    let consent_epoch = authorize(parent)?;
     ensure_capacity()?;
     let helper = crate::core_host::attached_helper_spawn().map_err(|e| e.message)?;
     let launch = remote_terminal_launch(&helper.endpoint, &helper.known_hosts, helper.grant, &folder.root)

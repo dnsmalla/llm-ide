@@ -41,10 +41,14 @@ export function TerminalDock({ manager, runtime, projectRoot, projectName, open,
   const [paste, setPaste] = useState<PasteAsk | null>(null);
   const resize = useRef<{ y: number; h: number } | null>(null);
 
-  // Read feature / consent state when the dock is first opened (no prompt, no spawn).
+  // Read feature / consent state when the dock is first opened (no prompt, no spawn). The unconditional
+  // mount call also recovers a manager left in `loading` by an earlier mount or a hot reload.
   useEffect(() => {
-    if (open && snap.phase === "loading") void manager.refresh();
-  }, [open, snap.phase, manager]);
+    void manager.refresh();
+  }, [manager]);
+  useEffect(() => {
+    if (open) void manager.refresh();
+  }, [open, manager]);
 
   const newTab = useCallback(() => {
     manager.openTab();
