@@ -157,7 +157,7 @@ export function DocGenScreen(p: DocGenScreenProps): ReactNode {
           <aside className="dg-sidebar" aria-label="Sources and template">
             {/* Mac: the whole left panel is disabled while a run is in flight, so inputs cannot drift from the run. */}
             <fieldset className="dg-lock" disabled={busy}>
-            <div className="dg-sidebar-use"><div><label className="dg-inline"><input type="checkbox" checked={useChat} disabled={chatOutput === null} onChange={(e) => setUseChat(e.target.checked)} /> Use chat</label><p className="dg-muted">{useChat ? "On: generate can use the latest chat reply as a source; template/command is optional." : "Off: pick a template or command and at least one source, then Generate."}</p></div></div>
+            <div className="dg-sidebar-use"><div><label className="dg-inline"><input type="checkbox" checked={useChat} onChange={(e) => setUseChat(e.target.checked)} /> Use chat</label><p className="dg-muted">{useChat ? (chatOutput ? "On: generate can use the latest chat reply as a source; template/command is optional." : "On: waiting for a chat reply. Generate stays disabled until there is one.") : "Off: pick a template or command and at least one source, then Generate."}</p></div></div>
             <details className="dg-side-collapse" open={isOpen("setup")} onToggle={(e) => setSection("setup", e.currentTarget.open)}><summary>SETUP</summary>
               <div className="dg-field" role="radiogroup" aria-label="Where to deliver">
                 <span>Deliver to</span>

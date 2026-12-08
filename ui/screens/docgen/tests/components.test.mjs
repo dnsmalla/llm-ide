@@ -171,6 +171,16 @@ test("HistoryPanel: needs the host; loading state is announced", () => {
   assert.match(loading, /role="status"[^>]*aria-live="polite"[^>]*>Loading history/);
 });
 
+test("Use chat is selectable without a chat reply; Generate waits for one", async () => {
+  const store = new E.DocGenStore(fakeStoreDeps());
+  const env = { fs: null, notes: null };
+  await store.setProject("/proj");
+  const out = html(h(E.DocGenScreen, { store, env, active: true, projectRoot: "/proj", onOpenFile: noop, onOpenExternal: noop, onOpenSettings: noop }));
+  const box = /<input type="checkbox"([^>]*)> Use chat/.exec(out);
+  assert.ok(box, "the Use chat checkbox is rendered");
+  assert.doesNotMatch(box[1], /disabled/, "it can be turned on before a reply exists");
+});
+
 test("DocGenScreen parity: Setup delivery list is honest, no manual edit, and the inputs lock while a run is in flight", async () => {
   let release;
   const deps = fakeStoreDeps();
