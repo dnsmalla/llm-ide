@@ -1,0 +1,127 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { DEFAULT_LIMITS, newRecord } from "../../loop/native/controller/record.ts";
+import { changeText, viewOf } from "../view-model.ts";
+
+const LIMITS = DEFAULT_LIMITS;
+const STEP_ROW = (status, runId = null, note = "") => ({ status, note, runId, costUsd: null });
+
+const PLAN_STEPS = [
+  { type: "data", title: "Set the schedule", key: "loop.schedule", value: { cron: "0 2 * * *" } },
+  { type: "data", title: "Pick the theme", key: "desktop.prefs", value: { theme: "dark" } },
+  { type: "run", title: "Run the loop", target: { kind: "loop", loopId: "daily" } },
+  { type: "data", title: "Tune routing", key: "routing.tiers", value: {} },
+  { type: "data", title: "Tidy", key: "ui.prefs", value: {} },
+];
+
+function runningRecord() {
+  const record = newRecord(
+    { id: "run-1", goal: "Set the Loop schedule\nand more", projectRoot: "/p", limits: LIMITS },
+    new Date("2026-12-08T01:00:00Z"),
+  );
+  record.status = "running";
+  record.plan = { summary: "Two changes", steps: PLAN_STEPS };
+  record.steps = [
+    STEP_ROW("done"),
+    STEP_ROW("done"),
+    STEP_ROW("running", "run-abc", "started"),
+    STEP_ROW("pending"),
+    STEP_ROW("pending"),
+  ];
+  record.changes = [
+    { step: 1, key: "loop.schedule", before: null, after: { cron: "0 2 * * *" }, at: "2026-12-08T01:05:00Z" },
+  ];
+  record.costUsd = 0.84;
+  record.log = ["plan accepted"];
+  return record;
+}
+
+function refusedRecord() {
+  const record = newRecord(
+    { id: "run-2", goal: "Store the key", projectRoot: "/p", limits: LIMITS },
+    new Date("2026-12-08T01:00:00Z"),
+  );
+  record.status = "refused";
+  record.endedAt = "2026-12-08T01:00:05Z";
+  record.problems = [{ step: 1, reason: "vault.apiKey is never set by the controller." }];
+  return record;
+}
+
+test("a running record reads as the sketch does", () => {
+  const v = viewOf(runningRecord(), true, new Date("2026-12-08T01:12:00Z"));
+  assert.equal(v.statusLine, "running · step 3 of 5 · 12 min · $0.84");
+  assert.deepEqual(v.steps.map((s) => s.state), ["done", "done", "running", "pending", "pending"]);
+  assert.equal(v.canStop, true);
+  assert.equal(v.canRevert, false);
+});
+
+test("a record left running with no live run is interrupted and can be reverted", () => {
+  const v = viewOf(runningRecord(), false, new Date("2026-12-09T00:00:00Z"));
+  assert.equal(v.interrupted, true);
+  assert.match(v.statusLine, /^interrupted/);
+  assert.equal(v.canStop, false);
+  assert.equal(v.canRevert, true);
+});
+
+test("a refused run lists its problems and has nothing to revert", () => {
+  const v = viewOf(refusedRecord(), false, new Date());
+  assert.deepEqual(v.problems, ["Step 1: vault.apiKey is never set by the controller."]);
+  assert.equal(v.canRevert, false);
+});
+
+test("change text is short and names nothing as (none)", () => {
+  assert.equal(changeText(null, { cron: "0 2 * * *" }), '(none) → {"cron":"0 2 * * *"}');
+  assert.ok(changeText({ a: "x".repeat(500) }, 1).length <= 60 + 4 + 1);
+});
+
+test("a planning run reads as planning with minutes and cost, and has no step count", () => {
+  const record = newRecord(
+    { id: "run-3", goal: "g", projectRoot: "/p", limits: LIMITS },
+    new Date("2026-12-08T01:00:00Z"),
+  );
+  record.costUsd = 0.1;
+  const v = viewOf(record, true, new Date("2026-12-08T01:04:30Z"));
+  assert.equal(v.statusLine, "planning · 4 min · $0.10");
+  assert.equal(v.canStop, true);
+});
+
+test("a finished run reads as status, done steps, minutes and summary", () => {
+  const record = runningRecord();
+  record.status = "passed";
+  record.steps = record.steps.map((s) => ({ ...s, status: "done" }));
+  record.endedAt = "2026-12-08T01:20:00Z";
+  record.costUsd = 1.5;
+  record.summary = "Schedule set";
+  const v = viewOf(record, false, new Date("2026-12-09T00:00:00Z"));
+  assert.equal(v.statusLine, "passed · 5 of 5 steps · 20 min · $1.50 · Schedule set");
+  assert.equal(v.interrupted, false);
+});
+
+test("run steps are labelled by their target; data steps by their key", () => {
+  const record = runningRecord();
+  record.plan.steps = [
+    { type: "run", title: "Loop step", target: { kind: "loop", loopId: "daily" } },
+    { type: "run", title: "Factory step", target: { kind: "factory", title: "Fix tests", body: "b" } },
+    { type: "run", title: "Issue step", target: { kind: "factoryIssue", issueId: "42" } },
+    { type: "run", title: "Task step", target: { kind: "task", taskId: "review.code" } },
+    { type: "data", title: "Schedule", key: "loop.schedule", value: null },
+  ];
+  record.steps[0].note = "queued";
+  const v = viewOf(record, true, new Date("2026-12-08T01:12:00Z"));
+  assert.deepEqual(v.steps.map((s) => s.label), [
+    'Loop "daily"',
+    'Factory "Fix tests"',
+    "Factory issue 42",
+    "Auto Task review.code",
+    "loop.schedule",
+  ]);
+  assert.equal(v.steps[0].detail, "Loop step — queued");
+  assert.equal(v.steps[1].detail, "Factory step");
+  assert.equal(v.steps[2].runId, "run-abc");
+});
+
+test("plan problems for step 0 read as Plan", () => {
+  const record = refusedRecord();
+  record.problems = [{ step: 0, reason: "The plan is empty." }];
+  assert.deepEqual(viewOf(record, false, new Date()).problems, ["Plan: The plan is empty."]);
+});
