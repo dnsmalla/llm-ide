@@ -60,18 +60,7 @@ test("delete dialog progress: live status, stop while running, close when finish
   assert.match(done, /1 done, 1 failed/);
 });
 
-test("new note, rename, tag, discard dialogs: labelled fields, validation messages, safe defaults", () => {
-  const n = html(h(L.NewNoteDialog, { defaultFolder: "notes", onCreate: noop, onClose: noop, error: null, busy: false }));
-  assert.match(n, /role="dialog"/);
-  assert.match(n, /<span>Title<\/span>/);
-  assert.match(n, /<span>Folder<\/span>/);
-  assert.match(n, /<button type="submit"[^>]*disabled=""[^>]*>Create note<\/button>/);
-  assert.match(n, /never overwritten/);
-  const err = html(h(L.NewNoteDialog, { defaultFolder: "notes", onCreate: noop, onClose: noop, error: "A note with that name already exists. Nothing was overwritten.", busy: false }));
-  assert.match(err, /role="alert"/);
-  assert.equal(L.folderProblem("notes/2026"), null);
-  assert.equal(L.folderProblem(""), null);
-  for (const bad of ["../x", "/abs", "a//b", ".hidden", "a/.git", "a\\b", "a:b", "node_modules/x"]) assert.notEqual(L.folderProblem(bad), null, bad);
+test("rename, tag, discard dialogs: labelled fields, validation messages, safe defaults", () => {
   const r = html(h(L.RenameDialog, { rel: "a/old.md", onRename: noop, onClose: noop, error: null, busy: false }));
   assert.match(r, /New file name/);
   assert.match(r, /value="old\.md"/);

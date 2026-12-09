@@ -1,9 +1,7 @@
-// Names and starting text for new, renamed and conflict-copy notes. Pure. The host re-validates every
+// Names for renamed and conflict-copy notes. Pure. The host re-validates every
 // path (notes_write.rs); this module only produces good candidates and gives early, readable errors.
 
-import { renderNote } from "./frontmatter-edit.ts";
 import { baseName, parentOf } from "../../../kit/src/paths.ts";
-import { formatDate } from "../notes-model.ts";
 
 export const NOTE_EXTENSIONS = ["md", "markdown", "txt"] as const;
 export const MAX_NAME_CHARS = 120;
@@ -71,23 +69,6 @@ export function uniqueRel(folder: string, base: string, ext: string, taken: (rel
     if (!taken(rel)) return rel;
   }
   throw new RangeError("no free name");
-}
-
-/** `<folder>/<YYYY-MM-DD>-<slug>.md` for a new note. */
-export function newNoteRel(folder: string, title: string, nowMs: number, taken: (rel: string) => boolean): string {
-  return uniqueRel(folder, `${formatDate(nowMs)}-${slugify(title)}`, "md", taken);
-}
-
-/** The text a new note starts with: a header with its title and creation time, then a heading. */
-export function initialNoteText(title: string, nowMs: number): string {
-  const t = title.trim() === "" ? "Untitled" : title.trim();
-  return renderNote(
-    [
-      ["title", t],
-      ["created_at", new Date(nowMs).toISOString()],
-    ],
-    `# ${t.replace(/[\r\n]+/g, " ")}\n\n`,
-  );
 }
 
 /** The new path for renaming `rel` to `newName` in the same folder. */

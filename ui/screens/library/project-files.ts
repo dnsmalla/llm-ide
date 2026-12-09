@@ -1,5 +1,5 @@
 import { isRecord } from "../../kit/src/decode.ts";
-// The Library's project-file categories: the Mac's Library shows Code and Data file trees beside the note sections
+// The Library's project-file categories: Code/Data and the LLM Doc file tree beside the note sections
 // (LibraryItem.Category.code/.data). The desktop reads those folders through the host's read-only fs commands; the
 // notes sections keep using the notes index. Paths are project-relative and confined by the host.
 export interface ProjectEntry {
@@ -8,13 +8,15 @@ export interface ProjectEntry {
   kind: "dir" | "file";
 }
 
-export const PROJECT_ROOTS: readonly { path: string; label: string }[] = [
+export interface ProjectRoot { path: string; label: string }
+
+export const PROJECT_ROOTS: readonly ProjectRoot[] = [
   { path: "code", label: "Code" },
   { path: "data", label: "Data" },
 ];
 
 /** The LLM Doc tree uses the same file-tree component as Code/Data, rooted at the notes folder. */
-export const LLM_DOC_ROOTS: readonly { path: string; label: string }[] = [
+export const LLM_DOC_ROOTS: readonly ProjectRoot[] = [
   { path: "llm-doc", label: "LLM Doc" },
 ];
 

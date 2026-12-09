@@ -1,4 +1,4 @@
-// Library > Project files: the Mac's Code and Data categories as lazy file trees with a read-only viewer. The note
+// Library > Project files: Code, Data and LLM Doc as lazy file trees with a read-only viewer. The note
 // sections stay the notes index; these two come from the project folders through the host's fs commands.
 // With `mutate` (desktop app) a row can be moved to the Trash, and a category's "+" adds a text file or an empty
 // folder. Every change is confirmed or explicit; the rules live in project-ops.ts.
@@ -8,11 +8,9 @@ import { fileKind, fileKindIcon } from "../explorer/file-kind.ts";
 import { shellBus } from "../shell/bus";
 import { Dialog } from "./write/Dialog";
 import { MarkdownView } from "./MarkdownView";
-import { PROJECT_ROOTS, countProjectFiles, decodeProjectFile, decodeProjectPage, projectSaveRequest, type ProjectEntry } from "./project-files.ts";
+import { PROJECT_ROOTS, countProjectFiles, decodeProjectFile, decodeProjectPage, projectSaveRequest, type ProjectEntry, type ProjectRoot } from "./project-files.ts";
 import { addFilesToFolder, addSummary, createFolder, pickReason, planRemove, runRemove, validateEntryName, type Mutations, type RemovePlan } from "./project-ops.ts";
 import { Floating } from "../shell/Floating";
-
-export interface ProjectRoot { path: string; label: string }
 
 export interface ProjectFilesDeps {
   /** One page of a folder; `offset` is the host's `next_offset` of the previous page (0 = the first). */

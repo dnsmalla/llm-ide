@@ -6,7 +6,7 @@ export { LibraryStore } from "../library-store.ts";
 export { NoteEditor, EditorView } from "../write/NoteEditor";
 export { NoteWorkspace } from "../write/NoteWorkspace";
 export { Dialog } from "../write/Dialog";
-export { NewNoteDialog, RenameDialog, DeleteDialog, DiscardDialog, folderProblem } from "../write/WriteDialogs";
+export { RenameDialog, DeleteDialog, DiscardDialog } from "../write/WriteDialogs";
 export { EditorSession } from "../write/editor-session.ts";
 export { WriteQueue } from "../write/write-queue.ts";
 export { FakeHost, meetingText, settle } from "./fake-host.ts";

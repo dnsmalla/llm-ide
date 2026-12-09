@@ -1,4 +1,4 @@
-// Sidebar: sections (Sources, LLM Doc), the Extensions entries (placeholders until S-J lands them), the
+// Sidebar: sources, the Code/Data/LLM Doc file trees, the Extensions entries, the
 // notes folder and the index rebuild. Counts update as the background reader classifies notes.
 import { Fragment, useState, type ReactNode } from "react";
 import { FolderIcon, PuzzleIcon, RefreshIcon, WaveIcon } from "@llmide/ui-kit";

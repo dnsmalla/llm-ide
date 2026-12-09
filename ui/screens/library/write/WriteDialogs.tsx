@@ -1,6 +1,6 @@
 // Dialogs of the write side. Every destructive one names exactly what it acts on; none offers a
 // permanent delete. All are controlled: the caller owns the async work and the error text.
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { StatusBanner } from "@llmide/ui-kit";
 import { Dialog } from "./Dialog";
 import { bulkMessage, confirmMatches, deletePhrase, needsTypedConfirm, previewNames, type BulkProgress } from "./bulk.ts";
@@ -8,58 +8,8 @@ import { writeErrorText } from "./write-host.ts";
 import { nameProblem, nameProblemText, withExtension } from "./note-ops.ts";
 import { baseName } from "../../../kit/src/paths.ts";
 
-/** A folder path for a new note: relative, visible segments only. Null when fine. */
-export function folderProblem(folder: string): string | null {
-  const f = folder.trim().replace(/\/+$/, "");
-  if (f === "") return null;
-  if (f.length > 200 || f.startsWith("/")) return "Use a folder path inside the notes folder, such as notes or source/meetings.";
-  for (const seg of f.split("/")) {
-    // eslint-disable-next-line no-control-regex
-    if (seg === "" || seg === "." || seg === ".." || seg.startsWith(".") || seg === "node_modules" || /[\\:\u0000-\u001f\u007f<>"|?*]/.test(seg)) return "Folder names cannot be empty or hidden, or contain backslashes, colons, quotes or wildcard characters.";
-  }
-  return null;
-}
-
 function Actions({ children }: { children: ReactNode }): ReactNode {
   return <div className="lib-modal-actions">{children}</div>;
-}
-
-export function NewNoteDialog({ defaultFolder, onCreate, onClose, error, busy }: { defaultFolder: string; onCreate: (title: string, folder: string) => void; onClose: () => void; error: string | null; busy: boolean }): ReactNode {
-  const [title, setTitle] = useState("");
-  const [folder, setFolder] = useState(defaultFolder);
-  const fp = folderProblem(folder);
-  const ok = title.trim() !== "" && fp === null && !busy;
-  const submit = (e: FormEvent): void => {
-    e.preventDefault();
-    if (ok) onCreate(title.trim(), folder.trim().replace(/\/+$/, ""));
-  };
-  return (
-    <Dialog title="New note" onClose={onClose} busy={busy}>
-      <form onSubmit={submit} className="lib-form">
-        <label className="lib-field">
-          <span>Title</span>
-          <input data-autofocus type="text" value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} aria-describedby="lib-new-hint" />
-        </label>
-        <label className="lib-field">
-          <span>Folder</span>
-          <input type="text" value={folder} maxLength={200} onChange={(e) => setFolder(e.target.value)} aria-invalid={fp !== null} />
-        </label>
-        <p id="lib-new-hint" className="lib-muted">
-          The note is saved as a Markdown file in this folder inside your notes folder. An existing note is never overwritten.
-        </p>
-        {fp && <StatusBanner severity="warning" message={fp} />}
-        {error && <StatusBanner severity="error" message={error} />}
-        <Actions>
-          <button type="button" className="lib-btn" onClick={onClose} disabled={busy}>
-            Cancel
-          </button>
-          <button type="submit" className="lib-btn lib-btn-primary" disabled={!ok}>
-            Create note
-          </button>
-        </Actions>
-      </form>
-    </Dialog>
-  );
 }
 
 export function RenameDialog({ rel, onRename, onClose, error, busy }: { rel: string; onRename: (newName: string) => void; onClose: () => void; error: string | null; busy: boolean }): ReactNode {

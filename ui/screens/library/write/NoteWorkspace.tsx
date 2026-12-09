@@ -27,7 +27,6 @@ export interface NoteWorkspaceProps extends LinkHandlers {
   record: NoteRecord | undefined;
   reloadKey: number;
   /** Start in the editor (a note just created). */
-  startEditing?: boolean;
   onDirtyChange: (dirty: boolean) => void;
   /** The viewer must reload this note (it was saved, summarised or replaced). */
   onChanged: () => void;
@@ -46,7 +45,7 @@ export interface NoteWorkspaceProps extends LinkHandlers {
 export function NoteWorkspace(p: NoteWorkspaceProps): ReactNode {
   const { store, write, queue, rel } = p;
   const active = p.active !== false;
-  const [editing, setEditing] = useState(p.startEditing === true);
+  const [editing, setEditing] = useState(false);
   const [dialog, setDialog] = useState<"rename" | "delete" | null>(null);
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

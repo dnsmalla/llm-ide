@@ -16,11 +16,10 @@ import { ProjectFilesNav, ProjectFileView, type ProjectFilesDeps } from "./Proje
 import { LLM_DOC_ROOTS, MEETINGS_REVEAL_PATHS, revealFirst } from "./project-files.ts";
 import { NoteViewer } from "./NoteViewer";
 import { NoteMenuItems } from "./NoteMenuItems";
-import { DiscardDialog, NewNoteDialog } from "./write/WriteDialogs";
+import { DiscardDialog } from "./write/WriteDialogs";
 import { NoteWorkspace } from "./write/NoteWorkspace";
-import { initialNoteText, newNoteRel } from "./write/note-ops.ts";
 import type { SummarizeCore } from "./write/resummarize.ts";
-import { toWriteError, writeErrorText, type WriteHost } from "./write/write-host.ts";
+import type { WriteHost } from "./write/write-host.ts";
 import { WriteQueue } from "./write/write-queue.ts";
 import { NoFolder, LoadError } from "./States";
 import { useLibraryState } from "./use-library.ts";
@@ -128,15 +127,9 @@ export function LibraryScreen({ openPane = null, store, host, write = null, conn
   const queue = useMemo(() => new WriteQueue(), []);
   const [dirty, setDirty] = useState(false);
   const [pendingNav, setPendingNav] = useState<{ proceed: () => void } | null>(null);
-  const [newNote, setNewNote] = useState<{ error: string | null; busy: boolean } | null>(null);
-  const [editNew, setEditNew] = useState<string | null>(null);
   const [writeKey, setWriteKey] = useState(0);
   const dirtyRef = useRef(false);
   dirtyRef.current = dirty;
-
-  useEffect(() => {
-    if (editNew !== null && state.selectedRel !== editNew) setEditNew(null);
-  }, [editNew, state.selectedRel]);
 
   useEffect(() => {
     // While a note has unsaved changes, selecting another note (or section) asks first.
@@ -212,27 +205,6 @@ export function LibraryScreen({ openPane = null, store, host, write = null, conn
   }, [onRevealPath]);
 
   const ext = extensionId === null ? undefined : [...extensions, ...(connections ?? [])].find((x) => x.id === extensionId);
-
-  const createNote = useCallback(
-    async (title: string, folder: string) => {
-      if (!write) return;
-      const now = (write.now ?? Date.now)();
-      setNewNote({ error: null, busy: true });
-      try {
-        const rel = newNoteRel(folder, title, now, (r) => store.record(r) !== undefined);
-        const saved = await queue.run(rel, () => write.host.create(rel, initialNoteText(title, now)));
-        store.noteWritten(saved, initialNoteText(title, now));
-        setNewNote(null);
-        setEditNew(rel);
-        store.setFilters({ query: "" });
-        store.setSection(null);
-        store.reveal(rel);
-      } catch (e) {
-        setNewNote({ error: writeErrorText(toWriteError(e).code), busy: false });
-      }
-    },
-    [write, queue, store],
-  );
 
   if (state.rootStatus === "unknown" || state.rootStatus === "loading") {
     return (
@@ -362,7 +334,6 @@ export function LibraryScreen({ openPane = null, store, host, write = null, conn
               rel={selected}
               record={store.record(selected)}
               reloadKey={reloadKey + writeKey}
-              startEditing={editNew === selected}
               onDirtyChange={setDirty}
               onChanged={() => setWriteKey((k) => k + 1)}
               onOpenExternal={openExternal}
@@ -397,15 +368,6 @@ export function LibraryScreen({ openPane = null, store, host, write = null, conn
           />
         </Floating>
       ) : null}
-      {newNote && (
-        <NewNoteDialog
-          defaultFolder="notes"
-          busy={newNote.busy}
-          error={newNote.error}
-          onClose={() => setNewNote(null)}
-          onCreate={(t, f) => void createNote(t, f)}
-        />
-      )}
       {pendingNav && (
         <DiscardDialog
           onKeep={() => setPendingNav(null)}
