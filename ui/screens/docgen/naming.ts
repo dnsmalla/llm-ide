@@ -16,9 +16,26 @@ export function slugify(raw: string, max = 60): string {
   return out;
 }
 
-/** `<stem>.md`, then `<stem>-2.md`, `<stem>-3.md`... (index 0 is the plain name). */
-export function candidateName(stem: string, index: number): string {
-  return index <= 0 ? `${stem}.md` : `${stem}-${index + 1}.md`;
+export type DocumentExtension = "md" | "html" | "svg";
+
+/** `<stem>.<ext>`, then `<stem>-2.<ext>`, `<stem>-3.<ext>`... (index 0 is the plain name). */
+export function candidateName(stem: string, index: number, ext: DocumentExtension = "md"): string {
+  return index <= 0 ? `${stem}.${ext}` : `${stem}-${index + 1}.${ext}`;
+}
+
+/**
+ * What to write and with which extension. A fenced HTML/SVG block is the file itself, not a
+ * Markdown document that happens to contain it, so the fence is removed and the real extension is used.
+ * Everything else remains Markdown.
+ */
+export function documentForSave(text: string): { body: string; ext: DocumentExtension } {
+  const fence = /^\s*```(html|svg)\s*\n([\s\S]*?)\n```\s*$/i.exec(text.trim());
+  if (fence) return { body: fence[2], ext: fence[1].toLowerCase() as DocumentExtension };
+  const head = text.trimStart().toLowerCase();
+  if (head.startsWith("<!doctype html") || head.startsWith("<html")) return { body: text, ext: "html" };
+  if (head.startsWith("<svg")) return { body: text, ext: "svg" };
+  if (/^<[a-z][\w-]*(\s|>)/i.test(head)) return { body: text, ext: "html" };
+  return { body: text, ext: "md" };
 }
 
 /** Stem for a generated document: template name, else command name, else a generic word; with a date to keep history sortable. */

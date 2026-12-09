@@ -18,6 +18,7 @@ test("path facts: area, type dir, title, date", () => {
   assert.equal(titleFromName("2026-05-28-1030-weekly_sync.md"), "weekly sync");
   assert.equal(titleFromName("2026-05-28.md"), "2026-05-28");
   assert.equal(titleFromName("notes.txt"), "notes");
+  assert.equal(titleFromName("slide-20261209.html"), "slide");
   assert.equal(formatDate(dateFromPath("source/meetings/2026/10/2026-10-05-a.md")!), "2026-10-05");
   assert.equal(formatDate(dateFromPath("source/meetings/2026/09/a.md")!), "2026-09-01");
   assert.equal(dateFromPath("a/b.md"), null);

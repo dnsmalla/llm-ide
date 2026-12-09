@@ -165,6 +165,12 @@ test("DocGenScreen server render: no project, ready states; landmarks and headin
   assert.match(bad, />Open Settings</);
 });
 
+test("ResultPanel: an old .md save of HTML content offers Save changes, not Saved", () => {
+  const out = html(h(E.ResultPanel, resultProps({ phase: "done", doc: "```html\n<!DOCTYPE html>\n<html></html>\n```", saved: { path: "llm-doc/generated/document-20261209.md", hash: "h", size: 1, stem: "document-20261209" }, dirty: false })));
+  assert.match(out, />Save changes</);
+  assert.doesNotMatch(out, />Saved</);
+});
+
 test("HistoryPanel: needs the host; loading state is announced", () => {
   assert.match(html(h(E.HistoryPanel, { fs: null, version: "", active: true, onOpen: noop })), /History needs the desktop app/);
   const loading = html(h(E.HistoryPanel, { fs: { list: async () => ({ entries: [], next_offset: null }) }, version: "", active: true, onOpen: noop }));

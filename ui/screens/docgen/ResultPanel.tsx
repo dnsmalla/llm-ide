@@ -8,6 +8,7 @@ import { MermaidView } from "./mermaid/MermaidView";
 import type { MermaidRuntimeApi } from "./mermaid/renderer.ts";
 import { isMermaidLang } from "./mermaid/source.ts";
 import { MAX_PROMPT } from "./model.ts";
+import { documentForSave } from "./naming.ts";
 import type { RunState } from "./run.ts";
 import { Elapsed } from "./SetupPanel";
 
@@ -115,7 +116,9 @@ function Done(p: ResultPanelProps): ReactNode {
   // "Saved" means written and unchanged since. Anything else (never saved, or edited since the last save) is work that
   // "Start another" would throw away, so it asks first, as the Mac does.
   const destinationMatches = r.saved !== null && (r.saved.external === true) === (p.externalDestination != null);
-  const saveIsCurrent = r.saved !== null && !r.dirty && destinationMatches;
+  const savedExt = r.saved ? (r.saved.path.split(".").pop()?.toLowerCase() ?? "") : "";
+  const extensionMatches = r.saved === null || savedExt === documentForSave(r.doc).ext;
+  const saveIsCurrent = r.saved !== null && !r.dirty && destinationMatches && extensionMatches;
   const submitRefine = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const text = instruction.trim();

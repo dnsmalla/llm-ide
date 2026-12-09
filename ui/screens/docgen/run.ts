@@ -8,7 +8,7 @@
 import { describeFailure, isCancel, type Failure } from "./errors.ts";
 import type { DocsApi } from "./docs-api.ts";
 import { buildGenerateBody, estimateFit, fitNotice, MAX_SOURCE_CONTENT, type Selection } from "./model.ts";
-import { documentStem, normalizeDestination } from "./naming.ts";
+import { documentForSave, documentStem, normalizeDestination } from "./naming.ts";
 import { saveNewDocument, saveNewExternal, saveRevision, saveRevisionExternal, type ExternalSaver, type SaveFs, type Saved } from "./save.ts";
 import { collectSources, sendOrder, type SourceItem, type SourceReaders } from "./sources.ts";
 
@@ -258,8 +258,13 @@ export class GenerationRun {
     const my = this.token;
     try {
       let saved: Saved & { stem: string };
+      // An HTML/SVG result must keep its real extension. A document first saved as .md under an older
+      // build is written once as a new .html/.svg file; the old file is left alone rather than rewritten.
+      const wanted = documentForSave(s.doc).ext;
+      const savedExt = s.saved ? (s.saved.path.split(".").pop()?.toLowerCase() ?? "") : "";
+      const extensionChanged = s.saved !== null && savedExt !== wanted;
       if (this.externalName && this.externalSaver) {
-        if (s.saved?.external && !opts.asNew) {
+        if (s.saved?.external && !opts.asNew && !extensionChanged) {
           const stem = s.saved.stem;
           saved = { ...(await saveRevisionExternal(this.externalSaver, s.saved.path.replace(/^external:/, ""), s.doc, s.saved.hash)), stem };
         } else {
@@ -267,7 +272,7 @@ export class GenerationRun {
           const stem = documentStem({ templateName: sel?.template?.name ?? null, commandName: null, date: (this.deps.today ?? (() => new Date()))() });
           saved = { ...(await saveNewExternal(this.externalSaver, stem, s.doc)), stem };
         }
-      } else if (s.saved && !s.saved.external && !opts.asNew) {
+      } else if (s.saved && !s.saved.external && !opts.asNew && !extensionChanged) {
         const r = await saveRevision(this.deps.fs, s.saved.path, s.doc, s.saved.hash);
         saved = { ...r, stem: s.saved.stem };
       } else {

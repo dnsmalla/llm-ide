@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { formatBytes } from "../../../kit/src/format.ts";
 import { buildGenerateBody, estimateFit, fitNotice, MAX_BODY_CHARS, MAX_COMMAND, MAX_PROMPT, MAX_SOURCE_CONTENT, MAX_TOTAL_SOURCE_CHARS, validateDocRequest, type DocTemplate } from "../model.ts";
-import { candidateName, documentStem, slugify } from "../naming.ts";
+import { candidateName, documentForSave, documentStem, slugify } from "../naming.ts";
 import { describeFailure, isCancel } from "../errors.ts";
 import { INITIAL_RUN, replacesUnsavedDocument } from "../run.ts";
 import { folderForName, projectIdFor, PROJECT_ID_RE } from "../docs-api.ts";
@@ -89,6 +89,18 @@ test("candidate names: plain, then -2, -3; stem with date", () => {
   assert.equal(candidateName("doc", 2), "doc-3.md");
   assert.equal(documentStem({ templateName: "Decision Log", date: new Date(2026, 9, 31) }), "decision-log-20261031");
   assert.equal(documentStem({ date: new Date(2026, 0, 5) }), "document-20260105");
+});
+
+test("saved documents keep the real extension: HTML/SVG lose their fence, Markdown stays .md", () => {
+  assert.equal(candidateName("slide", 0, "html"), "slide.html");
+  assert.equal(candidateName("slide", 1, "html"), "slide-2.html");
+  const fenced = documentForSave("```html\n<!DOCTYPE html>\n<html></html>\n```");
+  assert.equal(fenced.ext, "html");
+  assert.equal(fenced.body, "<!DOCTYPE html>\n<html></html>");
+  assert.deepEqual(documentForSave("<!DOCTYPE html><html></html>"), { body: "<!DOCTYPE html><html></html>", ext: "html" });
+  assert.equal(documentForSave("<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>").ext, "svg");
+  assert.equal(documentForSave("<div class=\"slide\">x</div>").ext, "html");
+  assert.equal(documentForSave("# Notes").ext, "md");
 });
 
 test("describeFailure: every known core code maps to wording, never raw server text", () => {

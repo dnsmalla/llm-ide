@@ -53,6 +53,13 @@ test("describeNote: meeting note, metadata, frontmatter rows, summary fields", (
   assert.equal(v.hasFrontmatter, true);
 });
 
+test("describeNote: a generated HTML slide is shown as a text file, never executed as HTML", () => {
+  const note = (rel: string, text: string) => ({ rel, text, size: text.length, mtimeMs: 0, truncated: false });
+  const v = describeNote(undefined, note("llm-doc/generated/slide.html", "<!DOCTYPE html><html><body>x</body></html>"));
+  assert.equal(v.kind, "text");
+  assert.match(v.body, /^<!DOCTYPE html>/);
+});
+
 test("describeNote: llm-doc notes and plain markdown are rendered as markdown; txt as text; failures and truncation are noticed", () => {
   const note = (rel: string, text: string, truncated = false) => ({ rel, text, size: text.length, mtimeMs: 0, truncated });
   const doc = describeNote(undefined, note("llm-doc/meetings/x.md", "---\ntitle: Generated\nplatform: meet\n---\n## Transcript\n[10:00:00] **A**: x"));

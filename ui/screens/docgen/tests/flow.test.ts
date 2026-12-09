@@ -163,6 +163,30 @@ test("save: new file under llm-doc/generated, never overwrites (-2, -3), then CA
   assert.match(run.getSnapshot().saved!.path, /decision-log-20261031-3\.md$/);
 });
 
+test("saveNewDocument: an HTML answer is written as .html without the Markdown fence", async () => {
+  const fs = new MemFs();
+  const r = await saveNewDocument(fs, "slide", "```html\n<!DOCTYPE html>\n<html><body>ok</body></html>\n```");
+  assert.match(r.path, /slide\.html$/);
+  assert.equal(fs.files.get(r.path)!.text, "<!DOCTYPE html>\n<html><body>ok</body></html>\n");
+});
+
+test("save: an HTML result is saved as .html, and a former .md stays untouched", async () => {
+  const { run, c, items, fs } = setup();
+  const p = run.generate(sel, items);
+  await tick();
+  c.calls[0]!.resolve(okResult("DOC"));
+  await p;
+  await run.save();
+  const md = run.getSnapshot().saved!.path;
+  assert.match(md, /\.md$/);
+  run.setDocument("```html\n<!DOCTYPE html>\n<html><body>slide</body></html>\n```");
+  await run.save();
+  const saved = run.getSnapshot().saved!;
+  assert.match(saved.path, /\.html$/);
+  assert.equal(fs.files.get(md)!.text, "DOC\n", "the old Markdown file is not rewritten");
+  assert.equal(fs.files.get(saved.path)!.text, "<!DOCTYPE html>\n<html><body>slide</body></html>\n");
+});
+
 test("saveNewDocument: creates missing folders, normalises line endings, gives up after many collisions", async () => {
   const fs = new MemFs();
   const r = await saveNewDocument(fs, "x", "a\r\nb\r\n\r\n");

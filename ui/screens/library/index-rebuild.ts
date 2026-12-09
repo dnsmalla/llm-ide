@@ -90,7 +90,7 @@ const hiddenPath = (rel: string): boolean => rel.split("/").some((seg) => seg.st
 export function indexable(records: readonly NoteRecord[]): { keep: NoteRecord[]; skipped: number; leftOut: number } {
   let keep: NoteRecord[] = [];
   for (const r of records) {
-    if (r.placeholder || !/\.md$/i.test(r.name) || r.size > BODY_BYTES || hiddenPath(r.rel)) continue;
+    if (r.placeholder || !/\.(md|markdown|html?)$/i.test(r.name) || r.size > BODY_BYTES || hiddenPath(r.rel)) continue;
     if (kindOf(r) === "meeting" && !r.hasFrontmatter) continue;
     keep.push(r);
   }

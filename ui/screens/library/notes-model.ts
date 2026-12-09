@@ -90,11 +90,11 @@ export function areaOf(rel: string, projectMode = false): { area: Area; typeDir:
 
 /** Title from a file name: drop extension, date prefix and the 8-hex id suffix; dashes and underscores to spaces. */
 export function titleFromName(name: string): string {
-  let stem = name.replace(/\.(md|markdown|txt)$/i, "");
+  let stem = name.replace(/\.(md|markdown|txt|html?)$/i, "");
   stem = stem.replace(DATE_PREFIX, "").replace(/^[-_ ]+/, "");
   stem = stem.replace(ID_SUFFIX, "");
   const t = stem.replace(/[-_]+/g, " ").trim();
-  return t === "" ? name.replace(/\.(md|markdown|txt)$/i, "") : t;
+  return t === "" ? name.replace(/\.(md|markdown|txt|html?)$/i, "") : t;
 }
 
 /** Local date from `YYYY-MM-DD[-HHmm]` in the file name (the Mac writes local time), else `/YYYY/MM/` in the path, else null. */

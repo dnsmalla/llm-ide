@@ -85,7 +85,7 @@ export function frontmatterRows(data: FmData): { key: string; value: string }[] 
 
 export function describeNote(rec: NoteRecord | undefined, note: LoadedNote): NoteView {
   const name = note.rel.slice(note.rel.lastIndexOf("/") + 1);
-  const isText = /\.txt$/i.test(name);
+  const isText = /\.(txt|html?)$/i.test(name);
   const parsed: ParsedNote = isText ? { hasFrontmatter: false, data: Object.create(null) as FmData, body: note.text, header: "" } : parseNote(note.text);
   const d = parsed.data;
   const platform = (fmString(d, "platform") ?? fmString(d, "source") ?? "").toLowerCase();

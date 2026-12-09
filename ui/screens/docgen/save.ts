@@ -3,7 +3,7 @@
 // existing one (the host's no-replace create answers `exists`, we move to `-2`, `-3`...). Re-saving a document the
 // app already wrote uses the hash of what it wrote (compare-and-swap), so an edit made elsewhere is never lost.
 import type { FsApi } from "../explorer/fs";
-import { candidateName, GENERATED_DIR } from "./naming.ts";
+import { candidateName, documentForSave, GENERATED_DIR, type DocumentExtension } from "./naming.ts";
 import { ensureDir, hostErrorCode } from "../../kit/src/host-error.ts";
 
 export type SaveFs = Pick<FsApi, "create" | "write">;
@@ -33,9 +33,10 @@ export function normalizeDocument(text: string): string {
 /** Creates `<dir>/<stem>.md`, or the first free `<stem>-N.md`. Never overwrites. */
 export async function saveNewDocument(fs: SaveFs, stem: string, text: string, dir: string = GENERATED_DIR): Promise<Saved> {
   await ensureDir(fs, dir);
-  const body = normalizeDocument(text);
+  const { body: raw, ext } = documentForSave(text);
+  const body = normalizeDocument(raw);
   for (let i = 0; i < MAX_SUFFIX; i++) {
-    const path = `${dir}/${candidateName(stem, i)}`;
+    const path = `${dir}/${candidateName(stem, i, ext)}`;
     try {
       const r = await fs.write(path, body, { expected_hash: null });
       return { path: r.path, hash: r.hash, size: r.size };
@@ -49,16 +50,19 @@ export async function saveNewDocument(fs: SaveFs, stem: string, text: string, di
 
 /** Replaces a document this app wrote earlier. Throws `conflict` when the file changed since (never force-overwrites). */
 export async function saveRevision(fs: SaveFs, path: string, text: string, expectedHash: string): Promise<Saved> {
-  const r = await fs.write(path, normalizeDocument(text), { expected_hash: expectedHash });
+  const ext = (path.split(".").pop()?.toLowerCase() ?? "md") as DocumentExtension;
+  const body = ext === "html" || ext === "svg" ? documentForSave(text).body : text;
+  const r = await fs.write(path, normalizeDocument(body), { expected_hash: expectedHash });
   return { path: r.path, hash: r.hash, size: r.size };
 }
 
 
 /** Creates `<stem>.md` / `<stem>-N.md` in the external folder; never overwrites. */
 export async function saveNewExternal(saver: ExternalSaver, stem: string, text: string): Promise<Saved> {
-  const body = normalizeDocument(text);
+  const { body: raw, ext } = documentForSave(text);
+  const body = normalizeDocument(raw);
   for (let i = 0; i < MAX_SUFFIX; i++) {
-    const name = candidateName(stem, i);
+    const name = candidateName(stem, i, ext);
     try {
       const r = await saver.save(name, body, null);
       return { path: `external:${r.name}`, hash: r.hash, size: r.size, external: true };
@@ -72,6 +76,8 @@ export async function saveNewExternal(saver: ExternalSaver, stem: string, text: 
 
 /** Replaces an external document by its previous hash; a changed file is a conflict. */
 export async function saveRevisionExternal(saver: ExternalSaver, name: string, text: string, expectedHash: string): Promise<Saved> {
-  const r = await saver.save(name, normalizeDocument(text), expectedHash);
+  const ext = (name.split(".").pop()?.toLowerCase() ?? "md") as DocumentExtension;
+  const body = ext === "html" || ext === "svg" ? documentForSave(text).body : text;
+  const r = await saver.save(name, normalizeDocument(body), expectedHash);
   return { path: `external:${r.name}`, hash: r.hash, size: r.size, external: true };
 }
