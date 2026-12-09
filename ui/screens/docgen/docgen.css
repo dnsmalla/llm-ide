@@ -39,6 +39,8 @@
 .dg-empty, .dg-progress, .dg-error { padding: var(--tok-space-md); border: 1px dashed var(--tok-color-border); border-radius: var(--tok-radius-sm); display: flex; flex-direction: column; gap: 6px; }
 .dg-error { border-style: solid; border-color: var(--tok-color-danger); }
 .dg-done { display: flex; flex-direction: column; gap: var(--tok-space-sm); min-width: 0; }
+/* The result pane scrolls the document: keep its actions (Save, Export, Open) visible above a long output. */
+.dg-done > .dg-bar[role="group"] { position: sticky; top: 0; z-index: 3; padding: 8px 0; background: var(--tok-color-body); border-bottom: 1px solid var(--tok-color-border); }
 .dg-doc { border: 1px solid var(--tok-color-border); border-radius: 10px; padding: 16px; overflow: auto; max-height: 64vh; min-width: 0; background: var(--tok-color-surface); }
 .dg-dialog-wrap { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, #000 45%, transparent); z-index: 20; }
 .dg-dialog { width: min(560px, 92vw); max-height: 86vh; overflow: auto; background: var(--tok-color-surface); border: 1px solid var(--tok-color-border); border-radius: var(--tok-radius-md, 8px); padding: var(--tok-space-md); display: flex; flex-direction: column; gap: var(--tok-space-sm); }
