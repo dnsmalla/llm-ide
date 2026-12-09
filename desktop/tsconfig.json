@@ -17,6 +17,7 @@
       "@llmide/ui-kit": ["../ui/kit/src/index.ts"],
       "@llmide/screens/*": ["../ui/screens/*"],
       "#loop-core/*": ["../ui/screens/loop/native/*"],
+      "#auto-task/*": ["../ui/screens/autotasks/native/*"],
       "@feature/loop": ["../ui/screens/loop/index.tsx"],
       "@feature/autotasks": ["../ui/screens/autotasks/index.tsx"],
       "@feature/controller": ["../ui/screens/controller/index.tsx"],

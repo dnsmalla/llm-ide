@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { dueCustomTasks, dueTasks, runDueScheduled, startTaskScheduler } from "../schedule.ts";
 import { defaultTaskState, saveTaskState } from "../store.ts";
 import { runTask } from "../runner.ts";
-import { createCustomTask, loadCustomTasks, saveCustomTasks } from "../../autotasks/native/custom.ts";
+import { createCustomTask, loadCustomTasks, saveCustomTasks } from "#auto-task/custom.ts";
 
 function storage() {
   const map = new Map();

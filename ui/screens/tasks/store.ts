@@ -1,8 +1,8 @@
 // Project-scoped task config (Task 15). One record per project root under `llmide.tasks.v2:<root>`. The former global
 // `llmide.autoTasks.v1` is copied into a project the first time that project is opened, and is never deleted or
 // rewritten. A stored record that cannot be parsed falls back to defaults and is kept as it was.
-import { validateCron } from "../autotasks/native/cron.ts";
-import { normaliseProjectRoot } from "../autotasks/native/custom.ts";
+import { validateCron } from "#auto-task/cron.ts";
+import { normaliseProjectRoot } from "#auto-task/custom.ts";
 import { ALIASES, TASK_BY_ID, TASKS } from "./registry.generated.ts";
 import { taskById, taskFocus } from "./model.ts";
 import type { TaskDef } from "./types.ts";

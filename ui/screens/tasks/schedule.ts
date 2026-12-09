@@ -1,10 +1,10 @@
 // The one desktop scheduler (Task 15). A tick every 30 s for the open project decides which registry and custom tasks
 // are due, runs them one at a time under the shared Auto Task lock, and records every slot, a skipped one with its
 // reason included. Pure over injected clock, storage, lock and runner, so it runs without React or the host.
-import { takeDueAutoTasks, type ScheduledCandidate } from "../autotasks/native/due.ts";
-import { scheduledRunAllowed } from "../autotasks/native/model.ts";
-import { customTaskRunnable, loadCustomTasks, normaliseProjectRoot, type CustomAutoTask } from "../autotasks/native/custom.ts";
-import { validateCron } from "../autotasks/native/cron.ts";
+import { takeDueAutoTasks, type ScheduledCandidate } from "#auto-task/due.ts";
+import { scheduledRunAllowed } from "#auto-task/model.ts";
+import { customTaskRunnable, loadCustomTasks, normaliseProjectRoot, type CustomAutoTask } from "#auto-task/custom.ts";
+import { validateCron } from "#auto-task/cron.ts";
 import { TASKS } from "./registry.generated.ts";
 import { loadTaskState, type TaskState } from "./store.ts";
 import type { TaskEnv } from "./types.ts";

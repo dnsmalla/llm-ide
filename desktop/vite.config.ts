@@ -79,6 +79,7 @@ export default defineConfig({
       { find: /^@tauri-apps\/api\/event$/, replacement: fileURLToPath(new URL("./node_modules/@tauri-apps/api/event.js", import.meta.url)) },
       { find: /^@llmide\/ui-kit\/styles\.css$/, replacement: fileURLToPath(new URL("../ui/kit/src/styles/kit.css", import.meta.url)) },
       { find: /^@llmide\/ui-kit$/, replacement: fileURLToPath(new URL("../ui/kit/src/index.ts", import.meta.url)) },
+      { find: /^#auto-task\/(.*)$/, replacement: fileURLToPath(new URL(autoTasksOn ? "../ui/screens/autotasks/native/" : "../ui/screens/autotask-stub/", import.meta.url)) + "$1" },
       // Shared screens import Loop core through this alias. The base build uses the
       // generated fallback modules, so Vite never resolves loop-kit when it is absent.
       { find: /^#loop-core\/(.*)$/, replacement: fileURLToPath(new URL(hasLoopKit ? "../ui/screens/loop/native/" : "../ui/screens/loop-core-stub/", import.meta.url)) + "$1" },

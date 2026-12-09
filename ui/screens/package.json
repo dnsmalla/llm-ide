@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "imports": {
-    "#loop-core/*": "./loop/native/*"
+    "#loop-core/*": "./loop/native/*",
+    "#auto-task/*": "./autotasks/native/*"
   }
 }

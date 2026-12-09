@@ -41,6 +41,7 @@
     "dompurify": "3.5.0"
   },
   "imports": {
-    "#loop-core/*": "../ui/screens/loop/native/*"
+    "#loop-core/*": "../ui/screens/loop/native/*",
+    "#auto-task/*": "../ui/screens/autotasks/native/*"
   }
 }
