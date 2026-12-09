@@ -14,7 +14,6 @@ import { changeFolderFor, clearFolderFor } from "./local-actions.ts";
 import { NoteList } from "./NoteList";
 import { ProjectFilesNav, ProjectFileView, type ProjectFilesDeps } from "./ProjectFiles.tsx";
 import { MEETINGS_REVEAL_PATHS, revealFirst } from "./project-files.ts";
-import { refusedMessage } from "./hidden-notes.ts";
 import { NoteViewer } from "./NoteViewer";
 import { NoteMenuItems } from "./NoteMenuItems";
 import { DiscardDialog, NewNoteDialog } from "./write/WriteDialogs";
@@ -105,7 +104,6 @@ export function LibraryScreen({ openPane = null, store, host, write = null, conn
   const [rebuild, setRebuild] = useState<RebuildProgress | null>(null);
   const rebuildAbort = useRef<AbortController | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
-  const [linkNotice, setLinkNotice] = useState<string | null>(null);
   const [projectFile, setProjectFile] = useState<string | null>(null);
   const [projectFileDirty, setProjectFileDirty] = useState(false);
   // Read by the store's select guard, which outlives a render.
@@ -191,6 +189,7 @@ export function LibraryScreen({ openPane = null, store, host, write = null, conn
     setReloadKey((k) => k + 1);
     void store.scan();
   }, [store]);
+  const [linkNotice, setLinkNotice] = useState<string | null>(null);
   const openNote = useCallback((rel: string) => store.reveal(rel), [store]);
   const openExternal = useMemo(
     () =>
@@ -266,17 +265,16 @@ export function LibraryScreen({ openPane = null, store, host, write = null, conn
     <div className="lib-screen" hidden={!active}>
       <div className="lib-list-pane">
         <div className="lib-list-col">
-          {linkNotice && <StatusBanner severity="info" message={linkNotice} onDismiss={() => setLinkNotice(null)} />}
           {state.refusal && <StatusBanner severity="error" message={notesErrorText(state.refusal.code, state.refusal.detail)} onDismiss={() => store.clearRefusal()} />}
           {state.error && state.records.length > 0 && <StatusBanner severity="warning" message="Some notes could not be listed. The list may be incomplete." />}
-          <NoteList
+            {linkNotice && <StatusBanner severity="info" message={linkNotice} onDismiss={() => setLinkNotice(null)} />}
+        <NoteList
             store={store}
             state={state}
             initialHeight={initialHeight}
             active={active}
             onRefresh={refresh}
             onContext={(rel, x, y) => setNoteMenu({ rel, x, y })}
-            onNotice={setLinkNotice}
             footer={(list) => (
               <LibraryNav
                 state={state}
@@ -373,13 +371,10 @@ export function LibraryScreen({ openPane = null, store, host, write = null, conn
         <Floating anchor={{ x: noteMenu.x, y: noteMenu.y }} onDismiss={() => setNoteMenu(null)} className="lib-context" role="menu" data-lib-menu onMouseLeave={() => setNoteMenu(null)}>
           <NoteMenuItems
             rel={noteMenu.rel}
-            hidden={state.hidden.has(noteMenu.rel)}
             onOpen={() => store.select(noteMenu.rel)}
             onCopyPath={onCopyPath}
             onRevealPath={onRevealPath}
             revealLabel={revealLabel}
-            onUnhide={() => store.unhideNotes([noteMenu.rel])}
-            onRemove={() => { const msg = refusedMessage(store.hideNotes([noteMenu.rel]).refused); if (msg) setLinkNotice(msg); }}
             onClose={() => setNoteMenu(null)}
           />
         </Floating>

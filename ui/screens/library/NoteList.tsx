@@ -4,7 +4,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { RefreshIcon, SearchIcon, StatusBanner, XIcon } from "@llmide/ui-kit";
 import type { LibraryState, LibraryStore } from "./library-store.ts";
-import { isVisible, refusedMessage } from "./hidden-notes.ts";
+import { isVisible } from "./hidden-notes.ts";
 import { filtersActive, formatDate, formatDuration, sectionLabel, stepNoteRow, type GroupKey, type NoteRecord, type Row, type SortKey } from "./notes-model.ts";
 import { useScroller } from "./use-library.ts";
 
@@ -67,11 +67,9 @@ export interface NoteListProps {
   footer?: ReactNode | ((list: ReactNode) => ReactNode);
   /** Refresh every section, like the Mac search bar's refresh button. */
   onRefresh?: () => void;
-  /** A plain notice (for example, the hidden list is full). */
-  onNotice?: (message: string) => void;
 }
 
-export function NoteList({ store, state, bulk = null, initialHeight = 600, active = true, onContext, footer, onRefresh, onNotice }: NoteListProps): ReactNode {
+export function NoteList({ store, state, bulk = null, initialHeight = 600, active = true, onContext, footer, onRefresh }: NoteListProps): ReactNode {
   const scroller = useRef<HTMLDivElement | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const { scrollTop, height } = useScroller(scroller, initialHeight);
@@ -141,18 +139,6 @@ export function NoteList({ store, state, bulk = null, initialHeight = 600, activ
     else if (bottom > el.scrollTop + el.clientHeight) el.scrollTop = bottom - el.clientHeight;
   }, [state.selectedRel, selectedIdx, offsets, canvasTop]);
 
-  /** Mac: "Remove All <group> from List" on a date header. Hides only; the files stay. */
-  const removeGroup = (header: number): void => {
-    const rels: string[] = [];
-    for (let j = header + 1; j < rows.length; j++) {
-      const x = rows[j]!;
-      if (x.kind === "header") break;
-      rels.push(x.rec.rel);
-    }
-    const msg = refusedMessage(store.hideNotes(rels).refused);
-    if (msg && onNotice) onNotice(msg);
-  };
-
   const onKey = (e: KeyboardEvent<HTMLDivElement>): void => {
     const step = (d: 1 | -1): void => {
       const i = stepNoteRow(rows, selectedIdx, d);
@@ -220,11 +206,6 @@ export function NoteList({ store, state, bulk = null, initialHeight = 600, activ
       visible.push(
         <div key={`h:${r.key}`} className="lib-group" role="presentation" style={{ top, height: HEADER_HEIGHT }}>
           {r.label} <span className="lib-count">{r.count}</span>
-          {r.count > 0 && !bulk ? (
-            <button type="button" className="lib-link-btn lib-group-action" aria-label={`Remove all ${r.label} from List`} title={`Remove all ${r.label} from List (the files stay)`} onClick={() => removeGroup(i)}>
-              Remove all
-            </button>
-          ) : null}
         </div>,
       );
       continue;

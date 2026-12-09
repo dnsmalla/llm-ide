@@ -45,12 +45,11 @@ test("with Show hidden on, the hidden note is listed as hidden (aria and data at
   assert.match(out, /hidden from the list/);
 });
 
-test("each date group offers Remove all, which hides exactly that group", async () => {
+test("no date group offers Remove all; the Library only lists files", async () => {
   const { s } = await store();
   const out = html(h(L.NoteList, { store: s, state: s.getSnapshot(), initialHeight: 600 }));
-  const m = /aria-label="Remove all ([^"]+) from List"/.exec(out);
-  assert.ok(m, "a group action is rendered");
-  assert.equal(s.getSnapshot().hiddenCount, 0, "rendering hides nothing");
+  assert.doesNotMatch(out, /Remove all/);
+  assert.equal(s.getSnapshot().hiddenCount, 0, "rendering changes nothing");
 });
 
 test("no hidden notes: no hidden line at all", async () => {

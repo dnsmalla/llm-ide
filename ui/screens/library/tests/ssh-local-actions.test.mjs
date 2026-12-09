@@ -30,7 +30,7 @@ test("Library reveal: ssh mode without an open root offers nothing", () => {
 });
 
 // The note menu is rendered through the component that draws it, so the check is on the markup a user sees.
-const menu = (over = {}) => html(h(L.NoteMenuItems, { rel: "a.md", hidden: false, onOpen() {}, onUnhide() {}, onRemove() {}, onClose() {}, ...over }));
+const menu = (over = {}) => html(h(L.NoteMenuItems, { rel: "a.md", onOpen() {}, onClose() {}, ...over }));
 
 test("note menu: Reveal in Finder is drawn in local mode; ssh mode draws Copy server path", async () => {
   const local = fileManagerActionFor(false, "/proj", async () => undefined);
@@ -41,13 +41,13 @@ test("note menu: Reveal in Finder is drawn in local mode; ssh mode draws Copy se
   assert.doesNotMatch(ssh, /Reveal in Finder/);
   assert.match(ssh, /role="menuitem"[^>]*>Copy server path</);
   // The other items stay.
-  for (const label of ["Open", "Copy relative path", "Remove from List"]) assert.match(ssh, new RegExp(`>${label}<`));
+  for (const label of ["Open", "Copy relative path"]) assert.match(ssh, new RegExp(`>${label}<`));
+  assert.doesNotMatch(ssh, /Remove from List|Unhide/);
 });
 
-test("note menu: a hidden note offers Unhide, and the reveal item follows the same rule", () => {
-  const hidden = menu({ hidden: true });
-  assert.match(hidden, />Unhide</);
-  assert.doesNotMatch(hidden, /Reveal in Finder/, "no handler, no item");
+test("note menu: the Library never hides or removes a note", () => {
+  const out = menu();
+  assert.doesNotMatch(out, />Unhide<|>Remove from List</);
 });
 
 test("extension reveal: a location inside the project reveals outside ssh mode; ssh mode copies its server path", () => {
