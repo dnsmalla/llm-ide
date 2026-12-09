@@ -788,6 +788,9 @@ fn project_setup(cmd: &str, args: &Value, confirm: Option<&str>) -> Result<Value
         "project_memory" => Ok(json!({"files": []})),
         "project_rebuild" => Err(FsError { code: "io", message: "Could not write the folder.".into() }),
         "project_create" => Ok(json!({"root": "/srv/home/new", "id": "p1", "name": "new"})),
+        // This fixture models a protocol-3 helper: it has the old one-line graph_read but not graph_size,
+        // so the client must fall back to graph_read (the path this test pins).
+        "graph_size" => Err(FsError { code: "unsupported".into(), message: "graph_size is not available".into() }),
         "graph_read" => Ok(json!("{\"nodes\": []}")),
         "repo_clone" => Ok(json!({"started": true, "id": CLONE_ID})),
         _ => respond(cmd, args, confirm),
