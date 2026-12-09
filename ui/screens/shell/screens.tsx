@@ -60,8 +60,13 @@ export function screenFor(id: SectionId, label: string): LazyExoticComponent<Com
   let c = cache.get(id);
   if (!c) {
     c = lazy(async () => {
-      const m = await loader();
-      return { default: m.default ?? (() => <Missing name={label} />) };
+      try {
+        const m = await loader();
+        return { default: m.default ?? (() => <Missing name={label} />) };
+      } catch {
+        // An optional feature module (Loop/Auto Tasks) is absent from this build or install.
+        return { default: () => <Missing name={label} /> };
+      }
     });
     cache.set(id, c);
   }
