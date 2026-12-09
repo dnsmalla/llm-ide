@@ -86,6 +86,17 @@ test("single click opens a preview tab, a second preview replaces it, double cli
   assert.equal(c.getSnapshot().docs.get("c.txt").status, "ready");
 });
 
+test("with preview tabs turned off, a single click keeps every opened file in its own tab", async () => {
+  const kv = memKv();
+  kv.setItem("llmide.explorer.previewTabs", "off");
+  const { c } = await setup({ "a.txt": "A", "b.txt": "B" }, { kv });
+  await c.openFile("a.txt");
+  await c.openFile("b.txt");
+  const tabs = c.getSnapshot().tabs.tabs;
+  assert.deepEqual(tabs.map((t) => t.id), ["a.txt", "b.txt"]);
+  assert.ok(tabs.every((t) => !t.preview));
+});
+
 test("editing marks dirty, save writes with the expected hash and clears dirty", async () => {
   const { c, editor, fs } = await setup({ "a.txt": "one" });
   await c.openFile("a.txt", false);

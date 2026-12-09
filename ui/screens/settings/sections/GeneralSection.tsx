@@ -7,6 +7,21 @@ import { ErrorText, Field, NeedsHost, Switch } from "../ui.tsx";
 import { TerminalToggle } from "./SimpleSections.tsx";
 import AccountSection from "./AccountSection.tsx";
 import { MeetingVoices } from "./MeetingVoices.tsx";
+import { defaultKv } from "../../explorer/session.ts";
+import { readPreviewTabs, writePreviewTabs } from "../../explorer/preview-tabs.ts";
+
+/** Explorer: single click opens a temporary tab (on) or a normal tab (off). Remembered on this computer. */
+function PreviewTabsSwitch() {
+  const [on, setOn] = useState(() => readPreviewTabs(defaultKv()));
+  return (
+    <Switch
+      label="Open files in preview tabs"
+      hint="On: a single click in the file tree opens a temporary tab that the next single click replaces (double-click keeps it). Off: every file opens in its own tab."
+      checked={on}
+      onChange={(v) => { writePreviewTabs(defaultKv(), v); setOn(v); }}
+    />
+  );
+}
 
 /**
  * The synced preferences (Mac: "Preferences (synced)"). Controls stay disabled while unloaded or saving. "Saving…"
@@ -106,6 +121,7 @@ export default function GeneralSection() {
         </div>
       ) : null}
       <PrefsBlock m={m} s={s} />
+      <PreviewTabsSwitch />
       <MeetingVoices />
       <TerminalToggle host={host} />
       <div className="st-stack">

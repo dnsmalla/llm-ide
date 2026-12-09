@@ -5,6 +5,8 @@ import { StatusBanner } from "@llmide/ui-kit";
 import type { ExplorerController, ExplorerSnapshot } from "./controller";
 import type { EditorHost } from "./editor-types";
 import { canSave } from "./conflict";
+import { defaultKv } from "./session";
+import { readPreviewTabs } from "./preview-tabs";
 import { formatSize } from "./labels";
 import { invokeHost } from "../shell/host";
 import { MarkdownView } from "../library/MarkdownView";
@@ -190,7 +192,7 @@ function Placeholder({ doc, controller, activeId, hasTabs, serverFiles }: { doc:
     return (
       <div className="ex-empty" role="status">
         <p className="ex-empty-title">No file open</p>
-        <p className="ex-empty-hint">Select a file in the tree to open it. Single click previews, double click keeps the tab.</p>
+        <p className="ex-empty-hint">Select a file in the tree to open it.{readPreviewTabs(defaultKv()) ? " Single click previews, double click keeps the tab." : ""}</p>
       </div>
     );
   }

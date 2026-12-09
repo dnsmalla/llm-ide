@@ -12,6 +12,7 @@ import { emptyTabs, requestClose, restoreTabs, serializeTabs, tabsReduce, type C
 import { beginSave, keepMine, newDoc, onDiskProbe, reloaded, saveFailed, saveSucceeded, type DocState } from "./conflict";
 import { languageFor } from "./lang";
 import { defaultKv, loadSession, saveSession, type KV } from "./session";
+import { readPreviewTabs } from "./preview-tabs";
 import { plural } from "../../kit/src/format.ts";
 
 export type DocStatus = "loading" | "ready" | "binary" | "too_large" | "range" | "error";
@@ -405,9 +406,9 @@ export class ExplorerController {
     }
   }
 
-  /** Open from the tree: single click = preview, double click / Enter = regular tab. */
+  /** Open from the tree: single click = preview (unless preview tabs are turned off), double click / Enter = regular tab. */
   async openFile(path: string, preview = true): Promise<void> {
-    this.dispatchTabs({ type: "open", path, preview });
+    this.dispatchTabs({ type: "open", path, preview: preview && readPreviewTabs(this.kv) });
     this.syncWatch();
     await this.loadDoc(path);
   }
