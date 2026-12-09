@@ -75,6 +75,15 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq python3-pytest
           python3 -m pytest --version
 
+      # Base profile proof: llm-ide builds with the loop-kit checkout absent and
+      # the optional Loop/Auto Tasks/Controller screens compiled out.
+      - name: Build without loop-kit (base profile)
+        if: runner.os == 'Linux'
+        run: |
+          mv loop-kit /tmp/llmide-loop-kit
+          trap 'mv /tmp/llmide-loop-kit loop-kit' EXIT
+          cd desktop
+          LLMIDE_BUILD_FEATURES=agent_chat,file_explorer npm run build
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
