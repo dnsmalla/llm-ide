@@ -64,7 +64,7 @@
 .chat-textarea:focus, .chat-input:focus, .chat-screen select:focus { border-color: var(--tok-color-accent); }
 .chat-textarea { resize: vertical; min-height: 64px; max-height: 40vh; }
 .chat-btn, .chat-chip-btn { font: inherit; color: inherit; background: var(--tok-color-surface2); border: 1px solid var(--tok-color-border); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
-.chat-btn:disabled { opacity: 0.5; cursor: default; }
+.chat-btn:disabled { opacity: var(--ui-disabled-opacity, 0.6); cursor: default; }
 .chat-primary { background: var(--tok-color-accent); border-color: var(--tok-color-accent); color: var(--tok-color-body); }
 .chat-danger { border-color: var(--tok-color-danger); color: var(--tok-color-danger); }
 .chat-primary.chat-danger { color: var(--tok-color-body); background: var(--tok-color-danger); }
@@ -208,12 +208,12 @@
 .chat-composer-bar .chat-chip-btn { padding-right: 10px; background-image: none; }
 .chat-composer-bar .chat-pick select:hover, .chat-composer-bar .chat-chip-btn:hover { border-color: var(--tok-color-border); }
 .chat-composer-bar .chat-pick select:focus-visible { outline: 2px solid var(--tok-color-accent); outline-offset: 1px; }
-.chat-composer-bar .chat-pick select:disabled { opacity: .55; cursor: default; }
+.chat-composer-bar .chat-pick select:disabled { opacity: var(--ui-disabled-opacity, 0.6); cursor: default; }
 
 /* Round tools: options, attach, memory, mic */
 .chat-composer-bar .chat-icon-btn { width: 30px; height: 30px; border: 0; border-radius: 50%; background: transparent; color: var(--tok-color-text-muted); cursor: pointer; transition: background .12s, color .12s; }
 .chat-composer-bar .chat-icon-btn:hover:not(:disabled) { color: var(--tok-color-text); background: var(--tok-color-surface2); }
-.chat-composer-bar .chat-icon-btn:disabled { opacity: .4; cursor: default; }
+.chat-composer-bar .chat-icon-btn:disabled { opacity: var(--ui-disabled-opacity, 0.6); cursor: default; }
 .chat-composer-bar .chat-icon-btn[aria-expanded="true"] { color: var(--tok-color-accent); background: color-mix(in srgb, var(--tok-color-accent) 12%, transparent); }
 .chat-mic[aria-pressed="true"] { color: var(--tok-color-body) !important; background: var(--tok-color-danger) !important; animation: chat-mic-pulse 1.4s ease-in-out infinite; }
 @keyframes chat-mic-pulse { 50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--tok-color-danger) 25%, transparent); } }

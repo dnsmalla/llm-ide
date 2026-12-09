@@ -98,7 +98,7 @@
 /* Buttons, chips */
 .help-btn { min-height: 30px; padding: 0 12px; border: 1px solid var(--tok-color-border); border-radius: 8px; background: var(--tok-color-surface); color: var(--tok-color-text); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 .help-btn:hover:not(:disabled) { border-color: var(--tok-color-accent); }
-.help-btn:disabled { opacity: .45; cursor: default; }
+.help-btn:disabled { opacity: var(--ui-disabled-opacity, 0.6); cursor: default; }
 .help-btn-primary { background: var(--tok-color-accent); border-color: var(--tok-color-accent); color: var(--tok-color-body); }
 .help-btn-primary:hover:not(:disabled) { filter: brightness(1.08); }
 .help-btn-primary:disabled { opacity: 1; background: var(--tok-color-surface2); border-color: var(--tok-color-border); color: var(--tok-color-text-muted); }
@@ -163,7 +163,7 @@
 .wc-action:hover:not(:disabled) { transform: translateY(-1px); border-color: color-mix(in srgb, var(--tok-color-accent) 55%, var(--tok-color-border)); box-shadow: 0 1px 0 color-mix(in srgb, white 8%, transparent) inset, 0 10px 26px color-mix(in srgb, var(--tok-color-accent) 16%, transparent); }
 .wc-action:active:not(:disabled) { transform: translateY(0); }
 .wc-action:focus-visible { outline: 2px solid var(--tok-color-accent); outline-offset: 2px; }
-.wc-action:disabled { opacity: 0.55; cursor: default; }
+.wc-action:disabled { opacity: var(--ui-disabled-opacity, 0.6); cursor: default; }
 .wc-action-primary { border-color: transparent; background: linear-gradient(135deg, var(--tok-color-accent), color-mix(in srgb, var(--tok-color-accent) 70%, var(--tok-color-accent2))); color: var(--tok-color-body); }
 .wc-action-primary svg { color: var(--tok-color-body); }
 .wc-action-quiet { background: transparent; box-shadow: none; border-color: color-mix(in srgb, var(--tok-color-border) 80%, transparent); color: var(--tok-color-text-muted); }

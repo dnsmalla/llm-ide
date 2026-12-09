@@ -85,7 +85,7 @@
 
 /* Legend chips toggle a category (Mac legend); a hidden chip stays visible but faded. */
 .gnt-chip { padding: 2px 8px; border: 1px solid var(--tok-color-border); border-radius: 999px; background: none; font: inherit; font-size: var(--tok-type-caption-size); cursor: pointer; }
-.gnt-chip[aria-pressed="false"] { opacity: .45; }
+.gnt-chip[aria-pressed="false"] { opacity: var(--ui-disabled-opacity, 0.6); }
 /* Finish-to-start arrows between the grid and the bars, as the Mac's Canvas draws them (grid, edges, bars). The
    tracks are position:relative with z-index auto, so a z-index 0 svg would sit UNDER their opaque weekend cells and
    borders; z-index 1 lifts it over the grid, and bars at z-index 2 paint over it. The sticky head (z 4) sits over the bars; Today's line (5) stays on top.

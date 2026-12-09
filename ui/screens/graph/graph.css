@@ -34,7 +34,7 @@
 /* Controls */
 .gr-btn { box-sizing: border-box; min-height: var(--gr-control); padding: 0 var(--gr-gap-3); font: inherit; font-size: var(--gr-fs-ui); font-weight: var(--tok-type-button-weight); color: var(--tok-color-text); background: transparent; border: var(--gr-hairline); border-radius: var(--gr-r); cursor: pointer; transition: border-color .15s, background .15s, color .15s; }
 .gr-btn:hover:not(:disabled) { border-color: var(--tok-color-accent); background: color-mix(in srgb, var(--tok-color-accent) 8%, transparent); }
-.gr-btn:disabled { opacity: .5; cursor: default; }
+.gr-btn:disabled { opacity: var(--ui-disabled-opacity, 0.6); cursor: default; }
 .gr-btn[aria-pressed="true"] { border-color: color-mix(in srgb, var(--tok-color-accent) 70%, transparent); background: color-mix(in srgb, var(--tok-color-accent) 16%, transparent); color: var(--tok-color-text); }
 .gr-btn-primary { background: var(--tok-color-accent); border-color: var(--tok-color-accent); color: var(--tok-color-body); }
 .gr-btn-primary:hover:not(:disabled) { background: var(--tok-color-accent); filter: brightness(1.08); }
@@ -47,7 +47,7 @@
 .gr-seg-btn { min-height: calc(var(--gr-control) - 6px); padding: 0 var(--gr-gap-3); font: inherit; font-size: var(--gr-fs-ui); font-weight: var(--tok-type-button-weight); color: var(--tok-color-text-muted); background: transparent; border: 0; border-radius: var(--gr-r-sm); cursor: pointer; transition: background .15s, color .15s; }
 .gr-seg-btn:hover:not(:disabled) { color: var(--tok-color-text); }
 .gr-seg-btn[data-on="true"] { background: color-mix(in srgb, var(--tok-color-accent) 22%, var(--tok-color-surface2)); color: var(--tok-color-text); }
-.gr-seg-btn:disabled { opacity: .5; cursor: default; }
+.gr-seg-btn:disabled { opacity: var(--ui-disabled-opacity, 0.6); cursor: default; }
 .gr-field { display: flex; flex-direction: column; gap: 6px; font-size: var(--gr-fs-small); color: var(--tok-color-text-muted); }
 .gr-field input[type="text"], .gr-field input[type="search"], .gr-field select { box-sizing: border-box; min-height: var(--gr-control); padding: 0 var(--gr-gap-3); font: inherit; color: var(--tok-color-text); background: var(--tok-color-body); border: var(--gr-hairline); border-radius: var(--gr-r); }
 .gr-field input:focus-visible, .gr-field select:focus-visible { outline: 2px solid var(--tok-color-accent); outline-offset: 1px; }

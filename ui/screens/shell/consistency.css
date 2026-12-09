@@ -85,3 +85,32 @@
   letter-spacing: -.01em;
   color: var(--tok-color-text);
 }
+
+/* Shared control states (2026-12-09): one disabled level and one checkbox/radio look in every theme.
+   The native WebKit checkbox follows the Mac's system appearance, not the app theme, so it drew as a solid
+   black box in the light theme; these are drawn from the theme tokens instead. Zero specificity (:where), so a
+   screen's own sizing still wins. */
+:root { --ui-disabled-opacity: 0.6; }
+:where(input[type="checkbox"], input[type="radio"]) {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  display: inline-grid;
+  place-content: center;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border: 1.5px solid color-mix(in srgb, var(--tok-color-text) 55%, transparent);
+  border-radius: 4px;
+  background: var(--tok-color-surface);
+  vertical-align: middle;
+  cursor: pointer;
+}
+:where(input[type="radio"]) { border-radius: 50%; }
+:where(input[type="checkbox"], input[type="radio"]):is(:checked, :indeterminate) { background: var(--tok-color-accent); border-color: var(--tok-color-accent); }
+:where(input[type="checkbox"]):checked::before { content: ""; width: 10px; height: 10px; background: var(--tok-color-body); clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%); }
+:where(input[type="checkbox"]):indeterminate::before { content: ""; width: 8px; height: 2px; background: var(--tok-color-body); }
+:where(input[type="radio"]):checked::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--tok-color-body); }
+:where(input[type="checkbox"], input[type="radio"]):focus-visible { outline: 2px solid var(--tok-color-accent); outline-offset: 2px; }
+:where(input[type="checkbox"], input[type="radio"]):disabled { opacity: var(--ui-disabled-opacity, 0.6); cursor: default; }

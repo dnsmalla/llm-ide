@@ -18,7 +18,7 @@
 .dg-actions { display: flex; align-items: center; gap: var(--tok-space-sm); flex-wrap: wrap; }
 .dg-btn { font: inherit; font-size: var(--tok-type-button-size); color: var(--tok-color-text); background: var(--tok-color-surface2); border: 1px solid var(--tok-color-border); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
 .dg-btn:hover:not(:disabled) { border-color: var(--tok-color-accent); }
-.dg-btn:disabled { opacity: 0.55; cursor: default; }
+.dg-btn:disabled { opacity: var(--ui-disabled-opacity, 0.6); cursor: default; }
 .dg-primary { background: color-mix(in srgb, var(--tok-color-accent) 28%, transparent); }
 .dg-link { background: none; border: 0; padding: 0; color: var(--tok-color-accent); cursor: pointer; font: inherit; text-decoration: underline; }
 .dg-danger { color: var(--tok-color-danger); }
@@ -97,7 +97,7 @@
 }
 /* Left panel lock while a run is in flight (Mac: .disabled(vm.isBusy) on the sources column). */
 .dg-lock { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; border: 0; margin: 0; padding: 0; gap: var(--tok-space-md); }
-.dg-lock:disabled { opacity: .5; }
+.dg-lock:disabled { opacity: var(--ui-disabled-opacity, 0.6); }
 .dg-chat-save { display: flex; flex-direction: column; gap: 4px; border-top: 1px solid var(--tok-color-border); padding-top: var(--tok-space-sm); }
 .dg-side-collapse { border-top: 1px solid var(--tok-color-border); padding-top: 6px; }
 .dg-side-collapse > summary { cursor: pointer; color: var(--tok-color-text-muted); font-size: var(--tok-type-caption-size); letter-spacing: .05em; text-transform: uppercase; padding: 3px 0; }

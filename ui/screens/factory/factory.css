@@ -30,7 +30,7 @@
 .fx-btn { min-height: 30px; padding: 0 12px; border: var(--fx-hair); border-radius: var(--fx-r-sm); background: var(--tok-color-surface); color: var(--tok-color-text); font: inherit; font-size: var(--fx-fs-ui); font-weight: 600; cursor: pointer; transition: border-color .12s, background .12s; }
 .fx-btn:hover:not(:disabled) { border-color: var(--tok-color-accent); background: color-mix(in srgb, var(--tok-color-accent) 7%, var(--tok-color-surface)); }
 .fx-btn:focus-visible { outline: 2px solid var(--tok-color-accent); outline-offset: 1px; }
-.fx-btn:disabled { opacity: .5; cursor: default; }
+.fx-btn:disabled { opacity: var(--ui-disabled-opacity, 0.6); cursor: default; }
 .fx-primary { background: var(--tok-color-accent); border-color: var(--tok-color-accent); color: var(--tok-color-body); }
 .fx-primary:hover:not(:disabled) { background: var(--tok-color-accent); filter: brightness(1.08); }
 .fx-primary:disabled { opacity: 1; background: var(--tok-color-surface2); border-color: var(--tok-color-border); color: var(--tok-color-text-muted); }

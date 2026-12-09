@@ -123,7 +123,7 @@ textarea.st-input { padding: var(--st-gap-2) var(--st-gap-3); }
 .st-input:focus, .st-select:focus { outline: none; border-color: var(--tok-color-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tok-color-accent) 14%, transparent); }
 .st-btn { min-height: var(--st-control); padding: 0 var(--st-gap-4); border: 1px solid var(--tok-color-border); border-radius: var(--st-r); background: var(--tok-color-surface2); color: var(--tok-color-text); font-size: var(--st-fs-ui); font-weight: var(--tok-type-button-weight); cursor: pointer; transition: border-color .15s, transform .15s, filter .15s; }
 .st-btn:hover:not(:disabled) { border-color: var(--tok-color-accent); transform: translateY(-1px); }
-.st-btn:disabled { opacity: 0.5; cursor: default; }
+.st-btn:disabled { opacity: var(--ui-disabled-opacity, 0.6); cursor: default; }
 .st-btn[data-tone="primary"] { background: var(--tok-color-accent); border-color: var(--tok-color-accent); color: var(--tok-color-body); box-shadow: 0 7px 18px color-mix(in srgb, var(--tok-color-accent) 22%, transparent); }
 .st-btn[data-tone="danger"] { color: var(--tok-color-danger); border-color: var(--tok-color-danger); }
 .st-switch { display: inline-flex; align-items: center; gap: var(--st-gap-2); font-size: var(--st-fs-ui); color: var(--tok-color-text); }

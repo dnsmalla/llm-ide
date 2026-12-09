@@ -6,7 +6,7 @@
 .iss-field input, .iss-field select { padding: 5px 8px; border: 1px solid var(--tok-color-border); border-radius: var(--tok-radius-sm); background: var(--tok-color-body); color: var(--tok-color-text); font: inherit; }
 .iss-grow { flex: 1; min-width: 140px; }
 .iss-btn { padding: var(--tok-space-xs) var(--tok-space-sm); border: 1px solid var(--tok-color-border); border-radius: var(--tok-radius-sm); background: var(--tok-color-surface); color: var(--tok-color-text); font: inherit; cursor: pointer; }
-.iss-btn:disabled { opacity: .55; cursor: default; }
+.iss-btn:disabled { opacity: var(--ui-disabled-opacity, 0.6); cursor: default; }
 .iss-primary { background: var(--tok-color-accent); border-color: var(--tok-color-accent); color: var(--tok-color-body); }
 .iss-count { color: var(--tok-color-text-muted); font-size: var(--tok-type-caption-size); }
 .iss-import { padding: var(--tok-space-sm); border: 1px solid var(--tok-color-border); border-radius: var(--tok-radius-md); background: var(--tok-color-surface); }

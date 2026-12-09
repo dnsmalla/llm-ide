@@ -5,7 +5,7 @@
 .lib-muted { color: var(--tok-color-text-muted); font-size: var(--tok-type-caption-size); margin: 0; }
 .lib-count { font-size: var(--tok-type-caption-size); color: var(--tok-color-text-muted); font-variant-numeric: tabular-nums; }
 .lib-btn { font: inherit; color: inherit; background: var(--tok-color-surface2); border: 1px solid var(--tok-color-border); border-radius: var(--tok-radius-sm); padding: var(--tok-space-xs) var(--tok-space-md); cursor: pointer; }
-.lib-btn:disabled { opacity: 0.5; cursor: default; }
+.lib-btn:disabled { opacity: var(--ui-disabled-opacity, 0.6); cursor: default; }
 .lib-btn-primary { background: color-mix(in srgb, var(--tok-color-accent) 25%, var(--tok-color-surface2)); }
 .lib-link-btn { font: inherit; color: var(--tok-color-accent2); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-align: left; }
 
@@ -146,12 +146,12 @@
 .lib-plus:hover { color: var(--tok-color-text); }
 .lib-nav-group-btn svg { width: 9px; height: 9px; flex: none; opacity: 0.9; }
 .lib-nav-group[data-accent="sources"] .lib-nav-group-btn svg { color: var(--tok-color-accent); }
-.lib-nav-group[data-accent="docs"] .lib-nav-group-btn svg { color: #59a6ff; }
-.lib-nav-group[data-accent="plugins"] .lib-nav-group-btn svg { color: #35c6b0; }
-.lib-nav-group[data-accent="llm-sources"] .lib-nav-group-btn svg { color: #d9b44a; }
-.lib-nav-group[data-accent="mcp-plugins"] .lib-nav-group-btn svg { color: #a78bfa; }
-.lib-nav-group[data-accent="extensions"] .lib-nav-group-btn svg { color: #5ad1a6; }
-.lib-nav-group[data-accent="connectors"] .lib-nav-group-btn svg { color: #9ca3af; }
+.lib-nav-group[data-accent="docs"] .lib-nav-group-btn svg { color: var(--tok-color-accent2); }
+.lib-nav-group[data-accent="plugins"] .lib-nav-group-btn svg { color: var(--tok-color-category-teal); }
+.lib-nav-group[data-accent="llm-sources"] .lib-nav-group-btn svg { color: var(--tok-color-accent4); }
+.lib-nav-group[data-accent="mcp-plugins"] .lib-nav-group-btn svg { color: var(--tok-color-category-purple); }
+.lib-nav-group[data-accent="extensions"] .lib-nav-group-btn svg { color: var(--tok-color-accent3); }
+.lib-nav-group[data-accent="connectors"] .lib-nav-group-btn svg { color: var(--tok-color-text-muted); }
 .lib-project-headrow { display: flex; align-items: center; gap: var(--tok-space-xs); padding: 6px 4px; border-radius: 6px; }
 .lib-project-headrow:hover { background: var(--tok-color-row-alt); }
 .lib-project-headrow .lib-project-head { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; }

@@ -97,7 +97,7 @@
 .loop-btn { min-height: 30px; font: inherit; font-size: var(--lp-fs-small); font-weight: 600; border: var(--lp-hair); background: var(--tok-color-surface); color: var(--tok-color-text); border-radius: var(--lp-r-sm); padding: 0 12px; cursor: pointer; transition: border-color .12s, background .12s; }
 .loop-btn:hover:not(:disabled) { border-color: var(--tok-color-accent); background: color-mix(in srgb, var(--tok-color-accent) 7%, var(--tok-color-surface)); }
 .loop-btn:focus-visible { outline: 2px solid var(--tok-color-accent); outline-offset: 1px; }
-.loop-btn:disabled { opacity: .5; cursor: default; }
+.loop-btn:disabled { opacity: var(--ui-disabled-opacity, 0.6); cursor: default; }
 .loop-btn-primary { background: var(--tok-color-accent); border-color: var(--tok-color-accent); color: var(--tok-color-body); }
 .loop-btn-primary:hover:not(:disabled) { background: var(--tok-color-accent); filter: brightness(1.08); }
 .loop-btn-primary:disabled { opacity: 1; background: var(--tok-color-surface2); border-color: var(--tok-color-border); color: var(--tok-color-text-muted); }
