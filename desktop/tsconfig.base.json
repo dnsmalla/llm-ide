@@ -49,10 +49,13 @@
       ],
       "react-dom": [
         "./node_modules/@types/react-dom"
+      ],
+      "#auto-task/*": [
+        "../ui/screens/autotask-stub/*"
       ]
     },
     "noImplicitAny": false,
-    "strict": false
+    "strict": true
   },
   "include": [
     "src",
