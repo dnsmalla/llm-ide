@@ -70,6 +70,9 @@ export const KNOWN_CODES = [
   "BAD_ARCHIVE",
   "VALIDATION_FAILED",
   "NOT_FOUND",
+  "SOURCE_DIRTY",
+  "SOURCE_DIVERGED",
+  "GIT_FAILED",
 ] as const;
 
 /** Rate limited: the core answers 429 (any code). */
@@ -142,6 +145,12 @@ export function extErrorText(e: ExtApiError): string {
       return "The downloaded archive could not be read, so nothing was installed.";
     case "VALIDATION_FAILED":
       return "The request was not accepted. Check the values and try again.";
+    case "SOURCE_DIRTY":
+      return "This skill kit's folder has uncommitted changes, so the update was refused to keep them. Commit or discard them with git (Details shows the folder), then update again.";
+    case "SOURCE_DIVERGED":
+      return "This skill kit's folder has commits that are not on the remote, so the update was refused to keep them. Push or reset them with git, then update again.";
+    case "GIT_FAILED":
+      return "git could not fetch or apply the update (network, access to the repository, or the folder's git state). Nothing was changed. Try again later.";
     case "NOT_FOUND":
       return "Not found. It may have been removed or changed. Refresh the list.";
     case "UNREACHABLE":

@@ -756,7 +756,7 @@ export async function handleExtensionRoute(req, res, { db, logger, requestId }) 
     const { updateSource } = await import('../llm-sources/registry.mjs');
     const result = await updateSource(body.id);
     if (result.error) {
-      send(res, result.status || 400, { error: { code: 'UPDATE_FAILED', message: result.error } }); return;
+      send(res, result.status || 400, { error: { code: result.code || 'UPDATE_FAILED', message: result.error } }); return;
     }
     const { _resetSkillLibraryCache } = await import('../llm_agent/skills/skill-library.mjs');
     _resetSkillLibraryCache();

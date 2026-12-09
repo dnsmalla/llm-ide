@@ -779,13 +779,13 @@ export async function updateSource(id) {
     try {
       fromRev = await gitOut(loc, ['rev-parse', 'HEAD']);
       if (await isDirty(loc)) {
-        return { error: `${src.name} has uncommitted changes in ${loc}; commit or discard them first`, status: 409 };
+        return { error: `${src.name} has uncommitted changes in ${loc}; commit or discard them first`, status: 409, code: 'SOURCE_DIRTY' };
       }
       if (src.origin === 'builtin') {
         await _runGit('git', ['fetch', '--quiet', 'origin', BUILTIN_REMOTE_REF], { cwd: loc, env: GIT_ENV(), timeout: 120_000 });
         const remote = await gitOut(loc, ['rev-parse', 'FETCH_HEAD']);
         if (remote !== fromRev && !(await isAncestor(loc, fromRev, remote))) {
-          return { error: `Central Skills has commits that are not on origin/${BUILTIN_REMOTE_REF}; update it with git`, status: 409 };
+          return { error: `Central Skills has commits that are not on origin/${BUILTIN_REMOTE_REF}; update it with git`, status: 409, code: 'SOURCE_DIVERGED' };
         }
         await _runGit('git', ['merge', '--ff-only', '--quiet', 'FETCH_HEAD'], { cwd: loc, env: GIT_ENV(), timeout: 60_000 });
       } else {
@@ -797,7 +797,7 @@ export async function updateSource(id) {
       toRev = await gitOut(loc, ['rev-parse', 'HEAD']);
     } catch (err) {
       const msg = (err?.stderr ? String(err.stderr) : err?.message || '').trim().slice(0, 200);
-      return { error: `git update failed${msg ? `: ${msg}` : ''}`, status: 400 };
+      return { error: `git update failed${msg ? `: ${msg}` : ''}`, status: 400, code: 'GIT_FAILED' };
     }
     if (src.origin === 'builtin' && toRev !== fromRev && isRepoSkillsSubmodule(loc)) {
       const sync = await syncCheckoutAfterKitUpdate(loc);

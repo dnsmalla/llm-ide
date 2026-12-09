@@ -71,3 +71,12 @@ test("a shell transport code survives; only NETWORK or unknown failures are UNRE
   assert.equal(shellCode({ code: "NETWORK" }), "UNREACHABLE");
   assert.equal(shellCode(new Error("x")), "UNREACHABLE");
 });
+
+test("a skill-kit update refused by git names the reason and the fix", () => {
+  const dirty = toExtApiError({ status: 409, body: { error: { code: "SOURCE_DIRTY", message: "x" } } });
+  assert.match(extErrorText(dirty), /uncommitted changes/);
+  const diverged = toExtApiError({ status: 409, body: { error: { code: "SOURCE_DIVERGED", message: "x" } } });
+  assert.match(extErrorText(diverged), /commits that are not on the remote/);
+  const git = toExtApiError({ status: 400, body: { error: { code: "GIT_FAILED", message: "x" } } });
+  assert.match(extErrorText(git), /git could not fetch/);
+});

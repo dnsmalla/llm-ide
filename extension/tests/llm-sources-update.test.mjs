@@ -111,6 +111,7 @@ test('an update refuses while the clone has uncommitted edits, and changes nothi
   fs.appendFileSync(path.join(gitSrc, 'skills', 'alpha', 'SKILL.md'), '\nlocal edit\n');
   const r = await updateSource('team');
   assert.equal(r.status, 409);
+  assert.equal(r.code, 'SOURCE_DIRTY');
   assert.match(r.error, /uncommitted/);
   assert.equal(git(gitSrc, 'rev-parse', 'HEAD'), before);
   git(gitSrc, 'checkout', '--', '.');
@@ -147,6 +148,7 @@ test('Central Skills with a local-only commit is diverged, and update refuses in
   assert.equal((await checkSourceUpdate(getSource(BUILTIN_ID))).status, 'diverged');
   const r = await updateSource(BUILTIN_ID);
   assert.equal(r.status, 409);
+  assert.equal(r.code, 'SOURCE_DIVERGED');
   assert.equal(git(kit, 'rev-parse', 'HEAD'), localHead, 'local commit kept');
 });
 
