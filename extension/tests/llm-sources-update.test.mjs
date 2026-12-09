@@ -205,5 +205,22 @@ test('Central Skills that is nowhere to be found and cannot be installed is an e
   assert.deepEqual(reg.builtinSyncResult(true, '/kit'), { ok: true, installed: true });
 });
 
+test('Central Skills follows the kit the resolver finds now, not the folder saved at the first boot', () => {
+  // An SSH server core first booted without a kit saved location null; a redeploy that bundles the kit must show it.
+  writeRegistry(readRegistry().map((s) => (s.id === BUILTIN_ID ? { ...s, location: null, version: undefined } : s)));
+  seedBuiltinOnce();
+  assert.equal(getSource(BUILTIN_ID).location, kit);
+  assert.ok(getSource(BUILTIN_ID).version, 'version re-read from the kit too');
+  // A stored folder is never dropped when nothing resolves.
+  const saved = process.env.SKILLS_REPO;
+  process.env.SKILLS_REPO = path.join(tmp, 'gone');
+  try {
+    seedBuiltinOnce();
+    assert.ok(getSource(BUILTIN_ID).location, 'kept');
+  } finally {
+    process.env.SKILLS_REPO = saved;
+  }
+});
+
 test('cleanup', () => { fs.rmSync(tmp, { recursive: true, force: true }); });
 

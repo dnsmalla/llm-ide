@@ -515,6 +515,17 @@ export function seedBuiltinOnce() {
       version: repo ? readVersion(repo) : undefined,
     });
     dirty = true;
+  } else {
+    // The row is created once, so it keeps the folder found at the FIRST boot. A core that had no kit then (an SSH
+    // server before the bundle shipped one) or whose kit moved (a reinstalled app) would show Central Skills "not
+    // installed" forever. Follow the folder the resolver finds now; never drop a stored one it cannot replace.
+    const repo = resolveCentralSkillsRepo();
+    const row = list.find((s) => s.id === BUILTIN_ID);
+    if (repo && row.location !== repo) {
+      row.location = repo;
+      row.version = readVersion(repo);
+      dirty = true;
+    }
   }
   if (dirty) writeRegistry(list);
 }
