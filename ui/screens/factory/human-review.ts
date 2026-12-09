@@ -1,6 +1,6 @@
 // Human review: a person's Request changes note goes to the held run's worktree as `.factory/HUMAN-REVIEW.md`, then a
 // humanReview run (the sendBack roles with the HUMAN-REVIEW prompt line) repairs, verifies and reviews it.
-import { HUMAN_REVIEW_FILE } from "../loop/native/review.ts";
+import { HUMAN_REVIEW_FILE } from "#loop-core/review.ts";
 import { worktreePrefix, type SendBackFs, type StartRunFn, type UserSignalFn } from "./send-back.ts";
 import type { WorkItemRecord } from "./items.ts";
 import { hostErrorCode } from "../../kit/src/host-error.ts";

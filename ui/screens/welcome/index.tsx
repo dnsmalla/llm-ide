@@ -28,7 +28,7 @@ export default function WelcomeSection({ mode, onOpenServerFolder }: SectionProp
   // loaded the answer is unknown, which the dialog treats as "work may be running" and so asks before restarting.
   const [liveRuns, setLiveRuns] = useState<(() => readonly unknown[]) | null>(null);
   useEffect(() => {
-    void import("../loop/native/run-manager").then((m) => setLiveRuns(() => m.liveRuns), () => undefined);
+    void import("#loop-core/run-manager").then((m) => setLiveRuns(() => m.liveRuns), () => undefined);
   }, []);
   // The SSH connect card talks to the host through the same commands as Settings' SSH card.
   const ssh = useMemo<WelcomeSsh>(

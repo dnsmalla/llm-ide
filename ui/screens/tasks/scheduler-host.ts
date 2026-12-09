@@ -3,7 +3,7 @@
 // write-run check and the two run histories.
 import { core } from "../shell/runtime";
 import { invokeHost } from "../shell/host";
-import { changedPathArgs } from "../loop/native/worktree-run.ts";
+import { changedPathArgs } from "#loop-core/worktree-run.ts";
 import { createHostFs } from "../explorer/fs";
 import { notifyTask } from "../shell/notify/notify";
 import { tryAcquireAutoTask, releaseAutoTask } from "../autotasks/native/lock.ts";
@@ -11,7 +11,7 @@ import { runCustomTask } from "../autotasks/native/run-custom.ts";
 import { beginScheduledPass, beginScheduledRun, endScheduledRun, scheduledPassStopped } from "../autotasks/native/scheduled-run.ts";
 import { appendCustomRun } from "../autotasks/native/custom-schedule.ts";
 import { normaliseProjectRoot, type CustomAutoTask } from "../autotasks/native/custom.ts";
-import { liveRuns } from "../loop/native/run-manager.ts";
+import { liveRuns } from "#loop-core/run-manager.ts";
 import { controllerBusy } from "../controller/engine/signals.ts";
 import { taskById } from "./model.ts";
 import { loadTaskState } from "./store.ts";

@@ -44,7 +44,7 @@ test("the board's Input path has the same + folder picker as the Loop page, thro
   const board = read("../LoopRuns.tsx");
   const loopPage = read("../../loop/native/NativeLoopScreen.tsx");
   for (const src of [board, loopPage]) {
-    assert.match(src, /import \{ pickInputPath \} from "[^"]*pick-input-path-host\.ts";/);
+    assert.match(src, /import \{ pickInputPath \} from "(?:#loop-core\/|\.\.\/loop\/native\/|\.\/)pick-input-path-host\.ts";/);
     assert.match(src, /await pickInputPath\(/);
     assert.equal(/"pick_folder"/.test(src), false, "the picker protocol lives only in pick-input-path-host.ts");
   }

@@ -6,7 +6,7 @@ import type { SectionProps } from "@llmide/screens/shell";
 import { shellBus } from "../../shell/bus";
 import { core } from "../../shell/runtime";
 import { invokeHost } from "../../shell/host";
-import { changedPathArgs } from "../../loop/native/worktree-run.ts";
+import { changedPathArgs } from "#loop-core/worktree-run.ts";
 import { unsavedWork } from "../../shell/unsaved-work.ts";
 import { createHostFs } from "../../explorer/fs";
 import { GROUPS, RESET_TEMPLATE_MESSAGE, resetTemplateTitle, AUTO_TASK_ROWS, enabledTaskOrder, AUTO_TASK_BY_ID, composeTaskMessage, desktopRunnable, isSchedulable, takeMergedNotice, taskEnvFor, taskUnavailableReason, scheduleStatusLine, normalizeProjectPath, requiresLinkedRepo, SSH_READ_ONLY_SCHEDULE_WARNING, sshReadOnlyScheduleWarning, type AutoTaskId } from "./model.ts";

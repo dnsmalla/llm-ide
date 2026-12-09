@@ -39,7 +39,8 @@ export async function load(entryRel) {
         b.onResolve({ filter: /^\.\.\/chat\/dock\.tsx$/ }, (args) => ({ path: args.path, namespace: "screen-stub" }));
         b.onLoad({ filter: /.*/, namespace: "screen-stub" }, () => ({ contents: "export default function Stub(){ return null; }", loader: "jsx" }));
       },
-    }],
+    },
+    { name: "loop-core-package-imports", setup(build) { build.onResolve({ filter: /^#loop-core\// }, (args) => ({ path: join(REPO, "ui/screens/loop/native", (args.path.slice("#loop-core/".length).match(/\.(ts|tsx|css|mjs)$/) ? args.path.slice("#loop-core/".length) : args.path.slice("#loop-core/".length) + ".ts")) })); } }],
     // The dock chunk imports the kit stylesheet; bundle it as text (side-effect only) instead of failing.
     loader: { ".css": "text" },
     external: ["../../../../desktop/src/terminal/dockRuntime", "../../../desktop/src/terminal/dockRuntime"],

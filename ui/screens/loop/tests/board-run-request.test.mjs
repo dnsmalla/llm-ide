@@ -99,7 +99,7 @@ test("the shell handles the request itself: no Loop page source is involved", as
   const { readFileSync } = await import("node:fs");
   const read = (rel) => readFileSync(new URL(rel, import.meta.url), "utf8");
   const shell = read("../../shell/Shell.tsx");
-  assert.match(shell, /import\("\.\.\/loop\/native\/board-run-wiring\.ts"\)/);
+  assert.match(shell, /import\("(?:#loop-core\/board-run-wiring\.ts|\.\.\/loop\/native\/board-run-wiring\.ts)"\)/);
   assert.doesNotMatch(shell, /subscribe\("run-loop"/, "the shell no longer mounts the Loop page for a board request");
   assert.equal(/board-run/.test(read("../native/NativeLoopScreen.tsx")), false);
   const wiring = read("../native/board-run-wiring.ts");

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { runController } from "../engine/run.ts";
-import { initialProjectStore } from "../../loop/native/templates.ts";
+import { initialProjectStore } from "#loop-core/templates.ts";
 import { MAX_LOG_LINES } from "../engine/record.ts";
 
 const base = initialProjectStore("npm test");

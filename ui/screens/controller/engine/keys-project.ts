@@ -1,10 +1,10 @@
 // The three project keys a plan may set: one Loop definition, the Loop cron schedule and one auto task's settings. Each
 // check is a security boundary: it decides what a plan may change without a person, so every refusal names the field.
 import { isRecord } from "../../../kit/src/decode.ts";
-import { isFactoryLoop } from "../../loop/native/factory.ts";
-import { decodeConfig, decodeDefinition, decodeStage, LOOP_SCHEMA_VERSION, type LoopDefinition, type LoopProjectStore, type LoopStage } from "../../loop/native/model.ts";
-import { loadSchedule, saveSchedule } from "../../loop/native/loop-schedule.ts";
-import { loadLoops, saveLoops, type LoopFs } from "../../loop/native/store.ts";
+import { isFactoryLoop } from "#loop-core/factory.ts";
+import { decodeConfig, decodeDefinition, decodeStage, LOOP_SCHEMA_VERSION, type LoopDefinition, type LoopProjectStore, type LoopStage } from "#loop-core/model.ts";
+import { loadSchedule, saveSchedule } from "#loop-core/loop-schedule.ts";
+import { loadLoops, saveLoops, type LoopFs } from "#loop-core/store.ts";
 import { defaultTaskState, loadTaskState, saveTaskState, type TaskConfig } from "../../tasks/store.ts";
 import { sameValue, type DataKey, type KeyEnv, type KeyWorld } from "./data-keys.ts";
 

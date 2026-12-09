@@ -2,8 +2,8 @@
 // step of a model's plan is allowed. It is a security boundary, so it reports every problem rather than stopping at
 // the first: the planner's second try needs all of them.
 import { isRecord } from "../../../kit/src/decode.ts";
-import { isFactoryLoop } from "../../loop/native/factory.ts";
-import type { LoopDefinition } from "../../loop/native/model.ts";
+import { isFactoryLoop } from "#loop-core/factory.ts";
+import type { LoopDefinition } from "#loop-core/model.ts";
 import { neverSetReason, type DataKey, type KeyWorld } from "./data-keys.ts";
 import type { ControllerPlan, ControllerStep, RunTarget } from "./plan.ts";
 

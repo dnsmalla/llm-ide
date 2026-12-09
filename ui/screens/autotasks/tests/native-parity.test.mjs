@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as m from "../native/model.ts";
-import { agentRunSucceeded } from "../../loop/native/agent-run.ts";
+import { agentRunSucceeded } from "#loop-core/agent-run.ts";
 import * as sk from "../native/skills.ts";
 import { TASK_BY_ID as REGISTRY } from "../../tasks/registry.generated.ts";
 

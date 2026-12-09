@@ -2,8 +2,8 @@
 // and writes it through the same read/parse/format path as the Process tab, so the two can never disagree.
 import { hostErrorCode } from "../../kit/src/host-error.ts";
 import type { FsApi } from "../explorer/fs";
-import type { LoopDefinition } from "../loop/native/model.ts";
-import { TEMPLATE_FILE, formatFactoryTemplate, parseFactoryTemplate, readTemplateFile } from "../loop/native/factory-template.ts";
+import type { LoopDefinition } from "#loop-core/model.ts";
+import { TEMPLATE_FILE, formatFactoryTemplate, parseFactoryTemplate, readTemplateFile } from "#loop-core/factory-template.ts";
 
 /**
  * null when the template is invalid: the toggle then has nothing safe to show or change. A missing template (a project

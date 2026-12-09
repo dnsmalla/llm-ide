@@ -1,4 +1,4 @@
-import { pickerIssues, type PickerIssue } from "../loop/native/factory.ts";
+import { pickerIssues, type PickerIssue } from "#loop-core/factory.ts";
 
 type Request = (path: string) => Promise<{ status: number; body: unknown }>;
 

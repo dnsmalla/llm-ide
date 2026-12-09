@@ -1,8 +1,8 @@
 // Send back: CI failures and PR/MR review comments go to the same worktree as `.factory/FEEDBACK.md`, then a sendBack
 // run repairs, verifies and reviews. Send back is a button; a closed or commented MR reworks by itself (`rework`).
 import type { FsApi } from "../explorer/fs";
-import { feedbackMarkdown, neutralizeFences } from "../loop/native/factory.ts";
-import type { RunMode } from "../loop/native/run-manager.ts";
+import { feedbackMarkdown, neutralizeFences } from "#loop-core/factory.ts";
+import type { RunMode } from "#loop-core/run-manager.ts";
 import type { ShipStatus } from "./columns.ts";
 import type { WorkItemRecord } from "./items.ts";
 import { hostErrorCode } from "../../kit/src/host-error.ts";

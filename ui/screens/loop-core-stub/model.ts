@@ -1,0 +1,23 @@
+// Generated fallback used only when loop-kit is not installed. Do not import in a feature-on build.
+export const LOOP_SCHEMA_VERSION: any = 1;
+export type LOOP_SCHEMA_VERSION = any;
+export const LoopDefinition: any = () => undefined;
+export type LoopDefinition = any;
+export const LoopProjectStore: any = () => undefined;
+export type LoopProjectStore = any;
+export const LoopStage: any = () => undefined;
+export type LoopStage = any;
+export const LoopStageKind: any = () => undefined;
+export type LoopStageKind = any;
+export const decodeConfig: any = () => undefined;
+export type decodeConfig = any;
+export const decodeDefinition: any = () => undefined;
+export type decodeDefinition = any;
+export const decodeProjectStore: any = () => undefined;
+export type decodeProjectStore = any;
+export const decodeStage: any = () => undefined;
+export type decodeStage = any;
+export const encodeProjectStore: any = () => undefined;
+export type encodeProjectStore = any;
+export const isNativeRunnable: any = () => undefined;
+export type isNativeRunnable = any;

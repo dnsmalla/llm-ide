@@ -2,8 +2,8 @@
 // hand there: a project memory fact (through the core, which refuses secrets) and a Loop regression check (a file in
 // `regressions/` whose `verify` command the Regression stage runs on every sweep). Pure apart from the fs it is given.
 import type { FsApi } from "../explorer/fs.ts";
-import { REGRESSIONS_DIR, listRegressionChecks, type RegressionCheck } from "../loop/native/regression.ts";
-import { SELF_IMPROVEMENT_DIR, createSelfImprovementFolder } from "../loop/native/lessons.ts";
+import { REGRESSIONS_DIR, listRegressionChecks, type RegressionCheck } from "#loop-core/regression.ts";
+import { SELF_IMPROVEMENT_DIR, createSelfImprovementFolder } from "#loop-core/lessons.ts";
 
 export type SiFs = Pick<FsApi, "list" | "read" | "write" | "create">;
 

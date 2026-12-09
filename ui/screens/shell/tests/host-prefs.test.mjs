@@ -17,7 +17,11 @@ before(async () => {
   const outfile = join(bundleDir("host-prefs"), "entry.mjs");
   const entry = join(bundleDir("host-prefs"), "entry-src.ts");
   (await import("node:fs")).writeFileSync(entry, `export * from ${JSON.stringify(join(HERE, "../host-prefs.ts"))};\nexport { createSettingsEnv } from ${JSON.stringify(join(HERE, "../settings-adapter.ts"))};\nexport { seedThemeFromHost, hasStoredTheme, getTheme } from ${JSON.stringify(join(HERE, "../theme.ts"))};\nexport { normalizeCoreStatus } from ${JSON.stringify(join(HERE, "../host.ts"))};\n`);
-  await build({ entryPoints: [entry], outfile, bundle: true, format: "esm", platform: "node", packages: "external", jsx: "automatic", logLevel: "silent", alias: { "@llmide/ui-kit": join(REPO, "ui/kit/src/index.ts") } });
+  await build({
+    entryPoints: [entry], outfile, bundle: true, format: "esm", platform: "node", packages: "external", jsx: "automatic", logLevel: "silent",
+    plugins: [{ name: "loop-core-package-imports", setup(build) { build.onResolve({ filter: /^#loop-core\// }, (args) => { const rel = args.path.slice("#loop-core/".length); return { path: join(REPO, "ui/screens/loop/native", /\.(ts|tsx|css|mjs)$/.test(rel) ? rel : rel + ".ts") }; }); } }],
+    alias: { "@llmide/ui-kit": join(REPO, "ui/kit/src/index.ts") },
+  });
   m = await import(`${pathToFileURL(outfile).href}?t=${Date.now()}`);
 });
 

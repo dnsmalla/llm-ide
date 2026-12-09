@@ -5,9 +5,9 @@
 import type { FsApi } from "../explorer/fs";
 import type { Issue } from "../issues/issues-model.ts";
 import type { CoreClient } from "../shell/core";
-import type { LoopDefinition, LoopStage, LoopStageKind } from "../loop/native/model.ts";
-import { faultPathsFromOutput, reopenFault } from "../loop/native/regression.ts";
-import { runOneStage, type StageExecContext } from "../loop/native/stage-exec.ts";
+import type { LoopDefinition, LoopStage, LoopStageKind } from "#loop-core/model.ts";
+import { faultPathsFromOutput, reopenFault } from "#loop-core/regression.ts";
+import { runOneStage, type StageExecContext } from "#loop-core/stage-exec.ts";
 import { resolveTaskId, taskById } from "./model.ts";
 import { selectNextReadyIssue } from "./select-issues.ts";
 import type { RunnerKind, TaskDef, TaskStageDef } from "./types.ts";

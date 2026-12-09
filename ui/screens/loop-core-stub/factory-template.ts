@@ -1,0 +1,21 @@
+// Generated fallback used only when loop-kit is not installed. Do not import in a feature-on build.
+export const TEMPLATE_FILE: any = "FACTORY.md";
+export type TEMPLATE_FILE = any;
+export const defaultFactoryTemplate: any = () => undefined;
+export type defaultFactoryTemplate = any;
+export const formatFactoryTemplate: any = () => undefined;
+export type formatFactoryTemplate = any;
+export const lineDiff: any = () => undefined;
+export type lineDiff = any;
+export const lineStart: any = () => undefined;
+export type lineStart = any;
+export const parseFactoryTemplate: any = () => undefined;
+export type parseFactoryTemplate = any;
+export const problemCountLabel: any = () => undefined;
+export type problemCountLabel = any;
+export const processHasIntake: any = () => undefined;
+export type processHasIntake = any;
+export const processSteps: any = () => undefined;
+export type processSteps = any;
+export const readTemplateFile: any = () => undefined;
+export type readTemplateFile = any;

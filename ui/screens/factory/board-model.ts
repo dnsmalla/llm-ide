@@ -1,15 +1,15 @@
 // Pure Factory board logic: grouping, card actions, fact assembly and decoders for host and core answers. No React,
 // no host: the board's columns come from these facts every time it is read, and nothing here writes anything.
-import { loadRunRecord, type HistoryFs } from "../loop/native/history.ts";
-import { FACTORY_BUILT_IN_STAGES, type WorkItem } from "../loop/native/factory.ts";
-import type { LiveRun } from "../loop/native/run-manager.ts";
-import type { StepReviewCounts } from "../loop/native/issue-trail.ts";
+import { loadRunRecord, type HistoryFs } from "#loop-core/history.ts";
+import { FACTORY_BUILT_IN_STAGES, type WorkItem } from "#loop-core/factory.ts";
+import type { LiveRun } from "#loop-core/run-manager.ts";
+import type { StepReviewCounts } from "#loop-core/issue-trail.ts";
 import { COLUMNS, COLUMN_LABELS, NOTE, columnFor, decodeRunRecordFacts, type Column, type ItemFacts, type LoopbackFacts, type RunRecordFacts, type ShipStatus } from "./columns.ts";
 import type { WorkItemRecord } from "./items.ts";
 import { LANE_DESCRIPTIONS, stageDescription } from "./lane-descriptions.ts";
 import { isRecord } from "../../kit/src/decode.ts";
 import { plural } from "../../kit/src/format.ts";
-import { SHIP_STATUS_BATCH } from "../loop/native/ship-model.ts";
+import { SHIP_STATUS_BATCH } from "#loop-core/ship-model.ts";
 
 export { factoryAnchor, focusKeyFromAnchor } from "./anchor.ts";
 

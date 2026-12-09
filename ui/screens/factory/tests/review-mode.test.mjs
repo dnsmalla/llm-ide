@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { memFs } from "./mem-fs.mjs";
-import { TEMPLATE_FILE, defaultFactoryTemplate, formatFactoryTemplate } from "../../loop/native/factory-template.ts";
+import { TEMPLATE_FILE, defaultFactoryTemplate, formatFactoryTemplate } from "#loop-core/factory-template.ts";
 import { readReviewMode, writeReviewMode } from "../review-mode.ts";
 
 const original = formatFactoryTemplate({ ...defaultFactoryTemplate(), budget: { maxIterations: 2 } });

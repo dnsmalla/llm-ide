@@ -5,8 +5,8 @@ import {
   decodeWorktreeList, factoryAnchor, focusKeyFromAnchor, lastKnownFrom, latestRecords, otherProjectsNote, safeRequestUrl, requestLink,
   shipRequestsFor, toWorkItem, foreignCommits, outputEditedSignals,
 } from "../board-model.ts";
-import { decodeShipResults } from "../../loop/native/ship-model.ts";
-import { formatStepReviews } from "../../loop/native/issue-trail.ts";
+import { decodeShipResults } from "#loop-core/ship-model.ts";
+import { formatStepReviews } from "#loop-core/issue-trail.ts";
 import { decodeRunRecordFacts } from "../columns.ts";
 import { NOTE } from "../columns.ts";
 import { budget } from "../../test-support/perf.ts";

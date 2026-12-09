@@ -4,12 +4,12 @@
 import { readRepoConfig } from "../settings/repo-config.ts";
 import { createHostFs, type FsApi } from "../explorer/fs";
 import { inSshMode, invokeHost } from "../shell/host";
-import { changedPathArgs } from "../loop/native/worktree-run.ts";
+import { changedPathArgs } from "#loop-core/worktree-run.ts";
 import { shellBus } from "../shell/bus";
 import type { CoreClient } from "../shell/core";
-import { repoForIssue } from "../loop/native/factory.ts";
-import { loadLoops } from "../loop/native/store.ts";
-import { approveStage, approvalStatus } from "../loop/native/approvals-host.ts";
+import { repoForIssue } from "#loop-core/factory.ts";
+import { loadLoops } from "#loop-core/store.ts";
+import { approveStage, approvalStatus } from "#loop-core/approvals-host.ts";
 import { decideRun, resolvePath, type Resolve } from "../autotasks/native/usage.ts";
 import { issuesFromNotesArgs } from "../autotasks/native/model.ts";
 import { needsProjectRoot, taskById, taskFocus } from "./model.ts";
@@ -46,8 +46,8 @@ export async function changedPathsNow(projectRoot: string | null): Promise<strin
 
 /** The Factory's own run path (the bus uses the same functions), loaded on first use as the Issues screen does. */
 const taskActions: TaskActions = {
-  startFactory: async (ids, root) => (await import("../loop/native/run-manager-host.ts")).startIssueRuns(root, ids),
-  factoryItemKeys: async (root) => (await import("../loop/native/run-manager-host.ts")).factoryItemKeys(root),
+  startFactory: async (ids, root) => (await import("#loop-core/run-manager-host.ts")).startIssueRuns(root, ids),
+  factoryItemKeys: async (root) => (await import("#loop-core/run-manager-host.ts")).factoryItemKeys(root),
   issueRunnableHere: (issue, root) => repoForIssue(issue, readRepoConfig().saved, root, inSshMode()) !== null,
   // Opens the pending card on the Factory board (goto-section, as Issues → Send to Factory does); never ships.
   reviewPendingMerge: async () => {

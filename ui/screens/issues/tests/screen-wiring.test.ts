@@ -99,8 +99,8 @@ test("Send to Factory: offered only when the entry provides it, single from the 
   const entry = read("../index.tsx");
   assert.match(entry, /features\.usable\.has\("auto_tasks"\)/);
   assert.match(entry, /typeof __FEATURE_AUTO_TASKS__ === "undefined" \|\| __FEATURE_AUTO_TASKS__/);
-  assert.match(entry, /import\("\.\.\/loop\/native\/run-manager\.ts"\)/);
-  assert.match(entry, /import\("\.\.\/loop\/native\/run-manager-host\.ts"\)/);
+  assert.match(entry, /import\("(?:#loop-core\/run-manager\.ts|\.\.\/loop\/native\/run-manager\.ts)"\)/);
+  assert.match(entry, /import\("(?:#loop-core\/|..\/loop\/native\/)run-manager-host\.ts"\)/);
   assert.match(entry, /host\.installRunManagerHost\(\);/, "the run manager is wired before an intake run starts");
   assert.match(entry, /shellBus\.publish\(\{ type: "goto-section", section: "conflicts", anchor: board\.factoryAnchor\(items\[0\]\.key\) \}\)/);
 });

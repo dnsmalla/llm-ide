@@ -1,0 +1,25 @@
+// Generated fallback used only when loop-kit is not installed. Do not import in a feature-on build.
+export const FactoryRunFields: any = () => undefined;
+export type FactoryRunFields = any;
+export const HistoryFs: any = () => undefined;
+export type HistoryFs = any;
+export const LoopRunIndexEntry: any = () => undefined;
+export type LoopRunIndexEntry = any;
+export const appendRunRecord: any = () => undefined;
+export type appendRunRecord = any;
+export const decodeFactoryFields: any = () => undefined;
+export type decodeFactoryFields = any;
+export const deleteRunHistory: any = () => undefined;
+export type deleteRunHistory = any;
+export const isMissing: any = () => false;
+export type isMissing = any;
+export const isSafeRunId: any = () => false;
+export type isSafeRunId = any;
+export const loadRunRecord: any = () => undefined;
+export type loadRunRecord = any;
+export const readRecentRuns: any = () => undefined;
+export type readRecentRuns = any;
+export const setRunRecordAutoShip: any = () => undefined;
+export type setRunRecordAutoShip = any;
+export const setRunRecordShip: any = () => undefined;
+export type setRunRecordShip = any;

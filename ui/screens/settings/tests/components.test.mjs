@@ -64,6 +64,12 @@ before(async () => {
     jsx: "automatic",
     logLevel: "silent",
     loader: { ".css": "empty" },
+    plugins: [{
+      name: "loop-core-package-imports",
+      setup(build) {
+        build.onResolve({ filter: /^#loop-core\// }, (args) => ({ path: join(REPO, "ui/screens/loop/native", args.path.slice("#loop-core/".length)) }));
+      },
+    }],
     alias: {
       "@llmide/ui-kit/styles.css": join(REPO, "ui/kit/src/styles/kit.css"),
       "@llmide/ui-kit": join(REPO, "ui/kit/src/index.ts"),

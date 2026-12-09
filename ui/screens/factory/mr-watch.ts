@@ -1,8 +1,8 @@
 // Watches the open project's shipped Factory cards from the app's background, not the board: a person closing an MR
 // or commenting on it restarts that card from the first step even when the Factory screen was never opened.
 import type { FsApi } from "../explorer/fs";
-import { repoPrefixFor } from "../loop/native/worktree-run.ts";
-import type { LiveRun } from "../loop/native/run-manager.ts";
+import { repoPrefixFor } from "#loop-core/worktree-run.ts";
+import type { LiveRun } from "#loop-core/run-manager.ts";
 import { assembleFacts, autoRework, latestRecords, shipRequestsFor, type WorktreeInfo } from "./board-model.ts";
 import type { ShipStatus } from "./columns.ts";
 import { readItems } from "./items.ts";

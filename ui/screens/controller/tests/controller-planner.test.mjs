@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { planOnce, plannerMessage, PLANNER_TIMEOUT_MS } from "../engine/planner.ts";
 import { PLAN_SCHEMA, MAX_GOAL_CHARS } from "../engine/plan.ts";
 import { DATA_KEYS } from "../engine/key-table.ts";
-import { AGENT_TRANSPORT_GRACE_MS } from "../../loop/native/stage-guard.ts";
-import { initialProjectStore } from "../../loop/native/templates.ts";
+import { AGENT_TRANSPORT_GRACE_MS } from "#loop-core/stage-guard.ts";
+import { initialProjectStore } from "#loop-core/templates.ts";
 import { PROMPTS } from "../../tasks/prompts.generated.ts";
 
 const base = initialProjectStore("npm test");

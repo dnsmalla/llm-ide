@@ -29,7 +29,7 @@ import { CoreError, type CoreClient } from "./core";
  * Restart with a misleading "Loop run in progress" for as long as the chunk stays broken. A failed `liveRuns()` call is
  * different (the module is there but its state is unreadable), so that one still counts as busy.
  */
-export async function loopWorkRunning(load: () => Promise<{ liveRuns: () => readonly unknown[] }> = () => import("../loop/native/run-manager")): Promise<boolean> {
+export async function loopWorkRunning(load: () => Promise<{ liveRuns: () => readonly unknown[] }> = () => import("#loop-core/run-manager")): Promise<boolean> {
   let runManager: { liveRuns: () => readonly unknown[] };
   try {
     runManager = await load();

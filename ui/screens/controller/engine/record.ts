@@ -4,7 +4,7 @@
 import type { FsApi } from "../../explorer/fs";
 import { ensureDir, hostErrorCode } from "../../../kit/src/host-error.ts";
 import { isRecord } from "../../../kit/src/decode.ts";
-import { isMissing, isSafeRunId } from "../../loop/native/history.ts";
+import { isMissing, isSafeRunId } from "#loop-core/history.ts";
 import type { PlanProblem } from "./check.ts";
 import { decodePlan, type ControllerPlan } from "./plan.ts";
 

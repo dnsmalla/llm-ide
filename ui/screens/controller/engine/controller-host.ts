@@ -12,9 +12,9 @@ import { setTheme } from "../../shell/theme.ts";
 import { validateCron } from "../../autotasks/native/cron.ts";
 import { TASKS } from "../../tasks/registry.generated.ts";
 import { runRegisteredTask } from "../../tasks/run-registered.ts";
-import { approvalStatus } from "../../loop/native/approvals-host.ts";
-import type { LoopDefinition } from "../../loop/native/model.ts";
-import { installRunManagerHost, startIssueRuns, startTextRun } from "../../loop/native/run-manager-host.ts";
+import { approvalStatus } from "#loop-core/approvals-host.ts";
+import type { LoopDefinition } from "#loop-core/model.ts";
+import { installRunManagerHost, startIssueRuns, startTextRun } from "#loop-core/run-manager-host.ts";
 import {
   cancelRun,
   liveRuns,
@@ -23,10 +23,10 @@ import {
   subscribe,
   subscribeLoopRunEvents,
   takeRunNotice,
-} from "../../loop/native/run-manager.ts";
-import { isFactoryLoop } from "../../loop/native/factory.ts";
-import { loadLoops } from "../../loop/native/store.ts";
-import { newRunId } from "../../loop/native/worktree-run.ts";
+} from "#loop-core/run-manager.ts";
+import { isFactoryLoop } from "#loop-core/factory.ts";
+import { loadLoops } from "#loop-core/store.ts";
+import { newRunId } from "#loop-core/worktree-run.ts";
 import type { CheckWorld } from "./check.ts";
 import { DATA_KEYS } from "./key-table.ts";
 import { readRoutingTable } from "./keys-settings.ts";

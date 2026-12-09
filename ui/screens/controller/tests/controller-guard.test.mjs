@@ -98,7 +98,7 @@ test("the data-key table is exactly the six keys and none is a never-set name", 
 test("the fields each key lets a plan name are pinned", async () => {
   const { DESKTOP_PREFS, UI_PREFS } = await import("../engine/keys-settings.ts");
   const { AUTOTASKS_CONFIG, LOOP_DEFINITION } = await import("../engine/keys-project.ts");
-  const { initialProjectStore } = await import("../../loop/native/templates.ts");
+  const { initialProjectStore } = await import("#loop-core/templates.ts");
   const routing = { tiers: { cheap: { provider: "anthropic", model: "m" } }, features: {} };
   const base = initialProjectStore("npm test");
   const world = { loops: base.loops, taskIds: new Set(["review.code"]), validCron: () => true, hostAvailable: true, routing };

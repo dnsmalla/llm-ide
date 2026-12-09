@@ -1,13 +1,13 @@
 // Pure logic of the run bar on a non-Factory loop's Board. The Board never runs anything itself: it builds a
 // "run-loop" request that the shell answers through the run manager (approval, worktree, queue and ship are the manager's).
-import { loopUsesInputPath, normalizeInputPath } from "../loop/native/input-path.ts";
-import { RUN_COMMAND_MAX } from "../loop/native/run-command.ts";
-import { branchDiscardRefusal, isNewestRunOfLoop } from "../loop/native/loop-branch.ts";
-import { decodeFactoryFields, type FactoryRunFields, type LoopRunIndexEntry } from "../loop/native/history.ts";
-import { isNativeRunnable, type LoopDefinition } from "../loop/native/model.ts";
-import { hasProcess } from "../loop/native/processes.ts";
-import type { RunInfo } from "../loop/native/worktree-run.ts";
-import type { WorktreeStatus } from "../loop/native/ship-model.ts";
+import { loopUsesInputPath, normalizeInputPath } from "#loop-core/input-path.ts";
+import { RUN_COMMAND_MAX } from "#loop-core/run-command.ts";
+import { branchDiscardRefusal, isNewestRunOfLoop } from "#loop-core/loop-branch.ts";
+import { decodeFactoryFields, type FactoryRunFields, type LoopRunIndexEntry } from "#loop-core/history.ts";
+import { isNativeRunnable, type LoopDefinition } from "#loop-core/model.ts";
+import { hasProcess } from "#loop-core/processes.ts";
+import type { RunInfo } from "#loop-core/worktree-run.ts";
+import type { WorktreeStatus } from "#loop-core/ship-model.ts";
 import { LANE_DONE, LANE_WAITING, stepLane, type CardAction, type CardResult, type CardView, type Lane } from "./board-model.ts";
 import { LANE_DESCRIPTIONS } from "./lane-descriptions.ts";
 import { decodeRunRecordFacts, type ShipStatus } from "./columns.ts";

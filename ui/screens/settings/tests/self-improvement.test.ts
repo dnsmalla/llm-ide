@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { addRegressionCheck, checkProblem, checkSlug, loadFolder, type SiFs } from "../self-improvement-model.ts";
-import { parseCheck } from "../../loop/native/regression.ts";
+import { parseCheck } from "#loop-core/regression.ts";
 
 /** An in-memory project: files by path, folders implied. `write` with expected_hash null refuses an existing file. */
 function memFs(files: Record<string, string> = {}): SiFs & { files: Record<string, string> } {

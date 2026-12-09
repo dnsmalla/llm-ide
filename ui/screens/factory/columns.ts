@@ -1,10 +1,10 @@
 // Board columns, derived from stored facts every time the board is read. A column is never written anywhere.
-import type { LiveRun, RunMode } from "../loop/native/run-manager.ts";
-import { factoryRole } from "../loop/native/factory.ts";
-import type { AutoShipKind } from "../loop/native/ship-model.ts";
-import type { StepReviewCounts } from "../loop/native/issue-trail.ts";
-import { decodeStepReviewNote, recordStepReviewNote } from "../loop/native/worktree-run.ts";
-import { LOOPBACK_STOPPED_CODE } from "../loop/native/loopback.ts";
+import type { LiveRun, RunMode } from "#loop-core/run-manager.ts";
+import { factoryRole } from "#loop-core/factory.ts";
+import type { AutoShipKind } from "#loop-core/ship-model.ts";
+import type { StepReviewCounts } from "#loop-core/issue-trail.ts";
+import { decodeStepReviewNote, recordStepReviewNote } from "#loop-core/worktree-run.ts";
+import { LOOPBACK_STOPPED_CODE } from "#loop-core/loopback.ts";
 import { displayText } from "../../kit/src/format.ts";
 import { isRecord } from "../../kit/src/decode.ts";
 

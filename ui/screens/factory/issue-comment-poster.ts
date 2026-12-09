@@ -1,7 +1,7 @@
 // Builds the per-step issue comment for a finished Factory stage. Every lookup may fail; a comment
 // is a courtesy, so nothing here ever throws into the run.
-import { factoryRole } from "../loop/native/factory.ts";
-import type { LoopStage } from "../loop/native/model.ts";
+import { factoryRole } from "#loop-core/factory.ts";
+import type { LoopStage } from "#loop-core/model.ts";
 import { issueTarget, stageCommentBody, verdictLine, type CommentItem } from "./issue-comments.ts";
 
 export interface PosterDeps {

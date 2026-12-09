@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { REQUEST_CHANGES_LEAD, WAITING_LANE, afterSend, buildRunEvent, discardTarget, heldState, orderLanes, loopRunCardView, loopRunLanes, loopReadTargets, requestChangesTask, runBarState, loadHiddenRunIds, loadRunBarInput, saveHiddenRunIds, saveRunBarInput, taskRunRefusal } from "../loop-board-run.ts";
-import { RUN_COMMAND_MAX } from "../../loop/native/run-command.ts";
+import { RUN_COMMAND_MAX } from "#loop-core/run-command.ts";
 import { ACTION_LABELS, LANE_DONE, LANE_WAITING, stepLane } from "../board-model.ts";
 
 const stage = (over) => ({ id: "s", name: "S", kind: "skill", order: 0, enabled: true, skillId: "skills/refactor-apply", targetPath: null, ...over });
@@ -305,7 +305,7 @@ test("a Regression loop's run bar says what it re-checks, not 'shell steps only'
 });
 
 test("regressionInputs counts the project's checks and fixed faults", async () => {
-  const { regressionInputs, listRegressionChecks, REGRESSIONS_DIR } = await import("../../loop/native/regression.ts");
+  const { regressionInputs, listRegressionChecks, REGRESSIONS_DIR } = await import("#loop-core/regression.ts");
   const files = {
     [`${REGRESSIONS_DIR}/b.md`]: '---\ntitle: "B check"\nverify: "make b"\n---\n',
     [`${REGRESSIONS_DIR}/a.md`]: '---\ntitle: "A check"\nverify: "make a"\n---\n',

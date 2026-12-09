@@ -15,7 +15,11 @@ let m;
 before(async () => {
   const { build } = require("esbuild");
   const outfile = join(bundleDir("shell-e2e-ts"), "entry.mjs");
-  await build({ entryPoints: [join(HERE, "entry.ts")], outfile, bundle: true, format: "esm", platform: "node", packages: "external", jsx: "automatic", logLevel: "silent", alias: { "@llmide/ui-kit": join(REPO, "ui/kit/src/index.ts") } });
+  await build({
+    entryPoints: [join(HERE, "entry.ts")], outfile, bundle: true, format: "esm", platform: "node", packages: "external", jsx: "automatic", logLevel: "silent",
+    plugins: [{ name: "loop-core-package-imports", setup(build) { build.onResolve({ filter: /^#loop-core\// }, (args) => { const rel = args.path.slice("#loop-core/".length); return { path: join(REPO, "ui/screens/loop/native", /\.(ts|tsx|css|mjs)$/.test(rel) ? rel : rel + ".ts") }; }); } }],
+    alias: { "@llmide/ui-kit": join(REPO, "ui/kit/src/index.ts") },
+  });
   m = await import(`${pathToFileURL(outfile).href}?t=${Date.now()}`);
 });
 

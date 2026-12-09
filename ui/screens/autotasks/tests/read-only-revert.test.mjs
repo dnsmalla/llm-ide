@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readOnlyCheck } from "../native/read-only.ts";
-import { guardedAgentCall } from "../../loop/native/agent-call.ts";
+import { guardedAgentCall } from "#loop-core/agent-call.ts";
 import { resolvePath } from "../native/usage.ts";
 
 test("read-only revert: a clean path is reverted, and only the agent's created files may be deleted", async () => {

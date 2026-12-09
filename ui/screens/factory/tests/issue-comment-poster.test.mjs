@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { stageCommentText } from "../issue-comment-poster.ts";
-import { FACTORY_TEMPLATE } from "../../loop/native/factory.ts";
+import { FACTORY_TEMPLATE } from "#loop-core/factory.ts";
 
 const stage = (name) => FACTORY_TEMPLATE.config.stages.find((s) => s.name === name);
 const item = { source: "issue", id: "2", repo: "grid-devs/personal/dinesh/smart-input", provider: "gitlab" };

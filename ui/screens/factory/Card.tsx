@@ -1,8 +1,8 @@
 // One Factory card: title, source, the derived note and the actions its column allows.
 import { useState, type ReactNode } from "react";
 import { ACTION_LABELS, SOURCE_LABELS, cardTone, formatDuration, loopbackTitle, type CardAction, type CardView } from "./board-model.ts";
-import { decodeWorktreeStatus, discardWarning, type WorktreeStatus } from "../loop/native/ship-model.ts";
-import { formatStepReviews } from "../loop/native/issue-trail.ts";
+import { decodeWorktreeStatus, discardWarning, type WorktreeStatus } from "#loop-core/ship-model.ts";
+import { formatStepReviews } from "#loop-core/issue-trail.ts";
 import { plural } from "../../kit/src/format.ts";
 
 /** A board's own answer to "may this card be discarded?": confirm with its text, or stop (the board said why itself). */

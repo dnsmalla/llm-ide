@@ -28,7 +28,7 @@ export function startSelfHealAuto(d: {
 }): () => void {
   // The run manager is loaded lazily by the Shell too; until it is, no Loop run can be live.
   let liveRuns: (() => readonly unknown[]) | null = null;
-  void import("../loop/native/run-manager.ts").then((m) => { liveRuns = m.liveRuns; }, () => undefined);
+  void import("#loop-core/run-manager.ts").then((m) => { liveRuns = m.liveRuns; }, () => undefined);
   const deps: AutoDeps = {
     now: () => new Date(),
     config: loadAutoConfig,

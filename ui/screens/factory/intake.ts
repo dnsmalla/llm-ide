@@ -4,8 +4,8 @@
 // `WorkItem`; these return `WorkItemRecord` and are separate on purpose. Do not import the Phase A ones here.
 import type { FsApi } from "../explorer/fs";
 import type { Issue } from "../issues/issues-model.ts";
-import type { WorkItem } from "../loop/native/factory.ts";
-import type { RunMode } from "../loop/native/run-manager.ts";
+import type { WorkItem } from "#loop-core/factory.ts";
+import type { RunMode } from "#loop-core/run-manager.ts";
 import { safeRelativePath } from "../shell/bus.ts";
 import type { ItemFacts } from "./columns.ts";
 import { addItem, attachRun, newWorkItem, type ItemsFs, type WorkItemRecord } from "./items.ts";

@@ -1,0 +1,25 @@
+// Generated fallback used only when loop-kit is not installed. Do not import in a feature-on build.
+export const FACTORY_BUILT_IN_STAGES: any = [];
+export type FACTORY_BUILT_IN_STAGES = any;
+export const FACTORY_TEMPLATE: any = "";
+export type FACTORY_TEMPLATE = any;
+export const FactoryRole: any = () => undefined;
+export type FactoryRole = any;
+export const PickerIssue: any = () => undefined;
+export type PickerIssue = any;
+export const RunMode: any = () => undefined;
+export type RunMode = any;
+export const WorkItem: any = () => undefined;
+export type WorkItem = any;
+export const factoryRole: any = () => undefined;
+export type factoryRole = any;
+export const feedbackMarkdown: any = () => undefined;
+export type feedbackMarkdown = any;
+export const isFactoryLoop: any = () => false;
+export type isFactoryLoop = any;
+export const neutralizeFences: any = () => undefined;
+export type neutralizeFences = any;
+export const pickerIssues: any = () => undefined;
+export type pickerIssues = any;
+export const repoForIssue: any = () => undefined;
+export type repoForIssue = any;

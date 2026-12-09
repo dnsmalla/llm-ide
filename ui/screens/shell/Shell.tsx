@@ -25,7 +25,7 @@ import { StatusBar } from "./StatusBar";
 import { SshBadge } from "./SshBadge";
 import { ShellTerminalDock, ShellTerminalItem } from "./ShellTerminalDock";
 import { chatApprovalStore, sectionForSurface } from "./chat-approvals";
-import { forgetLegacyLiveCard } from "../loop/native/live-card.ts";
+import { forgetLegacyLiveCard } from "#loop-core/live-card.ts";
 import { ChatDockSlot } from "./chat-dock";
 import { menuAction } from "./menu-model";
 import { useSyncExternalStore } from "react";
@@ -330,7 +330,7 @@ export function Shell({ initialSection, themeOverride }: ShellProps) {
   useEffect(() => {
     if (!factoryRoot || !session.signedIn || gate !== "open" || !features.usable || !isSectionEnabled("conflicts", features.usable)) return undefined;
     if (typeof __FEATURE_AUTO_TASKS__ === "boolean" && !__FEATURE_AUTO_TASKS__) return undefined;
-    void import("../loop/native/run-manager-host.ts").then((m) => m.installRunManagerHost());
+    void import("#loop-core/run-manager-host.ts").then((m) => m.installRunManagerHost());
     return undefined;
   }, [factoryRoot, session.signedIn, gate, features.usable]);
   // The loop cron schedule fires from here, so scheduled loops run without the Loop page open (one timer per app).
@@ -340,7 +340,7 @@ export function Shell({ initialSection, themeOverride }: ShellProps) {
     if (typeof __FEATURE_AUTO_TASKS__ === "boolean" && !__FEATURE_AUTO_TASKS__) return undefined;
     let live = true;
     let stop: (() => void) | null = null;
-    void import("../loop/native/loop-schedule-wiring.ts").then((m) => { if (live) stop = m.installLoopSchedule(); }).catch(() => undefined);
+    void import("#loop-core/loop-schedule-wiring.ts").then((m) => { if (live) stop = m.installLoopSchedule(); }).catch(() => undefined);
     return () => { live = false; stop?.(); };
   }, [loopRoot, session.signedIn, gate, features.usable]);
   // The Master Controller's host wiring (Start, Stop, the open project's runs). Installed once; it starts nothing by itself.
@@ -448,7 +448,7 @@ export function Shell({ initialSection, themeOverride }: ShellProps) {
   useEffect(() => {
     let off: (() => void) | null = null;
     let gone = false;
-    void import("../loop/native/board-run-wiring.ts").then((m) => { if (gone) return; off = m.installBoardRunHandler(); }).catch(() => undefined);
+    void import("#loop-core/board-run-wiring.ts").then((m) => { if (gone) return; off = m.installBoardRunHandler(); }).catch(() => undefined);
     return () => { gone = true; off?.(); };
   }, []);
 

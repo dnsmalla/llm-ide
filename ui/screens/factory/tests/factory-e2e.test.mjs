@@ -3,14 +3,14 @@
 // Only the outside world is faked: the host (worktrees, git), the agent stages, GitLab and the core routes.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import * as rm from "../../loop/native/run-manager.ts";
-import { FACTORY_TEMPLATE, factoryRole } from "../../loop/native/factory.ts";
-import { autoShipKind, decodeWorktreeDiff } from "../../loop/native/ship-model.ts";
-import { appendRunRecord, setRunRecordAutoShip, setRunRecordShip } from "../../loop/native/history.ts";
+import * as rm from "#loop-core/run-manager.ts";
+import { FACTORY_TEMPLATE, factoryRole } from "#loop-core/factory.ts";
+import { autoShipKind, decodeWorktreeDiff } from "#loop-core/ship-model.ts";
+import { appendRunRecord, setRunRecordAutoShip, setRunRecordShip } from "#loop-core/history.ts";
 import { decodeRepoConfig } from "../../settings/repo-config.ts";
 import { stageCommentText } from "../issue-comment-poster.ts";
 import { issueTarget } from "../issue-comments.ts";
-import { postIssueComment } from "../../loop/native/issue-trail.ts";
+import { postIssueComment } from "#loop-core/issue-trail.ts";
 import { autoShipRun } from "../auto-ship.ts";
 import { attachRun, readItems } from "../items.ts";
 import { sendToFactory, workItemFromIssue } from "../intake.ts";

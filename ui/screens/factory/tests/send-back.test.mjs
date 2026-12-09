@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { memFs } from "./mem-fs.mjs";
-import { feedbackMarkdown } from "../../loop/native/factory.ts";
+import { feedbackMarkdown } from "#loop-core/factory.ts";
 import { columnFor } from "../columns.ts";
 import { AUTO_REWORK_LIMIT, actionsFor, autoRework, sendBackAllowed } from "../board-model.ts";
 import { answerDecision, feedbackInput, prepareAnswer, prepareSendBack, rework, sendBack, worktreePrefix } from "../send-back.ts";

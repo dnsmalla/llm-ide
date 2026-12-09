@@ -9,7 +9,7 @@ import { LANE_DESCRIPTIONS, stageDescription } from "../lane-descriptions.ts";
 import { LANE_DONE, LANE_WAITING, buildBoard, buildLanes, stepLane, EMPTY_FACTS } from "../board-model.ts";
 import { COLUMNS } from "../columns.ts";
 import { WAITING_LANE, discardTarget, doneState, heldState, loopRunCardView, loopRunLanes, loopRunResult } from "../loop-board-run.ts";
-import { withTombstones } from "../../loop/native/run-tombstones.ts";
+import { withTombstones } from "#loop-core/run-tombstones.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, "../../../..");

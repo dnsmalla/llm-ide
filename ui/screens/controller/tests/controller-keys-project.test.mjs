@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { neverSetReason, sameValue } from "../engine/data-keys.ts";
 import { AUTOTASKS_CONFIG, LOOP_DEFINITION, LOOP_SCHEDULE } from "../engine/keys-project.ts";
 import { DATA_KEYS } from "../engine/key-table.ts";
-import { initialProjectStore } from "../../loop/native/templates.ts";
-import { decodeConfig, decodeDefinition, decodeProjectStore, encodeProjectStore, LOOP_SCHEMA_VERSION } from "../../loop/native/model.ts";
-import { loadLoops } from "../../loop/native/store.ts";
+import { initialProjectStore } from "#loop-core/templates.ts";
+import { decodeConfig, decodeDefinition, decodeProjectStore, encodeProjectStore, LOOP_SCHEMA_VERSION } from "#loop-core/model.ts";
+import { loadLoops } from "#loop-core/store.ts";
 
 const base = initialProjectStore("npm test");
 const mk = (defaultKey) => structuredClone(base.loops.find((l) => l.defaultKey === defaultKey));

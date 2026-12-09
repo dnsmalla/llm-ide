@@ -4,6 +4,7 @@
     "paths": {
       "@llmide/ui-kit": ["../ui/kit/src/index.ts"],
       "@llmide/screens/*": ["../ui/screens/*"],
+      "#loop-core/*": ["../ui/screens/loop-core-stub/*"],
       "@feature/loop": ["../ui/screens/loop/index.stub.tsx"],
       "@feature/autotasks": ["../ui/screens/autotasks/index.stub.tsx"],
       "@feature/controller": ["../ui/screens/controller/index.stub.tsx"],

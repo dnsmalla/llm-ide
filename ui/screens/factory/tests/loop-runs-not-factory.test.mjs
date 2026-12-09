@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { assembleFacts } from "../board-model.ts";
-import { factoryRuns, isLoopRun } from "../../loop/native/run-manager.ts";
+import { factoryRuns, isLoopRun } from "#loop-core/run-manager.ts";
 
 const run = (over) => ({ runId: "r", itemKey: "loop:L1", projectRoot: "/p", mode: "full", state: "running", startedAt: null, note: null, log: [], progress: null, ...over });
 const item = (key) => ({ key, source: "issue", id: "1", title: "T", body: "", repo: "a/b", provider: "github", runIds: [] });

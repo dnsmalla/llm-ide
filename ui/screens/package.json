@@ -1,0 +1,8 @@
+{
+  "name": "@llmide/screens",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#loop-core/*": "./loop/native/*"
+  }
+}

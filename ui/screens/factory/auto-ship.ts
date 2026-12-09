@@ -1,9 +1,9 @@
 // Opens a finished Factory run's draft MR by itself, so the MR is the one place a person reviews. Unsafe or impossible
 // ships stop for a person instead: the reason is recorded on the run and posted on the issue. Never throws.
 import type { RepoConfig } from "../settings/repo-config.ts";
-import type { WorkItem } from "../loop/native/factory.ts";
-import type { RunInfo } from "../loop/native/worktree-run.ts";
-import { autoShipBlock, autoShipNote, autoShipTitle, shipBlockedReason, shipCopy, shipRequest, shipTarget, stepReviewLead, type AutoShipKind, type ShipBody, type ShipResult, type WorktreeDiff } from "../loop/native/ship-model.ts";
+import type { WorkItem } from "#loop-core/factory.ts";
+import type { RunInfo } from "#loop-core/worktree-run.ts";
+import { autoShipBlock, autoShipNote, autoShipTitle, shipBlockedReason, shipCopy, shipRequest, shipTarget, stepReviewLead, type AutoShipKind, type ShipBody, type ShipResult, type WorktreeDiff } from "#loop-core/ship-model.ts";
 import { stageCommentBody } from "./issue-comments.ts";
 
 export interface AutoShipDeps {

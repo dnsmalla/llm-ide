@@ -26,6 +26,7 @@ before(async () => {
   const outfile = join(bundleDir("shell-e2e"), "entry.mjs");
   await build({
     entryPoints: [join(HERE, "entry.ts")], outfile, bundle: true, format: "esm", platform: "node", packages: "external", jsx: "automatic", logLevel: "silent",
+    plugins: [{ name: "loop-core-package-imports", setup(build) { build.onResolve({ filter: /^#loop-core\// }, (args) => ({ path: join(REPO, "ui/screens/loop/native", (args.path.slice("#loop-core/".length).match(/\.(ts|tsx|css|mjs)$/) ? args.path.slice("#loop-core/".length) : args.path.slice("#loop-core/".length) + ".ts")) })); } }],
     alias: { "@llmide/ui-kit": join(REPO, "ui/kit/src/index.ts") },
   });
   m = await import(`${pathToFileURL(outfile).href}?t=${Date.now()}`);

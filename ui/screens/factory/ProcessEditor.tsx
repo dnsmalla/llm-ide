@@ -4,8 +4,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { StatusBanner } from "@llmide/ui-kit";
 import { createHostFs } from "../explorer/fs";
-import { TEMPLATE_FILE, defaultFactoryTemplate, formatFactoryTemplate, lineDiff, lineStart, parseFactoryTemplate, problemCountLabel, readTemplateFile } from "../loop/native/factory-template.ts";
-import { loadOrCreateFactoryLoop } from "../loop/native/run-manager.ts";
+import { TEMPLATE_FILE, defaultFactoryTemplate, formatFactoryTemplate, lineDiff, lineStart, parseFactoryTemplate, problemCountLabel, readTemplateFile } from "#loop-core/factory-template.ts";
+import { loadOrCreateFactoryLoop } from "#loop-core/run-manager.ts";
 import { hostErrorCode } from "../../kit/src/host-error.ts";
 
 export default function ProcessEditor({ active, projectRoot }: { active: boolean; projectRoot: string | null }): ReactNode {

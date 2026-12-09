@@ -2,8 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { checkPlan, MAX_BODY_CHARS, MAX_TASK_CHARS, MAX_TITLE_CHARS } from "../engine/check.ts";
 import { DATA_KEYS } from "../engine/key-table.ts";
-import { initialProjectStore } from "../../loop/native/templates.ts";
-import { decodeConfig, decodeDefinition, LOOP_SCHEMA_VERSION } from "../../loop/native/model.ts";
+import { initialProjectStore } from "#loop-core/templates.ts";
+import { decodeConfig, decodeDefinition, LOOP_SCHEMA_VERSION } from "#loop-core/model.ts";
 
 const base = initialProjectStore("npm test");
 const mk = (defaultKey) => structuredClone(base.loops.find((l) => l.defaultKey === defaultKey));

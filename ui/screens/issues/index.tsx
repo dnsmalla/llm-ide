@@ -17,8 +17,8 @@ const sendIssuesToFactory = typeof __FEATURE_AUTO_TASKS__ === "undefined" || __F
   ? async (projectRoot: string, issues: Issue[], runIntake: boolean): Promise<string> => {
     const [{ createHostFs }, { startRun }, host, intake, board] = await Promise.all([
       import("../explorer/fs"),
-      import("../loop/native/run-manager.ts"),
-      import("../loop/native/run-manager-host.ts"),
+      import("#loop-core/run-manager.ts"),
+      import("#loop-core/run-manager-host.ts"),
       import("../factory/intake.ts"),
       import("../factory/anchor.ts"),
     ]);

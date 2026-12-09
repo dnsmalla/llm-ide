@@ -2,9 +2,9 @@
 // reopens the app and the work carries on. Narrow on purpose (see eligibility below); the native approval for shell
 // commands still appears as for any run start, so the safety gate stays human.
 import type { FsApi } from "../explorer/fs";
-import { repoPrefixFor } from "../loop/native/worktree-run.ts";
-import type { LiveRun } from "../loop/native/run-manager.ts";
-import { readPending } from "../loop/native/pending-records.ts";
+import { repoPrefixFor } from "#loop-core/worktree-run.ts";
+import type { LiveRun } from "#loop-core/run-manager.ts";
+import { readPending } from "#loop-core/pending-records.ts";
 import { assembleFacts, latestRecords, type WorktreeInfo } from "./board-model.ts";
 import { NOTE } from "./columns.ts";
 import { interruptedRunPlan, runPlanFor } from "./intake.ts";
