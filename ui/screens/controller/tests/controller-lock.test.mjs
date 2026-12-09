@@ -64,7 +64,7 @@ test("the four schedulers import the lock and call it inside their own dep", () 
   ];
   for (const [file, dep] of holders) {
     const src = read(file);
-    assert.match(src, /import\s*\{[^}]*\bcontrollerBusy\b[^}]*\}\s*from\s*"[^"]*controller\/engine\/signals\.ts"/, file);
+    assert.match(src, /import\s*\{[^}]*\bcontrollerBusy\b[^}]*\}\s*from\s*"(?:[^"]*controller\/engine\/signals\.ts|(?:[^"]*shell\/controller-busy|\.\/controller-busy)\.ts)"/, file);
     const expression = depExpression(src, dep);
     assert.match(expression, LOCK_CALL, `${file} ${dep}`);
     assert.match(expression, /controllerBusy\(\)\s*\|\||\|\|\s*controllerBusy\(\)/, `${file} ${dep} must OR the lock`);

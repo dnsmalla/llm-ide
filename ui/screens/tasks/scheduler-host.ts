@@ -12,7 +12,7 @@ import { beginScheduledPass, beginScheduledRun, endScheduledRun, scheduledPassSt
 import { appendCustomRun } from "../autotasks/native/custom-schedule.ts";
 import { normaliseProjectRoot, type CustomAutoTask } from "../autotasks/native/custom.ts";
 import { liveRuns } from "#loop-core/run-manager.ts";
-import { controllerBusy } from "../controller/engine/signals.ts";
+import { controllerBusy } from "../shell/controller-busy.ts";
 import { taskById } from "./model.ts";
 import { loadTaskState } from "./store.ts";
 import { hasLinkedRepo, runRegisteredTask } from "./run-registered.ts";

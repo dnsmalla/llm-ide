@@ -9,7 +9,7 @@ import { notifyUser } from "./notify/notify";
 import { selfHealEnabled } from "./self-heal";
 import { createSelfHealHost } from "./self-heal-host";
 import { settingsClientFrom } from "./settings-adapter";
-import { controllerBusy } from "../controller/engine/signals.ts";
+import { controllerBusy } from "./controller-busy.ts";
 
 const FIRST_CHECK_MS = 60_000;
 

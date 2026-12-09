@@ -7,7 +7,7 @@ import { installRunManagerHost } from "./run-manager-host.ts";
 import { LOOP_PAGE_NOTE, liveRuns, loopIdOfRun, loopRunActive, postRunNotice, projectGuardedFs, startRun } from "./run-manager.ts";
 import { SCHEDULE_NOTICE_EVENT, pageRunStarting, startLoopSchedule, type ScheduleDeps } from "./loop-schedule.ts";
 import { loadLoops } from "./store.ts";
-import { controllerBusy } from "../../controller/engine/signals.ts";
+import { controllerBusy } from "../../shell/controller-busy.ts";
 
 const activeProject = (): string | null => projectStore.getSnapshot().project?.root ?? null;
 

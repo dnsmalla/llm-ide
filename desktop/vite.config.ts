@@ -86,6 +86,7 @@ export default defineConfig({
       { find: /^@feature\/loop$/, replacement: fileURLToPath(new URL(autoTasksOn ? "../ui/screens/loop/index.tsx" : "../ui/screens/loop/index.stub.tsx", import.meta.url)) },
       { find: /^@feature\/autotasks$/, replacement: fileURLToPath(new URL(autoTasksOn ? "../ui/screens/autotasks/index.tsx" : "../ui/screens/autotasks/index.stub.tsx", import.meta.url)) },
       { find: /^@feature\/controller$/, replacement: fileURLToPath(new URL(autoTasksOn ? "../ui/screens/controller/index.tsx" : "../ui/screens/controller/index.stub.tsx", import.meta.url)) },
+      { find: /^@feature\/controller-host$/, replacement: fileURLToPath(new URL(autoTasksOn ? "../ui/screens/controller/engine/controller-host.ts" : "../ui/screens/controller/engine/controller-host.stub.ts", import.meta.url)) },
       // Phase 3 screens live in ../ui/screens/<name> (one owner per folder; see ui/screens/README.md).
       { find: /^@llmide\/screens\/(.*)$/, replacement: fileURLToPath(new URL("../ui/screens/", import.meta.url)) + "$1" },
       // The System (Agentic OS) page is graph-kit's React view, consumed from the submodule source.
