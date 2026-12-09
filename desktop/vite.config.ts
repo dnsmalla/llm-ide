@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { baseName, needsPatch, patchMonacoSource } from "./scripts/monaco-freeze-patch.ts";
 import { ALL_FEATURES, compiledFeatures } from "../ui/screens/shell/features.ts";
 
@@ -15,9 +15,13 @@ const requested = (process.env.LLMIDE_BUILD_FEATURES ?? "")
   .map((s) => s.trim())
   .filter((s) => (ALL_FEATURES as readonly string[]).includes(s));
 const compiled = compiledFeatures(Object.fromEntries(ALL_FEATURES.map((f) => [f, requested.length === 0 || requested.includes(f)])));
+// Loop, Auto Tasks and Controller are one optional module. Without loop-kit they are
+// not registered even when the build profile does not exclude them.
+const hasLoopKit = existsSync(fileURLToPath(new URL("../loop-kit/packages/core/src/index.ts", import.meta.url)));
+const autoTasksOn = compiled.has("auto_tasks") && hasLoopKit;
 const featureDefines: Record<string, string> = {};
 for (const f of ALL_FEATURES) {
-  featureDefines[`__FEATURE_${f.toUpperCase()}__`] = JSON.stringify(compiled.has(f));
+  featureDefines[`__FEATURE_${f.toUpperCase()}__`] = JSON.stringify(f === "auto_tasks" ? autoTasksOn : compiled.has(f));
 }
 
 // Monaco ships its own, older copy of DOMPurify (with known advisories) at
@@ -75,6 +79,10 @@ export default defineConfig({
       { find: /^@tauri-apps\/api\/event$/, replacement: fileURLToPath(new URL("./node_modules/@tauri-apps/api/event.js", import.meta.url)) },
       { find: /^@llmide\/ui-kit\/styles\.css$/, replacement: fileURLToPath(new URL("../ui/kit/src/styles/kit.css", import.meta.url)) },
       { find: /^@llmide\/ui-kit$/, replacement: fileURLToPath(new URL("../ui/kit/src/index.ts", import.meta.url)) },
+      // Optional loop-kit screens: the base build gets a stub, a full build gets the screen.
+      { find: /^@feature\/loop$/, replacement: fileURLToPath(new URL(autoTasksOn ? "../ui/screens/loop/index.tsx" : "../ui/screens/loop/index.stub.tsx", import.meta.url)) },
+      { find: /^@feature\/autotasks$/, replacement: fileURLToPath(new URL(autoTasksOn ? "../ui/screens/autotasks/index.tsx" : "../ui/screens/autotasks/index.stub.tsx", import.meta.url)) },
+      { find: /^@feature\/controller$/, replacement: fileURLToPath(new URL(autoTasksOn ? "../ui/screens/controller/index.tsx" : "../ui/screens/controller/index.stub.tsx", import.meta.url)) },
       // Phase 3 screens live in ../ui/screens/<name> (one owner per folder; see ui/screens/README.md).
       { find: /^@llmide\/screens\/(.*)$/, replacement: fileURLToPath(new URL("../ui/screens/", import.meta.url)) + "$1" },
       // The System (Agentic OS) page is graph-kit's React view, consumed from the submodule source.
