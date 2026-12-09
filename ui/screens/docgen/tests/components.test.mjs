@@ -200,8 +200,7 @@ test("DocGenScreen parity: Setup delivery list is honest, no manual edit, and th
   assert.equal(store.run.getSnapshot().phase, "generating");
   const busy = html(h(E.DocGenScreen, props));
   assert.match(busy, /<fieldset class="dg-lock" disabled="">/, "left panel locked");
-  assert.match(busy, /<button[^>]*disabled=""[^>]*>Remove</, "selected-source Remove locked");
-  assert.match(busy, /<button[^>]*disabled=""[^>]*>Clear</, "selected-source Clear locked");
+  assert.match(busy, /class="dg-vlist"/, "the compact selected-source list stays in the locked sidebar");
   release({ content: "DOC", truncatedCount: 0, omittedCount: 0, sourceCount: 1 });
   await p;
   const done = html(h(E.ResultPanel, { surface: "doc", run: store.run.getSnapshot(), onCancel: noop, onRetry: noop, onRefine: () => false, onSave: noop, onSaveAsNew: noop, onOpenSaved: noop, onDiscard: noop, onOpenExternal: noop, onOpenSettings: noop, onSignIn: noop }));

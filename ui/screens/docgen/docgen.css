@@ -78,10 +78,14 @@
 .dg-sidebar-use { display: flex; align-items: center; gap: var(--tok-space-sm); }
 .dg-side-section { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--tok-color-border); border-radius: 10px; padding: 12px; }
 .dg-side-title { margin: 0; font-size: var(--tok-type-caption-size); text-transform: uppercase; letter-spacing: .05em; color: var(--tok-color-text-muted); }
-.dg-selected { border: 1px solid var(--tok-color-border); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 8px; background: var(--tok-color-surface); }
+.dg-selected { border: 1px solid var(--tok-color-border); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; background: var(--tok-color-surface); }
 .dg-selected header { display: flex; align-items: center; gap: var(--tok-space-sm); }
-.dg-selected-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: var(--tok-type-caption-size); }
-.dg-selected-list li { display: flex; align-items: center; gap: 8px; min-width: 0; }
+/* Compact and bounded: a large selection scrolls here instead of pushing the steps and result down the page. */
+.dg-selected-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0; font-size: var(--tok-type-caption-size); max-height: 168px; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; outline-offset: 2px; }
+.dg-selected-list li { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 0; border-top: 1px solid var(--tok-color-border); }
+.dg-selected-list li:first-child { border-top: 0; }
+.dg-selected-list .dg-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dg-selected-list .dg-muted, .dg-selected-list .dg-link { flex: none; }
 .dg-selected-empty { padding: var(--tok-space-md); }
 .dg-selected-empty p { margin: 0; }
 .dg-prompt { border-bottom: 1px solid var(--tok-color-border); padding-bottom: var(--tok-space-sm); display: flex; flex-direction: column; gap: 6px; }

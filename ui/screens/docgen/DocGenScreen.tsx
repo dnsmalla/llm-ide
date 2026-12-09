@@ -188,7 +188,7 @@ export function DocGenScreen(p: DocGenScreenProps): ReactNode {
         ) : null}
         <main className="dg-center">
           <p className="dg-breadcrumb">← Choose a template or command from the left panel</p>
-          <SelectedSources items={s.selection.items()} chatItem={chatItem} busy={busy} onRemove={(k) => store.removeKeys(k)} onClear={() => store.clearSelection()} />
+          {!showSources ? <SelectedSources items={s.selection.items()} chatItem={chatItem} busy={busy} onRemove={(k) => store.removeKeys(k)} onClear={() => store.clearSelection()} /> : null}
           <section className="dg-steps" aria-label="Steps to generate">
             <h2 className="dg-steps-title">Steps to generate</h2>
             <ol className="dg-steps-list">
@@ -340,7 +340,7 @@ function SelectedSources(p: { items: readonly { key: string; name: string; kind?
   return (
     <section className="dg-selected" aria-label="Selected sources">
       <header><h3 className="dg-side-title">SELECTED SOURCES</h3>{all.length > 0 ? <button type="button" className="dg-link" disabled={p.busy} onClick={p.onClear}>Clear</button> : null}</header>
-      {all.length === 0 ? <div className="dg-empty dg-selected-empty"><p>No sources selected</p><p className="dg-muted">Check files from Code, LLM Doc or Data in the left panel.</p></div> : <ul className="dg-selected-list">{all.map((i) => <li key={i.key}><span className="dg-name">{i.name}</span>{typeof i.bytes === "number" ? <span className="dg-muted">{formatBytes(i.bytes)}</span> : null}<button type="button" className="dg-link" disabled={p.busy} onClick={() => p.onRemove([i.key])}>Remove</button></li>)}</ul>}
+      {all.length === 0 ? <div className="dg-empty dg-selected-empty"><p>No sources selected</p><p className="dg-muted">Check files from Code, LLM Doc or Data in the left panel.</p></div> : <ul className="dg-selected-list" aria-label="Selected sources" tabIndex={0}>{all.map((i) => <li key={i.key}><span className="dg-name" title={i.name}>{i.name}</span>{typeof i.bytes === "number" ? <span className="dg-muted">{formatBytes(i.bytes)}</span> : null}<button type="button" className="dg-link" disabled={p.busy} onClick={() => p.onRemove([i.key])}>Remove</button></li>)}</ul>}
     </section>
   );
 }
