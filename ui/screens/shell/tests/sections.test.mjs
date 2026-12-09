@@ -3,12 +3,12 @@ import assert from "node:assert/strict";
 import { visibleSectionsFor, isSelectableFor, REMOTE_SECTIONS, LOCAL_ONLY_NOTICE, localOnlyNotice } from "../sections.ts";
 
 test("remote mode lists only the screens that work over a hub", () => {
-  assert.deepEqual(visibleSectionsFor("remote").map((s) => s.id), ["welcome", "issues", "gantt", "library", "chat", "settings"]);
+  assert.deepEqual(visibleSectionsFor("remote").map((s) => s.id), ["welcome", "work", "library", "chat", "settings"]);
   assert.equal(isSelectableFor("explorer", "remote"), false);
   assert.equal(isSelectableFor("chat", "remote"), true);
   assert.equal(isSelectableFor("explorer", "local"), true);
   assert.match(LOCAL_ONLY_NOTICE, /local computer/);
-  assert.deepEqual(REMOTE_SECTIONS, ["welcome", "issues", "gantt", "library", "chat", "settings"]);
+  assert.deepEqual(REMOTE_SECTIONS, ["welcome", "work", "library", "chat", "settings"]);
 });
 
 import { navReducer, initialNav, sectionForShortcut, selectableSections } from "../sections.ts";
@@ -43,17 +43,19 @@ test("the Cmd+N shortcut only resolves to sections the mode can show", () => {
 });
 
 test("sections: ssh mode lists the hub screens plus the Explorer, Loop, Factory, Auto Tasks, Graph, Doc Gen and Live (agent meeting only), which run on the server", () => {
-  assert.deepEqual(visibleSectionsFor("ssh").map((s) => s.id), ["welcome", "explorer", "graph", "autotasks", "conflicts", "issues", "gantt", "loop", "controller", "docgen", "library", "live", "chat", "settings"]);
+  assert.deepEqual(visibleSectionsFor("ssh").map((s) => s.id), ["welcome", "explorer", "graph", "autotasks", "conflicts", "work", "loop", "controller", "docgen", "library", "live", "chat", "settings"]);
   assert.equal(isSelectableFor("live", "ssh"), true, "Live is listed for its Agent tab; capture stays local-only");
   assert.equal(isSelectableFor("docgen", "ssh"), true);
   assert.equal(isSelectableFor("visual", "ssh"), false, "Visual is a page of Doc Gen now");
   assert.equal(initialNav("visual").active, "docgen", "old Visual links open Doc Gen");
+  assert.equal(initialNav("issues").active, "work", "old Issues links open Work");
+  assert.equal(initialNav("gantt").active, "work", "old Gantt links open Work");
   assert.equal(isSelectableFor("graph", "ssh"), true);
   assert.equal(isSelectableFor("chat", "ssh"), true);
   assert.equal(isSelectableFor("explorer", "ssh"), true);
   // A hub has no server folder to browse: its list is unchanged.
   assert.equal(isSelectableFor("explorer", "remote"), false);
-  assert.deepEqual(visibleSectionsFor("remote").map((s) => s.id), ["welcome", "issues", "gantt", "library", "chat", "settings"]);
+  assert.deepEqual(visibleSectionsFor("remote").map((s) => s.id), ["welcome", "work", "library", "chat", "settings"]);
 });
 
 test("ssh lists loop, Factory, Auto Tasks and graph; a hub has no server folder to scan for graph", () => {

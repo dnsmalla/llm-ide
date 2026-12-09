@@ -127,6 +127,9 @@ export function featureForSection(section: string): AppFeature | null {
       return "file_explorer";
     case "graph":
       return "code_graph_3d";
+    case "work":
+      return "gantt_issues";
+    // Old deep links/stored state still name the pages.
     case "issues":
     case "gantt":
       return "gantt_issues";

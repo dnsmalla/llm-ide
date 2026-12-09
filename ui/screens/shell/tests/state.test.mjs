@@ -140,16 +140,17 @@ test("navigation: select keeps visited sections, ignores disabled/unknown, steps
   assert.equal(nav.navReducer(s, { type: "select", id: "chat" }), before, "same section: same object (no re-render)");
   const back = nav.navReducer(nav.initialNav("welcome"), { type: "step", delta: -1 });
   assert.equal(back.active, "settings", "wraps to the last selectable item (Settings)");
-  assert.equal(nav.initialNav("issues").active, "issues");
+  assert.equal(nav.initialNav("issues").active, "work");
+  assert.equal(nav.initialNav("gantt").active, "work");
 });
 
 test("section registry: toolbar sections first in the Mac's order; Settings last", () => {
   const labels = nav.visibleSectionsFor("local").map((d) => d.label);
-  assert.deepEqual(labels, ["Home", "Explorer", "Graph", "Auto Tasks", "Factory", "Issues", "Gantt", "Loop", "Controller", "Doc Gen", "Library", "Live", "Chat", "Settings"]);
+  assert.deepEqual(labels, ["Home", "Explorer", "Graph", "Auto Tasks", "Factory", "Work", "Loop", "Controller", "Doc Gen", "Library", "Live", "Chat", "Settings"]);
   for (const id of ["autotasks", "loop"]) assert.equal(nav.SECTIONS.find((d) => d.id === id).enabled, true, `${id} is a real screen now`);
-  assert.equal(nav.SECTIONS.find((d) => d.id === "issues").enabled, true, "Issues is a real screen now");
+  assert.equal(nav.SECTIONS.find((d) => d.id === "work").enabled, true, "Work is a real screen now");
   assert.equal(nav.SECTIONS.find((d) => d.id === "conflicts").enabled, true, "Factory is a real screen now");
-  assert.equal(nav.SECTIONS.find((d) => d.id === "gantt").enabled, true, "Gantt is a real screen now");
+  
 });
 
 test("navigation: shortcuts and nav keys", () => {

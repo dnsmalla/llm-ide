@@ -60,7 +60,7 @@ test("compiled flags honour dependency closure; usable = active ∩ compiled", (
 
 test("every toolbar section maps to the Mac's feature, so a feature switch hides it", () => {
   const none = new Set([]);
-  for (const id of ["explorer", "graph", "issues", "gantt", "docgen", "autotasks", "loop"]) {
+  for (const id of ["explorer", "graph", "work", "docgen", "autotasks", "loop"]) {
     assert.equal(isSectionEnabled(id, none), false, `${id} must be feature-gated`);
   }
   for (const id of ["library", "settings", "welcome", "conflicts"]) {
@@ -80,17 +80,17 @@ test("the screen loader no longer globs every screen, so a disabled feature's ch
 
 test("a section that is switched off says so and where to turn it on; a compiled-out one says it is not in the build", () => {
   const usable = new Set(["file_explorer"]);
-  assert.equal(isSectionEnabled("issues", usable), false);
-  assert.equal(disabledSectionText("issues", "Issues", new Set(["gantt_issues"])), "Issues is currently disabled. You can re-enable this feature in Settings → Workspace.");
-  assert.equal(disabledSectionText("issues", "Issues", new Set()), "Issues is not included in this build.");
+  assert.equal(isSectionEnabled("work", usable), false);
+  assert.equal(disabledSectionText("work", "Work", new Set(["gantt_issues"])), "Work is currently disabled. You can re-enable this feature in Settings → Workspace.");
+  assert.equal(disabledSectionText("work", "Work", new Set()), "Work is not included in this build.");
   assert.equal(disabledSectionText("library", "Library", new Set()), "Library is currently disabled. You can re-enable this feature in Settings → Workspace.");
 });
 
 test("the section notice stays only on the section it was left on, and is gone after any other navigation", () => {
-  const n = { text: "Issues is currently disabled.", at: "explorer" };
+  const n = { text: "Work is currently disabled.", at: "explorer" };
   assert.equal(keepSectionNotice(n, "explorer"), n, "still on the landing section: shown");
   assert.equal(keepSectionNotice(n, "graph"), null, "navigating to another section clears it");
-  assert.equal(keepSectionNotice(n, "issues"), null, "the disabled section itself never shows it");
+  assert.equal(keepSectionNotice(n, "work"), null, "the disabled section itself never shows it");
   assert.equal(keepSectionNotice(null, "explorer"), null);
   // Going back to the landing section later must not resurrect a notice that was cleared on the way.
   let shown = n;

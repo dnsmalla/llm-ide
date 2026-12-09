@@ -1,6 +1,6 @@
 // Section registry and navigation state. Pure (no React, no DOM) so it is tested with node.
 
-export type SectionId = "welcome" | "chat" | "explorer" | "library" | "live" | "settings" | "graph" | "issues" | "gantt" | "loop" | "controller" | "docgen" | "visual" | "autotasks" | "conflicts";
+export type SectionId = "welcome" | "chat" | "explorer" | "library" | "live" | "settings" | "graph" | "issues" | "gantt" | "loop" | "controller" | "docgen" | "visual" | "work" | "issues" | "gantt" | "autotasks" | "conflicts";
 
 export interface SectionDef {
   id: SectionId;
@@ -25,8 +25,7 @@ export const SECTIONS: readonly SectionDef[] = [
   { id: "graph", label: "Graph", enabled: true },
   { id: "autotasks", label: "Auto Tasks", enabled: true },
   { id: "conflicts", label: "Factory", enabled: true },
-  { id: "issues", label: "Issues", enabled: true },
-  { id: "gantt", label: "Gantt", enabled: true },
+  { id: "work", label: "Work", enabled: true },
   { id: "loop", label: "Loop", enabled: true },
   { id: "controller", label: "Controller", enabled: true },
   { id: "docgen", label: "Doc Gen", enabled: true },
@@ -66,7 +65,21 @@ export type NavAction = { type: "select"; id: string } | { type: "step"; delta: 
 
 /** Old deep links and stored state used a separate Visual section; it is now the second Doc Gen page. */
 export function canonicalSection(id: string): string {
-  return id === "visual" ? "docgen" : id;
+  if (id === "visual") {
+    rememberPage("llmide.docgen.page", "visual", "llmide:docgen-page");
+    return "docgen";
+  }
+  if (id === "issues" || id === "gantt") {
+    rememberPage("llmide.work.page", id === "gantt" ? "gantt" : "issues", "llmide:work-page");
+    return "work";
+  }
+  return id;
+}
+
+/** Old page links (a deep link, Help, a stored id) carry the page they meant, even when the section is already open. */
+function rememberPage(storageKey: string, page: string, eventName: string): void {
+  try { globalThis.localStorage?.setItem(storageKey, page); } catch { /* session */ }
+  try { globalThis.dispatchEvent?.(new CustomEvent(eventName, { detail: page })); } catch { /* no DOM */ }
 }
 
 export function initialNav(active: string | null | undefined): NavState {
@@ -101,7 +114,7 @@ export function navReducer(state: NavState, action: NavAction): NavState {
 
 /** Props every section screen receives from the shell. */
 /** Sections that work against a hub (all data over HTTP; no local filesystem or host process). */
-export const REMOTE_SECTIONS: readonly SectionId[] = ["welcome", "issues", "gantt", "library", "chat", "settings"];
+export const REMOTE_SECTIONS: readonly SectionId[] = ["welcome", "work", "library", "chat", "settings"];
 /**
  * Sections the ssh server mode lists: the hub screens plus the Explorer, Loop, Factory, Auto Tasks, Graph and Doc Gen
  * (including its Visual page). The project lives on the server, so the Explorer's files, git, search, watch and terminal commands run there
@@ -112,7 +125,7 @@ export const REMOTE_SECTIONS: readonly SectionId[] = ["welcome", "issues", "gant
  * its Online capture needs this Mac and stays out. The other local-only screens stay out. Its own list, so the two
  * can diverge later.
  */
-export const SSH_SECTIONS: readonly SectionId[] = [...REMOTE_SECTIONS, "explorer", "autotasks", "loop", "controller", "conflicts", "graph", "docgen", "live"];
+export const SSH_SECTIONS: readonly SectionId[] = [...REMOTE_SECTIONS, "explorer", "autotasks", "work", "loop", "controller", "conflicts", "graph", "docgen", "live"];
 export const LOCAL_ONLY_NOTICE = "This screen reads files or runs processes on the local computer. It is unavailable when the app is connected to a hub.";
 const LOCAL_ONLY_NOTICE_SSH = "This screen reads files or runs processes on the local computer. It is unavailable when the app is connected to an SSH server.";
 /** The notice for a section the current mode cannot serve: hub mode keeps its text, ssh mode names the server instead. */

@@ -78,6 +78,6 @@ test("the issue tour covers Issues and Factory", () => {
   const tour = DESKTOP_TOURS.find((t) => t.id === "recipe-issue");
   assert.ok(tour, "recipe-issue tour missing");
   const screens = new Set(tour.steps.map((s) => s.screenId));
-  assert.ok(screens.has("issues"));
+  assert.ok(screens.has("work"));
   assert.ok(screens.has("conflicts"));
 });

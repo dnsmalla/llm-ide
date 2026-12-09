@@ -1,7 +1,7 @@
 // Doc Gen section entry: Doc Gen and Visual are two pages of one section, like Graph's System and Code graph.
 // Only the selected page is mounted; each surface keeps its own store, templates and commands.
 import type { SectionProps } from "@llmide/screens/shell";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { GenerationSection } from "./section";
 import { readDocGenPage, storeDocGenPage, type DocGenPage } from "./page.ts";
 
@@ -14,6 +14,11 @@ export default function DocGen(props: SectionProps) {
     setPage(next);
     storeDocGenPage(next);
   };
+  useEffect(() => {
+    const onChange = (e: Event) => setPage((e as CustomEvent).detail === "visual" ? "visual" : "doc");
+    globalThis.addEventListener("llmide:docgen-page", onChange);
+    return () => globalThis.removeEventListener("llmide:docgen-page", onChange);
+  }, []);
   return (
     <div className="dg-section" data-active={props.active}>
       <div className="dg-pagebar" role="tablist" aria-label="Doc Gen page">

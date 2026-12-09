@@ -33,7 +33,7 @@ test("Shell renders landmarks, skip link, top toolbar and a visible starting sta
   assert.match(out, /aria-label="Home"/, "Home button");
   assert.doesNotMatch(out, /aria-label="Toggle Code Assistant"/, "the Code Assistant button belongs to Explorer, not every section");
   assert.match(html(h(Shell, { initialSection: "explorer" })), /aria-label="Toggle Code Assistant"[^>]*aria-controls="ex-chat-dock"[^>]*aria-expanded="false"/, "Code Assistant is reachable from Explorer's top right and announces its state");
-  for (const l of ["Explorer", "Graph", "Auto Tasks", "Issues", "Gantt", "Loop", "Doc Gen", "Library"]) assert.match(explorer, new RegExp(`>${l}<`));
+  for (const l of ["Explorer", "Graph", "Auto Tasks", "Work", "Loop", "Doc Gen", "Library"]) assert.match(explorer, new RegExp(`>${l}<`));
   for (const l of ["Chat", "Settings"]) assert.doesNotMatch(explorer, new RegExp(`class="sh-tool-label">${l}<`), `${l} is not a toolbar item (Mac: status bar / account menu)`);
   assert.match(out, /aria-current="page"/);
   assert.doesNotMatch(out, /aria-disabled="true"[^>]*>[\s\S]*?Auto Tasks/, "Auto Tasks is a real screen");
@@ -45,9 +45,9 @@ test("Shell renders landmarks, skip link, top toolbar and a visible starting sta
 test("Shell with an initial section marks it current; unknown/disabled falls back to Home", () => {
   const cur = (init) => /aria-label="Home" aria-current="page"|data-tb-id="(\w+)"[^>]*aria-current="page"|aria-current="page"[^>]*data-tb-id="(\w+)"/.exec(html(h(Shell, { initialSection: init })));
   assert.equal(cur("library")[1] ?? cur("library")[2], "library");
-  assert.equal(cur("issues")[1] ?? cur("issues")[2], "issues");
+  assert.equal(cur("issues")[1] ?? cur("issues")[2], "work", "old Issues opens Work");
   assert.equal(cur("loop")[1] ?? cur("loop")[2], "loop");
-  assert.equal(cur("gantt")[1] ?? cur("gantt")[2], "gantt");
+  assert.equal(cur("gantt")[1] ?? cur("gantt")[2], "work", "old Gantt opens Work");
   assert.match(cur(null)[0], /aria-label="Home"/);
 });
 

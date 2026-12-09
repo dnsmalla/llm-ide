@@ -26,8 +26,8 @@ pub const KEY_MAX: usize = 64;
 pub const SEEN_MAX: usize = 256;
 
 /// The section ids the webview may report (`SectionId` in ui/screens/shell/sections.ts; a TS test keeps them in step).
-pub const SECTIONS: [&str; 14] = [
-    "welcome", "chat", "explorer", "library", "live", "settings", "graph", "issues", "gantt", "loop", "controller", "docgen",
+pub const SECTIONS: [&str; 13] = [
+    "welcome", "chat", "explorer", "library", "live", "settings", "graph", "work", "loop", "controller", "docgen",
     "autotasks", "conflicts",
 ];
 

@@ -21,6 +21,7 @@ export function readHome(): SectionId {
   try {
     const v = globalThis.localStorage?.getItem(HOME_KEY);
     if (v === "visual") return "docgen"; // an old home choice now opens the Doc Gen section
+    if (v === "issues" || v === "gantt") return "work"; // an old Work page now opens the Work section
     return isHomeChoice(v) ? v : DEFAULT_HOME;
   } catch {
     return DEFAULT_HOME;
