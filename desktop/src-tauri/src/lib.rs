@@ -46,6 +46,7 @@ mod loop_worktree;
 mod notes_fs;
 mod notes_write;
 mod os_open;
+mod zoom;
 mod project;
 mod project_layout;
 mod git_credential;

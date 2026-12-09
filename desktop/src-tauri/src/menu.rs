@@ -4,7 +4,7 @@
 //!   LLM-IDE: About, [Check for Updates… only with a feed], Services, Hide/Hide Others/Show All, Quit
 //!   File: New Window, Close, Close All
 //!   Edit: Undo/Redo, Cut/Copy/Paste/Delete/Select All
-//!   View: empty
+//!   View: Zoom In, Zoom Out, Actual Size (desktop addition; the Mac View menu was empty)
 //!   Window: Minimize, Zoom, Bring All to Front, Quick Switch Project…, LLM Chat…, Start/Stop Recording, window list
 //!   Help: LLM-IDE Help, Toggle Sidebar
 //!
@@ -47,8 +47,10 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         .items(&[&undo, &redo, &sep(app)?, &cut, &copy, &paste, &select_all])
         .build()?;
 
-    // The Mac's View menu is empty in this WindowGroup; keep the group so the menu bar structure matches.
-    let view = SubmenuBuilder::new(app, "View").build()?;
+    let zoom_in = MenuItemBuilder::with_id("menu_zoom_in", "Zoom In").accelerator("CmdOrCtrl+=").build(app)?;
+    let zoom_out = MenuItemBuilder::with_id("menu_zoom_out", "Zoom Out").accelerator("CmdOrCtrl+-").build(app)?;
+    let zoom_reset = MenuItemBuilder::with_id("menu_zoom_reset", "Actual Size").accelerator("CmdOrCtrl+0").build(app)?;
+    let view = SubmenuBuilder::new(app, "View").items(&[&zoom_in, &zoom_out, &zoom_reset]).build()?;
 
     // NOTE: not the predefined Minimize: its fixed Cmd+M would swallow the chat's Cmd+M dictation shortcut
     // before the web view ever sees the key.
@@ -84,6 +86,17 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
                 // Fixed URL through the crate's per-OS opener; plain `open` exists only on macOS.
                 let inv = crate::os_open::open_url_invocation(crate::fsutil::current_os(), "https://llm-ide.com/app/");
                 let _ = crate::os_open::spawn(&inv);
+            }
+            id @ ("menu_zoom_in" | "menu_zoom_out" | "menu_zoom_reset") => {
+                let step = match id {
+                    "menu_zoom_in" => crate::zoom::ZoomStep::In,
+                    "menu_zoom_out" => crate::zoom::ZoomStep::Out,
+                    _ => crate::zoom::ZoomStep::Reset,
+                };
+                // NOTE: one zoom level for the one webview window; a second window would need its own level.
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.set_zoom(crate::zoom::apply(step));
+                }
             }
             "menu_minimize" => {
                 if let Some(window) = app.get_webview_window("main") {
