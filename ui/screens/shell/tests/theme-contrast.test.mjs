@@ -64,6 +64,15 @@ test("every theme's text colours are readable on every surface (WCAG AA 4.5:1)",
   assert.deepEqual(bad, []);
 });
 
+test("primary shell buttons keep their filled accent and readable label on hover", () => {
+  const css = readFileSync(join(UI, "screens/shell/shell.css"), "utf8");
+  const rule = /\.sh-button-primary:hover:not\(:disabled\)\s*\{([^}]*)\}/.exec(css);
+  assert.ok(rule, "the hover rule exists");
+  assert.match(rule[1], /background:\s*var\(--tok-color-accent\)/, "hover keeps the filled accent");
+  assert.match(rule[1], /color:\s*var\(--tok-color-body\)/, "hover keeps the body label colour");
+  assert.doesNotMatch(rule[1], /background:\s*color-mix/, "no pale hover fill under a light label");
+});
+
 test("every theme's filled buttons keep their label readable (body colour on the fill)", () => {
   const bad = [];
   for (const [id, t] of Object.entries(themes())) {

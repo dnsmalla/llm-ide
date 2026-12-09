@@ -50,6 +50,12 @@
 .sh-button:hover:not(:disabled) { background: color-mix(in srgb, var(--tok-color-text) 8%, var(--tok-color-surface)); }
 .sh-button:disabled { opacity: 0.6; cursor: default; }
 .sh-button-primary { background: var(--tok-color-accent); border-color: var(--tok-color-accent); color: var(--tok-color-body); font-weight: 600; }
+.sh-button-primary:hover:not(:disabled) {
+  background: var(--tok-color-accent);
+  border-color: var(--tok-color-accent);
+  color: var(--tok-color-body);
+  filter: brightness(1.08);
+}
 .sh-form { display: flex; flex-direction: column; gap: var(--tok-space-md); width: 100%; }
 .sh-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--tok-color-text-muted); }
 .sh-field input { padding: 7px 9px; border: 1px solid var(--tok-color-border); border-radius: 6px; background: var(--tok-color-body); color: var(--tok-color-text); font: inherit; font-size: var(--tok-type-body-size); }
