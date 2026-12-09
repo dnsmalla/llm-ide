@@ -11,7 +11,7 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
-import { basename, join, relative, resolve } from 'node:path';
+import { basename, join, relative, resolve, sep } from 'node:path';
 import { DownloadError, PIN, fetchNodeRuntime, hostTarget, installNode, pinFor } from './node-runtime.mjs';
 import { removeSdkBinaryPackages, sdkBinaryAllowed, verifyNoSdkBinary } from './sdk-binary.mjs';
 import { isSecretName, makeCopyFilter, verifyStagedCore } from './stage-filter.mjs';
@@ -306,6 +306,10 @@ if (!sdkBinaryAllowed()) {
   }
 }
 
+// Local agent state must never enter the shipped core, including schema folders that
+// are copied directly rather than through the extension filter.
+const withoutAgentState = (src) => !src.split(sep).includes('.claude') && !src.split(sep).includes('.cc-writes');
+
 // 4. Schema file read from providers/ as ../../schema/models/...
 const schemaOut = join(OUT, 'root', 'schema', 'models');
 mkdirSync(schemaOut, { recursive: true });
@@ -313,9 +317,9 @@ copyFileSync(join(REPO, 'schema', 'models', 'anthropic-models.json'), join(schem
 
 // 4b. Host API v1 contract (envelope, command registry, events, fixtures) so the desktop
 // host validates frames against the same bytes as the Mac and the conformance gate.
-cpSync(join(REPO, 'schema', 'host-api'), join(OUT, 'root', 'schema', 'host-api'), { recursive: true });
+cpSync(join(REPO, 'schema', 'host-api'), join(OUT, 'root', 'schema', 'host-api'), { recursive: true, filter: withoutAgentState });
 // 4c. One-shot prompt registry (extension/core/prompts.mjs reads ../../schema/prompts/<id>.md).
-cpSync(join(REPO, 'schema', 'prompts'), join(OUT, 'root', 'schema', 'prompts'), { recursive: true });
+cpSync(join(REPO, 'schema', 'prompts'), join(OUT, 'root', 'schema', 'prompts'), { recursive: true, filter: withoutAgentState });
 // 4d. Third-party notices and licence texts (make notices / make licenses), beside the Node runtime's LICENSE.
 for (const f of ['THIRD-PARTY-NOTICES.md', 'THIRD-PARTY-LICENSES.md']) copyFileSync(join(REPO, f), join(OUT, f));
 
