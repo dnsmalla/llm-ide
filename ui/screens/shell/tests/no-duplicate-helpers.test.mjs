@@ -14,7 +14,7 @@ const REPO = resolve(fileURLToPath(import.meta.url), "../../../../..");
 const ISRECORD_HOME = "ui/kit/src/decode.ts";
 // loop-kit is a separate repository and vendors the shared primitives it needs to test standalone.
 // Its copy is not a desktop screen import; the app itself still has one kit.
-const LOOPKIT_VENDOR = "ui/screens/loop/packages/core/src/kit/";
+const LOOPKIT_VENDOR = "loop-kit/packages/core/src/kit/";
 
 /**
  * Files and folders (relative to the repo root) that may value-import "@tauri-apps/api" or "@tauri-apps/api/core".

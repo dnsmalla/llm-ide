@@ -37,7 +37,7 @@ clean-cache:
 # steps FAIL if a node_modules is absent (`ALLOW_SKIP=1` skips instead). Rust is skipped with a notice,
 # never failed, on a machine without it.
 test-desktop-node:
-	@if [ ! -f ui/screens/loop/index.tsx ]; then echo "test-desktop: Loop submodule missing; run: git submodule update --init ui/screens/loop"; [ "$(ALLOW_SKIP)" = 1 ] || exit 1; fi
+	@if [ ! -f loop-kit/packages/core/src/index.ts ]; then echo "test-desktop: loop-kit submodule missing; run: git submodule update --init loop-kit"; [ "$(ALLOW_SKIP)" = 1 ] || exit 1; fi
 	@if [ -d desktop/node_modules ]; then \
 	  cd desktop && npm test && npm run -s check:security && node ../scripts/gen-design-tokens.mjs --check; \
 	else echo "test-desktop: desktop/node_modules missing; run: npm ci --prefix desktop"; [ "$(ALLOW_SKIP)" = 1 ] || exit 1; fi
@@ -155,7 +155,7 @@ graphkit-bump:
 # at ui/screens/loop is the pin.
 .PHONY: loop-kit-checkout loopkit-pin-check loopkit-bump
 loop-kit-checkout:
-	@test -f ui/screens/loop/index.tsx || { echo "loop-kit submodule missing; run: git submodule update --init ui/screens/loop" >&2; exit 1; }
+	@test -f loop-kit/packages/core/src/index.ts || { echo "loop-kit submodule missing; run: git submodule update --init loop-kit" >&2; exit 1; }
 
 loopkit-pin-check:
 	node scripts/loopkit-pin-check.mjs $(if $(ONLINE),--online,)
@@ -164,7 +164,7 @@ loopkit-pin-check:
 # desktop suite, so a core regression fails even if the host app is not built.
 .PHONY: loopkit-core-test
 loopkit-core-test:
-	cd ui/screens/loop/packages/core && npm test --silent
+	cd loop-kit/packages/core && npm test --silent
 
 loopkit-bump:
 	$(if $(filter-out undefined,$(origin TAG)),$(if $(strip $(TAG)),,$(error loopkit-bump: TAG is set but empty; pass TAG=X.Y.Z or leave TAG unset)),)

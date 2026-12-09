@@ -90,10 +90,10 @@ fi
 
 # 4b2. loop-kit — the Loop module (submodule). The desktop screen imports it
 # from ui/screens/loop and the desktop test suite runs its tests.
-if [ -f "$REPO_ROOT/.gitmodules" ] && grep -q 'path = ui/screens/loop' "$REPO_ROOT/.gitmodules" 2>/dev/null; then
+if [ -f "$REPO_ROOT/.gitmodules" ] && grep -q 'path = loop-kit' "$REPO_ROOT/.gitmodules" 2>/dev/null; then
     echo ""
     echo "⚙️  Fetching loop-kit (Loop module submodule)..."
-    git -C "$REPO_ROOT" submodule update --init --recursive ui/screens/loop
+    git -C "$REPO_ROOT" submodule update --init --recursive loop-kit
     echo "✅ loop-kit ready"
 fi
 

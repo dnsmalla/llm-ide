@@ -1,0 +1,159 @@
+{
+  "$comment": "Known linters the Factory baseline can auto-fix. Shared by ui/screens/loop/native/lint.ts (classification) and desktop/workspace-core/src/loops/lint.rs (the fixer the host runs). A command is a linter only when it is ONE simple invocation (no && || ; | < > ` $( & or newline) whose leading tokens match `match` (after an optional `wrappers` prefix). `requires` lists tokens that must be present. `fix` describes the auto-fixer: insert after the match, drop tokens, or replace tokens; null = lint only, no auto-fix. `findingsExit` lists the exit codes that mean the linter ran and found problems (its documented findings code); any other failing exit (timeout, 126/127 not found, signal, crash) is not lint red and stops the run as a plain failure. `cargo clippy` is deliberately absent: its findings exit (101) is also what a compile error gives, so it is an ordinary check, never lint red.",
+  "wrappers": [
+    [
+      "uv",
+      "run"
+    ],
+    [
+      "poetry",
+      "run"
+    ],
+    [
+      "npx"
+    ]
+  ],
+  "tools": [
+    {
+      "tool": "ruff check",
+      "match": [
+        "ruff",
+        "check"
+      ],
+      "fix": {
+        "insert": [
+          "--fix"
+        ]
+      },
+      "findingsExit": [
+        1
+      ]
+    },
+    {
+      "tool": "ruff format",
+      "match": [
+        "ruff",
+        "format"
+      ],
+      "requires": [
+        "--check"
+      ],
+      "fix": {
+        "drop": [
+          "--check",
+          "--diff"
+        ]
+      },
+      "findingsExit": [
+        1
+      ]
+    },
+    {
+      "tool": "flake8",
+      "match": [
+        "flake8"
+      ],
+      "fix": null,
+      "findingsExit": [
+        1
+      ]
+    },
+    {
+      "tool": "pylint",
+      "match": [
+        "pylint"
+      ],
+      "fix": null,
+      "findingsExit": [
+        1,
+        2,
+        4,
+        8,
+        16,
+        32
+      ]
+    },
+    {
+      "tool": "eslint",
+      "match": [
+        "eslint"
+      ],
+      "fix": {
+        "insert": [
+          "--fix"
+        ]
+      },
+      "findingsExit": [
+        1
+      ]
+    },
+    {
+      "tool": "cargo fmt",
+      "match": [
+        "cargo",
+        "fmt"
+      ],
+      "requires": [
+        "--check"
+      ],
+      "fix": {
+        "drop": [
+          "--check"
+        ]
+      },
+      "findingsExit": [
+        1
+      ]
+    },
+    {
+      "tool": "black",
+      "match": [
+        "black"
+      ],
+      "requires": [
+        "--check"
+      ],
+      "fix": {
+        "drop": [
+          "--check",
+          "--diff"
+        ]
+      },
+      "findingsExit": [
+        1
+      ]
+    },
+    {
+      "tool": "prettier",
+      "match": [
+        "prettier"
+      ],
+      "requires": [
+        "--check"
+      ],
+      "fix": {
+        "replace": {
+          "--check": "--write"
+        }
+      },
+      "findingsExit": [
+        1
+      ]
+    },
+    {
+      "tool": "golangci-lint",
+      "match": [
+        "golangci-lint",
+        "run"
+      ],
+      "fix": {
+        "insert": [
+          "--fix"
+        ]
+      },
+      "findingsExit": [
+        1
+      ]
+    }
+  ]
+}

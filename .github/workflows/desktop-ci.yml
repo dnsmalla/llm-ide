@@ -63,7 +63,7 @@ jobs:
       - name: Check out graph-kit and loop-kit submodules
         run: |
           git submodule update --init graph-kit
-          git submodule update --init ui/screens/loop
+          git submodule update --init loop-kit
 
       # The Loop end-to-end tests (ui/screens/loop/tests/native-loop-e2e.test.mjs) run every default loop on the
       # system-tests sample with real pytest; without both they SKIP. Linux only: one OS is enough for them.

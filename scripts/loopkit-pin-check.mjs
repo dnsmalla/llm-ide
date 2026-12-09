@@ -23,7 +23,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const LOOPKIT_URL = 'https://github.com/dnsmalla/loop-kit.git';
 export const LOOPKIT_REPO = 'dnsmalla/loop-kit';
-export const SUBMODULE_PATH = 'ui/screens/loop';
+export const SUBMODULE_PATH = 'loop-kit';
 const REMOTE_TIMEOUT_MS = 30_000;
 const FETCH_TIMEOUT_MS = 60_000;
 

@@ -33,8 +33,8 @@
 set -Eeuo pipefail
 
 ROOT="$(git rev-parse --show-toplevel)"
-GK="$ROOT/ui/screens/loop"
-SUB_REL="ui/screens/loop"
+GK="$ROOT/loop-kit"
+SUB_REL="loop-kit"
 DRY_RUN="${DRY_RUN:-}"
 COMMIT="${COMMIT:-}"
 TAG="${TAG:-}"
@@ -82,7 +82,7 @@ if [ -n "$TAG" ]; then
 fi
 
 # llm-ide: tracked changes only; untracked files (.build*/) are ignored.
-allowed_re='^ui/screens/loop$'
+allowed_re='^loop-kit$'
 dirty="$(git -C "$ROOT" diff --name-only HEAD | grep -Ev "$allowed_re" || true)"
 [ -z "$dirty" ] || die "llm-ide has uncommitted changes outside the files this script edits:
 $dirty

@@ -96,7 +96,7 @@ jobs:
       - name: Initialize graph-kit and loop-kit
         run: |
           git submodule update --init graph-kit
-          git submodule update --init ui/screens/loop
+          git submodule update --init loop-kit
 
       - name: Install dependencies
         run: |
