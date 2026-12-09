@@ -12,6 +12,9 @@ const REPO = resolve(fileURLToPath(import.meta.url), "../../../../..");
 
 /** The only file allowed to define the record guard (no documented exceptions: shell/permissions.ts accepts arrays, so it is a different function). */
 const ISRECORD_HOME = "ui/kit/src/decode.ts";
+// loop-kit is a separate repository and vendors the shared primitives it needs to test standalone.
+// Its copy is not a desktop screen import; the app itself still has one kit.
+const LOOPKIT_VENDOR = "ui/screens/loop/packages/core/src/kit/";
 
 /**
  * Files and folders (relative to the repo root) that may value-import "@tauri-apps/api" or "@tauri-apps/api/core".
@@ -105,7 +108,7 @@ test("the tauri matcher catches every value import form and ignores type-only on
 });
 
 test("the record guard is defined once, in the kit, under any name", () => {
-  const offenders = files.filter((f) => f.rel !== ISRECORD_HOME && definesRecordGuard(f.text)).map((f) => f.rel);
+  const offenders = files.filter((f) => f.rel !== ISRECORD_HOME && !f.rel.startsWith(LOOPKIT_VENDOR) && definesRecordGuard(f.text)).map((f) => f.rel);
   assert.deepEqual(offenders, [], "import { isRecord } from ui/kit/src/decode.ts instead of defining it");
 });
 

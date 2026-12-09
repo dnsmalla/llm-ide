@@ -23,6 +23,8 @@ export const OUTPUTS = Object.freeze({
   corePrompts: join(ROOT, 'extension/core/task-prompts.generated.mjs'),
   loopTemplates: join(ROOT, 'ui/screens/loop/native/templates.generated.ts'),
   loopDefaults: join(ROOT, 'ui/screens/loop/native/defaults.generated.ts'),
+  loopPackageTemplates: join(ROOT, 'ui/screens/loop/packages/core/src/templates.generated.ts'),
+  loopPackageDefaults: join(ROOT, 'ui/screens/loop/packages/core/src/defaults.generated.ts'),
 });
 
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
@@ -213,6 +215,8 @@ export function renderAll(data = buildRegistry(), loop = buildLoopCatalog(data.p
     [OUTPUTS.corePrompts]: renderCorePrompts(data),
     [OUTPUTS.loopTemplates]: renderLoopTemplates(loop),
     [OUTPUTS.loopDefaults]: renderLoopDefaults(loop),
+    [OUTPUTS.loopPackageTemplates]: renderLoopTemplates(loop),
+    [OUTPUTS.loopPackageDefaults]: renderLoopDefaults(loop),
   });
 }
 

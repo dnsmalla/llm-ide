@@ -111,7 +111,7 @@ test-ios-app:
 # graph-kit-checkout goes FIRST: it is a one-line precondition. The extension
 # suite (`make test`) and cargo (`make test-desktop`) stay separate: the
 # pre-push hook runs `make test` for extension/ pushes, desktop-ci runs cargo.
-regression: graph-kit-checkout graphkit-pin-check loop-kit-checkout loopkit-pin-check contract-gates test-desktop-node typecheck-desktop lint-ui agent-v2-gates graph-gates eval-check
+regression: graph-kit-checkout graphkit-pin-check loop-kit-checkout loopkit-pin-check loopkit-core-test contract-gates test-desktop-node typecheck-desktop lint-ui agent-v2-gates graph-gates eval-check
 
 # React hook-bug gate (rules-of-hooks + exhaustive-deps) for ui/screens, ui/kit/src,
 # desktop/src and web/src; ratcheted against scripts/ui-lint-baseline.json. Uses
@@ -159,6 +159,12 @@ loop-kit-checkout:
 
 loopkit-pin-check:
 	node scripts/loopkit-pin-check.mjs $(if $(ONLINE),--online,)
+
+# The pure Loop core is self-contained. These are the standalone tests, not the
+# desktop suite, so a core regression fails even if the host app is not built.
+.PHONY: loopkit-core-test
+loopkit-core-test:
+	cd ui/screens/loop/packages/core && npm test --silent
 
 loopkit-bump:
 	$(if $(filter-out undefined,$(origin TAG)),$(if $(strip $(TAG)),,$(error loopkit-bump: TAG is set but empty; pass TAG=X.Y.Z or leave TAG unset)),)
