@@ -5,6 +5,19 @@ All notable changes to LLM-IDE are tracked here. Format loosely follows
 
 ## [Unreleased]
 
+## [desktop-1.0.0] - 2026-12-09
+
+- **Zoom:** View → Zoom In (⌘=), Zoom Out (⌘−) and Actual Size (⌘0).
+- **Explorer preview tabs can be turned off:** Settings → General → "Open files in preview tabs". Off: a single click
+  opens every file in its own tab instead of replacing the last one.
+- **Agent meeting and Auto Tasks over SSH:** Live shows the agent meeting when connected to an SSH server (Online
+  capture stays on this computer), and the meeting and the Auto Tasks that run in the core now run on the server.
+- **Central Skills is installed by default:** the app and the SSH server bundle ship the skills kit, so a fresh
+  computer or server has Central Skills without a download. A skills clone you keep in `~/skills` still wins.
+- **Light theme:** buttons, disabled controls, checkboxes and icons are readable and consistent across every screen.
+- **Fixed:** Skill kits → Update said only "Request failed (UPDATE_FAILED)"; it now says why (uncommitted changes,
+  local commits, no network or a missing kit) and what to do.
+
 - **Controller (new screen, desktop):** type one goal and press Start once. The app asks a model for a plan, checks the
   whole plan, and then runs it: loops, Factory runs and Auto Tasks, plus a short list of settings (the loop schedule,
   Auto Task settings, model routing, language and preferences). It never sets secrets, permissions, remote access or
