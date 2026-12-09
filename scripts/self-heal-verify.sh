@@ -31,6 +31,7 @@ borrow web/node_modules
 borrow ui/kit/node_modules
 copy .skills
 copy graph-kit
+copy ui/screens/loop
 [ "${SELF_HEAL_PREPARE_ONLY:-}" = 1 ] && exit 0
 cd "$here"
 # The extension unit tests too: make regression alone never runs them (reviewer ruling, plan B).
