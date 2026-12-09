@@ -32,6 +32,7 @@ import { ProcessPicker } from "./ProcessPicker";
 import { SaveTemplatePanel } from "./SaveTemplatePanel";
 import { GenerateLoopPanel } from "./GenerateLoopPanel";
 import type { LoopSpec } from "../../../../loop-kit/packages/generator/src/index.ts";
+import { loopFromGeneratedSpec } from "./generated-loop.ts";
 import { detectProjectTestCommand, detectTestCommand } from "./environment.ts";
 import { runStatusCode, type RunnerDeps } from "./runner.ts";
 import { runLoopWithDriver, stepDriverOf, withBaselineFor } from "./loop-drivers.ts";
@@ -566,22 +567,9 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
   const applyGeneratedLoop = (spec: LoopSpec) => {
     const base = BUILT_IN_TEMPLATES.find((t) => t.id === "skill-loop") ?? BUILT_IN_TEMPLATES[0];
     if (!base) return;
-    const template = applyTemplate(base, testCommand);
-    const stages = template.stages;
-    const config = {
-      ...template,
-      stages: spec.stages.map((stage, i) => {
-        const source = stages[Math.min(i, stages.length - 1)];
-        if (!source) return null;
-        return { ...structuredClone(source), id: crypto.randomUUID(), name: stage.name, prompt: stage.prompt, order: i, isDefault: false, defaultKey: null, command: stage.verify ?? source.command };
-      }).filter((s): s is NonNullable<typeof s> => s !== null),
-      maxIterations: spec.limits.maxIterations,
-      maxRepairsPerStage: spec.limits.maxRepairsPerStage,
-      wallClockBudgetSeconds: spec.limits.wallClockMinutes > 0 ? spec.limits.wallClockMinutes * 60 : null,
-    };
-    const id = crypto.randomUUID();
-    mutateStore((s) => s.loops.push({ id, name: spec.name, isPrimary: false, goal: spec.goal, acceptanceCriteria: spec.acceptanceCriteria.join("\n"), scopeGlobs: [], inputPath: "", defaultKey: null, runsOnSchedule: false, config }));
-    setSelectedLoopId(id);
+    const loop = loopFromGeneratedSpec(spec, base, testCommand);
+    mutateStore((s) => s.loops.push(loop));
+    setSelectedLoopId(loop.id);
     setSelectedStageId(null);
     setGeneratePanel(false);
     setTab("steps");
