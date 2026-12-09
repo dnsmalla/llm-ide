@@ -69,7 +69,8 @@ import { recordModelFacts } from '../../kb/model-facts.mjs';
 import { usdCapForModel, remainingMonthlyUsd, getLimits } from '../../kb/usage.mjs';
 import { remainingMonthlyUsdForProject } from '../../kb/project-usage.mjs';
 import { config } from '../../core/config.mjs';
-import { nativePluginsEnabled } from '../../kb/user.mjs';
+import { nativePluginsEnabled, pushOffProviders } from '../../kb/user.mjs';
+import { isGitPushCommand, pushOffMessage } from '../../core/git-push-command.mjs';
 import { listSessionMemory, resolveChatSessionId } from '../../kb/session-memory.mjs';
 import { selectSessionMemory } from '../memory/session-memory-select.mjs';
 import { renderGraphifyMemory } from '../../graphkit/index.mjs';
@@ -1668,6 +1669,12 @@ export async function runAgentV2Turn(
         // so relative path tokens are judged against that directory.
         const decision = runBashGate(input?.command, workspaceRoot, { trustedRoots });
         if (decision === 'blocked') return { behavior: 'deny', message: 'Command blocked for safety.' };
+        // Settings → Repositories "Push" off: refused before allow-all or a saved rule, like the blocklist.
+        // The remote is not known from the command text, so any provider switched off refuses it.
+        if (isGitPushCommand(input?.command)) {
+          const refused = pushOffMessage(pushOffProviders(userId));
+          if (refused) return { behavior: 'deny', message: refused };
+        }
         // `allowAll` is checked AFTER the blocklist, never before it: the
         // user asked not to be interrupted, not to disable the safety rail.
         // A command naming the learned-knowledge folder is asked about every time, whatever the settings say.

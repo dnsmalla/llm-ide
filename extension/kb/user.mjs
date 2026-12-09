@@ -87,7 +87,8 @@ export function userRepoAllowlist(userId) {
 // Adding a new pref is one entry in ALLOWED_UI_PREF_KEYS + a coercion
 // case below; both clients then read/write through the same shape.
 
-const ALLOWED_UI_PREF_KEYS = new Set(['language', 'bilingual', 'nativePlugins']);
+const ALLOWED_UI_PREF_KEYS = new Set(['language', 'bilingual', 'nativePlugins', 'pushOff']);
+const PUSH_PROVIDERS = ['github', 'gitlab'];
 const PREF_STR_MAX = 32;
 
 // Returns one of:
@@ -113,6 +114,14 @@ function coerceUiPref(key, raw) {
     if (typeof raw === 'boolean') return { ok: true, value: raw };
     if (raw === null) return { clear: true };
     return null;
+  }
+  // Settings → Repositories: the providers whose "Push" box is unticked. The core enforces it
+  // (agent Bash, Loop Ship, review PRs, the phone's git.push); empty or null clears it.
+  if (key === 'pushOff') {
+    if (raw === null) return { clear: true };
+    if (!Array.isArray(raw)) return null;
+    const v = PUSH_PROVIDERS.filter((p) => raw.includes(p));
+    return v.length ? { ok: true, value: v } : { clear: true };
   }
   return null;
 }
@@ -147,6 +156,16 @@ export function nativePluginsEnabled(userId) {
   } catch {
     // No user row yet (first boot, a test fixture) — keep the default.
     return true;
+  }
+}
+
+/** Providers the user turned Push off for; [] when none (Push is on by default). */
+export function pushOffProviders(userId) {
+  try {
+    return getUserPrefs(userId).pushOff ?? [];
+  } catch {
+    // An unreadable setting must not turn a guard into an allow.
+    return [...PUSH_PROVIDERS];
   }
 }
 

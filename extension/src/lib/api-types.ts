@@ -984,6 +984,8 @@ export type Prefs = {
   language?: string;
   bilingual?: boolean;
   nativePlugins?: boolean;
+  /** Providers whose Settings → Repositories Push box is off; the core refuses pushes to them */
+  pushOff?: ("github" | "gitlab")[];
 };
 
 export type Secret = {

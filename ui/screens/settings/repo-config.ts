@@ -437,6 +437,41 @@ export function removeSavedRepo(c: RepoConfig, provider: RepoProvider, id: strin
   return n;
 }
 
+/**
+ * The providers whose Push box is unticked, sent as the core's `pushOff` pref (PUT /auth/me/prefs): the core refuses
+ * agent, Ship, review and phone pushes for them.
+ */
+export function pushOffOf(c: RepoConfig): RepoProvider[] {
+  return (["github", "gitlab"] as const).filter((p) => !c.operations[p].includes("push"));
+}
+
+/** Push unticked exactly for the providers in `off`, ticked for the others; every other operation is kept. */
+export function withPushOff(c: RepoConfig, off: readonly RepoProvider[]): RepoConfig {
+  let n = c;
+  for (const p of ["github", "gitlab"] as const) n = toggleAllowedOp(n, p, "push", !off.includes(p));
+  return n;
+}
+
+function corePushOff(prefsBody: unknown): RepoProvider[] {
+  const prefs = (prefsBody as { prefs?: { pushOff?: unknown } } | null)?.prefs;
+  const raw = Array.isArray(prefs?.pushOff) ? prefs.pushOff : [];
+  return (["github", "gitlab"] as const).filter((p) => raw.includes(p));
+}
+
+/**
+ * Sign-in reconcile: Push stays off for a provider that is off on EITHER side, and both sides are told. It never turns
+ * Push back on, because a lost or reset webview copy reads as the defaults (all on) and must not clear the core's
+ * guard; only a click in Settings → Repositories turns it on. Returns the providers now off.
+ */
+export async function reconcilePushOff(get: () => Promise<unknown>, put: (body: { pushOff: RepoProvider[] }) => Promise<unknown>): Promise<RepoProvider[]> {
+  const local = readRepoConfig();
+  const fromCore = corePushOff(await get());
+  const off = (["github", "gitlab"] as const).filter((p) => fromCore.includes(p) || pushOffOf(local).includes(p));
+  if (off.join() !== fromCore.join()) await put({ pushOff: off });
+  if (off.join() !== pushOffOf(local).join()) writeRepoConfig(withPushOff(local, off));
+  return off;
+}
+
 export function setPrimary(c: RepoConfig, provider: RepoProvider | null): RepoConfig {
   return { ...c, primary: provider };
 }

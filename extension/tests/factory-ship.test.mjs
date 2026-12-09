@@ -241,6 +241,26 @@ test('ship anyway commits and pushes the reviewed diff when the user explicitly 
   }
 });
 
+test('Push off for the provider refuses ship with 403 PUSH_DISABLED; the other provider is not affected', async () => {
+  const { setUserPrefs } = await import('../kb/user.mjs');
+  fs.writeFileSync(path.join(WT, 'src', 'off.txt'), 'off\n');
+  const before = remoteHead(`refs/heads/${BRANCH}`);
+  setUserPrefs(user.id, { pushOff: ['github'] });
+  const seen = fakeProvider(() => json(500, {}));
+  try {
+    const r = await ship(shipBody());
+    assert.equal(r.status, 403, r.raw);
+    assert.equal(r.body.error.code, 'PUSH_DISABLED');
+    assert.match(r.body.error.message, /GitHub in Settings → Repositories/);
+    assert.equal(remoteHead(`refs/heads/${BRANCH}`), before, 'nothing pushed');
+    assert.equal(seen.length, 0, 'the provider is never called');
+  } finally {
+    _setPinnedFetchForTests(null);
+    setUserPrefs(user.id, { pushOff: null });
+    fs.rmSync(path.join(WT, 'src', 'off.txt'));
+  }
+});
+
 test('ship opens a GitHub draft PR with draft true', async () => {
   fs.writeFileSync(path.join(WT, 'src', 'c.txt'), 'c\n');
   const seen = fakeProvider((url, init) => (init.method === 'GET'

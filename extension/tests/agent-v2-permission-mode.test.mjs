@@ -191,6 +191,24 @@ test('a rule never lifts the blocklist',
     assert.equal(v.behavior, 'deny');
   }));
 
+test('Push off in Settings → Repositories refuses git push even under bypass; on, it is not refused',
+  withAnthropicKey('sk-ant-perm-push', async () => {
+    const { setUserPrefs } = await import('../kb/user.mjs');
+    const user = newUser('push-off');
+    const events = [];
+    const canUseTool = await gateFor({ permissionMode: 'bypass', userId: user.id, events });
+    const on = await settledOrParked(canUseTool('Bash', { command: 'git push origin main' }, {}));
+    assert.equal(on.behavior, 'allow', 'Push on: bypass runs it as before');
+    setUserPrefs(user.id, { pushOff: ['gitlab'] });
+    const off = await settledOrParked(canUseTool('Bash', { command: 'cd repo && git push origin main' }, {}));
+    assert.notEqual(off, PARKED, 'refused outright, never asked');
+    assert.equal(off.behavior, 'deny');
+    assert.match(off.message, /Push is turned off for GitLab/);
+    const other = await settledOrParked(canUseTool('Bash', { command: 'git status' }, {}));
+    assert.equal(other.behavior, 'allow', 'other git commands are untouched');
+    assert.equal(events.filter((e) => e.type === 'approval_request').length, 0);
+  }));
+
 test('accept-edits: an in-workspace edit runs unasked, a shell command still asks',
   withAnthropicKey('sk-ant-perm-12', async () => {
     const user = newUser('accept-edits');

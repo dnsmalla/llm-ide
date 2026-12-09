@@ -247,6 +247,15 @@
         "nativePlugins": {
           "type": "boolean",
           "x-optional": true
+        },
+        "pushOff": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["github", "gitlab"]
+          },
+          "description": "Providers whose Settings → Repositories Push box is off; the core refuses pushes to them",
+          "x-optional": true
         }
       }
     },

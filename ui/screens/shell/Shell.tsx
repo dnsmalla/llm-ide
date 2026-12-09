@@ -42,6 +42,7 @@ import { bindLocalSession, signOutExplicitly } from "./local-session";
 import { landingFor, readHome, selectHome } from "./landing";
 import { markGuideSeen, shouldOpenGuideOnFirstRun } from "./first-run";
 import { activityStore, core, coreStatusStore, trustGate } from "./runtime";
+import { reconcilePushOff } from "../settings/repo-config.ts";
 import { shellBus } from "./bus";
 import { inboxStore } from "./approvals/inbox-store";
 import { decodeSyncStatus } from "../settings/sync-model.ts";
@@ -359,6 +360,15 @@ export function Shell({ initialSection, themeOverride }: ShellProps) {
       if (live) stop = m.startBusScheduler();
     });
     return () => { live = false; stop?.(); };
+  }, [session.signedIn, gate]);
+  // Settings → Repositories "Push" is enforced by the core: on each sign-in (a restarted, ssh or remote core) merge this
+  // UI's push-off list with the core's, add-only (see reconcilePushOff). Best effort: Settings reconciles again on open.
+  useEffect(() => {
+    if (!session.signedIn || gate !== "open") return;
+    void reconcilePushOff(
+      () => core.request("/auth/me/prefs", { method: "GET" }),
+      (body) => core.request("/auth/me/prefs", { method: "PUT", body }),
+    ).catch(() => undefined);
   }, [session.signedIn, gate]);
   const overridden = useRef(initialSection != null);
   // A home section whose feature is off (or was not compiled in) falls back to Library, as the Mac's resolveHome does.

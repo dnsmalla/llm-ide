@@ -12,6 +12,8 @@ import * as kb from '../kb/db.mjs';
 import { dispatchPlan, resolveDispatchItems } from '../agents/dispatcher.mjs';
 import { applyCodegen } from '../agents/codegen-apply.mjs';
 import { openPullRequest } from '../agents/github-pr.mjs';
+import { pushOffProviders } from '../kb/user.mjs';
+import { pushOffMessage } from '../core/git-push-command.mjs';
 import { runGuardrails } from '../guardrails/rules.mjs';
 import { sendJSON, readBody, parseJSON } from '../core/utils.mjs';
 import { redactSecrets } from '../core/redact-secrets.mjs';
@@ -193,7 +195,9 @@ export async function handleReviewRoutes(req, res, ctx) {
         // even when the stored payload carried none; with no repo or no
         // resolvable token we stop after writing ("files only").
         let pr;
-        if (evalPayload.pr && evalPayload.pr.ghRepo && evalPayload.pr.ghToken) {
+        // Settings → Repositories "Push" off for GitHub: the files are still written, nothing is pushed.
+        const prSkipped = evalPayload.pr?.ghRepo ? pushOffMessage(pushOffProviders(userId), 'github') : null;
+        if (!prSkipped && evalPayload.pr && evalPayload.pr.ghRepo && evalPayload.pr.ghToken) {
           pr = await openPullRequest({
             repoPath: item.payload.repoPath,
             taskId: item.payload.taskId,
@@ -205,7 +209,7 @@ export async function handleReviewRoutes(req, res, ctx) {
             baseBranch: evalPayload.pr.baseBranch,
           });
         }
-        result = pr ? { ...apply, pr } : apply;
+        result = pr ? { ...apply, pr } : prSkipped ? { ...apply, prSkipped } : apply;
         // Agent history: an applied review is one 'review' run (the dispatch
         // kind is already recorded by dispatchPlan). Best-effort.
         recordFinishedRun(userId, { runId: `review:${body.id}:${randomUUID()}`, source: 'review', engine: 'review', mode: item.kind, status: 'ok' });

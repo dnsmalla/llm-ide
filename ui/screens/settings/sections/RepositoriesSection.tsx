@@ -16,6 +16,9 @@ import {
   gitCredentialStatus,
   type GitCredentialOutcome,
   normalizeBase,
+  pushOffOf,
+  reconcilePushOff,
+  withPushOff,
   readRepoConfig,
   removeSavedRepo,
   repoTitle,
@@ -85,13 +88,39 @@ export default function RepositoriesSection() {
   const [codeDir, setCodeDir] = useState<string | null>(null);
   const [projectOpen, setProjectOpen] = useState(false);
 
+  // The latest config, so edits after an await (clone, retry) build on it, and side effects stay out of setState.
+  const cfgRef = useRef(cfg);
+  const pushQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const apply = (next: RepoConfig) => {
+    cfgRef.current = next;
+    writeRepoConfig(next);
+    setCfg(next);
+  };
   const edit = (fn: (c: RepoConfig) => RepoConfig) => {
-    setCfg((prev) => {
-      const next = fn(prev);
-      writeRepoConfig(next);
-      return next;
+    const prev = cfgRef.current;
+    const next = fn(prev);
+    if (next === prev) return;
+    apply(next);
+    const pushOff = pushOffOf(next);
+    const before = pushOffOf(prev);
+    if (pushOff.join() === before.join()) return;
+    // The core enforces Push, so its answer decides: sent in order, and a refused change is put back on the screen.
+    pushQueue.current = pushQueue.current.then(
+      () => call(client, "PUT", "/auth/me/prefs", { pushOff }),
+    ).catch((e) => {
+      apply(withPushOff(cfgRef.current, before));
+      setError(`Push setting not applied: ${sourcesError(e)}`);
     });
   };
+  // Opening the card merges this copy with the core's push-off list (add-only), so the boxes show what is enforced.
+  useEffect(() => {
+    let live = true;
+    void reconcilePushOff(() => call(client, "GET", "/auth/me/prefs"), (body) => call(client, "PUT", "/auth/me/prefs", body)).then(
+      (off) => { if (live && off.join() !== pushOffOf(cfgRef.current).join()) apply(withPushOff(cfgRef.current, off)); },
+      () => undefined,
+    );
+    return () => { live = false; };
+  }, [client]);
 
   const loadSecrets = useCallback(() => {
     call(client, "GET", "/auth/me/secrets").then(

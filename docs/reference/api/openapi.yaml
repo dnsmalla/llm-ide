@@ -22169,6 +22169,14 @@ components:
           type: "boolean"
         nativePlugins:
           type: "boolean"
+        pushOff:
+          type: "array"
+          items:
+            type: "string"
+            enum:
+              - "github"
+              - "gitlab"
+          description: "Providers whose Settings → Repositories Push box is off; the core refuses pushes to them"
     ProjectExport:
       type: "object"
       required:

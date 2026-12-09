@@ -7,6 +7,9 @@ import {
   addSavedRepo,
   decodeRepoConfig,
   defaultRepoConfig,
+  pushOffOf,
+  reconcilePushOff,
+  withPushOff,
   normalizeBase,
   readRepoConfig,
   removeSavedRepo,
@@ -321,4 +324,43 @@ test("URL validation refuses a full URL from the other provider and names its ta
   assert.equal(validateRepoUrl("https://www.gitlab.com/group/repo", "github"), "This is a GitLab URL. Add it on the GitLab tab.");
   assert.equal(validateRepoUrl("HTTPS://WWW.GitHub.com/owner/repo", "gitlab"), "This is a GitHub URL. Add it on the GitHub tab.");
   assert.equal(validateRepoUrl("https://www.github.com/owner/repo", "github"), null);
+});
+
+test("pushOffOf lists the providers whose Push box is unticked", () => {
+  let c = defaultRepoConfig();
+  assert.deepEqual(pushOffOf(c), []);
+  c = toggleAllowedOp(c, "gitlab", "push", false);
+  assert.deepEqual(pushOffOf(c), ["gitlab"]);
+  c = toggleAllowedOp(c, "github", "push", false);
+  assert.deepEqual(pushOffOf(c), ["github", "gitlab"]);
+  c = toggleAllowedOp(c, "gitlab", "push", true);
+  assert.deepEqual(pushOffOf(c), ["github"]);
+});
+
+test("withPushOff sets Push exactly and keeps the other operations", () => {
+  const c = toggleAllowedOp(defaultRepoConfig(), "github", "createPR", false);
+  const off = withPushOff(c, ["gitlab"]);
+  assert.deepEqual(pushOffOf(off), ["gitlab"]);
+  assert.equal(off.operations.github.includes("createPR"), false, "other boxes untouched");
+  assert.deepEqual(pushOffOf(withPushOff(off, [])), []);
+});
+
+test("reconcilePushOff never turns Push back on: a reset webview copy keeps the core's push-off", async () => {
+  const realStorage = globalThis.localStorage;
+  const data = mem();
+  globalThis.localStorage = data as unknown as Storage;
+  try {
+    const puts: unknown[] = [];
+    const put = async (b: unknown) => { puts.push(b); };
+    // Reset webview (defaults, all on) + core says GitLab off: nothing is cleared, the local box is unticked.
+    assert.deepEqual(await reconcilePushOff(async () => ({ prefs: { pushOff: ["gitlab"] } }), put), ["gitlab"]);
+    assert.deepEqual(puts, [], "the core already has it");
+    assert.deepEqual(pushOffOf(readRepoConfig()), ["gitlab"]);
+    // Local GitHub off, core has nothing (a fresh or ssh core): the core is told.
+    writeRepoConfig(withPushOff(defaultRepoConfig(), ["github"]));
+    assert.deepEqual(await reconcilePushOff(async () => ({ prefs: {} }), put), ["github"]);
+    assert.deepEqual(puts, [{ pushOff: ["github"] }]);
+  } finally {
+    globalThis.localStorage = realStorage;
+  }
 });

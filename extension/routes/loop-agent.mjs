@@ -29,6 +29,8 @@
 // Also POST /kb/loop/ship (handleLoopShip below): commit, scan, push and a draft PR/MR for a Factory worktree.
 // Also POST /kb/loop/ship-status: the Factory board's PR/MR status read (agents/factory-status.mjs).
 
+import { pushOffProviders } from '../kb/user.mjs';
+import { pushOffMessage } from '../core/git-push-command.mjs';
 import { randomUUID } from 'node:crypto';
 // constants.mjs, not engine.mjs: a route must not load the chat engine for one string.
 // MAX_LOOP_MESSAGE_CHARS is here too, so validation runs before the Loop engine import.
@@ -535,6 +537,8 @@ async function handleLoopShip(req, res, { userId } = {}, deps = {}) {
   // The push goes to the worktree repo's `origin`; the PR/MR goes to `v.repo`. They must be the same repository.
   const originOk = await (deps.originMatchesRepo ?? originMatchesRepo)(rootCheck.root, v.provider, v.repo);
   if (!originOk) return shipFail(res, 400, 'VALIDATION_FAILED', 'The repository origin does not match the target repo on the chosen provider.');
+  const pushOff = pushOffMessage(pushOffProviders(userId), v.provider);
+  if (pushOff) return shipFail(res, 403, 'PUSH_DISABLED', pushOff);
   const name = SHIP_PROVIDER_NAME[v.provider];
   const token = getSecret(getDb(), userId, `${v.provider}.token`);
   if (!token) return shipFail(res, 400, `${v.provider.toUpperCase()}_TOKEN_MISSING`, `Add a ${name} token in Settings → Built-in keys first.`);
