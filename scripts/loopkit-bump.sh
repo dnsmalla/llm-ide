@@ -114,7 +114,7 @@ OLD="$(git -C "$ROOT" ls-tree HEAD -- "$SUB_REL" | awk '$1 == "160000" {print $3
 
 if [ -n "$TAG" ]; then
   latest="$( { git -C "$GK" tag -l; git -C "$GK" ls-remote --tags origin | cut -f2 | sed 's#refs/tags/##; s/\^{}$//'; } \
-    | sed 's/^v//' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | uniq | tail -1)"
+    | sed 's/^v//' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | uniq | tail -1 || true)"
   [ -n "$latest" ] || latest="0.0.0"
   top="$(printf '%s\n%s\n' "$latest" "$TAG" | sort -V | tail -1)"
   if [ "$top" != "$TAG" ] || [ "$TAG" = "$latest" ]; then
