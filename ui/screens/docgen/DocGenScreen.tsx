@@ -103,6 +103,17 @@ export function DocGenScreen(p: DocGenScreenProps): ReactNode {
   // The folder field edits a local draft so a trailing "/" typed on the way to "a/b" is not trimmed away mid-keystroke;
   // the draft is committed (normalized, remembered) on blur, Enter, or the default button.
   const [folderDraft, setFolderDraft] = useState<string | null>(null);
+  // Doc Gen and Visual are separate stores, so the output folder is mirrored through the one saved
+  // preference when either surface becomes active. Templates, commands, prompt and sources stay per surface.
+  useEffect(() => {
+    if (!p.active) return;
+    try {
+      const stored = localStorage.getItem("llmide.docgen.destination");
+      if (stored === null) return;
+      const clean = normalizeDestination(stored);
+      if (clean !== s.destination) store.setDestination(clean);
+    } catch { /* session only */ }
+  }, [p.active, store, s.destination]);
   const commitFolder = (raw: string) => {
     const clean = normalizeDestination(raw);
     store.setDestination(clean);
