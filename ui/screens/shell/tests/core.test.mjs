@@ -331,6 +331,17 @@ test("host proof: attached as x-llmide-client + x-llmide-host-nonce to authentic
   assert.equal(h["x-llmide-client"], undefined);
 });
 
+test("host proof: the store is asked per request path (an SSH core gets it for the agent meeting task only)", async () => {
+  const asked = [];
+  const { client, calls } = setup((url) => (url.endsWith("/auth/login") ? json(200, session(1)) : json(200, { ok: true })), { hostProof: (path) => { asked.push(path); return path.startsWith("/kb/tasks/") ? PROOF : null; } });
+  await client.login("a@b.c", "pw");
+  await client.request("/kb/tasks/meeting.repo_status/run", { method: "POST", body: {} });
+  assert.equal(calls.at(-1).init.headers["x-llmide-host-nonce"], PROOF);
+  await client.request("/kb/issues/create", { method: "POST", body: {} });
+  assert.equal(calls.at(-1).init.headers["x-llmide-host-nonce"], undefined);
+  assert.ok(asked.includes("/kb/tasks/meeting.repo_status/run") && asked.includes("/kb/issues/create"));
+});
+
 test("host proof: a malformed proof is dropped unsent, and an untrusted core never receives it", async () => {
   let proof = "not-hex";
   let trusted = true;

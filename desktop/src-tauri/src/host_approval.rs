@@ -97,7 +97,7 @@ pub async fn host_bus_proof(window: tauri::Window, host: tauri::State<'_, crate:
         return Err(crate::confirm::herr("forbidden", "only the main window may ask for the bus proof"));
     }
     let st = host.status();
-    if st.trust != "spawned" || st.state != crate::core_host::Phase::Ready {
+    if !proof_allowed(st.trust, st.state, st.link, &st.url) {
         return Ok(None);
     }
     // The key comes from the OS keychain, which can block.
@@ -106,6 +106,19 @@ pub async fn host_bus_proof(window: tauri::Window, host: tauri::State<'_, crate:
         .map_err(|e| crate::confirm::herr("io", format!("bus proof task failed: {e}")))?
         .map(Some)
         .map_err(|e| crate::confirm::herr("io", e))
+}
+
+/// The cores that may receive the bus proof: the one this app spawned (ready), and the SSH server core this app
+/// started with the same approval key (`ssh_cmds::secrets_payload`) while its forward is verified and connected (the
+/// UI's `sshForwardReady`). The UI sends it to an SSH core only to run the agent meeting task (`bus-proof.ts` SSH_PROOF_TASKS). Never an
+/// adopted core or a hub: neither was given this Mac's key.
+fn proof_allowed(trust: &str, state: crate::core_host::Phase, link: Option<&str>, url: &str) -> bool {
+    use crate::core_host::Phase;
+    match (trust, state) {
+        ("spawned", Phase::Ready) => true,
+        ("ssh_forward", Phase::Ssh) => link == Some("connected") && !url.is_empty(),
+        _ => false,
+    }
 }
 
 fn signed_part(purpose: &str, expiry: u64, nonce: &str) -> String {
@@ -158,6 +171,22 @@ impl Verifier {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bus_proof_goes_only_to_the_spawned_core_or_the_connected_ssh_forward() {
+        use crate::core_host::Phase;
+        let url = "http://127.0.0.1:3500";
+        assert!(proof_allowed("spawned", Phase::Ready, None, url));
+        assert!(proof_allowed("ssh_forward", Phase::Ssh, Some("connected"), url), "a real SSH status: state ssh");
+        assert!(!proof_allowed("ssh_forward", Phase::Ssh, Some("reconnecting"), url), "the local port may be someone else's");
+        assert!(!proof_allowed("ssh_forward", Phase::Ssh, Some("connected"), ""), "no URL handed out");
+        assert!(!proof_allowed("ssh_forward", Phase::Ready, Some("connected"), url));
+        assert!(!proof_allowed("spawned", Phase::Starting, None, url));
+        for trust in ["adopted_unverified", "pending", "remote_pinned", ""] {
+            assert!(!proof_allowed(trust, Phase::Ready, None, url), "{trust}");
+            assert!(!proof_allowed(trust, Phase::Ssh, Some("connected"), url), "{trust}");
+        }
+    }
 
     #[test]
     fn hmac_matches_the_rfc_4231_vectors() {

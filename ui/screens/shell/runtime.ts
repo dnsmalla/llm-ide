@@ -34,7 +34,7 @@ export const core = createCoreClient({
   // Same rule as the trust gate (host.ts `sshForwardReady`): a reconnecting forward hands out no URL.
   baseUrl: () => coreBaseUrl(coreStatusStore.getSnapshot().status),
   credentialsAllowed: () => trustGate.allowed(),
-  hostProof: () => busProof.get(),
+  hostProof: (path) => busProof.get(path),
   onOutcome: (o) => diagnosticsLog.record(o),
   trustLabel: () => coreStatusStore.getSnapshot().status?.trust ?? "none",
 });

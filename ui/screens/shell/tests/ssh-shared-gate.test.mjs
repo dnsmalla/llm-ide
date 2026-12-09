@@ -143,3 +143,7 @@ test("the SHARED parse is non-empty and the UI set is not empty either", () => {
   assert.ok(SHARED.size > 50, `SHARED parsed from ssh_parity.rs (${SHARED.size} names)`);
   assert.ok(SSH_SHARED_COMMANDS.size === SHARED.size && SSH_SHARED_COMMANDS.size > 0);
 });
+
+test("ssh mode admits host_bus_proof: the agent meeting and Auto Tasks run /kb/tasks/:id/run on the server core", () => {
+  assert.ok(SSH_MAC_LOCAL_ADMITTED.has("host_bus_proof"));
+});

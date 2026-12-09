@@ -3,13 +3,33 @@
 // the core is the one the host spawned and verified. It is a bearer secret equal in power to the Bypass key for bus
 // approvals: this store never persists it, never exposes it to a log or the DOM, and `get()` returns it only while the
 // core status says `ready` + `spawned` (an adopted, pending or restarting core never sees it).
-import type { CoreStatus } from "./host";
+//
+// SSH mode: the server core was started with this Mac's approval key (ssh_cmds.rs secrets_payload), so the proof gives
+// it nothing new. It is still released only while the forward is verified and connected (`sshForwardReady`), and only
+// to run one of `SSH_PROOF_TASKS` (the agent meeting). Other tasks behind the same route can file issues or run agents
+// (issues.from_notes, issues.implement), so they and every other desktop-class route (issue writes, Loop ship, phone
+// pairing, Self-Heal, the command bus) stay closed over SSH.
+import { sshForwardReady, type CoreStatus } from "./host";
 
 const PROOF = /^[0-9a-f]{64}$/;
 
+/** The registry tasks an SSH server core may run with the proof: the agent meeting only. */
+export const SSH_PROOF_TASKS: ReadonlySet<string> = new Set(["meeting.repo_status"]);
+
+/** True for `POST /kb/tasks/<id>/run` of an allowed task. The id is compared decoded, as the core decodes it. */
+export function sshProofAllowed(path: string): boolean {
+  const m = /^\/kb\/tasks\/([^/?#]+)\/run(?:[?#]|$)/.exec(path);
+  if (!m) return false;
+  try {
+    return SSH_PROOF_TASKS.has(decodeURIComponent(m[1]!));
+  } catch {
+    return false;
+  }
+}
+
 export interface BusProofStore {
-  /** The proof for the current core, or null. */
-  get(): string | null;
+  /** The proof for a request to `path` on the current core, or null. */
+  get(path: string): string | null;
 }
 
 export interface BusProofOptions {
@@ -25,7 +45,7 @@ export function createBusProofStore(o: BusProofOptions): BusProofStore {
   let fetching = false;
   const eligible = (): boolean => {
     const s = o.getStatus();
-    return o.isHost() && !!s && s.state === "ready" && s.trust === "spawned";
+    return o.isHost() && !!s && ((s.state === "ready" && s.trust === "spawned") || sshForwardReady(s));
   };
   const refresh = (): void => {
     if (!eligible()) {
@@ -47,5 +67,11 @@ export function createBusProofStore(o: BusProofOptions): BusProofStore {
   };
   o.subscribeStatus(refresh);
   refresh();
-  return { get: () => (eligible() ? proof : null) };
+  return {
+    get: (path) => {
+      if (!eligible()) return null;
+      const s = o.getStatus();
+      return s && s.mode === "ssh" && !sshProofAllowed(path) ? null : proof;
+    },
+  };
 }

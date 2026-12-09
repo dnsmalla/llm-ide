@@ -245,6 +245,10 @@ export const SSH_SHARED_COMMANDS: ReadonlySet<string> = new Set([
 export const SSH_MAC_LOCAL_ADMITTED: ReadonlyMap<string, string> = new Map([
   // "Keep me signed in": the login is kept per server and pinned host key, and released only to the verified forward.
   ["local_login_save", "saved login kept in this Mac's keychain, released only to the verified SSH forward"],
+  // The server core was started with this Mac's approval key, so the derived proof gives it nothing new. bus-proof.ts
+  // sends it to an SSH core only to run the agent meeting task (SSH_PROOF_TASKS); without it the meeting answered
+  // "This route is for the desktop app only".
+  ["host_bus_proof", "derived from the approval key this app already hands the SSH server core; sent only to the verified SSH forward, only for the agent meeting task"],
   ["local_login_session", "saved login kept in this Mac's keychain, released only to the verified SSH forward"],
   ["local_login_relogin", "saved login kept in this Mac's keychain, released only to the verified SSH forward"],
   ["local_login_owner_session", "signs in the owner of the core this Mac started or reached over its verified SSH forward; nothing is stored"],

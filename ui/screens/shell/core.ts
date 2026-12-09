@@ -102,7 +102,7 @@ export interface CoreClientOptions {
    * `x-llmide-host-nonce: <proof>`; the core then treats this UI as the desktop class. The proof is a bearer secret:
    * it goes only to a trusted core, never on public (`auth: false`) routes, and never into a log or the DOM.
    */
-  hostProof?: () => string | null;
+  hostProof?: (path: string) => string | null;
   /**
    * Called once per request/stream connect with its OUTCOME only (method, path, status or error code, duration). Never gets
    * a body, header or token; the diagnostics log scrubs the path further. A throwing listener is ignored.
@@ -424,7 +424,7 @@ export function createCoreClient(options: CoreClientOptions): CoreClient {
     if (enc.type) headers["Content-Type"] = enc.type;
     if (auth) {
       Object.assign(headers, await authHeader());
-      const proof = options.hostProof?.() ?? null;
+      const proof = options.hostProof?.(path) ?? null;
       if (typeof proof === "string" && HOST_PROOF_SHAPE.test(proof) && trusted()) {
         headers["x-llmide-client"] = "desktop-ui";
         headers["x-llmide-host-nonce"] = proof;
