@@ -13,7 +13,7 @@ import { EXTENSION_PLACEHOLDERS, LibraryNav, type LibraryExtension } from "./Lib
 import { changeFolderFor, clearFolderFor } from "./local-actions.ts";
 import { NoteList } from "./NoteList";
 import { ProjectFilesNav, ProjectFileView, type ProjectFilesDeps } from "./ProjectFiles.tsx";
-import { MEETINGS_REVEAL_PATHS, revealFirst } from "./project-files.ts";
+import { LLM_DOC_ROOTS, MEETINGS_REVEAL_PATHS, revealFirst } from "./project-files.ts";
 import { NoteViewer } from "./NoteViewer";
 import { NoteMenuItems } from "./NoteMenuItems";
 import { DiscardDialog, NewNoteDialog } from "./write/WriteDialogs";
@@ -282,7 +282,25 @@ export function LibraryScreen({ openPane = null, store, host, write = null, conn
                 extensionId={extensionId}
                 extensions={countedExtensions}
                 connections={connections}
-                projectNav={files ? <ProjectFilesNav deps={files} selected={projectFile} onSelect={(path) => selectProjectFile(path)} active={active} /> : undefined}
+                projectNav={files ? (
+                  <>
+                    <ProjectFilesNav deps={files} selected={projectFile} onSelect={(path) => selectProjectFile(path)} active={active} />
+                    <ProjectFilesNav
+                      deps={files}
+                      fileRoots={LLM_DOC_ROOTS}
+                      addable={false}
+                      selected={selected}
+                      onSelect={(path) => {
+                        if (!path) return;
+                        setProjectFile(null);
+                        setProjectFileDirty(false);
+                        store.setSection(null);
+                        store.reveal(path);
+                      }}
+                      active={active}
+                    />
+                  </>
+                ) : undefined}
                 onSection={(id) => {
                   const open = () => {
                     setProjectFileDirty(false);

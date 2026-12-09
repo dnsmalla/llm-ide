@@ -13,6 +13,11 @@ export const PROJECT_ROOTS: readonly { path: string; label: string }[] = [
   { path: "data", label: "Data" },
 ];
 
+/** The LLM Doc tree uses the same file-tree component as Code/Data, rooted at the notes folder. */
+export const LLM_DOC_ROOTS: readonly { path: string; label: string }[] = [
+  { path: "llm-doc", label: "LLM Doc" },
+];
+
 const MAX_ENTRIES = 500;
 
 export function safeProjectPath(path: string): string | null {

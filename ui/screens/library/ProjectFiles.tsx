@@ -2,8 +2,8 @@
 // sections stay the notes index; these two come from the project folders through the host's fs commands.
 // With `mutate` (desktop app) a row can be moved to the Trash, and a category's "+" adds a text file or an empty
 // folder. Every change is confirmed or explicit; the rules live in project-ops.ts.
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { CodeIcon, FileTreeRow, FolderIcon, Icon, TableIcon } from "@llmide/ui-kit";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { CodeIcon, DocIcon, FileTreeRow, FolderIcon, Icon, TableIcon } from "@llmide/ui-kit";
 import { fileKind, fileKindIcon } from "../explorer/file-kind.ts";
 import { shellBus } from "../shell/bus";
 import { Dialog } from "./write/Dialog";
@@ -11,6 +11,8 @@ import { MarkdownView } from "./MarkdownView";
 import { PROJECT_ROOTS, countProjectFiles, decodeProjectFile, decodeProjectPage, projectSaveRequest, type ProjectEntry } from "./project-files.ts";
 import { addFilesToFolder, addSummary, createFolder, pickReason, planRemove, runRemove, validateEntryName, type Mutations, type RemovePlan } from "./project-ops.ts";
 import { Floating } from "../shell/Floating";
+
+export interface ProjectRoot { path: string; label: string }
 
 export interface ProjectFilesDeps {
   /** One page of a folder; `offset` is the host's `next_offset` of the previous page (0 = the first). */
@@ -31,7 +33,7 @@ interface MenuState {
   y: number;
 }
 
-export function ProjectFilesNav({ deps, selected, onSelect, active = true }: { deps: ProjectFilesDeps; selected: string | null; onSelect: (path: string | null) => void; active?: boolean }): ReactNode {
+export function ProjectFilesNav({ deps, selected, onSelect, active = true, fileRoots = PROJECT_ROOTS, addable = true }: { deps: ProjectFilesDeps; selected: string | null; onSelect: (path: string | null) => void; active?: boolean; fileRoots?: readonly ProjectRoot[]; addable?: boolean }): ReactNode {
   const [roots, setRoots] = useState<Record<string, ProjectEntry[] | "error" | undefined>>({});
   const [counts, setCounts] = useState<Record<string, number | undefined>>({});
   const [children, setChildren] = useState<Map<string, ProjectEntry[]>>(new Map());
@@ -58,6 +60,7 @@ export function ProjectFilesNav({ deps, selected, onSelect, active = true }: { d
   /** Per category: bumped by every new count walk and on unmount; a walk whose token is no longer current stops listing. */
   const countToken = useRef<Record<string, number>>({});
   useEffect(() => () => { for (const k of Object.keys(countToken.current)) countToken.current[k]! += 1; }, []);
+  const rootPaths = useMemo(() => new Set(fileRoots.map((r) => r.path)), [fileRoots]);
   const noteMore = useCallback((path: string, page: { nextOffset: number | null; remaining: number }) => {
     setMore((m) => {
       const n = new Map(m);
@@ -74,7 +77,7 @@ export function ProjectFilesNav({ deps, selected, onSelect, active = true }: { d
       noteMore(path, page);
       // The count follows every page, so it matches Explorer instead of stopping at the first page's entries.
       const total = await countProjectFiles((dir, offset) => deps.list(dir, offset), path, () => countToken.current[path] !== token);
-      if (countToken.current[path] === token) setCounts((c) => ({ ...c, [path]: total }));
+      if (countToken.current[path] === token) setCounts((c) => ({ ...c, [path]: total > 0 ? total : page.entries.length }));
     } catch {
       setRoots((r) => ({ ...r, [path]: "error" }));
     }
@@ -86,7 +89,7 @@ export function ProjectFilesNav({ deps, selected, onSelect, active = true }: { d
     if (!next) return;
     try {
       const page = decodeProjectPage(await deps.list(path, next.next));
-      if (path === "code" || path === "data") setRoots((r) => ({ ...r, [path]: [...(Array.isArray(r[path]) ? r[path] as ProjectEntry[] : []), ...page.entries] }));
+      if (rootPaths.has(path)) setRoots((r) => ({ ...r, [path]: [...(Array.isArray(r[path]) ? r[path] as ProjectEntry[] : []), ...page.entries] }));
       else setChildren((m) => new Map(m).set(path, [...(m.get(path) ?? []), ...page.entries]));
       noteMore(path, page);
     } catch {
@@ -99,22 +102,20 @@ export function ProjectFilesNav({ deps, selected, onSelect, active = true }: { d
     setChildren(new Map());
     setMore(new Map());
     setExpanded(new Set());
-    setClosedRoots(new Set(["code", "data"]));
-    void loadRoot("code");
-    void loadRoot("data");
-  }, [loadRoot]);
+    setClosedRoots(new Set(fileRoots.map((r) => r.path)));
+    for (const root of fileRoots) void loadRoot(root.path);
+  }, [loadRoot, fileRoots]);
 
   /** After a change: re-list the roots and every expanded folder, keeping what is open. */
   const refreshTree = useCallback(() => {
-    void loadRoot("code");
-    void loadRoot("data");
+    for (const root of fileRoots) void loadRoot(root.path);
     for (const path of [...childrenRef.current.keys()]) {
       deps.list(path, 0).then(
         (body) => { const page = decodeProjectPage(body); setChildren((m) => new Map(m).set(path, page.entries)); noteMore(path, page); },
         () => setChildren((m) => { const n = new Map(m); n.delete(path); return n; }),
       );
     }
-  }, [deps, loadRoot, noteMore]);
+  }, [deps, loadRoot, noteMore, fileRoots]);
 
   const loadedOnce = useRef(false);
   useEffect(() => {
@@ -185,6 +186,7 @@ export function ProjectFilesNav({ deps, selected, onSelect, active = true }: { d
   };
 
   const categoryHead = (rootPath: string, label: string): ReactNode => {
+    if (!addable) return null;
     if (!mutate) {
       return <button type="button" className="lib-plus" aria-label={`Open Explorer to add ${label}`} title={`Open Explorer to add ${label}`} onClick={() => shellBus.publish({ type: "goto-section", section: "explorer" })}>＋</button>;
     }
@@ -195,7 +197,7 @@ export function ProjectFilesNav({ deps, selected, onSelect, active = true }: { d
 
   return (
     <section className="lib-project" aria-label="Project files">
-      {PROJECT_ROOTS.map((root) => {
+      {fileRoots.map((root) => {
         const entries = roots[root.path];
         const open = !closedRoots.has(root.path);
         return (
@@ -206,7 +208,7 @@ export function ProjectFilesNav({ deps, selected, onSelect, active = true }: { d
                 if (n.has(root.path)) n.delete(root.path); else n.add(root.path);
                 return n;
               })}>
-                <span className="lib-project-caret">{open ? "▾" : "▸"}</span> <span className="lib-project-icon" aria-hidden="true">{root.path === "code" ? <CodeIcon /> : <TableIcon />}</span> {root.label}
+                <span className="lib-project-caret">{open ? "▾" : "▸"}</span> <span className="lib-project-icon" aria-hidden="true">{root.path === "code" ? <CodeIcon /> : root.path === "data" ? <TableIcon /> : <DocIcon />}</span> {root.label}
               </button>
               {counts[root.path] !== undefined ? <span className="lib-count" aria-label={counts[root.path] === 1 ? "1 file" : `${counts[root.path]} files`}>{counts[root.path]!.toLocaleString()}</span> : null}
               {categoryHead(root.path, root.label)}
@@ -218,7 +220,7 @@ export function ProjectFilesNav({ deps, selected, onSelect, active = true }: { d
                 : (
                   <ul className="lib-project-list">
                     {entries.map((e) => (
-                      <ProjectRow key={e.path} entry={e} depth={0} childrenOf={(p) => children.get(p) ?? []} moreOf={(p) => more.get(p)?.remaining ?? 0} onMore={(p) => void showMore(p)} expanded={expanded} onToggle={pickDir} onSelect={onSelect} selected={selected} onMenu={mutate ? (entry, x, y) => setMenu({ entry, target: entry.path, x, y }) : undefined} />
+                      <ProjectRow key={e.path} entry={e} depth={0} childrenOf={(p) => children.get(p) ?? []} moreOf={(p) => more.get(p)?.remaining ?? 0} onMore={(p) => void showMore(p)} expanded={expanded} onToggle={pickDir} onSelect={onSelect} selected={selected} onMenu={mutate && addable ? (entry, x, y) => setMenu({ entry, target: entry.path, x, y }) : undefined} />
                     ))}
                     {more.has(root.path) ? <li className="lib-muted lib-project-note" role="none"><button type="button" className="lib-link-btn" onClick={() => void showMore(root.path)}>{more.get(root.path)!.remaining.toLocaleString()} more not shown. Show more</button></li> : null}
                   </ul>

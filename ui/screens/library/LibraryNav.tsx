@@ -1,7 +1,7 @@
 // Sidebar: sections (Sources, LLM Doc), the Extensions entries (placeholders until S-J lands them), the
 // notes folder and the index rebuild. Counts update as the background reader classifies notes.
 import { Fragment, useState, type ReactNode } from "react";
-import { DocIcon, FolderIcon, PuzzleIcon, RefreshIcon, WaveIcon } from "@llmide/ui-kit";
+import { FolderIcon, PuzzleIcon, RefreshIcon, WaveIcon } from "@llmide/ui-kit";
 import type { LibraryState } from "./library-store.ts";
 import type { NotesRoot } from "./host.ts";
 import type { SectionDef } from "./notes-model.ts";
@@ -103,9 +103,8 @@ export function LibraryNav(p: LibraryNavProps): ReactNode {
   );
   const root: NotesRoot | null = state.root;
   const sources = state.sections.filter((s) => s.group === "sources");
-  const docs = state.sections.filter((s) => s.group === "docs");
   const isSelected = (id: string) => p.extensionId === null && state.sectionId === id;
-  const placed = (open("sources") && sources.some((s) => isSelected(s.id))) || (open("docs") && docs.some((s) => isSelected(s.id)));
+  const placed = open("sources") && sources.some((s) => isSelected(s.id));
   const sectionRows = (list: readonly SectionDef[]) => list.map((s) => (
     <Fragment key={s.id}>
       <SectionButton def={s} count={state.counts.get(s.id) ?? 0} selected={isSelected(s.id)} onClick={() => p.onSection(s.id)} />
@@ -129,14 +128,6 @@ export function LibraryNav(p: LibraryNavProps): ReactNode {
         </ul>
       ) : null}
       {p.projectNav}
-      <>
-          <GroupHead id="docs" icon={<DocIcon />} label="LLM Doc" count={docs.reduce((n, s) => n + (state.counts.get(s.id) ?? 0), 0)} />
-          {open("docs") ? (
-            <ul className="lib-nav-list">
-              {sectionRows(docs)}
-            </ul>
-          ) : null}
-      </>
       {p.extensions.map((x) => (
         <Fragment key={x.id}>
           <h3 className="lib-nav-group" data-accent={x.id}>

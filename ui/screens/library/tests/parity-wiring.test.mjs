@@ -32,7 +32,8 @@ test("⌘E exports the open note (Mac MeetingDetailView Export shortcut), not wh
 
 test("⌘E / ⌘R are off while the Library section is hidden (the shell keeps it mounted)", () => {
   const src = at("write/NoteWorkspace.tsx");
-  assert.match(src, /if \(!active \|\| !isMeeting \|\| summarising \|\| editing\) return;/);
+  assert.match(src, /if \(!active \|\| generated \|\| !isMeeting \|\| summarising \|\| editing\) return;/);
+  assert.match(src, /const generated = rel\.startsWith\("llm-doc\/generated\/"\)/);
   assert.match(at("LibraryScreen.tsx"), /<NoteWorkspace[\s\S]*?active=\{active\}[\s\S]*?\/>/);
 });
 

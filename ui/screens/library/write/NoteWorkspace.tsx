@@ -147,17 +147,19 @@ export function NoteWorkspace(p: NoteWorkspaceProps): ReactNode {
     }
   }, [exporting, p.exportable, p.onExportFile, p.record?.title, rel, write]);
 
+  // Generated Doc Gen/Visual outputs are files to read and open; the Library never edits or deletes them.
+  const generated = rel.startsWith("llm-doc/generated/");
   const titles = useMemo(() => new Map([[rel, p.record?.title ?? rel]]), [rel, p.record?.title]);
   const isMeeting = p.record?.sourceId === "meeting" && p.summarize !== null;
   const summarising = sum.phase !== null;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!active || !isMeeting || summarising || editing) return;
+      if (!active || generated || !isMeeting || summarising || editing) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "r") { e.preventDefault(); void doSummarize(); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [active, doSummarize, editing, isMeeting, summarising]);
+  }, [active, doSummarize, editing, generated, isMeeting, summarising]);
   // Mac: ⌘E exports the open note as Markdown (MeetingDetailView "Export").
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -187,13 +189,17 @@ export function NoteWorkspace(p: NoteWorkspaceProps): ReactNode {
   return (
     <>
       <div className="lib-editor-bar lib-note-actions" role="toolbar" aria-label="Note actions">
-        <button type="button" className="lib-btn" onClick={() => setEditing(true)} disabled={p.record?.placeholder === true}>
-          Edit
-        </button>
-        <button type="button" className="lib-btn" onClick={() => { setDialogError(null); setDialog("rename"); }}>
-          Rename…
-        </button>
-        {isMeeting && (
+        {!generated && (
+          <button type="button" className="lib-btn" onClick={() => setEditing(true)} disabled={p.record?.placeholder === true}>
+            Edit
+          </button>
+        )}
+        {!generated && (
+          <button type="button" className="lib-btn" onClick={() => { setDialogError(null); setDialog("rename"); }}>
+            Rename…
+          </button>
+        )}
+        {!generated && isMeeting && (
           <button type="button" className="lib-btn" onClick={() => void doSummarize()} disabled={summarising}>
             Re-summarise
           </button>
@@ -211,9 +217,11 @@ export function NoteWorkspace(p: NoteWorkspaceProps): ReactNode {
         {p.exportable === false ? null : <button type="button" className="lib-btn" onClick={() => void doExport()} disabled={exporting}>{exporting ? "Exporting…" : "Export"}</button>}
         {p.onCopyPath ? <button type="button" className="lib-btn" onClick={() => void p.onCopyPath!(`llm-doc/${rel}`)}>Copy path</button> : null}
         {p.onRevealPath ? <button type="button" className="lib-btn" onClick={() => void p.onRevealPath!(`llm-doc/${rel}`)}>{p.revealLabel ?? "Reveal"}</button> : null}
-        <button type="button" className="lib-btn lib-btn-danger" onClick={() => { setDel(null); setDialog("delete"); }}>
-          Delete…
-        </button>
+        {!generated && (
+          <button type="button" className="lib-btn lib-btn-danger" onClick={() => { setDel(null); setDialog("delete"); }}>
+            Delete…
+          </button>
+        )}
       </div>
       {sum.message && <StatusBanner severity={sum.ok ? "info" : "warning"} message={sum.message} onDismiss={() => setSum({ phase: null, message: null, ok: false })} />}
       {exportNotice && <StatusBanner severity={exportNotice.startsWith("Exported") ? "info" : "warning"} message={exportNotice} onDismiss={() => setExportNotice(null)} />}
