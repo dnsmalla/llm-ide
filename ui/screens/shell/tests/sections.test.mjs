@@ -42,8 +42,9 @@ test("the Cmd+N shortcut only resolves to sections the mode can show", () => {
   }
 });
 
-test("sections: ssh mode lists the hub screens plus the Explorer, Loop, Factory, Auto Tasks, Graph, Doc Gen and Visual, which run on the server", () => {
-  assert.deepEqual(visibleSectionsFor("ssh").map((s) => s.id), ["welcome", "explorer", "graph", "autotasks", "conflicts", "issues", "gantt", "loop", "controller", "docgen", "visual", "library", "chat", "settings"]);
+test("sections: ssh mode lists the hub screens plus the Explorer, Loop, Factory, Auto Tasks, Graph, Doc Gen, Visual and Live (agent meeting only), which run on the server", () => {
+  assert.deepEqual(visibleSectionsFor("ssh").map((s) => s.id), ["welcome", "explorer", "graph", "autotasks", "conflicts", "issues", "gantt", "loop", "controller", "docgen", "visual", "library", "live", "chat", "settings"]);
+  assert.equal(isSelectableFor("live", "ssh"), true, "Live is listed for its Agent tab; capture stays local-only");
   assert.equal(isSelectableFor("docgen", "ssh"), true);
   assert.equal(isSelectableFor("visual", "ssh"), true);
   assert.equal(isSelectableFor("graph", "ssh"), true);

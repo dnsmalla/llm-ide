@@ -372,8 +372,9 @@ the server. Loop does not read or write this computer's project files in SSH mod
   that folder again to continue it; from another server folder, the run cannot be reached.
 - **Factory runs the same way.** The Factory board runs on the server through the same Loop backend, with the same
   approvals and link-loss behaviour as Loop. Its folder picker is hidden in SSH mode, so type the input path.
-- **Still local only.** Live is the only section that stays on this computer in SSH mode. Graph, Auto Tasks, Doc Gen and
-  Visual also run on the server; see their sections below.
+- **Still local only.** Online meeting capture stays on this computer: in SSH mode the Live section shows only the
+  Agent meeting, which runs on the server (its dictation mic is hidden; spoken answers still play on this Mac). Graph,
+  Auto Tasks, Doc Gen and Visual also run on the server; see their sections below.
 
 ### Auto Tasks on the server
 

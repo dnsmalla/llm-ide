@@ -188,6 +188,7 @@ export function Shell({ initialSection, themeOverride }: ShellProps) {
       setSyncEnabled: async (on) => decodeSyncStatus(await core.request("/kb/sync/enabled", { method: "POST", body: { enabled: on } })),
       publish: (ev) => shellBus.publish(ev),
       openInbox: () => globalThis.dispatchEvent?.(new Event("llmide:open-inbox")),
+      isSsh: () => coreStatusStore.getSnapshot().status?.mode === "ssh",
     });
     return () => { setPushSender(null); off(); };
   }, []);

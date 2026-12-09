@@ -201,3 +201,22 @@ test("the approval count sums every chat of every chat surface, mounted or not",
   assert.equal(chatApprovalStore.get(), 0);
   off();
 });
+
+test("bridge: over SSH the tray's capture request does nothing (Live there is the agent meeting only)", async () => {
+  const published = [];
+  let emit = null;
+  const off = b.installNotifyBridge({
+    invoke: async () => null,
+    listen: async (_event, cb) => { emit = cb; return () => {}; },
+    chatApprovals: store(0), inbox: store({ items: [] }), activity: store({ loaded: true, feed: { lastId: 0, items: [] } }), session: store({ signedIn: false }),
+    syncStatus: async () => ({ configured: false, enabled: false }),
+    setSyncEnabled: async () => ({ configured: false, enabled: false }),
+    publish: (ev) => published.push(ev),
+    openInbox: () => {},
+    isSsh: () => true,
+  });
+  await tick();
+  emit("capture_toggle");
+  assert.deepEqual(published, []);
+  off();
+});

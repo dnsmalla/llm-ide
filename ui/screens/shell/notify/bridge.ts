@@ -20,6 +20,8 @@ export interface BridgeDeps {
   setSyncEnabled(on: boolean): Promise<SyncStatus>;
   publish(ev: ShellEvent): void;
   openInbox(): void;
+  /** True while connected to an SSH server: Live there is the agent meeting only, so a capture request is ignored. */
+  isSsh?(): boolean;
 }
 
 export function installNotifyBridge(d: BridgeDeps): () => void {
@@ -73,7 +75,7 @@ export function installNotifyBridge(d: BridgeDeps): () => void {
   d.listen("tray-action", (payload) => {
     const a = trayAction(payload);
     if (!a) return;
-    if (a.type === "capture") { d.publish({ type: "goto-section", section: "live" }); d.publish({ type: "live-capture" }); }
+    if (a.type === "capture") { if (d.isSsh?.()) return; d.publish({ type: "goto-section", section: "live" }); d.publish({ type: "live-capture" }); }
     else if (a.type === "sync") { if (sync !== "unknown") void readSync(d.setSyncEnabled(sync !== "on")); }
     else if (a.type === "inbox") d.openInbox();
     else d.publish(a.anchor === undefined ? { type: "goto-section", section: a.section } : { type: "goto-section", section: a.section, anchor: a.anchor });

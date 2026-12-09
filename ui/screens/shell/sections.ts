@@ -102,9 +102,11 @@ export const REMOTE_SECTIONS: readonly SectionId[] = ["welcome", "issues", "gant
  * (host.ts admits them in ssh mode only), and Loop runs its stages there too. Factory is the Loop board for the work
  * items, so it runs on the same server backend. Auto Tasks runs its agent tasks through the server core and its revert
  * guard on the server folder. Graph is generated there by the helper. Doc Gen and Visual generate with the server's core
- * and save into a server folder. The other local-only screens stay out. Its own list, so the two can diverge later.
+ * and save into a server folder. Live is listed for its Agent tab only (the status meeting runs on the server core);
+ * its Online capture needs this Mac and stays out. The other local-only screens stay out. Its own list, so the two
+ * can diverge later.
  */
-export const SSH_SECTIONS: readonly SectionId[] = [...REMOTE_SECTIONS, "explorer", "autotasks", "loop", "controller", "conflicts", "graph", "docgen", "visual"];
+export const SSH_SECTIONS: readonly SectionId[] = [...REMOTE_SECTIONS, "explorer", "autotasks", "loop", "controller", "conflicts", "graph", "docgen", "visual", "live"];
 export const LOCAL_ONLY_NOTICE = "This screen reads files or runs processes on the local computer. It is unavailable when the app is connected to a hub.";
 const LOCAL_ONLY_NOTICE_SSH = "This screen reads files or runs processes on the local computer. It is unavailable when the app is connected to an SSH server.";
 /** The notice for a section the current mode cannot serve: hub mode keeps its text, ssh mode names the server instead. */

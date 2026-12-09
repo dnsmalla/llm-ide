@@ -13,7 +13,7 @@ import { createVoice, readSound, readVoices, writeSound } from "./speech.ts";
 
 const run: MeetingRunDeps = { core, projectId: (root) => registeredProjectId(core, root) };
 
-export default function Meeting({ active, projectRoot }: SectionProps) {
+export default function Meeting({ active, projectRoot, mode }: SectionProps) {
   const deps = useMemo<MeetingDeps>(() => ({
     ask: (root, question, to, args, signal) => askAgent(run, root, question, to, args, signal),
     save: (root, lines, signal) => saveChat(run, root, lines, signal),
@@ -37,11 +37,12 @@ export default function Meeting({ active, projectRoot }: SectionProps) {
     readModerator: () => readModerator(),
     writeModerator: (kind) => writeModerator(kind),
     // The Mac host starts the system's own Dictation in the focused box (as the Chat composer's mic does).
+    // Not over SSH: the dictation commands are local-only there and the host would refuse them.
     dictation: {
-      available: isHostAvailable() && isMacPlatform(),
+      available: isHostAvailable() && isMacPlatform() && mode !== "ssh",
       start: () => invokeHost<void>("start_system_dictation"),
       stop: () => invokeHost<void>("stop_system_dictation"),
     },
-  }), []);
+  }), [mode]);
   return <MeetingScreen active={active} projectRoot={projectRoot} deps={deps} />;
 }
