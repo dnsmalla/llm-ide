@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use crate::fsutil::lock as locked;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
@@ -48,6 +48,39 @@ static OBSERVED: OnceLock<Mutex<HashMap<String, Offered>>> = OnceLock::new();
 
 /// The version and Claude state of the last connect that succeeded. Cleared by disconnect, stop and uninstall.
 static REMEMBERED: Mutex<Option<Remembered>> = Mutex::new(None);
+
+/// A PROBE read moments ago for the same endpoint and pinned host key. A Connect immediately after Test/Confirm would
+/// otherwise run the same remote script again (including `claude --version`), adding a full SSH round trip. The cache
+/// is one-shot and short-lived: it is never used for another host, another pin, or a later connection.
+#[cfg(not(test))]
+struct CachedProbe {
+    endpoint: String,
+    pin: Pin,
+    at: Instant,
+    probe: crate::ssh_server_scripts::Probe,
+}
+#[cfg(not(test))]
+static CACHED_PROBE: Mutex<Option<CachedProbe>> = Mutex::new(None);
+#[cfg(not(test))]
+const PROBE_CACHE_TTL: Duration = Duration::from_secs(60);
+
+#[cfg(not(test))]
+fn remember_probe(endpoint: &SshEndpoint, pin: &Pin, probe: &crate::ssh_server_scripts::Probe) {
+    *CACHED_PROBE.lock().unwrap_or_else(|p| p.into_inner()) = Some(CachedProbe {
+        endpoint: endpoint_key(endpoint),
+        pin: pin.clone(),
+        at: Instant::now(),
+        probe: probe.clone(),
+    });
+}
+
+#[cfg(not(test))]
+fn take_cached_probe(endpoint: &SshEndpoint, pin: &Pin) -> Option<crate::ssh_server_scripts::Probe> {
+    let mut slot = CACHED_PROBE.lock().unwrap_or_else(|p| p.into_inner());
+    let hit = slot.as_ref().filter(|c| c.endpoint == endpoint_key(endpoint) && c.pin == *pin && c.at.elapsed() < PROBE_CACHE_TTL).map(|c| c.probe.clone());
+    if hit.is_some() { *slot = None; }
+    hit
+}
 
 /// Serializes the calls that change the server or the link: open (connect and the startup connector), stop,
 /// uninstall and key install. Two of them at once could both see "no core" and both start one, or one could
@@ -336,6 +369,12 @@ fn open_link_locked(deps: &Deps, target: &SshServerTarget, password: Option<&str
         known_hosts: Some(known.file.as_path()),
         session_file: deps.session_file.as_path(),
         health_timeout: HEALTH_TIMEOUT,
+        cached_probe: {
+            #[cfg(not(test))]
+            { take_cached_probe(&endpoint, &pin) }
+            #[cfg(test)]
+            { None }
+        },
     };
     let connected = connect_with(&*deps.exec, &*deps.health, input, &forward_port)?;
     let version = connected.version.clone();
@@ -795,6 +834,8 @@ fn probe_trusted(
     let pinned = pinned_dir(endpoint, pin)?;
     let link = Link { exec: &*deps.exec, endpoint, known_hosts: &pinned.file, password };
     let probe = parse_probe(&link.run(PROBE, None)?.stdout)?;
+    #[cfg(not(test))]
+    remember_probe(endpoint, pin, &probe);
     let mut result = base_result(offered, true, false);
     result.os = Some(probe.os);
     result.arch = Some(probe.arch);

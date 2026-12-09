@@ -74,6 +74,9 @@ pub struct ConnectInput<'a> {
     /// The desktop's last-session record (`ssh-session.json`).
     pub session_file: &'a Path,
     pub health_timeout: Duration,
+    /// A Probe the immediately preceding Test/Confirm already read for the same pinned host. It saves a second
+    /// remote PROBE (including `claude --version`) when the user trusts a new key and then connects.
+    pub cached_probe: Option<crate::ssh_server_scripts::Probe>,
 }
 
 /// A running, verified connection. Dropping `forward` does not stop it; call `kill` first.
@@ -194,7 +197,10 @@ pub(crate) fn connect_with(
         .ok_or_else(|| herr("SSH_NO_LOCAL_PORT", "no local port in 3456..=3459 is free for the forward"))?;
     let link = Link { exec, endpoint: input.endpoint, known_hosts, password: input.password };
 
-    let probe = parse_probe(&link.run(PROBE, None)?.stdout)?;
+    let probe = match input.cached_probe.clone() {
+        Some(probe) => probe,
+        None => parse_probe(&link.run(PROBE, None)?.stdout)?,
+    };
     check_probe(&probe)?;
     let status = parse_core_state(&link.run(STATUS, None)?.stdout)?;
     let (core, replacement) = ensure_core(&link, &input, &probe, &status, &bundle_sha)?;
@@ -1011,6 +1017,7 @@ pub(crate) mod tests {
             known_hosts: Some(Path::new(KNOWN)),
             session_file: &scratch.session,
             health_timeout: Duration::from_millis(5),
+            cached_probe: None,
         }
     }
 
