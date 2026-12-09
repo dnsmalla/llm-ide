@@ -1,9 +1,9 @@
 // The Controller screen: the owner types a goal, presses Start once, then only watches the plan, the changes and the log.
 // The run itself lives in controller/engine (the one-run holder); this screen reads its live state and past records.
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
-import { Button, ErrorText, Field, Form, ImeGuard, StatusBanner, isImeKey } from "@llmide/ui-kit";
+import { Button, ErrorText, Form, ImeGuard, StatusBanner, isImeKey } from "@llmide/ui-kit";
 import { shellBus } from "../shell/bus";
-import { DEFAULT_LIMITS, type ControllerRecord } from "./engine/record.ts";
+import { DEFAULT_LIMITS, isLiveStatus, type ControllerRecord } from "./engine/record.ts";
 import { MAX_GOAL_CHARS } from "./engine/plan.ts";
 import {
   controllerLive,
@@ -18,11 +18,17 @@ import { pastOf, revertSummary, shownRecord, viewOf, type ControllerView, type S
 import "./controller.css";
 
 const GOAL_LINE_MAX = 80;
-const REVERT_NOTE = "Puts back the data only. Work a started run did on the code is not undone.";
-const STEP_MARK: Record<StepRow["state"], string> = { pending: "○", running: "▶", done: "✓", failed: "✗", notRun: "–" };
+const STEP_MARK: Record<StepRow["state"], string> = { pending: "○", running: "●", done: "✓", failed: "!", notRun: "–" };
 const STEP_STATE_LABEL: Record<StepRow["state"], string> = {
   pending: "pending", running: "running", done: "done", failed: "failed", notRun: "not run",
 };
+const BUDGET_PRESETS: readonly { label: string; minutes: number; usd: number }[] = [
+  { label: "Quick", minutes: 15, usd: 5 },
+  { label: "Standard", minutes: 30, usd: 10 },
+  { label: "Deep", minutes: 60, usd: 20 },
+];
+
+type Tone = "neutral" | "accent" | "success" | "warning" | "danger";
 
 /** A number field's text as a limit: empty or not a number takes the default (clampLimits applies the range). */
 function limitValue(text: string): number | undefined {
@@ -40,6 +46,52 @@ function sectionForRun(kind: string | null): "loop" | "conflicts" {
   return kind === "factory" || kind === "factoryIssue" ? "conflicts" : "loop";
 }
 
+function projectName(root: string | null): string {
+  if (!root) return "No project";
+  const parts = root.split(/[\\/]/).filter(Boolean);
+  return parts[parts.length - 1] ?? root;
+}
+
+function statusMeta(record: ControllerRecord, interrupted = false): { label: string; tone: Tone } {
+  if (interrupted) return { label: "Interrupted", tone: "warning" };
+  switch (record.status) {
+    case "planning": return { label: "Planning", tone: "accent" };
+    case "running": return { label: "Running", tone: "accent" };
+    case "passed": return { label: "Completed", tone: "success" };
+    case "failed": return { label: "Failed", tone: "danger" };
+    case "refused": return { label: "Refused", tone: "warning" };
+    case "stopped": return { label: "Stopped", tone: "neutral" };
+    case "limit": return { label: "Limit reached", tone: "warning" };
+  }
+}
+
+function elapsed(record: ControllerRecord, live = false, now = new Date()): string {
+  const start = new Date(record.startedAt).getTime();
+  // An interrupted run never wrote its end; its last recorded change is the latest time it is known to have reached.
+  const lastChange = record.changes[record.changes.length - 1]?.at;
+  const end = record.endedAt
+    ? new Date(record.endedAt).getTime()
+    : live
+      ? now.getTime()
+      : new Date(lastChange ?? record.startedAt).getTime();
+  const minutes = Math.max(0, Math.floor((end - start) / 60_000));
+  if (minutes < 1) return "<1 min";
+  if (minutes < 60) return `${minutes} min`;
+  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}
+
+function money(value: number): string {
+  return `$${value.toFixed(2)}`;
+}
+
+function when(iso: string): string {
+  return new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+function StatusPill({ label, tone }: { label: string; tone: Tone }): ReactNode {
+  return <span className="ctl-pill" data-tone={tone}>{label}</span>;
+}
+
 export default function ControllerScreen({ projectRoot }: Pick<SectionProps, "projectRoot">): ReactNode {
   const live = useSyncExternalStore(subscribeController, controllerLive, controllerLive);
   const [goal, setGoal] = useState("");
@@ -50,6 +102,7 @@ export default function ControllerScreen({ projectRoot }: Pick<SectionProps, "pr
   const [picked, setPicked] = useState<ControllerRecord | null>(null);
   const [reverting, setReverting] = useState(false);
   const [revertLine, setRevertLine] = useState<{ text: string; failed: boolean } | null>(null);
+  const [composeOpen, setComposeOpen] = useState(false);
   const ime = useRef(new ImeGuard());
   const alive = useRef(false);
   const wasBusy = useRef(live.busy);
@@ -76,6 +129,7 @@ export default function ControllerScreen({ projectRoot }: Pick<SectionProps, "pr
   }, [live.busy, refreshPast]);
 
   const onStart = (): void => {
+    if (goal.trim() === "" || !projectRoot) return;
     const reply = startController(goal, { minutes: limitValue(minutes), usd: limitValue(usd) });
     if (!reply.ok) {
       setFormError(reply.reason);
@@ -84,6 +138,7 @@ export default function ControllerScreen({ projectRoot }: Pick<SectionProps, "pr
     setFormError(null);
     setPicked(null);
     setRevertLine(null);
+    setComposeOpen(false);
   };
 
   const onRevert = async (run: ControllerRecord): Promise<void> => {
@@ -110,47 +165,64 @@ export default function ControllerScreen({ projectRoot }: Pick<SectionProps, "pr
     onStart();
   };
 
+  const startNew = (): void => {
+    setPicked(null);
+    setRevertLine(null);
+    setFormError(null);
+    setComposeOpen(true);
+  };
+
   const { record: shown, live: isLive, starting } = shownRecord(live, picked, projectRoot);
   const view: ControllerView | null = shown ? viewOf(shown, isLive, new Date()) : null;
+  const composerVisible = projectRoot !== null && (composeOpen || (!shown && !starting));
+  const pick = (run: ControllerRecord): void => {
+    setPicked(run);
+    setRevertLine(null);
+    setComposeOpen(false);
+  };
 
   return (
     <section className="ctl" aria-label="Controller">
-      <header className="ctl-head">
-        <h2>Controller</h2>
-        <p className="ctl-hint">Type a goal and press Start once. Then only watch the plan, the changes and the log.</p>
+      <header className="ctl-hero">
+        <div className="ctl-hero-copy">
+          <p className="ctl-eyebrow">Autonomous control</p>
+          <h2>Controller</h2>
+          <p className="ctl-sub">Set one goal. The Controller plans it, runs each step, and records every change.</p>
+        </div>
+        <div className="ctl-context" title={projectRoot ?? undefined}>
+          <span>Project</span>
+          <strong>{projectName(projectRoot)}</strong>
+        </div>
       </header>
 
-      {!live.busy ? (
-        <Form onSubmit={onStart} label="Start a controller run" className="ctl-form">
-          <Field label="Goal">
-            <textarea
-              className="st-input ctl-goal"
-              rows={3}
-              value={goal}
-              maxLength={MAX_GOAL_CHARS}
-              onChange={(e) => setGoal(e.target.value)}
-              onKeyDown={onGoalKeyDown}
-              onCompositionStart={ime.current.onCompositionStart}
-              onCompositionEnd={ime.current.onCompositionEnd}
-              placeholder="For example: Set the Loop schedule to 02:00 every day"
-            />
-          </Field>
-          <div className="ctl-limits">
-            <Field label="Minutes" hint="The run stops at this time.">
-              <input className="st-input" type="number" min={1} max={1440} value={minutes} onChange={(e) => setMinutes(e.target.value)} />
-            </Field>
-            <Field label="USD" hint="The run stops at this cost.">
-              <input className="st-input" type="number" min={0.5} max={500} step={0.5} value={usd} onChange={(e) => setUsd(e.target.value)} />
-            </Field>
-          </div>
-          <Button type="submit" disabled={reverting}>Start</Button>
-          <ErrorText text={formError} />
-        </Form>
+      {!projectRoot ? <NoProject /> : null}
+
+      {composerVisible ? (
+        <Composer
+          goal={goal}
+          minutes={minutes}
+          usd={usd}
+          error={formError}
+          canCancel={shown !== null || starting}
+          reverting={reverting}
+          onGoal={setGoal}
+          onMinutes={setMinutes}
+          onUsd={setUsd}
+          onStart={onStart}
+          onCancel={() => setComposeOpen(false)}
+          onGoalKeyDown={onGoalKeyDown}
+          ime={ime.current}
+        />
       ) : null}
 
       {starting ? (
-        <article className="ctl-record" aria-label="Run">
-          <p className="ctl-status" role="status">Starting…</p>
+        <article className="ctl-run ctl-starting" aria-label="Run" role="status" aria-live="polite">
+          <span className="ctl-spinner" aria-hidden="true" />
+          <div>
+            <StatusPill label="Starting" tone="accent" />
+            <h3>Planning the goal</h3>
+            <p className="ctl-run-note">The Controller is reading the project and building a plan. You can stop it at any time.</p>
+          </div>
           <Button tone="danger" onClick={stopController}>Stop</Button>
         </article>
       ) : null}
@@ -160,6 +232,7 @@ export default function ControllerScreen({ projectRoot }: Pick<SectionProps, "pr
           record={shown}
           view={view}
           onStop={stopController}
+          onNewRun={startNew}
           onRevert={() => void onRevert(shown)}
           reverting={reverting}
           revertLine={revertLine}
@@ -167,90 +240,259 @@ export default function ControllerScreen({ projectRoot }: Pick<SectionProps, "pr
       ) : null}
 
       {!live.busy ? (
-        <section className="ctl-past" aria-label="Past runs">
-          <h3>Past runs</h3>
-          {pastOf(past, projectRoot).length === 0 ? <p className="ctl-hint">No runs yet in this project.</p> : null}
-          <ul className="ctl-list">
-            {pastOf(past, projectRoot).map((r, i) => (
-              <li key={`${i}:${r.id}`}>
-                <Button onClick={() => { setPicked(r); setRevertLine(null); }} label={`Show run: ${goalLine(r.goal)}`}>
-                  <span className="ctl-past-goal">{goalLine(r.goal)}</span>
-                  <span className="ctl-hint">{r.status} · {new Date(r.startedAt).toLocaleString()}</span>
-                </Button>
-              </li>
-            ))}
-          </ul>
-        </section>
+        <PastRuns records={pastOf(past, projectRoot)} pickedId={picked?.id ?? null} onPick={pick} />
       ) : null}
     </section>
   );
 }
 
-function RecordView({ record, view, onStop, onRevert, reverting, revertLine }: {
+function NoProject(): ReactNode {
+  return (
+    <div className="ctl-empty ctl-empty-project" role="status">
+      <span className="ctl-empty-mark" aria-hidden="true">◇</span>
+      <div>
+        <h3>Open a project to use the Controller</h3>
+        <p className="ctl-run-note">The Controller writes into the open project and keeps its run history there.</p>
+      </div>
+    </div>
+  );
+}
+
+function Composer(p: {
+  goal: string;
+  minutes: string;
+  usd: string;
+  error: string | null;
+  canCancel: boolean;
+  reverting: boolean;
+  onGoal: (value: string) => void;
+  onMinutes: (value: string) => void;
+  onUsd: (value: string) => void;
+  onStart: () => void;
+  onCancel: () => void;
+  onGoalKeyDown: (e: KeyboardEvent<HTMLTextAreaElement>) => void;
+  ime: ImeGuard;
+}): ReactNode {
+  const ready = p.goal.trim() !== "" && !p.reverting;
+  const preset = BUDGET_PRESETS.find((b) => Number(p.minutes) === b.minutes && Number(p.usd) === b.usd);
+  return (
+    <Form onSubmit={p.onStart} label="Start a controller run" className="ctl-compose">
+      <div className="ctl-compose-main">
+        <div className="ctl-compose-head">
+          <div>
+            <p className="ctl-kicker">The goal</p>
+            <h3>What should change?</h3>
+          </div>
+          {p.canCancel ? <button type="button" className="ctl-quiet" onClick={p.onCancel}>Cancel</button> : null}
+        </div>
+        <textarea
+          className="ctl-textarea"
+          rows={5}
+          value={p.goal}
+          maxLength={MAX_GOAL_CHARS}
+          onChange={(e) => p.onGoal(e.target.value)}
+          onKeyDown={p.onGoalKeyDown}
+          onCompositionStart={p.ime.onCompositionStart}
+          onCompositionEnd={p.ime.onCompositionEnd}
+          placeholder="For example: Set the Loop schedule to 02:00 every day, then summarise what changed."
+          aria-label="Goal"
+        />
+        <div className="ctl-compose-foot">
+          <span className="ctl-key-hint"><kbd>⌘</kbd><kbd>↵</kbd> to start · <kbd>Shift</kbd><kbd>↵</kbd> for a new line</span>
+          <span className="ctl-count">{p.goal.length.toLocaleString()} / {MAX_GOAL_CHARS.toLocaleString()}</span>
+        </div>
+        <ErrorText text={p.error} />
+      </div>
+
+      <aside className="ctl-guardrails">
+        <div className="ctl-guardrails-head">
+          <p className="ctl-kicker">Guardrails</p>
+          <p className="ctl-run-note">The run stops at whichever limit is reached first.</p>
+        </div>
+        <div className="ctl-budget">
+          <label className="ctl-budget-field">
+            <span>Time</span>
+            <span className="ctl-budget-input">
+              <input type="number" min={1} max={1440} value={p.minutes} onChange={(e) => p.onMinutes(e.target.value)} aria-label="Minutes" />
+              <em>min</em>
+            </span>
+          </label>
+          <label className="ctl-budget-field">
+            <span>Spend</span>
+            <span className="ctl-budget-input">
+              <em>$</em>
+              <input type="number" min={0.5} max={500} step={0.5} value={p.usd} onChange={(e) => p.onUsd(e.target.value)} aria-label="USD" />
+            </span>
+          </label>
+        </div>
+        <div className="ctl-presets" role="group" aria-label="Budget presets">
+          {BUDGET_PRESETS.map((b) => (
+            <button
+              key={b.label}
+              type="button"
+              className="ctl-preset"
+              aria-pressed={preset?.label === b.label}
+              onClick={() => { p.onMinutes(String(b.minutes)); p.onUsd(String(b.usd)); }}
+            >
+              <strong>{b.label}</strong>
+              <span>{b.minutes} min · ${b.usd}</span>
+            </button>
+          ))}
+        </div>
+        <Button type="submit" tone="primary" disabled={!ready}>Start controller</Button>
+        <p className="ctl-safe-note">Every change is recorded and can be reverted afterwards.</p>
+      </aside>
+    </Form>
+  );
+}
+
+function RecordView({ record, view, onStop, onNewRun, onRevert, reverting, revertLine }: {
   record: ControllerRecord;
   view: ControllerView;
   onStop: () => void;
+  onNewRun: () => void;
   onRevert: () => void;
   reverting: boolean;
   revertLine: { text: string; failed: boolean } | null;
 }): ReactNode {
+  const meta = statusMeta(record, view.interrupted);
+  const total = view.steps.length;
+  const done = view.steps.filter((s) => s.state === "done").length;
+  const progress = total === 0 ? 0 : Math.round((done / total) * 100);
   return (
-    <article className="ctl-record" aria-label="Run">
-      <p className="ctl-goal-text">{view.goal}</p>
-      <p className="ctl-status" role="status" data-interrupted={view.interrupted || undefined}>{view.statusLine}</p>
-      {view.canStop ? <Button tone="danger" onClick={onStop}>Stop</Button> : null}
+    <article className="ctl-run" aria-label="Run">
+      <header className="ctl-run-head">
+        <div className="ctl-run-title">
+          <div className="ctl-run-kicker"><StatusPill label={meta.label} tone={meta.tone} /><span className="ctl-run-id">{record.id}</span></div>
+          <h3>{view.goal}</h3>
+          <p className="ctl-run-status" role="status" aria-live="polite">{view.statusLine}</p>
+          <p className="ctl-run-note">{when(record.startedAt)} · {record.limits.minutes} min / {money(record.limits.usd)} guardrails</p>
+        </div>
+        <div className="ctl-run-actions">
+          {view.canStop ? <Button tone="danger" onClick={onStop}>Stop run</Button> : <Button onClick={onNewRun}>New run</Button>}
+        </div>
+      </header>
 
-      <h3>Plan</h3>
-      {view.steps.length === 0 ? <p className="ctl-hint">No steps yet.</p> : null}
-      <ol className="ctl-steps">
-        {view.steps.map((step) => (
-          <li key={step.n} className="ctl-step" data-state={step.state}>
-            <span className="ctl-mark" aria-label={STEP_STATE_LABEL[step.state]}>{STEP_MARK[step.state]}</span>
-            <span className="ctl-step-type">{step.type}</span>
-            <span className="ctl-step-label">{step.label}</span>
-            <span className="ctl-step-detail">{step.detail}</span>
-            {step.runId !== null ? (
-              <button
-                type="button"
-                className="ctl-link"
-                onClick={() => shellBus.publish({ type: "goto-section", section: sectionForRun(runKind(record, step.n)) })}
-              >
-                open run
-              </button>
-            ) : null}
-          </li>
-        ))}
-      </ol>
+      <div className="ctl-metrics">
+        <div><span>Status</span><strong>{meta.label}</strong></div>
+        <div><span>Progress</span><strong>{done}<small> / {total} steps</small></strong></div>
+        <div><span>Elapsed</span><strong>{elapsed(record, view.canStop)}</strong></div>
+        <div><span>Spend</span><strong>{money(record.costUsd)}</strong></div>
+      </div>
+      <div className="ctl-progress" aria-label={`${done} of ${total} steps done`}>
+        <span style={{ width: `${progress}%` }} />
+      </div>
+      {record.summary ? <p className="ctl-summary">{record.summary}</p> : null}
+      {view.interrupted ? <p className="ctl-interrupted">This run stopped writing before it finished. The last recorded state is shown below.</p> : null}
+
+      <section className="ctl-section" aria-label="Plan">
+        <div className="ctl-section-head">
+          <h3>Plan</h3>
+          <span className="ctl-section-count">{total === 0 ? "Waiting for the planner" : `${total} steps`}</span>
+        </div>
+        {view.steps.length === 0 ? <p className="ctl-empty-line">The planner has not returned a plan yet.</p> : (
+          <ol className="ctl-steps">
+            {view.steps.map((step) => (
+              <li key={step.n} className="ctl-step" data-state={step.state}>
+                <span className="ctl-mark" aria-label={STEP_STATE_LABEL[step.state]}>{STEP_MARK[step.state]}</span>
+                <div className="ctl-step-body">
+                  <div className="ctl-step-title">
+                    <span className="ctl-step-label">{step.label}</span>
+                    <span className="ctl-step-type">{step.type === "run" ? "run" : "data"}</span>
+                  </div>
+                  <p className="ctl-step-detail">{step.detail}</p>
+                </div>
+                {step.runId !== null ? (
+                  <button
+                    type="button"
+                    className="ctl-link"
+                    onClick={() => shellBus.publish({ type: "goto-section", section: sectionForRun(runKind(record, step.n)) })}
+                  >
+                    Open run <span aria-hidden="true">↗</span>
+                  </button>
+                ) : null}
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
 
       {view.problems.length > 0 ? (
-        <div className="ctl-problems">
-          {view.problems.map((p, i) => <StatusBanner key={`${i}:${p}`} severity="error" message={p} />)}
-        </div>
+        <section className="ctl-section" aria-label="Problems">
+          <div className="ctl-section-head"><h3>Problems</h3><span className="ctl-section-count">{view.problems.length}</span></div>
+          <div className="ctl-problems">
+            {view.problems.map((p, i) => <StatusBanner key={`${i}:${p}`} severity="error" message={p} />)}
+          </div>
+        </section>
       ) : null}
 
-      <div className="ctl-changes-head">
-        <h3>Changes</h3>
-        {view.canRevert ? <Button onClick={onRevert} disabled={reverting}>Revert</Button> : null}
-        {view.canRevert ? <span className="ctl-hint">{REVERT_NOTE}</span> : null}
-      </div>
-      {revertLine === null ? null : revertLine.failed
-        ? <ErrorText text={revertLine.text} />
-        : <p className="ctl-hint" role="status">{revertLine.text}</p>}
-      {view.changes.length === 0 ? <p className="ctl-hint">No changes.</p> : null}
-      <ul className="ctl-changes">
-        {view.changes.map((c, i) => (
-          <li key={`${c.step}:${c.key}:${i}`}>
-            <span className="ctl-hint">step {c.step}</span> <span className="ctl-change-key">{c.key}</span> <span>{c.text}</span>
-            {c.reverted ? <span className="ctl-hint"> (reverted)</span> : null}
-          </li>
-        ))}
-      </ul>
+      <section className="ctl-section" aria-label="Changes">
+        <div className="ctl-section-head">
+          <h3>Changes</h3>
+          {view.canRevert ? <button type="button" className="ctl-quiet" onClick={onRevert} disabled={reverting}>{reverting ? "Reverting…" : "Revert data"}</button> : null}
+        </div>
+        {view.canRevert ? <p className="ctl-run-note">Puts back the data only. Work a started run did on the code is not undone.</p> : null}
+        {revertLine === null ? null : revertLine.failed
+          ? <ErrorText text={revertLine.text} />
+          : <p className="ctl-success-line" role="status">{revertLine.text}</p>}
+        {view.changes.length === 0 ? <p className="ctl-empty-line">No data changes.</p> : (
+          <ul className="ctl-changes">
+            {view.changes.map((c, i) => (
+              <li key={`${c.step}:${c.key}:${i}`}>
+                <span className="ctl-step-chip">Step {c.step}</span>
+                <code className="ctl-change-key">{c.key}</code>
+                <span className="ctl-change-text">{c.text}</span>
+                {c.reverted ? <span className="ctl-reverted">Reverted</span> : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <details className="ctl-log-box">
-        <summary>Log</summary>
-        <pre className="ctl-log">{view.log.join("\n")}</pre>
+        <summary><span>Run log</span><span className="ctl-section-count">{view.log.length} lines</span></summary>
+        {view.log.length === 0 ? <p className="ctl-empty-line">No log yet.</p> : <pre className="ctl-log">{view.log.join("\n")}</pre>}
       </details>
     </article>
+  );
+}
+
+function PastRuns({ records, pickedId, onPick }: { records: ControllerRecord[]; pickedId: string | null; onPick: (r: ControllerRecord) => void }): ReactNode {
+  return (
+    <section className="ctl-past" aria-label="Past runs">
+      <div className="ctl-section-head">
+        <h3>Recent runs</h3>
+        <span className="ctl-section-count">{records.length}</span>
+      </div>
+      {records.length === 0 ? (
+        <div className="ctl-empty ctl-empty-past">
+          <span className="ctl-empty-mark" aria-hidden="true">◷</span>
+          <div>
+            <h3>No runs yet</h3>
+            <p className="ctl-run-note">Start a goal above and its plan, changes and log will appear here.</p>
+          </div>
+        </div>
+      ) : (
+        <ul className="ctl-list">
+          {records.map((r) => {
+            const meta = statusMeta(r, isLiveStatus(r.status));
+            return (
+              <li key={r.id}>
+                <button type="button" className="ctl-past-row" data-picked={pickedId === r.id || undefined} onClick={() => onPick(r)} aria-label={`Show run: ${goalLine(r.goal)}`}>
+                  <span className="ctl-past-mark" data-tone={meta.tone} aria-hidden="true" />
+                  <span className="ctl-past-copy">
+                    <span className="ctl-past-goal">{goalLine(r.goal)}</span>
+                    <span className="ctl-past-meta">{when(r.startedAt)} · {elapsed(r)} · {money(r.costUsd)}</span>
+                  </span>
+                  <span className="ctl-past-status">{meta.label}</span>
+                  <span className="ctl-chevron" aria-hidden="true">›</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
   );
 }
 
