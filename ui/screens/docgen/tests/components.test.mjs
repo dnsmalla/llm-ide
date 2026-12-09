@@ -181,6 +181,16 @@ test("Use chat is selectable without a chat reply; Generate waits for one", asyn
   assert.doesNotMatch(box[1], /disabled/, "it can be turned on before a reply exists");
 });
 
+test("DocGen setup: the output folder has a compact + picker", async () => {
+  const store = new E.DocGenStore(fakeStoreDeps());
+  await store.setProject("/proj");
+  const env = { fs: null, notes: null };
+  const out = html(h(E.DocGenScreen, { store, env, active: true, projectRoot: "/proj", onOpenFile: noop, onOpenExternal: noop, onOpenSettings: noop, onPickExternal: noop }));
+  assert.match(out, /placeholder="llm-doc\/generated"/);
+  assert.match(out, /class="dg-btn dg-folder-add" aria-label="Choose output folder"/);
+  assert.doesNotMatch(out, />Choose outside folder…</, "the + replaces the long text button");
+});
+
 test("DocGenScreen parity: Setup delivery list is honest, no manual edit, and the inputs lock while a run is in flight", async () => {
   let release;
   const deps = fakeStoreDeps();

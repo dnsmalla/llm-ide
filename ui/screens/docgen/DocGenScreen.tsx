@@ -159,10 +159,15 @@ export function DocGenScreen(p: DocGenScreenProps): ReactNode {
             <fieldset className="dg-lock" disabled={busy}>
             <div className="dg-sidebar-use"><div><label className="dg-inline"><input type="checkbox" checked={useChat} onChange={(e) => setUseChat(e.target.checked)} /> Use chat</label><p className="dg-muted">{useChat ? (chatOutput ? "On: generate can use the latest chat reply as a source; template/command is optional." : "On: waiting for a chat reply. Generate stays disabled until there is one.") : "Off: pick a template or command and at least one source, then Generate."}</p></div></div>
             <details className="dg-side-collapse" open={isOpen("setup")} onToggle={(e) => setSection("setup", e.currentTarget.open)}><summary>SETUP</summary>
-              <label className="dg-field"><span>Output folder</span><input value={folderDraft ?? s.destination} placeholder={GENERATED_DIR} disabled={p.externalDestination !== null && p.externalDestination !== undefined} onChange={(e) => setFolderDraft(e.target.value)} onBlur={() => commitFolder(folderDraft ?? s.destination)} onKeyDown={(e) => { if (e.key === "Enter") commitFolder(folderDraft ?? s.destination); }} /><em className="dg-muted">Where generated files are saved, relative to the project.</em></label>
+              <label className="dg-field"><span>Output folder</span>
+                <div className="dg-folder-row">
+                  <input value={folderDraft ?? s.destination} placeholder={GENERATED_DIR} disabled={p.externalDestination !== null && p.externalDestination !== undefined} onChange={(e) => setFolderDraft(e.target.value)} onBlur={() => commitFolder(folderDraft ?? s.destination)} onKeyDown={(e) => { if (e.key === "Enter") commitFolder(folderDraft ?? s.destination); }} />
+                  {p.onPickExternal ? <button type="button" className="dg-btn dg-folder-add" aria-label="Choose output folder" title="Choose a folder outside the project" onClick={p.onPickExternal}>+</button> : null}
+                </div>
+                <em className="dg-muted">Where generated files are saved, relative to the project.</em>
+              </label>
               <div className="dg-bar">
                 <button type="button" className="dg-btn" disabled={p.externalDestination != null || (s.destination === GENERATED_DIR && folderDraft === null)} onClick={() => commitFolder(GENERATED_DIR)}>Use default folder</button>
-                {p.onPickExternal ? <button type="button" className="dg-btn" onClick={p.onPickExternal}>Choose outside folder…</button> : null}
                 {p.onSetServerFolder ? <ServerFolderPick onChoose={p.onSetServerFolder} /> : null}
                 {p.externalDestination && p.onClearExternal ? <button type="button" className="dg-btn" onClick={p.onClearExternal}>Use project folder</button> : null}
               </div>

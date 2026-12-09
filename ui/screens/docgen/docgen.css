@@ -91,6 +91,9 @@
 .dg-prompt { border-bottom: 1px solid var(--tok-color-border); padding-bottom: var(--tok-space-sm); display: flex; flex-direction: column; gap: 6px; }
 .dg-prompt textarea { width: 100%; box-sizing: border-box; }
 .dg-prompt-actions { display: flex; align-items: center; gap: var(--tok-space-sm); }
+.dg-folder-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.dg-folder-row input { flex: 1; min-width: 0; }
+.dg-folder-add { flex: none; width: 34px; min-height: 34px; padding: 0; font-size: 20px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; }
 .dg-prompt-actions .dg-btn { margin-left: auto; }
 .dg-center-pane { flex: 1; min-height: 0; overflow: auto; }
 .dg-inline { display: inline-flex; align-items: center; gap: 5px; color: var(--tok-color-text-muted); font-size: var(--tok-type-caption-size); }
