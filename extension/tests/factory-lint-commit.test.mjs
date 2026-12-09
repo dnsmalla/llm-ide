@@ -56,8 +56,10 @@ test('the server refuses non-test protected paths whatever the caller sends; a t
   for (const p of ['src/app.py', 'lib/util.py', 'docs/readme.md']) assert.equal(isLintProtectedPath(p), false, p);
 });
 
-test('the core and the page protect the same globs (protected.ts DEFAULT_PROTECTED_GLOBS and CI_HOOK_PROTECTED_GLOBS)', () => {
-  const src = fs.readFileSync(new URL('../../ui/screens/loop/native/protected.ts', import.meta.url), 'utf8');
+test('the core and the page protect the same globs (protected.ts DEFAULT_PROTECTED_GLOBS and CI_HOOK_PROTECTED_GLOBS)', (t) => {
+  const pagePath = new URL('../../loop-kit/packages/core/src/protected.ts', import.meta.url);
+  if (!fs.existsSync(pagePath)) { t.skip('loop-kit submodule is not checked out'); return; }
+  const src = fs.readFileSync(pagePath, 'utf8');
   const block = (name) => {
     const m = new RegExp(`export const ${name} = \\[([\\s\\S]*?)\\];`).exec(src);
     assert.ok(m, `${name} found in protected.ts`);

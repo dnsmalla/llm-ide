@@ -6,8 +6,10 @@ import type { LoopSpec } from "../../../../loop-kit/packages/generator/src/index
 export function loopFromGeneratedSpec(spec: LoopSpec, base: LoopTemplate, testCommand: string | null): LoopDefinition {
   const template = applyTemplate(base, testCommand);
   const sources = template.stages;
+  const skillSource = sources.find((s) => s.kind === "skill") ?? sources[0];
+  const testSource = sources.find((s) => s.kind === "shellCommand" || s.kind === "regressionSweep") ?? sources[sources.length - 1];
   const stages = spec.stages.map((stage, i) => {
-    const source = sources[Math.min(i, sources.length - 1)];
+    const source = stage.kind === "test" ? testSource : skillSource;
     if (!source) return null;
     return { ...structuredClone(source), id: crypto.randomUUID(), name: stage.name, prompt: stage.prompt, order: i, isDefault: false, defaultKey: null, command: stage.verify ?? source.command };
   }).filter((s): s is NonNullable<typeof s> => s !== null);

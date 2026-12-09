@@ -94,9 +94,11 @@ jobs:
             web/package-lock.json
 
       - name: Initialize graph-kit and loop-kit
+        env:
+          LOOP_KIT_TOKEN: ${{ secrets.LOOP_KIT_TOKEN }}
         run: |
           git submodule update --init graph-kit
-          git submodule update --init loop-kit
+          bash scripts/init-loop-kit.sh
 
       - name: Install dependencies
         run: |

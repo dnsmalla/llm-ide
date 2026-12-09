@@ -128,9 +128,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Check out graph-kit and loop-kit submodules
+        env:
+          LOOP_KIT_TOKEN: ${{ secrets.LOOP_KIT_TOKEN }}
         run: |
           git submodule update --init graph-kit
-          git submodule update --init loop-kit
+          bash scripts/init-loop-kit.sh
       # Central Skills ships inside the core (stage-core 1c). dnsmalla/agent-kit is private: AGENT_KIT_TOKEN is a
       # read-only token for it. Without the secret this step fails, and so would a release staged without the kit.
       - name: Check out the Central Skills submodule (.skills)

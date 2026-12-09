@@ -6,7 +6,7 @@
 //
 // The data is schema/tasks/registry.json + templates.json + prompts/*.md. The output is deterministic:
 // tasks and keys are sorted, JSON is pretty-printed, and the prompt module contains the prompt text.
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,6 +25,7 @@ export const OUTPUTS = Object.freeze({
   loopDefaults: join(ROOT, 'ui/screens/loop/native/defaults.generated.ts'),
   loopPackageTemplates: join(ROOT, 'loop-kit/packages/core/src/templates.generated.ts'),
   loopPackageDefaults: join(ROOT, 'loop-kit/packages/core/src/defaults.generated.ts'),
+  loopPackageSchema: join(ROOT, 'loop-kit/packages/core/schema/tasks/templates.json'),
 });
 
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
@@ -208,16 +209,21 @@ export function promptHash(text) {
 }
 
 export function renderAll(data = buildRegistry(), loop = buildLoopCatalog(data.prompts)) {
-  return Object.freeze({
+  const out = {
     [OUTPUTS.uiRegistry]: renderUiRegistry(data),
     [OUTPUTS.uiPrompts]: renderUiPrompts(data),
     [OUTPUTS.coreRegistry]: renderCoreRegistry(data),
     [OUTPUTS.corePrompts]: renderCorePrompts(data),
     [OUTPUTS.loopTemplates]: renderLoopTemplates(loop),
     [OUTPUTS.loopDefaults]: renderLoopDefaults(loop),
-    [OUTPUTS.loopPackageTemplates]: renderLoopTemplates(loop),
-    [OUTPUTS.loopPackageDefaults]: renderLoopDefaults(loop),
-  });
+  };
+  // The package copies exist only when the optional library is checked out.
+  if (existsSync(join(ROOT, 'loop-kit/packages/core'))) {
+    out[OUTPUTS.loopPackageTemplates] = renderLoopTemplates(loop);
+    out[OUTPUTS.loopPackageDefaults] = renderLoopDefaults(loop);
+    out[OUTPUTS.loopPackageSchema] = readFileSync(TEMPLATES_PATH, 'utf8');
+  }
+  return Object.freeze(out);
 }
 
 function checkOrWrite(write) {

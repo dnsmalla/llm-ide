@@ -61,9 +61,11 @@ jobs:
       # (graph-kit/web), so vite needs the submodule. Only that one:
       # `.skills` is not used here (same as contract-ci.yml).
       - name: Check out graph-kit and loop-kit submodules
+        env:
+          LOOP_KIT_TOKEN: ${{ secrets.LOOP_KIT_TOKEN }}
         run: |
           git submodule update --init graph-kit
-          git submodule update --init loop-kit
+          bash scripts/init-loop-kit.sh
 
       # The Loop end-to-end tests (ui/screens/loop/tests/native-loop-e2e.test.mjs) run every default loop on the
       # system-tests sample with real pytest; without both they SKIP. Linux only: one OS is enough for them.
