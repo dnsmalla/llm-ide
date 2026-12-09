@@ -51,7 +51,8 @@
         "./node_modules/@types/react-dom"
       ]
     },
-    "noImplicitAny": false
+    "noImplicitAny": false,
+    "strict": false
   },
   "include": [
     "src",
