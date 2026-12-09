@@ -195,4 +195,15 @@ test('a broken remote is "unknown", never an error', async () => {
   assert.ok(r.message);
 });
 
+test('Central Skills that is nowhere to be found and cannot be installed is an error, not "Updated: 0 added"', () => {
+  // A bundled core without its kit: the submodule install fails (no git checkout) and nothing resolves.
+  assert.deepEqual(reg.builtinSyncResult(false, null), {
+    error: 'Central Skills is not in this core and could not be installed here; update the app (or redeploy the SSH server) to get the bundled kit',
+    status: 409, code: 'SOURCE_MISSING',
+  });
+  assert.deepEqual(reg.builtinSyncResult(false, '/kit'), { ok: true, installed: false }, 'found elsewhere: usable');
+  assert.deepEqual(reg.builtinSyncResult(true, '/kit'), { ok: true, installed: true });
+});
+
 test('cleanup', () => { fs.rmSync(tmp, { recursive: true, force: true }); });
+

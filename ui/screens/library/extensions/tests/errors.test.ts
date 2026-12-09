@@ -79,4 +79,6 @@ test("a skill-kit update refused by git names the reason and the fix", () => {
   assert.match(extErrorText(diverged), /commits that are not on the remote/);
   const git = toExtApiError({ status: 400, body: { error: { code: "GIT_FAILED", message: "x" } } });
   assert.match(extErrorText(git), /git could not fetch/);
+  const missing = toExtApiError({ status: 409, body: { error: { code: "SOURCE_MISSING", message: "x" } } });
+  assert.match(extErrorText(missing), /redeploy the SSH server/);
 });

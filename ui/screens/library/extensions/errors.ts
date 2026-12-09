@@ -73,6 +73,7 @@ export const KNOWN_CODES = [
   "SOURCE_DIRTY",
   "SOURCE_DIVERGED",
   "GIT_FAILED",
+  "SOURCE_MISSING",
 ] as const;
 
 /** Rate limited: the core answers 429 (any code). */
@@ -149,6 +150,8 @@ export function extErrorText(e: ExtApiError): string {
       return "This skill kit's folder has uncommitted changes, so the update was refused to keep them. Commit or discard them with git (Details shows the folder), then update again.";
     case "SOURCE_DIVERGED":
       return "This skill kit's folder has commits that are not on the remote, so the update was refused to keep them. Push or reset them with git, then update again.";
+    case "SOURCE_MISSING":
+      return "Central Skills is not part of this core and could not be installed here. Update the app, or redeploy the SSH server from Settings, to get the bundled skills.";
     case "GIT_FAILED":
       return "git could not fetch or apply the update (network, access to the repository, or the folder's git state). Nothing was changed. Try again later.";
     case "NOT_FOUND":

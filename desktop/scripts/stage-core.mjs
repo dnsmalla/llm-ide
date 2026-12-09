@@ -223,6 +223,31 @@ if (existsSync(gk)) {
   console.warn(`warning: graph-kit CLI not found at ${gk}; code-graph generation will be unavailable`);
 }
 
+// 1c. Central Skills: the agent-kit commit this repo pins (the .skills submodule). A bundled core (the installed app,
+// and the SSH/hub bundle built from this stage) has no git checkout, so without this copy it had no Central Skills at
+// all and "Install" could not fetch them (the kit repository is private). Archived from git, so local edits in
+// .skills never ship. extension/core/skills-repo.mjs finds it as <root>/.skills.
+{
+  const kitOut = join(OUT, 'root', '.skills');
+  const tarFile = join(OUT, 'skills-kit.tar');
+  try {
+    const pin = execFileSync('git', ['rev-parse', 'HEAD:.skills'], { cwd: REPO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    execFileSync('git', ['-C', join(REPO, '.skills'), 'archive', '--format=tar', '-o', tarFile, pin], { stdio: 'ignore' });
+    mkdirSync(kitOut, { recursive: true });
+    execFileSync('tar', ['-xf', tarFile, '-C', kitOut], { stdio: 'ignore' });
+    if (VERBOSE) console.log(`Central Skills staged at ${pin.slice(0, 9)}`);
+  } catch (e) {
+    rmSync(kitOut, { recursive: true, force: true });
+    const why = `Central Skills (.skills) could not be staged: ${e.message.split('\n')[0]}. Run \`git submodule update --init .skills\``;
+    // A release must ship the kit. CI that stages like a release but has no access to the private kit repository
+    // (desktop-ci) sets LLMIDE_STAGE_SKILLS_OPTIONAL=1 and gets a warning instead.
+    if (process.env.LLMIDE_STAGE_RELEASE === '1' && process.env.LLMIDE_STAGE_SKILLS_OPTIONAL !== '1') { console.error(why); process.exit(2); }
+    console.warn(`warning: ${why}; the bundled core will have no Central Skills`);
+  } finally {
+    rmSync(tarFile, { force: true });
+  }
+}
+
 // 2. Extension source (runtime files only), then production deps.
 const copyFilter = makeCopyFilter(join(REPO, 'extension'), { skipFile: SKIP_FILE });
 for (const name of readdirSync(join(REPO, 'extension'))) {

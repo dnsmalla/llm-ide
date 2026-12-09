@@ -873,6 +873,18 @@ export async function syncBuiltin() {
     if (resolved) list[idx].version = readVersion(resolved);
     writeRegistry(list);
   }
+  return builtinSyncResult(installed, resolved);
+}
+
+/**
+ * The answer to an install/update of a missing Central Skills. Nothing installed and nothing found is an error:
+ * answering ok made the screen report "Updated: 0 added, 0 removed" while Central Skills stayed missing (a bundled
+ * core is no git checkout to install into).
+ */
+export function builtinSyncResult(installed, resolved) {
+  if (!installed && !resolved) {
+    return { error: 'Central Skills is not in this core and could not be installed here; update the app (or redeploy the SSH server) to get the bundled kit', status: 409, code: 'SOURCE_MISSING' };
+  }
   return { ok: true, installed };
 }
 

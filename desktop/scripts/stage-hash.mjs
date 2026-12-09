@@ -38,6 +38,11 @@ export function sourceHash(repo = REPO) {
   const gk = 'graph-kit/bin/graph-kit.js';
   if (existsSync(join(repo, gk))) files.push(gk);
   const outer = createHash('sha256');
+  // Central Skills ships as the commit this repo pins (stage-core 1c), so the pin is the input, not the submodule's
+  // working tree. A repo without the submodule hashes as 'none'.
+  let kitPin = 'none';
+  try { kitPin = execFileSync('git', ['rev-parse', 'HEAD:.skills'], { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { /* no .skills */ }
+  outer.update(`.skills@pin\0${kitPin}\n`);
   for (const rel of [...new Set(files)].sort()) {
     const abs = join(repo, ...rel.split('/'));
     const inner = existsSync(abs) ? createHash('sha256').update(readFileSync(abs)).digest('hex') : 'missing';

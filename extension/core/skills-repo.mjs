@@ -14,12 +14,25 @@ import { homedir } from 'node:os';
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
 
 export function resolveCentralSkillsRepo() {
+  return resolveCentralSkillsRepoFrom({ repoRoot: REPO_ROOT, home: homedir(), skillsRepo: process.env.SKILLS_REPO });
+}
+
+/**
+ * The first kit folder of: $SKILLS_REPO, the source checkout's .skills submodule, ~/skills, ~/Desktop/skills, the
+ * sync-skills cache, and last the copy a bundled core ships (stage-core 1c). The bundled copy is a plain folder (no
+ * .git): it cannot be updated, so a live clone the user keeps must win over it; it is only the fallback that makes
+ * a fresh machine or SSH server work at all.
+ */
+export function resolveCentralSkillsRepoFrom({ repoRoot, home, skillsRepo }) {
+  const own = join(repoRoot, '.skills');
+  const isCheckout = existsSync(join(own, '.git'));
   const candidates = [];
-  if (process.env.SKILLS_REPO) candidates.push(process.env.SKILLS_REPO);
-  candidates.push(join(REPO_ROOT, '.skills'));
-  candidates.push(join(homedir(), 'skills'));
-  candidates.push(join(homedir(), 'Desktop', 'skills'));
-  candidates.push(join(homedir(), '.cache', 'dnsmalla-skills'));
+  if (skillsRepo) candidates.push(skillsRepo);
+  if (isCheckout) candidates.push(own);
+  candidates.push(join(home, 'skills'));
+  candidates.push(join(home, 'Desktop', 'skills'));
+  candidates.push(join(home, '.cache', 'dnsmalla-skills'));
+  if (!isCheckout) candidates.push(own);
   for (const c of candidates) {
     try {
       if (existsSync(join(c, 'registry.yaml')) || existsSync(join(c, 'agent-tools'))) return c;

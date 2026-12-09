@@ -211,6 +211,8 @@ jobs:
         if: runner.os == 'Linux'
         env:
           LLMIDE_STAGE_RELEASE: '1'
+          # The private Central Skills kit is not checked out here; the release workflow stages it.
+          LLMIDE_STAGE_SKILLS_OPTIONAL: '1'
         run: |
           node desktop/scripts/stage-core.mjs
           node desktop/scripts/check-core-deps.mjs
