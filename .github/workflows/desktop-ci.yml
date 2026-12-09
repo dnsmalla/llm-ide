@@ -60,8 +60,10 @@ jobs:
       # The Graph screen's System page imports graph-kit's web source
       # (graph-kit/web), so vite needs the submodule. Only that one:
       # `.skills` is not used here (same as contract-ci.yml).
-      - name: Check out graph-kit submodule
-        run: git submodule update --init graph-kit
+      - name: Check out graph-kit and loop-kit submodules
+        run: |
+          git submodule update --init graph-kit
+          git submodule update --init ui/screens/loop
 
       # The Loop end-to-end tests (ui/screens/loop/tests/native-loop-e2e.test.mjs) run every default loop on the
       # system-tests sample with real pytest; without both they SKIP. Linux only: one OS is enough for them.

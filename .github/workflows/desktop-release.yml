@@ -127,8 +127,10 @@ jobs:
       RUST_VERSION: '1.99.1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - name: Check out graph-kit submodule (System page web source)
-        run: git submodule update --init graph-kit
+      - name: Check out graph-kit and loop-kit submodules
+        run: |
+          git submodule update --init graph-kit
+          git submodule update --init ui/screens/loop
       # Central Skills ships inside the core (stage-core 1c). dnsmalla/agent-kit is private: AGENT_KIT_TOKEN is a
       # read-only token for it. Without the secret this step fails, and so would a release staged without the kit.
       - name: Check out the Central Skills submodule (.skills)

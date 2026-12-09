@@ -37,6 +37,7 @@ clean-cache:
 # steps FAIL if a node_modules is absent (`ALLOW_SKIP=1` skips instead). Rust is skipped with a notice,
 # never failed, on a machine without it.
 test-desktop-node:
+	@if [ ! -f ui/screens/loop/index.tsx ]; then echo "test-desktop: Loop submodule missing; run: git submodule update --init ui/screens/loop"; [ "$(ALLOW_SKIP)" = 1 ] || exit 1; fi
 	@if [ -d desktop/node_modules ]; then \
 	  cd desktop && npm test && npm run -s check:security && node ../scripts/gen-design-tokens.mjs --check; \
 	else echo "test-desktop: desktop/node_modules missing; run: npm ci --prefix desktop"; [ "$(ALLOW_SKIP)" = 1 ] || exit 1; fi

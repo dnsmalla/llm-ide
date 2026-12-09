@@ -93,8 +93,10 @@ jobs:
             ui/kit/package-lock.json
             web/package-lock.json
 
-      - name: Initialize graph-kit
-        run: git submodule update --init graph-kit
+      - name: Initialize graph-kit and loop-kit
+        run: |
+          git submodule update --init graph-kit
+          git submodule update --init ui/screens/loop
 
       - name: Install dependencies
         run: |

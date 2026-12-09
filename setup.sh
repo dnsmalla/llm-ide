@@ -88,6 +88,15 @@ if [ -f "$REPO_ROOT/.gitmodules" ] && grep -q 'path = graph-kit' "$REPO_ROOT/.gi
     echo "✅ graph-kit ready"
 fi
 
+# 4b2. loop-kit — the Loop module (submodule). The desktop screen imports it
+# from ui/screens/loop and the desktop test suite runs its tests.
+if [ -f "$REPO_ROOT/.gitmodules" ] && grep -q 'path = ui/screens/loop' "$REPO_ROOT/.gitmodules" 2>/dev/null; then
+    echo ""
+    echo "⚙️  Fetching loop-kit (Loop module submodule)..."
+    git -C "$REPO_ROOT" submodule update --init --recursive ui/screens/loop
+    echo "✅ loop-kit ready"
+fi
+
 # 4c. Desktop app prerequisites and JS dependencies.
 # The desktop Vite build aliases `three` into graph-kit/web/node_modules
 # (desktop/vite.config.ts), and consumes ui/kit from source, so all three trees need
