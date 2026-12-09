@@ -29,8 +29,15 @@ export function describeCoreErrorFor(e: unknown, status: CoreStatus | null, fall
     const reason = coreNotReadyReason(status);
     if (reason !== null) return `The core is not ready (status: ${reason}). See the status bar.`;
   }
+  if (code === "HOST_PROOF_REQUIRED" && status?.mode === "ssh") return SSH_STALE_CORE;
   return message;
 }
+
+/**
+ * The SSH server core refused this app's desktop proof. The core outlives the app; one started by an app older than
+ * the stable SSH approval key (host_approval.rs ssh_key) keeps a key this app cannot match until it restarts.
+ */
+const SSH_STALE_CORE = "The server core was started by an earlier version of this app and does not accept it yet. In Settings → Server, press “Stop the server part”, then connect again.";
 
 /** Plain sentences for the shell's own transport codes (never server text). `null` for a code that is not one of them. */
 export function sentenceForCoreCode(code: string, status: CoreStatus | null): string | null {

@@ -148,3 +148,10 @@ test("explainCoreErrorFor gives each shell transport code its own sentence; abor
   assert.equal(explainCoreErrorFor(mk("SOMETHING"), st()), "server text sk-secret");
   assert.equal(explainCoreErrorFor("x", st(), "fb"), "fb");
 });
+
+test("HOST_PROOF_REQUIRED over SSH says to restart the server part; elsewhere the core's own message stays", () => {
+  const e = Object.assign(new Error("This route is for the desktop app only"), { code: "HOST_PROOF_REQUIRED", status: 403 });
+  const ssh = { mode: "ssh", state: "ssh", trust: "ssh_forward", link: "connected", url: "http://127.0.0.1:3500" };
+  assert.match(describeCoreErrorFor(e, ssh), /Stop the server part/);
+  assert.equal(describeCoreErrorFor(e, { mode: "local", state: "ready", trust: "spawned", url: "x" }), "This route is for the desktop app only");
+});

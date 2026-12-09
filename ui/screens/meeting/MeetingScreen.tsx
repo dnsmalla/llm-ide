@@ -13,6 +13,8 @@ import { createMeetingFlow, type FlowIo } from "./flow.ts";
 import { chosenVoice, voiceIndexFor, voiceOrder, type SoundPrefs, type Voice, type VoiceChoices } from "./speech.ts";
 
 export interface MeetingDeps {
+  /** Text for a failed core call (shell `describeCoreError`); without it the error's own message is shown. */
+  explainError?(e: unknown): string;
   /** One question to the agents (meeting-model.ts askAgent). `to` is the agent the user picked, or null. */
   ask(projectRoot: string, question: string, to: string | null, args: MeetingArgs, signal: AbortSignal): Promise<AgentReply>;
   /** Saves the chat as a meeting in the Library; resolves the core's confirmation. Aborted when the screen unmounts. */
@@ -328,7 +330,7 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
     onFailed: (e, question, to, retry) => {
       dispatch({ type: "failed" });
       if (needsFolderAllowed(e)) setBlocked({ question, to, retry });
-      else setError(e instanceof Error ? e.message : String(e));
+      else setError(deps.explainError ? deps.explainError(e) : e instanceof Error ? e.message : String(e));
     },
   };
   // The microphone writes into the message box. It is stopped when a question goes out, so that it does not write
@@ -405,7 +407,7 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
     deps.allowProject(projectRoot).then(
       // A refused round goes on from the refused agent, so the rest are asked and the Moderator still closes it.
       () => { setBlocked(null); if (!again.retry?.()) flow.ask(io, again.question, again.to); },
-      (e: unknown) => { setBlocked(null); setError(e instanceof Error ? e.message : String(e)); },
+      (e: unknown) => { setBlocked(null); setError(deps.explainError ? deps.explainError(e) : e instanceof Error ? e.message : String(e)); },
     );
   };
   const turnOf = (name: string): Turn => {

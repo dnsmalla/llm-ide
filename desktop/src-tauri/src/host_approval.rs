@@ -89,6 +89,27 @@ pub fn bus_proof() -> Result<String, String> {
     Ok(bus_proof_with(key()?))
 }
 
+/// The approval key an SSH server core is started with: derived (one-way) from the stored vault key, so it is the same
+/// on every launch. The per-launch `key()` cannot be used there: the server core outlives the app and a reconnect
+/// reuses it, so after a restart it held an older launch's key and every proof failed ("This route is for the desktop
+/// app only"). The server is given the vault key itself on every start, so this tells it nothing new.
+pub fn ssh_key(vault_key: &str) -> [u8; 32] {
+    hmac_sha256(vault_key.as_bytes(), SSH_KEY_LABEL.as_bytes())
+}
+const SSH_KEY_LABEL: &str = "llmide-ssh-approval-key/v1";
+
+/// The hex form the SSH server core is started with (`ssh_cmds::secrets_payload`): the one place both sides derive from.
+pub fn ssh_key_hex(vault_key: &str) -> String {
+    crate::fsutil::hex(&ssh_key(vault_key))
+}
+
+/// The bus proof for the SSH server core (see `ssh_key`). Reads the keychain, which can block.
+fn ssh_bus_proof() -> Result<String, String> {
+    let backend = crate::secrets::default_backend().map_err(|_| "This computer's secret store is not available.".to_string())?;
+    let stored = crate::secrets::load_or_create(backend.as_ref()).map_err(|_| "This computer's secret store is not available.".to_string())?;
+    Ok(bus_proof_with(&ssh_key(&stored.vault_key)))
+}
+
 /// Host command: the bus proof, to the main window only and only while the core is the one this app spawned and
 /// verified (`trust == spawned`, `ready`). Otherwise `None`: an adopted or unverified core never receives it.
 #[tauri::command]
@@ -100,8 +121,9 @@ pub async fn host_bus_proof(window: tauri::Window, host: tauri::State<'_, crate:
     if !proof_allowed(st.trust, st.state, st.link, &st.url) {
         return Ok(None);
     }
-    // The key comes from the OS keychain, which can block.
-    tauri::async_runtime::spawn_blocking(bus_proof)
+    // The SSH server core holds the stable SSH key, the spawned core this launch's key. Both can block (keychain).
+    let ssh = st.trust == "ssh_forward";
+    tauri::async_runtime::spawn_blocking(move || if ssh { ssh_bus_proof() } else { bus_proof() })
         .await
         .map_err(|e| crate::confirm::herr("io", format!("bus proof task failed: {e}")))?
         .map(Some)
@@ -171,6 +193,21 @@ impl Verifier {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_ssh_key_is_stable_per_install_and_is_not_the_vault_key_or_the_launch_key() {
+        let a = ssh_key("v".repeat(64).as_str());
+        assert_eq!(a, ssh_key("v".repeat(64).as_str()), "same vault key, same SSH key on every launch");
+        assert_ne!(a, ssh_key("w".repeat(64).as_str()));
+        assert_ne!(crate::fsutil::hex(&a), "v".repeat(64));
+        assert_ne!(&a, key().unwrap(), "never the per-launch key");
+        // What the server core is given (ssh_key_hex, the secrets payload) decodes to the bytes the app proves with,
+        // so the proof the core computes (HMAC(hex-decoded key, BUS_PROOF_LABEL)) equals the app's.
+        let given = ssh_key_hex("v".repeat(64).as_str());
+        let decoded: Vec<u8> = (0..given.len()).step_by(2).map(|i| u8::from_str_radix(&given[i..i + 2], 16).unwrap()).collect();
+        assert_eq!(decoded.as_slice(), &a);
+        assert_eq!(bus_proof_with(&decoded), bus_proof_with(&a));
+    }
 
     #[test]
     fn bus_proof_goes_only_to_the_spawned_core_or_the_connected_ssh_forward() {

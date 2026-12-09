@@ -458,13 +458,14 @@ pub(crate) fn bundle_in(resources: Option<&Path>, version: &str) -> Option<PathB
     ssh_session::bundle_for(version).map(PathBuf::from)
 }
 
-/// The same two secrets and approval key a local core gets, in the stdin payload the core reads. The error text is
+/// The same two secrets a local core gets plus the stable SSH approval key, in the stdin payload the core reads. The error text is
 /// fixed: the store's own messages can name keychain internals, so they are dropped here.
 fn secrets_payload() -> Result<String, FsError> {
     let unavailable = || herr("secrets_unavailable", "This computer's secret store is not available.");
     let backend = secrets::default_backend().map_err(|_| unavailable())?;
     let stored = secrets::load_or_create(backend.as_ref()).map_err(|_| unavailable())?;
-    let approval = host_approval::key_hex().map_err(|_| unavailable())?;
+    // The stable SSH key, not this launch's key: the server core outlives the app (see host_approval::ssh_key).
+    let approval = host_approval::ssh_key_hex(&stored.vault_key);
     Ok(core_host::secrets_stdin_payload(&stored.jwt_secret, &stored.vault_key, &approval))
 }
 

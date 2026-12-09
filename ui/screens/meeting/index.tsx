@@ -2,7 +2,7 @@ import "@llmide/ui-kit/styles.css";
 import "../settings/settings.css"; // the kit's Button styles (as the Explorer's memory view and the SSH dialog do)
 import "./meeting.css";
 import { useMemo } from "react";
-import { core, shellBus, type SectionProps } from "@llmide/screens/shell";
+import { core, describeCoreError, shellBus, type SectionProps } from "@llmide/screens/shell";
 import { registeredProjectId } from "../tasks/project.ts";
 import { MeetingScreen, type MeetingDeps } from "./MeetingScreen.tsx";
 import { allowProjectFolder, askAgent, meetingModelLabel, saveChat, type MeetingRunDeps } from "./meeting-model.ts";
@@ -38,6 +38,7 @@ export default function Meeting({ active, projectRoot, mode }: SectionProps) {
     writeModerator: (kind) => writeModerator(kind),
     // The Mac host starts the system's own Dictation in the focused box (as the Chat composer's mic does).
     // Not over SSH: the dictation commands are local-only there and the host would refuse them.
+    explainError: (e) => describeCoreError(e),
     dictation: {
       available: isHostAvailable() && isMacPlatform() && mode !== "ssh",
       start: () => invokeHost<void>("start_system_dictation"),
