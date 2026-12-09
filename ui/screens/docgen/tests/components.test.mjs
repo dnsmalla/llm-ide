@@ -192,8 +192,7 @@ test("DocGenScreen parity: Setup delivery list is honest, no manual edit, and th
   const env = { fs: null, notes: null };
   const props = { store, env, active: true, projectRoot: "/proj", onOpenFile: noop, onOpenExternal: noop, onOpenSettings: noop, initialViewport: 200 };
   const idle = html(h(E.DocGenScreen, props));
-  for (const name of ["Box", "Slack", "Email"]) assert.match(idle, new RegExp(`<input type="radio"[^>]*disabled=""[^>]*/> ${name}<em class="dg-muted"> Coming soon</em>`));
-  assert.match(idle, /<input type="radio"[^>]*checked=""[^>]*value="local"\/> Local folder/);
+  assert.doesNotMatch(idle, /Coming soon|Where to deliver/, "only the local output folder is offered");
   assert.match(idle, /<fieldset class="dg-lock">/, "unlocked when idle");
   assert.doesNotMatch(idle, /<button[^>]*disabled=""[^>]*>Remove</);
   const p = store.generate();

@@ -159,12 +159,6 @@ export function DocGenScreen(p: DocGenScreenProps): ReactNode {
             <fieldset className="dg-lock" disabled={busy}>
             <div className="dg-sidebar-use"><div><label className="dg-inline"><input type="checkbox" checked={useChat} onChange={(e) => setUseChat(e.target.checked)} /> Use chat</label><p className="dg-muted">{useChat ? (chatOutput ? "On: generate can use the latest chat reply as a source; template/command is optional." : "On: waiting for a chat reply. Generate stays disabled until there is one.") : "Off: pick a template or command and at least one source, then Generate."}</p></div></div>
             <details className="dg-side-collapse" open={isOpen("setup")} onToggle={(e) => setSection("setup", e.currentTarget.open)}><summary>SETUP</summary>
-              <div className="dg-field" role="radiogroup" aria-label="Where to deliver">
-                <span>Deliver to</span>
-                {OUTPUT_DESTINATIONS.map((d) => (
-                  <label key={d.id} className="dg-inline"><input type="radio" name={`dg-deliver-${store.surface}`} value={d.id} checked={d.id === "local"} disabled={!d.available} onChange={() => undefined} /> {d.label}{d.available ? null : <em className="dg-muted"> Coming soon</em>}</label>
-                ))}
-              </div>
               <label className="dg-field"><span>Output folder</span><input value={folderDraft ?? s.destination} placeholder={GENERATED_DIR} disabled={p.externalDestination !== null && p.externalDestination !== undefined} onChange={(e) => setFolderDraft(e.target.value)} onBlur={() => commitFolder(folderDraft ?? s.destination)} onKeyDown={(e) => { if (e.key === "Enter") commitFolder(folderDraft ?? s.destination); }} /><em className="dg-muted">Where generated files are saved, relative to the project.</em></label>
               <div className="dg-bar">
                 <button type="button" className="dg-btn" disabled={p.externalDestination != null || (s.destination === GENERATED_DIR && folderDraft === null)} onClick={() => commitFolder(GENERATED_DIR)}>Use default folder</button>
@@ -350,14 +344,6 @@ function SelectedSources(p: { items: readonly { key: string; name: string; kind?
     </section>
   );
 }
-
-/** Delivery choices as on the Mac's Setup: only the local folder is wired; the others are shown and disabled. */
-const OUTPUT_DESTINATIONS: readonly { id: string; label: string; available: boolean }[] = [
-  { id: "local", label: "Local folder", available: true },
-  { id: "box", label: "Box", available: false },
-  { id: "slack", label: "Slack", available: false },
-  { id: "email", label: "Email", available: false },
-];
 
 function PromptBar(p: { surface: "doc" | "visual"; prompt: string; sourceCount: number; hasShape: boolean; missing: string | null; fit: FitReport | null; run: RunState; useChat: boolean; chatReply: string | null; chatSaved: { reply: string; path: string } | null; chatSaveError: Failure | null; onSaveChat: () => void; onPrompt: (text: string) => void; onGenerate: () => void; onCancel: () => void }): ReactNode {
   const busy = p.run.phase === "reading" || p.run.phase === "generating";
