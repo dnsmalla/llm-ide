@@ -30,6 +30,8 @@ import type { ProcessId } from "./processes.ts";
 import { StructurePanel } from "./StructurePanel";
 import { ProcessPicker } from "./ProcessPicker";
 import { SaveTemplatePanel } from "./SaveTemplatePanel";
+import { GenerateLoopPanel } from "./GenerateLoopPanel";
+import type { LoopSpec } from "../../../../loop-kit/packages/generator/src/index.ts";
 import { detectProjectTestCommand, detectTestCommand } from "./environment.ts";
 import { runStatusCode, type RunnerDeps } from "./runner.ts";
 import { runLoopWithDriver, stepDriverOf, withBaselineFor } from "./loop-drivers.ts";
@@ -253,6 +255,7 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
   const [customTemplates, setCustomTemplates] = useState(customLoad.templates);
   /** Stored recipes could not be read, so saving and deleting are refused until the user resets them. */
   const [templatesUnreadable, setTemplatesUnreadable] = useState(customLoad.problem !== null);
+  const [generatePanel, setGeneratePanel] = useState(false);
   /** The Loops column's template panels: saving the selected loop, or the list of saved templates. */
   const [templatePanel, setTemplatePanel] = useState<"save" | "manage" | null>(null);
   const [templateError, setTemplateError] = useState<string | null>(null);
@@ -558,6 +561,31 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
     });
     setSelectedLoopId(id);
     setSelectedStageId(null);
+  };
+
+  const applyGeneratedLoop = (spec: LoopSpec) => {
+    const base = BUILT_IN_TEMPLATES.find((t) => t.id === "skill-loop") ?? BUILT_IN_TEMPLATES[0];
+    if (!base) return;
+    const template = applyTemplate(base, testCommand);
+    const stages = template.stages;
+    const config = {
+      ...template,
+      stages: spec.stages.map((stage, i) => {
+        const source = stages[Math.min(i, stages.length - 1)];
+        if (!source) return null;
+        return { ...structuredClone(source), id: crypto.randomUUID(), name: stage.name, prompt: stage.prompt, order: i, isDefault: false, defaultKey: null, command: stage.verify ?? source.command };
+      }).filter((s): s is NonNullable<typeof s> => s !== null),
+      maxIterations: spec.limits.maxIterations,
+      maxRepairsPerStage: spec.limits.maxRepairsPerStage,
+      wallClockBudgetSeconds: spec.limits.wallClockMinutes > 0 ? spec.limits.wallClockMinutes * 60 : null,
+    };
+    const id = crypto.randomUUID();
+    mutateStore((s) => s.loops.push({ id, name: spec.name, isPrimary: false, goal: spec.goal, acceptanceCriteria: spec.acceptanceCriteria.join("\n"), scopeGlobs: [], inputPath: "", defaultKey: null, runsOnSchedule: false, config }));
+    setSelectedLoopId(id);
+    setSelectedStageId(null);
+    setGeneratePanel(false);
+    setTab("steps");
+    setNotice(`Generated “${spec.name}” with loop-kit.`);
   };
 
   const duplicateLoop = () => {
@@ -1075,6 +1103,7 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
           <button type="button" className="loop-btn" disabled={loop.isPrimary} onClick={setPrimary}>★ Primary</button>
           <button type="button" className="loop-btn" disabled={isManualOnly(loop)} title={isManualOnly(loop) ? "Manual-only: it applies code" : "Include in the scheduled run"} onClick={() => patchLoop((l) => { l.runsOnSchedule = !l.runsOnSchedule; })}>{loop.runsOnSchedule ? "◷ Scheduled" : "◷ Schedule"}</button>
           <button type="button" className="loop-btn" onClick={duplicateLoop}>Duplicate</button>
+          <button type="button" className="loop-btn" onClick={() => { setTemplateError(null); setGeneratePanel((v) => !v); }}>Generate loop</button>
           {loop.defaultKey === null ? <button type="button" className="loop-btn" onClick={() => { setTemplateError(null); setTemplatePanel(templatePanel === "save" ? null : "save"); }}>Save as my template</button> : null}
           {customTemplates.length > 0 ? <button type="button" className="loop-btn" onClick={() => { setTemplateError(null); setTemplatePanel(templatePanel === "manage" ? null : "manage"); }}>Manage my templates</button> : null}
           {templatesUnreadable ? <button type="button" className="loop-btn" title="Saved templates could not be read, so saving and deleting are refused" onClick={() => setAsk({ key: "reset-templates", label: "Reset custom templates", text: "Reset custom templates? The stored recipes are kept as a backup in this app's storage, and the list starts empty." })}>Reset custom templates</button> : null}
@@ -1082,6 +1111,7 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
         </div>
         {ask?.key === `loop:${loop.id}` ? <ConfirmBar ask={ask} run={deleteLoop} onDone={() => setAsk(null)} /> : null}
         {ask?.key === "reset-templates" ? <ConfirmBar ask={ask} run={resetTemplates} onDone={() => setAsk(null)} /> : null}
+        {generatePanel ? <GenerateLoopPanel testCommand={testCommand} onApply={applyGeneratedLoop} onClose={() => setGeneratePanel(false)} /> : null}
         {templatePanel === "save" && loop.defaultKey === null ? <SaveTemplatePanel key={loop.id} initialName={loop.name} error={templateError} onSave={saveTemplate} onCancel={() => setTemplatePanel(null)} /> : null}
         {templatePanel === "manage" ? <div className="loop-confirm" role="region" aria-label="My templates">
           {customTemplates.length === 0 ? <p className="loop-native-hint">No saved templates.</p> : <ul className="loop-list">{customTemplates.map((t) => <li key={t.id}><div className="loop-inline"><span className="loop-row-name" title={t.summary}>{t.name}</span><span className="loop-spacer" /><button type="button" className="loop-btn" onClick={() => setAsk({ key: `tpl:${t.id}`, label: "Delete template", text: `Delete the template “${t.name}”? Loops already made from it are not changed.` })}>Delete</button></div>{ask?.key === `tpl:${t.id}` ? <ConfirmBar ask={ask} run={() => removeTemplate(t.id)} onDone={() => setAsk(null)} /> : null}</li>)}</ul>}
@@ -1142,6 +1172,7 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
                 {loop.isPrimary ? <span className="loop-chip" data-tone="accent">Primary</span> : null}
                 {loop.runsOnSchedule ? <span className="loop-chip" data-tone="accent">Scheduled</span> : null}
                 {isCheckOnlyLoop(loop) ? <span className="loop-chip" title={CHECK_ONLY_REASON}>Check only</span> : null}
+                <span className="loop-chip" data-tone="accent" title="Generated and validated by loop-kit">loop-kit</span>
               </div>
               <p className="loop-head-desc">{loop.goal ?? "No description yet. Add one in Overview."}</p>
             </div>
