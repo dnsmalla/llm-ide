@@ -444,6 +444,18 @@ test('runLoopAgent: outputSchema becomes an outputFormat on the query, absent ot
   assert.equal('outputFormat' in capture.options, false);
   assert.deepEqual(plain.structured, { n: 3 }, 'the SDK still returned structured output');
 
+  const planCapture = {};
+  const planQuery = (prompt, options) => {
+    planCapture.options = options;
+    return (async function* () {
+      yield { type: 'result', subtype: 'success', result: 'ok', structured_output: { n: 3 } };
+    })();
+  };
+  const planOnly = await runLoopAgent({ message: 'x', root: REPO, userId: user.id, readOnly: true, planOnly: true, outputSchema: schema, queryFactory: planQuery }, noSkill);
+  assert.deepEqual(planCapture.options.tools, [], 'the planner gets no file tools');
+  assert.deepEqual(planCapture.options.mcpServers, {}, 'the planner gets no code-search server');
+  assert.deepEqual(planOnly.structured, { n: 3 });
+
   const none = await runLoopAgent({ message: 'x', root: REPO, userId: user.id, outputSchema: schema, queryFactory: resultQuery({ subtype: 'success', result: 'ok' }) }, noSkill);
   assert.equal(none.structured, null, 'no structured_output in the result gives null');
 
@@ -532,6 +544,13 @@ test('route: without outputSchema the engine gets none and the 200 has no struct
   assert.equal(res.statusCode, 200, res._body);
   assert.equal('outputSchema' in seen, false);
   assert.equal('structured' in res.json(), false);
+});
+
+test('route: planOnly is readOnly and never reaches the engine otherwise', async () => {
+  const no = makeRes();
+  await handleLoopAgentRoutes(makeReq({ body: { message: 'x', repoRoot: REPO, planOnly: true } }), no, { userId: user.id }, { runAgent: async () => ({}) });
+  assert.equal(no.statusCode, 400);
+  assert.match(no.json().error.message, /planOnly requires readOnly/);
 });
 
 test('route: an invalid outputSchema answers 400 naming it, and the engine is never called', async () => {

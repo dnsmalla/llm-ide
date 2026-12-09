@@ -120,6 +120,7 @@ export async function planOnce(input: PlanInput, core: Pick<CoreClient, "request
         repoRoot: input.repoRoot,
         role: "plan",
         readOnly: true,
+        planOnly: true,
         outputSchema: PLAN_SCHEMA,
         remainingRunUsd: input.remainingUsd,
         timeoutMs: PLANNER_TIMEOUT_MS,

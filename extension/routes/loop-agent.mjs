@@ -234,6 +234,14 @@ export async function handleLoopAgentRoutes(req, res, { userId } = {}, deps = {}
     return validationError(res, 'readOnly cannot be combined with writeScope', 'invalid_read_only');
   }
   const readOnly = body.readOnly === true ? true : undefined;
+  if (body.planOnly != null && typeof body.planOnly !== 'boolean') {
+    return validationError(res, 'planOnly must be a boolean', 'invalid_plan_only');
+  }
+  // A plan-only run gets no file or search tools: the Controller gives the planner every list it needs.
+  const planOnly = body.planOnly === true ? true : undefined;
+  if (planOnly === true && readOnly !== true) {
+    return validationError(res, 'planOnly requires readOnly', 'invalid_plan_only');
+  }
   // API 171: a structured answer. Presence is `!== undefined` so an explicit null is refused, not ignored.
   if (body.outputSchema !== undefined && (!body.outputSchema || typeof body.outputSchema !== 'object' || Array.isArray(body.outputSchema)
     || body.outputSchema.type !== 'object' || Buffer.byteLength(JSON.stringify(body.outputSchema)) > MAX_OUTPUT_SCHEMA_BYTES)) {
@@ -352,6 +360,7 @@ export async function handleLoopAgentRoutes(req, res, { userId } = {}, deps = {}
       writeScope,
       denyWrite,
       readOnly,
+      ...(planOnly ? { planOnly } : {}),
       authorityCheck,
       projectId,
       remainingRunUsd,

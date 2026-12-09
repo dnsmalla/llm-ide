@@ -73,6 +73,7 @@ test("the request is read-only, schema-bound and capped", async () => {
   assert.equal(core.calls[0].opts.method, "POST");
   assert.equal(core.calls[0].opts.timeoutMs, PLANNER_TIMEOUT_MS + AGENT_TRANSPORT_GRACE_MS);
   assert.equal(body.readOnly, true);
+  assert.equal(body.planOnly, true, "the planner gets no file tools");
   assert.equal(body.role, "plan");
   assert.deepEqual(body.outputSchema, PLAN_SCHEMA);
   assert.equal(body.remainingRunUsd, 3);

@@ -518,7 +518,7 @@ export async function runLoopAgent(
   {
     message, skills, root, extraRoots = [], userId, language, model, provider, abortController,
     authorityCheck = null, allowAmbientAuth = false, queryFactory = sdkQueryFactory, readOnly = false, writeScope = null, denyWrite = null,
-    projectId = null, budget = resolveMaxBudgetUsd, remainingRunUsd = null, outputSchema = null,
+    projectId = null, budget = resolveMaxBudgetUsd, remainingRunUsd = null, outputSchema = null, planOnly = false,
   } = {},
   { readSkill = readSkillInstructions } = {},
 ) {
@@ -684,16 +684,18 @@ export async function runLoopAgent(
     // No operator settings, no user MCP, no plugins, no claude.ai connectors —
     // only the in-process, read-only code-search server.
     settingSources: [],
-    mcpServers: { llmide: loopCodeSearchServer(userId, roots) },
+    mcpServers: planOnly ? {} : { llmide: loopCodeSearchServer(userId, roots) },
     // ONLY the server above: settingSources [] alone does not drop .mcp.json /
     // user-scope / plugin servers, and `mcp__*` can no longer be denied
     // wholesale (it would hide find-code too).
     strictMcpConfig: true,
-    tools: readOnly ? LOOP_AGENT_TOOLS.filter((t) => !WRITE_TOOLS.has(t)) : [...LOOP_AGENT_TOOLS],
+    tools: planOnly ? [] : readOnly ? LOOP_AGENT_TOOLS.filter((t) => !WRITE_TOOLS.has(t)) : [...LOOP_AGENT_TOOLS],
     // Nothing is pre-approved: every call the SDK would ask about reaches
     // canUseTool, which applies the confinement rule.
     allowedTools: [],
-    disallowedTools: readOnly ? [...LOOP_AGENT_DISALLOWED, ...WRITE_TOOLS] : [...LOOP_AGENT_DISALLOWED],
+    disallowedTools: planOnly
+      ? [...LOOP_AGENT_DISALLOWED, ...LOOP_AGENT_TOOLS]
+      : readOnly ? [...LOOP_AGENT_DISALLOWED, ...WRITE_TOOLS] : [...LOOP_AGENT_DISALLOWED],
     permissionMode: 'default',
     canUseTool,
     // + the native-tool output cap (tool-output-cap.mjs) — a no-op for this
