@@ -48,7 +48,7 @@ test("a malformed reply, a null reply or a host error yields no proof", async ()
   }
 });
 
-test("over SSH: only a connected, verified forward, and only to run the agent meeting task", async () => {
+test("over SSH: only a connected, verified forward, and only to run the agent meeting or an Auto Task", async () => {
   // The real SSH status shape: state "ssh" (never "ready"), trust "ssh_forward", link + url.
   const ssh = (o = {}) => ({ mode: "ssh", state: "ssh", trust: "ssh_forward", link: "connected", url: "http://127.0.0.1:3500", restarts: 0, pid: null, ...o });
   const m = make(ssh());
@@ -56,8 +56,9 @@ test("over SSH: only a connected, verified forward, and only to run the agent me
   assert.deepEqual(m.calls, ["host_bus_proof"]);
   assert.equal(m.store.get("/kb/tasks/meeting.repo_status/run"), PROOF);
   assert.equal(m.store.get("/kb/tasks/meeting%2Erepo_status/run"), PROOF, "decoded like the core decodes it");
-  // Other tasks behind the same route can file issues or run agents: closed over SSH.
-  for (const p of ["/kb/tasks/issues.from_notes/run", "/kb/tasks/issues.implement/run", "/kb/tasks/sources.update/run", "/kb/tasks/%E0/run",
+  // Tasks outside the allowlist (issues.implement runs through the desktop; Loop stages run only inside a Loop): closed.
+  for (const p of ["/kb/tasks/plan.status/run", "/kb/tasks/review.code/run", "/kb/tasks/issues.from_notes/run"]) assert.equal(m.store.get(p), PROOF, `Auto Task ${p}`);
+  for (const p of ["/kb/tasks/issues.implement/run", "/kb/tasks/loop.plan/run", "/kb/tasks/%E0/run",
     "/kb/issues/create", "/kb/loop/ship", "/host-api/pin", "/kb/self-heal/runs", "/kb/bus/claim", "/kb/tasks", "/kb/tasks/meeting.repo_status/run/extra"]) {
     assert.equal(m.store.get(p), null, p);
   }

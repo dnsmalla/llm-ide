@@ -110,7 +110,7 @@ pub async fn host_bus_proof(window: tauri::Window, host: tauri::State<'_, crate:
 
 /// The cores that may receive the bus proof: the one this app spawned (ready), and the SSH server core this app
 /// started with the same approval key (`ssh_cmds::secrets_payload`) while its forward is verified and connected (the
-/// UI's `sshForwardReady`). The UI sends it to an SSH core only to run the agent meeting task (`bus-proof.ts` SSH_PROOF_TASKS). Never an
+/// UI's `sshForwardReady`). The UI sends it to an SSH core only to run the agent meeting or an Auto Task (`ssh-proof-tasks.ts`). Never an
 /// adopted core or a hub: neither was given this Mac's key.
 fn proof_allowed(trust: &str, state: crate::core_host::Phase, link: Option<&str>, url: &str) -> bool {
     use crate::core_host::Phase;

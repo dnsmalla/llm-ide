@@ -6,15 +6,16 @@
 //
 // SSH mode: the server core was started with this Mac's approval key (ssh_cmds.rs secrets_payload), so the proof gives
 // it nothing new. It is still released only while the forward is verified and connected (`sshForwardReady`), and only
-// to run one of `SSH_PROOF_TASKS` (the agent meeting). Other tasks behind the same route can file issues or run agents
-// (issues.from_notes, issues.implement), so they and every other desktop-class route (issue writes, Loop ship, phone
-// pairing, Self-Heal, the command bus) stay closed over SSH.
+// to run one of `SSH_PROOF_TASKS` (ssh-proof-tasks.ts: the agent meeting and the Auto Tasks that run on the core).
+// Every other desktop-class route (issue writes from the Issues screen, Loop ship, phone pairing, Self-Heal, the
+// command bus) stays closed over SSH.
 import { sshForwardReady, type CoreStatus } from "./host";
+import { SSH_PROOF_TASKS } from "./ssh-proof-tasks";
+
+export { SSH_PROOF_TASKS };
 
 const PROOF = /^[0-9a-f]{64}$/;
 
-/** The registry tasks an SSH server core may run with the proof: the agent meeting only. */
-export const SSH_PROOF_TASKS: ReadonlySet<string> = new Set(["meeting.repo_status"]);
 
 /** True for `POST /kb/tasks/<id>/run` of an allowed task. The id is compared decoded, as the core decodes it. */
 export function sshProofAllowed(path: string): boolean {
