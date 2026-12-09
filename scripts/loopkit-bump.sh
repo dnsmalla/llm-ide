@@ -1,0 +1,197 @@
+#!/usr/bin/env bash
+# loop-kit bump: push loop-kit's main, move the submodule gitlink (the one loop-kit
+# pin) to its HEAD and verify it on the remote. Run through make:
+#
+#   make loopkit-bump DRY_RUN=1                 print every step, change nothing
+#   make loopkit-bump                           bump the pin, stage it, do not commit
+#   make loopkit-bump COMMIT=1                  …and commit the bump
+#   make loopkit-bump TAG=1.7.0 YES=1 COMMIT=1  also tag loop-kit 1.7.0 and push the tag
+#
+# Environment:
+#   COMMIT=1      commit the staged bump (message: chore(loop-kit): bump pin …)
+#   COAUTHOR=…    the Co-Authored-By trailer value, "Name <email>" (default: Claude Sonnet 5.5)
+#
+# Preconditions (checked before anything is pushed or written):
+#   - llm-ide tree: no changes to tracked files other than the ones this script
+#     edits (the gitlink)
+#   - loop-kit worktree clean, on main, and its HEAD is origin/main or ahead of it
+#     (the push is a fast-forward)
+#   - with TAG: X.Y.Z plain semver above every existing tag, no local tag of that
+#     name, a `## [X.Y.Z]` heading in loop-kit's CHANGELOG.md at HEAD, and YES=1
+#     (pushing a tag runs loop-kit's release workflow, which can publish outside
+#     this repo)
+#
+# Rerunning is the recovery path. If a run fails after loop-kit was pushed, rerun
+# `make loopkit-bump`: the pin is already at loop-kit's HEAD, so the run skips
+# the move but still verifies the pin and the staging
+# before it says "nothing to bump".
+#
+# The tag is created only after the bump has verified (pin check), so a
+# failed check never leaves a published release behind. DRY_RUN never fetches or
+# pushes; it only reads, so its output is what a real run would do.
+# Bash 3.2 compatible (the macOS default): no arrays, no mapfile.
+set -Eeuo pipefail
+
+ROOT="$(git rev-parse --show-toplevel)"
+GK="$ROOT/ui/screens/loop"
+SUB_REL="ui/screens/loop"
+DRY_RUN="${DRY_RUN:-}"
+COMMIT="${COMMIT:-}"
+TAG="${TAG:-}"
+YES="${YES:-}"
+COAUTHOR="${COAUTHOR:-Claude Sonnet 5.5 <noreply@anthropic.com>}"
+TRAILER="Co-Authored-By: $COAUTHOR"
+GK_ON_REMOTE=""   # set to the loop-kit sha once origin/main is known to hold it
+
+say() { printf 'loopkit-bump: %s\n' "$*"; }
+die() { printf 'loopkit-bump: FAIL: %s\n' "$*" >&2; exit 1; }
+
+# Any unexpected failure lands here, so the operator knows where things stand.
+on_err() {
+  local status=$?
+  printf 'loopkit-bump: FAILED (exit %s) — see the last step above.\n' "$status" >&2
+  if [ -n "$GK_ON_REMOTE" ]; then
+    printf 'loopkit-bump: loop-kit was pushed at %s; re-run `make loopkit-bump` to finish.\n' "$GK_ON_REMOTE" >&2
+    printf '              The rerun skips the pin moves and verifies the rest before it stops.\n' >&2
+  else
+    printf 'loopkit-bump: nothing was pushed; fix the cause above and re-run `make loopkit-bump`.\n' >&2
+  fi
+  exit "$status"
+}
+trap on_err ERR
+
+# run CMD… — executes, or only prints in dry-run.
+run() {
+  if [ -n "$DRY_RUN" ]; then
+    printf 'loopkit-bump: [dry-run] %s\n' "$*"
+  else
+    printf 'loopkit-bump: + %s\n' "$*"
+    "$@"
+  fi
+}
+
+if [ -n "$DRY_RUN" ]; then say "DRY RUN — nothing will be pushed, written or committed"; fi
+
+# ---- preconditions ----------------------------------------------------------
+[ -e "$GK/.git" ] || die "$SUB_REL is not checked out (git submodule update --init $SUB_REL)"
+
+if [ -n "$TAG" ]; then
+  printf '%s' "$TAG" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || die "TAG must be plain X.Y.Z, got '$TAG'"
+  git -C "$GK" rev-parse -q --verify "refs/tags/$TAG" >/dev/null \
+    && die "loop-kit already has a local tag $TAG; pick the next version"
+fi
+
+# llm-ide: tracked changes only; untracked files (.build*/) are ignored.
+allowed_re='^ui/screens/loop$'
+dirty="$(git -C "$ROOT" diff --name-only HEAD | grep -Ev "$allowed_re" || true)"
+[ -z "$dirty" ] || die "llm-ide has uncommitted changes outside the files this script edits:
+$dirty
+  commit or stash them first"
+
+# loop-kit: clean, on main.
+gk_branch="$(git -C "$GK" rev-parse --abbrev-ref HEAD)"
+[ "$gk_branch" = "main" ] || die "loop-kit is on '$gk_branch', not main"
+gk_dirty="$(git -C "$GK" status --porcelain --untracked-files=no)"
+[ -z "$gk_dirty" ] || die "loop-kit worktree has uncommitted changes; commit or stash them in $SUB_REL first"
+
+NEW="$(git -C "$GK" rev-parse HEAD)"
+SUBJECT="$(git -C "$GK" log -1 --format=%s "$NEW")"
+SHORT="$(git -C "$GK" rev-parse --short=7 "$NEW")"
+
+# Remote main (read-only query; no fetch). The push is a fast-forward iff the
+# remote tip is an ancestor of HEAD.
+REMOTE_MAIN="$(git -C "$GK" ls-remote origin refs/heads/main | cut -f1)"
+[ -n "$REMOTE_MAIN" ] || die "could not read origin/main of loop-kit (network?)"
+if [ "$REMOTE_MAIN" != "$NEW" ]; then
+  git -C "$GK" cat-file -e "$REMOTE_MAIN^{commit}" 2>/dev/null \
+    || die "origin/main ($REMOTE_MAIN) is not in the local loop-kit checkout; run: git -C $SUB_REL fetch origin"
+  git -C "$GK" merge-base --is-ancestor "$REMOTE_MAIN" "$NEW" \
+    || die "loop-kit local main has diverged from origin/main (or is behind it); reconcile it before bumping"
+fi
+
+OLD="$(git -C "$ROOT" ls-tree HEAD -- "$SUB_REL" | awk '$1 == "160000" {print $3}')"
+[ -n "$OLD" ] || die "no loop-kit gitlink at $SUB_REL in HEAD"
+
+if [ -n "$TAG" ]; then
+  latest="$( { git -C "$GK" tag -l; git -C "$GK" ls-remote --tags origin | cut -f2 | sed 's#refs/tags/##; s/\^{}$//'; } \
+    | sed 's/^v//' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | uniq | tail -1)"
+  [ -n "$latest" ] || latest="0.0.0"
+  top="$(printf '%s\n%s\n' "$latest" "$TAG" | sort -V | tail -1)"
+  if [ "$top" != "$TAG" ] || [ "$TAG" = "$latest" ]; then
+    die "TAG $TAG must be greater than the latest loop-kit tag $latest"
+  fi
+  git -C "$GK" show "$NEW:CHANGELOG.md" | grep -Eq "^## \[${TAG//./\\.}\]" \
+    || die "loop-kit CHANGELOG.md at $SHORT has no '## [$TAG]' heading; add the release notes first"
+  if [ -z "$YES" ] && [ -z "$DRY_RUN" ]; then
+    die "TAG=$TAG pushes a tag that triggers loop-kit's release workflow; rerun with YES=1 to confirm"
+  fi
+fi
+
+say "llm-ide pin: $OLD -> $NEW ($SHORT: $SUBJECT)"
+[ -n "$TAG" ] && say "release tag: $TAG (loop-kit $NEW)"
+
+# A rerun after a failed bump finds the pin already moved. It still verifies
+# every step below; it never says "nothing to bump" on faith.
+RESUME=""
+if [ "$OLD" = "$NEW" ] && [ -z "$TAG" ]; then
+  RESUME=1
+  say "llm-ide already pins $SHORT: resuming the bump to verify each step (a rerun after a failure lands here)"
+fi
+
+# ---- (a) push loop-kit --------------------------------------------------------
+if [ "$REMOTE_MAIN" = "$NEW" ]; then
+  say "(a) origin/main already at $SHORT; no push needed"
+  GK_ON_REMOTE="$NEW"
+else
+  say "(a) push loop-kit main"
+  run git -C "$GK" push origin main
+  GK_ON_REMOTE="$NEW"
+fi
+
+# ---- (c) stage the gitlink at loop-kit's HEAD ---------------------------------
+idx_gitlink="$(git -C "$ROOT" ls-files -s -- "$SUB_REL" | awk '{print $2}')"
+if [ "$idx_gitlink" != "$NEW" ]; then
+  say "(c) stage the gitlink at $SHORT"
+  run git -C "$ROOT" add "$SUB_REL"
+else
+  say "(c) gitlink already staged at $SHORT"
+fi
+
+# ---- (e) verify the pin on the remote -------------------------------------------
+if [ -n "$DRY_RUN" ]; then
+  printf 'loopkit-bump: [dry-run] make -C %s loopkit-pin-check ONLINE=1\n' "$ROOT"
+else
+  make -C "$ROOT" loopkit-pin-check ONLINE=1
+fi
+if [ -n "$RESUME" ]; then
+  say "nothing to bump: llm-ide already pins $SHORT, and the pin and staging were verified above"
+fi
+
+# ---- (e2) release tag, after verification ---------------------------------------
+if [ -n "$TAG" ]; then
+  say "(e2) tag loop-kit $TAG and push the tag"
+  run git -C "$GK" tag -a "$TAG" -m "loop-kit $TAG" "$NEW"
+  run git -C "$GK" push origin "refs/tags/$TAG"
+fi
+
+# ---- (f) summary and commit ---------------------------------------------------
+MSG="chore(loop-kit): bump pin to $SHORT — $SUBJECT"
+say "(f) suggested commit message:"
+printf '    %s\n\n    %s\n' "$MSG" "$TRAILER"
+if [ -n "$COMMIT" ]; then
+  if [ -n "$DRY_RUN" ]; then
+    printf 'loopkit-bump: [dry-run] git commit -m <message above> (only if something is staged)\n'
+  elif git -C "$ROOT" diff --cached --quiet; then
+    say "nothing staged, so nothing to commit"
+  else
+    git -C "$ROOT" commit -q -m "$MSG" -m "$TRAILER"
+    say "committed: $(git -C "$ROOT" log -1 --format='%h %s')"
+  fi
+else
+  if [ -n "$DRY_RUN" ]; then
+    say "would stage the bump, not commit it (COMMIT=1 commits)"
+  else
+    say "staged, not committed. Review with: git -C $ROOT diff --cached --stat"
+  fi
+fi
+say "done${DRY_RUN:+ (dry run)}"
