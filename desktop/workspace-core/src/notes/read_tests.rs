@@ -91,6 +91,15 @@ fn lists_note_files_in_stable_path_order_and_skips_the_rest() {
 }
 
 #[test]
+fn lists_a_generated_html_slide_in_llm_doc() {
+    let root = scratch("html-slide");
+    mk(&root, "llm-doc/generated/document-20261209.html", "<!DOCTYPE html><html></html>");
+    mk(&root, "llm-doc/generated/document-20261209.md", "# doc");
+    let (rels, _) = all(&root, 100);
+    assert_eq!(rels, ["llm-doc/generated/document-20261209.html", "llm-doc/generated/document-20261209.md"]);
+}
+
+#[test]
 fn paging_never_repeats_or_drops_an_entry_at_any_page_size() {
     let root = scratch("paging");
     for d in 0..7 {
@@ -294,7 +303,7 @@ fn heads_are_bounded_per_file_and_per_batch() {
 
 #[test]
 fn note_names() {
-    for ok in ["a.md", "A.MD", "a.markdown", "raw.txt", "x.y.md"] {
+    for ok in ["a.md", "A.MD", "a.markdown", "raw.txt", "x.y.md", "slide.html"] {
         assert!(is_note_name(ok), "{ok}");
     }
     for bad in ["a.partial.md", ".md", "a", "a.png", "a.md.bak"] {

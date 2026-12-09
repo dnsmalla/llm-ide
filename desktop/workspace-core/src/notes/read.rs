@@ -128,7 +128,7 @@ pub fn read_heads(root: &Path, rels: &[String], head_max: usize) -> Result<Vec<N
 
 // ---- list ------------------------------------------------------------------------------------
 
-pub const NOTE_EXTS: [&str; 3] = ["md", "markdown", "txt"];
+pub const NOTE_EXTS: [&str; 4] = ["md", "markdown", "txt", "html"];
 
 pub fn is_note_name(name: &str) -> bool {
     if name.ends_with(".partial.md") {
