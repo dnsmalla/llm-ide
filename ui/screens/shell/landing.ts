@@ -7,7 +7,7 @@ import { isSectionEnabled, type AppFeature } from "./features";
  * Sections that can be the project home. The Mac offers any toolbar section (default Code Graph); the desktop
  * default is Explorer, the first section with real content in a fresh project (Code Graph needs a scan first).
  */
-export const HOME_CHOICES: readonly SectionId[] = ["explorer", "graph", "library", "chat", "docgen", "visual"];
+export const HOME_CHOICES: readonly SectionId[] = ["explorer", "graph", "library", "chat", "docgen"];
 export const DEFAULT_HOME: SectionId = "explorer";
 
 const HOME_KEY = "llmide.home";
@@ -20,6 +20,7 @@ export function isHomeChoice(v: unknown): v is SectionId {
 export function readHome(): SectionId {
   try {
     const v = globalThis.localStorage?.getItem(HOME_KEY);
+    if (v === "visual") return "docgen"; // an old home choice now opens the Doc Gen section
     return isHomeChoice(v) ? v : DEFAULT_HOME;
   } catch {
     return DEFAULT_HOME;

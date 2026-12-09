@@ -45,7 +45,6 @@ if (typeof __FEATURE_GANTT_ISSUES__ === "undefined" || __FEATURE_GANTT_ISSUES__)
 }
 if (typeof __FEATURE_DOC_GEN__ === "undefined" || __FEATURE_DOC_GEN__) {
   loaders.docgen = () => import("../docgen/index.tsx");
-  loaders.visual = () => import("../docgen/visual.tsx");
 }
 if (typeof __FEATURE_AUTO_TASKS__ === "undefined" || __FEATURE_AUTO_TASKS__) {
   loaders.autotasks = () => import("../autotasks/index.tsx");

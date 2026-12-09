@@ -131,7 +131,6 @@ export function featureForSection(section: string): AppFeature | null {
     case "gantt":
       return "gantt_issues";
     case "docgen":
-    case "visual":
       return "doc_gen";
     case "autotasks":
     case "loop":

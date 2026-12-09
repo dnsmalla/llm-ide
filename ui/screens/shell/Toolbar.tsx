@@ -17,7 +17,6 @@ const ICONS: Partial<Record<SectionId, IconName>> = {
   gantt: "chart-column",
   loop: "repeat",
   docgen: "wand-sparkles",
-  visual: "images",
   library: "library",
 };
 

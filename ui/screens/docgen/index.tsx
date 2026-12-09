@@ -1,10 +1,28 @@
-// Doc Gen section entry: the shell lazy-loads this module (default export, SectionProps).
+// Doc Gen section entry: Doc Gen and Visual are two pages of one section, like Graph's System and Code graph.
+// Only the selected page is mounted; each surface keeps its own store, templates and commands.
 import type { SectionProps } from "@llmide/screens/shell";
+import { useState } from "react";
 import { GenerationSection } from "./section";
+import { readDocGenPage, storeDocGenPage, type DocGenPage } from "./page.ts";
 
 export { DocGenScreen, type DocGenScreenProps } from "./DocGenScreen";
 export { DocGenStore } from "./store.ts";
 
 export default function DocGen(props: SectionProps) {
-  return <GenerationSection {...props} surface="doc" />;
+  const [page, setPage] = useState(readDocGenPage);
+  const choose = (next: DocGenPage) => {
+    setPage(next);
+    storeDocGenPage(next);
+  };
+  return (
+    <div className="dg-section" data-active={props.active}>
+      <div className="dg-pagebar" role="tablist" aria-label="Doc Gen page">
+        <button type="button" role="tab" id="dg-page-doc" aria-selected={page === "doc"} aria-controls="dg-page-panel" className="dg-page-tab" onClick={() => choose("doc")}>Doc Gen</button>
+        <button type="button" role="tab" id="dg-page-visual" aria-selected={page === "visual"} aria-controls="dg-page-panel" className="dg-page-tab" onClick={() => choose("visual")}>Visual</button>
+      </div>
+      <div id="dg-page-panel" role="tabpanel" aria-labelledby={page === "doc" ? "dg-page-doc" : "dg-page-visual"} className="dg-page-panel">
+        {page === "doc" ? <GenerationSection {...props} surface="doc" /> : <GenerationSection {...props} surface="visual" />}
+      </div>
+    </div>
+  );
 }

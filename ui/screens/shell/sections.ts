@@ -30,7 +30,6 @@ export const SECTIONS: readonly SectionDef[] = [
   { id: "loop", label: "Loop", enabled: true },
   { id: "controller", label: "Controller", enabled: true },
   { id: "docgen", label: "Doc Gen", enabled: true },
-  { id: "visual", label: "Visual", enabled: true },
   { id: "library", label: "Library", enabled: true, shortcut: 3 },
   { id: "live", label: "Live", enabled: true },
   { id: "chat", label: "Chat", enabled: true, shortcut: 1 },
@@ -65,8 +64,14 @@ export type NavMode = "local" | "remote" | "ssh";
 /** `mount` keeps a section alive in the background (visited) without switching to it. */
 export type NavAction = { type: "select"; id: string } | { type: "step"; delta: 1 | -1 } | { type: "mode"; mode: NavMode } | { type: "mount"; id: string };
 
+/** Old deep links and stored state used a separate Visual section; it is now the second Doc Gen page. */
+export function canonicalSection(id: string): string {
+  return id === "visual" ? "docgen" : id;
+}
+
 export function initialNav(active: string | null | undefined): NavState {
-  const id: SectionId = active && isSelectable(active) ? active : DEFAULT_SECTION;
+  const requested = active ? canonicalSection(active) : null;
+  const id: SectionId = requested && isSelectable(requested) ? requested : DEFAULT_SECTION;
   return { active: id, visited: [id] };
 }
 
@@ -82,7 +87,8 @@ export function navReducer(state: NavState, action: NavAction): NavState {
     if (!isSelectableFor(action.id, mode) || state.visited.includes(action.id as SectionId)) return state;
     return { ...state, visited: [...state.visited, action.id as SectionId] };
   } else if (action.type === "select") {
-    if (isSelectableFor(action.id, mode)) id = action.id;
+    const requested = canonicalSection(action.id);
+    if (isSelectableFor(requested, mode)) id = requested;
   } else {
     const list = selectableSections(mode);
     const i = list.findIndex((s) => s.id === state.active);
@@ -97,16 +103,16 @@ export function navReducer(state: NavState, action: NavAction): NavState {
 /** Sections that work against a hub (all data over HTTP; no local filesystem or host process). */
 export const REMOTE_SECTIONS: readonly SectionId[] = ["welcome", "issues", "gantt", "library", "chat", "settings"];
 /**
- * Sections the ssh server mode lists: the hub screens plus the Explorer, Loop, Factory, Auto Tasks, Graph, Doc Gen and
- * Visual. The project lives on the server, so the Explorer's files, git, search, watch and terminal commands run there
+ * Sections the ssh server mode lists: the hub screens plus the Explorer, Loop, Factory, Auto Tasks, Graph and Doc Gen
+ * (including its Visual page). The project lives on the server, so the Explorer's files, git, search, watch and terminal commands run there
  * (host.ts admits them in ssh mode only), and Loop runs its stages there too. Factory is the Loop board for the work
  * items, so it runs on the same server backend. Auto Tasks runs its agent tasks through the server core and its revert
- * guard on the server folder. Graph is generated there by the helper. Doc Gen and Visual generate with the server's core
+ * guard on the server folder. Graph is generated there by the helper. Doc Gen and its Visual page generate with the server's core
  * and save into a server folder. Live is listed for its Agent tab only (the status meeting runs on the server core);
  * its Online capture needs this Mac and stays out. The other local-only screens stay out. Its own list, so the two
  * can diverge later.
  */
-export const SSH_SECTIONS: readonly SectionId[] = [...REMOTE_SECTIONS, "explorer", "autotasks", "loop", "controller", "conflicts", "graph", "docgen", "visual", "live"];
+export const SSH_SECTIONS: readonly SectionId[] = [...REMOTE_SECTIONS, "explorer", "autotasks", "loop", "controller", "conflicts", "graph", "docgen", "live"];
 export const LOCAL_ONLY_NOTICE = "This screen reads files or runs processes on the local computer. It is unavailable when the app is connected to a hub.";
 const LOCAL_ONLY_NOTICE_SSH = "This screen reads files or runs processes on the local computer. It is unavailable when the app is connected to an SSH server.";
 /** The notice for a section the current mode cannot serve: hub mode keeps its text, ssh mode names the server instead. */

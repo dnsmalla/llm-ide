@@ -46,6 +46,8 @@ test("home preference: default Explorer, only available sections, storage failur
     assert.equal(landing.readHome(), "library");
     landing.storeHome("issues"); // disabled: ignored
     assert.equal(landing.readHome(), "library");
+    store.set("llmide.home", "visual");
+    assert.equal(landing.readHome(), "docgen", "an old Visual home opens Doc Gen");
     store.set("llmide.home", "bogus");
     assert.equal(landing.readHome(), "explorer");
     globalThis.localStorage = { getItem() { throw new Error("blocked"); }, setItem() { throw new Error("blocked"); } };

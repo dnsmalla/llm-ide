@@ -1,4 +1,11 @@
 /* Doc Gen and Visual. Tokens only. */
+.dg-section { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
+.dg-pagebar { flex: none; display: flex; gap: 2px; padding: 8px 12px; border-bottom: 1px solid var(--tok-color-border); background: var(--tok-color-surface); }
+.dg-page-tab { font: inherit; color: var(--tok-color-text-muted); background: none; border: 0; border-bottom: 2px solid transparent; padding: 7px 14px; cursor: pointer; }
+.dg-page-tab:hover { color: var(--tok-color-text); }
+.dg-page-tab[aria-selected="true"] { color: var(--tok-color-text); border-bottom-color: var(--tok-color-accent); }
+.dg-page-panel { flex: 1; min-height: 0; min-width: 0; display: flex; }
+.dg-page-panel > * { flex: 1; min-width: 0; min-height: 0; }
 .dg-root { display: flex; flex-direction: column; height: 100%; min-height: 0; min-width: 0; overflow: auto; background: var(--tok-color-body); color: var(--tok-color-text); font-size: var(--tok-type-body-size); }
 .dg-root[data-active="false"] { pointer-events: none; }
 .dg-top { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--tok-color-border); background: var(--tok-color-surface); }
@@ -12,7 +19,7 @@
 .dg-field { display: flex; flex-direction: column; gap: 4px; font-size: var(--tok-type-caption-size); color: var(--tok-color-text-muted); }
 .dg-field input[type="text"], .dg-field input[type="search"], .dg-field select, .dg-field textarea { font: inherit; color: var(--tok-color-text); background: var(--tok-color-body); border: 1px solid var(--tok-color-border); border-radius: 6px; padding: 7px 9px; min-width: 0; }
 .dg-field textarea { resize: vertical; }
-.dg-field :focus-visible, .dg-btn:focus-visible, .dg-link:focus-visible, .dg-tab:focus-visible, .dg-rowbtn:focus-visible, .dg-vlist:focus-visible, .dg-check input:focus-visible { outline: 2px solid var(--tok-color-accent); outline-offset: 1px; }
+.dg-field :focus-visible, .dg-btn:focus-visible, .dg-link:focus-visible, .dg-tab:focus-visible, .dg-page-tab:focus-visible, .dg-rowbtn:focus-visible, .dg-vlist:focus-visible, .dg-check input:focus-visible { outline: 2px solid var(--tok-color-accent); outline-offset: 1px; }
 .dg-grow { flex: 1; min-width: 0; }
 .dg-bar { display: flex; align-items: center; gap: var(--tok-space-sm); flex-wrap: wrap; }
 .dg-actions { display: flex; align-items: center; gap: var(--tok-space-sm); flex-wrap: wrap; }
