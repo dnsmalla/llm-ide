@@ -27,6 +27,7 @@ llm-ide/
 ├── graph-kit/           # git submodule → dnsmalla/graph-kit (separate repo): TypeScript CLI + schema,
 │                        #   web/ (graph page), rust/graph-layout (layout kernel → ui/screens/graph/wasm),
 │                        #   Swift GraphCore/GraphKit + labs (make graph-gates)
+├── ui/screens/loop/     # git submodule → dnsmalla/loop-kit: Loop runner, stages, checks, records and view
 ├── desktop/             # Tauri desktop app (macOS, Windows, Linux)
 │   ├── src-tauri/       #   Rust host: core spawn/supervision, OS secrets, files, git, PTY, capture
 │   ├── src/             #   Webview entry, design CSS, bench

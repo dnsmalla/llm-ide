@@ -141,7 +141,7 @@ llm-ide/
 ├── web/         browser app             ios_app/   iPhone app (SwiftUI + SharedProtocol)
 ├── deploy/      team hub installer
 ├── schema/      wire contracts, model catalog, prompt registry
-├── graph-kit/ and .skills/   submodules: graph engine, shared agent skills
+├── graph-kit/, loop-kit/, .skills/  submodules: graph engine, Loop module, shared agent skills
 ├── docs/        documentation site      scripts/   setup, generators, gates
 └── setup.sh     one-shot install
 ```
