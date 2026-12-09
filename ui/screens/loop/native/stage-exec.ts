@@ -45,7 +45,7 @@ export type HostInvoke = <T>(command: string, args?: Record<string, unknown>) =>
 /** The one core-client method stage execution uses. */
 export type CoreFetch = Pick<CoreClient, "request">;
 /** The `/kb/loop/agent-run` answer fields the Loop reads. */
-export type AgentRunReply = AgentWrites & { reply?: string; ran?: boolean; unresolvedSkills?: string[]; resultSubtype?: string | null; usage?: { costUsd?: number }; structured?: unknown };
+export type AgentRunReply = AgentWrites & { reply?: string; ran?: boolean; unresolvedSkills?: string[]; resultSubtype?: string | null; usage?: { costUsd?: number }; structured?: unknown; structuredError?: string };
 // `structured`: the agent's validated final answer when the request carried an `outputSchema` (API 171).
 
 

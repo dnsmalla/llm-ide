@@ -129,7 +129,9 @@ export async function planOnce(input: PlanInput, core: Pick<CoreClient, "request
     });
     const costUsd = reply.usage?.costUsd ?? 0;
     const plan = decodePlan(reply.structured);
-    return plan === null ? { plan: null, costUsd, error: "The planner did not return a plan." } : { plan, costUsd };
+    if (plan !== null) return { plan, costUsd };
+    const why = (reply.structuredError ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
+    return { plan: null, costUsd, error: why ? `The planner did not return a plan: ${why}` : "The planner did not return a plan." };
   } catch (error: unknown) {
     return { plan: null, costUsd: 0, error: hostErrorMessage(error) || "The planner call failed." };
   }

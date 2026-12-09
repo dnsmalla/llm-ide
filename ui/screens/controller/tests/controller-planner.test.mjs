@@ -91,6 +91,13 @@ test("an answer that is not a plan is null with a reason", async () => {
   assert.equal(r.error, "The planner did not return a plan.");
 });
 
+test("a structured-output refusal is named, not hidden behind the generic line", async () => {
+  const r = await planOnce(input(), fakeCore({ structured: null, structuredError: "StructuredOutput is not available", usage: { costUsd: 0.1 } }));
+  assert.equal(r.plan, null);
+  assert.match(r.error, /StructuredOutput is not available/);
+  assert.doesNotMatch(r.error, /did not return a plan\.$/);
+});
+
 test("a failed call is a reply, not a throw", async () => {
   const r = await planOnce(input(), fakeCore(new Error("link lost")));
   assert.equal(r.plan, null);

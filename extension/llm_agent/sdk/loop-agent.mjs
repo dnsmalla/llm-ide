@@ -63,7 +63,9 @@ export { patternTargetsSecret, LOOP_GREP_SECRET_EXCLUSIONS };
 
 // The only built-ins a Loop run may see. Everything else — Bash, WebFetch,
 // WebSearch, Agent/Task, AskUserQuestion, NotebookEdit, Skill, … — is absent
-// from the model's context entirely (SDK `tools` is an allowlist).
+// from the model's context entirely (SDK `tools` is an allowlist). `StructuredOutput`
+// is the SDK's schema-bound final-answer tool, allowed separately only when the
+// request supplied an outputSchema (it runs nothing and touches no file).
 export const LOOP_AGENT_TOOLS = Object.freeze(['Read', 'Glob', 'Grep', 'Edit', 'Write']);
 // The ONE MCP tool a Loop run gets: read-only code search over the user's own
 // graph, from an in-process server (never a user MCP server). Why: Loop steps
@@ -264,9 +266,12 @@ export function loopEffort({ readOnly = false, env = process.env.LLMIDE_LOOP_EFF
   return readOnly ? 'medium' : 'high';
 }
 
-export function loopToolRefusal(toolName, input, roots, { readOnly = false, writeScope = null, denyWrite = null } = {}) {
+export function loopToolRefusal(toolName, input, roots, { readOnly = false, writeScope = null, denyWrite = null, allowStructuredOutput = false } = {}) {
   const allowed = (Array.isArray(roots) ? roots : [roots]).filter(Boolean);
   const where = allowed.join(', ');
+  // The SDK's schema-bound final answer tool. It runs no command and touches no file; the route only adds it when
+  // the caller sent an outputSchema. Without this, every structured Loop step (the Controller planner) is refused.
+  if (allowStructuredOutput && toolName === 'StructuredOutput') return null;
   if (!LOOP_AGENT_TOOL_SET.has(toolName)) {
     return `${toolName} is not available in a Loop run (file tools only: ${LOOP_AGENT_TOOLS.join(', ')}, plus ${LOOP_FIND_CODE_TOOL}).`;
   }
@@ -507,7 +512,7 @@ const sdkQueryFactory = (prompt, options) => {
  *   ran: boolean, resultSubtype: string|null, denied: Array<{toolName: string, reason: string}>,
  *   model: string|null, byModel: object[],
  *   toolEvents: Array<{tool: string, resultChars: number, truncated: boolean, isError: boolean}>,
- *   structured: unknown }>}  (structured: the SDK's validated output when outputSchema was given, else null)
+ *   structured: unknown, structuredError: string|null }>}  (structured: the SDK's validated output when outputSchema was given, else null; structuredError: why the StructuredOutput tool refused the answer)
  */
 export async function runLoopAgent(
   {
@@ -590,7 +595,7 @@ export async function runLoopAgent(
   };
 
   const preToolUse = async (input) => {
-    const reason = loopToolRefusal(input?.tool_name, input?.tool_input, roots, { readOnly, writeScope, denyWrite });
+    const reason = loopToolRefusal(input?.tool_name, input?.tool_input, roots, { readOnly, writeScope, denyWrite, allowStructuredOutput: outputSchema !== null });
     // Refused calls never count as repeats (only on the error streak).
     const verdict = reason ? { action: 'ok' } : progress.onCall(input?.tool_name, input?.tool_input);
     if (verdict.action !== 'ok') {
@@ -649,7 +654,7 @@ export async function runLoopAgent(
       try { stepAc.abort(); } catch { /* already stopping */ }
       return { behavior: 'deny', message: current.message || 'Your team or project access changed; this run was stopped.' };
     }
-    const reason = loopToolRefusal(toolName, input, roots, { readOnly, writeScope, denyWrite });
+    const reason = loopToolRefusal(toolName, input, roots, { readOnly, writeScope, denyWrite, allowStructuredOutput: outputSchema !== null });
     if (reason) {
       refuse(toolName, reason);
       return { behavior: 'deny', message: reason };
@@ -721,6 +726,9 @@ export async function runLoopAgent(
   let lastAssistantText = '';
   let resultSubtype = null;
   let structured = null;
+  // Why the SDK's StructuredOutput tool refused the model's answer. Diagnostic only: it never changes the run.
+  let structuredError = null;
+  const toolNames = new Map();
   let resolvedModel = null;
   let byModel = [];
   let sawResult = false;
@@ -760,13 +768,21 @@ export async function runLoopAgent(
       observeToolBlocks(toolAccounting, msg);
       if (msg?.type === 'user') {
         for (const b of Array.isArray(msg?.message?.content) ? msg.message.content : []) {
-          if (b?.type === 'tool_result') stopForNoProgress(progress.onResult(b.is_error === true));
+          if (b?.type === 'tool_result') {
+            stopForNoProgress(progress.onResult(b.is_error === true));
+            if (b.is_error === true && toolNames.get(b.tool_use_id) === 'StructuredOutput') {
+              structuredError = toolResultText(b.content).slice(0, 500);
+            }
+          }
         }
       }
       if (msg?.type === 'system' && msg?.subtype === 'init' && typeof msg.model === 'string') {
         resolvedModel = msg.model;
       } else if (msg?.type === 'assistant') {
         const blocks = Array.isArray(msg?.message?.content) ? msg.message.content : [];
+        for (const b of blocks) {
+          if (b?.type === 'tool_use' && typeof b.id === 'string' && typeof b.name === 'string') toolNames.set(b.id, b.name);
+        }
         const text = blocks.filter((b) => b?.type === 'text' && typeof b.text === 'string')
           .map((b) => b.text).join('');
         if (text.trim()) lastAssistantText = text;
@@ -826,6 +842,7 @@ export async function runLoopAgent(
       byModel,
       toolEvents: toolAccounting.events(),
       structured,
+      structuredError,
       // Never over the caller's own timeout / disconnect, which the route names.
       ...(noProgressReason && !abortController?.signal?.aborted
         ? { resultSubtype: 'no_progress', noProgressReason } : {}),

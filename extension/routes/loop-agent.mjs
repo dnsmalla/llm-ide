@@ -390,6 +390,7 @@ export async function handleLoopAgentRoutes(req, res, { userId } = {}, deps = {}
       // Set with resultSubtype 'no_progress' (llm_agent/sdk/loop-progress.mjs).
       ...(out.noProgressReason ? { noProgressReason: out.noProgressReason } : {}),
       ...(outputSchema ? { structured: out.structured ?? null } : {}),
+      ...(out.structuredError ? { structuredError: out.structuredError } : {}),
     });
   } catch (err) {
     // A cut-off run still reports what it spent before it was stopped.

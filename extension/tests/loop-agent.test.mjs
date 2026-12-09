@@ -212,6 +212,12 @@ test('loopToolRefusal: host-owned system/loop.json, loop-env-cache/ and faults a
   assert.equal(loopToolRefusal('Read', { file_path: path.join(REPO, 'system', 'loop.json') }, REPO), null);
 });
 
+test('loopToolRefusal: the SDK StructuredOutput tool is refused unless the run asked for a schema', () => {
+  assert.match(loopToolRefusal('StructuredOutput', {}, REPO), /not available in a Loop run/);
+  assert.equal(loopToolRefusal('StructuredOutput', {}, REPO, { allowStructuredOutput: true }), null);
+  assert.equal(loopToolRefusal('StructuredOutput', { steps: [] }, REPO, { allowStructuredOutput: true }), null);
+});
+
 test('loopToolRefusal: file tools inside the root pass; outside, symlink escapes, secrets and shells are refused', () => {
   assert.equal(loopToolRefusal('Edit', { file_path: path.join(REPO, 'src', 'a.txt') }, REPO), null);
   assert.equal(loopToolRefusal('Write', { file_path: path.join(REPO, 'src', 'new.txt') }, REPO), null);
@@ -446,6 +452,18 @@ test('runLoopAgent: outputSchema becomes an outputFormat on the query, absent ot
   assert.deepEqual([exhausted.resultSubtype, exhausted.structured], ['error_max_structured_output_retries', null]);
   const unrequested = await runLoopAgent({ message: 'x', root: REPO, userId: user.id, queryFactory: resultQuery({ subtype: 'success', result: 'ok' }) }, noSkill);
   assert.equal(unrequested.structured, null);
+}));
+
+test('runLoopAgent: a refused StructuredOutput tool result is surfaced as structuredError', () => withKey(async () => {
+  const schema = { type: 'object', properties: { n: { type: 'number' } } };
+  const query = () => (async function* () {
+    yield { type: 'assistant', message: { id: 'm1', model: 'claude-x', content: [{ type: 'tool_use', id: 't1', name: 'StructuredOutput', input: {} }] } };
+    yield { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', is_error: true, content: 'StructuredOutput is not available in a Loop run' }] } };
+    yield { type: 'result', subtype: 'success', result: '', usage: {} };
+  })();
+  const out = await runLoopAgent({ message: 'x', root: REPO, userId: user.id, outputSchema: schema, queryFactory: query }, noSkill);
+  assert.equal(out.structured, null);
+  assert.equal(out.structuredError, 'StructuredOutput is not available in a Loop run');
 }));
 
 test('runLoopAgent: the result\'s model limits are recorded as model facts', () => withKey(async () => {
