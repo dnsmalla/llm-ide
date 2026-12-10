@@ -6,5 +6,6 @@
 .tk-tab[aria-selected="true"] { color: var(--tok-color-text); border-bottom-color: var(--tok-color-accent); }
 .tk-tab:focus-visible { outline: 2px solid var(--tok-color-accent); outline-offset: 1px; }
 .tk-page-panel { flex: 1; min-height: 0; min-width: 0; display: flex; }
+.tk-page-panel[hidden] { display: none; }
 .tk-page-panel > * { flex: 1; min-width: 0; min-height: 0; }
 .tk-loading { margin: 0; padding: var(--tok-space-md); color: var(--tok-color-text-muted); font-size: var(--tok-type-caption-size); }
