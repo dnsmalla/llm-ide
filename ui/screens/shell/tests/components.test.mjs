@@ -33,10 +33,10 @@ test("Shell renders landmarks, skip link, top toolbar and a visible starting sta
   assert.match(out, /aria-label="Home"/, "Home button");
   assert.doesNotMatch(out, /aria-label="Toggle Code Assistant"/, "the Code Assistant button belongs to Explorer, not every section");
   assert.match(html(h(Shell, { initialSection: "explorer" })), /aria-label="Toggle Code Assistant"[^>]*aria-controls="ex-chat-dock"[^>]*aria-expanded="false"/, "Code Assistant is reachable from Explorer's top right and announces its state");
-  for (const l of ["Explorer", "Graph", "Auto Tasks", "Work", "Loop", "Doc Gen", "Library"]) assert.match(explorer, new RegExp(`>${l}<`));
+  for (const l of ["Explorer", "Graph", "Task", "Work", "Loop", "Doc Gen", "Library"]) assert.match(explorer, new RegExp(`>${l}<`));
   for (const l of ["Chat", "Settings"]) assert.doesNotMatch(explorer, new RegExp(`class="sh-tool-label">${l}<`), `${l} is not a toolbar item (Mac: status bar / account menu)`);
   assert.match(out, /aria-current="page"/);
-  assert.doesNotMatch(out, /aria-disabled="true"[^>]*>[\s\S]*?Auto Tasks/, "Auto Tasks is a real screen");
+  assert.doesNotMatch(out, /aria-disabled="true"[^>]*>[\s\S]*?Task/, "Task is a real menu");
   assert.match(out, /data-platform="(macos|windows|linux|other)"/);
   assert.doesNotMatch(out, /data-overlay-titlebar/, "no desktop host in node: no traffic-light inset");
   assert.doesNotMatch(out, /aria-label="Activity feed|Account:/, "signed out: no bell, no account menu");

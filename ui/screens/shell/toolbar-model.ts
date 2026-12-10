@@ -7,14 +7,18 @@ import { ALL_FEATURES, isSectionEnabled, type AppFeature } from "./features";
  * The toolbar sections in the Mac's `ShellSection.toolbarOrder` (Live mirrors the Mac toolbar order). `tests/toolbar.test.mjs` parses the Swift source and fails
  * when this list drifts from it.
  */
-export const TOOLBAR_IDS: readonly SectionId[] = ["explorer", "graph", "autotasks", "work", "loop", "controller", "docgen", "library", "live"];
+export const TOOLBAR_IDS: readonly SectionId[] = ["explorer", "graph", "work", "loop", "docgen", "library", "live"];
+
+/** Children of the Task menu. They keep their own SectionIds and deep links. */
+export const TASK_MENU_IDS: readonly SectionId[] = ["autotasks", "controller"];
+const TOOLBAR_ITEM_IDS: readonly SectionId[] = [...TOOLBAR_IDS, ...TASK_MENU_IDS];
 
 /** Mac `ShellSection.visibleInToolbar` equivalents, persisted per viewer in the app's storage. */
 const HIDDEN_KEY = "llmide.toolbar.hidden";
 export function readHiddenToolbar(storage: Storage | undefined = globalThis.localStorage): Set<SectionId> {
   try {
     const raw = JSON.parse(storage?.getItem(HIDDEN_KEY) ?? "[]") as unknown;
-    return new Set(Array.isArray(raw) ? raw.filter((x): x is SectionId => typeof x === "string" && TOOLBAR_IDS.includes(x as SectionId)) : []);
+    return new Set(Array.isArray(raw) ? raw.filter((x): x is SectionId => typeof x === "string" && TOOLBAR_ITEM_IDS.includes(x as SectionId)) : []);
   } catch {
     return new Set();
   }
@@ -37,6 +41,20 @@ export function toolbarSections(
     const d = BY_ID.get(id);
     // A feature that is off (or not compiled into this build), or a section the user hid, leaves the toolbar.
     // A section a hub cannot serve is not listed in remote mode: selecting it would show an empty main area.
+    if (d && isSectionEnabled(d.id, usable) && !hidden.has(d.id) && (mode === "local" || visibleSectionsFor(mode).some((s) => s.id === d.id))) out.push(d);
+  }
+  return out;
+}
+
+/** Sections inside the Task menu, with the same feature/hidden/mode rules as flat toolbar items. */
+export function taskMenuSections(
+  usable: ReadonlySet<AppFeature> = new Set(ALL_FEATURES),
+  hidden: ReadonlySet<SectionId> = readHiddenToolbar(),
+  mode: NavMode = "local",
+): SectionDef[] {
+  const out: SectionDef[] = [];
+  for (const id of TASK_MENU_IDS) {
+    const d = BY_ID.get(id);
     if (d && isSectionEnabled(d.id, usable) && !hidden.has(d.id) && (mode === "local" || visibleSectionsFor(mode).some((s) => s.id === d.id))) out.push(d);
   }
   return out;
