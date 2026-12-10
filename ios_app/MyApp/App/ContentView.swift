@@ -4,6 +4,7 @@ struct ContentView: View {
     @EnvironmentObject var connection: ConnectionService
     @EnvironmentObject var connectionStore: ConnectionStore
     @EnvironmentObject var syncStore: SyncStore
+    @EnvironmentObject var talk: TalkService
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -18,7 +19,7 @@ struct ContentView: View {
     }
 
     @ViewBuilder private var shell: some View {
-        if connectionStore.hasDevice || syncStore.phase != .off {
+        if connectionStore.hasDevice || syncStore.phase != .off || !talk.store.hostApiToken.isEmpty {
             // A paired desktop or offline sync: go straight to the tab shell. Each screen shows its own
             // connecting/offline banner while (re)connecting.
             RootTabView(deviceName: connectionStore.displayName)

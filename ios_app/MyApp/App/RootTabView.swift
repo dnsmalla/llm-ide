@@ -9,6 +9,7 @@ import SharedProtocol
 struct RootTabView: View {
     let deviceName: String
     @EnvironmentObject var connection: ConnectionService
+    @EnvironmentObject var syncStore: SyncStore
     @EnvironmentObject var llmIdeStore: LlmIdeChatStore
     @EnvironmentObject var usageStore: UsageStore
     @EnvironmentObject var projectsStore: ProjectsStore
@@ -27,10 +28,13 @@ struct RootTabView: View {
         let canCompose = caps?.contains("compose") == true
         let canRead = caps?.contains("read") == true
         var sections: [WorkSection] = []
-        if canCompose { sections.append(.execute) }
+        // The host refuses Execute without `tool_approvals` ("Execute cannot run from here"): no dead screen.
+        if canCompose, caps?.contains("tool_approvals") == true { sections.append(.execute) }
         if canCompose, canRead { sections.append(.tasks) }
         if canCompose, canRead { sections.append(.loop) }
-        if connection.servesV1Read { sections.append(.changes) }
+        // Every section reads the same last-known capabilities: a network blip keeps the Work tab (each screen shows
+        // its own offline state) instead of the tab vanishing and moving the user off it.
+        if canRead { sections.append(.changes) }
         return sections
     }
 
@@ -68,9 +72,12 @@ struct RootTabView: View {
         }
         .sheet(isPresented: $showLiveScanner) {
             QRScannerSheet { scan in
-                guard let info = scan.desktop else { return }
-                connectionStore.save(ip: info.ip, pin: info.pin, hostApiOffer: info.hostApiOffer, source: .qrScan, addresses: info.addresses)
-                connection.connect(ip: info.ip, pin: info.pin)
+                // The same two codes the first screen takes: a desktop pairing and an offline-sync enrollment.
+                if let info = scan.desktop {
+                    connectionStore.save(ip: info.ip, pin: info.pin, hostApiOffer: info.hostApiOffer, source: .qrScan, addresses: info.addresses)
+                    connection.connect(ip: info.ip, pin: info.pin)
+                }
+                if let pair = scan.sync { syncStore.startEnrollment(pair) }
             }
         }
         .onAppear { refreshHostData() }
