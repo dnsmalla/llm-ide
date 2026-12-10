@@ -21,7 +21,7 @@ export default function Live({ active, projectRoot, mode }: SectionProps) {
     } }), []);
   const features = useFeatures();
   // "autotasks" is the section of the auto_tasks feature; the meeting is available exactly when that section is.
-  const agentOn = AgentMeeting !== null && isSectionEnabled("autotasks", features.usable);
+  const agentOn = AgentMeeting !== null && isSectionEnabled("task", features.usable);
   const onCaptureRequest = useCallback((show: () => void) => shellBus.subscribe("live-capture", show), []);
   const agentPanel = (visible: boolean) => AgentMeeting ? (
     <Suspense fallback={<p className="lv-loading" role="status">Loading the agent meeting…</p>}>
