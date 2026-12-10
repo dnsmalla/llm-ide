@@ -13,7 +13,8 @@ All notable changes to LLM-IDE are tracked here. Format loosely follows
 - **SSH server core accepts the desktop's proof only for task runs:** its approval key is stable, so the core itself
   now refuses that proof everywhere except the agent meeting and the Auto Tasks it runs (it was the app alone).
 - **Phone terminal honours the Push switch:** Host API `terminal.exec` and `terminal.shell` refuse a `git push` while
-  Push is off, like `git.push`.
+  Push is off, like `git.push`. As for the agent's shell, this is a guard against accidents: a shell command that
+  hides the push (an alias, `git send-pack`, a script) is not caught.
 - **Terminal history survives a section switch:** coming back to a terminal shows its recent output again.
 - **Controller-made loops never ship by themselves:** a loop the Controller adds holds its passed runs for a person
   to review; it can change only a stored step's name, and a change too large to revert is refused.
