@@ -1,7 +1,7 @@
 import SwiftUI
 import SharedProtocol
 
-/// The History tab when the desktop is not reachable: the verified snapshot and the prompt queue.
+/// Settings → Desktop chats when the desktop is not reachable: the verified snapshot and the prompt queue.
 struct SyncOfflineSections: View {
     @EnvironmentObject var syncStore: SyncStore
     @EnvironmentObject var projectsStore: ProjectsStore
@@ -9,6 +9,8 @@ struct SyncOfflineSections: View {
     /// nil is "Phone chat (no project)" and sends v1. Seeded from the live selection or the remembered one.
     @State private var projectChoice: String?
     @State private var choiceSeeded = false
+    /// A queue round trip is in flight: a second tap must not queue the same prompt twice.
+    @State private var queueing = false
 
     var body: some View {
         SourceRootSection()
@@ -28,10 +30,14 @@ struct SyncOfflineSections: View {
                 Section("Plans") { ForEach(snap.plans) { p in NavigationLink(p.title) { SyncPlanView(plan: p) } } }
             }
         } else {
-            Section { Text(syncStore.refreshing ? "Loading…" : "No snapshot yet. The desktop sends one within a minute of being on.").foregroundColor(.secondary) }
+            Section {
+                Text(syncStore.refreshing ? "Loading…"
+                     : syncStore.phase == .off ? "The desktop is not connected, and offline sync is not set up (Settings → Sync)."
+                     : "No snapshot yet. The desktop sends one within a minute of being on.").foregroundColor(.secondary)
+            }
         }
         if syncStore.phase == .needsPassword {
-            Section { Text("Sign in to MEGA again in Settings → Sync.").foregroundColor(.secondary) }
+            Section { Text(syncStore.megaEmail.isEmpty ? "Sign in to Box again in Settings → Sync." : "Sign in to MEGA again in Settings → Sync.").foregroundColor(.secondary) }
         }
         if syncStore.phase == .ready {
             Section("Ask the desktop") {
@@ -43,8 +49,12 @@ struct SyncOfflineSections: View {
                     }
                 }
                 // The draft is cleared only when the send succeeded, and only if it was not edited meanwhile.
-                Button("Queue") { let t = draft; let pid = effectiveProject; Task { if await syncStore.send(t, projectId: pid), draft == t { draft = "" } } }
-                    .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button(queueing ? "Queueing…" : "Queue") {
+                    let t = draft; let pid = effectiveProject
+                    queueing = true
+                    Task { if await syncStore.send(t, projectId: pid), draft == t { draft = "" }; queueing = false }
+                }
+                .disabled(queueing || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .onAppear { seedChoice() }
             .onChange(of: syncStore.knownProjects) { _ in seedChoice() }

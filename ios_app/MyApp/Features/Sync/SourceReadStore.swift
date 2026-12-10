@@ -76,14 +76,27 @@ final class SourceReadStore: ObservableObject {
         return c
     }
 
+    /// The refresh did not get a verdict from the provider (no connection, or a 429/5xx): keep the sign-in. A 400/401
+    /// (`grantExpired`, `clientRefused`) or an unusable token response ends it.
+    static func isTransient(_ error: Error) -> Bool {
+        switch error as? SourceOAuthError {
+        case .unreachable?, .providerError?: return true
+        default: return false
+        }
+    }
+
     private func accessToken(_ p: SourceProvider) async throws -> String {
         guard let t = tokens[p] else { throw SourceError.signedOut }
         if t.expiresAtMs > nowMs { return t.access }
-        guard let fresh = await refreshToken(p) else { throw SourceError.signedOut }
+        guard let fresh = await refreshToken(p) else {
+            if let t = tokens[p], t.expiresAtMs > nowMs { return t.access }   // signed in again meanwhile
+            throw tokens[p] == nil ? SourceError.signedOut : SourceError.unreachable
+        }
         return fresh
     }
 
-    /// One refresh in flight per provider: Box refresh tokens are single use. Any failure ends that sign-in.
+    /// One refresh in flight per provider: Box refresh tokens are single use. A refusal ends that sign-in; a network
+    /// problem (offline, timeout, unreachable, rate limited) keeps it for the next try.
     private func refreshToken(_ p: SourceProvider) async -> String? {
         if let running = refreshTasks[p] { return await running.value }
         let task = Task { @MainActor [weak self] () -> String? in
@@ -95,7 +108,10 @@ final class SourceReadStore: ObservableObject {
                 guard self.tokens[p]?.refresh == r else { await SourceOAuth.revoke(p, c, token: t.access); return nil }
                 self.tokens[p] = t; self.saveTokens(); return t.access
             }
-            catch { self.tokens[p] = nil; self.saveTokens(); return nil }
+            catch {
+                if Self.isTransient(error) { return nil }
+                self.tokens[p] = nil; self.saveTokens(); return nil
+            }
         }
         refreshTasks[p] = task
         let value = await task.value

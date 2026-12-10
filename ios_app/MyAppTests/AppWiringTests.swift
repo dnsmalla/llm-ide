@@ -82,6 +82,14 @@ final class AppWiringTests: XCTestCase {
         XCTAssertEqual(keys(suite, prefix: "agent_"), ["agent_ips", "agent_device_name"])
     }
 
+    func testSourceRefreshKeepsTheSignInOnlyForTransientErrors() {
+        XCTAssertTrue(SourceReadStore.isTransient(SourceOAuthError.unreachable), "no connection: keep the sign-in")
+        XCTAssertTrue(SourceReadStore.isTransient(SourceOAuthError.providerError), "429/5xx: keep the sign-in")
+        XCTAssertFalse(SourceReadStore.isTransient(SourceOAuthError.grantExpired), "invalid_grant ends it")
+        XCTAssertFalse(SourceReadStore.isTransient(SourceOAuthError.clientRefused))
+        XCTAssertFalse(SourceReadStore.isTransient(SourceOAuthError.badTokenResponse))
+    }
+
     func testRefreshAddressesLearnsTheHostsCurrentList() {
         let suite = makeSuite()
         suite.set(["192.168.0.64"], forKey: "agent_ips")

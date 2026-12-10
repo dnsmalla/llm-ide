@@ -2,7 +2,8 @@ import SwiftUI
 import PDFKit
 import SharedProtocol
 
-/// History tab, desktop off: the way into Box documents and GitLab code at the source (read-only, live).
+/// Settings → Desktop chats, desktop off: the way into Box documents and GitLab code at the source (read-only, live).
+/// Settings → Box and GitLab opens the same browser at any time.
 struct SourceRootSection: View {
     @EnvironmentObject var sources: SourceReadStore
     var body: some View {
@@ -196,6 +197,7 @@ struct SourceReadSettingsCard: View {
             Button("Save \(name) app") { save(p) }
         } else if sources.signedIn.contains(p) {
             Text("\(name): signed in.")
+            NavigationLink(p == .gitlab ? "Open GitLab code" : "Open Box documents") { SourceBrowserView(provider: p, dir: nil) }
             Button("Sign out of \(name)") { Task { await sources.signOut(p) } }
         } else {
             Button(sources.busy ? "Signing in…" : "Sign in to \(name)") { Task { await sources.signIn(p) } }.disabled(sources.busy)

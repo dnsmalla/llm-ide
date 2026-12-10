@@ -199,7 +199,7 @@ final class SyncStore: ObservableObject {
             prepared = nil; pendingPair = nil
             await retireStores(keeping: .mega)
             attach(d); mega = c; megaEmail = email
-            queued = []; Self.write(queued, "queue.json")
+            startFresh()
             phase = .ready; enrollStep = .done
             await refresh()
         } catch is CancellationError {
@@ -221,7 +221,7 @@ final class SyncStore: ObservableObject {
             prepared = nil; pendingPair = nil
             await retireStores(keeping: .sftp)  // re-pairing to the own server drops the old MEGA or Box session secrets
             attach(d); server = store; megaEmail = ""
-            queued = []; Self.write(queued, "queue.json"); setProjects([], selected: nil); phase = .ready; enrollStep = .done
+            startFresh(); phase = .ready; enrollStep = .done
             await refresh()
         } catch is CancellationError { } catch { enrollStep = .failed(Self.message(for: error)) }
     }
@@ -244,7 +244,7 @@ final class SyncStore: ObservableObject {
             }
             prepared = nil; pendingPair = nil; opened = nil
             attach(d); attachBox(store, folder: folder); megaEmail = ""
-            queued = []; Self.write(queued, "queue.json"); setProjects([], selected: nil); phase = .ready; enrollStep = .done
+            startFresh(); phase = .ready; enrollStep = .done
             await refresh()
         } catch is CancellationError {
             if let opened { Task { await opened.revoke() } }  // a new task: this one is cancelled
@@ -293,7 +293,13 @@ final class SyncStore: ObservableObject {
             queued.removeAll { $0.issuedAtMs < cutoff || $0.code == "stale_epoch" }
             Self.write(queued, "queue.json")
             lastError = nil
-            for r in resend { await send(r.text, projectId: r.projectId, note: r.note) }
+            var unsent: [String] = []
+            for r in resend {
+                if !(await send(r.text, projectId: r.projectId, note: r.note)) { unsent.append(r.text) }
+            }
+            if !unsent.isEmpty {
+                lastError = "\(unsent.count == 1 ? "A prompt" : "\(unsent.count) prompts") could not be sent again. Queue \(unsent.count == 1 ? "it" : "them") again: " + unsent.joined(separator: " · ")
+            }
         } catch { fail(error, box: b) }
     }
 
@@ -321,6 +327,15 @@ final class SyncStore: ObservableObject {
     }
 
     private struct StoredProjects: Codable { var projects: [SyncProjectChoice]; var selected: String? }
+    /// A newly paired desktop: nothing of the previous one (its snapshot, its projects, its queued prompts) may show,
+    /// also when the new desktop has not published yet.
+    private func startFresh() {
+        snapshot = nil
+        try? FileManager.default.removeItem(at: Self.dir.appendingPathComponent("snapshot-cache.json"))
+        queued = []; Self.write(queued, "queue.json")
+        setProjects([], selected: nil)
+    }
+
     private func setProjects(_ list: [SyncProjectChoice], selected: String?) {
         let sel = selected.flatMap { id in list.contains { $0.id == id } ? id : nil }
         guard list != knownProjects || sel != lastSelectedProjectId else { return }
@@ -489,11 +504,14 @@ final class SyncStore: ObservableObject {
         }
         @discardableResult
         static func save<T: Encodable>(_ value: T, _ item: Item) -> Bool {
-            delete(item)
             guard let data = try? JSONEncoder().encode(value) else { return false }
-            var q = base(item)
-            q[kSecValueData as String] = data
-            q[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            // Update in place, add only when absent: deleting first lost the old value whenever the add then failed.
+            let attrs: [String: Any] = [kSecValueData as String: data,
+                                        kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
+            let updated = SecItemUpdate(base(item) as CFDictionary, attrs as CFDictionary)
+            if updated == errSecSuccess { return true }
+            guard updated == errSecItemNotFound else { return false }
+            let q = base(item).merging(attrs) { $1 }
             return SecItemAdd(q as CFDictionary, nil) == errSecSuccess
         }
         static func load<T: Decodable>(_ type: T.Type, _ item: Item) -> T? {
