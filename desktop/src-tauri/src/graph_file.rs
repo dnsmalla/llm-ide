@@ -56,6 +56,8 @@ pub(crate) fn ssh_read(remote: &Remote, connector: &dyn Connector, path: &str) -
         offset += length;
     }
     // Each chunk opens the file again: a graph rewritten mid-read would join two files into one text.
+    // shortcut: only a size change is caught (graph_size returns no mtime); a same-size rewrite still ends in a JSON
+    // parse error the user can retry. Add mtime to the helper's graph_size answer if that ever matters.
     let after = workspace_backend::project_call_with(remote, connector, "graph_size", json!({"path": path}))?;
     if after.as_u64() != Some(size) {
         return Err(crate::confirm::herr("changed", "graph.json changed while it was being read; open the graph again"));
