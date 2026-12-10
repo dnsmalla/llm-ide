@@ -159,6 +159,27 @@ test("manager: output with no pane attached is held for the next pane; past the 
   assert.deepEqual(host.acks, [[hd.id, big.length]], "the dropped chunk is acked so a hidden shell never stalls");
 });
 
+test("manager: a pane with a new view gets the recent output already shown (not acked again), then the held output", async () => {
+  const host = fakeHost({ consent: "granted" });
+  const m = new mgr.TerminalManager(host);
+  await m.refresh();
+  const id = m.openTab();
+  const first = (b) => b;
+  const hd = await m.start(id, 80, 24, first);
+  hd.onBytes(new Uint8Array([1]));
+  hd.onBytes(new Uint8Array([2]));
+  m.detach(id, first);
+  hd.onBytes(new Uint8Array([3]));
+  const history = [];
+  const live = [];
+  await m.start(id, 80, 24, (b) => live.push(b[0]), (b) => history.push(b[0]));
+  assert.deepEqual(history, [1, 2], "already shown, so the new view replays it without acking");
+  assert.deepEqual(live, [3], "held output goes through the acking sink");
+  const again = [];
+  await m.start(id, 80, 24, () => {}, (b) => again.push(b[0]));
+  assert.deepEqual(again, [1, 2, 3], "the held output became history once shown");
+});
+
 test("manager: a refused consent shows denied; Try again re-asks; the retry limit message is surfaced", async () => {
   const host = fakeHost({ refuse: true });
   const m = new mgr.TerminalManager(host);

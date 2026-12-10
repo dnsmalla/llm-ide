@@ -47,6 +47,25 @@ const STATUS_TIMEOUT_MS = 5000;
 /** Output kept for a tab while no pane shows it (dock closed, other section). Below the host's 1 MB
  *  unacknowledged limit, so a hidden shell is never paused or given up on; older output is dropped and acked. */
 const HELD_MAX_BYTES = 256 * 1024;
+/** Output already shown, kept per tab so a pane that comes back with a new view shows recent history (already acked). */
+const SHOWN_MAX_BYTES = 256 * 1024;
+
+interface Chunks { chunks: Uint8Array[]; bytes: number }
+
+/** Appends `b`, dropping the oldest chunks past `max` (the newest chunk is always kept). Returns the bytes dropped. */
+function keepNewest(map: Map<number, Chunks>, id: number, b: Uint8Array, max: number): number {
+  const kept = map.get(id) ?? { chunks: [], bytes: 0 };
+  kept.chunks.push(b);
+  kept.bytes += b.length;
+  let dropped = 0;
+  while (kept.bytes > max && kept.chunks.length > 1) {
+    const old = kept.chunks.shift()!;
+    kept.bytes -= old.length;
+    dropped += old.length;
+  }
+  map.set(id, kept);
+  return dropped;
+}
 
 export function classifySpawnError(message: string): "denied" | "disabled" | "limit" | "other" {
   const m = message.toLowerCase();
@@ -75,7 +94,8 @@ export class TerminalManager {
   private listeners = new Set<() => void>();
   private handles = new Map<number, PtyHandle>();
   private sinks = new Map<number, (b: Uint8Array) => void>();
-  private held = new Map<number, { chunks: Uint8Array[]; bytes: number }>();
+  private held = new Map<number, Chunks>();
+  private shown = new Map<number, Chunks>();
   private starts = new Map<number, Promise<PtyHandle | null>>();
   private nextId = 1;
   private disposed = false;
@@ -130,14 +150,16 @@ export class TerminalManager {
   }
 
   /** Spawns the shell for a tab once its view has a size. Resolves the handle, or null on failure.
-   *  Concurrent calls for the same tab (React StrictMode, or a second dock) share one spawn. */
-  async start(id: number, cols: number, rows: number, onBytes: (b: Uint8Array) => void): Promise<PtyHandle | null> {
+   *  Concurrent calls for the same tab (React StrictMode, or a second dock) share one spawn.
+   *  `onHistory` (a pane with a NEW view) first gets the recent output already shown; it must not ack it. */
+  async start(id: number, cols: number, rows: number, onBytes: (b: Uint8Array) => void, onHistory?: (b: Uint8Array) => void): Promise<PtyHandle | null> {
     // A remounted pane reattaches to the live shell: replace its sink before sharing
     // the in-flight spawn, so bytes go to the visible view, never a disposed one.
     this.sinks.set(id, onBytes);
+    if (onHistory) for (const chunk of this.shown.get(id)?.chunks ?? []) onHistory(chunk);
     const kept = this.held.get(id);
     this.held.delete(id);
-    for (const chunk of kept?.chunks ?? []) onBytes(chunk);
+    for (const chunk of kept?.chunks ?? []) this.show(id, chunk, onBytes);
     const running = this.handles.get(id);
     if (running) return running;
     const pending = this.starts.get(id);
@@ -159,18 +181,14 @@ export class TerminalManager {
   /** Output with no pane attached: keep the newest HELD_MAX_BYTES for the next pane, ack what is dropped. */
   private deliver(id: number, b: Uint8Array): void {
     const sink = this.sinks.get(id);
-    if (sink) return sink(b);
-    const kept = this.held.get(id) ?? { chunks: [], bytes: 0 };
-    kept.chunks.push(b);
-    kept.bytes += b.length;
-    let dropped = 0;
-    while (kept.bytes > HELD_MAX_BYTES && kept.chunks.length > 1) {
-      const old = kept.chunks.shift()!;
-      kept.bytes -= old.length;
-      dropped += old.length;
-    }
-    this.held.set(id, kept);
+    if (sink) return this.show(id, b, sink);
+    const dropped = keepNewest(this.held, id, b, HELD_MAX_BYTES);
     if (dropped > 0) void this.handles.get(id)?.ack(dropped).catch(() => undefined);
+  }
+
+  private show(id: number, b: Uint8Array, sink: (b: Uint8Array) => void): void {
+    sink(b);
+    keepNewest(this.shown, id, b, SHOWN_MAX_BYTES);
   }
 
   private async startOnce(id: number, cols: number, rows: number): Promise<PtyHandle | null> {
@@ -236,6 +254,7 @@ export class TerminalManager {
   private dropTab(id: number): void {
     this.sinks.delete(id);
     this.held.delete(id);
+    this.shown.delete(id);
     const tabs = this.snap.tabs.filter((t) => t.id !== id);
     const idx = this.snap.tabs.findIndex((t) => t.id === id);
     const active = this.snap.active === id ? (tabs[Math.min(idx, tabs.length - 1)]?.id ?? null) : this.snap.active;
@@ -256,6 +275,7 @@ export class TerminalManager {
     this.handles.clear();
     this.sinks.clear();
     this.held.clear();
+    this.shown.clear();
     this.set({ tabs: [], active: null });
     await Promise.all(hs.map((h) => h.kill()));
   }

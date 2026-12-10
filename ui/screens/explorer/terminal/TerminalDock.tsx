@@ -219,6 +219,8 @@ function TerminalPane({ id, manager, runtime, visible, exited, scrollback, confi
       if (h) void h.ack(n);
       else backlog += n;
     });
+    // A new view (the pane came back after a section switch) shows the tab's recent output first; a reused one has it.
+    const fresh = view.current === null;
     const v = view.current ?? runtime.create(host, {
       scrollback,
       isMac: isMac(),
@@ -256,7 +258,7 @@ function TerminalPane({ id, manager, runtime, visible, exited, scrollback, confi
     const sink = (bytes: Uint8Array) => v.write(bytes, () => ack.processed(bytes.length));
     // Every mount (StrictMode's second one included) calls start: it spawns once and otherwise reattaches this sink.
     void manager
-      .start(id, Math.max(2, cols), Math.max(2, rows), sink)
+      .start(id, Math.max(2, cols), Math.max(2, rows), sink, fresh ? (bytes) => v.write(bytes, () => undefined) : undefined)
       .then((h) => {
         if (!h) return;
         if (gone) return;
