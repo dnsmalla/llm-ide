@@ -166,7 +166,7 @@ final class TalkControllerTests: XCTestCase {
         timer.fire()
         await settle(talk.state == .speaking && !speaker.spoken.isEmpty)
         XCTAssertEqual(sender.sent, ["what is rust?"])
-        XCTAssertEqual(talk.lastAnswer, "**Rust** is a [language](https://rust-lang.org).")
+        XCTAssertEqual(talk.messages.last(where: { $0.role == .partner })?.text, "**Rust** is a [language](https://rust-lang.org).")
         XCTAssertEqual(speaker.spoken, ["Rust is a language."])
         XCTAssertFalse(listener.isActive, "the microphone is off while the reply plays")
         XCTAssertFalse(speaker.micWasOnWhileSpeaking)
@@ -317,7 +317,7 @@ final class TalkControllerTests: XCTestCase {
         talk.tap()
         listener.partial("question")
         timer.fire()
-        await settle(talk.lastAnswer == "Recovered answer.")
+        await settle(talk.messages.last(where: { $0.role == .partner })?.text == "Recovered answer.")
 
         XCTAssertEqual(sender.sent.count, 1)
         XCTAssertEqual(sender.resumed, ["r1"])
@@ -402,7 +402,7 @@ final class TalkControllerTests: XCTestCase {
         await settle(speaker.spoken.count == 2)
 
         XCTAssertEqual(speaker.spoken, ["First one.", "And the rest."])
-        XCTAssertEqual(talk.lastAnswer, "First one. And the rest")
+        XCTAssertEqual(talk.messages.last(where: { $0.role == .partner })?.text, "First one. And the rest")
         XCTAssertEqual(listener.starts, 1, "listening waits for the last sentence to end")
 
         speaker.finishSpeaking()
@@ -447,7 +447,7 @@ final class TalkControllerTests: XCTestCase {
         await settle(speaker.spoken.count == 3)
 
         XCTAssertEqual(speaker.spoken, ["Part one.", "Part two.", "Part three."])
-        XCTAssertEqual(talk.lastAnswer, "Part one. Part two. Part three.")
+        XCTAssertEqual(talk.messages.last(where: { $0.role == .partner })?.text, "Part one. Part two. Part three.")
         XCTAssertEqual(talk.messages.last?.text, "Part one. Part two. Part three.")
     }
 
@@ -456,7 +456,7 @@ final class TalkControllerTests: XCTestCase {
         await startStreamingTurn(talk)
         sender.hook?("Old words. ")
         sender.complete("Different text entirely.")
-        await settle(talk.lastAnswer == "Different text entirely.")
+        await settle(talk.messages.last(where: { $0.role == .partner })?.text == "Different text entirely.")
 
         XCTAssertEqual(talk.messages.last?.text, "Different text entirely.")
         XCTAssertEqual(speaker.spoken, ["Old words."], "a mismatching final text is shown, not spoken again")

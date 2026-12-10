@@ -11,6 +11,8 @@ struct TalkHistoryView: View {
     @ObservedObject private var store: ConnectionStore
     @State private var deleteTarget: HostApiChatSessionsResultSessionsItem?
     @Environment(\.scenePhase) private var scenePhase
+    /// The last refresh could not reach the Talk server: say so instead of "no conversations".
+    @State private var unreachable = false
 
     init(talk: TalkService) {
         self.talk = talk
@@ -47,6 +49,8 @@ struct TalkHistoryView: View {
             }
             if !paired {
                 emptyState("waveform", "Talk is not paired", "Pair the Talk server on the Talk tab. Your conversations will appear here.")
+            } else if unreachable && state.sessions.isEmpty {
+                emptyState("wifi.exclamationmark", "Talk server not reachable", "Check that Tailscale is on, then pull down to try again.")
             } else if notShared {
                 emptyState("lock", "History is not shared", "This computer does not share Talk history with the phone.")
             } else if state.sessions.isEmpty {
@@ -88,17 +92,31 @@ struct TalkHistoryView: View {
             set: { if !$0 { deleteTarget = nil } }
         ), titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
-                if let target = deleteTarget { Task { await connection.reads.delete(id: target.id) } }
+                // Connect first: a delete on a closed socket was a silent no-op.
+                if let target = deleteTarget { Task { if await refresh() { await connection.reads.delete(id: target.id) } } }
                 deleteTarget = nil
             }
             Button("Cancel", role: .cancel) { deleteTarget = nil }
         } message: {
-            Text("The conversation is removed from the Talk server. This cannot be undone.")
+            Text(deleteTarget?.phoneChat == true
+                 ? "This is the conversation on the Talk tab. It is removed from the Talk server and Talk starts fresh. This cannot be undone."
+                 : "The conversation is removed from the Talk server. This cannot be undone.")
         }
-        .refreshable { await talk.refreshSessions() }
-        .task { if paired { await talk.refreshSessions() } }
+        .refreshable { await refresh() }
+        .task { if paired { await refresh() } }
         // Listing dials the Talk socket; like the Talk tab, never leave it (and its reconnect loop) running in the background.
-        .onChange(of: scenePhase) { phase in if phase == .background { talk.connection.closeConnection() } }
+        // and reload on return: the close cleared the list, and a closed connection does not redial by itself.
+        .onChange(of: scenePhase) { phase in
+            if phase == .background { talk.stopAndClose() }
+            else if phase == .active, paired { Task { await refresh() } }
+        }
+    }
+
+    @discardableResult
+    private func refresh() async -> Bool {
+        let ok = await talk.refreshSessions()
+        unreachable = !ok
+        return ok
     }
 
     private func row(_ session: HostApiChatSessionsResultSessionsItem) -> some View {

@@ -3,6 +3,19 @@ import AVFoundation
 import Combine
 import Speech
 
+/// Whether this iPhone recognises a practice language on the device (otherwise the audio goes to Apple's servers).
+@MainActor
+enum TalkSpeech {
+    private static var cache: [String: Bool] = [:]
+    /// True when recognised on the device, or when the language has no recognizer at all (then nothing is sent).
+    static func isOnDevice(_ language: String) -> Bool {
+        if let known = cache[language] { return known }
+        let value = SFSpeechRecognizer(locale: Locale(identifier: language))?.supportsOnDeviceRecognition ?? true
+        cache[language] = value
+        return value
+    }
+}
+
 /// Talk's microphone: the shared SpeechRecognizer, with the events the turn loop needs.
 @MainActor
 final class SpeechTalkListener: TalkListening {
@@ -28,8 +41,6 @@ final class SpeechTalkListener: TalkListening {
             .compactMap { $0 }
             .sink { [weak self] message in self?.onFailure?(message) }
     }
-
-    var isActive: Bool { speech.isListening }
 
     func start() { speech.start() }
 

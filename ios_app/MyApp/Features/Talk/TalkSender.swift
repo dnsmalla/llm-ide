@@ -42,8 +42,33 @@ final class TalkService: ObservableObject {
     }
 
     /// Refreshes the Talk session list (surface "talk") over the Talk connection, dialling it if needed.
-    func refreshSessions() async {
-        guard !store.hostApiToken.isEmpty, (try? await sender.connectIfNeeded()) != nil else { return }
+    /// Stops the voice loop and closes the Talk socket once the turn's chat.cancel went out (at most 1 s), so leaving
+    /// the tab mid-reply stops the host too. A turn started meanwhile keeps its socket.
+    func stopAndClose() {
+        controller.stop()
+        guard let cancel = sender.pendingCancel else { return connection.closeConnection() }
+        let use = uses
+        Task { @MainActor in
+            // First of: the cancel answered, or 1 s passed (a task group would wait for the slower one).
+            let gate = DialGate()
+            _ = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
+                gate.begin(c)
+                Task { @MainActor in await cancel.value; gate.settle(true) }
+                Task { @MainActor in try? await Task.sleep(nanoseconds: 1_000_000_000); gate.settle(false) }
+            }
+            // A turn, a History refresh or a reload since then owns the socket now: leave it open.
+            if self.controller.state == .idle, self.uses == use { self.connection.closeConnection() }
+        }
+    }
+
+    /// Bumped by everything that uses the Talk socket, so a delayed close never cuts a newer use.
+    private var uses = 0
+
+    /// False when the Talk server could not be reached (so a screen can say so instead of "no sessions").
+    @discardableResult
+    func refreshSessions() async -> Bool {
+        uses += 1
+        guard !store.hostApiToken.isEmpty, (try? await sender.connectIfNeeded()) != nil else { return false }
         // The host's capability list can land a moment after the connection reports ready: wait for it, briefly.
         var waits = 0
         while connection.hostCapabilities == nil, waits < 30 {
@@ -51,8 +76,9 @@ final class TalkService: ObservableObject {
             waits += 1
         }
         // A host that does not serve reads has nothing to list; the sessions screen says so.
-        if connection.hostCapabilities != nil, !connection.servesV1Read { return }
+        if connection.hostCapabilities != nil, !connection.servesV1Read { return true }
         await connection.reads.refresh()
+        return true
     }
 
     /// The earlier lines of the current Talk session (the one the host marks `phoneChat`): empty when there is
@@ -63,7 +89,7 @@ final class TalkService: ObservableObject {
         guard connection.servesV1Read, reads.state.error == nil else { return nil }
         guard let current = reads.state.sessions.first(where: { $0.phoneChat == true }) else { return [] }
         await reads.open(id: current.id, title: current.title)
-        defer { reads.close() }
+        defer { if reads.state.open?.id == current.id { reads.close() } }
         guard let open = reads.state.open, open.id == current.id else { return nil }
         return open.messages.compactMap {
             switch $0.role {
@@ -75,8 +101,13 @@ final class TalkService: ObservableObject {
     }
 
     /// `chat.new` for Talk: the host starts a fresh Talk session and the screen's conversation is cleared.
+    /// True while `chat.new` is in flight: the orb is off, so no turn lands in the old session and is then wiped.
+    @Published private(set) var startingNew = false
+
     func startNewSession() async {
         controller.stop()
+        startingNew = true
+        defer { startingNew = false }
         guard !store.hostApiToken.isEmpty else { return controller.report(TalkError.notPaired.errorDescription ?? "") }
         do {
             try await sender.connectIfNeeded()
@@ -114,7 +145,12 @@ final class HostTalkSender: TalkSending, HostEventSink {
     }
 
     /// How long a send or resume waits for the handshake before the turn fails as unreachable.
-    private static let connectTimeoutNanos: UInt64 = 12_000_000_000
+    /// Long enough for the connection to try every saved address (8 s each when there are several), not just the
+    /// first: a dead first address must not abort a second one that would answer.
+    private var connectTimeoutNanos: UInt64 {
+        let addresses = max(store.deviceAddresses.count, 1)
+        return UInt64(max(12, addresses * 8 + 2)) * 1_000_000_000
+    }
     /// How long a turn may go without a delta or done before it is given up and cancelled on the host.
     private static let replyIdleNanos: UInt64 = 90_000_000_000
 
@@ -277,10 +313,15 @@ final class HostTalkSender: TalkSending, HostEventSink {
         turn.onDelta?(missing)
     }
 
-    /// Asks the host to stop the turn. Its answer arrives with no open turn and is dropped.
+    /// The last chat.cancel in flight, so closing the socket can wait for it (`TalkService.stopAndClose`).
+    private(set) var pendingCancel: Task<Void, Never>?
+
+    /// Asks the host to stop the turn. Its answer arrives with no open turn and is dropped. The client is read now:
+    /// a close right after this must not leave the cancel with no socket (the host would keep generating).
     private func sendCancel() {
-        Task { @MainActor in
-            _ = try? await self.connection.host.send(.chatCancel, HostApiChatCancelRequest(), as: HostApiChatCancelResult.self)
+        let host = connection.host
+        pendingCancel = Task { @MainActor in
+            _ = try? await host.send(.chatCancel, HostApiChatCancelRequest(), as: HostApiChatCancelResult.self)
         }
     }
 
@@ -309,7 +350,7 @@ final class HostTalkSender: TalkSending, HostEventSink {
                     }
                 }
                 Task { @MainActor in
-                    try? await Task.sleep(nanoseconds: Self.connectTimeoutNanos)
+                    try? await Task.sleep(nanoseconds: self.connectTimeoutNanos)
                     gate.settle(false)
                 }
             }

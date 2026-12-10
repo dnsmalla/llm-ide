@@ -26,6 +26,8 @@ final class SpeechRecognizer: ObservableObject {
     private var audioEngine: AVAudioEngine?
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
+    /// The engine's configuration-change observer (input route changed, e.g. AirPods disconnected).
+    private var configObserver: NSObjectProtocol?
     /// True from the moment `start()` is called until the session is torn down.
     /// Set SYNCHRONOUSLY — `isListening` only flips after two async permission
     /// callbacks, so it cannot serve as the re-entrancy guard.
@@ -180,6 +182,13 @@ final class SpeechRecognizer: ObservableObject {
 
             audioEngine = engine
             self.request = request
+            // The tap stops feeding audio after a route change: end the session instead of "listening" to nothing.
+            configObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, generation == self.startGeneration else { return }
+                    self.tearDown()
+                }
+            }
             isListening = true
             isStarting = false
 
@@ -233,6 +242,8 @@ final class SpeechRecognizer: ObservableObject {
 
     private func tearDown() {
         startGeneration &+= 1
+        if let configObserver { NotificationCenter.default.removeObserver(configObserver) }
+        configObserver = nil
         finishWatchdog?.cancel()
         finishWatchdog = nil
         stopCapture()

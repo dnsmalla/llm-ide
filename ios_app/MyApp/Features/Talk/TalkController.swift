@@ -28,7 +28,6 @@ enum TalkError: LocalizedError {
 protocol TalkListening: AnyObject {
     /// Practice language as a BCP-47 identifier ("ja-JP"); applies from the next `start()`.
     var language: String { get set }
-    var isActive: Bool { get }
     /// Called with each new transcript while listening.
     var onTranscript: ((String) -> Void)? { get set }
     /// Called when recognition stops by itself (permission refused, recognizer error).
@@ -91,7 +90,6 @@ final class TalkController: ObservableObject {
 
     @Published private(set) var state: TalkState = .idle
     @Published private(set) var transcript = ""
-    @Published private(set) var lastAnswer = ""
     @Published private(set) var errorMessage: String?
     /// The conversation on screen, oldest first. The partner's last line grows while its reply streams.
     @Published private(set) var messages: [TalkMessage] = []
@@ -180,7 +178,6 @@ final class TalkController: ObservableObject {
     func clearConversation() {
         stop()
         messages = []
-        lastAnswer = ""
         transcript = ""
         errorMessage = nil
     }
@@ -189,7 +186,6 @@ final class TalkController: ObservableObject {
     func showHistory(_ history: [TalkMessage]) {
         guard state == .idle else { return }
         messages = history
-        lastAnswer = history.last(where: { $0.role == .partner })?.text ?? ""
     }
 
     /// Shows a failure from outside the turn loop (starting a new session).
@@ -331,11 +327,9 @@ final class TalkController: ObservableObject {
         streamed = reply
         guard !reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             // An empty reply leaves no "…" bubble behind.
-            lastAnswer = ""
             removeEmptyPartnerLine()
             return
         }
-        lastAnswer = reply
         setPartnerLine(reply)
     }
 

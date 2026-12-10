@@ -6,7 +6,7 @@ import UIKit
 /// a one-line state caption and Stop. There is no text field on purpose. Until the Talk server is paired, the tab
 /// shows the pairing instead.
 struct TalkView: View {
-    let talk: TalkService
+    @ObservedObject private var talk: TalkService
     @ObservedObject private var store: ConnectionStore
     @ObservedObject private var controller: TalkController
     @Environment(\.scenePhase) private var scenePhase
@@ -15,7 +15,7 @@ struct TalkView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(talk: TalkService) {
-        self.talk = talk
+        _talk = ObservedObject(wrappedValue: talk)
         _store = ObservedObject(wrappedValue: talk.store)
         _controller = ObservedObject(wrappedValue: talk.controller)
     }
@@ -133,6 +133,13 @@ struct TalkView: View {
             }
             .buttonStyle(.bordered)
             .accessibilityLabel("Practice language, \(languageName)")
+            if !TalkSpeech.isOnDevice(talk.language) {
+                // Privacy: say so when this iPhone cannot recognise the language itself.
+                Text("Your speech in \(languageName) is recognised by Apple's servers on this iPhone.")
+                    .font(DesignSystem.Typography.captionFont)
+                    .foregroundColor(DesignSystem.Colors.textTertiary)
+                    .multilineTextAlignment(.center)
+            }
             Text(stateLabel)
                 .font(DesignSystem.Typography.headlineFont)
                 .foregroundColor(DesignSystem.Colors.textSecondary)
@@ -143,7 +150,7 @@ struct TalkView: View {
                 TalkOrb(state: controller.state, reduceMotion: reduceMotion)
             }
             .buttonStyle(.plain)
-            .disabled(controller.state == .sending)
+            .disabled(controller.state == .sending || talk.startingNew)
             .accessibilityLabel(stateLabel)
             .accessibilityHint(stateHint)
             Button {
@@ -162,14 +169,15 @@ struct TalkView: View {
     /// Shows the current Talk session's lines as the server has them. A failed read keeps what is on screen, and a turn
     /// started while the read was in flight is never overwritten.
     private func reloadCurrent() async {
-        guard let history = await talk.loadCurrentMessages(), controller.state == .idle else { return }
+        let before = controller.messages
+        // A turn that ran (or finished) while the read was in flight is newer than the snapshot: keep it.
+        guard let history = await talk.loadCurrentMessages(), controller.state == .idle, controller.messages == before else { return }
         controller.showHistory(history)
     }
 
     /// Closes the Talk socket and its reconnect loop, keeping the pairing: the next turn redials via the sender.
     private func stopAndClose() {
-        controller.stop()
-        talk.connection.closeConnection()
+        talk.stopAndClose()
     }
 
     /// Forgets the Talk pairing only: the desktop's keys and connection are a separate store and connection.
