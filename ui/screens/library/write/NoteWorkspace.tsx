@@ -147,7 +147,7 @@ export function NoteWorkspace(p: NoteWorkspaceProps): ReactNode {
   }, [exporting, p.exportable, p.onExportFile, p.record?.title, rel, write]);
 
   // Generated Doc Gen/Visual outputs are files to read and open; the Library never edits or deletes them.
-  const generated = rel.startsWith("llm-doc/generated/");
+  const generated = rel.startsWith("generated/");
   const titles = useMemo(() => new Map([[rel, p.record?.title ?? rel]]), [rel, p.record?.title]);
   const isMeeting = p.record?.sourceId === "meeting" && p.summarize !== null;
   const summarising = sum.phase !== null;

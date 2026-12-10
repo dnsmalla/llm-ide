@@ -261,13 +261,14 @@ export function LibraryScreen({ openPane = null, store, host, write = null, conn
                       deps={files}
                       fileRoots={LLM_DOC_ROOTS}
                       addable={false}
-                      selected={selected}
+                      selected={selected ? `llm-doc/${selected}` : null}
                       onSelect={(path) => {
                         if (!path) return;
+                        const rel = path.startsWith("llm-doc/") ? path.slice("llm-doc/".length) : path;
                         setProjectFile(null);
                         setProjectFileDirty(false);
                         store.setSection(null);
-                        store.reveal(path);
+                        store.reveal(rel);
                       }}
                       active={active}
                     />

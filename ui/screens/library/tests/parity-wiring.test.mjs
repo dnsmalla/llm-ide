@@ -24,6 +24,13 @@ test("copy path and reveal hand the host a project-relative path (llm-doc/<rel>)
   }
 });
 
+test("the LLM Doc tree maps project-root paths back to notes-root rels", () => {
+  const src = at("LibraryScreen.tsx");
+  assert.ok(src.includes("selected={selected ? `llm-doc/${selected}` : null}"));
+  assert.ok(src.includes('path.startsWith("llm-doc/")'));
+  assert.match(src, /store\.reveal\(rel\)/);
+});
+
 test("⌘E exports the open note (Mac MeetingDetailView Export shortcut), not while editing", () => {
   const src = at("write/NoteWorkspace.tsx");
   assert.match(src, /e\.key\.toLowerCase\(\) === "e"\) \{ e\.preventDefault\(\); void doExport\(\);/);
@@ -33,7 +40,7 @@ test("⌘E exports the open note (Mac MeetingDetailView Export shortcut), not wh
 test("⌘E / ⌘R are off while the Library section is hidden (the shell keeps it mounted)", () => {
   const src = at("write/NoteWorkspace.tsx");
   assert.match(src, /if \(!active \|\| generated \|\| !isMeeting \|\| summarising \|\| editing\) return;/);
-  assert.match(src, /const generated = rel\.startsWith\("llm-doc\/generated\/"\)/);
+  assert.match(src, /const generated = rel\.startsWith\("generated\/"\)/);
   assert.match(at("LibraryScreen.tsx"), /<NoteWorkspace[\s\S]*?active=\{active\}[\s\S]*?\/>/);
 });
 
