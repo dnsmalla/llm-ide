@@ -22,7 +22,7 @@ export function GenerateLoopPanel({ testCommand, onApply, onClose }: Props): Rea
         acceptanceCriteria: criteria.split("\n").map((s) => s.trim()).filter(Boolean),
         ...(testCommand ? { testCommand } : {}),
       });
-      const issues = validateLoopSpec(next);
+      const issues = validateLoopSpec(next, { allowedVerify: testCommand });
       if (issues.length) { setError(issues[0]!.message); return; }
       setSpec(next); setError(null);
     } catch (e) {
