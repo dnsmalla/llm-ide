@@ -917,6 +917,11 @@ export const TASKS = Object.freeze([
           "type": "string",
           "maxLength": 60
         },
+        "history": {
+          "type": "string[]",
+          "maxLength": 2100,
+          "maxItems": 12
+        },
         "file": {
           "type": "string[]",
           "maxLength": 2100,

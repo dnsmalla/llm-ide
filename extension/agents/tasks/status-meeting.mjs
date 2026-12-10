@@ -10,7 +10,8 @@
 //
 // The same task also serves the interactive meeting of the Live → Agent tab, where nothing happens until the user
 // asks: `args.ask` is one question, answered by the one agent the user called (agents/meeting-route.mjs) from its
-// own fresh evidence; `args.file` saves the chat the user ended. Neither files anything by itself.
+// own fresh evidence, with `args.history` (the meeting's newest lines) so it can follow the talk; `args.file` saves
+// the chat the user ended. Neither files anything by itself.
 import { createHash, randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
 import { runClaude as defaultRunClaude, ranOn, tryParseJSON } from '../../providers/runtime.mjs';
@@ -34,6 +35,8 @@ const ASK_PROMPT = loadPrompt('status-meeting-ask');
 export const ASK_PROMPT_REF = ASK_PROMPT.ref;
 const MAX_QUESTION = 1000;
 const MAX_FILED_LINES = 200;
+// The meeting so far that an agent hears with a question: enough to follow the talk, small enough for a quick call.
+const MAX_HISTORY = 12;
 
 export const MODERATOR = 'Moderator';
 /** Speaks the model-written summary, conflicts and actions, so they never read as the Moderator's verdict. */
@@ -280,6 +283,7 @@ async function answerQuestion({ userId, projectRoot, args, attending, signal, de
       agent: cleanFact(who.speaker),
       status: report.status,
       facts: sanitizeForPrompt(report.facts.map((f) => `- ${cleanFact(f)}`).join('\n')),
+      history: sanitizeForPrompt(historyOf(args.history).map((line) => `${cleanFact(line.speaker)}: ${cleanFact(line.text)}`).join('\n') || '(nothing said yet)'),
       question: sanitizeForPrompt(cleanFact(question)),
       roleCard: sanitizeForPrompt(role || 'No role card is available; use the evidence only.'),
     }),
@@ -293,8 +297,10 @@ async function answerQuestion({ userId, projectRoot, args, attending, signal, de
   const warnings = [];
   if (call.why) warnings.push(`${call.why}, so ${who.speaker} read out its facts.`);
   else if (!answer) warnings.push(`The model gave no answer, so ${who.speaker} read out its facts.`);
-  // The status the checks decided comes first, whatever follows it.
-  const said = text(`${WORD[report.status]}. ${answer || report.facts.join(' ')}`);
+  // A model's answer is said as an agent would say it: the status the checks decided travels beside it (result.status,
+  // shown as the speaker's label) and the prompt forbids contradicting it. Read-out facts have no voice, so the status
+  // word goes first there.
+  const said = text(answer || `${WORD[report.status]}. ${report.facts.join(' ')}`);
   return {
     summary: `${who.speaker}: ${said.slice(0, 200)}`,
     output: `[${who.speaker}] ${said}`,
@@ -311,6 +317,11 @@ function filedLine(entry) {
   const speaker = entry.slice(0, at).replace(/[\u0000-\u001f\u007f[\]]/g, ' ').trim().slice(0, 80);
   const said = text(entry.slice(at + 1));
   return speaker && said ? { speaker, text: said } : null;
+}
+
+/** The meeting so far that a question carries (`args.history`, "Speaker<TAB>text" lines): the newest MAX_HISTORY usable lines. */
+function historyOf(lines) {
+  return (Array.isArray(lines) ? lines : []).map(filedLine).filter(Boolean).slice(-MAX_HISTORY);
 }
 
 /** The interactive meeting, at its end: the chat the user chose to save is filed like any other meeting. */
