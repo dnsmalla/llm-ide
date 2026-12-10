@@ -286,16 +286,21 @@ function runStaging(args) {
   try {
     // The module is checked against its sibling .sha256 before any staging work, so a bad file fails in seconds.
     // With no flag, the module for the locked better-sqlite3 version is taken from desktop/hub-dist/compat/.
-    const compatDir = join(DESKTOP, 'hub-dist', 'compat');
+    // Prefer the checked-in release copy; a developer can still stage a downloaded
+    // module into the ignored hub-dist/compat folder.
+    const compatDirs = [join(DESKTOP, 'compat'), join(DESKTOP, 'hub-dist', 'compat')];
     step('Check the Ubuntu 20.04 SQLite module', () => {
       if (compatArg) {
         compatBytes = readCompatModule(compatArg);
         return 'given';
       }
-      const found = findCompatModule(compatDir, lockedBetterSqliteVersion());
-      if (!found) return 'not found';
-      compatBytes = readCompatModule(found);
-      return `found in ${shownPath(compatDir)}`;
+      for (const dir of compatDirs) {
+        const found = findCompatModule(dir, lockedBetterSqliteVersion());
+        if (!found) continue;
+        compatBytes = readCompatModule(found);
+        return `found in ${shownPath(dir)}`;
+      }
+      return 'not found';
     });
 
     // The helper is found or built before the stage folder exists, so a missing target fails with nothing staged.
