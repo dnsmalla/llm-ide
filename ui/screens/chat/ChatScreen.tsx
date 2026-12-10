@@ -645,7 +645,7 @@ export function ChatScreen({ controller, store, core, host, initialSessionId = n
                   onChange={pickModel} addGroup={addTargetGroup(groups, current.provider)} onAdd={addModel}
                   userModels={userModels} onRemove={removeModel} />
                 <EffortPicker levels={effortLevels} value={effectiveEffort(effortPick, effortLevels)} onChange={effortStore.set} />
-                <PermissionChip value={permission} onChange={(m) => void changePermission(m)} />
+                {fixedMode ? null : <PermissionChip value={permission} onChange={(m) => void changePermission(m)} />}
               </>}
               memory={<>
                 <button ref={memoryChip} type="button" className="chat-icon-btn" aria-label={state.memory ? `Session memory ${state.memory.approxTokens} tokens` : "Memory"} aria-haspopup="dialog" aria-expanded={memoryOpen} title="Session memory" onClick={() => setMemoryOpen((v) => !v)}>

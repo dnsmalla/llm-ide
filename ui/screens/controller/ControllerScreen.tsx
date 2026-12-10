@@ -310,7 +310,7 @@ function TalkPanel(p: {
         </div>
       </div>
       <div className="ctl-talk">
-        <ChatDockSlot active={p.active} projectRoot={p.projectRoot} surface="controller" fixedMode="assist_plan" onReply={p.onReply} />
+        <ChatDockSlot active={p.active} projectRoot={p.projectRoot} surface="controller" fixedMode="assist_plan" readOnly onReply={p.onReply} />
       </div>
       {/* Always mounted, so a screen reader announces the short line when a brief arrives, not the whole brief. */}
       <p className="ctl-run-note" role="status">{p.brief !== null ? "Goal brief ready. Check it, then use it as the goal." : ""}</p>

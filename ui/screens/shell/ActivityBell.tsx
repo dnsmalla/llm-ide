@@ -6,6 +6,7 @@ import { BellIcon } from "@llmide/ui-kit";
 import { badgeText, groupByDay, visibleItems } from "./activity-model";
 import { activityStore } from "./runtime";
 import { shellBus } from "./bus";
+import { storeTaskPage } from "../task/page.ts";
 import type { SectionId } from "./sections";
 import { useActivityFeed, useCoreSession } from "./use-shell";
 
@@ -21,6 +22,12 @@ const sectionFor = (it: { kind: string | null; link: string | null }): SectionId
   if (/doc.?gen|generate/.test(hay)) return "docgen";
   if (/meeting|note|library|source/.test(hay)) return "library";
   return null;
+};
+
+/** An Auto Task activity opens the Auto Tasks page of Task, not whichever Task page was last used. */
+const taskPageFor = (it: { kind: string | null; link: string | null }): "autotasks" | null => {
+  const hay = `${it.kind ?? ""} ${it.link ?? ""}`.toLowerCase();
+  return /auto.?task|autotask/.test(hay) ? "autotasks" : null;
 };
 
 export function ActivityList({ items, nowMs, error, onOpen }: { items: ReturnType<typeof visibleItems>; nowMs: number; error?: string | null; onOpen?: (section: SectionId) => void }) {
@@ -48,7 +55,15 @@ export function ActivityList({ items, nowMs, error, onOpen }: { items: ReturnTyp
                 return (
                   <li key={it.id} className="sh-activity-row">
                     {section && onOpen ? (
-                      <button type="button" className="sh-activity-hit" onClick={() => onOpen(section)}>{body}</button>
+                      <button
+                        type="button"
+                        className="sh-activity-hit"
+                        onClick={() => {
+                          const page = section === "task" ? taskPageFor(it) : null;
+                          if (page) storeTaskPage(page);
+                          onOpen(section);
+                        }}
+                      >{body}</button>
                     ) : body}
                   </li>
                 );
