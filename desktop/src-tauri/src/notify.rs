@@ -26,9 +26,9 @@ pub const KEY_MAX: usize = 64;
 pub const SEEN_MAX: usize = 256;
 
 /// The section ids the webview may report (`SectionId` in ui/screens/shell/sections.ts; a TS test keeps them in step).
-pub const SECTIONS: [&str; 13] = [
-    "welcome", "chat", "explorer", "library", "live", "settings", "graph", "work", "loop", "controller", "docgen",
-    "autotasks", "conflicts",
+pub const SECTIONS: [&str; 12] = [
+    "welcome", "chat", "explorer", "library", "live", "settings", "graph", "task", "work", "loop", "docgen",
+    "conflicts",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -106,7 +106,7 @@ impl Kind {
             Kind::ApprovalChat => "chat",
             Kind::ApprovalJob => "inbox",
             Kind::LoopDone | Kind::LoopFailed => "loop",
-            Kind::AutoTaskDone | Kind::AutoTaskFailed => "autotasks",
+            Kind::AutoTaskDone | Kind::AutoTaskFailed => "task",
             Kind::GraphDone | Kind::GraphFailed => "graph",
             Kind::DocGenDone | Kind::DocGenFailed => "docgen",
             Kind::SyncAttention => "settings:mobile",

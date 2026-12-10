@@ -14,7 +14,7 @@ const sectionFor = (it: { kind: string | null; link: string | null }): SectionId
   const hay = `${it.kind ?? ""} ${it.link ?? ""}`.toLowerCase();
   if (/task.?assign|assigned/.test(hay)) return "settings";
   if (/loop/.test(hay)) return "loop";
-  if (/auto.?task|autotask/.test(hay)) return "autotasks";
+  if (/auto.?task|autotask/.test(hay)) return "task";
   if (/issue|ticket/.test(hay)) return "issues";
   if (/gantt|schedule/.test(hay)) return "gantt";
   if (/graph/.test(hay)) return "graph";

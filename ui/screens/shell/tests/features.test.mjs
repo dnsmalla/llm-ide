@@ -60,7 +60,7 @@ test("compiled flags honour dependency closure; usable = active ∩ compiled", (
 
 test("every toolbar section maps to the Mac's feature, so a feature switch hides it", () => {
   const none = new Set([]);
-  for (const id of ["explorer", "graph", "work", "docgen", "autotasks", "loop"]) {
+  for (const id of ["explorer", "graph", "work", "docgen", "task", "loop"]) {
     assert.equal(isSectionEnabled(id, none), false, `${id} must be feature-gated`);
   }
   for (const id of ["library", "settings", "welcome", "conflicts"]) {

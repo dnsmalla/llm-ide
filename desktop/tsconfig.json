@@ -1,7 +1,11 @@
 {
   "compilerOptions": {
     "target": "ES2022",
-    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
     "module": "ESNext",
     "moduleResolution": "bundler",
     "jsx": "react-jsx",
@@ -14,26 +18,70 @@
     "resolveJsonModule": true,
     "baseUrl": ".",
     "paths": {
-      "@llmide/ui-kit": ["../ui/kit/src/index.ts"],
-      "@llmide/screens/*": ["../ui/screens/*"],
-      "#loop-core/*": ["../ui/screens/loop/native/*"],
-      "#auto-task/*": ["../ui/screens/autotasks/native/*"],
-      "@feature/loop": ["../ui/screens/loop/index.tsx"],
-      "@feature/autotasks": ["../ui/screens/autotasks/index.tsx"],
-      "@feature/controller": ["../ui/screens/controller/index.tsx"],
-      "@feature/controller-host": ["../ui/screens/controller/engine/controller-host.ts"],
-      "@tauri-apps/api": ["./node_modules/@tauri-apps/api/index.d.ts"],
-      "@tauri-apps/api/event": ["./node_modules/@tauri-apps/api/event.d.ts"],
-      "graphology": ["./node_modules/graphology"],
-      "sigma": ["./node_modules/sigma"],
-      "qrcode-generator": ["./node_modules/qrcode-generator"],
-      "react": ["./node_modules/@types/react"],
-      "react/jsx-runtime": ["./node_modules/@types/react/jsx-runtime"],
-      "react/jsx-dev-runtime": ["./node_modules/@types/react/jsx-dev-runtime"],
-      "react-dom": ["./node_modules/@types/react-dom"]
+      "@llmide/ui-kit": [
+        "../ui/kit/src/index.ts"
+      ],
+      "@llmide/screens/*": [
+        "../ui/screens/*"
+      ],
+      "#loop-core/*": [
+        "../ui/screens/loop/native/*"
+      ],
+      "#auto-task/*": [
+        "../ui/screens/autotasks/native/*"
+      ],
+      "@feature/loop": [
+        "../ui/screens/loop/index.tsx"
+      ],
+      "@feature/autotasks": [
+        "../ui/screens/autotasks/index.tsx"
+      ],
+      "@feature/controller": [
+        "../ui/screens/controller/index.tsx"
+      ],
+      "@feature/controller-host": [
+        "../ui/screens/controller/engine/controller-host.ts"
+      ],
+      "@tauri-apps/api": [
+        "./node_modules/@tauri-apps/api/index.d.ts"
+      ],
+      "@tauri-apps/api/event": [
+        "./node_modules/@tauri-apps/api/event.d.ts"
+      ],
+      "graphology": [
+        "./node_modules/graphology"
+      ],
+      "sigma": [
+        "./node_modules/sigma"
+      ],
+      "qrcode-generator": [
+        "./node_modules/qrcode-generator"
+      ],
+      "react": [
+        "./node_modules/@types/react"
+      ],
+      "react/jsx-runtime": [
+        "./node_modules/@types/react/jsx-runtime"
+      ],
+      "react/jsx-dev-runtime": [
+        "./node_modules/@types/react/jsx-dev-runtime"
+      ],
+      "react-dom": [
+        "./node_modules/@types/react-dom"
+      ],
+      "@feature/task": [
+        "../ui/screens/task/index.tsx"
+      ]
     },
     "noEmit": true,
-    "types": ["vite/client"]
+    "types": [
+      "vite/client"
+    ]
   },
-  "include": ["src", "../ui/kit/src", "../ui/screens", "vite.config.ts"]
+  "include": [
+    "src",
+    "../ui/kit/src",
+    "../ui/screens",
+    "vite.config.ts"
+  ]
 }

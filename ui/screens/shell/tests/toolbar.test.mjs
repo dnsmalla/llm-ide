@@ -18,11 +18,10 @@ test("toolbar sections follow TOOLBAR_IDS", () => {
   assert.deepEqual(tb.toolbarSections().map((d) => d.id), [...tb.TOOLBAR_IDS]);
 });
 
-test("Task menu groups Auto Tasks and Controller without changing their section ids", () => {
-  assert.deepEqual([...tb.TASK_MENU_IDS], ["autotasks", "controller"]);
+test("Task is one section, not a nested menu", () => {
+  assert.ok(tb.TOOLBAR_IDS.includes("task"));
   assert.ok(!tb.TOOLBAR_IDS.includes("autotasks") && !tb.TOOLBAR_IDS.includes("controller"));
-  assert.deepEqual(tb.taskMenuSections().map((d) => d.id), ["autotasks", "controller"]);
-  assert.deepEqual(tb.taskMenuSections(undefined, new Set(["autotasks"])).map((d) => d.id), ["controller"]);
+  assert.equal(tb.toolbarSections().find((d) => d.id === "task")?.label, "Task");
 });
 
 test("account menu rows and their order", () => {
@@ -144,8 +143,8 @@ test("toolbar markup: role=toolbar, aria-current on the active item, disabled it
   assert.match(out, /aria-current="page"[^>]*data-tb-id="library"|data-tb-id="library"[^>]*aria-current="page"/);
   assert.equal((out.match(/tabindex="0"/g) ?? []).length, 1, "exactly one tab stop");
   assert.match(out, /data-tb-id="library"[^>]*tabindex="0"/);
-  assert.doesNotMatch(out, /data-tb-id="autotasks"|data-tb-id="controller"/, "task children live in the menu");
-  assert.match(out, /aria-label="Task"/);
+  assert.doesNotMatch(out, /data-tb-id="autotasks"|data-tb-id="controller"/, "Auto Tasks and Controller live inside Task");
+  assert.match(out, /data-tb-id="task"/);
   assert.equal((out.match(/Soon/g) ?? []).length, 0);
   // Active section outside the toolbar (Home, Chat, Settings): the first enabled item is the tab stop.
   const home = html(h(SectionToolbar, { active: "chat", onSelect() {} }));
@@ -153,12 +152,10 @@ test("toolbar markup: role=toolbar, aria-current on the active item, disabled it
   assert.match(home, /data-tb-id="explorer"[^>]*tabindex="0"/);
 });
 
-test("the Task button is current when either task child is active", () => {
-  for (const child of ["autotasks", "controller"]) {
-    const out = html(h(SectionToolbar, { active: child, onSelect() {} }));
-    assert.match(out, /data-tb-id="__task"[^>]*aria-current="page"|aria-current="page"[^>]*data-tb-id="__task"/, child);
-    assert.equal((out.match(/aria-current="page"/g) ?? []).length, 1, child);
-  }
+test("the Task button is current when Task is the active section", () => {
+  const out = html(h(SectionToolbar, { active: "task", onSelect() {} }));
+  assert.match(out, /data-tb-id="task"[^>]*aria-current="page"|aria-current="page"[^>]*data-tb-id="task"/);
+  assert.equal((out.match(/aria-current="page"/g) ?? []).length, 1);
 });
 
 test("sign-out dialog: alert dialog with Cancel first, text from the Mac wording", () => {

@@ -43,7 +43,7 @@ test("the Cmd+N shortcut only resolves to sections the mode can show", () => {
 });
 
 test("sections: ssh mode lists the hub screens plus the Explorer, Loop, Factory, Auto Tasks, Graph, Doc Gen and Live (agent meeting only), which run on the server", () => {
-  assert.deepEqual(visibleSectionsFor("ssh").map((s) => s.id), ["welcome", "explorer", "graph", "autotasks", "conflicts", "work", "loop", "controller", "docgen", "library", "live", "chat", "settings"]);
+  assert.deepEqual(visibleSectionsFor("ssh").map((s) => s.id), ["welcome", "explorer", "graph", "task", "conflicts", "work", "loop", "docgen", "library", "live", "chat", "settings"]);
   assert.equal(isSelectableFor("live", "ssh"), true, "Live is listed for its Agent tab; capture stays local-only");
   assert.equal(isSelectableFor("docgen", "ssh"), true);
   assert.equal(isSelectableFor("visual", "ssh"), false, "Visual is a page of Doc Gen now");
@@ -58,10 +58,16 @@ test("sections: ssh mode lists the hub screens plus the Explorer, Loop, Factory,
   assert.deepEqual(visibleSectionsFor("remote").map((s) => s.id), ["welcome", "work", "library", "chat", "settings"]);
 });
 
+test("old Auto Tasks and Controller links open their Task pages", () => {
+  assert.equal(initialNav("autotasks").active, "task");
+  assert.equal(initialNav("controller").active, "task");
+});
+
 test("ssh lists loop, Factory, Auto Tasks and graph; a hub has no server folder to scan for graph", () => {
   assert.equal(isSelectableFor("loop", "ssh"), true);
   assert.equal(isSelectableFor("conflicts", "ssh"), true, "Factory runs on the server through the Loop backend");
-  assert.equal(isSelectableFor("autotasks", "ssh"), true, "Auto Tasks runs its agent and Loop tasks on the server core");
+  assert.equal(isSelectableFor("task", "ssh"), true, "Task runs Auto Tasks and Controller on the server core");
+  assert.equal(isSelectableFor("autotasks", "ssh"), false, "Auto Tasks is a page of Task now");
   assert.equal(isSelectableFor("graph", "ssh"), true, "Graph is generated on the server by the helper");
   assert.equal(isSelectableFor("graph", "remote"), false, "a hub has no server folder to scan");
 });

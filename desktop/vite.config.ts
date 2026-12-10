@@ -89,6 +89,7 @@ export default defineConfig({
       { find: /^#loop-core\/(.*)$/, replacement: fileURLToPath(new URL(hasLoopKit ? "../ui/screens/loop/native/" : "../ui/screens/loop-core-stub/", import.meta.url)) + "$1" },
       // Optional loop-kit screens: the base build gets a stub, a full build gets the screen.
       { find: /^@feature\/loop$/, replacement: fileURLToPath(new URL(autoTasksOn ? "../ui/screens/loop/index.tsx" : "../ui/screens/loop/index.stub.tsx", import.meta.url)) },
+      { find: /^@feature\/task$/, replacement: fileURLToPath(new URL(autoTasksOn ? "../ui/screens/task/index.tsx" : "../ui/screens/task/index.stub.tsx", import.meta.url)) },
       { find: /^@feature\/autotasks$/, replacement: fileURLToPath(new URL(autoTasksOn ? "../ui/screens/autotasks/index.tsx" : "../ui/screens/autotasks/index.stub.tsx", import.meta.url)) },
       { find: /^@feature\/controller$/, replacement: fileURLToPath(new URL(autoTasksOn ? "../ui/screens/controller/index.tsx" : "../ui/screens/controller/index.stub.tsx", import.meta.url)) },
       { find: /^@feature\/controller-host$/, replacement: fileURLToPath(new URL(autoTasksOn ? "../ui/screens/controller/engine/controller-host.ts" : "../ui/screens/controller/engine/controller-host.stub.ts", import.meta.url)) },

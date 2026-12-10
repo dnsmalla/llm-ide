@@ -315,7 +315,7 @@ export function Shell({ initialSection, themeOverride }: ShellProps) {
   const factoryRoot = backgroundRoot(serverMode, projectRoot);
   const sshScheduler = serverMode === "ssh";
   useEffect(() => {
-    if (!autoTasksRoot || !session.signedIn || gate !== "open" || !features.usable || !isSectionEnabled("autotasks", features.usable)) return undefined;
+    if (!autoTasksRoot || !session.signedIn || gate !== "open" || !features.usable || !isSectionEnabled("task", features.usable)) return undefined;
     if (typeof __FEATURE_AUTO_TASKS__ === "boolean" && !__FEATURE_AUTO_TASKS__) return undefined;
     let live = true;
     let stop: (() => void) | undefined;

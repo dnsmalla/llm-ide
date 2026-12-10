@@ -36,7 +36,7 @@ test("Shell renders landmarks, skip link, top toolbar and a visible starting sta
   for (const l of ["Explorer", "Graph", "Task", "Work", "Loop", "Doc Gen", "Library"]) assert.match(explorer, new RegExp(`>${l}<`));
   for (const l of ["Chat", "Settings"]) assert.doesNotMatch(explorer, new RegExp(`class="sh-tool-label">${l}<`), `${l} is not a toolbar item (Mac: status bar / account menu)`);
   assert.match(out, /aria-current="page"/);
-  assert.doesNotMatch(out, /aria-disabled="true"[^>]*>[\s\S]*?Task/, "Task is a real menu");
+  assert.doesNotMatch(out, /aria-disabled="true"[^>]*>[\s\S]*?Task/, "Task is a real section");
   assert.match(out, /data-platform="(macos|windows|linux|other)"/);
   assert.doesNotMatch(out, /data-overlay-titlebar/, "no desktop host in node: no traffic-light inset");
   assert.doesNotMatch(out, /aria-label="Activity feed|Account:/, "signed out: no bell, no account menu");

@@ -1,7 +1,7 @@
 // Section registry and navigation state. No React and no DOM needed, so it is tested with node. One side effect:
 // canonicalSection remembers the page an old section id meant (localStorage + an event); repeating it is harmless.
 
-export type SectionId = "welcome" | "chat" | "explorer" | "library" | "live" | "settings" | "graph" | "issues" | "gantt" | "loop" | "controller" | "docgen" | "visual" | "work" | "autotasks" | "conflicts";
+export type SectionId = "welcome" | "chat" | "explorer" | "library" | "live" | "settings" | "graph" | "issues" | "gantt" | "loop" | "controller" | "docgen" | "visual" | "work" | "autotasks" | "task" | "conflicts";
 
 export interface SectionDef {
   id: SectionId;
@@ -24,11 +24,11 @@ export const SECTIONS: readonly SectionDef[] = [
   { id: "welcome", label: "Home", enabled: true },
   { id: "explorer", label: "Explorer", enabled: true, shortcut: 2 },
   { id: "graph", label: "Graph", enabled: true },
-  { id: "autotasks", label: "Auto Tasks", enabled: true },
+  { id: "task", label: "Task", enabled: true },
   { id: "conflicts", label: "Factory", enabled: true },
   { id: "work", label: "Work", enabled: true },
   { id: "loop", label: "Loop", enabled: true },
-  { id: "controller", label: "Controller", enabled: true },
+
   { id: "docgen", label: "Doc Gen", enabled: true },
   { id: "library", label: "Library", enabled: true, shortcut: 3 },
   { id: "live", label: "Live", enabled: true },
@@ -66,6 +66,10 @@ export type NavAction = { type: "select"; id: string } | { type: "step"; delta: 
 
 /** Old deep links and stored state used a separate Visual section; it is now the second Doc Gen page. */
 export function canonicalSection(id: string): string {
+  if (id === "autotasks" || id === "controller") {
+    rememberPage("llmide.task.page", id === "controller" ? "controller" : "autotasks", "llmide:task-page");
+    return "task";
+  }
   if (id === "visual") {
     rememberPage("llmide.docgen.page", "visual", "llmide:docgen-page");
     return "docgen";
@@ -126,7 +130,7 @@ export const REMOTE_SECTIONS: readonly SectionId[] = ["welcome", "work", "librar
  * its Online capture needs this Mac and stays out. The other local-only screens stay out. Its own list, so the two
  * can diverge later.
  */
-export const SSH_SECTIONS: readonly SectionId[] = [...REMOTE_SECTIONS, "explorer", "autotasks", "work", "loop", "controller", "conflicts", "graph", "docgen", "live"];
+export const SSH_SECTIONS: readonly SectionId[] = [...REMOTE_SECTIONS, "explorer", "task", "work", "loop", "conflicts", "graph", "docgen", "live"];
 export const LOCAL_ONLY_NOTICE = "This screen reads files or runs processes on the local computer. It is unavailable when the app is connected to a hub.";
 const LOCAL_ONLY_NOTICE_SSH = "This screen reads files or runs processes on the local computer. It is unavailable when the app is connected to an SSH server.";
 /** The notice for a section the current mode cannot serve: hub mode keeps its text, ssh mode names the server instead. */

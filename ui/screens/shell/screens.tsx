@@ -46,9 +46,8 @@ if (typeof __FEATURE_DOC_GEN__ === "undefined" || __FEATURE_DOC_GEN__) {
   loaders.docgen = () => import("../docgen/index.tsx");
 }
 if (typeof __FEATURE_AUTO_TASKS__ === "undefined" || __FEATURE_AUTO_TASKS__) {
-  loaders.autotasks = () => import("@feature/autotasks");
+  loaders.task = () => import("@feature/task");
   loaders.loop = () => import("@feature/loop");
-  loaders.controller = () => import("@feature/controller");
 }
 
 const cache = new Map<string, LazyExoticComponent<ComponentType<SectionProps>>>();
