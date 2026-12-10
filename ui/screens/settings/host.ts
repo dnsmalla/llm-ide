@@ -319,7 +319,7 @@ export interface SettingsHost {
   /** GB the Rust debug build output may reach before the app clears it at start (0 = never; 0-500). */
   getBuildCleanGb?(): Promise<number>;
   setBuildCleanGb?(gb: number): Promise<number>;
-  /** Largest graph file the host reads, in MB (16-4096; applies at once). */
+  /** Largest graph file the host reads, in MB (16-400; applies at once). */
   getGraphMaxMb?(): Promise<number>;
   setGraphMaxMb?(mb: number): Promise<number>;
   /** Daily signed-update check (host pref, applies at once). */

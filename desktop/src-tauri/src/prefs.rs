@@ -93,6 +93,9 @@ pub(crate) const SSH_RECENT_SERVERS_MAX: usize = 10;
 pub(crate) const SSH_RECENT_FOLDERS_MAX: usize = 10;
 /// Longest folder path in BYTES (`str::len`), the unit the file cap is counted in. A longer path is refused, never cut.
 pub(crate) const SSH_FOLDER_PATH_MAX: usize = 4096;
+/// The graph text crosses IPC as one JSON-escaped string and the webview parses it whole; V8 cannot hold a string much
+/// over 512 MiB (and the escaped answer is larger than the file), so a bigger limit could only fail. Also the default.
+pub const GRAPH_MAX_MB_LIMIT: u32 = 400;
 
 /// A server SSH mode connected to, most recent first. It records the connection's shape and never a password: a
 /// password login is `auth: password` with no key path.
@@ -507,7 +510,7 @@ pub struct Prefs {
     pub update_checks: bool,
     /// Clear the checkout's Rust debug build output at app start when it passes this many GB; 0 = never. Applies at once.
     pub build_clean_gb: u32,
-    /// Largest graph file, in MB, the host reads for the Code Graph screen (16-4096). Applies at once.
+    /// Largest graph file, in MB, the host reads for the Code Graph screen (16-GRAPH_MAX_MB_LIMIT). Applies at once.
     pub graph_max_mb: u32,
     /// Per-category notification switches. Applies at once.
     pub notifications: NotifyPrefs,
@@ -524,7 +527,7 @@ impl Default for Prefs {
             remote_server: RemoteServerPrefs::default(),
             host_api_tls: false, host_api_read: true, host_api_compose: true, host_api_push: false, host_api_tool_approvals: true, host_api_workspace_write: false, host_api_shell: false, ssh_phone_talk: false, host_api_caps_migrated: true,
             host_api_web_origins: Vec::new(),
-            loop_defaults: LoopDefaults::default(), graph_auto_update_minutes: 0, update_checks: true, build_clean_gb: 20, graph_max_mb: 1024, notifications: NotifyPrefs::default(),
+            loop_defaults: LoopDefaults::default(), graph_auto_update_minutes: 0, update_checks: true, build_clean_gb: 20, graph_max_mb: GRAPH_MAX_MB_LIMIT, notifications: NotifyPrefs::default(),
             bypass_skip_confirm: false,
         }
     }
@@ -683,7 +686,7 @@ impl Prefs {
             n.build_clean_gb = v.min(500);
         }
         if let Some(v) = p.graph_max_mb {
-            n.graph_max_mb = v.clamp(16, 4096);
+            n.graph_max_mb = v.clamp(16, GRAPH_MAX_MB_LIMIT);
         }
         if let Some(v) = &p.features {
             if v.is_empty() {

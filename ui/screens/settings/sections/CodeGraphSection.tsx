@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useEnv } from "../context.tsx";
 import { Button, ErrorText, Field, Form, NeedsHost } from "../ui.tsx";
+import { GRAPH_MAX_MB } from "../../shell/host-prefs.ts";
 
 export default function CodeGraphSection() {
   return (
@@ -73,11 +74,11 @@ function CodeGraphTimer() {
   );
 }
 
-/** The largest graph file the Code Graph screen reads (MB, 16-4096). Stored on this computer and applied at once. */
+/** The largest graph file the Code Graph screen reads (MB, 16-400). Stored on this computer and applied at once. */
 function GraphFileLimit() {
   const { host } = useEnv();
   const [mb, setMb] = useState<number | null>(null);
-  const [draft, setDraft] = useState("1024");
+  const [draft, setDraft] = useState(String(GRAPH_MAX_MB));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -93,7 +94,7 @@ function GraphFileLimit() {
 
   const save = async () => {
     const v = Number(draft);
-    if (!Number.isInteger(v) || v < 16 || v > 4096) { setError("Enter a whole number from 16 to 4096 (MB)."); return; }
+    if (!Number.isInteger(v) || v < 16 || v > GRAPH_MAX_MB) { setError(`Enter a whole number from 16 to ${GRAPH_MAX_MB} (MB).`); return; }
     setBusy(true);
     setError(null);
     try {
@@ -109,9 +110,9 @@ function GraphFileLimit() {
 
   return (
     <div className="st-stack">
-      <p className="st-hint">The largest graph file the Code Graph screen will read, in MB (16-4096). The default is 1024 MB (1 GB). Larger files need more memory and may be slow to show.</p>
+      <p className="st-hint">The largest graph file the Code Graph screen will read, in MB (16-400). The default is 400 MB, the most the app window can read in one piece. Larger files need more memory and may be slow to show.</p>
       <Form onSubmit={() => void save()}>
-        <Field label="Largest graph file (MB)" hint="16-4096">
+        <Field label="Largest graph file (MB)" hint="16-400">
           <input className="st-input" type="text" inputMode="numeric" value={draft} aria-label="Largest graph file in MB" onChange={(e) => setDraft(e.target.value.replace(/[^0-9]/g, "").slice(0, 5))} />
         </Field>
         <div className="st-row">

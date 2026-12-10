@@ -35,6 +35,8 @@ export type ServerModeValue = "local" | "remote" | "ssh";
 /** How the SSH server is logged in to (desktop prefs::SshAuthKind). */
 export type SshAuth = "key" | "password";
 /** Longest saved SSH host-key pin the host keeps (desktop prefs::SSH_HOST_PIN_MAX); a longer one is dropped by the host. */
+/** The largest graph-file limit, in MB (prefs.rs GRAPH_MAX_MB_LIMIT): the webview cannot parse a much bigger graph. Also the default. */
+export const GRAPH_MAX_MB = 400;
 const SSH_HOST_PIN_MAX = 2048;
 export interface RemoteServerPrefs {
   mode: ServerModeValue;
@@ -100,7 +102,7 @@ export interface HostPrefs {
   updateChecks: boolean;
   /** Clear the Rust debug build output at app start past this many GB; 0 = never. */
   buildCleanGb: number;
-  /** Largest graph file the host reads, in MB (16-4096). */
+  /** Largest graph file the host reads, in MB (16-400; an older build saved up to 4096, read as 400). */
   graphMaxMb: number;
   /** Per-category notification switches; apply at once. */
   notifications: NotifyPrefs;
@@ -175,7 +177,7 @@ export function decodePrefs(raw: unknown): HostPrefs | null {
     : 0;
   const updateChecks = raw.updateChecks !== false;
   const buildCleanGb = typeof raw.buildCleanGb === "number" && Number.isInteger(raw.buildCleanGb) && raw.buildCleanGb >= 0 && raw.buildCleanGb <= 500 ? raw.buildCleanGb : 20;
-  const graphMaxMb = typeof raw.graphMaxMb === "number" && Number.isInteger(raw.graphMaxMb) && raw.graphMaxMb >= 16 && raw.graphMaxMb <= 4096 ? raw.graphMaxMb : 1024;
+  const graphMaxMb = typeof raw.graphMaxMb === "number" && Number.isInteger(raw.graphMaxMb) && raw.graphMaxMb >= 16 && raw.graphMaxMb <= 4096 ? Math.min(raw.graphMaxMb, GRAPH_MAX_MB) : GRAPH_MAX_MB;
   const continueSummary = raw.continueSummary === true;
   const remoteServer = decodeRemoteServer(raw.remoteServer);
   return { ltaMode, router: router as boolean, cap: cap as boolean, compress: compress as boolean, learn: learn as boolean, continueSummary, terminal: terminal as boolean, theme, features, backendSource, backendNode, backendDir, backendPort, backendAutoStart, remoteServer,
