@@ -838,7 +838,7 @@ fn env_setup_output_reaches_the_sink_live() {
 }
 
 /// The lost link keeps its code on the wire, because the screen ends the run as Interrupted only on that code. The
-/// exact JSON pinned here is what `ui/screens/loop/tests/native-stage-exec.test.mjs` feeds through `isLostConnection`.
+/// exact JSON pinned here is what `loop-kit/packages/core/test/native-stage-exec.test.mjs` feeds through `isLostConnection`.
 #[test]
 fn a_lost_server_link_reaches_the_screen_with_its_code() {
     let error = LoopError::from_remote(crate::ssh_workspace::lost());

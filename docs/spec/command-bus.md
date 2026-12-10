@@ -191,4 +191,4 @@ single-claimer lease. A command started this way still cannot ship from the phon
 Tests: `extension/tests/job-queue-desktop.test.mjs` (the queue never claims a desktop row; the sweeps),
 `extension/tests/bus-desktop-lease.test.mjs` (claim/renew/finish/expiry on the store),
 `extension/tests/bus-desktop-claim.test.mjs` (the four routes, host proof, grants, progress and finish),
-`ui/screens/loop/tests/native-bus-runner.test.mjs` (the poller: cap, project, progress, finish, never ship).
+`loop-kit/packages/core/test/native-bus-runner.test.mjs` (the poller: cap, project, progress, finish, never ship).
