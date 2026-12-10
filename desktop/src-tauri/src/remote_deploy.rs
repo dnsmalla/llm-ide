@@ -283,12 +283,14 @@ pub fn valid_release_semver(version: &str) -> bool {
         && parts.iter().all(|p| !p.is_empty() && p.len() <= 6 && p.chars().all(|c| c.is_ascii_digit()))
 }
 
-/// The plain hub bundle for `version`: the env override, else the development folders (plain name only).
+/// The staged hub bundle for `version`: the env override, else the development folders.
+/// Prefer the Ubuntu 20.04-compatible bundle when both exist; it runs on every supported glibc.
 pub fn bundle_path(version: &str) -> Option<String> {
     if !valid_release_semver(version) { return None; }
     if let Some(explicit) = explicit_bundle() { return Some(explicit); }
-    let name = format!("llmide-core-{version}-linux-x64.tar.gz");
-    crate::ssh_session::find_dev_bundle(&[name]).map(|path| path.to_string_lossy().into_owned())
+    let compat = format!("llmide-core-{version}-linux-x64-compat.tar.gz");
+    let plain = format!("llmide-core-{version}-linux-x64.tar.gz");
+    crate::ssh_session::find_dev_bundle(&[compat, plain]).map(|path| path.to_string_lossy().into_owned())
 }
 
 pub fn build_plan(p: &Preflight, domain: &str, version: &str, bundle: &str, now: u64, review_ack: bool) -> Result<DeployPlan, FsError> {
