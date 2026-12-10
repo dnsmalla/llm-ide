@@ -1,6 +1,7 @@
-// Section registry and navigation state. Pure (no React, no DOM) so it is tested with node.
+// Section registry and navigation state. No React and no DOM needed, so it is tested with node. One side effect:
+// canonicalSection remembers the page an old section id meant (localStorage + an event); repeating it is harmless.
 
-export type SectionId = "welcome" | "chat" | "explorer" | "library" | "live" | "settings" | "graph" | "issues" | "gantt" | "loop" | "controller" | "docgen" | "visual" | "work" | "issues" | "gantt" | "autotasks" | "conflicts";
+export type SectionId = "welcome" | "chat" | "explorer" | "library" | "live" | "settings" | "graph" | "issues" | "gantt" | "loop" | "controller" | "docgen" | "visual" | "work" | "autotasks" | "conflicts";
 
 export interface SectionDef {
   id: SectionId;

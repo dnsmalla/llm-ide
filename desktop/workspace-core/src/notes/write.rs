@@ -95,7 +95,7 @@ pub fn note_segments(rel: &str) -> Result<Vec<&str>, String> {
     }
     fs_ops::valid_name(name).map_err(from_fs)?;
     if !is_note_name(name) {
-        return Err(err("not_note", "a note file ends in .md, .markdown or .txt"));
+        return Err(err("not_note", "a note file ends in .md, .markdown, .txt or .html"));
     }
     Ok(segs)
 }

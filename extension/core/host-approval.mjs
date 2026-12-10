@@ -37,7 +37,9 @@ export function hostApprovalKey(env = process.env) {
 // `x-llmide-host-nonce` ONLY to the core it spawned; the core accepts a declared client class above `extension` only with
 // it. It is NOT the /health identity nonce (LLMIDE_CORE_NONCE): that one is served unauthenticated, so it can identify a
 // core but must never act as a credential. The proof is equal in power to the approval key for bus approvals, so it must
-// never be logged, stored or sent to an adopted core. One proof per launch (the key is per launch).
+// never be logged, stored or sent to an adopted core. A spawned core gets one proof per launch (its key is per launch);
+// an SSH server core gets a STABLE key derived from the vault key (host_approval.rs `ssh_key`), so its proof only
+// changes when the vault key does.
 export const BUS_PROOF_HEADER = 'x-llmide-host-nonce';
 export const BUS_PROOF_LABEL = 'bus-host-proof/v1';
 const BUS_PROOF_RE = /^[0-9a-f]{64}$/;
