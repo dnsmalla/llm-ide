@@ -5,14 +5,9 @@ struct ContentView: View {
     @EnvironmentObject var connectionStore: ConnectionStore
     @EnvironmentObject var syncStore: SyncStore
     @Environment(\.scenePhase) private var scenePhase
-    @AppStorage("llmide.demo") private var demo = false
 
     var body: some View {
-        if demo {
-            DemoRootView(onExit: { demo = false })
-        } else {
-            connectedShell
-        }
+        connectedShell
     }
 
     private var connectedShell: some View {
