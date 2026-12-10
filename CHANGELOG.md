@@ -5,6 +5,17 @@ All notable changes to LLM-IDE are tracked here. Format loosely follows
 
 ## [Unreleased]
 
+- **Push switch is enforced by the core:** with Settings → Repositories → Push off, the core itself refuses
+  `git push` from the agent's shell, Loop ship, pull-request dispatch and the Host API `git.push`, not just the UI.
+  It is a guard against accidents, not a sandbox: a command that hides `git push` (a script, an alias) is not caught.
+- **Largest graph file is a setting:** Settings → Code Graph, 16–4096 MB (default 1024). Note that the app's webview
+  cannot parse a graph file much over 512 MB.
+- **Controller-made loops never ship by themselves:** a loop the Controller adds holds its passed runs for a person
+  to review; it can change only a stored step's name, and a change too large to revert is refused.
+- **Fixed:** the terminal lost its output after switching sections and back, and a terminal hidden during a long
+  build could be paused and closed; "Try again" after a refused terminal permission did not ask again; Library →
+  LLM Doc opened the wrong file in a project; hub deploy could not find the Ubuntu 20.04 compatible bundle.
+
 ## [desktop-1.0.0] - 2026-12-09
 
 - **Zoom:** View → Zoom In (⌘=), Zoom Out (⌘−) and Actual Size (⌘0).
