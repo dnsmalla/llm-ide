@@ -1,8 +1,9 @@
 // Which repositories the Issues board and the Gantt show. The user only adds repositories (Settings → Repositories);
 // everything else is derived here: the provider is the repository's own, a single repository needs no picker, and
 // "All repositories" appears only when there are several. Pure, so node tests it.
-import type { RepoConfig } from "../settings/repo-config.ts";
-import { repoSlug } from "./issues-model.ts";
+import type { RepoConfig, SavedRepo } from "../settings/repo-config.ts";
+import { linkedFolderOf } from "../../kit/src/repo.ts";
+import { repoMatches, repoSlug } from "./issues-model.ts";
 
 export type Provider = "github" | "gitlab";
 
@@ -16,12 +17,13 @@ export interface RepoChoice {
 
 export const choiceKey = (provider: Provider, slug: string): string => `${provider}\u0000${slug}`;
 
-/** The saved repositories of both providers, each once; rows without a readable owner/project are dropped. */
-export function repoChoices(cfg: RepoConfig): RepoChoice[] {
+/** The saved repositories of both providers that `keep` accepts, each once; rows without a readable owner/project are dropped. */
+export function repoChoices(cfg: RepoConfig, keep: (r: SavedRepo) => boolean = () => true): RepoChoice[] {
   const out: RepoChoice[] = [];
   const seen = new Set<string>();
   for (const provider of ["github", "gitlab"] as const) {
     for (const r of cfg.saved[provider]) {
+      if (!keep(r)) continue;
       const slug = repoSlug(r.url);
       const key = choiceKey(provider, slug);
       if (!slug.includes("/") || seen.has(key)) continue;
@@ -32,6 +34,27 @@ export function repoChoices(cfg: RepoConfig): RepoChoice[] {
   return out;
 }
 
+export interface ProjectRepos {
+  /** The saved repositories this project's Issues and Gantt show. */
+  choices: RepoChoice[];
+  /** Repositories are saved, but none is cloned inside the open project: show nothing, not another project's issues. */
+  unlinked: boolean;
+}
+
+/**
+ * The saved repositories cloned inside the open project (Settings → Repositories → Clone links them; in ssh mode only a
+ * clone on the server counts, as for Auto Tasks). No open project keeps every saved repository.
+ */
+export function projectRepoChoices(cfg: RepoConfig, projectRoot: string | null, ssh: boolean): ProjectRepos {
+  const all = repoChoices(cfg);
+  if (projectRoot === null) return { choices: all, unlinked: false };
+  const choices = repoChoices(cfg, (r) => linkedFolderOf(r, ssh, projectRoot) !== null);
+  return { choices, unlinked: choices.length === 0 && all.length > 0 };
+}
+
+/** The shown message when the open project has no saved repository cloned inside it. */
+export const UNLINKED_PROJECT_NOTE = "No repository is linked to this project. In Settings → Repositories, add the project's repository and press Clone into this project; its issues then show here.";
+
 export interface RepoScope {
   /** The one repository being shown, or null for "all". */
   selected: RepoChoice | null;
@@ -39,6 +62,8 @@ export interface RepoScope {
   providers: Provider[];
   /** True when the user has something to choose (more than one repository). */
   picker: boolean;
+  /** The repositories in view (the selected one, or every choice); empty = no saved repository, so nothing is filtered. */
+  inView: RepoChoice[];
 }
 
 /**
@@ -46,16 +71,21 @@ export interface RepoScope {
  * None saved: both providers are read, so issues imported earlier still show.
  */
 export function resolveScope(choices: readonly RepoChoice[], selectedKey: string): RepoScope {
-  if (choices.length === 1) return { selected: choices[0]!, providers: [choices[0]!.provider], picker: false };
-  if (choices.length === 0) return { selected: null, providers: ["github", "gitlab"], picker: false };
+  if (choices.length === 1) return { selected: choices[0]!, providers: [choices[0]!.provider], picker: false, inView: [choices[0]!] };
+  if (choices.length === 0) return { selected: null, providers: ["github", "gitlab"], picker: false, inView: [] };
   const selected = choices.find((c) => c.key === selectedKey) ?? null;
   const providers = selected ? [selected.provider] : (["github", "gitlab"] as const).filter((p) => choices.some((c) => c.provider === p));
-  return { selected, providers, picker: true };
+  return { selected, providers, picker: true, inView: selected ? [selected] : [...choices] };
+}
+
+/** Whether an issue belongs to the view: one of its repositories (the core's cache holds every repository's issues). */
+export function inScope(scope: RepoScope, issue: { provider: string; repo: string }): boolean {
+  return scope.inView.length === 0 || scope.inView.some((c) => c.provider === issue.provider && repoMatches(issue.repo, c.slug, true));
 }
 
 /** The saved repositories in this view that have no cached issue yet and were not tried this session. */
 export function missingChoices(choices: readonly RepoChoice[], scope: RepoScope, issues: readonly { provider: string; repo: string }[], tried: ReadonlySet<string>): RepoChoice[] {
-  const inView = scope.selected ? [scope.selected] : choices;
+  const inView = scope.inView.length > 0 ? scope.inView : choices;
   const have = new Set(issues.map((i) => choiceKey(i.provider as Provider, i.repo)));
   return inView.filter((c) => !have.has(c.key) && !tried.has(c.key));
 }

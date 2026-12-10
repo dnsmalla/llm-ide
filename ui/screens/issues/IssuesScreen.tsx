@@ -19,7 +19,8 @@ import {
   type IssueFilters,
 } from "./issues-model.ts";
 import { issuesLoadError, loadIssuePages, mergePaging, pagingNote, type PagingProgress, type PagingResult } from "./issue-paging.ts";
-import { missingChoices, repoChoices, resolveScope, syncRepos, type SyncOutcome } from "./repo-scope.ts";
+import { inScope, missingChoices, projectRepoChoices, resolveScope, syncRepos, UNLINKED_PROJECT_NOTE, type SyncOutcome } from "./repo-scope.ts";
+import { inSshMode } from "../shell/host.ts";
 import "./issues.css";
 import { readRepoConfig } from "../settings/repo-config.ts";
 import { IssueDetail, type IssueDetailDeps } from "./IssueDetail.tsx";
@@ -40,7 +41,7 @@ export interface IssuesDeps extends IssueDetailDeps {
 
 type Phase = "idle" | "loading" | "ready" | "error";
 
-export function IssuesScreen({ active, deps }: SectionProps & { deps: IssuesDeps }): ReactNode {
+export function IssuesScreen({ active, projectRoot, deps }: SectionProps & { deps: IssuesDeps }): ReactNode {
   // Only the state, label and search are chosen here: the provider and repository come from the saved repositories.
   const [filters, setFilters] = useState<IssueFilters>({ state: "open", repo: "", label: "", query: "" });
   const [repoKey, setRepoKey] = useState("");
@@ -84,8 +85,11 @@ export function IssuesScreen({ active, deps }: SectionProps & { deps: IssuesDeps
   const [progress, setProgress] = useState<PagingProgress | null>(null);
   // Each load aborts the one before it: a page of a superseded load is never applied (the sequence guard).
   const abortRef = useRef<AbortController | null>(null);
-  // Re-read when the screen opens, so a repository added in Settings shows without a restart.
-  const choices = useMemo(() => repoChoices(readRepoConfig()), [active]);
+  // Re-read when the screen opens or the project changes, so a repository added in Settings shows without a restart.
+  // Only the repositories cloned inside the open project: another project's issues never show here.
+  const projectRepos = useMemo(() => projectRepoChoices(readRepoConfig(), projectRoot, inSshMode()), [active, projectRoot]);
+  const choices = projectRepos.choices;
+  const unlinked = projectRepos.unlinked;
   const scope = useMemo(() => resolveScope(choices, repoKey), [choices, repoKey]);
   // Repositories already tried this session: an empty one is imported once, not on every visit.
   const tried = useRef<Set<string>>(new Set());
@@ -98,9 +102,15 @@ export function IssuesScreen({ active, deps }: SectionProps & { deps: IssuesDeps
     abortRef.current?.abort();
     const ctrl = new AbortController();
     abortRef.current = ctrl;
-    setPhase("loading");
     setError(null);
     setProgress(null);
+    if (unlinked) {
+      setRows([]);
+      setPaging(null);
+      setPhase("ready");
+      return;
+    }
+    setPhase("loading");
     const inView = scope.selected ? [scope.selected] : choices;
     // One walk per provider in view (a single repository reads just its own), joined into one list.
     const read = async (): Promise<PagingResult> => mergePaging(await Promise.all(scope.providers.map((p) =>
@@ -148,7 +158,7 @@ export function IssuesScreen({ active, deps }: SectionProps & { deps: IssuesDeps
         if (!ctrl.signal.aborted) apply(r);
       }
     }
-  }, [deps, filters.state, scope, choices]);
+  }, [deps, filters.state, scope, choices, unlinked]);
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
@@ -185,12 +195,14 @@ export function IssuesScreen({ active, deps }: SectionProps & { deps: IssuesDeps
   const pageNote = phase === "loading"
     ? pagingNote({ stop: null, loaded: progress?.loaded ?? 0, total: progress?.total ?? null })
     : paging ? pagingNote({ stop: paging.stop, loaded: paging.issues.length, total: paging.total }) : "";
-  const visible = useMemo(() => filterIssues(rows, scopeFilters), [rows, scopeFilters]);
+  // The core's cache holds every repository's issues: the board shows only this view's repositories.
+  const scopedRows = useMemo(() => rows.filter((i) => inScope(scope, i)), [rows, scope]);
+  const visible = useMemo(() => filterIssues(scopedRows, scopeFilters), [scopedRows, scopeFilters]);
   const columns = useMemo(() => columnsFor(visible), [visible]);
   // Cards drawn per column (picked and the detail dialog work from the data, not the drawn cards); a new list or filter starts over.
   const [shown, setShown] = useState<Record<string, number>>({});
   useEffect(() => setShown({}), [visible]);
-  const labels = useMemo(() => labelOptions(rows), [rows]);
+  const labels = useMemo(() => labelOptions(scopedRows), [scopedRows]);
   const closeDetail = useCallback(() => setSelected(null), []);
   // The dialog shows the row as the latest reload has it (by id), so a changed or closed issue is not a stale snapshot.
   const detailIssue = useMemo(() => (selected ? rows.find((r) => r.id === selected.id) ?? selected : null), [rows, selected]);
@@ -275,13 +287,15 @@ export function IssuesScreen({ active, deps }: SectionProps & { deps: IssuesDeps
         </div>
       ) : null}
 
-      {phase === "loading" && rows.length === 0 ? (
+      {phase === "loading" && scopedRows.length === 0 ? (
         <p className="iss-empty" role="status">Loading issues…</p>
-      ) : phase === "error" && rows.length === 0 ? (
+      ) : phase === "error" && scopedRows.length === 0 ? (
         <p className="iss-empty">Issues are unavailable. Check the core, then Refresh.</p>
-      ) : phase === "ready" && rows.length === 0 ? (
+      ) : phase === "ready" && scopedRows.length === 0 ? (
         <div className="iss-empty">
-          {choices.length === 0 ? (
+          {unlinked ? (
+            <p>{UNLINKED_PROJECT_NOTE}</p>
+          ) : choices.length === 0 ? (
             <>
               <p>No repository yet.</p>
               <p className="iss-hint">Add one in Settings → Repositories; its issues appear here on their own.</p>

@@ -7,7 +7,8 @@ import { StatusBanner } from "@llmide/ui-kit";
 import type { SectionProps } from "../shell/sections";
 import { issueOpenUrl, labelOptions, type Issue } from "../issues/issues-model.ts";
 import { pagingNote, type PagingProgress, type PagingResult } from "../issues/issue-paging.ts";
-import { missingChoices, repoChoices, resolveScope, syncRepos } from "../issues/repo-scope.ts";
+import { inScope, missingChoices, projectRepoChoices, resolveScope, syncRepos, UNLINKED_PROJECT_NOTE } from "../issues/repo-scope.ts";
+import { inSshMode } from "../shell/host.ts";
 import { IssueDetail, gitlabOriginFromConfig } from "../issues/IssueDetail.tsx";
 import { readRepoConfig } from "../settings/repo-config.ts";
 import {
@@ -53,7 +54,7 @@ type Phase = "idle" | "loading" | "ready" | "error";
 const ZOOM_WIDTH: Record<Zoom, number> = { day: 32, week: 14, month: 5 };
 const CATEGORY_LABEL: Record<GanttCategory, string> = { open: "Open", closed: "Closed", overdue: "Overdue" };
 
-export function GanttScreen({ active, deps }: SectionProps & { deps: GanttDeps }): ReactNode {
+export function GanttScreen({ active, projectRoot, deps }: SectionProps & { deps: GanttDeps }): ReactNode {
   // Only the repository (when there are several) is chosen here: the provider is the repository's own.
   const [repoKey, setRepoKey] = useState("");
   const [hideUndated, setHideUndated] = useState(false);
@@ -85,8 +86,11 @@ export function GanttScreen({ active, deps }: SectionProps & { deps: GanttDeps }
   const shiftQueueRef = useRef<QueuedShift[]>([]);
   // A failed move keeps its row and days so the user can retry it; the queue behind it is reported, not silently lost.
   const [shiftFailure, setShiftFailure] = useState<{ row: GanttRow; days: number; message: string; dropped: number } | null>(null);
-  // Re-read when the screen opens, so a repository added in Settings shows without a restart.
-  const choices = useMemo(() => repoChoices(readRepoConfig()), [active]);
+  // Re-read when the screen opens or the project changes, so a repository added in Settings shows without a restart.
+  // Only the repositories cloned inside the open project: another project's issues never show here.
+  const projectRepos = useMemo(() => projectRepoChoices(readRepoConfig(), projectRoot, inSshMode()), [active, projectRoot]);
+  const choices = projectRepos.choices;
+  const unlinked = projectRepos.unlinked;
   const repoScope = useMemo(() => resolveScope(choices, repoKey), [choices, repoKey]);
   const provider = repoScope.selected?.provider ?? "";
   const repo = repoScope.selected?.slug ?? "";
@@ -113,6 +117,13 @@ export function GanttScreen({ active, deps }: SectionProps & { deps: GanttDeps }
     // Cleared first so a failed load or a retry never shows the previous project's hint.
     setNestedNote(false);
     const inView = repoScope.selected ? [repoScope.selected] : choices;
+    if (unlinked) {
+      setIssues([]);
+      setSchedules([]);
+      setPaging(null);
+      setPhase("ready");
+      return;
+    }
     const read = () => loadScopeTimeline(deps.request, { providers: repoScope.providers, repo }, {
       signal: ctrl.signal,
       onProgress: (p) => { if (!ctrl.signal.aborted) setProgress(p); },
@@ -126,7 +137,8 @@ export function GanttScreen({ active, deps }: SectionProps & { deps: GanttDeps }
         setPaging(null);
         return false;
       }
-      setIssues(r.issues);
+      // The core's cache holds every repository's issues: the timeline shows only this view's repositories.
+      setIssues(r.issues.filter((i) => inScope(repoScope, i)));
       setPaging(r.paging);
       setSchedules(r.schedules);
       setError(r.warning);
@@ -157,7 +169,7 @@ export function GanttScreen({ active, deps }: SectionProps & { deps: GanttDeps }
         if (!ctrl.signal.aborted) apply(r);
       }
     }
-  }, [deps, repoScope, choices, repo]);
+  }, [deps, repoScope, choices, repo, unlinked]);
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
@@ -344,7 +356,9 @@ export function GanttScreen({ active, deps }: SectionProps & { deps: GanttDeps }
         <p className="gnt-empty">The timeline is unavailable. Check the core, then Refresh.</p>
       ) : rows.length === 0 ? (
         <div className="gnt-empty">
-          {choices.length === 0 ? (
+          {unlinked ? (
+            <p>{UNLINKED_PROJECT_NOTE}</p>
+          ) : choices.length === 0 ? (
             <>
               <p>No repository yet.</p>
               <p className="gnt-hint">Add one in Settings → Repositories; its issues appear here on their own.</p>

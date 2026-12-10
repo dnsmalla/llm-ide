@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { choiceKey, missingChoices, repoChoices, resolveScope, syncRepos } from "../repo-scope.ts";
+import { choiceKey, inScope, missingChoices, projectRepoChoices, repoChoices, resolveScope, syncRepos } from "../repo-scope.ts";
 import { mergePaging } from "../issue-paging.ts";
 import { defaultRepoConfig } from "../../settings/repo-config.ts";
 
@@ -20,12 +20,12 @@ test("repoChoices lists each saved repository once, keeps GitLab nested groups, 
 
 test("one saved repository is selected with no picker; several offer All; none reads both providers", () => {
   const one = repoChoices(cfg([], ["group/project"]));
-  assert.deepEqual(resolveScope(one, "anything"), { selected: one[0], providers: ["gitlab"], picker: false });
+  assert.deepEqual(resolveScope(one, "anything"), { selected: one[0], providers: ["gitlab"], picker: false, inView: [one[0]] });
   const two = repoChoices(cfg(["o/r"], ["group/project"]));
-  assert.deepEqual(resolveScope(two, ""), { selected: null, providers: ["github", "gitlab"], picker: true });
-  assert.deepEqual(resolveScope(two, two[1]!.key), { selected: two[1], providers: ["gitlab"], picker: true });
-  assert.deepEqual(resolveScope(two, "stale-key"), { selected: null, providers: ["github", "gitlab"], picker: true }, "a removed repository falls back to All");
-  assert.deepEqual(resolveScope([], ""), { selected: null, providers: ["github", "gitlab"], picker: false });
+  assert.deepEqual(resolveScope(two, ""), { selected: null, providers: ["github", "gitlab"], picker: true, inView: two });
+  assert.deepEqual(resolveScope(two, two[1]!.key), { selected: two[1], providers: ["gitlab"], picker: true, inView: [two[1]] });
+  assert.deepEqual(resolveScope(two, "stale-key"), { selected: null, providers: ["github", "gitlab"], picker: true, inView: two }, "a removed repository falls back to All");
+  assert.deepEqual(resolveScope([], ""), { selected: null, providers: ["github", "gitlab"], picker: false, inView: [] });
   const sameSlug = repoChoices(cfg(["a/b"], ["a/b"]));
   assert.equal(sameSlug.length, 2, "the same slug on two providers stays two choices");
 });
@@ -63,4 +63,40 @@ test("mergePaging joins rows, adds totals, and the most serious stop wins", () =
   assert.deepEqual([m.issues.length, m.total, m.stop, m.status], [2, 3, "error", 401]);
   assert.equal(mergePaging([a, { ...(b as object), total: null } as never]).total, null, "an unknown total stays unknown");
   assert.equal(mergePaging([a]), a);
+});
+
+test("a project shows only the saved repositories cloned inside it, never another project's", () => {
+  const c = defaultRepoConfig();
+  const row = (url: string, clonePath: string, serverClonePaths: string[] = []) => ({ id: url, displayName: "", url, clonePath, serverClonePaths, active: true });
+  c.saved.github = [row("https://github.com/me/agent-kit", "/p/agent-kit/code/agent-kit"), row("https://github.com/me/site", "/p/site", ["/srv/site"])];
+
+  const kit = projectRepoChoices(c, "/p/agent-kit", false);
+  assert.deepEqual(kit.choices.map((x) => x.slug), ["me/agent-kit"]);
+  assert.equal(kit.unlinked, false);
+  assert.deepEqual(projectRepoChoices(c, "/p/site", false).choices.map((x) => x.slug), ["me/site"], "the project root itself is a clone");
+
+  // The reported bug: a project with no repository of its own fell back to the only saved one.
+  const other = projectRepoChoices(c, "/Desktop/test", false);
+  assert.deepEqual(other.choices, []);
+  assert.equal(other.unlinked, true);
+  assert.equal(projectRepoChoices(c, "/p/agent-kitchen", false).unlinked, true, "a sibling folder with a longer name is not inside");
+
+  // ssh mode: only a clone on the server counts.
+  assert.deepEqual(projectRepoChoices(c, "/srv/site", true).choices.map((x) => x.slug), ["me/site"]);
+  assert.equal(projectRepoChoices(c, "/p/site", true).unlinked, true);
+
+  // No open project keeps every saved repository; nothing saved is not "unlinked".
+  assert.equal(projectRepoChoices(c, null, false).choices.length, 2);
+  assert.deepEqual(projectRepoChoices(defaultRepoConfig(), "/p/x", false), { choices: [], unlinked: false });
+});
+
+test("inScope keeps only the view's repositories; no saved repository keeps everything", () => {
+  const two = repoChoices(cfg(["o/r"], ["group/project"]));
+  const all = resolveScope(two, "");
+  assert.equal(inScope(all, { provider: "github", repo: "o/r" }), true);
+  assert.equal(inScope(all, { provider: "github", repo: "someone/else" }), false, "another repository in the core cache");
+  assert.equal(inScope(all, { provider: "gitlab", repo: "o/r" }), false, "same slug, other provider");
+  const one = resolveScope(two, two[1]!.key);
+  assert.equal(inScope(one, { provider: "github", repo: "o/r" }), false);
+  assert.equal(inScope(resolveScope([], ""), { provider: "github", repo: "any/thing" }), true);
 });
