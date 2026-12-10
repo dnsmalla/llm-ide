@@ -175,7 +175,7 @@ Everything is in [`docs/`](docs/): tutorials, how-to guides, reference and the d
 | Phone and web | [iPhone quick start](docs/mobile/quick-start.md) · [web app](https://llm-ide.com/app/) ([self-host](web/DEPLOY.md)) · [encrypted sync (ADR 0020)](docs/decisions/0020-box-encrypted-sync.md) |
 | Teams | [manage members](docs/how-to/manage-team-members.md) · [project roles](docs/how-to/project-roles.md) |
 | Automation | [configure Auto Tasks](docs/how-to/configure-auto-tasks.md) · [Factory demo board](docs/how-to/factory-demo-board.md) |
-| Decisions | [docs/decisions/](docs/decisions/) (ADRs 0001–0024) |
+| Decisions | [docs/decisions/](docs/decisions/) (ADRs 0001–0025) |
 | Contribute | [contribute](docs/how-to/contribute.md) · [naming convention](docs/decisions/0016-naming-convention.md) · [project layout](docs/reference/project-layout.md) |
 
 ## License
