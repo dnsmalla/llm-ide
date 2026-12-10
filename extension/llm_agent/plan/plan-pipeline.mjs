@@ -57,6 +57,12 @@ export const DISCOVER_SKILL_IDS = Object.freeze({
   assist_plan: 'skills/grilling',
 });
 
+/** The Controller's talk (`planIntake` on an assist_plan turn): grilling that ends in a goal brief. */
+export const INTAKE_SKILL_ID = 'skills/controller-intake';
+
+/** The longest goal the Controller accepts (ui/screens/controller/engine/plan.ts MAX_GOAL_CHARS). */
+export const INTAKE_GOAL_MAX_CHARS = 4000;
+
 /** Stage 2 — the plan-writing skill the model pulls with `load-skill`. */
 export const WRITE_SKILL_ID = 'skills/writing-plans';
 
@@ -99,8 +105,10 @@ export function executeSkillId({ hasSubagents } = {}) {
  * client ever sent both, an approved plan waiting to be executed is the
  * more specific signal.
  */
-export function pipelineSkillIdFor({ mode, planExecute, planWrite, hasSubagents } = {}) {
+export function pipelineSkillIdFor({ mode, planExecute, planWrite, planIntake, hasSubagents } = {}) {
   if (planExecute) return executeSkillId({ hasSubagents });
+  // The Controller's talk: an Assist Plan turn that ends in a goal brief for the Controller, never a plan.
+  if (planIntake && mode === 'assist_plan') return INTAKE_SKILL_ID;
   // Stage 2. Set only when the client fired the saved-plan card's "Write full
   // plan" action, which is the one signal the server can trust that this turn
   // turns an approved design into the implementation plan.
@@ -384,6 +392,30 @@ export function buildPlanBinding(mode, { skillName, engine = 'legacy', planWrite
     + '- **No other write tool.** File edits, shell commands, git operations '
     + 'and issue/PR actions are unavailable in this mode'
     + (inReply ? '.' : '; `save-plan` (and `ask-user`, for a question) is the only write action; read tools such as `find-code` and `check-citations` stay available.');
+}
+
+/**
+ * The binding for the Controller's talk (`planIntake`). It replaces the plan binding: this talk ends in a short goal
+ * brief the owner sends to the Controller with Start, so the plan document, save and Execute clauses do not apply.
+ */
+export function buildIntakeBinding({ skillName, engine = 'agent' } = {}) {
+  const named = skillName ? `The **${skillName}** skill` : 'The skill';
+  const questionClause = engine === 'agent' ? QUESTION_CLAUSE_AGENT
+    : engine === 'provider' ? QUESTION_CLAUSE_PROVIDER : QUESTION_CLAUSE_LEGACY;
+  return 'You are talking with the owner before a Controller run. '
+    + `${named} in the skills block of this prompt is your process — follow it as written. `
+    + 'The bindings below are the parts of this environment that skill cannot know about; where they disagree, these win.\n\n'
+    + '- **Where you are.** Re-read the conversation to work out which step you are on, and pick up from there.\n'
+    + `${questionClause}\n`
+    + `${FACTS_CLAUSE}\n`
+    + '- **Outside the project.** When the request is not about this project, or the project cannot answer it, use '
+    + '`WebSearch` / `WebFetch` and name the sources you used.\n'
+    + '- **The talk ends in a goal brief, never a plan.** When the owner says they are satisfied, reply with the brief '
+    + `in ONE fenced block whose info string is \`goal\` (at most ${INTAKE_GOAL_MAX_CHARS} characters inside it), then `
+    + 'one line asking them to press **Use this goal** or say what to change. Do not write an implementation plan, do '
+    + 'not load `writing-plans`, and do not save anything.\n'
+    + '- **You change nothing.** File edits, shell commands, git and issue actions are unavailable here. The Controller '
+    + 'runs the work after the owner presses Start; never claim you started, ran or changed anything.';
 }
 
 /**

@@ -575,7 +575,10 @@ const isSelfHealRoute = (url) => { const p = String(url || '').split('?')[0]; re
 //          (the desktop's code-mode graph) into the code index; the core reads the file, the client names only an allow-listed
 //          project or code/<child>. → 200 { ok, status: 'ingested'|'fresh', repo, … } | 403 PATH_NOT_APPROVED | 404 GRAPH_NOT_FOUND
 //          | 409 GRAPH_NOT_FOR_REPO | 413 GRAPH_TOO_LARGE | 422 GRAPH_INVALID. find-code / code-relations refresh the same way.
-const SERVER_API_VERSION = 177;
+//   v178 — additive: POST /agent/v2 accepts `planIntake: true` on an assist_plan turn (the desktop Controller's talk): the
+//          server injects the controller-intake skill and the turn ends in a fenced `goal` brief, never a plan. An older
+//          server ignores the field and runs a plain Assist Plan turn. No route is added.
+const SERVER_API_VERSION = 178;
 // Every endpoint this server can serve. ENDPOINTS (below) is what /health
 // advertises: this list minus the paths of features LLMIDE_FEATURES disabled.
 const ALL_ENDPOINTS = [

@@ -39,7 +39,7 @@ import { query, SYSTEM_PROMPT_DYNAMIC_BOUNDARY } from '@anthropic-ai/claude-agen
 import {
   personaForMode, PLAN_LIKE_MODES, restrictsTools, allowedToolNames,
 } from '../modes/mode-personas.mjs';
-import { pipelineSkillIdFor, buildExecuteBinding } from '../plan/plan-pipeline.mjs';
+import { pipelineSkillIdFor, buildExecuteBinding, buildIntakeBinding } from '../plan/plan-pipeline.mjs';
 import {
   readSkillInstructions, buildPerUserSkillSet, internalSkills,
   buildUserPluginDelivery,
@@ -574,7 +574,7 @@ export function resolveTurnEffort({ requested, mode, message, modelLevels, env =
  *                                     the client's memory footnote)
  */
 export function buildEngineOptions(
-  { userId, mode, model, language, message, skills, agentContext, attachments, planExecute, planWrite, delivered, history, effort } = {},
+  { userId, mode, model, language, message, skills, agentContext, attachments, planExecute, planWrite, planIntake, delivered, history, effort } = {},
   {
     readSkill = readSkillInstructions,
     roots = buildReadableRoots,
@@ -601,13 +601,16 @@ export function buildEngineOptions(
   let hasSubagents = false;
   try { hasSubagents = (getSubagents(userId)?.size ?? 0) > 0; }
   catch { /* no plugin view (tests, fresh install) — inline execution */ }
-  const pipelineSkillId = pipelineSkillIdFor({ mode: resolvedMode, planExecute, planWrite, hasSubagents });
+  const pipelineSkillId = pipelineSkillIdFor({ mode: resolvedMode, planExecute, planWrite, planIntake, hasSubagents });
   const { text: pipelineSkillsText, names: pipelineSkillNames } = pipelineSkillId
     ? buildModeSkillsText([pipelineSkillId], userId, readSkill)
     : { text: '', names: [] };
 
   const persona = planExecute && pipelineSkillNames.length
     ? buildExecuteBinding({ skillName: pipelineSkillNames[0], hasSubagents, engine: 'agent' })
+    // The Controller's talk ends in a goal brief, not a plan (plan/plan-pipeline.mjs buildIntakeBinding).
+    : planIntake && resolvedMode === 'assist_plan'
+    ? buildIntakeBinding({ skillName: pipelineSkillNames[0], engine: 'agent' })
     // `engine: 'agent'` — this engine mounts no save-plan tool; the plan is
     // the reply and the Mac saves it, so the binding must say so.
     : personaForMode(resolvedMode, { skillName: pipelineSkillNames[0], engine: 'agent', planWrite });
@@ -1400,6 +1403,8 @@ export async function runAgentV2Turn(
     // Stage-2 marker — the saved-plan card's "Write full plan" action. See
     // plan/plan-pipeline.mjs's pipelineSkillIdFor.
     planWrite,
+    // The Controller's talk (an assist_plan turn that ends in a goal brief).
+    planIntake,
     // Provider id the client resolved for this turn: absent/`anthropic` for
     // first-party Claude, or an Anthropic-compatible `custom:<uuid>`. Anything
     // else is refused by resolveAgentEngineAuth before the SDK spawns.
@@ -1786,7 +1791,7 @@ export async function runAgentV2Turn(
 
   const { queryOptions, prompt, images, meta } = buildEngineOptions(
     {
-      userId, mode, model, language, message, skills, agentContext, attachments, planExecute, planWrite, effort,
+      userId, mode, model, language, message, skills, agentContext, attachments, planExecute, planWrite, planIntake, effort,
       // Only meaningful without a resume — buildEngineOptions ignores it when
       // the session already holds turns (`delivered` non-null).
       history: resume ? [] : history,

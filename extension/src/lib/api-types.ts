@@ -2562,6 +2562,8 @@ export type PostAgentV2StreamRequest = {
     /** Set only by the Mac saved-plan card's "Execute plan" action: this Execute turn is working an already-approved plan, so the server injects the plan-execution skill (subagent-driven-development when the user has subagents, executing-plans otherwise). Omitted on every other request. */
     planExecute?: boolean;
     planWrite?: boolean;
+    /** Set only by the desktop Controller's talk on an assist_plan turn: the server injects the controller-intake skill and the turn ends in a goal brief (a fenced `goal` block) instead of a plan. Omitted on every other request. */
+    planIntake?: boolean;
     /** Claude Code's modes. `ask` (default; `manual` is its old spelling): prompt-tier calls park an approval unless a saved project rule covers them. `accept-edits`: in-workspace Edit/Write run unasked, shell still asks. `bypass`: nothing that would park asks. No mode lifts the blocklist or write containment. */
     permissionMode?: string;
     /** File attachments (max 30 files, 80 000 chars each, 200 000 total) */

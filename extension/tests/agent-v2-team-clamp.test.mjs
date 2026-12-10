@@ -450,3 +450,21 @@ test('a viewer with max_mode none is still refused', async () => {
   assert.equal(res.statusCode, 403);
   assert.equal(t.calls.length, 0);
 });
+
+// --- The Controller's talk (planIntake, API 178) ------------------------------
+
+test('a planIntake turn runs as Assist Plan even when it asks for Execute with an approved plan', async () => {
+  const owner = member('owner', 'execute');
+  const turn = fakeTurn();
+  await stream(owner, { message: 'run the plan', mode: 'execute', planIntake: true, planExecute: true, permissionMode: 'bypass' }, { runTurn: turn.runTurn });
+  assert.equal(turn.calls.length, 1);
+  assert.equal(turn.calls[0].mode, 'assist_plan', 'the talk never executes');
+  assert.equal(turn.calls[0].planExecute, false);
+  assert.equal(turn.calls[0].planIntake, true);
+  assert.equal(turn.calls[0].permissionMode, null);
+
+  const viewer = member('viewer', 'read_only');
+  const vTurn = fakeTurn();
+  await stream(viewer, { message: 'hi', mode: 'assist_plan', planIntake: true }, { runTurn: vTurn.runTurn });
+  assert.equal(vTurn.calls[0].mode, 'ask', 'a viewer stays on Ask');
+});

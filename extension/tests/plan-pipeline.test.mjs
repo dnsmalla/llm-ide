@@ -412,3 +412,35 @@ test('legacy plan binding says save-plan is the only WRITE action, read tools st
   assert.match(legacy, /is the only write action; read tools such as `find-code` and `check-citations` stay available/);
   assert.doesNotMatch(legacy, /is all you can call/);
 });
+
+// --- the Controller's talk (planIntake) ---------------------------------------
+
+test('planIntake swaps grilling for controller-intake on assist_plan only', async () => {
+  const { INTAKE_SKILL_ID } = await import('../llm_agent/plan/plan-pipeline.mjs');
+  assert.equal(INTAKE_SKILL_ID, 'skills/controller-intake');
+  assert.equal(pipelineSkillIdFor({ mode: 'assist_plan', planIntake: true }), INTAKE_SKILL_ID);
+  // Any other mode keeps its own stage: the flag never pulls the intake into Plan or Execute.
+  assert.equal(pipelineSkillIdFor({ mode: 'plan', planIntake: true }), 'skills/brainstorming');
+  assert.equal(pipelineSkillIdFor({ mode: 'execute', planIntake: true }), null);
+  assert.equal(pipelineSkillIdFor({ mode: 'assist_plan' }), 'skills/grilling');
+});
+
+test('the intake binding ends in a goal block and never a plan', async () => {
+  const { buildIntakeBinding, INTAKE_GOAL_MAX_CHARS } = await import('../llm_agent/plan/plan-pipeline.mjs');
+  const b = buildIntakeBinding({ skillName: 'controller-intake' });
+  assert.match(b, /\*\*controller-intake\*\*/);
+  assert.match(b, /info string is `goal`/);
+  assert.ok(b.includes(String(INTAKE_GOAL_MAX_CHARS)));
+  assert.match(b, /WebSearch/);
+  assert.match(b, /AskUserQuestion/, 'the agent engine asks with the answerable card');
+  // None of the plan stage's document/save/Execute instructions.
+  for (const word of ['save-plan', 'check-citations', 'Nothing to execute', 'llm-doc/plans']) {
+    assert.ok(!b.includes(word), `intake binding must not mention ${word}`);
+  }
+});
+
+test('the controller-intake skill exists in the kit when the kit is checked out', (t) => {
+  const kit = join(import.meta.dirname, '..', '..', '.skills', 'skills');
+  if (!existsSync(kit)) return t.skip('no .skills checkout (CI)');
+  assert.ok(existsSync(join(kit, 'controller-intake', 'SKILL.md')));
+});

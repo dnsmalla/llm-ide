@@ -2166,3 +2166,25 @@ test('buildEngineOptions: project facts ride once per SDK session, capped, and n
   );
   assert.doesNotMatch(none.prompt, /## Project facts/, 'no facts, no section');
 });
+
+// --- The Controller's talk (planIntake, API 178) ------------------------------
+
+test('a planIntake assist_plan turn injects controller-intake and its goal-brief binding', () => {
+  const asked = [];
+  const readSkill = (id) => { asked.push(id); return { id, name: id.split('/')[1], content: `# ${id}`, truncated: false }; };
+  const intake = buildEngineOptions(
+    { userId: 'u', mode: 'assist_plan', planIntake: true, message: 'make the loop faster', agentContext: { workspaceRoot: WS } },
+    { readSkill, roots: () => [WS], getSubagents: () => new Map() },
+  );
+  assert.deepEqual(asked, ['skills/controller-intake']);
+  assert.match(intake.queryOptions.systemPrompt.append, /info string is `goal`/);
+  assert.ok(!intake.queryOptions.systemPrompt.append.includes('save-plan'));
+
+  asked.length = 0;
+  const plain = buildEngineOptions(
+    { userId: 'u', mode: 'assist_plan', message: 'make the loop faster', agentContext: { workspaceRoot: WS } },
+    { readSkill, roots: () => [WS], getSubagents: () => new Map() },
+  );
+  assert.deepEqual(asked, ['skills/grilling'], 'without the flag Assist Plan is unchanged');
+  assert.ok(!plain.queryOptions.systemPrompt.append.includes('info string is `goal`'));
+});

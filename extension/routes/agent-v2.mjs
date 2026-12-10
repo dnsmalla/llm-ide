@@ -699,6 +699,14 @@ async function runV2Turn({ userId, chatSessionId, agentContext, message, body, d
     body.permissionMode = null;
     bypassGrants.revoke(userId, chatSessionId);
   }
+  // The Controller's talk changes nothing: whatever mode it asked for (a plan card's Execute, say), a planIntake turn
+  // runs as read-only Assist Plan, never executes a plan, and gets no Bypass. A viewer's Ask stays Ask.
+  if (body.planIntake === true) {
+    if (mode !== 'ask') mode = 'assist_plan';
+    body.planExecute = false;
+    body.permissionMode = null;
+    bypassGrants.revoke(userId, chatSessionId);
+  }
 
   // Slash-command expansion — parity with the legacy loop: a message that
   // starts with "/" is looked up against the user's enabled command set
@@ -1038,6 +1046,8 @@ async function runV2Stream(io, userId, chatSessionId, agentContext, mode, reques
         // derive from the message, and it selects writing-plans over stage 1's
         // discovery skill.
         planWrite: body.planWrite === true,
+        // The Controller's talk: an assist_plan turn that ends in a goal brief for the Controller (plan-pipeline.mjs).
+        planIntake: body.planIntake === true,
         // The chat's own permission chip (Manual / Bypass), forwarded per turn
         // so the agent follows the setting the user is looking at. Anything
         // else — including absent, which is what an older client sends — means
