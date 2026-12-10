@@ -80,3 +80,11 @@ test('the refusal names only the providers that apply', () => {
   assert.match(pushOffMessage(['gitlab'], 'gitlab'), /GitLab in Settings → Repositories/);
   assert.match(pushOffMessage(['github', 'gitlab']), /GitHub and GitLab/);
 });
+
+test('the Host API terminal commands apply the Push switch, like git.push', () => {
+  const src = fs.readFileSync(new URL('../routes/host-api/gateway.mjs', import.meta.url), 'utf8');
+  const body = (name) => src.slice(src.indexOf(`case '${name}': {`), src.indexOf('case ', src.indexOf(`case '${name}': {`) + 10));
+  assert.match(body('terminal.exec'), /isGitPushCommand\(p\.argv\.map\(String\)\.join\(' '\)\)[\s\S]*pushOffMessage\(pushOffProviders\(userId\)\)/);
+  assert.match(body('terminal.shell'), /isGitPushCommand\(p\.command\)[\s\S]*pushOffMessage\(pushOffProviders\(userId\)\)/);
+  assert.match(body('git.push'), /pushOffMessage\(pushOffProviders\(userId\)\)/);
+});

@@ -15,7 +15,7 @@ import { HOST_API_COMMANDS, HOST_API_LIMITS } from './commands.generated.mjs';
 import { issueDeviceToken, authenticateDeviceToken, revokeDevice, getQuickChatId, setQuickChatId, markTalkSession, isTalkSession, LEGACY_SCOPES, MAX_LIFETIME_MS } from '../../kb/host-api-devices.mjs';
 import { getDb } from '../../kb/db.mjs';
 import { pushOffProviders } from '../../kb/user.mjs';
-import { pushOffMessage } from '../../core/git-push-command.mjs';
+import { isGitPushCommand, pushOffMessage } from '../../core/git-push-command.mjs';
 import { effectiveProjectGrant, projectPermissions } from '../../kb/projects.mjs';
 import { deleteChatSession, getChatSession, updateChatSession } from '../../kb/chat-sessions.mjs';
 import { config } from '../../core/config.mjs';
@@ -935,6 +935,10 @@ export function createGateway(overrides) {
       }
       case 'terminal.exec': {
         if (readOnlyProject(userId, p.projectId)) return fail(s, id, 'denied', 'This account has read-only access to this project.');
+        if (Array.isArray(p.argv) && isGitPushCommand(p.argv.map(String).join(' '))) {
+          const pushOff = pushOffMessage(pushOffProviders(userId));
+          if (pushOff) return fail(s, id, 'denied', pushOff);
+        }
         const wait = rate.write(entry.state.deviceId, deps.now());
         if (wait != null) return rateRefused(s, entry, id, wait);
         try {
@@ -950,6 +954,11 @@ export function createGateway(overrides) {
         if (readOnlyProject(userId, p.projectId)) return fail(s, id, 'denied', 'This account has read-only access to this project.');
         if (process.env.LLMIDE_ALLOW_REMOTE_SHELL !== '1') return fail(s, id, 'denied', 'Remote shell is disabled on this host (set LLMIDE_ALLOW_REMOTE_SHELL=1).');
         if (p.confirm !== true) return fail(s, id, 'invalid_payload', 'The command was not confirmed.');
+        // Same guard as the agent's shell: a guard against accidents, not a sandbox (see git-push-command.mjs).
+        if (isGitPushCommand(p.command)) {
+          const pushOff = pushOffMessage(pushOffProviders(userId));
+          if (pushOff) return fail(s, id, 'denied', pushOff);
+        }
         const wait = rate.write(entry.state.deviceId, deps.now());
         if (wait != null) return rateRefused(s, entry, id, wait);
         try {
