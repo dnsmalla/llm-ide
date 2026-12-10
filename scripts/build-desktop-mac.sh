@@ -194,6 +194,16 @@ npm_ci_if_needed "$ROOT/ui/kit"
 npm_ci_if_needed "$DESKTOP"
 # desktop/vite.config.ts aliases three into graph-kit/web/node_modules
 npm_ci_if_needed "$ROOT/graph-kit/web"
+# Without loop-kit, vite swaps Loop, Task, Auto Tasks and Controller for empty stubs and still passes, so this
+# build would ship an app without them. A plain `git pull` leaves a newly added submodule empty. (The base-profile
+# build without loop-kit is desktop-ci's `npm run build`, not this script.)
+if [ ! -f "$ROOT/loop-kit/packages/core/src/index.ts" ]; then
+  echo "loop-kit is not checked out, so the app would be built without Loop, Task, Auto Tasks and Controller." >&2
+  echo "Run: git submodule update --init --recursive loop-kit" >&2
+  exit 1
+fi
+# vite imports loop-kit's packages by name, which needs its workspace install and dist build (skipped when current).
+run "Install and build loop-kit" make -C "$ROOT" --no-print-directory loopkit-install
 
 run "Stage the core (pinned Node + production dependencies)" \
   env LLMIDE_STAGE_RELEASE=1 node "$DESKTOP/scripts/stage-core.mjs" --target "$TARGET"
