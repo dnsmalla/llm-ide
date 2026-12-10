@@ -6,6 +6,7 @@ import { checkPlan, type CheckWorld, type PlanProblem } from "./check.ts";
 import { sameValue, type DataKey, type KeyEnv } from "./data-keys.ts";
 import type { ControllerPlan, ControllerStep, RunTarget } from "./plan.ts";
 import {
+  changeValueFits,
   MAX_LOG_LINES,
   newRecord,
   type ControllerLimits,
@@ -311,25 +312,37 @@ async function writeData(ctx: RunContext, number: number, step: DataStep, world:
   if (key === undefined) return failure(`Unknown key "${step.key}".`);
   const value = key.normal !== undefined ? key.normal(step.value, world) : step.value;
   const before = await key.read(keyEnv, value);
+  // A change the run record cannot hold could never be reverted, so it is not made.
+  if (!changeValueFits(before) || !changeValueFits(value)) return failure(`${key.id} is too large to record for Revert, so it was not changed.`);
+  // Write-ahead: the change is saved before the write, so a crash mid-write still leaves it listed for Revert (which
+  // only puts a value back while it still equals the recorded `after`). A write that ends unchanged removes it again.
+  const intent = { step: number, key: step.key, before, after: value, at: ctx.deps.now().toISOString() };
+  ctx.record.changes.push(intent);
+  const dropIntent = () => {
+    const at = ctx.record.changes.indexOf(intent);
+    if (at >= 0) ctx.record.changes.splice(at, 1);
+  };
+  try {
+    await ctx.deps.save(snapshot(ctx));
+  } catch {
+    dropIntent();
+    return failure(`The run record could not be saved, so ${key.id} was not changed.`);
+  }
   try {
     await key.write(keyEnv, value);
   } catch (error: unknown) {
+    dropIntent();
     const restoreError = await restoreAfterFailedWrite(key, keyEnv, before, value);
     const note = await finishFailedWrite(ctx, number, key, step, value, before, errorText(error), restoreError);
     return failure(note);
   }
   const readBack = await readBackValue(key, keyEnv, value);
   if (readBack.error === null && sameValue(readBack.value, value)) {
-    ctx.record.changes.push({
-      step: number,
-      key: step.key,
-      before,
-      after: readBack.value,
-      at: ctx.deps.now().toISOString(),
-    });
+    intent.after = readBack.value;
     touch(ctx);
     return { ok: true, note: "" };
   }
+  dropIntent();
   const restoreError = await tryPutBack(key, keyEnv, before, value);
   const reason = readBack.error === null
     ? `${key.id} did not read back as written; the old value was put back.`

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { runController } from "../engine/run.ts";
 import { initialProjectStore } from "#loop-core/templates.ts";
-import { MAX_LOG_LINES } from "../engine/record.ts";
+import { MAX_CHANGE_VALUE_CHARS, MAX_LOG_LINES } from "../engine/record.ts";
 
 const base = initialProjectStore("npm test");
 const testLoopId = base.loops.find((l) => l.defaultKey === "test").id;
@@ -103,7 +103,7 @@ test("runs the steps in order and records each change", async () => {
   assert.equal(r.status, "passed");
   assert.deepEqual(r.steps.map((s) => s.status), ["done", "done", "done"]);
   assert.deepEqual(r.changes.map((c) => [c.step, c.key, c.before, c.after]), [[1, "k.a", null, 1], [3, "k.b", null, 2]]);
-  assert.equal(d.saves.length, 4);
+  assert.equal(d.saves.length, 6, "plan, each change saved before its write (2), after step 1, after step 2, end");
   assert.equal(d.saves.at(-1).status, "passed");
   assert.ok(d.saves.at(-1).endedAt);
   assert.ok(r.log.length >= 7);
@@ -154,6 +154,14 @@ test("a write that does not read back is put back and fails the step", async () 
   assert.equal(r.steps[0].status, "failed");
   assert.deepEqual(r.changes, []);
   assert.deepEqual(d.writes.at(-1), ["k.drop", 1]);
+});
+
+test("a value too large to record for Revert is never written", async () => {
+  const d = deps({ plans: [plan(dataStep("k.big", "x".repeat(MAX_CHANGE_VALUE_CHARS + 1)))], stored: { "k.big": 1 } });
+  const r = await runController(input(), d);
+  assert.equal(r.steps[0].status, "failed");
+  assert.deepEqual(r.changes, []);
+  assert.equal(d.writes.length, 0);
 });
 
 test("a write that stores and then throws is put back, and the step fails with the error's message", async () => {
@@ -218,10 +226,21 @@ test("the time limit and the cost limit end the run as limit", async () => {
 });
 
 test("a record that cannot be saved ends the run", async () => {
-  const d = deps({ plans: [plan(dataStep("k.a", 1), dataStep("k.b", 2))], failSaveAt: 2 });
+  const d = deps({ plans: [plan(dataStep("k.a", 1), dataStep("k.b", 2))], failSaveAt: 3 });
   const r = await runController(input(), d);
   assert.equal(r.status, "failed");
   assert.deepEqual(d.writes.map((w) => w[0]), ["k.a"]);
+});
+
+test("a change is saved in the record before it is written; if that save fails nothing is written", async () => {
+  const ok = deps({ plans: [plan(dataStep("k.a", 1))] });
+  await runController(input(), ok);
+  assert.deepEqual(ok.saves[1].changes.map((c) => [c.key, c.after]), [["k.a", 1]], "listed for Revert before the write");
+  const d = deps({ plans: [plan(dataStep("k.a", 1))], failSaveAt: 2 });
+  const r = await runController(input(), d);
+  assert.equal(r.status, "failed");
+  assert.deepEqual(d.writes, []);
+  assert.deepEqual(r.changes, []);
 });
 
 test("a step that fails while the run is stopped ends the run as stopped", async () => {

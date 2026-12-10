@@ -149,7 +149,7 @@ function withinDepth(v: unknown): boolean {
 
 /** False when the value nests too deep, its JSON text is over MAX_CHANGE_VALUE_CHARS, or it cannot be made into JSON
  * text at all. A value that JSON drops (undefined) is not too big, so it passes as it was carried. */
-function changeValueFits(v: unknown): boolean {
+export function changeValueFits(v: unknown): boolean {
   if (!withinDepth(v)) return false;
   try {
     const text = JSON.stringify(v);
