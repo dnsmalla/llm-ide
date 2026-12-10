@@ -8,8 +8,13 @@ All notable changes to LLM-IDE are tracked here. Format loosely follows
 - **Push switch is enforced by the core:** with Settings → Repositories → Push off, the core itself refuses
   `git push` from the agent's shell, Loop ship, pull-request dispatch and the Host API `git.push`, not just the UI.
   It is a guard against accidents, not a sandbox: a command that hides `git push` (a script, an alias) is not caught.
-- **Largest graph file is a setting:** Settings → Code Graph, 16–4096 MB (default 1024). Note that the app's webview
-  cannot parse a graph file much over 512 MB.
+- **Largest graph file is a setting:** Settings → Code Graph, 16–400 MB (default 400). The app window parses the
+  graph in one piece and cannot hold a much bigger file; a larger value saved by an earlier build is read as 400.
+- **SSH server core accepts the desktop's proof only for task runs:** its approval key is stable, so the core itself
+  now refuses that proof everywhere except the agent meeting and the Auto Tasks it runs (it was the app alone).
+- **Phone terminal honours the Push switch:** Host API `terminal.exec` and `terminal.shell` refuse a `git push` while
+  Push is off, like `git.push`.
+- **Terminal history survives a section switch:** coming back to a terminal shows its recent output again.
 - **Controller-made loops never ship by themselves:** a loop the Controller adds holds its passed runs for a person
   to review; it can change only a stored step's name, and a change too large to revert is refused.
 - **Fixed:** the terminal lost its output after switching sections and back, and a terminal hidden during a long
