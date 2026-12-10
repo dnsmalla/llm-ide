@@ -146,6 +146,9 @@ jobs:
         working-directory: graph-kit/web
         run: npm ci
 
+      - name: Install loop-kit workspace dependencies
+        run: npm ci --prefix loop-kit --no-audit --no-fund
+
       # Base profile proof: llm-ide builds with the loop-kit checkout absent and
       # the optional Loop/Auto Tasks/Controller screens compiled out.
       - name: Build without loop-kit (base profile)

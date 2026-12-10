@@ -40,7 +40,8 @@ export async function load(entryRel) {
         b.onLoad({ filter: /.*/, namespace: "screen-stub" }, () => ({ contents: "export default function Stub(){ return null; }", loader: "jsx" }));
       },
     },
-    { name: "loop-core-package-imports", setup(build) { build.onResolve({ filter: /^#loop-core\// }, (args) => ({ path: join(REPO, "ui/screens/loop/native", (args.path.slice("#loop-core/".length).match(/\.(ts|tsx|css|mjs)$/) ? args.path.slice("#loop-core/".length) : args.path.slice("#loop-core/".length) + ".ts")) })); } }],
+    { name: "loop-core-package-imports", setup(build) { build.onResolve({ filter: /^#loop-core\// }, (args) => ({ path: join(REPO, "ui/screens/loop/native", (args.path.slice("#loop-core/".length).match(/\.(ts|tsx|css|mjs)$/) ? args.path.slice("#loop-core/".length) : args.path.slice("#loop-core/".length) + ".ts")) })); } },
+    { name: "loop-kit-core-package", setup(build) { build.onResolve({ filter: /^@dnsmalla\/loop-kit-core\// }, (args) => { const rel = args.path.slice("@dnsmalla/loop-kit-core/".length); return { path: join(REPO, "loop-kit/packages/core/src", /\.(ts|tsx|mjs)$/.test(rel) ? rel : rel + ".ts") }; }); } }],
     // The dock chunk imports the kit stylesheet; bundle it as text (side-effect only) instead of failing.
     loader: { ".css": "text" },
     external: ["../../../../desktop/src/terminal/dockRuntime", "../../../desktop/src/terminal/dockRuntime"],

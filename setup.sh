@@ -96,6 +96,10 @@ if [ -f "$REPO_ROOT/.gitmodules" ] && grep -q 'path = loop-kit' "$REPO_ROOT/.git
     git -C "$REPO_ROOT" submodule update --init --recursive loop-kit
     echo "✅ loop-kit ready"
 fi
+if [ -d "$REPO_ROOT/loop-kit/packages" ]; then
+    echo "⚙️  Installing loop-kit workspace dependencies..."
+    (cd "$REPO_ROOT" && npm ci --prefix loop-kit --no-audit --no-fund >/dev/null 2>&1) && echo "✅ loop-kit packages installed" || echo "⚠️  loop-kit workspace install failed"
+fi
 
 # 4c. Desktop app prerequisites and JS dependencies.
 # The desktop Vite build aliases `three` into graph-kit/web/node_modules

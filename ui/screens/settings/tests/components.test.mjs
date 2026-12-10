@@ -68,6 +68,7 @@ before(async () => {
       name: "loop-core-package-imports",
       setup(build) {
         build.onResolve({ filter: /^#loop-core\// }, (args) => ({ path: join(REPO, "ui/screens/loop/native", args.path.slice("#loop-core/".length)) }));
+        build.onResolve({ filter: /^@dnsmalla\/loop-kit-core\// }, (args) => { const rel = args.path.slice("@dnsmalla/loop-kit-core/".length); return { path: join(REPO, "loop-kit/packages/core/src", /\.(ts|tsx|mjs)$/.test(rel) ? rel : rel + ".ts") }; });
       },
     }],
     alias: {
