@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // loop-kit pin check. One pin selects the Loop revision llm-ide uses: the submodule
-// gitlink (index entry of ui/screens/loop). The desktop build and tests read that
+// gitlink (index entry of loop-kit). The desktop build and tests read that
 // checkout.
 //
 // Usage:

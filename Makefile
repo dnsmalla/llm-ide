@@ -152,7 +152,7 @@ graphkit-bump:
 	TAG="$(TAG)" DRY_RUN="$(DRY_RUN)" COMMIT="$(COMMIT)" YES="$(YES)" COAUTHOR="$(COAUTHOR)" bash scripts/graphkit-bump.sh
 
 # Loop-kit uses the same one-pin workflow as graph-kit: the submodule gitlink
-# at ui/screens/loop is the pin.
+# at loop-kit is the pin.
 .PHONY: loop-kit-checkout loopkit-pin-check loopkit-bump
 loop-kit-checkout:
 	@test -f loop-kit/packages/core/src/index.ts || { echo "loop-kit submodule missing; run: git submodule update --init loop-kit" >&2; exit 1; }
@@ -160,10 +160,13 @@ loop-kit-checkout:
 loopkit-pin-check:
 	node scripts/loopkit-pin-check.mjs $(if $(ONLINE),--online,)
 
-# One workspace install for the three loop-kit packages. Cached after the first run.
+# One workspace install for the three loop-kit packages. Cached, but redone after a pin
+# bump: a newer lockfile reinstalls, a new loop-kit commit rebuilds dist.
 loopkit-install:
-	@test -d loop-kit/node_modules || npm ci --prefix loop-kit --no-audit --no-fund
-	@test -f loop-kit/packages/core/dist/index.js || npm run build --prefix loop-kit
+	@if [ ! -d loop-kit/node_modules ] || [ loop-kit/package-lock.json -nt loop-kit/node_modules/.package-lock.json ]; then npm ci --prefix loop-kit --no-audit --no-fund; fi
+	@sha=$$(git -C loop-kit rev-parse HEAD); \
+	if [ ! -f loop-kit/packages/core/dist/index.js ] || [ "$$(cat loop-kit/node_modules/.llmide-built 2>/dev/null)" != "$$sha" ]; then \
+	  npm run build --prefix loop-kit && echo "$$sha" > loop-kit/node_modules/.llmide-built; fi
 
 # The pure Loop core is self-contained. These are the standalone tests, not the
 # desktop suite, so a core regression fails even if the host app is not built.
