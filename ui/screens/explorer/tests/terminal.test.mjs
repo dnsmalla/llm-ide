@@ -106,8 +106,32 @@ test("manager: open -> start spawns once with the view size; output goes to the 
   assert.equal(m.getSnapshot().phase, "ready");
   hd.onBytes(new Uint8Array([1]));
   assert.equal(got.length, 1);
-  assert.equal(await m.start(id, 1, 1, () => {}), null, "a running tab is not spawned twice");
+  const moved = [];
+  const again = await m.start(id, 1, 1, (b) => moved.push(b));
+  assert.equal(again, hd, "a remounted pane reattaches to the running shell");
+  assert.equal(host.spawns, 1, "a running tab is not spawned twice");
+  hd.onBytes(new Uint8Array([2]));
+  assert.deepEqual(moved, [new Uint8Array([2])], "output now goes to the visible pane");
+  m.detach(id, () => {});
   assert.equal(host.spawns, 1);
+});
+
+test("manager: a remounted pane replaces the sink, and an old pane detach cannot steal it", async () => {
+  const host = fakeHost({ consent: "granted" });
+  const m = new mgr.TerminalManager(host);
+  await m.refresh();
+  const id = m.openTab();
+  const first = [];
+  const hd = await m.start(id, 80, 24, (b) => first.push(b));
+  const second = [];
+  const secondSink = (b) => second.push(b);
+  assert.equal(await m.start(id, 80, 24, secondSink), hd);
+  m.detach(id, (b) => first.push(b));
+  hd.onBytes(new Uint8Array([7]));
+  assert.equal(second.length, 1, "the surviving pane keeps output");
+  m.detach(id, secondSink);
+  hd.onBytes(new Uint8Array([8]));
+  assert.equal(second.length, 1, "a detached pane receives nothing");
 });
 
 test("manager: a refused consent shows denied; Try again re-asks; the retry limit message is surfaced", async () => {

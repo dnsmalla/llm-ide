@@ -160,7 +160,7 @@ function renderBody(snap: DockState, projectRoot: string | null, projectName: st
         <div className="tm-consent" role="alert">
           <p className="tm-consent-title">Terminal unavailable</p>
           <p>{snap.error}</p>
-          <button type="button" className="ex-btn ex-btn-primary" onClick={retry}>Try again</button>
+          <button type="button" className="ex-btn ex-btn-primary" onClick={refresh}>Try again</button>
         </div>
       );
     case "denied":
@@ -169,7 +169,7 @@ function renderBody(snap: DockState, projectRoot: string | null, projectName: st
           <p className="tm-consent-title">Terminal access was not approved</p>
           <p>No shell was started. You can ask again; your system will show the confirmation once more.</p>
           {snap.retryMessage && <p className="tm-note" role="alert">{snap.retryMessage}</p>}
-          <button type="button" className="ex-btn ex-btn-primary" onClick={refresh}>Try again</button>
+          <button type="button" className="ex-btn ex-btn-primary" onClick={retry}>Try again</button>
         </div>
       );
     default:
@@ -254,10 +254,11 @@ function TerminalPane({ id, manager, runtime, visible, exited, scrollback, confi
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(refit) : null;
     ro?.observe(host);
     const { cols, rows } = v.fit();
+    const sink = (bytes: Uint8Array) => v.write(bytes, () => ack.processed(bytes.length));
     if (!started.current) {
       started.current = true;
       void manager
-        .start(id, Math.max(2, cols), Math.max(2, rows), (bytes) => v.write(bytes, () => ack.processed(bytes.length)))
+        .start(id, Math.max(2, cols), Math.max(2, rows), sink)
         .then((h) => {
           if (!h) return;
           if (gone) return;
@@ -270,6 +271,7 @@ function TerminalPane({ id, manager, runtime, visible, exited, scrollback, confi
     }
     return () => {
       gone = true;
+      manager.detach(id, sink);
       cancelAnimationFrame(raf);
       ro?.disconnect();
       ack.flush();

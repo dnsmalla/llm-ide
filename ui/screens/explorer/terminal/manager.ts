@@ -71,6 +71,7 @@ export class TerminalManager {
   private snap: DockState = { phase: "loading", status: null, error: null, tabs: [], active: null, retryMessage: null };
   private listeners = new Set<() => void>();
   private handles = new Map<number, PtyHandle>();
+  private sinks = new Map<number, (b: Uint8Array) => void>();
   private starts = new Map<number, Promise<PtyHandle | null>>();
   private nextId = 1;
   private disposed = false;
@@ -127,9 +128,14 @@ export class TerminalManager {
   /** Spawns the shell for a tab once its view has a size. Resolves the handle, or null on failure.
    *  Concurrent calls for the same tab (React StrictMode, or a second dock) share one spawn. */
   async start(id: number, cols: number, rows: number, onBytes: (b: Uint8Array) => void): Promise<PtyHandle | null> {
+    // A remounted pane reattaches to the live shell: replace its sink before sharing
+    // the in-flight spawn, so bytes go to the visible view, never a disposed one.
+    this.sinks.set(id, onBytes);
+    const running = this.handles.get(id);
+    if (running) return running;
     const pending = this.starts.get(id);
     if (pending) return pending;
-    const promise = this.startOnce(id, cols, rows, onBytes);
+    const promise = this.startOnce(id, cols, rows);
     this.starts.set(id, promise);
     try {
       return await promise;
@@ -138,7 +144,12 @@ export class TerminalManager {
     }
   }
 
-  private async startOnce(id: number, cols: number, rows: number, onBytes: (b: Uint8Array) => void): Promise<PtyHandle | null> {
+  /** The pane is going away. Only clear the sink it installed; a newer pane may already own it. */
+  detach(id: number, onBytes: (b: Uint8Array) => void): void {
+    if (this.sinks.get(id) === onBytes) this.sinks.delete(id);
+  }
+
+  private async startOnce(id: number, cols: number, rows: number): Promise<PtyHandle | null> {
     const tab = this.snap.tabs.find((t) => t.id === id);
     if (!tab || tab.state !== "starting") return null;
     // A shell that exits before `spawn` resolves reports it here; applied once the tab is running.
@@ -149,7 +160,7 @@ export class TerminalManager {
       else exitedEarly = true;
     };
     try {
-      const h = await this.host.spawn(cols, rows, onBytes, onExit);
+      const h = await this.host.spawn(cols, rows, (b) => this.sinks.get(id)?.(b), onExit);
       if (this.disposed || !this.snap.tabs.some((t) => t.id === id)) {
         await h.kill();
         return null;
@@ -178,6 +189,7 @@ export class TerminalManager {
     const t = this.snap.tabs.find((x) => x.id === id);
     if (!t || t.state === "exited") return;
     this.handles.delete(id);
+    this.sinks.delete(id);
     this.patchTab(id, { state: "exited" });
   }
 
@@ -197,6 +209,7 @@ export class TerminalManager {
   }
 
   private dropTab(id: number): void {
+    this.sinks.delete(id);
     const tabs = this.snap.tabs.filter((t) => t.id !== id);
     const idx = this.snap.tabs.findIndex((t) => t.id === id);
     const active = this.snap.active === id ? (tabs[Math.min(idx, tabs.length - 1)]?.id ?? null) : this.snap.active;
@@ -215,6 +228,7 @@ export class TerminalManager {
   async closeAll(): Promise<void> {
     const hs = [...this.handles.values()];
     this.handles.clear();
+    this.sinks.clear();
     this.set({ tabs: [], active: null });
     await Promise.all(hs.map((h) => h.kill()));
   }
