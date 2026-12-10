@@ -4,7 +4,7 @@ This page is for people who use the desktop app. It explains what the Controller
 
 ## What the Controller is
 
-The Controller is a screen in the desktop app, after Loop in the toolbar. You type one goal and press Start once. The app asks a model for a plan, checks the whole plan, and then runs it step by step. It does not ask you anything on the way.
+The Controller is the Controller tab of the Task screen in the desktop app. You first talk the goal through with the AI, then press Start once. The app asks a model for a plan, checks the whole plan, and then runs it step by step. It does not ask you anything on the way.
 
 The Controller works in local mode and in SSH server mode. It is not in the iPhone app, the web app or the Chrome extension. Only one run can go at a time.
 
@@ -20,9 +20,16 @@ A step that uses a loop with no approval is refused before anything runs.
 
 A project must be open before you start a run. A run does not start while another loop or Factory run is going, even one you started yourself. Wait until it ends, or stop it first.
 
+## Talking the goal through
+
+The Controller tab opens on a talk. Say what you want in plain words. The AI looks in the project, or on the web, asks the questions it needs with a recommended answer for each, and ends with a goal brief. The talk changes nothing: it runs in Assist Plan and saves no plan.
+
+- Press **Use this goal** to put the brief in the goal box. You can still edit it there.
+- Press **Skip talk** to go straight to the goal box when you already know the goal, or when the talk ends without a brief.
+
 ## Starting a run
 
-1. Type your goal in the box. A goal can be up to 4000 characters; a longer goal is refused and nothing starts, so the end of your instructions is never cut. Press Enter to start. Press Shift+Enter for a new line.
+1. Check or type your goal in the box. A goal can be up to 4000 characters; a longer goal is refused and nothing starts, so the end of your instructions is never cut. Press Enter to start. Press Shift+Enter for a new line.
 2. Set the two limits before you press Start:
    - **Minutes:** from 1 to 1440. The default is 120.
    - **USD:** from 0.5 to 500. The default is 10.
