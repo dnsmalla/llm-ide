@@ -28,8 +28,11 @@ async function runTask(deps: MeetingRunDeps, projectRoot: string, args: Record<s
   });
 }
 
+/** What a question carries besides the attendees: the meeting so far, as "Speaker<TAB>text" lines (chat.ts transcriptLines). */
+export type AskArgs = MeetingArgs & { history?: string[] };
+
 /** One question. `to` is the agent the user picked with a button; null lets the core find who is meant from the words. */
-export async function askAgent(deps: MeetingRunDeps, projectRoot: string, question: string, to: string | null, attendees: MeetingArgs, signal?: AbortSignal): Promise<AgentReply> {
+export async function askAgent(deps: MeetingRunDeps, projectRoot: string, question: string, to: string | null, attendees: AskArgs, signal?: AbortSignal): Promise<AgentReply> {
   return decodeReply(await runTask(deps, projectRoot, { ...attendees, ask: question, ...(to ? { to } : {}) }, signal));
 }
 

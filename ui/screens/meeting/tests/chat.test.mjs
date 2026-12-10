@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { EMPTY_CHAT, MAX_SAVED_LINES, chatReducer, decodeReply, initials, spokenText, transcriptLines, worthSaving } from "../chat.ts";
+import { EMPTY_CHAT, MAX_HISTORY_LINES, MAX_SAVED_LINES, chatReducer, decodeReply, forEveryone, initials, spokenText, transcriptLines, worthSaving } from "../chat.ts";
+import { taskById } from "../../tasks/model.ts";
 
 const reply = (over = {}) => ({ speaker: "Code agent", status: "warn", facts: ["3 files changed."], text: "Warning. Three files wait.", model: "claude-haiku-5-5", note: null, ...over });
 const run = (...actions) => actions.reduce(chatReducer, EMPTY_CHAT);
@@ -98,4 +99,29 @@ test("a question of the app's Moderator is the Moderator's line, and a meeting i
   assert.equal(transcriptLines(s.messages)[1], "Moderator\tCode agent, what is your status?");
   assert.equal(s.messages.some((m) => m.role === "user"), false);
   assert.equal(worthSaving(s.messages), true);
+});
+
+test("a question to the whole room goes round the table; a question to one agent does not", () => {
+  for (const q of ["What do you all think?", "Everyone, is the project healthy?", "Can each of you give an update?", "Let's go round the table.", "Everybody happy?"]) {
+    assert.equal(forEveryone(q), true, q);
+  }
+  for (const q of ["Code agent, what is uncommitted?", "Is the graph fresh?", "What is your status?", "Are all links fine?"]) {
+    assert.equal(forEveryone(q), false, q);
+  }
+});
+
+test("in a round the question is on screen once: the next agent's turn only changes who is waited for", () => {
+  let s = run({ type: "start", attendees: ["Docs agent", "Code agent"] }, { type: "ask", text: "What do you all think?", to: null });
+  s = chatReducer(s, { type: "reply", reply: reply({ speaker: "Moderator", status: null, facts: [], text: "Let's go round the table." }) });
+  const before = s.messages.length;
+  s = chatReducer(s, { type: "ask", text: "What do you all think?", to: "Docs agent", silent: true });
+  assert.deepEqual([s.messages.length, s.waiting], [before, "Docs agent"]);
+  s = chatReducer(s, { type: "reply", reply: reply({ speaker: "Docs agent" }) });
+  s = chatReducer(s, { type: "ask", text: "What do you all think?", to: "Code agent", silent: true });
+  assert.deepEqual([s.messages.length, s.waiting], [before + 1, "Code agent"]);
+  assert.equal(s.messages.filter((m) => m.text === "What do you all think?").length, 1);
+});
+
+test("an agent hears no more lines than the core accepts", () => {
+  assert.equal(taskById("meeting.repo_status")?.runner?.args?.history?.maxItems, MAX_HISTORY_LINES);
 });

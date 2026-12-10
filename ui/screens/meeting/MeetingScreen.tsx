@@ -4,19 +4,19 @@
 // (extension/agents/tasks/status-meeting.mjs); this screen shows it and reads the answers aloud.
 import { useEffect, useReducer, useRef, useState } from "react";
 import { Button, Chip, ErrorText, Field, Form, StatusBanner, useDialogFocus } from "@llmide/ui-kit";
-import { needsFolderAllowed } from "./meeting-model.ts";
+import { needsFolderAllowed, type AskArgs } from "./meeting-model.ts";
 import { useDictation } from "./use-dictation.ts";
 import type { DictationHost } from "./dictation.ts";
-import { DEFAULT_AGENTS, addAgent, defaultSkillFor, editAgent, attendees, meetingArgs, removeAgent, type AgentInput, type AgentSource, type MeetingAgent, type MeetingAgents, type MeetingArgs } from "./agents.ts";
-import { EMPTY_CHAT, MAX_SAVED_LINES, MODERATOR, STATUS_LABEL, USER, chatReducer, initials, spokenText, transcriptLines, worthSaving, type AgentReply, type ChatMessage, type ChatState, type ModeratorKind } from "./chat.ts";
+import { DEFAULT_AGENTS, addAgent, defaultSkillFor, editAgent, attendees, meetingArgs, removeAgent, type AgentInput, type AgentSource, type MeetingAgent, type MeetingAgents } from "./agents.ts";
+import { EMPTY_CHAT, MAX_HISTORY_LINES, MAX_SAVED_LINES, MODERATOR, STATUS_LABEL, USER, chatReducer, forEveryone, initials, spokenText, transcriptLines, worthSaving, type AgentReply, type ChatMessage, type ChatState, type ModeratorKind } from "./chat.ts";
 import { createMeetingFlow, type FlowIo } from "./flow.ts";
 import { chosenVoice, voiceIndexFor, voiceOrder, type SoundPrefs, type Voice, type VoiceChoices } from "./speech.ts";
 
 export interface MeetingDeps {
   /** Text for a failed core call (shell `describeCoreError`); without it the error's own message is shown. */
   explainError?(e: unknown): string;
-  /** One question to the agents (meeting-model.ts askAgent). `to` is the agent the user picked, or null. */
-  ask(projectRoot: string, question: string, to: string | null, args: MeetingArgs, signal: AbortSignal): Promise<AgentReply>;
+  /** One question to the agents (meeting-model.ts askAgent). `to` is the agent the user picked, or null; `args.history` is the meeting so far. */
+  ask(projectRoot: string, question: string, to: string | null, args: AskArgs, signal: AbortSignal): Promise<AgentReply>;
   /** Saves the chat as a meeting in the Library; resolves the core's confirmation. Aborted when the screen unmounts. */
   save(projectRoot: string, lines: string[], signal: AbortSignal): Promise<string>;
   /** The model the meeting uses, as Settings has it. */
@@ -317,9 +317,14 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
   }, [chat.messages.length, chat.waiting]);
 
   const open = chat.phase === "open";
+  // A round's later questions are asked by the render that started it, so the meeting so far is read from a ref:
+  // the third agent of a round still hears what the first two said.
+  const messagesRef = useRef(chat.messages);
+  useEffect(() => { messagesRef.current = chat.messages; }, [chat.messages]);
+  const history = (): string[] => transcriptLines(messagesRef.current).slice(-MAX_HISTORY_LINES);
   // What this render gives the flow: a question keeps the effects of the render that asked it.
   const io: FlowIo = {
-    ask: (question, to, signal) => (projectRoot ? deps.ask(projectRoot, question, to, meetingArgs(agents), signal) : Promise.reject(new Error("No project is open."))),
+    ask: (question, to, signal) => (projectRoot ? deps.ask(projectRoot, question, to, { ...meetingArgs(agents), history: history() }, signal) : Promise.reject(new Error("No project is open."))),
     say,
     onAsk: (question, to) => {
       dispatch({ type: "ask", text: to ? `${to}, ${question.charAt(0).toLowerCase()}${question.slice(1)}` : question, to });
@@ -343,7 +348,23 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
     mic.stop();
     hush();
     setDraft("");
-    flow.ask(io, asked, to);
+    if (to === null && here.length > 1 && forEveryone(asked)) roundTable(asked);
+    else flow.ask(io, asked, to);
+  };
+  /** A question to the whole room: it is shown once, the Moderator goes round, and each agent answers it in turn. */
+  const roundTable = (asked: string) => {
+    dispatch({ type: "ask", text: asked, to: null });
+    // With the user moderating there is no second Moderator to say it; the agents just answer in turn.
+    if (chat.moderator !== "user") dispatch({ type: "reply", reply: { speaker: MODERATOR, status: null, facts: [], text: "Let's go round the table.", model: null, note: null } });
+    const round: FlowIo = {
+      ...io,
+      onAsk: (question, to) => {
+        dispatch({ type: "ask", text: question, to, silent: true });
+        setError(null);
+        setBlocked(null);
+      },
+    };
+    flow.askEach(round, asked, here);
   };
   const askEveryone = () => {
     if (flow.busy()) return;

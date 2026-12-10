@@ -56,7 +56,8 @@ export const EMPTY_CHAT: ChatState = Object.freeze({ phase: "idle", moderator: "
 
 export type ChatAction =
   | { type: "start"; attendees: readonly string[]; moderator?: ModeratorKind }
-  | { type: "ask"; text: string; to: string | null; by?: "moderator" }
+  /** `silent`: the next agent's turn in a round the table, whose question is already on screen: only who is waited for changes. */
+  | { type: "ask"; text: string; to: string | null; by?: "moderator"; silent?: boolean }
   | { type: "reply"; reply: AgentReply }
   | { type: "failed" }
   | { type: "end" }
@@ -84,6 +85,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       // One question at a time: a second one waits until the first is answered.
       if (state.phase !== "open" || state.waiting !== null) return state;
       const waiting = action.to ?? "the agents";
+      if (action.silent) return { ...state, waiting };
       // A question asked again because it got no answer (stopped, failed, folder not allowed yet) is not written twice.
       const last = state.messages[state.messages.length - 1];
       if (last && last.role !== "agent" && last.role !== "note" && last.text === action.text) return { ...state, waiting };
@@ -106,6 +108,16 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
     case "reset":
       return EMPTY_CHAT;
   }
+}
+
+/** How many of the newest chat lines an agent hears with a question (the `history` argument's limit in schema/tasks/registry.json). */
+export const MAX_HISTORY_LINES = 12;
+
+const EVERYONE_RE = /\b(?:everyone|everybody|all of you|you all|y'all|each of you|every agent|all (?:the )?agents|(?:a)?round the table)\b/i;
+
+/** True when a question is put to the whole room ("What do you all think?"): the Moderator then goes round the table. */
+export function forEveryone(question: string): boolean {
+  return EVERYONE_RE.test(question);
 }
 
 /** The answer of the task route for one question (extension/agents/tasks/status-meeting.mjs answerQuestion). Throws the task's own words when it failed. */

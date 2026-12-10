@@ -25,6 +25,9 @@ test("a question goes to the task with the attendee list, the question, the pick
   assert.equal(r.calls[0].init.timeoutMs, 300_000, "not the core client's 30 s default");
   await askAgent({ core: r.core, projectId: async () => "p" }, "/p", "hello", null, attendees);
   assert.equal("to" in r.calls[1].init.body.args, false, "no picked agent: the core finds who is meant");
+  // The meeting so far rides along, so the agent can follow the talk.
+  await askAgent({ core: r.core, projectId: async () => "p" }, "/p", "Do you agree?", "Code agent", { ...attendees, history: ["Docs agent\tSix links are dead."] });
+  assert.deepEqual(r.calls[2].init.body.args.history, ["Docs agent\tSix links are dead."]);
 });
 
 test("saving sends the chat's lines and answers with the core's confirmation; a refusal is an error in the core's words", async () => {
