@@ -163,6 +163,7 @@ loopkit-pin-check:
 # One workspace install for the three loop-kit packages. Cached after the first run.
 loopkit-install:
 	@test -d loop-kit/node_modules || npm ci --prefix loop-kit --no-audit --no-fund
+	@test -f loop-kit/packages/core/dist/index.js || npm run build --prefix loop-kit
 
 # The pure Loop core is self-contained. These are the standalone tests, not the
 # desktop suite, so a core regression fails even if the host app is not built.

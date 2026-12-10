@@ -135,7 +135,9 @@ jobs:
           bash scripts/init-loop-kit.sh
 
       - name: Install loop-kit workspace dependencies
-        run: npm ci --prefix loop-kit --no-audit --no-fund
+        run: |
+          npm ci --prefix loop-kit --no-audit --no-fund
+          npm run build --prefix loop-kit
       # Central Skills ships inside the core (stage-core 1c). dnsmalla/agent-kit is private: AGENT_KIT_TOKEN is a
       # read-only token for it. Without the secret this step fails, and so would a release staged without the kit.
       - name: Check out the Central Skills submodule (.skills)

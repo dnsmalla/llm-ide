@@ -147,7 +147,9 @@ jobs:
         run: npm ci
 
       - name: Install loop-kit workspace dependencies
-        run: npm ci --prefix loop-kit --no-audit --no-fund
+        run: |
+          npm ci --prefix loop-kit --no-audit --no-fund
+          npm run build --prefix loop-kit
 
       # Base profile proof: llm-ide builds with the loop-kit checkout absent and
       # the optional Loop/Auto Tasks/Controller screens compiled out.

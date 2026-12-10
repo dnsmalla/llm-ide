@@ -101,7 +101,9 @@ jobs:
           bash scripts/init-loop-kit.sh
 
       - name: Install loop-kit workspace dependencies
-        run: npm ci --prefix loop-kit --no-audit --no-fund
+        run: |
+          npm ci --prefix loop-kit --no-audit --no-fund
+          npm run build --prefix loop-kit
 
       - name: Install dependencies
         run: |
