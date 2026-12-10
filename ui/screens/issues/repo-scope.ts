@@ -37,7 +37,7 @@ export function repoChoices(cfg: RepoConfig, keep: (r: SavedRepo) => boolean = (
 export interface ProjectRepos {
   /** The saved repositories this project's Issues and Gantt show. */
   choices: RepoChoice[];
-  /** Repositories are saved, but none is cloned inside the open project: show nothing, not another project's issues. */
+  /** A project is open but no saved repository is cloned inside it: show nothing, not issues cached for other repositories. */
   unlinked: boolean;
 }
 
@@ -46,10 +46,9 @@ export interface ProjectRepos {
  * clone on the server counts, as for Auto Tasks). No open project keeps every saved repository.
  */
 export function projectRepoChoices(cfg: RepoConfig, projectRoot: string | null, ssh: boolean): ProjectRepos {
-  const all = repoChoices(cfg);
-  if (projectRoot === null) return { choices: all, unlinked: false };
+  if (projectRoot === null) return { choices: repoChoices(cfg), unlinked: false };
   const choices = repoChoices(cfg, (r) => linkedFolderOf(r, ssh, projectRoot) !== null);
-  return { choices, unlinked: choices.length === 0 && all.length > 0 };
+  return { choices, unlinked: choices.length === 0 };
 }
 
 /** The shown message when the open project has no saved repository cloned inside it. */

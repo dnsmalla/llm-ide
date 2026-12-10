@@ -85,9 +85,11 @@ test("a project shows only the saved repositories cloned inside it, never anothe
   assert.deepEqual(projectRepoChoices(c, "/srv/site", true).choices.map((x) => x.slug), ["me/site"]);
   assert.equal(projectRepoChoices(c, "/p/site", true).unlinked, true);
 
-  // No open project keeps every saved repository; nothing saved is not "unlinked".
+  // No open project keeps every saved repository; an open project with nothing saved is unlinked too, so issues
+  // cached for repositories since removed do not show as this project's.
   assert.equal(projectRepoChoices(c, null, false).choices.length, 2);
-  assert.deepEqual(projectRepoChoices(defaultRepoConfig(), "/p/x", false), { choices: [], unlinked: false });
+  assert.deepEqual(projectRepoChoices(defaultRepoConfig(), "/p/x", false), { choices: [], unlinked: true });
+  assert.deepEqual(projectRepoChoices(defaultRepoConfig(), null, false), { choices: [], unlinked: false });
 });
 
 test("inScope keeps only the view's repositories; no saved repository keeps everything", () => {
