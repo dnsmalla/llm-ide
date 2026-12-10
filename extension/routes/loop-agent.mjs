@@ -7,6 +7,7 @@
 // Request  { message, skills?: [id], repoRoot, extraRoots?: [abs], language?,
 //            remainingRunUsd?: number > 0 (caps this call's spend), model?, provider?, role?: "loop"|"autoTasks"|"plan", timeoutMs?, writeScope?: ".factory"|"llm-doc", denyWrite?: ".factory",
 //            readOnly?: true (API 150: no Edit/Write at all; the self-improvement review),
+//            planOnly?: true (API 178: with readOnly, no file or search tools either; the Controller's planner),
 //            outputSchema?: object schema, type "object", at most 16384 bytes (API 171: the SDK's structured output) }
 //
 // `role` (API v147): with neither model nor provider, the run takes that Settings → Model routing role's tier
@@ -21,7 +22,8 @@
 // Response { reply, changedPaths: [repo-relative], changedExtraPaths: [abs],
 //            createdPaths: [repo-relative, the subset a Write created],
 //            usage, resolvedSkills, unresolvedSkills, truncatedSkills, ran,
-//            resultSubtype, denied, noProgressReason?, structured? (API 171: only when outputSchema was sent; the value or null) }
+//            resultSubtype, denied, noProgressReason?, structured? (API 171: only when outputSchema was sent; the value or null),
+//            structuredError? (API 178: why the StructuredOutput tool refused the answer; diagnostic only) }
 //
 // Contract (mirrors the sibling route modules):
 //   handleLoopAgentRoutes(req, res, { userId }, deps) → Promise<boolean>

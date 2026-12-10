@@ -6654,6 +6654,8 @@ export type PostKbLoopAgentRunRequest = {
     denyWrite?: ".factory";
     /** No Edit/Write at all (the self-improvement review); any other non-null value is 400 invalid_read_only, and readOnly with writeScope is 400 (API 150) */
     readOnly?: boolean;
+    /** API v178: true also takes away the file and search tools (the desktop Controller's planner answers from its prompt alone). Requires readOnly: true; planOnly without readOnly, or any other non-null value, is 400 invalid_plan_only. A core before v178 may ignore it */
+    planOnly?: boolean;
     /** API v171: a JSON object schema (type "object", at most 16384 bytes of JSON) the run's final answer must match; the SDK's structured output comes back as the 200's structured. Absent = a plain answer. Any other value is 400 VALIDATION_FAILED naming outputSchema */
     outputSchema?: Record<string, unknown>;
   };
@@ -6685,6 +6687,8 @@ export type PostKbLoopAgentRunResponse200 = {
   noProgressReason?: string;
   /** API v171: present only when the request carried outputSchema; the SDK's validated structured output, or null when none was produced. A null with a resultSubtype other than success is a failure (e.g. error_max_structured_output_retries: the model could not produce valid output) */
   structured?: unknown;
+  /** API v178: present only when the SDK's StructuredOutput tool refused the model's answer; its message (at most 500 chars). Diagnostic only: it never changes the run's result */
+  structuredError?: string;
 };
 
 export type PostKbLoopAgentRunResponse400 = CommonError;

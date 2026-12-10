@@ -12007,6 +12007,9 @@ paths:
                 readOnly:
                   type: "boolean"
                   description: "No Edit/Write at all (the self-improvement review); any other non-null value is 400 invalid_read_only, and readOnly with writeScope is 400 (API 150)"
+                planOnly:
+                  type: "boolean"
+                  description: "API v178: true also takes away the file and search tools (the desktop Controller's planner answers from its prompt alone). Requires readOnly: true; planOnly without readOnly, or any other non-null value, is 400 invalid_plan_only. A core before v178 may ignore it"
                 outputSchema:
                   type: "object"
                   description: "API v171: a JSON object schema (type \"object\", at most 16384 bytes of JSON) the run's final answer must match; the SDK's structured output comes back as the 200's structured. Absent = a plain answer. Any other value is 400 VALIDATION_FAILED naming outputSchema"
@@ -12088,6 +12091,9 @@ paths:
                     description: "Present only with resultSubtype no_progress — why the step was stopped"
                   structured:
                     description: "API v171: present only when the request carried outputSchema; the SDK's validated structured output, or null when none was produced. A null with a resultSubtype other than success is a failure (e.g. error_max_structured_output_retries: the model could not produce valid output)"
+                  structuredError:
+                    type: "string"
+                    description: "API v178: present only when the SDK's StructuredOutput tool refused the model's answer; its message (at most 500 chars). Diagnostic only: it never changes the run's result"
         "400":
           description: "VALIDATION_FAILED, REPO_ROOT_NOT_ALLOWED — repoRoot outside the allow-list, EXTRA_ROOT_NOT_ALLOWED — an extraRoots entry is not the project's llm-doc, PROVIDER_UNAVAILABLE — the custom provider is missing, disabled or keyless, or PROVIDER_NOT_AGENT_CAPABLE — the provider has no Anthropic-compatible endpoint"
           content:
