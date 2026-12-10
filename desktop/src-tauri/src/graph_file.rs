@@ -22,11 +22,6 @@ pub(crate) fn graph_max_bytes() -> u64 {
 #[cfg(debug_assertions)]
 const DEFAULT_PROJECT_REL: &str = "Desktop/LLM/code/affiliate";
 
-/// The active project root: the folder opened through `project_open*` (host dialog).
-/// Debug builds only fall back to `LLMIDE_POC_PROJECT_ROOT`, the parent of
-/// `LLMIDE_POC_GRAPH`, then a default project under `$HOME`; a release
-/// build has no environment or default root, so nothing is readable until the user
-/// opens a project.
 /// SSH branch of `read_graph_file`: the helper reads `path` under the open server folder with `graph_read`.
 /// The helper keeps the read inside that folder; the local root is never used.
 pub(crate) fn ssh_read(remote: &Remote, connector: &dyn Connector, path: &str) -> R<String> {
@@ -59,9 +54,19 @@ pub(crate) fn ssh_read(remote: &Remote, connector: &dyn Connector, path: &str) -
         bytes.extend_from_slice(&chunk);
         offset += length;
     }
+    // Each chunk opens the file again: a graph rewritten mid-read would join two files into one text.
+    let after = workspace_backend::project_call_with(remote, connector, "graph_size", json!({"path": path}))?;
+    if after.as_u64() != Some(size) {
+        return Err(crate::confirm::herr("changed", "graph.json changed while it was being read; open the graph again"));
+    }
     String::from_utf8(bytes).map_err(|e| crate::confirm::herr("bad_response", format!("graph.json is not UTF-8: {e}")))
 }
 
+/// The active project root: the folder opened through `project_open*` (host dialog).
+/// Debug builds only fall back to `LLMIDE_POC_PROJECT_ROOT`, the parent of
+/// `LLMIDE_POC_GRAPH`, then a default project under `$HOME`; a release
+/// build has no environment or default root, so nothing is readable until the user
+/// opens a project.
 pub fn project_root() -> Option<PathBuf> {
     if let Some(active) = crate::project::active_root() {
         return Some(active);
