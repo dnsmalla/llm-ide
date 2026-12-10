@@ -3,6 +3,7 @@
 // frame text: the detail is a short reason only, clamped to AUDIT_DETAIL_MAX characters.
 import { getDb } from '../../kb/db.mjs';
 import { recordAudit } from '../../server/audit.mjs';
+import { recordActivity } from '../../kb/activity.mjs';
 import { logger } from '../../core/logger.mjs';
 import { peerKey } from './throttle.mjs';
 
@@ -63,8 +64,19 @@ export function createAuditSink({ db = getDb(), log = () => {}, now = Date.now }
 export const listenerRefusalAuditor = (sink) => (event, peer, detail) =>
   sink.record(event, { peer, detail: detail || undefined, dedupeKey: peerKey(peer) });
 
-/** The identity's onEvent: identity_created / identity_reset, host-side (no peer). */
-export const identityEventAuditor = (sink) => (event) => sink.record(event, {});
+/** The identity's onEvent: identity_created / identity_reset, host-side (no peer). A reset records why, and every user
+ *  whose phones it unpaired gets a bell item: otherwise the phone just loses the desktop with no explanation. */
+export const identityEventAuditor = (sink, notify = notifyPhonesUnpaired) => (event, info = {}) => {
+  sink.record(event, info.reason ? { detail: info.reason } : {});
+  if (event === 'identity_reset') for (const userId of info.unpairedUserIds ?? []) notify(userId, info.reason);
+};
+
+function notifyPhonesUnpaired(userId, reason) {
+  recordActivity({
+    userId, kind: 'phone_unpaired', title: 'Your paired phones were removed',
+    detail: { reason, action: "This computer's phone identity was reset. Pair each phone again in Settings → Phone and browser." },
+  });
+}
 
 let shared = null;
 /** One sink per process, shared by the listener wiring and the host-only revoke route (which runs listener or not). */

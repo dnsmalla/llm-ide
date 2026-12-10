@@ -56,6 +56,8 @@ const isUnrecoverable = (e) => isVaultError(e) || /^ERR_(OSSL|CRYPTO)/.test(Stri
 export function loadOrCreateHostIdentity(db, { hostName, now = Date.now(), onEvent = () => {}, deps = {} }) {
   const { decryptKey = decrypt } = deps; // test seam
   let reset = false;
+  // Why the stored identity could not be used, for the audit row (never key material).
+  let reason = null;
   const row = db.prepare('SELECT cert_der, key_enc, fingerprint, not_after FROM host_api_identity WHERE id = 1').get();
   if (row) {
     try {
@@ -67,8 +69,11 @@ export function loadOrCreateHostIdentity(db, { hostName, now = Date.now(), onEve
         return { certPem: x509.toString(), keyPem: key.export({ type: 'pkcs8', format: 'pem' }), fingerprint, notAfter: row.not_after, created: false };
       }
       reset = true;
+      reason = 'cert_key_mismatch';
     } catch (e) {
       if (!isUnrecoverable(e)) throw e;
+      // A vault failure almost always means the core was started with a different LLMIDE_VAULT_KEY.
+      reason = isVaultError(e) ? 'vault_key_changed' : `unreadable:${String(e?.code ?? 'crypto')}`;
       // The vault key changed (or the row was tampered with): the old key is unrecoverable. Every pinned
       // client will now fail its pin check, which is the intended fail-closed result; their tokens were
       // bound to the old identity, so they go too (all users: the identity is per install). The wipe
@@ -82,12 +87,18 @@ export function loadOrCreateHostIdentity(db, { hostName, now = Date.now(), onEve
   const der = buildSelfSignedCert({ privateKey, publicKey, commonName: `LLM-IDE ${String(hostName || 'host').slice(0, 64)}`, notBefore: now - 300_000, notAfter, serial });
   const fingerprint = fingerprintOfSpki(publicKey.export({ type: 'spki', format: 'der' }));
   const keyEnc = encrypt(VAULT_SCOPE, privateKey.export({ type: 'pkcs8', format: 'der' }).toString('base64'));
+  let unpairedUserIds = [];
   db.transaction(() => {
-    if (reset) { resetHostIdentity(db); db.prepare('DELETE FROM host_api_devices').run(); }
+    if (reset) {
+      unpairedUserIds = db.prepare('SELECT DISTINCT user_id FROM host_api_devices').all().map((r) => r.user_id);
+      resetHostIdentity(db);
+      db.prepare('DELETE FROM host_api_devices').run();
+    }
     db.prepare('INSERT INTO host_api_identity (id, cert_der, key_enc, fingerprint, created_at, not_after) VALUES (1, ?, ?, ?, ?, ?)')
       .run(der, keyEnc, fingerprint, now, notAfter);
   })();
-  if (reset) onEvent('identity_reset');
+  // The users whose phones were unpaired, so the host can tell them: otherwise a phone just loses the desktop silently.
+  if (reset) onEvent('identity_reset', { reason, unpairedUserIds });
   onEvent('identity_created');
   return { certPem: new X509Certificate(der).toString(), keyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }), fingerprint, notAfter, created: true };
 }

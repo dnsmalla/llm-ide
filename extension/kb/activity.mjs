@@ -24,6 +24,7 @@ export const ACTIVITY_KINDS = new Set([
   'sync_device_removed',
   'sync_attention',
   'task_assigned',
+  'phone_unpaired',
 ]);
 
 const TITLE_CAP = 200;

@@ -14,6 +14,7 @@ import { useActivityFeed, useCoreSession } from "./use-shell";
 const sectionFor = (it: { kind: string | null; link: string | null }): SectionId | null => {
   const hay = `${it.kind ?? ""} ${it.link ?? ""}`.toLowerCase();
   if (/task.?assign|assigned/.test(hay)) return "settings";
+  if (/phone.?unpaired/.test(hay)) return "settings";   // pair again in Settings → Phone and browser
   if (/loop/.test(hay)) return "loop";
   if (/auto.?task|autotask/.test(hay)) return "task";
   if (/issue|ticket/.test(hay)) return "issues";

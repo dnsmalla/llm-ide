@@ -50,7 +50,9 @@ test('load-or-create persists one identity, encrypted; a vault change resets and
   const row = db.prepare('SELECT key_enc FROM host_api_identity').get();
   assert.ok(!row.key_enc.toString('latin1').includes('PRIVATE KEY'), 'key is not stored in the clear');
   db.prepare('UPDATE host_api_identity SET key_enc = ?').run(Buffer.alloc(40, 1)); // simulates a vault key change
-  const c = id.loadOrCreateHostIdentity(db, { hostName: 'Desk', onEvent: (e) => events.push(e) });
+  const infos = [];
+  const c = id.loadOrCreateHostIdentity(db, { hostName: 'Desk', onEvent: (e, info) => { events.push(e); if (info) infos.push(info); } });
+  assert.deepEqual(infos, [{ reason: 'vault_key_changed', unpairedUserIds: [u] }], 'says why, and whose phones it unpaired');
   assert.notEqual(c.fingerprint, a.fingerprint);
   assert.deepEqual(events, ['identity_created', 'identity_reset', 'identity_created']);
   assert.equal(dev.authenticateDeviceToken(token), null, 'devices wiped with the identity');
@@ -76,8 +78,10 @@ test('a stored cert that does not match its key, or a tampered fingerprint colum
     notAfter: Date.now() + id.VALIDITY_MS, serial: Buffer.alloc(16, 0x11) });
   db.prepare('UPDATE host_api_identity SET cert_der = ?').run(foreign);
   const events = [];
-  const b = id.loadOrCreateHostIdentity(db, { hostName: 'Desk', onEvent: (e) => events.push(e) });
+  let info = null;
+  const b = id.loadOrCreateHostIdentity(db, { hostName: 'Desk', onEvent: (e, i) => { events.push(e); info ??= i ?? null; } });
   assert.ok(b.created);
+  assert.equal(info.reason, 'cert_key_mismatch');
   assert.deepEqual(events, ['identity_reset', 'identity_created']);
   assert.notEqual(b.fingerprint, a.fingerprint);
   db.prepare('UPDATE host_api_identity SET fingerprint = ?').run(`sha256:${'A'.repeat(43)}`);

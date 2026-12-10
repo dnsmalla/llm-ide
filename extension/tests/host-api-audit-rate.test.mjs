@@ -297,6 +297,16 @@ test('the identity onEvent writes identity_created through the sink', () => {
   assert.deepEqual(row, { user_id: null, ip: null, outcome: 'success' });
 });
 
+test('an identity reset records why and tells each user whose phones it unpaired', () => {
+  const rows = [];
+  const told = [];
+  const audit = identityEventAuditor({ record: (e, f) => rows.push([e, f]) }, (u, r) => told.push([u, r]));
+  audit('identity_reset', { reason: 'vault_key_changed', unpairedUserIds: ['u1', 'u2'] });
+  audit('identity_created');
+  assert.deepEqual(rows, [['identity_reset', { detail: 'vault_key_changed' }], ['identity_created', {}]]);
+  assert.deepEqual(told, [['u1', 'vault_key_changed'], ['u2', 'vault_key_changed']]);
+});
+
 test('a rate refusal replies to the top-level id only, never a payload id', async () => {
   const t = harness();
   const s = {};
