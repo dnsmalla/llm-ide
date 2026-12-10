@@ -25,8 +25,7 @@ This is the layout running on `root@72.62.76.92` (Ubuntu 24.04). It is additive:
 install -d -m 700 -o llmide -g llmide /var/lib/llmide
 install -d -m 700 -o root -g root /etc/llm-ide
 git clone --depth 1 https://github.com/dnsmalla/llm-ide.git /srv/llm-ide/repo
-# .skills is a private submodule; copy the local checkout or provision a deploy key.
-cd /srv/llm-ide/repo && bash scripts/install-skills.sh
+cd /srv/llm-ide/repo && git submodule update --init .skills && bash scripts/install-skills.sh
 ```
 
 `/etc/llm-ide/core.env` must be `0600` and contain at least:

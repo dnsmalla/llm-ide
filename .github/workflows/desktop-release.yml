@@ -138,14 +138,10 @@ jobs:
         run: |
           npm ci --prefix loop-kit --no-audit --no-fund
           npm run build --prefix loop-kit
-      # Central Skills ships inside the core (stage-core 1c). dnsmalla/agent-kit is private: AGENT_KIT_TOKEN is a
-      # read-only token for it. Without the secret this step fails, and so would a release staged without the kit.
+      # Central Skills ships inside the core (stage-core 1c). dnsmalla/agent-kit is public, so no token is needed;
+      # a failed checkout fails the release, since a release staged without the kit would ship no skills.
       - name: Check out the Central Skills submodule (.skills)
-        env:
-          AGENT_KIT_TOKEN: ${{ secrets.AGENT_KIT_TOKEN }}
-        run: |
-          if [ -z "$AGENT_KIT_TOKEN" ]; then echo "::error::AGENT_KIT_TOKEN secret is missing (read access to dnsmalla/agent-kit)"; exit 1; fi
-          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$AGENT_KIT_TOKEN" | base64 | tr -d '\n')" submodule update --init .skills
+        run: git submodule update --init .skills
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22

@@ -307,9 +307,8 @@ test('an unresolvable skill degrades the turn instead of failing it', () => {
 
 // .skills (BUILTIN_ID) is the ONLY skill source now — no curated allowlist,
 // no committed fallback copy (see docs/explanation/invariants.md). Skipped
-// rather than failed when .skills isn't checked out locally/in CI: it's a
-// private submodule (see .github/workflows/skills-drift.yml's own note),
-// same reasoning that check applies.
+// rather than failed when .skills isn't checked out locally (CI checks it out
+// at the pinned commit and requires it: tests/skills-kit-required.test.mjs).
 test('every pipeline skill id ships in .skills — no fallback copy exists any more', async (t) => {
   const { resolveCentralSkillsRepo } = await import('../core/skills-repo.mjs');
   const repo = resolveCentralSkillsRepo();

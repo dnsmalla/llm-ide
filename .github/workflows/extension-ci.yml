@@ -53,30 +53,13 @@ jobs:
       - name: Lint
         run: npm run lint
 
-      # .skills is a private submodule, so a plain checkout has no kit and the tests that read it skip. With the
-      # CENTRAL_SKILLS_TOKEN secret the kit is fetched at the pinned commit and those tests must run
-      # (tests/skills-kit-required.test.mjs fails otherwise); without it the skip is reported, never silent.
+      # dnsmalla/agent-kit (.skills) is public: the kit is fetched at the pinned commit and the tests that read it
+      # must run (tests/skills-kit-required.test.mjs fails otherwise).
       - name: Check out the skills kit (pinned)
-        env:
-          TOKEN: ${{ secrets.CENTRAL_SKILLS_TOKEN }}
         run: |
-          if [ -z "$TOKEN" ]; then
-            echo "::warning::The skills-kit tests were skipped (generation-library, install-project-skills, plan-pipeline): set the CENTRAL_SKILLS_TOKEN repo secret (read access to dnsmalla/agent-kit) to run them."
-            echo "### Skills-kit tests SKIPPED: CENTRAL_SKILLS_TOKEN is unset" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
           sha=$(git -C .. ls-tree HEAD .skills | awk '{print $3}')
           rm -rf ../.skills && git init -q ../.skills
-          # The token goes in an Authorization header, never in the URL: a URL with credentials can end up in git's
-          # error output and the step log. It is passed through GIT_CONFIG_* env vars, not `git -c`, so it is also
-          # kept out of the process argument list.
-          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
-          # The base64 form is not the secret, so the runner does not mask it: register it before any use, or the step
-          # log would show it wherever git or the shell echoes the header.
-          echo "::add-mask::$auth"
-          GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader \
-            GIT_CONFIG_VALUE_0="Authorization: basic ${auth}" \
-            git -C ../.skills fetch -q --depth 1 "https://github.com/dnsmalla/agent-kit.git" "$sha"
+          git -C ../.skills fetch -q --depth 1 "https://github.com/dnsmalla/agent-kit.git" "$sha"
           git -C ../.skills checkout -q FETCH_HEAD
           echo "LLMIDE_REQUIRE_SKILLS=1" >> "$GITHUB_ENV"
 

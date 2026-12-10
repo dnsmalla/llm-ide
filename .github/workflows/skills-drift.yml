@@ -23,18 +23,9 @@ jobs:
       - name: Re-sync from central @ .skills-lock and check for drift
         run: |
           set -euo pipefail
-          # dnsmalla/agent-kit is PRIVATE. Neither an anonymous clone nor this
-          # repo's GITHUB_TOKEN (cross-repo, no access) can fetch it, so the
-          # check needs a PAT with read access stored as CENTRAL_SKILLS_TOKEN.
-          # Until that secret exists, notice-and-pass rather than fail with a
-          # cryptic clone error — the drift check is advisory infrastructure.
-          if [ -z "${{ secrets.CENTRAL_SKILLS_TOKEN }}" ]; then
-            echo "::warning::skills-drift SKIPPED, nothing was checked: set the CENTRAL_SKILLS_TOKEN repo secret (a PAT with read access to dnsmalla/agent-kit) to enable it."
-            echo "### skills-drift SKIPPED: no drift check ran (CENTRAL_SKILLS_TOKEN is unset)" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
+          # dnsmalla/agent-kit is public: an anonymous clone is enough.
           ref="$(cat ../.skills-lock 2>/dev/null || echo main)"
-          git clone --quiet "https://x-access-token:${{ secrets.CENTRAL_SKILLS_TOKEN }}@github.com/dnsmalla/agent-kit.git" "$RUNNER_TEMP/central"
+          git clone --quiet "https://github.com/dnsmalla/agent-kit.git" "$RUNNER_TEMP/central"
           git -C "$RUNNER_TEMP/central" checkout --quiet "$ref"
           SKILLS_REPO="$RUNNER_TEMP/central" bash scripts/sync-skills.sh
           # Everything the sync writes: the tool defs, the managed global defs and the lock. App-local files in

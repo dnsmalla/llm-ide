@@ -26,8 +26,9 @@ Waiting on you:
 
 - **UN-115** Keep two offline copies of the updater key (`~/.llmide-desktop-updater.key`) and its password (keychain
   item `llmide-desktop-updater-key-password`). Losing them means installed apps can never update again.
-- **`CENTRAL_SKILLS_TOKEN`** repo secret (read access to dnsmalla/agent-kit): with it, extension-ci checks the skills
-  kit out at its pinned commit and the kit tests must run; without it they are skipped with a visible warning.
+
+Done 2026-12-10: dnsmalla/agent-kit made public, so CI and releases fetch the skills kit with no token
+(CENTRAL_SKILLS_TOKEN and AGENT_KIT_TOKEN can be deleted).
 
 Done 2026-12-04: UN-071 (Developer ID certificate and notarisation through the team's App Store Connect API key; all
 `desktop-release` secrets set), UN-073 (updater key pair, public key committed). Release fixes found on the way:

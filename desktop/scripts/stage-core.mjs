@@ -225,7 +225,7 @@ if (existsSync(gk)) {
 
 // 1c. Central Skills: the agent-kit commit this repo pins (the .skills submodule). A bundled core (the installed app,
 // and the SSH/hub bundle built from this stage) has no git checkout, so without this copy it had no Central Skills at
-// all and "Install" could not fetch them (the kit repository is private). Archived from git, so local edits in
+// all and "Install" could not fetch them (no git checkout to update). Archived from git, so local edits in
 // .skills never ship. extension/core/skills-repo.mjs finds it as <root>/.skills.
 {
   const kitOut = join(OUT, 'root', '.skills');
