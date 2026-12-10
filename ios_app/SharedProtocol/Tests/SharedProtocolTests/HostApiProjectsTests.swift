@@ -65,7 +65,7 @@ struct HostApiProjectControllerTests {
         #expect(host.calls.count == 1 && host.calls[0].command == .projectsList)
         #expect(host.payload(0, as: HostApiProjectsListRequest.self) == .init())
         #expect(c.state.projects.map { [$0.id, $0.name, $0.role] } == [["p-1", "Alpha", "viewer"], ["p-2", "Beta", "owner"]])
-        #expect(c.selectedId == "p-1" && c.selectedProject()?.name == "Alpha")
+        #expect(c.selectedId == "p-1" && c.state.projects.first(where: { $0.id == c.selectedId })?.name == "Alpha")
         #expect(saved.compactMap { $0 }.last == "p-1")
         #expect(c.state.loaded && !c.state.loading && c.state.error == nil)
 

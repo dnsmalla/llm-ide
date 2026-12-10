@@ -150,10 +150,6 @@ public final class HostApiProjectController {
 
     public var selectedId: String? { state.selectedId }
 
-    public func selectedProject() -> HostApiProjectsListResultProjectsItem? {
-        state.projects.first(where: { $0.id == state.selectedId })
-    }
-
     /// Ask for the projects visible to this device. The stored choice wins while it still exists;
     /// otherwise the first project, else none. A failed list keeps the previous list and choice.
     public func refresh() async {
@@ -214,13 +210,6 @@ public final class HostApiProjectController {
         updated.refusal = refusal
         state = updated
         return refusal
-    }
-
-    public func clearRefusal() {
-        guard state.refusal != nil else { return }
-        var updated = state
-        updated.refusal = nil
-        state = updated
     }
 
     /// Suspends until at least one `projects.list` reply has landed (success or failure). The chat waits on

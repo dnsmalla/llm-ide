@@ -36,8 +36,6 @@ final class ProjectsStore: ObservableObject {
     }
 
     /// Wait for the first projects.list reply (the chat's first snapshot/send is gated on it).
-    func waitUntilLoaded() async { await controller.waitUntilLoaded() }
-
     /// The project the next scoped frame should name, after the list has answered.
     func projectIdForScopedFrame() async -> String? { await controller.projectIdForScopedFrame() }
 
@@ -48,8 +46,6 @@ final class ProjectsStore: ObservableObject {
     /// Route a refused frame's reason to the picker. Returns false for an error that is not project-scoped.
     @discardableResult
     func noteRefusal(_ error: Error) -> Bool { controller.noteRefusal(error) != nil }
-
-    func clearRefusal() { controller.clearRefusal() }
 
     /// A newly paired desktop: drop the previous list, keep that host's stored choice for next time.
     func resetForNewDevice() {

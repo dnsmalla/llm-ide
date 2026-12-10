@@ -1,11 +1,11 @@
 import SwiftUI
 import SharedProtocol
 
-/// Host API v1 `read`: the user's chats on the host, a usage strip, and one chat's history. Read-only:
+/// Settings → Desktop chats. Host API v1 `read`: the user's chats on the host and one chat's history (usage lives in
+/// Settings → Usage & limits). Read-only:
 /// nothing here sends a message or changes which chat the Chat tab talks to.
 struct ReadChatsView: View {
     @EnvironmentObject var connection: ConnectionService
-    @EnvironmentObject var usageStore: UsageStore
     @EnvironmentObject var syncStore: SyncStore
     @EnvironmentObject var llmIdeStore: LlmIdeChatStore
     @EnvironmentObject var executeStore: ExecuteChatStore
@@ -25,7 +25,6 @@ struct ReadChatsView: View {
                         .foregroundColor(DesignSystem.Colors.danger)
                 }
             }
-            usageStrip
             Section("Chats") {
                 if state.sessions.isEmpty {
                     Text(state.loading ? "Loading chats…" : "No chats on this host yet.")
@@ -77,31 +76,10 @@ struct ReadChatsView: View {
             Text("The chat and its messages are removed from the desktop. This cannot be undone.")
         }
         .refreshable {
-            if live { usageStore.refresh(); await connection.reads.refresh() } else { await syncStore.refresh() }
+            if live { await connection.reads.refresh() } else { await syncStore.refresh() }
         }
-        .task {
-            if usageStore.state == nil { usageStore.refresh() }
-            if state.sessions.isEmpty { await connection.reads.refresh() }
-        }
-    }
-
-    @ViewBuilder private var usageStrip: some View {
-        if let models = usageStore.state?.models, !models.isEmpty {
-            Section("Usage") {
-                ForEach(Array(models.prefix(3).enumerated()), id: \.offset) { _, m in
-                    HStack {
-                        Text(m.name).font(DesignSystem.Typography.subheadlineFont).lineLimit(2)
-                        Spacer()
-                        Text(m.pct.map { "\(Int($0))%" } ?? "No cap")
-                            .font(DesignSystem.Typography.subheadlineFont.monospacedDigit())
-                            .foregroundColor(m.state == "ok" ? DesignSystem.Colors.textSecondary : DesignSystem.Colors.danger)
-                    }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(m.name): \(m.detail)")
-                }
-                NavigationLink("All usage") { UsageView() }
-            }
-        }
+        // Every visit: a list left from an earlier visit may be stale.
+        .task { if live { await connection.reads.refresh() } }
     }
 
     private func row(_ s: HostApiChatSessionsResultSessionsItem, live: Bool) -> some View {
