@@ -157,7 +157,7 @@ export const UI_PREFS: DataKey = {
   },
 };
 
-/** notifications: an object of the five category switches, each a boolean (the NotifyPrefs shape). */
+/** notifications: an object of all five category switches, each a boolean (the NotifyPrefs shape). */
 function notificationsRefusal(value: unknown): string | null {
   if (!isRecord(value)) return "desktop.prefs notifications must be an object.";
   const categories = Object.keys(DEFAULT_NOTIFY_PREFS);
@@ -165,7 +165,9 @@ function notificationsRefusal(value: unknown): string | null {
     if (!categories.includes(field)) return `desktop.prefs notifications cannot set "${field}": only ${categories.join(", ")} are allowed.`;
     if (typeof value[field] !== "boolean") return `desktop.prefs notifications "${field}" must be true or false.`;
   }
-  return null;
+  // The host replaces the whole object and fills a missing switch with true, so a partial one would not read back.
+  const missing = categories.filter((c) => value[c] === undefined);
+  return missing.length ? `desktop.prefs notifications must name all five switches; missing: ${missing.join(", ")}.` : null;
 }
 
 /** Every present field is checked; the first refusal in this order is returned, and null only when all pass. */

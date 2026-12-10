@@ -57,7 +57,7 @@ test("ui.prefs allows only language and bilingual", () => {
 });
 test("desktop.prefs allows only theme and notifications", () => {
   assert.equal(DESKTOP_PREFS.check({ theme: "dark" }, world), null);
-  assert.equal(DESKTOP_PREFS.check({ notifications: { approvals: false } }, world), null);
+  assert.equal(DESKTOP_PREFS.check({ notifications: { ...DEFAULT_NOTIFY_PREFS, approvals: false } }, world), null);
   for (const k of ["hostApiTls", "hostApiShell", "hostApiWorkspaceWrite", "features", "remoteServer", "backend", "bypassSkipConfirm"])
     assert.match(DESKTOP_PREFS.check({ [k]: true }, world), new RegExp(k));
   assert.match(DESKTOP_PREFS.check({ theme: "dark" }, { ...world, hostAvailable: false }), /desktop app/);
@@ -152,7 +152,7 @@ test("desktop.prefs revert uses the default rule: its own fields only, and the s
 test("desktop.prefs check refuses a notification switch that is not a boolean", () => {
   assert.match(DESKTOP_PREFS.check({ notifications: { approvals: "yes" } }, world), /approvals/);
   assert.match(DESKTOP_PREFS.check({ notifications: { bogus: true } }, world), /bogus/);
-  assert.equal(DESKTOP_PREFS.check({ notifications: { approvals: false, core: true } }, world), null);
+  assert.match(DESKTOP_PREFS.check({ notifications: { approvals: false, core: true } }, world), /missing: tasks, sync, updates/);
 });
 
 test("desktop.prefs refuses loopDefaults, even a valid object: a plan cannot change the guards of later loops", () => {
