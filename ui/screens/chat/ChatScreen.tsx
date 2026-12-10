@@ -106,13 +106,17 @@ export interface ChatScreenProps {
   /** Offers only the read-only modes (Ask, Plan, Review, Document) and starts on Ask; no Auto, no Execute. */
   readOnly?: boolean;
   surface?: string;
+  /** Pins every chat on this screen to one mode and hides the mode picker. */
+  fixedMode?: string;
+  /** Called with each finished assistant reply's text ("" while a turn runs or the chat has none). */
+  onReply?: (text: string) => void;
 }
 
 const SESSION_PAGE = 100;
 
 const EDIT_REPLACED = "Edit replaced the text you had not sent yet.";
 
-export function ChatScreen({ controller, store, core, host, initialSessionId = null, approvals, banner, noProject = false, shared, active = false, dock = false, onCollapse, surface = "chat", readOnly = false }: ChatScreenProps) {
+export function ChatScreen({ controller, store, core, host, initialSessionId = null, approvals, banner, noProject = false, shared, active = false, dock = false, onCollapse, surface = "chat", readOnly = false, fixedMode, onReply }: ChatScreenProps) {
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [listError, setListError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -293,13 +297,15 @@ export function ChatScreen({ controller, store, core, host, initialSessionId = n
     return chatApprovalStore.subscribeReveal(apply);
   }, [surface, setActiveId]);
   useEffect(() => {
-    if (state.phase === "streaming" || state.phase === "aborting") return; // the store holds the latest FINISHED reply
-    const last = [...state.messages].reverse().find((m) => m.role === "assistant");
-    if (!last || last.role !== "assistant") return;
-    const text = last.parts.map((p) => (p.kind === "text" ? p.sealed.join("") + p.open : "")).join("").trim();
+    // The store holds the latest FINISHED reply; while a turn runs, or in a chat with no reply, onReply gets "".
+    const finished = state.phase !== "streaming" && state.phase !== "aborting";
+    const last = finished ? [...state.messages].reverse().find((m) => m.role === "assistant") : undefined;
+    const text = last && last.role === "assistant" ? last.parts.map((p) => (p.kind === "text" ? p.sealed.join("") + p.open : "")).join("").trim() : "";
     if (text) chatOutputStore.set({ title: "Latest chat reply", text: text.slice(0, 80_000), at: Date.now() });
-  }, [state.messages, state.phase]);
-  const current: ChatPrefs = (activeId && prefs[activeId]) || { mode: readOnly ? "ask" : pickerModeAfterSessionChange(), provider: null, model: null };
+    onReply?.(text);
+  }, [state.messages, state.phase, onReply]);
+  const stored: ChatPrefs = (activeId && prefs[activeId]) || { mode: readOnly ? "ask" : pickerModeAfterSessionChange(), provider: null, model: null };
+  const current: ChatPrefs = fixedMode ? { ...stored, mode: fixedMode } : stored;
   const setCurrent = (patch: Partial<ChatPrefs>) => { if (activeId) setPrefs((p) => ({ ...p, [activeId]: { ...current, ...patch } })); };
   // The picker must not wait for the tier answer (it can wait on a CLI health probe), so a chat starts at once on the
   // mode rule; the Standard tier's model replaces that auto pick only while the chat has no messages.
@@ -612,7 +618,8 @@ export function ChatScreen({ controller, store, core, host, initialSessionId = n
                 {state.tasks.map((t) => <li key={t.id} data-status={t.status}>{t.title} <span className="chat-muted">{t.status}</span></li>)}
               </ul>
             )}
-            <PlanArea
+            {/* A pinned-mode chat (the Controller's talk) is never a plan: no Save, no Execute. */}
+            {fixedMode ? null : <PlanArea
               chatId={activeId} state={state} mode={current.mode} plans={plans} onOpenLink={host.openLink} onCopy={host.copy} onOpenFile={host.files?.open}
               onRefine={(title) => { controller.setView(activeId, { draft: refineSeed(title) }); setRefineNonce((n) => n + 1); }}
               onExecute={(turn) => {
@@ -623,7 +630,7 @@ export function ChatScreen({ controller, store, core, host, initialSessionId = n
                 void (busy ? Promise.resolve() : ensureBypass()).then(() => controller.send(activeId, turn.text, { ...turn.options, model: current.model, provider: current.provider, permissionMode: permission, effort: turnEffort(effortPick, effortLevels) }));
                 touchSession(activeId);
               }}
-            />
+            />}
             {approvals?.(state)}
             <DraftComposer
               key={`${activeId}:${refineNonce}:${controller.getView(activeId).draftRev}`} controller={controller} id={activeId} active={active} collapsible
@@ -633,7 +640,7 @@ export function ChatScreen({ controller, store, core, host, initialSessionId = n
               notices={<PromptNotices items={promptNotices} onClose={closeNotice} />}
               meter={<><BudgetMeter budget={state.budget} /><ContextMeter usage={state.context} onNewChat={() => void newChat()} onContinueWithRecap={state.messages.length > 0 ? () => void continueWithRecap() : undefined} /></>}
               controls={<>
-                <ModePicker value={current.mode} resolved={state.resolvedMode} onChange={(mode) => setCurrent({ mode })} modes={modeOptions} />
+                {fixedMode ? null : <ModePicker value={current.mode} resolved={state.resolvedMode} onChange={(mode) => setCurrent({ mode })} modes={modeOptions} />}
                 <ModelPicker groups={groups} provider={current.provider} model={current.model} plainChat={plain} route={route} onConnectProvider={() => shellBus.publish({ type: "goto-section", section: "settings", anchor: "providers" })}
                   onChange={pickModel} addGroup={addTargetGroup(groups, current.provider)} onAdd={addModel}
                   userModels={userModels} onRemove={removeModel} />

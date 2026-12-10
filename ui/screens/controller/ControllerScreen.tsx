@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
 import { Button, ErrorText, Form, ImeGuard, StatusBanner, isImeKey } from "@llmide/ui-kit";
 import { shellBus } from "../shell/bus";
+import { ChatDockSlot } from "../shell/chat-dock";
 import { DEFAULT_LIMITS, isLiveStatus, type ControllerRecord } from "./engine/record.ts";
 import { MAX_GOAL_CHARS } from "./engine/plan.ts";
 import {
@@ -14,7 +15,7 @@ import {
   subscribeController,
 } from "./engine/controller-host.ts";
 import type { SectionProps } from "@llmide/screens/shell";
-import { pastOf, revertSummary, shownRecord, viewOf, type ControllerView, type StepRow } from "./view-model.ts";
+import { goalBriefOf, pastOf, revertSummary, shownRecord, viewOf, type ControllerView, type StepRow } from "./view-model.ts";
 import "./controller.css";
 
 const GOAL_LINE_MAX = 80;
@@ -92,7 +93,7 @@ function StatusPill({ label, tone }: { label: string; tone: Tone }): ReactNode {
   return <span className="ctl-pill" data-tone={tone}>{label}</span>;
 }
 
-export default function ControllerScreen({ projectRoot }: Pick<SectionProps, "projectRoot">): ReactNode {
+export default function ControllerScreen({ projectRoot, active = true }: Pick<SectionProps, "projectRoot"> & Partial<Pick<SectionProps, "active">>): ReactNode {
   const live = useSyncExternalStore(subscribeController, controllerLive, controllerLive);
   const [goal, setGoal] = useState("");
   const [minutes, setMinutes] = useState(String(DEFAULT_LIMITS.minutes));
@@ -103,6 +104,10 @@ export default function ControllerScreen({ projectRoot }: Pick<SectionProps, "pr
   const [reverting, setReverting] = useState(false);
   const [revertLine, setRevertLine] = useState<{ text: string; failed: boolean } | null>(null);
   const [composeOpen, setComposeOpen] = useState(false);
+  // The talk comes first (controller-intake); "Skip talk" goes straight to the goal box.
+  const [talk, setTalk] = useState(true);
+  const [brief, setBrief] = useState<string | null>(null);
+  const onReply = useCallback((text: string) => setBrief(goalBriefOf(text, MAX_GOAL_CHARS)), []);
   const ime = useRef(new ImeGuard());
   const alive = useRef(false);
   const wasBusy = useRef(live.busy);
@@ -170,6 +175,13 @@ export default function ControllerScreen({ projectRoot }: Pick<SectionProps, "pr
     setRevertLine(null);
     setFormError(null);
     setComposeOpen(true);
+    setTalk(true);
+  };
+
+  const takeBrief = (): void => {
+    if (brief === null) return;
+    setGoal(brief);
+    setTalk(false);
   };
 
   const { record: shown, live: isLive, starting } = shownRecord(live, picked, projectRoot);
@@ -197,7 +209,20 @@ export default function ControllerScreen({ projectRoot }: Pick<SectionProps, "pr
 
       {!projectRoot ? <NoProject /> : null}
 
-      {composerVisible ? (
+      {projectRoot !== null && composerVisible && talk ? (
+        <TalkPanel
+          projectRoot={projectRoot}
+          active={active}
+          brief={brief}
+          canCancel={shown !== null || starting}
+          onReply={onReply}
+          onUseBrief={takeBrief}
+          onSkip={() => setTalk(false)}
+          onCancel={() => setComposeOpen(false)}
+        />
+      ) : null}
+
+      {composerVisible && !talk ? (
         <Composer
           goal={goal}
           minutes={minutes}
@@ -210,6 +235,7 @@ export default function ControllerScreen({ projectRoot }: Pick<SectionProps, "pr
           onUsd={setUsd}
           onStart={onStart}
           onCancel={() => setComposeOpen(false)}
+          onTalk={() => setTalk(true)}
           onGoalKeyDown={onGoalKeyDown}
           ime={ime.current}
         />
@@ -258,6 +284,49 @@ function NoProject(): ReactNode {
   );
 }
 
+/** The talk before a run: a chat pinned to Assist Plan with the controller-intake skill (core API 178). It sits outside
+ *  the Composer's form, so the chat's own Send can never submit the run. The goal brief it ends with fills the goal box. */
+function TalkPanel(p: {
+  projectRoot: string;
+  active: boolean;
+  brief: string | null;
+  canCancel: boolean;
+  onReply: (text: string) => void;
+  onUseBrief: () => void;
+  onSkip: () => void;
+  onCancel: () => void;
+}): ReactNode {
+  return (
+    <section className="ctl-talk-panel" aria-label="Talk it through">
+      <div className="ctl-compose-head">
+        <div>
+          <p className="ctl-kicker">Talk first</p>
+          <h3>What do you want?</h3>
+          <p className="ctl-run-note">The agent looks in this project (or on the web), asks what it needs, and writes a goal brief when you are satisfied. It changes nothing. No brief after you agree? Use Skip talk and type the goal.</p>
+        </div>
+        <div className="ctl-talk-actions">
+          <button type="button" className="ctl-quiet" onClick={p.onSkip}>Skip talk</button>
+          {p.canCancel ? <button type="button" className="ctl-quiet" onClick={p.onCancel}>Cancel</button> : null}
+        </div>
+      </div>
+      <div className="ctl-talk">
+        <ChatDockSlot active={p.active} projectRoot={p.projectRoot} surface="controller" fixedMode="assist_plan" onReply={p.onReply} />
+      </div>
+      {/* Always mounted, so a screen reader announces the short line when a brief arrives, not the whole brief. */}
+      <p className="ctl-run-note" role="status">{p.brief !== null ? "Goal brief ready. Check it, then use it as the goal." : ""}</p>
+      {p.brief !== null ? (
+        <div className="ctl-brief">
+          <div>
+            <p className="ctl-kicker">Goal brief</p>
+            <pre className="ctl-brief-text">{p.brief}</pre>
+          </div>
+          <Button tone="primary" onClick={p.onUseBrief}>Use this goal</Button>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
 function Composer(p: {
   goal: string;
   minutes: string;
@@ -271,6 +340,7 @@ function Composer(p: {
   onStart: () => void;
   onCancel: () => void;
   onGoalKeyDown: (e: KeyboardEvent<HTMLTextAreaElement>) => void;
+  onTalk: () => void;
   ime: ImeGuard;
 }): ReactNode {
   const ready = p.goal.trim() !== "" && !p.reverting;
@@ -283,7 +353,10 @@ function Composer(p: {
             <p className="ctl-kicker">The goal</p>
             <h3>What should change?</h3>
           </div>
-          {p.canCancel ? <button type="button" className="ctl-quiet" onClick={p.onCancel}>Cancel</button> : null}
+          <div className="ctl-talk-actions">
+            <button type="button" className="ctl-quiet" onClick={p.onTalk}>Talk it through</button>
+            {p.canCancel ? <button type="button" className="ctl-quiet" onClick={p.onCancel}>Cancel</button> : null}
+          </div>
         </div>
         <textarea
           className="ctl-textarea"

@@ -88,6 +88,8 @@ export function chatRuntime(surface = "chat"): ChatRuntime {
   const root: { current: string | null } = { current: null };
   const controller = new ChatController({
     core: transport, store, workspaceRoot: () => root.current ?? "", ...(bypass ? { bypass } : {}),
+    // The Controller's talk ends in a goal brief, not a plan (core API 178, plan-pipeline.mjs buildIntakeBinding).
+    ...(surface === "controller" ? { turnBody: { planIntake: true } } : {}),
     // Each surface follows only its own chats after a re-attach (the other surface's controller would save the reply too).
     canFollow: (id) => sessionVisible(surface, id),
     // A message that could not be saved is a bug report for the self-heal channel (debug builds) as well as a notice.

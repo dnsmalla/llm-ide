@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULT_LIMITS, newRecord } from "../engine/record.ts";
-import { changeText, pastOf, revertSummary, shownRecord, viewOf } from "../view-model.ts";
+import { changeText, goalBriefOf, pastOf, revertSummary, shownRecord, viewOf } from "../view-model.ts";
 
 const LIMITS = DEFAULT_LIMITS;
 const STEP_ROW = (status, runId = null, note = "") => ({ status, note, runId, costUsd: null });
@@ -201,4 +201,28 @@ test("pastOf keeps only the records of the open project, in their order", () => 
   assert.deepEqual(pastOf(list, "/mine").map((r) => r.id), ["a", "b"]);
   assert.deepEqual(pastOf(list, "/other").map((r) => r.id), ["x"]);
   assert.deepEqual(pastOf(list, null), []);
+});
+
+test("goalBriefOf takes the last closed goal block and nothing else", () => {
+  const reply = [
+    "Here is what I understood.",
+    "```ts",
+    "const x = 1;",
+    "```",
+    "```goal",
+    "Goal: first draft",
+    "```",
+    "Changed after your answer:",
+    "````goal",
+    "Goal: run the nightly loop at 02:00",
+    "Done when: the schedule reads 02:00",
+    "````",
+    "Press **Use this goal** or tell me what to change.",
+  ].join("\n");
+  assert.equal(goalBriefOf(reply, 4000), "Goal: run the nightly loop at 02:00\nDone when: the schedule reads 02:00");
+  assert.equal(goalBriefOf("no brief here", 4000), null);
+  assert.equal(goalBriefOf("```goal\n   \n```", 4000), null, "an empty brief is no goal");
+  assert.equal(goalBriefOf("```goal\nGoal: cut off mid", 4000), null, "an unclosed brief is no goal");
+  assert.equal(goalBriefOf("~~~GOAL\nGoal: tilde\n~~~", 4000), "Goal: tilde");
+  assert.equal(goalBriefOf("```goal\nabcdef\n```", 3), "abc", "cut to the Controller's goal limit");
 });

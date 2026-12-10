@@ -194,3 +194,29 @@ function interruptedEnd(record: ControllerRecord): Date {
 function wholeMinutes(from: Date, to: Date): number {
   return Math.max(0, Math.floor((to.getTime() - from.getTime()) / MS_PER_MINUTE));
 }
+
+/** An opening fence of the talk's goal brief: three or more backticks or tildes, info string `goal`. */
+const GOAL_FENCE = /^\s*(`{3,}|~{3,})\s*goal\s*$/i;
+
+/**
+ * The goal brief in a talk reply (controller-intake skill): the body of the reply's LAST fenced block whose info string
+ * is `goal`, trimmed and cut to `maxChars`. Null when there is none, it is empty, or it never closes (a reply cut off
+ * mid-brief is not a goal).
+ */
+export function goalBriefOf(reply: string, maxChars: number): string | null {
+  const lines = reply.split(/\r?\n/);
+  let found: string | null = null;
+  for (let i = 0; i < lines.length; i++) {
+    const open = GOAL_FENCE.exec(lines[i] ?? "");
+    if (!open) continue;
+    const ch = open[1]![0]!;
+    const len = open[1]!.length;
+    // CommonMark: the fence closes on a line of the same character, at least as long, with nothing else on it.
+    const end = lines.findIndex((l, j) => j > i && new RegExp(`^\\s*\\${ch}{${len},}\\s*$`).test(l));
+    if (end < 0) break;
+    const body = lines.slice(i + 1, end).join("\n").trim();
+    if (body !== "") found = body.slice(0, maxChars);
+    i = end;
+  }
+  return found;
+}

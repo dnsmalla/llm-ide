@@ -57,6 +57,8 @@ export interface ControllerDeps {
   bypass?: BypassGate;
   /** How long after Stop the UI waits for the stream to unwind before forcing idle. */
   abortGraceMs?: number;
+  /** Fields this surface adds to every turn's body (the Controller's talk sends `planIntake`). */
+  turnBody?: Readonly<Record<string, unknown>>;
 }
 
 export type DecisionResult = { ok: true } | { ok: false; code: string; message: string; permanent: boolean };
@@ -516,6 +518,7 @@ export class ChatController {
           ...(p.permissionMode ? { permissionMode: p.permissionMode } : {}),
           ...(opts.attachments?.length ? { attachments: opts.attachments } : {}), ...(opts.planExecute ? { planExecute: true } : {}),
           ...(opts.continueMode ? { continueMode: opts.continueMode } : {}),
+          ...this.deps.turnBody,
           agentContext: { chatSessionId: id, workspaceRoot, surface: "desktop" },
         },
       };

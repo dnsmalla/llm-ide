@@ -36,6 +36,14 @@
 .ctl-key-hint { display: inline-flex; align-items: center; gap: 3px; }
 .ctl-key-hint kbd { min-width: 18px; padding: 1px 5px; border: 1px solid var(--tok-color-border); border-bottom-width: 2px; border-radius: 4px; background: var(--tok-color-surface2); color: var(--tok-color-text); font: inherit; font-size: 10px; line-height: 16px; text-align: center; }
 .ctl-count { margin-left: auto; font-variant-numeric: tabular-nums; }
+.ctl-talk-panel { display: flex; flex-direction: column; gap: 14px; padding: 22px 24px 20px; border: 1px solid var(--tok-color-border); border-radius: 16px; background: var(--tok-color-surface); box-shadow: 0 1px 2px color-mix(in srgb, #000 8%, transparent), 0 18px 40px color-mix(in srgb, #000 10%, transparent); }
+.ctl-talk-actions { display: flex; flex-shrink: 0; gap: 8px; }
+/* The chat needs a fixed height of its own: its message list scrolls inside, the page does not grow with the talk. */
+.ctl-talk { display: flex; flex-direction: column; height: min(560px, 62vh); min-height: 320px; overflow: hidden; border: 1px solid var(--tok-color-border); border-radius: 10px; background: var(--tok-color-body); }
+.ctl-talk > * { flex: 1; min-height: 0; }
+.ctl-brief { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; padding: 14px 16px; border: 1px solid color-mix(in srgb, var(--tok-color-accent) 40%, var(--tok-color-border)); border-radius: 10px; background: color-mix(in srgb, var(--tok-color-accent) 6%, var(--tok-color-surface)); }
+.ctl-brief > div { min-width: 0; }
+.ctl-brief-text { margin: 0; max-height: 180px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 13px; line-height: 1.5; color: var(--tok-color-text); }
 .ctl-quiet { font: inherit; font-size: var(--tok-type-caption-size); color: var(--tok-color-text-muted); background: none; border: 0; padding: 3px 4px; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .ctl-quiet:hover:not(:disabled) { color: var(--tok-color-text); }
 .ctl-quiet:disabled { opacity: .6; cursor: default; }

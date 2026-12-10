@@ -17,6 +17,10 @@ export interface ChatDockProps {
   onCollapse?: () => void;
   /** Read-only modes only (the floating chat popup). */
   readOnly?: boolean;
+  /** Pins the chat to this one mode and hides the picker (the Controller's talk runs `assist_plan`). */
+  fixedMode?: string;
+  /** Called with the last finished assistant reply's text ("" while a turn runs or the chat has none). */
+  onReply?: (text: string) => void;
 }
 
 type Loader = () => Promise<{ default: ComponentType<ChatDockProps> }>;
