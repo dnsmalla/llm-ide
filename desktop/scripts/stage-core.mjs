@@ -296,19 +296,10 @@ if (!sdkBinaryAllowed()) {
   }
 }
 
-// Final gate: nothing that must never ship (live DBs, backups, secrets, log files, symlinks
-// leaving the tree) may be in the stage, whatever the copy filters did.
-{
-  const bad = verifyStagedCore(OUT);
-  if (bad.length) {
-    console.error(`staging failed: the stage contains files that must not ship:\n  ${bad.join('\n  ')}`);
-    process.exit(1);
-  }
-}
-
 // Local agent state must never enter the shipped core, including schema folders that
 // are copied directly rather than through the extension filter.
-const withoutAgentState = (src) => !src.split(sep).includes('.claude') && !src.split(sep).includes('.cc-writes');
+// Relative to the repo: a checkout that itself lives under .claude/ (a Claude Code worktree) must still copy.
+const withoutAgentState = (src) => !relative(REPO, src).split(sep).some((part) => part === '.claude' || part === '.cc-writes');
 
 // 4. Schema file read from providers/ as ../../schema/models/...
 const schemaOut = join(OUT, 'root', 'schema', 'models');
@@ -322,6 +313,16 @@ cpSync(join(REPO, 'schema', 'host-api'), join(OUT, 'root', 'schema', 'host-api')
 cpSync(join(REPO, 'schema', 'prompts'), join(OUT, 'root', 'schema', 'prompts'), { recursive: true, filter: withoutAgentState });
 // 4d. Third-party notices and licence texts (make notices / make licenses), beside the Node runtime's LICENSE.
 for (const f of ['THIRD-PARTY-NOTICES.md', 'THIRD-PARTY-LICENSES.md']) copyFileSync(join(REPO, f), join(OUT, f));
+
+// Final gate: nothing that must never ship (live DBs, backups, secrets, log files, symlinks
+// leaving the tree) may be in the stage, whatever the copy filters did.
+{
+  const bad = verifyStagedCore(OUT);
+  if (bad.length) {
+    console.error(`staging failed: the stage contains files that must not ship:\n  ${bad.join('\n  ')}`);
+    process.exit(1);
+  }
+}
 
 const nmFinal = dirBytes(nm); // after the SDK binary package was removed
 const sizes = {
