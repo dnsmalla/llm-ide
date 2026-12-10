@@ -155,7 +155,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           mv loop-kit /tmp/llmide-loop-kit
-          trap 'mv /tmp/llmide-loop-kit loop-kit' EXIT
+          trap 'mv /tmp/llmide-loop-kit "$GITHUB_WORKSPACE/loop-kit"' EXIT
           cd desktop
           LLMIDE_BUILD_FEATURES=agent_chat,file_explorer npm run build
 
