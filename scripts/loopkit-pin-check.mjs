@@ -14,6 +14,9 @@
 //
 // Warnings (never failures): the submodule worktree HEAD differs from the
 // gitlink, the submodule is not checked out, or the remote could not be asked.
+// Failure: the submodule has uncommitted changes to tracked files (for example
+// files scripts/gen-task-registry.mjs regenerated there): llm-ide would be
+// committed against a loop-kit state no commit holds.
 
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -41,6 +44,11 @@ export function comparePins({ gitlink }) {
   const problems = [];
   if (!gitlink) problems.push(`no submodule gitlink for ${SUBMODULE_PATH} in the index`);
   return { problems, warnings: [] };
+}
+
+// `git status --porcelain` lines -> the changed paths.
+export function dirtyFiles(porcelain) {
+  return String(porcelain).split('\n').filter((l) => l.trim()).map((l) => l.slice(3));
 }
 
 // `git ls-remote <url>` output: "<sha>\t<ref>" per line.
@@ -142,6 +150,10 @@ function offlineReport() {
   if (!existsSync(join(subDir, '.git'))) {
     warnings.push(`submodule ${SUBMODULE_PATH} is not checked out (git submodule update --init ${SUBMODULE_PATH})`);
   } else if (gitlink) {
+    const dirty = dirtyFiles(git(['status', '--porcelain', '--untracked-files=no'], subDir));
+    if (dirty.length) {
+      problems.push(`loop-kit has uncommitted changes (${dirty.slice(0, 5).join(', ')}${dirty.length > 5 ? ', ...' : ''}): commit them in loop-kit, then bump the pin (make loopkit-bump)`);
+    }
     const head = git(['rev-parse', 'HEAD'], subDir).trim();
     if (head !== gitlink) {
       warnings.push(`submodule worktree HEAD ${head.slice(0, 12)} differs from the gitlink ${gitlink.slice(0, 12)} (the gitlink is what gets committed)`);

@@ -18,6 +18,10 @@ const compiled = compiledFeatures(Object.fromEntries(ALL_FEATURES.map((f) => [f,
 // Loop, Auto Tasks and Controller are one optional module. Without loop-kit they are
 // not registered even when the build profile does not exclude them.
 const hasLoopKit = existsSync(fileURLToPath(new URL("../loop-kit/packages/core/src/index.ts", import.meta.url)));
+// The autotasks package imports the core by its package name, which only resolves after the workspace install.
+if (hasLoopKit && !existsSync(fileURLToPath(new URL("../loop-kit/node_modules/@dnsmalla/loop-kit-core", import.meta.url)))) {
+  throw new Error("loop-kit is checked out but its packages are not installed: run `make loopkit-install` (or `npm ci --prefix loop-kit`).");
+}
 const autoTasksOn = compiled.has("auto_tasks") && hasLoopKit;
 const featureDefines: Record<string, string> = {};
 for (const f of ALL_FEATURES) {
