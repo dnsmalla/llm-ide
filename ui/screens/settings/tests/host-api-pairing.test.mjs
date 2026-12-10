@@ -119,6 +119,17 @@ test("a TLS PIN with an address shows the llmide://pair QR, its payload and alt 
   assert.throws(() => m.decodePin({ pin: "123456", expiresAt: 1, port: 3016, fingerprint: null, addresses: ["evil.example/x"] }), /BAD_RESPONSE/);
 });
 
+test("the QR warns when this computer has no Tailscale address, and only then", async () => {
+  const tls = await m.mintPin(fake({ "POST /host-api/pin": reply("post-host-api-pin-200-tls") }));
+  const now = tls.expiresAt - 1000;
+  assert.equal(m.lacksTailscale(tls), false, "the fixture leads with a Tailscale address");
+  assert.ok(!view({ pin: tls, now }).includes("no Tailscale address"));
+  const lanOnly = { ...tls, addresses: ["192.168.0.64", "100.63.0.1", "100.128.0.1"] };
+  assert.equal(m.lacksTailscale(lanOnly), true, "100.63 and 100.128 are outside 100.64.0.0/10");
+  assert.ok(view({ pin: lanOnly, now }).includes("no Tailscale address"));
+  assert.equal(m.lacksTailscale({ ...tls, addresses: [] }), false, "no QR, no warning");
+});
+
 test("the QR carries at most four addresses, first one first, and every address is validated", () => {
   const fp = `sha256:${"A".repeat(43)}`;
   const six = ["100.64.0.1", "192.168.1.20", "10.0.0.5", "172.17.0.1", "172.18.0.1", "192.168.64.1"];

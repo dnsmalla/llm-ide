@@ -30,6 +30,10 @@ export interface HostDevice { deviceId: string; name: string; pairedAt: number; 
 
 const IPV4_RE = /^(?:(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})\.){3}(?:25[0-5]|2[0-4][0-9]|1?[0-9]{1,2})$/;
 const HIDDEN = new Set(["HOST_API_DISABLED", "HOST_PROOF_REQUIRED"]);
+const TAILSCALE_RE = /^100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\./;
+export const NO_TAILSCALE_NOTE = "This computer has no Tailscale address, so a phone reaches it only on the same Wi-Fi. Turn on Tailscale on this computer and on the iPhone to use it from any Wi-Fi or mobile network. An iPhone that is already paired picks the new address up the next time it connects on this Wi-Fi.";
+/** The QR offers addresses but none is Tailscale (100.64.0.0/10): the phone works on this Wi-Fi only. */
+export const lacksTailscale = (pin: HostPin): boolean => pin.addresses.length > 0 && !pin.addresses.some((a) => TAILSCALE_RE.test(a));
 
 export function decodePin(v: unknown): HostPin {
   if (isRecord(v) && typeof v.pin === "string" && /^[0-9]{6}$/.test(v.pin) && Number.isInteger(v.expiresAt)
@@ -193,6 +197,7 @@ export function HostApiPairingView({ devices, pin, now, busy, error, notice, con
             <>
               <PairingQr payload={qr} />
               <p className="st-hint">Scan with the LLM-IDE iPhone app. The phone pins the certificate itself.</p>
+              {lacksTailscale(live) ? <p className="st-hint" role="note">{NO_TAILSCALE_NOTE}</p> : null}
               <CopyLinkButton link={qr} />
             </>
           ) : null}
