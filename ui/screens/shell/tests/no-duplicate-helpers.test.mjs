@@ -4,7 +4,7 @@
 // and error reporting apply. The allow-list below may only shrink.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -120,4 +120,12 @@ test("no direct Tauri core import outside the allow-list", () => {
 test("every allow-listed file still imports the Tauri core (the list only shrinks)", () => {
   const stale = INVOKE_ALLOWED.filter((a) => !a.endsWith("/")).filter((a) => !importsTauriCoreValue(files.find((f) => f.rel === a)?.text ?? ""));
   assert.deepEqual(stale, [], "remove these from INVOKE_ALLOWED");
+});
+
+test("loop-kit's vendored kit files are byte-identical to ui/kit (a fix to one must reach the other)", { skip: !existsSync(join(REPO, LOOPKIT_VENDOR)) && "loop-kit is not checked out" }, () => {
+  const drifted = readdirSync(join(REPO, LOOPKIT_VENDOR)).filter((name) => {
+    const ours = join(REPO, "ui/kit/src", name);
+    return !existsSync(ours) || readFileSync(ours, "utf8") !== readFileSync(join(REPO, LOOPKIT_VENDOR, name), "utf8");
+  });
+  assert.deepEqual(drifted, [], "copy ui/kit/src/<file> into loop-kit/packages/core/src/kit/ (or back) and bump the pin");
 });
