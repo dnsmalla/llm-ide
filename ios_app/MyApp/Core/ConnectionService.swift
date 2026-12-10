@@ -135,6 +135,7 @@ final class ConnectionService: ObservableObject {
         // The endpoint exists only after a QR scan stored the host's pin (or a DEBUG dev URL).
         guard let firstEndpoint = connectionStore?.hostApiEndpoint(for: ip) else {
             errorMessage = "Scan the pairing QR code in the desktop's Settings → Phone and browser → Live Chat pairing. This iPhone learns the desktop's security identity from the QR only."
+            requiresRepair = true   // the Type tab then shows the scanner, not a chat that can never connect
             connectionStatus = .disconnected
             return
         }
@@ -184,7 +185,9 @@ final class ConnectionService: ObservableObject {
                 self.hostCapabilities = client.capabilities
                 self.errorMessage = nil
                 self.requiresRepair = false
-                self.reconnectAttempt = 0
+                // The attempt counter resets only once the link has held for 30 s: a host that authenticates the
+                // phone and then drops it must still get backoff, not an immediate redial every cycle.
+                self.resetBackoffWhenStable(generation)
                 self.retryNotBefore = nil
                 // The address that answered leads next time.
                 self.directIP = result.address
@@ -260,10 +263,14 @@ final class ConnectionService: ObservableObject {
     private func route(_ event: HostEvent) {
         switch event {
         case .capabilities(let caps):
+            let hadPush = HostApiPush.isOn(capabilities: hostCapabilities)
             hostCapabilities = caps
-            if !servesV1Read { reads.reset() }   // `read` revoked: clear what is on screen now
+            // `read` revoked: clear what is on screen now. An event that arrives before `v1Client` is set is the
+            // connect's own announcement, not a revoke.
+            if v1Client != nil, !servesV1Read { reads.reset() }
             liveSinks.forEach { $0.handle(event) }
-            if drivesPush { PushRegistrar.shared.hostReady() }
+            // `.ready` already registered for push; only a host that turns push on later needs another one.
+            if drivesPush, !hadPush { PushRegistrar.shared.hostReady() }
         case .disconnected(let reason):
             if !reason.retryable { return handleRefusal(reason) }
             if errorMessage == nil { errorMessage = "Disconnected from the desktop. Retrying…" }
@@ -382,6 +389,14 @@ final class ConnectionService: ObservableObject {
         }
     }
 
+    private func resetBackoffWhenStable(_ generation: Int) {
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 30_000_000_000)
+            guard let self, generation == self.connectionGeneration, self.connectionStatus == .connected else { return }
+            self.reconnectAttempt = 0
+        }
+    }
+
     private func probeConnection() {
         pingProbe += 1
         let probe = pingProbe
@@ -398,7 +413,9 @@ final class ConnectionService: ObservableObject {
             }
         }
         Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            // 10 s, not 4: the host answers one session's frames in order, so right after connecting the ping can
+            // wait behind the startup reads; a shorter wait closed healthy sockets and looped.
+            try? await Task.sleep(nanoseconds: 10_000_000_000)
             guard let self, self.pingProbe == probe else { return }
             self.connectionLost(generation)
         }
@@ -408,10 +425,10 @@ final class ConnectionService: ObservableObject {
     private func connectionLost(_ generation: Int) {
         guard generation == connectionGeneration, connectionStatus == .connected, let ip = directIP else { return }
         liveSinks.forEach { $0.connectionDropped() }
-        reconnectAttempt = 0
+        reconnectAttempt = 0   // probe-driven only (foreground or network change), so this cannot loop
         invalidateSocket()
         connectionStatus = .disconnected
-        connect(ip: ip, pin: directPIN ?? "")
+        scheduleReconnect()
     }
 
     private func scheduleReconnect(retryAfterMs: Int? = nil) {
