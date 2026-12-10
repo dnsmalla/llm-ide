@@ -11,7 +11,6 @@ struct TalkView: View {
     @ObservedObject private var controller: TalkController
     @Environment(\.scenePhase) private var scenePhase
     @State private var confirmUnpair = false
-    @State private var showSessions = false
     @State private var showLanguages = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -36,8 +35,6 @@ struct TalkView: View {
         .toolbar {
             if isPaired {
                 ToolbarItemGroup(placement: .topBarLeading) {
-                    Button { openSessions() } label: { Image(systemName: "clock.arrow.circlepath") }
-                        .accessibilityLabel("Talk sessions")
                     Button { Task { await talk.startNewSession() } } label: { Image(systemName: "square.and.pencil") }
                         .accessibilityLabel("New talk")
                 }
@@ -51,9 +48,6 @@ struct TalkView: View {
             Button("Unpair Talk server", role: .destructive) { unpair() }
         } message: {
             Text("This phone forgets the Talk server only. The desktop's own connection is not affected.")
-        }
-        .sheet(isPresented: $showSessions, onDismiss: { Task { await reloadCurrent(onlyIfEmpty: false) } }) {
-            TalkSessionsView(talk: talk)
         }
         .sheet(isPresented: $showLanguages) { TalkLanguageView(talk: talk) }
         // The mic and the voice must not outlive the tab, the app going to the background, or an audio interruption.
@@ -82,7 +76,8 @@ struct TalkView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(DesignSystem.Colors.background)
-        .task { await reloadCurrent(onlyIfEmpty: true) }
+        // Every time the tab shows: the current conversation may have been deleted on the History tab meanwhile.
+        .task { await reloadCurrent() }
         .onChange(of: controller.state) { _ in
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
         }
@@ -164,17 +159,11 @@ struct TalkView: View {
         .padding(.bottom, DesignSystem.Spacing.md)
     }
 
-    /// Stops the turn before the list opens, so the microphone is never on behind a sheet.
-    private func openSessions() {
-        controller.stop()
-        showSessions = true
-    }
-
-    /// Shows the current Talk session's earlier lines. A failed read keeps what is on screen.
-    private func reloadCurrent(onlyIfEmpty: Bool) async {
-        guard !onlyIfEmpty || controller.messages.isEmpty else { return }
-        guard let history = await talk.loadCurrentMessages() else { return }
-        if !onlyIfEmpty || controller.messages.isEmpty { controller.showHistory(history) }
+    /// Shows the current Talk session's lines as the server has them. A failed read keeps what is on screen, and a turn
+    /// started while the read was in flight is never overwritten.
+    private func reloadCurrent() async {
+        guard let history = await talk.loadCurrentMessages(), controller.state == .idle else { return }
+        controller.showHistory(history)
     }
 
     /// Closes the Talk socket and its reconnect loop, keeping the pairing: the next turn redials via the sender.

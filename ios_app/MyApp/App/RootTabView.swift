@@ -2,14 +2,13 @@ import SwiftUI
 import SharedProtocol
 
 /// The paired shell: Talk first, a segmented Talk | Type switch (Talk is voice-only research, no text field; Type is the
-/// typed Ask chat), then Work (Execute / Auto Tasks / Loop / Changes behind one segmented switch), the read-only
-/// History (Host API v1 `read` or offline sync) and Settings. The first tab is the landing tab and the only one that
+/// typed Ask chat), then Work (Execute / Auto Tasks / Loop / Changes behind one segmented switch), History (the last
+/// day of Talk conversations; the desktop's chats are under Settings → Desktop chats) and Settings. The first tab is the landing tab and the only one that
 /// badges when the desktop needs an answer. Work groups the four host-gated screens so the bar never exceeds iOS's five-tab limit
 /// (a sixth would collapse into the system "More" tab).
 struct RootTabView: View {
     let deviceName: String
     @EnvironmentObject var connection: ConnectionService
-    @EnvironmentObject var syncStore: SyncStore
     @EnvironmentObject var llmIdeStore: LlmIdeChatStore
     @EnvironmentObject var usageStore: UsageStore
     @EnvironmentObject var projectsStore: ProjectsStore
@@ -55,11 +54,9 @@ struct RootTabView: View {
                     .tag(Tab.work)
             }
 
-            if connection.servesV1Read || syncStore.phase != .off {
-                NavigationStack { ReadChatsView() }
-                    .tabItem { Label("History", systemImage: "clock.arrow.circlepath") }
-                    .tag(Tab.history)
-            }
+            NavigationStack { TalkHistoryView(talk: talk) }
+                .tabItem { Label("History", systemImage: "clock.arrow.circlepath") }
+                .tag(Tab.history)
 
             NavigationStack { SettingsView() }
                 .tabItem { Label("Settings", systemImage: selection == .settings ? "gearshape.fill" : "gearshape") }
@@ -85,16 +82,12 @@ struct RootTabView: View {
             if !connection.servesV1Read { usageStore.resetForNewDevice() }
             refreshHostData()
         }
-        // The project picker changed: History shows that project's chats only (API 128).
+        // The project picker changed: Settings → Desktop chats shows that project's chats only (API 128).
         .onChange(of: projectsStore.state.selectedId) { _ in
             guard connection.servesV1Read else { return }
             Task { await connection.reads.projectChanged() }
         }
-        // `read` gone and no sync: the History tab is gone, so never leave the user on it.
-        .onChange(of: connection.servesV1Read) { on in
-            if !on, syncStore.phase == .off, selection == .history { selection = .chat }
-            leaveWorkIfUnavailable()
-        }
+        .onChange(of: connection.servesV1Read) { _ in leaveWorkIfUnavailable() }
     }
 
     private func refreshHostData() {

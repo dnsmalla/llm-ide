@@ -57,7 +57,7 @@ struct ReadChatsView: View {
         .scrollContentBackground(.hidden)
         .background(DesignSystem.Colors.background.ignoresSafeArea())
         .hostScreenChrome()
-        .navigationTitle("History")
+        .navigationTitle("Desktop chats")
         .confirmationDialog("Delete this chat?", isPresented: Binding(
             get: { deleteTarget != nil },
             set: { if !$0 { deleteTarget = nil } }

@@ -19,7 +19,7 @@ struct HelpView: View {
                         content: """
                         1. On the desktop: LLM-IDE → Settings → Phone and browser → "Live Chat pairing". It shows a QR code and a PIN.
                         2. On iPhone: tap Scan QR Code and point it at that QR. The QR carries the desktop's address and its security identity, which this iPhone pins.
-                        3. When status shows Live, use the Ask tab. History lists the desktop's chats read-only.
+                        3. When status shows Live, use the Ask tab. History lists the last day of Talk conversations; the desktop's chats are under Settings → Desktop chats.
                         """
                     )
                     HelpSection(

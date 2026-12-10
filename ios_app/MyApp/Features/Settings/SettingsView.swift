@@ -4,6 +4,7 @@ import SharedProtocol
 struct SettingsView: View {
     @EnvironmentObject var connectionStore: ConnectionStore
     @EnvironmentObject var connection: ConnectionService
+    @EnvironmentObject var syncStore: SyncStore
 
     var body: some View {
         ScrollView {
@@ -102,6 +103,11 @@ struct SettingsView: View {
                 SyncSettingsCard()
 
                 SourceReadSettingsCard()
+
+                // The desktop's chats (live read or offline sync), formerly the History tab.
+                if connection.servesV1Read || syncStore.phase != .off {
+                    linkRow("bubble.left.and.bubble.right.fill", "Desktop chats") { ReadChatsView() }
+                }
 
                 if connection.servesV1Read {
                     linkRow("gauge.with.dots.needle.67percent", "Usage & limits") { UsageView() }
