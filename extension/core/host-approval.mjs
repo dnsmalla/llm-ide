@@ -15,6 +15,7 @@
 // remembered until expiry (single use; a bounded in-memory map that fails closed when full). The key and tokens are
 // secrets: nothing here logs or returns them.
 import crypto from 'node:crypto';
+import { sshProofRouteAllowed } from './ssh-proof-tasks.mjs';
 
 export const HOST_APPROVAL_HEADER = 'x-llmide-host-approval';
 export const TOKEN_TTL_MS = 60_000;
@@ -39,7 +40,7 @@ export function hostApprovalKey(env = process.env) {
 // core but must never act as a credential. The proof is equal in power to the approval key for bus approvals, so it must
 // never be logged, stored or sent to an adopted core. A spawned core gets one proof per launch (its key is per launch);
 // an SSH server core gets a STABLE key derived from the vault key (host_approval.rs `ssh_key`), so its proof only
-// changes when the vault key does.
+// changes when the vault key does; that core therefore accepts it only for the SSH task runs (ssh-proof-tasks.mjs).
 export const BUS_PROOF_HEADER = 'x-llmide-host-nonce';
 export const BUS_PROOF_LABEL = 'bus-host-proof/v1';
 const BUS_PROOF_RE = /^[0-9a-f]{64}$/;
@@ -52,6 +53,8 @@ export function busHostProof(env = process.env) {
 
 /** Constant-time check of the request's proof header; false for an absent, repeated or malformed header. */
 export function verifyBusHostProof(req, env = process.env) {
+  // An SSH server core's proof is stable, so it unlocks only the task runs the desktop sends it over SSH.
+  if (env.LLMIDE_SSH_SERVER === '1' && !sshProofRouteAllowed(req.method, req.url)) return false;
   const want = busHostProof(env);
   const got = req.headers?.[BUS_PROOF_HEADER];
   if (!want || typeof got !== 'string' || !BUS_PROOF_RE.test(got)) return false;

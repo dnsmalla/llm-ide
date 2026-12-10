@@ -72,3 +72,16 @@ test('the proof header and the approval key never survive object redaction', asy
   assert.ok(!out.includes(proof));
   assert.ok(!out.includes(KEY_HEX));
 });
+
+test('an SSH server core accepts its (stable) proof only for POST /kb/tasks/<allowed id>/run', () => {
+  const env = { LLMIDE_HOST_APPROVAL_KEY: KEY_HEX, LLMIDE_SSH_SERVER: '1' };
+  const req = (method, url) => ({ method, url, headers: { 'x-llmide-host-nonce': proofOf(KEY_HEX) } });
+  assert.equal(H.verifyBusHostProof(req('POST', '/kb/tasks/meeting.repo_status/run'), env), true);
+  assert.equal(H.verifyBusHostProof(req('POST', '/kb/tasks/review.code/run?x=1'), env), true);
+  assert.equal(H.verifyBusHostProof(req('POST', '/kb/tasks/plan%2Estatus/run'), env), true, 'the id is compared decoded');
+  for (const [method, url] of [['GET', '/kb/tasks/review.code/run'], ['POST', '/kb/tasks/other.task/run'], ['POST', '/kb/loop/ship'],
+    ['POST', '/kb/self-heal/runs'], ['POST', '/host-api/pin'], ['POST', '/kb/tasks/%E0%A4%A/run']]) {
+    assert.equal(H.verifyBusHostProof(req(method, url), env), false, `${method} ${url}`);
+  }
+  assert.equal(H.verifyBusHostProof(req('POST', '/kb/loop/ship'), { LLMIDE_HOST_APPROVAL_KEY: KEY_HEX }), true, 'a desktop-spawned core is unchanged');
+});

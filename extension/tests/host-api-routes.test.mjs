@@ -36,14 +36,15 @@ const audit = () => ({ record: (event, f) => audited.push([event, f.userId, f.de
 const hostApi = { listener: { port: 3016 }, gateway: { disconnectDevice: (u, d) => disconnects.push([u, d]) } };
 const server = http.createServer((req, res) => {
   req.user = { id: state.userId };
-  void handleHostApiRoute(req, res, { hostApi: () => (state.listenerUp ? hostApi : null), enabled: state.enabled, env: state.env ?? env, logger: state.logger, audit, interfaces: () => state.interfaces() });
+  void handleHostApiRoute(req, res, { hostApi: () => (state.listenerUp ? hostApi : null), enabled: state.enabled, env: state.env ?? env, logger: state.logger, audit, interfaces: () => state.interfaces(), redeemKey: () => state.redeemKey ?? null });
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}`;
 after(() => { server.close(); for (const s of ['', '-wal', '-shm']) { try { fs.unlinkSync(tmpDb + s); } catch { /* ok */ } } });
 
-async function call(method, p, { proof = PROOF } = {}) {
-  const r = await fetch(base + p, { method, headers: proof ? { 'x-llmide-host-nonce': proof } : {} });
+async function call(method, p, { proof = PROOF, redeem = null } = {}) {
+  const headers = { ...(proof ? { 'x-llmide-host-nonce': proof } : {}), ...(redeem ? { 'x-llmide-redeem-key': redeem } : {}) };
+  const r = await fetch(base + p, { method, headers });
   return { status: r.status, body: await r.json() };
 }
 
@@ -187,12 +188,15 @@ test('an SSH server core with the listener down says to check Tailscale', async 
   state.userId = user();
   state.listenerUp = false;
   state.env = { ...env, LLMIDE_SSH_SERVER: '1' };
+  state.redeemKey = 'c3'.repeat(32);
   try {
-    const r = await call('POST', '/host-api/pin');
+    // An SSH server core pairs with its redeem key; its stable bus proof is accepted for task runs only.
+    assert.equal((await call('POST', '/host-api/pin')).status, 403);
+    const r = await call('POST', '/host-api/pin', { proof: null, redeem: state.redeemKey });
     assert.equal(r.status, 503);
     assert.equal(r.body.error.code, 'HOST_API_UNAVAILABLE');
     assert.match(r.body.error.message, /Tailscale/);
-  } finally { state.listenerUp = true; delete state.env; }
+  } finally { state.listenerUp = true; delete state.env; delete state.redeemKey; }
 });
 
 test('a host revoke is audited as revoke_host even while the v1 listener is down', async () => {

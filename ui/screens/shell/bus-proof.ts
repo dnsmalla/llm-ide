@@ -8,7 +8,7 @@
 // it nothing new. It is still released only while the forward is verified and connected (`sshForwardReady`), and only
 // to run one of `SSH_PROOF_TASKS` (ssh-proof-tasks.ts: the agent meeting and the Auto Tasks that run on the core).
 // Every other desktop-class route (issue writes from the Issues screen, Loop ship, phone pairing, Self-Heal, the
-// command bus) stays closed over SSH.
+// command bus) stays closed over SSH, and the server core itself refuses the proof anywhere else (that key is stable).
 import { sshForwardReady, type CoreStatus } from "./host";
 import { SSH_PROOF_TASKS } from "./ssh-proof-tasks";
 

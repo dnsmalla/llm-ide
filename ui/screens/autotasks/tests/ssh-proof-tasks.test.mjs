@@ -27,3 +27,8 @@ test("an allowed task that writes to a tracker is never scheduled over SSH: it r
     if (!m.isSchedulable(id)) assert.equal(m.scheduledRunAllowed(id, { enabled: true, scheduleActive: true }, true, SSH), false, id);
   }
 });
+
+test("the core enforces the same list (extension/core/ssh-proof-tasks.mjs)", async () => {
+  const core = await import("../../../../extension/core/ssh-proof-tasks.mjs");
+  assert.deepEqual([...core.SSH_PROOF_TASKS].sort(), [...SSH_PROOF_TASKS].sort());
+});
