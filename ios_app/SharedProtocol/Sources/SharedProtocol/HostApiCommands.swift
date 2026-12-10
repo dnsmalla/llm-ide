@@ -33,6 +33,7 @@ public enum HostApiCommand: String, CaseIterable, Sendable {
     case gitDiff = "git.diff"
     case gitPush = "git.push"
     case gitStatus = "git.status"
+    case hostAddresses = "host.addresses"
     case hostAuthPair = "host.auth.pair"
     case hostAuthRevoke = "host.auth.revoke"
     case hostAuthToken = "host.auth.token"
@@ -78,6 +79,7 @@ public enum HostApiCommand: String, CaseIterable, Sendable {
         case .gitDiff: return "read"
         case .gitPush: return "workspace_write"
         case .gitStatus: return "read"
+        case .hostAddresses: return "host"
         case .hostAuthPair: return "host"
         case .hostAuthRevoke: return "host"
         case .hostAuthToken: return "host"
@@ -125,6 +127,7 @@ public enum HostApiCommand: String, CaseIterable, Sendable {
         case .gitDiff: return true
         case .gitPush: return false
         case .gitStatus: return true
+        case .hostAddresses: return true
         case .hostAuthPair: return false
         case .hostAuthRevoke: return true
         case .hostAuthToken: return true
@@ -175,6 +178,7 @@ public enum HostApi {
         "git.diff": .gitDiff,
         "git.push": .gitPush,
         "git.status": .gitStatus,
+        "host.addresses": .hostAddresses,
         "host.auth.pair": .hostAuthPair,
         "host.auth.revoke": .hostAuthRevoke,
         "host.auth.token": .hostAuthToken,

@@ -123,6 +123,17 @@ final class ConnectionStore: ObservableObject {
         if let first = list.first { defaults.set(first, forKey: key("agent_ip")) } else { defaults.removeObject(forKey: key("agent_ip")) }
     }
 
+    /// The host's current addresses (`host.addresses`, asked after auth): the address that answered leads, then the
+    /// host's list, replacing the saved one, so a host that gained Tailscale after pairing is reachable from any network.
+    /// Only private addresses, as a QR may offer; an empty answer (hub, older host) changes nothing.
+    func refreshAddresses(connected: String, reported: [String]) {
+        let usable = reported.filter(PairingInfo.isPrivateHost)
+        guard !usable.isEmpty else { return }
+        var list: [String] = []
+        for address in [connected] + usable where !list.contains(address) { list.append(address) }
+        if list != deviceAddresses { setAddresses(Array(list.prefix(8))) }
+    }
+
     /// An address connected: try it first next time. No-op for an unknown or already-first address.
     func promoteAddress(_ address: String) {
         guard let index = deviceAddresses.firstIndex(of: address), index != 0 else { return }

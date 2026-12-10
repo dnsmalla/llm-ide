@@ -52,6 +52,15 @@ export function pairingAddresses(ifaces = networkInterfaces()) {
   return [...new Set(out.sort((x, y) => x.r - y.r).map((x) => x.ip))];
 }
 
+/** The addresses a client may dial this listener on (the pairing QR and `host.addresses`), best first. Only with TLS:
+ *  the dev listener is loopback-only and a plaintext host is never offered to a phone. A listener bound to one address
+ *  (the SSH server's Tailscale IP) is offered as that address only. */
+export function listenerAddresses(api, ifaces = networkInterfaces()) {
+  if (!api?.fingerprint || !api.listener) return [];
+  const bound = api.listener.address;
+  return bound && bound !== '0.0.0.0' && bound !== '127.0.0.1' ? [bound] : pairingAddresses(ifaces);
+}
+
 export function isHostApiRoute(url) {
   const path = String(url || '').split('?')[0];
   return path === '/host-api' || path.startsWith('/host-api/');
@@ -108,11 +117,7 @@ async function route(req, res, { hostApi = () => null, enabled = config.hostApiM
       return true;
     }
     const fingerprint = api.fingerprint ?? null;
-    // Addresses only with TLS: the dev listener is loopback-only, and a plaintext host is never offered to a phone.
-    // A listener bound to one address (the SSH server's Tailscale IP) is offered as that address only.
-    const bound = api.listener.address;
-    const specific = !!bound && bound !== '0.0.0.0' && bound !== '127.0.0.1';
-    send(res, 200, { pin, expiresAt, port, fingerprint, addresses: fingerprint ? (specific ? [bound] : pairingAddresses(interfaces())) : [] });
+    send(res, 200, { pin, expiresAt, port, fingerprint, addresses: listenerAddresses(api, interfaces()) });
     return true;
   }
   if (req.method === 'GET' && path === '/host-api/devices') {

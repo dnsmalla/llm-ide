@@ -27,6 +27,7 @@ export const HOST_API_COMMANDS = {
   "git.diff": { capability: "read", idempotent: true },
   "git.push": { capability: "workspace_write", idempotent: false },
   "git.status": { capability: "read", idempotent: true },
+  "host.addresses": { capability: "host", idempotent: true },
   "host.auth.pair": { capability: "host", idempotent: false },
   "host.auth.revoke": { capability: "host", idempotent: true },
   "host.auth.token": { capability: "host", idempotent: true },
@@ -72,6 +73,7 @@ export interface HostApiCommandMap {
   "git.diff": { request: { path?: string; projectId: string; staged?: boolean }; result: { patch: string; truncated: boolean } };
   "git.push": { request: { projectId: string }; result: { ok: boolean; output: string } };
   "git.status": { request: { projectId: string }; result: { ahead: number; behind: number; branch: string; clean: boolean; entries: Array<{ from?: string; path: string; status: string; x: string; y: string }> } };
+  "host.addresses": { request: Record<string, never>; result: { addresses: Array<string> } };
   "host.auth.pair": { request: { pin: string }; result: { capabilities: Array<"host" | "chat" | "approvals" | "tool_approvals" | "read" | "compose" | "push" | "workspace_write" | "shell">; token: string } };
   "host.auth.revoke": { request: { token: string }; result: { revoked: boolean } };
   "host.auth.token": { request: { token: string }; result: { capabilities: Array<"host" | "chat" | "approvals" | "tool_approvals" | "read" | "compose" | "push" | "workspace_write" | "shell"> } };

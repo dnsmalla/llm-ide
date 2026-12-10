@@ -82,6 +82,19 @@ final class AppWiringTests: XCTestCase {
         XCTAssertEqual(keys(suite, prefix: "agent_"), ["agent_ips", "agent_device_name"])
     }
 
+    func testRefreshAddressesLearnsTheHostsCurrentList() {
+        let suite = makeSuite()
+        suite.set(["192.168.0.64"], forKey: "agent_ips")
+        let store = ConnectionStore(defaults: suite)
+        store.refreshAddresses(connected: "192.168.0.64", reported: [])
+        XCTAssertEqual(store.deviceAddresses, ["192.168.0.64"], "an empty answer (hub, older host) changes nothing")
+        store.refreshAddresses(connected: "192.168.0.64", reported: ["100.101.102.103", "192.168.0.64", "8.8.8.8"])
+        XCTAssertEqual(store.deviceAddresses, ["192.168.0.64", "100.101.102.103"], "connected leads; public dropped")
+        XCTAssertEqual(ConnectionStore(defaults: suite).deviceAddresses, ["192.168.0.64", "100.101.102.103"], "persisted")
+        store.refreshAddresses(connected: "100.101.102.103", reported: ["100.101.102.103", "10.0.0.7"])
+        XCTAssertEqual(store.deviceAddresses, ["100.101.102.103", "10.0.0.7"], "a stale Wi-Fi address is replaced")
+    }
+
     func testDesktopStoreMigratesLegacySingleAddress() {
         let suite = makeSuite()
         suite.set("192.168.1.9", forKey: "agent_ip")

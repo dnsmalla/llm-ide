@@ -198,6 +198,7 @@ final class ConnectionService: ObservableObject {
                     }
                 }
                 self.connectionStatus = .connected
+                self.refreshHostAddresses(client, connected: result.address, generation: generation)
                 if drivesPush { PushRegistrar.shared.hostReady() }
                 self.liveSinks.forEach { $0.connectionReady() }
             case .unreachable:
@@ -210,6 +211,17 @@ final class ConnectionService: ObservableObject {
             case .refused(let r):
                 self.handleRefusal(r)
             }
+        }
+    }
+
+    /// Learns the host's current addresses over the pinned, authenticated link. Best effort: an older host answers
+    /// an unknown-command error and the saved list stays as the QR left it.
+    private func refreshHostAddresses(_ client: HostApiV1Client, connected: String, generation: Int) {
+        Task { @MainActor [weak self] in
+            guard let data = try? await client.send(.hostAddresses, payload: JSONEncoder().encode(HostApiHostAddressesRequest()), id: nil),
+                  let result = try? JSONDecoder().decode(HostApiHostAddressesResult.self, from: data),
+                  let self, generation == self.connectionGeneration else { return }
+            self.connectionStore?.refreshAddresses(connected: connected, reported: result.addresses)
         }
     }
 

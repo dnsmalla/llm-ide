@@ -24,7 +24,7 @@ const kb = await import('../kb/db.mjs');
 const users = await import('../server/users.mjs');
 const dev = await import('../kb/host-api-devices.mjs');
 const pins = await import('../routes/host-api/pin.mjs');
-const { handleHostApiRoute, pairingAddresses } = await import('../routes/host-api/http-routes.mjs');
+const { handleHostApiRoute, pairingAddresses, listenerAddresses } = await import('../routes/host-api/http-routes.mjs');
 
 let n = 0;
 const user = () => users.registerUser(kb.getDb(), { email: `r-${Date.now()}-${++n}@example.com`, password: 'CorrectHorseBattery', displayName: 'r' }).id;
@@ -110,6 +110,15 @@ test('pairingAddresses: Tailscale first, then LAN IPv4, virtual bridges last; no
   assert.deepEqual(pairingAddresses(IFACES), ['100.101.102.103', '192.168.1.20', '100.200.0.1', '172.17.0.1']);
   assert.deepEqual(pairingAddresses({ en0: [{ address: '10.0.0.5', family: 4, internal: false }] }), ['10.0.0.5'], 'Node 18.0 numeric family');
   assert.deepEqual(pairingAddresses({}), []);
+});
+
+test('listenerAddresses: none without TLS or a listener; a specific bind is that address only; else every interface', () => {
+  const fp = 'sha256:' + 'A'.repeat(43);
+  assert.deepEqual(listenerAddresses(null, IFACES), []);
+  assert.deepEqual(listenerAddresses({ fingerprint: null, listener: { address: '0.0.0.0' } }, IFACES), [], 'dev/plaintext: never an address');
+  assert.deepEqual(listenerAddresses({ fingerprint: fp, listener: null }, IFACES), [], 'listener not up yet');
+  assert.deepEqual(listenerAddresses({ fingerprint: fp, listener: { address: '100.101.102.103' } }, IFACES), ['100.101.102.103']);
+  assert.deepEqual(listenerAddresses({ fingerprint: fp, listener: { address: '0.0.0.0' } }, IFACES), pairingAddresses(IFACES));
 });
 
 test('a listener bound to one address (Tailscale) offers only that address in the PIN', async () => {

@@ -34,7 +34,7 @@ as `minLenght` fails the gate instead of being silently ignored.
 
 ## Commands
 
-All 42 commands are listed below.
+All 43 commands are listed below.
 
 | Command | Capability | Idempotent | v2 tag |
 |---|---|---|---|
@@ -44,6 +44,7 @@ All 42 commands are listed below.
 | `host.auth.revoke` | host | yes | — |
 | `host.ping` | host | yes | `heartbeat` |
 | `host.snapshot` | host | yes | — |
+| `host.addresses` | host | yes | — |
 | `chat.snapshot` | chat | yes | `llmide_chat_history_list` |
 | `chat.send` | chat | no | `llmide_chat` |
 | `chat.history.clear` | chat | yes | `llmide_chat_history_clear` |
@@ -97,6 +98,16 @@ Events are the seven flat variants in `events.schema.json`: `chat.delta`,
 `chat.done`, `chat.error`, `approval.request`, `approval.cleared`,
 `toolApproval.request` and `host.capabilities`. Each variant is a complete
 object schema with its own `payload`; they are not composed with `allOf`.
+
+## Addresses
+
+`host.addresses` returns this host's current IPv4 addresses (Tailscale first, then LAN; at most 4), the same list the
+pairing QR offers. A client asks after authenticating and replaces its saved address list with the one it connected on
+plus these, so a host that gains a Tailscale address after pairing stays reachable from any network without a new
+pairing. Only paired clients can ask (never in `host.hello`, so an unauthenticated peer learns no addresses). The list
+is a dialling hint only: every address is still dialled with the pinned certificate. Empty on a hub (its clients dial
+the public URL) and on the plaintext dev listener; an SSH server core returns its one Tailscale address. A host older
+than this command answers an unknown-command error, which a client ignores.
 
 ## Snapshots
 

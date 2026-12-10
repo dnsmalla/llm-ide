@@ -82,6 +82,7 @@ export const COMMAND_CLASS = Object.freeze({
   'host.auth.revoke': null,
   'host.ping': null,
   'host.snapshot': 'self.read',
+  'host.addresses': 'self.read',
   'chat.snapshot': 'self.read',
   'chat.resume': 'self.read',
   'chat.sessions': 'self.read',
@@ -202,6 +203,7 @@ function defaultDeps() {
     log: () => {},
     audit: () => {}, // (event, { peer, userId, deviceId, clientName, detail, dedupeKey }); server.mjs passes routes/host-api/audit.mjs
     certificateFingerprint: () => null, // the TLS listener's pin; a plaintext dev host omits it
+    addresses: () => [], // the TLS listener's dialable IPv4s (http-routes listenerAddresses); none on a hub or dev host
   };
 }
 
@@ -768,6 +770,11 @@ export function createGateway(overrides) {
           capabilities: deps.capabilities(), protocolVersion: 1, requiresAuth: true,
           ...(fingerprint ? { certificateFingerprint: fingerprint } : {}),
         });
+      }
+      case 'host.addresses': {
+        // After auth only (the gate needs `host`), so an unpaired peer learns nothing about this computer's networks.
+        // Hub: clients dial the public URL, never an interface address.
+        return respond(s, id, command, { addresses: config.hub ? [] : deps.addresses().slice(0, 4) });
       }
       case 'host.auth.pair': {
         if (throttled(s, id, entry.peer, pairThrottle, 'pair_throttled')) return;

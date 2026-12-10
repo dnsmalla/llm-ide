@@ -807,7 +807,9 @@ function ensureHostApiGateway() {
     const { hostname } = await import('node:os');
     const { sharedAuditSink } = await import('./routes/host-api/audit.mjs');
     const audit = sharedAuditSink();
+    const { listenerAddresses } = await import('./routes/host-api/http-routes.mjs');
     const gateway = createGateway({ hostName: () => hostname(), log: (l) => logger.info(l), certificateFingerprint: () => hostApi?.fingerprint ?? null,
+      addresses: () => listenerAddresses(hostApi),
       audit: (event, fields) => audit.record(event, fields), bus: () => bus, ...sessionTransport });
     hostApi ??= { gateway, listener: null, fingerprint: null };
     hostApi.gateway = gateway;

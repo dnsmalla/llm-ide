@@ -8,7 +8,7 @@ const flush = () => new Promise((r) => setImmediate(r));
 const HELLO = { clientName: 't', clientVersion: '1', platform: 'web', apiVersions: [1] };
 const req = (id, command, payload = {}) => JSON.stringify({ apiVersion: 1, id, type: 'request', command, payload, ts: 1 });
 
-function harness({ detachGraceMs, toolApprovals = false, chatClear = false, hold = false, skipInit = () => false, history = null, fingerprint = null, read = false, reads = null, compose = false, workspaceWrite = false, shell = false, models = null, pinUser = () => 'u1', member = () => ({ teamRole: 'owner', maxMode: 'execute' }), projectRequired = false } = {}) {
+function harness({ detachGraceMs, toolApprovals = false, chatClear = false, hold = false, skipInit = () => false, history = null, fingerprint = null, read = false, reads = null, compose = false, workspaceWrite = false, shell = false, models = null, pinUser = () => 'u1', member = () => ({ teamRole: 'owner', maxMode: 'execute' }), projectRequired = false, addresses = null } = {}) {
   const t = { sent: [], closed: [], turns: [], cancelled: [], decided: [], cleared: [], saved: [], toolApprovals, read, compose, workspaceWrite, shell, readCalls: [], pending: [], audits: [], modelCalls: 0, member, skew: 0 };
   const tokens = new Map(); // token -> { userId, deviceId, scopes }
   let n = 0;
@@ -25,6 +25,7 @@ function harness({ detachGraceMs, toolApprovals = false, chatClear = false, hold
     close: (s) => t.closed.push(s),
     hostName: () => 'Test Computer',
     certificateFingerprint: () => fingerprint,
+    ...(addresses ? { addresses } : {}),
     capabilities: () => ['host', 'chat', 'approvals', ...(t.toolApprovals ? ['tool_approvals'] : []), ...(t.read ? ['read'] : []), ...(t.compose ? ['compose'] : []), ...(t.workspaceWrite ? ['workspace_write'] : []), ...(t.shell ? ['shell'] : [])],
     // ADR 0021 authority; the default is the install owner, so the full served list is paired.
     member: (userId) => t.member(userId),
@@ -316,6 +317,24 @@ test('closeAll cancels every in-flight turn and closes every session', async () 
   t.turns[0].onEvent({ type: 'delta', text: 'late' });
   t.turns[0].onEvent({ type: 'result' });
   assert.equal(t.sent.length, before);
+});
+
+test('host.addresses: refused before auth; after it, the host\'s addresses capped at 4; none by default', async () => {
+  const t = harness({ addresses: () => ['100.101.102.103', '192.168.0.64', '10.0.0.2', '172.17.0.1', '172.18.0.1'] });
+  const s = {};
+  t.g.opened(s, '127.0.0.1');
+  await t.g.receive(s, req('c-h', 'host.hello', HELLO));
+  await t.g.receive(s, req('c-a', 'host.addresses'));
+  assert.equal(t.lastError(), 'auth_failed', 'an unpaired peer learns no addresses');
+  const p = {};
+  await t.paired(p);
+  await t.g.receive(p, req('c-a2', 'host.addresses'));
+  assert.deepEqual(t.last().result, { addresses: ['100.101.102.103', '192.168.0.64', '10.0.0.2', '172.17.0.1'] });
+  const d = harness();
+  const s2 = {};
+  await d.paired(s2);
+  await d.g.receive(s2, req('c-a', 'host.addresses'));
+  assert.deepEqual(d.last().result, { addresses: [] });
 });
 
 test('hello returns the desktop host shape', async () => {

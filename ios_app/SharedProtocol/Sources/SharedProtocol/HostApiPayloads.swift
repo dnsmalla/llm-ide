@@ -499,6 +499,20 @@ public struct HostApiGitStatusResult: Codable, Equatable, Sendable {
     }
 }
 
+public struct HostApiHostAddressesRequest: Codable, Equatable, Sendable {
+
+    public init() {
+    }
+}
+
+public struct HostApiHostAddressesResult: Codable, Equatable, Sendable {
+    public var addresses: [String]
+
+    public init(addresses: [String]) {
+        self.addresses = addresses
+    }
+}
+
 public struct HostApiHostAuthPairRequest: Codable, Equatable, Sendable {
     public var pin: String
 
