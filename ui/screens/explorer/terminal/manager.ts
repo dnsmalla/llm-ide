@@ -44,6 +44,9 @@ export interface DockState {
 export const MAX_TABS = 8;
 /** A host that never answers must not leave the dock saying "Checking terminal…" forever. */
 const STATUS_TIMEOUT_MS = 5000;
+/** Output kept for a tab while no pane shows it (dock closed, other section). Below the host's 1 MB
+ *  unacknowledged limit, so a hidden shell is never paused or given up on; older output is dropped and acked. */
+const HELD_MAX_BYTES = 256 * 1024;
 
 export function classifySpawnError(message: string): "denied" | "disabled" | "limit" | "other" {
   const m = message.toLowerCase();
@@ -72,6 +75,7 @@ export class TerminalManager {
   private listeners = new Set<() => void>();
   private handles = new Map<number, PtyHandle>();
   private sinks = new Map<number, (b: Uint8Array) => void>();
+  private held = new Map<number, { chunks: Uint8Array[]; bytes: number }>();
   private starts = new Map<number, Promise<PtyHandle | null>>();
   private nextId = 1;
   private disposed = false;
@@ -131,6 +135,9 @@ export class TerminalManager {
     // A remounted pane reattaches to the live shell: replace its sink before sharing
     // the in-flight spawn, so bytes go to the visible view, never a disposed one.
     this.sinks.set(id, onBytes);
+    const kept = this.held.get(id);
+    this.held.delete(id);
+    for (const chunk of kept?.chunks ?? []) onBytes(chunk);
     const running = this.handles.get(id);
     if (running) return running;
     const pending = this.starts.get(id);
@@ -149,6 +156,23 @@ export class TerminalManager {
     if (this.sinks.get(id) === onBytes) this.sinks.delete(id);
   }
 
+  /** Output with no pane attached: keep the newest HELD_MAX_BYTES for the next pane, ack what is dropped. */
+  private deliver(id: number, b: Uint8Array): void {
+    const sink = this.sinks.get(id);
+    if (sink) return sink(b);
+    const kept = this.held.get(id) ?? { chunks: [], bytes: 0 };
+    kept.chunks.push(b);
+    kept.bytes += b.length;
+    let dropped = 0;
+    while (kept.bytes > HELD_MAX_BYTES && kept.chunks.length > 1) {
+      const old = kept.chunks.shift()!;
+      kept.bytes -= old.length;
+      dropped += old.length;
+    }
+    this.held.set(id, kept);
+    if (dropped > 0) void this.handles.get(id)?.ack(dropped).catch(() => undefined);
+  }
+
   private async startOnce(id: number, cols: number, rows: number): Promise<PtyHandle | null> {
     const tab = this.snap.tabs.find((t) => t.id === id);
     if (!tab || tab.state !== "starting") return null;
@@ -160,7 +184,7 @@ export class TerminalManager {
       else exitedEarly = true;
     };
     try {
-      const h = await this.host.spawn(cols, rows, (b) => this.sinks.get(id)?.(b), onExit);
+      const h = await this.host.spawn(cols, rows, (b) => this.deliver(id, b), onExit);
       if (this.disposed || !this.snap.tabs.some((t) => t.id === id)) {
         await h.kill();
         return null;
@@ -190,6 +214,7 @@ export class TerminalManager {
     if (!t || t.state === "exited") return;
     this.handles.delete(id);
     this.sinks.delete(id);
+    this.held.delete(id);
     this.patchTab(id, { state: "exited" });
   }
 
@@ -210,6 +235,7 @@ export class TerminalManager {
 
   private dropTab(id: number): void {
     this.sinks.delete(id);
+    this.held.delete(id);
     const tabs = this.snap.tabs.filter((t) => t.id !== id);
     const idx = this.snap.tabs.findIndex((t) => t.id === id);
     const active = this.snap.active === id ? (tabs[Math.min(idx, tabs.length - 1)]?.id ?? null) : this.snap.active;
@@ -229,6 +255,7 @@ export class TerminalManager {
     const hs = [...this.handles.values()];
     this.handles.clear();
     this.sinks.clear();
+    this.held.clear();
     this.set({ tabs: [], active: null });
     await Promise.all(hs.map((h) => h.kill()));
   }

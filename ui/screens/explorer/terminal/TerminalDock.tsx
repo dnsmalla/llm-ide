@@ -201,7 +201,6 @@ interface PaneProps {
 function TerminalPane({ id, manager, runtime, visible, exited, scrollback, confirmPaste, onRestart }: PaneProps) {
   const el = useRef<HTMLDivElement>(null);
   const view = useRef<TermView | null>(null);
-  const started = useRef(false);
   const disposeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
@@ -255,20 +254,18 @@ function TerminalPane({ id, manager, runtime, visible, exited, scrollback, confi
     ro?.observe(host);
     const { cols, rows } = v.fit();
     const sink = (bytes: Uint8Array) => v.write(bytes, () => ack.processed(bytes.length));
-    if (!started.current) {
-      started.current = true;
-      void manager
-        .start(id, Math.max(2, cols), Math.max(2, rows), sink)
-        .then((h) => {
-          if (!h) return;
-          if (gone) return;
-          if (backlog > 0) {
-            void h.ack(backlog);
-            backlog = 0;
-          }
-          if (visibleRef.current) v.focus();
-        });
-    }
+    // Every mount (StrictMode's second one included) calls start: it spawns once and otherwise reattaches this sink.
+    void manager
+      .start(id, Math.max(2, cols), Math.max(2, rows), sink)
+      .then((h) => {
+        if (!h) return;
+        if (gone) return;
+        if (backlog > 0) {
+          void h.ack(backlog);
+          backlog = 0;
+        }
+        if (visibleRef.current) v.focus();
+      });
     return () => {
       gone = true;
       manager.detach(id, sink);
@@ -280,7 +277,6 @@ function TerminalPane({ id, manager, runtime, visible, exited, scrollback, confi
       disposeTimer.current = setTimeout(() => {
         if (view.current !== v) return;
         view.current = null;
-        started.current = false;
         v.dispose();
       }, 0);
     };

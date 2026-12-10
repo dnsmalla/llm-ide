@@ -134,6 +134,31 @@ test("manager: a remounted pane replaces the sink, and an old pane detach cannot
   assert.equal(second.length, 1, "a detached pane receives nothing");
 });
 
+test("manager: output with no pane attached is held for the next pane; past the cap the oldest is dropped and acked", async () => {
+  const host = fakeHost({ consent: "granted" });
+  const m = new mgr.TerminalManager(host);
+  await m.refresh();
+  const id = m.openTab();
+  const sink = () => {};
+  const hd = await m.start(id, 80, 24, sink);
+  m.detach(id, sink);
+  hd.onBytes(new Uint8Array([1]));
+  hd.onBytes(new Uint8Array([2]));
+  assert.deepEqual(host.acks, [], "held output is not acked until a pane writes it");
+  const got = [];
+  await m.start(id, 80, 24, (b) => got.push(b[0]));
+  assert.deepEqual(got, [1, 2], "a reattached pane gets the held output first, in order");
+  assert.equal(host.spawns, 1);
+
+  const next = (b) => got.push(b[0]);
+  await m.start(id, 80, 24, next);
+  m.detach(id, next);
+  const big = new Uint8Array(200 * 1024);
+  hd.onBytes(big);
+  hd.onBytes(big);
+  assert.deepEqual(host.acks, [[hd.id, big.length]], "the dropped chunk is acked so a hidden shell never stalls");
+});
+
 test("manager: a refused consent shows denied; Try again re-asks; the retry limit message is surfaced", async () => {
   const host = fakeHost({ refuse: true });
   const m = new mgr.TerminalManager(host);
