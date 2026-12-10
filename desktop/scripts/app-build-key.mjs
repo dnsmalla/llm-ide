@@ -74,15 +74,18 @@ export function appBuildKey({ repo = REPO, env = process.env } = {}) {
   const untracked = nulList(git(repo, ['ls-files', '-o', '--exclude-standard', '-z', '--', ...OUTER_PATHSPEC]));
   hashFiles(repo, [...changed, ...untracked], add);
 
-  // vite aliases graph-kit/web/src, so that submodule's commit and local edits matter.
-  const gk = join(repo, 'graph-kit');
-  if (isCheckout(gk)) {
-    add(`graph-kit\0${git(gk, ['rev-parse', 'HEAD']).trim()}\n`);
-    const gkChanged = nulList(git(gk, ['diff', 'HEAD', '--name-only', '-z', '--', 'web']));
-    const gkUntracked = nulList(git(gk, ['ls-files', '-o', '--exclude-standard', '-z', '--', 'web']));
-    hashFiles(gk, [...gkChanged, ...gkUntracked], (text) => add(`gk-${text}`));
-  } else {
-    add('no-graph-kit\n');
+  // vite aliases graph-kit/web and loop-kit/packages, so each submodule's commit and local edits matter.
+  // Without loop-kit vite builds stubs instead, so "absent" is its own key: a later checkout must rebuild.
+  for (const [name, tag, sub] of [['graph-kit', 'gk', 'web'], ['loop-kit', 'lk', 'packages']]) {
+    const dir = join(repo, name);
+    if (!isCheckout(dir)) {
+      add(`no-${name}\n`);
+      continue;
+    }
+    add(`${name}\0${git(dir, ['rev-parse', 'HEAD']).trim()}\n`);
+    const subChanged = nulList(git(dir, ['diff', 'HEAD', '--name-only', '-z', '--', sub]));
+    const subUntracked = nulList(git(dir, ['ls-files', '-o', '--exclude-standard', '-z', '--', sub]));
+    hashFiles(dir, [...subChanged, ...subUntracked], (text) => add(`${tag}-${text}`));
   }
 
   add(`env\0${env.LLMIDE_BUILD_FEATURES ?? ''}\n`);

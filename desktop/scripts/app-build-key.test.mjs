@@ -128,7 +128,7 @@ describe('appBuildKey', () => {
     assert.doesNotThrow(() => key());
   });
 
-  it('changes when a submodule moves to another commit', () => {
+  function makeUpstream() {
     const upstream = mkdtempSync(join(tmpdir(), 'app-build-key-sub-'));
     created.push(upstream);
     gitIn(upstream, 'init', '-q');
@@ -137,13 +137,32 @@ describe('appBuildKey', () => {
     writeFileSync(join(upstream, 'f'), '1\n');
     gitIn(upstream, 'add', '-A');
     gitIn(upstream, 'commit', '-q', '--no-verify', '-m', 'one');
-    const { repo, git, key } = makeRepo();
-    git('-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', upstream, 'graph-kit');
+    return upstream;
+  }
+
+  for (const name of ['graph-kit', 'loop-kit']) {
+    it(`changes when the ${name} submodule moves to another commit`, () => {
+      const upstream = makeUpstream();
+      const { repo, git, key } = makeRepo();
+      git('-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', upstream, name);
+      git('commit', '-q', '--no-verify', '-m', 'add submodule');
+      const base = key();
+      writeFileSync(join(upstream, 'f'), '2\n');
+      gitIn(upstream, 'commit', '-q', '--no-verify', '-am', 'two');
+      gitIn(join(repo, name), '-c', 'protocol.file.allow=always', 'pull', '-q');
+      assert.notEqual(key(), base);
+    });
+  }
+
+  // A pull that adds loop-kit leaves it empty; the stub build made then must not be reused after the checkout.
+  it('changes when an empty loop-kit is checked out', () => {
+    const upstream = makeUpstream();
+    const { git, key } = makeRepo();
+    git('-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', upstream, 'loop-kit');
     git('commit', '-q', '--no-verify', '-m', 'add submodule');
-    const base = key();
-    writeFileSync(join(upstream, 'f'), '2\n');
-    gitIn(upstream, 'commit', '-q', '--no-verify', '-am', 'two');
-    gitIn(join(repo, 'graph-kit'), '-c', 'protocol.file.allow=always', 'pull', '-q');
-    assert.notEqual(key(), base);
+    git('submodule', 'deinit', '-q', '-f', 'loop-kit');
+    const empty = key();
+    git('-c', 'protocol.file.allow=always', 'submodule', 'update', '-q', '--init', 'loop-kit');
+    assert.notEqual(key(), empty);
   });
 });
