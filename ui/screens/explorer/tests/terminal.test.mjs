@@ -180,6 +180,24 @@ test("manager: a pane with a new view gets the recent output already shown (not 
   assert.deepEqual(again, [1, 2, 3], "the held output became history once shown");
 });
 
+test("manager: trimmed history is replayed from its first full line", async () => {
+  const host = fakeHost({ consent: "granted" });
+  const m = new mgr.TerminalManager(host);
+  await m.refresh();
+  const id = m.openTab();
+  const hd = await m.start(id, 80, 24, () => {});
+  const big = new Uint8Array(150 * 1024).fill(0x41);
+  big[10] = 0x0a;
+  hd.onBytes(new Uint8Array(100 * 1024).fill(0x1b));
+  hd.onBytes(big);
+  hd.onBytes(new Uint8Array(10 * 1024).fill(0x42));
+  const replay = [];
+  await m.start(id, 80, 24, () => {}, (b) => replay.push(b));
+  assert.equal(replay.length, 2, "the oldest chunk was trimmed away");
+  assert.equal(replay[0].length, big.length - 11, "the oldest kept chunk starts after its first newline");
+  assert.equal(replay[1].length, 10 * 1024);
+});
+
 test("manager: a refused consent shows denied; Try again re-asks; the retry limit message is surfaced", async () => {
   const host = fakeHost({ refuse: true });
   const m = new mgr.TerminalManager(host);

@@ -50,7 +50,7 @@ const HELD_MAX_BYTES = 256 * 1024;
 /** Output already shown, kept per tab so a pane that comes back with a new view shows recent history (already acked). */
 const SHOWN_MAX_BYTES = 256 * 1024;
 
-interface Chunks { chunks: Uint8Array[]; bytes: number }
+interface Chunks { chunks: Uint8Array[]; bytes: number; trimmed?: boolean }
 
 /** Appends `b`, dropping the oldest chunks past `max` (the newest chunk is always kept). Returns the bytes dropped. */
 function keepNewest(map: Map<number, Chunks>, id: number, b: Uint8Array, max: number): number {
@@ -63,6 +63,7 @@ function keepNewest(map: Map<number, Chunks>, id: number, b: Uint8Array, max: nu
     kept.bytes -= old.length;
     dropped += old.length;
   }
+  if (dropped > 0) kept.trimmed = true;
   map.set(id, kept);
   return dropped;
 }
@@ -156,7 +157,14 @@ export class TerminalManager {
     // A remounted pane reattaches to the live shell: replace its sink before sharing
     // the in-flight spawn, so bytes go to the visible view, never a disposed one.
     this.sinks.set(id, onBytes);
-    if (onHistory) for (const chunk of this.shown.get(id)?.chunks ?? []) onHistory(chunk);
+    if (onHistory) {
+      const past = this.shown.get(id);
+      for (const [i, chunk] of (past?.chunks ?? []).entries()) {
+        // Trimmed history may start inside an escape sequence: begin it at the first full line.
+        const nl = i === 0 && past?.trimmed ? chunk.indexOf(0x0a) : -1;
+        onHistory(nl >= 0 ? chunk.subarray(nl + 1) : chunk);
+      }
+    }
     const kept = this.held.get(id);
     this.held.delete(id);
     for (const chunk of kept?.chunks ?? []) this.show(id, chunk, onBytes);
