@@ -89,7 +89,7 @@ function newLoopRefusal(loop: LoopDefinition): string | null {
   if (loop.runsOnSchedule) return "a new loop cannot be put on the schedule by the controller";
   if (loop.isPrimary) return `isPrimary of a new loop must be false: the controller cannot make “${loop.name}” the primary loop.`;
   if (loop.defaultKey !== null) return `defaultKey of a new loop must be null: only the built-in loops have one.`;
-  const defaults: Record<string, unknown> = { ...decodeConfig({}) };
+  const defaults: Record<string, unknown> = { ...decodeConfig({ reviewMode: "human" }) };
   const actual: Record<string, unknown> = { ...loop.config };
   for (const key of [...new Set([...Object.keys(defaults), ...Object.keys(actual)])].sort()) {
     if (CONFIG_EDITABLE_FIELDS.has(key) || sameValue(actual[key], defaults[key])) continue;
@@ -155,7 +155,11 @@ function canonicalLoop(value: unknown, world: KeyWorld): unknown {
   if (!isRecord(value) || typeof value.id !== "string" || value.id.trim() === "") return value;
   const id = value.id;
   const found = world.loops.find((l) => l.id === id);
-  if (found === undefined) return decodeKeepingIsolation(value) ?? value;
+  if (found === undefined) {
+    // A loop the controller makes never ships by itself: its passed runs are held for a person to review.
+    const made = decodeKeepingIsolation(value);
+    return made === null ? value : { ...made, config: { ...made.config, reviewMode: "human" } };
+  }
   return mergedLoop(value, found);
 }
 

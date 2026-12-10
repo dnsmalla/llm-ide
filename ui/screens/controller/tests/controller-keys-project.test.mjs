@@ -193,7 +193,6 @@ test("an existing loop cannot add or edit envCache.setup, but keeps it unchanged
 test("a new loop keeps the decoder defaults, is not primary and has no built-in key", () => {
   assert.match(LOOP_DEFINITION.check(withConfig(skillOnlyLoop("docs2"), { protectedPathPolicy: "off" }), world), /protectedPathPolicy/);
   assert.match(LOOP_DEFINITION.check(withConfig(skillOnlyLoop("docs2"), { maxCostUsd: 999 }), world), /maxCostUsd/);
-  assert.match(LOOP_DEFINITION.check(withConfig(skillOnlyLoop("docs2"), { reviewMode: "human" }), world), /reviewMode/);
   assert.match(LOOP_DEFINITION.check({ ...skillOnlyLoop("docs2"), defaultKey: "docs" }, world), /defaultKey/);
   assert.match(LOOP_DEFINITION.check({ ...skillOnlyLoop("docs2"), defaultKey: "factory" }, world), /Factory/);
   assert.match(LOOP_DEFINITION.check({ ...skillOnlyLoop("docs2"), isPrimary: true }, world), /isPrimary/);
@@ -310,6 +309,7 @@ test("a raw new loop is made canonical", () => {
   const raw = { id: "docs3", name: "Docs 3", config: { stages: [] } };
   const n = LOOP_DEFINITION.normal(raw, world);
   assert.equal(n.id, "docs3");
+  assert.equal(n.config.reviewMode, "human", "a controller-made loop holds its passed runs for a person, never auto-ships");
   assert.equal(LOOP_DEFINITION.check(raw, world), null);
 });
 
