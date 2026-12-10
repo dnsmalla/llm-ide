@@ -62,26 +62,26 @@ User decisions (2026-12-10):
 
 ### 2. Loop from the phone, in SSH mode and on a hub
 
-6. **The desktop's runner claims from an SSH core.** In SSH mode, `/bus/claimable`, the claim, progress and approve
+1. **The desktop's runner claims from an SSH core.** In SSH mode, `/bus/claimable`, the claim, progress and approve
    routes accept the redeem key in place of the per-launch host proof, and `run-manager-host.ts` polls when the
    core is an SSH core the app is connected to (not only a spawned one). The Factory runs in the server workspace
    through the existing workspace helper. With the desktop gone, nothing claims, and a queued start waits, as today.
-7. **The phone may approve its own Loop start** when its device holds `workspace_write` (granted at pairing, served
+2. **The phone may approve its own Loop start** when its device holds `workspace_write` (granted at pairing, served
    now). Today a Loop started from the phone waits for a desktop click, which defeats using the phone away from the
    desk. A device that may already write files, commit and push is not given more power by approving a run that
    stops at Ready to ship; Ship stays a desktop click. A device without `workspace_write` keeps the desktop
    approval. This applies in desktop mode too.
-8. **A hub has no Loop yet.** A hub has no desktop runner and no host proof. Loop on a hub needs a server-side
+3. **A hub has no Loop yet.** A hub has no desktop runner and no host proof. Loop on a hub needs a server-side
    runner, which this ADR does not decide; the phone shows Loop as unavailable on a hub.
 
 ### 3. Hub: the owner gets the full set
 
-9. **Served on the hub:** the deploy env adds `LLMIDE_HOST_API_COMPOSE=1`, `LLMIDE_HOST_API_TOOL_APPROVALS=1` and
+1. **Served on the hub:** the deploy env adds `LLMIDE_HOST_API_COMPOSE=1`, `LLMIDE_HOST_API_TOOL_APPROVALS=1` and
    `LLMIDE_HOST_API_WORKSPACE_WRITE=1` (opt-in at deploy, as `WORKSPACE_WRITE` already is). Never `SHELL`.
-10. **Granted to the owner only.** `minimalFor` in the gateway strips `compose`, `tool_approvals`,
-    `workspace_write` and `shell` from every member whose team role is not `owner`, at pairing and on every token
-    re-auth, so a demoted owner loses them on the next connect, and every frame is still checked against the
-    member's current row (`COMMAND_CLASS`, ADR 0021).
+2. **Granted to the owner only.** `minimalFor` in the gateway strips `compose`, `tool_approvals`,
+   `workspace_write` and `shell` from every member whose team role is not `owner`, at pairing and on every token
+   re-auth, so a demoted owner loses them on the next connect, and every frame is still checked against the
+   member's current row (`COMMAND_CLASS`, ADR 0021).
 
 ## Consequences
 
@@ -89,7 +89,7 @@ User decisions (2026-12-10):
   connected (SSH) or always for the owner (hub); Loop from the phone without a desk click for a device the owner
   trusted with writes.
 - **Negative / risks:**
-  - A phone that holds `workspace_write` can now start a code-changing run with no click at the desk (§7). It still
+  - A phone that holds `workspace_write` can now start a code-changing run with no click at the desk (Decision 2.2). It still
     stops at Ready to ship, and the device can be revoked from Settings.
   - The SSH core trusts the redeem key for presence and Loop routes. That key already opens pairing on that core
     (ADR 0024), so its blast radius grows from "pair a phone" to "claim and approve Loop commands". It never leaves
@@ -102,8 +102,8 @@ User decisions (2026-12-10):
 
 ## Open questions (answer before the plan)
 
-1. §7 (phone approves its own Loop start with `workspace_write`): accept, or keep the desktop click always?
-2. Hub Loop (§8): leave unavailable, or plan a server-side runner for the hub owner as a separate ADR?
+1. Decision 2.2 (phone approves its own Loop start with `workspace_write`): accept, or keep the desktop click always?
+2. Hub Loop (Decision 2.3): leave unavailable, or plan a server-side runner for the hub owner as a separate ADR?
 3. The iPhone's Work tab gates Execute on `compose` today; with this ADR it also needs `tool_approvals`, so an SSH
    core without the desktop hides Execute and Loop instead of showing screens that refuse. Auto Tasks and Changes
    have not been checked on an SSH core or a hub yet; the plan must verify them.
