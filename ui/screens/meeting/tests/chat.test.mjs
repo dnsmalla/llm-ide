@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { EMPTY_CHAT, MAX_HISTORY_LINES, MAX_SAVED_LINES, chatReducer, decodeReply, forEveryone, initials, spokenText, transcriptLines, worthSaving } from "../chat.ts";
+import { EMPTY_CHAT, MAX_HISTORY_LINES, MAX_SAVED_LINES, chatReducer, decodeReply, forEveryone, historyLines, initials, spokenText, transcriptLines, worthSaving } from "../chat.ts";
 import { taskById } from "../../tasks/model.ts";
 
 const reply = (over = {}) => ({ speaker: "Code agent", status: "warn", facts: ["3 files changed."], text: "Warning. Three files wait.", model: "claude-haiku-5-5", note: null, ...over });
@@ -124,4 +124,31 @@ test("in a round the question is on screen once: the next agent's turn only chan
 
 test("an agent hears no more lines than the core accepts", () => {
   assert.equal(taskById("meeting.repo_status")?.runner?.args?.history?.maxItems, MAX_HISTORY_LINES);
+});
+
+test("a question that names an agent is that agent's, even with 'everyone' in it; 'the rest of you' goes round", () => {
+  const here = ["Docs agent", "Code agent"];
+  assert.equal(forEveryone("Everyone's docs are stale, right, Docs agent?", here), false);
+  assert.equal(forEveryone("What do the rest of you think?", here), true);
+  assert.equal(forEveryone("Anyone else?", here), true);
+});
+
+test("with the user as Moderator the round's first turn still names the agent it waits for", () => {
+  let s = run({ type: "start", attendees: ["Docs agent", "Code agent"], moderator: "user" }, { type: "ask", text: "What do you all think?", to: null });
+  assert.equal(s.waiting, "the agents");
+  s = chatReducer(s, { type: "ask", text: "What do you all think?", to: "Docs agent", silent: true });
+  assert.equal(s.waiting, "Docs agent");
+  assert.equal(chatReducer(EMPTY_CHAT, { type: "ask", text: "x", to: "Docs agent", silent: true }), EMPTY_CHAT, "nothing before the meeting is open");
+});
+
+test("the saved and heard lines keep each agent's checked status; history is the newest lines of a long chat", () => {
+  let s = run({ type: "start", attendees: ["Code agent"] }, { type: "ask", text: "Status?", to: "Code agent" });
+  s = chatReducer(s, { type: "reply", reply: reply({ text: "Three files wait to be committed." }) });
+  assert.equal(transcriptLines(s.messages).at(-1), "Code agent\t(Warning) Three files wait to be committed.");
+  s = chatReducer(chatReducer(s, { type: "ask", text: "Again?", to: "Code agent" }), { type: "reply", reply: reply() });
+  assert.equal(transcriptLines(s.messages).at(-1), "Code agent\tWarning. Three files wait.", "a read-out answer already opens with the word");
+  const long = Array.from({ length: MAX_SAVED_LINES + 30 }, (_, i) => ({ ...s.messages[1], id: i + 1, text: `line ${i}` }));
+  const heard = historyLines(long);
+  assert.equal(heard.length, MAX_HISTORY_LINES);
+  assert.equal(heard.at(-1), `You\tline ${MAX_SAVED_LINES + 29}`, "past the saved-lines cap the history still moves on");
 });

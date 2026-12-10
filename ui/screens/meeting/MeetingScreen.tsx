@@ -2,13 +2,13 @@
 // right, the chat. The meeting is the user's: nothing is asked of the core until they start it and ask, an agent
 // answers only when it is called, and the chat is saved only when they say so. The core decides every status
 // (extension/agents/tasks/status-meeting.mjs); this screen shows it and reads the answers aloud.
-import { useEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { Button, Chip, ErrorText, Field, Form, StatusBanner, useDialogFocus } from "@llmide/ui-kit";
 import { needsFolderAllowed, type AskArgs } from "./meeting-model.ts";
 import { useDictation } from "./use-dictation.ts";
 import type { DictationHost } from "./dictation.ts";
 import { DEFAULT_AGENTS, addAgent, defaultSkillFor, editAgent, attendees, meetingArgs, removeAgent, type AgentInput, type AgentSource, type MeetingAgent, type MeetingAgents } from "./agents.ts";
-import { EMPTY_CHAT, MAX_HISTORY_LINES, MAX_SAVED_LINES, MODERATOR, STATUS_LABEL, USER, chatReducer, forEveryone, initials, spokenText, transcriptLines, worthSaving, type AgentReply, type ChatMessage, type ChatState, type ModeratorKind } from "./chat.ts";
+import { EMPTY_CHAT, MAX_SAVED_LINES, MODERATOR, STATUS_LABEL, USER, chatReducer, forEveryone, historyLines, initials, spokenText, transcriptLines, worthSaving, type AgentReply, type ChatAction, type ChatMessage, type ChatState, type ModeratorKind } from "./chat.ts";
 import { createMeetingFlow, type FlowIo } from "./flow.ts";
 import { chosenVoice, voiceIndexFor, voiceOrder, type SoundPrefs, type Voice, type VoiceChoices } from "./speech.ts";
 
@@ -216,7 +216,14 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
   initialAdding?: boolean;
   initialNeedsAllow?: boolean;
 }) {
-  const [chat, dispatch] = useReducer(chatReducer, initialChat);
+  const [chat, apply] = useReducer(chatReducer, initialChat);
+  // The chat as of the last action, kept in step with every dispatch (the reducer is pure): a round asks its next agent
+  // before React has rendered the answer before it, and that agent must still hear it.
+  const latest = useRef(initialChat);
+  const dispatch = useCallback((action: ChatAction) => {
+    latest.current = chatReducer(latest.current, action);
+    apply(action);
+  }, []);
   const [skills, setSkills] = useState<Array<{ id: string; name: string }>>([]);
   useEffect(() => {
     let alive = true;
@@ -317,11 +324,9 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
   }, [chat.messages.length, chat.waiting]);
 
   const open = chat.phase === "open";
-  // A round's later questions are asked by the render that started it, so the meeting so far is read from a ref:
+  // A round's later questions are asked by the render that started it, so the meeting so far is read from `latest`:
   // the third agent of a round still hears what the first two said.
-  const messagesRef = useRef(chat.messages);
-  useEffect(() => { messagesRef.current = chat.messages; }, [chat.messages]);
-  const history = (): string[] => transcriptLines(messagesRef.current).slice(-MAX_HISTORY_LINES);
+  const history = (): string[] => historyLines(latest.current.messages);
   // What this render gives the flow: a question keeps the effects of the render that asked it.
   const io: FlowIo = {
     ask: (question, to, signal) => (projectRoot ? deps.ask(projectRoot, question, to, { ...meetingArgs(agents), history: history() }, signal) : Promise.reject(new Error("No project is open."))),
@@ -348,7 +353,7 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
     mic.stop();
     hush();
     setDraft("");
-    if (to === null && here.length > 1 && forEveryone(asked)) roundTable(asked);
+    if (to === null && here.length > 1 && forEveryone(asked, here)) roundTable(asked);
     else flow.ask(io, asked, to);
   };
   /** A question to the whole room: it is shown once, the Moderator goes round, and each agent answers it in turn. */

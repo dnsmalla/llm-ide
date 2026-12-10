@@ -82,10 +82,11 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         : add(opened, plain("moderator", MODERATOR, `The meeting is open. Here: ${here}. I will ask each agent for its status.`), null);
     }
     case "ask": {
+      // A round's next turn names who is waited for now, even while the room is still shown as waiting for "the agents".
+      if (action.silent) return state.phase === "open" ? { ...state, waiting: action.to ?? "the agents" } : state;
       // One question at a time: a second one waits until the first is answered.
       if (state.phase !== "open" || state.waiting !== null) return state;
       const waiting = action.to ?? "the agents";
-      if (action.silent) return { ...state, waiting };
       // A question asked again because it got no answer (stopped, failed, folder not allowed yet) is not written twice.
       const last = state.messages[state.messages.length - 1];
       if (last && last.role !== "agent" && last.role !== "note" && last.text === action.text) return { ...state, waiting };
@@ -113,11 +114,15 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
 /** How many of the newest chat lines an agent hears with a question (the `history` argument's limit in schema/tasks/registry.json). */
 export const MAX_HISTORY_LINES = 12;
 
-const EVERYONE_RE = /\b(?:everyone|everybody|all of you|you all|y'all|each of you|every agent|all (?:the )?agents|(?:a)?round the table)\b/i;
+const EVERYONE_RE = /\b(?:everyone|everybody|all of you|you all|y'all|each of you|the rest of you|anyone else|every agent|all (?:the )?agents|(?:a)?round the table)\b/i;
 
-/** True when a question is put to the whole room ("What do you all think?"): the Moderator then goes round the table. */
-export function forEveryone(question: string): boolean {
-  return EVERYONE_RE.test(question);
+/**
+ * True when a question is put to the whole room ("What do you all think?"): the Moderator then goes round the table.
+ * A question that names one of `attendees` is for that one ("Everyone's docs are stale, right, Docs agent?").
+ */
+export function forEveryone(question: string, attendees: readonly string[] = []): boolean {
+  const text = question.toLowerCase();
+  return EVERYONE_RE.test(question) && !attendees.some((name) => text.includes(name.toLowerCase()));
 }
 
 /** The answer of the task route for one question (extension/agents/tasks/status-meeting.mjs answerQuestion). Throws the task's own words when it failed. */
@@ -149,7 +154,20 @@ export const MAX_SAVED_LINES = 200;
 
 /** The chat as the core files it: one "Speaker<TAB>text" per message (extension/agents/tasks/status-meeting.mjs fileChat). */
 export function transcriptLines(messages: readonly ChatMessage[]): string[] {
-  return messages.filter((m) => m.role !== "note").slice(0, MAX_SAVED_LINES).map((m) => `${m.speaker}\t${m.text.replace(/\s+/g, " ").slice(0, 1200)}`);
+  return messages.filter((m) => m.role !== "note").slice(0, MAX_SAVED_LINES).map((m) => `${m.speaker}\t${withStatus(m).replace(/\s+/g, " ").slice(0, 1200)}`);
+}
+
+/** An agent's answer with its checked status in front, for the saved meeting and for the agents who hear it later. The
+ * screen shows the status as a label and the voice leaves it out; a read-out answer already opens with the word. */
+function withStatus(m: Pick<ChatMessage, "status" | "text">): string {
+  if (!m.status) return m.text;
+  const label = STATUS_LABEL[m.status];
+  return m.text.startsWith(`${label}.`) ? m.text : `(${label}) ${m.text}`;
+}
+
+/** The meeting so far that goes with a question: the newest lines, however long the chat has grown. */
+export function historyLines(messages: readonly ChatMessage[]): string[] {
+  return transcriptLines(messages.filter((m) => m.role !== "note").slice(-MAX_HISTORY_LINES));
 }
 
 /** True when the chat holds something worth saving: at least one agent's answer (every answer follows a question). */
