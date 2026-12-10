@@ -53,9 +53,15 @@ public final class TasksStore: ObservableObject {
         }
     }
 
+    /// Marks the run cancelled only once the desktop took the cancel; otherwise it says why and keeps watching.
     public func cancel(_ run: Run) async {
-        guard let host else { return }
-        _ = try? await host.send(.tasksCancel, HostApiTasksCancelRequest(runId: run.id), as: HostApiTasksCancelResult.self)
+        guard let host else { error = "Not connected to the desktop — the task was not cancelled."; return }
+        do {
+            _ = try await host.send(.tasksCancel, HostApiTasksCancelRequest(runId: run.id), as: HostApiTasksCancelResult.self)
+        } catch {
+            self.error = error.hostApiText
+            return
+        }
         polls[run.id]?.cancel(); polls[run.id] = nil
         update(run.id) { $0.status = "cancelled"; $0.error = "Cancelled." }
     }
@@ -63,13 +69,22 @@ public final class TasksStore: ObservableObject {
     private func poll(runId: String) {
         polls[runId]?.cancel()
         polls[runId] = Task { [weak self] in
+            var refusedInARow = 0
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 1_500_000_000)
-                guard let self, let host = self.host else { return }
+                guard let self else { return }
+                // Disconnected: the task keeps running on the desktop; wait for the connection instead of giving up.
+                guard let host = self.host else { continue }
                 do {
                     let s = try await host.send(.tasksStatus, HostApiTasksStatusRequest(runId: runId), as: HostApiTasksStatusResult.self)
+                    refusedInARow = 0
                     self.update(runId) { $0.status = s.status; $0.summary = s.summary; $0.output = s.output; $0.error = s.error }
                     if s.status != "running" { break }
+                } catch let r as HostApiRejection where r.retryable {
+                    // A dropped socket or a busy host is not the task failing; after ~15 s say so, and keep watching.
+                    refusedInARow += 1
+                    if refusedInARow == 10 { self.update(runId) { $0.error = "Waiting for the desktop to answer: \(r.message)" } }
+                    continue
                 } catch {
                     self.update(runId) { $0.status = "failed"; $0.error = error.hostApiText }
                     break

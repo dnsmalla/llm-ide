@@ -8,6 +8,7 @@ struct LoopView: View {
     @EnvironmentObject var projects: ProjectsStore
     @EnvironmentObject var connection: ConnectionService
     @State private var picking = false
+    @State private var cancelTarget: HostApiLoopListResultRunsItem?
 
     private func isActive(_ state: String) -> Bool { ["awaiting_approval", "queued", "running"].contains(state) }
 
@@ -56,7 +57,7 @@ struct LoopView: View {
                     if run.readyToShip == true { Text("Ready to ship on the desktop").font(.caption).foregroundColor(.green) }
                     if let summary = run.summary, !summary.isEmpty { Text(summary).font(.caption) }
                     if isActive(run.state) {
-                        Button("Cancel", role: .destructive) { Task { await loop.cancel(run, projectId: projects.selectedId) } }
+                        Button("Cancel", role: .destructive) { cancelTarget = run }
                             .font(.caption)
                     }
                 }
@@ -98,6 +99,16 @@ struct LoopView: View {
             }
         }
         .refreshable { await loop.refresh(projectId: projects.selectedId) }
+        .confirmationDialog("Cancel this Loop run?", isPresented: Binding(get: { cancelTarget != nil }, set: { if !$0 { cancelTarget = nil } }),
+                            titleVisibility: .visible) {
+            Button("Cancel run", role: .destructive) {
+                if let run = cancelTarget { Task { await loop.cancel(run, projectId: projects.selectedId) } }
+                cancelTarget = nil
+            }
+            Button("Keep running", role: .cancel) { cancelTarget = nil }
+        } message: {
+            Text("The desktop stops this run's work at its next progress report.")
+        }
     }
 }
 
@@ -106,10 +117,16 @@ private struct IssuePickerSheet: View {
     @EnvironmentObject var loop: LoopStore
     @Environment(\.dismiss) private var dismiss
     @State private var chosen: Set<String> = []
+    /// Kept here: the screen's 4 s refresh clears `loop.error` on success, which would hide why a start failed.
+    @State private var startError: String?
 
     var body: some View {
         NavigationStack {
             List {
+                // A refused start (or a failed list) says why here; the sheet stays open so the choice is kept.
+                if let e = startError ?? (loop.issues.isEmpty ? loop.error : nil) {
+                    Label(e, systemImage: "exclamationmark.triangle.fill").font(.footnote).foregroundColor(DesignSystem.Colors.danger)
+                }
                 if loop.loading && loop.issues.isEmpty { ProgressView("Loading issues…") }
                 else if loop.issues.isEmpty {
                     Text("No open issues are cached on the desktop. Sync issues there first.").foregroundColor(DesignSystem.Colors.textSecondary)
@@ -137,7 +154,8 @@ private struct IssuePickerSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Start (\(chosen.count))") {
                         guard let projectId else { return }
-                        Task { if await loop.start(issueIds: Array(chosen), projectId: projectId) { dismiss() } }
+                        startError = nil
+                        Task { if await loop.start(issueIds: Array(chosen), projectId: projectId) { dismiss() } else { startError = loop.error } }
                     }
                     .disabled(chosen.isEmpty || projectId == nil)
                 }

@@ -70,8 +70,7 @@ struct ExplorerChatView: View {
                          isFocused: $isInputFocused) {
                 guard canSend else { return }
                 let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                text = ""
-                Task { _ = await store.sendLlmideChat(prompt, mode: "execute") }
+                Task { if await store.sendLlmideChat(prompt, mode: "execute"), text.trimmingCharacters(in: .whitespacesAndNewlines) == prompt { text = "" } }
             }
         }
         .hostScreenChrome(isBusy: store.isStreaming)

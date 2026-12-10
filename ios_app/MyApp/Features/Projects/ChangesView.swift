@@ -1,13 +1,16 @@
 import SwiftUI
 import SharedProtocol
 
-/// Read-only git review for the selected Host API project. Status and one unified diff travel over the same pinned
+/// Git review for the selected Host API project, plus commit and push when the host grants `workspace_write`. Status and one unified diff travel over the same pinned
 /// v1 connection as chat; source files never leave the host.
 struct ChangesView: View {
     @EnvironmentObject var connection: ConnectionService
     @EnvironmentObject var projectsStore: ProjectsStore
 
     @State private var status: HostApiGitStatusResult?
+    /// The project `status` belongs to: Commit only ever sends the list on screen for that project.
+    @State private var loadedProjectId: String?
+    @State private var loadTicket = 0
     @State private var selected: String?
     @State private var patch = ""
     @State private var truncated = false
@@ -72,11 +75,13 @@ struct ChangesView: View {
             }
             if let result { Section { Text(result).foregroundStyle(.secondary) } }
             if let e = error { Section { Text(e).foregroundStyle(.red) } }
-            if let s = status, !s.clean {
+            // git.commit / git.push need `workspace_write`; without it the buttons would only fail after the confirm.
+            if let s = status, !s.clean, connection.hostCapabilities?.contains("workspace_write") == true {
                 Section("Commit") {
                     TextField("Commit message", text: $message)
                     Button("Commit all changed files") { confirmCommit = true }
-                        .disabled(busy || message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabled(busy || loading || loadedProjectId != projectsStore.selectedId
+                                  || message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     Button("Push branch") { confirmPush = true }.disabled(busy)
                 }
             }
@@ -91,17 +96,23 @@ struct ChangesView: View {
 
     private func load() async {
         guard let id = projectsStore.selectedId else { return }
+        // Another project: the old list must not stay on screen (or be committed) while this one loads.
+        if loadedProjectId != id { status = nil; loadedProjectId = nil; selected = nil; patch = ""; truncated = false }
+        loadTicket += 1
+        let mine = loadTicket
         loading = true; error = nil
+        defer { if loadTicket == mine { loading = false } }
         do {
             let data = try await connection.host.send(.gitStatus, payload: JSONEncoder().encode(HostApiGitStatusRequest(projectId: id)), id: nil)
-            status = try JSONDecoder().decode(HostApiGitStatusResult.self, from: data)
+            let fresh = try JSONDecoder().decode(HostApiGitStatusResult.self, from: data)
+            guard projectsStore.selectedId == id else { return }   // a late reply for a project left meanwhile
+            status = fresh; loadedProjectId = id
             selected = nil; patch = ""; truncated = false
         } catch { self.error = error.localizedDescription }
-        loading = false
     }
 
     private func commit() async {
-        guard let id = projectsStore.selectedId, let s = status else { return }
+        guard let id = projectsStore.selectedId, id == loadedProjectId, let s = status else { return }
         busy = true; error = nil; result = nil
         do {
             let req = HostApiGitCommitRequest(message: message, paths: s.entries.map(\.path), projectId: id)

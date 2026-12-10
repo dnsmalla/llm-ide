@@ -133,6 +133,48 @@ struct ChatStoreTests {
         #expect(a.llmIdeMessages.isEmpty)
     }
 
+    @Test("a turn's cancel names the project it was sent in, even after the picker moved; New chat names the project")
+    func turnKeepsItsProject() async {
+        ctx.scripted.reply = { cmd, _ in
+            switch cmd {
+            case .chatCancel: return enc(HostApiChatCancelResult(cancelled: true))
+            case .chatNew: return enc(HostApiChatNewResult(sessionId: "s2"))
+            default: return enc(HostApiChatSendResult(accepted: true))
+            }
+        }
+        let e = exec()
+        _ = await e.sendLlmideChat("job in p1", mode: "execute")
+        await settle()
+        ctx.selectedProjectId = "p2"   // another Work screen switched the project
+        e.cancelStreaming()
+        await settle()
+        #expect(ctx.scripted.payload(ctx.scripted.calls(.chatCancel)[0], as: HostApiChatCancelRequest.self).projectId == "p1")
+        for _ in 0..<500 where e.isStreaming { try? await Task.sleep(nanoseconds: 10_000_000) }
+        e.newChat()
+        await settle()
+        #expect(ctx.scripted.payload(ctx.scripted.calls(.chatNew)[0], as: HostApiChatNewRequest.self).projectId == "p2")
+    }
+
+    @Test("a send while disconnected reports not sent, so the composer keeps the text")
+    func sendOfflineIsNotSent() async {
+        ctx.isConnected = false
+        #expect(await ask().sendLlmideChat("hello") == false)
+        #expect(ctx.scripted.calls.isEmpty)
+    }
+
+    @Test("an unmatched restored message keeps the later thumbnails")
+    func attachmentsSurviveAForeignTurn() {
+        let img = Data([1, 2, 3])
+        var mine = ChatMessage(historyIndex: 1, role: .user, text: "look")
+        mine.imageData = img
+        let local = [ChatMessage(historyIndex: 0, role: .user, text: "hi"), mine]
+        let restored = [ChatMessage(historyIndex: 0, role: .user, text: "from another phone"),
+                        ChatMessage(historyIndex: 1, role: .user, text: "hi"),
+                        ChatMessage(historyIndex: 2, role: .user, text: "look")]
+        let merged = LlmIdeChatStore.preservingAttachments(from: local, into: restored)
+        #expect(merged[2].imageData == img)
+    }
+
     @Test("Stop frees the screen even when the desktop never answers the cancel")
     func stopAlwaysFrees() async {
         ctx.scripted.reply = { cmd, _ in
@@ -208,6 +250,30 @@ struct FeatureStoreTests {
         let s = LoopStore(context: ctx)
         await s.refresh(projectId: "p1")
         #expect(ctx.scripted.calls.isEmpty)
+    }
+
+    @Test("the issue list is cleared before loading, so another project's issues are never offered")
+    func issuesClearedOnFailure() async {
+        ctx.scripted.reply = { _, _ in enc(HostApiLoopIssuesResult(issues: [.init(id: "7", title: "Old project issue")])) }
+        let s = LoopStore(context: ctx)
+        await s.loadIssues(projectId: "p1")
+        #expect(s.issues.map(\.id) == ["7"])
+        ctx.scripted.reply = { _, _ in throw HostApiRejection(replyTo: nil, code: "denied", message: "No.") }
+        await s.loadIssues(projectId: "p2")
+        #expect(s.issues.isEmpty && s.error == "No.")
+    }
+
+    @Test("a refused task cancel keeps the run and says why")
+    func taskCancelRefused() async {
+        ctx.scripted.reply = { cmd, _ in
+            if cmd == .tasksCancel { throw HostApiRejection(replyTo: nil, code: "denied", message: "Not yours.") }
+            if cmd == .tasksRun { return enc(HostApiTasksRunResult(runId: "run-1")) }
+            return enc(HostApiTasksStatusResult(status: "running"))
+        }
+        let s = TasksStore(context: ctx)
+        await s.run(.init(available: true, description: "d", group: "g", id: "t", label: "T", scope: "global"), projectId: nil)
+        await s.cancel(s.runs[0])
+        #expect(s.runs[0].status == "running" && s.error == "Not yours.")
     }
 
     @Test("tasks refresh lists the registry")

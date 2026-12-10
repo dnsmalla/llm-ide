@@ -59,6 +59,10 @@ public class LlmIdeChatStore: ObservableObject {
 
     /// The project every project-scoped frame names (ADR 0022); nil keeps the v1 team behavior.
     private var selectedProjectId: String? { context?.selectedProjectId }
+    /// The project the running turn was sent in. Its cancel, answers and resume name it, not the picker's current
+    /// choice: another Work screen can switch the project while a turn waits on a prompt.
+    private var turnProjectId: String?
+    private var answerProjectId: String? { currentCommandId != nil ? turnProjectId : selectedProjectId }
 
     /// Guards a snapshot reply so an older project's load cannot overwrite a newer selection's transcript.
     private var historyTicket = 0
@@ -75,19 +79,20 @@ public class LlmIdeChatStore: ObservableObject {
     /// Ask llm-ide's agent a question through `connection.host`. The reply streams back as
     /// `HostEvent`s (`handle`), landing in `llmIdeMessages`.
     ///
-    /// `files` carry text already extracted on-device (PDF/`.md`/`.txt`), never binary. Returns false only when
-    /// the host's limits refuse the message before any turn starts; the caller then keeps the composer as is.
+    /// `files` carry text already extracted on-device (PDF/`.md`/`.txt`), never binary. Returns false when nothing
+    /// was sent (not connected, a turn already running, or the host's limits refuse it); the caller then keeps the
+    /// composer as is.
     @discardableResult
     public func sendLlmideChat(_ text: String, files: [ChatFileText] = [], mode: String? = nil) async -> Bool {
         guard context?.isConnected == true else {
             context?.errorMessage = "Not connected to the desktop — wait for Live status, then try again."
-            return true
+            return false
         }
         // A send typed before projects.list replied still names the selected project (L4).
         let projectId = await scopedProjectId()
         guard context?.isConnected == true else {
             context?.errorMessage = "Not connected to the desktop — wait for Live status, then try again."
-            return true
+            return false
         }
         guard !isStreaming else { return false } // a second tap while the first waited for the list
         // Validated against the `chat.send` schema limits before any turn starts.
@@ -102,6 +107,7 @@ public class LlmIdeChatStore: ObservableObject {
         let id = mintStreamingTurn(messages: &llmIdeMessages, commandIds: &llmIdeCommandIds, userText: text)
         isStreaming = true
         currentCommandId = id
+        turnProjectId = projectId
         startStreamTimeout(for: id)
         Task { [weak self] in
             do {
@@ -203,7 +209,9 @@ public class LlmIdeChatStore: ObservableObject {
         guard !isStreaming, let host = context?.host else { return }
         Task { [weak self] in
             do {
-                _ = try await host.send(.chatNew, HostApiChatNewRequest(surface: self?.wireSurface), as: HostApiChatNewResult.self)
+                let projectId = await self?.scopedProjectId()
+                guard self?.isStreaming == false else { return }   // a send started while the list was pending
+                _ = try await host.send(.chatNew, HostApiChatNewRequest(projectId: projectId, surface: self?.wireSurface), as: HostApiChatNewResult.self)
                 self?.llmIdeMessages.removeAll()
                 self?.approvalNotice = nil
             } catch {
@@ -227,7 +235,7 @@ public class LlmIdeChatStore: ObservableObject {
         Task { [weak self] in
             var result: HostApiChatCancelResult?
             do {
-                let request = HostApiChatCancelRequest(projectId: self?.selectedProjectId)
+                let request = HostApiChatCancelRequest(projectId: self?.answerProjectId)
                 result = try await self?.context?.host.send(.chatCancel, request, as: HostApiChatCancelResult.self)
             } catch {
                 // Stop still ends the local turn even when the host refuses the project.
@@ -262,7 +270,7 @@ public class LlmIdeChatStore: ObservableObject {
         let answers = request.answers(from: selection)
         guard !answers.isEmpty else { return }
         let answer = HostApiApprovalsAnswerRequest(answers: answers, commandId: request.commandId,
-                                                   projectId: selectedProjectId, requestId: request.requestId)
+                                                   projectId: answerProjectId, requestId: request.requestId)
         Task { [weak self] in
             guard let self else { return }
             do { _ = try await self.context?.host.send(.approvalsAnswer, answer, as: HostApiApprovalsAnswerResult.self) }
@@ -293,7 +301,7 @@ public class LlmIdeChatStore: ObservableObject {
             return
         }
         let answer = HostApiToolApprovalsAnswerRequest(commandId: request.commandId, decision: allow ? "allow_once" : "deny",
-                                                       projectId: selectedProjectId, requestId: request.requestId)
+                                                       projectId: answerProjectId, requestId: request.requestId)
         Task { [weak self] in
             guard let self else { return }
             do { _ = try await self.context?.host.send(.toolApprovalsAnswer, answer, as: HostApiToolApprovalsAnswerResult.self) }
@@ -354,7 +362,6 @@ public class LlmIdeChatStore: ObservableObject {
             if pendingToolApproval?.requestId == request.requestId { return }
             if ownsCommand(request.commandId) {
                 approvalNotice = nil
-                pendingApproval = nil
                 pendingToolApproval = request
             }
         case .event(.approvalCleared, let payload, _):
@@ -389,18 +396,17 @@ public class LlmIdeChatStore: ObservableObject {
         // Walk BOTH lists forward. Matching on (role, text) alone attached the
         // image to the FIRST identical turn — send "look" without an image,
         // then "look" with one, and the thumbnail landed on the older bubble.
+        // A restored message with no local match (another device's turn) leaves the cursor where it was.
         var cursor = local.startIndex
         return restored.map { message in
-            while cursor < local.endIndex {
-                let candidate = local[cursor]
-                cursor += 1
-                guard candidate.role == message.role, candidate.text == message.text else { continue }
-                guard let imageData = candidate.imageData else { return message }
-                var merged = message
-                merged.imageData = imageData
-                return merged
+            guard let hit = local[cursor...].firstIndex(where: { $0.role == message.role && $0.text == message.text }) else {
+                return message
             }
-            return message
+            cursor = hit + 1
+            guard let imageData = local[hit].imageData else { return message }
+            var merged = message
+            merged.imageData = imageData
+            return merged
         }
     }
 
@@ -485,7 +491,7 @@ public class LlmIdeChatStore: ObservableObject {
     /// The connection is ready again: ask the core what became of the waiting turn (`chat.resume`).
     public func connectionReady() {
         guard isWaitingForDesktop, let id = currentCommandId, ownsCommand(id), let host = context?.host else { return }
-        let projectId = selectedProjectId
+        let projectId = answerProjectId
         Task { [weak self] in
             do {
                 let result = try await host.send(.chatResume, HostApiChatResumeRequest(projectId: projectId, requestId: id),

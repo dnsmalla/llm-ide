@@ -32,7 +32,9 @@ public final class LoopStore: ObservableObject {
     }
 
     public func loadIssues(projectId: String?) async {
-        guard let host else { return }
+        // Never offer another project's issues: the list is cleared first and stays empty on a failure.
+        issues = []
+        guard let host else { error = "Not connected to the desktop."; return }
         loading = true
         do {
             issues = try await host.send(.loopIssues, HostApiLoopIssuesRequest(limit: 50, projectId: projectId), as: HostApiLoopIssuesResult.self).issues
@@ -44,7 +46,7 @@ public final class LoopStore: ObservableObject {
     /// True when the desktop accepted the run (it then waits for approval on the desktop).
     @discardableResult
     public func start(issueIds: [String], projectId: String) async -> Bool {
-        guard let host else { return false }
+        guard let host else { error = "Not connected to the desktop — the run was not started."; return false }
         do {
             _ = try await host.send(.loopStart, HostApiLoopStartRequest(issueIds: issueIds, projectId: projectId), as: HostApiLoopStartResult.self)
             error = nil
