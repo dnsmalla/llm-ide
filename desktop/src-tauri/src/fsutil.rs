@@ -149,7 +149,7 @@ pub fn desktop_data_dir() -> Result<PathBuf, String> {
     data_dir_for(current_os(), &|k| std::env::var(k).ok())
 }
 
-fn data_dir_is_explicit() -> bool {
+pub(crate) fn data_dir_is_explicit() -> bool {
     std::env::var("LLMIDE_DESKTOP_DATA_DIR").map(|v| !v.trim().is_empty()).unwrap_or(false)
 }
 

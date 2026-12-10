@@ -150,10 +150,21 @@ impl SecretBackend for OsBackend {
 /// unreadable vault on every launch), so there it is announced on stderr.
 pub fn backend_from_env(value: Option<&str>) -> Result<Box<dyn SecretBackend>, SecretError> {
     let backend = backend_from_env_with(value, true)?;
+    memory_needs_own_data_dir(backend.name(), cfg!(test) || crate::fsutil::data_dir_is_explicit())?;
     if !cfg!(debug_assertions) && backend.name() == "memory" {
         eprintln!("secrets: {BACKEND_ENV}=memory is set: secrets are kept in memory only and are lost when the app exits (meant for tests)");
     }
     Ok(backend)
+}
+
+/// Throwaway in-memory secrets must never meet the real data folder: the core there would get a new vault key, reset
+/// the phone identity (unpairing every phone) and lose every vault secret. So `memory` needs an explicit
+/// `LLMIDE_DESKTOP_DATA_DIR` (the release smoke test sets one); unit tests use their own temp folders.
+fn memory_needs_own_data_dir(backend: &str, own_data_dir: bool) -> Result<(), SecretError> {
+    if backend == "memory" && !own_data_dir {
+        return Err(SecretError::BadBackend("memory without LLMIDE_DESKTOP_DATA_DIR".into()));
+    }
+    Ok(())
 }
 
 /// `allow_memory` false refuses the in-process store (kept for callers that must never use it).
@@ -228,6 +239,13 @@ mod tests {
         fn name(&self) -> &'static str {
             "locked"
         }
+    }
+
+    #[test]
+    fn the_memory_store_never_runs_against_the_real_data_folder() {
+        assert!(matches!(memory_needs_own_data_dir("memory", false), Err(SecretError::BadBackend(_))));
+        assert!(memory_needs_own_data_dir("memory", true).is_ok());
+        assert!(memory_needs_own_data_dir("os", false).is_ok());
     }
 
     #[test]
