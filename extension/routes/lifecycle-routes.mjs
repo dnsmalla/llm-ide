@@ -24,6 +24,7 @@ let busyCheck = isChatTurnInFlight;
 export function setBusyCheckForTesting(fn) { busyCheck = fn ?? isChatTurnInFlight; }
 const isBusyNow = (userId, id) => busyCheck(userId, id);
 import { deleteChatSession, chatSessionExists } from '../kb/chat-sessions.mjs';
+import { staleTalkSessions } from '../kb/host-api-devices.mjs';
 import {
   listWorkingState, purgeWorkingState, enqueueSessionPurge, listSessionPurges,
   completeSessionPurge, failSessionPurge, sessionPurgeStatus, sdkIdsForChats,
@@ -44,6 +45,21 @@ export function purgeChat(userId, chatSessionId, { deleteTranscripts = deleteSdk
   const { purged } = purgeWorkingState(userId, [chatSessionId]);
   deleteChatSession(userId, chatSessionId);
   return { purged, transcripts: ids.length };
+}
+
+/** Talk keeps one day (user decision 2026-12-10): older Talk sessions are deleted, desktop chats never. */
+export const TALK_KEEP_MS = 24 * 60 * 60_000;
+
+/**
+ * Deletes every Talk session last used more than TALK_KEEP_MS ago, through `purgeChat` (transcripts, working state,
+ * rows), so a session with a turn running is skipped and retried by the next sweep. Returns how many were deleted.
+ */
+export function sweepOldTalkSessions({ now = Date.now(), purge = purgeChat, log = console.error } = {}) {
+  let deleted = 0;
+  for (const { userId, id } of staleTalkSessions((now - TALK_KEEP_MS) / 1000)) {
+    try { if (!purge(userId, id).busy) deleted += 1; } catch (err) { log(`[lifecycle] talk retention failed for ${id}:`, err?.message || err); }
+  }
+  return deleted;
 }
 
 /**

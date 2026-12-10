@@ -112,6 +112,16 @@ export function markTalkSession(userId, chatSessionId) {
     .run(userId, String(chatSessionId));
 }
 
+/** Talk sessions of every user last used before `cutoffSec` (chat_sessions.updated_at, seconds), oldest first,
+ *  at most `limit`: the work list of the 1-day Talk retention sweep (routes/lifecycle-routes.mjs). */
+export function staleTalkSessions(cutoffSec, limit = 500) {
+  return getDb().prepare(`
+    SELECT t.user_id AS userId, t.chat_session_id AS id FROM host_api_talk_sessions t
+    JOIN chat_sessions s ON s.id = t.chat_session_id AND s.user_id = t.user_id
+    WHERE s.updated_at < ? ORDER BY s.updated_at LIMIT ?
+  `).all(cutoffSec, limit);
+}
+
 export function isTalkSession(userId, chatSessionId) {
   requireUser(userId);
   return getDb().prepare('SELECT 1 FROM host_api_talk_sessions WHERE user_id = ? AND chat_session_id = ?')

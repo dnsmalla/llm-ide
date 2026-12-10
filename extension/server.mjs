@@ -11,6 +11,7 @@ import { execFile } from 'child_process';
 import path from 'path';
 import fs from 'fs';
 import { handleKB, initFeatureRoutes } from './routes/router.mjs';
+import { sweepOldTalkSessions } from './routes/lifecycle-routes.mjs';
 import { pruneBackups } from './kb/backup-retention.mjs';
 import { clientIp } from './server/route-http.mjs';
 import { agentBusySummary } from './core/agent-busy.mjs';
@@ -1991,6 +1992,12 @@ server.listen(PORT, HOST, () => {
   // either. Never throws — a failure is logged and the first turn retries.
   if (config.enginePrewarm) {
     setImmediate(() => { void prewarmAgentEngine(); });
+  }
+  if (process.env.NODE_ENV !== 'test') {
+    // Talk keeps one day: sweep at start, then hourly (routes/lifecycle-routes.mjs sweepOldTalkSessions).
+    const sweepTalk = () => { try { const n = sweepOldTalkSessions(); if (n) logger.info('talk_retention', { deleted: n }); } catch (e) { logger.warn('talk_retention_failed', { message: e.message }); } };
+    setTimeout(sweepTalk, 30_000).unref();
+    setInterval(sweepTalk, 60 * 60_000).unref();
   }
   if (process.env.NODE_ENV !== 'test' && !config.hub) { // sync is local-mode only
     void import('./routes/sync/scheduler.mjs').then((m) => { syncScheduler = m.startSyncScheduler({ logger }); }).catch((e) => logger.warn('sync_scheduler_failed', { message: e.message }));
