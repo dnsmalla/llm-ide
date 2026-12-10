@@ -122,10 +122,12 @@ test("every allow-listed file still imports the Tauri core (the list only shrink
   assert.deepEqual(stale, [], "remove these from INVOKE_ALLOWED");
 });
 
-test("loop-kit's vendored kit files are byte-identical to ui/kit (a fix to one must reach the other)", { skip: !existsSync(join(REPO, LOOPKIT_VENDOR)) && "loop-kit is not checked out" }, () => {
+test("loop-kit's vendored kit files are identical to ui/kit (a fix to one must reach the other)", { skip: !existsSync(join(REPO, LOOPKIT_VENDOR)) && "loop-kit is not checked out" }, () => {
   const drifted = readdirSync(join(REPO, LOOPKIT_VENDOR)).filter((name) => {
     const ours = join(REPO, "ui/kit/src", name);
-    return !existsSync(ours) || readFileSync(ours, "utf8") !== readFileSync(join(REPO, LOOPKIT_VENDOR, name), "utf8");
+    // Line endings are compared normalised: Windows checkouts may convert the submodule's files differently.
+    const text = (p) => readFileSync(p, "utf8").replace(/\r\n/g, "\n");
+    return !existsSync(ours) || text(ours) !== text(join(REPO, LOOPKIT_VENDOR, name));
   });
   assert.deepEqual(drifted, [], "copy ui/kit/src/<file> into loop-kit/packages/core/src/kit/ (or back) and bump the pin");
 });
