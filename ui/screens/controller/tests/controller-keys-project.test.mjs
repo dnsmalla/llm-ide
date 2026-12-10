@@ -207,6 +207,9 @@ test("a stored step cannot be removed or have its guard fields changed", () => {
   assert.ok(removed?.includes(step.id) && removed.includes("cannot be removed"), removed);
   assert.match(LOOP_DEFINITION.check(editStage(docs, step.id, { severity: step.severity === "advisory" ? "blocking" : "advisory" }), wb), /severity/);
   assert.match(LOOP_DEFINITION.check(editStage(docs, step.id, { enabled: !step.enabled }), wb), /enabled/);
+  for (const [field, value] of [["prompt", "do something else"], ["outputPath", "src/"], ["skillId", "skills/refactor-apply"], ["check", { path: "src/" }]]) {
+    assert.match(LOOP_DEFINITION.check(editStage(docs, step.id, { [field]: value }), wb), new RegExp(field), field);
+  }
   assert.equal(LOOP_DEFINITION.check(withStage(docs, {}), wb), null);
   assert.equal(LOOP_DEFINITION.check(editStage(docs, step.id, { name: "Renamed" }), wb), null);
 });

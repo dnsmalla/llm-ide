@@ -38,7 +38,7 @@ function changedFieldRefusal(stored: LoopDefinition, loop: LoopDefinition): stri
 
 const NOT_A_LOOP = "loop.definition is not a loop definition.";
 const ID_REFUSAL = "loop.definition needs a non-empty id: it names the one loop to add or replace.";
-const STAGE_LOCKED_FIELDS: readonly string[] = ["kind", "severity", "enabled", "allowsRepair", "reviewAfter"];
+const STAGE_EDITABLE_FIELDS: ReadonlySet<string> = new Set(["name"]);
 
 /** Why a value cannot be a loop definition the controller acts on, or null. */
 function valueRefusal(value: unknown): string | null {
@@ -98,7 +98,7 @@ function newLoopRefusal(loop: LoopDefinition): string | null {
   return null;
 }
 
-/** A stored step stays: it cannot be removed, and its kind, severity, enabled, allowsRepair and reviewAfter cannot change. */
+/** A stored step stays. Only its display name is editable; every execution-affecting field is locked. */
 function stageRefusal(loop: LoopDefinition, stored: LoopDefinition): string | null {
   const now = new Map(loop.config.stages.map((s) => [s.id, s]));
   for (const before of stored.config.stages) {
@@ -106,8 +106,10 @@ function stageRefusal(loop: LoopDefinition, stored: LoopDefinition): string | nu
     if (after === undefined) return `step "${before.id}" cannot be removed by the controller.`;
     const was: Record<string, unknown> = { ...before };
     const is: Record<string, unknown> = { ...after };
-    const changed = STAGE_LOCKED_FIELDS.find((field) => !sameValue(was[field], is[field]));
-    if (changed !== undefined) return `step "${before.id}" cannot change "${changed}" by the controller.`;
+    for (const field of [...new Set([...Object.keys(was), ...Object.keys(is)])].sort()) {
+      if (STAGE_EDITABLE_FIELDS.has(field) || sameValue(was[field], is[field])) continue;
+      return `step "${before.id}" cannot change "${field}" by the controller: only its name may change.`;
+    }
   }
   return null;
 }
