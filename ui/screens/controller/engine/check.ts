@@ -76,7 +76,7 @@ function safeReason(evaluate: () => Reason | null): Reason | null {
 }
 
 /** The id of the loop a data step writes, or null. checkPlan counts it only when the step has no problem. */
-function madeLoopId(step: ControllerStep): string | null {
+export function madeLoopId(step: ControllerStep): string | null {
   if (step.type !== "data" || step.key !== "loop.definition") return null;
   return isRecord(step.value) && typeof step.value.id === "string" ? step.value.id : null;
 }

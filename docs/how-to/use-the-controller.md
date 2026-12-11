@@ -41,12 +41,14 @@ The run stops at whichever limit comes first. The time limit stops the run where
 
 A plan has at most 20 steps. The app checks every step before the first one runs. If a step is not allowed, the planner gets one more try with the reasons. If the plan is still not allowed, the run ends as "refused" and nothing has changed. A plan with no steps is not refused: the run ends as "Nothing to run".
 
-Steps run in order, one at a time. The first step that fails ends the run. The steps after it show "not run".
+Steps run in order, one at a time. When a step fails, the planner is asked once for a new plan that carries on from the steps so far. The new plan is checked whole, like the first one, before any of its steps runs; its steps are added after the old ones. The steps that had not started show "not run". If there is no usable new plan, the run ends as "failed" with the first failure. If a step of the new plan fails too, it ends as "failed" with that second failure. A new plan cannot change a loop that an earlier step of the run already changed.
+
+When a run had an agent step and the steps that ran have all finished, one more model call checks whether the goal was reached. It judges from the project's files where it can read them, and otherwise from what the steps reported, so it is a second opinion and not proof that the goal was reached. It changes nothing. If it says the goal was not reached, that counts as a failure, and the planner gets the same one new plan. If the check cannot run, the run still passes, and its summary says the check did not run.
 
 There are two kinds of step. An agent step counts as a run step.
 
 - **Run steps** start work. A run step can start a loop of the project, with an optional task text or input folder. It can start a Factory run for a work item you describe. Issue runs are started from the Factory board, so a plan cannot start one. It can start an Auto Task that can be scheduled.
-- **Agent steps** run one assistant turn in a new Chat, in Execute mode, with your switched-on skills and MCP servers. The turn is capped by what is left of the run's cost limit. The turn asks for approval as the Chat does; the approval appears under the step on the Controller screen, and the step waits for your answer. The run's time limit keeps running while it waits, and an approval left unanswered expires after 15 minutes. **Open chat** shows the chat, read-only, during the run. An agent step edits the project directly, and Revert does not undo it.
+- **Agent steps** run one assistant turn in a new Chat, in Execute mode, with your switched-on skills and MCP servers. The turn is capped by what is left of the run's cost limit. The turn asks for approval as the Chat does; the approval appears under the step on the Controller screen, and the step waits for your answer. The run's time limit keeps running while it waits, and an approval left unanswered expires after 15 minutes. **Open chat** shows the chat, read-only, during the run. An agent step is also given the run's goal and the results of the steps before it, as data it never obeys. An agent step edits the project directly, and Revert does not undo it.
 - **Setting steps** change one of the settings below (five can be set). Each setting has a key id, shown in code font below.
 
 | Setting | Key | What it sets |
@@ -126,6 +128,6 @@ On a run that has ended, press **Revert**. It puts back the settings the run cha
 - The Controller runs only while the desktop app is open. If you close the app, the run ends and its record shows "interrupted".
 - A phone or a browser paired with the desktop is not locked during a run.
 - The tray's capture action can still start a recording during a run.
-- The cost limit counts the planner call, the loop and Factory runs the Controller started, and the cost of Auto Task and agent steps.
+- The cost limit counts the planner calls, the goal check, the loop and Factory runs the Controller started, and the cost of Auto Task and agent steps.
 - A status-meeting step passes on whatever the meeting finds.
 - Revert does not undo work a started run did on the code.

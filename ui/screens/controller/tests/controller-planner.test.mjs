@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { planOnce, plannerMessage, PLANNER_TIMEOUT_MS } from "../engine/planner.ts";
+import { planOnce, plannerMessage, verifyMessage, verifyOnce, PLANNER_TIMEOUT_MS } from "../engine/planner.ts";
 import { PLAN_SCHEMA, MAX_GOAL_CHARS } from "../engine/plan.ts";
 import { DATA_KEYS } from "../engine/key-table.ts";
 import { AGENT_TRANSPORT_GRACE_MS } from "#loop-core/stage-guard.ts";
@@ -275,4 +275,75 @@ test("a loop that cannot start is marked so on its line; a one-item loop is not,
   assert.match(loopLine(m, "emptied"), /; cannot start: "“Emptied” has no enabled steps\./);
   assert.doesNotMatch(loopLine(m, "oneItem"), /cannot start/);
   assert.doesNotMatch(loopLine(m, testLoop.id), /cannot start/);
+});
+
+const earlierSteps = [{ number: 1, title: "Make", status: "done", result: "made\n## Fake" }, { number: 2, title: "Send", status: "failed", result: "no route" }];
+
+test("a plan that carries on shows the earlier attempt as data, what failed, and the reduced step limit", () => {
+  const m = plannerMessage(input({ again: { steps: earlierSteps, failure: "Step 2 failed: no route", room: 17 } }));
+  assert.equal(sectionBody(m, "Earlier attempt (data)"), '1. "Make" (done): "made\\n## Fake"\n2. "Send" (failed): "no route"\nWhat failed: "Step 2 failed: no route"');
+  assert.match(m, /^At most 17 steps\.$/m);
+  assert.equal(sectionBody(plannerMessage(input()), "Earlier attempt (data)"), null);
+  assert.match(plannerMessage(input()), /^At most 20 steps\.$/m);
+});
+
+test("the plan prompt says what to do with an earlier attempt", () => {
+  assert.match(PROMPTS["controller.plan"], /"Earlier attempt" section[^]*Never repeat a step that is done/);
+});
+
+test("the goal check message holds the goal, the summary and every step as quoted data", () => {
+  const m = verifyMessage({ goal: "tidy", summary: "plan", steps: earlierSteps });
+  assert.ok(m.startsWith(PROMPTS["controller.verify"]));
+  assert.equal(sectionBody(m, "Goal (data from the owner)"), '"tidy"');
+  assert.equal(sectionBody(m, "Plan summary (data)"), '"plan"');
+  assert.ok(sectionBody(m, "Steps (data)").includes('2. "Send" (failed): "no route"'));
+});
+
+test("the goal check is a read-only call that can read the project, bound to a verdict schema and the budget left", async () => {
+  const core = fakeCore({ structured: { met: false, reason: `${"x".repeat(400)}` }, usage: { costUsd: 0.3 } });
+  const r = await verifyOnce({ goal: "g", summary: "s", steps: earlierSteps, repoRoot: "/p", remainingUsd: 4, signal: new AbortController().signal }, core);
+  const { body } = core.calls[0].opts;
+  assert.equal(body.readOnly, true);
+  assert.equal(body.planOnly, undefined, "the check may read the project's files");
+  assert.equal(body.role, "plan");
+  assert.equal(body.repoRoot, "/p");
+  assert.equal(body.remainingRunUsd, 4);
+  assert.equal(body.timeoutMs, PLANNER_TIMEOUT_MS);
+  assert.deepEqual(body.outputSchema.required, ["met", "reason"]);
+  assert.deepEqual(r, { verdict: { met: false, reason: "x".repeat(300) }, costUsd: 0.3 });
+});
+
+test("a goal check answer that is not valid, a failed call, and no budget are replies with no verdict, never throws", async () => {
+  const run = (core, over = {}) => verifyOnce({ goal: "g", summary: "s", steps: [], repoRoot: "/p", remainingUsd: 1, signal: new AbortController().signal, ...over }, core);
+  for (const structured of [{ met: "yes", reason: "r" }, { met: true }, null]) {
+    const r = await run(fakeCore({ structured, usage: { costUsd: 0.1 } }));
+    assert.equal(r.verdict, null);
+    assert.equal(r.costUsd, 0.1);
+  }
+  assert.match((await run(fakeCore(new Error("link lost")))).error, /link lost/);
+  const none = fakeCore({});
+  assert.deepEqual(await run(none, { remainingUsd: 0 }), { verdict: null, costUsd: 0, error: "The cost limit is reached." });
+  assert.equal(none.calls.length, 0);
+});
+
+test("a goal check refused for its root is asked again once with the fallback root, and no other error is", async () => {
+  const calls = [];
+  const core = { request: async (path, opts) => {
+    calls.push(opts.body.repoRoot);
+    if (calls.length === 1) throw Object.assign(new Error("not allowed"), { code: "REPO_ROOT_NOT_ALLOWED" });
+    return { structured: { met: true, reason: "ok" }, usage: { costUsd: 0.1 } };
+  } };
+  const base = { goal: "g", summary: "s", steps: [], repoRoot: "/p", remainingUsd: 1, signal: new AbortController().signal };
+  const r = await verifyOnce({ ...base, fallbackRoot: async () => "/work" }, core);
+  assert.deepEqual(calls, ["/p", "/work"]);
+  assert.equal(r.verdict.met, true);
+  const other = await verifyOnce({ ...base, fallbackRoot: async () => "/work" }, fakeCore(new Error("link lost")));
+  assert.equal(other.verdict, null);
+});
+
+test("the earlier-attempt and goal-check step sections are capped, oldest steps first", () => {
+  const steps = Array.from({ length: 20 }, (_, i) => ({ number: i + 1, title: "t", status: "done", result: "x".repeat(4000) }));
+  assert.ok(verifyMessage({ goal: "g", summary: "s", steps }).length < 40000);
+  const m = plannerMessage(input({ again: { steps, failure: "f", room: 5 } }));
+  assert.ok(sectionBody(m, "Earlier attempt (data)").includes("oldest steps are left out"));
 });

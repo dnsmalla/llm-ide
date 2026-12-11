@@ -41,7 +41,7 @@ import type { KeyEnv, KeyWorld } from "./data-keys.ts";
 import { createLive, type ControllerLive, type LiveDeps } from "./live.ts";
 import { listRecords, readRecord, writeRecord, type ControllerLimits, type ControllerRecord } from "./record.ts";
 import { revertChanges, type RevertResult } from "./revert.ts";
-import { planOnce, type ReadList } from "./planner.ts";
+import { planOnce, verifyOnce, type ReadList } from "./planner.ts";
 import { runController, type ControllerDeps, type PlanReply } from "./run.ts";
 import { createStartTarget, type AgentChat, type AgentChatView } from "./targets.ts";
 import { onControllerRunFinished, setControllerBusy } from "./signals.ts";
@@ -161,12 +161,12 @@ async function mcpList(): Promise<ReadList> {
 }
 
 function planFor(projectRoot: string): ControllerDeps["plan"] {
-  return async (goal, world, problems, remainingUsd, signal): Promise<PlanReply> => {
+  return async (goal, world, problems, remainingUsd, signal, again): Promise<PlanReply> => {
     const current = await currentValues(keyEnvFor(projectRoot));
     // The planner runs in the work root; without one (the host call failed) it runs in the project root, as the scheduler does.
     const repoRoot = await invokeHost<string>("loop_work_root").catch(() => projectRoot);
     const [skills, mcp] = await Promise.all([skillList(), mcpList()]);
-    return planOnce({ goal, world, keys: DATA_KEYS, current, problems, skills, mcp, repoRoot, remainingUsd, signal }, core);
+    return planOnce({ goal, world, keys: DATA_KEYS, current, problems, skills, mcp, again, repoRoot, remainingUsd, signal }, core);
   };
 }
 
@@ -273,6 +273,8 @@ function depsFor(projectRoot: string, onChange: (record: ControllerRecord) => vo
     keyEnv,
     world: () => worldFor(fs, keyEnv),
     plan: planFor(projectRoot),
+    // The agent steps worked in the project root, so the check reads it; the core may allow only the work root.
+    verify: (goal, summary, steps, remainingUsd, signal) => verifyOnce({ goal, summary, steps, repoRoot: projectRoot, remainingUsd, signal, fallbackRoot: () => invokeHost<string>("loop_work_root") }, core),
     startTarget: startTargetFor(projectRoot, fs),
     save: (record) => writeRecord(fs, record),
     onChange,

@@ -1,7 +1,7 @@
 // The planner: one read-only model call that writes a plan. The model never runs anything itself; checkPlan and the
 // step runner apply the plan. This module builds the message the model reads and decodes its answer, and never throws.
 import { isRecord } from "../../../kit/src/decode.ts";
-import { hostErrorMessage } from "../../../kit/src/host-error.ts";
+import { hostErrorCode, hostErrorMessage } from "../../../kit/src/host-error.ts";
 import type { CoreClient } from "../../shell/core";
 import { PROMPTS } from "../../tasks/prompts.generated.ts";
 import { TASKS } from "../../tasks/registry.generated.ts";
@@ -12,7 +12,7 @@ import { startRefusal } from "#loop-core/run-manager-loop.ts";
 import { MAX_AGENT_PROMPT_CHARS, MAX_BODY_CHARS, MAX_TASK_CHARS, MAX_TITLE_CHARS, type CheckWorld, type PlanProblem } from "./check.ts";
 import type { DataKey } from "./data-keys.ts";
 import { decodePlan, MAX_GOAL_CHARS, MAX_PLAN_STEPS, PLAN_SCHEMA } from "./plan.ts";
-import type { PlanReply } from "./run.ts";
+import { earlierLines, type EarlierStep, type PlanAgain, type PlanReply, type VerifyReply } from "./run.ts";
 
 /** The longest the agent may plan, in ms. The request body carries it; the transport waits it out. */
 export const PLANNER_TIMEOUT_MS = 10 * 60 * 1000;
@@ -26,6 +26,8 @@ const DESCRIBE_CHARS = 1000;
 /** The most skills and MCP servers the planner is shown; the rest are cut, so a long list cannot grow the prompt. */
 const SKILL_LINES = 60;
 const MCP_LINES = 30;
+/** The earlier steps shown to the planner or the goal check are cut to this many chars in all, oldest first. */
+const EARLIER_CHARS = 20000;
 
 /** One skill or MCP server the planner may use: its name and one line about it. */
 export interface NamedItem { name: string; description: string }
@@ -44,6 +46,8 @@ export interface PlannerContext {
   skills: ReadList;
   /** The MCP servers the user has switched on and consented to. */
   mcp: ReadList;
+  /** Set when the plan carries on after a failure: the steps so far, what failed, and how many steps are left to plan. */
+  again?: PlanAgain;
 }
 
 export interface PlanInput extends PlannerContext {
@@ -118,9 +122,9 @@ function itemLines(list: ReadList, limit: number): string[] {
   return list.items.slice(0, limit).map((item) => `- name ${quoted(item.name, NAME_CHARS)}: ${quoted(item.description, DESCRIBE_CHARS)}`);
 }
 
-function limitLines(): string[] {
+function limitLines(maxSteps: number): string[] {
   return [
-    `At most ${MAX_PLAN_STEPS} steps.`,
+    `At most ${maxSteps} steps.`,
     `An agent prompt: at most ${MAX_AGENT_PROMPT_CHARS} characters.`,
     `A step title: at most ${MAX_TITLE_CHARS} characters.`,
     `A loop task: at most ${MAX_TASK_CHARS} characters.`,
@@ -137,7 +141,7 @@ function problemLines(problems: readonly PlanProblem[]): string[] {
 
 /** The message the planner reads: the prompt frame, then the goal and every list as marked data, then the last refusals. */
 export function plannerMessage(context: PlannerContext): string {
-  const { goal, world, keys, current, problems, skills, mcp } = context;
+  const { goal, world, keys, current, problems, skills, mcp, again } = context;
   const sections = [
     PROMPTS["controller.plan"] ?? "",
     section("Goal (data from the owner)", [quoted(goal, MAX_GOAL_CHARS)]),
@@ -147,8 +151,9 @@ export function plannerMessage(context: PlannerContext): string {
     section("Data keys (data)", keys.flatMap((key) => keyLines(key, current))),
     section("Skills (data)", itemLines(skills, SKILL_LINES)),
     section("MCP servers (data)", itemLines(mcp, MCP_LINES)),
-    section("Limits", limitLines()),
+    section("Limits", limitLines(again?.room ?? MAX_PLAN_STEPS)),
   ];
+  if (again !== undefined) sections.push(section("Earlier attempt (data)", [...earlierLines(again.steps, EARLIER_CHARS), `What failed: ${quoted(again.failure, REASON_CHARS)}`]));
   if (problems.length > 0) sections.push(section("The last plan was refused (data)", problemLines(problems)));
   return sections.join("\n\n");
 }
@@ -180,6 +185,72 @@ export async function planOnce(input: PlanInput, core: Pick<CoreClient, "request
     return { plan: null, costUsd, error: why ? `The planner did not return a plan: ${why}` : "The planner did not return a plan." };
   } catch (error: unknown) {
     return { plan: null, costUsd: spentIn(error), error: hostErrorMessage(error) || "The planner call failed." };
+  }
+}
+
+/** The longest a goal check may take, in ms: the same as the planner. */
+export const VERIFY_TIMEOUT_MS = PLANNER_TIMEOUT_MS;
+/** The verdict's reason is cut to this for the run's summary. */
+const VERDICT_REASON_CHARS = 300;
+const VERDICT_SCHEMA = {
+  type: "object",
+  properties: { met: { type: "boolean" }, reason: { type: "string" } },
+  required: ["met", "reason"],
+};
+
+export interface VerifyInput {
+  goal: string;
+  summary: string;
+  steps: readonly EarlierStep[];
+  repoRoot: string;
+  remainingUsd: number;
+  signal: AbortSignal;
+  /** Another root to try once when the core refuses `repoRoot` (it is not on the user's repo allow-list). */
+  fallbackRoot?: () => Promise<string>;
+}
+
+/** The message the goal check reads: the prompt, then the goal, the plan's summary and every step as marked data. */
+export function verifyMessage(input: Pick<VerifyInput, "goal" | "summary" | "steps">): string {
+  return [
+    PROMPTS["controller.verify"] ?? "",
+    section("Goal (data from the owner)", [quoted(input.goal, MAX_GOAL_CHARS)]),
+    section("Plan summary (data)", [quoted(input.summary, REASON_CHARS)]),
+    section("Steps (data)", earlierLines(input.steps, EARLIER_CHARS)),
+  ].join("\n\n");
+}
+
+/** Judges once whether the goal was reached, read-only but with the project's files. Never throws: a failed call or a bad answer is `error`. */
+export async function verifyOnce(input: VerifyInput, core: Pick<CoreClient, "request">): Promise<VerifyReply> {
+  if (!(input.remainingUsd > 0)) return { verdict: null, costUsd: 0, error: "The cost limit is reached." };
+  const ask = (repoRoot: string): Promise<AgentRunReply> => core.request<AgentRunReply>("/kb/loop/agent-run", {
+    method: "POST",
+    body: {
+      message: verifyMessage(input),
+      repoRoot,
+      role: "plan",
+      readOnly: true,
+      outputSchema: VERDICT_SCHEMA,
+      remainingRunUsd: input.remainingUsd,
+      timeoutMs: VERIFY_TIMEOUT_MS,
+    },
+    timeoutMs: VERIFY_TIMEOUT_MS + AGENT_TRANSPORT_GRACE_MS,
+    signal: input.signal,
+  });
+  try {
+    // The project root is where the agent steps worked, but only a registered repository is allowed as a root: ask for the
+    // work root (as the planner does) when the core refuses the project root.
+    const reply = await ask(input.repoRoot).catch(async (error: unknown) => {
+      if (hostErrorCode(error) !== "REPO_ROOT_NOT_ALLOWED" || input.fallbackRoot === undefined) throw error;
+      return ask(await input.fallbackRoot());
+    });
+    const costUsd = reply.usage?.costUsd ?? 0;
+    const answer = reply.structured;
+    if (isRecord(answer) && typeof answer.met === "boolean" && typeof answer.reason === "string") {
+      return { verdict: { met: answer.met, reason: answer.reason.replace(/\s+/g, " ").trim().slice(0, VERDICT_REASON_CHARS) }, costUsd };
+    }
+    return { verdict: null, costUsd, error: "The check did not return a valid answer." };
+  } catch (error: unknown) {
+    return { verdict: null, costUsd: spentIn(error), error: hostErrorMessage(error) || "The check call failed." };
   }
 }
 

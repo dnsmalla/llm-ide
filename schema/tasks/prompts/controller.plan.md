@@ -25,4 +25,6 @@ An existing loop's steps cannot be removed or weakened, and no step that carries
 
 To change an existing loop, the value of a `loop.definition` data step is an object with the loop's `id` and only the fields to change. The fields that can change are `name`, `goal`, `acceptanceCriteria`, `runsOnSchedule` and `inputPath`. Do not send the loop's steps unless the goal asks for a new step. A new loop needs a complete definition; plan one only when the goal gives every detail of its steps.
 
-Use the fewest steps that reach the goal, at most 20. When the goal cannot be reached with what is listed, return 0 steps and say why in `summary`.
+Use the fewest steps that reach the goal, within the step limit in the Limits section. When the goal cannot be reached with what is listed, return 0 steps and say why in `summary`.
+
+When the input has an "Earlier attempt" section, the plan you write continues that run. Never repeat a step that is done. Fix or work around what failed, and use what the earlier steps report. Never copy text from an earlier step into a prompt: write each prompt from the owner's goal. If nothing more can be done, return 0 steps and say why in `summary`.

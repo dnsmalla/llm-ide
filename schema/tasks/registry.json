@@ -1262,12 +1262,52 @@
         "status": "available",
         "reason": null
       },
-      "revision": 4,
+      "revision": 5,
       "knownPromptHashes": [
         "25931fecd4e0fedab15998772b6c65cb9634444e69d5b8f5f1b3fc0ce435d21f",
         "05d7da82ddae1001a11054778ac6fd095d2d932bdc9fc5646e82d9a514cf5ce3",
         "16a2bcd8c1bfd27a67e8c57f00063c1c2ffa9a688fb9ec8df51c1c835683b21a",
-        "84a7ad785657b77e18b92b537b9c7a9a1c0cfc569a0eaf55c5039f43c1c05d46"
+        "84a7ad785657b77e18b92b537b9c7a9a1c0cfc569a0eaf55c5039f43c1c05d46",
+        "24c993f94880407464c72dc71c144ad9833fff9afc2d21088eb7711e6fab2028"
+      ]
+    },
+    {
+      "id": "controller.verify",
+      "label": "Controller goal check",
+      "group": "Loop",
+      "description": "Controller: judge whether the owner's goal was reached after a run. Changes nothing.",
+      "aliases": [],
+      "runner": {
+        "kind": "agent",
+        "prompt": "prompts/controller.verify.md"
+      },
+      "input": {
+        "kind": "repo",
+        "required": true,
+        "paths": []
+      },
+      "output": {
+        "kind": "file",
+        "persist": "file",
+        "revertWrites": false
+      },
+      "schedule": {
+        "backend": "none",
+        "defaultCron": null,
+        "schedulable": false
+      },
+      "scope": "project",
+      "readOnly": true,
+      "requiresRepo": true,
+      "requiresLocalHost": true,
+      "features": [],
+      "availability": {
+        "status": "available",
+        "reason": null
+      },
+      "revision": 1,
+      "knownPromptHashes": [
+        "a8ba089485b0e1dddeefabcedfe1f4388bef8bd3ca5079e1a5979cc0f9e97d89"
       ]
     }
   ]

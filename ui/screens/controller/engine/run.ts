@@ -1,10 +1,11 @@
 // The step runner: asks the planner for a plan, has fixed code check it, then runs its steps in order with no person
 // in the loop, saving the record after every step. Every run ends in a record: runController never throws, because
 // the record is the only evidence of what changed.
+import { isRecord } from "../../../kit/src/decode.ts";
 import { hostErrorMessage } from "../../../kit/src/host-error.ts";
-import { checkPlan, type CheckWorld, type PlanProblem } from "./check.ts";
+import { checkPlan, madeLoopId, type CheckWorld, type PlanProblem } from "./check.ts";
 import { sameValue, type DataKey, type KeyEnv } from "./data-keys.ts";
-import type { ControllerPlan, ControllerStep, RunTarget } from "./plan.ts";
+import { MAX_PLAN_STEPS, type ControllerPlan, type ControllerStep, type RunTarget } from "./plan.ts";
 import {
   changeValueFits,
   MAX_LOG_LINES,
@@ -20,6 +21,47 @@ export interface StepOutcome {
   note: string;
   runId?: string | null;
   costUsd?: number | null;
+  /** What later steps are given of this step: an agent step's reply text; absent for the others, whose note is used. */
+  result?: string;
+}
+
+/** A step's result is cut to this many chars wherever it is carried to a later step, the planner or the goal check. */
+export const RESULT_CHARS = 4000;
+
+/** One step of this run as a later step, the planner or the goal check reads it. Kept in memory only. */
+export interface EarlierStep {
+  number: number;
+  title: string;
+  status: StepRecord["status"];
+  result: string;
+}
+
+/** One earlier step as a line of marked data. Free text is JSON, so it cannot start a line of its own. */
+function earlierLine(step: EarlierStep): string {
+  return `${step.number}. ${JSON.stringify(step.title)} (${step.status}): ${JSON.stringify(step.result.slice(0, RESULT_CHARS))}`;
+}
+
+/** The lines for `steps`; past `cap` chars the OLDEST lines are dropped (the newest is always kept), and a line says so. */
+export function earlierLines(steps: readonly EarlierStep[], cap = Infinity): string[] {
+  const lines = steps.map(earlierLine);
+  let from = 0;
+  while (from < lines.length - 1 && lines.slice(from).join("\n").length > cap) from += 1;
+  return from === 0 ? lines : [`(The ${from} oldest steps are left out.)`, ...lines.slice(from)];
+}
+
+/** What the planner is told when it is asked for a plan that carries on after a failure. */
+export interface PlanAgain {
+  steps: readonly EarlierStep[];
+  failure: string;
+  /** The most steps the new plan may have: the record's plan must stay decodable. */
+  room: number;
+}
+
+/** The goal check's answer: a verdict, or null with the reason there is none. */
+export interface VerifyReply {
+  verdict: { met: boolean; reason: string } | null;
+  costUsd: number;
+  error?: string;
 }
 
 export interface PlanReply {
@@ -31,6 +73,9 @@ export interface PlanReply {
 /** What a step starter is told: the step's title, and how to show its progress on the step (its note, its run id). */
 export interface StepContext {
   title: string;
+  /** The run's goal, and the steps before this one: what an agent step is told besides its own prompt. */
+  goal: string;
+  earlier: readonly EarlierStep[];
   /** The run's cost left when the step starts: the most the step may spend. */
   budgetUsd: number;
   progress(patch: Partial<Pick<StepRecord, "note" | "runId">>): void;
@@ -47,7 +92,10 @@ export interface ControllerDeps {
     problems: readonly PlanProblem[],
     remainingUsd: number,
     signal: AbortSignal,
+    again?: PlanAgain,
   ): Promise<PlanReply>;
+  /** One read-only judgement of whether the goal was reached. Never throws. */
+  verify(goal: string, summary: string, steps: readonly EarlierStep[], remainingUsd: number, signal: AbortSignal): Promise<VerifyReply>;
   /** Starts the target and resolves when the run it started has ended. */
   startTarget(target: RunTarget, signal: AbortSignal, step: StepContext): Promise<StepOutcome>;
   save(record: ControllerRecord): Promise<void>;
@@ -64,6 +112,11 @@ export interface ControllerInput {
 
 /** The planner is asked once, then once more with the problems of the first plan. */
 const PLAN_ATTEMPTS = 2;
+/** After a failure the planner is asked once more per run, never again. */
+const MAX_REPLANS = 1;
+/** The step outcome the run reads before carrying on: all well (with a note the summary adds), a failure, or an ended run. */
+type Stage = { kind: "ok"; note: string } | { kind: "failed"; summary: string } | { kind: "ended" };
+const ENDED: Stage = { kind: "ended" };
 
 type DataStep = Extract<ControllerStep, { type: "data" }>;
 
@@ -72,6 +125,8 @@ interface RunContext {
   readonly input: ControllerInput;
   readonly deps: ControllerDeps;
   readonly record: ControllerRecord;
+  /** Each step's result by index; in memory only, a run does not resume. */
+  readonly results: string[];
 }
 
 /** How a run ends: its status and the one sentence the record shows. */
@@ -180,10 +235,11 @@ async function endRun(ctx: RunContext, ending: Ending): Promise<void> {
 async function askPlanner(
   ctx: RunContext,
   problems: readonly PlanProblem[],
+  again?: PlanAgain,
 ): Promise<{ reply: PlanReply; world: CheckWorld }> {
   const world = await ctx.deps.world();
   const remainingUsd = ctx.input.limits.usd - ctx.record.costUsd;
-  const reply = await ctx.deps.plan(ctx.input.goal, world, problems, remainingUsd, ctx.input.signal);
+  const reply = await ctx.deps.plan(ctx.input.goal, world, problems, remainingUsd, ctx.input.signal, again);
   ctx.record.costUsd += costOf(reply.costUsd);
   return { reply, world };
 }
@@ -194,10 +250,22 @@ async function acceptPlan(ctx: RunContext, plan: ControllerPlan): Promise<boolea
   record.plan = plan;
   record.problems = [];
   record.status = "running";
-  record.steps = plan.steps.map(
-    (): StepRecord => ({ status: "pending", note: "", runId: null, costUsd: null }),
-  );
+  record.steps = plan.steps.map(pendingStep);
   report(ctx, `Plan accepted: ${plan.steps.length} steps.`);
+  return saveRecord(ctx);
+}
+
+function pendingStep(): StepRecord {
+  return { status: "pending", note: "", runId: null, costUsd: null };
+}
+
+/** Appends a new plan's steps to the run's plan and record, indexes aligned, and saves it. False when the save failed. */
+async function appendPlan(ctx: RunContext, plan: ControllerPlan): Promise<boolean> {
+  const { record } = ctx;
+  record.plan = { summary: plan.summary, steps: [...(record.plan?.steps ?? []), ...plan.steps] };
+  record.problems = [];
+  record.steps.push(...plan.steps.map(pendingStep));
+  report(ctx, `New plan accepted: ${plan.steps.length} more steps.`);
   return saveRecord(ctx);
 }
 
@@ -216,44 +284,69 @@ function refusalSummary(problems: readonly PlanProblem[], world: CheckWorld | nu
   return problemLine(first);
 }
 
+/** A re-plan may not change a loop an earlier step of the run already changed: one change per loop for the whole run, or a
+ * loop the run made without a schedule could be put on one. */
+function repeatedLoops(ctx: RunContext, plan: ControllerPlan, again: PlanAgain | undefined): PlanProblem[] {
+  if (again === undefined) return [];
+  const changed = new Set(ctx.record.changes.filter((c) => c.key === "loop.definition" && isRecord(c.after)).map((c) => (c.after as Record<string, unknown>).id));
+  return plan.steps.flatMap((step, i) => {
+    const id = madeLoopId(step);
+    return id !== null && changed.has(id) ? [{ step: i + 1, reason: "A loop can be changed only once in a run." }] : [];
+  });
+}
+
+/** What asking for a plan came to: a checked plan, a run that already ended, or no usable plan with the ending a first plan gets. */
+type Planned =
+  | { kind: "plan"; plan: ControllerPlan; world: CheckWorld }
+  | { kind: "ended" }
+  | { kind: "none"; ending: Ending };
+
 /**
- * Asks for a plan and checks it. Returns the plan to run with the world it was checked against, or null once the run
- * has ended.
+ * Asks for a plan and checks it, with one more try on problems. The check is the security boundary: a plan is returned
+ * only whole and checked. With `again` (a re-plan) the record's plan is left alone and no usable plan is `none`, for the
+ * caller to turn into the failure it already has.
  */
-async function planChecked(ctx: RunContext): Promise<{ plan: ControllerPlan; world: CheckWorld } | null> {
+async function planChecked(ctx: RunContext, again?: PlanAgain): Promise<Planned> {
+  const room = again?.room ?? MAX_PLAN_STEPS;
   let problems: PlanProblem[] = [];
   let shownWorld: CheckWorld | null = null;
   for (let attempt = 1; attempt <= PLAN_ATTEMPTS; attempt += 1) {
     // Each attempt's problems replace the last ones: a problem list from an earlier attempt must not outlive it.
     ctx.record.problems = [];
-    report(ctx, attempt === 1 ? "Asking the planner for a plan." : "Asking the planner once more.");
-    const { reply, world } = await askPlanner(ctx, problems);
+    report(ctx, attempt > 1 ? "Asking the planner once more." : again === undefined ? "Asking the planner for a plan." : "Asking the planner for a new plan.");
+    const { reply, world } = await askPlanner(ctx, problems, again);
     shownWorld = world;
     const abort = abortEnding(ctx.input.signal);
     if (abort !== null) {
       await endRun(ctx, abort);
-      return null;
+      return { kind: "ended" };
     }
-    ctx.record.plan = reply.plan;
+    if (again === undefined) ctx.record.plan = reply.plan;
     if (reply.plan === null) {
       // A planning call that found no budget left ends as a limit, not as a refusal.
-      await endRun(ctx, stopEnding(ctx) ?? { status: "refused", summary: textOr(reply.error, "The plan was refused.") });
-      return null;
+      // A re-plan that finds no budget is a planning failure: the run ends as the failure it already has.
+      const limit = again === undefined ? stopEnding(ctx) : null;
+      if (limit !== null) {
+        await endRun(ctx, limit);
+        return { kind: "ended" };
+      }
+      return { kind: "none", ending: { status: "refused", summary: textOr(reply.error, "The plan was refused.") } };
     }
     if (reply.plan.steps.length === 0) {
-      await endRun(ctx, { status: "nothing", summary: textOr(reply.plan.summary, "No step fits this goal.") });
-      return null;
+      return { kind: "none", ending: { status: "nothing", summary: textOr(reply.plan.summary, "No step fits this goal.") } };
     }
-    problems = checkPlan(reply.plan, world, ctx.deps.keys);
-    ctx.record.problems = problems;
-    if (problems.length === 0) return { plan: reply.plan, world };
+    const tooMany = again !== undefined && reply.plan.steps.length > room ? [{ step: 0, reason: `The plan may have at most ${room} steps.` }] : [];
+    problems = [...tooMany, ...repeatedLoops(ctx, reply.plan, again), ...checkPlan(reply.plan, world, ctx.deps.keys)];
+    // The screen shows the problems beside the whole record, so a re-plan's step numbers are moved past the old steps.
+    const offset = again === undefined ? 0 : MAX_PLAN_STEPS - room;
+    ctx.record.problems = problems.map((p) => (p.step === 0 ? p : { ...p, step: p.step + offset }));
+    if (problems.length === 0) return { kind: "plan", plan: reply.plan, world };
     if (attempt < PLAN_ATTEMPTS) {
       report(ctx, `The plan has ${problems.length} problem(s); the planner gets one more try.`);
     }
   }
   report(ctx, `Plan refused. ${problems.map(problemLine).join(" ")}`);
-  await endRun(ctx, { status: "refused", summary: refusalSummary(problems, shownWorld) });
-  return null;
+  return { kind: "none", ending: { status: "refused", summary: refusalSummary(problems, shownWorld) } };
 }
 
 /** Puts back what was stored before a write: the old value, or nothing stored when there was none. */
@@ -387,7 +480,8 @@ async function performStep(
   if (step.type === "run") {
     const progress = (patch: Partial<Pick<StepRecord, "note" | "runId">>): void => setStep(ctx, index, patch);
     const budgetUsd = ctx.input.limits.usd - ctx.record.costUsd;
-    return ctx.deps.startTarget(step.target, ctx.input.signal, { title: step.title, budgetUsd, progress });
+    const { goal } = ctx.input;
+    return ctx.deps.startTarget(step.target, ctx.input.signal, { title: step.title, goal, earlier: earlierSteps(ctx, index), budgetUsd, progress });
   }
   return writeData(ctx, number, step, world);
 }
@@ -401,6 +495,7 @@ async function runStep(ctx: RunContext, index: number, step: ControllerStep, wor
     (error: unknown): StepOutcome => failure(errorText(error)),
   );
   ctx.record.costUsd += costOf(outcome.costUsd);
+  ctx.results[index] = textOr(outcome.result ?? outcome.note, outcome.ok ? "done" : "failed");
   setStep(ctx, index, {
     status: outcome.ok ? "done" : "failed",
     note: outcome.note,
@@ -415,25 +510,121 @@ function failedSummary(number: number, note: string): string {
   return note === "" ? `Step ${number} failed.` : `Step ${number} failed: ${note}`;
 }
 
-/** Runs the accepted plan's steps in order. Ends the run at the first failed step, a stop, or a limit. */
-async function runSteps(ctx: RunContext, plan: ControllerPlan, world: CheckWorld): Promise<void> {
-  const last = plan.steps.length - 1;
-  for (const [index, step] of plan.steps.entries()) {
+/** The steps before `upTo`, as a later step, the planner or the goal check reads them. */
+function earlierSteps(ctx: RunContext, upTo: number, byNote = false): EarlierStep[] {
+  const steps = ctx.record.plan?.steps ?? [];
+  return ctx.record.steps.slice(0, upTo).map((s, i) => ({ number: i + 1, title: steps[i]?.title ?? "", status: s.status, result: byNote ? s.note : ctx.results[i] ?? "" }));
+}
+
+/** Runs the plan's steps from `from`, in order. A failed step is a result for the caller; a stop or a limit ends the run. */
+async function runSteps(ctx: RunContext, from: number, world: CheckWorld): Promise<Stage> {
+  const steps = ctx.record.plan?.steps ?? [];
+  for (let index = from; index < steps.length; index += 1) {
     const ending = stopEnding(ctx);
     if (ending !== null) {
       await endRun(ctx, ending);
-      return;
+      return ENDED;
     }
-    const outcome = await runStep(ctx, index, step, world);
+    const outcome = await runStep(ctx, index, steps[index]!, world);
     if (!outcome.ok) {
       // A step that failed because the run was stopped or limited ends the run by that rule, not as a failure.
-      const ended = abortEnding(ctx.input.signal) ?? { status: "failed", summary: failedSummary(index + 1, outcome.note) };
-      await endRun(ctx, ended);
+      const abort = abortEnding(ctx.input.signal);
+      if (abort === null) return { kind: "failed", summary: failedSummary(index + 1, outcome.note) };
+      await endRun(ctx, abort);
+      return ENDED;
+    }
+    if (index < steps.length - 1 && !(await saveRecord(ctx))) return ENDED;
+  }
+  return { kind: "ok", note: "" };
+}
+
+/** A run with an agent step ends with one read-only judgement of the goal: the agent step is the only kind that verifies
+ * nothing itself. A check that cannot run never fails the run. */
+async function goalCheck(ctx: RunContext): Promise<Stage> {
+  const { record } = ctx;
+  const worked = record.plan?.steps.some((s) => s.type === "run" && s.target.kind === "agent");
+  if (!worked) return { kind: "ok", note: "" };
+  // The check can take minutes: what the steps did is on disk before it starts.
+  if (!(await saveRecord(ctx))) return ENDED;
+  report(ctx, "Checking whether the goal was reached.");
+  const reply = await ctx.deps
+    .verify(ctx.input.goal, record.plan?.summary ?? "", earlierSteps(ctx, record.steps.length), ctx.input.limits.usd - record.costUsd, ctx.input.signal)
+    .catch((error: unknown): VerifyReply => ({ verdict: null, costUsd: 0, error: errorText(error) }));
+  record.costUsd += costOf(reply.costUsd);
+  const abort = abortEnding(ctx.input.signal);
+  if (abort !== null) {
+    await endRun(ctx, abort);
+    return ENDED;
+  }
+  const { verdict } = reply;
+  if (verdict === null) {
+    const note = `The goal check did not run: ${textOr(reply.error, "no valid answer.")}`;
+    report(ctx, note);
+    return { kind: "ok", note };
+  }
+  report(ctx, `Goal check: ${verdict.met ? "met" : "not met"}. ${verdict.reason}`);
+  return verdict.met ? { kind: "ok", note: `Goal check: ${verdict.reason}` } : { kind: "failed", summary: `The goal check did not pass: ${verdict.reason}` };
+}
+
+/** After a failure: asks the planner for a plan that carries on and appends it once it has passed the whole check.
+ * Returns where the new steps start, "ended" when the run ended, or null when there is no new plan. */
+async function replan(ctx: RunContext, failure: string): Promise<{ from: number; world: CheckWorld } | "ended" | null> {
+  const { record } = ctx;
+  const room = MAX_PLAN_STEPS - record.steps.length;
+  if (room <= 0 || record.costUsd >= ctx.input.limits.usd) {
+    report(ctx, `No new plan: ${room <= 0 ? "the plan has no room for more steps." : "the cost limit is reached."}`);
+    return null;
+  }
+  // The steps still pending are superseded by the new plan.
+  record.steps.forEach((s, i) => {
+    if (s.status === "pending") setStep(ctx, i, { status: "notRun" });
+  });
+  if (!(await saveRecord(ctx))) return "ended";
+  // The planner reads each step's short note, not its full result: a result may hold text from outside the run.
+  // A world or planner call that throws is no new plan, not a new failure: the run ends with the one it already has.
+  let planned: Planned;
+  try {
+    planned = await planChecked(ctx, { steps: earlierSteps(ctx, record.steps.length, true), failure, room });
+  } catch (error: unknown) {
+    const abort = abortEnding(ctx.input.signal);
+    if (abort !== null) {
+      await endRun(ctx, abort);
+      return "ended";
+    }
+    planned = { kind: "none", ending: { status: "failed", summary: errorText(error) } };
+  }
+  if (planned.kind === "ended") return "ended";
+  if (planned.kind === "none") {
+    record.problems = [];
+    report(ctx, `No new plan: ${planned.ending.summary}`);
+    return null;
+  }
+  const from = record.steps.length;
+  return (await appendPlan(ctx, planned.plan)) ? { from, world: planned.world } : "ended";
+}
+
+/** Runs the accepted plan, checks the goal, and gives a failure one re-plan. Every way out has ended the run. */
+async function driveRun(ctx: RunContext, firstWorld: CheckWorld): Promise<void> {
+  let world = firstWorld;
+  let from = 0;
+  for (let replans = 0; ; replans += 1) {
+    const ran = await runSteps(ctx, from, world);
+    const stage = ran.kind === "ok" ? await goalCheck(ctx) : ran;
+    if (stage.kind === "ended") return;
+    if (stage.kind === "ok") {
+      const done = ctx.record.steps.filter((s) => s.status === "done").length;
+      const finished = replans === 0 ? `All ${done} steps finished.` : `The new plan finished (${ctx.record.steps.length - from} steps).`;
+      await endRun(ctx, { status: "passed", summary: `${finished}${stage.note === "" ? "" : ` ${stage.note}`}` });
       return;
     }
-    if (index < last && !(await saveRecord(ctx))) return;
+    const next = replans < MAX_REPLANS ? await replan(ctx, stage.summary) : null;
+    if (next === "ended") return;
+    if (next === null) {
+      await endRun(ctx, { status: "failed", summary: stage.summary });
+      return;
+    }
+    ({ from, world } = next);
   }
-  await endRun(ctx, { status: "passed", summary: `All ${plan.steps.length} steps finished.` });
 }
 
 /** Runs one goal from planning to its end. Every outcome is a record: a refused, stopped, limited, failed or passed run
@@ -448,12 +639,13 @@ export async function runController(input: ControllerInput, deps: ControllerDeps
     { id: input.id, goal: input.goal, projectRoot: input.projectRoot, limits: input.limits },
     deps.now(),
   );
-  const ctx: RunContext = { input, deps, record };
+  const ctx: RunContext = { input, deps, record, results: [] };
   try {
     // Saved before planning, so a run the app is closed during is on disk as far as it got.
     if (await saveRecord(ctx)) {
-      const checked = await planChecked(ctx);
-      if (checked !== null && (await acceptPlan(ctx, checked.plan))) await runSteps(ctx, checked.plan, checked.world);
+      const planned = await planChecked(ctx);
+      if (planned.kind === "none") await endRun(ctx, planned.ending);
+      else if (planned.kind === "plan" && (await acceptPlan(ctx, planned.plan))) await driveRun(ctx, planned.world);
     }
   } catch (error: unknown) {
     // A call that rejects because the run was stopped or limited ends by that rule, not as a failure.
