@@ -24,7 +24,7 @@ const { readRegistry, writeRegistry, isValidLlmSource, seedBuiltinOnce,
   countDiscoveryAgents, listDiscoveryAgents, countDiscoveryHooks, listDiscoveryHooks,
   countDiscoveryCommands, listDiscoveryCommands, countDiscoveryTemplates, listDiscoveryTemplates,
   countDiscoveryMcpServers, listDiscoveryMcpServers,
-  sourceDiscoveryDetail, invalidDiscoverySkills } =
+  sourceDiscoveryDetail, invalidDiscoverySkills, findSkills } =
   await import('../llm-sources/registry.mjs');
 const { listEnabled } = await import('../llm-sources/state.mjs');
 
@@ -35,7 +35,7 @@ test('isValidLlmSource accepts registry.yaml or plugin.json+skills/', () => {
   fs.mkdirSync(path.join(cp, '.claude-plugin'), { recursive: true });
   fs.writeFileSync(path.join(cp, '.claude-plugin', 'plugin.json'), '{"name":"x"}');
   assert.ok(isValidLlmSource(cp));
-  assert.ok(!isValidLlmSource(tmpRoot)); // no markers
+  assert.ok(!isValidLlmSource(fs.mkdtempSync(path.join(tmpRoot, 'none-')))); // no markers
 });
 
 test('isValidLlmSource also accepts an agents/-only or hooks-manifest-only directory', () => {
@@ -125,31 +125,34 @@ test('countDiscoverySkills counts skills/ + runtime/ SKILL.md', () => {
   assert.equal(countDiscoverySkills(fakeRepo), 2);
 });
 
-test('a plugin manifest that puts its skills in ./.claude/skills/ is read there (git skill kits)', () => {
-  const kit = path.join(tmpRoot, 'kit-claude-skills');
-  for (const n of ['modeling', 'rigging']) {
-    fs.mkdirSync(path.join(kit, '.claude', 'skills', n), { recursive: true });
-    fs.writeFileSync(path.join(kit, '.claude', 'skills', n, 'SKILL.md'), `---\nname: ${n}\ndescription: d\n---\n`);
-  }
-  // A repeated metadata key (seen in a real kit) must not hide the skill.
-  fs.mkdirSync(path.join(kit, '.claude', 'skills', 'director'), { recursive: true });
-  fs.writeFileSync(path.join(kit, '.claude', 'skills', 'director', 'SKILL.md'), '---\nname: director\ndescription: d\nmetadata:\n  role: a\n  role: b\n---\n');
-  fs.mkdirSync(path.join(kit, '.claude', 'skills', 'broken'), { recursive: true });
-  fs.writeFileSync(path.join(kit, '.claude', 'skills', 'broken', 'SKILL.md'), 'no frontmatter');
-  fs.mkdirSync(path.join(kit, '.claude-plugin'), { recursive: true });
-  fs.writeFileSync(path.join(kit, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'kit', skills: './.claude/skills/' }));
-  assert.ok(isValidLlmSource(kit));
-  assert.equal(countDiscoverySkills(kit), 4);
-  assert.deepEqual(invalidDiscoverySkills(kit), ['.claude/skills/broken/SKILL.md']);
-  // A manifest path that leaves the kit (traversal, or a symlink to elsewhere) is ignored.
+test('skills are found anywhere from the repository root (a git URL is all a kit needs)', () => {
+  const kit = path.join(tmpRoot, 'kit-anywhere');
+  const skill = (rel, name = path.basename(rel), body = `---\nname: ${name}\ndescription: d\n---\n`) => {
+    fs.mkdirSync(path.join(kit, rel), { recursive: true });
+    fs.writeFileSync(path.join(kit, rel, 'SKILL.md'), body);
+  };
+  skill('.claude/skills/modeling');
+  skill('.cursor/skills/modeling'); // the same skill shipped twice: counted once
+  skill('plugins/art/skills/rigging');
+  skill('top-level');
+  skill('top-level/references/inner'); // inside a skill: not a skill of its own
+  skill('node_modules/pkg/skills/vendored'); // dependencies are never searched
+  skill('.claude/skills/director', 'director', '---\nname: director\ndescription: d\nmetadata:\n  role: a\n  role: b\n---\n');
+  skill('.claude/skills/broken', 'broken', 'no frontmatter');
   const outside = path.join(tmpRoot, 'outside-skills');
   fs.mkdirSync(path.join(outside, 'leak'), { recursive: true });
   fs.writeFileSync(path.join(outside, 'leak', 'SKILL.md'), '---\nname: leak\ndescription: d\n---\n');
-  fs.symlinkSync(outside, path.join(kit, 'linked'));
-  for (const skills of ['../outside-skills', './linked', './.claude/../../outside-skills', ['./linked']]) {
-    fs.writeFileSync(path.join(kit, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'kit', skills }));
-    assert.equal(countDiscoverySkills(kit), 0, JSON.stringify(skills));
-  }
+  fs.symlinkSync(outside, path.join(kit, 'linked')); // symbolic links are never followed
+  assert.ok(isValidLlmSource(kit), 'skills alone make a kit valid');
+  assert.deepEqual(findSkills(kit).map((s) => s.name).sort(), ['broken', 'director', 'modeling', 'rigging', 'top-level']);
+  assert.equal(findSkills(kit).find((s) => s.name === 'modeling').dir, path.join(kit, '.claude', 'skills', 'modeling'));
+  assert.equal(countDiscoverySkills(kit), 5);
+  assert.deepEqual(invalidDiscoverySkills(kit), ['.claude/skills/broken/SKILL.md']);
+
+  const single = path.join(tmpRoot, 'single-skill-repo');
+  fs.mkdirSync(single, { recursive: true });
+  fs.writeFileSync(path.join(single, 'SKILL.md'), '---\nname: solo\ndescription: d\n---\n');
+  assert.deepEqual(findSkills(single).map((s) => s.name), ['single-skill-repo']);
 });
 
 test('countDiscoveryAgents + listDiscoveryAgents read agents/*.md frontmatter', () => {
@@ -353,8 +356,45 @@ test('normalizeGitUrl rejects unsafe schemes and localhost, accepts https', () =
   assert.ok(!normalizeGitUrl('not a url').ok);
 });
 
+test('normalizeGitUrl takes what a user pastes: owner/repo and browser page links', () => {
+  assert.deepEqual(normalizeGitUrl('arjun988/blender-skills'), { ok: true, url: 'https://github.com/arjun988/blender-skills' });
+  assert.deepEqual(normalizeGitUrl('https://github.com/o/r/'), { ok: true, url: 'https://github.com/o/r' });
+  assert.deepEqual(normalizeGitUrl('https://github.com/o/r.git'), { ok: true, url: 'https://github.com/o/r' });
+  assert.deepEqual(normalizeGitUrl('https://github.com/o/r/tree/dev/.claude/skills'), { ok: true, url: 'https://github.com/o/r', ref: 'dev' });
+  assert.deepEqual(normalizeGitUrl('https://github.com/o/r/blob/main/README.md#top'), { ok: true, url: 'https://github.com/o/r', ref: 'main' });
+  assert.deepEqual(normalizeGitUrl('https://gitlab.com/g/sub/r/-/tree/v2/skills'), { ok: true, url: 'https://gitlab.com/g/sub/r', ref: 'v2' });
+  assert.ok(!normalizeGitUrl('../etc').ok);
+});
+
+test('addSource clones a pasted page link at its branch, and records the default branch when none is named', async () => {
+  const clones = [];
+  __setGitRunner(async (_bin, args) => {
+    if (args[0] === 'clone') {
+      clones.push(args);
+      const dest = args[args.length - 1];
+      fs.mkdirSync(path.join(dest, '.claude', 'skills', 'x'), { recursive: true });
+      fs.writeFileSync(path.join(dest, '.claude', 'skills', 'x', 'SKILL.md'), '---\nname: x\ndescription: d\n---\n');
+      return { stdout: '' };
+    }
+    if (args[0] === 'rev-parse' && args[1] === '--abbrev-ref') return { stdout: 'master\n' };
+    return { stdout: '' };
+  });
+  try {
+    const a = await addSource({ url: 'https://github.com/o/paste-kit/tree/dev/.claude/skills' });
+    assert.ok(a.source, a.error);
+    assert.equal(a.source.ref, 'dev');
+    assert.deepEqual(clones[0].slice(-5), ['--branch', 'dev', '--', 'https://github.com/o/paste-kit', clones[0].at(-1)]);
+    const b = await addSource({ url: 'o/master-kit' });
+    assert.ok(b.source, b.error);
+    assert.equal(b.source.ref, 'master');
+    assert.ok(!clones[1].includes('--branch'));
+    removeSource(a.source.id); removeSource(b.source.id);
+  } finally { __setGitRunner(null); }
+});
+
 test('addSource rejects a non-valid directory at a local path', async () => {
-  const res = await addSource({ path: tmpRoot }); // no markers
+  const empty = fs.mkdtempSync(path.join(tmpRoot, 'empty-')); // no markers (tmpRoot itself holds other tests' kits)
+  const res = await addSource({ path: empty });
   assert.ok(!res.source, 'no source created');
   assert.ok(res.error);
   assert.equal(res.status, 400);

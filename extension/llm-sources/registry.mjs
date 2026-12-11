@@ -24,8 +24,8 @@
 // Registry file: <sourcesDir>/../llm-sources.json  (atomic writes)
 // Cloned sources: <sourcesDir>/<id>/  (siblings to plugins/)
 
-import { existsSync, readFileSync, renameSync, mkdirSync, readdirSync, rmSync, statSync, realpathSync } from 'node:fs';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { existsSync, readFileSync, renameSync, mkdirSync, readdirSync, rmSync, statSync, lstatSync, realpathSync } from 'node:fs';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
 import { execFile } from 'node:child_process';
@@ -60,7 +60,6 @@ function repoRootFallback() {
   return fileURLToPath(new URL('../..', import.meta.url));
 }
 
-const LIBRARY_FAMILIES = ['skills', 'runtime'];
 const AGENTS_FAMILY = 'agents';
 const COMMANDS_FAMILY = 'commands';
 const TEMPLATES_FAMILY = 'templates';
@@ -103,7 +102,7 @@ export function isValidLlmSource(dir) {
   try {
     if (!existsSync(dir)) return false;
     if (existsSync(join(dir, 'registry.yaml'))) return true;
-    if (existsSync(join(dir, '.claude-plugin', 'plugin.json')) && skillFamilyDirs(dir).some((f) => existsSync(f.dir))) return true;
+    if (existsSync(join(dir, '.claude-plugin', 'plugin.json')) && existsSync(join(dir, 'skills'))) return true;
     if (existsSync(join(dir, AGENTS_FAMILY))) return true;
     if (existsSync(join(dir, COMMANDS_FAMILY))) return true;
     if (existsSync(join(dir, TEMPLATES_FAMILY))) return true;
@@ -114,7 +113,7 @@ export function isValidLlmSource(dir) {
     if (existsSync(join(dir, '.claude-plugin', 'hooks', 'hooks.json')) || existsSync(join(dir, 'hooks', 'hooks.json'))) return true;
     if (listDiscoveryHooks(dir).length > 0) return true;
     if (existsSync(join(dir, '.mcp.json')) || existsSync(join(dir, '.claude-plugin', '.mcp.json'))) return true;
-    return false;
+    return findSkills(dir).length > 0; // skills anywhere in the repo; the costliest check, so last
   } catch { return false; }
 }
 
@@ -177,43 +176,54 @@ export function readFrontmatterNameDesc(file) {
   }
 }
 
-// A plugin manifest's `skills` entry: './'-relative folders, nested allowed ('./.claude/skills/'), no '..'.
-const MANIFEST_SKILLS_RE = /^\.\/(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+\/?$/;
+// Skill search from a source's root: a folder holding SKILL.md is one skill, wherever the repo keeps it (skills/,
+// .claude/skills/, plugins/<p>/skills/, a single-skill repo's root, ...). Bounded, since list calls re-read every source.
+const SKILL_SCAN_DEPTH = 6;
+const SKILL_SCAN_MAX_DIRS = 5000;
+// agent-tools/ holds the builtin kit's agent-tool definitions, surfaced by /kb/agent/catalog, never as skills.
+const SKILL_SCAN_SKIP = new Set(['node_modules', '.git', 'dist', 'build', 'out', 'target', 'vendor', '.next', '.venv', 'venv', '__pycache__', 'coverage', 'agent-tools']);
+
+function hasSkillFile(dir) {
+  try { return lstatSync(join(dir, 'SKILL.md')).isFile(); } catch { return false; }
+}
 
 /**
- * The folders a source keeps its skills in: skills/ and runtime/, plus every folder its Claude plugin manifest names
- * in `skills` (string or array), which is where many published kits put them (e.g. './.claude/skills/'). A manifest
- * folder counts only when its real path stays inside the source. Every reader of a source's skills walks this list.
+ * Every skill in a source, searched breadth-first from its root so the shallowest copy of a name wins (skills/x
+ * before .claude/skills/x; .claude/ before .cursor/ for a kit that ships both). Symbolic links are never followed,
+ * and a skill's own folders (references/, scripts/) are not searched. `family` is `runtime` for runtime/<name>
+ * (the builtin kit's ids), else `skills`. Every reader of a source's skills uses this one list.
  */
-export function skillFamilyDirs(dir) {
-  const out = LIBRARY_FAMILIES.map((family) => ({ family, dir: join(dir, family) }));
-  const declared = readBoundedJson(join(dir, '.claude-plugin', 'plugin.json'))?.skills;
-  for (const rel of [].concat(declared ?? [])) {
-    if (typeof rel !== 'string' || !MANIFEST_SKILLS_RE.test(rel) || rel.split('/').includes('..')) continue;
-    const abs = join(dir, rel.replace(/\/$/, ''));
-    if (out.some((f) => f.dir === abs)) continue;
-    try {
-      const root = realpathSync(dir);
-      const real = realpathSync(abs);
-      if (real === root || !real.startsWith(root + sep)) continue;
-    } catch { continue; }
-    out.push({ family: 'skills', dir: abs });
+export function findSkills(root) {
+  const found = [];
+  const ids = new Set();
+  const add = (dir, name) => {
+    const family = relative(root, dir).split(sep)[0] === 'runtime' ? 'runtime' : 'skills';
+    const id = `${family}/${name}`;
+    if (ids.has(id) || found.length >= MAX_DISCOVERY_ENTRIES) return;
+    ids.add(id);
+    found.push({ family, name, dir, file: join(dir, 'SKILL.md') });
+  };
+  if (hasSkillFile(root)) add(root, basename(root));
+  const queue = [{ dir: root, depth: 0 }];
+  let visited = 0;
+  while (queue.length > 0 && visited < SKILL_SCAN_MAX_DIRS && found.length < MAX_DISCOVERY_ENTRIES) {
+    const { dir, depth } = queue.shift();
+    visited += 1;
+    let entries;
+    try { entries = readdirSync(dir, { withFileTypes: true }); } catch { continue; }
+    entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const e of entries) {
+      if (!e.isDirectory() || SKILL_SCAN_SKIP.has(e.name)) continue; // a symlink is not isDirectory(): never followed
+      const child = join(dir, e.name);
+      if (hasSkillFile(child)) add(child, e.name);
+      else if (depth + 1 < SKILL_SCAN_DEPTH) queue.push({ dir: child, depth: depth + 1 });
+    }
   }
-  return out;
+  return found;
 }
 
 export function countDiscoverySkills(dir) {
-  let n = 0;
-  for (const { dir: d } of skillFamilyDirs(dir)) {
-    if (!existsSync(d)) continue;
-    let entries;
-    try { entries = readdirSync(d, { withFileTypes: true }); } catch { continue; }
-    for (const e of entries) {
-      if (n >= MAX_DISCOVERY_ENTRIES) break;
-      if (e.isDirectory() && existsSync(join(d, e.name, 'SKILL.md'))) n += 1;
-    }
-  }
-  return n;
+  return findSkills(dir).length;
 }
 
 // skills/<name>/SKILL.md (and runtime/ — same families the count above
@@ -222,37 +232,15 @@ export function countDiscoverySkills(dir) {
 // VISIBLE in the detail list rather than silently absent (the count already
 // includes it — a list that omitted it would contradict its own count).
 function listDiscoverySkills(dir) {
-  const skills = [];
-  for (const { dir: d } of skillFamilyDirs(dir)) {
-    if (!existsSync(d)) continue;
-    let entries;
-    try { entries = readdirSync(d, { withFileTypes: true }); } catch { continue; }
-    for (const e of entries) {
-      const file = join(d, e.name, 'SKILL.md');
-      if (!e.isDirectory() || !existsSync(file)) continue;
-      const fm = readFrontmatterNameDesc(file);
-      skills.push({
-        name: fm?.name || e.name,
-        description: fm?.description || '',
-        path: file,
-      });
-    }
-  }
-  return skills;
+  return findSkills(dir).map(({ name, file }) => {
+    const fm = readFrontmatterNameDesc(file);
+    return { name: fm?.name || name, description: fm?.description || '', path: file };
+  });
 }
 
 /** Relative paths of skill files whose frontmatter cannot be read (listDiscoverySkills still shows them under their folder name). */
 export function invalidDiscoverySkills(dir) {
-  const bad = [];
-  for (const { dir: d } of skillFamilyDirs(dir)) {
-    let entries;
-    try { entries = readdirSync(d, { withFileTypes: true }); } catch { continue; }
-    for (const e of entries) {
-      const file = join(d, e.name, 'SKILL.md');
-      if (bad.length < MAX_DISCOVERY_ENTRIES && e.isDirectory() && existsSync(file) && !readFrontmatterNameDesc(file)) bad.push(relative(dir, file).split(sep).join('/'));
-    }
-  }
-  return bad;
+  return findSkills(dir).filter(({ file }) => !readFrontmatterNameDesc(file)).map(({ file }) => relative(dir, file).split(sep).join('/'));
 }
 
 // agents/*.md — one file per subagent, same frontmatter shape as SKILL.md
@@ -592,7 +580,9 @@ function isValidRef(ref) {
 // PluginGitInstaller.normalize()).
 export function normalizeGitUrl(raw) {
   if (typeof raw !== 'string' || !raw.trim()) return { ok: false, error: 'url is required' };
-  const u = raw.trim();
+  let u = raw.trim();
+  // `owner/repo` is GitHub's shorthand.
+  if (/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(u) && !u.split('/').some((p) => p === '.' || p === '..')) u = `https://github.com/${u}`;
   // Reject non-https schemes and local hosts (mirror PluginGitInstaller.normalize).
   if (!/^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(\/|$)/i.test(u)) {
     if (/^(file|ssh|git|ftp|http):/i.test(u) || /\/\/(localhost|127\.0\.0\.1|\.local)\b/i.test(u)) {
@@ -603,6 +593,12 @@ export function normalizeGitUrl(raw) {
   if (/\/\/(localhost|127\.0\.0\.1|[^/]*\.local)\b/i.test(u)) {
     return { ok: false, error: 'localhost/.local hosts are not allowed' };
   }
+  // A page address copied from the browser is not cloneable: keep the repository, and the branch the link names
+  // (GitHub …/tree|blob/<branch>/…, GitLab …/-/tree|blob/<branch>/…). The whole repository is searched for skills.
+  const gh = u.match(/^(https:\/\/github\.com\/[^/?#]+\/[^/?#]+?)(?:\.git)?(?:\/(?:tree|blob)\/([^/?#]+)[^?#]*)?\/?(?:[?#].*)?$/i);
+  if (gh) return { ok: true, url: gh[1], ...(gh[2] ? { ref: gh[2] } : {}) };
+  const gl = u.match(/^(https:\/\/[^/]+\/[^?#]+?)\/-\/(?:tree|blob)\/([^/?#]+)/i);
+  if (gl) return { ok: true, url: gl[1], ref: gl[2] };
   return { ok: true, url: u };
 }
 
@@ -629,7 +625,7 @@ export async function addSource({ url, path, ref, name } = {}) {
 
   if (path) {
     if (!existsSync(path)) return { error: 'path does not exist', status: 400 };
-    if (!isValidLlmSource(path)) return { error: 'not a valid LLM source (needs registry.yaml, .claude-plugin/plugin.json + skills/, agents/, commands/, templates/, a hooks manifest, or an .mcp.json manifest)', status: 400 };
+    if (!isValidLlmSource(path)) return { error: 'No skills, agents, commands, hooks or MCP servers were found anywhere in this folder.', status: 400 };
     const id = slugifyId(name || path.split('/').pop(), existing, 'source');
     const src = { id, name: name || id, origin: 'local', location: path, builtin: false, version: readVersion(path),
       knownItems: [...itemKeysOf(path)].sort() };
@@ -640,6 +636,7 @@ export async function addSource({ url, path, ref, name } = {}) {
   if (url) {
     const n = normalizeGitUrl(url);
     if (!n.ok) return { error: n.error, status: 400 };
+    ref = ref || n.ref;
     if (ref && !isValidRef(ref)) return { error: 'invalid ref', status: 400 };
     const nameBase = name || n.url.replace(/\.git$/, '').split('/').pop();
     const provId = slugifyId(nameBase, existing, 'source');
@@ -647,7 +644,9 @@ export async function addSource({ url, path, ref, name } = {}) {
     mkdirSync(defaultSourcesDir(), { recursive: true });
     const cl = await cloneShallow(n.url, ref, dest);
     if (cl.error) { try { rmSync(dest, { recursive: true, force: true }); } catch { /* */ } return { error: cl.error, status: 400 }; }
-    if (!isValidLlmSource(dest)) { try { rmSync(dest, { recursive: true, force: true }); } catch { /* best-effort */ } return { error: 'cloned repo is not a valid LLM source', status: 400 }; }
+    if (!isValidLlmSource(dest)) { try { rmSync(dest, { recursive: true, force: true }); } catch { /* best-effort */ } return { error: 'No skills, agents, commands, hooks or MCP servers were found anywhere in this repository.', status: 400 }; }
+    // No branch given: record the one the clone checked out (a repo whose default is `master` must update from it).
+    if (!ref) ref = (await gitOut(dest, ['rev-parse', '--abbrev-ref', 'HEAD']).catch(() => '')).trim() || 'main';
     // Re-read immediately before writing (no await below) so an add/remove
     // that landed during the clone isn't clobbered by the snapshot taken
     // above. Re-dedup the id against the fresh list; if a concurrent add

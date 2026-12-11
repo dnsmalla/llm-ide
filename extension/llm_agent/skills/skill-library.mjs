@@ -10,13 +10,12 @@
 // but READ-ONLY and network-free: if no local clone exists we return an empty
 // catalog rather than cloning. All I/O is best-effort and never throws.
 
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
 // Repo location resolution ($SKILLS_REPO → <repo>/.skills → ~/skills → …)
 // lives in core/skills-repo.mjs — the LLM-sources registry and
 // kb/install-project-skills.mjs need the same resolution, and importing it
 // from here made registry.mjs ↔ skill-library.mjs a real import cycle.
-import { listSources, snapshotSource, BUILTIN_ID, seedBuiltinOnce, readFrontmatterNameDesc, skillFamilyDirs } from '../../llm-sources/registry.mjs';
+import { listSources, snapshotSource, BUILTIN_ID, seedBuiltinOnce, readFrontmatterNameDesc, findSkills } from '../../llm-sources/registry.mjs';
 import { listEnabled, listDisabledItems, itemKey } from '../../llm-sources/state.mjs';
 import { gateFor } from '../extensions/gate.mjs';
 import { activeInstalled } from '../extensions/installed-runtime.mjs';
@@ -65,30 +64,23 @@ export function listSkillLibrary(userId, { gate } = {}) {
     // Skipped BEFORE the first-wins dedupe, so a same-id skill in a later
     // enabled source can stand in for the one the user turned off.
     const disabled = userId ? listDisabledItems(userId, src.id) : new Set();
-    for (const { family, dir: familyDir } of skillFamilyDirs(src.location)) {
-      let entries;
-      try { entries = readdirSync(familyDir, { withFileTypes: true }); }
-      catch { continue; }
-      for (const e of entries) {
-        if (!e.isDirectory()) continue;
-        const skillMd = join(familyDir, e.name, 'SKILL.md');
-        const id = `${family}/${e.name}`;
-        if (seenIds.has(id)) continue; // duplicate across enabled sources — first enabled source wins
-        const fm = readFrontmatterNameDesc(skillMd);
-        if (!fm) continue;
-        if (disabled.has(itemKey('skill', fm.name))) continue;
-        if (g && !g.librarySkillActive(src.id, fm.name)) continue;
-        seenIds.add(id);
-        skills.push({
-          id,
-          family,
-          name: fm.name,
-          description: fm.description,
-          path: skillMd,
-          sourceId: src.id,
-          sourceName: src.name,
-        });
-      }
+    for (const { family, name: dirName, file: skillMd } of findSkills(src.location)) {
+      const id = `${family}/${dirName}`;
+      if (seenIds.has(id)) continue; // duplicate across enabled sources — first enabled source wins
+      const fm = readFrontmatterNameDesc(skillMd);
+      if (!fm) continue;
+      if (disabled.has(itemKey('skill', fm.name))) continue;
+      if (g && !g.librarySkillActive(src.id, fm.name)) continue;
+      seenIds.add(id);
+      skills.push({
+        id,
+        family,
+        name: fm.name,
+        description: fm.description,
+        path: skillMd,
+        sourceId: src.id,
+        sourceName: src.name,
+      });
     }
   }
   // After every legacy source, so a legacy skill keeps its id.

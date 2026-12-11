@@ -268,7 +268,7 @@ export function AddSourceDialog({ model, onClose }: { model: LegacyModel; onClos
   const [path, setPath] = useState("");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
-  const valid = mode === "git" ? url.trim().startsWith("https://") : path.trim() !== "";
+  const valid = mode === "git" ? url.trim() !== "" : path.trim() !== ""; // the core normalises owner/repo and page links
   const add = () => {
     setBusy(true);
     const body = mode === "git"
@@ -282,7 +282,7 @@ export function AddSourceDialog({ model, onClose }: { model: LegacyModel; onClos
         <div className="ext-field"><label htmlFor="source-add-mode">Kind</label><select id="source-add-mode" value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}><option value="git">Git URL</option><option value="local">Local path</option></select></div>
         {mode === "git" ? (
           <>
-            <div className="ext-field"><label htmlFor="source-add-url">Git URL</label><input id="source-add-url" type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://github.com/owner/repo" spellCheck={false} /><p className="lib-muted">Public HTTPS URL only. Cloned shallowly on the server.</p></div>
+            <div className="ext-field"><label htmlFor="source-add-url">Git URL</label><input id="source-add-url" type="text" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://github.com/owner/repo or owner/repo" spellCheck={false} /><p className="lib-muted">Paste the repository link (a page link from GitHub works too). Skills are found wherever the repository keeps them. Public HTTPS only.</p></div>
             <div className="ext-field"><label htmlFor="source-add-ref">Branch or tag (optional)</label><input id="source-add-ref" value={ref} onChange={(e) => setRef(e.target.value)} placeholder="main" spellCheck={false} /></div>
           </>
         ) : (
