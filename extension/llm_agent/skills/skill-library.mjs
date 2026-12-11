@@ -15,7 +15,7 @@ import { readFileSync } from 'node:fs';
 // lives in core/skills-repo.mjs — the LLM-sources registry and
 // kb/install-project-skills.mjs need the same resolution, and importing it
 // from here made registry.mjs ↔ skill-library.mjs a real import cycle.
-import { listSources, snapshotSource, BUILTIN_ID, seedBuiltinOnce, readFrontmatterNameDesc, findSkills } from '../../llm-sources/registry.mjs';
+import { listSources, snapshotSource, BUILTIN_ID, seedBuiltinOnce, readFrontmatterNameDesc, findSkills, _resetSkillScanCache } from '../../llm-sources/registry.mjs';
 import { listEnabled, listDisabledItems, itemKey } from '../../llm-sources/state.mjs';
 import { gateFor } from '../extensions/gate.mjs';
 import { activeInstalled } from '../extensions/installed-runtime.mjs';
@@ -140,4 +140,4 @@ export function readSkillInstructions(id, userId, { maxChars = MAX_SKILL_CHARS, 
 }
 
 // Test hook — drop the cache so a test can point at a different repo via env.
-export function _resetSkillLibraryCache() { _cache.clear(); }
+export function _resetSkillLibraryCache() { _cache.clear(); _resetSkillScanCache(); } // callers reset after skill files change on disk

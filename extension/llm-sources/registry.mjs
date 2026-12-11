@@ -92,6 +92,7 @@ export function readRegistry() {
 
 export function writeRegistry(list) {
   writeJsonFile(registryFilePath(), { sources: list });
+  _resetSkillScanCache(); // every add, update, remove and builtin sync writes here, so the skill scans start over
 }
 
 // A directory is a valid LLM source if it has registry.yaml OR
@@ -180,6 +181,7 @@ export function readFrontmatterNameDesc(file) {
 // .claude/skills/, plugins/<p>/skills/, a single-skill repo's root, ...). Bounded, since list calls re-read every source.
 const SKILL_SCAN_DEPTH = 6;
 const SKILL_SCAN_MAX_DIRS = 5000;
+const SKILL_SCAN_MAX_ENTRIES = 2000;
 // agent-tools/ holds the builtin kit's agent-tool definitions, surfaced by /kb/agent/catalog, never as skills.
 const SKILL_SCAN_SKIP = new Set(['node_modules', '.git', 'dist', 'build', 'out', 'target', 'vendor', '.next', '.venv', 'venv', '__pycache__', 'coverage', 'agent-tools']);
 
@@ -194,14 +196,40 @@ function hasSkillFile(dir) {
  * (the builtin kit's ids), else `skills`. Every reader of a source's skills uses this one list.
  */
 export function findSkills(root) {
+  const hit = _skillScans.get(root);
+  if (hit && Date.now() - hit.at < SKILL_SCAN_TTL_MS) return hit.found.slice();
+  const found = scanSkills(root);
+  _skillScans.set(root, { at: Date.now(), found });
+  return found.slice();
+}
+
+// Memoised per root for a few seconds: every list call walks the same tree. Cleared by writeRegistry (every source change).
+const SKILL_SCAN_TTL_MS = 5_000;
+const _skillScans = new Map(); // root -> { at, found }
+export function _resetSkillScanCache() { _skillScans.clear(); }
+
+function scanSkills(root) {
   const found = [];
   const ids = new Set();
-  const add = (dir, name) => {
+  // Same-basename skills seen so far: a later one with an identical SKILL.md is a copy of an earlier one, not a new skill.
+  const byBase = new Map(); // family/basename -> [file]
+  const add = (dir, base) => {
+    if (found.length >= MAX_DISCOVERY_ENTRIES) return;
     const family = relative(root, dir).split(sep)[0] === 'runtime' ? 'runtime' : 'skills';
+    const file = join(dir, 'SKILL.md');
+    const key = `${family}/${base}`;
+    const seen = byBase.get(key) ?? [];
+    if (seen.length > 0) {
+      const mine = readBoundedText(file);
+      if (mine !== null && seen.some((other) => readBoundedText(other) === mine)) return;
+    }
+    // The shallowest skill of a name keeps the bare id; a different one with the same folder name gets its path.
+    const name = seen.length === 0 ? base : relative(root, dir).split(sep).join('/').replace(/^runtime\//, '');
     const id = `${family}/${name}`;
-    if (ids.has(id) || found.length >= MAX_DISCOVERY_ENTRIES) return;
+    if (ids.has(id)) return;
     ids.add(id);
-    found.push({ family, name, dir, file: join(dir, 'SKILL.md') });
+    byBase.set(key, [...seen, file]);
+    found.push({ family, name, dir, file });
   };
   if (hasSkillFile(root)) add(root, basename(root));
   const queue = [{ dir: root, depth: 0 }];
@@ -212,6 +240,8 @@ export function findSkills(root) {
     let entries;
     try { entries = readdirSync(dir, { withFileTypes: true }); } catch { continue; }
     entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    // A directory with more entries than this is not a skill library; the first ones in name order are kept.
+    entries = entries.slice(0, SKILL_SCAN_MAX_ENTRIES);
     for (const e of entries) {
       if (!e.isDirectory() || SKILL_SCAN_SKIP.has(e.name)) continue; // a symlink is not isDirectory(): never followed
       const child = join(dir, e.name);
@@ -593,12 +623,14 @@ export function normalizeGitUrl(raw) {
   if (/\/\/(localhost|127\.0\.0\.1|[^/]*\.local)\b/i.test(u)) {
     return { ok: false, error: 'localhost/.local hosts are not allowed' };
   }
-  // A page address copied from the browser is not cloneable: keep the repository, and the branch the link names
-  // (GitHub …/tree|blob/<branch>/…, GitLab …/-/tree|blob/<branch>/…). The whole repository is searched for skills.
-  const gh = u.match(/^(https:\/\/github\.com\/[^/?#]+\/[^/?#]+?)(?:\.git)?(?:\/(?:tree|blob)\/([^/?#]+)[^?#]*)?\/?(?:[?#].*)?$/i);
-  if (gh) return { ok: true, url: gh[1], ...(gh[2] ? { ref: gh[2] } : {}) };
-  const gl = u.match(/^(https:\/\/[^/]+\/[^?#]+?)\/-\/(?:tree|blob)\/([^/?#]+)/i);
-  if (gl) return { ok: true, url: gl[1], ref: gl[2] };
+  // A page address copied from the browser is not cloneable: keep the repository, and the branch the link names.
+  // A branch with a slash (tree/feature/x) cannot be told apart from a folder without the remote, so the ref is taken
+  // only when the link ends right after it (…/tree/<ref> or …/tree/<ref>/). Otherwise the default branch is cloned.
+  const gh = u.match(/^(https:\/\/github\.com\/[^/?#]+\/[^/?#]+?)(?:\.git)?(?:\/(tree|blob)\/([^?#]*))?\/?(?:[?#].*)?$/i);
+  const ghTail = (gh?.[3] ?? '').replace(/\/$/, '');
+  if (gh) return { ok: true, url: gh[1], ...(gh[2] === 'tree' && /^[^/]+$/.test(ghTail) ? { ref: ghTail } : {}) };
+  const gl = u.match(/^(https:\/\/[^/]+\/[^?#]+?)\/-\/(?:tree|blob)\/([^?#]*?)\/?(?:[?#].*)?$/i);
+  if (gl) return { ok: true, url: gl[1], ...(/^[^/]+$/.test(gl[2]) && /\/-\/tree\//i.test(u) ? { ref: gl[2] } : {}) };
   return { ok: true, url: u };
 }
 
@@ -620,6 +652,7 @@ async function cloneShallow(url, ref, dest) {
 }
 
 export async function addSource({ url, path, ref, name } = {}) {
+  _resetSkillScanCache(); // an add judges the folder as it is now, never a scan from the last 5 s
   const list = readRegistry();
   const existing = new Set(list.map((s) => s.id));
 
@@ -802,6 +835,7 @@ export async function updateSource(id) {
   // A git source is diffed against its own tree before the pull. A local
   // folder has no "before" on disk — its files already changed — so it is
   // diffed against the item set recorded by the previous update/add.
+  _resetSkillScanCache(); // before/after must each be a fresh scan, never the memo of the other
   const beforeKeys = src.origin === 'local' && Array.isArray(src.knownItems)
     ? new Set(src.knownItems)
     : itemKeysOf(loc);
@@ -840,6 +874,7 @@ export async function updateSource(id) {
     }
   }
 
+  _resetSkillScanCache();
   const afterKeys = itemKeysOf(loc);
   const added = [...afterKeys].filter((k) => !beforeKeys.has(k)).sort();
   const removed = [...beforeKeys].filter((k) => !afterKeys.has(k)).sort();

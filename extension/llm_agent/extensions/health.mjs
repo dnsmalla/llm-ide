@@ -23,7 +23,7 @@ import { credentialMissing, effectiveMcpServers } from '../../mcp/mcp-config.mjs
 import { loadedPlugins, pluginEnabledFor } from '../skills/registry.mjs';
 import { loadPluginAt } from '../../plugins/loader.mjs';
 import { getSource as getPluginSource } from '../../plugins/source-store.mjs';
-import { getSource as getLlmSource, isValidLlmSource, invalidDiscoverySkills } from '../../llm-sources/registry.mjs';
+import { getSource as getLlmSource, isValidLlmSource, invalidDiscoverySkills, _resetSkillScanCache } from '../../llm-sources/registry.mjs';
 import { readInstalled } from './installed.mjs';
 import { readOverlay } from './store.mjs';
 import { makeGate } from './gate.mjs';
@@ -253,7 +253,8 @@ const defaults = () => ({
   loadPlugin: loadPluginAt,
   pluginSource: getPluginSource,
   llmSource: getLlmSource,
-  validSource: isValidLlmSource,
+  // A check reads the kit as it is now (the user may just have fixed a skill); invalidSkills then reuses this scan.
+  validSource: (dir) => { _resetSkillScanCache(); return isValidLlmSource(dir); },
   invalidSkills: invalidDiscoverySkills,
   exists: existsSync,
   recordIncident,

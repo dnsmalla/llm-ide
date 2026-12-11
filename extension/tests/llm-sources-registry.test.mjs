@@ -24,7 +24,7 @@ const { readRegistry, writeRegistry, isValidLlmSource, seedBuiltinOnce,
   countDiscoveryAgents, listDiscoveryAgents, countDiscoveryHooks, listDiscoveryHooks,
   countDiscoveryCommands, listDiscoveryCommands, countDiscoveryTemplates, listDiscoveryTemplates,
   countDiscoveryMcpServers, listDiscoveryMcpServers,
-  sourceDiscoveryDetail, invalidDiscoverySkills, findSkills } =
+  sourceDiscoveryDetail, invalidDiscoverySkills, findSkills, _resetSkillScanCache } =
   await import('../llm-sources/registry.mjs');
 const { listEnabled } = await import('../llm-sources/state.mjs');
 
@@ -360,9 +360,18 @@ test('normalizeGitUrl takes what a user pastes: owner/repo and browser page link
   assert.deepEqual(normalizeGitUrl('arjun988/blender-skills'), { ok: true, url: 'https://github.com/arjun988/blender-skills' });
   assert.deepEqual(normalizeGitUrl('https://github.com/o/r/'), { ok: true, url: 'https://github.com/o/r' });
   assert.deepEqual(normalizeGitUrl('https://github.com/o/r.git'), { ok: true, url: 'https://github.com/o/r' });
-  assert.deepEqual(normalizeGitUrl('https://github.com/o/r/tree/dev/.claude/skills'), { ok: true, url: 'https://github.com/o/r', ref: 'dev' });
-  assert.deepEqual(normalizeGitUrl('https://github.com/o/r/blob/main/README.md#top'), { ok: true, url: 'https://github.com/o/r', ref: 'main' });
-  assert.deepEqual(normalizeGitUrl('https://gitlab.com/g/sub/r/-/tree/v2/skills'), { ok: true, url: 'https://gitlab.com/g/sub/r', ref: 'v2' });
+  assert.deepEqual(normalizeGitUrl('https://github.com/o/r/tree/dev'), { ok: true, url: 'https://github.com/o/r', ref: 'dev' });
+  assert.deepEqual(normalizeGitUrl('https://github.com/o/r/tree/dev/'), { ok: true, url: 'https://github.com/o/r', ref: 'dev' });
+  assert.deepEqual(normalizeGitUrl('https://gitlab.com/g/sub/r/-/tree/v2'), { ok: true, url: 'https://gitlab.com/g/sub/r', ref: 'v2' });
+  assert.deepEqual(normalizeGitUrl('https://gitlab.com/g/sub/r/-/tree/v2/'), { ok: true, url: 'https://gitlab.com/g/sub/r', ref: 'v2' });
+});
+
+test('normalizeGitUrl keeps only an unambiguous ref: a slash in the branch or a folder or file after it drops the ref', () => {
+  // The remote is not consulted, so tree/feature/x cannot tell branch "feature" + folder "x" from branch "feature/x".
+  assert.deepEqual(normalizeGitUrl('https://github.com/o/r/tree/feature/x'), { ok: true, url: 'https://github.com/o/r' });
+  assert.deepEqual(normalizeGitUrl('https://github.com/o/r/tree/dev/.claude/skills'), { ok: true, url: 'https://github.com/o/r' });
+  assert.deepEqual(normalizeGitUrl('https://github.com/o/r/blob/main/README.md#top'), { ok: true, url: 'https://github.com/o/r' });
+  assert.deepEqual(normalizeGitUrl('https://gitlab.com/g/sub/r/-/tree/v2/skills'), { ok: true, url: 'https://gitlab.com/g/sub/r' });
   assert.ok(!normalizeGitUrl('../etc').ok);
 });
 
@@ -380,7 +389,7 @@ test('addSource clones a pasted page link at its branch, and records the default
     return { stdout: '' };
   });
   try {
-    const a = await addSource({ url: 'https://github.com/o/paste-kit/tree/dev/.claude/skills' });
+    const a = await addSource({ url: 'https://github.com/o/paste-kit/tree/dev' });
     assert.ok(a.source, a.error);
     assert.equal(a.source.ref, 'dev');
     assert.deepEqual(clones[0].slice(-5), ['--branch', 'dev', '--', 'https://github.com/o/paste-kit', clones[0].at(-1)]);
@@ -512,4 +521,48 @@ test('a colliding source id stays within SLUG_RE at 40 chars', () => {
   const id = slugifyId('a'.repeat(40), new Set(['a'.repeat(40)]), 'source');
   assert.match(id, SLUG_RE);
   assert.equal(id.length, 40);
+});
+
+// A scratch source with SKILL.md files at the given relative folders (body defaults to a one-line skill).
+function scratchSource(files) {
+  fs.mkdirSync(tmpRoot, { recursive: true }); // an earlier test in this file removes it
+  const root = fs.mkdtempSync(path.join(tmpRoot, 'scan-'));
+  for (const [rel, body] of Object.entries(files)) {
+    fs.mkdirSync(path.join(root, rel), { recursive: true });
+    fs.writeFileSync(path.join(root, rel, 'SKILL.md'), body ?? '---\nname: x\ndescription: d\n---\n');
+  }
+  return root;
+}
+
+test('findSkills keeps two different skills that share a folder name, and drops only a true copy', () => {
+  const body = (d) => `---\nname: review\ndescription: ${d}\n---\n`;
+  const root = scratchSource({
+    'plugins/a/skills/review': body('A'),
+    'plugins/b/skills/review': body('B'), // a different skill with the same folder name
+    '.claude/skills/shared': body('S'),
+    '.cursor/skills/shared': body('S'), // the same skill shipped twice: one entry
+  });
+  _resetSkillScanCache();
+  const ids = findSkills(root).map((s) => `${s.family}/${s.name}`).sort();
+  assert.deepEqual(ids, ['skills/plugins/b/skills/review', 'skills/review', 'skills/shared']);
+  assert.equal(findSkills(root).find((s) => s.name === 'review').dir, path.join(root, 'plugins', 'a', 'skills', 'review'), 'the shallower copy keeps the bare id');
+});
+
+test('findSkills serves a root from a short memo until the registry changes or the memo is reset', () => {
+  const root = scratchSource({ 'skills/one': null });
+  _resetSkillScanCache();
+  assert.equal(findSkills(root).length, 1);
+  fs.mkdirSync(path.join(root, 'skills', 'two'));
+  fs.writeFileSync(path.join(root, 'skills', 'two', 'SKILL.md'), '---\nname: two\ndescription: d\n---\n');
+  assert.equal(findSkills(root).length, 1, 'served from the memo');
+  writeRegistry(readRegistry()); // every source change goes through writeRegistry
+  assert.equal(findSkills(root).length, 2);
+});
+
+test('findSkills reads at most 2000 entries of one folder, in name order', () => {
+  const root = scratchSource({ 'skills/d2000': null, 'skills/e0001': null }); // e0001 is the 2001st entry in name order
+  for (let i = 1; i <= 1999; i += 1) fs.mkdirSync(path.join(root, 'skills', `d${String(i).padStart(4, '0')}`)); // no SKILL.md: not skills
+  _resetSkillScanCache();
+  const names = findSkills(root).map((s) => s.name);
+  assert.deepEqual(names, ['d2000']);
 });
