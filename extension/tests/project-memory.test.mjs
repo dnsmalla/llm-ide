@@ -37,6 +37,15 @@ const { stripFactStamp, factStamp } = await import('../core/fact-key.mjs');
 const factsOf = (root) => writer.readChatMemoryFacts(root).map(stripFactStamp);
 const { handleAgentRoutes } = await import('../routes/agent.mjs');
 
+// Every fixture folder here is `_pm-<name>-<pid>`: remove this run's after the last test, passed or failed, so they
+// never pile up in tests/ (2,360 had by 2026-12-11).
+test.after(() => {
+  const mine = new RegExp(`^_pm-.+-${process.pid}$`);
+  for (const name of fs.readdirSync(__dirname)) {
+    if (mine.test(name)) fs.rmSync(path.join(__dirname, name), { recursive: true, force: true });
+  }
+});
+
 function reset() {
   db.closeDb();
   for (const f of [tmpDb, `${tmpDb}-shm`, `${tmpDb}-wal`]) {
