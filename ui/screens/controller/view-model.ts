@@ -10,10 +10,23 @@ const MS_PER_MINUTE = 60 * 1000;
 export interface StepRow {
   n: number;
   type: "run" | "data";
+  /** The run target; null for a data step. The screen uses it to open the loop or Factory card. */
+  target: RunTarget | null;
   label: string;
   detail: string;
   state: StepStatus;
   runId: string | null;
+}
+
+/** Where a plan step's run lives: its Loop, or the Factory card for an issue. Null for a data step. */
+export interface StepNav { section: "loop" | "conflicts"; anchor?: string }
+
+export function stepNav(target: RunTarget | null): StepNav | null {
+  if (target === null) return null;
+  if (target.kind === "loop") return { section: "loop", anchor: `loop:${target.loopId}` };
+  if (target.kind === "factoryIssue") return { section: "conflicts", anchor: `item:issue:${target.issueId}` };
+  if (target.kind === "factory") return { section: "conflicts" };
+  return null;
 }
 
 export interface ChangeRow {
@@ -129,6 +142,7 @@ function stepRows(record: ControllerRecord): StepRow[] {
     return {
       n: index + 1,
       type: step.type,
+      target: step.type === "run" ? step.target : null,
       label: stepLabel(step),
       detail: stepDetail(step, state?.note ?? ""),
       state: state?.status ?? "pending",
@@ -137,17 +151,23 @@ function stepRows(record: ControllerRecord): StepRow[] {
   });
 }
 
+/** The plan's own title is the specific line; the target and its short id sit under it. */
 function stepLabel(step: ControllerStep): string {
   if (step.type === "data") return step.key;
-  return targetLabel(step.target);
+  return step.title.trim() || targetLabel(step.target);
 }
 
+/** A target as one short line: no UUIDs in the title (a long id is cut to its first 8 characters). */
 function targetLabel(target: RunTarget): string {
   switch (target.kind) {
-    case "loop":
-      return `Loop "${target.loopId}"`;
+    case "loop": {
+      const id = shortId(target.loopId);
+      const task = target.task ? ` · task: ${target.task}` : "";
+      const input = target.inputPath ? ` · input: ${target.inputPath}` : "";
+      return `Loop ${id}${task}${input}`;
+    }
     case "factory":
-      return `Factory "${target.title}"`;
+      return `Factory: ${target.title}`;
     case "factoryIssue":
       return `Factory issue ${target.issueId}`;
     case "task":
@@ -155,8 +175,13 @@ function targetLabel(target: RunTarget): string {
   }
 }
 
+function shortId(id: string): string {
+  return id.length > 8 ? `${id.slice(0, 8)}…` : id;
+}
+
 function stepDetail(step: ControllerStep, note: string): string {
-  return note === "" ? step.title : `${step.title} — ${note}`;
+  const line = step.type === "data" ? step.title : targetLabel(step.target);
+  return note === "" ? line : `${line} — ${note}`;
 }
 
 function statusLine(record: ControllerRecord, live: boolean, now: Date): string {

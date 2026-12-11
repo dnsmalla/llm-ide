@@ -3,15 +3,20 @@
 .ctl {
   display: flex;
   flex-direction: column;
+  flex: 1 1 auto;
   gap: 22px;
   width: 100%;
   max-width: 1180px;
   margin: 0 auto;
   padding: 28px 32px 64px;
   min-width: 0;
+  min-height: 0;
   color: var(--tok-color-text);
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
 }
+/* Cards keep their content height; the page scrolls. Without this, a long run record shrank the composer and plan. */
+.ctl > * { flex: 0 0 auto; }
 
 /* ---- header ------------------------------------------------------------------------------------------------ */
 .ctl-hero { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; }
@@ -106,6 +111,10 @@
 
 .ctl-section { display: flex; flex-direction: column; gap: 10px; padding-top: 18px; border-top: 1px solid var(--tok-color-border); }
 .ctl-section-head { display: flex; align-items: center; gap: 10px; }
+.ctl-plan > summary { cursor: pointer; list-style: none; }
+.ctl-plan > summary::-webkit-details-marker { display: none; }
+.ctl-plan > summary::before { content: "›"; display: inline-block; width: 10px; color: var(--tok-color-text-muted); transition: transform .15s; }
+.ctl-plan[open] > summary::before { transform: rotate(90deg); }
 .ctl-section-head h3 { margin: 0; font-size: 11px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: var(--tok-color-text-muted); }
 .ctl-section-head .ctl-quiet { margin-left: auto; }
 .ctl-section-count { margin-left: auto; color: var(--tok-color-text-muted); font-size: 10px; font-variant-numeric: tabular-nums; }
@@ -162,7 +171,7 @@
 .ctl-past-mark[data-tone="warning"] { background: var(--tok-color-warning, #b57716); }
 .ctl-past-mark[data-tone="danger"] { background: var(--tok-color-danger); }
 .ctl-past-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.ctl-past-goal { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--tok-type-body-size); }
+.ctl-past-goal { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; font-size: var(--tok-type-body-size); }
 .ctl-past-meta { color: var(--tok-color-text-muted); font-size: 10px; font-variant-numeric: tabular-nums; }
 .ctl-past-status { color: var(--tok-color-text-muted); font-size: 10px; font-weight: 600; white-space: nowrap; }
 .ctl-chevron { color: var(--tok-color-text-muted); font-size: 16px; }

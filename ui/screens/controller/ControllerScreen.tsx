@@ -15,7 +15,7 @@ import {
   subscribeController,
 } from "./engine/controller-host.ts";
 import type { SectionProps } from "@llmide/screens/shell";
-import { goalBriefOf, pastOf, revertSummary, shownRecord, viewOf, type ControllerView, type StepRow } from "./view-model.ts";
+import { goalBriefOf, pastOf, revertSummary, shownRecord, stepNav, viewOf, type ControllerView, type StepRow } from "./view-model.ts";
 import "./controller.css";
 
 const GOAL_LINE_MAX = 80;
@@ -40,11 +40,6 @@ function limitValue(text: string): number | undefined {
 function goalLine(goal: string): string {
   const first = goal.split("\n")[0] ?? "";
   return first.length > GOAL_LINE_MAX ? `${first.slice(0, GOAL_LINE_MAX - 1)}…` : first;
-}
-
-/** The shell section a step's run opens in: a Factory run on Factory's board, anything else in the Loop. */
-function sectionForRun(kind: string | null): "loop" | "conflicts" {
-  return kind === "factory" || kind === "factoryIssue" ? "conflicts" : "loop";
 }
 
 function projectName(root: string | null): string {
@@ -458,11 +453,11 @@ function RecordView({ record, view, onStop, onNewRun, onRevert, reverting, rever
       {record.summary ? <p className="ctl-summary">{record.summary}</p> : null}
       {view.interrupted ? <p className="ctl-interrupted">This run stopped writing before it finished. The last recorded state is shown below.</p> : null}
 
-      <section className="ctl-section" aria-label="Plan">
-        <div className="ctl-section-head">
+      <details className="ctl-section ctl-plan" aria-label="Plan" open>
+        <summary className="ctl-section-head">
           <h3>Plan</h3>
           <span className="ctl-section-count">{total === 0 ? "Waiting for the planner" : `${total} steps`}</span>
-        </div>
+        </summary>
         {view.steps.length === 0 ? <p className="ctl-empty-line">The planner has not returned a plan yet.</p> : (
           <ol className="ctl-steps">
             {view.steps.map((step) => (
@@ -475,20 +470,24 @@ function RecordView({ record, view, onStop, onNewRun, onRevert, reverting, rever
                   </div>
                   <p className="ctl-step-detail">{step.detail}</p>
                 </div>
-                {step.runId !== null ? (
+                {step.runId !== null && stepNav(step.target) !== null ? (
                   <button
                     type="button"
                     className="ctl-link"
-                    onClick={() => shellBus.publish({ type: "goto-section", section: sectionForRun(runKind(record, step.n)) })}
+                    title={step.target?.kind === "loop" ? "Open this loop" : "Open this run in Factory"}
+                    onClick={() => {
+                      const nav = stepNav(step.target);
+                      if (nav) shellBus.publish({ type: "goto-section", ...nav });
+                    }}
                   >
-                    Open run <span aria-hidden="true">↗</span>
+                    {step.target?.kind === "loop" ? "Open loop" : "Open Factory"} <span aria-hidden="true">↗</span>
                   </button>
                 ) : null}
               </li>
             ))}
           </ol>
         )}
-      </section>
+      </details>
 
       {view.problems.length > 0 ? (
         <section className="ctl-section" aria-label="Problems">
@@ -554,7 +553,7 @@ function PastRuns({ records, pickedId, onPick }: { records: ControllerRecord[]; 
                 <button type="button" className="ctl-past-row" data-picked={pickedId === r.id || undefined} onClick={() => onPick(r)} aria-label={`Show run: ${goalLine(r.goal)}`}>
                   <span className="ctl-past-mark" data-tone={meta.tone} aria-hidden="true" />
                   <span className="ctl-past-copy">
-                    <span className="ctl-past-goal">{goalLine(r.goal)}</span>
+                    <span className="ctl-past-goal" title={r.goal}>{goalLine(r.goal)}</span>
                     <span className="ctl-past-meta">{when(r.startedAt)} · {elapsed(r)} · {money(r.costUsd)}</span>
                   </span>
                   <span className="ctl-past-status">{meta.label}</span>
@@ -567,10 +566,4 @@ function PastRuns({ records, pickedId, onPick }: { records: ControllerRecord[]; 
       )}
     </section>
   );
-}
-
-/** The plan step's run target kind, or null for a data step (or a step the plan does not have). */
-function runKind(record: ControllerRecord, n: number): string | null {
-  const step = record.plan?.steps[n - 1];
-  return step?.type === "run" ? step.target.kind : null;
 }

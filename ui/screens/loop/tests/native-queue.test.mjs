@@ -53,9 +53,11 @@ test("a non-Factory run goes to the run manager through loopRunItem, and the pag
   const start = src.slice(src.indexOf("const startManaged ="), src.indexOf("const runLoop ="));
   assert.match(start, /startRun\(root, loopRunItem\(target, \{ \.\.\.\(command \? \{ command \} : \{\}\), \.\.\.\(scheduled \? \{ scheduled: true \} : \{\}\) \}\), "full"\)/);
   assert.match(start, /installRunManagerHost\(\)/, "the host is wired before startRun");
-  for (const gone of ["queueRef", "saveQueue", "persistQueue", "enqueueLoop", "waitingRef", "resumeQueue", "llmide-loop-board-notice", "shellBus.takePending", "setLiveCard", "runLoopWithDriver\\(\\{\\s*target, runConfig, runDeps, activeRun, oneItem: p"]) {
+  for (const gone of ["queueRef", "saveQueue", "persistQueue", "enqueueLoop", "waitingRef", "resumeQueue", "llmide-loop-board-notice", "setLiveCard", "runLoopWithDriver\\(\\{\\s*target, runConfig, runDeps, activeRun, oneItem: p"]) {
     assert.equal(new RegExp(gone).test(src), false, `${gone} is gone from the page`);
   }
+  assert.match(src, /takePending\("goto-section"\)/, "the Controller's Open loop anchor is consumed");
+  assert.doesNotMatch(src, /takePending\("run-loop"\)/, "run-loop still goes to the Board, not this page");
   // the page observes the manager: run log, pause, stop, queue, end event
   assert.match(src, /subscribeLoopRunEvents\(\(e\) =>/);
   assert.match(src, /setRunPaused\(managed\.runId, true\)/);

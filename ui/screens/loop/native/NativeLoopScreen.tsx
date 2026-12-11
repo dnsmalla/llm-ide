@@ -37,6 +37,7 @@ import { detectProjectTestCommand, detectTestCommand } from "./environment.ts";
 import { runStatusCode, type RunnerDeps } from "./runner.ts";
 import { runLoopWithDriver, stepDriverOf, withBaselineFor } from "./loop-drivers.ts";
 import { shellBus } from "../../shell/bus";
+import { loopIdFromAnchor } from "./loop-anchor.ts";
 import { approvalStatus, approveLoop, approveStage, revokeApprovals, type LoopApprovalStatus } from "./approvals-host.ts";
 import { writeRunArchive } from "./summary.ts";
 import { takeLegacyQueue } from "./queue.ts";
@@ -489,6 +490,28 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
 
   const store = load?.kind === "ok" ? load.store : null;
   const loop = store?.loops.find((l) => l.id === selectedLoopId) ?? store?.loops[0] ?? null;
+  // The Controller's "Open loop" can arrive before loop.json has loaded; keep the id until the store is ready.
+  const requestedLoopId = useRef<string | null>(null);
+  useEffect(() => {
+    const take = (ev: { section: string; anchor?: string }): void => {
+      if (ev.section !== "loop") return;
+      const id = loopIdFromAnchor(ev.anchor);
+      if (id === null) return;
+      requestedLoopId.current = id;
+      if (store?.loops.some((l) => l.id === id)) {
+        setSelectedLoopId(id);
+        requestedLoopId.current = null;
+      }
+    };
+    take(shellBus.takePending("goto-section") ?? { section: "" });
+    return shellBus.subscribe("goto-section", take);
+  }, [store]);
+  useEffect(() => {
+    const id = requestedLoopId.current;
+    if (id === null || !store?.loops.some((l) => l.id === id)) return;
+    setSelectedLoopId(id);
+    requestedLoopId.current = null;
+  }, [store]);
 
   // The Board tab follows the loop selected here. Persist the name (the Board may mount later) and notify it live.
   useEffect(() => {

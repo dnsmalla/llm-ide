@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULT_LIMITS, newRecord } from "../engine/record.ts";
-import { changeText, goalBriefOf, pastOf, revertSummary, shownRecord, viewOf } from "../view-model.ts";
+import { changeText, goalBriefOf, pastOf, revertSummary, shownRecord, stepNav, viewOf } from "../view-model.ts";
 
 const LIMITS = DEFAULT_LIMITS;
 const STEP_ROW = (status, runId = null, note = "") => ({ status, note, runId, costUsd: null });
@@ -97,7 +97,7 @@ test("a finished run reads as status, done steps, minutes and summary", () => {
   assert.equal(v.interrupted, false);
 });
 
-test("run steps are labelled by their target; data steps by their key", () => {
+test("run steps use the plan title and show a specific target; data steps use their key", () => {
   const record = runningRecord();
   record.plan.steps = [
     { type: "run", title: "Loop step", target: { kind: "loop", loopId: "daily" } },
@@ -109,14 +109,18 @@ test("run steps are labelled by their target; data steps by their key", () => {
   record.steps[0].note = "queued";
   const v = viewOf(record, true, new Date("2026-12-08T01:12:00Z"));
   assert.deepEqual(v.steps.map((s) => s.label), [
-    'Loop "daily"',
-    'Factory "Fix tests"',
-    "Factory issue 42",
-    "Auto Task review.code",
+    "Loop step",
+    "Factory step",
+    "Issue step",
+    "Task step",
     "loop.schedule",
   ]);
-  assert.equal(v.steps[0].detail, "Loop step — queued");
-  assert.equal(v.steps[1].detail, "Factory step");
+  assert.equal(v.steps[0].detail, "Loop daily — queued");
+  assert.equal(v.steps[1].detail, "Factory: Fix tests");
+  assert.equal(v.steps[2].detail, "Factory issue 42 — started");
+  assert.equal(v.steps[3].detail, "Auto Task review.code");
+  assert.equal(v.steps[0].target?.kind, "loop");
+  assert.equal(v.steps[4].target, null);
   assert.equal(v.steps[2].runId, "run-abc");
 });
 
@@ -225,4 +229,12 @@ test("goalBriefOf takes the last closed goal block and nothing else", () => {
   assert.equal(goalBriefOf("```goal\nGoal: cut off mid", 4000), null, "an unclosed brief is no goal");
   assert.equal(goalBriefOf("~~~GOAL\nGoal: tilde\n~~~", 4000), "Goal: tilde");
   assert.equal(goalBriefOf("```goal\nabcdef\n```", 3), "abc", "cut to the Controller's goal limit");
+});
+
+test("a plan step navigates to its loop or Factory card, not only a section", () => {
+  assert.deepEqual(stepNav({ kind: "loop", loopId: "daily" }), { section: "loop", anchor: "loop:daily" });
+  assert.deepEqual(stepNav({ kind: "factoryIssue", issueId: "42" }), { section: "conflicts", anchor: "item:issue:42" });
+  assert.deepEqual(stepNav({ kind: "factory", title: "t", body: "b" }), { section: "conflicts" });
+  assert.equal(stepNav({ kind: "task", taskId: "review.code" }), null);
+  assert.equal(stepNav(null), null);
 });
