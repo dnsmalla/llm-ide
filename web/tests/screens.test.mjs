@@ -75,6 +75,27 @@ test("an over-long send keeps the draft, raises the alert and never reaches send
   assert.equal(calls.error.at(-1), null);
 });
 
+test("a send during a reply, or one the controller refuses, keeps the typed text", async () => {
+  let draft = "";
+  const calls = { send: 0, error: [] };
+  let busy = true;
+  let answer = false;
+  const setDraft = (t) => { draft = typeof t === "function" ? t(draft) : t; };
+  const g = UI.createDraftGuard({ send: async () => { calls.send++; return answer; }, busy: () => busy, setDraft, setError: (m) => calls.error.push(m) });
+  g.onSend("follow-up"); g.onDraft(""); // the Composer clears right after onSend
+  assert.equal(calls.send, 0, "never sent while the reply runs");
+  assert.equal(calls.error.at(-1), UI.STILL_REPLYING);
+  busy = false; draft = "follow-up";
+  g.onSend("follow-up"); g.onDraft("");
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(calls.send, 1);
+  assert.equal(draft, "follow-up", "refused by the controller: the text is put back");
+  answer = true;
+  g.onSend("follow-up"); g.onDraft("");
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(draft, "", "sent: the box stays empty");
+});
+
 test("clear history is disabled while offline or without chat", () => {
   assert.match(html(h(UI.WebChat, chatProps(UI.initialChatState, { connection: { kind: "idle" } }))), /<button[^>]*disabled[^>]*>Clear history/);
   assert.doesNotMatch(html(h(UI.WebChat, chatProps(UI.initialChatState, { capabilities: caps("chat") }))), /<button[^>]*disabled[^>]*>Clear history/);

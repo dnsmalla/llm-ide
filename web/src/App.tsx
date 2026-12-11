@@ -51,7 +51,7 @@ function SessionApp({ session, conn, hub, onForget, onChangeAddress, onOpenOffli
       actions: {
         send: (t) => {
           const sent = executeCompose.getState().attachments;
-          void execute.send(t, executeCompose.extras()).then((ok) => { if (ok) executeCompose.removeSent(sent); });
+          return execute.send(t, executeCompose.extras()).then((ok) => { if (ok) executeCompose.removeSent(sent); return ok; });
         },
         stop: () => void execute.cancel(), newChat: () => void execute.newChat(), deleteChat: () => void execute.clearHistory(),
         answerQuestion: (r, a) => void execute.answerQuestion(r, a), declineQuestion: (r) => void execute.declineQuestion(r), answerTool: (r, d) => void execute.answerTool(r, d),
@@ -61,7 +61,7 @@ function SessionApp({ session, conn, hub, onForget, onChangeAddress, onOpenOffli
     actions: {
       send: (t) => {
         const sent = compose.getState().attachments;
-        void controller.send(t, compose.extras()).then((ok) => { if (ok) compose.removeSent(sent); });
+        return controller.send(t, compose.extras()).then((ok) => { if (ok) compose.removeSent(sent); return ok; });
       },
       stop: () => void controller.cancel(), clearHistory: () => void controller.clearHistory(), newChat: canCompose ? newChat : undefined,
       answerQuestion: (r, a) => void controller.answerQuestion(r, a), declineQuestion: (r) => void controller.declineQuestion(r), answerTool: (r, d) => void controller.answerTool(r, d),

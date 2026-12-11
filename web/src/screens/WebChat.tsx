@@ -48,7 +48,7 @@ export interface WebChatProps {
   state: ChatState;
   projects?: ProjectsState;
   onSelectProject?: (id: string) => void;
-  onSend: (text: string) => void;
+  onSend: (text: string) => void | Promise<boolean>;
   onStop: () => void;
   onClear: () => void;
   onForget: () => void;
@@ -70,14 +70,23 @@ export const EXAMPLE_PROMPTS = [
 
 export const TOO_LONG = "Keep a message under 100,000 characters. Your text is kept so you can shorten it.";
 
-// The shared Composer clears the draft right after onSend; an over-long send must keep it (the controller would refuse it unseen).
-export function createDraftGuard(o: { send: (t: string) => void; setDraft: (t: string) => void; setError: (m: string | null) => void }) {
+export const STILL_REPLYING = "The assistant is still replying. Your text is kept; send it when the reply ends.";
+
+// The shared Composer clears the draft right after onSend; a send the controller would refuse must keep it.
+export function createDraftGuard(o: {
+  send: (t: string) => void | Promise<boolean>; busy?: () => boolean;
+  setDraft: (t: string | ((prev: string) => string)) => void; setError: (m: string | null) => void;
+}) {
   let refused = false;
+  const refuse = (m: string) => { refused = true; o.setError(m); };
   return {
     onSend(text: string) {
-      if (text.trim().length > MAX_SEND_CHARS) { refused = true; o.setError(TOO_LONG); return; }
+      if (text.trim().length > MAX_SEND_CHARS) { refuse(TOO_LONG); return; }
+      // The web has no queue: the controller refuses a send while a turn runs.
+      if (o.busy?.()) { refuse(STILL_REPLYING); return; }
       o.setError(null);
-      o.send(text);
+      // A send refused later (an oversize frame) puts the text back, unless something new was typed meanwhile.
+      void Promise.resolve(o.send(text)).then((ok) => { if (ok === false) o.setDraft((prev) => prev || text); });
     },
     onDraft(text: string) {
       if (text === "" && refused) { refused = false; return; }
@@ -114,7 +123,8 @@ export function WebChat(p: WebChatProps) {
   const guard = useRef<ReturnType<typeof createDraftGuard>>(null);
   const send = useRef(p.onSend);
   send.current = p.onSend;
-  guard.current ??= createDraftGuard({ send: (t) => send.current(t), setDraft, setError: setSendError });
+  const busyNow = useRef(false);
+  guard.current ??= createDraftGuard({ send: (t) => send.current(t), busy: () => busyNow.current, setDraft, setError: setSendError });
   const thread = useRef<HTMLDivElement>(null);
   const dock = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
@@ -125,6 +135,7 @@ export function WebChat(p: WebChatProps) {
   const disabledReason = !ready ? "Not connected" : !p.capabilities.has("chat") ? "This host does not serve chat" : null;
   const questions = state.approvals.filter((a) => a.kind === "question");
   const busy = state.turn !== null;
+  busyNow.current = busy;
 
   // Follow the reply while the reader is at the bottom; leave them alone once they scroll up.
   useIsoLayout(() => {
