@@ -21,6 +21,8 @@ on:
       - 'ui/**'
       - 'docs/reference/api/**'
       - 'Makefile'
+      - 'graph-kit'  # make regression runs graph-gates and the pin check
+      - 'loop-kit'   # ...and the loop-kit tests and pin check
       - '.github/workflows/contract-ci.yml'
   pull_request:
     paths:
@@ -31,6 +33,8 @@ on:
       - 'ui/**'
       - 'docs/reference/api/**'
       - 'Makefile'
+      - 'graph-kit'  # make regression runs graph-gates and the pin check
+      - 'loop-kit'   # ...and the loop-kit tests and pin check
       - '.github/workflows/contract-ci.yml'
 
 concurrency:

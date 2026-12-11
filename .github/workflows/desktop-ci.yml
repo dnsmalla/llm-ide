@@ -16,6 +16,7 @@ on:
       - 'extension/**'
       - 'schema/design/**'
       - 'graph-kit'
+      - 'loop-kit'   # compiled into the app (vite alias)
       - '.github/workflows/desktop-*.yml'
       - 'deploy/hub/**'
   pull_request:
@@ -26,6 +27,7 @@ on:
       - 'extension/**'
       - 'schema/design/**'
       - 'graph-kit'
+      - 'loop-kit'   # compiled into the app (vite alias)
       - '.github/workflows/desktop-*.yml'
       - 'deploy/hub/**'
 

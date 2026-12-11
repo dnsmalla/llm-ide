@@ -11,12 +11,18 @@ on:
       - 'extension/**'
       - 'schema/http/**'   # tests/http-contract-live.test.mjs replays these fixtures and schemas
       - 'scripts/lib/**'   # ...through the conformance helpers it imports
+      - 'schema/prompts/**'   # loaded at runtime; tests/prompts.test.mjs pins their hashes
+      - 'schema/models/**'    # tests/model-ids.test.mjs
+      - '.skills'             # the agent-kit gitlink the tests read
       - '.github/workflows/extension-ci.yml'
   pull_request:
     paths:
       - 'extension/**'
       - 'schema/http/**'   # tests/http-contract-live.test.mjs replays these fixtures and schemas
       - 'scripts/lib/**'   # ...through the conformance helpers it imports
+      - 'schema/prompts/**'   # loaded at runtime; tests/prompts.test.mjs pins their hashes
+      - 'schema/models/**'    # tests/model-ids.test.mjs
+      - '.skills'             # the agent-kit gitlink the tests read
       - '.github/workflows/extension-ci.yml'
 
 concurrency:

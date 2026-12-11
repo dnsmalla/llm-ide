@@ -46,6 +46,7 @@ ext_changed=0
 docs_changed=0
 ios_changed=0
 pin_changed=0
+loopkit_pin_changed=0
 
 # stdin: <local_ref> <local_sha> <remote_ref> <remote_sha> per pushed ref.
 while read -r local_ref local_sha remote_ref remote_sha; do
@@ -58,11 +59,12 @@ while read -r local_ref local_sha remote_ref remote_sha; do
         else
             files="Makefile"
             pin_changed=1   # no origin/main to diff against: assume the pin moved
+            loopkit_pin_changed=1
         fi
     else
         files=$(git diff --name-only "$remote_sha" "$local_sha" 2>/dev/null || echo Makefile)
     fi
-    if printf '%s\n' "$files" | grep -qE '^(schema/|scripts/|ui/|desktop/|web/|graph-kit$|Makefile$|\.github/workflows/desktop-|deploy/hub/)'; then
+    if printf '%s\n' "$files" | grep -qE '^(schema/|scripts/|ui/|desktop/|web/|graph-kit$|loop-kit$|Makefile$|\.github/workflows/desktop-|deploy/hub/)'; then
         regression_changed=1
     fi
     # The HTTP contract gate (~1 s): schemas, generators, the OpenAPI overlay and
@@ -77,7 +79,11 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     if printf '%s\n' "$files" | grep -qx 'graph-kit'; then
         pin_changed=1
     fi
-    if printf '%s\n' "$files" | grep -q '^extension/'; then
+    if printf '%s\n' "$files" | grep -qx 'loop-kit'; then
+        loopkit_pin_changed=1
+    fi
+    # The core reads prompts, the model list and the agent-kit (.skills) at runtime; their tests live in extension/.
+    if printf '%s\n' "$files" | grep -qE '^(extension/|schema/prompts/|schema/models/|\.skills$)'; then
         ext_changed=1
     fi
     if printf '%s\n' "$files" | grep -q '^ios_app/'; then
@@ -94,6 +100,16 @@ if [ "$pin_changed" -eq 1 ]; then
         echo "pre-push: graph-kit pin check FAILED — push aborted." >&2
         echo "          Push graph-kit's commit first (git -C graph-kit push origin main)," >&2
         echo "          or fix the pin with make graphkit-bump. Bypass with: git push --no-verify" >&2
+        exit 1
+    fi
+fi
+
+if [ "$loopkit_pin_changed" -eq 1 ]; then
+    echo "pre-push: loop-kit pin changed — checking it exists on the remote…"
+    if ! node "$(git rev-parse --show-toplevel)/scripts/loopkit-pin-check.mjs" --online; then
+        echo "pre-push: loop-kit pin check FAILED — push aborted." >&2
+        echo "          Push loop-kit's commit first (git -C loop-kit push origin main)," >&2
+        echo "          or fix the pin with scripts/loopkit-bump.sh. Bypass with: git push --no-verify" >&2
         exit 1
     fi
 fi
