@@ -21,7 +21,7 @@ import { enabledEndpoints, featureDisabledFor, sendFeatureDisabled } from './rou
 import { handleAIRoutes } from './server/ai-routes.mjs';
 import { handleExportRoutes } from './server/export-routes.mjs';
 
-import { logger, newRequestId } from './core/logger.mjs';
+import { logger, newRequestId, urlForLog } from './core/logger.mjs';
 import { authenticate, requireRole } from './server/auth.mjs';
 import { enforceRouteAuthority } from './server/route-authority.mjs';
 import { handleCloneCredentialRedeem } from './routes/clone-credential.mjs';
@@ -1027,7 +1027,7 @@ const server = http.createServer(async (req, res) => {
     ? rawId.replace(/[\r\n\0]/g, '').trim() || newRequestId()
     : newRequestId();
   res.setHeader('X-Request-ID', requestId);
-  const reqLog = logger.child({ requestId, method: req.method, url: req.url });
+  const reqLog = logger.child({ requestId, method: req.method, url: urlForLog(req.url) });
   req.log = reqLog;
 
   const startedAt = Date.now();

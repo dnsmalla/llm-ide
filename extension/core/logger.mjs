@@ -181,6 +181,14 @@ export const logger = {
   }),
 };
 
+/**
+ * A request URL safe to log: the values of query parameters that carry a credential (an OAuth callback's `code` and
+ * `state`, a token) are replaced, so a log file in a backup or bug report holds no live authorization code.
+ */
+export function urlForLog(url) {
+  return String(url ?? '').replace(/([?&](?:code|state|token|access_token|refresh_token|id_token)=)[^&#]*/gi, '$1[redacted]');
+}
+
 export function newRequestId() {
   // Short request IDs — long enough to disambiguate a busy minute,
   // short enough to fit cleanly in log lines.  Encoded base16 so they
