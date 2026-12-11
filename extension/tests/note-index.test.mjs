@@ -151,3 +151,15 @@ test('noteIndexHits: another user\'s many matches never crowd out the caller\'s 
   assert.equal(hits.length, 1);
   assert.equal(hits[0].title, 'Title crowd/mine.md');
 });
+
+test('noteIndexHits: a project filter that empties the first window reads one deeper window', () => {
+  // 20 short notes in another project outrank the one long note in 'deep' (bm25 favours short bodies), so the
+  // first window (cap * 4 = 4 rows) holds none of 'deep'; the deeper read must still find it.
+  const others = Array.from({ length: 20 }, (_, i) => note(`deepwin/o${i}.md`, { body: 'quasarword' }));
+  ni.upsertNotes(U, others, { projectId: 'shallow' });
+  ni.upsertNotes(U, [note('deepwin/target.md', { body: `quasarword ${'filler '.repeat(200)}` })], { projectId: 'deep' });
+  const top = ni.noteIndexHits(U, { q: 'quasarword', limit: 4 });
+  assert.ok(top.every((h) => h.projectId === 'shallow'), 'the first window holds only the other project');
+  const hits = ni.noteIndexHits(U, { q: 'quasarword', limit: 1, projectId: 'deep' });
+  assert.deepEqual(hits.map((h) => h.title), ['Title deepwin/target.md']);
+});
