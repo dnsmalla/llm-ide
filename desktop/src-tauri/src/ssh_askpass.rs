@@ -16,6 +16,8 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use crate::fsutil::wipe;
+
 const ENV_ADDR: &str = "LLMIDE_ASKPASS_ADDR";
 const ENV_TOKEN: &str = "LLMIDE_ASKPASS_TOKEN";
 
@@ -173,12 +175,6 @@ fn read_token_line(stream: &mut TcpStream) -> Option<String> {
         line.push(byte[0]);
     }
     String::from_utf8(line).ok()
-}
-
-/// Overwrites a secret buffer with zeros. `black_box` keeps the compiler from dropping the stores.
-fn wipe(buf: &mut [u8]) {
-    buf.fill(0);
-    std::hint::black_box(buf);
 }
 
 /// Helper entry point. Call first thing in `run()`; when the askpass variables are set this

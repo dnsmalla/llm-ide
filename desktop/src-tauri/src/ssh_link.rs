@@ -10,6 +10,7 @@
 
 use std::path::PathBuf;
 use crate::fsutil::lock as locked;
+use crate::fsutil::wipe;
 use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -704,12 +705,6 @@ fn wait_briefly(worker: &Mutex<Option<JoinHandle<()>>>) {
         }
         std::thread::sleep(Duration::from_millis(10));
     }
-}
-
-/// Overwrites a buffer with zeros. `black_box` keeps the compiler from removing the stores as dead.
-fn wipe(buf: &mut [u8]) {
-    buf.fill(0);
-    std::hint::black_box(buf);
 }
 
 #[cfg(test)]
