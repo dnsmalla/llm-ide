@@ -102,9 +102,8 @@ if [ -d "$REPO_ROOT/loop-kit/packages" ]; then
 fi
 
 # 4c. Desktop app prerequisites and JS dependencies.
-# The desktop Vite build aliases `three` into graph-kit/web/node_modules
-# (desktop/vite.config.ts), and consumes ui/kit from source, so all three trees need
-# `npm ci` — without graph-kit/web the build dies with "Could not load .../three.module.js".
+# The desktop Vite build consumes graph-kit/web and ui/kit from source and aliases `three`
+# to desktop/node_modules (desktop/vite.config.ts), so all three trees need `npm ci`.
 echo ""
 echo "⚙️  Desktop app prerequisites..."
 if ! xcode-select -p &> /dev/null && [ "$(uname -s)" = "Darwin" ]; then

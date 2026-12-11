@@ -192,7 +192,7 @@ npm_ci_if_needed() { # dir
 }
 npm_ci_if_needed "$ROOT/ui/kit"
 npm_ci_if_needed "$DESKTOP"
-# desktop/vite.config.ts aliases three into graph-kit/web/node_modules
+# desktop/vite.config.ts consumes graph-kit/web from source
 npm_ci_if_needed "$ROOT/graph-kit/web"
 # Without loop-kit, vite swaps Loop, Task, Auto Tasks and Controller for empty stubs and still passes, so this
 # build would ship an app without them. A plain `git pull` leaves a newly added submodule empty. (The base-profile

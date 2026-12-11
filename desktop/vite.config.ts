@@ -97,9 +97,10 @@ export default defineConfig({
       { find: /^@llmide\/screens\/(.*)$/, replacement: fileURLToPath(new URL("../ui/screens/", import.meta.url)) + "$1" },
       // The System (Agentic OS) page is graph-kit's React view, consumed from the submodule source.
       { find: /^@dnsmalla\/graph-kit-web$/, replacement: fileURLToPath(new URL("../graph-kit/web/src/index.ts", import.meta.url)) },
-      // graph-kit web has its own vendored three (the desktop does not install it); resolve exactly.
-      { find: /^three\/examples\/jsm\/(.*)$/, replacement: fileURLToPath(new URL("../graph-kit/web/node_modules/three/examples/jsm/", import.meta.url)) + "$1" },
-      { find: /^three$/, replacement: fileURLToPath(new URL("../graph-kit/web/node_modules/three/build/three.module.js", import.meta.url)) },
+      // graph-kit web's source imports three (a peer dependency there); the desktop ships its own pinned copy, so notices,
+      // the dependency audit and the SBOM see it. Resolve exactly, so graph-kit/web's dev copy is never bundled.
+      { find: /^three\/examples\/jsm\/(.*)$/, replacement: fileURLToPath(new URL("./node_modules/three/examples/jsm/", import.meta.url)) + "$1" },
+      { find: /^three$/, replacement: fileURLToPath(new URL("./node_modules/three/build/three.module.js", import.meta.url)) },
     ],
     // graphology and sigma (ui/screens/graph) and qrcode-generator (ui/screens/settings) are imported outside desktop/:
     // resolve them from here too.

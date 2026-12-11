@@ -163,7 +163,7 @@ chop (same job as rtk, little adoption).
 | "Node.js 22+ is required" / "node: command not found" | Install Node 22+ ([nodejs.org](https://nodejs.org/) or `brew install node`); Node 20 is no longer supported |
 | "cargo: command not found" (desktop app) | `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \| sh`, open a new shell, run `./setup.sh` |
 | "resource path `../resources/core` doesn't exist" (`tauri dev`) | The desktop core is not staged: `./setup.sh`, or `node desktop/scripts/stage-core.mjs` |
-| "Could not load …/graph-kit/web/node_modules/three/build/three.module.js" | `git submodule update --init --recursive graph-kit && npm ci --prefix graph-kit/web` (`./setup.sh` does both) |
+| "Could not load …/desktop/node_modules/three/build/three.module.js" | `npm ci --prefix desktop` (`./setup.sh` does it) |
 | "claude: command not found" | Install it ([guide](https://docs.claude.com/en/docs/claude-code/quickstart)), then `claude login` |
 | "Port 3456 already in use" | `lsof -i :3456`, stop that process, start the server again. If another program holds it, the desktop falls back to 3457-3459 |
 | Server starts but routes answer 404 | The Node server is not running: `cd extension && npm run server` |

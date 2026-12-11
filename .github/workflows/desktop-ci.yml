@@ -146,7 +146,7 @@ jobs:
         working-directory: web
         run: npm ci
 
-      # vite.config.ts resolves `three` from graph-kit's web package (System page).
+      # The System page is graph-kit's web source (its own types and tests); three comes from desktop/.
       - name: Install graph-kit web dependencies
         working-directory: graph-kit/web
         run: npm ci

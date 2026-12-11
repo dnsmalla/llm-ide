@@ -298,7 +298,7 @@ app also bundles the Node.js runtime, under the Node.js licence (its `LICENSE` f
 
 ## npm: desktop
 
-19 packages.
+20 packages.
 
 | Package | Version | Licence |
 |---|---|---|
@@ -321,6 +321,7 @@ app also bundles the Node.js runtime, under the Node.js licence (its `LICENSE` f
 | react-dom | 19.3.1 | MIT |
 | scheduler | 0.28.0 | MIT |
 | sigma | 3.0.3 | MIT |
+| three | 0.185.1 | MIT |
 
 ## npm: web
 
