@@ -310,7 +310,9 @@ fn stage_env() -> ShellEnv {
 /// helper after the same approval check (`remote_run_stage`).
 #[tauri::command]
 pub async fn loop_run_stage(app: tauri::AppHandle, stage_id: String, loop_id: Option<String>, approval_token: Option<String>, timeout_secs: Option<u64>, run_id: Option<String>, fix: Option<bool>) -> Result<StageRun, LoopError> {
-    clear_cancel(run_id.as_deref().unwrap_or(""));
+    // A run's own flag is cleared when the run starts (loop_worktree_prepare), never per stage: a Stop pressed after a
+    // stage began must reach the next stage. The legacy key "" has no run start of its own, so it is cleared here.
+    if run_id.is_none() { clear_cancel(""); }
     let fix = fix.unwrap_or(false);
     let remote_app = app.clone();
     let (remote_stage, remote_loop, remote_token, remote_run) = (stage_id.clone(), loop_id.clone(), approval_token.clone(), run_id.clone());
@@ -373,6 +375,19 @@ pub fn loop_cancel(run_id: Option<String>) {
     } else {
         request_cancel(&key);
     }
+}
+
+/// Tauri command. A run that resumes or continues an earlier one (a Factory Resume, continue or send-back) keeps its run id,
+/// so a Stop left from that run's end is still set and would stop it at its first stage. Cleared here before the run's
+/// first stage. It clears this computer's flag in both modes: an SSH job gets a fresh flag on the helper, and the host
+/// checks this one when the job starts.
+#[tauri::command]
+pub fn loop_run_begin(run_id: String) -> Result<(), LoopError> {
+    if !crate::loop_worktree::valid_run_id(&run_id) {
+        return Err("invalid run id".into());
+    }
+    clear_cancel(&run_id);
+    Ok(())
 }
 
 #[tauri::command]
@@ -442,7 +457,7 @@ pub async fn loop_environment_check() -> Result<EnvironmentStatus, LoopError> {
 
 #[tauri::command]
 pub async fn loop_run_fault_verify(rel: String, approval_token: Option<String>, timeout_secs: Option<u64>, run_id: Option<String>) -> Result<StageRun, LoopError> {
-    clear_cancel(run_id.as_deref().unwrap_or(""));
+    if run_id.is_none() { clear_cancel(""); } // as loop_run_stage
     let (local_run, remote_run) = (run_id.clone(), run_id.clone());
     let (remote_rel, remote_token) = (rel.clone(), approval_token.clone());
     loop_backend::switch(
@@ -819,6 +834,26 @@ mod tests {
         gate.request_stop();
         assert_eq!(gate.stop_all(Duration::from_millis(10)), 0);
         let _ = std::fs::remove_file(&pid_file);
+    }
+
+    #[test]
+    fn a_reused_run_starts_uncancelled_and_a_bad_id_is_refused() {
+        let key = "t-begin-reused";
+        clear_cancel(key);
+        request_cancel(key);
+        assert!(loop_run_begin(key.to_string()).is_ok());
+        assert!(!is_cancelled(key), "a Stop left from the run's end does not stop the run it resumes");
+        assert!(loop_run_begin("../bad id".to_string()).is_err());
+    }
+
+    #[test]
+    fn preparing_a_loop_run_clears_a_stop_left_from_its_last_run() {
+        // The prepare fails afterwards (no project is open in tests): the clear runs before any worktree work.
+        let key = "t-prep-slug";
+        clear_cancel(key);
+        request_cancel(key);
+        let _ = tauri::async_runtime::block_on(crate::loop_worktree::loop_worktree_prepare(String::new(), key.to_string(), None, "t".to_string(), None, None));
+        assert!(!is_cancelled(key), "the next run of this loop is not stopped by the last run's Stop");
     }
 
     #[cfg(unix)]

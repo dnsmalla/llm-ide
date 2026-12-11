@@ -263,6 +263,7 @@ macro_rules! app_handler {
                 loop_runner::loop_run_fault_verify,
                 loop_runner::loop_environment_check,
                 loop_runner::loop_cancel,
+                loop_runner::loop_run_begin,
                 loop_runner::loop_changed_paths,
                 loop_runner::loop_revert_paths,
                 loop_worktree::loop_worktree_prepare,

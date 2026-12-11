@@ -118,6 +118,8 @@ const ROUTE_EXCEPTIONS: &[(&str, &str)] = &[
     // A one-line delegate: the switch lives in `graph_generate_on`, which the tests drive with a mock app. Tauri cannot
     // register a generic command, so the command itself cannot take the runtime parameter.
     ("graph_generate", "delegates to graph_generate_on, which routes through loop_backend::switch"),
+    // Clears this computer\'s cancel flag only: an SSH job starts with a fresh flag on the helper, and the host checks this one.
+    ("loop_run_begin", "clears this computer's cancel flag; no server work, the SSH helper's jobs have their own fresh flags"),
     // Id-keyed: the terminal table holds SSH terminals too; pty_spawn creates them on the server.
     ("pty_write", "id-keyed, acts on a terminal that pty_spawn created on the server"),
     ("pty_resize", "id-keyed, acts on a terminal that pty_spawn created on the server"),

@@ -217,6 +217,9 @@ fn prepare_local(repo_rel: String, run_id: String, base: Option<String>, task: S
 
 #[tauri::command]
 pub async fn loop_worktree_prepare(repo_rel: String, run_id: String, base: Option<String>, task: String, loop_slug: Option<String>, fresh: Option<bool>) -> Result<RunInfo, LoopError> {
+    // A loop's run id is its slug, reused by every run of that loop: a Stop left from the last run must not stop this one.
+    // Cleared before the local/remote switch, so an SSH run clears this computer's flag (the one the host checks) too.
+    crate::loop_runner::clear_cancel(&run_id);
     let args = json!({"repoRel": repo_rel, "runId": run_id, "base": base, "task": task, "loopSlug": loop_slug, "fresh": fresh});
     loop_backend::switch(
         move || prepare_local(repo_rel, run_id, base, task, loop_slug, fresh),

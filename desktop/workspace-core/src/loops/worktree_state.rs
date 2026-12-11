@@ -4,6 +4,7 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use crate::loops::worktree::{git, lossy, text, RunInfo};
 
@@ -22,7 +23,9 @@ pub(crate) const STATE_MAX_BYTES: u64 = 256 * 1024 * 1024;
 /// overwritten or removed (the branch carries them), and the worktree is authoritative, so files it no longer has are
 /// removed from the main tree too and a deletion is not undone by the next copy-in. Copying IN always overwrites: the
 /// main tree is the authority (mtimes mean nothing, `git worktree add` stamps every tracked file with the current time).
-pub(crate) fn copy_state_tree(src: &Path, dst: &Path, rel: &str, depth: usize, files: &mut usize, bytes: &mut u64, tracked: Option<&HashSet<String>>) -> Result<(), String> {
+/// `since` (copy back after an interrupted run only) copies just the files modified after it and removes nothing: the
+/// main tree may hold saves another loop made since the run's copy-in.
+pub(crate) fn copy_state_tree(src: &Path, dst: &Path, rel: &str, depth: usize, files: &mut usize, bytes: &mut u64, tracked: Option<&HashSet<String>>, since: Option<SystemTime>) -> Result<(), String> {
     if depth > 16 {
         return Err("the Loop's saved state is nested too deeply to copy".into());
     }
@@ -42,7 +45,7 @@ pub(crate) fn copy_state_tree(src: &Path, dst: &Path, rel: &str, depth: usize, f
             continue;
         }
         if meta.is_dir() {
-            copy_state_tree(&from, &to, &child, depth + 1, files, bytes, tracked)?;
+            copy_state_tree(&from, &to, &child, depth + 1, files, bytes, tracked, since)?;
         } else if meta.is_file() {
             *files += 1;
             *bytes += meta.len();
@@ -50,6 +53,9 @@ pub(crate) fn copy_state_tree(src: &Path, dst: &Path, rel: &str, depth: usize, f
                 return Err("the Loop's saved state is too large to copy".into());
             }
             if tracked.is_some_and(|t| t.contains(&child)) {
+                continue;
+            }
+            if since.is_some_and(|s| meta.modified().map_or(true, |m| m <= s)) {
                 continue;
             }
             // Never write through a link or over a folder.
@@ -61,7 +67,7 @@ pub(crate) fn copy_state_tree(src: &Path, dst: &Path, rel: &str, depth: usize, f
             std::fs::copy(&from, &to).map_err(|e| format!("cannot copy {}: {e}", lossy(&from)))?;
         }
     }
-    if let Some(t) = tracked {
+    if let Some(t) = tracked.filter(|_| since.is_none()) {
         for entry in std::fs::read_dir(dst).map_err(|e| format!("cannot read {}: {e}", lossy(dst)))?.flatten() {
             let child = format!("{rel}/{}", entry.file_name().to_string_lossy());
             let gone = std::fs::symlink_metadata(src.join(entry.file_name())).is_err();
@@ -97,21 +103,24 @@ pub fn sync_state_in(info: &RunInfo, to_worktree: bool) -> Result<usize, String>
     let marker = state_marker(info)?;
     if to_worktree {
         if marker.exists() {
-            copy_state_dirs(info, false)?;
+            // Only what the interrupted run changed after its copy-in goes back; the main tree may hold newer saves.
+            // An unreadable marker time falls back to the epoch: every worktree file counts as newer, nothing is deleted.
+            let since = std::fs::metadata(&marker).and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
+            copy_state_dirs(info, false, Some(since))?;
             let _ = std::fs::remove_file(&marker);
         }
-        let n = copy_state_dirs(info, true)?;
+        let n = copy_state_dirs(info, true, None)?;
         std::fs::write(&marker, b"unsaved\n").map_err(|e| format!("cannot record the state marker: {e}"))?;
         Ok(n)
     } else {
-        let n = copy_state_dirs(info, false)?;
+        let n = copy_state_dirs(info, false, None)?;
         let _ = std::fs::remove_file(&marker);
         Ok(n)
     }
 }
 
 /// One direction of the copy. A source folder that is a link, or a destination that resolves outside its root, is refused.
-pub(crate) fn copy_state_dirs(info: &RunInfo, to_worktree: bool) -> Result<usize, String> {
+pub(crate) fn copy_state_dirs(info: &RunInfo, to_worktree: bool, since: Option<SystemTime>) -> Result<usize, String> {
     let tracked = if to_worktree { None } else { Some(tracked_state_files(Path::new(&info.repo))?) };
     let (from_root, to_root) = if to_worktree { (PathBuf::from(&info.repo), PathBuf::from(&info.worktree)) } else { (PathBuf::from(&info.worktree), PathBuf::from(&info.repo)) };
     let to_canon = to_root.canonicalize().map_err(|e| format!("cannot resolve {}: {e}", lossy(&to_root)))?;
@@ -136,7 +145,7 @@ pub(crate) fn copy_state_dirs(info: &RunInfo, to_worktree: bool) -> Result<usize
             }
         }
         let (mut files, mut bytes) = (0usize, 0u64);
-        copy_state_tree(&src, &dst, rel, 0, &mut files, &mut bytes, tracked.as_ref())?;
+        copy_state_tree(&src, &dst, rel, 0, &mut files, &mut bytes, tracked.as_ref(), since)?;
         if !dst.canonicalize().map_err(|e| e.to_string())?.starts_with(&to_canon) {
             return Err("the saved state resolved outside the folder it belongs to".into());
         }

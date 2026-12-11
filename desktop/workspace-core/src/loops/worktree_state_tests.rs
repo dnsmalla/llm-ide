@@ -117,3 +117,27 @@ fn saved_state_goes_in_and_back_and_never_enters_the_diff() {
     let _ = std::fs::remove_dir_all(&p);
     let _ = std::fs::remove_dir_all(&outside);
 }
+
+#[cfg(unix)]
+#[test]
+fn an_interrupted_runs_copy_back_takes_only_its_newer_files_and_deletes_nothing() {
+    let p = project_repo("state-interrupted");
+    std::fs::create_dir_all(p.join("system/loop")).unwrap();
+    std::fs::write(p.join("system/loop/shared.json"), "v1\n").unwrap();
+    std::fs::write(p.join("system/loop/gone.json"), "kept\n").unwrap();
+    let info = prepare_loop_in(&p, &p, "test", None, "t", false).unwrap();
+    let wt = PathBuf::from(&info.worktree);
+    // The copy-in writes the marker; the run then quits without copying back.
+    sync_state_in(&info, true).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    // Another loop saves the shared file to the main tree after the marker, and the interrupted run deletes one file.
+    std::fs::write(p.join("system/loop/shared.json"), "another loop saved\n").unwrap();
+    std::fs::remove_file(wt.join("system/loop/gone.json")).unwrap();
+    // The interrupted run's own change, made after the marker.
+    std::fs::write(wt.join("system/loop/new.json"), "interrupted work\n").unwrap();
+    sync_state_in(&info, true).unwrap();
+    assert_eq!(std::fs::read_to_string(p.join("system/loop/new.json")).unwrap(), "interrupted work\n", "its newer file is saved");
+    assert_eq!(std::fs::read_to_string(p.join("system/loop/shared.json")).unwrap(), "another loop saved\n", "the other loop's save is not overwritten");
+    assert_eq!(std::fs::read_to_string(p.join("system/loop/gone.json")).unwrap(), "kept\n", "a file the run deleted is not deleted from the main tree");
+    let _ = std::fs::remove_dir_all(&p);
+}

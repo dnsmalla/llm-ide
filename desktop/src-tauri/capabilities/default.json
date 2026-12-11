@@ -31,6 +31,7 @@
     "allow-loop-run-fault-verify",
     "allow-loop-environment-check",
     "allow-loop-cancel",
+    "allow-loop-run-begin",
     "allow-loop-changed-paths",
     "allow-loop-revert-paths",
     "allow-loop-worktree-prepare",

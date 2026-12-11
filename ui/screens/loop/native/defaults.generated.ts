@@ -299,8 +299,8 @@ export const DEFAULT_LOOP_SPECS = [
   {
     "name": "Main Loop",
     "isPrimary": false,
-    "goal": null,
-    "acceptanceCriteria": null,
+    "goal": "General work on this project, step by step.",
+    "acceptanceCriteria": "The requested work is done and the project's checks pass.",
     "scopeGlobs": [],
     "defaultKey": null,
     "runsOnSchedule": false,

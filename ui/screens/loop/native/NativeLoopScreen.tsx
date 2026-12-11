@@ -577,7 +577,7 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
     const id = crypto.randomUUID();
     mutateStore((s) => {
       s.loops.push({
-        id, name: t.name, isPrimary: false, goal: null, acceptanceCriteria: null, scopeGlobs: [], inputPath: "",
+        id, name: t.name, isPrimary: false, goal: t.summary || null, acceptanceCriteria: null, scopeGlobs: [], inputPath: "",
         defaultKey: null, runsOnSchedule: false, config: applyTemplate(t, testCommand),
       });
     });
@@ -612,6 +612,8 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
 
   const deleteLoop = () => {
     if (!store || !loop || loop.defaultKey !== null || store.loops.length <= 1) return;
+    // A live or queued run still holds this loop's worktree and its record; deleting the loop under it would orphan both.
+    if (liveRuns().some((r) => r.projectRoot === projectRoot && isLoopRun(r) && loopIdOfRun(r) === loop.id)) { setNotice("Stop this loop's run first."); return; }
     mutateStore((s) => {
       s.loops = s.loops.filter((l) => l.id !== loop.id);
       if (loop.isPrimary && s.loops.length > 0 && !s.loops.some((l) => l.isPrimary)) s.loops[0].isPrimary = true;
@@ -741,6 +743,8 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
   /** A Factory run started from this page's picker. It still runs here (its work item, board card and Ship panel are this page's); every other loop runs in the run manager. */
   const executeFactoryGated = async (target: LoopDefinition, start: { repoRel: string; task: string; item: WorkItem }) => {
     if (dirty) return;
+    // Not startRefusal: its one-item check would refuse a Factory loop set to "one" that gets its item from the picker.
+    if (!target.config.stages.some((s) => s.enabled)) { setNotice(`“${target.name}” has no enabled steps. Add or turn on a step on the Loop page, then run it.`); return; }
     const unsupported = target.config.stages.find((s) => s.enabled && !isNativeRunnable(s));
     if (unsupported) { setNotice(`“${unsupported.name}” is a ${unsupported.kind} stage; it cannot run yet.`); return; }
     const useWorktree = loopRunsInWorktree(target, true);

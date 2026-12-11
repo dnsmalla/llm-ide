@@ -4,7 +4,7 @@ import { createHostFs } from "../../explorer/fs";
 import { projectStore } from "../../shell/project-store";
 import { cronMatches, validateCron } from "../../autotasks/native/cron.ts";
 import { installRunManagerHost } from "./run-manager-host.ts";
-import { LOOP_PAGE_NOTE, liveRuns, loopIdOfRun, loopRunActive, postRunNotice, projectGuardedFs, startRun } from "./run-manager.ts";
+import { LOOP_PAGE_NOTE, liveRuns, loopIdOfRun, loopRunActive, projectGuardedFs, startRun } from "./run-manager.ts";
 import { SCHEDULE_NOTICE_EVENT, pageRunStarting, startLoopSchedule, type ScheduleDeps } from "./loop-schedule.ts";
 import { loadLoops } from "./store.ts";
 import { controllerBusy } from "../../shell/controller-busy.ts";
@@ -21,7 +21,7 @@ export function realDeps(): ScheduleDeps {
     runActive: (root) => pageRunStarting(root) || loopRunActive(root) || liveRuns().some((r) => r.projectRoot === root && r.note === LOOP_PAGE_NOTE) || controllerBusy(),
     start: (root, item) => { installRunManagerHost(); startRun(root, item, "full"); },
     tell: (message) => window.dispatchEvent(new CustomEvent(SCHEDULE_NOTICE_EVENT, { detail: { message } })),
-    notify: postRunNotice,
+    log: (message) => console.info(`[loop schedule] ${message}`),
     valid: validateCron,
     matches: cronMatches,
     setInterval: (fn, ms) => window.setInterval(fn, ms),

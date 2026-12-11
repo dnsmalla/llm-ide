@@ -24,6 +24,7 @@ const COMMANDS: &[&str] = &[
     "loop_run_fault_verify",
     "loop_environment_check",
     "loop_cancel",
+    "loop_run_begin",
     "loop_changed_paths",
     "loop_revert_paths",
     "loop_worktree_prepare",

@@ -228,7 +228,7 @@ export const SSH_SHARED_COMMANDS: ReadonlySet<string> = new Set([
   "git_commit_amend", "git_discard_all", "pty_spawn", "pty_write", "pty_resize", "pty_ack", "pty_kill",
   "remote_ssh_workspace_list_dirs", "remote_ssh_workspace_mkdir", "remote_ssh_workspace_open", "remote_ssh_workspace_close",
   "remote_ssh_project_create", "loop_run_stage", "loop_env_prepare", "loop_work_root", "loop_run_fault_verify",
-  "loop_environment_check", "loop_cancel", "loop_changed_paths", "loop_revert_paths", "loop_worktree_prepare",
+  "loop_environment_check", "loop_cancel", "loop_run_begin", "loop_changed_paths", "loop_revert_paths", "loop_worktree_prepare",
   "loop_worktree_diff", "loop_worktree_remove", "loop_worktree_remove_if_empty", "loop_worktree_state_sync",
   "loop_worktree_list", "loop_worktree_status", "loop_worktree_checkpoint", "loop_worktree_restore", "loop_repo_branch",
   "loop_clear_factory_output", "loop_approve_loop", "loop_approve_stage", "loop_approval_status",

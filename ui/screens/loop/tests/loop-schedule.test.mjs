@@ -12,7 +12,7 @@ oneItem.config.workMode = "one";
 
 function world(loops, over = {}) {
   const store = new Map();
-  const w = { started: [], said: [], notified: [], root: "/p", active: false, has: false, intervals: [], projectListeners: new Set(), store };
+  const w = { started: [], said: [], logged: [], root: "/p", active: false, has: false, intervals: [], projectListeners: new Set(), store };
   w.deps = {
     now: () => new Date(2026, 10, 27, 2, 0, 5),
     storage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) },
@@ -22,7 +22,7 @@ function world(loops, over = {}) {
     runActive: () => w.active,
     start: (root, item) => w.started.push({ root, item }),
     tell: (m) => w.said.push(m),
-    notify: (m) => w.notified.push(m),
+    log: (m) => w.logged.push(m),
     valid: () => true,
     matches: () => true,
     setInterval: (fn, ms) => { w.intervals.push({ fn, ms, cleared: false }); return w.intervals.length - 1; },
@@ -121,17 +121,30 @@ test("one timer per app: starting again replaces the first; a project change run
 test("a skipped pass is also notified for the closed page; an unreadable loop file is reported, not swallowed", async () => {
   let w = world([testLoop]); w.active = true;
   await schedulePass(w.deps);
-  assert.deepEqual(w.notified, w.said);
-  assert.match(w.notified[0], /while a run is active/);
+  assert.deepEqual(w.logged, w.said);
+  assert.match(w.logged[0], /while a run is active/);
   w = world([testLoop]);
   w.deps.loadLoops = async () => { throw new Error("EIO"); };
   await schedulePass(w.deps);
-  assert.match(w.notified[0], /loop file could not be read: EIO/);
+  assert.match(w.logged[0], /loop file could not be read: EIO/);
   w = world([testLoop]);
   w.deps.loadLoops = async () => ({ kind: "corrupt", message: "bad json" });
   await schedulePass(w.deps);
-  assert.match(w.notified[0], /could not be read: bad json/);
+  assert.match(w.logged[0], /could not be read: bad json/);
   assert.equal(w.started.length, 0);
+});
+
+test("a fire during an active run starts its loops once that run ends, once, and never through the run notice", async () => {
+  const w = world([testLoop]);
+  w.active = true;
+  await schedulePass(w.deps);
+  assert.equal(w.started.length, 0);
+  w.active = false;
+  await schedulePass(w.deps);
+  assert.equal(w.started.length, 1, "the deferred fire starts on the first pass after the run ended");
+  await schedulePass(w.deps);
+  assert.equal(w.started.length, 1, "and does not start twice");
+  assert.ok(w.logged.length >= 1, "the refusal is logged, not posted as a run notice");
 });
 
 test("a Factory run the page is starting makes the schedule's runActive true until released", async () => {
