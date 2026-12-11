@@ -16,7 +16,7 @@ import {
   buildAllowedRoots,
   resolveAllowedRepoRoot,
   readChatMemoryFacts,
-  writeChatMemoryFacts,
+  saveChatMemoryFacts,
   factIndex,
   appendChatMemory,
 } from '../graphkit/index.mjs';
@@ -330,8 +330,12 @@ export async function handleAgentRoutes(req, res, ctx) {
       sendJSON(res, 404, { error: { code: 'REPO_NOT_ALLOWED', message: 'repo not in allow-list' } });
       return true;
     }
+    // A write that did not reach the disk is an error, never a 200 that shows the fact gone while prompts still get it.
+    const answer = (saved) => sendJSON(res, saved.ok ? 200 : 500, saved.ok
+      ? { facts: saved.facts }
+      : { error: { code: 'INTERNAL_ERROR', message: 'project memory could not be written; nothing was changed' } });
     if (body.all === true) {
-      sendJSON(res, 200, { facts: writeChatMemoryFacts(root, []) });
+      answer(saveChatMemoryFacts(root, []));
       return true;
     }
     // `factIndex`, not `factKey`: factIndex is the store's own identity (what
@@ -342,7 +346,7 @@ export async function handleAgentRoutes(req, res, ctx) {
     // single click.
     const target = factIndex(body.fact);
     const remaining = readChatMemoryFacts(root).filter((f) => factIndex(f) !== target);
-    sendJSON(res, 200, { facts: writeChatMemoryFacts(root, remaining) });
+    answer(saveChatMemoryFacts(root, remaining));
     return true;
   }
 
@@ -373,11 +377,16 @@ export async function handleAgentRoutes(req, res, ctx) {
       return true;
     }
     noteAppWrite(selfImprovementDir(root));
-    appendChatMemory({ root, facts: [fact] });
+    const meta = {};
+    appendChatMemory({ root, facts: [fact], meta });
+    if (meta.failed) {
+      sendJSON(res, 500, { error: { code: 'INTERNAL_ERROR', message: 'project memory could not be written; the fact was not saved' } });
+      return true;
+    }
     // The new fact is written first, so a failure below leaves both, never neither. Same identity: the append above
     // already changed it in place.
     if (target !== null && factIndex(fact) !== target && readChatMemoryFacts(root).some((f) => factIndex(f) === factIndex(fact))) {
-      writeChatMemoryFacts(root, readChatMemoryFacts(root).filter((f) => factIndex(f) !== target));
+      saveChatMemoryFacts(root, readChatMemoryFacts(root).filter((f) => factIndex(f) !== target));
     }
     sendJSON(res, 200, { facts: readChatMemoryFacts(root) });
     return true;

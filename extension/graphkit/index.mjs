@@ -19,6 +19,7 @@ export { renderGraphifyMemory, buildAllowedRoots, resolveAllowedRepoRoot } from 
 export {
   readChatMemoryFacts,
   writeChatMemoryFacts,
+  saveChatMemoryFacts,
   appendChatMemory,
   parseChatMemoryFacts,
   factKey,

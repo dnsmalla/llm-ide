@@ -112,7 +112,9 @@ export async function persistTurnMemory({ agentContext, userId, userMessage, rep
       // extracted fact counts as a confirmation — including a restatement the
       // file deliberately ignores — and a superseded one is marked. Best-
       // effort: the file write above already captured the facts.
-      try {
+      // A write that failed saved nothing: warn (kept in the log) and record no confirmation for facts not on disk.
+      if (meta.failed) logger.warn('project_memory', { outcome: 'write_failed', root });
+      else try {
         recordMemoryLedger(userId, root, { confirmed: facts, removed: superseded, chatSessionId: sessionId });
         if (Array.isArray(saved)) pruneMemoryLedger(userId, root, saved);
       } catch (err) {
@@ -136,7 +138,7 @@ export async function persistTurnMemory({ agentContext, userId, userMessage, rep
     const savedCount = Array.isArray(saved) ? saved.length : 0;
     const added = meta.added ?? Math.max(0, savedCount - existing.length);
     logger.audit('project_memory', {
-      outcome: 'captured', extracted: facts.length, added,
+      outcome: meta.failed ? 'write_failed' : 'captured', extracted: facts.length, added,
       // `updated` = facts whose index (factKey) was already stored and whose
       // text changed, so the stored copy was replaced in place.
       updated: meta.updated ?? 0,

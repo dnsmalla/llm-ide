@@ -300,10 +300,11 @@ const SKIP_RULES = [
     when: (fx) => (fx.endpoint === 'POST /kb/agent/self-improvement/inbox' || fx.endpoint === 'POST /kb/agent/self-improvement/claim') && fx.status === 200,
   },
   {
-    // Hand-edited memory (API 166): a replace needs the fact it replaces already in memory, which a fresh replay account
-    // does not have. The add, 400 and 404 replay live; tests/project-memory.test.mjs runs the replace.
-    why: 'replace needs a stored fact (covered by tests/project-memory.test.mjs)',
-    when: (fx) => fx.endpoint === 'POST /kb/agent/project-memory' && fx.status === 200 && fx.request?.body?.replace !== undefined,
+    // Hand-edited memory (API 166): a 200 means the fact is on disk, and the fixture's `/example/workspace` cannot be
+    // written (an add there is an honest 500, no longer a 200 that saved nothing); a replace also needs the fact it
+    // replaces. The 400 and 404 replay live; tests/project-memory.test.mjs runs the add, the replace and a failed write.
+    why: 'a saved fact needs a writable project folder on the server host (covered by tests/project-memory.test.mjs)',
+    when: (fx) => fx.endpoint === 'POST /kb/agent/project-memory' && fx.status === 200,
   },
   {
     // The core reads <root>/system/graph/graph-code.json itself, so a 200 needs an allow-listed project folder holding a

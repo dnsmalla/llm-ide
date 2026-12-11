@@ -197,10 +197,18 @@ export function readChatMemoryFacts(root) {
   return [];
 }
 
-// Overwrite the file with exactly `facts` (after caps/dedup). Used by the
-// viewer's delete/clear. Returns the persisted list. Best-effort → returns the
-// intended list even if the write fails (caller treats as advisory).
-export function writeChatMemoryFacts(root, facts) {
+// What the store holds right now, read without migrating: the first readable file of `chatMemoryReadPaths`.
+function storedFacts(root) {
+  for (const path of chatMemoryReadPaths(root)) {
+    try { return parseChatMemoryFacts(readFileSync(path, 'utf8')); } catch { /* try the next location */ }
+  }
+  return [];
+}
+
+// Overwrite the file with exactly `facts` (after caps/dedup). Returns `{ ok, facts }`, where `facts` is what the store
+// holds afterwards: on a failed write (read-only folder, full disk) that is what was there BEFORE, with `ok: false`,
+// so no caller can report a save, a delete or a clear that did not reach the disk. Never throws.
+export function saveChatMemoryFacts(root, facts) {
   const content = renderChatMemoryFile(facts);
   const target = memFilePath(root);
   try {
@@ -220,7 +228,7 @@ export function writeChatMemoryFacts(root, facts) {
     // intact, so a failure can never leave the facts nowhere. The graphify-out copy
     // is deleted (as before); the pre-folder system/memory/chat-memory.md is kept as
     // `.bak`. A cloned repo's own `<repo>/system/memory` is never written to.
-    if (readFileSync(target, 'utf8') !== content) return parseChatMemoryFacts(content);
+    if (readFileSync(target, 'utf8') !== content) return { ok: false, facts: storedFacts(root) };
     const legacy = legacyChatMemoryFile(root);
     if (existsSync(legacy)) {
       try { unlinkSync(legacy); } catch { /* leave it; the canonical file wins on read */ }
@@ -229,8 +237,18 @@ export function writeChatMemoryFacts(root, facts) {
     if (existsSync(previous)) {
       try { renameSync(previous, `${previous}.bak`); } catch { /* leave it; the canonical file wins on read */ }
     }
-  } catch { /* best-effort — a failed write leaves the previous file intact */ }
-  return parseChatMemoryFacts(content);
+    return { ok: true, facts: parseChatMemoryFacts(content) };
+  } catch {
+    // A failed write leaves the previous file intact. It is only a failure when that differs from what was asked
+    // for: clearing a store that is already empty (a project with no memory folder) needed no write.
+    const stored = storedFacts(root);
+    return { ok: JSON.stringify(stored) === JSON.stringify(parseChatMemoryFacts(content)), facts: stored };
+  }
+}
+
+// `saveChatMemoryFacts` for a caller that only needs the resulting list (the store's real content either way).
+export function writeChatMemoryFacts(root, facts) {
+  return saveChatMemoryFacts(root, facts).facts;
 }
 
 // UPSERT new facts into the existing file and drop superseded ones.
@@ -267,7 +285,7 @@ export function writeChatMemoryFacts(root, facts) {
 // `remove` entries are matched by factKey too — the same normalization the
 // index uses — so a paraphrase of a stored fact still removes it. Returns the
 // resulting persisted fact list; no-op (returns existing) when nothing was
-// added, updated, or removed.
+// added, updated, or removed. `meta.failed` is true when the write did not reach the disk.
 //
 // Project memory has no session attribution and is never auto-pruned by a
 // session's lifecycle — it's durable, edit-only (see the viewer's per-fact
@@ -331,12 +349,14 @@ export function appendChatMemory({ root, facts, remove, meta }) {
     }
     return existing; // nothing new, nothing changed, nothing superseded
   }
-  const saved = writeChatMemoryFacts(root, merged);
+  const { ok, facts: saved } = saveChatMemoryFacts(root, merged);
   if (meta && typeof meta === 'object') {
-    meta.evicted = Math.max(0, merged.length - saved.length);
-    meta.added = added;
-    meta.updated = updated;
-    meta.removed = removedCount;
+    // A write that did not reach the disk changed nothing: say so instead of counting facts that were not saved.
+    meta.failed = !ok;
+    meta.evicted = ok ? Math.max(0, merged.length - saved.length) : 0;
+    meta.added = ok ? added : 0;
+    meta.updated = ok ? updated : 0;
+    meta.removed = ok ? removedCount : 0;
   }
   return saved;
 }

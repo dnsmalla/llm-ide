@@ -1516,3 +1516,26 @@ test('POST /kb/agent/project-memory adds a fact by hand, changes one in place of
   assert.deepEqual(writer.readChatMemoryFacts(root).map(stripFactStamp), ['Run the tests with make test.', 'The cache lives in SQLite now.'], 'refusals wrote nothing');
   fs.rmSync(root, { recursive: true, force: true });
 });
+
+test('a memory write that cannot reach the disk is reported, never shown as saved', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async () => {
+  reset();
+  const u = provision();
+  const root = tmpRepo(u, 'http-readonly');
+  writer.appendChatMemory({ root, facts: ['Kept fact'] });
+  const dir = path.join(root, 'system', 'self-improvement');
+  fs.chmodSync(dir, 0o555);
+  try {
+    const meta = {};
+    const after = writer.appendChatMemory({ root, facts: ['Never saved fact'], meta });
+    assert.equal(meta.failed, true);
+    assert.equal(meta.added, 0);
+    assert.deepEqual(after.map(stripFactStamp), ['Kept fact'], 'the list is what the disk holds');
+    const res = mkRes();
+    await handleAgentRoutes(mkReq('DELETE', '/kb/agent/project-memory', { repo: root, all: true }), res, { userId: u, url: '/kb/agent/project-memory' });
+    assert.equal(res.statusCode, 500, 'a clear that did not happen is an error');
+    assert.deepEqual(factsOf(root), ['Kept fact']);
+  } finally {
+    fs.chmodSync(dir, 0o755);
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
