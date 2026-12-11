@@ -37,6 +37,8 @@ fn copy_in_trusts_the_main_tree_unless_the_last_copy_back_never_happened() {
     sync_state_in(&info, true).unwrap();
     assert!(!wt.join("system/loop/gone.json").exists(), "and it stays gone");
     // The run never copied back (crash): its worktree state is copied back FIRST at the next start, not overwritten.
+    // The copy-back takes only files modified after the marker, and file times can be coarse.
+    std::thread::sleep(std::time::Duration::from_millis(1100));
     std::fs::write(wt.join("system/loop/a.json"), "unsaved work\n").unwrap();
     sync_state_in(&info, true).unwrap();
     assert_eq!(std::fs::read_to_string(p.join("system/loop/a.json")).unwrap(), "unsaved work\n", "the unsaved state reached the main tree");
