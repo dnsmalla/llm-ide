@@ -1801,3 +1801,15 @@ test('a Loop step states its effort: high when it writes, medium for a read-only
   await runLoopAgent({ message: 'review it', root: REPO, userId: user.id, readOnly: true, queryFactory: toolPlayingQuery(read, []) }, noSkill);
   assert.equal(read.options.effort, 'medium');
 }));
+
+test('C6: a failed run answers 502 with its partial usage in error.details, so the controller planner keeps the spend', async () => {
+  const res = makeRes();
+  const partialUsage = { inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheCreationTokens: 0, costUsd: 0.5, numTurns: 1 };
+  await handleLoopAgentRoutes(
+    makeReq({ body: { message: 'fail after spending', repoRoot: REPO }, user }), res, { userId: user.id },
+    { runAgent: async () => { throw Object.assign(new Error('engine broke'), { partialUsage }); } },
+  );
+  assert.equal(res.statusCode, 502, res._body);
+  assert.equal(res.json().error.code, 'INTERNAL_ERROR');
+  assert.equal(res.json().error.details.usage.costUsd, 0.5);
+});

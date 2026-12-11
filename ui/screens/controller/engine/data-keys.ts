@@ -17,6 +17,8 @@ export interface KeyEnv {
 
 export interface KeyWorld {
   loops: readonly LoopDefinition[];
+  /** The project's loop file: "ok" when it loads, else whether it is missing or cannot be read. */
+  loopFile: "ok" | "missing" | "corrupt";
   /** Registry task ids a plan may name: the schedulable ones. */
   taskIds: ReadonlySet<string>;
   validCron(cron: string): boolean;

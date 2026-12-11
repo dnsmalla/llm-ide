@@ -15,7 +15,8 @@ import {
   subscribeController,
 } from "./engine/controller-host.ts";
 import type { SectionProps } from "@llmide/screens/shell";
-import { goalBriefOf, pastOf, revertSummary, shownRecord, stepNav, viewOf, type ControllerView, type StepRow } from "./view-model.ts";
+import { goalBriefOf, moneyText, pastOf, revertSummary, shownRecord, stepNav, stepOpensChat, viewOf, type ControllerView, type StepRow } from "./view-model.ts";
+import { chatRuntime } from "../chat/surface";
 import "./controller.css";
 
 const GOAL_LINE_MAX = 80;
@@ -56,6 +57,7 @@ function statusMeta(record: ControllerRecord, interrupted = false): { label: str
     case "passed": return { label: "Completed", tone: "success" };
     case "failed": return { label: "Failed", tone: "danger" };
     case "refused": return { label: "Refused", tone: "warning" };
+    case "nothing": return { label: "Nothing to run", tone: "neutral" };
     case "stopped": return { label: "Stopped", tone: "neutral" };
     case "limit": return { label: "Limit reached", tone: "warning" };
   }
@@ -77,7 +79,7 @@ function elapsed(record: ControllerRecord, live = false, now = new Date()): stri
 }
 
 function money(value: number): string {
-  return `$${value.toFixed(2)}`;
+  return moneyText(value);
 }
 
 function when(iso: string): string {
@@ -133,6 +135,21 @@ export default function ControllerScreen({ projectRoot, active = true }: Pick<Se
     const reply = startController(goal, { minutes: limitValue(minutes), usd: limitValue(usd) });
     if (!reply.ok) {
       setFormError(reply.reason);
+      return;
+    }
+    setFormError(null);
+    setPicked(null);
+    setRevertLine(null);
+    setComposeOpen(false);
+  };
+
+  // The same goal and limits again, through the start the goal form uses. A refusal opens the form, where it is shown.
+  const onRunAgain = (run: ControllerRecord): void => {
+    const reply = startController(run.goal, run.limits);
+    if (!reply.ok) {
+      setFormError(reply.reason);
+      setTalk(false);
+      setComposeOpen(true);
       return;
     }
     setFormError(null);
@@ -254,6 +271,7 @@ export default function ControllerScreen({ projectRoot, active = true }: Pick<Se
           view={view}
           onStop={stopController}
           onNewRun={startNew}
+          onRunAgain={() => onRunAgain(shown)}
           onRevert={() => void onRevert(shown)}
           reverting={reverting}
           revertLine={revertLine}
@@ -414,11 +432,12 @@ function Composer(p: {
   );
 }
 
-function RecordView({ record, view, onStop, onNewRun, onRevert, reverting, revertLine }: {
+function RecordView({ record, view, onStop, onNewRun, onRunAgain, onRevert, reverting, revertLine }: {
   record: ControllerRecord;
   view: ControllerView;
   onStop: () => void;
   onNewRun: () => void;
+  onRunAgain: () => void;
   onRevert: () => void;
   reverting: boolean;
   revertLine: { text: string; failed: boolean } | null;
@@ -438,6 +457,9 @@ function RecordView({ record, view, onStop, onNewRun, onRevert, reverting, rever
         </div>
         <div className="ctl-run-actions">
           {view.canStop ? <Button tone="danger" onClick={onStop}>Stop run</Button> : <Button onClick={onNewRun}>New run</Button>}
+          {!view.canStop && (record.status === "refused" || record.status === "nothing") ? (
+            <Button tone="primary" onClick={onRunAgain}>Run again with this goal</Button>
+          ) : null}
         </div>
       </header>
 
@@ -456,9 +478,18 @@ function RecordView({ record, view, onStop, onNewRun, onRevert, reverting, rever
       <details className="ctl-section ctl-plan" aria-label="Plan" open>
         <summary className="ctl-section-head">
           <h3>Plan</h3>
-          <span className="ctl-section-count">{total === 0 ? "Waiting for the planner" : `${total} steps`}</span>
+          <span className="ctl-section-count">{planCount(record, view.canStop)}</span>
         </summary>
-        {view.steps.length === 0 ? <p className="ctl-empty-line">The planner has not returned a plan yet.</p> : (
+        {record.plan === null ? (
+          view.canStop
+            ? <p className="ctl-empty-line">The planner has not returned a plan yet.</p>
+            : <p className="ctl-empty-line">No plan.</p>
+        ) : record.plan.steps.length === 0 ? (
+          <>
+            <p className="ctl-empty-line">No step fits this goal.</p>
+            {record.plan.summary ? <p className="ctl-summary">{record.plan.summary}</p> : null}
+          </>
+        ) : (
           <ol className="ctl-steps">
             {view.steps.map((step) => (
               <li key={step.n} className="ctl-step" data-state={step.state}>
@@ -470,17 +501,24 @@ function RecordView({ record, view, onStop, onNewRun, onRevert, reverting, rever
                   </div>
                   <p className="ctl-step-detail">{step.detail}</p>
                 </div>
-                {step.runId !== null && stepNav(step.target) !== null ? (
+                {step.runId !== null && (stepNav(step.target) !== null || stepOpensChat(step.target)) ? (
                   <button
                     type="button"
                     className="ctl-link"
-                    title={step.target?.kind === "loop" ? "Open this loop" : "Open this run in Factory"}
+                    title={stepOpensChat(step.target) ? "Open this step's chat" : step.target?.kind === "loop" ? "Open this loop" : "Open this run in Factory"}
                     onClick={() => {
+                      // An agent step's run id is its chat's session id.
+                      const chatId = step.runId;
+                      if (chatId !== null && stepOpensChat(step.target)) {
+                        chatRuntime("chat").ui.setActiveId(chatId);
+                        shellBus.publish({ type: "goto-section", section: "chat" });
+                        return;
+                      }
                       const nav = stepNav(step.target);
                       if (nav) shellBus.publish({ type: "goto-section", ...nav });
                     }}
                   >
-                    {step.target?.kind === "loop" ? "Open loop" : "Open Factory"} <span aria-hidden="true">↗</span>
+                    {stepOpensChat(step.target) ? "Open chat" : step.target?.kind === "loop" ? "Open loop" : "Open Factory"} <span aria-hidden="true">↗</span>
                   </button>
                 ) : null}
               </li>
@@ -493,7 +531,21 @@ function RecordView({ record, view, onStop, onNewRun, onRevert, reverting, rever
         <section className="ctl-section" aria-label="Problems">
           <div className="ctl-section-head"><h3>Problems</h3><span className="ctl-section-count">{view.problems.length}</span></div>
           <div className="ctl-problems">
-            {view.problems.map((p, i) => <StatusBanner key={`${i}:${p}`} severity="error" message={p} />)}
+            {view.problems.map((p, i) => (
+              <div key={`${i}:${p.text}`} className="ctl-problem">
+                <StatusBanner severity="error" message={p.text} />
+                {p.loopId === null ? null : (
+                  <button
+                    type="button"
+                    className="ctl-link"
+                    title="Open this loop on the Loop page"
+                    onClick={() => shellBus.publish({ type: "goto-section", section: "loop", anchor: `loop:${p.loopId}` })}
+                  >
+                    Open loop <span aria-hidden="true">↗</span>
+                  </button>
+                )}
+              </div>
+            ))}
           </div>
         </section>
       ) : null}
@@ -527,6 +579,13 @@ function RecordView({ record, view, onStop, onNewRun, onRevert, reverting, rever
       </details>
     </article>
   );
+}
+
+/** The Plan section's count: what the plan is, or that there is none yet. */
+function planCount(record: ControllerRecord, live: boolean): string {
+  if (record.plan === null) return live ? "Waiting for the planner" : "No plan";
+  if (record.plan.steps.length === 0) return "No step fits this goal";
+  return `${record.plan.steps.length} steps`;
 }
 
 function PastRuns({ records, pickedId, onPick }: { records: ControllerRecord[]; pickedId: string | null; onPick: (r: ControllerRecord) => void }): ReactNode {

@@ -64,10 +64,34 @@ test("no engine file approves a loop, ships, merges or touches a permission", ()
   for (const [name, text] of sources) {
     assert.doesNotMatch(
       text,
-      /\bapproveLoop\b|\bapproveStage\b|loop_approve_|\bshipHeldRun\b|\/kb\/loop\/ship|\/auth\/me\/secrets|workspace-trust|tool-approvals|\bpermissionMode\b|loadOrCreateFactoryLoop/,
+      /\bapproveLoop\b|\bapproveStage\b|loop_approve_|\bshipHeldRun\b|\/kb\/loop\/ship|\/auth\/me\/secrets|workspace-trust|tool-approvals|loadOrCreateFactoryLoop/,
       name,
     );
   }
+});
+
+// An agent step's Chat turn asks for approvals (the Chat's normal Ask mode). Only the host names the mode and the
+// execute mode, so no other engine file can widen a turn's permissions or its mode.
+test("permissionMode is named only by controller-host.ts, and only as ask", () => {
+  for (const [name, text] of sources) {
+    if (name === "controller-host.ts") continue;
+    assert.doesNotMatch(text, /\bpermissionMode\b/, name);
+  }
+  const host = sources.find(([name]) => name === "controller-host.ts")[1];
+  const modes = [...host.matchAll(/\bpermissionMode\b["']?\s*:\s*("[^"]*"|[\w.]+)/g)].map((m) => m[1]);
+  assert.ok(modes.length > 0, "the agent step names its permission mode");
+  assert.deepEqual([...new Set(modes)], ['"ask"']);
+  // Shorthand or a quoted key that is not a value pair would hide the mode from the check above.
+  assert.doesNotMatch(host, /\bpermissionMode\b["']?\s*[,}]/);
+});
+
+test("mode: \"execute\" is named only by controller-host.ts", () => {
+  for (const [name, text] of sources) {
+    if (name === "controller-host.ts") continue;
+    assert.doesNotMatch(text, /\bmode["']?\s*:\s*["']execute["']/, name);
+  }
+  const host = sources.find(([name]) => name === "controller-host.ts")[1];
+  assert.ok(/\bmode["']?\s*:\s*["']execute["']/.test(host), "the host sends its turns in execute mode");
 });
 
 test("the core paths and host commands the engine names are a fixed list", () => {
@@ -76,7 +100,8 @@ test("the core paths and host commands the engine names are a fixed list", () =>
   const commands = new Set(
     [...all.matchAll(/\b(?:host|invokeHost)(?:<[^>]*>)?\(\s*["']([a-z_]+)["']/g)].map((m) => m[1]),
   );
-  assert.deepEqual([...paths].sort(), ["/auth/me/prefs", "/kb/loop/agent-run", "/kb/routing-tiers"]);
+  // The two GETs read what the Chat "/" menu and the Library list show: the user's skills and MCP servers.
+  assert.deepEqual([...paths].sort(), ["/auth/me/mcp-plugins", "/auth/me/prefs", "/kb/agent/catalog", "/kb/loop/agent-run", "/kb/routing-tiers"]);
   assert.deepEqual([...commands].sort(), ["get_prefs", "loop_work_root", "set_prefs"]);
 });
 
@@ -101,7 +126,7 @@ test("the fields each key lets a plan name are pinned", async () => {
   const { initialProjectStore } = await import("#loop-core/templates.ts");
   const routing = { tiers: { cheap: { provider: "anthropic", model: "m" } }, features: {} };
   const base = initialProjectStore("npm test");
-  const world = { loops: base.loops, taskIds: new Set(["review.code"]), validCron: () => true, hostAvailable: true, routing };
+  const world = { loops: base.loops, loopFile: "ok", taskIds: new Set(["review.code"]), validCron: () => true, hostAvailable: true, routing };
   for (const field of ["loopDefaults", "hostApiTls", "hostApiShell", "hostApiWorkspaceWrite", "features", "remoteServer", "backend", "bypassSkipConfirm"]) {
     assert.match(DESKTOP_PREFS.check({ [field]: true }, world), new RegExp(field), field);
   }

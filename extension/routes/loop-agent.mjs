@@ -69,6 +69,11 @@ const MAX_OUTPUT_SCHEMA_BYTES = 16384;
 export const DEFAULT_LOOP_AGENT_TIMEOUT_MS = 30 * 60 * 1000;
 export const MAX_LOOP_AGENT_TIMEOUT_MS = 4 * 60 * 60 * 1000;
 
+// A failed run still reports what it spent: the controller's planner reads error.details.usage.costUsd.
+function usageDetails(usage) {
+  return usage ? { details: { usage } } : {};
+}
+
 function validationError(res, message, code = 'VALIDATION_FAILED') {
   sendJSON(res, 400, { error: { code, message } });
   return true;
@@ -383,7 +388,7 @@ export async function handleLoopAgentRoutes(req, res, { userId } = {}, deps = {}
     runStatus = timedOut ? 'aborted' : (ac.signal.aborted ? 'cancelled' : 'ok');
     if (ac.signal.aborted && !timedOut) return true; // client gone — nobody to answer
     if (timedOut) {
-      sendJSON(res, 504, { error: { code: 'AGENT_RUN_TIMEOUT', message: `The agent run exceeded ${timeoutMs} ms` } });
+      sendJSON(res, 504, { error: { code: 'AGENT_RUN_TIMEOUT', message: `The agent run exceeded ${timeoutMs} ms`, ...usageDetails(runOut.usage) } });
       return true;
     }
     sendJSON(res, 200, {
@@ -412,19 +417,19 @@ export async function handleLoopAgentRoutes(req, res, { userId } = {}, deps = {}
     runStatus = timedOut ? 'aborted' : (ac.signal.aborted ? 'cancelled' : 'error');
     runErrorCode = err?.code || 'ENGINE_ERROR';
     if (timedOut) {
-      sendJSON(res, 504, { error: { code: 'AGENT_RUN_TIMEOUT', message: `The agent run exceeded ${timeoutMs} ms` } });
+      sendJSON(res, 504, { error: { code: 'AGENT_RUN_TIMEOUT', message: `The agent run exceeded ${timeoutMs} ms`, ...usageDetails(runOut?.usage) } });
     } else if (ac.signal.aborted) {
       // Client disconnected mid-run; the socket is gone.
     } else if (PROVIDER_ERROR_CODES.has(err?.code)) {
       sendJSON(res, 400, { error: { code: err.code, message: err.message } });
     } else if (err?.code === 'NO_KEY') {
-      sendJSON(res, 503, { error: { code: 'NO_KEY', message: err.message } });
+      sendJSON(res, 503, { error: { code: 'NO_KEY', message: err.message, ...usageDetails(runOut?.usage) } });
     } else if (err?.code === 'BUDGET_UNAVAILABLE') {
-      sendJSON(res, 503, { error: { code: 'BUDGET_UNAVAILABLE', message: err.message } });
+      sendJSON(res, 503, { error: { code: 'BUDGET_UNAVAILABLE', message: err.message, ...usageDetails(runOut?.usage) } });
     } else {
       process.stderr.write(`[loop-agent] run failed: ${err?.message || err}\n`);
       sendJSON(res, 502, {
-        error: { code: 'INTERNAL_ERROR', message: `The Loop agent run failed: ${err?.message || err}` },
+        error: { code: 'INTERNAL_ERROR', message: `The Loop agent run failed: ${err?.message || err}`, ...usageDetails(runOut?.usage) },
       });
     }
   } finally {

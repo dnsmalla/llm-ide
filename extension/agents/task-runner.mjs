@@ -33,7 +33,7 @@ function featureRefusal(task) {
 
 /**
  * Run one registry task inside the core.
- * @returns {Promise<{taskId: string, runner: string, ok: boolean, summary: string, output: string, warnings: string[], code?: string}>}
+ * @returns {Promise<{taskId: string, runner: string, ok: boolean, summary: string, output: string, warnings: string[], code?: string, costUsd?: number}>}
  */
 export async function runCoreTask({ taskId, userId, projectRoot, projectId = null, args = {}, signal, emit, deps = {} }) {
   const task = resolveTask(taskId);
@@ -56,7 +56,9 @@ export async function runCoreTask({ taskId, userId, projectRoot, projectId = nul
     try {
       const result = await run({ task, userId, projectRoot, args, signal, emit: emit ?? (() => {}) });
       const text = typeof result?.output === 'string' ? result.output : '';
-      return { taskId: task.id, runner: 'agent', ok: result?.ok !== false, summary: typeof result?.summary === 'string' ? result.summary : text.slice(0, 200), output: text, warnings: result?.warnings ?? [] };
+      // The spend of the agent run, when the port reports one (the Auto Task's cost, counted by the desktop scheduler).
+      const costUsd = typeof result?.costUsd === 'number' && Number.isFinite(result.costUsd) ? result.costUsd : null;
+      return { taskId: task.id, runner: 'agent', ok: result?.ok !== false, summary: typeof result?.summary === 'string' ? result.summary : text.slice(0, 200), output: text, warnings: result?.warnings ?? [], ...(costUsd !== null ? { costUsd } : {}) };
     } catch (err) {
       const code = typeof err?.code === 'string' ? err.code : 'TASK_FAILED';
       return { taskId: task.id, runner: 'agent', ok: false, summary: err instanceof Error ? err.message : String(err), output: '', warnings: [], code };

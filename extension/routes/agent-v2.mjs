@@ -802,6 +802,11 @@ async function withTurnSlotAndChatLock({ userId, chatSessionId, mode, turnStarte
 // resolveAgentEngineAuth) — forwarded verbatim on the stream's error event.
 const PROVIDER_ERROR_CODES = new Set(['PROVIDER_NOT_AGENT_CAPABLE', 'PROVIDER_UNAVAILABLE']);
 
+/** A per-turn USD ceiling the client may send as `maxTurnUsd`: a finite number above zero, else null (ignored). */
+export function turnUsdCeiling(value) {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
+}
+
 // The rest of the turn, once this chat session's lock is held — split out so
 // the lock's try/finally above stays a thin wrapper around it.
 async function runV2Stream(io, userId, chatSessionId, agentContext, mode, requestedModel, requestedProvider, message, body, deps, turnStartedAt = Date.now()) {
@@ -855,7 +860,7 @@ async function runV2Stream(io, userId, chatSessionId, agentContext, mode, reques
   const projectBudget = ledgerProjectId && ledgerProjectCap > 0
     ? Math.max(0, ledgerProjectCap - usedUsdMonthForProject(getDb(), userId, ledgerProjectId))
     : null;
-  const budgets = [memberBudget, projectBudget].filter((v) => v != null);
+  const budgets = [memberBudget, projectBudget, turnUsdCeiling(body.maxTurnUsd)].filter((v) => v != null);
   const turnBudgetUsd = budgets.length ? Math.min(...budgets) : null;
 
   // R-034 #13: the engine calls this before EVERY tool. It re-reads the member row and the project
@@ -1079,6 +1084,9 @@ async function runV2Stream(io, userId, chatSessionId, agentContext, mode, reques
         // else — including absent, which is what an older client sends — means
         // "no instruction", and the server's own approval policy applies.
         permissionMode: PERMISSION_MODES.has(body.permissionMode) ? body.permissionMode : null,
+        // A per-turn USD ceiling from the client (the Controller's agent step, which has a run's budget left): the engine
+        // takes the lower of it and the user's budget. Invalid values are ignored (turnUsdCeiling).
+        maxTurnUsd: turnUsdCeiling(body.maxTurnUsd),
         agentContext,
         attachments: body.attachments,
         resumeSdkSessionId: resumeSdkSessionId ?? undefined,

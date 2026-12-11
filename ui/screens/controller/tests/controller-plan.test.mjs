@@ -22,3 +22,16 @@ test("the schema fits the agent-run limit", () => {
   assert.equal(PLAN_SCHEMA.type, "object");
   assert.ok(JSON.stringify(PLAN_SCHEMA).length <= 16384);
 });
+
+test("decodes an agent step and keeps its prompt; the check, not the decoder, refuses an empty or long one", () => {
+  const agent = { type: "run", title: "Circle", target: { kind: "agent", prompt: "Make a 3D circle in Blender." } };
+  assert.deepEqual(decodePlan({ summary: "s", steps: [agent] }), { summary: "s", steps: [agent] });
+  const empty = { type: "run", title: "t", target: { kind: "agent", prompt: "" } };
+  assert.deepEqual(decodePlan({ summary: "s", steps: [empty] }).steps[0], empty);
+  assert.equal(decodePlan({ summary: "s", steps: [{ type: "run", title: "t", target: { kind: "agent" } }] }), null);
+});
+test("the agent kind is in the plan schema", () => {
+  const target = PLAN_SCHEMA.properties.steps.items.properties.target;
+  assert.ok(target.properties.kind.enum.includes("agent"));
+  assert.equal(target.properties.prompt.type, "string");
+});

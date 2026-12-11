@@ -1,6 +1,7 @@
 // The Controller screen's pure view model: turns a run record into the rows, status line and flags the screen shows.
 // No React and no host import, so every rule here is tested with node.
 import { isLiveStatus, type ControllerRecord, type DataChange, type StepStatus } from "./engine/record.ts";
+import type { PlanProblem } from "./engine/check.ts";
 import type { ControllerStep, RunTarget } from "./engine/plan.ts";
 import type { RevertResult } from "./engine/revert.ts";
 
@@ -29,11 +30,22 @@ export function stepNav(target: RunTarget | null): StepNav | null {
   return null;
 }
 
+/** An agent step's run is a Chat: its link opens that chat, not a Loop or the Factory. */
+export function stepOpensChat(target: RunTarget | null): boolean {
+  return target?.kind === "agent";
+}
+
 export interface ChangeRow {
   step: number;
   key: string;
   text: string;
   reverted: boolean;
+}
+
+/** A problem as the screen shows it; `loopId` names the loop it is about, when it is about one. */
+export interface ProblemRow {
+  text: string;
+  loopId: string | null;
 }
 
 export interface ControllerView {
@@ -42,7 +54,7 @@ export interface ControllerView {
   interrupted: boolean;
   steps: StepRow[];
   changes: ChangeRow[];
-  problems: string[];
+  problems: ProblemRow[];
   log: string[];
   canStop: boolean;
   canRevert: boolean;
@@ -84,11 +96,20 @@ export function viewOf(record: ControllerRecord, live: boolean, now: Date): Cont
     interrupted: isLiveStatus(record.status) && !live,
     steps: stepRows(record),
     changes: record.changes.map(changeRow),
-    problems: record.problems.map((p) => (p.step === 0 ? `Plan: ${p.reason}` : `Step ${p.step}: ${p.reason}`)),
+    problems: record.problems.map(problemRow),
     log: record.log,
     canStop: live,
     canRevert: !live && record.changes.some((c) => c.revertedAt === undefined),
   };
+}
+
+function problemRow(p: PlanProblem): ProblemRow {
+  return { text: p.step === 0 ? `Plan: ${p.reason}` : `Step ${p.step}: ${p.reason}`, loopId: p.loopId ?? null };
+}
+
+/** A spend as dollars: two decimals, or three when it is under a cent, so a small spend does not read as $0.00. */
+export function moneyText(value: number): string {
+  return value > 0 && value < 0.01 ? `$${value.toFixed(3)}` : `$${value.toFixed(2)}`;
 }
 
 /** "<before> → <after>", each side cut at 60 characters; null reads "(none)". */
@@ -172,6 +193,8 @@ function targetLabel(target: RunTarget): string {
       return `Factory issue ${target.issueId}`;
     case "task":
       return `Auto Task ${target.taskId}`;
+    case "agent":
+      return "Agent step in Chat";
   }
 }
 
@@ -185,7 +208,7 @@ function stepDetail(step: ControllerStep, note: string): string {
 }
 
 function statusLine(record: ControllerRecord, live: boolean, now: Date): string {
-  const cost = `$${record.costUsd.toFixed(2)}`;
+  const cost = moneyText(record.costUsd);
   const total = record.plan?.steps.length ?? 0;
   if (live && isLiveStatus(record.status)) {
     const minutes = wholeMinutes(new Date(record.startedAt), now);

@@ -28,6 +28,7 @@ const world = {
   taskIds: new Set(["review.code"]),
   validCron: (cron) => cron.trim().split(/\s+/).length === 5,
   hostAvailable: true,
+  loopFile: "ok",
   routing: { tiers: { cheap: { provider: "anthropic", model: "m" } }, features: {} },
   loopApproved: new Map([[factoryLoop.id, true], [testLoop.id, true], [humanLoop.id, false]]),
   factoryLoop,
@@ -53,6 +54,8 @@ function input(over = {}) {
     keys: DATA_KEYS,
     current: {},
     problems: [],
+    skills: { items: [], readable: true },
+    mcp: { items: [], readable: true },
     repoRoot: "/repo",
     remainingUsd: 2,
     signal: new AbortController().signal,
@@ -194,4 +197,82 @@ test("a key shows a current value only when the caller passed that key", () => {
   const currentLines = m.split("\n").filter((line) => line.includes("current value:"));
   assert.equal(currentLines.length, 1);
   assert.ok(currentLines[0].startsWith("  current value: "));
+});
+
+test("a failed call that reports its usage in the error body keeps the spend", async () => {
+  const error = Object.assign(new Error("The agent run exceeded 1 ms"), { details: { usage: { costUsd: 0.42 } } });
+  const r = await planOnce(input(), fakeCore(error));
+  assert.equal(r.plan, null);
+  assert.equal(r.costUsd, 0.42);
+});
+
+test("the planner is shown each Auto Task's title and description, the Factory goal, and a missing loop file", async () => {
+  const { TASKS } = await import("../../tasks/registry.generated.ts");
+  const task = TASKS.find((t) => t.id === "review.code");
+  const m = plannerMessage({
+    goal: "g",
+    world: { ...world, loopFile: "missing", taskIds: new Set(["review.code"]), factoryLoop: { ...factoryLoop, goal: "Ship small changes" } },
+    keys: [],
+    current: {},
+    problems: [],
+    skills: { items: [], readable: true },
+    mcp: { items: [], readable: true },
+  });
+  assert.ok(m.includes(`title ${JSON.stringify(task.label)}`), "the task title");
+  assert.ok(m.includes(JSON.stringify(task.description)), "the task description");
+  assert.ok(m.includes(`goal: "Ship small changes"`), "the Factory goal");
+  assert.ok(m.includes("The loop file is missing"), "the loop file line");
+});
+
+test("the planner is not offered factoryIssue", async () => {
+  const { PLAN_SCHEMA } = await import("../engine/plan.ts");
+  const { PROMPTS } = await import("../../tasks/prompts.generated.ts");
+  const kinds = PLAN_SCHEMA.properties.steps.items.properties.target.properties.kind.enum;
+  assert.deepEqual(kinds, ["loop", "factory", "task", "agent"]);
+  assert.equal(PROMPTS["controller.plan"].includes("factoryIssue"), false);
+});
+
+/** The lines under one "## <title>" heading of the message, or null when the message has no such heading. */
+function sectionBody(message, title) {
+  const start = message.indexOf(`## ${title}\n`);
+  if (start < 0) return null;
+  const rest = message.slice(start + title.length + 4);
+  const end = rest.indexOf("\n\n## ");
+  return end < 0 ? rest : rest.slice(0, end);
+}
+
+test("the planner is shown the skills and the switched-on MCP servers as data, one line each", () => {
+  const m = plannerMessage(input({
+    skills: { readable: true, items: [{ name: "blender", description: "Drive Blender" }] },
+    mcp: { readable: true, items: [{ name: "blender-mcp", description: "stdio · uvx blender-mcp" }] },
+  }));
+  assert.equal(sectionBody(m, "Skills (data)"), '- name "blender": "Drive Blender"');
+  assert.equal(sectionBody(m, "MCP servers (data)"), '- name "blender-mcp": "stdio · uvx blender-mcp"');
+  assert.match(m, /^## Limits\n/m);
+});
+test("a list that could not be read is said so, and the planner still runs", () => {
+  const m = plannerMessage(input({ skills: { readable: false, items: [] }, mcp: { readable: false, items: [] } }));
+  assert.equal(sectionBody(m, "Skills (data)"), "The list could not be read.");
+  assert.equal(sectionBody(m, "MCP servers (data)"), "The list could not be read.");
+});
+test("the skills list is capped at 60 lines and the MCP list at 30", () => {
+  const many = (n) => Array.from({ length: n }, (_, i) => ({ name: `s${i}`, description: "d" }));
+  const m = plannerMessage(input({ skills: { readable: true, items: many(70) }, mcp: { readable: true, items: many(40) } }));
+  assert.equal(sectionBody(m, "Skills (data)").split("\n").length, 60);
+  assert.equal(sectionBody(m, "MCP servers (data)").split("\n").length, 30);
+});
+test("the prompt tells the planner the agent kind's limit", () => {
+  assert.match(plannerMessage(input()), /An agent prompt: at most 4000 characters\./);
+});
+
+test("a loop that cannot start is marked so on its line; a one-item loop is not, since a task the planner names fixes it", async () => {
+  const base2 = initialProjectStore("npm test");
+  const emptied = { ...structuredClone(base2.loops.find((l) => l.defaultKey === "test")), id: "emptied", name: "Emptied" };
+  emptied.config = { ...emptied.config, stages: emptied.config.stages.map((s) => ({ ...s, enabled: false })) };
+  const oneItem = { ...structuredClone(base2.loops.find((l) => l.defaultKey === "test")), id: "oneItem", name: "One item" };
+  oneItem.config = { ...oneItem.config, workMode: "one" };
+  const m = plannerMessage(input({ world: { ...world, loops: [...world.loops, emptied, oneItem], loopApproved: new Map([...world.loopApproved, ["emptied", true], ["oneItem", true]]) } }));
+  assert.match(loopLine(m, "emptied"), /; cannot start: "“Emptied” has no enabled steps\./);
+  assert.doesNotMatch(loopLine(m, "oneItem"), /cannot start/);
+  assert.doesNotMatch(loopLine(m, testLoop.id), /cannot start/);
 });

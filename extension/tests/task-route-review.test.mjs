@@ -164,6 +164,8 @@ test('a review run is metered in the usage ledger under its task id, with the mo
   const res = makeRes();
   await handleTaskRoutes(makeReq(RUN, { projectId: 'p-meter', args: { model: 'claude-x' } }), res, { userId: u.id, url: RUN, taskPorts: ports });
   assert.equal(res.out.body.ok, true);
+  // The answer carries the run's spend, which the desktop scheduler counts against the Auto Task.
+  assert.equal(res.out.body.costUsd, 0.5);
   assert.deepEqual(asked.engine, { provider: 'anthropic', model: 'claude-x' });
   const rows = getDb().prepare("SELECT source, endpoint, provider, model, cost_usd, turns, input_tokens FROM usage_ledger WHERE user_id = ? AND endpoint = 'auto-task:review.code'").all(u.id);
   assert.equal(rows.length, 1);

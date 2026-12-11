@@ -10,6 +10,13 @@ import { projectStore } from "../../shell/project-store";
 import { core } from "../../shell/runtime";
 import { setTheme } from "../../shell/theme.ts";
 import { validateCron } from "../../autotasks/native/cron.ts";
+import { chatRuntime } from "../../chat/surface";
+import { cancelTurn } from "../../chat/route";
+import { claimSession } from "../../chat/surface-sessions";
+import { buildCatalogItems } from "../../chat/slash/items";
+import { assistantText, type AssistantMessage, type ChatState, type Message } from "../../chat/state";
+import { projectIdFor } from "../../docgen/docs-api";
+import { decodeMcpPlugins } from "../../library/extensions/legacy";
 import { TASKS } from "../../tasks/registry.generated.ts";
 import { runRegisteredTask } from "../../tasks/run-registered.ts";
 import { approvalStatus } from "#loop-core/approvals-host.ts";
@@ -27,16 +34,16 @@ import {
 import { isFactoryLoop } from "#loop-core/factory.ts";
 import { loadLoops } from "#loop-core/store.ts";
 import { newRunId } from "#loop-core/worktree-run.ts";
-import type { CheckWorld } from "./check.ts";
+import type { ApprovalFault, CheckWorld } from "./check.ts";
 import { DATA_KEYS } from "./key-table.ts";
 import { readRoutingTable } from "./keys-settings.ts";
-import type { KeyEnv } from "./data-keys.ts";
+import type { KeyEnv, KeyWorld } from "./data-keys.ts";
 import { createLive, type ControllerLive, type LiveDeps } from "./live.ts";
 import { listRecords, readRecord, writeRecord, type ControllerLimits, type ControllerRecord } from "./record.ts";
 import { revertChanges, type RevertResult } from "./revert.ts";
-import { planOnce } from "./planner.ts";
+import { planOnce, type ReadList } from "./planner.ts";
 import { runController, type ControllerDeps, type PlanReply } from "./run.ts";
-import { createStartTarget } from "./targets.ts";
+import { createStartTarget, type AgentChat, type AgentChatView } from "./targets.ts";
 import { onControllerRunFinished, setControllerBusy } from "./signals.ts";
 
 export { controllerBusy, noteControllerRunFinished } from "./signals.ts";
@@ -62,18 +69,27 @@ function keyEnvFor(projectRoot: string): KeyEnv {
   };
 }
 
-/** The loops of the project; a file that is missing or unreadable as a store means there are none. */
-async function loopsOf(fs: FsApi): Promise<readonly LoopDefinition[]> {
+/** The loops of the project and the state of its file; a file that is missing or unreadable means there are none. */
+async function loadOf(fs: FsApi): Promise<{ loops: readonly LoopDefinition[]; loopFile: KeyWorld["loopFile"] }> {
   const loaded = await loadLoops(fs);
-  return loaded.kind === "ok" ? loaded.store.loops : [];
+  if (loaded.kind === "ok") return { loops: loaded.store.loops, loopFile: "ok" };
+  return { loops: [], loopFile: loaded.kind === "missing" ? "missing" : "corrupt" };
 }
 
-/** A valid host approval covers the loop's commands. Never opens a dialog; a failed call counts as not approved. */
-async function isApproved(loopId: string): Promise<boolean> {
+async function loopsOf(fs: FsApi): Promise<readonly LoopDefinition[]> {
+  return (await loadOf(fs)).loops;
+}
+
+/** Whether a valid host approval covers the loop's commands, and if not, why. Never opens a dialog. */
+async function approvalOf(loopId: string): Promise<{ approved: boolean; reason: ApprovalFault | null }> {
   try {
-    return (await approvalStatus(loopId)).approved;
-  } catch {
-    return false;
+    const status = await approvalStatus(loopId);
+    if (status.approved) return { approved: true, reason: null };
+    const expired = status.expiresAtMs !== null && status.expiresAtMs <= Date.now();
+    return { approved: false, reason: expired ? "expired" : "never" };
+  } catch (error: unknown) {
+    console.warn("The Loop approval could not be read.", error);
+    return { approved: false, reason: "error" };
   }
 }
 
@@ -93,17 +109,19 @@ async function routingNow(env: KeyEnv): Promise<CheckWorld["routing"]> {
 
 /** The world the checks use. Read-only: one load of the loop file, shared by every field that needs it. */
 async function worldFor(fs: FsApi, env: KeyEnv): Promise<CheckWorld> {
-  const loops = await loopsOf(fs);
+  const { loops, loopFile } = await loadOf(fs);
   const factoryLoop = factoryOf(loops);
   const candidates = factoryLoop === null ? loops : [...loops, factoryLoop];
-  const approvals = await Promise.all(candidates.map(async (loop) => [loop.id, await isApproved(loop.id)] as const));
+  const approvals = await Promise.all(candidates.map(async (loop) => [loop.id, await approvalOf(loop.id)] as const));
   return {
     loops,
+    loopFile,
     factoryLoop,
     taskIds: new Set(TASKS.filter((task) => task.schedule.schedulable).map((task) => task.id)),
     validCron: validateCron,
     hostAvailable: isHostAvailable(),
-    loopApproved: new Map(approvals),
+    loopApproved: new Map(approvals.map(([id, a]) => [id, a.approved])),
+    loopApprovalFault: new Map(approvals.flatMap(([id, a]) => (a.reason === null ? [] : [[id, a.reason] as const]))),
     routing: await routingNow(env),
   };
 }
@@ -121,23 +139,98 @@ async function currentValues(env: KeyEnv): Promise<Record<string, unknown>> {
   return current;
 }
 
+/** The user's enabled skills, read the way the Chat "/" menu reads them. A failed read is an unreadable list, never an error. */
+async function skillList(): Promise<ReadList> {
+  try {
+    const skills = buildCatalogItems(await core.request<unknown>("/kb/agent/catalog")).skills;
+    return { items: skills.map((s) => ({ name: s.label, description: s.detail })), readable: true };
+  } catch {
+    return { items: [], readable: false };
+  }
+}
+
+/** The MCP servers the user has switched on and consented to. A failed read is an unreadable list, never an error. */
+async function mcpList(): Promise<ReadList> {
+  try {
+    const rows = decodeMcpPlugins(await core.request<unknown>("/auth/me/mcp-plugins"));
+    const items = rows.filter((r) => r.enabled && r.consented).map((r) => ({ name: r.name, description: `${r.transport} · ${r.runs}` }));
+    return { items, readable: true };
+  } catch {
+    return { items: [], readable: false };
+  }
+}
+
 function planFor(projectRoot: string): ControllerDeps["plan"] {
   return async (goal, world, problems, remainingUsd, signal): Promise<PlanReply> => {
     const current = await currentValues(keyEnvFor(projectRoot));
     // The planner runs in the work root; without one (the host call failed) it runs in the project root, as the scheduler does.
     const repoRoot = await invokeHost<string>("loop_work_root").catch(() => projectRoot);
-    return planOnce({ goal, world, keys: DATA_KEYS, current, problems, repoRoot, remainingUsd, signal }, core);
+    const [skills, mcp] = await Promise.all([skillList(), mcpList()]);
+    return planOnce({ goal, world, keys: DATA_KEYS, current, problems, skills, mcp, repoRoot, remainingUsd, signal }, core);
+  };
+}
+
+/** The last assistant message of a chat, or null when it has none. */
+function lastAssistant(messages: readonly Message[]): AssistantMessage | null {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i]!;
+    if (m.role === "assistant") return m;
+  }
+  return null;
+}
+
+/** A chat's state as the agent step reads it. */
+function agentViewOf(state: ChatState): AgentChatView {
+  const last = lastAssistant(state.messages);
+  return {
+    busy: state.phase === "streaming" || state.phase === "aborting",
+    waiting: state.pendingApprovals.length > 0,
+    error: state.error?.message ?? null,
+    stoppedInChat: last?.status === "aborted",
+    finished: last?.status === "done",
+    reply: last ? assistantText(last) : "",
+    costUsd: last?.costUsd ?? null,
+  };
+}
+
+/** The desktop Chat runtime as an agent step uses it. The runtime is read per call, so nothing loads at boot. */
+function agentChatFor(projectRoot: string): AgentChat {
+  return {
+    create: async (title) => {
+      // The chat runtime sends a turn in the root it was last told; the Controller names its own before the first turn.
+      if (projectStore.getSnapshot().project?.root !== projectRoot) throw new Error("The project changed; run the goal again.");
+      const rt = chatRuntime("chat");
+      rt.root.current = projectRoot;
+      const session = await rt.store.createSession({ title, projectId: await projectIdFor(projectRoot), mode: "execute" });
+      claimSession("chat", session.id);
+      return session.id;
+    },
+    send: (chatId, prompt, maxTurnUsd) => chatRuntime("chat").controller.send(chatId, prompt, { mode: "execute", permissionMode: "ask", maxTurnUsd }),
+    view: (chatId) => agentViewOf(chatRuntime("chat").controller.getState(chatId)),
+    subscribe: (listener) => chatRuntime("chat").controller.subscribe(listener),
+    stop: (chatId) => {
+      const rt = chatRuntime("chat");
+      rt.controller.abort(chatId);
+      // The same core call the Chat's own Stop makes: the core turn ends even when the chat no longer follows it.
+      void cancelTurn(rt.transport, chatId).catch(() => undefined);
+    },
+    clearQueue: (chatId) => {
+      const rt = chatRuntime("chat");
+      const queue = rt.controller.getState(chatId).queue;
+      for (let i = queue.length - 1; i >= 0; i--) rt.controller.dropQueued(chatId, i);
+    },
   };
 }
 
 function startTargetFor(projectRoot: string, fs: FsApi): ControllerDeps["startTarget"] {
   return createStartTarget({
     projectRoot,
+    agentChat: agentChatFor(projectRoot),
     loops: () => loopsOf(fs),
     factoryApproved: async () => {
       try {
         const factory = factoryOf(await loopsOf(fs));
-        return factory === null ? false : await isApproved(factory.id);
+        return factory === null ? false : (await approvalOf(factory.id)).approved;
       } catch {
         return false;
       }

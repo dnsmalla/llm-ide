@@ -571,3 +571,15 @@ test("opening many chats keeps at most MAX_IDLE_RUNTIMES; the active chat and on
   await ctl.open("c1"); // a dropped chat reloads from the store
   assert.equal(ctl.getState("c1").phase, "idle");
 });
+
+test("a turn's USD ceiling is sent as maxTurnUsd, and a turn without one sends no such field", async () => {
+  const core = fakeCore({ streams: [turn(), turn()] });
+  const { ctl } = make(core);
+  ctl.send("a", "capped", { mode: "execute", permissionMode: "ask", maxTurnUsd: 0.75 });
+  await until(() => ctl.getState("a").phase === "idle" && ctl.getState("a").turnSeq === 1 && ctl.getState("a").messages.at(-1)?.status === "done");
+  ctl.send("a", "uncapped", { mode: "execute", permissionMode: "ask" });
+  await until(() => ctl.getState("a").phase === "idle" && ctl.getState("a").turnSeq === 2 && ctl.getState("a").messages.at(-1)?.status === "done");
+  const calls = core.calls.filter((x) => x.method === "STREAM");
+  assert.equal(calls[0].body.maxTurnUsd, 0.75);
+  assert.equal(Object.hasOwn(calls[1].body, "maxTurnUsd"), false);
+});

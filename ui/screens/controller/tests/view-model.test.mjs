@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULT_LIMITS, newRecord } from "../engine/record.ts";
-import { changeText, goalBriefOf, pastOf, revertSummary, shownRecord, stepNav, viewOf } from "../view-model.ts";
+import { changeText, goalBriefOf, moneyText, pastOf, revertSummary, shownRecord, stepNav, viewOf } from "../view-model.ts";
 
 const LIMITS = DEFAULT_LIMITS;
 const STEP_ROW = (status, runId = null, note = "") => ({ status, note, runId, costUsd: null });
@@ -65,7 +65,7 @@ test("a record left running with no live run is interrupted and can be reverted"
 
 test("a refused run lists its problems and has nothing to revert", () => {
   const v = viewOf(refusedRecord(), false, new Date());
-  assert.deepEqual(v.problems, ["Step 1: vault.apiKey is never set by the controller."]);
+  assert.deepEqual(v.problems, [{ text: "Step 1: vault.apiKey is never set by the controller.", loopId: null }]);
   assert.equal(v.canRevert, false);
 });
 
@@ -127,7 +127,7 @@ test("run steps use the plan title and show a specific target; data steps use th
 test("plan problems for step 0 read as Plan", () => {
   const record = refusedRecord();
   record.problems = [{ step: 0, reason: "The plan is empty." }];
-  assert.deepEqual(viewOf(record, false, new Date()).problems, ["Plan: The plan is empty."]);
+  assert.deepEqual(viewOf(record, false, new Date()).problems, [{ text: "Plan: The plan is empty.", loopId: null }]);
 });
 
 test("busy with a finished record shows that record as live, not as starting", () => {
@@ -237,4 +237,36 @@ test("a plan step navigates to its loop or Factory card, not only a section", ()
   assert.deepEqual(stepNav({ kind: "factory", title: "t", body: "b" }), { section: "conflicts" });
   assert.equal(stepNav({ kind: "task", taskId: "review.code" }), null);
   assert.equal(stepNav(null), null);
+});
+
+test("a spend under a cent shows three decimals; a larger one two", () => {
+  assert.equal(moneyText(0.004), "$0.004");
+  assert.equal(moneyText(0), "$0.00");
+  assert.equal(moneyText(0.5), "$0.50");
+  const small = { ...refusedRecord(), costUsd: 0.004 };
+  assert.match(viewOf(small, false, new Date()).statusLine, /\$0\.004/);
+});
+
+test("a problem that names a loop carries its id, so the screen can open that loop", () => {
+  const record = refusedRecord();
+  record.problems = [{ step: 2, reason: "loop \"x\" has no valid host approval", loopId: "loop-x", approval: true }];
+  assert.deepEqual(viewOf(record, false, new Date()).problems, [{ text: "Step 2: loop \"x\" has no valid host approval", loopId: "loop-x" }]);
+});
+
+test("an agent step opens its chat, not a Loop or the Factory, and reads as an agent step in Chat", async () => {
+  const { stepOpensChat, stepNav, viewOf } = await import("../view-model.ts");
+  const agent = { kind: "agent", prompt: "Make a circle." };
+  assert.equal(stepOpensChat(agent), true);
+  assert.equal(stepOpensChat({ kind: "loop", loopId: "x" }), false);
+  assert.equal(stepOpensChat(null), false);
+  assert.equal(stepNav(agent), null);
+  const record = {
+    id: "r", goal: "g", projectRoot: "/p", startedAt: "2026-12-11T00:00:00.000Z", endedAt: "2026-12-11T00:01:00.000Z",
+    status: "passed", summary: "", plan: { summary: "s", steps: [{ type: "run", title: "Circle", target: agent }] },
+    problems: [], steps: [{ status: "done", note: "Done.", runId: "chat1", costUsd: 0.1 }], changes: [], costUsd: 0.1,
+    limits: { minutes: 120, usd: 10 }, log: [],
+  };
+  const row = viewOf(record, false, new Date("2026-12-11T00:02:00.000Z")).steps[0];
+  assert.equal(row.detail, "Agent step in Chat — Done.");
+  assert.equal(row.runId, "chat1");
 });

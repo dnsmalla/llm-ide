@@ -222,3 +222,8 @@ test("rewriting an existing record does not prune, even over the cap", async () 
   assert.equal(removes, 0);
   assert.equal((await readRecord(fs, "same")).status, "passed");
 });
+
+test("decodeRecord accepts the nothing status, the one a finished run with an empty plan gets", () => {
+  const r = newOne("s2", "04");
+  assert.notEqual(decodeRecord({ ...r, status: "nothing" }), null);
+});

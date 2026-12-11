@@ -4,7 +4,7 @@ import { revertChanges } from "../engine/revert.ts";
 
 const NOW_ISO = "2026-12-08T03:00:00.000Z";
 const now = () => new Date(NOW_ISO);
-const WORLD = { loops: [], taskIds: new Set(), validCron: () => true, hostAvailable: true, routing: { tiers: { cheap: { provider: "anthropic", model: "m" } }, features: {} } };
+const WORLD = { loops: [], loopFile: "ok", taskIds: new Set(), validCron: () => true, hostAvailable: true, routing: { tiers: { cheap: { provider: "anthropic", model: "m" } }, features: {} } };
 
 /** A fake world: `store` maps a key id to its stored value. `failWrite` makes that key's write throw; `silent` names
  * a key whose write reports success but stores nothing. Keys with `remove` can be cleared; `plain` cannot. */

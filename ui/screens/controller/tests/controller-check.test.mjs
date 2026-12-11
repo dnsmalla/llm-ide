@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkPlan, MAX_BODY_CHARS, MAX_TASK_CHARS, MAX_TITLE_CHARS } from "../engine/check.ts";
+import { checkPlan, MAX_AGENT_PROMPT_CHARS, MAX_BODY_CHARS, MAX_TASK_CHARS, MAX_TITLE_CHARS } from "../engine/check.ts";
 import { DATA_KEYS } from "../engine/key-table.ts";
 import { initialProjectStore } from "#loop-core/templates.ts";
 import { decodeConfig, decodeDefinition, LOOP_SCHEMA_VERSION } from "#loop-core/model.ts";
@@ -46,6 +46,7 @@ const world = {
   taskIds: new Set(["review.code"]),
   validCron: (cron) => cron.trim().split(/\s+/).length === 5,
   hostAvailable: true,
+  loopFile: "ok",
   routing: { tiers: { cheap: { provider: "anthropic", model: "m" } }, features: {} },
   loopApproved: new Map([...base.loops, humanLoop].map((l) => [l.id, true])),
   factoryLoop,
@@ -72,9 +73,11 @@ test("each bad step is named with its number and reason", () => {
   assert.match(p[6].reason, /issues\.implement/);
 });
 
-test("a loop made earlier in the plan can be run later, not before", () => {
+test("a loop made earlier in the plan cannot be run in the same plan: it is held for review", () => {
   const make = dataStep("loop.definition", skillOnlyLoop("docs2"));
-  assert.deepEqual(checkPlan(plan(make, runLoop("docs2")), world, DATA_KEYS), []);
+  const held = checkPlan(plan(make, runLoop("docs2")), world, DATA_KEYS);
+  assert.deepEqual(held.map((x) => [x.step, x.loopId]), [[2, "docs2"]]);
+  assert.match(held[0].reason, /held for review; run it after approving it on the Loop page/);
   assert.equal(checkPlan(plan(runLoop("docs2"), make), world, DATA_KEYS)[0].step, 1);
 });
 
@@ -104,11 +107,12 @@ test("a Factory step needs the Factory loop approved", () => {
   const f = { type: "run", title: "t", target: { kind: "factory", title: "x", body: "y" } };
   const fi = { type: "run", title: "t", target: { kind: "factoryIssue", issueId: "12" } };
   const unapproved = new Map([...world.loopApproved].filter(([id]) => id !== factoryLoop.id));
-  const p = checkPlan(plan(f, fi), { ...world, loopApproved: unapproved }, DATA_KEYS);
-  assert.deepEqual(p.map((x) => x.step), [1, 2]);
+  const p = checkPlan(plan(f), { ...world, loopApproved: unapproved }, DATA_KEYS);
+  assert.deepEqual(p.map((x) => x.step), [1]);
   assert.match(p[0].reason, /approv/);
-  assert.match(p[1].reason, /approv/);
-  assert.deepEqual(checkPlan(plan(f, fi), world, DATA_KEYS), []);
+  assert.deepEqual(checkPlan(plan(f), world, DATA_KEYS), []);
+  // A factoryIssue step is refused whatever the approval: issue runs start from the Factory board.
+  assert.deepEqual(checkPlan(plan(fi), world, DATA_KEYS), [{ step: 1, reason: "Issue runs are started from the Factory board." }]);
 });
 
 test("the Factory loop named as a loop target is refused", () => {
@@ -163,4 +167,73 @@ test("a second change to a loop is refused even when the first step had a proble
   const p = checkPlan(plan(bad, dataStep("loop.definition", { id: testLoopId, name: "B" })), world, DATA_KEYS);
   assert.match(p.find((x) => x.step === 1)?.reason ?? "", /scopeGlobs/);
   assert.deepEqual(p.find((x) => x.step === 2), { step: 2, reason: "A loop can be changed only once in a plan." });
+});
+
+test("an approval fault is named in the problem, and the problem names its loop", () => {
+  const approval = (fault) => ({ ...world, loopApproved: new Map([[testLoopId, false]]), loopApprovalFault: new Map([[testLoopId, fault]]) });
+  const expired = checkPlan(plan(runLoop(testLoopId)), approval("expired"), DATA_KEYS);
+  assert.match(expired[0].reason, /approval expired/);
+  assert.equal(expired[0].loopId, testLoopId);
+  assert.equal(expired[0].approval, true);
+  assert.match(checkPlan(plan(runLoop(testLoopId)), approval("error"), DATA_KEYS)[0].reason, /approval could not be read/);
+  assert.match(checkPlan(plan(runLoop(testLoopId)), approval("never"), DATA_KEYS)[0].reason, /not approved/);
+});
+
+test("a loop.definition step is refused while the loop file is missing or unreadable", () => {
+  const make = dataStep("loop.definition", skillOnlyLoop("docs3"));
+  assert.match(checkPlan(plan(make), { ...world, loopFile: "missing" }, DATA_KEYS)[0].reason, /does not exist yet/);
+  assert.match(checkPlan(plan(make), { ...world, loopFile: "corrupt" }, DATA_KEYS)[0].reason, /cannot be read/);
+  assert.deepEqual(checkPlan(plan(make), { ...world, loopFile: "ok" }, DATA_KEYS), []);
+});
+
+test("routing.tiers is refused from a plan, whatever the model id", () => {
+  const table = { tiers: { cheap: { provider: "anthropic", model: "m" } }, features: {} };
+  assert.deepEqual(checkPlan(plan(dataStep("routing.tiers", table)), world, DATA_KEYS), [{ step: 1, reason: "Model routing is changed in Settings" }]);
+});
+
+test("an input path that is not a folder inside the project is refused", () => {
+  const at = (inputPath) => ({ type: "run", title: "t", target: { kind: "loop", loopId: testLoopId, inputPath } });
+  const reason = "The input path must be a folder inside the project.";
+  for (const bad of ["/etc", "~/notes", "C:\\notes", "docs/../../x", "docs\\x", "docs\u0001x"]) {
+    assert.deepEqual(checkPlan(plan(at(bad)), world, DATA_KEYS).map((p) => p.reason), [reason], JSON.stringify(bad));
+  }
+  assert.deepEqual(checkPlan(plan(at("docs/notes")), world, DATA_KEYS), []);
+});
+
+test("a factoryIssue step is refused with the Factory board reason", () => {
+  const fi = { type: "run", title: "t", target: { kind: "factoryIssue", issueId: "12" } };
+  assert.deepEqual(checkPlan(plan(fi), world, DATA_KEYS), [{ step: 1, reason: "Issue runs are started from the Factory board." }]);
+});
+
+const agentStep = (prompt) => ({ type: "run", title: "Circle", target: { kind: "agent", prompt } });
+
+test("an agent step may run with a prompt of up to 4000 characters", () => {
+  assert.deepEqual(checkPlan(plan(agentStep("Make a 3D circle in Blender.")), world, DATA_KEYS), []);
+  assert.deepEqual(checkPlan(plan(agentStep("x".repeat(MAX_AGENT_PROMPT_CHARS))), world, DATA_KEYS), []);
+});
+test("an agent step with an empty prompt or one over 4000 characters is refused", () => {
+  const [empty] = checkPlan(plan(agentStep("   ")), world, DATA_KEYS);
+  assert.deepEqual(empty, { step: 1, reason: "The agent prompt is empty." });
+  const [long] = checkPlan(plan(agentStep("x".repeat(MAX_AGENT_PROMPT_CHARS + 1))), world, DATA_KEYS);
+  assert.equal(long.step, 1);
+  assert.match(long.reason, /the agent prompt is too long: over 4000 characters/);
+});
+
+/** A loop with every stage switched off: the Loop screen's start rules refuse it (it has no enabled steps). */
+const noStepsLoop = { ...mk("test"), id: "noSteps", name: "No steps", config: { ...mk("test").config, stages: mk("test").config.stages.map((s) => ({ ...s, enabled: false })) } };
+const worldWith = (loop) => ({ ...world, loops: [...world.loops, loop], loopApproved: new Map([...world.loopApproved, [loop.id, true]]) });
+
+test("a loop the Loop screen's start rules refuse is refused at check time, with that rule's reason", () => {
+  const [problem] = checkPlan(plan(runLoop("noSteps")), worldWith(noStepsLoop), DATA_KEYS);
+  assert.equal(problem.step, 1);
+  assert.match(problem.reason, /has no enabled steps/);
+  assert.equal(problem.loopId, "noSteps");
+});
+
+test("a one-item loop is refused without a task, and runs with one", () => {
+  const oneItem = { ...mk("test"), id: "oneItem", name: "One item", config: { ...mk("test").config, workMode: "one" } };
+  const w = worldWith(oneItem);
+  assert.match(checkPlan(plan(runLoop("oneItem")), w, DATA_KEYS)[0].reason, /no task was given/);
+  const withTask = { type: "run", title: "t", target: { kind: "loop", loopId: "oneItem", task: "Check the build" } };
+  assert.deepEqual(checkPlan(plan(withTask), w, DATA_KEYS), []);
 });

@@ -579,7 +579,9 @@ const isSelfHealRoute = (url) => { const p = String(url || '').split('?')[0]; re
 //   v178 — additive: POST /agent/v2 accepts `planIntake: true` on an assist_plan turn (the desktop Controller's talk): the
 //          server injects the controller-intake skill and the turn ends in a fenced `goal` brief, never a plan. An older
 //          server ignores the field and runs a plain Assist Plan turn. No route is added.
-const SERVER_API_VERSION = 178;
+//   v179 — additive: POST /agent/v2 accepts `maxTurnUsd` (a number above zero): the turn's USD ceiling, the lower of it and
+//          the user's budget. Any other value is ignored. An older server ignores the field and runs the user's budget only.
+const SERVER_API_VERSION = 179;
 // Every endpoint this server can serve. ENDPOINTS (below) is what /health
 // advertises: this list minus the paths of features LLMIDE_FEATURES disabled.
 const ALL_ENDPOINTS = [

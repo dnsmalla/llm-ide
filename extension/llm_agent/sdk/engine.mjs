@@ -1263,6 +1263,13 @@ export function usageOnly(rows) {
 // over the cap.
 const TURN_BUDGET_FLOOR_USD = 0.01;
 
+/** The turn's USD budget: the user's, lowered to the client's ceiling when that is a valid lower number (finite, above zero). */
+export function capTurnBudget(userBudgetUsd, maxTurnUsd) {
+  const ceiling = Number.isFinite(maxTurnUsd) && maxTurnUsd > 0 ? maxTurnUsd : null;
+  if (ceiling === null) return userBudgetUsd;
+  return userBudgetUsd == null || ceiling < userBudgetUsd ? ceiling : userBudgetUsd;
+}
+
 export function resolveMaxBudgetUsd(userId, model, {
   usdCap = usdCapForModel,
   remaining = remainingMonthlyUsd,
@@ -1390,6 +1397,8 @@ export function strictMcpForTurn(wsTrust, hub = config.hub) {
 export async function runAgentV2Turn(
   {
     message, userId, mode, model, language, skills, agentContext, attachments, effort,
+    // The client's per-turn USD ceiling (routes/agent-v2.mjs turnUsdCeiling); the turn never spends more than this.
+    maxTurnUsd = null,
     // R-034 #6: the project this turn was clamped to (if any), so the USD budget also respects the
     // project's remaining monthly cap, not only the member's.
     projectId = null,
@@ -1840,7 +1849,8 @@ export async function runAgentV2Turn(
   // resolved by the SDK itself at init, after composition — capping against a
   // guess would cap the wrong budget. See resolveMaxBudgetUsd for exactly
   // what the limits system stores and why runs/tokens caps don't map here.
-  const maxBudgetUsd = resolveBudget(userId, model, { provider: auth.provider, ...(projectId ? { projectId } : {}) });
+  const userBudgetUsd = resolveBudget(userId, model, { provider: auth.provider, ...(projectId ? { projectId } : {}) });
+  const maxBudgetUsd = capTurnBudget(userBudgetUsd, maxTurnUsd);
 
   // Per-user plugin view (spec parity with the legacy loop's route.mjs):
   // cheap enough to build per turn so a user toggling a plugin in Settings

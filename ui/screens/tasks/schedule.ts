@@ -16,7 +16,8 @@ export const SKIP_CODES: ReadonlySet<string> = new Set(["USD_CAP", "PAUSED_BY_LI
 const BUSY_SUMMARY = "Another Auto Task run was active (busy) for the whole catch-up time; this slot was skipped.";
 
 export type ScheduledItem = { kind: "task"; id: string } | { kind: "custom"; task: CustomAutoTask };
-export interface ScheduledOutcome { ok: boolean; summary: string; code?: string }
+/** `costUsd` is the spend of an agent run the outcome came from; optional so runners that spend nothing need not name it. */
+export interface ScheduledOutcome { ok: boolean; summary: string; code?: string; costUsd?: number | null }
 export interface ScheduledRecord { item: ScheduledItem; projectRoot: string; at: string; status: "ok" | "failed" | "skipped"; summary: string }
 
 export interface SchedulerDeps {

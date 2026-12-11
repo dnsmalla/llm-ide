@@ -6,11 +6,14 @@ import { isRecord } from "../../../kit/src/decode.ts";
 export const MAX_PLAN_STEPS = 20;
 export const MAX_GOAL_CHARS = 4000;
 
+/** `factoryIssue` is no longer offered to the planner; it is still decoded so a record written before stays readable. */
 export type RunTarget =
   | { kind: "loop"; loopId: string; task?: string; inputPath?: string }
   | { kind: "factory"; title: string; body: string }
   | { kind: "factoryIssue"; issueId: string }
-  | { kind: "task"; taskId: string };
+  | { kind: "task"; taskId: string }
+  /** One assistant turn in a new Chat, with the user's skills and MCP servers; the checks cap the prompt. */
+  | { kind: "agent"; prompt: string };
 
 export type ControllerStep =
   | { type: "run"; title: string; target: RunTarget }
@@ -26,14 +29,14 @@ const STRING_PROPERTY = { type: "string" };
 const TARGET_SCHEMA = {
   type: "object",
   properties: {
-    kind: { enum: ["loop", "factory", "factoryIssue", "task"] },
+    kind: { enum: ["loop", "factory", "task", "agent"] },
     loopId: STRING_PROPERTY,
     task: STRING_PROPERTY,
     inputPath: STRING_PROPERTY,
     title: STRING_PROPERTY,
     body: STRING_PROPERTY,
-    issueId: STRING_PROPERTY,
     taskId: STRING_PROPERTY,
+    prompt: STRING_PROPERTY,
   },
   required: ["kind"],
 };
@@ -89,6 +92,8 @@ function decodeTarget(v: unknown): RunTarget | null {
   if (v.kind === "task" && nonEmptyString(v.taskId)) {
     return { kind: "task", taskId: v.taskId };
   }
+  // Any string is kept: an empty or over-long prompt is refused by checkPlan, with its reason shown to the planner.
+  if (v.kind === "agent" && typeof v.prompt === "string") return { kind: "agent", prompt: v.prompt };
   return null;
 }
 

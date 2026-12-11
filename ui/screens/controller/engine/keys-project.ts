@@ -12,6 +12,7 @@ import { sameValue, type DataKey, type KeyEnv, type KeyWorld } from "./data-keys
 const LOOP_EDITABLE_FIELDS: ReadonlySet<string> = new Set(["name", "goal", "acceptanceCriteria", "runsOnSchedule", "inputPath", "config"]);
 const CONFIG_EDITABLE_FIELDS: ReadonlySet<string> = new Set(["stages"]);
 const MISSING_LOOP_FILE = "system/loop.json does not exist yet. Create a loop on the Loop page first: the controller does not create the file.";
+const CORRUPT_LOOP_FILE = "system/loop.json cannot be read. Fix it on the Loop page first: the controller does not repair it.";
 const AUTOTASK_FIELDS = ["enabled", "cron", "scheduleActive"] as const;
 
 /** A step that runs a command, or is of a kind that runs one. A plan may not add or change these. */
@@ -178,6 +179,12 @@ function repeatedStageId(loop: LoopDefinition): string | null {
   return null;
 }
 
+/** A loop can be set only when the loop file loads: the write could not be made without it. */
+function loopFileRefusal(world: KeyWorld): string | null {
+  if (world.loopFile === "ok") return null;
+  return world.loopFile === "missing" ? MISSING_LOOP_FILE : CORRUPT_LOOP_FILE;
+}
+
 function loopRefusal(value: unknown, world: KeyWorld): string | null {
   const loop = decodeLoopValue(value);
   if (loop === null) return valueRefusal(value) ?? NOT_A_LOOP;
@@ -239,7 +246,7 @@ export const LOOP_DEFINITION: DataKey = {
   describe: "One Loop, added or changed by id. For an existing loop send its id and only the fields to change (name, goal, acceptanceCriteria, runsOnSchedule, inputPath). Existing steps, commands and review settings cannot change.",
   example: { id: "<loop id>", runsOnSchedule: true },
   // Every rule sees the canonical form, so a partial value is checked as the loop it would become.
-  check: (value, world) => loopRefusal(canonicalLoop(value, world), world),
+  check: (value, world) => loopFileRefusal(world) ?? loopRefusal(canonicalLoop(value, world), world),
   normal: canonicalLoop,
   revertRefusal: loopRevertRefusal,
   async read(env: KeyEnv, value: unknown) {

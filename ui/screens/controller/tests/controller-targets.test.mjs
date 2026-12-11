@@ -304,3 +304,7 @@ test("a thrown run whose error arrives before its id is returned still fails wit
   assert.deepEqual(await p, { ok: false, note: "The stage runner threw: early", runId: "r1", costUsd: null });
   assert.equal(w.listeners(), 0);
 });
+
+test("an Auto Task step carries the spend of the run it made", async () => {
+  assert.deepEqual(await world({ task: { ok: true, summary: "done", costUsd: 0.25 } }).start({ kind: "task", taskId: "review.code" }, new AbortController().signal), { ok: true, note: "done", runId: null, costUsd: 0.25 });
+});

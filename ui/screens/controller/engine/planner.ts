@@ -1,12 +1,15 @@
 // The planner: one read-only model call that writes a plan. The model never runs anything itself; checkPlan and the
 // step runner apply the plan. This module builds the message the model reads and decodes its answer, and never throws.
+import { isRecord } from "../../../kit/src/decode.ts";
 import { hostErrorMessage } from "../../../kit/src/host-error.ts";
 import type { CoreClient } from "../../shell/core";
 import { PROMPTS } from "../../tasks/prompts.generated.ts";
+import { TASKS } from "../../tasks/registry.generated.ts";
 import { isFactoryLoop } from "#loop-core/factory.ts";
 import { AGENT_TRANSPORT_GRACE_MS } from "#loop-core/stage-guard.ts";
 import type { AgentRunReply } from "#loop-core/stage-exec.ts";
-import { MAX_BODY_CHARS, MAX_TASK_CHARS, MAX_TITLE_CHARS, type CheckWorld, type PlanProblem } from "./check.ts";
+import { startRefusal } from "#loop-core/run-manager-loop.ts";
+import { MAX_AGENT_PROMPT_CHARS, MAX_BODY_CHARS, MAX_TASK_CHARS, MAX_TITLE_CHARS, type CheckWorld, type PlanProblem } from "./check.ts";
 import type { DataKey } from "./data-keys.ts";
 import { decodePlan, MAX_GOAL_CHARS, MAX_PLAN_STEPS, PLAN_SCHEMA } from "./plan.ts";
 import type { PlanReply } from "./run.ts";
@@ -20,6 +23,14 @@ const NAME_CHARS = 200;
 const REASON_CHARS = 1000;
 /** A key's one-line description is quoted into the message, so it is cut like a reason. */
 const DESCRIBE_CHARS = 1000;
+/** The most skills and MCP servers the planner is shown; the rest are cut, so a long list cannot grow the prompt. */
+const SKILL_LINES = 60;
+const MCP_LINES = 30;
+
+/** One skill or MCP server the planner may use: its name and one line about it. */
+export interface NamedItem { name: string; description: string }
+/** A list the host read. `readable` is false when the read failed: the planner is then told, and `items` is empty. */
+export interface ReadList { items: readonly NamedItem[]; readable: boolean }
 
 /** What the planner is shown: the owner's goal, the world the checks use, the data keys, their current values, and the last refusals.
  *  `current` holds a value only for a key the caller is willing to show; a key absent from it shows no current value. */
@@ -29,6 +40,10 @@ export interface PlannerContext {
   keys: readonly DataKey[];
   current: Readonly<Record<string, unknown>>;
   problems: readonly PlanProblem[];
+  /** The user's enabled skills, as the Chat "/" menu lists them. */
+  skills: ReadList;
+  /** The MCP servers the user has switched on and consented to. */
+  mcp: ReadList;
 }
 
 export interface PlanInput extends PlannerContext {
@@ -53,7 +68,10 @@ function section(title: string, lines: readonly string[]): string {
 }
 
 function loopLines(world: CheckWorld): string[] {
-  return world.loops
+  const fileLine = world.loopFile === "ok"
+    ? []
+    : [`The loop file is ${world.loopFile === "missing" ? "missing" : "unreadable"}: no loop can be added or changed in this plan.`];
+  return [...fileLine, ...world.loops
     .filter((loop) => !isFactoryLoop(loop))
     .flatMap((loop) => {
       const approval = world.loopApproved.get(loop.id) === true ? "approved" : "not approved";
@@ -65,14 +83,26 @@ function loopLines(world: CheckWorld): string[] {
         loop.goal ? `  goal: ${quoted(loop.goal, DESCRIBE_CHARS)}` : "",
         loop.acceptanceCriteria ? `  acceptance: ${quoted(loop.acceptanceCriteria, DESCRIBE_CHARS)}` : "",
       ].filter(Boolean);
-      return [`- id ${quoted(loop.id, NAME_CHARS)}, name ${quoted(loop.name, NAME_CHARS)}: ${approval}${review}${schedule}`, ...detail];
-    });
+      // A task the planner names fixes a one-item loop, so only the reasons that no task fixes are shown here.
+      const cannot = startRefusal(loop, { scheduled: true, task: "task" });
+      const stop = cannot === null ? "" : `; cannot start: ${quoted(cannot, DESCRIBE_CHARS)}`;
+      return [`- id ${quoted(loop.id, NAME_CHARS)}, name ${quoted(loop.name, NAME_CHARS)}: ${approval}${review}${schedule}${stop}`, ...detail];
+    })];
 }
 
 function factoryLine(world: CheckWorld): string {
-  if (world.factoryLoop === null) return "Factory loop: none.";
-  const approval = world.loopApproved.get(world.factoryLoop.id) === true ? "approved" : "not approved";
-  return `Factory loop: exists and is ${approval}.`;
+  const factory = world.factoryLoop;
+  if (factory === null) return "Factory loop: none.";
+  const approval = world.loopApproved.get(factory.id) === true ? "approved" : "not approved";
+  const goal = factory.goal ? ` goal: ${quoted(factory.goal, DESCRIBE_CHARS)}` : "";
+  return `Factory loop: exists and is ${approval}.${goal}`;
+}
+
+/** One Auto Task: its id, its title and its one-line description from the registry. */
+function taskLine(id: string): string {
+  const task = TASKS.find((t) => t.id === id);
+  if (task === undefined) return `- id ${quoted(id, NAME_CHARS)}`;
+  return `- id ${quoted(id, NAME_CHARS)}, title ${quoted(task.label, NAME_CHARS)}: ${quoted(task.description, DESCRIBE_CHARS)}`;
 }
 
 /** The lines for one key. A current value is shown only when `current` has that key; otherwise the key shows none. */
@@ -82,9 +112,16 @@ function keyLines(key: DataKey, current: Readonly<Record<string, unknown>>): str
   return lines;
 }
 
+/** One list as data lines: each item one line, or one line saying the list could not be read. */
+function itemLines(list: ReadList, limit: number): string[] {
+  if (!list.readable) return ["The list could not be read."];
+  return list.items.slice(0, limit).map((item) => `- name ${quoted(item.name, NAME_CHARS)}: ${quoted(item.description, DESCRIBE_CHARS)}`);
+}
+
 function limitLines(): string[] {
   return [
     `At most ${MAX_PLAN_STEPS} steps.`,
+    `An agent prompt: at most ${MAX_AGENT_PROMPT_CHARS} characters.`,
     `A step title: at most ${MAX_TITLE_CHARS} characters.`,
     `A loop task: at most ${MAX_TASK_CHARS} characters.`,
     `A Factory title: at most ${MAX_TITLE_CHARS} characters. A Factory body: at most ${MAX_BODY_CHARS} characters.`,
@@ -100,14 +137,16 @@ function problemLines(problems: readonly PlanProblem[]): string[] {
 
 /** The message the planner reads: the prompt frame, then the goal and every list as marked data, then the last refusals. */
 export function plannerMessage(context: PlannerContext): string {
-  const { goal, world, keys, current, problems } = context;
+  const { goal, world, keys, current, problems, skills, mcp } = context;
   const sections = [
     PROMPTS["controller.plan"] ?? "",
     section("Goal (data from the owner)", [quoted(goal, MAX_GOAL_CHARS)]),
     section("Loops (data)", loopLines(world)),
     section("Factory (data)", [factoryLine(world)]),
-    section("Tasks (data)", [...world.taskIds].sort().map((id) => `- ${quoted(id, NAME_CHARS)}`)),
+    section("Tasks (data)", [...world.taskIds].sort().map(taskLine)),
     section("Data keys (data)", keys.flatMap((key) => keyLines(key, current))),
+    section("Skills (data)", itemLines(skills, SKILL_LINES)),
+    section("MCP servers (data)", itemLines(mcp, MCP_LINES)),
     section("Limits", limitLines()),
   ];
   if (problems.length > 0) sections.push(section("The last plan was refused (data)", problemLines(problems)));
@@ -140,6 +179,14 @@ export async function planOnce(input: PlanInput, core: Pick<CoreClient, "request
     const why = (reply.structuredError ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
     return { plan: null, costUsd, error: why ? `The planner did not return a plan: ${why}` : "The planner did not return a plan." };
   } catch (error: unknown) {
-    return { plan: null, costUsd: 0, error: hostErrorMessage(error) || "The planner call failed." };
+    return { plan: null, costUsd: spentIn(error), error: hostErrorMessage(error) || "The planner call failed." };
   }
+}
+
+/** The spend a failed call reports in its error body (the loop-agent route's `usage` on a 502, 503 or 504), or 0. */
+function spentIn(error: unknown): number {
+  const details = isRecord(error) ? error.details : undefined;
+  const usage = isRecord(details) ? details.usage : undefined;
+  const cost = isRecord(usage) ? usage.costUsd : undefined;
+  return typeof cost === "number" && Number.isFinite(cost) && cost > 0 ? cost : 0;
 }

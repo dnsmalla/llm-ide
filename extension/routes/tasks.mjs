@@ -51,6 +51,12 @@ const DEFAULT_PORTS = Object.freeze({
 
 const MODEL_RE = /^[A-Za-z0-9._:/[\]-]{1,128}$/;
 
+/** The dollars the agent run spent, or null when the engine reported none. */
+function runCostOf(run) {
+  const cost = run?.usage?.costUsd;
+  return typeof cost === 'number' && Number.isFinite(cost) ? cost : null;
+}
+
 /** The status meeting's per-agent role cards, loaded on the first meeting request (never at boot). */
 async function meetingRoleDeps() {
   try {
@@ -92,7 +98,7 @@ const AGENT_PORTS = Object.freeze({
       },
     });
     if (run) meterAgentRun({ userId, run, source: 'auto-task', endpoint: `auto-task:${task.id}`, projectId: projectId ?? null, requestId: `task-${randomUUID()}` });
-    return { ok: true, summary: r.text.split('\n').find((l) => l.trim()) ?? 'completed', output: r.text, warnings: r.truncated ? ['The review was truncated.'] : [] };
+    return { ok: true, summary: r.text.split('\n').find((l) => l.trim()) ?? 'completed', output: r.text, warnings: r.truncated ? ['The review was truncated.'] : [], costUsd: runCostOf(run) };
   },
 });
 

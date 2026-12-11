@@ -14,6 +14,7 @@ const world = {
   taskIds: new Set(["review.code"]),
   validCron: (cron) => cron.trim().split(/\s+/).length === 5,
   hostAvailable: true,
+  loopFile: "ok",
   routing: { tiers: { cheap: { provider: "anthropic", model: "m" } }, features: {} },
 };
 

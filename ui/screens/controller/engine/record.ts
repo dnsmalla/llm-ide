@@ -20,11 +20,11 @@ export const MAX_CHANGE_VALUE_CHARS = 200_000;
 export const MAX_CHANGE_VALUE_DEPTH = 100;
 
 export type StepStatus = "pending" | "running" | "done" | "failed" | "notRun";
-export type ControllerStatus = "planning" | "running" | "passed" | "failed" | "refused" | "stopped" | "limit";
+export type ControllerStatus = "planning" | "running" | "passed" | "failed" | "refused" | "nothing" | "stopped" | "limit";
 
 const STEP_STATUSES: readonly StepStatus[] = ["pending", "running", "done", "failed", "notRun"];
 const CONTROLLER_STATUSES: readonly ControllerStatus[] = [
-  "planning", "running", "passed", "failed", "refused", "stopped", "limit",
+  "planning", "running", "passed", "failed", "refused", "nothing", "stopped", "limit",
 ];
 
 export interface StepRecord {

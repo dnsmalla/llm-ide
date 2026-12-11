@@ -51,6 +51,8 @@ export interface TaskResult {
   changedPaths: string[];
   warnings: string[];
   code?: string;
+  /** The dollars an agent run spent; absent when the run spent none or the core reported none. */
+  costUsd?: number;
 }
 
 export class TaskRunError extends Error {
@@ -181,6 +183,7 @@ async function runCore(task: TaskDef, ctx: TaskRunContext): Promise<TaskResult> 
       changedPaths: Array.isArray(answer.changedPaths) ? answer.changedPaths.filter((p): p is string => typeof p === "string") : [],
       warnings: Array.isArray(answer.warnings) ? answer.warnings.filter((p): p is string => typeof p === "string") : [],
       ...(typeof answer.code === "string" ? { code: answer.code } : {}),
+      ...(typeof answer.costUsd === "number" && Number.isFinite(answer.costUsd) ? { costUsd: answer.costUsd } : {}),
     };
   } catch (err) {
     if (err instanceof TaskRunError) throw err;

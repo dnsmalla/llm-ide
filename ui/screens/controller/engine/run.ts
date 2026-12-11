@@ -28,6 +28,14 @@ export interface PlanReply {
   error?: string;
 }
 
+/** What a step starter is told: the step's title, and how to show its progress on the step (its note, its run id). */
+export interface StepContext {
+  title: string;
+  /** The run's cost left when the step starts: the most the step may spend. */
+  budgetUsd: number;
+  progress(patch: Partial<Pick<StepRecord, "note" | "runId">>): void;
+}
+
 export interface ControllerDeps {
   now(): Date;
   keys: readonly DataKey[];
@@ -41,7 +49,7 @@ export interface ControllerDeps {
     signal: AbortSignal,
   ): Promise<PlanReply>;
   /** Starts the target and resolves when the run it started has ended. */
-  startTarget(target: RunTarget, signal: AbortSignal): Promise<StepOutcome>;
+  startTarget(target: RunTarget, signal: AbortSignal, step: StepContext): Promise<StepOutcome>;
   save(record: ControllerRecord): Promise<void>;
   onChange(record: ControllerRecord): void;
 }
@@ -137,7 +145,8 @@ async function saveRecord(ctx: RunContext): Promise<boolean> {
   try {
     await ctx.deps.save(snapshot(ctx));
     return true;
-  } catch {
+  } catch (error: unknown) {
+    addLog(ctx.record, `The record could not be saved: ${errorText(error)}`);
     await endRun(ctx, { status: "failed", summary: "The record could not be saved." });
     return false;
   }
@@ -160,8 +169,10 @@ async function endRun(ctx: RunContext, ending: Ending): Promise<void> {
   touch(ctx);
   try {
     await ctx.deps.save(snapshot(ctx));
-  } catch {
+  } catch (error: unknown) {
     // The run has already ended; the caller reads the status from the returned record, not from this save.
+    addLog(record, `The record could not be saved: ${errorText(error)}`);
+    touch(ctx);
   }
 }
 
@@ -194,15 +205,30 @@ function problemLine(problem: PlanProblem): string {
   return problem.step === 0 ? problem.reason : `Step ${problem.step}: ${problem.reason}`;
 }
 
+/** The summary of a refused run: the first problem, or, when every problem is a loop's approval, the loop to approve. */
+function refusalSummary(problems: readonly PlanProblem[], world: CheckWorld | null): string {
+  const first = problems[0];
+  if (first === undefined) return "The plan was refused.";
+  if (problems.every((p) => p.approval === true)) {
+    const name = world?.loops.find((l) => l.id === first.loopId)?.name ?? first.loopId ?? "the loop";
+    return `Approve the loop "${name}" on the Loop page, then run again.`;
+  }
+  return problemLine(first);
+}
+
 /**
  * Asks for a plan and checks it. Returns the plan to run with the world it was checked against, or null once the run
  * has ended.
  */
 async function planChecked(ctx: RunContext): Promise<{ plan: ControllerPlan; world: CheckWorld } | null> {
   let problems: PlanProblem[] = [];
+  let shownWorld: CheckWorld | null = null;
   for (let attempt = 1; attempt <= PLAN_ATTEMPTS; attempt += 1) {
+    // Each attempt's problems replace the last ones: a problem list from an earlier attempt must not outlive it.
+    ctx.record.problems = [];
     report(ctx, attempt === 1 ? "Asking the planner for a plan." : "Asking the planner once more.");
     const { reply, world } = await askPlanner(ctx, problems);
+    shownWorld = world;
     const abort = abortEnding(ctx.input.signal);
     if (abort !== null) {
       await endRun(ctx, abort);
@@ -210,11 +236,12 @@ async function planChecked(ctx: RunContext): Promise<{ plan: ControllerPlan; wor
     }
     ctx.record.plan = reply.plan;
     if (reply.plan === null) {
-      await endRun(ctx, { status: "refused", summary: textOr(reply.error, "The plan was refused.") });
+      // A planning call that found no budget left ends as a limit, not as a refusal.
+      await endRun(ctx, stopEnding(ctx) ?? { status: "refused", summary: textOr(reply.error, "The plan was refused.") });
       return null;
     }
     if (reply.plan.steps.length === 0) {
-      await endRun(ctx, { status: "refused", summary: textOr(reply.plan.summary, "The plan was refused.") });
+      await endRun(ctx, { status: "nothing", summary: textOr(reply.plan.summary, "No step fits this goal.") });
       return null;
     }
     problems = checkPlan(reply.plan, world, ctx.deps.keys);
@@ -225,7 +252,7 @@ async function planChecked(ctx: RunContext): Promise<{ plan: ControllerPlan; wor
     }
   }
   report(ctx, `Plan refused. ${problems.map(problemLine).join(" ")}`);
-  await endRun(ctx, { status: "refused", summary: "The plan was refused." });
+  await endRun(ctx, { status: "refused", summary: refusalSummary(problems, shownWorld) });
   return null;
 }
 
@@ -352,11 +379,16 @@ async function writeData(ctx: RunContext, number: number, step: DataStep, world:
 
 async function performStep(
   ctx: RunContext,
-  number: number,
+  index: number,
   step: ControllerStep,
   world: CheckWorld,
 ): Promise<StepOutcome> {
-  if (step.type === "run") return ctx.deps.startTarget(step.target, ctx.input.signal);
+  const number = index + 1;
+  if (step.type === "run") {
+    const progress = (patch: Partial<Pick<StepRecord, "note" | "runId">>): void => setStep(ctx, index, patch);
+    const budgetUsd = ctx.input.limits.usd - ctx.record.costUsd;
+    return ctx.deps.startTarget(step.target, ctx.input.signal, { title: step.title, budgetUsd, progress });
+  }
   return writeData(ctx, number, step, world);
 }
 
@@ -365,7 +397,7 @@ async function runStep(ctx: RunContext, index: number, step: ControllerStep, wor
   const number = index + 1;
   setStep(ctx, index, { status: "running" });
   report(ctx, `Step ${number} started: ${step.title}`);
-  const outcome = await performStep(ctx, number, step, world).catch(
+  const outcome = await performStep(ctx, index, step, world).catch(
     (error: unknown): StepOutcome => failure(errorText(error)),
   );
   ctx.record.costUsd += costOf(outcome.costUsd);
@@ -418,8 +450,11 @@ export async function runController(input: ControllerInput, deps: ControllerDeps
   );
   const ctx: RunContext = { input, deps, record };
   try {
-    const checked = await planChecked(ctx);
-    if (checked !== null && (await acceptPlan(ctx, checked.plan))) await runSteps(ctx, checked.plan, checked.world);
+    // Saved before planning, so a run the app is closed during is on disk as far as it got.
+    if (await saveRecord(ctx)) {
+      const checked = await planChecked(ctx);
+      if (checked !== null && (await acceptPlan(ctx, checked.plan))) await runSteps(ctx, checked.plan, checked.world);
+    }
   } catch (error: unknown) {
     // A call that rejects because the run was stopped or limited ends by that rule, not as a failure.
     await endRun(ctx, abortEnding(input.signal) ?? { status: "failed", summary: errorText(error) });

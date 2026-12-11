@@ -34,6 +34,8 @@ export interface SendOptions {
   effort?: string;
   /** "replay": the core sends this turn the chat's full history instead of an ended-chat summary (API 119). */
   continueMode?: "replay";
+  /** The most this turn may spend in USD (API 179): the core lowers the turn's budget to it. Omitted = the user's budget. */
+  maxTurnUsd?: number;
 }
 
 export interface ControllerDeps {
@@ -518,6 +520,7 @@ export class ChatController {
           ...(p.permissionMode ? { permissionMode: p.permissionMode } : {}),
           ...(opts.attachments?.length ? { attachments: opts.attachments } : {}), ...(opts.planExecute ? { planExecute: true } : {}),
           ...(opts.continueMode ? { continueMode: opts.continueMode } : {}),
+          ...(opts.maxTurnUsd !== undefined ? { maxTurnUsd: opts.maxTurnUsd } : {}),
           ...this.deps.turnBody,
           agentContext: { chatSessionId: id, workspaceRoot, surface: "desktop" },
         },

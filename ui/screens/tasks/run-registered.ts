@@ -124,5 +124,10 @@ export async function runRegisteredTask(id: string, input: RegisteredRunInput): 
     actions: taskActions,
   });
   input.log(result.output);
-  return { ok: result.ok, summary: result.summary, ...(result.code ? { code: result.code } : {}) };
+  return {
+    ok: result.ok,
+    summary: result.summary,
+    ...(result.code ? { code: result.code } : {}),
+    ...(result.costUsd !== undefined ? { costUsd: result.costUsd } : {}),
+  };
 }

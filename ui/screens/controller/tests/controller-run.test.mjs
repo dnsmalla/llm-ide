@@ -11,6 +11,7 @@ const WORLD = {
   taskIds: new Set(["review.code"]),
   validCron: (cron) => cron.trim().split(/\s+/).length === 5,
   hostAvailable: true,
+  loopFile: "ok",
   routing: { tiers: { cheap: { provider: "anthropic", model: "m" } }, features: {} },
   loopApproved: new Map(base.loops.map((l) => [l.id, true])),
   factoryLoop: base.loops.find((l) => l.defaultKey === "factory") ?? null,
@@ -103,7 +104,7 @@ test("runs the steps in order and records each change", async () => {
   assert.equal(r.status, "passed");
   assert.deepEqual(r.steps.map((s) => s.status), ["done", "done", "done"]);
   assert.deepEqual(r.changes.map((c) => [c.step, c.key, c.before, c.after]), [[1, "k.a", null, 1], [3, "k.b", null, 2]]);
-  assert.equal(d.saves.length, 6, "plan, each change saved before its write (2), after step 1, after step 2, end");
+  assert.equal(d.saves.length, 7, "start, plan, each change saved before its write (2), after step 1, after step 2, end");
   assert.equal(d.saves.at(-1).status, "passed");
   assert.ok(d.saves.at(-1).endedAt);
   assert.ok(r.log.length >= 7);
@@ -118,8 +119,8 @@ test("an invalid plan gets one more try, then the run is refused and nothing is 
   assert.equal(d.planCalls[1].problems.length, 1);
   assert.deepEqual(d.writes, []);
   assert.deepEqual(d.started, []);
-  assert.equal(d.saves.length, 1);
-  assert.equal(d.saves[0].status, "refused");
+  assert.equal(d.saves.length, 2, "saved at the start and at the end");
+  assert.equal(d.saves.at(-1).status, "refused");
 });
 
 test("the second try can fix the plan", async () => {
@@ -127,8 +128,8 @@ test("the second try can fix the plan", async () => {
   assert.equal(r.status, "passed");
 });
 
-test("a plan with no steps is refused", async () => {
-  assert.equal((await runController(input(), deps({ plans: [plan()] }))).status, "refused");
+test("a plan with no steps ends as nothing to run, not as a refusal", async () => {
+  assert.equal((await runController(input(), deps({ plans: [plan()] }))).status, "nothing");
 });
 
 test("a planner that gives no plan refuses the run with its error", async () => {
@@ -226,17 +227,18 @@ test("the time limit and the cost limit end the run as limit", async () => {
 });
 
 test("a record that cannot be saved ends the run", async () => {
-  const d = deps({ plans: [plan(dataStep("k.a", 1), dataStep("k.b", 2))], failSaveAt: 3 });
+  const d = deps({ plans: [plan(dataStep("k.a", 1), dataStep("k.b", 2))], failSaveAt: 4 });
   const r = await runController(input(), d);
   assert.equal(r.status, "failed");
   assert.deepEqual(d.writes.map((w) => w[0]), ["k.a"]);
+  assert.ok(r.log.includes("The record could not be saved: disk full"), "the save failure is in the log");
 });
 
 test("a change is saved in the record before it is written; if that save fails nothing is written", async () => {
   const ok = deps({ plans: [plan(dataStep("k.a", 1))] });
   await runController(input(), ok);
-  assert.deepEqual(ok.saves[1].changes.map((c) => [c.key, c.after]), [["k.a", 1]], "listed for Revert before the write");
-  const d = deps({ plans: [plan(dataStep("k.a", 1))], failSaveAt: 2 });
+  assert.deepEqual(ok.saves[2].changes.map((c) => [c.key, c.after]), [["k.a", 1]], "listed for Revert before the write");
+  const d = deps({ plans: [plan(dataStep("k.a", 1))], failSaveAt: 3 });
   const r = await runController(input(), d);
   assert.equal(r.status, "failed");
   assert.deepEqual(d.writes, []);
@@ -390,4 +392,60 @@ test("a value with nothing before it and no remove is listed as a change when it
   assert.equal(r.changes.length, 1);
   assert.equal(r.changes[0].before, null);
   assert.equal(r.changes[0].after, 5);
+});
+
+test("a refusal is summarised by the first problem, and an earlier try's problems do not outlive a later try", async () => {
+  const bad = plan(dataStep("vault.apiKey", "x"));
+  const r = await runController(input(), deps({ plans: [bad, bad] }));
+  assert.equal(r.summary, "Step 1: vault.apiKey is never set by the controller.");
+  const d = deps({ plans: [bad, plan()] });
+  const later = await runController(input(), d);
+  assert.equal(later.status, "nothing");
+  assert.deepEqual(later.problems, []);
+});
+
+test("a refusal only for a loop's approval names the loop to approve", async () => {
+  const loop = base.loops.find((l) => l.id === testLoopId);
+  const d = deps({ plans: [plan(runLoop(testLoopId)), plan(runLoop(testLoopId))] });
+  d.world = async () => ({ ...WORLD, loopApproved: new Map([[testLoopId, false]]), loopApprovalFault: new Map([[testLoopId, "never"]]) });
+  const r = await runController(input(), d);
+  assert.equal(r.status, "refused");
+  assert.equal(r.summary, `Approve the loop "${loop.name}" on the Loop page, then run again.`);
+  assert.equal(r.problems[0].loopId, testLoopId);
+  assert.equal(r.problems[0].approval, true);
+});
+
+test("a planning call that spends the cost limit ends the run as limit, not refused", async () => {
+  const d = deps({});
+  d.plan = async () => ({ plan: null, costUsd: 1.5, error: "The cost limit is reached." });
+  const r = await runController(input({ limits: { minutes: 60, usd: 1 } }), d);
+  assert.equal(r.status, "limit");
+  assert.equal(r.summary, "The cost limit was reached.");
+  assert.equal(r.costUsd, 1.5);
+});
+
+test("the record is saved before the planner is asked, and a failed first save ends the run without planning", async () => {
+  const d = deps({ plans: [plan(dataStep("k.a", 1))], failSaveAt: 1 });
+  const r = await runController(input(), d);
+  assert.equal(r.status, "failed");
+  assert.deepEqual(d.planCalls, []);
+  assert.ok(r.log.includes("The record could not be saved: disk full"));
+});
+
+test("an agent step gets its title, and its progress shows on the step while it runs", async () => {
+  const agent = { type: "run", title: "Circle", target: { kind: "agent", prompt: "Make a 3D circle." } };
+  const d = deps({ plans: [plan(agent)] });
+  const snapshots = [];
+  d.onChange = (record) => snapshots.push(structuredClone(record));
+  d.startTarget = async (target, signal, step) => {
+    assert.equal(step.title, "Circle");
+    step.progress({ runId: "chat1", note: "Running in Chat" });
+    return { ok: true, note: "The circle is in the scene.", runId: "chat1", costUsd: 0.2 };
+  };
+  const r = await runController(input(), d);
+  assert.equal(r.status, "passed");
+  assert.ok(snapshots.some((s) => s.steps[0]?.status === "running" && s.steps[0].runId === "chat1" && s.steps[0].note === "Running in Chat"));
+  assert.equal(r.steps[0].runId, "chat1");
+  assert.equal(r.steps[0].costUsd, 0.2);
+  assert.equal(r.costUsd, 0.2);
 });
