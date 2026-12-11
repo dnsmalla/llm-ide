@@ -72,6 +72,17 @@ function stubGithubFetch({ status = 201, delayMs = 50 } = {}) {
   return { state, restore: () => { globalThis.fetch = orig; } };
 }
 
+test('claimTaskForDispatch: a claim left by a process that died mid-dispatch is taken again after 5 minutes', () => {
+  seedPlan();
+  const t0 = Date.parse('2026-12-11T00:00:00Z');
+  assert.equal(db.claimTaskForDispatch(U, 't1', '__dispatching__', t0), true);
+  // The core restarted before the POST finished: nothing released the claim.
+  assert.equal(db.claimTaskForDispatch(U, 't1', '__dispatching__', t0 + 60_000), false, 'a live claim still blocks');
+  assert.equal(db.claimTaskForDispatch(U, 't1', '__dispatching__', t0 + 5 * 60_000 + 1), true, 'a stale claim is retaken');
+  db.mergeTaskMeta(U, 't1', { dispatched: { url: 'https://github.com/octo/repo/issues/1' } });
+  assert.equal(db.claimTaskForDispatch(U, 't1', '__dispatching__', t0 + 60 * 60_000), false, 'a real ticket url never expires');
+});
+
 test('claimTaskForDispatch: only one of two simultaneous claims wins', () => {
   seedPlan();
   // Both callers took their snapshot before either marked the task —

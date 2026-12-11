@@ -312,7 +312,11 @@ export function mergeTaskMeta(userId, taskId, partial) {
 ///
 /// better-sqlite3 serialises writers and the SELECT+UPDATE runs inside a
 /// transaction, so the read-decide-write is a single critical section.
-export function claimTaskForDispatch(userId, taskId, sentinel) {
+/// A claim older than this is a dispatch that died with its process (a quit or a core restart mid-POST; one tracker
+/// POST is bounded at 15 s), so it can be taken again instead of blocking the task forever.
+export const STALE_DISPATCH_CLAIM_MS = 5 * 60 * 1000;
+
+export function claimTaskForDispatch(userId, taskId, sentinel, now = Date.now()) {
   requireUser(userId);
   const db = getDb();
   return db.transaction(() => {
@@ -321,8 +325,10 @@ export function claimTaskForDispatch(userId, taskId, sentinel) {
     ).get(String(taskId), userId);
     if (!cur) return false;
     const meta = safeParseMeta(cur.meta) || {};
-    if (meta.dispatched?.url) return false; // already claimed or dispatched
-    const next = { ...meta, dispatched: { url: sentinel, claimedAt: new Date().toISOString() } };
+    const d = meta.dispatched;
+    const stale = d?.url === sentinel && !(now - Date.parse(d.claimedAt) < STALE_DISPATCH_CLAIM_MS); // NaN date: stale
+    if (d?.url && !stale) return false; // already claimed or dispatched
+    const next = { ...meta, dispatched: { url: sentinel, claimedAt: new Date(now).toISOString() } };
     db.prepare(
       'UPDATE plan_tasks SET meta = ? WHERE id = ? AND user_id = ?'
     ).run(safeJSONStringify(next), String(taskId), userId);
