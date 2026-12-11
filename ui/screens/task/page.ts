@@ -17,4 +17,6 @@ export function storeTaskPage(page: TaskPage, storage: Storage | undefined = glo
   } catch {
     // Storage unavailable: the in-memory choice stands for this session.
   }
+  // A Task section already mounted read the page once; tell it (the activity bell opens Auto Tasks this way).
+  try { globalThis.dispatchEvent?.(new CustomEvent("llmide:task-page", { detail: page })); } catch { /* no DOM */ }
 }

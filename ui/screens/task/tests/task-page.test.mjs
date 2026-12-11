@@ -11,3 +11,15 @@ test("task page defaults to Auto Tasks and remembers Controller", () => {
   storeTaskPage("autotasks", storage);
   assert.equal(readTaskPage(storage), "autotasks");
 });
+
+test("storing a page tells a Task section that is already mounted", () => {
+  const seen = [];
+  const prev = globalThis.dispatchEvent;
+  globalThis.dispatchEvent = (e) => { seen.push([e.type, e.detail]); return true; };
+  try {
+    storeTaskPage("autotasks", { setItem() {} });
+  } finally {
+    globalThis.dispatchEvent = prev;
+  }
+  assert.deepEqual(seen, [["llmide:task-page", "autotasks"]]);
+});
