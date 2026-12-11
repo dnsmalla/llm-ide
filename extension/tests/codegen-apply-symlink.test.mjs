@@ -42,3 +42,13 @@ test('normal write still works', () => {
   assert.equal(r.count, 1);
   assert.equal(fs.readFileSync(path.join(repo, '.llmide-auto/t1/a/b.txt'), 'utf8'), 'hi');
 });
+
+test('a repoPath through a symlink inside an allowed repo is refused when it points outside', () => {
+  const { repo, outside } = setup();
+  fs.symlinkSync(outside, path.join(repo, 'vendor-link'));
+  assert.throws(() => applyCodegen({
+    repoPath: path.join(repo, 'vendor-link'), taskId: 't1', allowedRepos: [repo],
+    files: [{ path: 'a.txt', content: 'x' }],
+  }), /allow-list/);
+  assert.deepEqual(fs.readdirSync(outside), []);
+});

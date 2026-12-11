@@ -9,10 +9,15 @@ import path from 'path';
 
 const SUBDIR = '.llmide-auto';
 
+// The real path: a symlink committed inside an allowed repo that points elsewhere must not pass as "inside" it.
+function realOrResolved(p) {
+  try { return fs.realpathSync(p); } catch { return path.resolve(p); }
+}
+
 function isWithinAllowlist(repoPath, allowedRepos) {
-  const abs = path.resolve(repoPath);
+  const abs = realOrResolved(repoPath);
   return allowedRepos.some((root) => {
-    const r = path.resolve(String(root)).replace(/\/+$/, '');
+    const r = realOrResolved(String(root)).replace(/\/+$/, '');
     return abs === r || abs.startsWith(r + path.sep);
   });
 }
@@ -77,13 +82,14 @@ export function applyCodegen({ repoPath, taskId, files, tests, allowedRepos }) {
       || !isWithinAllowlist(repoPath, allowedRepos)) {
     throw new Error('Repo path is not in the user\'s allow-list');
   }
+  const repo = realOrResolved(repoPath);
   const safeTask = String(taskId || 'unknown').replace(/[^A-Za-z0-9_.-]+/g, '_').slice(0, 80);
-  const baseDir = path.join(path.resolve(repoPath), SUBDIR, safeTask);
+  const baseDir = path.join(repo, SUBDIR, safeTask);
   // Check BEFORE creating anything: a planted symlink at .llmide-auto or
   // .llmide-auto/<task> would make mkdir create directories outside the repo.
-  assertNoSymlinkEscape(path.resolve(repoPath), baseDir);
+  assertNoSymlinkEscape(repo, baseDir);
   fs.mkdirSync(baseDir, { recursive: true });
-  assertNoSymlinkEscape(path.resolve(repoPath), baseDir);
+  assertNoSymlinkEscape(repo, baseDir);
 
   const written = [];
   for (const f of all) {
@@ -124,7 +130,7 @@ export function applyCodegen({ repoPath, taskId, files, tests, allowedRepos }) {
     } else {
       fs.writeFileSync(target, String(f.content || ''), 'utf8');
     }
-    written.push(path.relative(path.resolve(repoPath), target));
+    written.push(path.relative(repo, target));
   }
   return { baseDir, files: written, count: written.length };
 }
