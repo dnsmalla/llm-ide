@@ -276,3 +276,15 @@ test('a project whose only registered folder is its cloned repo still loads its 
   assert.equal((await refreshProjectCodeGraph(u, root)).status, 'not_allowed');
   assert.equal(nodeCount(u, repo), 2);
 });
+
+test('find-code gives a repo inside the workspace a workspace-relative path and no line it does not know', async () => {
+  const u = newUser();
+  const { root, repo } = project('ws-path');
+  addUserRepo(u, repo);
+  await refreshProjectCodeGraph(u, root);
+  const out = handleFindCode({ query: 'startServer' }, { userId: u, roots: [repo, root], workspaceRoot: root });
+  const hit = out.symbols.find((s) => s.name === 'startServer');
+  assert.equal(hit.path, 'code/app/src/app.js', 'run-bash and read-file start at the workspace');
+  assert.equal(hit.outsideWorkspace, undefined, 'the project\'s own repo is not outside it');
+  assert.equal('line' in hit, false, 'a graph without line numbers must not claim line 0');
+});

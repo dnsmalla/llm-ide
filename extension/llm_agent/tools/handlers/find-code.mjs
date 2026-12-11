@@ -170,8 +170,16 @@ export function resolveAgentPath(rawPath, roots = [], workspaceRoot = '') {
     return null;
   }
 
+  // The workspace as a readable root (orderRoots puts it first): only then may a path be given from it.
+  const wsRoot = ws && ordered.length > 0 && samePath(canonical(ordered[0]), ws) ? ws : '';
   for (const root of ordered) {
-    if (existsSync(join(root, p))) return { path: p, exists: true, ...flagFor(root) };
+    if (!existsSync(join(root, p))) continue;
+    // A repo inside the open workspace (a project's `code/<child>`): graph paths are relative to the repo, but
+    // read-file and run-bash start at the workspace, so give the path from there.
+    const inside = wsRoot ? relative(wsRoot, canonical(root)) : '';
+    // "/" on every platform: the agent quotes this path and check-citations reads only "/" paths.
+    if (inside && !inside.startsWith('..') && !isAbsolute(inside)) return { path: `${inside.split(sep).join('/')}/${p}`, exists: true };
+    return { path: p, exists: true, ...flagFor(root) };
   }
   return { path: p, exists: false };
 }
@@ -184,7 +192,8 @@ export function shapeSymbol(row, roots, workspaceRoot, extra = {}) {
     name: redactFence(row.title || ''),
     kind: redactFence(row.kind || 'symbol'),
     path: resolved.path,
-    line: Number(row.line) || 0,
+    // 0 is "the graph has no line for this symbol", never a place to read.
+    ...(Number(row.line) > 0 ? { line: Number(row.line) } : {}),
     ...extra,
   };
   // Only ever mention the negative cases — an `exists: true` on every row is
