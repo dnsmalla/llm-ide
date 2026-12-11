@@ -17,6 +17,10 @@ import {
 import type { SectionProps } from "@llmide/screens/shell";
 import { goalBriefOf, moneyText, pastOf, revertSummary, shownRecord, stepNav, stepOpensChat, viewOf, type ControllerView, type StepRow } from "./view-model.ts";
 import { chatRuntime } from "../chat/surface";
+import { useChatState } from "../chat/hooks";
+import { ApprovalsPanel } from "../chat/approvals";
+import "../chat/chat.css";
+import "../chat/approvals/approvals.css";
 import "./controller.css";
 
 const GOAL_LINE_MAX = 80;
@@ -88,6 +92,13 @@ function when(iso: string): string {
 
 function StatusPill({ label, tone }: { label: string; tone: Tone }): ReactNode {
   return <span className="ctl-pill" data-tone={tone}>{label}</span>;
+}
+
+/** An agent step's approvals and questions: the Chat is locked during a run, so they are answered here. */
+function AgentApprovals({ chatId }: { chatId: string }): ReactNode {
+  const rt = chatRuntime("chat");
+  const state = useChatState(rt.controller, chatId);
+  return <ApprovalsPanel state={state} projectRoot={rt.root.current} decide={(req) => rt.controller.decide(chatId, req)} />;
 }
 
 export default function ControllerScreen({ projectRoot, active = true }: Pick<SectionProps, "projectRoot"> & Partial<Pick<SectionProps, "active">>): ReactNode {
@@ -500,6 +511,7 @@ function RecordView({ record, view, onStop, onNewRun, onRunAgain, onRevert, reve
                     <span className="ctl-step-type">{step.type === "run" ? "run" : "data"}</span>
                   </div>
                   <p className="ctl-step-detail">{step.detail}</p>
+                  {step.state === "running" && step.runId !== null && stepOpensChat(step.target) ? <AgentApprovals chatId={step.runId} /> : null}
                 </div>
                 {step.runId !== null && (stepNav(step.target) !== null || stepOpensChat(step.target)) ? (
                   <button

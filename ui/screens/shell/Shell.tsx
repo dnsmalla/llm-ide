@@ -24,7 +24,7 @@ import { dismissCrashNotice, loadCrashNotice, type CrashNotice } from "./crash-r
 import { StatusBar } from "./StatusBar";
 import { SshBadge } from "./SshBadge";
 import { ShellTerminalDock, ShellTerminalItem } from "./ShellTerminalDock";
-import { chatApprovalStore, sectionForSurface } from "./chat-approvals";
+import { chatApprovalStore, revealSection } from "./chat-approvals";
 import { forgetLegacyLiveCard } from "#loop-core/live-card.ts";
 import { ChatDockSlot } from "./chat-dock";
 import { menuAction } from "./menu-model";
@@ -170,7 +170,7 @@ export function Shell({ initialSection, themeOverride }: ShellProps) {
   }, [localSessionKey]);
   const session = useCoreSession();
   const hubError = useSyncExternalStore(subscribeHubError, getHubError, getHubError);
-  // A controller run locks every section but Controller (view-only) until it ends.
+  // A controller run locks every section but Task (view-only) until it ends.
   const controllerLocked = useSyncExternalStore(subscribeControllerBusy, controllerBusy, controllerBusy);
   const hubBanner = remoteBanner(view.down ? "offline" : "online", session.signedIn, hubError);
   const features = useFeatures();
@@ -189,6 +189,7 @@ export function Shell({ initialSection, themeOverride }: ShellProps) {
       setSyncEnabled: async (on) => decodeSyncStatus(await core.request("/kb/sync/enabled", { method: "POST", body: { enabled: on } })),
       publish: (ev) => shellBus.publish(ev),
       openInbox: () => globalThis.dispatchEvent?.(new Event("llmide:open-inbox")),
+      locked: controllerBusy,
       isSsh: () => coreStatusStore.getSnapshot().status?.mode === "ssh",
     });
     return () => { setPushSender(null); off(); };
@@ -526,7 +527,7 @@ export function Shell({ initialSection, themeOverride }: ShellProps) {
           // Go to the chat that is waiting, on the surface that owns it (it may be a dock or the popup, not Chat).
           const waiting = chatApprovalStore.first();
           if (waiting) chatApprovalStore.requestReveal(waiting);
-          const section = sectionForSurface(waiting?.surface ?? "chat");
+          const section = revealSection(waiting?.surface ?? "chat", controllerBusy());
           const target = section;
           if (target === null) setSideChat(true);
           else dispatch({ type: "select", id: target as SectionId });

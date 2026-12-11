@@ -4,7 +4,7 @@ This page is for people who use the desktop app. It explains what the Controller
 
 ## What the Controller is
 
-The Controller is the Controller tab of the Task screen in the desktop app. You first talk the goal through with the AI, then press Start once. The app asks a model for a plan, checks the whole plan, and then runs it step by step. It does not ask you anything on the way.
+The Controller is the Controller tab of the Task screen in the desktop app. You first talk the goal through with the AI, then press Start once. The app asks a model for a plan, checks the whole plan, and then runs it step by step. It asks you nothing on the way, except that an agent step can ask for approval (see below); that approval appears on the Controller screen.
 
 The Controller works in local mode and in SSH server mode. It is not in the iPhone app, the web app or the Chrome extension. Only one run can go at a time.
 
@@ -39,21 +39,22 @@ The run stops at whichever limit comes first. The time limit stops the run where
 
 ## What a run can do
 
-A plan has at most 20 steps. The app checks every step before the first one runs. If a step is not allowed, the planner gets one more try with the reasons. If the plan is still not allowed, the run ends as "refused" and nothing has changed. A plan with no steps is also refused.
+A plan has at most 20 steps. The app checks every step before the first one runs. If a step is not allowed, the planner gets one more try with the reasons. If the plan is still not allowed, the run ends as "refused" and nothing has changed. A plan with no steps is not refused: the run ends as "Nothing to run".
 
 Steps run in order, one at a time. The first step that fails ends the run. The steps after it show "not run".
 
-There are two kinds of step.
+There are two kinds of step. An agent step counts as a run step.
 
-- **Run steps** start work. A run step can start a loop of the project, with an optional task text or input folder. It can start a Factory run for a work item you describe, or for an issue by its id. It can start an Auto Task that can be scheduled.
-- **Setting steps** change one of six settings. Each setting has a key id, shown in code font below.
+- **Run steps** start work. A run step can start a loop of the project, with an optional task text or input folder. It can start a Factory run for a work item you describe. Issue runs are started from the Factory board, so a plan cannot start one. It can start an Auto Task that can be scheduled.
+- **Agent steps** run one assistant turn in a new Chat, in Execute mode, with your switched-on skills and MCP servers. The turn is capped by what is left of the run's cost limit. The turn asks for approval as the Chat does; the approval appears under the step on the Controller screen, and the step waits for your answer. The run's time limit keeps running while it waits, and an approval left unanswered expires after 15 minutes. **Open chat** shows the chat, read-only, during the run. An agent step edits the project directly, and Revert does not undo it.
+- **Setting steps** change one of the settings below (five can be set). Each setting has a key id, shown in code font below.
 
 | Setting | Key | What it sets |
 |---|---|---|
 | Loop settings | `loop.definition` | An existing loop's name, goal, acceptance criteria, schedule flag and input folder. It can also add steps that have no shell command. |
 | Loop schedule | `loop.schedule` | The project's one loop schedule, as a cron line. An empty line turns it off. |
 | Auto Task settings | `autotasks.config` | One schedulable Auto Task's on or off switch, its cron line and its schedule switch. |
-| Model routing | `routing.tiers` | Which model each tier and role uses. |
+| Model routing | `routing.tiers` | Nothing: the check always refuses it. Model routing is changed in Settings. |
 | Language | `ui.prefs` | The language and the bilingual preference. |
 | Desktop preferences | `desktop.prefs` | The theme and the notification preferences. |
 
@@ -125,6 +126,6 @@ On a run that has ended, press **Revert**. It puts back the settings the run cha
 - The Controller runs only while the desktop app is open. If you close the app, the run ends and its record shows "interrupted".
 - A phone or a browser paired with the desktop is not locked during a run.
 - The tray's capture action can still start a recording during a run.
-- The cost limit counts the planner call and the loop and Factory runs the Controller started. It does not count the cost of an Auto Task step.
+- The cost limit counts the planner call, the loop and Factory runs the Controller started, and the cost of Auto Task and agent steps.
 - A status-meeting step passes on whatever the meeting finds.
 - Revert does not undo work a started run did on the code.

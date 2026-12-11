@@ -1,5 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { readTaskPage, storeTaskPage } from "../page.ts";
 
 test("task page defaults to Auto Tasks and remembers Controller", () => {
@@ -22,4 +25,11 @@ test("storing a page tells a Task section that is already mounted", () => {
     globalThis.dispatchEvent = prev;
   }
   assert.deepEqual(seen, [["llmide:task-page", "autotasks"]]);
+});
+
+// Rendering Task bundles its lazy pages, which the shell test helper does not stub, so the rule is checked on source text.
+test("a controller run makes the Auto Tasks panel view-only and leaves the Controller panel usable", () => {
+  const src = readFileSync(resolve(fileURLToPath(import.meta.url), "../../index.tsx"), "utf8");
+  assert.match(src, /useSyncExternalStore\(subscribeControllerBusy, controllerBusy/);
+  assert.match(src, /inert=\{!shown \|\| \(locked && id === "autotasks"\)\}/);
 });

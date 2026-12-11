@@ -48,11 +48,11 @@ test("rendered: Settings' section wrapper is visible and not inert while reachab
   assert.match(other, /\binert\b/);
 });
 
-test("a controller run makes every other section view-only", () => {
-  for (const id of ["chat", "explorer", "loop", "conflicts", "autotasks", "settings", "library"]) {
-    assert.equal(sectionInert("open", id, true, true), true, id);
+test("a controller run makes every section but Task view-only", () => {
+  assert.ok(SECTIONS.some((s) => s.id === "task"), "the exempt id names a real section");
+  for (const { id } of SECTIONS) {
+    assert.equal(sectionInert("open", id, true, true), id !== "task", id);
   }
-  assert.equal(sectionInert("open", "controller", true, true), false);
 });
 
 test("with no controller run nothing changes", () => {
@@ -61,4 +61,12 @@ test("with no controller run nothing changes", () => {
       assert.equal(sectionInert(gate, id, true, false), sectionInert(gate, id, true), `${gate} ${id}`);
     }
   }
+});
+
+test("revealing a waiting chat: the locked Chat becomes the Controller page; other surfaces are unchanged", async () => {
+  const { revealSection } = await load("chat-approvals.ts");
+  assert.equal(revealSection("chat", false), "chat");
+  assert.equal(revealSection("chat", true), "task");
+  assert.equal(revealSection("explorer", true), "explorer");
+  assert.equal(revealSection("side", true), null);
 });

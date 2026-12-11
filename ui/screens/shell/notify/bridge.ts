@@ -2,6 +2,8 @@
 // `approval_chat` notification, new sync activity rows -> `sync_attention`, the host's `tray-action` events ->
 // navigation, Live capture and the sync switch. No timer of its own: it rides the inbox and activity polls.
 import type { ShellEvent } from "../bus";
+import { revealSection } from "../chat-approvals";
+import type { SectionId } from "../sections";
 import { notifyUser, syncAlerts, syncReport, trayAction, type Invoke, type SyncReport } from "./notify";
 
 export interface Store<S> { getSnapshot(): S; subscribe(l: () => void): () => void }
@@ -22,6 +24,8 @@ export interface BridgeDeps {
   openInbox(): void;
   /** True while connected to an SSH server: Live there is the agent meeting only, so a capture request is ignored. */
   isSsh?(): boolean;
+  /** A controller run is going: the Chat is locked, so a Chat approval is revealed on the Controller page. */
+  locked?(): boolean;
 }
 
 export function installNotifyBridge(d: BridgeDeps): () => void {
@@ -78,6 +82,7 @@ export function installNotifyBridge(d: BridgeDeps): () => void {
     if (a.type === "capture") { if (d.isSsh?.()) return; d.publish({ type: "goto-section", section: "live" }); d.publish({ type: "live-capture" }); }
     else if (a.type === "sync") { if (sync !== "unknown") void readSync(d.setSyncEnabled(sync !== "on")); }
     else if (a.type === "inbox") d.openInbox();
+    else if (a.section === "chat" && a.anchor === undefined) d.publish({ type: "goto-section", section: revealSection("chat", d.locked?.() === true) as SectionId });
     else d.publish(a.anchor === undefined ? { type: "goto-section", section: a.section } : { type: "goto-section", section: a.section, anchor: a.anchor });
   }).then((un) => { if (gone) un(); else offListen = un; }, () => undefined);
 

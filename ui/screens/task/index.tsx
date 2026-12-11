@@ -1,7 +1,8 @@
 // Task section entry: Auto Tasks and Controller are two pages of one section, like Work and Doc Gen.
 import "./task.css";
-import { Suspense, lazy, useEffect, useRef, useState, type ComponentType } from "react";
+import { Suspense, lazy, useEffect, useRef, useState, useSyncExternalStore, type ComponentType } from "react";
 import type { SectionProps } from "@llmide/screens/shell";
+import { controllerBusy, subscribeControllerBusy } from "../shell/controller-busy.ts";
 import { readTaskPage, storeTaskPage, type TaskPage } from "./page.ts";
 
 const AutoTasksPage = lazy(() => import("../autotasks/index.tsx"));
@@ -18,6 +19,8 @@ export default function Task(props: SectionProps) {
   // the Controller's typed goal and limits; a page never opened is never loaded.
   const opened = useRef(new Set<TaskPage>());
   opened.current.add(page);
+  // A controller run locks the app but leaves this section usable: only the Auto Tasks page is view-only then.
+  const locked = useSyncExternalStore(subscribeControllerBusy, controllerBusy, controllerBusy);
   const choose = (next: TaskPage) => {
     setPage(next);
     storeTaskPage(next);
@@ -37,7 +40,7 @@ export default function Task(props: SectionProps) {
       {PAGES.filter(({ id }) => opened.current.has(id)).map(({ id, label, Page }) => {
         const shown = page === id;
         return (
-          <div key={id} id={`tk-panel-${id}`} role="tabpanel" aria-labelledby={`tk-page-${id}`} className="tk-page-panel" hidden={!shown} inert={!shown}>
+          <div key={id} id={`tk-panel-${id}`} role="tabpanel" aria-labelledby={`tk-page-${id}`} className="tk-page-panel" hidden={!shown} inert={!shown || (locked && id === "autotasks")}>
             <Suspense fallback={<p className="tk-loading" role="status">Loading {label}…</p>}>
               <Page {...props} active={props.active && shown} />
             </Suspense>

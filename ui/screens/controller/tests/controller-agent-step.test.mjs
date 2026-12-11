@@ -136,7 +136,7 @@ test("while an approval waits in Chat the step's note says so, and it returns to
   const run = startFor(chat)({ kind: "agent", prompt: PROMPT }, new AbortController().signal, step({ progress: (p) => progress.push(p) }));
   await tick();
   chat.set("chat1", { waiting: true });
-  assert.deepEqual(progress.at(-1), { note: "Waiting for your answer in Chat" });
+  assert.deepEqual(progress.at(-1), { note: "Waiting for your answer" });
   chat.set("chat1", { waiting: false });
   assert.deepEqual(progress.at(-1), { note: "Running in Chat" });
   chat.set("chat1", { busy: false, finished: true, reply: "ok" });

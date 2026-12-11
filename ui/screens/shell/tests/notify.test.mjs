@@ -80,6 +80,7 @@ test("bridge: approvals, sync alerts and tray actions", async () => {
   const published = [];
   let emit = null;
   let opened = 0;
+  let locked = false;
   const chat = store(0);
   const inbox = store({ items: [] });
   const activity = store({ loaded: true, feed: { lastId: 5, items: [] } });
@@ -88,7 +89,7 @@ test("bridge: approvals, sync alerts and tray actions", async () => {
   const off = b.installNotifyBridge({
     invoke: async (cmd, args) => { calls.push([cmd, args]); return null; },
     listen: async (_event, cb) => { emit = cb; return () => {}; },
-    chatApprovals: chat, inbox, activity, session,
+    locked: () => locked, chatApprovals: chat, inbox, activity, session,
     syncStatus: async () => ({ configured: true, enabled: syncOn }),
     setSyncEnabled: async (on) => { syncOn = on; return { configured: true, enabled: on }; },
     publish: (ev) => published.push(ev),
@@ -116,6 +117,11 @@ test("bridge: approvals, sync alerts and tray actions", async () => {
   emit("route:../evil");
   assert.deepEqual(published, [{ type: "goto-section", section: "settings", anchor: "updates" }, { type: "goto-section", section: "live" }, { type: "live-capture" }]);
   assert.equal(opened, 1);
+  published.length = 0;
+  emit("route:chat");
+  locked = true;
+  emit("route:chat");
+  assert.deepEqual(published, [{ type: "goto-section", section: "chat" }, { type: "goto-section", section: "task" }], "during a run an approval goes to the Controller, not the locked Chat");
   emit("sync_toggle"); await tick(); await tick();
   assert.equal(syncOn, false);
   assert.equal(calls.filter(([c]) => c === "tray_report").at(-1)[1].sync, "paused");

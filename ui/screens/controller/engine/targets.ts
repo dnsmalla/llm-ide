@@ -16,7 +16,7 @@ export interface FinishedRun { statusCode: string; statusSummary: string; costUs
 export interface AgentChatView {
   /** The turn is still going (streaming or aborting). */
   busy: boolean;
-  /** An approval is waiting for the person's answer in Chat. */
+  /** An approval is waiting for the person's answer (shown on the Controller screen). */
   waiting: boolean;
   /** The turn's error text, or null. */
   error: string | null;
@@ -92,7 +92,7 @@ const DID_NOT_START = "The run did not start.";
 const HELD = "The run is held for a person.";
 const STOPPED = "Stopped.";
 const RUNNING_IN_CHAT = "Running in Chat";
-const WAITING_IN_CHAT = "Waiting for your answer in Chat";
+const WAITING_IN_CHAT = "Waiting for your answer";
 const CHAT_STOPPED = "Stopped in Chat.";
 const NO_REPLY = "The chat ended without a reply.";
 /** An agent step's note is the reply's text or the error, cut to this. */
@@ -289,7 +289,7 @@ function stoppedOutcome(view: AgentChatView, chatId: string): StepOutcome {
 
 /**
  * Runs one prompt as a turn in a new Chat and resolves when that turn ends. The turn is the Chat's own: its approvals
- * are answered in Chat. A Stop (the controller's, or the time limit) stops the turn and waits up to STOP_WAIT_MS for it
+ * are answered on the Controller screen. A Stop (the controller's, or the time limit) stops the turn and waits up to STOP_WAIT_MS for it
  * to unwind. Never throws.
  */
 async function agentStep(

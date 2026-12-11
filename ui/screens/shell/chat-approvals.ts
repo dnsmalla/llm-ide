@@ -2,6 +2,7 @@
 // the Chat section, the Explorer / Review / Doc Gen docks and the side popup. Each surface's controller publishes
 // what it holds, whether or not a view is mounted, so a background chat or a collapsed dock that is waiting for an
 // answer still raises the badge, the tray count and the OS notification. UI-only, in memory, never persisted.
+import { storeTaskPage } from "../task/page.ts";
 
 export interface WaitingChat {
   /** The chat surface whose controller holds the chat ("chat", "explorer", "review", "docgen", "side"). */
@@ -78,4 +79,12 @@ export function sectionForSurface(surface: string): string | null {
   if (surface === "side") return null;
   if (surface === "review") return "conflicts"; // Review lives inside the Factory section
   return surface === "explorer" || surface === "docgen" ? surface : "chat";
+}
+
+/** Where to reveal a waiting chat: during a controller run the Chat is locked, so a Chat-surface chat (an agent step's) is answered on the Controller page. */
+export function revealSection(surface: string, locked: boolean): string | null {
+  const section = sectionForSurface(surface);
+  if (!locked || section !== "chat") return section;
+  storeTaskPage("controller");
+  return "task";
 }

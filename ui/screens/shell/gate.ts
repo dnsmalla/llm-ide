@@ -63,10 +63,10 @@ export function keptScreensText(label: string, mode: string | undefined, link: s
 /**
  * A section is inert under a gate, except Welcome and Settings while `reachable` holds under a core-down gate (the rest of
  * the app stays inert). The login gate is never exempt: `reachable` only comes from a down link.
- * `locked` = a controller run is going: every section but Controller is view-only, whatever the gate says.
+ * `locked` = a controller run is going: every section but Task (it holds the Controller screen and its Stop button) is view-only, whatever the gate says.
  */
 export function sectionInert(gate: Gate, sectionId: string, reachable: boolean, locked = false): boolean {
-  if (locked) return sectionId !== "controller";
+  if (locked) return sectionId !== "task";
   const downGate = gate === "core" || gate === "restarting";
   return isInert(gate) && !(reachable && downGate && (sectionId === "settings" || sectionId === "welcome"));
 }
