@@ -2,6 +2,7 @@
 // Build the --mcp-config JSON for a user's enabled+consented MCP plugins,
 // gated by mode (restricted modes → null → caller keeps --strict-mcp-config).
 import { listMcpPluginsWithState, transportOf } from './state.mjs';
+import { readAccessToken, serverOAuthId } from '../core/mcp-oauth-keys.mjs';
 
 // The MCP servers chat effectively runs with: enabled AND consented plugins,
 // in the exact { mcpServers } shape the claude CLI reads. Used by
@@ -70,6 +71,12 @@ export function effectiveMcpServers(userId, { readSecret, pluginEnabled, serverA
           ? cred.template.replace('${value}', secret)
           : secret;
       }
+      // The user's OAuth sign-in (Connect in the app), read from the namespace bound to this row's id AND url, so a
+      // token never reaches another URL. A header the row or its credential already sets wins.
+      const hasAuth = Object.keys(headers).some((k) => k.toLowerCase() === 'authorization');
+      const oauthToken = !hasAuth && typeof readSecret === 'function' && typeof p.url === 'string'
+        ? readAccessToken(serverOAuthId(p.id, p.url), p.url, readSecret) : '';
+      if (oauthToken) headers.Authorization = `Bearer ${oauthToken}`;
       mcpServers[p.id] = {
         type: transport,
         url: p.url,

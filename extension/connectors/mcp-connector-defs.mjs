@@ -32,6 +32,8 @@
 // operator-provisioned client belongs to the descriptor, not to a discovered
 // authorization server.
 
+import { serverOAuthId } from '../core/mcp-oauth-keys.mjs';
+
 const CLIENT_NAME = 'LLM-IDE';
 
 export const MCP_CONNECTOR_DEFS = Object.freeze([
@@ -111,6 +113,30 @@ function overrideServerUrl(id) {
   if (u.protocol === 'https:') return u.toString();
   if (u.protocol === 'http:' && LOOPBACK.has(u.hostname)) return u.toString();
   return null;
+}
+
+/**
+ * A sign-in descriptor for one of the user's chat MCP servers (an mcp/ registry row: `{ id, name, url, transport }`),
+ * or null when the row is not a remote http/sse server. Same shape as a connector's, so mcp-client.mjs signs it in
+ * unchanged; it carries no fetch mapping. Its `id` binds the vault namespace to the row's URL (serverOAuthId).
+ */
+export function mcpServerDef(row) {
+  if (!row || typeof row.id !== 'string' || typeof row.url !== 'string') return null;
+  const transport = row.transport || (row.command ? 'stdio' : 'http');
+  if (transport !== 'http' && transport !== 'sse') return null;
+  // A sign-in token travels only over https; plain http only to this machine (a local server, the tests' fixture).
+  let u;
+  try { u = new URL(row.url); } catch { return null; }
+  const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname);
+  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && loopback)) return null;
+  return Object.freeze({
+    id: serverOAuthId(row.id, row.url),
+    name: typeof row.name === 'string' && row.name ? row.name : row.id,
+    serverUrl: row.url,
+    scope: undefined,               // the server's advertised scopes_supported
+    byoClient: false,
+    clientName: CLIENT_NAME,
+  });
 }
 
 /** The descriptor for `id` with any server-URL override applied, or null. */

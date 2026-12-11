@@ -163,7 +163,7 @@ export function ExtensionsScreen({ api, legacyApi, initialHeight, openRepository
   useEffect(() => {
     const model = new ExtensionsModel(api);
     const legacy: LegacyModels | undefined = legacyApi
-      ? { plugins: new LegacyModel(legacyApi, "plugins"), "mcp-plugins": new LegacyModel(legacyApi, "mcp-plugins"), "llm-sources": new LegacyModel(legacyApi, "llm-sources") }
+      ? { plugins: new LegacyModel(legacyApi, "plugins"), "mcp-plugins": new LegacyModel(legacyApi, "mcp-plugins", openRepository), "llm-sources": new LegacyModel(legacyApi, "llm-sources") }
       : undefined;
     const all = Object.values(legacy ?? {});
     // The sidebar's problem indicator. A list reports only once it has a health result in this mount, so opening the
@@ -186,7 +186,7 @@ export function ExtensionsScreen({ api, legacyApi, initialHeight, openRepository
       all.forEach((m) => m.dispose());
       setModels(null);
     };
-  }, [api, legacyApi]);
+  }, [api, legacyApi, openRepository]);
   if (!models) return null;
   return <ExtensionsView model={models.model} initialHeight={initialHeight} openRepository={openRepository} legacy={models.legacy} revealer={revealer} request={request} />;
 }

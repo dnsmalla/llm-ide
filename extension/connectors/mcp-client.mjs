@@ -44,11 +44,11 @@
 // require knowing the issuer before we know the issuer. Two extra well-known
 // GETs, only on the cold or expired path, is the right trade.
 
-import crypto from 'node:crypto';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
+import { UnauthorizedError, auth } from '@modelcontextprotocol/sdk/client/auth.js';
 import { config } from '../core/config.mjs';
+import { credentialKey, fallbackIssuer, issuerKey } from '../core/mcp-oauth-keys.mjs';
 import { makePinnedFetch } from '../server/pinned-fetch.mjs';
 import { getSecret, setSecret } from '../server/vault.mjs';
 import { getMcpConnectorSeenIds, markMcpConnectorSeen } from '../kb/db.mjs';
@@ -78,14 +78,25 @@ const GENERIC_TEXT_FIELDS = Object.freeze([
   'text', 'content', 'description', 'summary', 'body', 'title', 'name',
 ]);
 
-/** Where every MCP connector's authorization redirect lands. */
-export function mcpRedirectUri() {
-  return `http://127.0.0.1:${config.port}/auth/mcp-connector/callback`;
+/**
+ * Where an MCP authorization redirect lands: the port the user's browser reaches the core on (the SSH forward's local
+ * port in SSH mode, see server/host-allowlist.mjs loopbackPortOf), the core's own port by default.
+ */
+export function mcpRedirectUri(port = config.port) {
+  return `http://127.0.0.1:${port}/auth/mcp-connector/callback`;
 }
 
-function issuerTag(issuer) {
-  return crypto.createHash('sha256').update(String(issuer)).digest('hex').slice(0, 12);
-}
+// Every loopback port the app may reach a core on (the local core's 3456 with its 3457-3459 fallbacks, which are also
+// the SSH forward's range). A dynamically registered client lists them all, so moving between them needs no new
+// registration.
+const APP_PORTS = [3456, 3457, 3458, 3459];
+// Refresh a token this long before it expires, so a turn never starts with one that dies mid-turn.
+const REFRESH_EARLY_MS = 5 * 60 * 1000;
+const REFRESH_RETRY_MS = 60 * 1000;
+/** In-flight refreshes and the last failure, per (user, sign-in). */
+const refreshing = new Map();
+const refreshFailedAt = new Map();
+const refreshKey = (userId, def) => `${userId}\n${def.id}`;
 
 /** Tagged "connect this connector first" error, distinct from a transport fault. */
 function mcpUnauthorized(def) {
@@ -101,22 +112,26 @@ export class VaultOAuthProvider {
    * @param {{ db: object, userId: string, def: object,
    *           stateToken?: string, onAuthorizationUrl?: (url: string) => void }} o
    */
-  constructor({ db, userId, def, stateToken, onAuthorizationUrl }) {
+  constructor({ db, userId, def, stateToken, onAuthorizationUrl, redirectPort = config.port, refreshOnly = false }) {
     this.db = db;
+    // A turn-time refresh: when the refresh token is refused the SDK goes on to start a new authorization, which
+    // would overwrite the PKCE verifier (and client) of a sign-in the user has open in the browser. Stop it there.
+    this.refreshOnly = refreshOnly;
     this.userId = userId;
     this.def = def;
     this.stateToken = stateToken;
     this.onAuthorizationUrl = onAuthorizationUrl;
+    this.redirectPort = redirectPort;
     /** Captured by redirectToAuthorization — there is no user agent here. */
     this.authorizationUrl = null;
-    this.issuerKey = `mcp.${def.id}.issuer`;
+    this.issuerKey = issuerKey(def.id);
     this.boundIssuer = getSecret(db, userId, this.issuerKey)
-      || new URL('/', def.serverUrl).toString();
+      || fallbackIssuer(def.serverUrl);
   }
 
   /** Vault key for one credential field, in the current issuer namespace. */
   key(field) {
-    return `mcp.${this.def.id}-${issuerTag(this.boundIssuer)}.${field}`;
+    return credentialKey(this.def.id, this.boundIssuer, field);
   }
 
   _read(field) { return getSecret(this.db, this.userId, this.key(field)) || null; }
@@ -129,12 +144,13 @@ export class VaultOAuthProvider {
 
   // --- required hooks ---
 
-  get redirectUrl() { return mcpRedirectUri(); }
+  get redirectUrl() { return mcpRedirectUri(this.redirectPort); }
 
   get clientMetadata() {
+    const ports = [...new Set([this.redirectPort, config.port, ...APP_PORTS])];
     return {
       client_name: this.def.clientName,
-      redirect_uris: [mcpRedirectUri()],
+      redirect_uris: ports.map((p) => mcpRedirectUri(p)),
       grant_types: ['authorization_code', 'refresh_token'],
       response_types: ['code'],
       token_endpoint_auth_method: this.def.byoClient ? 'client_secret_post' : 'none',
@@ -144,7 +160,12 @@ export class VaultOAuthProvider {
 
   clientInformation() {
     const stored = this._readJson('clientInformation');
-    if (stored) return stored;
+    // Starting a sign-in (stateToken set) with a client registered before this redirect address existed would be
+    // refused by the server, so register again. Only then: refreshing keeps the client its tokens were issued to.
+    const unregistered = this.stateToken && !this.def.byoClient && Array.isArray(stored?.redirect_uris)
+      && !stored.redirect_uris.includes(this.redirectUrl);
+    if (stored && !unregistered) return stored;
+    if (stored) return undefined;
     if (!this.def.byoClient) return undefined;   // DCR will register one
     // Operator-provisioned client (Google, phase 3): not issuer-scoped —
     // it belongs to the descriptor, not to a discovered server.
@@ -154,12 +175,22 @@ export class VaultOAuthProvider {
     return secret ? { client_id: id, client_secret: secret } : { client_id: id };
   }
 
-  saveClientInformation(ci) { this._write('clientInformation', JSON.stringify(ci)); }
+  saveClientInformation(ci) {
+    if (this.refreshOnly) throw new Error('a refresh does not register a client');
+    this._write('clientInformation', JSON.stringify(ci));
+  }
 
   tokens() { return this._readJson('tokens'); }
-  saveTokens(t) { this._write('tokens', JSON.stringify(t)); }
+  // expires_at turns the relative expires_in into a time a later turn can check before it starts.
+  saveTokens(t) {
+    const at = Number.isFinite(t?.expires_in) ? { expires_at: Date.now() + t.expires_in * 1000 } : {};
+    this._write('tokens', JSON.stringify({ ...t, ...at }));
+  }
 
-  saveCodeVerifier(v) { this._write('codeVerifier', v); }
+  saveCodeVerifier(v) {
+    if (this.refreshOnly) throw new Error('a refresh does not start a sign-in');
+    this._write('codeVerifier', v);
+  }
   codeVerifier() {
     const v = this._read('codeVerifier');
     if (!v) throw new Error('No PKCE code verifier saved — start the connection again.');
@@ -201,7 +232,7 @@ export class VaultOAuthProvider {
       : scope === 'tokens' ? ['tokens']
       : scope === 'verifier' ? ['codeVerifier']
       : [];                                  // 'discovery' — nothing cached
-    for (const f of fields) this._write(f, '');   // '' deletes (vault.mjs)
+    for (const f of fields) if (!(this.refreshOnly && f === 'codeVerifier')) this._write(f, '');   // '' deletes (vault.mjs)
   }
 }
 
@@ -265,6 +296,43 @@ export function pinnedFetchFor(def, { resolver } = {}) {
 /** True when this user holds tokens for this connector's current issuer. */
 export function isMcpConnected(db, userId, def) {
   return Boolean(new VaultOAuthProvider({ db, userId, def }).tokens());
+}
+
+/**
+ * Forget this user's sign-in for `def`: tokens, registered client and recorded issuer. A refresh still running would
+ * save fresh tokens after the clear and undo the sign-out, so it is awaited first.
+ */
+export async function disconnectMcp(db, userId, def) {
+  await refreshing.get(refreshKey(userId, def));
+  new VaultOAuthProvider({ db, userId, def }).invalidateCredentials('all');
+  setSecret(db, userId, issuerKey(def.id), '');
+}
+
+/**
+ * Refresh the tokens of every `def` that expires within REFRESH_EARLY_MS, before a chat turn hands them to its MCP
+ * servers as a static Authorization header (the engine cannot refresh a header mid-turn). Best effort: a server that
+ * cannot be refreshed keeps its old token and reports its own auth failure in the turn. Never throws.
+ */
+export async function refreshStaleMcpTokens(db, userId, defs, { now = Date.now(), authFn = auth } = {}) {
+  await Promise.all(defs.map((def) => {
+    const provider = new VaultOAuthProvider({ db, userId, def, refreshOnly: true });
+    const t = provider.tokens();
+    if (!t?.refresh_token || !Number.isFinite(t.expires_at) || t.expires_at - now > REFRESH_EARLY_MS) return null;
+    // One refresh per sign-in at a time: two turns starting together would post the same refresh token twice, and a
+    // server that rotates refresh tokens answers the second with invalid_grant, which makes the SDK delete the tokens.
+    const key = refreshKey(userId, def);
+    let running = refreshing.get(key);
+    if (running) return running;
+    // A failed refresh is not retried for a minute, so an authorization server that is down does not hold every turn.
+    if (now - (refreshFailedAt.get(key) ?? -Infinity) < REFRESH_RETRY_MS) return null;
+    running = Promise.resolve()
+      .then(() => authFn(provider, { serverUrl: def.serverUrl, fetchFn: pinnedFetchFor(def) }))
+      .then((r) => { if (r === 'AUTHORIZED') refreshFailedAt.delete(key); else refreshFailedAt.set(key, Date.now()); })
+      .catch(() => { refreshFailedAt.set(key, Date.now()); })   // keep the old token
+      .finally(() => refreshing.delete(key));
+    refreshing.set(key, running);
+    return running;
+  }));
 }
 
 /**
@@ -521,8 +589,8 @@ export async function fetchMcpItems(db, userId, def, { limit = DEFAULT_ITEM_LIMI
  * Begin authorization. Returns the URL for the Mac app to open, or
  * { alreadyConnected: true } when the saved tokens still work.
  */
-export async function startMcpAuthorization({ db, userId, def, stateToken }) {
-  const provider = new VaultOAuthProvider({ db, userId, def, stateToken });
+export async function startMcpAuthorization({ db, userId, def, stateToken, redirectPort }) {
+  const provider = new VaultOAuthProvider({ db, userId, def, stateToken, redirectPort });
   const transport = new StreamableHTTPClientTransport(new URL(def.serverUrl), { authProvider: provider, fetch: pinnedFetchFor(def) });
   const client = new Client(CLIENT_INFO);
   try {
@@ -549,9 +617,9 @@ export async function startMcpAuthorization({ db, userId, def, stateToken }) {
  * cannot be restarted — so the verification below uses a SECOND, fresh
  * transport. That is the SDK's documented sequence, not defensiveness.
  */
-export async function finishMcpAuthorization({ db, userId, def, code }) {
+export async function finishMcpAuthorization({ db, userId, def, code, redirectPort }) {
   if (!code) throw new Error('Authorization code missing from the callback.');
-  const provider = new VaultOAuthProvider({ db, userId, def });
+  const provider = new VaultOAuthProvider({ db, userId, def, redirectPort });
   const authTransport = new StreamableHTTPClientTransport(new URL(def.serverUrl), { authProvider: provider, fetch: pinnedFetchFor(def) });
   try {
     await authTransport.finishAuth(code);

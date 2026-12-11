@@ -276,6 +276,7 @@ export const ROUTE_POLICY = Object.freeze([
     '/auth/logout',
     '/auth/me/connectors/add',
     '/auth/me/delete',
+    '/auth/mcp-connector/disconnect',
     '/auth/me/llm-sources/items',
     '/auth/me/llm-sources/toggle',
     '/auth/me/password',

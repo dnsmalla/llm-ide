@@ -9,7 +9,7 @@ import { maskEmail } from '../../connectors/sync-store/index.mjs';
 import { pkcePair } from '../../core/pkce.mjs';
 
 export const BOX_CONNECT_TTL_MS = 10 * 60_000;
-const pending = new Map(); // state -> { userId, clientId, clientSecret, folder, verifier, createdAt, phase, code }
+const pending = new Map(); // state -> { userId, clientId, clientSecret, folder, verifier, port, createdAt, phase, code }
 const latest = new Map();  // userId -> state
 
 const boxRedirectUri = (port) => `http://127.0.0.1:${port}/kb/sync/box/callback`;
@@ -29,7 +29,7 @@ export function startBoxConnect(userId, { clientId, clientSecret, folder }, { po
   if (old) pending.delete(old);
   const state = randomBytes(16).toString('base64url');
   const { verifier, challenge } = pkcePair(32);
-  pending.set(state, { userId, clientId, clientSecret, folder, verifier, createdAt: now, phase: 'waiting', code: null });
+  pending.set(state, { userId, clientId, clientSecret, folder, verifier, port, createdAt: now, phase: 'waiting', code: null });
   latest.set(userId, state);
   const q = new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: boxRedirectUri(port), state,
     code_challenge: challenge, code_challenge_method: 'S256' });
@@ -58,7 +58,7 @@ export async function finishBoxConnect(query, { port, fetchImpl, commit, now = D
   p.phase = 'exchanging';
   try {
     const tok = await postToken(buildAuthCodeForm({ clientId: p.clientId, clientSecret: p.clientSecret, code: query.get('code') ?? '',
-      redirectUri: boxRedirectUri(port), codeVerifier: p.verifier }), { fetchImpl });
+      redirectUri: boxRedirectUri(p.port ?? port), codeVerifier: p.verifier }), { fetchImpl });
     if (typeof tok.refresh_token !== 'string') return end('failed', 'SYNC_AUTH_FAILED', 'Box sign-in failed. Return to LLM-IDE for details.');
     const once = { ensure: async () => tok.access_token, refresh: async () => { throw Object.assign(new Error('Box refused the new token'), { code: 'SYNC_AUTH_FAILED' }); } };
     const me = await boxRequest(once, `${API}/users/me?fields=login`, { fetchImpl });

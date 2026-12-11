@@ -84,3 +84,24 @@ export function isHostAllowed(hostHeader, settings = {}) {
   if (hostname === null) return false;
   return isLoopbackName(hostname) || extraHosts(settings.allowedHosts).has(hostname);
 }
+
+/**
+ * The port a loopback caller reached the core on, for OAuth redirect addresses.
+ *
+ * Over an `ssh -L` forward the core listens on the server's port (3460+) while the laptop's browser can only reach the
+ * forward's local port (3456-3459), so a redirect built from the core's own port lands nowhere. The app's requests
+ * carry the forward's port in `Host`, and the browser reaches the core exactly there. Only a loopback Host counts: a
+ * hub or LAN name, a missing or malformed header, or a port out of range gives `fallback`.
+ *
+ * @param {string | undefined} hostHeader The raw `Host` header.
+ * @param {number} fallback The core's own port.
+ * @returns {number}
+ */
+export function loopbackPortOf(hostHeader, fallback) {
+  if (typeof hostHeader !== 'string') return fallback;
+  const hostname = parseHostname(hostHeader);
+  if (hostname === null || !isLoopbackName(hostname)) return fallback;
+  const m = /:(\d{1,5})$/.exec(hostHeader);
+  const port = m ? Number(m[1]) : NaN;
+  return port >= 1 && port <= 65535 ? port : fallback;
+}

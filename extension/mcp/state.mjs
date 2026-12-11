@@ -76,7 +76,7 @@ const MCP_CREDENTIAL_KEY_RE = /^mcp\.[a-z][a-z0-9-]{1,40}\.[a-zA-Z]{1,32}$/;
  * catalog's `mcp.github.token`. Whoever consents to that server would send
  * those secrets to an arbitrary URL.
  */
-export function addMcpPlugin({ name, command, args, env, url, headers, transport, credential, source, sourceName }, { allowCatalogKey = false, catalogId } = {}) {
+export function addMcpPlugin({ name, command, args, env, url, headers, transport, credential, source, sourceName }, { allowCatalogKey = false, catalogId, oauth = false } = {}) {
   const wantsHttp = transport === 'http' || transport === 'sse' || (!command && url);
   const resolved = { source: (source === 'claude' || source === 'codex' || source === 'catalog') ? source : 'manual' };
 
@@ -113,6 +113,8 @@ export function addMcpPlugin({ name, command, args, env, url, headers, transport
     // body); sourceName is the original name in ~/.claude.json / config.toml,
     // kept so a later Re-sync can find the entry again.
     ...(allowCatalogKey && typeof catalogId === 'string' ? { catalogId } : {}),
+    // A UI hint only (offer "Sign in"): any remote server may be signed in, and the token is bound to its URL.
+    ...(allowCatalogKey && oauth === true && resolved.transport !== 'stdio' ? { oauth: true } : {}),
     ...((resolved.source === 'claude' || resolved.source === 'codex') && typeof sourceName === 'string' && sourceName && sourceName.length <= 200 ? { sourceName } : {}),
     builtin: false,
   };
@@ -146,7 +148,7 @@ export function addMcpPluginFromCatalog(catalogId, { arg, name, version } = {}) 
     url: entry.url,
     credential: entry.credential,
     source: 'catalog',
-  }, { allowCatalogKey: true, catalogId });
+  }, { allowCatalogKey: true, catalogId, oauth: entry.oauth === true });
 }
 
 /**

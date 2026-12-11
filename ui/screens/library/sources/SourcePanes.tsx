@@ -15,7 +15,7 @@ import { useCancellableTask, type CancellableTask } from "../../../kit/src/cance
 import type { WriteHost } from "../write/write-host.ts";
 import { fetchEmail, fetchMcp, fetchMessage, fetchSlack, IDLE_FETCH, startEmailFromNow, type FetchProgress } from "./ingest.ts";
 import {
-  addRepo, indexBox, indexGithubIssues, indexRepo, listCatalog, listRepos, mcpStart, mcpStatus, mcpTest, pollUntil, removeRepo, selectConnector, slackConversations, slackStart, slackStatus, testBox, testEmail, testSlack,
+  addRepo, indexBox, indexGithubIssues, indexRepo, listCatalog, listRepos, mcpDisconnect, mcpStart, mcpStatus, mcpTest, pollUntil, removeRepo, selectConnector, slackConversations, slackStart, slackStatus, testBox, testEmail, testSlack,
   type CatalogEntry, type RepoEntry,
 } from "./source-actions.ts";
 import {
@@ -938,6 +938,7 @@ export function ConnectorsPane({ env, initialCatalog }: { env: PaneEnv; initialC
   const [progress, setProgress] = useState<Record<string, FetchProgress>>({});
   const [tools, setTools] = useState<Record<string, string[]>>({});
   const [removing, setRemoving] = useState<CatalogEntry | null>(null);
+  const [signingOut, setSigningOut] = useState<CatalogEntry | null>(null);
   const task = useTask();
   const load = useTask();
   useEffect(() => {
@@ -1022,6 +1023,9 @@ export function ConnectorsPane({ env, initialCatalog }: { env: PaneEnv; initialC
                         >
                           Test connection
                         </button>
+                        <button type="button" className="lib-btn" disabled={task.busy} onClick={() => setSigningOut(e)}>
+                          Sign out…
+                        </button>
                         <button
                           type="button"
                           className="lib-btn lib-btn-primary"
@@ -1059,6 +1063,23 @@ export function ConnectorsPane({ env, initialCatalog }: { env: PaneEnv; initialC
       )}
       {info && <StatusBanner severity="info" message={info} onDismiss={() => setInfo(null)} />}
       <ErrorLine task={task} what="the connector" />
+      {signingOut && (
+        <ConfirmDialog
+          title={`Sign out of ${signingOut.name}?`}
+          message={T.DISCONNECT_TEXT.mcp}
+          confirmLabel="Sign out"
+          busy={task.busy}
+          onClose={() => setSigningOut(null)}
+          onConfirm={() =>
+            void task.run(async (signal) => {
+              await mcpDisconnect(env.core, signingOut.id, signal);
+              setSigningOut(null);
+              setTools((t) => ({ ...t, [signingOut.id]: [] }));
+              setInfo(`Signed out of ${signingOut.name}.`);
+            })
+          }
+        />
+      )}
       {removing && (
         <ConfirmDialog
           title={`Remove ${removing.name} from your Library?`}

@@ -8,6 +8,8 @@
 export const GOOGLE_AUTH_HOST = "accounts.google.com";
 const AUTH_PATHS: readonly string[] = ["/o/oauth2/v2/auth", "/o/oauth2/auth"];
 const MAX_URL = 4096;
+// The core's private listener, or (over an SSH forward, where that listener is unreachable) the core's own callback.
+const CALLBACK_PATHS: readonly string[] = ["/oauth2/callback", "/auth/google/callback"];
 
 export interface AuthUrlExpect {
   state: string;
@@ -44,7 +46,7 @@ export function validateAuthUrl(raw: unknown, expect: AuthUrlExpect): string | n
     } catch {
       return null;
     }
-    if (r.protocol !== "http:" || r.hostname !== "127.0.0.1" || r.username !== "" || r.password !== "" || r.pathname !== "/oauth2/callback" || r.search !== "" || r.hash !== "") return null;
+    if (r.protocol !== "http:" || r.hostname !== "127.0.0.1" || r.username !== "" || r.password !== "" || !CALLBACK_PATHS.includes(r.pathname) || r.search !== "" || r.hash !== "") return null;
     if (expect.redirectPort > 0 && r.port !== String(expect.redirectPort)) return null;
   }
   const method = q.get("code_challenge_method");

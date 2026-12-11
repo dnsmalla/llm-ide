@@ -24,10 +24,13 @@ import {
   completeState as completeSlackState, takeStatus as takeSlackStatus,
 } from '../connectors/slack-oauth.mjs';
 import {
-  startMcpAuthorization, finishMcpAuthorization, isMcpConnected,
+  startMcpAuthorization, finishMcpAuthorization, isMcpConnected, disconnectMcp,
   putMcpState, getMcpState, completeMcpState, takeMcpStatus,
 } from '../connectors/mcp-client.mjs';
-import { mcpConnectorDef } from '../connectors/mcp-connector-defs.mjs';
+import { mcpConnectorDef, mcpServerDef } from '../connectors/mcp-connector-defs.mjs';
+import { getMcpPlugin } from '../mcp/state.mjs';
+import { loopbackPortOf } from './host-allowlist.mjs';
+import { handleForwardedCallback as handleForwardedGoogleCallback } from '../connectors/google/google-auth.mjs';
 import { redactSecrets, redactWithKey } from '../core/redact-secrets.mjs';
 import { assertDeletable, consumeInvite, getMember, peekInvite, permittedClasses } from '../kb/members.mjs';
 import { persistTeamYaml } from '../kb/team-yaml.mjs';
@@ -108,6 +111,7 @@ export function isAuthRoute(url) {
       || path === '/auth/mcp-connector/start'
       || path === '/auth/mcp-connector/callback'
       || path === '/auth/mcp-connector/status'
+      || path === '/auth/mcp-connector/disconnect'
       || path === '/auth/google/start'
       || path === '/auth/google/callback'
       || path === '/auth/google/status'
@@ -493,6 +497,8 @@ export async function handleAuth(req, res, { db, logger, requestId }) {
   //   hosted) — never re-derived here, so this code path is identical
   //   for both.
   if (method === 'GET' && url.split('?')[0] === '/auth/google/callback') {
+    // A Library Google sign-in started over an SSH forward comes back here (connectors/google/google-auth.mjs).
+    if (await handleForwardedGoogleCallback(req, res)) return;
     const q = new URL(url, 'http://127.0.0.1').searchParams;
     const state = q.get('state') || '';
     const st = getState(state);
@@ -501,7 +507,7 @@ export async function handleAuth(req, res, { db, logger, requestId }) {
     if (st.status !== 'pending') { oauthCallbackHtml(res, 'This sign-in link has already been used — start again from the app.'); return; }
     const { clientId, clientSecret, isByo } = st;
     try {
-      const redirectUri = 'http://127.0.0.1:' + config.port + '/auth/google/callback';
+      const redirectUri = 'http://127.0.0.1:' + (st.redirectPort ?? config.port) + '/auth/google/callback';
       const tok = await exchangeCode({ clientId, clientSecret, code: q.get('code') || '', verifier: st.verifier, redirectUri });
       if (!tok.refreshToken) throw new Error('Google did not return a refresh token — remove the app under myaccount.google.com/permissions and try again.');
       setSecret(db, st.userId, 'google.email.refreshToken', tok.refreshToken);
@@ -551,7 +557,7 @@ export async function handleAuth(req, res, { db, logger, requestId }) {
     if (st.status !== 'pending') { oauthCallbackHtml(res, 'This sign-in link has already been used — start again from the app.'); return; }
     let tok;
     try {
-      const redirectUri = 'http://127.0.0.1:' + config.port + '/auth/slack/callback';
+      const redirectUri = 'http://127.0.0.1:' + (st.redirectPort ?? config.port) + '/auth/slack/callback';
       tok = await exchangeSlackCode({
         clientId: config.slackClientId, clientSecret: config.slackClientSecret,
         code: q.get('code') || '', redirectUri,
@@ -598,15 +604,16 @@ export async function handleAuth(req, res, { db, logger, requestId }) {
     }
     if (!st) { oauthCallbackHtml(res, 'This sign-in link has expired — start again from the app.'); return; }
     if (st.status !== 'pending') { oauthCallbackHtml(res, 'This sign-in link has already been used — start again from the app.'); return; }
-    const def = mcpConnectorDef(st.connectorId);
-    if (!def) {
+    // A chat MCP server is rebuilt from the registry; a changed URL gives another id, so a token never lands under it.
+    const def = st.server ? mcpServerDef(getMcpPlugin(st.server)) : mcpConnectorDef(st.connectorId);
+    if (!def || def.id !== st.connectorId) {
       completeMcpState(state, { status: 'error', message: 'Unknown connector.' });
       oauthCallbackHtml(res, 'Connection failed: unknown connector.');
       return;
     }
     try {
       const { account } = await finishMcpAuthorization({
-        db, userId: st.userId, def, code: q.get('code') || '',
+        db, userId: st.userId, def, code: q.get('code') || '', redirectPort: st.redirectPort,
       });
       safeAudit(db, {
         userId: st.userId, requestId, ip, userAgent: ua,
@@ -714,8 +721,9 @@ export async function handleAuth(req, res, { db, logger, requestId }) {
     }
     const { verifier, challenge } = pkcePair();
     const state = crypto.randomBytes(24).toString('base64url');
-    putState(state, { userId: req.user.id, verifier, clientId, clientSecret, isByo });
-    const redirectUri = 'http://127.0.0.1:' + config.port + '/auth/google/callback';
+    const redirectPort = loopbackPortOf(req.headers?.host, config.port);
+    putState(state, { userId: req.user.id, verifier, clientId, clientSecret, isByo, redirectPort });
+    const redirectUri = 'http://127.0.0.1:' + redirectPort + '/auth/google/callback';
     send(res, 200, { authUrl: buildAuthUrl({ clientId, redirectUri, state, challenge }), state });
     return;
   }
@@ -742,8 +750,9 @@ export async function handleAuth(req, res, { db, logger, requestId }) {
       return;
     }
     const state = crypto.randomBytes(24).toString('base64url');
-    putSlackState(state, { userId: req.user.id });
-    const redirectUri = 'http://127.0.0.1:' + config.port + '/auth/slack/callback';
+    const redirectPort = loopbackPortOf(req.headers?.host, config.port);
+    putSlackState(state, { userId: req.user.id, redirectPort });
+    const redirectUri = 'http://127.0.0.1:' + redirectPort + '/auth/slack/callback';
     send(res, 200, { authUrl: buildSlackAuthUrl({ clientId: config.slackClientId, redirectUri, state }), state });
     return;
   }
@@ -771,15 +780,16 @@ export async function handleAuth(req, res, { db, logger, requestId }) {
     let body;
     try { body = await readJson(req, bodyLimit); }
     catch (err) { send(res, 400, { error: { code: 'VALIDATION_FAILED', message: err.message } }); return; }
-    const def = mcpConnectorDef(typeof body?.id === 'string' ? body.id : '');
+    const { def, server } = mcpTarget(body?.id, body?.server);
     if (!def) {
-      send(res, 400, { error: { code: 'VALIDATION_FAILED', message: `Unknown MCP connector '${body?.id ?? ''}'` } });
+      send(res, 400, { error: { code: 'VALIDATION_FAILED', message: `Unknown MCP connector '${body?.server ?? body?.id ?? ''}'` } });
       return;
     }
     const state = crypto.randomBytes(24).toString('base64url');
-    putMcpState(state, { userId: req.user.id, connectorId: def.id });
+    const redirectPort = loopbackPortOf(req.headers?.host, config.port);
+    putMcpState(state, { userId: req.user.id, connectorId: def.id, server, redirectPort });
     try {
-      const r = await startMcpAuthorization({ db, userId: req.user.id, def, stateToken: state });
+      const r = await startMcpAuthorization({ db, userId: req.user.id, def, stateToken: state, redirectPort });
       if (r.alreadyConnected) {
         completeMcpState(state, { status: 'complete', account: def.name });
         send(res, 200, { state, alreadyConnected: true });
@@ -801,7 +811,7 @@ export async function handleAuth(req, res, { db, logger, requestId }) {
   //   the same ownership check: only the initiator may read their flow.
   if (method === 'GET' && url.split('?')[0] === '/auth/mcp-connector/status') {
     const q = new URL(url, 'http://127.0.0.1').searchParams;
-    const def = mcpConnectorDef(q.get('id') || '');
+    const { def, server } = mcpTarget(q.get('id'), q.get('server'));
     if (!def) {
       send(res, 400, { error: { code: 'VALIDATION_FAILED', message: 'Unknown MCP connector' } });
       return;
@@ -812,7 +822,28 @@ export async function handleAuth(req, res, { db, logger, requestId }) {
       if (s && s.userId !== req.user.id) { send(res, 403, { error: { code: 'FORBIDDEN', message: 'not your sign-in' } }); return; }
     }
     const flow = state ? takeMcpStatus(state) : { status: 'unknown' };
-    send(res, 200, { id: def.id, connected: isMcpConnected(db, req.user.id, def), ...flow });
+    send(res, 200, { id: server ?? def.id, connected: isMcpConnected(db, req.user.id, def), ...flow });
+    return;
+  }
+
+  // POST /auth/mcp-connector/disconnect { id } | { server } -> { id, connected: false }
+  //   Forgets the caller's sign-in (tokens, registered client, issuer). Imported notes and the server's registry row
+  //   stay; Connect signs in again.
+  if (method === 'POST' && url === '/auth/mcp-connector/disconnect') {
+    let body;
+    try { body = await readJson(req, bodyLimit); }
+    catch (err) { send(res, 400, { error: { code: 'VALIDATION_FAILED', message: err.message } }); return; }
+    const { def, server } = mcpTarget(body?.id, body?.server);
+    if (!def) {
+      send(res, 400, { error: { code: 'VALIDATION_FAILED', message: 'Unknown MCP connector' } });
+      return;
+    }
+    await disconnectMcp(db, req.user.id, def);
+    safeAudit(db, {
+      userId: req.user.id, requestId, ip, userAgent: ua,
+      action: 'auth.secret_set', resource: `mcp.${def.id}.tokens`, outcome: 'success', detail: { cleared: true },
+    });
+    send(res, 200, { id: server ?? def.id, connected: false });
     return;
   }
 
@@ -1099,4 +1130,16 @@ export async function handleAuth(req, res, { db, logger, requestId }) {
   }
 
   send(res, 404, { error: { code: 'NOT_FOUND', message: `No auth route for ${method} ${url}` } });
+}
+
+/**
+ * What an MCP sign-in route acts on: a Library connector by `id`, or one of the user's chat MCP servers by its
+ * registry id in `server` (remote http/sse only). `server` wins when both are given.
+ */
+function mcpTarget(id, server) {
+  if (typeof server === 'string' && server) {
+    const def = mcpServerDef(getMcpPlugin(server));
+    return def ? { def, server } : { def: null, server: null };
+  }
+  return { def: mcpConnectorDef(typeof id === 'string' ? id : ''), server: null };
 }

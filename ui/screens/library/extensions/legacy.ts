@@ -9,6 +9,7 @@ import { checkHealth, type ExtCore, type HealthKind } from "./api.ts";
 import { autoChecksOnOpen, healthKey, linkedSignal, withKey, withoutKey } from "./health-model.ts";
 import { DecodeError, arr, bool, rec } from "../../../kit/src/decode.ts";
 import { plural } from "../../../kit/src/format.ts";
+import { publicHttpsUrl } from "../safe-url.ts";
 
 type Rec = Record<string, unknown>;
 const list = arr;
@@ -196,6 +197,10 @@ export interface McpRow {
   headerKeys: string[];
   /** True when the server declares a credential (a vault key). Its value is never sent to this client. */
   hasCredential: boolean;
+  /** The catalog says this server signs in through the browser (OAuth). Any remote server may sign in. */
+  oauth: boolean;
+  /** Remote servers only: whether this user signed in to it in the app. Undefined for a stdio server. */
+  signedIn?: boolean;
 }
 export function decodeMcpPlugins(body: unknown): McpRow[] {
   const o = rec(body, "mcp-plugins");
@@ -220,6 +225,8 @@ export function decodeMcpPlugins(body: unknown): McpRow[] {
       envKeys: r.env == null ? [] : Object.keys(rec(r.env, `mcp[${i}].env`)).sort().slice(0, 40).map((k) => cleanText(k, 80)),
       headerKeys: r.headers == null ? [] : Object.keys(rec(r.headers, `mcp[${i}].headers`)).sort().slice(0, 40).map((k) => cleanText(k, 80)),
       hasCredential: typeof r.credential === "object" && r.credential !== null,
+      oauth: r.oauth === true,
+      signedIn: optBool(r.signedIn),
     };
   });
 }
@@ -458,6 +465,25 @@ export interface LegacyApi {
   discovery(id: string, signal?: AbortSignal): Promise<Discovery>;
   setItems(req: { sourceId: string; kind: string; names: readonly string[]; enabled: boolean }, signal?: AbortSignal): Promise<void>;
   updateSource(id: string, signal?: AbortSignal): Promise<SourceUpdated>;
+  /** Start a browser sign-in to a remote MCP server: the address to open, or alreadyConnected. */
+  mcpSignIn(id: string, signal?: AbortSignal): Promise<McpSignInStart>;
+  /** The sign-in's progress (`pending`, `complete`, `error`, `unknown`) and whether the user is signed in now. */
+  mcpSignInStatus(id: string, state: string, signal?: AbortSignal): Promise<{ connected: boolean; status: string }>;
+  mcpSignOut(id: string, signal?: AbortSignal): Promise<void>;
+}
+
+export interface McpSignInStart { authUrl: string | null; state: string; alreadyConnected: boolean }
+export function decodeMcpSignIn(body: unknown): McpSignInStart {
+  const o = rec(body, "mcp-sign-in");
+  return {
+    authUrl: typeof o.authUrl === "string" ? o.authUrl.slice(0, 4096) : null,
+    state: str(o.state, "mcp-sign-in.state", 200),
+    alreadyConnected: o.alreadyConnected === true,
+  };
+}
+function decodeMcpSignInStatus(body: unknown): { connected: boolean; status: string } {
+  const o = rec(body, "mcp-sign-in-status");
+  return { connected: o.connected === true, status: typeof o.status === "string" ? o.status.slice(0, 20) : "unknown" };
 }
 
 /** What an update attempt came to: done, a command the user must agree to first, or a reason it did not happen. */
@@ -536,6 +562,9 @@ export function createLegacyApi(core: ExtCore): LegacyApi {
     discovery: (id, s) => call("GET", `/auth/me/llm-sources/${encodeURIComponent(id)}/discovery`, undefined, decodeDiscovery, s),
     setItems: async (req, s) => void (await call("POST", "/auth/me/llm-sources/items", { sourceId: req.sourceId, kind: req.kind, names: [...req.names], enabled: req.enabled }, decodeItemsSaved, s)),
     updateSource: (id, s) => call("POST", "/auth/me/llm-sources/update", { id }, decodeSourceUpdated, s),
+    mcpSignIn: (id, s) => call("POST", "/auth/mcp-connector/start", { server: id }, decodeMcpSignIn, s),
+    mcpSignInStatus: (id, state, s) => call("GET", `/auth/mcp-connector/status?server=${encodeURIComponent(id)}&state=${encodeURIComponent(state)}`, undefined, decodeMcpSignInStatus, s),
+    mcpSignOut: async (id, s) => void (await call("POST", "/auth/mcp-connector/disconnect", { server: id }, () => undefined, s)),
   };
 }
 
@@ -642,9 +671,16 @@ export class LegacyModel {
   private readonly api: LegacyApi;
   readonly kind: LegacyKind;
 
-  constructor(api: LegacyApi, kind: LegacyKind) {
+  /** Opens a sign-in page in the user's browser (the host asks once per site); absent where links cannot be opened. */
+  private readonly openUrl: ((url: string) => void) | undefined;
+  /** How often a sign-in waiting in the browser is checked, and for how long (the core forgets it after 10 minutes). */
+  signInPollMs = 2000;
+  signInWaitMs = 10 * 60 * 1000;
+
+  constructor(api: LegacyApi, kind: LegacyKind, openUrl?: (url: string) => void) {
     this.api = api;
     this.kind = kind;
+    this.openUrl = openUrl;
     this.state = {
       kind,
       rows: [],
@@ -993,6 +1029,71 @@ export class LegacyModel {
   }
   cancelPluginUpdate(): void {
     this.set({ pendingUpdate: null });
+  }
+
+  /**
+   * Sign in to a remote MCP server in the browser, like a Claude connector: the core registers itself with the server's
+   * authorization server, the user approves in the browser, and chats then reach the server with that sign-in.
+   */
+  async signIn(id: string): Promise<void> {
+    const name = (this.row(id) as McpRow | undefined)?.name ?? id;
+    // A newer press supersedes a sign-in still waiting in the browser (the user closed that tab, say): its wait stops.
+    const gen = (this.signInGen.get(id) ?? 0) + 1;
+    this.signInGen.set(id, gen);
+    const current = (): boolean => this.signInGen.get(id) === gen && !this.life.signal.aborted;
+    let start: McpSignInStart | null = null;
+    await this.withBusy(id, async () => {
+      try {
+        start = await this.api.mcpSignIn(id, this.life.signal);
+      } catch (e) {
+        this.fail(e);
+      }
+    });
+    const st = start as McpSignInStart | null;
+    if (!st) return;
+    try {
+      if (!st.alreadyConnected) {
+        const url = st.authUrl ? publicHttpsUrl(st.authUrl) : null;
+        if (!url || !this.openUrl) {
+          this.set({ notice: { text: url ? "Opening the sign-in page is not available here." : `${name} gave a sign-in address the app will not open.`, error: true } });
+          return;
+        }
+        this.openUrl(url);
+        this.set({ notice: { text: `Finish signing in to ${name} in your browser…`, error: false } });
+        const until = Date.now() + this.signInWaitMs;
+        let status = "pending";
+        while (status === "pending" && Date.now() < until) {
+          await new Promise((r) => setTimeout(r, this.signInPollMs));
+          if (!current()) return;
+          status = (await this.api.mcpSignInStatus(id, st.state, this.life.signal)).status;
+        }
+        if (!current()) return;
+        if (status !== "complete") {
+          this.set({ notice: { text: status === "pending" ? `Signing in to ${name} timed out. Try again.` : `Signing in to ${name} did not finish. Try again.`, error: true } });
+          return;
+        }
+      }
+      this.patchRow(id, { signedIn: true });
+      this.set({ notice: { text: `Signed in to ${name}.`, error: false } });
+      await this.recheck(id);
+    } catch (e) {
+      if (current()) this.fail(e);
+    }
+  }
+  private readonly signInGen = new Map<string, number>();
+
+  /** Forget the sign-in. The server stays registered; Sign in connects it again. */
+  async signOut(id: string): Promise<void> {
+    const name = (this.row(id) as McpRow | undefined)?.name ?? id;
+    await this.withBusy(id, async () => {
+      try {
+        await this.api.mcpSignOut(id, this.life.signal);
+        this.patchRow(id, { signedIn: false });
+        this.set({ notice: { text: `Signed out of ${name}.`, error: false } });
+      } catch (e) {
+        this.fail(e);
+      }
+    });
   }
 
   /** Remove an MCP server from the registry. No files are touched. */

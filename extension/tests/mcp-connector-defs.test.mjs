@@ -196,3 +196,19 @@ test('defaultMcpItemMapper produces a stable id and the manifest field set', () 
   const c = def.mapItem({ def, parent, item: { text: 'anon' }, index: 3 });
   assert.equal(c.id, 'miro:b1:idx3');
 });
+
+test('mcpServerDef: remote http/sse rows only, https (or http on this machine), id bound to the url', async () => {
+  const { mcpServerDef } = await import('../connectors/mcp-connector-defs.mjs');
+  const ok = mcpServerDef({ id: 'notion', name: 'Notion', transport: 'http', url: 'https://mcp.notion.com/mcp' });
+  assert.equal(ok.serverUrl, 'https://mcp.notion.com/mcp');
+  assert.match(ok.id, /^s-[0-9a-f]{20}$/);
+  assert.notEqual(ok.id, mcpServerDef({ id: 'notion', transport: 'http', url: 'https://other.example/mcp' }).id);
+  assert.ok(mcpServerDef({ id: 'l', transport: 'sse', url: 'http://127.0.0.1:9000/sse' }));
+  for (const row of [
+    { id: 'x', transport: 'http', url: 'http://mcp.example.com/mcp' },   // a token would travel in clear text
+    { id: 'x', transport: 'stdio', command: 'npx', url: 'https://a.example/' },
+    { id: 'x', command: 'npx' },
+    { id: 'x', transport: 'http', url: 'not a url' },
+    null,
+  ]) assert.equal(mcpServerDef(row), null, JSON.stringify(row));
+});

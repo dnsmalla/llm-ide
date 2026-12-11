@@ -3,6 +3,7 @@
 import { send, readJson, oauthCallbackHtml, fail } from '../../server/route-http.mjs';
 import { config } from '../../core/config.mjs';
 import { verifyBusHostProof } from '../../core/host-approval.mjs';
+import { loopbackPortOf } from '../../server/host-allowlist.mjs';
 import { getDb } from '../../kb/db.mjs';
 import { getSecret, setSecret } from '../../server/vault.mjs';
 import { getSyncState, ensureSyncState, setSyncEnabled, listSyncDevices, resetSyncPublish, deleteSyncDevice, markPasswordChanged } from '../../kb/sync-state.mjs';
@@ -131,7 +132,7 @@ export async function handleSyncRoute(req, res, { deps = {}, env = process.env, 
       const cfg = { clientId: String(b.clientId ?? '').trim(), clientSecret: typeof b.clientSecret === 'string' ? b.clientSecret.trim() : '', folder: String(b.folder ?? DEFAULT_BOX_FOLDER).trim() || DEFAULT_BOX_FOLDER };
       const field = validateBoxConfig(cfg);
       if (field) return fail(res, 400, 'VALIDATION_FAILED', `Invalid ${field}`, { field });
-      send(res, 200, startBoxConnect(userId, cfg, { port: config.port })); return true;
+      send(res, 200, startBoxConnect(userId, cfg, { port: loopbackPortOf(req.headers?.host, config.port) })); return true;
     }
     if (req.method === 'POST' && path === '/kb/sync/box/poll') { send(res, 200, pollBoxConnect(userId)); return true; }
     if (req.method === 'POST' && path === '/kb/sync/enabled') {

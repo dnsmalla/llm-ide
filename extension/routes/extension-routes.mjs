@@ -837,6 +837,14 @@ export async function handleExtensionRoute(req, res, { db, logger, requestId }) 
     const { credentialMissing, effectiveMcpServers } = await import('../mcp/mcp-config.mjs');
     const { makeSecretReader } = await import('../server/vault.mjs');
     const readSecret = makeSecretReader(db, req.user.id);
+    const { isMcpConnected } = await import('../connectors/mcp-client.mjs');
+    const { mcpServerDef } = await import('../connectors/mcp-connector-defs.mjs');
+    // Whether this user signed in to a remote server in the app (Connect); a stdio server has no sign-in.
+    const signedInOf = (p) => {
+      const def = mcpServerDef(p);
+      if (!def) return {};
+      try { return { signedIn: isMcpConnected(db, req.user.id, def) }; } catch { return { signedIn: false }; }
+    };
     // Which servers a turn would really mount: enabled AND consented AND, for a
     // plugin-declared server, its plugin enabled for THIS user. The client
     // cannot derive the third gate, so it counts this instead of guessing.
@@ -869,6 +877,7 @@ export async function handleExtensionRoute(req, res, { db, logger, requestId }) 
         // be able to say "add the token" instead of leaving the user guessing.
         credentialMissing: credentialMissing(p, readSecret),
         ...(effectiveIds ? { effective: effectiveIds.has(p.id) } : {}),
+        ...signedInOf(p),
       })),
     });
     return;

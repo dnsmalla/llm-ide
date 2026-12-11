@@ -448,3 +448,35 @@ test('googleCall: 401 refreshes once; 403 rateLimitExceeded and 429 back off wit
   await assert.rejects(() => gf.googleCall(session, 'https://www.googleapis.com/always429', { sleepImpl }), (e) => e.code === 'GOOGLE_RATE_LIMITED');
   assert.equal(t.callsTo('/always429').length, 4, '1 + 3 retries');
 });
+
+// Over an SSH forward the core's own listener is unreachable from the laptop's browser: Google comes back to the
+// core's public /auth/google/callback on the forwarded port instead, and no listener is opened.
+test('forwarded flow: redirect to the forwarded port, served by handleForwardedCallback, single use', async () => {
+  const userId = mkUser(); let nonce;
+  const t = tokenTransport({ nonceFrom: () => nonce });
+  gf._setGoogleFetchForTests(t);
+  const start = await auth.startAuthFlow({ db, userId, clientId: 'c', clientSecret: CLIENT_SECRET, products: ['gmail'], forwardPort: 3458 });
+  const p = paramsOf(start.authUrl);
+  nonce = p.get('nonce');
+  assert.equal(start.redirectPort, 3458);
+  assert.equal(p.get('redirect_uri'), 'http://127.0.0.1:3458/auth/google/callback');
+
+  const fake = (url, host) => {
+    const res = { status: 0, body: '', writeHead(s) { this.status = s; }, end(b) { this.body = b || ''; } };
+    return [{ method: 'GET', url, headers: { host } }, res];
+  };
+  // Another state (a legacy Gmail flow) is left to the legacy callback.
+  const [r0, s0] = fake('/auth/google/callback?state=other&code=x', '127.0.0.1:3458');
+  assert.equal(await auth.handleForwardedCallback(r0, s0), false);
+  // The wrong Host is refused without consuming the flow.
+  const [r1, s1] = fake(`/auth/google/callback?state=${start.state}&code=x`, '127.0.0.1:3460');
+  assert.equal(await auth.handleForwardedCallback(r1, s1), true);
+  assert.equal(s1.status, 404);
+  assert.deepEqual(auth.flowStatus(start.state, userId), { status: 'pending' });
+
+  const [r2, s2] = fake(`/auth/google/callback?state=${start.state}&code=good`, '127.0.0.1:3458');
+  assert.equal(await auth.handleForwardedCallback(r2, s2), true);
+  assert.equal(s2.status, 200);
+  assert.equal(t.calls.find((c) => c.path === '/token').body.redirect_uri, 'http://127.0.0.1:3458/auth/google/callback');
+  assert.equal(auth.flowStatus(start.state, userId).status, 'complete');
+});

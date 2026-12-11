@@ -36,4 +36,5 @@ export const DISCONNECT_TEXT = {
   email: "The mailbox settings are removed and the saved app password is deleted from the vault. Notes already imported are kept.",
   slack: "The channel settings are removed and the saved Slack tokens are deleted from the vault. Notes already imported are kept.",
   box: "The folder settings are removed and the saved client secret is deleted from the vault. Content already indexed stays in the search index. Notes are not affected.",
+  mcp: "Your sign-in to this service is deleted from the vault. Notes already imported are kept. Connect signs in again.",
 } as const;

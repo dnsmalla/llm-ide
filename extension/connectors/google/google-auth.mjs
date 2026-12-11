@@ -38,6 +38,9 @@ const TERMINAL_KEEP_MS = 10 * 60 * 1000;
 const MAX_FLOWS = 8;
 const MAX_BAD_CALLBACKS = 5;
 const CALLBACK_PATH = '/oauth2/callback';
+// The core's own public Google callback, used instead of a private listener when the app reaches the core through an
+// SSH forward: a listener on the server is unreachable from the laptop's browser, the forwarded port is not.
+const FORWARDED_CALLBACK_PATH = '/auth/google/callback';
 const ACCESS_TOKEN_MAX_MS = 55 * 60 * 1000;
 const SKEW_MS = 60 * 1000;
 const TOKEN_BODY_MAX = 64 * 1024;
@@ -184,10 +187,12 @@ function page(res, status, msg) {
 /**
  * Bind the loopback listener and build the authorization URL.
  * @param {{ db: object, userId: string, clientId?: string, clientSecret?: string, products: string[], driveContent?: boolean,
- *   existingAccountId?: string, timeoutMs?: number }} o
+ *   existingAccountId?: string, timeoutMs?: number, forwardPort?: number }} o
+ *   forwardPort: the loopback port the app reached the core on, when it is not the core's own (SSH forward). Google then
+ *   redirects to the core itself on that port (FORWARDED_CALLBACK_PATH) and no listener is opened.
  * @returns {Promise<{ authUrl: string, state: string, redirectPort: number, expiresInSec: number, scopes: object[], legacyMailTokenRevoked: boolean }>}
  */
-export async function startAuthFlow({ db, userId, clientId, clientSecret, products, driveContent = false, existingAccountId, timeoutMs = FLOW_TIMEOUT_MS }) {
+export async function startAuthFlow({ db, userId, clientId, clientSecret, products, driveContent = false, existingAccountId, timeoutMs = FLOW_TIMEOUT_MS, forwardPort }) {
   if (!userId) throw new GoogleApiError('GOOGLE_BAD_REQUEST', 'user required');
   const prods = [...new Set((products || []).map(String))];
   if (prods.length === 0 || prods.some((p) => !PRODUCT_IDS.includes(p))) throw new GoogleApiError('GOOGLE_BAD_REQUEST', 'products must be a non-empty list of gmail, gcal, gdrive');
@@ -225,18 +230,26 @@ export async function startAuthFlow({ db, userId, clientId, clientSecret, produc
   const flow = {
     state, userId, verifier, nonce, clientId: cid, clientSecret: sec, scopes, products: [...wantProducts], driveContent: wantDriveContent,
     existingAccountId: existing?.accountId || null, usedLegacyClient, status: 'pending', result: {}, bad: 0, consumed: false, server: null, timer: null, endedAt: 0, redirectUri: '', db,
+    forwardPort: null, callbackPath: CALLBACK_PATH,
   };
 
-  const server = http.createServer((req, res) => { handleCallback(flow, req, res).catch(() => { try { page(res, 500, 'Sign-in failed.'); } catch { /* */ } }); });
-  server.requestTimeout = 15_000;
-  server.headersTimeout = 10_000;
-  await new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => { server.off('error', reject); resolve(); });
-  });
-  const port = server.address().port;
-  flow.server = server;
-  flow.redirectUri = `http://127.0.0.1:${port}${CALLBACK_PATH}`;
+  let port;
+  if (Number.isInteger(forwardPort) && forwardPort > 0 && forwardPort <= 65535) {
+    port = forwardPort;
+    flow.forwardPort = forwardPort;
+    flow.callbackPath = FORWARDED_CALLBACK_PATH;
+  } else {
+    const server = http.createServer((req, res) => { handleCallback(flow, req, res).catch(() => { try { page(res, 500, 'Sign-in failed.'); } catch { /* */ } }); });
+    server.requestTimeout = 15_000;
+    server.headersTimeout = 10_000;
+    await new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(0, '127.0.0.1', () => { server.off('error', reject); resolve(); });
+    });
+    port = server.address().port;
+    flow.server = server;
+  }
+  flow.redirectUri = `http://127.0.0.1:${port}${flow.callbackPath}`;
   flow.timer = setTimeout(() => endFlow(flow, 'error', { message: 'The sign-in timed out. Start again from the app.' }), timeoutMs);
   flow.timer.unref?.();
   flows.set(state, flow);
@@ -268,11 +281,23 @@ export async function revokeLegacyMailToken(db, userId) {
 
 // ---- the callback -----------------------------------------------------------------------------------------------
 
+/**
+ * The core's public `/auth/google/callback` hands every request here first. True when it belonged to a forwarded flow
+ * (see startAuthFlow's forwardPort) and was answered; false leaves it to the legacy Gmail callback.
+ */
+export async function handleForwardedCallback(req, res) {
+  const given = new URL(req.url || '/', 'http://127.0.0.1').searchParams.get('state') || '';
+  const flow = flows.get(given);
+  if (!flow || flow.forwardPort === null) return false;
+  await handleCallback(flow, req, res);
+  return true;
+}
+
 async function handleCallback(flow, req, res) {
   const url = new URL(req.url || '/', 'http://127.0.0.1');
-  const port = flow.server?.address?.()?.port;
+  const port = flow.server?.address?.()?.port ?? flow.forwardPort;
   const hostOk = port && req.headers.host === `127.0.0.1:${port}`;
-  if (req.method !== 'GET' || url.pathname !== CALLBACK_PATH || !hostOk) { page(res, 404, 'Not found.'); return; }
+  if (req.method !== 'GET' || url.pathname !== flow.callbackPath || !hostOk) { page(res, 404, 'Not found.'); return; }
   if (flow.status !== 'pending') { page(res, 400, 'This sign-in link has already been used. Start again from the app.'); return; }
   const given = url.searchParams.get('state') || '';
   if (!given || !safeEqual(given, flow.state)) {

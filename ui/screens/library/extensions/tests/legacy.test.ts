@@ -295,3 +295,76 @@ test("plugin: Remove sends the uninstall and reloads; Update asks before running
   assert.equal(decodePluginUpdate(500, { error: { code: "UPDATE_FAILED", message: "x" } }).kind, "failed");
   assert.equal(decodePluginUpdate(409, { code: "NEEDS_CONFIRMATION", command: 5 }).kind, "failed", "a malformed confirmation never runs");
 });
+
+test("mcp sign-in: opens the browser, waits for the sign-in, marks the row signed in; sign out forgets it", async () => {
+  const opened: string[] = [];
+  const statuses = ["pending", "complete"];
+  const routes: Record<string, Handler> = {
+    "GET /auth/me/mcp-plugins": () => ok({ plugins: [{ id: "notion", name: "Notion", source: "catalog", transport: "http", url: "https://mcp.notion.com/mcp", builtin: false, enabled: true, consented: true, credentialMissing: false, oauth: true, signedIn: false }] }),
+    "POST /auth/mcp-connector/start": () => ok({ authUrl: "https://mcp.notion.com/authorize?x=1", state: "st" }),
+    "GET /auth/mcp-connector/status": () => ok({ id: "notion", connected: true, status: statuses.shift() ?? "unknown" }),
+    "POST /auth/mcp-connector/disconnect": () => ok({ id: "notion", connected: false }),
+  };
+  const core = fakeCore(routes);
+  const model = new LegacyModel(createLegacyApi(core), "mcp-plugins", (u) => opened.push(u));
+  model.signInPollMs = 1;
+  await model.load();
+  const row0 = model.getSnapshot().rows[0] as { oauth: boolean; signedIn?: boolean };
+  assert.deepEqual([row0.oauth, row0.signedIn], [true, false]);
+  await model.signIn("notion");
+  assert.deepEqual(opened, ["https://mcp.notion.com/authorize?x=1"]);
+  assert.deepEqual(core.calls.find((c) => c.path === "/auth/mcp-connector/start")!.body, { server: "notion" });
+  assert.match(core.calls.filter((c) => c.path.startsWith("/auth/mcp-connector/status"))[0]!.path, /server=notion&state=st/);
+  assert.equal((model.getSnapshot().rows[0] as { signedIn?: boolean }).signedIn, true);
+  assert.equal(model.getSnapshot().notice?.text, "Signed in to Notion.");
+
+  await model.signOut("notion");
+  assert.deepEqual(core.calls.find((c) => c.path === "/auth/mcp-connector/disconnect")!.body, { server: "notion" });
+  assert.equal((model.getSnapshot().rows[0] as { signedIn?: boolean }).signedIn, false);
+});
+
+test("mcp sign-in: a cancelled sign-in or a missing link opener is reported, the row stays signed out", async () => {
+  const routes: Record<string, Handler> = {
+    "GET /auth/me/mcp-plugins": () => ok({ plugins: [{ id: "notion", name: "Notion", source: "catalog", transport: "http", url: "https://mcp.notion.com/mcp", builtin: false, enabled: true, consented: true, credentialMissing: false, signedIn: false }] }),
+    "POST /auth/mcp-connector/start": () => ok({ authUrl: "https://mcp.notion.com/authorize", state: "st" }),
+    "GET /auth/mcp-connector/status": () => ok({ id: "notion", connected: false, status: "error" }),
+  };
+  const withOpener = new LegacyModel(createLegacyApi(fakeCore(routes)), "mcp-plugins", () => undefined);
+  withOpener.signInPollMs = 1;
+  await withOpener.load();
+  await withOpener.signIn("notion");
+  assert.equal(withOpener.getSnapshot().notice?.error, true);
+  assert.equal((withOpener.getSnapshot().rows[0] as { signedIn?: boolean }).signedIn, false);
+
+  const noOpener = new LegacyModel(createLegacyApi(fakeCore(routes)), "mcp-plugins");
+  await noOpener.load();
+  await noOpener.signIn("notion");
+  assert.equal(noOpener.getSnapshot().notice?.text, "Opening the sign-in page is not available here.");
+});
+
+test("mcp sign-in: the wait does not lock the row; a second press supersedes the first; an unsafe address is never opened", async () => {
+  const opened: string[] = [];
+  let n = 0;
+  const routes: Record<string, Handler> = {
+    "GET /auth/me/mcp-plugins": () => ok({ plugins: [{ id: "notion", name: "Notion", source: "catalog", transport: "http", url: "https://mcp.notion.com/mcp", builtin: false, enabled: true, consented: true, credentialMissing: false, signedIn: false }] }),
+    "POST /auth/mcp-connector/start": () => ok({ authUrl: `https://mcp.notion.com/authorize?n=${++n}`, state: `st${n}` }),
+    "GET /auth/mcp-connector/status": (c) => ok({ id: "notion", connected: false, status: c.path.includes("state=st2") ? "complete" : "pending" }),
+  };
+  const model = new LegacyModel(createLegacyApi(fakeCore(routes)), "mcp-plugins", (u) => opened.push(u));
+  model.signInPollMs = 1;
+  await model.load();
+  const first = model.signIn("notion");
+  await tick(); await tick();
+  assert.deepEqual(model.getSnapshot().busy, [], "waiting in the browser does not lock the buttons");
+  await model.signIn("notion");
+  await first;
+  assert.equal(opened.length, 2);
+  assert.equal((model.getSnapshot().rows[0] as { signedIn?: boolean }).signedIn, true);
+  assert.equal(model.getSnapshot().notice?.text, "Signed in to Notion.");
+
+  const bad = new LegacyModel(createLegacyApi(fakeCore({ ...routes, "POST /auth/mcp-connector/start": () => ok({ authUrl: "http://127.0.0.1:9/x", state: "s" }) })), "mcp-plugins", (u) => opened.push(u));
+  await bad.load();
+  await bad.signIn("notion");
+  assert.equal(opened.length, 2, "never opened");
+  assert.equal(bad.getSnapshot().notice?.error, true);
+});

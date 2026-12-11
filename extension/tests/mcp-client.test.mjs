@@ -21,7 +21,7 @@ const users = await import('../server/users.mjs');
 const { getSecret, setSecret } = await import('../server/vault.mjs');
 const {
   VaultOAuthProvider, mcpRedirectUri, startMcpAuthorization, finishMcpAuthorization,
-  isMcpConnected, withMcpSession, testMcpConnection,
+  isMcpConnected, withMcpSession, testMcpConnection, disconnectMcp, refreshStaleMcpTokens,
   parseToolResult, chunkText, fetchMcpItems, markMcpSeen, MAX_ITEM_CHARS,
 } = await import('../connectors/mcp-client.mjs');
 const { defaultMcpItemMapper } = await import('../connectors/mcp-connector-defs.mjs');
@@ -73,7 +73,8 @@ test('start captures an authorization URL instead of redirecting', async (t) => 
 
   // Dynamic client registration happened, advertising OUR callback.
   assert.equal(fake.registrations.length, 1);
-  assert.deepEqual(fake.registrations[0].redirect_uris, [mcpRedirectUri()]);
+  // Every port the app may reach a core on, so moving between them (SSH forward) needs no new registration.
+  assert.deepEqual(fake.registrations[0].redirect_uris, [3456, 3457, 3458, 3459].map((p) => mcpRedirectUri(p)));
   assert.equal(fake.registrations[0].client_name, 'LLM-IDE');
 });
 
@@ -537,4 +538,148 @@ test('test now also returns the real tool argument schemas', async (t) => {
   const schema = r.toolSchemas.find((s) => s.name === 'get_board_items');
   assert.ok(schema, 'every listed tool must appear in toolSchemas');
   assert.equal(schema.inputSchema.type, 'object');
+});
+
+test('an SSH-forward port is the redirect at start AND at the code exchange', async (t) => {
+  const fake = await startFakeMcpServer();
+  t.after(() => fake.close());
+  const db = kb.getDb();
+  const user = newUser();
+  const def = defFor(fake);
+  const started = await startMcpAuthorization({ db, userId: user.id, def, stateToken: 's', redirectPort: 3458 });
+  assert.equal(new URL(started.authorizationUrl).searchParams.get('redirect_uri'), mcpRedirectUri(3458));
+  const { code } = await fake.authorize(started.authorizationUrl);
+  await finishMcpAuthorization({ db, userId: user.id, def, code, redirectPort: 3458 });
+  const exchange = fake.tokenRequests.find((r) => r.grant_type === 'authorization_code');
+  assert.equal(exchange.redirect_uri, mcpRedirectUri(3458));
+  assert.equal(isMcpConnected(db, user.id, def), true);
+});
+
+test('a client registered without this redirect address is registered again at start only', async (t) => {
+  const fake = await startFakeMcpServer();
+  t.after(() => fake.close());
+  const db = kb.getDb();
+  const user = newUser();
+  const def = defFor(fake);
+  const old = new VaultOAuthProvider({ db, userId: user.id, def });
+  old.saveClientInformation({ client_id: 'old', redirect_uris: [mcpRedirectUri(3456)] });
+  assert.equal(old.clientInformation().client_id, 'old', 'refresh keeps the client its tokens belong to');
+  const starting = new VaultOAuthProvider({ db, userId: user.id, def, stateToken: 's', redirectPort: 41000 });
+  assert.equal(starting.clientInformation(), undefined, 'start re-registers');
+  const sameport = new VaultOAuthProvider({ db, userId: user.id, def, stateToken: 's', redirectPort: 3456 });
+  assert.equal(sameport.clientInformation().client_id, 'old');
+});
+
+test('saved tokens carry expires_at; only a token near expiry is refreshed', async (t) => {
+  const fake = await startFakeMcpServer();
+  t.after(() => fake.close());
+  const db = kb.getDb();
+  const user = newUser();
+  const def = defFor(fake);
+  await connectFully(db, user, def, fake);
+  const p = new VaultOAuthProvider({ db, userId: user.id, def });
+  const at = p.tokens().expires_at;
+  assert.ok(at > Date.now() + 3000 * 1000, 'expires_in 3600 recorded as a time');
+
+  const calls = [];
+  const authFn = async (provider, o) => { calls.push(o.serverUrl); return 'AUTHORIZED'; };
+  await refreshStaleMcpTokens(db, user.id, [def], { authFn });
+  assert.equal(calls.length, 0, 'fresh token: no network');
+  await refreshStaleMcpTokens(db, user.id, [def], { authFn, now: at - 60_000 });
+  assert.deepEqual(calls, [def.serverUrl], 'within 5 minutes of expiry: refreshed');
+
+  // The real refresh against the fixture replaces the token.
+  const before = p.tokens().access_token;
+  await refreshStaleMcpTokens(db, user.id, [def], { now: at });
+  assert.notEqual(new VaultOAuthProvider({ db, userId: user.id, def }).tokens().access_token, before);
+  assert.ok(fake.tokenRequests.some((r) => r.grant_type === 'refresh_token'));
+});
+
+test('refresh never throws, whatever the authorization server does', async () => {
+  const db = kb.getDb();
+  const user = newUser();
+  const def = defFor({ url: 'https://mcp.example.test/mcp' });
+  new VaultOAuthProvider({ db, userId: user.id, def }).saveTokens({ access_token: 'a', refresh_token: 'r', token_type: 'Bearer', expires_in: 1 });
+  await refreshStaleMcpTokens(db, user.id, [def], { authFn: async () => { throw new Error('boom'); } });
+});
+
+test('disconnect forgets tokens, client and issuer', async (t) => {
+  const fake = await startFakeMcpServer();
+  t.after(() => fake.close());
+  const db = kb.getDb();
+  const user = newUser();
+  const def = defFor(fake);
+  await connectFully(db, user, def, fake);
+  assert.equal(isMcpConnected(db, user.id, def), true);
+  await disconnectMcp(db, user.id, def);
+  assert.equal(isMcpConnected(db, user.id, def), false);
+  assert.equal(getSecret(db, user.id, 'mcp.miro.issuer') || '', '');
+});
+
+test('two turns starting together refresh a sign-in once (a rotated refresh token is never posted twice)', async () => {
+  const db = kb.getDb();
+  const user = newUser();
+  const def = defFor({ url: 'https://mcp.example.test/mcp' });
+  new VaultOAuthProvider({ db, userId: user.id, def }).saveTokens({ access_token: 'a', refresh_token: 'r', token_type: 'Bearer', expires_in: 1 });
+  let calls = 0;
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const authFn = async () => { calls += 1; await gate; return 'AUTHORIZED'; };
+  const a = refreshStaleMcpTokens(db, user.id, [def], { authFn });
+  const b = refreshStaleMcpTokens(db, user.id, [def], { authFn });
+  release();
+  await Promise.all([a, b]);
+  assert.equal(calls, 1);
+  await refreshStaleMcpTokens(db, user.id, [def], { authFn });
+  assert.equal(calls, 2, 'a later turn refreshes again');
+});
+
+test('a failed refresh is not retried for a minute, so a down authorization server does not hold every turn', async () => {
+  const db = kb.getDb();
+  const user = newUser();
+  const def = defFor({ url: 'https://down.example.test/mcp' });
+  new VaultOAuthProvider({ db, userId: user.id, def }).saveTokens({ access_token: 'a', refresh_token: 'r', token_type: 'Bearer', expires_in: 1 });
+  let calls = 0;
+  const authFn = async () => { calls += 1; throw new Error('503'); };
+  await refreshStaleMcpTokens(db, user.id, [def], { authFn });
+  await refreshStaleMcpTokens(db, user.id, [def], { authFn });
+  assert.equal(calls, 1, 'skipped within the minute');
+  await refreshStaleMcpTokens(db, user.id, [def], { authFn, now: Date.now() + 61_000 });
+  assert.equal(calls, 2, 'tried again after it');
+});
+
+test('sign out waits for a running refresh, so the refresh cannot write the tokens back', async () => {
+  const db = kb.getDb();
+  const user = newUser();
+  const def = defFor({ url: 'https://slow.example.test/mcp' });
+  new VaultOAuthProvider({ db, userId: user.id, def }).saveTokens({ access_token: 'a', refresh_token: 'r', token_type: 'Bearer', expires_in: 1 });
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const authFn = async (provider) => { await gate; provider.saveTokens({ access_token: 'fresh', refresh_token: 'r2', token_type: 'Bearer', expires_in: 3600 }); return 'AUTHORIZED'; };
+  const refresh = refreshStaleMcpTokens(db, user.id, [def], { authFn });
+  const out = disconnectMcp(db, user.id, def);
+  release();
+  await Promise.all([refresh, out]);
+  assert.equal(isMcpConnected(db, user.id, def), false);
+});
+
+test('a turn-time refresh never starts a sign-in: an open browser sign-in keeps its verifier and client', async () => {
+  const db = kb.getDb();
+  const user = newUser();
+  const def = defFor({ url: 'https://rotate.example.test/mcp' });
+  const signingIn = new VaultOAuthProvider({ db, userId: user.id, def, stateToken: 's' });
+  signingIn.saveClientInformation({ client_id: 'open-flow' });
+  signingIn.saveCodeVerifier('verifier-of-open-flow');
+  signingIn.saveTokens({ access_token: 'a', refresh_token: 'revoked', token_type: 'Bearer', expires_in: 1 });
+  // What the SDK's auth() does after invalid_grant: clear the tokens, then register / start a new authorization.
+  const authFn = async (provider) => {
+    provider.invalidateCredentials('tokens');
+    provider.saveClientInformation({ client_id: 'new' });
+    provider.saveCodeVerifier('new-verifier');
+  };
+  await refreshStaleMcpTokens(db, user.id, [def], { authFn });
+  const after = new VaultOAuthProvider({ db, userId: user.id, def });
+  assert.equal(after.codeVerifier(), 'verifier-of-open-flow');
+  assert.equal(after.clientInformation().client_id, 'open-flow');
+  assert.equal(after.tokens(), undefined, 'the refused token is gone');
 });

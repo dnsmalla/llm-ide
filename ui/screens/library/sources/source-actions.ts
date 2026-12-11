@@ -236,6 +236,11 @@ export async function mcpStatus(core: SourcesCore, id: string, state: string | n
   return { connected: r.connected === true, status: str(r.status) };
 }
 
+/** Forget the caller's sign-in to an MCP connector (tokens and registered client). Imported notes are kept. */
+export async function mcpDisconnect(core: SourcesCore, id: string, signal: AbortSignal): Promise<void> {
+  await callOk(core, "POST", "/auth/mcp-connector/disconnect", { id }, signal, SHORT);
+}
+
 export async function mcpTest(core: SourcesCore, id: string, signal: AbortSignal): Promise<{ server: string; tools: string[] }> {
   const b = await callOk<unknown>(core, "POST", "/kb/mcp-connector/test", { id }, signal, 90_000);
   const r = isRecord(b) ? b : {};

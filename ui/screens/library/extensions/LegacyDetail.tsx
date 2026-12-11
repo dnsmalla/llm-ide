@@ -257,6 +257,8 @@ function McpDetail({ model, state, m }: { model: LegacyModel; state: LegacyState
         <Badge tone={m.consented ? "ok" : "neutral"}>{m.consented ? "Consented" : "No consent yet"}</Badge>
         <Badge tone={m.enabled ? "ok" : "neutral"}>{m.enabled ? "On" : "Off"}</Badge>
         {m.credentialMissing && <Badge tone="warn">Credential missing</Badge>}
+        {m.signedIn === true && <Badge tone="ok">Signed in</Badge>}
+        {m.oauth && m.signedIn === false && <Badge tone="warn">Sign-in needed</Badge>}
         {m.enabled && m.effective === false && <Badge tone="warn">Not loaded in chats</Badge>}
       </span>
       <RowHealth model={model} state={state} id={m.id} actions={{ consent: () => void model.setEnabled(m.id, true), "switch-off": () => void model.setEnabled(m.id, false) }} />
@@ -265,6 +267,25 @@ function McpDetail({ model, state, m }: { model: LegacyModel; state: LegacyState
       {m.enabled && <p className="lib-muted">The assistant can use this server's tools in chats.</p>}
       <p className="lib-muted">Once you allow this server, its tools run without asking each time. A server installed from the catalog asks before every call.</p>
       {m.credentialMissing && <p className="lib-muted">No value is stored for this server&apos;s credential, so it will fail to authenticate.</p>}
+      {m.signedIn !== undefined && (m.signedIn || !usesPastedToken(m)) && (
+        <section aria-label="Sign-in">
+          <h3>Sign-in</h3>
+          {m.signedIn ? (
+            <>
+              <p className="lib-muted">You are signed in. Chats reach this server with your sign-in.</p>
+              <button type="button" className="lib-btn" disabled={busy} onClick={() => void model.signOut(m.id)}>Sign out</button>
+            </>
+          ) : (
+            <>
+              <p className="lib-muted">
+                {m.oauth ? "This server needs you to sign in before chats can use it." : "If this server asks for a sign-in, sign in here."}
+                {" "}Your browser opens the server&apos;s sign-in page; the sign-in is kept for this server&apos;s address only.
+              </p>
+              <button type="button" className={m.oauth ? "lib-btn lib-btn-primary" : "lib-btn"} disabled={busy} onClick={() => void model.signIn(m.id)}>Sign in…</button>
+            </>
+          )}
+        </section>
+      )}
       <details className="ext-remove">
         <summary>Remove…</summary>
         <p className="lib-muted">Remove this MCP server? Nothing on your computer is deleted. This cannot be undone.</p>
@@ -456,4 +477,9 @@ function ItemsBlock({ model, busy, title, kind, items, caption }: { model: Legac
       </ul>
     </section>
   );
+}
+
+/** A server sent a pasted token (catalog credential or an Authorization header): its own header wins over a sign-in. */
+function usesPastedToken(m: McpRow): boolean {
+  return m.hasCredential || m.headerKeys.some((k) => k.toLowerCase() === "authorization");
 }

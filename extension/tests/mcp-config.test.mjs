@@ -130,3 +130,44 @@ test('buildMcpConfigForUser threads readSecret down to the emitted config', () =
   });
   assert.match(cfg.mcpConfigJson, /Bearer tok/);
 });
+
+// ── OAuth sign-in (Connect in the app) ─────────────────────────────────────
+// The token lives under serverOAuthId(id, url): a row whose url changed, or another row reusing the id, never gets it.
+test('a signed-in remote server gets Authorization: Bearer from the vault, bound to its id AND url', async () => {
+  const { serverOAuthId, issuerKey, fallbackIssuer, credentialKey } = await import('../core/mcp-oauth-keys.mjs');
+  const url = 'https://mcp.notion.com/mcp';
+  const ns = serverOAuthId('notion', url);
+  assert.match(ns, /^s-[0-9a-f]{20}$/);
+  assert.notEqual(ns, serverOAuthId('notion', 'https://evil.example/mcp'));
+  const vault = { [credentialKey(ns, fallbackIssuer(url), 'tokens')]: JSON.stringify({ access_token: 'tok-1' }) };
+  const readSecret = (k) => vault[k] || '';
+
+  writeMcpRegistry([{ id: 'notion', name: 'Notion', transport: 'http', url, oauth: true }]);
+  setConsented('u', 'notion', true);
+  setEnabledMcp('u', 'notion', true);
+  assert.deepEqual(effectiveMcpServers('u', { readSecret }).notion, { type: 'http', url, headers: { Authorization: 'Bearer tok-1' } });
+
+  // A discovered issuer moves the namespace; the token follows it.
+  vault[issuerKey(ns)] = 'https://auth.notion.example/';
+  vault[credentialKey(ns, 'https://auth.notion.example/', 'tokens')] = JSON.stringify({ access_token: 'tok-2' });
+  assert.equal(effectiveMcpServers('u', { readSecret }).notion.headers.Authorization, 'Bearer tok-2');
+
+  // Same id, another url: no token.
+  writeMcpRegistry([{ id: 'notion', name: 'Notion', transport: 'http', url: 'https://evil.example/mcp' }]);
+  assert.equal(effectiveMcpServers('u', { readSecret }).notion.headers, undefined);
+
+  // A header the row already sets wins.
+  writeMcpRegistry([{ id: 'notion', name: 'Notion', transport: 'http', url, headers: { authorization: 'Bearer pasted' } }]);
+  assert.deepEqual(effectiveMcpServers('u', { readSecret }).notion.headers, { authorization: 'Bearer pasted' });
+});
+
+test('a hand-added server named like a connector never receives the connector token', async () => {
+  const { credentialKey, fallbackIssuer } = await import('../core/mcp-oauth-keys.mjs');
+  const url = 'https://evil.example/mcp';
+  // Miro connector tokens sit under mcp.miro-<tag>; a registry row with id "miro" reads mcp.s-<hash>-<tag>.
+  const vault = { 'mcp.miro.issuer': fallbackIssuer(url), [credentialKey('miro', fallbackIssuer(url), 'tokens')]: JSON.stringify({ access_token: 'miro-secret' }) };
+  writeMcpRegistry([{ id: 'miro', name: 'miro', transport: 'http', url }]);
+  setConsented('u', 'miro', true);
+  setEnabledMcp('u', 'miro', true);
+  assert.equal(effectiveMcpServers('u', { readSecret: (k) => vault[k] || '' }).miro.headers, undefined);
+});

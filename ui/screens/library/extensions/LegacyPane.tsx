@@ -55,6 +55,8 @@ function Row({ model, kind, row, state, index, total }: { model: LegacyModel; ki
           {p && state.pluginUpdates[p.name] && <Badge tone="accent">Update available</Badge>}
           {m && <Badge tone={m.consented ? "ok" : "neutral"}>{m.consented ? "Consented" : "No consent yet"}</Badge>}
           {m?.credentialMissing && <Badge tone="warn">Credential missing</Badge>}
+          {m?.signedIn === true && <Badge tone="ok">Signed in</Badge>}
+          {m?.oauth && m.signedIn === false && <Badge tone="warn">Sign-in needed</Badge>}
           {m && enabled && m.effective === false && <Badge tone="warn">Not loaded in chats</Badge>}
           {mcpVersion?.status === "update-available" && <Badge tone="accent" title={`A newer version is available: ${mcpVersion.latest ?? ""}`}>Update</Badge>}
           {rowBadge(state.health[healthKey(HEALTH_KIND[kind], row.id)]) && <Badge tone="warn">Problem</Badge>}

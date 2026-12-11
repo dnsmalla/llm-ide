@@ -33,6 +33,8 @@ import { syncCalendars, normalizeCalendarOptions, listCalendars } from '../conne
 import { syncDrive, normalizeDriveOptions, listFolders } from '../connectors/google/gdrive.mjs';
 import { driveContentGranted, productsEnabledBy } from '../connectors/google/google-scopes.mjs';
 import { nowIso } from '../core/values.mjs';
+import { config } from '../core/config.mjs';
+import { loopbackPortOf } from '../server/host-allowlist.mjs';
 
 const ACCOUNT_ID_RE = /^[a-f0-9]{12}$/;
 const PRODUCTS = new Set(['gmail', 'gcal', 'gdrive']);
@@ -142,7 +144,9 @@ export async function handleGoogleRoutes(req, res, { userId, url }) {
     if (!Array.isArray(b.products)) return fail(res, 400, 'VALIDATION_FAILED', 'products must be a list');
     if (b.accountId != null && !ACCOUNT_ID_RE.test(b.accountId)) return fail(res, 400, 'VALIDATION_FAILED', 'accountId is invalid');
     try {
-      const out = await startAuthFlow({ db, userId, clientId: b.clientId, clientSecret: b.clientSecret, products: b.products, driveContent: b.driveContent === true, existingAccountId: b.accountId || undefined });
+      // Over an SSH forward the app reaches the core on another port than its own: Google must come back through it.
+      const viaPort = loopbackPortOf(req.headers?.host, config.port);
+      const out = await startAuthFlow({ db, userId, clientId: b.clientId, clientSecret: b.clientSecret, products: b.products, driveContent: b.driveContent === true, existingAccountId: b.accountId || undefined, ...(viaPort !== config.port ? { forwardPort: viaPort } : {}) });
       safeAudit(db, { userId, action: 'connector.google.start', resource: 'google', detail: { products: b.products, legacyMailTokenRevoked: out.legacyMailTokenRevoked } });
       sendJSON(res, 200, out);
     } catch (e) { return googleFail(res, e, 'start'); }

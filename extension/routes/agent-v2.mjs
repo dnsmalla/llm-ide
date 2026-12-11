@@ -69,6 +69,9 @@ import { getCustomProvider } from '../server/custom-providers.mjs';
 import { routerEnabled, routerCapEnabled } from '../core/router-flags.mjs';
 import { config } from '../core/config.mjs';
 import { Semaphore } from '../core/semaphore.mjs';
+import { listMcpPluginsWithState } from '../mcp/state.mjs';
+import { mcpServerDef } from '../connectors/mcp-connector-defs.mjs';
+import { refreshStaleMcpTokens } from '../connectors/mcp-client.mjs';
 
 const log = logger.child({ component: 'agent-v2' });
 
@@ -124,7 +127,30 @@ export async function runEngineTurn(args) {
     return runBenchFakeTurn(args);
   }
   const { runAgentV2Turn } = await loadAgentEngine();
+  await refreshSignedInMcpServers(args?.userId);
   return runAgentV2Turn(args);
+}
+
+// The engine hands MCP servers a static Authorization header (mcp/mcp-config.mjs), so a sign-in about to expire is
+// refreshed before the turn. Only tokens near expiry cost a network call; the wait is capped so a slow authorization
+// server delays the turn by at most this, and then the server reports its own auth failure.
+const MCP_REFRESH_BUDGET_MS = 10_000;
+
+export async function refreshSignedInMcpServers(userId, { refresh = refreshStaleMcpTokens, budgetMs = MCP_REFRESH_BUDGET_MS } = {}) {
+  if (!userId) return;
+  try {
+    const defs = listMcpPluginsWithState(userId).plugins
+      .filter((p) => p.enabled && p.consented).map(mcpServerDef).filter(Boolean);
+    if (!defs.length) return;
+    let timer;
+    await Promise.race([
+      refresh(getDb(), userId, defs),
+      new Promise((r) => { timer = setTimeout(r, budgetMs); timer.unref?.(); }),
+    ]);
+    clearTimeout(timer);
+  } catch (err) {
+    log.warn('mcp_token_refresh_failed', { error: String(err?.message || err).slice(0, 120) });
+  }
 }
 
 /**

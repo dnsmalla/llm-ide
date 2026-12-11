@@ -300,7 +300,7 @@ test("mcp connector: tolerant shaping, notes under source/<id>, ids marked seen,
   assert.equal(IDLE_FETCH.phase, "idle");
 });
 
-import { addRepo, decodeOAuthStart, decodeOAuthStatus, indexBox, indexGithubIssues, indexRepo, listCatalog, listRepos, mcpStart, mcpStatus, mcpTest, pollUntil, removeRepo, selectConnector, slackConversations, slackStart, testBox, testEmail, testSlack } from "../sources/source-actions.ts";
+import { addRepo, decodeOAuthStart, decodeOAuthStatus, indexBox, indexGithubIssues, indexRepo, listCatalog, listRepos, mcpDisconnect, mcpStart, mcpStatus, mcpTest, pollUntil, removeRepo, selectConnector, slackConversations, slackStart, testBox, testEmail, testSlack } from "../sources/source-actions.ts";
 
 test("polling: returns the first non-null, times out, cancels, and never busy-loops", async () => {
   let t = 0;
@@ -338,6 +338,7 @@ test("actions: shapes sent to the core, defensive decoding, secrets only where d
   core.on("POST /auth/mcp-connector/start", ok({ authUrl: "https://mcp.miro.com/a", state: "m1" }));
   core.on("GET /auth/mcp-connector/status?id=miro&state=m1", ok({ connected: true, status: "complete" }));
   core.on("POST /kb/mcp-connector/test", ok({ ok: true, server: "miro", tools: ["list_boards", { name: "get_board_items" }, 5] }));
+  core.on("POST /auth/mcp-connector/disconnect", ok({ id: "miro", connected: false }));
   const E = { ...DEFAULT_EMAIL, user: "me@example.com" };
   assert.deepEqual(await testEmail(core, E, "typed-pass", never), { mailbox: "INBOX", total: 10, recent: 2 });
   await testEmail(core, E, null, never);
@@ -365,6 +366,7 @@ test("actions: shapes sent to the core, defensive decoding, secrets only where d
   assert.deepEqual(await mcpStart(core, "miro", never), { authUrl: "https://mcp.miro.com/a", state: "m1", alreadyConnected: false });
   assert.deepEqual(await mcpStatus(core, "miro", "m1", never), { connected: true, status: "complete" });
   assert.deepEqual(await mcpTest(core, "miro", never), { server: "miro", tools: ["list_boards", "get_board_items"] });
+  await mcpDisconnect(core, "miro", never);
 });
 
 import { SUMMARIZE_TIMEOUT_MS, sourcesCoreFrom, summarizeCoreFrom } from "../sources/adapter.ts";

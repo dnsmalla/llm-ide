@@ -10,9 +10,19 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isHostAllowed } from '../server/host-allowlist.mjs';
+import { isHostAllowed, loopbackPortOf } from '../server/host-allowlist.mjs';
 
 const LOCAL = { hub: false, allowRemote: false, allowedHosts: [] };
+
+test('loopbackPortOf: the port a loopback caller used (an SSH forward), else the fallback', () => {
+  assert.equal(loopbackPortOf('127.0.0.1:3457', 3460), 3457);
+  assert.equal(loopbackPortOf('localhost:3458', 3460), 3458);
+  assert.equal(loopbackPortOf('[::1]:3459', 3460), 3459);
+  for (const h of [undefined, '', '127.0.0.1', '[::1]', 'hub.example.com:443', '10.0.0.5:3457', 'attacker.example:3457',
+    '127.0.0.1:0', '127.0.0.1:70000', '127.0.0.1:abc', 'evil:3457:1']) {
+    assert.equal(loopbackPortOf(h, 3460), 3460, String(h));
+  }
+});
 
 test('loopback names are allowed with or without a port, in any case, with one trailing dot', () => {
   for (const host of [
