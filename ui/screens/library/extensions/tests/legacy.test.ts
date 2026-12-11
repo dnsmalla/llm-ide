@@ -323,6 +323,24 @@ test("mcp sign-in: opens the browser, waits for the sign-in, marks the row signe
   assert.equal((model.getSnapshot().rows[0] as { signedIn?: boolean }).signedIn, false);
 });
 
+test("mcp sign-out stops a sign-in still waiting in the browser", async () => {
+  const routes: Record<string, Handler> = {
+    "GET /auth/me/mcp-plugins": () => ok({ plugins: [{ id: "notion", name: "Notion", source: "catalog", transport: "http", url: "https://mcp.notion.com/mcp", builtin: false, enabled: true, consented: true, credentialMissing: false, signedIn: false }] }),
+    "POST /auth/mcp-connector/start": () => ok({ authUrl: "https://mcp.notion.com/authorize", state: "st" }),
+    "GET /auth/mcp-connector/status": () => ok({ id: "notion", connected: false, status: "pending" }),
+    "POST /auth/mcp-connector/disconnect": () => ok({ id: "notion", connected: false }),
+  };
+  const model = new LegacyModel(createLegacyApi(fakeCore(routes)), "mcp-plugins", () => undefined);
+  model.signInPollMs = 1;
+  await model.load();
+  const waiting = model.signIn("notion");
+  await tick();
+  await model.signOut("notion");
+  await waiting;
+  assert.equal((model.getSnapshot().rows[0] as { signedIn?: boolean }).signedIn, false);
+  assert.equal(model.getSnapshot().notice?.text, "Signed out of Notion.");
+});
+
 test("mcp sign-in: a cancelled sign-in or a missing link opener is reported, the row stays signed out", async () => {
   const routes: Record<string, Handler> = {
     "GET /auth/me/mcp-plugins": () => ok({ plugins: [{ id: "notion", name: "Notion", source: "catalog", transport: "http", url: "https://mcp.notion.com/mcp", builtin: false, enabled: true, consented: true, credentialMissing: false, signedIn: false }] }),

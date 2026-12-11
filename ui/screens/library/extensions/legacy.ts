@@ -1121,6 +1121,8 @@ export class LegacyModel {
   /** Forget the sign-in. The server stays registered; Sign in connects it again. */
   async signOut(id: string): Promise<void> {
     const name = (this.row(id) as McpRow | undefined)?.name ?? id;
+    // Stop a sign-in still waiting in the browser: its poll must not mark the row signed in after this Sign out.
+    this.signInGen.set(id, (this.signInGen.get(id) ?? 0) + 1);
     await this.withBusy(id, async () => {
       try {
         await this.api.mcpSignOut(id, this.life.signal);

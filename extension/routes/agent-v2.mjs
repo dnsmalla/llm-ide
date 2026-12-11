@@ -127,7 +127,7 @@ export async function runEngineTurn(args) {
     return runBenchFakeTurn(args);
   }
   const { runAgentV2Turn } = await loadAgentEngine();
-  await refreshSignedInMcpServers(args?.userId);
+  await refreshSignedInMcpServers(args?.userId, { mode: args?.mode });
   return runAgentV2Turn(args);
 }
 
@@ -136,8 +136,8 @@ export async function runEngineTurn(args) {
 // server delays the turn by at most this, and then the server reports its own auth failure.
 const MCP_REFRESH_BUDGET_MS = 10_000;
 
-export async function refreshSignedInMcpServers(userId, { refresh = refreshStaleMcpTokens, budgetMs = MCP_REFRESH_BUDGET_MS } = {}) {
-  if (!userId) return;
+export async function refreshSignedInMcpServers(userId, { mode, refresh = refreshStaleMcpTokens, budgetMs = MCP_REFRESH_BUDGET_MS } = {}) {
+  if (!userId || (typeof mode === 'string' && restrictsTools(mode))) return;
   try {
     const defs = listMcpPluginsWithState(userId).plugins
       .filter((p) => p.enabled && p.consented).map(mcpServerDef).filter(Boolean);
