@@ -815,8 +815,9 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
         process: target.name, runId: trailRunId, goal: target.goal, steps: target.config.stages.filter((st) => st.enabled).map((st) => st.name),
       });
       if (trail) setRunLog((l) => [...l, `issue trail: ${trail.target.repo}#${trail.target.number}`]);
+      else if (target.config.issueTrail !== true) { /* off: trailForRun tried nothing, so no line */ }
       else if (!trailRepo) setRunLog((l) => [...l, `issue trail: no issue — ${activeRun?.repo ?? workRoot ?? projectRoot ?? "(no project)"} is not mapped in Settings → Repositories`]);
-      else setRunLog((l) => [...l, `issue trail: no issue — ${trailRepo.provider} ${trailRepo.slug} could not be opened (see the line above)`]);
+      else setRunLog((l) => [...l, `issue trail: no issue — ${trailRepo.provider} ${trailRepo.slug} could not be opened`]);
       if (activeRun) {
         try {
           const intake = await import("../../factory/intake.ts");
