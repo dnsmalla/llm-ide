@@ -528,6 +528,16 @@ export function ChatScreen({ controller, store, core, host, initialSessionId = n
     } } } : null,
   ], closedNotices);
   const closeNotice = (n: PromptNotice) => { n.onClose?.(); setClosedNotices((c) => new Set(c).add(noticeKey(n))); };
+  // Before the host approves Bypass, the strip is only a reminder that the next send asks; show it for one second.
+  // The live warning stays while Bypass is on, and the native approval itself is unchanged.
+  const bypassReminderKey = permission === "bypass" && gate && !bypassLive
+    ? noticeKey({ id: "mode", text: bypassModeNotice(false, bypassSkips).text })
+    : null;
+  useEffect(() => {
+    if (bypassReminderKey === null) return undefined;
+    const t = setTimeout(() => setClosedNotices((c) => (c.has(bypassReminderKey) ? c : new Set(c).add(bypassReminderKey))), 1000);
+    return () => clearTimeout(t);
+  }, [bypassReminderKey]);
 
   const renameSession = (id: string, title: string) => {
     setSessions((cur) => cur.map((s) => (s.id === id ? { ...s, title } : s)));
