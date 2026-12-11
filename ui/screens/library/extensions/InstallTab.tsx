@@ -8,6 +8,9 @@ import { Badge, FindingList } from "./ui.tsx";
 export function InstallTab({ model, state }: { model: ExtensionsModel; state: ExtensionsState }): ReactNode {
   const i = state.install;
   const last = i.last?.item;
+  // A source refusal is the one install failure the user can fix here, with an explicit click that adds exactly the
+  // repository they typed. The allowlist stays a deliberate gate, never an implicit add.
+  const allow = state.notice?.retry?.kind === "allow-install" ? state.notice.retry : null;
   return (
     <div className="ext-install">
       <form
@@ -33,6 +36,15 @@ export function InstallTab({ model, state }: { model: ExtensionsModel; state: Ex
           <p className="ext-inline-error" role="alert">
             {i.fieldError}
           </p>
+        )}
+        {allow && (
+          <div className="ext-inline-error" role="group" aria-label="Allowed source">
+            <p>Allow <code>{allow.entry}</code> in Extension sources?</p>
+            <button type="button" className="lib-btn" disabled={i.installing} onClick={() => void model.retry()}>
+              Allow this source and install
+            </button>
+            <p className="lib-muted">This adds exactly this owner/repo to your additions. Nothing is switched on.</p>
+          </div>
         )}
         <div>
           <button type="submit" className="lib-btn lib-btn-primary" disabled={i.installing || state.catalogOff}>

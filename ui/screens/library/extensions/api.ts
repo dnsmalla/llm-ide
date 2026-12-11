@@ -36,7 +36,7 @@ export interface ExtRequestOptions {
 }
 
 export interface ExtCore {
-  request(method: "GET" | "POST" | "DELETE", path: string, body: unknown, opts: ExtRequestOptions): Promise<ExtResponse>;
+  request(method: "GET" | "POST" | "PUT" | "DELETE", path: string, body: unknown, opts: ExtRequestOptions): Promise<ExtResponse>;
 }
 
 export interface ExtensionsApi {
@@ -45,6 +45,8 @@ export interface ExtensionsApi {
   catalog(q: { query: string; kind: string | null; limit: number; offset: number }, signal?: AbortSignal): Promise<CatalogPage>;
   refreshCatalog(signal?: AbortSignal): Promise<RefreshResult>;
   install(req: { url: string; path: string | null }, signal?: AbortSignal): Promise<ItemResult>;
+  /** Add one exact owner/repo to this user's extension-source additions (Settings does the same). */
+  allowSource(entry: string, signal?: AbortSignal): Promise<void>;
   toggle(req: { id: string; enabled: boolean; consents?: readonly string[]; commit?: string }, signal?: AbortSignal): Promise<ItemResult>;
   toggleMember(req: { id: string; memberId: string; enabled: boolean }, signal?: AbortSignal): Promise<ItemResult>;
   uninstall(id: string, signal?: AbortSignal): Promise<void>;
@@ -77,7 +79,7 @@ export const checkHealth = async (core: ExtCore, kind: HealthKind, id: string, f
 };
 
 export function createExtensionsApi(core: ExtCore): ExtensionsApi {
-  async function call<T>(method: "GET" | "POST", path: string, body: unknown, decode: (b: unknown) => T, opts: ExtRequestOptions = {}): Promise<T> {
+  async function call<T>(method: "GET" | "POST" | "PUT", path: string, body: unknown, decode: (b: unknown) => T, opts: ExtRequestOptions = {}): Promise<T> {
     let res: ExtResponse;
     try {
       res = await core.request(method, path, body, opts);
@@ -95,6 +97,7 @@ export function createExtensionsApi(core: ExtCore): ExtensionsApi {
     }
   }
   const post = <T>(path: string, body: unknown, decode: (b: unknown) => T, signal?: AbortSignal, slow = false): Promise<T> => call("POST", path, body, decode, { signal, slow });
+  const put = <T>(path: string, body: unknown, decode: (b: unknown) => T, signal?: AbortSignal): Promise<T> => call("PUT", path, body, decode, { signal });
   const qs = (q: { query: string; kind: string | null; limit: number; offset: number }): string => {
     const p = new URLSearchParams();
     if (q.query !== "") p.set("q", q.query.slice(0, 200));
@@ -109,6 +112,14 @@ export function createExtensionsApi(core: ExtCore): ExtensionsApi {
     catalog: (q, signal) => call("GET", `${BASE}/catalog?${qs(q)}`, undefined, decodeCatalog, { signal }),
     refreshCatalog: (signal) => post(`${BASE}/catalog/refresh`, {}, decodeRefresh, signal, true),
     install: (req, signal) => post(`${BASE}/install`, req.path ? { url: req.url, path: req.path } : { url: req.url }, decodeItemResult, signal, true),
+    allowSource: async (entry, signal) => {
+      // PUT replaces the whole user list: read it first. Only the exact owner/repo the model derived from the URL is added.
+      const current = await call("GET", `${BASE}/allowlist`, undefined, (body) => {
+        const raw = typeof body === "object" && body !== null ? (body as { user?: unknown }).user : undefined;
+        return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : [];
+      }, { signal });
+      await put(`${BASE}/allowlist`, { sources: [...current, entry] }, () => undefined, signal);
+    },
     toggle: (req, signal) => post(`${BASE}/toggle`, { id: req.id, enabled: req.enabled, ...(req.consents && req.consents.length > 0 ? { consents: [...req.consents] } : {}), ...(req.enabled && req.commit ? { commit: req.commit } : {}) }, decodeItemResult, signal),
     toggleMember: (req, signal) => post(`${BASE}/toggle`, { id: req.id, members: [req.memberId], enabled: req.enabled }, decodeItemResult, signal),
     uninstall: (id, signal) => post(`${BASE}/uninstall`, { id }, decodeOk, signal),

@@ -19,7 +19,7 @@ import type { ExtensionsApi } from "./api.ts";
 import { autoChecksOnOpen, healthKey, itemHasMcp, linkedSignal, withKey, withoutKey } from "./health-model.ts";
 import type { ActiveSummary, CatalogEntry, CatalogPage, CatalogSource, HealthResult, InstalledItem, ItemResult, UpdatePreview } from "./decoders.ts";
 import { ExtApiError, errorText, isRetryable } from "./errors.ts";
-import { consentLines, catalogNeverFetched, hasUpdate, orderKinds, outcomeText, refreshSummary, repairText, validateInstallPath, validateInstallUrl, type ConsentLine } from "./presentation.ts";
+import { consentLines, catalogNeverFetched, hasUpdate, orderKinds, outcomeText, refreshSummary, repairText, repoName, validateInstallPath, validateInstallUrl, type ConsentLine } from "./presentation.ts";
 import { plural } from "../../../kit/src/format.ts";
 
 export type Tab = "installed" | "browse" | "install";
@@ -28,6 +28,7 @@ export type Retry =
   | { kind: "preview"; itemId: string }
   | { kind: "update"; itemId: string; commit: string; consents: string[] | null }
   | { kind: "install"; url: string; path: string | null }
+  | { kind: "allow-install"; entry: string; url: string; path: string | null }
   | { kind: "check"; id: string | null }
   | { kind: "refresh" };
 
@@ -241,6 +242,9 @@ export class ExtensionsModel {
       }
       case "install":
         await this.runInstall(r.url, r.path);
+        return;
+      case "allow-install":
+        await this.allowSourceAndInstall(r.entry, r.url, r.path);
         return;
       case "check":
         await this.checkUpdates(r.id);
@@ -496,9 +500,28 @@ export class ExtensionsModel {
       return true;
     } catch (e) {
       this.setInstall({ installing: false, last: null });
+      if (e instanceof ExtApiError && e.code === "SOURCE_NOT_ALLOWED") {
+        const entry = repoName(url);
+        if (/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(entry)) {
+          // One explicit click in the Install form adds exactly this repository. Never silent: the allowlist is a gate.
+          this.set({ notice: { text: errorText(e), error: true, retry: { kind: "allow-install", entry, url, path } } });
+          return false;
+        }
+      }
       this.fail(e, { kind: "install", url, path });
       return false;
     }
+  }
+
+  /** Add the source the user is already trying to install from, then retry that same install once. */
+  private async allowSourceAndInstall(entry: string, url: string, path: string | null): Promise<void> {
+    try {
+      await this.api.allowSource(entry, this.signal);
+    } catch (e) {
+      this.fail(e);
+      return;
+    }
+    await this.runInstall(url, path);
   }
   dismissLastInstall(): void {
     this.setInstall({ last: null });

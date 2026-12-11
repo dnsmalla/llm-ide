@@ -103,3 +103,9 @@ test("activeScopeNote says which chats ignore the switches, and nothing when all
   assert.match(both, /Claude chats/);
   assert.match(both, /Provider-model chats/);
 });
+
+test("the install folder is a repository path, never a pasted URL or an empty segment", () => {
+  assert.equal(validateInstallPath(".claude/skills"), null);
+  assert.match(validateInstallPath("https://github.com/a/b/tree/main/.claude/skills") ?? "", /not a URL/);
+  assert.match(validateInstallPath("a//b") ?? "", /folder path/);
+});

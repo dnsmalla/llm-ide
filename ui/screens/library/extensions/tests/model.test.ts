@@ -387,6 +387,26 @@ test("CATALOG_DISABLED sets the off banner flag", async () => {
   assert.equal(model.getSnapshot().catalogOff, true);
 });
 
+test("a source refusal offers one explicit allow-and-install, then retries the same repository", async () => {
+  let installs = 0;
+  const { core, model } = setup({
+    [`GET ${P}/allowlist`]: () => ok({ operator: ["anthropics/*"], ceiling: null, user: ["acme/*"], ignored: [], effective: ["anthropics/*", "acme/*"] }),
+    [`PUT ${P}/allowlist`]: () => ok({ operator: ["anthropics/*"], ceiling: null, user: ["acme/*", "arjun988/blender-skills"], ignored: [], effective: ["anthropics/*", "acme/*", "arjun988/blender-skills"] }),
+    [`POST ${P}/install`]: () => (++installs === 1 ? err(403, "SOURCE_NOT_ALLOWED") : reply("post-auth-me-extensions-install-200-3")),
+  });
+  await model.init();
+  model.setInstallUrl("https://github.com/arjun988/blender-skills");
+  model.setInstallPath(".claude/skills");
+  assert.equal(await model.install(), false);
+  const retry = model.getSnapshot().notice?.retry;
+  assert.equal(retry?.kind, "allow-install");
+  assert.equal(retry?.kind === "allow-install" ? retry.entry : "", "arjun988/blender-skills");
+  await model.retry();
+  assert.deepEqual(core.calls.find((c) => c.method === "PUT" && c.path === `${P}/allowlist`)!.body, { sources: ["acme/*", "arjun988/blender-skills"] });
+  assert.equal(installs, 2);
+  assert.equal(model.getSnapshot().notice?.error, false);
+});
+
 test("Browse install asks first and stays on Browse, so the next item is one click away", async () => {
   let fail = true;
   const { core, model } = setup({ [`POST ${P}/install`]: () => (fail ? err(403, "SOURCE_NOT_ALLOWED") : reply("post-auth-me-extensions-install-200-3")) });

@@ -233,8 +233,9 @@ export function validateInstallPath(raw: string): string | null {
   const s = raw.trim();
   if (s === "") return null;
   if (s.length > 240) return "That folder path is too long.";
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) return "Use a folder path inside the repository, not a URL (for example .claude/skills).";
   // eslint-disable-next-line no-control-regex
-  if (s.startsWith("/") || s.includes("\\") || /[\u0000-\u001f\u007f]/.test(s) || s.split("/").some((p) => p === ".." || p === ".")) return "Use a folder path inside the repository, like skills/pdf.";
+  if (s.startsWith("/") || s.includes("\\") || /[\u0000-\u001f\u007f]/.test(s) || s.split("/").some((p) => p === "" || p === ".." || p === ".")) return "Use a folder path inside the repository, like skills/pdf.";
   return null;
 }
 
