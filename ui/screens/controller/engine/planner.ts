@@ -55,11 +55,17 @@ function section(title: string, lines: readonly string[]): string {
 function loopLines(world: CheckWorld): string[] {
   return world.loops
     .filter((loop) => !isFactoryLoop(loop))
-    .map((loop) => {
+    .flatMap((loop) => {
       const approval = world.loopApproved.get(loop.id) === true ? "approved" : "not approved";
       const review = loop.config.reviewMode === "human" ? ", human review" : "";
       const schedule = loop.runsOnSchedule ? ", on schedule" : ", not on schedule";
-      return `- id ${quoted(loop.id, NAME_CHARS)}, name ${quoted(loop.name, NAME_CHARS)}: ${approval}${review}${schedule}`;
+      // The goal and acceptance say what a run through this loop is FOR. Without them the planner picks a loop by
+      // name alone (a research question can be sent through the Plan-maintenance loop, which then fails Plan Check).
+      const detail = [
+        loop.goal ? `  goal: ${quoted(loop.goal, DESCRIBE_CHARS)}` : "",
+        loop.acceptanceCriteria ? `  acceptance: ${quoted(loop.acceptanceCriteria, DESCRIBE_CHARS)}` : "",
+      ].filter(Boolean);
+      return [`- id ${quoted(loop.id, NAME_CHARS)}, name ${quoted(loop.name, NAME_CHARS)}: ${approval}${review}${schedule}`, ...detail];
     });
 }
 

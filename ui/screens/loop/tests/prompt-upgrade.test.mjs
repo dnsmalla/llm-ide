@@ -104,6 +104,18 @@ test("a loop.json saved by the build before this change decodes and encodes byte
   assert.equal(encodeProjectStore(decodeProjectStore(JSON.parse(once))), once, "a second load changes nothing");
 });
 
+test("ensureDefaultLoops renames the old Plan loop, but not a name the user chose", () => {
+  const store = initialProjectStore("npm test");
+  const plan = store.loops.find((l) => l.defaultKey === "plan");
+  plan.name = "Plan";
+  const out = ensureDefaultLoops(store, "npm test");
+  assert.equal(out.store.loops.find((l) => l.id === plan.id).name, "Plan MGMT");
+  assert.deepEqual(out.upgraded, ["Plan"]);
+  const custom = structuredClone(out.store);
+  custom.loops.find((l) => l.id === plan.id).name = "My plans";
+  assert.equal(ensureDefaultLoops(custom, "npm test").store.loops.find((l) => l.id === plan.id).name, "My plans");
+});
+
 test("ensureDefaultLoops upgrades an unedited stage that is behind the registry and reports the loop", () => {
   const store = initialProjectStore("npm test");
   const testLoop = store.loops.find((l) => l.defaultKey === "test");

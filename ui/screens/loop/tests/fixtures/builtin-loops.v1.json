@@ -1732,7 +1732,7 @@
       }
     },
     {
-      "name": "Plan",
+      "name": "Plan MGMT",
       "isPrimary": false,
       "goal": "Keep one coherent, indexed master plan: every plan collected in llm-doc/plans/ consolidated into a clear hierarchy whose structure indexes match the real codebase.",
       "acceptanceCriteria": "llm-doc/loop/plan/INDEX.md and PLAN.md exist, reference every active plan and the files and functions it touches, match the current folder structure, and every plan file stays within the 250-line limit.",

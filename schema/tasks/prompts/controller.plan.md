@@ -17,6 +17,8 @@ Never plan a shell command, a secret, a permission, an install or a delete. The 
 
 A loop that is not approved cannot be run, and neither can a loop that is set to human review. Say so in the step's title instead of planning a run that will be refused.
 
+Choose a loop by its stated goal and acceptance, not by its name. A one-off read-only question (for example "check whether this repository does X") is not a request to maintain plan files or documentation, so do not send it through Plan MGMT, Doc, Refactor or Test maintenance loops. If no loop, Auto Task or data step genuinely matches the goal, return 0 steps and say why.
+
 An existing loop's steps cannot be removed or weakened, and no step that carries a shell command can be added to it. A new loop may contain only steps without a shell command, and it keeps the default settings.
 
 To change an existing loop, the value of a `loop.definition` data step is an object with the loop's `id` and only the fields to change. The fields that can change are `name`, `goal`, `acceptanceCriteria`, `runsOnSchedule` and `inputPath`. Do not send the loop's steps unless the goal asks for a new step. A new loop needs a complete definition; plan one only when the goal gives every detail of its steps.
