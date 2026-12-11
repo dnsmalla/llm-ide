@@ -1542,6 +1542,9 @@ test('POST /auth/me/mcp-plugins/add (admin) + consent + toggle + list + delete',
     body: { command: 'npx', args: ['-y', '@slack/mcp'], name: 'slack', source: 'manual' } });
   assert.equal(added.statusCode, 200, added._body);
   const id = added.json().plugin.id;
+  const fresh = await callAuth({ method: 'GET', url: '/auth/me/mcp-plugins', user: admin });
+  const freshRow = fresh.json().plugins.find((p) => p.id === id);
+  assert.deepEqual([freshRow.enabled, freshRow.consented], [false, false], 'a new server is off until chosen');
 
   const consent = await callAuth({ method: 'POST', url: '/auth/me/mcp-plugins/consent', user: admin, body: { id, consented: true } });
   assert.equal(consent.statusCode, 200);

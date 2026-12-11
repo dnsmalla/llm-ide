@@ -7,7 +7,7 @@ import os from 'node:os';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-cfg-'));
 process.env.LLMIDE_PLUGIN_DIR = path.join(tmp, 'plugins');
-const { writeMcpRegistry, setConsented, setEnabledMcp } = await import('../mcp/state.mjs');
+const { writeMcpRegistry, setConsented, setEnabledMcp, resetMcpState, listMcpPluginsWithState } = await import('../mcp/state.mjs');
 const { buildMcpConfigForUser, effectiveMcpServers, credentialMissing } = await import('../mcp/mcp-config.mjs');
 
 const noRestrict = () => false;
@@ -27,6 +27,20 @@ test('null when no plugins, none enabled, none consented, or restricted mode', (
   setEnabledMcp('u', 'slack', true);
   // restricted mode blocks it even when enabled+consented
   assert.equal(buildMcpConfigForUser('u', { mode: 'plan', restrictsToolsFn: planMode }), null);
+});
+
+test('a newly added or deselected server is off, and contributes no turn config or tool schema', () => {
+  reg({ id: 'slack', name: 'Slack', command: 'npx', args: ['-y', '@slack/mcp'], source: 'claude', builtin: false });
+  const fresh = listMcpPluginsWithState('fresh-u').plugins.find((p) => p.id === 'slack');
+  assert.deepEqual([fresh.enabled, fresh.consented], [false, false], 'registration is not activation');
+  assert.equal(buildMcpConfigForUser('fresh-u', { mode: 'execute', restrictsToolsFn: noRestrict }), null);
+  setConsented('fresh-u', 'slack', true);
+  setEnabledMcp('fresh-u', 'slack', true);
+  assert.ok(buildMcpConfigForUser('fresh-u', { mode: 'execute', restrictsToolsFn: noRestrict }));
+  resetMcpState('fresh-u', 'slack');
+  const off = listMcpPluginsWithState('fresh-u').plugins.find((p) => p.id === 'slack');
+  assert.deepEqual([off.enabled, off.consented], [false, false]);
+  assert.equal(buildMcpConfigForUser('fresh-u', { mode: 'execute', restrictsToolsFn: noRestrict }), null, 'no config means no MCP tool schemas in the turn');
 });
 
 test('returns the .mcp.json JSON for enabled+consented plugins on an unrestricted mode', () => {

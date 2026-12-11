@@ -918,7 +918,7 @@ export async function handleExtensionRoute(req, res, { db, logger, requestId }) 
     // A catalog add resolves entirely server-side from the id, so the client
     // never restates a command or URL (and cannot drift from the catalog).
     if (body?.catalogId) {
-      const { addMcpPluginFromCatalog } = await import('../mcp/state.mjs');
+      const { addMcpPluginFromCatalog, resetMcpState } = await import('../mcp/state.mjs');
       // Resolve the latest version BEFORE the (sync) state call; a registry
       // outage must never block the add — it just lands unpinned.
       const { catalogEntry } = await import('../mcp/catalog.mjs');
@@ -928,6 +928,7 @@ export async function handleExtensionRoute(req, res, { db, logger, requestId }) 
       let pin = null;
       if (catalogParsed) pin = await latestVersion(catalogParsed);
       const result = addMcpPluginFromCatalog(body.catalogId, { arg: body.arg, name: body.name, version: pin?.version });
+      if (!result.error) resetMcpState(req.user.id, result.plugin.id);
       if (result.error) {
         safeAudit(db, { userId: req.user.id, requestId, ip, userAgent: ua,
           action: 'mcp-plugin.add', outcome: 'failure', detail: { error: String(result.error).slice(0, 200) } });
@@ -962,8 +963,9 @@ export async function handleExtensionRoute(req, res, { db, logger, requestId }) 
       const { sourceName: _ignored, ...rest } = body;
       body = rest;
     }
-    const { addMcpPlugin } = await import('../mcp/state.mjs');
+    const { addMcpPlugin, resetMcpState } = await import('../mcp/state.mjs');
     const result = addMcpPlugin(body || {});
+    if (!result.error) resetMcpState(req.user.id, result.plugin.id);
     if (result.error) {
       safeAudit(db, { userId: req.user.id, requestId, ip, userAgent: ua,
         action: 'mcp-plugin.add', outcome: 'failure', detail: { error: String(result.error).slice(0, 200) } });

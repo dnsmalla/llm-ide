@@ -310,6 +310,14 @@ function pruneMcpState(validIds) {
  * nor the SDK, which reads as "MCP is broken" rather than "consent is missing".
  * Granting never sets `enabled` — activation stays an explicit second opt-in.
  */
+/** A newly added server starts with no consent and no enable, even if a stale entry still names its id. */
+export function resetMcpState(userId, id) {
+  if (!SLUG_RE.test(id)) return;
+  const st = readState();
+  st[userId] = { ...(st[userId] || {}), [id]: { enabled: false, consented: false } };
+  writeState(st);
+}
+
 export function setConsented(userId, id, consented) {
   if (!SLUG_RE.test(id)) return;
   const st = readState();
