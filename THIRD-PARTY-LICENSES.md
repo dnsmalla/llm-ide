@@ -2214,11 +2214,11 @@ Used by 29 packages:
 - rustversion@1.0.23
 - semver@1.0.28
 - serde-untagged@0.1.9
-- serde@1.0.229
-- serde_core@1.0.229
-- serde_derive@1.0.229
+- serde@1.0.230
+- serde_core@1.0.230
+- serde_derive@1.0.230
 - serde_derive_internals@0.29.1
-- serde_json@1.0.154
+- serde_json@1.0.157
 - serde_repr@0.1.21
 - syn@2.0.119
 - syn@3.0.9
@@ -9638,7 +9638,7 @@ SOFTWARE.
 
 Used by 1 package:
 
-- cross-spawn@7.0.6
+- cross-spawn@7.1.2
 
 ```text
 The MIT License (MIT)
