@@ -489,6 +489,7 @@ mod tests {
 
     #[test]
     fn remote_mode_is_refused_with_no_request() {
+        let _mode = crate::core_host::process_mode_guard();
         let host = CoreHost::new();
         host.set_mode(ServerMode::Remote);
         let refused = verified_core_with_key(&host).map(|_| ()).unwrap_err();

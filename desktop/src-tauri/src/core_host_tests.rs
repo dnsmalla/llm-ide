@@ -891,6 +891,7 @@ use crate::ssh_transport::ForwardChild;
 use std::sync::atomic::AtomicUsize;
 
 /// `MODE` is process-wide (`require_local_mode` reads it), so tests that set it run one at a time.
+/// `CoreHost::set_mode` writes the same process-wide `MODE`, so a test that calls it, directly or through a fixture, holds this guard too.
 static MODE_TESTS: Mutex<()> = Mutex::new(());
 
 pub(crate) fn mode_guard() -> std::sync::MutexGuard<'static, ()> {
