@@ -205,7 +205,13 @@ function agentChatFor(projectRoot: string): AgentChat {
       claimSession("chat", session.id);
       return session.id;
     },
-    send: (chatId, prompt, maxTurnUsd) => chatRuntime("chat").controller.send(chatId, prompt, { mode: "execute", permissionMode: "ask", maxTurnUsd }),
+    send: (chatId, prompt, maxTurnUsd) => {
+      // create() checked the project before its await; a turn must not run in another project's root.
+      if (projectStore.getSnapshot().project?.root !== projectRoot) throw new Error("The project changed; run the goal again.");
+      const rt = chatRuntime("chat");
+      rt.root.current = projectRoot; // the chat runtime's root may have drifted since create
+      rt.controller.send(chatId, prompt, { mode: "execute", permissionMode: "ask", maxTurnUsd });
+    },
     view: (chatId) => agentViewOf(chatRuntime("chat").controller.getState(chatId)),
     subscribe: (listener) => chatRuntime("chat").controller.subscribe(listener),
     stop: (chatId) => {

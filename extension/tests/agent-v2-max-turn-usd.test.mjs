@@ -1,6 +1,7 @@
 // The client's per-turn USD ceiling (maxTurnUsd): a valid one lowers the turn's budget, an invalid one is ignored.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 
 process.env.LLMIDE_JWT_SECRET = 'a'.repeat(48);
 process.env.LLMIDE_VAULT_KEY = 'b'.repeat(48);
@@ -32,4 +33,18 @@ test('with no ceiling, or an invalid one, the user budget stands', () => {
     assert.equal(capTurnBudget(5, bad), 5, String(bad));
     assert.equal(capTurnBudget(null, bad), null, String(bad));
   }
+});
+
+test('the agent-v2 request schema documents maxTurnUsd beside planIntake', () => {
+  const schema = JSON.parse(fs.readFileSync(new URL('../../schema/http/agent.schema.json', import.meta.url), 'utf8'));
+  const findBody = (node) => {
+    if (!node || typeof node !== 'object') return null;
+    if (node.properties?.planIntake && node.properties?.maxTurnUsd) return node.properties.maxTurnUsd;
+    for (const v of Object.values(node)) { const hit = findBody(v); if (hit) return hit; }
+    return null;
+  };
+  const prop = findBody(schema);
+  assert.ok(prop, 'a request body lists both planIntake and maxTurnUsd');
+  assert.equal(prop.type, 'number');
+  assert.equal(prop['x-optional'], true);
 });

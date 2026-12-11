@@ -174,3 +174,12 @@ test("Revert asks the refusal before it writes or removes, and returns on it", (
   assert.ok(refusal < remove, "the refusal call comes before the remove");
   assert.match(body.slice(refusal, write), /if\s*\(\s*refusal\b[^)]*\)\s*return\b/);
 });
+
+test("a Controller turn re-checks the project and the chat root before it sends", () => {
+  const host = sources.find(([name]) => name === "controller-host.ts")[1];
+  const agent = functionBody(host, "agentChatFor");
+  const send = agent.slice(agent.indexOf("send: (chatId"));
+  assert.match(send, /projectStore\.getSnapshot\(\)\.project\?\.root !== projectRoot\) throw/, "the project is checked");
+  assert.match(send, /rt\.root\.current = projectRoot/, "the chat root is set back to the run's project");
+  assert.ok(send.indexOf("throw") < send.indexOf("controller.send("), "the check comes before the send");
+});

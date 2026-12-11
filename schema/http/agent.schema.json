@@ -715,6 +715,11 @@
               "x-optional": true,
               "description": "Set only by the desktop Controller's talk on an assist_plan turn: the server injects the controller-intake skill and the turn ends in a goal brief (a fenced `goal` block) instead of a plan. Omitted on every other request."
             },
+            "maxTurnUsd": {
+              "type": "number",
+              "x-optional": true,
+              "description": "Optional per-turn USD ceiling; only lowers the budget. A positive finite number; any other value is ignored."
+            },
             "permissionMode": {
               "type": "string",
               "x-optional": true,
