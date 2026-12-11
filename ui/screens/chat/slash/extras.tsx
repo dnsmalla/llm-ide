@@ -1,7 +1,7 @@
 // Glue between the pure ComposerModel and the Composer: one model + attachment manager per mounted composer
 // (the chat screen keys the composer by chat id, so switching chats disposes the old one and cancels its reads).
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react";
-import { AttachmentManager, browserBlobs, type AttachHost, type BlobUrls, type WireAttachment } from "../attach/manager";
+import { AttachmentManager, browserBlobs, isPastedImage, type AttachHost, type BlobUrls, type WireAttachment } from "../attach/manager";
 import type { AttachmentRegistry } from "../attach/registry";
 import type { ProjectFs } from "../mentions/project-fs";
 import { ComposerChips } from "../attach/AttachmentChips";
@@ -112,7 +112,7 @@ export function useComposerExtras(o: ExtrasOptions): ComposerExtras {
         }
       }
     }
-    const images = files.filter((f) => (f.type === "" || f.type.startsWith("image/")) && f.type !== "image/svg+xml");
+    const images = files.filter(isPastedImage);
     if (images.length === 0) return;
     e.preventDefault();
     void attachments.addClipboardImages(images);

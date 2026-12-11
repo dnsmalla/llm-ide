@@ -80,6 +80,13 @@ export interface ManagerDeps {
 let counter = 0;
 const defaultId = () => `att${++counter}`;
 
+/** A pasted file to treat as an image: an image MIME (not SVG), or no MIME with an image file name. A copied Finder file
+ *  of another kind is left to the textarea, which pastes its name. */
+export function isPastedImage(f: { type: string; name: string }): boolean {
+  if (f.type === "") return /\.(png|jpe?g|gif|webp)$/i.test(f.name);
+  return f.type.startsWith("image/") && f.type !== "image/svg+xml";
+}
+
 export class AttachmentManager {
   private entries: Entry[] = [];
   private snapshot: readonly AttachmentItem[] = [];

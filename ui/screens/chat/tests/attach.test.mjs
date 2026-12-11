@@ -71,6 +71,14 @@ test("paste: a clipboard screenshot becomes an image attachment without a host d
   assert.match(wire[0].content, /^\[binary:image\/png\]\n/);
 });
 
+test("paste: only image files are taken; a copied non-image file pastes as text", () => {
+  assert.equal(c.isPastedImage({ type: "image/png", name: "" }), true);
+  assert.equal(c.isPastedImage({ type: "", name: "Screen Shot.PNG" }), true);
+  assert.equal(c.isPastedImage({ type: "", name: "notes" }), false);
+  assert.equal(c.isPastedImage({ type: "", name: "report.pdf" }), false);
+  assert.equal(c.isPastedImage({ type: "image/svg+xml", name: "a.svg" }), false);
+});
+
 test("pick: a text file is read, labelled by its name (never a path), handle released at once", async () => {
   const { host, log } = fakeHost([{ name: "/Users/me/notes.md", bytes: utf8("# Notes\nhello"), mime: "text/markdown" }]);
   const m = mgr(host);
