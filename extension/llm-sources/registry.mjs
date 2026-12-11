@@ -163,7 +163,8 @@ export function readFrontmatterNameDesc(file) {
     if (raw == null) return null;
     const m = raw.match(/^---\n([\s\S]*?)\n^---\s*$/m);
     if (!m) return null;
-    const fm = yaml.load(m[1]);
+    // json: a repeated key keeps its last value instead of hiding the skill (published kits repeat metadata keys).
+    const fm = yaml.load(m[1], { json: true });
     if (!fm || typeof fm !== 'object') return null;
     const name = typeof fm.name === 'string' ? fm.name.trim() : '';
     if (!name) return null;

@@ -131,12 +131,15 @@ test('a plugin manifest that puts its skills in ./.claude/skills/ is read there 
     fs.mkdirSync(path.join(kit, '.claude', 'skills', n), { recursive: true });
     fs.writeFileSync(path.join(kit, '.claude', 'skills', n, 'SKILL.md'), `---\nname: ${n}\ndescription: d\n---\n`);
   }
+  // A repeated metadata key (seen in a real kit) must not hide the skill.
+  fs.mkdirSync(path.join(kit, '.claude', 'skills', 'director'), { recursive: true });
+  fs.writeFileSync(path.join(kit, '.claude', 'skills', 'director', 'SKILL.md'), '---\nname: director\ndescription: d\nmetadata:\n  role: a\n  role: b\n---\n');
   fs.mkdirSync(path.join(kit, '.claude', 'skills', 'broken'), { recursive: true });
   fs.writeFileSync(path.join(kit, '.claude', 'skills', 'broken', 'SKILL.md'), 'no frontmatter');
   fs.mkdirSync(path.join(kit, '.claude-plugin'), { recursive: true });
   fs.writeFileSync(path.join(kit, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'kit', skills: './.claude/skills/' }));
   assert.ok(isValidLlmSource(kit));
-  assert.equal(countDiscoverySkills(kit), 3);
+  assert.equal(countDiscoverySkills(kit), 4);
   assert.deepEqual(invalidDiscoverySkills(kit), ['.claude/skills/broken/SKILL.md']);
   // A manifest path that leaves the kit (traversal, or a symlink to elsewhere) is ignored.
   const outside = path.join(tmpRoot, 'outside-skills');
