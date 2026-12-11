@@ -407,6 +407,19 @@ test("a source refusal offers one explicit allow-and-install, then retries the s
   assert.equal(model.getSnapshot().notice?.error, false);
 });
 
+test("allow-and-install never adds the same source twice", async () => {
+  const { core, model } = setup({
+    [`GET ${P}/allowlist`]: () => ok({ operator: [], ceiling: null, user: ["arjun988/blender-skills"], ignored: [], effective: [] }),
+    [`PUT ${P}/allowlist`]: () => ok({ operator: [], ceiling: null, user: ["arjun988/blender-skills"], ignored: [], effective: [] }),
+    [`POST ${P}/install`]: () => err(403, "SOURCE_NOT_ALLOWED"),
+  });
+  await model.init();
+  model.setInstallUrl("https://github.com/arjun988/blender-skills");
+  await model.install();
+  await model.retry();
+  assert.deepEqual(core.calls.find((c) => c.method === "PUT" && c.path === `${P}/allowlist`)!.body, { sources: ["arjun988/blender-skills"] });
+});
+
 test("Browse install asks first and stays on Browse, so the next item is one click away", async () => {
   let fail = true;
   const { core, model } = setup({ [`POST ${P}/install`]: () => (fail ? err(403, "SOURCE_NOT_ALLOWED") : reply("post-auth-me-extensions-install-200-3")) });

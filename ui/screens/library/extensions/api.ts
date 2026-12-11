@@ -118,7 +118,7 @@ export function createExtensionsApi(core: ExtCore): ExtensionsApi {
         const raw = typeof body === "object" && body !== null ? (body as { user?: unknown }).user : undefined;
         return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : [];
       }, { signal });
-      await put(`${BASE}/allowlist`, { sources: [...current, entry] }, () => undefined, signal);
+      await put(`${BASE}/allowlist`, { sources: current.includes(entry) ? current : [...current, entry] }, () => undefined, signal);
     },
     toggle: (req, signal) => post(`${BASE}/toggle`, { id: req.id, enabled: req.enabled, ...(req.consents && req.consents.length > 0 ? { consents: [...req.consents] } : {}), ...(req.enabled && req.commit ? { commit: req.commit } : {}) }, decodeItemResult, signal),
     toggleMember: (req, signal) => post(`${BASE}/toggle`, { id: req.id, members: [req.memberId], enabled: req.enabled }, decodeItemResult, signal),
