@@ -16,14 +16,13 @@ import { join } from 'node:path';
 // lives in core/skills-repo.mjs — the LLM-sources registry and
 // kb/install-project-skills.mjs need the same resolution, and importing it
 // from here made registry.mjs ↔ skill-library.mjs a real import cycle.
-import { listSources, snapshotSource, BUILTIN_ID, seedBuiltinOnce, readFrontmatterNameDesc } from '../../llm-sources/registry.mjs';
+import { listSources, snapshotSource, BUILTIN_ID, seedBuiltinOnce, readFrontmatterNameDesc, skillFamilyDirs } from '../../llm-sources/registry.mjs';
 import { listEnabled, listDisabledItems, itemKey } from '../../llm-sources/state.mjs';
 import { gateFor } from '../extensions/gate.mjs';
 import { activeInstalled } from '../extensions/installed-runtime.mjs';
 
 // Families NOT already surfaced via /kb/agent/catalog (which covers
 // agent-globals + agent-tools). These are the "all the other skills".
-const LIBRARY_FAMILIES = ['skills', 'runtime'];
 
 // Keyed by userId (each user's enabled-sources set differs) — a single
 // shared slot here would leak one user's catalog (including which private
@@ -66,13 +65,13 @@ export function listSkillLibrary(userId, { gate } = {}) {
     // Skipped BEFORE the first-wins dedupe, so a same-id skill in a later
     // enabled source can stand in for the one the user turned off.
     const disabled = userId ? listDisabledItems(userId, src.id) : new Set();
-    for (const family of LIBRARY_FAMILIES) {
+    for (const { family, dir: familyDir } of skillFamilyDirs(src.location)) {
       let entries;
-      try { entries = readdirSync(join(src.location, family), { withFileTypes: true }); }
+      try { entries = readdirSync(familyDir, { withFileTypes: true }); }
       catch { continue; }
       for (const e of entries) {
         if (!e.isDirectory()) continue;
-        const skillMd = join(src.location, family, e.name, 'SKILL.md');
+        const skillMd = join(familyDir, e.name, 'SKILL.md');
         const id = `${family}/${e.name}`;
         if (seenIds.has(id)) continue; // duplicate across enabled sources — first enabled source wins
         const fm = readFrontmatterNameDesc(skillMd);

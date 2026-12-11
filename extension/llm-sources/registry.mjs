@@ -25,7 +25,7 @@
 // Cloned sources: <sourcesDir>/<id>/  (siblings to plugins/)
 
 import { existsSync, readFileSync, renameSync, mkdirSync, readdirSync, rmSync, statSync, realpathSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
 import { execFile } from 'node:child_process';
@@ -103,7 +103,7 @@ export function isValidLlmSource(dir) {
   try {
     if (!existsSync(dir)) return false;
     if (existsSync(join(dir, 'registry.yaml'))) return true;
-    if (existsSync(join(dir, '.claude-plugin', 'plugin.json')) && existsSync(join(dir, 'skills'))) return true;
+    if (existsSync(join(dir, '.claude-plugin', 'plugin.json')) && skillFamilyDirs(dir).some((f) => existsSync(f.dir))) return true;
     if (existsSync(join(dir, AGENTS_FAMILY))) return true;
     if (existsSync(join(dir, COMMANDS_FAMILY))) return true;
     if (existsSync(join(dir, TEMPLATES_FAMILY))) return true;
@@ -176,10 +176,34 @@ export function readFrontmatterNameDesc(file) {
   }
 }
 
+// A plugin manifest's `skills` entry: './'-relative folders, nested allowed ('./.claude/skills/'), no '..'.
+const MANIFEST_SKILLS_RE = /^\.\/(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+\/?$/;
+
+/**
+ * The folders a source keeps its skills in: skills/ and runtime/, plus every folder its Claude plugin manifest names
+ * in `skills` (string or array), which is where many published kits put them (e.g. './.claude/skills/'). A manifest
+ * folder counts only when its real path stays inside the source. Every reader of a source's skills walks this list.
+ */
+export function skillFamilyDirs(dir) {
+  const out = LIBRARY_FAMILIES.map((family) => ({ family, dir: join(dir, family) }));
+  const declared = readBoundedJson(join(dir, '.claude-plugin', 'plugin.json'))?.skills;
+  for (const rel of [].concat(declared ?? [])) {
+    if (typeof rel !== 'string' || !MANIFEST_SKILLS_RE.test(rel) || rel.split('/').includes('..')) continue;
+    const abs = join(dir, rel.replace(/\/$/, ''));
+    if (out.some((f) => f.dir === abs)) continue;
+    try {
+      const root = realpathSync(dir);
+      const real = realpathSync(abs);
+      if (real === root || !real.startsWith(root + sep)) continue;
+    } catch { continue; }
+    out.push({ family: 'skills', dir: abs });
+  }
+  return out;
+}
+
 export function countDiscoverySkills(dir) {
   let n = 0;
-  for (const fam of LIBRARY_FAMILIES) {
-    const d = join(dir, fam);
+  for (const { dir: d } of skillFamilyDirs(dir)) {
     if (!existsSync(d)) continue;
     let entries;
     try { entries = readdirSync(d, { withFileTypes: true }); } catch { continue; }
@@ -198,8 +222,7 @@ export function countDiscoverySkills(dir) {
 // includes it — a list that omitted it would contradict its own count).
 function listDiscoverySkills(dir) {
   const skills = [];
-  for (const fam of LIBRARY_FAMILIES) {
-    const d = join(dir, fam);
+  for (const { dir: d } of skillFamilyDirs(dir)) {
     if (!existsSync(d)) continue;
     let entries;
     try { entries = readdirSync(d, { withFileTypes: true }); } catch { continue; }
@@ -220,12 +243,12 @@ function listDiscoverySkills(dir) {
 /** Relative paths of skill files whose frontmatter cannot be read (listDiscoverySkills still shows them under their folder name). */
 export function invalidDiscoverySkills(dir) {
   const bad = [];
-  for (const fam of LIBRARY_FAMILIES) {
+  for (const { dir: d } of skillFamilyDirs(dir)) {
     let entries;
-    try { entries = readdirSync(join(dir, fam), { withFileTypes: true }); } catch { continue; }
+    try { entries = readdirSync(d, { withFileTypes: true }); } catch { continue; }
     for (const e of entries) {
-      const file = join(dir, fam, e.name, 'SKILL.md');
-      if (bad.length < MAX_DISCOVERY_ENTRIES && e.isDirectory() && existsSync(file) && !readFrontmatterNameDesc(file)) bad.push(`${fam}/${e.name}/SKILL.md`);
+      const file = join(d, e.name, 'SKILL.md');
+      if (bad.length < MAX_DISCOVERY_ENTRIES && e.isDirectory() && existsSync(file) && !readFrontmatterNameDesc(file)) bad.push(relative(dir, file).split(sep).join('/'));
     }
   }
   return bad;

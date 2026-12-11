@@ -24,7 +24,7 @@ const { readRegistry, writeRegistry, isValidLlmSource, seedBuiltinOnce,
   countDiscoveryAgents, listDiscoveryAgents, countDiscoveryHooks, listDiscoveryHooks,
   countDiscoveryCommands, listDiscoveryCommands, countDiscoveryTemplates, listDiscoveryTemplates,
   countDiscoveryMcpServers, listDiscoveryMcpServers,
-  sourceDiscoveryDetail } =
+  sourceDiscoveryDetail, invalidDiscoverySkills } =
   await import('../llm-sources/registry.mjs');
 const { listEnabled } = await import('../llm-sources/state.mjs');
 
@@ -123,6 +123,30 @@ test('countDiscoverySkills counts skills/ + runtime/ SKILL.md', () => {
   fs.writeFileSync(path.join(fakeRepo, 'runtime', 'rt', 'SKILL.md'),
     '---\nname: rt\ndescription: r\n---\n\n# rt\n');
   assert.equal(countDiscoverySkills(fakeRepo), 2);
+});
+
+test('a plugin manifest that puts its skills in ./.claude/skills/ is read there (git skill kits)', () => {
+  const kit = path.join(tmpRoot, 'kit-claude-skills');
+  for (const n of ['modeling', 'rigging']) {
+    fs.mkdirSync(path.join(kit, '.claude', 'skills', n), { recursive: true });
+    fs.writeFileSync(path.join(kit, '.claude', 'skills', n, 'SKILL.md'), `---\nname: ${n}\ndescription: d\n---\n`);
+  }
+  fs.mkdirSync(path.join(kit, '.claude', 'skills', 'broken'), { recursive: true });
+  fs.writeFileSync(path.join(kit, '.claude', 'skills', 'broken', 'SKILL.md'), 'no frontmatter');
+  fs.mkdirSync(path.join(kit, '.claude-plugin'), { recursive: true });
+  fs.writeFileSync(path.join(kit, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'kit', skills: './.claude/skills/' }));
+  assert.ok(isValidLlmSource(kit));
+  assert.equal(countDiscoverySkills(kit), 3);
+  assert.deepEqual(invalidDiscoverySkills(kit), ['.claude/skills/broken/SKILL.md']);
+  // A manifest path that leaves the kit (traversal, or a symlink to elsewhere) is ignored.
+  const outside = path.join(tmpRoot, 'outside-skills');
+  fs.mkdirSync(path.join(outside, 'leak'), { recursive: true });
+  fs.writeFileSync(path.join(outside, 'leak', 'SKILL.md'), '---\nname: leak\ndescription: d\n---\n');
+  fs.symlinkSync(outside, path.join(kit, 'linked'));
+  for (const skills of ['../outside-skills', './linked', './.claude/../../outside-skills', ['./linked']]) {
+    fs.writeFileSync(path.join(kit, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'kit', skills }));
+    assert.equal(countDiscoverySkills(kit), 0, JSON.stringify(skills));
+  }
 });
 
 test('countDiscoveryAgents + listDiscoveryAgents read agents/*.md frontmatter', () => {
