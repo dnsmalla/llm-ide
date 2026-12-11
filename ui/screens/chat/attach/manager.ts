@@ -37,7 +37,7 @@ export interface AttachmentItem {
   id: string;
   /** What the user sees and the core receives as `path`: a file name, a project-relative path, or `note: title`. */
   label: string;
-  source: "file" | "project" | "note";
+  source: "file" | "project" | "note" | "clipboard";
   kind: "text" | "image";
   status: AttachStatus;
   /** 0..1 while reading. */
@@ -252,6 +252,43 @@ export class AttachmentManager {
     } catch {
       if (!e.removed) this.fail(e, "The file could not be read.");
     }
+  }
+
+  /** Images pasted from the clipboard: browser Files, read directly (no native dialog or handle). */
+  async addClipboardImages(files: readonly File[]): Promise<void> {
+    if (this.disposed) return;
+    for (const file of files) {
+      if (this.disposed) return;
+      // Some clipboards hand over an image file with an empty MIME; the magic-byte sniff below decides.
+      if (file.type !== "" && (!file.type.startsWith("image/") || file.type === "image/svg+xml")) {
+        this.notice(`${safeFileName(file.name)} is not a supported image (png, jpeg, gif, webp).`);
+        continue;
+      }
+      if (file.size > MAX_IMAGE_BYTES) { this.notice(`${safeFileName(file.name)} is larger than the 4.5 MB the model accepts.`); continue; }
+      const images = this.entries.filter((x) => x.item.kind === "image" && x.item.status !== "error");
+      if (images.length >= MAX_IMAGES) { this.notice(`At most ${MAX_IMAGES} images per message.`); continue; }
+      const e = this.add(safeFileName(file.name || "pasted-image.png"), "clipboard", file.size);
+      if (!e) continue;
+      try {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        if (e.removed) continue;
+        const mime = sniffImage(bytes);
+        if (mime === null) { this.fail(e, "Not a supported image (png, jpeg, gif, webp)."); continue; }
+        if (bytes.length > MAX_IMAGE_BYTES) { this.fail(e, "The image is larger than the 4.5 MB the model accepts."); continue; }
+        const content = imageContent(mime, bytes);
+        const b64 = content.length - content.indexOf("\n") - 1;
+        const used = this.entries.reduce((n, x) => n + (x !== e ? x.base64Chars : 0), 0);
+        if (b64 > MAX_IMAGE_BASE64_CHARS || used + b64 > MAX_IMAGES_TOTAL_BASE64_CHARS) { this.fail(e, "The images in this message are too large in total."); continue; }
+        e.content = content;
+        e.base64Chars = b64;
+        let previewUrl: string | null = null;
+        try { previewUrl = this.deps.blobs ? this.deps.blobs.create(bytes, mime) : null; } catch { previewUrl = null; }
+        this.patch(e, { status: "ready", progress: 1, kind: "image", previewUrl });
+      } catch {
+        if (!e.removed) this.fail(e, "The pasted image could not be read.");
+      }
+    }
+    this.emit();
   }
 
   /** A note excerpt: text only, `note: <title>` as its label. */

@@ -354,6 +354,10 @@ export function ExplorerScreen({ active, projectRoot, mode, onOpenServerFolder, 
 
   const chatFits = dockFits(viewportW, width);
   const chatVisible = chatDock.open && chatFits;
+  // The file the user selected in the tree (not only the open tab) is the chat's suggested attachment. A selected
+  // folder falls back to the active file tab; nothing is attached if neither names a file.
+  const selectedChatPath = [...snap.selection.paths].find((path) => findEntry(snap, path)?.kind === "file")
+    ?? (snap.tabs.activeId && findEntry(snap, snap.tabs.activeId)?.kind === "file" ? snap.tabs.activeId : null);
   useEffect(() => {
     if (!projectRoot) return; // the no-project cards below render no chat dock, so there is no state to announce
     globalThis.dispatchEvent?.(new CustomEvent("llmide:code-assistant-state", { detail: { open: chatVisible, fits: chatFits } }));
@@ -521,7 +525,7 @@ export function ExplorerScreen({ active, projectRoot, mode, onOpenServerFolder, 
             onWidthChange={(w) => setChatDock((d) => ({ ...d, width: clampDockWidth(w, viewportW, width) }))}
           />
           <aside id="ex-chat-dock" className="ex-chat" style={{ width: chatWidth }} aria-label="Code Assistant">
-            <ChatDockSlot surface="explorer" active={active} projectRoot={projectRoot} initialPath={snap.tabs.activeId && findEntry(snap, snap.tabs.activeId)?.kind === "file" ? snap.tabs.activeId : null} onCollapse={() => setChatDock((d) => ({ ...d, open: false }))} />
+            <ChatDockSlot surface="explorer" active={active} projectRoot={projectRoot} initialPath={selectedChatPath} onCollapse={() => setChatDock((d) => ({ ...d, open: false }))} />
           </aside>
         </>
       )}

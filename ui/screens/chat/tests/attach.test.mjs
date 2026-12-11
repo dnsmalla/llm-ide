@@ -54,6 +54,23 @@ test("codec: image sniffing, UTF-8 head decoding, base64", () => {
   assert.equal(c.safeFileName(""), "file");
 });
 
+test("paste: a clipboard screenshot becomes an image attachment without a host dialog", async () => {
+  const bytes = PNG(64);
+  const file = { name: "screenshot.png", type: "image/png", size: bytes.length, arrayBuffer: async () => bytes.buffer };
+  const b = blobs();
+  const m = new c.AttachmentManager({ host: null, project: null, blobs: b });
+  await m.addClipboardImages([file]);
+  const [it] = m.getItems();
+  assert.equal(it.source, "clipboard");
+  assert.equal(it.kind, "image");
+  assert.equal(it.status, "ready");
+  assert.equal(it.label, "screenshot.png");
+  assert.deepEqual(b.made, ["image/png"]);
+  const wire = m.consume();
+  assert.equal(wire.length, 1);
+  assert.match(wire[0].content, /^\[binary:image\/png\]\n/);
+});
+
 test("pick: a text file is read, labelled by its name (never a path), handle released at once", async () => {
   const { host, log } = fakeHost([{ name: "/Users/me/notes.md", bytes: utf8("# Notes\nhello"), mime: "text/markdown" }]);
   const m = mgr(host);

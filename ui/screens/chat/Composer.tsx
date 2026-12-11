@@ -326,6 +326,7 @@ export function Composer(p: ComposerProps) {
         {...p.extras?.textareaProps}
         className="chat-textarea" aria-label="Message" rows={3} value={p.draft} placeholder={p.busy ? "Type to queue the next message" : COMPOSER_PLACEHOLDER}
         onChange={(e) => p.onDraft(e.target.value)}
+        onPaste={(e) => p.extras?.onPaste(e)}
         onCompositionStart={guard.onCompositionStart} onCompositionEnd={guard.onCompositionEnd}
         onKeyDown={(e) => {
           // Keys that belong to the input method (commit/cancel a conversion) do nothing here: no send, no menu pick, no Stop.

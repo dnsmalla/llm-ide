@@ -1,6 +1,6 @@
 // Glue between the pure ComposerModel and the Composer: one model + attachment manager per mounted composer
 // (the chat screen keys the composer by chat id, so switching chats disposes the old one and cancels its reads).
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react";
 import { AttachmentManager, browserBlobs, type AttachHost, type BlobUrls, type WireAttachment } from "../attach/manager";
 import type { AttachmentRegistry } from "../attach/registry";
 import type { ProjectFs } from "../mentions/project-fs";
@@ -55,6 +55,8 @@ export interface ExtrasOptions {
 export interface ComposerExtras {
   /** Runs before the composer's own key handling; true = the key was handled here. */
   onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>): boolean;
+  /** A screenshot pasted into the textarea becomes an image attachment; plain text is left to the textarea. */
+  onPaste(e: ClipboardEvent<HTMLTextAreaElement>): void;
   textareaProps: Record<string, string | boolean | undefined>;
   menu: ReactNode;
   chips: ReactNode;
@@ -98,6 +100,24 @@ export function useComposerExtras(o: ExtrasOptions): ComposerExtras {
     if (services.initialPath) void attachments.seedProjectFile(services.initialPath);
   }, [services.initialPath, attachments]);
 
+  const onPaste = useCallback((e: ClipboardEvent<HTMLTextAreaElement>): void => {
+    const data = e.clipboardData;
+    if (!data) return;
+    const files = [...data.files];
+    if (files.length === 0) {
+      for (const item of data.items ?? []) {
+        if (item.kind === "file") {
+          const f = item.getAsFile();
+          if (f) files.push(f);
+        }
+      }
+    }
+    const images = files.filter((f) => (f.type === "" || f.type.startsWith("image/")) && f.type !== "image/svg+xml");
+    if (images.length === 0) return;
+    e.preventDefault();
+    void attachments.addClipboardImages(images);
+  }, [attachments]);
+
   const onKeyDown = useCallback((e: KeyboardEvent<HTMLTextAreaElement>): boolean => {
     if (e.nativeEvent.isComposing) return false;
     const s = model.getState();
@@ -139,6 +159,7 @@ export function useComposerExtras(o: ExtrasOptions): ComposerExtras {
   const activeId = open && st.view.items.length ? optionId(menuId, st.view.selected) : undefined;
   return {
     onKeyDown,
+    onPaste,
     textareaProps: {
       role: "combobox", "aria-autocomplete": "list", "aria-expanded": open, "aria-controls": open ? menuId : undefined, "aria-activedescendant": activeId,
     },
