@@ -22,11 +22,13 @@ export interface ApprovalsPanelProps {
   decide: (req: DecideRequest) => Promise<DecisionResult>;
   /** S-L hook: plan cards rendered above the approvals, inside the same region. */
   extra?: ReactNode;
+  /** No lasting rule can be saved here (a locked Controller run): "always-allow" is refused and never reaches the core. */
+  noRules?: boolean;
 }
 
 const NEXT_UP = 5;
 
-export function ApprovalsPanel({ state, projectRoot: openRoot, decide, extra }: ApprovalsPanelProps) {
+export function ApprovalsPanel({ state, projectRoot: openRoot, decide: decideCore, extra, noRules = false }: ApprovalsPanelProps) {
   // The core scopes rules and checks edits to the turn's root. Unknown (a reattached turn) stays null: nothing is then inside it.
   const projectRoot = state.turnWorkspaceRoot !== undefined ? state.turnWorkspaceRoot : openRoot;
   const rootMoved = state.turnWorkspaceRoot !== undefined && state.turnWorkspaceRoot !== null && openRoot !== null && openRoot !== state.turnWorkspaceRoot;
@@ -57,6 +59,7 @@ export function ApprovalsPanel({ state, projectRoot: openRoot, decide, extra }: 
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
+  const decide = useCallback((req: DecideRequest) => noRules && req.action === "always-allow" ? Promise.resolve<DecisionResult>({ ok: false, code: "rules_disabled", message: "Rules cannot be saved here.", permanent: true }) : decideCore(req), [decideCore, noRules]);
   const decider = useMemo(() => makeDecider({ getUi: () => uiRef.current, getPending: () => pendingRef.current, dispatch, decide }), [decide]);
   const send = decider.send;
   const onShowBatch = useCallback((members: PendingApproval[]) => showMembers(dispatch, members), []);
@@ -84,7 +87,7 @@ export function ApprovalsPanel({ state, projectRoot: openRoot, decide, extra }: 
       {head && head.kind === "ToolApproval" && (
         <ApprovalCard
           key={head.requestId} approval={head} ui={ui.cards[head.requestId]} projectRoot={projectRoot} position={position} total={pending.length}
-          batch={group} turnClosed={turnClosed} batchProgress={batchProgress} cardRef={(n) => { cardEl.current = n; }}
+          batch={group} turnClosed={turnClosed} batchProgress={batchProgress} noRules={noRules} cardRef={(n) => { cardEl.current = n; }}
           onDecide={(action: ToolAction, feedback) => { void send(head, { action, feedback }); }}
           onConfirmRule={(on) => dispatch({ type: "confirm_rule", requestId: head.requestId, on })}
           onShowBatch={onShowBatch} onBatch={(members) => void onBatch(members)}

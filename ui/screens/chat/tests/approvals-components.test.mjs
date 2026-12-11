@@ -76,6 +76,24 @@ test("ApprovalCard: confirming a saved rule shows the exact rule, scope and wher
   assert.ok(!/>Allow once</.test(out), "the single-click choices are replaced by the confirmation");
 });
 
+test("ApprovalCard: noRules hides every rule choice and the rule confirmation; without it they show", () => {
+  const sug = { suggestion: { scope: "project", toolName: "Bash", pattern: "git status" } };
+  const on = html(h(A.ApprovalCard, cardProps(bash("r1", "git status", sug), { noRules: true })));
+  assert.match(on, />Allow once</);
+  assert.match(on, />Deny</);
+  assert.ok(!/Always allow|Alt\+A|Alt\+S/.test(on), "no rule button or shortcut");
+  const confirming = html(h(A.ApprovalCard, cardProps(bash("r1", "git status", sug), { noRules: true, ui: { phase: "idle", error: null, shown: "d", confirmingRule: true } })));
+  assert.ok(!/Save rule and allow|This will save a rule/.test(confirming));
+  assert.match(confirming, />Allow once</);
+  assert.match(html(h(A.ApprovalCard, cardProps(bash("r1", "git status", sug)))), /Always allow &quot;git status&quot; here/);
+});
+
+test("ApprovalsPanel: noRules refuses always-allow before the core and still passes allow", async () => {
+  const src = readFileSync(join(CHAT, "approvals/ApprovalsPanel.tsx"), "utf8");
+  assert.match(src, /noRules && req\.action === "always-allow"/);
+  assert.match(src, /noRules=\{noRules\}/);
+});
+
 test("ApprovalCard: session grant for edits is worded as this chat only", () => {
   const e = tool("r1", "Edit", { filePath: "/p/a.ts", oldString: "a", newString: "b" }, { suggestion: { scope: "session", toolName: "Edit" } });
   assert.match(html(h(A.ApprovalCard, cardProps(e))), />Allow all edits in this chat</);

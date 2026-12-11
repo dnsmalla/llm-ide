@@ -98,7 +98,7 @@ function StatusPill({ label, tone }: { label: string; tone: Tone }): ReactNode {
 function AgentApprovals({ chatId }: { chatId: string }): ReactNode {
   const rt = chatRuntime("chat");
   const state = useChatState(rt.controller, chatId);
-  return <ApprovalsPanel state={state} projectRoot={rt.root.current} decide={(req) => rt.controller.decide(chatId, req)} />;
+  return <ApprovalsPanel noRules state={state} projectRoot={rt.root.current} decide={(req) => rt.controller.decide(chatId, req)} />;
 }
 
 export default function ControllerScreen({ projectRoot, active = true }: Pick<SectionProps, "projectRoot"> & Partial<Pick<SectionProps, "active">>): ReactNode {

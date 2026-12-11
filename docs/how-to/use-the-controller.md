@@ -4,7 +4,7 @@ This page is for people who use the desktop app. It explains what the Controller
 
 ## What the Controller is
 
-The Controller is the Controller tab of the Task screen in the desktop app. You first talk the goal through with the AI, then press Start once. The app asks a model for a plan, checks the whole plan, and then runs it step by step. It asks you nothing on the way, except that an agent step can ask for approval (see below); that approval appears on the Controller screen.
+The Controller is the Controller tab of the Task screen in the desktop app. You first talk the goal through with the AI, then press Start once. The app asks a model for a plan, checks the whole plan, and then runs it step by step. It asks you nothing on the way, except that an agent step can ask for approval (see below); that approval appears on the Controller screen, where you can allow it once or deny it but cannot save a rule.
 
 The Controller works in local mode and in SSH server mode. It is not in the iPhone app, the web app or the Chrome extension. Only one run can go at a time.
 

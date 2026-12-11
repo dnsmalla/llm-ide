@@ -34,6 +34,8 @@ export interface ApprovalCardProps {
   cardRef?: (el: HTMLElement | null) => void;
   /** Dwell before decisions are accepted (default DWELL_MS; 0 = immediately, for tests). */
   dwellMs?: number;
+  /** No lasting rule can be saved from this card (a locked Controller run): allow once or deny only. */
+  noRules?: boolean;
 }
 
 /** The Bash command being approved, when the call carries one. */
@@ -44,7 +46,7 @@ const commandOf = (a: PendingApproval): string | null => {
 
 const FOCUSABLE = "button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [tabindex='0']";
 
-export function ApprovalCard({ approval, ui, projectRoot, position, total, batch, turnClosed, onDecide, onConfirmRule, onBatch, onShowBatch, reviewedInitial = null, batchProgress, cardRef, dwellMs = DWELL_MS }: ApprovalCardProps) {
+export function ApprovalCard({ approval, ui, projectRoot, position, total, batch, turnClosed, onDecide, onConfirmRule, onBatch, onShowBatch, reviewedInitial = null, batchProgress, cardRef, dwellMs = DWELL_MS, noRules = false }: ApprovalCardProps) {
   const [note, setNote] = useState("");
   // The batch is frozen when the review opens: what is listed here is exactly what "Allow" decides, even if the queue grows meanwhile.
   const [reviewed, setReviewed] = useState<PendingApproval[] | null>(reviewedInitial);
@@ -63,10 +65,10 @@ export function ApprovalCard({ approval, ui, projectRoot, position, total, batch
   const phase = ui?.phase ?? "idle";
   const locked = clicked || !armed || turnClosed || phase === "submitting" || phase === "expired" || batchProgress !== null;
   useEffect(() => { if (phase === "failed") setClicked(false); }, [phase]);
-  const decide = (action: ToolAction, feedback?: string) => { if (locked) return; setClicked(true); onDecide(action, feedback); };
+  const decide = (action: ToolAction, feedback?: string) => { if (locked || (noRules && action === "always-allow")) return; setClicked(true); onDecide(action, feedback); };
   const title = toolTitle(approval.toolName);
-  const sessionRule = rule.ok && rule.view.scope === "session" ? rule.view : null;
-  const projectRule = rule.ok && rule.view.scope === "project" ? rule.view : null;
+  const sessionRule = !noRules && rule.ok && rule.view.scope === "session" ? rule.view : null;
+  const projectRule = !noRules && rule.ok && rule.view.scope === "project" ? rule.view : null;
 
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
     if (e.key === "Tab" && el.current) {
@@ -102,7 +104,7 @@ export function ApprovalCard({ approval, ui, projectRoot, position, total, batch
       <ArgsPreview preview={preview} />
       {ui?.error && <p role="alert" className="chat-error">{ui.error}{phase === "failed" ? " Nothing was allowed. Choose again to retry." : ""}</p>}
 
-      {ui?.confirmingRule && rule.ok && (
+      {!noRules && ui?.confirmingRule && rule.ok && (
         <div role="group" aria-label="Confirm saved rule" className="appr-rule">
           <p><strong>This will save a rule.</strong> It lets the assistant do the following without asking:</p>
           <p className="appr-exact">{rule.view.exact}</p>
@@ -114,7 +116,7 @@ export function ApprovalCard({ approval, ui, projectRoot, position, total, batch
         </div>
       )}
 
-      {!ui?.confirmingRule && (
+      {(noRules || !ui?.confirmingRule) && (
         <>
           <div className="appr-actions">
             <button type="button" className="chat-btn chat-primary" disabled={locked} aria-keyshortcuts="Alt+Y" title="Alt+Y" onClick={() => decide("allow")}>Allow once</button>
