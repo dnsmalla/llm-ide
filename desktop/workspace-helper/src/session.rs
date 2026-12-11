@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use llmide_workspace_core::git::git_binary;
 use llmide_workspace_core::loops::jobs::JobReq;
-use llmide_workspace_core::paths::checked_root;
+use llmide_workspace_core::paths::{checked_root, overlaps_dir};
 use llmide_workspace_core::project::clone::{self, CloneRequest, Credential, Token};
 use llmide_workspace_core::search::{self, Query, Searches};
 use llmide_workspace_core::trash::{OsTrash, Trasher};
@@ -434,7 +434,22 @@ fn confined(root: PathBuf) -> R<PathBuf> {
     if !root.starts_with(&home) {
         return err("outside_home", "the project folder is no longer inside the server user's home folder");
     }
+    refuse_server_dir(&root, &home)?;
     Ok(root)
+}
+
+/// The server's own install under home: the core's code, data.db and the redeem key.
+pub const SERVER_DIR: &str = ".llmide-server";
+
+/// Refuses a project root (canonical) in or around the server's install, the server-side twin of the desktop's
+/// data-folder overlap rule: the page's project-rooted file commands could otherwise rewrite the core it runs.
+pub fn refuse_server_dir(root: &Path, home: &Path) -> R<()> {
+    let dir = home.join(SERVER_DIR);
+    let dir = fs::canonicalize(&dir).unwrap_or(dir);
+    if overlaps_dir(root, &dir) {
+        return err("server_folder", "the LLM-IDE server's own folder cannot be opened as a project");
+    }
+    Ok(())
 }
 
 /// The home folder from `$HOME`, canonical. Unset or unusable is `no_home`: the rules cannot be applied without it.

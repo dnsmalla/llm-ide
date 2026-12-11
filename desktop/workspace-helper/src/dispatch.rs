@@ -692,6 +692,18 @@ mod tests {
     }
 
     #[test]
+    fn open_and_create_refuse_the_server_install() {
+        let mut f = Fixture::new("server-dir");
+        std::fs::create_dir_all(f.home.join(".llmide-server/current/core")).unwrap();
+        for (id, root) in [(1, "~/.llmide-server"), (2, "~/.llmide-server/current")] {
+            let line = json!({"id": id, "cmd": "open", "args": {"root": root}}).to_string();
+            assert_eq!(code_of(&f.call(&line)), "server_folder", "{root}");
+        }
+        assert_eq!(code_of(&f.call(&create_line(3, "~/.llmide-server", "Alpha"))), "server_folder");
+        assert!(!f.home.join(".llmide-server/Alpha").exists(), "a refused create wrote nothing");
+    }
+
+    #[test]
     fn open_accepts_odd_names_and_refuses_newline() {
         let mut f = Fixture::new("odd-names");
         for name in ["a b", "日本", "-x"] {

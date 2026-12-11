@@ -35,6 +35,7 @@ pub fn create(parent_raw: &str, name_raw: &str) -> R<Value> {
     let name = scaffold::validate_name(name_raw).map_err(|message| FsError { code: "invalid_name", message })?;
     let home = home_root()?;
     let parent = home_path(parent_raw)?;
+    crate::session::refuse_server_dir(&parent.join(&name), &home)?;
     let created = scaffold::create_project(&parent, &name, &home).map_err(scaffold_error)?;
     to_value(&ProjectCreated {
         root: created.root.to_string_lossy().into_owned(),
