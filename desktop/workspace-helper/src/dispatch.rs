@@ -155,9 +155,7 @@ fn run_command(session: &mut Session, req: &Request) -> R<Value> {
         _ if notes_table::is_notes_command(cmd) => {
             let project = notes_project(session)?;
             if project.is_none() {
-                if let Some(root) = args.get("root").and_then(Value::as_str) {
-                    not_server_dir(root)?;
-                }
+                notes_root_allowed(args)?;
             }
             // Why: a note write runs here on the worker, while a Doc Gen revision can run on its own thread in the same
             // llm-doc folder. Both take the mutation guard, so one cannot rename between the other's steps. The delete
@@ -189,6 +187,14 @@ fn not_server_dir(raw: &str) -> R<()> {
         return Ok(());
     }
     crate::session::refuse_server_dir(&real, &home)
+}
+
+/// A notes call with no folder open names its folder in `root`; that folder may not be the server's install.
+fn notes_root_allowed(args: &Value) -> R<()> {
+    match args.get("root").and_then(Value::as_str) {
+        Some(root) => not_server_dir(root),
+        None => Ok(()),
+    }
 }
 
 /// Writes one Doc Gen document into a server folder. Relative folders are refused before the core sees them.
@@ -247,6 +253,13 @@ pub fn run_in_background(session: &Session, req: Request) {
     } else {
         None
     };
+    // The notes reads that run here name their folder in `root` when none is open; the same rule as on the worker.
+    if root.is_none() && notes_table::is_notes_command(&req.cmd) {
+        if let Err(e) = notes_root_allowed(&req.args) {
+            session.out.send(&err_response(id, e.code, &e.message));
+            return;
+        }
+    }
     let out = Arc::clone(&session.out);
     let jobs = Arc::clone(&session.jobs);
     // Counted from before the thread starts, so a stop that begins now waits for this command as well.

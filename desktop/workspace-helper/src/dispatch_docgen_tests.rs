@@ -132,3 +132,16 @@ fn two_revisions_naming_one_hash_cannot_both_win() {
         hash = winners[0]["ok"]["hash"].as_str().unwrap().to_string();
     }
 }
+
+#[test]
+fn background_notes_reads_and_docgen_writes_refuse_the_server_install() {
+    let f = Fixture::new("bg-server-dir");
+    let data = f.home.join(".llmide-server/data");
+    std::fs::create_dir_all(&data).unwrap();
+    for (id, cmd) in [(1, "notes_list"), (2, "notes_heads")] {
+        let line = json!({"id": id, "cmd": cmd, "args": {"root": data.to_string_lossy()}}).to_string();
+        assert_eq!(code_of(&write_call(&f, &line)), "server_folder", "{cmd}");
+    }
+    assert_eq!(code_of(&write_call(&f, &docgen_write_line(3, &data, "plan", "# plan", None))), "server_folder");
+    assert!(!data.join("plan.md").exists(), "a refused write wrote nothing");
+}
