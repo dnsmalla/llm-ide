@@ -122,7 +122,14 @@ const EVERYONE_RE = /\b(?:everyone|everybody|all of you|you all|y'all|each of yo
  */
 export function forEveryone(question: string, attendees: readonly string[] = []): boolean {
   const text = question.toLowerCase();
-  return EVERYONE_RE.test(question) && !attendees.some((name) => text.includes(name.toLowerCase()));
+  // Match a whole attendee name, not a word inside another ("Code" in "codebase") or a plural.
+  const namesOne = attendees.some((name) => {
+    const n = name.trim().toLowerCase();
+    if (!n) return false;
+    const escaped = n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(^|[^\\p{L}\\p{N}_])${escaped}(?=$|[^\\p{L}\\p{N}_])`, 'iu').test(text);
+  });
+  return EVERYONE_RE.test(question) && !namesOne;
 }
 
 /** The answer of the task route for one question (extension/agents/tasks/status-meeting.mjs answerQuestion). Throws the task's own words when it failed. */
@@ -162,7 +169,8 @@ export function transcriptLines(messages: readonly ChatMessage[]): string[] {
 function withStatus(m: Pick<ChatMessage, "status" | "text">): string {
   if (!m.status) return m.text;
   const label = STATUS_LABEL[m.status];
-  return m.text.startsWith(`${label}.`) ? m.text : `(${label}) ${m.text}`;
+  const prefix = `(${label})`;
+  return m.text.startsWith(`${label}.`) || m.text.startsWith(prefix) || m.text.startsWith(`${label}:`) ? m.text : `${prefix} ${m.text}`;
 }
 
 /** The meeting so far that goes with a question: the newest lines, however long the chat has grown. */

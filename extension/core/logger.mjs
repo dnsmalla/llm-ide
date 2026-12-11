@@ -183,12 +183,16 @@ export const logger = {
 
 /**
  * A request URL safe to log: the values of query parameters that carry a credential (an OAuth callback's `code`, a
- * token or secret) are replaced, so a log file in a backup or bug report holds no live authorization code. `state` is
- * kept: without the code it grants nothing, and issue filters use it (`?state=open`).
+ * token or secret) are replaced, so a log file in a backup or bug report holds no live authorization code. OAuth
+ * `state` is redacted on auth paths only; issue filters use `?state=open` and must stay readable in `/kb/issues`.
  */
 export function urlForLog(url) {
-  return String(url ?? '').replace(
-    /([?&;](?:code|token|access_token|refresh_token|id_token|client_secret|password|api_key|key)=)[^&;#]*/gi, '$1[redacted]');
+  const raw = String(url ?? '');
+  const path = raw.split(/[?#]/, 1)[0];
+  const state = /^\/(?:auth|oauth2?)(?:\/|$)/i.test(path) ? '|state' : '';
+  return raw.replace(
+    new RegExp(`([?&;](?:code|token|access_token|refresh_token|id_token|client_secret|password|api_key|key${state})=)[^&;#]*`, 'gi'),
+    '$1[redacted]');
 }
 
 export function newRequestId() {

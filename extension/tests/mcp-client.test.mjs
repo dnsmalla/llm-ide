@@ -22,7 +22,7 @@ const { getSecret, setSecret } = await import('../server/vault.mjs');
 const {
   VaultOAuthProvider, mcpRedirectUri, startMcpAuthorization, finishMcpAuthorization,
   isMcpConnected, withMcpSession, testMcpConnection, disconnectMcp, refreshStaleMcpTokens,
-  parseToolResult, chunkText, fetchMcpItems, markMcpSeen, MAX_ITEM_CHARS,
+  putMcpState, getMcpState, parseToolResult, chunkText, fetchMcpItems, markMcpSeen, MAX_ITEM_CHARS,
 } = await import('../connectors/mcp-client.mjs');
 const { defaultMcpItemMapper } = await import('../connectors/mcp-connector-defs.mjs');
 const { _setPinnedFetchForTests } = await import('../server/pinned-fetch.mjs');
@@ -632,6 +632,16 @@ test('disconnect forgets tokens, client and issuer', async (t) => {
   await disconnectMcp(db, user.id, def);
   assert.equal(isMcpConnected(db, user.id, def), false);
   assert.equal(getSecret(db, user.id, 'mcp.miro.issuer') || '', '');
+});
+
+test('disconnect invalidates a sign-in still open in the browser', async () => {
+  const db = kb.getDb();
+  const user = newUser();
+  const def = defFor({ url: 'https://mcp.example.test/mcp' });
+  putMcpState('pending-state', { userId: user.id, connectorId: def.id });
+  assert.ok(getMcpState('pending-state'));
+  await disconnectMcp(db, user.id, def);
+  assert.equal(getMcpState('pending-state'), undefined, 'the callback can no longer save tokens');
 });
 
 test('two turns starting together refresh a sign-in once (a rotated refresh token is never posted twice)', async () => {

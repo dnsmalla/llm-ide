@@ -131,6 +131,7 @@ test("a question that names an agent is that agent's, even with 'everyone' in it
   assert.equal(forEveryone("Everyone's docs are stale, right, Docs agent?", here), false);
   assert.equal(forEveryone("What do the rest of you think?", here), true);
   assert.equal(forEveryone("Anyone else?", here), true);
+  assert.equal(forEveryone("What do you all think about the codebase?", here), true, "a word inside another agent's name is not a mention");
 });
 
 test("with the user as Moderator the round's first turn still names the agent it waits for", () => {
@@ -147,6 +148,8 @@ test("the saved and heard lines keep each agent's checked status; history is the
   assert.equal(transcriptLines(s.messages).at(-1), "Code agent\t(Warning) Three files wait to be committed.");
   s = chatReducer(chatReducer(s, { type: "ask", text: "Again?", to: "Code agent" }), { type: "reply", reply: reply() });
   assert.equal(transcriptLines(s.messages).at(-1), "Code agent\tWarning. Three files wait.", "a read-out answer already opens with the word");
+  s = chatReducer(chatReducer(s, { type: "ask", text: "Third?", to: "Code agent" }), { type: "reply", reply: reply({ text: "(Warning) Already labelled." }) });
+  assert.equal(transcriptLines(s.messages).at(-1), "Code agent\t(Warning) Already labelled.", "an existing status prefix is not doubled");
   const long = Array.from({ length: MAX_SAVED_LINES + 30 }, (_, i) => ({ ...s.messages[1], id: i + 1, text: `line ${i}` }));
   const heard = historyLines(long);
   assert.equal(heard.length, MAX_HISTORY_LINES);

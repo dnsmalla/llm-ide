@@ -38,8 +38,9 @@ const DEVICE_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 const VIRTUAL_IFACE_RE = /^(docker|br-|veth|vmnet|vboxnet|virbr|vEthernet)/i;
 
-/** The IPv4s a phone can dial for the pairing QR, best first: Tailscale (100.64.0.0/10, works across networks, as the
- *  Mac prefers it), then LAN, then container/VM bridges. Never loopback, link-local 169.254 or IPv6. */
+/** The IPv4s a phone can dial for the pairing QR or `host.addresses`, best first: Tailscale (100.64.0.0/10, works
+ *  across networks, as the Mac prefers it), then LAN, then container/VM bridges. Never loopback, link-local 169.254
+ *  or IPv6. The phone keeps only the private ones; a public address is offered for a host bound to one. */
 export function pairingAddresses(ifaces = networkInterfaces()) {
   const rank = (name, ip) => (isTailscaleAddress(ip) ? 0 : VIRTUAL_IFACE_RE.test(name) ? 2 : 1);
   const out = [];

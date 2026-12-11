@@ -258,6 +258,13 @@ export function getMcpState(state) {
   if (Date.now() - v.createdAt > STATE_TTL_MS) { _states.delete(state); return undefined; }
   return v;
 }
+/** Forget pending browser sign-ins for this user and MCP server, so a callback after Sign out cannot restore tokens. */
+export function dropMcpStatesFor(userId, connectorId) {
+  for (const [key, value] of _states) {
+    if (value.userId === userId && value.connectorId === connectorId) _states.delete(key);
+  }
+}
+
 export function completeMcpState(state, patch) {
   const v = _states.get(state);
   if (v) _states.set(state, { ...v, ...patch });
@@ -316,6 +323,8 @@ export function isMcpConnected(db, userId, def) {
  * save fresh tokens after the clear and undo the sign-out, so it is awaited first.
  */
 export async function disconnectMcp(db, userId, def) {
+  // Invalidate a browser sign-in still open: its callback must not save tokens after this Sign out.
+  dropMcpStatesFor(userId, def.id);
   await refreshing.get(refreshKey(userId, def));
   new VaultOAuthProvider({ db, userId, def }).invalidateCredentials('all');
   setSecret(db, userId, issuerKey(def.id), '');
