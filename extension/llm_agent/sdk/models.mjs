@@ -171,7 +171,9 @@ export function cachedAdaptiveThinking(userId, modelId) {
 }
 
 function cachedRow(userId, modelId) {
-  const { key } = resolveAnthropicKey(userId);
+  let key;
+  try { ({ key } = resolveAnthropicKey(userId)); } catch { return null; } // unreadable key: the turn itself says so
+
   const models = cache.get(cacheKeyFor(key, userId))?.models;
   if (!Array.isArray(models)) return null;
   // Same fallback as the Mac's AIModel.baseId, so a saved pick that names the

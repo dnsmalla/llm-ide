@@ -3,7 +3,7 @@
 // planner/risk/code-sync don't each grow their own subtle copy.
 
 import { readFileSync } from 'node:fs';
-import { getSecret } from '../server/vault.mjs';
+import { getSecret, isVaultError, claudeKeyUnreadable } from '../server/vault.mjs';
 import { getDb } from '../kb/db.mjs';
 import { logger } from '../core/logger.mjs';
 import { redactWithKey } from '../core/redact-secrets.mjs';
@@ -1003,7 +1003,8 @@ async function _readAnthropicStream(response, onChunk, signal, onUsage) {
 function safeLookupApiKey(userId) {
   try {
     return getSecret(getDb(), userId, 'claude.apiKey');
-  } catch {
+  } catch (err) {
+    if (isVaultError(err)) throw claudeKeyUnreadable(err); // a stored key: never silently swap credentials
     return null;
   }
 }

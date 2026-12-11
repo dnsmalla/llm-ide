@@ -755,6 +755,19 @@ test('resolveAnthropicKey: env fallback and vault precedence', async () => {
   }
 });
 
+test('resolveAnthropicKey: a stored key that cannot be decrypted stops, never falls back to the operator key', async () => {
+  const prev = process.env.ANTHROPIC_API_KEY;
+  process.env.ANTHROPIC_API_KEY = 'sk-ant-operator';
+  const u = registerUser(getDb(), { email: 'v2-damaged-key@example.com', password: 'CorrectHorseBattery', displayName: 't' });
+  getDb().prepare('INSERT INTO user_secrets (user_id, secret_key, ciphertext) VALUES (?, ?, ?)').run(String(u.id), 'claude.apiKey', Buffer.alloc(64, 7));
+  try {
+    assert.throws(() => resolveAnthropicKey(u.id), { code: 'KEY_UNREADABLE' });
+  } finally {
+    if (prev === undefined) delete process.env.ANTHROPIC_API_KEY;
+    else process.env.ANTHROPIC_API_KEY = prev;
+  }
+});
+
 // --- runAgentV2Turn: the turn runner + approval round-trip --------------------
 
 // Per-user engine homes (spec §6, amended): every KEYED v2 turn composes

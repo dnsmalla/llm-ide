@@ -46,6 +46,17 @@ export function isVaultError(err) {
   return Boolean(err && (err.__isVaultError || err?.code === 'VAULT_ERROR'));
 }
 
+/**
+ * The user's stored Claude API key exists but cannot be decrypted (vault key changed, damaged row). Callers stop
+ * here: running the call on the operator's key or CLI login instead would bill the operator and bypass the user's
+ * own quota without anyone seeing it.
+ */
+export function claudeKeyUnreadable(cause) {
+  return Object.assign(new Error('Your saved Claude API key cannot be read. Save it again in Settings → Models.', { cause }), {
+    code: 'KEY_UNREADABLE',
+  });
+}
+
 function deriveDataKey(userId) {
   const master = Buffer.from(config.vaultKey);
   return crypto.hkdfSync('sha256', master, Buffer.from(String(userId)), Buffer.from('llmide-vault-v1'), 32);

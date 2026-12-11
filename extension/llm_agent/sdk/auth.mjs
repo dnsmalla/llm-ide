@@ -10,7 +10,7 @@
 import path from 'node:path';
 import { config } from '../../core/config.mjs';
 import { getDb } from '../../kb/db.mjs';
-import { getSecret } from '../../server/vault.mjs';
+import { getSecret, isVaultError, claudeKeyUnreadable } from '../../server/vault.mjs';
 
 // --- Auth: per-user vault key first, operator env as fallback -------------
 // (Moved here from the retired spike-engine.mjs — the v2 runner and the Loop
@@ -21,8 +21,9 @@ export function resolveAnthropicKey(userId) {
     try {
       const key = getSecret(getDb(), userId, 'claude.apiKey');
       if (key) return { key, source: 'vault' };
-    } catch {
-      // Vault miss/unavailable — fall through to the environment.
+    } catch (err) {
+      if (isVaultError(err)) throw claudeKeyUnreadable(err); // a stored key: never silently swap credentials
+      // Vault unavailable (no database) — fall through to the environment.
     }
   }
   if (process.env.ANTHROPIC_API_KEY) return { key: process.env.ANTHROPIC_API_KEY, source: 'env' };
