@@ -1,5 +1,5 @@
-// The Connections panes of the Library: Email, Slack, Box, Repositories and the connector catalog (with
-// MCP-backed connectors such as Miro). Each pane is a form over the typed actions in source-actions.ts and the
+// The Connections panes of the Library: Email, Google, Slack, Box, Miro (MCP-backed), Repositories and the
+// "Add a connector" catalog. Each pane is a form over the typed actions in source-actions.ts and the
 // ingest runners in ingest.ts; secrets are write-only fields that go straight to the core's vault.
 //
 // Rules the panes keep:
@@ -9,7 +9,7 @@
 //  - Destructive actions (disconnect, remove) ask first and say exactly what is and is not deleted.
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Form, isImeKey, StatusBanner } from "@llmide/ui-kit";
-import type { LibraryExtension } from "../LibraryNav";
+import { CONNECTOR_CATALOG_ID, type LibraryExtension } from "../LibraryNav";
 import { Dialog } from "../write/Dialog";
 import { useCancellableTask, type CancellableTask } from "../../../kit/src/cancellable-task.ts";
 import type { WriteHost } from "../write/write-host.ts";
@@ -43,6 +43,8 @@ export interface PaneEnv {
   openAuth?: (url: string) => Promise<boolean>;
   /** True when a notes folder is chosen (Gmail notes cannot be saved without one). Unset: not checked. */
   hasNotesRoot?: () => Promise<boolean>;
+  /** Called after a connector was added to or removed from the Library, so the sidebar re-reads its rows. */
+  onConnectorsChanged?: () => void;
 }
 
 // ---- shared pieces ---------------------------------------------------------------------------
@@ -929,133 +931,165 @@ export function ReposPane({ env }: { env: PaneEnv }): ReactNode {
   );
 }
 
-// ---- Connector catalog (MCP-backed) ----------------------------------------------------------
+// ---- Connector catalog -----------------------------------------------------------------------
 
+/** The ＋ window: only connectors not yet in the Library, each with Add. Added ones get a sidebar row instead. */
 export function ConnectorsPane({ env, initialCatalog }: { env: PaneEnv; initialCatalog?: CatalogEntry[] }): ReactNode {
   const [catalog, setCatalog] = useState<CatalogEntry[] | null>(initialCatalog ?? null);
   const [n, setN] = useState(0);
   const [info, setInfo] = useState<string | null>(null);
-  const [progress, setProgress] = useState<Record<string, FetchProgress>>({});
-  const [tools, setTools] = useState<Record<string, string[]>>({});
-  const [removing, setRemoving] = useState<CatalogEntry | null>(null);
-  const [signingOut, setSigningOut] = useState<CatalogEntry | null>(null);
   const task = useTask();
   const load = useTask();
   useEffect(() => {
     void load.run(async (signal) => setCatalog(await listCatalog(env.core, signal)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [env.core, n]);
-  const connect = (e: CatalogEntry): void => {
+  const addable = catalog?.filter((e) => !e.selected) ?? null;
+  return (
+    <div className="lib-pane" role="region" aria-label="Connector catalog">
+      <h2>Add a connector</h2>
+      <p className="lib-muted">{T.CATALOG_INTRO}</p>
+      {catalog === null && !load.error && <p className="lib-muted" role="status">Loading…</p>}
+      <ErrorLine task={load} what="the connector list" />
+      {addable && addable.length === 0 && <p className="lib-muted">{T.CATALOG_ALL_ADDED}</p>}
+      {addable && addable.length > 0 && (
+        <ul className="lib-items" aria-label="Connectors" style={{ gap: "var(--tok-space-md)" }}>
+          {addable.map((e) => (
+            <li key={e.id} style={{ display: "block", width: "100%" }}>
+              <section className="lib-pane-section" aria-label={e.name}>
+                <h3>{e.name}</h3>
+                <p>{e.description}</p>
+                {e.docsUrl && (
+                  <button type="button" className="lib-link-btn" onClick={() => void env.openExternal(e.docsUrl!).catch(() => setInfo("Opening links is not available yet."))}>
+                    Documentation
+                  </button>
+                )}
+                {!e.pipelineReady && <p className="lib-muted">{T.NOT_READY}</p>}
+                <div className="lib-editor-bar">
+                  <button
+                    type="button"
+                    className="lib-btn"
+                    disabled={task.busy}
+                    onClick={() =>
+                      void task.run(async (signal) => {
+                        await selectConnector(env.core, e.id, true, signal);
+                        setInfo(`${e.name} was added. Set it up from its row in the sidebar.`);
+                        setN((x) => x + 1);
+                        env.onConnectorsChanged?.();
+                      })
+                    }
+                  >
+                    Add to Library
+                  </button>
+                </div>
+              </section>
+            </li>
+          ))}
+        </ul>
+      )}
+      {info && <StatusBanner severity="info" message={info} onDismiss={() => setInfo(null)} />}
+      <ErrorLine task={task} what="the connector" />
+    </div>
+  );
+}
+
+/** Hides an added connector's sidebar row again (a visibility setting only; see CATALOG_SELECTION_NOTE). */
+export function RemoveFromLibrary({ env, ids, name }: { env: PaneEnv; ids: readonly string[]; name: string }): ReactNode {
+  const [asking, setAsking] = useState(false);
+  const task = useTask();
+  return (
+    <section className="lib-pane-section" aria-label={`Remove ${name} from the Library`}>
+      <div className="lib-editor-bar">
+        <button type="button" className="lib-btn" disabled={task.busy} onClick={() => setAsking(true)}>
+          Remove from Library…
+        </button>
+      </div>
+      <ErrorLine task={task} what="the connector" />
+      {asking && (
+        <ConfirmDialog
+          title={`Remove ${name} from your Library?`}
+          message={T.CATALOG_SELECTION_NOTE}
+          confirmLabel="Remove from Library"
+          busy={task.busy}
+          onClose={() => setAsking(false)}
+          onConfirm={() =>
+            void task.run(async (signal) => {
+              // Google is two ids: re-read the rows even when the second removal failed.
+              try { for (const id of ids) await selectConnector(env.core, id, false, signal); }
+              finally { env.onConnectorsChanged?.(); }
+              setAsking(false);
+            })
+          }
+        />
+      )}
+    </section>
+  );
+}
+
+/** Miro: the MCP-backed connector, signed in through the provider's remote MCP server. */
+export function MiroPane({ env }: { env: PaneEnv }): ReactNode {
+  const id = "miro";
+  const name = "Miro";
+  const [info, setInfo] = useState<string | null>(null);
+  const [progress, setProgress] = useState<FetchProgress | null>(null);
+  const [tools, setTools] = useState<string[] | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
+  const task = useTask();
+  const connect = (): void => {
     void task.run(async (signal) => {
-      const s = await mcpStart(env.core, e.id, signal);
+      const s = await mcpStart(env.core, id, signal);
       if (!s.alreadyConnected && s.authUrl) {
         await env.openExternal(s.authUrl);
-        setInfo(`Finish signing in to ${e.name} in your browser. This window waits for up to 5 minutes.`);
-        await pollUntil(async () => ((await mcpStatus(env.core, e.id, s.state, signal)).connected ? true : null), { intervalMs: 2000, maxMs: 300_000, signal });
+        setInfo(`Finish signing in to ${name} in your browser. This window waits for up to 5 minutes.`);
+        await pollUntil(async () => ((await mcpStatus(env.core, id, s.state, signal)).connected ? true : null), { intervalMs: 2000, maxMs: 300_000, signal });
       }
-      setInfo(`Connected to ${e.name}.`);
+      setInfo(`Connected to ${name}.`);
     });
   };
   return (
-    <div className="lib-pane" role="region" aria-label="Connector catalog">
-      <h2>Connectors</h2>
-      <p className="lib-muted">{T.CATALOG_INTRO}</p>
-      <p className="lib-muted">{T.CATALOG_SELECTION_NOTE}</p>
-      {catalog === null && !load.error && <p className="lib-muted" role="status">Loading…</p>}
-      <ErrorLine task={load} what="the connector list" />
-      {catalog && (
-        <ul className="lib-items" aria-label="Connectors" style={{ gap: "var(--tok-space-md)" }}>
-          {catalog.map((e) => {
-            const p = progress[e.id];
-            // Only the MCP-backed connectors (Miro today) get the MCP buttons; the rest are set up in their own pane.
-            const mcpReady = e.pipelineReady && e.authKind === "miro-oauth";
-            return (
-              <li key={e.id} style={{ display: "block", width: "100%" }}>
-                <section className="lib-pane-section" aria-label={e.name}>
-                  <h3>
-                    {e.name} <span className="lib-badge" data-state={e.selected ? "ok" : "off"}>{e.selected ? "Shown" : "Hidden"}</span>
-                  </h3>
-                  <p>{e.description}</p>
-                  {e.docsUrl && (
-                    <button type="button" className="lib-link-btn" onClick={() => void env.openExternal(e.docsUrl!).catch(() => setInfo("Opening links is not available yet."))}>
-                      Documentation
-                    </button>
-                  )}
-                  {!e.pipelineReady && <p className="lib-muted">{T.NOT_READY}</p>}
-                  {e.id === "box" && <p className="lib-muted">Set up in the Box pane.</p>}
-                  {e.id === "slack" && <p className="lib-muted">Set up in the Slack pane.</p>}
-                  {(e.id === "gdrive" || e.id === "gcal") && <p className="lib-muted">Set up in the Google pane.</p>}
-                  <div className="lib-editor-bar">
-                    {e.selected ? (
-                      <button type="button" className="lib-btn" disabled={task.busy} onClick={() => setRemoving(e)}>
-                        Remove from Library…
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="lib-btn"
-                        disabled={task.busy}
-                        onClick={() =>
-                          void task.run(async (signal) => {
-                            await selectConnector(env.core, e.id, true, signal);
-                            setN((x) => x + 1);
-                          })
-                        }
-                      >
-                        Add to Library
-                      </button>
-                    )}
-                    {e.selected && mcpReady && (
-                      <>
-                        <button type="button" className="lib-btn" disabled={task.busy} onClick={() => connect(e)}>
-                          Connect
-                        </button>
-                        <button
-                          type="button"
-                          className="lib-btn"
-                          disabled={task.busy}
-                          onClick={() =>
-                            void task.run(async (signal) => {
-                              const r = await mcpTest(env.core, e.id, signal);
-                              setTools((t) => ({ ...t, [e.id]: r.tools }));
-                            })
-                          }
-                        >
-                          Test connection
-                        </button>
-                        <button type="button" className="lib-btn" disabled={task.busy} onClick={() => setSigningOut(e)}>
-                          Sign out…
-                        </button>
-                        <button
-                          type="button"
-                          className="lib-btn lib-btn-primary"
-                          disabled={task.busy}
-                          onClick={() =>
-                            void task.run(async (signal) => {
-                              const set = (pp: FetchProgress): void => setProgress((m) => ({ ...m, [e.id]: pp }));
-                              set(await fetchMcp(e.id, { core: env.core, write: env.write, signal, onProgress: set, now: env.now }));
-                            })
-                          }
-                        >
-                          Fetch now
-                        </button>
-                      </>
-                    )}
-                  </div>
-                  {e.selected && mcpReady && <p className="lib-muted">{T.MCP_UNVERIFIED}</p>}
-                  {tools[e.id] && (
-                    <p className="lib-muted" role="status">
-                      Tools offered: {tools[e.id]!.length === 0 ? "none reported" : tools[e.id]!.join(", ")}
-                    </p>
-                  )}
-                  {p && p.phase !== "idle" && <FetchStatus p={p} onStop={task.stop} busy={task.busy} />}
-                  {p?.phase === "error" && p.error && <StatusBanner severity="error" message={`${sourceErrorText(p.error, e.name)}${p.serverCode ? ` (${p.serverCode})` : ""}`} />}
-                </section>
-              </li>
-            );
-          })}
-        </ul>
+    <div className="lib-pane" role="region" aria-label={name}>
+      <h2>{name}</h2>
+      <p className="lib-muted">Fetch board text content (stickies, text items) into llm-doc notes.</p>
+      <div className="lib-editor-bar">
+        <button type="button" className="lib-btn" disabled={task.busy} onClick={connect}>
+          Connect
+        </button>
+        <button
+          type="button"
+          className="lib-btn"
+          disabled={task.busy}
+          onClick={() =>
+            void task.run(async (signal) => {
+              setTools((await mcpTest(env.core, id, signal)).tools);
+            })
+          }
+        >
+          Test connection
+        </button>
+        <button type="button" className="lib-btn" disabled={task.busy} onClick={() => setSigningOut(true)}>
+          Sign out…
+        </button>
+        <button
+          type="button"
+          className="lib-btn lib-btn-primary"
+          disabled={task.busy}
+          onClick={() =>
+            void task.run(async (signal) => {
+              setProgress(await fetchMcp(id, { core: env.core, write: env.write, signal, onProgress: setProgress, now: env.now }));
+            })
+          }
+        >
+          Fetch now
+        </button>
+      </div>
+      <p className="lib-muted">{T.MCP_UNVERIFIED}</p>
+      {tools && (
+        <p className="lib-muted" role="status">
+          Tools offered: {tools.length === 0 ? "none reported" : tools.join(", ")}
+        </p>
       )}
+      {progress && progress.phase !== "idle" && <FetchStatus p={progress} onStop={task.stop} busy={task.busy} />}
+      {progress?.phase === "error" && progress.error && <StatusBanner severity="error" message={`${sourceErrorText(progress.error, name)}${progress.serverCode ? ` (${progress.serverCode})` : ""}`} />}
       {task.busy && (
         <button type="button" className="lib-link-btn" onClick={task.stop}>
           Stop
@@ -1065,33 +1099,17 @@ export function ConnectorsPane({ env, initialCatalog }: { env: PaneEnv; initialC
       <ErrorLine task={task} what="the connector" />
       {signingOut && (
         <ConfirmDialog
-          title={`Sign out of ${signingOut.name}?`}
+          title={`Sign out of ${name}?`}
           message={T.DISCONNECT_TEXT.mcp}
           confirmLabel="Sign out"
           busy={task.busy}
-          onClose={() => setSigningOut(null)}
+          onClose={() => setSigningOut(false)}
           onConfirm={() =>
             void task.run(async (signal) => {
-              await mcpDisconnect(env.core, signingOut.id, signal);
-              setSigningOut(null);
-              setTools((t) => ({ ...t, [signingOut.id]: [] }));
-              setInfo(`Signed out of ${signingOut.name}.`);
-            })
-          }
-        />
-      )}
-      {removing && (
-        <ConfirmDialog
-          title={`Remove ${removing.name} from your Library?`}
-          message={T.CATALOG_SELECTION_NOTE}
-          confirmLabel="Remove from Library"
-          busy={task.busy}
-          onClose={() => setRemoving(null)}
-          onConfirm={() =>
-            void task.run(async (signal) => {
-              await selectConnector(env.core, removing.id, false, signal);
-              setRemoving(null);
-              setN((x) => x + 1);
+              await mcpDisconnect(env.core, id, signal);
+              setSigningOut(false);
+              setTools([]);
+              setInfo(`Signed out of ${name}.`);
             })
           }
         />
@@ -1102,14 +1120,25 @@ export function ConnectorsPane({ env, initialCatalog }: { env: PaneEnv; initialC
 
 // ---- entry list ------------------------------------------------------------------------------
 
-/** The "Connections" group of the Library sidebar. */
-export function sourceConnections(env: PaneEnv): LibraryExtension[] {
+/**
+ * The "Connectors" group of the Library sidebar. Email and Repositories are always there; Google, Slack, Box and
+ * Miro only once added through the ＋ window (`added` = the user's added catalog ids; null = not known, show all).
+ */
+export function sourceConnections(env: PaneEnv, added: ReadonlySet<string> | null = null): LibraryExtension[] {
+  const has = (...ids: string[]): boolean => added === null || ids.some((id) => added.has(id));
+  const removable = (pane: ReactNode, ids: string[], name: string): ReactNode => (
+    <>
+      {pane}
+      <RemoveFromLibrary env={env} ids={ids} name={name} />
+    </>
+  );
   return [
     { id: "src-email", label: "Email", render: () => <EmailPane env={env} /> },
-    { id: "src-google", label: "Google", render: () => <GooglePane env={env} gmailCard={<GmailEasyCard env={env} />} /> },
-    { id: "src-slack", label: "Slack", render: () => <SlackPane env={env} /> },
-    { id: "src-box", label: "Box", render: () => <BoxPane env={env} /> },
+    ...(has("gdrive", "gcal") ? [{ id: "src-google", label: "Google", render: () => removable(<GooglePane env={env} gmailCard={<GmailEasyCard env={env} />} />, ["gdrive", "gcal"], "Google") }] : []),
+    ...(has("slack") ? [{ id: "src-slack", label: "Slack", render: () => removable(<SlackPane env={env} />, ["slack"], "Slack") }] : []),
+    ...(has("box") ? [{ id: "src-box", label: "Box", render: () => removable(<BoxPane env={env} />, ["box"], "Box") }] : []),
+    ...(has("miro") ? [{ id: "src-miro", label: "Miro", render: () => removable(<MiroPane env={env} />, ["miro"], "Miro") }] : []),
     { id: "src-repos", label: "Repositories", render: () => <ReposPane env={env} /> },
-    { id: "src-connectors", label: "Connectors", render: () => <ConnectorsPane env={env} /> },
+    { id: CONNECTOR_CATALOG_ID, label: "Add a connector", render: () => <ConnectorsPane env={env} /> },
   ];
 }

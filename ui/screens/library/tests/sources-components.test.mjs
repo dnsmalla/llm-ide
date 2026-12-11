@@ -18,11 +18,11 @@ const mkEnv = () => {
 };
 const count = (s, re) => (s.match(re) ?? []).length;
 
-test("connection entries: six panes with stable ids, and the nav shows them under Connectors", async () => {
+test("connection entries: seven panes with stable ids (all rows while the added set is unknown), and the nav shows them under Connectors", async () => {
   const env = mkEnv();
   const list = L.sourceConnections(env);
-  assert.deepEqual(list.map((x) => x.label), ["Email", "Google", "Slack", "Box", "Repositories", "Connectors"]);
-  assert.equal(new Set(list.map((x) => x.id)).size, 6);
+  assert.deepEqual(list.map((x) => x.label), ["Email", "Google", "Slack", "Box", "Miro", "Repositories", "Add a connector"]);
+  assert.equal(new Set(list.map((x) => x.id)).size, 7);
   assert.ok(list.every((x) => typeof x.render === "function"));
   const host = new L.FakeHost();
   host.add("source/meetings/2026/10/a.md", L.meetingText(1));
@@ -31,7 +31,10 @@ test("connection entries: six panes with stable ids, and the nav shows them unde
   await L.settle(store);
   const out = html(h(L.LibraryScreen, { store, host, connections: list }));
   assert.match(out, /<h3 class="lib-nav-group"[^>]*>[\s\S]*?Connectors[\s\S]*?<\/h3>/);
-  for (const label of ["Email", "Google", "Slack", "Box", "Repositories", "Connectors"]) assert.match(out, new RegExp(`<span class="lib-nav-label">${label}</span>`));
+  for (const label of ["Email", "Google", "Slack", "Box", "Miro", "Repositories"]) assert.match(out, new RegExp(`<button[^>]*class="lib-nav-item"[^>]*><span class="lib-nav-label">${label}</span>`));
+  // The catalog is not a row: the group's ＋ opens it.
+  assert.ok(!/class="lib-nav-item"[^>]*><span class="lib-nav-label">Add a connector<\/span>/.test(out));
+  assert.match(out, /aria-label="Add a connector"/);
   const none = html(h(L.LibraryScreen, { store, host }));
   assert.ok(!/Connectors[\s\S]*?<\/h3>/.test(none));
 });
@@ -90,7 +93,7 @@ test("slack, box, repos, connectors panes: regions, honest patterns, disabled-un
   const cats = html(h(L.ConnectorsPane, { env }));
   assert.match(cats, /aria-label="Connector catalog"/);
   assert.match(cats, /does not give it access to anything/);
-  assert.match(cats, /does not sign you out, delete credentials, or stop fetching/);
+  assert.match(cats, /<h2>Add a connector<\/h2>/);
 });
 
 test("secret field: saved state shows a badge and no value; replace wording; problems are announced", () => {
@@ -129,11 +132,24 @@ test("created hook: notes created by a fetch reach the list store without a resc
   assert.equal(store.getSnapshot().records.length, 1, "a refused create changes nothing");
 });
 
-test("catalog: Google rows point to the Google pane; only Miro gets the MCP buttons", () => {
-  const row = (id, authKind) => ({ id, name: id, description: "", authKind, docsUrl: null, pipelineReady: true, selected: true });
-  const out = html(h(L.ConnectorsPane, { env: mkEnv(), initialCatalog: [row("gdrive", "google-oauth"), row("miro", "miro-oauth")] }));
-  const [g, m] = out.split('aria-label="miro"');
-  assert.match(g, /Set up in the Google pane\./);
-  assert.ok(!/>Connect<|Test connection|Fetch now/.test(g));
-  assert.match(m, />Connect<[\s\S]*Test connection[\s\S]*Fetch now/);
+test("catalog lists only connectors not yet added; Miro's own pane has the MCP buttons", () => {
+  const row = (id, selected) => ({ id, name: id, description: "", authKind: "x", docsUrl: null, pipelineReady: true, selected });
+  const out = html(h(L.ConnectorsPane, { env: mkEnv(), initialCatalog: [row("gdrive", false), row("box", true)] }));
+  assert.match(out, /aria-label="gdrive"[\s\S]*>Add to Library</);
+  assert.ok(!/aria-label="box"|Remove from Library/.test(out), "an added connector is not offered again");
+  const all = html(h(L.ConnectorsPane, { env: mkEnv(), initialCatalog: [row("box", true)] }));
+  assert.match(all, /Every connector is already in your Library/);
+  const miro = html(h(L.MiroPane, { env: mkEnv() }));
+  assert.match(miro, />Connect<[\s\S]*Test connection[\s\S]*Sign out…[\s\S]*Fetch now/);
+});
+
+test("connection rows follow what was added; added rows carry Remove from Library", () => {
+  const labels = (added) => L.sourceConnections(mkEnv(), added).map((x) => x.label);
+  assert.deepEqual(labels(new Set()), ["Email", "Repositories", "Add a connector"]);
+  assert.deepEqual(labels(new Set(["gcal", "box"])), ["Email", "Google", "Box", "Repositories", "Add a connector"]);
+  assert.deepEqual(labels(new Set(["slack", "miro"])), ["Email", "Slack", "Miro", "Repositories", "Add a connector"]);
+  const box = L.sourceConnections(mkEnv(), new Set(["box"])).find((x) => x.label === "Box");
+  assert.match(html(box.render()), />Remove from Library…<\/button>/);
+  const email = L.sourceConnections(mkEnv(), new Set()).find((x) => x.label === "Email");
+  assert.ok(!/Remove from Library/.test(html(email.render())), "Email is always there");
 });

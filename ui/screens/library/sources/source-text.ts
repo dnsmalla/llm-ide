@@ -26,7 +26,8 @@ export const REPOS_INTRO =
 export const GITHUB_NOTE = "GitHub issues use the GitHub token saved in Settings. Nothing is written to your notes folder.";
 
 export const CATALOG_INTRO =
-  "Connectors you can add. Adding one only shows its card in your Library; it does not give it access to anything.";
+  "Connectors you can add. Adding one gives it a row in the sidebar, where you set it up; adding alone does not give it access to anything.";
+export const CATALOG_ALL_ADDED = "Every connector is already in your Library. Its row in the sidebar has the setup and a Remove button.";
 export const CATALOG_SELECTION_NOTE =
   "Removing a connector hides its card. It does not sign you out, delete credentials, or stop fetching: if a sign-in is still saved, fetching keeps working until you disconnect it at the provider or in the core.";
 export const MCP_UNVERIFIED = "Unverified tools: this connector's tool names and result shapes have not been checked against the live service. Use Test connection to see the tools it really offers; imported notes may be plainer than expected.";

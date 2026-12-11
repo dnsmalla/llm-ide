@@ -185,8 +185,8 @@ test("disconnect dialog: typed confirm, explains revoke, purge and the Google pe
 
 test("connections list: Google sits next to Email; the email pane no longer offers the legacy Google sign-in", () => {
   const list = L.sourceConnections(mkEnv());
-  assert.deepEqual(list.map((x) => x.label), ["Email", "Google", "Slack", "Box", "Repositories", "Connectors"]);
-  assert.equal(new Set(list.map((x) => x.id)).size, 6);
+  assert.deepEqual(list.map((x) => x.label), ["Email", "Google", "Slack", "Box", "Miro", "Repositories", "Add a connector"]);
+  assert.equal(new Set(list.map((x) => x.id)).size, 7);
   assert.ok(list.find((x) => x.id === "src-google"));
   assert.equal(L.formatWhen("not a date"), null);
   assert.equal(L.formatWhen(null), null);

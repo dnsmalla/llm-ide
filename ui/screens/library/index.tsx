@@ -21,6 +21,7 @@ import { problemStore } from "./extensions/problems.ts";
 import { sourcesCoreFrom, summarizeCoreFrom } from "./sources/adapter.ts";
 import { withCreatedHook } from "./sources/created-hook.ts";
 import { sourceConnections } from "./sources/SourcePanes";
+import { listCatalog } from "./sources/source-actions.ts";
 import { createWriteHost } from "./write/write-host.ts";
 import { projectMutations } from "./project-ops.ts";
 import { chooseServerNotesFolder, exportFileFor } from "./local-actions.ts";
@@ -85,7 +86,7 @@ export default function Library({ active, projectRoot, mode }: SectionProps) {
     let who = shellCore.getSnapshot().user?.id ?? null;
     const offSession = shellCore.subscribe(() => {
       const now = shellCore.getSnapshot().user?.id ?? null;
-      if (now !== who) { who = now; problemStore.reset(); }
+      if (now !== who) { who = now; problemStore.reset(); setConnectorsN((n) => n + 1); }
     });
     const offProject = shellBus.subscribe("project-changed", () => problemStore.reset());
     return () => { offSession(); offProject(); };
@@ -93,12 +94,23 @@ export default function Library({ active, projectRoot, mode }: SectionProps) {
   const loadExtensionCounts = useMemo(() => extensionCounter(shellCore), []);
   // The write side exists only inside the desktop app (it needs the notes_write host commands).
   const available = shellHost.isAvailable();
+  const sourcesCore = useMemo(() => sourcesCoreFrom(shellCore), []);
+  // The catalog connectors the user added: they decide which connector rows the sidebar shows (null = unknown, all).
+  const [added, setAdded] = useState<ReadonlySet<string> | null>(null);
+  const [connectorsN, setConnectorsN] = useState(0);
+  useEffect(() => {
+    if (!available) return undefined;
+    const ac = new AbortController();
+    listCatalog(sourcesCore, ac.signal).then((c) => setAdded(new Set(c.filter((e) => e.selected).map((e) => e.id))), () => {});
+    return () => ac.abort();
+  }, [available, sourcesCore, connectorsN]);
   const write = useMemo(() => (available ? { host: writeHost, summarize: summarizeCoreFrom(shellCore) } : null), [available, writeHost]);
   const connections = useMemo(
     () =>
       available
         ? sourceConnections({
-            core: sourcesCoreFrom(shellCore),
+            core: sourcesCore,
+            onConnectorsChanged: () => setConnectorsN((n) => n + 1),
             write: withCreatedHook(writeHost, (saved, text) => store.noteWritten(saved, text)),
             openExternal,
             openAuth,
@@ -107,9 +119,9 @@ export default function Library({ active, projectRoot, mode }: SectionProps) {
               const r = await invokeHost<{ path: string; name: string } | null>("source_pick_folder");
               return r && typeof r.path === "string" ? { path: r.path, name: typeof r.name === "string" ? r.name : "" } : null;
             },
-          })
+          }, added)
         : undefined,
-    [available, writeHost, store],
+    [available, writeHost, store, sourcesCore, added],
   );
   const files = useMemo(
     () => (available

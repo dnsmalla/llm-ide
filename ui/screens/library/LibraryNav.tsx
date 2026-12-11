@@ -7,6 +7,9 @@ import type { NotesRoot } from "./host.ts";
 import type { SectionDef } from "./notes-model.ts";
 import { rebuildMessage, type RebuildProgress } from "./index-rebuild.ts";
 
+/** The connector catalog pane: opened by the ＋ of Sources and Connectors, never listed as a row. */
+export const CONNECTOR_CATALOG_ID = "src-connectors";
+
 /** An Extensions-group entry. S-J supplies `render` to turn a placeholder into a real pane. */
 export interface LibraryExtension {
   id: string;
@@ -111,6 +114,7 @@ export function LibraryNav(p: LibraryNavProps): ReactNode {
       {isSelected(s.id) && p.sectionList ? <li className="lib-nav-notes">{p.sectionList}</li> : null}
     </Fragment>
   ));
+  const connectionRows = (p.connections ?? []).filter((x) => x.id !== CONNECTOR_CATALOG_ID);
   const busy = p.rebuild !== null && ["reading", "scanning", "uploading"].includes(p.rebuild.phase);
   return (
     <nav className="lib-nav" aria-label="Library sections">
@@ -121,7 +125,7 @@ export function LibraryNav(p: LibraryNavProps): ReactNode {
           <RefreshIcon />
         </button>
       </div>
-      <GroupHead id="sources" icon={<WaveIcon />} label="Sources" count={sources.reduce((n, s) => n + (state.counts.get(s.id) ?? 0), 0)} onAdd={() => p.onExtension("connectors")} addLabel="Open connectors to add a source" />
+      <GroupHead id="sources" icon={<WaveIcon />} label="Sources" count={sources.reduce((n, s) => n + (state.counts.get(s.id) ?? 0), 0)} onAdd={() => p.onExtension(CONNECTOR_CATALOG_ID)} addLabel="Add a connector" />
       {open("sources") ? (
         <ul className="lib-nav-list">
           {sectionRows(sources)}
@@ -149,11 +153,11 @@ export function LibraryNav(p: LibraryNavProps): ReactNode {
           </h3>
         </Fragment>
       ))}
-      {p.connections && p.connections.length > 0 && (
+      {connectionRows.length > 0 && (
         <>
-          <GroupHead id="connectors" icon={<WaveIcon />} label="Connectors" count={p.connections.length} onAdd={() => p.onExtension(p.connections![0]?.id ?? "connectors")} addLabel="Open connectors" />
+          <GroupHead id="connectors" icon={<WaveIcon />} label="Connectors" count={connectionRows.length} onAdd={() => p.onExtension(CONNECTOR_CATALOG_ID)} addLabel="Add a connector" />
           {open("connectors") ? <ul className="lib-nav-list">
-            {p.connections.map((x) => {
+            {connectionRows.map((x) => {
               const sel = p.extensionId === x.id;
               return (
                 <li key={x.id}>

@@ -1,4 +1,4 @@
-export { EmailPane, SlackPane, BoxPane, ReposPane, ConnectorsPane, SecretField, ConfirmDialog, sourceConnections } from "../sources/SourcePanes";
+export { EmailPane, SlackPane, BoxPane, ReposPane, ConnectorsPane, MiroPane, SecretField, ConfirmDialog, sourceConnections } from "../sources/SourcePanes";
 export { LibraryScreen } from "../LibraryScreen";
 export { LibraryNav } from "../LibraryNav";
 export { LibraryStore } from "../library-store.ts";
