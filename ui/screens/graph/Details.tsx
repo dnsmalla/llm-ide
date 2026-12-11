@@ -17,6 +17,9 @@ export interface DetailsProps {
   layout: LayoutResult;
   adj: Adjacency;
   node: number;
+  /** The project-relative folder the graph's paths start at ("" = the project; `graphBase`). Null while it is being
+   *  found: no file is read until then, so a repo's file is never reported missing from the project folder. */
+  base?: string | null;
   onSelect: (node: number) => void;
   /** Present only when the node has a project-relative path and the shell can open it. */
   onOpenFile: ((path: string) => void) | null;
@@ -42,8 +45,11 @@ export function readFailure(e: unknown): string {
   return "The file could not be read.";
 }
 
-export function NodeDetails({ model, layout, adj, node, onSelect, onOpenFile, onRegenerate, onClose }: DetailsProps) {
-  const path = model.paths[node];
+export function NodeDetails({ model, layout, adj, node, base = "", onSelect, onOpenFile, onRegenerate, onClose }: DetailsProps) {
+  // A file as the host and the chat know it: from the project folder, not from the scanned repo.
+  const inProject = (p: string) => (base ? `${base}/${p}` : p);
+  const own = model.paths[node];
+  const path = own === null || base === null ? null : inProject(own);
   const meta = model.meta[node];
   const [preview, setPreview] = useState<{ text: string; size: number } | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
@@ -65,7 +71,7 @@ export function NodeDetails({ model, layout, adj, node, onSelect, onOpenFile, on
     items.push({ other: adj.nbr[k], dir: model.from[e] === node ? "out" : "in", kind, conf: model.conf[e], w: edgeWeight(kind, model.conf[e]) });
   }
   items.sort((a, b) => b.w - a.w || a.other - b.other);
-  const neighbourLines = items.slice(0, 8).map((i) => `- ${model.titles[i.other]} (${model.nodeKinds[model.kindOf[i.other]]}, ${i.dir}, ${i.kind})${model.paths[i.other] ? ` at ${model.paths[i.other]}` : ""}`);
+  const neighbourLines = items.slice(0, 8).map((i) => `- ${model.titles[i.other]} (${model.nodeKinds[model.kindOf[i.other]]}, ${i.dir}, ${i.kind})${model.paths[i.other] ? ` at ${inProject(model.paths[i.other] as string)}` : ""}`);
   return (
     <aside className="gr-details" aria-label={`Details for ${model.titles[node]}`}>
       <div className="gr-details-head">

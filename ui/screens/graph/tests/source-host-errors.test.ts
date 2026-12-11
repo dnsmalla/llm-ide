@@ -59,3 +59,20 @@ test("a { code: root_missing } error is not-found, so the next candidate is trie
   assert.equal(seen.length, 2, "not-found moves on to the next candidate");
   assert.equal(failureOf(out).kind, "not-found");
 });
+
+test("graphBase: paths of a graph scanned from code/<repo> resolve under that repo, not the project", async () => {
+  const { graphBase } = await import("../source.ts");
+  const onDisk = new Set(["code/app/src/a.ts", "code/app/src/b.ts", "README.md"]);
+  const invoke = async (_cmd: string, args?: Record<string, unknown>) => {
+    const path = (args?.req as { path: string }).path;
+    if (!onDisk.has(path)) throw { code: "not_found", message: "no such file" };
+    return { status: "too_large" };
+  };
+  const paths = ["src/a.ts", "src/a.ts", null, "src/b.ts"];
+  assert.equal(await graphBase(invoke, paths, ["code/lib", "code/app"]), "code/app");
+  assert.equal(await graphBase(invoke, ["README.md"], ["code/app"]), "", "a graph of the project itself keeps its paths");
+  assert.equal(await graphBase(invoke, ["gone.ts"], ["code/app"]), "", "nothing found: paths are left as they are");
+  onDisk.add("code/app/README.md");
+  assert.equal(await graphBase(invoke, ["README.md", "src/a.ts"], ["code/app"]), "code/app", "a file both folders have does not decide; the deeper path does");
+  assert.equal(await graphBase(async () => { throw new Error("never called"); }, paths, []), "", "no repos: nothing to probe");
+});

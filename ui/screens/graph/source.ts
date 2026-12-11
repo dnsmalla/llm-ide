@@ -38,6 +38,34 @@ export function customGraphPath(input: string): string | null {
   return p !== null && /(^|\/)(graph|graph-code|graph-memory|graph-all)\.json$/.test(p) ? p : null;
 }
 
+/**
+ * The project-relative folder the graph's paths start at ("" = the project). graph-kit writes every path relative to
+ * the folder it scanned, which is one `code/<repo>` of the project when a repo was picked, so a path must be joined to
+ * that folder before the host can read or open it. Picked by where most of a small sample of the paths exist.
+ */
+export async function graphBase(invoke: Invoke, paths: readonly (string | null)[], repos: readonly string[]): Promise<string> {
+  if (repos.length === 0) return "";
+  // Paths with a folder first: a bare `README.md` or `package.json` exists in the project and in every repo.
+  const sample = new Set<string>();
+  for (const deep of [true, false]) {
+    for (const p of paths) {
+      if (sample.size >= 5) break;
+      if (p !== null && p.includes("/") === deep) sample.add(p);
+    }
+  }
+  if (sample.size === 0) return "";
+  // max_bytes 1: the host answers `too_large` for a file that is there and rejects a missing one; no content is read.
+  const exists = (rel: string) => invoke("fs_read_file", { req: { path: rel, max_bytes: 1 } }).then(() => true, () => false);
+  // The folder that holds the most of them; the project wins a tie, and nothing found leaves the paths as they are.
+  let best = "";
+  let bestHits = 0;
+  for (const base of ["", ...repos]) {
+    const hits = (await Promise.all([...sample].map((p) => exists(base ? `${base}/${p}` : p)))).filter(Boolean).length;
+    if (hits > bestHits) { best = base; bestHits = hits; }
+  }
+  return best;
+}
+
 export async function readProjectGraph(invoke: Invoke, root: string | null, rels: readonly string[] = GRAPH_CANDIDATES): Promise<ReadResult> {
   if (!root) return { ok: false, kind: "no-project", message: "No project is open.", tried: [] };
   const tried: string[] = [];

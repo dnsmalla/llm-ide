@@ -15,7 +15,7 @@ import { buildAdjacency, communitySummary, countOnes, docSplit, isDocKind, nodeM
 import { DOC_LEGEND, kindColor } from "./colors.ts";
 import { searchNodes } from "./search.ts";
 import type { GraphStore } from "./store.ts";
-import { graphCandidates } from "./source.ts";
+import { graphBase, graphCandidates } from "./source.ts";
 import type { ViewCamera, ViewOptions, GraphView } from "./view.ts";
 import { plural } from "../../kit/src/format.ts";
 
@@ -103,6 +103,17 @@ export function GraphScreen({ store, active, projectRoot, openFile, createView, 
   }, [projectRoot]);
 
   const entry = s.entry;
+  // The folder this graph's paths start at (the scanned repo), found once per graph; null until known.
+  const [base, setBase] = useState<string | null>(null);
+  // Unknown again only for another project or mode: a background refresh of the same graph keeps the folder it
+  // has until the new one is found, so an open details panel does not blink.
+  useEffect(() => setBase(null), [projectRoot, mode]);
+  useEffect(() => {
+    if (!entry) return;
+    let live = true;
+    void graphBase(invokeHost, entry.model.paths, repos).then((b) => { if (live) setBase(b); });
+    return () => { live = false; };
+  }, [entry, repos]);
   const adj = useMemo(() => (entry ? buildAdjacency(entry.model) : null), [entry]);
   const communities = useMemo(() => (entry ? communitySummary(entry.model, entry.layout) : []), [entry]);
   const deferredQuery = useDeferredValue(s.query);
@@ -236,7 +247,7 @@ export function GraphScreen({ store, active, projectRoot, openFile, createView, 
       <header className="gr-top">
         <div className="gr-heading">
           <h2 className="gr-title">Code Graph</h2>
-          <p className="gr-summary" role="status">{num(model.n)} nodes, {num(model.m)} edges, {num(layout.communityCount)} communities{split && split.doc > 0 ? ` · ${num(split.code)} code · ${num(split.doc)} doc` : ""}</p>
+          <p className="gr-summary" role="status">{num(model.n)} nodes, {num(model.m)} edges, {num(layout.communityCount)} communities{base ? ` · ${lastSegment(base)}` : ""}{split && split.doc > 0 ? ` · ${num(split.code)} code · ${num(split.doc)} doc` : ""}</p>
         </div>
         <div role="tablist" aria-label="Graph views" className="gr-seg">
           <button type="button" role="tab" id="gr-tab-graph" aria-selected={s.tab === "graph"} aria-controls="gr-panel-graph" className="gr-seg-btn" data-on={s.tab === "graph"} onClick={() => store.setTab("graph")}>Graph</button>
@@ -318,7 +329,7 @@ export function GraphScreen({ store, active, projectRoot, openFile, createView, 
           </div>
         </main>
         {sel >= 0 && (
-          <NodeDetails model={model} layout={layout} adj={adj} node={sel} onSelect={(i) => store.select(i)} onOpenFile={model.paths[sel] !== null ? openFile : null} onRegenerate={canGenerate ? () => runGeneration(generateTarget) : null} onClose={() => store.select(-1)} />
+          <NodeDetails model={model} layout={layout} adj={adj} node={sel} base={base} onSelect={(i) => store.select(i)} onOpenFile={model.paths[sel] !== null ? openFile : null} onRegenerate={canGenerate ? () => runGeneration(generateTarget) : null} onClose={() => store.select(-1)} />
         )}
       </div>
     </div>
