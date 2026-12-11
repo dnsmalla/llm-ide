@@ -44,8 +44,8 @@ if [ -d "$REPO_ROOT/$TARGET_DIR" ]; then
     echo "⚙️ Resolving local backend engine dependencies..."
     (
         cd "$REPO_ROOT/$TARGET_DIR"
-        # We purposefully run an install that reconstructs native modules (better-sqlite3)
-        npm install
+        # npm ci installs exactly the lockfile (npm install could rewrite it) and still builds native modules (better-sqlite3)
+        npm ci
     )
     echo "✅ Backend dependencies compiled successfully!"
 else
@@ -56,7 +56,7 @@ fi
 echo ""
 # 4. Claude CLI (see docs/decisions/0001-claude-cli-not-api-key.md)
 # LLM-IDE shells out to the `claude` CLI authenticated as the user.
-# ANTHROPIC_API_KEY is NOT required and NOT used.
+# No API key is required. A key the user saves in Settings, or the operator's ANTHROPIC_API_KEY, is used when present.
 # NOTE: a missing CLI is a deferred failure, not an abort: exiting here used to skip the
 # submodules, hooks and desktop dependencies below, leaving a half-configured checkout.
 SETUP_FAILED=0
