@@ -52,6 +52,8 @@ function provision(email = 'pm@example.test') {
 // Make a throwaway repo dir with a system/memory tree and allow-list it.
 function tmpRepo(userId, tag) {
   const root = path.join(__dirname, `_pm-repo-${tag}-${process.pid}`);
+  // Start empty: not every test removes its folder, and a later run with the same pid would read its old facts.
+  fs.rmSync(root, { recursive: true, force: true });
   fs.mkdirSync(path.join(root, 'system', 'memory'), { recursive: true });
   db.addUserRepo(userId, root);
   return root;
