@@ -25,6 +25,7 @@ const {
   parseToolResult, chunkText, fetchMcpItems, markMcpSeen, MAX_ITEM_CHARS,
 } = await import('../connectors/mcp-client.mjs');
 const { defaultMcpItemMapper } = await import('../connectors/mcp-connector-defs.mjs');
+const { _setPinnedFetchForTests } = await import('../server/pinned-fetch.mjs');
 const { startFakeMcpServer } = await import('./fixtures/fake-mcp-oauth-server.mjs');
 
 let userCounter = 0;
@@ -601,6 +602,23 @@ test('refresh never throws, whatever the authorization server does', async () =>
   const def = defFor({ url: 'https://mcp.example.test/mcp' });
   new VaultOAuthProvider({ db, userId: user.id, def }).saveTokens({ access_token: 'a', refresh_token: 'r', token_type: 'Bearer', expires_in: 1 });
   await refreshStaleMcpTokens(db, user.id, [def], { authFn: async () => { throw new Error('boom'); } });
+});
+
+test('a hung authorization server ends the refresh at its deadline, so Sign out does not wait forever', async (t) => {
+  const db = kb.getDb();
+  const user = newUser();
+  const def = defFor({ url: 'https://mcp.example.test/mcp' });
+  new VaultOAuthProvider({ db, userId: user.id, def }).saveTokens({ access_token: 'a', refresh_token: 'r', token_type: 'Bearer', expires_in: 1 });
+  // Accepts the request and never answers; only the abort signal ends it.
+  _setPinnedFetchForTests((_url, init) => new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason))));
+  t.after(() => _setPinnedFetchForTests(null));
+  const authFn = async (_provider, o) => { await o.fetchFn('https://auth.example.test/token'); return 'AUTHORIZED'; };
+  const keepAlive = setTimeout(() => {}, 5000); // AbortSignal.timeout does not hold the event loop open; the server does
+  t.after(() => clearTimeout(keepAlive));
+  const refresh = refreshStaleMcpTokens(db, user.id, [def], { authFn, deadlineMs: 50 });
+  await disconnectMcp(db, user.id, def);
+  await refresh;
+  assert.equal(isMcpConnected(db, user.id, def), false);
 });
 
 test('disconnect forgets tokens, client and issuer', async (t) => {

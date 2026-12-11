@@ -291,6 +291,19 @@ export function pinnedFetchFor(def, { resolver } = {}) {
   return makePinnedFetch({ allowPrivate: loopbackOverride, ...(resolver ? { resolver } : {}) });
 }
 
+/** One OAuth exchange (refresh, code exchange) ends within this, every request of it together. */
+export const AUTH_DEADLINE_MS = 20_000;
+
+/**
+ * pinnedFetchFor whose every request also aborts at `deadline`. The SDK's OAuth calls pass no signal and the pinned
+ * fetch has no deadline of its own (the session transports keep long-lived streams through it), so a hung
+ * authorization server would otherwise hold a refresh, and the Sign out that waits for it, forever.
+ */
+function fetchUntil(def, deadline) {
+  const f = pinnedFetchFor(def);
+  return (input, init = {}) => f(input, { ...init, signal: init.signal ? AbortSignal.any([init.signal, deadline]) : deadline });
+}
+
 // ─── Sessions ───────────────────────────────────────────────────────────────
 
 /** True when this user holds tokens for this connector's current issuer. */
@@ -313,7 +326,7 @@ export async function disconnectMcp(db, userId, def) {
  * servers as a static Authorization header (the engine cannot refresh a header mid-turn). Best effort: a server that
  * cannot be refreshed keeps its old token and reports its own auth failure in the turn. Never throws.
  */
-export async function refreshStaleMcpTokens(db, userId, defs, { now = Date.now(), authFn = auth } = {}) {
+export async function refreshStaleMcpTokens(db, userId, defs, { now = Date.now(), authFn = auth, deadlineMs = AUTH_DEADLINE_MS } = {}) {
   await Promise.all(defs.map((def) => {
     const provider = new VaultOAuthProvider({ db, userId, def, refreshOnly: true });
     const t = provider.tokens();
@@ -326,7 +339,7 @@ export async function refreshStaleMcpTokens(db, userId, defs, { now = Date.now()
     // A failed refresh is not retried for a minute, so an authorization server that is down does not hold every turn.
     if (now - (refreshFailedAt.get(key) ?? -Infinity) < REFRESH_RETRY_MS) return null;
     running = Promise.resolve()
-      .then(() => authFn(provider, { serverUrl: def.serverUrl, fetchFn: pinnedFetchFor(def) }))
+      .then(() => authFn(provider, { serverUrl: def.serverUrl, fetchFn: fetchUntil(def, AbortSignal.timeout(deadlineMs)) }))
       .then((r) => { if (r === 'AUTHORIZED') refreshFailedAt.delete(key); else refreshFailedAt.set(key, Date.now()); })
       .catch(() => { refreshFailedAt.set(key, Date.now()); })   // keep the old token
       .finally(() => refreshing.delete(key));
@@ -620,7 +633,7 @@ export async function startMcpAuthorization({ db, userId, def, stateToken, redir
 export async function finishMcpAuthorization({ db, userId, def, code, redirectPort }) {
   if (!code) throw new Error('Authorization code missing from the callback.');
   const provider = new VaultOAuthProvider({ db, userId, def, redirectPort });
-  const authTransport = new StreamableHTTPClientTransport(new URL(def.serverUrl), { authProvider: provider, fetch: pinnedFetchFor(def) });
+  const authTransport = new StreamableHTTPClientTransport(new URL(def.serverUrl), { authProvider: provider, fetch: fetchUntil(def, AbortSignal.timeout(AUTH_DEADLINE_MS)) });
   try {
     await authTransport.finishAuth(code);
   } finally {
