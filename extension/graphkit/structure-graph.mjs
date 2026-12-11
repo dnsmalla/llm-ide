@@ -212,7 +212,11 @@ export async function refreshProjectCodeGraph(userId, root, { force = false } = 
   if (typeof root !== 'string' || root.trim() === '') return { status: 'missing' };
   const project = projectRootOf(root);
   const allowed = new Set(filteredRepoAllowlist(getDb(), userId).map((p) => canonicalPathCase(path.resolve(p))));
-  if (!allowed.has(canonicalPathCase(path.resolve(root)))) return { status: 'not_allowed' };
+  // A real project (it has system/project.json) need not be allowed itself: the desktop registers a cloned
+  // `code/<child>`, never the project folder the chat opens. The gate is the candidates below, and a graph is stored
+  // only under one whose files it names. Any other folder must be allowed, or its system/graph would be read just
+  // because it holds an allowed `code/<child>`.
+  if (!allowed.has(canonicalPathCase(project)) && !existsSync(path.join(project, 'system', 'project.json'))) return { status: 'not_allowed' };
   const candidates = [...codeChildNames(project).map((c) => path.join(project, 'code', c)), project]
     .filter((c) => allowed.has(canonicalPathCase(c)));
   if (candidates.length === 0) return { status: 'not_allowed' };

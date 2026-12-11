@@ -260,3 +260,19 @@ test('the graph records the commit it was generated at, so later commits show it
   assert.equal((await refreshProjectCodeGraph(u, root)).commitSha, generatedAt, 'not HEAD at load time');
   assert.equal(staleGraphs(u, [repo], 0).length, 1, 'find-code flags the graph as older than HEAD');
 });
+
+// ---- the desktop's own flow: only the cloned repo is registered, the chat opens the project ------------
+
+test('a project whose only registered folder is its cloned repo still loads its graph', async () => {
+  const u = newUser();
+  const { root, repo } = project('clone-only');
+  addUserRepo(u, repo); // Settings → Repositories registers the clone, never the project folder
+  const r = await refreshProjectCodeGraph(u, root);
+  assert.equal(r.status, 'ingested');
+  assert.equal(nodeCount(u, repo), 2);
+  // A folder that is not a project (no system/project.json) is not read just because it holds an allowed code/<child>.
+  fs.rmSync(path.join(root, 'system', 'project.json'));
+  writeGraph(root, graphOf(['src/app.js'], [{ id: 'symbol:x', kind: 'function', title: 'x', metadata: { source_file: 'src/app.js' } }]));
+  assert.equal((await refreshProjectCodeGraph(u, root)).status, 'not_allowed');
+  assert.equal(nodeCount(u, repo), 2);
+});
