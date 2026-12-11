@@ -27,6 +27,9 @@ export const GITHUB_NOTE = "GitHub issues use the GitHub token saved in Settings
 
 export const CATALOG_INTRO =
   "Connectors you can add. Adding one gives it a row in the sidebar, where you set it up; adding alone does not give it access to anything.";
+export const CHAT_TOOLS_INTRO =
+  "Tools the assistant can use in chat, such as ComfyUI (image, video and 3D) and Blender (3D). They do not fetch anything into your Library. Adding one registers it switched off; switch it on under Extensions, MCP servers, after its setup.";
+export const CHAT_TOOL_ADDED = "Added, switched off. Finish its setup, then switch it on under Extensions, MCP servers.";
 export const CATALOG_ALL_ADDED = "Every connector is already in your Library. Its row in the sidebar has the setup and a Remove button.";
 export const CATALOG_SELECTION_NOTE =
   "Removing a connector hides its card. It does not sign you out, delete credentials, or stop fetching: if a sign-in is still saved, fetching keeps working until you disconnect it at the provider or in the core.";

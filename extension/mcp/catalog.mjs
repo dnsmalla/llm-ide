@@ -135,6 +135,27 @@ export const MCP_CATALOG = Object.freeze([
     docsUrl: 'https://code.claude.com/docs/en/mcp',
   },
 
+  // ── Creative: image, video and 3D (free, run on your own machine) ──────
+  // Both commands are copied from the projects' own READMEs (2026-12-11).
+  {
+    id: 'comfyui',
+    name: 'ComfyUI',
+    description: 'Image, video and 3D generation with your own ComfyUI. First: pip install comfy-mcp "comfy-cli>=1.14.0", then comfy install and comfy launch. Video and 3D models need a strong GPU.',
+    transport: 'stdio',
+    command: 'comfy-mcp',
+    args: [],
+    docsUrl: 'https://github.com/Comfy-Org/comfy-mcp',
+  },
+  {
+    id: 'blender',
+    name: 'Blender',
+    description: 'Build and edit 3D scenes in Blender (community MCP for Blender). First: install uv, run uvx mcp-for-blender install-addon, enable the add-on in Blender, then Start MCP Server in the N panel.',
+    transport: 'stdio',
+    command: 'uvx',
+    args: ['mcp-for-blender'],
+    docsUrl: 'https://github.com/ahujasid/mcp-for-blender',
+  },
+
   // ── Hosted (remote HTTP) ──────────────────────────────────────────────
   {
     id: 'github',

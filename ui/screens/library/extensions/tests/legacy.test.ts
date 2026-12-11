@@ -368,3 +368,23 @@ test("mcp sign-in: the wait does not lock the row; a second press supersedes the
   assert.equal(opened.length, 2, "never opened");
   assert.equal(bad.getSnapshot().notice?.error, true);
 });
+
+test("mcp catalog: entries decode (argument, key, added) and an add sends only the catalog id and argument", async () => {
+  const { core, model } = setup("mcp-plugins", {
+    "GET /auth/me/mcp-plugins/catalog": () => ok({ servers: [
+      { id: "comfyui", name: "ComfyUI", description: "Image, video and 3D", transport: "stdio", command: "comfy-mcp", args: [], registered: false },
+      { id: "filesystem", name: "Filesystem", description: "Files", requiresArg: { label: "Directory to expose", placeholder: "/Users/you" }, registered: true },
+      { id: "github", name: "GitHub", description: "Issues", credential: { vaultKey: "mcp.github.token" }, registered: false },
+    ] }),
+    "POST /auth/me/mcp-plugins/add": () => ok({ ok: true, plugin: { id: "comfyui" } }),
+    "GET /auth/me/mcp-plugins": () => ok({ plugins: [] }),
+  });
+  const rows = await model.mcpCatalog();
+  assert.deepEqual(rows.map((r) => [r.id, r.arg?.label ?? null, r.needsKey, r.registered]), [
+    ["comfyui", null, false, false],
+    ["filesystem", "Directory to expose", false, true],
+    ["github", null, true, false],
+  ]);
+  assert.equal(await model.addMcp({ catalogId: "comfyui" }), true);
+  assert.deepEqual(posts(core, "mcp-plugins/add")[0]!.body, { catalogId: "comfyui" });
+});

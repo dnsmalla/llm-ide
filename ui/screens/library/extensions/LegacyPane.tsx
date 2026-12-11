@@ -1,11 +1,11 @@
 // The Plugins, MCP servers and Skill kits views of the Extensions screen: a windowed list with an on/off switch per
 // row, the two consent gates (plugin hook trust, MCP server consent), status badges and a detail pane per row.
 // The add and import dialogs are exported so the screen's Add tab opens the same ones.
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { isImeKey, StatusBanner } from "@llmide/ui-kit";
 import type { ExtCore } from "./api.ts";
 import { healthKey, rowBadge } from "./health-model.ts";
-import { createLegacyApi, filterRows, HEALTH_KIND, LegacyModel, RELOAD_BUSY, type ClaudePluginRow, type LegacyKind, type LegacyRow, type LegacyState, type LlmSourceRow, type McpRow, type PluginRow } from "./legacy.ts";
+import { createLegacyApi, filterRows, HEALTH_KIND, LegacyModel, RELOAD_BUSY, type ClaudePluginRow, type LegacyKind, type LegacyRow, type LegacyState, type LlmSourceRow, type McpCatalogRow, type McpRow, type PluginRow } from "./legacy.ts";
 import { LegacyDetail } from "./LegacyDetail.tsx";
 import { mcpSourceBadge, type LocationReveal } from "./legacy-labels.ts";
 import { browseWindow, BROWSE_ROW_HEIGHT } from "./list-model.ts";
@@ -295,12 +295,56 @@ export function AddSourceDialog({ model, onClose }: { model: LegacyModel; onClos
 }
 
 /** Add one hand-written MCP server (the Mac's McpAddSheet manual form). The core stores it switched off. */
+/** The core's curated servers, each added by catalog id (the core supplies the command, URL and credential slot). */
+export function McpCatalogList({ load, busy, onAdd }: { load: (signal: AbortSignal) => Promise<McpCatalogRow[]>; busy: boolean; onAdd: (catalogId: string, arg?: string) => void }): ReactNode {
+  const [rows, setRows] = useState<McpCatalogRow[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [args, setArgs] = useState<Record<string, string>>({});
+  useEffect(() => {
+    const ac = new AbortController();
+    void load(ac.signal).then((r) => { if (!ac.signal.aborted) setRows(r); }, () => { if (!ac.signal.aborted) setFailed(true); });
+    return () => ac.abort();
+  }, [load]);
+  if (failed) return <p className="lib-muted">The list of popular servers could not be loaded. You can still add one by command or address below.</p>;
+  if (rows === null) return <p className="lib-muted" role="status">Loading popular servers…</p>;
+  return (
+    <ul className="ext-mcp-catalog" aria-label="Popular servers" style={{ maxHeight: 260, overflowY: "auto", listStyle: "none", padding: 0, margin: 0 }}>
+      {rows.map((r) => {
+        const arg = (args[r.id] ?? "").trim();
+        return (
+          <li key={r.id} aria-label={r.name} style={{ padding: "var(--tok-space-xs) 0" }}>
+            <strong>{r.name}</strong> <span className="lib-muted">{r.description}</span>
+            {r.needsKey && <span className="lib-muted"> Needs a key or token after adding.</span>}
+            <div className="lib-editor-bar">
+              {r.arg && !r.registered && (
+                <input aria-label={`${r.name}: ${r.arg.label}`} placeholder={r.arg.placeholder} value={args[r.id] ?? ""} onChange={(e) => setArgs((m) => ({ ...m, [r.id]: e.target.value }))} spellCheck={false} />
+              )}
+              {r.registered ? (
+                <span className="lib-muted">Added</span>
+              ) : (
+                <button type="button" className="lib-btn" disabled={busy || (r.arg !== null && !arg)} onClick={() => onAdd(r.id, r.arg ? arg : undefined)}>
+                  Add
+                </button>
+              )}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export function AddMcpDialog({ model, onClose }: { model: LegacyModel; onClose: () => void }): ReactNode {
   const [name, setName] = useState("");
   const [transport, setTransport] = useState<"stdio" | "http" | "sse">("stdio");
   const [commandLine, setCommandLine] = useState("");
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
+  const loadCatalog = useCallback((signal: AbortSignal) => model.mcpCatalog(signal), [model]);
+  const addFromCatalog = (catalogId: string, arg?: string): void => {
+    setBusy(true);
+    void model.addMcp({ catalogId, ...(arg ? { arg } : {}) }).then((ok) => { if (ok) onClose(); }).finally(() => setBusy(false));
+  };
   const parts = commandLine.split(/\s+/).filter(Boolean);
   const valid = transport === "stdio" ? parts.length > 0 : url.trim() !== "";
   const add = () => {
@@ -313,6 +357,11 @@ export function AddMcpDialog({ model, onClose }: { model: LegacyModel; onClose: 
   return (
     <Modal titleId="mcp-add-title" title="Add an MCP server" onClose={onClose} footer={<><button type="button" className="lib-btn" onClick={onClose} disabled={busy}>Cancel</button><button type="button" className="lib-btn lib-btn-primary" disabled={!valid || busy} onClick={add}>{busy ? "Adding…" : "Add"}</button></>}>
       <div className="ext-form" aria-label="Add an MCP server" onKeyDown={(e) => { if (e.key === "Enter" && e.target instanceof HTMLInputElement && e.target.type !== "checkbox" && e.target.type !== "radio" && !isImeKey(e) && valid && !busy) { e.preventDefault(); add(); } }}>
+        <div className="ext-field" role="group" aria-label="Popular servers">
+          <span>Popular servers</span>
+          <McpCatalogList load={loadCatalog} busy={busy} onAdd={addFromCatalog} />
+        </div>
+        <p className="lib-muted">Or add any server by command or address:</p>
         <div className="ext-field"><label htmlFor="mcp-add-name">Name (optional)</label><input id="mcp-add-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="my-server" maxLength={80} /></div>
         <div className="ext-field"><label htmlFor="mcp-add-transport">Transport</label><select id="mcp-add-transport" value={transport} onChange={(e) => setTransport(e.target.value as typeof transport)}><option value="stdio">Local (stdio)</option><option value="http">Hosted (http)</option><option value="sse">Hosted (sse)</option></select></div>
         {transport === "stdio" ? (

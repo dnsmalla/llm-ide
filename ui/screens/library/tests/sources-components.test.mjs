@@ -139,6 +139,7 @@ test("catalog lists only connectors not yet added; Miro's own pane has the MCP b
   assert.ok(!/aria-label="box"|Remove from Library/.test(out), "an added connector is not offered again");
   const all = html(h(L.ConnectorsPane, { env: mkEnv(), initialCatalog: [row("box", true)] }));
   assert.match(all, /Every connector is already in your Library/);
+  assert.match(all, /aria-label="Tools for chat"[\s\S]*ComfyUI[\s\S]*Blender/, "chat tools are offered in the same window");
   const miro = html(h(L.MiroPane, { env: mkEnv() }));
   assert.match(miro, />Connect<[\s\S]*Test connection[\s\S]*Sign out…[\s\S]*Fetch now/);
 });

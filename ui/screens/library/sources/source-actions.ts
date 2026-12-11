@@ -7,6 +7,7 @@
 import { callOk, SourceError, type SourcesCore } from "./source-core.ts";
 import type { BoxConfig, EmailConfig, GithubIssuesConfig } from "./source-config.ts";
 import { isRecord, looseNum as num, strClip } from "../../../kit/src/decode.ts";
+import { decodeMcpCatalog, type McpCatalogRow } from "../extensions/legacy.ts";
 
 const str = (v: unknown): string => strClip(v, 500);
 const SHORT = 60_000;
@@ -220,6 +221,16 @@ export async function selectConnector(core: SourcesCore, id: string, selected: b
   if (!/^[a-z][a-z0-9-]{1,20}$/.test(id)) throw new SourceError("validation");
   if (selected) await callOk(core, "POST", "/auth/me/connectors/add", { id }, signal, SHORT);
   else await callOk(core, "DELETE", `/auth/me/connectors/${id}`, undefined, signal, SHORT);
+}
+
+/** The core's curated MCP servers (chat tools such as ComfyUI and Blender), shown in the Add a connector window too. */
+export async function listMcpCatalog(core: SourcesCore, signal: AbortSignal): Promise<McpCatalogRow[]> {
+  return decodeMcpCatalog(await callOk<unknown>(core, "GET", "/auth/me/mcp-plugins/catalog", undefined, signal, SHORT));
+}
+
+/** Registers a curated MCP server by catalog id; the core adds it switched off. */
+export async function addMcpFromCatalog(core: SourcesCore, catalogId: string, arg: string | undefined, signal: AbortSignal): Promise<void> {
+  await callOk(core, "POST", "/auth/me/mcp-plugins/add", { catalogId, ...(arg ? { arg } : {}) }, signal, SHORT);
 }
 
 export async function mcpStart(core: SourcesCore, id: string, signal: AbortSignal): Promise<{ authUrl: string | null; state: string; alreadyConnected: boolean }> {

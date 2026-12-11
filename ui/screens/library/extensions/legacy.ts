@@ -393,6 +393,34 @@ export function decodeSourceUpdated(body: unknown): SourceUpdated {
 }
 
 // ---- api --------------------------------------------------------------------------------------------
+/** One entry of the core's curated MCP catalog (`extension/mcp/catalog.mjs`): added by id, never by command. */
+export interface McpCatalogRow {
+  id: string;
+  name: string;
+  description: string;
+  /** Set when the server needs one argument (a folder, a connection string) before it can be added. */
+  arg: { label: string; placeholder: string } | null;
+  /** The server needs a stored key or token after it is added. */
+  needsKey: boolean;
+  /** Already in this install's server list. */
+  registered: boolean;
+}
+export function decodeMcpCatalog(body: unknown): McpCatalogRow[] {
+  const o = rec(body, "mcp catalog");
+  return list(o.servers ?? [], "mcpCatalog.servers", MAX_ITEMS).map((x, i) => {
+    const at = `mcpCatalog[${i}]`;
+    const r = rec(x, at);
+    const a = r.requiresArg == null ? null : rec(r.requiresArg, `${at}.requiresArg`);
+    return {
+      id: ident(r.id, `${at}.id`),
+      name: cleanText(str(r.name, `${at}.name`, 80), 80),
+      description: cleanText(optStr(r.description, `${at}.description`, 400) ?? "", 400),
+      arg: a ? { label: cleanText(str(a.label, `${at}.requiresArg.label`, 80), 80), placeholder: cleanText(optStr(a.placeholder, `${at}.requiresArg.placeholder`, 200) ?? "", 200) } : null,
+      needsKey: r.credential != null,
+      registered: r.registered === true,
+    };
+  });
+}
 export interface ClaudePluginRow {
   name: string;
   version: string;
@@ -441,6 +469,8 @@ export interface LegacyApi {
   /** Add a hand-written or catalog MCP server. The core validates and persists it switched off. */
   addMcp(input: { catalogId?: string; arg?: string; name?: string; transport?: "stdio" | "http" | "sse"; command?: string; args?: string[]; url?: string }, signal?: AbortSignal): Promise<void>;
   removeMcp(id: string, signal?: AbortSignal): Promise<void>;
+  /** The core's curated one-click MCP servers. */
+  mcpCatalog(signal?: AbortSignal): Promise<McpCatalogRow[]>;
   addLlmSource(input: { url?: string; path?: string; ref?: string; name?: string }, signal?: AbortSignal): Promise<void>;
   /** Claude Code plugins available to import (the Mac's "Installed in Claude" tab). */
   claudePlugins(signal?: AbortSignal): Promise<ClaudePluginRow[]>;
@@ -537,6 +567,7 @@ export function createLegacyApi(core: ExtCore): LegacyApi {
     mcpPlugins: (s) => call("GET", "/auth/me/mcp-plugins", undefined, decodeMcpPlugins, s),
     addMcp: async (input, s) => { await call("POST", "/auth/me/mcp-plugins/add", input, decodeAdded, s); },
     removeMcp: async (id, s) => { await call("DELETE", "/auth/me/mcp-plugins/" + encodeURIComponent(id), undefined, decodeRemoved, s); },
+    mcpCatalog: (s) => call("GET", "/auth/me/mcp-plugins/catalog", undefined, decodeMcpCatalog, s),
     addLlmSource: async (input, s) => { await call("POST", "/auth/me/llm-sources/add", input, decodeSourceAdded, s); },
     claudePlugins: (s) => call("GET", "/auth/me/claude-plugins/installed", undefined, decodeClaudePlugins, s),
     claudeMarketplace: (s) => call("GET", "/auth/me/claude-plugins/marketplace", undefined, decodeClaudePlugins, s),
@@ -914,6 +945,11 @@ export class LegacyModel {
       this.fail(e);
       return false;
     }
+  }
+
+  /** The curated one-click MCP servers (read-only). */
+  async mcpCatalog(signal?: AbortSignal): Promise<McpCatalogRow[]> {
+    return this.api.mcpCatalog(linkedSignal(this.life.signal, signal));
   }
 
   /** The Claude Code plugins available to import (read-only; the server scans the Claude install). */

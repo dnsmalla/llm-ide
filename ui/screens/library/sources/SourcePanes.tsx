@@ -15,9 +15,10 @@ import { useCancellableTask, type CancellableTask } from "../../../kit/src/cance
 import type { WriteHost } from "../write/write-host.ts";
 import { fetchEmail, fetchMcp, fetchMessage, fetchSlack, IDLE_FETCH, startEmailFromNow, type FetchProgress } from "./ingest.ts";
 import {
-  addRepo, indexBox, indexGithubIssues, indexRepo, listCatalog, listRepos, mcpDisconnect, mcpStart, mcpStatus, mcpTest, pollUntil, removeRepo, selectConnector, slackConversations, slackStart, slackStatus, testBox, testEmail, testSlack,
+  addMcpFromCatalog, addRepo, indexBox, indexGithubIssues, indexRepo, listCatalog, listMcpCatalog, listRepos, mcpDisconnect, mcpStart, mcpStatus, mcpTest, pollUntil, removeRepo, selectConnector, slackConversations, slackStart, slackStatus, testBox, testEmail, testSlack,
   type CatalogEntry, type RepoEntry,
 } from "./source-actions.ts";
+import { McpCatalogList } from "../extensions/LegacyPane.tsx";
 import {
   browserStorage, DEFAULT_BOX, DEFAULT_EMAIL, DEFAULT_GITHUB, DEFAULT_SLACK, loadConfigs, saveConfigs, secretProblem, selectAllChannels, SLACK_MAX_CHANNELS, validateBox, validateEmail, validateGithub, validateSlack, validateSlackChannelId,
   type BoxConfig, type EmailConfig, type GithubIssuesConfig, type KeyValueStorage, type SecretKind, type SlackChannel, type SlackConfig, type SourceConfigs,
@@ -945,6 +946,8 @@ export function ConnectorsPane({ env, initialCatalog }: { env: PaneEnv; initialC
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [env.core, n]);
   const addable = catalog?.filter((e) => !e.selected) ?? null;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `n` re-reads the list after an add (its Added marks).
+  const loadTools = useCallback((signal: AbortSignal) => listMcpCatalog(env.core, signal), [env.core, n]);
   return (
     <div className="lib-pane" role="region" aria-label="Connector catalog">
       <h2>Add a connector</h2>
@@ -987,6 +990,21 @@ export function ConnectorsPane({ env, initialCatalog }: { env: PaneEnv; initialC
           ))}
         </ul>
       )}
+      <section className="lib-pane-section" aria-label="Tools for chat">
+        <h3>Tools for chat</h3>
+        <p className="lib-muted">{T.CHAT_TOOLS_INTRO}</p>
+        <McpCatalogList
+          load={loadTools}
+          busy={task.busy}
+          onAdd={(catalogId, arg) =>
+            void task.run(async (signal) => {
+              await addMcpFromCatalog(env.core, catalogId, arg, signal);
+              setInfo(T.CHAT_TOOL_ADDED);
+              setN((x) => x + 1);
+            })
+          }
+        />
+      </section>
       {info && <StatusBanner severity="info" message={info} onDismiss={() => setInfo(null)} />}
       <ErrorLine task={task} what="the connector" />
     </div>
