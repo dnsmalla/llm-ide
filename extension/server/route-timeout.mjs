@@ -24,6 +24,7 @@
 // docs/explanation/invariants.md ("Do NOT reintroduce a wall-clock deadline on
 // agent work").
 import { AppError, sendError } from '../core/errors.mjs';
+import { urlForLog } from '../core/logger.mjs';
 
 const BUDGETS_POST = new Map([
   // Outbound provider REST calls: creating an issue/PR is a short API round
@@ -66,7 +67,7 @@ export async function withRouteTimeout(req, res, ms, fn) {
   try {
     const result = await Promise.race([fn(), timeout]);
     if (result === TIMED_OUT) {
-      req.log?.error('route_timeout', { url: req.url, budgetMs: ms });
+      req.log?.error('route_timeout', { url: urlForLog(req.url), budgetMs: ms });
       sendError(res, errTimeout(ms), { logger: req.log });
       return true;
     }
