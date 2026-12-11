@@ -5,6 +5,11 @@ All notable changes to LLM-IDE are tracked here. Format loosely follows
 
 ## [Unreleased]
 
+- **Skill kits from just a link:** paste `owner/repo` or any GitHub/GitLab page link; skills are found anywhere in the repository (`.claude/skills/`, `plugins/*/skills/`, a single-skill repo), and a master-default repo updates from its own branch.
+- **Controller does any kind of work:** a new agent step runs one Chat turn with your switched-on skills and MCP servers (normal Chat approvals, Open chat link), capped by the run's remaining budget (`maxTurnUsd`, API 179). The planner sees Auto Task descriptions, skills, MCP servers and which loops cannot start.
+- **Controller is clearer:** "Nothing to run" instead of a false "Refused"/"Waiting for the planner", refusals name the loop to approve with an Open loop button, Run again with the same goal, Auto Task and failed-planner spend are counted, and plan checks catch input-path, routing and new-loop problems before running.
+- **Loop runs report the truth:** a held run reaches the Controller as awaiting review, Stop is no longer lost between stages (also over SSH and on Resume), a passed run is not failed by the cost ceiling on its last stage, the last iteration no longer pays for an unchecked repair, a timed-out stage ends the run instead of being "repaired", and a scheduled run during another run waits instead of being skipped.
+
 ## [desktop-1.1.0] - 2026-12-11
 
 - **Task is one page:** Auto Tasks and Controller are tabs under Task, with their own remembered page, like Loop and Work.
