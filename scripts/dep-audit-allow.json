@@ -1,11 +1,4 @@
 {
   "note": "Advisories scripts/dep-audit.mjs accepts for now. Each entry needs a reason and an 'until' date (YYYY-MM-DD); after that date it blocks again, so it is looked at again.",
-  "allow": [
-    {
-      "id": "GHSA-ghv9-86vm-4v8m",
-      "package": "cross-spawn (through @modelcontextprotocol/sdk and @anthropic-ai/claude-agent-sdk)",
-      "reason": "Command injection on Windows when spawning batch files. No fixed version exists yet, and the package arrives only through the Claude Agent SDK. Re-check when the SDK is next updated.",
-      "until": "2027-01-15"
-    }
-  ]
+  "allow": []
 }
