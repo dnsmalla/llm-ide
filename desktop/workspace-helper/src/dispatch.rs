@@ -132,9 +132,16 @@ fn run_command(session: &mut Session, req: &Request) -> R<Value> {
             Ok(Value::Null)
         }),
         // Doc Gen's output folder is an absolute server path the user picked, so these need no open folder.
-        "docgen_dir_check" => commands::to_value(&docgen::check_dir(Path::new(&arg::<String>(args, "path")?))?),
+        "docgen_dir_check" => {
+            let path = arg::<String>(args, "path")?;
+            not_server_dir(&path)?;
+            commands::to_value(&docgen::check_dir(Path::new(&path))?)
+        }
         // The Library's folder on this server, chosen in the folder picker. Like Doc Gen's, it needs no open folder.
-        "notes_root_check" => notes_table::check_root(args),
+        "notes_root_check" => {
+            not_server_dir(&arg::<String>(args, "path")?)?;
+            notes_table::check_root(args)
+        }
         "fs_open_pdf" => err("unsupported", "opening a PDF in this computer's viewer is not available for a server folder"),
         "reveal_in_os" => err("unsupported", "showing a file in this computer's file manager is not available for a server folder"),
         #[cfg(test)]
@@ -147,6 +154,11 @@ fn run_command(session: &mut Session, req: &Request) -> R<Value> {
         // the desktop runs for a local project, so the server's notes obey the same root, hash and trash rules.
         _ if notes_table::is_notes_command(cmd) => {
             let project = notes_project(session)?;
+            if project.is_none() {
+                if let Some(root) = args.get("root").and_then(Value::as_str) {
+                    not_server_dir(root)?;
+                }
+            }
             // Why: a note write runs here on the worker, while a Doc Gen revision can run on its own thread in the same
             // llm-doc folder. Both take the mutation guard, so one cannot rename between the other's steps. The delete
             // takes it here too, because the session's trasher cannot move to a thread.
@@ -167,6 +179,18 @@ fn notes_project(session: &Session) -> R<Option<PathBuf>> {
     Ok(None)
 }
 
+/// Refuses a folder named on this server (the Library's notes folder, Doc Gen's output) that is in or around the
+/// server's own install, the rule an opened project has. A folder that does not resolve is left to the core's check.
+fn not_server_dir(raw: &str) -> R<()> {
+    let Ok(real) = std::fs::canonicalize(raw) else { return Ok(()) };
+    let home = crate::session::home_root()?;
+    // A too-broad folder (the home itself, `/`) also contains the install; the core refuses it with its own code.
+    if llmide_workspace_core::paths::is_too_broad(&real, &home) {
+        return Ok(());
+    }
+    crate::session::refuse_server_dir(&real, &home)
+}
+
 /// Writes one Doc Gen document into a server folder. Relative folders are refused before the core sees them.
 ///
 /// NOTE: the folder is whatever absolute path the host passes, not one the helper chose. That is a design decision:
@@ -177,6 +201,7 @@ fn docgen_write(args: &Value) -> R<Value> {
     if !Path::new(&dir).is_absolute() {
         return err("invalid_path", "the output folder must be a full path");
     }
+    not_server_dir(&dir)?;
     let expected = args.get("expectedHash").and_then(Value::as_str);
     let saved = docgen::write_one(Path::new(&dir), &arg::<String>(args, "name")?, &arg::<String>(args, "text")?, expected)?;
     commands::to_value(&saved)

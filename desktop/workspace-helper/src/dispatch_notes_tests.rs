@@ -117,3 +117,15 @@ fn a_chosen_root_applies_only_when_no_folder_is_open() {
     assert_eq!(info["root"], std::fs::canonicalize(&chosen).unwrap().to_string_lossy().as_ref());
     assert_eq!(info["project"], false);
 }
+
+#[test]
+fn notes_and_docgen_folders_refuse_the_server_install() {
+    let mut f = Fixture::new("notes-server-dir");
+    let data = f.home.join(".llmide-server/data");
+    std::fs::create_dir_all(&data).unwrap();
+    let path = data.to_string_lossy().into_owned();
+    for (id, cmd) in [(1, "notes_root_check"), (2, "docgen_dir_check")] {
+        let line = json!({"id": id, "cmd": cmd, "args": {"path": path}}).to_string();
+        assert_eq!(code_of(&f.call(&line)), "server_folder", "{cmd}");
+    }
+}
