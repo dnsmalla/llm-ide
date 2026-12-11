@@ -8,7 +8,7 @@ import { TASKS } from "../../tasks/registry.generated.ts";
 import { isFactoryLoop } from "#loop-core/factory.ts";
 import { AGENT_TRANSPORT_GRACE_MS } from "#loop-core/stage-guard.ts";
 import type { AgentRunReply } from "#loop-core/stage-exec.ts";
-import { startRefusal } from "#loop-core/run-manager-loop.ts";
+import { startRefusal, takesTask } from "#loop-core/run-manager-loop.ts";
 import { MAX_AGENT_PROMPT_CHARS, MAX_BODY_CHARS, MAX_TASK_CHARS, MAX_TITLE_CHARS, type CheckWorld, type PlanProblem } from "./check.ts";
 import type { DataKey } from "./data-keys.ts";
 import { decodePlan, MAX_GOAL_CHARS, MAX_PLAN_STEPS, PLAN_SCHEMA } from "./plan.ts";
@@ -88,8 +88,10 @@ function loopLines(world: CheckWorld): string[] {
         loop.acceptanceCriteria ? `  acceptance: ${quoted(loop.acceptanceCriteria, DESCRIBE_CHARS)}` : "",
       ].filter(Boolean);
       // A task the planner names fixes a one-item loop, so only the reasons that no task fixes are shown here.
-      const cannot = startRefusal(loop, { scheduled: true, task: "task" });
-      const stop = cannot === null ? "" : `; cannot start: ${quoted(cannot, DESCRIBE_CHARS)}`;
+      // A loop with no AI step starts only without a task, so it is not asked with one.
+      const takes = takesTask(loop);
+      const cannot = startRefusal(loop, { scheduled: true, task: takes ? "task" : null });
+      const stop = cannot === null ? (takes ? "" : ", takes no task") : `; cannot start: ${quoted(cannot, DESCRIBE_CHARS)}`;
       return [`- id ${quoted(loop.id, NAME_CHARS)}, name ${quoted(loop.name, NAME_CHARS)}: ${approval}${review}${schedule}${stop}`, ...detail];
     })];
 }

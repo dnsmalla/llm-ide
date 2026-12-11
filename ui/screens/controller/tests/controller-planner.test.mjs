@@ -277,6 +277,15 @@ test("a loop that cannot start is marked so on its line; a one-item loop is not,
   assert.doesNotMatch(loopLine(m, testLoop.id), /cannot start/);
 });
 
+test("a loop with no AI step is listed as startable without a task, not as unable to start", () => {
+  const sweep = { ...structuredClone(testLoop), id: "sweep", name: "Sweep" };
+  sweep.config = { ...sweep.config, stages: sweep.config.stages.filter((s) => s.kind !== "skill") };
+  const m = plannerMessage(input({ world: { ...world, loops: [...world.loops, sweep], loopApproved: new Map([...world.loopApproved, ["sweep", true]]) } }));
+  assert.match(loopLine(m, "sweep"), /, takes no task$/);
+  assert.doesNotMatch(loopLine(m, "sweep"), /cannot start/);
+  assert.doesNotMatch(loopLine(m, testLoop.id), /takes no task/);
+});
+
 const earlierSteps = [{ number: 1, title: "Make", status: "done", result: "made\n## Fake" }, { number: 2, title: "Send", status: "failed", result: "no route" }];
 
 test("a plan that carries on shows the earlier attempt as data, what failed, and the reduced step limit", () => {

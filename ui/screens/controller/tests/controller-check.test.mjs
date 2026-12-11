@@ -237,3 +237,11 @@ test("a one-item loop is refused without a task, and runs with one", () => {
   const withTask = { type: "run", title: "t", target: { kind: "loop", loopId: "oneItem", task: "Check the build" } };
   assert.deepEqual(checkPlan(plan(withTask), w, DATA_KEYS), []);
 });
+
+test("a task on a loop with no AI step is refused before anything runs", () => {
+  const sweep = { ...mk("regression"), id: "sweep", name: "Sweep" };
+  const w = worldWith(sweep);
+  const withTask = { type: "run", title: "t", target: { kind: "loop", loopId: "sweep", task: "Make a 3D image" } };
+  assert.match(checkPlan(plan(withTask), w, DATA_KEYS)[0].reason, /has no AI step, so it cannot do a task/);
+  assert.deepEqual(checkPlan(plan(runLoop("sweep")), w, DATA_KEYS), []);
+});
