@@ -49,8 +49,8 @@ Agent work that needs no decision:
   (`LLMIDE_BUDGETS_FROM_MODEL=1`) changes only chat turns with very large inputs, so the golden set cannot judge it;
   it needs chat-engine eval cases first.
 - **Dependency audit follow-up.** `make dep-audit` and the weekly `dep-audit` workflow are blocking for npm and cargo.
-  Open: one npm advisory with no fix (`cross-spawn` through the Claude Agent SDK, allowed in
-  `scripts/dep-audit-allow.json` until 2027-01-15), and 11 cargo warnings in `desktop/src-tauri` (unmaintained
+  The npm audit is clean (the `cross-spawn` advisory was fixed by 7.1.2; its exception is gone). Open: 11 cargo
+  warnings in `desktop/src-tauri` (unmaintained
   `chrono`, `zbus`/`zvariant` family and `proc-macro-error`, unsound `glib` < 0.20, two yanked crates) that arrive
   through Tauri and the keyring and need upstream updates.
 - **Third-party licences.** `THIRD-PARTY-NOTICES.md` (`make notices`) and the licence texts in
