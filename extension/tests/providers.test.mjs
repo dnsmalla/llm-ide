@@ -471,6 +471,23 @@ test('spawnCli: invokes cliInvocation argv, closes stdin, resolves {stdout,stder
   }
 });
 
+test('spawnCli: a claude prompt too large for argv goes on stdin, a small one stays in argv', async () => {
+  // Linux refuses one argv string over 128 KiB (E2BIG); 30,000 CJK characters are 90,000 bytes.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'llmide-argv-'));
+  const bin = path.join(dir, 'fake-claude');
+  fs.writeFileSync(bin, '#!/bin/sh\nfor a in "$@"; do last="$a"; done\nprintf "%s|" "$last"\nwc -c | tr -d " "\n', { mode: 0o755 });
+  process.env.LLMIDE_ANTHROPIC_CLI = bin;
+  try {
+    const big = 'あ'.repeat(30_000);
+    const out = await spawnCli('anthropic', big);
+    assert.equal(out.stdout.trim(), `-p|${Buffer.byteLength(big)}`, 'argv ends at -p; the prompt arrives on stdin');
+    assert.equal((await spawnCli('anthropic', 'hi')).stdout.trim(), 'hi|0', 'small prompt: argv, empty stdin');
+  } finally {
+    delete process.env.LLMIDE_ANTHROPIC_CLI;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('runViaCli: rejects an unknown provider with its own message', async () => {
   await assert.rejects(() => runViaCli('skynet', 'hi'), /runViaCli: unknown provider 'skynet'/);
 });

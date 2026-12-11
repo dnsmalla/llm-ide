@@ -898,6 +898,17 @@ export function neutralCliCwd() {
  * `env` defaults to a minimal allowlist; callers pass their own to add
  * provider-specific vars (an API key, ANTHROPIC_BASE_URL, …).
  */
+// Linux caps ONE argv string at 128 KiB (MAX_ARG_STRLEN) and macOS all of argv + env at 1 MiB, and the prompt cap
+// counts characters (CJK is 3 bytes each). `claude -p` reads its prompt from stdin when argv carries none.
+export const ARGV_PROMPT_MAX_BYTES = 64 * 1024;
+
+/** The argv without the prompt when a `claude` prompt is too large for argv (it then goes on stdin), else null. */
+export function argsForStdinPrompt(provider, args, prompt) {
+  if (provider !== 'anthropic' || typeof prompt !== 'string' || Buffer.byteLength(prompt) <= ARGV_PROMPT_MAX_BYTES) return null;
+  const i = args.lastIndexOf(prompt);
+  return i < 0 ? null : args.filter((_, j) => j !== i);
+}
+
 export function spawnCli(provider, prompt, { env, timeoutMs = CLI_TIMEOUT_MS, signal, args: argsOverride, cwd, model, isolated, warm = false, userId } = {}) {
   const inv = cliInvocation(provider, prompt, { cwd, model, isolated });
   if (!inv) return Promise.reject(new Error(`spawnCli: unknown provider '${provider}'`));
@@ -906,7 +917,9 @@ export function spawnCli(provider, prompt, { env, timeoutMs = CLI_TIMEOUT_MS, si
   // Claude CLI's built-in WebSearch/WebFetch (`--tools WebSearch`) for a
   // dedicated, bounded web-tool subprocess. The default loop still uses
   // `--tools ''` (no tools); only the web handlers opt in.
-  const args = argsOverride || inv.args;
+  const argv = argsOverride || inv.args;
+  const stdinArgs = argsForStdinPrompt(provider, argv, prompt);
+  const args = stdinArgs || argv;
   const resolvedEnv = env || minimalCliEnv();
   // Gate the spawn behind the process-wide concurrency cap. `run` acquires a
   // slot, spawns, and releases when the child settles — so excess concurrent
@@ -935,17 +948,18 @@ export function spawnCli(provider, prompt, { env, timeoutMs = CLI_TIMEOUT_MS, si
           resolve({ stdout, stderr, bin: inv.bin });
         },
       );
-      // The prompt is passed via argv, not stdin. Leaving stdin open makes the
-      // CLI block ~3s waiting for piped input (and warn on stderr); close it so
-      // the subprocess proceeds immediately.
-      child.stdin?.end();
+      // The prompt is passed via argv unless it is too large for it (then stdin).
+      // Leaving stdin open makes the CLI block ~3s waiting for piped input (and
+      // warn on stderr); close it so the subprocess proceeds immediately.
+      child.stdin?.on('error', () => {}); // a child that exits early: its own error reaches the callback
+      child.stdin?.end(stdinArgs ? prompt : undefined);
     });
   });
   // The warm pool is for the mode classifier only (`warm: true`), on the
   // real `claude` binary only: an LLMIDE_ANTHROPIC_CLI override is a test or
   // a wrapper, and a wrapper may not speak stream-json. A warm run holds a
   // semaphore slot only while it is answering, like a cold spawn would.
-  const warmEligible = warm && provider === 'anthropic' && isWarmCliEnabled() && !process.env.LLMIDE_ANTHROPIC_CLI;
+  const warmEligible = warm && !stdinArgs && provider === 'anthropic' && isWarmCliEnabled() && !process.env.LLMIDE_ANTHROPIC_CLI;
   if (!warmEligible) return cold();
   return spawnWithWarm({ bin: inv.bin, args, env: resolvedEnv, cwd: cwd || neutralCliCwd(), userId, timeoutMs, signal, cold: () => cold(),
                          withSlot: (fn) => cliSemaphore.run(fn) });
@@ -1015,9 +1029,11 @@ export function spawnCliStream(provider, prompt, {
     : cliInvocation(provider, prompt, { cwd, isolated: !cwd });
   if (!inv) return Promise.reject(new Error(`spawnCliStream: unknown provider '${provider}'`));
   const parser = STREAM_PARSERS[provider];
-  const args = binOverride
+  const argv = binOverride
     ? argsOverride
     : [...(argsOverride || inv.args), ...(STREAM_ARG_EXTRAS[provider] || [])];
+  const stdinArgs = binOverride ? null : argsForStdinPrompt(provider, argv, prompt);
+  const args = stdinArgs || argv;
 
   return cliSemaphore.run(() => {
     if (signal?.aborted) {
@@ -1027,7 +1043,8 @@ export function spawnCliStream(provider, prompt, {
       // See spawnCli for why `cwd` matters (agentic CLIs must run in the
       // user's project, not the server's directory).
       const child = spawn(inv.bin, args, { env: env || minimalCliEnv(), signal, cwd: cwd || neutralCliCwd() });
-      child.stdin?.end();
+      child.stdin?.on('error', () => {});
+      child.stdin?.end(stdinArgs ? prompt : undefined);
 
       let stdoutText = '';
       let parsedResult = null;
