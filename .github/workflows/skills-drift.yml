@@ -2,8 +2,9 @@ name: skills-drift
 
 # Fail if the synced agent-loop tool definitions (extension/llm_agent/internal/skills
 # and the managed .md defs in extension/llm_agent/global) have drifted from the
-# central dnsmalla/agent-kit repo at the commit pinned in .skills-lock (repo root,
-# the file scripts/sync-skills.sh writes).
+# central dnsmalla/agent-kit repo at the .skills submodule pin, the one commit
+# extension-ci and the release build from; .skills-lock (written by
+# scripts/sync-skills.sh) must name the same commit.
 # App-local files (prompt.md) and read-tool handlers are not
 # managed by the sync and are not checked. Author tool defs in central, then run
 # `npm run sync:skills` and commit.
@@ -20,11 +21,17 @@ jobs:
         working-directory: extension
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - name: Re-sync from central @ .skills-lock and check for drift
+      - name: Re-sync from central @ the .skills pin and check for drift
         run: |
           set -euo pipefail
           # dnsmalla/agent-kit is public: an anonymous clone is enough.
-          ref="$(cat ../.skills-lock 2>/dev/null || echo main)"
+          # One pin: the .skills gitlink, which extension-ci and the release build from. .skills-lock must name it too.
+          ref="$(git -C .. ls-tree HEAD .skills | awk '{print $3}')"
+          [ -n "$ref" ] || { echo "::error::no .skills gitlink in this commit"; exit 1; }
+          if [ "$(cat ../.skills-lock 2>/dev/null)" != "$ref" ]; then
+            echo "::error::.skills-lock does not match the .skills pin ($ref). Run 'npm run sync:skills' and commit both."
+            exit 1
+          fi
           git clone --quiet "https://github.com/dnsmalla/agent-kit.git" "$RUNNER_TEMP/central"
           git -C "$RUNNER_TEMP/central" checkout --quiet "$ref"
           SKILLS_REPO="$RUNNER_TEMP/central" bash scripts/sync-skills.sh
