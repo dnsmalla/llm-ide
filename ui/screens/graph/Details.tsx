@@ -71,6 +71,9 @@ export function NodeDetails({ model, layout, adj, node, base = "", onSelect, onO
     items.push({ other: adj.nbr[k], dir: model.from[e] === node ? "out" : "in", kind, conf: model.conf[e], w: edgeWeight(kind, model.conf[e]) });
   }
   items.sort((a, b) => b.w - a.w || a.other - b.other);
+  // Counted from the same edges the list below shows. The layout's own degree skips weak edges and merges parallel
+  // ones, so it could disagree with the list (even "2 (3 in)").
+  const incoming = items.filter((i) => i.dir === "in").length;
   const neighbourLines = items.slice(0, 8).map((i) => `- ${model.titles[i.other]} (${model.nodeKinds[model.kindOf[i.other]]}, ${i.dir}, ${i.kind})${model.paths[i.other] ? ` at ${inProject(model.paths[i.other] as string)}` : ""}`);
   return (
     <aside className="gr-details" aria-label={`Details for ${model.titles[node]}`}>
@@ -80,7 +83,7 @@ export function NodeDetails({ model, layout, adj, node, base = "", onSelect, onO
         <span className="gr-spacer" />
         {path !== null && onOpenFile && <button type="button" className="gr-btn" onClick={() => onOpenFile(path)}>Open</button>}
         <button type="button" className="gr-btn" onClick={() => {
-          const prompt = `Explain this code-graph node and how it is used in the project. Use the graph and code tools.\n\nNode: ${model.titles[node]}\nKind: ${model.nodeKinds[model.kindOf[node]]}\n${path ? `File: ${path}\n` : ""}Connections: ${layout.degree[node]}${neighbourLines.length ? `\n\nConnected nodes:\n${neighbourLines.join("\n")}` : ""}`;
+          const prompt = `Explain this code-graph node and how it is used in the project. Use the graph and code tools.\n\nNode: ${model.titles[node]}\nKind: ${model.nodeKinds[model.kindOf[node]]}\n${path ? `File: ${path}\n` : ""}Connections: ${items.length}${neighbourLines.length ? `\n\nConnected nodes:\n${neighbourLines.join("\n")}` : ""}`;
           shellBus.publish({ type: "goto-section", section: "chat" });
           shellBus.publish({ type: "ask-chat", prompt });
         }}>Ask in Chat</button>
@@ -89,7 +92,7 @@ export function NodeDetails({ model, layout, adj, node, base = "", onSelect, onO
       <dl className="gr-dl">
         <dt>Kind</dt><dd>{model.nodeKinds[model.kindOf[node]]}</dd>
         <dt>Community</dt><dd><span className="gr-dot" style={{ background: communityColor(layout.community[node]) }} aria-hidden="true" /> {layout.community[node] + 1}</dd>
-        <dt>Connections</dt><dd>{layout.degree[node]} ({layout.inDegree[node]} in)</dd>
+        <dt>Connections</dt><dd>{items.length} ({incoming} in)</dd>
         <dt>Id</dt><dd className="gr-mono">{model.ids[node]}</dd>
         {path !== null && (<><dt>File</dt><dd className="gr-mono">{path}</dd></>)}
         {meta && Object.keys(meta).map((k) => (<div className="gr-dl-pair" key={k}><dt>{k}</dt><dd>{meta[k]}</dd></div>))}
