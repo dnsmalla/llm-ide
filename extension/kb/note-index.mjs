@@ -288,37 +288,49 @@ export function noteIndexHits(userId, { q, limit = 10, projectId, db = getDb() }
        WHERE user_id = ? AND (? IS NULL OR project_id = ?)
        ORDER BY date DESC LIMIT ?`).all(userId, pid, pid, cap).map(row);
   }
-  // Every FTS match is ranked (bm25), then owner rows are taken in rank order. The FTS row of a note
-  // names its note id (meeting_id = char(1) || 'note:' || id), so ownership is checked by primary key
-  // in bounded batches. Nothing proportional to the whole library is built per query, and no other
-  // user's rows can fill the window (the rank walk continues until `cap` owned rows are found).
+  // FTS matches are taken in rank order, the caller's own rows only (search.user_id, migration 0072), in a bounded
+  // window; ownership and the project are then checked again by primary key. The FTS row of a note names its note
+  // id (meeting_id = char(1) || 'note:' || id). A project filter can drop rows, so a short, full window is fetched
+  // once more, deeper and still bounded. Nothing proportional to the whole library is read per query.
   const where = searchFilterSql(filter);
-  const matches = lazyPrepare(db, `SELECT meeting_id AS mid, ${where.rank} AS rank
-    FROM search WHERE ${where.where} AND kind = 'note'`).all(...where.params);
-  const ordered = [];
-  for (const m of matches) {
-    const id = Number(String(m.mid).slice(String(m.mid).indexOf('note:') + 5));
-    if (Number.isInteger(id)) ordered.push({ id, rank: m.rank });
-  }
-  ordered.sort((x, y) => (x.rank < y.rank ? -1 : x.rank > y.rank ? 1 : 0));
-  const out = [];
-  const LOOKUP = 400;
-  for (let i = 0; i < ordered.length && out.length < cap; i += LOOKUP) {
-    const part = ordered.slice(i, i + LOOKUP);
-    const rankOf = new Map(part.map((p) => [p.id, p.rank]));
-    const sql = `SELECT id, title, date, project_id, meta FROM note_index
-       WHERE user_id = ? AND id IN (${part.map(() => '?').join(',')})${pid === null ? '' : ' AND project_id = ?'}`;
-    const params = [userId, ...part.map((p) => p.id)];
-    if (pid !== null) params.push(pid);
-    const found = lazyPrepare(db, sql).all(...params).map((n) => ({ ...n, rank: rankOf.get(n.id) }));
-    found.sort((x, y) => (x.rank < y.rank ? -1 : x.rank > y.rank ? 1 : 0));
-    for (const n of found) {
-      if (out.length >= cap) break;
-      out.push(row(n));
+  const sql = `SELECT meeting_id AS mid, ${where.rank} AS rank
+    FROM search WHERE ${where.where} AND kind = 'note' AND user_id = ? ORDER BY rank LIMIT ?`;
+  const hydrate = (matches) => {
+    const ordered = [];
+    for (const m of matches) {
+      const id = Number(String(m.mid).slice(String(m.mid).indexOf('note:') + 5));
+      if (Number.isInteger(id)) ordered.push({ id, rank: m.rank });
     }
+    const out = [];
+    const LOOKUP = 400;
+    for (let i = 0; i < ordered.length && out.length < cap; i += LOOKUP) {
+      const part = ordered.slice(i, i + LOOKUP);
+      const rankOf = new Map(part.map((p) => [p.id, p.rank]));
+      const q = `SELECT id, title, date, project_id, meta FROM note_index
+         WHERE user_id = ? AND id IN (${part.map(() => '?').join(',')})${pid === null ? '' : ' AND project_id = ?'}`;
+      const params = [userId, ...part.map((p) => p.id)];
+      if (pid !== null) params.push(pid);
+      const found = lazyPrepare(db, q).all(...params).map((n) => ({ ...n, rank: rankOf.get(n.id) }));
+      found.sort((x, y) => (x.rank < y.rank ? -1 : x.rank > y.rank ? 1 : 0));
+      for (const n of found) {
+        if (out.length >= cap) break;
+        out.push(row(n));
+      }
+    }
+    return out;
+  };
+  const shallow = cap * 4;
+  let matches = lazyPrepare(db, sql).all(...where.params, userId, shallow);
+  let out = hydrate(matches);
+  if (out.length < cap && matches.length === shallow) {
+    matches = lazyPrepare(db, sql).all(...where.params, userId, NOTE_SEARCH_DEEP_LIMIT);
+    out = hydrate(matches);
   }
   return out;
 }
+
+// The deepest rank window one note search reads when a project filter leaves the first window short.
+const NOTE_SEARCH_DEEP_LIMIT = 10_000;
 
 export const SEARCH_LIMIT_MAX = 50;
 export const SEARCH_LIMIT_DEFAULT = 20;

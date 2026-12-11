@@ -141,3 +141,13 @@ test('a search-table rebuild that renumbers rows is detected, and rebuildNoteInd
   assert.equal(ni.indexStatus(U).consistent, true, 'the map is restored');
   assert.equal(conn.prepare("SELECT COUNT(*) AS n FROM search WHERE rowid = ? AND meeting_id = 'm-other'").get(other).n, 1, 'the unrelated row is untouched');
 });
+
+test('noteIndexHits: another user\'s many matches never crowd out the caller\'s own note', () => {
+  const crowd = Array.from({ length: 60 }, (_, i) => note(`crowd/${i}.md`, { body: 'zephyrword appears here' }));
+  ni.upsertNotes(V, crowd.slice(0, 30));
+  ni.upsertNotes(V, crowd.slice(30));
+  ni.upsertNotes(U, [note('crowd/mine.md', { body: 'zephyrword is mine' })]);
+  const hits = ni.noteIndexHits(U, { q: 'zephyrword', limit: 1 });
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0].title, 'Title crowd/mine.md');
+});
