@@ -95,7 +95,8 @@ L0 core         → nothing internal
 L1 kb           → core                          (data access only)
 L2 server libs  → core, kb                      (auth/vault/jwt/rate-limit/metrics)
    providers    → core, kb, server libs         (model dispatch/CLI/retry/web client)
-L3 connectors · graphkit · guardrails · plugins · llm-sources · mcp → L0–L2
+L3 connectors    → L0–L2
+   graphkit · guardrails · plugins · llm-sources · mcp → core, kb, providers (not server)
    agents       → L0–L2 + connectors/graphkit/guardrails   (pipeline orchestration)
    llm_agent    → L0–L2 + graphkit/plugins/llm-sources/mcp (skill/plugin surface)
 L4 routes       → any Node layer, never src/    (server.mjs, routes/*,

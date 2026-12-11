@@ -3,6 +3,9 @@
 Date: 2026-11-05. Scope: every pipeline / cross-app link test that exists in this repository, run from a clean
 `main`. **No desktop feature work was started.**
 
+> **Note (2026-12-11):** a snapshot of 2026-11-05. The Swift Mac app was removed the next day, so `make test-mac`
+> and its row no longer exist; the current gates are `make test`, `make test-desktop` and `make regression`.
+
 ## Result
 
 All available automated integration gates pass. No source fixes were needed for this run.

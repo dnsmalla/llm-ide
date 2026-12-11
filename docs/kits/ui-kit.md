@@ -2,7 +2,7 @@
 
 Status: **K0 Map** written 2026-10-31; **K1 done 2026-10-31** (section 11 records what changed). Sections 1 to 10 describe the tree before K1 and are kept as the K0 record. Citations are `path:line` or path only; read on 2026-10-31 at `main` (`de7d1f38`). Counts say how they were taken (`wc -l`, `ls`, `git ls-files`). Section 9 lists where the migration plan's premises do not match the code; section 10 lists what was not verified.
 
-> **Note (2026-11-30):** the Swift Mac app (`mac/`) was removed on 2026-11-06; the desktop app replaced it. `mac/…` citations below describe the code at this page's snapshot commit and are only in git history now.
+> **Note (2026-11-30):** the Swift Mac app (`mac/`) was removed on 2026-11-06; the desktop app replaced it. `mac/…` citations below describe the code at this page's snapshot commit and are only in git history now. So are the `make` targets it names that the Makefile no longer has (`build-mac-*`, `test-mac`, `chat-gates`, `loop-gates`, `generation-gates`, `feature-gates`, `os-view`); today's gates are `make regression` and the targets it lists.
 
 ## 1. Purpose
 

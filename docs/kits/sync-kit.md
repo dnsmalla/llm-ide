@@ -2,7 +2,7 @@
 
 Status: **K0 Map**, written 2026-10-31. No code was changed. Citations are paths and `path:line` where a line was read; read on 2026-10-31 at `main` (`de8d51e8`). Counts say how they were taken (`wc -l`, `find`, `ls`, grep). Section 9 lists where the migration plan's premises do not match the code; section 10 lists what was not verified. The relay itself is designed in [ADR 0018](../decisions/0018-tauri-desktop-node-core-relay.md) (its design plan is no longer in the repo); this page maps what exists today.
 
-> **Note (2026-11-30):** the Swift Mac app (`mac/`) was removed on 2026-11-06; the desktop app replaced it. `mac/…` citations below describe the code at this page's snapshot commit and are only in git history now.
+> **Note (2026-11-30):** the Swift Mac app (`mac/`) was removed on 2026-11-06; the desktop app replaced it. `mac/…` citations below describe the code at this page's snapshot commit and are only in git history now. So are the `make` targets it names that the Makefile no longer has (`build-mac-*`, `test-mac`, `chat-gates`, `loop-gates`, `generation-gates`, `feature-gates`, `os-view`); today's gates are `make regression` and the targets it lists.
 
 ## 1. Purpose
 

@@ -2,7 +2,7 @@
 
 Status: **K0 Map**, written 2026-10-28. No code changed. The layout inventory is §6, the port design §7, the parity and rollout plan §8, and the decisions for the user §9. Corrections to the plan's premises are in §10.
 
-> **Note (2026-11-30):** the Swift Mac app (`mac/`) was removed on 2026-11-06; the desktop app replaced it. `mac/…` citations below describe the code at this page's snapshot commit and are only in git history now.
+> **Note (2026-11-30):** the Swift Mac app (`mac/`) was removed on 2026-11-06; the desktop app replaced it. `mac/…` citations below describe the code at this page's snapshot commit and are only in git history now. So are the `make` targets it names that the Makefile no longer has (`build-mac-*`, `test-mac`, `chat-gates`, `loop-gates`, `generation-gates`, `feature-gates`, `os-view`); today's gates are `make regression` and the targets it lists.
 
 Conventions. `gk/` means `graph-kit/`. Every other path is relative to the llm-ide root. `path:line` citations were checked on llm-ide `a0dd8473` and graph-kit `b9235dd`. That revision is the submodule gitlink and the `revision:` pin in `mac/Package.swift` (`graphKitDependency`, `:326`), and `.github/workflows/mac-ci.yml:280-287` fails when the two differ. `make graphkit-pin-check` checks all three pins, including `mac/Package.resolved`.
 

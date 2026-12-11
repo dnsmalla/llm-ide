@@ -2,7 +2,7 @@
 
 Status: **K0 Map**, reviewed 2026-10-27; **K1 server half landed 2026-10-27** (§8) (review fixes applied; decisions in §7). Pre-K1 steps 1 to 5 are done (§7, §8); the K1a migration test (step 3) is done in `8d23d62e`, with the K1a bug fixes in `9c7ec5af` (§5a).
 
-> **Note (2026-11-30):** the Swift Mac app (`mac/`) was removed on 2026-11-06; the desktop app replaced it. `mac/…` citations below describe the code at this page's snapshot commit and are only in git history now.
+> **Note (2026-11-30):** the Swift Mac app (`mac/`) was removed on 2026-11-06; the desktop app replaced it. `mac/…` citations below describe the code at this page's snapshot commit and are only in git history now. So are the `make` targets it names that the Makefile no longer has (`build-mac-*`, `test-mac`, `chat-gates`, `loop-gates`, `generation-gates`, `feature-gates`, `os-view`); today's gates are `make regression` and the targets it lists.
 The map was written before the pre-K1 code changes; §8 records them. Citations are `path:line`, re-checked 2026-10-27 at the pre-K1 close-out.
 
 ## 1. Purpose
