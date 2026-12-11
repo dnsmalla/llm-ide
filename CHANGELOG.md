@@ -5,6 +5,21 @@ All notable changes to LLM-IDE are tracked here. Format loosely follows
 
 ## [Unreleased]
 
+## [desktop-1.1.0] - 2026-12-11
+
+- **Task is one page:** Auto Tasks and Controller are tabs under Task, with their own remembered page, like Loop and Work.
+- **Controller goal intake:** the Controller opens with a read-only Assist Plan talk that ends in a goal brief; `planIntake` turns are clamped by the core (API 178), and "Skip talk" keeps the direct goal box.
+- **Controller plans are specific and linked:** plan steps show their title and target, the Plan section expands, and Open loop/Open Factory jumps to the exact loop or Factory card.
+- **MCP servers start off:** adding a server never enables or consents it; disabled servers contribute no tool schemas or chat tokens.
+- **MCP catalog and sign-in:** ComfyUI and Blender are one-click entries; remote MCP servers can sign in through the browser, with tokens bound to the server URL and refreshed only for turns that mount MCP.
+- **Project-scoped Issues and Gantt:** only repositories cloned inside the open project are shown; a project with none gets a clear linking note instead of another project's issues.
+- **Meetings hear the room:** status-meeting agents receive the newest conversation lines, answer in their own voice, and a whole-room question goes round the table once.
+- **SSH connector sign-ins work:** Google, Slack, Box and MCP OAuth redirects use the loopback port the app reached the core on, and server-folder writes are refused where the server is installed.
+- **Terminal and graph reliability:** terminal output survives a section switch, and graph reads/SSH reads/Graph node details respect the scanned repo and its limits.
+- **Security and dependency fixes:** OAuth codes and tokens are kept out of request logs, codegen checks the real repository path, throwaway in-memory secrets cannot touch the real data folder, and cross-spawn/ws/minimatch/serde advisories are resolved.
+- **iPhone Talk and sync:** Talk history and offline sync keep the right project and survive backgrounding, and re-pairing clears the previous desktop's snapshot, cache and queue.
+- **Fixed:** the terminal lost output after switching sections; "Try again" after a refused terminal permission did not ask again; Library → LLM Doc opened the wrong file; hub deploy could not find the Ubuntu 20.04 compatible bundle.
+
 - **Push switch is enforced by the core:** with Settings → Repositories → Push off, the core itself refuses
   `git push` from the agent's shell, Loop ship, pull-request dispatch and the Host API `git.push`, not just the UI.
   It is a guard against accidents, not a sandbox: a command that hides `git push` (a script, an alias) is not caught.
