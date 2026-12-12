@@ -178,10 +178,12 @@ fn a_stale_cancel_flag_does_not_cancel_the_next_prepare() {
     let project = project_with("mkdir -p .venv && echo ok > .venv/marker");
     let store = ApprovalStore::new();
     let token = approved(&store, &project);
-    let wt = worktree(&project, "a", "x\n");
-    crate::loop_runner::request_cancel("a");
+    // Own run id: the cancel registry is process-wide, so a flag on "a" would cancel other tests' setups.
+    let wt = worktree(&project, "env-stale-cancel", "x\n");
+    crate::loop_runner::request_cancel("env-stale-cancel");
 
-    let got = prepare_gated(&project, &wt, "a", "l1", Some(60), &store, Some(&token)).unwrap();
+    let got = prepare_gated(&project, &wt, "env-stale-cancel", "l1", Some(60), &store, Some(&token)).unwrap();
+    crate::loop_runner::clear_cancel("env-stale-cancel");
     assert_eq!(got.status, "built", "{got:?}");
     let _ = std::fs::remove_dir_all(project);
 }
