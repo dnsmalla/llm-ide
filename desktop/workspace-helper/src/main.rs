@@ -153,7 +153,13 @@ mod tests {
             thread::spawn(move || queue(&tx, &jobs, Job::Refused(Value::Null)))
         };
         thread::sleep(std::time::Duration::from_millis(300));
-        assert!(jobs.silent_for() < std::time::Duration::from_millis(200), "the blocked reader counts as hearing the host");
+        // Sample until it refreshes: on a loaded runner one sample can land between the waiter's 50 ms refreshes.
+        // Without refreshes the silence only grows (already >= 300 ms), so no sample could ever be under 100 ms.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while jobs.silent_for() >= std::time::Duration::from_millis(100) {
+            assert!(std::time::Instant::now() < deadline, "the blocked reader counts as hearing the host");
+            thread::sleep(std::time::Duration::from_millis(20));
+        }
         let _ = rx.recv();
         waiter.join().unwrap();
         assert!(rx.try_recv().is_ok(), "the queued job reaches the worker");
