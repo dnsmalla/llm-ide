@@ -68,6 +68,8 @@ import { createStartGate } from "./start-gate.ts";
 import { unsavedWork } from "../../shell/unsaved-work.ts";
 import "./native-loop.css";
 import { isRecord } from "../../../kit/src/decode.ts";
+import { browserStorage } from "../../../kit/src/storage.ts";
+import { SCHEDULE_REMOVED_TEXT, dismissScheduleRemovedNotice, scheduleRemovedNotice } from "./schedule-removed.ts";
 import { displayText, plural } from "../../../kit/src/format.ts";
 
 /** Per-viewer memory of deleted runs; a blocked storage just means none are remembered. */
@@ -486,6 +488,8 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
   const revealRel = (rel: string) => { void fileAction?.run(rel).catch(() => setNotice("Could not show that in the file manager.")); };
 
   const store = load?.kind === "ok" ? load.store : null;
+  const [removedNotice, setRemovedNotice] = useState(false);
+  useEffect(() => { setRemovedNotice(projectRoot && store ? scheduleRemovedNotice(browserStorage(), projectRoot, store.loops) : false); }, [projectRoot, store]);
   const loop = store?.loops.find((l) => l.id === selectedLoopId) ?? store?.loops[0] ?? null;
   // The Controller's "Open loop" can arrive before loop.json has loaded; keep the id until the store is ready.
   // Pending is taken once on mount, as the other sections do: a reload of loop.json must not eat another section's jump.
@@ -1163,6 +1167,7 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
             {LOOP_TABS.map((t) => <button key={t.id} type="button" role="tab" id={`loop-tab-${t.id}`} aria-selected={tab === t.id} className="loop-tab" onClick={() => setTab(t.id)}>{t.label}{t.id === "steps" ? <span className="loop-tab-count" data-tone={structure.errors.length > 0 && loop.defaultKey === null ? "danger" : undefined} title={structure.errors.length > 0 && loop.defaultKey === null ? `${structure.errors.length} structure problem${structure.errors.length === 1 ? "" : "s"}` : undefined}>{structure.errors.length > 0 && loop.defaultKey === null ? structure.errors.length : loop.config.stages.length}</span> : null}{t.id === "improvements" && improveCounts[loop.id] ? <span className="loop-row-badge" title="Suggestions to review">{improveCounts[loop.id]}</span> : null}</button>)}
           </div>
         </header>
+        {removedNotice && projectRoot ? <StatusBanner severity="info" message={SCHEDULE_REMOVED_TEXT} onDismiss={() => { dismissScheduleRemovedNotice(browserStorage(), projectRoot); setRemovedNotice(false); }} /> : null}
         {notice ? <StatusBanner severity={notice.startsWith("Loop configuration saved") || notice.startsWith("Added and saved") ? "info" : "warning"} message={notice} onDismiss={() => setNotice(null)} /> : null}
         {shipRun ? <ShipPanel key={shipRun.info.runId} info={shipRun.info} initialDiff={shipRun.diff} item={shipRun.item} passed={shipRun.passed} reviewedPatchId={shipRun.reviewedPatchId ?? shipRun.diff?.patchId ?? null} requestProvider={shipRun.requestProvider ?? null} processName={shipRun.processName} branchDiscard={shipRun.branchDiscard} mergedMr={shipRun.mergedMr ?? null} stepReviewNote={shipRun.stepReviewNote} fs={fs} runPrefix={repoPrefixFor(projectRoot, shipRun.info.worktree)} onShipped={(r) => { setRunLog((l) => [...l, `shipped: ${r.url}`]); void setRunRecordShip(fs, shipRun.entry, r).catch(() => false).then((ok) => { if (!ok) setNotice("Shipped, but the run record could not be updated."); }); }} onDiscarded={() => { setShipRun(null); setNotice("The run's worktree and branch were removed."); }} onClose={() => setShipRun(null)} /> : null}
         {pickerLoop ? <FactoryPicker fs={fs} projectRoot={projectRoot} workRoot={workRoot} onCancel={() => setPickerLoop(null)} onStart={(item, repoRel) => { const picked = pickerLoop; setPickerLoop(null); if (!picked) return; const current = store?.loops.find((l) => l.id === picked.id) ?? null; const refusal = factoryStartRefusal({ running: runningRef.current || managedActive !== null, starting: startingRef.current || startGateRef.current.held, dirty, loopExists: current !== null }); if (refusal || current === null) { setNotice(refusal ?? "That Factory loop no longer exists."); return; } void executeLoop(current, { repoRel, task: taskMarkdown(item), item }); }} /> : null}

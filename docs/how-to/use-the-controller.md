@@ -53,7 +53,7 @@ There are two kinds of step. An agent step counts as a run step.
 
 | Setting | Key | What it sets |
 |---|---|---|
-| Loop settings | `loop.definition` | An existing loop's name, goal, acceptance criteria, schedule flag and input folder. It can also add steps that have no shell command. |
+| Loop settings | `loop.definition` | An existing loop's name, goal, acceptance criteria and input folder. It can also add steps that have no shell command. |
 | Auto Task settings | `autotasks.config` | One schedulable Auto Task's on or off switch, its cron line and its schedule switch. |
 | Model routing | `routing.tiers` | Nothing: the check always refuses it. Model routing is changed in Settings. |
 | Language | `ui.prefs` | The language and the bilingual preference. |
@@ -67,7 +67,7 @@ A setting step has more limits than the list above.
 - It does not change the Factory loop. It does not change a loop that has a step from a newer version of the app.
 - A plan may change a given loop only once.
 - A plan cannot add or change a shell command, but it can add an agent step to a loop you already approved. That agent can edit files in the project that are not protected, and a command step that is already in the loop may then run what it wrote. Approve a loop for the controller only if you trust its command steps to run on changed files.
-- A new loop is allowed only with default settings, no shell commands and no schedule. This version does not make new loops reliably, because the planner does not see the list of step types.
+- A new loop is allowed only with default settings and no shell commands. This version does not make new loops reliably, because the planner does not see the list of step types.
 
 ## What it never sets
 
@@ -93,7 +93,7 @@ The screen changes to master control mode.
 
 - You can open and read the other screens. You cannot press anything in them.
 - The chat, the terminal, switching project and signing out are off until the run ends.
-- A scheduled Auto Task or loop that comes due during the run is skipped. It does not run later.
+- A scheduled Auto Task that comes due during the run is skipped. It does not run later.
 - The daily Self-Heal run and commands queued from the phone wait until the run ends.
 - Press **Stop** on the Controller screen to end the run. Stop also cancels the run the Controller started, and gives control back to you.
 

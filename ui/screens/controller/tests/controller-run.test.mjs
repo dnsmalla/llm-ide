@@ -631,13 +631,13 @@ const done = (r) => r.steps.every((st) => ["done", "failed", "notRun"].includes(
 
 test("a re-plan cannot change a loop an earlier step of the run already changed", async () => {
   const made = dataStep("loop.definition", { id: "N" });
-  const retry = dataStep("loop.definition", { id: "N", runsOnSchedule: true });
-  const d = deps({ plans: [plan(made, agentStep()), plan(retry), plan(retry)], verdicts: [notMet("N is not on the schedule")] });
+  const retry = dataStep("loop.definition", { id: "N", goal: "again" });
+  const d = deps({ plans: [plan(made, agentStep()), plan(retry), plan(retry)], verdicts: [notMet("N has the wrong goal")] });
   const seen = [];
   d.onChange = (record) => seen.push(structuredClone(record.problems));
   const r = await runController(input(), d);
   assert.equal(r.status, "failed");
-  assert.equal(r.summary, "The goal check did not pass: N is not on the schedule");
+  assert.equal(r.summary, "The goal check did not pass: N has the wrong goal");
   assert.deepEqual(d.writes.map((w) => w[0]), ["loop.definition"], "the loop was written once");
   assert.equal(d.planCalls[2].problems[0].step, 1, "the planner is told plan-relative step numbers");
   assert.match(d.planCalls[2].problems[0].reason, /only once in a run/);

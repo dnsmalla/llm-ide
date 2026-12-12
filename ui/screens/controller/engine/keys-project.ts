@@ -86,7 +86,8 @@ function envSetupRefusal(loop: LoopDefinition, stored: LoopDefinition | undefine
 
 /** A new loop may not choose its own guards: it is not primary, has no built-in key, and keeps the decoder's config defaults. */
 function newLoopRefusal(loop: LoopDefinition): string | null {
-  // Loops are on demand only; the cron belongs to Auto Tasks.
+  // A plan-made loop must never be put on a timer: a plan-written prompt would run unattended forever. Loop schedules
+  // were removed; this refusal keeps an old or future schedule flag from being set by a plan.
   if (loop.runsOnSchedule) return "a new loop cannot be put on the schedule by the controller";
   if (loop.isPrimary) return `isPrimary of a new loop must be false: the controller cannot make “${loop.name}” the primary loop.`;
   if (loop.defaultKey !== null) return `defaultKey of a new loop must be null: only the built-in loops have one.`;
@@ -235,7 +236,8 @@ function loopRevertRefusal(before: unknown, after: unknown, world: KeyWorld): st
   if (current === null) return NOT_A_LOOP;
   const reverse = commandRefusal(old, current) ?? envSetupRefusal(old, current);
   if (reverse !== null) return reverse;
-  return LOOP_DEFINITION.check(after, { ...world, loops: [...others, old] });
+  // `runsOnSchedule` is inert now: a difference in it must not block undoing the rest, and revert never writes it back.
+  return LOOP_DEFINITION.check({ ...after, runsOnSchedule: old.runsOnSchedule }, { ...world, loops: [...others, old] });
 }
 
 export const LOOP_DEFINITION: DataKey = {
@@ -246,6 +248,7 @@ export const LOOP_DEFINITION: DataKey = {
   check: (value, world) => loopFileRefusal(world) ?? loopRefusal(canonicalLoop(value, world), world),
   normal: canonicalLoop,
   revertRefusal: loopRevertRefusal,
+  comparable: (value) => (isRecord(value) ? { ...value, runsOnSchedule: undefined } : value),
   async read(env: KeyEnv, value: unknown) {
     const loop = decodeLoopValue(value);
     if (loop === null) return null;
@@ -260,7 +263,7 @@ export const LOOP_DEFINITION: DataKey = {
     const { store, hash } = stored;
     const at = store.loops.findIndex((l) => l.id === loop.id);
     if (at === -1) store.loops.push(loop);
-    else store.loops[at] = loop;
+    else store.loops[at] = { ...loop, runsOnSchedule: store.loops[at].runsOnSchedule };
     await saveLoops(env.fs, store, hash);
   },
   // Puts back a loop a run itself added (rollback and Revert). It is never reachable from a plan step, and it is not

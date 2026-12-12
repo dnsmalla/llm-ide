@@ -180,7 +180,7 @@ const EXTRAS: Readonly<Record<string, Pick<HelpTopic, "oneLine" | "flow" | "faq"
       { q: "Does it keep running when I close the app?", a: "No. It runs only while the app is open. Each run has a time limit and a cost limit that you set before Start." },
       { q: "How do I see what it did?", a: "Every change is listed with its value before and after. Stop ends the run." },
       { q: "What does Revert do?", a: "When a run has ended, Revert puts back the settings it changed. It leaves alone any value that was changed again afterwards, and it does not undo work a started run did on the code." },
-      { q: "What happens to the other screens while it runs?", a: "While a run is going, the other screens can be opened and read, but nothing in them can be pressed. The chat, the terminal, switching project and signing out are off until the run ends. A scheduled Auto Task or scheduled loop that comes due during the run is skipped, not run later. The daily Self-Heal run and commands queued from the phone wait until the run ends. Stop on the Controller screen ends the run and gives control back." },
+      { q: "What happens to the other screens while it runs?", a: "While a run is going, the other screens can be opened and read, but nothing in them can be pressed. The chat, the terminal, switching project and signing out are off until the run ends. A scheduled Auto Task that comes due during the run is skipped, not run later. The daily Self-Heal run and commands queued from the phone wait until the run ends. Stop on the Controller screen ends the run and gives control back." },
     ] },
   autotasks: { oneLine: "Ready-made jobs (review, implement, regression, plan) you can run now or on a schedule.", related: ["recipe-review", "loop"],
     flow: [

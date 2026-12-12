@@ -68,7 +68,6 @@ The Factory stage prompts are read from the registry too, but the Factory recipe
 - **`loop.refactor_apply` and `loop.refactor_conform` are available on the desktop only when the Refactoring loop runs in an isolated worktree with a test stage after Apply.** The gate is `batchRollbackReason` in `ui/screens/loop/native/store.ts`.
 - **`loopEngineering` has no registry entry.** The Loop screen owns that run; the usage ledger reports it under its
   legacy name.
-- **The Loop's own schedule is a second scheduler.** Loop stages schedule from the Loop page and fire only while it is
-  open. Moving them to the task scheduler is a separate design decision.
+- **Loops have no schedule.** Only Auto Tasks are scheduled; a Loop starts from ▶ Run, a board or the Controller.
 - **Custom Implement mode still says "Mac app only"** (`ui/screens/autotasks/native/custom.ts`). Custom tasks are
   not registry tasks.

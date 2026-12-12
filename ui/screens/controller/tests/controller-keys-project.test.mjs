@@ -358,6 +358,15 @@ test("loop.definition revert: putting back a stored loop without a step the run 
   assert.equal(LOOP_DEFINITION.revertRefusal(stored, after, lworld), null);
 });
 
+test("loop.definition revert: a record changing runsOnSchedule and goal reverts the goal, and runsOnSchedule counts for nothing", () => {
+  const after = lcur();
+  const before = { ...after, goal: "Old goal", runsOnSchedule: !after.runsOnSchedule };
+  assert.equal(LOOP_DEFINITION.revertRefusal(before, after, lworld), null);
+  assert.equal(sameValue(LOOP_DEFINITION.comparable(before), LOOP_DEFINITION.comparable({ ...before, runsOnSchedule: after.runsOnSchedule })), true);
+  // A plan still cannot change it.
+  assert.match(LOOP_DEFINITION.check({ ...after, runsOnSchedule: !after.runsOnSchedule }, lworld), /runsOnSchedule/);
+});
+
 test("loop.definition revert: a before that differs from after only in name is allowed", () => {
   const after = lcur();
   assert.equal(LOOP_DEFINITION.revertRefusal({ ...after, name: "Old name" }, after, lworld), null);

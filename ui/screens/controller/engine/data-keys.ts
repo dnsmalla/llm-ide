@@ -51,6 +51,8 @@ export interface DataKey {
    * A key without it gets the default rule in revert.ts.
    */
   revertRefusal?(before: unknown, after: unknown, world: KeyWorld): string | null;
+  /** Revert only: the value with fields that do not count stripped, used where revert compares stored and recorded values. */
+  comparable?(value: unknown): unknown;
 }
 
 // NOTE: these are prefixes of a key id, matched case-insensitively. Secrets, trust, permissions, usage limits,

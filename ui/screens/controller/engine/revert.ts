@@ -96,11 +96,12 @@ async function revertOne(change: DataChange, keys: readonly DataKey[], env: KeyE
   if (change.revertedAt !== undefined) return ALREADY_REVERTED;
   const key = keys.find((k) => k.id === change.key);
   if (key === undefined) return KEY_GONE;
+  const same = (a: unknown, b: unknown) => sameValue(key.comparable?.(a) ?? a, key.comparable?.(b) ?? b);
   const current = await key.read(env, change.after);
   const clears = change.before === null || change.before === undefined;
   const back = clears ? null : change.before;
   // A retry: an earlier revert put the value back and its record was not saved. Nothing is written again.
-  if (!sameValue(current, change.after)) return sameValue(current, back) ? null : CHANGED_SINCE;
+  if (!same(current, change.after)) return same(current, back) ? null : CHANGED_SINCE;
 
   const refusal = key.revertRefusal !== undefined
     ? key.revertRefusal(change.before, change.after, world)
@@ -114,5 +115,5 @@ async function revertOne(change: DataChange, keys: readonly DataKey[], env: KeyE
   } else {
     await key.write(env, change.before);
   }
-  return sameValue(await key.read(env, change.after), back) ? null : NOT_PUT_BACK;
+  return same(await key.read(env, change.after), back) ? null : NOT_PUT_BACK;
 }

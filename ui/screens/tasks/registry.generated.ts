@@ -36,7 +36,7 @@ export const TASKS: readonly TaskDef[] = [
       "status": "available",
       "reason": null
     },
-    "revision": 4,
+    "revision": 6,
     "knownPromptHashes": [
       "25931fecd4e0fedab15998772b6c65cb9634444e69d5b8f5f1b3fc0ce435d21f",
       "05d7da82ddae1001a11054778ac6fd095d2d932bdc9fc5646e82d9a514cf5ce3",

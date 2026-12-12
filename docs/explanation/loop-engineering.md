@@ -211,7 +211,7 @@ gates (shell approval, secret-scan override, CI/hook block, Intake "needs decisi
 A project holds **several independent loops**, not one pipeline. Each
 `LoopDefinition` has its own stage list, budgets, goal/acceptance criteria,
 scope allowlist and run history, and each is run on its own — from its row in
-the Loop page's LOOPS pane, or by the scheduled Auto Task.
+the Loop page's LOOPS pane, a board or the Controller.
 
 This is the shape the built-in checks take. `LoopStageDetector.defaultLoops`
 seeds six, every one of them gated so a repo that is not this one gets
@@ -236,9 +236,9 @@ two jobs apart. Splitting them gives each its own iteration count, its own
 
 - **A default loop cannot be deleted** (`LoopDefinition.defaultKey` marks it;
   `ensureDefaultLoops` recreates it if it goes missing) — the same invariant
-  the pinned stages had. It stays fully editable, and the escape hatches are
-  per-stage `enabled` and the loop's own **Runs on schedule**.
-- **Loops do not have a cron.** A Loop starts only from ▶ Run, a board, the Controller or the run manager. Scheduled work belongs to Auto Tasks (`autotasks.config`), which run through the task scheduler and are not triggered by a Loop cron. Legacy `runsOnSchedule` data is ignored.
+  the pinned stages had. It stays fully editable, and the escape hatch is
+  per-stage `enabled`.
+- **Loops do not have a cron.** A Loop starts only from ▶ Run, a board, the Controller or the run manager. Scheduled work belongs to Auto Tasks: schedule them on the Auto Tasks page. Legacy `runsOnSchedule` data is ignored.
 
 - **One editable loop is guaranteed.** The built-ins cannot be deleted, so a
   project always keeps a loop of the user's own — "Main Loop", seeded on first
@@ -247,7 +247,7 @@ two jobs apart. Splitting them gives each its own iteration count, its own
 - **Exactly one loop is Primary (★), and never a stage-less one.** The phone
   addresses that one — its Start runs *that* loop, not the whole sweep, because
   it only ever shows one loop's stages, log and history. Everything else
-  reaches its own loop from the Loop page or the scheduler.
+  reaches its own loop from the Loop page.
 - **A pre-split project is migrated, not re-detected.** The single "Main Loop"
   has its built-in stages moved into the three loops above — commands, renames,
   `enabled` flags and the project's budgets come with them — and survives as an
@@ -892,7 +892,7 @@ Loop runs execute on their own lane in the Auto Task service, separate from the
 other Auto Tasks: a running loop does not block them and they do not block it, while
 two loop sweeps never overlap and runs on one git root still queue (`LoopRunQueue`).
 Each lane has its own Stop. The Loop page also shows a lane run of the loop it is
-open on — "Running (started from phone)" or "(started from schedule)" in the live
+open on — "Running (started from phone)" in the live
 header — routes its Stop to the lane, and disables Run until that run ends
 (`LoopRunService.laneRuns`, fed by `LoopRunnerProvider`). A stage with no `timeoutSeconds` inherits the app
 defaults (Settings → Loop defaults: 30 min shell, 20 min agent; 0 = no
