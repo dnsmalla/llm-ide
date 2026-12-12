@@ -287,12 +287,25 @@ test("old core (no featureStatus.plan): Plan is not preselected or listed, and a
   assert.equal(visibleRoles(s.loaded).some((r) => r.id === "plan"), false);
 });
 
-test("new core (featureStatus.plan present): Plan is listed but never preselected (unset follows Loop)", async () => {
+test("new core (featureStatus.plan present): Plan is listed but never preselected (unset runs on Standard)", async () => {
   const body = { tiers: { standard: STD }, features: {}, status: {}, featureStatus: { plan: { usable: true } } };
   const m = new RoutingModel(fakeClient({ "GET /kb/routing-tiers": () => ({ status: 200, body }) }));
   await m.load();
   assert.equal("plan" in m.getState().draft!.features, false);
   assert.equal(visibleRoles(m.getState().loaded).some((r) => r.id === "plan"), true);
+});
+
+test("Loop review is listed only by a core that reports it, never preselected (unset runs on Standard)", async () => {
+  assert.equal(roleEmptyOptionLabel("review"), "Default (built-in)");
+  const oldCore = { tiers: { standard: STD }, features: {}, status: {}, featureStatus: { plan: { usable: true } } };
+  const old = new RoutingModel(fakeClient({ "GET /kb/routing-tiers": () => ({ status: 200, body: oldCore }) }));
+  await old.load();
+  assert.equal(visibleRoles(old.getState().loaded).some((r) => r.id === "review"), false);
+  const newCore = { ...oldCore, featureStatus: { plan: { usable: true }, review: { usable: true } } };
+  const m = new RoutingModel(fakeClient({ "GET /kb/routing-tiers": () => ({ status: 200, body: newCore }) }));
+  await m.load();
+  assert.equal("review" in m.getState().draft!.features, false);
+  assert.equal(visibleRoles(m.getState().loaded).some((r) => r.id === "review"), true);
 });
 
 test("the status meeting has its own role, left on the default until the user picks a tier", () => {

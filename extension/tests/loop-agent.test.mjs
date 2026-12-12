@@ -594,6 +594,10 @@ test('route: Settings model routing picks the model when the step names none (lo
     r = await run({ role: 'plan' });
     assert.equal(r.res.statusCode, 200);
     assert.equal(r.seen.model, 'claude-sonnet-5-5');
+    // So is the review role: a reviewer never silently runs on the coder's cheap tier.
+    r = await run({ role: 'review' });
+    assert.equal(r.res.statusCode, 200);
+    assert.equal(r.seen.model, 'claude-sonnet-5-5');
     // An explicit model (repair model, usage-cap fallback) wins over the role.
     r = await run({ role: 'autoTasks', model: 'm-explicit' });
     assert.equal(r.seen.model, 'm-explicit');
@@ -1813,3 +1817,119 @@ test('C6: a failed run answers 502 with its partial usage in error.details, so t
   assert.equal(res.json().error.code, 'INTERNAL_ERROR');
   assert.equal(res.json().error.details.usage.costUsd, 0.5);
 });
+
+// --- API 181: in-step checks (the run-checks tool and its app-side channel) ---------------------------------------
+const checkChannels = await import('../server/loop-check-channels.mjs');
+const { LOOP_RUN_CHECKS_TOOL, MAX_CHECK_RUNS, checkResultText } = await import('../llm_agent/sdk/loop-agent.mjs');
+
+test('check channel: an ask waits for the app, a taken ask is answered once, a closed channel is unknown', async () => {
+  const ch = checkChannels.openCheckChannel('u1', 'chan-aaaaaaaaaaaaaaaa');
+  assert.equal(checkChannels.openCheckChannel('u1', 'chan-aaaaaaaaaaaaaaaa'), null, 'one run per channel');
+  assert.equal(await checkChannels.nextCheck('u2', 'chan-aaaaaaaaaaaaaaaa', 10), 'unknown', 'another user never sees it');
+  assert.equal(await checkChannels.nextCheck('u1', 'chan-aaaaaaaaaaaaaaaa', 10), null, 'nothing asked yet');
+  const waiting = checkChannels.nextCheck('u1', 'chan-aaaaaaaaaaaaaaaa', 5000);
+  const asked = ch.ask(5000);
+  const { id } = await waiting;
+  assert.equal(await checkChannels.nextCheck('u1', 'chan-aaaaaaaaaaaaaaaa', 10), null, 'a taken ask is not handed out twice');
+  assert.equal(checkChannels.answerCheck('u1', 'chan-aaaaaaaaaaaaaaaa', id, { ok: false, exitCode: 1, output: 'x'.repeat(20_000) }), true);
+  const got = await asked;
+  assert.equal(got.ok, false);
+  assert.equal(got.exitCode, 1);
+  assert.equal(got.output.length, checkChannels.MAX_CHECK_OUTPUT_CHARS);
+  assert.equal(checkChannels.answerCheck('u1', 'chan-aaaaaaaaaaaaaaaa', id, { ok: true }), false, 'answered once');
+  const pending = ch.ask(5000);
+  ch.close();
+  assert.equal(await pending, null, 'closing ends a pending ask');
+  assert.equal(await checkChannels.nextCheck('u1', 'chan-aaaaaaaaaaaaaaaa', 10), 'unknown');
+});
+
+test('check channel: an ask nobody answers ends as null', async () => {
+  const ch = checkChannels.openCheckChannel('u1', 'chan-bbbbbbbbbbbbbbbb');
+  assert.equal(await ch.ask(20), null);
+  ch.close();
+});
+
+test('loopToolRefusal: run-checks only when the run has a channel', () => {
+  assert.match(loopToolRefusal(LOOP_RUN_CHECKS_TOOL, {}, REPO), /not available/);
+  assert.equal(loopToolRefusal(LOOP_RUN_CHECKS_TOOL, {}, REPO, { allowChecks: true }), null);
+});
+
+test('checkResultText: pass/fail, exit code, runs left; no answer says so', () => {
+  assert.match(checkResultText({ ok: false, exitCode: 2, output: 'boom' }, 3), /^Checks FAILED \(exit 2\)\. 3 check run\(s\) left.*\n\nboom$/s);
+  assert.match(checkResultText({ ok: true, exitCode: null, output: '' }, 0), /^Checks PASSED\. 0 check/);
+  assert.match(checkResultText(null, 4), /could not run/);
+  assert.ok(MAX_CHECK_RUNS >= 1);
+});
+
+test('runLoopAgent: with runChecks a writing step is told about run-checks; a read-only step is not', () => withKey(async () => {
+  const capture = {};
+  await runLoopAgent({ message: 'fix it', root: REPO, userId: user.id, runChecks: async () => null, queryFactory: toolPlayingQuery(capture, []) }, noSkill);
+  assert.match(capture.options.systemPrompt.append, /mcp__llmide__run-checks runs the loop's own checks/);
+  const ro = {};
+  await runLoopAgent({ message: 'look', root: REPO, userId: user.id, readOnly: true, runChecks: async () => null, queryFactory: toolPlayingQuery(ro, []) }, noSkill);
+  assert.doesNotMatch(ro.options.systemPrompt.append, /run-checks/);
+  assert.match(ro.options.systemPrompt.append, /no way to run builds or tests/);
+}));
+
+test('route: checkChannel gives the step runChecks; the app takes and answers the ask; a second run on it is 409', async () => {
+  const channel = 'route-chan-cccccccccccc';
+  const ok = { reply: 'done', changedPaths: [], usage: {}, resolvedSkills: [], unresolvedSkills: [], truncatedSkills: [], ran: true, resultSubtype: 'success', denied: [], byModel: [] };
+  let release;
+  const running = new Promise((r) => { release = r; });
+  let checkResult;
+  const first = makeRes();
+  const firstDone = handleLoopAgentRoutes(makeReq({ body: { message: 'fix', repoRoot: REPO, timeoutMs: 60_000, checkChannel: channel }, user }), first, { userId: user.id },
+    { runAgent: async (args) => { checkResult = args.runChecks(5000); await running; return ok; } });
+  await new Promise((r) => setImmediate(r));
+  const dup = makeRes();
+  await handleLoopAgentRoutes(makeReq({ body: { message: 'fix', repoRoot: REPO, timeoutMs: 60_000, checkChannel: channel }, user }), dup, { userId: user.id }, { runAgent: async () => ok });
+  assert.equal(dup.statusCode, 409);
+  assert.equal(dup.json().error.code, 'CHECK_CHANNEL_IN_USE');
+  const next = makeRes();
+  await handleLoopAgentRoutes(makeReq({ url: '/kb/loop/checks/next', body: { channel }, user }), next, { userId: user.id }, { checkWaitMs: 1000 });
+  assert.equal(next.statusCode, 200);
+  const { id } = next.json().check;
+  const answered = makeRes();
+  await handleLoopAgentRoutes(makeReq({ url: '/kb/loop/checks/result', body: { channel, id, ok: false, exitCode: 1, output: 'Case C failed' }, user }), answered, { userId: user.id });
+  assert.deepEqual(answered.json(), { ok: true });
+  assert.deepEqual(await checkResult, { ok: false, exitCode: 1, output: 'Case C failed' });
+  release();
+  await firstDone;
+  assert.equal(first.statusCode, 200);
+  const after = makeRes();
+  await handleLoopAgentRoutes(makeReq({ url: '/kb/loop/checks/next', body: { channel }, user }), after, { userId: user.id }, { checkWaitMs: 10 });
+  assert.equal(after.statusCode, 404, 'the channel closes with its run');
+  assert.equal(after.json().error.code, 'CHECK_CHANNEL_UNKNOWN');
+  const bad = makeRes();
+  await handleLoopAgentRoutes(makeReq({ body: { message: 'fix', repoRoot: REPO, checkChannel: 'short' }, user }), bad, { userId: user.id }, { runAgent: async () => ok });
+  assert.equal(bad.statusCode, 400);
+});
+
+test('route: the step timer stands still while a check runs, so a long check does not time the step out', async () => {
+  const channel = 'route-chan-dddddddddddd';
+  const ok = { reply: 'done', changedPaths: [], usage: {}, resolvedSkills: [], unresolvedSkills: [], truncatedSkills: [], ran: true, resultSubtype: 'success', denied: [], byModel: [] };
+  const res = makeRes();
+  const done = handleLoopAgentRoutes(makeReq({ body: { message: 'fix', repoRoot: REPO, timeoutMs: 1000, checkChannel: channel }, user }), res, { userId: user.id },
+    { runAgent: async (args) => { await args.runChecks(10_000); return ok; } });
+  let next;
+  for (let i = 0; i < 50; i++) { // as the app does: the run may not have opened its channel yet
+    next = makeRes();
+    await handleLoopAgentRoutes(makeReq({ url: '/kb/loop/checks/next', body: { channel }, user }), next, { userId: user.id }, { checkWaitMs: 2000 });
+    if (next.statusCode === 200 && next.json().check) break;
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  await new Promise((r) => setTimeout(r, 1500)); // longer than the step's 1 s limit
+  const answered = makeRes();
+  await handleLoopAgentRoutes(makeReq({ url: '/kb/loop/checks/result', body: { channel, id: next.json().check.id, ok: true }, user }), answered, { userId: user.id });
+  await done;
+  assert.equal(res.statusCode, 200, 'not 504: the check time is not the step\'s');
+});
+
+test('runLoopAgent: a step with checks lets an MCP tool call last as long as a check', () => withKey(async () => {
+  const capture = {};
+  await runLoopAgent({ message: 'fix it', root: REPO, userId: user.id, runChecks: async () => null, queryFactory: toolPlayingQuery(capture, []) }, noSkill);
+  assert.ok(Number(capture.options.env.MCP_TOOL_TIMEOUT) > 20 * 60 * 1000);
+  const plain = {};
+  await runLoopAgent({ message: 'fix it', root: REPO, userId: user.id, queryFactory: toolPlayingQuery(plain, []) }, noSkill);
+  assert.equal(plain.options.env.MCP_TOOL_TIMEOUT, undefined);
+}));

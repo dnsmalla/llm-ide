@@ -581,7 +581,15 @@ const isSelfHealRoute = (url) => { const p = String(url || '').split('?')[0]; re
 //          server ignores the field and runs a plain Assist Plan turn. No route is added.
 //   v179 — additive: POST /agent/v2 accepts `maxTurnUsd` (a number above zero): the turn's USD ceiling, the lower of it and
 //          the user's budget. Any other value is ignored. An older server ignores the field and runs the user's budget only.
-const SERVER_API_VERSION = 179;
+//   v180 — Model routing gains an agent role `review` (Factory Review and Loop step reviews): POST /kb/loop/agent-run
+//          accepts `role: "review"`, tier-routing carries `features.review`, and `featureStatus.review` is always
+//          reported (unset → standard). An older server answers 400 invalid_role and the app resends without the role.
+//   v181 — In-step checks for Loop agents: POST /kb/loop/agent-run accepts `checkChannel` (16-64 of [A-Za-z0-9_-]); the
+//          step then has the `run-checks` tool, whose asks the app takes over the new POST /kb/loop/checks/next (held up
+//          to 20 s; 404 CHECK_CHANNEL_UNKNOWN once the run ended) and answers over POST /kb/loop/checks/result (404
+//          CHECK_UNKNOWN for an ended ask). The app runs only the loop's own approved Verify steps; the core relays text.
+//          A second run on a channel in use is 409 CHECK_CHANNEL_IN_USE. An older server ignores checkChannel.
+const SERVER_API_VERSION = 181;
 // Every endpoint this server can serve. ENDPOINTS (below) is what /health
 // advertises: this list minus the paths of features LLMIDE_FEATURES disabled.
 const ALL_ENDPOINTS = [
@@ -613,6 +621,8 @@ const ALL_ENDPOINTS = [
   '/kb/loop/ship-status',
   '/kb/loop/sync-base',
   '/kb/loop/lint-commit',
+  '/kb/loop/checks/next',
+  '/kb/loop/checks/result',
   '/kb/loop/improve/signal',
   '/kb/loop/improve/state',
   '/kb/loop/improve/proposals',
@@ -908,6 +918,7 @@ function rateLimitProfile(url, method) {
   if (url === '/kb/loop/ship-status')    return 'dispatch';   // reads GitHub / GitLab PR or MR status
   if (url === '/kb/loop/sync-base')      return 'dispatch';   // one git fetch of the base branch
   if (url === '/kb/loop/lint-commit')    return 'dispatch';   // one local git commit of the lint auto-fix, in a Loop worktree
+  if (url === '/kb/loop/checks/next' || url === '/kb/loop/checks/result') return 'kbWrite';   // in-memory relay; a 20 s long poll
   if (url === '/kb/issues/create' || url === '/kb/issues/comment' || url === '/kb/issues/close' || url === '/kb/issues/update') return 'dispatch';   // one outbound GitHub/GitLab write
   if (url.startsWith('/bus/'))           return 'kbWrite';        // command bus: enqueue, cancel, approve, deny
   if (url === '/host-api/pin')           return 'kbWrite';        // Host API pairing PIN mint

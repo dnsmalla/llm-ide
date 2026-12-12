@@ -1,0 +1,15 @@
+{
+  "endpoint": "POST /kb/loop/checks/next",
+  "status": 400,
+  "request": {
+    "body": {
+      "channel": "short"
+    }
+  },
+  "response": {
+    "error": {
+      "code": "VALIDATION_FAILED",
+      "message": "channel must be 16 to 64 letters, digits, _ or -"
+    }
+  }
+}

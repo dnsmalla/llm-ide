@@ -1,0 +1,13 @@
+{
+  "endpoint": "POST /kb/loop/checks/next",
+  "status": 200,
+  "description": "No ask within 20 s; the app asks again.",
+  "request": {
+    "body": {
+      "channel": "a1b2c3d4e5f6a7b8c9d0e1f2"
+    }
+  },
+  "response": {
+    "check": null
+  }
+}

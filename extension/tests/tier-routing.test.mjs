@@ -320,6 +320,7 @@ test('keyless CLI routes never serve untrusted-input features (internal, pipelin
       loop: { usable: false, reason: 'not_agent_capable', tier: 'standard' },
       autoTasks: { usable: false, reason: 'not_agent_capable', tier: 'standard' },
       plan: { usable: false, reason: 'not_agent_capable', tier: 'standard' },
+      review: { usable: false, reason: 'not_agent_capable', tier: 'standard' },
     });
     // With an API key the same tier is a plain HTTP completion → allowed.
     setSecret(db.getDb(), userId, 'openai.apiKey', 'sk-oa');
@@ -349,6 +350,7 @@ test('keyless CLI routes never serve decisions (its state is ticket text / test 
       loop: { usable: false, reason: 'not_agent_capable', tier: 'standard' },
       autoTasks: { usable: false, reason: 'not_agent_capable', tier: 'standard' },
       plan: { usable: false, reason: 'not_agent_capable', tier: 'standard' },
+      review: { usable: false, reason: 'not_agent_capable', tier: 'standard' },
     });
     setSecret(db.getDb(), userId, 'openai.apiKey', 'sk-oa');
     assert.deepEqual(resolveFeatureRoute(userId, 'decisions'), { provider: 'openai', model: 'gpt-5' });
@@ -364,6 +366,7 @@ test('tierRoutingStatus: featureStatus carries the tier\'s own reason for an unu
     subagents: { usable: false, reason: 'unset' },
     autoTasks: { usable: false, reason: 'unset', tier: 'standard' },
     plan: { usable: false, reason: 'unset', tier: 'standard' },
+    review: { usable: false, reason: 'unset', tier: 'standard' },
   });
 });
 
@@ -1054,7 +1057,19 @@ test('the decisions feature may use an ordinary LLM tier (other providers unchan
   assert.deepEqual(tierRoutingStatus(userId).featureStatus, {
     decisions: { usable: true }, pipeline: { usable: true }, loop: { usable: false, reason: 'unset', tier: 'standard' }, autoTasks: { usable: false, reason: 'unset', tier: 'standard' },
     plan: { usable: false, reason: 'unset', tier: 'standard' },
+    review: { usable: false, reason: 'unset', tier: 'standard' },
   });
+});
+
+test('resolveAgentRoute: review has its own tier; unset review takes Standard even when loop is cheap', () => {
+  const userId = freshUser();
+  syncTierRouting({
+    tiers: { standard: { provider: 'anthropic', model: 'claude-sonnet-5-5' }, cheap: { provider: 'anthropic', model: 'claude-haiku-5-5' }, strong: { provider: 'anthropic', model: 'claude-opus-5-5' } },
+    features: { loop: 'cheap' },
+  }, userId);
+  assert.deepEqual(resolveAgentRoute(userId, 'review'), { provider: 'anthropic', model: 'claude-sonnet-5-5', tier: 'standard' });
+  syncTierRouting({ ...getTierRoutingConfig(userId), features: { loop: 'cheap', review: 'strong' } }, userId);
+  assert.deepEqual(resolveAgentRoute(userId, 'review'), { provider: 'anthropic', model: 'claude-opus-5-5', tier: 'strong' });
 });
 
 test('resolveAgentRoute: plan has its own tier; unset plan takes Standard even when loop is cheap', () => {

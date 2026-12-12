@@ -850,10 +850,11 @@
               "enum": [
                 "loop",
                 "autoTasks",
-                "plan"
+                "plan",
+                "review"
               ],
               "x-optional": true,
-              "description": "API v147 (plan: API v160+): the Settings → Model routing role whose tier runs the step when neither model nor provider is sent (default loop; an unset role takes the standard tier; a tier the Claude engine cannot run falls back to the SDK default). Any other value is 400 invalid_role"
+              "description": "API v147 (plan: API v160+, review: API v180+): the Settings → Model routing role whose tier runs the step when neither model nor provider is sent (default loop; an unset role takes the standard tier; a tier the Claude engine cannot run falls back to the SDK default). Any other value is 400 invalid_role"
             },
             "provider": {
               "type": "string",
@@ -894,6 +895,11 @@
               "x-optional": true,
               "description": "API v171: a JSON object schema (type \"object\", at most 16384 bytes of JSON) the run's final answer must match; the SDK's structured output comes back as the 200's structured. Absent = a plain answer. Any other value is 400 VALIDATION_FAILED naming outputSchema",
               "additionalProperties": true
+            },
+            "checkChannel": {
+              "type": "string",
+              "x-optional": true,
+              "description": "API v181+: 16-64 of [A-Za-z0-9_-]. The step gets the run-checks tool; its asks reach the app over POST /kb/loop/checks/next and are answered over POST /kb/loop/checks/result. A channel already used by a running step is 409 CHECK_CHANNEL_IN_USE; any other shape is 400 VALIDATION_FAILED"
             }
           }
         }
@@ -1015,6 +1021,10 @@
         },
         "404": {
           "$ref": "#/$defs/FeatureDisabled"
+        },
+        "409": {
+          "$ref": "_common#/$defs/Error",
+          "description": "API v181+: CHECK_CHANNEL_IN_USE — another running step uses that checkChannel"
         },
         "502": {
           "$ref": "_common#/$defs/Error"
@@ -2458,6 +2468,127 @@
         },
         "409": {
           "$ref": "_common#/$defs/Error"
+        }
+      }
+    },
+    "POST /kb/loop/checks/next": {
+      "request": {
+        "body": {
+          "type": "object",
+          "required": [
+            "channel"
+          ],
+          "properties": {
+            "channel": {
+              "type": "string",
+              "description": "The checkChannel the app sent with its POST /kb/loop/agent-run"
+            }
+          }
+        }
+      },
+      "responses": {
+        "200": {
+          "description": "API v181+. The next ask of the run-checks tool the app has not taken yet, or null when none arrived within 20 s (ask again). The app answers a taken ask with POST /kb/loop/checks/result.",
+          "type": "object",
+          "required": [
+            "check"
+          ],
+          "properties": {
+            "check": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "description": "The ask, or null when none arrived within 20 s",
+              "required": [
+                "id"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "The ask's id, sent back with POST /kb/loop/checks/result"
+                }
+              }
+            }
+          }
+        },
+        "400": {
+          "$ref": "_common#/$defs/Error"
+        },
+        "404": {
+          "description": "CHECK_CHANNEL_UNKNOWN (no running step uses that channel: stop asking), or feature_disabled when the core runs with auto_tasks off",
+          "oneOf": [
+            {
+              "$ref": "_common#/$defs/Error"
+            },
+            {
+              "$ref": "#/$defs/FeatureDisabled"
+            }
+          ]
+        }
+      }
+    },
+    "POST /kb/loop/checks/result": {
+      "request": {
+        "body": {
+          "type": "object",
+          "required": [
+            "channel",
+            "id",
+            "ok"
+          ],
+          "properties": {
+            "channel": {
+              "type": "string",
+              "description": "The checkChannel of the step"
+            },
+            "id": {
+              "type": "string",
+              "description": "The ask's id from POST /kb/loop/checks/next"
+            },
+            "ok": {
+              "type": "boolean",
+              "description": "True when every check passed"
+            },
+            "exitCode": {
+              "type": "integer",
+              "x-optional": true,
+              "description": "The failing (or last) check's exit code"
+            },
+            "output": {
+              "type": "string",
+              "x-optional": true,
+              "description": "The checks' output; the core keeps the last 12,000 characters"
+            }
+          }
+        }
+      },
+      "responses": {
+        "200": {
+          "description": "API v181+. The result reached the waiting run-checks tool.",
+          "type": "object",
+          "required": [
+            "ok"
+          ],
+          "properties": {
+            "ok": {
+              "type": "boolean"
+            }
+          }
+        },
+        "400": {
+          "$ref": "_common#/$defs/Error"
+        },
+        "404": {
+          "description": "CHECK_UNKNOWN (the ask ended, timed out or was already answered), or feature_disabled when the core runs with auto_tasks off",
+          "oneOf": [
+            {
+              "$ref": "_common#/$defs/Error"
+            },
+            {
+              "$ref": "#/$defs/FeatureDisabled"
+            }
+          ]
         }
       }
     }

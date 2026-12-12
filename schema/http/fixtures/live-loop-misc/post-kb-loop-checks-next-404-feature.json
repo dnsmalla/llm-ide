@@ -1,0 +1,14 @@
+{
+  "endpoint": "POST /kb/loop/checks/next",
+  "status": 404,
+  "description": "Answers 404 feature_disabled when the core runs with auto_tasks off.",
+  "request": {
+    "body": {
+      "channel": "a1b2c3d4e5f6a7b8c9d0e1f2"
+    }
+  },
+  "response": {
+    "error": "feature_disabled",
+    "feature": "auto_tasks"
+  }
+}

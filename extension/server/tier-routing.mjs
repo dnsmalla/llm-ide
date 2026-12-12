@@ -31,7 +31,7 @@ export const ROUTING_TIERS = Object.freeze(['strong', 'standard', 'cheap', 'imag
 // feature a decision-only (jev) tier may serve; see providers/tier-routing.mjs.
 // `meeting` (API v176) — the Repo Status Meeting (agents/tasks/status-meeting.mjs). It runs on its tier's model
 // only: that module passes no fallback.
-export const ROUTED_FEATURES = Object.freeze(['subagents', 'loop', 'autoTasks', 'plan', 'quickChat', 'pipeline', 'internal', 'decisions', 'meeting']);
+export const ROUTED_FEATURES = Object.freeze(['subagents', 'loop', 'autoTasks', 'plan', 'review', 'quickChat', 'pipeline', 'internal', 'decisions', 'meeting']);
 
 // Server wire ids only. `custom:<id>` ids are the Mac's provider UUIDs (case
 // preserved — the registry is keyed by the exact id the Mac sent). `jev` is

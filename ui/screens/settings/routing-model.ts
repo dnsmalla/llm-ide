@@ -15,17 +15,18 @@ export const TIERS: readonly { id: string; label: string; hint: string }[] = [
 
 /**
  * Roles that start on Standard in the draft while no tier is saved for them (Decision is never preselected).
- * NOTE: `plan` is deliberately absent. An unset plan role follows the Loop role on the core; writing Standard
- * explicitly on save would defeat that fallback (and an older core would drop it as unknown_feature on every save).
+ * NOTE: `plan` and `review` are deliberately absent. Unset, they run on the core's built-in Standard default; writing
+ * Standard explicitly on save would pin it (and an older core would drop it as unknown_feature on every save).
  */
 const PRESELECT_ROLES: readonly string[] = ["subagents", "internal", "loop", "autoTasks"];
 
 /**
- * Roles an older core does not know. A core below API 160 drops `features.plan` as unknown_feature on every save, so
+ * Roles an older core does not know. A core below API 160 drops `features.plan` (below 180, `features.review`) as
+ * unknown_feature on every save, so
  * a choice there could never be kept. Newer cores always report such a role in `featureStatus`, so its presence is the
  * signal (no extra /health call).
  */
-const NEWER_ROLES: readonly string[] = ["plan"];
+const NEWER_ROLES: readonly string[] = ["plan", "review"];
 
 /** Whether the loaded routing data says the core knows `role`. */
 export function coreKnowsRole(l: { featureStatus?: Record<string, unknown> }, role: string): boolean {
@@ -39,8 +40,8 @@ export function visibleRoles(l: { featureStatus?: Record<string, unknown> } | nu
 
 /** The text of a role's empty option. */
 export function roleEmptyOptionLabel(role: string): string {
-  // Plan is not preselected (saving must not pin it), but unset it still runs on the built-in Standard default.
-  if (role === "plan") return "Default (built-in)";
+  // Plan and Review are not preselected (saving must not pin them), but unset they still run on the built-in Standard default.
+  if (role === "plan" || role === "review") return "Default (built-in)";
   return PRESELECT_ROLES.includes(role) ? "Default (built-in)" : "Default";
 }
 
@@ -98,6 +99,7 @@ export const ROLES: readonly { id: string; label: string }[] = [
   { id: "internal", label: "Internal tasks" },
   { id: "loop", label: "Loop and Factory" },
   { id: "plan", label: "Plan" },
+  { id: "review", label: "Loop review" },
   { id: "autoTasks", label: "Auto Tasks" },
   { id: MEETING_ROLE, label: "Status meeting" },
   { id: "decisions", label: "Decision" },

@@ -5,13 +5,16 @@
 // metering and the response shape.
 //
 // Request  { message, skills?: [id], repoRoot, extraRoots?: [abs], language?,
-//            remainingRunUsd?: number > 0 (caps this call's spend), model?, provider?, role?: "loop"|"autoTasks"|"plan", timeoutMs?, writeScope?: ".factory"|"llm-doc", denyWrite?: ".factory",
+//            remainingRunUsd?: number > 0 (caps this call's spend), model?, provider?, role?: "loop"|"autoTasks"|"plan"|"review", timeoutMs?, writeScope?: ".factory"|"llm-doc", denyWrite?: ".factory",
 //            readOnly?: true (API 150: no Edit/Write at all; the self-improvement review),
 //            planOnly?: true (API 178: with readOnly, no file or search tools either; the Controller's planner),
-//            outputSchema?: object schema, type "object", at most 16384 bytes (API 171: the SDK's structured output) }
+//            outputSchema?: object schema, type "object", at most 16384 bytes (API 171: the SDK's structured output),
+//            checkChannel?: 16-64 of [A-Za-z0-9_-] (API 181: the step gets the run-checks tool; the app answers it over
+//            POST /kb/loop/checks/next and /kb/loop/checks/result, below) }
 //
 // `role` (API v147): with neither model nor provider, the run takes that Settings → Model routing role's tier
-// (default loop; an unset role takes Standard; API v160: "plan" = the steps that write a plan), when it can run on the Claude engine; else the SDK default.
+// (default loop; an unset role takes Standard; API v160: "plan" = the steps that write a plan; API v180: "review" = the
+// steps that judge a step or a run), when it can run on the Claude engine; else the SDK default.
 //
 // `provider` (API v66, the Mac's Loop tier route): "anthropic" or an
 // Anthropic-compatible "custom:<id>" (one with an anthropicBaseURL). Absent =
@@ -30,6 +33,10 @@
 // `deps` ({ runAgent, validateRoot }) is the tests' seam for the engine.
 // Also POST /kb/loop/ship (handleLoopShip below): commit, scan, push and a draft PR/MR for a Factory worktree.
 // Also POST /kb/loop/ship-status: the Factory board's PR/MR status read (agents/factory-status.mjs).
+// Also (API 181) POST /kb/loop/checks/next { channel } → { check: { id } | null } (held up to 20 s while none is waiting;
+// 404 CHECK_CHANNEL_UNKNOWN once the run has ended) and POST /kb/loop/checks/result { channel, id, ok, exitCode?, output? }
+// → { ok: true } (404 CHECK_UNKNOWN for an ask that ended): the app's side of the run-checks tool
+// (server/loop-check-channels.mjs). The app runs only the loop's own approved Verify steps; the core relays text.
 
 import { pushOffProviders } from '../kb/user.mjs';
 import { pushOffMessage } from '../core/git-push-command.mjs';
@@ -41,6 +48,7 @@ import { recordUsage, pickMainModelRow } from '../kb/usage.mjs';
 import { AGENT_FEATURES, resolveAgentRoute } from '../providers/tier-routing.mjs';
 import { getDb, recordToolEvents } from '../kb/db.mjs';
 import { beginAgentRun, runTotals } from '../kb/agent-runs.mjs';
+import { CHECK_CHANNEL_RE, CHECK_POLL_WAIT_MS, answerCheck, checkChannelInUse, nextCheck, openCheckChannel } from '../server/loop-check-channels.mjs';
 import { sendJSON, readBody, parseJSON, onClientDisconnect } from '../core/utils.mjs';
 import { beginLoopRun } from '../core/agent-busy.mjs';
 import { isSdkUpdating } from '../llm_agent/sdk/updater.mjs';
@@ -182,6 +190,8 @@ export async function handleLoopAgentRoutes(req, res, { userId } = {}, deps = {}
   if (req.method === 'POST' && routePath === '/kb/loop/ship-status') return handleShipStatus(req, res, userId);
   if (req.method === 'POST' && routePath === '/kb/loop/sync-base') return handleSyncBase(req, res, { userId }, deps);
   if (req.method === 'POST' && routePath === '/kb/loop/lint-commit') return handleLintCommit(req, res, { userId }, deps);
+  if (req.method === 'POST' && routePath === '/kb/loop/checks/next') return handleChecksNext(req, res, userId, deps);
+  if (req.method === 'POST' && routePath === '/kb/loop/checks/result') return handleChecksResult(req, res, userId);
   if (!(req.method === 'POST' && (req.url || '').split('?')[0] === '/kb/loop/agent-run')) return false;
 
   const body = parseJSON(await readBody(req, 2 * 1024 * 1024));
@@ -255,6 +265,9 @@ export async function handleLoopAgentRoutes(req, res, { userId } = {}, deps = {}
     return validationError(res, `outputSchema must be a JSON object schema with "type": "object", at most ${MAX_OUTPUT_SCHEMA_BYTES} bytes`);
   }
   const outputSchema = body.outputSchema;
+  if (body.checkChannel !== undefined && (typeof body.checkChannel !== 'string' || !CHECK_CHANNEL_RE.test(body.checkChannel))) {
+    return validationError(res, 'checkChannel must be 16 to 64 letters, digits, _ or -');
+  }
 
   // R-021 #1: the Loop root decides the project. A body projectId that names another project is a mismatch, and a
   // hub run in an unregistered folder is refused. R-020 Q1: the project grant may only narrow the team grant.
@@ -330,6 +343,11 @@ export async function handleLoopAgentRoutes(req, res, { userId } = {}, deps = {}
     sendJSON(res, 503, { error: { code: 'PLUGIN_UPDATING', message: 'A plugin is being updated — try again in a moment.' } });
     return true;
   }
+  // API 181: refused here, before any run state exists; the channel itself opens just before the run (below).
+  if (typeof body.checkChannel === 'string' && checkChannelInUse(userId, body.checkChannel)) {
+    sendJSON(res, 409, { error: { code: 'CHECK_CHANNEL_IN_USE', message: 'That checkChannel is already in use by another run' } });
+    return true;
+  }
   // One controller for both ways a run ends early: the timeout, and the
   // client going away (Loop Stop / app quit). `abortController` is the shape
   // the SDK needs to kill its CLI subprocess.
@@ -341,7 +359,15 @@ export async function handleLoopAgentRoutes(req, res, { userId } = {}, deps = {}
   let runStatus = 'error';
   let runErrorCode = null;
   let timedOut = false;
-  const timer = setTimeout(() => { timedOut = true; ac.abort(); }, timeoutMs);
+  // The step's limit; it stands still while a run-checks ask is out (that time is the checks', not the agent's).
+  const fire = () => { timedOut = true; ac.abort(); };
+  let deadline = Date.now() + timeoutMs;
+  let timer = setTimeout(fire, timeoutMs);
+  let asksOut = 0;
+  let leftAtPause = 0;
+  let ended = false;
+  const pauseTimer = () => { if (asksOut++ === 0) { clearTimeout(timer); leftAtPause = Math.max(0, deadline - Date.now()); } };
+  const resumeTimer = () => { if (--asksOut === 0 && !ended && !ac.signal.aborted) { deadline = Date.now() + leftAtPause; timer = setTimeout(fire, leftAtPause); } };
   onClientDisconnect(req, res, () => ac.abort());
   // Counted for GET /kb/agent-sdk's busy summary: the SDK updater must not run under it.
   const endBusy = beginLoopRun();
@@ -354,7 +380,10 @@ export async function handleLoopAgentRoutes(req, res, { userId } = {}, deps = {}
       ? { ok: true }
       : { ok: false, message: 'Your team or project access changed during this run; it was stopped.' };
   };
+  // Opened inside the run's try, so its finally always closes it.
+  let checks = null;
   try {
+    checks = typeof body.checkChannel === 'string' ? openCheckChannel(userId, body.checkChannel) : null;
     const out = await runAgent({
       message: body.message,
       skills,
@@ -376,6 +405,7 @@ export async function handleLoopAgentRoutes(req, res, { userId } = {}, deps = {}
       // the operator's ambient `claude login`.
       allowAmbientAuth: true,
       ...(outputSchema ? { outputSchema } : {}),
+      ...(checks ? { runChecks: (ms) => { pauseTimer(); return checks.ask(ms).finally(resumeTimer); } } : {}),
     });
     // Metered first: a run cut off by the timeout or a disconnect still spent tokens.
     // A run whose stream just ENDS after an abort (no exception) has no result
@@ -433,8 +463,10 @@ export async function handleLoopAgentRoutes(req, res, { userId } = {}, deps = {}
       });
     }
   } finally {
+    ended = true;
     clearTimeout(timer);
     endBusy();
+    checks?.close();
     agentRun.finish({
       ...runTotals(runOut?.usage),
       status: runStatus,
@@ -443,6 +475,30 @@ export async function handleLoopAgentRoutes(req, res, { userId } = {}, deps = {}
       errorCode: runStatus === 'error' ? runErrorCode : null,
     });
   }
+  return true;
+}
+
+// POST /kb/loop/checks/next { channel } → { check: { id } | null }: the app's long poll for the run-checks tool's asks.
+async function handleChecksNext(req, res, userId, deps = {}) {
+  const body = parseJSON(await readBody(req, 4096));
+  if (!body || typeof body.channel !== 'string' || !CHECK_CHANNEL_RE.test(body.channel)) return validationError(res, 'channel must be 16 to 64 letters, digits, _ or -');
+  if (enforceRouteAuthority(getDb(), req, res)) return true;
+  const check = await nextCheck(userId, body.channel, deps.checkWaitMs ?? CHECK_POLL_WAIT_MS);
+  if (check === 'unknown') { sendJSON(res, 404, { error: { code: 'CHECK_CHANNEL_UNKNOWN', message: 'No agent run is using that channel' } }); return true; }
+  sendJSON(res, 200, { check });
+  return true;
+}
+
+// POST /kb/loop/checks/result { channel, id, ok, exitCode?, output? } → { ok: true }: the app's answer to one ask.
+async function handleChecksResult(req, res, userId) {
+  const body = parseJSON(await readBody(req, 256 * 1024));
+  if (!body || typeof body.channel !== 'string' || !CHECK_CHANNEL_RE.test(body.channel)) return validationError(res, 'channel must be 16 to 64 letters, digits, _ or -');
+  if (typeof body.id !== 'string' || body.id.length > 64 || typeof body.ok !== 'boolean') return validationError(res, 'id (string) and ok (boolean) are required');
+  if (body.exitCode != null && !Number.isInteger(body.exitCode)) return validationError(res, 'exitCode must be an integer');
+  if (body.output != null && typeof body.output !== 'string') return validationError(res, 'output must be a string');
+  if (enforceRouteAuthority(getDb(), req, res)) return true;
+  if (!answerCheck(userId, body.channel, body.id, body)) { sendJSON(res, 404, { error: { code: 'CHECK_UNKNOWN', message: 'That check has ended or was already answered' } }); return true; }
+  sendJSON(res, 200, { ok: true });
   return true;
 }
 

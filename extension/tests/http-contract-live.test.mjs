@@ -187,6 +187,14 @@ const SKIP_RULES = [
     when: (fx) => fx.endpoint === 'POST /kb/loop/sync-base' && fx.response?.error?.code !== 'HOST_PROOF_REQUIRED',
   },
   {
+    // A channel exists only while an agent step that sent it runs (a real model turn), so a pending ask, an answer and a
+    // second run on a channel in use cannot be replayed; the 400 and 404 rows replay live.
+    why: 'Loop in-step checks: need a running agent step with a check channel; covered by tests/loop-agent.test.mjs',
+    when: (fx) => (fx.endpoint === 'POST /kb/loop/checks/next' && fx.status === 200)
+      || (fx.endpoint === 'POST /kb/loop/checks/result' && fx.status === 200)
+      || (fx.endpoint === 'POST /kb/loop/agent-run' && fx.response?.error?.code === 'CHECK_CHANNEL_IN_USE'),
+  },
+  {
     // Host API pairing routes check the bus host proof first; the replay server has no LLMIDE_HOST_APPROVAL_KEY and sends
     // no proof, so only the 403 rows replay live. The rest were transcribed from the handler (tests/host-api-routes.test.mjs,
     // and for the push routes tests/host-api-push-routes.test.mjs).

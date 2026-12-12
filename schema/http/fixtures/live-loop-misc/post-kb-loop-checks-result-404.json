@@ -1,0 +1,18 @@
+{
+  "endpoint": "POST /kb/loop/checks/result",
+  "status": 404,
+  "description": "The ask ended (its step finished or it timed out) or was already answered.",
+  "request": {
+    "body": {
+      "channel": "a1b2c3d4e5f6a7b8c9d0e1f2",
+      "id": "6f1c2a9e-1b7d-4c3e-9a55-0d2f8e4b7c11",
+      "ok": true
+    }
+  },
+  "response": {
+    "error": {
+      "code": "CHECK_UNKNOWN",
+      "message": "That check has ended or was already answered"
+    }
+  }
+}

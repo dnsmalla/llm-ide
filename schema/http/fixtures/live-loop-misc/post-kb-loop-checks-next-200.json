@@ -1,0 +1,15 @@
+{
+  "endpoint": "POST /kb/loop/checks/next",
+  "status": 200,
+  "description": "The run-checks tool asked; the app runs the loop's Verify steps and answers with this id.",
+  "request": {
+    "body": {
+      "channel": "a1b2c3d4e5f6a7b8c9d0e1f2"
+    }
+  },
+  "response": {
+    "check": {
+      "id": "6f1c2a9e-1b7d-4c3e-9a55-0d2f8e4b7c11"
+    }
+  }
+}

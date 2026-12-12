@@ -9,7 +9,7 @@ info:
   description: "Multi-user, self-hostable backend for the LLM-IDE conversation-driven\nproject system.  Every state-mutating endpoint requires a JWT access\ntoken; data is scoped per user (tenant) at the SQL layer.\n"
   license:
     name: "MIT"
-  x-api-version: 179
+  x-api-version: 181
 servers:
   - url: "https://{host}"
     variables:
@@ -11990,7 +11990,8 @@ paths:
                     - "loop"
                     - "autoTasks"
                     - "plan"
-                  description: "API v147 (plan: API v160+): the Settings → Model routing role whose tier runs the step when neither model nor provider is sent (default loop; an unset role takes the standard tier; a tier the Claude engine cannot run falls back to the SDK default). Any other value is 400 invalid_role"
+                    - "review"
+                  description: "API v147 (plan: API v160+, review: API v180+): the Settings → Model routing role whose tier runs the step when neither model nor provider is sent (default loop; an unset role takes the standard tier; a tier the Claude engine cannot run falls back to the SDK default). Any other value is 400 invalid_role"
                 provider:
                   type: "string"
                   description: "\"anthropic\" or an Anthropic-compatible \"custom:<id>\" (one with an anthropicBaseURL). Absent = first-party Anthropic"
@@ -12017,6 +12018,9 @@ paths:
                   type: "object"
                   description: "API v171: a JSON object schema (type \"object\", at most 16384 bytes of JSON) the run's final answer must match; the SDK's structured output comes back as the 200's structured. Absent = a plain answer. Any other value is 400 VALIDATION_FAILED naming outputSchema"
                   additionalProperties: true
+                checkChannel:
+                  type: "string"
+                  description: "API v181+: 16-64 of [A-Za-z0-9_-]. The step gets the run-checks tool; its asks reach the app over POST /kb/loop/checks/next and are answered over POST /kb/loop/checks/result. A channel already used by a running step is 409 CHECK_CHANNEL_IN_USE; any other shape is 400 VALIDATION_FAILED"
       responses:
         "200":
           description: "The run finished (or did not start because a skill is missing — see `ran`)"
@@ -12115,6 +12119,12 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/FeatureDisabled"
+        "409":
+          description: "Conflict"
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
         "502":
           description: "INTERNAL_ERROR — the engine failed"
           content:
@@ -12133,6 +12143,113 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/Error"
+  /kb/loop/checks/next:
+    post:
+      tags:
+        - "live-loop-misc"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: "object"
+              required:
+                - "channel"
+              properties:
+                channel:
+                  type: "string"
+                  description: "The checkChannel the app sent with its POST /kb/loop/agent-run"
+      responses:
+        "200":
+          description: "API v181+. The next ask of the run-checks tool the app has not taken yet, or null when none arrived within 20 s (ask again). The app answers a taken ask with POST /kb/loop/checks/result."
+          content:
+            application/json:
+              schema:
+                type: "object"
+                required:
+                  - "check"
+                properties:
+                  check:
+                    type:
+                      - "object"
+                      - "null"
+                    description: "The ask, or null when none arrived within 20 s"
+                    required:
+                      - "id"
+                    properties:
+                      id:
+                        type: "string"
+                        description: "The ask's id, sent back with POST /kb/loop/checks/result"
+        "400":
+          description: "Bad Request"
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "404":
+          description: "CHECK_CHANNEL_UNKNOWN (no running step uses that channel: stop asking), or feature_disabled when the core runs with auto_tasks off"
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - "$ref": "#/components/schemas/Error"
+                  - "$ref": "#/components/schemas/FeatureDisabled"
+  /kb/loop/checks/result:
+    post:
+      tags:
+        - "live-loop-misc"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: "object"
+              required:
+                - "channel"
+                - "id"
+                - "ok"
+              properties:
+                channel:
+                  type: "string"
+                  description: "The checkChannel of the step"
+                id:
+                  type: "string"
+                  description: "The ask's id from POST /kb/loop/checks/next"
+                ok:
+                  type: "boolean"
+                  description: "True when every check passed"
+                exitCode:
+                  type: "integer"
+                  description: "The failing (or last) check's exit code"
+                output:
+                  type: "string"
+                  description: "The checks' output; the core keeps the last 12,000 characters"
+      responses:
+        "200":
+          description: "API v181+. The result reached the waiting run-checks tool."
+          content:
+            application/json:
+              schema:
+                type: "object"
+                required:
+                  - "ok"
+                properties:
+                  ok:
+                    type: "boolean"
+        "400":
+          description: "Bad Request"
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        "404":
+          description: "CHECK_UNKNOWN (the ask ended, timed out or was already answered), or feature_disabled when the core runs with auto_tasks off"
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - "$ref": "#/components/schemas/Error"
+                  - "$ref": "#/components/schemas/FeatureDisabled"
   /kb/loop/improve/decide:
     post:
       tags:
@@ -14982,8 +15099,8 @@ paths:
                           description: "set when unusable: a tier reason, cli_untrusted_input, decision_only, or (agent roles) not_agent_capable"
                         tier:
                           type: "string"
-                          description: "API v147+, agent roles (loop, autoTasks, plan (API v160+)) only: the tier the role runs on; an unset role takes standard"
-                    description: "API v69+. One entry per CONFIGURED feature, plus (API v147+) always one for each agent role (loop, autoTasks, plan (API v160+)), judged against the Claude engine (an unset agent role reports the standard tier). `usable: false` with the tier's own reason when the tier is unusable, or `cli_untrusted_input` when the tier runs on a keyless codex/gemini CLI and the feature is `internal` or `pipeline` (untrusted email/connector/transcript input; pipeline output is dispatched to issue trackers), or `decision_only` (API v73+) when the tier runs on `jev` and the feature is anything but `decisions`."
+                          description: "API v147+, agent roles (loop, autoTasks, plan (API v160+), review (API v180+)) only: the tier the role runs on; an unset role takes standard"
+                    description: "API v69+. One entry per CONFIGURED feature, plus (API v147+) always one for each agent role (loop, autoTasks, plan (API v160+), review (API v180+)), judged against the Claude engine (an unset agent role reports the standard tier). `usable: false` with the tier's own reason when the tier is unusable, or `cli_untrusted_input` when the tier runs on a keyless codex/gemini CLI and the feature is `internal` or `pipeline` (untrusted email/connector/transcript input; pipeline output is dispatched to issue trackers), or `decision_only` (API v73+) when the tier runs on `jev` and the feature is anything but `decisions`."
         "401":
           description: "Unauthorized"
           content:
@@ -15020,7 +15137,7 @@ paths:
                   type: "object"
                   additionalProperties:
                     type: "string"
-                  description: "Keys subagents | loop | autoTasks | plan (API v160+) | quickChat | pipeline | internal | decisions (API v73+) | meeting (API v176+); values a tier name"
+                  description: "Keys subagents | loop | autoTasks | plan (API v160+) | review (API v180+) | quickChat | pipeline | internal | decisions (API v73+) | meeting (API v176+); values a tier name"
       responses:
         "200":
           description: "Synced"

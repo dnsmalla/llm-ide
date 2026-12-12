@@ -74,6 +74,12 @@ export const LOOP_AGENT_TOOLS = Object.freeze(['Read', 'Glob', 'Grep', 'Edit', '
 // the whole context. Same server name as chat, so the model sees the same name.
 export const LOOP_FIND_CODE_TOOL = 'mcp__llmide__find-code';
 const LOOP_AGENT_TOOL_SET = new Set([...LOOP_AGENT_TOOLS, LOOP_FIND_CODE_TOOL]);
+// API 181: the loop's own checks, run by the app (never a command from the model) when the run has a check channel.
+export const LOOP_RUN_CHECKS_TOOL = 'mcp__llmide__run-checks';
+/** At most this many check runs per step: each one runs the loop's whole Verify command. */
+export const MAX_CHECK_RUNS = 5;
+/** How long one check run may take before the tool reports that nobody answered. */
+const CHECK_ANSWER_TIMEOUT_MS = 20 * 60 * 1000;
 const WRITE_TOOLS = new Set(['Edit', 'Write']);
 // Belt to the `tools` braces: removed from context even if a future SDK
 // default re-added one. MCP is NOT wildcard-disallowed any more (a deny would
@@ -266,12 +272,14 @@ export function loopEffort({ readOnly = false, env = process.env.LLMIDE_LOOP_EFF
   return readOnly ? 'medium' : 'high';
 }
 
-export function loopToolRefusal(toolName, input, roots, { readOnly = false, writeScope = null, denyWrite = null, allowStructuredOutput = false } = {}) {
+export function loopToolRefusal(toolName, input, roots, { readOnly = false, writeScope = null, denyWrite = null, allowStructuredOutput = false, allowChecks = false } = {}) {
   const allowed = (Array.isArray(roots) ? roots : [roots]).filter(Boolean);
   const where = allowed.join(', ');
   // The SDK's schema-bound final answer tool. It runs no command and touches no file; the route only adds it when
   // the caller sent an outputSchema. Without this, every structured Loop step (the Controller planner) is refused.
   if (allowStructuredOutput && toolName === 'StructuredOutput') return null;
+  // Runs only what the loop already approved, through the app; no input is passed on.
+  if (toolName === LOOP_RUN_CHECKS_TOOL) return allowChecks ? null : `${toolName} is not available in this step.`;
   if (!LOOP_AGENT_TOOL_SET.has(toolName)) {
     return `${toolName} is not available in a Loop run (file tools only: ${LOOP_AGENT_TOOLS.join(', ')}, plus ${LOOP_FIND_CODE_TOOL}).`;
   }
@@ -387,12 +395,36 @@ export function loopFindCode(args, { userId, roots, scopeRoot }) {
   return { ...out, hint: `${found ? LOOP_HINT_FOUND : LOOP_HINT_EMPTY}${out.staleGraph ? ` ${STALE_HINT}` : ''}` };
 }
 
-function loopCodeSearchServer(userId, roots) {
+/** The run-checks tool's answer text: pass/fail, exit code and the (already capped) output tail. */
+export function checkResultText(result, runsLeft) {
+  if (!result) return 'The checks could not run: the app did not answer (it may be closed or busy). Carry on without them.';
+  const head = `Checks ${result.ok ? 'PASSED' : 'FAILED'}${result.exitCode === null ? '' : ` (exit ${result.exitCode})`}. ${runsLeft} check run(s) left in this step.`;
+  return `${head}\n\n${result.output || '(no output)'}`;
+}
+
+function runChecksTool(runChecks) {
+  let used = 0;
+  return tool(
+    'run-checks',
+    'Run this loop\'s own checks (its Verify command, chosen by the loop, not by you) on the files as they are now, '
+      + `and get the result and the end of the output. Use it after a change to see failing tests, then fix them. At most ${MAX_CHECK_RUNS} runs per step.`,
+    {},
+    async () => {
+      if (used >= MAX_CHECK_RUNS) return { content: [{ type: 'text', text: `No check runs left in this step (${MAX_CHECK_RUNS} used). Finish with what you have; the Loop runs the checks again after you.` }] };
+      used += 1;
+      const result = await runChecks(CHECK_ANSWER_TIMEOUT_MS).catch(() => null);
+      return { content: [{ type: 'text', text: checkResultText(result, MAX_CHECK_RUNS - used) }] };
+    },
+    { alwaysLoad: true },
+  );
+}
+
+function loopCodeSearchServer(userId, roots, runChecks = null) {
   const scopeRoot = graphScopeRoot(roots[0]);
   return createSdkMcpServer({
     name: 'llmide',
     version: '0.2.0',
-    tools: [tool(
+    tools: [...(runChecks ? [runChecksTool(runChecks)] : []), tool(
       'find-code',
       'Search the project\'s code index and graph for a symbol, file, or feature — returns definition sites '
         + 'with file:line, related code (callers, callees, importers), and full-text hits. Use this before any Grep.',
@@ -409,7 +441,7 @@ function loopCodeSearchServer(userId, roots) {
   });
 }
 
-function headlessSystemAppend(root, extraRoots, languageLine, skillsText) {
+function headlessSystemAppend(root, extraRoots, languageLine, skillsText, checks = false) {
   const extra = extraRoots.length
     ? `- You may also read and edit the project's notes directory${extraRoots.length > 1 ? 'ies' : ''} `
       + `${extraRoots.join(', ')} (plans, docs and the refactor plan live there) — use absolute paths for it.`
@@ -420,9 +452,13 @@ function headlessSystemAppend(root, extraRoots, languageLine, skillsText) {
     `- Work only inside the repository at ${root} (your working directory)${extraRoots.length ? ' and the directories below' : ''}. `
       + 'Every path you read, search or edit must stay inside them; anything else is refused.',
     extra,
-    '- You have file tools only: Read, Glob, Grep, Edit, Write, plus mcp__llmide__find-code. There is no '
-      + 'shell, no network and no way to run builds or tests — the Loop runs its own stages afterwards to '
-      + 'verify your change. Do not claim you ran or verified anything.',
+    checks
+      ? '- You have file tools only: Read, Glob, Grep, Edit, Write, plus mcp__llmide__find-code and '
+        + `${LOOP_RUN_CHECKS_TOOL}. There is no shell and no network. ${LOOP_RUN_CHECKS_TOOL} runs the loop's own `
+        + 'checks on your current files: run it after your change, fix what fails, and report only results it gave you.'
+      : '- You have file tools only: Read, Glob, Grep, Edit, Write, plus mcp__llmide__find-code. There is no '
+        + 'shell, no network and no way to run builds or tests — the Loop runs its own stages afterwards to '
+        + 'verify your change. Do not claim you ran or verified anything.',
     '- To locate code, your FIRST search is mcp__llmide__find-code (definitions, callers and importers with '
       + 'file:line in one call); then Read only the lines it points at. Use Grep/Glob when it finds nothing, '
       + 'or for a literal string, comment or config value. Every tool result is re-read on each later step: '
@@ -519,12 +555,15 @@ export async function runLoopAgent(
     message, skills, root, extraRoots = [], userId, language, model, provider, abortController,
     authorityCheck = null, allowAmbientAuth = false, queryFactory = sdkQueryFactory, readOnly = false, writeScope = null, denyWrite = null,
     projectId = null, budget = resolveMaxBudgetUsd, remainingRunUsd = null, outputSchema = null, planOnly = false,
+    runChecks = null,
   } = {},
   { readSkill = readSkillInstructions } = {},
 ) {
   if (typeof root !== 'string' || !root) throw new Error('root is required');
   // `extraRoots` must already be validated (validateLoopExtraRoots).
   const roots = [root, ...(Array.isArray(extraRoots) ? extraRoots : [])];
+  // In-step checks only for a step that may write: a read-only or planning step has nothing to check.
+  const checksOn = typeof runChecks === 'function' && !readOnly && !planOnly;
   const { text: skillsText, resolved, unresolved, truncated } = buildLoopSkillsText(skills, userId, readSkill);
   const usage = {
     inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0,
@@ -595,7 +634,7 @@ export async function runLoopAgent(
   };
 
   const preToolUse = async (input) => {
-    const reason = loopToolRefusal(input?.tool_name, input?.tool_input, roots, { readOnly, writeScope, denyWrite, allowStructuredOutput: outputSchema !== null });
+    const reason = loopToolRefusal(input?.tool_name, input?.tool_input, roots, { readOnly, writeScope, denyWrite, allowStructuredOutput: outputSchema !== null, allowChecks: checksOn });
     // Refused calls never count as repeats (only on the error streak).
     const verdict = reason ? { action: 'ok' } : progress.onCall(input?.tool_name, input?.tool_input);
     if (verdict.action !== 'ok') {
@@ -654,7 +693,7 @@ export async function runLoopAgent(
       try { stepAc.abort(); } catch { /* already stopping */ }
       return { behavior: 'deny', message: current.message || 'Your team or project access changed; this run was stopped.' };
     }
-    const reason = loopToolRefusal(toolName, input, roots, { readOnly, writeScope, denyWrite, allowStructuredOutput: outputSchema !== null });
+    const reason = loopToolRefusal(toolName, input, roots, { readOnly, writeScope, denyWrite, allowStructuredOutput: outputSchema !== null, allowChecks: checksOn });
     if (reason) {
       refuse(toolName, reason);
       return { behavior: 'deny', message: reason };
@@ -684,7 +723,7 @@ export async function runLoopAgent(
     // No operator settings, no user MCP, no plugins, no claude.ai connectors —
     // only the in-process, read-only code-search server.
     settingSources: [],
-    mcpServers: planOnly ? {} : { llmide: loopCodeSearchServer(userId, roots) },
+    mcpServers: planOnly ? {} : { llmide: loopCodeSearchServer(userId, roots, checksOn ? runChecks : null) },
     // ONLY the server above: settingSources [] alone does not drop .mcp.json /
     // user-scope / plugin servers, and `mcp__*` can no longer be denied
     // wholesale (it would hide find-code too).
@@ -706,7 +745,7 @@ export async function runLoopAgent(
       PostToolUse: [{ matcher: 'Edit|Write', hooks: [postToolUse] }],
     }),
     systemPrompt: loopSystemPrompt({
-      root, model, append: headlessSystemAppend(root, roots.slice(1), languageLine, skillsText),
+      root, model, append: headlessSystemAppend(root, roots.slice(1), languageLine, skillsText, checksOn),
     }),
     maxTurns: MAX_TURNS,
     ...(maxBudgetUsd != null ? { maxBudgetUsd } : {}),
@@ -719,7 +758,11 @@ export async function runLoopAgent(
     ...(() => { const effort = gatewayBaseUrl ? null : loopEffort({ readOnly }); return effort ? { effort } : {}; })(),
     // The chat engine's env, gateway included (engine.mjs agentEngineEnv):
     // server secrets stripped, no claude.ai connectors.
-    env: agentEngineEnv({ key, baseUrl: gatewayBaseUrl, sdkHome }),
+    env: {
+      ...agentEngineEnv({ key, baseUrl: gatewayBaseUrl, sdkHome }),
+      // A check may take as long as the loop's Verify does; the CLI must not time the tool out first.
+      ...(checksOn ? { MCP_TOOL_TIMEOUT: String(CHECK_ANSWER_TIMEOUT_MS + 60_000) } : {}),
+    },
     abortController: stepAc,
     ...(outputSchema ? { outputFormat: { type: 'json_schema', schema: outputSchema } } : {}),
   });

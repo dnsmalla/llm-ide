@@ -370,6 +370,8 @@ export const ROUTE_POLICY = Object.freeze([
   ...rules('model.exec', 'POST', [
     '/kb/agent/dispatch',
     '/kb/loop/agent-run',
+    '/kb/loop/checks/next',
+    '/kb/loop/checks/result',
     '/kb/self-heal/runs',
   ]),
   ...rules('fs.read', 'GET', [

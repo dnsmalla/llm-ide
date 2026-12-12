@@ -6645,8 +6645,8 @@ export type PostKbLoopAgentRunRequest = {
     extraRoots?: string[];
     language?: string;
     model?: string;
-    /** API v147 (plan: API v160+): the Settings → Model routing role whose tier runs the step when neither model nor provider is sent (default loop; an unset role takes the standard tier; a tier the Claude engine cannot run falls back to the SDK default). Any other value is 400 invalid_role */
-    role?: "loop" | "autoTasks" | "plan";
+    /** API v147 (plan: API v160+, review: API v180+): the Settings → Model routing role whose tier runs the step when neither model nor provider is sent (default loop; an unset role takes the standard tier; a tier the Claude engine cannot run falls back to the SDK default). Any other value is 400 invalid_role */
+    role?: "loop" | "autoTasks" | "plan" | "review";
     /** "anthropic" or an Anthropic-compatible "custom:<id>" (one with an anthropicBaseURL). Absent = first-party Anthropic */
     provider?: string;
     timeoutMs?: number;
@@ -6660,6 +6660,8 @@ export type PostKbLoopAgentRunRequest = {
     planOnly?: boolean;
     /** API v171: a JSON object schema (type "object", at most 16384 bytes of JSON) the run's final answer must match; the SDK's structured output comes back as the 200's structured. Absent = a plain answer. Any other value is 400 VALIDATION_FAILED naming outputSchema */
     outputSchema?: Record<string, unknown>;
+    /** API v181+: 16-64 of [A-Za-z0-9_-]. The step gets the run-checks tool; its asks reach the app over POST /kb/loop/checks/next and are answered over POST /kb/loop/checks/result. A channel already used by a running step is 409 CHECK_CHANNEL_IN_USE; any other shape is 400 VALIDATION_FAILED */
+    checkChannel?: string;
   };
 };
 
@@ -6698,6 +6700,9 @@ export type PostKbLoopAgentRunResponse400 = CommonError;
 export type PostKbLoopAgentRunResponse401 = CommonError;
 
 export type PostKbLoopAgentRunResponse404 = FeatureDisabled;
+
+/** API v181+: CHECK_CHANNEL_IN_USE — another running step uses that checkChannel */
+export type PostKbLoopAgentRunResponse409 = CommonError;
 
 export type PostKbLoopAgentRunResponse502 = CommonError;
 
@@ -7249,6 +7254,54 @@ export type PostKbLoopImproveDecideResponse400 = CommonError;
 export type PostKbLoopImproveDecideResponse404 = FeatureDisabled | CommonError;
 
 export type PostKbLoopImproveDecideResponse409 = CommonError;
+
+/** Request parts for `POST /kb/loop/checks/next` (schema/http/live-loop-misc.schema.json). */
+export type PostKbLoopChecksNextRequest = {
+  body: {
+    /** The checkChannel the app sent with its POST /kb/loop/agent-run */
+    channel: string;
+  };
+};
+
+/** API v181+. The next ask of the run-checks tool the app has not taken yet, or null when none arrived within 20 s (ask again). The app answers a taken ask with POST /kb/loop/checks/result. */
+export type PostKbLoopChecksNextResponse200 = {
+  /** The ask, or null when none arrived within 20 s */
+  check: {
+    /** The ask's id, sent back with POST /kb/loop/checks/result */
+    id: string;
+  } | null;
+};
+
+export type PostKbLoopChecksNextResponse400 = CommonError;
+
+/** CHECK_CHANNEL_UNKNOWN (no running step uses that channel: stop asking), or feature_disabled when the core runs with auto_tasks off */
+export type PostKbLoopChecksNextResponse404 = CommonError | FeatureDisabled;
+
+/** Request parts for `POST /kb/loop/checks/result` (schema/http/live-loop-misc.schema.json). */
+export type PostKbLoopChecksResultRequest = {
+  body: {
+    /** The checkChannel of the step */
+    channel: string;
+    /** The ask's id from POST /kb/loop/checks/next */
+    id: string;
+    /** True when every check passed */
+    ok: boolean;
+    /** The failing (or last) check's exit code */
+    exitCode?: number;
+    /** The checks' output; the core keeps the last 12,000 characters */
+    output?: string;
+  };
+};
+
+/** API v181+. The result reached the waiting run-checks tool. */
+export type PostKbLoopChecksResultResponse200 = {
+  ok: boolean;
+};
+
+export type PostKbLoopChecksResultResponse400 = CommonError;
+
+/** CHECK_UNKNOWN (the ask ended, timed out or was already answered), or feature_disabled when the core runs with auto_tasks off */
+export type PostKbLoopChecksResultResponse404 = CommonError | FeatureDisabled;
 
 /** Request parts for `GET /kb/llm-updates` (schema/http/llm-updates.schema.json). */
 export type GetKbLlmUpdatesRequest = Record<string, never>;
@@ -8511,12 +8564,12 @@ export type GetKbRoutingTiersResponse200 = {
       /** API v68+, only when usable. `key` = runs on an API key (user vault or operator env; custom providers always), `cli` = runs on the provider's logged-in CLI subscription (claude / codex / gemini). A key wins when both exist. */
       via?: "key" | "cli";
     }>;
-  /** API v69+. One entry per CONFIGURED feature, plus (API v147+) always one for each agent role (loop, autoTasks, plan (API v160+)), judged against the Claude engine (an unset agent role reports the standard tier). `usable: false` with the tier's own reason when the tier is unusable, or `cli_untrusted_input` when the tier runs on a keyless codex/gemini CLI and the feature is `internal` or `pipeline` (untrusted email/connector/transcript input; pipeline output is dispatched to issue trackers), or `decision_only` (API v73+) when the tier runs on `jev` and the feature is anything but `decisions`. */
+  /** API v69+. One entry per CONFIGURED feature, plus (API v147+) always one for each agent role (loop, autoTasks, plan (API v160+), review (API v180+)), judged against the Claude engine (an unset agent role reports the standard tier). `usable: false` with the tier's own reason when the tier is unusable, or `cli_untrusted_input` when the tier runs on a keyless codex/gemini CLI and the feature is `internal` or `pipeline` (untrusted email/connector/transcript input; pipeline output is dispatched to issue trackers), or `decision_only` (API v73+) when the tier runs on `jev` and the feature is anything but `decisions`. */
   featureStatus: Record<string, {
       usable: boolean;
       /** set when unusable: a tier reason, cli_untrusted_input, decision_only, or (agent roles) not_agent_capable */
       reason?: string;
-      /** API v147+, agent roles (loop, autoTasks, plan (API v160+)) only: the tier the role runs on; an unset role takes standard */
+      /** API v147+, agent roles (loop, autoTasks, plan (API v160+), review (API v180+)) only: the tier the role runs on; an unset role takes standard */
       tier?: string;
     }>;
 };
@@ -8532,7 +8585,7 @@ export type PostKbRoutingTiersRequest = {
         provider: string;
         model: string;
       }>;
-    /** Keys subagents | loop | autoTasks | plan (API v160+) | quickChat | pipeline | internal | decisions (API v73+) | meeting (API v176+); values a tier name */
+    /** Keys subagents | loop | autoTasks | plan (API v160+) | review (API v180+) | quickChat | pipeline | internal | decisions (API v73+) | meeting (API v176+); values a tier name */
     features?: Record<string, string>;
   };
 };
@@ -11035,6 +11088,7 @@ export interface ApiEndpoints {
       400: PostKbLoopAgentRunResponse400;
       401: PostKbLoopAgentRunResponse401;
       404: PostKbLoopAgentRunResponse404;
+      409: PostKbLoopAgentRunResponse409;
       502: PostKbLoopAgentRunResponse502;
       503: PostKbLoopAgentRunResponse503;
       504: PostKbLoopAgentRunResponse504;
@@ -11215,6 +11269,22 @@ export interface ApiEndpoints {
       400: PostKbLoopImproveDecideResponse400;
       404: PostKbLoopImproveDecideResponse404;
       409: PostKbLoopImproveDecideResponse409;
+    };
+  };
+  "POST /kb/loop/checks/next": {
+    request: PostKbLoopChecksNextRequest;
+    responses: {
+      200: PostKbLoopChecksNextResponse200;
+      400: PostKbLoopChecksNextResponse400;
+      404: PostKbLoopChecksNextResponse404;
+    };
+  };
+  "POST /kb/loop/checks/result": {
+    request: PostKbLoopChecksResultRequest;
+    responses: {
+      200: PostKbLoopChecksResultResponse200;
+      400: PostKbLoopChecksResultResponse400;
+      404: PostKbLoopChecksResultResponse404;
     };
   };
   "GET /kb/llm-updates": {
