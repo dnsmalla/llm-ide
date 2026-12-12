@@ -68,6 +68,7 @@ import { createStartGate } from "./start-gate.ts";
 import { unsavedWork } from "../../shell/unsaved-work.ts";
 import "./native-loop.css";
 import { isRecord } from "../../../kit/src/decode.ts";
+import { REGRESSIONS_DIR, faultsRootsFor, listRegressionChecks, regressionInputs, type RegressionCheck } from "./regression.ts";
 import { browserStorage } from "../../../kit/src/storage.ts";
 import { SCHEDULE_REMOVED_TEXT, dismissScheduleRemovedNotice, scheduleRemovedNotice } from "./schedule-removed.ts";
 import { displayText, plural } from "../../../kit/src/format.ts";
@@ -471,8 +472,14 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fs, projectRoot]);
 
+  /** The working tree as a project-relative path, for reveal_in_os (which resolves inside the project root). */
+  const workRelative = workRoot && projectRoot && workRoot.startsWith(`${projectRoot}/`) ? workRoot.slice(projectRoot.length + 1) : "";
+
   // Output rows (the Mac's OUTPUT section): a row is "not yet" until its path exists. Re-checked after each run.
   const [outputExists, setOutputExists] = useState<Record<string, boolean>>({});
+  // The Regression step's actual input, shown on the page instead of only in a run's collapsed output.
+  const [regressionChecks, setRegressionChecks] = useState<readonly RegressionCheck[] | null>(null);
+  const [regressionCounts, setRegressionCounts] = useState<{ checks: number; faults: number } | null>(null);
   useEffect(() => {
     if (!projectRoot) return;
     let live = true;
@@ -483,14 +490,24 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
       .then(([journal, faults, summaries]) => { if (live) setOutputExists({ journal, faults, summaries }); });
     return () => { live = false; };
   }, [fs, projectRoot, runs, workRoot]);
-  /** The working tree as a project-relative path, for reveal_in_os (which resolves inside the project root). */
-  const workRelative = workRoot && projectRoot && workRoot.startsWith(`${projectRoot}/`) ? workRoot.slice(projectRoot.length + 1) : "";
+  useEffect(() => {
+    if (!projectRoot) { setRegressionChecks(null); setRegressionCounts(null); return; }
+    let live = true;
+    const workPrefix = workRelative;
+    void Promise.all([
+      listRegressionChecks(fs),
+      regressionInputs(fs, faultsRootsFor(workPrefix)),
+    ]).then(([checks, counts]) => { if (live) { setRegressionChecks(checks); setRegressionCounts(counts); } },
+      () => { if (live) { setRegressionChecks([]); setRegressionCounts(null); } });
+    return () => { live = false; };
+  }, [fs, projectRoot, runs, workRoot, workRelative]);
   const revealRel = (rel: string) => { void fileAction?.run(rel).catch(() => setNotice("Could not show that in the file manager.")); };
 
   const store = load?.kind === "ok" ? load.store : null;
   const [removedNotice, setRemovedNotice] = useState(false);
   useEffect(() => { setRemovedNotice(projectRoot && store ? scheduleRemovedNotice(browserStorage(), projectRoot, store.loops) : false); }, [projectRoot, store]);
   const loop = store?.loops.find((l) => l.id === selectedLoopId) ?? store?.loops[0] ?? null;
+  const hasRegressionStage = loop?.config.stages.some((s) => s.enabled && s.kind === "regressionSweep") === true;
   // The Controller's "Open loop" can arrive before loop.json has loaded; keep the id until the store is ready.
   // Pending is taken once on mount, as the other sections do: a reload of loop.json must not eat another section's jump.
   const [requestedLoopId, setRequestedLoopId] = useState<string | null>(null);
@@ -1241,6 +1258,26 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
             <label className="loop-field"><span>Scope globs (comma separated)</span><input value={loop.scopeGlobs.join(", ")} placeholder="src/**, tests/**" onChange={(e) => patchLoop((l) => { l.scopeGlobs = e.target.value.split(",").map((x) => x.trim()).filter(Boolean); })} /></label>
             <p className="loop-native-hint">An edit outside these paths is handled by the protected path policy (Settings → Safety). Empty means no limit.</p>
             {loop.config.protectedPathPolicy === "off" && loop.scopeGlobs.length > 0 ? <p className="loop-warn">Not enforced: the protected path policy is Off, which disables the scope check too.</p> : null}
+            {hasRegressionStage ? <>
+              <h3 className="loop-subhead">Regression files</h3>
+              <p className="loop-native-hint">The Regression step re-checks these files on every run. Counts come from the project folder, not the last run's worktree.</p>
+              {regressionCounts ? <p className="loop-native-hint">{regressionCounts.checks} regression check{plural(regressionCounts.checks)} · {regressionCounts.faults} fixed fault{plural(regressionCounts.faults)}</p> : null}
+              {regressionChecks === null ? <p className="loop-native-hint" role="status">Reading the regression folder...</p> : regressionChecks.length === 0 ? <p className="loop-native-hint">No regression checks yet. Add one in Settings → Self-improvement.</p> : (
+                <ul className="loop-regression-files" aria-label="Regression files">
+                  {regressionChecks.map((c) => (
+                    <li key={c.path}>
+                      <button type="button" className="loop-link" onClick={() => revealRel(c.path)}>{c.title}</button>
+                      <span className="loop-native-hint"><code>{c.path}</code></span>
+                      <span className="loop-pre">{c.verify}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <div className="loop-inline">
+                <button type="button" className="loop-btn" onClick={() => revealRel(REGRESSIONS_DIR)}>Reveal regression folder</button>
+                {regressionCounts && regressionCounts.faults > 0 ? <button type="button" className="loop-btn" onClick={() => revealRel(faultsRootsFor(workRelative)[0])}>Reveal fault folder</button> : null}
+              </div>
+            </> : null}
           </section>
         </div> : null}
 
@@ -1299,7 +1336,9 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
             <h2>Output</h2>
             <dl className="loop-meta">
               <dt>Run journal</dt><dd><span>system/loop-runs/ · one JSON record per run, plus an index</span>{outputExists.journal ? <button type="button" className="loop-btn" onClick={() => revealRel("system/loop-runs")}>{revealText("Reveal")}</button> : <span className="loop-native-hint">not yet</span>}</dd>
-              <dt>Fault state</dt><dd><span>system/faults.csv · refreshed by the Regression stage</span>{outputExists.faults ? <button type="button" className="loop-btn" onClick={() => revealRel("system/faults.csv")}>{revealText("Reveal")}</button> : <span className="loop-native-hint">not yet</span>}</dd>
+              {hasRegressionStage ? <><dt>Regression files</dt><dd><span>{REGRESSIONS_DIR}/ · {regressionCounts?.checks ?? "…"} check(s), re-run on every Regression stage</span><button type="button" className="loop-btn" onClick={() => revealRel(REGRESSIONS_DIR)}>{revealText("Reveal")}</button></dd></> : null}
+              {hasRegressionStage && regressionCounts && regressionCounts.faults > 0 ? <><dt>Fixed faults</dt><dd><span>{faultsRootsFor(workRelative)[0]}/ · {regressionCounts.faults} fixed fault(s)</span><button type="button" className="loop-btn" onClick={() => revealRel(faultsRootsFor(workRelative)[0])}>{revealText("Reveal")}</button></dd></> : null}
+              <dt>Fault state (Self-Heal)</dt><dd><span>system/faults.csv · refreshed by Self-Heal</span>{outputExists.faults ? <button type="button" className="loop-btn" onClick={() => revealRel("system/faults.csv")}>{revealText("Reveal")}</button> : <span className="loop-native-hint">not yet</span>}</dd>
               <dt>Working tree</dt><dd><span>{workRoot ? "repair edits land here and stay; review with git before committing" : "not resolved yet"}</span>{workRoot ? <button type="button" className="loop-btn" onClick={() => revealRel(workRelative)}>{revealText("Reveal")}</button> : null}</dd>
               <dt>Run reports</dt><dd><span>llm-doc/loop/runs/ · run.md, plan and log per run; shown in Library, LLM DOC</span><button type="button" className="loop-btn" onClick={() => revealRel("llm-doc/loop/runs")}>{revealText("Reveal")}</button></dd>
               <dt>Run log</dt><dd><span>live, in the panel to the right</span></dd>
