@@ -491,12 +491,34 @@ fn panic_takes_the_app_down(thread_name: Option<&str>) -> bool {
     thread_name == Some("main")
 }
 
+/// WebView2 pauses timers and rendering for a window hidden behind another app. The Loop runner lives in that
+/// webview, so a long Factory run would stand still while the user works elsewhere. Tauri exposes
+/// `backgroundThrottling` only on macOS; these are WebView2's own switches for the same policy. Existing operator
+/// arguments are kept, and the merge is idempotent.
+#[cfg(target_os = "windows")]
+fn keep_webview_running_when_hidden() {
+    const SWITCHES: [&str; 3] = [
+        "--disable-background-timer-throttling",
+        "--disable-renderer-backgrounding",
+        "--disable-backgrounding-occluded-windows",
+    ];
+    let current = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").unwrap_or_default();
+    let present: Vec<&str> = current.split_whitespace().collect();
+    let missing: Vec<&str> = SWITCHES.into_iter().filter(|switch| !present.contains(switch)).collect();
+    if !missing.is_empty() {
+        let merged = if current.trim().is_empty() { missing.join(" ") } else { format!("{} {}", current.trim_end(), missing.join(" ")) };
+        std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", merged);
+    }
+}
+
 pub fn run() {
     // First statement on purpose: when ssh runs this exe as its askpass helper, it must answer and
     // exit before any plugin, window or core spawn happens.
     if ssh_askpass::run_helper_if_requested() {
         return;
     }
+    #[cfg(target_os = "windows")]
+    keep_webview_running_when_hidden();
     let host = CoreHost::new();
     let setup_host = host.clone();
     let _ = CORE.set(host.clone());
