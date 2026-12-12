@@ -334,16 +334,6 @@ export function Shell({ initialSection, themeOverride }: ShellProps) {
     void import("#loop-core/run-manager-host.ts").then((m) => m.installRunManagerHost());
     return undefined;
   }, [factoryRoot, session.signedIn, gate, features.usable]);
-  // The loop cron schedule fires from here, so scheduled loops run without the Loop page open (one timer per app).
-  // The Loop schedule runs in ssh mode too: its stages run on the server through the Loop host commands (Auto Tasks does not).
-  useEffect(() => {
-    if (!loopRoot || !session.signedIn || gate !== "open" || !features.usable || !isSectionEnabled("loop", features.usable)) return undefined;
-    if (typeof __FEATURE_AUTO_TASKS__ === "boolean" && !__FEATURE_AUTO_TASKS__) return undefined;
-    let live = true;
-    let stop: (() => void) | null = null;
-    void import("#loop-core/loop-schedule-wiring.ts").then((m) => { if (live) stop = m.installLoopSchedule(); }).catch(() => undefined);
-    return () => { live = false; stop?.(); };
-  }, [loopRoot, session.signedIn, gate, features.usable]);
   // The Master Controller's host wiring (Start, Stop, the open project's runs). Installed once; it starts nothing by itself.
   useEffect(() => {
     if (!loopRoot || !session.signedIn || gate !== "open" || !features.usable || !isSectionEnabled("loop", features.usable)) return undefined;

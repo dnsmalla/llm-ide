@@ -120,25 +120,18 @@ test("no core call is made when the cost limit is reached", async () => {
 
 test("the message carries the goal, the lists and the last problems", () => {
   const m = plannerMessage(input({
-    current: { "loop.schedule": { cron: "" } },
+    current: { "routing.tiers": {} },
     problems: [{ step: 2, reason: "vault.apiKey is never set by the controller." }],
   }));
-  for (const part of ["night checks", "loop.schedule", "routing.tiers", "review.code", "step 2", "never set"]) {
+  for (const part of ["night checks", "routing.tiers", "review.code", "step 2", "never set"]) {
     assert.ok(m.includes(part), part);
   }
   assert.ok(m.startsWith(PROMPTS["controller.plan"]), "the prompt frame comes first");
 });
 
-test("a loop line says whether the loop runs on the schedule", () => {
-  const m = plannerMessage(input());
-  const scheduled = loopLine(m, testLoop.id);
-  assert.ok(scheduled.includes("on schedule") && !scheduled.includes("not on schedule"));
-  assert.ok(loopLine(m, humanLoop.id).endsWith("not approved, human review, not on schedule"));
-});
-
 test("the loop list shows approval and review mode, and leaves the Factory loop out", () => {
   const m = plannerMessage(input());
-  assert.ok(loopLine(m, testLoop.id).includes(": approved, on schedule"));
+  assert.ok(loopLine(m, testLoop.id).includes(": approved"));
   assert.ok(loopLine(m, humanLoop.id).includes(": not approved, human review"));
   assert.equal(loopLine(m, factoryLoop.id), undefined, "the Factory loop is not in the loop list");
   assert.ok(m.split("\n").some((line) => line.includes("Factory loop") && line.includes("approved")));
@@ -193,7 +186,7 @@ test("a goal with a newline and a fake heading stays on one line", () => {
 });
 
 test("a key shows a current value only when the caller passed that key", () => {
-  const m = plannerMessage(input({ current: { "loop.schedule": { cron: "" } } }));
+  const m = plannerMessage(input({ current: { "routing.tiers": {} } }));
   const currentLines = m.split("\n").filter((line) => line.includes("current value:"));
   assert.equal(currentLines.length, 1);
   assert.ok(currentLines[0].startsWith("  current value: "));

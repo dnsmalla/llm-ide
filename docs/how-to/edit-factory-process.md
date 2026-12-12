@@ -151,7 +151,6 @@ These safety gates stay human, whatever the review settings are:
 
 - the native shell-command approval the app shows before a run starts;
 - the Ship secret-scan override;
-- scheduled loops that are manual-only (they never start on their own);
 - the block on auto-shipping changes to CI or hook files;
 - Intake "needs decision" (a run stops there until you decide).
 

@@ -56,10 +56,9 @@ function callArgs(src, open) {
   throw new Error("unclosed call");
 }
 
-test("the four schedulers import the lock and call it inside their own dep", () => {
+test("the three schedulers import the lock and call it inside their own dep", () => {
   const holders = [
     ["ui/screens/tasks/scheduler-host.ts", "writeRunLive"],
-    ["ui/screens/loop/native/loop-schedule-wiring.ts", "runActive"],
     ["ui/screens/shell/self-heal-auto-host.ts", "loopBusy"],
   ];
   for (const [file, dep] of holders) {

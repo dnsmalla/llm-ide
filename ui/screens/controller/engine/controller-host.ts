@@ -49,7 +49,7 @@ import { onControllerRunFinished, setControllerBusy } from "./signals.ts";
 export { controllerBusy, noteControllerRunFinished } from "./signals.ts";
 
 /** The keys the planner is shown with their current values. Nothing else is read for `current`. */
-const READ_KEY_IDS: readonly string[] = ["routing.tiers", "ui.prefs", "desktop.prefs", "loop.schedule"];
+const READ_KEY_IDS: readonly string[] = ["routing.tiers", "ui.prefs", "desktop.prefs"];
 
 const hostFs = createHostFs();
 const activeProject = (): string | null => projectStore.getSnapshot().project?.root ?? null;

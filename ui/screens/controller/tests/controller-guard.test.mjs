@@ -105,14 +105,13 @@ test("the core paths and host commands the engine names are a fixed list", () =>
   assert.deepEqual([...commands].sort(), ["get_prefs", "loop_work_root", "set_prefs"]);
 });
 
-test("the data-key table is exactly the six keys and none is a never-set name", async () => {
+test("the data-key table is exactly the five keys and none is a never-set name", async () => {
   const { DATA_KEYS } = await import("../engine/key-table.ts");
   const { neverSetReason } = await import("../engine/data-keys.ts");
   assert.deepEqual(DATA_KEYS.map((k) => k.id).sort(), [
     "autotasks.config",
     "desktop.prefs",
     "loop.definition",
-    "loop.schedule",
     "routing.tiers",
     "ui.prefs",
   ]);

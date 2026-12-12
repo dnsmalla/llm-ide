@@ -57,7 +57,7 @@ const dataStep = (key, value) => ({ type: "data", title: "d", key, value });
 const runLoop = (loopId) => ({ type: "run", title: "t", target: { kind: "loop", loopId } });
 
 test("a clean plan has no problems", () => {
-  assert.deepEqual(checkPlan(plan(dataStep("loop.schedule", { cron: "0 2 * * *" }), runLoop(testLoopId)), world, DATA_KEYS), []);
+  assert.deepEqual(checkPlan(plan(runLoop(testLoopId)), world, DATA_KEYS), []);
 });
 
 test("each bad step is named with its number and reason", () => {

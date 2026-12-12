@@ -80,7 +80,6 @@ function loopLines(world: CheckWorld): string[] {
     .flatMap((loop) => {
       const approval = world.loopApproved.get(loop.id) === true ? "approved" : "not approved";
       const review = loop.config.reviewMode === "human" ? ", human review" : "";
-      const schedule = loop.runsOnSchedule ? ", on schedule" : ", not on schedule";
       // The goal and acceptance say what a run through this loop is FOR. Without them the planner picks a loop by
       // name alone (a research question can be sent through the Plan-maintenance loop, which then fails Plan Check).
       const detail = [
@@ -92,7 +91,7 @@ function loopLines(world: CheckWorld): string[] {
       const takes = takesTask(loop);
       const cannot = startRefusal(loop, { scheduled: true, task: takes ? "task" : null });
       const stop = cannot === null ? (takes ? "" : ", takes no task") : `; cannot start: ${quoted(cannot, DESCRIBE_CHARS)}`;
-      return [`- id ${quoted(loop.id, NAME_CHARS)}, name ${quoted(loop.name, NAME_CHARS)}: ${approval}${review}${schedule}${stop}`, ...detail];
+      return [`- id ${quoted(loop.id, NAME_CHARS)}, name ${quoted(loop.name, NAME_CHARS)}: ${approval}${review}${stop}`, ...detail];
     })];
 }
 

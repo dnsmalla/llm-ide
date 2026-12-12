@@ -7,7 +7,7 @@ const LIMITS = DEFAULT_LIMITS;
 const STEP_ROW = (status, runId = null, note = "") => ({ status, note, runId, costUsd: null });
 
 const PLAN_STEPS = [
-  { type: "data", title: "Set the schedule", key: "loop.schedule", value: { cron: "0 2 * * *" } },
+  { type: "data", title: "Set the theme", key: "ui.prefs", value: { theme: "dark" } },
   { type: "data", title: "Pick the theme", key: "desktop.prefs", value: { theme: "dark" } },
   { type: "run", title: "Run the loop", target: { kind: "loop", loopId: "daily" } },
   { type: "data", title: "Tune routing", key: "routing.tiers", value: {} },
@@ -29,7 +29,7 @@ function runningRecord() {
     STEP_ROW("pending"),
   ];
   record.changes = [
-    { step: 1, key: "loop.schedule", before: null, after: { cron: "0 2 * * *" }, at: "2026-12-08T01:05:00Z" },
+    { step: 1, key: "ui.prefs", before: null, after: { theme: "dark" }, at: "2026-12-08T01:05:00Z" },
   ];
   record.costUsd = 0.84;
   record.log = ["plan accepted"];
@@ -104,7 +104,7 @@ test("run steps use the plan title and show a specific target; data steps use th
     { type: "run", title: "Factory step", target: { kind: "factory", title: "Fix tests", body: "b" } },
     { type: "run", title: "Issue step", target: { kind: "factoryIssue", issueId: "42" } },
     { type: "run", title: "Task step", target: { kind: "task", taskId: "review.code" } },
-    { type: "data", title: "Schedule", key: "loop.schedule", value: null },
+    { type: "data", title: "Theme", key: "ui.prefs", value: null },
   ];
   record.steps[0].note = "queued";
   const v = viewOf(record, true, new Date("2026-12-08T01:12:00Z"));
@@ -113,7 +113,7 @@ test("run steps use the plan title and show a specific target; data steps use th
     "Factory step",
     "Issue step",
     "Task step",
-    "loop.schedule",
+    "ui.prefs",
   ]);
   assert.equal(v.steps[0].detail, "Loop daily — queued");
   assert.equal(v.steps[1].detail, "Factory: Fix tests");

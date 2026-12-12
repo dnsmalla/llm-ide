@@ -43,7 +43,7 @@ test("a Factory start still goes through the gate before its first await, and a 
   const src = readFileSync(new URL("../native/NativeLoopScreen.tsx", import.meta.url), "utf8");
   const wrapper = src.slice(src.indexOf("const executeLoop = async"), src.indexOf("const startManaged ="));
   assert.ok(wrapper.indexOf("tryAcquire()") < wrapper.indexOf("await "), "the gate is taken before any await");
-  assert.match(wrapper, /finally \{\s*releasePageRun\(\);\s*startGateRef\.current\.release\(\)/);
+  assert.match(wrapper, /finally \{\s*startGateRef\.current\.release\(\)/);
   assert.match(wrapper, /Another run is starting/);
 });
 
@@ -51,7 +51,7 @@ test("a non-Factory run goes to the run manager through loopRunItem, and the pag
   const { readFileSync } = await import("node:fs");
   const src = readFileSync(new URL("../native/NativeLoopScreen.tsx", import.meta.url), "utf8");
   const start = src.slice(src.indexOf("const startManaged ="), src.indexOf("const runLoop ="));
-  assert.match(start, /startRun\(root, loopRunItem\(target, \{ \.\.\.\(command \? \{ command \} : \{\}\), \.\.\.\(scheduled \? \{ scheduled: true \} : \{\}\) \}\), "full"\)/);
+  assert.match(start, /startRun\(root, loopRunItem\(target, \{ \.\.\.\(command \? \{ command \} : \{\}\) \}\), "full"\)/);
   assert.match(start, /installRunManagerHost\(\)/, "the host is wired before startRun");
   for (const gone of ["queueRef", "saveQueue", "persistQueue", "enqueueLoop", "waitingRef", "resumeQueue", "llmide-loop-board-notice", "setLiveCard", "runLoopWithDriver\\(\\{\\s*target, runConfig, runDeps, activeRun, oneItem: p"]) {
     assert.equal(new RegExp(gone).test(src), false, `${gone} is gone from the page`);
@@ -65,33 +65,3 @@ test("a non-Factory run goes to the run manager through loopRunItem, and the pag
   assert.match(src, /if \(ship\) setShipRun\(\{ info: ship\.info,/, "a held run opens the Ship panel from the end event");
 });
 
-test("the Loop schedule is read on every pass: an edit applies, a cleared one stays cleared, a minute fires once", async () => {
-  const { readSchedule, scheduleTick } = await import("../native/schedule-tick.ts");
-  const valid = (c) => /^\d+ \d+ \* \* \*$/.test(c);
-  const matches = (c, now) => { const [m, h] = c.split(" ").map(Number); return now.getMinutes() === m && now.getHours() === h; };
-  const at = (h, m) => new Date(2026, 10, 13, h, m, 5);
-
-  assert.deepEqual(readSchedule(null), { cron: "", last: "" });
-  assert.deepEqual(readSchedule("not json"), { cron: "", last: "" });
-  assert.deepEqual(readSchedule(JSON.stringify({ cron: " 0 2 * * * ", last: "x" })), { cron: "0 2 * * *", last: "x" });
-
-  // Fires at its minute, once.
-  const first = scheduleTick({ cron: "0 2 * * *", last: "" }, at(2, 0), valid, matches);
-  assert.equal(first.fire, true);
-  assert.equal(scheduleTick(first.next, at(2, 0), valid, matches).fire, false, "the second pass in the same minute does not fire again");
-
-  // The user changed 02:00 to 03:00: the old time no longer fires, the new one does.
-  const edited = { cron: "0 3 * * *", last: "" };
-  assert.equal(scheduleTick(edited, at(2, 0), valid, matches).fire, false);
-  assert.equal(scheduleTick(edited, at(3, 0), valid, matches).fire, true);
-
-  // The user cleared the field: nothing fires and nothing is written back (the old code re-saved the old cron here).
-  assert.deepEqual(scheduleTick({ cron: "", last: "" }, at(2, 0), valid, matches), { fire: false, next: null });
-  assert.deepEqual(scheduleTick({ cron: "bogus", last: "" }, at(2, 0), valid, matches), { fire: false, next: null });
-
-  const { readFileSync } = await import("node:fs");
-  const src = readFileSync(new URL("../../../../loop-kit/packages/core/src/loop-schedule.ts", import.meta.url), "utf8");
-  assert.match(src, /scheduleTick\(loadSchedule\(d\.storage, root\), d\.now\(\), d\.valid, d\.matches\)/, "the shell's timer reads the saved schedule on each pass");
-  const page = readFileSync(new URL("../native/NativeLoopScreen.tsx", import.meta.url), "utf8");
-  assert.doesNotMatch(page, /scheduleTick|setInterval\(tick/, "the page no longer owns a schedule timer");
-});

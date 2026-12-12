@@ -5,6 +5,7 @@ All notable changes to LLM-IDE are tracked here. Format loosely follows
 
 ## [Unreleased]
 
+- **Loop scheduling is gone:** Loops run only from ▶ Run, a board, the Controller or the run manager. Cron scheduling is an Auto Task feature only; legacy `runsOnSchedule` data is ignored, and the Loop page no longer shows a Schedule tab.
 - **A loop with no AI step refuses a task:** a Loop or Controller run with a task on a loop that has only checks (such as Regression) is refused instead of ending "passed" without doing it; the run log no longer shows a stray issue-trail line when the trail is off.
 - **Skill kits from just a link:** paste `owner/repo` or any GitHub/GitLab page link; skills are found anywhere in the repository (`.claude/skills/`, `plugins/*/skills/`, a single-skill repo), and a master-default repo updates from its own branch.
 - **Controller carries on after a failure:** agent steps are given the run's goal and the earlier steps' results, a run with an agent step ends with a read-only goal check, and a failed step or an unmet goal gets one new plan (checked whole before it runs). A check that cannot run never fails the run.

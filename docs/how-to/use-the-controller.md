@@ -54,7 +54,6 @@ There are two kinds of step. An agent step counts as a run step.
 | Setting | Key | What it sets |
 |---|---|---|
 | Loop settings | `loop.definition` | An existing loop's name, goal, acceptance criteria, schedule flag and input folder. It can also add steps that have no shell command. |
-| Loop schedule | `loop.schedule` | The project's one loop schedule, as a cron line. An empty line turns it off. |
 | Auto Task settings | `autotasks.config` | One schedulable Auto Task's on or off switch, its cron line and its schedule switch. |
 | Model routing | `routing.tiers` | Nothing: the check always refuses it. Model routing is changed in Settings. |
 | Language | `ui.prefs` | The language and the bilingual preference. |

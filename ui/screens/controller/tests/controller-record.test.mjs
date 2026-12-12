@@ -81,7 +81,7 @@ test("a record survives a write and a read, and a second write replaces it", asy
   const fs = memFs();
   const r = newRecord({ id: "c1", goal: "g", projectRoot: "/p", limits: DEFAULT_LIMITS }, new Date("2026-12-08T01:00:00Z"));
   await writeRecord(fs, r);
-  await writeRecord(fs, { ...r, status: "running", changes: [{ step: 1, key: "loop.schedule", before: { cron: "" }, after: { cron: "0 2 * * *" }, at: "2026-12-08T01:01:00Z" }] });
+  await writeRecord(fs, { ...r, status: "running", changes: [{ step: 1, key: "ui.prefs", before: { theme: "light" }, after: { theme: "dark" }, at: "2026-12-08T01:01:00Z" }] });
   const back = await readRecord(fs, "c1");
   assert.equal(back.status, "running");
   assert.equal(back.changes.length, 1);

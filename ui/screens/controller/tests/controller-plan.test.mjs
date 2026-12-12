@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { decodePlan, MAX_PLAN_STEPS, PLAN_SCHEMA } from "../engine/plan.ts";
 
-const data = { type: "data", title: "t", key: "loop.schedule", value: { cron: "0 2 * * *" } };
+const data = { type: "data", title: "t", key: "ui.prefs", value: { theme: "dark" } };
 const run = { type: "run", title: "t", target: { kind: "loop", loopId: "regression" } };
 
 test("decodes a plan of both step types", () => {

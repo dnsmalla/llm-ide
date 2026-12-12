@@ -3,8 +3,8 @@
 
 /**
  * The project root a background job of `kind` may use, or null. Every kind keeps its root in every mode, because a
- * hub or an ssh server has a project root (project_open is refused only in ssh mode). In ssh mode the Loop schedule,
- * the Factory run manager and the Auto Tasks scheduler run: their stages and revert guard use the server folder through
+ * hub or an ssh server has a project root (project_open is refused only in ssh mode). In ssh mode the Loop and
+ * Factory run managers and the Auto Tasks scheduler run: their stages and revert guard use the server folder through
  * the Loop host commands (all SHARED in ssh_parity.rs). `mode` is undefined until the first status read, which keeps
  * every kind off until the mode is known.
  */

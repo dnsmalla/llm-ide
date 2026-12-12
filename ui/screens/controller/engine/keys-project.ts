@@ -1,15 +1,15 @@
-// The three project keys a plan may set: one Loop definition, the Loop cron schedule and one auto task's settings. Each
-// check is a security boundary: it decides what a plan may change without a person, so every refusal names the field.
+// The two project keys a plan may set: one Loop definition and one auto task's settings. Each check is a security
+// boundary: it decides what a plan may change without a person, so every refusal names the field. Loop scheduling is
+// deliberately absent: only Auto Tasks have a cron.
 import { isRecord } from "../../../kit/src/decode.ts";
 import { isFactoryLoop } from "#loop-core/factory.ts";
 import { decodeConfig, decodeDefinition, decodeStage, LOOP_SCHEMA_VERSION, type LoopDefinition, type LoopProjectStore, type LoopStage } from "#loop-core/model.ts";
-import { loadSchedule, saveSchedule } from "#loop-core/loop-schedule.ts";
 import { loadLoops, saveLoops, type LoopFs } from "#loop-core/store.ts";
 import { defaultTaskState, loadTaskState, saveTaskState, type TaskConfig } from "../../tasks/store.ts";
 import { sameValue, type DataKey, type KeyEnv, type KeyWorld } from "./data-keys.ts";
 
 /** The loop fields a plan may change on an existing loop; every other top-level field is refused by name. */
-const LOOP_EDITABLE_FIELDS: ReadonlySet<string> = new Set(["name", "goal", "acceptanceCriteria", "runsOnSchedule", "inputPath", "config"]);
+const LOOP_EDITABLE_FIELDS: ReadonlySet<string> = new Set(["name", "goal", "acceptanceCriteria", "inputPath", "config"]);
 const CONFIG_EDITABLE_FIELDS: ReadonlySet<string> = new Set(["stages"]);
 const MISSING_LOOP_FILE = "system/loop.json does not exist yet. Create a loop on the Loop page first: the controller does not create the file.";
 const CORRUPT_LOOP_FILE = "system/loop.json cannot be read. Fix it on the Loop page first: the controller does not repair it.";
@@ -26,7 +26,7 @@ function changedFieldRefusal(stored: LoopDefinition, loop: LoopDefinition): stri
   const after: Record<string, unknown> = { ...loop };
   for (const key of [...new Set([...Object.keys(before), ...Object.keys(after)])].sort()) {
     if (LOOP_EDITABLE_FIELDS.has(key) || sameValue(before[key], after[key])) continue;
-    return `"${key}" of an existing loop cannot be changed by the controller: only name, goal, acceptanceCriteria, runsOnSchedule, inputPath and the steps may.`;
+    return `"${key}" of an existing loop cannot be changed by the controller: only name, goal, acceptanceCriteria, inputPath and the steps may.`;
   }
   const beforeConfig: Record<string, unknown> = { ...stored.config };
   const afterConfig: Record<string, unknown> = { ...loop.config };
@@ -86,7 +86,7 @@ function envSetupRefusal(loop: LoopDefinition, stored: LoopDefinition | undefine
 
 /** A new loop may not choose its own guards: it is not primary, has no built-in key, and keeps the decoder's config defaults. */
 function newLoopRefusal(loop: LoopDefinition): string | null {
-  // NOTE: a plan-made loop has no command, so it needs no approval; scheduled, it would run a plan-written prompt forever.
+  // Loops are on demand only; the cron belongs to Auto Tasks.
   if (loop.runsOnSchedule) return "a new loop cannot be put on the schedule by the controller";
   if (loop.isPrimary) return `isPrimary of a new loop must be false: the controller cannot make “${loop.name}” the primary loop.`;
   if (loop.defaultKey !== null) return `defaultKey of a new loop must be null: only the built-in loops have one.`;
@@ -189,9 +189,6 @@ function loopRefusal(value: unknown, world: KeyWorld): string | null {
   const loop = decodeLoopValue(value);
   if (loop === null) return valueRefusal(value) ?? NOT_A_LOOP;
   if (isFactoryLoop(loop)) return "The Factory loop cannot be set by the controller: start it with ▶ Run and pick a work item.";
-  if (loop.runsOnSchedule && loop.config.workMode === "one") {
-    return `“${loop.name}” is set to run one item you name, so it cannot run on a schedule.`;
-  }
   // Both sides go through the decoder, so a field the decoder defaults (issueTrail, say) is equal on both.
   const found = world.loops.find((l) => l.id === loop.id);
   const stored = found === undefined ? undefined : decodeKeepingIsolation(found) ?? undefined;
@@ -243,8 +240,8 @@ function loopRevertRefusal(before: unknown, after: unknown, world: KeyWorld): st
 
 export const LOOP_DEFINITION: DataKey = {
   id: "loop.definition",
-  describe: "One Loop, added or changed by id. For an existing loop send its id and only the fields to change (name, goal, acceptanceCriteria, runsOnSchedule, inputPath). Existing steps, commands and review settings cannot change.",
-  example: { id: "<loop id>", runsOnSchedule: true },
+  describe: "One Loop, added or changed by id. For an existing loop send its id and only the fields to change (name, goal, acceptanceCriteria, inputPath). Existing steps, commands and review settings cannot change.",
+  example: { id: "<loop id>", goal: "..." },
   // Every rule sees the canonical form, so a partial value is checked as the loop it would become.
   check: (value, world) => loopFileRefusal(world) ?? loopRefusal(canonicalLoop(value, world), world),
   normal: canonicalLoop,
@@ -277,26 +274,6 @@ export const LOOP_DEFINITION: DataKey = {
     const loops = store.loops.filter((l) => l.id !== loop.id);
     if (loops.length === store.loops.length) return;
     await saveLoops(env.fs, { ...store, loops }, hash);
-  },
-};
-
-export const LOOP_SCHEDULE: DataKey = {
-  id: "loop.schedule",
-  describe: "The cron schedule that starts the loops marked Run on schedule: {cron}. An empty cron turns it off.",
-  example: { cron: "0 2 * * *" },
-  check(value: unknown, world: KeyWorld) {
-    if (!isRecord(value) || typeof value.cron !== "string") return "loop.schedule must be an object with a cron string.";
-    const refused = Object.keys(value).find((k) => k !== "cron" && value[k] !== undefined);
-    if (refused !== undefined) return `loop.schedule cannot set "${refused}": only cron is allowed.`;
-    if (value.cron === "" || world.validCron(value.cron)) return null;
-    return `loop.schedule cron "${value.cron}" is not a valid five-field cron.`;
-  },
-  async read(env: KeyEnv) {
-    return { cron: loadSchedule(env.storage, env.projectRoot).cron };
-  },
-  async write(env: KeyEnv, value: unknown) {
-    if (!isRecord(value) || typeof value.cron !== "string") throw new Error("loop.schedule: the value has no cron");
-    saveSchedule(env.storage, env.projectRoot, value.cron);
   },
 };
 

@@ -14,7 +14,7 @@ import { core } from "../../shell/runtime";
 import { decodeSkillChoices, type SkillChoice } from "./SkillIdField";
 import { StepEditor } from "./StepEditor.tsx";
 import { stageCheck, stageKindLabel } from "./stage-labels.ts";
-import { isBatchSkill, isManualOnly, loadLoops, batchRollbackReason, primaryLoop, saveLoops, type LoopLoad } from "./store.ts";
+import { isBatchSkill, loadLoops, batchRollbackReason, primaryLoop, saveLoops, type LoopLoad } from "./store.ts";
 import { persistEnsuredDefaults } from "./defaults-save.ts";
 import { MAX_ITERATIONS, MIN_ITERATIONS, clampIterations, isNativeRunnable, maxPassesOf, reviewEveryRunsOf, stepLimitOf, type LoopDefinition, type LoopProjectStore } from "./model.ts";
 import { setLearnedWriteHook } from "./lessons.ts";
@@ -41,7 +41,6 @@ import { loopIdFromAnchor } from "./loop-anchor.ts";
 import { approvalStatus, approveLoop, approveStage, revokeApprovals, type LoopApprovalStatus } from "./approvals-host.ts";
 import { writeRunArchive } from "./summary.ts";
 import { takeLegacyQueue } from "./queue.ts";
-import { describeCron, validateCron } from "../../autotasks/native/cron.ts";
 import { decodePrefsView, type LoopDefaults } from "../../shell/host-prefs.ts";
 import { loopEditSignals, postSignal, runSignalPayload } from "./improve/signals.ts";
 import { ImprovementsPanel } from "./improve/ImprovementsPanel.tsx";
@@ -66,7 +65,6 @@ import { runSummaryBody, stepCommentBody, summarizeSteps, trailForRun, type Trai
 import { readRepoConfig } from "../../settings/repo-config";
 import { appendRunLog, capRunLog } from "./run-log.ts";
 import { createStartGate } from "./start-gate.ts";
-import { SCHEDULE_NOTICE_EVENT, loadSchedule, markPageRun, saveSchedule } from "./loop-schedule.ts";
 import { unsavedWork } from "../../shell/unsaved-work.ts";
 import "./native-loop.css";
 import { isRecord } from "../../../kit/src/decode.ts";
@@ -96,10 +94,10 @@ function protectedPolicyCopy(policy: string): string {
 }
 
 /** The selected loop's sections: the same tabs, in the same order, for every loop. */
-type LoopTab = "overview" | "input" | "steps" | "settings" | "schedule" | "output" | "improvements";
+type LoopTab = "overview" | "input" | "steps" | "settings" | "output" | "improvements";
 const LOOP_TABS: readonly { id: LoopTab; label: string }[] = [
   { id: "overview", label: "Overview" }, { id: "input", label: "Input" }, { id: "steps", label: "Steps" },
-  { id: "settings", label: "Settings" }, { id: "schedule", label: "Schedule" }, { id: "output", label: "Output" },
+  { id: "settings", label: "Settings" }, { id: "output", label: "Output" },
   { id: "improvements", label: "Improvements" },
 ];
 
@@ -233,7 +231,6 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
   const runCommandsRef = useRef(runCommands);
   runCommandsRef.current = runCommands;
   const queueMigrated = useRef(false);
-  const [scheduleCron, setScheduleCron] = useState("");
   const [runs, setRuns] = useState<LoopRunIndexEntry[]>([]);
   const [workRoot, setWorkRoot] = useState<string | null>(null);
   const [selectedRun, setSelectedRun] = useState<LoopRunIndexEntry | null>(null);
@@ -929,18 +926,16 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
   const executeLoop = async (target: LoopDefinition, start: { repoRel: string; task: string; item: WorkItem }) => {
     if (!startGateRef.current.tryAcquire()) { setNotice("Another run is starting; start this item again when it has begun."); return; }
     setStarting(true);
-    const releasePageRun = projectRoot ? markPageRun(projectRoot) : () => undefined;
     try {
       await executeFactoryGated(target, start);
     } finally {
-      releasePageRun();
       startGateRef.current.release();
       setStarting(false);
     }
   };
 
   /** Hands a non-Factory loop to the run manager: it runs in the background, queues behind another loop run of this project, and survives leaving this page. */
-  const startManaged = (target: LoopDefinition, scheduled: boolean, command: string | undefined) => {
+  const startManaged = (target: LoopDefinition, command: string | undefined) => {
     if (!projectRoot) return;
     const root = projectRoot;
     void import("./run-manager-host.ts").then((m) => {
@@ -948,15 +943,14 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
       const here = liveRuns().filter((r) => r.projectRoot === root && isLoopRun(r));
       if (here.some((r) => loopIdOfRun(r) === target.id)) { setNotice(`“${target.name}” already has a run in progress or queued.`); return; }
       m.installRunManagerHost();
-      startRun(root, loopRunItem(target, { ...(command ? { command } : {}), ...(scheduled ? { scheduled: true } : {}) }), "full");
+      startRun(root, loopRunItem(target, { ...(command ? { command } : {}) }), "full");
       if (here.some((r) => r.state !== "queued")) setNotice(`Queued “${target.name}”.`);
     }, (e: unknown) => setNotice(e instanceof Error ? e.message : "The loop could not be started."));
   };
 
-  const runLoop = (target: LoopDefinition | null = loop, scheduled = false) => {
+  const runLoop = (target: LoopDefinition | null = loop) => {
     if (!target) return;
     if (isFactoryLoop(target)) {
-      if (scheduled) { setNotice(`“${target.name}” is a Factory loop: start it with ▶ Run and pick a work item.`); return; }
       if (runningRef.current || managedActiveRef.current) { setNotice("A Factory run needs its own work item; wait for the current run to finish."); return; }
       setPickerLoop(target);
       return;
@@ -964,41 +958,15 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
     if (dirty) return;
     // A Factory run started on this page and a loop run would both copy state into the main tree: one at a time, as before.
     if (runningRef.current || startGateRef.current.held) { setNotice("A Factory run is in progress on this page; start the loop when it has finished."); return; }
-    // A task named for a "one item I name" loop; the schedule never has one.
-    const command = !scheduled && target.config.workMode === "one" ? runCommandsRef.current[target.id]?.trim() || undefined : undefined;
+    // A task named for a "one item I name" loop.
+    const command = target.config.workMode === "one" ? runCommandsRef.current[target.id]?.trim() || undefined : undefined;
     const oneItem = target.config.workMode === "one";
-    if (oneItem && !command) { setNotice(scheduled ? `“${target.name}” is set to one item you name; the schedule skipped it.` : `“${target.name}” is set to one item you name: type the task and press ▶ Run.`); return; }
-    startManaged(target, scheduled, command);
+    if (oneItem && !command) { setNotice(`“${target.name}” is set to one item you name: type the task and press ▶ Run.`); return; }
+    startManaged(target, command);
   };
 
   const loadRef = useRef(load);
   loadRef.current = load;
-
-  // The cron schedule itself runs from the shell (loop-schedule.ts); the page shows the saved cron and the lines the
-  // schedule says while this page is open.
-  useEffect(() => {
-    if (!projectRoot) return undefined;
-    setScheduleCron(loadSchedule(localStorage, projectRoot).cron);
-    const onNote = (e: Event) => {
-      const message = (e as CustomEvent<{ message?: unknown }>).detail?.message;
-      if (typeof message === "string") setNotice(message);
-    };
-    window.addEventListener(SCHEDULE_NOTICE_EVENT, onNote);
-    return () => window.removeEventListener(SCHEDULE_NOTICE_EVENT, onNote);
-  }, [projectRoot]);
-
-  const runScheduledNow = () => {
-    if (!store) return;
-    const scheduled = store.loops.filter((l) => l.runsOnSchedule);
-    if (scheduled.length === 0) { setNotice("No loop is marked Run on schedule."); return; }
-    for (const l of scheduled) runLoop(l, true);
-  };
-
-  const saveScheduleCron = (cron: string) => {
-    if (!projectRoot) return;
-    setScheduleCron(cron);
-    saveSchedule(localStorage, projectRoot, cron);
-  };
 
   /** Removes only this loop's queued run; the others keep their place. */
   const leaveQueue = () => {
@@ -1115,7 +1083,6 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
         </select></div>
         <div className="loop-actions">
           <button type="button" className="loop-btn" disabled={loop.isPrimary} onClick={setPrimary}>★ Primary</button>
-          <button type="button" className="loop-btn" disabled={isManualOnly(loop)} title={isManualOnly(loop) ? "Manual-only: it applies code" : "Include in the scheduled run"} onClick={() => patchLoop((l) => { l.runsOnSchedule = !l.runsOnSchedule; })}>{loop.runsOnSchedule ? "◷ Scheduled" : "◷ Schedule"}</button>
           <button type="button" className="loop-btn" onClick={duplicateLoop}>Duplicate</button>
           <button type="button" className="loop-btn" onClick={() => { setTemplateError(null); setGeneratePanel((v) => !v); }}>Generate loop</button>
           {loop.defaultKey === null ? <button type="button" className="loop-btn" onClick={() => { setTemplateError(null); setTemplatePanel(templatePanel === "save" ? null : "save"); }}>Save as my template</button> : null}
@@ -1137,7 +1104,7 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
             <li key={l.id}>
               <button type="button" className="loop-row" data-on={l.id === loop.id || undefined} onClick={() => selectLoop(l)}>
                 <span className="loop-row-name">{l.name}</span>
-                <span className="loop-row-icons">{improveCounts[l.id] ? <span className="loop-row-badge" title="Suggestions to review">{improveCounts[l.id]}</span> : null}{l.isPrimary ? <span title="Primary">★</span> : null}{l.runsOnSchedule ? <span title="Runs on schedule">◷</span> : null}{l.defaultKey !== null ? <span className="loop-lock" title="Built-in loop: it can't be deleted">{LOCK_ICON}</span> : null}</span>
+                <span className="loop-row-icons">{improveCounts[l.id] ? <span className="loop-row-badge" title="Suggestions to review">{improveCounts[l.id]}</span> : null}{l.isPrimary ? <span title="Primary">★</span> : null}{l.defaultKey !== null ? <span className="loop-lock" title="Built-in loop: it can't be deleted">{LOCK_ICON}</span> : null}</span>
               </button>
             </li>
           ))}
@@ -1184,7 +1151,6 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
                 <h1>{loop.name || "Untitled loop"}</h1>
                 <span className="loop-chip">{loop.defaultKey !== null ? "Built-in" : "Custom"}</span>
                 {loop.isPrimary ? <span className="loop-chip" data-tone="accent">Primary</span> : null}
-                {loop.runsOnSchedule ? <span className="loop-chip" data-tone="accent">Scheduled</span> : null}
                 {isCheckOnlyLoop(loop) ? <span className="loop-chip" title={CHECK_ONLY_REASON}>Check only</span> : null}
                 <span className="loop-chip" data-tone="accent" title="Generated and validated by loop-kit">loop-kit</span>
               </div>
@@ -1220,7 +1186,6 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
               <dt>Project root</dt><dd>{projectRoot}</dd>
               <dt>Working on</dt><dd>{loopUsesInputPath(loop) ? loop.inputPath || "whole repository" : "whole repository"}{loop.scopeGlobs.length ? ` · scope ${loop.scopeGlobs.join(", ")}` : ""}</dd>
               <dt>Bounded by</dt><dd>{loop.config.maxIterations} iterations (rounds) · {loop.config.wallClockBudgetSeconds ? `${Math.round(loop.config.wallClockBudgetSeconds / 60)} min time limit` : "no time limit"} · stop after {loop.config.consecutiveFailureStop} non-improving · {loop.config.maxRepairsPerStage} repairs/stage</dd>
-              <dt>Scheduled</dt><dd>{loop.runsOnSchedule ? "included in this page's cron schedule" : "no — run it from here"}</dd>
             </dl>
           </section>
           <section className="loop-card" aria-label="Environment">
@@ -1321,19 +1286,6 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
             <label className="loop-field"><span>Repair model (empty = app default)</span><input value={loop.config.repairModel ?? ""} placeholder="model id" onChange={(e) => patchLoop((l) => { l.config.repairModel = e.target.value || null; })} /></label>
             <div className="loop-inline"><button type="button" className="loop-btn" onClick={() => { void revokeApprovals().then(() => { setApprovalState(null); if (loop) void refreshApproval(loop.id); setNotice("Revoked every host Loop command approval."); }).catch((e: unknown) => setNotice(e instanceof Error ? e.message : "The approvals could not be revoked.")); }}>Revoke command approvals</button></div>
             <p className="loop-native-hint">Not ported to the desktop yet: incident-triage execution, isolated worktrees for concurrent runs, and closed-window scheduling. A step that needs them is refused rather than faked.</p>
-          </section>
-        </div> : null}
-
-        {tab === "schedule" ? <div role="tabpanel" id="loop-panel-schedule" aria-labelledby="loop-tab-schedule">
-          <section className="loop-card" aria-label="Schedule">
-            <h2>Schedule</h2>
-            <label className="loop-check"><input type="checkbox" checked={loop.runsOnSchedule} disabled={isManualOnly(loop)} onChange={(e) => patchLoop((l) => { l.runsOnSchedule = e.target.checked; })} /> Run this loop on the schedule</label>
-            {isManualOnly(loop) ? <p className="loop-native-hint">Manual only: this loop applies code, so it never runs on a schedule.</p> : null}
-            <h3 className="loop-subhead">Project schedule</h3>
-            <label className="loop-field"><span>Cron (shared by every scheduled loop of this project)</span><input value={scheduleCron} placeholder="0 2 * * *" onChange={(e) => saveScheduleCron(e.target.value)} /></label>
-            <p className="loop-native-hint">{scheduleCron && validateCron(scheduleCron) ? `${describeCron(scheduleCron)}. Fires in the background while the app is open and this project is the open one, with or without this page.` : "No valid schedule. The schedule runs in the background while the app is open."}</p>
-            <p className="loop-native-hint">Loops marked “Run on schedule” start when the cron fires; if a run of this project is active, the whole pass is skipped.</p>
-            <div className="loop-inline"><button type="button" className="loop-btn" onClick={runScheduledNow}>Run scheduled loops now</button></div>
           </section>
         </div> : null}
 

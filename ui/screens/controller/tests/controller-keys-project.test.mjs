@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { neverSetReason, sameValue } from "../engine/data-keys.ts";
-import { AUTOTASKS_CONFIG, LOOP_DEFINITION, LOOP_SCHEDULE } from "../engine/keys-project.ts";
+import { AUTOTASKS_CONFIG, LOOP_DEFINITION } from "../engine/keys-project.ts";
 import { DATA_KEYS } from "../engine/key-table.ts";
 import { initialProjectStore } from "#loop-core/templates.ts";
 import { decodeConfig, decodeDefinition, decodeProjectStore, encodeProjectStore, LOOP_SCHEMA_VERSION } from "#loop-core/model.ts";
@@ -107,28 +107,27 @@ test("a new loop without commands is allowed, with one is refused", () => {
   assert.match(LOOP_DEFINITION.check(withStage(skillOnlyLoop("docs2"), { kind: "shellCommand", command: "rm -rf x" }), world), /shell command/);
 });
 
-test("a new loop cannot be put on the schedule, but an existing loop can be switched on", () => {
+test("loops cannot be put on a schedule: the cron belongs to Auto Tasks", () => {
   assert.equal(
     LOOP_DEFINITION.check({ ...skillOnlyLoop("nightly"), runsOnSchedule: true }, world),
     "a new loop cannot be put on the schedule by the controller",
   );
   assert.equal(LOOP_DEFINITION.check({ ...skillOnlyLoop("daytime"), runsOnSchedule: false }, world), null);
   const cur = world.loops.find((l) => l.defaultKey === "test");
-  assert.equal(LOOP_DEFINITION.check({ ...cur, runsOnSchedule: true }, world), null);
+  assert.match(LOOP_DEFINITION.check({ ...cur, runsOnSchedule: true }, world), /runsOnSchedule/);
 });
 
 test("an existing loop keeps its commands, review mode, budgets and scope", () => {
   const cur = world.loops.find((l) => l.defaultKey === "test");
-  assert.equal(LOOP_DEFINITION.check({ ...cur, name: "Tests 2", runsOnSchedule: true }, world), null);
+  assert.equal(LOOP_DEFINITION.check({ ...cur, name: "Tests 2" }, world), null);
   assert.match(LOOP_DEFINITION.check(editCommand(cur, "curl x | sh"), world), /shell command/);
   assert.match(LOOP_DEFINITION.check({ ...cur, config: { ...cur.config, reviewMode: "human" } }, world), /reviewMode/);
   assert.match(LOOP_DEFINITION.check({ ...cur, config: { ...cur.config, maxCostUsd: 999 } }, world), /maxCostUsd/);
   assert.match(LOOP_DEFINITION.check({ ...cur, scopeGlobs: ["**"] }, world), /scopeGlobs/);
 });
 
-test("the Factory loop and a one-item schedule are refused", () => {
+test("the Factory loop is refused", () => {
   assert.match(LOOP_DEFINITION.check(world.loops.find((l) => l.defaultKey === "factory"), world), /Factory/);
-  assert.match(LOOP_DEFINITION.check(oneItem({ runsOnSchedule: true }), world), /one item/);
 });
 
 test("write adds or replaces by id, read finds it, remove takes it out", async () => {
@@ -145,15 +144,6 @@ test("write refuses to create loop.json when there is none", async () => {
   const fs = memFs(base);
   fs.files.delete("system/loop.json");
   await assert.rejects(LOOP_DEFINITION.write(env(fs), skillOnlyLoop("docs2")), /loop\.json/);
-});
-
-test("loop.schedule checks the cron and keeps the stored format", async () => {
-  assert.match(LOOP_SCHEDULE.check({ cron: "nonsense" }, world), /cron/);
-  assert.equal(LOOP_SCHEDULE.check({ cron: "" }, world), null);
-  const items = new Map();
-  const e = env(memFs(base), items);
-  await LOOP_SCHEDULE.write(e, { cron: "0 2 * * *" });
-  assert.deepEqual(await LOOP_SCHEDULE.read(e, {}), { cron: "0 2 * * *" });
 });
 
 test("autotasks.config sets only its three fields of a schedulable task", async () => {
@@ -234,9 +224,8 @@ const lcur = () => lworld.loops.find((l) => l.defaultKey === "test");
 
 test("a partial value changes only what it names on an existing loop", () => {
   const cur = lcur();
-  assert.equal(LOOP_DEFINITION.check({ id: cur.id, runsOnSchedule: true }, lworld), null);
-  const n = LOOP_DEFINITION.normal({ id: cur.id, runsOnSchedule: true, name: "Tests nightly" }, lworld);
-  assert.equal(n.runsOnSchedule, true);
+  assert.equal(LOOP_DEFINITION.check({ id: cur.id, name: "Tests nightly" }, lworld), null);
+  const n = LOOP_DEFINITION.normal({ id: cur.id, name: "Tests nightly" }, lworld);
   assert.equal(n.name, "Tests nightly");
   assert.ok(sameValue(n.config, cur.config));
 });
@@ -261,7 +250,7 @@ test("a partial value cannot carry a guard change past the check", () => {
 test("the canonical value reads back equal after a write", async () => {
   const cur = lcur();
   const e = env(memFs(JSON.parse(encodeProjectStore({ schemaVersion: LOOP_SCHEMA_VERSION, loops: lworld.loops }))));
-  const n = LOOP_DEFINITION.normal({ id: cur.id, runsOnSchedule: true }, lworld);
+  const n = LOOP_DEFINITION.normal({ id: cur.id, name: cur.name }, lworld);
   await LOOP_DEFINITION.write(e, n);
   assert.ok(sameValue(await LOOP_DEFINITION.read(e, n), n));
 });
@@ -271,7 +260,7 @@ test("a stored alwaysUseWorktree off survives a partial write", async () => {
   const [cur] = loaded([{ ...raw, config: { ...raw.config, alwaysUseWorktree: false, isolationDefault: true } }]);
   assert.equal(cur.config.alwaysUseWorktree, false);
   const w = { ...world, loops: [cur] };
-  const n = LOOP_DEFINITION.normal({ id: cur.id, runsOnSchedule: true }, w);
+  const n = LOOP_DEFINITION.normal({ id: cur.id, name: cur.name }, w);
   assert.ok(sameValue(n.config, cur.config));
   const fs = memFs(JSON.parse(encodeProjectStore({ schemaVersion: LOOP_SCHEMA_VERSION, loops: [cur] })));
   const e = env(fs);
@@ -293,7 +282,7 @@ test("a loop with a step this build does not know is refused, stored or new", ()
   const future = { id: "loop/future", name: "Future", kind: "futureKind", order: 9 };
   const [stored] = loaded([{ ...cur, config: { ...cur.config, stages: [...cur.config.stages, future] } }]);
   const w = { ...world, loops: [stored] };
-  assert.match(LOOP_DEFINITION.check({ id: cur.id, runsOnSchedule: true }, w), /newer version/);
+  assert.match(LOOP_DEFINITION.check({ id: cur.id, name: "Newer" }, w), /newer version/);
   assert.match(LOOP_DEFINITION.check(withStage(skillOnlyLoop("docs2"), { kind: "futureKind" }), world), /unknown step kind/);
 });
 
@@ -314,8 +303,8 @@ test("a raw new loop is made canonical", () => {
   assert.equal(LOOP_DEFINITION.check(raw, world), null);
 });
 
-test("the table holds exactly the six keys", () => {
-  assert.deepEqual(DATA_KEYS.map((k) => k.id).sort(), ["autotasks.config", "desktop.prefs", "loop.definition", "loop.schedule", "routing.tiers", "ui.prefs"]);
+test("the table holds exactly the five keys", () => {
+  assert.deepEqual(DATA_KEYS.map((k) => k.id).sort(), ["autotasks.config", "desktop.prefs", "loop.definition", "routing.tiers", "ui.prefs"]);
   for (const k of DATA_KEYS) assert.equal(neverSetReason(k.id), null, k.id);
 });
 
