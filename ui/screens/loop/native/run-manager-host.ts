@@ -16,7 +16,6 @@ import { reportFailedCheck } from "../../shell/self-heal-host";
 import { factoryRole, repoForIssue } from "./factory.ts";
 import { autoShipKind, decodeWorktreeDiff } from "./ship-model.ts";
 import { setRunRecordAutoShip, setRunRecordShip } from "./history.ts";
-import { stageCommentText } from "../../factory/issue-comment-poster.ts";
 import { issueTarget, issueTrail, runSummaryBody, type IssueTrail, type TrailDeps } from "./issue-trail.ts";
 import { autoShipRun } from "../../factory/auto-ship.ts";
 import { readReworkCounts, watchMrsOnce, writeReworkCounts } from "../../factory/mr-watch.ts";
@@ -98,8 +97,9 @@ async function shipFinishedRunOnce(e: FinishedRunShip): Promise<string> {
     },
     saveShip: (entry, ship) => setRunRecordShip(fs, entry, ship),
     saveBlocked: (entry, reason) => setRunRecordAutoShip(fs, entry, reason, new Date()),
-    // Queued behind this run's step comments, so the Ship comment lands after them.
-    comment: async (text) => { trail?.post(text); await trail?.idle(); },
+    // A run shipped as it finishes has its MR in the run summary, its one comment; only an approved held run, whose
+    // summary was posted earlier, gets a Ship comment of its own.
+    comment: async (text) => { if (!e.kind) return; trail?.post(text); await trail?.idle(); },
     now: () => new Date(),
   }, { info: e.info, item: e.item, entry: e.entry, kind, failedStage: e.failedStage?.name ?? null, runPrefix: e.runPrefix, ...(e.stepReviewNote ? { stepReviewNote: e.stepReviewNote } : {}), ...(e.processName ? { processName: e.processName } : {}), ...(e.mergedMr ? { mergedMr: e.mergedMr } : {}) });
   return "shipped" in out ? `Draft MR: ${out.shipped}` : `MR not opened: ${out.blocked}`;
@@ -131,14 +131,6 @@ export function installRunManagerHost(): void {
     // A stage boundary renews the phone command's lease instead of waiting for the 60 s tick.
     onStage: () => { if (busDeps) kickPoll(busDeps); },
     subscribeProject: (listener) => projectStore.subscribe(listener),
-    onStageResult: (e) => {
-      const fs = projectGuardedFs(hostFs, e.projectRoot, activeProject);
-      trailFor(e.runId, e.item)?.post(() => stageCommentText({
-        diffFiles: (runId) => invokeHost<unknown>("loop_worktree_diff", { runId }).then((raw) => decodeWorktreeDiff(raw).files),
-        readText: (path) => fs.read(path, 200_000).then((r) => (r.status === "ok" ? r.text : null)),
-        allowed: (provider) => trailDeps.allowed(provider, "commentIssue"),
-      }, e));
-    },
     autoShip: shipFinishedRun,
     // The bus runner reports a finished Factory run to the phone's claimed command (B5).
     onRunFinished: (info) => {

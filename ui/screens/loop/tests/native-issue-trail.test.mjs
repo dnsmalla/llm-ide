@@ -22,7 +22,7 @@ function fakeCore({ allow = ["commentIssue", "createIssue"], createStatus = 200,
 test("a step comment names its own process, so any runner can use it", () => {
   const body = stepCommentBody({ process: "Refactoring", stageName: "Refactor Apply", ok: false, runId: "r1", mode: "loop", iteration: 2 });
   assert.match(body, /^\*\*Refactoring · `Refactor Apply`\*\* — failed/);
-  assert.match(body, /Run `r1` \(loop\), attempt 2/);
+  assert.match(body, /Run `r1` \(loop\), round 2/);
   assert.doesNotMatch(stepCommentBody({ process: "**x`", stageName: "s", ok: true, runId: "r", mode: "m", iteration: 1 }), /\*\*\*|`x/, "a process name cannot break the bold heading");
 });
 

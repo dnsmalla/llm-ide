@@ -558,15 +558,18 @@ test("agentRunBody passes an outputSchema through unchanged and adds no key with
   const schema = { type: "object", properties: { verdict: { type: "string", enum: ["approve", "changes"] } }, required: ["verdict"], additionalProperties: false };
   assert.equal(f.agentRunBody({ ...base, outputSchema: schema }).outputSchema, schema);
   assert.equal("outputSchema" in f.agentRunBody(base), false);
-  assert.deepEqual(f.agentRunBody(base), { message: "m", skills: ["skills/step-review"], repoRoot: "/p", timeoutMs: 1000, writeScope: ".factory" });
+  assert.deepEqual(f.agentRunBody(base), { message: "m", skills: ["skills/step-review"], repoRoot: "/p", timeoutMs: 1000, writeScope: ".factory", role: "review" });
 });
 
-test("agentRunBody: only plan-writing skills carry role plan", () => {
+test("agentRunBody: plan-writing skills carry role plan, judging skills role review, the rest none", () => {
   const base = { message: "m", repoRoot: "/p", timeoutMs: 1000, projectRoot: "/p", llmDocExists: false };
   for (const skillId of [f.FACTORY_PLAN_SKILL, "skills/refactor-planner", "skills/plan-structure-index", "skills/plan-director"]) {
     assert.equal(f.agentRunBody({ ...base, stage: { kind: "skill", skillId } }).role, "plan", skillId);
   }
-  for (const skillId of [f.FACTORY_IMPLEMENT_SKILL, f.FACTORY_INTAKE_SKILL, f.FACTORY_REVIEW_SKILL, "skills/step-review", "skills/refactor-apply"]) {
+  for (const skillId of [f.FACTORY_REVIEW_SKILL, "skills/step-review"]) {
+    assert.equal(f.agentRunBody({ ...base, stage: { kind: "skill", skillId } }).role, "review", skillId);
+  }
+  for (const skillId of [f.FACTORY_IMPLEMENT_SKILL, f.FACTORY_INTAKE_SKILL, "skills/refactor-apply"]) {
     assert.equal("role" in f.agentRunBody({ ...base, stage: { kind: "skill", skillId } }), false, skillId);
   }
 });

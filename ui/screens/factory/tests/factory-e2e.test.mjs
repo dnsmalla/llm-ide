@@ -1,5 +1,5 @@
-// End to end through the real modules: an open issue on the board → a full Factory run → one issue comment per step →
-// the run record → the draft MR opened by itself (Refs the issue, against the clone's branch) → the card in Shipped.
+// End to end through the real modules: an open issue on the board → a full Factory run → one summary comment on the
+// issue → the run record → the draft MR opened by itself (Refs the issue, against the clone's branch) → the card in Shipped.
 // Only the outside world is faked: the host (worktrees, git), the agent stages, GitLab and the core routes.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -8,9 +8,8 @@ import { FACTORY_TEMPLATE, factoryRole } from "#loop-core/factory.ts";
 import { autoShipKind, decodeWorktreeDiff } from "#loop-core/ship-model.ts";
 import { appendRunRecord, setRunRecordAutoShip, setRunRecordShip } from "#loop-core/history.ts";
 import { decodeRepoConfig } from "../../settings/repo-config.ts";
-import { stageCommentText } from "../issue-comment-poster.ts";
 import { issueTarget } from "../issue-comments.ts";
-import { postIssueComment } from "#loop-core/issue-trail.ts";
+import { postIssueComment, runSummaryBody } from "#loop-core/issue-trail.ts";
 import { autoShipRun } from "../auto-ship.ts";
 import { attachRun, readItems } from "../items.ts";
 import { sendToFactory, workItemFromIssue } from "../intake.ts";
@@ -33,11 +32,6 @@ function world(outcome) {
   const w = { fs, comments: [], shipped: [], chain: Promise.resolve() };
   const request = async (path, body) => { if (path === "/kb/issues/comment") w.comments.push(body); return { status: 201, body: {} }; };
   const allowed = () => true;
-  const postStageComment = async (e) => {
-    const target = issueTarget(e.item);
-    const text = target ? await stageCommentText({ diffFiles: async () => ["src/button.css"], readText: async (p) => (await fs.read(p)).text, allowed }, e) : null;
-    if (target && text) await postIssueComment({ request, allowed }, target, text);
-  };
   rm.resetRunManagerForTests();
   rm.configureRunManager({
     host: async (command, args) => {
@@ -71,9 +65,17 @@ function world(outcome) {
     now: () => new Date("2026-11-12T10:00:00Z"),
     rand: () => 0.5,
     newId: () => "e1",
-    onStageResult: (e) => { w.chain = w.chain.then(() => postStageComment(e)); },
+    // As the host does: the run's one comment is its summary, posted when it ends.
+    onRunFinished: (info) => {
+      const target = issueTarget(info.item);
+      if (!target) return;
+      w.chain = w.chain.then(() => postIssueComment({ request, allowed }, target, runSummaryBody({
+        process: "Factory", runId: info.runId, statusCode: info.statusCode, statusSummary: info.statusSummary, steps: info.steps,
+        changedFiles: ["src/button.css"], durationSeconds: info.durationSeconds, costUsd: info.costUsd,
+        mergeRequest: info.shipLine.startsWith("Draft MR: ") ? { url: info.shipLine.slice("Draft MR: ".length) } : null,
+      })));
+    },
     autoShip: async (e) => {
-      await w.chain;
       const kind = autoShipKind({ mode: e.mode, statusCode: e.statusCode, needsDecision: e.needsDecision, failedRole: e.failedStage ? factoryRole(e.failedStage) : null });
       if (!kind) return "";
       const out = await autoShipRun({
@@ -84,7 +86,8 @@ function world(outcome) {
         ship: async (body) => { w.shipped.push(body); return { ok: true, url: MR, commit: "abc1234", reused: false }; },
         saveShip: (entry, ship) => setRunRecordShip(fs, entry, ship),
         saveBlocked: (entry, reason) => setRunRecordAutoShip(fs, entry, reason, new Date()),
-        comment: async (text) => { const target = issueTarget(e.item); if (target) await postIssueComment({ request, allowed }, target, text); },
+        // As the host does: a run shipped as it finishes has its MR in the summary, so no Ship comment of its own.
+        comment: async (text) => { const target = issueTarget(e.item); if (target && e.kind) await postIssueComment({ request, allowed }, target, text); },
         now: () => new Date(),
       }, { info: e.info, item: e.item, entry: e.entry, kind, failedStage: e.failedStage?.name ?? null, runPrefix: e.runPrefix });
       return "shipped" in out ? `Draft MR: ${out.shipped}` : `MR not opened: ${out.blocked}`;
@@ -106,16 +109,15 @@ async function runIssue(w) {
   return { item, record, column: record ? columnFor({ live: null, lastRecord: record, worktreeExists: true, ship: null, shipStatusError: false, lastKnownColumn: null }) : null };
 }
 
-test("an open issue runs every step, comments after each one, and opens its draft MR by itself", async () => {
+test("an open issue runs every step, opens its draft MR by itself, and posts one summary comment", async () => {
   const w = world({});
   const { record, column } = await runIssue(w);
-  const steps = w.comments.map((c) => /Factory · `([^`]+)`\*\* — (\w[\w ]*)/.exec(c.body)?.slice(1).join(":"));
-  assert.deepEqual(steps, ["Plan:passed", "Implement:passed", "Structure verify:passed", "Verify:passed", "Test gaps:passed", "Doc review:passed", "Review:passed", "Ship:draft MR opened"], "one comment per step, in order, then the Ship comment");
-  const structure = w.comments.find((c) => /`Structure verify`/.test(c.body)).body;
-  assert.doesNotMatch(structure, /Test command/, "a custom shell step is not reported as the Verify step");
-  assert.ok(w.comments.every((c) => c.provider === "gitlab" && c.repo === REPO && c.number === 2), "every comment lands on issue #2");
-  assert.match(w.comments.find((c) => /Implement/.test(c.body)).body, /`src\/button\.css`/);
-  assert.match(w.comments.find((c) => /`Review`/.test(c.body)).body, /Review verdict: `approve`/);
+  assert.equal(w.comments.length, 1, "one comment per run: the summary, which carries the MR");
+  const [summary] = w.comments;
+  assert.deepEqual({ provider: summary.provider, repo: summary.repo, number: summary.number }, { provider: "gitlab", repo: REPO, number: 2 });
+  assert.match(summary.body, /Factory · run summary\*\* — passed/);
+  assert.match(summary.body, /`src\/button\.css`/);
+  assert.match(summary.body, new RegExp(`Merge request: ${MR.replace(/[.]/g, "\\.")}`));
   assert.equal(w.shipped.length, 1);
   assert.deepEqual({ repo: w.shipped[0].repo, base: w.shipped[0].base, title: w.shipped[0].title }, { repo: REPO, base: "dev", title: "#2 Make buttons more colorful in Smart Input UI" });
   assert.match(w.shipped[0].body, /^Refs #2$/m);
@@ -126,7 +128,8 @@ test("an open issue runs every step, comments after each one, and opens its draf
 test("a run whose tests fail opens no MR: it ends stopped, and the issue says so", async () => {
   const w = world({ failRole: "verify" });
   const { record } = await runIssue(w);
-  assert.match(w.comments.find((c) => /`Verify`/.test(c.body)).body, /— failed/);
+  assert.equal(w.comments.length, 1);
+  assert.match(w.comments[0].body, /run summary\*\* — stopped at its limit, no MR opened/);
   assert.equal(w.shipped.length, 0, "only a passed run opens an MR");
   assert.equal(record.statusCode, "stopped.limit");
 });

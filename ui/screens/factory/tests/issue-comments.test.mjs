@@ -37,7 +37,7 @@ test("a stage comment carries facts only: step, result, run, and the role's own 
   assert.match(verify, /Test command: `npm test`/);
   const review = stageCommentBody({ ...base, stageName: "Review", role: "review", verdict: "request changes" });
   assert.match(review, /Review verdict: `request changes`/);
-  assert.match(stageCommentBody({ ...base, iteration: 3 }), /attempt 3/);
+  assert.match(stageCommentBody({ ...base, iteration: 3 }), /round 3/);
   assert.doesNotMatch(stageCommentBody({ ...base, iteration: 1 }), /attempt/);
 });
 
