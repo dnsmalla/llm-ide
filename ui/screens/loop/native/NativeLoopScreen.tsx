@@ -486,8 +486,8 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
     const exists = async (path: string, list: boolean): Promise<boolean> => {
       try { if (list) await fs.list(path); else await fs.read(path, 1); return true; } catch { return false; }
     };
-    void Promise.all([exists("system/loop-runs", true), exists("system/faults.csv", false), exists("llm-doc/loop", true)])
-      .then(([journal, faults, summaries]) => { if (live) setOutputExists({ journal, faults, summaries }); });
+    void Promise.all([exists("system/loop-runs", true), exists("system/faults.csv", false), exists("llm-doc/loop", true), exists("llm-doc/regression", true)])
+      .then(([journal, faults, summaries, regressionReports]) => { if (live) setOutputExists({ journal, faults, summaries, regressionReports }); });
     return () => { live = false; };
   }, [fs, projectRoot, runs, workRoot]);
   useEffect(() => {
@@ -508,6 +508,7 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
   useEffect(() => { setRemovedNotice(projectRoot && store ? scheduleRemovedNotice(browserStorage(), projectRoot, store.loops) : false); }, [projectRoot, store]);
   const loop = store?.loops.find((l) => l.id === selectedLoopId) ?? store?.loops[0] ?? null;
   const hasRegressionStage = loop?.config.stages.some((s) => s.enabled && s.kind === "regressionSweep") === true;
+  const reportRoot = hasRegressionStage ? "llm-doc/regression" : "llm-doc/loop/runs";
   // The Controller's "Open loop" can arrive before loop.json has loaded; keep the id until the store is ready.
   // Pending is taken once on mount, as the other sections do: a reload of loop.json must not eat another section's jump.
   const [requestedLoopId, setRequestedLoopId] = useState<string | null>(null);
@@ -1340,7 +1341,7 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
               {hasRegressionStage && regressionCounts && regressionCounts.faults > 0 ? <><dt>Fixed faults</dt><dd><span>{faultsRootsFor(workRelative)[0]}/ · {regressionCounts.faults} fixed fault(s)</span><button type="button" className="loop-btn" onClick={() => revealRel(faultsRootsFor(workRelative)[0])}>{revealText("Reveal")}</button></dd></> : null}
               <dt>Fault state (Self-Heal)</dt><dd><span>system/faults.csv · refreshed by Self-Heal</span>{outputExists.faults ? <button type="button" className="loop-btn" onClick={() => revealRel("system/faults.csv")}>{revealText("Reveal")}</button> : <span className="loop-native-hint">not yet</span>}</dd>
               <dt>Working tree</dt><dd><span>{workRoot ? "repair edits land here and stay; review with git before committing" : "not resolved yet"}</span>{workRoot ? <button type="button" className="loop-btn" onClick={() => revealRel(workRelative)}>{revealText("Reveal")}</button> : null}</dd>
-              <dt>Run reports</dt><dd><span>llm-doc/loop/runs/ · run.md, plan and log per run; shown in Library, LLM DOC</span><button type="button" className="loop-btn" onClick={() => revealRel("llm-doc/loop/runs")}>{revealText("Reveal")}</button></dd>
+              <dt>{hasRegressionStage ? "Regression reports" : "Run reports"}</dt><dd><span>{reportRoot}/ · run.md, plan and log per run; shown in Library, LLM DOC</span>{outputExists.regressionReports || !hasRegressionStage ? <button type="button" className="loop-btn" onClick={() => revealRel(reportRoot)}>{revealText("Reveal")}</button> : <span className="loop-native-hint">not yet</span>}</dd>
               <dt>Run log</dt><dd><span>live, in the panel to the right</span></dd>
               {loop.config.writeSummaryNote ? <><dt>Summary notes</dt><dd><span>llm-doc/loop/ · one readable note per run</span>{outputExists.summaries ? <button type="button" className="loop-btn" onClick={() => revealRel("llm-doc/loop")}>{revealText("Reveal")}</button> : <span className="loop-native-hint">none written yet</span>}</dd></> : null}
             </dl>

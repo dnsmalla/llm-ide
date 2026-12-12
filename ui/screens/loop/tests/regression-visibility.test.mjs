@@ -46,4 +46,5 @@ test("the Loop page shows the Regression file list, not only the fault-state CSV
   assert.match(src, /listRegressionChecks\(fs\)/);
   assert.match(src, /Reveal regression folder/);
   assert.match(src, /REGRESSIONS_DIR/);
+  assert.match(src, /llm-doc\/regression/);
 });

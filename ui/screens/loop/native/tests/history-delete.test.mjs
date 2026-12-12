@@ -68,6 +68,15 @@ test("removes only this run's line from the month index, keeps every other line 
   assert.equal(fs.files.has(`${SUMMARY_FOLDER}/log.txt`), false, "the whole archive folder goes");
 });
 
+test("a Regression run's report folder is removable like a normal run archive", async () => {
+  const folder = "llm-doc/regression/2026/11/run-b";
+  const fs = memFs({ [`${folder}/run.md`]: "# regression", [`${folder}/README.md`]: "x" });
+  const out = await deleteRunHistory(fs, ENTRY, { summaryPath: `${folder}/run.md` });
+  assert.deepEqual(out.failed, []);
+  assert.ok(out.removed.includes(folder));
+  assert.equal(fs.files.has(`${folder}/run.md`), false);
+});
+
 test("an index left with no lines is written empty, not as a lone newline", async () => {
   const fs = memFs({ [MONTH_INDEX]: `${line("run-b")}\n` });
   await deleteRunHistory(fs, ENTRY, null);
