@@ -60,9 +60,9 @@ export function openCheckChannel(userId, channel) {
  * The next ask the app has not taken yet: `{ id }`, null when none came within `waitMs`, or 'unknown' when the channel
  * does not exist (never opened, or its run has ended) so the app stops asking.
  */
-export async function nextCheck(userId, channel, waitMs = CHECK_POLL_WAIT_MS) {
+export async function nextCheck(userId, channel, waitMs = CHECK_POLL_WAIT_MS, signal = null) {
   const ch = channels.get(keyOf(userId, channel));
-  if (!ch) return 'unknown';
+  if (!ch || signal?.aborted) return signal?.aborted ? null : 'unknown';
   const take = () => {
     const a = ch.asks.find((x) => !x.taken);
     if (!a) return null;
@@ -72,10 +72,21 @@ export async function nextCheck(userId, channel, waitMs = CHECK_POLL_WAIT_MS) {
   const now = take();
   if (now) return now;
   await new Promise((resolve) => {
-    const timer = setTimeout(() => { ch.waiters = ch.waiters.filter((w) => w !== wake); resolve(); }, waitMs);
-    function wake() { clearTimeout(timer); resolve(); }
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      ch.waiters = ch.waiters.filter((w) => w !== wake);
+      signal?.removeEventListener('abort', finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, waitMs);
+    function wake() { finish(); }
+    signal?.addEventListener('abort', finish, { once: true });
     ch.waiters.push(wake);
   });
+  if (signal?.aborted) return null;
   if (channels.get(keyOf(userId, channel)) !== ch) return 'unknown';
   return take();
 }

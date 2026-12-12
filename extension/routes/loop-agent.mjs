@@ -483,7 +483,11 @@ async function handleChecksNext(req, res, userId, deps = {}) {
   const body = parseJSON(await readBody(req, 4096));
   if (!body || typeof body.channel !== 'string' || !CHECK_CHANNEL_RE.test(body.channel)) return validationError(res, 'channel must be 16 to 64 letters, digits, _ or -');
   if (enforceRouteAuthority(getDb(), req, res)) return true;
-  const check = await nextCheck(userId, body.channel, deps.checkWaitMs ?? CHECK_POLL_WAIT_MS);
+  // A client that goes away must release the long poll, not keep a server waiter for up to 20 s.
+  const ac = new AbortController();
+  onClientDisconnect(req, res, () => ac.abort());
+  const check = await nextCheck(userId, body.channel, deps.checkWaitMs ?? CHECK_POLL_WAIT_MS, ac.signal);
+  if (ac.signal.aborted) return true;
   if (check === 'unknown') { sendJSON(res, 404, { error: { code: 'CHECK_CHANNEL_UNKNOWN', message: 'No agent run is using that channel' } }); return true; }
   sendJSON(res, 200, { check });
   return true;

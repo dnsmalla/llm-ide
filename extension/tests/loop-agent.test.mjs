@@ -1843,6 +1843,16 @@ test('check channel: an ask waits for the app, a taken ask is answered once, a c
   assert.equal(await checkChannels.nextCheck('u1', 'chan-aaaaaaaaaaaaaaaa', 10), 'unknown');
 });
 
+test('check channel: an aborted long poll releases at once and leaves no waiter', async () => {
+  const ch = checkChannels.openCheckChannel('u1', 'chan-cccccccccccccccc');
+  const ac = new AbortController();
+  const waiting = checkChannels.nextCheck('u1', 'chan-cccccccccccccccc', 5000, ac.signal);
+  ac.abort();
+  assert.equal(await waiting, null);
+  assert.equal(await checkChannels.nextCheck('u1', 'chan-cccccccccccccccc', 10), null, 'the next poll sees no stale waiter');
+  ch.close();
+});
+
 test('check channel: an ask nobody answers ends as null', async () => {
   const ch = checkChannels.openCheckChannel('u1', 'chan-bbbbbbbbbbbbbbbb');
   assert.equal(await ch.ask(20), null);
