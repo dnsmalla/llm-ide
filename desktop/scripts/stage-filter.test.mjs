@@ -3,7 +3,7 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync, exi
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { makeCopyFilter, verifyStagedCore } from './stage-filter.mjs';
+import { dropUnsafeSymlinks, makeCopyFilter, verifyStagedCore } from './stage-filter.mjs';
 
 const SKIP_FILE = /(\.db(-wal|-shm|-journal)?|\.log(\.old)?|\.DS_Store)$/;
 const put = (root, rel, body = 'x') => {
@@ -69,6 +69,20 @@ test('verification fails on every forbidden artefact and on escaping symlinks', 
   assert.deepEqual(verifyStagedCore(core), [], 'a symlink that stays inside the tree is fine');
   symlinkSync('/nonexistent-target', join(core, 'dangling'));
   assert.ok(verifyStagedCore(core).some((m) => m.includes('dangling')));
+});
+
+test('unsafe Central Skills symlinks are dropped before the final verifier', () => {
+  const root = tmp('skills');
+  const inside = put(root, 'commands/real.md', '# real');
+  symlinkSync('commands/real.md', join(root, 'link-inside.md'));
+  symlinkSync('../../commands/missing.md', join(root, 'link-broken.md'));
+  symlinkSync('/etc/hosts', join(root, 'link-escape.md'));
+  const dropped = dropUnsafeSymlinks(root);
+  assert.equal(dropped.length, 2);
+  assert.ok(existsSync(join(inside)));
+  assert.ok(existsSync(join(root, 'link-inside.md')));
+  assert.ok(!existsSync(join(root, 'link-broken.md')));
+  assert.ok(!existsSync(join(root, 'link-escape.md')));
 });
 
 test('node_modules is not name-checked (a package may ship a .db fixture)', () => {

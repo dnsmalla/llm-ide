@@ -5,6 +5,7 @@ All notable changes to LLM-IDE are tracked here. Format loosely follows
 
 ## [Unreleased]
 
+- **Desktop build:** the core stage drops dangling Central Skills symlinks (the removed `result-explanation` command) instead of failing the whole app build; valid kit symlinks are kept.
 - **Regression reports:** a Loop with a Regression step writes its run report under `llm-doc/regression/` (and the Loop page shows that folder), instead of the generic `llm-doc/loop/runs/` archive. The report lists the regression files that were checked and their results.
 - **Factory runs check what they ship:** a step after Verify that writes files (Test gaps, Doc review) makes the checks run again; Plan, Implement and Review are told the Verify command, and a new test that command does not run is a review finding. A fix round sent back by a review that changes no files stops and leaves the findings to you instead of re-running every check.
 - **Factory steps can run the checks while they work:** Implement and Test gaps get a `run-checks` tool (up to 5 runs per step) that runs the loop's own approved Verify steps through the app and returns the result, so a failing test is fixed inside the step instead of costing a whole round. The core still has no shell: it only relays the ask and the result (`checkChannel`, `/kb/loop/checks/next`, `/kb/loop/checks/result`, API 181).

@@ -14,7 +14,7 @@ import { chmodSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, read
 import { basename, join, relative, resolve, sep } from 'node:path';
 import { DownloadError, PIN, fetchNodeRuntime, hostTarget, installNode, pinFor } from './node-runtime.mjs';
 import { removeSdkBinaryPackages, sdkBinaryAllowed, verifyNoSdkBinary } from './sdk-binary.mjs';
-import { isSecretName, makeCopyFilter, verifyStagedCore } from './stage-filter.mjs';
+import { dropUnsafeSymlinks, isSecretName, makeCopyFilter, verifyStagedCore } from './stage-filter.mjs';
 import { SKIP_FILE, SKIP_TOP, sourceHash } from './stage-hash.mjs';
 
 const DESKTOP = resolve(import.meta.dirname, '..');
@@ -235,6 +235,10 @@ if (existsSync(gk)) {
     execFileSync('git', ['-C', join(REPO, '.skills'), 'archive', '--format=tar', '-o', tarFile, pin], { stdio: 'ignore' });
     mkdirSync(kitOut, { recursive: true });
     execFileSync('tar', ['-xf', tarFile, '-C', kitOut], { stdio: 'ignore' });
+    // A kit commit can carry a dangling symlink from a command whose target was removed; it is not shippable and
+    // must not fail the whole desktop stage. Keep every symlink that resolves inside the kit.
+    const dangling = dropUnsafeSymlinks(kitOut);
+    if (dangling.length) console.warn(`warning: dropped ${dangling.length} unsafe Central Skills symlink(s): ${dangling.map((p) => relative(OUT, p)).join(', ')}`);
     if (VERBOSE) console.log(`Central Skills staged at ${pin.slice(0, 9)}`);
   } catch (e) {
     rmSync(kitOut, { recursive: true, force: true });

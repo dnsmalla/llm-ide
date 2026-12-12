@@ -9,7 +9,7 @@
 //   - the whole extension copy drops symlinks, and
 //   - `verifyStagedCore` re-walks the finished stage and FAILS on anything that should
 //     never ship, or any symlink that leaves the staged tree.
-import { existsSync, lstatSync, readdirSync, realpathSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { basename, join, relative, sep } from 'node:path';
 
 export const KB_ALLOWED_EXT = /\.(mjs|json|sql)$/;
@@ -38,6 +38,33 @@ export function makeCopyFilter(extRoot, { skipFile }) {
     if (st.isDirectory() && src.startsWith(kbRoot) && FORBIDDEN_NAME.test(name)) return false;
     return true;
   };
+}
+
+/**
+ * Drops symlinks that are broken or resolve outside `root`, before the final verifier sees them. The Central Skills
+ * tarball is archived straight from git, so a dangling link committed upstream (an old command whose target was
+ * removed) must not fail the whole desktop stage; it also is not a file the core can use. Symlinks that stay inside
+ * the tree are kept. Returns the project-relative links removed.
+ */
+export function dropUnsafeSymlinks(root) {
+  const dropped = [];
+  if (!existsSync(root)) return dropped;
+  const base = realpathSync(root);
+  const walk = (dir) => {
+    for (const name of readdirSync(dir)) {
+      const p = join(dir, name);
+      const st = lstatSync(p);
+      if (st.isSymbolicLink()) {
+        let real = null;
+        try { real = realpathSync(p); } catch { /* dangling */ }
+        if (!real || (real !== base && !real.startsWith(base + sep))) { rmSync(p, { force: true }); dropped.push(p); }
+        continue;
+      }
+      if (st.isDirectory()) walk(p);
+    }
+  };
+  walk(root);
+  return dropped;
 }
 
 /** Problems found in a staged core directory (empty = clean). */
