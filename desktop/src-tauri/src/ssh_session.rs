@@ -5,7 +5,7 @@
 //! START returned. Every server command is a constant from `ssh_server_scripts`; no step builds a
 //! shell command from data.
 
-use std::io::{Read, Write};
+use std::io::Read;
 #[cfg(not(test))]
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
@@ -562,12 +562,14 @@ fn write_record(path: &Path, record: &SessionRecord) -> Result<(), FsError> {
 /// Adds `nonce` as the pending START before START is sent, and returns the record as it was. The current nonce of
 /// this endpoint is kept. A record for another endpoint, or none, has no current nonce, so the pending one stands in.
 fn record_pending(path: &Path, endpoint: &SshEndpoint, nonce: &str) -> Result<Option<SessionRecord>, FsError> {
+    // Held across the read and the write, so a forward noted in between is not written back over.
+    let _one = SESSION_FILE.lock();
     let before = read_session(path);
     let current = before
         .as_ref()
         .filter(|record| record.is_for(endpoint))
         .map_or_else(|| nonce.to_string(), |record| record.nonce.clone());
-    save_record(path, &SessionRecord::new(endpoint, &current, Some(nonce)))?;
+    write_record(path, &SessionRecord::new(endpoint, &current, Some(nonce)))?;
     Ok(before)
 }
 
@@ -642,24 +644,11 @@ fn read_session(path: &Path) -> Option<SessionRecord> {
     serde_json::from_str(&text).ok()
 }
 
-/// Writes a file readable by this user only. The mode is set on the open handle too, so a file that
-/// already existed with looser permissions is tightened.
+/// Writes the record readable by this user only, replacing the file in one rename so a reader never sees it half
+/// written. A session record is a few hundred bytes.
 fn write_private(path: &Path, bytes: &[u8]) -> Result<(), FsError> {
-    let failed = |e: std::io::Error| herr("session_record_failed", format!("could not write the session record: {e}"));
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut file = options.open(path).map_err(failed)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        file.set_permissions(std::fs::Permissions::from_mode(0o600)).map_err(failed)?;
-    }
-    file.write_all(bytes).map_err(failed)
+    crate::fsutil::write_private_atomic(path, bytes, 64 * 1024)
+        .map_err(|e| herr("session_record_failed", format!("could not write the session record: {e}")))
 }
 
 /// Starts the `-L` forward. The returned grant must outlive the password prompt, so the caller holds it
