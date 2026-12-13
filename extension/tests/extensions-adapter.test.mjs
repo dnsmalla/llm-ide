@@ -306,6 +306,27 @@ test('a trusted plugin hook that lets everything through changes nothing on an a
   assert.equal(evs.at(-1).type, 'result');
 });
 
+test('parity contract (ADR 0026): a provider turn gets what computeActiveSet says is on for the user', async () => {
+  // computeActiveSet is the one function that says what is ON for a turn (extensions/active-set.mjs); the Claude
+  // engine loads the same set. Translated hooks (native loading off) are what the adapter runs.
+  const s = setup({ activate: ['fakesrv'] });
+  pluginState.setEnabled(s.a, 'hooky', true);
+  pluginState.setEnabled(s.a, 'owned', true);
+  assert.equal(setPluginHookTrust(s.a, 'hooky', true, { listPlugins: (uid) => registry.listInstalledPlugins(uid).plugins }).ok, true);
+  const { computeActiveSet } = await import('../llm_agent/extensions/active-set.mjs');
+  const { providerHooks } = await import('../llm_agent/adapter/hooks-bridge.mjs');
+  const active = computeActiveSet(s.a, 'execute', { nativeEnabled: false });
+  const { init, m } = await turn(s, [textStep('hi')]);
+  assert.deepEqual(init.mcpServers.map((x) => x.name).sort(), Object.keys(active.mcpServers).sort(), 'the same MCP servers');
+  assert.equal(init.tools.includes('ask-subagent'), active.subagents.length > 0, 'subagents mounted exactly when some are on');
+  assert.ok(active.pluginSkills.length > 0, 'the world has plugin skills to compare');
+  const load = m.doStreamCalls[0].tools.find((t) => t.name === 'load-skill');
+  for (const ps of active.pluginSkills) assert.ok(load.description.includes(`${ps.plugin}/${ps.name}`), `${ps.plugin}/${ps.name} is offered`);
+  const activeHookEvents = Object.entries(active.hooks).filter(([, g]) => g.length).map(([e]) => e).sort();
+  assert.ok(activeHookEvents.length > 0, 'the trusted plugin has hooks to compare');
+  assert.equal(providerHooks(s.a, { sessionId: 'k' }).any, true, 'the adapter runs the same translated hooks');
+});
+
 test('a server declared by an ACTIVE plugin is mounted; it goes with the plugin when that is switched off', async () => {
   // alpha declares `srv` (node alpha-srv.js, which does not exist: it fails to start, which is enough to prove selection)
   const s = setup({ activate: [] });
