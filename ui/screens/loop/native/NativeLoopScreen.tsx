@@ -72,6 +72,7 @@ import { REGRESSIONS_DIR, faultsRootsFor, listRegressionChecks, regressionInputs
 import { browserStorage } from "../../../kit/src/storage.ts";
 import { SCHEDULE_REMOVED_TEXT, dismissScheduleRemovedNotice, scheduleRemovedNotice } from "./schedule-removed.ts";
 import { displayText, plural } from "../../../kit/src/format.ts";
+import { syncRegressionIndex } from "../../settings/self-improvement-model.ts";
 
 /** Per-viewer memory of deleted runs; a blocked storage just means none are remembered. */
 /** What loop-kit's archiveRoot returns for a loop with a Regression stage. */
@@ -502,7 +503,14 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
       listRegressionChecks(fs),
       regressionInputs(fs, roots),
       Promise.all(roots.map((r) => fs.list(r).then(() => r, () => null))),
-    ]).then(([checks, counts, found]) => { if (live) { setRegressionChecks(checks); setRegressionCounts(counts); setFaultRoots(found.filter((r): r is string => r !== null)); } },
+    ]).then(([checks, counts, found]) => {
+      if (!live) return;
+      setRegressionChecks(checks);
+      setRegressionCounts(counts);
+      setFaultRoots(found.filter((r): r is string => r !== null));
+      // Keep the managed input/output index current even when the user came straight to the Loop page.
+      void syncRegressionIndex(fs, checks);
+    },
       () => { if (live) { setRegressionChecks([]); setRegressionCounts(null); setFaultRoots([]); } });
     return () => { live = false; };
   }, [fs, projectRoot, runs, workRoot, workRelative]);

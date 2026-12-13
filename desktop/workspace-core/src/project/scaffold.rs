@@ -185,6 +185,7 @@ pub fn scaffold(root: &Path, project: &NewProject) -> Result<(), String> {
     // Self-improvement is part of every project from the start, so Settings and the Regression board never show a
     // missing folder on a fresh project. The empty regression folder is a valid, runnable state.
     write_if_absent(&root.join("system/self-improvement/manifest.json"), "{\n  \"format\": 1,\n  \"root\": null,\n  \"createdBy\": \"desktop\"\n}\n")?;
+    write_if_absent(&root.join("system/self-improvement/regressions/index.json"), "{\n  \"version\": 1,\n  \"input\": \"system/self-improvement/regressions\",\n  \"output\": \"llm-doc/regression\",\n  \"files\": []\n}\n")?;
     write_if_absent(&root.join(".gitignore"), &format!("{GITIGNORE_BLOCK}\n"))?;
     for dir in GITKEEP_DIRS {
         write_if_absent(&root.join(dir).join(".gitkeep"), "")?;

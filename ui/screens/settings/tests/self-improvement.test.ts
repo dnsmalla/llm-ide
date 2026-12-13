@@ -54,6 +54,13 @@ test("adding a check creates the folder with a manifest, claims it, never overwr
   assert.match(fs.files[first], /Broke twice in November\./);
   const folder = await loadFolder(fs);
   assert.equal(folder.checks.length, 2);
+  const index = JSON.parse(fs.files["system/self-improvement/regressions/index.json"]);
+  assert.deepEqual({ version: index.version, input: index.input, output: index.output }, {
+    version: 1,
+    input: "system/self-improvement/regressions",
+    output: "llm-doc/regression",
+  });
+  assert.deepEqual(index.files.map((f: { name: string }) => f.name), ["login-works-2.md", "login-works.md"]);
   assert.deepEqual(folder.files.map((f) => [f.name, f.exists]), [["memory.md", false], ["lessons.json", false], ["changes.jsonl", false], ["self-heal.md", false], ["regressions", true]]);
 });
 

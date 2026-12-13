@@ -51,6 +51,11 @@ fn create_makes_the_mac_layout_and_the_project_marker() {
     let si: serde_json::Value = serde_json::from_str(&fs::read_to_string(root.join("system/self-improvement/manifest.json")).unwrap()).unwrap();
     assert_eq!(si["format"], 1);
     assert_eq!(si["createdBy"], "desktop");
+    let index: serde_json::Value = serde_json::from_str(&fs::read_to_string(root.join("system/self-improvement/regressions/index.json")).unwrap()).unwrap();
+    assert_eq!(index["version"], 1);
+    assert_eq!(index["input"], "system/self-improvement/regressions");
+    assert_eq!(index["output"], "llm-doc/regression");
+    assert_eq!(index["files"].as_array().unwrap().len(), 0);
     // the marker the skills installer needs parses and carries the name
     let pj: serde_json::Value = serde_json::from_str(&fs::read_to_string(root.join("system/project.json")).unwrap()).unwrap();
     assert_eq!(pj["schemaVersion"], 1);

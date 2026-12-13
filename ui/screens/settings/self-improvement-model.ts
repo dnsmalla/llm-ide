@@ -20,7 +20,43 @@ export interface SiFile { name: string; what: string; path: string; exists: bool
 export type { RegressionCheck };
 export interface SiFolder { files: SiFile[]; checks: RegressionCheck[] }
 
-export async function loadFolder(fs: Pick<FsApi, "list" | "read">): Promise<SiFolder> {
+/** The generated index that tells the app what the Regression input folder contains and where its reports go. */
+export const REGRESSION_INDEX = `${REGRESSIONS_DIR}/index.json`;
+export const REGRESSION_INPUT = REGRESSIONS_DIR;
+export const REGRESSION_OUTPUT = "llm-doc/regression";
+export interface RegressionIndex {
+  version: 1;
+  input: string;
+  output: string;
+  files: { name: string; path: string; title: string }[];
+}
+
+/** The one canonical index text. It contains names and display titles only, never a command (which can hold secrets). */
+export function regressionIndexText(checks: readonly RegressionCheck[]): string {
+  const files = [...checks]
+    .sort((a, b) => a.path.localeCompare(b.path))
+    .map((c) => ({ name: c.path.slice(c.path.lastIndexOf("/") + 1), path: c.path, title: c.title }));
+  const index: RegressionIndex = { version: 1, input: REGRESSION_INPUT, output: REGRESSION_OUTPUT, files };
+  return `${JSON.stringify(index, null, 2)}\n`;
+}
+
+/**
+ * Keeps `regressions/index.json` current. It is the app's managed map of input folder, report folder and file names;
+ * checks remain the source of truth, so a manually added or removed `.md` is reflected on the next read. A read-only
+ * or broken folder never makes Settings fail: the index is best effort.
+ */
+export async function syncRegressionIndex(fs: Pick<SiFs, "read" | "write">, checks: readonly RegressionCheck[]): Promise<void> {
+  const wanted = regressionIndexText(checks);
+  try {
+    const current = await fs.read(REGRESSION_INDEX, 1_000_000);
+    if (current.status === "ok" && current.text === wanted) return;
+    await fs.write(REGRESSION_INDEX, wanted, { expected_hash: current.hash, encoding: "utf-8", bom: false });
+  } catch {
+    try { await fs.write(REGRESSION_INDEX, wanted, { expected_hash: null, encoding: "utf-8", bom: false }); } catch { /* read-only project */ }
+  }
+}
+
+export async function loadFolder(fs: Pick<FsApi, "list" | "read" | "write">): Promise<SiFolder> {
   let entries: Awaited<ReturnType<FsApi["list"]>>["entries"] = [];
   try { entries = (await fs.list(SELF_IMPROVEMENT_DIR)).entries; } catch { /* no folder yet */ }
   const files = SI_FILES.map((f) => {
@@ -28,6 +64,7 @@ export async function loadFolder(fs: Pick<FsApi, "list" | "read">): Promise<SiFo
     return { ...f, path: `${SELF_IMPROVEMENT_DIR}/${f.name}`, exists: !!e, sizeBytes: e?.kind === "file" ? e.size : 0 };
   });
   const checks = await listRegressionChecks(fs);
+  await syncRegressionIndex(fs, checks);
   return { files, checks };
 }
 
