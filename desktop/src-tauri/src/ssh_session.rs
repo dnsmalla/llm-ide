@@ -270,12 +270,20 @@ fn ensure_core(
     // the release changes. Such a core is stopped before INSTALL. A core of another version runs from another folder,
     // so it is stopped later, after the install, as a version change always was.
     let folder_in_use = status.running && status.version.as_deref() == Some(input.version);
-    if install_needed && folder_in_use {
+    let stopped_here = install_needed && folder_in_use;
+    if stopped_here {
         stop_core(link)?;
         was_running = false;
     }
     if install_needed {
-        install_core(link, input.bundle, input.version, bundle_sha)?;
+        if let Err(error) = install_core(link, input.bundle, input.version, bundle_sha) {
+            // Best effort: a failed INSTALL puts the old release back under its name, so the core this call stopped
+            // can run again. Its own result is ignored, as the install failure is the one to report.
+            if stopped_here {
+                let _ = start_core(link, input, input.version, true);
+            }
+            return Err(error);
+        }
     }
     let replacement = Replacement {
         was_running,
@@ -1599,6 +1607,24 @@ pub(crate) mod tests {
         assert_eq!(fake.names(), vec!["probe", "status", "stop", "install", "start", "forward"]);
         assert_eq!(connected.remote_port, 3462);
         assert_eq!(connected.nonce, fake.started_nonce());
+    }
+
+    #[test]
+    fn a_failed_install_after_stopping_our_core_starts_it_again() {
+        let scratch = Scratch::new("new-sha-install-fails");
+        let ep = key_endpoint();
+        record_running_core(&scratch, &ep, OLD);
+        let fake = FakeExec::new(vec![
+            probe_with_release("2.0.0", &"0".repeat(64)),
+            state_out(3461, OLD, "2.0.0"),
+            ok(STOP_OK),
+            install_failed("unpack"),
+            started_out(3463, "2.0.0"),
+        ]);
+        let healthy = started_health(&fake);
+        let err = expect_err(connect_with(&fake, &healthy, input(&ep, &scratch, None), &|| Some(3456)));
+        assert_eq!(err.code, "SSH_INSTALL_FAILED", "the install error is reported, not the restart's");
+        assert_eq!(fake.names(), vec!["probe", "status", "stop", "install", "start"]);
     }
 
     #[test]
