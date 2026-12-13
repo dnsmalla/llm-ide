@@ -78,13 +78,17 @@ test('base-url guard: private opt-in still refuses link-local and metadata addre
   }
 });
 
-test('capability patterns: current DeepSeek ids are tool-capable but flagged as assumed; reasoner and unknown stay no-tools; the override wins', () => {
+test('capability patterns: DeepSeek\'s current ids have tools from its docs, other variants are assumed; reasoner and unknown stay no-tools; the override wins', () => {
   const ds = catalogEntry('deepseek');
-  for (const id of ['deepseek-flash', 'deepseek-pro', 'deepseek-v4-pro', 'deepseek-v4-flash']) {
+  for (const id of ['deepseek-flash', 'deepseek-v4-pro']) {
+    const c = modelCapability(ds, id);
+    assert.deepEqual([c.toolsSupported, c.toolsSource, c.contextWindow], [true, 'catalog', 1000000], id);
+  }
+  for (const id of ['deepseek-pro', 'deepseek-v4-flash']) {
     const c = modelCapability(ds, id);
     assert.deepEqual([c.toolsSupported, c.toolsSource], [true, 'pattern'], id);
   }
-  assert.deepEqual([modelCapability(ds, 'deepseek-chat').toolsSupported, modelCapability(ds, 'deepseek-chat').toolsSource], [true, 'catalog']);
+  assert.deepEqual([modelCapability(ds, 'deepseek-chat').toolsSupported, modelCapability(ds, 'deepseek-chat').toolsSource], [true, 'inferred'], 'the legacy alias, while it is still accepted');
   assert.equal(modelCapability(ds, 'deepseek-reasoner').toolsSupported, false);
   assert.deepEqual([modelCapability(ds, 'deepseek-mystery').toolsSupported, modelCapability(ds, 'deepseek-mystery').toolsSource], [false, 'unknown']);
   const off = modelCapability(ds, 'deepseek-v4-pro', { override: false });

@@ -46,12 +46,13 @@
     },
     {
       "id": "deepseek", "name": "DeepSeek", "baseURL": "https://api.deepseek.com/v1", "keyRequired": true, "local": false,
-      "listKind": "openai", "toolsDefault": false, "toolPatterns": ["^deepseek-chat"], "unverifiedToolPatterns": ["^deepseek-(v\\d+-)?(flash|pro)"],
+      "listKind": "openai", "toolsDefault": false, "toolPatterns": ["^deepseek-flash$", "^deepseek-v4-pro$", "^deepseek-chat$"], "unverifiedToolPatterns": ["^deepseek-(v\\d+-)?(flash|pro)"],
       "chatPatterns": ["deepseek"], "excludePatterns": [],
       "docsUrl": "https://api-docs.deepseek.com",
+      "notes": "Current model ids (DeepSeek's pricing page, read 2026-12-13): deepseek-flash and deepseek-v4-pro, both with tool calls and a 1M context. deepseek-chat and deepseek-reasoner were announced as discontinued on 2026-07-24.",
       "models": [
-        { "id": "deepseek-chat", "contextWindow": 131072, "toolsSupported": true },
-        { "id": "deepseek-reasoner", "contextWindow": 131072, "toolsSupported": false }
+        { "id": "deepseek-flash", "contextWindow": 1000000, "toolsSupported": true },
+        { "id": "deepseek-v4-pro", "contextWindow": 1000000, "toolsSupported": true }
       ]
     },
     {
