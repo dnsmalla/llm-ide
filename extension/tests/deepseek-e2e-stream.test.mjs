@@ -111,13 +111,18 @@ test('the provider going down mid-conversation ends the turn with a retryable er
   assert.ok(again.events().some((e) => e.type === 'result'), 'the chat lock was released and the next turn runs');
 });
 
-test('router off: a catalog provider is refused with a clear code, never silently served by Claude', async () => {
-  network();
+test('router off: a catalog provider still runs on the adapter (ADR 0026), never silently served by Claude', async () => {
+  const posts = network();
   delete process.env.LLMIDE_ROUTER;
   try {
     const out = await turn('ds-chat-4', { runTurn: undefined });
-    const err = out.events().find((e) => e.type === 'error');
-    assert.ok(err, out._b.slice(0, 300));
-    assert.match(String(err.code), /PROVIDER_NOT_AGENT_CAPABLE|PROVIDER_UNAVAILABLE|ENGINE_ERROR/);
+    assert.equal(out.statusCode, 200);
+    const evs = out.events();
+    assert.ok(!evs.some((e) => e.type === 'error'), out._b.slice(0, 300));
+    const init = evs.find((e) => e.type === 'init');
+    assert.equal(init.model, 'deepseek-chat');
+    assert.ok(init.capabilities.includes('provider-adapter'), 'the adapter answered, not the Claude engine');
+    assert.ok(evs.some((e) => e.type === 'result'));
+    assert.equal(posts.length, 2, 'the DeepSeek endpoint was called, as with the router on');
   } finally { process.env.LLMIDE_ROUTER = 'on'; }
 });
