@@ -172,6 +172,10 @@ export async function runAdapterTurn(args) {
     userId: args.userId, provider: args.provider, model: args.model, message: args.message,
     history: args.history, mode: args.mode, agentContext: args.agentContext,
     onEvent: args.onEvent, signal: args.signal, maxBillableTokens: args.maxBillableTokens,
+    // The rest of the turn request, as the Claude engine gets it (ADR 0026): the turn kit and the gates read these.
+    language: args.language, skills: args.skills, attachments: args.attachments,
+    planExecute: args.planExecute, planWrite: args.planWrite, planIntake: args.planIntake,
+    permissionMode: args.permissionMode, projectId: args.projectId, authorityCheck: args.authorityCheck, maxTurnUsd: args.maxTurnUsd,
   });
   const u = out.usageTotals ?? {};
   return {

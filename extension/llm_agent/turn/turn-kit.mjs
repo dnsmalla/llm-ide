@@ -184,10 +184,14 @@ export function buildTurnKit(
   appendParts.push(composeSystemContext(agentContext, userId, message, { memory: false, recent: false }));
   if (persona) appendParts.push(persona);
   // Plan modes get the locate rule from plan-pipeline.mjs.
-  if (!planLike) appendParts.push(V2_LOCATE_CODE_GUIDANCE);
-  if (resolvedMode === 'execute') appendParts.push(v2ExecuteGuidance({ hasSubagents }));
-  // Plan modes get the same rule from their binding (QUESTION_CLAUSE_AGENT).
-  if (!planLike) appendParts.push(V2_QUESTION_GUIDANCE);
+  // These three name the Claude engine's own tools (Read, Grep, mcp__llmide__find-code, AskUserQuestion, Task); the
+  // adapter mounts other tools and lists them in its own header, so it gets the mode persona without them.
+  if (engine === 'agent') {
+    if (!planLike) appendParts.push(V2_LOCATE_CODE_GUIDANCE);
+    if (resolvedMode === 'execute') appendParts.push(v2ExecuteGuidance({ hasSubagents }));
+    // Plan modes get the same rule from their binding (QUESTION_CLAUSE_AGENT).
+    if (!planLike) appendParts.push(V2_QUESTION_GUIDANCE);
+  }
   // User's own custom persona (kb/personas.mjs) — distinct from the MODE
   // persona above. Mirrors the legacy loop's exact framing/sanitization
   // (the removed classic route) so a persona reads identically across

@@ -141,6 +141,24 @@ test('ask mode mounts only read tools; execute adds the act tools', async () => 
   assert.ok(exec.includes('run-bash') && exec.includes('task-create'));
 });
 
+test('an adapter turn carries the same turn kit as a Claude turn: language, skills, attachments, images (ADR 0026)', async () => {
+  const s = setup();
+  const model = script(textStep('ok'));
+  await turn(s, { model, args: {
+    language: 'Japanese', skills: ['family/one'],
+    attachments: [{ path: 'notes.txt', content: 'hello from the file' }, { path: 'shot.png', content: 'data:image/png;base64,iVBORw0KGgo=' }],
+    deps: { db: s.db, fetchImpl: s.fetchImpl, modelFor: () => model, kit: { readSkill: () => ({ name: 'one', content: '# One\ninstructions' }), roots: () => [] } },
+  } });
+  const prompt = model.doStreamCalls[0].prompt;
+  const system = prompt.find((m) => m.role === 'system').content;
+  assert.match(system, /Always respond in Japanese\./);
+  assert.doesNotMatch(system, /AskUserQuestion|mcp__llmide__find-code/, 'the Claude engine\'s own tool guidance stays there');
+  const user = JSON.stringify(prompt.at(-1));
+  assert.match(user, /# One\\ninstructions/, 'the invoked skill rides in the message');
+  assert.match(user, /hello from the file/, 'the attachment rides in the message');
+  assert.match(user, /image\/png/, 'the image goes as an image part');
+});
+
 test('a plan turn is never told to call a tool it was not given', async () => {
   // Neither save-plan nor a question tool is mounted here; the plan is the reply and questions go in prose.
   const s = setup();
