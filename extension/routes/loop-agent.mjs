@@ -302,31 +302,36 @@ export async function handleLoopAgentRoutes(req, res, { userId } = {}, deps = {}
     if (!decision.ok) { sendJSON(res, decision.status, { error: { code: decision.code, message: decision.message } }); return true; }
   }
 
-  // The engine is imported only now: everything above is pure validation, so
-  // a malformed request is answered without pulling in the Agent SDK. The
-  // root checks below are engine code (the allow-list and worktree rules live
-  // with the security rules they protect), so this is the first real use.
-  let engine;
-  try {
-    engine = await loadLoopEngine();
-  } catch (err) {
-    // Same answer as a run that failed inside the engine (see the catch below).
-    process.stderr.write(`[loop-agent] engine import failed: ${err?.message || err}\n`);
-    sendJSON(res, 502, {
-      error: { code: 'INTERNAL_ERROR', message: `The Loop agent run failed: ${err?.message || err}` },
-    });
-    return true;
-  }
   // A catalog provider runs the step on the provider adapter (ADR 0026 phase 5): the same contract, tools and
-  // confinement as the Claude engine's step, never the Agent SDK. Lazy, like the engine.
-  const runAgent = deps.runAgent ?? (engineOf(provider) === 'adapter'
+  // confinement as the Claude engine's step, never the Agent SDK. Root validation is SDK-free and shared, so the
+  // adapter path does not import the engine at all.
+  const adapterProvider = engineOf(provider) === 'adapter';
+  const rootsApi = adapterProvider
+    ? await import('../llm_agent/turn/loop-roots.mjs')
+    : null;
+  let engine = null;
+  if (!adapterProvider) {
+    // The engine is imported only now: everything above is pure validation, so
+    // a malformed request is answered without pulling in the Agent SDK.
+    try {
+      engine = await loadLoopEngine();
+    } catch (err) {
+      // Same answer as a run that failed inside the engine (see the catch below).
+      process.stderr.write(`[loop-agent] engine import failed: ${err?.message || err}\n`);
+      sendJSON(res, 502, {
+        error: { code: 'INTERNAL_ERROR', message: `The Loop agent run failed: ${err?.message || err}` },
+      });
+      return true;
+    }
+  }
+  const runAgent = deps.runAgent ?? (adapterProvider
     ? (await import('../llm_agent/adapter/loop-turn.mjs')).runProviderLoopAgent
     : engine.runLoopAgent);
-  const validateRoot = deps.validateRoot ?? engine.validateLoopRepoRoot;
+  const validateRoot = deps.validateRoot ?? (rootsApi ?? engine).validateLoopRepoRoot;
 
   const rootCheck = validateRoot(userId, body.repoRoot);
   if (!rootCheck.ok) return validationError(res, rootCheck.reason, 'REPO_ROOT_NOT_ALLOWED');
-  const extraCheck = engine.validateLoopExtraRoots(body.extraRoots, rootCheck.root);
+  const extraCheck = (rootsApi ?? engine).validateLoopExtraRoots(body.extraRoots, rootCheck.root);
   if (!extraCheck.ok) return validationError(res, extraCheck.reason, 'EXTRA_ROOT_NOT_ALLOWED');
   // R-034 #9: every extra root is project work too. It must resolve to a registered project, and the
   // caller needs `model.exec` THERE — a nested project's admin cannot write the enclosing project's docs.
