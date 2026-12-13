@@ -44,6 +44,7 @@ function props(over = {}) {
     recentNotice: null,
     onOpenRecent() {},
     onRemoveRecent() {},
+    onRemoveMissing() {},
     statusError: null,
     ...over,
   };
@@ -107,6 +108,12 @@ test("recent folders: an empty list says so; rows show the name and path; a miss
   assert.match(html, /data-missing="true"/);
   assert.match(html, />Remove</);
   assert.equal((html.match(/>Remove</g) ?? []).length, 1, "only the missing row has Remove");
+});
+
+test("Remove missing shows only when a row is missing, with the count", () => {
+  assert.doesNotMatch(render({ recent: [{ path: `${HOME}/a`, name: "a", missing: false }] }), /Remove missing/);
+  const html = render({ recent: [{ path: `${HOME}/a`, name: "a", missing: true }, { path: `${HOME}/b`, name: "b", missing: true }, { path: `${HOME}/c`, name: "c", missing: false }] });
+  assert.match(html, />Remove missing \(2\)</);
 });
 
 test("a missing row cannot be opened", () => {

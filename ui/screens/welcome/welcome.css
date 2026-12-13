@@ -22,7 +22,8 @@
 .wc-current-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .wc-current-actions { display: flex; gap: var(--tok-space-sm); }
 .wc-recents { display: flex; flex-direction: column; gap: var(--tok-space-sm); }
-.wc-recents-head { display: flex; justify-content: space-between; align-items: baseline; }
+.wc-recents-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--tok-space-sm); }
+.wc-forget-missing { margin-left: auto; }
 .wc-recent-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .wc-recent { display: flex; align-items: stretch; gap: var(--tok-space-sm); }
 .wc-recent-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--tok-space-md); padding: var(--tok-space-sm) var(--tok-space-md); border: 1px solid var(--tok-color-border); border-radius: 10px; background: var(--tok-color-surface); color: var(--tok-color-text); text-align: left; cursor: pointer; }

@@ -53,6 +53,14 @@ export function rememberClonedRepo(c: RepoConfig, provider: RepoProvider, url: s
   return setActiveRepo(next, provider, row.id);
 }
 
+/**
+ * The recent entries whose folder is gone (moved, deleted, volume not mounted), last stored first: forgetting them in
+ * this order keeps every other entry's stored index valid, so one pass removes them all.
+ */
+export function missingRecents<T extends { status: string; storedIndex: number }>(entries: readonly T[]): T[] {
+  return entries.filter((e) => e.status === "missing").sort((a, b) => b.storedIndex - a.storedIndex);
+}
+
 export interface RegisterDeps {
   core: { request<T = unknown>(path: string, opts?: { method?: string; body?: unknown; signal?: AbortSignal }): Promise<T> };
   idFor?: (root: string) => Promise<string>;

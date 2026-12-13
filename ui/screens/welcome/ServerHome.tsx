@@ -68,12 +68,15 @@ export interface ServerHomeViewProps {
   recent: RecentRow[];
   onOpenRecent(path: string): void;
   onRemoveRecent(path: string): void;
+  /** Removes every row marked missing at once. */
+  onRemoveMissing(): void;
 }
 
 export function ServerHomeView(p: ServerHomeViewProps): ReactNode {
   const label = sshLinkPresentation(p.link);
   const linkUp = p.link === "connected" || p.link === "connecting" || p.link === "reconnecting";
   const connected = p.link === "connected";
+  const missingCount = p.recent.filter((r) => r.missing).length;
   return (
     <div className="sh-home st-root" aria-label="SSH server">
       <header className="sh-home-head">
@@ -158,7 +161,14 @@ export function ServerHomeView(p: ServerHomeViewProps): ReactNode {
       </section>
 
       <section className="sh-home-section" aria-labelledby="sh-home-recent-title">
-        <h3 id="sh-home-recent-title" className="wc-eyebrow">Recent folders on this server</h3>
+        <div className="wc-recents-head">
+          <h3 id="sh-home-recent-title" className="wc-eyebrow">Recent folders on this server</h3>
+          {missingCount > 0 ? (
+            <Button disabled={p.busy} label={`Remove ${missingCount} missing folders from this list. Nothing on the server is changed.`} onClick={p.onRemoveMissing}>
+              Remove missing ({missingCount})
+            </Button>
+          ) : null}
+        </div>
         {p.recent.length === 0 ? (
           <p className="wc-text wc-muted">No folders opened on this server yet.</p>
         ) : (
@@ -216,6 +226,10 @@ export function ServerHome({ io, workspace, deps, folder, onOpenPicker, onOpened
     void m.load();
     void recentModel.load();
   }, [m, recentModel]);
+  // Once the link is up, folders the server no longer has are marked, so they can be removed before a click.
+  useEffect(() => {
+    if (coreLink === "connected") void recentModel.load().then(() => recentModel.checkMissing());
+  }, [coreLink, recentModel]);
   // The link changes on its own (reconnects); the server's identity is read again when it does.
   useEffect(() => {
     if (coreLink !== null) void m.refreshStatus();
@@ -283,6 +297,7 @@ export function ServerHome({ io, workspace, deps, folder, onOpenPicker, onOpened
       recent={rs.paths.map((path) => ({ path, name: lastSegment(path, "posix"), missing: rs.missing.includes(path) }))}
       onOpenRecent={openRecent}
       onRemoveRecent={(path) => void recentModel.forget(path)}
+      onRemoveMissing={() => void recentModel.forgetMissing()}
     />
   );
 }

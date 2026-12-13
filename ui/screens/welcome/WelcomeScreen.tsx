@@ -3,7 +3,7 @@ import { FolderIcon, ChatIcon, CodeIcon, InfoIcon, PlusIcon, TerminalIcon } from
 import type { ProjectInfo, RecentEntry, RecentList } from "../shell/host";
 import { safeText } from "../shell/safe-text";
 import { openedAgo } from "../shell/relative-time";
-import { NAME_MAX, PROJECT_EXPLAINER, repoProjectName, validateProjectName } from "./model";
+import { missingRecents, NAME_MAX, PROJECT_EXPLAINER, repoProjectName, validateProjectName } from "./model";
 import type { RepoProvider } from "../settings/repo-config";
 import { GuideDialog } from "./HelpGuide";
 import { SshWelcome, type WelcomeSsh } from "./SshWelcome.tsx";
@@ -150,11 +150,24 @@ export function WelcomeScreen({ project, recent, error, actions, focusNew = 0, g
 
   const shownError = localError ?? (error ? safeText(error, 240) : null);
   const disabled = busy !== null;
+  const missing = missingRecents(recent.entries);
+  const forgetMissing = async () => {
+    try {
+      for (const e of missing) await actions.forgetRecent(e);
+    } catch (err) {
+      setLocalError(safeText(err instanceof Error ? err.message : String(err), 240));
+    }
+  };
   const recentsList = (
       <section className="wc-recents" aria-labelledby="wc-recent-title">
         <div className="wc-recents-head">
           <h2 id="wc-recent-title" className="wc-eyebrow">Recent projects</h2>
           <span className="wc-muted">{recent.entries.length}</span>
+          {missing.length > 0 && (
+            <button type="button" className="sh-button wc-forget-missing" disabled={disabled} title="Remove every project whose folder is gone from this list. No files are deleted." onClick={() => void forgetMissing()}>
+              Remove missing ({missing.length})
+            </button>
+          )}
         </div>
         {recent.entries.length === 0 ? (
           <p className="wc-text wc-muted">No recent projects yet.</p>

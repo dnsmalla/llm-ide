@@ -75,6 +75,13 @@ test("Welcome (no project): hero, both paths, explainer, empty recents, guide li
   assert.doesNotMatch(out, /Delete|Remove project/i, "Welcome offers no destructive action");
 });
 
+test("missingRecents: only missing entries, last stored first; the Remove missing button shows their count", () => {
+  const entries = [entry(), entry({ name: "a", status: "missing", openIndex: null, storedIndex: 1 }), entry({ name: "b", status: "refused", openIndex: null, storedIndex: 2 }), entry({ name: "c", status: "missing", openIndex: null, storedIndex: 3 })];
+  assert.deepEqual(model.missingRecents(entries).map((e) => e.storedIndex), [3, 1]);
+  assert.match(welcome({ recent: { reset: false, entries } }), />Remove missing \(2\)</);
+  assert.doesNotMatch(welcome({ recent: { reset: false, entries: [entry()] } }), /Remove missing/);
+});
+
 test("Welcome recents: ok rows open, missing/refused rows are disabled with a reason, forget says it keeps files", () => {
   const out = welcome({
     recent: { reset: false, entries: [entry(), entry({ name: "gone", root: "/Volumes/x/gone", status: "missing", reason: "The volume is not mounted, or the folder was moved or deleted.", openIndex: null, storedIndex: 1 }), entry({ name: "broad", root: "/", status: "refused", reason: "This folder is too broad to open as a project.", openIndex: null, storedIndex: 2 })] },

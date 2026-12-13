@@ -658,6 +658,38 @@ export class ServerRecentModel extends Store<RecentState> {
     }
   }
 
+  /**
+   * Marks every recent folder the server no longer has (gone or no longer a folder), so the list shows them before a
+   * click. Any other failure (lost link, permission) leaves the row as it was: only a sure "gone" marks it.
+   */
+  async checkMissing(): Promise<void> {
+    const gone: string[] = [];
+    for (const path of this.getState().paths) {
+      try {
+        await this.#io.listDirs(path, false);
+      } catch (e) {
+        const code = workspaceErrorCode(e);
+        if (code === "not_found" || code === "not_a_directory" || code === "root_missing") gone.push(path);
+      }
+    }
+    const missing = this.getState().missing;
+    this.set({ missing: [...missing, ...gone.filter((p) => !missing.includes(p))] });
+  }
+
+  /** Removes every folder marked missing from the recent list. Nothing on the server is changed. */
+  async forgetMissing(): Promise<void> {
+    this.set({ busy: true });
+    try {
+      for (const path of this.getState().missing) await this.#io.forget(path);
+      this.set({ missing: [], error: null });
+    } catch (e) {
+      this.set({ error: workspaceErrorText(e) });
+    } finally {
+      this.set({ busy: false });
+    }
+    await this.load();
+  }
+
   /** Removes one folder from the recent list on the server. */
   async forget(path: string): Promise<void> {
     try {

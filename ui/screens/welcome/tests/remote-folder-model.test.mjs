@@ -282,6 +282,24 @@ test("recent folders: rows come from the host; a row that cannot open is marked 
   assert.ok(failing.calls.includes(`forget:${HOME}/gone`));
 });
 
+test("recent folders: checkMissing marks only folders the server says are gone; forgetMissing removes them all", async () => {
+  const io = fakeIo({ recent: [`${HOME}/ok`, `${HOME}/gone`, `${HOME}/file`, `${HOME}/offline`] });
+  const codes = { [`${HOME}/gone`]: "not_found", [`${HOME}/file`]: "not_a_directory", [`${HOME}/offline`]: "lost_connection" };
+  const list = io.listDirs;
+  io.listDirs = async (path, hidden) => {
+    if (codes[path]) throw err(codes[path], "x");
+    return list(path, hidden);
+  };
+  const recent = new m.ServerRecentModel(io, deps([]));
+  await recent.load();
+  await recent.checkMissing();
+  assert.deepEqual(recent.getState().missing, [`${HOME}/gone`, `${HOME}/file`], "a lost link is not 'gone'");
+  await recent.forgetMissing();
+  assert.ok(io.calls.includes(`forget:${HOME}/gone`) && io.calls.includes(`forget:${HOME}/file`));
+  assert.equal(io.calls.some((c) => c === `forget:${HOME}/ok` || c === `forget:${HOME}/offline`), false);
+  assert.deepEqual(recent.getState().missing, []);
+});
+
 test("recent folders: opening a working row runs open, register, refresh", async () => {
   const log = [];
   const io = fakeIo({ recent: [`${HOME}/projects/llm`] });
