@@ -142,17 +142,19 @@ test("pickFolder: dialog -> opaque token -> single redeem; cancel is null; a rel
   await assert.rejects(() => rel.host.pickFolder("x"), /cannot use/);
 });
 
-test("confirmTrust returns the host's approval only for a well-formed answer", async () => {
+test("confirmTrust: a well-formed approval is returned, null is a decline, anything else is a failure (not a decline)", async () => {
   const token = `v2.${Date.now() + 60_000}.${"a".repeat(32)}.${"b".repeat(64)}`;
-  for (const [answer, want] of [
-    [{ path: "/p", token }, { path: "/p", token }],
-    [false, null], [null, null], ["true", null], [1, null],
-    [{ path: "/p" }, null], [{ path: "/p", token: "v1.1.x.y" }, null], [{ path: "", token }, null],
-  ]) {
-    const { host, calls } = env({ invoke: async (cmd) => (cmd === "trust_confirm" ? answer : undefined) });
-    assert.deepEqual(await host.confirmTrust("/p"), want);
-    assert.deepEqual(calls[0], ["trust_confirm", { path: "/p" }]);
+  const { host, calls } = env({ invoke: async (cmd) => (cmd === "trust_confirm" ? { path: "/p", token } : undefined) });
+  assert.deepEqual(await host.confirmTrust("/p"), { path: "/p", token });
+  assert.deepEqual(calls[0], ["trust_confirm", { path: "/p" }]);
+  const declined = env({ invoke: async (cmd) => (cmd === "trust_confirm" ? null : undefined) });
+  assert.equal(await declined.host.confirmTrust("/p"), null);
+  for (const answer of [false, "true", 1, { path: "/p" }, { path: "/p", token: "v1.1.x.y" }, { path: "", token }]) {
+    const bad = env({ invoke: async (cmd) => (cmd === "trust_confirm" ? answer : undefined) });
+    await assert.rejects(() => bad.host.confirmTrust("/p"), /cannot use/, JSON.stringify(answer));
   }
+  const failed = env({ invoke: async (cmd) => { if (cmd === "trust_confirm") throw { code: "busy", message: "a confirmation is already open" }; return undefined; } });
+  await assert.rejects(() => failed.host.confirmTrust("/p"), (e) => e.message === "a confirmation is already open");
 });
 
 test("Don't ask before Bypass: read from the prefs; the host command decides, and set_prefs is never used", async () => {

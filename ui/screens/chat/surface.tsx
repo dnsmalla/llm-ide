@@ -21,7 +21,7 @@ import { copyText } from "../../kit/src/clipboard.ts";
 import { ApprovalsPanel, TrustBanner } from "./approvals";
 import type { ChatState } from "./state";
 import { createBypassGate, type BypassGate } from "./bypass";
-import { decodeTrustApproval } from "../settings/decoders.ts";
+import { nativeTrustAnswer } from "./approvals/trust.ts";
 import { createCatalogLoader } from "./slash/loader";
 import { createHostAttach } from "./attach/host";
 import { setCodeHighlighter } from "./highlight";
@@ -228,10 +228,11 @@ export function useChatSurface(projectRoot: string | null, active: boolean, init
     <ApprovalsPanel state={s} projectRoot={rt.root.current} decide={(req) => controller.decide(s.sessionId, req)} />
   ), [controller, rt]);
   // Trusting a folder starts its MCP servers: a native, default-Cancel dialog with fixed text naming the folder (host
-  // command `trust_confirm`). Without the host there is no native dialog and the in-page confirmation stands alone.
+  // command `trust_confirm`, decided by `nativeTrustAnswer`). Without the host there is no native dialog and the in-page
+  // confirmation stands alone.
   const nativeTrustConfirm = useMemo(
     () => (shellHost.isAvailable()
-      ? (_title: string, _body: string, path: string) => invokeHost<unknown>("trust_confirm", { path }).then(decodeTrustApproval, () => null)
+      ? (_title: string, _body: string, path: string) => nativeTrustAnswer(path, (p) => invokeHost<unknown>("trust_confirm", { path: p }))
       : undefined),
     [],
   );

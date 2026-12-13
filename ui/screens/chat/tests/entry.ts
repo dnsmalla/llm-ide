@@ -8,6 +8,7 @@ export * from "../store";
 export * from "../transport";
 export * from "../controller";
 export * from "../bypass";
+export { setRemoteModeProvider, setSshModeProvider } from "../../shell/host.ts";
 export * from "../MarkdownView";
 export * from "../MessageView";
 export * from "../MessageList";

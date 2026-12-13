@@ -21,8 +21,13 @@
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
+use llmide_workspace_core::docgen::CheckedDir;
+use serde_json::json;
+
 use crate::fs_ops::FsError;
 use crate::fsutil::now_ms;
+use crate::loop_backend::decode;
+use crate::workspace_backend::on_remote;
 
 /// The error for a server answer whose shape this app does not know.
 pub(crate) fn bad_answer() -> FsError {
@@ -324,6 +329,16 @@ pub(crate) fn trust_text(path: &str) -> String {
     )
 }
 
+/// The dialog text for a folder on the SSH server. Same title and buttons; the programs run on the server, not here.
+pub(crate) fn trust_text_server(path: &str) -> String {
+    let shown = sanitize_line(path, TRUST_PATH_MAX_CHARS);
+    format!(
+        "Trust this folder?\n\n\u{201C}{shown}\u{201D}\n\nChats in a trusted folder start the MCP servers its .mcp.json \
+         defines, and those programs run on the server with the server account's permissions. Only trust a folder \
+         whose contents you wrote or have reviewed."
+    )
+}
+
 /// The host's answer to an accepted trust dialog: the exact folder path the dialog showed, and a 60 s, single-use
 /// token signed for `trust_purpose(path)`. The core stores trust only for a request that carries this token.
 #[derive(Debug, serde::Serialize)]
@@ -340,21 +355,69 @@ pub struct TrustApproval {
 pub async fn trust_confirm(host: tauri::State<'_, crate::core_host::CoreHost>, path: String) -> Result<Option<TrustApproval>, FsError> {
     // The token must verify on the core the page talks to: the SSH server core holds its own stable key.
     let ssh = host.status().trust == "ssh_forward";
-    trust_confirm_for(path, ssh).await
+    trust_confirm_for(path, ssh, server_folder).await
 }
 
-async fn trust_confirm_for(path: String, ssh: bool) -> Result<Option<TrustApproval>, FsError> {
-    if !valid_trust_path(&path) {
+/// SSH mode only: the server's own check of a folder the user named there (the helper's `docgen_dir_check`, which needs
+/// no open folder and refuses a missing, relative or too-broad folder). Returns the canonical server path.
+async fn server_folder(path: String) -> Result<String, FsError> {
+    on_remote(move |remote, connector| {
+        let checked: CheckedDir = decode(remote.docgen_call(connector, "docgen_dir_check", json!({ "path": path }))?)?;
+        Ok(checked.path)
+    })
+    .await
+}
+
+/// Any refusal of a server folder is `invalid`, with the helper's plain message when it sent one.
+fn server_folder_refusal(e: FsError) -> FsError {
+    let message = if e.message.is_empty() { "that folder cannot be used on the server".to_string() } else { e.message };
+    herr("invalid", message)
+}
+
+/// A server folder path is an absolute unix path; a Windows-shaped one means nothing on a Linux server.
+fn valid_server_trust_path(path: &str) -> bool {
+    path.starts_with('/') && valid_trust_path(path)
+}
+
+/// `resolve` checks a server folder (SSH mode); it is a parameter so tests can stand in for the helper channel.
+/// True when the dialog can show a server path exactly as it is signed: a valid server path the text neither cuts
+/// nor cleans.
+fn shows_in_full(path: &str) -> bool {
+    valid_server_trust_path(path) && sanitize_line(path, TRUST_PATH_MAX_CHARS) == path
+}
+
+async fn trust_confirm_for<F, Fut>(path: String, ssh: bool, resolve: F) -> Result<Option<TrustApproval>, FsError>
+where
+    F: FnOnce(String) -> Fut,
+    Fut: std::future::Future<Output = Result<String, FsError>>,
+{
+    if !valid_trust_path(&path) || (ssh && !valid_server_trust_path(&path)) {
         return Err(herr("invalid", "not an absolute folder path"));
     }
-    // Only an existing folder can be trusted, and the dialog names the resolved path, not the webview's text.
-    let folder = std::fs::canonicalize(&path).ok().filter(|p| p.is_dir()).ok_or_else(|| herr("invalid", "not an existing folder"))?;
+    // Only an existing folder on this computer can be trusted here; a server folder is checked on the server below.
+    let local = if ssh {
+        None
+    } else {
+        Some(std::fs::canonicalize(&path).ok().filter(|p| p.is_dir()).ok_or_else(|| herr("invalid", "not an existing folder"))?)
+    };
     if !TRUST_LIMIT.allow() {
         return Err(herr("rate_limited", "too many confirmation requests"));
     }
     let _open = TRUST_OPEN.acquire().ok_or_else(|| herr("busy", "a confirmation is already open"))?;
-    let shown = crate::fsutil::plain_path(&folder).to_string_lossy().into_owned();
-    let text = trust_text(&shown);
+    // The dialog names the resolved path, never the webview's text.
+    let shown = match local {
+        Some(folder) => crate::fsutil::plain_path(&folder).to_string_lossy().into_owned(),
+        None => {
+            let server = resolve(path).await.map_err(server_folder_refusal)?;
+            // The server names this path. The token covers the whole string, so the dialog must be able to show all of
+            // it exactly: a path it would cut or clean is refused.
+            if !shows_in_full(&server) {
+                return Err(herr("invalid", "that folder's path is too long or has characters the confirmation cannot show"));
+            }
+            server
+        }
+    };
+    let text = if ssh { trust_text_server(&shown) } else { trust_text(&shown) };
     let purpose = crate::host_approval::trust_purpose(&shown);
     // The keychain read for the SSH key can block, so the token is minted on the blocking thread with the dialog.
     tauri::async_runtime::spawn_blocking(move || -> Result<Option<TrustApproval>, FsError> {
@@ -372,10 +435,61 @@ async fn trust_confirm_for(path: String, ssh: bool) -> Result<Option<TrustApprov
 mod tests {
     use super::*;
 
+    fn no_server(_: String) -> std::future::Ready<Result<String, FsError>> {
+        std::future::ready(Err(herr("io", "no server in this test")))
+    }
+
     #[test]
     fn trust_confirm_refuses_a_missing_folder_before_any_dialog() {
-        let err = tauri::async_runtime::block_on(trust_confirm_for("/ Your Mac is infected".into(), false)).unwrap_err();
+        let err = tauri::async_runtime::block_on(trust_confirm_for("/ Your Mac is infected".into(), false, no_server)).unwrap_err();
         assert_eq!(err.code, "invalid");
+    }
+
+    #[test]
+    fn the_server_text_names_the_server_and_quotes_only_the_sanitised_path() {
+        let text = trust_text_server("/srv/proj\u{202E}x\n");
+        assert!(text.contains("run on the server with the server account"), "{text}");
+        assert!(text.contains("\u{201C}/srv/projx\u{201D}"), "{text}");
+        assert!(!text.contains('\u{202E}'), "bidi control removed");
+        assert!(text.starts_with("Trust this folder?\n\n"), "same title");
+        assert!(!trust_text_server("/srv/p").contains("on this computer"), "not the local wording");
+    }
+
+    #[test]
+    fn a_relative_or_windows_path_is_refused_in_ssh_mode_before_any_dialog() {
+        for path in ["reports", "C:\\Users\\me\\proj", "\\\\server\\share"] {
+            let err = tauri::async_runtime::block_on(trust_confirm_for(path.into(), true, no_server)).unwrap_err();
+            assert_eq!(err.code, "invalid", "{path}");
+            assert_eq!(err.message, "not an absolute folder path", "{path}");
+        }
+    }
+
+    #[test]
+    fn a_server_refusal_is_invalid_with_the_helper_message_or_a_fixed_one() {
+        let err = server_folder_refusal(herr("invalid_root", "that folder cannot be used: it is missing"));
+        assert_eq!(err.code, "invalid");
+        assert_eq!(err.message, "that folder cannot be used: it is missing");
+        let silent = server_folder_refusal(herr("io", ""));
+        assert_eq!(silent.code, "invalid");
+        assert_eq!(silent.message, "that folder cannot be used on the server");
+    }
+
+    #[test]
+    fn a_server_path_the_dialog_cannot_show_exactly_is_refused() {
+        assert!(shows_in_full("/home/me/code/app"));
+        assert!(!shows_in_full("relative/path"));
+        assert!(!shows_in_full("/home/me/app "), "a trailing space would be cleaned away");
+        assert!(!shows_in_full("/home/me/a\u{202e}pp"), "a bidi override would be removed");
+        assert!(!shows_in_full(&format!("/{}", "a".repeat(TRUST_PATH_MAX_CHARS + 1))), "a cut path is not the signed one");
+    }
+
+    #[test]
+    fn a_server_resolver_error_stops_before_any_dialog() {
+        // One call only: the trust rate limit is shared by every test in this process.
+        let refused = |_: String| std::future::ready(Err(herr("invalid_root", "that folder cannot be used: it is missing")));
+        let err = tauri::async_runtime::block_on(trust_confirm_for("/srv/missing".into(), true, refused)).unwrap_err();
+        assert_eq!(err.code, "invalid");
+        assert_eq!(err.message, "that folder cannot be used: it is missing");
     }
 
     #[test]

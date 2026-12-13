@@ -10,7 +10,7 @@
 import type { CoreClient as SettingsCoreClient, CoreResponse } from "../settings/core-api";
 import { switchToSshMode } from "./host.ts";
 import { decodeStorageDisk } from "../settings/storage-model";
-import { decodeTrustApproval } from "../settings/decoders";
+import { nativeTrustAnswer } from "../chat/approvals/trust.ts";
 import { decodeComponentStatus, decodeCoreLog, decodeRtkStatus } from "../settings/components-model";
 import { decodeMemory, decodePaths } from "../settings/project-model";
 import { decodeHubCheck, decodeHubLogin, decodeRemoteServerConfig, decodeRemoteSshResult } from "../settings/remote-model";
@@ -154,7 +154,7 @@ export function createSettingsEnv(d: SettingsAdapterDeps): SettingsEnv {
           if (!path) throw new Error("the desktop host returned a folder this app cannot use");
           return path;
         },
-        confirmTrust: async (path) => decodeTrustApproval(await d.invoke<unknown>("trust_confirm", { path })),
+        confirmTrust: (path) => nativeTrustAnswer(path, (p) => d.invoke<unknown>("trust_confirm", { path: p })),
         async getFeatureProfile() {
           const v = await readPrefs();
           return { stored: v.stored.features, launch: v.launch.features };

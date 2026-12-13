@@ -180,3 +180,17 @@ test("trust list: untrusting sends no token even with a host", async () => {
   assert.equal(client.calls.find((c) => c.method === "PUT")!.headers, undefined);
 });
 
+
+test("trust list: a failed native dialog shows its sentence and sends nothing; a decline (no call) stays silent", async () => {
+  const client = trustClient();
+  const m = new TrustListModel(client);
+  await m.load();
+  const other = m.getState().items.find((i) => !i.trusted)!;
+  await m.requestChange(other, true);
+  m.nativeTrustFailed({ code: "busy", message: "a confirmation is already open" });
+  assert.equal(m.getState().error, "a confirmation is already open");
+  assert.equal(m.getState().pendingTrust?.path, other.path, "the consent stays open to try again");
+  m.nativeTrustFailed({ code: "io", message: "" });
+  assert.equal(m.getState().error, "The folder confirmation could not be shown. Try again.");
+  assert.equal(client.calls.filter((c) => c.method === "PUT").length, 0, "no PUT for a failed dialog");
+});

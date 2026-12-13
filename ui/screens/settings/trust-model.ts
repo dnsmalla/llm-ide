@@ -12,6 +12,7 @@ import {
   type WorkspaceTrustItem,
 } from "./decoders.ts";
 import { APPROVAL_HEADER } from "../chat/bypass.ts";
+import { nativeTrustFailureMessage } from "../chat/approvals/trust.ts";
 import { describeError, messageForCode } from "./errors.ts";
 import { Store } from "./store.ts";
 
@@ -97,6 +98,11 @@ export class TrustListModel extends Store<TrustListState> {
 
   cancelPending(): void {
     this.set({ pendingTrust: null });
+  }
+
+  /** A native dialog that failed (not a decline): the folder stays untrusted, the consent stays open to try again. */
+  nativeTrustFailed(e: unknown): void {
+    this.set({ error: nativeTrustFailureMessage(e) });
   }
 
   /** `approval` is the desktop host's answer to the native dialog (its path and token); absent without a host. */

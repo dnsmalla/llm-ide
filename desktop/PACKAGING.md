@@ -258,7 +258,10 @@ canonical path once, within two minutes (8 tokens at most). The choice is valida
 **`trust_confirm(path)`** (`confirm.rs`) is the native, default-Cancel confirmation for trusting a folder. The text
 is fixed and names the folder (control and bidi characters removed, capped); the page cannot change the text,
 only name the path (absolute paths only). Used by the chat trust banner (`nativeConfirm`) and Settings > Extensions
-trust. `bypass_confirm` is unchanged.
+trust. On accept it returns the shown path and a single-use token for it, which a host-started core needs before it
+stores the trust. In SSH server mode the folder is resolved on the server (the helper's folder check) and the text
+says the programs run there; in Remote server mode the page does not call it and uses its in-page confirmation, as a
+browser does. `bypass_confirm` is unchanged.
 
 **Shell exit.** `pty_spawn` takes a second channel, `on_exit`: after a shell's last output batch is delivered it
 fires once, so a tab reads "(exited)" at once.

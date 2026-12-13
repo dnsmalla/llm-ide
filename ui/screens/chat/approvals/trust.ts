@@ -1,9 +1,10 @@
 // Workspace trust wording and decisions. Port of the Mac's WorkspaceTrustPresentation (Core/Contracts/WorkspaceTrust.swift)
 // so both apps say the same thing about the same notice. Names only: the core never sends a command line or env.
 import type { WorkspaceTrustState } from "../state";
-import { sanitizeText } from "./sanitize";
+import { sanitizeText } from "./sanitize.ts";
 import { APPROVAL_HEADER } from "../bypass.ts";
-import type { TrustApproval } from "../../settings/decoders.ts";
+import { decodeTrustApproval, type TrustApproval } from "../../settings/decoders.ts";
+import { inRemoteMode, inSshMode } from "../../shell/host.ts";
 
 export type Skipped = WorkspaceTrustState["skipped"][number];
 
@@ -24,12 +25,17 @@ const nameList = (items: Skipped[]): string => {
 };
 
 /** One sentence per kind present; the program sentence only when a stdio server is listed. */
+/** Where a trusted folder's MCP programs run: the core's machine, which is the server in hub and SSH mode. */
+function programHost(): string {
+  return inRemoteMode() ? "on the server" : "on this computer";
+}
+
 export function effectSentences(held: Skipped[]): string[] {
   const stdio = held.filter((h) => h.kind === "mcp-stdio");
   const remote = held.filter((h) => h.kind === "mcp-remote");
   const unread = held.filter((h) => h.kind === "mcp-uninspected");
   const out: string[] = [];
-  if (stdio.length) out.push(`Each of these runs a program on this computer: ${nameList(stdio)}.`);
+  if (stdio.length) out.push(`Each of these runs a program ${programHost()}: ${nameList(stdio)}.`);
   if (remote.length) out.push(`Each of these connects to a remote endpoint: ${nameList(remote)}.`);
   if (unread.length) out.push("Its .mcp.json could not be read, so what it starts is unknown.");
   return out;
@@ -68,8 +74,33 @@ export function confirmationText(n: WorkspaceTrustState): { title: string; body:
   const held = withheld(n);
   const sentences = effectSentences(held);
   const first = "From now on, chats in this folder start the MCP servers its .mcp.json file defines.";
-  const second = sentences.length ? `${sentences.join(" ")} They run with your permissions.` : "A server it defines can run a program on this computer with your permissions or connect to a remote endpoint.";
+  const second = sentences.length ? `${sentences.join(" ")} They run with your permissions.` : `A server it defines can run a program ${programHost()} with your permissions or connect to a remote endpoint.`;
   return { title: `Trust ${clean(n.path, 300)}?`, body: [first, second, TAIL] };
+}
+
+const NATIVE_BAD_ANSWER = "The desktop host sent a folder confirmation this app cannot use. Try again.";
+const NATIVE_FALLBACK = "The folder confirmation could not be shown. Try again.";
+
+/**
+ * The desktop's native trust dialog: the one decision both trust entry points (the chat banner and Settings) use.
+ * `ask` is the caller's host call for `trust_confirm`. Resolves the host's approval for `path`; null when the user
+ * declined; undefined when there is no native dialog for this mode. Hub mode has none: the native dialog cannot name a
+ * hub folder and the hub core needs no token, so the in-page confirmation stands alone (SSH mode still uses it: the
+ * server folder is checked on the server). A failed or unreadable host answer throws, because a failure is not a decline.
+ */
+export async function nativeTrustAnswer(path: string, ask: (path: string) => Promise<unknown>): Promise<TrustApproval | null | undefined> {
+  if (inRemoteMode() && !inSshMode()) return undefined;
+  const answer = await ask(path);
+  if (answer === null) return null;
+  const approval = decodeTrustApproval(answer);
+  if (!approval) throw new Error(NATIVE_BAD_ANSWER);
+  return approval;
+}
+
+/** The sentence for a failed native trust dialog: the host's own message when it has one, else a fixed sentence. */
+export function nativeTrustFailureMessage(e: unknown): string {
+  const message = typeof e === "object" && e !== null ? (e as { message?: unknown }).message : undefined;
+  return typeof message === "string" && clean(message, 300) ? clean(message, 300) : NATIVE_FALLBACK;
 }
 
 /** A plain sentence for a failed trust change. */

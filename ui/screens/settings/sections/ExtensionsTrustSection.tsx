@@ -14,9 +14,10 @@ export function TrustedFolders() {
   // With a desktop host the final yes is a native dialog (fixed text naming the folder, default Cancel); a refusal keeps the folder untrusted.
   const confirmTrust = async (path: string) => {
     if (!host.confirmTrust) { await m.confirmPendingTrust(); return; }
-    let approval: TrustApproval | null = null;
-    try { approval = await host.confirmTrust(path); } catch { approval = null; }
-    if (!approval) { m.cancelPending(); return; }
+    let approval: TrustApproval | null | undefined;
+    try { approval = await host.confirmTrust(path); } catch (e) { m.nativeTrustFailed(e); return; }
+    if (approval === null) { m.cancelPending(); return; }
+    // undefined: this mode has no native dialog (hub), so the in-page consent stands alone.
     await m.confirmPendingTrust(approval);
   };
   return (

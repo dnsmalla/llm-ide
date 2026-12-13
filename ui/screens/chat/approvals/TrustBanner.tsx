@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { WorkspaceTrustState } from "../state";
 import { describeError, httpLike, type CoreTransport } from "../transport";
 import { nextFocusIndex } from "./machine";
-import { bannerText, confirmationText, failureMessage, kindText, shownTrustNotice, trustRequest, withheld } from "./trust";
+import { bannerText, confirmationText, failureMessage, kindText, nativeTrustFailureMessage, shownTrustNotice, trustRequest, withheld } from "./trust";
 import { sanitizeText } from "./sanitize";
 import type { TrustApproval } from "../../settings/decoders.ts";
 
@@ -15,8 +15,9 @@ export interface TrustBannerProps {
   /** Called after the core accepted the trust, with the path that was trusted. */
   onTrusted: (path: string) => void;
   /** Optional host-run native confirmation (the plan's preferred form). Resolves the host's approval (its path and token) to
-   *  proceed, or null when refused; absent = the in-page dialog only. */
-  nativeConfirm?: (title: string, body: string, path: string) => Promise<TrustApproval | null>;
+   *  proceed, null when the user declined, or undefined when this mode has no native dialog (the in-page dialog stands alone).
+   *  A failure rejects and is shown in the dialog. */
+  nativeConfirm?: (title: string, body: string, path: string) => Promise<TrustApproval | null | undefined>;
 }
 
 export function TrustBanner({ trust, core, onTrusted, nativeConfirm }: TrustBannerProps) {
@@ -40,8 +41,15 @@ export function TrustBanner({ trust, core, onTrusted, nativeConfirm }: TrustBann
   const confirm = async () => {
     if (dialogPath === null || dialogPath !== trust.path || busy) return;
     setBusy(true); setError(null);
+    let native: TrustApproval | null | undefined;
     try {
-      const req = trustRequest(dialogPath, nativeConfirm ? await nativeConfirm(conf.title, conf.body.join("\n\n"), dialogPath) : undefined);
+      native = nativeConfirm ? await nativeConfirm(conf.title, conf.body.join("\n\n"), dialogPath) : undefined;
+    } catch (e) {
+      // A failed native dialog is not a decline: say why, keep the dialog open so the user can try again.
+      setError(nativeTrustFailureMessage(e)); setBusy(false); return;
+    }
+    try {
+      const req = trustRequest(dialogPath, native);
       if (!req) { setBusy(false); return; }
       await core.json("PUT", "/auth/me/workspace-trust", { path: req.path, trusted: true }, undefined, req.headers);
       onTrusted(dialogPath);
