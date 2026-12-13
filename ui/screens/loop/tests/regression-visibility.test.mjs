@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { REGRESSIONS_DIR, listRegressionChecks, runRegression } from "../native/regression.ts";
+import { isBookkeeping } from "../native/loopback.ts";
+import { hasRealProgress } from "../native/all-passes.ts";
 
 /** A project-relative fs over the given files, enough for the Regression sweep. */
 function memFs(files) {
@@ -48,4 +50,14 @@ test("the Loop page shows the Regression file list, not only the fault-state CSV
   assert.match(src, /REGRESSIONS_DIR/);
   assert.match(src, /llm-doc\/regression/);
   assert.match(src, /archiveRoot\(loop\)/, "the report folder comes from loop-kit, not a second copy of its rule");
+});
+
+test("loop-kit's bookkeeping folders match the folders the host and Ship leave out of a run's diff", () => {
+  const fx = JSON.parse(readFileSync(new URL("../../../../schema/factory/staged-patch.json", import.meta.url), "utf8"));
+  const roots = fx.add.filter((a) => a.startsWith(":(exclude)")).map((a) => a.slice(":(exclude)".length));
+  assert.ok(roots.includes("llm-doc/regression"));
+  for (const root of roots) {
+    assert.ok(isBookkeeping(`${root}/x/run.md`), `${root} is excluded from the diff but counts as a change in loop-kit`);
+    assert.equal(hasRealProgress([`${root}/x/run.md`]), false, `${root} would keep an all-passes run going`);
+  }
 });
