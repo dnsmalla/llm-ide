@@ -8,7 +8,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use crate::git::{base_args, check_repo_opts, git_env_list};
+use crate::git::{base_args, check_repo_opts, git_binary, git_env_list};
 use crate::paths::plain_path;
 use crate::proc::{run_capped, Ending, Limits};
 use crate::proc_group::ManagedChild;
@@ -44,7 +44,7 @@ pub fn strip_git_env(c: &mut Command) {
 /// `git` with the inherited repo overrides removed and the same command-line config overrides the Explorer uses.
 /// Run it through `run_git_guarded` (or `guard_repo` first): the repo's own `.git/config` is untrusted.
 pub fn git_command() -> Command {
-    let mut c = Command::new("git");
+    let mut c = Command::new(git_binary().unwrap_or_else(|| "git".into()));
     strip_git_env(&mut c);
     c.args(base_args());
     c
