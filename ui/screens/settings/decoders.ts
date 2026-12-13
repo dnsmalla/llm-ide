@@ -1,4 +1,5 @@
 import { DecodeError, isRecord, arr, bool, num, rec, str } from "../../kit/src/decode.ts";
+import { HOST_APPROVAL_TOKEN } from "../chat/bypass.ts";
 // Typed decoders for every response Settings reads. They validate the shape at the
 // boundary (a wrong or hostile answer becomes DecodeError, never a half-typed object) and
 // keep only the fields the screen uses. Fixtures in schema/http/fixtures pin them (tests).
@@ -437,6 +438,18 @@ export function decodeWorkspaceTrustList(v: unknown): WorkspaceTrustList {
 export function decodeWorkspaceTrustSet(v: unknown): WorkspaceTrustItem {
   const r = rec(v, "workspace-trust-set");
   return decodeTrustItem(r.item, "item");
+}
+
+/** The desktop host's answer to the folder-trust dialog: the path it showed and the token signed for that path. */
+export interface TrustApproval {
+  path: string;
+  token: string;
+}
+/** null for anything else: a declined or refused dialog, or an answer this app cannot use. */
+export function decodeTrustApproval(v: unknown): TrustApproval | null {
+  if (!isRecord(v) || typeof v.path !== "string" || !v.path) return null;
+  if (typeof v.token !== "string" || !HOST_APPROVAL_TOKEN.test(v.token)) return null;
+  return { path: v.path, token: v.token };
 }
 
 export interface Allowlist {

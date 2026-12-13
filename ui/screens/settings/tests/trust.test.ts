@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { AllowlistModel, RELOAD_FIRST, TRUST_CONSENT, TrustListModel, ceilingText, normalizeSource } from "../trust-model.ts";
 import { deferred, fakeClient, fixture, reply } from "./helpers.ts";
 
+const TOKEN = `v2.${Date.now() + 60_000}.${"a".repeat(32)}.${"b".repeat(64)}`;
+
 test("normalizeSource: owner/repo and owner/*, lowercased; pasted URLs reduce to the same entry", () => {
   assert.equal(normalizeSource("Acme/Tools"), "acme/tools");
   assert.equal(normalizeSource("  acme/*  "), "acme/*");
@@ -149,3 +151,32 @@ test("trust list: a load that started before an apply cannot overwrite it", asyn
   await reload;
   assert.equal(m.getState().items[0]!.trusted, false, "the stale list did not bring the old value back");
 });
+
+test("trust list: the host's approval sends its path and token with the PUT; without a host, no header", async () => {
+  const client = trustClient();
+  const m = new TrustListModel(client);
+  await m.load();
+  const other = m.getState().items.find((i) => !i.trusted)!;
+  await m.requestChange(other, true);
+  await m.confirmPendingTrust({ path: "/Users/dev/canonical", token: TOKEN });
+  const put = client.calls.find((c) => c.method === "PUT")!;
+  assert.deepEqual(put.body, { path: "/Users/dev/canonical", trusted: true });
+  assert.deepEqual(put.headers, { "x-llmide-host-approval": TOKEN });
+
+  const plain = trustClient();
+  const m2 = new TrustListModel(plain);
+  await m2.load();
+  await m2.requestChange(other, true);
+  await m2.confirmPendingTrust();
+  assert.equal(plain.calls.find((c) => c.method === "PUT")!.headers, undefined, "no host, no header");
+});
+
+test("trust list: untrusting sends no token even with a host", async () => {
+  const client = trustClient();
+  const m = new TrustListModel(client);
+  await m.load();
+  const trusted = m.getState().items.find((i) => i.trusted)!;
+  await m.requestChange(trusted, false);
+  assert.equal(client.calls.find((c) => c.method === "PUT")!.headers, undefined);
+});
+

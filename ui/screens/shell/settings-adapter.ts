@@ -10,6 +10,7 @@
 import type { CoreClient as SettingsCoreClient, CoreResponse } from "../settings/core-api";
 import { switchToSshMode } from "./host.ts";
 import { decodeStorageDisk } from "../settings/storage-model";
+import { decodeTrustApproval } from "../settings/decoders";
 import { decodeComponentStatus, decodeCoreLog, decodeRtkStatus } from "../settings/components-model";
 import { decodeMemory, decodePaths } from "../settings/project-model";
 import { decodeHubCheck, decodeHubLogin, decodeRemoteServerConfig, decodeRemoteSshResult } from "../settings/remote-model";
@@ -68,9 +69,9 @@ const SKILLS_INSTALL_TEXT: Readonly<Record<string, string>> = {
 
 export function settingsClientFrom(core: Pick<CoreClient, "requestRaw">): SettingsCoreClient {
   return {
-    async request(method, path, body, signal): Promise<CoreResponse> {
+    async request(method, path, body, signal, headers): Promise<CoreResponse> {
       try {
-        const r = await core.requestRaw(path, { method, body, signal });
+        const r = await core.requestRaw(path, { method, body, signal, headers });
         return { status: r.status, body: r.body ?? null };
       } catch (e) {
         // The shell client clears the session itself on a 401 and throws; Settings wants the status.
@@ -153,7 +154,7 @@ export function createSettingsEnv(d: SettingsAdapterDeps): SettingsEnv {
           if (!path) throw new Error("the desktop host returned a folder this app cannot use");
           return path;
         },
-        confirmTrust: async (path) => (await d.invoke<unknown>("trust_confirm", { path })) === true,
+        confirmTrust: async (path) => decodeTrustApproval(await d.invoke<unknown>("trust_confirm", { path })),
         async getFeatureProfile() {
           const v = await readPrefs();
           return { stored: v.stored.features, launch: v.launch.features };

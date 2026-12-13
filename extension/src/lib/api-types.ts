@@ -4290,6 +4290,8 @@ export type PutAuthMeWorkspaceTrustResponse400 = CommonError;
 
 export type PutAuthMeWorkspaceTrustResponse401 = CommonError;
 
+export type PutAuthMeWorkspaceTrustResponse403 = CommonError;
+
 export type PutAuthMeWorkspaceTrustResponse404 = CommonError;
 
 /** Request parts for `GET /auth/me/extensions/allowlist` (schema/http/extensions.schema.json). */
@@ -10030,6 +10032,7 @@ export interface ApiEndpoints {
       200: PutAuthMeWorkspaceTrustResponse200;
       400: PutAuthMeWorkspaceTrustResponse400;
       401: PutAuthMeWorkspaceTrustResponse401;
+      403: PutAuthMeWorkspaceTrustResponse403;
       404: PutAuthMeWorkspaceTrustResponse404;
     };
   };

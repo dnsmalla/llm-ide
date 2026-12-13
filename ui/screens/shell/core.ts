@@ -67,7 +67,7 @@ export function isLoopbackUrl(url: string): boolean {
 
 /**
  * Extra per-call headers a caller may add. Everything else (Authorization, Content-Type, Host...) is refused,
- * so no screen can use `headers` to smuggle credentials or change routing. The Bypass approval token is the only entry:
+ * so no screen can use `headers` to smuggle credentials or change routing. The host approval token (Bypass, folder trust) is the only entry:
  * it must have the host's exact shape (`v2.<expiry_ms>.<nonce hex32>.<mac hex64>`) and only ever goes to a core the
  * trust gate allows (a spawned or user-confirmed one).
  */

@@ -46,7 +46,7 @@ interface Entry { token: string | null; until: number | null }
 
 // The host's token shape (v2, chat-bound); anything else, v1 included, is dropped unseen (a compromised host reply must
 // not reach a header).
-const TOKEN = /^v2\.\d{1,16}\.[0-9a-f]{32}\.[0-9a-f]{64}$/;
+export const HOST_APPROVAL_TOKEN = /^v2\.\d{1,16}\.[0-9a-f]{32}\.[0-9a-f]{64}$/;
 
 export function createBypassGate(o: { confirmSigned: SignedConfirm; now?: () => number }): BypassGate {
   const now = o.now ?? Date.now;
@@ -66,7 +66,7 @@ export function createBypassGate(o: { confirmSigned: SignedConfirm; now?: () => 
       if (liveEntry(chatId)) return "approved"; // already approved: no second dialog
       let token: string | null = null;
       try { token = await o.confirmSigned(chatId, summary); } catch { token = null; }
-      if (typeof token !== "string" || !TOKEN.test(token)) return "declined";
+      if (typeof token !== "string" || !HOST_APPROVAL_TOKEN.test(token)) return "declined";
       entries.set(chatId, { token, until: null });
       fire();
       return "approved";

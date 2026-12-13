@@ -142,10 +142,15 @@ test("pickFolder: dialog -> opaque token -> single redeem; cancel is null; a rel
   await assert.rejects(() => rel.host.pickFolder("x"), /cannot use/);
 });
 
-test("confirmTrust is true only for an exact boolean yes", async () => {
-  for (const [answer, want] of [[true, true], [false, false], ["true", false], [1, false], [null, false]]) {
+test("confirmTrust returns the host's approval only for a well-formed answer", async () => {
+  const token = `v2.${Date.now() + 60_000}.${"a".repeat(32)}.${"b".repeat(64)}`;
+  for (const [answer, want] of [
+    [{ path: "/p", token }, { path: "/p", token }],
+    [false, null], [null, null], ["true", null], [1, null],
+    [{ path: "/p" }, null], [{ path: "/p", token: "v1.1.x.y" }, null], [{ path: "", token }, null],
+  ]) {
     const { host, calls } = env({ invoke: async (cmd) => (cmd === "trust_confirm" ? answer : undefined) });
-    assert.equal(await host.confirmTrust("/p"), want);
+    assert.deepEqual(await host.confirmTrust("/p"), want);
     assert.deepEqual(calls[0], ["trust_confirm", { path: "/p" }]);
   }
 });

@@ -10,8 +10,9 @@ export class CoreHttpError extends Error {
 }
 
 export interface CoreTransport {
-  /** JSON request. Rejects with CoreHttpError on a non-2xx answer; honours `signal`. */
-  json<T>(method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown, signal?: AbortSignal): Promise<T>;
+  /** JSON request. Rejects with CoreHttpError on a non-2xx answer; honours `signal`. `headers` are per-call extras (the shell
+   *  client allowlist: today the host approval token for folder trust). */
+  json<T>(method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown, signal?: AbortSignal, headers?: Record<string, string>): Promise<T>;
   /**
    * POST that answers with an SSE body: yields the `data:` payload of each complete event (the framing is the
    * transport's job: the shell client's SseDecoder). A non-2xx answer rejects BEFORE the first payload

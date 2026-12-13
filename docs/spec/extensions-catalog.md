@@ -231,7 +231,7 @@ Threat: opening a repository must not be enough to run code the repository ships
 | Path | Body | Answers |
 |---|---|---|
 | `GET /auth/me/workspace-trust` | none | `{ enforced, items: [{ path, trusted, updatedAt }] }`; `enforced` is false under `LLMIDE_WORKSPACE_TRUST=off` |
-| `PUT /auth/me/workspace-trust` | `{ path, trusted }` (absolute or `~/` path, boolean) | `{ ok, item }`; 400 `VALIDATION_FAILED`, 400 `INVALID_PATH` (`/`, a home folder, a volume or another user's home, a temp directory, Documents/Desktop/Downloads themselves, a Windows system or users tree, a UNC share root or `/System`; a project INSIDE such a folder is fine), 404 `NOT_FOUND` (folder missing or not a folder) |
+| `PUT /auth/me/workspace-trust` | `{ path, trusted }` (absolute or `~/` path, boolean) | `{ ok, item }`; 400 `VALIDATION_FAILED`, 400 `INVALID_PATH` (`/`, a home folder, a volume or another user's home, a temp directory, Documents/Desktop/Downloads themselves, a Windows system or users tree, a UNC share root or `/System`; a project INSIDE such a folder is fine), 404 `NOT_FOUND` (folder missing or not a folder), 403 `HOST_APPROVAL_REQUIRED` (only a core the desktop started, `LLMIDE_HOST_APPROVAL_KEY` set: `trusted: true` needs the host's `x-llmide-host-approval` token for that exact path, API 182) |
 
 **Enforcement** (`llm_agent/extensions/workspace-trust.mjs`, called once per turn with the normalised workspace root):
 

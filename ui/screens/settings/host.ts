@@ -8,6 +8,7 @@ import type { CoreClient, CoreResponse } from "./core-api.ts";
 import type { LoopDefaults, SshAuth } from "../shell/host-prefs.ts";
 import type { UpdateStatusView } from "./updates-model.ts";
 import type { SshServerIo } from "./ssh-server-model.ts";
+import type { TrustApproval } from "./decoders.ts";
 
 export type ThemeChoice = "dark" | "light" | "midnight";
 
@@ -334,8 +335,9 @@ export interface SettingsHost {
    *  answer is the value now stored, so a declined dialog resolves false. Turning it off asks nothing. */
   getBypassSkipConfirm?(): Promise<boolean>;
   setBypassSkipConfirm?(on: boolean): Promise<boolean>;
-  /** Native, default-Cancel confirmation for trusting a folder (fixed text naming the path). Resolves false on cancel. */
-  confirmTrust?(path: string): Promise<boolean>;
+  /** Native, default-Cancel confirmation for trusting a folder (fixed text naming the path). Resolves null on cancel or refusal;
+   *  on accept, the path the dialog showed and the host's token for it (sent with the PUT). */
+  confirmTrust?(path: string): Promise<TrustApproval | null>;
   /** The optional-component store (Mermaid): status, and install/remove behind the host's native dialogs. */
   mermaidStatus?(): Promise<ComponentStatus>;
   installMermaid?(): Promise<ComponentStatus>;

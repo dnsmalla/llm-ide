@@ -8,8 +8,10 @@ import {
   decodeWorkspaceTrustList,
   decodeWorkspaceTrustSet,
   type Allowlist,
+  type TrustApproval,
   type WorkspaceTrustItem,
 } from "./decoders.ts";
+import { APPROVAL_HEADER } from "../chat/bypass.ts";
 import { describeError, messageForCode } from "./errors.ts";
 import { Store } from "./store.ts";
 
@@ -97,11 +99,12 @@ export class TrustListModel extends Store<TrustListState> {
     this.set({ pendingTrust: null });
   }
 
-  async confirmPendingTrust(): Promise<void> {
+  /** `approval` is the desktop host's answer to the native dialog (its path and token); absent without a host. */
+  async confirmPendingTrust(approval?: TrustApproval): Promise<void> {
     const item = this.getState().pendingTrust;
     if (!item) return;
     this.set({ pendingTrust: null });
-    await this.#apply(item.path, true);
+    await this.#apply(item.path, true, approval);
   }
 
   /** Adds a folder chosen with the host's folder dialog (asks for the consent like any other trust). */
@@ -111,11 +114,13 @@ export class TrustListModel extends Store<TrustListState> {
     this.set({ pendingTrust: { path: trimmed, trusted: false, updatedAt: "" } });
   }
 
-  async #apply(path: string, trusted: boolean): Promise<void> {
+  /** `path` is the row's own path (busy flag, list row). With an approval, the request names the path the host signed. */
+  async #apply(path: string, trusted: boolean, approval?: TrustApproval): Promise<void> {
     if (this.getState().busy.has(path)) return;
     this.#setBusy(path, true);
     try {
-      const item = decodeWorkspaceTrustSet(await call(this.#c, "PUT", "/auth/me/workspace-trust", { path, trusted }));
+      const headers = approval ? { [APPROVAL_HEADER]: approval.token } : undefined;
+      const item = decodeWorkspaceTrustSet(await call(this.#c, "PUT", "/auth/me/workspace-trust", { path: approval?.path ?? path, trusted }, undefined, headers));
       const items = this.getState().items.slice();
       const i = items.findIndex((x) => x.path === path);
       if (i >= 0) items[i] = item;

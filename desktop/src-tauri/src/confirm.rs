@@ -4,6 +4,8 @@
 //!   Bypass permissions mode (and fails closed without it). The dialog text is a FIXED
 //!   template; the webview's `summary` is only quoted as a capped, single-line detail with
 //!   control and bidi characters removed.
+//! - `trust_confirm(path)`: the folder-trust dialog; on accept it returns the shown path and a token signed for
+//!   that path (`host_approval::trust_purpose`), which the core requires before it stores trust.
 //! - `ask`: a modal rfd dialog whose DEFAULT button is Cancel. rfd's custom-button dialogs
 //!   return the label of the pressed button; the first button is the default (Return key on
 //!   macOS, first TaskDialog button on Windows), so Cancel is listed first and only an exact
@@ -322,10 +324,26 @@ pub(crate) fn trust_text(path: &str) -> String {
     )
 }
 
+/// The host's answer to an accepted trust dialog: the exact folder path the dialog showed, and a 60 s, single-use
+/// token signed for `trust_purpose(path)`. The core stores trust only for a request that carries this token.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrustApproval {
+    pub path: String,
+    pub token: String,
+}
+
 /// Native, modal confirmation for trusting a project folder. Default button: Cancel. The webview can
-/// only say which path it is about to trust; it cannot change the text or press the button.
+/// only say which path it is about to trust; it cannot change the text or press the button. `None` when the user
+/// declines; on accept, the shown path and a host-signed token bound to that path (see `host_approval`).
 #[tauri::command]
-pub async fn trust_confirm(path: String) -> Result<bool, FsError> {
+pub async fn trust_confirm(host: tauri::State<'_, crate::core_host::CoreHost>, path: String) -> Result<Option<TrustApproval>, FsError> {
+    // The token must verify on the core the page talks to: the SSH server core holds its own stable key.
+    let ssh = host.status().trust == "ssh_forward";
+    trust_confirm_for(path, ssh).await
+}
+
+async fn trust_confirm_for(path: String, ssh: bool) -> Result<Option<TrustApproval>, FsError> {
     if !valid_trust_path(&path) {
         return Err(herr("invalid", "not an absolute folder path"));
     }
@@ -335,9 +353,19 @@ pub async fn trust_confirm(path: String) -> Result<bool, FsError> {
         return Err(herr("rate_limited", "too many confirmation requests"));
     }
     let _open = TRUST_OPEN.acquire().ok_or_else(|| herr("busy", "a confirmation is already open"))?;
-    let text = trust_text(&crate::fsutil::plain_path(&folder).to_string_lossy());
-    let out = tauri::async_runtime::spawn_blocking(move || ask("Trust this folder?", &text, "Trust folder", true)).await;
-    out.map_err(|e| herr("io", format!("task failed: {e}")))
+    let shown = crate::fsutil::plain_path(&folder).to_string_lossy().into_owned();
+    let text = trust_text(&shown);
+    let purpose = crate::host_approval::trust_purpose(&shown);
+    // The keychain read for the SSH key can block, so the token is minted on the blocking thread with the dialog.
+    tauri::async_runtime::spawn_blocking(move || -> Result<Option<TrustApproval>, FsError> {
+        if !ask("Trust this folder?", &text, "Trust folder", true) {
+            return Ok(None);
+        }
+        let token = crate::host_approval::mint_for(ssh, &purpose).map_err(|e| herr("io", e))?;
+        Ok(Some(TrustApproval { path: shown, token }))
+    })
+    .await
+    .map_err(|e| herr("io", format!("task failed: {e}")))?
 }
 
 #[cfg(test)]
@@ -346,7 +374,7 @@ mod tests {
 
     #[test]
     fn trust_confirm_refuses_a_missing_folder_before_any_dialog() {
-        let err = tauri::async_runtime::block_on(trust_confirm("/ Your Mac is infected".into())).unwrap_err();
+        let err = tauri::async_runtime::block_on(trust_confirm_for("/ Your Mac is infected".into(), false)).unwrap_err();
         assert_eq!(err.code, "invalid");
     }
 

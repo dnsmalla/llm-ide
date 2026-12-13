@@ -36,8 +36,9 @@ const FIXTURE_DIR = join(SCHEMA_DIR, 'fixtures');
 const SERVER = join(ROOT, 'extension/server.mjs');
 const STUB_CLI = join(HERE, 'fixtures/stub-claude-cli.mjs');
 // 0.57 since v149 removed 31 client-less routes, 108 fixtures and their skip rules
-// (474/818 = 57.9% after); raise it as fixtures land.
-const COVERAGE_TARGET = 0.57;
+// (474/818 = 57.9% after); raise it as fixtures land. 0.569 since v182 added the folder-trust 403, which only a
+// host-started core answers and so cannot be replayed here (503/883 = 56.97%).
+const COVERAGE_TARGET = 0.569;
 // Assert mode (feature matrix, scripts/feature-matrix.mjs): CONTRACT_FEATURES is
 // the LLMIDE_FEATURES value the server boots with, and CONTRACT_EXPECT_DISABLED=1
 // turns the skip of disabled-feature routes into an assertion: a fixture whose
@@ -272,6 +273,10 @@ const SKIP_RULES = [
   {
     why: 'host approval (API 101): the replay server is not started by the Tauri host (no LLMIDE_HOST_APPROVAL_KEY), where Bypass is the legacy path and never answers 403. Covered with the key set by tests/host-approval-bypass.test.mjs',
     when: (fx) => fx.endpoint === 'POST /agent/v2/stream' && fx.status === 403,
+  },
+  {
+    why: 'host approval (API 182): the replay server is not started by the Tauri host (no LLMIDE_HOST_APPROVAL_KEY), where folder trust needs no token and never answers 403. Covered with the key set by tests/workspace-trust-routes.test.mjs',
+    when: (fx) => fx.endpoint === 'PUT /auth/me/workspace-trust' && fx.status === 403,
   },
   {
     why: 'needs state from a dry run of the same server (a previewId signed in this process) or a run in flight',

@@ -10,6 +10,7 @@
 //! `mac = HMAC-SHA256(key_bytes, "llmide-host-approval/v2|<purpose>|<expiry_ms>|<nonce_hex>")`,
 //! `key_bytes` = the hex-decoded `LLMIDE_HOST_APPROVAL_KEY` and `purpose` = `bypass:<chatId>`: the approval is BOUND TO
 //! ONE CHAT (`chatId` must match `[A-Za-z0-9_.:-]{1,128}`, so the `|` separator cannot be smuggled in). Lifetime 60 s.
+//! A folder trust approval (`trust_confirm`) signs `trust:<sha256 of the folder path>` (`trust_purpose`), bound the same way.
 //! The verifier must also remember used nonces until expiry (single use). The legacy v1 format (purpose `bypass`, not
 //! chat-bound) is no longer minted; the core accepts it only with `LLMIDE_HOST_APPROVAL_COMPAT=1`.
 //!
@@ -36,6 +37,12 @@ pub fn valid_chat_id(id: &str) -> bool {
 /// The purpose a Bypass token for `chat_id` signs (`bypass:<chatId>`), or `None` for an id that cannot be bound.
 pub fn bypass_purpose(chat_id: &str) -> Option<String> {
     valid_chat_id(chat_id).then(|| format!("{PURPOSE_BYPASS}:{chat_id}"))
+}
+
+/// The purpose a folder-trust token signs: `trust:<sha256 hex of the path>`. Hashed so no path character (`|`
+/// included) can reach the signed text; the core computes the same from the path string it receives.
+pub fn trust_purpose(path: &str) -> String {
+    format!("trust:{}", crate::fsutil::sha256_hex(path.as_bytes()))
 }
 
 static KEY: OnceLock<[u8; 32]> = OnceLock::new();
@@ -103,11 +110,26 @@ pub fn ssh_key_hex(vault_key: &str) -> String {
     crate::fsutil::hex(&ssh_key(vault_key))
 }
 
-/// The bus proof for the SSH server core (see `ssh_key`). Reads the keychain, which can block.
-fn ssh_bus_proof() -> Result<String, String> {
+/// The SSH server core's stable approval key, from the keychain (which can block).
+fn ssh_approval_key() -> Result<[u8; 32], String> {
     let backend = crate::secrets::default_backend().map_err(|_| "This computer's secret store is not available.".to_string())?;
     let stored = crate::secrets::load_or_create(backend.as_ref()).map_err(|_| "This computer's secret store is not available.".to_string())?;
-    Ok(bus_proof_with(&ssh_key(&stored.vault_key)))
+    Ok(ssh_key(&stored.vault_key))
+}
+
+/// The bus proof for the SSH server core (see `ssh_key`). Reads the keychain, which can block.
+fn ssh_bus_proof() -> Result<String, String> {
+    Ok(bus_proof_with(&ssh_approval_key()?))
+}
+
+/// A token for `purpose` that the core now connected will accept: signed with the SSH server core's stable key when
+/// `ssh` (its forward is the active core), else with this launch's key. Reads the keychain when `ssh`, which can block.
+pub fn mint_for(ssh: bool, purpose: &str) -> Result<String, String> {
+    if !ssh {
+        return mint(purpose);
+    }
+    let nonce = crate::fsutil::random_hex(16).map_err(|e| format!("cannot generate a nonce: {e}"))?;
+    Ok(mint_with(&ssh_approval_key()?, purpose, crate::fsutil::now_ms(), &nonce))
 }
 
 /// Host command: the bus proof, to the main window only and only while the core is the one this app spawned and
@@ -291,6 +313,20 @@ mod tests {
         for bad in ["", "a|b", "a b", "a\n", "é", &"x".repeat(129), "a/b"] {
             assert!(bypass_purpose(bad).is_none(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn a_trust_token_is_bound_to_its_folder() {
+        let a = trust_purpose("/Users/me/proj");
+        assert_eq!(a, trust_purpose("/Users/me/proj"), "stable");
+        assert_ne!(a, trust_purpose("/Users/me/other"), "differs per path");
+        assert!(!trust_purpose("/a|b").contains('|'), "no separator can be smuggled in");
+        let key = [7u8; 32];
+        let v = Verifier::default();
+        let t = mint_with(&key, &a, 1_000, NONCE);
+        assert!(!v.verify_at(&key, &t, &trust_purpose("/Users/me/other"), 1_500), "another folder");
+        assert!(!v.verify_at(&key, &t, &bypass_purpose("x").unwrap(), 1_500), "not a bypass purpose");
+        assert!(v.verify_at(&key, &t, &a, 1_500));
     }
 
     #[test]

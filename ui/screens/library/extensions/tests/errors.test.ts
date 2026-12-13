@@ -22,7 +22,8 @@ test("every code in the fixtures is known (or owned by Settings)", () => {
     if (f.status < 400) continue;
     codes.add(toExtApiError({ status: f.status, body: f.response }).code);
   }
-  const settingsOwned = new Set(["AUTH_REQUIRED", "INVALID_SOURCE", "SOURCE_EXCEEDS_CEILING", "INVALID_PATH", "TOO_MANY_SOURCES"]);
+  // HOST_APPROVAL_REQUIRED: folder trust is written by Settings and the chat banner, never by this screen.
+  const settingsOwned = new Set(["AUTH_REQUIRED", "INVALID_SOURCE", "SOURCE_EXCEEDS_CEILING", "INVALID_PATH", "TOO_MANY_SOURCES", "HOST_APPROVAL_REQUIRED"]);
   for (const c of codes) assert.ok((KNOWN_CODES as readonly string[]).includes(c) || settingsOwned.has(c), `unmapped code ${c}`);
 });
 

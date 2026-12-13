@@ -589,7 +589,9 @@ const isSelfHealRoute = (url) => { const p = String(url || '').split('?')[0]; re
 //          to 20 s; 404 CHECK_CHANNEL_UNKNOWN once the run ended) and answers over POST /kb/loop/checks/result (404
 //          CHECK_UNKNOWN for an ended ask). The app runs only the loop's own approved Verify steps; the core relays text.
 //          A second run on a channel in use is 409 CHECK_CHANNEL_IN_USE. An older server ignores checkChannel.
-const SERVER_API_VERSION = 181;
+//   v182 — PUT /auth/me/workspace-trust with trusted:true needs the host's `x-llmide-host-approval` token for that exact
+//          path when the desktop spawned the core (403 HOST_APPROVAL_REQUIRED otherwise). Other cores and untrust are unchanged.
+const SERVER_API_VERSION = 182;
 // Every endpoint this server can serve. ENDPOINTS (below) is what /health
 // advertises: this list minus the paths of features LLMIDE_FEATURES disabled.
 const ALL_ENDPOINTS = [

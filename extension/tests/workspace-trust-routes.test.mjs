@@ -26,9 +26,9 @@ const U2 = mk('wtr-2@example.test');
 const folder = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'wt-routes-folder-')));
 test.after(() => { main.closeDb(); for (const f of [tmpDb, `${tmpDb}-wal`, `${tmpDb}-shm`]) fs.rmSync(f, { force: true }); });
 
-function call(method, url, body, user = { id: U1 }) {
+function call(method, url, body, user = { id: U1 }, headers = {}) {
   const req = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]);
-  Object.assign(req, { method, url, headers: {}, user, socket: { remoteAddress: '127.0.0.1' } });
+  Object.assign(req, { method, url, headers, user, socket: { remoteAddress: '127.0.0.1' } });
   return new Promise((resolve) => {
     const res = { statusCode: 0, _b: '', headersSent: false, writableEnded: false,
       writeHead(c) { this.statusCode = c; this.headersSent = true; }, setHeader() {}, getHeader() {},
@@ -153,3 +153,55 @@ test('install honours a user addition and nothing else', async () => {
   const other = await call('POST', '/auth/me/extensions/install', body, { id: U2 });
   assert.equal(other.status, 403, 'another user did not add it');
 });
+
+test('host approval: a desktop-spawned core stores trust only with the host token for that exact path', async () => {
+  const crypto = await import('node:crypto');
+  const KEY = 'c'.repeat(64);
+  const mint = (purpose) => {
+    const expiry = Date.now() + 30_000;
+    const nonce = crypto.randomBytes(16).toString('hex');
+    const mac = crypto.createHmac('sha256', Buffer.from(KEY, 'hex')).update(`llmide-host-approval/v2|${purpose}|${expiry}|${nonce}`).digest('hex');
+    return `v2.${expiry}.${nonce}.${mac}`;
+  };
+  const { trustPurpose } = await import('../core/host-approval.mjs');
+  const folderB = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'wt-routes-b-')));
+  const hdr = (t) => ({ 'x-llmide-host-approval': t });
+  const prev = process.env.LLMIDE_HOST_APPROVAL_KEY;
+  process.env.LLMIDE_HOST_APPROVAL_KEY = KEY;
+  try {
+    const none = await call('PUT', '/auth/me/workspace-trust', { path: folderB, trusted: true });
+    assert.equal(none.status, 403);
+    assert.equal(none.body.error.code, 'HOST_APPROVAL_REQUIRED');
+    assert.equal((await call('GET', '/auth/me/workspace-trust')).body.items.some((i) => i.path === folderB), false, 'nothing stored');
+
+    const wrong = await call('PUT', '/auth/me/workspace-trust', { path: folderB, trusted: true }, { id: U1 }, hdr(mint(trustPurpose(folder))));
+    assert.equal(wrong.status, 403, 'a token for another folder');
+    assert.equal(wrong.body.error.code, 'HOST_APPROVAL_REQUIRED');
+
+    const ok = await call('PUT', '/auth/me/workspace-trust', { path: folderB, trusted: true }, { id: U1 }, hdr(mint(trustPurpose(folderB))));
+    assert.equal(ok.status, 200);
+    assert.equal(ok.body.item.path, folderB);
+
+    const again = mint(trustPurpose(folderB));
+    assert.equal((await call('PUT', '/auth/me/workspace-trust', { path: folderB, trusted: true }, { id: U1 }, hdr(again))).status, 200);
+    assert.equal((await call('PUT', '/auth/me/workspace-trust', { path: folderB, trusted: true }, { id: U1 }, hdr(again))).status, 403, 'single use');
+
+    assert.equal((await call('PUT', '/auth/me/workspace-trust', { path: folderB, trusted: false })).status, 200, 'untrust needs no token');
+  } finally {
+    if (prev === undefined) delete process.env.LLMIDE_HOST_APPROVAL_KEY; else process.env.LLMIDE_HOST_APPROVAL_KEY = prev;
+    fs.rmSync(folderB, { recursive: true, force: true });
+  }
+});
+
+test('host approval: without the key the route behaves as before', async () => {
+  const folderC = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'wt-routes-c-')));
+  const prev = process.env.LLMIDE_HOST_APPROVAL_KEY;
+  delete process.env.LLMIDE_HOST_APPROVAL_KEY;
+  try {
+    assert.equal((await call('PUT', '/auth/me/workspace-trust', { path: folderC, trusted: true })).status, 200);
+  } finally {
+    if (prev !== undefined) process.env.LLMIDE_HOST_APPROVAL_KEY = prev;
+    fs.rmSync(folderC, { recursive: true, force: true });
+  }
+});
+

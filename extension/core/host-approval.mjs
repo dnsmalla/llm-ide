@@ -65,6 +65,8 @@ const TOKEN_RE = /^(v1|v2)\.(\d{1,15})\.([0-9a-f]{32})\.([0-9a-f]{64})$/;
 /** A chat id a Bypass token can be bound to (the host refuses others). */
 export const CHAT_ID_RE = /^[A-Za-z0-9_.:-]{1,128}$/;
 export const bypassPurpose = (chatId) => `bypass:${chatId}`;
+/** The purpose a folder-trust token signs: the hash keeps every path character out of the signed text. */
+export const trustPurpose = (path) => 'trust:' + crypto.createHash('sha256').update(path, 'utf8').digest('hex');
 
 function signedPart(purpose, expiry, nonce, version = 'v2') {
   return `llmide-host-approval/${version}|${purpose}|${expiry}|${nonce}`;

@@ -1,0 +1,16 @@
+{
+  "endpoint": "PUT /auth/me/workspace-trust",
+  "status": 403,
+  "request": {
+    "body": {
+      "path": "/Users/dev/project",
+      "trusted": true
+    }
+  },
+  "response": {
+    "error": {
+      "code": "HOST_APPROVAL_REQUIRED",
+      "message": "Trust this folder from the desktop app, which asks you in its own window."
+    }
+  }
+}

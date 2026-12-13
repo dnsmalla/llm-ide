@@ -1,5 +1,5 @@
 {
-  "description": "Extensions catalog (installed items, install, switches, updates, rollback, repair, indexes, search, active set). Per user. Nothing here executes fetched code; every route that reaches the network is a POST. Shared by the Mac Extensions screen. Also workspace trust (per user) and the per-user install allowlist.",
+  "description": "Extensions catalog (installed items, install, switches, updates, rollback, repair, indexes, search, active set). Per user. Nothing here executes fetched code; every route that reaches the network is a POST. Shared by the Mac Extensions screen. Also workspace trust (per user) and the per-user install allowlist. API 182: PUT /auth/me/workspace-trust with trusted true needs the header x-llmide-host-approval (a 60 s single-use token the desktop host signs for that exact path) when the core was started by the desktop app (LLMIDE_HOST_APPROVAL_KEY set); without it 403 HOST_APPROVAL_REQUIRED and nothing is stored. Untrust and other cores need no token.",
   "$defs": {
     "Finding": {
       "type": "object",
@@ -1804,6 +1804,9 @@
           "$ref": "_common#/$defs/Error"
         },
         "404": {
+          "$ref": "_common#/$defs/Error"
+        },
+        "403": {
           "$ref": "_common#/$defs/Error"
         }
       }

@@ -2,6 +2,8 @@
 // so both apps say the same thing about the same notice. Names only: the core never sends a command line or env.
 import type { WorkspaceTrustState } from "../state";
 import { sanitizeText } from "./sanitize";
+import { APPROVAL_HEADER } from "../bypass.ts";
+import type { TrustApproval } from "../../settings/decoders.ts";
 
 export type Skipped = WorkspaceTrustState["skipped"][number];
 
@@ -50,6 +52,15 @@ const TAIL = "Hooks and plugins inside a project folder are not loaded either wa
 export function shownTrustNotice(trust: WorkspaceTrustState | null, dismissed: WorkspaceTrustState | null): WorkspaceTrustState | null {
   if (!trust || trust === dismissed) return null;
   return trust;
+}
+
+/** What the trust PUT sends. `native` is the host's dialog answer: undefined = no desktop host (the in-page confirmation
+ *  stands alone, no header); null = the dialog was declined or refused (no PUT at all, returns null); an approval = its path
+ *  and the host's token for that path. */
+export function trustRequest(path: string, native: TrustApproval | null | undefined): { path: string; headers?: Record<string, string> } | null {
+  if (native === null) return null;
+  if (native === undefined) return { path };
+  return { path: native.path, headers: { [APPROVAL_HEADER]: native.token } };
 }
 
 /** Shown before the explicit trust: names what will run. The path is the notice's own path, never re-typed. */

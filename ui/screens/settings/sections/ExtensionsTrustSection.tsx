@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { StatusBanner } from "@llmide/ui-kit";
 import { AllowlistModel, IGNORED_REASON, TRUST_CONSENT, TrustListModel, ceilingText } from "../trust-model.ts";
+import type { TrustApproval } from "../decoders.ts";
 import { useEnv, useModel, useRefreshOnFocus, useStore } from "../context.tsx";
 import { Button, ErrorText, Field, NeedsHost } from "../ui.tsx";
 
@@ -12,12 +13,11 @@ export function TrustedFolders() {
   useRefreshOnFocus(() => void m.load());
   // With a desktop host the final yes is a native dialog (fixed text naming the folder, default Cancel); a refusal keeps the folder untrusted.
   const confirmTrust = async (path: string) => {
-    if (host.confirmTrust) {
-      let ok = false;
-      try { ok = await host.confirmTrust(path); } catch { ok = false; }
-      if (!ok) { m.cancelPending(); return; }
-    }
-    await m.confirmPendingTrust();
+    if (!host.confirmTrust) { await m.confirmPendingTrust(); return; }
+    let approval: TrustApproval | null = null;
+    try { approval = await host.confirmTrust(path); } catch { approval = null; }
+    if (!approval) { m.cancelPending(); return; }
+    await m.confirmPendingTrust(approval);
   };
   return (
     <div className="st-stack">

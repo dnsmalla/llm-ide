@@ -20,6 +20,7 @@ export interface Call {
   method: string;
   path: string;
   body: unknown;
+  headers?: Record<string, string>;
 }
 
 export type Handler = (body: unknown, call: Call) => CoreResponse | Promise<CoreResponse>;
@@ -29,8 +30,8 @@ export function fakeClient(routes: Record<string, Handler>): CoreClient & { call
   const calls: Call[] = [];
   return {
     calls,
-    async request(method, path, body) {
-      const c = { method, path, body };
+    async request(method, path, body, _signal, headers) {
+      const c = { method, path, body, headers };
       calls.push(c);
       const h = routes[`${method} ${path}`];
       if (!h) return { status: 404, body: { error: { code: "NOT_FOUND", message: "x" } } };
