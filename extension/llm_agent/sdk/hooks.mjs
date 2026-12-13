@@ -12,9 +12,9 @@
 //      http/mcp_tool/prompt/agent handlers are catalogued by the loader and
 //      never reach here (plugins/loader.mjs → parseHookDeclarations).
 //
-// Only the v2 SDK engine runs hooks. The legacy CLI path and the native
-// provider loop have no hook surface, so a plugin's hooks are catalogued-only
-// there — see the design spec's phase-3 section.
+// The v2 SDK engine and the provider adapter run hooks (the adapter calls these
+// same callbacks itself: llm_agent/adapter/hooks-bridge.mjs, ADR 0026). The
+// one-shot CLI path has no hook surface.
 //
 // Exit-code convention follows Claude Code's own: 0 = continue, 2 = block the
 // action and feed stderr back as the reason, anything else = the hook itself

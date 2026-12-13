@@ -29,6 +29,7 @@ import { buildProviderTools, normalizeWorkspaceRoot } from './tool-bridge.mjs';
 import { mountMcpTools } from './mcp-mount.mjs';
 import { workspaceTrustForTurn, workspaceTrustNotice } from '../extensions/workspace-trust.mjs';
 import { buildTurnKit } from '../turn/turn-kit.mjs';
+import { providerHooks } from './hooks-bridge.mjs';
 
 const log = logger.child({ component: 'provider-turn' });
 const MAX_HISTORY = 40;
@@ -147,8 +148,8 @@ export async function runProviderTurn({
       egressNeedsApproval: !getSettings(userId, db).egressAutoApprove })
     : [];
   // The user's ACTIVE MCP servers, mounted like any other provider tool (mcp-mount.mjs): only when tools are
-  // allowed and the model can call them; LLMIDE_EXT_ADAPTER=off is the operator's kill switch. Plugin hooks are
-  // not part of this path and are skipped without a word. MCP calls always ask first, whatever egressAutoApprove says.
+  // allowed and the model can call them; LLMIDE_EXT_ADAPTER=off is the operator's kill switch. MCP calls always
+  // ask first, whatever egressAutoApprove says. Trusted plugin hooks run around every tool (hooks-bridge.mjs).
   let mcp = { tools: [], statuses: [], close: async () => {} };
   const closeMcp = () => Promise.resolve(mcp.close()).catch(() => {});
   try {
@@ -164,7 +165,9 @@ export async function runProviderTurn({
       data: { names: clash.map((t) => t.name) } });
   }
   const all = [...built, ...mcp.tools.filter((t) => !builtNames.has(t.name))];
-  const tools = compress ? wrapToolsForCompression(all) : all;
+  // The trusted plugins' hooks, as on a Claude turn (ADR 0026): around every tool, and on the prompt below.
+  const hooks = providerHooks(userId, { cwd: agentContext?.workspaceRoot, sessionId: sessionKey, deliver: deps.deliverPlugins });
+  const tools = hooks.wrapTools(compress ? wrapToolsForCompression(all) : all);
   const degraded = !cap.toolsSupported || !toolsAllowed;
   if (degraded) {
     const reason = !toolsAllowed ? 'tools_off' : 'model_lacks_tools';
@@ -185,6 +188,14 @@ export async function runProviderTurn({
   send({ type: 'init', sessionId: sessionKey, claudeCodeVersion: null, model: active.model,
     tools: tools.map((t) => t.name), capabilities: ['provider-adapter'],
     mcpServers: mcp.statuses.map((s) => ({ name: s.name, status: s.status })) });
+  const hookStop = await hooks.promptBlocked(message);
+  if (hookStop) {
+    // A UserPromptSubmit hook stopped the message (exit 2): nothing reaches the model and nothing is billed.
+    send({ type: 'notice', kind: 'hook_blocked', level: 'warning', text: `A plugin hook stopped this message: ${hookStop}` });
+    send({ type: 'result', subtype: 'success', costUsd: null, numTurns: 0, durationMs: 0, sessionId: null, stopReason: 'hook_blocked' });
+    return { ok: true, steps: 0, finishReason: 'hook_blocked', usageTotals: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0 },
+      metered: true, provider: active.provider, model: active.model, switched: pick.switched, tools: tools.map((t) => t.name) };
+  }
 
   let chatModel;
   try {

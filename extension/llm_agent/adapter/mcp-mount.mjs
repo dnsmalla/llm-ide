@@ -19,8 +19,8 @@
 //   - HTTP servers go through the pinned fetch with no private-network opt-in
 //     (a local server is a stdio one here); stdio servers run exactly as
 //     consent allowed on a Claude turn;
-//   - plugin hooks do not exist on this path (the engine has no hook support):
-//     they are skipped silently, never emulated, never an error.
+//   - plugin hooks are not this module's job: the turn wraps every tool, these
+//     included, in the trusted plugins' hooks (hooks-bridge.mjs, ADR 0026).
 //
 // Never throws: a server that cannot be reached costs its tools and one warning
 // notice, not the turn.

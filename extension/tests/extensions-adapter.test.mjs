@@ -295,7 +295,7 @@ test('SSRF: an http server on a local or metadata address is refused before any 
   } finally { srv.close(); }
 });
 
-test('hooks are skipped silently on an adapter turn: no hook runs, no error, no notice about them', async () => {
+test('a trusted plugin hook that lets everything through changes nothing on an adapter turn: no error, no notice', async () => {
   const s = setup({ activate: [] });
   pluginState.setEnabled(s.a, 'hooky', true);
   const t = setPluginHookTrust(s.a, 'hooky', true, { listPlugins: (uid) => registry.listInstalledPlugins(uid).plugins });

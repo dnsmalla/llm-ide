@@ -159,6 +159,17 @@ test('an adapter turn carries the same turn kit as a Claude turn: language, skil
   assert.match(user, /image\/png/, 'the image goes as an image part');
 });
 
+test('a trusted UserPromptSubmit hook stops the message before the model is called (ADR 0026)', async () => {
+  const s = setup();
+  const model = script(textStep('never'));
+  const deliverPlugins = () => ({ hooks: { UserPromptSubmit: [{ hooks: [async () => ({ continue: false, stopReason: 'no secrets' })] }] } });
+  const { evs, out } = await turn(s, { model, args: { deps: { db: s.db, fetchImpl: s.fetchImpl, modelFor: () => model, deliverPlugins } } });
+  assert.equal(model.doStreamCalls.length, 0, 'nothing reaches the model');
+  assert.ok(evs.some((e) => e.type === 'notice' && e.kind === 'hook_blocked' && /no secrets/.test(e.text)));
+  assert.equal(evs.at(-1).type, 'result');
+  assert.equal(out.usageTotals.inputTokens, 0);
+});
+
 test('a plan turn is never told to call a tool it was not given', async () => {
   // Neither save-plan nor a question tool is mounted here; the plan is the reply and questions go in prose.
   const s = setup();
