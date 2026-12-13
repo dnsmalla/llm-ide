@@ -227,6 +227,28 @@ test('the same gates as a Claude turn: authority re-checked before every tool, p
   assert.deepEqual({ provider: nested[0].provider, userId: nested[0].userId }, { provider: s.provider, userId: s.a }, 'memory is extracted on the same provider');
 });
 
+test('registry contract (ADR 0026): every hosted catalog provider chats with tools from its catalog entry alone', async () => {
+  const { catalogEntries } = await import('../server/provider-catalog.mjs');
+  const hosted = catalogEntries().filter((e) => e.baseURL && !e.local && !e.customBaseURL && e.kind !== 'anthropic-compatible');
+  assert.ok(hosted.some((e) => e.id === 'zai') && hosted.some((e) => e.id === 'deepseek') && hosted.some((e) => e.id === 'openai'));
+  let checked = 0;
+  for (const entry of hosted) {
+    const model = (entry.models ?? []).find((m) => m.toolsSupported)?.id;
+    if (!model) continue; // a live-only list (OpenRouter) has no static tool model to try offline
+    const s = setup({ catalogId: entry.id, ids: [model] });
+    const m = script(toolStep('c1', 'search-kb', { query: 'launch plan' }), textStep('done'));
+    const evs = [];
+    await runProviderTurn({ userId: s.a, provider: s.provider, model, message: 'find it', mode: 'ask', onEvent: (e) => evs.push(e),
+      deps: { db: s.db, fetchImpl: s.fetchImpl, modelFor: () => m } });
+    const init = evs.find((e) => e.type === 'init');
+    assert.ok(init?.tools.includes('search-kb') && init.tools.includes('load-skill'), `${entry.id}: tools and skills are mounted`);
+    assert.ok(evs.some((e) => e.type === 'tool_result'), `${entry.id}: the tool ran`);
+    assert.equal(evs.at(-1).type, 'result', `${entry.id}: the turn ended normally`);
+    checked += 1;
+  }
+  assert.ok(checked >= 8, `checked ${checked} providers`);
+});
+
 test('a plan turn is never told to call a tool it was not given', async () => {
   // Neither save-plan nor a question tool is mounted here; the plan is the reply and questions go in prose.
   const s = setup();
