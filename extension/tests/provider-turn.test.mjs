@@ -188,6 +188,27 @@ test('a trusted UserPromptSubmit hook stops the message before the model is call
   assert.equal(out.usageTotals.inputTokens, 0);
 });
 
+test('the same gates as a Claude turn: authority re-checked before every tool, project-tagged spend, session memory (ADR 0026)', async () => {
+  const s = setup();
+  const model = script(toolStep('c1', 'search-kb', { query: 'x' }), textStep('done'));
+  const remembered = [];
+  const nested = [];
+  await turn(s, { model, args: {
+    mode: 'ask', projectId: 'proj-1',
+    authorityCheck: () => ({ ok: false, message: 'Your team or project access changed during this turn; the tool call was refused.' }),
+    deps: { db: s.db, fetchImpl: s.fetchImpl, modelFor: () => model,
+      persistMemory: async (o) => { remembered.push(o); await o.runClaude('extract'); },
+      runClaude: async (prompt, opts) => { nested.push(opts); return ''; } },
+  } });
+  assert.match(JSON.stringify(model.doStreamCalls[1].prompt), /access changed during this turn/, 'the tool call was refused');
+  const row = s.db.prepare('SELECT project_id FROM usage_ledger WHERE user_id=? ORDER BY id DESC LIMIT 1').get(s.a);
+  assert.equal(row.project_id, 'proj-1');
+  await new Promise((r) => setImmediate(r));
+  assert.equal(remembered.length, 1);
+  assert.equal(remembered[0].reply, 'done');
+  assert.deepEqual({ provider: nested[0].provider, userId: nested[0].userId }, { provider: s.provider, userId: s.a }, 'memory is extracted on the same provider');
+});
+
 test('a plan turn is never told to call a tool it was not given', async () => {
   // Neither save-plan nor a question tool is mounted here; the plan is the reply and questions go in prose.
   const s = setup();

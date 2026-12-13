@@ -25,7 +25,9 @@ import { listConnectionModels } from '../../providers/provider-models.mjs';
 import { getConnection, getSettings } from '../../server/provider-connections.mjs';
 import { TOOL_MODES, catalogEntry } from '../../server/provider-catalog.mjs';
 import { abortDecisionsForSession } from '../sdk/decisions.mjs';
-import { buildProviderTools, normalizeWorkspaceRoot } from './tool-bridge.mjs';
+import { buildProviderTools, normalizeWorkspaceRoot, bindRunClaude } from './tool-bridge.mjs';
+import { persistTurnMemory } from '../memory/memory-persist.mjs';
+import { runClaude as runClaudeImpl } from '../../providers/runtime.mjs';
 import { mountMcpTools } from './mcp-mount.mjs';
 import { workspaceTrustForTurn, workspaceTrustNotice } from '../extensions/workspace-trust.mjs';
 import { buildTurnKit } from '../turn/turn-kit.mjs';
@@ -85,7 +87,7 @@ function userContent(kit) {
  */
 export async function runProviderTurn({
   userId, provider, model, message, history, mode = 'ask', agentContext: rawAgentContext = {}, onEvent, signal, maxBillableTokens,
-  language, skills, attachments, planExecute, planWrite, planIntake, deps = {},
+  language, skills, attachments, planExecute, planWrite, planIntake, projectId, authorityCheck, deps = {},
 }) {
   let agentContext = rawAgentContext;
   const db = deps.db ?? getDb();
@@ -167,7 +169,12 @@ export async function runProviderTurn({
   const all = [...built, ...mcp.tools.filter((t) => !builtNames.has(t.name))];
   // The trusted plugins' hooks, as on a Claude turn (ADR 0026): around every tool, and on the prompt below.
   const hooks = providerHooks(userId, { cwd: agentContext?.workspaceRoot, sessionId: sessionKey, deliver: deps.deliverPlugins });
-  const tools = hooks.wrapTools(compress ? wrapToolsForCompression(all) : all);
+  // Before every tool, as on a Claude turn (R-034 #13): a team or project demotion, or a cap reached, mid-turn refuses
+  // the call. Outermost, so a plugin hook never runs for a call the user may no longer make.
+  const tools = hooks.wrapTools(compress ? wrapToolsForCompression(all) : all).map((t) => (typeof authorityCheck !== 'function' ? t : {
+    ...t,
+    execute: async (input, ctx) => { const a = authorityCheck(); return a?.ok === false ? { error: a.message } : t.execute(input, ctx); },
+  }));
   const degraded = !cap.toolsSupported || !toolsAllowed;
   if (degraded) {
     const reason = !toolsAllowed ? 'tools_off' : 'model_lacks_tools';
@@ -237,10 +244,15 @@ export async function runProviderTurn({
     // Metered like any other call, under the connection's own provider id; best effort.
     try {
       if (totals.inputTokens || totals.outputTokens) {
-        recordUsage(db, { userId, provider: active.provider, model: active.model, source: 'api', endpoint: '/kb/providers/turn', requestId, ...totals });
+        recordUsage(db, { userId, provider: active.provider, model: active.model, source: 'api', endpoint: '/kb/providers/turn', requestId, projectId: projectId ?? null, ...totals });
       }
       if (summary?.failure?.quota) flagQuota(db, userId, active.provider, active.model);
     } catch (err) { log.warn('provider_turn_meter_failed', { message: redactWithKey(String(err?.message || err), null).slice(0, 120) }); }
+  }
+  // Session memory, as after a Claude turn: facts from this exchange, extracted on the same provider (fire and forget).
+  if (summary?.text) {
+    void (deps.persistMemory ?? persistTurnMemory)({ agentContext, userId, userMessage: message, reply: summary.text,
+      runClaude: bindRunClaude(deps.runClaude ?? runClaudeImpl, { userId, provider: active.provider, model: active.model }) }).catch(() => {});
   }
   return { ...summary, usageTotals: totals, metered: true, provider: active.provider, model: active.model, switched: pick.switched, tools: tools.map((t) => t.name), entry: catalogEntry(conn.catalogId)?.id };
   } finally {

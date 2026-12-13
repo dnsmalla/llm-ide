@@ -117,6 +117,14 @@ function metaFor(entry) {
   return entry.inlineMeta || { description: entry.name, schema: {} };
 }
 
+/**
+ * `runClaude` for a nested call made on a provider turn (a subagent, the session-memory extractor): on the turn's own
+ * provider and model, for its user, unless the caller names a provider itself (a Model routing tier).
+ */
+export function bindRunClaude(runClaude, { userId, provider, model }) {
+  return (prompt, opts = {}) => runClaude(prompt, opts.provider ? { ...opts, userId } : { ...opts, userId, provider, model });
+}
+
 /** Registry entries a provider turn mounts in `mode`. */
 function providerMountedEntries(mode, hasSubagents) {
   const allow = restrictsTools(mode) ? allowedToolNames(mode) : null;
@@ -168,7 +176,7 @@ export function buildProviderTools({ userId, agentContext: rawContext, mode, ses
     sessionId: resolveChatSessionId(turnContext),
     // ask-subagent (plugin subagents) makes its nested call on THIS turn's provider and model (ADR 0026), never quietly
     // on Claude; a Model routing tier set for subagents still wins, because the handler names its own provider then.
-    runClaude: (prompt, opts = {}) => runClaude(prompt, opts.provider ? { ...opts, userId } : { ...opts, userId, provider, model }),
+    runClaude: bindRunClaude(runClaude, { userId, provider, model }),
     userSubagents: userSet.subagents, internalSkills: { base: internalSkills.base }, subagentModel: model,
   };
   return providerMountedEntries(mode, (userSet.subagents?.size ?? 0) > 0).map((entry) => {
