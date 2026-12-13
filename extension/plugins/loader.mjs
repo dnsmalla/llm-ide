@@ -95,6 +95,24 @@ function binDeclares(dir) {
 // ('0.0.0' for a sha), the source version is what the user recognises.
 const importOrigin = (v) => (v === 'claude' || v === 'codex' ? v : null);
 
+/** A component path is one or more safe relative segments after `./`, with an optional trailing slash. */
+function componentPath(value) {
+  if (typeof value !== 'string' || !value.startsWith('./') || value.includes('\\') || value.includes('..')) return null;
+  const raw = value.slice(2);
+  if (raw.endsWith('/')) {
+    if (raw.endsWith('//')) return null;
+    return componentPathFrom(raw.slice(0, -1));
+  }
+  return componentPathFrom(raw);
+}
+
+function componentPathFrom(raw) {
+  if (!raw) return null;
+  const parts = raw.split('/');
+  if (parts.some((part) => part === '' || part === '.' || part === '..' || !/^[A-Za-z0-9._-]+$/.test(part))) return null;
+  return parts.join('/');
+}
+
 function validateClaudeManifest(raw) {
   if (!raw || typeof raw !== 'object') return { error: 'manifest is not an object' };
   const { name, version } = raw;
@@ -111,13 +129,13 @@ function validateClaudeManifest(raw) {
   for (const key of ['skills', 'commands', 'agents']) {
     const rel = raw[key];
     if (rel === undefined) continue;
-    // A trailing slash is the normal spelling in real manifests ("./skills/",
-    // Codex's own packages all use it); rejecting it left every such plugin
-    // installed but silently unloadable.
-    if (typeof rel !== 'string' || !/^\.\/[A-Za-z0-9._-]+\/?$/.test(rel) || rel.includes('..')) {
+    // A trailing slash and nested folders are the normal spelling in real manifests ("./skills/",
+    // "./.claude/skills/"); rejecting them left such plugins installed but silently unloadable.
+    const path = componentPath(rel);
+    if (path === null) {
       return { error: `component path '${key}' must be a './'-prefixed relative path without traversal` };
     }
-    components[key] = rel.slice(2).replace(/\/$/, '');
+    components[key] = path;
   }
   return {
     manifest: {

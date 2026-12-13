@@ -387,9 +387,25 @@ test('vendor: a trailing slash on a component path ("./skills/") still loads', (
   rmSync(root, { recursive: true, force: true });
 });
 
+test('vendor: a nested component path ("./.claude/skills/") loads', () => {
+  const root = newRoot();
+  const dir = join(root, 'example');
+  mkdirSync(join(dir, '.claude-plugin'), { recursive: true });
+  mkdirSync(join(dir, '.claude', 'skills', 'blender'), { recursive: true });
+  writeFileSync(join(dir, '.claude-plugin', 'plugin.json'),
+    JSON.stringify({ name: 'example', version: '1.0.0', skills: './.claude/skills/' }), 'utf8');
+  writeFileSync(join(dir, '.claude', 'skills', 'blender', 'SKILL.md'),
+    `---\nname: blender\ndescription: d\n---\nBody.`, 'utf8');
+  const { plugins, warnings } = loadPlugins({ pluginDir: root });
+  assert.equal(warnings.length, 0, warnings.join(', '));
+  assert.equal(plugins.get('example')?.skillFiles.length, 1);
+  assert.ok(plugins.get('example').skillsDir.endsWith(join('.claude', 'skills')), plugins.get('example').skillsDir);
+  rmSync(root, { recursive: true, force: true });
+});
+
 test('vendor: a path with two slashes or a traversal is still refused', () => {
   const root = newRoot();
-  for (const [name, value] of [['two', './skills//'], ['up', './../skills/'], ['abs', '/skills/']]) {
+  for (const [name, value] of [['two', './skills//'], ['up', './../skills/'], ['abs', '/skills/'], ['dot', './skills/./nested'], ['backslash', './skills\\nested']]) {
     const dir = join(root, name);
     mkdirSync(join(dir, '.claude-plugin'), { recursive: true });
     writeFileSync(join(dir, '.claude-plugin', 'plugin.json'),
@@ -397,7 +413,7 @@ test('vendor: a path with two slashes or a traversal is still refused', () => {
   }
   const { plugins, warnings } = loadPlugins({ pluginDir: root });
   assert.equal(plugins.size, 0, [...plugins.keys()].join(','));
-  assert.equal(warnings.filter((w) => w.includes('component path')).length, 3, warnings.join(' | '));
+  assert.equal(warnings.filter((w) => w.includes('component path')).length, 5, warnings.join(' | '));
   rmSync(root, { recursive: true, force: true });
 });
 
