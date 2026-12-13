@@ -8,7 +8,7 @@
 // of the project's stated values is "zero deps for the HTTP layer."
 
 import { randomBytes } from 'crypto';
-import { appendFileSync, statSync, renameSync, mkdirSync } from 'fs';
+import { appendFileSync, statSync, renameSync, mkdirSync, fstatSync, ftruncateSync, readFileSync, constants as fsConstants } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { resolveDataLayout, getDataDirOverride } from './data-dir.mjs';
@@ -48,6 +48,36 @@ function rotateOnStartup() {
   _fileBytes = 0;
 }
 rotateOnStartup();
+
+// stdout cap. In SSH server mode the desktop starts the core with `>>core.log 2>&1`, so every
+// console line lands in a file that nothing else rotates, and a server core runs for weeks.
+// LLMIDE_STDOUT_CAP_BYTES overrides the 10 MB cap (positive integer; tests use it).
+// Only a regular file that was opened for append is capped: a pipe or TTY is never touched,
+// and truncating a file without O_APPEND would leave the write offset past EOF and the next
+// write would create a hole of NUL bytes. The open flags are read from /proc (Linux only; Node
+// exposes no flags), so elsewhere the cap is off. shortcut: Linux-only, no cap on macOS dev
+// runs; upgrade by reading fcntl(F_GETFL) if a non-Linux supervised log ever needs it.
+const STDOUT_CAP_BYTES = (() => {
+  const n = Number(process.env.LLMIDE_STDOUT_CAP_BYTES);
+  return Number.isInteger(n) && n > 0 ? n : 10 * 1024 * 1024;
+})();
+const STDOUT_CHECK_EVERY = 200; // stat fd 1 once per 200 console writes, not per line
+const STDOUT_IS_APPEND_FILE = (() => {
+  try {
+    if (!fstatSync(1).isFile()) return false;
+    const m = /^flags:\s*([0-7]+)/m.exec(readFileSync('/proc/self/fdinfo/1', 'utf8'));
+    return Boolean(m) && (parseInt(m[1], 8) & fsConstants.O_APPEND) !== 0;
+  } catch { return false; }
+})();
+let _stdoutWrites = 0;
+
+function capStdoutFile() {
+  try {
+    if (fstatSync(1).size <= STDOUT_CAP_BYTES) return;
+    ftruncateSync(1, 0); // O_APPEND: the next write lands at the new end, and stderr shares this file
+    process.stdout.write(format('warn', 'log cut at cap; earlier lines were dropped', { capBytes: STDOUT_CAP_BYTES }));
+  } catch { /* never throw from logging */ }
+}
 
 function resolveLogFile() {
   // Same precedence as every other data location (core/data-dir.mjs):
@@ -148,7 +178,10 @@ function log(level, msg, fields, { persist = false } = {}) {
   const stream = lvl >= LEVELS.warn ? process.stderr : process.stdout;
   // Belt-and-braces against a synchronous throw on a broken pipe (the async
   // 'error' listener above handles the deferred case). Never let logging throw.
-  try { stream.write(format(level, msg, fields)); } catch { /* broken pipe — see above */ }
+  try {
+    if (STDOUT_IS_APPEND_FILE && ++_stdoutWrites % STDOUT_CHECK_EVERY === 0) capStdoutFile();
+    stream.write(format(level, msg, fields));
+  } catch { /* broken pipe — see above */ }
 }
 
 export const logger = {
