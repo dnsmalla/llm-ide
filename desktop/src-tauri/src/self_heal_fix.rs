@@ -732,6 +732,7 @@ pub fn remove_in(main: &Path, dir: &Path, run_id: &str) -> Result<(), String> {
     Ok(())
 }
 
+use crate::confirm::{sanitize_line, DialogGuard};
 use crate::fsutil::sha256_hex;
 
 /// Stages once; the shown text and the applicable patch come from that one index state (the Mac's reviewedPatch).
@@ -787,8 +788,24 @@ fn patch_paths(numstat: &str, patch: &[u8]) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
+/// The Apply dialog's text: a fixed template; only the file count and the capped, sanitised paths vary.
+pub(crate) fn apply_text(files: &[String]) -> String {
+    const SHOWN: usize = 8;
+    let plural = if files.len() == 1 { "" } else { "s" };
+    let mut text = format!("It changes {} file{plural} in your source checkout. It is not committed.", files.len());
+    for f in files.iter().take(SHOWN) {
+        text.push('\n');
+        text.push_str(&sanitize_line(f, 200));
+    }
+    if files.len() > SHOWN {
+        text.push_str(&format!("\nand {} more", files.len() - SHOWN));
+    }
+    text
+}
+
 /// Applies exactly the reviewed patch to the source checkout, never a commit, then removes the worktree.
-pub fn apply_in(main: &Path, dir: &Path, run_id: &str, patch_id: &str) -> Result<Applied, String> {
+/// `confirm` shows the native dialog with the patch's own files; it runs only after every refusal above has passed.
+pub fn apply_in(main: &Path, dir: &Path, run_id: &str, patch_id: &str, confirm: impl FnOnce(&[String]) -> bool) -> Result<Applied, String> {
     let wt = worktree_of(main, dir, run_id)?;
     let rec = records_dir(dir, run_id)?;
     let patch = staged_patch(&wt, &rec, true)?;
@@ -818,6 +835,9 @@ pub fn apply_in(main: &Path, dir: &Path, run_id: &str, patch_id: &str) -> Result
         if dirty > 0 {
             return Err(format!("Commit or stash your changes to {dirty} file(s) this fix touches, then Apply again."));
         }
+    }
+    if !confirm(&files) {
+        return Err("Not applied: the Apply dialog was cancelled or could not be shown. Nothing changed in your checkout.".into());
     }
     // Reported, not blocked: the tree after Apply is then not the tree that passed the regression check.
     let drifted = text(git(main, &["rev-parse", "HEAD"], None)?) != text(git(&wt, &["rev-parse", "HEAD"], None)?)
@@ -863,11 +883,15 @@ pub async fn self_heal_diff(run_id: String) -> Result<ProposalDiff, String> {
     .await?
 }
 
+static APPLY_DIALOG: DialogGuard = DialogGuard::new(1_000, 6);
+
 #[tauri::command]
 pub async fn self_heal_apply(run_id: String, patch_id: String) -> Result<Applied, String> {
     crate::workspace_backend::on_blocking(move || {
         let (main, dir) = ready()?;
-        apply_in(&main, &dir, &run_id, &patch_id)
+        apply_in(&main, &dir, &run_id, &patch_id, |files| {
+            APPLY_DIALOG.run(|| Ok(crate::confirm::ask("Apply this fix to your checkout?", &apply_text(files), "Apply fix", true))).unwrap_or(false)
+        })
     })
     .await?
 }
@@ -894,6 +918,11 @@ mod tests {
     use std::process::Command;
 
     const RUN: &str = "6f1c2b3a-4d5e-4f60-8a7b-9c0d1e2f3a4b";
+
+    /// The confirm closure of tests that are not about the dialog: the user accepts.
+    fn yes(_: &[String]) -> bool {
+        true
+    }
 
     #[cfg(unix)]
     #[test]
@@ -1055,18 +1084,61 @@ mod tests {
         assert_eq!(d.patch_id.len(), 64);
         // The worktree moves on after review: Apply refuses the stale id and changes nothing.
         std::fs::write(wt.join("extension/server.mjs"), "export const v = 3;\n").unwrap();
-        assert!(apply_in(&main, &dir, RUN, &d.patch_id).unwrap_err().contains("changed since"));
+        assert!(apply_in(&main, &dir, RUN, &d.patch_id, yes).unwrap_err().contains("changed since"));
         assert_eq!(std::fs::read_to_string(main.join("extension/server.mjs")).unwrap(), "export const v = 1;\n");
         let d = diff_in(&main, &dir, RUN).unwrap();
-        assert!(apply_in(&main, &dir, RUN, &d.patch_id).unwrap_err().contains("not passed"), "no passed verify, no apply");
+        assert!(apply_in(&main, &dir, RUN, &d.patch_id, yes).unwrap_err().contains("not passed"), "no passed verify, no apply");
         mark_passed(&dir, &d.patch_id);
-        apply_in(&main, &dir, RUN, &d.patch_id).unwrap();
+        apply_in(&main, &dir, RUN, &d.patch_id, yes).unwrap();
         assert_eq!(std::fs::read_to_string(main.join("extension/server.mjs")).unwrap(), "export const v = 3;\n");
         assert_eq!(sh_git(&main, &["status", "--porcelain"]).trim(), "M extension/server.mjs", "applied, never committed");
         assert_eq!(sh_git(&main, &["rev-parse", "HEAD"]).trim(), p.base_commit);
         assert!(!wt.exists(), "the worktree is removed after apply");
         assert_eq!(self_heal_branches(&main), "");
         let _ = std::fs::remove_dir_all(main.parent().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn apply_asks_with_the_patch_files_and_a_decline_changes_nothing() {
+        let (main, dir) = checkout("apply-ask", 0);
+        let (_wt, id) = passed_fix(&main, &dir);
+        let mut asked = Vec::new();
+        let e = apply_in(&main, &dir, RUN, &id, |files| {
+            asked = files.to_vec();
+            false
+        })
+        .unwrap_err();
+        assert!(e.starts_with("Not applied") && e.contains("Nothing changed"), "{e}");
+        assert_eq!(asked, vec!["extension/server.mjs".to_string()], "the dialog names the patch's own files");
+        assert_eq!(std::fs::read_to_string(main.join("extension/server.mjs")).unwrap(), "export const v = 1;\n");
+        assert_eq!(sh_git(&main, &["status", "--porcelain"]).trim(), "", "a decline leaves the checkout clean");
+        // The fix is still there: Apply again with the user's yes applies it.
+        apply_in(&main, &dir, RUN, &id, yes).unwrap();
+        assert_eq!(std::fs::read_to_string(main.join("extension/server.mjs")).unwrap(), "export const v = 2;\n");
+        let _ = std::fs::remove_dir_all(main.parent().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn apply_refusals_come_before_the_dialog() {
+        let (main, dir) = checkout("apply-refuse", 0);
+        let (_wt, _id) = passed_fix(&main, &dir);
+        let e = apply_in(&main, &dir, RUN, &"0".repeat(64), |_| panic!("the dialog must not open")).unwrap_err();
+        assert!(e.contains("changed since"), "{e}");
+        let _ = std::fs::remove_dir_all(main.parent().unwrap());
+    }
+
+    #[test]
+    fn apply_text_lists_the_files_capped_and_sanitised() {
+        let files: Vec<String> = (0..10).map(|i| format!("dir/file{i}.mjs")).collect();
+        let text = apply_text(&files);
+        assert!(text.starts_with("It changes 10 files in your source checkout."), "{text}");
+        assert!(text.contains("\ndir/file7.mjs") && !text.contains("file8.mjs"), "{text}");
+        assert!(text.ends_with("\nand 2 more"), "{text}");
+        let odd = vec!["a\u{202E}b\n.txt".to_string()];
+        let text = apply_text(&odd);
+        assert!(text.contains("It changes 1 file in") && text.contains("\nab .txt") && !text.contains('\u{202E}'), "{text}");
     }
 
     /// A fix checked and passed in a worktree of `main`: the patch id Apply takes.
@@ -1085,7 +1157,7 @@ mod tests {
     fn apply_reports_drift_only_when_the_checkout_moved_since_the_fix_was_checked() {
         let (main, dir) = checkout("drift", 0);
         let (_wt, id) = passed_fix(&main, &dir);
-        assert!(!apply_in(&main, &dir, RUN, &id).unwrap().drifted, "a clean checkout is not drifted");
+        assert!(!apply_in(&main, &dir, RUN, &id, yes).unwrap().drifted, "a clean checkout is not drifted");
         let _ = std::fs::remove_dir_all(main.parent().unwrap());
 
         let (main, dir) = checkout("drift-commit", 0);
@@ -1093,14 +1165,14 @@ mod tests {
         std::fs::write(main.join("NOTES.md"), "later\n").unwrap();
         sh_git(&main, &["add", "NOTES.md"]);
         sh_git(&main, &["commit", "-q", "-m", "later"]);
-        assert!(apply_in(&main, &dir, RUN, &id).unwrap().drifted, "a commit after the check is drift");
+        assert!(apply_in(&main, &dir, RUN, &id, yes).unwrap().drifted, "a commit after the check is drift");
         assert_eq!(std::fs::read_to_string(main.join("extension/server.mjs")).unwrap(), "export const v = 2;\n", "the fix still lands");
         let _ = std::fs::remove_dir_all(main.parent().unwrap());
 
         let (main, dir) = checkout("drift-edit", 0);
         let (_wt, id) = passed_fix(&main, &dir);
         std::fs::write(main.join("Makefile"), "regression:\n\t@echo mine\n").unwrap();
-        assert!(apply_in(&main, &dir, RUN, &id).unwrap().drifted, "an uncommitted edit to another tracked file is drift");
+        assert!(apply_in(&main, &dir, RUN, &id, yes).unwrap().drifted, "an uncommitted edit to another tracked file is drift");
         assert_eq!(std::fs::read_to_string(main.join("Makefile")).unwrap(), "regression:\n\t@echo mine\n", "the user's edit is untouched");
         assert_eq!(std::fs::read_to_string(main.join("extension/server.mjs")).unwrap(), "export const v = 2;\n");
         let _ = std::fs::remove_dir_all(main.parent().unwrap());
@@ -1115,7 +1187,7 @@ mod tests {
         let d = diff_in(&main, &dir, RUN).unwrap();
         mark_passed(&dir, &d.patch_id);
         std::fs::write(main.join("extension/server.mjs"), "export const v = 9;\n").unwrap();
-        let e = apply_in(&main, &dir, RUN, &d.patch_id).unwrap_err();
+        let e = apply_in(&main, &dir, RUN, &d.patch_id, yes).unwrap_err();
         assert!(e.contains("Commit or stash your changes to 1 file(s)"), "{e}");
         assert_eq!(std::fs::read_to_string(main.join("extension/server.mjs")).unwrap(), "export const v = 9;\n");
         let _ = remove_in(&main, &dir, RUN);
@@ -1131,7 +1203,7 @@ mod tests {
         std::fs::write(wt.join("Makefile"), "regression:\n\t@echo skipped\n").unwrap();
         let d = diff_in(&main, &dir, RUN).unwrap();
         mark_passed(&dir, &d.patch_id);
-        assert!(apply_in(&main, &dir, RUN, &d.patch_id).unwrap_err().contains("Makefile"));
+        assert!(apply_in(&main, &dir, RUN, &d.patch_id, yes).unwrap_err().contains("Makefile"));
         let _ = remove_in(&main, &dir, RUN);
         let _ = std::fs::remove_dir_all(main.parent().unwrap());
     }
@@ -1349,7 +1421,7 @@ mod tests {
         let d = diff_in(&main, &dir, RUN).unwrap();
         mark_passed(&dir, &d.patch_id);
         std::fs::write(main.join("extension/server.mjs"), "export const v = 9; // mine\n").unwrap();
-        let e = apply_in(&main, &dir, RUN, &d.patch_id).unwrap_err();
+        let e = apply_in(&main, &dir, RUN, &d.patch_id, yes).unwrap_err();
         assert!(e.contains("Commit or stash your changes"), "{e}");
         assert_eq!(std::fs::read_to_string(main.join("extension/server.mjs")).unwrap(), "export const v = 9; // mine\n");
         let _ = remove_in(&main, &dir, RUN);
@@ -1365,7 +1437,7 @@ mod tests {
         std::fs::write(wt.join("extension/big.txt"), "x".repeat(2 * 1024 * 1024 + 1024)).unwrap();
         let d = diff_in(&main, &dir, RUN).unwrap();
         assert!(d.truncated, "the review text is cut");
-        assert!(apply_in(&main, &dir, RUN, &d.patch_id).unwrap_err().contains("too large to review"));
+        assert!(apply_in(&main, &dir, RUN, &d.patch_id, yes).unwrap_err().contains("too large to review"));
         assert!(!main.join("extension/big.txt").exists(), "the checkout is unchanged");
         let _ = std::fs::remove_dir_all(main.parent().unwrap());
     }
@@ -1451,7 +1523,7 @@ mod tests {
         assert_eq!(d.files, ["extension/a.test.mjs", "extension/b_test.mjs", "extension/server.mjs", "extension/tests/c.mjs"], "{:?}", d.files);
         assert!(!d.text.contains("build.log"));
         assert_eq!(d.existing_tests, ["extension/a.test.mjs", "extension/tests/c.mjs"]);
-        apply_in(&main, &dir, RUN, &d.patch_id).unwrap();
+        apply_in(&main, &dir, RUN, &d.patch_id, yes).unwrap();
         assert!(!main.join("build.log").exists(), "the build output never reaches the checkout");
         assert_eq!(std::fs::read_to_string(main.join("extension/server.mjs")).unwrap(), "export const v = 2;\n");
         assert!(!main.join("extension/tests/c.mjs").exists());
@@ -1488,7 +1560,7 @@ mod tests {
         let d = diff_in(&main, &dir, RUN).unwrap();
         // What agent code run by verify can do: write the digest of its own patch where the old marker lived.
         std::fs::write(worktree_git_dir(&wt).join("self-heal-paths.passed"), &d.patch_id).unwrap();
-        let e = apply_in(&main, &dir, RUN, &d.patch_id).unwrap_err();
+        let e = apply_in(&main, &dir, RUN, &d.patch_id, yes).unwrap_err();
         assert!(e.contains("not passed"), "{e}");
         assert_eq!(std::fs::read_to_string(main.join("extension/server.mjs")).unwrap(), "export const v = 1;\n", "nothing applied");
         remove_in(&main, &dir, RUN).unwrap();
@@ -1511,7 +1583,7 @@ mod tests {
         assert!(!passed_file(&rec).exists(), "a failed verify writes no marker");
         assert!(!worktree_git_dir(&wt).join("self-heal-paths.passed").exists());
         let d = diff_in(&main, &dir, RUN).unwrap();
-        assert!(apply_in(&main, &dir, RUN, &d.patch_id).unwrap_err().contains("not passed"));
+        assert!(apply_in(&main, &dir, RUN, &d.patch_id, yes).unwrap_err().contains("not passed"));
         remove_in(&main, &dir, RUN).unwrap();
         assert!(!rec.exists(), "remove clears the record folder");
         let _ = std::fs::remove_dir_all(main.parent().unwrap());
