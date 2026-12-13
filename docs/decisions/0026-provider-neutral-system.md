@@ -76,9 +76,12 @@ Each phase ships on its own, keeps every existing test green and adds the tests 
    session memory written after the turn; project-tagged ledger. Adapter chats no longer need `LLMIDE_ROUTER`, and
    a provider chat with tools off shows a one-click hint. Test: a **parity contract** runs one request through both
    drivers with fakes and asserts the same skills, MCP servers, subagents, hooks, memory and approvals reach the model.
-3. **One provider registry.** `schema/providers/providers.json` + `providers/registry.mjs`; the hard-coded lists read
-   it. Test: every derived list equals what it replaced, and a fixture provider added to the registry appears in
-   every list.
+3. **One provider registry.** The provider catalog (`extension/server/provider-catalog.json`) is that registry: an
+   OpenAI-compatible provider is one entry, and chat, tools, skills, plugins, hooks, MCP, approvals and metering follow
+   from the shared layer ([how-to](../how-to/add-a-model-provider.md)). Z.AI (GLM) is added. A **registry contract**
+   test runs a tool-using chat on every hosted entry from its entry alone. The older built-in lists (`PROVIDERS`,
+   `API_ADAPTERS`, `MODELS_ENDPOINT`, `DEFAULT_CHAINS`, the vault key names, the UI's built-ins) serve the one-shot
+   and CLI paths; they move onto the catalog with the per-model caps and prices of phase 4.
 4. **Several providers at once.** Handoff on every provider change; per-model caps and prices from the registry for
    every provider; streaming notes and `jsonSchema` calls honour routing.
 5. **Loop, Factory and Controller on any provider.** An adapter agent step with worktree-confined file tools and the
