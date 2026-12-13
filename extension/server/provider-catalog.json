@@ -55,6 +55,17 @@
       ]
     },
     {
+      "id": "zai", "name": "Z.AI (GLM)", "baseURL": "https://api.z.ai/api/paas/v4", "keyRequired": true, "local": false,
+      "listKind": "openai", "toolsDefault": false, "toolPatterns": ["^glm-(4\\.[5-9]|[5-9](\\.\\d+)?)$"],
+      "unverifiedToolPatterns": ["^glm-(4\\.[5-9]|[5-9](\\.\\d+)?)-(air|airx|flash|x)$"],
+      "chatPatterns": ["^glm-"], "excludePatterns": ["v$", "-vision", "embedding"],
+      "docsUrl": "https://docs.z.ai",
+      "notes": "Z.AI's general endpoint. A GLM Coding Plan (https://api.z.ai/api/coding/paas/v4) or the China endpoint (https://open.bigmodel.cn/api/paas/v4) is added as an OpenAI-compatible endpoint, since a hosted entry keeps its own URL.",
+      "models": [
+        { "id": "glm-4.6", "contextWindow": 200000, "toolsSupported": true }
+      ]
+    },
+    {
       "id": "openrouter", "name": "OpenRouter", "baseURL": "https://openrouter.ai/api/v1", "keyRequired": true, "local": false,
       "listKind": "openrouter", "toolsDefault": false, "toolPatterns": [],
       "chatPatterns": [".*"], "excludePatterns": ["embedding"],

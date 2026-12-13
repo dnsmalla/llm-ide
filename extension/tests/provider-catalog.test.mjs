@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { catalogEntries, catalogEntry, isChatModel, modelCapability, TOOL_MODES } from '../server/provider-catalog.mjs';
 import { assertProviderBaseUrl } from '../server/base-url-guard.mjs';
 
-const WANT = ['openai', 'google', 'mistral', 'groq', 'deepseek', 'openrouter', 'xai', 'cerebras', 'together', 'ollama', 'openai-compatible', 'anthropic-compatible'];
+const WANT = ['openai', 'google', 'mistral', 'groq', 'deepseek', 'zai', 'openrouter', 'xai', 'cerebras', 'together', 'ollama', 'openai-compatible', 'anthropic-compatible'];
 
 test('the catalog lists every provider the plan names, once each', () => {
   const ids = catalogEntries().map((e) => e.id);
@@ -101,4 +101,13 @@ test('capability patterns: current families of the other vendors are tool-capabl
   for (const id of ['openai', 'google', 'mistral', 'groq', 'xai', 'cerebras', 'together']) {
     assert.equal(modelCapability(catalogEntry(id), 'totally-unknown-model-9').toolsSupported, false, id);
   }
+});
+
+test('Z.AI (GLM): current GLM ids get tools, -air variants are assumed, vision and old ids do not', () => {
+  const z = catalogEntry('zai');
+  assert.equal(z.baseURL, 'https://api.z.ai/api/paas/v4');
+  assert.deepEqual([modelCapability(z, 'glm-4.6').toolsSupported, modelCapability(z, 'glm-4.6').toolsSource], [true, 'catalog']);
+  assert.equal(modelCapability(z, 'glm-5.1').toolsSupported, true);
+  assert.equal(modelCapability(z, 'glm-4.5-air').toolsSource, 'pattern');
+  for (const id of ['glm-4.5v', 'glm-4', 'glm-mystery']) assert.equal(modelCapability(z, id).toolsSupported, false, id);
 });
