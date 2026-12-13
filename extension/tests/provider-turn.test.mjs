@@ -10,7 +10,7 @@ import { MockLanguageModelV3, simulateReadableStream } from 'ai/test';
 import { freshDb, fakeFetch, jsonResponse } from './provider-test-env.mjs';
 
 const conns = await import('../server/provider-connections.mjs');
-const { runProviderTurn, ProviderTurnError } = await import('../llm_agent/adapter/provider-turn.mjs');
+const { runProviderTurn, ProviderTurnError, billableTokenCap } = await import('../llm_agent/adapter/provider-turn.mjs');
 const { answerDecision } = await import('../llm_agent/sdk/decisions.mjs');
 const { flagQuota } = await import('../kb/usage.mjs');
 const { listActivity } = await import('../kb/activity.mjs');
@@ -60,6 +60,14 @@ async function turn(s, over = {}, steps = [textStep('hi')]) {
   });
   return { evs, out, made, model };
 }
+test('the per-turn USD ceiling lowers the provider turn token cap (ADR 0026)', () => {
+  assert.equal(billableTokenCap('claude-sonnet-5-5', null, null), undefined, 'no cap means no ceiling');
+  assert.equal(billableTokenCap('claude-sonnet-5-5', 500, null), 500, 'the session cap alone');
+  const usd = billableTokenCap('claude-sonnet-5-5', 1_000_000, 0.001);
+  assert.ok(usd > 0 && usd < 1_000, `a USD ceiling must be tighter than the session cap: ${usd}`);
+  assert.equal(billableTokenCap('claude-sonnet-5-5', 100, 10), 100, 'the tighter of the two wins');
+});
+
 const expectErr = async (p, code, status) => {
   await assert.rejects(p, (e) => e instanceof ProviderTurnError && e.code === code && e.status === status, code);
 };

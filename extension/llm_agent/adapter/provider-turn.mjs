@@ -6,13 +6,12 @@
 // switch is per user (settings.toolsEnabled), OFF by default; with it off the
 // classic loop keeps serving these providers exactly as before.
 //
-// Known gaps against a Claude turn, tracked for the second half of Phase 6:
-// no memory or project-context injection, no session resume (the caller sends
-// history), no compaction, budget is a step cap and a token cap, not USD.
+// Known differences from a Claude turn: no SDK session to resume (the caller sends the history), no compaction, and
+// the USD ceiling is turned into a billable-token ceiling at the model's estimated output rate (ADR 0026).
 
 import { randomUUID } from 'node:crypto';
 import { getDb } from '../../kb/db.mjs';
-import { recordUsage, flagQuota, recordRateLimits } from '../../kb/usage.mjs';
+import { recordUsage, flagQuota, recordRateLimits, estimateTurnCostUsd } from '../../kb/usage.mjs';
 import { recordActivity } from '../../kb/activity.mjs';
 import { logger } from '../../core/logger.mjs';
 import { redactWithKey } from '../../core/redact-secrets.mjs';
@@ -69,6 +68,21 @@ function userContent(kit) {
 }
 
 /**
+ * The turn's billable-token ceiling: the session cap, lowered by a per-turn USD ceiling at the model's estimated
+ * output rate. `null`/undefined means no ceiling. The estimate is deliberately the same one the ledger and the Loop
+ * adapter use; it is a guard against a runaway turn, not a billing statement.
+ */
+export function billableTokenCap(model, maxBillableTokens, maxTurnUsd) {
+  const caps = [];
+  if (Number.isFinite(maxBillableTokens) && maxBillableTokens > 0) caps.push(Math.floor(maxBillableTokens));
+  if (Number.isFinite(maxTurnUsd) && maxTurnUsd > 0) {
+    const usdPerToken = estimateTurnCostUsd(model, { outputTokens: 1_000_000 }) / 1_000_000;
+    if (usdPerToken > 0) caps.push(Math.max(1, Math.floor(maxTurnUsd / usdPerToken)));
+  }
+  return caps.length ? Math.min(...caps) : undefined;
+}
+
+/**
  * Run one provider-backed turn, emitting agent/v2 events through `onEvent`.
  * Throws ProviderTurnError for a refusal that happens BEFORE any event (switch
  * off, not connected, no key, model without tools in a tool mode).
@@ -87,7 +101,7 @@ function userContent(kit) {
  */
 export async function runProviderTurn({
   userId, provider, model, message, history, mode = 'ask', agentContext: rawAgentContext = {}, onEvent, signal, maxBillableTokens,
-  language, skills, attachments, planExecute, planWrite, planIntake, permissionMode, projectId, authorityCheck, deps = {},
+  language, skills, attachments, planExecute, planWrite, planIntake, permissionMode, projectId, authorityCheck, maxTurnUsd = null, deps = {},
 }) {
   let agentContext = rawAgentContext;
   const db = deps.db ?? getDb();
@@ -235,7 +249,8 @@ export async function runProviderTurn({
       model: chatModel,
       system: systemFor({ model: active.model, connName: conn.name, workspaceRoot: agentContext?.workspaceRoot, toolNames: tools.map((t) => t.name), parts: kit.systemParts }),
       messages: [...(compress ? compressHistory(cleanHistory(history)).messages : cleanHistory(history)), { role: 'user', content: userContent(kit) }],
-      tools, maxOutputTokens: MAX_OUTPUT_TOKENS, onEvent: sink, signal, apiKey: dispatch.apiKey, maxBillableTokens,
+      tools, maxOutputTokens: MAX_OUTPUT_TOKENS, onEvent: sink, signal, apiKey: dispatch.apiKey,
+      maxBillableTokens: billableTokenCap(active.model, maxBillableTokens, maxTurnUsd),
     });
   } finally {
     signal?.removeEventListener?.('abort', onAbort);
