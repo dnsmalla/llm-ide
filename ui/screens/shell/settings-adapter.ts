@@ -63,6 +63,7 @@ export interface SettingsAdapterDeps {
 const SKILLS_INSTALL_TEXT: Readonly<Record<string, string>> = {
   NOT_A_PROJECT: "This folder is not an LLM-IDE project yet. Use Rebuild missing folders first, then try again.",
   KIT_MISSING: "The agent skills kit is not available in this install, so there is nothing to link.",
+  PYTHON_MISSING: "Python 3 is not installed where the core runs, and the agent skills installer needs it. Install Python 3 there, then try again.",
   INVALID_PATH: "The project folder could not be read.",
   INSTALL_FAILED: "The agent skills could not be installed. Check that the project folder is writable, then try again.",
 };

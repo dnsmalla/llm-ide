@@ -143,3 +143,27 @@ test('installProjectSkills refuses unsafe exclude names', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('a machine without python3 gets its own code and a plain sentence', () => {
+  // A stand-in kit whose installer fails the way bash does when python3 is absent.
+  const kit = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-nopython-'));
+  fs.mkdirSync(path.join(kit, 'scripts'));
+  fs.writeFileSync(path.join(kit, 'registry.yaml'), 'skills: []\n');
+  fs.writeFileSync(path.join(kit, 'scripts', 'install.sh'), 'echo "install.sh: line 61: python3: command not found" >&2\nexit 127\n');
+  const dir = tempProject();
+  const prev = process.env.SKILLS_REPO;
+  process.env.SKILLS_REPO = kit;
+  try {
+    assert.throws(() => installProjectSkills({ path: dir, language: 'en' }), (err) => {
+      assert.equal(err.code, 'PYTHON_MISSING');
+      assert.match(err.message, /Python 3 is not installed/);
+      assert.doesNotMatch(err.message, /command not found|line 61/);
+      return true;
+    });
+  } finally {
+    if (prev === undefined) delete process.env.SKILLS_REPO;
+    else process.env.SKILLS_REPO = prev;
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(kit, { recursive: true, force: true });
+  }
+});

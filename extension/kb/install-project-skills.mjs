@@ -176,6 +176,14 @@ export function installProjectSkills(opts = {}) {
   }
   if (result.status !== 0) {
     const detail = (result.stderr || result.stdout || '').trim().slice(0, 800);
+    // The kit's installer is a Python program. A machine without python3 (a minimal Linux server) fails with the
+    // shell's "command not found", which tells the user nothing, so that case gets its own code and sentence.
+    if (result.status === 127 && /python3: (command )?not found/.test(detail)) {
+      const err = new Error(
+        'Python 3 is not installed, and the agent skills installer needs it. Install Python 3 on the machine the core runs on, then try again.');
+      err.code = 'PYTHON_MISSING';
+      throw err;
+    }
     const err = new Error(
       `skills install exited ${result.status}${detail ? `: ${detail}` : ''}`);
     err.code = 'INSTALL_FAILED';

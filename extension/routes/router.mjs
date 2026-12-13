@@ -519,7 +519,7 @@ export async function handleKB(req, res) {
         const code = err?.code || 'INSTALL_FAILED';
         const status =
           code === 'INVALID_PATH' || code === 'NOT_A_PROJECT' || code === 'INVALID_EXCLUDE' ? 400
-          : code === 'PATH_NOT_FOUND' || code === 'KIT_MISSING' ? 404
+          : code === 'PATH_NOT_FOUND' || code === 'KIT_MISSING' || code === 'PYTHON_MISSING' ? 404
           : 500;
         sendJSON(res, status, { error: { code, message: err.message } });
       }
