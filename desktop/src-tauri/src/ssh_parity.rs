@@ -14,7 +14,7 @@
 //   core process, capture, OS open, this Mac's link to the server). Each entry carries its reason.
 // - SSH_NOT_YET: a real gap. The command touches local project files or processes and has
 //   no SSH path yet. This is an allow-list that later tasks shrink. A command that calls
-//   `refuse_in_ssh_mode` stays here (or in MAC_ONLY) until it moves to SHARED.
+//   `refuse_in_ssh_mode` (or `require_local_mode`, which also refuses hub mode) stays here (or in MAC_ONLY) until it moves to SHARED.
 //
 // NOTE: the lists are plain string-literal arrays, one entry per line, so the
 // TypeScript parity test can read them with a regex. Keep that exact form.

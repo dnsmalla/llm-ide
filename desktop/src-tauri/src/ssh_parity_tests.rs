@@ -105,6 +105,34 @@ fn refusals_match_not_yet() {
     }
 }
 
+/// Commands that act on this computer's folders and apps. The UI never calls them in hub mode, and the host refuses
+/// hub mode too (`require_local_mode`, like the file commands), not only SSH mode.
+#[test]
+fn local_project_and_reveal_commands_refuse_hub_mode_too() {
+    let sources = source_files();
+    for name in ["project_open", "project_open_recent", "project_create", "reveal_in_os"] {
+        // The async fn is the Tauri command; a same-named helper elsewhere (workspace_backend) is not checked here.
+        let command = format!("async fn {name}(");
+        let bodies: Vec<&str> = sources.iter().filter(|source| source.contains(&command)).flat_map(|source| fn_bodies(source, name)).collect();
+        assert!(!bodies.is_empty(), "`{name}` is not in src/");
+        for body in bodies {
+            assert!(body.contains("core_host::require_local_mode()"), "`{name}` must refuse hub mode too");
+            assert!(!body.contains("refuse_in_ssh_mode"), "`{name}` still uses the SSH-only gate");
+        }
+    }
+}
+
+#[test]
+fn hub_and_ssh_modes_fail_the_local_gate_with_their_codes() {
+    let _mode = crate::core_host::process_mode_guard();
+    for (value, code) in [(1u8, "remote_mode"), (2, "ssh_mode")] {
+        crate::core_host::set_process_mode(value);
+        assert_eq!(crate::core_host::require_local_mode().unwrap_err().code, code);
+    }
+    crate::core_host::set_process_mode(0);
+    assert!(crate::core_host::require_local_mode().is_ok());
+}
+
 #[test]
 fn mac_only_has_reasons() {
     for (name, reason) in MAC_ONLY {
