@@ -24,6 +24,7 @@ import { logger } from '../core/logger.mjs';
 import { getTierRoutingConfig, ROUTING_TIERS } from '../server/tier-routing.mjs';
 import { resolveCustomProviderDispatch, providerApiKey, providerHasCli, isDecisionOnlyProvider } from './providers.mjs';
 import { cliHealth, awaitCliProbes, routeFailure } from './route-health.mjs';
+import { engineOf } from '../core/provider-driver.mjs';
 
 const log = logger.child({ component: 'tier-routing' });
 
@@ -114,17 +115,17 @@ function featureReason(feature, route, via) {
 }
 
 /**
- * Why the Agent SDK engine (Loop agent steps, Agent-engine chats) cannot run
- * `route`, or null when it can. Mirrors llm_agent/sdk/engine.mjs
- * resolveAgentEngineAuth (which providers/ may not import): first-party
- * Anthropic always (its own auth ladder), a custom provider only with an
- * Anthropic-compatible endpoint and a key, nothing else.
+ * Why an agent step (Loop agent steps, agent chats) cannot run `route`, or null when it can: first-party Anthropic
+ * always (its own auth ladder); a catalog connection (`custom:cat-…`) on the provider adapter's Loop step (ADR 0026
+ * phase 5); another custom provider only with an Anthropic-compatible endpoint and a key, as
+ * llm_agent/sdk/engine.mjs resolveAgentEngineAuth requires (providers/ may not import it); nothing else.
  */
 function agentUnusableReason(route, userId, db) {
   if (route.provider === 'anthropic') return null;
   if (route.provider.startsWith('custom:')) {
     const r = resolveCustomProviderDispatch(route.provider, userId, db);
     if (r.error) return r.error;
+    if (engineOf(route.provider) === 'adapter') return null;
     return r.anthropicBaseUrl ? null : 'not_agent_capable';
   }
   return 'not_agent_capable';

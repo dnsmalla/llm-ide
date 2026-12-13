@@ -1466,6 +1466,17 @@ test('route: a provider refusal answers 400 with its own code', async () => {
   }
 });
 
+test('route: a catalog provider runs the provider Loop step, never the Claude engine (ADR 0026 phase 5)', async () => {
+  // No injected runner: the route itself picks the step. A connection this user does not have is refused by the
+  // provider step with its own code; the Claude engine would have answered PROVIDER_UNAVAILABLE instead.
+  const res = makeRes();
+  await handleLoopAgentRoutes(
+    makeReq({ body: { message: 'fix', repoRoot: REPO, provider: 'custom:cat-groq', model: 'llama-3.3-70b-versatile' }, user }), res, { userId: user.id }, {},
+  );
+  assert.equal(res.statusCode, 400, res._body);
+  assert.equal(res.json().error.code, 'PROVIDER_NOT_CONNECTED');
+});
+
 test('route: a gateway step is metered under the provider that ran, not anthropic', async () => {
   const db = getDb();
   const u = newUser();

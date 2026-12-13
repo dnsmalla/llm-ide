@@ -14,11 +14,13 @@
 //
 // `role` (API v147): with neither model nor provider, the run takes that Settings → Model routing role's tier
 // (default loop; an unset role takes Standard; API v160: "plan" = the steps that write a plan; API v180: "review" = the
-// steps that judge a step or a run), when it can run on the Claude engine; else the SDK default.
+// steps that judge a step or a run), when an agent step can run it; else the SDK default.
 //
-// `provider` (API v66, the Mac's Loop tier route): "anthropic" or an
-// Anthropic-compatible "custom:<id>" (one with an anthropicBaseURL). Absent =
-// first-party Anthropic, exactly as before. The engine resolves it with the
+// `provider` (API v66, the Mac's Loop tier route): "anthropic", an
+// Anthropic-compatible "custom:<id>" (one with an anthropicBaseURL), or a catalog
+// connection "custom:cat-<id>", which runs on the provider adapter's Loop step
+// (llm_agent/adapter/loop-turn.mjs, ADR 0026 phase 5). Absent = first-party
+// Anthropic, exactly as before. The Claude engine resolves its provider with the
 // v2 chat's gate (resolveAgentEngineAuth) before anything spawns; a refusal
 // answers 400 { error: { code: PROVIDER_UNAVAILABLE | PROVIDER_NOT_AGENT_CAPABLE } }.
 // The run is metered under the provider that ran.
@@ -46,6 +48,7 @@ import { randomUUID } from 'node:crypto';
 import { AGENT_SDK_PROVIDER, MAX_LOOP_MESSAGE_CHARS } from '../llm_agent/sdk/constants.mjs';
 import { recordUsage, pickMainModelRow } from '../kb/usage.mjs';
 import { AGENT_FEATURES, resolveAgentRoute } from '../providers/tier-routing.mjs';
+import { engineOf } from '../core/provider-driver.mjs';
 import { getDb, recordToolEvents } from '../kb/db.mjs';
 import { beginAgentRun, runTotals } from '../kb/agent-runs.mjs';
 import { CHECK_CHANNEL_RE, CHECK_POLL_WAIT_MS, answerCheck, checkChannelInUse, nextCheck, openCheckChannel } from '../server/loop-check-channels.mjs';
@@ -68,7 +71,12 @@ const MAX_SKILL_IDS = 5;
 const MAX_PROVIDER_CHARS = 128;
 // resolveAgentEngineAuth's refusals — the caller's choice of provider, not an
 // engine failure, so they are a 400 with the code kept (as agent-v2.mjs does).
-const PROVIDER_ERROR_CODES = new Set(['PROVIDER_NOT_AGENT_CAPABLE', 'PROVIDER_UNAVAILABLE']);
+// The Claude engine's refusals, then the provider Loop step's (llm_agent/adapter/loop-turn.mjs): each is the caller's
+// choice of provider or setting, answered 400 with its own code and message.
+const PROVIDER_ERROR_CODES = new Set([
+  'PROVIDER_NOT_AGENT_CAPABLE', 'PROVIDER_UNAVAILABLE',
+  'PROVIDER_NOT_CONNECTED', 'PROVIDER_NO_KEY', 'PROVIDER_TOOLS_OFF', 'PROVIDER_MODEL_NO_TOOLS', 'PROVIDER_BLOCKED',
+]);
 const MIN_TIMEOUT_MS = 1_000;
 // API 171: the largest outputSchema (its JSON text) a run accepts.
 const MAX_OUTPUT_SCHEMA_BYTES = 16384;
@@ -309,7 +317,11 @@ export async function handleLoopAgentRoutes(req, res, { userId } = {}, deps = {}
     });
     return true;
   }
-  const runAgent = deps.runAgent ?? engine.runLoopAgent;
+  // A catalog provider runs the step on the provider adapter (ADR 0026 phase 5): the same contract, tools and
+  // confinement as the Claude engine's step, never the Agent SDK. Lazy, like the engine.
+  const runAgent = deps.runAgent ?? (engineOf(provider) === 'adapter'
+    ? (await import('../llm_agent/adapter/loop-turn.mjs')).runProviderLoopAgent
+    : engine.runLoopAgent);
   const validateRoot = deps.validateRoot ?? engine.validateLoopRepoRoot;
 
   const rootCheck = validateRoot(userId, body.repoRoot);

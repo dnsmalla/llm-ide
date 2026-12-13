@@ -139,3 +139,14 @@ test('streaming notes follow Model routing like the buffered path (ADR 0026)', a
   assert.equal((fn.match(/routeFallback \}\)/g) || []).length, 2, 'both buffered fallbacks keep the route\'s one retry on the default');
 });
 
+test('a catalog connection can run the Loop, Plan and Review roles (ADR 0026 phase 5)', async () => {
+  const s = setup();
+  const { syncTierRouting } = await import('../server/tier-routing.mjs');
+  const { resolveAgentRoute, tierRoutingStatus } = await import('../providers/tier-routing.mjs');
+  syncTierRouting({ tiers: { standard: { provider: s.provider, model: 'deepseek-flash' } }, features: { loop: 'standard', review: 'standard' } }, s.a, s.db);
+  assert.deepEqual(resolveAgentRoute(s.a, 'loop', s.db), { provider: s.provider, model: 'deepseek-flash', tier: 'standard' });
+  assert.deepEqual(resolveAgentRoute(s.a, 'review', s.db)?.provider, s.provider);
+  assert.equal(tierRoutingStatus(s.a, s.db).featureStatus.loop.usable, true, 'Settings shows the role as usable');
+  assert.equal(resolveAgentRoute(s.b, 'loop', s.db), null, 'a user without that connection keeps the engine default');
+});
+
