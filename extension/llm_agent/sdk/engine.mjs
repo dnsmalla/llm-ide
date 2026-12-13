@@ -57,8 +57,7 @@ import { isBareGreeting } from '../memory/memory-extract.mjs';
 import { neutralizePromptFences } from '../../core/utils.mjs';
 import { getDb } from '../../kb/db.mjs';
 import { recordModelFacts } from '../../kb/model-facts.mjs';
-import { usdCapForModel, remainingMonthlyUsd, getLimits } from '../../kb/usage.mjs';
-import { remainingMonthlyUsdForProject } from '../../kb/project-usage.mjs';
+import { getLimits } from '../../kb/usage.mjs';
 import { config } from '../../core/config.mjs';
 import { nativePluginsEnabled, pushOffProviders } from '../../kb/user.mjs';
 import { isGitPushCommand, pushOffMessage } from '../../core/git-push-command.mjs';
@@ -81,6 +80,7 @@ import { NETWORK_TOOL, networkHost } from '../../kb/tool-permissions.mjs';
 import { runBashGate, writePathGate, isLearnedKnowledgePath, mentionsLearnedKnowledge } from '../tools/gates.mjs';
 import { AGENT_SDK_PROVIDER, RESERVED_MCP_NAME } from './constants.mjs';
 import { buildTurnKit, PROJECT_FACTS_CHARS } from '../turn/turn-kit.mjs';
+import { resolveMaxBudgetUsd } from '../turn/turn-budget.mjs';
 import { approvalPolicy } from '../turn/approval-policy.mjs';
 import { resolveAnthropicKey, agentSdkHomeFor } from './auth.mjs';
 import { requireClaudeExecutable, invalidateClaudePath } from '../../providers/claude-path.mjs';
@@ -851,7 +851,6 @@ export function usageOnly(rows) {
 // at a zero budget, so the resolved budget never goes below this floor: the
 // first hop can finish; the route-entry clamp still refuses a new turn at or
 // over the cap.
-const TURN_BUDGET_FLOOR_USD = 0.01;
 
 /** The turn's USD budget: the user's, lowered to the client's ceiling when that is a valid lower number (finite, above zero). */
 export function capTurnBudget(userBudgetUsd, maxTurnUsd) {
@@ -860,30 +859,8 @@ export function capTurnBudget(userBudgetUsd, maxTurnUsd) {
   return userBudgetUsd == null || ceiling < userBudgetUsd ? ceiling : userBudgetUsd;
 }
 
-export function resolveMaxBudgetUsd(userId, model, {
-  usdCap = usdCapForModel,
-  remaining = remainingMonthlyUsd,
-  remainingForProject = remainingMonthlyUsdForProject,
-  provider = AGENT_SDK_PROVIDER,
-  projectId = null,
-} = {}) {
-  // `provider` is the id the turn actually runs on: first-party Anthropic by
-  // default, or an Anthropic-compatible `custom:<uuid>` (whose limits chain is
-  // empty today, so usdCapForModel answers null and only the member month caps it).
-  // `projectId` adds the project's remaining cap (R-034 #6): the turn may spend
-  // only the smallest of the per-model cap, the member's month and the project's month.
-  const db = getDb();
-  const perQuery = usdCap(db, userId, provider, typeof model === 'string' && model ? model : null);
-  const leftThisMonth = remaining(db, userId);
-  const leftProject = projectId ? remainingForProject(db, userId, projectId) : null;
-  if (perQuery == null && leftThisMonth == null && leftProject == null) return null; // no cap at all
-  const bounded = Math.min(
-    perQuery ?? Number.POSITIVE_INFINITY,
-    leftThisMonth ?? Number.POSITIVE_INFINITY,
-    leftProject ?? Number.POSITIVE_INFINITY,
-  );
-  return Math.max(TURN_BUDGET_FLOOR_USD, bounded);
-}
+// resolveMaxBudgetUsd lives in turn/turn-budget.mjs (SDK-free, shared with the provider Loop step); re-exported.
+export { resolveMaxBudgetUsd };
 
 // Native tools outside the gated roster (and any unknown tool) stay denied —
 // a deny with a reason reads better to the model than a silent hang.
