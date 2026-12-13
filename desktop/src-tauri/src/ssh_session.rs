@@ -20,7 +20,7 @@ use crate::fs_ops::FsError;
 use crate::remote::RawOutput;
 use crate::ssh_askpass::{grant, AskpassGrant};
 use crate::ssh_server_scripts::{
-    busy_error, check_probe, glibc_is_below_standard, install_stdin, parse_busy, parse_core_state, parse_install_failure,
+    busy_error, check_probe, glibc_is_below_standard, BUSY_CODE, install_stdin, parse_busy, parse_core_state, parse_install_failure,
     parse_probe, parse_rollback, parse_start_failure, parse_stop, start_stdin, valid_release_name, BUSY, ClaudeState,
     CoreState, Probe, INSTALL, PROBE, ROLLBACK, START, START_BUSY, STANDARD_GLIBC, STATUS, STOP, UNINSTALL,
 };
@@ -411,13 +411,18 @@ fn replace_core(link: &Link<'_>, input: &ConnectInput<'_>, replacement: &Replace
 }
 
 /// Runs [`fail_update`] and returns the error to report: always the start failure, which is what the user has to act
-/// on. When the rollback was refused by the start lock the message says so, because `current` then still names the
-/// release that failed.
+/// on. When the rollback did not repoint `current` the message says so, because `current` then still names the
+/// release that failed; the busy case names the other action, every other case gets the plain note.
 fn after_failed_update(link: &Link<'_>, input: &ConnectInput<'_>, replacement: &Replacement, failure: FsError) -> FsError {
     match fail_update(link, input, replacement) {
         Ok(()) => failure,
-        Err(_) => FsError {
+        // The busy note is the only reason that names another action; any other refusal gets the plain note.
+        Err(e) if e.code == BUSY_CODE => FsError {
             message: format!("{} The previous version was not put back, because another action was running on the server.", failure.message),
+            ..failure
+        },
+        Err(_) => FsError {
+            message: format!("{} The previous version was not put back.", failure.message),
             ..failure
         },
     }
@@ -425,8 +430,8 @@ fn after_failed_update(link: &Link<'_>, input: &ConnectInput<'_>, replacement: &
 
 /// Undoes a failed update: stop the new core, repoint `current` at the previous release, and when a core was
 /// running before, start that release again. Best effort: the start failure is the caller's to report. The one
-/// error returned is a ROLLBACK refused by the start lock, which leaves `current` on the new release, so the
-/// previous release is not started and the caller reports the busy answer.
+/// error returned is a ROLLBACK that did not repoint `current` (refused by the start lock, failed, or no result), which
+/// leaves `current` on the new release, so the previous release is not started and the caller reports the start failure.
 fn fail_update(link: &Link<'_>, input: &ConnectInput<'_>, replacement: &Replacement) -> Result<(), FsError> {
     let Some(previous) = replacement.previous.as_deref() else {
         // An in-place replacement whose core started but never answered: the new release is the broken one and
@@ -594,7 +599,8 @@ fn stop_core(link: &Link<'_>) -> Result<(), FsError> {
 }
 
 /// Best effort after a failed replacement: a transport failure is ignored, as the start failure is what the caller
-/// reports. A ROLLBACK that the start lock refused is not ignored: nothing was repointed, and the caller must know.
+/// reports. A ROLLBACK that answers without a finished result (busy, failed, or no marker) is not ignored: nothing
+/// was repointed, and the caller must know.
 fn roll_back(link: &Link<'_>) -> Result<(), FsError> {
     let _ = stop_core(link);
     match link.run(ROLLBACK, None) {
@@ -2012,6 +2018,37 @@ pub(crate) mod tests {
             vec!["probe", "status", "busy", "install", "stop", "start", "stop", "rollback"],
             "the previous release is not started after a refused rollback"
         );
+    }
+
+    #[test]
+    fn a_rollback_that_did_not_finish_reports_the_start_failure_with_the_plain_note() {
+        // ROLLBACK failed for a reason other than busy (-failed), or printed no result at all: `current` was not
+        // repointed, so the message says the previous version was not put back, and no old release is started.
+        for (tag, rollback) in [("rollback-failed", "__LLMIDE_ROLLBACK__=-failed\n"), ("rollback-silent", "")] {
+            let scratch = Scratch::new(tag);
+            let ep = key_endpoint();
+            record_running_core(&scratch, &ep, OLD);
+            let fake = FakeExec::new(vec![
+                probe_out("1.0.0"),
+                state_out(3460, OLD, "1.0.0"),
+                ok(BUSY_IDLE),
+                ok(INSTALL_OK),
+                ok(STOP_OK),
+                start_failed("exited"),
+                ok(STOP_OK),
+                ok(rollback),
+            ]);
+            let silent = |_: u16| None;
+            let err = expect_err(connect_with(&fake, &silent, input(&ep, &scratch, None), &|| Some(3456)));
+            assert_eq!(err.code, "SSH_START_FAILED", "{tag}");
+            assert!(err.message.ends_with(" The previous version was not put back."), "{tag}: {}", err.message);
+            assert!(!err.message.contains("another action was running"), "{tag}: {}", err.message);
+            assert_eq!(
+                fake.names(),
+                vec!["probe", "status", "busy", "install", "stop", "start", "stop", "rollback"],
+                "{tag}: the previous release is not started after a rollback that did not finish"
+            );
+        }
     }
 
     #[test]

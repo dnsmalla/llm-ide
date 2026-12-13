@@ -730,9 +730,11 @@ case "$LOCK_RC" in
   # Busy: another script holds the lock, so `current` is left as it is. The value starts with `-`, which no release
   # name can, so it is never mistaken for the release that a rollback names.
   1) printf '__LLMIDE_ROLLBACK__=-busy\n'; exit 1 ;;
-  *) exit 1 ;;
+  # The lock folder could not be created for another reason, so `current` is untouched; say so rather than go silent.
+  *) printf '__LLMIDE_ROLLBACK__=-failed\n'; exit 1 ;;
 esac
-hold_start_lock || exit 1
+# A holder file that cannot be written removes the lock; report that as a failure, not as a silent exit.
+hold_start_lock || { printf '__LLMIDE_ROLLBACK__=-failed\n'; exit 1; }
 CUR=$(readlink "$ROOT/current" 2>/dev/null || true)
 CUR=${CUR##*/}
 TARGET=""
@@ -1146,13 +1148,17 @@ pub fn parse_install_failure(stdout: &str) -> Option<&'static str> {
     }
 }
 
-/// Parses the `__LLMIDE_ROLLBACK__` marker printed by [`ROLLBACK`]. `busy` means another script holds the start lock,
-/// so `current` was not repointed and the caller must not start the release it expected to return to. Any other
-/// value is the release name that was rolled back to, which the caller does not need.
+/// Parses the `__LLMIDE_ROLLBACK__` marker printed by [`ROLLBACK`]. `none` means there was no other release to return
+/// to, and a valid release name means `current` was repointed to it; both are Ok. `-busy` means another script holds
+/// the start lock. `-failed` means the lock could not be taken or held for another reason. Both leave `current` as it
+/// was, so the caller must not start the release it expected to return to. No marker, an empty value or any other
+/// text means the script did not run to its end, and is reported the same way as `-failed`.
 pub fn parse_rollback(stdout: &str) -> Result<(), FsError> {
     match marker(stdout, "ROLLBACK") {
+        Some("none") => Ok(()),
         Some("-busy") => Err(busy_error()),
-        _ => Ok(()),
+        Some(v) if valid_release_name(v) => Ok(()),
+        _ => Err(herr("SSH_ROLLBACK_FAILED", "the server did not report a rollback result")),
     }
 }
 
@@ -1463,6 +1469,20 @@ mod tests {
         assert!(!valid_release_name("a/b"));
         assert!(!valid_release_name("a b"));
         assert!(!valid_release_name(&"a".repeat(65)));
+    }
+
+    #[test]
+    fn parse_rollback_accepts_only_a_finished_result() {
+        // A finished script: no other release (none) or the release it repointed to.
+        parse_rollback("__LLMIDE_ROLLBACK__=none\n").expect("none");
+        parse_rollback("__LLMIDE_ROLLBACK__=2.0.0\n").expect("a release name");
+        // The lock refused it: busy, or any other reason it could not take or hold the lock (failed).
+        assert_eq!(parse_rollback("__LLMIDE_ROLLBACK__=-busy\n").expect_err("busy").code, BUSY_CODE);
+        assert_eq!(parse_rollback("__LLMIDE_ROLLBACK__=-failed\n").expect_err("failed").code, "SSH_ROLLBACK_FAILED");
+        // No marker at all, an empty value, or text that is not a release name: the script did not finish.
+        assert_eq!(parse_rollback("").expect_err("no marker").code, "SSH_ROLLBACK_FAILED");
+        assert_eq!(parse_rollback("__LLMIDE_ROLLBACK__=\n").expect_err("empty").code, "SSH_ROLLBACK_FAILED");
+        assert_eq!(parse_rollback("__LLMIDE_ROLLBACK__=a b\n").expect_err("not a name").code, "SSH_ROLLBACK_FAILED");
     }
 
     #[cfg(unix)]
@@ -2547,6 +2567,22 @@ http.createServer((req, res) => {
             assert!(!lock.exists(), "{name} left the reclaimed lock behind");
             let _ = std::fs::remove_dir_all(home.parent().expect("base"));
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rollback_says_failed_when_the_lock_cannot_be_created() {
+        // A regular file where the lock folder goes: mkdir fails and the path is not a folder, so the lock is neither
+        // taken nor busy. ROLLBACK must say so and leave `current` on 2.0.0.
+        let home = lock_home("rollback-failed");
+        let root = home.join(".llmide-server");
+        std::fs::write(lock_dir_of(&home), "not a folder\n").expect("lock file");
+        let (ok, out) = run_sh(ROLLBACK, &home, b"");
+        assert!(!ok, "{out}");
+        assert!(out.contains("__LLMIDE_ROLLBACK__=-failed"), "{out}");
+        assert_eq!(out.matches("__LLMIDE_").count(), 1, "one result only: {out}");
+        assert_eq!(std::fs::read_link(root.join("current")).expect("current"), root.join("releases/2.0.0"), "current moved");
+        let _ = std::fs::remove_dir_all(home.parent().expect("base"));
     }
 
     /// The start time of this test process, as field 22 of /proc/self/stat (the 20th field after the command name).
