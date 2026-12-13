@@ -98,6 +98,11 @@ fn helper_exe() -> std::io::Result<std::path::PathBuf> {
 /// Postconditions: the listener is bound to `127.0.0.1` on an ephemeral port. It closes after one
 /// successful answer, after 60 s without one, or when the grant is dropped.
 pub fn grant(secret: &str) -> std::io::Result<AskpassGrant> {
+    start(secret, CLIENT_IO_TIMEOUT)
+}
+
+/// [`grant`] with the per-client budget given, so tests can use a short one.
+fn start(secret: &str, client_budget: Duration) -> std::io::Result<AskpassGrant> {
     let token = crate::fsutil::random_hex(32).map_err(std::io::Error::other)?;
     let helper = helper_exe()?;
     let listener = TcpListener::bind(("127.0.0.1", 0))?;
@@ -109,7 +114,7 @@ pub fn grant(secret: &str) -> std::io::Result<AskpassGrant> {
     let worker_token = token.clone();
     let worker_secret = secret.as_bytes().to_vec();
     let worker = std::thread::spawn(move || {
-        serve(listener, &worker_token, worker_secret, &worker_stop);
+        serve(listener, &worker_token, worker_secret, &worker_stop, client_budget);
     });
     Ok(AskpassGrant { addr, token, helper, stop, worker: Some(worker) })
 }
@@ -118,12 +123,12 @@ pub fn grant(secret: &str) -> std::io::Result<AskpassGrant> {
 ///
 /// The secret is owned here and wiped on every exit path, so it outlives the grant only in memory
 /// that this thread has already zeroed.
-fn serve(listener: TcpListener, token: &str, mut secret: Vec<u8>, stop: &AtomicBool) {
+fn serve(listener: TcpListener, token: &str, mut secret: Vec<u8>, stop: &AtomicBool, client_budget: Duration) {
     let deadline = Instant::now() + ACCEPT_TIMEOUT;
     while !stop.load(Ordering::SeqCst) && Instant::now() < deadline {
         match listener.accept() {
             Ok((stream, _)) => {
-                if answer_if_authorised(stream, token, &secret) {
+                if answer_if_authorised(stream, token, &secret, client_budget) {
                     break;
                 }
             }
@@ -139,14 +144,14 @@ fn serve(listener: TcpListener, token: &str, mut secret: Vec<u8>, stop: &AtomicB
 /// A wrong or malformed token closes the connection without a byte of secret and returns `false`,
 /// so the real helper can still arrive. Comparison is constant-time to keep the token unguessable
 /// by timing.
-fn answer_if_authorised(mut stream: TcpStream, token: &str, secret: &[u8]) -> bool {
+fn answer_if_authorised(mut stream: TcpStream, token: &str, secret: &[u8], budget: Duration) -> bool {
     // Accepted sockets inherit the listener's nonblocking flag on macOS; the handshake needs blocking reads.
     if stream.set_nonblocking(false).is_err() {
         return false;
     }
-    let _ = stream.set_read_timeout(Some(CLIENT_IO_TIMEOUT));
-    let _ = stream.set_write_timeout(Some(CLIENT_IO_TIMEOUT));
-    let Some(presented) = read_token_line(&mut stream) else {
+    let deadline = Instant::now() + budget;
+    let _ = stream.set_write_timeout(Some(budget));
+    let Some(presented) = read_token_line(&mut stream, deadline) else {
         return false;
     };
     if !crate::core_host::ct_eq(&presented, token) {
@@ -158,11 +163,18 @@ fn answer_if_authorised(mut stream: TcpStream, token: &str, secret: &[u8]) -> bo
     true
 }
 
-/// Reads up to the first newline, bounded by `MAX_TOKEN_LINE`. `None` on EOF, error or overlong input.
-fn read_token_line(stream: &mut TcpStream) -> Option<String> {
+/// Reads up to the first newline, bounded by `MAX_TOKEN_LINE` and by `deadline` for the whole line. `None` on EOF,
+/// error, overlong input or running out of time.
+fn read_token_line(stream: &mut TcpStream, deadline: Instant) -> Option<String> {
     let mut line = Vec::with_capacity(72);
     let mut byte = [0u8; 1];
     loop {
+        // Each read waits only for what is left: a fixed per-read timeout restarts on every byte.
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return None;
+        }
+        stream.set_read_timeout(Some(left)).ok()?;
         if stream.read(&mut byte).ok()? == 0 {
             return None;
         }
@@ -324,6 +336,40 @@ mod tests {
         assert_eq!(helper_exe().unwrap(), PathBuf::from("/opt/llmide/askpass-helper"));
         std::env::remove_var(KEY);
         assert_eq!(helper_exe().unwrap(), std::env::current_exe().unwrap());
+    }
+
+    #[test]
+    fn slow_client_is_cut_off_at_its_budget() {
+        // Each byte arrives well inside the budget, but the whole line does not: it gets no secret, and the loop
+        // then serves a correct client.
+        let g = start("hunter2", Duration::from_secs(1)).unwrap();
+        let (addr, token) = addr_and_token(&g);
+        let mut slow = TcpStream::connect(&addr).unwrap();
+        slow.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        for byte in format!("{token}\n").as_bytes() {
+            if slow.write_all(&[*byte]).is_err() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(60));
+        }
+        let mut out = Vec::new();
+        let _ = slow.read_to_end(&mut out);
+        assert!(out.is_empty(), "a client past its budget got an answer");
+        assert_eq!(fetch_secret(&addr, &token), b"hunter2");
+    }
+
+    #[test]
+    fn drop_returns_within_the_budget_while_a_slow_client_is_connected() {
+        let g = start("hunter2", Duration::from_secs(1)).unwrap();
+        let (addr, token) = addr_and_token(&g);
+        let mut slow = TcpStream::connect(&addr).unwrap();
+        slow.write_all(&token.as_bytes()[..1]).unwrap();
+        // Let the listener accept this client and start waiting on the rest of its line.
+        std::thread::sleep(Duration::from_millis(100));
+        let started = Instant::now();
+        drop(g);
+        assert!(started.elapsed() < Duration::from_secs(2), "drop waited {:?} for a slow client", started.elapsed());
+        drop(slow);
     }
 
     #[test]
