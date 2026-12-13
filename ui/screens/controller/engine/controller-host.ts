@@ -11,7 +11,7 @@ import { core } from "../../shell/runtime";
 import { setTheme } from "../../shell/theme.ts";
 import { validateCron } from "../../autotasks/native/cron.ts";
 import { chatRuntime } from "../../chat/surface";
-import { cancelTurn } from "../../chat/route";
+import { cancelTurn, loadTierRouting, roleRoute } from "../../chat/route";
 import { claimSession } from "../../chat/surface-sessions";
 import { buildCatalogItems } from "../../chat/slash/items";
 import { assistantText, type AssistantMessage, type ChatState, type Message } from "../../chat/state";
@@ -195,6 +195,9 @@ function agentViewOf(state: ChatState): AgentChatView {
 
 /** The desktop Chat runtime as an agent step uses it. The runtime is read per call, so nothing loads at boot. */
 function agentChatFor(projectRoot: string): AgentChat {
+  // The provider and model each step chat runs on: Settings → Tiers & Roles' Loop role, read when the chat is made
+  // (ADR 0026), so a step can run on any provider; none set or usable keeps the default model.
+  const routes = new Map<string, { provider: string; model: string }>();
   return {
     create: async (title) => {
       // The chat runtime sends a turn in the root it was last told; the Controller names its own before the first turn.
@@ -203,6 +206,8 @@ function agentChatFor(projectRoot: string): AgentChat {
       rt.root.current = projectRoot;
       const session = await rt.store.createSession({ title, projectId: await projectIdFor(projectRoot), mode: "execute" });
       claimSession("chat", session.id);
+      const route = roleRoute(await loadTierRouting(rt.transport), "loop");
+      if (route) routes.set(session.id, route);
       return session.id;
     },
     send: (chatId, prompt, maxTurnUsd) => {
@@ -210,7 +215,7 @@ function agentChatFor(projectRoot: string): AgentChat {
       if (projectStore.getSnapshot().project?.root !== projectRoot) throw new Error("The project changed; run the goal again.");
       const rt = chatRuntime("chat");
       rt.root.current = projectRoot; // the chat runtime's root may have drifted since create
-      rt.controller.send(chatId, prompt, { mode: "execute", permissionMode: "ask", maxTurnUsd });
+      rt.controller.send(chatId, prompt, { mode: "execute", permissionMode: "ask", maxTurnUsd, ...routes.get(chatId) });
     },
     view: (chatId) => agentViewOf(chatRuntime("chat").controller.getState(chatId)),
     subscribe: (listener) => chatRuntime("chat").controller.subscribe(listener),

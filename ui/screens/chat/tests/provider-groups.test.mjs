@@ -101,3 +101,14 @@ test("an empty picker says why (the core's reason) next to Connect a provider", 
   assert.match(out, /The model list is unavailable: Claude Code is not installed/);
   assert.doesNotMatch(out, /Add a model key/);
 });
+
+test("roleRoute: the provider and model of a usable agent role, else null (the Controller's agent steps, ADR 0026)", () => {
+  const cfg = {
+    tiers: { standard: { provider: "custom:cat-deepseek", model: "deepseek-flash" }, cheap: { provider: "openai", model: "gpt-5" } },
+    featureStatus: { loop: { usable: true, tier: "standard" }, review: { usable: false, reason: "not_agent_capable", tier: "cheap" } },
+  };
+  assert.deepEqual(c.roleRoute(cfg, "loop"), { provider: "custom:cat-deepseek", model: "deepseek-flash" });
+  assert.equal(c.roleRoute(cfg, "review"), null, "a role an agent step cannot run keeps the default");
+  assert.equal(c.roleRoute(cfg, "plan"), null, "an unset role keeps the default");
+  assert.equal(c.roleRoute(null, "loop"), null, "no routing read: the default");
+});

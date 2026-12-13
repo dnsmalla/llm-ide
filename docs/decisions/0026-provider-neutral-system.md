@@ -7,7 +7,7 @@ amends: "the agent-kit decision of 2026-10-30 (non-Anthropic providers get a sma
 
 # ADR 0026: One system layer for every model provider
 
-**Status:** Proposed (user direction 2026-12-13). Phases 1–5 are built (2026-12-13); the Controller follow-up in phase 5 is open.
+**Status:** Proposed (user direction 2026-12-13). Phases 1–5 are built (2026-12-13).
 
 ## Context
 
@@ -94,8 +94,8 @@ Each phase ships on its own, keeps every existing test green and adds the tests 
    confinement (`loopToolRefusal`, moved with the other SDK-free Loop helpers to `llm_agent/turn/loop-tools.mjs`), the
    same no-progress stop, changed-path tracking and USD budget (`turn/turn-budget.mjs`, as a token ceiling at the
    estimated rate). Model routing may give the loop, plan, review and autoTasks roles a catalog provider. It needs
-   provider tools on (Settings, Providers). Follow-up: the Controller's agent step runs as a chat turn on the default
-   model; letting it take a Model routing role is a small change in `ui/screens/controller/`.
+   provider tools on (Settings, Providers). The Controller's agent step (a chat turn) takes the Loop role's provider
+   and model from Tiers & Roles (`roleRoute`, read when the step's chat is made); its planner already takes Plan.
 
 ## Consequences
 

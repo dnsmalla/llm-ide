@@ -339,6 +339,18 @@ export async function loadTierRouting(core: CoreTransport, signal?: AbortSignal)
 export interface TierRoutingStatus {
   tiers?: Record<string, { provider?: string; model?: string }>;
   status?: Record<string, { usable?: boolean; reason?: string; via?: string }>;
+  /** Per role (loop, plan, review, …): whether an agent step can run its tier, and which tier that is. */
+  featureStatus?: Record<string, { usable?: boolean; reason?: string; tier?: string }>;
+}
+
+/**
+ * The provider and model Settings → Tiers & Roles gives an agent role, or null (unset, or not usable by an agent step:
+ * the caller keeps its default). The core already judged usability (`featureStatus`), so this only reads it. Pure.
+ */
+export function roleRoute(cfg: TierRoutingStatus | null, role: string): { provider: string; model: string } | null {
+  const fs = cfg?.featureStatus?.[role];
+  const tier = fs?.usable === true && fs.tier ? cfg?.tiers?.[fs.tier] : undefined;
+  return tier?.provider && tier.model ? { provider: tier.provider, model: tier.model } : null;
 }
 
 const TIER_LABELS: Readonly<Record<string, string>> = { strong: "Strong", standard: "Standard", cheap: "Cheap", decision: "Decision" };
