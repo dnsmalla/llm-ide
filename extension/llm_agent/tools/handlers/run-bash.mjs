@@ -17,6 +17,21 @@ const MAX_BUFFER_CHARS = 4 * 1024 * 1024;
 // keep running once nobody is waiting on it.
 const KILL_GRACE_MS = 2_000;
 
+// Command groups that have not closed yet. A detached group is not in the
+// server's own process group, so when the core exits (shutdown's process.exit,
+// or its hard timeout) nothing else reaches a command still running. The exit
+// listener below is the last chance to take those groups down with it.
+const liveShellGroups = new Set();
+process.on('exit', () => {
+  // Synchronous on purpose: 'exit' handlers cannot await anything.
+  for (const pid of liveShellGroups) {
+    try { process.kill(-pid, 'SIGKILL'); } catch { /* already gone */ }
+  }
+});
+
+// For tests only: how many command groups are still running.
+export const liveShellGroupCount = () => liveShellGroups.size;
+
 // The server's environment is NOT the command's environment.
 //
 // Every approved command used to inherit `process.env` wholesale — which on
@@ -229,6 +244,8 @@ function runShellCommand({ command, cwd, timeoutMs, signal }) {
       resolve({ kind: 'spawn-error', message: err.message });
       return;
     }
+    const { pid } = child;
+    if (typeof pid === 'number') liveShellGroups.add(pid);
 
     let stdout = '';
     let stderr = '';
@@ -331,9 +348,13 @@ function runShellCommand({ command, cwd, timeoutMs, signal }) {
     child.stdout.on('data', (t) => capture(t, 'out'));
     child.stderr.on('data', (t) => capture(t, 'err'));
 
-    child.on('error', (err) => finish({ kind: 'spawn-error', message: err.message }));
+    child.on('error', (err) => {
+      liveShellGroups.delete(pid);
+      finish({ kind: 'spawn-error', message: err.message });
+    });
     child.on('close', (code, sig) => {
       // The tree is gone — the escalation timer has nothing left to kill.
+      liveShellGroups.delete(pid);
       if (killTimer) clearTimeout(killTimer);
       finish({ kind: 'exit', code, signal: sig, stdout, stderr });
     });

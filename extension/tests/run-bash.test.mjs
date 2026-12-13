@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { resolveBashCwd, handleRunBash, buildChildEnv } from '../llm_agent/tools/handlers/run-bash.mjs';
+import { spawn } from 'node:child_process';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { resolveBashCwd, handleRunBash, buildChildEnv, liveShellGroupCount } from '../llm_agent/tools/handlers/run-bash.mjs';
 import { budget } from './helpers/perf.mjs';
 
 // A model-supplied `cwd` relocates the command. Before containment existed,
@@ -80,6 +82,47 @@ test('handleRunBash does not execute when the cwd is refused', async () => {
   );
   assert.ok(r.error);
   assert.equal(fs.existsSync(marker), false, 'command must not have run');
+});
+
+test('a finished command is no longer tracked as a live group', async () => {
+  const before = liveShellGroupCount();
+  await handleRunBash({ command: 'true' }, { workspaceRoot: workspace });
+  assert.equal(liveShellGroupCount(), before, 'a closed command group must be dropped from tracking');
+});
+
+test('exiting the core process kills a still-running command and its grandchildren', { skip: process.platform === 'win32', timeout: 30_000 }, async () => {
+  // The core's shutdown ends in process.exit, which skips every abort and timer.
+  // Without the exit listener the `sleep` below outlives its parent.
+  const pidFile = path.join(tmp, 'exit-grandchild.pid');
+  const script = path.join(tmp, 'exit-core.mjs');
+  const handlerUrl = pathToFileURL(fileURLToPath(new URL('../llm_agent/tools/handlers/run-bash.mjs', import.meta.url))).href;
+  fs.writeFileSync(script, [
+    `import fs from 'node:fs';`,
+    `import { handleRunBash } from ${JSON.stringify(handlerUrl)};`,
+    `handleRunBash({ command: ${JSON.stringify(`sleep 300 & echo $! > ${pidFile}; wait`)}, timeout: 120000 }, { workspaceRoot: ${JSON.stringify(tmp)} });`,
+    `const poll = setInterval(() => {`,
+    `  if (fs.existsSync(${JSON.stringify(pidFile)}) && fs.readFileSync(${JSON.stringify(pidFile)}, 'utf8').endsWith('\\n')) {`,
+    `    clearInterval(poll); process.exit(0);`,
+    `  }`,
+    `}, 20);`,
+  ].join('\n'));
+
+  const core = spawn(process.execPath, [script], { stdio: 'ignore' });
+  const [code] = await new Promise((resolve) => core.on('exit', (c, s) => resolve([c, s])));
+  assert.equal(code, 0, 'the child core must have seen the pid file and exited itself');
+
+  const grandchildPid = Number(fs.readFileSync(pidFile, 'utf8').trim());
+  try {
+    assert.ok(grandchildPid > 0, 'test setup: never saw the grandchild pid');
+    let alive = true;
+    for (let i = 0; i < 100 && alive; i += 1) {
+      await settle(50);
+      alive = isAlive(grandchildPid);
+    }
+    assert.equal(alive, false, `grandchild ${grandchildPid} outlived its core process`);
+  } finally {
+    try { process.kill(grandchildPid, 'SIGKILL'); } catch { /* already gone */ }
+  }
 });
 
 test('handleRunBash runs inside a contained cwd', async () => {
