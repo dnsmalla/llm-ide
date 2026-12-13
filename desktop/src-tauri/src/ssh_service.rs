@@ -1650,6 +1650,61 @@ pub(crate) mod tests {
         assert_eq!(refused.message, "The server files could not be removed.");
     }
 
+    /// Remembers a session as a connect would, so a test can see whether uninstall forgets it.
+    fn remember_session() {
+        *locked(&REMEMBERED) = Some(Remembered { version: "2.0.0".into(), claude: "missing".into() });
+    }
+
+    #[test]
+    fn uninstall_refused_by_the_start_lock_keeps_the_link_and_the_session() {
+        let fx = Fixture::new("svc-uninstall-busy");
+        set_remote_server_for_test(saved_key_block());
+        upsert_ssh_known_host(pin_text(22, "key-a")).unwrap();
+        remember_session();
+        let kills = Arc::new(AtomicUsize::new(0));
+        let exec = fake(vec![ok(STOPPED_STATUS), ok("__LLMIDE_UNINSTALL__=busy\n")]);
+        fx.attach_live_link(&exec, &kills);
+        let deps = fx.deps(&exec, "", true, true);
+        let refused = uninstall(&deps, &fx.host, None, "example.com", false).unwrap_err();
+        assert_eq!(refused.code, "SSH_START_BUSY");
+        assert_eq!(kills.load(Ordering::SeqCst), 0, "the forward stays up");
+        assert!(fx.host.attached_known_hosts().is_some(), "the link stays attached");
+        assert!(locked(&REMEMBERED).is_some(), "the session stays remembered");
+    }
+
+    #[test]
+    fn uninstall_with_a_transport_error_keeps_the_link_and_the_session() {
+        let fx = Fixture::new("svc-uninstall-transport");
+        set_remote_server_for_test(saved_key_block());
+        upsert_ssh_known_host(pin_text(22, "key-a")).unwrap();
+        remember_session();
+        let kills = Arc::new(AtomicUsize::new(0));
+        let exec = fake(vec![ok(STOPPED_STATUS), Err(io::Error::new(io::ErrorKind::TimedOut, "deadline"))]);
+        fx.attach_live_link(&exec, &kills);
+        let deps = fx.deps(&exec, "", true, true);
+        uninstall(&deps, &fx.host, None, "example.com", false).unwrap_err();
+        assert_eq!(kills.load(Ordering::SeqCst), 0, "the forward stays up");
+        assert!(fx.host.attached_known_hosts().is_some(), "the link stays attached");
+        assert!(locked(&REMEMBERED).is_some(), "the session stays remembered");
+    }
+
+    #[test]
+    fn uninstall_that_removes_the_server_detaches_then_forgets_the_session() {
+        let fx = Fixture::new("svc-uninstall-detach");
+        set_remote_server_for_test(saved_key_block());
+        upsert_ssh_known_host(pin_text(22, "key-a")).unwrap();
+        remember_session();
+        let kills = Arc::new(AtomicUsize::new(0));
+        let exec = fake(vec![ok(STOPPED_STATUS), ok("__LLMIDE_STOP__=stopped\n__LLMIDE_UNINSTALL__=ok\n")]);
+        fx.attach_live_link(&exec, &kills);
+        let deps = fx.deps(&exec, "", true, true);
+        let status = uninstall(&deps, &fx.host, None, "example.com", false).unwrap();
+        assert_eq!(kills.load(Ordering::SeqCst), 1, "the forward is killed");
+        assert!(fx.host.attached_known_hosts().is_none(), "the link is detached");
+        assert!(locked(&REMEMBERED).is_none(), "the session is forgotten");
+        assert_eq!(status.link, "stopped");
+    }
+
     #[test]
     fn every_call_is_strict_after_connect_and_stop() {
         let fx = Fixture::new("svc-strict");
