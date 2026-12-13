@@ -21,11 +21,12 @@ const RUN_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 export const FACTORY_BRANCH_RE = /^(?:factory\/[A-Za-z0-9_-]{1,64}|loop\/[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?)$/;
 const FACTORY_DIR = '.factory';
 // `.factory/` is never committed or reviewed: the run's own reports. `system/loop/` and `llm-doc/loop/test/` are
-// generated machine data (test map, ledger, prune report), not part of the change. `llm-doc/loop/refactor/` stays in.
+// generated machine data (test map, ledger, prune report), and `llm-doc/loop/runs/` and `llm-doc/regression/` the app's
+// own run reports: none is part of the change. `llm-doc/loop/refactor/` stays in.
 // The list is mirrored by desktop/src-tauri/src/loop_worktree.rs::EXCLUDES and pinned by schema/factory/staged-patch.json.
 export const STAGED_PATCH_EXCLUDES = Object.freeze([
   ':(exclude,icase).factory', ':(exclude,icase,glob)**/.factory/**', ':(exclude)system/loop', ':(exclude)llm-doc/loop/test',
-  ':(exclude)llm-doc/loop/runs',
+  ':(exclude)llm-doc/loop/runs', ':(exclude)llm-doc/regression',
 ]);
 const PUSH_TIMEOUT_MS = 120_000;
 const PROVIDER_TIMEOUT_MS = 15_000;

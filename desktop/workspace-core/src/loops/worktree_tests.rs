@@ -450,3 +450,13 @@ fn resolve_in_refuses_escape() {
     let _ = std::fs::remove_dir_all(&p);
     let _ = std::fs::remove_dir_all(&outside);
 }
+
+#[test]
+fn every_root_anchored_exclude_is_also_excluded_by_the_predicate() {
+    // EXCLUDES (git pathspecs) and is_excluded_rel (status count, Ship paths) are two spellings of one rule.
+    let roots: Vec<&str> = EXCLUDES.iter().filter_map(|e| e.strip_prefix(":(exclude)")).collect();
+    assert!(roots.contains(&"llm-doc/regression"), "Regression run reports are the app's own output");
+    for root in roots {
+        assert!(is_excluded_rel(root) && is_excluded_rel(&format!("{root}/x/run.md")), "{root} is excluded by the pathspecs but not by is_excluded_rel");
+    }
+}
