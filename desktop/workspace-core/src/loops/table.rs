@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 
 use crate::commands::{arg, to_value};
 use crate::fs::resolve_existing;
-use crate::loops::changes::{changed_paths_in, revert_paths_in};
+use crate::loops::changes::{changed_paths_in, revert_paths_with};
 use crate::loops::env_cache::{forget_env_use, read_spec, ENV_CACHE_STAGE_ID, ENV_CACHE_STAGE_NAME};
 use crate::loops::jobs::loop_failed;
 use crate::loops::spec::{
@@ -207,7 +207,9 @@ pub fn revert_paths_scoped(
     created: &[String],
 ) -> R<()> {
     check_expected_root(run_id, project, expected_root)?;
-    revert_paths_in(work, paths, created).map_err(loop_failed)
+    // No run worktree means the user's own tree: a created file goes to the OS trash, not a permanent delete.
+    let trasher: Option<&dyn crate::trash::Trasher> = if run_id.is_none() { Some(&crate::trash::OsTrash) } else { None };
+    revert_paths_with(work, paths, created, trasher).map_err(loop_failed)
 }
 
 /// `loop_worktree_prepare`: a Loop run cuts its branch in the named repo, or a Factory run cuts `run_id`'s branch.

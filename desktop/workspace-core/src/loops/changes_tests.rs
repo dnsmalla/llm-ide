@@ -176,3 +176,61 @@ fn porcelain_parse_skips_an_entry_whose_status_ends_inside_a_character() {
     let want: Vec<String> = ["a.txt", "new.txt", "old.txt", "日本.txt"].iter().map(|s| s.to_string()).collect();
     assert_eq!(parse_porcelain_z(listing).unwrap(), want);
 }
+
+#[test]
+fn a_created_file_goes_to_the_trasher_and_is_gone_from_the_tree() {
+    use crate::trash::tests::FakeTrash;
+    let dir = repo("trash");
+    let bin = std::env::temp_dir().join(format!("llmide-loop-trash-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&bin);
+    std::fs::write(dir.join("new.txt"), "agent new\n").unwrap();
+    let fake = FakeTrash::into(&bin);
+    revert_paths_with(&dir, &["new.txt".to_string()], &["new.txt".to_string()], Some(&fake)).unwrap();
+    assert_eq!(fake.seen.borrow().as_slice(), [dir.join("new.txt")]);
+    assert!(!dir.join("new.txt").exists(), "the created file left the tree");
+    assert!(bin.join("1-new.txt").exists(), "and sits in the trash");
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&bin);
+}
+
+#[test]
+fn a_refusing_trash_fails_the_revert_and_keeps_the_file() {
+    use crate::trash::tests::FakeTrash;
+    let dir = repo("trash-refused");
+    std::fs::write(dir.join("new.txt"), "agent new\n").unwrap();
+    let fake = FakeTrash::refusing();
+    let err = revert_paths_with(&dir, &["new.txt".to_string()], &["new.txt".to_string()], Some(&fake)).unwrap_err();
+    assert!(err.contains("to the trash"), "{err}");
+    assert_eq!(fake.seen.borrow().len(), 1, "the trash was tried");
+    assert!(dir.join("new.txt").exists(), "nothing is deleted for good in the user's tree");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn no_trasher_never_hands_a_file_to_the_trash() {
+    // `revert_paths_in` is `revert_paths_with(.., None)`: the plain removal is the only path, so nothing can be trashed.
+    let dir = repo("trash-none");
+    std::fs::write(dir.join("new.txt"), "agent new\n").unwrap();
+    revert_paths_in(&dir, &["new.txt".to_string()], &["new.txt".to_string()]).unwrap();
+    assert!(!dir.join("new.txt").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_created_symlink_is_removed_itself_and_never_trashed() {
+    use crate::trash::tests::FakeTrash;
+    let dir = repo("trash-symlink");
+    let outside = std::env::temp_dir().join(format!("llmide-loop-trash-outside-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&outside);
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("target.txt"), "keep\n").unwrap();
+    std::os::unix::fs::symlink(outside.join("target.txt"), dir.join("link.txt")).unwrap();
+    let fake = FakeTrash::refusing();
+    revert_paths_with(&dir, &["link.txt".to_string()], &["link.txt".to_string()], Some(&fake)).unwrap();
+    assert!(fake.seen.borrow().is_empty(), "a symlink is never handed to the trash");
+    assert!(std::fs::symlink_metadata(dir.join("link.txt")).is_err(), "the link itself is removed");
+    assert!(outside.join("target.txt").exists(), "its target is untouched");
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&outside);
+}

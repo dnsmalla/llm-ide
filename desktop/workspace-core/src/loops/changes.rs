@@ -19,7 +19,16 @@ mod tests;
 /// `created` (the agent run's own `createdPaths`: absent before its Write), as the Mac's `revertUnlisted` does. Any
 /// other untracked path (a user's file, an ignored file the agent overwrote) or an untracked directory refuses the whole
 /// call before anything changes. Paths are literal pathspecs; a removal never follows a symlink out of `work`.
+/// A run's own worktree is removed in place; see `revert_paths_with` for the user's own tree.
 pub fn revert_paths_in(work: &Path, paths: &[String], created: &[String]) -> Result<(), String> {
+    revert_paths_with(work, paths, created, None)
+}
+
+/// As `revert_paths_in`, but with a `trasher` a created file is moved to the OS trash (recoverable) instead of
+/// deleted. Used when `work` is the user's own project tree (no Loop run worktree). Symlinks are always removed
+/// in place, never trashed: the trash may resolve a symlink path to its target. If the trash refuses a file the
+/// revert fails and the file stays: there is no permanent-delete fallback in the user's tree (see `trash.rs`).
+pub fn revert_paths_with(work: &Path, paths: &[String], created: &[String], trasher: Option<&dyn crate::trash::Trasher>) -> Result<(), String> {
     if paths.len() > 100 { return Err("too many paths to revert".into()); }
     for p in paths {
         let rel = std::path::Path::new(p);
@@ -61,8 +70,11 @@ pub fn revert_paths_in(work: &Path, paths: &[String], created: &[String]) -> Res
     for p in &untracked {
         let full = work.join(p.as_str());
         // symlink_metadata: a symlink the agent created is removed itself, never its target.
-        if std::fs::symlink_metadata(&full).is_ok_and(|m| m.is_file() || m.file_type().is_symlink()) {
-            std::fs::remove_file(&full).map_err(|e| format!("cannot remove {p}: {e}"))?;
+        let Ok(meta) = std::fs::symlink_metadata(&full) else { continue };
+        if !(meta.is_file() || meta.file_type().is_symlink()) { continue; }
+        match trasher.filter(|_| !meta.file_type().is_symlink()) {
+            Some(t) => t.trash(&full).map_err(|e| format!("cannot move {p} to the trash: {}", e.message))?,
+            None => std::fs::remove_file(&full).map_err(|e| format!("cannot remove {p}: {e}"))?,
         }
     }
     Ok(())
