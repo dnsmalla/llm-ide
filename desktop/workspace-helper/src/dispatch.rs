@@ -16,7 +16,7 @@ use llmide_workspace_core::notes::table as notes_table;
 use llmide_workspace_core::project::clone::CloneRequest;
 use llmide_workspace_core::search::Searches;
 use llmide_workspace_core::trash::OsTrash;
-use llmide_workspace_core::wire::{CMD_LOOP_CANCEL, CMD_LOOP_JOB_START, CMD_LOOP_PING, CONFIRM_REQUIRED_CODE};
+use llmide_workspace_core::wire::{BUSY_CODE, CMD_LOOP_CANCEL, CMD_LOOP_JOB_START, CMD_LOOP_PING, CONFIRM_REQUIRED_CODE};
 use llmide_workspace_core::{err, FsError, R};
 use serde_json::Value;
 
@@ -30,6 +30,16 @@ use crate::session::{Clones, Session};
 pub static TWO_QUESTIONS_RAN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 const INTERNAL_MESSAGE: &str = "the helper hit an internal error; the request was not completed";
+
+/// The answer to a git write while a Loop step holds the repository (see `table_command`).
+const REPO_BUSY_MESSAGE: &str = "Another change is running in this repository. Try again when it finishes.";
+
+/// The most short background commands in flight at once (see `run_in_background`). A Loop job is not counted here:
+/// it has its own thread and is counted by its stage, not by this number.
+const MAX_BACKGROUND_COMMANDS: usize = 32;
+
+/// The answer when `MAX_BACKGROUND_COMMANDS` commands are already in flight.
+const BACKGROUND_BUSY_MESSAGE: &str = "The server helper is busy. Try again in a moment.";
 
 /// Runs one request and returns its response line. Never panics: a panic in a handler is answered as `internal`.
 pub fn handle_request(session: &mut Session, req: &Request) -> Value {
@@ -182,7 +192,9 @@ fn notes_project(session: &Session) -> R<Option<PathBuf>> {
 fn not_server_dir(raw: &str) -> R<()> {
     let Ok(real) = std::fs::canonicalize(raw) else { return Ok(()) };
     let home = crate::session::home_root()?;
-    // A too-broad folder (the home itself, `/`) also contains the install; the core refuses it with its own code.
+    // A too-broad folder (the home itself, `/`) also contains the install. Not refused here: the notes commands refuse
+    // it with the core's own code, and Doc Gen's folder is refused by `docgen_dir_check` when the host checks it
+    // (`docgen_write` does not re-check breadth; the host passes only a folder it checked).
     if llmide_workspace_core::paths::is_too_broad(&real, &home) {
         return Ok(());
     }
@@ -262,8 +274,12 @@ pub fn run_in_background(session: &Session, req: Request) {
     }
     let out = Arc::clone(&session.out);
     let jobs = Arc::clone(&session.jobs);
-    // Counted from before the thread starts, so a stop that begins now waits for this command as well.
-    let in_flight = Jobs::command_started(&session.jobs);
+    // Counted from before the thread starts, so a stop that begins now waits for this command as well. Refused before
+    // the thread exists, so a flood of requests cannot exhaust the server account's threads.
+    let Some(in_flight) = Jobs::command_started(&session.jobs, MAX_BACKGROUND_COMMANDS) else {
+        session.out.send(&err_response(id, BUSY_CODE, BACKGROUND_BUSY_MESSAGE));
+        return;
+    };
     let spawned = std::thread::Builder::new().name("helper-command".into()).spawn(move || {
         // The guard lives until the answer is sent, so the end of input waits for the answer too.
         let _in_flight = in_flight;
@@ -291,6 +307,20 @@ fn table_command(session: &Session, req: &Request) -> R<Value> {
     if is_git_command(cmd) && git_binary().is_none() {
         return err("git_missing", "git is not installed on this server.");
     }
+    // Why: a git write here and a Loop step's git work in the same `.git` collide on git's index.lock. The worker must
+    // not wait for a Loop step (it serves every file read), so a busy repository is answered at once. Phase 1 takes
+    // the same path, and its busy answer clears any pending question, so the pairing starts again from phase 1.
+    let _serial = if loop_jobs::is_git_write(cmd) {
+        match session.jobs.try_mutation_guard() {
+            Some(guard) => Some(guard),
+            None => {
+                session.pending_confirm.take();
+                return err(BUSY_CODE, REPO_BUSY_MESSAGE);
+            }
+        }
+    } else {
+        None
+    };
     if is_confirmed_command(cmd) {
         return confirmed_state(session, req, &root, cmd);
     }

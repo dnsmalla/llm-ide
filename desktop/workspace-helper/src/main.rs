@@ -17,6 +17,7 @@ mod session;
 use std::io::{self, BufRead, BufReader};
 use std::sync::{mpsc, Arc};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use llmide_workspace_core::search::Searches;
 use loop_jobs::Jobs;
@@ -81,8 +82,30 @@ fn main() {
     // The jobs are stopped before the queue drains, so a start still queued behind them is refused, not run.
     jobs.stop_and_wait(loop_jobs::EXIT_WAIT);
     drop(tx);
-    let _ = worker.join();
+    if !join_within(&worker, WORKER_WAIT) {
+        // The worker's own shutdown did not run, so the clone it would have stopped is stopped here: git runs in its
+        // own process group and would outlive the helper.
+        clones.stop_for_exit();
+    }
     std::process::exit(0);
+}
+
+/// How long the helper waits for the worker once input has ended. A command stuck in a blocked syscall (a hung network
+/// mount) would otherwise keep the process on the server forever. Leaving it behind is safe: file writes go to a
+/// temp file that is renamed into place (workspace-core `fs::write_file`), so the target is never half-written.
+const WORKER_WAIT: Duration = Duration::from_secs(10);
+
+/// Waits at most `wait` for `handle` to finish and returns whether it did. A thread still running at the bound is
+/// left to the process exit.
+fn join_within(handle: &thread::JoinHandle<()>, wait: Duration) -> bool {
+    let deadline = Instant::now() + wait;
+    while !handle.is_finished() {
+        if Instant::now() >= deadline {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    true
 }
 
 /// Reads lines until end of input. A line that is too long is refused and reading goes on. Every line the host sends
@@ -141,6 +164,22 @@ fn queue(tx: &mpsc::SyncSender<Job>, jobs: &Jobs, mut job: Job) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A worker that has finished is joined at once; one still running is left behind at the bound, not waited for.
+    #[test]
+    fn the_worker_wait_is_bounded() {
+        let done = thread::spawn(|| {});
+        thread::sleep(Duration::from_millis(50));
+        let started = Instant::now();
+        assert!(join_within(&done, Duration::from_secs(5)));
+        assert!(started.elapsed() < Duration::from_secs(1));
+
+        let stuck = thread::spawn(|| thread::sleep(Duration::from_secs(30)));
+        let started = Instant::now();
+        assert!(!join_within(&stuck, Duration::from_millis(300)), "a worker still running at the bound is not joined");
+        let waited = started.elapsed();
+        assert!(waited >= Duration::from_millis(280) && waited < Duration::from_secs(2), "waited {waited:?}");
+    }
 
     /// A reader blocked on a full queue keeps the idle watch quiet, so a busy worker never gets healthy Loop jobs cancelled.
     #[test]

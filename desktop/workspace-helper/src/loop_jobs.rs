@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant};
 
 use llmide_workspace_core::graph_gen::GraphTools;
@@ -203,15 +203,29 @@ impl Jobs {
         self.wait_settled(wait, false);
     }
 
-    /// Counts a short Loop command as in flight until the returned guard is dropped.
-    pub fn command_started(self: &Arc<Self>) -> CommandGuard {
-        lock(&self.active).commands += 1;
-        CommandGuard { jobs: Arc::clone(self) }
+    /// Counts a short Loop command as in flight until the returned guard is dropped. None, and nothing counted, when
+    /// `cap` commands are already in flight.
+    pub fn command_started(self: &Arc<Self>, cap: usize) -> Option<CommandGuard> {
+        let mut active = lock(&self.active);
+        if active.commands >= cap {
+            return None;
+        }
+        active.commands += 1;
+        Some(CommandGuard { jobs: Arc::clone(self) })
     }
 
     /// Held by a short Loop command that changes a worktree or the index for as long as it runs.
     pub fn mutation_guard(&self) -> MutexGuard<'_, ()> {
         lock(&self.mutations)
+    }
+
+    /// The same guard without waiting: None while a Loop mutation holds it. A poisoned lock is taken as `mutation_guard` takes it.
+    pub fn try_mutation_guard(&self) -> Option<MutexGuard<'_, ()>> {
+        match self.mutations.try_lock() {
+            Ok(guard) => Some(guard),
+            Err(TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner()),
+            Err(TryLockError::WouldBlock) => None,
+        }
     }
 }
 
@@ -238,6 +252,33 @@ pub fn is_mutating(cmd: &str) -> bool {
             | "note_create"
             | "note_rename"
             | "notes_delete_many"
+    )
+}
+
+/// The Explorer's git commands that change the index, HEAD, refs, the stash or the working tree. Each runs under the
+/// mutation guard without waiting: a busy answer is given when a Loop mutation holds it. The read-only git commands
+/// (status, diff, show, log, branches, tags, stash list, commit files and diff, identity) are not here. The table has
+/// no fetch, pull or push command, so none is listed.
+pub fn is_git_write(cmd: &str) -> bool {
+    matches!(
+        cmd,
+        "git_stage"
+            | "git_stage_hunks"
+            | "git_stage_all"
+            | "git_discard"
+            | "git_discard_all"
+            | "git_checkout"
+            | "git_branch_delete"
+            | "git_create_branch"
+            | "git_tag_create"
+            | "git_stash_push"
+            | "git_stash_apply"
+            | "git_stash_pop"
+            | "git_stash_drop"
+            | "git_merge"
+            | "git_merge_abort"
+            | "git_commit"
+            | "git_commit_amend"
     )
 }
 
@@ -377,7 +418,7 @@ mod tests {
     #[test]
     fn stop_waits_for_a_short_command_in_flight() {
         let jobs = Arc::new(Jobs::new());
-        let guard = jobs.command_started();
+        let guard = jobs.command_started(usize::MAX).expect("a command starts");
         let finisher = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(300));
             drop(guard);
@@ -392,10 +433,36 @@ mod tests {
     #[test]
     fn stop_gives_up_after_its_bound() {
         let jobs = Arc::new(Jobs::new());
-        let _stuck = jobs.command_started();
+        let _stuck = jobs.command_started(usize::MAX).expect("a command starts");
         let started = Instant::now();
         jobs.stop_and_wait(Duration::from_millis(200));
         assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    /// At the cap a new short command is refused and not counted; a finished one frees its place again.
+    #[test]
+    fn a_command_over_the_cap_is_refused_and_not_counted() {
+        let jobs = Arc::new(Jobs::new());
+        let first = jobs.command_started(2).expect("the first command starts");
+        let _second = jobs.command_started(2).expect("the second command starts");
+        assert!(jobs.command_started(2).is_none(), "a third command is over the cap of two");
+        drop(first);
+        assert!(jobs.command_started(2).is_some(), "a freed place is taken again");
+    }
+
+    /// The try-guard answers at once while a mutation holds the lock, and is free again after it is released.
+    #[test]
+    fn the_try_guard_does_not_wait_for_a_mutation() {
+        let jobs = Arc::new(Jobs::new());
+        let held = jobs.mutation_guard();
+        let other = Arc::clone(&jobs);
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(other.try_mutation_guard().is_none());
+        });
+        assert_eq!(rx.recv_timeout(Duration::from_secs(2)), Ok(true), "the try-guard must not wait for the mutation");
+        drop(held);
+        assert!(jobs.try_mutation_guard().is_some());
     }
 
     /// The cancel-all takes only `active`, so it returns even while the registry lock is held, as during an end event
@@ -444,6 +511,17 @@ mod tests {
     fn silence_without_a_job_cancels_nothing() {
         let jobs = Jobs::new();
         assert!(!cancel_if_host_silent(&jobs, Duration::ZERO));
+    }
+
+    /// The git commands that change the repository are guarded; the read-only ones answer without waiting.
+    #[test]
+    fn only_the_writing_git_commands_are_guarded() {
+        for cmd in ["git_stage", "git_discard", "git_commit", "git_checkout", "git_stash_pop", "git_merge", "git_tag_create"] {
+            assert!(is_git_write(cmd), "{cmd} must be guarded");
+        }
+        for cmd in ["git_status", "git_diff", "git_show", "git_log", "git_branches", "git_tags", "git_stash_list", "git_identity"] {
+            assert!(!is_git_write(cmd), "{cmd} is a read");
+        }
     }
 
     /// The commands that change a worktree or the index are the serialised ones; the reads are not.

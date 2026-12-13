@@ -158,3 +158,84 @@ fn a_note_write_waits_for_the_mutation_guard_a_doc_gen_write_holds() {
     assert!(started.elapsed() >= std::time::Duration::from_millis(300), "the note write waited for the guard");
     holder.join().unwrap();
 }
+
+/// The names git has staged in `dir`, read by the test itself so the check does not depend on the helper.
+fn staged_names(dir: &Path) -> String {
+    let out = std::process::Command::new("git").args(["diff", "--cached", "--name-only"]).current_dir(dir).output().expect("git runs");
+    String::from_utf8(out.stdout).unwrap()
+}
+
+/// A repository with `f.txt` committed and then changed, in the open project.
+fn changed_repo(f: &mut Fixture) -> PathBuf {
+    let project = f.open_project();
+    std::fs::write(project.join("f.txt"), "one\n").unwrap();
+    git(&project, &["init", "-q"]);
+    git(&project, &["add", "f.txt"]);
+    git(&project, &["commit", "-q", "-m", "init"]);
+    std::fs::write(project.join("f.txt"), "two\n").unwrap();
+    project
+}
+
+#[test]
+fn a_git_write_is_busy_while_a_loop_step_holds_the_repository() {
+    // Why: a Changes-panel write and a Loop step's git work in the same `.git` collide on index.lock. The write is
+    // answered busy at once, changes nothing, and runs once the step is done.
+    let mut f = Fixture::new("git-write-busy");
+    let project = changed_repo(&mut f);
+    let jobs = Arc::clone(&f.session.jobs);
+    let held = jobs.mutation_guard();
+    let stage = json!({"id": 1, "cmd": "git_stage", "args": {"req": {"paths": ["f.txt"], "stage": true}}}).to_string();
+    let reply = f.call(&stage);
+    assert_eq!(code_of(&reply), BUSY_CODE);
+    assert_eq!(reply["err"]["message"], REPO_BUSY_MESSAGE);
+    assert_eq!(staged_names(&project), "", "a busy write changes nothing");
+    let status = f.call(r#"{"id":2,"cmd":"git_status","args":{}}"#);
+    assert!(ok_of(&status)["entries"].as_array().is_some_and(|e| !e.is_empty()), "a read is answered while the step holds the repository");
+    drop(held);
+    ok_of(&f.call(&stage.replace("\"id\":1", "\"id\":3")));
+    assert_eq!(staged_names(&project), "f.txt\n", "the same write succeeds once the step is done");
+}
+
+#[test]
+fn a_busy_discard_clears_the_pending_question() {
+    // Why: phase 1 of a discard that a Loop step blocks is answered busy; no question is left pending for phase 2.
+    let mut f = Fixture::new("busy-discard");
+    changed_repo(&mut f);
+    let first = f.call(r#"{"id":1,"cmd":"git_discard","args":{"paths":["f.txt"]}}"#);
+    assert_eq!(code_of(&first), CONFIRM_REQUIRED_CODE);
+    assert!(f.session.pending_confirm.borrow().is_some());
+    let jobs = Arc::clone(&f.session.jobs);
+    let held = jobs.mutation_guard();
+    let busy = f.call(r#"{"id":2,"cmd":"git_discard","args":{"paths":["f.txt"]}}"#);
+    assert_eq!(code_of(&busy), BUSY_CODE);
+    assert!(f.session.pending_confirm.borrow().is_none(), "a busy answer leaves no pending question");
+    drop(held);
+}
+
+#[test]
+fn background_commands_are_capped_and_a_freed_place_is_taken_again() {
+    // Why: each background command is a thread. At the cap a request is refused before its thread exists; a place
+    // freed by a finished command is taken again. The guards are held directly, so no real threads are spawned.
+    let mut f = Fixture::new("background-cap");
+    f.open_project();
+    let jobs = Arc::clone(&f.session.jobs);
+    let mut held: Vec<_> = (0..MAX_BACKGROUND_COMMANDS).map(|_| jobs.command_started(MAX_BACKGROUND_COMMANDS).expect("under the cap")).collect();
+    let line = json!({"id": 31, "cmd": "loop_work_root", "args": {}}).to_string();
+    run_in_background(&f.session, parse_request(line.as_bytes()).unwrap());
+    let refused = wire_lines(&f.captured).into_iter().find(|l| l["id"] == 31).expect("the refusal is answered");
+    assert_eq!(refused["err"]["code"], BUSY_CODE);
+    assert_eq!(refused["err"]["message"], BACKGROUND_BUSY_MESSAGE);
+
+    held.pop();
+    let line = json!({"id": 32, "cmd": "loop_work_root", "args": {}}).to_string();
+    run_in_background(&f.session, parse_request(line.as_bytes()).unwrap());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let answer = loop {
+        if let Some(l) = wire_lines(&f.captured).into_iter().find(|l| l["id"] == 32) {
+            break l;
+        }
+        assert!(std::time::Instant::now() < deadline, "the accepted command is answered");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    };
+    assert_ne!(answer["err"]["code"], BUSY_CODE, "a place freed by a finished command is taken again: {answer}");
+}
