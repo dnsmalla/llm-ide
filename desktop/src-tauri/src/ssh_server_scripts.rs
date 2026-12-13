@@ -570,6 +570,43 @@ fi
 "##,
 );
 
+/// Asks the core recorded in `state.json` how many chat turns and Loop runs it is working on, from its `/health`.
+/// Prints `__LLMIDE_BUSY__=<n>`, or `unknown` when no core runs, the request fails, or the core gives no count.
+pub const BUSY: &str = concat!(
+    r##"set -u
+umask 077
+LC_ALL=C
+export LC_ALL
+ROOT="${HOME:?}/.llmide-server"
+STATE="$ROOT/state.json"
+"##,
+    sh_state_helpers!(),
+    r##"N=unknown
+PORT=$(state_field port)
+if [ -n "$PORT" ] && is_core "$(state_field pid)"; then
+  # The bundled node, as the START health probe runs it. An older core has no busy count, so it reports unknown.
+  N=$(env -i HOME="$HOME" PATH="${PATH:-/usr/bin:/bin}" "$ROOT/current/core/node/node" -e 'const http = require("http");
+const req = http.get({ host: "127.0.0.1", port: Number(process.argv[1]), path: "/health" }, (res) => {
+  let body = "";
+  res.setEncoding("utf8");
+  res.on("data", (chunk) => { body += chunk; });
+  res.on("end", () => {
+    let total;
+    try { total = JSON.parse(body).busy.total; } catch (error) { process.exit(1); }
+    if (!Number.isSafeInteger(total) || total < 0) process.exit(1);
+    process.stdout.write(String(total));
+  });
+});
+req.setTimeout(3000, () => req.destroy(new Error("timeout")));
+req.on("error", () => process.exit(1));' "$PORT" 2>/dev/null)
+fi
+case "$N" in
+  ''|*[!0-9]*|??????????*) N=unknown ;;
+esac
+printf '__LLMIDE_BUSY__=%s\n' "$N"
+"##,
+);
+
 /// Prints the SSH server core's redeem key (`<data dir>/clone-redeem.key`, 0600, regenerated at every core start) and
 /// nothing else. Reads at most 65 bytes of a regular, non-symlink file; the host accepts exactly 64 lowercase hex.
 pub const REDEEM_KEY: &str = r##"set -u
@@ -887,6 +924,16 @@ pub fn parse_start_failure(stdout: &str) -> Option<(String, Option<String>)> {
     Some((value.to_string(), log))
 }
 
+/// Parses the `__LLMIDE_BUSY__` marker printed by [`BUSY`]: the chat turns and Loop runs in flight. None when the
+/// count is unknown (no core, no answer, or an older core without a count), so the caller may replace the core.
+pub fn parse_busy(stdout: &str) -> Option<u64> {
+    let value = marker(stdout, "BUSY")?;
+    if value.is_empty() || value.len() > 9 || !value.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    value.parse().ok()
+}
+
 /// Parses the `__LLMIDE_STOP__` marker printed by STOP and UNINSTALL. `unknown` means a live pid
 /// could not be confirmed as the core, so state.json was kept and nothing was removed.
 pub fn parse_stop(stdout: &str) -> Result<&'static str, FsError> {
@@ -1017,12 +1064,13 @@ mod tests {
 
     const VALID_NONCE: &str = "abcdefgh12345678";
 
-    fn all_scripts() -> [(&'static str, &'static str); 8] {
+    fn all_scripts() -> [(&'static str, &'static str); 9] {
         [
             ("PROBE", PROBE),
             ("INSTALL", INSTALL),
             ("START", START),
             ("STATUS", STATUS),
+            ("BUSY", BUSY),
             ("STOP", STOP),
             ("ROLLBACK", ROLLBACK),
             ("UNINSTALL", UNINSTALL),
@@ -1590,6 +1638,54 @@ mod tests {
     }
 
     #[test]
+    fn parse_busy_takes_only_a_plain_count() {
+        assert_eq!(parse_busy("__LLMIDE_BUSY__=0\n"), Some(0));
+        assert_eq!(parse_busy("noise\n__LLMIDE_BUSY__=12\n"), Some(12));
+        assert_eq!(parse_busy("__LLMIDE_BUSY__=unknown\n"), None);
+        assert_eq!(parse_busy("__LLMIDE_BUSY__=\n"), None);
+        assert_eq!(parse_busy("__LLMIDE_BUSY__=-1\n"), None);
+        assert_eq!(parse_busy("__LLMIDE_BUSY__=1e3\n"), None);
+        assert_eq!(parse_busy("__LLMIDE_BUSY__=1234567890\n"), None, "ten digits is over the cap");
+        assert_eq!(parse_busy("nothing\n"), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn busy_without_a_state_file_prints_unknown() {
+        let base = unique_dir("busy");
+        let home = base.join("home");
+        std::fs::create_dir_all(&home).expect("home");
+        let (ok, out) = run_sh(BUSY, &home, b"");
+        assert!(ok, "{out}");
+        assert_eq!(parse_busy(&out), None, "{out}");
+        assert!(out.contains("__LLMIDE_BUSY__=unknown"), "{out}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    // Linux-only: BUSY recognises the core through /proc, as STATUS and STOP do.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn busy_reports_the_count_the_core_gives_in_health() {
+        let _guard = LINUX_CORE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(home) = live_home("busy-count") else {
+            eprintln!("skipped: no node on PATH to borrow");
+            return;
+        };
+        let _cleanup = CoreCleanup(home.parent().expect("base").to_path_buf());
+        ensure_setsid(&home);
+        // The stand-in core serves LLMIDE_DATA_DIR/health.json as its /health body.
+        let data = home.join(".llmide-server/data");
+        std::fs::create_dir_all(&data).expect("data dir");
+        std::fs::write(data.join("health.json"), "{\"busy\":{\"total\":2}}").expect("health body");
+        let (ok, out) = run_sh(START, &home, &start_stdin("1.0.0", VALID_NONCE, false, b"{}\n"));
+        assert!(ok, "{out}");
+        let (ok, busy) = run_sh(BUSY, &home, b"");
+        assert!(ok, "{busy}");
+        assert!(busy.contains("__LLMIDE_BUSY__=2"), "{busy}");
+        assert_eq!(parse_busy(&busy), Some(2));
+    }
+
+    #[test]
     fn parse_stop_maps_the_three_results() {
         assert_eq!(parse_stop("__LLMIDE_STOP__=stopped\n").expect("ok"), "stopped");
         assert_eq!(parse_stop("__LLMIDE_STOP__=not_running\n").expect("ok"), "not_running");
@@ -1717,7 +1813,9 @@ http.createServer((req, res) => {
   let nonce = process.env.LLMIDE_CORE_NONCE;
   try { nonce = fs.readFileSync(process.env.HOME + "/answer-nonce", "utf8").trim(); } catch (error) { nonce = process.env.LLMIDE_CORE_NONCE; }
   res.setHeader("x-llmide-nonce", nonce);
-  res.end("{}");
+  let body = "{}";
+  try { body = fs.readFileSync(process.env.LLMIDE_DATA_DIR + "/health.json", "utf8"); } catch (error) { body = "{}"; }
+  res.end(body);
 }).listen(Number(process.env.LLMIDE_PORT), "127.0.0.1");
 "#;
 

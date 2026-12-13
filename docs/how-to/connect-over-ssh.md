@@ -44,6 +44,8 @@ You can connect from the Welcome screen or from Settings. Both use the same form
      version and Claude.
    - **Installing the server part, starting it and connecting…** (or **Updating the server part if needed, …**
      when a version is already installed). The host runs these as one step, so the dialog shows one line.
+     Connect refuses to update a server that is still running chat or Loop work, because the update would end it.
+     Wait for that work to finish, or stop the server in Settings, then connect again.
    - An error appears under the facts box in plain words, with what to do next.
 3. When the connection works the app restarts into SSH server mode for this session and the server home opens.
    The restart ends Loop work running on this computer, so the dialog asks **Switch to this server now?** only

@@ -20,8 +20,8 @@ use crate::fs_ops::FsError;
 use crate::remote::RawOutput;
 use crate::ssh_askpass::{grant, AskpassGrant};
 use crate::ssh_server_scripts::{
-    check_probe, glibc_is_below_standard, install_stdin, parse_core_state, parse_install_failure, parse_probe,
-    parse_start_failure, parse_stop, start_stdin, valid_release_name, ClaudeState, CoreState, Probe, INSTALL, PROBE,
+    check_probe, glibc_is_below_standard, install_stdin, parse_busy, parse_core_state, parse_install_failure, parse_probe,
+    parse_start_failure, parse_stop, start_stdin, valid_release_name, BUSY, ClaudeState, CoreState, Probe, INSTALL, PROBE,
     ROLLBACK, START, START_BUSY, STANDARD_GLIBC, STATUS, STOP, UNINSTALL,
 };
 use crate::ssh_transport::{forward_args, exec_args, ForwardChild, SshAuth, SshEndpoint, SshExec};
@@ -263,6 +263,11 @@ fn ensure_core(
     // Checked before anything is stopped or uploaded, so an old server is refused with its core left alone.
     if install_needed {
         check_glibc(input.bundle, probe)?;
+    }
+    // A running core that is about to be replaced may have chat turns or Loop runs in flight. Checked before anything
+    // is stopped; an explicit Stop, Uninstall or Take over never reaches here.
+    if status.running {
+        check_not_busy(link)?;
     }
     let in_place = install_needed && version_matches;
     let mut was_running = status.running;
@@ -523,6 +528,20 @@ pub(crate) fn require_ours(status: &CoreState, session_file: &Path, endpoint: &S
     }
 }
 
+/// Refuses to replace the running core while it has chat turns or Loop runs in flight. An `unknown` count (an
+/// older core, or no answer) is not refused, as the core cannot say.
+fn check_not_busy(link: &Link<'_>) -> Result<(), FsError> {
+    match parse_busy(&link.run(BUSY, None)?.stdout) {
+        Some(0) | None => Ok(()),
+        Some(n) => Err(herr(
+            "SSH_CORE_BUSY",
+            format!(
+                "The server is still running {n} chat or Loop job(s), and updating the server part would end them. Wait for them to finish, or stop the server in Settings, then connect again."
+            ),
+        )),
+    }
+}
+
 fn stop_core(link: &Link<'_>) -> Result<(), FsError> {
     parse_stop(&link.run(STOP, None)?.stdout).map(|_| ())
 }
@@ -771,7 +790,7 @@ pub(crate) mod tests {
     }
     use super::*;
     use crate::remote::temp_ssh_dir;
-    use crate::ssh_server_scripts::{INSTALL, PROBE, ROLLBACK, START, STATUS, STOP};
+    use crate::ssh_server_scripts::{BUSY, INSTALL, PROBE, ROLLBACK, START, STATUS, STOP};
     use crate::ssh_transport::{prepare_endpoint, ForwardChild, SshExec};
     use std::collections::VecDeque;
     use std::io;
@@ -792,6 +811,8 @@ pub(crate) mod tests {
     pub(crate) const STOPPED_STATUS: &str = "__LLMIDE_STATE__={\"running\":false}\n";
     const INSTALL_OK: &str = "__LLMIDE_INSTALL__=ok\n";
     const STOP_OK: &str = "__LLMIDE_STOP__=stopped\n";
+    /// A BUSY answer from a core with no chat turns or Loop runs in flight, so the replacement goes ahead.
+    const BUSY_IDLE: &str = "__LLMIDE_BUSY__=0\n";
     const ROLLBACK_OK: &str = "__LLMIDE_ROLLBACK__=1.0.0\n";
 
     #[derive(Clone, Debug)]
@@ -868,6 +889,8 @@ pub(crate) mod tests {
             "install"
         } else if command == START {
             "start"
+        } else if command == BUSY {
+            "busy"
         } else if command == STOP {
             "stop"
         } else if command == ROLLBACK {
@@ -1094,6 +1117,7 @@ pub(crate) mod tests {
         let fake = FakeExec::new(vec![
             probe_out("1.0.0"),
             state_out(3460, OLD, "1.0.0"),
+            ok(BUSY_IDLE),
             ok(INSTALL_OK),
             ok(STOP_OK),
             state_out(3462, NEW, "2.0.0"),
@@ -1101,7 +1125,7 @@ pub(crate) mod tests {
         let healthy = |_: u16| Some(NEW.to_string());
         let connected = expect_ok(connect_with(&fake, &healthy, input(&ep, &scratch, None), &|| Some(3456)));
 
-        assert_eq!(fake.names(), vec!["probe", "status", "install", "stop", "start", "forward"]);
+        assert_eq!(fake.names(), vec!["probe", "status", "busy", "install", "stop", "start", "forward"]);
         assert_eq!(connected.version, "2.0.0");
         assert_eq!(connected.nonce, NEW);
     }
@@ -1114,6 +1138,7 @@ pub(crate) mod tests {
         let fake = FakeExec::new(vec![
             probe_out("1.0.0"),
             state_out(3460, OLD, "1.0.0"),
+            ok(BUSY_IDLE),
             ok(INSTALL_OK),
             ok(STOP_OK),
             state_out(3462, NEW, "2.0.0"),
@@ -1127,7 +1152,7 @@ pub(crate) mod tests {
         assert_eq!(err.code, "SSH_START_FAILED");
         assert_eq!(
             fake.names(),
-            vec!["probe", "status", "install", "stop", "start", "forward", "stop", "rollback", "start"]
+            vec!["probe", "status", "busy", "install", "stop", "start", "forward", "stop", "rollback", "start"]
         );
         assert_eq!(fake.kills(), 1, "the forward is killed before the rollback");
         assert!(
@@ -1167,6 +1192,7 @@ pub(crate) mod tests {
         let fake = FakeExec::new(vec![
             probe_out("1.0.0"),
             state_out(3460, OLD, "1.0.0"),
+            ok(BUSY_IDLE),
             ok(INSTALL_OK),
             ok(STOP_OK),
             state_out(3462, NEW, "2.0.0"),
@@ -1177,7 +1203,7 @@ pub(crate) mod tests {
         assert_eq!(err.code, "SSH_FORWARD_FAILED");
         assert_eq!(
             fake.names(),
-            vec!["probe", "status", "install", "stop", "start", "forward"],
+            vec!["probe", "status", "busy", "install", "stop", "start", "forward"],
             "a local forward problem must not stop or revert the new release"
         );
     }
@@ -1430,6 +1456,7 @@ pub(crate) mod tests {
         let fake = FakeExec::new(vec![
             probe_out("1.0.0"),
             state_out(3460, OLD, "1.0.0"),
+            ok(BUSY_IDLE),
             ok(INSTALL_OK),
             ok(STOP_OK),
             start_failed("exited"),
@@ -1457,6 +1484,7 @@ pub(crate) mod tests {
         let fake = FakeExec::new(vec![
             probe_out("1.0.0"),
             state_out(3461, OLD, "1.0.0"),
+            ok(BUSY_IDLE),
             ok(INSTALL_OK),
             ok(STOP_OK),
             state_out(3462, RESTORED, "2.0.0"),
@@ -1553,13 +1581,14 @@ pub(crate) mod tests {
         let fake = FakeExec::new(vec![
             probe_out("2.0.0"),
             state_out(3461, OLD, "2.0.0"),
+            ok(BUSY_IDLE),
             ok(STOP_OK),
             ok(INSTALL_OK),
             started_out(3462, "2.0.0"),
         ]);
         let healthy = started_health(&fake);
         expect_ok(connect_with(&fake, &healthy, input(&ep, &scratch, None), &|| Some(3456)));
-        assert_eq!(fake.names(), vec!["probe", "status", "stop", "install", "start", "forward"]);
+        assert_eq!(fake.names(), vec!["probe", "status", "busy", "stop", "install", "start", "forward"]);
     }
 
     #[test]
@@ -1587,15 +1616,52 @@ pub(crate) mod tests {
         let fake = FakeExec::new(vec![
             probe_with_release("2.0.0", &"0".repeat(64)),
             state_out(3461, OLD, "2.0.0"),
+            ok(BUSY_IDLE),
             ok(STOP_OK),
             ok(INSTALL_OK),
             started_out(3462, "2.0.0"),
         ]);
         let healthy = started_health(&fake);
         let connected = expect_ok(connect_with(&fake, &healthy, input(&ep, &scratch, None), &|| Some(3456)));
-        assert_eq!(fake.names(), vec!["probe", "status", "stop", "install", "start", "forward"]);
+        assert_eq!(fake.names(), vec!["probe", "status", "busy", "stop", "install", "start", "forward"]);
         assert_eq!(connected.remote_port, 3462);
         assert_eq!(connected.nonce, fake.started_nonce());
+    }
+
+    #[test]
+    fn a_core_with_chat_or_loop_work_in_flight_is_not_replaced() {
+        let scratch = Scratch::new("new-sha-busy");
+        let ep = key_endpoint();
+        record_running_core(&scratch, &ep, OLD);
+        let fake = FakeExec::new(vec![
+            probe_with_release("2.0.0", &"0".repeat(64)),
+            state_out(3461, OLD, "2.0.0"),
+            ok("__LLMIDE_BUSY__=2\n"),
+        ]);
+        let healthy = started_health(&fake);
+        let err = expect_err(connect_with(&fake, &healthy, input(&ep, &scratch, None), &|| Some(3456)));
+        assert_eq!(err.code, "SSH_CORE_BUSY");
+        assert!(err.message.contains("still running 2 chat or Loop job(s)"), "{}", err.message);
+        assert_eq!(fake.names(), vec!["probe", "status", "busy"], "no stop, no install, no start");
+    }
+
+    #[test]
+    fn an_unknown_busy_count_replaces_the_core_as_before() {
+        let scratch = Scratch::new("new-sha-busy-unknown");
+        let ep = key_endpoint();
+        record_running_core(&scratch, &ep, OLD);
+        let fake = FakeExec::new(vec![
+            probe_with_release("2.0.0", &"0".repeat(64)),
+            state_out(3461, OLD, "2.0.0"),
+            ok("__LLMIDE_BUSY__=unknown\n"),
+            ok(STOP_OK),
+            ok(INSTALL_OK),
+            started_out(3462, "2.0.0"),
+        ]);
+        let healthy = started_health(&fake);
+        let connected = expect_ok(connect_with(&fake, &healthy, input(&ep, &scratch, None), &|| Some(3456)));
+        assert_eq!(fake.names(), vec!["probe", "status", "busy", "stop", "install", "start", "forward"]);
+        assert_eq!(connected.remote_port, 3462);
     }
 
     #[test]
@@ -1606,6 +1672,7 @@ pub(crate) mod tests {
         let fake = FakeExec::new(vec![
             probe_with_release("2.0.0", &"0".repeat(64)),
             state_out(3461, OLD, "2.0.0"),
+            ok(BUSY_IDLE),
             ok(STOP_OK),
             install_failed("unpack"),
             started_out(3463, "2.0.0"),
@@ -1613,7 +1680,7 @@ pub(crate) mod tests {
         let healthy = started_health(&fake);
         let err = expect_err(connect_with(&fake, &healthy, input(&ep, &scratch, None), &|| Some(3456)));
         assert_eq!(err.code, "SSH_INSTALL_FAILED", "the install error is reported, not the restart's");
-        assert_eq!(fake.names(), vec!["probe", "status", "stop", "install", "start"]);
+        assert_eq!(fake.names(), vec!["probe", "status", "busy", "stop", "install", "start"]);
     }
 
     #[test]
@@ -1638,6 +1705,7 @@ pub(crate) mod tests {
         let fake = FakeExec::new(vec![
             probe_with_release("2.0.0", &"0".repeat(64)),
             state_out(3461, OLD, "2.0.0"),
+            ok(BUSY_IDLE),
             ok(STOP_OK),
             ok(INSTALL_OK),
             started_out(3462, "2.0.0"),
@@ -1648,7 +1716,7 @@ pub(crate) mod tests {
         assert_eq!(err.code, "SSH_START_FAILED");
         assert_eq!(
             fake.names(),
-            vec!["probe", "status", "stop", "install", "start", "forward", "stop"],
+            vec!["probe", "status", "busy", "stop", "install", "start", "forward", "stop"],
             "no previous release exists, so the failed core is stopped and nothing is rolled back"
         );
     }
@@ -1739,6 +1807,7 @@ pub(crate) mod tests {
         let fake = FakeExec::new(vec![
             probe_out("1.0.0"),
             state_out(3460, OLD, "1.0.0"),
+            ok(BUSY_IDLE),
             ok(INSTALL_OK),
             ok(STOP_OK),
             start_failed("busy"),
@@ -1746,7 +1815,7 @@ pub(crate) mod tests {
         let healthy = |_: u16| Some(OLD.to_string());
         let err = expect_err(connect_with(&fake, &healthy, input(&ep, &scratch, None), &|| Some(3456)));
         assert_eq!(err.code, "SSH_START_BUSY");
-        assert_eq!(fake.names(), vec!["probe", "status", "install", "stop", "start"], "no rollback runs");
+        assert_eq!(fake.names(), vec!["probe", "status", "busy", "install", "stop", "start"], "no rollback runs");
     }
 
     #[test]
