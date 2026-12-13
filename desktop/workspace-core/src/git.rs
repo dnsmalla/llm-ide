@@ -207,12 +207,28 @@ pub(crate) fn scaled_timeout(n: usize) -> Duration {
 ///
 /// The callers stop git on purpose (a deadline, a cancel, an output cap) and `wait` for it themselves, so the stop is
 /// immediate: a zero grace, no wait here. The signalling is `proc_group::stop_group`, the crate's one group kill.
-/// Windows has no process group here; the child alone is killed, as before.
+/// On Windows there is no process group: `taskkill /T /F` ends the child's whole tree (git's helpers included) first,
+/// and the child itself is killed after it, so a helper cannot keep the output pipes or a clone's folder open. The
+/// system copy of taskkill is run by its absolute path, never one found on PATH (this runs next to untrusted repos).
 pub(crate) fn kill_tree(child: &mut std::process::Child) {
     #[cfg(unix)]
     crate::proc_group::stop_group(child, Duration::ZERO);
     #[cfg(not(unix))]
-    let _ = child.kill();
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+        let taskkill = PathBuf::from(root).join("System32").join("taskkill.exe");
+        let pid = child.id().to_string();
+        let _ = Command::new(taskkill)
+            .args(["/PID", pid.as_str(), "/T", "/F"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW)
+            .status();
+        let _ = child.kill();
+    }
 }
 
 pub struct Out {
