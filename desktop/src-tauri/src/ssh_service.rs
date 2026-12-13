@@ -296,7 +296,7 @@ pub fn confirm(deps: &Deps, target: &SshServerTarget, key_type: &str, fingerprin
     }
     // After the dialog, which can wait on the user for ever: a Connect must not read a saved password or re-set a flag
     // between this confirm's flag clear and its new pin.
-    let _operation = operation();
+    let _operation = operation_bounded()?;
     // A different key was pinned for this server: the passwords saved for it were meant for that key's server. Their
     // flags go before the new pin is stored, so no later connect can send one to the server behind the new key.
     // No pin at all counts as a replacement too: the pin may have been evicted while a login still holds a password.
@@ -462,7 +462,7 @@ pub(crate) fn connect_with_options_locked(
 /// Errors:
 ///     `invalid_host` when no SSH server is saved; `SSH_HOST_KEY_UNCONFIRMED` when the saved server has no pinned key.
 pub fn switch_mode() -> Result<(), FsError> {
-    let _operation = operation();
+    let _operation = operation_bounded()?;
     let saved = prefs::stored().remote_server;
     if saved.host.trim().is_empty() {
         return Err(herr("invalid_host", "Connect to a server before switching to it."));
@@ -593,7 +593,7 @@ pub fn stop_server(
     password: Option<&str>,
     force: bool,
 ) -> Result<SshServerStatus, FsError> {
-    let _operation = operation();
+    let _operation = operation_bounded()?;
     let endpoint = saved_target_endpoint(target, password)?;
     let pin = require_pin(&endpoint)?;
     let pinned = pinned_dir(&endpoint, &pin)?;
@@ -628,7 +628,7 @@ fn stop_running_core_locked(deps: &Deps, target: &SshServerTarget, password: Opt
 ///     `confirm_mismatch` when `confirm_host` is not the saved host name (no ssh call), `SSH_CORE_FOREIGN` for a
 ///     core another desktop started (unless `force`), then the codes of [`stop_server`].
 pub fn uninstall(deps: &Deps, host: &CoreHost, password: Option<&str>, confirm_host: &str, force: bool) -> Result<SshServerStatus, FsError> {
-    let _operation = operation();
+    let _operation = operation_bounded()?;
     let saved_host = prefs::stored().remote_server.host;
     if !confirm_host.trim().eq_ignore_ascii_case(saved_host.trim()) {
         return Err(herr("confirm_mismatch", "Type the server's host name to uninstall."));
@@ -648,9 +648,37 @@ pub fn uninstall(deps: &Deps, host: &CoreHost, password: Option<&str>, confirm_h
     Ok(build_status(host))
 }
 
-/// The operation lock. A poisoned lock still guards nothing that can be half-written, so it is taken anyway.
+/// The operation lock, waited for without a bound. Only for the startup connect (`open_saved_link`), which must wait
+/// its turn; a person's action uses [`operation_bounded`] so a click cannot hang behind a 30-minute install.
+/// A poisoned lock still guards nothing that can be half-written, so it is taken anyway.
 pub(crate) fn operation() -> MutexGuard<'static, ()> {
     locked(&OPERATION)
+}
+
+/// The operation lock for an action a person triggered: retries for up to 10 seconds, then fails with `SSH_BUSY`
+/// (another action, such as a Connect that installs the server part, still holds the lock).
+pub(crate) fn operation_bounded() -> Result<MutexGuard<'static, ()>, FsError> {
+    lock_within(&OPERATION, BUSY_WAIT)
+}
+
+/// How long a person's action waits for the operation lock before it gives up with `SSH_BUSY`.
+const BUSY_WAIT: Duration = Duration::from_secs(10);
+
+/// [`operation_bounded`] with the bound as a parameter, so the tests can use a short one.
+fn lock_within<T>(slot: &Mutex<T>, wait: Duration) -> Result<MutexGuard<'_, T>, FsError> {
+    let deadline = Instant::now() + wait;
+    loop {
+        if let Some(guard) = try_locked(slot) {
+            return Ok(guard);
+        }
+        if Instant::now() >= deadline {
+            return Err(herr(
+                "SSH_BUSY",
+                "Another SSH action is still running (for example Connect or an update of the server part). Wait for it to finish, then try again.",
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 /// Reads the server's core state with STATUS, for the ownership check before a stop or an uninstall.
@@ -1952,6 +1980,34 @@ pub(crate) mod tests {
         assert!(!pinned_early, "nothing is pinned while the lock is held");
         assert!(finished, "the confirm finishes once the lock is free");
         assert!(pin_for(&endpoint_shape(&login).unwrap()).is_some());
+    }
+
+    #[test]
+    fn a_bounded_acquire_gives_up_with_ssh_busy_while_the_lock_is_held() {
+        let slot = Mutex::new(());
+        let held = slot.lock().unwrap();
+        let refused = std::thread::scope(|s| s.spawn(|| lock_within(&slot, Duration::from_millis(100)).err()).join().unwrap());
+        drop(held);
+        assert_eq!(refused.map(|e| e.code), Some("SSH_BUSY"));
+    }
+
+    #[test]
+    fn a_bounded_acquire_succeeds_once_the_lock_is_released() {
+        let slot = Mutex::new(());
+        drop(slot.lock().unwrap());
+        assert!(lock_within(&slot, Duration::from_millis(100)).is_ok());
+    }
+
+    #[test]
+    fn a_bounded_acquire_waits_out_a_short_hold() {
+        let slot = Mutex::new(());
+        let held = slot.lock().unwrap();
+        std::thread::scope(|s| {
+            let waiter = s.spawn(|| lock_within(&slot, Duration::from_secs(5)).is_ok());
+            std::thread::sleep(Duration::from_millis(50));
+            drop(held);
+            assert!(waiter.join().unwrap(), "a hold released inside the bound lets the waiter through");
+        });
     }
 
     /// The known_hosts file named by the `UserKnownHostsFile` option of one argv.

@@ -14,7 +14,7 @@ use crate::fsutil;
 use crate::prefs::{self, SshAuthKind};
 use crate::ssh_link::KnownHostsDir;
 use crate::ssh_server_scripts::{parse_add_key, parse_probe, ADD_KEY, PROBE};
-use crate::ssh_service::{build_status, operation, pinned_dir, require_pin, target_endpoint, Deps, SshServerStatus, SshServerTarget};
+use crate::ssh_service::{build_status, operation_bounded, pinned_dir, require_pin, target_endpoint, Deps, SshServerStatus, SshServerTarget};
 use crate::ssh_session::Link;
 use crate::ssh_transport::{prepare_endpoint, SshAuth, SshEndpoint};
 
@@ -32,7 +32,7 @@ use crate::ssh_transport::{prepare_endpoint, SshAuth, SshEndpoint};
 ///     `SSH_KEY_INVALID`, `SSH_KEY_INSTALL_FAILED`, `SSH_KEY_VERIFY_FAILED`, and the transport codes of the
 ///     pinned calls.
 pub fn install_key(deps: &Deps, host: &CoreHost, key_dir: &Path, password: &str) -> Result<SshServerStatus, FsError> {
-    let _operation = operation();
+    let _operation = operation_bounded()?;
     let saved = prefs::stored().remote_server;
     if saved.ssh_auth != SshAuthKind::Password {
         return Err(herr("SSH_KEY_NOT_NEEDED", "This server already uses a key."));

@@ -153,7 +153,7 @@ fn run_connect(
     take_over: bool,
     open_backend: BackendFactory<'_>,
 ) -> Result<SshConnectResult, FsError> {
-    let _operation = ssh_service::operation();
+    let _operation = ssh_service::operation_bounded()?;
     let resolved = resolve_password(deps, target, password, flags, open_backend)?;
     let status = ssh_service::connect_with_options_locked(deps, host, target, resolved.as_deref(), take_over)?;
     // The link is attached: a keychain that refuses now must not turn this good connect into a failure.
@@ -282,7 +282,7 @@ pub async fn remote_ssh_server_forget(host: String, port: u16, user: String) -> 
 fn forget_server(host: &str, port: u16, user: &str) -> Result<(), FsError> {
     // One lock for the Keychain delete and the list removal: a Connect that remembers a password in between would leave
     // a secret with no list entry pointing at it.
-    let _operation = ssh_service::operation();
+    let _operation = ssh_service::operation_bounded()?;
     if prefs::ssh_password_saved(host, port, user) {
         let backend = secrets::default_backend().map_err(|_| herr("keychain_unavailable", "The Keychain is not available."))?;
         ssh_saved_password::forget(backend.as_ref(), host, port, user)?;
