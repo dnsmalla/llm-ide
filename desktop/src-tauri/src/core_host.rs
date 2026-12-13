@@ -997,12 +997,17 @@ impl CoreHost {
         let connector = lock(&self.inner.ssh_connector).clone();
         match connector(&cfg) {
             // A Stop arrived while connecting: the link is dropped here, not attached to a host nobody is using.
-            Ok(link) if self.is_closing() => {
-                self.set_connecting(false);
-                link.stop();
+            Ok(link) => {
+                // A Disconnect during the connect sets `disconnected` and has no link to stop, so this is where it is seen.
+                let disconnected = lock(&self.inner.ssh_link).disconnected;
+                if self.is_closing() || disconnected {
+                    self.set_connecting(false);
+                    link.stop();
+                } else {
+                    // attach clears the connecting flag in the same lock that stores the link.
+                    self.attach_ssh_link(link);
+                }
             }
-            // attach clears the connecting flag in the same lock that stores the link.
-            Ok(link) => self.attach_ssh_link(link),
             Err(e) => self.set_ssh_failed(e.message),
         }
     }

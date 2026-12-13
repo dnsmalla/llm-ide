@@ -1038,6 +1038,28 @@ fn key_mode_connects_in_the_background() {
 }
 
 #[test]
+fn a_disconnect_during_the_startup_connect_is_not_undone() {
+    let _mode = mode_guard();
+    let kills = Arc::new(AtomicUsize::new(0));
+    let host = ssh_host(SshAuthKind::Key, never_launcher(), refusing_connector());
+    let user = host.clone();
+    let k = kills.clone();
+    host.set_ssh_connector(Arc::new(move |_| {
+        // The user clicks Disconnect while the connect is still running.
+        user.detach_ssh_link();
+        Ok(ssh_link_over_fake(&k).0)
+    }));
+    host.start().unwrap();
+    lock(&host.inner.startup).take().unwrap().join().unwrap();
+    let s = host.status();
+    assert_eq!(s.link, Some("stopped"), "the user's Disconnect stands");
+    assert!(lock(&host.inner.ssh_link).link.is_none(), "the finished connect is not attached");
+    assert!(!lock(&host.inner.ssh_link).connecting, "no connect flag is left behind");
+    assert_eq!(kills.load(Ordering::SeqCst), 1, "the link that arrived after Disconnect is stopped");
+    host.set_mode(ServerMode::Local);
+}
+
+#[test]
 fn key_mode_connect_failure_is_reported() {
     let _mode = mode_guard();
     let calls = Arc::new(AtomicUsize::new(0));
