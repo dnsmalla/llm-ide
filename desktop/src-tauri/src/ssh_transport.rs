@@ -1,9 +1,10 @@
 //! SSH transport for "SSH server" mode: builds the system `ssh` argv for running the desktop core on a
 //! Linux server and reaching it through a port forward.
 //!
-//! This module only builds argv and validates the endpoint. It spawns nothing. Every option here is a
-//! deliberate guard: no agent or X11 forwarding, no local commands from the user's ssh config, and host
-//! keys pinned to a known_hosts file the app controls, never the user's ~/.ssh/known_hosts.
+//! This module only builds argv and validates the endpoint. It spawns nothing. The options here switch off
+//! agent and X11 forwarding, `LocalCommand`, and connection sharing, and pin host keys to a known_hosts file
+//! the app controls, never the user's ~/.ssh/known_hosts. The user's own ssh config is still read (no `-F`),
+//! on purpose; see [`exec_args`] for what that lets through.
 //!
 //! Password auth carries no secret here: [`SshAuth::Password`] holds no data, so a password can never
 //! reach an argv or an environment variable from this module.
@@ -70,9 +71,16 @@ pub fn prepare_endpoint(host: &str, port: u16, user: &str, auth: SshAuth) -> Res
 
 /// The argv after `ssh` for one remote command: a fixed option list, `user@host`, then the command.
 ///
-/// Forwarding and local commands are switched off, so an ssh config entry cannot open a tunnel or run a
-/// program on this machine. `strict` picks the host-key policy: `true` requires the key already in
-/// `known_hosts`, `false` learns a new key on first use (for the first contact only).
+/// Switched off: agent and X11 forwarding, `PermitLocalCommand` (a `LocalCommand` in the user's config does not
+/// run), `ClearAllForwardings` (a `LocalForward` or `DynamicForward` in the config does not open), connection
+/// sharing, and the global known_hosts file. Not switched off: the user's own ssh config is still read, on
+/// purpose. It is the user's own file, which neither the page nor the server can write, and a bastion setup
+/// (`ProxyJump`) lives there. So a `ProxyCommand` or `ProxyJump` in that config runs a program on this machine,
+/// and so does a `Match exec`. `forward_args` does not clear config forwards, since `ClearAllForwardings` would
+/// also clear its own `-L`; a config `LocalForward` opens next to the app's forward there.
+///
+/// `strict` picks the host-key policy: `true` requires the key already in `known_hosts`, `false` learns a new
+/// key on first use (for the first contact only).
 ///
 /// Args:
 ///     ep: A validated endpoint from [`prepare_endpoint`].
