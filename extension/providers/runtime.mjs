@@ -723,9 +723,9 @@ async function runClaudeDirect(prompt, { userId, model, maxTokens, cacheTranscri
  *   - Non-transient API error → CLI fallback (operator key only)
  *   - `signal` aborted → reader cancelled, partial text returned
  */
-export async function runClaudeStream(prompt, { userId, model, maxTokens, cacheTranscript, onChunk, signal, provider: explicitProvider } = {}) {
+export async function runClaudeStream(prompt, { userId, model, maxTokens, cacheTranscript, onChunk, signal, provider: explicitProvider, routeFallback } = {}) {
   if (typeof onChunk !== 'function') {
-    return runClaude(prompt, { userId, model, maxTokens, cacheTranscript, provider: explicitProvider });
+    return runClaude(prompt, { userId, model, maxTokens, cacheTranscript, provider: explicitProvider, routeFallback });
   }
   if (typeof prompt !== 'string') throw new Error('runClaudeStream: prompt must be a string');
   if (prompt.length > MAX_PROMPT_CHARS) throw new Error(`runClaudeStream: prompt too long`);
@@ -738,7 +738,8 @@ export async function runClaudeStream(prompt, { userId, model, maxTokens, cacheT
   // Helper: buffered fallback via runClaude. Delivers the entire result
   // as a single chunk so the caller still gets onChunk() called.
   const fallbackBuffered = async () => {
-    const result = await runClaude(prompt, { userId, model, maxTokens, cacheTranscript, provider: explicitProvider });
+    // A routed call keeps its one retry on the caller's default (routeFallback), as on the buffered path.
+    const result = await runClaude(prompt, { userId, model, maxTokens, cacheTranscript, provider: explicitProvider, routeFallback });
     onChunk(result);
     return result;
   };

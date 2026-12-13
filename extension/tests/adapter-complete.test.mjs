@@ -129,3 +129,13 @@ test('a tier route naming a catalog connection is usable, and routeOpts hands it
   const other = routeOpts(s.b, 'internal', { model: 'claude-x' }, s.db);
   assert.deepEqual(other, { model: 'claude-x' });
 });
+
+test('streaming notes follow Model routing like the buffered path (ADR 0026)', async () => {
+  const src = (await import('node:fs')).readFileSync(new URL('../server/ai-routes.mjs', import.meta.url), 'utf8');
+  const stream = src.slice(src.indexOf('runClaudeStream(prompt, {'), src.indexOf('onChunk:', src.indexOf('runClaudeStream(prompt, {')));
+  assert.match(stream, /\.\.\.routeOpts\(req\.user\?\.id, 'internal'\)/, 'the streaming call carries the internal route');
+  const runtime = (await import('node:fs')).readFileSync(new URL('../providers/runtime.mjs', import.meta.url), 'utf8');
+  const fn = runtime.slice(runtime.indexOf('export async function runClaudeStream'), runtime.indexOf('export async function runClaudeStream') + 1600);
+  assert.equal((fn.match(/routeFallback \}\)/g) || []).length, 2, 'both buffered fallbacks keep the route\'s one retry on the default');
+});
+

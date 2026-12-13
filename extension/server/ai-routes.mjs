@@ -80,6 +80,8 @@ export async function handleAIRoutes(req, res) {
           maxTokens: 2048,
           cacheTranscript: true,
           signal: ac.signal,
+          // Model routing, as the buffered path below (ADR 0026): notes follow the user's `internal` tier.
+          ...routeOpts(req.user?.id, 'internal'),
           onChunk: (chunk) => {
             if (!res.writableEnded && !ac.signal.aborted) {
               res.write(`data: ${JSON.stringify({ type: 'chunk', text: chunk })}\n\n`);
