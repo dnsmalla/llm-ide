@@ -39,7 +39,7 @@ import { runLoopWithDriver, stepDriverOf, withBaselineFor } from "./loop-drivers
 import { shellBus } from "../../shell/bus";
 import { loopIdFromAnchor } from "./loop-anchor.ts";
 import { approvalStatus, approveLoop, approveStage, revokeApprovals, type LoopApprovalStatus } from "./approvals-host.ts";
-import { writeRunArchive } from "./summary.ts";
+import { archiveRoot, writeRunArchive } from "./summary.ts";
 import { takeLegacyQueue } from "./queue.ts";
 import { decodePrefsView, type LoopDefaults } from "../../shell/host-prefs.ts";
 import { loopEditSignals, postSignal, runSignalPayload } from "./improve/signals.ts";
@@ -74,6 +74,8 @@ import { SCHEDULE_REMOVED_TEXT, dismissScheduleRemovedNotice, scheduleRemovedNot
 import { displayText, plural } from "../../../kit/src/format.ts";
 
 /** Per-viewer memory of deleted runs; a blocked storage just means none are remembered. */
+/** What loop-kit's archiveRoot returns for a loop with a Regression stage. */
+const REGRESSION_REPORTS = "llm-doc/regression";
 const deletedRunsStorage = (): Storage | null => { try { return window.localStorage; } catch { return null; } };
 
 /** The run's budgets as the run used them (the record's config snapshot), in the Mac inspector's wording. */
@@ -473,32 +475,35 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
   }, [fs, projectRoot]);
 
   /** The working tree as a project-relative path, for reveal_in_os (which resolves inside the project root). */
-  const workRelative = workRoot && projectRoot && workRoot.startsWith(`${projectRoot}/`) ? workRoot.slice(projectRoot.length + 1) : "";
+  const workRelative = workRoot && projectRoot ? repoPrefixFor(projectRoot, workRoot) : "";
 
   // Output rows (the Mac's OUTPUT section): a row is "not yet" until its path exists. Re-checked after each run.
   const [outputExists, setOutputExists] = useState<Record<string, boolean>>({});
   // The Regression step's actual input, shown on the page instead of only in a run's collapsed output.
   const [regressionChecks, setRegressionChecks] = useState<readonly RegressionCheck[] | null>(null);
   const [regressionCounts, setRegressionCounts] = useState<{ checks: number; faults: number } | null>(null);
+  // The fault folders the Regression step reads that exist now (the project's, plus a code/<repo> work tree's).
+  const [faultRoots, setFaultRoots] = useState<readonly string[]>([]);
   useEffect(() => {
     if (!projectRoot) return;
     let live = true;
     const exists = async (path: string, list: boolean): Promise<boolean> => {
       try { if (list) await fs.list(path); else await fs.read(path, 1); return true; } catch { return false; }
     };
-    void Promise.all([exists("system/loop-runs", true), exists("system/faults.csv", false), exists("llm-doc/loop", true), exists("llm-doc/regression", true)])
+    void Promise.all([exists("system/loop-runs", true), exists("system/faults.csv", false), exists("llm-doc/loop", true), exists(REGRESSION_REPORTS, true)])
       .then(([journal, faults, summaries, regressionReports]) => { if (live) setOutputExists({ journal, faults, summaries, regressionReports }); });
     return () => { live = false; };
   }, [fs, projectRoot, runs, workRoot]);
   useEffect(() => {
-    if (!projectRoot) { setRegressionChecks(null); setRegressionCounts(null); return; }
+    if (!projectRoot) { setRegressionChecks(null); setRegressionCounts(null); setFaultRoots([]); return; }
     let live = true;
-    const workPrefix = workRelative;
+    const roots = faultsRootsFor(workRelative);
     void Promise.all([
       listRegressionChecks(fs),
-      regressionInputs(fs, faultsRootsFor(workPrefix)),
-    ]).then(([checks, counts]) => { if (live) { setRegressionChecks(checks); setRegressionCounts(counts); } },
-      () => { if (live) { setRegressionChecks([]); setRegressionCounts(null); } });
+      regressionInputs(fs, roots),
+      Promise.all(roots.map((r) => fs.list(r).then(() => r, () => null))),
+    ]).then(([checks, counts, found]) => { if (live) { setRegressionChecks(checks); setRegressionCounts(counts); setFaultRoots(found.filter((r): r is string => r !== null)); } },
+      () => { if (live) { setRegressionChecks([]); setRegressionCounts(null); setFaultRoots([]); } });
     return () => { live = false; };
   }, [fs, projectRoot, runs, workRoot, workRelative]);
   const revealRel = (rel: string) => { void fileAction?.run(rel).catch(() => setNotice("Could not show that in the file manager.")); };
@@ -507,8 +512,9 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
   const [removedNotice, setRemovedNotice] = useState(false);
   useEffect(() => { setRemovedNotice(projectRoot && store ? scheduleRemovedNotice(browserStorage(), projectRoot, store.loops) : false); }, [projectRoot, store]);
   const loop = store?.loops.find((l) => l.id === selectedLoopId) ?? store?.loops[0] ?? null;
-  const hasRegressionStage = loop?.config.stages.some((s) => s.enabled && s.kind === "regressionSweep") === true;
-  const reportRoot = hasRegressionStage ? "llm-doc/regression" : "llm-doc/loop/runs";
+  // loop-kit's archiveRoot decides where this loop's run reports go; a Regression loop reports under llm-doc/regression.
+  const reportRoot = loop ? archiveRoot(loop) : "llm-doc/loop/runs";
+  const hasRegressionStage = reportRoot === REGRESSION_REPORTS;
   // The Controller's "Open loop" can arrive before loop.json has loaded; keep the id until the store is ready.
   // Pending is taken once on mount, as the other sections do: a reload of loop.json must not eat another section's jump.
   const [requestedLoopId, setRequestedLoopId] = useState<string | null>(null);
@@ -893,7 +899,8 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
           setRunLog((l) => [...l, `readiness copy failed: ${e instanceof Error ? e.message : String(e)}`]);
         }
       }
-      // Every run writes its report under llm-doc/loop/runs/ in the main project, with its plan and full log.
+      // Every run writes its report in the main project (archiveRoot: llm-doc/loop/runs/, or llm-doc/regression/ for a
+      // Regression loop), with its plan and full log.
       try {
         const dir = await writeRunArchive(fs, target, outcome, archiveLog, new Date(), activeRun ? repoPrefixFor(projectRoot ?? "", activeRun.worktree) : "", "");
         if (dir) {
@@ -1276,7 +1283,7 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
               )}
               <div className="loop-inline">
                 <button type="button" className="loop-btn" onClick={() => revealRel(REGRESSIONS_DIR)}>Reveal regression folder</button>
-                {regressionCounts && regressionCounts.faults > 0 ? <button type="button" className="loop-btn" onClick={() => revealRel(faultsRootsFor(workRelative)[0])}>Reveal fault folder</button> : null}
+                {regressionCounts && regressionCounts.faults > 0 ? faultRoots.map((r) => <button key={r} type="button" className="loop-btn" onClick={() => revealRel(r)}>{faultRoots.length > 1 ? `Reveal ${r}` : "Reveal fault folder"}</button>) : null}
               </div>
             </> : null}
           </section>
@@ -1338,7 +1345,7 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
             <dl className="loop-meta">
               <dt>Run journal</dt><dd><span>system/loop-runs/ · one JSON record per run, plus an index</span>{outputExists.journal ? <button type="button" className="loop-btn" onClick={() => revealRel("system/loop-runs")}>{revealText("Reveal")}</button> : <span className="loop-native-hint">not yet</span>}</dd>
               {hasRegressionStage ? <><dt>Regression files</dt><dd><span>{REGRESSIONS_DIR}/ · {regressionCounts?.checks ?? "…"} check(s), re-run on every Regression stage</span><button type="button" className="loop-btn" onClick={() => revealRel(REGRESSIONS_DIR)}>{revealText("Reveal")}</button></dd></> : null}
-              {hasRegressionStage && regressionCounts && regressionCounts.faults > 0 ? <><dt>Fixed faults</dt><dd><span>{faultsRootsFor(workRelative)[0]}/ · {regressionCounts.faults} fixed fault(s)</span><button type="button" className="loop-btn" onClick={() => revealRel(faultsRootsFor(workRelative)[0])}>{revealText("Reveal")}</button></dd></> : null}
+              {hasRegressionStage && regressionCounts && regressionCounts.faults > 0 ? <><dt>Fixed faults</dt><dd><span>{faultRoots.map((r) => `${r}/`).join(", ")} · {regressionCounts.faults} fixed fault(s)</span>{faultRoots.map((r) => <button key={r} type="button" className="loop-btn" onClick={() => revealRel(r)}>{revealText(faultRoots.length > 1 ? `Reveal ${r}` : "Reveal")}</button>)}</dd></> : null}
               <dt>Fault state (Self-Heal)</dt><dd><span>system/faults.csv · refreshed by Self-Heal</span>{outputExists.faults ? <button type="button" className="loop-btn" onClick={() => revealRel("system/faults.csv")}>{revealText("Reveal")}</button> : <span className="loop-native-hint">not yet</span>}</dd>
               <dt>Working tree</dt><dd><span>{workRoot ? "repair edits land here and stay; review with git before committing" : "not resolved yet"}</span>{workRoot ? <button type="button" className="loop-btn" onClick={() => revealRel(workRelative)}>{revealText("Reveal")}</button> : null}</dd>
               <dt>{hasRegressionStage ? "Regression reports" : "Run reports"}</dt><dd><span>{reportRoot}/ · run.md, plan and log per run; shown in Library, LLM DOC</span>{outputExists.regressionReports || !hasRegressionStage ? <button type="button" className="loop-btn" onClick={() => revealRel(reportRoot)}>{revealText("Reveal")}</button> : <span className="loop-native-hint">not yet</span>}</dd>

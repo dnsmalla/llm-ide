@@ -47,4 +47,5 @@ test("the Loop page shows the Regression file list, not only the fault-state CSV
   assert.match(src, /Reveal regression folder/);
   assert.match(src, /REGRESSIONS_DIR/);
   assert.match(src, /llm-doc\/regression/);
+  assert.match(src, /archiveRoot\(loop\)/, "the report folder comes from loop-kit, not a second copy of its rule");
 });
