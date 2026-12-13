@@ -219,6 +219,7 @@ on_exit() {
   fi
 }
 trap on_exit EXIT
+trap 'exit 1' HUP INT PIPE TERM
 IFS= read -r HEADER || HEADER=""
 case "$HEADER" in
   *" "*) ;;
@@ -434,6 +435,11 @@ fi
 TARGET=$(readlink "$ROOT/current" 2>/dev/null || true)
 if [ "${TARGET##*/}" != "$VERSION" ] || [ ! -f "$ROOT/current/core/node/node" ]; then
   printf '__LLMIDE_START__=version-mismatch\n'
+  exit 1
+fi
+# A bundled node that cannot run at all (old glibc, musl, another architecture) is not a missing port, so it has its own marker.
+if ! env -i HOME="$HOME" PATH="${PATH:-/usr/bin:/bin}" "$ROOT/current/core/node/node" -e '' >/dev/null 2>&1; then
+  printf '__LLMIDE_START__=node-failed\n'
   exit 1
 fi
 # No ss or netstat on minimal servers, and /dev/tcp is bash-only, so the bundled node does the
@@ -1199,6 +1205,17 @@ mod tests {
             assert!(owner < body.find("grep -F -q server.mjs").unwrap(), "{name}: the owner is checked before the command line");
         }
         assert!(STATUS.contains("is_core() {"), "STATUS must carry the shared helper");
+    }
+
+    #[test]
+    fn every_exit_trap_also_traps_the_session_signals() {
+        // dash skips the EXIT trap when a signal kills the shell, so a dropped ssh session needs the signal trap too.
+        for (name, script) in all_scripts() {
+            if script.contains("trap ") && script.contains(" EXIT") {
+                assert!(script.contains("trap 'exit 1' HUP INT PIPE TERM"), "{name} has an EXIT trap but no signal trap");
+            }
+        }
+        assert!(START.contains("trap on_start_exit EXIT"), "START keeps its EXIT trap");
     }
 
     #[test]
@@ -2124,6 +2141,32 @@ http.createServer((req, res) => {
         let state_write = START.find("> \"$STATE.tmp\"").expect("START writes state");
         let health = START.find("until env -i HOME=").expect("health wait");
         assert!(state_write < health, "state.json must be written before the health wait");
+    }
+
+    #[test]
+    fn start_node_failed_flows_through_the_failure_parser() {
+        assert!(START.contains("printf '__LLMIDE_START__=node-failed\\n'"));
+        let (value, log) = parse_start_failure("__LLMIDE_START__=node-failed\n").expect("node-failed is a failure");
+        assert_eq!(value, "node-failed");
+        assert_eq!(log, None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn start_reports_node_failed_when_the_bundled_node_cannot_run() {
+        let Some(home) = live_home("node-failed") else {
+            eprintln!("skipped: no node on PATH to borrow");
+            return;
+        };
+        let _cleanup = CoreCleanup(home.parent().expect("base").to_path_buf());
+        // A node that exits non-zero even for the trivial `-e ''` probe, as on a system with too old libraries.
+        let node = home.join(".llmide-server/releases/1.0.0/core/node/node");
+        std::fs::write(&node, "#!/bin/sh\nexit 1\n").expect("broken node");
+        let (ok, out) = run_sh(START, &home, &start_stdin("1.0.0", VALID_NONCE, false, b"{}\n"));
+        assert!(!ok, "START exits 1 on a node that cannot run");
+        assert!(out.contains("__LLMIDE_START__=node-failed"), "{out}");
+        assert!(!out.contains("no-port"), "{out}");
+        assert!(!home.join("core-pid").exists(), "no core is spawned");
     }
 
     #[test]

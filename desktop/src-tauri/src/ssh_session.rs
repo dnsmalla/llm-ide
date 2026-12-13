@@ -259,6 +259,18 @@ fn ensure_core(
     if already_running {
         return Ok((running_core(status)?, None));
     }
+    // An older app never installs over a newer server: its database may already be migrated past this app's schema.
+    if let Some(server) = probe.current.as_deref() {
+        if numeric_version_cmp(server, input.version) == Some(std::cmp::Ordering::Greater) {
+            return Err(herr(
+                "SSH_SERVER_NEWER",
+                format!(
+                    "This server has version {server} of the server part, which is newer than this app ({}). Update this app, or uninstall the server part in Settings to install this version (the server's data is kept).",
+                    input.version
+                ),
+            ));
+        }
+    }
     let install_needed = !release_matches;
     // Checked before anything is stopped or uploaded, so an old server is refused with its core left alone.
     if install_needed {
@@ -314,10 +326,19 @@ fn check_glibc(bundle: &Path, probe: &Probe) -> Result<(), FsError> {
     }
 }
 
-/// Only a core that never answered (`SSH_START_FAILED`) is grounds for rolling back. A forward or ssh
-/// failure is a local problem, and reverting a working release over it would be wrong.
+/// Only a core that never started (`SSH_START_FAILED`, or `SSH_NODE_FAILED` for a node that cannot run) is grounds for
+/// rolling back. A forward or ssh failure is a local problem, and reverting a working release over it would be wrong.
 fn is_start_failure(error: &FsError) -> bool {
-    error.code == "SSH_START_FAILED"
+    matches!(error.code, "SSH_START_FAILED" | "SSH_NODE_FAILED")
+}
+
+/// Compares two dotted release versions part by part as numbers, a missing part counting as 0. None when either
+/// version has a part that is not a plain number (a pre-release or dev tag), so the caller leaves such a pair alone.
+fn numeric_version_cmp(a: &str, b: &str) -> Option<std::cmp::Ordering> {
+    let parse = |text: &str| -> Option<Vec<u64>> { text.split('.').map(|part| part.parse::<u64>().ok()).collect() };
+    let (a, b) = (parse(a)?, parse(b)?);
+    let part = |v: &[u64], i: usize| v.get(i).copied().unwrap_or(0);
+    Some((0..a.len().max(b.len())).map(|i| part(&a, i).cmp(&part(&b, i))).find(|o| o.is_ne()).unwrap_or(std::cmp::Ordering::Equal))
 }
 
 /// Refuses inputs that would otherwise reach ssh or the server in a useless state.
@@ -432,6 +453,13 @@ fn start_core(
         // Another START holds the data folder's lock. It is not a failed start, so no release is rolled back for it.
         if value == START_BUSY {
             return Err(herr("SSH_START_BUSY", "The server is already starting. Try again in a moment."));
+        }
+        // The bundled node cannot run on this system at all, so the release is unusable here, not a missing port.
+        if value == "node-failed" {
+            return Err(herr(
+                "SSH_NODE_FAILED",
+                "The server could not run the bundled Node runtime. Its system libraries may be too old, or it is not a glibc Linux system. Build the compatible bundle or use another server.",
+            ));
         }
         let detail = log.map(|line| format!(": {line}")).unwrap_or_default();
         return Err(herr("SSH_START_FAILED", format!("the server could not start the core ({value}){detail}")));
@@ -1469,6 +1497,86 @@ pub(crate) mod tests {
         assert_eq!(err.code, "SSH_START_FAILED");
         assert_eq!(record_nonce(&scratch).as_deref(), Some(RESTORED));
         assert_eq!(pending_in_record(&scratch), None);
+    }
+
+    #[test]
+    fn a_node_that_cannot_run_is_its_own_code_and_a_failed_update_rolls_back() {
+        let scratch = Scratch::new("node-failed-update");
+        let ep = key_endpoint();
+        record_running_core(&scratch, &ep, OLD);
+        let fake = FakeExec::new(vec![
+            probe_out("1.0.0"),
+            state_out(3460, OLD, "1.0.0"),
+            ok(BUSY_IDLE),
+            ok(INSTALL_OK),
+            ok(STOP_OK),
+            start_failed("node-failed"),
+            ok(STOP_OK),
+            ok(ROLLBACK_OK),
+            state_out(3463, RESTORED, "1.0.0"),
+        ]);
+        let silent = |_: u16| None;
+        let err = expect_err(connect_with(&fake, &silent, input(&ep, &scratch, None), &|| Some(3456)));
+        assert_eq!(err.code, "SSH_NODE_FAILED");
+        assert!(err.message.starts_with("The server could not run the bundled Node runtime."), "{}", err.message);
+        assert_eq!(
+            fake.names(),
+            vec!["probe", "status", "busy", "install", "stop", "start", "stop", "rollback", "start"],
+            "the previous release is restored, as for a start that never answered"
+        );
+        assert_eq!(record_nonce(&scratch).as_deref(), Some(RESTORED));
+    }
+
+    #[test]
+    fn a_newer_server_is_refused_before_anything_is_stopped_or_installed() {
+        let scratch = Scratch::new("server-newer");
+        let ep = key_endpoint();
+        record_running_core(&scratch, &ep, OLD);
+        let fake = FakeExec::new(vec![probe_out("2.1.0"), state_out(3460, OLD, "2.1.0")]);
+        let healthy = |_: u16| Some(OLD.to_string());
+        let err = expect_err(connect_with(&fake, &healthy, input(&ep, &scratch, None), &|| Some(3456)));
+        assert_eq!(err.code, "SSH_SERVER_NEWER");
+        assert_eq!(
+            err.message,
+            "This server has version 2.1.0 of the server part, which is newer than this app (2.0.0). Update this app, or uninstall the server part in Settings to install this version (the server's data is kept)."
+        );
+        assert_eq!(fake.names(), vec!["probe", "status"], "no busy, stop, install or start");
+    }
+
+    #[test]
+    fn an_older_server_is_still_installed_over_by_a_newer_app() {
+        let scratch = Scratch::new("server-older");
+        let ep = key_endpoint();
+        let mut newer_app = input(&ep, &scratch, None);
+        newer_app.version = "2.1.0";
+        let fake = FakeExec::new(vec![probe_out("2.0.0"), ok(STOPPED_STATUS), ok(INSTALL_OK), started_out(3460, "2.1.0")]);
+        let healthy = started_health(&fake);
+        expect_ok(connect_with(&fake, &healthy, newer_app, &|| Some(3456)));
+        assert_eq!(fake.names(), vec!["probe", "status", "install", "start", "forward"]);
+    }
+
+    #[test]
+    fn a_pre_release_on_either_side_is_not_compared() {
+        for (server, app) in [("2.1.0-beta", "2.0.0"), ("2.0.0", "2.0.0-beta")] {
+            let scratch = Scratch::new("prerelease");
+            let ep = key_endpoint();
+            let mut pair = input(&ep, &scratch, None);
+            pair.version = app;
+            let fake = FakeExec::new(vec![probe_out(server), ok(STOPPED_STATUS), ok(INSTALL_OK), started_out(3460, app)]);
+            let healthy = started_health(&fake);
+            expect_ok(connect_with(&fake, &healthy, pair, &|| Some(3456)));
+            assert_eq!(fake.names(), vec!["probe", "status", "install", "start", "forward"], "server {server}, app {app}");
+        }
+    }
+
+    #[test]
+    fn numeric_versions_compare_part_by_part() {
+        use std::cmp::Ordering::{Equal, Greater, Less};
+        assert_eq!(numeric_version_cmp("2.10.0", "2.9.9"), Some(Greater));
+        assert_eq!(numeric_version_cmp("2.9.9", "2.10.0"), Some(Less));
+        assert_eq!(numeric_version_cmp("2", "2.0.0"), Some(Equal));
+        assert_eq!(numeric_version_cmp("2.0.0", "2.0.0-beta"), None);
+        assert_eq!(numeric_version_cmp("", "2.0.0"), None);
     }
 
     #[test]

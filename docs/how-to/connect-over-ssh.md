@@ -433,7 +433,7 @@ The desktop uses one folder on the server:
   current               symbolic link to the release that runs
   data/                 your database and plugins; kept by Uninstall
   state.json            pid, port, version and the per-start health nonce
-  core.log              the core's log
+  core.log              the core's log; cut back to empty when it passes 10 MB
 ```
 
 Folders are private to your user (mode `0700`) and files are private too (mode `0600`).
@@ -478,6 +478,9 @@ After an app update that brings a new core version, the first connect stops the 
 the new one. You do not need to press **Stop server** first. If the new release does not answer its health
 check, the app stops it, points `current` back at the previous release, and starts the previous release
 again if a core was running before the update.
+
+An older app never replaces a newer server part. If the server runs a newer version than the app, Connect stops
+with a message to update the app first, and nothing on the server is stopped or changed.
 
 A rebuilt core with the same version number is replaced the same way on the next connect. The app compares the
 SHA-256 of its bundle with the one recorded for the server's release, so a new build of the same version does not
@@ -630,6 +633,9 @@ Each row starts with the exact sentence the app shows.
 | `the server is <arch>; only x86_64 is supported` | The server is not 64-bit Intel or AMD. | Use an x86_64 server. |
 | `only <N> MB free on the server; at least 2048 MB are needed` | Not enough disk space in the home folder. | Free space, then test again. |
 | `This server's system libraries are too old for the standard server bundle (glibc <x.y>; 2.34 needed). Build the compatible bundle and try again.` | The server's glibc is older than 2.34, so the standard bundle cannot load there. | Build the compat bundle (see `desktop/PACKAGING.md`), then try again. |
+| `The server could not run the bundled Node runtime. Its system libraries may be too old, or it is not a glibc Linux system. Build the compatible bundle or use another server.` | The bundled Node cannot start on the server at all, so the core cannot run there. The new release is rolled back, as for any failed start. | Build the compat bundle (see `desktop/PACKAGING.md`), or use a glibc Linux server. |
+| `This server has version <x> of the server part, which is newer than this app (<y>). Update this app, or uninstall the server part in Settings to install this version (the server's data is kept).` | The server already runs a newer release than this app, and an older app would downgrade it over a database the newer core may have migrated. | Update the desktop app, then connect. If you went back to an older app on purpose, uninstall the server part in Settings and connect again: your data is kept, but the older core then runs on a database the newer one may have changed. |
+| `Another SSH action is still running (for example Connect or an update of the server part). Wait for it to finish, then try again.` | Connect, Stop, Uninstall, Forget and the other server actions run one at a time, and one has been running for more than 10 seconds. | Wait for the running action (an install can take several minutes), then try again. |
 | `This folder is no longer on the server.` | The open folder was deleted, renamed or replaced on the server. The app shows the server home. | Open the folder again from the picker, or remove it from the recent folders. |
 | `The connection to the server was lost.` | The channel to the server's helper ended, so a file, git, search or watch request failed. The folder stays open. | Try the action again; the app reconnects on the next request. If it keeps failing, press **Connect** again. |
 | `The server part does not match this app's version. In Settings → Server & Backend → SSH server, press Disconnect and then Connect to update it, then try again.` | The helper on the server speaks a different protocol from this desktop. | Press **Connect**. It installs the matching release and then works as usual. |
