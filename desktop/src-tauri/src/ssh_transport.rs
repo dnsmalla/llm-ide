@@ -564,25 +564,19 @@ fn collect(receiver: Option<mpsc::Receiver<Vec<u8>>>) -> std::io::Result<Vec<u8>
 
 /// Pids of the ssh children that `run_command_bytes` is waiting on, so the app's exit path can end them. A pid is
 /// listed from its spawn until its reap, and each reap removes it under this lock: `kill_running` never signals a
-/// reaped pid, which the kernel could have handed to another process.
-#[cfg(unix)]
+/// reaped pid, which the kernel could have handed to another process. On Windows the `Child` keeps its process
+/// handle until it is dropped, which is after the reap, so the same rule holds there.
 static RUNNING: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
 
-#[cfg(unix)]
 fn running() -> std::sync::MutexGuard<'static, Vec<u32>> {
     RUNNING.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-#[cfg(unix)]
 fn register(child: &Child) {
     running().push(child.id());
 }
 
-#[cfg(not(unix))]
-fn register(_child: &Child) {}
-
 /// `Child::try_wait`, with the pid dropped from the registry under the same lock as the reap.
-#[cfg(unix)]
 fn try_reap(child: &mut Child) -> std::io::Result<Option<ExitStatus>> {
     let mut pids = running();
     let status = child.try_wait();
@@ -593,13 +587,7 @@ fn try_reap(child: &mut Child) -> std::io::Result<Option<ExitStatus>> {
     status
 }
 
-#[cfg(not(unix))]
-fn try_reap(child: &mut Child) -> std::io::Result<Option<ExitStatus>> {
-    child.try_wait()
-}
-
 /// `Child::wait` (blocking, after a kill), with the pid dropped from the registry under the same lock as the reap.
-#[cfg(unix)]
 fn reap_blocking(child: &mut Child) {
     let mut pids = running();
     let _ = child.wait();
@@ -607,29 +595,42 @@ fn reap_blocking(child: &mut Child) {
     pids.retain(|p| *p != pid);
 }
 
-#[cfg(not(unix))]
-fn reap_blocking(child: &mut Child) {
-    let _ = child.wait();
-}
-
-/// Ends the ssh children still being waited on, at app exit. SIGTERM only; each waiter reaps its own child.
-#[cfg(unix)]
+/// Ends the ssh children still being waited on, at app exit. Each waiter reaps its own child.
 pub(crate) fn kill_running() {
     signal_running(|_| true);
 }
 
-/// SIGTERM to the registered pids `which` picks. A test picks its own child, so it never ends another test's.
-#[cfg(unix)]
+/// Ends the registered pids `which` picks. A test picks its own child, so it never ends another test's.
 fn signal_running(which: impl Fn(u32) -> bool) {
     for pid in running().iter().filter(|pid| which(**pid)) {
         // A listed pid is unreaped, so it still names this child.
-        unsafe { libc::kill(*pid as libc::pid_t, libc::SIGTERM) };
+        end_process(*pid);
     }
 }
 
-/// shortcut: Windows children are not ended at exit, upgrade by keeping the child handles in the registry.
-#[cfg(not(unix))]
-pub(crate) fn kill_running() {}
+/// SIGTERM to one child. Only ends the child itself; it is the waiter's reap that frees the pid.
+#[cfg(unix)]
+fn end_process(pid: u32) {
+    unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) };
+}
+
+/// Forced end of the child's whole tree, as `kill_tree` in desktop/workspace-core/src/git.rs does (that crate
+/// cannot be called from here: it takes a `&mut Child`). taskkill is run by its system path, never from PATH.
+#[cfg(windows)]
+fn end_process(pid: u32) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+    let taskkill = std::path::PathBuf::from(root).join("System32").join("taskkill.exe");
+    let pid_text = pid.to_string();
+    let _ = Command::new(taskkill)
+        .args(["/PID", pid_text.as_str(), "/T", "/F"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .status();
+}
 
 /// Polls the child until it exits. At `deadline` the child is killed and reaped, and `TimedOut` is returned.
 fn wait_until(child: &mut Child, deadline: Duration) -> std::io::Result<ExitStatus> {
