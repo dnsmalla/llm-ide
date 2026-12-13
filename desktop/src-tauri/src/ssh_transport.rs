@@ -528,6 +528,7 @@ pub(crate) fn run_command_bytes(mut command: Command, stdin: Option<&[u8]>, dead
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut child = command.spawn()?;
+    register(&child);
     if let (Some(bytes), Some(mut pipe)) = (stdin, child.stdin.take()) {
         // Detached on purpose: a write blocked on a child that never reads ends with an error once the child is
         // killed and its pipe closes. A write error is not ours to report; the exit status says what happened.
@@ -561,18 +562,87 @@ fn collect(receiver: Option<mpsc::Receiver<Vec<u8>>>) -> std::io::Result<Vec<u8>
     receiver.recv_timeout(DRAIN_GRACE).map_err(|_| timed_out())
 }
 
+/// Pids of the ssh children that `run_command_bytes` is waiting on, so the app's exit path can end them. A pid is
+/// listed from its spawn until its reap, and each reap removes it under this lock: `kill_running` never signals a
+/// reaped pid, which the kernel could have handed to another process.
+#[cfg(unix)]
+static RUNNING: std::sync::Mutex<Vec<u32>> = std::sync::Mutex::new(Vec::new());
+
+#[cfg(unix)]
+fn running() -> std::sync::MutexGuard<'static, Vec<u32>> {
+    RUNNING.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+#[cfg(unix)]
+fn register(child: &Child) {
+    running().push(child.id());
+}
+
+#[cfg(not(unix))]
+fn register(_child: &Child) {}
+
+/// `Child::try_wait`, with the pid dropped from the registry under the same lock as the reap.
+#[cfg(unix)]
+fn try_reap(child: &mut Child) -> std::io::Result<Option<ExitStatus>> {
+    let mut pids = running();
+    let status = child.try_wait();
+    if !matches!(status, Ok(None)) {
+        let pid = child.id();
+        pids.retain(|p| *p != pid);
+    }
+    status
+}
+
+#[cfg(not(unix))]
+fn try_reap(child: &mut Child) -> std::io::Result<Option<ExitStatus>> {
+    child.try_wait()
+}
+
+/// `Child::wait` (blocking, after a kill), with the pid dropped from the registry under the same lock as the reap.
+#[cfg(unix)]
+fn reap_blocking(child: &mut Child) {
+    let mut pids = running();
+    let _ = child.wait();
+    let pid = child.id();
+    pids.retain(|p| *p != pid);
+}
+
+#[cfg(not(unix))]
+fn reap_blocking(child: &mut Child) {
+    let _ = child.wait();
+}
+
+/// Ends the ssh children still being waited on, at app exit. SIGTERM only; each waiter reaps its own child.
+#[cfg(unix)]
+pub(crate) fn kill_running() {
+    signal_running(|_| true);
+}
+
+/// SIGTERM to the registered pids `which` picks. A test picks its own child, so it never ends another test's.
+#[cfg(unix)]
+fn signal_running(which: impl Fn(u32) -> bool) {
+    for pid in running().iter().filter(|pid| which(**pid)) {
+        // A listed pid is unreaped, so it still names this child.
+        unsafe { libc::kill(*pid as libc::pid_t, libc::SIGTERM) };
+    }
+}
+
+/// shortcut: Windows children are not ended at exit, upgrade by keeping the child handles in the registry.
+#[cfg(not(unix))]
+pub(crate) fn kill_running() {}
+
 /// Polls the child until it exits. At `deadline` the child is killed and reaped, and `TimedOut` is returned.
 fn wait_until(child: &mut Child, deadline: Duration) -> std::io::Result<ExitStatus> {
     let until = Instant::now() + deadline;
     loop {
-        if let Some(status) = child.try_wait()? {
+        if let Some(status) = try_reap(child)? {
             return Ok(status);
         }
         let now = Instant::now();
         if now >= until {
-            // The kill fails only when the child has just exited, which is the state wanted here; wait reaps it.
+            // The kill fails only when the child has just exited, which is the state wanted here; the reap follows it.
             let _ = child.kill();
-            let _ = child.wait();
+            reap_blocking(child);
             return Err(timed_out());
         }
         std::thread::sleep(WAIT_POLL.min(until - now));
@@ -817,7 +887,7 @@ mod tests {
 
     #[cfg(unix)]
     mod runner {
-        use super::super::{run_program, spawn_program, spawn_stdio_program, ForwardChild, StdioChild};
+        use super::super::{run_program, running, signal_running, spawn_program, spawn_stdio_program, ForwardChild, StdioChild};
         use std::io::BufRead;
         use super::EnvGuard;
         use crate::ssh_askpass;
@@ -826,12 +896,21 @@ mod tests {
 
         const LONG: Duration = Duration::from_secs(60);
 
+        /// Serialises the tests that run children through `run_command_bytes`: `kill_running` ends every registered
+        /// child, so one test's kill must not reach another test's child.
+        static CHILD_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+        fn serial() -> std::sync::MutexGuard<'static, ()> {
+            CHILD_TESTS.lock().unwrap_or_else(|e| e.into_inner())
+        }
+
         fn sh(script: &str) -> Vec<String> {
             vec!["-c".to_string(), script.to_string()]
         }
 
         #[test]
         fn stdin_reaches_child() {
+            let _serial = serial();
             let out = run_program("/bin/sh", &sh("cat"), Some(b"abc"), None, LONG).unwrap();
             assert_eq!(out.code, Some(0));
             assert_eq!(out.stdout, "abc");
@@ -839,6 +918,7 @@ mod tests {
 
         #[test]
         fn large_stdin_does_not_deadlock() {
+            let _serial = serial();
             // The child echoes stdin into a full stdout pipe; writing stdin before reading stdout would hang.
             let payload = vec![b'x'; 512 * 1024];
             let out = run_program("/bin/sh", &sh("cat"), Some(&payload), None, LONG).unwrap();
@@ -847,6 +927,7 @@ mod tests {
 
         #[test]
         fn env_is_scrubbed() {
+            let _serial = serial();
             let _key = EnvGuard::set("ANTHROPIC_API_KEY", "sk-test-do-not-leak");
             let out = run_program("/bin/sh", &sh("env"), None, None, LONG).unwrap();
             assert!(!out.stdout.contains("ANTHROPIC_API_KEY"), "the API key reached the ssh child");
@@ -855,6 +936,7 @@ mod tests {
 
         #[test]
         fn non_utf8_env_does_not_panic_and_is_not_passed() {
+            let _serial = serial();
             // `LC_` names pass the allowlist, so only the UTF-8 check keeps the bad value out of the child.
             let bad = std::ffi::OsStr::from_bytes(b"\xff\xfe");
             let _bad = EnvGuard::set("LC_LLMIDE_BAD", bad);
@@ -866,6 +948,7 @@ mod tests {
 
         #[test]
         fn askpass_env_is_passed() {
+            let _serial = serial();
             let grant = ssh_askpass::grant("unused-test-secret").unwrap();
             let out = run_program("/bin/sh", &sh("env"), None, Some(&grant), LONG).unwrap();
             for (name, value) in grant.env() {
@@ -876,6 +959,7 @@ mod tests {
 
         #[test]
         fn child_that_outlives_its_deadline_is_killed_and_reported_as_timed_out() {
+            let _serial = serial();
             // The script records its own pid first; `exec` makes that pid the sleep itself, so the pid tells us
             // whether the process is still there after the call returns.
             let dir = crate::remote::temp_ssh_dir("timeout-test").unwrap();
@@ -896,8 +980,60 @@ mod tests {
             let _ = std::fs::remove_dir_all(&dir);
         }
 
+        /// Reads the pid a child wrote into `path`, waiting for the write to complete.
+        fn pid_written_to(path: &std::path::Path) -> u32 {
+            let until = Instant::now() + Duration::from_secs(5);
+            loop {
+                if let Some(pid) = std::fs::read_to_string(path).ok().and_then(|s| s.trim().parse().ok()) {
+                    return pid;
+                }
+                assert!(Instant::now() < until, "the child never wrote its pid");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+
+        #[test]
+        fn kill_running_ends_a_child_that_is_being_waited_on() {
+            let _serial = serial();
+            // The registry is process-wide and tests run in parallel, so only this child's pid is asserted on.
+            let dir = crate::remote::temp_ssh_dir("kill-running-test").unwrap();
+            let pid_file = dir.join("pid");
+            let script = format!("echo $$ > '{}'; exec sleep 30", pid_file.display());
+            let worker = std::thread::spawn(move || run_program("/bin/sh", &sh(&script), None, None, LONG));
+            let pid = pid_written_to(&pid_file);
+            // The parent registers the pid right after spawn, which may be a moment after the child wrote it.
+            let until = Instant::now() + Duration::from_secs(5);
+            while !running().contains(&pid) {
+                assert!(Instant::now() < until, "the waited-on child is not registered");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let started = Instant::now();
+            // Only this test's child: the registry is shared with every other test that runs a real child.
+            signal_running(|registered| registered == pid);
+            let result = worker.join().unwrap();
+            assert!(started.elapsed() < Duration::from_secs(10), "the call did not return after its child was signalled");
+            assert!(result.map_or(true, |out| out.code != Some(0)), "a killed child reported success");
+            assert!(!running().contains(&pid), "a reaped child stayed registered");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
+        #[test]
+        fn finished_child_is_unregistered() {
+            let _serial = serial();
+            let dir = crate::remote::temp_ssh_dir("unregister-test").unwrap();
+            let pid_file = dir.join("pid");
+            // Without exec, `$$` is the shell's own pid, which is the child's pid.
+            let script = format!("echo $$ > '{}'; exit 0", pid_file.display());
+            let out = run_program("/bin/sh", &sh(&script), None, None, LONG).unwrap();
+            assert_eq!(out.code, Some(0));
+            let pid = pid_written_to(&pid_file);
+            assert!(!running().contains(&pid), "a finished child stayed registered");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+
         #[test]
         fn stdin_ignored_child_is_bounded_too() {
+            let _serial = serial();
             // A child that never reads a large stdin would block a plain write forever.
             let payload = vec![b'x'; 8 * 1024 * 1024];
             let started = Instant::now();

@@ -646,6 +646,7 @@ pub fn run() {
                 loop_runner::stop_all_for_exit();
                 // The link's known_hosts folder is owned by ssh_service, so it is removed before the host stops.
                 ssh_service::disconnect(&signal_host);
+                ssh_transport::kill_running();
                 signal_host.shutdown();
                 graph_gen::graph_cancel();
                 pty::kill_all();
@@ -692,6 +693,8 @@ pub(crate) fn exit_cleanup(app: &tauri::AppHandle) {
     // Before shutdown: the link's known_hosts folder is owned by ssh_service, which shutdown does not touch.
     // The server core is not stopped here; SSH mode only drops the forward to it.
     ssh_service::disconnect(&host);
+    // ssh commands still running (a reconnect, a connect, an upload) would outlive the app: end them too.
+    ssh_transport::kill_running();
     host.shutdown();
     pty::kill_all();
     graph_gen::graph_cancel();
