@@ -445,9 +445,12 @@ ports the app already allows for the local core.
 ### One core per data folder
 
 Only one core runs for each data folder, and only one start runs at a time. A start takes the lock folder
-`~/.llmide-server/.start.lock` before it reads the state, and removes it when it ends. A lock whose holder
-has exited is reclaimed automatically. If a start is already running, Connect says
-`The server is already starting. Try again in a moment.`
+`~/.llmide-server/.start.lock` before it reads the state, and removes it when it ends. Install, rollback and
+uninstall take the same lock, so two desktops on one server account cannot change the release folders at the
+same time. A lock whose holder has exited is reclaimed automatically, and a lock left by a killed script is
+recognised even when its process id has since been given to another program. An install holds the lock for its
+whole upload, so a second computer on the same account is told to wait until it ends. If a start is already running,
+Connect says `The server is already starting or being updated. Try again in a moment.`
 
 ### Environment
 
@@ -626,7 +629,7 @@ Each row starts with the exact sentence the app shows.
 | `The server's host key changed. Test the connection again and confirm the new fingerprint.` | The server presents a different host key than the one you trusted. This can mean a reinstalled server or an attack. | Ask the server's operator for the new fingerprint. Test again and trust it only if it matches. |
 | `Another computer started the server on this account.` | A core this desktop did not start is running for this account. | Use the desktop that started it. Press **Stop it anyway** or **Uninstall anyway** only if you are sure that work can stop. |
 | `Those are not the saved server's details.` | The Host, Port or User in the form differ from the saved server, so Stop server refused to act. | Put back the saved values to stop that server. To use other values, connect to them first. |
-| `The server is already starting. Try again in a moment.` | Another start of the core is running for this data folder. | Wait a moment, then press Connect again. |
+| `The server is already starting or being updated. Try again in a moment.` | Another start, install, rollback or uninstall is running for this data folder (for example from a second computer on the same server account). | Wait a moment, then try again. An install can take several minutes. |
 | `The local port for this server is in use. Quit the other program and connect again.` | Another program took one of the local ports `3456` to `3459` for the forward. | Quit that program, then connect again. |
 | `This build does not include the server files that SSH mode needs.` (or, in a development build, `This build has no Linux server bundle: run scripts/build-desktop-mac.sh …`) | The app build does not contain the server bundle. | An installed app cannot use SSH mode; use a build that includes the bundle. In a development build, run `scripts/build-desktop-mac.sh` (the message says so); the bundle is written to `desktop/hub-dist/`, and a Ubuntu 20.04 server needs the SQLite module in `desktop/hub-dist/compat/` first. See `desktop/PACKAGING.md`. |
 | `the server runs <OS>; only Linux is supported` | The server is not Linux. | SSH server mode needs a Linux server. |

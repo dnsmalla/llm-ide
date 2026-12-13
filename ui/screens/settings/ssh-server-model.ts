@@ -88,7 +88,7 @@ const SSH_ERROR_TEXT: HostErrorTable = {
   SSH_HOST_KEY_CHANGED: "The server's host key changed. Test the connection again and confirm the new fingerprint.",
   SSH_CORE_FOREIGN: SSH_FOREIGN_NEXT_STEP_TEXT,
   SSH_TIMEOUT: "The server did not answer in time.",
-  SSH_START_BUSY: "The server is already starting. Try again in a moment.",
+  SSH_START_BUSY: "The server is already starting or being updated. Try again in a moment.",
   SSH_FORWARD_FAILED: hostSentence(SSH_REQUEST_FAILED),
   SSH_GLIBC_TOO_OLD: hostSentence(SSH_REQUEST_FAILED),
   confirm_mismatch: hostSentence(SSH_REQUEST_FAILED),

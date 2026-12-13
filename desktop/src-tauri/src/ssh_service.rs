@@ -640,9 +640,16 @@ pub fn uninstall(deps: &Deps, host: &CoreHost, password: Option<&str>, confirm_h
     if !force {
         require_ours(&status, &deps.session_file, &endpoint)?;
     }
+    let output = run_pinned(deps, &endpoint, &pinned, password, UNINSTALL)?;
+    // An UNINSTALL refused by the start lock stopped nothing and prints no STOP marker, so that answer is read first,
+    // and before the link is dropped: the server is as it was, so the app stays connected to it.
+    if let Err(refused) = parse_uninstall(&output.stdout) {
+        if refused.code == crate::ssh_server_scripts::BUSY_CODE {
+            return Err(refused);
+        }
+    }
     host.detach_ssh_link();
     forget_session();
-    let output = run_pinned(deps, &endpoint, &pinned, password, UNINSTALL)?;
     parse_stop(&output.stdout)?;
     parse_uninstall(&output.stdout)?;
     Ok(build_status(host))

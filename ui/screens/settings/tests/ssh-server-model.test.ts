@@ -419,7 +419,7 @@ test("createSshServerIo: stop and uninstall send force, and the password only as
 
 test("error text: the timeout and busy start read as fixed sentences; forward, glibc and mismatch show the host's message", () => {
   assert.equal(sshServerErrorText({ code: "SSH_TIMEOUT", message: "x" }), "The server did not answer in time.");
-  assert.equal(sshServerErrorText({ code: "SSH_START_BUSY", message: "x" }), "The server is already starting. Try again in a moment.");
+  assert.equal(sshServerErrorText({ code: "SSH_START_BUSY", message: "x" }), "The server is already starting or being updated. Try again in a moment.");
   const forward = "The local port for this server is in use. Quit the other program and connect again.";
   assert.equal(sshServerErrorText({ code: "SSH_FORWARD_FAILED", message: forward }), forward);
   const glibc = "This server's system libraries are too old for the standard server bundle (glibc 2.31; 2.34 needed). Build the compatible bundle and try again.";

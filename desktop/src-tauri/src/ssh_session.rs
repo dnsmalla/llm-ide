@@ -20,9 +20,9 @@ use crate::fs_ops::FsError;
 use crate::remote::RawOutput;
 use crate::ssh_askpass::{grant, AskpassGrant};
 use crate::ssh_server_scripts::{
-    check_probe, glibc_is_below_standard, install_stdin, parse_busy, parse_core_state, parse_install_failure, parse_probe,
-    parse_start_failure, parse_stop, start_stdin, valid_release_name, BUSY, ClaudeState, CoreState, Probe, INSTALL, PROBE,
-    ROLLBACK, START, START_BUSY, STANDARD_GLIBC, STATUS, STOP, UNINSTALL,
+    busy_error, check_probe, glibc_is_below_standard, install_stdin, parse_busy, parse_core_state, parse_install_failure,
+    parse_probe, parse_rollback, parse_start_failure, parse_stop, start_stdin, valid_release_name, BUSY, ClaudeState,
+    CoreState, Probe, INSTALL, PROBE, ROLLBACK, START, START_BUSY, STANDARD_GLIBC, STATUS, STOP, UNINSTALL,
 };
 use crate::ssh_transport::{forward_args, exec_args, ForwardChild, SshAuth, SshEndpoint, SshExec};
 
@@ -212,7 +212,7 @@ pub(crate) fn connect_with(
     if let Err(e) = wait_for_core(&mut *forward, health, local_port, &core.nonce, input.health_timeout) {
         forward.kill();
         if let Some(replacement) = replacement.as_ref().filter(|_| is_start_failure(&e)) {
-            fail_update(&link, &input, replacement);
+            return Err(after_failed_update(&link, &input, replacement, e));
         }
         return Err(e);
     }
@@ -295,7 +295,8 @@ fn ensure_core(
     if install_needed {
         if let Err(error) = install_core(link, input.bundle, input.version, bundle_sha) {
             // Best effort: a failed INSTALL puts the old release back under its name, so the core this call stopped
-            // can run again. Its own result is ignored, as the install failure is the one to report.
+            // can run again. A busy INSTALL changed nothing, so this restart is the same for it. Its own result is
+            // ignored, as the install failure is the one to report. No rollback runs: no release was switched.
             if stopped_here {
                 let _ = start_core(link, input, input.version, true);
             }
@@ -404,27 +405,43 @@ fn replace_core(link: &Link<'_>, input: &ConnectInput<'_>, replacement: &Replace
     // Only a version change has a previous release to return to. An in-place replacement has none, and the failed
     // start has already stopped its own core, so there is nothing to undo.
     if matches!(&started, Err(e) if is_start_failure(e)) && replacement.previous.is_some() {
-        fail_update(link, input, replacement);
+        return started.map_err(|e| after_failed_update(link, input, replacement, e));
     }
     started
 }
 
+/// Runs [`fail_update`] and returns the error to report: always the start failure, which is what the user has to act
+/// on. When the rollback was refused by the start lock the message says so, because `current` then still names the
+/// release that failed.
+fn after_failed_update(link: &Link<'_>, input: &ConnectInput<'_>, replacement: &Replacement, failure: FsError) -> FsError {
+    match fail_update(link, input, replacement) {
+        Ok(()) => failure,
+        Err(_) => FsError {
+            message: format!("{} The previous version was not put back, because another action was running on the server.", failure.message),
+            ..failure
+        },
+    }
+}
+
 /// Undoes a failed update: stop the new core, repoint `current` at the previous release, and when a core was
-/// running before, start that release again. Best effort, because the caller reports the start failure.
-fn fail_update(link: &Link<'_>, input: &ConnectInput<'_>, replacement: &Replacement) {
+/// running before, start that release again. Best effort: the start failure is the caller's to report. The one
+/// error returned is a ROLLBACK refused by the start lock, which leaves `current` on the new release, so the
+/// previous release is not started and the caller reports the busy answer.
+fn fail_update(link: &Link<'_>, input: &ConnectInput<'_>, replacement: &Replacement) -> Result<(), FsError> {
     let Some(previous) = replacement.previous.as_deref() else {
         // An in-place replacement whose core started but never answered: the new release is the broken one and
         // there is no other to return to, so the core is left stopped rather than running a release that failed.
         if replacement.in_place {
             let _ = stop_core(link);
         }
-        return;
+        return Ok(());
     };
-    roll_back(link);
+    roll_back(link)?;
     if replacement.was_running {
         // start_core records the nonce of the restored core itself.
         let _ = start_core(link, input, previous, false);
     }
+    Ok(())
 }
 
 /// Starts `version` with a fresh nonce. START may hand back a core that was already live, so the port and
@@ -452,7 +469,7 @@ fn start_core(
         restore_record(input.session_file, before);
         // Another START holds the data folder's lock. It is not a failed start, so no release is rolled back for it.
         if value == START_BUSY {
-            return Err(herr("SSH_START_BUSY", "The server is already starting. Try again in a moment."));
+            return Err(busy_error());
         }
         // The bundled node cannot run on this system at all, so the release is unusable here, not a missing port.
         if value == "node-failed" {
@@ -506,6 +523,8 @@ fn install_core(link: &Link<'_>, bundle: &Path, version: &str, sha256_hex: &str)
 /// `Link::run` first. Causes the user can act on each get their own text; anything else stays generic.
 fn install_failure(stdout: &str) -> FsError {
     match parse_install_failure(stdout) {
+        // Another script holds the start lock. The same busy answer START gives; nothing was installed.
+        Some("busy") => busy_error(),
         Some("checksum") => herr("SSH_INSTALL_FAILED", "The upload was damaged. Try again."),
         Some("unpack") => herr("SSH_INSTALL_FAILED", "The server could not unpack the bundle."),
         Some("disk") => herr(
@@ -574,11 +593,14 @@ fn stop_core(link: &Link<'_>) -> Result<(), FsError> {
     parse_stop(&link.run(STOP, None)?.stdout).map(|_| ())
 }
 
-/// Best effort after a failed replacement. The caller already reports the start failure, so an error
-/// here must not replace it.
-fn roll_back(link: &Link<'_>) {
+/// Best effort after a failed replacement: a transport failure is ignored, as the start failure is what the caller
+/// reports. A ROLLBACK that the start lock refused is not ignored: nothing was repointed, and the caller must know.
+fn roll_back(link: &Link<'_>) -> Result<(), FsError> {
     let _ = stop_core(link);
-    let _ = link.run(ROLLBACK, None);
+    match link.run(ROLLBACK, None) {
+        Ok(output) => parse_rollback(&output.stdout),
+        Err(_) => Ok(()),
+    }
 }
 
 /// Records the core this desktop started, with no pending START. Written once START has answered with the core's
@@ -1903,7 +1925,7 @@ pub(crate) mod tests {
         let healthy = started_health(&fake);
         let err = expect_err(connect_with(&fake, &healthy, input(&ep, &scratch, None), &|| Some(3456)));
         assert_eq!(err.code, "SSH_START_BUSY");
-        assert_eq!(err.message, "The server is already starting. Try again in a moment.");
+        assert_eq!(err.message, "The server is already starting or being updated. Try again in a moment.");
         assert_eq!(fake.names(), vec!["probe", "status", "install", "start"]);
     }
 
@@ -1924,6 +1946,72 @@ pub(crate) mod tests {
         let err = expect_err(connect_with(&fake, &healthy, input(&ep, &scratch, None), &|| Some(3456)));
         assert_eq!(err.code, "SSH_START_BUSY");
         assert_eq!(fake.names(), vec!["probe", "status", "busy", "install", "stop", "start"], "no rollback runs");
+    }
+
+    #[test]
+    fn a_busy_install_is_the_start_busy_code_and_restarts_only_the_core_it_stopped() {
+        // Another desktop's script holds the lock. INSTALL changed nothing, so the core this call stopped is started
+        // again, as after any failed install, and no rollback runs.
+        let scratch = Scratch::new("install-busy-running");
+        let ep = key_endpoint();
+        record_running_core(&scratch, &ep, OLD);
+        let fake = FakeExec::new(vec![
+            probe_with_release("2.0.0", &"0".repeat(64)),
+            state_out(3461, OLD, "2.0.0"),
+            ok(BUSY_IDLE),
+            ok(STOP_OK),
+            install_failed("busy"),
+            started_out(3462, "2.0.0"),
+        ]);
+        let healthy = started_health(&fake);
+        let err = expect_err(connect_with(&fake, &healthy, input(&ep, &scratch, None), &|| Some(3456)));
+        assert_eq!(err.code, "SSH_START_BUSY");
+        assert_eq!(err.message, "The server is already starting or being updated. Try again in a moment.");
+        assert_eq!(fake.names(), vec!["probe", "status", "busy", "stop", "install", "start"]);
+    }
+
+    #[test]
+    fn a_busy_install_on_a_stopped_server_starts_nothing() {
+        let scratch = Scratch::new("install-busy-stopped");
+        let ep = key_endpoint();
+        let fake = FakeExec::new(vec![
+            probe_with_release("2.0.0", &"0".repeat(64)),
+            ok(STOPPED_STATUS),
+            install_failed("busy"),
+        ]);
+        let healthy = started_health(&fake);
+        let err = expect_err(connect_with(&fake, &healthy, input(&ep, &scratch, None), &|| Some(3456)));
+        assert_eq!(err.code, "SSH_START_BUSY");
+        assert_eq!(fake.names(), vec!["probe", "status", "install"], "nothing was stopped, so nothing is started");
+    }
+
+    #[test]
+    fn a_rollback_refused_by_the_lock_reports_the_start_failure_and_starts_no_old_release() {
+        // The new release failed to start, and ROLLBACK found the lock held: `current` still names the new release, so
+        // the previous one is not started. The busy answer is what the user sees.
+        let scratch = Scratch::new("rollback-busy");
+        let ep = key_endpoint();
+        record_running_core(&scratch, &ep, OLD);
+        let fake = FakeExec::new(vec![
+            probe_out("1.0.0"),
+            state_out(3460, OLD, "1.0.0"),
+            ok(BUSY_IDLE),
+            ok(INSTALL_OK),
+            ok(STOP_OK),
+            start_failed("exited"),
+            ok(STOP_OK),
+            ok("__LLMIDE_ROLLBACK__=-busy\n"),
+        ]);
+        let silent = |_: u16| None;
+        let err = expect_err(connect_with(&fake, &silent, input(&ep, &scratch, None), &|| Some(3456)));
+        // The start failure is the one to act on; the note says `current` still names the release that failed.
+        assert_eq!(err.code, "SSH_START_FAILED");
+        assert!(err.message.ends_with("The previous version was not put back, because another action was running on the server."), "{}", err.message);
+        assert_eq!(
+            fake.names(),
+            vec!["probe", "status", "busy", "install", "stop", "start", "stop", "rollback"],
+            "the previous release is not started after a refused rollback"
+        );
     }
 
     #[test]

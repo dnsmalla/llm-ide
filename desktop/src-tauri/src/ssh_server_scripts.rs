@@ -80,6 +80,106 @@ is_alive() {
     };
 }
 
+/// The start lock that START, INSTALL, ROLLBACK and UNINSTALL take before they read or change any state. It is the
+/// `$ROOT/.start.lock` folder; its `pid` file names the holder: the holder's pid on line 1 and its process start time
+/// on line 2 (empty where /proc is missing). Needs ROOT and the helpers of `sh_state_helpers!()` defined before it.
+macro_rules! sh_start_lock {
+    () => {
+        r##"LOCK="$ROOT/.start.lock"
+# 1 while this script holds the lock. The EXIT trap releases the lock only when this script took it.
+LOCK_HELD=0
+# The start time of a process: field 22 of /proc/<pid>/stat. It is counted after the last `)`, so a command name
+# with spaces or parentheses cannot shift the fields. A pid that another process has since taken has another start
+# time, which tells the two apart. Prints nothing where /proc is missing or unreadable.
+proc_start_time() {
+  case "$1" in ''|*[!0-9]*) return 0 ;; esac
+  [ -r "/proc/$1/stat" ] || return 0
+  sed 's/^.*) //' "/proc/$1/stat" 2>/dev/null | cut -d ' ' -f 20 | tr -cd '0-9'
+  return 0
+}
+# A lock folder is stale when its recorded pid is gone. Without a readable pid the holder may still be between
+# mkdir and its pid write, so the folder is stale only when it is older than 120 seconds. A live pid whose recorded
+# start time differs from the live process's start time was reused by another process, so the folder is stale too.
+start_lock_is_stale_at() {
+  DIR=$1
+  HOLDER=$(head -n 1 "$DIR/pid" 2>/dev/null || true)
+  case "$HOLDER" in
+    ''|*[!0-9]*) ;;
+    *)
+      if is_alive "$HOLDER"; then
+        # Only when both start times are readable does a difference count; otherwise a live pid is the live holder.
+        RECORDED=$(sed -n 2p "$DIR/pid" 2>/dev/null || true)
+        SEEN=$(proc_start_time "$HOLDER")
+        case "$RECORDED" in ''|*[!0-9]*) return 1 ;; esac
+        case "$SEEN" in ''|*[!0-9]*) return 1 ;; esac
+        if [ "$RECORDED" != "$SEEN" ]; then return 0; fi
+        return 1
+      fi
+      return 0
+      ;;
+  esac
+  NOW=$(date +%s)
+  MTIME=$(stat -c %Y "$DIR" 2>/dev/null || stat -f %m "$DIR" 2>/dev/null || true)
+  case "$MTIME" in
+    ''|*[!0-9]*) return 1 ;;
+  esac
+  [ $((NOW - MTIME)) -gt 120 ]
+}
+start_lock_is_stale() {
+  start_lock_is_stale_at "$LOCK"
+}
+# Returns 0 when the lock is taken, 1 when a live script holds it, 2 when the lock cannot be created.
+# A stale lock is reclaimed by rename, never by rm and then mkdir. Two scripts can both judge the same lock stale;
+# a rename of one path succeeds for only one of them, and the other answers busy. The renamed folder is judged
+# again, because a lock that a script took after our check is live, and it is put back when nothing took its place.
+take_start_lock() {
+  if mkdir "$LOCK" 2>/dev/null; then
+    # Ours from here, before the holder file exists: an exit in between must still remove the folder.
+    LOCK_HELD=1
+    return 0
+  fi
+  [ -d "$LOCK" ] || return 2
+  start_lock_is_stale || return 1
+  RECLAIMED="$LOCK.stale.$$"
+  mv "$LOCK" "$RECLAIMED" 2>/dev/null || return 1
+  if ! start_lock_is_stale_at "$RECLAIMED"; then
+    # Not put back over a lock that another script has just created: that folder stays where it is.
+    if [ ! -e "$LOCK" ]; then
+      mv "$RECLAIMED" "$LOCK" 2>/dev/null || true
+    fi
+    return 1
+  fi
+  rm -rf "$RECLAIMED"
+  mkdir "$LOCK" 2>/dev/null || return 1
+  LOCK_HELD=1
+}
+# Writes this script as the holder. A pid file that cannot be written removes the lock again, so no lock is left
+# without a holder that could ever release it.
+hold_start_lock() {
+  if ! printf '%s\n%s\n' "$$" "$(proc_start_time "$$")" > "$LOCK/pid"; then
+    rm -rf "$LOCK"
+    LOCK_HELD=0
+    return 1
+  fi
+}
+# Removes the lock this script holds. A script that did not take the lock removes nothing, so another script's lock
+# is never deleted.
+release_start_lock() {
+  [ "$LOCK_HELD" -eq 1 ] || return 0
+  LOCK_HELD=0
+  # The folder at this path can be another script's by now: a stale lock is reclaimed by rename, and a script that
+  # judged ours stale may have moved it away before a third one took the path. Only a folder that names this script,
+  # or names nobody yet, is removed.
+  OWNER=$(head -n 1 "$LOCK/pid" 2>/dev/null || true)
+  if [ -z "$OWNER" ] || [ "$OWNER" = "$$" ]; then
+    rm -rf "$LOCK"
+  fi
+  return 0
+}
+"##
+    };
+}
+
 /// Stops the core recorded in `state.json`: TERM, up to 5 s grace, then KILL.
 macro_rules! sh_stop_core {
     () => {
@@ -176,6 +276,8 @@ export LC_ALL
 ROOT="${HOME:?}/.llmide-server"
 "##,
     sh_validators!(),
+    sh_state_helpers!(),
+    sh_start_lock!(),
     r##"DONE_MARK=0
 PART=""
 STAGE=""
@@ -217,6 +319,8 @@ on_exit() {
     fi
     if [ "$DONE_MARK" -eq 0 ]; then printf '__LLMIDE_INSTALL__=failed\n'; fi
   fi
+  # Last, so the lock is released on every exit, including the busy and failed ones.
+  release_start_lock
 }
 trap on_exit EXIT
 trap 'exit 1' HUP INT PIPE TERM
@@ -231,6 +335,18 @@ if ! valid_version "$VERSION" || ! valid_sha "$SHA"; then
   mark invalid
   exit 1
 fi
+# The lock comes before any change to releases, current or data, so a START or ROLLBACK of another desktop cannot
+# run while this install swaps or prunes folders. The root is made here only so that the lock folder has a parent.
+mkdir -p "$ROOT"
+LOCK_RC=0
+take_start_lock || LOCK_RC=$?
+# Busy means another script holds the lock: nothing was changed yet, and the app restarts a core it stopped itself.
+case "$LOCK_RC" in
+  0) ;;
+  1) mark busy; exit 1 ;;
+  *) exit 1 ;;
+esac
+hold_start_lock || exit 1
 mkdir -p "$ROOT/releases" "$ROOT/data"
 chmod 700 "$ROOT" "$ROOT/releases" "$ROOT/data"
 REL="$ROOT/releases/$VERSION"
@@ -275,7 +391,8 @@ chmod 600 "$STAGE/BUNDLE_SHA256"
 # A release is never edited in place: a core that is still running may load files from it. An identical release
 # is kept (the stage is discarded). A release with another record, or none, is replaced whole: the old one is moved
 # aside, the staged one moved into its name, and only then is the old one removed. The app stops a running core
-# from this release before it sends INSTALL, so nothing reads the folder while it moves.
+# from this release before it sends INSTALL, and the start lock keeps another desktop's START out, so nothing
+# reads the folder while it moves.
 if [ -e "$REL" ] && [ "$(recorded_sha "$REL")" = "$SHA" ]; then
   rm -rf "$STAGE"
 elif [ -e "$REL" ]; then
@@ -315,11 +432,11 @@ LC_ALL=C
 export LC_ALL
 ROOT="${HOME:?}/.llmide-server"
 STATE="$ROOT/state.json"
-LOCK="$ROOT/.start.lock"
 STATE_WRITTEN=0
 "##,
     sh_validators!(),
     sh_state_helpers!(),
+    sh_start_lock!(),
     r##"# Stops the core this script spawned. The core is our own child, so it is reaped here after it is
 # signalled: a zombie would otherwise look alive to is_alive on systems without /proc.
 kill_started_core() {
@@ -335,50 +452,6 @@ kill_started_core() {
   wait "$PID" 2>/dev/null || true
   rm -f "$STATE"
 }
-# A lock folder is stale when its recorded pid is gone. Without a readable pid the holder may still be between
-# mkdir and its pid write, so the folder is stale only when it is older than 120 seconds.
-start_lock_is_stale_at() {
-  DIR=$1
-  HOLDER=$(head -n 1 "$DIR/pid" 2>/dev/null || true)
-  case "$HOLDER" in
-    ''|*[!0-9]*) ;;
-    *)
-      if is_alive "$HOLDER"; then return 1; fi
-      return 0
-      ;;
-  esac
-  NOW=$(date +%s)
-  MTIME=$(stat -c %Y "$DIR" 2>/dev/null || stat -f %m "$DIR" 2>/dev/null || true)
-  case "$MTIME" in
-    ''|*[!0-9]*) return 1 ;;
-  esac
-  [ $((NOW - MTIME)) -gt 120 ]
-}
-start_lock_is_stale() {
-  start_lock_is_stale_at "$LOCK"
-}
-# Returns 0 when the lock is taken, 1 when a live START holds it, 2 when the lock cannot be created.
-# A stale lock is reclaimed by rename, never by rm and then mkdir. Two STARTs can both judge the same lock stale;
-# a rename of one path succeeds for only one of them, and the other answers busy. The renamed folder is judged
-# again, because a lock that a START took after our check is live, and it is put back when nothing took its place.
-take_start_lock() {
-  if mkdir "$LOCK" 2>/dev/null; then
-    return 0
-  fi
-  [ -d "$LOCK" ] || return 2
-  start_lock_is_stale || return 1
-  RECLAIMED="$LOCK.stale.$$"
-  mv "$LOCK" "$RECLAIMED" 2>/dev/null || return 1
-  if ! start_lock_is_stale_at "$RECLAIMED"; then
-    # Not put back over a lock that another START has just created: that folder stays where it is.
-    if [ ! -e "$LOCK" ]; then
-      mv "$RECLAIMED" "$LOCK" 2>/dev/null || true
-    fi
-    return 1
-  fi
-  rm -rf "$RECLAIMED"
-  mkdir "$LOCK" 2>/dev/null || return 1
-}
 # Runs on every exit, including the signals an ssh session drop sends. A core that was spawned but is not
 # yet recorded in state.json is stopped, because STATUS and STOP cannot see it. Once state.json exists the
 # core is kept, even when the health wait was cut short: state.json describes it, so the next STATUS or
@@ -387,10 +460,7 @@ on_start_exit() {
   if [ -n "${PID:-}" ] && [ "$STATE_WRITTEN" -eq 0 ]; then
     kill_started_core || true
   fi
-  HOLDER=$(head -n 1 "$LOCK/pid" 2>/dev/null || true)
-  if [ -z "$HOLDER" ] || [ "$HOLDER" = "$$" ]; then
-    rm -rf "$LOCK"
-  fi
+  release_start_lock
 }
 IFS= read -r HEADER || HEADER=""
 case "$HEADER" in
@@ -417,8 +487,7 @@ case "$LOCK_RC" in
   1) printf '__LLMIDE_START__=busy\n'; exit 1 ;;
   *) printf '__LLMIDE_START__=lock-failed\n'; exit 1 ;;
 esac
-if ! printf '%s\n' "$$" > "$LOCK/pid"; then
-  rm -rf "$LOCK"
+if ! hold_start_lock; then
   printf '__LLMIDE_START__=lock-failed\n'
   exit 1
 fi
@@ -643,6 +712,27 @@ umask 077
 LC_ALL=C
 export LC_ALL
 ROOT="${HOME:?}/.llmide-server"
+"##,
+    sh_state_helpers!(),
+    sh_start_lock!(),
+    r##"# The EXIT trap releases the lock on every exit. A signal ends the script through the trap below, which then exits too.
+trap release_start_lock EXIT
+trap 'exit 1' HUP INT PIPE TERM
+# A server with no root has nothing to roll back to, and no folder is made for it.
+if [ ! -d "$ROOT" ]; then
+  printf '__LLMIDE_ROLLBACK__=none\n'
+  exit 0
+fi
+LOCK_RC=0
+take_start_lock || LOCK_RC=$?
+case "$LOCK_RC" in
+  0) ;;
+  # Busy: another script holds the lock, so `current` is left as it is. The value starts with `-`, which no release
+  # name can, so it is never mistaken for the release that a rollback names.
+  1) printf '__LLMIDE_ROLLBACK__=-busy\n'; exit 1 ;;
+  *) exit 1 ;;
+esac
+hold_start_lock || exit 1
 CUR=$(readlink "$ROOT/current" 2>/dev/null || true)
 CUR=${CUR##*/}
 TARGET=""
@@ -674,8 +764,27 @@ ROOT="${HOME:?}/.llmide-server"
 STATE="$ROOT/state.json"
 "##,
     sh_state_helpers!(),
+    sh_start_lock!(),
     sh_stop_core!(),
-    r##"stop_core || exit 1
+    r##"# The EXIT trap releases the lock on every exit. Only releases and current are removed below, never the root, so
+# the lock folder is still there to be released. A signal ends the script through the trap below.
+trap release_start_lock EXIT
+trap 'exit 1' HUP INT PIPE TERM
+# A server with no root has nothing installed and nothing running, and no folder is made for it.
+if [ ! -d "$ROOT" ]; then
+  printf '__LLMIDE_STOP__=not_running\n__LLMIDE_UNINSTALL__=ok\n'
+  exit 0
+fi
+LOCK_RC=0
+take_start_lock || LOCK_RC=$?
+case "$LOCK_RC" in
+  0) ;;
+  # Busy: another script holds the lock. Nothing is stopped or removed, and the STOP marker is not printed.
+  1) printf '__LLMIDE_UNINSTALL__=busy\n'; exit 1 ;;
+  *) exit 1 ;;
+esac
+hold_start_lock || exit 1
+stop_core || exit 1
 rm -rf "$ROOT/releases" "$ROOT/current"
 printf '__LLMIDE_UNINSTALL__=ok\n'
 "##,
@@ -959,6 +1068,7 @@ pub fn parse_stop(stdout: &str) -> Result<&'static str, FsError> {
 pub fn parse_uninstall(stdout: &str) -> Result<(), FsError> {
     match marker(stdout, "UNINSTALL") {
         Some("ok") => Ok(()),
+        Some("busy") => Err(busy_error()),
         _ => Err(herr("SSH_UNINSTALL_FAILED", "The server files could not be removed.")),
     }
 }
@@ -974,9 +1084,19 @@ pub fn parse_add_key(stdout: &str) -> Result<&'static str, FsError> {
     }
 }
 
-/// The START result printed while another START holds the data folder's lock. The script prints it before
+/// The START result printed while another script holds the data folder's lock. The script prints it before
 /// it reads any state, so the losing call starts no core.
 pub const START_BUSY: &str = "busy";
+
+/// The code and message for "another script holds the start lock". START, INSTALL, ROLLBACK and UNINSTALL all
+/// answer with them, so the wording the user sees does not depend on which script was refused.
+pub const BUSY_CODE: &str = "SSH_START_BUSY";
+pub const BUSY_MESSAGE: &str = "The server is already starting or being updated. Try again in a moment.";
+
+/// The error for a script that was refused by the start lock. Nothing was changed by the refused script.
+pub fn busy_error() -> FsError {
+    herr(BUSY_CODE, BUSY_MESSAGE)
+}
 
 /// Parses the `__LLMIDE_CURRENT_SHA__` marker printed by [`PROBE`]: the bundle sha of the installed release.
 /// Returns None for an empty value or anything that is not 64 lowercase hex digits, so a bad value reads as
@@ -1011,8 +1131,8 @@ pub fn parse_glibc(stdout: &str) -> Option<String> {
 }
 
 /// Parses the `__LLMIDE_INSTALL__` marker printed by [`INSTALL`]. Returns None on success (`ok`). A
-/// failure returns its kind: `checksum`, `unpack`, `layout`, `disk` or `invalid`; any other value, or no
-/// marker at all, returns `failed`.
+/// failure returns its kind: `checksum`, `unpack`, `layout`, `disk`, `invalid` or `busy` (another script holds
+/// the start lock); any other value, or no marker at all, returns `failed`.
 pub fn parse_install_failure(stdout: &str) -> Option<&'static str> {
     match marker(stdout, "INSTALL") {
         Some("ok") => None,
@@ -1021,7 +1141,18 @@ pub fn parse_install_failure(stdout: &str) -> Option<&'static str> {
         Some("layout") => Some("layout"),
         Some("disk") => Some("disk"),
         Some("invalid") => Some("invalid"),
+        Some("busy") => Some("busy"),
         _ => Some("failed"),
+    }
+}
+
+/// Parses the `__LLMIDE_ROLLBACK__` marker printed by [`ROLLBACK`]. `busy` means another script holds the start lock,
+/// so `current` was not repointed and the caller must not start the release it expected to return to. Any other
+/// value is the release name that was rolled back to, which the caller does not need.
+pub fn parse_rollback(stdout: &str) -> Result<(), FsError> {
+    match marker(stdout, "ROLLBACK") {
+        Some("-busy") => Err(busy_error()),
+        _ => Ok(()),
     }
 }
 
@@ -2288,6 +2419,245 @@ http.createServer((req, res) => {
         let _ = std::fs::remove_dir_all(&base);
     }
 
+    /// The four scripts that take the start lock, and that each release it on every exit.
+    #[test]
+    fn every_script_that_takes_the_lock_releases_it_on_every_exit() {
+        let takers: Vec<&str> = all_scripts()
+            .into_iter()
+            .filter(|(_, script)| script.contains("take_start_lock || LOCK_RC=$?"))
+            .map(|(name, script)| {
+                // The shared fragment defines these functions in every taker, so only the script's own text after
+                // it says whether the script calls them.
+                let own = &script[script.find("release_start_lock() {").expect("fragment")..];
+                let own = &own[own.find("\n}\n").expect("end of fragment") + 3..];
+                assert!(own.contains("hold_start_lock"), "{name} takes the lock but never writes its holder");
+                assert!(own.contains("trap 'exit 1' HUP INT PIPE TERM"), "{name} has no signal trap");
+                assert!(own.contains("release_start_lock"), "{name} never releases the lock");
+                name
+            })
+            .collect();
+        assert_eq!(takers, vec!["INSTALL", "START", "ROLLBACK", "UNINSTALL"]);
+        // INSTALL and START release through their own EXIT handler; ROLLBACK and UNINSTALL through a trap of their own.
+        assert!(INSTALL.contains("trap on_exit EXIT"));
+        assert!(START.contains("trap on_start_exit EXIT"));
+        assert!(ROLLBACK.contains("trap release_start_lock EXIT"));
+        assert!(UNINSTALL.contains("trap release_start_lock EXIT"));
+        let on_exit = &INSTALL[INSTALL.find("on_exit() {").expect("on_exit")..];
+        assert!(on_exit[..on_exit.find("\n}\n").expect("end")].contains("release_start_lock"), "INSTALL's on_exit releases the lock");
+    }
+
+    #[test]
+    fn the_lock_holder_is_written_as_pid_and_start_time_on_two_lines() {
+        for (name, script) in all_scripts().into_iter().filter(|(_, s)| s.contains("take_start_lock || LOCK_RC=$?")) {
+            assert!(script.contains(r#"printf '%s\n%s\n' "$$" "$(proc_start_time "$$")""#), "{name} writes one line");
+        }
+        // The checker reads the start time of the holder the same way the writer does.
+        assert!(START.contains("SEEN=$(proc_start_time \"$HOLDER\")"));
+        assert!(START.contains("RECORDED=$(sed -n 2p \"$DIR/pid\""));
+    }
+
+    /// A home whose root holds two releases, with `current` on 2.0.0: ROLLBACK has 1.0.0 to repoint to.
+    #[cfg(unix)]
+    fn lock_home(tag: &str) -> std::path::PathBuf {
+        let home = unique_dir(tag).join("home");
+        let root = home.join(".llmide-server");
+        std::fs::create_dir_all(root.join("releases/1.0.0")).expect("1.0.0");
+        std::fs::create_dir_all(root.join("releases/2.0.0")).expect("2.0.0");
+        std::os::unix::fs::symlink(root.join("releases/2.0.0"), root.join("current")).expect("current");
+        home
+    }
+
+    /// The pid of a process that has exited and been reaped.
+    #[cfg(unix)]
+    fn dead_pid() -> u32 {
+        let mut gone = std::process::Command::new("sh").arg("-c").arg("exit 0").spawn().expect("spawn");
+        let pid = gone.id();
+        gone.wait().expect("reap");
+        pid
+    }
+
+    /// The lock script `name` runs once in `home`, with `header` on stdin where it takes one.
+    #[cfg(unix)]
+    fn run_lock_script(name: &str, home: &std::path::Path) -> (bool, String) {
+        let (script, stdin) = match name {
+            "INSTALL" => {
+                let bundle = make_bundle(home.parent().expect("base"), "3.0.0");
+                (INSTALL, install_stdin("3.0.0", &sha_hex(&bundle), &bundle))
+            }
+            "ROLLBACK" => (ROLLBACK, Vec::new()),
+            "UNINSTALL" => (UNINSTALL, Vec::new()),
+            other => panic!("not a lock script: {other}"),
+        };
+        run_sh(script, home, &stdin)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn install_rollback_and_uninstall_answer_busy_while_a_live_lock_is_held() {
+        for (name, marker) in [("INSTALL", "__LLMIDE_INSTALL__=busy"), ("ROLLBACK", "__LLMIDE_ROLLBACK__=-busy"), ("UNINSTALL", "__LLMIDE_UNINSTALL__=busy")] {
+            let home = lock_home(&format!("busy-{name}"));
+            let root = home.join(".llmide-server");
+            let lock = lock_dir_of(&home);
+            std::fs::create_dir_all(&lock).expect("lock");
+            // This test process is alive, so it stands in for a script that still holds the lock.
+            std::fs::write(lock.join("pid"), format!("{}\n", std::process::id())).expect("pid");
+            let (ok, out) = run_lock_script(name, &home);
+            assert!(!ok, "{name}: {out}");
+            assert!(out.contains(marker), "{name}: {out}");
+            assert_eq!(out.matches("__LLMIDE_").count(), 1, "{name} prints one result only: {out}");
+            assert!(lock.is_dir(), "{name} must not remove the holder's lock");
+            assert_eq!(std::fs::read_link(root.join("current")).expect("current"), root.join("releases/2.0.0"), "{name} changed current");
+            assert!(!root.join("releases/3.0.0").exists(), "{name} installed while the lock was held");
+            assert!(root.join("releases/1.0.0").is_dir(), "{name} removed a release while the lock was held");
+            let _ = std::fs::remove_dir_all(home.parent().expect("base"));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn install_rollback_and_uninstall_take_and_release_a_free_lock() {
+        for name in ["ROLLBACK", "INSTALL", "UNINSTALL"] {
+            let home = lock_home(&format!("free-{name}"));
+            let root = home.join(".llmide-server");
+            let (ok, out) = run_lock_script(name, &home);
+            assert!(ok, "{name}: {out}");
+            assert!(!out.contains("busy"), "{name}: {out}");
+            assert!(!lock_dir_of(&home).exists(), "{name} left its lock behind");
+            assert!(stale_folders_in(&home).is_empty(), "{name} left a reclaimed folder");
+            match name {
+                "ROLLBACK" => assert_eq!(std::fs::read_link(root.join("current")).expect("current"), root.join("releases/1.0.0")),
+                "INSTALL" => assert!(out.contains("__LLMIDE_INSTALL__=ok"), "{out}"),
+                _ => assert!(out.contains("__LLMIDE_UNINSTALL__=ok"), "{out}"),
+            }
+            let _ = std::fs::remove_dir_all(home.parent().expect("base"));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn install_rollback_and_uninstall_reclaim_a_lock_whose_holder_is_dead() {
+        for name in ["INSTALL", "ROLLBACK", "UNINSTALL"] {
+            let home = lock_home(&format!("dead-{name}"));
+            let lock = lock_dir_of(&home);
+            std::fs::create_dir_all(&lock).expect("lock");
+            std::fs::write(lock.join("pid"), format!("{}\n", dead_pid())).expect("pid");
+            let (ok, out) = run_lock_script(name, &home);
+            assert!(ok, "{name} must reclaim a dead holder's lock: {out}");
+            assert!(!out.contains("busy"), "{name}: {out}");
+            assert!(!lock.exists(), "{name} left the reclaimed lock behind");
+            let _ = std::fs::remove_dir_all(home.parent().expect("base"));
+        }
+    }
+
+    /// The start time of this test process, as field 22 of /proc/self/stat (the 20th field after the command name).
+    #[cfg(target_os = "linux")]
+    fn own_start_time() -> String {
+        let stat = std::fs::read_to_string("/proc/self/stat").expect("stat");
+        let after_command = stat.rsplit(')').next().expect("after the command name");
+        after_command.split_whitespace().nth(19).expect("field 22").to_string()
+    }
+
+    /// A lock whose pid is alive but whose recorded start time is not the live process's start time is a reused pid:
+    /// START takes it over. The same pid with the matching start time is a live holder.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_lock_with_a_reused_pid_is_stale_and_one_with_the_same_start_time_is_live() {
+        let base = unique_dir("lock-reused");
+        let home = base.join("home");
+        let lock = lock_dir_of(&home);
+        std::fs::create_dir_all(&lock).expect("lock");
+        std::fs::write(lock.join("pid"), format!("{}\n1\n", std::process::id())).expect("pid");
+        let (ok, out) = run_sh(START, &home, format!("1.0.0 {VALID_NONCE}\n").as_bytes());
+        assert!(!ok, "{out}");
+        assert!(!out.contains("__LLMIDE_START__=busy"), "a reused pid must not block START: {out}");
+        assert!(out.contains("__LLMIDE_START__=version-mismatch"), "{out}");
+        assert!(!lock.exists(), "the reclaimed lock is released");
+        let _ = std::fs::remove_dir_all(&base);
+
+        let base = unique_dir("lock-same-start");
+        let home = base.join("home");
+        let lock = lock_dir_of(&home);
+        std::fs::create_dir_all(&lock).expect("lock");
+        std::fs::write(lock.join("pid"), format!("{}\n{}\n", std::process::id(), own_start_time())).expect("pid");
+        let (ok, out) = run_sh(START, &home, format!("1.0.0 {VALID_NONCE}\n").as_bytes());
+        assert!(!ok, "{out}");
+        assert!(out.contains("__LLMIDE_START__=busy"), "a live holder with its own start time is busy: {out}");
+        assert!(lock.is_dir(), "a losing START must not remove the winner's lock");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// The holder file a script writes: the pid on line 1 and, where /proc exists, the start time on line 2.
+    #[cfg(unix)]
+    #[test]
+    fn the_holder_file_has_the_pid_and_where_proc_exists_the_start_time() {
+        const HARNESS: &str = concat!(
+            "set -eu\nROOT=\"$HOME/.llmide-server\"\nmkdir -p \"$ROOT\"\n",
+            sh_state_helpers!(),
+            sh_start_lock!(),
+            "take_start_lock\nhold_start_lock\ncat \"$LOCK/pid\"\nrelease_start_lock\n",
+        );
+        let home = unique_dir("holder-file").join("home");
+        let (ok, out) = run_sh(HARNESS, &home, b"");
+        assert!(ok, "{out}");
+        let lines: Vec<&str> = out.lines().collect();
+        assert_eq!(lines.len(), 2, "pid and start time: {out:?}");
+        assert!(!lines[0].is_empty() && lines[0].bytes().all(|b| b.is_ascii_digit()), "{out:?}");
+        if cfg!(target_os = "linux") {
+            assert!(!lines[1].is_empty() && lines[1].bytes().all(|b| b.is_ascii_digit()), "{out:?}");
+        } else {
+            assert!(lines[1].is_empty(), "no /proc, no start time: {out:?}");
+        }
+        assert!(!lock_dir_of(&home).exists(), "the harness released its lock");
+    }
+
+    /// What one harness run of the shared lock fragment printed, in `home`.
+    #[cfg(unix)]
+    fn run_lock_harness(tag: &str, body: &str) -> (std::path::PathBuf, String) {
+        let script = format!(
+            "set -eu\nROOT=\"$HOME/.llmide-server\"\nmkdir -p \"$ROOT\"\n{}{}{body}",
+            sh_state_helpers!(),
+            sh_start_lock!()
+        );
+        let home = unique_dir(tag).join("home");
+        let (ok, out) = run_sh(&script, &home, b"");
+        assert!(ok, "{out}");
+        (home, out)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_release_never_removes_a_lock_that_names_another_script() {
+        // The folder at the lock path was replaced while this script ran (a reclaim by rename, then a new taker).
+        let (home, _) = run_lock_harness(
+            "release-other",
+            "take_start_lock\nhold_start_lock\nprintf '%s\\n' 1 > \"$LOCK/pid\"\nrelease_start_lock\n",
+        );
+        assert!(lock_dir_of(&home).is_dir(), "another script's lock was removed");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_exit_between_taking_the_lock_and_naming_its_holder_leaves_no_lock() {
+        // No holder file yet: the script that made the folder still removes it on its way out.
+        let (home, _) = run_lock_harness("release-unnamed", "trap release_start_lock EXIT\ntake_start_lock\nexit 0\n");
+        assert!(!lock_dir_of(&home).exists(), "a lock with no holder was left behind");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rollback_and_uninstall_on_a_server_with_nothing_installed_make_no_folder() {
+        for (script, expected) in [(ROLLBACK, "__LLMIDE_ROLLBACK__=none"), (UNINSTALL, "__LLMIDE_UNINSTALL__=ok")] {
+            let home = unique_dir("no-root").join("home");
+            let (ok, out) = run_sh(script, &home, b"");
+            assert!(ok, "{out}");
+            assert!(out.contains(expected), "{out}");
+            assert!(!home.join(".llmide-server").exists(), "a folder was made on a server with nothing installed");
+        }
+        let (_, out) = run_sh(UNINSTALL, &unique_dir("no-root-stop").join("home"), b"");
+        assert_eq!(parse_stop(&out).expect("stop"), "not_running");
+        parse_uninstall(&out).expect("uninstall");
+    }
+
     #[cfg(unix)]
     #[test]
     fn start_health_probe_refuses_a_core_that_answers_another_nonce() {
@@ -2368,7 +2738,7 @@ http.createServer((req, res) => {
     #[test]
     fn parse_install_failure_names_each_failure_kind() {
         assert_eq!(parse_install_failure("__LLMIDE_INSTALL__=ok\n"), None);
-        for kind in ["checksum", "unpack", "layout", "disk", "invalid"] {
+        for kind in ["checksum", "unpack", "layout", "disk", "invalid", "busy"] {
             assert_eq!(parse_install_failure(&format!("__LLMIDE_INSTALL__={kind}\n")), Some(kind));
         }
         assert_eq!(parse_install_failure("__LLMIDE_INSTALL__=failed\n"), Some("failed"));
