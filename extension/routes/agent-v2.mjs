@@ -33,6 +33,8 @@ import { clearChatMessages } from '../kb/chat-sessions.mjs';
 import {
   getOrCreateAgentSession,
   markAgentSessionUsed,
+  markAgentSessionProvider,
+  providerChangedSince,
   deleteAgentSession,
 } from '../kb/agent-sessions.mjs';
 import { recordUsage, pickMainModelRow, newTurnTokenTotals, countTurnTokens, chargeUsageToProject, usedUsdMonth, usdCapForModel, estimateTurnCostUsd } from '../kb/usage.mjs';
@@ -833,7 +835,11 @@ async function runV2Stream(io, userId, chatSessionId, agentContext, mode, reques
   const adapterTurn = isAdapterProvider(provider);
   const freshTurn = body.fresh === true || (begin.enabled && begin.pick.freshSession);
   const row = getOrCreateAgentSession(db, userId, chatSessionId);
-  let resumeSdkSessionId = freshTurn || adapterTurn ? null : row.sdk_session_id;
+  // Router off: nothing else tracks the provider (ADR 0026). A chat whose last turn ran on another provider never
+  // resumes that provider's SDK session, which would replay the whole transcript to another company: it starts fresh,
+  // seeded with the same handoff the router builds.
+  const providerChanged = !begin.enabled && !!(row.sdk_session_id || row.provider) && providerChangedSince(row, provider);
+  let resumeSdkSessionId = freshTurn || adapterTurn || providerChanged ? null : row.sdk_session_id;
   const routeTurn = begin.enabled
     ? createRouteTurn({ db, userId, chatSessionId, begin, provider, model, send: (ev) => send(ev) })
     : null;
@@ -847,6 +853,8 @@ async function runV2Stream(io, userId, chatSessionId, agentContext, mode, reques
     turnHistory = h.history;
     recordRouteEvent(userId, chatSessionId, { kind: 'handoff_built', toProvider: provider, toModel: model, reason: h.source, handoffChars: h.noteChars });
     if (typeof body.summaryUpTo === 'string') { try { setHandoffPointer(db, userId, chatSessionId, body.summaryUpTo); } catch { /* a pointer only */ } }
+  } else if (providerChanged) {
+    turnHistory = buildHandoff({ history: body.history, summary: typeof body.summary === 'string' ? body.summary.slice(0, 20_000) : null }).history;
   } else {
     turnHistory = freshTurnHistory(adapterTurn || freshTurn ? { ...body, fresh: true } : body);
   }
@@ -1028,9 +1036,11 @@ async function runV2Stream(io, userId, chatSessionId, agentContext, mode, reques
   // never resume its model context, so every later message silently started
   // from zero while the UI still showed the whole transcript.
   const bindSdkSession = () => {
-    if (adapterTurn || !currentSdkSessionId) return;
+    // An adapter turn binds no SDK session but still records its provider, so the next Claude turn hands off.
+    if (adapterTurn) { markAgentSessionProvider(db, userId, chatSessionId, provider); return; }
+    if (!currentSdkSessionId) return;
     markAgentSessionUsed(db, userId, chatSessionId, {
-      sdkSessionId: currentSdkSessionId, model: resolvedModel ?? model, mode,
+      sdkSessionId: currentSdkSessionId, model: resolvedModel ?? model, mode, provider,
     });
     // A fresh turn (or an unresumable-session recovery) REPLACES the
     // recorded SDK session — the old session's transcript then belongs to

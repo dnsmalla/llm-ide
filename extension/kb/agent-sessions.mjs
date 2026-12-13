@@ -29,6 +29,7 @@ function rowToSession(row) {
     sdk_session_id: row.sdk_session_id,
     model: row.model,
     last_mode: row.last_mode,
+    provider: row.provider ?? null,
   };
 }
 
@@ -43,7 +44,7 @@ export function getOrCreateAgentSession(db, userId, chatSessionId, chatScope) {
   const scope = typeof chatScope === 'string' && chatScope ? chatScope : DEFAULT_SCOPE;
   const tx = db.transaction((uid, chatId, chatScopeValue) => {
     const existing = lazyPrepare(db, `
-      SELECT id, sdk_session_id, model, last_mode
+      SELECT id, sdk_session_id, model, last_mode, provider
         FROM agent_sessions
        WHERE user_id = ? AND mac_chat_session_id = ?
     `).get(uid, chatId);
@@ -53,7 +54,7 @@ export function getOrCreateAgentSession(db, userId, chatSessionId, chatScope) {
       INSERT INTO agent_sessions (id, user_id, chat_scope, mac_chat_session_id)
       VALUES (?, ?, ?, ?)
     `).run(id, uid, chatScopeValue, chatId);
-    return { id, sdk_session_id: null, model: null, last_mode: null };
+    return { id, sdk_session_id: null, model: null, last_mode: null, provider: null };
   });
   return tx(userId, chatSessionId, scope);
 }
@@ -63,22 +64,40 @@ export function getOrCreateAgentSession(db, userId, chatSessionId, chatScope) {
  * first turn (row may not exist yet if the caller skipped getOrCreate) and
  * refreshes model/mode/last_used_at on every turn.
  */
-export function markAgentSessionUsed(db, userId, chatSessionId, { sdkSessionId, model, mode } = {}) {
+export function markAgentSessionUsed(db, userId, chatSessionId, { sdkSessionId, model, mode, provider } = {}) {
   requireUser(userId);
   requireChatSessionId(chatSessionId);
-  const tx = db.transaction((uid, chatId, sdk, mdl, mde) => {
+  const tx = db.transaction((uid, chatId, sdk, mdl, mde, prv) => {
     const updated = lazyPrepare(db, `
       UPDATE agent_sessions
-         SET sdk_session_id = ?, model = ?, last_mode = ?, last_used_at = ${NOW_SQL}
+         SET sdk_session_id = ?, model = ?, last_mode = ?, provider = ?, last_used_at = ${NOW_SQL}
        WHERE user_id = ? AND mac_chat_session_id = ?
-    `).run(sdk, mdl, mde, uid, chatId);
+    `).run(sdk, mdl, mde, prv, uid, chatId);
     if (updated.changes > 0) return;
     lazyPrepare(db, `
-      INSERT INTO agent_sessions (id, user_id, chat_scope, mac_chat_session_id, sdk_session_id, model, last_mode)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(crypto.randomUUID(), uid, DEFAULT_SCOPE, chatId, sdk, mdl, mde);
+      INSERT INTO agent_sessions (id, user_id, chat_scope, mac_chat_session_id, sdk_session_id, model, last_mode, provider)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(crypto.randomUUID(), uid, DEFAULT_SCOPE, chatId, sdk, mdl, mde, prv);
   });
-  tx(userId, chatSessionId, sdkSessionId ?? null, model ?? null, mode ?? null);
+  tx(userId, chatSessionId, sdkSessionId ?? null, model ?? null, mode ?? null, provider || null);
+}
+
+/** Record the provider of a turn that binds no SDK session (a provider-adapter turn); the SDK session id is kept. */
+export function markAgentSessionProvider(db, userId, chatSessionId, provider) {
+  requireUser(userId);
+  requireChatSessionId(chatSessionId);
+  lazyPrepare(db, `
+    UPDATE agent_sessions SET provider = ?, last_used_at = ${NOW_SQL}
+     WHERE user_id = ? AND mac_chat_session_id = ?
+  `).run(provider || null, userId, chatSessionId);
+}
+
+/** The engine-level identity of a provider: absent, `claude` and `anthropic` are all the first-party Claude engine. */
+const providerKey = (p) => (!p || p === 'claude' ? 'anthropic' : String(p));
+
+/** True when this chat's recorded session belongs to another provider than the one about to run (ADR 0026). */
+export function providerChangedSince(row, provider) {
+  return !!row && providerKey(row.provider) !== providerKey(provider);
 }
 
 /**

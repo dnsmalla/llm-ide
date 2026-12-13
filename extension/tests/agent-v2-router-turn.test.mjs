@@ -334,6 +334,24 @@ test('router OFF: a catalog provider still runs through the adapter, with the hi
   assert.equal(route.getRoute(db, A.id, chat), null, 'no route row without the router');
 });
 
+test('router OFF: a provider change never resumes the previous provider\'s SDK session; it hands off (ADR 0026)', async () => {
+  const chat = chatId();
+  const history = [{ role: 'user', content: 'earlier question' }, { role: 'assistant', content: 'earlier answer' }];
+  const seen = [];
+  await turn(chat, { runTurn: okTurn(usageEv(1, 1), seen) }, { history });
+  await turn(chat, { runTurn: okTurn(usageEv(1, 1), seen) }, { history });
+  assert.equal(seen[1].resumeSdkSessionId, 'sdk-1', 'same provider: the session resumes');
+  // A Claude-compatible gateway runs on the Claude engine too: resuming would replay the Claude transcript to it.
+  await turn(chat, { runTurn: okTurn(usageEv(1, 1), seen) }, { provider: 'custom:ac-zai', history });
+  assert.equal(seen[2].resumeSdkSessionId ?? null, null, 'gateway: never the Claude session');
+  assert.ok(seen[2].history.length > 0, 'it is seeded with the handoff instead');
+  // A provider-adapter turn in between: the next Claude turn hands off too.
+  await turn(chat, { runAdapterTurn: async (args) => { args.onEvent({ type: 'result', subtype: 'success' }); return { usageTotals: {}, metered: true }; } },
+    { provider: 'custom:cat-groq', model: 'llama', history });
+  await turn(chat, { runTurn: okTurn(usageEv(1, 1), seen) }, { history });
+  assert.equal(seen[3].resumeSdkSessionId ?? null, null, 'after another provider, Claude starts fresh');
+});
+
 test('switching back to Claude after another provider never resumes the old SDK session', async () => {
   ON();
   const chat = chatId();
