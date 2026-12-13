@@ -141,6 +141,8 @@ take_start_lock() {
   [ -d "$LOCK" ] || return 2
   start_lock_is_stale || return 1
   RECLAIMED="$LOCK.stale.$$"
+  # A script that retries can have left this name behind on an earlier try; mv would then move the lock inside it.
+  rm -rf "$RECLAIMED"
   mv "$LOCK" "$RECLAIMED" 2>/dev/null || return 1
   if ! start_lock_is_stale_at "$RECLAIMED"; then
     # Not put back over a lock that another script has just created: that folder stays where it is.
@@ -174,6 +176,26 @@ release_start_lock() {
   if [ -z "$OWNER" ] || [ "$OWNER" = "$$" ]; then
     rm -rf "$LOCK"
   fi
+  return 0
+}
+"##
+    };
+}
+
+/// Removes the upload files of installs that are gone. INSTALL receives its bundle as `.upload.<pid>` in the server
+/// root, outside the lock, so a killed install can leave one behind. Needs `is_alive` from the state helpers.
+macro_rules! sh_dead_uploads {
+    () => {
+        r##"# Only a suffix that is all digits, whose pid is dead, is removed: a live pid is another install still uploading,
+# and any other name is not ours to judge.
+remove_dead_uploads() {
+  for LEFT in "$ROOT"/.upload.*; do
+    [ -f "$LEFT" ] || continue
+    LEFT_PID=${LEFT##*.}
+    case "$LEFT_PID" in ''|*[!0-9]*) continue ;; esac
+    is_alive "$LEFT_PID" && continue
+    rm -f "$LEFT"
+  done
   return 0
 }
 "##
@@ -263,7 +285,8 @@ printf '__LLMIDE_CLAUDE__=%s\n' "$CLAUDE_LINE"
 "##,
 );
 
-/// Unpacks a release. Stdin is `<version> <sha256>\n` followed by the raw `.tar.gz`.
+/// Unpacks a release. Stdin is `<version> <sha256>\n` followed by the raw `.tar.gz`. The upload is received and checked
+/// before the start lock is taken; the lock covers only the unpack and the switch.
 ///
 /// The header is read with the `read` builtin: dash and bash both consume non-seekable input one
 /// byte at a time for `read`, so the tarball after the newline is not swallowed. A read-ahead
@@ -278,8 +301,11 @@ ROOT="${HOME:?}/.llmide-server"
     sh_validators!(),
     sh_state_helpers!(),
     sh_start_lock!(),
+    sh_dead_uploads!(),
     r##"DONE_MARK=0
-PART=""
+# This script's upload, `$ROOT/.upload.<pid>`, set once the header is valid. Empty before that, so on_exit has
+# nothing to remove for an early exit.
+UPLOAD=""
 STAGE=""
 REL=""
 SWAP_OLD=""
@@ -311,8 +337,9 @@ recorded_sha() {
 # leaves the old release under SWAP_OLD: it goes back under its name, unless the new release is already there.
 on_exit() {
   rc=$?
+  # The upload is never needed once the script ends, so it is removed on every exit, success or failure.
+  if [ -n "$UPLOAD" ]; then rm -f "$UPLOAD"; fi
   if [ "$rc" -ne 0 ]; then
-    if [ -n "$PART" ]; then rm -rf "$PART"; fi
     if [ -n "$STAGE" ]; then rm -rf "$STAGE"; fi
     if [ -n "$SWAP_OLD" ] && [ -e "$SWAP_OLD" ]; then
       if [ -e "$REL" ]; then rm -rf "$SWAP_OLD"; else mv "$SWAP_OLD" "$REL" || true; fi
@@ -335,12 +362,41 @@ if ! valid_version "$VERSION" || ! valid_sha "$SHA"; then
   mark invalid
   exit 1
 fi
-# The lock comes before any change to releases, current or data, so a START or ROLLBACK of another desktop cannot
-# run while this install swaps or prunes folders. The root is made here only so that the lock folder has a parent.
+# The root is made here so that the upload and the lock folder have a parent. Nothing else is changed before the lock.
 mkdir -p "$ROOT"
+# A quick look at the lock, so a busy server is reported before megabytes are sent. It is only a courtesy: the holder
+# may be gone by the time the upload is checked, so the lock is taken for real below.
+if [ -d "$LOCK" ] && ! start_lock_is_stale; then
+  mark busy
+  exit 1
+fi
+# Upload files left by installs that are gone are removed first, so they cannot fill the disk.
+remove_dead_uploads
+# The bundle is received outside releases/ and checked before the lock is taken, because the upload can take minutes
+# and the lock must not be held for it. The pid in the name keeps two concurrent installs apart.
+UPLOAD="$ROOT/.upload.$$"
+cat > "$UPLOAD" || { rm -f "$UPLOAD"; mark disk; exit 1; }
+ACTUAL=$(sha256sum "$UPLOAD" | awk '{ print $1 }')
+if [ "$ACTUAL" != "$SHA" ]; then
+  rm -f "$UPLOAD"
+  mark checksum
+  exit 1
+fi
+# The lock is taken now for the unpack and the switch only. Another script may hold it for a moment (a START's health
+# wait, another install's unpack), so this waits for it rather than throwing away a finished upload: up to 120 tries,
+# two minutes, which is longer than a START can hold the lock (about 70 seconds: its health wait, then its stop).
+# Return 2 means the lock folder cannot be created at all, which is not busy.
 LOCK_RC=0
+TRIES=0
 take_start_lock || LOCK_RC=$?
-# Busy means another script holds the lock: nothing was changed yet, and the app restarts a core it stopped itself.
+while [ "$LOCK_RC" -eq 1 ] && [ "$TRIES" -lt 120 ]; do
+  TRIES=$((TRIES + 1))
+  sleep 1
+  LOCK_RC=0
+  take_start_lock || LOCK_RC=$?
+done
+# Busy means a live script still holds the lock after the wait: nothing under releases, current or data was changed,
+# and the app restarts a core it stopped itself.
 case "$LOCK_RC" in
   0) ;;
   1) mark busy; exit 1 ;;
@@ -350,7 +406,6 @@ hold_start_lock || exit 1
 mkdir -p "$ROOT/releases" "$ROOT/data"
 chmod 700 "$ROOT" "$ROOT/releases" "$ROOT/data"
 REL="$ROOT/releases/$VERSION"
-PART="$ROOT/releases/.$VERSION.part"
 STAGE="$ROOT/releases/.$VERSION.stage"
 SWAP_OLD="$ROOT/releases/.$VERSION.old"
 # A replacement cut short by a lost connection leaves the old release here, so it is restored before anything
@@ -358,23 +413,17 @@ SWAP_OLD="$ROOT/releases/.$VERSION.old"
 if [ -e "$SWAP_OLD" ]; then
   if [ -e "$REL" ]; then rm -rf "$SWAP_OLD"; else mv "$SWAP_OLD" "$REL"; fi
 fi
-rm -rf "$PART" "$STAGE"
-cat > "$PART" || { rm -f "$PART"; mark disk; exit 1; }
-ACTUAL=$(sha256sum "$PART" | awk '{ print $1 }')
-if [ "$ACTUAL" != "$SHA" ]; then
-  rm -f "$PART"
-  mark checksum
-  exit 1
-fi
+# Older versions of this script received the bundle inside releases/ as .<version>.part; one an old app left is removed.
+rm -rf "$ROOT/releases/.$VERSION.part" "$STAGE"
 mkdir "$STAGE"
 # GNU tar warns about extended headers in bundles built on macOS; the warnings are harmless, so
 # stderr is dropped, but the exit status still decides success.
-if ! tar -xzf "$PART" -C "$STAGE" 2>/dev/null; then
-  rm -rf "$PART" "$STAGE"
+if ! tar -xzf "$UPLOAD" -C "$STAGE" 2>/dev/null; then
+  rm -rf "$STAGE"
   mark unpack
   exit 1
 fi
-rm -f "$PART"
+rm -f "$UPLOAD"
 if [ ! -f "$STAGE/core/node/node" ] || [ ! -f "$STAGE/core/root/extension/server.mjs" ]; then
   rm -rf "$STAGE"
   mark layout
@@ -391,11 +440,21 @@ chmod 600 "$STAGE/BUNDLE_SHA256"
 # A release is never edited in place: a core that is still running may load files from it. An identical release
 # is kept (the stage is discarded). A release with another record, or none, is replaced whole: the old one is moved
 # aside, the staged one moved into its name, and only then is the old one removed. The app stops a running core
-# from this release before it sends INSTALL, and the start lock keeps another desktop's START out, so nothing
-# reads the folder while it moves.
+# from this release before it sends INSTALL, but the lock was not held during the upload, so another desktop may
+# have started a core from it since. That is checked here, under the lock, where no START can run: a core that
+# runs from this release keeps its files, and the install answers busy (the app restarts the core it stopped).
 if [ -e "$REL" ] && [ "$(recorded_sha "$REL")" = "$SHA" ]; then
   rm -rf "$STAGE"
 elif [ -e "$REL" ]; then
+  STATE="$ROOT/state.json"
+  RUNS=$(readlink "$ROOT/current" 2>/dev/null || true)
+  # The core's own record names the release it was started from. That still holds after a rollback or another
+  # install repointed `current` while the core kept running, which the link alone would miss.
+  STARTED_FROM=$(sed -n 's/.*"version":"\([^"]*\)".*/\1/p' "$STATE" 2>/dev/null | head -n 1)
+  if { [ "${RUNS##*/}" = "$VERSION" ] || [ "$STARTED_FROM" = "$VERSION" ]; } && is_core "$(state_field pid)"; then
+    mark busy
+    exit 1
+  fi
   mv "$REL" "$SWAP_OLD"
   if ! mv "$STAGE" "$REL"; then
     mv "$SWAP_OLD" "$REL" 2>/dev/null || true
@@ -767,6 +826,7 @@ STATE="$ROOT/state.json"
 "##,
     sh_state_helpers!(),
     sh_start_lock!(),
+    sh_dead_uploads!(),
     sh_stop_core!(),
     r##"# The EXIT trap releases the lock on every exit. Only releases and current are removed below, never the root, so
 # the lock folder is still there to be released. A signal ends the script through the trap below.
@@ -788,6 +848,8 @@ esac
 hold_start_lock || exit 1
 stop_core || exit 1
 rm -rf "$ROOT/releases" "$ROOT/current"
+# An install that was killed can have left its upload here; one still uploading keeps its file.
+remove_dead_uploads
 printf '__LLMIDE_UNINSTALL__=ok\n'
 "##,
 );
@@ -1559,9 +1621,22 @@ mod tests {
         extra_env: &[(&str, &str)],
     ) -> std::process::Child {
         use std::io::Write;
+        let mut child = spawn_sh_open(script, home, extra_env);
+        {
+            let mut pipe = child.stdin.take().expect("stdin");
+            // A script that exits early closes the pipe; that is a result, not a test error.
+            let _ = pipe.write_all(stdin);
+        }
+        child
+    }
+
+    /// As [`spawn_sh`], but the script's stdin stays open and is left in `child.stdin` for the test to write in parts
+    /// and close when it is done. Dropping it ends the input.
+    #[cfg(unix)]
+    fn spawn_sh_open(script: &str, home: &std::path::Path, extra_env: &[(&str, &str)]) -> std::process::Child {
         use std::process::{Command, Stdio};
         let path = path_with_shims(home);
-        let mut child = Command::new("sh")
+        Command::new("sh")
             .arg("-c")
             .arg(script)
             .env("HOME", home)
@@ -1571,13 +1646,7 @@ mod tests {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .expect("spawn sh");
-        {
-            let mut pipe = child.stdin.take().expect("stdin");
-            // A script that exits early closes the pipe; that is a result, not a test error.
-            let _ = pipe.write_all(stdin);
-        }
-        child
+            .expect("spawn sh")
     }
 
     #[cfg(unix)]
@@ -1678,7 +1747,7 @@ mod tests {
             run_sh(INSTALL, &home, &install_stdin("1.0.0", &"0".repeat(64), &bundle_v1));
         assert!(!ok);
         assert!(out.contains("__LLMIDE_INSTALL__=checksum"), "{out}");
-        assert!(!root.join("releases/.1.0.0.part").exists());
+        assert!(upload_files_in(&root).is_empty(), "a refused upload is removed");
 
         for (version, bundle) in [("1.0.0", &bundle_v1), ("2.0.0", &bundle_v2)] {
             let stdin = install_stdin(version, &sha_hex(bundle), bundle);
@@ -1899,7 +1968,7 @@ mod tests {
         assert!(out.contains("__LLMIDE_INSTALL__=unpack"), "{out}");
         assert_eq!(parse_install_failure(&out), Some("unpack"));
 
-        assert!(!root.join("releases/.3.0.0.part").exists());
+        assert!(upload_files_in(&root).is_empty(), "a damaged upload is removed");
         assert!(!root.join("releases/.3.0.0.stage").exists());
         assert!(!root.join("releases/3.0.0").exists());
         let _ = std::fs::remove_dir_all(&base);
@@ -2529,6 +2598,7 @@ http.createServer((req, res) => {
             assert!(out.contains(marker), "{name}: {out}");
             assert_eq!(out.matches("__LLMIDE_").count(), 1, "{name} prints one result only: {out}");
             assert!(lock.is_dir(), "{name} must not remove the holder's lock");
+            assert!(upload_files_in(&root).is_empty(), "{name} received an upload while the lock was held");
             assert_eq!(std::fs::read_link(root.join("current")).expect("current"), root.join("releases/2.0.0"), "{name} changed current");
             assert!(!root.join("releases/3.0.0").exists(), "{name} installed while the lock was held");
             assert!(root.join("releases/1.0.0").is_dir(), "{name} removed a release while the lock was held");
@@ -2570,6 +2640,220 @@ http.createServer((req, res) => {
             assert!(!lock.exists(), "{name} left the reclaimed lock behind");
             let _ = std::fs::remove_dir_all(home.parent().expect("base"));
         }
+    }
+
+    /// Names of the `.upload.*` files directly under the server root: the bundles INSTALL is receiving or has left.
+    #[cfg(unix)]
+    fn upload_files_in(root: &std::path::Path) -> Vec<String> {
+        let Ok(entries) = std::fs::read_dir(root) else {
+            return Vec::new();
+        };
+        entries
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| name.starts_with(".upload."))
+            .collect()
+    }
+
+    /// The order INSTALL works in: the quick look at the lock, then the upload, then the binding take, then the unpack.
+    #[test]
+    fn install_receives_the_upload_before_it_takes_the_lock() {
+        let look = INSTALL.find("if [ -d \"$LOCK\" ] && ! start_lock_is_stale; then").expect("the quick look");
+        let upload = INSTALL.find("cat > \"$UPLOAD\"").expect("the upload");
+        let take = INSTALL.find("take_start_lock || LOCK_RC=$?").expect("the binding take");
+        let unpack = INSTALL.find("tar -xzf \"$UPLOAD\"").expect("the unpack");
+        assert!(look < upload && upload < take && take < unpack, "INSTALL runs out of order");
+    }
+
+    /// The upload is received while the lock is NOT held: a START or ROLLBACK of another desktop is not blocked for
+    /// the minutes it takes. The lock appears only after the upload is complete.
+    #[cfg(unix)]
+    #[test]
+    fn install_receives_its_upload_without_holding_the_lock() {
+        use std::io::Write;
+        let home = lock_home("upload-unlocked");
+        let root = home.join(".llmide-server");
+        let bundle = make_bundle(home.parent().expect("base"), "3.0.0");
+        let stdin = install_stdin("3.0.0", &sha_hex(&bundle), &bundle);
+        let header_len = stdin.len() - bundle.len();
+        let cut = header_len + bundle.len() / 2;
+        let mut child = spawn_sh_open(INSTALL, &home, &[]);
+        let mut pipe = child.stdin.take().expect("stdin");
+        pipe.write_all(&stdin[..cut]).expect("first part");
+        let upload = root.join(format!(".upload.{}", child.id()));
+        let partial = (cut - header_len) as u64;
+        assert!(
+            wait_until(|| std::fs::metadata(&upload).map(|m| m.len() == partial).unwrap_or(false)),
+            "the first part is written to {upload:?} while stdin is still open"
+        );
+        assert!(!lock_dir_of(&home).exists(), "the lock is held during the upload");
+        pipe.write_all(&stdin[cut..]).expect("rest");
+        drop(pipe);
+        let out = child.wait_with_output().expect("wait for INSTALL");
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{text}");
+        assert!(text.contains("__LLMIDE_INSTALL__=ok"), "{text}");
+        assert!(root.join("releases/3.0.0/core/node/node").is_file(), "the release is installed");
+        assert!(upload_files_in(&root).is_empty(), "the upload is removed once unpacked");
+        assert!(!lock_dir_of(&home).exists(), "the lock is released");
+        let _ = std::fs::remove_dir_all(home.parent().expect("base"));
+    }
+
+    /// A lock that is held when the upload is complete is waited for, not answered busy at once: the install takes the
+    /// lock once its holder has gone. The lock is created only after INSTALL passed its first look and began the upload,
+    /// so the first look sees no lock. The holder goes away about 1.5 s after the upload is complete; the wait tries
+    /// once a second for up to 120 tries, so the install lands on a later try.
+    #[cfg(unix)]
+    #[test]
+    fn install_waits_for_a_lock_that_is_released_after_its_upload() {
+        use std::io::Write;
+        let home = lock_home("upload-wait");
+        let root = home.join(".llmide-server");
+        let lock = lock_dir_of(&home);
+        let bundle = make_bundle(home.parent().expect("base"), "3.0.0");
+        let stdin = install_stdin("3.0.0", &sha_hex(&bundle), &bundle);
+        let cut = stdin.len() - bundle.len() / 2;
+        let mut child = spawn_sh_open(INSTALL, &home, &[]);
+        let mut pipe = child.stdin.take().expect("stdin");
+        pipe.write_all(&stdin[..cut]).expect("first part");
+        let upload = root.join(format!(".upload.{}", child.id()));
+        assert!(wait_until(|| upload.exists()), "INSTALL began its upload");
+        // This test process is alive, so it stands in for a script that holds the lock.
+        std::fs::create_dir_all(&lock).expect("lock");
+        std::fs::write(lock.join("pid"), format!("{}\n", std::process::id())).expect("pid");
+        pipe.write_all(&stdin[cut..]).expect("rest");
+        drop(pipe);
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        std::fs::remove_dir_all(&lock).expect("the holder releases the lock");
+        let out = child.wait_with_output().expect("wait for INSTALL");
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{text}");
+        assert!(text.contains("__LLMIDE_INSTALL__=ok"), "{text}");
+        assert!(!text.contains("busy"), "{text}");
+        assert!(root.join("releases/3.0.0/core/node/node").is_file(), "the release is installed");
+        assert!(upload_files_in(&root).is_empty(), "no upload is left");
+        assert!(!lock.exists(), "the lock is released");
+        let _ = std::fs::remove_dir_all(home.parent().expect("base"));
+    }
+
+    /// Upload files of scripts that are gone are removed by the next INSTALL. A live pid and a name without a numeric
+    /// suffix are another script's business, so they stay. A legacy `.<version>.part` in releases/ is removed.
+    #[cfg(unix)]
+    #[test]
+    fn install_removes_upload_leftovers_of_dead_scripts_and_keeps_the_rest() {
+        let home = lock_home("upload-leftovers");
+        let root = home.join(".llmide-server");
+        let bundle = make_bundle(home.parent().expect("base"), "3.0.0");
+        let dead = root.join(format!(".upload.{}", dead_pid()));
+        let live = root.join(format!(".upload.{}", std::process::id()));
+        let odd = root.join(".upload.notanumber");
+        let legacy = root.join("releases/.3.0.0.part");
+        for file in [&dead, &live, &odd, &legacy] {
+            std::fs::write(file, b"left over").expect("leftover");
+        }
+        let (ok, out) = run_sh(INSTALL, &home, &install_stdin("3.0.0", &sha_hex(&bundle), &bundle));
+        assert!(ok, "{out}");
+        assert!(out.contains("__LLMIDE_INSTALL__=ok"), "{out}");
+        assert!(!dead.exists(), "a dead script's upload is removed");
+        assert!(live.exists(), "a live script's upload is left alone");
+        assert!(odd.exists(), "a name without a numeric suffix is left alone");
+        assert!(!legacy.exists(), "a legacy .part in releases/ is removed");
+        let _ = std::fs::remove_file(&live);
+        let _ = std::fs::remove_file(&odd);
+        let _ = std::fs::remove_dir_all(home.parent().expect("base"));
+    }
+
+    #[test]
+    fn install_checks_for_a_running_core_before_it_moves_a_release() {
+        // The lock is not held during the upload, so a core may have been started from the release since. The check
+        // sits under the lock and before the first move of the release folder.
+        let take = INSTALL.find("hold_start_lock || exit 1").expect("lock taken");
+        let guard = INSTALL.find(r#"is_core "$(state_field pid)""#).expect("running-core check");
+        let swap = INSTALL.find(r#"mv "$REL" "$SWAP_OLD""#).expect("swap");
+        assert!(take < guard && guard < swap, "the check is under the lock and before the swap");
+        assert!(INSTALL[guard..swap].contains("mark busy"), "a running core answers busy");
+        // The release a core runs from is known two ways: `current`, and the version the core's own record names.
+        assert!(INSTALL[take..guard].contains(r#"readlink "$ROOT/current""#) && INSTALL[take..guard].contains(r#""version":""#));
+    }
+
+    /// A core that another desktop started from the release while the bundle was uploading keeps its files.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn install_leaves_a_release_alone_while_a_core_runs_from_it() {
+        let _guard = LINUX_CORE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(home) = live_home("install-running") else {
+            eprintln!("skipped: no node on PATH to borrow");
+            return;
+        };
+        let _cleanup = CoreCleanup(home.parent().expect("base").to_path_buf());
+        ensure_setsid(&home);
+        let root = home.join(".llmide-server");
+        let (ok, started) = run_sh(START, &home, &start_stdin("1.0.0", VALID_NONCE, false, b"{}\n"));
+        assert!(ok, "{started}");
+        let pid = started_pid(&started);
+        let node_before = std::fs::read(root.join("releases/1.0.0/core/node/node")).expect("node");
+        // The same version from other bytes: the release would be replaced whole.
+        let bundle = make_bundle_tagged(home.parent().expect("base"), "1.0.0", "rebuilt");
+        let (ok, out) = run_sh(INSTALL, &home, &install_stdin("1.0.0", &sha_hex(&bundle), &bundle));
+        assert!(!ok, "{out}");
+        assert!(out.contains("__LLMIDE_INSTALL__=busy"), "{out}");
+        assert_eq!(out.matches("__LLMIDE_INSTALL__=").count(), 1, "one result only: {out}");
+        assert!(pid_is_running(pid), "the running core was left alone");
+        assert_eq!(std::fs::read(root.join("releases/1.0.0/core/node/node")).expect("node"), node_before, "the release was not replaced");
+        assert!(!root.join("releases/.1.0.0.old").exists() && !root.join("releases/.1.0.0.stage").exists(), "no half-done swap");
+        assert!(upload_files_in(&root).is_empty(), "the upload was removed");
+        assert!(!lock_dir_of(&home).exists(), "the lock was released");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn uninstall_removes_upload_leftovers_of_dead_installs_and_keeps_a_live_one() {
+        let home = lock_home("uninstall-uploads");
+        let root = home.join(".llmide-server");
+        let dead = root.join(format!(".upload.{}", dead_pid()));
+        let live = root.join(format!(".upload.{}", std::process::id()));
+        for file in [&dead, &live] {
+            std::fs::write(file, b"left over").expect("leftover");
+        }
+        let (ok, out) = run_sh(UNINSTALL, &home, b"");
+        assert!(ok, "{out}");
+        assert!(out.contains("__LLMIDE_UNINSTALL__=ok"), "{out}");
+        assert!(!dead.exists(), "a dead install's upload is removed");
+        assert!(live.exists(), "an install still uploading keeps its file");
+        let _ = std::fs::remove_dir_all(home.parent().expect("base"));
+    }
+
+    /// SIGTERM while INSTALL is still reading the upload runs its trap, which removes the upload; no lock is held yet,
+    /// so none is left, and nothing is installed. The shell runs a trap only after the `cat` that is reading stdin
+    /// returns, so the test closes stdin after the signal, as a dropped ssh connection would.
+    #[cfg(unix)]
+    #[test]
+    fn a_signal_during_the_upload_removes_the_upload_and_leaves_no_lock() {
+        use std::io::Write;
+        let home = lock_home("upload-signal");
+        let root = home.join(".llmide-server");
+        let bundle = make_bundle(home.parent().expect("base"), "3.0.0");
+        let stdin = install_stdin("3.0.0", &sha_hex(&bundle), &bundle);
+        let cut = stdin.len() - bundle.len() / 2;
+        let mut child = spawn_sh_open(INSTALL, &home, &[]);
+        let mut pipe = child.stdin.take().expect("stdin");
+        pipe.write_all(&stdin[..cut]).expect("first part");
+        let upload = root.join(format!(".upload.{}", child.id()));
+        assert!(wait_until(|| upload.exists()), "INSTALL began its upload");
+        let _ = std::process::Command::new("kill")
+            .args(["-TERM", &child.id().to_string()])
+            .status();
+        drop(pipe);
+        let out = child.wait_with_output().expect("wait for INSTALL");
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(!out.status.success(), "{text}");
+        // The trap exits 1 and on_exit prints the generic marker, so the signal path is the one that ran.
+        assert!(text.contains("__LLMIDE_INSTALL__=failed"), "the trap did not end INSTALL: {text}");
+        assert!(!text.contains("__LLMIDE_INSTALL__=ok"), "{text}");
+        assert!(upload_files_in(&root).is_empty(), "the upload is removed by the signal");
+        assert!(!lock_dir_of(&home).exists(), "no lock is left by a script cut off before the lock");
+        assert!(!root.join("releases/3.0.0").exists(), "nothing is installed");
+        let _ = std::fs::remove_dir_all(home.parent().expect("base"));
     }
 
     #[cfg(unix)]

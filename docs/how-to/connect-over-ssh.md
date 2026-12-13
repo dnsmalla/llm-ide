@@ -434,6 +434,7 @@ The desktop uses one folder on the server:
   data/                 your database and plugins; kept by Uninstall
   state.json            pid, port, version and the per-start health nonce
   core.log              the core's log; cut back to empty when it passes 10 MB
+  .upload.<pid>         the core bundle while an install receives it; removed when the install ends
 ```
 
 Folders are private to your user (mode `0700`) and files are private too (mode `0600`).
@@ -448,8 +449,13 @@ Only one core runs for each data folder, and only one start runs at a time. A st
 `~/.llmide-server/.start.lock` before it reads the state, and removes it when it ends. Install, rollback and
 uninstall take the same lock, so two desktops on one server account cannot change the release folders at the
 same time. A lock whose holder has exited is reclaimed automatically, and a lock left by a killed script is
-recognised even when its process id has since been given to another program. An install holds the lock for its
-whole upload, so a second computer on the same account is told to wait until it ends. If a start is already running,
+recognised even when its process id has since been given to another program. An install receives the upload first,
+into `.upload.<pid>`, and checks its checksum, without the lock. It takes the lock only to unpack the bundle and switch
+releases, which takes seconds, so a second computer on the same account is not kept waiting for the upload. A server
+that is busy when the install begins is reported before the upload is sent. If another script still holds the lock when
+the upload is ready, the install waits up to two minutes for it and then answers busy, discarding the upload. It
+also answers busy, and changes nothing, when another computer started the core from the very release it is about to
+replace while the upload was running: a running core keeps its files. If a start is already running,
 Connect says `The server is already starting or being updated. Try again in a moment.`
 
 ### Environment
