@@ -87,7 +87,7 @@ function userContent(kit) {
  */
 export async function runProviderTurn({
   userId, provider, model, message, history, mode = 'ask', agentContext: rawAgentContext = {}, onEvent, signal, maxBillableTokens,
-  language, skills, attachments, planExecute, planWrite, planIntake, projectId, authorityCheck, deps = {},
+  language, skills, attachments, planExecute, planWrite, planIntake, permissionMode, projectId, authorityCheck, deps = {},
 }) {
   let agentContext = rawAgentContext;
   const db = deps.db ?? getDb();
@@ -146,7 +146,7 @@ export async function runProviderTurn({
   // Optional compression (LLMIDE_ROUTER_COMPRESS=on, default off): tool outputs are capped and deduped for this turn.
   const compress = routerCompressEnabled();
   const built = cap.toolsSupported && toolsAllowed
-    ? buildProviderTools({ userId, agentContext, mode, sessionKey, emit: send, signal, currentMessage: message, provider: active.provider, model: active.model,
+    ? buildProviderTools({ userId, agentContext, mode, sessionKey, emit: send, signal, currentMessage: message, provider: active.provider, model: active.model, permissionMode,
       egressNeedsApproval: !getSettings(userId, db).egressAutoApprove })
     : [];
   // The user's ACTIVE MCP servers, mounted like any other provider tool (mcp-mount.mjs): only when tools are

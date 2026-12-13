@@ -36,7 +36,9 @@ import { handleProjectMemory } from './handlers/project-memory.mjs';
 import { handleLoadSkill } from './handlers/load-skill.mjs';
 import { handleDecide } from './handlers/decide.mjs';
 import { handleIssueCreate, handleIssueComment } from './handlers/issues.mjs';
-import { runBashGate, autoGate, bashNeedsPerCallApproval } from './gates.mjs';
+import { runBashGate, autoGate, bashNeedsPerCallApproval, mentionsLearnedKnowledge } from './gates.mjs';
+import { isGitPushCommand, pushOffMessage } from '../../core/git-push-command.mjs';
+import { pushOffProviders } from '../../kb/user.mjs';
 import { registerDecision, abortDecisionsForSession } from '../sdk/decisions.mjs';
 import { isAllowedByRule, suggestRule, addRule } from '../../kb/tool-permissions.mjs';
 import { neutralizePromptFences } from '../../core/utils.mjs';
@@ -243,12 +245,21 @@ const ENTRIES = [
         trustedRoots: buildTrustedRoots(ctx.userId),
       });
       if (decision === 'blocked') return { error: 'Command blocked for safety. Confirm destructive operations with the user before running.' };
-      if (decision === 'auto') return handleRunBash(args, bashCtx);
+      // Settings → Repositories "Push" off: refused before Bypass or a saved rule, as on a Claude turn's Bash.
+      if (isGitPushCommand(args.command)) {
+        const refused = pushOffMessage(pushOffProviders(ctx.userId));
+        if (refused) return { error: refused };
+      }
+      // A command naming the learned-knowledge folder asks every time, whatever the settings say (as on Bash).
+      const learned = mentionsLearnedKnowledge(args.command);
+      if (decision === 'auto' && !learned) return handleRunBash(args, bashCtx);
+      // Bypass (the chat's permission setting) skips the prompt only, after the gate above (turn/approval-policy.mjs).
+      if (ctx.loopCtx.allowAll === true && !learned) return handleRunBash(args, bashCtx);
       // decision === 'prompt' — a saved project rule only matters here.
       // ...but never for a sensitive-path / expanding command: those are
       // approved per call, whatever rules are saved.
       const perCall = bashNeedsPerCallApproval(args.command, resolvedCwd.cwd);
-      if (!perCall && isAllowedByRule(ctx.userId, bashCtx.workspaceRoot, 'run-bash', args)) {
+      if (!perCall && !learned && isAllowedByRule(ctx.userId, bashCtx.workspaceRoot, 'run-bash', args)) {
         return handleRunBash(args, bashCtx);
       }
       // No live emit channel => no human can ever see this approval. That is

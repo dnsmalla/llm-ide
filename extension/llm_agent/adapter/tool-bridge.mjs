@@ -19,6 +19,7 @@ import { expandTilde } from '../../graphkit/memory.mjs';
 import { entries, abortedResult, signalFor } from '../tools/registry.mjs';
 import { globalSkills, buildPerUserSkillSet, internalSkills } from '../skills/index.mjs';
 import { runClaude as runClaudeImpl } from '../../providers/runtime.mjs';
+import { approvalPolicy } from '../turn/approval-policy.mjs';
 import { buildReadableRoots } from '../tools/handlers/repo-files.mjs';
 import { allowedToolNames, restrictsTools } from '../modes/mode-personas.mjs';
 import { resolveChatSessionId } from '../../kb/session-memory.mjs';
@@ -133,17 +134,23 @@ function providerMountedEntries(mode, hasSubagents) {
   return entries().filter((e) => e.name !== 'ask-internal' && (e.name !== 'ask-subagent' || hasSubagents) && (!allow || allow.has(e.name)));
 }
 
-export async function parkApproval({ entry, args, ctx, emit, sessionKey }) {
+/**
+ * Park one tool call on the user's answer. `suggestion` is what "Always allow" would save (the card's second button;
+ * absent = once only, as for an MCP tool) and `remember` saves it on that answer (turn/approval-policy.mjs).
+ */
+export async function parkApproval({ entry, args, ctx, emit, sessionKey, suggestion = null, remember }) {
   const { requestId, promise } = registerDecision({ sdkSessionId: sessionKey, userId: ctx.userId, kind: 'ToolApproval' });
   try {
-    emit({ type: 'approval_request', requestId, kind: 'ToolApproval', toolName: entry.name, argsSummary: JSON.stringify(args).slice(0, 300) });
+    emit({ type: 'approval_request', requestId, kind: 'ToolApproval', toolName: entry.name, argsSummary: JSON.stringify(args).slice(0, 300),
+      ...(suggestion ? { suggestion } : {}) });
   } catch {
     abortDecisionsForSession(sessionKey);
     return { error: 'Failed to surface the approval request.' };
   }
   const outcome = await promise;
   emit({ type: 'approval_resolved', requestId, outcome: outcome.action });
-  if (outcome.action === 'allow' || outcome.action === 'always-allow') return null;
+  if (outcome.action === 'always-allow') { if (suggestion) remember?.(suggestion); return null; }
+  if (outcome.action === 'allow') return null;
   return { error: outcome.feedback
     ? `Not approved by the user. They said: ${neutralizePromptFences(String(outcome.feedback))}`
     : 'Not approved by the user.' };
@@ -161,7 +168,7 @@ export async function parkApproval({ entry, args, ctx, emit, sessionKey }) {
  * @param {AbortSignal} [o.signal]
  * @returns {Array<{ name, description, parameters, execute }>}
  */
-export function buildProviderTools({ userId, agentContext: rawContext, mode, sessionKey, emit, signal, currentMessage = '', egressNeedsApproval = true, provider, model, runClaude = runClaudeImpl, skillSet = buildPerUserSkillSet }) {
+export function buildProviderTools({ userId, agentContext: rawContext, mode, sessionKey, emit, signal, currentMessage = '', egressNeedsApproval = true, provider, model, permissionMode = null, runClaude = runClaudeImpl, skillSet = buildPerUserSkillSet }) {
   const agentContext = { ...rawContext, workspaceRoot: normalizeWorkspaceRoot(rawContext?.workspaceRoot) || undefined };
   // run-bash parks its approvals under agentContext.sessionId (the legacy
   // gate's key), so that id IS the approval session the client answers with
@@ -179,6 +186,12 @@ export function buildProviderTools({ userId, agentContext: rawContext, mode, ses
     runClaude: bindRunClaude(runClaude, { userId, provider, model }),
     userSubagents: userSet.subagents, internalSkills: { base: internalSkills.base }, subagentModel: model,
   };
+  // The chat's approval policy, the same as on a Claude turn (ADR 0026): Bypass skips the prompt (never a gate), a
+  // saved rule allows, and "Always allow" saves the rule the card offered, so a rule holds on every provider.
+  const policy = approvalPolicy({ userId, workspaceRoot: agentContext.workspaceRoot, chatSessionId: ctx.sessionId, permissionMode });
+  const ask = (entry, args) => (policy.allowAll || policy.ruleAllows(entry.name, args)
+    ? null
+    : parkApproval({ entry, args, ctx, emit, sessionKey, suggestion: policy.suggestionFor(entry.name, args), remember: policy.remember }));
   return providerMountedEntries(mode, (userSet.subagents?.size ?? 0) > 0).map((entry) => {
     const meta = metaFor(entry);
     return {
@@ -201,18 +214,17 @@ export function buildProviderTools({ userId, agentContext: rawContext, mode, ses
               // auto, saved rule, else parks an approval). Other act entries with
               // a gate get the same three-way treatment here.
               let refusal = null;
-              if (egressNeedsApproval && EGRESS_TOOLS.has(entry.name)) {
-                refusal = await parkApproval({ entry, args, ctx, emit, sessionKey });
-              }
+              if (egressNeedsApproval && EGRESS_TOOLS.has(entry.name)) refusal = await ask(entry, args);
               if (!refusal && entry.kind === 'act' && entry.gate && entry.name !== 'run-bash') {
                 const decision = entry.gate(args);
                 if (decision === 'blocked') refusal = { error: 'Blocked for safety.' };
-                else if (decision === 'prompt') refusal = await parkApproval({ entry, args, ctx, emit, sessionKey });
+                else if (decision === 'prompt') refusal = await ask(entry, args);
               }
               if (refusal) { result = refusal; outcome = 'error'; }
               else {
                 const loopCtx = {
-                  userId, kb, depth: 1, signal,
+                  // run-bash gates itself (tools/registry.mjs); Bypass reaches it here, after its blocklist.
+                  userId, kb, depth: 1, signal, allowAll: policy.allowAll,
                   emit: (e) => {
                     // The registry speaks the legacy phase shape; ours is the v2 event.
                     if (e?.phase === 'approval_request') {

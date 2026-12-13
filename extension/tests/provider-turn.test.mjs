@@ -280,6 +280,60 @@ test('the permission gate: a blocked command never runs; a prompt parks an appro
   }
 });
 
+// One adapter turn that answers every approval with `action`; returns its events.
+async function answeredTurn(s, { ws, steps, action = 'allow', permissionMode = null }) {
+  const evs = [];
+  await runProviderTurn({
+    userId: s.a, provider: s.provider, model: 'llama-3.3-70b-versatile', message: 'go', mode: 'execute', permissionMode,
+    agentContext: { workspaceRoot: ws },
+    onEvent: (e) => {
+      evs.push(e);
+      if (e.type === 'approval_request') {
+        const init = evs.find((x) => x.type === 'init');
+        setImmediate(() => answerDecision({ requestId: e.requestId, sdkSessionId: init.sessionId, userId: s.a, action }));
+      }
+    },
+    deps: { db: s.db, fetchImpl: s.fetchImpl, modelFor: () => script(...steps) },
+  });
+  return evs;
+}
+
+test('Bypass on a provider chat skips the prompt, never the blocklist (shared approval policy, ADR 0026)', async () => {
+  const s = setup();
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'ptw-'));
+  const ran = await answeredTurn(s, { ws, permissionMode: 'bypass', steps: [toolStep('c1', 'run-bash', { command: 'echo by-ok && echo second' }), textStep('fin')] });
+  assert.ok(!ran.some((e) => e.type === 'approval_request'), 'Bypass: not asked');
+  assert.match(ran.find((e) => e.type === 'tool_result').text, /by-ok/);
+  const blocked = await answeredTurn(s, { ws, permissionMode: 'bypass', steps: [toolStep('c1', 'run-bash', { command: 'sudo rm -rf /' }), textStep('fin')] });
+  assert.match(blocked.find((e) => e.type === 'tool_result').text, /blocked/i, 'the blocklist still wins');
+  const comment = await answeredTurn(s, { ws, permissionMode: 'bypass', steps: [toolStep('c1', 'issue-comment', { provider: 'github', repo: 'o/r', number: 1, body: 'hi' }), textStep('fin')] });
+  assert.ok(!comment.some((e) => e.type === 'approval_request'), 'Bypass covers every asking tool, as on a Claude turn');
+});
+
+test('Always allow on a provider chat saves the rule the card offered; the next call is not asked (ADR 0026)', async () => {
+  const s = setup();
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'ptw-'));
+  const call = [toolStep('c1', 'issue-comment', { provider: 'github', repo: 'o/r', number: 1, body: 'hi' }), textStep('fin')];
+  const first = await answeredTurn(s, { ws, action: 'always-allow', steps: call });
+  const req = first.find((e) => e.type === 'approval_request');
+  assert.ok(req?.suggestion, 'the card offers Always allow with what it saves');
+  assert.equal(req.suggestion.scope, 'project');
+  const second = await answeredTurn(s, { ws, steps: call });
+  assert.ok(!second.some((e) => e.type === 'approval_request'), 'the saved rule is honoured');
+});
+
+test('Push off refuses run-bash\'s git push on a provider chat, even with Bypass (ADR 0026)', async () => {
+  const s = setup();
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'ptw-'));
+  const { setUserPrefs } = await import('../kb/user.mjs');
+  setUserPrefs(s.a, { pushOff: ['github', 'gitlab'] });
+  const evs = await answeredTurn(s, { ws, permissionMode: 'bypass', steps: [toolStep('c1', 'run-bash', { command: 'git push origin main' }), textStep('fin')] });
+  assert.ok(!evs.some((e) => e.type === 'approval_request'));
+  const res = evs.find((e) => e.type === 'tool_result');
+  assert.equal(res.isError, true);
+  assert.match(res.text, /push/i);
+});
+
 test('another user cannot answer this user\'s approval', async () => {
   const s = setup();
   const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'ptw-'));

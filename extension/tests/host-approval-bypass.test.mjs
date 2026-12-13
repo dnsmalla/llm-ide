@@ -283,7 +283,9 @@ test('entry points: only the stream route reads a permission mode from a request
     }
   };
   walk(root);
-  assert.deepEqual(hits.sort(), ['core/host-approval.mjs', 'llm_agent/sdk/engine.mjs', 'routes/agent-v2.mjs', 'server.mjs'].sort(),
+  // llm_agent/turn/approval-policy.mjs is the consumer every driver shares (ADR 0026); it only reads the mode the
+  // stream route already gated, never a request.
+  assert.deepEqual(hits.sort(), ['core/host-approval.mjs', 'llm_agent/sdk/engine.mjs', 'llm_agent/turn/approval-policy.mjs', 'routes/agent-v2.mjs', 'server.mjs'].sort(),
     'a new file that names the bypass mode is a new entry point: gate it with core/host-approval.mjs and add it to this list');
   const route = fs.readFileSync(path.join(root, 'routes/agent-v2.mjs'), 'utf8');
   assert.equal((route.match(/body\.permissionMode/g) || []).length >= 2, true);

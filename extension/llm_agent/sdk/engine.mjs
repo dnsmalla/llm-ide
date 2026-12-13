@@ -77,13 +77,11 @@ import { cachedAdaptiveThinking, cachedEffortLevels } from './models.mjs';
 import { buildLlmIdeServer, v2ToolDefinitionChars } from './tools.mjs';
 import { registerDecision, abortDecisionsForSession } from './decisions.mjs';
 import { get as registryGet, entries as registryEntries } from '../tools/registry.mjs';
-import {
-  isAllowedByRule, suggestRule, addRule, grantSessionEdits, hasSessionEdits,
-  NETWORK_TOOL, networkHost,
-} from '../../kb/tool-permissions.mjs';
-import { runBashGate, writePathGate, bashNeedsPerCallApproval, isLearnedKnowledgePath, mentionsLearnedKnowledge } from '../tools/gates.mjs';
+import { NETWORK_TOOL, networkHost } from '../../kb/tool-permissions.mjs';
+import { runBashGate, writePathGate, isLearnedKnowledgePath, mentionsLearnedKnowledge } from '../tools/gates.mjs';
 import { AGENT_SDK_PROVIDER, RESERVED_MCP_NAME } from './constants.mjs';
 import { buildTurnKit, PROJECT_FACTS_CHARS } from '../turn/turn-kit.mjs';
+import { approvalPolicy } from '../turn/approval-policy.mjs';
 import { resolveAnthropicKey, agentSdkHomeFor } from './auth.mjs';
 import { requireClaudeExecutable, invalidateClaudePath } from '../../providers/claude-path.mjs';
 
@@ -1171,8 +1169,7 @@ export async function runAgentV2Turn(
         // Save exactly the rule the card offered (see `suggestionFor`) — an
         // edit grant for this chat, or a project-scoped tool/prefix rule.
         // No suggestion (a compound command) → it was only ever "once".
-        if (suggestion?.scope === 'session') grantSessionEdits(userId, chatSessionId);
-        else if (suggestion) addRule(userId, workspaceRoot, suggestion.toolName, suggestion.pattern);
+        policy.remember(suggestion);
         return { behavior: 'allow', updatedInput: input };
       }
       if (outcome.action === 'allow') return { behavior: 'allow', updatedInput: input };
@@ -1185,35 +1182,12 @@ export async function runAgentV2Turn(
   // DB-trusted indexed repos, resolved once per turn: the only places a test
   // runner may execute unprompted (tools/gates.mjs TEST_RUNNER_PATTERNS).
   const trustedRoots = buildTrustedRoots(userId);
-  // The chat's permission setting, read once per turn. `allowAll` skips the
-  // approval PROMPT only — every caller below still runs its gate first, and
-  // a 'blocked' decision is final in both modes.
-  const allowAll = permissionMode === 'bypass';
-  const acceptEdits = permissionMode === 'accept-edits';
   const chatSessionId = resolveChatSessionId(agentContext);
-  // A saved project rule short-circuits the prompt tier in every mode. (It
-  // used to be ignored in 'manual' — the Mac's only asking mode — so
-  // "Always Allow" was saved and then never honoured.)
-  const ruleAllows = (name, input) => {
-    if ((name === 'Bash' || name === 'run-bash') && bashNeedsPerCallApproval(input?.command, workspaceRoot)) return false;
-    return isAllowedByRule(userId, workspaceRoot, name, input);
-  };
-  const editsAllowed = () => allowAll || acceptEdits || hasSessionEdits(userId, chatSessionId);
-  // What an "always allow" answer saves for this call. Edits are a CHAT
-  // grant (Claude Code's "allow all edits during this session"); shell
-  // commands a project prefix rule; act tools a project tool rule. A rule
-  // needs a project to be scoped to — with none, only "once" is offered.
-  const suggestionFor = (name, input) => {
-    if (name === 'Edit' || name === 'Write') {
-      return chatSessionId ? { toolName: name, scope: 'session', label: 'all edits in this chat' } : null;
-    }
-    if (!workspaceRoot) return null;
-    // A sensitive-path / expanding shell command is approved per call only:
-    // a saved prefix rule must never cover it (see ruleAllowsShell).
-    if ((name === 'Bash' || name === 'run-bash') && bashNeedsPerCallApproval(input?.command, workspaceRoot)) return null;
-    const rule = suggestRule(name, input);
-    return rule ? { ...rule, scope: 'project' } : null;
-  };
+  // The chat's approval policy, shared with every other driver (turn/approval-policy.mjs, ADR 0026): Bypass and
+  // Accept edits skip the PROMPT only (every gate below runs first; 'blocked' is final), a saved project rule
+  // short-circuits the prompt tier in every mode, and suggestionFor/remember are what "Always allow" offers and saves.
+  const policy = approvalPolicy({ userId, workspaceRoot, chatSessionId, permissionMode });
+  const { allowAll, ruleAllows, editsAllowed, suggestionFor } = policy;
   const canUseTool = async (toolName, input, callOpts) => {
     // R-034 #13: authority and caps are read once at turn start; re-read them now, and abort the
     // subprocess on a refusal rather than returning a denial the model could simply route around.
