@@ -82,6 +82,12 @@ test("missingRecents: only missing entries, last stored first; the Remove missin
   assert.doesNotMatch(welcome({ recent: { reset: false, entries: [entry()] } }), /Remove missing/);
 });
 
+test("missingRecents: an unavailable entry (unreadable or unmounted) is not counted or removed", () => {
+  const entries = [entry({ name: "u", status: "unavailable", reason: "The volume is not mounted.", openIndex: null, storedIndex: 1 }), entry({ name: "m", status: "missing", openIndex: null, storedIndex: 2 })];
+  assert.deepEqual(model.missingRecents(entries).map((e) => e.name), ["m"]);
+  assert.match(welcome({ recent: { reset: false, entries } }), /class="wc-recent-open" disabled=""/, "unavailable rows cannot be opened");
+});
+
 test("Welcome recents: ok rows open, missing/refused rows are disabled with a reason, forget says it keeps files", () => {
   const out = welcome({
     recent: { reset: false, entries: [entry(), entry({ name: "gone", root: "/Volumes/x/gone", status: "missing", reason: "The volume is not mounted, or the folder was moved or deleted.", openIndex: null, storedIndex: 1 }), entry({ name: "broad", root: "/", status: "refused", reason: "This folder is too broad to open as a project.", openIndex: null, storedIndex: 2 })] },

@@ -83,10 +83,12 @@ test("decodeRecentList is defensive: bad shapes read as empty, ok needs an open 
       { name: 5, root: "/e", stored_index: 4 },
       { name: "f", root: "/f", status: "ok", open_index: 1, stored_index: -1 },
       null,
+      { name: "g", root: "/Volumes/x/g", status: "unavailable", reason: "The volume is not mounted.", open_index: null, stored_index: 5 },
     ],
   });
   assert.equal(r.reset, true);
-  assert.deepEqual(r.entries.map((e) => [e.name, e.status, e.openIndex, e.storedIndex]), [["a", "ok", 0, 0], ["b", "missing", null, 1], ["c", "missing", null, 2], ["d", "missing", null, 3]]);
+  // Only the host's own "missing" reads as missing: "Remove missing" forgets those, so an unknown or unusable status must not.
+  assert.deepEqual(r.entries.map((e) => [e.name, e.status, e.openIndex, e.storedIndex]), [["a", "ok", 0, 0], ["b", "missing", null, 1], ["c", "unavailable", null, 2], ["d", "unavailable", null, 3], ["g", "unavailable", null, 5]]);
   const many = host.decodeRecentList({ entries: Array.from({ length: 80 }, (_, i) => ({ name: "n", root: `/r${i}`, status: "ok", open_index: i, stored_index: i })) });
   assert.equal(many.entries.length, host.MAX_RECENT_SHOWN);
 });

@@ -69,8 +69,9 @@ export interface ProjectInfo {
 export interface RecentEntry {
   name: string;
   root: string;
-  /** `ok` can be opened; `missing` (moved, deleted, volume not mounted) and `refused` (too broad) cannot. */
-  status: "ok" | "missing" | "refused";
+  /** `ok` can be opened; `missing` (moved or deleted), `unavailable` (volume not mounted, or not readable now) and
+   *  `refused` (too broad) cannot. Only `missing` is gone for good. */
+  status: "ok" | "missing" | "unavailable" | "refused";
   /** Why it cannot be opened (host wording), or null. */
   reason: string | null;
   /** Index for `projectOpenRecent` (only `ok` entries). */
@@ -98,12 +99,12 @@ export function decodeRecentList(raw: unknown): RecentList {
     if (!e || typeof e !== "object") continue;
     const o = e as Record<string, unknown>;
     if (typeof o.root !== "string" || typeof o.name !== "string") continue;
-    const status = o.status === "ok" || o.status === "missing" || o.status === "refused" ? o.status : "missing";
+    const status = o.status === "ok" || o.status === "missing" || o.status === "unavailable" || o.status === "refused" ? o.status : "unavailable";
     const storedIndex = typeof o.stored_index === "number" && Number.isInteger(o.stored_index) && o.stored_index >= 0 ? o.stored_index : -1;
     const openIndex = typeof o.open_index === "number" && Number.isInteger(o.open_index) && o.open_index >= 0 ? o.open_index : null;
     if (storedIndex < 0) continue;
     const openedAt = typeof o.opened_at === "string" && o.opened_at.length <= 40 ? o.opened_at : null;
-    entries.push({ name: o.name, root: o.root, status: status === "ok" && openIndex === null ? "missing" : status, reason: asStr(o.reason), openIndex: status === "ok" ? openIndex : null, storedIndex, openedAt });
+    entries.push({ name: o.name, root: o.root, status: status === "ok" && openIndex === null ? "unavailable" : status, reason: asStr(o.reason), openIndex: status === "ok" ? openIndex : null, storedIndex, openedAt });
   }
   return { entries, reset: r.reset === true };
 }

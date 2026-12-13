@@ -54,7 +54,7 @@ export function rememberClonedRepo(c: RepoConfig, provider: RepoProvider, url: s
 }
 
 /**
- * The recent entries whose folder is gone (moved, deleted, volume not mounted), last stored first: forgetting them in
+ * The recent entries whose folder is gone (moved or deleted; not an unmounted volume or an unreadable folder), last stored first: forgetting them in
  * this order keeps every other entry's stored index valid, so one pass removes them all.
  */
 export function missingRecents<T extends { status: string; storedIndex: number }>(entries: readonly T[]): T[] {

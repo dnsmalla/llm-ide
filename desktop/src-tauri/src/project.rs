@@ -326,7 +326,8 @@ pub async fn project_recent(app: tauri::AppHandle) -> Result<Vec<ProjectInfo>, S
 pub struct RecentEntry {
     pub name: String,
     pub root: String,
-    /// `ok`, `missing` (gone or not a folder, maybe an unmounted volume) or `refused` (too broad now).
+    /// `ok`, `missing` (really gone, or not a folder any more), `unavailable` (cannot be read now, or its volume is not mounted;
+    /// the folder may still exist) or `refused` (too broad now).
     pub status: &'static str,
     /// Why an entry cannot be opened; plain text.
     pub reason: Option<String>,
@@ -363,14 +364,23 @@ pub fn recent_with_status(dir: &Path) -> RecentList {
                     e
                 }
                 Err(err) => {
-                    let (status, reason) = if !path.exists() {
-                        let unmounted = path.components().nth(1).map(|c| c.as_os_str() == "Volumes").unwrap_or(false);
-                        ("missing", if unmounted { "The volume is not mounted, or the folder was moved or deleted.".to_string() } else { "The folder was moved or deleted.".to_string() })
-                    } else if err.contains("too broad") {
-                        ("refused", "This folder is too broad to open as a project.".to_string())
-                    } else {
-                        ("missing", "This is no longer a folder.".to_string())
+                    let (status, reason) = match std::fs::metadata(path) {
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                            // /Volumes/<name> is the mount point: when it is absent the volume is unmounted, not the folder gone.
+                            // The same holds for a path whose root is absent (Windows: an unplugged drive, an offline share).
+                            let volume: PathBuf = path.components().take(3).collect();
+                            let no_root = path.ancestors().last().is_some_and(|r| !r.as_os_str().is_empty() && !r.exists());
+                            let unmounted = no_root || (path.starts_with("/Volumes") && path.components().count() > 3 && !volume.exists());
+                            // shortcut: Linux mount points (/media, /mnt, /run/media) are not detected and read as missing; add them if users report it.
+                            if unmounted { ("unavailable", "The volume is not mounted.") } else { ("missing", "The folder was moved or deleted.") }
+                        }
+                        Err(_) => ("unavailable", "This folder cannot be read right now."),
+                        Ok(_) if err.contains("too broad") => ("refused", "This folder is too broad to open as a project."),
+                        Ok(meta) if !meta.is_dir() => ("missing", "This is no longer a folder."),
+                        // The folder exists, so it is never "missing" ("Remove missing" forgets those): it overlaps the app's own data, or cannot be resolved.
+                        Ok(_) => ("refused", "This folder cannot be opened as a project."),
                     };
+                    let reason = reason.to_string();
                     let name = display_name(path);
                     RecentEntry { name, root: p.chars().filter(|c| !c.is_control()).collect(), status, reason: Some(reason), open_index: None, stored_index, opened_at }
                 }
@@ -576,6 +586,51 @@ mod tests {
         assert!(r.entries[1].reason.as_deref().unwrap().contains("moved or deleted"));
         assert!(r.entries[2].reason.as_deref().unwrap().contains("too broad"));
         assert_eq!(r.entries.iter().map(|e| e.stored_index).collect::<Vec<_>>(), [0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn recent_status_is_unavailable_for_an_unmounted_volume_and_missing_for_a_deleted_folder() {
+        let dir = scratch("rs-volume");
+        let _root_gone = scratch("rs-volume-gone");
+        let gone = _root_gone.join("gone");
+        // /Volumes/<name> does not exist, so the volume is unmounted: the folder may still be there.
+        let unmounted = format!("/Volumes/llmide-test-unmounted-{}/proj", std::process::id());
+        save_recent(&dir, &[gone.to_string_lossy().into_owned(), unmounted]).unwrap();
+        let r = recent_with_status(&dir);
+        assert_eq!(r.entries.iter().map(|e| e.status).collect::<Vec<_>>(), ["missing", "unavailable"]);
+        assert_eq!(r.entries[1].reason.as_deref(), Some("The volume is not mounted."));
+        assert!(r.entries.iter().all(|e| e.open_index.is_none()));
+    }
+
+    #[test]
+    fn recent_status_is_missing_for_a_path_that_is_now_a_file() {
+        let dir = scratch("rs-file");
+        let _root = scratch("rs-file-root");
+        let file = _root.join("was-a-folder");
+        fs::write(&file, "x").unwrap();
+        save_recent(&dir, &[file.to_string_lossy().into_owned()]).unwrap();
+        let r = recent_with_status(&dir);
+        assert_eq!((r.entries[0].status, r.entries[0].reason.as_deref()), ("missing", Some("This is no longer a folder.")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn recent_status_is_unavailable_when_the_folder_cannot_be_read() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch("rs-denied");
+        let root = scratch("rs-denied-root");
+        let locked = root.join("locked");
+        let inside = locked.join("proj");
+        fs::create_dir_all(&inside).unwrap();
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+        save_recent(&dir, &[inside.to_string_lossy().into_owned()]).unwrap();
+        let r = recent_with_status(&dir);
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+        // Running as root can read the folder anyway: then there is nothing to assert.
+        if r.entries[0].status != "ok" {
+            assert_eq!(r.entries[0].status, "unavailable");
+            assert_eq!(r.entries[0].reason.as_deref(), Some("This folder cannot be read right now."));
+        }
     }
 
     #[test]
