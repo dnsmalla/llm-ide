@@ -16,7 +16,7 @@ use llmide_workspace_core::notes::table as notes_table;
 use llmide_workspace_core::project::clone::CloneRequest;
 use llmide_workspace_core::search::Searches;
 use llmide_workspace_core::trash::OsTrash;
-use llmide_workspace_core::wire::{CMD_LOOP_CANCEL, CMD_LOOP_JOB_START, CMD_LOOP_PING};
+use llmide_workspace_core::wire::{CMD_LOOP_CANCEL, CMD_LOOP_JOB_START, CMD_LOOP_PING, CONFIRM_REQUIRED_CODE};
 use llmide_workspace_core::{err, FsError, R};
 use serde_json::Value;
 
@@ -292,9 +292,30 @@ fn table_command(session: &Session, req: &Request) -> R<Value> {
         return err("git_missing", "git is not installed on this server.");
     }
     if is_confirmed_command(cmd) {
-        return confirmed(req, |ask| commands::run(&root, cmd, &req.args, &|_spec, question| ask(question), session.trasher()));
+        return confirmed_state(session, req, &root, cmd);
     }
     commands::run(&root, cmd, &req.args, &|_spec, _question| false, session.trasher())
+}
+
+/// The two-phase run with the state check. Phase 1 remembers the core's state of the discard the question is about;
+/// phase 2 runs only when the state is still the one the user was asked about, and otherwise changes nothing.
+fn confirmed_state(session: &Session, req: &Request, root: &Path, cmd: &str) -> R<Value> {
+    let state = commands::confirm_state(root, cmd, &req.args);
+    let entry = state.map(|state| (cmd.to_string(), req.args.to_string(), state));
+    let phase_two = matches!(req.confirm, Some(Value::String(_)));
+    let pending = session.pending_confirm.take();
+    if phase_two && entry.is_some() && pending != entry {
+        return err("changed_since_confirm", "the files changed while the dialog was open; nothing was discarded");
+    }
+    let reply = confirmed(req, |ask| commands::run(root, cmd, &req.args, &|_spec, question| ask(question), session.trasher()));
+    if !phase_two {
+        if let (Err(e), Some(entry)) = (&reply, entry) {
+            if e.code == CONFIRM_REQUIRED_CODE {
+                *session.pending_confirm.borrow_mut() = Some(entry);
+            }
+        }
+    }
+    reply
 }
 
 /// Runs a destructive command in two phases, the way the desktop's native dialog does.
@@ -855,7 +876,42 @@ mod tests {
         std::fs::write(project.join("f.txt"), "two\n").unwrap();
 
         let wrong = json!({"id": 1, "cmd": "git_discard", "args": {"paths": ["f.txt"]}, "confirm": "not the question"}).to_string();
-        assert_eq!(code_of(&f.call(&wrong)), "confirm_required");
+        assert_eq!(code_of(&f.call(&wrong)), "changed_since_confirm", "no first phase was answered for this discard");
+        assert_eq!(std::fs::read_to_string(project.join("f.txt")).unwrap(), "two\n");
+    }
+
+    #[test]
+    fn a_file_changed_between_the_two_phases_is_not_discarded() {
+        let mut f = Fixture::new("changed-between-phases");
+        let project = f.open_project();
+        std::fs::write(project.join("f.txt"), "one\n").unwrap();
+        git(&project, &["init", "-q"]);
+        git(&project, &["add", "f.txt"]);
+        git(&project, &["commit", "-q", "-m", "init"]);
+        std::fs::write(project.join("f.txt"), "two\n").unwrap();
+        let first = f.call(r#"{"id":1,"cmd":"git_discard","args":{"paths":["f.txt"]}}"#);
+        let question = first["err"]["message"].as_str().unwrap().to_string();
+        // The user saw "two" in the dialog; the file changes before the confirmed request arrives.
+        std::fs::write(project.join("f.txt"), "three\n").unwrap();
+        let confirmed = json!({"id": 2, "cmd": "git_discard", "args": {"paths": ["f.txt"]}, "confirm": question}).to_string();
+        let reply = f.call(&confirmed);
+        assert_eq!(code_of(&reply), "changed_since_confirm");
+        assert_eq!(reply["err"]["message"], "the files changed while the dialog was open; nothing was discarded");
+        assert_eq!(std::fs::read_to_string(project.join("f.txt")).unwrap(), "three\n", "the unseen content is kept");
+    }
+
+    #[test]
+    fn a_confirmed_discard_without_a_first_phase_is_refused() {
+        let mut f = Fixture::new("confirm-without-phase-one");
+        let project = f.open_project();
+        std::fs::write(project.join("f.txt"), "one\n").unwrap();
+        git(&project, &["init", "-q"]);
+        git(&project, &["add", "f.txt"]);
+        git(&project, &["commit", "-q", "-m", "init"]);
+        std::fs::write(project.join("f.txt"), "two\n").unwrap();
+        let question = "Discard changes to f.txt?";
+        let direct = json!({"id": 1, "cmd": "git_discard", "args": {"paths": ["f.txt"]}, "confirm": question}).to_string();
+        assert_eq!(code_of(&f.call(&direct)), "changed_since_confirm");
         assert_eq!(std::fs::read_to_string(project.join("f.txt")).unwrap(), "two\n");
     }
 
@@ -920,8 +976,7 @@ mod tests {
         std::fs::write(project.join("g.txt"), "two\n").unwrap();
         let stale = json!({"id": 2, "cmd": "git_discard", "args": {"paths": ["f.txt", "g.txt"]}, "confirm": old_question}).to_string();
         let reply = f.call(&stale);
-        assert_eq!(code_of(&reply), "confirm_required");
-        assert_ne!(reply["err"]["message"], old_question.as_str(), "the new set has its own question");
+        assert_eq!(code_of(&reply), "changed_since_confirm");
         assert_eq!(std::fs::read_to_string(project.join("f.txt")).unwrap(), "two\n");
         assert_eq!(std::fs::read_to_string(project.join("g.txt")).unwrap(), "two\n");
     }

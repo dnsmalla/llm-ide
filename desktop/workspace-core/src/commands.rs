@@ -21,7 +21,7 @@ use crate::fs::{
 use crate::git::{diff, scm_root, show, stage, status, DiffReq, ScmRoot, ShowReq, StageReq};
 use crate::scm::{
     branch_delete, branches, checkout, commit, commit_amend, commit_diff, commit_files, confirm_spec, create_branch, diff_hunks,
-    discard_all_with, discard_with, identity, log, merge, merge_abort, merge_mode, stage_all, stage_hunks, stash_apply,
+    discard_all_state, discard_all_with, discard_state, discard_with, identity, log, merge, merge_abort, merge_mode, stage_all, stage_hunks, stash_apply,
     stash_drop, stash_list, stash_pop, stash_push, tag_create, tags, AmendReq, CommitDiffReq, ConfirmSpec, DiscardAllReq,
     HunksReq, LogReq, MergeOutcome, MergeReq, StageHunksReq, StashPushReq, CONFIRMED_COMMANDS,
 };
@@ -201,6 +201,24 @@ fn run_history(scm: &ScmRoot, cmd: &str, args: &Value) -> R<Value> {
     }
 }
 
+/// What a confirmed command would act on right now, as a digest (see `scm::discard_state`). The helper compares it
+/// between the two phases of a confirmed discard. `None` for every other command, and when the plan cannot be built:
+/// the command then reports its own error.
+pub fn confirm_state(root: &Path, cmd: &str, args: &Value) -> Option<String> {
+    match cmd {
+        "git_discard" => {
+            let scm = scm_root(root);
+            let paths = scm.to_repo_all(&arg::<Vec<String>>(args, "paths").ok()?).ok()?;
+            discard_state(&scm.repo, &paths)
+        }
+        "git_discard_all" => {
+            let scm = scm_root(root);
+            discard_all_state(&scm.repo, arg::<DiscardAllReq>(args, "req").ok()?.include_untracked)
+        }
+        _ => None,
+    }
+}
+
 /// The destructive commands. The question the core asks goes to `ask` with the command's dialog spec.
 fn run_confirmed(scm: &ScmRoot, cmd: &str, args: &Value, ask: Ask<'_>, trasher: &dyn Trasher) -> R<Value> {
     let repo = scm.repo.as_path();
@@ -289,6 +307,24 @@ mod tests {
         assert_eq!(run(&dir, "fs_read_image", &json!({}), &no, &OsTrash).unwrap_err().code, "bad_request");
         assert_eq!(run(&dir, "no_such", &json!({}), &no, &OsTrash).unwrap_err().code, "unsupported");
         assert_eq!(run(&dir, "git_no_such", &json!({}), &no, &OsTrash).unwrap_err().code, "unsupported");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn confirm_state_tracks_the_files_a_discard_would_touch() {
+        let dir = scratch("confirm-state");
+        let git = |args: &[&str]| assert!(std::process::Command::new("git").args(["-c", "user.name=t", "-c", "user.email=t@example.com"]).args(args).current_dir(&dir).output().unwrap().status.success());
+        git(&["init", "-q"]);
+        std::fs::write(dir.join("f.txt"), "one\n").unwrap();
+        git(&["add", "f.txt"]);
+        git(&["commit", "-q", "-m", "init"]);
+        std::fs::write(dir.join("f.txt"), "two\n").unwrap();
+        let args = json!({"paths": ["f.txt"]});
+        let before = confirm_state(&dir, "git_discard", &args).expect("a discard has a state");
+        assert_eq!(confirm_state(&dir, "git_discard", &args).as_deref(), Some(before.as_str()), "stable for an unchanged tree");
+        std::fs::write(dir.join("f.txt"), "three\n").unwrap();
+        assert_ne!(confirm_state(&dir, "git_discard", &args).as_deref(), Some(before.as_str()), "a changed file changes the state");
+        assert!(confirm_state(&dir, "git_checkout", &json!({"name": "main"})).is_none(), "other commands have no state");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

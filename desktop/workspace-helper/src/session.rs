@@ -4,6 +4,7 @@
 //! The helper runs as the SSH user. Every path the desktop names is resolved here against that user's home, so a
 //! request cannot reach outside it, even through a symlink.
 
+use std::cell::RefCell;
 use std::fs;
 use std::io;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -150,6 +151,9 @@ pub struct Session {
     trasher: Box<dyn Trasher>,
     root: Option<PathBuf>,
     watch: WatchSlot,
+    /// The last confirmation question a destructive command got in phase 1: (command, args JSON, core state). Phase 2
+    /// must match it, so the files cannot change between the dialog and the discard. The worker is the only user.
+    pub(crate) pending_confirm: RefCell<Option<(String, String, String)>>,
 }
 
 /// Encodes an event payload. The core's event types always encode, so the fallback is only a guard against a panic.
@@ -169,7 +173,7 @@ impl Session {
 
     /// The trash is injected so tests never move anything into a real Trash.
     pub fn with_trasher(out: Arc<Out>, searches: Arc<Searches>, clones: Arc<Clones>, jobs: Arc<Jobs>, trasher: Box<dyn Trasher>) -> Self {
-        Self { out, searches, clones, jobs, git_lookup: Box::new(git_binary), trasher, root: None, watch: WatchSlot::new() }
+        Self { out, searches, clones, jobs, git_lookup: Box::new(git_binary), trasher, root: None, watch: WatchSlot::new(), pending_confirm: RefCell::new(None) }
     }
 
     /// Starts a Loop job in the open folder and returns its key at once. Its output and end arrive as events.

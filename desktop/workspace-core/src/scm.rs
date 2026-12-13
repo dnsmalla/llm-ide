@@ -485,6 +485,36 @@ fn fingerprints(root: &Path, plan: &[Plan]) -> Vec<String> {
     })).collect()
 }
 
+fn all_fingerprints(root: &Path, plan: &AllPlan) -> Vec<String> {
+    plan.restore.iter().chain(plan.trash.iter()).map(|rel| fingerprint(root, rel)).collect()
+}
+
+/// A digest of a discard's plan and of its files' fingerprints: it changes whenever the confirmed discard would act
+/// on something else.
+fn state_digest(plan: &impl std::fmt::Debug, fingerprints: &[String]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    h.update(format!("{plan:?}").as_bytes());
+    for f in fingerprints {
+        h.update(b"\n");
+        h.update(f.as_bytes());
+    }
+    crate::text::hex(&h.finalize())
+}
+
+/// What a confirmed `git_discard` would act on right now. The helper compares it between the two phases of a
+/// confirmed discard. `None` when the plan cannot be built: the command then reports its own error.
+pub(crate) fn discard_state(root: &Path, paths: &[String]) -> Option<String> {
+    let plan = plan_discard(root, paths).ok()?;
+    Some(state_digest(&plan, &fingerprints(root, &plan)))
+}
+
+/// `discard_state` for `git_discard_all`.
+pub(crate) fn discard_all_state(root: &Path, include_untracked: bool) -> Option<String> {
+    let plan = plan_discard_all(root, include_untracked).ok()?;
+    Some(state_digest(&plan, &all_fingerprints(root, &plan)))
+}
+
 /// `confirm` is the native dialog (host) or a stub (tests); it is asked once with the full list.
 pub fn discard(root: &Path, paths: &[String], confirm: &dyn Fn(&str) -> bool) -> R<DiscardResult> {
     discard_with(root, paths, confirm, &crate::trash::OsTrash)
@@ -1725,13 +1755,12 @@ pub(crate) fn discard_all_with(root: &Path, include_untracked: bool, confirm: &d
     if !plan.restore.is_empty() && crate::git::uses_lfs(root) {
         return gerr("lfs_unsupported", crate::git::LFS_REFUSED);
     }
-    let fingerprints_of = |p: &AllPlan| -> Vec<String> { p.restore.iter().chain(p.trash.iter()).map(|rel| fingerprint(root, rel)).collect() };
-    let before = fingerprints_of(&plan);
+    let before = all_fingerprints(root, &plan);
     if !confirm(&discard_all_prompt(&plan, include_untracked)) {
         return cancelled("git_discard_all");
     }
     let again = plan_discard_all(root, include_untracked)?;
-    if again != plan || fingerprints_of(&again) != before {
+    if again != plan || all_fingerprints(root, &again) != before {
         return gerr("changed_since_confirm", "the files changed while the dialog was open; nothing was discarded");
     }
     if !plan.restore.is_empty() {
