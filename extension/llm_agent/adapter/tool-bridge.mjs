@@ -20,6 +20,7 @@ import { entries, abortedResult, signalFor } from '../tools/registry.mjs';
 import { globalSkills, buildPerUserSkillSet, internalSkills } from '../skills/index.mjs';
 import { runClaude as runClaudeImpl } from '../../providers/runtime.mjs';
 import { approvalPolicy } from '../turn/approval-policy.mjs';
+import { pluginSkillNames } from '../tools/handlers/load-skill.mjs';
 import { buildReadableRoots } from '../tools/handlers/repo-files.mjs';
 import { allowedToolNames, restrictsTools } from '../modes/mode-personas.mjs';
 import { resolveChatSessionId } from '../../kb/session-memory.mjs';
@@ -126,6 +127,20 @@ export function bindRunClaude(runClaude, { userId, provider, model }) {
   return (prompt, opts = {}) => runClaude(prompt, opts.provider ? { ...opts, userId } : { ...opts, userId, provider, model });
 }
 
+/**
+ * load-skill's description on a provider turn names the enabled plugins' skills (ADR 0026): no SDK lists them here, so
+ * without this the model could not know they exist. Bounded: 40 names, each description cut to 120 characters.
+ */
+function withPluginSkills(description, skills) {
+  const names = pluginSkillNames(skills).slice(0, 40);
+  if (!names.length) return description;
+  const lines = names.map((n) => {
+    const s = skills.get(n);
+    return `- ${s.pluginName}/${n}: ${neutralizePromptFences(String(s.description || '')).replace(/\s+/g, ' ').slice(0, 120)}`;
+  });
+  return `${description}\n\nSkills from your enabled plugins (load one by its name):\n${lines.join('\n')}`;
+}
+
 /** Registry entries a provider turn mounts in `mode`. */
 function providerMountedEntries(mode, hasSubagents) {
   const allow = restrictsTools(mode) ? allowedToolNames(mode) : null;
@@ -184,7 +199,7 @@ export function buildProviderTools({ userId, agentContext: rawContext, mode, ses
     // ask-subagent (plugin subagents) makes its nested call on THIS turn's provider and model (ADR 0026), never quietly
     // on Claude; a Model routing tier set for subagents still wins, because the handler names its own provider then.
     runClaude: bindRunClaude(runClaude, { userId, provider, model }),
-    userSubagents: userSet.subagents, internalSkills: { base: internalSkills.base }, subagentModel: model,
+    userSkills: userSet.skills, userSubagents: userSet.subagents, internalSkills: { base: internalSkills.base }, subagentModel: model,
   };
   // The chat's approval policy, the same as on a Claude turn (ADR 0026): Bypass skips the prompt (never a gate), a
   // saved rule allows, and "Always allow" saves the rule the card offered, so a rule holds on every provider.
@@ -196,7 +211,7 @@ export function buildProviderTools({ userId, agentContext: rawContext, mode, ses
     const meta = metaFor(entry);
     return {
       name: entry.name,
-      description: meta.description,
+      description: entry.name === 'load-skill' ? withPluginSkills(meta.description, userSet.skills) : meta.description,
       parameters: skillSchemaToJsonSchema(meta.schema),
       toModelOutput: (output) => fenceToolResult(entry.name, output),
       async execute(args) {

@@ -161,7 +161,7 @@ const ENTRIES = [
   // resolves the id through the catalog-gated reader and returns text —
   // which also makes it available in every restricted mode, where the
   // hand-off matters most.
-  { name: 'load-skill', kind: 'read', execute: (args, ctx) => handleLoadSkill(args, { userId: ctx.userId }) },
+  { name: 'load-skill', kind: 'read', execute: (args, ctx) => handleLoadSkill(args, { userId: ctx.userId, pluginSkills: ctx.userSkills }) },
   { name: 'task-list', kind: 'read', execute: (args, ctx) => ({ tasks: tasks.listTasks(ctx.userId, ctx.sessionId) }) },
   {
     name: 'issue-create',

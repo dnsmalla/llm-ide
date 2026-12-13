@@ -36,6 +36,22 @@ async function skillsModule() {
   return _skillsModule;
 }
 
+// An enabled plugin's skills (the per-user skill set the turn already holds, `pluginName` set), loadable by name or by
+// `<plugin>/<name>`: on a provider turn this is the only way the model reaches them (ADR 0026); on a Claude turn the
+// SDK's own Skill tool serves natively loaded plugins as before.
+export function pluginSkillNames(skills) {
+  const out = [];
+  for (const [name, s] of skills instanceof Map ? skills : []) if (s?.pluginName) out.push(name);
+  return out;
+}
+function pluginSkill(skills, id) {
+  if (!(skills instanceof Map)) return null;
+  const slash = id.lastIndexOf('/');
+  const s = skills.get(id) ?? (slash > 0 ? skills.get(id.slice(slash + 1)) : undefined);
+  if (!s?.pluginName || (slash > 0 && id.slice(0, slash) !== s.pluginName && skills.get(id) !== s)) return null;
+  return { id: `${s.pluginName}/${s.name}`, name: s.name, content: s.body || '' };
+}
+
 export async function handleLoadSkill(args, ctx = {}) {
   const mod = (ctx.readSkill && ctx.listSkills) ? null : await skillsModule();
   const readSkill = ctx.readSkill || mod.readSkillInstructions;
@@ -43,7 +59,7 @@ export async function handleLoadSkill(args, ctx = {}) {
   const id = typeof args?.id === 'string' ? args.id.trim() : '';
   if (!id) return { error: 'missing skill id', hint: 'Pass `id` as "<family>/<dir>", e.g. "skills/writing-plans".' };
 
-  const skill = readSkill(id, ctx.userId);
+  const skill = readSkill(id, ctx.userId) ?? pluginSkill(ctx.pluginSkills, id);
   if (skill) {
     return {
       id: skill.id,
@@ -62,6 +78,7 @@ export async function handleLoadSkill(args, ctx = {}) {
       .slice(0, MAX_SUGGESTIONS)
       .map((s) => redactFence(s.id));
   } catch { /* a broken catalog must not turn a miss into a thrown tool */ }
+  available.push(...pluginSkillNames(ctx.pluginSkills).slice(0, Math.max(0, MAX_SUGGESTIONS - available.length)).map(redactFence));
 
   return {
     error: 'unknown skill id',

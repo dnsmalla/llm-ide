@@ -159,6 +159,24 @@ test('a plugin subagent on a provider turn runs on that provider and model, neve
   assert.deepEqual({ userId: calls[0].userId, provider: calls[0].provider, model: calls[0].model }, { userId: 'u1', provider: 'custom:cat-groq', model: 'llama' });
 });
 
+test('an enabled plugin\'s skills are listed and loadable on a provider turn (ADR 0026)', async () => {
+  const skills = new Map([
+    ['search-kb', { name: 'search-kb', description: 'a core tool, not a plugin skill' }],
+    ['tidy-notes', { name: 'tidy-notes', description: 'Tidy meeting notes', body: '# Tidy\nsteps here', pluginName: 'notes-kit' }],
+  ]);
+  const tools = buildProviderTools({ userId: 'u1', agentContext: {}, mode: 'ask', sessionKey: 'k', emit: () => {}, provider: 'custom:cat-groq', model: 'llama',
+    skillSet: () => ({ skills, subagents: new Map() }) });
+  const load = tools.find((t) => t.name === 'load-skill');
+  assert.match(load.description, /notes-kit\/tidy-notes: Tidy meeting notes/);
+  assert.doesNotMatch(load.description, /a core tool/, 'only plugin skills are listed');
+  for (const id of ['tidy-notes', 'notes-kit/tidy-notes']) {
+    const out = await load.execute({ id });
+    assert.equal(out.id, 'notes-kit/tidy-notes', id);
+    assert.match(out.content, /steps here/, id);
+  }
+  assert.match(JSON.stringify(await load.execute({ id: 'other-kit/tidy-notes' })), /unknown skill id/, 'a wrong plugin name is not this skill');
+});
+
 test('an adapter turn carries the same turn kit as a Claude turn: language, skills, attachments, images (ADR 0026)', async () => {
   const s = setup();
   const model = script(textStep('ok'));
