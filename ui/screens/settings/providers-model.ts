@@ -2,6 +2,7 @@
 // Keys are write-only: they go to POST /kb/providers/catalog/connect once (the core puts
 // them in the per-user vault) and the page keeps only `hasKey`.
 import { ApiError, call, type CoreClient } from "./core-api.ts";
+import { shellBus } from "../shell/bus.ts";
 import {
   decodeCatalog,
   decodeConnectResult,
@@ -312,11 +313,12 @@ export class ProvidersApi {
   async catalog(signal?: AbortSignal): Promise<Catalog> {
     return decodeCatalog(await call(this.#c, "GET", "/kb/providers/catalog", undefined, signal));
   }
+  // Every change below tells the open chat, so its model list follows Settings without a restart.
   async connect(body: ConnectBody): Promise<Connection> {
-    return decodeConnectResult(await call(this.#c, "POST", "/kb/providers/catalog/connect", body));
+    return changed(decodeConnectResult(await call(this.#c, "POST", "/kb/providers/catalog/connect", body)));
   }
   async disconnect(id: string): Promise<boolean> {
-    return decodeRemoved(await call(this.#c, "POST", "/kb/providers/catalog/disconnect", { id }));
+    return changed(decodeRemoved(await call(this.#c, "POST", "/kb/providers/catalog/disconnect", { id })));
   }
   async test(id: string): Promise<TestResult> {
     return decodeTestResult(await call(this.#c, "POST", "/kb/providers/catalog/test", { id }));
@@ -325,8 +327,13 @@ export class ProvidersApi {
     return decodeModelList(await call(this.#c, "POST", "/kb/providers/catalog/models", { id, refresh }));
   }
   async saveSettings(patch: Partial<ProviderSettings>): Promise<ProviderSettings> {
-    return decodeProviderSettings(await call(this.#c, "PUT", "/kb/providers/settings", patch));
+    return changed(decodeProviderSettings(await call(this.#c, "PUT", "/kb/providers/settings", patch)));
   }
+}
+
+function changed<T>(result: T): T {
+  shellBus.publish({ type: "providers-changed" });
+  return result;
 }
 
 export interface ProvidersState {

@@ -16,6 +16,8 @@ export type ShellEvent =
   | { type: "ask-chat"; prompt: string }
   /** The project's files or cached repository issues changed (clone, import); owners reload. */
   | { type: "project-changed" }
+  /** A model provider was connected, edited, switched on or off, or removed in Settings; the chat re-reads its model list. */
+  | { type: "providers-changed" }
   /** Start or stop live capture (the tray's quick action); the Live screen toggles its own Start/Stop. */
   | { type: "live-capture" }
   /** Ask the Loop page to run a non-Factory loop (the loop's Board has no runner of its own). */

@@ -243,14 +243,17 @@ export function ChatScreen({ controller, store, core, host, initialSessionId = n
     return shellBus.subscribe("ask-chat", take);
   }, [activeId, controller]);
 
-  // Model list once per screen and after every core restart.
+  // A provider changed in Settings while this chat stayed open: read the model list again.
+  const [providersRev, setProvidersRev] = useState(0);
+  useEffect(() => shellBus.subscribe("providers-changed", () => setProvidersRev((n) => n + 1)), []);
+  // Model list once per screen, after every core restart and after every provider change.
   useEffect(() => {
     const ac = new AbortController();
     loadModelGroups(core, ac.signal).then((r) => { setListedGroups(r.groups); setToolsEnabled(r.toolsEnabled); setGroupsLoaded(true); }).catch(() => undefined);
     // Separately: the core may wait for a CLI health probe here, and the picker must not wait with it.
     loadTierRouting(core, ac.signal).then(setTierRouting).catch(() => undefined).finally(() => { if (!ac.signal.aborted) setTierRoutingLoaded(true); });
     return () => ac.abort();
-  }, [core, coreRestarts]);
+  }, [core, coreRestarts, providersRev]);
 
   // The caller's permitted action classes, once per screen and after every core restart (plan H1.2).
   useEffect(() => {

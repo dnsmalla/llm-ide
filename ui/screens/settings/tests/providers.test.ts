@@ -7,6 +7,7 @@ import {
   newConnectForm, rowsFromCatalog, sortModels, toolsBadge, validateConnect, baseUrlIssue,
 } from "../providers-model.ts";
 import { ApiError } from "../core-api.ts";
+import { shellBus } from "../../shell/bus.ts";
 import { decodeCatalog, decodeConnectResult, decodeCustomEndpoints, decodeModelList, decodeTestResult, type Catalog, type CatalogProvider } from "../decoders.ts";
 import { fakeClient, fixture, reply, deferred } from "./helpers.ts";
 import { windowRange } from "../../../kit/src/windowing.ts";
@@ -113,6 +114,22 @@ test("connect flow: the key goes in the POST body once, never in the path, and n
   assert.ok(!JSON.stringify(m.getState()).includes("sk-fixture"));
   assert.equal(form.apiKey.state.filled, false);
   assert.equal(m.getState().adding, false);
+});
+
+test("a provider change tells the open chat; a refused one and a plain read do not", async () => {
+  let events = 0;
+  const off = shellBus.subscribe("providers-changed", () => { events += 1; });
+  try {
+    const ok = fakeClient({ "POST /kb/providers/catalog/connect": () => reply("provider-catalog/post-kb-providers-catalog-connect-200.json") });
+    await new ProvidersApi(ok).connect({ catalogId: "groq" });
+    assert.equal(events, 1);
+    const refused = fakeClient({ "POST /kb/providers/catalog/connect": () => reply("provider-catalog/post-kb-providers-catalog-connect-409-limit.json") });
+    await new ProvidersApi(refused).connect({ catalogId: "groq" } as never).catch(() => undefined);
+    await new ProvidersApi(fakeClient({ "GET /kb/providers/catalog": () => ({ status: 200, body: catalogBody() }) })).catalog();
+    assert.equal(events, 1);
+  } finally {
+    off();
+  }
 });
 
 test("a refused connect shows a plain sentence and clears the key", async () => {
