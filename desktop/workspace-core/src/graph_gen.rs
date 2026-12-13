@@ -22,6 +22,7 @@ use serde_json::Value;
 
 use crate::commands::to_value;
 use crate::fs::resolve_existing;
+use crate::loops::exec::strip_credential_env;
 use crate::paths::checked_root;
 use crate::private_dir::PrivateDir;
 use crate::proc::{run_capped, Ending, Limits};
@@ -178,14 +179,20 @@ fn copy_cli(cli: &Path, dest: &Path) -> Result<(), String> {
     std::io::copy(&mut source, &mut copy).map(|_| ()).map_err(prepare)
 }
 
+/// The CLI command without its stdio. The CLI reads repositories the user only cloned and reads no credential variable
+/// (its env reads are display and TypeScript watch settings, see graph-kit/bin/graph-kit.js), so the Loop's scrub applies.
+fn cli_command(tools: &GraphTools, script: &Path, args: &[String]) -> Command {
+    let mut cmd = Command::new(&tools.node);
+    cmd.arg(script).args(args).env("GIT_TERMINAL_PROMPT", "0");
+    strip_credential_env(&mut cmd);
+    cmd
+}
+
 /// Runs `script` (the CLI copy in the run's folder) once with `args` under `timeout`. `cancel` stops it (its process
 /// tree is killed) and the run returns [`CANCELLED`]. The CLI's stdout is discarded: the helper's stdout is its
 /// protocol channel.
 pub fn run_cli(tools: &GraphTools, script: &Path, args: &[String], timeout: Duration, cancel: &AtomicBool) -> Result<(), String> {
-    let spawned = Command::new(&tools.node)
-        .arg(script)
-        .args(args)
-        .env("GIT_TERMINAL_PROMPT", "0")
+    let spawned = cli_command(tools, script, args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -683,5 +690,17 @@ mod tests {
         assert_eq!(std::fs::read(&victim).unwrap(), b"keep");
         drop(run);
         std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn the_cli_gets_no_credential_env_but_keeps_ordinary_ones() {
+        std::env::set_var("LLMIDE_GRAPH_TEST_TOKEN", "secret");
+        let tools = GraphTools { node: PathBuf::from("node"), cli: PathBuf::from("cli.js") };
+        let cmd = cli_command(&tools, Path::new("cli.js"), &[]);
+        std::env::remove_var("LLMIDE_GRAPH_TEST_TOKEN");
+        let removed: Vec<String> = cmd.get_envs().filter(|(_, v)| v.is_none()).map(|(k, _)| k.to_string_lossy().into_owned()).collect();
+        assert!(removed.contains(&"LLMIDE_GRAPH_TEST_TOKEN".to_string()));
+        assert!(!removed.contains(&"PATH".to_string()));
+        assert!(cmd.get_envs().any(|(k, v)| k == "GIT_TERMINAL_PROMPT" && v.is_some()));
     }
 }

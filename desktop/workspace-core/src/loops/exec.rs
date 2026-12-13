@@ -212,7 +212,7 @@ fn is_credential_env_name(name: &str) -> bool {
 /// Removes inherited credential-named variables (and any the shell setup added) from a stage command, so agent-written
 /// test code run by Verify cannot read tokens exported where the app was launched. Not an `env_clear`: user test setups
 /// still get the rest of their environment.
-fn strip_credential_env(c: &mut Command) {
+pub(crate) fn strip_credential_env(c: &mut Command) {
     let mut names: Vec<std::ffi::OsString> = std::env::vars_os().map(|(k, _)| k).collect();
     names.extend(c.get_envs().map(|(k, _)| k.to_os_string()));
     for k in names {
