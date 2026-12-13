@@ -63,6 +63,14 @@ impl WorkspaceApi for FakeApi {
         (self.answer)(cmd, &args, confirm)
     }
 
+    fn post(&self, cmd: &str, args: Value) -> Result<(), FsError> {
+        self.calls.lock().unwrap().push((cmd.to_string(), args, None));
+        if self.closed.load(Ordering::SeqCst) {
+            return Err(FsError { code: "lost_connection", message: LOST_TEXT.into() });
+        }
+        Ok(())
+    }
+
     fn subscribe(&self, kind: EventKind, sink: EventSink) {
         self.sinks.lock().unwrap().push((kind, sink));
     }

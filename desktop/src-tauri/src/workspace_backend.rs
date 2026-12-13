@@ -61,6 +61,8 @@ pub type Ask<'a> = &'a dyn Fn(&str, bool, &str) -> R<bool>;
 /// The part of a helper channel this module uses. `WorkspaceClient` implements it; tests supply a fake.
 pub trait WorkspaceApi: Send + Sync {
     fn call(&self, cmd: &str, args: Value, confirm: Option<&str>) -> Result<Value, FsError>;
+    /// Sends a request and does not wait for its answer (a keep-alive, for one).
+    fn post(&self, cmd: &str, args: Value) -> Result<(), FsError>;
     fn subscribe(&self, kind: EventKind, sink: EventSink);
     fn is_closed(&self) -> bool;
     fn close(&self);
@@ -81,6 +83,10 @@ impl WorkspaceApi for WorkspaceClient {
 
     fn call(&self, cmd: &str, args: Value, confirm: Option<&str>) -> Result<Value, FsError> {
         WorkspaceClient::call(self, cmd, args, confirm)
+    }
+
+    fn post(&self, cmd: &str, args: Value) -> Result<(), FsError> {
+        WorkspaceClient::post(self, cmd, args)
     }
 
     fn subscribe(&self, kind: EventKind, sink: EventSink) {

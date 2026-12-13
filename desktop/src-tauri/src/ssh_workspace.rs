@@ -147,7 +147,7 @@ impl Shared {
         let Some(id) = value.get("id").and_then(Value::as_u64) else {
             return;
         };
-        // An id that matches nothing is a call that already timed out, so the answer is dropped.
+        // An id that matches nothing is a call that already timed out or a `post`, so the answer is dropped.
         let waiter = locked(&self.pending).calls.remove(&id);
         if let Some(waiter) = waiter {
             let _ = waiter.send(parse_answer(&value));
@@ -287,6 +287,27 @@ impl WorkspaceClient {
             }
             Err(RecvTimeoutError::Disconnected) => Err(lost()),
         }
+    }
+
+    /// Sends one request without waiting for its answer. Nothing is registered, so the answer, if any, is dropped
+    /// when it arrives and the channel is not ended by a silent helper.
+    ///
+    /// Errors: `lost_connection` when the channel is already closed or the request queue refuses the line.
+    pub fn post(&self, cmd: &str, args: Value) -> Result<(), FsError> {
+        if locked(&self.shared.pending).closed {
+            return Err(lost());
+        }
+        let id = self.next_id.fetch_add(1, Ordering::SeqCst);
+        let line = request_line(id, cmd, args, None);
+        if line.len().saturating_sub(1) > MAX_REQUEST_BYTES {
+            return Err(herr(TOO_LARGE_CODE, TOO_LARGE_MESSAGE));
+        }
+        let queued = locked(&self.outbound).as_ref().is_some_and(|queue| queue.send(line).is_ok());
+        if !queued {
+            break_channel(&self.shared, &self.child);
+            return Err(lost());
+        }
+        Ok(())
     }
 
     /// Registers `sink` for every event of `kind`. The sink runs on the reader thread.
@@ -781,6 +802,49 @@ mod tests {
         assert!(client.is_closed());
         let later = client.call("status", json!({}), None).err().expect("later calls fail too");
         assert_eq!(later.code, "lost_connection");
+    }
+
+    #[test]
+    fn post_sends_without_waiting_for_an_answer() {
+        // The helper answers hello and nothing else, so a post that waited would hang the test.
+        let silent: Behave = Box::new(|request: &Value| match request["cmd"].as_str() {
+            Some("hello") => vec![hello_reply(&request["id"], true)],
+            _ => vec![],
+        });
+        let (client, remote) = connect_ok(silent);
+        client.post("loop_ping", json!({})).expect("the post is queued");
+        client.post("loop_ping", json!({})).expect("a second post is queued");
+        let first = remote.next_request();
+        let second = remote.next_request();
+        assert_eq!(first["cmd"], "loop_ping");
+        assert_eq!(first["args"], json!({}));
+        assert_ne!(first["id"], second["id"], "each post gets its own id");
+        assert_eq!(pending_len(&client), 0, "a post registers no waiter");
+        assert!(!client.is_closed());
+    }
+
+    #[test]
+    fn late_answer_to_a_post_is_ignored() {
+        let behave: Behave = Box::new(|request: &Value| match request["cmd"].as_str() {
+            Some("hello") => vec![hello_reply(&request["id"], true)],
+            // The post's answer arrives before the next call's answer, so the call also proves the reader went on.
+            Some("loop_ping") => vec![reply(&request["id"], json!("late"))],
+            _ => vec![reply(&request["id"], request["args"].clone())],
+        });
+        let (client, _remote) = connect_ok(behave);
+        client.post("loop_ping", json!({})).unwrap();
+        assert_eq!(client.call("after", json!({"n": 1}), None).unwrap(), json!({"n": 1}));
+        assert!(!client.is_closed(), "an answer that matches no waiter does not end the channel");
+        assert_eq!(pending_len(&client), 0);
+    }
+
+    #[test]
+    fn post_on_a_closed_channel_is_lost() {
+        let (client, remote) = connect_ok(echo());
+        client.close();
+        let error = client.post("loop_ping", json!({})).err().expect("refused");
+        assert_eq!(error.code, "lost_connection");
+        assert_eq!(remote.requests.try_iter().filter(|request| request["cmd"] == "loop_ping").count(), 0);
     }
 
     #[test]

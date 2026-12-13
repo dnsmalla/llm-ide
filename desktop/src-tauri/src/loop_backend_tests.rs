@@ -32,6 +32,8 @@ type Answer = dyn Fn(&str, &Value) -> Result<Value, FsError> + Send + Sync;
 struct FakeHelper {
     protocol: u64,
     calls: Mutex<Vec<(String, Value)>>,
+    /// The commands sent with `post`, which get no answer. They are also in `calls`.
+    posts: Mutex<Vec<String>>,
     answer: Box<Answer>,
     closed: AtomicBool,
     sinks: Mutex<Vec<(EventKind, EventSink)>>,
@@ -42,6 +44,7 @@ impl FakeHelper {
         Arc::new(Self {
             protocol,
             calls: Mutex::new(Vec::new()),
+            posts: Mutex::new(Vec::new()),
             answer: Box::new(answer),
             closed: AtomicBool::new(false),
             sinks: Mutex::new(Vec::new()),
@@ -79,6 +82,12 @@ impl WorkspaceApi for FakeHelper {
     fn call(&self, cmd: &str, args: Value, _confirm: Option<&str>) -> Result<Value, FsError> {
         self.calls.lock().unwrap().push((cmd.to_string(), args.clone()));
         (self.answer)(cmd, &args)
+    }
+
+    fn post(&self, cmd: &str, args: Value) -> Result<(), FsError> {
+        self.calls.lock().unwrap().push((cmd.to_string(), args));
+        self.posts.lock().unwrap().push(cmd.to_string());
+        Ok(())
     }
 
     fn subscribe(&self, kind: EventKind, sink: EventSink) {
@@ -758,6 +767,28 @@ fn a_ping_that_hangs_does_not_hold_the_wait() {
     helper.emit(EventKind::Loop, json!({"key": "run-hung-ping:quiet", "ok": {}}));
     job.join().unwrap().expect("the job ends with its result");
     assert!(asked.elapsed() < Duration::from_secs(2), "the result did not wait for the hung ping");
+}
+
+/// A helper that never answers a ping does not end the channel: pings are posted and nothing waits for them. Before
+/// `post`, each ping waited out its timeout, and an unanswered one ended the channel and the job with it.
+#[test]
+fn unanswered_pings_do_not_end_the_job() {
+    let _serial = serial();
+    let helper = FakeHelper::new(LOOP_PROTOCOL, answers);
+    let remote = Arc::new(open_remote());
+    let req = stage_req("run-silent-ping", "quiet", "h");
+    let (helper_for_job, remote_for_job) = (helper.clone(), remote.clone());
+    let job = std::thread::spawn(move || {
+        remote_job_paced(&remote_for_job, &FakeConnector(helper_for_job), &req, None, Duration::from_secs(60), Duration::from_millis(40))
+    });
+    helper.wait_for("loop_job_start");
+    wait_until(|| helper.posts.lock().unwrap().len() >= 3);
+    assert!(helper.posts.lock().unwrap().iter().all(|cmd| cmd == CMD_LOOP_PING), "only pings are posted");
+    assert!(!helper.is_closed(), "unanswered pings leave the channel open");
+
+    helper.emit(EventKind::Loop, json!({"key": "run-silent-ping:quiet", "ok": {}}));
+    job.join().unwrap().expect("the job ends with its result");
+    assert!(!helper.is_closed(), "the channel is still open after the job");
 }
 
 /// Quitting the app stops an SSH stage: the exit sends `loop_cancel` for it, and the wait ends when the helper reports
