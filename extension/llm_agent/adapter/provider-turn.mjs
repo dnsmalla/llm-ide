@@ -7,7 +7,8 @@
 // classic loop keeps serving these providers exactly as before.
 //
 // Known differences from a Claude turn: no SDK session to resume (the caller sends the history), no compaction, and
-// the USD ceiling is turned into a billable-token ceiling at the model's estimated output rate (ADR 0026).
+// the USD ceiling (the same budget a Claude turn gets, plus the client's per-turn ceiling) is turned into a
+// billable-token ceiling at the model's estimated output rate (ADR 0026).
 
 import { randomUUID } from 'node:crypto';
 import { getDb } from '../../kb/db.mjs';
@@ -30,6 +31,7 @@ import { runClaude as runClaudeImpl } from '../../providers/runtime.mjs';
 import { mountMcpTools } from './mcp-mount.mjs';
 import { workspaceTrustForTurn, workspaceTrustNotice } from '../extensions/workspace-trust.mjs';
 import { buildTurnKit } from '../turn/turn-kit.mjs';
+import { resolveMaxBudgetUsd } from '../turn/turn-budget.mjs';
 import { providerHooks } from './hooks-bridge.mjs';
 
 const log = logger.child({ component: 'provider-turn' });
@@ -243,6 +245,11 @@ export async function runProviderTurn({
   };
   const onAbort = () => { abortDecisionsForSession(sessionKey); closeMcp(); };
   signal?.addEventListener?.('abort', onAbort, { once: true });
+  // The turn's USD ceiling, as on a Claude turn: the member's month, the project's month and the per-model cap
+  // (turn/turn-budget.mjs, shared with the engine and the Loop step), lowered by the client's per-turn ceiling.
+  const usdCeilings = [(deps.budget ?? resolveMaxBudgetUsd)(userId, active.model, { provider: active.provider, projectId }), maxTurnUsd]
+    .filter((v) => Number.isFinite(v) && v > 0);
+  const turnUsd = usdCeilings.length ? Math.min(...usdCeilings) : null;
   let summary;
   try {
     summary = await runToolTurn({
@@ -250,7 +257,7 @@ export async function runProviderTurn({
       system: systemFor({ model: active.model, connName: conn.name, workspaceRoot: agentContext?.workspaceRoot, toolNames: tools.map((t) => t.name), parts: kit.systemParts }),
       messages: [...(compress ? compressHistory(cleanHistory(history)).messages : cleanHistory(history)), { role: 'user', content: userContent(kit) }],
       tools, maxOutputTokens: MAX_OUTPUT_TOKENS, onEvent: sink, signal, apiKey: dispatch.apiKey,
-      maxBillableTokens: billableTokenCap(active.model, maxBillableTokens, maxTurnUsd),
+      maxBillableTokens: billableTokenCap(active.model, maxBillableTokens, turnUsd),
     });
   } finally {
     signal?.removeEventListener?.('abort', onAbort);

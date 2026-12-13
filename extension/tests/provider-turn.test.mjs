@@ -68,6 +68,16 @@ test('the per-turn USD ceiling lowers the provider turn token cap (ADR 0026)', (
   assert.equal(billableTokenCap('claude-sonnet-5-5', 100, 10), 100, 'the tighter of the two wins');
 });
 
+test('a provider turn stops at the member\'s or project\'s remaining budget, as a Claude turn does (ADR 0026)', async () => {
+  const s = setup();
+  const seen = [];
+  const loop = toolStep('c1', 'search-kb', { query: 'x' });
+  const { out } = await turn(s, { args: { mode: 'ask', projectId: 'p1', deps: { db: s.db, fetchImpl: s.fetchImpl, modelFor: () => script(loop, loop, loop, textStep('never')),
+    budget: (uid, model, o) => { seen.push({ uid, model, ...o }); return 0.00001; } } } });
+  assert.equal(out.capStop, true, 'stopped at the budget, not after every step');
+  assert.deepEqual(seen[0], { uid: s.a, model: 'llama-3.3-70b-versatile', provider: s.provider, projectId: 'p1' });
+});
+
 const expectErr = async (p, code, status) => {
   await assert.rejects(p, (e) => e instanceof ProviderTurnError && e.code === code && e.status === status, code);
 };
