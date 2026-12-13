@@ -16,6 +16,7 @@ const { flagQuota } = await import('../kb/usage.mjs');
 const { listActivity } = await import('../kb/activity.mjs');
 const { _clearCooldownsForTests, pickTurnProvider } = await import('../providers/provider-fallback.mjs');
 const models = await import('../providers/provider-models.mjs');
+const { buildProviderTools } = await import('../llm_agent/adapter/tool-bridge.mjs');
 
 const KEY = 'sk-turn-0123456789abcdef';
 const usage = (i, o) => ({ inputTokens: { total: i }, outputTokens: { total: o } });
@@ -136,9 +137,26 @@ test('ask mode mounts only read tools; execute adds the act tools', async () => 
   const ask = (await turn(s, { args: { mode: 'ask' } })).evs.find((e) => e.type === 'init').tools;
   assert.ok(ask.includes('search-kb') && ask.includes('read-file'));
   assert.ok(!ask.includes('run-bash') && !ask.includes('task-create'));
-  assert.ok(!ask.includes('ask-internal') && !ask.includes('ask-subagent'), 'nested Claude loops are never mounted');
+  assert.ok(!ask.includes('ask-internal'), 'retired: it only points at search-kb');
+  assert.ok(!ask.includes('ask-subagent'), 'no enabled subagent, no ask-subagent (as on a Claude turn)');
   const exec = (await turn(s, { args: { mode: 'execute' } })).evs.find((e) => e.type === 'init').tools;
   assert.ok(exec.includes('run-bash') && exec.includes('task-create'));
+});
+
+test('a plugin subagent on a provider turn runs on that provider and model, never quietly on Claude (ADR 0026)', async () => {
+  const calls = [];
+  const subagents = new Map([['reviewer', { name: 'reviewer', description: 'reviews', prompt: 'You review.', pluginName: 'p' }]]);
+  const tools = buildProviderTools({
+    userId: 'u1', agentContext: {}, mode: 'ask', sessionKey: 'k', emit: () => {}, provider: 'custom:cat-groq', model: 'llama',
+    runClaude: async (prompt, opts) => { calls.push(opts); return 'looks fine'; },
+    skillSet: () => ({ skills: new Map(), subagents }),
+  });
+  const sub = tools.find((t) => t.name === 'ask-subagent');
+  assert.ok(sub, 'mounted once a subagent is enabled');
+  const out = await sub.execute({ name: 'reviewer', question: 'is this ok?' });
+  assert.doesNotMatch(JSON.stringify(out), /error/);
+  assert.equal(calls.length, 1);
+  assert.deepEqual({ userId: calls[0].userId, provider: calls[0].provider, model: calls[0].model }, { userId: 'u1', provider: 'custom:cat-groq', model: 'llama' });
 });
 
 test('an adapter turn carries the same turn kit as a Claude turn: language, skills, attachments, images (ADR 0026)', async () => {

@@ -17,7 +17,8 @@ import path from 'node:path';
 import * as kb from '../../kb/db.mjs';
 import { expandTilde } from '../../graphkit/memory.mjs';
 import { entries, abortedResult, signalFor } from '../tools/registry.mjs';
-import { globalSkills } from '../skills/index.mjs';
+import { globalSkills, buildPerUserSkillSet, internalSkills } from '../skills/index.mjs';
+import { runClaude as runClaudeImpl } from '../../providers/runtime.mjs';
 import { buildReadableRoots } from '../tools/handlers/repo-files.mjs';
 import { allowedToolNames, restrictsTools } from '../modes/mode-personas.mjs';
 import { resolveChatSessionId } from '../../kb/session-memory.mjs';
@@ -25,9 +26,6 @@ import { registerDecision, abortDecisionsForSession } from '../sdk/decisions.mjs
 import { neutralizePromptFences } from '../../core/utils.mjs';
 import { logger } from '../../core/logger.mjs';
 
-// ask-internal / ask-subagent run a nested loop on Claude (runClaude); a turn
-// on another provider must not quietly spend the user's Anthropic quota.
-const NOT_MOUNTED = new Set(['ask-internal', 'ask-subagent']);
 export const MAX_TOOL_RESULT_CHARS = 30_000;
 
 // Tools that send the model's chosen text or URL to the network. A hostile page
@@ -120,9 +118,11 @@ function metaFor(entry) {
 }
 
 /** Registry entries a provider turn mounts in `mode`. */
-function providerMountedEntries(mode) {
+function providerMountedEntries(mode, hasSubagents) {
   const allow = restrictsTools(mode) ? allowedToolNames(mode) : null;
-  return entries().filter((e) => !NOT_MOUNTED.has(e.name) && (!allow || allow.has(e.name)));
+  // As on a Claude turn (sdk/tools.mjs usefulThisTurn): no enabled subagent, no ask-subagent. ask-internal is retired (it
+  // only answers "use search-kb or project_memory"), so a provider turn does not spend tool tokens on it.
+  return entries().filter((e) => e.name !== 'ask-internal' && (e.name !== 'ask-subagent' || hasSubagents) && (!allow || allow.has(e.name)));
 }
 
 export async function parkApproval({ entry, args, ctx, emit, sessionKey }) {
@@ -153,19 +153,25 @@ export async function parkApproval({ entry, args, ctx, emit, sessionKey }) {
  * @param {AbortSignal} [o.signal]
  * @returns {Array<{ name, description, parameters, execute }>}
  */
-export function buildProviderTools({ userId, agentContext: rawContext, mode, sessionKey, emit, signal, currentMessage = '', egressNeedsApproval = true }) {
+export function buildProviderTools({ userId, agentContext: rawContext, mode, sessionKey, emit, signal, currentMessage = '', egressNeedsApproval = true, provider, model, runClaude = runClaudeImpl, skillSet = buildPerUserSkillSet }) {
   const agentContext = { ...rawContext, workspaceRoot: normalizeWorkspaceRoot(rawContext?.workspaceRoot) || undefined };
   // run-bash parks its approvals under agentContext.sessionId (the legacy
   // gate's key), so that id IS the approval session the client answers with
   // (init.sessionId). The chat's own id, when the client sends one, stays in
   // chatSessionId, which resolveChatSessionId prefers for task state.
   const turnContext = { ...agentContext, sessionId: sessionKey };
+  let userSet = { skills: new Map(), subagents: new Map() };
+  try { userSet = skillSet(userId); } catch { /* no plugin view: no plugin skills or subagents this turn */ }
   const ctx = {
     userId, agentContext: turnContext, currentMessage, kb, signal,
     readableRoots: buildReadableRoots({ userId, workspaceRoot: agentContext?.workspaceRoot }),
     sessionId: resolveChatSessionId(turnContext),
+    // ask-subagent (plugin subagents) makes its nested call on THIS turn's provider and model (ADR 0026), never quietly
+    // on Claude; a Model routing tier set for subagents still wins, because the handler names its own provider then.
+    runClaude: (prompt, opts = {}) => runClaude(prompt, opts.provider ? { ...opts, userId } : { ...opts, userId, provider, model }),
+    userSubagents: userSet.subagents, internalSkills: { base: internalSkills.base }, subagentModel: model,
   };
-  return providerMountedEntries(mode).map((entry) => {
+  return providerMountedEntries(mode, (userSet.subagents?.size ?? 0) > 0).map((entry) => {
     const meta = metaFor(entry);
     return {
       name: entry.name,
