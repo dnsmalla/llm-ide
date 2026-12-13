@@ -66,7 +66,7 @@ MCP consent and the USD caps are the same code for every driver.
 
 Each phase ships on its own, keeps every existing test green and adds the tests named.
 
-1. **System layer.** Move the context assembly out of `engine.mjs` into `llm_agent/system/turn-kit.mjs` (SDK-free);
+1. **System layer.** Move the context assembly out of `engine.mjs` into `llm_agent/turn/turn-kit.mjs` (SDK-free);
    the engine builds its SDK options from the kit. No behaviour change (the engine's prompt tests pin it), and
    bench-neutral for Claude turns. One shared `driverFor(provider)` replaces the 7 copies of the `custom:cat-` test.
 2. **The adapter consumes the kit.** System text and turn context; all request fields forwarded (language, skills,
