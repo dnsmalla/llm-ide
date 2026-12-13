@@ -72,11 +72,9 @@ import { REGRESSIONS_DIR, faultsRootsFor, listRegressionChecks, regressionInputs
 import { browserStorage } from "../../../kit/src/storage.ts";
 import { SCHEDULE_REMOVED_TEXT, dismissScheduleRemovedNotice, scheduleRemovedNotice } from "./schedule-removed.ts";
 import { displayText, plural } from "../../../kit/src/format.ts";
-import { syncRegressionIndex } from "../../settings/self-improvement-model.ts";
+import { REGRESSION_OUTPUT, syncRegressionIndex } from "../../settings/self-improvement-model.ts";
 
 /** Per-viewer memory of deleted runs; a blocked storage just means none are remembered. */
-/** What loop-kit's archiveRoot returns for a loop with a Regression stage. */
-const REGRESSION_REPORTS = "llm-doc/regression";
 const deletedRunsStorage = (): Storage | null => { try { return window.localStorage; } catch { return null; } };
 
 /** The run's budgets as the run used them (the record's config snapshot), in the Mac inspector's wording. */
@@ -491,7 +489,7 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
     const exists = async (path: string, list: boolean): Promise<boolean> => {
       try { if (list) await fs.list(path); else await fs.read(path, 1); return true; } catch { return false; }
     };
-    void Promise.all([exists("system/loop-runs", true), exists("system/faults.csv", false), exists("llm-doc/loop", true), exists(REGRESSION_REPORTS, true)])
+    void Promise.all([exists("system/loop-runs", true), exists("system/faults.csv", false), exists("llm-doc/loop", true), exists(REGRESSION_OUTPUT, true)])
       .then(([journal, faults, summaries, regressionReports]) => { if (live) setOutputExists({ journal, faults, summaries, regressionReports }); });
     return () => { live = false; };
   }, [fs, projectRoot, runs, workRoot]);
@@ -522,7 +520,7 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
   const loop = store?.loops.find((l) => l.id === selectedLoopId) ?? store?.loops[0] ?? null;
   // loop-kit's archiveRoot decides where this loop's run reports go; a Regression loop reports under llm-doc/regression.
   const reportRoot = loop ? archiveRoot(loop) : "llm-doc/loop/runs";
-  const hasRegressionStage = reportRoot === REGRESSION_REPORTS;
+  const hasRegressionStage = reportRoot === REGRESSION_OUTPUT;
   // The Controller's "Open loop" can arrive before loop.json has loaded; keep the id until the store is ready.
   // Pending is taken once on mount, as the other sections do: a reload of loop.json must not eat another section's jump.
   const [requestedLoopId, setRequestedLoopId] = useState<string | null>(null);

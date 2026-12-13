@@ -22,7 +22,7 @@ export interface SiFolder { files: SiFile[]; checks: RegressionCheck[] }
 
 /** The generated index that tells the app what the Regression input folder contains and where its reports go. */
 export const REGRESSION_INDEX = `${REGRESSIONS_DIR}/index.json`;
-export const REGRESSION_INPUT = REGRESSIONS_DIR;
+/** Where a Regression loop's run reports go: loop-kit's archiveRoot for such a loop (pinned by a test). */
 export const REGRESSION_OUTPUT = "llm-doc/regression";
 export interface RegressionIndex {
   version: 1;
@@ -36,7 +36,7 @@ export function regressionIndexText(checks: readonly RegressionCheck[]): string 
   const files = [...checks]
     .sort((a, b) => a.path.localeCompare(b.path))
     .map((c) => ({ name: c.path.slice(c.path.lastIndexOf("/") + 1), path: c.path, title: c.title }));
-  const index: RegressionIndex = { version: 1, input: REGRESSION_INPUT, output: REGRESSION_OUTPUT, files };
+  const index: RegressionIndex = { version: 1, input: REGRESSIONS_DIR, output: REGRESSION_OUTPUT, files };
   return `${JSON.stringify(index, null, 2)}\n`;
 }
 

@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { addRegressionCheck, checkProblem, checkSlug, loadFolder, type SiFs } from "../self-improvement-model.ts";
+import { readFileSync } from "node:fs";
+import { REGRESSION_OUTPUT, addRegressionCheck, checkProblem, checkSlug, loadFolder, regressionIndexText, type SiFs } from "../self-improvement-model.ts";
 import { parseCheck } from "#loop-core/regression.ts";
+import { archiveRoot } from "#loop-core/summary.ts";
 
 /** An in-memory project: files by path, folders implied. `write` with expected_hash null refuses an existing file. */
 function memFs(files: Record<string, string> = {}): SiFs & { files: Record<string, string> } {
@@ -68,4 +70,15 @@ test("a refused check writes nothing", async () => {
   const fs = memFs();
   await assert.rejects(addRegressionCheck(fs, { title: "x", verify: "", why: "" }, async () => undefined), /Name the check/);
   assert.deepEqual(fs.files, {});
+});
+
+test("the regression index has one shape and one output folder everywhere it is written", () => {
+  // loop-kit decides where a Regression loop's reports go; the index must name the same folder.
+  const loop = { config: { stages: [{ enabled: true, kind: "regressionSweep" }] } } as unknown as Parameters<typeof archiveRoot>[0];
+  assert.equal(archiveRoot(loop), REGRESSION_OUTPUT);
+  // A new project's scaffolded index is byte-identical to the synced one, so opening Settings never rewrites it.
+  const rs = readFileSync(new URL("../../../../desktop/workspace-core/src/project/scaffold.rs", import.meta.url), "utf8");
+  const literal = /regressions\/index\.json"\), "((?:[^"\\]|\\.)*)"\)/.exec(rs)?.[1];
+  assert.ok(literal, "scaffold.rs writes regressions/index.json");
+  assert.equal(JSON.parse(`"${literal}"`), regressionIndexText([]));
 });
