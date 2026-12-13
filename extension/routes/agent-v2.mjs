@@ -828,7 +828,9 @@ async function runV2Stream(io, userId, chatSessionId, agentContext, mode, reques
   const provider = begin.enabled ? (begin.pick.provider || requestedProvider) : requestedProvider;
   // A provider change since the last turn never resumes a Claude SDK session: the turn is seeded like
   // an ended chat (plan 3.4) from the history the client sent, never from a cold transcript.
-  const adapterTurn = begin.enabled && isAdapterProvider(provider);
+  // A catalog provider runs on the adapter whether or not the session router is on (ADR 0026): the router only adds
+  // the per-chat route row, its switch rules and the cap.
+  const adapterTurn = isAdapterProvider(provider);
   const freshTurn = body.fresh === true || (begin.enabled && begin.pick.freshSession);
   const row = getOrCreateAgentSession(db, userId, chatSessionId);
   let resumeSdkSessionId = freshTurn || adapterTurn ? null : row.sdk_session_id;

@@ -19,7 +19,7 @@ import { EmptyChat } from "./EmptyChat";
 import { PlanSwitchNotice } from "./plan/PlanSwitchNotice";
 import { EffortPicker, ModePicker, ModelPicker, PermissionChip } from "./Pickers";
 import { effectiveEffort, effortLevelsFor, effortStore, turnEffort } from "./effort";
-import { enableProviderTools, modelNotices, openModelRouting, ROUTER_NOTICE, TOOLS_NOTICE } from "./model-notices";
+import { enableProviderTools, modelNotices, TOOLS_NOTICE } from "./model-notices";
 import { noticeKey, PromptNotices, visibleNotices, type PromptNotice } from "./PromptNotices";
 import { Floating } from "../shell/Floating";
 import { addTargetGroup, addUserModel, afterRefusedPin, forgetUserModel, loadUserModels, saveUserModels, withUserModels, type UserModels } from "./custom-models";
@@ -516,9 +516,8 @@ export function ChatScreen({ controller, store, core, host, initialSessionId = n
       ? { id: "mode", ...bypassModeNotice(bypassLive, bypassSkips) }
       : permission === "accept-edits" ? { id: "mode", tone: "info", text: MODE_EXPLANATION["accept-edits"] } : null,
     budgetWarns && state.budget ? { id: "budget", tone: "warn", text: `You've used ${budgetPercent(state.budget)}% of this chat's token budget · ${state.budget.remaining.toLocaleString("en-US")} left${state.budget.level === "exceeded" ? " · this chat is at its limit" : ""}`, action: { label: "Start a fresh chat", run: () => void newChat() } } : null,
-    ...modelNotices({ plainChat: plain, routerOn: route?.enabled, groups }).map((k): PromptNotice => (k === "tools"
-      ? { id: "tools", tone: "info", text: TOOLS_NOTICE.text, action: { label: TOOLS_NOTICE.label, run: () => void allowProviderTools() } }
-      : { id: "router", tone: "info", text: ROUTER_NOTICE.text, action: { label: "Open Model routing", run: () => openModelRouting() } })),
+    ...modelNotices({ plainChat: plain }).map((): PromptNotice => (
+      { id: "tools", tone: "info", text: TOOLS_NOTICE.text, action: { label: TOOLS_NOTICE.label, run: () => void allowProviderTools() } })),
     route?.pending ? { id: "pending", tone: "info", text: `Applies to your next message: ${route.pending.model || "Not pinned"}` } : null,
     notice ? { id: "notice", tone: "info", text: notice, onClose: () => setNotice(null) } : null,
     editUndo && editUndo.chatId === activeId ? { id: "edit-undo", tone: "info", text: EDIT_REPLACED, onClose: () => setEditUndo(null), action: { label: "Restore it", run: () => {

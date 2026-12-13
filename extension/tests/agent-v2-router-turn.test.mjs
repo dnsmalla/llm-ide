@@ -312,6 +312,28 @@ test('a catalog provider runs through the adapter: no SDK binding, no double led
   assert.equal(db.prepare('SELECT sdk_session_id FROM agent_sessions WHERE user_id = ? AND mac_chat_session_id = ?').get(A.id, chat)?.sdk_session_id ?? null, null, 'the adapter key is never bound as an SDK session');
 });
 
+test('router OFF: a catalog provider still runs through the adapter, with the history and every request field', async () => {
+  const chat = chatId();
+  let engineCalls = 0;
+  const adapterSeen = [];
+  const { res } = await turn(chat, {
+    runTurn: async () => { engineCalls += 1; return { usageTotals: {} }; },
+    runAdapterTurn: async (args) => {
+      adapterSeen.push(args);
+      args.onEvent({ type: 'init', sessionId: 'adapter-key', tools: [], capabilities: ['provider-adapter'] });
+      args.onEvent({ type: 'result', subtype: 'success' });
+      return { usageTotals: { inputTokens: 3, outputTokens: 2 }, metered: true };
+    },
+  }, { provider: 'custom:cat-groq', model: 'llama', language: 'Japanese', skills: ['skills/one'], history: [{ role: 'user', content: 'earlier' }] });
+  assert.equal(res.statusCode, 200);
+  assert.equal(engineCalls, 0, 'never the Claude engine, which would refuse it');
+  assert.equal(adapterSeen.length, 1);
+  assert.equal(adapterSeen[0].history.length, 1);
+  assert.equal(adapterSeen[0].language, 'Japanese');
+  assert.deepEqual(adapterSeen[0].skills, ['skills/one']);
+  assert.equal(route.getRoute(db, A.id, chat), null, 'no route row without the router');
+});
+
 test('switching back to Claude after another provider never resumes the old SDK session', async () => {
   ON();
   const chat = chatId();

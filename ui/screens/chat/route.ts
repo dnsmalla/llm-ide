@@ -142,7 +142,7 @@ export const CAP_COUNTED_NOTE = "Counted: input + output + cache writes. Cached 
 export const CAP_NOT_ENFORCED = "The limit is saved but not enforced: the server runs without the cap switch.";
 
 /** The Mac's hint bar (ChatComposer.agentV2ProviderHintBar) when the composer's provider can no longer run a chat. */
-export const PROVIDER_BLOCKED_NOTE = "Chat runs on Claude, a custom provider with an Anthropic-compatible URL, or a catalog model through the session router. This provider cannot run a chat any more: pick another model, or connect it in Settings, Providers.";
+export const PROVIDER_BLOCKED_NOTE = "Chat runs on Claude, a custom provider with an Anthropic-compatible URL, or a model from a provider connected in Settings, Providers. This provider cannot run a chat any more: pick another model, or connect it in Settings, Providers.";
 
 /**
  * True when a chosen provider is one this client can no longer chat with: not Claude, and not offered by any loaded
