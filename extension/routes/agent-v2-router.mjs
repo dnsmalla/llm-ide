@@ -19,6 +19,7 @@ import {
 import { pickRoute, capState, cacheTtl, switchCost } from '../providers/route-policy.mjs';
 import { AGENT_SDK_PROVIDER } from '../llm_agent/sdk/constants.mjs';
 import { getCustomProvider } from '../server/custom-providers.mjs';
+import { engineOf } from '../core/provider-driver.mjs';
 
 const log = logger.child({ component: 'agent-v2-router' });
 
@@ -40,7 +41,7 @@ function normalizePinnedProvider(provider, userId, db) {
 
 /** True for a catalog connection: the Claude engine cannot run it, the adapter does. */
 export function isAdapterProvider(provider) {
-  return typeof provider === 'string' && provider.startsWith('custom:cat-');
+  return engineOf(provider) === 'adapter';
 }
 
 const unavailable = (err) => {

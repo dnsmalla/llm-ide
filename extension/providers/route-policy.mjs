@@ -10,6 +10,7 @@
 //     used to PRICE a switch for the UI ("about N tokens on the next turn") and to decide whether
 //     the Claude SDK session can be resumed.
 //   - The pick is made once, at turn start. Nothing here is consulted mid-stream.
+import { engineOf } from '../core/provider-driver.mjs';
 
 const MIN = 60_000;
 
@@ -112,7 +113,7 @@ export function pickRoute({ route, requested, now = new Date() }) {
   }
   // An adapter turn after the last Claude turn leaves the Claude SDK session behind the conversation, even when
   // the warm map is empty or has pruned that turn's stamp: last_engine remembers it. Never resume it then.
-  const adapterSince = route?.lastEngine === 'adapter' && !String(pick.provider).startsWith('custom:cat-');
+  const adapterSince = route?.lastEngine === 'adapter' && engineOf(pick.provider) !== 'adapter';
   return { ...pick, pinned, changed, freshSession: (!!last && !sameProvider) || adapterSince, cold, coldReason };
 }
 

@@ -16,6 +16,7 @@
 
 import { requireUser, lazyPrepare } from './db.mjs';
 import { enqueueAgentWrite, getAgentDb, flushAgentQueue, localDay } from './agent-db.mjs';
+import { engineOf } from '../core/provider-driver.mjs';
 
 export const MAX_TOKEN_LIMIT = 1_000_000_000_000;   // 1e12: far above any real chat, far below 2^53
 const MAX_COUNT = 1_000_000_000;                    // one turn's counter increment is clamped to this
@@ -115,11 +116,8 @@ export function getRoute(db, userId, chatSessionId) {
   return shape(readRow(db, userId, chatSessionId), chatSessionId);
 }
 
-/** The engine a provider runs on, for `last_engine`: a catalog connection is the adapter, anything else is Claude. */
-export function engineOf(provider) {
-  if (!provider) return '';
-  return String(provider).startsWith('custom:cat-') ? 'adapter' : 'claude';
-}
+// The engine a provider runs on, for `last_engine` (core/provider-driver.mjs); re-exported for existing callers.
+export { engineOf };
 
 /**
  * Keep a user's route rows bounded. Called before a new row is inserted: at the cap, the least recently

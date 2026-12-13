@@ -17,6 +17,7 @@ import { logger } from '../core/logger.mjs';
 import { redactWithKey } from '../core/redact-secrets.mjs';
 import { listCustomProviders } from '../server/custom-providers.mjs';
 import { listConnections, connectProvider, getSettings } from '../server/provider-connections.mjs';
+import { engineOf } from '../core/provider-driver.mjs';
 
 const log = logger.child({ component: 'legacy-key-migration' });
 const FLAG = 'provider.migration.v1';
@@ -123,7 +124,7 @@ export function legacyKeyFor(userId, legacyId, db = getDb()) {
   const built = BUILT_IN.find((b) => b.provider === legacyId);
   if (built) return keyOf(db, userId, built.vaultKey);
   if (legacyId === 'custom') return keyOf(db, userId, 'custom.apiKey');
-  if (legacyId.startsWith('custom:') && !legacyId.startsWith('custom:cat-')) {
+  if (legacyId.startsWith('custom:') && engineOf(legacyId) !== 'adapter') {
     const cp = listCustomProviders(userId, db).find((c) => `custom:${c.id}` === legacyId);
     return cp ? keyOf(db, userId, cp.vaultKey) : null;
   }

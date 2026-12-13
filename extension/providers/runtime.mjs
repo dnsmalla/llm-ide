@@ -13,6 +13,7 @@ import { RETRY_DELAYS_MS, sleep, jittered } from './backoff.mjs';
 import { recordUsage, flagQuota, resolveModel as resolveUsageModel, recordRateLimits, noteUnmeteredModelCall } from '../kb/usage.mjs';
 import { canonicalModel } from '../kb/model-ids.mjs';
 import { fixedHostFetch } from '../server/fixed-host-fetch.mjs';
+import { engineOf } from '../core/provider-driver.mjs';
 
 // Best-effort metering wrappers — a ledger write or quota flag must NEVER throw
 // into a live model call. Used across the Anthropic HTTP, CLI, and provider
@@ -334,7 +335,7 @@ async function runClaudeDirect(prompt, { userId, model, maxTokens, cacheTranscri
     // message, and degrades a bad vault key to no_key instead of throwing.
     // A provider-catalog connection (custom:cat-…) is completed through the multi-provider adapter: no
     // tools, and every request goes through the pinned fetch like a chat turn does.
-    if (typeof provider === 'string' && provider.startsWith('custom:cat-')) {
+    if (engineOf(provider) === 'adapter') {
       const { completeViaAdapter } = await import('./adapter-complete.mjs');
       return completeViaAdapter(provider, { userId, model, prompt, maxTokens: resolvedMaxTokens, signal, meter });
     }
