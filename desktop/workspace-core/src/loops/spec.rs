@@ -43,9 +43,20 @@ pub struct FaultSpec {
     pub command: String,
 }
 
+/// A real loop.json is a few kilobytes; the file lives in the project, so it is capped before it is read.
+const LOOP_JSON_MAX: u64 = 4 * 1024 * 1024;
+
 pub fn read_loop_json(root: &Path) -> Result<serde_json::Value, String> {
+    use std::io::Read;
     let path = root.join("system").join("loop.json");
-    let text = std::fs::read_to_string(&path).map_err(|e| format!("cannot read system/loop.json: {e}"))?;
+    let too_large = || "system/loop.json is too large to read".to_string();
+    let file = std::fs::File::open(&path).map_err(|e| format!("cannot read system/loop.json: {e}"))?;
+    let size = file.metadata().map_err(|e| format!("cannot read system/loop.json: {e}"))?.len();
+    if size > LOOP_JSON_MAX { return Err(too_large()); }
+    // `take` bounds the read too, in case the file grows after the size check.
+    let mut text = String::new();
+    file.take(LOOP_JSON_MAX + 1).read_to_string(&mut text).map_err(|e| format!("cannot read system/loop.json: {e}"))?;
+    if text.len() as u64 > LOOP_JSON_MAX { return Err(too_large()); }
     serde_json::from_str(&text).map_err(|e| format!("system/loop.json is not valid JSON: {e}"))
 }
 
@@ -333,6 +344,11 @@ mod tests {
         std::fs::create_dir_all(root.join("system")).unwrap();
         std::fs::write(root.join("system/loop.json"), "{not json").unwrap();
         assert!(read_loop_json(&root).unwrap_err().starts_with("system/loop.json is not valid JSON"));
+        // Over the cap is refused before its bytes are read; a normal file still parses.
+        std::fs::File::create(root.join("system/loop.json")).unwrap().set_len(LOOP_JSON_MAX + 1).unwrap();
+        assert_eq!(read_loop_json(&root).unwrap_err(), "system/loop.json is too large to read");
+        std::fs::write(root.join("system/loop.json"), r#"{"loops":[]}"#).unwrap();
+        assert!(read_loop_json(&root).unwrap()["loops"].is_array());
         let _ = std::fs::remove_dir_all(&root);
     }
 
