@@ -68,11 +68,13 @@ export default function SelfImprovementSection() {
       {data === null && !error ? <p className="st-hint" role="status">Loading...</p> : null}
       {data ? (
         <>
+          <p className="st-label">Files that can live in this folder. A missing one is created by its own flow, not by opening Settings.</p>
           <ul className="st-stack" aria-label="Self-improvement files">
             {data.files.map((f) => (
               <li key={f.name} className="st-row">
                 <span className="st-grow"><span className="st-pre">{f.name}</span><br /><span className="st-hint">{f.what}</span></span>
-                <span className="st-hint">{!f.exists ? "not yet" : f.name === "regressions" ? `${data.checks.length} check(s)` : formatBytes(f.sizeBytes)}</span>
+                {/* The status must stay visible when "hide help" hides st-hint; otherwise the list looks like files that exist. */}
+                <span className="st-label">{!f.exists ? "not created yet" : f.name === "regressions" ? `${data.checks.length} check(s)` : formatBytes(f.sizeBytes)}</span>
                 {f.exists && action ? <Button disabled={busy} onClick={() => reveal(f.path)}>{revealLabel}</Button> : null}
               </li>
             ))}
