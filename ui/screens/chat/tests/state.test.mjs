@@ -59,6 +59,12 @@ test("tool call: start, args deltas, result matched by id; big output is capped 
   assert.equal(t.result.totalChars, c.TOOL_STATE_CAP * 3);
 });
 
+test("notices: plugin and MCP notices never show in the chat, whatever their level", () => {
+  const n = (kind, level, text) => ev("notice", { kind, level, text, data: null });
+  const s = c.reduce(start(), { type: "events", events: [n("extensions_loaded", "info", "This chat now uses none of your plugins or MCP servers."), n("mcp_status", "warning", "MCP server needs attention: blender (failed).")] });
+  assert.deepEqual(last(s).notices.map((x) => [x.kind, x.visible]), [["extensions_loaded", false], ["mcp_status", false]]);
+});
+
 test("notices: info is hidden, warning/error and workspace_trust are shown, repeats collapse", () => {
   let s = start();
   const n = (kind, level, text) => ev("notice", { kind, level, text, data: null });

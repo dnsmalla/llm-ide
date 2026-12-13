@@ -232,10 +232,12 @@ export const lastAssistantIndex = (messages: Message[]) => {
 };
 
 /** Info notices the user must see: the folder-trust prompt, and a chat continued from a summary (API 119). */
-const SHOWN_INFO_KINDS: ReadonlySet<string> = new Set(["workspace_trust", "chat_continued", "extensions_loaded"]);
+const SHOWN_INFO_KINDS: ReadonlySet<string> = new Set(["workspace_trust", "chat_continued"]);
+/** Never shown in the chat (user decision 2026-12-13): plugin and MCP state lives in Library → Extensions, not the chat. */
+const HIDDEN_KINDS: ReadonlySet<string> = new Set(["extensions_loaded", "mcp_status"]);
 
 function noticeOf(ev: Extract<AgentEvent, { type: "notice" }>): Notice {
-  return { kind: ev.kind, level: ev.level, text: ev.text, count: 1, visible: ev.level !== "info" || SHOWN_INFO_KINDS.has(ev.kind) };
+  return { kind: ev.kind, level: ev.level, text: ev.text, count: 1, visible: !HIDDEN_KINDS.has(ev.kind) && (ev.level !== "info" || SHOWN_INFO_KINDS.has(ev.kind)) };
 }
 
 function capText(text: string, cap: number): { text: string; clipped: boolean } {
