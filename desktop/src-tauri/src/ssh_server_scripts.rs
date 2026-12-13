@@ -1150,15 +1150,16 @@ pub fn parse_install_failure(stdout: &str) -> Option<&'static str> {
 
 /// Parses the `__LLMIDE_ROLLBACK__` marker printed by [`ROLLBACK`]. `none` means there was no other release to return
 /// to, and a valid release name means `current` was repointed to it; both are Ok. `-busy` means another script holds
-/// the start lock. `-failed` means the lock could not be taken or held for another reason. Both leave `current` as it
-/// was, so the caller must not start the release it expected to return to. No marker, an empty value or any other
-/// text means the script did not run to its end, and is reported the same way as `-failed`.
+/// the start lock. `-failed` means the script said it could not take the lock, so `current` was not repointed. Both
+/// leave `current` as it was. No marker, an empty value or any other text means the answer was lost or garbled, and
+/// the script may or may not have repointed `current`: that is a different code, so the caller can ask the server.
 pub fn parse_rollback(stdout: &str) -> Result<(), FsError> {
     match marker(stdout, "ROLLBACK") {
         Some("none") => Ok(()),
         Some("-busy") => Err(busy_error()),
+        Some("-failed") => Err(herr("SSH_ROLLBACK_FAILED", "the server could not put the previous release back")),
         Some(v) if valid_release_name(v) => Ok(()),
-        _ => Err(herr("SSH_ROLLBACK_FAILED", "the server did not report a rollback result")),
+        _ => Err(herr("SSH_ROLLBACK_UNKNOWN", "the server did not report a rollback result")),
     }
 }
 
@@ -1476,13 +1477,15 @@ mod tests {
         // A finished script: no other release (none) or the release it repointed to.
         parse_rollback("__LLMIDE_ROLLBACK__=none\n").expect("none");
         parse_rollback("__LLMIDE_ROLLBACK__=2.0.0\n").expect("a release name");
-        // The lock refused it: busy, or any other reason it could not take or hold the lock (failed).
+        // The lock refused it: busy, or the script said it could not take the lock (failed).
         assert_eq!(parse_rollback("__LLMIDE_ROLLBACK__=-busy\n").expect_err("busy").code, BUSY_CODE);
         assert_eq!(parse_rollback("__LLMIDE_ROLLBACK__=-failed\n").expect_err("failed").code, "SSH_ROLLBACK_FAILED");
-        // No marker at all, an empty value, or text that is not a release name: the script did not finish.
-        assert_eq!(parse_rollback("").expect_err("no marker").code, "SSH_ROLLBACK_FAILED");
-        assert_eq!(parse_rollback("__LLMIDE_ROLLBACK__=\n").expect_err("empty").code, "SSH_ROLLBACK_FAILED");
-        assert_eq!(parse_rollback("__LLMIDE_ROLLBACK__=a b\n").expect_err("not a name").code, "SSH_ROLLBACK_FAILED");
+        // No usable result: no marker, an empty value, or text that is not a release name. The script may or may not
+        // have repointed `current`, so this is not the same as a refusal.
+        assert_eq!(parse_rollback("").expect_err("no marker").code, "SSH_ROLLBACK_UNKNOWN");
+        assert_eq!(parse_rollback("__LLMIDE_ROLLBACK__=\n").expect_err("empty").code, "SSH_ROLLBACK_UNKNOWN");
+        assert_eq!(parse_rollback("__LLMIDE_ROLLBACK__=a b\n").expect_err("not a name").code, "SSH_ROLLBACK_UNKNOWN");
+        assert_eq!(parse_rollback("__LLMIDE_ROLLBACK__=-x\n").expect_err("other text").code, "SSH_ROLLBACK_UNKNOWN");
     }
 
     #[cfg(unix)]

@@ -430,8 +430,9 @@ fn after_failed_update(link: &Link<'_>, input: &ConnectInput<'_>, replacement: &
 
 /// Undoes a failed update: stop the new core, repoint `current` at the previous release, and when a core was
 /// running before, start that release again. Best effort: the start failure is the caller's to report. The one
-/// error returned is a ROLLBACK that did not repoint `current` (refused by the start lock, failed, or no result), which
-/// leaves `current` on the new release, so the previous release is not started and the caller reports the start failure.
+/// error returned is a rollback that did not repoint `current` (refused by the start lock, failed, or not put back
+/// after PROBE showed it still on the new release), which leaves `current` on the new release, so the previous release
+/// is not started and the caller reports the start failure.
 fn fail_update(link: &Link<'_>, input: &ConnectInput<'_>, replacement: &Replacement) -> Result<(), FsError> {
     let Some(previous) = replacement.previous.as_deref() else {
         // An in-place replacement whose core started but never answered: the new release is the broken one and
@@ -441,7 +442,7 @@ fn fail_update(link: &Link<'_>, input: &ConnectInput<'_>, replacement: &Replacem
         }
         return Ok(());
     };
-    roll_back(link)?;
+    roll_back(link, previous)?;
     if replacement.was_running {
         // start_core records the nonce of the restored core itself.
         let _ = start_core(link, input, previous, false);
@@ -599,12 +600,22 @@ fn stop_core(link: &Link<'_>) -> Result<(), FsError> {
 }
 
 /// Best effort after a failed replacement: a transport failure is ignored, as the start failure is what the caller
-/// reports. A ROLLBACK that answers without a finished result (busy, failed, or no marker) is not ignored: nothing
-/// was repointed, and the caller must know.
-fn roll_back(link: &Link<'_>) -> Result<(), FsError> {
+/// reports. A ROLLBACK that refuses (busy, failed) is not ignored: nothing was repointed, and the caller must know.
+/// A ROLLBACK whose answer was lost or garbled may still have repointed `current`, so PROBE says which release is
+/// current. When PROBE cannot be run or read either, nothing can be learned, and Ok lets the start that follows
+/// report for itself, as it does after a transport failure of ROLLBACK. The result never carries
+/// SSH_ROLLBACK_UNKNOWN: that code is answered here by PROBE, so the caller only sees busy or SSH_ROLLBACK_FAILED.
+fn roll_back(link: &Link<'_>, previous: &str) -> Result<(), FsError> {
     let _ = stop_core(link);
     match link.run(ROLLBACK, None) {
-        Ok(output) => parse_rollback(&output.stdout),
+        Ok(output) => match parse_rollback(&output.stdout) {
+            Err(e) if e.code == "SSH_ROLLBACK_UNKNOWN" => match link.run(PROBE, None).and_then(|o| parse_probe(&o.stdout)) {
+                Ok(probe) if probe.current.as_deref() == Some(previous) => Ok(()),
+                Ok(_) => Err(herr("SSH_ROLLBACK_FAILED", "the server did not put the previous release back")),
+                Err(_) => Ok(()),
+            },
+            other => other,
+        },
         Err(_) => Ok(()),
     }
 }
@@ -2022,13 +2033,14 @@ pub(crate) mod tests {
 
     #[test]
     fn a_rollback_that_did_not_finish_reports_the_start_failure_with_the_plain_note() {
-        // ROLLBACK failed for a reason other than busy (-failed), or printed no result at all: `current` was not
-        // repointed, so the message says the previous version was not put back, and no old release is started.
-        for (tag, rollback) in [("rollback-failed", "__LLMIDE_ROLLBACK__=-failed\n"), ("rollback-silent", "")] {
+        // ROLLBACK said -failed, or printed no result at all. -failed: `current` was not repointed, so no PROBE runs.
+        // No result: PROBE shows `current` still on the new release (2.0.0), so the message says the previous version
+        // was not put back, and no old release is started.
+        for (tag, rollback, probe_current) in [("rollback-failed", "__LLMIDE_ROLLBACK__=-failed\n", None), ("rollback-silent", "", Some("2.0.0"))] {
             let scratch = Scratch::new(tag);
             let ep = key_endpoint();
             record_running_core(&scratch, &ep, OLD);
-            let fake = FakeExec::new(vec![
+            let mut outputs = vec![
                 probe_out("1.0.0"),
                 state_out(3460, OLD, "1.0.0"),
                 ok(BUSY_IDLE),
@@ -2037,18 +2049,81 @@ pub(crate) mod tests {
                 start_failed("exited"),
                 ok(STOP_OK),
                 ok(rollback),
-            ]);
+            ];
+            let mut expected = vec!["probe", "status", "busy", "install", "stop", "start", "stop", "rollback"];
+            if let Some(current) = probe_current {
+                outputs.push(probe_out(current));
+                expected.push("probe");
+            }
+            let fake = FakeExec::new(outputs);
             let silent = |_: u16| None;
             let err = expect_err(connect_with(&fake, &silent, input(&ep, &scratch, None), &|| Some(3456)));
             assert_eq!(err.code, "SSH_START_FAILED", "{tag}");
             assert!(err.message.ends_with(" The previous version was not put back."), "{tag}: {}", err.message);
             assert!(!err.message.contains("another action was running"), "{tag}: {}", err.message);
-            assert_eq!(
-                fake.names(),
-                vec!["probe", "status", "busy", "install", "stop", "start", "stop", "rollback"],
-                "{tag}: the previous release is not started after a rollback that did not finish"
-            );
+            assert_eq!(fake.names(), expected, "{tag}: the previous release is not started after a rollback that did not finish");
         }
+    }
+
+    #[test]
+    fn a_rollback_with_no_result_that_did_repoint_starts_the_previous_release() {
+        // ROLLBACK's answer was lost, but PROBE shows `current` on 1.0.0: the repoint happened, so the previous release
+        // starts as after a reported success. The error is still the start failure, with no "not put back" note.
+        let scratch = Scratch::new("rollback-silent-repointed");
+        let ep = key_endpoint();
+        record_running_core(&scratch, &ep, OLD);
+        let fake = FakeExec::new(vec![
+            probe_out("1.0.0"),
+            state_out(3460, OLD, "1.0.0"),
+            ok(BUSY_IDLE),
+            ok(INSTALL_OK),
+            ok(STOP_OK),
+            start_failed("exited"),
+            ok(STOP_OK),
+            ok(""),
+            probe_out("1.0.0"),
+            started_out(3463, "1.0.0"),
+        ]);
+        let silent = |_: u16| None;
+        let err = expect_err(connect_with(&fake, &silent, input(&ep, &scratch, None), &|| Some(3456)));
+        assert_eq!(err.code, "SSH_START_FAILED");
+        assert!(!err.message.contains("not put back"), "{}", err.message);
+        assert!(!err.message.contains("another action"), "{}", err.message);
+        assert_eq!(
+            fake.names(),
+            vec!["probe", "status", "busy", "install", "stop", "start", "stop", "rollback", "probe", "start"],
+            "the previous release starts once PROBE shows it is current"
+        );
+    }
+
+    #[test]
+    fn a_rollback_with_no_result_and_a_probe_that_fails_starts_the_previous_release() {
+        // Neither ROLLBACK's answer nor PROBE can be read: nothing can be learned, so the start that follows reports for
+        // itself, as after a transport failure of ROLLBACK.
+        let scratch = Scratch::new("rollback-probe-failed");
+        let ep = key_endpoint();
+        record_running_core(&scratch, &ep, OLD);
+        let fake = FakeExec::new(vec![
+            probe_out("1.0.0"),
+            state_out(3460, OLD, "1.0.0"),
+            ok(BUSY_IDLE),
+            ok(INSTALL_OK),
+            ok(STOP_OK),
+            start_failed("exited"),
+            ok(STOP_OK),
+            ok(""),
+            Err(io::Error::other("connection reset")),
+            started_out(3463, "1.0.0"),
+        ]);
+        let silent = |_: u16| None;
+        let err = expect_err(connect_with(&fake, &silent, input(&ep, &scratch, None), &|| Some(3456)));
+        assert_eq!(err.code, "SSH_START_FAILED");
+        assert!(!err.message.contains("not put back"), "{}", err.message);
+        assert_eq!(
+            fake.names(),
+            vec!["probe", "status", "busy", "install", "stop", "start", "stop", "rollback", "probe", "start"],
+            "an unreadable PROBE does not block the start of the previous release"
+        );
     }
 
     #[test]
