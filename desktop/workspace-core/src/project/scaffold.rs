@@ -27,7 +27,7 @@ pub const NAME_MAX_CHARS: usize = 80;
 const NAME_MAX_BYTES: usize = 200;
 
 /// Directories that exist under every project root (`ProjectScaffolder.requiredDirectories`).
-pub(crate) const REQUIRED_DIRECTORIES: [&str; 17] = [
+pub(crate) const REQUIRED_DIRECTORIES: [&str; 19] = [
     "code",
     "data",
     "llm-doc",
@@ -45,13 +45,15 @@ pub(crate) const REQUIRED_DIRECTORIES: [&str; 17] = [
     "system/faults",
     "system/graph",
     "system/cache",
+    "system/self-improvement",
+    "system/self-improvement/regressions",
     ".claude",
 ];
 
 /// Note templates under `templates/<folder>/template.md`; the one list for both the pre-flight check and the writes.
 const TEMPLATES: [(&str, &str); 2] = [("meeting-note", MEETING_TEMPLATE), ("email-note", EMAIL_TEMPLATE)];
 
-const GITKEEP_DIRS: [&str; 7] = ["llm-doc", "llm-doc/plans", "llm-doc/loop", "data", "llm-doc/source/meetings", "llm-doc/source/emails", "llm-doc/source/documents"];
+const GITKEEP_DIRS: [&str; 9] = ["llm-doc", "llm-doc/plans", "llm-doc/loop", "data", "llm-doc/source/meetings", "llm-doc/source/emails", "llm-doc/source/documents", "system/self-improvement", "system/self-improvement/regressions"];
 
 const WINDOWS_RESERVED: [&str; 22] = [
     "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5",
@@ -161,7 +163,7 @@ fn fill(template: &str, p: &NewProject) -> String {
 }
 
 /// Folders `scaffold` creates files in besides `GITKEEP_DIRS` (the template folders are listed in `TEMPLATES`).
-const WRITTEN_INTO: [&str; 2] = ["system", ".claude"];
+const WRITTEN_INTO: [&str; 3] = ["system", "system/self-improvement", ".claude"];
 
 /// The folders to check for a link out of `root` before `scaffold` writes anything. Only a folder that is created
 /// (missing) or written into can carry a write out, so an existing linked folder that receives nothing (say
@@ -180,6 +182,9 @@ pub fn scaffold(root: &Path, project: &NewProject) -> Result<(), String> {
     }
     // The marker the server's skills installer requires.
     write_if_absent(&root.join("system/project.json"), &project_json(project))?;
+    // Self-improvement is part of every project from the start, so Settings and the Regression board never show a
+    // missing folder on a fresh project. The empty regression folder is a valid, runnable state.
+    write_if_absent(&root.join("system/self-improvement/manifest.json"), "{\n  \"format\": 1,\n  \"root\": null,\n  \"createdBy\": \"desktop\"\n}\n")?;
     write_if_absent(&root.join(".gitignore"), &format!("{GITIGNORE_BLOCK}\n"))?;
     for dir in GITKEEP_DIRS {
         write_if_absent(&root.join(dir).join(".gitkeep"), "")?;

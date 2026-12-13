@@ -5,6 +5,7 @@ All notable changes to LLM-IDE are tracked here. Format loosely follows
 
 ## [Unreleased]
 
+- **Self-improvement is scaffolded with every new project:** `system/self-improvement/` now includes `manifest.json` and an empty `regressions/` folder, so Settings and the Regression board have a folder to add checks to from the start. Existing projects get it from Rebuild.
 - **Desktop build:** the core stage drops dangling Central Skills symlinks (the removed `result-explanation` command) instead of failing the whole app build; valid kit symlinks are kept.
 - **Regression reports:** a Loop with a Regression step writes its run report under `llm-doc/regression/` (and the Loop page shows that folder), instead of the generic `llm-doc/loop/runs/` archive. The report lists the regression files that were checked and their results. Like `llm-doc/loop/runs/`, that folder is never counted as a run's change or committed by Ship (host `EXCLUDES`, Ship's `STAGED_PATCH_EXCLUDES`).
 - **Factory runs check what they ship:** a step after Verify that writes files (Test gaps, Doc review) makes the checks run again; Plan, Implement and Review are told the Verify command, and a new test that command does not run is a review finding. A fix round sent back by a review that changes no files stops and leaves the findings to you instead of re-running every check.

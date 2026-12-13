@@ -125,6 +125,7 @@ LLM-IDE project folder. When the repo is cloned under `code/`, both are under th
 | `system/loop-worktrees/` | Loop git worktrees | **no** | `LoopWorktreeManager` |
 | `system/memory/` | agent memory artifacts | **no** | `KnowledgeGraphService.writeMemoryArtifact` |
 | `system/q&a/`, `system/faults/` | Q&A store, fault log entries | yes | `MemoryStore` |
+| `system/self-improvement/` | project memory, lessons, accepted changes, Self-Heal notes and `regressions/`; `manifest.json` names the project | yes | project scaffold, Loop and Settings |
 | `system/graph/` (`system/graph/<repo>/` with 2+ code repos) | knowledge graph + code notes | **no** | `GraphAutoUpdater`, `CodeNoteGenerator` |
 | `system/cache/` | runtime cache | **no** | various services |
 | `system/index.sqlite` | full-text search index | **no** | indexer |

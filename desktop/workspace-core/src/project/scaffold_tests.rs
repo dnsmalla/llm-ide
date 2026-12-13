@@ -47,6 +47,10 @@ fn create_makes_the_mac_layout_and_the_project_marker() {
     for f in ["README.md", "CLAUDE.md", "AGENTS.md", "GEMINI.md", ".cursorrules", ".gitignore", ".claude/project.md", ".claude/settings.json", ".claude/README.md", "templates/meeting-note/template.md", "templates/email-note/template.md"] {
         assert!(root.join(f).is_file(), "{f} missing");
     }
+    assert!(root.join("system/self-improvement/regressions").is_dir());
+    let si: serde_json::Value = serde_json::from_str(&fs::read_to_string(root.join("system/self-improvement/manifest.json")).unwrap()).unwrap();
+    assert_eq!(si["format"], 1);
+    assert_eq!(si["createdBy"], "desktop");
     // the marker the skills installer needs parses and carries the name
     let pj: serde_json::Value = serde_json::from_str(&fs::read_to_string(root.join("system/project.json")).unwrap()).unwrap();
     assert_eq!(pj["schemaVersion"], 1);
