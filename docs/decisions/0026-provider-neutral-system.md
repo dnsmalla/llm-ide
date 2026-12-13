@@ -82,8 +82,12 @@ Each phase ships on its own, keeps every existing test green and adds the tests 
    test runs a tool-using chat on every hosted entry from its entry alone. The older built-in lists (`PROVIDERS`,
    `API_ADAPTERS`, `MODELS_ENDPOINT`, `DEFAULT_CHAINS`, the vault key names, the UI's built-ins) serve the one-shot
    and CLI paths; they move onto the catalog with the per-model caps and prices of phase 4.
-4. **Several providers at once.** Handoff on every provider change; per-model caps and prices from the registry for
-   every provider; streaming notes and `jsonSchema` calls honour routing.
+4. **Several providers at once.** Every provider change in a chat starts a fresh session with the handoff, router
+   or not (`agent_sessions.provider`, migration 0085), so a transcript is never replayed to another provider; streaming
+   notes honour Model routing. **Prices stay an estimate** (user decision 2026-12-13): a non-Claude model's cost is
+   estimated at the Claude fallback family's rates, which is what the monthly and project caps read; no per-provider
+   price table is kept. Per-model limit chains for catalog providers and folding the older built-in lists onto the
+   catalog are left for when a provider needs them.
 5. **Loop, Factory and Controller on any provider.** An adapter agent step with worktree-confined file tools and the
    `run-checks` tool; roles routed to an adapter provider run there.
 
