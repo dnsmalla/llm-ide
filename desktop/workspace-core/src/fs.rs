@@ -168,12 +168,15 @@ pub(crate) fn rel_of(root: &Path, abs: &Path) -> String {
 
 /// True for a path component git treats as its metadata folder: `.git` in any case, with
 /// NTFS trailing dots/spaces, the `GIT~1` short name, and HFS+/APFS ignorable code points.
+/// An NTFS stream suffix (`.git:x`, `.git::$INDEX_ALLOCATION`) addresses the same folder, so the part before the
+/// first `:` is checked too (CVE-2019-1352 class), on every platform.
 pub(crate) fn is_git_component(name: &str) -> bool {
     let cleaned: String = name
         .chars()
         .filter(|c| !matches!(*c, '\u{200c}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{206a}'..='\u{206f}' | '\u{feff}'))
         .collect();
-    let t = cleaned.trim_end_matches(['.', ' ']).to_lowercase();
+    let base = cleaned.split(':').next().unwrap_or_default();
+    let t = base.trim_end_matches(['.', ' ']).to_lowercase();
     t == ".git" || t == "git~1"
 }
 
@@ -1516,6 +1519,16 @@ mod tests {
         // Case-only rename works on both case-sensitive and insensitive filesystems.
         assert_eq!(rename(&root, &RenameReq { from: "a".into(), to: "A".into() }).unwrap(), "A");
         assert!(list_dir(&root, &lr("")).unwrap().entries.iter().any(|e| e.name == "A"));
+    }
+
+    #[test]
+    fn is_git_component_matches_stream_suffixes_of_the_git_folder() {
+        for n in [".git::$INDEX_ALLOCATION", ".GIT:x", ".git .::$DATA", "git~1:x", ".git"] {
+            assert!(is_git_component(n), "{n:?} must count as git metadata");
+        }
+        for n in [".gitignore", ".github", "a.git:x", "a.git", ".gitattributes"] {
+            assert!(!is_git_component(n), "{n:?} is not git metadata");
+        }
     }
 
     #[test]
