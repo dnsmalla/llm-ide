@@ -211,11 +211,14 @@ fn host_session_with(
 #[tauri::command]
 pub async fn local_login_owner_session(host: State<'_, CoreHost>) -> Result<String, FsError> {
     let host = host.inner().clone();
-    blocking(move |_| {
-        let (verified, key) = verified_core_with_key(&host)?;
-        host_session_with(&verified, key, crate::host_approval::bus_proof, http_host_session)
-    })
-    .await
+    blocking(move |_| owner_session(&host)).await
+}
+
+/// The owner sign-in itself: the gate, then the request. Apart from the command so the live SSH check signs in exactly
+/// the way the app does.
+pub(crate) fn owner_session(host: &CoreHost) -> Result<String, FsError> {
+    let (verified, key) = verified_core_with_key(host)?;
+    host_session_with(&verified, key, crate::host_approval::bus_proof, http_host_session)
 }
 
 /// Maps the core's answer to `/auth/login`. Only HTTP 200 with a refresh token is accepted: a 3xx, 201 or any

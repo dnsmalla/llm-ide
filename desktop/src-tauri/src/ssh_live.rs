@@ -182,7 +182,8 @@ struct Run {
     local_url: String,
     observed: Option<SshServerTest>,
     before: Option<(Option<u32>, Option<String>)>,
-    account: Option<Account>,
+    /// Set by step 6 once the owner session worked, so later steps can say which step they depend on.
+    signed_in: bool,
     /// Name (under the home folder) of the test folder while it exists on the server.
     test_folder: Option<String>,
     /// Absolute path of the test folder once the helper has opened it.
@@ -216,7 +217,7 @@ impl Run {
             local_url: String::new(),
             observed: None,
             before: None,
-            account: None,
+            signed_in: false,
             test_folder: None,
             folder_root: None,
         };
@@ -304,21 +305,22 @@ fn register(local_url: &str, account: &Account) -> Result<Reply, Failed> {
     )
 }
 
-/// Signs in the way the desktop UI does and returns the access token. The token is only handed to the caller.
-fn sign_in(local_url: &str, account: &Account) -> Result<String, Failed> {
-    let reply = post_json(
-        &format!("{local_url}/auth/login"),
-        json!({ "email": account.email, "password": account.password }),
-    )?;
+/// Signs the owner in the way the desktop does on an SSH core and returns an access token. The core makes its owner
+/// when it starts and closes open registration, so there is no account to create: the app proves itself with the key
+/// it reads over SSH (`local_login::owner_session`) and trades the refresh token it gets for an access token. The
+/// tokens are only handed to the caller.
+fn sign_in(run: &Run) -> Result<String, Failed> {
+    let refresh = crate::local_login::owner_session(&run.host)?;
+    let reply = post_json(&format!("{}/auth/refresh", run.local_url), json!({ "refreshToken": refresh }))?;
     expect(
         reply.status == 200,
         "LOGIN_FAILED",
-        format!("sign-in answered HTTP {} ({})", reply.status, reply.error_code()),
+        format!("the session refresh answered HTTP {} ({})", reply.status, reply.error_code()),
     )?;
     reply
         .json()
         .and_then(|value| value["accessToken"].as_str().map(str::to_string))
-        .ok_or_else(|| failed("LOGIN_INVALID", "the sign-in reply had no access token"))
+        .ok_or_else(|| failed("LOGIN_INVALID", "the session reply had no access token"))
 }
 
 fn me(local_url: &str, token: &str) -> Result<(), Failed> {
@@ -431,24 +433,21 @@ fn step_cors(run: &mut Run) -> Result<Outcome, Failed> {
 }
 
 fn step_account(run: &mut Run) -> Result<Outcome, Failed> {
-    let account = new_account()?;
-    let registered = register(&run.local_url, &account)?;
-    expect(
-        registered.status == 201,
-        "REGISTER_FAILED",
-        format!("register answered HTTP {} ({})", registered.status, registered.error_code()),
-    )?;
-    println!("  account registered");
-    let token = sign_in(&run.local_url, &account)?;
+    let token = sign_in(run)?;
     me(&run.local_url, &token)?;
-    println!("  signed in, /auth/me answered 200");
-    run.account = Some(account);
+    println!("  owner signed in through the host session, /auth/me answered 200");
+    run.signed_in = true;
 
-    // Reported, not checked: a later change closes open registration on purpose.
-    let second = new_account()?;
-    let reply = register(&run.local_url, &second)?;
-    let verdict = if reply.status == 201 { "accepted" } else { "refused" };
-    println!("  second registration: {verdict} (HTTP {})", reply.status);
+    // The core made its owner at start, so nobody else can register on it: a stranger who reaches the port gets no
+    // account.
+    let stranger = new_account()?;
+    let reply = register(&run.local_url, &stranger)?;
+    expect(
+        reply.status != 201,
+        "REGISTRATION_OPEN",
+        "the server core accepted a new registration although it already has its owner",
+    )?;
+    println!("  open registration: refused (HTTP {})", reply.status);
     Ok(Outcome::Done)
 }
 
@@ -472,10 +471,10 @@ fn step_reconnect(run: &mut Run) -> Result<Outcome, Failed> {
     let same = pid.is_some() && state.pid == pid && nonce.is_some() && state.nonce == nonce;
     expect(same, "CORE_REPLACED", "the server started a new core instead of reusing the running one")?;
     println!("  same server core reused");
-    let account = run.account.as_ref().ok_or_else(|| failed("LIVE_ORDER", "step 6 did not create an account"))?;
-    let token = sign_in(&run.local_url, account)?;
+    expect(run.signed_in, "LIVE_ORDER", "step 6 did not sign the owner in")?;
+    let token = sign_in(run)?;
     me(&run.local_url, &token)?;
-    println!("  sign-in from step 6 still works");
+    println!("  the owner sign-in from step 6 still works");
     Ok(Outcome::Done)
 }
 
@@ -512,6 +511,15 @@ fn json_of(body: InvokeResponseBody) -> Option<Value> {
 
 fn write_text(path: &str, text: &str) -> Result<(), Failed> {
     block(fs_write_file(request(json!({"path": path, "text": text}))?))?;
+    Ok(())
+}
+
+/// Saves over a file that exists, the way the editor does: a save without the hash of what was last read is refused
+/// as `exists`, so the file is read first and its hash sent with the new text.
+fn overwrite_text(path: &str, text: &str) -> Result<(), Failed> {
+    let read = block(fs_read_file(request(json!({"path": path}))?))?;
+    let hash = read["hash"].as_str().ok_or_else(|| failed("LIVE_REPLY", "the read did not return the file's hash"))?;
+    block(fs_write_file(request(json!({"path": path, "text": text, "expected_hash": hash}))?))?;
     Ok(())
 }
 
@@ -601,8 +609,9 @@ fn step_files(_run: &mut Run) -> Result<Outcome, Failed> {
     Ok(Outcome::Done)
 }
 
-/// The helper's `git_status` must answer `not_a_repo` for a plain folder, which proves the error code survives the
-/// channel. Without git on the server the helper reports it and the step is skipped.
+/// Opening the empty work folder scaffolded it as a project, and the scaffold makes it a git repository, so the
+/// helper's `git_status` must list a new file as untracked: that proves a git answer survives the channel. Without git
+/// on the server the helper reports it and the step is skipped.
 fn step_git(_run: &mut Run) -> Result<Outcome, Failed> {
     let available = workspace_backend::remote().helper_git();
     println!("  git: {}", match available {
@@ -615,12 +624,13 @@ fn step_git(_run: &mut Run) -> Result<Outcome, Failed> {
         Some(false) => return Ok(Outcome::Skipped(Some("git is not installed on this server"))),
         None => return Err(failed("GIT_UNKNOWN", "the helper channel is not up")),
     }
-    write_text("notes.txt", "not a repository\n")?;
-    match block(git_status()) {
-        Err(error) if error.code == "not_a_repo" => println!("  git_status: not_a_repo"),
-        Ok(_) => return Err(failed("GIT_UNEXPECTED", "git_status found a repository above the test folder")),
-        Err(error) => return Err(error.into()),
-    }
+    write_text("notes.txt", "a new file\n")?;
+    let status = block(git_status())?;
+    let untracked = status["entries"].as_array().is_some_and(|entries| {
+        entries.iter().any(|entry| entry["path"].as_str() == Some("notes.txt") && entry["kind"].as_str() == Some("untracked"))
+    });
+    expect(untracked, "GIT_UNEXPECTED", "git_status did not list the new file as untracked")?;
+    println!("  git_status: the scaffolded folder is a repository, notes.txt is untracked");
     Ok(Outcome::Done)
 }
 
@@ -754,10 +764,10 @@ fn open_project_root() -> Result<String, Failed> {
     project_active().map(|active| active.root).ok_or_else(|| failed("NOT_ACTIVE", "no project is open"))
 }
 
-/// A core call made the way the page makes it: signed in as the step 6 account, with the access token as a bearer.
+/// A core call made the way the page makes it: signed in as the owner (step 6), with the access token as a bearer.
 fn core_post(run: &Run, path: &str, body: Value) -> Result<Reply, Failed> {
-    let account = run.account.as_ref().ok_or_else(|| failed("LIVE_ORDER", "step 6 did not create an account"))?;
-    let token = sign_in(&run.local_url, account)?;
+    expect(run.signed_in, "LIVE_ORDER", "step 6 did not sign the owner in")?;
+    let token = sign_in(run)?;
     send(agent().post(&format!("{}{path}", run.local_url)).set("Authorization", &format!("Bearer {token}")), Some(body.to_string()))
 }
 
@@ -809,7 +819,7 @@ fn step_project_paths(_run: &mut Run) -> Result<Outcome, Failed> {
 /// Step 18: Rebuild missing folders runs write-if-absent, so an edited scaffolded file keeps its text.
 fn step_project_rebuild(_run: &mut Run) -> Result<Outcome, Failed> {
     let edited = "edited by the live check\n";
-    write_text("CLAUDE.md", edited)?;
+    overwrite_text("CLAUDE.md", edited)?;
     block(project_rebuild_folders()).map_err(|error| failed("REBUILD_FAILED", error.message()))?;
     let read = block(fs_read_file(request(json!({"path": "CLAUDE.md"}))?))?;
     expect(read["text"].as_str() == Some(edited), "REBUILD_OVERWROTE", "Rebuild changed an existing file")?;
@@ -1128,7 +1138,7 @@ fn run_steps(run: &mut Run) -> Result<usize, (usize, Failed)> {
         ("connect", step_connect),
         ("health through the forward", step_health),
         ("CORS", step_cors),
-        ("account round trip", step_account),
+        ("owner sign-in", step_account),
         ("disconnect and check core", step_disconnect_and_check),
         ("connect again", step_reconnect),
         ("workspace open", step_workspace_open),

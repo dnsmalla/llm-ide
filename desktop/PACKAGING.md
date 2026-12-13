@@ -446,7 +446,7 @@ loaded when disabled).
 
 The SSH server mode runs the core on a Linux server reached by the system `ssh`. This section records how the server bundle is produced and found, the server layout, the password custody and the one-desktop-per-account limit. User steps are in `docs/how-to/connect-over-ssh.md`, and the rules are in `docs/explanation/invariants.md` ("SSH server mode").
 
-Verification status: the connect path was run end to end against one Ubuntu 20.04 server (password login, install, start, forward, sign-up and sign-in, disconnect and reconnect, stop, uninstall). Clicking through the app window, key install on a real account, and Windows desktops have not been verified.
+Verification status: the connect path was run end to end against one Ubuntu 20.04 server (password login, install, start, forward, sign-up and sign-in, disconnect and reconnect, stop, uninstall). On 2026-12-14 the live check (`ssh_live::live_end_to_end`, 23 of its 26 steps; the terminal, Loop and key-install steps need a person or a password login) passed against an Ubuntu 24.04 x86_64 container with key login: install, start, forward, owner sign-in, reconnect to the same core, files, git, search, watch, new project, skills install, a public clone, stop and uninstall. Clicking through the app window, key install on a real account, and Windows desktops have not been verified.
 
 ### Where the Linux bundle comes from
 
