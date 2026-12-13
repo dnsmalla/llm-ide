@@ -271,6 +271,7 @@ impl Session {
             return err("not_a_directory", "not a folder");
         }
         let made = parent.join(name);
+        refuse_server_dir(&made, &home_root()?)?;
         fs::create_dir(&made).map_err(|e| io_err("cannot create the folder", e))?;
         Ok(encode(&MadeDir { path: made.to_string_lossy().into_owned() }))
     }
@@ -530,6 +531,20 @@ mod tests {
             waiter.join().unwrap()
         });
         assert!(claimed_after_announce, "no claim succeeded before the event was sent");
+    }
+
+    #[test]
+    fn a_new_folder_is_refused_only_when_it_is_the_server_install() {
+        let base = std::fs::canonicalize(std::env::temp_dir()).unwrap();
+        let home = base.join(format!("llmide-mkdir-{}", std::process::id()));
+        std::fs::create_dir_all(home.join(".llmide-server/current")).unwrap();
+        std::fs::create_dir_all(home.join("code")).unwrap();
+        let refused = refuse_server_dir(&home.join(".llmide-server"), &home);
+        assert_eq!(refused.err().map(|e| e.code), Some("server_folder"));
+        assert!(refuse_server_dir(&home.join(".llmide-server/current/x"), &home).is_err());
+        assert!(refuse_server_dir(&home.join("code/new"), &home).is_ok());
+        assert!(refuse_server_dir(&home.join("projects"), &home).is_ok());
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]

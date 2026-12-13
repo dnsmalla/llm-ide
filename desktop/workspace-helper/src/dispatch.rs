@@ -795,6 +795,18 @@ mod tests {
     }
 
     #[test]
+    fn mkdir_refuses_the_server_install_folder() {
+        let mut f = Fixture::new("mkdir-server");
+        let install = f.home.join(crate::session::SERVER_DIR);
+        std::fs::create_dir_all(install.join("data")).unwrap();
+        for (path, name) in [("~", crate::session::SERVER_DIR), ("~/.llmide-server", "state.json"), ("~/.llmide-server/data", "clone-redeem.key")] {
+            let line = json!({"id": 1, "cmd": "mkdir", "args": {"path": path, "name": name}}).to_string();
+            assert_eq!(code_of(&f.call(&line)), "server_folder", "{path}/{name}");
+        }
+        assert!(!install.join("state.json").exists() && !install.join("data/clone-redeem.key").exists());
+    }
+
+    #[test]
     fn fs_round_trip() {
         let mut f = Fixture::new("fs");
         f.open_project();
