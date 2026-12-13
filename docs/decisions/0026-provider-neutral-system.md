@@ -7,7 +7,7 @@ amends: "the agent-kit decision of 2026-10-30 (non-Anthropic providers get a sma
 
 # ADR 0026: One system layer for every model provider
 
-**Status:** Proposed (user direction 2026-12-13). Nothing is built yet; the phases below ship one at a time.
+**Status:** Proposed (user direction 2026-12-13). Phases 1–5 are built (2026-12-13); the Controller follow-up in phase 5 is open.
 
 ## Context
 
@@ -88,8 +88,14 @@ Each phase ships on its own, keeps every existing test green and adds the tests 
    estimated at the Claude fallback family's rates, which is what the monthly and project caps read; no per-provider
    price table is kept. Per-model limit chains for catalog providers and folding the older built-in lists onto the
    catalog are left for when a provider needs them.
-5. **Loop, Factory and Controller on any provider.** An adapter agent step with worktree-confined file tools and the
-   `run-checks` tool; roles routed to an adapter provider run there.
+5. **Loop, Factory and Controller on any provider.** A Loop or Factory agent step on a catalog provider runs on the
+   provider adapter (`llm_agent/adapter/loop-turn.mjs`): the same arguments and result as the Claude step, the same
+   file tools by name (Read, Glob, Grep, Edit, Write, `find-code`, `run-checks`, StructuredOutput) behind the same
+   confinement (`loopToolRefusal`, moved with the other SDK-free Loop helpers to `llm_agent/turn/loop-tools.mjs`), the
+   same no-progress stop, changed-path tracking and USD budget (`turn/turn-budget.mjs`, as a token ceiling at the
+   estimated rate). Model routing may give the loop, plan, review and autoTasks roles a catalog provider. It needs
+   provider tools on (Settings, Providers). Follow-up: the Controller's agent step runs as a chat turn on the default
+   model; letting it take a Model routing role is a small change in `ui/screens/controller/`.
 
 ## Consequences
 
