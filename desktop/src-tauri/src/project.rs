@@ -382,7 +382,7 @@ pub fn recent_with_status(dir: &Path) -> RecentList {
                     };
                     let reason = reason.to_string();
                     let name = display_name(path);
-                    RecentEntry { name, root: p.chars().filter(|c| !c.is_control()).collect(), status, reason: Some(reason), open_index: None, stored_index, opened_at }
+                    RecentEntry { name, root: shown_root(&p), status, reason: Some(reason), open_index: None, stored_index, opened_at }
                 }
             }
         })
@@ -390,12 +390,17 @@ pub fn recent_with_status(dir: &Path) -> RecentList {
     RecentList { entries, reset }
 }
 
-/// Removes entry `index` from the stored list when it still names `root` (a stale index changes nothing).
-/// Only the list is edited: no file or folder is touched.
+/// The stored root as the list shows it: control characters removed. `forget_recent_in` matches against this too.
+fn shown_root(stored: &str) -> String {
+    stored.chars().filter(|c| !c.is_control()).collect()
+}
+
+/// Removes entry `index` from the stored list when its shown root (see `shown_root`) equals `root`, the string the page
+/// displayed. A stale index changes nothing. Only the list is edited: no file or folder is touched.
 pub fn forget_recent_in(dir: &Path, index: usize, root: &str) -> Result<bool, String> {
     let _one = RECENT_EDIT.lock();
     let list = load_recent_records(dir);
-    if list.get(index).map(|r| r.root.as_str()) != Some(root) {
+    if list.get(index).map(|r| shown_root(&r.root)).as_deref() != Some(root) {
         return Ok(false);
     }
     let mut next = list;
@@ -645,6 +650,17 @@ mod tests {
         assert!(recent_with_status(&dir).reset);
         fs::write(recent_file(&dir), "[]").unwrap();
         assert!(!recent_with_status(&dir).reset);
+    }
+
+    #[test]
+    fn forgetting_a_root_with_control_characters_matches_what_was_shown() {
+        let dir = scratch("rs-forget-ctrl");
+        save_recent(&dir, &["/p/bell\u{7}".to_string(), "/p/new\nline".to_string(), "/p/other".to_string()]).unwrap();
+        assert!(!forget_recent_in(&dir, 2, "/p/new").unwrap(), "a stale index names a different root: nothing changes");
+        assert_eq!(load_recent(&dir).len(), 3);
+        assert!(forget_recent_in(&dir, 0, "/p/bell").unwrap());
+        assert!(forget_recent_in(&dir, 0, "/p/newline").unwrap());
+        assert_eq!(load_recent(&dir), vec!["/p/other".to_string()]);
     }
 
     #[test]
