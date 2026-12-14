@@ -962,7 +962,7 @@
       "responses": {
         "200": "Install result",
         "400": "INVALID_PATH / NOT_A_PROJECT",
-        "404": "PATH_NOT_FOUND / KIT_MISSING",
+        "404": "PATH_NOT_FOUND / KIT_MISSING / PYTHON_MISSING",
         "500": "INSTALL_FAILED"
       }
     },
