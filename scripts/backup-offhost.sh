@@ -20,11 +20,19 @@ remote="$LLMIDE_OFFHOST_USER@$LLMIDE_OFFHOST_HOST"
 ssh_opts=(-o BatchMode=yes -o StrictHostKeyChecking=yes)
 scp_opts=(-q -p -o BatchMode=yes -o StrictHostKeyChecking=yes)
 
-ssh "${ssh_opts[@]}" "$remote" "mkdir -p $(printf '%q' "$LLMIDE_OFFHOST_PATH")"
+# A directory this run creates is private (700); one that already exists keeps its owner and mode.
+ssh "${ssh_opts[@]}" "$remote" "if [ ! -d $(printf '%q' "$LLMIDE_OFFHOST_PATH") ]; then mkdir -p -m 700 $(printf '%q' "$LLMIDE_OFFHOST_PATH"); fi"
 
 files=("$LLMIDE_BACKUP_DIR/data-$newest.db")
 [ -f "$LLMIDE_BACKUP_DIR/data-$newest.agent.db" ] && files+=("$LLMIDE_BACKUP_DIR/data-$newest.agent.db")
 scp "${scp_opts[@]}" "${files[@]}" "$remote:$LLMIDE_OFFHOST_PATH/"
+
+# scp -p keeps the local mode, so the copies are made 600 on the remote once they have landed.
+remote_files=()
+for file in "${files[@]}"; do remote_files+=("$LLMIDE_OFFHOST_PATH/$(basename "$file")"); done
+if ! ssh "${ssh_opts[@]}" "$remote" "chmod 600 $(printf '%q ' "${remote_files[@]}")"; then
+  echo "backup-offhost: could not make the copies private (chmod 600) on $remote" >&2
+fi
 
 # Keep the newest N stamps there (the pair is deleted together).
 keep=$(( LLMIDE_OFFHOST_KEEP > 0 ? LLMIDE_OFFHOST_KEEP : 1 ))
