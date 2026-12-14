@@ -88,6 +88,8 @@ export class ScmController {
   private refreshSeq = 0;
   private hunkSeq = 0;
   private logSeq = 0;
+  /** Bumped by init(): an answer or an action that started under another project is dropped, never shown here. */
+  private projectGen = 0;
   private disposed = false;
 
   constructor(opts: ScmOptions) {
@@ -138,6 +140,7 @@ export class ScmController {
     this.refreshSeq++;
     this.hunkSeq++;
     this.logSeq++;
+    this.projectGen++;
     const fresh = new ScmController({ api: this.api }).snap;
     this.set({ ...fresh, root, phase: root ? "loading" : "idle" });
     if (!root) return;
@@ -171,10 +174,13 @@ export class ScmController {
   }
 
   private async loadIdentity(): Promise<void> {
+    const gen = this.projectGen;
     try {
       const value = await this.api.identity();
+      if (gen !== this.projectGen) return;
       this.set({ identity: { state: "ok", value } });
     } catch (e) {
+      if (gen !== this.projectGen) return;
       const err = toScmError(e);
       if (err.code === "identity_missing") this.set({ identity: { state: "missing", value: null } });
       // Repo-level errors surface through status; anything else leaves the identity unknown.
@@ -235,24 +241,36 @@ export class ScmController {
 
   private async run<T>(label: string, fn: () => Promise<T>, after: { refresh?: boolean } = { refresh: true }): Promise<T | undefined> {
     if (this.snap.busy) return undefined;
+    // A project switch while the action runs: its result, failure and busy flag belong to the old project, so none of
+    // them is written here, and the new project is not refreshed on the old action's behalf.
+    const gen = this.projectGen;
     this.set({ busy: label, notice: null });
     try {
-      return await fn();
+      const value = await fn();
+      return gen === this.projectGen ? value : undefined;
     } catch (e) {
+      if (gen !== this.projectGen) return undefined;
       const info = this.fail(e);
       this.set({ notice: { kind: info.code === "cancelled" ? "info" : "error", info, text: info.title } });
       return undefined;
     } finally {
-      this.set({ busy: null });
-      if (after.refresh) await this.refresh();
+      if (gen === this.projectGen) {
+        this.set({ busy: null });
+        if (after.refresh) await this.refresh();
+      }
     }
   }
 
   private async setStaged(items: readonly FileItem[], stage: boolean) {
     const paths = [...new Set(items.map((i) => i.entry.path))];
     if (paths.length === 0) return;
+    const gen = this.projectGen;
     await this.run(stage ? "Staging" : "Unstaging", async () => {
-      for (const part of chunk(paths, STAGE_CHUNK)) await this.api.stage(part, stage);
+      for (const part of chunk(paths, STAGE_CHUNK)) {
+        // The paths are the old project's: once it is switched, the rest must not be staged in the new repository.
+        if (gen !== this.projectGen) return;
+        await this.api.stage(part, stage);
+      }
     });
   }
 
@@ -355,7 +373,10 @@ export class ScmController {
       return;
     }
     const message = this.snap.message;
+    const gen = this.projectGen;
     const res = await this.run("Committing", () => this.api.commit(message));
+    // A commit answered after a switch belongs to the old project: its notice and identity state are not written here.
+    if (gen !== this.projectGen) return;
     if (res) {
       this.set({ message: "", notice: { kind: "info", info: null, text: committedText(res.hash, res.skipped ?? []) }, history: { ...this.snap.history, entries: [], hasMore: false, open: null } });
       if (this.snap.tab === "history") void this.loadLog(true);
@@ -373,7 +394,9 @@ export class ScmController {
       this.set({ notice: { kind: "error", info: null, text: check.reason } });
       return false;
     }
+    const gen = this.projectGen;
     const res = await this.run("Amending", () => this.api.commitAmend(message.trim() ? message : undefined, false));
+    if (gen !== this.projectGen) return false; // answered after a switch: nothing here is the old project's to show
     if (res) {
       this.set({ message: "", pendingAmend: null, notice: { kind: "info", info: null, text: `Amended the last commit. It is now ${res.hash}.` }, history: { ...this.snap.history, entries: [], hasMore: false, open: null } });
       if (this.snap.tab === "history") void this.loadLog(true);
@@ -448,21 +471,27 @@ export class ScmController {
   // ---- branches --------------------------------------------------------------------------------------------
 
   async loadTags() {
+    const gen = this.projectGen;
     this.set({ tags: { ...this.snap.tags, loading: true, error: null } });
     try {
       const l = await this.api.tags();
+      if (gen !== this.projectGen) return;
       this.set({ tags: { list: l.tags, truncated: l.truncated, loading: false, error: null } });
     } catch (e) {
+      if (gen !== this.projectGen) return;
       this.set({ tags: { ...this.snap.tags, loading: false, error: this.fail(e) } });
     }
   }
 
   async loadBranches() {
+    const gen = this.projectGen;
     this.set({ branches: { ...this.snap.branches, loading: true, error: null } });
     try {
       const l = await this.api.branches();
+      if (gen !== this.projectGen) return;
       this.set({ branches: { list: l.branches, truncated: l.truncated, loading: false, error: null } });
     } catch (e) {
+      if (gen !== this.projectGen) return;
       this.set({ branches: { ...this.snap.branches, loading: false, error: this.fail(e) } });
     }
   }
@@ -473,11 +502,13 @@ export class ScmController {
       this.set({ notice: { kind: "error", info: describeError("invalid_ref", bad), text: bad } });
       return;
     }
-    let switched = false;
-    await this.run("Switching branch", async () => {
+    const gen = this.projectGen;
+    const switched = await this.run("Switching branch", async () => {
       await this.api.checkout(name);
-      switched = true;
+      return true;
     });
+    // An answer that arrives after a project switch belongs to the old project: nothing below may touch the new one.
+    if (gen !== this.projectGen) return;
     // Only a switch that happened changes what history and the open hunks show; a refused one leaves them alone.
     if (switched) this.set({ history: { entries: [], hasMore: false, loading: false, error: null, open: null }, hunks: null });
     await this.loadBranches();
@@ -556,11 +587,14 @@ export class ScmController {
   // ---- stash -----------------------------------------------------------------------------------------------
 
   async loadStashes() {
+    const gen = this.projectGen;
     this.set({ stashes: { ...this.snap.stashes, loading: true, error: null } });
     try {
       const l = await this.api.stashList();
+      if (gen !== this.projectGen) return;
       this.set({ stashes: { list: l.stashes, truncated: l.truncated, loading: false, error: null } });
     } catch (e) {
+      if (gen !== this.projectGen) return;
       this.set({ stashes: { ...this.snap.stashes, loading: false, error: this.fail(e) } });
     }
   }
@@ -635,13 +669,15 @@ export class ScmController {
 
   async openCommit(hash: string) {
     const base = { hash, status: "loading" as const, detail: null, file: null, diff: null, diffLoading: false, error: null };
+    const gen = this.projectGen;
     this.set({ history: { ...this.snap.history, open: base } });
     try {
       const detail = await this.api.commitFiles(hash);
-      if (this.snap.history.open?.hash !== hash) return;
+      // The same hash can be open in the new project too, so the project generation is checked as well.
+      if (gen !== this.projectGen || this.snap.history.open?.hash !== hash) return;
       this.set({ history: { ...this.snap.history, open: { ...base, status: "ready", detail } } });
     } catch (e) {
-      if (this.snap.history.open?.hash !== hash) return;
+      if (gen !== this.projectGen || this.snap.history.open?.hash !== hash) return;
       this.set({ history: { ...this.snap.history, open: { ...base, status: "error", error: this.fail(e) } } });
     }
   }

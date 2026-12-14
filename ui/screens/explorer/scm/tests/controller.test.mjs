@@ -455,3 +455,136 @@ test("the commit notice says when hooks or signing were skipped", async () => {
   assert.match(snap().notice.text, /commit hooks were not run/);
   assert.match(snap().notice.text, /not signed/);
 });
+
+// A project switch (init) while an action or a load is in flight: the old answer must not reach the new project.
+const deferredGate = () => { let open; const p = new Promise((r) => { open = r; }); return { p, open }; };
+
+test("staging stops after the project switches: no further chunk is sent to the new repository", async () => {
+  const { c, api } = await ctl({});
+  const gate = deferredGate();
+  let first = true;
+  api.stage = async (paths, stage) => {
+    api.calls.push(["stage", paths, stage]);
+    if (first) { first = false; await gate.p; }
+  };
+  const items = Array.from({ length: 501 }, (_, i) => ({ entry: { path: `old${i}.txt` } }));
+  const running = c.setStaged(items, true); // the private run; each STAGE_CHUNK (500) is one host call
+  await c.init("/other");
+  gate.open();
+  await running;
+  assert.equal(calls(api, "stage").length, 1, "only the chunk already in flight was sent");
+  assert.equal(c.getSnapshot().busy, null);
+  assert.equal(c.getSnapshot().notice, null, "a failure after the switch must not write a notice here");
+});
+
+test("a failed action that finishes after a project switch writes no notice and does not refresh the new project", async () => {
+  const { c, api } = await ctl({ entries: [entry("a", ".", "M")] });
+  const gate = deferredGate();
+  api.discard = async () => { await gate.p; throw new ScmErr("git_failed", "boom"); };
+  const running = c.discard([{ key: "changes:a", group: "changes", letter: "M", entry: entry("a", ".", "M") }]);
+  await c.init("/other");
+  const statusBefore = calls(api, "status").length;
+  gate.open();
+  await running;
+  assert.equal(c.getSnapshot().notice, null);
+  assert.equal(c.getSnapshot().busy, null);
+  assert.equal(calls(api, "status").length, statusBefore, "no refresh of the new project from the old action");
+});
+
+test("a branch list that arrives after a project switch is dropped", async () => {
+  const { c, api } = await ctl({});
+  const gate = deferredGate();
+  const original = api.branches;
+  api.branches = async () => { await gate.p; return original(); };
+  const running = c.loadBranches();
+  await c.init("/other");
+  gate.open();
+  await running;
+  assert.deepEqual(c.getSnapshot().branches.list, []);
+  assert.equal(c.getSnapshot().branches.loading, false);
+});
+
+test("tag and stash lists that arrive after a project switch are dropped", async () => {
+  const { c, api } = await ctl({ tags: [{ name: "v1" }], stashes: [] });
+  const gate = deferredGate();
+  const originalTags = api.tags;
+  const originalStashes = api.stashList;
+  api.tags = async () => { await gate.p; return originalTags(); };
+  api.stashList = async () => { await gate.p; return { stashes: [{ message: "old stash" }], truncated: false }; };
+  const runningTags = c.loadTags();
+  const runningStashes = c.loadStashes();
+  await c.init("/other");
+  gate.open();
+  await Promise.all([runningTags, runningStashes]);
+  assert.deepEqual(c.getSnapshot().tags.list, []);
+  assert.deepEqual(c.getSnapshot().stashes.list, []);
+});
+
+test("a commit opened in the old project does not replace a commit opened in the new one with the same hash", async () => {
+  const { c, api } = await ctl({});
+  const gate = deferredGate();
+  let n = 0;
+  api.commitFiles = async (hash) => {
+    const mine = ++n; // read before the await: the second call bumps n while the first waits
+    if (mine === 1) await gate.p;
+    return { hash, parents: [], message: mine === 1 ? "old" : "new", files: [], truncated: false };
+  };
+  const running = c.openCommit("abc1234");
+  await c.init("/other");
+  await c.openCommit("abc1234");
+  gate.open();
+  await running;
+  assert.equal(c.getSnapshot().history.open?.detail?.message, "new");
+});
+
+test("a checkout answered after a project switch leaves the new project alone: no history reset, no reload, no file refresh", async () => {
+  const api = makeScm();
+  let filesChanged = 0;
+  const c = new ScmController({ api, onFilesChanged: () => { filesChanged++; } });
+  await c.init("/proj");
+  const gate = deferredGate();
+  const original = api.checkout;
+  api.checkout = async (name) => { await gate.p; return original(name); };
+  const running = c.checkout("feature");
+  await c.init("/other");
+  const branchesBefore = calls(api, "branches").length;
+  gate.open();
+  await running;
+  assert.equal(calls(api, "branches").length, branchesBefore, "no branch list is loaded for the new project");
+  assert.equal(filesChanged, 0);
+  assert.equal(c.getSnapshot().hunks, null);
+});
+
+test("a commit answered after a project switch does not read the new project's notice or change its identity", async () => {
+  const { c, api } = await ctl({ entries: [entry("a", "M", ".")] });
+  c.setMessage("msg");
+  const gate = deferredGate();
+  api.commit = async () => { await gate.p; throw new ScmErr("identity_missing", "no identity"); };
+  const running = c.commit();
+  await c.init("/other");
+  // The new project now shows an identity_missing notice while its identity is still ok.
+  api.createBranch = async () => { throw new ScmErr("identity_missing", "no identity"); };
+  await c.createBranch("feature");
+  assert.equal(c.getSnapshot().notice?.info?.code, "identity_missing");
+  gate.open();
+  await running;
+  assert.equal(c.getSnapshot().identity.state, "ok", "the old commit did not mark the new project's identity missing");
+});
+
+test("an identity answer that arrives after a project switch is dropped", async () => {
+  const api = makeScm();
+  const c = new ScmController({ api });
+  await c.init("/proj");
+  const gate = deferredGate();
+  let n = 0;
+  api.identity = async () => {
+    const mine = ++n; // read before the await: a later call must not renumber an earlier one
+    if (mine === 1) { await gate.p; return { name: "Old", email: "old@example.com" }; }
+    return { name: "New", email: "new@example.com" };
+  };
+  const running = c.loadIdentity();
+  await c.init("/other");
+  gate.open();
+  await running;
+  assert.equal(c.getSnapshot().identity.value.name, "New");
+});
