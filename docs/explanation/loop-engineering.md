@@ -936,9 +936,9 @@ every other route still works:
 - the menu-bar dropdown's open-fault and last-regression rows
 - the Code Assistant chat's loop command
 
-Library, Live and Settings remain non-hideable: Library is the fallback landing
+Library, Duet and Settings remain non-hideable: Library is the fallback landing
 every redirect assumes exists, Settings is the only way back once everything else
-is hidden, and Live is already gated on capture state. If Loop is set as the Home
+is hidden, and Duet is already gated on its enabled tabs. If Loop is set as the Home
 landing and then hidden, `resolveHome` falls back to Library.
 
 ## Triggers
