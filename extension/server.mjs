@@ -592,7 +592,8 @@ const isSelfHealRoute = (url) => { const p = String(url || '').split('?')[0]; re
 //   v182 — PUT /auth/me/workspace-trust with trusted:true needs the host's `x-llmide-host-approval` token for that exact
 //          path when the desktop spawned the core (403 HOST_APPROVAL_REQUIRED otherwise). Other cores and untrust are unchanged.
 //   v183 — additive (no new route). POST /kb/project/install-skills answers 404 { error: { code: 'PYTHON_MISSING', message } } when the kit's installer cannot run because python3 is not installed where the core runs (it was a 500 INSTALL_FAILED with the shell's text). The Settings client words it; nothing else changes.
-const SERVER_API_VERSION = 183;
+//   v184 — additive: POST /kb/loop/agent-run accepts `provider: "custom:cat-<id>"` (a provider-catalog connection). The Loop or Factory step runs through the multi-provider adapter (llm_agent/adapter/loop-turn.mjs) on that connection, metered under it. An older server answers 400 PROVIDER_NOT_AGENT_CAPABLE for it. No route is added.
+const SERVER_API_VERSION = 184;
 // Every endpoint this server can serve. ENDPOINTS (below) is what /health
 // advertises: this list minus the paths of features LLMIDE_FEATURES disabled.
 const ALL_ENDPOINTS = [
