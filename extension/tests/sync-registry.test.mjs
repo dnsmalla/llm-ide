@@ -124,8 +124,8 @@ test('storage that fails or hangs the folder delete cannot keep a revoked device
 
 test('withTimeouts rejects a hung store call with SYNC_TIMEOUT and passes normal calls through', async () => {
   const { withTimeouts } = await import('../connectors/sync-store/index.mjs');
-  const s = withTimeouts({ get: () => new Promise(() => {}), list: async () => ['ok'], describe: () => ({ kind: 'x' }) }, 30);
+  const s = withTimeouts({ get: () => new Promise(() => {}), list: async () => [{ name: 'ok', size: 0, mtimeMs: 0 }], describe: () => ({ kind: 'x' }) }, 30);
   await assert.rejects(s.get('a'), (e) => e.code === 'SYNC_TIMEOUT');
-  assert.deepEqual(await s.list('a'), ['ok']);
+  assert.deepEqual(await s.list('a'), [{ name: 'ok', size: 0, mtimeMs: 0 }]);
   assert.deepEqual(s.describe(), { kind: 'x' }, 'non-I/O methods are kept');
 });
