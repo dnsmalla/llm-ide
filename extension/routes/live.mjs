@@ -227,7 +227,8 @@ export async function handleLiveRoutes(req, res, ctx) {
   }
 
   // GET /kb/live/:sessionId/stream — Server-Sent Events.
-  if (req.method === 'GET' && url.endsWith('/stream')) {
+  // Match on the path: the side panel always sends ?since=N, which a plain url.endsWith('/stream') never matched.
+  if (req.method === 'GET' && url.split('?')[0].endsWith('/stream')) {
     const u = new URL(url, 'http://127.0.0.1');
     const sessionId = decodeURIComponent(u.pathname.slice('/kb/live/'.length, -'/stream'.length));
 
