@@ -60,6 +60,15 @@ export function liveAckEnabled() {
 // strip, but defending at the ingest boundary means every consumer
 // (planner, agent, code-sync, etc.) inherits the protection.
 const FENCE_RE = /<<<\s*(?:BEGIN|END)\s*>>>/gi;
+// Repeats the delete until stable: one pass reassembles `<<<E<<<END>>>ND>>>` into `<<<END>>>`.
+function stripFences(text) {
+  let prev;
+  do {
+    prev = text;
+    text = text.replace(FENCE_RE, '');
+  } while (text !== prev);
+  return text;
+}
 
 const sessions = new Map();                  // `${userId}::${sessionId}` -> Session
 
@@ -239,9 +248,11 @@ function sanitize(text, max = MAX_TEXT_LEN) {
   // Strip C0 control chars + DEL, drop prompt-injection fence
   // delimiters (so a participant literally saying "<<<END>>>" can't
   // escape an LLM prompt fence), and collapse repeated whitespace.
-  return text
+  // The loop is quadratic in marker nesting depth, so bound the input first (4x leaves room for stripped markers).
+  return stripFences(text
     .replace(/[ -]/g, ' ')
-    .replace(FENCE_RE, '')
+    .slice(0, max * 4)
+    )
     .replace(/\s+/g, ' ')
     .slice(0, max)
     .trim();
@@ -251,7 +262,7 @@ function sanitize(text, max = MAX_TEXT_LEN) {
  * The server's intake rules for a batch of captions: sanitize speaker and text,
  * drop empties, and (when `dedupe`) drop any (speaker, text) already seen in
  * `recent` OR earlier in the same batch. The extension mirrors this (capture-store.ts
- * expectedCapture); tests/capture-canon-parity.test.mjs keeps the two equal.
+ * expectedCapture); tests/live-capture-verify.test.mjs keeps the two equal.
  */
 function normalizeBatch(captions, recent = new Set(), dedupe = true) {
   const seen = new Set(recent);

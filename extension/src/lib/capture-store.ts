@@ -173,19 +173,25 @@ function locked<T>(fn: () => Promise<T>): Promise<T> {
 // Mirrors agents/live-sessions.mjs sanitize() + normalizeBatch(dedupe=false):
 // control chars to space, fence markers dropped, whitespace collapsed, speaker
 // 80 / text 2000 chars, empties dropped, repeated lines KEPT.
-// tests/capture-canon-parity.test.mjs runs both against the same inputs.
+// tests/live-capture-verify.test.mjs runs both against the same inputs.
 const FENCE_RE = /<<<\s*(?:BEGIN|END)\s*>>>/gi;
+// Repeats the delete until stable: one pass reassembles `<<<E<<<END>>>ND>>>` into `<<<END>>>`.
+function stripFences(text: string): string {
+  let prev: string;
+  do {
+    prev = text;
+    text = text.replace(FENCE_RE, '');
+  } while (text !== prev);
+  return text;
+}
 function serverSanitize(text: unknown, max: number): string {
   if (typeof text !== 'string') return '';
-  return (
-    text
-      // eslint-disable-next-line no-control-regex -- mirrors the server's sanitize()
-      .replace(/[\u0000-\u001f\u007f]/g, ' ')
-      .replace(FENCE_RE, '')
-      .replace(/\s+/g, ' ')
-      .slice(0, max)
-      .trim()
-  );
+  // The loop is quadratic in marker nesting depth, so bound the input first (4x leaves room for stripped markers).
+  // eslint-disable-next-line no-control-regex -- mirrors the server's sanitize()
+  return stripFences(text.replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, max * 4))
+    .replace(/\s+/g, ' ')
+    .slice(0, max)
+    .trim();
 }
 
 export function toCaptions(segments: TranscriptSegment[], speakerNames: Record<string, string> = {}): CaptureCaption[] {
