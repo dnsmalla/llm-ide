@@ -4,10 +4,13 @@
 import { readRepoConfig } from "../settings/repo-config.ts";
 import { createHostFs, type FsApi } from "../explorer/fs";
 import { inSshMode, invokeHost } from "../shell/host";
+import { projectStore } from "../shell/project-store";
+import { normaliseProjectRoot } from "#auto-task/custom.ts";
 import { changedPathArgs } from "#loop-core/worktree-run.ts";
 import { shellBus } from "../shell/bus";
 import type { CoreClient } from "../shell/core";
 import { repoForIssue } from "#loop-core/factory.ts";
+import { projectGuardedFs } from "#loop-core/run-manager.ts";
 import { loadLoops } from "#loop-core/store.ts";
 import { approveStage, approvalStatus } from "#loop-core/approvals-host.ts";
 import { decideRun, resolvePath, type Resolve } from "#auto-task/usage.ts";
@@ -29,6 +32,8 @@ export interface RegisteredRunInput {
   fs?: FsApi;
   signal?: AbortSignal;
   log(line: string): void;
+  /** The project open now; the shell's store by default. A run stops once it is no longer the one it started in. */
+  activeProject?: () => string | null;
 }
 
 /**
@@ -60,20 +65,35 @@ const taskActions: TaskActions = {
 };
 
 const refuse = (summary: string, code: string): ScheduledOutcome => ({ ok: false, summary, code });
+const PROJECT_CHANGED = "the project changed before this task ran";
 
 /** Runs one registry task. Throws only for a bad registry entry; every other outcome is an answer. */
 export async function runRegisteredTask(id: string, input: RegisteredRunInput): Promise<ScheduledOutcome> {
   const task = taskById(id);
   if (!task?.runner) return refuse(`Task "${id}" has no runner.`, "TASK_NOT_AVAILABLE");
-  const fs = input.fs ?? createHostFs();
   const { projectRoot, core } = input;
+  // A scheduled run can outlive a project switch. The host answers for the open project, so each call below that depends
+  // on it is made only while the project this run started in is still the open one; otherwise the run ends refused.
+  // Only the comparison uses the normalised root: the scheduler and the store spell one root differently (trailing
+  // slash, Windows separators). Paths sent to the host stay the raw projectRoot.
+  const root = normaliseProjectRoot(projectRoot);
+  const openRoot = (): string | null => {
+    const open = (input.activeProject ?? (() => projectStore.getSnapshot().project?.root ?? null))();
+    return open === null ? null : normaliseProjectRoot(open);
+  };
+  const stillOpen = (): boolean => openRoot() === root;
+  const changed = (): ScheduledOutcome => refuse(PROJECT_CHANGED, "PROJECT_CHANGED");
+  const fs = projectGuardedFs(input.fs ?? createHostFs(), root, openRoot);
+  if (!stillOpen()) return changed();
   const workRoot = await invokeHost<string>("loop_work_root");
   // The host mints approvals only for a stage it resolves from system/loop.json, so use the project's real Regression loop.
   let approvalToken: string | null = null;
   if (task.runner.kind === "shell") {
+    if (!stillOpen()) return changed();
     const loaded = await loadLoops(fs);
     const regression = loaded.kind === "ok" ? loaded.store.loops.find((l) => l.defaultKey === "regression") : null;
     if (!regression) return refuse("No Regression loop exists in this project. Open Loop → Regression once, then run again.", "NO_REGRESSION_LOOP");
+    if (!stillOpen()) return changed();
     if (input.scheduled) {
       const status = await approvalStatus(regression.id);
       if (status.approved && status.token) approvalToken = status.token;
@@ -108,11 +128,14 @@ export async function runRegisteredTask(id: string, input: RegisteredRunInput): 
     };
   }
   const needsProject = isAgent || tracker !== null || needsProjectRoot(task);
+  if (!stillOpen()) return changed();
   const result = await runTask(id, {
     projectRoot,
     ...(needsProject ? { projectId: await registeredProjectId(core, projectRoot), args: tracker ?? meeting ?? agentArgs } : {}),
     core,
-    host: invokeHost,
+    // Refused, not sent, once another project is open: the task's own host calls name the project it started in.
+    host: <T>(command: string, args?: Record<string, unknown>): Promise<T> =>
+      stillOpen() ? invokeHost<T>(command, args) : Promise.reject(new Error(PROJECT_CHANGED)),
     fs,
     log: input.log,
     ...(input.signal ? { signal: input.signal } : {}),
@@ -124,6 +147,8 @@ export async function runRegisteredTask(id: string, input: RegisteredRunInput): 
     actions: taskActions,
   });
   input.log(result.output);
+  // A failure after the switch is the switch's doing (the guarded calls refused), not a fault of the task.
+  if (!result.ok && !stillOpen()) return changed();
   return {
     ok: result.ok,
     summary: result.summary,

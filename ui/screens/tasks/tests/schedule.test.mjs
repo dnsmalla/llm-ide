@@ -252,3 +252,11 @@ test("a task the user stopped is recorded as skipped, not failed, and the pass s
   assert.equal(n, 1);
   assert.equal(d.records[0].status, "skipped");
 });
+
+test("a run refused because the project changed is recorded as skipped, not failed", async () => {
+  const s = storage();
+  armed(ROOT, s, ["review.code"]);
+  const d = deps(s, { run: async () => ({ ok: false, code: "PROJECT_CHANGED", summary: "the project changed before this task ran" }) });
+  assert.equal(await runDueScheduled(ROOT, d), 1);
+  assert.equal(d.records[0].status, "skipped");
+});
