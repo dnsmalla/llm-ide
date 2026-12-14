@@ -275,3 +275,20 @@ test('find commands with destructive flags prompt, not auto — removed from AUT
   assert.equal(runBashGate('find . -type f -delete'), 'prompt');
   assert.equal(runBashGate("find . -name '*.txt' -exec rm {} \\;"), 'prompt');
 });
+
+test('a flag that makes an auto-safe read write a file or run a program is never auto', () => {
+  const cwd = process.cwd();
+  for (const cmd of [
+    'git log --output=/tmp/x.plist',
+    'git log --output=.git/hooks/post-checkout',
+    'git diff --outp=/tmp/x',
+    "git log '--output=/tmp/x'",
+    'git diff --output /tmp/x',
+    'rg --pre ./bin/hook TODO .',
+    'rg --pre=./bin/hook TODO',
+  ]) {
+    assert.equal(runBashGate(cmd, cwd, { trustedRoots: [cwd] }), 'prompt', cmd);
+  }
+  assert.equal(runBashGate('git log --oneline -5', cwd, { trustedRoots: [cwd] }), 'auto');
+  assert.equal(runBashGate('rg --pretty TODO', cwd, { trustedRoots: [cwd] }), 'auto');
+});

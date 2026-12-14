@@ -107,6 +107,15 @@ function shellLiteral(token) {
   return process.platform === 'win32' ? unquoted : unquoted.replace(/\\/g, '');
 }
 
+// Flags that turn an auto-safe "read" into a write or an exec: `git log/diff --output=<file>` writes anywhere (git
+// accepts abbreviations, so `--outp=` too) and `rg --pre=<cmd>` runs a program per file. Path checks never see these
+// because they skip `-` tokens.
+const RISKY_FLAG_RE = /^--(o(u(t(p(u(t)?)?)?)?)?|pre)(=|$)/i;
+
+function hasRiskyFlag(cmd) {
+  return cmd.split(/\s+/).some((token) => RISKY_FLAG_RE.test(shellLiteral(token)));
+}
+
 // A path under $HOME whose first segment is a dotdir/dotfile (~/.config,
 // ~/.zshrc, ~/.claude) or ~/Library holds credentials for tools the denylist
 // does not know by name (gh hosts.yml, gcloud, Keychains, app tokens), and a
@@ -213,7 +222,7 @@ export function runBashGate(command, cwd, { trustedRoots } = {}) {
   // `cat ~/.aws/credentials` cannot run unattended. 'prompt', not 'blocked':
   // token parsing of a shell string is heuristic, and a false positive must
   // stay approvable by the user.
-  if (hasUnquotedExpansion(cmd) || namesSensitivePath(cmd, cwd)) return 'prompt';
+  if (hasUnquotedExpansion(cmd) || hasRiskyFlag(cmd) || namesSensitivePath(cmd, cwd)) return 'prompt';
   // A caller that knows the trusted roots (the v2 engine) asks before an auto-safe read of a file outside them:
   // `cat /some/other/file` would otherwise run unattended and feed an injected prompt anything readable.
   if (Array.isArray(trustedRoots) && namesPathOutside(cmd, cwd, trustedRoots)) return 'prompt';
@@ -230,7 +239,7 @@ export function runBashGate(command, cwd, { trustedRoots } = {}) {
  */
 export function bashNeedsPerCallApproval(command, cwd) {
   const cmd = typeof command === 'string' ? command : '';
-  return hasUnquotedExpansion(cmd) || namesSensitivePath(cmd, cwd) || mentionsLearnedKnowledge(cmd);
+  return hasUnquotedExpansion(cmd) || hasRiskyFlag(cmd) || namesSensitivePath(cmd, cwd) || mentionsLearnedKnowledge(cmd);
 }
 
 // Learned knowledge (`<project>/system/self-improvement/`: memory, lessons, accepted changes, Self-Heal notes) steers
