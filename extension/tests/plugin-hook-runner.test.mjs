@@ -118,3 +118,22 @@ test('a hook does not inherit the server\'s own secrets (JWT / vault keys)', asy
   }, { input: {}, env: { MARK: 'ok', PATH: process.env.PATH } });
   assert.equal(own.continue, true, own.stopReason);
 });
+
+test('a timed-out hook takes its background children down with it', async () => {
+  // `sleep 30 &` is a grandchild of `sh`; killing only `sh` would leave it running for 30 s.
+  const pidFile = path.join(tmp, `bg-pid-${Date.now()}.txt`);
+  const result = await runHookCommand(
+    { command: `sleep 30 & echo $! > ${pidFile}; wait`, timeoutMs: 1_000 }, { input: {} });
+  assert.equal(result.continue, true);
+  assert.match(result.systemMessage || '', /timed out/);
+  const pid = Number(fs.readFileSync(pidFile, 'utf8'));
+  assert.ok(pid > 0, 'the hook recorded its background pid');
+  const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  // A killed child is reaped by its parent (launchd), which can take a moment.
+  for (let i = 0; i < 40 && alive(); i += 1) await new Promise((r) => setTimeout(r, 50));
+  try {
+    assert.equal(alive(), false, `background sleep ${pid} survived the hook timeout`);
+  } finally {
+    if (alive()) process.kill(pid, 'SIGKILL');
+  }
+});

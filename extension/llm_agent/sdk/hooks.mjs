@@ -47,6 +47,9 @@ export function runHookCommand({ command, timeoutMs }, { input, cwd, env } = {})
       // specify it. The command comes from a plugin the user explicitly
       // trusted for this purpose — that trust IS the gate.
       child = spawn('sh', ['-c', command], {
+        // WHY detached on POSIX: the hook's own children (`sleep 30 &`, pipelines) join its process
+        // group, so a timeout can stop them with one group signal (see the timer below).
+        detached: process.platform !== 'win32',
         stdio: ['pipe', 'pipe', 'pipe'],
         cwd: cwd || process.cwd(),
         // The server's own environment holds its secrets (JWT/vault keys, API
@@ -87,10 +90,18 @@ export function runHookCommand({ command, timeoutMs }, { input, cwd, env } = {})
 
     let killTimer;
     const timer = setTimeout(() => {
-      // SIGTERM first, SIGKILL if it ignores that — a hook that traps TERM
-      // must not hold the turn open, nor keep running once we stop caring.
-      try { child.kill('SIGTERM'); } catch { /* already gone */ }
-      killTimer = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* gone */ } }, KILL_GRACE_MS);
+      if (process.platform === 'win32') {
+        // SIGTERM first, SIGKILL if it ignores that — a hook that traps TERM
+        // must not hold the turn open, nor keep running once we stop caring.
+        try { child.kill('SIGTERM'); } catch { /* already gone */ }
+        killTimer = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* gone */ } }, KILL_GRACE_MS);
+      } else {
+        // WHY the group: killing only `sh` left its backgrounded children running after this
+        // "stopped" message. Same approach as routes/host-api/exec-run.mjs. SIGKILL, not TERM:
+        // a TERM the group ignores would leave the children running, and the close handler
+        // clears any escalation timer. ESRCH (group already gone) falls back to the leader.
+        try { process.kill(-child.pid, 'SIGKILL'); } catch { try { child.kill('SIGKILL'); } catch { /* gone */ } }
+      }
       finish({ continue: true, systemMessage: `hook timed out after ${timeoutMs}ms and was stopped` });
     }, Math.max(1, Number(timeoutMs) || 1));
 
