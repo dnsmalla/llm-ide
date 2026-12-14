@@ -161,7 +161,9 @@ is_exported() {
 # this importer itself) needs a human decision, not a silent import.
 is_sensitive() {
   case "$1" in
-    graph-kit|.github/*|scripts/export-gitlab.sh|scripts/gitlab-export-paths.txt) return 0 ;;
+    graph-kit|loop-kit|.skills|system-tests|.github/*|scripts/export-gitlab.sh|scripts/gitlab-export-paths.txt) return 0 ;;
+    scripts/*.mjs|scripts/*.py|desktop/src-tauri/build.rs|desktop/src-tauri/tauri.conf.json|desktop/src-tauri/capabilities/*) return 0 ;;
+    .npmrc|*/.npmrc|*/.cargo/config.toml|.claude/*) return 0 ;;
     scripts/import-gitlab-mr.sh|.gitattributes|.gitmodules|Makefile|setup.sh) return 0 ;;
     .githooks/*|*/.githooks/*) return 0 ;;
     # A nested .gitattributes can hide a file's diff in the PR (-diff, linguist-generated);
@@ -169,6 +171,9 @@ is_sensitive() {
     # (the templates remote_deploy.rs embeds) and nightly-push run as services.
     */.gitattributes|package.json|*/package.json|deploy/hub/*|desktop/src-tauri/resources/hub/*) return 0 ;;
     scripts/nightly-push.sh|scripts/com.llmide.nightly-push.plist) return 0 ;;
+    # Scripts, deploy and desktop build scripts run with the operator's privileges. In a case pattern `*` also
+    # matches across `/`, so scripts/*.sh already covers nested scripts.
+    scripts/*.sh|deploy/*|desktop/scripts/*) return 0 ;;
   esac
   return 1
 }
