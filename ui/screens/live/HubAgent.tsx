@@ -152,8 +152,8 @@ function HubBanner({ projectRoot, canSchedule, canInlineSchedule }: {
         </div>
       </div>
       <div className="hub-agent-actions" role="group" aria-label="Hub actions">
-        {canSchedule && canInlineSchedule ? <button type="button" className="chat-btn hub-action-primary" aria-expanded={scheduleOpen} onClick={() => setScheduleOpen((v) => !v)}>{scheduleOpen ? "Close scheduler" : "Schedule review"}</button> : null}
-        {canSchedule && !canInlineSchedule ? <button type="button" className="chat-btn" onClick={() => shellBus.publish({ type: "goto-section", section: "task" })}>Scheduled tasks</button> : null}
+        {projectRoot && canSchedule && canInlineSchedule ? <button type="button" className="chat-btn hub-action-primary" aria-expanded={scheduleOpen} onClick={() => setScheduleOpen((v) => !v)}>{scheduleOpen ? "Close scheduler" : "Schedule review"}</button> : null}
+        {projectRoot && canSchedule && !canInlineSchedule ? <button type="button" className="chat-btn" onClick={() => shellBus.publish({ type: "goto-section", section: "task" })}>Scheduled tasks</button> : null}
         <button type="button" className="chat-btn" onClick={() => shellBus.publish({ type: "goto-section", section: "library" })}>Library</button>
       </div>
       <HubCalendar />

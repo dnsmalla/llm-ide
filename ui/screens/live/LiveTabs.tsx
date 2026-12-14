@@ -72,10 +72,10 @@ export function LiveTabs({ online, agent, hub, onCaptureRequest, initialTab = "o
           <div>
             <p className="lv-duet-eyebrow">Duet workspace</p>
             <h1 className="lv-duet-title">Meetings &amp; agents</h1>
-            <p className="lv-duet-subtitle">Capture a meeting, run an agent meeting, or ask your Hub Agent.</p>
+            <p className="lv-duet-subtitle">{online !== undefined ? "Capture a meeting, run an agent meeting, or ask your Hub Agent." : "Run an agent meeting, or ask your Hub Agent."}</p>
           </div>
         </div>
-        <span className="lv-duet-tagline">Capture · Collaborate · Ask</span>
+        <span className="lv-duet-tagline">{online !== undefined ? "Capture · Collaborate · Ask" : "Collaborate · Ask"}</span>
       </header>
       <div className="lv-tabs" role="tablist" aria-label="Duet mode">
         {online !== undefined && (
