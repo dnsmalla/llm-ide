@@ -294,11 +294,19 @@ fn ensure_core(
     }
     if install_needed {
         if let Err(error) = install_core(link, input.bundle, input.version, bundle_sha) {
-            // Best effort: a failed INSTALL puts the old release back under its name, so the core this call stopped
-            // can run again. A busy INSTALL changed nothing, so this restart is the same for it. Its own result is
-            // ignored, as the install failure is the one to report. No rollback runs: no release was switched.
+            // A failed INSTALL puts the old release back under its name, so the core this call stopped can run again.
+            // No rollback runs: no release was switched. The install failure is reported first; a restart that also
+            // fails is added to it, because the server is left without the core someone may be using.
             if stopped_here {
-                let _ = start_core(link, input, input.version, true);
+                if let Err(restart) = restart_after_failed_install(link, input) {
+                    return Err(FsError {
+                        message: format!(
+                            "{} The server core was stopped for the update and could not be restarted: {}",
+                            error.message, restart.message
+                        ),
+                        ..error
+                    });
+                }
             }
             return Err(error);
         }
@@ -310,6 +318,32 @@ fn ensure_core(
     };
     let core = replace_core(link, input, &replacement)?;
     Ok((core, Some(replacement)))
+}
+
+/// How many times the restart after a failed install is tried while the server answers busy. Another desktop's
+/// script holds the start lock only briefly, so a short bounded retry is enough; no test waits on the real gap.
+#[cfg(not(test))]
+const RESTART_ATTEMPTS: usize = 20;
+#[cfg(test)]
+const RESTART_ATTEMPTS: usize = 3;
+#[cfg(not(test))]
+const RESTART_GAP: Duration = Duration::from_millis(500);
+#[cfg(test)]
+const RESTART_GAP: Duration = Duration::ZERO;
+
+/// Starts the core again after an install that failed, retrying while the server answers busy. A busy answer means
+/// another script holds the lock and started nothing, so a later try can succeed. Any other failure is returned at once.
+fn restart_after_failed_install(link: &Link<'_>, input: &ConnectInput<'_>) -> Result<RunningCore, FsError> {
+    let mut attempt = 1;
+    loop {
+        match start_core(link, input, input.version, true) {
+            Err(e) if e.code == BUSY_CODE && attempt < RESTART_ATTEMPTS => {
+                attempt += 1;
+                std::thread::sleep(RESTART_GAP);
+            }
+            other => return other,
+        }
+    }
 }
 
 /// Refuses the standard bundle on a server whose glibc is older than the bundle needs, before any upload. The
@@ -417,12 +451,16 @@ fn after_failed_update(link: &Link<'_>, input: &ConnectInput<'_>, replacement: &
     match fail_update(link, input, replacement) {
         Ok(()) => failure,
         // The busy note is the only reason that names another action; any other refusal gets the plain note.
+        // The new core was stopped before ROLLBACK ran, and nothing restarts it, so the message says it is down.
         Err(e) if e.code == BUSY_CODE => FsError {
-            message: format!("{} The previous version was not put back, because another action was running on the server.", failure.message),
+            message: format!(
+                "{} The previous version was not put back, because another action was running on the server. The server core is stopped.",
+                failure.message
+            ),
             ..failure
         },
         Err(_) => FsError {
-            message: format!("{} The previous version was not put back.", failure.message),
+            message: format!("{} The previous version was not put back. The server core is stopped.", failure.message),
             ..failure
         },
     }
@@ -2003,6 +2041,57 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_busy_install_then_a_restart_that_is_busy_once_restarts_the_core() {
+        // The lock is held by another desktop when INSTALL runs and clears before the restart's first try.
+        let scratch = Scratch::new("install-busy-restart-retry");
+        let ep = key_endpoint();
+        record_running_core(&scratch, &ep, OLD);
+        let fake = FakeExec::new(vec![
+            probe_with_release("2.0.0", &"0".repeat(64)),
+            state_out(3461, OLD, "2.0.0"),
+            ok(BUSY_IDLE),
+            ok(STOP_OK),
+            install_failed("busy"),
+            start_failed("busy"),
+            started_out(3463, "2.0.0"),
+        ]);
+        let healthy = started_health(&fake);
+        let err = expect_err(connect_with(&fake, &healthy, input(&ep, &scratch, None), &|| Some(3456)));
+        assert_eq!(err.code, "SSH_START_BUSY", "the install error is still the one reported");
+        assert!(!err.message.contains("could not be restarted"), "{}", err.message);
+        assert_eq!(fake.names(), vec!["probe", "status", "busy", "stop", "install", "start", "start"]);
+    }
+
+    #[test]
+    fn a_busy_install_with_a_restart_that_stays_busy_says_the_core_is_stopped() {
+        let scratch = Scratch::new("install-busy-restart-busy");
+        let ep = key_endpoint();
+        record_running_core(&scratch, &ep, OLD);
+        let mut outputs = vec![
+            probe_with_release("2.0.0", &"0".repeat(64)),
+            state_out(3461, OLD, "2.0.0"),
+            ok(BUSY_IDLE),
+            ok(STOP_OK),
+            install_failed("busy"),
+        ];
+        outputs.extend((0..RESTART_ATTEMPTS).map(|_| start_failed("busy")));
+        let fake = FakeExec::new(outputs);
+        let healthy = started_health(&fake);
+        let err = expect_err(connect_with(&fake, &healthy, input(&ep, &scratch, None), &|| Some(3456)));
+        assert_eq!(err.code, "SSH_START_BUSY");
+        assert!(
+            err.message.ends_with(
+                "The server core was stopped for the update and could not be restarted: The server is already starting or being updated. Try again in a moment."
+            ),
+            "{}",
+            err.message
+        );
+        let mut expected = vec!["probe", "status", "busy", "stop", "install"];
+        expected.extend((0..RESTART_ATTEMPTS).map(|_| "start"));
+        assert_eq!(fake.names(), expected, "the restart is retried up to the bound, then given up");
+    }
+
+    #[test]
     fn a_rollback_refused_by_the_lock_reports_the_start_failure_and_starts_no_old_release() {
         // The new release failed to start, and ROLLBACK found the lock held: `current` still names the new release, so
         // the previous one is not started. The busy answer is what the user sees.
@@ -2023,7 +2112,11 @@ pub(crate) mod tests {
         let err = expect_err(connect_with(&fake, &silent, input(&ep, &scratch, None), &|| Some(3456)));
         // The start failure is the one to act on; the note says `current` still names the release that failed.
         assert_eq!(err.code, "SSH_START_FAILED");
-        assert!(err.message.ends_with("The previous version was not put back, because another action was running on the server."), "{}", err.message);
+        assert!(
+            err.message.ends_with("The previous version was not put back, because another action was running on the server. The server core is stopped."),
+            "{}",
+            err.message
+        );
         assert_eq!(
             fake.names(),
             vec!["probe", "status", "busy", "install", "stop", "start", "stop", "rollback"],
@@ -2059,7 +2152,7 @@ pub(crate) mod tests {
             let silent = |_: u16| None;
             let err = expect_err(connect_with(&fake, &silent, input(&ep, &scratch, None), &|| Some(3456)));
             assert_eq!(err.code, "SSH_START_FAILED", "{tag}");
-            assert!(err.message.ends_with(" The previous version was not put back."), "{tag}: {}", err.message);
+            assert!(err.message.ends_with(" The previous version was not put back. The server core is stopped."), "{tag}: {}", err.message);
             assert!(!err.message.contains("another action was running"), "{tag}: {}", err.message);
             assert_eq!(fake.names(), expected, "{tag}: the previous release is not started after a rollback that did not finish");
         }
