@@ -308,6 +308,92 @@ test("a turn that ended and whose buffer expired while detached: the history rel
   assert.equal(ctl.getState("a").phase, "idle");
 });
 
+test("a parked approval survives a dropped follow and a re-attach of the same turn", async () => {
+  // First attach: the approval arrives, then every retry fails with no progress, so the follow gives up (transport_error).
+  const netErr = () => httpErr(0, "NETWORK");
+  const lost = (signal) => (async function* () {
+    yield frame(1, FX.init);
+    yield frame(2, FX.approval_request_tool);
+    throw netErr();
+  })();
+  const hang = (signal) => (async function* () {
+    await new Promise((_, rej) => signal.addEventListener("abort", () => rej(Object.assign(new Error("aborted"), { name: "AbortError" }))));
+  })();
+  const core = fakeCore({
+    json: { "GET /agent/v2/turns": { turns: [{ sessionId: "a", startedAt: "t0", mode: "ask" }] } },
+    attaches: [lost, ...Array.from({ length: 5 }, netErr), hang],
+  });
+  const { ctl } = make(core);
+  assert.deepEqual(await ctl.reattachRunning(), ["a"]);
+  await until(() => ctl.getState("a").phase === "error");
+  // The core's turn is still waiting for the answer. The second attach resumes after event 2, where the approval already was.
+  assert.deepEqual(await ctl.reattachRunning(), ["a"]);
+  assert.match(core.calls.filter((x) => x.method === "ATTACH").at(-1).path, /after=2$/);
+  await until(() => ctl.getState("a").phase === "streaming");
+  await tick(5);
+  assert.equal(ctl.getState("a").pendingApprovals.length, 1, "the still-pending approval stays visible");
+  assert.equal(ctl.getState("a").pendingApprovals[0].requestId, FX.approval_request_tool.requestId);
+});
+
+// A follow that receives an approval, then loses the stream on every retry until it gives up.
+function approvalThenDrop() {
+  const netErr = () => httpErr(0, "NETWORK");
+  const lost = () => (async function* () { yield frame(1, FX.init); yield frame(2, FX.approval_request_tool); throw netErr(); })();
+  return { scripts: [lost, ...Array.from({ length: 5 }, netErr)] };
+}
+const parkedWait = (signal) => (async function* () { await new Promise((_, rej) => signal.addEventListener("abort", () => rej(Object.assign(new Error("aborted"), { name: "AbortError" })))); })();
+
+test("a dropped follow parks its approval: nothing is shown or counted for the badge until the same turn re-attaches", async () => {
+  const { scripts } = approvalThenDrop();
+  const core = fakeCore({
+    json: { "GET /agent/v2/turns": { turns: [{ sessionId: "a", startedAt: "t0", mode: "ask" }] } },
+    attaches: scripts,
+  });
+  const { ctl } = make(core);
+  assert.deepEqual(await ctl.reattachRunning(), ["a"]);
+  await until(() => ctl.getState("a").phase === "error");
+  assert.deepEqual(ctl.getState("a").pendingApprovals, [], "no card while the turn waits unseen");
+  assert.deepEqual(ctl.pendingApprovalCounts(), [], "the app-wide badge does not count it");
+  assert.deepEqual(ctl.approvalChatIds(), []);
+});
+
+test("a re-attach of a different turn of the same chat does not bring back the old turn's approval", async () => {
+  let startedAt = "t0";
+  const { scripts } = approvalThenDrop();
+  const core = fakeCore({
+    json: { "GET /agent/v2/turns": () => ({ turns: [{ sessionId: "a", startedAt, mode: "ask" }] }) },
+    attaches: [...scripts, parkedWait],
+  });
+  const { ctl } = make(core);
+  await ctl.reattachRunning();
+  await until(() => ctl.getState("a").phase === "error");
+  startedAt = "t1";
+  assert.deepEqual(await ctl.reattachRunning(), ["a"]);
+  assert.match(core.calls.filter((x) => x.method === "ATTACH").at(-1).path, /after=0$/, "a new turn replays from its first event");
+  await until(() => ctl.getState("a").phase === "streaming");
+  await tick(5);
+  assert.deepEqual(ctl.getState("a").pendingApprovals, [], "the parked approval of turn t0 is not restored");
+});
+
+test("a resumed re-attach that replays approval_resolved removes the restored card", async () => {
+  const { scripts } = approvalThenDrop();
+  const resolved = (signal) => (async function* () {
+    yield frame(3, { type: "approval_resolved", requestId: FX.approval_request_tool.requestId, outcome: "allow" });
+    yield* parkedWait(signal);
+  })();
+  const core = fakeCore({
+    json: { "GET /agent/v2/turns": { turns: [{ sessionId: "a", startedAt: "t0", mode: "ask" }] } },
+    attaches: [...scripts, resolved],
+  });
+  const { ctl } = make(core);
+  await ctl.reattachRunning();
+  await until(() => ctl.getState("a").phase === "error");
+  assert.deepEqual(await ctl.reattachRunning(), ["a"]);
+  await until(() => ctl.getState("a").phase === "streaming");
+  assert.equal(ctl.getState("a").pendingApprovals.length, 1, "restored on the resumed re-attach");
+  await until(() => ctl.getState("a").pendingApprovals.length === 0);
+});
+
 test("two dispose/remount cycles of a still-running turn: the second replay starts at event 1, with text, tool cards and the pending approval", async () => {
   // A server-like replay: frames after the client's cursor only, then the turn keeps running (no terminal event).
   const replay = (frames) => (signal, path) => {

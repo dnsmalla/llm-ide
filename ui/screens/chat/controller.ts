@@ -269,10 +269,11 @@ export class ChatController {
       const r = this.rt(t.sessionId);
       if (r.ac || r.state.phase === "streaming" || r.state.phase === "aborting") continue;
       // A detached runtime dropped its bubble, so its replay starts at 0 even for the same turn (attachedTurn matches).
-      if (r.detached || r.attachedTurn !== t.startedAt || t.startedAt === "") { r.seq = 0; r.gap = false; }
+      const restart = r.detached || r.attachedTurn !== t.startedAt || t.startedAt === "";
+      if (restart) { r.seq = 0; r.gap = false; }
       r.attachedTurn = t.startedAt;
       started.push(t.sessionId);
-      void this.runAttached(t.sessionId);
+      void this.runAttached(t.sessionId, !restart);
     }
     return started;
   }
@@ -448,17 +449,17 @@ export class ChatController {
     });
   }
 
-  private async runAttached(id: string): Promise<void> {
+  private async runAttached(id: string, resume: boolean): Promise<void> {
     const r = this.rt(id);
     const ac = new AbortController();
     r.ac = ac; r.userAborted = false; r.reattached = true; r.partialPersisted = false; r.detached = false;
-    this.dispatch(id, { type: "reattach", id: (this.deps.newId ?? defaultId)() });
+    this.dispatch(id, { type: "reattach", id: (this.deps.newId ?? defaultId)(), resume });
     try {
       await this.follow(id, ac, true);
     } catch (e) {
       if (this.disposed || r.ac !== ac) return;
       if (ac.signal.aborted || r.userAborted) this.dispatch(id, { type: "aborted" });
-      else { this.persistPartial(id); const d = describeError(e); this.dispatch(id, { type: "transport_error", code: d.code, message: d.message, retryable: d.retryable }); }
+      else { this.persistPartial(id); const d = describeError(e); this.dispatch(id, { type: "transport_error", code: d.code, message: d.message, retryable: d.retryable, keepApprovals: true }); }
     }
     if (this.disposed || r.ac !== ac) return;
     r.ac = null;
@@ -479,7 +480,7 @@ export class ChatController {
       try {
         const frames = attach(`/agent/v2/turns/stream?sessionId=${encodeURIComponent(id)}&after=${r.seq}`, ac.signal);
         if (await this.readFrames(id, frames, ac, true) === "terminal") return;
-        this.dispatch(id, r.gap ? { type: "replay_ended" } : { type: "stream_end" });
+        this.dispatch(id, r.gap ? { type: "replay_ended" } : { type: "stream_end", keepApprovals: true });
         return;
       } catch (e) {
         if (ac.signal.aborted) throw e;

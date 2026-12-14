@@ -116,6 +116,9 @@ export interface ChatState {
   usage: { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheCreationTokens: number } | null;
   tasks: TaskItem[];
   pendingApprovals: PendingApproval[];
+  /** Approvals of a turn whose attach-mode stream dropped while the core still runs it. Never shown or counted; only a
+   *  re-attach that resumes the same turn moves them back into `pendingApprovals`. */
+  parkedApprovals: PendingApproval[];
   /** The SDK session id off `init`: a decision is POSTed against it (the server checks tenancy on it). */
   sdkSessionId: string | null;
   workspaceTrust: WorkspaceTrustState | null;
@@ -133,7 +136,7 @@ export interface ChatState {
 export function initialState(sessionId: string): ChatState {
   return {
     sessionId, messages: [], hasMoreOlder: false, oldestSeq: null, phase: "idle", error: null, loadError: null, resolvedMode: null, model: null,
-    context: null, memory: null, usage: null, tasks: [], pendingApprovals: [], sdkSessionId: null, workspaceTrust: null, budget: null, queue: [], turnSeq: 0, turnWorkspaceRoot: null, applied: 0, ignored: 0,
+    context: null, memory: null, usage: null, tasks: [], pendingApprovals: [], parkedApprovals: [], sdkSessionId: null, workspaceTrust: null, budget: null, queue: [], turnSeq: 0, turnWorkspaceRoot: null, applied: 0, ignored: 0,
   };
 }
 
@@ -141,18 +144,21 @@ export type Action =
   | { type: "load"; messages: Message[]; hasMoreOlder: boolean }
   | { type: "prepend"; messages: Message[]; hasMoreOlder: boolean }
   | { type: "load_failed"; code: string; message: string }
-  | { type: "reattach"; id: string }
+  /** resume: the re-attach continues the same turn without a replay from 0 (see parkedApprovals). */
+  | { type: "reattach"; id: string; resume?: boolean }
   | { type: "reattach_cancel" }
   | { type: "marker"; kind: string; level: "info" | "warning" | "error"; text: string }
   | { type: "replay_ended" }
   | { type: "send"; id: string; text: string; /** Retry: drop the failed turn's bubbles first. */ replaceFailed?: boolean; /** The root the turn is sent with (pinned for approval scoping). */ workspaceRoot?: string }
   | { type: "events"; events: readonly AgentEvent[]; malformed?: number }
-  | { type: "stream_end" }
+  // keepApprovals: an attach-mode drop leaves the turn running on the core, so its approvals are parked (not counted)
+  // until a re-attach resumes that turn. Without it a drop is final and they are cleared.
+  | { type: "stream_end"; keepApprovals?: boolean }
   | { type: "abort_requested" }
   | { type: "aborted" }
   /** This client stopped reading a running turn (dispose): the half reply it showed is dropped, the turn keeps running. */
   | { type: "detach" }
-  | { type: "transport_error"; code: string; message: string; retryable: boolean }
+  | { type: "transport_error"; code: string; message: string; retryable: boolean; keepApprovals?: boolean }
   /** The stream died mid-reply: the text so far stays, labelled Interrupted. */
   | { type: "interrupted" }
   | { type: "dequeue" }
@@ -255,7 +261,7 @@ function startTurn(s: ChatState, id: string, text: string, workspaceRoot: string
   const oldest = messages.find((m) => m.seq !== undefined)?.seq ?? s.oldestSeq;
   return {
     ...s, messages, hasMoreOlder: s.hasMoreOlder || over, oldestSeq: over ? oldest : s.oldestSeq,
-    phase: "streaming", error: null, turnSeq: s.turnSeq + 1, turnWorkspaceRoot: workspaceRoot, applied: 0, ignored: 0, pendingApprovals: [], resolvedMode: null,
+    phase: "streaming", error: null, turnSeq: s.turnSeq + 1, turnWorkspaceRoot: workspaceRoot, applied: 0, ignored: 0, pendingApprovals: [], parkedApprovals: [], resolvedMode: null,
   };
 }
 
@@ -309,7 +315,9 @@ export function reduce(state: ChatState, action: Action): ChatState {
       const oldest = messages.find((m) => m.seq !== undefined)?.seq ?? state.oldestSeq;
       return {
         ...state, messages, hasMoreOlder: state.hasMoreOlder || over, oldestSeq: over ? oldest : state.oldestSeq,
-        phase: "streaming", error: null, turnSeq: state.turnSeq + 1, turnWorkspaceRoot: null, applied: 0, ignored: 0, pendingApprovals: [], resolvedMode: null,
+        // Only a re-attach that resumes the same turn takes back its parked approvals: a full replay re-sends them itself.
+        phase: "streaming", error: null, turnSeq: state.turnSeq + 1, turnWorkspaceRoot: null, applied: 0, ignored: 0, resolvedMode: null,
+        pendingApprovals: action.resume ? state.parkedApprovals : [], parkedApprovals: [],
       };
     }
     case "reattach_cancel": {
@@ -318,7 +326,7 @@ export function reduce(state: ChatState, action: Action): ChatState {
       const n = state.messages.length;
       const a = state.messages[n - 1];
       const messages = n > 0 && a.role === "assistant" && a.seq === undefined && a.parts.length === 0 ? state.messages.slice(0, n - 1) : state.messages;
-      return { ...state, messages, phase: "idle", pendingApprovals: [] };
+      return { ...state, messages, phase: "idle", pendingApprovals: [], parkedApprovals: [] };
     }
     case "marker": {
       const at = lastAssistantIndex(state.messages);
@@ -332,33 +340,35 @@ export function reduce(state: ChatState, action: Action): ChatState {
     case "replay_ended":
       // The replay closed without a terminal event (its tail was dropped): the reply is as complete as it will get.
       if (state.phase !== "streaming") return state;
-      return { ...state, phase: "idle", messages: finishLast(state.messages, "done"), pendingApprovals: [] };
+      return { ...state, phase: "idle", messages: finishLast(state.messages, "done"), pendingApprovals: [], parkedApprovals: [] };
     case "events":
       return applyEvents(state, action.events, action.malformed ?? 0);
     case "stream_end": {
       // The stream closed. A terminal event (result/error) already set the phase; anything else is a drop.
       if (state.phase !== "streaming") return state;
-      // The turn is over for this client, so its parked approvals can no longer be answered: like every other way a
-      // turn ends, they are dropped. Left in place they would hold the app-wide approval badge above zero for good.
+      // Without re-attach the turn is over for this client: its approvals can no longer be answered, so they are dropped
+      // (left in place they would hold the app-wide badge above zero for good). With keepApprovals they are parked.
       return {
         ...state, phase: "error", messages: finishLast(state.messages, "error"), pendingApprovals: [],
+        parkedApprovals: action.keepApprovals ? state.pendingApprovals : [],
         error: { code: "STREAM_ENDED", message: "The stream ended before the turn finished.", retryable: true },
       };
     }
     case "abort_requested":
       return state.phase === "streaming" ? { ...state, phase: "aborting" } : state;
     case "aborted":
-      return { ...state, phase: "idle", messages: finishLast(state.messages, "aborted"), pendingApprovals: [], queue: [] };
+      return { ...state, phase: "idle", messages: finishLast(state.messages, "aborted"), pendingApprovals: [], parkedApprovals: [], queue: [] };
     case "detach": {
       if (state.phase !== "streaming" && state.phase !== "aborting") return state;
       // The streaming bubble goes: a later re-attach replays the turn from its first event into a fresh bubble.
       const last = state.messages[state.messages.length - 1];
       const dropLast = last?.role === "assistant" && last.status === "streaming" && last.seq === undefined;
-      return { ...state, messages: dropLast ? state.messages.slice(0, -1) : state.messages, phase: "idle", error: null, pendingApprovals: [] };
+      return { ...state, messages: dropLast ? state.messages.slice(0, -1) : state.messages, phase: "idle", error: null, pendingApprovals: [], parkedApprovals: [] };
     }
     case "transport_error":
       return {
         ...state, phase: "error", messages: finishLast(state.messages, "error"), pendingApprovals: [],
+        parkedApprovals: action.keepApprovals ? state.pendingApprovals : [],
         error: { code: action.code, message: action.message, retryable: action.retryable },
       };
     case "interrupted":
@@ -508,12 +518,14 @@ function applyEvents(state: ChatState, batch: readonly AgentEvent[], malformed: 
       case "result":
         next.phase = "idle";
         next.pendingApprovals = [];
+        next.parkedApprovals = [];
         if (target && ev.costUsd !== null && Number.isFinite(ev.costUsd)) target.costUsd = ev.costUsd;
         if (target && target.status === "streaming") target.status = "done";
         break;
       case "error":
         next.phase = "error";
         next.pendingApprovals = [];
+        next.parkedApprovals = [];
         next.error = { code: ev.code, message: ev.message, retryable: ev.retryable };
         if (target && target.status === "streaming") target.status = "error";
         break;
