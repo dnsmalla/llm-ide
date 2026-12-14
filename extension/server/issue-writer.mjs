@@ -11,6 +11,7 @@ export const ISSUE_LIMITS = Object.freeze({ title: 255, body: 20_000, repo: 200 
 export const IDEM_TTL_MS = 10 * 60_000;
 const IDEM_MAX = 500;
 const API_BASE = Object.freeze({ github: 'https://api.github.com', gitlab: 'https://gitlab.com/api/v4' });
+const API_GRAPHQL = 'https://gitlab.com/api/graphql';
 export const WEB_ORIGIN = Object.freeze({ github: 'https://github.com', gitlab: 'https://gitlab.com' });
 export const NAME = Object.freeze({ github: 'GitHub', gitlab: 'GitLab' });
 const REPO_SHAPE = Object.freeze({
@@ -48,6 +49,23 @@ export function parseIssueWrite(op, body) {
     return { op, provider, repo, number, body: text };
   }
   return { op, provider, repo, number };
+}
+
+/** Checked parent/child relation: both are positive issue numbers in one repository. */
+export function parseIssueLink(body) {
+  const b = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
+  const provider = b.provider;
+  if (provider !== 'github' && provider !== 'gitlab') return invalid('provider', 'provider must be github or gitlab');
+  const repo = typeof b.repo === 'string' ? b.repo : '';
+  if (repo.length > ISSUE_LIMITS.repo || !REPO_SHAPE[provider].test(repo) || repo.split('/').some((s) => s === '.' || s === '..')) {
+    return invalid('repo', provider === 'github' ? 'repo must be owner/name' : 'repo must be a GitLab project path');
+  }
+  const parentNumber = b.parentNumber;
+  const childNumber = b.childNumber;
+  if (!Number.isSafeInteger(parentNumber) || parentNumber <= 0) return invalid('parentNumber', 'parentNumber must be a positive integer');
+  if (!Number.isSafeInteger(childNumber) || childNumber <= 0) return invalid('childNumber', 'childNumber must be a positive integer');
+  if (parentNumber === childNumber) return invalid('childNumber', 'an issue cannot be its own parent');
+  return { provider, repo, parentNumber, childNumber };
 }
 
 /** The one provider call for a checked write. Pure; the host never comes from the request. */
@@ -129,6 +147,108 @@ export async function createIssue({ userId, provider, repo, title, body: text, i
   const out = await onceForIdem(userId, w, () => callProvider(w, token));
   recordCreatedIssue(userId, w, out);
   return out;
+}
+
+/** Headers shared by the fixed-provider calls. No caller-supplied host or token path enters here. */
+function providerHeaders(provider, token, json = true) {
+  if (provider === 'gitlab') {
+    return { 'User-Agent': 'llm-ide-desktop', 'PRIVATE-TOKEN': token, ...(json ? { 'Content-Type': 'application/json' } : {}) };
+  }
+  return { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'llm-ide-desktop', Authorization: `Bearer ${token}`, ...(json ? { 'Content-Type': 'application/json' } : {}) };
+}
+
+function providerFailure(provider, status, data = {}) {
+  const f = mapProviderFailure(provider, status, data);
+  return { status: f.status, body: { error: { code: f.code, message: f.message } } };
+}
+
+async function readJson(response) {
+  return response.json().catch(() => ({}));
+}
+
+/** GitHub: resolve the child's numeric provider id, check the existing children, then add the sub-issue. */
+async function linkGithub(w, token) {
+  const base = `${API_BASE.github}/repos/${w.repo}/issues`;
+  const headers = providerHeaders('github', token);
+  const fetchPinned = makePinnedFetch();
+  try {
+    const childRes = await fetchPinned(`${base}/${w.childNumber}`, { headers: providerHeaders('github', token, false), signal: AbortSignal.timeout(15_000) });
+    const child = await readJson(childRes);
+    if (!childRes.ok) return providerFailure('github', childRes.status, child);
+    const childId = Number.isSafeInteger(child?.id) ? child.id : null;
+    if (!childId) return { status: 502, body: { error: { code: 'PROVIDER_ERROR', message: 'GitHub returned no issue id for the child.' } } };
+    const childrenRes = await fetchPinned(`${base}/${w.parentNumber}/sub_issues?per_page=100`, { headers: providerHeaders('github', token, false), signal: AbortSignal.timeout(15_000) });
+    const children = await readJson(childrenRes);
+    if (!childrenRes.ok) return providerFailure('github', childrenRes.status, children);
+    if (Array.isArray(children) && children.some((c) => c?.id === childId)) {
+      return { status: 200, body: { ok: true, provider: 'github', repo: w.repo, parentNumber: w.parentNumber, childNumber: w.childNumber, alreadyLinked: true } };
+    }
+    const res = await fetchPinned(`${base}/${w.parentNumber}/sub_issues`, { method: 'POST', headers, body: JSON.stringify({ sub_issue_id: childId }), signal: AbortSignal.timeout(15_000) });
+    const data = await readJson(res);
+    if (!res.ok) return providerFailure('github', res.status, data);
+    return { status: 200, body: { ok: true, provider: 'github', repo: w.repo, parentNumber: w.parentNumber, childNumber: w.childNumber, alreadyLinked: false } };
+  } catch {
+    return { status: 502, body: { error: { code: 'PROVIDER_UNREACHABLE', message: `${NAME.github} could not be reached. Check the connection and try again.` } } };
+  }
+}
+
+/** GitLab: resolve both issue IIDs to work-item global IDs, then add the child through the hierarchy mutation. */
+async function linkGitlab(w, token) {
+  const graphql = API_GRAPHQL;
+  const headers = providerHeaders('gitlab', token);
+  const fetchPinned = makePinnedFetch();
+  const query = `query IssueHierarchy($refs: [String!]!, $path: ID!) {
+  workItemsByReference(refs: $refs, contextNamespacePath: $path) {
+    nodes {
+      id iid
+      widgets { ... on WorkItemWidgetHierarchy { children(first: 100) { nodes { id iid } } } }
+    }
+  }
+}`;
+  const mutation = `mutation AddIssueChild($id: WorkItemID!, $childrenIds: [WorkItemID!]!) {
+  workItemHierarchyAddChildrenItems(input: {id: $id, childrenIds: $childrenIds}) {
+    addedChildren { id iid }
+    errors
+  }
+}`;
+  try {
+    const lookup = await fetchPinned(graphql, { method: 'POST', headers, body: JSON.stringify({ query, variables: { path: w.repo, refs: [`#${w.parentNumber}`, `#${w.childNumber}`] } }), signal: AbortSignal.timeout(15_000) });
+    const lookupData = await readJson(lookup);
+    if (!lookup.ok) return providerFailure('gitlab', lookup.status, lookupData);
+    if (Array.isArray(lookupData?.errors) && lookupData.errors.length) {
+      return { status: 400, body: { error: { code: 'PROVIDER_REJECTED', message: 'GitLab could not resolve the issue hierarchy.' } } };
+    }
+    const nodes = Array.isArray(lookupData?.data?.workItemsByReference?.nodes) ? lookupData.data.workItemsByReference.nodes : [];
+    const byIid = new Map(nodes.map((n) => [String(n?.iid ?? ''), n]).filter(([iid]) => iid !== ''));
+    const parent = byIid.get(String(w.parentNumber));
+    const child = byIid.get(String(w.childNumber));
+    const parentId = parent?.id;
+    const childId = child?.id;
+    if (typeof parentId !== 'string' || typeof childId !== 'string') {
+      return { status: 502, body: { error: { code: 'PROVIDER_ERROR', message: 'GitLab did not return both work item ids.' } } };
+    }
+    const children = (Array.isArray(parent?.widgets) ? parent.widgets : []).flatMap((w) => Array.isArray(w?.children?.nodes) ? w.children.nodes : []);
+    if (children.some((c) => c?.id === childId)) {
+      return { status: 200, body: { ok: true, provider: 'gitlab', repo: w.repo, parentNumber: w.parentNumber, childNumber: w.childNumber, alreadyLinked: true } };
+    }
+    const res = await fetchPinned(graphql, { method: 'POST', headers, body: JSON.stringify({ query: mutation, variables: { id: parentId, childrenIds: [childId] } }), signal: AbortSignal.timeout(15_000) });
+    const data = await readJson(res);
+    if (!res.ok) return providerFailure('gitlab', res.status, data);
+    const errors = data?.data?.workItemHierarchyAddChildrenItems?.errors;
+    if (Array.isArray(errors) && errors.length) {
+      return { status: 400, body: { error: { code: 'PROVIDER_REJECTED', message: 'GitLab refused the work-item hierarchy change.' } } };
+    }
+    return { status: 200, body: { ok: true, provider: 'gitlab', repo: w.repo, parentNumber: w.parentNumber, childNumber: w.childNumber, alreadyLinked: false } };
+  } catch {
+    return { status: 502, body: { error: { code: 'PROVIDER_UNREACHABLE', message: `${NAME.gitlab} could not be reached. Check the connection and try again.` } } };
+  }
+}
+
+/** Link an existing child issue under an existing parent. Callers own approval, repository-board checks and mapping. */
+export async function linkIssue({ provider, repo, parentNumber, childNumber, token }) {
+  const w = parseIssueLink({ provider, repo, parentNumber, childNumber });
+  if (w.error) return { status: 400, body: w };
+  return provider === 'github' ? linkGithub(w, token) : linkGitlab(w, token);
 }
 
 /**
