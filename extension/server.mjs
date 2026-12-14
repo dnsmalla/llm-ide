@@ -590,8 +590,8 @@ const isSelfHealRoute = (url) => { const p = String(url || '').split('?')[0]; re
 //          CHECK_UNKNOWN for an ended ask). The app runs only the loop's own approved Verify steps; the core relays text.
 //          A second run on a channel in use is 409 CHECK_CHANNEL_IN_USE. An older server ignores checkChannel.
 //   v182 — PUT /auth/me/workspace-trust with trusted:true needs the host's `x-llmide-host-approval` token for that exact
-//   v183 — additive (no new route). POST /kb/project/install-skills answers 404 { error: { code: 'PYTHON_MISSING', message } } when the kit's installer cannot run because python3 is not installed where the core runs (it was a 500 INSTALL_FAILED with the shell's text). The Settings client words it; nothing else changes.
 //          path when the desktop spawned the core (403 HOST_APPROVAL_REQUIRED otherwise). Other cores and untrust are unchanged.
+//   v183 — additive (no new route). POST /kb/project/install-skills answers 404 { error: { code: 'PYTHON_MISSING', message } } when the kit's installer cannot run because python3 is not installed where the core runs (it was a 500 INSTALL_FAILED with the shell's text). The Settings client words it; nothing else changes.
 const SERVER_API_VERSION = 183;
 // Every endpoint this server can serve. ENDPOINTS (below) is what /health
 // advertises: this list minus the paths of features LLMIDE_FEATURES disabled.
