@@ -11,8 +11,10 @@ export default function TrustGroup() {
   return (
     <div className="st-stack">
       <div className="st-stack"><span className="st-label">Tools</span><ToolPermissionsSection /></div>
-      {remote ? null : <BypassSkipSwitch />}
-      {remote ? null : <div className="st-stack"><span className="st-label">Folder trust</span><TrustedFolders /></div>}
+      {remote ? <p className="st-note">Bypass and folder trust are local-computer controls and are hidden in this server mode.</p> : <>
+        <BypassSkipSwitch />
+        <div className="st-stack"><span className="st-label">Folder trust</span><TrustedFolders /></div>
+      </>}
       <div className="st-stack"><span className="st-label">Extension sources</span><Allowlist /></div>
     </div>
   );
