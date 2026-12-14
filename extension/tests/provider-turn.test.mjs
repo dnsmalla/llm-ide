@@ -60,12 +60,10 @@ async function turn(s, over = {}, steps = [textStep('hi')]) {
   });
   return { evs, out, made, model };
 }
-test('the per-turn USD ceiling lowers the provider turn token cap (ADR 0026)', () => {
-  assert.equal(billableTokenCap('claude-sonnet-5-5', null, null), undefined, 'no cap means no ceiling');
-  assert.equal(billableTokenCap('claude-sonnet-5-5', 500, null), 500, 'the session cap alone');
-  const usd = billableTokenCap('claude-sonnet-5-5', 1_000_000, 0.001);
-  assert.ok(usd > 0 && usd < 1_000, `a USD ceiling must be tighter than the session cap: ${usd}`);
-  assert.equal(billableTokenCap('claude-sonnet-5-5', 100, 10), 100, 'the tighter of the two wins');
+test('the session cap is a plain billable-token ceiling; the USD ceiling is never folded into tokens (ADR 0026)', () => {
+  assert.equal(billableTokenCap(null), undefined, 'no cap means no ceiling');
+  assert.equal(billableTokenCap(-3), undefined, 'a non-positive cap is ignored');
+  assert.equal(billableTokenCap(500.7), 500, 'the session cap, floored');
 });
 
 test('a provider turn stops at the member\'s or project\'s remaining budget, as a Claude turn does (ADR 0026)', async () => {

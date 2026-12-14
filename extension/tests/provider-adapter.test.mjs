@@ -12,6 +12,7 @@ process.env.LLMIDE_JWT_SECRET = 'a'.repeat(48);
 process.env.LLMIDE_VAULT_KEY = 'b'.repeat(48);
 process.env.NODE_ENV = 'test';
 const { createChatModel, runToolTurn, mapStreamPart, toWireError, toLibraryTools } = await import('../providers/adapter/index.mjs');
+const { estimateTurnCostUsd } = await import('../kb/usage.mjs');
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const rec = (n) => fs.readFileSync(path.join(here, 'fixtures/provider-adapter', n), 'utf8');
@@ -195,6 +196,47 @@ test('maxBillableTokens stops between model calls, cleanly, with the totals of t
   assert.equal(evs.at(-1).type, 'result');
   assert.equal(evs.at(-1).stopReason, 'session_cap');
   assert.ok(ran <= 2);
+});
+
+// A tool hop with a large input and a small output: the shape where a token-equivalent of a USD ceiling would stop early.
+const bigInputHop = (id) => [
+  { type: 'stream-start', warnings: [] },
+  { type: 'tool-input-start', id, toolName: 'echo' }, { type: 'tool-input-delta', id, delta: '{}' }, { type: 'tool-input-end', id },
+  { type: 'tool-call', toolCallId: id, toolName: 'echo', input: '{}' },
+  { type: 'finish', finishReason: { unified: 'tool-calls', raw: 'tool_calls' }, usage: usage(100_000, 100) },
+];
+const echoTool = { name: 'echo', description: 'e', parameters: { type: 'object' }, execute: async () => ({}) };
+test('the USD ceiling is compared in dollars: a multi-hop turn with a large input is not stopped early', async () => {
+  const perHop = estimateTurnCostUsd('claude-sonnet-5-5', { inputTokens: 100_000, outputTokens: 100 });
+  assert.ok(perHop > 0, 'the estimate must price a hop');
+  const evs = [];
+  const out = await runToolTurn({
+    model: mockStream(bigInputHop('c1'), bigInputHop('c2'), bigInputHop('c3'), textStep('done')),
+    messages: [{ role: 'user', content: 'x' }], tools: [echoTool], onEvent: (e) => evs.push(e),
+    maxUsd: perHop * 10, pricingModel: 'claude-sonnet-5-5',
+  });
+  assert.equal(out.capStop, false);
+  assert.equal(out.steps, 4, 'all four model calls ran');
+  assert.equal(out.text, 'done');
+  assert.ok(!evs.some((e) => e.type === 'delta' && /Stopped/.test(e.text)));
+});
+
+test('a turn past its USD ceiling stops with the dollar reason, not the session token wording', async () => {
+  const perHop = estimateTurnCostUsd('claude-sonnet-5-5', { inputTokens: 100_000, outputTokens: 100 });
+  const evs = [];
+  const out = await runToolTurn({
+    model: mockStream(bigInputHop('c1'), bigInputHop('c2'), bigInputHop('c3'), textStep('never')),
+    messages: [{ role: 'user', content: 'x' }], tools: [echoTool], onEvent: (e) => evs.push(e),
+    maxUsd: perHop * 1.5, pricingModel: 'claude-sonnet-5-5',
+  });
+  assert.equal(out.capStop, true);
+  assert.equal(out.capKind, 'usd');
+  assert.equal(out.ok, true, 'a deliberate stop is not an error');
+  assert.equal(out.steps, 2, 'stopped after the hop that crossed the ceiling');
+  const stopText = evs.filter((e) => e.type === 'delta').map((e) => e.text).join('');
+  assert.match(stopText, /dollar budget/);
+  assert.doesNotMatch(stopText, /session token limit/);
+  assert.equal(evs.at(-1).stopReason, 'budget_usd');
 });
 
 test('a caller abort is still an abort, not a cap stop; an invalid cap is ignored', async () => {

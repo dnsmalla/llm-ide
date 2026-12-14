@@ -17,9 +17,16 @@ import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { redactWithKey } from '../../core/redact-secrets.mjs';
 import { assertProviderBaseUrl, privateProvidersAllowed } from '../../server/base-url-guard.mjs';
 import { makePinnedFetch, SsrfBlockedError } from '../../server/pinned-fetch.mjs';
+import { estimateTurnCostUsd } from '../../kb/usage.mjs';
 
 const MAX_TOOL_RESULT_CHARS = 20_000;
 export const DEFAULT_MAX_STEPS = 12;
+// Shared prefix so a caller that must not show the stop line (the Loop reply) can recognise it.
+export const CAP_STOP_PREFIX = '\n\nStopped: ';
+const CAP_STOP_TEXT = {
+  usd: `${CAP_STOP_PREFIX}this turn reached its dollar budget (the limit is approximate to one reply). Raise the budget to continue.`,
+  tokens: `${CAP_STOP_PREFIX}this chat reached its session token limit (the limit is approximate to one reply). Raise the limit to continue.`,
+};
 
 /**
  * A chat model for an OpenAI-compatible endpoint.
@@ -161,7 +168,7 @@ export function toWireError(err, { apiKey } = {}) {
  * @param {AbortSignal} [o.signal]
  * @param {string} [o.apiKey]  only used to redact error text
  */
-export async function runToolTurn({ model, system, messages, tools = [], maxSteps = DEFAULT_MAX_STEPS, maxOutputTokens, temperature, onEvent, signal, apiKey, maxBillableTokens }) {
+export async function runToolTurn({ model, system, messages, tools = [], maxSteps = DEFAULT_MAX_STEPS, maxOutputTokens, temperature, onEvent, signal, apiKey, maxBillableTokens, maxUsd, pricingModel }) {
   const started = Date.now();
   const state = { open: new Map(), next: 0 };
   const totals = { inputTokens: 0, outputTokens: 0 };
@@ -173,6 +180,10 @@ export async function runToolTurn({ model, system, messages, tools = [], maxStep
   // Session cap (K1 P6b): what is left of the chat's billable tokens. Checked between model calls, so
   // the overshoot is bounded by one call; the stop is a clean end, not an error.
   const cap = Number.isSafeInteger(maxBillableTokens) && maxBillableTokens > 0 ? maxBillableTokens : 0;
+  // The per-turn dollar ceiling is compared in dollars (the estimate at the model's input and output prices),
+  // never as tokens: a multi-hop turn with a large input and a small output must not stop at the output rate.
+  const usdCap = Number.isFinite(maxUsd) && maxUsd > 0 && typeof pricingModel === 'string' ? maxUsd : 0;
+  let capKind = null;   // 'usd' | 'tokens' when a ceiling stopped the turn
   let capStop = false;
   const ctl = new AbortController();
   const relay = () => ctl.abort();
@@ -193,7 +204,8 @@ export async function runToolTurn({ model, system, messages, tools = [], maxStep
     for await (const part of result.fullStream) {
       if (part.type === 'finish-step') {
         steps += 1; totals.inputTokens += part.usage?.inputTokens || 0; totals.outputTokens += part.usage?.outputTokens || 0;
-        if (cap && !capStop && totals.inputTokens + totals.outputTokens >= cap) { capStop = true; ctl.abort(); }
+        if (!capStop && usdCap && estimateTurnCostUsd(pricingModel, totals) >= usdCap) { capStop = true; capKind = 'usd'; ctl.abort(); }
+        else if (!capStop && cap && totals.inputTokens + totals.outputTokens >= cap) { capStop = true; capKind = 'tokens'; ctl.abort(); }
       }
       if (part.type === 'text-delta') text += part.text || '';
       if (part.type === 'finish') finishReason = part.finishReason ?? null;
@@ -216,12 +228,12 @@ export async function runToolTurn({ model, system, messages, tools = [], maxStep
   signal?.removeEventListener?.('abort', relay);
   if (capStop && !signal?.aborted) {
     ok = true; failure = null;
-    onEvent({ type: 'delta', text: '\n\nStopped: this chat reached its session token limit (the limit is approximate to one reply). Raise the limit to continue.' });
-    finishReason = 'session_cap';
+    onEvent({ type: 'delta', text: CAP_STOP_TEXT[capKind] });
+    finishReason = capKind === 'usd' ? 'budget_usd' : 'session_cap';
   }
   if (ok) {
     onEvent({ type: 'result', subtype: finishReason === 'length' ? 'error_max_tokens' : 'success', costUsd: null,
       numTurns: steps, durationMs: Date.now() - started, sessionId: null, stopReason: finishReason });
   }
-  return { ok, text, steps, finishReason, usage: totals, failure, capStop };
+  return { ok, text, steps, finishReason, usage: totals, failure, capStop, capKind };
 }

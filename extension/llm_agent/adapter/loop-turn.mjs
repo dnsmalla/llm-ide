@@ -8,22 +8,22 @@
 // never import the Agent SDK, so the adapter path loads without it.
 //
 // The USD budget is the Claude step's (turn/turn-budget.mjs resolveMaxBudgetUsd, lowered by `remainingRunUsd`),
-// turned into a billable-token ceiling at the model's estimated output rate (kb/usage.mjs estimateTurnCostUsd, the
-// same estimate the caps read); the reply is the model's last text, after its last tool call, as on Claude.
+// compared in dollars after each model call (runToolTurn `maxUsd`, estimated with kb/usage.mjs estimateTurnCostUsd);
+// the reply is the model's last text, after its last tool call, as on Claude.
 
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { randomUUID } from 'node:crypto';
 import { getDb } from '../../kb/db.mjs';
-import { recordRateLimits, estimateTurnCostUsd } from '../../kb/usage.mjs';
+import { recordRateLimits } from '../../kb/usage.mjs';
 import { resolveMaxBudgetUsd } from '../turn/turn-budget.mjs';
 import { redactWithKey } from '../../core/redact-secrets.mjs';
 import { neutralizePromptFences } from '../../core/utils.mjs';
 import { buildLoopSkillsText } from '../../core/prompt-framing.mjs';
 import { resolveLanguage } from '../../providers/runtime.mjs';
 import { resolveCustomProviderDispatch } from '../../providers/providers.mjs';
-import { createChatModel, runToolTurn } from '../../providers/adapter/index.mjs';
+import { createChatModel, runToolTurn, CAP_STOP_PREFIX } from '../../providers/adapter/index.mjs';
 import { listConnectionModels } from '../../providers/provider-models.mjs';
 import { getConnection, getSettings } from '../../server/provider-connections.mjs';
 import { readSkillInstructions } from '../skills/index.mjs';
@@ -440,13 +440,11 @@ export async function runProviderLoopAgent(
   }));
 
   const safeMessage = neutralizePromptFences(String(message ?? '')).slice(0, MAX_LOOP_MESSAGE_CHARS);
-  // The same USD budget as the Claude step, as a billable-token ceiling (checked between model calls).
+  // The same USD budget as the Claude step, compared in dollars after each model call (runToolTurn).
   let maxBudgetUsd;
   try { maxBudgetUsd = budget(userId, model, { provider, projectId }); }
   catch (err) { throw Object.assign(coded('BUDGET_UNAVAILABLE', 'The spend budget could not be read, so the run was refused.'), { cause: err }); }
   if (Number.isFinite(remainingRunUsd) && remainingRunUsd > 0) maxBudgetUsd = maxBudgetUsd == null ? remainingRunUsd : Math.min(maxBudgetUsd, remainingRunUsd);
-  const usdPerToken = estimateTurnCostUsd(model, { outputTokens: 1_000_000 }) / 1_000_000;
-  const maxBillableTokens = maxBudgetUsd != null && usdPerToken > 0 ? Math.max(1, Math.floor(maxBudgetUsd / usdPerToken)) : undefined;
   const totals = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0 };
   let lastError = null;
   // The model's last text: what it says after its last tool call (Claude's step reply is the last assistant message).
@@ -454,7 +452,7 @@ export async function runProviderLoopAgent(
   const sink = (ev) => {
     if (ev.type === 'tool_use_start') lastText = '';
     // The adapter's session-cap line is a chat's wording; the step reports the budget stop as its result instead.
-    if (ev.type === 'delta' && typeof ev.text === 'string' && !ev.text.includes('session token limit')) lastText += ev.text;
+    if (ev.type === 'delta' && typeof ev.text === 'string' && !ev.text.startsWith(CAP_STOP_PREFIX)) lastText += ev.text;
     if (ev.type === 'usage') {
       totals.inputTokens += ev.inputTokens; totals.outputTokens += ev.outputTokens;
       totals.cacheReadTokens += ev.cacheReadTokens; totals.cacheCreationTokens += ev.cacheCreationTokens;
@@ -500,7 +498,7 @@ export async function runProviderLoopAgent(
       onEvent: sink,
       signal: stepAc.signal,
       apiKey: dispatch.apiKey,
-      maxBillableTokens,
+      maxUsd: maxBudgetUsd, pricingModel: model,
     });
   } catch (err) {
     if (err && typeof err === 'object') err.partialUsage = partial();

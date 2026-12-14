@@ -7,12 +7,12 @@
 // classic loop keeps serving these providers exactly as before.
 //
 // Known differences from a Claude turn: no SDK session to resume (the caller sends the history), no compaction, and
-// the USD ceiling (the same budget a Claude turn gets, plus the client's per-turn ceiling) is turned into a
-// billable-token ceiling at the model's estimated output rate (ADR 0026).
+// the USD ceiling (the same budget a Claude turn gets, plus the client's per-turn ceiling) is compared in dollars
+// after each model call, at the model's estimated input and output prices (ADR 0026).
 
 import { randomUUID } from 'node:crypto';
 import { getDb } from '../../kb/db.mjs';
-import { recordUsage, flagQuota, recordRateLimits, estimateTurnCostUsd } from '../../kb/usage.mjs';
+import { recordUsage, flagQuota, recordRateLimits } from '../../kb/usage.mjs';
 import { recordActivity } from '../../kb/activity.mjs';
 import { logger } from '../../core/logger.mjs';
 import { redactWithKey } from '../../core/redact-secrets.mjs';
@@ -70,18 +70,11 @@ function userContent(kit) {
 }
 
 /**
- * The turn's billable-token ceiling: the session cap, lowered by a per-turn USD ceiling at the model's estimated
- * output rate. `null`/undefined means no ceiling. The estimate is deliberately the same one the ledger and the Loop
- * adapter use; it is a guard against a runaway turn, not a billing statement.
+ * The turn's session cap in billable tokens (a token comparison, checked between model calls). `null`/undefined
+ * means no ceiling. The per-turn USD ceiling is not folded in here: runToolTurn compares it in dollars.
  */
-export function billableTokenCap(model, maxBillableTokens, maxTurnUsd) {
-  const caps = [];
-  if (Number.isFinite(maxBillableTokens) && maxBillableTokens > 0) caps.push(Math.floor(maxBillableTokens));
-  if (Number.isFinite(maxTurnUsd) && maxTurnUsd > 0) {
-    const usdPerToken = estimateTurnCostUsd(model, { outputTokens: 1_000_000 }) / 1_000_000;
-    if (usdPerToken > 0) caps.push(Math.max(1, Math.floor(maxTurnUsd / usdPerToken)));
-  }
-  return caps.length ? Math.min(...caps) : undefined;
+export function billableTokenCap(maxBillableTokens) {
+  return Number.isFinite(maxBillableTokens) && maxBillableTokens > 0 ? Math.floor(maxBillableTokens) : undefined;
 }
 
 /**
@@ -257,7 +250,7 @@ export async function runProviderTurn({
       system: systemFor({ model: active.model, connName: conn.name, workspaceRoot: agentContext?.workspaceRoot, toolNames: tools.map((t) => t.name), parts: kit.systemParts }),
       messages: [...(compress ? compressHistory(cleanHistory(history)).messages : cleanHistory(history)), { role: 'user', content: userContent(kit) }],
       tools, maxOutputTokens: MAX_OUTPUT_TOKENS, onEvent: sink, signal, apiKey: dispatch.apiKey,
-      maxBillableTokens: billableTokenCap(active.model, maxBillableTokens, turnUsd),
+      maxBillableTokens: billableTokenCap(maxBillableTokens), maxUsd: turnUsd, pricingModel: active.model,
     });
   } finally {
     signal?.removeEventListener?.('abort', onAbort);
