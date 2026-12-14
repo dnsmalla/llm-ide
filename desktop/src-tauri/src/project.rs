@@ -420,9 +420,17 @@ fn is_mount_point(_dir: &Path) -> bool {
     true
 }
 
-/// A Linux volume path whose mount directory is absent or not a mount point: nothing is mounted there.
+/// A Linux volume path whose mount directory is unmounted (see `unmounted_at`).
 fn linux_volume_unmounted(path: &Path) -> bool {
-    linux_mount_dir(path).is_some_and(|mount| !is_mount_point(&mount))
+    linux_mount_dir(path).is_some_and(|mount| unmounted_at(&mount))
+}
+
+/// True when nothing is mounted at `mount`: the directory is absent, or it is not a mount point and is empty.
+/// A plain folder with projects in it (e.g. `/mnt/work` on the root disk) is not unmounted: its projects are
+/// real. An unmounted mount point is normally an empty directory, so the empty test is what tells them apart.
+fn unmounted_at(mount: &Path) -> bool {
+    !mount.exists()
+        || (!is_mount_point(mount) && std::fs::read_dir(mount).map(|mut d| d.next().is_none()).unwrap_or(false))
 }
 
 /// The stored root as the list shows it: control characters removed. `forget_recent_in` matches against this too.
@@ -661,6 +669,19 @@ mod tests {
         fs::create_dir(&inner).unwrap();
         assert!(!is_mount_point(&inner));
         assert!(!is_mount_point(&base.join("absent")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_plain_folder_is_unmounted_only_when_it_is_absent_or_empty() {
+        let base = scratch("unmounted-at");
+        let full = base.join("full");
+        fs::create_dir_all(full.join("proj")).unwrap();
+        let empty = base.join("empty");
+        fs::create_dir(&empty).unwrap();
+        assert!(!unmounted_at(&full), "a plain folder with projects is not unmounted");
+        assert!(unmounted_at(&empty), "an empty plain folder reads as an unmounted mount point");
+        assert!(unmounted_at(&base.join("absent")));
     }
 
     #[cfg(unix)]
