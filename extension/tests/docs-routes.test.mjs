@@ -572,7 +572,12 @@ test('R-020 #6: a new project is written through to team.yaml, and a failed writ
     fs.writeFileSync(path.join(dir2, 'team.yaml'), 'members:\n  - not a map\n');
     const bad = await call(u, 'POST', '/kb/projects/register', { id: 'proj-yaml-b', root: makeProject() }, null, dir2);
     assert.equal(bad.statusCode, 500);
+    assert.equal(bad.json().error.code, 'INTERNAL_ERROR');
     assert.equal(getProject(kb.getDb(), 'proj-yaml-b'), null, 'the project row was rolled back');
+    // The router keeps dispatching when the handler returns false/undefined, so a handled failure must return true.
+    const req = makeReq({ method: 'POST', url: '/kb/projects/register', body: { id: 'proj-yaml-c', root: makeProject() }, user: { id: u } });
+    const handled = await handleProjectRegister(req, makeRes(), { userId: u, url: '/kb/projects/register', dir: dir2 });
+    assert.equal(handled, true);
     fs.rmSync(dir2, { recursive: true, force: true });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

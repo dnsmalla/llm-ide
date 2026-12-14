@@ -85,7 +85,10 @@ export async function handleProjectRegister(req, res, ctx) {
             db.prepare('DELETE FROM project_members WHERE project_id = ?').run(stored.id);
             db.prepare('DELETE FROM projects WHERE id = ?').run(stored.id);
           })();
-          return fail(res, 500, 'INTERNAL_ERROR', 'Could not write team.yaml; the project registration was rolled back');
+          // fail() only maps errors to responses, and returning its undefined would make the router keep dispatching
+          // after this response was sent; answer directly and report the request as handled.
+          sendJSON(res, 500, { error: { code: 'INTERNAL_ERROR', message: 'Could not write team.yaml; the project registration was rolled back' } });
+          return true;
         }
       }
     }
