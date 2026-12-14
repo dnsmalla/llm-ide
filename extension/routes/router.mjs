@@ -581,10 +581,11 @@ export async function handleKB(req, res) {
         sendJSON(res, 400, { error: { code: 'VALIDATION_FAILED', message: 'provider must be github or gitlab' } });
         return true;
       }
+      let token;
       try {
         // The Mac passes its stored token; the desktop keeps the token in the vault only and sends no body
         // token, so fall back to the vault's <provider>.token rather than demanding a credential from the page.
-        const token = body.token || getSecret(kb.getDb(), userId, `${provider}.token`) || undefined;
+        token = body.token || getSecret(kb.getDb(), userId, `${provider}.token`) || undefined;
         const index = provider === 'gitlab' ? indexGitlabIssues : indexGithubIssues;
         const result = await index(userId, {
           repo: body.repo,
@@ -593,7 +594,9 @@ export async function handleKB(req, res) {
         });
         sendJSON(res, 200, { ok: true, ...result });
       } catch (err) {
-        sendJSON(res, 400, { error: { code: `${provider.toUpperCase()}_INDEX_FAILED`, message: err.message } });
+        // A private repo without a token reads as "not found"; name the missing token (an SSH core has its own vault).
+        const hint = token || !/auth failed|not found|no access/i.test(err.message) ? '' : ` No ${provider === 'gitlab' ? 'GitLab' : 'GitHub'} token is saved on this core: add one in Settings → Repositories.`;
+        sendJSON(res, 400, { error: { code: `${provider.toUpperCase()}_INDEX_FAILED`, message: err.message + hint } });
       }
       return true;
     }
