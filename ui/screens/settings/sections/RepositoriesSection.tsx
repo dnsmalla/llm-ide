@@ -198,6 +198,10 @@ export default function RepositoriesSection() {
       setVisible(false);
       setCliNote(cliLoginNoteOf(body));
       setStatus(gitCredentialStatus(true, await storeGitCredential(value), provider.id, tokenHost));
+      // Kept on this Mac too, so the next core this app connects to (local or SSH) gets it without pasting again.
+      // A failure is shown: a stale keychain copy would later be restored into a fresh core.
+      await host.rememberRepoToken?.({ ...gitArgs, token: value }).catch((e: unknown) =>
+        setError(`Saved, but not kept on this Mac for other servers: ${sourcesError(e)}`));
     } catch (e) {
       setError(sourcesError(e));
     } finally {
@@ -235,6 +239,9 @@ export default function RepositoriesSection() {
     setStatus(null);
     setCliNote(null);
     try {
+      // Forgotten on this Mac first: if that fails, the core keeps its token too, so a later restore cannot bring
+      // a cleared token back.
+      await host.forgetRepoToken?.({ provider: provider.id });
       const body = await call(client, "POST", "/auth/me/secrets", { key: provider.tokenKey, value: null });
       loadSecrets();
       setMemoryTokens((m) => ({ ...m, [provider.id]: null }));

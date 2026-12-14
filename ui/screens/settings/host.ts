@@ -294,6 +294,9 @@ export interface SettingsHost {
    */
   saveGitCredential?(args: { provider: "github" | "gitlab"; baseUrl?: string; token: string }): Promise<{ stored: boolean; reason?: string }>;
   eraseGitCredential?(args: { provider: "github" | "gitlab"; baseUrl?: string }): Promise<{ stored: boolean; reason?: string }>;
+  /** Keeps the saved token in this Mac's keychain, so the host can restore it into the next core it connects to. */
+  rememberRepoToken?(args: { provider: "github" | "gitlab"; baseUrl?: string; token: string }): Promise<void>;
+  forgetRepoToken?(args: { provider: "github" | "gitlab" }): Promise<void>;
   /** Active project folder, if the shell has one. */
   activeProjectPath?(): string | null;
   notesFolderPath?(): Promise<string | null>;

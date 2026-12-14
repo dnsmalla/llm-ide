@@ -258,6 +258,9 @@ export const SSH_MAC_LOCAL_ADMITTED: ReadonlyMap<string, string> = new Map([
   ["local_login_forget", "saved login kept in this Mac's keychain, released only to the verified SSH forward"],
   // Admitted before this list existed (through the git_ prefix); removing it would break saving a repository token.
   ["git_credential_save", "a no-op in ssh mode: the host reports skipped (ssh) and never touches this Mac's keychain; admitted so saving a token does not throw"],
+  ["repo_token_remember", "the repository token is kept in this Mac's keychain so the next core gets it; nothing is sent"],
+  ["repo_token_forget", "clears the repository token kept in this Mac's keychain; nothing is sent"],
+  ["repo_token_restore", "reads this Mac's keychain and sends the token only to the verified SSH forward's core, never to the webview"],
   ["git_credential_erase", "a no-op in ssh mode: the host reports skipped (ssh) and never touches this Mac's keychain; admitted so erasing a token does not throw"],
   // The Terminal panel reads its feature toggle and consent on this Mac before it starts a shell. Ssh mode then spawns on
   // the server, and these two only report or re-arm this Mac's consent, so the panel must not be blocked by them.

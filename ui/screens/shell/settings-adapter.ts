@@ -292,6 +292,12 @@ export function createSettingsEnv(d: SettingsAdapterDeps): SettingsEnv {
         async eraseGitCredential(args) {
           return decodeGitCredential(await d.invoke<unknown>("git_credential_erase", { provider: args.provider, baseUrl: args.baseUrl }));
         },
+        async rememberRepoToken(args) {
+          await d.invoke<unknown>("repo_token_remember", { provider: args.provider, baseUrl: args.baseUrl, token: args.token });
+        },
+        async forgetRepoToken(args) {
+          await d.invoke<unknown>("repo_token_forget", { provider: args.provider });
+        },
         async rebuildFeatures(features) {
           if (await loopWorkRunning()) return { started: false, message: LOOP_BUSY_RESTART };
           const raw = await d.invoke<unknown>("feature_rebuild", { features });

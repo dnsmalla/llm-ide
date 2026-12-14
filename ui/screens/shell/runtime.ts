@@ -53,8 +53,18 @@ coreStatusStore.subscribe(() => {
   if (!st || st.state !== "ready") return;
   const key = `${st.url}#${st.restarts}`;
   if (lastBind !== "" && key !== lastBind) core.republishAccessToken();
+  if (key !== lastBind) restoreRepoTokens(st.mode);
   lastBind = key;
 });
+
+/**
+ * Save once, reuse everywhere: a token saved in Settings → Repositories is kept in this Mac's keychain, and every
+ * new core (local or SSH) that lacks it gets it from the host. Best effort and silent; the token never reaches here.
+ */
+function restoreRepoTokens(mode: string | undefined): void {
+  if (!isHostAvailable() || mode === "remote") return;
+  for (const provider of ["github", "gitlab"] as const) void invokeHost("repo_token_restore", { provider }).catch(() => undefined);
+}
 
 /** Error text for a failed core call, explained by the last known core status (see core-explain.ts). */
 export function describeCoreError(e: unknown, fallback?: string): string {
