@@ -43,12 +43,14 @@ const MAX_TOOL_OUTPUT_CHARS = 30_000;
 const MAX_READ_BYTES = 5 * 1024 * 1024;
 const MAX_GREP_FILE_BYTES = 1024 * 1024;
 const MAX_WALK_FILES = 5000;
+// Directories count too: a tree of many empty folders has no files to cap.
+const MAX_WALK_DIRS = 20_000;
 const MAX_RESULTS = 200;
 const MAX_LINE_CHARS = 2000;
-// Grep runs model-written regexes on the core's one event loop: a per-file limit stops a catastrophic
-// pattern, and the wall-clock deadline stops a huge tree from holding the core for minutes.
+// Grep and Glob walk on the core's one event loop: the per-file regex limit stops a catastrophic
+// pattern, and the walk deadline stops a huge tree from holding the core for minutes.
 const GREP_REGEX_TIMEOUT_MS = 500;
-const GREP_DEADLINE_MS = 10_000;
+const WALK_DEADLINE_MS = 10_000;
 const SKIP_DIRS = new Set(['node_modules', '.git']);
 const DENIED_LIMIT = 50;
 // Compiled once; the regex is the vm context's `re`, so vm's timeout can interrupt it.
@@ -89,12 +91,23 @@ function globMatcher(glob) {
   return (rel) => re.test(rel) || (bare && re.test(path.posix.basename(rel)));
 }
 
+function walkBudget(deadlineMs) {
+  return { deadline: Date.now() + deadlineMs, dirs: 0, stopped: false };
+}
+
+function stopNote(deadlineMs) {
+  return `[search stopped after ${deadlineMs / 1000} s; these are the hits so far]`;
+}
+
 // Regular files under `dir`, never through a symlink, never under node_modules/.git, never a denied (secret) path.
-function* walkFiles(dir) {
+// The deadline is checked per directory and per file; `budget.stopped` says the walk ended on time, not by completing.
+function* walkFiles(dir, budget) {
   const stack = [dir];
   let seen = 0;
-  while (stack.length && seen < MAX_WALK_FILES) {
+  while (stack.length && seen < MAX_WALK_FILES && budget.dirs < MAX_WALK_DIRS) {
+    if (Date.now() >= budget.deadline) { budget.stopped = true; return; }
     const cur = stack.pop();
+    budget.dirs += 1;
     let entries;
     try { entries = fs.readdirSync(cur, { withFileTypes: true }); } catch { continue; }
     for (const e of entries) {
@@ -106,6 +119,7 @@ function* walkFiles(dir) {
         seen += 1;
         yield abs;
         if (seen >= MAX_WALK_FILES) return;
+        if (Date.now() >= budget.deadline) { budget.stopped = true; return; }
       }
     }
   }
@@ -133,7 +147,7 @@ export async function runProviderLoopAgent(
     outputSchema = null, planOnly = false, runChecks = null,
     projectId = null, budget = resolveMaxBudgetUsd, remainingRunUsd = null,
   } = {},
-  { readSkill = readSkillInstructions, db = null, fetchImpl, chatFetch, modelFor } = {},
+  { readSkill = readSkillInstructions, db = null, fetchImpl, chatFetch, modelFor, walkDeadlineMs = WALK_DEADLINE_MS } = {},
 ) {
   if (typeof root !== 'string' || !root) throw new Error('root is required');
   const roots = [root, ...(Array.isArray(extraRoots) ? extraRoots : [])];
@@ -275,11 +289,14 @@ export async function runProviderLoopAgent(
         const dir = input.path ? absOf(String(input.path)) : root;
         const match = globMatcher(String(input.pattern));
         const hits = [];
-        for (const abs of walkFiles(dir)) {
+        const budget = walkBudget(walkDeadlineMs);
+        for (const abs of walkFiles(dir, budget)) {
           if (match(path.relative(dir, abs).split(path.sep).join('/'))) hits.push(displayPath(abs));
           if (hits.length >= MAX_RESULTS) break;
         }
-        return hits.sort().join('\n') || 'No files matched.';
+        const out = hits.sort();
+        if (budget.stopped) out.push(stopNote(walkDeadlineMs));
+        return out.join('\n') || 'No files matched.';
       },
     },
     Grep: {
@@ -299,11 +316,9 @@ export async function runProviderLoopAgent(
         const globs = typeof input.glob === 'string' ? input.glob.trim().split(/\s+/).filter(Boolean).map(globMatcher) : [];
         // One context per call: the regex runs under GREP_REGEX_TIMEOUT_MS per file, so a catastrophic pattern cannot block the core.
         const ctx = vm.createContext({ re, lines: [], limit: 0 });
-        const deadline = Date.now() + GREP_DEADLINE_MS;
+        const budget = walkBudget(walkDeadlineMs);
         const hits = [];
-        let cutShort = false;
-        for (const abs of walkFiles(dir)) {
-          if (Date.now() > deadline) { cutShort = true; break; }
+        for (const abs of walkFiles(dir, budget)) {
           if (globs.length && !globs.some((m) => m(path.relative(dir, abs).split(path.sep).join('/')))) continue;
           let text;
           try {
@@ -323,7 +338,7 @@ export async function runProviderLoopAgent(
           for (const i of matched) hits.push(`${displayPath(abs)}:${i + 1}: ${lines[i].slice(0, 300)}`);
           if (hits.length >= MAX_RESULTS) break;
         }
-        if (cutShort) hits.push(`[search stopped after ${GREP_DEADLINE_MS / 1000} s; these are the hits so far]`);
+        if (budget.stopped) hits.push(stopNote(walkDeadlineMs));
         return hits.join('\n') || 'No matches.';
       },
     },

@@ -191,3 +191,16 @@ test('the step keeps the Claude step\'s USD budget: it stops at the ceiling with
   const ok = await step(s, script(textStep('fine')), { budget: () => null, remainingRunUsd: null });
   assert.equal(ok.resultSubtype, 'success', 'no cap at all: the step runs');
 });
+
+test('Glob stops at the walk deadline and says so, without listing files past it', async () => {
+  const s = setup();
+  fs.writeFileSync(path.join(s.root, 'a.txt'), 'x\n');
+  const m = script(toolStep('g1', 'Glob', { pattern: '*.txt' }), textStep('listed'));
+  // walkDeadlineMs: 0 makes the deadline already past, so the walk must stop before it lists anything.
+  await runProviderLoopAgent({
+    message: 'list the text files', skills: [], root: s.root, userId: s.userId, model: MODEL, provider: s.provider,
+  }, { db: s.db, fetchImpl: s.fetchImpl, modelFor: () => m, walkDeadlineMs: 0 });
+  const sentBack = JSON.stringify(m.doStreamCalls[1].prompt);
+  assert.match(sentBack, /search stopped after 0 s; these are the hits so far/);
+  assert.ok(!sentBack.includes('a.txt'), 'no file is listed once the deadline has passed');
+});
