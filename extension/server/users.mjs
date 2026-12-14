@@ -65,6 +65,9 @@ function validatePassword(pw) {
   if (typeof pw !== 'string') throw errValidation('Password must be a string');
   if (pw.length < MIN_PASSWORD) throw errValidation(`Password must be at least ${MIN_PASSWORD} characters`);
   if (pw.length > MAX_PASSWORD) throw errValidation(`Password too long`);
+  // bcrypt silently hashes only the first 72 BYTES, so a longer password would match its own prefix.
+  // Checked here (new passwords only), not at login, so existing accounts can still sign in.
+  if (Buffer.byteLength(pw, 'utf8') > 72) throw errValidation('Password is too long (72 bytes at most)');
 }
 
 function validateEmail(email) {

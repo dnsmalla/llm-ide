@@ -579,6 +579,17 @@ test('POST /auth/me/password and /auth/me/delete are throttled per user (burst 5
   }
 });
 
+test('registration refuses a password over 72 UTF-8 bytes; 72 bytes exactly is accepted', async () => {
+  // bcrypt only hashes the first 72 bytes, so a longer password would compare equal to its prefix.
+  const kana = 'あ'.repeat(25); // 25 characters but 75 bytes
+  const tooLong = await callAuth({ method: 'POST', url: '/auth/register', body: { email: uniqueEmail(), password: kana } });
+  assert.equal(tooLong.statusCode, 400, tooLong._body);
+  assert.equal(tooLong.json().error.code, 'VALIDATION_FAILED');
+  assert.match(tooLong.json().error.message, /72 bytes at most/);
+  const exact = await callAuth({ method: 'POST', url: '/auth/register', body: { email: uniqueEmail(), password: 'a'.repeat(72) } });
+  assert.equal(exact.statusCode, 201, exact._body);
+});
+
 test('vault secrets: set → list → delete roundtrip; unknown key refused', async () => {
   const { user } = await registerAndLogin();
   const u = { id: user.id };
