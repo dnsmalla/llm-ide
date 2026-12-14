@@ -16,6 +16,18 @@ export interface SystemPageProps {
   onOpenCodeGraph: () => void;
 }
 
+/** First reconnect delay of the /kb/os/stream loop, and the value it resets to after an event. */
+export const STREAM_RETRY_MIN_MS = 2000;
+export const STREAM_RETRY_MAX_MS = 30000;
+
+/**
+ * Next reconnect delay: doubles up to the cap. A refused stream (404 `feature_disabled`) never delivers an
+ * event, so a fixed 2 s retry would hammer the core forever; the backoff keeps that cheap.
+ */
+export function nextStreamRetryDelay(current: number): number {
+  return Math.min(current * 2, STREAM_RETRY_MAX_MS);
+}
+
 export default function SystemPage({ active, projectRoot, onOpenCodeGraph }: SystemPageProps): ReactNode {
   const hostEl = useRef<HTMLDivElement>(null);
   const view = useRef<OsViewHandle | null>(null);
@@ -37,24 +49,25 @@ export default function SystemPage({ active, projectRoot, onOpenCodeGraph }: Sys
         let stopped = false;
         void (async () => {
           onStatus("connecting");
+          let delay = STREAM_RETRY_MIN_MS;
           while (!stopped) {
             try {
               let first = true;
               for await (const ev of core.stream("/kb/os/stream", { signal: ctl.signal })) {
                 if (stopped) break;
                 onStatus("live");
+                // A received event proves the stream works, so the next outage starts again at the minimum.
+                delay = STREAM_RETRY_MIN_MS;
                 if (!first || ev.event !== "hello") onChange();
                 first = false;
               }
-              if (!stopped) {
-                onStatus("reconnecting");
-                await new Promise((r) => setTimeout(r, 2000));
-              }
             } catch {
               if (stopped) break;
-              onStatus("reconnecting");
-              await new Promise((r) => setTimeout(r, 2000));
             }
+            if (stopped) break;
+            onStatus("reconnecting");
+            await new Promise((r) => setTimeout(r, delay));
+            delay = nextStreamRetryDelay(delay);
           }
           if (!stopped) onStatus("stopped");
         })();
