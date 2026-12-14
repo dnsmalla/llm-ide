@@ -79,8 +79,13 @@ export function IssueDetail({ issue, deps, onClose, onNotice, onScheduleChanged,
   const [detailError, setDetailError] = useState<string | null>(null);
   const [editField, setEditField] = useState<"title" | "description" | "status" | "labels" | "milestone" | "assignees" | "due" | null>(null);
   const [edit, setEdit] = useState({ title: "", body: "", state: "open", labels: [] as string[], milestoneId: null as number | null, assigneeIds: [] as number[], dueDate: "" });
+  // The first loaded detail always seeds the form, even if a field was opened before it arrived; later
+  // list reloads must not re-seed while a field is open, or they would revert the half-typed edit.
+  const seeded = useRef(false);
   useEffect(() => {
     if (!detail?.issue) return;
+    if (editField !== null && seeded.current) return;
+    seeded.current = true;
     setEdit({
       title: detail.issue.title ?? issue.title,
       body: detail.issue.body ?? issue.body,
@@ -90,7 +95,7 @@ export function IssueDetail({ issue, deps, onClose, onNotice, onScheduleChanged,
       assigneeIds: detail.issue.assigneeIds ?? [],
       dueDate: detail.issue.dueDate ?? "",
     });
-  }, [detail, issue]);
+  }, [detail, issue, editField]);
 
   const cacheKey = `${issue.provider}\u0000${issue.repo}\u0000${issue.number}`;
   const loadDetail = useCallback(async () => {

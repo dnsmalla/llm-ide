@@ -104,3 +104,9 @@ test("Send to Factory: offered only when the entry provides it, single from the 
   assert.match(entry, /host\.installRunManagerHost\(\);/, "the run manager is wired before an intake run starts");
   assert.match(entry, /shellBus\.publish\(\{ type: "goto-section", section: "conflicts", anchor: board\.factoryAnchor\(items\[0\]\.key\) \}\)/);
 });
+
+test("the detail edit form seeds from the first loaded detail, is not re-seeded by reloads while a field is open, and re-seeds when editing ends", () => {
+  const detail = read("../IssueDetail.tsx");
+  assert.match(detail, /if \(!detail\?\.issue\) return;\n\s*if \(editField !== null && seeded\.current\) return;\n\s*seeded\.current = true;/, "the first loaded detail always seeds; later reloads wait while a field is open");
+  assert.match(detail, /\}, \[detail, issue, editField\]\);/, "the seeding effect re-runs when editing ends");
+});
