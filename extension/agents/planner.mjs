@@ -7,7 +7,7 @@ import { runClaude, tryParseJSON, languageDirective, formatContext } from '../pr
 import { routeOpts } from '../providers/tier-routing.mjs';
 import { getMeeting, getMeetingTranscript } from '../kb/db.mjs';
 import { findGraphContext } from '../graphkit/index.mjs';
-import { sanitizeLine as sanitizeStr } from '../core/utils.mjs';
+import { sanitizeForPrompt, sanitizeLine as sanitizeStr } from '../core/utils.mjs';
 
 const MAX_TASKS = 30;
 
@@ -77,7 +77,7 @@ ${contextBlock || '(no relevant prior context found)'}
 
 Transcript (between <<<BEGIN>>> and <<<END>>>):
 <<<BEGIN>>>
-${(meeting.transcriptText || '').slice(0, 200_000)}
+${sanitizeForPrompt((meeting.transcriptText || '').slice(0, 200_000))}
 <<<END>>>`;
 }
 
