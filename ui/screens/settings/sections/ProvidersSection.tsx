@@ -20,6 +20,7 @@ export default function ProvidersSection() {
   const [modelsFor, setModelsFor] = useState<ProviderRow | null>(null);
   const [editing, setEditing] = useState<ProviderRow | null>(null);
   const [typed, setTyped] = useState("");
+  const [testingAll, setTestingAll] = useState(false);
   useRefreshOnFocus(() => void model.load());
 
   const rows = useMemo(() => filterBy(s.rows, query, (r) => `${r.name} ${r.baseURL} ${r.catalogId}`), [s.rows, query]);
@@ -32,7 +33,17 @@ export default function ProvidersSection() {
         <input className="st-input st-grow" type="search" aria-label="Filter connections" placeholder="Filter connections" value={query} onChange={(e) => setQuery(e.target.value)} />
         <Button label="Reload connections" onClick={() => void model.load()} disabled={s.phase === "loading"}><RefreshIcon /> Reload</Button>
         <Button tone="primary" onClick={() => setAdding(!adding)}><PlusIcon /> Add from catalog</Button>
+        <Button disabled={s.phase !== "ready" || testingAll || s.rows.length === 0} onClick={() => {
+          setTestingAll(true);
+          void Promise.all(s.rows.filter((r) => !r.readOnly).map((r) => model.test(r))).finally(() => setTestingAll(false));
+        }}>{testingAll ? "Testing…" : "Test all"}</Button>
       </div>
+      {s.phase === "ready" && s.rows.length > 0 ? (
+        <p className="st-note" role="status">
+          {s.rows.length} connection{s.rows.length === 1 ? "" : "s"} · {s.rows.filter((r) => r.enabled).length} enabled · {s.rows.filter((r) => r.hasKey || !r.keyRequired).length} ready
+          {Object.keys(s.testResults).length ? ` · ${Object.values(s.testResults).filter((t) => t.ok).length} passed / ${Object.values(s.testResults).filter((t) => !t.ok).length} failed this session` : " · no connection tested this session"}
+        </p>
+      ) : null}
       <ErrorText text={s.error} />
       {s.catalog?.migration && (s.catalog.migration.created.length > 0 || s.catalog.migration.needsReview.length > 0) ? (
         <div className="st-stack" role="group" aria-label="Provider upgrade">
