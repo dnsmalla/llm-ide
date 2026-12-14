@@ -44,6 +44,9 @@ import { defaultPluginDir, loadPlugins } from './loader.mjs';
 import { beginTrustCheck, finishTrustCheck } from './import-trust.mjs';
 
 const MAX_ZIP_BYTES = 5 * 1024 * 1024; // 5 MB
+// Caps on what extraction may write: a few KB of zeros can declare gigabytes.
+const MAX_ZIP_ENTRIES = 5000;
+const MAX_ZIP_EXPANDED_BYTES = 50 * 1024 * 1024; // 50 MB
 const UNZIP_TIMEOUT_MS = 30_000;
 
 function runCmd(cmd, args, opts = {}) {
@@ -96,6 +99,49 @@ async function listZipEntries(zipPath) {
   return { entries };
 }
 
+// Shared by the pre-extraction (declared) and post-extraction (real) checks, so both refuse with one message.
+function capError(entryCount, expandedBytes) {
+  if (entryCount > MAX_ZIP_ENTRIES) return `zip has ${entryCount} entries; the limit is ${MAX_ZIP_ENTRIES}`;
+  if (expandedBytes > MAX_ZIP_EXPANDED_BYTES) return `zip uncompressed size exceeds ${MAX_ZIP_EXPANDED_BYTES / (1024 * 1024)} MB`;
+  return null;
+}
+
+/**
+ * Parse `unzip -Z` (zipinfo short listing) output into `{ mode, size }` per entry.
+ * Entry rows are "<attributes> <version> <host> <size> <flag> <method> <date> <name>", e.g.
+ * "-rw-r--r--  3.0 unx 5 tx stor ..." (Unix host) or "-rw-a--  2.0 fat 1234 b- defN ..." (DOS host,
+ * 7-character attribute string). Header and footer lines do not match the row shape.
+ * Fails closed: a row count that differs from the name listing means an entry went unread.
+ * @param {string} stdout - the `unzip -Z` output
+ * @param {number} expectedCount - entries the name listing (`unzip -Z1`) returned
+ * @returns {{rows: {mode: string, size: number}[]} | {error: string}}
+ */
+export function parseZipDetails(stdout, expectedCount) {
+  const rows = [];
+  for (const line of stdout.split('\n')) {
+    const match = /^(\S+)\s+\d+\.\d+\s+\S+\s+(\d+)\s/.exec(line);
+    if (!match) continue;
+    const size = Number(match[2]);
+    if (!Number.isSafeInteger(size)) return { error: 'Could not read zip entry sizes' };
+    rows.push({ mode: match[1], size });
+  }
+  if (rows.length !== expectedCount) {
+    return { error: `Could not read every zip entry (${rows.length} of ${expectedCount}); refusing the archive` };
+  }
+  return { rows };
+}
+
+// Long listing (`unzip -Z`): each entry's attributes and uncompressed size, which the name-only
+// `-Z1` listing does not carry. Read before extraction so a symlink or an oversized archive is
+// refused before anything is written.
+async function listZipDetails(zipPath, expectedCount) {
+  const r = await runCmd('unzip', ['-Z', '--', zipPath]);
+  if (r.code !== 0) {
+    return { error: `Could not read zip (unzip exited ${r.code}): ${r.stderr.slice(0, 200)}` };
+  }
+  return parseZipDetails(r.stdout, expectedCount);
+}
+
 // Manifest candidates, own format first (a package carrying BOTH is an
 // own-format plugin — the loader enforces the same precedence). The returned
 // `manifestDir` is always the plugin ROOT, never the `.claude-plugin/` dir
@@ -125,24 +171,28 @@ async function findManifest(stagingDir) {
 }
 
 /**
- * Walk `dir` recursively and return true if any entry is a symbolic
- * link.  Used after extraction to catch zip-slip-via-symlink attacks
- * that bypass the name-level `isUnsafePath` check (because `unzip -Z1`
- * lists filenames only, not symlink targets).
+ * Walk the extracted tree with lstat (links are never followed) and report what actually landed:
+ * whether any symlink exists (zip-slip via a link whose target escapes staging), the real file
+ * bytes, and the entry count. Declared sizes in the archive are the author's claim; this is the check.
+ * `unreadable` is set when a directory cannot be listed, so the caller fails closed.
+ * @param {string} dir - extraction directory
+ * @returns {Promise<{symlink: boolean, bytes: number, entries: number, unreadable: boolean}>}
  */
-async function hasSymlinks(dir) {
+export async function scanExtracted(dir) {
+  const result = { symlink: false, bytes: 0, entries: 0, unreadable: false };
   const stack = [dir];
   while (stack.length > 0) {
     const cur = stack.pop();
     let entries;
-    try { entries = await readdir(cur, { withFileTypes: true }); }
-    catch { continue; }
+    try { entries = await readdir(cur, { withFileTypes: true }); } catch { result.unreadable = true; continue; }
     for (const e of entries) {
-      if (e.isSymbolicLink()) return true;
-      if (e.isDirectory()) stack.push(join(cur, e.name));
+      result.entries += 1;
+      if (e.isSymbolicLink()) { result.symlink = true; continue; }
+      if (e.isDirectory()) { stack.push(join(cur, e.name)); continue; }
+      if (e.isFile()) result.bytes += (await lstat(join(cur, e.name))).size;
     }
   }
-  return false;
+  return result;
 }
 
 /**
@@ -190,6 +240,18 @@ export async function installFromZip(zipBytes, {
       }
     }
 
+    // Stage 2b: refuse symlinks, entry floods and zip bombs BEFORE extracting. Extracting first
+    // lets a symlink entry redirect a later entry's write outside staging, and the declared
+    // sizes are the only bound on what extraction could write.
+    const details = await listZipDetails(zipPath, listing.entries.length);
+    if (details.error) return { error: details.error, status: 400 };
+    if (details.rows.some((row) => row.mode.startsWith('l'))) {
+      return { error: 'zip contains symbolic links — not permitted in plugins', status: 400 };
+    }
+    const declaredBytes = details.rows.reduce((sum, row) => sum + row.size, 0);
+    const declaredCapError = capError(listing.entries.length, declaredBytes);
+    if (declaredCapError) return { error: declaredCapError, status: 400 };
+
     // Stage 3: extract. -o = overwrite within staging (safe — fresh
     // dir), -qq = quiet.
     const ex = await runCmd('unzip', ['-o', '-qq', '--', zipPath, '-d', extractDir]);
@@ -197,16 +259,19 @@ export async function installFromZip(zipBytes, {
       return { error: `unzip failed (${ex.code}): ${ex.stderr.slice(0, 200)}`, status: 400 };
     }
 
-    // Stage 3b: post-extraction symlink scan.
-    // `unzip -Z1` reports entry NAMES only, not symlink targets, so
-    // isUnsafePath() cannot catch a safe-named symlink whose target
-    // escapes the staging dir (e.g. `foo.js -> ../../../../etc/shadow`).
-    // We walk the extracted tree with lstat and reject outright if any
-    // symlink is found — plugins have no legitimate reason to include
-    // them, and allowing them creates a confused-deputy read path
-    // through the manifest loader.
-    if (await hasSymlinks(extractDir)) {
+    // Stage 3b: post-extraction scan (defence in depth). The declared sizes above are the archive
+    // author's claim, so the real bytes and entries are counted here. `unzip -Z1` reports entry
+    // NAMES only, so a safe-named symlink whose target escapes staging must be caught by this
+    // walk. Plugins have no legitimate reason to include links, and a link is a confused-deputy
+    // read path through the manifest loader. On a cap breach the extracted tree is removed.
+    const scan = await scanExtracted(extractDir);
+    if (scan.symlink) {
       return { error: 'zip contains symbolic links — not permitted in plugins', status: 400 };
+    }
+    const realCapError = scan.unreadable ? 'could not read the extracted zip' : capError(scan.entries, scan.bytes);
+    if (realCapError) {
+      await rm(extractDir, { recursive: true, force: true }).catch(() => {});
+      return { error: realCapError, status: 400 };
     }
 
     // Stage 4: locate the manifest.

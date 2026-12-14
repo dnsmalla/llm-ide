@@ -9,12 +9,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readdirSync, mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync } from 'node:fs';
+import { readdirSync, mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 
-import { installFromZip, uninstall } from '../plugins/installer.mjs';
+import { installFromZip, uninstall, parseZipDetails, scanExtracted } from '../plugins/installer.mjs';
 import { loadPlugins } from '../plugins/loader.mjs';
 
 function hasZip() {
@@ -475,4 +475,166 @@ test('a leftover dot-prefixed backup is not loaded as a plugin', { skip: skipRea
     const names = [...loadPlugins({ pluginDir }).plugins.keys()];
     assert.deepEqual(names, ['replace-demo']);
   } finally { rmSync(pluginDir, { recursive: true, force: true }); }
+});
+
+// Records every `unzip` call the installer makes, then runs the real binary. Lets a test assert that a
+// refused archive was never extracted, which the outcome alone cannot show.
+function withUnzipLog(run) {
+  const realUnzip = spawnSync('sh', ['-c', 'command -v unzip'], { encoding: 'utf8' }).stdout.trim();
+  const shim = newTempRoot();
+  const log = join(shim, 'calls.log');
+  writeFileSync(join(shim, 'unzip'), `#!/bin/sh\necho "$*" >> '${log}'\nexec '${realUnzip}' "$@"\n`, { mode: 0o755 });
+  const savedPath = process.env.PATH;
+  process.env.PATH = `${shim}:${savedPath}`;
+  return Promise.resolve()
+    .then(() => run(log))
+    .finally(() => { process.env.PATH = savedPath; rmSync(shim, { recursive: true, force: true }); });
+}
+
+const extractionCalls = (log) => (existsSync(log) ? readFileSync(log, 'utf8') : '')
+  .split('\n').filter((line) => line.includes('-qq'));
+
+test('a zip carrying a symlink is refused before anything is extracted', { skip: skipReason || false }, async () => {
+  const stage = newTempRoot();
+  const installDir = newTempRoot();
+  const outside = newTempRoot();
+  try {
+    // Symlink entry pointing outside the staging dir, followed by a file path through that name.
+    const src = join(stage, 'link-plug');
+    writeManifest(src, { name: 'link-plug', version: '1.0.0', displayName: 'L' });
+    symlinkSync(outside, join(src, 'escape'));
+    const zipPath = join(stage, 'pkg.zip');
+    // `-y` stores the symlink as a symlink entry instead of following it.
+    const made = spawnSync('zip', ['-q', '-y', '-r', zipPath, '.'], { cwd: src });
+    assert.equal(made.status, 0, 'zip -y failed');
+    await withUnzipLog(async (log) => {
+      const result = await installFromZip(readFileSync(zipPath), { pluginDir: installDir });
+      assert.equal(result.status, 400);
+      assert.match(result.error, /symbolic link/);
+      assert.deepEqual(extractionCalls(log), [], 'unzip extracted a symlink archive');
+    });
+  } finally {
+    rmSync(stage, { recursive: true, force: true });
+    rmSync(installDir, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test('a zip whose uncompressed size exceeds 50 MB is refused before extraction', { skip: skipReason || false }, async () => {
+  const stage = newTempRoot();
+  const installDir = newTempRoot();
+  try {
+    const src = join(stage, 'bomb-plug');
+    writeManifest(src, { name: 'bomb-plug', version: '1.0.0', displayName: 'B' });
+    writeFileSync(join(src, 'zeros.bin'), Buffer.alloc(51 * 1024 * 1024));
+    const zipPath = join(stage, 'pkg.zip');
+    zipDirectory(src, zipPath);
+    assert.ok(readFileSync(zipPath).length < 5 * 1024 * 1024, 'fixture must fit the compressed-size limit');
+    await withUnzipLog(async (log) => {
+      const result = await installFromZip(readFileSync(zipPath), { pluginDir: installDir });
+      assert.equal(result.status, 400);
+      assert.match(result.error, /uncompressed size/);
+      assert.deepEqual(extractionCalls(log), [], 'unzip extracted an oversized archive');
+    });
+  } finally {
+    rmSync(stage, { recursive: true, force: true });
+    rmSync(installDir, { recursive: true, force: true });
+  }
+});
+
+test('a zip with more than 5000 entries is refused before extraction', { skip: skipReason || false }, async () => {
+  const stage = newTempRoot();
+  const installDir = newTempRoot();
+  try {
+    const src = join(stage, 'many-plug');
+    writeManifest(src, { name: 'many-plug', version: '1.0.0', displayName: 'M' });
+    for (let i = 0; i <= 5000; i += 1) writeFileSync(join(src, `f${i}.txt`), '');
+    const zipPath = join(stage, 'pkg.zip');
+    zipDirectory(src, zipPath);
+    await withUnzipLog(async (log) => {
+      const result = await installFromZip(readFileSync(zipPath), { pluginDir: installDir });
+      assert.equal(result.status, 400);
+      assert.match(result.error, /entries/);
+      assert.deepEqual(extractionCalls(log), []);
+    });
+  } finally {
+    rmSync(stage, { recursive: true, force: true });
+    rmSync(installDir, { recursive: true, force: true });
+  }
+});
+
+// `unzip -Z` output captured from a real Unix-host zip (symlink, directory, file rows).
+const UNIX_LISTING = [
+  'Archive:  a.zip',
+  'Zip file size: 468 bytes, number of entries: 3',
+  'lrwxr-xr-x  3.0 unx       10 bx stor 26-Dec-14 18:10 evil',
+  'drwxr-xr-x  3.0 unx        0 bx stor 26-Dec-14 18:10 evil/',
+  '-rw-r--r--  3.0 unx        6 tx stor 26-Dec-14 18:10 evil/pwned.txt',
+  '3 files, 16 bytes uncompressed, 16 bytes compressed:  0.0%',
+].join('\n');
+
+// DOS-host row in the same zipinfo layout (7-character attribute string). Written from the format,
+// not captured from a DOS-made archive; the parser only reads the first four columns.
+const DOS_LISTING = [
+  'Archive:  dos.zip',
+  'Zip file size: 1400 bytes, number of entries: 2',
+  '-rw-a--     2.0 fat     1234 b- defN 24-Jan-01 00:00 a.txt',
+  'd---a---    2.0 fat        0 bx stor 24-Jan-01 00:00 sub/',
+  '2 files, 1234 bytes uncompressed, 800 bytes compressed:  35.1%',
+].join('\n');
+
+test('parseZipDetails reads Unix rows: mode and uncompressed size', () => {
+  assert.deepEqual(parseZipDetails(UNIX_LISTING, 3), {
+    rows: [
+      { mode: 'lrwxr-xr-x', size: 10 },
+      { mode: 'drwxr-xr-x', size: 0 },
+      { mode: '-rw-r--r--', size: 6 },
+    ],
+  });
+});
+
+test('parseZipDetails reads DOS rows, whose attribute string is 7 characters', () => {
+  assert.deepEqual(parseZipDetails(DOS_LISTING, 2), {
+    rows: [{ mode: '-rw-a--', size: 1234 }, { mode: 'd---a---', size: 0 }],
+  });
+});
+
+test('parseZipDetails fails closed when a row is unreadable (count mismatch)', () => {
+  const res = parseZipDetails(UNIX_LISTING, 4);
+  assert.match(res.error, /Could not read every zip entry \(3 of 4\)/);
+  assert.equal(res.rows, undefined);
+});
+
+test('scanExtracted sums real file bytes and never follows a symlink', { skip: skipReason || false }, async () => {
+  const root = newTempRoot();
+  const outside = newTempRoot();
+  try {
+    writeFileSync(join(outside, 'secret.bin'), Buffer.alloc(4096));
+    mkdirSync(join(root, 'dir'), { recursive: true });
+    writeFileSync(join(root, 'dir', 'a.txt'), 'hello');
+    const clean = await scanExtracted(root);
+    assert.equal(clean.symlink, false);
+    assert.equal(clean.bytes, 5);
+    assert.equal(clean.entries, 2, 'dir + a.txt');
+    assert.equal(clean.unreadable, false);
+
+    symlinkSync(outside, join(root, 'link'));
+    const linked = await scanExtracted(root);
+    assert.equal(linked.symlink, true);
+    assert.equal(linked.bytes, 5, 'the link target (4096 bytes outside) is not counted');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test('scanExtracted reports real sizes above the cap, for a tree built on disk', { skip: skipReason || false }, async () => {
+  const root = newTempRoot();
+  try {
+    writeFileSync(join(root, 'big.bin'), Buffer.alloc(51 * 1024 * 1024));
+    const scan = await scanExtracted(root);
+    assert.ok(scan.bytes > 50 * 1024 * 1024, `bytes=${scan.bytes}`);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
