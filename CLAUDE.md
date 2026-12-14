@@ -6,46 +6,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Common Commands
 
-### Development & Building
-
-```bash
-# Initial setup (install deps, verify tools, enable git hooks)
-./setup.sh
-
-# Extension + core development (other scripts: extension/package.json)
-cd extension
-npm run server        # Start the local Node core (127.0.0.1:3456)
-
-# Desktop app (Tauri: desktop/ host + ui/ screens)
-cd desktop
-npm run tauri dev     # app window (starts Vite)
-npm test              # desktop + ui/screens node tests
-
-# Web app
-cd web && npm run dev
-
-# Testing (lint/format/docs targets: see Makefile)
-make test             # Extension/core tests (Node test runner)
-make test-desktop     # Desktop node checks + cargo test --lib
-make lint-ui          # React hook lint (ui/, desktop/src, web/src), ratcheted vs scripts/ui-lint-baseline.json
-make regression       # Pre-push regression gate (contracts, desktop/ui/web, agent/v2, graph-kit)
-make test-shared-protocol   # iOS wire types (ios_app/SharedProtocol)
-
-# Generated HTTP inventory (a snapshot, never a push gate)
-make inventory        # Regenerate schema/http/INVENTORY.md
-make inventory-check  # Full drift check only (not part of contract-gates)
-```
+Initial setup: `./setup.sh`. Build, test and lint commands live in `Makefile` and the `package.json` files. `make regression` is the pre-push gate. `make inventory` output is a snapshot, never a gate.
 
 ## Architecture Overview
 
-LLM-IDE is a **local-first AI meeting intelligence system**: several surfaces share one Node core.
-
-1. **Chrome Extension** (React 18 + TypeScript + Vite) — Meeting capture via platform captions, side panel UI
-2. **Desktop app** (Tauri: Rust host in `desktop/src-tauri/`, React screens in `ui/`) — macOS, Windows, Linux; spawns and supervises the core; full KB + Issues + Gantt + Code Assistant
-3. **Local core** (`extension/`, Node 22+, pure HTTP) — Bound to 127.0.0.1, handles AI orchestration and data persistence
-4. **Web app** (`web/`) and **iPhone app** (`ios_app/`) — pair with the desktop over Host API v1 and read encrypted sync snapshots when it is off (ADR 0020)
-
-The Swift Mac app (`mac/`) was removed on 2026-11-06 (it is in git history); the desktop app replaces it.
+LLM-IDE is a **local-first AI meeting intelligence system**: the Chrome extension, desktop app, web app and iPhone app all share one Node core (`extension/`).
 
 ### Core Data Flow
 
@@ -88,21 +53,9 @@ loads the same kit. Agent-loop tool **definitions** still sync with
 
 ### Module Boundaries (Extension)
 
-Arrows indicate "may import". **Enforced by ESLint** (the allow-table in `extension/eslint.config.mjs`); the ratchet is at **zero violations** — never add per-file exemptions; refactor the edge instead.
+Imports between layers are **enforced by ESLint** (the allow-table in `extension/eslint.config.mjs`); the ratchet is at **zero violations** — never add per-file exemptions; refactor the edge instead.
 
-```
-L0 core         → nothing internal
-L1 kb           → core                          (data access only)
-L2 server libs  → core, kb                      (auth/vault/jwt/rate-limit/metrics)
-   providers    → core, kb, server libs         (model dispatch/CLI/retry/web client)
-L3 connectors    → L0–L2
-   graphkit · guardrails · plugins · llm-sources · mcp → core, kb, providers (not server)
-   agents       → L0–L2 + connectors/graphkit/guardrails   (pipeline orchestration)
-   llm_agent    → L0–L2 + graphkit/plugins/llm-sources/mcp (skill/plugin surface)
-L4 routes       → any Node layer, never src/    (server.mjs, routes/*,
-                                                 server/*-routes.mjs)
-                  — nothing may import a route module
-```
+Nothing may import a route module.
 
 - **`core/`** — Framework-free primitives only (Node built-ins + 3rd-party libs)
 - **`server/`** — HTTP routing, request pipeline (CORS → JWT → rate-limit → route)
@@ -115,12 +68,7 @@ L4 routes       → any Node layer, never src/    (server.mjs, routes/*,
 
 **Before modifying any file, read the relevant section from [`docs/explanation/invariants.md`](docs/explanation/invariants.md).** Each invariant maps to a previous regression.
 
-### Caption Scraper (`extension/src/content/caption-scraper.ts`)
-- **Per-speaker state map** — `speakerState: Map<speaker, { sessionId, text, lastSeen }>`
-- **SCRAPE_INTERVAL_MS = 800** — One snapshot every 800ms
-- **Only send when text changes** — Update `lastSeen` but don't emit if `prev.text === text`
-- **Content-based validation, NOT position-based** — `isValidCaption()` checks text against UI patterns
-- **Combined-speaker suffix stripping** — Remove `& N others` and `他N名` in `sanitizeSpeaker()`
+Caption scraper and TypeScript hook rules: see `extension/src/CLAUDE.md`.
 
 ### Server (`extension/server.mjs`)
 - **CORS strict allowlist** — `chrome-extension://<id>` + `localhost` / `127.0.0.1`; echo `Origin`, never `*`
@@ -139,11 +87,6 @@ L4 routes       → any Node layer, never src/    (server.mjs, routes/*,
 - **DO NOT open second Node process writing same DB** — Corruption risk
 - **All multi-step mutations use `db.transaction()`** — Only atomicity mechanism
 
-### TypeScript Code Conventions
-- **All LLM hooks accept `language?: string`** — Forward to request body
-- **AbortController on every request** — Cancel-on-unmount via `useEffect` cleanup
-- **Strict response validation** — `typeof data?.notes !== 'string'` → throw
-
 ### Generated artifacts (`schema/http/INVENTORY.md`)
 - **`schema/http/INVENTORY.md` is a generated snapshot, never a reviewed artifact** — do not hand-edit it and do not commit it just to make a push pass. `make inventory` regenerates it; `make inventory-check` is the full drift check only.
 - **The contract gate checks coverage, not the committed diff** — `make contract-gates` runs `node scripts/http-inventory.mjs --coverage`, which validates every roster route/handler and client path from the generator output. A stale snapshot is not a failure; CI regenerates it and uploads the `http-inventory` artifact (no bot commit to `main`). See [invariants.md](docs/explanation/invariants.md#generated-artifacts-http-inventory).
@@ -158,21 +101,7 @@ L4 routes       → any Node layer, never src/    (server.mjs, routes/*,
 
 ### Where to Add X
 
-| I want to… | Touch these files |
-|---|---|
-| Support new meeting platform | `extension/src/content/caption-scraper.ts` (add reader), `detectPlatform()` |
-| Add new AI feature | New server endpoint in `extension/server.mjs` + add to `ALL_ENDPOINTS` (a route owned by one excludable feature: own route module registered in `extension/routes/feature-routes.mjs`) + bump `SERVER_API_VERSION` + add to `REQUIRED_ENDPOINTS` in `extension/src/sidepanel/App.tsx` + new hook under `extension/src/sidepanel/hooks/` (with `language` param + AbortController) |
-| Add new UI language | `LANGUAGE_NAMES` in `extension/server.mjs` + `HEADING_LABELS` for questions + LanguageSelector option |
-| Change server port | `extension/src/lib/config.ts` default + `extension/server.mjs` `PORT` + CORS origin list |
-| Add or change a one-shot prompt | `schema/prompts/<id>.md` (bump `version` on any text change) + `loadPrompt` in the module + `promptRef` on `runClaude` |
-| Persist UI state | `chrome.storage.local` via the owning hook; do NOT add new store |
-| Add new tab | `TABS` array in `extension/src/sidepanel/App.tsx` + new panel block |
-| Persist meeting data | Extend `SavedTranscript` in `extension/src/lib/capture-store.ts`; write in `stopRecording()` |
-| Install agent skills into a user project | Auto on New Project / Rebuild via `POST /kb/project/install-skills` (`extension/kb/install-project-skills.mjs`); kit lives in `.skills` |
-| Add a desktop screen or section | `ui/screens/<section>/` + `ui/screens/shell/sections.ts`; host commands in `desktop/src-tauri/src/` (registered in `lib.rs`, listed in `build.rs` COMMANDS, granted in `capabilities/default.json`) |
-| Add a Host API v1 command | `schema/host-api/v1` + `node scripts/generate-host-api.mjs` + `extension/routes/host-api/` + the web/iOS clients |
-| Add an eval case (golden task) | `extension/evals/cases/<family>/<id>.json` (format in `extension/evals/README.md`); a new family also needs an adapter in `extension/evals/adapters.mjs`. `make eval-check` validates (in `make regression`); `make eval MODEL=<id>` runs it against a real model |
-| Teach the system a new model, family or price | `schema/models/anthropic-models.json` only (`families`, `fallbackFamily`, `retired`): no code change. Context window and output limit are learned from real turns (`kb/model-facts.mjs`); new models and SDK releases reach the user as LLM updates (`routes/llm-updates.mjs`, Settings → Models) |
+For the files each kind of addition touches (AI endpoint, UI language, tab, desktop screen, Host API command, eval case, model family), use the `where-to-add` skill.
 
 ### One copy of shared code (do not re-duplicate)
 
@@ -183,16 +112,9 @@ L4 routes       → any Node layer, never src/    (server.mjs, routes/*,
 
 ### Starting Points for Reading
 
-- **Server internals** — `extension/server.mjs` → follow router into `extension/routes/router.mjs`
 - **Claude linker** — [`docs/explanation/claude-linker.md`](docs/explanation/claude-linker.md): `extension/llm_agent/sdk/` + `extension/providers/` own ALL Claude SDK/CLI knowledge; SDK updates edit only these
-- **KB operations** — `extension/kb/db.mjs` (every state-mutating helper takes `userId` first)
 - **Graph generation** — [`extension/graph_generation/README.md`](extension/graph_generation/README.md). Everything graph lives in `graph-kit/` — a **git submodule** of `github.com/dnsmalla/graph-kit` — and `ui/screens/graph/` (app side). graph-kit is a **separate repository, and it stays one** (user decision 2026-10-28, reusable by other consumers). Changes are commits in that repo; then `make graphkit-bump` (`COMMIT=1` to commit) pushes graph-kit `main` and moves the one pin, the submodule gitlink. `make graphkit-pin-check` (offline in `make regression`, `ONLINE=1` for the remote) must pass. Workflow: [`docs/how-to/graph-kit-workflow.md`](docs/how-to/graph-kit-workflow.md)
 - **Graph layout** — `graph-kit/Sources/GraphCore/Layout/GraphLayoutEngine.swift` is the single entry point. Verify any change with `cd graph-kit && swift run -c release graph-layout-lab --compare` (an executable, so the gate also runs on a toolchain without XCTest). **Never prune edges to make a dense graph legible** — weight them (`EdgeWeight`) and filter at render; the previous `capDegree(6)` deleted 82–100% of dependency edges
-- **Caption capture** — `extension/src/content/caption-scraper.ts` → `extension/src/sidepanel/hooks/useTranscript.ts`
-- **Central skills kit** — `.skills/` submodule + `docs/how-to/install-central-skills.md`
-- **Agent-loop tool defs** — `extension/llm_agent/{global,internal/skills}/` (mirrors of central)
-- **Desktop host** — `desktop/src-tauri/src/lib.rs` (commands), `core_host.rs` (core spawn/supervision); packaging `desktop/PACKAGING.md`
-- **Desktop UI** — `ui/screens/shell/Shell.tsx` → `ui/screens/<section>/`; shared components `ui/kit/`
 
 ## Testing Checklist
 
