@@ -33,7 +33,7 @@ export function createSettingsRegistry(): SettingsRegistry<SectionComponent> {
   ALL_GROUPS.forEach((g, i) => {
     const load = BODIES[g.id];
     if (!load) throw new Error(`settings group "${g.id}" has no body`);
-    r.registerSection({ id: g.id, title: g.title, order: (i + 1) * 10, load, icon: g.icon, band: g.band });
+    r.registerSection({ id: g.id, title: g.title, order: (i + 1) * 10, load, icon: g.icon, band: g.band, scope: g.scope });
   });
   return r;
 }

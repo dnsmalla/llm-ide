@@ -22,30 +22,32 @@ export interface GroupDef {
   band: "app" | "project";
   /** Extra words the search matches: merged cards keep their old names discoverable. */
   keywords?: string;
+  /** Where the settings apply, shown as a small chip on the group header. */
+  scope: string;
 }
 
 export const APP_GROUPS: readonly GroupDef[] = [
-  { id: "workspace", title: "Workspace", sf: "slider.horizontal.3", icon: "sliders-horizontal", status: "works", band: "app", keywords: "project home features build toolbar" },
-  { id: "server", title: "Server & Backend", sf: "server.rack", icon: "server", status: "works", band: "app", keywords: "core backend server log sdk agent engine restart" },
-  { id: "updates", title: "Updates & About", sf: "arrow.down.circle", icon: "circle-arrow-down", status: "works", band: "app", keywords: "about version update release" },
-  { id: "mobile", title: "Phone and browser", sf: "iphone", icon: "smartphone", status: "works", band: "app", keywords: "phone browser pairing device" },
+  { id: "workspace", title: "Workspace", sf: "slider.horizontal.3", icon: "sliders-horizontal", status: "works", scope: "This computer", band: "app", keywords: "project home page features build toolbar terminal preview tabs back end server" },
+  { id: "server", title: "Server & Backend", sf: "server.rack", icon: "server", status: "works", scope: "Local backend", band: "app", keywords: "core backend server port log restart claude agent sdk engine version health" },
+  { id: "updates", title: "Updates & About", sf: "arrow.down.circle", icon: "circle-arrow-down", status: "works", scope: "This computer", band: "app", keywords: "about version update release notes diagnostics check install restart" },
+  { id: "mobile", title: "Phone and browser", sf: "iphone", icon: "smartphone", status: "works", scope: "Computer + server", band: "app", keywords: "phone browser chrome extension host api pairing qr code sync devices tailscale" },
   // Team Hub (ADR 0021 H2 local part): members and invites over API 123. SettingsScreen shows this row
   // to every signed-in member (the project picker is per project); the body re-checks the enforced role for the team-wide panels.
-  { id: "team", title: "Team", sf: "person.3", icon: "circle-user", status: "works", band: "app", keywords: "members roles invites team" },
-  { id: "general", title: "General", sf: "globe", icon: "globe", status: "works", band: "app", keywords: "theme appearance language tray account terminal developer voice voices speaker sound meeting" },
-  { id: "providers", title: "Providers", sf: "key.horizontal", icon: "key-round", status: "works", band: "app", keywords: "provider key api model connection" },
-  { id: "model-routing", title: "Model routing", sf: "dial.medium", icon: "gauge", status: "works", band: "app", keywords: "model routing image video decision limits tiers roles" },
-  { id: "agent-history", title: "Storage & history", sf: "clock.arrow.circlepath", icon: "rotate-ccw-clock", status: "works", band: "app", keywords: "history storage retention clear compact archive cache disk size logs" },
-  { id: "trust", title: "Security", sf: "lock.shield", icon: "shield-check", status: "works", band: "app", keywords: "security tool permissions tools always allow trust folders extensions sources allowlist" },
-  { id: "optional-components", title: "Optional components", sf: "puzzlepiece.extension", icon: "puzzle", status: "works", band: "app", keywords: "mermaid diagram rtk token saving install" },
-  { id: "self-heal", title: "Self-Heal", sf: "stethoscope", icon: "stethoscope", status: "dev-only", band: "app" },
+  { id: "team", title: "Team", sf: "person.3", icon: "circle-user", status: "works", scope: "Server core", band: "app", keywords: "members owner admin viewer roles invites team project access" },
+  { id: "general", title: "General", sf: "globe", icon: "globe", status: "works", scope: "Computer + synced", band: "app", keywords: "theme dark light system appearance language tray menu bar keep running account terminal developer voices speaker sound meeting preview tabs native plugins" },
+  { id: "providers", title: "Providers", sf: "key.horizontal", icon: "key-round", status: "works", scope: "Server core", band: "app", keywords: "provider api key secret token model connection catalog custom base url test tools" },
+  { id: "model-routing", title: "Model routing", sf: "dial.medium", icon: "gauge", status: "works", scope: "Server core", band: "app", keywords: "model routing image video decision limits tiers roles fallback tools egress allow tools strong standard cheap loop plan review auto tasks" },
+  { id: "agent-history", title: "Storage & history", sf: "clock.arrow.circlepath", icon: "rotate-ccw-clock", status: "works", scope: "Server core", band: "app", keywords: "history storage retention clear compact archive cache disk size logs lta chat archiving clear raw history" },
+  { id: "trust", title: "Security", sf: "lock.shield", icon: "shield-check", status: "works", scope: "Computer + server", band: "app", keywords: "security tool permissions tools always allow bypass skip confirmation trust folders extensions sources allowlist" },
+  { id: "optional-components", title: "Optional components", sf: "puzzlepiece.extension", icon: "puzzle", status: "works", scope: "This computer", band: "app", keywords: "mermaid diagram rtk token saving install optional component" },
+  { id: "self-heal", title: "Self-Heal", sf: "stethoscope", icon: "stethoscope", status: "dev-only", scope: "This computer", band: "app" },
 ];
 
 export const PROJECT_GROUPS: readonly GroupDef[] = [
-  { id: "paths", title: "Paths", sf: "folder.badge.gearshape", icon: "folder-cog", status: "works", band: "project", keywords: "paths folders notes export project" },
-  { id: "repositories", title: "Repositories", sf: "arrow.triangle.branch", icon: "git-branch", status: "works", band: "project", keywords: "repositories git github gitlab tokens issues" },
-  { id: "memory", title: "Memory & graph", sf: "brain", icon: "brain", status: "works", band: "project", keywords: "memory facts graph brain code graph generate refresh index" },
-  { id: "self-improvement", title: "Self-improvement", sf: "arrow.triangle.2.circlepath", icon: "refresh-cw", status: "works", band: "project", keywords: "self improvement lessons changes self-heal notes regression checks memory add learned" },
+  { id: "paths", title: "Paths", sf: "folder.badge.gearshape", icon: "folder-cog", status: "works", scope: "Open project", band: "project", keywords: "paths project root folders notes export rebuild missing folders agent skills" },
+  { id: "repositories", title: "Repositories", sf: "arrow.triangle.branch", icon: "git-branch", status: "works", scope: "Open project", band: "project", keywords: "repositories repo git github gitlab tokens credentials clone issues auto link push pull" },
+  { id: "memory", title: "Memory & graph", sf: "brain", icon: "brain", status: "works", scope: "Open project", band: "project", keywords: "memory facts graph brain code graph generate refresh index interval size limit" },
+  { id: "self-improvement", title: "Self-improvement", sf: "arrow.triangle.2.circlepath", icon: "refresh-cw", status: "works", scope: "Open project", band: "project", keywords: "self improvement lessons changes self-heal notes regression checks memory add learned files" },
 ];
 
 export const ALL_GROUPS: readonly GroupDef[] = [...APP_GROUPS, ...PROJECT_GROUPS];

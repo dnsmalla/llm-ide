@@ -64,6 +64,7 @@ export function SettingsScreen({ env, registry = settingsRegistry, initialSectio
   }
   const [showHelp, setShowHelp] = useState(false);
   const [query, setQuery] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
   const q = query.trim().toLowerCase();
   const matches = (title: string, id: string) => settingsMatch(title, ALL_GROUPS.find((g) => g.id === id)?.keywords, q);
   const [, bump] = useState(0);
@@ -76,6 +77,23 @@ export function SettingsScreen({ env, registry = settingsRegistry, initialSectio
     setQuery(value);
     setSearch(NO_SEARCH_TOGGLES);
   };
+  // Premium Settings: the search is reachable from anywhere, and Escape clears it without hunting for a button.
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        searchRef.current?.focus();
+        searchRef.current?.select();
+        return;
+      }
+      if (e.key === "Escape" && document.activeElement === searchRef.current && query !== "") {
+        e.preventDefault();
+        changeQuery("");
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [query]);
   const toggle = (id: string) => {
     if (q.length > 0) {
       setSearch((t) => toggleSearchMatch(t, id));
@@ -103,7 +121,7 @@ export function SettingsScreen({ env, registry = settingsRegistry, initialSectio
   const hidden = new Set(env.serverMode === "remote" || env.serverMode === "ssh" ? REMOTE_GROUP_HIDDEN : []);
   const dead = new Set(APP_GROUPS.filter((g) => (g.status === "dev-only" && !devOn) || hidden.has(g.id)).map((g) => g.id));
   const app = registry.sectionsIn("app").filter((s) => !dead.has(s.id) && matches(s.title, s.id));
-  const project = hasProject ? registry.sectionsIn("project").filter((s) => matches(s.title, s.id)) : [];
+  const project = hasProject ? registry.sectionsIn("project").filter((s) => !dead.has(s.id) && matches(s.title, s.id)) : [];
   const row = (s: ReturnType<SettingsRegistry<SectionComponent>["sections"]>[number]) => {
     const open = q.length > 0 ? !search.collapsed.has(s.id) : store.current!.isOpen(s.id);
     const userOpened = q.length > 0 ? search.reopened.has(s.id) : open;
@@ -112,7 +130,7 @@ export function SettingsScreen({ env, registry = settingsRegistry, initialSectio
     const cards = registry.cardsFor(s.id);
     return (
       <li key={s.id}>
-        <SettingsGroup id={s.id} title={s.title} icon={s.icon} open={open} mounted={mounted} onToggle={() => toggle(s.id)}>
+        <SettingsGroup id={s.id} title={s.title} icon={s.icon} scope={s.scope} open={open} mounted={mounted} onToggle={() => toggle(s.id)}>
           <Boundary>
             <Suspense fallback={<p className="st-hint" role="status">Loading...</p>}>
               <div className="st-stack">
@@ -141,14 +159,26 @@ export function SettingsScreen({ env, registry = settingsRegistry, initialSectio
             <h1 id="st-title" className="st-h1">Settings</h1>
             <button type="button" className="st-help-toggle" aria-pressed={showHelp} onClick={() => setShowHelp((v) => !v)}>{showHelp ? "Hide help" : "Show help"}</button>
           </div>
-          <div className="st-search"><input type="search" value={query} onChange={(e) => changeQuery(e.target.value)} placeholder="Search settings…" aria-label="Search settings" autoComplete="off" spellCheck={false} /></div>
-          {app.length > 0 ? <ul className="st-groups" aria-label="Settings groups">{app.map(row)}</ul> : <p className="st-empty" role="status">No settings match “{query.trim()}”.</p>}
+          <div className="st-search">
+            <input ref={searchRef} type="search" value={query} onChange={(e) => changeQuery(e.target.value)} placeholder="Search settings…  ⌘K" aria-label="Search settings" autoComplete="off" spellCheck={false} />
+            {query.trim() !== "" ? <button type="button" className="st-search-clear" onClick={() => { changeQuery(""); searchRef.current?.focus(); }}>Clear</button> : null}
+          </div>
+          {hidden.size > 0 ? (
+            <p className="st-note" role="status">Local-only settings are hidden in this server mode: {[...hidden].map((id) => registry.section(id)?.title).filter(Boolean).join(", ")}. Configure those on the computer that owns the project.</p>
+          ) : null}
+          {query.trim() !== "" ? (
+            <p className="st-search-count" role="status" aria-live="polite">
+              {app.length + project.length === 0 ? `No settings match “${query.trim()}”.` : `${app.length + project.length} matching setting group${app.length + project.length === 1 ? "" : "s"}.`}
+            </p>
+          ) : null}
+          {app.length > 0 ? <ul className="st-groups" aria-label="Settings groups">{app.map(row)}</ul> : null}
           {project.length > 0 ? (
             <div role="group" aria-labelledby="st-band-project" className="st-band-wrap">
               <p id="st-band-project" className="st-h1">Project</p>
               <ul className="st-groups" aria-label="Project settings groups">{project.map(row)}</ul>
             </div>
           ) : null}
+          {query.trim() !== "" && app.length + project.length === 0 ? <p className="st-empty" role="status">Try a broader word, or clear the search to browse all settings.</p> : null}
         </main>
       </div>
     </SettingsEnvProvider>
