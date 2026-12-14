@@ -83,3 +83,9 @@ test("module boundary: Explorer reaches Chat only through the shell's chat-dock 
   }
   assert.match(readFileSync(join(EXPLORER, "ExplorerScreen.tsx"), "utf8"), /from "\.\.\/shell\/chat-dock"/);
 });
+
+test("leaving Explorer never disposes the shared terminal manager (the Shell's dock keeps using it)", () => {
+  const src = readFileSync(join(EXPLORER, "ExplorerScreen.tsx"), "utf8");
+  const cleanup = src.slice(src.indexOf("search.dispose();"), src.indexOf("[search, terminal]"));
+  assert.match(cleanup, /if \(terminal === sharedTerminalManager\(\)\) void terminal\.closeAll\(\);\s*else void terminal\.dispose\(\);/);
+});

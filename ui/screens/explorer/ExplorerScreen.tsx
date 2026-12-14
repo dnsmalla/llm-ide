@@ -182,7 +182,10 @@ export function ExplorerScreen({ active, projectRoot, mode, onOpenServerFolder, 
   useEffect(
     () => () => {
       search.dispose();
-      void terminal.dispose();
+      // The shared manager outlives this screen (the Shell's terminal dock uses it, and Explorer remounts per
+      // project): close the old project's shells but never dispose it, or every later terminal dies at spawn.
+      if (terminal === sharedTerminalManager()) void terminal.closeAll();
+      else void terminal.dispose();
     },
     [search, terminal],
   );
