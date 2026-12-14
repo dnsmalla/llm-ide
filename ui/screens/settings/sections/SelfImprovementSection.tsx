@@ -4,6 +4,7 @@ import { formatBytes } from "../../../kit/src/format.ts";
 import { AddFact } from "../../explorer/memory/ProjectMemoryView.tsx";
 import { saveProjectFact } from "../../explorer/memory/memory-model.ts";
 import { call } from "../core-api.ts";
+import { shellBus } from "../../shell/bus";
 import { fileManagerLabel, projectError } from "../project-model.ts";
 import { useEnv, useRefreshOnFocus } from "../context.tsx";
 import { inSshMode } from "../../shell/host.ts";
@@ -102,7 +103,10 @@ export default function SelfImprovementSection() {
           </ul>
           <AddFact busy={busy || !root} onAdd={addFact} />
           <div className="st-stack" role="group" aria-label={editing ? "Edit a regression check" : "Add a regression check"}>
-            <span className="st-label">Regression checks</span>
+            <div className="st-row">
+              <span className="st-label st-grow">Regression checks</span>
+              <Button onClick={() => shellBus.publish({ type: "goto-section", section: "loop" })}>Open Loop</Button>
+            </div>
             {data.checks.length > 0 ? (
               <ul className="st-stack" aria-label="Regression checks">
                 {data.checks.map((c) => (

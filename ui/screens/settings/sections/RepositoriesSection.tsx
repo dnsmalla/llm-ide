@@ -388,6 +388,7 @@ export default function RepositoriesSection() {
       </div>
 
       <div role="tabpanel" id={`repos-pane-${tab}`} aria-labelledby={`repos-tab-${tab}`} className="st-stack">
+        <span className="st-label">Connection &amp; credentials</span>
         {both ? (
           <div className="st-note">
             <label className="st-row">
