@@ -143,7 +143,7 @@ are the desktop's host-specific rules; a future second host must document its di
 - **Snapshot trimming.** `chat.snapshot` / `host.snapshot` messages are trimmed to `maxListBytes` (see Limits): oldest
   dropped first, the newest always kept.
 - **Compose.** Only the desktop serves `compose` (`chat.options`, `chat.new`, and `mode` / `model` on `chat.send`), with `LLMIDE_HOST_API_COMPOSE=1`; models come from the account's Agent SDK list and are re-checked on every send; `chat.new` and `chat.options` use the turn and read buckets. The desktop accepts `chat.send.attachments` and frames them for the engine as `{ path: name, content: text }`.
-- **Which chat.** One server-side "Phone chat" per (user, project) (`host_api_project_chat`; `project_id ''` is the legacy/global chat). A list or history frame names its project, and a session from another project is refused.
+- **Which chat.** The `duet` surface is the phone's Hub Agent chat and receives the Hub Agent instructions. One server-side "Phone chat" per (user, project) (`host_api_project_chat`; `project_id ''` is the legacy/global chat). A list or history frame names its project, and a session from another project is refused.
 - **Switches.** `tool_approvals` is served only with `LLMIDE_HOST_API_TOOL_APPROVALS=1`; `chat.history.clear` is
   `denied` unless `LLMIDE_HOST_API_CHAT_CLEAR=1`; `read` (`chat.sessions`, `chat.history`, `usage.get`) only with
   `LLMIDE_HOST_API_READ=1`, rate-limited per device (20-read bucket at 2/s). Chats are the server `chat_sessions`

@@ -192,7 +192,7 @@ function defaultDeps() {
           markTalkSession(userId, talkId);
           return talkId;
         }
-        return store.createChatSession(userId, { title: surface === 'execute' ? 'Execute chat' : 'Phone chat', surface: 'any', mode: 'agent', projectId }).id;
+        return store.createChatSession(userId, { title: surface === 'execute' ? 'Execute chat' : surface === 'duet' ? 'Duet' : 'Phone chat', surface: 'any', mode: 'agent', projectId }).id;
       },
     },
     devices: { issueDeviceToken, authenticateDeviceToken, revokeDevice },
@@ -658,7 +658,7 @@ export function createGateway(overrides) {
     Promise.resolve()
       .then(() => (talk
         ? deps.talkTurn({ userId: o.userId, chatSessionId, projectId: p.projectId ?? null, message: p.text, language: canonicalTalkLanguage(p.language), signal: o.controller.signal, onEvent })
-        : deps.turn({ userId: o.userId, chatSessionId, message: p.text, files: attachmentsToFiles(p.attachments), mode: p.mode ?? 'auto', model: p.model ?? null, projectId: p.projectId ?? null, allowExecute: executeAllowed(entry), onEvent })))
+        : deps.turn({ userId: o.userId, chatSessionId, message: p.text, files: attachmentsToFiles(p.attachments), mode: p.mode ?? 'auto', model: p.model ?? null, projectId: p.projectId ?? null, allowExecute: executeAllowed(entry), hubAgent: p.surface === 'duet', onEvent })))
       // An aborted turn resolves without a terminal event: end it here (a cancelled done when the client asked).
       .then(() => push({ type: 'error', message: 'The turn ended without a reply.', retryable: true }))
       .catch((err) => {
