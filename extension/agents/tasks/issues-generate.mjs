@@ -96,7 +96,7 @@ export async function runIssuesGenerate({ userId, projectId = null, projectRoot 
   }
   const areaTexts = await d.readAreaTexts(projectRoot).catch(() => []);
   const plan = buildIssuePlan({ planText: text, areaTexts, planPath: PLAN_PATH, provider, repo });
-  const evidence = await d.annotateEvidence(plan, projectRoot);
+  await d.annotateEvidence(plan, projectRoot);
   const planFailures = validateIssuePlan(plan);
   if (planFailures.length) {
     return refused('ISSUE_PLAN_INVALID', `The issue plan has ${planFailures.length} problem(s): ${planFailures.slice(0, 3).join('; ')}`);
