@@ -1091,6 +1091,8 @@ async function runV2Stream(io, userId, chatSessionId, agentContext, mode, reques
         planWrite: body.planWrite === true,
         // The Controller's talk: an assist_plan turn that ends in a goal brief for the Controller (plan-pipeline.mjs).
         planIntake: body.planIntake === true,
+        // The Live → Hub tab: adds the stable Hub Agent system instructions for this surface.
+        hubAgent: body.hubAgent === true,
         // The chat's own permission chip (Manual / Bypass), forwarded per turn
         // so the agent follows the setting the user is looking at. Anything
         // else — including absent, which is what an older client sends — means

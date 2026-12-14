@@ -110,18 +110,22 @@ export interface ChatScreenProps {
   fixedMode?: string;
   /** Called with each finished assistant reply's text ("" while a turn runs or the chat has none). */
   onReply?: (text: string) => void;
+  /** Hub-style short actions shown above the composer; they create a chat if none is open, then send. */
+  quickPrompts?: ReadonlyArray<{ label: string; prompt: string }>;
 }
 
 const SESSION_PAGE = 100;
 
 const EDIT_REPLACED = "Edit replaced the text you had not sent yet.";
 
-export function ChatScreen({ controller, store, core, host, initialSessionId = null, approvals, banner, noProject = false, shared, active = false, dock = false, onCollapse, surface = "chat", readOnly = false, fixedMode, onReply }: ChatScreenProps) {
+export function ChatScreen({ controller, store, core, host, initialSessionId = null, approvals, banner, noProject = false, shared, active = false, dock = false, onCollapse, surface = "chat", readOnly = false, fixedMode, onReply, quickPrompts }: ChatScreenProps) {
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [listError, setListError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   /** What Edit replaced in the composer, so it can be put back (one level, cleared on restore or close). */
   const [editUndo, setEditUndo] = useState<{ chatId: string; text: string } | null>(null);
+  // A Hub quick prompt starts a fresh chat when the surface has none open, then sends after the session exists.
+  const pendingPrompt = useRef<string | null>(null);
   const [memoryOpen, setMemoryOpen] = useState(false);
   const [remoteId, setRemoteId] = useState<string | null>(remoteProjectId);
   useEffect(() => subscribeRemoteProject(() => setRemoteId(remoteProjectId())), []);
@@ -561,6 +565,16 @@ export function ChatScreen({ controller, store, core, host, initialSessionId = n
     void (busy ? Promise.resolve() : ensureBypass()).then(() => controller.send(activeId, text, { mode: current.mode || AUTO_MODE, model: current.model, provider: current.provider, permissionMode: permission, skills: extra?.skills, attachments: extra?.attachments, effort: turnEffort(effortPick, effortLevels) }));
     touchSession(activeId);
   };
+  const quickSend = (prompt: string) => {
+    if (!activeId) { pendingPrompt.current = prompt; void newChat(); return; }
+    sendText(prompt);
+  };
+  useEffect(() => {
+    if (!activeId || !pendingPrompt.current) return;
+    const prompt = pendingPrompt.current;
+    pendingPrompt.current = null;
+    sendTextRef.current(prompt);
+  }, [activeId]);
   // Stable identities for the message rows (they stay memoised while a reply streams); each reads the latest state.
   const sendTextRef = useRef(sendText);
   sendTextRef.current = sendText;
@@ -598,6 +612,11 @@ export function ChatScreen({ controller, store, core, host, initialSessionId = n
         {listError && <StatusBanner severity="error" message={listError} onDismiss={() => setListError(null)} />}
         {persistFailure && <StatusBanner severity="error" message={persistFailure} onDismiss={() => controller.dismissPersistFailure()} />}
         {typeof banner === "function" ? banner(state) : banner}
+        {quickPrompts?.length ? (
+          <div className="chat-quick-prompts" role="group" aria-label="Quick prompts">
+            {quickPrompts.map((q) => <button key={q.label} type="button" className="chat-btn" onClick={() => quickSend(q.prompt)}>{q.label}</button>)}
+          </div>
+        ) : null}
         {!activeId ? (
           <div className="chat-empty"><p>Start a new chat.</p><button type="button" className="chat-btn chat-primary" onClick={() => void newChat()}>New chat</button></div>
         ) : (

@@ -302,3 +302,6 @@
 .chat-tk-number { color: var(--tok-color-accent4); }
 .chat-tk-type { color: var(--tok-color-category-teal); }
 .chat-tk-delimiter { color: var(--tok-color-text-muted); }
+
+.chat-quick-prompts { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 16px 0; }
+.chat-quick-prompts .chat-btn { white-space: nowrap; }

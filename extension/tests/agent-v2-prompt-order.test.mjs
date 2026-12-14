@@ -336,3 +336,18 @@ test('LLMIDE_V2_COMPACT_PROMPT_MODES gates the compact prompt by mode', async ()
   assert.equal(opts('review', 'execute').type, 'preset');
   assert.equal(opts('execute', '').type, 'preset');
 });
+
+
+test('the Hub surface gets a stable Hub Agent instruction block', async () => {
+  const user = registerUser(getDb(), { email: 'order-hub@example.com', password: 'CorrectHorseBattery', displayName: 't' });
+  const opts = buildEngineOptions(
+    { userId: user.id, mode: 'execute', message: 'brief me', hubAgent: true, agentContext: { workspaceRoot: process.cwd() } },
+    { ...deps, sessionMemory: () => [] },
+  );
+  assert.match(opts.queryOptions.systemPrompt.append, /## Hub Agent/);
+  const plain = buildEngineOptions(
+    { userId: user.id, mode: 'execute', message: 'brief me', agentContext: { workspaceRoot: process.cwd() } },
+    { ...deps, sessionMemory: () => [] },
+  );
+  assert.doesNotMatch(plain.queryOptions.systemPrompt.append, /## Hub Agent/);
+});

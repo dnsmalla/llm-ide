@@ -1,4 +1,4 @@
-// The Live section's two tabs (LiveTabs.tsx): Online is the capture screen, Agent the status meeting.
+// The Live section's tabs (LiveTabs.tsx): Online is the capture screen, Agent the status meeting, Hub the hub agent.
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -43,6 +43,24 @@ test("opening Agent keeps the Online panel mounted and hidden, so a capture keep
   assert.match(out, /agent meeting/);
   assert.deepEqual(seen, [true]);
   assert.doesNotMatch(out, /id="lv-panel-agent"[^>]*hidden/);
+});
+
+test("Hub is a third tab and mounts only when opened", () => {
+  const out = html(h(M.LiveTabs, { online: online(), hub: () => h("p", null, "hub agent") }));
+  assert.match(out, /id="lv-tab-hub"[^>]*aria-selected="false"/);
+  assert.match(out, /id="lv-panel-hub"[^>]*hidden/);
+  assert.doesNotMatch(out, /hub agent/);
+  const open = html(h(M.LiveTabs, { online: online(), initialTab: "hub", hub: () => h("p", null, "hub agent") }));
+  assert.match(open, /id="lv-tab-hub"[^>]*aria-selected="true"/);
+  assert.match(open, /id="lv-tab-online"[^>]*aria-selected="false"/);
+  assert.match(open, /hub agent/);
+});
+
+test("Hub works without Online (SSH server mode)", () => {
+  const out = html(h(M.LiveTabs, { agent: null, hub: () => h("p", null, "hub agent") }));
+  assert.doesNotMatch(out, /lv-tab-online/);
+  assert.match(out, /id="lv-tab-hub"[^>]*aria-selected="true"/);
+  assert.match(out, /hub agent/);
 });
 
 test("without the agent meeting there is no Agent tab and Online is shown", () => {

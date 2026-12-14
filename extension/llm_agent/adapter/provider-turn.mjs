@@ -96,7 +96,7 @@ export function billableTokenCap(maxBillableTokens) {
  */
 export async function runProviderTurn({
   userId, provider, model, message, history, mode = 'ask', agentContext: rawAgentContext = {}, onEvent, signal, maxBillableTokens,
-  language, skills, attachments, planExecute, planWrite, planIntake, permissionMode, projectId, authorityCheck, maxTurnUsd = null, deps = {},
+  language, skills, attachments, planExecute, planWrite, planIntake, permissionMode, projectId, authorityCheck, maxTurnUsd = null, hubAgent = false, deps = {},
 }) {
   let agentContext = rawAgentContext;
   const db = deps.db ?? getDb();
@@ -199,7 +199,7 @@ export async function runProviderTurn({
   // adapter has no session, so the client's history rides as messages and the context is built afresh every turn.
   const kit = buildTurnKit({
     userId, mode: degraded && TOOL_MODES.has(mode) ? 'ask' : mode, model: active.model, language, message, skills,
-    agentContext, attachments, planExecute, planWrite, planIntake, delivered: null, history: [], engine: 'provider',
+    agentContext, attachments, planExecute, planWrite, planIntake, delivered: null, history: [], engine: 'provider', hubAgent,
   }, deps.kit);
   send({ type: 'init', sessionId: sessionKey, claudeCodeVersion: null, model: active.model,
     tools: tools.map((t) => t.name), capabilities: ['provider-adapter'],

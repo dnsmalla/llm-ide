@@ -133,6 +133,15 @@ test("ChatScreen renders its landmarks and the empty state (server render, no ne
   assert.doesNotMatch(out, /aria-label="Chats"/, "the Mac uses the header session dropdown, not a column");
 });
 
+test("ChatScreen shows quick prompts even before a session is picked", () => {
+  const store = new c.MemoryChatStore();
+  const controller = new c.ChatController({ core: fakeCore(), store, workspaceRoot: () => "/p" });
+  const out = html(h(c.ChatScreen, { controller, store, core: fakeCore(), host: { openLink: noop, copy: noop }, quickPrompts: [{ label: "Morning brief", prompt: "brief" }] }));
+  assert.match(out, /aria-label="Quick prompts"/);
+  assert.match(out, />Morning brief</);
+  assert.match(out, /Start a new chat/);
+});
+
 test("ChatScreen with an open chat has the conversation log, composer and collapsed options", () => {
   const store = new c.MemoryChatStore();
   const controller = new c.ChatController({ core: fakeCore(), store, workspaceRoot: () => "/p" });
