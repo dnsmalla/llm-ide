@@ -297,6 +297,105 @@ export const DEFAULT_LOOP_SPECS = [
     }
   },
   {
+    "name": "Issue Generation",
+    "isPrimary": false,
+    "goal": "Turn the accepted Plan Director work into tracked GitHub/GitLab issues: one issue per issue-sized area/file group, with parent and child hierarchy for multi-file areas.",
+    "acceptanceCriteria": "The Plan Director plan is current and passes Plan Check. Then every accepted open plan group is filed once, completed and proposed work stays out, and multi-file children are linked to their parent issue.",
+    "scopeGlobs": [],
+    "defaultKey": "issue-generation",
+    "runsOnSchedule": false,
+    "config": {
+      "stages": [
+        {
+          "allowsRepair": false,
+          "defaultKey": "plan-structure-index",
+          "defaultRevision": 3,
+          "enabled": true,
+          "id": "67DCF24C-AE34-44C6-BDF4-E7B60D858FA8",
+          "isDefault": true,
+          "kind": "skill",
+          "name": "Structure Index",
+          "order": 0,
+          "outputPath": "llm-doc/loop/plan/INDEX.md",
+          "severity": "blocking",
+          "skillId": "skills/plan-structure-index",
+          "targetPath": "llm-doc/plans",
+          "prompt": "Refresh the plan structure index: read every plan in the Input directory and rewrite only the drifted sections of the Output index file, creating it if missing. Resolve relative paths against the repo root first, then the project root (the directory containing system/project.json — the repo root itself, or two levels up when the repo is checked out under code/). The index holds: a folder-structure index of the codebase, a file index and a function index for the areas the collected plans touch, and a registry of every plan file in the Input directory. With no plans yet, build the index from the code itself: entry points, each area's key modules and public functions, and the largest refactor candidates (files over 500 lines), rows marked status proposed.",
+          "promptRef": "loop.plan_structure_index",
+          "promptHash": "a5cadde48ce5e4000c8e1a7ae4a316decfc908128b2fec454a28cd238c19c183"
+        },
+        {
+          "allowsRepair": false,
+          "defaultKey": "plan-director",
+          "defaultRevision": 3,
+          "enabled": true,
+          "id": "C347BC2B-D03E-4283-9C44-A4177CB68107",
+          "isDefault": true,
+          "kind": "skill",
+          "name": "Plan Director",
+          "order": 1,
+          "outputPath": "llm-doc/loop/plan/PLAN.md",
+          "severity": "blocking",
+          "skillId": "skills/plan-director",
+          "targetPath": "llm-doc/plans",
+          "prompt": "Consolidate every plan in the Input directory into the master plan at the Output path: a hierarchy of areas → file plans → function plans, each entry with a stable task ID, a status, and links back to its source plan and its structure-index rows. With no plans yet, derive the first master plan from the code itself via the structure index: propose areas from real signals (oversized files, missing tests, TODO/FIXME markers, layering violations), each area marked status proposed — future plans build on these indexes. Keep every generated plan file within the 250-line limit, splitting oversized areas into an areas/ folder beside the Output file. Preserve existing task IDs and completed ticks; never delete or rewrite the source plans.",
+          "promptRef": "loop.plan_director",
+          "promptHash": "918457c0ab47a016e99efcbbef923eb98624c3f54d5cb83260d17abafd92ff4b"
+        },
+        {
+          "check": {
+            "citationGlobs": [],
+            "lineLimits": [],
+            "outputRules": [
+              {
+                "citations": false,
+                "excludeStages": [],
+                "maxLines": 300,
+                "shape": "file",
+                "skillId": "skills/plan-structure-index",
+                "stage": "plan-structure-index"
+              },
+              {
+                "citations": false,
+                "excludeStages": [],
+                "maxLines": 250,
+                "shape": "file",
+                "skillId": "skills/plan-director",
+                "stage": "plan-director",
+                "subGlob": "areas/**/*.md"
+              }
+            ],
+            "projectRootFallback": true,
+            "requiredPaths": []
+          },
+          "defaultKey": "plan-check",
+          "defaultRevision": 1,
+          "enabled": true,
+          "id": "plan/plan-check",
+          "isDefault": true,
+          "kind": "artifactCheck",
+          "name": "Plan Check",
+          "order": 2,
+          "severity": "blocking"
+        }
+      ],
+      "maxIterations": 3,
+      "consecutiveFailureStop": 2,
+      "wallClockBudgetSeconds": null,
+      "pauseTimeoutSeconds": 1800,
+      "maxRepairsPerStage": 3,
+      "repairModel": null,
+      "protectedPathPolicy": "revert",
+      "writeSummaryNote": false,
+      "extraProtectedGlobs": [],
+      "useWorktreesForConcurrentRuns": false,
+      "alwaysUseWorktree": false,
+      "openMergeRequest": true,
+      "refactorBatchesPerRun": null,
+      "maxCostUsd": 10
+    }
+  },
+  {
     "name": "Main Loop",
     "isPrimary": false,
     "goal": "General work on this project, step by step.",

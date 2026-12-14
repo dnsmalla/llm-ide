@@ -31,10 +31,11 @@ function parseTask(line, area, file) {
 }
 
 /** Parse the Plan Director master plan. It is tolerant of frontmatter, goals and other prose between sections. */
-export function parsePlanDirector(text) {
+export function parsePlanDirector(text, { fallbackAreaId = null, fallbackName = null } = {}) {
   const areas = [];
-  let area = null;
+  let area = fallbackAreaId ? { id: fallbackAreaId, name: fallbackName ?? fallbackAreaId, status: "", proposed: false, files: [], tasks: [] } : null;
   let file = null;
+  if (area) areas.push(area);
   for (const raw of String(text ?? "").split(/\r?\n/)) {
     const am = AREA_RE.exec(raw);
     if (am) {
@@ -72,6 +73,37 @@ function bodyFor({ source, area, file, tasks, parent, children, kind }) {
   return lines.join("\n");
 }
 
+/** Read an area detail file (Plan Director can move a large area's file/task breakdown beside the master plan). */
+function areaIdFromPath(filePath) {
+  const base = String(filePath ?? "").split(/[\\/]/).pop() ?? "";
+  return /^A\d+/.exec(base)?.[0] ?? null;
+}
+
+/** Merge master areas with their `areas/*.md` detail documents; master status/proposed remains authoritative. */
+function mergedAreas(planText, areaTexts) {
+  const byId = new Map();
+  const add = (area) => {
+    const existing = byId.get(area.id);
+    if (!existing) { byId.set(area.id, area); return; }
+    for (const f of area.files) if (!existing.files.some((x) => x.id === f.id)) existing.files.push(f);
+    for (const t of area.tasks) if (!existing.tasks.some((x) => x.id === t.id)) existing.tasks.push(t);
+  };
+  const master = parsePlanDirector(planText);
+  for (const area of master) add(area);
+  const known = new Set(master.map((a) => a.id));
+  for (const doc of Array.isArray(areaTexts) ? areaTexts : []) {
+    const text = typeof doc === "string" ? doc : doc?.text;
+    if (typeof text !== "string") continue;
+    const fallbackAreaId = areaIdFromPath(doc?.path);
+    for (const area of parsePlanDirector(text, { fallbackAreaId, fallbackName: fallbackAreaId })) {
+      // The master plan is the authority for which areas exist: an orphaned detail file must not file issues.
+      if (!known.has(area.id)) continue;
+      add(area);
+    }
+  }
+  return [...byId.values()];
+}
+
 /**
  * Build the deterministic issue plan. The plan contains issue-sized groups, not one group per function task:
  * - one accepted area with one file -> one childless issue;
@@ -79,8 +111,8 @@ function bodyFor({ source, area, file, tasks, parent, children, kind }) {
  * - completed tasks and proposed areas stay in `skipped`, with their reason.
  * `provider`, `repo`, `planPath` are carried through for the later publish step and are not contacted here.
  */
-export function buildIssuePlan({ planText, planPath = "llm-doc/loop/plan/PLAN.md", provider = "github", repo = "", now = new Date().toISOString() } = {}) {
-  const areas = parsePlanDirector(planText);
+export function buildIssuePlan({ planText, areaTexts = [], planPath = "llm-doc/loop/plan/PLAN.md", provider = "github", repo = "", now = new Date().toISOString() } = {}) {
+  const areas = mergedAreas(planText, areaTexts);
   const groups = [];
   const skipped = [];
   const sourceTasks = [];

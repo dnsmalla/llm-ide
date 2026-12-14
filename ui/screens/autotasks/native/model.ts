@@ -12,7 +12,8 @@ export type AutoTaskId =
   | "sourceUpdate" | "issues.from_notes" | "issues.implement" | "review.merge"
   | "review.code" | "review.doc" | "review.conflicts"
   | "updatePlanStatus" | "generateDoc" | "regression" | "generateKnowledge"
-  | "loop.regression" | "sources.update" | "plan.status" | "meeting.repo_status";
+  | "loop.regression" | "sources.update" | "plan.status" | "meeting.repo_status"
+  | "issues.generate";
 
 export type AutoTaskGroup = "Pipeline" | "Review" | "Automation" | "Maintenance";
 export interface AutoTaskDef { id: AutoTaskId; label: string; group: AutoTaskGroup; prompt: string; readOnlyOutput?: boolean }

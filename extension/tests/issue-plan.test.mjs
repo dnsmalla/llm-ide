@@ -88,3 +88,13 @@ test('renderIssuePlan exposes decisions, acceptance and skipped items', () => {
   assert.match(out, /Skipped/);
   assert.match(out, /A2 Search/);
 });
+
+test('large Plan Director areas keep their detail in areas/*.md and are still filed', () => {
+  const master = `### A1 Auth (goal: G1 · status: 0/1 tasks done)\n\nSee [area detail](areas/A1-auth.md).\n`;
+  const areaTexts = [{ path: 'llm-doc/loop/plan/areas/A1-auth.md', text: `#### A1.F1 src/auth.js\n- [ ] A1.F1.1 \`login()\` — reject expired sessions. Done when: an expired session is rejected.\n` }];
+  const p = buildIssuePlan({ planText: master, areaTexts, repo: 'o/r' });
+  assert.equal(p.groups.length, 1);
+  assert.equal(p.groups[0].id, 'issue:A1.F1');
+  assert.match(p.groups[0].body, /A1\.F1\.1/);
+  assert.deepEqual(validateIssuePlan(p), []);
+});

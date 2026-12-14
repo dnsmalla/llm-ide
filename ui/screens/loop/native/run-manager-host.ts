@@ -31,6 +31,9 @@ import type { ShipStatus } from "../../factory/columns.ts";
 import { cancelRun, configureRunManager, concurrency, heldRunIds, liveRuns, postRunNotice, projectGuardedFs, setRunNote, startRun } from "./run-manager.ts";
 import { sweepLeftoverWorktrees } from "./worktree-sweep.ts";
 import { controllerBusy, noteControllerRunFinished } from "../../shell/controller-busy.ts";
+import { issuesFromNotesArgs } from "../../autotasks/native/model.ts";
+import { projectIdFor } from "../../docgen/docs-api.ts";
+import { generateIssuesForFinishedLoop as generateIssuesForFinishedLoopImpl } from "./issue-generation-host.ts";
 
 let installed = false;
 
@@ -136,8 +139,12 @@ export function installRunManagerHost(): void {
     onRunFinished: (info) => {
       // First, so a controller step that started a loop run hears its end too (the loop return below would skip it).
       noteControllerRunFinished(info.runId, { statusCode: info.statusCode, statusSummary: info.statusSummary, costUsd: info.costUsd });
-      // A loop run is no phone claim and has no Factory issue trail; keeping it out of the bus runner's map stops it growing per run.
-      if (info.itemKey.startsWith("loop:")) return;
+      // A loop run is no phone claim and has no Factory issue trail; keeping it out of the bus runner's map stops it
+      // growing per run. The Issue Generation starter still runs its native issue task once the plan passes.
+      if (info.itemKey.startsWith("loop:")) {
+        if (info.statusCode === "success") void generateIssuesForFinishedLoop(info);
+        return;
+      }
       noteRunFinished(info.runId, info.statusCode, info.statusSummary);
       // The run summary is the trail's last comment; the trail is then dropped.
       const trail = trailFor(info.runId, info.item);
@@ -154,6 +161,23 @@ export function installRunManagerHost(): void {
   installMrWatch(hostFs, activeProject);
   installAutoResume(hostFs, activeProject);
   installWorktreeSweep(activeProject);
+}
+
+/**
+ * App glue for the Issue Generation starter's run-end follow-up. The decision and failure behavior live in
+ * issue-generation-host.ts; this wires it to the host fs, core and the active repository.
+ */
+async function generateIssuesForFinishedLoop(info: { projectRoot: string; itemKey: string; statusCode: string; item: { loop?: { loopId?: string } } }): Promise<void> {
+  await generateIssuesForFinishedLoopImpl(info, {
+    loadLoop: async (loopId) => {
+      const loaded = await loadLoops(projectGuardedFs(createHostFs(), info.projectRoot, () => info.projectRoot)).catch(() => null);
+      return loaded?.kind === "ok" ? loaded.store.loops.find((l) => l.id === loopId) ?? null : null;
+    },
+    target: () => issuesFromNotesArgs(readRepoConfig()),
+    projectId: projectIdFor,
+    request: (path, opts) => core.request(path, opts),
+    notice: postRunNotice,
+  });
 }
 
 let autoResumeInstalled = false;

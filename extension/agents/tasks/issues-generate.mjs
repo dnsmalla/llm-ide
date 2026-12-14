@@ -1,0 +1,163 @@
+// Issue Generation (`issues.generate`): turn the accepted Plan Director task groups into hosted issues. Pure planning
+// happens in agents/issue-plan.mjs; this module owns the native side effects:
+// - reads the project's Plan Director master plan;
+// - validates the issue plan before any provider call;
+// - creates one issue per issue-sized group;
+// - links multi-file children through the provider hierarchy;
+// - records every filed group in the durable issue_source_links table.
+//
+// No model is called and no Loop agent receives a network path: the desktop/core runs this native task with the same
+// vault token and board checks as Issues -> Create.
+import { readFile, readdir } from 'node:fs/promises';
+import path from 'node:path';
+import * as kb from '../../kb/db.mjs';
+import { getSecret } from '../../server/vault.mjs';
+import { findIssueLink, claimIssueLink, completeIssueLink, releaseIssueLink } from '../../kb/issue-source-links.mjs';
+import { buildIssuePlan, validateIssuePlan } from '../issue-plan.mjs';
+import { createIssue, linkIssue, repoOnBoard, parseIssueWrite, IDEM_TTL_MS, NAME } from '../issue-writer.mjs';
+import { sha256Hex } from '../../core/values.mjs';
+
+export const PLAN_PATH = 'llm-doc/loop/plan/PLAN.md';
+export const MAX_CREATES_PER_RUN = 20;
+
+const refused = (code, summary, extra = {}) => ({ ok: false, code, summary, created: 0, skipped: 0, deferred: 0, linked: 0, issues: [], ...extra });
+
+const DEFAULT_DEPS = Object.freeze({
+  readPlan: (root) => readFile(path.join(root, PLAN_PATH), 'utf8'),
+  readAreaTexts: async (root) => {
+    const dir = path.join(root, 'llm-doc/loop/plan/areas');
+    let names;
+    try { names = await readdir(dir); } catch { return []; }
+    const docs = [];
+    for (const name of names.filter((n) => n.endsWith('.md')).sort()) {
+      try { docs.push({ path: `llm-doc/loop/plan/areas/${name}`, text: await readFile(path.join(dir, name), 'utf8') }); } catch { /* one unreadable area must not hide the others */ }
+    }
+    return docs;
+  },
+  createIssue,
+  linkIssue,
+  isOnBoard: repoOnBoard,
+  getToken: (userId, provider) => getSecret(kb.getDb(), userId, `${provider}.token`),
+  findLink: findIssueLink,
+  claimLink: claimIssueLink,
+  completeLink: completeIssueLink,
+  releaseLink: releaseIssueLink,
+});
+
+function keyFor(provider, repo, group) {
+  // The group id is the stable identity across plan edits. The source ref carries the plan path, so two plans in one
+  // repository cannot collide. The second key field is a fixed fingerprint, not a content hash: editing a group's
+  // wording must not silently create a second issue for the same group.
+  return {
+    provider, repo,
+    sourceRef: `plan:${PLAN_PATH}#${group.id}`,
+    textHash: sha256Hex(['plan-director-issue', PLAN_PATH, group.id].join('\0')),
+  };
+}
+
+/**
+ * Run one Issue Generation pass. `args` = { provider, repo }. Returns the counts and issue numbers; the caller never
+ * gets a token, provider error text or issue body.
+ */
+export async function runIssuesGenerate({ userId, projectId = null, projectRoot = null, args = {}, signal, deps = {} }) {
+  const d = { ...DEFAULT_DEPS, ...deps };
+  const { provider, repo } = args;
+  const probe = parseIssueWrite('create', { provider, repo, title: 'probe', idem: '0'.repeat(16) });
+  if (probe.error) return refused('TASK_BAD_ARG', `provider or repo is not valid (${probe.error.details?.field ?? 'input'}).`);
+  if (!projectId) return refused('PROJECT_REQUIRED', 'This task runs on a registered project.');
+  if (!projectRoot) return refused('PROJECT_REQUIRED', 'The project folder is not available.');
+  if (!(await d.isOnBoard(userId, provider, repo))) {
+    return refused('REPO_NOT_ALLOWED', 'Only repositories on your Issues board can get new issues. Import this repository first.');
+  }
+  let text;
+  try { text = await d.readPlan(projectRoot); } catch {
+    return refused('PLAN_NOT_FOUND', `No Plan Director plan was found at ${PLAN_PATH}. Run Plan MGMT first.`);
+  }
+  const areaTexts = await d.readAreaTexts(projectRoot).catch(() => []);
+  const plan = buildIssuePlan({ planText: text, areaTexts, planPath: PLAN_PATH, provider, repo });
+  const planFailures = validateIssuePlan(plan);
+  if (planFailures.length) {
+    return refused('ISSUE_PLAN_INVALID', `The issue plan has ${planFailures.length} problem(s): ${planFailures.slice(0, 3).join('; ')}`);
+  }
+  for (const g of plan.groups) {
+    const checked = parseIssueWrite('create', { provider, repo, title: g.title, body: g.body, idem: '0'.repeat(16) });
+    if (checked.error) return refused('ISSUE_PLAN_INVALID', `${g.id}: ${checked.error.message}`);
+  }
+  const token = await d.getToken(userId, provider);
+  if (!token) return refused(`${provider.toUpperCase()}_TOKEN_MISSING`, `Add a ${NAME[provider]} token in Settings → Built-in keys first.`);
+
+  let created = 0;
+  let skipped = 0;
+  let deferred = 0;
+  let linked = 0;
+  const issues = [];
+  const numbers = new Map();
+  let failure = null;
+  const now = () => new Date();
+  const staleBefore = () => new Date(now().getTime() - IDEM_TTL_MS).toISOString();
+
+  const ordered = [...plan.groups].sort((a, b) => (a.parent ? 1 : 0) - (b.parent ? 1 : 0));
+  for (const g of ordered) {
+    if (signal?.aborted) { failure = { code: 'cancelled', message: 'The run was cancelled.' }; break; }
+    const key = keyFor(provider, repo, g);
+    let number = null;
+    const found = d.findLink(userId, key);
+    if (found?.status === 'filed' && Number.isSafeInteger(found.issueNumber) && found.issueNumber > 0) {
+      number = found.issueNumber;
+      skipped += 1;
+    } else if (found?.status === 'pending' && found.createdAt > staleBefore()) {
+      skipped += 1;
+      continue;
+    } else {
+      if (g.parent && !numbers.has(g.parent)) {
+        // The parent was deferred or skipped above: never create an orphan child.
+        deferred += 1;
+        continue;
+      }
+      if (created >= MAX_CREATES_PER_RUN) { deferred += 1; continue; }
+      const claim = d.claimLink(userId, key, { now: now().toISOString(), staleBefore: staleBefore() });
+      if (claim !== 'claimed') { skipped += 1; continue; }
+      const idem = sha256Hex(['issues.generate.v1', provider, repo, PLAN_PATH, g.dedupeKey].join('\0')).slice(0, 32);
+      const res = await d.createIssue({ userId, provider, repo, title: g.title, body: g.body, idem, token });
+      if (res.status !== 200) {
+        d.releaseLink(userId, key);
+        failure = { code: res.body?.error?.code ?? 'TASK_FAILED', message: res.body?.error?.message ?? 'The issue could not be created.' };
+        break;
+      }
+      if (!Number.isSafeInteger(res.number) || res.number <= 0) {
+        d.releaseLink(userId, key);
+        failure = { code: 'PROVIDER_ERROR', message: 'The provider did not return an issue number.' };
+        break;
+      }
+      d.completeLink(userId, key, { issueNumber: res.number, issueUrl: res.body?.url ?? null });
+      number = res.number;
+      issues.push(number);
+      if (res.body?.deduped) skipped += 1; else created += 1;
+    }
+    if (number === null) { failure = { code: 'MAPPING_MISSING', message: `${g.id} was already filed without an issue number.` }; break; }
+    numbers.set(g.id, number);
+    if (g.parent) {
+      const parentNumber = numbers.get(g.parent);
+      if (!parentNumber) {
+        failure = { code: 'PARENT_MISSING', message: `${g.id}: the parent issue is not filed.` };
+        break;
+      }
+      const link = await d.linkIssue({ provider, repo, parentNumber, childNumber: number, token });
+      if (link.status !== 200) {
+        failure = { code: link.body?.error?.code ?? 'LINK_FAILED', message: link.body?.error?.message ?? 'The child issue could not be linked.' };
+        break;
+      }
+      if (!link.body?.alreadyLinked) linked += 1;
+    }
+  }
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const summary = failure?.code === 'cancelled'
+    ? `Cancelled after ${plural(created, 'issue')}.`
+    : failure
+      ? `Created ${plural(created, 'issue')} before a failure: ${failure.message}`
+      : `Created ${plural(created, 'issue')}; skipped ${skipped} already filed; linked ${plural(linked, 'child issue')}; ${deferred} left for the next run.`;
+  return {
+    ok: !failure, summary, ...(failure ? { code: failure.code } : {}),
+    created, skipped, deferred, linked, issues,
+  };
+}

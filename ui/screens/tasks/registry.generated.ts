@@ -336,6 +336,58 @@ export const TASKS: readonly TaskDef[] = [
     "revision": 1
   },
   {
+    "id": "issues.generate",
+    "label": "Plan → Issues",
+    "group": "Pipeline",
+    "description": "Turn accepted Plan Director groups into GitHub/GitLab issues, including parent/child hierarchy, with durable task-to-issue mapping.",
+    "aliases": [],
+    "runner": {
+      "kind": "core-route",
+      "route": "issues-generate",
+      "needs": [
+        "projectRoot"
+      ],
+      "args": {
+        "provider": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "repo": {
+          "type": "string",
+          "maxLength": 200
+        }
+      },
+      "timeoutSeconds": 1800
+    },
+    "input": {
+      "kind": "project",
+      "required": false,
+      "paths": []
+    },
+    "output": {
+      "kind": "issue",
+      "persist": "tracker",
+      "revertWrites": false
+    },
+    "schedule": {
+      "backend": "none",
+      "defaultCron": null,
+      "schedulable": false
+    },
+    "scope": "project",
+    "readOnly": false,
+    "requiresRepo": true,
+    "requiresLocalHost": false,
+    "features": [
+      "gantt_issues"
+    ],
+    "availability": {
+      "status": "available",
+      "reason": null
+    },
+    "revision": 1
+  },
+  {
     "id": "issues.implement",
     "label": "Implement Issues",
     "group": "Pipeline",
