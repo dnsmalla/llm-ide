@@ -339,7 +339,7 @@ passes Plan Check before anything is written. After a successful run, the app ca
 `issues.generate` with the active saved repository; the task reads `llm-doc/loop/plan/PLAN.md`, builds the
 deterministic issue plan, refuses invalid plans before the provider call, creates one issue per accepted
 area/file group, links multi-file children through GitHub sub-issues or GitLab work-item hierarchy, reads the links back to
-verify them, and records each filed group in `issue_source_links` so a rerun does not create it again. Completed `[x]` tasks, `status:
+verify them, and records each filed group and each Plan Director task ID in `issue_source_links` so a rerun does not create it again and later planning can resolve a task to its issue. Completed `[x]` tasks, `status:
 proposed` areas and tasks without a `Done when:` check are not filed. The task report goes to the Auto Tasks run
 record; a refusal or missing active repository is shown as a notice. It is not a Loop agent stage and never gives
 the agent an issue token or network path.

@@ -45,6 +45,16 @@ const DEFAULT_DEPS = Object.freeze({
   releaseLink: releaseIssueLink,
 });
 
+function taskKeyFor(provider, repo, taskId) {
+  // A function task points at the issue that carries its acceptance checklist; the group row remains the
+  // idempotency key for creation.
+  return {
+    provider, repo,
+    sourceRef: `plan:${PLAN_PATH}#task:${taskId}`,
+    textHash: sha256Hex(['plan-director-task', PLAN_PATH, taskId].join('\0')),
+  };
+}
+
 function keyFor(provider, repo, group) {
   // The group id is the stable identity across plan edits. The source ref carries the plan path, so two plans in one
   // repository cannot collide. The second key field is a fixed fingerprint, not a content hash: editing a group's
@@ -138,6 +148,13 @@ export async function runIssuesGenerate({ userId, projectId = null, projectRoot 
     }
     if (number === null) { failure = { code: 'MAPPING_MISSING', message: `${g.id} was already filed without an issue number.` }; break; }
     numbers.set(g.id, number);
+    for (const t of g.tasks ?? []) {
+      const tk = taskKeyFor(provider, repo, t.id);
+      if (!d.findLink(userId, tk)) {
+        const claimed = d.claimLink(userId, tk, { now: now().toISOString(), staleBefore: staleBefore() });
+        if (claimed === 'claimed' || claimed === 'filed') d.completeLink(userId, tk, { issueNumber: number, issueUrl: null });
+      }
+    }
     if (g.parent) {
       const parentNumber = numbers.get(g.parent);
       if (!parentNumber) {

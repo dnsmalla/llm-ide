@@ -54,7 +54,7 @@ function harness({ board = true, linkFails = false } = {}) {
 }
 
 test('creates issue groups, keeps proposed areas out, and links multi-file children', async () => {
-  const { d, created, links } = harness();
+  const { d, mapping, created, links } = harness();
   const out = await runIssuesGenerate({ userId: 'u', projectId: 'p', projectRoot: '/tmp/p', args: { provider: 'github', repo: 'o/r' }, deps: d });
   assert.equal(out.ok, true, JSON.stringify(out));
   assert.equal(out.created, 4, 'A1 single + A2 parent + two A2 children');
@@ -62,6 +62,8 @@ test('creates issue groups, keeps proposed areas out, and links multi-file child
   assert.equal(out.linked, 2);
   assert.equal(created.some((w) => w.title.includes('Search')), false, 'proposed area is never filed');
   assert.deepEqual(links.map((l) => [l.parentNumber, l.childNumber]), [[2, 3], [2, 4]]);
+  assert.ok([...mapping.keys()].some((k) => k.includes('#task:A1.F1.1')), 'the durable map records the function task');
+  assert.ok([...mapping.keys()].some((k) => k.includes('#task:A2.F1.1')), 'tasks in the multi-file area map too');
   assert.equal(created[0].title, 'src/auth.js — Auth');
   assert.match(created[0].body, /A1\.F1\.1/);
 });

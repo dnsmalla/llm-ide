@@ -1,4 +1,5 @@
-// The durable Sources -> Issue record (migration 0077). Every helper takes `userId` first, as the other kb helpers do.
+// The durable source -> issue record (migration 0077): meeting actions, and the Issue Generation flow's plan groups
+// and individual Plan Director task IDs. Every helper takes `userId` first, as the other kb helpers do.
 // Timestamps are ISO strings written by the caller, so a pending claim's age compares as text.
 import { getDb } from './db.mjs';
 
