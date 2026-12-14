@@ -120,6 +120,9 @@ pub fn protected(path: &str) -> bool {
             name,
             "package.json" | "package-lock.json" | ".npmrc" | ".yarnrc" | ".yarnrc.yml" | "bunfig.toml" | "pyproject.toml"
         )
+        // Run on the user's next commit, checkout or editor action, outside any check that would catch them.
+        || matches!(name, ".pre-commit-config.yaml" | "lefthook.yml" | "lefthook.yaml" | ".envrc" | ".gitmodules")
+        || (in_dir(".vscode") && name == "tasks.json")
         || in_dir(".husky")
         || (name.starts_with("eslint") && name.contains(".config."))
         || name.starts_with(".eslintrc")
@@ -593,7 +596,13 @@ fn swift_shim(dir: &Path) -> Result<PathBuf, String> {
 }
 
 /// Folders under `home` whose contents are credentials: no read, no write.
-const SECRET_DIRS: &[&str] = &[".ssh", ".aws", ".gnupg", ".config/gh", ".config/glab-cli", ".docker", ".kube", ".config/gcloud", ".azure", "Library/Keychains"];
+const SECRET_DIRS: &[&str] = &[
+    ".ssh", ".aws", ".gnupg", ".config/gh", ".config/glab-cli", ".docker", ".kube", ".config/gcloud", ".azure", "Library/Keychains",
+    // Browser profiles and cookie stores hold saved logins and session cookies: the fix's code must not read them either.
+    "Library/Cookies", "Library/Safari", "Library/Application Support/Google/Chrome", "Library/Application Support/Chromium",
+    "Library/Application Support/Firefox", "Library/Application Support/Microsoft Edge", "Library/Application Support/BraveSoftware",
+    "Library/Application Support/Arc", "Library/Application Support/com.operasoftware.Opera",
+];
 /// Files under `home` that hold tokens or passwords a package tool reads: hidden the same way as [`SECRET_DIRS`].
 const SECRET_FILES: &[&str] = &[
     ".netrc", ".npmrc", ".git-credentials", ".cargo/credentials", ".cargo/credentials.toml", ".pypirc",
@@ -990,6 +999,16 @@ mod tests {
             assert!(protected(p), "{p}");
         }
         for p in ["extension/server.mjs", "docs/Makefile.md", "ui/kit/src/index.ts", "mk/scripts.txt"] {
+            assert!(!protected(p), "{p}");
+        }
+    }
+
+    #[test]
+    fn protected_paths_cover_files_that_run_on_the_next_commit_or_checkout() {
+        for p in [".pre-commit-config.yaml", "lefthook.yml", "lefthook.yaml", ".envrc", ".gitmodules", ".vscode/tasks.json", ".husky/pre-push", "desktop/.envrc"] {
+            assert!(protected(p), "{p}");
+        }
+        for p in ["Cargo.toml", ".vscode/settings.json", "docs/envrc.md"] {
             assert!(!protected(p), "{p}");
         }
     }
@@ -1410,6 +1429,18 @@ mod tests {
         for d in [".config/gcloud", ".azure", ".ssh", "Library/Keychains"] {
             assert!(p.contains(&format!("(subpath \"{home}/{d}\")")), "{d} must be hidden: {p}");
         }
+        for d in [
+            "Library/Cookies", "Library/Safari", "Library/Application Support/Google/Chrome", "Library/Application Support/Chromium",
+            "Library/Application Support/Firefox", "Library/Application Support/Microsoft Edge", "Library/Application Support/BraveSoftware",
+            "Library/Application Support/Arc", "Library/Application Support/com.operasoftware.Opera",
+        ] {
+            assert!(p.contains(&format!("(subpath \"{home}/{d}\")")), "browser data {d} must be hidden: {p}");
+        }
+        // Not denied: the app data dir. The verify run's swift shim and the worktree's ancestors live under it, so a
+        // read deny there would break healthy runs. Pinned here so the removal is not undone unnoticed.
+        let data = crate::fsutil::desktop_data_dir().unwrap();
+        assert!(!p.contains(&format!("(subpath \"{}\")", data.display())), "the app data dir must not be denied: {p}");
+        assert!(!p.contains("(allow file-read* (subpath \"/work/wt\"))"), "no read carve-out for the worktree: {p}");
         // Cargo's config/env and the rustup toolchains run outside the sandbox later, so they are never writable.
         assert!(!p.contains(&format!("(subpath \"{home}/.cargo\")")), "{p}");
         assert!(!p.contains(".rustup"), "{p}");
