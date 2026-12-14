@@ -35,8 +35,6 @@ All notable changes to LLM-IDE are tracked here. Format loosely follows
 - **Terminal and graph reliability:** terminal output survives a section switch, and graph reads/SSH reads/Graph node details respect the scanned repo and its limits.
 - **Security and dependency fixes:** OAuth codes and tokens are kept out of request logs, codegen checks the real repository path, throwaway in-memory secrets cannot touch the real data folder, and cross-spawn/ws/minimatch/serde advisories are resolved.
 - **iPhone Talk and sync:** Talk history and offline sync keep the right project and survive backgrounding, and re-pairing clears the previous desktop's snapshot, cache and queue.
-- **Fixed:** the terminal lost output after switching sections; "Try again" after a refused terminal permission did not ask again; Library → LLM Doc opened the wrong file; hub deploy could not find the Ubuntu 20.04 compatible bundle.
-
 - **Push switch is enforced by the core:** with Settings → Repositories → Push off, the core itself refuses
   `git push` from the agent's shell, Loop ship, pull-request dispatch and the Host API `git.push`, not just the UI.
   It is a guard against accidents, not a sandbox: a command that hides `git push` (a script, an alias) is not caught.
