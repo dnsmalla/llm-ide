@@ -13,6 +13,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import { randomUUID } from 'node:crypto';
 import { getDb } from '../../kb/db.mjs';
 import { recordRateLimits, estimateTurnCostUsd } from '../../kb/usage.mjs';
@@ -44,8 +45,18 @@ const MAX_GREP_FILE_BYTES = 1024 * 1024;
 const MAX_WALK_FILES = 5000;
 const MAX_RESULTS = 200;
 const MAX_LINE_CHARS = 2000;
+// Grep runs model-written regexes on the core's one event loop: a per-file limit stops a catastrophic
+// pattern, and the wall-clock deadline stops a huge tree from holding the core for minutes.
+const GREP_REGEX_TIMEOUT_MS = 500;
+const GREP_DEADLINE_MS = 10_000;
 const SKIP_DIRS = new Set(['node_modules', '.git']);
 const DENIED_LIMIT = 50;
+// Compiled once; the regex is the vm context's `re`, so vm's timeout can interrupt it.
+const GREP_LINES_SCRIPT = new vm.Script(`(() => {
+  const found = [];
+  for (let i = 0; i < lines.length && found.length < limit; i += 1) if (re.test(lines[i])) found.push(i);
+  return found;
+})()`);
 
 function coded(code, message) {
   return Object.assign(new Error(message), { code });
@@ -286,8 +297,13 @@ export async function runProviderLoopAgent(
         catch (e) { throw new Error(`invalid regular expression: ${e.message}`); }
         const dir = input.path ? absOf(String(input.path)) : root;
         const globs = typeof input.glob === 'string' ? input.glob.trim().split(/\s+/).filter(Boolean).map(globMatcher) : [];
+        // One context per call: the regex runs under GREP_REGEX_TIMEOUT_MS per file, so a catastrophic pattern cannot block the core.
+        const ctx = vm.createContext({ re, lines: [], limit: 0 });
+        const deadline = Date.now() + GREP_DEADLINE_MS;
         const hits = [];
+        let cutShort = false;
         for (const abs of walkFiles(dir)) {
+          if (Date.now() > deadline) { cutShort = true; break; }
           if (globs.length && !globs.some((m) => m(path.relative(dir, abs).split(path.sep).join('/')))) continue;
           let text;
           try {
@@ -296,13 +312,18 @@ export async function runProviderLoopAgent(
           } catch { continue; }
           if (text.slice(0, 8000).includes('\u0000')) continue;
           const lines = text.split('\n');
-          for (let i = 0; i < lines.length; i += 1) {
-            if (!re.test(lines[i])) continue;
-            hits.push(`${displayPath(abs)}:${i + 1}: ${lines[i].slice(0, 300)}`);
-            if (hits.length >= MAX_RESULTS) break;
+          ctx.lines = lines;
+          ctx.limit = MAX_RESULTS - hits.length;
+          let matched;
+          try { matched = GREP_LINES_SCRIPT.runInContext(ctx, { timeout: GREP_REGEX_TIMEOUT_MS }); }
+          catch (e) {
+            if (e?.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT') throw new Error(`pattern too slow: ${String(input.pattern).slice(0, 80)}. Use a simpler pattern.`);
+            throw e;
           }
+          for (const i of matched) hits.push(`${displayPath(abs)}:${i + 1}: ${lines[i].slice(0, 300)}`);
           if (hits.length >= MAX_RESULTS) break;
         }
+        if (cutShort) hits.push(`[search stopped after ${GREP_DEADLINE_MS / 1000} s; these are the hits so far]`);
         return hits.join('\n') || 'No matches.';
       },
     },

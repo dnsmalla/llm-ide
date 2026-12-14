@@ -118,6 +118,16 @@ test('Grep never returns the content of a secret file', async () => {
   assert.deepEqual(out.denied, []);
 });
 
+test('a catastrophic Grep pattern is cut off with a tool error, not a frozen core', async () => {
+  const s = setup();
+  fs.writeFileSync(path.join(s.root, 'slow.txt'), `${'a'.repeat(40)}b\n`);
+  const m = script(toolStep('g1', 'Grep', { pattern: '(a+)+$' }), textStep('gave up'));
+  const started = Date.now();
+  await step(s, m);
+  assert.ok(Date.now() - started < 3000, 'the search must stop well before the event loop is held for long');
+  assert.match(JSON.stringify(m.doStreamCalls[1].prompt), /pattern too slow/);
+});
+
 test('run-checks is offered only when runChecks is given, and is capped', async () => {
   const s = setup();
   const without = script(textStep('no checks'));
