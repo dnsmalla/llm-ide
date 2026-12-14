@@ -2,7 +2,6 @@ import "./live.css";
 import { lazy, Suspense, useCallback, useMemo } from "react";
 import { core as shellCore, isSectionEnabled, shellBus, useFeatures, type SectionProps } from "@llmide/screens/shell";
 import { LiveTabs } from "./LiveTabs.tsx";
-import type { LiveTabControls } from "./LiveTabs.tsx";
 import { createCaptureHost } from "./host.ts";
 import { LiveScreen, type LiveDeps } from "./LiveScreen.tsx";
 import { setLiveRecording } from "../shell/live-status.ts";
@@ -31,16 +30,13 @@ export default function Live({ active, projectRoot, mode }: SectionProps) {
       <AgentMeeting active={active && visible} projectRoot={projectRoot} mode={mode} />
     </Suspense>
   ) : null;
-  const hubPanel = (visible: boolean, controls: LiveTabControls) => (
+  const hubPanel = (visible: boolean) => (
     <Suspense fallback={<p className="lv-loading" role="status">Loading Hub Agent…</p>}>
       <HubAgent
         active={active && visible}
         projectRoot={projectRoot}
-        controls={controls}
         canSchedule={canSchedule}
         canInlineSchedule={canSchedule && mode === "local"}
-        canMeet={agentOn}
-        canCapture={mode !== "ssh"}
       />
     </Suspense>
   );

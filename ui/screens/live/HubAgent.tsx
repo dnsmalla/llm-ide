@@ -1,7 +1,7 @@
 // Duet → Hub Agent: the always-on Hub Agent surface. It is a separate chat runtime ("hub") so its ongoing conversation never
 // mixes with Chat or the Explorer dock, and it adds the Hub Agent system instructions to every turn. The banner reuses
-// the app's real controls instead of inventing a second scheduler: Auto Tasks creates a custom review task, the Agent
-// tab holds the status meeting, and "capture" is the same live-capture request the tray sends.
+// the app's real schedule and Library instead of inventing a second scheduler. Meeting capture and Agent meeting are
+// first-class Duet tabs, so the Hub panel does not repeat buttons for them.
 import "@llmide/ui-kit/styles.css";
 import "../chat/chat.css";
 import "../chat/approvals/approvals.css";
@@ -12,7 +12,6 @@ import { ChatScreen, useChatSurface } from "../chat/index.tsx";
 import { shellBus } from "../shell/bus";
 import { core as shellCore } from "@llmide/screens/shell";
 import { NoProjectCard } from "../shell/NoProjectCard";
-import type { LiveTabControls } from "./LiveTabs.tsx";
 import { createCustomTask, loadCustomTasks, saveCustomTasks, validateCustomTask, customTaskStatus } from "../autotasks/native/custom.ts";
 
 export const HUB_PROMPTS = [
@@ -26,27 +25,19 @@ export const HUB_PROMPTS = [
 export interface HubAgentProps {
   active: boolean;
   projectRoot: string | null;
-  controls: LiveTabControls;
   /** Auto Tasks is enabled in this build/host. */
   canSchedule: boolean;
   /** Auto Tasks can create a local custom task (local desktop mode). */
   canInlineSchedule: boolean;
-  /** The status meeting is available. */
-  canMeet: boolean;
-  /** This surface can start a local meeting capture (not over SSH). */
-  canCapture: boolean;
 }
 
-export default function HubAgent({ active, projectRoot, controls, canSchedule, canInlineSchedule, canMeet, canCapture }: HubAgentProps) {
+export default function HubAgent({ active, projectRoot, canSchedule, canInlineSchedule }: HubAgentProps) {
   const { rt, host, approvals, banner: chatBanner } = useChatSurface(projectRoot, active, null, "hub");
   const hubBanner = (
     <HubBanner
       projectRoot={projectRoot}
-      controls={controls}
       canSchedule={canSchedule}
       canInlineSchedule={canInlineSchedule}
-      canMeet={canMeet}
-      canCapture={canCapture}
     />
   );
   const banner = (state: Parameters<typeof chatBanner>[0]) => <>{hubBanner}{chatBanner(state)}</>;
@@ -128,7 +119,6 @@ function HubCalendar() {
         <strong>Next 7 days</strong>
         <span className="hub-calendar-actions">
           <button type="button" className="chat-link-btn" onClick={() => setTick((n) => n + 1)}>Refresh</button>
-          <button type="button" className="chat-link-btn" onClick={() => shellBus.publish({ type: "goto-section", section: "library" })}>Calendar sources</button>
         </span>
       </div>
       {error ? <p className="hub-notice" role="alert">{error}</p> : events === null ? <p className="hub-notice" role="status">Reading the calendar…</p> : events.length === 0 ? <p className="hub-notice">No events in the next 7 days. Connect Google Calendar or an iCal feed in Library → Sources.</p> : (
@@ -140,13 +130,10 @@ function HubCalendar() {
   );
 }
 
-function HubBanner({ projectRoot, controls, canSchedule, canInlineSchedule, canMeet, canCapture }: {
+function HubBanner({ projectRoot, canSchedule, canInlineSchedule }: {
   projectRoot: string | null;
-  controls: LiveTabControls;
   canSchedule: boolean;
   canInlineSchedule: boolean;
-  canMeet: boolean;
-  canCapture: boolean;
 }) {
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [name, setName] = useState("Daily review");
@@ -175,22 +162,22 @@ function HubBanner({ projectRoot, controls, canSchedule, canInlineSchedule, canM
   return (
     <section className="hub-agent-banner" aria-label="Hub Agent controls">
       <div className="hub-agent-head">
+        <span className="hub-agent-mark" aria-hidden="true">H</span>
         <div>
-          <strong>Hub Agent</strong>
-          <p>Always-on partner for this project. Ask across meetings, sources and code, or hand it an objective.</p>
+          <span className="hub-agent-kicker">Hub Agent</span>
+          <strong>Your always-on partner</strong>
+          <p>Ask across meetings, sources and code, or hand it an objective.</p>
         </div>
       </div>
       <div className="hub-agent-actions" role="group" aria-label="Hub actions">
-        {canSchedule ? <button type="button" className="chat-btn" onClick={() => shellBus.publish({ type: "goto-section", section: "task" })}>Auto Tasks</button> : null}
-        {canSchedule && canInlineSchedule ? <button type="button" className="chat-btn" aria-expanded={scheduleOpen} onClick={() => { setScheduleOpen((v) => !v); setError(null); setNotice(null); }}>{scheduleOpen ? "Close schedule" : "Schedule review"}</button> : null}
-        {canMeet ? <button type="button" className="chat-btn" onClick={() => controls.openTab("agent")}>Status meeting</button> : null}
-        {canCapture ? <button type="button" className="chat-btn" onClick={() => shellBus.publish({ type: "live-capture" })}>Capture meeting</button> : null}
+        {canSchedule && canInlineSchedule ? <button type="button" className="chat-btn hub-action-primary" aria-expanded={scheduleOpen} onClick={() => { setScheduleOpen((v) => !v); setError(null); setNotice(null); }}>{scheduleOpen ? "Close scheduler" : "Schedule review"}</button> : null}
+        {canSchedule && !canInlineSchedule ? <button type="button" className="chat-btn" onClick={() => shellBus.publish({ type: "goto-section", section: "task" })}>Scheduled tasks</button> : null}
         <button type="button" className="chat-btn" onClick={() => shellBus.publish({ type: "goto-section", section: "library" })}>Library</button>
       </div>
       <HubCalendar />
       {scheduleOpen && canInlineSchedule ? (
         <form className="hub-schedule" onSubmit={schedule} aria-label="Schedule a Hub review task">
-          <p className="hub-schedule-lead">Creates a review Auto Task for this project. It runs while the app is open; leave the cron empty for manual only.</p>
+          <p className="hub-schedule-lead">Creates a review Auto Task for this project. It runs while the app is open; leave the cron empty for manual only. <button type="button" className="chat-link-btn" onClick={() => shellBus.publish({ type: "goto-section", section: "task" })}>Manage Auto Tasks</button></p>
           <label>Name<input className="st-input" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} /></label>
           <label>Prompt<textarea className="st-input hub-schedule-prompt" value={prompt} onChange={(e) => setPrompt(e.target.value)} maxLength={20000} rows={3} /></label>
           <label>Cron<input className="st-input st-pre" value={cron} onChange={(e) => setCron(e.target.value)} placeholder="0 9 * * 1-5" /></label>

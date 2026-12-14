@@ -6,3 +6,19 @@
 .lv-tab[aria-selected="true"]{background:color-mix(in srgb,var(--tok-color-accent) 18%,var(--tok-color-surface2));color:var(--tok-color-text)}
 .lv-panel{flex:1;min-height:0;min-width:0;overflow:auto}
 .lv-loading{margin:16px;color:var(--tok-color-text-muted)}
+
+/* Duet workspace header and premium tab strip. */
+.lv-duet-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:20px;padding:18px 20px 14px;background:radial-gradient(circle at 0 0,color-mix(in srgb,var(--tok-color-accent) 12%,transparent),transparent 42%),linear-gradient(180deg,color-mix(in srgb,var(--tok-color-surface2) 78%,transparent),transparent)}
+.lv-duet-brand{display:flex;align-items:center;gap:12px;min-width:0}
+.lv-duet-mark{flex:none;display:grid;place-items:center;width:38px;height:38px;border-radius:12px;background:linear-gradient(135deg,var(--tok-color-accent),color-mix(in srgb,var(--tok-color-accent) 55%,var(--tok-color-accent2)));color:var(--tok-color-body);font-size:18px;font-weight:800;letter-spacing:-.04em;box-shadow:0 8px 18px color-mix(in srgb,var(--tok-color-accent) 24%,transparent)}
+.lv-duet-eyebrow{margin:0 0 2px;color:var(--tok-color-accent);font-size:10px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
+.lv-duet-title{margin:0;color:var(--tok-color-text);font-size:20px;font-weight:720;letter-spacing:-.03em;line-height:1.15}
+.lv-duet-subtitle{margin:4px 0 0;color:var(--tok-color-text-muted);font-size:var(--st-fs-small);line-height:1.4}
+.lv-duet-tagline{flex:none;padding:6px 11px;border:1px solid var(--tok-color-border);border-radius:999px;color:var(--tok-color-text-muted);font-size:10px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+.lv-tabs{gap:4px;padding:8px 16px;background:transparent}
+.lv-tab{display:inline-flex;align-items:center;gap:7px;min-height:32px;padding:0 14px;border:1px solid transparent;border-radius:999px;color:var(--tok-color-text-muted);font-weight:600}
+.lv-tab:hover{background:color-mix(in srgb,var(--tok-color-surface2) 80%,transparent);color:var(--tok-color-text)}
+.lv-tab[aria-selected="true"]{border-color:color-mix(in srgb,var(--tok-color-accent) 30%,var(--tok-color-border));background:var(--tok-color-surface);color:var(--tok-color-text);box-shadow:0 2px 8px color-mix(in srgb,var(--tok-color-text) 16%,transparent)}
+.lv-tab-icon{flex:none;opacity:.78}
+.lv-tab[aria-selected="true"] .lv-tab-icon{opacity:1;color:var(--tok-color-accent)}
+@media (max-width:900px){.lv-duet-tagline{display:none}.lv-duet-head{padding:14px 16px 10px}.lv-duet-title{font-size:18px}}
