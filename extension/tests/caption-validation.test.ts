@@ -131,3 +131,158 @@ test('isValidCaption still rejects every UI label from the invariants table', ()
     assert.equal(isValidCaption(speaker, 'Hello everyone.'), false, speaker);
   }
 });
+
+// Rule A: a name-shaped speaker is kept even when its first word is a UI word,
+// unless the caption text is label-shaped chrome.
+test('isValidCaption keeps shared room and desk speakers that start with a UI word', () => {
+  for (const [speaker, text] of [
+    ['Meeting Room 4', 'We should ship on Friday.'],
+    ['Info Desk', 'Please check the schedule.'],
+    ['Video Room 2', 'Welcome everyone.'],
+    ['Call Center 1', 'Welcome everyone.'],
+    ['Audio Lab B', 'Welcome everyone.'],
+  ]) {
+    assert.equal(isValidCaption(speaker, text), true, `${speaker}: ${text}`);
+  }
+  // A UI-word first name is still rejected: "Host Dennis" is a known limitation
+  // (not a regression), because person names are not allowlisted.
+  assert.equal(isValidCaption('Host Dennis', 'Welcome everyone.'), false);
+  for (const [speaker, text] of [
+    ['Chat', 'Welcome everyone.'],
+    ['Meeting details', 'We should ship on Friday.'],
+    ['Share Screen', 'Stop Video'],
+  ]) {
+    assert.equal(isValidCaption(speaker, text), false, `${speaker}: ${text}`);
+  }
+  // Title-Case toolbar labels are not names, even with a sentence as the text.
+  for (const speaker of [
+    'Meeting Notes',
+    'Send Feedback',
+    'Keyboard Shortcuts',
+    'Add Others',
+    'Share Tab',
+    'Share Window',
+    'Share Content',
+    'Share Sound',
+    'Unmute All',
+    'Mute All',
+    'Chat Window',
+    'Blur Background',
+    'More Actions',
+    'More Tools',
+    'Mic Muted',
+    'Chat Message',
+    'Meeting Ended',
+    'Call Ended',
+    'Share Screen',
+    'Raise Hand',
+    'More Options',
+    'Turn On Captions',
+    'Mute Mic',
+    'Present Now',
+    'Camera Settings',
+    'Live Captions',
+    'Language Japanese',
+    'Meeting Details',
+    'Chat Info',
+    'Mood Reactions',
+    'Hang Up',
+    'Leave Call',
+    'Open Chat',
+    'Record Meeting',
+    'People Panel',
+    'Info Panel',
+    'Joining Info',
+    'Your Meeting',
+    'Turn Off Captions',
+    'Host Controls',
+    'Video Off',
+    'Camera Off',
+    'Mic Off',
+    'Settings Menu',
+    'Pin: Alice',
+  ]) {
+    assert.equal(isValidCaption(speaker, 'Hello everyone.'), false, speaker);
+  }
+  assert.equal(isValidCaption('Meeting Room', 'Hello everyone.'), true);
+  // Label-shaped text keeps the exemption off, so the UI word still rejects.
+  assert.equal(isValidCaption('Meeting Room 4', 'Stop Video'), false);
+  // An identifier alone is not a room: these read as device-list labels.
+  for (const speaker of ['Camera 2', 'Video 2', 'Audio 2', 'Mute A']) {
+    assert.equal(isValidCaption(speaker, 'Hello everyone.'), false, speaker);
+  }
+});
+
+test('isValidCaption rejects Title-Case chrome speakers even with sentence text', () => {
+  for (const speaker of ['Share Screen', 'Send Feedback', 'More Actions', 'Meeting Ended', 'Mic Off']) {
+    assert.equal(isValidCaption(speaker, 'Hello everyone.'), false, speaker);
+    assert.equal(isValidCaption(speaker, 'We should ship on Friday.'), false, speaker);
+  }
+});
+
+// Rule B: icon words match as whole tokens by position, not as substrings.
+test('isValidCaption matches icon words in label text as whole tokens', () => {
+  for (const text of ['give me the info', "Let's chat tomorrow.", 'このchatは便利です']) {
+    assert.equal(isValidCaption('Alice', text), true, text);
+  }
+  // starts with the UI word 'send': rejected while label-shaped, accepted once punctuated
+  assert.equal(isValidCaption('Alice', 'send me the info'), false);
+  assert.equal(isValidCaption('Alice', 'Send me the info.'), true);
+  assert.equal(isValidCaption('田中', 'このchatは便利です'), true);
+  assert.equal(isValidCaption('Info Desk', 'Please check the schedule.'), true);
+  for (const text of [
+    'chat',
+    'chat Chat with everyone',
+    'Show chat',
+    'mic videocam',
+    'chat チャット',
+    'Participants Mic Camera Chat',
+    'Reactions Mic Cam Info',
+    'Captions Chat Info Settings Apps',
+    'Captions Settings Apps Info',
+    'Subtitles Mic Settings Info Apps',
+    'Participants Mic Settings Info',
+    'View Mic Chat Info',
+    'Participants (Mic) Chat Info',
+    'カメラ マイク mic chat info',
+    'Mic-off',
+    'Reactions/Mic',
+    'micオン',
+    'infoボタン',
+    'settings設定',
+    'マイクmic',
+    'チャットchat',
+  ]) {
+    assert.equal(isValidCaption('Alice', text), false, text);
+  }
+});
+
+// Rule C: a Latin UI word glued to Japanese text is speech, not a label.
+test('isValidCaption accepts Latin UI words glued to Japanese text', () => {
+  for (const [speaker, text] of [
+    ['田中', 'chatの件です'],
+    ['Alice', 'Meetingの時間'],
+  ]) {
+    assert.equal(isValidCaption(speaker, text), true, `${speaker}: ${text}`);
+  }
+  for (const text of ['chat', 'Meeting details', 'Turn off captions']) {
+    assert.equal(isValidCaption('Alice', text), false, text);
+  }
+  // Katakana or Kanji right after the Latin word is a label, not a particle.
+  for (const text of ['chatチャット', 'Chatチャット', 'Share画面', 'Meeting詳細', 'Raise手']) {
+    assert.equal(isValidCaption('田中', text), false, text);
+  }
+});
+
+test('isValidCaption keeps the originally dropped real captions', () => {
+  assert.equal(isValidCaption('Meeting Room 4', 'We should ship on Friday.'), true);
+  assert.equal(isValidCaption('Info Desk', 'Please check the schedule.'), true);
+  assert.equal(isValidCaption('Alice', 'give me the info'), true);
+  assert.equal(isValidCaption('田中', 'このchatは便利です'), true);
+});
+
+test('isValidCaption keeps room and desk speakers with sentence text', () => {
+  assert.equal(isValidCaption('Meeting Room 4', 'We should ship on Friday.'), true);
+  assert.equal(isValidCaption('Info Desk', 'Please check the schedule.'), true);
+  assert.equal(isValidCaption('Video Room 2', 'Please check the schedule.'), true);
+});
