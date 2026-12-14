@@ -46,8 +46,8 @@ const TOPICS: readonly HelpTopic[] = [
   { id: "autotasks", group: "Screens", title: "Auto Tasks", what: "Runs repeatable jobs such as review, implementation, regression and planning. Each task has a prompt and optional schedule. It is the Auto Tasks tab of the Task screen.", steps: ["Open Task, then the Auto Tasks tab, and pick a task on the left.", "Read Effective prompt.", "Use Run for the open task, or Run all for every enabled task.", "Check Recent runs for what happened."], example: "Run Review Code after changing a file, then read the log." , target: "autotasks" },
   { id: "controller", group: "Screens", title: "Controller", what: "Controller turns one goal into a plan and runs it for you. It is the Controller tab of the Task screen. First you talk the goal through with the AI, which asks what it needs and writes a goal brief; this talk changes nothing. Then you press Start once: it writes a plan, checks it, and runs it step by step without asking you anything on the way.", steps: ["Open Task, then the Controller tab. Tell the AI what you want, for example Set the Auto Task schedule to 02:00 every day, and answer its questions.", "When it shows a goal brief, press Use this goal. Already know the goal? Press Skip talk and type it.", "Set the minutes and the USD limit before you press Start. The run stops at either limit.", "Press Start once, then only watch the plan, the changes and the log. Press Stop to end the run."], example: "Say Set the Auto Task schedule to 02:00 every day, press Use this goal, then Start. Changes shows the schedule before and after.", target: "controller" },
   { id: "factory", group: "Screens", title: "Factory", what: "Factory is the Board tab inside Loop (Loop → Board). It turns open issues into finished changes. The board shows the process: Backlog, one lane per step (Plan, Implement, Verify, Review…), then Done. Each card sits in the step it is on, and the running step shows a live card.", steps: ["Open Loop, then the Board tab. Find an open issue in Backlog and click Start.", "Watch the card move through the steps.", "If a card stops (Needs you), open it to read why, then Resume.", "When it reaches Done, review the draft MR and merge it."], example: "#41 waits in Backlog → Start → Plan → Implement → Verify → Review → Done (draft MR open).", diagram: "factory" , target: "conflicts" },
-  { id: "issues", group: "Screens", title: "Issues", what: "A board of GitHub and GitLab issues, with comments, labels, milestones, assignees and dates. It shows the saved repositories cloned into the open project.", steps: ["Open the project; with several of its repositories, choose one or All repositories.", "Click an issue card.", "Read comments on the left, settings on the right.", "Comment, close, or Send to Factory."], example: "Open an issue, read its comments, then send it to Factory.", diagram: "issue", target: "issues" },
-  { id: "gantt", group: "Screens", title: "Gantt", what: "A timeline of issues with start and due dates. Filter by milestone, range and label. Like Issues, it shows the open project's repositories.", steps: ["Open the project; with several of its repositories, choose one or All repositories.", "Use Range for Today, ±1 week, month or quarter.", "Click a bar to edit dates.", "Use Today to jump to the current date."], example: "Set Range to This month, then read the start and due dates on each row." , target: "gantt" },
+  { id: "issues", group: "Screens", title: "Issues", what: "The Issues tab of the Work screen: a board of GitHub and GitLab issues, with comments, labels, milestones, assignees and dates. It shows the saved repositories cloned into the open project.", steps: ["Open the project; with several of its repositories, choose one or All repositories.", "Click an issue card.", "Read comments on the left, settings on the right.", "Comment, close, or Send to Factory."], example: "Open an issue, read its comments, then send it to Factory.", diagram: "issue", target: "issues" },
+  { id: "gantt", group: "Screens", title: "Gantt", what: "The Gantt tab of the Work screen: a timeline of issues with start and due dates. Filter by milestone, range and label. Like Issues, it shows the open project's repositories.", steps: ["Open the project; with several of its repositories, choose one or All repositories.", "Use Range for Today, ±1 week, month or quarter.", "Click a bar to edit dates.", "Use Today to jump to the current date."], example: "Set Range to This month, then read the start and due dates on each row." , target: "gantt" },
   { id: "loop", group: "Screens", title: "Loop", what: "Runs repeatable workflows. Each loop has a fixed process: numbered steps, each with a prompt or command and checks. Loop has two tabs: Editor (set up and run a loop) and Board (Factory, or the runs of the loop you picked).", steps: ["In Editor, pick a loop on the left, or start a new one from a template.", "If the loop works on a folder, set its Input path first (the + button picks a folder).", "Pick a step in Process to switch it on or off and edit its settings. Press Save changes (red while something is unsaved), then Run.", "Follow the log; the Process pane follows the step that is running. The Board tab shows the loop's runs."], example: "A loop can plan, implement, test and review in that order." , target: "loop" },
   { id: "docgen", group: "Screens", title: "Doc Gen", what: "Creates documents from templates and sources, with a chat assistant and image thumbnails.", steps: ["Choose a template.", "Select sources.", "Ask the assistant to draft or change the text.", "Save the result into the project."], example: "Generate a meeting brief from the newest notes." , target: "docgen" },
   { id: "visual", group: "Screens", title: "Visual", what: "The Visual page of Doc Gen for diagrams and generated visuals tied to the project.", steps: ["Open Doc Gen.", "Choose the Visual tab.", "Pick a visual template or command and generate."], example: "Use it for an architecture sketch next to the code." , target: "docgen" },
@@ -60,13 +60,13 @@ const TOPICS: readonly HelpTopic[] = [
   { id: "set-build", group: "Settings", title: "Build", what: "Apply a source build and restart the app, inside Workspace. Only source checkouts have this.", steps: ["Change the profile or code.", "Click Apply & Rebuild.", "Wait for the app to restart."], example: "Use it after editing the desktop source.", target: "settings" , settingsGroup: "workspace" },
   { id: "set-server", group: "Settings", title: "Server & Backend", what: "Start, stop, restart and inspect the local core. Shows the log and port.", steps: ["Check Core ready in the bottom bar.", "Open the log if a screen cannot load.", "Use Start or Kill & Restart."], example: "If every screen says offline, restart the core here.", target: "settings" , settingsGroup: "server" },
   { id: "set-updates", group: "Settings", title: "Updates & About", what: "App version, update checks and release notes.", steps: ["Turn on update checks.", "Install only after the confirmation."], example: "A local test build has no update channel.", target: "settings" , settingsGroup: "updates" },
-  { id: "set-mobile", group: "Settings", title: "Phone and browser", what: "Pair a phone or browser with this desktop so it can read snapshots and queue prompts.", steps: ["Open Pairing.", "Scan the QR code or open the link.", "Approve the device."], example: "Queue a prompt from your phone; the desktop answers when online.", target: "settings" , settingsGroup: "mobile" },
+  { id: "set-mobile", group: "Settings", title: "Phone and browser", what: "Pair the iPhone app or a browser with this desktop. Online is the live link while the desktop runs: chat, Talk, Execute, Auto Tasks, Loop and Changes. Offline is encrypted sync, so history stays readable when the desktop is off.", steps: ["Open Settings → Phone and browser and stay on the Online tab.", "Scan the QR code with the iPhone app, or open the link in a browser.", "One scan pairs both Talk and the Work tab; the switches on this page decide what a device may do.", "Optional: on the Offline tab, set up encrypted sync for reading while the desktop is off."], example: "Scan once from the iPhone's Talk tab: Talk and the Work tab are both ready.", target: "settings" , settingsGroup: "mobile" },
   { id: "set-team", group: "Settings", title: "Team", what: "Members, roles and invites for a team hub. Project admins manage their own project.", steps: ["Open Team.", "Invite by email.", "Choose a role.", "Change or remove a member later."], example: "A reviewer can read and comment but not ship.", target: "settings" , settingsGroup: "team" },
   { id: "set-general", group: "Settings", title: "General", what: "Home page, theme and small desktop preferences.", steps: ["Pick a theme.", "Choose what opens after sign-in.", "Turn developer tools on only if needed."], example: "Use Light for daylight, Midnight for a dark room.", target: "settings" , settingsGroup: "general" },
   { id: "set-tool", group: "Settings", title: "Tool permissions", what: "What the AI may do without asking, inside Security: read commands, write commands, network hosts, and always-allow rules.", steps: ["Start with the safest settings.", "Allow one tool or host at a time.", "Revoke a rule when work changes."], example: "Allow a test command for one project, not globally.", target: "settings" , settingsGroup: "trust" },
   { id: "set-sdk", group: "Settings", title: "Claude Agent SDK", what: "The agent engine version and restart controls, inside Server & Backend.", steps: ["Check the installed version.", "Update only when a run asks for it.", "Restart after an update."], example: "An old SDK can make new agent runs fail.", target: "settings" , settingsGroup: "server" },
   { id: "set-token", group: "Settings", title: "Token Saving", what: "Caching and context-saving options for model calls, inside Optional components.", steps: ["Turn on caching if your provider supports it.", "Watch the effect in usage."], example: "Good for long, repeated project questions.", target: "settings" , settingsGroup: "optional-components" },
-  { id: "set-providers", group: "Settings", title: "Providers", what: "Connect Claude, OpenAI, Google, DeepSeek or an OpenAI-compatible provider and store its key.", steps: ["Add a provider.", "Paste a write-only key.", "Test the connection.", "Pick it for a task or route."], example: "Keys are stored in the encrypted vault, never shown again.", target: "settings" , settingsGroup: "providers" },
+  { id: "set-providers", group: "Settings", title: "Providers", what: "Connect Claude, OpenAI, Google, DeepSeek or an OpenAI-compatible provider and store its API key.", steps: ["Add a provider.", "Paste a write-only key.", "Test the connection.", "Pick it for a task or route."], example: "Keys are stored in the encrypted vault, never shown again.", target: "settings" , settingsGroup: "providers" },
   { id: "set-limits", group: "Settings", title: "Models & limits", what: "The per-user model chain and its caps. Models are tried in order; when one reaches its cap the next enabled model is used.", steps: ["Open Models & limits.", "Enable the models you want.", "Set a cap and window for each.", "Save and refresh to see the active model."], example: "Set a daily cap for a fast model and a monthly cap for the stronger fallback.", target: "settings", diagram: "settings" , settingsGroup: "model-routing" },
   { id: "set-routing", group: "Settings", title: "Model routing", what: "Which model handles each kind of work: chat, planning, review, background jobs and fallbacks.", steps: ["Choose a default.", "Set a cheaper fallback.", "Use one route per job."], example: "Fast model for chat, stronger model for review.", target: "settings" , settingsGroup: "model-routing" },
   { id: "set-memory", group: "Settings", title: "Memory & graph", what: "The project's knowledge graph, agent memory files, and how often the host refreshes the graph.", steps: ["Check whether the graph and memory files exist.", "Ask Chat to summarize them with the graph tools.", "Set a refresh interval, or use Generate in Graph for an immediate rebuild."], example: "The graph is the map behind Graph, citations and project memory.", target: "settings" , settingsGroup: "memory" },
@@ -75,9 +75,9 @@ const TOPICS: readonly HelpTopic[] = [
   { id: "set-trust", group: "Settings", title: "Security", what: "Folder trust and extension sources: which folders may run project hooks, MCP servers and plugins, and where extensions may be installed from.", steps: ["Read what a folder wants to run.", "Trust it explicitly.", "Revoke trust later."], example: "Untrusted folders run with project servers withheld.", target: "settings" , settingsGroup: "trust" },
   { id: "set-ext-sources", group: "Settings", title: "Extension sources", what: "Where extensions may be installed from (owner/repo or owner/*).", steps: ["Add a source.", "Install from it.", "Remove a source to stop future installs."], example: "Add your team's plugin repository once.", target: "settings" , settingsGroup: "trust" },
   { id: "set-components", group: "Settings", title: "Optional components", what: "Extra renderers such as Mermaid diagrams. Install, update or remove them.", steps: ["Check the state.", "Install.", "Refresh after a download."], example: "Install Mermaid to render diagrams in documents.", target: "settings" , settingsGroup: "optional-components" },
-  { id: "set-selfheal", group: "Settings", title: "Self-Heal", what: "Developer-only diagnostics that propose a fix for a failed run.", steps: ["Open an incident.", "Read the proposed diff.", "Apply only after review."], example: "It never applies a fix without a person.", target: "settings" , settingsGroup: "self-heal" },
+  { id: "set-selfheal", group: "Settings", title: "Self-Heal", what: "Developer-only diagnostics that propose a fix for a failed run. Report a problem yourself by typing /self-heal and what is wrong in Chat.", steps: ["Open an incident, or report one from Chat with /self-heal.", "Read the proposed diff.", "Apply only after review."], example: "It never applies a fix without a person.", target: "settings" , settingsGroup: "self-heal" },
   { id: "set-paths", group: "Settings", title: "Paths", what: "The project's folder layout: source, code, data, notes and system.", steps: ["Check which folders are present.", "Reveal a folder in Finder/Explorer.", "Create a missing folder."], example: "A missing llm-doc/ is recreated here.", target: "settings" , settingsGroup: "paths" },
-  { id: "set-repos", group: "Settings", title: "Repositories", what: "GitHub and GitLab repositories, saved tokens and clone destinations.", steps: ["Add a repository URL.", "Save a token for private repos.", "Clone into code/."], example: "Clone a repo, then run Graph on it.", target: "settings" , settingsGroup: "repositories" },
+  { id: "set-repos", group: "Settings", title: "Repositories", what: "GitHub and GitLab repositories, saved tokens and clone destinations. A token is saved once on this computer and reused on every core you connect to, local or SSH. A repository already cloned inside the open project links itself.", steps: ["Add a repository URL.", "Save a token for private repos; it is kept in this computer's keychain.", "Clone into code/, or open a project that already has the checkout."], example: "Clone a repo, then run Graph on it.", target: "settings" , settingsGroup: "repositories" },
 
   { id: "recipe-issue", group: "Recipes", title: "Recipe: issue to shipped change", what: "A complete path from a GitHub or GitLab issue to a reviewed change, without writing the code yourself.", steps: ["Save the repository in Settings → Repositories and import its issues on the Issues screen.", "Open Loop → Board: the issue is in Backlog. Click Start.", "Let it run through the steps; answer if it asks a question.", "In Done, open the draft MR, review it and merge."], example: "The card ends in Done with a draft MR link; merging it removes the card from the board." , target: "conflicts" },
   { id: "recipe-review", group: "Recipes", title: "Recipe: review a change", what: "Run the review task and read the result.", steps: ["Open Task → Auto Tasks.", "Choose Review Code.", "Click Run.", "Read the log and findings."], example: "A failed test appears under Test with the command." , target: "autotasks" },
@@ -85,6 +85,7 @@ const TOPICS: readonly HelpTopic[] = [
   { id: "connect-gitlab", group: "Recipes", title: "Connect GitLab (personal access token)", what: "Save a GitLab token so LLM-IDE can clone private projects, push branches, open merge requests and read issues. Clone, Ship and review and Issues work with gitlab.com only for now. Check token also works with a self-hosted GitLab on a public HTTPS address. Saving the token also signs in glab on this computer's core if glab is installed.", steps: ["Open Settings → Repositories and click the GitLab tab.", "For a self-hosted GitLab, type its address in Instance URL first, so the button opens your server.", "Click Create a token. GitLab opens with the name LLM-IDE and the api, read_repository and write_repository scopes filled in.", "Set an expiry date, then create the token on GitLab.", "Copy the token now. GitLab shows it only once.", "Paste it into Access Token here and click Save token.", "Click Check token. The result shows Clone, Ship and review and Issues, and the expiry date."], example: "After Check token: Clone ✓ · Ship and review ✓ · Issues ✓ · Expires on 2027-01-31.", target: "settings", settingsGroup: "repositories" },
   { id: "recipe-provider", group: "Recipes", title: "Recipe: connect a model", what: "Add a key and make it the default.", steps: ["Open Settings → Providers.", "Add the provider and paste the key.", "Test it.", "Open Model routing and choose it."], example: "If no key is set, the core falls back to Claude CLI." , target: "settings" },
   { id: "recipe-ssh", group: "Recipes", title: "Recipe: connect to an SSH server", what: "Work on a Linux server you can sign in to with SSH. One Connect button checks the server, installs and starts the server part, and connects.", steps: ["On Welcome press Connect…, enter host, user and key or password.", "Press Connect and, for a new server, compare the fingerprint and press Trust this key.", "If a server part from an earlier session is still running, press Take over, or Cancel to leave it.", "The app restarts onto the server and signs you in to its owner account by itself; it asks first only if Loop work is running here."], example: "Tick Remember password in Keychain to connect a password server in one click next time.", target: "welcome" },
+  { id: "recipe-iphone", group: "Recipes", title: "Recipe: use LLM-IDE on your iPhone", what: "The iPhone app talks to this desktop over the network. Talk is a voice conversation, Type is the chat, and the Work tab holds Execute, Tasks, Loop and Changes. One QR scan pairs all of it.", steps: ["On the desktop, open Settings → Phone and browser → Online.", "On the iPhone, scan the QR code (from the first screen, the Talk tab or the Type tab).", "Talk, Type and the Work tab are ready; History keeps the last day of Talk conversations.", "Away from home, use Tailscale on both devices so the phone can still reach the desktop."], example: "Scan once, then open Work → Loop on the phone to follow a run while you are away from the desk.", target: "settings", settingsGroup: "mobile" },
   { id: "recipe-terminal", group: "Recipes", title: "Recipe: use the terminal", what: "The terminal runs a shell in the project.", steps: ["Click Terminal in the bottom bar.", "Run a command.", "Resize or close the dock.", "Use Ctrl+` anywhere."], example: "Run your project's test command without leaving LLM-IDE.", diagram: "terminal", target: "explorer" },
   { id: "trouble-core", group: "Recipes", title: "Troubleshooting: Core offline", what: "Most screens need the local core.", steps: ["Check Core ready in the bottom bar.", "Open Settings → Server & Backend.", "Read the log.", "Start or Kill & Restart."], example: "A busy port is shown in the status bar; the core may be starting." , target: "settings" },
 ];
@@ -139,8 +140,9 @@ const EXTRAS: Readonly<Record<string, Pick<HelpTopic, "oneLine" | "flow" | "faq"
   project: { oneLine: "A project is an ordinary folder; LLM-IDE adds two folders of its own: llm-doc/ for notes and system/ for settings.", related: ["set-paths", "library"],
     faq: [{ q: "Will closing a project delete anything?", a: "No. Closing only closes the window's workspace; every file stays where it is." }] },
   navigation: { oneLine: "Top bar = screens. Bottom bar = project, core status, terminal, notifications and Chat.", related: ["help", "trouble-core"],
+    faq: [{ q: "Where are Issues, Gantt, Auto Tasks and Controller?", a: "They are tabs: Issues and Gantt are inside Work, Auto Tasks and Controller inside Task. Each screen remembers the tab you used last." }],
     flow: [
-      { label: "Top bar", tone: "start", detail: "Every screen is one click away: Explorer, Library, Graph, Issues, Loop (Factory is its Board tab) and more." },
+      { label: "Top bar", tone: "start", detail: "Every screen is one click away: Explorer, Graph, Task (Auto Tasks and Controller), Work (Issues and Gantt), Loop (Factory is its Board tab), Library and more." },
       { label: "Shortcuts", detail: "Ctrl/Cmd+1 Chat, +2 Explorer, +3 Library, +4 Settings, Ctrl/Cmd+/ opens this Help." },
       { label: "Bottom bar", tone: "end", detail: "Shows the open project and whether the core is ready, and opens the terminal, notifications and the Chat popup." },
     ] },
@@ -176,7 +178,7 @@ const EXTRAS: Readonly<Record<string, Pick<HelpTopic, "oneLine" | "flow" | "faq"
     ],
     faq: [
       { q: "What can it change?", a: "It can start a loop, a Factory run or an Auto Task. It can set a loop's name, goal and input folder, Auto Task settings and schedule, model routing, the language preference, and the theme and notification preferences." },
-      { q: "What will it never change?", a: "Secrets and API keys, permissions, trust, installs, remote access and usage limits. It never approves a loop's commands: a loop must have had its commands approved once on the Loop page before the controller can run it." },
+      { q: "What will it never change?", a: "Secrets and API keys, permissions, trust, installs, remote access and usage limits." },
       { q: "Does it keep running when I close the app?", a: "No. It runs only while the app is open. Each run has a time limit and a cost limit that you set before Start." },
       { q: "How do I see what it did?", a: "Every change is listed with its value before and after. Stop ends the run." },
       { q: "What does Revert do?", a: "When a run has ended, Revert puts back the settings it changed. It leaves alone any value that was changed again afterwards, and it does not undo work a started run did on the code." },
@@ -260,15 +262,15 @@ const EXTRAS: Readonly<Record<string, Pick<HelpTopic, "oneLine" | "flow" | "faq"
     ],
     faq: [{ q: "What does Bypass do?", a: "In the Permissions menu, Bypass lets the assistant edit files and run commands without asking. The desktop app asks you to confirm for this chat first. It then lasts 30 minutes or until you switch the mode off, and a notice stays on screen while it is on. Blocked commands and writes outside the project are still refused." }, { q: "Why did it suggest a new chat?", a: "Long chats cost more tokens. A fresh chat starts from a short recap, so answers stay fast and cheap." }] },
   settings: { oneLine: "Search for what you want to change; app groups apply everywhere, project groups only to this folder.", related: ["set-providers", "set-general"] },
-  "set-mobile": { oneLine: "Use LLM-IDE from your phone or a browser: live while the desktop is on, from encrypted sync when it is off.", related: ["set-team"],
+  "set-mobile": { oneLine: "Use LLM-IDE from your phone or a browser: live while the desktop is on, from encrypted sync when it is off.", related: ["recipe-iphone", "set-team"],
     faq: [
       { q: "Can a phone or browser edit my files?", a: "Only if you allow it. In the Host API switches, turn on Allow remote edits, commit, push and tests. Allow remote full shell needs that switch on first. Both are off by default, apply after the core restarts, and devices must pair again to get them." },
       { q: "Is turning on remote edits safe?", a: "Treat it as letting that device run code on this computer: a device that can change files can change a test script and run it. Turn it on only for devices you trust." },
     ],
     flow: [
       { label: "Online tab", tone: "start", detail: "Shows a QR code and a PIN for live chat while this desktop is running." },
-      { label: "Scan or open link", detail: "Scan the QR with the iPhone app, or open the link in a browser." },
-      { label: "Approve", tone: "check", detail: "Approve the new device on the desktop. Every phone-started run also waits for your approval here." },
+      { label: "Scan or open link", detail: "Scan the QR with the iPhone app, or open the link in a browser. A pairing code works once." },
+      { label: "Both pairings", tone: "check", detail: "One scan pairs the iPhone's Talk and its Work tab (Execute, Tasks, Loop, Changes). A Loop run started from the phone still waits for your OK on the desktop." },
       { label: "Offline tab", tone: "end", detail: "Optional: set up encrypted sync (your server, Box or MEGA) so history is readable when the desktop is off." },
     ] },
   "set-providers": { oneLine: "Connect an AI provider by pasting its key once; it is stored encrypted and never shown again.", related: ["recipe-provider", "set-routing", "set-limits"] },
@@ -283,7 +285,7 @@ const EXTRAS: Readonly<Record<string, Pick<HelpTopic, "oneLine" | "flow" | "faq"
   "set-repos": { oneLine: "Save your GitHub or GitLab repositories once; Issues, Gantt and Factory then use them.", related: ["issues", "factory", "connect-github", "connect-gitlab"],
     flow: [
       { label: "Add URL", tone: "start", detail: "Paste the repository's address, for example https://gitlab.com/group/project." },
-      { label: "Token", detail: "For private repositories, save a token. It is stored encrypted." },
+      { label: "Token", detail: "For private repositories, save a token once. It is kept in this computer's keychain and given to every core that lacks it, including an SSH server's." },
       { label: "Clone", tone: "check", detail: "Clone it into code/ so Factory and Graph can work on it." },
       { label: "Used everywhere", tone: "end", detail: "Its issues appear in Issues, Gantt and Factory's Backlog." },
     ] },
@@ -343,6 +345,19 @@ const EXTRAS: Readonly<Record<string, Pick<HelpTopic, "oneLine" | "flow" | "faq"
       { label: "Switch", tone: "end", detail: "The app restarts onto the server and signs you in by itself. It asks first only when Loop work is running on this computer." },
     ] },
   "recipe-terminal": { oneLine: "A shell inside your project, one click from any screen.", related: ["explorer"] },
+  "recipe-iphone": { oneLine: "Scan the desktop's QR once: Talk, Type and the Work tab (Execute, Tasks, Loop, Changes) are all paired.", related: ["set-mobile", "recipe-ssh"],
+    flow: [
+      { label: "Open Online pairing", tone: "start", detail: "On the desktop, Settings → Phone and browser → Online shows a QR code and a PIN. The desktop must be running." },
+      { label: "Scan once", detail: "Scan it with the iPhone app from any scanner in the app. The code works once and pairs both Talk and the Work tab." },
+      { label: "Talk and Type", detail: "Talk is a spoken conversation; Type is the chat with the desktop, including its questions and approvals." },
+      { label: "Work tab", tone: "check", detail: "Execute, Tasks, Loop and Changes appear when the desktop allows them in Settings → Phone and browser." },
+      { label: "Anywhere", tone: "end", detail: "With Tailscale on both devices, the phone reaches the desktop from any Wi-Fi or mobile network." },
+    ],
+    faq: [
+      { q: "The phone shows only Talk.", a: "That phone was paired before one scan paired both, or the Work switches are off on the desktop. Open Type → Scan live pairing QR and scan a fresh code from Settings → Phone and browser → Online." },
+      { q: "Does it work with an SSH server?", a: "Talk does: turn on Phone Talk over Tailscale on the SSH server's Phone and browser page. Execute and phone-started Loop runs need the desktop's own core." },
+      { q: "Can I read things with the desktop off?", a: "Yes, with offline sync: set it up on the Offline tab. Chats, meetings and plans stay readable, and prompts you queue run when the desktop is back." },
+    ] },
   "trouble-core": { oneLine: "If screens say offline, the local core is stopped: restart it from Settings → Server & Backend.", related: ["set-server"],
     flow: [
       { label: "Bottom bar", tone: "start", detail: "Look at the core status. “Core ready” means all is well." },
@@ -361,3 +376,81 @@ export function topicFlow(t: HelpTopic): readonly FlowNode[] | null {
 }
 
 export const HELP_GROUPS: readonly HelpGroup[] = ["Start here", "Screens", "Settings", "Recipes"];
+
+/** Recent changes worth a look, newest first. Each opens its topic. Keep it short: five items at most. */
+export const HELP_WHATS_NEW: readonly { date: string; title: string; text: string; topic: string }[] = [
+  { date: "Dec 14", title: "One scan pairs your iPhone", text: "Talk and the Work tab now pair from a single QR code.", topic: "recipe-iphone" },
+  { date: "Dec 14", title: "Loops run without a prompt", text: "Loop commands no longer stop for an approval dialog.", topic: "loop" },
+  { date: "Dec 14", title: "Save a repository token once", text: "It is reused on every core, local or SSH.", topic: "set-repos" },
+  { date: "Dec 10", title: "Controller", text: "Talk a goal through, press Start once, then watch it run.", topic: "controller" },
+  { date: "Dec 9", title: "Agent meetings", text: "Docs, Code, Graph and Self-Heal agents answer in a meeting about your project.", topic: "live" },
+];
+
+/** The problems people hit most, each answered by a topic. */
+export const HELP_FIXES: readonly { problem: string; topic: string }[] = [
+  { problem: "Screens say the core is offline", topic: "trouble-core" },
+  { problem: "My iPhone shows only Talk", topic: "recipe-iphone" },
+  { problem: "Clone or push fails", topic: "connect-github" },
+  { problem: "A Factory card says Needs you", topic: "factory" },
+  { problem: "The graph is empty", topic: "graph" },
+];
+
+/** The questions Home shows, each read from its topic so the answer stays in one place. */
+export const HELP_HOME_QUESTIONS: readonly { topic: string; q: string }[] = [
+  { topic: "start", q: "Do I need an API key?" },
+  { topic: "start", q: "Does my data leave my computer?" },
+  { topic: "navigation", q: "Where are Issues, Gantt, Auto Tasks and Controller?" },
+  { topic: "recipe-iphone", q: "The phone shows only Talk." },
+  { topic: "factory", q: "What does “Needs you” mean?" },
+  { topic: "graph", q: "The graph is empty." },
+];
+
+/** A search result: the topic, the sentence that matched (for the result list) and a rank. */
+export interface HelpHit { topic: HelpTopic; snippet: string; score: number }
+
+const words = (query: string): string[] => query.toLowerCase().split(/\s+/).filter(Boolean);
+
+/** Topics matching EVERY word of `query`, best first (title, then one-line answer, then the body). */
+export function searchHelp(query: string, topics: readonly HelpTopic[] = HELP_TOPICS): HelpHit[] {
+  const terms = words(query);
+  if (terms.length === 0) return [];
+  const hits: HelpHit[] = [];
+  for (const t of topics) {
+    const parts = [t.title, t.oneLine ?? "", t.what, ...t.steps, t.example ?? "", ...(t.faq ?? []).flatMap((f) => [f.q, f.a])];
+    const all = parts.join(" ").toLowerCase();
+    if (!terms.every((w) => all.includes(w))) continue;
+    // A title counts only where a word STARTS with the term, so "ai" is not a title hit on "email".
+    const titleWords = t.title.toLowerCase().split(/[^\p{L}\p{N}]+/u);
+    const score = terms.reduce((n, w) => n + (titleWords.some((x) => x.startsWith(w)) ? 4 : (t.oneLine ?? "").toLowerCase().includes(w) ? 2 : 1), 0);
+    // The snippet: the first body part with every term, else one with any term, so the marked words are visible.
+    const body = parts.slice(1);
+    const has = (p: string, need: "every" | "some") => terms[need]((w) => p.toLowerCase().includes(w));
+    const snippet = body.find((p) => has(p, "every")) ?? body.find((p) => has(p, "some")) ?? t.oneLine ?? t.what;
+    hits.push({ topic: t, snippet: clip(snippet, terms), score });
+  }
+  return hits.sort((a, b) => b.score - a.score);
+}
+
+/** At most ~140 characters of `text`, centred on the first matched word. */
+function clip(text: string, terms: readonly string[], max = 140): string {
+  if (text.length <= max) return text;
+  const found = terms.map((w) => text.toLowerCase().indexOf(w)).filter((i) => i >= 0);
+  const at = found.length > 0 ? Math.min(...found) : 0;
+  const start = Math.max(0, Math.min(at - 40, text.length - max));
+  return `${start > 0 ? "…" : ""}${text.slice(start, start + max).trim()}${start + max < text.length ? "…" : ""}`;
+}
+
+/** `text` split into plain and matched runs, so the dialog can mark matches without ever rendering HTML. */
+export function highlightParts(text: string, query: string): { text: string; hit: boolean }[] {
+  const terms = words(query).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  if (terms.length === 0) return [{ text, hit: false }];
+  const re = new RegExp(`(${terms.join("|")})`, "gi");
+  // split() with one capture group puts every match at an odd index.
+  return text.split(re).map((s, i) => ({ text: s, hit: i % 2 === 1 })).filter((p) => p.text !== "");
+}
+
+/** About how long a topic takes to read (200 words a minute), at least one minute. */
+export function readMinutes(t: HelpTopic): number {
+  const text = [t.what, ...t.steps, t.example ?? "", ...(t.faq ?? []).flatMap((f) => [f.q, f.a]), ...(topicFlow(t) ?? []).map((n) => n.detail)].join(" ");
+  return Math.max(1, Math.round(text.split(/\s+/).length / 200));
+}

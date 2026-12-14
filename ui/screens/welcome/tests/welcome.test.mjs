@@ -132,6 +132,7 @@ test("Guide dialog: searchable beginner guide with screens, settings and recipes
   assert.match(out, /Search: “Factory”/);
   // Home: paths in, the clickable "how it fits together" flowchart and common questions.
   for (const t of ["How can we help?", "I&#x27;m new here", "How it all fits together", "Step 1 of 5", "Next →", "Common questions"]) assert.match(out, new RegExp(t));
+  for (const t of ["What&#x27;s new", "Fix a problem", "Still need help?", "Use it on my iPhone"]) assert.match(out, new RegExp(t), t);
   assert.match(out, /aria-pressed="true"/);
   assert.equal(html(h(GuideDialog, { onClose() {} })).includes("Close"), true);
   assert.ok(!/[<>]/.test(JSON.stringify(help.HELP_TOPICS)), "help text has no markup");
