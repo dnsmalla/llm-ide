@@ -19,11 +19,17 @@ git tag vX.Y.Z
 git push --follow-tags
 ```
 
-The `Release` workflow (`.github/workflows/release.yml`) then:
+The `Release` workflow (`.github/workflows/release.yml`) then runs two jobs.
+The first is read-only (it installs dependencies and runs tests, so it gets
+no token that can write to the repository):
 
 - verifies `extension/package.json` matches the tag,
 - re-runs type-check, lint, and the test suite,
-- packages `extension-vX.Y.Z.zip`,
+- packages `extension-vX.Y.Z.zip` and hands it to the second job.
+
+The second job, `publish`, runs no repository code and is the only one that
+may write:
+
 - creates a GitHub Release with the CHANGELOG section as notes and the
   zip attached.
 

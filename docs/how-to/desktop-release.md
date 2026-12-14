@@ -165,13 +165,16 @@ installed apps yet.
    gh workflow run desktop-promote.yml -f tag=desktop-vX.Y.Z
    ```
 
-   It refuses a draft, a prerelease or a bad tag name. It re-checks `latest.json`, then copies it to the fixed
-   release `desktop-stable` (created on first use; do not delete it). Installed apps read only that file.
-   Only now do they see the update.
+   It refuses a draft, a prerelease or a bad tag name. It re-checks `latest.json`, downloads the release's
+   `LLM-IDE_*` files and verifies each signature against the committed public key
+   (`desktop/release/updater.pubkey`), so a file replaced after the build is refused. Then it copies
+   `latest.json` to the fixed release `desktop-stable` (created on first use; do not delete it). Installed
+   apps read only that file. Only now do they see the update.
 
 ## 6. Stop or roll back
 
-- Re-run promote with the previous good tag. No further app installs the bad version.
+- Re-run promote with the previous good tag (its files are verified the same way). No further app installs the
+  bad version.
 - Apps that already updated stay on it. The updater never downgrades. Ship the fix as the next version.
 - A single user can turn updates off: Settings, Updates and About, switch off "Check for updates automatically".
   The app checks once a day when on, and always asks before installing.
