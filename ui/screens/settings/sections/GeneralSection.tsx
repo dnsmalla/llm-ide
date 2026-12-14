@@ -57,7 +57,20 @@ export function PrefsBlock({ m, s }: { m: Pick<UserPrefsModel, "load" | "setLang
 export default function GeneralSection() {
   const { client, host } = useEnv();
   const [theme, setTheme] = useState<ThemeChoice | null>(null);
+  const [themeError, setThemeError] = useState<string | null>(null);
   useEffect(() => { setTheme(host.getTheme?.() ?? null); }, [host]);
+  const chooseTheme = async (id: ThemeChoice) => {
+    const previous = theme;
+    setThemeError(null);
+    setTheme(id);
+    try {
+      await host.setTheme?.(id);
+      setTheme(host.getTheme?.() ?? id);
+    } catch {
+      setTheme(previous);
+      setThemeError("The host could not change the theme.");
+    }
+  };
   const [trayIcon, setTrayIcon] = useState<boolean | null>(null);
   const [trayError, setTrayError] = useState<string | null>(null);
   const [keepRunning, setKeepRunning] = useState<boolean | null>(null);
@@ -98,15 +111,17 @@ export default function GeneralSection() {
   return (
     <div className="st-stack">
       <div className="st-stack" role="radiogroup" aria-label="Theme">
-        <span className="st-label">Appearance</span>
+        <h3 className="st-label">Appearance</h3>
         {host.getTheme && host.setTheme ? THEME_CHOICES.map((t) => (
           <label key={t.id} className="st-row">
-            <input type="radio" name="theme" checked={theme === t.id} onChange={() => { setTheme(t.id); host.setTheme!(t.id); }} />
+            <input type="radio" name="theme" checked={theme === t.id} onChange={() => void chooseTheme(t.id)} />
             {t.label}
           </label>
         )) : <NeedsHost what="The theme choice" />}
         <p className="st-hint">The theme applies at once and is remembered on this computer.</p>
+        <ErrorText text={themeError} />
       </div>
+      <h3 className="st-label">Desktop</h3>
       {host.getTrayIcon && host.setTrayIcon ? (
         <div className="st-stack">
           {trayIcon === null ? (
@@ -120,10 +135,15 @@ export default function GeneralSection() {
           {trayError ? <ErrorText text={trayError} /> : null}
         </div>
       ) : null}
+      <h3 className="st-label">Preferences</h3>
       <PrefsBlock m={m} s={s} />
+      <h3 className="st-label">Explorer</h3>
       <PreviewTabsSwitch />
+      <h3 className="st-label">Meeting voices</h3>
       <MeetingVoices />
+      <h3 className="st-label">Terminal</h3>
       <TerminalToggle host={host} />
+      <h3 className="st-label">Account</h3>
       <div className="st-stack">
         <AccountSection />
       </div>
