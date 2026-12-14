@@ -370,8 +370,7 @@ pub fn recent_with_status(dir: &Path) -> RecentList {
                             // The same holds for a path whose root is absent (Windows: an unplugged drive, an offline share).
                             let volume: PathBuf = path.components().take(3).collect();
                             let no_root = path.ancestors().last().is_some_and(|r| !r.as_os_str().is_empty() && !r.exists());
-                            let unmounted = no_root || (path.starts_with("/Volumes") && path.components().count() > 3 && !volume.exists());
-                            // shortcut: Linux mount points (/media, /mnt, /run/media) are not detected and read as missing; add them if users report it.
+                            let unmounted = no_root || (path.starts_with("/Volumes") && path.components().count() > 3 && !volume.exists()) || linux_volume_unmounted(path);
                             if unmounted { ("unavailable", "The volume is not mounted.") } else { ("missing", "The folder was moved or deleted.") }
                         }
                         Err(_) => ("unavailable", "This folder cannot be read right now."),
@@ -388,6 +387,42 @@ pub fn recent_with_status(dir: &Path) -> RecentList {
         })
         .collect();
     RecentList { entries, reset }
+}
+
+/// The mount directory of a Linux volume path (`/media/<user>/<name>`, `/run/media/<user>/<name>`, `/mnt/<name>`), or
+/// `None` for any other path. Pure, so the mapping is testable without mounting anything.
+fn linux_mount_dir(path: &Path) -> Option<PathBuf> {
+    if !path.is_absolute() {
+        return None;
+    }
+    let names: Vec<&str> = path.components().skip(1).filter_map(|c| c.as_os_str().to_str()).collect();
+    let depth = match names.as_slice() {
+        ["media", ..] => 3,
+        ["run", "media", ..] => 4,
+        ["mnt", ..] => 2,
+        _ => return None,
+    };
+    (names.len() >= depth).then(|| path.components().take(depth + 1).collect())
+}
+
+/// True when `dir` is a mount point, i.e. its device differs from its parent's. An absent directory is not one.
+#[cfg(unix)]
+fn is_mount_point(dir: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(meta) = std::fs::metadata(dir) else { return false };
+    let Some(parent) = dir.parent().and_then(|p| std::fs::metadata(p).ok()) else { return false };
+    meta.dev() != parent.dev()
+}
+
+/// Windows has no mount-point test here; the Linux volume check then never reports a volume as unmounted.
+#[cfg(not(unix))]
+fn is_mount_point(_dir: &Path) -> bool {
+    true
+}
+
+/// A Linux volume path whose mount directory is absent or not a mount point: nothing is mounted there.
+fn linux_volume_unmounted(path: &Path) -> bool {
+    linux_mount_dir(path).is_some_and(|mount| !is_mount_point(&mount))
 }
 
 /// The stored root as the list shows it: control characters removed. `forget_recent_in` matches against this too.
@@ -605,6 +640,37 @@ mod tests {
         assert_eq!(r.entries.iter().map(|e| e.status).collect::<Vec<_>>(), ["missing", "unavailable"]);
         assert_eq!(r.entries[1].reason.as_deref(), Some("The volume is not mounted."));
         assert!(r.entries.iter().all(|e| e.open_index.is_none()));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn linux_mount_dir_maps_removable_and_network_paths_to_their_mount() {
+        assert_eq!(linux_mount_dir(Path::new("/media/alice/USB/proj")), Some(PathBuf::from("/media/alice/USB")));
+        assert_eq!(linux_mount_dir(Path::new("/run/media/alice/USB")), Some(PathBuf::from("/run/media/alice/USB")));
+        assert_eq!(linux_mount_dir(Path::new("/mnt/nas/proj/x")), Some(PathBuf::from("/mnt/nas")));
+        assert_eq!(linux_mount_dir(Path::new("/home/alice/proj")), None);
+        assert_eq!(linux_mount_dir(Path::new("/media/alice")), None);
+        assert_eq!(linux_mount_dir(Path::new("/mnt")), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_plain_directory_is_not_a_mount_point() {
+        let base = scratch("mount-point");
+        let inner = base.join("inner");
+        fs::create_dir(&inner).unwrap();
+        assert!(!is_mount_point(&inner));
+        assert!(!is_mount_point(&base.join("absent")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn recent_status_is_unavailable_for_an_absent_linux_mount() {
+        let dir = scratch("rs-mnt");
+        let mount = format!("/mnt/llmide-test-unmounted-{}", std::process::id());
+        save_recent(&dir, &[format!("{mount}/proj")]).unwrap();
+        let r = recent_with_status(&dir);
+        assert_eq!((r.entries[0].status, r.entries[0].reason.as_deref()), ("unavailable", Some("The volume is not mounted.")));
     }
 
     #[test]
