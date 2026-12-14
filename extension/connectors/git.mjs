@@ -10,6 +10,7 @@ import fsp from 'fs/promises';
 import path from 'path';
 import { createHash } from 'crypto';
 import { execFile } from 'child_process';
+import { scrubbedChildEnv } from '../core/child-env.mjs';
 import { promisify } from 'util';
 import {
   ingestSources, deleteSourcesByRef, sourceContentHashes, getDb, MAX_INGEST_BATCH,
@@ -97,7 +98,8 @@ async function* walkAsync(root) {
 // had indexed. The server's own GIT_* variables are dropped — one started
 // from a git hook carries GIT_DIR / GIT_INDEX_FILE, which aim git elsewhere.
 async function gitListedFiles(dir) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('GIT_')));
+  // scrubbedChildEnv drops the JWT/vault/provider secrets: a repo's .git/config (core.fsmonitor) runs code here.
+  const env = Object.fromEntries(Object.entries(scrubbedChildEnv()).filter(([k]) => !k.startsWith('GIT_')));
   try {
     const { stdout } = await execFileAsync('git', ['-C', dir, 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
       maxBuffer: 64 * 1024 * 1024, timeout: 30_000, env,
