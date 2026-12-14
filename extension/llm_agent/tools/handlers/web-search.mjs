@@ -4,7 +4,7 @@ import {
   searchWeb,
 } from '../../../providers/web-client.mjs';
 import { providerApiKey } from '../../../providers/providers.mjs';
-import { getSecret } from '../../../server/vault.mjs';
+import { getSecret, isVaultError, claudeKeyUnreadable } from '../../../server/vault.mjs';
 import { getDb } from '../../../kb/db.mjs';
 
 // Optional SerpAPI key (last-resort fallback): user vault first, then env.
@@ -16,6 +16,12 @@ function serpApiKey(userId) {
   return process.env.LLMIDE_SERPAPI_KEY || null;
 }
 
+// The user's OWN stored Anthropic key, or null. An unreadable stored key throws: never swap credentials silently.
+function storedAnthropicKey(userId) {
+  try { return getSecret(getDb(), userId, 'claude.apiKey') || null; }
+  catch (err) { if (isVaultError(err)) throw claudeKeyUnreadable(err); return null; }
+}
+
 /**
  * Handler for the web-search read-skill. Web search "like Claude does":
  *   1. Anthropic API key present → native `web_search` tool (no SerpAPI).
@@ -23,7 +29,9 @@ function serpApiKey(userId) {
  *   3. Otherwise, if a SerpAPI key is configured → SerpAPI (fallback).
  * Returns { answer, sources: [{title, url}], count } on success.
  */
-export async function handleWebSearch(args, { userId } = {}) {
+const SEARCH = { searchWebViaAnthropic, searchWebViaCli, searchWeb };
+
+export async function handleWebSearch(args, { userId, search = SEARCH } = {}) {
   if (!args?.query) {
     return { error: 'Missing query argument' };
   }
@@ -31,17 +39,22 @@ export async function handleWebSearch(args, { userId } = {}) {
   const errors = [];
 
   // 1. Native Anthropic API (reuses the existing Anthropic credential).
-  const apiKey = providerApiKey(userId, 'anthropic');
+  const ownKey = userId ? storedAnthropicKey(userId) : null;
+  const apiKey = ownKey || providerApiKey(userId, 'anthropic');
   if (apiKey) {
     try {
-      const { answer, sources } = await searchWebViaAnthropic(args.query, { apiKey, userId });
+      const { answer, sources } = await search.searchWebViaAnthropic(args.query, { apiKey, userId });
       if (answer) return { answer, sources, count: sources.length };
-    } catch (err) { errors.push(`api: ${err.message}`); }
+    } catch (err) {
+      // The user's own key is in play: never fall back to the operator's CLI login or SerpAPI behind their back.
+      if (ownKey) return { error: `Web search failed with your Anthropic API key: ${err.message}` };
+      errors.push(`api: ${err.message}`);
+    }
   }
 
   // 2. claude CLI WebSearch (subscription login, no key).
   try {
-    const { answer, sources } = await searchWebViaCli(args.query);
+    const { answer, sources } = await search.searchWebViaCli(args.query);
     if (answer) return { answer, sources, count: sources.length };
   } catch (err) { errors.push(`cli: ${err.message}`); }
 
@@ -49,7 +62,7 @@ export async function handleWebSearch(args, { userId } = {}) {
   const serp = serpApiKey(userId);
   if (serp) {
     try {
-      const { results } = await searchWeb(args.query, { apiKey: serp });
+      const { results } = await search.searchWeb(args.query, { apiKey: serp });
       const sources = results.map(r => ({ title: r.title, url: r.link }));
       const answer = results.map(r => `- ${r.title}: ${r.snippet} (${r.link})`).join('\n');
       return { answer, sources, count: sources.length };
