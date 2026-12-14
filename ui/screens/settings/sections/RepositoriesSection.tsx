@@ -368,8 +368,12 @@ export default function RepositoriesSection() {
   const patchRepo = (r: SavedRepo, patch: Partial<SavedRepo>) => edit((c) => updateSavedRepo(c, provider.id, r.id, patch));
   const urlError = (r: SavedRepo): string | null => (r.url.trim() ? validateRepoUrl(r.url, provider.id) : null);
 
+  const savedCount = cfg.saved.gitlab.length + cfg.saved.github.length;
+  const clonedCount = [...cfg.saved.gitlab, ...cfg.saved.github].filter((r) => r.clonePath.trim() !== "").length;
+
   return (
     <div className="st-stack">
+      <p className="st-note" role="status">{savedCount} saved repositor{savedCount === 1 ? "y" : "ies"} · {clonedCount} cloned locally{cfg.primary ? ` · primary: ${cfg.primary === "gitlab" ? "GitLab" : "GitHub"}` : " · no primary provider"}.</p>
       <div className="st-tabs" role="tablist" aria-label="Repository provider">
         {REPO_PROVIDERS.map((p) => (
           <button

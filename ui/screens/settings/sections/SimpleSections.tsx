@@ -10,6 +10,7 @@ import { Button, ErrorText, NeedsHost, Switch } from "../ui.tsx";
 export function WorkspaceSection() {
   const { host } = useEnv();
   const [home, setHome] = useState(() => readHome());
+  const [homeSaved, setHomeSaved] = useState(false);
   const project = host.activeProjectPath?.() ?? null;
   return (
     <div className="st-stack">
@@ -29,13 +30,14 @@ export function WorkspaceSection() {
             const next = id as (typeof HOME_CHOICES)[number];
             setHome(next);
             storeHome(next);
+            setHomeSaved(true);
           }}
         >
           {SECTIONS.filter((s) => (HOME_CHOICES as readonly string[]).includes(s.id)).map((s) => (
             <option key={s.id} value={s.id}>{s.label}</option>
           ))}
         </select>
-        <span className="st-hint">Applies at once.</span>
+        <span className="st-hint" role="status">{homeSaved ? "Home page saved." : "Applies at once."}</span>
       </label>
     </div>
   );
