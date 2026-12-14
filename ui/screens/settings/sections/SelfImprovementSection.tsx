@@ -9,7 +9,7 @@ import { useEnv, useRefreshOnFocus } from "../context.tsx";
 import { inSshMode } from "../../shell/host.ts";
 import { COPY_SERVER_PATH_LABEL, fileManagerActionFor } from "../../shell/server-path.ts";
 import { Button, ErrorText, Field, Form, NeedsHost } from "../ui.tsx";
-import { MAX_CHECK_COMMAND, MAX_CHECK_TITLE, addRegressionCheck, checkProblem, loadFolder, type CheckDraft, type SiFolder } from "../self-improvement-model.ts";
+import { MAX_CHECK_COMMAND, MAX_CHECK_TITLE, addRegressionCheck, checkProblem, loadFolder, readCheckDraft, updateRegressionCheck, type CheckDraft, type SiFolder } from "../self-improvement-model.ts";
 
 const EMPTY_DRAFT: CheckDraft = { title: "", verify: "", why: "" };
 
@@ -26,6 +26,8 @@ export default function SelfImprovementSection() {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<CheckDraft>(EMPTY_DRAFT);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [removeCheck, setRemoveCheck] = useState<string | null>(null);
 
   const load = useCallback(() => {
     host.projectMemory?.().then(
@@ -52,10 +54,29 @@ export default function SelfImprovementSection() {
     return "Saved to project memory.";
   });
   const claim = () => (root ? call(client, "POST", "/kb/agent/self-improvement/claim", { workspaceRoot: root }) : Promise.resolve());
-  const addCheck = () => void run(async () => {
+  const saveCheck = () => void run(async () => {
+    if (editing) {
+      await updateRegressionCheck(fs, editing, draft);
+      const path = editing;
+      setEditing(null);
+      setDraft(EMPTY_DRAFT);
+      return `Updated ${path}. The next Regression run reads the new command.`;
+    }
     const path = await addRegressionCheck(fs, draft, claim);
     setDraft(EMPTY_DRAFT);
     return `Added ${path}. The Loop asks you to approve its command before the next Regression step runs it.`;
+  });
+  const editCheck = (path: string) => void run(async () => {
+    setDraft(await readCheckDraft(fs, path));
+    setEditing(path);
+    setRemoveCheck(null);
+    return null;
+  });
+  const removeCheckNow = (path: string) => void run(async () => {
+    await fs.remove(path);
+    if (editing === path) { setEditing(null); setDraft(EMPTY_DRAFT); }
+    setRemoveCheck(null);
+    return `Moved ${path} to the Trash.`;
   });
   const reveal = (rel: string) => void run(async () => { await action?.run(rel); return null; });
   const problem = draft.title || draft.verify ? checkProblem(draft) : null;
@@ -80,7 +101,7 @@ export default function SelfImprovementSection() {
             ))}
           </ul>
           <AddFact busy={busy || !root} onAdd={addFact} />
-          <div className="st-stack" role="group" aria-label="Add a regression check">
+          <div className="st-stack" role="group" aria-label={editing ? "Edit a regression check" : "Add a regression check"}>
             <span className="st-label">Regression checks</span>
             {data.checks.length > 0 ? (
               <ul className="st-stack" aria-label="Regression checks">
@@ -88,11 +109,17 @@ export default function SelfImprovementSection() {
                   <li key={c.path} className="st-row">
                     <span className="st-grow">{c.title}<br /><span className="st-pre st-hint">{c.verify}</span></span>
                     {action ? <Button disabled={busy} onClick={() => reveal(c.path)}>{revealLabel}</Button> : null}
+                    <Button disabled={busy} onClick={() => editCheck(c.path)}>Edit</Button>
+                    {removeCheck === c.path ? <>
+                      <Button tone="danger" disabled={busy} onClick={() => removeCheckNow(c.path)}>Move to Trash</Button>
+                      <Button disabled={busy} onClick={() => setRemoveCheck(null)}>Cancel</Button>
+                    </> : <Button tone="danger" disabled={busy} onClick={() => setRemoveCheck(c.path)}>Remove</Button>}
                   </li>
                 ))}
               </ul>
             ) : <p className="st-hint">None yet. Add one when you fix something that must stay fixed.</p>}
-            <Form onSubmit={addCheck}>
+            {editing ? <p className="st-note">Editing <span className="st-pre">{editing}</span>. Saving replaces the command in this file.</p> : null}
+            <Form onSubmit={saveCheck}>
               <Field label="Check name">
                 <input className="st-input" value={draft.title} maxLength={MAX_CHECK_TITLE} placeholder="e.g. Login keeps the session after a restart"
                   onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
@@ -105,7 +132,8 @@ export default function SelfImprovementSection() {
                 <input className="st-input" value={draft.why} maxLength={500} onChange={(e) => setDraft({ ...draft, why: e.target.value })} />
               </Field>
               <div className="st-row">
-                <Button type="submit" tone="primary" disabled={busy || !draft.title || !draft.verify || problem !== null}>Add regression check</Button>
+                <Button type="submit" tone="primary" disabled={busy || !draft.title || !draft.verify || problem !== null}>{editing ? "Save check" : "Add regression check"}</Button>
+                {editing ? <Button disabled={busy} onClick={() => { setEditing(null); setDraft(EMPTY_DRAFT); }}>Cancel</Button> : null}
               </div>
             </Form>
           </div>
