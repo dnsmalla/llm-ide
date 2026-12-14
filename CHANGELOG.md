@@ -5,6 +5,12 @@ All notable changes to LLM-IDE are tracked here. Format loosely follows
 
 ## [Unreleased]
 
+- **Captions from room accounts are no longer dropped:** lines from speakers such as "Meeting Room 4" or "Info Desk", short lines like "give me the info", and Japanese lines with a Latin word ("このchatは便利です") now reach the transcript; toolbar labels are still filtered.
+- **Desktop asks before widening phone access:** turning on remote edits, the remote shell, Phone Talk on an SSH server, or adding an allowed web origin needs a native confirmation, as LAN pairing already did. Apply & Rebuild asks too, runs one at a time, and no longer passes credentials to the build script.
+- **Chrome extension stays signed in:** a core restart or a second open side panel no longer makes it forget its pairing.
+- **Team hubs:** an account can no longer register with an email that team.yaml cannot store (which blocked every role change and the next start); password reset still works for existing accounts.
+- **Prompt safety:** a nested prompt delimiter in a caption, a task field or a meeting transcript can no longer close the prompt it is quoted in.
+- **Fixes:** Doc Gen no longer sticks on "Saving…" after Refine; a half-typed issue edit survives a list reload; a malformed Doc Gen source is refused before the model call; a failed team.yaml write on project registration answers with the right error.
 - **Loop commands run without an approval dialog:** the host grants a loop's shell commands on its own, so a run or a scheduled run never waits for a prompt. Each run is still tied to the exact commands the host read; a command that changes before its stage starts is refused. The Loop page no longer shows "needs host approval" or Revoke command approvals.
 - **One QR scan pairs the iPhone:** scanning the desktop's code pairs both Talk and the Work tab (Execute, Tasks, Loop, Changes); a re-scan after a revoke or the 90-day expiry fixes both.
 - **Help & Support, refreshed:** ranked search with highlighted matches and keyboard control, a Home with What's new, Fix a problem and Still need help, an iPhone guide, and topic pages with reading time and previous/next links.
