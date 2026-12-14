@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ConnectionState } from "./host-api/connection.ts";
 import { initialHostUrl } from "./host-api/url.ts";
 import { lastHostUrl } from "./host-api/storage.ts";
@@ -30,7 +30,8 @@ function SessionApp({ session, conn, hub, onForget, onChangeAddress, onOpenOffli
   const execState = useSyncExternalStore(execute.subscribe, execute.getState, execute.getState);
   const execCompose = useSyncExternalStore(executeCompose.subscribe, executeCompose.getState, executeCompose.getState);
   const projectState = useSyncExternalStore(projects.subscribe, projects.getState, projects.getState);
-  const [push] = useState(() => createPushController(c));
+  // Rebuilt per connection: Change address replaces `c`, and a push controller bound to the closed one fails.
+  const push = useMemo(() => createPushController(c), [c]);
   const ps = useSyncExternalStore(push.subscribe, push.getState, push.getState);
   useEffect(() => { void push.refresh(); return c.onResync(() => void push.refresh()); }, [push, c]);
   // A reconnect after a drop is worth a word; the very first connect is not.
