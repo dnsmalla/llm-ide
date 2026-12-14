@@ -25,7 +25,7 @@ struct TalkPairingView: View {
                 .font(DesignSystem.Typography.titleFont.weight(.bold))
                 .foregroundColor(DesignSystem.Colors.textPrimary)
                 .multilineTextAlignment(.center)
-            Text("On your computer, connect to the SSH server, open Settings → Phone and browser, turn on Phone Talk over Tailscale, then scan the QR code shown there.")
+            Text("On your computer, open Settings → Phone and browser and scan the QR code shown there (on an SSH server, turn on Phone Talk over Tailscale first). One scan pairs Talk and the Work tab.")
                 .font(DesignSystem.Typography.bodyFont)
                 .foregroundColor(DesignSystem.Colors.textSecondary)
                 .multilineTextAlignment(.center)

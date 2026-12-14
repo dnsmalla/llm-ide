@@ -158,6 +158,39 @@ final class ConnectionStore: ObservableObject {
         return true
     }
 
+    /// Copies a pairing that just finished in `other` into this empty store, so one QR scan pairs both the desktop
+    /// connection (Type, Work) and the Talk connection. Both then present the same device token, as two browser tabs
+    /// do (the host allows several sessions per device). A store already paired with the SAME desktop (same certificate
+    /// pin) takes the new token too: after a revoke or the 90-day expiry both stores hold the same dead token, and a
+    /// re-scan must fix both. Changes nothing and returns false when this store is paired with another desktop,
+    /// `other` holds no complete pinned pairing, or the Keychain refuses a secret.
+    @discardableResult
+    func adoptPairing(from other: ConnectionStore) -> Bool {
+        guard !other.hostApiToken.isEmpty, !other.hostApiPin.isEmpty, other.hostApiPort > 0,
+              !other.deviceAddresses.isEmpty, hostApiToken != other.hostApiToken else { return false }
+        guard !hasDevice || hostApiPin == other.hostApiPin else { return false }
+        // save() deletes the old item before adding, so a refused write puts this store's own secrets back: a failed
+        // adoption must leave a working pairing as it was (memory is not touched until both writes succeeded).
+        let restore = { [keychain, hostApiPin, hostApiToken] in
+            keychain.save(hostApiPin, account: .hostApiPin)
+            keychain.save(hostApiToken, account: .hostApiToken)
+        }
+        guard keychain.save(other.hostApiPin, account: .hostApiPin),
+              keychain.save(other.hostApiToken, account: .hostApiToken) else { restore(); return false }
+        hostApiPin = other.hostApiPin
+        hostApiPort = other.hostApiPort
+        defaults.set(hostApiPort, forKey: key("agent_h1port"))
+        hostApiToken = other.hostApiToken
+        // The token's age is the original pairing's, for the same 90-day check.
+        hostApiPairedAt = other.hostApiPairedAt
+        defaults.set(hostApiPairedAt, forKey: key("agent_h1paired_at"))
+        devicePIN = ""
+        keychain.delete(account: .pin)
+        setAddresses(other.deviceAddresses)
+        updateDeviceName(other.deviceName)
+        return true
+    }
+
     /// Where to reach the host; nil until a QR pairing stored a pin. A pinned pairing dials
     /// `wss://<ip>:<h1port>/host-api/v1`. Development only: a DEBUG build lets `LLMIDE_HOST_API_URL` from the
     /// Xcode scheme (Run → Environment) override it, e.g. `ws://127.0.0.1:3016/host-api/v1` for the Simulator

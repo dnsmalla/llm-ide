@@ -40,6 +40,17 @@ final class AppModel: ObservableObject {
         projectsSink = projectsStore.$state.sink { [weak syncStore] state in
             syncStore?.noteProjects(state.projects.map { ($0.id, $0.name) }, selected: state.selectedId)
         }
+        // One QR scan pairs both connections: a pairing PIN works once, so without this a code scanned on the Talk tab
+        // paired Talk only and the Work tab (Execute, Tasks, Loop) never appeared, and the reverse left Talk unpaired.
+        // Only a fresh pairing is copied, and only into an empty store, so a Forget is never undone by a reconnect.
+        connection.onNewPairing = { [weak self] in
+            guard let self, self.talkConnectionStore.adoptPairing(from: self.connectionStore) else { return }
+            self.talkConnection.connect(ip: self.talkConnectionStore.deviceIP, pin: "")
+        }
+        talkConnection.onNewPairing = { [weak self] in
+            guard let self, self.connectionStore.adoptPairing(from: self.talkConnectionStore) else { return }
+            self.connection.connect(ip: self.connectionStore.deviceIP, pin: "")
+        }
     }
 }
 

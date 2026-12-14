@@ -156,6 +156,50 @@ final class AppWiringTests: XCTestCase {
         XCTAssertEqual(reloadedA.deviceIP, "100.64.0.2", "clearCredentials keeps the address")
     }
 
+    /// One QR scan pairs both connections: a finished pairing fills an empty store or refreshes the same desktop's,
+    /// never another desktop's.
+    func testAdoptPairingFillsAnEmptyStoreAndRefreshesTheSameDesktopOnly() throws {
+        try requireKeychain()
+        let suite = makeSuite()
+        let tag = UUID().uuidString.prefix(8)
+        let source = ConnectionStore(keyPrefix: "adopt_src_\(tag)_", defaults: suite)
+        let target = ConnectionStore(keyPrefix: "adopt_dst_\(tag)_", defaults: suite)
+        defer { source.clear(); target.clear() }
+        let fp = "sha256:" + String(repeating: "A", count: 43)
+
+        XCTAssertFalse(target.adoptPairing(from: source), "nothing to copy before the source is paired")
+        source.save(ip: "192.168.0.64", pin: "123456", hostApiOffer: HostApiPairingOffer(port: 3016, fingerprint: fp),
+                    source: .qrScan, addresses: ["192.168.0.64", "100.101.102.103"])
+        XCTAssertFalse(target.adoptPairing(from: source), "a PIN not yet exchanged for a token is not copied")
+        XCTAssertTrue(source.saveHostApiToken("device-token-1"))
+        source.updateDeviceName("Studio")
+
+        XCTAssertTrue(target.adoptPairing(from: source))
+        XCTAssertEqual(target.hostApiToken, "device-token-1")
+        XCTAssertEqual(target.deviceAddresses, ["192.168.0.64", "100.101.102.103"])
+        XCTAssertEqual(target.hostApiEndpoint, source.hostApiEndpoint, "same pinned endpoint")
+        XCTAssertEqual(target.deviceName, "Studio")
+        XCTAssertEqual(target.devicePIN, "")
+        let reloaded = ConnectionStore(keyPrefix: "adopt_dst_\(tag)_", defaults: suite)
+        XCTAssertEqual(reloaded.hostApiToken, "device-token-1", "persisted in the target's own Keychain items")
+
+        XCTAssertFalse(target.adoptPairing(from: source), "the same token again changes nothing")
+        // A re-scan of the same desktop (after a revoke or the 90-day expiry) replaces the stale token in both stores.
+        XCTAssertTrue(source.saveHostApiToken("device-token-2"))
+        XCTAssertTrue(target.adoptPairing(from: source))
+        XCTAssertEqual(target.hostApiToken, "device-token-2")
+
+        // A store paired with ANOTHER desktop (different certificate pin) is never overwritten.
+        let other = ConnectionStore(keyPrefix: "adopt_oth_\(tag)_", defaults: suite)
+        defer { other.clear() }
+        let otherFp = "sha256:" + String(repeating: "B", count: 43)
+        other.save(ip: "10.0.0.9", pin: "654321", hostApiOffer: HostApiPairingOffer(port: 3016, fingerprint: otherFp),
+                   source: .qrScan, addresses: ["10.0.0.9"])
+        XCTAssertTrue(other.saveHostApiToken("other-desktop-token"))
+        XCTAssertFalse(other.adoptPairing(from: source), "a different desktop's pairing is kept")
+        XCTAssertEqual(other.hostApiToken, "other-desktop-token")
+    }
+
     func testAppModelExposesTwoDistinctPairings() async {
         let model = AppModel()
         XCTAssertFalse(model.talkConnectionStore === model.connectionStore)

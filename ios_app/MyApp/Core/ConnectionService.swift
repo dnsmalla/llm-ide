@@ -78,6 +78,9 @@ final class ConnectionService: ObservableObject {
     weak var projectsStore: ProjectsStore?
     /// Set at app launch: the pairing (address, pin, token) and the host name.
     weak var connectionStore: ConnectionStore?
+    /// Called once when a PIN pairing earns its first token (not on a reconnect). AppModel uses it to copy the new
+    /// pairing into the other connection, so one QR scan pairs both the desktop and Talk.
+    var onNewPairing: (() -> Void)?
 
     private var reconnectAttempt = 0
     /// Bumped whenever the active connection is replaced or torn down. A connect captures it and ignores
@@ -198,6 +201,8 @@ final class ConnectionService: ObservableObject {
                     self.directPIN = nil
                     if self.connectionStore?.saveHostApiToken(newToken) == false {
                         self.errorMessage = "Connected, but the pairing token could not be saved to the Keychain — you will need to pair again next time."
+                    } else {
+                        self.onNewPairing?()
                     }
                 }
                 self.connectionStatus = .connected
