@@ -23,17 +23,15 @@ const READ_ONLY_TOOL_NAMES = new Set(entries().filter((e) => e.kind === 'read' &
 
 // The plan-like modes: both get save-plan added on top of READ_ONLY_TOOL_NAMES
 // (see allowedToolNames below) — review/document must not even see it in
-// their tool list, since enforceModeToolRestriction (route.mjs) nulls its
-// pendingTool for those modes and a model that called it anyway would get a
-// silently-truncated reply for no visible reason. Exported so route.mjs can
-// check membership instead of duplicating the mode-name comparison.
+// their tool list: the engine denies any call outside allowedToolNames()
+// (sdk/engine.mjs), so a model that called it anyway would get nothing done.
+// Exported so turn/turn-kit.mjs can check membership instead of duplicating
+// the mode-name comparison.
 export const PLAN_LIKE_MODES = new Set(['plan', 'assist_plan']);
 const PLAN_LIKE_EXTRA_TOOL_NAMES = new Set(['save-plan']);
 
-// ask-user is `kind: write` only so the loop hands it to the client and ENDS
-// the turn (the answer has to come from the user) — it changes nothing, so
-// every restricted mode may ask. Exported so route.mjs can drop it for a
-// client that cannot render the card (see QUESTION_CARD_CLIENT there).
+// ask-user is `kind: write` only because the answer must come from the user; it
+// changes nothing, so every restricted mode may use it (`allowedToolNames()` adds it).
 export const QUESTION_TOOL_NAME = 'ask-user';
 
 // Plan-like personas are NOT written here. Both modes' process is an upstream
