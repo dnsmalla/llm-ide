@@ -22,7 +22,7 @@ use std::sync::{Mutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
 
-use crate::confirm::{herr, RateLimit};
+use crate::confirm::{herr, DialogGuard, RateLimit};
 use crate::fs_ops::FsError;
 
 pub const FILE_NAME: &str = "prefs.json";
@@ -990,7 +990,33 @@ fn set_prefs_now(patch: PrefsPatch) -> Result<PrefsView, FsError> {
     if !LIMIT.allow() {
         return Err(herr("rate_limited", "too many preference changes"));
     }
-    gate_host_api_tls(stored().host_api_tls, patch.host_api_tls, || {
+    // Every privilege a paired device gets is gated here, not only in the UI: a page can send any `PrefsPatch`.
+    let cur = stored();
+    // Only a save that will ask takes the guard, so ordinary saves never touch its rate limit. The guard is held across
+    // every dialog of this call: one patch cannot queue several, and a page cannot stack them.
+    if prefs_would_ask(&cur, &patch) {
+        PREFS_CONFIRM.run(|| confirm_gates(&cur, &patch))?;
+    }
+    apply(patch)
+}
+
+/// One open confirmation for the privilege switches at a time, and at most a few per minute. Busy or rate-limited
+/// refusals are returned before anything is applied.
+static PREFS_CONFIRM: DialogGuard = DialogGuard::new(1_000, 6);
+
+/// Whether saving `patch` over `cur` would show at least one dialog. Shares its decisions with the gates, so the
+/// guard is taken exactly when a gate asks.
+fn prefs_would_ask(cur: &Prefs, patch: &PrefsPatch) -> bool {
+    turns_on(cur.host_api_tls, patch.host_api_tls)
+        || turns_on(cur.host_api_workspace_write, patch.host_api_workspace_write)
+        || turns_on(cur.host_api_shell, patch.host_api_shell)
+        || turns_on(cur.ssh_phone_talk, patch.ssh_phone_talk)
+        || !new_web_origins(&cur.host_api_web_origins, patch.host_api_web_origins.as_ref()).is_empty()
+}
+
+/// Runs each privilege gate in turn. The first decline stops the save, so none of the patch is applied.
+fn confirm_gates(cur: &Prefs, patch: &PrefsPatch) -> Result<(), FsError> {
+    gate_host_api_tls(cur.host_api_tls, patch.host_api_tls, || {
         crate::confirm::ask(
             "Let devices on this network pair with this app?",
             "Let phones and browsers on this network pair with this app? It will listen on your local network.",
@@ -998,15 +1024,94 @@ fn set_prefs_now(patch: PrefsPatch) -> Result<PrefsView, FsError> {
             true,
         )
     })?;
-    apply(patch)
+    gate_off_to_on(
+        cur.host_api_workspace_write,
+        patch.host_api_workspace_write,
+        || {
+            crate::confirm::ask(
+                "Let paired devices change files on this computer?",
+                "A paired phone or browser will be able to write files, commit, push and run your test commands in your projects. Only allow this for devices you trust.",
+                "Allow changes",
+                true,
+            )
+        },
+        "remote edits were not enabled",
+    )?;
+    gate_off_to_on(
+        cur.host_api_shell,
+        patch.host_api_shell,
+        || {
+            crate::confirm::ask(
+                "Let paired devices open a shell on this computer?",
+                "A paired phone or browser will be able to run any command as you. Only allow this for devices you trust.",
+                "Allow shell",
+                true,
+            )
+        },
+        "the remote shell was not enabled",
+    )?;
+    gate_off_to_on(
+        cur.ssh_phone_talk,
+        patch.ssh_phone_talk,
+        || {
+            crate::confirm::ask(
+                "Let your iPhone reach this server for Talk?",
+                "The server will listen for your paired iPhone over Tailscale the next time its core starts.",
+                "Allow Phone Talk",
+                true,
+            )
+        },
+        "Phone Talk was not enabled",
+    )?;
+    gate_new_web_origins(&cur.host_api_web_origins, patch.host_api_web_origins.as_ref(), |added| {
+        crate::confirm::ask("Let these web pages connect to this app?", &web_origins_text(added), "Allow", true)
+    })
 }
 
 /// Turning the LAN listener on is a native decision; the webview alone cannot make it. Only the off-to-on change asks.
 fn gate_host_api_tls(current: bool, requested: Option<bool>, ask: impl FnOnce() -> bool) -> Result<(), FsError> {
-    if !current && requested == Some(true) && !ask() {
-        return Err(herr("cancelled", "pairing on the local network was not enabled"));
+    gate_off_to_on(current, requested, ask, "pairing on the local network was not enabled")
+}
+
+/// A switch a webview could turn on to grant a paired device more power. Only the off-to-on change asks; a decline
+/// refuses the whole patch, so none of its other fields are applied either.
+fn gate_off_to_on(current: bool, requested: Option<bool>, ask: impl FnOnce() -> bool, refused: &str) -> Result<(), FsError> {
+    if turns_on(current, requested) && !ask() {
+        return Err(herr("cancelled", refused));
     }
     Ok(())
+}
+
+/// True only for the off-to-on change, the one that asks. Turning off, or saving the value already stored, never does.
+fn turns_on(current: bool, requested: Option<bool>) -> bool {
+    !current && requested == Some(true)
+}
+
+/// Web origins are a list, not a switch: only origins that are new to the saved list ask, so removing one or saving
+/// the same list never shows a dialog. `ask` receives exactly the origins that would be added.
+fn gate_new_web_origins(current: &[String], requested: Option<&Vec<String>>, ask: impl FnOnce(&[String]) -> bool) -> Result<(), FsError> {
+    let added = new_web_origins(current, requested);
+    if !added.is_empty() && !ask(&added) {
+        return Err(herr("cancelled", "the web origins were not changed"));
+    }
+    Ok(())
+}
+
+/// The origins a save would add to the stored list: valid, not already stored, and none when the list is not sent.
+fn new_web_origins(current: &[String], requested: Option<&Vec<String>>) -> Vec<String> {
+    requested
+        .map(|list| normalize_web_origins(list).into_iter().filter(|o| !current.contains(o)).collect())
+        .unwrap_or_default()
+}
+
+/// The origins named in the web-origins dialog. Capped so a long list cannot push the dialog off screen; a cut list
+/// ends in "..." so the user can see it is not the whole list.
+fn web_origins_text(added: &[String]) -> String {
+    const MAX_CHARS: usize = 300;
+    let joined = added.join(", ");
+    let shown: String = joined.chars().take(MAX_CHARS).collect();
+    let more = if shown.len() < joined.len() { "..." } else { "" };
+    format!("These web addresses will be able to pair with this app: {shown}{more}")
 }
 
 fn apply(patch: PrefsPatch) -> Result<PrefsView, FsError> {
@@ -1419,3 +1524,7 @@ mod loop_default_tests;
 #[cfg(test)]
 #[path = "prefs_ssh_lists_tests.rs"]
 mod ssh_lists_tests;
+
+#[cfg(test)]
+#[path = "prefs_gate_tests.rs"]
+mod gate_tests;
