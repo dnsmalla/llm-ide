@@ -227,8 +227,12 @@ export function ServerHome({ io, workspace, deps, folder, onOpenPicker, onOpened
     void recentModel.load();
   }, [m, recentModel]);
   // Once the link is up, folders the server no longer has are marked, so they can be removed before a click.
+  // The check ends when the link leaves "connected": a link flap or unmount must not write to the store afterwards.
   useEffect(() => {
-    if (coreLink === "connected") void recentModel.load().then(() => recentModel.checkMissing());
+    if (coreLink !== "connected") return undefined;
+    const ac = new AbortController();
+    void recentModel.load().then(() => recentModel.checkMissing(ac.signal));
+    return () => ac.abort();
   }, [coreLink, recentModel]);
   // The link changes on its own (reconnects); the server's identity is read again when it does.
   useEffect(() => {

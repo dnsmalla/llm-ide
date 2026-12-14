@@ -617,6 +617,18 @@ export interface RecentState {
   error: string | null;
 }
 
+/** Server roots where a folder may sit on a volume that is not mounted (NFS, external disks, macOS volumes). */
+const MOUNT_ROOTS = ["/mnt/", "/media/", "/run/media/", "/Volumes/", "/net/", "/nfs/"];
+
+/**
+ * Whether the server's answer for a recent folder means it is gone, so "Remove missing" may forget it. The server cannot
+ * tell an unmounted volume from a deleted folder, so `not_found` under a mount root keeps the row (unavailable).
+ */
+function isGoneOnServer(path: string, code: string): boolean {
+  if (code === "not_found") return !MOUNT_ROOTS.some((root) => path.startsWith(root));
+  return code === "root_missing" || code === "not_a_directory";
+}
+
 /** The recent folders on this server. */
 export class ServerRecentModel extends Store<RecentState> {
   readonly #io: WorkspaceIo;
@@ -646,7 +658,7 @@ export class ServerRecentModel extends Store<RecentState> {
       return project;
     } catch (e) {
       const code = workspaceErrorCode(e);
-      if (code === "not_found" || code === "root_missing") {
+      if (isGoneOnServer(path, code)) {
         const missing = this.getState().missing;
         this.set({ missing: missing.includes(path) ? missing : [...missing, path] });
       } else {
@@ -661,17 +673,19 @@ export class ServerRecentModel extends Store<RecentState> {
   /**
    * Marks every recent folder the server no longer has (gone or no longer a folder), so the list shows them before a
    * click. Any other failure (lost link, permission) leaves the row as it was: only a sure "gone" marks it.
+   * The signal stops the check when the page leaves the connected state: no call or store write after that.
    */
-  async checkMissing(): Promise<void> {
+  async checkMissing(signal?: AbortSignal): Promise<void> {
     const gone: string[] = [];
     for (const path of this.getState().paths) {
+      if (signal?.aborted) return;
       try {
         await this.#io.listDirs(path, false);
       } catch (e) {
-        const code = workspaceErrorCode(e);
-        if (code === "not_found" || code === "not_a_directory" || code === "root_missing") gone.push(path);
+        if (isGoneOnServer(path, workspaceErrorCode(e))) gone.push(path);
       }
     }
+    if (signal?.aborted) return;
     const missing = this.getState().missing;
     this.set({ missing: [...missing, ...gone.filter((p) => !missing.includes(p))] });
   }

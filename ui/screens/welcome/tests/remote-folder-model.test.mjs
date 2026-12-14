@@ -300,6 +300,39 @@ test("recent folders: checkMissing marks only folders the server says are gone; 
   assert.deepEqual(recent.getState().missing, []);
 });
 
+test("recent folders: not_found under a mount root is kept (unavailable), elsewhere it is missing", async () => {
+  const io = fakeIo({ openFail: err("not_found", "x"), recent: [`/mnt/nas/proj`, `${HOME}/gone`] });
+  const notFound = { "/mnt/nas/proj": "not_found", [`${HOME}/gone`]: "not_found" };
+  const list = io.listDirs;
+  io.listDirs = async (path, hidden) => {
+    if (notFound[path]) throw err(notFound[path], "x");
+    return list(path, hidden);
+  };
+  const recent = new m.ServerRecentModel(io, deps([]));
+  await recent.load();
+  await recent.checkMissing();
+  assert.deepEqual(recent.getState().missing, [`${HOME}/gone`], "an unmounted volume is not forgotten by Remove missing");
+  assert.equal(await recent.open("/mnt/nas/proj"), null);
+  assert.deepEqual(recent.getState().missing, [`${HOME}/gone`], "opening it keeps the row too");
+  assert.match(recent.getState().error ?? "", /not found/);
+});
+
+test("recent folders: checkMissing writes nothing once its signal is aborted", async () => {
+  const io = fakeIo({ recent: [`${HOME}/gone`, `${HOME}/other`] });
+  const recent = new m.ServerRecentModel(io, deps([]));
+  await recent.load();
+  const ac = new AbortController();
+  let calls = 0;
+  io.listDirs = async () => {
+    calls += 1;
+    ac.abort();
+    throw err("not_found", "x");
+  };
+  await recent.checkMissing(ac.signal);
+  assert.equal(calls, 1, "no further server call after the abort");
+  assert.deepEqual(recent.getState().missing, []);
+});
+
 test("recent folders: opening a working row runs open, register, refresh", async () => {
   const log = [];
   const io = fakeIo({ recent: [`${HOME}/projects/llm`] });
