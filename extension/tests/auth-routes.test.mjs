@@ -554,6 +554,31 @@ test('POST /auth/me/password with wrong current password → 401, audit-safe', a
   assert.equal(res.statusCode, 401);
 });
 
+test('POST /auth/me/password and /auth/me/delete are throttled per user (burst 5, then 429)', async () => {
+  // Each attempt runs a bcrypt compare that blocks the event loop, so a signed-in user must not be able to
+  // loop them, and a stolen access token must not get unlimited online guesses at the password.
+  for (const url of ['/auth/me/password', '/auth/me/delete']) {
+    const { user } = await registerAndLogin();
+    const body = url === '/auth/me/delete'
+      ? { password: 'nope' }
+      : { currentPassword: 'nope', newPassword: 'WhateverItWontApply1' };
+    const statuses = [];
+    let last = null;
+    for (let i = 0; i < 6; i += 1) {
+      last = await callAuth({ method: 'POST', url, user: { id: user.id }, body });
+      statuses.push(last.statusCode);
+    }
+    assert.deepEqual(statuses.slice(0, 5), [401, 401, 401, 401, 401], `${url} ${statuses}`);
+    assert.equal(statuses[5], 429, `${url} 6th attempt should be 429, got ${statuses}`);
+    assert.equal(last.json().error.code, 'RATE_LIMITED');
+    assert.ok(Number(last.headers['Retry-After']) >= 1, 'Retry-After header is set');
+    // Another user is not held back by this user's bucket.
+    const other = await registerAndLogin();
+    const fresh = await callAuth({ method: 'POST', url, user: { id: other.user.id }, body });
+    assert.equal(fresh.statusCode, 401, `${url} other user is not throttled`);
+  }
+});
+
 test('vault secrets: set → list → delete roundtrip; unknown key refused', async () => {
   const { user } = await registerAndLogin();
   const u = { id: user.id };

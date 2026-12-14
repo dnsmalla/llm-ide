@@ -871,6 +871,13 @@ export async function handleAuth(req, res, { db, logger, requestId }) {
   // are anonymised (user_id → NULL) so the operator can still answer
   // forensic questions about the period leading up to deletion.
   if (method === 'POST' && url === '/auth/me/delete') {
+    // Charged before the bcrypt compare: the dispatcher's rateLimitProfile never sees /auth/* routes.
+    const pwLimit = tryConsume('passwordCheck', req.user.id);
+    if (!pwLimit.ok) {
+      res.setHeader('Retry-After', String(pwLimit.retryAfterSec));
+      send(res, 429, { error: { code: 'RATE_LIMITED', message: 'Too many requests' } });
+      return;
+    }
     let body;
     try { body = await readJson(req, bodyLimit); }
     catch (err) { send(res, 400, { error: { code: 'VALIDATION_FAILED', message: err.message } }); return; }
@@ -910,6 +917,13 @@ export async function handleAuth(req, res, { db, logger, requestId }) {
   }
 
   if (method === 'POST' && url === '/auth/me/password') {
+    // Same per-user bucket as /auth/me/delete; see the note there.
+    const pwLimit = tryConsume('passwordCheck', req.user.id);
+    if (!pwLimit.ok) {
+      res.setHeader('Retry-After', String(pwLimit.retryAfterSec));
+      send(res, 429, { error: { code: 'RATE_LIMITED', message: 'Too many requests' } });
+      return;
+    }
     let body;
     try { body = await readJson(req, bodyLimit); }
     catch (err) { send(res, 400, { error: { code: 'VALIDATION_FAILED', message: err.message } }); return; }

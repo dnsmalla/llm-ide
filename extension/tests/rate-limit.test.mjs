@@ -93,6 +93,21 @@ test('per-user buckets are isolated', () => {
   assert.equal(tryConsume('llm', 'userB').ok, true);
 });
 
+test('passwordCheck bucket is per user: burst 5, then one every 30 s', () => {
+  // Guards the bcrypt-backed password checks (/auth/me/password, /auth/me/delete). A signed-in user
+  // must not be able to loop them, so the bucket is keyed by user id and not shared.
+  _resetForTests();
+  let allowed = 0;
+  for (let i = 0; i < 20; i += 1) {
+    if (tryConsume('passwordCheck', 'u-pw').ok) allowed += 1;
+  }
+  assert.equal(allowed, 5, `passwordCheck burst should be 5, got ${allowed}`);
+  const denied = tryConsume('passwordCheck', 'u-pw');
+  assert.equal(denied.ok, false);
+  assert.ok(denied.retryAfterSec >= 29 && denied.retryAfterSec <= 30, `retry should be ~30 s, got ${denied.retryAfterSec}`);
+  assert.equal(tryConsume('passwordCheck', 'u-other').ok, true, 'another user is not held back');
+});
+
 test('liveAppend profile allows high burst then throttles', () => {
   _resetForTests();
   // Profile has capacity 30, refillRate 5/sec.

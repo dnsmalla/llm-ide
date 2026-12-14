@@ -170,6 +170,11 @@ PROFILES.authEmailFail = { capacity: 10, refillRate: 1 / 30 };
 // from another address, and a correct password is never pre-blocked by the looser email bucket.
 PROFILES.authEmailIpFail = { capacity: 10, refillRate: 1 / 30 };
 
+// Signed-in password checks (/auth/me/password, /auth/me/delete), keyed by user id. Each attempt runs a
+// synchronous bcrypt compare that blocks the event loop, and a stolen access token must not get unlimited
+// online guesses, so: 5 burst, then one attempt per 30 s.
+PROFILES.passwordCheck = { capacity: 5, refillRate: 1 / 30 };
+
 // Failed Chrome-extension pairing codes, one bucket for the whole core (/auth/pair has no account to key on). A
 // guess cannot be tied to a code, so this is the brute-force guard: 100 wrong codes burst, then one per 6 s. With
 // codes of 40 bits, a 10-minute life and single use, that is still infeasible. The bucket is reset when the owner
