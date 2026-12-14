@@ -112,6 +112,13 @@ test('queue a prompt, the desktop answers, the answer appears and the queue empt
   assert.match(r.c.getState().error, /already waiting/);
 });
 
+test('a double submit queues the prompt once', async () => {
+  const r = await ready();
+  const [first, second] = await Promise.all([r.c.send('once'), r.c.send('once')]);
+  assert.deepEqual([first, second], [true, false]);
+  assert.deepEqual(r.c.getState().pending.map((p) => p.text), ['once']);
+});
+
 test('a queued prompt older than the desktop\'s 7 days (plus its skew/turn margin) is shown as expired', async () => {
   const r = await ready();
   assert.equal(await r.c.send('still there?'), true);

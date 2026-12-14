@@ -138,7 +138,7 @@ export function createSyncController(deps: Partial<SyncDeps> = {}) {
   let pair: Pair | null = null;
   let claim: Enrolling | null = null; // prepared for `pair`; kept across retries so a retry rewrites the same claim (4c)
   let pairRun = 0;
-  let paused = false; let disposed = false; let refreshing = false;
+  let paused = false; let disposed = false; let refreshing = false; let sending = false;
   let timer: unknown = null; let backoff = POLL_MS;
   let offNet: (() => void) | null = null;
   const texts = new Map<string, string>();
@@ -278,15 +278,18 @@ export function createSyncController(deps: Partial<SyncDeps> = {}) {
 
   async function send(text: string, projectId: string | null = null): Promise<boolean> {
     const s = store; const dev = device;
-    if (!s || !dev || state.phase !== "ready") return false;
+    // One send at a time: a double-click would otherwise queue the prompt twice (two model turns on the desktop)
+    // and both calls would pass the MAX_PENDING check before either await finished.
+    if (!s || !dev || state.phase !== "ready" || sending) return false;
     if (dev.pending.length >= MAX_PENDING) { set({ error: `${MAX_PENDING} prompts are already waiting for the desktop.` }); return false; }
+    sending = true;
     try {
       const id = await sendRequest(s, dev, text, d.now(), projectId);
       texts.set(id, text);
       await save();
       set({ pending: pendingView(), error: null, notice: "Queued. It runs when the desktop is back." });
       return true;
-    } catch (e) { set({ error: t(e) }); return false; }
+    } catch (e) { set({ error: t(e) }); return false; } finally { sending = false; }
   }
 
   return {
