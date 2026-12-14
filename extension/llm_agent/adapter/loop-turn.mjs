@@ -95,12 +95,13 @@ function walkBudget(deadlineMs) {
   return { deadline: Date.now() + deadlineMs, dirs: 0, stopped: false };
 }
 
-function stopNote(deadlineMs) {
-  return `[search stopped after ${deadlineMs / 1000} s; these are the hits so far]`;
-}
+// Generic on purpose: the walk stops for either a time or a size limit, and the note must be true for both.
+const STOP_NOTE = '[search stopped early (time or size limit); these are the hits so far]';
 
 // Regular files under `dir`, never through a symlink, never under node_modules/.git, never a denied (secret) path.
-// The deadline is checked per directory and per file; `budget.stopped` says the walk ended on time, not by completing.
+// The deadline is checked per directory and per file. `budget.stopped` is set whenever the walk ends
+// with work left (the deadline, or a file/dir cap with directories still queued or entries unread),
+// so a capped Glob/Grep is never mistaken for a complete one.
 function* walkFiles(dir, budget) {
   const stack = [dir];
   let seen = 0;
@@ -118,11 +119,13 @@ function* walkFiles(dir, budget) {
       else if (e.isFile()) {
         seen += 1;
         yield abs;
-        if (seen >= MAX_WALK_FILES) return;
+        if (seen >= MAX_WALK_FILES) { budget.stopped = true; return; }
         if (Date.now() >= budget.deadline) { budget.stopped = true; return; }
       }
     }
   }
+  // The dir cap ended the loop while directories were still queued.
+  if (stack.length > 0) budget.stopped = true;
 }
 
 function truncateOutput(text) {
@@ -295,7 +298,7 @@ export async function runProviderLoopAgent(
           if (hits.length >= MAX_RESULTS) break;
         }
         const out = hits.sort();
-        if (budget.stopped) out.push(stopNote(walkDeadlineMs));
+        if (budget.stopped) out.push(STOP_NOTE);
         return out.join('\n') || 'No files matched.';
       },
     },
@@ -338,7 +341,7 @@ export async function runProviderLoopAgent(
           for (const i of matched) hits.push(`${displayPath(abs)}:${i + 1}: ${lines[i].slice(0, 300)}`);
           if (hits.length >= MAX_RESULTS) break;
         }
-        if (budget.stopped) hits.push(stopNote(walkDeadlineMs));
+        if (budget.stopped) hits.push(STOP_NOTE);
         return hits.join('\n') || 'No matches.';
       },
     },

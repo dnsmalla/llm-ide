@@ -201,6 +201,6 @@ test('Glob stops at the walk deadline and says so, without listing files past it
     message: 'list the text files', skills: [], root: s.root, userId: s.userId, model: MODEL, provider: s.provider,
   }, { db: s.db, fetchImpl: s.fetchImpl, modelFor: () => m, walkDeadlineMs: 0 });
   const sentBack = JSON.stringify(m.doStreamCalls[1].prompt);
-  assert.match(sentBack, /search stopped after 0 s; these are the hits so far/);
+  assert.match(sentBack, /search stopped early \(time or size limit\); these are the hits so far/);
   assert.ok(!sentBack.includes('a.txt'), 'no file is listed once the deadline has passed');
 });
