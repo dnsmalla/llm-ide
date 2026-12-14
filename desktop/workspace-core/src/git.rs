@@ -687,7 +687,8 @@ pub(crate) fn rel_arg(rel: &str) -> R<String> {
     if parts.is_empty() {
         return gerr("invalid_path", "a file path is required");
     }
-    if parts.iter().any(|p| p.eq_ignore_ascii_case(".git")) {
+    // Same check as the fs commands: `.git.`, `GIT~1` and `.git:stream` address the metadata folder on Windows and macOS.
+    if parts.iter().any(|p| crate::fs::is_git_component(p)) {
         return gerr("invalid_path", "the .git folder is not addressable");
     }
     Ok(rel.to_string())
@@ -928,6 +929,16 @@ mod tests {
         assert_eq!(subcommand(&["-c", "commit.gpgsign=false", "stash", "push"]), "stash");
         assert_eq!(subcommand(&["--no-pager", "show", "x"]), "show");
         assert_eq!(subcommand(&[]), "");
+    }
+
+    #[test]
+    fn rel_arg_refuses_the_windows_spellings_of_the_git_folder() {
+        for bad in [".git.", "GIT~1/config", "x/.git::$INDEX_ALLOCATION", ".git:stream"] {
+            assert!(rel_arg(bad).is_err(), "{bad} must be refused");
+        }
+        for ok in ["src/git.rs", ".github/workflows/x.yml"] {
+            assert_eq!(rel_arg(ok).unwrap(), ok);
+        }
     }
 
     #[test]
