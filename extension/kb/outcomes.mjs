@@ -236,8 +236,10 @@ export function recordOutcome(userId, { taskId, provider, ref, state, meta = {} 
 // otherwise serialize the entire table in one response, both slowing
 // the watcher and allocating unbounded memory.  The watcher polls every
 // OUTCOME_POLL_INTERVAL_MS (default 5 min; env override
-// LLMIDE_OUTCOME_POLL_MS) and will eventually cycle through all tasks
-// over multiple passes.
+// LLMIDE_OUTCOME_POLL_MS). The cap does NOT rotate (unchanged outcomes are
+// deduplicated, so there is no "last polled" time to rotate on): tasks whose
+// latest outcome is still open come first, newest first, and closed/merged
+// tasks only fill what is left, so they can still be seen reopening.
 const MAX_DISPATCHED_ROWS = 1_000;
 
 export function listDispatchedTasks(userId) {
@@ -248,6 +250,9 @@ export function listDispatchedTasks(userId) {
     WHERE user_id = ?
       AND json_extract(meta, '$.dispatched.url') IS NOT NULL
       AND json_extract(meta, '$.dispatched.url') != ?
+    ORDER BY COALESCE((SELECT o.is_terminal FROM outcomes o WHERE o.task_id = plan_tasks.id
+                       ORDER BY o.observed_at DESC, o.id DESC LIMIT 1), 0) ASC,
+             plan_tasks.rowid DESC
     LIMIT ?
   `).all(userId, DISPATCH_SENTINEL, MAX_DISPATCHED_ROWS);
   return rows.map((r) => {

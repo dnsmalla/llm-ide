@@ -29,7 +29,7 @@ process.env.LLMIDE_DB_PATH = tmpDb;
 
 const db = await import('../kb/db.mjs');
 const users = await import('../server/users.mjs');
-const { listDispatchedTasks, listUsersWithDispatchedTasks } = await import('../kb/outcomes.mjs');
+const { listDispatchedTasks, listUsersWithDispatchedTasks, recordOutcome } = await import('../kb/outcomes.mjs');
 
 let U;
 
@@ -103,4 +103,15 @@ test('listUsersWithDispatchedTasks includes a user once at least one task has a 
   });
   const userIds = listUsersWithDispatchedTasks();
   assert.ok(userIds.includes(U), 'user with a real dispatched task must be polled');
+});
+
+test('listDispatchedTasks lists still-open tasks before closed ones, so the cap never starves them', () => {
+  seedPlan();
+  for (const id of ['t1', 't2']) {
+    db.mergeTaskMeta(U, id, { dispatched: { provider: 'github', url: `https://github.com/acme/repo/issues/${id}`, number: 1 } });
+  }
+  // t1 was stored first but is merged: t2 (still open) must come first.
+  recordOutcome(U, { taskId: 't1', provider: 'github', ref: 'https://github.com/acme/repo/issues/t1', state: 'merged' });
+  recordOutcome(U, { taskId: 't2', provider: 'github', ref: 'https://github.com/acme/repo/issues/t2', state: 'open' });
+  assert.deepEqual(listDispatchedTasks(U).map((r) => r.id), ['t2', 't1']);
 });
