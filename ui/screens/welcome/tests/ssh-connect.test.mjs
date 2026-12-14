@@ -439,6 +439,8 @@ test("the dialog shows the check step, the facts as soon as the probe returns, a
   assert.match(installing, /Installing the server part, starting it and connecting…/);
   const updating = plain(renderToStaticMarkup(h(form.SshServerForm, { m, s: { ...m.getState(), busy: "connect", test: { ...TRUSTED, installedVersion: "1.0.0" } }, password: "", onPassword() {} })));
   assert.match(updating, /Updating the server part if needed, starting it and connecting…/);
+  const raw = renderToStaticMarkup(h(form.SshServerForm, { m, s: { ...m.getState(), busy: "connect", test: TRUSTED }, password: "", onPassword() {} }));
+  assert.match(raw, /data-tone="busy"[^>]*>Installing the server part/, "the running step is styled as busy, not as help text");
 });
 
 test("the recent list marks a login whose password is in the Keychain", () => {

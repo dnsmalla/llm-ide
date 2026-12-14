@@ -99,7 +99,7 @@ function LinkLine({ s, host, onSwitch }: { s: SshServerState; host: string; onSw
     case "reconnecting":
       return <div className="st-row"><span className="st-status" data-tone="warning" role="status">{sshBadgeText("reconnecting", host)}</span></div>;
     case "connecting":
-      return <p className="st-hint" role="status">Connecting…</p>;
+      return <p className="st-hint" role="status" data-tone="busy">Connecting…</p>;
     case "needs_password":
       return <p className="st-hint" role="status">{`Enter the password to reconnect to ${host}.`}</p>;
     case "stopped":
@@ -194,7 +194,7 @@ export function SshServerForm({ m, s, password, onPassword, readOnly = false, fo
       {s.test !== null && !trusted ? <FingerprintBlock test={s.test} busy={busy} onTrust={() => void m.trustAndConnect(pw).then(finish)} /> : null}
       {/* The facts show as soon as the probe returns (the trust step alone carries none). */}
       {s.test !== null && trusted && s.test.os !== null ? <TestSummary test={s.test} /> : null}
-      {step !== null ? <p className="st-hint" role="status">{step}</p> : null}
+      {step !== null ? <p className="st-hint" role="status" data-tone="busy">{step}</p> : null}
       {s.status?.warning ? <p className="st-hint" role="status" data-tone="warning">{s.status.warning}</p> : null}
       {s.foreign === "connect" ? <TakeOverPrompt busy={busy} onTakeOver={() => void takeOver()} onCancel={() => m.dismissForeign()} /> : null}
 

@@ -166,6 +166,11 @@ textarea.st-input { padding: var(--st-gap-2) var(--st-gap-3); }
 .st-status { font-size: var(--st-fs-small); padding: 1px var(--st-gap-2); border-radius: var(--st-r-sm); border: 1px solid var(--tok-color-border); color: var(--tok-color-text-muted); }
 .st-status[data-tone="ok"] { color: var(--tok-color-success); }
 .st-status[data-tone="warning"] { color: var(--tok-color-warning); }
+/* Work in progress (SSH check, install, start, connect): its own colour and a pulsing dot, so it reads as running, not as help text. */
+.st-hint[data-tone="busy"] { display: flex; align-items: center; gap: var(--st-gap-2); color: var(--tok-color-info); font-weight: 600; }
+.st-hint[data-tone="busy"]::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; animation: st-busy-pulse 1.2s ease-in-out infinite; }
+@keyframes st-busy-pulse { 50% { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { .st-hint[data-tone="busy"]::before { animation: none; } }
 .st-badge { display: inline-block; min-width: 18px; padding: 0 6px; margin-left: 6px; border-radius: 999px; background: var(--tok-color-surface2); border: 1px solid var(--tok-color-border); font-size: var(--st-fs-small); text-align: center; color: var(--tok-color-text-muted); }
 .st-token { display: block; padding: var(--st-gap-2); border: 1px solid var(--tok-color-border); border-radius: var(--st-r-sm); background: var(--tok-color-body); font-family: var(--tok-type-mono-family); font-size: var(--tok-type-mono-size); overflow-wrap: anywhere; }
 .st-log { box-sizing: border-box; margin: 0; max-height: 260px; overflow: auto; padding: var(--st-gap-2); border: 1px solid var(--tok-color-border); border-radius: var(--st-r-sm); background: var(--tok-color-body); color: var(--tok-color-text); font-family: var(--tok-type-mono-family); font-size: var(--tok-type-mono-size); white-space: pre-wrap; overflow-wrap: anywhere; }
