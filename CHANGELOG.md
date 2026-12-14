@@ -5,6 +5,7 @@ All notable changes to LLM-IDE are tracked here. Format loosely follows
 
 ## [Unreleased]
 
+- **Settings premium pass:** search now covers field names with a result count, clear action and ⌘K/Ctrl+K shortcut; every group has a scope chip and description; remote/SSH hides local-only groups with an explanation; General is split into labelled subsections and theme/Terminal changes roll back on host failure; regression checks can be edited, moved to Trash, and their latest report opened; Paths previews which canonical folders will be rebuilt; Security explains its hidden local controls.
 - **Captions from room accounts are no longer dropped:** lines from speakers such as "Meeting Room 4" or "Info Desk", short lines like "give me the info", and Japanese lines with a Latin word ("このchatは便利です") now reach the transcript; toolbar labels are still filtered.
 - **Desktop asks before widening phone access:** turning on remote edits, the remote shell, Phone Talk on an SSH server, or adding an allowed web origin needs a native confirmation, as LAN pairing already did. Apply & Rebuild asks too, runs one at a time, and no longer passes credentials to the build script.
 - **Chrome extension stays signed in:** a core restart or a second open side panel no longer makes it forget its pairing.
