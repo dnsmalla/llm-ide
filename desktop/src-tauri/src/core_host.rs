@@ -729,9 +729,25 @@ impl CoreHost {
     /// same previous link and leak one. The replaced link is stopped after the lock is released; a link that
     /// reached `NeedsPassword` is dead and must be replaced, not resumed.
     pub fn attach_ssh_link(&self, link: SshLink) {
+        self.attach(link, false);
+    }
+
+    /// Attaches the link a startup connect produced, unless a Disconnect landed while it connected. Returns `false`
+    /// and stops the link in that case. The check and the store share one lock, so a Disconnect cannot slip between
+    /// them; a separate read-then-attach would lose it.
+    fn attach_startup_link(&self, link: SshLink) -> bool {
+        self.attach(link, true)
+    }
+
+    fn attach(&self, link: SshLink, startup: bool) -> bool {
         let (previous, same_server) = {
             let mut slot = lock(&self.inner.ssh_link);
             slot.connecting = false;
+            if startup && slot.disconnected {
+                drop(slot);
+                link.stop();
+                return false;
+            }
             slot.disconnected = false;
             // SSH terminals stay open only for a reconnect to the same server and login; any other endpoint ends them.
             let same_server = slot.link.as_ref().is_some_and(|old| old.same_endpoint(&link));
@@ -749,6 +765,7 @@ impl CoreHost {
         s.state = Phase::Ssh;
         s.error = None;
         s.error_code = None;
+        true
     }
 
     /// Stops and drops the attached link, and records that the user ended it, so the status reads `stopped`. The
@@ -998,14 +1015,13 @@ impl CoreHost {
         match connector(&cfg) {
             // A Stop arrived while connecting: the link is dropped here, not attached to a host nobody is using.
             Ok(link) => {
-                // A Disconnect during the connect sets `disconnected` and has no link to stop, so this is where it is seen.
-                let disconnected = lock(&self.inner.ssh_link).disconnected;
-                if self.is_closing() || disconnected {
+                if self.is_closing() {
                     self.set_connecting(false);
                     link.stop();
                 } else {
-                    // attach clears the connecting flag in the same lock that stores the link.
-                    self.attach_ssh_link(link);
+                    // A Disconnect during the connect sets `disconnected` and has no link to stop; the attach refuses
+                    // the link in the same lock, so that Disconnect cannot be overwritten.
+                    self.attach_startup_link(link);
                 }
             }
             Err(e) => self.set_ssh_failed(e.message),

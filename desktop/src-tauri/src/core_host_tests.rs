@@ -1060,6 +1060,24 @@ fn a_disconnect_during_the_startup_connect_is_not_undone() {
 }
 
 #[test]
+fn a_disconnect_before_the_startup_attach_refuses_the_link_but_connect_still_attaches() {
+    let _mode = mode_guard();
+    let kills = Arc::new(AtomicUsize::new(0));
+    let host = ssh_host(SshAuthKind::Key, never_launcher(), refusing_connector());
+    host.detach_ssh_link();
+    let (link, _fake) = ssh_link_over_fake(&kills);
+    assert!(!host.attach_startup_link(link), "the startup attach sees the Disconnect in the same lock");
+    assert_eq!(kills.load(Ordering::SeqCst), 1, "the refused link is stopped");
+    assert!(lock(&host.inner.ssh_link).link.is_none(), "nothing is attached");
+    // The user's explicit Connect still attaches, and it clears the Disconnect.
+    let (link, _fake) = ssh_link_over_fake(&kills);
+    host.attach_ssh_link(link);
+    assert!(lock(&host.inner.ssh_link).link.is_some(), "an explicit Connect attaches");
+    assert!(!lock(&host.inner.ssh_link).disconnected, "an explicit Connect clears Disconnect");
+    host.set_mode(ServerMode::Local);
+}
+
+#[test]
 fn key_mode_connect_failure_is_reported() {
     let _mode = mode_guard();
     let calls = Arc::new(AtomicUsize::new(0));
