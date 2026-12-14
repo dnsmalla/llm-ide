@@ -32,10 +32,15 @@ jobs:
           [[ "$TAG" =~ ^desktop-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::$TAG is not desktop-vX.Y.Z"; exit 1; }
           state=$(gh release view "$TAG" --json isDraft,isPrerelease -q '"\(.isDraft) \(.isPrerelease)"')
           [ "$state" = "false false" ] || { echo "::error::$TAG is a draft or a prerelease ($state); publish it first"; exit 1; }
-      - name: Fetch and re-check its manifest
+      - name: Fetch and re-check its manifest and the signed assets
+        # The assets are re-verified against the committed public key: a release asset swapped after the build
+        # (gh release upload --clobber) must not reach installed apps.
         run: |
+          mkdir -p "$RUNNER_TEMP/assets"
           gh release download "$TAG" --pattern latest.json --dir "$RUNNER_TEMP"
-          node desktop/scripts/update-manifest.mjs --check "$RUNNER_TEMP/latest.json" --version "${TAG#desktop-v}"
+          gh release download "$TAG" --pattern 'LLM-IDE_*' --dir "$RUNNER_TEMP/assets"
+          node desktop/scripts/update-manifest.mjs --check "$RUNNER_TEMP/latest.json" --version "${TAG#desktop-v}" \
+            --pubkey desktop/release/updater.pubkey --assets "$RUNNER_TEMP/assets"
       - name: Point desktop-stable at it
         run: |
           gh release view desktop-stable >/dev/null 2>&1 || \

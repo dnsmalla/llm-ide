@@ -2,7 +2,7 @@
 // Builds the Tauri updater manifest (latest.json) from a release dist folder and refuses to write it unless
 // every platform is present and every .sig verifies against the committed public key. Also writes SHA256SUMS.
 //   node scripts/update-manifest.mjs --version 0.2.0 --pubkey release/updater.pubkey --notes notes.md <distDir>
-//   node scripts/update-manifest.mjs --check latest.json --version 0.2.0
+//   node scripts/update-manifest.mjs --check latest.json --version 0.2.0 [--pubkey release/updater.pubkey --assets <dir>]
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -46,6 +46,21 @@ export function manifestProblems(m, version) {
   return p;
 }
 
+// The published assets must still be the bytes the manifest's signatures cover: a release asset swapped after the
+// build (gh release upload --clobber) would otherwise be promoted to every installed app unchecked.
+export function assetProblems(m, version, read, pubkey, verifySig = verifyMinisign) {
+  const p = [];
+  for (const plat of PLATFORMS) {
+    const name = plat.file(version);
+    const signature = m?.platforms?.[plat.key]?.signature;
+    let bytes;
+    try { bytes = read(name); } catch { p.push(`${plat.key}: ${name} not downloaded`); continue; }
+    const v = verifySig(pubkey, String(signature ?? ''), bytes);
+    if (!v.ok) p.push(`${plat.key}: ${name}: ${v.reason}`);
+  }
+  return p;
+}
+
 export function sha256Sums(files, read) {
   return files.filter((f) => !f.endsWith('.sig')).sort()
     .map((f) => `${createHash('sha256').update(read(f)).digest('hex')}  ${f}`).join('\n') + '\n';
@@ -58,12 +73,18 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename
   const version = opt('--version');
   if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/.test(version ?? '')) fail('--version must look like 1.2.3 or 1.2.3-rc.1');
   const check = opt('--check');
+  const pubkeyFile = opt('--pubkey');
   if (check) {
-    const p = manifestProblems(JSON.parse(readFileSync(check, 'utf8')), version);
+    const m = JSON.parse(readFileSync(check, 'utf8'));
+    const assets = opt('--assets');
+    if (!!assets !== !!pubkeyFile) fail('--check: give both --pubkey and --assets, or neither');
+    const p = manifestProblems(m, version);
+    if (!p.length && assets) {
+      p.push(...assetProblems(m, version, (n) => readFileSync(join(resolve(assets), n)), readFileSync(pubkeyFile, 'utf8').trim()));
+    }
     if (p.length) { for (const x of p) console.error(`::error::${x}`); process.exit(1); }
     console.log('latest.json OK'); process.exit(0);
   }
-  const pubkeyFile = opt('--pubkey');
   const notesFile = opt('--notes');
   if (!pubkeyFile || !a[0]) fail('usage: update-manifest.mjs --version <v> --pubkey <file> [--notes <file>] <distDir>');
   const pubkey = readFileSync(pubkeyFile, 'utf8').trim();

@@ -50,3 +50,15 @@ test('the default verifier is wired in: an invalid key makes every platform a pr
   const { problems } = buildManifest({ version: V, notes: '', pubDate: 'x', files, read, pubkey: 'k' });
   for (const p of PLATFORMS) assert.match(problems.join('\n'), new RegExp(p.key));
 });
+
+test('assetProblems checks each downloaded asset against its manifest signature', async () => {
+  const { assetProblems } = await import('./update-manifest.mjs');
+  const { manifest } = buildManifest({ version: V, notes: '', pubDate: 'x', files, read, pubkey: 'k', verifySig: okVerify });
+  assert.deepEqual(assetProblems(manifest, V, read, 'k', okVerify), []);
+  // A swapped asset: the bytes no longer match the signature.
+  const swapped = (n) => (n === names[0] ? Buffer.from('OLD BUILD') : read(n));
+  const sigFor = (_k, sig, bytes) => ({ ok: bytes.toString().startsWith('BODY:'), reason: 'bad signature' });
+  assert.match(assetProblems(manifest, V, swapped, 'k', sigFor).join(), /darwin-aarch64.*bad signature/);
+  const missing = (n) => { if (n === names[2]) throw new Error('ENOENT'); return read(n); };
+  assert.match(assetProblems(manifest, V, missing, 'k', okVerify).join(), /windows-x86_64.*not downloaded/);
+});
