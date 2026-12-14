@@ -15,6 +15,8 @@ import { FileTree } from "./FileTree";
 import { copyAbsolutePaths, deleteQuestion, findEntry, treeMenuItems } from "./menus";
 import { entryNameProblem } from "../../kit/src/entry-name.ts";
 import { createHostFs, baseName, nativeBaseName, parentOf, toFsError, type Encoding, type FsApi, type WatchBatch } from "./fs";
+import { projectGuardedFs } from "#loop-core/run-manager.ts";
+import { projectStore } from "../shell/project-store";
 import { defaultKv, type KV } from "./session";
 import { ChatDockSlot } from "../shell/chat-dock";
 import { host as shellHost, invokeHost } from "../shell/host";
@@ -77,7 +79,9 @@ export function ExplorerScreen({ active, projectRoot, mode, onOpenServerFolder, 
   // SSH mode: the project is a folder on the server. Actions that open this computer's file manager, viewer or folder dialogs are left out.
   const serverFiles = mode === "ssh";
   const editorRef = useRef<EditorHost | null>(null);
-  const fs = useMemo(() => deps?.fs ?? createHostFs(defaultChannel), []);
+  // Bound to the project this screen was opened with: once another project is open every call is refused (no_project),
+  // so an operation still running here cannot act on the new project's relative paths. The shell remounts the screen.
+  const fs = useMemo(() => projectGuardedFs(deps?.fs ?? createHostFs(defaultChannel), projectRoot ?? "", () => projectStore.getSnapshot().project?.root ?? null), []);
   const controller = useMemo(
     () => new ExplorerController({ fs, editor: () => editorRef.current, kv: deps?.kv }),
     // The dependencies are fixed for the life of the screen.

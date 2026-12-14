@@ -670,19 +670,20 @@ export class ExplorerController {
     }
     // The same name is nothing to do: no host call, no error (the Mac closes the editor the same way).
     if (n === baseName(path)) return path;
-    return this.moveOne(path, joinRel(parentOf(path), n));
+    return (await this.moveOne(path, joinRel(parentOf(path), n))).dest;
   }
 
-  private async moveOne(from: string, to: string): Promise<string | null> {
+  /** One move. `refused` is set when the project was switched: the caller's loop must stop, not try the next item. */
+  private async moveOne(from: string, to: string): Promise<{ dest: string | null; refused: boolean }> {
     try {
       const dest = await this.fs.rename(from, to);
       this.afterMove(from, dest);
       await Promise.all([this.refreshDir(parentOf(from)), parentOf(dest) !== parentOf(from) ? this.refreshDir(parentOf(dest)) : Promise.resolve()]);
       this.queueGit();
-      return dest;
+      return { dest, refused: false };
     } catch (e) {
       this.notify("error", this.describe(e));
-      return null;
+      return { dest: null, refused: toFsError(e).code === "no_project" };
     }
   }
 
@@ -718,7 +719,8 @@ export class ExplorerController {
   async moveInto(paths: string[], destDir: string): Promise<void> {
     for (const p of topLevel(paths)) {
       if (p === destDir || destDir.startsWith(`${p}/`)) continue;
-      await this.moveOne(p, joinRel(destDir, baseName(p)));
+      // The project was switched: the rest would move into the new project, and the destination is not this one's.
+      if ((await this.moveOne(p, joinRel(destDir, baseName(p)))).refused) return;
     }
     await this.toggleDir(destDir, true);
   }
@@ -769,6 +771,8 @@ export class ExplorerController {
         copied++;
       } catch (e) {
         failures.push(`${baseName(p)} (${this.describe(e)})`);
+        // The project was switched: the rest would copy into the new project, so the loop stops here.
+        if (toFsError(e).code === "no_project") break;
       }
     }
     await this.refreshDir(destDir);
@@ -792,6 +796,7 @@ export class ExplorerController {
     const moved: string[] = [];
     const conflicts: string[] = [];
     const missing: string[] = [];
+    let switched = false;
     // Top-level only: a cut folder moves with its children, so a child listed too must not be reported as gone.
     for (const src of topLevel(clip.paths)) {
       const base = baseName(src);
@@ -810,28 +815,34 @@ export class ExplorerController {
         }
       } catch (e) {
         const code = toFsError(e).code;
+        // The project was switched: the rest would move into the new project, so the loop stops and the cut stays armed.
+        if (code === "no_project") { switched = true; break; }
         if (clip.mode === "cut" && code === "not_found") missing.push(base);
         else conflicts.push(base);
       }
     }
-    if (clip.mode === "cut" && conflicts.length === 0) this.clipboard = null;
+    if (clip.mode === "cut" && conflicts.length === 0 && !switched) this.clipboard = null;
     await this.refreshDir(destDir);
     for (const p of clip.paths) await this.refreshDir(parentOf(p));
     const parts: string[] = [];
     if (moved.length) parts.push(`${moved.length} item${plural(moved.length)} pasted`);
     if (conflicts.length) parts.push(`${conflicts.length} skipped because the destination exists or could not be written: ${conflicts.slice(0, 3).join(", ")}`);
     if (missing.length) parts.push(`${missing.length} no longer exist${missing.length === 1 ? "s" : ""}`);
+    if (switched) parts.push("the open project changed, so the rest was not pasted");
     this.set({
-      notice: parts.length === 0 ? null : { severity: conflicts.length || missing.length ? "warning" : "info", message: parts.join("; ") + "." },
+      notice: parts.length === 0 ? null : { severity: conflicts.length || missing.length || switched ? "warning" : "info", message: parts.join("; ") + "." },
     });
   }
 
   async deleteEntries(paths: string[]): Promise<void> {
+    let refused = false;
     for (const p of topLevel(paths)) {
       try {
         await this.fs.remove(p);
       } catch (e) {
         this.notify("error", this.describe(e));
+        // The project was switched: the rest would delete the same relative paths in the new project.
+        if (toFsError(e).code === "no_project") { refused = true; break; }
         continue;
       }
       for (const t of this.snap.tabs.tabs.filter((x) => x.id === p || x.id.startsWith(`${p}/`))) {
@@ -840,7 +851,8 @@ export class ExplorerController {
       }
       await this.refreshDir(parentOf(p));
     }
-    this.set({ selection: NO_SELECTION });
+    // A stopped loop keeps the selection: the user still sees what was not deleted.
+    if (!refused) this.set({ selection: NO_SELECTION });
     this.queueGit();
   }
 
@@ -853,6 +865,7 @@ export class ExplorerController {
       permission_denied: "Permission denied.",
       trash_unavailable: "The system trash is not available, so nothing was deleted.",
       not_found: "That file or folder no longer exists.",
+      no_project: "The open project changed, so the rest was not done.",
     };
     return map[err.code] ?? err.message;
   }

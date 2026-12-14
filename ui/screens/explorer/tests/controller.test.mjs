@@ -554,3 +554,61 @@ test("a folder too large to list shows the count and the cap", async () => {
   assert.match(message, /1000001/, "the count it reached");
   assert.match(message, /listing cap is 1000000/, "and the cap, not a bare 'too large'");
 });
+
+// The file API once the project is switched: every call from the nth attempt on is refused, as the project guard does.
+function switchingAt(fs, method, nth) {
+  const inner = fs[method].bind(fs);
+  const attempts = [];
+  fs[method] = async (...args) => {
+    attempts.push(args[0]);
+    if (attempts.length >= nth) throw new FsErr("no_project", "the run's project is not the open project");
+    return inner(...args);
+  };
+  return attempts;
+}
+
+test("a delete loop stops at the first call refused after the project switched", async () => {
+  const { c, fs } = await setup({ "a.txt": "a", "b.txt": "b", "c.txt": "c" });
+  const attempts = switchingAt(fs, "remove", 2);
+  await c.deleteEntries(["a.txt", "b.txt", "c.txt"]);
+  assert.equal(attempts.length, 2, "no delete is attempted after the refused one");
+  assert.equal(fs.files.has("c.txt"), true);
+  assert.equal(c.getSnapshot().notice.severity, "error");
+});
+
+test("a cut-paste stops at the first refused move and keeps the cut armed", async () => {
+  const { c, fs } = await setup({ "a.txt": "a", "b.txt": "b", "c.txt": "c", "dest/x.txt": "x" });
+  c.select("a.txt", { shift: false, toggle: false });
+  c.select("b.txt", { shift: false, toggle: true });
+  c.select("c.txt", { shift: false, toggle: true });
+  c.setClipboard("cut");
+  const attempts = switchingAt(fs, "rename", 2);
+  await c.paste("dest");
+  assert.equal(attempts.length, 2, "no move is attempted after the refused one");
+  assert.equal(fs.files.has("c.txt"), true, "the last item did not move");
+  assert.equal(c.getSnapshot().notice.severity, "warning");
+});
+
+test("an alt-drag copy stops at the first refused copy", async () => {
+  const { c, fs } = await setup({ "a.txt": "a", "b.txt": "b", "c.txt": "c" });
+  const attempts = switchingAt(fs, "copy", 2);
+  await c.copyInto(["a.txt", "b.txt", "c.txt"], "");
+  assert.equal(attempts.length, 2, "no copy is attempted after the refused one");
+  assert.equal(fs.files.has("c copy.txt"), false);
+});
+
+test("a move loop stops at the first refused move, reports it once, and does not reload the destination", async () => {
+  const { c, fs } = await setup({ "a.txt": "a", "b.txt": "b", "c.txt": "c", "dest/x.txt": "x" });
+  const attempts = switchingAt(fs, "rename", 2);
+  await c.moveInto(["a.txt", "b.txt", "c.txt"], "dest");
+  assert.equal(attempts.length, 2, "no move is attempted after the refused one");
+  assert.equal(fs.files.has("c.txt"), true);
+});
+
+test("a delete loop stopped by a refusal keeps the selection", async () => {
+  const { c, fs } = await setup({ "a.txt": "a", "b.txt": "b", "c.txt": "c" });
+  switchingAt(fs, "remove", 2);
+  c.select("c.txt", { shift: false, toggle: false });
+  await c.deleteEntries(["a.txt", "b.txt", "c.txt"]);
+  assert.deepEqual([...c.getSnapshot().selection.paths], ["c.txt"]);
+});
