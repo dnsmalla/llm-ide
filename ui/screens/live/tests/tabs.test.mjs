@@ -1,4 +1,4 @@
-// The Live section's tabs (LiveTabs.tsx): Online is the capture screen, Agent the status meeting, Hub the hub agent.
+// The Duet section's tabs (LiveTabs.tsx): Meeting capture records a meeting, Agent meeting is the status meeting, Hub Agent is the Hub surface.
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -21,14 +21,14 @@ before(async () => {
 
 const online = () => h("p", null, "capture screen");
 
-test("Online is the first tab; the Agent panel is not mounted until it is opened", () => {
+test("Meeting capture is the first tab; Agent meeting is not mounted until it is opened", () => {
   let calls = 0;
-  const out = html(h(M.LiveTabs, { online: online(), agent: () => { calls += 1; return h("p", null, "agent meeting"); } }));
+  const out = html(h(M.LiveTabs, { online: online(), agent: () => { calls += 1; return h("p", null, "agent body"); } }));
   assert.match(out, /role="tablist"/);
   assert.match(out, /id="lv-tab-online"[^>]*aria-selected="true"/);
   assert.match(out, /id="lv-tab-agent"[^>]*aria-selected="false"/);
   assert.match(out, /capture screen/);
-  assert.doesNotMatch(out, /agent meeting/);
+  assert.doesNotMatch(out, /agent body/);
   assert.equal(calls, 0);
   assert.match(out, /id="lv-panel-agent"[^>]*hidden/);
   assert.doesNotMatch(out, /id="lv-panel-online"[^>]*hidden/);

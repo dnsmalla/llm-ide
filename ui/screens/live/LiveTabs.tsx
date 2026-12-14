@@ -1,5 +1,5 @@
-// The Live section's tabs. Online is the capture of a live online meeting; Agent is a status meeting the app's
-// agents hold about the open project; Hub is the always-on hub agent. All panels stay mounted and the hidden ones
+// The Duet section's tabs. Meeting capture records a live meeting; Agent meeting is the project status meeting;
+// Hub Agent is the always-on assistant. All panels stay mounted and the hidden ones
 // are only hidden: a capture keeps running while another tab shows, and a running meeting is not cancelled.
 import { useEffect, useState, type ReactNode } from "react";
 
@@ -42,10 +42,10 @@ export function LiveTabs({ online, agent, hub, onCaptureRequest, initialTab = "o
   const controls: LiveTabControls = { openTab: choose };
   return (
     <div className="lv-section">
-      <div className="lv-tabs" role="tablist" aria-label="Kind of meeting">
-        {online !== undefined && <button type="button" role="tab" id="lv-tab-online" aria-selected={shown === "online"} aria-controls="lv-panel-online" className="lv-tab" title="Capture a live online meeting" onClick={() => choose("online")}>Online</button>}
-        {agent && <button type="button" role="tab" id="lv-tab-agent" aria-selected={shown === "agent"} aria-controls="lv-panel-agent" className="lv-tab" title="A status meeting held by the app's agents about the open project" onClick={() => choose("agent")}>Agent</button>}
-        {hub && <button type="button" role="tab" id="lv-tab-hub" aria-selected={shown === "hub"} aria-controls="lv-panel-hub" className="lv-tab" title="The always-on Hub Agent for this project" onClick={() => choose("hub")}>Hub</button>}
+      <div className="lv-tabs" role="tablist" aria-label="Duet mode">
+        {online !== undefined && <button type="button" role="tab" id="lv-tab-online" aria-selected={shown === "online"} aria-controls="lv-panel-online" className="lv-tab" title="Capture and transcribe a live meeting" onClick={() => choose("online")}>Meeting capture</button>}
+        {agent && <button type="button" role="tab" id="lv-tab-agent" aria-selected={shown === "agent"} aria-controls="lv-panel-agent" className="lv-tab" title="Run an agent meeting about the open project" onClick={() => choose("agent")}>Agent meeting</button>}
+        {hub && <button type="button" role="tab" id="lv-tab-hub" aria-selected={shown === "hub"} aria-controls="lv-panel-hub" className="lv-tab" title="Open the always-on Hub Agent for this project" onClick={() => choose("hub")}>Hub Agent</button>}
       </div>
       {online !== undefined && <div id="lv-panel-online" role="tabpanel" aria-labelledby="lv-tab-online" className="lv-panel" hidden={shown !== "online"}>{online}</div>}
       {agent && (

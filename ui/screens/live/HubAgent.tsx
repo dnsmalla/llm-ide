@@ -1,4 +1,4 @@
-// Live → Hub: the always-on Hub Agent surface. It is a separate chat runtime ("hub") so its ongoing conversation never
+// Duet → Hub Agent: the always-on Hub Agent surface. It is a separate chat runtime ("hub") so its ongoing conversation never
 // mixes with Chat or the Explorer dock, and it adds the Hub Agent system instructions to every turn. The banner reuses
 // the app's real controls instead of inventing a second scheduler: Auto Tasks creates a custom review task, the Agent
 // tab holds the status meeting, and "capture" is the same live-capture request the tray sends.

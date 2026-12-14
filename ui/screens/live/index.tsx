@@ -27,12 +27,12 @@ export default function Live({ active, projectRoot, mode }: SectionProps) {
   const canSchedule = isSectionEnabled("task", features.usable);
   const onCaptureRequest = useCallback((show: () => void) => shellBus.subscribe("live-capture", show), []);
   const agentPanel = (visible: boolean) => AgentMeeting ? (
-    <Suspense fallback={<p className="lv-loading" role="status">Loading the agent meeting…</p>}>
+    <Suspense fallback={<p className="lv-loading" role="status">Loading Agent meeting…</p>}>
       <AgentMeeting active={active && visible} projectRoot={projectRoot} mode={mode} />
     </Suspense>
   ) : null;
   const hubPanel = (visible: boolean, controls: LiveTabControls) => (
-    <Suspense fallback={<p className="lv-loading" role="status">Loading the Hub Agent…</p>}>
+    <Suspense fallback={<p className="lv-loading" role="status">Loading Hub Agent…</p>}>
       <HubAgent
         active={active && visible}
         projectRoot={projectRoot}
@@ -44,8 +44,8 @@ export default function Live({ active, projectRoot, mode }: SectionProps) {
       />
     </Suspense>
   );
-  // NOTE: over SSH only the agent meeting is offered. Online capture reads this Mac's meeting apps and writes notes
-  // locally, which has no server counterpart (capture_* stay local-only in ssh_parity.rs).
+  // NOTE: over SSH, Duet offers Agent meeting and Hub Agent. Meeting capture reads this Mac's meeting apps and writes
+  // notes locally, which has no server counterpart (capture_* stay local-only in ssh_parity.rs).
   if (mode === "ssh") {
     return <LiveTabs online={undefined} agent={agentOn ? agentPanel : null} hub={hubPanel} />;
   }

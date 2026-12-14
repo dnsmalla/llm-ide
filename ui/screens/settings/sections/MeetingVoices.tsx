@@ -1,5 +1,5 @@
 // Settings → General → Meeting voices: which of this computer's voices each speaker of the agent meeting uses
-// (Live → Agent). The choice is kept on this computer; a speaker left on Automatic takes a voice by itself.
+// (Duet → Agent meeting). The choice is kept on this computer; a speaker left on Automatic takes a voice by itself.
 import { useEffect, useMemo, useState } from "react";
 import { OTHER_AGENTS, VOICE_SPEAKERS, chosenVoice, createVoice, readSound, readVoices, voiceIndexFor, writeVoices, type Voice, type VoiceChoices } from "../../meeting/speech.ts";
 import { Button } from "../ui.tsx";
@@ -48,7 +48,7 @@ export function MeetingVoices({ deps: given }: { deps?: MeetingVoicesDeps }) {
         <p className="st-hint">This window has no voice, so the agent meeting is shown as text only.</p>
       ) : (
         <>
-          <p className="st-hint">The voice each speaker of the agent meeting (Live → Agent) uses when it reads its answer aloud. The voices are the ones installed on this computer; the choice is kept on this computer.</p>
+          <p className="st-hint">The voice each speaker of the agent meeting (Duet → Agent meeting) uses when it reads its answer aloud. The voices are the ones installed on this computer; the choice is kept on this computer.</p>
           {voices.length === 0 ? <p className="st-hint" role="status">Reading this computer's voices…</p> : null}
           {VOICE_SPEAKERS.map((speaker) => {
             const chosen = choices[speaker] ?? "";
