@@ -110,7 +110,8 @@ mod tests {
         let found = discover(&root, &git());
         let got: Vec<(&str, &str)> = found.iter().map(|f| (f.host.as_str(), f.repo.as_str())).collect();
         assert_eq!(got, vec![("github.com", "o/app"), ("gitlab.com", "grid-devs/personal/dinesh/iis_summary")]);
-        assert!(found[1].path.ends_with("code/dup"), "the first path in sorted order wins");
+        // Path separators are `\` on Windows; the same directory must be recognised on every platform.
+        assert!(Path::new(&found[1].path).ends_with(Path::new("code").join("dup")), "the first path in sorted order wins");
         let _ = std::fs::remove_dir_all(&root);
     }
 
