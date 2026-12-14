@@ -5,6 +5,7 @@ import { createHostFs } from "../../explorer/fs";
 import { sendToFactory, workItemFromIssue, workItemFromText } from "../../factory/intake.ts";
 import { attachRun, readItems, type WorkItemRecord } from "../../factory/items.ts";
 import { issueRowsFor, noteRunFinished, pollOnce } from "./bus-runner.ts";
+import { startItemRuns } from "./start-item-runs.ts";
 import { invokeHost } from "../../shell/host";
 import { projectStore } from "../../shell/project-store";
 import { core } from "../../shell/runtime";
@@ -281,14 +282,10 @@ export async function startIssueRuns(projectRoot: string, issueIds: readonly str
     body: typeof row.body === "string" ? row.body : "", url: typeof row.url === "string" ? row.url : "",
   }));
   await sendToFactory(fs, items, { runIntake: false, projectRoot, start: startRun });
-  const runIds: string[] = [];
-  for (const item of items) {
-    const runId = startRun(projectRoot, item, "full");
-    // Best-effort: the attach only links the board card to the run; the caller needs the id to wait for and cancel it.
-    await attachRun(fs, item.key, runId).catch(() => undefined);
-    runIds.push(runId);
-  }
-  return { runIds, missing };
+  // The attach only links the board card to the run (best-effort); the caller needs the id to wait for and cancel it.
+  const started = await startItemRuns(items, (item) => startRun(projectRoot, item, "full"), (item, runId) => attachRun(fs, item.key, runId));
+  // A partial start reports the items that did not start as missing; the claim still tracks the runs that did.
+  return { runIds: started.runIds, missing: [...missing, ...started.notStarted] };
 }
 
 /** The Factory's own path for typed work: stores it as a card and starts one `full` run, as startIssueRuns does for an issue. */

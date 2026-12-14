@@ -4,6 +4,7 @@ import * as rm from "../native/run-manager.ts";
 import { FACTORY_BUILT_IN_STAGES, FACTORY_TEMPLATE, configFor } from "../native/factory.ts";
 import { runNativeLoop } from "../native/runner.ts";
 import { LINK_LOST_SUMMARY } from "../native/pending-records.ts";
+import { startItemRuns } from "../native/start-item-runs.ts";
 
 function deferred() { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; }
 const tick = () => new Promise((r) => setImmediate(r));
@@ -1412,4 +1413,29 @@ test("shipHeldRun passes a stored step-review note through, and sends none when 
   await rm.shipHeldRun("/p", item(6), { runId: "r6", entry: { id: "e7", startedAt: "x" }, awaiting: { held: "success", kind: "passed", failedStage: null } });
   assert.equal(shipped[0].stepReviewNote, " \u00b7 step reviews: 2 unresolved, 0 skipped");
   assert.equal("stepReviewNote" in shipped[1], false);
+});
+
+// A claimed command with two issues: the second start failing must not orphan the first run from its claim.
+test("a partial start returns the runs already started and reports the rest as not started", async () => {
+  const attached = [];
+  const items = [{ key: "1" }, { key: "2" }, { key: "3" }];
+  const started = await startItemRuns(
+    items,
+    (item) => { if (item.key === "2") throw new Error("start refused"); return `run-${item.key}`; },
+    async (item, runId) => { attached.push([item.key, runId]); },
+  );
+  assert.deepEqual(started, { runIds: ["run-1"], notStarted: ["2", "3"] });
+  assert.deepEqual(attached, [["1", "run-1"]]);
+});
+
+test("when the first start throws nothing ran, so the error propagates and fails the command", async () => {
+  await assert.rejects(
+    startItemRuns([{ key: "1" }, { key: "2" }], () => { throw new Error("start refused"); }, async () => undefined),
+    /start refused/,
+  );
+});
+
+test("a failed attach does not count as a failed start", async () => {
+  const started = await startItemRuns([{ key: "1" }], (item) => `run-${item.key}`, async () => { throw new Error("link lost"); });
+  assert.deepEqual(started, { runIds: ["run-1"], notStarted: [] });
 });
