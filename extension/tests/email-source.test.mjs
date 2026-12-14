@@ -124,3 +124,10 @@ test('isPrivateAddress flags loopback/private/link-local/ULA, allows public', ()
     assert.equal(isPrivateAddress(ip), false, `${ip} should be public`);
   }
 });
+
+test('isPrivateAddress catches hex IPv4-mapped and NAT64 spellings of loopback and metadata', () => {
+  for (const ip of ['::ffff:7f00:1', '::ffff:a9fe:a9fe', '0:0:0:0:0:ffff:7f00:1', '64:ff9b::7f00:1']) {
+    assert.equal(isPrivateAddress(ip), true, ip);
+  }
+  assert.equal(isPrivateAddress('8.8.8.8'), false);
+});

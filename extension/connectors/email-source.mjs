@@ -17,6 +17,7 @@ import dns from 'node:dns/promises';
 import net from 'node:net';
 import { refreshAccessToken } from './google-oauth.mjs';
 import { getSecret } from '../server/vault.mjs';
+import { ipRefusal } from '../server/ip-classifier.mjs';
 import { config } from '../core/config.mjs';
 
 // Cap on the plaintext body we return per message. A summarizer fed a
@@ -112,22 +113,9 @@ export function normalizeParsed(parsed, uid) {
 // point the server at internal services and use connect/timeout timing as a
 // port-scan oracle.
 export function isPrivateAddress(ip) {
-  const v = ip.startsWith('::ffff:') ? ip.slice(7) : ip;   // IPv4-mapped IPv6
-  if (net.isIPv4(v)) {
-    const p = v.split('.').map(Number);
-    const [a, b] = p;
-    if (a === 0 || a === 127 || a === 10) return true;
-    if (a === 169 && b === 254) return true;                // link-local + metadata
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-    if (a === 100 && b >= 64 && b <= 127) return true;      // CGNAT 100.64/10
-    return false;
-  }
-  const low = (ip || '').toLowerCase();
-  if (low === '::1' || low === '::') return true;           // loopback / unspecified
-  if (low.startsWith('fe80')) return true;                  // link-local
-  if (low.startsWith('fc') || low.startsWith('fd')) return true; // ULA fc00::/7
-  return false;
+  // The one classifier (server/ip-classifier.mjs) knows every spelling: hex IPv4-mapped (::ffff:7f00:1), NAT64,
+  // site-local, multicast. The old hand-rolled check only unwrapped the dotted ::ffff:a.b.c.d form.
+  return ipRefusal(String(ip || ''), { allowPrivate: false }) !== null;
 }
 
 // Resolve `host` and refuse private/local targets, then pin the connection to
