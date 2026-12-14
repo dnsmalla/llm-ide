@@ -65,6 +65,7 @@ mod ssh_live;
 mod ssh_server_scripts;
 mod ssh_key_install;
 mod ssh_service;
+mod repo_token;
 mod ssh_session;
 mod ssh_transport;
 mod ssh_workspace;
@@ -424,6 +425,9 @@ macro_rules! app_handler {
                 remote_session::remote_session_load,
                 remote_session::remote_session_clear,
                 local_login::local_login_save,
+                repo_token::repo_token_remember,
+                repo_token::repo_token_forget,
+                repo_token::repo_token_restore,
                 local_login::local_login_session,
                 local_login::local_login_relogin,
                 local_login::local_login_owner_session,

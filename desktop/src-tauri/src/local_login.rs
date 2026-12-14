@@ -217,8 +217,14 @@ pub async fn local_login_owner_session(host: State<'_, CoreHost>) -> Result<Stri
 /// The owner sign-in itself: the gate, then the request. Apart from the command so the live SSH check signs in exactly
 /// the way the app does.
 pub(crate) fn owner_session(host: &CoreHost) -> Result<String, FsError> {
+    owner_session_at(host).map(|(_, refresh)| refresh)
+}
+
+/// [`owner_session`] plus the URL the gate verified, so a caller sends its follow-up requests to that same core.
+pub(crate) fn owner_session_at(host: &CoreHost) -> Result<(String, String), FsError> {
     let (verified, key) = verified_core_with_key(host)?;
-    host_session_with(&verified, key, crate::host_approval::bus_proof, http_host_session)
+    let refresh = host_session_with(&verified, key, crate::host_approval::bus_proof, http_host_session)?;
+    Ok((verified.url, refresh))
 }
 
 /// Maps the core's answer to `/auth/login`. Only HTTP 200 with a refresh token is accepted: a 3xx, 201 or any
