@@ -7,12 +7,11 @@ import "../chat/chat.css";
 import "../chat/approvals/approvals.css";
 import "../chat/slash/compose.css";
 import "./hub.css";
-import { useEffect, useState, type FormEvent } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { ChatScreen, useChatSurface } from "../chat/index.tsx";
 import { shellBus } from "../shell/bus";
 import { core as shellCore } from "@llmide/screens/shell";
 import { NoProjectCard } from "../shell/NoProjectCard";
-import { createCustomTask, loadCustomTasks, saveCustomTasks, validateCustomTask, customTaskStatus } from "../autotasks/native/custom.ts";
 
 export const HUB_PROMPTS = [
   { label: "Morning brief", prompt: "Give me a concise morning brief for this project. Cover what changed since yesterday, the open risks, today's priorities, and any follow-up I should prepare for. Use the project, Library and available tools; do not invent facts." },
@@ -21,6 +20,11 @@ export const HUB_PROMPTS = [
   { label: "Prep next meeting", prompt: "Find the next meeting or event relevant to this project. Prepare a short agenda, the decisions to make, likely questions and the follow-ups to confirm." },
   { label: "Find follow-ups", prompt: "Search the Library for commitments and follow-ups that are due or at risk. Show the owner and the next action for each, and say when the record is unclear." },
 ] as const;
+
+declare const __FEATURE_AUTO_TASKS__: boolean | undefined;
+// Auto Tasks lives in loop-kit. A base build that ships neither must still compile Hub Agent; the inline form is then
+// left out of the build and the schedule action is never offered.
+const HubSchedule = typeof __FEATURE_AUTO_TASKS__ === "undefined" || __FEATURE_AUTO_TASKS__ ? lazy(() => import("./HubSchedule.tsx")) : null;
 
 export interface HubAgentProps {
   active: boolean;
@@ -136,28 +140,6 @@ function HubBanner({ projectRoot, canSchedule, canInlineSchedule }: {
   canInlineSchedule: boolean;
 }) {
   const [scheduleOpen, setScheduleOpen] = useState(false);
-  const [name, setName] = useState("Daily review");
-  const [prompt, setPrompt] = useState("Review the open project for risks, unfinished work and the next concrete action.");
-  const [cron, setCron] = useState("0 9 * * 1-5");
-  const [notice, setNotice] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  const schedule = (e: FormEvent) => {
-    e.preventDefault();
-    setNotice(null); setError(null);
-    if (!projectRoot) { setError("Open a project before scheduling a task."); return; }
-    const draft = { name, prompt, mode: "review" as const, cron, enabled: true };
-    const problem = validateCustomTask(draft);
-    if (problem) { setError(problem); return; }
-    try {
-      const task = createCustomTask(projectRoot, draft);
-      saveCustomTasks([...loadCustomTasks(projectRoot), task], projectRoot);
-      setNotice(`Scheduled “${task.name}”. ${customTaskStatus(task, true, new Date())} — Auto Tasks runs it while the app is open.`);
-      setScheduleOpen(false);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "The task could not be saved.");
-    }
-  };
 
   return (
     <section className="hub-agent-banner" aria-label="Hub Agent controls">
@@ -170,25 +152,16 @@ function HubBanner({ projectRoot, canSchedule, canInlineSchedule }: {
         </div>
       </div>
       <div className="hub-agent-actions" role="group" aria-label="Hub actions">
-        {canSchedule && canInlineSchedule ? <button type="button" className="chat-btn hub-action-primary" aria-expanded={scheduleOpen} onClick={() => { setScheduleOpen((v) => !v); setError(null); setNotice(null); }}>{scheduleOpen ? "Close scheduler" : "Schedule review"}</button> : null}
+        {canSchedule && canInlineSchedule ? <button type="button" className="chat-btn hub-action-primary" aria-expanded={scheduleOpen} onClick={() => setScheduleOpen((v) => !v)}>{scheduleOpen ? "Close scheduler" : "Schedule review"}</button> : null}
         {canSchedule && !canInlineSchedule ? <button type="button" className="chat-btn" onClick={() => shellBus.publish({ type: "goto-section", section: "task" })}>Scheduled tasks</button> : null}
         <button type="button" className="chat-btn" onClick={() => shellBus.publish({ type: "goto-section", section: "library" })}>Library</button>
       </div>
       <HubCalendar />
-      {scheduleOpen && canInlineSchedule ? (
-        <form className="hub-schedule" onSubmit={schedule} aria-label="Schedule a Hub review task">
-          <p className="hub-schedule-lead">Creates a review Auto Task for this project. It runs while the app is open; leave the cron empty for manual only. <button type="button" className="chat-link-btn" onClick={() => shellBus.publish({ type: "goto-section", section: "task" })}>Manage Auto Tasks</button></p>
-          <label>Name<input className="st-input" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} /></label>
-          <label>Prompt<textarea className="st-input hub-schedule-prompt" value={prompt} onChange={(e) => setPrompt(e.target.value)} maxLength={20000} rows={3} /></label>
-          <label>Cron<input className="st-input st-pre" value={cron} onChange={(e) => setCron(e.target.value)} placeholder="0 9 * * 1-5" /></label>
-          <div className="hub-agent-actions">
-            <button type="submit" className="chat-btn chat-primary">Schedule review</button>
-            <button type="button" className="chat-btn" onClick={() => setScheduleOpen(false)}>Cancel</button>
-          </div>
-          {error ? <p className="st-error" role="alert">{error}</p> : null}
-        </form>
+      {scheduleOpen && canInlineSchedule && projectRoot && HubSchedule ? (
+        <Suspense fallback={<p className="hub-notice" role="status">Loading the scheduler…</p>}>
+          <HubSchedule projectRoot={projectRoot} onClose={() => setScheduleOpen(false)} />
+        </Suspense>
       ) : null}
-      {notice ? <p className="hub-notice" role="status">{notice}</p> : null}
     </section>
   );
 }
