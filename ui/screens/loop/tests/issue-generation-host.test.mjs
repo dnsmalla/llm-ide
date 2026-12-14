@@ -22,7 +22,7 @@ test("only an Issue Generation loop on a successful run starts the task", async 
   const { d, calls } = deps();
   await generateIssuesForFinishedLoop(INFO, d);
   assert.equal(calls.requests.length, 1);
-  assert.deepEqual(calls.requests[0], { path: "/kb/tasks/issues.generate/run", method: "POST", body: { projectId: "p123", args: { provider: "github", repo: "o/r" } }, timeoutMs: 300000 });
+  assert.deepEqual(calls.requests[0], { path: "/kb/tasks/issues.generate/run", method: "POST", body: { projectId: "p123", args: { provider: "github", repo: "o/r" } }, timeoutMs: 1800000 });
   assert.equal(calls.notices[0], "Issue Generation: Created 2 issues; linked 1 child issue; 0 left for the next run.");
   const other = deps({ loadLoop: async () => ({ defaultKey: "plan" }), request: async () => { throw new Error("must not run"); } });
   await generateIssuesForFinishedLoop(INFO, other.d);

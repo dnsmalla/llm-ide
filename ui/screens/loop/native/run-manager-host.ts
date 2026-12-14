@@ -32,8 +32,8 @@ import { cancelRun, configureRunManager, concurrency, heldRunIds, liveRuns, post
 import { sweepLeftoverWorktrees } from "./worktree-sweep.ts";
 import { controllerBusy, noteControllerRunFinished } from "../../shell/controller-busy.ts";
 import { issuesFromNotesArgs } from "../../autotasks/native/model.ts";
-import { projectIdFor } from "../../docgen/docs-api.ts";
 import { generateIssuesForFinishedLoop as generateIssuesForFinishedLoopImpl } from "./issue-generation-host.ts";
+import { registeredProjectId } from "../../tasks/project.ts";
 
 let installed = false;
 
@@ -173,8 +173,9 @@ async function generateIssuesForFinishedLoop(info: { projectRoot: string; itemKe
       const loaded = await loadLoops(projectGuardedFs(createHostFs(), info.projectRoot, () => info.projectRoot)).catch(() => null);
       return loaded?.kind === "ok" ? loaded.store.loops.find((l) => l.id === loopId) ?? null : null;
     },
-    target: () => issuesFromNotesArgs(readRepoConfig()),
-    projectId: projectIdFor,
+    target: () => issuesFromNotesArgs(readRepoConfig(), { root: info.projectRoot, ssh: inSshMode() }),
+    // The core issues a new project id and ignores the client hash: always send the id it adopted.
+    projectId: (root) => registeredProjectId(core, root),
     request: (path, opts) => core.request(path, opts),
     notice: postRunNotice,
   });

@@ -27,3 +27,12 @@ test("a task whose registry schedule is none is never scheduled, even armed (D17
   const armed = { enabled: true, scheduleActive: true };
   assert.equal(m.scheduledRunAllowed("issues.from_notes", armed, true), false);
 });
+
+test("a Loop's issue target is scoped to its project, not another project's active repository", () => {
+  const projectRepo = { ...repo("https://github.com/o/r", true), clonePath: "/p/code/r" };
+  const c = config({ saved: { github: [projectRepo], gitlab: [] } });
+  assert.deepEqual(m.issuesFromNotesArgs(c, { root: "/p", ssh: false }), { provider: "github", repo: "o/r" });
+  assert.equal(m.issuesFromNotesArgs(c, { root: "/other", ssh: false }), null);
+  const sshRepo = { ...projectRepo, serverClonePaths: ["/srv/p/code/r"] };
+  assert.deepEqual(m.issuesFromNotesArgs(config({ saved: { github: [sshRepo], gitlab: [] } }), { root: "/srv/p", ssh: true }), { provider: "github", repo: "o/r" });
+});

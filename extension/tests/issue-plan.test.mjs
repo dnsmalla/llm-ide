@@ -98,3 +98,9 @@ test('large Plan Director areas keep their detail in areas/*.md and are still fi
   assert.match(p.groups[0].body, /A1\.F1\.1/);
   assert.deepEqual(validateIssuePlan(p), []);
 });
+
+test('an area file may use ## section headings without losing its tasks', () => {
+  const p = buildIssuePlan({ planText: `### A1 Auth (status: 0/1 tasks done)\n`, areaTexts: [{ path: 'llm-doc/loop/plan/areas/A1-auth.md', text: `## Files\n#### A1.F1 src/auth.js\n- [ ] A1.F1.1 \`login()\` — reject expired sessions. Done when: an expired session is rejected.\n` }], repo: 'o/r' });
+  assert.equal(p.groups.length, 1);
+  assert.match(p.groups[0].body, /A1\.F1\.1/);
+});

@@ -31,7 +31,7 @@ function parseTask(line, area, file) {
 }
 
 /** Parse the Plan Director master plan. It is tolerant of frontmatter, goals and other prose between sections. */
-export function parsePlanDirector(text, { fallbackAreaId = null, fallbackName = null } = {}) {
+export function parsePlanDirector(text, { fallbackAreaId = null, fallbackName = null, ignoreH2 = false } = {}) {
   const areas = [];
   let area = fallbackAreaId ? { id: fallbackAreaId, name: fallbackName ?? fallbackAreaId, status: "", proposed: false, files: [], tasks: [] } : null;
   let file = null;
@@ -50,7 +50,7 @@ export function parsePlanDirector(text, { fallbackAreaId = null, fallbackName = 
       file = { id: fm[1], path: fm[2].trim(), areaId: area.id };
       area.files.push(file); continue;
     }
-    if (raw.startsWith("## ")) { area = null; file = null; continue; }
+    if (!ignoreH2 && raw.startsWith("## ")) { area = null; file = null; continue; }
     const t = parseTask(raw, area, file ?? { id: `${area.id}.F1`, path: "(unspecified)", areaId: area.id });
     if (t) { area.tasks.push(t); if (!file) { const f = area.files.find((x) => x.id === t.fileId); if (!f) area.files.push({ id: t.fileId, path: t.file, areaId: area.id }); } }
   }
@@ -95,7 +95,8 @@ function mergedAreas(planText, areaTexts) {
     const text = typeof doc === "string" ? doc : doc?.text;
     if (typeof text !== "string") continue;
     const fallbackAreaId = areaIdFromPath(doc?.path);
-    for (const area of parsePlanDirector(text, { fallbackAreaId, fallbackName: fallbackAreaId })) {
+    // An area detail file may have its own ## section headings; they do not end the area the master plan owns.
+    for (const area of parsePlanDirector(text, { fallbackAreaId, fallbackName: fallbackAreaId, ignoreH2: true })) {
       // The master plan is the authority for which areas exist: an orphaned detail file must not file issues.
       if (!known.has(area.id)) continue;
       add(area);

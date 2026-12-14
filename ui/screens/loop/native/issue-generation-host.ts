@@ -1,5 +1,6 @@
 // The app-side follow-up for the Issue Generation starter. The plan stages remain ordinary Loop stages; once a run
-// passes, this starts the core's idempotent native `issues.generate` task with the active saved repository. It never
+// passes, this starts the core's idempotent native `issues.generate` task with the saved repository linked to that
+// run's project (not whichever repository is globally active). It never
 // gives the Loop agent a network path: the task uses the same vault token and board checks as Plan -> Issues.
 
 export interface IssueGenerationTarget { provider: "github" | "gitlab"; repo: string }
@@ -41,7 +42,8 @@ export async function generateIssuesForFinishedLoop(
     const result = await deps.request("/kb/tasks/issues.generate/run", {
       method: "POST",
       body: { projectId, args: { provider: target.provider, repo: target.repo } },
-      timeoutMs: 300_000,
+      // The registry task allows 1800 s; a shorter client timeout would report a failure while the task kept filing.
+      timeoutMs: 1_800_000,
     });
     if (result?.ok === false) {
       deps.notice(`Issue Generation failed: ${result.summary ?? result.code ?? "the native task refused the run."}`);
