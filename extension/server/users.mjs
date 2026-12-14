@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { config } from '../core/config.mjs';
 import { busHostProof } from '../core/host-approval.mjs';
-import { TEAM_YAML_FILENAME } from '../kb/team-yaml.mjs';
+import { TEAM_YAML_FILENAME, isTeamYamlSafeEmail } from '../kb/team-yaml.mjs';
 import { isCloneRedeemServerMode } from './clone-redeem-key.mjs';
 import { hashRefreshToken, newRefreshToken, signAccessToken } from './jwt.mjs';
 import { AppError, errAuth, errConflict, errForbidden, errValidation, errNotFound } from '../core/errors.mjs';
@@ -114,6 +114,8 @@ export function registerUser(db, { email, password, displayName, invite = null, 
     && ownerCount(db) === 0;
   if (!selfRegistrationOpen(db) && !invite && !bootstrapOk) throw errForbidden('Registration is disabled');
   const e = validateEmail(email);
+  // An address team.yaml cannot hold would make every later boot fail, so only new accounts are refused.
+  if (!isTeamYamlSafeEmail(e)) throw errValidation('Invalid email');
   validatePassword(password);
   const name = String(displayName || '').trim().slice(0, MAX_NAME) || e.split('@')[0];
 

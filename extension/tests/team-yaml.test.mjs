@@ -21,7 +21,8 @@ process.env.LLMIDE_DB_PATH = tmpDb;
 const kb = await import('../kb/db.mjs');
 const {
   DEFAULT_VIEWER_ASSIGNMENT, TeamYamlError, applyTeamYaml, listTeamAssignments,
-  mergeTeamYamlAssignments, parseTeamYaml, persistTeamYaml, serializeTeamYaml,
+  isTeamYamlSafeEmail, mergeTeamYamlAssignments, parseTeamYaml, parseTeamYamlFile, persistTeamYaml,
+  serializeTeamYaml,
 } = await import('../kb/team-yaml.mjs');
 const { applyTeamYamlAtBoot } = await import('../server/team-boot.mjs');
 const { safeAudit } = await import('../server/route-http.mjs');
@@ -559,6 +560,90 @@ test('every boot-time downgrade logs one warning; an upgrade logs none', () => {
   assert.deepEqual(downgrades[0].detail.from, { teamRole: 'admin', maxMode: 'execute', usdCapMonth: 0 });
   assert.deepEqual(downgrades[0].detail.to, { teamRole: 'viewer', maxMode: 'read_only', usdCapMonth: 5 });
   assert.match(downgrades[0].detail.message, /authoritative at every boot/);
+});
+
+// ── emails the YAML subset cannot hold ───────────────────────────────────
+
+test('isTeamYamlSafeEmail accepts ordinary addresses and rejects YAML-special leading characters', () => {
+  for (const ok of ['a.b+c@corp.co', 'user_1@sub.example.com']) {
+    assert.equal(isTeamYamlSafeEmail(ok), true, ok);
+  }
+  for (const bad of ["'x@y.zz", '"x@y.zz', '&a@y.zz', '*a@y.zz', '{a@y.zz', '[a@y.zz', '!a@y.zz', '|a@y.zz']) {
+    assert.equal(isTeamYamlSafeEmail(bad), false, bad);
+  }
+});
+
+test('every email isTeamYamlSafeEmail accepts round-trips through serialize and parse', () => {
+  const emails = [
+    'a.b+c@corp.co', 'user_1@sub.example.com', 'Mixed.Case@Example.ORG', 'x@y.zz',
+    'first-last@domain.io', 'o.n.e@two.three.four', 'name#tag@example.net', 'a:b@example.com',
+    'hello@example.jp', 'z9@host.example',
+  ];
+  const accepted = emails.filter((email) => isTeamYamlSafeEmail(email));
+  assert.ok(accepted.length >= 8, 'most ordinary addresses are accepted');
+  for (const email of accepted) {
+    const text = serializeTeamYaml([{ email, teamRole: 'member', maxMode: 'execute', usdCapMonth: 5 }]);
+    const parsed = parseTeamYamlFile(text).members;
+    assert.equal(parsed.length, 1);
+    assert.equal(parsed[0].email, email.toLowerCase());
+  }
+});
+
+test('persistTeamYaml refuses to write a file it could not parse back, and names the account', () => {
+  reset();
+  const d = dir();
+  addUser('owner@example.com', { teamRole: 'owner', maxMode: 'execute', usdCapMonth: 0 });
+  // An account created before registration learned the check could hold such an address.
+  addUser("'x@y.zz", { teamRole: 'viewer', maxMode: 'read_only', usdCapMonth: 20 });
+  const warnings = [];
+  const logger = { info() {}, warn: (event, detail) => warnings.push({ event, detail }) };
+  assert.throws(() => persistTeamYaml(kb.getDb(), d, { logger }), (err) => {
+    assert.ok(err instanceof TeamYamlError);
+    assert.equal(err.code, 'TEAM_YAML_INVALID');
+    return true;
+  });
+  assert.equal(fs.existsSync(path.join(d, 'team.yaml')), false);
+  const unsafe = warnings.filter((w) => w.event === 'team_yaml_unsafe_email');
+  assert.equal(unsafe.length, 1);
+  assert.deepEqual(unsafe[0].detail.emails, ["'x@y.zz"]);
+});
+
+test('an unsafe address is never written, in members or projects, and every safe one round-trips', () => {
+  const specials = ["'", '"', '&', '*', '{', '[', '!', '|', '>', '%', '@', '`', ',', ':', '#', '-', '?', '~', '\\'];
+  const candidates = ['null@y.zz', 'true@y.zz', 'members@y.zz', 'Upper.Case@Example.COM', `${'a'.repeat(249)}@y.zz`];
+  for (const c of specials) candidates.push(`${c}a@y.zz`, `a${c}b@y.zz`);
+  const registrable = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  const safe = candidates.filter((email) => registrable(email) && isTeamYamlSafeEmail(email));
+  assert.ok(safe.length >= 10, `expected several safe candidates, got ${safe.length}`);
+  for (const email of safe) {
+    const text = serializeTeamYaml(
+      [
+        { email: 'first@example.com', teamRole: 'owner', maxMode: 'execute', usdCapMonth: 0 },
+        { email, teamRole: 'member', maxMode: 'execute', usdCapMonth: 5 },
+        { email: 'last@example.com', teamRole: 'viewer', maxMode: 'read_only', usdCapMonth: 20 },
+      ],
+      { projects: [{ projectId: 'proj-a', members: [{ email, role: 'member', maxMode: 'execute', usdCapMonth: 5 }] }] },
+    );
+    const parsed = parseTeamYamlFile(text);
+    const lower = email.toLowerCase();
+    assert.ok(parsed.members.some((m) => m.email === lower), `members lost ${email}`);
+    const block = parsed.projects.find((p) => p.projectId === 'proj-a');
+    assert.ok(block && block.members.some((m) => m.email === lower), `projects lost ${email}`);
+  }
+});
+
+test('boot generation skips the file and names an account whose address the file cannot hold', () => {
+  reset();
+  const d = dir();
+  addUser("'x@y.zz");
+  const warnings = [];
+  const logger = { info() {}, warn: (event, detail) => warnings.push({ event, detail }) };
+  const result = applyTeamYaml(kb.getDb(), d, { logger });
+  assert.equal(result.deferred, true);
+  assert.equal(fs.existsSync(path.join(d, 'team.yaml')), false);
+  const unsafe = warnings.filter((w) => w.event === 'team_yaml_unsafe_email');
+  assert.equal(unsafe.length, 1);
+  assert.deepEqual(unsafe[0].detail.emails, ["'x@y.zz"]);
 });
 
 after(() => {

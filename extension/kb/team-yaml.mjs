@@ -466,7 +466,47 @@ function validateAssignment(assignment) {
 
 const formatCap = (cap) => String(Number(cap));
 
+/**
+ * True when `email` survives a one-entry serialize → parse round trip, so an
+ * account with it can never make team.yaml unparseable. Tied to the real
+ * parser on purpose: a separate regex would drift from what the boot accepts.
+ */
+export function isTeamYamlSafeEmail(email) {
+  try {
+    const expected = String(email ?? '').trim().toLowerCase();
+    const text = serializeTeamYaml([{ email, teamRole: 'viewer', maxMode: 'read_only', usdCapMonth: 0 }]);
+    const parsed = parseTeamYamlFile(text).members;
+    return parsed.length === 1 && parsed[0].email === expected;
+  } catch {
+    return false;
+  }
+}
+
 // ── boot application ──────────────────────────────────────────────────────
+
+/** True when generated team.yaml text parses back; false means it must not be written. */
+function generatedTextParses(text) {
+  try {
+    parseTeamYamlFile(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The emails (deduplicated) the file cannot hold; named in the warning so the account is findable. */
+function unsafeEmails(assignments) {
+  const emails = new Set(assignments.map((assignment) => assignment.email));
+  return [...emails].filter((email) => !isTeamYamlSafeEmail(email));
+}
+
+/** The boot result when no file is written; one shape for every "deferred" case. */
+function deferredResult(file) {
+  return {
+    path: file, created: false, source: 'deferred', deferred: true,
+    assignments: 0, projects: 0, users: 0, changes: [], projectChanges: [], unknownEmails: [],
+  };
+}
 
 /**
  * The current authority of every real account, in the file's shape. A user
@@ -535,14 +575,18 @@ export function applyTeamYaml(db, dir, { logger = null, audit = null } = {}) {
     // file until an account exists; then it is generated from that owner and never rewritten.
     if (current.length === 0) {
       if (logger) logger.info('team_yaml_deferred', { path: file, reason: 'no_real_users' });
-      return {
-        path: file, created: false, source: 'deferred', deferred: true,
-        assignments: 0, projects: 0, users: 0, changes: [], projectChanges: [], unknownEmails: [],
-      };
+      return deferredResult(file);
     }
     assignments = current.map(({ userId: _userId, ...assignment }) => assignment);
     projectAssignments = listTeamProjectAssignments(db);
     const text = serializeTeamYaml(assignments, { projects: projectAssignments });
+    // Booting must survive one legacy account with an address the file cannot hold: skip the file, name
+    // the account, and let the deferred path answer. The next boot retries; the grants stay in the DB.
+    if (!generatedTextParses(text)) {
+      const emails = unsafeEmails([...assignments, ...projectAssignments.flatMap((block) => block.members)]);
+      if (logger) logger.warn('team_yaml_unsafe_email', { emails });
+      return deferredResult(file);
+    }
     try {
       writeFileAtomic(file, text, { mode: 0o600, mkdir: true });
     } catch (err) {
@@ -966,6 +1010,12 @@ export function persistTeamYaml(db, dir, { logger = null, audit = null, trigger 
     comments: existingText == null ? [] : fullLineComments(existingText),
     projects: mergedProjects,
   });
+  // Never put an unparseable file on disk: the next boot would refuse to start.
+  if (!generatedTextParses(text)) {
+    const emails = unsafeEmails([...merged.assignments, ...mergedProjects.flatMap((block) => block.members)]);
+    if (logger) logger.warn('team_yaml_unsafe_email', { emails });
+    throw invalid(`refusing to write ${file}: the generated team.yaml would not parse`, null, 'unparseable_output');
+  }
   try {
     writeFileAtomic(file, text, { mode: 0o600, mkdir: true });
   } catch (err) {
