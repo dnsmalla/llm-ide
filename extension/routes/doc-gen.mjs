@@ -170,6 +170,10 @@ export function validateDocRequest(body) {
   if (!Array.isArray(body?.sources) || body.sources.length === 0) {
     return { ok: false, message: 'Missing sources' };
   }
+  // A null or scalar entry would throw after the paid model call, losing the result; reject it before the call.
+  if (body.sources.some((s) => typeof s !== 'object' || s === null || Array.isArray(s))) {
+    return { ok: false, message: 'Invalid sources' };
+  }
   return { ok: true, hasTemplate, hasCommand };
 }
 
@@ -247,7 +251,7 @@ export async function handleDocGenRoutes(req, res, ctx) {
     // for command-only runs so different commands over the same sources
     // don't collide (see buildDocRef doc comment).
     const docTitle = templateName || 'Document';
-    const sourceNames = body.sources.map((s) => sanitizeLine(String(s.name || ''), 80)).join('|');
+    const sourceNames = body.sources.map((s) => sanitizeLine(String(s?.name || ''), 80)).join('|');
     ingestGeneratedDoc({
       userId: req.user?.id,
       ref: buildDocRef({ docTitle, command, sourceNames }),

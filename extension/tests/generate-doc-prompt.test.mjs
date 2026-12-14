@@ -316,3 +316,10 @@ test('packSources stays fast on a request at the body limit (single pass, not O(
   assert.ok(packed.text.length <= MAX_TOTAL_SOURCE_CHARS);
   assert.ok(elapsed < budget(2_000), `packSources took ${elapsed} ms — the quadratic drop loop is back`);
 });
+
+test('validateDocRequest: a null, scalar or array source entry is rejected before the model call', () => {
+  for (const sources of [[null], ['x'], [{ name: 'a', content: 'b' }, null], [['a']], [3]]) {
+    const result = validateDocRequest({ command: 'Summarize.', sources });
+    assert.equal(result.ok, false, JSON.stringify(sources));
+  }
+});
