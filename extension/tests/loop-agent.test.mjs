@@ -1926,6 +1926,60 @@ test('route: checkChannel gives the step runChecks; the app takes and answers th
   assert.equal(bad.statusCode, 400);
 });
 
+test('route: a member has at most maxLoopRuns Loop runs at once; a refused run starts nothing, and every exit frees the slot', async () => {
+  const ok = { reply: 'done', changedPaths: [], usage: {}, resolvedSkills: [], unresolvedSkills: [], truncatedSkills: [], ran: true, resultSubtype: 'success', denied: [], byModel: [] };
+  const waitFor = async (pred) => { for (let i = 0; i < 500 && !pred(); i += 1) await new Promise((r) => setImmediate(r)); };
+  const other = newUser();
+  addUserRepo(other.id, REPO);
+  const deps = (runAgent) => ({ maxLoopRuns: 1, runAgent });
+  const body = { message: 'fix', repoRoot: REPO, timeoutMs: 60_000 };
+
+  // Hold the one slot with a run that waits until the test releases it.
+  let started = 0;
+  let release;
+  const held = new Promise((r) => { release = r; });
+  const first = makeRes();
+  const firstDone = handleLoopAgentRoutes(makeReq({ body, user }), first, { userId: user.id }, deps(async () => { started += 1; await held; return ok; }));
+  await waitFor(() => started === 1);
+  assert.equal(started, 1, 'the first run holds the slot');
+
+  const refused = makeRes();
+  await handleLoopAgentRoutes(makeReq({ body, user }), refused, { userId: user.id }, deps(async () => { started += 1; return ok; }));
+  assert.equal(refused.statusCode, 429);
+  assert.equal(refused.json().error.code, 'BUSY');
+  assert.equal(started, 1, 'the refused run never reached the engine');
+
+  // The cap is per member: another member's run is not refused.
+  const elsewhere = makeRes();
+  await handleLoopAgentRoutes(makeReq({ body, user: other }), elsewhere, { userId: other.id }, deps(async () => ok));
+  assert.equal(elsewhere.statusCode, 200);
+
+  release();
+  await firstDone;
+  assert.equal(first.statusCode, 200);
+
+  // Released on an engine error: the next run gets the slot.
+  const failing = makeRes();
+  await handleLoopAgentRoutes(makeReq({ body, user }), failing, { userId: user.id }, deps(async () => { throw Object.assign(new Error('boom'), { code: 'ENGINE_ERROR' }); }));
+  assert.equal(failing.statusCode, 502);
+  const afterError = makeRes();
+  await handleLoopAgentRoutes(makeReq({ body, user }), afterError, { userId: user.id }, deps(async () => ok));
+  assert.equal(afterError.statusCode, 200, 'an engine error gives the slot back');
+
+  // Released on client disconnect: the aborted run ends, and the next run gets the slot.
+  const abortable = makeReq({ body, user });
+  const gone = makeRes();
+  const goneDone = handleLoopAgentRoutes(abortable, gone, { userId: user.id }, deps((args) => new Promise((_, reject) => {
+    args.abortController.signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { code: 'ABORTED' })));
+  })));
+  await new Promise((r) => setImmediate(r));
+  gone.fireClose();
+  await goneDone;
+  const afterGone = makeRes();
+  await handleLoopAgentRoutes(makeReq({ body, user }), afterGone, { userId: user.id }, deps(async () => ok));
+  assert.equal(afterGone.statusCode, 200, 'a client that goes away gives the slot back');
+});
+
 test('route: the step timer stands still while a check runs, so a long check does not time the step out', async () => {
   const channel = 'route-chan-dddddddddddd';
   const ok = { reply: 'done', changedPaths: [], usage: {}, resolvedSkills: [], unresolvedSkills: [], truncatedSkills: [], ran: true, resultSubtype: 'success', denied: [], byModel: [] };

@@ -335,6 +335,10 @@ export const config = Object.freeze({
   // get a slot in time is refused 429 BUSY. LLMIDE_MAX_TURNS=1 serialises every turn.
   maxConcurrentTurns:   envIntClamped('LLMIDE_MAX_TURNS', 8, 1, 64),
 
+  // Loop agent runs one member may have in progress at once (routes/loop-agent.mjs). Each run starts an agent
+  // subprocess, so a member firing parallel runs must not take every slot; the answer is 429 BUSY before anything starts.
+  maxLoopRuns:          envIntClamped('LLMIDE_MAX_LOOP_RUNS', 6, 1, 32),
+
   // Import the v2 chat engine + Agent SDK right after listen (server.mjs) so
   // the first chat turn does not pay ~200 ms of module loading; boot itself
   // never loads them. LLMIDE_ENGINE_PREWARM=0 skips it — module-count and

@@ -54,6 +54,7 @@ import { beginAgentRun, runTotals } from '../kb/agent-runs.mjs';
 import { CHECK_CHANNEL_RE, CHECK_POLL_WAIT_MS, answerCheck, checkChannelInUse, nextCheck, openCheckChannel } from '../server/loop-check-channels.mjs';
 import { sendJSON, readBody, parseJSON, onClientDisconnect } from '../core/utils.mjs';
 import { beginLoopRun } from '../core/agent-busy.mjs';
+import { config } from '../core/config.mjs';
 import { isSdkUpdating } from '../llm_agent/sdk/updater.mjs';
 import { isPluginUpdating } from '../plugins/claude-update.mjs';
 import { authorizeAction, enforceRouteAuthority, hubFolderRefusal, projectScopeRefusal } from '../server/route-authority.mjs';
@@ -188,6 +189,24 @@ async function handleShipStatus(req, res, userId) {
   }
   sendJSON(res, 200, { results });
   return true;
+}
+
+// Loop runs in progress per member. core/agent-busy.mjs counts them process-wide only, so one member could take every
+// agent subprocess; this count is what caps a single member.
+const activeLoopRunsByUser = new Map();
+
+/** Takes one of the member's run slots, or returns null when they already hold `limit`. The returned function gives it back (once). */
+function claimLoopRunSlot(userId, limit) {
+  const held = activeLoopRunsByUser.get(userId) ?? 0;
+  if (held >= limit) return null;
+  activeLoopRunsByUser.set(userId, held + 1);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const left = (activeLoopRunsByUser.get(userId) ?? 1) - 1;
+    if (left > 0) activeLoopRunsByUser.set(userId, left); else activeLoopRunsByUser.delete(userId);
+  };
 }
 
 export async function handleLoopAgentRoutes(req, res, { userId } = {}, deps = {}) {
@@ -368,10 +387,24 @@ export async function handleLoopAgentRoutes(req, res, { userId } = {}, deps = {}
   // One controller for both ways a run ends early: the timeout, and the
   // client going away (Loop Stop / app quit). `abortController` is the shape
   // the SDK needs to kill its CLI subprocess.
+  // The member's cap is checked before the run row, the timer or the engine start. The slot is given back in the finally,
+  // so every exit (answer, error, timeout, client gone) frees it.
+  const releaseLoopSlot = claimLoopRunSlot(userId, deps.maxLoopRuns ?? config.maxLoopRuns);
+  if (!releaseLoopSlot) {
+    sendJSON(res, 429, { error: { code: 'BUSY', message: 'You already have the maximum number of Loop agent runs in progress. Try again when one finishes.' } });
+    return true;
+  }
   const ac = new AbortController();
   const turnId = randomUUID();
   // agent.db run row (plan 2.5): run_id = turnId. Closed once, in the finally.
-  const agentRun = beginAgentRun(userId, { runId: turnId, source: 'loop', engine: 'loop', provider: meteredProvider, model: model ?? null });
+  let agentRun;
+  try {
+    agentRun = beginAgentRun(userId, { runId: turnId, source: 'loop', engine: 'loop', provider: meteredProvider, model: model ?? null });
+  } catch (err) {
+    // Nothing else holds the slot yet, so a failure here must not leave it taken for good.
+    releaseLoopSlot();
+    throw err;
+  }
   let runOut = null;          // a finished run's output, or a cut-off run's partial usage
   let runStatus = 'error';
   let runErrorCode = null;
@@ -483,6 +516,7 @@ export async function handleLoopAgentRoutes(req, res, { userId } = {}, deps = {}
     ended = true;
     clearTimeout(timer);
     endBusy();
+    releaseLoopSlot();
     checks?.close();
     agentRun.finish({
       ...runTotals(runOut?.usage),
