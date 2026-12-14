@@ -1,13 +1,13 @@
 ---
 title: "0026. One system layer for every model provider"
-status: proposed
+status: accepted
 date: 2026-12-13
 amends: "the agent-kit decision of 2026-10-30 (non-Anthropic providers get a small separate adapter)"
 ---
 
 # ADR 0026: One system layer for every model provider
 
-**Status:** Proposed (user direction 2026-12-13). Phases 1–5 are built (2026-12-13).
+**Status:** Accepted (user direction 2026-12-13). Phases 1–5 are built (2026-12-13).
 
 ## Context
 
