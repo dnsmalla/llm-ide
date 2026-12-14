@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { choiceKey, inScope, missingChoices, projectRepoChoices, repoChoices, resolveScope, syncRepos } from "../repo-scope.ts";
+import { choiceKey, inScope, missingChoices, projectRepoChoices, repoChoices, resolveScope, syncRepos, unlinkedProjectNote, UNLINKED_PROJECT_NOTE } from "../repo-scope.ts";
 import { mergePaging } from "../issue-paging.ts";
 import { defaultRepoConfig } from "../../settings/repo-config.ts";
 
@@ -101,4 +101,10 @@ test("inScope keeps only the view's repositories; no saved repository keeps ever
   const one = resolveScope(two, two[1]!.key);
   assert.equal(inScope(one, { provider: "github", repo: "o/r" }), false);
   assert.equal(inScope(resolveScope([], ""), { provider: "github", repo: "any/thing" }), true);
+});
+
+test("the unlinked note names the SSH server's own clone and token in SSH mode", () => {
+  assert.equal(unlinkedProjectNote(false), UNLINKED_PROJECT_NOTE);
+  assert.match(unlinkedProjectNote(true), /SSH server/);
+  assert.match(unlinkedProjectNote(true), /token/);
 });

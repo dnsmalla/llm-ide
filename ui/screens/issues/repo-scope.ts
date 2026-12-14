@@ -54,6 +54,12 @@ export function projectRepoChoices(cfg: RepoConfig, projectRoot: string | null, 
 /** The shown message when the open project has no saved repository cloned inside it. */
 export const UNLINKED_PROJECT_NOTE = "No repository is linked to this project. In Settings → Repositories, add the project's repository and press Clone into this project; its issues then show here.";
 
+/** SSH mode: the server core has its own clones and its own token vault, so a Mac clone or a Mac token does not count. */
+export const UNLINKED_SSH_PROJECT_NOTE = "No repository is cloned on the SSH server in this project. Repositories cloned on this Mac and tokens saved in local mode are not used over SSH. While connected, open Settings → Repositories, save your GitLab or GitHub token, and press Clone into this project; its issues then show here.";
+
+/** The empty-state note for an open project with no linked repository. */
+export const unlinkedProjectNote = (ssh: boolean): string => (ssh ? UNLINKED_SSH_PROJECT_NOTE : UNLINKED_PROJECT_NOTE);
+
 export interface RepoScope {
   /** The one repository being shown, or null for "all". */
   selected: RepoChoice | null;

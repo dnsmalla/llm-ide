@@ -7,7 +7,7 @@ import { StatusBanner } from "@llmide/ui-kit";
 import type { SectionProps } from "../shell/sections";
 import { issueOpenUrl, labelOptions, type Issue } from "../issues/issues-model.ts";
 import { pagingNote, type PagingProgress, type PagingResult } from "../issues/issue-paging.ts";
-import { inScope, missingChoices, projectRepoChoices, resolveScope, syncRepos, UNLINKED_PROJECT_NOTE } from "../issues/repo-scope.ts";
+import { inScope, missingChoices, projectRepoChoices, resolveScope, syncRepos, unlinkedProjectNote } from "../issues/repo-scope.ts";
 import { inSshMode } from "../shell/host.ts";
 import { IssueDetail, gitlabOriginFromConfig } from "../issues/IssueDetail.tsx";
 import { readRepoConfig } from "../settings/repo-config.ts";
@@ -357,7 +357,7 @@ export function GanttScreen({ active, projectRoot, deps }: SectionProps & { deps
       ) : rows.length === 0 ? (
         <div className="gnt-empty">
           {unlinked ? (
-            <p>{UNLINKED_PROJECT_NOTE}</p>
+            <p>{unlinkedProjectNote(inSshMode())}</p>
           ) : choices.length === 0 ? (
             <>
               <p>No repository yet.</p>

@@ -19,7 +19,7 @@ import {
   type IssueFilters,
 } from "./issues-model.ts";
 import { issuesLoadError, loadIssuePages, mergePaging, pagingNote, type PagingProgress, type PagingResult } from "./issue-paging.ts";
-import { inScope, missingChoices, projectRepoChoices, resolveScope, syncRepos, UNLINKED_PROJECT_NOTE, type SyncOutcome } from "./repo-scope.ts";
+import { inScope, missingChoices, projectRepoChoices, resolveScope, syncRepos, unlinkedProjectNote, type SyncOutcome } from "./repo-scope.ts";
 import { inSshMode } from "../shell/host.ts";
 import "./issues.css";
 import { readRepoConfig } from "../settings/repo-config.ts";
@@ -294,7 +294,7 @@ export function IssuesScreen({ active, projectRoot, deps }: SectionProps & { dep
       ) : phase === "ready" && scopedRows.length === 0 ? (
         <div className="iss-empty">
           {unlinked ? (
-            <p>{UNLINKED_PROJECT_NOTE}</p>
+            <p>{unlinkedProjectNote(inSshMode())}</p>
           ) : choices.length === 0 ? (
             <>
               <p>No repository yet.</p>
