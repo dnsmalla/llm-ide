@@ -83,6 +83,13 @@ extension/bot-worker/bot-profile/
 .env.local
 extension/.env
 extension/bot-worker/.env
+.env.*
+# The tracked example files must stay addable
+!.env.example
+*.pem
+*.key
+credentials.json
+secrets.yaml
 
 # Docs tooling
 .venv-docs/
