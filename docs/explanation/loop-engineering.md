@@ -345,8 +345,10 @@ single-file areas by function, links multi-file and large-area children through 
 work-item hierarchy, verifies the links, and records every filed group and Plan Director task ID in
 `issue_source_links`. A changed group updates its existing issue; a rerun does not create it again. If an older
 GitLab lacks the work-item hierarchy API, the flow keeps the mapping and Issues-board hierarchy instead of failing.
-Completed `[x]` tasks, `status: proposed` areas and tasks without a `Done when:` check are not filed. The Issues
-board joins the durable mapping to show parent and sub-issue counts.
+Completed `[x]` tasks, `status: proposed` areas and tasks without a `Done when:` check are not filed. Each submitted
+task also carries deterministic code evidence in the artifact: a real function, a TODO-backed existing file, a
+file-only match with a warning, or a new file. The Issues board joins the durable mapping to show parent and
+sub-issue counts.
 
 The **Preview** checkbox in the Loop's Issue options writes the plan artifacts only; the user publishes later with
 the **Plan → Issues** Auto Task. The Issue repository select overrides the project-linked active repository for

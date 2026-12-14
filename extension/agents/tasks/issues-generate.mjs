@@ -14,6 +14,7 @@ import * as kb from '../../kb/db.mjs';
 import { getSecret } from '../../server/vault.mjs';
 import { findIssueLink, claimIssueLink, completeIssueLink, releaseIssueLink } from '../../kb/issue-source-links.mjs';
 import { buildIssuePlan, renderIssuePlan, validateIssuePlan } from '../issue-plan.mjs';
+import { annotateCodeEvidence } from '../issue-evidence.mjs';
 import { createIssue, linkIssue, verifyIssueLink, updateIssue, repoOnBoard, parseIssueWrite, IDEM_TTL_MS, NAME } from '../issue-writer.mjs';
 import { sha256Hex } from '../../core/values.mjs';
 
@@ -34,6 +35,7 @@ const DEFAULT_DEPS = Object.freeze({
     }
     return docs;
   },
+  annotateEvidence: (plan, root) => annotateCodeEvidence(plan, root),
   writePlan: async (root, plan) => {
     const dir = path.join(root, 'llm-doc/loop/issues');
     await mkdir(dir, { recursive: true });
@@ -94,6 +96,7 @@ export async function runIssuesGenerate({ userId, projectId = null, projectRoot 
   }
   const areaTexts = await d.readAreaTexts(projectRoot).catch(() => []);
   const plan = buildIssuePlan({ planText: text, areaTexts, planPath: PLAN_PATH, provider, repo });
+  const evidence = await d.annotateEvidence(plan, projectRoot);
   const planFailures = validateIssuePlan(plan);
   if (planFailures.length) {
     return refused('ISSUE_PLAN_INVALID', `The issue plan has ${planFailures.length} problem(s): ${planFailures.slice(0, 3).join('; ')}`);
@@ -223,13 +226,14 @@ export async function runIssuesGenerate({ userId, projectId = null, projectRoot 
     }
   }
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const evidenceWarning = plan.codeEvidence?.warnings?.length ? ` ${plan.codeEvidence.warnings.length} code-evidence warning(s).` : '';
   const summary = failure?.code === 'cancelled'
     ? `Cancelled after ${plural(created, 'issue')}.`
     : failure
       ? `Created ${plural(created, 'issue')} before a failure: ${failure.message}`
-      : `Created ${plural(created, 'issue')}; updated ${updated}; skipped ${skipped} already filed; linked ${plural(linked, 'child issue')}; verified ${plural(verified, 'link')}; ${fallback ? `${fallback} kept only in the Issues board hierarchy; ` : ''}${deferred} left for the next run.`;
+      : `Created ${plural(created, 'issue')}; updated ${updated}; skipped ${skipped} already filed; linked ${plural(linked, 'child issue')}; verified ${plural(verified, 'link')}; ${fallback ? `${fallback} kept only in the Issues board hierarchy; ` : ''}${deferred} left for the next run.${evidenceWarning}`;
   return {
     ok: !failure, summary, ...(failure ? { code: failure.code } : {}),
-    created, updated, skipped, deferred, linked, verified, fallback, issues, ...(preview ? { preview: true } : {}),
+    created, updated, skipped, deferred, linked, verified, fallback, issues, codeEvidence: plan.codeEvidence, ...(preview ? { preview: true } : {}),
   };
 }

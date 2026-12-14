@@ -277,5 +277,9 @@ export function renderIssuePlan(plan) {
   if (notFiled.length) {
     lines.push("## Not filed", ...notFiled.map((t) => `- ${t.id} — ${t.reason ?? (t.state === "done" ? "completed" : "not accepted")}`), "");
   }
+  if (plan.codeEvidence) {
+    const c = plan.codeEvidence.counts ?? {};
+    lines.push("## Code evidence", `code ${c.code ?? 0}; todo ${c.todo ?? 0}; file-only ${c.file ?? 0}; new-file ${c.newFile ?? 0}.`, ...(plan.codeEvidence.warnings ?? []).map((w) => `- ${w}`), "");
+  }
   return lines.join("\n");
 }
