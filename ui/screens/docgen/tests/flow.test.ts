@@ -371,3 +371,83 @@ test("M4: an image source is never sent; it is reported as unreadable and the mo
   assert.ok(!log.includes("file:pics/chart.png"), "the image is not even read as text");
 });
 
+
+/** Holds every fs write until the returned `open` is called, so a test can change the run mid-save. */
+function holdWrites(fs: MemFs): () => void {
+  const write = fs.write.bind(fs) as MemFs["write"];
+  let open: () => void = () => {};
+  const gate = new Promise<void>((r) => (open = r));
+  fs.write = async (...args: Parameters<MemFs["write"]>) => {
+    await gate;
+    return write(...args);
+  };
+  return () => open();
+}
+
+test("save: a revision that starts mid-save clears saving and records the written file", async () => {
+  const { run, c, items, fs } = setup();
+  const p0 = run.generate(sel, items);
+  await tick();
+  c.calls[0]!.resolve(okResult("DOC"));
+  await p0;
+  const release = holdWrites(fs);
+  const p = run.save();
+  await tick();
+  assert.equal(run.getSnapshot().saving, true);
+  const r = run.refine("shorter");
+  await tick();
+  release();
+  await p;
+  const s = run.getSnapshot();
+  assert.equal(s.saving, false, "Save must not stay stuck on Saving");
+  assert.ok(s.saved, "the file was written, so it is recorded");
+  assert.equal(fs.files.get(s.saved!.path)!.text, "DOC\n");
+  assert.equal(s.doc, "DOC", "the revision in flight does not change the document");
+  run.cancel();
+  assert.equal(await r, false);
+  // Save works again after the stuck state would have been hit.
+  assert.equal(run.getSnapshot().phase, "done");
+});
+
+test("save: a reset during a save changes nothing once the write lands", async () => {
+  const { run, c, items, fs } = setup();
+  const p0 = run.generate(sel, items);
+  await tick();
+  c.calls[0]!.resolve(okResult("DOC"));
+  await p0;
+  const release = holdWrites(fs);
+  const p = run.save();
+  await tick();
+  run.reset();
+  release();
+  await p;
+  const s = run.getSnapshot();
+  assert.equal(s.saving, false);
+  assert.equal(s.saved, null);
+  assert.equal(s.doc, "");
+  assert.equal(s.phase, "idle");
+});
+
+test("save: a new generation started mid-save is not given the old file's saved record", async () => {
+  const { run, c, items, fs } = setup();
+  const p0 = run.generate(sel, items);
+  await tick();
+  c.calls[0]!.resolve(okResult("DOC"));
+  await p0;
+  const release = holdWrites(fs);
+  const p = run.save();
+  await tick();
+  const g = run.generate(sel, items);
+  await tick();
+  assert.equal(run.busy, true, "the new generation is running and replaced the state");
+  release();
+  await p;
+  const s = run.getSnapshot();
+  assert.equal(s.saved, null, "the late write must not attach a saved record to the new document");
+  assert.equal(s.saving, false);
+  await tick();
+  c.calls[1]!.resolve(okResult("NEW"));
+  await g;
+  assert.equal(run.getSnapshot().doc, "NEW");
+  assert.equal(run.getSnapshot().saved, null);
+});

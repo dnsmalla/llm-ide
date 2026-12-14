@@ -89,6 +89,8 @@ export class GenerationRun {
   private readonly listeners = new Set<() => void>();
   private ctl: AbortController | null = null;
   private token = 0;
+  // Save has its own sequence: a save outlives a revision (token moves) but must not outlive a reset.
+  private saveSeq = 0;
   private preRevision: string | null = null;
   private lastSelection: Selection | null = null;
   private destinationDir = "llm-doc/generated";
@@ -222,6 +224,8 @@ export class GenerationRun {
   reset(): void {
     this.cancel();
     this.token++;
+    // A save still writing when the user resets must change nothing once it lands.
+    this.saveSeq++;
     this.set({ ...INITIAL_RUN });
   }
 
@@ -256,6 +260,7 @@ export class GenerationRun {
     if (s.saved && !s.dirty && !opts.asNew) return;
     this.set({ saving: true, saveError: null, saveConflict: false });
     const my = this.token;
+    const seq = ++this.saveSeq;
     try {
       let saved: Saved & { stem: string };
       // An HTML/SVG result must keep its real extension. A document first saved as .md under an older
@@ -281,10 +286,18 @@ export class GenerationRun {
         const r = await saveNewDocument(this.deps.fs, stem, s.doc, this.destinationDir);
         saved = { ...r, stem };
       }
-      if (my !== this.token) return;
+      if (my !== this.token) {
+        // The file was written even though a revision started meanwhile: record it, but leave the
+        // document and its dirty flag alone. Without clearing `saving` here, Save stays stuck forever.
+        if (seq === this.saveSeq && this.state.saving) this.set({ saving: false, saved });
+        return;
+      }
       this.set({ saving: false, saved, dirty: false });
     } catch (e) {
-      if (my !== this.token) return;
+      if (my !== this.token) {
+        if (seq === this.saveSeq && this.state.saving) this.set({ saving: false });
+        return;
+      }
       const f = describeFailure(e);
       const conflict = typeof e === "object" && e !== null && (e as { code?: unknown }).code === "conflict";
       this.set({ saving: false, saveError: conflict ? { message: "The saved file was changed outside this app. Your text is kept here; save it as a new file to keep both.", retryable: false, action: "none" } : f, saveConflict: conflict });
