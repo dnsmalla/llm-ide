@@ -12,7 +12,8 @@ export function useRemoteSessions() {
       const res = await authFetch(`${url}/kb/live/sessions`);
       if (res.ok) {
         const data = await res.json();
-        setSessions(data.sessions || []);
+        // A malformed answer must not reach render as a non-array.
+        setSessions(Array.isArray(data?.sessions) ? data.sessions : []);
       }
     } catch {
       /* ignore */
@@ -31,17 +32,28 @@ export function useRemoteSessions() {
     // the reader parsed JSON as SSE, never saw a `data:` frame, and reconnected
     // forever (RemoteSessionBanner never got data). Polling is simpler and
     // fully covers a discovery banner's needs.
-    const loop = async () => {
-      if (!active) return;
+    // Each chain carries the generation it started under. A restart bumps the
+    // counter, so an in-flight iteration of the old chain sees a stale run and
+    // does not re-arm; without this every visibility change adds a poller.
+    let generation = 0;
+    const loop = async (run: number) => {
+      if (!active || run !== generation) return;
       await refresh();
-      if (active) timer = setTimeout(loop, 4000);
+      if (active && run === generation) timer = setTimeout(() => loop(run), 4000);
     };
 
-    loop();
+    const restart = () => {
+      generation += 1;
+      if (timer) clearTimeout(timer);
+      timer = null;
+      loop(generation);
+    };
+
+    restart();
 
     // Refresh immediately when the panel becomes visible again.
     const onVisible = () => {
-      if (document.visibilityState === 'visible') loop();
+      if (document.visibilityState === 'visible') restart();
     };
     document.addEventListener('visibilitychange', onVisible);
 
