@@ -186,6 +186,11 @@ pub fn scaffold(root: &Path, project: &NewProject) -> Result<(), String> {
     // missing folder on a fresh project. The empty regression folder is a valid, runnable state.
     write_if_absent(&root.join("system/self-improvement/manifest.json"), "{\n  \"format\": 1,\n  \"root\": null,\n  \"createdBy\": \"desktop\"\n}\n")?;
     write_if_absent(&root.join("system/self-improvement/regressions/index.json"), "{\n  \"version\": 1,\n  \"input\": \"system/self-improvement/regressions\",\n  \"output\": \"llm-doc/regression\",\n  \"files\": []\n}\n")?;
+    // The four learned files are valid empty stores from the start; their writers replace them when they have content.
+    write_if_absent(&root.join("system/self-improvement/memory.md"), "")?;
+    write_if_absent(&root.join("system/self-improvement/lessons.json"), "{\n  \"format\": 1,\n  \"lessons\": []\n}\n")?;
+    write_if_absent(&root.join("system/self-improvement/changes.jsonl"), "")?;
+    write_if_absent(&root.join("system/self-improvement/self-heal.md"), "")?;
     write_if_absent(&root.join(".gitignore"), &format!("{GITIGNORE_BLOCK}\n"))?;
     for dir in GITKEEP_DIRS {
         write_if_absent(&root.join(dir).join(".gitkeep"), "")?;

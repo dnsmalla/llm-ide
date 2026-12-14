@@ -51,6 +51,12 @@ fn create_makes_the_mac_layout_and_the_project_marker() {
     let si: serde_json::Value = serde_json::from_str(&fs::read_to_string(root.join("system/self-improvement/manifest.json")).unwrap()).unwrap();
     assert_eq!(si["format"], 1);
     assert_eq!(si["createdBy"], "desktop");
+    for file in ["memory.md", "changes.jsonl", "self-heal.md"] {
+        assert!(root.join("system/self-improvement").join(file).is_file(), "{file} missing");
+    }
+    let lessons: serde_json::Value = serde_json::from_str(&fs::read_to_string(root.join("system/self-improvement/lessons.json")).unwrap()).unwrap();
+    assert_eq!(lessons["format"], 1);
+    assert_eq!(lessons["lessons"].as_array().unwrap().len(), 0);
     let index: serde_json::Value = serde_json::from_str(&fs::read_to_string(root.join("system/self-improvement/regressions/index.json")).unwrap()).unwrap();
     assert_eq!(index["version"], 1);
     assert_eq!(index["input"], "system/self-improvement/regressions");
