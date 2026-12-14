@@ -45,22 +45,25 @@ export function createActivityStore(opts: ActivityStoreOptions): ActivityStore {
   const listeners = new Set<() => void>();
   let timer: unknown = null;
   let running = false;
+  // Bumped by every start and stop: a poll still awaiting across a stop/start must not schedule a second loop.
+  let generation = 0;
   let ac: AbortController | null = null;
   const set = (next: ActivityState) => {
     if (next.error === state.error && next.loaded === state.loaded && next.feed.unread === state.feed.unread && next.feed.lastId === state.feed.lastId && next.feed.items.length === state.feed.items.length) return;
     state = next;
     for (const l of [...listeners]) l();
   };
-  const schedule = () => {
-    if (!running) return;
-    timer = setT(() => void poll(), opts.intervalMs ?? POLL_MS);
+  const schedule = (gen: number) => {
+    if (!running || gen !== generation) return;
+    timer = setT(() => void poll(gen), opts.intervalMs ?? POLL_MS);
   };
-  const poll = async () => {
+  const poll = async (gen: number) => {
+    // A stale loop must return before touching `timer`, which belongs to the newer loop.
+    if (!running || gen !== generation) return;
     timer = null;
-    if (!running) return;
-    if (opts.isHidden?.()) return schedule();
+    if (opts.isHidden?.()) return schedule(gen);
     await refresh();
-    schedule();
+    schedule(gen);
   };
   const refresh = async () => {
     ac?.abort();
@@ -83,10 +86,12 @@ export function createActivityStore(opts: ActivityStoreOptions): ActivityStore {
     start() {
       if (running) return;
       running = true;
-      void poll();
+      generation += 1;
+      void poll(generation);
     },
     stop() {
       running = false;
+      generation += 1;
       if (timer !== null) clearT(timer);
       timer = null;
       ac?.abort();

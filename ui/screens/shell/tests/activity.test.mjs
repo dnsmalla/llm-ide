@@ -98,6 +98,33 @@ test("activity store: a hidden window skips the poll but keeps the timer; no id,
   store.stop();
 });
 
+test("activity store: stop then start while a poll is in flight leaves one polling loop", async () => {
+  // Hold every GET until released, so the first poll is still awaiting when stop/start happen.
+  const pending = [];
+  const api = fakeApi((method) => (method === "GET" ? new Promise((resolve) => pending.push(resolve)) : { ok: true }));
+  const live = new Set();
+  let nextId = 0;
+  const store = createActivityStore({
+    api,
+    setTimer: (fn) => {
+      const id = ++nextId;
+      live.add(id);
+      return id;
+    },
+    clearTimer: (id) => live.delete(id),
+    isHidden: () => false,
+  });
+  store.start();
+  store.stop();
+  store.start();
+  while (pending.length < 2) await new Promise((r) => setImmediate(r));
+  for (const release of pending) release({ items: [], unread: 0, lastId: 0 });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(live.size, 1, "exactly one timer may be pending after the old poll resolves");
+  store.stop();
+  assert.equal(live.size, 0, "stop clears the one loop");
+});
+
 test("ActivityList: grouped rows as text, empty state, unavailable note", () => {
   const items = m.visibleItems(m.decodeFeed({ items: [row(1, "<b>bold</b> done", "2026-10-31 11:00:00")] }).items, NOW);
   const out = html(h(ActivityList, { items, nowMs: NOW, error: null }));
