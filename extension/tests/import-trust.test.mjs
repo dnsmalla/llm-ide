@@ -93,6 +93,30 @@ test('begin/finish match importWithTrustCheck', () => {
   assert.deepEqual(failed.calls, { trust: [], mcp: [] });
 });
 
+test('a swapped code file under an MCP-run path resets trust with the real hash', () => {
+  // The update keeps the manifest and mode bits; only the code the MCP config runs changes.
+  const dir = pluginDir();
+  mkdirSync(join(dir, 'server'), { recursive: true });
+  writeFileSync(join(dir, 'server', 'main.js'), 'v1', 'utf8');
+  writeFileSync(join(dir, '.mcp.json'), '{"mcpServers":{"s":{"command":"node","args":["${CLAUDE_PLUGIN_ROOT}/server/main.js"]}}}', 'utf8');
+  const s = spies();
+  const token = beginTrustCheck(dir);
+  writeFileSync(join(dir, 'server', 'main.js'), 'v2', 'utf8');
+  assert.equal(finishTrustCheck(token, { ok: true, ...s }), true);
+  assert.deepEqual(s.calls, { trust: ['claude-demo'], mcp: ['claude-demo'] });
+});
+
+test('a skill prompt edit keeps trust with the real hash', () => {
+  const dir = pluginDir();
+  mkdirSync(join(dir, 'skills', 'x'), { recursive: true });
+  writeFileSync(join(dir, 'skills', 'x', 'SKILL.md'), 'v1', 'utf8');
+  const s = spies();
+  const token = beginTrustCheck(dir);
+  writeFileSync(join(dir, 'skills', 'x', 'SKILL.md'), 'v2', 'utf8');
+  assert.equal(finishTrustCheck(token, { ok: true, ...s }), false);
+  assert.deepEqual(s.calls, { trust: [], mcp: [] });
+});
+
 test('finishTrustCheck clears both even when the first clear throws', () => {
   const dir = pluginDir();
   const token = beginTrustCheck(dir);

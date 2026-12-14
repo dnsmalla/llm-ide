@@ -17,11 +17,15 @@ test('skill text changes keep the hash; hook / mcp / bin changes move it', () =>
   assert.notEqual(a, hashExecutables(dir({ 'skills/x/SKILL.md': 'a', 'hooks/hooks.json': '{}', 'bin/run': 'echo' })));
 });
 
-test('empty dir is hashable; execute-bit files count', () => {
+test('empty dir is hashable; file content counts, mode alone does not', () => {
   assert.equal(hashExecutables(dir({})), hashExecutables(dir({ 'skills/x/SKILL.md': 'a' })));
+  // Every regular file is hashed by content, so the exec bit no longer decides anything: a chmod
+  // changes no code that runs, while a content change to any file (even mode 0644) does.
   const d = dir({ 'tool.sh': 'x' });
   const before = hashExecutables(d);
   fs.chmodSync(path.join(d, 'tool.sh'), 0o755);
+  assert.equal(before, hashExecutables(d));
+  fs.writeFileSync(path.join(d, 'tool.sh'), 'y');
   assert.notEqual(before, hashExecutables(d));
 });
 
@@ -46,10 +50,46 @@ test('monitors and lsp changes move the hash; manifest key order does not', () =
   assert.notEqual(none, hashExecutables(dir({ '.claude-plugin/plugin.json': m({ monitors: [{ command: 'x' }] }) })));
 });
 
+test('a code file without an exec bit moves the hash when a config runs it', () => {
+  // An MCP server runs `server/main.js` at mode 0644; the old exec-bit/extension filter missed it.
+  const mcp = JSON.stringify({ mcpServers: { s: { command: 'node', args: ['${CLAUDE_PLUGIN_ROOT}/server/main.js'] } } });
+  const a = hashExecutables(dir({ '.mcp.json': mcp, 'server/main.js': 'one' }));
+  assert.notEqual(a, hashExecutables(dir({ '.mcp.json': mcp, 'server/main.js': 'two' })));
+});
+
+test('.git contents and skill/command/agent markdown do not move the hash', () => {
+  const prompts = { 'skills/x/SKILL.md': 'a', 'commands/c.md': 'a', 'agents/g.md': 'a' };
+  const a = hashExecutables(dir({ ...prompts, '.git/HEAD': 'ref: a' }));
+  assert.equal(a, hashExecutables(dir({ ...prompts, '.git/HEAD': 'ref: b' })));
+  assert.equal(a, hashExecutables(dir({ ...prompts, '.git/HEAD': 'ref: a', 'skills/x/SKILL.md': 'b', 'commands/c.md': 'b', 'agents/g.md': 'b' })));
+});
+
 test('manifest string paths hash the named file; escapes are ignored', () => {
   const m = JSON.stringify({ name: 'p', lspServers: './lsp-config.json' });
   const a = hashExecutables(dir({ '.claude-plugin/plugin.json': m, 'lsp-config.json': 'one' }));
   assert.notEqual(a, hashExecutables(dir({ '.claude-plugin/plugin.json': m, 'lsp-config.json': 'two' })));
   const esc = JSON.stringify({ name: 'p', lspServers: '../../../etc/hosts' });
   assert.equal(hashExecutables(dir({ '.claude-plugin/plugin.json': esc })), hashExecutables(dir({ '.claude-plugin/plugin.json': esc })));
+});
+
+test('only the plugin root .git is skipped; a vendored repo file still counts', () => {
+  const a = hashExecutables(dir({ 'vendor/.git/x.sh': 'a' }));
+  assert.notEqual(a, hashExecutables(dir({ 'vendor/.git/x.sh': 'b' })));
+});
+
+test('.DS_Store files never move the hash, at any depth', () => {
+  const base = hashExecutables(dir({ 'server/main.js': 'one' }));
+  assert.equal(base, hashExecutables(dir({ 'server/main.js': 'one', '.DS_Store': 'finder' })));
+  assert.equal(base, hashExecutables(dir({ 'server/main.js': 'one', 'server/.DS_Store': 'finder' })));
+});
+
+test('display manifest fields keep the hash; any other manifest field moves it', () => {
+  const m = (extra) => JSON.stringify({ name: 'p', version: '1', description: 'd', ...extra });
+  const base = hashExecutables(dir({ '.claude-plugin/plugin.json': m({}) }));
+  assert.equal(base, hashExecutables(dir({ '.claude-plugin/plugin.json': m({ version: '9', description: 'other', author: { name: 'x' }, keywords: ['k'] }) })));
+  assert.notEqual(base, hashExecutables(dir({ '.claude-plugin/plugin.json': m({ main: './x.js' }) })));
+});
+
+test('a manifest that is not a JSON object is hashed as raw bytes', () => {
+  assert.notEqual(hashExecutables(dir({ 'plugin.json': '{ broken' })), hashExecutables(dir({ 'plugin.json': '{ broken!' })));
 });
