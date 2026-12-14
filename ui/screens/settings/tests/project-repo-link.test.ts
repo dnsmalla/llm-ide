@@ -74,3 +74,11 @@ test("a saved row on another host is not matched, and dot segments are refused",
   const dots = trusted();
   assert.equal(linkFoundRepos(dots, [{ path: `${ROOT}/code/e`, host: "gitlab.com", repo: "grid-devs/../evil/x" }], ROOT, false), dots);
 });
+
+test("a percent-encoded dot segment under a trusted owner is refused: a URL parser resolves it to another owner", () => {
+  // grid-devs is trusted, but `%2e%2e` is not a literal `..`, so the old check let the row through; a URL parser then
+  // resolves the saved URL to gitlab.com/victim/repo.
+  const c = trusted();
+  const out = linkFoundRepos(c, [{ path: `${ROOT}/code/x`, host: "gitlab.com", repo: "grid-devs/%2e%2e/victim/repo" }], ROOT, false);
+  assert.equal(out, c, "nothing is added or linked");
+});

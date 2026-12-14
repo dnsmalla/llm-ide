@@ -30,6 +30,9 @@ function providerOf(host: string, gitlabBaseUrl: string): RepoProvider | null {
 
 const ownerOf = (path: string | null): string | null => path?.split("/")[0]?.toLowerCase() || null;
 
+/** A path segment as GitHub and GitLab allow them; anything else (percent signs, spaces) is refused, not decoded. */
+const SAFE_SEGMENT = /^[A-Za-z0-9._-]+$/;
+
 /**
  * The top-level owners/groups the user already saved on `host` (`grid-devs` for `grid-devs/projects/x`). A found
  * checkout of an unknown repository is added only under one of them, so a downloaded project whose checkout names
@@ -56,8 +59,9 @@ export function linkFoundRepos(c: RepoConfig, found: readonly FoundRepo[], proje
   for (const f of found) {
     const provider = providerOf(f.host, n.gitlabBaseUrl);
     if (!provider) continue;
-    // A `.`/`..` segment could make the URL name another owner than the one checked below.
-    if (f.repo.split("/").some((seg) => seg === "." || seg === "..")) continue;
+    // A `.`/`..` segment could make the URL name another owner than the one checked below. The literal check alone is
+    // not enough: `%2e%2e` passes it, and a URL parser later resolves it to `..`, so only plain segments are allowed.
+    if (f.repo.split("/").some((seg) => !SAFE_SEGMENT.test(seg) || seg === "." || seg === "..")) continue;
     // shortcut: a GitLab instance served under a path prefix (/gitlab) gets a URL without it; fine for issue keys.
     const url = `https://${f.host}/${f.repo}`;
     const key = repoKeyOf(provider, url)?.toLowerCase();
@@ -93,6 +97,11 @@ export async function syncProjectRepos(projectRoot: string): Promise<FoundRepo[]
   if (!isHostAvailable() || inRemoteMode()) return [];
   try {
     const found = decodeFound(await invokeHost<unknown>("git_project_repos"));
+    // The host answers for the project that is open when it reads, so a switch during the await means these checkouts
+    // belong to another project and must not be linked under this one. Loaded on use, so the pure link code above
+    // does not pull the project store into every module that imports it.
+    const { projectStore } = await import("../shell/project-store.ts");
+    if (projectStore.getSnapshot().project?.root !== projectRoot) return [];
     const before = readRepoConfig();
     const after = linkFoundRepos(before, found, projectRoot, inSshMode());
     if (after !== before) writeRepoConfig(after);
