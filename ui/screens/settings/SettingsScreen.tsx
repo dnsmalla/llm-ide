@@ -77,6 +77,28 @@ export function SettingsScreen({ env, registry = settingsRegistry, initialSectio
     setQuery(value);
     setSearch(NO_SEARCH_TOGGLES);
   };
+  // The group search opens the right group; this moves to the first visible field whose text matches, so a hit is
+  // not just a section title. Lazy group bodies can arrive a tick later, hence the small retry.
+  const jumpToFirstMatch = () => {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return;
+    const find = (): HTMLElement | null => {
+      const page = document.querySelector(".st-page");
+      if (!page) return null;
+      const candidates = [...page.querySelectorAll<HTMLElement>('.st-group[data-open="true"] .st-field, .st-group[data-open="true"] .st-row, .st-group[data-open="true"] .st-table tbody tr, .st-group[data-open="true"] .st-team-row, .st-group[data-open="true"] .st-note')];
+      return candidates.find((el) => el.textContent?.toLowerCase().includes(needle)) ?? null;
+    };
+    const jump = () => {
+      const hit = find();
+      if (!hit) return;
+      hit.scrollIntoView({ block: "center", behavior: "smooth" });
+      hit.classList.add("st-search-hit");
+      setTimeout(() => hit.classList.remove("st-search-hit"), 1800);
+    };
+    jump();
+    setTimeout(jump, 150);
+    setTimeout(jump, 450);
+  };
   // Premium Settings: the search is reachable from anywhere, and Escape clears it without hunting for a button.
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
@@ -160,16 +182,19 @@ export function SettingsScreen({ env, registry = settingsRegistry, initialSectio
             <button type="button" className="st-help-toggle" aria-pressed={showHelp} onClick={() => setShowHelp((v) => !v)}>{showHelp ? "Hide help" : "Show help"}</button>
           </div>
           <div className="st-search">
-            <input ref={searchRef} type="search" value={query} onChange={(e) => changeQuery(e.target.value)} placeholder="Search settings…  ⌘K" aria-label="Search settings" autoComplete="off" spellCheck={false} />
+            <input ref={searchRef} type="search" value={query} onChange={(e) => changeQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); jumpToFirstMatch(); } }} placeholder="Search settings…  ⌘K" aria-label="Search settings" autoComplete="off" spellCheck={false} />
             {query.trim() !== "" ? <button type="button" className="st-search-clear" onClick={() => { changeQuery(""); searchRef.current?.focus(); }}>Clear</button> : null}
           </div>
           {hidden.size > 0 ? (
             <p className="st-note" role="status">Local-only settings are hidden in this server mode: {[...hidden].map((id) => registry.section(id)?.title).filter(Boolean).join(", ")}. Configure those on the computer that owns the project.</p>
           ) : null}
           {query.trim() !== "" ? (
-            <p className="st-search-count" role="status" aria-live="polite">
-              {app.length + project.length === 0 ? `No settings match “${query.trim()}”.` : `${app.length + project.length} matching setting group${app.length + project.length === 1 ? "" : "s"}.`}
-            </p>
+            <div className="st-search-meta">
+              <p className="st-search-count" role="status" aria-live="polite">
+                {app.length + project.length === 0 ? `No settings match “${query.trim()}”.` : `${app.length + project.length} matching setting group${app.length + project.length === 1 ? "" : "s"}.`}
+              </p>
+              {app.length + project.length > 0 ? <button type="button" className="st-search-jump" onClick={jumpToFirstMatch}>Jump to first match</button> : null}
+            </div>
           ) : null}
           {app.length > 0 ? <ul className="st-groups" aria-label="Settings groups">{app.map(row)}</ul> : null}
           {project.length > 0 ? (
