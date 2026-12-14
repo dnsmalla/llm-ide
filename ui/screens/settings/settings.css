@@ -70,6 +70,8 @@
 .st-search::after { content: ""; position: absolute; left: 24px; top: calc(50% + 4px); width: 5px; height: 2px; background: var(--tok-color-text-muted); transform: rotate(-45deg); pointer-events: none; }
 .st-search-clear { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); height: 26px; padding: 0 9px; border: 1px solid var(--tok-color-border); border-radius: var(--st-r); background: var(--tok-color-surface2); color: var(--tok-color-text-muted); font: inherit; font-size: var(--st-fs-small); font-weight: 600; cursor: pointer; }
 .st-search-clear:hover { border-color: var(--tok-color-accent); color: var(--tok-color-text); }
+.st-group-text { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+.st-group-desc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tok-color-text-muted); font-size: var(--st-fs-small); font-weight: 400; letter-spacing: 0; line-height: 1.25; text-transform: none; }
 .st-scope { flex: 0 0 auto; padding: 2px 7px; border: 1px solid var(--tok-color-border); border-radius: 999px; color: var(--tok-color-text-muted); font-size: 11px; font-weight: 600; letter-spacing: .01em; }
 .st-search-count { margin: 0 auto var(--st-gap-2); max-width: 1040px; color: var(--tok-color-text-muted); font-size: var(--st-fs-small); }
 .st-note { margin: var(--st-gap-2) auto; max-width: 1040px; padding: var(--st-gap-2) var(--st-gap-3); border: 1px solid var(--tok-color-border); border-radius: var(--st-r); background: color-mix(in srgb, var(--tok-color-surface2) 80%, transparent); color: var(--tok-color-text-muted); font-size: var(--st-fs-small); line-height: 1.45; }

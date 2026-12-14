@@ -66,7 +66,7 @@ export function SettingsScreen({ env, registry = settingsRegistry, initialSectio
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
   const q = query.trim().toLowerCase();
-  const matches = (title: string, id: string) => settingsMatch(title, ALL_GROUPS.find((g) => g.id === id)?.keywords, q);
+  const matches = (title: string, id: string) => { const g = ALL_GROUPS.find((x) => x.id === id); return settingsMatch(title, `${g?.keywords ?? ""} ${g?.description ?? ""}`, q); };
   const [, bump] = useState(0);
   // While a search is on, every match is shown open; a click then collapses (or reopens) just that match.
   const [search, setSearch] = useState<SearchToggles>(NO_SEARCH_TOGGLES);
@@ -130,7 +130,7 @@ export function SettingsScreen({ env, registry = settingsRegistry, initialSectio
     const cards = registry.cardsFor(s.id);
     return (
       <li key={s.id}>
-        <SettingsGroup id={s.id} title={s.title} icon={s.icon} scope={s.scope} open={open} mounted={mounted} onToggle={() => toggle(s.id)}>
+        <SettingsGroup id={s.id} title={s.title} icon={s.icon} scope={s.scope} description={s.description} open={open} mounted={mounted} onToggle={() => toggle(s.id)}>
           <Boundary>
             <Suspense fallback={<p className="st-hint" role="status">Loading...</p>}>
               <div className="st-stack">
