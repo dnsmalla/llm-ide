@@ -779,6 +779,10 @@ pub async fn remote_deploy_lock(target: SshTarget) -> Result<(), FsError> {
     tauri::async_runtime::spawn_blocking(move || {
         let prepared = prepare(&target)?;
         require_confirmed_host_key(&prepared)?;
+        // The stage removes the bootstrap token and restarts the hub service: every user of the hub sees the downtime.
+        if !crate::confirm::ask("Close registration and restart the hub?", &format!("Close new-account registration on {}? The hub service restarts.", target.host), "Close registration", true) {
+            return Err(herr("cancelled", "the registration lock was cancelled at the host confirmation"));
+        }
         let out = SystemDeploy.run(&prepared, &stage_command("lock-registration").unwrap(), None)?;
         if out.code != Some(0) { return Err(herr("lock_failed", "could not close registration")); }
         Ok(())
