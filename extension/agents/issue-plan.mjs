@@ -124,7 +124,7 @@ export function buildIssuePlan({ planText, areaTexts = [], planPath = "llm-doc/l
       for (const t of area.tasks) sourceTasks.push({ id: t.id, state: "skipped", reason: "area is proposed" });
       continue;
     }
-    for (const t of area.tasks) sourceTasks.push({ id: t.id, state: t.done ? "done" : "open" });
+    for (const t of area.tasks) sourceTasks.push({ id: t.id, state: t.done ? "done" : "open", ...(t.done ? { reason: "completed" } : {}) });
     const open = area.tasks.filter((t) => !t.done);
     if (open.length === 0) {
       skipped.push({ kind: "area", id: area.id, title: area.name, reason: "no open tasks" });
@@ -272,6 +272,10 @@ export function renderIssuePlan(plan) {
   }
   if (plan.skipped?.length) {
     lines.push("## Skipped", ...plan.skipped.map((s) => `- **${s.id} ${s.title}**: ${s.reason}`), "");
+  }
+  const notFiled = (plan.sourceTasks ?? []).filter((t) => t.state !== "open");
+  if (notFiled.length) {
+    lines.push("## Not filed", ...notFiled.map((t) => `- ${t.id} — ${t.reason ?? (t.state === "done" ? "completed" : "not accepted")}`), "");
   }
   return lines.join("\n");
 }

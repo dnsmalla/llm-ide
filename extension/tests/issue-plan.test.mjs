@@ -87,6 +87,8 @@ test('renderIssuePlan exposes decisions, acceptance and skipped items', () => {
   assert.match(out, /Reject an expired session|reject an expired session/);
   assert.match(out, /Skipped/);
   assert.match(out, /A2 Search/);
+  assert.match(out, /## Not filed/);
+  assert.match(out, /A1\.F1\.1 — completed/);
 });
 
 test('large Plan Director areas keep their detail in areas/*.md and are still filed', () => {
