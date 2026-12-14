@@ -35,4 +35,16 @@ struct SyncPolicyTests {
             #expect(got.rawValue == SV.s(c["expect"]), "token \(SV.s(c["name"]))")
         }
     }
+
+    @Test("extreme stored times saturate instead of trapping, and keep the unbounded answer")
+    func extremeInputs() {
+        // The paired-at time comes from UserDefaults, so a corrupted value near Int.min or Int.max must not crash.
+        #expect(SyncPolicy.manifestState(validUntil: Int.max, nowMs: 0) == .fresh)
+        #expect(SyncPolicy.manifestState(validUntil: Int.max - 1, nowMs: Int.max) == .withheld)
+        #expect(SyncPolicy.manifestState(validUntil: Int.min, nowMs: 0) == .staleManifest)
+        #expect(SyncPolicy.deviceTokenState(pairedAt: Int.min, nowMs: Int.max) == .expired)
+        #expect(SyncPolicy.deviceTokenState(pairedAt: Int.max, nowMs: Int.min) == .live)
+        #expect(SyncPolicy.deviceTokenState(pairedAt: Int.max, nowMs: 0) == .live)
+        #expect(SyncPolicy.deviceTokenState(pairedAt: 0, nowMs: Int.max) == .expired)
+    }
 }
