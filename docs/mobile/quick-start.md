@@ -110,10 +110,10 @@ with the desktop's QR or a new PIN; the old token cannot be renewed.
 The offline-sync manifest is past `validUntil` + 7 days, so its keys may have rotated and the snapshot is not
 trusted. Open the desktop app with sync on so it publishes a fresh manifest, then pull to refresh on the phone.
 
-### Live, but no History tab
+### Live, but no desktop chat history
 
 The desktop did not grant `read` to this device: start it with `LLMIDE_HOST_API_READ=1` (off by default),
-then pair again (a device paired before keeps its old grant).
+then pair again (a device paired before keeps its old grant). Talk history is always under Settings → Talk history; the paired desktop's chats are under Settings → Desktop chats.
 
 ## Key files
 
@@ -121,8 +121,8 @@ then pair again (a device paired before keeps its old grant).
 |------|------|
 | v1 client, pinning, QR parser | `ios_app/SharedProtocol/Sources/SharedProtocol/HostApiV1Client.swift`, `HostApiPinning.swift`, `PairingInfo.swift` |
 | Connection and pairing store | `ios_app/MyApp/Core/ConnectionService.swift`, `ConnectionStore.swift` |
-| Chat (Ask) and Execute stores, Tasks and Loop stores | `ios_app/SharedProtocol/Sources/SharedProtocol/Stores/` (tested: `StoresTests.swift`) |
-| Chat, Execute, Tasks, Loop screens | `ios_app/MyApp/Features/Chat/`, `Execute/`, `Tasks/`, `Loop/` |
+| Chat (Ask), Execute and Duet stores, Tasks and Loop stores | `ios_app/SharedProtocol/Sources/SharedProtocol/Stores/` (tested: `StoresTests.swift`) |
+| Chat, Duet, Execute, Tasks, Loop screens | `ios_app/MyApp/Features/Chat/`, `Duet/`, `Execute/`, `Tasks/`, `Loop/` |
 | Offline sync, direct reads | `ios_app/MyApp/Features/Sync/` |
 | Desktop pairing card | `ui/screens/settings/sections/HostApiPairing.tsx` |
 | Wire contract | `schema/host-api/v1/` |
