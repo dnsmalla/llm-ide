@@ -20,6 +20,7 @@ process.env.LLMIDE_DB_PATH = tmpDb;
 const db = await import('../kb/db.mjs');
 const { handleKB } = await import('../routes/router.mjs');
 const users = await import('../server/users.mjs');
+const links = await import('../kb/issue-source-links.mjs');
 
 after(() => {
   db.closeDb();
@@ -229,7 +230,7 @@ test('an old client that sends no offset still gets the same fields it read befo
   const issue = body.issues[0];
   // Every key a pre-105 client could read is still present, and nothing new is required of it.
   const pre105 = ['id', 'title', 'body', 'url', 'provider', 'repo', 'number', 'state', 'labels', 'author', 'createdAt', 'updatedAt', 'isPR'];
-  const added = ['milestone', 'assignees', 'dueDate'];
+  const added = ['milestone', 'assignees', 'dueDate', 'parentNumber', 'children'];
   for (const key of Object.keys(issue)) assert.ok([...pre105, ...added].includes(key), `unexpected key ${key}`);
   for (const key of ['id', 'title', 'body', 'url', 'provider', 'repo', 'number', 'state', 'labels']) {
     assert.ok(key in issue, `missing ${key}`);
@@ -284,4 +285,21 @@ test('GitLab\'s own due date is returned as dueDate; an issue without one (or Gi
   const body = await getIssues(u, 'repo=group%2Fsub%2Fproject&state=open&limit=10&provider=gitlab');
   const by = Object.fromEntries(body.issues.map((i) => [i.number, i.dueDate]));
   assert.deepEqual(by, { 1: '2026-12-24', 2: null, 3: null });
+});
+
+test('generated plan hierarchy is joined onto the issue rows', async () => {
+  const u = register('hierarchy');
+  db.ingestSources(u, [ticket({ n: 10 }), ticket({ n: 11 }), ticket({ n: 12 })]);
+  const plan = 'plan:llm-doc/loop/plan/PLAN.md';
+  for (const [group, issue] of [['issue:A1', 10], ['issue:A1.F1', 11], ['issue:A1.F2', 12]]) {
+    const k = { provider: 'github', repo: 'example/repo', sourceRef: `${plan}#${group}`, textHash: `hash-${group}` };
+    links.claimIssueLink(u, k, { now: '2026-12-15T00:00:00.000Z', staleBefore: '2026-12-15T00:00:00.000Z' });
+    links.completeIssueLink(u, k, { issueNumber: issue, issueUrl: `https://github.com/example/repo/issues/${issue}` });
+  }
+  const body = await getIssues(u, 'repo=example%2Frepo');
+  const byNumber = new Map(body.issues.map((i) => [i.number, i]));
+  assert.deepEqual(byNumber.get(10).children, [11, 12]);
+  assert.equal(byNumber.get(11).parentNumber, 10);
+  assert.equal(byNumber.get(12).parentNumber, 10);
+  assert.deepEqual(byNumber.get(11).children, []);
 });

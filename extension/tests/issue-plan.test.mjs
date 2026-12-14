@@ -104,3 +104,12 @@ test('an area file may use ## section headings without losing its tasks', () => 
   assert.equal(p.groups.length, 1);
   assert.match(p.groups[0].body, /A1\.F1\.1/);
 });
+
+test('a single large file is split by function (and chunked) into parent/children', () => {
+  const tasks = Array.from({ length: 10 }, (_, i) => `- [ ] A1.F1.${i + 1} \`fn${i < 5 ? 1 : 2}()\` — change ${i + 1}. Done when: check ${i + 1}.`).join('\n');
+  const p = buildIssuePlan({ planText: `### A1 Big (status: 0/10 tasks done)\n#### A1.F1 src/big.js\n${tasks}\n`, repo: 'o/r' });
+  assert.equal(p.groups[0].kind, 'parent');
+  assert.equal(p.groups[0].children.length, 2);
+  assert.equal(p.groups.filter((g) => g.kind === 'child').length, 2);
+  assert.deepEqual(validateIssuePlan(p), []);
+});

@@ -40,7 +40,7 @@ function SideField({ label, editing, busy, onEdit, onCancel, onSave, children }:
 }
 
 export interface IssueDetailView {
-  issue?: { state?: string | null; title?: string; body?: string; labels?: string[]; milestone?: { title?: string; dueOn?: string | null; id?: number | null } | null; milestoneId?: number | null; assignees?: string[]; assigneeIds?: number[]; dueDate?: string | null; author?: string | null; createdAt?: string | null; updatedAt?: string | null; webUrl?: string | null } | null;
+  issue?: { state?: string | null; title?: string; body?: string; labels?: string[]; milestone?: { title?: string; dueOn?: string | null; id?: number | null } | null; milestoneId?: number | null; assignees?: string[]; assigneeIds?: number[]; dueDate?: string | null; author?: string | null; createdAt?: string | null; updatedAt?: string | null; webUrl?: string | null; parentNumber?: number | null; children?: number[] } | null;
   comments?: { id?: number | null; author: string; body: string; at?: string | null }[];
   choices?: { labels?: string[]; milestones?: { id: number; title: string }[]; assignees?: { id: number; name: string }[] } | null;
 }
@@ -190,6 +190,8 @@ export function IssueDetail({ issue, deps, onClose, onNotice, onScheduleChanged,
             <h2>{issueNumber(issue)} {issue.title}</h2>
             <p className="iss-hint">
               {issue.repo} · {issue.state}{issue.author ? ` · ${issue.author}` : ""}
+              {issue.parentNumber ? ` · Parent #${issue.parentNumber}` : ""}
+              {issue.children?.length ? ` · ${issue.children.length} sub-issue${issue.children.length === 1 ? "" : "s"}` : ""}
               {ago ? <> · Opened <time dateTime={issue.createdAt ?? undefined} title={issue.createdAt ?? undefined}>{ago}</time></> : null}
             </p>
           </div>

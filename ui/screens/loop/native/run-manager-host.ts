@@ -32,7 +32,7 @@ import { cancelRun, configureRunManager, concurrency, heldRunIds, liveRuns, post
 import { sweepLeftoverWorktrees } from "./worktree-sweep.ts";
 import { controllerBusy, noteControllerRunFinished } from "../../shell/controller-busy.ts";
 import { issuesFromNotesArgs } from "../../autotasks/native/model.ts";
-import { generateIssuesForFinishedLoop as generateIssuesForFinishedLoopImpl } from "./issue-generation-host.ts";
+import { runIssueGenerationForLoop, isIssueGenerationLoop, parseIssueTarget } from "./issue-generation-host.ts";
 import { registeredProjectId } from "../../tasks/project.ts";
 
 let installed = false;
@@ -127,6 +127,31 @@ export function installRunManagerHost(): void {
       notify: (passed) => { void notifyTask("loop", passed); },
       reportIncident: (message) => reportUiIncident("loop", message),
       reportFailedCheck,
+      // Issue Generation is a run-end gate, not a fire-and-forget side effect: failure must make the record fail.
+      afterRun: async ({ projectRoot, loop, outcome }) => {
+        if (!isIssueGenerationLoop(loop)) return outcome;
+        try {
+          const result = await runIssueGenerationForLoop({ projectRoot, loop }, {
+            target: () => loop.config.issueTarget ? parseIssueTarget(loop.config.issueTarget) : issuesFromNotesArgs(readRepoConfig(), { root: projectRoot, ssh: inSshMode() }),
+            projectId: (root) => registeredProjectId(core, root),
+            request: (path, opts) => core.request(path, opts),
+          });
+          if (!result) return outcome;
+          if (result.ok === false) {
+            const line = result.summary ?? result.code ?? "the native issue task refused the run.";
+            postRunNotice(`Issue Generation failed: ${line}`);
+            return { ...outcome, passed: false, errored: true, statusSummary: `Issue Generation failed: ${line}` };
+          }
+          if (result.result?.preview || result.result?.created || result.result?.updated || result.result?.linked || result.result?.fallback) {
+            postRunNotice(`Issue Generation: ${result.summary ?? "filed the accepted plan groups."}`);
+          }
+          return outcome;
+        } catch (err) {
+          const line = err instanceof Error ? err.message : "unknown error";
+          postRunNotice(`Issue Generation could not run: ${line}`);
+          return { ...outcome, passed: false, errored: true, statusSummary: `Issue Generation could not run: ${line}` };
+        }
+      },
     },
     // An issue runs in the clone Settings → Repositories maps its owner/name slug to (null = not mapped).
     repoForSlug: (provider, slug, projectRoot) => repoForIssue({ provider, repo: slug }, readRepoConfig().saved, projectRoot, inSshMode()),
@@ -141,10 +166,7 @@ export function installRunManagerHost(): void {
       noteControllerRunFinished(info.runId, { statusCode: info.statusCode, statusSummary: info.statusSummary, costUsd: info.costUsd });
       // A loop run is no phone claim and has no Factory issue trail; keeping it out of the bus runner's map stops it
       // growing per run. The Issue Generation starter still runs its native issue task once the plan passes.
-      if (info.itemKey.startsWith("loop:")) {
-        if (info.statusCode === "success") void generateIssuesForFinishedLoop(info);
-        return;
-      }
+      if (info.itemKey.startsWith("loop:")) return;
       noteRunFinished(info.runId, info.statusCode, info.statusSummary);
       // The run summary is the trail's last comment; the trail is then dropped.
       const trail = trailFor(info.runId, info.item);
@@ -161,24 +183,6 @@ export function installRunManagerHost(): void {
   installMrWatch(hostFs, activeProject);
   installAutoResume(hostFs, activeProject);
   installWorktreeSweep(activeProject);
-}
-
-/**
- * App glue for the Issue Generation starter's run-end follow-up. The decision and failure behavior live in
- * issue-generation-host.ts; this wires it to the host fs, core and the active repository.
- */
-async function generateIssuesForFinishedLoop(info: { projectRoot: string; itemKey: string; statusCode: string; item: { loop?: { loopId?: string } } }): Promise<void> {
-  await generateIssuesForFinishedLoopImpl(info, {
-    loadLoop: async (loopId) => {
-      const loaded = await loadLoops(projectGuardedFs(createHostFs(), info.projectRoot, () => info.projectRoot)).catch(() => null);
-      return loaded?.kind === "ok" ? loaded.store.loops.find((l) => l.id === loopId) ?? null : null;
-    },
-    target: () => issuesFromNotesArgs(readRepoConfig(), { root: info.projectRoot, ssh: inSshMode() }),
-    // The core issues a new project id and ignores the client hash: always send the id it adopted.
-    projectId: (root) => registeredProjectId(core, root),
-    request: (path, opts) => core.request(path, opts),
-    notice: postRunNotice,
-  });
 }
 
 let autoResumeInstalled = false;

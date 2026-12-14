@@ -19,24 +19,26 @@ const PLAN = `# Plan Director
 - [ ] A3.F1.1 \`search()\` — add indexing. Done when: new documents are found.
 `;
 
-function harness({ board = true, linkFails = false } = {}) {
+function harness({ board = true, linkFails = false, linkUnsupported = false, plan = PLAN } = {}) {
   const mapping = new Map();
   const created = [];
   const links = [];
+  const updates = [];
   let next = 1;
   const keyOf = (k) => `${k.sourceRef}\0${k.textHash}`;
   const d = {
-    readPlan: async () => PLAN,
+    readPlan: async () => plan,
+    writePlan: async () => {},
     isOnBoard: async () => board,
     getToken: async () => 't',
     findLink: (_u, k) => mapping.get(keyOf(k)) ?? null,
-    claimLink: (_u, k, { now }) => {
+    claimLink: (_u, k, { now, contentHash = null }) => {
       const prev = mapping.get(keyOf(k));
       if (prev?.status === 'filed') return 'filed';
-      mapping.set(keyOf(k), { status: 'pending', createdAt: now, issueNumber: null, issueUrl: null });
+      mapping.set(keyOf(k), { status: 'pending', createdAt: now, issueNumber: null, issueUrl: null, contentHash });
       return 'claimed';
     },
-    completeLink: (_u, k, { issueNumber, issueUrl }) => { mapping.set(keyOf(k), { status: 'filed', createdAt: 'x', issueNumber, issueUrl }); },
+    completeLink: (_u, k, { issueNumber, issueUrl, contentHash = null }) => { mapping.set(keyOf(k), { status: 'filed', createdAt: 'x', issueNumber, issueUrl, contentHash }); },
     releaseLink: (_u, k) => { mapping.delete(keyOf(k)); },
     createIssue: async (w) => {
       created.push(w);
@@ -46,11 +48,13 @@ function harness({ board = true, linkFails = false } = {}) {
     linkIssue: async (w) => {
       links.push(w);
       if (linkFails) return { status: 502, body: { error: { code: 'PROVIDER_ERROR', message: 'link failed' } } };
+      if (linkUnsupported) return { status: 409, body: { error: { code: 'PROVIDER_UNSUPPORTED', message: 'old GitLab' } } };
       return { status: 200, body: { ok: true, alreadyLinked: false } };
     },
     verifyLink: async () => ({ status: 200, body: { ok: true, alreadyLinked: true, verified: true } }),
+    updateIssue: async (w) => { updates.push(w); return { status: 200, body: { ok: true } }; },
   };
-  return { d, mapping, created, links };
+  return { d, mapping, created, links, updates };
 }
 
 test('creates issue groups, keeps proposed areas out, and links multi-file children', async () => {
@@ -120,6 +124,7 @@ test('a link failure leaves the create mapped so the next run retries the link i
     return 'claimed';
   };
   second.d.completeLink = (_u, k, v) => { first.mapping.set(`${k.sourceRef}\0${k.textHash}`, { status: 'filed', createdAt: 'x', ...v }); };
+  second.d.updateIssue = async (w) => ({ status: 200, body: { ok: true } });
   const again = await runIssuesGenerate({ userId: 'u', projectId: 'p', projectRoot: '/tmp/p', args: { provider: 'github', repo: 'o/r' }, deps: second.d });
   assert.equal(again.ok, true, JSON.stringify(again));
   assert.equal(again.created, 1, 'only the child the first run never reached is created');
@@ -147,4 +152,44 @@ test('a missing provider relationship fails the verify pass after creating issue
   assert.equal(out.ok, false);
   assert.equal(out.code, 'LINK_MISSING');
   assert.equal(out.created, 4, 'all issues were created before the readback failed');
+});
+
+test('preview writes the issue plan and does not read the board, token or provider', async () => {
+  const { d, created, mapping } = harness();
+  let board = false, token = false;
+  let written = null;
+  d.writePlan = async (_root, plan) => { written = plan; };
+  d.isOnBoard = async () => { board = true; return true; };
+  d.getToken = async () => { token = true; return 't'; };
+  const out = await runIssuesGenerate({ userId: 'u', projectId: 'p', projectRoot: '/tmp/p', args: { provider: 'github', repo: 'o/r', mode: 'preview' }, deps: d });
+  assert.equal(out.ok, true, JSON.stringify(out));
+  assert.equal(out.preview, true);
+  assert.equal(out.created, 0);
+  assert.equal(created.length, 0);
+  assert.equal(mapping.size, 0);
+  assert.equal(board, false);
+  assert.equal(token, false);
+  assert.equal(written.summary.groups, 4);
+});
+
+test('a changed plan group updates the existing issue instead of leaving a stale body', async () => {
+  const h = harness();
+  await runIssuesGenerate({ userId: 'u', projectId: 'p', projectRoot: '/tmp/p', args: { provider: 'github', repo: 'o/r' }, deps: h.d });
+  h.d.readPlan = async () => PLAN.replace('reject expired sessions', 'reject expired sessions and invalidate the cache');
+  const out = await runIssuesGenerate({ userId: 'u', projectId: 'p', projectRoot: '/tmp/p', args: { provider: 'github', repo: 'o/r' }, deps: h.d });
+  assert.equal(out.ok, true, JSON.stringify(out));
+  assert.equal(out.created, 0);
+  assert.ok(out.updated >= 1);
+  assert.ok(h.updates.some((w) => w.number === 1 && /invalidate the cache/.test(w.body)));
+});
+
+test('a GitLab without work-item hierarchy keeps the local mapping and succeeds', async () => {
+  const { d, created } = harness({ linkUnsupported: true });
+  const out = await runIssuesGenerate({ userId: 'u', projectId: 'p', projectRoot: '/tmp/p', args: { provider: 'gitlab', repo: 'g/sub/p' }, deps: d });
+  assert.equal(out.ok, true, JSON.stringify(out));
+  assert.equal(out.created, 4);
+  assert.equal(out.linked, 0);
+  assert.equal(out.fallback, 2);
+  assert.equal(out.verified, 0);
+  assert.equal(created.length, 4);
 });

@@ -112,3 +112,16 @@ test('verify-only reads the relationship and never adds a missing child', async 
     assert.equal(seen.some((c) => c.method === 'POST'), false);
   } finally { _setPinnedFetchForTests(null); }
 });
+
+test('GitLab reports a missing hierarchy API as unsupported, not as a generic refusal', async () => {
+  _setPinnedFetchForTests(async (url, init) => {
+    const body = JSON.parse(init.body);
+    if (body.query.includes('workItemsByReference')) return json(200, { data: { workItemsByReference: { nodes: [{ id: 'gid://gitlab/WorkItem/7', iid: '7' }, { id: 'gid://gitlab/WorkItem/9', iid: '9' }] } } });
+    return json(200, { data: { workItemHierarchyAddChildrenItems: { addedChildren: [], errors: ["Field 'workItemHierarchyAddChildrenItems' doesn't exist on type 'Mutation'"] } } });
+  });
+  try {
+    const out = await linkIssue({ provider: 'gitlab', repo: 'g/p', parentNumber: 7, childNumber: 9, token: 't' });
+    assert.equal(out.status, 409);
+    assert.equal(out.body.error.code, 'PROVIDER_UNSUPPORTED');
+  } finally { _setPinnedFetchForTests(null); }
+});

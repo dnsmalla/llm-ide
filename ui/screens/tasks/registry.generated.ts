@@ -355,6 +355,10 @@ export const TASKS: readonly TaskDef[] = [
         "repo": {
           "type": "string",
           "maxLength": 200
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 16
         }
       },
       "timeoutSeconds": 1800

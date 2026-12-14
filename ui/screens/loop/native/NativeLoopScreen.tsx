@@ -63,6 +63,7 @@ import { shipTarget, type WorktreeDiff } from "./ship-model.ts";
 import { stageIdForLogLine } from "./stage-follow.ts";
 import { runSummaryBody, stepCommentBody, summarizeSteps, trailForRun, type TrailDeps } from "./issue-trail.ts";
 import { readRepoConfig } from "../../settings/repo-config";
+import { repoSlug } from "../../issues/issues-model";
 import { appendRunLog, capRunLog } from "./run-log.ts";
 import { createStartGate } from "./start-gate.ts";
 import { unsavedWork } from "../../shell/unsaved-work.ts";
@@ -1332,6 +1333,8 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
             <label className="loop-check"><input type="checkbox" disabled={isCheckOnlyLoop(loop) || !loopRunsInWorktree(loop, isFactoryLoop(loop))} checked={opensMergeRequest(loop)} title={isCheckOnlyLoop(loop) ? CHECK_ONLY_REASON : !loopRunsInWorktree(loop, isFactoryLoop(loop)) ? "This loop runs in your working tree, so it never opens a merge request." : undefined} onChange={(e) => patchLoop((l) => { l.config.openMergeRequest = e.target.checked; })} /> Open a draft merge request automatically after a passed run</label>
             {isCheckOnlyLoop(loop) ? <p className="loop-native-hint">{CHECK_ONLY_REASON}</p> : null}
             <label className="loop-check"><input type="checkbox" checked={loop.config.issueTrail === true} onChange={(e) => patchLoop((l) => { l.config.issueTrail = e.target.checked; })} /> Open an issue per run and comment each step on it</label>
+            {loop.defaultKey === "issue-generation" ? <label className="loop-check"><input type="checkbox" checked={loop.config.issuePreview === true} onChange={(e) => patchLoop((l) => { l.config.issuePreview = e.target.checked; })} /> Preview the issue plan only; publish later with Plan → Issues</label> : null}
+            {loop.defaultKey === "issue-generation" ? <label className="loop-field"><span>Issue repository</span><select value={loop.config.issueTarget ?? ""} onChange={(e) => patchLoop((l) => { l.config.issueTarget = e.target.value || undefined; })}><option value="">Project's active repository</option>{[...readRepoConfig().saved.github.map((r) => ({ provider: "github", repo: repoSlug(r.url) })), ...readRepoConfig().saved.gitlab.map((r) => ({ provider: "gitlab", repo: repoSlug(r.url) }))].filter((r) => r.repo).map((r) => <option key={`${r.provider}:${r.repo}`} value={`${r.provider}:${r.repo}`}>{r.provider}:{r.repo}</option>)}</select></label> : null}
             <label className="loop-check"><input type="checkbox" checked={loop.config.writeSummaryNote} onChange={(e) => patchLoop((l) => { l.config.writeSummaryNote = e.target.checked; })} /> Write a run-summary note into the Library</label>
           </section>
           <section className="loop-card" aria-label="Safety">

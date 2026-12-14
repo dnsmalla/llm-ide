@@ -354,6 +354,10 @@ export const TASKS = Object.freeze([
         "repo": {
           "type": "string",
           "maxLength": 200
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 16
         }
       },
       "timeoutSeconds": 1800

@@ -193,6 +193,12 @@ async function linkGithub(w, token, verifyOnly = false) {
   }
 }
 
+function hierarchyUnsupported(errors) {
+  const text = JSON.stringify(errors ?? []).toLowerCase();
+  return /workitemhierarchyaddchildrenitems|workitemswidgets|workitemswidget/.test(text)
+    || /hierarchy/.test(text) && /(doesn.t exist|not found|not available|unknown field)/.test(text);
+}
+
 /** GitLab: resolve both issue IIDs to work-item global IDs, then add the child through the hierarchy mutation. */
 async function linkGitlab(w, token, verifyOnly = false) {
   const graphql = API_GRAPHQL;
@@ -217,7 +223,8 @@ async function linkGitlab(w, token, verifyOnly = false) {
     const lookupData = await readJson(lookup);
     if (!lookup.ok) return providerFailure('gitlab', lookup.status, lookupData);
     if (Array.isArray(lookupData?.errors) && lookupData.errors.length) {
-      return { status: 400, body: { error: { code: 'PROVIDER_REJECTED', message: 'GitLab could not resolve the issue hierarchy.' } } };
+      const code = hierarchyUnsupported(lookupData.errors) ? 'PROVIDER_UNSUPPORTED' : 'PROVIDER_REJECTED';
+      return { status: code === 'PROVIDER_UNSUPPORTED' ? 409 : 400, body: { error: { code, message: code === 'PROVIDER_UNSUPPORTED' ? 'This GitLab does not expose work-item hierarchy.' : 'GitLab could not resolve the issue hierarchy.' } } };
     }
     const nodes = Array.isArray(lookupData?.data?.workItemsByReference?.nodes) ? lookupData.data.workItemsByReference.nodes : [];
     const byIid = new Map(nodes.map((n) => [String(n?.iid ?? ''), n]).filter(([iid]) => iid !== ''));
@@ -238,7 +245,8 @@ async function linkGitlab(w, token, verifyOnly = false) {
     if (!res.ok) return providerFailure('gitlab', res.status, data);
     const errors = data?.data?.workItemHierarchyAddChildrenItems?.errors;
     if (Array.isArray(errors) && errors.length) {
-      return { status: 400, body: { error: { code: 'PROVIDER_REJECTED', message: 'GitLab refused the work-item hierarchy change.' } } };
+      const code = hierarchyUnsupported(errors) ? 'PROVIDER_UNSUPPORTED' : 'PROVIDER_REJECTED';
+      return { status: code === 'PROVIDER_UNSUPPORTED' ? 409 : 400, body: { error: { code, message: code === 'PROVIDER_UNSUPPORTED' ? 'This GitLab does not expose work-item hierarchy.' : 'GitLab refused the work-item hierarchy change.' } } };
     }
     return { status: 200, body: { ok: true, provider: 'gitlab', repo: w.repo, parentNumber: w.parentNumber, childNumber: w.childNumber, alreadyLinked: false } };
   } catch {

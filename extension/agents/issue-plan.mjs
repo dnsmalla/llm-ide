@@ -9,6 +9,7 @@
 
 export const ISSUE_PLAN_VERSION = 1;
 export const MAX_ISSUE_CHILDREN = 20;
+export const MAX_SINGLE_FILE_TASKS = 8;
 
 const AREA_RE = /^###\s+(A\d+)\s+(.+?)(?:\s+\(([^)]*)\))?\s*$/;
 const FILE_RE = /^####\s+(A\d+\.F\d+)\s+(.+?)\s*$/;
@@ -158,14 +159,54 @@ export function buildIssuePlan({ planText, areaTexts = [], planPath = "llm-doc/l
       groups.push(parent, ...childGroups); children.push(...childGroups);
     } else {
       const f = [...byFile.values()][0];
-      const bad = f.tasks.some((t) => !t.doneWhen);
-      const g = {
-        id: `issue:${f.id}`, parent: null, children: [], kind: "single", areaId: area.id, areaName: area.name, fileId: f.id, file: f.path,
-        title: `${f.path} — ${area.name}`, decision: bad ? "needs-decision" : "create", reason: bad ? "one or more tasks have no Done when: check" : "",
-        tasks: f.tasks.map((t) => ({ id: t.id, fn: t.fn, change: t.change, doneWhen: t.doneWhen, file: t.file })), provider, repo, planPath, dedupeKey: `${provider}:${repo}:${area.id}:${f.id}`,
-      };
-      g.body = bodyFor({ source: planPath, area, file: { id: f.id, path: f.path }, tasks: g.tasks, parent: null, children: [], kind: "single" });
-      groups.push(g);
+      // A single file with many function tasks is itself a large task. Split it into function children (chunking a
+      // function that is still too large), while keeping the provider child limit. A small file stays one issue.
+      const byFn = new Map();
+      for (const t of f.tasks) {
+        const key = t.fn || "(no function)";
+        const list = byFn.get(key) ?? [];
+        list.push(t); byFn.set(key, list);
+      }
+      const functionChildren = [];
+      if (f.tasks.length > MAX_SINGLE_FILE_TASKS) {
+        for (const [fn, tasks] of byFn) {
+          for (let i = 0; i < tasks.length; i += MAX_SINGLE_FILE_TASKS) {
+            functionChildren.push({ fn, tasks: tasks.slice(i, i + MAX_SINGLE_FILE_TASKS), part: Math.floor(i / MAX_SINGLE_FILE_TASKS) + 1 });
+          }
+        }
+      }
+      if (functionChildren.length > 1 && functionChildren.length <= MAX_ISSUE_CHILDREN) {
+        const parentId = `issue:${area.id}`;
+        const childGroups = functionChildren.map(({ fn, tasks, part }) => {
+          const id = `issue:${f.id}.fn.${encodeURIComponent(fn)}.${part}`;
+          const bad = tasks.some((t) => !t.doneWhen);
+          const g = {
+            id, parent: parentId, children: [], kind: "child", areaId: area.id, areaName: area.name,
+            fileId: f.id, file: f.path, title: `${f.path} — ${fn}${part > 1 ? ` (part ${part})` : ""}`, decision: bad ? "needs-decision" : "create",
+            reason: bad ? "one or more tasks have no Done when: check" : "",
+            tasks: tasks.map((t) => ({ id: t.id, fn: t.fn, change: t.change, doneWhen: t.doneWhen, file: t.file })), provider, repo, planPath, dedupeKey: `${provider}:${repo}:${area.id}:${f.id}:${fn}:${part}`,
+          };
+          g.body = bodyFor({ source: planPath, area, file: { id: f.id, path: f.path }, tasks: g.tasks, parent: { title: `${area.id} ${area.name}` }, children: [], kind: "child" });
+          return g;
+        });
+        const bad = childGroups.some((g) => g.decision !== "create");
+        const parent = {
+          id: parentId, parent: null, children: childGroups.map((g) => g.id), kind: "parent", areaId: area.id, areaName: area.name,
+          fileId: null, file: null, title: `${area.id} ${area.name}`, decision: bad ? "needs-decision" : "create", reason: bad ? "a child needs a decision" : "",
+          tasks: [], provider, repo, planPath, dedupeKey: `${provider}:${repo}:${area.id}`,
+        };
+        parent.body = bodyFor({ source: planPath, area, file: null, tasks: [], parent: null, children: childGroups, kind: "parent" });
+        groups.push(parent, ...childGroups);
+      } else {
+        const bad = f.tasks.some((t) => !t.doneWhen);
+        const g = {
+          id: `issue:${f.id}`, parent: null, children: [], kind: "single", areaId: area.id, areaName: area.name, fileId: f.id, file: f.path,
+          title: `${f.path} — ${area.name}`, decision: bad ? "needs-decision" : "create", reason: bad ? "one or more tasks have no Done when: check" : "",
+          tasks: f.tasks.map((t) => ({ id: t.id, fn: t.fn, change: t.change, doneWhen: t.doneWhen, file: t.file })), provider, repo, planPath, dedupeKey: `${provider}:${repo}:${area.id}:${f.id}`,
+        };
+        g.body = bodyFor({ source: planPath, area, file: { id: f.id, path: f.path }, tasks: g.tasks, parent: null, children: [], kind: "single" });
+        groups.push(g);
+      }
     }
   }
   return {

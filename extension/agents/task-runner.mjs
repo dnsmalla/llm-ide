@@ -100,7 +100,7 @@ export async function runCoreTask({ taskId, userId, projectRoot, projectId = nul
     emit?.('progress', { step: 'filing plan issues' });
     try {
       const r = await (deps.runIssuesGenerate ?? runIssuesGenerate)({ userId, projectId, projectRoot, args, signal, deps });
-      return { taskId: task.id, runner: 'core-route', ok: r.ok, summary: r.summary, output: r.summary, warnings: [], ...(r.code ? { code: r.code } : {}), result: { created: r.created, skipped: r.skipped, deferred: r.deferred, linked: r.linked, verified: r.verified, issues: r.issues } };
+      return { taskId: task.id, runner: 'core-route', ok: r.ok, summary: r.summary, output: r.summary, warnings: [], ...(r.code ? { code: r.code } : {}), result: { created: r.created, updated: r.updated, skipped: r.skipped, deferred: r.deferred, linked: r.linked, verified: r.verified, fallback: r.fallback, issues: r.issues, ...(r.preview ? { preview: true } : {}) } };
     } catch (err) {
       const code = typeof err?.code === 'string' ? err.code : 'TASK_FAILED';
       return { taskId: task.id, runner: 'core-route', ok: false, summary: 'The plan issues could not be filed.', output: '', warnings: [], code };

@@ -8,19 +8,19 @@
 //
 // No model is called and no Loop agent receives a network path: the desktop/core runs this native task with the same
 // vault token and board checks as Issues -> Create.
-import { readFile, readdir } from 'node:fs/promises';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import * as kb from '../../kb/db.mjs';
 import { getSecret } from '../../server/vault.mjs';
 import { findIssueLink, claimIssueLink, completeIssueLink, releaseIssueLink } from '../../kb/issue-source-links.mjs';
-import { buildIssuePlan, validateIssuePlan } from '../issue-plan.mjs';
-import { createIssue, linkIssue, verifyIssueLink, repoOnBoard, parseIssueWrite, IDEM_TTL_MS, NAME } from '../issue-writer.mjs';
+import { buildIssuePlan, renderIssuePlan, validateIssuePlan } from '../issue-plan.mjs';
+import { createIssue, linkIssue, verifyIssueLink, updateIssue, repoOnBoard, parseIssueWrite, IDEM_TTL_MS, NAME } from '../issue-writer.mjs';
 import { sha256Hex } from '../../core/values.mjs';
 
 export const PLAN_PATH = 'llm-doc/loop/plan/PLAN.md';
 export const MAX_CREATES_PER_RUN = 20;
 
-const refused = (code, summary, extra = {}) => ({ ok: false, code, summary, created: 0, skipped: 0, deferred: 0, linked: 0, issues: [], ...extra });
+const refused = (code, summary, extra = {}) => ({ ok: false, code, summary, created: 0, skipped: 0, deferred: 0, linked: 0, updated: 0, fallback: 0, issues: [], ...extra });
 
 const DEFAULT_DEPS = Object.freeze({
   readPlan: (root) => readFile(path.join(root, PLAN_PATH), 'utf8'),
@@ -34,8 +34,15 @@ const DEFAULT_DEPS = Object.freeze({
     }
     return docs;
   },
+  writePlan: async (root, plan) => {
+    const dir = path.join(root, 'llm-doc/loop/issues');
+    await mkdir(dir, { recursive: true });
+    await writeFile(path.join(dir, 'ISSUE-PLAN.json'), `${JSON.stringify(plan, null, 2)}\n`, 'utf8');
+    await writeFile(path.join(dir, 'ISSUE-PLAN.md'), renderIssuePlan(plan), 'utf8');
+  },
   createIssue,
   linkIssue,
+  updateIssue,
   verifyLink: verifyIssueLink,
   isOnBoard: repoOnBoard,
   getToken: (userId, provider) => getSecret(kb.getDb(), userId, `${provider}.token`),
@@ -72,12 +79,13 @@ function keyFor(provider, repo, group) {
  */
 export async function runIssuesGenerate({ userId, projectId = null, projectRoot = null, args = {}, signal, deps = {} }) {
   const d = { ...DEFAULT_DEPS, ...deps };
-  const { provider, repo } = args;
+  const { provider, repo, mode = 'publish' } = args;
+  const preview = mode === 'preview';
   const probe = parseIssueWrite('create', { provider, repo, title: 'probe', idem: '0'.repeat(16) });
   if (probe.error) return refused('TASK_BAD_ARG', `provider or repo is not valid (${probe.error.details?.field ?? 'input'}).`);
   if (!projectId) return refused('PROJECT_REQUIRED', 'This task runs on a registered project.');
   if (!projectRoot) return refused('PROJECT_REQUIRED', 'The project folder is not available.');
-  if (!(await d.isOnBoard(userId, provider, repo))) {
+  if (!preview && !(await d.isOnBoard(userId, provider, repo))) {
     return refused('REPO_NOT_ALLOWED', 'Only repositories on your Issues board can get new issues. Import this repository first.');
   }
   let text;
@@ -94,6 +102,16 @@ export async function runIssuesGenerate({ userId, projectId = null, projectRoot 
     const checked = parseIssueWrite('create', { provider, repo, title: g.title, body: g.body, idem: '0'.repeat(16) });
     if (checked.error) return refused('ISSUE_PLAN_INVALID', `${g.id}: ${checked.error.message}`);
   }
+  try { await d.writePlan(projectRoot, plan); } catch {
+    return refused('PLAN_WRITE_FAILED', 'The issue plan could not be written to llm-doc/loop/issues/.');
+  }
+  if (preview) {
+    return {
+      ok: true, preview: true,
+      summary: `Issue plan ready at llm-doc/loop/issues/ISSUE-PLAN.md; ${plan.summary.groups} group(s), ${plan.summary.openTasks} open task(s). No issues were filed.`,
+      created: 0, skipped: 0, deferred: 0, linked: 0, verified: 0, issues: [],
+    };
+  }
   const token = await d.getToken(userId, provider);
   if (!token) return refused(`${provider.toUpperCase()}_TOKEN_MISSING`, `Add a ${NAME[provider]} token in Settings → Built-in keys first.`);
 
@@ -101,9 +119,12 @@ export async function runIssuesGenerate({ userId, projectId = null, projectRoot 
   let skipped = 0;
   let deferred = 0;
   let linked = 0;
+  let updated = 0;
+  let fallback = 0;
   let verified = 0;
   const issues = [];
   const numbers = new Map();
+  const localRelations = new Set();
   let failure = null;
   const now = () => new Date();
   const staleBefore = () => new Date(now().getTime() - IDEM_TTL_MS).toISOString();
@@ -112,11 +133,22 @@ export async function runIssuesGenerate({ userId, projectId = null, projectRoot 
   for (const g of ordered) {
     if (signal?.aborted) { failure = { code: 'cancelled', message: 'The run was cancelled.' }; break; }
     const key = keyFor(provider, repo, g);
+    const contentHash = sha256Hex([g.title, g.body].join('\0'));
     let number = null;
     const found = d.findLink(userId, key);
     if (found?.status === 'filed' && Number.isSafeInteger(found.issueNumber) && found.issueNumber > 0) {
       number = found.issueNumber;
-      skipped += 1;
+      if (found.contentHash !== contentHash) {
+        const up = await d.updateIssue({ provider, repo, number, title: g.title, body: g.body }, token);
+        if (up.status !== 200) {
+          failure = { code: up.body?.error?.code ?? 'UPDATE_FAILED', message: up.body?.error?.message ?? 'The issue could not be updated.' };
+          break;
+        }
+        d.completeLink(userId, key, { issueNumber: number, issueUrl: found.issueUrl, contentHash });
+        updated += 1;
+      } else {
+        skipped += 1;
+      }
     } else if (found?.status === 'pending' && found.createdAt > staleBefore()) {
       skipped += 1;
       continue;
@@ -127,7 +159,7 @@ export async function runIssuesGenerate({ userId, projectId = null, projectRoot 
         continue;
       }
       if (created >= MAX_CREATES_PER_RUN) { deferred += 1; continue; }
-      const claim = d.claimLink(userId, key, { now: now().toISOString(), staleBefore: staleBefore() });
+      const claim = d.claimLink(userId, key, { now: now().toISOString(), staleBefore: staleBefore(), contentHash });
       if (claim !== 'claimed') { skipped += 1; continue; }
       const idem = sha256Hex(['issues.generate.v1', provider, repo, PLAN_PATH, g.dedupeKey].join('\0')).slice(0, 32);
       const res = await d.createIssue({ userId, provider, repo, title: g.title, body: g.body, idem, token });
@@ -141,7 +173,7 @@ export async function runIssuesGenerate({ userId, projectId = null, projectRoot 
         failure = { code: 'PROVIDER_ERROR', message: 'The provider did not return an issue number.' };
         break;
       }
-      d.completeLink(userId, key, { issueNumber: res.number, issueUrl: res.body?.url ?? null });
+      d.completeLink(userId, key, { issueNumber: res.number, issueUrl: res.body?.url ?? null, contentHash });
       number = res.number;
       issues.push(number);
       if (res.body?.deduped) skipped += 1; else created += 1;
@@ -163,7 +195,14 @@ export async function runIssuesGenerate({ userId, projectId = null, projectRoot 
       }
       const link = await d.linkIssue({ provider, repo, parentNumber, childNumber: number, token });
       if (link.status !== 200) {
-        failure = { code: link.body?.error?.code ?? 'LINK_FAILED', message: link.body?.error?.message ?? 'The child issue could not be linked.' };
+        const code = link.body?.error?.code ?? 'LINK_FAILED';
+        if (provider === 'gitlab' && code === 'PROVIDER_UNSUPPORTED') {
+          // Old GitLab: keep the durable mapping and the Issues board hierarchy; do not pretend the provider linked it.
+          localRelations.add(g.id);
+          fallback += 1;
+          continue;
+        }
+        failure = { code, message: link.body?.error?.message ?? 'The child issue could not be linked.' };
         break;
       }
       if (!link.body?.alreadyLinked) linked += 1;
@@ -171,6 +210,7 @@ export async function runIssuesGenerate({ userId, projectId = null, projectRoot 
   }
   if (!failure) {
     for (const g of ordered.filter((x) => x.parent)) {
+      if (localRelations.has(g.id)) continue;
       const parentNumber = numbers.get(g.parent);
       const childNumber = numbers.get(g.id);
       if (!parentNumber || !childNumber) continue;
@@ -187,9 +227,9 @@ export async function runIssuesGenerate({ userId, projectId = null, projectRoot 
     ? `Cancelled after ${plural(created, 'issue')}.`
     : failure
       ? `Created ${plural(created, 'issue')} before a failure: ${failure.message}`
-      : `Created ${plural(created, 'issue')}; skipped ${skipped} already filed; linked ${plural(linked, 'child issue')}; verified ${plural(verified, 'link')}; ${deferred} left for the next run.`;
+      : `Created ${plural(created, 'issue')}; updated ${updated}; skipped ${skipped} already filed; linked ${plural(linked, 'child issue')}; verified ${plural(verified, 'link')}; ${fallback ? `${fallback} kept only in the Issues board hierarchy; ` : ''}${deferred} left for the next run.`;
   return {
     ok: !failure, summary, ...(failure ? { code: failure.code } : {}),
-    created, skipped, deferred, linked, verified, issues,
+    created, updated, skipped, deferred, linked, verified, fallback, issues, ...(preview ? { preview: true } : {}),
   };
 }

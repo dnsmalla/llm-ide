@@ -4,8 +4,8 @@
 // gives the Loop agent a network path: the task uses the same vault token and board checks as Plan -> Issues.
 
 export interface IssueGenerationTarget { provider: "github" | "gitlab"; repo: string }
-export interface IssueGenerationLoop { defaultKey?: string | null }
-export interface IssueGenerationResult { ok?: boolean; summary?: string; code?: string; result?: { created?: number; linked?: number; verified?: number; deferred?: number } }
+export interface IssueGenerationLoop { defaultKey?: string | null; config?: { issuePreview?: boolean } }
+export interface IssueGenerationResult { ok?: boolean; summary?: string; code?: string; result?: { created?: number; updated?: number; linked?: number; verified?: number; fallback?: number; deferred?: number; preview?: boolean } }
 export interface IssueGenerationDeps {
   loadLoop(loopId: string): Promise<IssueGenerationLoop | null>;
   target(): IssueGenerationTarget | null;
@@ -14,14 +14,44 @@ export interface IssueGenerationDeps {
   notice(text: string): void;
 }
 
+/** Parse the optional loop-level target "provider:repo"; null for blank or malformed. */
+export function parseIssueTarget(raw: unknown): IssueGenerationTarget | null {
+  if (typeof raw !== "string") return null;
+  const text = raw.trim();
+  if (!text) return null;
+  const m = /^(github|gitlab):(.+)$/.exec(text);
+  const repo = m?.[2]?.trim() ?? "";
+  return m && repo ? { provider: m[1] as "github" | "gitlab", repo } : null;
+}
+
 /** The starter's `defaultKey` is the stable identity; renaming the loop keeps its issue-generation behavior. */
 export function isIssueGenerationLoop(loop: IssueGenerationLoop | null): boolean {
   return loop?.defaultKey === "issue-generation";
 }
 
 /**
- * Called once when a Loop run reaches `success`. A refusal is a notice, not a silent success: the task's own run
- * record keeps the typed failure, while the plan's passing run stays honest about what it did.
+ * Run the issue task for a Loop that has reached its stages. A null result means "not an Issue Generation loop".
+ * This is used by the run-manager's pre-record gate, so an issue refusal fails the Loop record itself.
+ */
+export async function runIssueGenerationForLoop(
+  info: { projectRoot: string; loop: IssueGenerationLoop | null },
+  deps: Pick<IssueGenerationDeps, "target" | "projectId" | "request">,
+): Promise<IssueGenerationResult | null> {
+  if (!isIssueGenerationLoop(info.loop)) return null;
+  const target = deps.target();
+  if (!target) return { ok: false, code: "NO_REPOSITORY", summary: "make a saved repository active in Settings → Repositories first." };
+  const projectId = await deps.projectId(info.projectRoot);
+  return deps.request("/kb/tasks/issues.generate/run", {
+    method: "POST",
+    body: { projectId, args: { provider: target.provider, repo: target.repo, ...(info.loop?.config?.issuePreview ? { mode: "preview" } : {}) } },
+    // The registry task allows 1800 s; a shorter client timeout would report a failure while the task kept filing.
+    timeoutMs: 1_800_000,
+  });
+}
+
+/**
+ * Called once when a Loop run reaches `success` outside the run-manager gate. Kept for callers that report a loop
+ * result after the fact; the run manager now uses runIssueGenerationForLoop before it writes the record.
  */
 export async function generateIssuesForFinishedLoop(
   info: { projectRoot: string; itemKey: string; statusCode: string; item: { loop?: { loopId?: string } } },
@@ -32,24 +62,13 @@ export async function generateIssuesForFinishedLoop(
   if (!loopId) return;
   try {
     const loop = await deps.loadLoop(loopId);
-    if (!isIssueGenerationLoop(loop)) return;
-    const target = deps.target();
-    if (!target) {
-      deps.notice("Issue Generation: make a saved repository active in Settings → Repositories first.");
-      return;
-    }
-    const projectId = await deps.projectId(info.projectRoot);
-    const result = await deps.request("/kb/tasks/issues.generate/run", {
-      method: "POST",
-      body: { projectId, args: { provider: target.provider, repo: target.repo } },
-      // The registry task allows 1800 s; a shorter client timeout would report a failure while the task kept filing.
-      timeoutMs: 1_800_000,
-    });
-    if (result?.ok === false) {
+    const result = await runIssueGenerationForLoop({ projectRoot: info.projectRoot, loop }, deps);
+    if (!result) return;
+    if (result.ok === false) {
       deps.notice(`Issue Generation failed: ${result.summary ?? result.code ?? "the native task refused the run."}`);
       return;
     }
-    if (result?.result?.created || result?.result?.linked) {
+    if (result.result?.preview || result.result?.created || result.result?.updated || result.result?.linked || result.result?.fallback) {
       deps.notice(`Issue Generation: ${result.summary ?? "filed the accepted plan groups."}`);
     }
   } catch (err) {

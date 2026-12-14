@@ -327,6 +327,8 @@ export function IssuesScreen({ active, projectRoot, deps }: SectionProps & { dep
                     <div className="iss-meta">
                       <span>{i.repo}</span>
                       {i.number !== null ? <span>{issueNumber(i)}</span> : null}
+                      {i.parentNumber ? <span title="Parent issue">Parent #{i.parentNumber}</span> : null}
+                      {i.children?.length ? <span title="Child issues">{i.children.length} sub-issue{i.children.length === 1 ? "" : "s"}</span> : null}
                       <span>{i.state}</span>
                     </div>
                     {i.labels.length ? <div className="iss-labels">{i.labels.slice(0, 4).map((l) => <span key={l} className="iss-label">{l}</span>)}</div> : null}
