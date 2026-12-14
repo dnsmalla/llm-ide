@@ -4,7 +4,7 @@
 // records what it found, the same way a finished clone is recorded (applyCloneResult). Nothing is cloned or deleted.
 import { inRemoteMode, inSshMode, invokeHost, isHostAvailable } from "../shell/host.ts";
 import { isRecord } from "../../kit/src/decode.ts";
-import { DEFAULT_GITLAB_BASE, linkedFolderOf, repoKeyOf, type RepoConfig, type RepoProvider } from "../../kit/src/repo.ts";
+import { DEFAULT_GITLAB_BASE, linkedFolderOf, repoKeyOf, repoPathOf, type RepoConfig, type RepoProvider } from "../../kit/src/repo.ts";
 import { addSavedRepo, applyCloneResult, readRepoConfig, updateSavedRepo, writeRepoConfig } from "./repo-config.ts";
 
 export interface FoundRepo {
@@ -28,8 +28,26 @@ function providerOf(host: string, gitlabBaseUrl: string): RepoProvider | null {
   return null;
 }
 
+const ownerOf = (path: string | null): string | null => path?.split("/")[0]?.toLowerCase() || null;
+
 /**
- * The config with every found checkout linked to `projectRoot`: an unknown repository is added, a known one gets the
+ * The top-level owners/groups the user already saved on `host` (`grid-devs` for `grid-devs/projects/x`). A found
+ * checkout of an unknown repository is added only under one of them, so a downloaded project whose checkout names
+ * someone else's repository cannot get itself linked and imported with the user's token.
+ */
+function trustedOwners(c: RepoConfig, provider: RepoProvider, host: string): Set<string> {
+  const owners = new Set<string>();
+  for (const r of c.saved[provider]) {
+    const url = r.url.trim();
+    const rowHost = hostOf(url);
+    const owner = ownerOf(repoPathOf(url));
+    if (owner && rowHost === host) owners.add(owner);
+  }
+  return owners;
+}
+
+/**
+ * The config with every found checkout linked to `projectRoot`: an unknown repository under a trusted owner is added, a known one gets the
  * found path recorded unless it already has a clone inside this project. Returns `c` itself when nothing changed.
  * Pure, so node tests it.
  */
@@ -44,6 +62,8 @@ export function linkFoundRepos(c: RepoConfig, found: readonly FoundRepo[], proje
     if (!key) continue;
     let row = n.saved[provider].find((r) => repoKeyOf(provider, r.url)?.toLowerCase() === key);
     if (!row) {
+      const owner = ownerOf(f.repo);
+      if (!owner || !trustedOwners(n, provider, f.host).has(owner)) continue;
       const before = n.saved[provider].length;
       n = addSavedRepo(n, provider);
       if (n.saved[provider].length === before) continue; // the saved list is full
