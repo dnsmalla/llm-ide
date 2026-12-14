@@ -182,7 +182,7 @@ export async function runAdapterTurn(args) {
     usageTotals: {
       inputTokens: u.inputTokens ?? 0, outputTokens: u.outputTokens ?? 0,
       cacheReadTokens: u.cacheReadTokens ?? 0, cacheCreationTokens: u.cacheCreationTokens ?? 0,
-      turns: out.steps ?? null, stopReason: out.capStop ? 'session_cap' : (out.finishReason ?? null),
+      turns: out.steps ?? null, stopReason: out.finishReason ?? null,
     },
     metered: true,
     // The pick the fallback may have changed; the route's counters name what really answered.
