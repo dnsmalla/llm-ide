@@ -5,7 +5,7 @@ import { useMemo } from "react";
 import { core, describeCoreError, shellBus, type SectionProps } from "@llmide/screens/shell";
 import { registeredProjectId } from "../tasks/project.ts";
 import { MeetingScreen, type MeetingDeps } from "./MeetingScreen.tsx";
-import { allowProjectFolder, askAgent, meetingModelLabel, saveChat, type MeetingRunDeps } from "./meeting-model.ts";
+import { allowProjectFolder, askAgent, meetingModelLabel, runAgentMeeting, saveChat, type MeetingRunDeps } from "./meeting-model.ts";
 import { readAgents, readModerator, writeAgents, writeModerator } from "./agents.ts";
 import { invokeHost, isHostAvailable } from "../shell/host.ts";
 import { isMacPlatform } from "../chat/Composer.tsx";
@@ -16,6 +16,7 @@ const run: MeetingRunDeps = { core, projectId: (root) => registeredProjectId(cor
 export default function Meeting({ active, projectRoot, mode }: SectionProps) {
   const deps = useMemo<MeetingDeps>(() => ({
     ask: (root, question, to, args, signal) => askAgent(run, root, question, to, args, signal),
+    runAgents: (root, args, signal) => runAgentMeeting(run, root, args, signal),
     save: (root, lines, signal) => saveChat(run, root, lines, signal),
     modelLabel: (signal) => meetingModelLabel(core, signal),
     openLibrary: () => shellBus.publish({ type: "goto-section", section: "library" }),

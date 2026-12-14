@@ -17,6 +17,8 @@ export interface MeetingDeps {
   explainError?(e: unknown): string;
   /** One question to the agents (meeting-model.ts askAgent). `to` is the agent the user picked, or null; `args.history` is the meeting so far. */
   ask(projectRoot: string, question: string, to: string | null, args: AskArgs, signal: AbortSignal): Promise<AgentReply>;
+  /** Runs the full agent-to-agent status meeting (the model writes what the agents say to each other) and files it. */
+  runAgents?(projectRoot: string, args: import("./agents.ts").MeetingArgs, signal: AbortSignal): Promise<{ replies: AgentReply[]; filed: string }>;
   /** Saves the chat as a meeting in the Library; resolves the core's confirmation. Aborted when the screen unmounts. */
   save(projectRoot: string, lines: string[], signal: AbortSignal): Promise<string>;
   /** The model the meeting uses, as Settings has it. */
@@ -234,11 +236,16 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
   }, [deps]);
   // Who moderates the next meeting is the user's choice; a meeting keeps the one it started with.
   const [moderator, setModerator] = useState<ModeratorKind>(() => deps.readModerator());
+  // Agent-to-agent: the core's full status meeting lets the agents talk to each other from their own evidence.
+  const [style, setStyle] = useState<"interactive" | "agent-to-agent">(() => deps.runAgents ? "agent-to-agent" : "interactive");
+  const autoMode = style === "agent-to-agent" && Boolean(deps.runAgents);
+  const autoAbort = useRef<AbortController | null>(null);
+  const [autoBusy, setAutoBusy] = useState(false);
   const changeModerator = (kind: ModeratorKind) => {
     setModerator(kind);
     deps.writeModerator(kind);
   };
-  const youModerate = (chat.phase === "idle" ? moderator : chat.moderator) === "user";
+  const youModerate = !autoMode && (chat.phase === "idle" ? moderator : chat.moderator) === "user";
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
   // The question the core refused because the project folder is not on the allowed list yet; it is asked again once allowed.
@@ -313,7 +320,7 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
     deps.voice.cancel();
   }, [deps, flow]);
   // Start, Send and Stop take away the button that had the focus: it goes to the message box, not nowhere.
-  const canType = active && chat.phase === "open" && chat.waiting === null;
+  const canType = active && chat.phase === "open" && chat.waiting === null && !autoBusy;
   useEffect(() => {
     if (canType && (document.activeElement === null || document.activeElement === document.body)) inputRef.current?.focus();
   }, [canType]);
@@ -349,7 +356,7 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
   /** The user's own message or button. */
   const send = (question: string, to: string | null) => {
     const asked = question.trim();
-    if (!asked || flow.busy()) return;
+    if (!asked || flow.busy() || autoBusy) return;
     mic.stop();
     hush();
     setDraft("");
@@ -386,6 +393,32 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
     setError(null);
     setBlocked(null);
     flow.open();
+    if (autoMode && deps.runAgents) {
+      const ac = new AbortController();
+      autoAbort.current = ac;
+      setAutoBusy(true);
+      dispatch({ type: "start", attendees: here, moderator: "agent" });
+      void deps.runAgents(projectRoot, meetingArgs(agents), ac.signal).then(
+        ({ replies, filed }) => {
+          if (autoAbort.current !== ac) return;
+          for (const reply of replies) dispatch({ type: "reply", reply });
+          dispatch({ type: "end" });
+          setSaved({ state: "done", text: filed });
+          flow.close();
+          autoAbort.current = null;
+          setAutoBusy(false);
+        },
+        (e: unknown) => {
+          if (autoAbort.current !== ac) return;
+          autoAbort.current = null;
+          setAutoBusy(false);
+          flow.close();
+          dispatch({ type: "end" });
+          setError(deps.explainError ? deps.explainError(e) : e instanceof Error ? e.message : String(e));
+        },
+      );
+      return;
+    }
     dispatch({ type: "start", attendees: here, moderator });
     // The app's Moderator runs the meeting it opened: it asks every agent in turn, then closes the meeting.
     // The user's own question, Stop voice or Stop cuts the round short, and the meeting then stays open for them.
@@ -411,6 +444,9 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
     hush();
   };
   const end = () => {
+    autoAbort.current?.abort();
+    autoAbort.current = null;
+    setAutoBusy(false);
     flow.close();
     mic.stop();
     hush();
@@ -458,21 +494,33 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
             <h3 className="mt-label">Project</h3>
             <p className="mt-value">{projectRoot ? projectName(projectRoot) : "No project open"}</p>
           </div>
+          {deps.runAgents ? (
+            <div className="mt-card">
+              <h3 className="mt-label">Meeting style</h3>
+              <div className="mt-actions mt-switch" role="group" aria-label="Meeting style">
+                <Chip label="I call agents" active={!autoMode} onClick={() => setStyle("interactive")} />
+                <Chip label="Agent-to-agent" active={autoMode} onClick={() => setStyle("agent-to-agent")} />
+              </div>
+              <p className="mt-hint">{autoMode ? "The app's agents discuss the project from their own evidence; the meeting is filed in the Library automatically." : "You or the Moderator call agents. Nothing runs until you start and ask."}</p>
+            </div>
+          ) : null}
           <div className="mt-card">
             <h3 className="mt-label">Moderator</h3>
-            <div className="mt-actions mt-switch" role="group" aria-label="Who moderates the meeting">
-              <Chip label="Agent" active={moderator === "agent"} onClick={() => changeModerator("agent")} />
-              <Chip label="You" active={moderator === "user"} onClick={() => changeModerator("user")} />
-            </div>
-            <p className="mt-hint">
-              {moderator === "user" ? "You are the Moderator: you open the meeting and call the agents, and the app's Moderator stays silent." : "The app's Moderator runs the meeting: after Start it asks every agent in turn, then closes the meeting. Your own question stops the round and keeps the meeting open."}
-              {chat.phase !== "idle" && moderator !== chat.moderator ? " This applies to the next meeting." : ""}
-            </p>
+            {autoMode ? <p className="mt-hint">The app's Moderator runs the agent-to-agent meeting.</p> : <>
+              <div className="mt-actions mt-switch" role="group" aria-label="Who moderates the meeting">
+                <Chip label="Agent" active={moderator === "agent"} onClick={() => changeModerator("agent")} />
+                <Chip label="You" active={moderator === "user"} onClick={() => changeModerator("user")} />
+              </div>
+              <p className="mt-hint">
+                {moderator === "user" ? "You are the Moderator: you open the meeting and call the agents, and the app's Moderator stays silent." : "The app's Moderator runs the meeting: after Start it asks every agent in turn, then closes the meeting. Your own question stops the round and keeps the meeting open."}
+                {chat.phase !== "idle" && moderator !== chat.moderator ? " This applies to the next meeting." : ""}
+              </p>
+            </>}
           </div>
           {projectRoot && (
             <div className="mt-card">
               <h3 className="mt-label">Agents</h3>
-              <AgentsPanel agents={agents} toneOf={toneOf} disabled={chat.waiting !== null || speaking !== null} onChange={changeAgents} skills={skills} initialAdding={initialAdding} />
+              <AgentsPanel agents={agents} toneOf={toneOf} disabled={chat.waiting !== null || speaking !== null || autoBusy} onChange={changeAgents} skills={skills} initialAdding={initialAdding} />
             </div>
           )}
           <div className="mt-card">
@@ -522,18 +570,18 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
         {chat.phase === "idle" ? (
           <div className="mt-empty">
             <p className="mt-empty-title">The room is ready.</p>
-            <p className="mt-hint">{!projectRoot ? "Open a project to hold a meeting about it." : moderator === "agent" ? "Start the meeting: the Moderator asks every agent in turn, then closes it. Nothing runs before you start." : "Start the meeting, then call an agent by name or ask about its area. Nothing runs before you start."}</p>
-            <Button tone="primary" onClick={start} disabled={!projectRoot}>Start meeting</Button>
+            <p className="mt-hint">{!projectRoot ? "Open a project to hold a meeting about it." : autoMode ? "Start the agent-to-agent meeting: the agents discuss the project from their own evidence, then the meeting is filed in the Library." : moderator === "agent" ? "Start the meeting: the Moderator asks every agent in turn, then closes it. Nothing runs before you start." : "Start the meeting, then call an agent by name or ask about its area. Nothing runs before you start."}</p>
+            <Button tone="primary" onClick={start} disabled={!projectRoot || autoBusy}>{autoMode ? "Start agent-to-agent meeting" : "Start meeting"}</Button>
           </div>
         ) : (
           <div className="mt-log" ref={logRef} role="log" aria-label="Messages">
             <ol className="mt-msgs">
               {chat.messages.map((m, i) => <Message key={m.id} message={m} tone={toneOf(m.speaker)} speaking={i === lastSpoken} />)}
-              {chat.waiting !== null && (
+              {(chat.waiting !== null || autoBusy) && (
                 <li className="mt-msg" data-role="waiting">
-                  {waitingFor !== null && <Avatar name={waitingFor} tone={toneOf(waitingFor)} turn="asked" />}
-                  <span className="mt-typing">{chat.waiting === "the agents" ? "Finding who should answer" : `${chat.waiting} is checking`}<span className="mt-dots" aria-hidden="true"><i /><i /><i /></span></span>
-                  <Button onClick={stopWaiting}>Stop</Button>
+                  {autoBusy ? <Avatar name={MODERATOR} tone={toneOf(MODERATOR)} turn="asked" /> : waitingFor !== null && <Avatar name={waitingFor} tone={toneOf(waitingFor)} turn="asked" />}
+                  <span className="mt-typing">{autoBusy ? "The agents are discussing" : chat.waiting === "the agents" ? "Finding who should answer" : `${chat.waiting} is checking`}<span className="mt-dots" aria-hidden="true"><i /><i /><i /></span></span>
+                  {autoBusy ? <Button onClick={end}>Stop</Button> : <Button onClick={stopWaiting}>Stop</Button>}
                 </li>
               )}
             </ol>
@@ -551,8 +599,8 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
         {open && (
           <footer className="mt-compose">
             <div className="mt-quick" role="group" aria-label="Call an agent">
-              {here.map((name) => <Button key={name} onClick={() => send(STATUS_QUESTION, name)} disabled={chat.waiting !== null}>{`Ask ${name}`}</Button>)}
-              {here.length > 1 && <Button onClick={askEveryone} disabled={chat.waiting !== null}>Ask everyone</Button>}
+              {here.map((name) => <Button key={name} onClick={() => send(STATUS_QUESTION, name)} disabled={chat.waiting !== null || autoBusy}>{`Ask ${name}`}</Button>)}
+              {here.length > 1 && <Button onClick={askEveryone} disabled={chat.waiting !== null || autoBusy}>Ask everyone</Button>}
             </div>
             <div className="mt-form">
               <textarea
@@ -573,11 +621,11 @@ export function MeetingScreen({ active, projectRoot, deps, initialChat = EMPTY_C
               />
               {deps.dictation.available && (
                 // Not the kit's Button: the press must not take the focus from the message box, where Dictation writes.
-                <button type="button" className="st-btn mt-mic" aria-pressed={mic.listening} aria-label="Speak your message: macOS Dictation writes it into the box" disabled={chat.waiting !== null || speaking !== null} onMouseDown={(e) => e.preventDefault()} onClick={mic.toggle}>
+                <button type="button" className="st-btn mt-mic" aria-pressed={mic.listening} aria-label="Speak your message: macOS Dictation writes it into the box" disabled={chat.waiting !== null || speaking !== null || autoBusy} onMouseDown={(e) => e.preventDefault()} onClick={mic.toggle}>
                   {mic.listening ? "Stop" : "Speak"}
                 </button>
               )}
-              <Button tone="primary" onClick={() => send(draft, null)} disabled={chat.waiting !== null || draft.trim() === ""}>Send</Button>
+              <Button tone="primary" onClick={() => send(draft, null)} disabled={chat.waiting !== null || autoBusy || draft.trim() === ""}>Send</Button>
             </div>
             {mic.error && <p className="mt-hint" role="status">{mic.error}</p>}
           </footer>
