@@ -4,7 +4,7 @@
 
 export interface IssueGenerationTarget { provider: "github" | "gitlab"; repo: string }
 export interface IssueGenerationLoop { defaultKey?: string | null }
-export interface IssueGenerationResult { ok?: boolean; summary?: string; code?: string; result?: { created?: number; linked?: number; deferred?: number } }
+export interface IssueGenerationResult { ok?: boolean; summary?: string; code?: string; result?: { created?: number; linked?: number; verified?: number; deferred?: number } }
 export interface IssueGenerationDeps {
   loadLoop(loopId: string): Promise<IssueGenerationLoop | null>;
   target(): IssueGenerationTarget | null;

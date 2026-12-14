@@ -14,7 +14,7 @@ import * as kb from '../../kb/db.mjs';
 import { getSecret } from '../../server/vault.mjs';
 import { findIssueLink, claimIssueLink, completeIssueLink, releaseIssueLink } from '../../kb/issue-source-links.mjs';
 import { buildIssuePlan, validateIssuePlan } from '../issue-plan.mjs';
-import { createIssue, linkIssue, repoOnBoard, parseIssueWrite, IDEM_TTL_MS, NAME } from '../issue-writer.mjs';
+import { createIssue, linkIssue, verifyIssueLink, repoOnBoard, parseIssueWrite, IDEM_TTL_MS, NAME } from '../issue-writer.mjs';
 import { sha256Hex } from '../../core/values.mjs';
 
 export const PLAN_PATH = 'llm-doc/loop/plan/PLAN.md';
@@ -36,6 +36,7 @@ const DEFAULT_DEPS = Object.freeze({
   },
   createIssue,
   linkIssue,
+  verifyLink: verifyIssueLink,
   isOnBoard: repoOnBoard,
   getToken: (userId, provider) => getSecret(kb.getDb(), userId, `${provider}.token`),
   findLink: findIssueLink,
@@ -90,6 +91,7 @@ export async function runIssuesGenerate({ userId, projectId = null, projectRoot 
   let skipped = 0;
   let deferred = 0;
   let linked = 0;
+  let verified = 0;
   const issues = [];
   const numbers = new Map();
   let failure = null;
@@ -150,14 +152,27 @@ export async function runIssuesGenerate({ userId, projectId = null, projectRoot 
       if (!link.body?.alreadyLinked) linked += 1;
     }
   }
+  if (!failure) {
+    for (const g of ordered.filter((x) => x.parent)) {
+      const parentNumber = numbers.get(g.parent);
+      const childNumber = numbers.get(g.id);
+      if (!parentNumber || !childNumber) continue;
+      const check = await d.verifyLink({ provider, repo, parentNumber, childNumber, token });
+      if (check.status !== 200) {
+        failure = { code: check.body?.error?.code ?? 'VERIFY_FAILED', message: check.body?.error?.message ?? 'The parent/child relation could not be verified.' };
+        break;
+      }
+      verified += 1;
+    }
+  }
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
   const summary = failure?.code === 'cancelled'
     ? `Cancelled after ${plural(created, 'issue')}.`
     : failure
       ? `Created ${plural(created, 'issue')} before a failure: ${failure.message}`
-      : `Created ${plural(created, 'issue')}; skipped ${skipped} already filed; linked ${plural(linked, 'child issue')}; ${deferred} left for the next run.`;
+      : `Created ${plural(created, 'issue')}; skipped ${skipped} already filed; linked ${plural(linked, 'child issue')}; verified ${plural(verified, 'link')}; ${deferred} left for the next run.`;
   return {
     ok: !failure, summary, ...(failure ? { code: failure.code } : {}),
-    created, skipped, deferred, linked, issues,
+    created, skipped, deferred, linked, verified, issues,
   };
 }

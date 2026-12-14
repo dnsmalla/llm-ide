@@ -167,7 +167,7 @@ async function readJson(response) {
 }
 
 /** GitHub: resolve the child's numeric provider id, check the existing children, then add the sub-issue. */
-async function linkGithub(w, token) {
+async function linkGithub(w, token, verifyOnly = false) {
   const base = `${API_BASE.github}/repos/${w.repo}/issues`;
   const headers = providerHeaders('github', token);
   const fetchPinned = makePinnedFetch();
@@ -181,8 +181,9 @@ async function linkGithub(w, token) {
     const children = await readJson(childrenRes);
     if (!childrenRes.ok) return providerFailure('github', childrenRes.status, children);
     if (Array.isArray(children) && children.some((c) => c?.id === childId)) {
-      return { status: 200, body: { ok: true, provider: 'github', repo: w.repo, parentNumber: w.parentNumber, childNumber: w.childNumber, alreadyLinked: true } };
+      return { status: 200, body: { ok: true, provider: 'github', repo: w.repo, parentNumber: w.parentNumber, childNumber: w.childNumber, alreadyLinked: true, verified: true } };
     }
+    if (verifyOnly) return { status: 409, body: { error: { code: 'LINK_MISSING', message: 'The GitHub sub-issue relationship is not present.' } } };
     const res = await fetchPinned(`${base}/${w.parentNumber}/sub_issues`, { method: 'POST', headers, body: JSON.stringify({ sub_issue_id: childId }), signal: AbortSignal.timeout(15_000) });
     const data = await readJson(res);
     if (!res.ok) return providerFailure('github', res.status, data);
@@ -193,7 +194,7 @@ async function linkGithub(w, token) {
 }
 
 /** GitLab: resolve both issue IIDs to work-item global IDs, then add the child through the hierarchy mutation. */
-async function linkGitlab(w, token) {
+async function linkGitlab(w, token, verifyOnly = false) {
   const graphql = API_GRAPHQL;
   const headers = providerHeaders('gitlab', token);
   const fetchPinned = makePinnedFetch();
@@ -229,8 +230,9 @@ async function linkGitlab(w, token) {
     }
     const children = (Array.isArray(parent?.widgets) ? parent.widgets : []).flatMap((w) => Array.isArray(w?.children?.nodes) ? w.children.nodes : []);
     if (children.some((c) => c?.id === childId)) {
-      return { status: 200, body: { ok: true, provider: 'gitlab', repo: w.repo, parentNumber: w.parentNumber, childNumber: w.childNumber, alreadyLinked: true } };
+      return { status: 200, body: { ok: true, provider: 'gitlab', repo: w.repo, parentNumber: w.parentNumber, childNumber: w.childNumber, alreadyLinked: true, verified: true } };
     }
+    if (verifyOnly) return { status: 409, body: { error: { code: 'LINK_MISSING', message: 'The GitLab work-item hierarchy relationship is not present.' } } };
     const res = await fetchPinned(graphql, { method: 'POST', headers, body: JSON.stringify({ query: mutation, variables: { id: parentId, childrenIds: [childId] } }), signal: AbortSignal.timeout(15_000) });
     const data = await readJson(res);
     if (!res.ok) return providerFailure('gitlab', res.status, data);
@@ -245,10 +247,15 @@ async function linkGitlab(w, token) {
 }
 
 /** Link an existing child issue under an existing parent. Callers own approval, repository-board checks and mapping. */
-export async function linkIssue({ provider, repo, parentNumber, childNumber, token }) {
+export async function linkIssue({ provider, repo, parentNumber, childNumber, token, verifyOnly = false }) {
   const w = parseIssueLink({ provider, repo, parentNumber, childNumber });
   if (w.error) return { status: 400, body: w };
-  return provider === 'github' ? linkGithub(w, token) : linkGitlab(w, token);
+  return provider === 'github' ? linkGithub(w, token, verifyOnly) : linkGitlab(w, token, verifyOnly);
+}
+
+/** Read back a parent/child relation without changing provider state. */
+export async function verifyIssueLink({ provider, repo, parentNumber, childNumber, token }) {
+  return linkIssue({ provider, repo, parentNumber, childNumber, token, verifyOnly: true });
 }
 
 /**

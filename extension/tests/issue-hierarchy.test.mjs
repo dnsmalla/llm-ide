@@ -96,3 +96,19 @@ test('provider refusals stay typed and do not leak provider text', async () => {
     assert.equal(gl.body.error.code, 'PROVIDER_REJECTED');
   } finally { _setPinnedFetchForTests(null); }
 });
+
+test('verify-only reads the relationship and never adds a missing child', async () => {
+  const seen = [];
+  _setPinnedFetchForTests(async (url, init) => {
+    seen.push({ url, method: init.method ?? 'GET' });
+    if (url === 'https://api.github.com/repos/o/r/issues/9') return json(200, { id: 900 });
+    if (url === 'https://api.github.com/repos/o/r/issues/7/sub_issues?per_page=100') return json(200, []);
+    return json(404, {});
+  });
+  try {
+    const out = await linkIssue({ provider: 'github', repo: 'o/r', parentNumber: 7, childNumber: 9, token: 't', verifyOnly: true });
+    assert.equal(out.status, 409);
+    assert.equal(out.body.error.code, 'LINK_MISSING');
+    assert.equal(seen.some((c) => c.method === 'POST'), false);
+  } finally { _setPinnedFetchForTests(null); }
+});

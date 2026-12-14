@@ -48,6 +48,7 @@ function harness({ board = true, linkFails = false } = {}) {
       if (linkFails) return { status: 502, body: { error: { code: 'PROVIDER_ERROR', message: 'link failed' } } };
       return { status: 200, body: { ok: true, alreadyLinked: false } };
     },
+    verifyLink: async () => ({ status: 200, body: { ok: true, alreadyLinked: true, verified: true } }),
   };
   return { d, mapping, created, links };
 }
@@ -135,4 +136,13 @@ test('the registry task reaches the issue generation adapter', async () => {
   assert.equal(got.projectRoot, '/tmp/p');
   assert.deepEqual(got.args, { provider: 'github', repo: 'o/r' });
   assert.match(out.summary, /Created 2 issues/);
+});
+
+test('a missing provider relationship fails the verify pass after creating issues', async () => {
+  const { d, created } = harness();
+  d.verifyLink = async () => ({ status: 409, body: { error: { code: 'LINK_MISSING', message: 'The parent link is missing.' } } });
+  const out = await runIssuesGenerate({ userId: 'u', projectId: 'p', projectRoot: '/tmp/p', args: { provider: 'github', repo: 'o/r' }, deps: d });
+  assert.equal(out.ok, false);
+  assert.equal(out.code, 'LINK_MISSING');
+  assert.equal(out.created, 4, 'all issues were created before the readback failed');
 });
