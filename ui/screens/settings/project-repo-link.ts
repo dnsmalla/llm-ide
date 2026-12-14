@@ -56,11 +56,14 @@ export function linkFoundRepos(c: RepoConfig, found: readonly FoundRepo[], proje
   for (const f of found) {
     const provider = providerOf(f.host, n.gitlabBaseUrl);
     if (!provider) continue;
+    // A `.`/`..` segment could make the URL name another owner than the one checked below.
+    if (f.repo.split("/").some((seg) => seg === "." || seg === "..")) continue;
     // shortcut: a GitLab instance served under a path prefix (/gitlab) gets a URL without it; fine for issue keys.
     const url = `https://${f.host}/${f.repo}`;
     const key = repoKeyOf(provider, url)?.toLowerCase();
     if (!key) continue;
-    let row = n.saved[provider].find((r) => repoKeyOf(provider, r.url)?.toLowerCase() === key);
+    // Same host too: a self-hosted row must not claim a gitlab.com checkout of the same path.
+    let row = n.saved[provider].find((r) => hostOf(r.url.trim()) === f.host && repoKeyOf(provider, r.url)?.toLowerCase() === key);
     if (!row) {
       const owner = ownerOf(f.repo);
       if (!owner || !trustedOwners(n, provider, f.host).has(owner)) continue;

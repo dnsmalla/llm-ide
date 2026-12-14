@@ -65,3 +65,12 @@ test("an unknown repository under someone else's owner is never added", () => {
   assert.equal(linkFoundRepos(c, planted, ROOT, false), c, "nothing added");
   assert.equal(linkFoundRepos(defaultRepoConfig(), [IIS], ROOT, false).saved.gitlab.length, 0, "no saved repository: nothing is trusted");
 });
+
+test("a saved row on another host is not matched, and dot segments are refused", () => {
+  const c = { ...trusted(), gitlabBaseUrl: "https://gitlab.corp" };
+  c.saved.gitlab = [{ ...c.saved.gitlab[0]!, url: "https://gitlab.corp/grid-devs/x" }];
+  const out = linkFoundRepos(c, [{ path: `${ROOT}/code/x`, host: "gitlab.com", repo: "grid-devs/x" }], ROOT, false);
+  assert.equal(out.saved.gitlab[0]!.clonePath, "", "the gitlab.corp row did not take the gitlab.com checkout");
+  const dots = trusted();
+  assert.equal(linkFoundRepos(dots, [{ path: `${ROOT}/code/e`, host: "gitlab.com", repo: "grid-devs/../evil/x" }], ROOT, false), dots);
+});
