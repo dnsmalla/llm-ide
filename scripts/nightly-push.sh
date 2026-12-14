@@ -45,9 +45,13 @@ fail() {
 
 echo "== nightly push $(date) dry=$DRY =="
 cd "$REPO" || fail "repo not found at $REPO"
+# The gate lives in the pre-push hook; without it this would push main unchecked.
+[ "$(git config core.hooksPath)" = ".githooks" ] || fail "git hooks are not enabled in $REPO (run: make hooks)"
 
 # Refuse while agents/editors are working: the tree must be quiet.
-if pgrep -f "claude" >/dev/null 2>&1 && [ "${LLMIDE_NIGHTLY_ALLOW_CLAUDE:-0}" != "1" ]; then
+# Only a claude CLI counts (`claude …` or `…/claude …`): a bare "claude" pattern also matched ~/.claude paths and
+# other apps' arguments, so the push skipped every night.
+if pgrep -f '(^|/)claude( |$)' >/dev/null 2>&1 && [ "${LLMIDE_NIGHTLY_ALLOW_CLAUDE:-0}" != "1" ]; then
   echo "A claude process is running; skipping tonight (set LLMIDE_NIGHTLY_ALLOW_CLAUDE=1 to override)."
   notify "LLM-IDE nightly push" "Skipped: claude is running"
   exit 0
