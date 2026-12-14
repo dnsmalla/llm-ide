@@ -4,6 +4,7 @@ import { formatBytes } from "../../../kit/src/format.ts";
 import { AddFact } from "../../explorer/memory/ProjectMemoryView.tsx";
 import { saveProjectFact } from "../../explorer/memory/memory-model.ts";
 import { call } from "../core-api.ts";
+import { loadLoops } from "#loop-core/store.ts";
 import { shellBus } from "../../shell/bus";
 import { fileManagerLabel, projectError } from "../project-model.ts";
 import { useEnv, useRefreshOnFocus } from "../context.tsx";
@@ -108,6 +109,15 @@ export default function SelfImprovementSection() {
     setRemoveCheck(null);
     return `Moved ${path} to the Trash.`;
   });
+  const runRegression = () => void run(async () => {
+    const loaded = await loadLoops(fs);
+    if (loaded.kind !== "ok") throw new Error("The loop file could not be read.");
+    const target = loaded.store.loops.find((l) => l.defaultKey === "regression")
+      ?? loaded.store.loops.find((l) => l.config.stages.some((s) => s.kind === "regressionSweep"));
+    if (!target) throw new Error("No Regression loop exists in this project. Create one on the Loop page first.");
+    shellBus.publish({ type: "run-loop", loopId: target.id });
+    return `Started “${target.name}”. Approve its command when the native dialog appears.`;
+  });
   const reveal = (rel: string) => void run(async () => { await action?.run(rel); return null; });
   const problem = draft.title || draft.verify ? checkProblem(draft) : null;
 
@@ -134,6 +144,7 @@ export default function SelfImprovementSection() {
           <div className="st-stack" role="group" aria-label={editing ? "Edit a regression check" : "Add a regression check"}>
             <div className="st-row">
               <span className="st-label st-grow">Regression checks</span>
+              <Button disabled={busy} onClick={runRegression}>{busy ? "Starting…" : "Run Regression"}</Button>
               <Button onClick={() => shellBus.publish({ type: "goto-section", section: "loop" })}>Open Loop</Button>
             </div>
             {latestReport ? (
