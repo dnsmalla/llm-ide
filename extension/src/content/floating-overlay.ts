@@ -20,6 +20,8 @@ window.__llmideFloatingOverlayInjected = true;
 
 const BAR_ID = 'llmide-bar';
 let barEl: HTMLDivElement | null = null;
+// Kept here because a closed shadow root is not reachable from the host element.
+let shadowRoot: ShadowRoot | null = null;
 
 // ── LLM-IDE Toolbar Icon ───────────────────────────────────────────
 // A small cloud icon that appears on the right edge of the screen,
@@ -32,7 +34,9 @@ function buildBar(): void {
   barEl.id = BAR_ID;
 
   const host = barEl;
-  const shadow = host.attachShadow({ mode: 'open' });
+  // Closed, so the meeting page's scripts cannot reach into the bar and click it.
+  const shadow = host.attachShadow({ mode: 'closed' });
+  shadowRoot = shadow;
 
   const style = document.createElement('style');
   style.textContent = `
@@ -112,6 +116,9 @@ function buildBar(): void {
   `;
 
   bar.addEventListener('click', (e) => {
+    // Page scripts can dispatch or call .click() on the bar; only a real user
+    // click may launch the desktop app, or the page could trigger it repeatedly.
+    if (!e.isTrusted) return;
     e.stopPropagation();
     chrome.runtime.sendMessage({ type: MsgType.OPEN_POPUP }).catch(() => {});
   });
@@ -123,12 +130,12 @@ function buildBar(): void {
 
 function showBar(): void {
   if (!barEl) return;
-  const bar = barEl.shadowRoot?.getElementById('llmide-icon');
+  const bar = shadowRoot?.getElementById('llmide-icon');
   bar?.classList.add('visible');
 }
 
 function hideBar(): void {
-  const bar = barEl?.shadowRoot?.getElementById('llmide-icon');
+  const bar = shadowRoot?.getElementById('llmide-icon');
   bar?.classList.remove('visible');
 }
 
