@@ -416,7 +416,7 @@ struct SystemForwardChild {
 
 impl ForwardChild for SystemForwardChild {
     fn try_exited(&mut self) -> Option<i32> {
-        match self.child.try_wait() {
+        match try_reap(&mut self.child) {
             Ok(Some(status)) => Some(exit_code(status)),
             Ok(None) => None,
             // An unreadable status means the child can no longer be watched; report it as gone, not alive.
@@ -427,7 +427,7 @@ impl ForwardChild for SystemForwardChild {
     fn kill(&mut self) {
         // An error here means the child has already exited, which is the state `kill` is meant to reach.
         let _ = self.child.kill();
-        let _ = self.child.wait();
+        reap_blocking(&mut self.child);
         crate::ssh_session::clear_forward(&self.session_file, self.child.id());
     }
 }
@@ -652,6 +652,9 @@ fn spawn_program(
     let mut command = child_command(program, args, askpass);
     command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
     let mut child = command.spawn()?;
+    // Registered at once: a quit during a startup connect runs before any link owns this forward, so only the
+    // registry can end it.
+    register(&child);
     if let Some(stderr) = child.stderr.take() {
         drain_to_sink(stderr);
     }
@@ -1064,6 +1067,21 @@ mod tests {
             assert_eq!(child.try_exited(), None);
             child.kill();
             assert!(child.try_exited().is_some());
+        }
+
+        #[test]
+        fn a_forward_is_registered_at_spawn_and_ended_by_the_exit_signal() {
+            // Only this forward's pid is signalled: the registry is shared with the tests that run other children.
+            let mut child = spawn_program("/bin/sh", &sh("exec sleep 30"), None, &std::env::temp_dir().join("llmide-no-session.json")).unwrap();
+            let pid = child.child.id();
+            assert!(running().contains(&pid), "a forward is not in the registry from its spawn");
+            signal_running(|registered| registered == pid);
+            let until = Instant::now() + Duration::from_secs(10);
+            while child.try_exited().is_none() {
+                assert!(Instant::now() < until, "the signalled forward did not end");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            assert!(!running().contains(&pid), "a reaped forward stayed registered");
         }
     }
 }
