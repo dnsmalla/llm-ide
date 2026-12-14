@@ -11,7 +11,7 @@ import { core } from "../../shell/runtime";
 import { setTheme } from "../../shell/theme.ts";
 import { validateCron } from "../../autotasks/native/cron.ts";
 import { chatRuntime } from "../../chat/surface";
-import { cancelTurn, loadTierRouting, roleRoute } from "../../chat/route";
+import { cancelTurn, loadTierRouting, roleRoute, providerNeedsTools, PROVIDER_TOOLS_OFF_MESSAGE } from "../../chat/route";
 import { claimSession } from "../../chat/surface-sessions";
 import { buildCatalogItems } from "../../chat/slash/items";
 import { assistantText, type AssistantMessage, type ChatState, type Message } from "../../chat/state";
@@ -204,9 +204,16 @@ function agentChatFor(projectRoot: string): AgentChat {
       if (projectStore.getSnapshot().project?.root !== projectRoot) throw new Error("The project changed; run the goal again.");
       const rt = chatRuntime("chat");
       rt.root.current = projectRoot;
+      // Resolve the route before creating the chat: a catalog role with provider tools off must refuse the step, not
+      // leave an empty step chat behind or degrade to a tool-less turn.
+      const route = roleRoute(await loadTierRouting(rt.transport), "loop");
+      if (route && providerNeedsTools(route.provider)) {
+        const catalog = await rt.transport.json<{ settings?: { toolsEnabled?: boolean } }>("GET", "/kb/providers/catalog")
+          .catch(() => null);
+        if (catalog?.settings?.toolsEnabled !== true) throw new Error(PROVIDER_TOOLS_OFF_MESSAGE);
+      }
       const session = await rt.store.createSession({ title, projectId: await projectIdFor(projectRoot), mode: "execute" });
       claimSession("chat", session.id);
-      const route = roleRoute(await loadTierRouting(rt.transport), "loop");
       if (route) routes.set(session.id, route);
       return session.id;
     },

@@ -353,6 +353,10 @@ export function roleRoute(cfg: TierRoutingStatus | null, role: string): { provid
   return tier?.provider && tier.model ? { provider: tier.provider, model: tier.model } : null;
 }
 
+/** Catalog providers run on the adapter, where a tool-using step needs Settings → Providers → Allow tools. */
+export const providerNeedsTools = (provider: string): boolean => provider.startsWith("custom:cat-");
+export const PROVIDER_TOOLS_OFF_MESSAGE = "Provider tools are off. Turn on \"Allow tools on provider models\" in Settings → Providers, or choose a Claude model for the Controller's Loop role.";
+
 const TIER_LABELS: Readonly<Record<string, string>> = { strong: "Strong", standard: "Standard", cheap: "Cheap", decision: "Decision" };
 /** Media tiers name generation models, never chat models: not listed in the chat picker. */
 const MEDIA_TIERS: ReadonlySet<string> = new Set(["image", "video"]);

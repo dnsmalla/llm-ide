@@ -100,8 +100,8 @@ test("the core paths and host commands the engine names are a fixed list", () =>
   const commands = new Set(
     [...all.matchAll(/\b(?:host|invokeHost)(?:<[^>]*>)?\(\s*["']([a-z_]+)["']/g)].map((m) => m[1]),
   );
-  // The two GETs read what the Chat "/" menu and the Library list show: the user's skills and MCP servers.
-  assert.deepEqual([...paths].sort(), ["/auth/me/mcp-plugins", "/auth/me/prefs", "/kb/agent/catalog", "/kb/loop/agent-run", "/kb/routing-tiers"]);
+  // The GETs read what the Chat "/" menu, Library and provider settings show: skills, MCP servers and provider tools.
+  assert.deepEqual([...paths].sort(), ["/auth/me/mcp-plugins", "/auth/me/prefs", "/kb/agent/catalog", "/kb/loop/agent-run", "/kb/providers/catalog", "/kb/routing-tiers"]);
   assert.deepEqual([...commands].sort(), ["get_prefs", "loop_work_root", "set_prefs"]);
 });
 
