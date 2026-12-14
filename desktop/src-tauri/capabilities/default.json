@@ -97,6 +97,7 @@
     "allow-git-diff-hunks",
     "allow-git-stage-hunks",
     "allow-git-stage-all",
+    "allow-git-project-repos",
     "allow-git-discard",
     "allow-git-identity",
     "allow-git-commit",

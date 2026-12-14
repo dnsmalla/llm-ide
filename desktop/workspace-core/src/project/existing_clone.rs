@@ -96,7 +96,7 @@ fn provider_host(provider: &str) -> Option<&'static str> {
 /// The `remote.origin.url` of exactly `git_dir`'s own config; `None` when git fails or there is no origin. The git
 /// dir is pinned and the environment cleared, so a broken `.git` never makes git walk up to a parent repository and
 /// no inherited `GIT_DIR` / `GIT_CONFIG_*` can redirect the read.
-fn origin_url(git_dir: &Path, git: &Path) -> Option<String> {
+pub(crate) fn origin_url(git_dir: &Path, git: &Path) -> Option<String> {
     let out = Command::new(git)
         .arg("--git-dir")
         .arg(git_dir)
@@ -132,7 +132,7 @@ fn has_commit(git_dir: &Path, git: &Path) -> bool {
 
 /// The host and repository path of a remote: `https://[user@]host/path`, `ssh://[user@]host[:port]/path` or
 /// `user@host:path`. The path loses a trailing `/` and `.git`.
-fn split_remote(url: &str) -> Option<(String, String)> {
+pub(crate) fn split_remote(url: &str) -> Option<(String, String)> {
     let (host, path) = if let Some(rest) = url.strip_prefix("https://").or_else(|| url.strip_prefix("ssh://")) {
         let (authority, path) = rest.split_once('/')?;
         let host = authority.rsplit('@').next()?;

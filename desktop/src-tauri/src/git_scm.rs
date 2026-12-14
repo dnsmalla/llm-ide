@@ -27,6 +27,12 @@ pub async fn git_stage_all(stage: bool) -> R<Value> {
     dispatch("git_stage_all", false, json!({"stage": stage})).await
 }
 
+/// The git checkouts already inside the open project (local or the SSH server folder), read from each origin.
+#[tauri::command]
+pub async fn git_project_repos() -> R<Value> {
+    dispatch("git_project_repos", false, json!({})).await
+}
+
 #[tauri::command]
 pub async fn git_discard(paths: Vec<String>) -> R<Value> {
     dispatch("git_discard", false, json!({"paths": paths})).await

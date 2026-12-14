@@ -320,6 +320,7 @@ macro_rules! app_handler {
                 git_scm::git_diff_hunks,
                 git_scm::git_stage_hunks,
                 git_scm::git_stage_all,
+                git_scm::git_project_repos,
                 git_scm::git_discard,
                 git_scm::git_identity,
                 git_scm::git_commit,

@@ -92,6 +92,11 @@ pub fn run(root: &Path, cmd: &str, args: &Value, ask: Ask<'_>, trasher: &dyn Tra
     if !is_git_command(cmd) {
         return unsupported(cmd);
     }
+    // Not about one repository: the checkouts anywhere in the project, so it is answered before `scm_root`.
+    if cmd == "git_project_repos" {
+        let git = crate::git::git_binary().ok_or_else(|| FsError { code: "git_missing", message: "git was not found on PATH".into() })?;
+        return to_value(&crate::project::discover::discover(root, &git));
+    }
     let scm = scm_root(root);
     if is_confirmed_command(cmd) {
         return run_confirmed(&scm, cmd, args, ask, trasher);

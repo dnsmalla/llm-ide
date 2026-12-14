@@ -223,7 +223,7 @@ export const SSH_SHARED_COMMANDS: ReadonlySet<string> = new Set([
   "project_memory", "fs_list_dir", "fs_read_file", "fs_read_image", "fs_read_range", "fs_write_file", "fs_create",
   "fs_rename", "fs_delete", "fs_copy", "fs_watch_start", "fs_watch_set", "fs_watch_stop", "project_search_start",
   "project_search_cancel", "git_status", "git_diff", "git_show", "git_stage", "git_diff_hunks", "git_stage_hunks",
-  "git_stage_all", "git_discard", "git_identity", "git_commit", "git_branches", "git_checkout", "git_create_branch",
+  "git_stage_all", "git_project_repos", "git_discard", "git_identity", "git_commit", "git_branches", "git_checkout", "git_create_branch",
   "git_log", "git_tags", "git_commit_files", "git_commit_diff", "git_branch_delete", "git_tag_create", "git_stash_list",
   "git_stash_push", "git_stash_apply", "git_stash_pop", "git_stash_drop", "git_merge", "git_merge_abort",
   "git_commit_amend", "git_discard_all", "pty_spawn", "pty_write", "pty_resize", "pty_ack", "pty_kill",

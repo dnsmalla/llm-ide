@@ -90,6 +90,7 @@ const COMMANDS: &[&str] = &[
     "git_diff_hunks",
     "git_stage_hunks",
     "git_stage_all",
+    "git_project_repos",
     "git_discard",
     "git_identity",
     "git_commit",
