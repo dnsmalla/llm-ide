@@ -45,10 +45,16 @@ public class LlmIdeChatStore: ObservableObject {
 
     private weak var context: ChatHostContext?
 
-    /// "ask" (the Chat tab) or "execute" (the Execute tab): each is its own chat on the desktop, with its own
-    /// transcript, new-chat and delete. Only "execute" is named on the wire; the default keeps the legacy chat.
+    /// "ask" (the Chat tab), "execute" (the Execute tab), or "duet" (the Duet tab): each is its own chat on the desktop,
+    /// with its own transcript, new-chat and delete. "ask" keeps the legacy default; the other two name their surface.
     public let surface: String
-    private var wireSurface: String? { surface == "execute" ? "execute" : nil }
+    private var wireSurface: String? {
+        switch surface {
+        case "execute": return "execute"
+        case "duet": return "duet"
+        default: return nil
+        }
+    }
 
     public init(context: ChatHostContext, surface: String = "ask") {
         self.context = context
@@ -562,6 +568,13 @@ public class LlmIdeChatStore: ObservableObject {
 @MainActor
 public final class ExecuteChatStore: LlmIdeChatStore {
     public init(context: ChatHostContext) { super.init(context: context, surface: "execute") }
+}
+
+/// The Duet tab's chat: the Hub Agent surface on the phone. The host adds the Hub Agent system instructions and
+/// keeps its transcript separate from Type and Execute.
+@MainActor
+public final class DuetChatStore: LlmIdeChatStore {
+    public init(context: ChatHostContext) { super.init(context: context, surface: "duet") }
 }
 
 extension LlmIdeChatStore: HostEventSink {}

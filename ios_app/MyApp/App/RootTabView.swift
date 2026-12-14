@@ -2,20 +2,21 @@ import SwiftUI
 import SharedProtocol
 
 /// The paired shell: Talk first, a segmented Talk | Type switch (Talk is voice-only research, no text field; Type is the
-/// typed Ask chat), then Work (Execute / Auto Tasks / Loop / Changes behind one segmented switch), History (the last
-/// day of Talk conversations; the desktop's chats are under Settings → Desktop chats) and Settings. The first tab is the landing tab and the only one that
-/// badges when the desktop needs an answer. Work groups the four host-gated screens so the bar never exceeds iOS's five-tab limit
-/// (a sixth would collapse into the system "More" tab).
+/// typed Ask chat), then Work (Execute / Auto Tasks / Loop / Changes behind one segmented switch), Duet (the Hub Agent
+/// surface) and Settings. The first tab is the landing tab; Duet keeps its own chat store and surface. History (the last
+/// day of Talk conversations) and the desktop's chats live under Settings. Work groups the four host-gated screens so
+/// the bar never exceeds iOS's five-tab limit.
 struct RootTabView: View {
     let deviceName: String
     @EnvironmentObject var connection: ConnectionService
     @EnvironmentObject var syncStore: SyncStore
     @EnvironmentObject var llmIdeStore: LlmIdeChatStore
+    @EnvironmentObject var duetStore: DuetChatStore
     @EnvironmentObject var usageStore: UsageStore
     @EnvironmentObject var projectsStore: ProjectsStore
     @EnvironmentObject var connectionStore: ConnectionStore
 
-    enum Tab: Hashable { case chat, work, history, settings }
+    enum Tab: Hashable { case chat, work, duet, settings }
     @State private var selection: Tab = .chat
     @State private var showLiveScanner = false
     /// The Talk server's pairing and turn loop, built once by AppModel (its own store and connection).
@@ -58,9 +59,10 @@ struct RootTabView: View {
                     .tag(Tab.work)
             }
 
-            NavigationStack { TalkHistoryView(talk: talk) }
-                .tabItem { Label("History", systemImage: "clock.arrow.circlepath") }
-                .tag(Tab.history)
+            NavigationStack { DuetView() }
+                .tabItem { Label("Duet", systemImage: "sparkles") }
+                .badge(TalkHubView.typeNeedsAnswer(duetStore) ? 1 : 0)
+                .tag(Tab.duet)
 
             NavigationStack { SettingsView() }
                 .tabItem { Label("Settings", systemImage: selection == .settings ? "gearshape.fill" : "gearshape") }

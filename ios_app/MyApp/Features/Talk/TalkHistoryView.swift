@@ -1,7 +1,7 @@
 import SwiftUI
 import SharedProtocol
 
-/// The History tab: the Talk conversations on the Talk server (surface "talk") from the last day, newest first, grouped
+/// The Talk history screen, now under Settings: the Talk conversations on the Talk server (surface "talk") from the last day, newest first, grouped
 /// into Today and Yesterday. The server deletes Talk sessions after one day (`sweepOldTalkSessions`), so this list is
 /// the whole history. Swipe to delete, pull to refresh, tap for a read-only transcript. It lists and reads over the
 /// Talk connection and never changes where Talk speaks to.

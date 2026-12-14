@@ -16,6 +16,7 @@ final class AppModel: ObservableObject {
     let talk: TalkService
     let llmIdeStore: LlmIdeChatStore
     let executeStore: ExecuteChatStore
+    let duetStore: DuetChatStore
     let usageStore: UsageStore
     let projectsStore: ProjectsStore
     let syncStore = SyncStore()
@@ -31,6 +32,7 @@ final class AppModel: ObservableObject {
         PushRegistrar.shared.connection = connection
         llmIdeStore = LlmIdeChatStore(context: connection)
         executeStore = ExecuteChatStore(context: connection)
+        duetStore = DuetChatStore(context: connection)
         usageStore = UsageStore(connection: connection)
         projectsStore = ProjectsStore(connection: connection, connectionStore: connectionStore)
         tasksStore = TasksStore(context: connection)
@@ -61,6 +63,7 @@ extension View {
             .environmentObject(model.connection)
             .environmentObject(model.llmIdeStore)
             .environmentObject(model.executeStore)
+            .environmentObject(model.duetStore)
             .environmentObject(model.usageStore)
             .environmentObject(model.projectsStore)
             .environmentObject(model.syncStore)
