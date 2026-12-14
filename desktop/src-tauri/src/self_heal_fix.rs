@@ -828,17 +828,24 @@ pub fn apply_in(main: &Path, dir: &Path, run_id: &str, patch_id: &str, confirm: 
     if let Some(p) = files.iter().find(|p| protected(p)) {
         return Err(format!("This proposal changes {p}, which a fix may not change, so it cannot be applied."));
     }
-    if !files.is_empty() {
+    // Run again after the dialog: it can stay open while the user edits a touched file.
+    let refuse_if_dirty = || -> Result<(), String> {
+        if files.is_empty() {
+            return Ok(());
+        }
         let mut args = vec!["status", "--porcelain", "--"];
         args.extend(files.iter().map(String::as_str));
         let dirty = String::from_utf8_lossy(&git(main, &args, None)?).lines().filter(|l| !l.is_empty()).count();
         if dirty > 0 {
             return Err(format!("Commit or stash your changes to {dirty} file(s) this fix touches, then Apply again."));
         }
-    }
+        Ok(())
+    };
+    refuse_if_dirty()?;
     if !confirm(&files) {
         return Err("Not applied: the Apply dialog was cancelled or could not be shown. Nothing changed in your checkout.".into());
     }
+    refuse_if_dirty()?;
     // Reported, not blocked: the tree after Apply is then not the tree that passed the regression check.
     let drifted = text(git(main, &["rev-parse", "HEAD"], None)?) != text(git(&wt, &["rev-parse", "HEAD"], None)?)
         || !text(git(main, &["status", "--porcelain", "--untracked-files=no"], None)?).is_empty();
@@ -1188,6 +1195,23 @@ mod tests {
         mark_passed(&dir, &d.patch_id);
         std::fs::write(main.join("extension/server.mjs"), "export const v = 9;\n").unwrap();
         let e = apply_in(&main, &dir, RUN, &d.patch_id, yes).unwrap_err();
+        assert!(e.contains("Commit or stash your changes to 1 file(s)"), "{e}");
+        assert_eq!(std::fs::read_to_string(main.join("extension/server.mjs")).unwrap(), "export const v = 9;\n");
+        let _ = remove_in(&main, &dir, RUN);
+        let _ = std::fs::remove_dir_all(main.parent().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn apply_rechecks_for_edits_made_while_the_dialog_is_open() {
+        let (main, dir) = checkout("apply-dialog-edit", 0);
+        let (_wt, id) = passed_fix(&main, &dir);
+        let e = apply_in(&main, &dir, RUN, &id, |_| {
+            // The user edits the touched file while the dialog is still open, then confirms.
+            std::fs::write(main.join("extension/server.mjs"), "export const v = 9;\n").unwrap();
+            true
+        })
+        .unwrap_err();
         assert!(e.contains("Commit or stash your changes to 1 file(s)"), "{e}");
         assert_eq!(std::fs::read_to_string(main.join("extension/server.mjs")).unwrap(), "export const v = 9;\n");
         let _ = remove_in(&main, &dir, RUN);
