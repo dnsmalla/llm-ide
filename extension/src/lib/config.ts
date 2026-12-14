@@ -143,18 +143,43 @@ export function setSession(next: { accessToken: string; refreshToken: string; us
   emitSessionChange();
 }
 
-export function clearSession(): void {
+// `force` is for user-initiated sign-out only. Any other caller may be a
+// panel whose refresh token was refused while another panel has already
+// rotated and stored a new one; deleting unconditionally would wipe that.
+export function clearSession(options: { force?: boolean } = {}): void {
+  const held = session.refreshToken;
   session.accessToken = null;
   session.refreshToken = null;
   session.user = null;
   // Mirror setSession — clearing the session also clears the backoff
   // so the next login attempt is unimpeded.
   _refreshFailedAt = 0;
-  chrome.storage?.local?.remove(REFRESH_KEY).catch(() => {});
+  // Fire-and-forget: the in-memory session is already cleared above.
+  (async () => {
+    if (!options.force) {
+      // A panel holding no token must not delete one another panel stored.
+      if (!held) return;
+      const r = await chrome.storage?.local?.get(REFRESH_KEY);
+      if (r?.[REFRESH_KEY] !== held) return;
+    }
+    await chrome.storage?.local?.remove(REFRESH_KEY);
+  })().catch(() => {});
   emitSessionChange();
 }
 
-let _refreshPromise: Promise<string | null> | null = null;
+// Outcome of one refresh attempt. Only 'rejected' (the server definitively
+// refused the refresh token) may make authFetch drop the session; 'unavailable'
+// (network, 5xx, 429, backoff) keeps it, because the token is still valid.
+type RefreshOutcome = 'ok' | 'rejected' | 'unavailable';
+interface RefreshResult {
+  token: string | null;
+  outcome: RefreshOutcome;
+}
+
+// Carries the result inside the promise, so each caller reads the outcome of
+// the attempt it awaited rather than a module-level value a later refresh may
+// have overwritten.
+let _refreshPromise: Promise<RefreshResult> | null = null;
 // Remember the last failed-refresh timestamp.  When the refresh
 // endpoint returns 401 (token revoked, expired, or invalidated) we
 // short-circuit any subsequent 401 retries for REFRESH_BACKOFF_MS
@@ -164,39 +189,85 @@ let _refreshFailedAt = 0;
 const REFRESH_BACKOFF_MS = 30_000;
 const REFRESH_TIMEOUT_MS = 10_000;
 
-async function refreshAccessToken(): Promise<string | null> {
-  if (!session.refreshToken) return null;
-  if (_refreshPromise) return _refreshPromise;
-  if (_refreshFailedAt && Date.now() - _refreshFailedAt < REFRESH_BACKOFF_MS) {
+async function readStoredRefreshToken(): Promise<string | null> {
+  try {
+    const r = await chrome.storage?.local?.get(REFRESH_KEY);
+    const tok = r?.[REFRESH_KEY];
+    return typeof tok === 'string' && tok ? tok : null;
+  } catch {
     return null;
   }
-  const url = await getServerUrl();
-  _refreshPromise = (async () => {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), REFRESH_TIMEOUT_MS);
-    try {
-      const r = await fetch(`${url}/auth/refresh`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refreshToken: session.refreshToken }),
-        signal: ctrl.signal,
-      });
-      if (!r.ok) {
-        _refreshFailedAt = Date.now();
-        return null;
-      }
-      const data = await r.json();
-      session.accessToken = data.accessToken;
-      session.refreshToken = data.refreshToken;
-      chrome.storage?.local?.set({ [REFRESH_KEY]: data.refreshToken }).catch(() => {});
-      _refreshFailedAt = 0;
-      emitSessionChange();
-      return data.accessToken;
-    } catch {
+}
+
+// Another side panel may have rotated the refresh token and stored it.
+// Using our older in-memory copy would be refused and could trip the
+// server's reuse detection, so prefer the stored value.
+async function adoptStoredRefreshToken(): Promise<void> {
+  const stored = await readStoredRefreshToken();
+  if (stored && stored !== session.refreshToken) session.refreshToken = stored;
+}
+
+async function postRefresh(url: string): Promise<RefreshResult> {
+  const sent = session.refreshToken;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), REFRESH_TIMEOUT_MS);
+  try {
+    const r = await fetch(`${url}/auth/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken: sent }),
+      signal: ctrl.signal,
+    });
+    // /auth/refresh answers 401 for an unknown/expired/revoked token and 403
+    // for a disabled account (core/errors.mjs); everything else is transient.
+    if (r.status === 401 || r.status === 403) {
       _refreshFailedAt = Date.now();
-      return null;
+      return { token: null, outcome: 'rejected' };
+    }
+    const data = await r.json().catch(() => null);
+    const accessToken = data?.accessToken;
+    const refreshToken = data?.refreshToken;
+    if (!r.ok || typeof accessToken !== 'string' || !accessToken || typeof refreshToken !== 'string' || !refreshToken) {
+      _refreshFailedAt = Date.now();
+      return { token: null, outcome: 'unavailable' };
+    }
+    session.accessToken = accessToken;
+    session.refreshToken = refreshToken;
+    chrome.storage?.local?.set({ [REFRESH_KEY]: refreshToken }).catch(() => {});
+    _refreshFailedAt = 0;
+    emitSessionChange();
+    return { token: accessToken, outcome: 'ok' };
+  } catch {
+    _refreshFailedAt = Date.now();
+    return { token: null, outcome: 'unavailable' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function refreshAccessTokenResult(): Promise<RefreshResult> {
+  if (!session.refreshToken) return { token: null, outcome: 'unavailable' };
+  if (_refreshPromise) return _refreshPromise;
+  if (_refreshFailedAt && Date.now() - _refreshFailedAt < REFRESH_BACKOFF_MS) {
+    return { token: null, outcome: 'unavailable' };
+  }
+  // Assign the shared promise before any await: a second caller arriving
+  // during getServerUrl() must join this refresh, not start another POST.
+  _refreshPromise = (async (): Promise<RefreshResult> => {
+    try {
+      const url = await getServerUrl();
+      await adoptStoredRefreshToken();
+      const refused = session.refreshToken;
+      const first = await postRefresh(url);
+      if (first.outcome !== 'rejected') return first;
+      // Refused: another panel may have rotated the token while we were
+      // waiting. Retry once with the stored value, never more, so a truly
+      // revoked token cannot loop.
+      const stored = await readStoredRefreshToken();
+      if (!stored || stored === refused) return first;
+      session.refreshToken = stored;
+      return await postRefresh(url);
     } finally {
-      clearTimeout(timer);
       // Defer the null-out one microtask. Without this, the
       // `finally` runs BEFORE the awaiter of _refreshPromise resumes —
       // a parallel `authFetch` reading `if (_refreshPromise && …)`
@@ -211,6 +282,11 @@ async function refreshAccessToken(): Promise<string | null> {
     }
   })();
   return _refreshPromise;
+}
+
+// Token-only view for loadStoredSession, which does not act on the outcome.
+async function refreshAccessToken(): Promise<string | null> {
+  return (await refreshAccessTokenResult()).token;
 }
 
 interface AuthFetchInit extends RequestInit {
@@ -347,15 +423,17 @@ export async function authFetch(input: string, init: AuthFetchInit = {}): Promis
     breakerRecordSuccess();
   }
   if (r.status === 401 && !init.noRetry && session.refreshToken) {
-    const fresh = await refreshAccessToken();
-    if (fresh) {
+    const refreshed = await refreshAccessTokenResult();
+    if (refreshed.token) {
       const retry = withTimeout({ ...init, noRetry: true });
       try {
-        r = await fetch(input, attach(retry.init, fresh));
+        r = await fetch(input, attach(retry.init, refreshed.token));
       } finally {
         retry.cleanup();
       }
-    } else {
+    } else if (refreshed.outcome === 'rejected') {
+      // Only a definite refusal ends the session. A transient failure keeps
+      // it; the caller just sees the 401 as before.
       clearSession();
     }
   }
@@ -412,7 +490,9 @@ export async function apiLogout(allDevices = false): Promise<void> {
     noRetry: true,
   };
   await authFetch(`${url}/auth/logout`, init).catch(() => {});
-  clearSession();
+  // The user chose to sign out, so the stored token goes even if another
+  // panel stored a different one meanwhile.
+  clearSession({ force: true });
 }
 
 export async function apiWellKnown(): Promise<GetAuthWellKnownResponse200> {
