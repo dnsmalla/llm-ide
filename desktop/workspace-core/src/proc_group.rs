@@ -119,6 +119,25 @@ pub fn stop_group(child: &mut Child, grace: Duration) {
     let _ = child.kill();
 }
 
+/// Forced end of the whole tree rooted at `pid` (Windows: `taskkill /T /F`). It does NOT reap the root, and the
+/// caller still kills the leader itself. The system copy of taskkill is run by its absolute path, never one found on
+/// PATH, because this runs next to untrusted repos.
+#[cfg(not(unix))]
+pub fn end_tree(pid: u32) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+    let taskkill = std::path::PathBuf::from(root).join("System32").join("taskkill.exe");
+    let pid_text = pid.to_string();
+    let _ = Command::new(taskkill)
+        .args(["/PID", pid_text.as_str(), "/T", "/F"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .status();
+}
+
 #[cfg(windows)]
 mod win {
     use std::io;

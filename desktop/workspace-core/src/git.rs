@@ -215,18 +215,7 @@ pub(crate) fn kill_tree(child: &mut std::process::Child) {
     crate::proc_group::stop_group(child, Duration::ZERO);
     #[cfg(not(unix))]
     {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
-        let taskkill = PathBuf::from(root).join("System32").join("taskkill.exe");
-        let pid = child.id().to_string();
-        let _ = Command::new(taskkill)
-            .args(["/PID", pid.as_str(), "/T", "/F"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .creation_flags(CREATE_NO_WINDOW)
-            .status();
+        crate::proc_group::end_tree(child.id());
         let _ = child.kill();
     }
 }

@@ -614,22 +614,10 @@ fn end_process(pid: u32) {
     unsafe { libc::kill(pid as libc::pid_t, libc::SIGTERM) };
 }
 
-/// Forced end of the child's whole tree, as `kill_tree` in desktop/workspace-core/src/git.rs does (that crate
-/// cannot be called from here: it takes a `&mut Child`). taskkill is run by its system path, never from PATH.
+/// Forced end of the child's whole tree.
 #[cfg(windows)]
 fn end_process(pid: u32) {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
-    let taskkill = std::path::PathBuf::from(root).join("System32").join("taskkill.exe");
-    let pid_text = pid.to_string();
-    let _ = Command::new(taskkill)
-        .args(["/PID", pid_text.as_str(), "/T", "/F"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .creation_flags(CREATE_NO_WINDOW)
-        .status();
+    llmide_workspace_core::proc_group::end_tree(pid);
 }
 
 /// Polls the child until it exits. At `deadline` the child is killed and reaped, and `TimedOut` is returned.
