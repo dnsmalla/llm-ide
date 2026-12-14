@@ -20,6 +20,7 @@ import {
 } from "./issues-model.ts";
 import { issuesLoadError, loadIssuePages, mergePaging, pagingNote, type PagingProgress, type PagingResult } from "./issue-paging.ts";
 import { inScope, missingChoices, projectRepoChoices, resolveScope, syncRepos, unlinkedProjectNote, type SyncOutcome } from "./repo-scope.ts";
+import { useProjectRepoLink } from "./use-project-repo-link.ts";
 import { inSshMode } from "../shell/host.ts";
 import "./issues.css";
 import { readRepoConfig } from "../settings/repo-config.ts";
@@ -87,7 +88,9 @@ export function IssuesScreen({ active, projectRoot, deps }: SectionProps & { dep
   const abortRef = useRef<AbortController | null>(null);
   // Re-read when the screen opens or the project changes, so a repository added in Settings shows without a restart.
   // Only the repositories cloned inside the open project: another project's issues never show here.
-  const projectRepos = useMemo(() => projectRepoChoices(readRepoConfig(), projectRoot, inSshMode()), [active, projectRoot]);
+  // Checkouts already inside the project are linked first; the list is re-read once they are known.
+  const foundRepos = useProjectRepoLink(active, projectRoot);
+  const projectRepos = useMemo(() => projectRepoChoices(readRepoConfig(), projectRoot, inSshMode(), foundRepos), [active, projectRoot, foundRepos]);
   const choices = projectRepos.choices;
   const unlinked = projectRepos.unlinked;
   const scope = useMemo(() => resolveScope(choices, repoKey), [choices, repoKey]);

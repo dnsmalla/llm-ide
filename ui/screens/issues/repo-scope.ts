@@ -2,7 +2,7 @@
 // everything else is derived here: the provider is the repository's own, a single repository needs no picker, and
 // "All repositories" appears only when there are several. Pure, so node tests it.
 import type { RepoConfig, SavedRepo } from "../settings/repo-config.ts";
-import { linkedFolderOf } from "../../kit/src/repo.ts";
+import { linkedFolderOf, repoPathOf } from "../../kit/src/repo.ts";
 import { repoMatches, repoSlug } from "./issues-model.ts";
 
 export type Provider = "github" | "gitlab";
@@ -45,9 +45,13 @@ export interface ProjectRepos {
  * The saved repositories cloned inside the open project (Settings → Repositories → Clone links them; in ssh mode only a
  * clone on the server counts, as for Auto Tasks). No open project keeps every saved repository.
  */
-export function projectRepoChoices(cfg: RepoConfig, projectRoot: string | null, ssh: boolean): ProjectRepos {
+export function projectRepoChoices(cfg: RepoConfig, projectRoot: string | null, ssh: boolean, foundRepos: readonly string[] = []): ProjectRepos {
   if (projectRoot === null) return { choices: repoChoices(cfg), unlinked: false };
-  const choices = repoChoices(cfg, (r) => linkedFolderOf(r, ssh, projectRoot) !== null);
+  // `foundRepos`: the repository paths of the checkouts the host found inside this project (project-repo-link.ts).
+  // They count without moving a saved repo's single local clone path away from another project.
+  const found = new Set(foundRepos.map((r) => r.toLowerCase()));
+  const isFound = (r: SavedRepo) => found.size > 0 && found.has((repoPathOf(r.url) ?? "").toLowerCase());
+  const choices = repoChoices(cfg, (r) => linkedFolderOf(r, ssh, projectRoot) !== null || isFound(r));
   return { choices, unlinked: choices.length === 0 };
 }
 

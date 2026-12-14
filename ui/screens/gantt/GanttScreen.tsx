@@ -8,6 +8,7 @@ import type { SectionProps } from "../shell/sections";
 import { issueOpenUrl, labelOptions, type Issue } from "../issues/issues-model.ts";
 import { pagingNote, type PagingProgress, type PagingResult } from "../issues/issue-paging.ts";
 import { inScope, missingChoices, projectRepoChoices, resolveScope, syncRepos, unlinkedProjectNote } from "../issues/repo-scope.ts";
+import { useProjectRepoLink } from "../issues/use-project-repo-link.ts";
 import { inSshMode } from "../shell/host.ts";
 import { IssueDetail, gitlabOriginFromConfig } from "../issues/IssueDetail.tsx";
 import { readRepoConfig } from "../settings/repo-config.ts";
@@ -88,7 +89,9 @@ export function GanttScreen({ active, projectRoot, deps }: SectionProps & { deps
   const [shiftFailure, setShiftFailure] = useState<{ row: GanttRow; days: number; message: string; dropped: number } | null>(null);
   // Re-read when the screen opens or the project changes, so a repository added in Settings shows without a restart.
   // Only the repositories cloned inside the open project: another project's issues never show here.
-  const projectRepos = useMemo(() => projectRepoChoices(readRepoConfig(), projectRoot, inSshMode()), [active, projectRoot]);
+  // Checkouts already inside the project are linked first; the list is re-read once they are known.
+  const foundRepos = useProjectRepoLink(active, projectRoot);
+  const projectRepos = useMemo(() => projectRepoChoices(readRepoConfig(), projectRoot, inSshMode(), foundRepos), [active, projectRoot, foundRepos]);
   const choices = projectRepos.choices;
   const unlinked = projectRepos.unlinked;
   const repoScope = useMemo(() => resolveScope(choices, repoKey), [choices, repoKey]);
