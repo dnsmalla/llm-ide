@@ -2,6 +2,8 @@
 
 The desktop host keeps the two secrets the Node core needs in the operating
 system's credential store and hands them to the sidecar through its environment.
+Two more entries in the same store are covered on this page: the local login has
+its own section below, and the saved repository token is described under Behaviour.
 Code: `desktop/src-tauri/src/secrets.rs`.
 
 | Secret | Env var for the sidecar | Stored account |
@@ -23,8 +25,13 @@ CSPRNG, hex encoded (64 chars; the server requires at least 32).
 - The secrets reach the sidecar via `Command::env` only: never argv, never logged
   (`Secrets` has a redacted `Debug`; errors never include values).
 - The webview cannot read the JWT secret or the vault key: no command returns
-  them. The one other keychain entry, the local login, is covered below; the
-  webview can get its refresh token but never its password.
+  them. The other keychain entries are the local login, covered below, and a
+  saved repository token: the GitHub or GitLab token saved in Settings →
+  Repositories is kept under `repo-token:github` or `repo-token:gitlab`
+  (`desktop/src-tauri/src/repo_token.rs`). The host gives it to a local or SSH
+  core whose vault lacks it, and Clear token in Settings empties the keychain
+  copy too. The webview can get the local login's refresh token but never its
+  password, and never a repository token.
 - An adopted server on :3456 keeps its own environment; the host only supplies
   secrets to a sidecar it spawns.
 

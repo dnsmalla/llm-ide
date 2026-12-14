@@ -10,7 +10,7 @@ brew install node                                   # must be v22 or newer
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh   # then open a new shell
 # Claude CLI: https://docs.claude.com/en/docs/claude-code/quickstart, then `claude login`
 
-# 1. Clone the repo (with submodules: graph-kit, .skills)
+# 1. Clone the repo (with submodules: graph-kit, .skills, loop-kit)
 git clone --recurse-submodules git@github.com:dnsmalla/llm-ide.git
 cd llm-ide
 
@@ -75,19 +75,22 @@ Xcode is optional: it is needed for the iPhone app (a physical device), `make te
 ```
 
 This ensures:
-- ✅ Node dependencies installed (`npm install` in extension/)
+
+- ✅ Node dependencies installed (`npm ci` in extension/)
 - ✅ Native modules rebuilt (better-sqlite3, etc.)
 - ✅ Claude CLI verified
 - ✅ Git hooks enabled
+- ✅ Submodules updated (graph-kit, loop-kit, .skills)
+- ✅ Desktop, ui/kit and graph-kit/web dependencies installed, and the desktop core staged
 
 ---
 
-## Why `npm install` is needed
+## Why `npm ci` is needed
 
 - `node_modules/` is in `.gitignore` (correct practice)
 - Only `package-lock.json` is committed
-- `package-lock.json` tells `npm install` what exact versions to download
-- Without running `npm install`, you get: **"module not found"** errors
+- `package-lock.json` tells `npm ci` what exact versions to download
+- Without running `npm ci`, you get: **"module not found"** errors
 
 ---
 
@@ -96,7 +99,7 @@ This ensures:
 | Task | Command |
 |------|---------|
 | Full setup | `./setup.sh` |
-| Just install deps | `cd extension && npm install` |
+| Just install deps | `cd extension && npm ci` |
 | Start Node server | `cd extension && npm run server` |
 | Run desktop app | `cd desktop && npm run tauri dev` |
 | Run tests | `cd extension && npm test` |

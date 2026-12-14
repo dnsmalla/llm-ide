@@ -45,11 +45,11 @@ This section provides comprehensive guidance for using Auto Tasks and configurin
    - Time: 5 minutes
 
 3. **Understand why only one provider can be active**
-   - Read: [Configure GitHub & GitLab](configure-github-gitlab.md#understanding-provider-exclusivity)
+   - Read: [Configure GitHub & GitLab](configure-github-gitlab.md#two-providers-one-primary)
    - Time: 3 minutes
 
 4. **Switch from GitHub to GitLab**
-   - Read: [Configure GitHub & GitLab](configure-github-gitlab.md#switching-providers)
+   - Read: [Configure GitHub & GitLab](configure-github-gitlab.md#switching-the-primary-provider)
    - Time: 2 minutes
 
 5. **Rotate my repository token**

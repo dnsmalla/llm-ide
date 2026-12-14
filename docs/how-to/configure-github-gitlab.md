@@ -1,48 +1,35 @@
 # Configure GitHub & GitLab
 
-LLM-IDE supports both GitHub and GitLab, but enforces **mutual exclusivity**: only one provider can be active at a time across all features (Issues, Gantt, Auto Tasks, Code Workflows).
+LLM-IDE supports both GitHub and GitLab. Each provider has its own access token, and both can be saved at once. When both are saved, one is chosen as the **primary provider**, which Issues, Gantt and code workflows use.
 
-This guide explains how to choose a provider, configure credentials, and switch between them.
+This guide explains how to save credentials, add repositories and choose the primary provider.
 
 ## Quick Start
 
 ### For GitHub Users
 
-1. **Settings → GitHub**
-2. Enter organization/project name (e.g., `acme/web-app`)
-3. Paste your GitHub Personal Access Token (PAT)
-4. Enter the local clone path
-5. Click **Verify & Save**
-6. GitHub automatically becomes your primary provider; GitLab deactivates
+1. **Settings → Repositories**, then the **GitHub** tab
+2. Paste your GitHub Personal Access Token (PAT) into **Access Token** and click **Save token**
+3. Click **Check token** to confirm GitHub accepts it
+4. Under **Repositories**, click **Add repository** and enter `acme/web-app` or the full URL
+5. Click outside the URL field: LLM-IDE clones the repository into the project's `code/` folder and imports its open issues (this needs a project with a `code/` folder)
+6. If you also use GitLab, tick **Set as primary provider** on the tab you want primary (the checkbox appears once both tokens are saved)
 
 ### For GitLab Users
 
-1. **Settings → GitLab**
-2. Enter group/project path (e.g., `mygroup/subgroup/project`)
-3. Paste your GitLab Personal Access Token
-4. Enter the local clone path
-5. Click **Verify & Save**
-6. GitLab automatically becomes your primary provider; GitHub deactivates
+1. **Settings → Repositories**, then the **GitLab** tab
+2. For a self-hosted GitLab, set **Instance URL** first (the default is `https://gitlab.com`)
+3. Paste your GitLab Personal Access Token into **Access Token** and click **Save token**
+4. Click **Check token** to confirm GitLab accepts it
+5. Under **Repositories**, click **Add repository** and enter `mygroup/subgroup/project` or the full URL
+6. Click outside the URL field: LLM-IDE clones the repository into `code/` and imports its open issues. If you also use GitHub, tick **Set as primary provider** on the tab you want primary (shown once both tokens are saved)
 
-## Understanding Provider Exclusivity
+## Two Providers, One Primary
 
-Why only one provider? Because:
+Each provider has its own token, and both can be saved at once. When both are saved, the **Set as primary provider** checkbox chooses the primary provider. The checkbox is not shown while only one token is saved.
 
-- **Unified workflow** — Issues, Gantt, and Auto Tasks all talk to one repo backend
-- **Reduced complexity** — No ambiguity about which provider to create issues in
-- **Clear permissions** — Only one set of credentials needs auditing
-- **Consistent state** — Plan tasks dispatch to one place, avoiding duplicates
-
-### What This Means
-
-| Scenario | Behavior |
-|----------|----------|
-| GitHub configured, GitLab enabled | GitHub deactivates automatically |
-| Both configured, switching to GitLab | GitHub repos/projects hide; GitLab shows |
-| Auto Tasks running on GitHub | Can't add GitLab during a run |
-| Gantt view active | Uses active provider (GitHub/GitLab) |
-
-**No data is deleted** — configurations persist; they're just hidden.
+- Ticking **Set as primary provider** on one tab unticks it on the other.
+- **Clear token** removes only that provider's token. The other provider and the saved repositories stay.
 
 ## GitHub Setup
 
@@ -75,25 +62,20 @@ Recommended scopes for most users:
 
 1. Click **Generate token**
 2. **Copy immediately** — GitHub won't show it again
-3. Paste into LLM-IDE **Settings → GitHub → API Token**
-4. Click **Verify & Save**
+3. Paste into LLM-IDE **Settings → Repositories → GitHub → Access Token**
+4. Click **Save token**
+5. Click **Check token**
 
 ### Verify Your Configuration
 
-After saving, LLM-IDE will:
+After **Save token**, the GitHub tab shows **Connected · github.com**. **Check token** asks GitHub whether the token works and names the account it belongs to. Repository clones go to `code/<repo>` in the project.
 
-1. Check token validity
-2. Fetch your available repositories
-3. Verify the local clone path exists
-4. Show success/error message
-
-**If verification fails:**
+**If Check token fails:**
 
 | Error | Fix |
 |-------|-----|
 | "Invalid token" | Check token is copied correctly; regenerate if expired |
 | "Repo not found" | Verify org/project name (case-sensitive); ensure token has `repo` scope |
-| "Clone path doesn't exist" | Ensure the local directory exists and is readable |
 | "Permission denied" | Check token has required scopes; ensure you have access to the repo |
 
 ### GitHub Integration Points
@@ -135,8 +117,8 @@ GitHub recommends rotating tokens every 90 days:
 2. Find your "LLM-IDE" token
 3. Click **Regenerate token**
 4. Copy the new token
-5. Update LLM-IDE **Settings → GitHub → API Token**
-6. Click **Verify & Save**
+5. Update LLM-IDE **Settings → Repositories → GitHub → Access Token**
+6. Click **Save token**, then **Check token**
 7. Return to GitHub and delete the old token
 
 ## GitLab Setup
@@ -175,25 +157,20 @@ Recommended scopes:
 
 1. Click **Create personal access token**
 2. **Copy immediately** — GitLab won't show it again
-3. Paste into LLM-IDE **Settings → GitLab → API Token**
-4. Click **Verify & Save**
+3. Paste into LLM-IDE **Settings → Repositories → GitLab → Access Token**
+4. Click **Save token**
+5. Click **Check token**
 
 ### Verify Your Configuration
 
-After saving, LLM-IDE will:
+After **Save token**, the GitLab tab shows **Connected** with your instance host. **Check token** asks GitLab whether the token works. It needs an `https://` Instance URL. Repository clones go to `code/<repo>` in the project.
 
-1. Check token validity
-2. Fetch your available projects
-3. Verify the local clone path
-4. Show success/error message
-
-**If verification fails:**
+**If Check token fails:**
 
 | Error | Fix |
 |-------|-----|
 | "Invalid token" | Regenerate token; copy carefully |
 | "Project not found" | Use full path: `group/subgroup/project` (not just project name) |
-| "Clone path doesn't exist" | Create the directory and ensure it's readable |
 | "Access denied" | Ensure you're a member of the project; token has `api` scope |
 
 ### GitLab Integration Points
@@ -234,41 +211,16 @@ GitLab recommends rotating tokens every 90 days:
 2. Find your "LLM-IDE" token
 3. Click the **Revoke** button
 4. Create a new token (repeat Step 1–3 above)
-5. Update LLM-IDE **Settings → GitLab → API Token**
-6. Click **Verify & Save**
+5. Update LLM-IDE **Settings → Repositories → GitLab → Access Token**
+6. Click **Save token**, then **Check token**
 
-## Switching Providers
+## Switching the Primary Provider
 
-### GitHub → GitLab
+1. Open **Settings → Repositories** and select the tab of the provider you want (GitLab or GitHub)
+2. Tick **Set as primary provider** (shown when both tokens are saved)
+3. Issues, Gantt and code workflows then use that provider
 
-1. **Settings → GitLab**
-2. Enter GitLab credentials and verify
-3. Once saved, GitHub automatically deactivates
-4. **Issues view** switches to GitLab
-5. **Gantt view** now works (was disabled on GitHub)
-6. **Auto Tasks** run against GitLab going forward
-
-**Your GitHub credentials are preserved** — you can switch back anytime.
-
-### GitLab → GitHub
-
-1. **Settings → GitHub**
-2. Enter GitHub credentials and verify
-3. Once saved, GitLab automatically deactivates
-4. **Issues view** switches to GitHub
-5. **Gantt view** disables (GitHub doesn't support it yet)
-6. **Auto Tasks** run against GitHub going forward
-
-**Your GitLab credentials are preserved** — you can switch back anytime.
-
-### Mid-Auto-Tasks Switch
-
-If you switch providers while Auto Tasks are running:
-
-1. The current run completes against the old provider
-2. Logs are written to the old provider's log file
-3. When the timer fires next, it uses the new provider
-4. **No data loss** — all findings are preserved in logs
+Both tokens stay saved, so you can switch back the same way. When both providers have an active repository, the primary provider's active repository wins.
 
 ## Self-Hosted Instances
 
@@ -276,19 +228,13 @@ If you use **self-hosted GitHub Enterprise** or **self-hosted GitLab**:
 
 ### GitHub Enterprise
 
-1. **Settings → GitHub**
-2. You may see an option: "GitHub Server URL" or "Custom Endpoint"
-3. Enter your instance URL: `https://github.yourdomain.com`
-4. Proceed normally with token and project setup
+The GitHub tab has no server field: it always uses `github.com`.
 
 ### Self-Hosted GitLab
 
-1. **Settings → GitLab**
-2. You may see an option: "GitLab Instance URL" or "Custom Endpoint"
-3. Enter your instance URL: `https://gitlab.yourdomain.com`
-4. Proceed normally with token and project setup
-
-If you don't see these fields, contact support — your instance may need special configuration.
+1. **Settings → Repositories**, then the **GitLab** tab
+2. Enter your instance URL in **Instance URL**, for example `https://gitlab.yourdomain.com`
+3. Save the token. **Check token** needs an `https://` Instance URL.
 
 ## Troubleshooting
 
@@ -301,8 +247,8 @@ If you don't see these fields, contact support — your instance may need specia
 1. Generate a new token on GitHub/GitLab
 2. Ensure it hasn't expired
 3. Verify required scopes are selected
-4. Paste the new token into LLM-IDE
-5. Click **Verify & Save**
+4. Paste the new token into LLM-IDE and click **Save token**
+5. Click **Check token**
 
 ### "Repository not found"
 
@@ -317,37 +263,14 @@ If you don't see these fields, contact support — your instance may need specia
 - **Check you're a member of the project** (not just a viewer)
 - **If private repo:** token must have full `repo` scope (not `public_repo`)
 
-### "Clone path doesn't exist"
+### "Set as primary provider" checkbox is missing
 
-**Cause:** The local directory where the repo is cloned isn't accessible.
-
-**Fix:**
-
-1. Verify the path exists: `ls /path/to/repo`
-2. Ensure it's readable: `ls -la /path/to/repo`
-3. If it doesn't exist, clone it first:
-
-   ```bash
-   # GitHub
-   git clone https://github.com/owner/repo /path/to/repo
-   
-   # GitLab
-   git clone https://gitlab.com/group/project /path/to/repo
-   ```
-
-4. Update LLM-IDE with the correct path
-5. Click **Verify & Save**
-
-### "Can't switch providers"
-
-**Cause:** Might be a transient issue or state corruption.
+**Cause:** The checkbox appears only once both tokens are saved, one on the GitLab tab and one on the GitHub tab.
 
 **Fix:**
 
-1. Close and reopen LLM-IDE
-2. Try switching again
-3. If still stuck, clear provider settings and reconfigure
-4. Contact support if the issue persists
+1. Save the second provider's token on its tab (**Access Token**, then **Save token**)
+2. Reopen **Settings → Repositories**; the checkbox appears on both tabs
 
 ### "Nothing to chart yet"
 
@@ -380,21 +303,15 @@ If you don't see these fields, contact support — your instance may need specia
 
 ## Integration with Issues & Gantt
 
-### Issues View with Active Provider
+### Issues View and the Primary Provider
 
-**GitHub:**
+The Issues board lists the repositories you added in **Settings → Repositories**, from both providers, each with its own provider. Its filters are:
 
-- Shows all repositories you have access to
-- Can filter by owner, stars, language
-- Create/update issues in real-time
-- Comments visible in-app
+- **Repository**: one repository, or **All repositories** when you have more than one
+- **State**: Open, Closed or All
+- **Label** and **Search** (title, label or `#number`)
 
-**GitLab:**
-
-- Shows all projects you're a member of
-- Can filter by visibility, language, topic
-- Create/update issues and MRs
-- Comments visible in-app
+**New issue** creates an issue in the chosen repository. Opening a card shows its comments. **Send to Factory** sends the selected cards to the open project's Factory, and is offered only with a project open.
 
 ### Gantt View (GitHub and GitLab)
 

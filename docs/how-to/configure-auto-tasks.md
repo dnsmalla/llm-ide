@@ -26,18 +26,15 @@ Before enabling Auto Tasks, ensure:
 
 ### Step 1: Configure Your Repository Provider
 
-Auto Tasks require one active repository provider. Choose between **GitHub** or **GitLab** (mutual exclusivity enforced).
+Auto Tasks need a repository token for **GitHub** or **GitLab**, saved in **Settings → Repositories**.
 
-**Via macOS App:**
+**In the desktop app:**
 
-1. Open **LLM-IDE → Settings** → scroll to "GitHub" or "GitLab" section
-2. Enter your:
-   - **Organization/Project name** (e.g., `myorg/my-project`)
-   - **API Token** (GitHub PAT or GitLab token — kept secure in Keychain)
-   - **Local clone path** (where the repo is cloned locally)
-3. Click **Verify & Save**
+1. Open **Settings → Repositories**, then the **GitLab** or **GitHub** tab
+2. Enter the **Access Token** and click **Save token** (for GitLab, set the **Instance URL** first if you use a self-hosted server)
+3. Under **Repositories**, click **Add repository** and enter its URL or `owner/repo`
 
-Once saved, the other provider automatically deactivates. Only one provider can be active at a time.
+Both providers can stay saved. When both are, tick **Set as primary provider** to choose the one to use.
 
 #### GitHub Setup
 
@@ -330,9 +327,9 @@ Each log contains:
 
 **Fix:**
 
-1. Go to **Settings → GitHub** or **Settings → GitLab**
-2. Enter your credentials and verify
-3. Ensure the **local clone path** exists and is readable
+1. Go to **Settings → Repositories**, then the **GitHub** or **GitLab** tab
+2. Save the token and add the repository
+3. Ensure the repository has been cloned (**Clone repository** on its row) and the clone folder exists and is readable
 4. Return to **Auto Tasks** and try **Run Now**
 
 ### Auto Tasks not running on schedule
