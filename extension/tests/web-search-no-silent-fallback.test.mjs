@@ -18,12 +18,25 @@ const users = await import('../server/users.mjs');
 const { setSecret } = await import('../server/vault.mjs');
 const { handleWebSearch } = await import('../llm_agent/tools/handlers/web-search.mjs');
 
-const U = users.registerUser(db.getDb(), { email: 'ws@example.com', password: 'CorrectHorseBattery', displayName: 'ws' }).id;
+const U = users.registerUser(db.getDb(), {
+  email: 'ws@example.com',
+  password: 'CorrectHorseBattery',
+  displayName: 'ws',
+}).id;
 const calls = [];
 const search = {
-  searchWebViaAnthropic: async () => { calls.push('api'); throw new Error('Anthropic web tool 401'); },
-  searchWebViaCli: async () => { calls.push('cli'); return { answer: 'from the operator', sources: [] }; },
-  searchWeb: async () => { calls.push('serp'); return { results: [] }; },
+  searchWebViaAnthropic: async () => {
+    calls.push('api');
+    throw new Error('Anthropic web tool 401');
+  },
+  searchWebViaCli: async () => {
+    calls.push('cli');
+    return { answer: 'from the operator', sources: [] };
+  },
+  searchWeb: async () => {
+    calls.push('serp');
+    return { results: [] };
+  },
 };
 
 test('a failing user key returns its error and never reaches the CLI', async () => {
@@ -35,9 +48,30 @@ test('a failing user key returns its error and never reaches the CLI', async () 
 });
 
 test('with no user key the CLI fallback still runs', async () => {
-  const u2 = users.registerUser(db.getDb(), { email: 'ws2@example.com', password: 'CorrectHorseBattery', displayName: 'ws2' }).id;
+  const u2 = users.registerUser(db.getDb(), {
+    email: 'ws2@example.com',
+    password: 'CorrectHorseBattery',
+    displayName: 'ws2',
+  }).id;
   calls.length = 0;
   const r = await handleWebSearch({ query: 'x' }, { userId: u2, search });
   assert.deepEqual(calls, ['cli']);
   assert.equal(r.answer, 'from the operator');
+});
+
+test('the operator env key still falls back to the CLI when it fails', async () => {
+  const u3 = users.registerUser(db.getDb(), {
+    email: 'ws3@example.com',
+    password: 'CorrectHorseBattery',
+    displayName: 'ws3',
+  }).id;
+  process.env.ANTHROPIC_API_KEY = 'sk-ant-operator-000000000000';
+  try {
+    calls.length = 0;
+    const r = await handleWebSearch({ query: 'x' }, { userId: u3, search });
+    assert.deepEqual(calls, ['api', 'cli']);
+    assert.equal(r.answer, 'from the operator');
+  } finally {
+    delete process.env.ANTHROPIC_API_KEY;
+  }
 });

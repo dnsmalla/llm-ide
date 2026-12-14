@@ -1,8 +1,4 @@
-import {
-  searchWebViaAnthropic,
-  searchWebViaCli,
-  searchWeb,
-} from '../../../providers/web-client.mjs';
+import { searchWebViaAnthropic, searchWebViaCli, searchWeb } from '../../../providers/web-client.mjs';
 import { providerApiKey } from '../../../providers/providers.mjs';
 import { getSecret, isVaultError, claudeKeyUnreadable } from '../../../server/vault.mjs';
 import { getDb } from '../../../kb/db.mjs';
@@ -10,16 +6,23 @@ import { getDb } from '../../../kb/db.mjs';
 // Optional SerpAPI key (last-resort fallback): user vault first, then env.
 function serpApiKey(userId) {
   if (userId) {
-    try { return getSecret(getDb(), userId, 'serpapi.apiKey') || process.env.LLMIDE_SERPAPI_KEY || null; }
-    catch { /* no key stored */ }
+    try {
+      return getSecret(getDb(), userId, 'serpapi.apiKey') || process.env.LLMIDE_SERPAPI_KEY || null;
+    } catch {
+      /* no key stored */
+    }
   }
   return process.env.LLMIDE_SERPAPI_KEY || null;
 }
 
 // The user's OWN stored Anthropic key, or null. An unreadable stored key throws: never swap credentials silently.
 function storedAnthropicKey(userId) {
-  try { return getSecret(getDb(), userId, 'claude.apiKey') || null; }
-  catch (err) { if (isVaultError(err)) throw claudeKeyUnreadable(err); return null; }
+  try {
+    return getSecret(getDb(), userId, 'claude.apiKey') || null;
+  } catch (err) {
+    if (isVaultError(err)) throw claudeKeyUnreadable(err);
+    return null;
+  }
 }
 
 /**
@@ -39,7 +42,13 @@ export async function handleWebSearch(args, { userId, search = SEARCH } = {}) {
   const errors = [];
 
   // 1. Native Anthropic API (reuses the existing Anthropic credential).
-  const ownKey = userId ? storedAnthropicKey(userId) : null;
+  let ownKey = null;
+  // An unreadable stored key is a tool error like the others below, never a thrown rejection or a silent fallback.
+  try {
+    ownKey = userId ? storedAnthropicKey(userId) : null;
+  } catch (err) {
+    return { error: err.message };
+  }
   const apiKey = ownKey || providerApiKey(userId, 'anthropic');
   if (apiKey) {
     try {
@@ -56,23 +65,28 @@ export async function handleWebSearch(args, { userId, search = SEARCH } = {}) {
   try {
     const { answer, sources } = await search.searchWebViaCli(args.query);
     if (answer) return { answer, sources, count: sources.length };
-  } catch (err) { errors.push(`cli: ${err.message}`); }
+  } catch (err) {
+    errors.push(`cli: ${err.message}`);
+  }
 
   // 3. SerpAPI fallback — normalized into the same { answer, sources } shape.
   const serp = serpApiKey(userId);
   if (serp) {
     try {
       const { results } = await search.searchWeb(args.query, { apiKey: serp });
-      const sources = results.map(r => ({ title: r.title, url: r.link }));
-      const answer = results.map(r => `- ${r.title}: ${r.snippet} (${r.link})`).join('\n');
+      const sources = results.map((r) => ({ title: r.title, url: r.link }));
+      const answer = results.map((r) => `- ${r.title}: ${r.snippet} (${r.link})`).join('\n');
       return { answer, sources, count: sources.length };
-    } catch (err) { errors.push(`serpapi: ${err.message}`); }
+    } catch (err) {
+      errors.push(`serpapi: ${err.message}`);
+    }
   }
 
   return {
-    error: 'Web search unavailable. Configure an Anthropic API key, log in to the `claude` CLI, '
-      + 'or set a SerpAPI key in Settings → Providers.'
-      + (errors.length ? ` (${errors.join('; ')})` : ''),
+    error:
+      'Web search unavailable. Configure an Anthropic API key, log in to the `claude` CLI, ' +
+      'or set a SerpAPI key in Settings → Providers.' +
+      (errors.length ? ` (${errors.join('; ')})` : ''),
   };
 }
 
@@ -80,7 +94,9 @@ export async function handleWebSearch(args, { userId, search = SEARCH } = {}) {
 
 export async function runTests() {
   process.env.NODE_ENV = 'test'; // the pinned fetch honours the swapped fetch below only in test mode
-  const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
+  const assert = (cond, msg) => {
+    if (!cond) throw new Error(msg);
+  };
   const tests = [];
 
   tests.push({
@@ -106,7 +122,10 @@ export async function runTests() {
             stop_reason: 'end_turn',
             content: [
               { type: 'text', text: 'Node uses an event loop.' },
-              { type: 'web_search_tool_result', content: [{ type: 'web_search_result', title: 'Node docs', url: 'https://nodejs.org' }] },
+              {
+                type: 'web_search_tool_result',
+                content: [{ type: 'web_search_result', title: 'Node docs', url: 'https://nodejs.org' }],
+              },
             ],
           }),
         };
