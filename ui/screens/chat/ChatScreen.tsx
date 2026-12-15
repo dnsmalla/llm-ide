@@ -464,7 +464,8 @@ export function ChatScreen({ controller, store, core, host, initialSessionId = n
   const ensureBypass = async (): Promise<void> => {
     if (permission !== "bypass" || !gate || !activeId || gate.live(activeId)) return;
     const title = sessions.find((s) => s.id === activeId)?.title;
-    await gate.request(activeId, bypassSummary(title, host.projectRoot?.() ?? null));
+    // Declined: the message goes as Ask, so the chip says Ask too (no notice, owner decision 2026-12-15).
+    if (await gate.request(activeId, bypassSummary(title, host.projectRoot?.() ?? null)) !== "approved") setPermission("ask");
   };
 
   // Notices about the next message, attached to the top of the prompt box (closable; a closed one returns when its text changes).
