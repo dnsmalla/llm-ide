@@ -1080,7 +1080,9 @@ async function main(argv) {
     return 2;
   }
   const comparison = compareResults(current, baseline, {
-    tokenPct: opts.tokenPct, timePct: opts.timePct, timeFloorMs: opts.timeFloorMs, timeAdvisory: opts.timeAdvisory,
+    tokenPct: opts.tokenPct, timePct: opts.timePct, timeFloorMs: opts.timeFloorMs,
+    // The fake engine's times are synthetic and swing with machine load; only its token counts can gate.
+    timeAdvisory: opts.timeAdvisory || opts.fake,
   });
   console.log(formatTable(current, comparison));
   console.log(`\nresults: ${outFile}`);
