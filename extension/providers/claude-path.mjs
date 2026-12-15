@@ -46,7 +46,9 @@ export class ClaudeNotFoundError extends Error {
 const IS_WIN = process.platform === 'win32';
 const OK_TTL_MS = 5 * 60_000;
 const FAIL_TTL_MS = 15_000;
-const VERSION_TIMEOUT_MS = 3_000;
+// A cold first run after a Claude Code update took 4.3 s on the owner's Mac; 3 s turned that into "not found" for
+// every Chat, Controller and Loop turn of the next 15 s. Only a hanging binary ever waits this long.
+const VERSION_TIMEOUT_MS = 15_000;
 
 const memo = new Map(); // key -> { at, result }
 
