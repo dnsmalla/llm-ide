@@ -81,6 +81,8 @@ function HubCalendar() {
   const [tick, setTick] = useState(0);
   useEffect(() => {
     let live = true;
+    // shortcut: reads the newest 100 indexed doc chunks, so with many other sources an event can be missed; a
+    // server query by meta.start is the upgrade if users report missing events.
     void shellCore.request<{ results?: unknown }>("/kb/search?kind=doc&limit=100").then(
       (body) => {
         if (!live) return;
@@ -107,7 +109,9 @@ function HubCalendar() {
       },
       (e) => { if (live) { setEvents(null); setError(e instanceof Error ? e.message : "The calendar could not be read."); } },
     );
-    return () => { live = false; };
+    // The panel stays mounted, so re-read every 10 minutes instead of showing a morning's calendar all day.
+    const timer = setTimeout(() => setTick((n) => n + 1), 10 * 60_000);
+    return () => { live = false; clearTimeout(timer); };
   }, [tick]);
   const when = (raw: string) => {
     if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
