@@ -106,8 +106,8 @@ export async function runIssuesGenerate({ userId, projectId = null, projectRoot 
     plan = buildIssuePlanFromPlanTasks({ plan: meetingPlan, tasks: meetingPlan.tasks, planPath, provider, repo });
     // Existing installs may have dispatched meeting tasks through the legacy path before the shared mapping existed.
     // Seed that mapping from meta.dispatched (only for the same provider/repository) so the first new-engine run
-    // reuses the issue instead of filing a second one.
-    for (const task of meetingPlan.tasks ?? []) {
+    // reuses the issue instead of filing a second one. A preview writes nothing.
+    for (const task of preview ? [] : meetingPlan.tasks ?? []) {
       const dispatched = task.meta?.dispatched;
       if (!dispatched || dispatched.provider !== provider || !Number.isSafeInteger(dispatched.number) || dispatched.number <= 0) continue;
       const issueUrl = typeof dispatched.url === 'string' ? dispatched.url : '';

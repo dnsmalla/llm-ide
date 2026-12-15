@@ -204,3 +204,14 @@ test('meeting plan tasks can use the same publisher and mapping engine', async (
   assert.ok([...mapping.keys()].some((k) => k.includes('#task:t1')), 'the meeting task is durably mapped');
   assert.ok([...mapping.keys()].some((k) => k.includes('meeting-plan:plan1#issue:task:t1')), 'the meeting group has its own plan namespace');
 });
+
+test('a meeting-plan preview does not seed legacy issue links', async () => {
+  const { d } = harness();
+  let seeded = 0;
+  d.writePlan = async () => {};
+  d.readMeetingPlan = async () => ({ id: 'plan1', title: 'Meeting plan', tasks: [{ id: 't1', title: 'Build API', description: 'x', status: 'planned', meta: { dispatched: { provider: 'github', number: 7, url: 'https://github.com/o/r/issues/7' } } }] });
+  d.recordLegacyMeetingIssue = async () => { seeded += 1; };
+  const out = await runIssuesGenerate({ userId: 'u', projectId: 'p', projectRoot: '/tmp/p', args: { provider: 'github', repo: 'o/r', source: 'plan-tasks', planId: 'plan1', mode: 'preview' }, deps: d });
+  assert.equal(out.preview, true, JSON.stringify(out));
+  assert.equal(seeded, 0);
+});
