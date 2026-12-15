@@ -339,8 +339,10 @@ passes Plan Check before anything is written. After the stages pass, a **pre-rec
 task `issues.generate` with the saved repository linked to the run's project (or the loop's explicit Issue
 repository option). A missing repository, invalid issue plan, provider refusal or failed hierarchy readback marks
 the Loop record failed; it cannot pass while issue generation failed. The same native issue-plan engine also accepts `source: plan-tasks` with a meeting `planId`: it maps the stored
-plan tasks through the same validation, mapping and publisher (with each task as an issue) while the legacy
-`/kb/dispatch` route remains for its preview and guardrail-reviewed Backlog/Linear path. For Plan Director it reads
+plan tasks through the same validation, mapping and publisher (with each task as an issue). The legacy
+`/kb/dispatch` route remains for its preview and guardrail-reviewed Backlog/Linear path; for GitHub it records the
+same meeting-plan mapping and reuses an issue already filed by this engine, so the two paths cannot file the same
+task twice. For Plan Director it reads
 `llm-doc/loop/plan/PLAN.md` and `areas/*.md`, writes `llm-doc/loop/issues/ISSUE-PLAN.json` and `ISSUE-PLAN.md`,
 refuses invalid plans before the provider call, files one issue per accepted area/file group, splits large
 single-file areas by function, links multi-file and large-area children through GitHub sub-issues or GitLab

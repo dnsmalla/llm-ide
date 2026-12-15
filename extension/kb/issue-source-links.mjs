@@ -2,6 +2,7 @@
 // and individual Plan Director task IDs. Every helper takes `userId` first, as the other kb helpers do.
 // Timestamps are ISO strings written by the caller, so a pending claim's age compares as text.
 import { getDb } from './db.mjs';
+import { sha256Hex } from '../core/values.mjs';
 
 const WHERE = 'user_id = ? AND provider = ? AND repo = ? AND source_ref = ? AND text_hash = ?';
 const args = (userId, k) => [userId, k.provider, k.repo, k.sourceRef, k.textHash];
@@ -85,4 +86,52 @@ export function planHierarchy(userId, { provider, repo = null } = {}) {
     childrenOf.set(parentKeyOfIssue, list);
   }
   return { parentOf, childrenOf };
+}
+
+
+/** Stable keys shared by the new issue engine and the legacy plan dispatcher for a meeting-plan task. */
+export function meetingPlanIssueKeys(provider, repo, planId, taskId) {
+  const planPath = `meeting-plan:${planId}`;
+  const groupId = `issue:task:${encodeURIComponent(taskId)}`;
+  return {
+    planPath,
+    groupId,
+    task: {
+      provider, repo,
+      sourceRef: `plan:${planPath}#task:${taskId}`,
+      textHash: sha256Hex(['meeting-plan-task', planPath, taskId].join('\0')),
+    },
+    group: {
+      provider, repo,
+      sourceRef: `plan:${planPath}#${groupId}`,
+      textHash: sha256Hex(['meeting-plan-issue', planPath, groupId].join('\0')),
+    },
+  };
+}
+
+/** The issue already filed for a meeting-plan task, from either the new engine or the legacy dispatcher. */
+export function findMeetingPlanIssue(userId, provider, repo, planId, taskId) {
+  const keys = meetingPlanIssueKeys(provider, repo, planId, taskId);
+  for (const key of [keys.group, keys.task]) {
+    const row = findIssueLink(userId, key);
+    if (row?.status === 'filed' && Number.isSafeInteger(row.issueNumber) && row.issueNumber > 0) {
+      return { issueNumber: row.issueNumber, issueUrl: row.issueUrl ?? null };
+    }
+  }
+  return null;
+}
+
+/** Record a provider issue created by the legacy dispatcher so the shared engine cannot create it again. */
+export function recordMeetingPlanIssue(userId, provider, repo, planId, taskId, issueNumber, issueUrl) {
+  const keys = meetingPlanIssueKeys(provider, repo, planId, taskId);
+  const now = new Date().toISOString();
+  const staleBefore = new Date(Date.now() - 5 * 60_000).toISOString();
+  for (const key of [keys.task, keys.group]) {
+    const row = findIssueLink(userId, key);
+    if (row?.status === 'filed') continue;
+    if (row?.status === 'pending' && row.createdAt > staleBefore) continue;
+    if (row?.status === 'pending') claimIssueLink(userId, key, { now, staleBefore, contentHash: null });
+    else claimIssueLink(userId, key, { now, staleBefore, contentHash: null });
+    completeIssueLink(userId, key, { issueNumber, issueUrl, contentHash: null });
+  }
 }
