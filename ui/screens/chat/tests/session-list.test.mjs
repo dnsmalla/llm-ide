@@ -45,3 +45,24 @@ test("touching a chat reorders the shared list for every reader", async () => {
   assert.deepEqual(chat.getSnapshot().sessions.map((s) => s.id), ["a", "b"]);
   assert.equal(notices, 1);
 });
+
+test("a failed list load retries on the same revision", async () => {
+  const ui = c.createChatUiStore(null);
+  let calls = 0;
+  const store = {
+    listSessions: async () => {
+      calls += 1;
+      if (calls === 1) throw new Error("core offline");
+      return [{ id: "a", title: "A", updatedAt: 100 }];
+    },
+  };
+  const list = c.sessionListStore(ui, store, "chat");
+  list.refresh("rev-1");
+  await tick();
+  assert.equal(list.getSnapshot().error, "core offline");
+  list.refresh("rev-1");
+  await tick();
+  assert.equal(calls, 2);
+  assert.equal(list.getSnapshot().error, null);
+  assert.deepEqual(list.getSnapshot().sessions.map((s) => s.id), ["a"]);
+});

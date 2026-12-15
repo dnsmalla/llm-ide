@@ -82,7 +82,7 @@ function makeStore(store: ChatStore, surface: string): SessionListStore {
       patch({ loading: state.sessions.length === 0, error: null });
       store.listSessions({ limit: 100, offset: 0 }, ac.signal)
         .then((list) => { if (!ac.signal.aborted) finish(key, list); })
-        .catch((e) => { if (!ac.signal.aborted) { lastKey = key; patch({ loading: false, error: e instanceof Error ? e.message : "Sessions could not be loaded." }); } })
+        .catch((e) => { if (!ac.signal.aborted) patch({ loading: false, error: e instanceof Error ? e.message : "Sessions could not be loaded." }); })
         .finally(() => { if (inFlight?.ac === ac) inFlight = null; });
     },
   };
