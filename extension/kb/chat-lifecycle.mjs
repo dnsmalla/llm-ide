@@ -357,7 +357,7 @@ export function enqueueSessionPurge(userId, chatSessionId, reason = 'user_delete
     const prior = lazyPrepare(db,
       'SELECT sdk_session_ids FROM pending_session_purges WHERE deleted_chat_id = ? AND owner_user_id = ?',
     ).get(chatSessionId, userId);
-    const ids = new Set([...(prior ? JSON.parse(prior.sdk_session_ids) : []), ...sdkIdsForChats(userId, [chatSessionId])]);
+    const ids = new Set([...(prior ? (parseJSON(prior.sdk_session_ids) ?? []) : []), ...sdkIdsForChats(userId, [chatSessionId])]);
     // The request time is the user's delete time. A re-request (the Mac re-sends at every start) keeps the
     // EARLIEST time, so the reuse guard (DL16) still sees a chat used after the original delete.
     const asked = requestedAt ?? nowIso();
@@ -391,7 +391,7 @@ export function listSessionPurges(userId) {
     attempts: r.attempts,
     requestedAt: r.requestedAt,
     requestedMs: Date.parse(r.requestedAt),
-    sdkSessionIds: JSON.parse(r.sdk),
+    sdkSessionIds: (parseJSON(r.sdk) ?? []),
     state: r.state,
     dueAt: r.dueAt,
     lastActivityMs: chatLastActivityMs(userId, r.chatSessionId),

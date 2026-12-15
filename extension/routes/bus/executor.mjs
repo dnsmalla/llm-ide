@@ -80,6 +80,7 @@ export function capResult(result) {
 
 const confirmMatches = (args, confirm) => {
   if (!confirm || typeof confirm !== 'object') return false;
+  if ([args, confirm].some((o) => o.issueIds != null && !Array.isArray(o.issueIds))) return false;
   const norm = (o) => JSON.stringify({ projectId: o.projectId ?? null, issueIds: [...(o.issueIds ?? [])].sort(), ship: !!o.ship });
   return norm(args) === norm(confirm);
 };

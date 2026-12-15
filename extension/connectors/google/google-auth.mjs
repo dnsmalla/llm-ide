@@ -169,7 +169,6 @@ export function flowStatus(state, userId) {
   return { status: f.status, ...f.result };
 }
 
-export function _flowCountForTests() { return flows.size; }
 export function _resetGoogleAuthForTests() {
   for (const f of flows.values()) closeFlowServer(f);
   flows.clear();

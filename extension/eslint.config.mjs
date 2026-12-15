@@ -2,7 +2,6 @@ import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 import globals from 'globals';
 
-// ---------------------------------------------------------------------------
 // Module layering boundaries — the allowOnly() calls below ARE the layer
 // diagram in CLAUDE.md "Module Boundaries"; edit the two together.
 //
@@ -12,7 +11,6 @@ import globals from 'globals';
 // This is a RATCHET at zero violations — never add per-file exemptions;
 // refactor the offending edge instead.
 // Note: the core rule does not see dynamic import() — best-effort by design.
-// ---------------------------------------------------------------------------
 
 // Every internal layer directory (plus src, the browser bundle).
 const LAYERS = ['core', 'kb', 'server', 'providers', 'routes', 'agents', 'llm_agent', 'connectors', 'graphkit', 'guardrails', 'plugins', 'llm-sources', 'mcp', 'src'];

@@ -174,7 +174,6 @@ export function customBaseUrl(userId) {
 // anthropic, the historical default.
 export function resolveProvider(model) {
   const m = typeof model === 'string' ? model.trim().toLowerCase() : '';
-  // Custom provider ID format: custom:uuid
   if (/^custom:/.test(m)) return m;
   if (/^claude[-/]/.test(m)) return 'anthropic';
   if (/^(gpt[-_]|o\d|chatgpt|codex|text-davinci)/.test(m)) return 'openai';
@@ -1062,7 +1061,7 @@ export function spawnCliStream(provider, prompt, {
         const parsed = parser(line);
         if (typeof parsed.delta === 'string') {
           stdoutText += parsed.delta;
-          if (typeof onChunk === 'function') onChunk(parsed.delta);
+          if (typeof onChunk === 'function') { try { onChunk(parsed.delta); } catch { /* a throwing consumer must not become an uncaught exception that kills the core */ } }
         }
         if (typeof parsed.result === 'string') {
           parsedResult = parsed;
@@ -1130,7 +1129,7 @@ export function spawnCliStream(provider, prompt, {
         } else if (!parser && typeof onChunk === 'function' && stdoutText) {
           // No-parser fallback: nothing was delivered incrementally above —
           // hand the whole buffered text to onChunk now, once.
-          onChunk(stdoutText);
+          try { onChunk(stdoutText); } catch { /* a throwing consumer must not leave the promise unsettled */ }
         }
         resolve({
           stdoutText, stderr: stderrBuf, bin: inv.bin,

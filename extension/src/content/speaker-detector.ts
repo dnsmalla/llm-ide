@@ -45,7 +45,6 @@ function sendParticipants(participants: string[]) {
 function getMeetActiveSpeaker(): string | null {
   const tiles = document.querySelectorAll('[data-participant-id]');
   for (const tile of tiles) {
-    // Check for speaking indicators
     const isSpeaking =
       tile.querySelector('[data-is-speaking="true"]') ||
       tile.querySelector('[class*="speaking"]') ||
@@ -59,7 +58,6 @@ function getMeetActiveSpeaker(): string | null {
       );
     }
 
-    // Check for animated audio bars
     const audioBars = tile.querySelectorAll('[class*="audio"], [class*="voice"]');
     for (const bar of audioBars) {
       const style = window.getComputedStyle(bar);
@@ -87,7 +85,6 @@ function getMeetParticipants(): string[] {
 // ─── Microsoft Teams ────────────────────────────────────────────────────────
 
 function getTeamsActiveSpeaker(): string | null {
-  // Check roster for speaking indicator
   const roster = document.querySelectorAll('[data-cid="roster-participant"], [data-tid]');
   for (const item of roster) {
     const isSpeaking =
@@ -104,7 +101,6 @@ function getTeamsActiveSpeaker(): string | null {
     }
   }
 
-  // Check video tiles for active speaker highlight
   const videoTiles = document.querySelectorAll('[data-cid="calling-participant-stream"], [class*="video-tile"]');
   for (const tile of videoTiles) {
     const isActive =
@@ -119,7 +115,6 @@ function getTeamsActiveSpeaker(): string | null {
     }
   }
 
-  // Active speaker banner
   const banner = document.querySelector('[data-cid="active-speaker-name"]');
   return banner?.textContent?.trim() || null;
 }
@@ -136,7 +131,6 @@ function getTeamsParticipants(): string[] {
 // ─── Zoom (web client) ─────────────────────────────────────────────────────
 
 function getZoomActiveSpeaker(): string | null {
-  // Video tiles with active speaker highlight
   const tiles = document.querySelectorAll('[class*="video-avatar"], [class*="gallery-video-container"]');
   for (const tile of tiles) {
     const classList = tile.classList.toString();
@@ -148,7 +142,6 @@ function getZoomActiveSpeaker(): string | null {
     }
   }
 
-  // Active speaker name label
   const label = document.querySelector('[class*="active-speaker-name"]');
   return label?.textContent?.trim() || null;
 }
@@ -215,14 +208,12 @@ function startDetection() {
     }
   }, 1000);
 
-  // Refresh participants every 30s
   participantInterval = setInterval(() => {
     const list = getParticipants();
     if (list.length > 0) sendParticipants(list);
   }, 30_000);
 }
 
-// Cleanup on page unload
 window.addEventListener('beforeunload', cleanup);
 
 // Gate detection on recording state — only start polling after

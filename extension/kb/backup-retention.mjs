@@ -29,7 +29,8 @@ export function pruneBackups(dir, keep = DEFAULT_BACKUP_KEEP, { allowed = false,
   const foreign = [];
   for (const name of fs.readdirSync(dir)) {
     const full = path.join(dir, name);
-    const st = fs.statSync(full);
+    let st;
+    try { st = fs.statSync(full); } catch { continue; } // broken symlink or removed meanwhile
     if (!st.isFile()) continue;
     const m = name.match(BACKUP_FILE_RE);
     if (!m) { foreign.push(name); continue; }

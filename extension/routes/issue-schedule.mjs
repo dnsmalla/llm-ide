@@ -22,7 +22,6 @@ export async function handleIssueScheduleRoutes(req, res, ctx) {
   if (await handleIssueWriteRoutes(req, res, ctx)) return true;
   if (!url.startsWith(BASE)) return false;
 
-  // GET /kb/issue-schedule?provider=github&repo=owner/name
   if (req.method === 'GET') {
     const u = new URL(url, 'http://127.0.0.1');
     const provider = u.searchParams.get('provider') || 'github';

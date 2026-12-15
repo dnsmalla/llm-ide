@@ -45,11 +45,14 @@ const fileRef = (accountId, fileId) => `gdrive:${accountId}:${fileId}`;
 const sqlTime = (ms) => new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
 const oneLine = (s, n = 300) => String(s ?? '').replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
 
-/** Text from Drive is third-party content: drop image syntax and data: URIs, and neutralise raw HTML. */
+/** Text from Drive is third-party content: drop image syntax and data: URIs, and neutralise raw HTML.
+ *  Bracket/paren scans are length-bounded so runs of `[` or `![` cannot go quadratic. */
 function neutralizeDriveText(t) {
   return String(t ?? '')
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, '[image omitted]')
-    .replace(/\[[^\]]*\]:\s*<?data:[^\s>]*>?/gi, '')
+    .replace(/!\[[^\]]{0,500}\]\([^)]{0,5000}\)/g, '[image omitted]')
+    // Images the bounded rule did not match (over-long alt or URL) must not stay image syntax.
+    .replace(/!\[/g, '!\\[')
+    .replace(/\[[^\]]{0,500}\]:\s*<?data:[^\s>]*>?/gi, '')
     .replace(/data:[a-z]+\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]{20,}/gi, '[data omitted]')
     .replace(/</g, '\\<');
 }
@@ -154,6 +157,7 @@ export async function syncDrive({ session, userId, accountId, cursor, options: r
     const rows = []; const refs = [];
     const todo = [];
     for (const it of items) {
+      if (!it || typeof it !== 'object') continue;
       const file = it.file || it; const id = it.fileId || file?.id;
       if (!id) continue;
       const ref = fileRef(accountId, id);

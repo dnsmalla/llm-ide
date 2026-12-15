@@ -5,7 +5,8 @@ export function renderRecentMeetings(agentContext) {
   if (!Array.isArray(meetings) || meetings.length === 0) return '';
   const lines = [`## Recent meetings (${meetings.length}, most-recent first)`];
   for (const m of meetings) {
-    const date = m.date ? m.date.slice(0, 10) : '—';
+    if (!m || typeof m !== 'object') continue;
+    const date = typeof m.date === 'string' && m.date ? m.date.slice(0, 10) : '—';
     const peeps = (m.participantCount && m.participantCount > 0) ? ` · ${m.participantCount} participant(s)` : '';
     lines.push(`- ${date} · ${m.title}${peeps}`);
   }

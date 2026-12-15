@@ -287,7 +287,8 @@ function normalizeBatch(captions, recent = new Set(), dedupe = true) {
     out.push({
       speaker,
       text,
-      ts: Number.isFinite(c?.ts) ? c.ts : Date.now(),
+      // Out-of-range values make `new Date(ts).toISOString()` throw later, which would wedge the capture.
+      ts: Number.isFinite(c?.ts) && Math.abs(c.ts) <= 8.64e15 ? c.ts : Date.now(),
       source: typeof c?.source === 'string' ? c.source.slice(0, 40) : 'unknown',
       ...(meta ? { meta } : {}),
     });

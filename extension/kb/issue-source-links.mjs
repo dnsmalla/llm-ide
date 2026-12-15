@@ -1,7 +1,7 @@
 // The durable source -> issue record (migration 0077): meeting actions, and the Issue Generation flow's plan groups
 // and individual Plan Director task IDs. Every helper takes `userId` first, as the other kb helpers do.
 // Timestamps are ISO strings written by the caller, so a pending claim's age compares as text.
-import { getDb } from './db.mjs';
+import { getDb, requireUser } from './db.mjs';
 import { sha256Hex } from '../core/values.mjs';
 
 /** A pending claim older than this is abandoned; the legacy dispatcher and Issue Generation share it, so neither takes over a live claim. */
@@ -12,6 +12,7 @@ const args = (userId, k) => [userId, k.provider, k.repo, k.sourceRef, k.textHash
 
 /** The row for this action: { status: 'pending' | 'filed', createdAt, issueNumber, issueUrl }, or null. */
 export function findIssueLink(userId, k) {
+  requireUser(userId);
   return getDb().prepare(
     `SELECT status, created_at AS createdAt, issue_number AS issueNumber, issue_url AS issueUrl, content_hash AS contentHash FROM issue_source_links WHERE ${WHERE}`,
   ).get(...args(userId, k)) ?? null;
@@ -22,6 +23,7 @@ export function findIssueLink(userId, k) {
  * 'filed': already on the board. 'inflight': a pending row younger than `staleBefore`, another run's claim.
  */
 export function claimIssueLink(userId, k, { now, staleBefore, contentHash = null }) {
+  requireUser(userId);
   const db = getDb();
   const row = findIssueLink(userId, k);
   if (!row) {
@@ -39,17 +41,20 @@ export function claimIssueLink(userId, k, { now, staleBefore, contentHash = null
 
 /** The provider created the issue: the pending claim becomes the filed record. */
 export function completeIssueLink(userId, k, { issueNumber = null, issueUrl = null, contentHash = null }) {
+  requireUser(userId);
   getDb().prepare(`UPDATE issue_source_links SET status = 'filed', issue_number = ?, issue_url = ?, content_hash = COALESCE(?, content_hash) WHERE ${WHERE}`)
     .run(issueNumber, issueUrl, contentHash, ...args(userId, k));
 }
 
 /** The provider refused the create: the claim is dropped, so the next run files the action. */
 export function releaseIssueLink(userId, k) {
+  requireUser(userId);
   getDb().prepare(`DELETE FROM issue_source_links WHERE ${WHERE} AND status = 'pending'`).run(...args(userId, k));
 }
 
 /** Plan-group rows for a user's board, newest first; task rows are excluded. */
 export function listPlanIssueLinks(userId, { provider, repo = null } = {}) {
+  requireUser(userId);
   const rows = getDb().prepare(
     `SELECT provider, repo, source_ref AS sourceRef, issue_number AS issueNumber
        FROM issue_source_links

@@ -26,6 +26,8 @@ import {
   listClaimableCommands,
 } from '../../kb/bus-store.mjs';
 import { getDb } from '../../kb/db.mjs';
+import { decodeParam } from '../../core/utils.mjs';
+import { AppError } from '../../core/errors.mjs';
 import { REGISTRY, LIMITS, kindInfo, classInfo, decideReceipt, mayApprove } from './registry.mjs';
 import { resolveClient } from './client.mjs';
 import { BusError, approvalNonce, busEnabled, KIND_CLASS } from './executor.mjs';
@@ -222,7 +224,6 @@ export async function handleBusRoute(req, res, { bus } = {}) {
     }
     if (path === '/bus/commands') { fail(res, 405, 'METHOD_NOT_ALLOWED', 'GET or POST only'); return; }
 
-    // ---- kinds ----
     if (path === '/bus/kinds' && req.method === 'GET') {
       const flags = listKindFlags(userId);
       send(res, 200, {
@@ -233,7 +234,7 @@ export async function handleBusRoute(req, res, { bus } = {}) {
       return;
     }
     if (path.startsWith('/bus/kinds/') && req.method === 'PUT') {
-      const kind = decodeURIComponent(path.slice('/bus/kinds/'.length));
+      const kind = decodeParam(path.slice('/bus/kinds/'.length));
       if (!mayApprove(client)) { fail(res, 403, 'TIER_DENIED', 'only the desktop can switch a kind on or off', { client }); return; }
       if (!kindInfo(kind)) { fail(res, 404, 'NOT_FOUND', 'unknown kind'); return; }
       let body;
@@ -270,7 +271,7 @@ export async function handleBusRoute(req, res, { bus } = {}) {
     if (path === '/bus/schedules') { fail(res, 405, 'METHOD_NOT_ALLOWED', 'GET or POST only'); return; }
     if (path.startsWith('/bus/schedules/') && req.method === 'DELETE') {
       if (!mayApprove(client)) { fail(res, 403, 'TIER_DENIED', 'only the desktop can delete a schedule', { client }); return; }
-      const id = decodeURIComponent(path.slice('/bus/schedules/'.length));
+      const id = decodeParam(path.slice('/bus/schedules/'.length));
       if (!ID_RE.test(id) || !deleteSchedule(userId, id)) { fail(res, 404, 'NOT_FOUND', 'schedule not found'); return; }
       auditBus(req, userId, 'bus.schedule_delete', id, 'success', { client });
       send(res, 200, { deleted: true });
@@ -314,7 +315,7 @@ export async function handleBusRoute(req, res, { bus } = {}) {
     if (path.startsWith('/bus/commands/')) {
       const rest = path.slice('/bus/commands/'.length);
       const slash = rest.indexOf('/');
-      const id = decodeURIComponent(slash < 0 ? rest : rest.slice(0, slash));
+      const id = decodeParam(slash < 0 ? rest : rest.slice(0, slash));
       const tail = slash < 0 ? '' : rest.slice(slash);
       if (!ID_RE.test(id)) { fail(res, 404, 'NOT_FOUND', 'command not found'); return; }
       if (tail === '' && req.method === 'GET') {
@@ -453,6 +454,7 @@ export async function handleBusRoute(req, res, { bus } = {}) {
     }
     fail(res, 404, 'NOT_FOUND', 'no such bus route');
   } catch (e) {
+    if (e instanceof AppError && e.status < 500) { fail(res, e.status, e.code, e.message, e.details); return; }
     if (e instanceof BusError) { fail(res, e.status, e.code, e.message, e.details); return; }
     send(res, 500, { error: { code: 'INTERNAL', message: 'Unexpected error' } });
   }

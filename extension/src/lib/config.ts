@@ -540,10 +540,5 @@ export function debug(...args: unknown[]): void {
 // Timing constants used across the extension
 export const TIMING = {
   SESSION_GAP_MS: 5_000,
-  UPDATE_THROTTLE_MS: 800,
-  RECENT_DEDUP_WINDOW_MS: 2_000,
-  CC_ENABLE_RETRY_MS: [2_000, 5_000],
-  CAPTION_CLEANUP_MS: 60_000,
   SERVER_HEALTH_CHECK_INTERVAL_MS: 30_000,
-  CONTENT_SCRIPT_INJECT_DELAY_MS: 200,
 } as const;

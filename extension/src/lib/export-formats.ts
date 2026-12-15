@@ -12,8 +12,6 @@
 
 import type { TranscriptSegment } from '../sidepanel/hooks/useTranscript';
 
-// ── Types ────────────────────────────────────────────────────────────
-
 export interface ExportContext {
   transcript: string;
   notes: string;
@@ -42,8 +40,6 @@ interface ExportFormat {
   /** Whether this format exports notes (vs transcript). */
   source: 'transcript' | 'notes';
 }
-
-// ── Helpers ──────────────────────────────────────────────────────────
 
 function subtitleTimestamp(ms: number, sep: ',' | '.'): string {
   const totalMs = Math.max(0, Math.floor(ms));
@@ -81,8 +77,6 @@ function buildSubtitleContent(
   });
   return lines.join('\n');
 }
-
-// ── Registry ─────────────────────────────────────────────────────────
 
 const EXPORT_FORMATS: readonly ExportFormat[] = [
   {

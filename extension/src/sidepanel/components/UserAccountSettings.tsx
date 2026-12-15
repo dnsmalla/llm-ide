@@ -6,13 +6,12 @@
 //
 // GET  /auth/me            → email, role, displayName, timestamps
 // POST /auth/me/password   → currentPassword + newPassword
-// Sign out                 → useSession().logout()
+// Sign out                 → apiLogout + clearSession
 
 import type { GetAuthMeResponse200 } from '../../lib/api-types';
 import type { JSX } from 'react';
 import React, { useEffect, useState } from 'react';
-import { authFetch, getServerUrl } from '../../lib/config';
-import { useSession } from '../hooks/useSession';
+import { apiLogout, authFetch, clearSession, getServerUrl } from '../../lib/config';
 
 // Mirrors MIN_PASSWORD in extension/server/users.mjs (src/ cannot import
 // server code, so keep the two values in step by hand).
@@ -31,11 +30,11 @@ function fmtDate(s: string | null | undefined): string {
 }
 
 export default function UserAccountSettings(): JSX.Element {
-  const { logout } = useSession();
+  // Not useSession(): its boot effect refreshes (rotates) the token on every mount.
+  const logout = async () => { await apiLogout(false); clearSession(); };
   const [me, setMe] = useState<GetAuthMeResponse200 | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Change-password form
   const [showPwForm, setShowPwForm] = useState(false);
   const [currentPw, setCurrentPw] = useState('');
   const [newPw, setNewPw] = useState('');

@@ -1,5 +1,5 @@
 // /kb/chat/* — unified chat sessions shared by macOS + extension.
-import { sendJSON, readBody, parseJSON, readJsonBody } from '../core/utils.mjs';
+import { sendJSON, readBody, parseJSON, readJsonBody, decodeParam } from '../core/utils.mjs';
 import { archiveBegin, archiveCommit } from '../kb/chat-lifecycle.mjs';
 import {
   createChatSession,
@@ -41,7 +41,6 @@ export async function handleChatRoutes(req, res, ctx) {
     return true;
   }
 
-  // POST /kb/chat/sessions
   if (req.method === 'POST' && path === '/kb/chat/sessions') {
     const body = parseJSON(await readBody(req, 64 * 1024)) || {};
     const projectId = body.projectId ?? body.project_id ?? null;
@@ -65,7 +64,7 @@ export async function handleChatRoutes(req, res, ctx) {
     return true;
   }
 
-  const rest = decodeURIComponent(path.slice(prefix.length));
+  const rest = decodeParam(path.slice(prefix.length));
   const slash = rest.indexOf('/');
   const sessionId = slash === -1 ? rest : rest.slice(0, slash);
   const sub = slash === -1 ? '' : rest.slice(slash + 1);
@@ -75,7 +74,6 @@ export async function handleChatRoutes(req, res, ctx) {
     return true;
   }
 
-  // GET /kb/chat/sessions/:id
   if (req.method === 'GET' && sub === '') {
     // beforeSeq (additive): page older history; absent = the newest page, exactly as before.
     let beforeSeq;
@@ -99,7 +97,6 @@ export async function handleChatRoutes(req, res, ctx) {
     return true;
   }
 
-  // PATCH /kb/chat/sessions/:id
   if (req.method === 'PATCH' && sub === '') {
     const body = parseJSON(await readBody(req, 64 * 1024)) || {};
     if (typeof body.title !== 'string') {
@@ -115,7 +112,6 @@ export async function handleChatRoutes(req, res, ctx) {
     return true;
   }
 
-  // DELETE /kb/chat/sessions/:id
   if (req.method === 'DELETE' && sub === '') {
     const ok = deleteChatSession(userId, sessionId);
     if (!ok) {
@@ -126,7 +122,6 @@ export async function handleChatRoutes(req, res, ctx) {
     return true;
   }
 
-  // POST /kb/chat/sessions/:id/messages
   if (req.method === 'POST' && sub === 'messages') {
     const body = parseJSON(await readBody(req, 256 * 1024)) || {};
     if (body.role !== 'user' && body.role !== 'assistant' && body.role !== 'system') {
@@ -240,7 +235,6 @@ export async function handleChatRoutes(req, res, ctx) {
     return true;
   }
 
-  // DELETE /kb/chat/sessions/:id/messages
   if (req.method === 'DELETE' && sub === 'messages') {
     const n = clearChatMessages(userId, sessionId);
     sendJSON(res, 200, { cleared: n });

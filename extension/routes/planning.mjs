@@ -18,7 +18,7 @@ import { codeSync } from '../agents/code-sync.mjs';
 import { dispatchPlan } from '../agents/dispatcher.mjs';
 import { nudgeOutcomePoller } from '../agents/outcome-watcher.mjs';
 import { generateCodeForTask } from '../agents/codegen.mjs';
-import { sendJSON, readBody, parseJSON } from '../core/utils.mjs';
+import { sendJSON, readBody, parseJSON, decodeParam } from '../core/utils.mjs';
 import { authorizeAction, hubFolderRefusal, projectScopeRefusal } from '../server/route-authority.mjs';
 import { projectIdForFolder, getProject } from '../kb/projects.mjs';
 import {
@@ -135,7 +135,7 @@ export async function handlePlanningRoutes(req, res, ctx) {
   // ── Plan CRUD ───────────────────────────────────────────────
 
   if (req.method === 'GET' && url.startsWith('/kb/plan/')) {
-    const id = decodeURIComponent(url.slice('/kb/plan/'.length).split('?')[0]);
+    const id = decodeParam(url.slice('/kb/plan/'.length).split('?')[0]);
     const plan = kb.getPlan(userId, id);
     if (!plan) {
       sendJSON(res, 404, { error: { code: 'NOT_FOUND', message: 'Plan not found' } });

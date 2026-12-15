@@ -228,7 +228,10 @@ export async function handleTaskRoutes(req, res, ctx) {
   const ac = new AbortController();
   onClientDisconnect(req, res, () => ac.abort());
   // The Host API gateway calls this handler in-process and asks for a cancellable run; a phone's Stop aborts it.
-  if (ctx.signal) ctx.signal.addEventListener('abort', () => ac.abort(), { once: true });
+  if (ctx.signal) {
+    ctx.signal.addEventListener('abort', () => ac.abort(), { once: true });
+    if (ctx.signal.aborted) ac.abort(); // a listener never fires for an abort that already happened
+  }
   const port = task.runner?.kind === 'agent' ? AGENT_PORTS[task.runner.busKind] : undefined;
   const deps = {
     runSourcesUpdate,

@@ -274,7 +274,6 @@ export async function installFromZip(zipBytes, {
       return { error: realCapError, status: 400 };
     }
 
-    // Stage 4: locate the manifest.
     const located = await findManifest(extractDir);
     if (located.error) return { error: located.error, status: 400 };
 
@@ -330,7 +329,6 @@ export async function installFromZip(zipBytes, {
         try {
           await rename(intoValidate, finalDir);
         } catch (err) {
-          // Restore the old version
           await rename(backup, finalDir).catch(() => {});
           return { error: `move failed: ${err.message}`, status: 500 };
         }

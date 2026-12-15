@@ -532,13 +532,13 @@ function parseHookDeclarations(path, pluginDir) {
           notes.push(`${event}: ${expanded.error}`);
           continue;
         }
-        const declared = Number(handler.timeout);
+        const seconds = Number(handler.timeout);
         hooks.push({
           event,
           matcher,
           command: expanded.command,
-          timeoutMs: Number.isFinite(declared) && declared > 0
-            ? Math.min(declared * 1000, HOOK_TIMEOUT_MS)
+          timeoutMs: Number.isFinite(seconds) && seconds > 0
+            ? Math.min(seconds * 1000, HOOK_TIMEOUT_MS)
             : HOOK_TIMEOUT_MS,
         });
       }
@@ -938,7 +938,6 @@ export function expandSlashCommand(text, enabledCommands) {
   }
   kv._rest = remainder.trim();
 
-  // Required-arg check.
   for (const [k, def] of Object.entries(cmd.args || {})) {
     if (def.required && !(k in kv && kv[k])) {
       return {

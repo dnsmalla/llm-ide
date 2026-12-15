@@ -104,7 +104,6 @@ export function useQuestions() {
     setError(null);
   }, []);
 
-  // Abort any in-flight generation when the hook unmounts.
   useEffect(() => {
     return () => {
       abortRef.current?.abort();

@@ -7,6 +7,7 @@ export function renderRecentIssues(agentContext) {
   if (!Array.isArray(issues) || issues.length === 0) return '';
   const lines = [`## Recent open issues (${issues.length}, most-recently-updated)`];
   for (const issue of issues) {
+    if (!issue || typeof issue !== 'object') continue;
     const labels = Array.isArray(issue.labels) && issue.labels.length > 0
       ? ` [${issue.labels.join(', ')}]`
       : '';

@@ -55,7 +55,7 @@ function eventToRows(ev, { accountId, calendarId }) {
   if (!ev || typeof ev.id !== 'string' || ev.status === 'cancelled') return null;
   const start = when(ev.start); const end = when(ev.end);
   const summary = redactSecretsForStorage(oneLine(ev.summary, 300)) || '(no title)';
-  const attendees = (Array.isArray(ev.attendees) ? ev.attendees : []).slice(0, LIMITS.maxAttendees).map((a) => ({
+  const attendees = (Array.isArray(ev.attendees) ? ev.attendees : []).slice(0, LIMITS.maxAttendees).filter((a) => a && typeof a === 'object').map((a) => ({
     name: oneLine(a.displayName, 120), email: oneLine(a.email, 200), response: oneLine(a.responseStatus, 20), organizer: a.organizer === true, self: a.self === true,
   }));
   const more = Math.max(0, (Array.isArray(ev.attendees) ? ev.attendees.length : 0) - attendees.length);

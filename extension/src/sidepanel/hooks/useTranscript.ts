@@ -110,6 +110,9 @@ export function useTranscript() {
   const resultCounterRef = useRef(0);
   const captureModeRef = useRef<CaptureMode>('captions');
   const restartTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+  const compareTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+  // createRecognition is memoised with no deps; it reaches the stop path through this ref.
+  const stopRecordingRef = useRef<() => void>(() => {});
   // Tracks the 0s/1s/3s START retry timers so they can be cancelled in stopRecording.
   const startRetryTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
@@ -258,7 +261,6 @@ export function useTranscript() {
       .catch(() => {});
   }, []);
 
-  // Load preferences
   useEffect(() => {
     chrome.storage?.local
       ?.get(['primaryLang', 'secondaryLang', 'bilingual'])
@@ -286,7 +288,6 @@ export function useTranscript() {
       .catch(() => {});
   }, []);
 
-  // Listen for messages from content scripts
   useEffect(() => {
     const listener = (message: unknown, sender: chrome.runtime.MessageSender) => {
       // Only trust messages from our own extension's contexts (content
@@ -426,7 +427,6 @@ export function useTranscript() {
     setSpeakerNames((prev) => ({ ...prev, [speakerId]: trimmed }));
   }, []);
 
-  // Timer
   useEffect(() => {
     if (!isRecording) return;
     startTimeRef.current = Date.now();
@@ -514,6 +514,8 @@ export function useTranscript() {
     // Clear pending restart timers to prevent restarts after stop.
     for (const t of restartTimersRef.current) clearTimeout(t);
     restartTimersRef.current.clear();
+    for (const t of compareTimersRef.current) clearTimeout(t);
+    compareTimersRef.current.clear();
     for (const ref of [primaryRecRef, secondaryRecRef]) {
       if (ref.current) {
         const r = ref.current;
@@ -586,7 +588,7 @@ export function useTranscript() {
         }
         if (event.error === 'not-allowed') {
           setError('Microphone access denied.');
-          setIsRecording(false);
+          stopRecordingRef.current();
           return;
         }
         if (ref === primaryRecRef) {
@@ -623,12 +625,14 @@ export function useTranscript() {
           return;
         }
 
-        setTimeout(() => {
+        const t = setTimeout(() => {
+          compareTimersRef.current.delete(t);
           if (pendingResultsRef.current.has(roundId)) {
             pickBest(roundId);
             resultCounterRef.current++;
           }
         }, COMPARE_WINDOW_MS);
+        compareTimersRef.current.add(t);
       };
 
       const pickBest = (roundId: number) => {
@@ -751,6 +755,7 @@ export function useTranscript() {
     // Auto-persist the session (from refs — see snapshot()).
     persistSession();
   }, [stopAllRecognition, cleanupMic, setRecordingSync, persistSession]);
+  stopRecordingRef.current = stopRecording;
 
   const clearTranscript = useCallback(() => {
     setSegments([]);

@@ -25,9 +25,7 @@ export function usersAllowedToPoll(db, userIds) {
   return userIds.filter((userId) => classRefusal(getMember(db, userId), 'external.read') === null);
 }
 
-// ---------------------------------------------------------------------------
 // Per-provider circuit breaker
-// ---------------------------------------------------------------------------
 //
 // If a provider returns consecutive errors (network failure, 401, 429)
 // we open the circuit for an exponentially increasing cooldown so we

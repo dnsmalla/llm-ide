@@ -313,7 +313,12 @@ export function rollupAll({ db, now = new Date() } = {}) {
   const users = [];
   for (const { user_id: userId } of rows) {
     const { retentionDays } = getRetentionSettings(userId, { db: handle });
-    users.push({ userId, ...rollupOlderThan(userId, retentionDays, { db: handle, now }) });
+    try {
+      users.push({ userId, ...rollupOlderThan(userId, retentionDays, { db: handle, now }) });
+    } catch (e) {
+      console.error(`[agent-store] rollup failed for ${userId}: ${e?.message}`);
+      users.push({ userId, ok: false, reason: 'error' });
+    }
   }
   invalidateStorageTotals();
   writeMeta(handle, 'last_rollup_at', now.toISOString());

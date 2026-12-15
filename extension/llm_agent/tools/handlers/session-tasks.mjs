@@ -42,7 +42,7 @@ export function sessionTaskStore() {
       return task;
     },
 
-    updateTask(userId, sessionId, taskId, { status, title }) {
+    updateTask(userId, sessionId, taskId, { status, title } = {}) {
       const k = key(userId, sessionId);
       const tasks = store.get(k) ?? [];
       const task = tasks.find((t) => t.id === taskId);

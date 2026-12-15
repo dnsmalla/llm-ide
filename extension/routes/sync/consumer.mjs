@@ -164,21 +164,27 @@ export async function drainOnce({ userId, store, now = Date.now(), deps = defaul
       const fresh = recordRequest(userId, dev.deviceId, req.requestId, now);
       await store.remove(path);
       if (!fresh) continue; // replay: already answered or failed, never re-run
-      taken += 1;
-      if (stale) { await writeReply(req.requestId, { ok: false, code: 'stale_epoch' }, { key: prevDk.reply, epoch: prev.epoch }); finishRequest(userId, dev.deviceId, req.requestId, 'failed'); continue; }
-      if (env.issuedAt < now - LIMITS.maxAgeMs || env.issuedAt > now + LIMITS.maxSkewMs) {
-        await writeReply(req.requestId, { ok: false, code: 'expired' }); finishRequest(userId, dev.deviceId, req.requestId, 'failed'); continue;
+      try {
+        taken += 1;
+        if (stale) { await writeReply(req.requestId, { ok: false, code: 'stale_epoch' }, { key: prevDk.reply, epoch: prev.epoch }); finishRequest(userId, dev.deviceId, req.requestId, 'failed'); continue; }
+        if (env.issuedAt < now - LIMITS.maxAgeMs || env.issuedAt > now + LIMITS.maxSkewMs) {
+          await writeReply(req.requestId, { ok: false, code: 'expired' }); finishRequest(userId, dev.deviceId, req.requestId, 'failed'); continue;
+        }
+        if (countRequestsSince(userId, dev.deviceId, now - 86_400_000) > LIMITS.perDay) {
+          await writeReply(req.requestId, { ok: false, code: 'quota' }); finishRequest(userId, dev.deviceId, req.requestId, 'failed'); continue;
+        }
+        if (req.projectId && !(await Promise.resolve(deps.projectAllowed?.(userId, req.projectId)).catch(() => false))) {
+          await writeReply(req.requestId, { ok: false, code: 'project_unavailable' }); finishRequest(userId, dev.deviceId, req.requestId, 'failed'); continue;
+        }
+        const result = await runTurn(userId, req.text, deps, req.projectId ?? null);
+        out.ran += 1;
+        await writeReply(req.requestId, result.ok ? { ok: true, text: result.text, finishedAt: now } : { ok: false, code: result.code });
+        finishRequest(userId, dev.deviceId, req.requestId, result.ok ? 'done' : 'failed');
+      } catch (err) {
+        // A failed reply write must not leave the row 'running' until restart.
+        console.warn('[sync] request failed:', err?.message);
+        finishRequest(userId, dev.deviceId, req.requestId, 'failed');
       }
-      if (countRequestsSince(userId, dev.deviceId, now - 86_400_000) > LIMITS.perDay) {
-        await writeReply(req.requestId, { ok: false, code: 'quota' }); finishRequest(userId, dev.deviceId, req.requestId, 'failed'); continue;
-      }
-      if (req.projectId && !(await Promise.resolve(deps.projectAllowed?.(userId, req.projectId)).catch(() => false))) {
-        await writeReply(req.requestId, { ok: false, code: 'project_unavailable' }); finishRequest(userId, dev.deviceId, req.requestId, 'failed'); continue;
-      }
-      const result = await runTurn(userId, req.text, deps, req.projectId ?? null);
-      out.ran += 1;
-      await writeReply(req.requestId, result.ok ? { ok: true, text: result.text, finishedAt: now } : { ok: false, code: result.code });
-      finishRequest(userId, dev.deviceId, req.requestId, result.ok ? 'done' : 'failed');
     }
     const cutoff = now - LIMITS.outboxDays * 86_400_000;
     for (const f of await store.list(`${base}/out`)) if (f.mtimeMs < cutoff) await store.remove(`${base}/out/${f.name}`);

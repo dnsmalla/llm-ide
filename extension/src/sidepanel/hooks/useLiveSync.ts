@@ -159,7 +159,6 @@ export function useLiveSync({ isRecording, sessionId, meetingTitle, segments }: 
     // deps intentionally narrow — re-run only on recording transitions
   }, [isRecording]);
 
-  // Clean up retry timer on unmount.
   useEffect(() => clearRetry, [clearRetry]);
 
   return { syncStatus, consecutiveFailures, resetSyncError };

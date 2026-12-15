@@ -80,7 +80,6 @@ export function useChat() {
     };
   }, [hydrate]);
 
-  // Cancel a running turn when the panel unmounts.
   useEffect(
     () => () => {
       abortRef.current?.abort();

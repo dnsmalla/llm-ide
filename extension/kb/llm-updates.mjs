@@ -27,14 +27,19 @@ function transitionError(current, to) {
   return err;
 }
 
+function safeParse(s, dflt) {
+  if (!s) return dflt;
+  try { return JSON.parse(s); } catch { return dflt; }
+}
+
 function rowOut(r) {
   return {
     id: r.id,
     kind: r.kind,
     subject: r.subject,
-    detail: r.detail ? JSON.parse(r.detail) : null,
+    detail: safeParse(r.detail, null),
     status: r.status,
-    eval: r.eval ? JSON.parse(r.eval) : null,
+    eval: safeParse(r.eval, null),
     detectedAt: r.detected_at,
     decidedAt: r.decided_at ?? null,
   };

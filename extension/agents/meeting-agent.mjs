@@ -239,12 +239,20 @@ export async function dispatchAgent({
   // clicks "Send agent" without passing one still sees "Atlas:"
   // not "Agent:".
   const speakerName = resolvedPersona?.name || 'Agent';
-  appendCaptions(userId, resolvedSessionId, [{
-    speaker: speakerName,
-    text: localizeAttach(speakerName, !!planId, run.language),
-    ts: Date.now(),
-    source: 'agent-system',
-  }]);
+  try {
+    appendCaptions(userId, resolvedSessionId, [{
+      speaker: speakerName,
+      text: localizeAttach(speakerName, !!planId, run.language),
+      ts: Date.now(),
+      source: 'agent-system',
+    }]);
+  } catch (err) {
+    // UNACKED_CAPTURE / TOO_MANY_UNACKED: don't leak the registered run.
+    runs.delete(resolvedSessionId);
+    run.agentRun?.finish({ status: 'error' });
+    emitOsEvent(userId, 'agent-run');
+    throw err;
+  }
 
   // Pre-meeting briefing — deterministic one-liner so the user
   // immediately sees what the agent thinks is the current focus.

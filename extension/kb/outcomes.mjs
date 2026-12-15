@@ -214,7 +214,7 @@ export function recordOutcome(userId, { taskId, provider, ref, state, meta = {} 
         recordActivity({
           userId,
           kind: 'outcome_changed',
-          title: `${ref} ${state}`,
+          title: `${ref ?? ''} ${state}`.trim(),
           detail: { resource: ref, fromState, toState: state },
         });
       } catch (activityErr) {

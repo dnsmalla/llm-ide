@@ -5,7 +5,8 @@
 // shortcut: a git alias (`git -c alias.p=push p`), a variable (`$G push`), a script file that pushes,
 // `gh pr create` / `glab mr create --push` and MCP git tools are not seen; the switch guards the agent,
 // it is not a sandbox. Upgrade to a push-URL rewrite in the command's git config for a hard guarantee.
-const GIT_PUSH_RE = /(?:^|[\s;&|()`/])git(?:\s+(?:-C|-c|--git-dir|--work-tree|--namespace|--exec-path)\s+\S+|\s+-\S+)*\s+push(?:\s|$|[;&|)])/;
+// The bare-flag branch excludes the options that take an argument, so each token parses one way (no exponential backtracking).
+const GIT_PUSH_RE = /(?:^|[\s;&|()`/])git(?:\s+(?:-C|-c|--git-dir|--work-tree|--namespace|--exec-path)\s+\S+|\s+(?!(?:-C|-c|--git-dir|--work-tree|--namespace|--exec-path)(?=\s|$))-\S+)*\s+push(?:\s|$|[;&|)])/;
 const QUOTED_RE = /"((?:[^"\\]|\\.)*)"|'([^']*)'/g;
 // The text just before a quoted string that makes it a script: `sh -c`, `bash -lc`, `eval`.
 const SCRIPT_LEAD_RE = /(?:(?:^|[\s;&|(/])(?:ba|z|da)?sh(?:\s+--?[a-z-]+)*\s+|(?:^|[\s;&|(])eval\s+)$/;

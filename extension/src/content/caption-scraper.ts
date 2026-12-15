@@ -330,7 +330,6 @@ function readZoomCaptions(): CaptionBlock[] {
   const blocks: CaptionBlock[] = [];
   const seenSpeakers = new Set<string>();
 
-  // Zoom transcript panel
   const panel = document.querySelector(
     '[aria-label*="Transcript"], [aria-label*="Caption"], [class*="transcript"], [class*="caption-panel"]',
   );
@@ -357,7 +356,6 @@ function readZoomCaptions(): CaptionBlock[] {
     return blocks;
   }
 
-  // Inline captions fallback
   const inline = document.querySelectorAll('[class*="subtitle"], [class*="closed-caption"], [class*="cc-text"]');
   for (const el of inline) {
     const t = (el as HTMLElement).innerText?.trim();
@@ -587,7 +585,6 @@ function scrape(): void {
     sendUpdate(speaker, text, prev.sessionId);
   }
 
-  // Cleanup stale entries
   for (const [speaker, state] of speakerState) {
     if (now - state.lastSeen > MAX_BLOCK_AGE_MS) {
       speakerState.delete(speaker);
@@ -779,8 +776,10 @@ function scheduleScrape(): void {
 }
 
 function startScraping(): void {
-  // Idempotent start: if either resource is already set, tear down first to
-  // avoid double-creating the interval or leaving a stale observer behind.
+  // Repeat START (side-panel retries) while observing: no-op, so speakerState and
+  // sessionCounter survive and two sessions never share an id.
+  if (observer && scrapeInterval) return;
+  // Half-set state: tear down first to avoid a stale observer or double interval.
   if (observer || scrapeInterval) stopScraping();
   scrapeInterval = setInterval(scrape, SCRAPE_INTERVAL_MS);
   observer = new MutationObserver(scheduleScrape);

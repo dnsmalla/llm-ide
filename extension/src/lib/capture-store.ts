@@ -252,7 +252,7 @@ export async function expectedOf(c: CaptureLike, now = Date.now()): Promise<Expe
   const captions = toCaptions(c.segments, c.speakerNames ?? {});
   const payload: FinalizePayload = { captions, meetingTitle: c.meetingTitle || 'Untitled meeting' };
   const stamps = captions.map((x) => x.ts).filter((t) => Number.isFinite(t) && t >= MIN_TS && t <= now + 5 * 60_000);
-  if (stamps.length > 0) payload.startedAt = Math.min(...stamps);
+  if (stamps.length > 0) payload.startedAt = stamps.reduce((a, b) => (b < a ? b : a));
   if (c.language && LANG_RE.test(c.language)) payload.language = c.language;
   if (Number.isFinite(c.duration) && c.duration >= 0 && c.duration <= 7 * 24 * 3600)
     payload.durationSec = Math.round(c.duration);

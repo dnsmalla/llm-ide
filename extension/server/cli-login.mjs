@@ -16,7 +16,6 @@ import { runGrouped, sanitizedEnv } from '../core/process-group.mjs';
 import { config as serverConfig } from '../core/config.mjs';
 import { countAccounts, getCliLoginMarker, getGitlabTokenHost, setCliLoginMarker, setGitlabTokenHost } from '../kb/cli-login.mjs';
 
-// Limit for one CLI call.
 export const CLI_TIMEOUT_MS = 15_000;
 // Limit for the whole sign-in or sign-out. The calls run one after another (logout, status, login), so per-call limits
 // alone let a hung gh/glab hold the token save for ~50 s. Every call gets only what is left of this. A hung call can

@@ -570,7 +570,7 @@ export function renderGraphifyMemory(agentContext, userId, stats, userMessage = 
   const seen = new Set();
   const candidates = [];
   for (const c of rawCandidates) {
-    if (!c?.path) continue;
+    if (!c?.path || typeof c.path !== 'string') continue;
     const key = normalizeForCompare(resolve(normalize(expandTilde(c.path))));
     if (seen.has(key)) continue;
     seen.add(key);

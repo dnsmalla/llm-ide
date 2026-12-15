@@ -22,6 +22,7 @@ export async function generateMeetingNotesStream(
 
   const onExternalAbort = () => controller.abort();
   externalSignal?.addEventListener('abort', onExternalAbort);
+  if (externalSignal?.aborted) controller.abort();
 
   try {
     const response = await authFetch(`${serverUrl}/generate-notes`, {
@@ -53,7 +54,6 @@ export async function generateMeetingNotesStream(
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
 
-        // Process complete SSE events (split on double newline).
         const events = buffer.split('\n\n');
         buffer = events.pop() || '';
 
@@ -70,6 +70,7 @@ export async function generateMeetingNotesStream(
             // Malformed JSON line from the SSE stream — skip it.
             continue;
           }
+          if (!parsed || typeof parsed !== 'object') continue;
 
           if (parsed.type === 'chunk' && typeof parsed.text === 'string') {
             fullText += parsed.text;

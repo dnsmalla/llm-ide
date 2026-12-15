@@ -21,7 +21,7 @@ const HIST_BUCKETS_SEC = [0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120];
 class Counter {
   constructor() { this.values = new Map(); }
   inc(labels = {}, n = 1) {
-    const key = labelKey(labels);
+    const key = capKey(this.values, labelKey(labels));
     this.values.set(key, (this.values.get(key) || 0) + n);
   }
   *iterate() {
@@ -43,7 +43,7 @@ class Histogram {
     this.series = new Map();   // labelKey -> { counts: number[], sum: number, count: number }
   }
   observe(labels = {}, valueSec) {
-    const key = labelKey(labels);
+    const key = capKey(this.series, labelKey(labels));
     let s = this.series.get(key);
     if (!s) {
       s = { counts: new Array(this.buckets.length).fill(0), sum: 0, count: 0 };
@@ -62,20 +62,21 @@ class Histogram {
   }
 }
 
+// JSON tuple key: '|' and '=' in a value cannot change the key structure.
 function labelKey(labels) {
-  const keys = Object.keys(labels).sort();
-  return keys.map((k) => `${k}=${labels[k]}`).join('|');
+  return JSON.stringify(Object.keys(labels).sort().map((k) => [k, labels[k]]));
 }
 
 function parseLabelKey(key) {
-  if (!key) return {};
-  const out = {};
-  for (const seg of key.split('|')) {
-    const idx = seg.indexOf('=');
-    if (idx === -1) continue;
-    out[seg.slice(0, idx)] = seg.slice(idx + 1);
-  }
-  return out;
+  return Object.fromEntries(JSON.parse(key));
+}
+
+// Cap on distinct series per metric; further label sets count under one overflow series.
+const MAX_SERIES = 500;
+// The overflow series keeps this metric's own label names, with every value set to 'other'.
+function capKey(map, key) {
+  if (map.has(key) || map.size < MAX_SERIES) return key;
+  return JSON.stringify(JSON.parse(key).map(([k]) => [k, 'other']));
 }
 
 function escapeLabel(v) {
@@ -168,7 +169,8 @@ function normalizeRoute(url) {
     .replace(/\/kb\/agent\/runs\/[^/]+/, '/kb/agent/runs/:id');
   // Collapse any route not matching a known prefix to 'other' so clients
   // cannot inflate metric cardinality by sending arbitrary paths.
-  return isKnownRoute(clean) ? clean : 'other';
+  // Characters outside a plain path ('|', '=', quotes, unicode) also collapse.
+  return isKnownRoute(clean) && /^[A-Za-z0-9/_:.-]{1,100}$/.test(clean) ? clean : 'other';
 }
 
 export function renderPrometheus() {

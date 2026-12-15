@@ -103,7 +103,3 @@ export async function benchFakeSummary(prompt, { userId, provider = 'anthropic',
   return text;
 }
 
-/** Tests only: forget the synthetic transcripts. */
-export function __resetBenchFakeForTest() {
-  transcripts.clear();
-}

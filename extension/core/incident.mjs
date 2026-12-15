@@ -16,9 +16,10 @@ export const MAX_CATEGORY = 200;
 // Raw input is cut before the regexes run, so a huge field cannot make redaction slow.
 const RAW_MAX = 50_000;
 
-const KEY_VALUE = /\b((?:[a-z0-9]+[_-])*(?:api[_-]?key|token|secret|password|passwd))(["']?\s*[=:]\s*["']?)[^\s&"',;}]+/gi;
+// Starts only at the head of a name run (lookbehind), so a long `a-a-a-` run is scanned once, not once per segment.
+const KEY_VALUE = /(?<![a-z0-9_-])((?:[a-z0-9_-]*[_-])?(?:api[_-]?key|token|secret|password|passwd))(["']?\s*[=:]\s*["']?)[^\s&"',;}]+/gi;
 const JWT = /eyJ[\w-]+\.[\w-]+\.[\w-]+/g;
-const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+const EMAIL = /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 
 /** The Mac redactor: shared secret shapes, JWTs, `name=value` secrets, emails, the home folder; then the cap. */
 export function redactIncidentText(text, limit, home = homedir()) {

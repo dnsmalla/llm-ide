@@ -53,7 +53,7 @@ import { failInterruptedEvaluations } from './kb/llm-updates.mjs';
 import { stopEvaluationsForExit } from './routes/llm-eval-job.mjs';
 import { config, configSummary } from './core/config.mjs';
 import { extensionOriginAllowed } from './core/extension-origins.mjs';
-import { sendJSON } from './core/utils.mjs';
+import { sendJSON, decodeParam } from './core/utils.mjs';
 import { isHostAllowed } from './server/host-allowlist.mjs';
 import { routeTimeoutMs, withRouteTimeout } from './server/route-timeout.mjs';
 import { buildHealthPayload, buildNotFoundDetails } from './server/control-plane.mjs';
@@ -1433,8 +1433,9 @@ const server = http.createServer(async (req, res) => {
   //     mid-cascade failure leaves nothing partially deleted.
   if (req.method === 'DELETE' && req.url?.startsWith('/admin/users/')) {
     try { requireRole(getDb(), req, 'admin'); } catch (err) { sendError(res, err, { logger: reqLog }); return; }
-    const targetId = decodeURIComponent(req.url.slice('/admin/users/'.length).split('?')[0]);
+    let targetId;
     try {
+      targetId = decodeParam(req.url.slice('/admin/users/'.length).split('?')[0]);
       if (!/^[a-z0-9_-]{1,64}$/.test(targetId)) {
         sendError(res, errValidation('Invalid user id'), { logger: reqLog });
         return;

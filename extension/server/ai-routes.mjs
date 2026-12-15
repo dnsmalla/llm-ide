@@ -31,7 +31,6 @@ export function quoteIsFrom(normalizedTranscript, quote) {
 }
 
 export async function handleAIRoutes(req, res) {
-  // Generate markdown notes
   if (req.method === 'POST' && req.url === '/generate-notes') {
     const body = parseJSON(await readBody(req));
     if (!body?.transcript) {
@@ -88,7 +87,6 @@ export async function handleAIRoutes(req, res) {
             }
           },
         });
-        // Final event with the complete text.
         if (!res.writableEnded && !ac.signal.aborted) {
           res.write(`data: ${JSON.stringify({ type: 'done', text: fullText })}\n\n`);
         }
@@ -135,7 +133,6 @@ export async function handleAIRoutes(req, res) {
     return true;
   }
 
-  // Generate targeted follow-up questions
   if (req.method === 'POST' && req.url === '/generate-questions') {
     const body = parseJSON(await readBody(req));
     if (!body?.transcript) {
@@ -206,7 +203,6 @@ export async function handleAIRoutes(req, res) {
     return true;
   }
 
-  // Extract structured entities
   if (req.method === 'POST' && req.url === '/extract-entities') {
     const body = parseJSON(await readBody(req, 8 * 1024 * 1024));
     if (!body?.transcript) {

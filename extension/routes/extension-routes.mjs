@@ -16,6 +16,7 @@
 import { join } from 'node:path';
 import { config } from '../core/config.mjs';
 import { errValidation } from '../core/errors.mjs';
+import { decodeParam } from '../core/utils.mjs';
 import { authorizeAction } from '../server/route-authority.mjs';
 import { classRefusal, getMember } from '../kb/members.mjs';
 import { flushWarmCliPool } from '../providers/warm-cli-pool.mjs';
@@ -412,7 +413,7 @@ export async function handleExtensionRoute(req, res, { db, logger, requestId }) 
   // `install` class: member + execute (plan H1.2; ADR 0021).
   if (method === 'DELETE' && url.startsWith('/auth/me/plugins/uninstall/')) {
     { const d = authorizeAction(db, req.user?.id, 'install', { req }); if (!d.ok) { send(res, d.status, { error: { code: d.code, message: d.message } }); return; } }
-    const pluginName = decodeURIComponent(url.slice('/auth/me/plugins/uninstall/'.length).split('?')[0]);
+    const pluginName = decodeParam(url.slice('/auth/me/plugins/uninstall/'.length).split('?')[0]);
     // Validate the plugin slug before passing to the uninstaller — an
     // attacker who can call this endpoint could otherwise attempt path
     // traversal via a crafted name like '../../etc/passwd'.
@@ -768,7 +769,7 @@ export async function handleExtensionRoute(req, res, { db, logger, requestId }) 
 
   if (method === 'DELETE' && url.startsWith('/auth/me/llm-sources/')) {
     { const d = authorizeAction(db, req.user?.id, 'install', { req }); if (!d.ok) { send(res, d.status, { error: { code: d.code, message: d.message } }); return; } }
-    const id = decodeURIComponent(url.slice('/auth/me/llm-sources/'.length).split('?')[0]);
+    const id = decodeParam(url.slice('/auth/me/llm-sources/'.length).split('?')[0]);
     if (!/^[a-z][a-z0-9-]{1,40}$/.test(id)) {
       send(res, 400, { error: { code: 'VALIDATION_FAILED', message: 'Invalid source id' } }); return;
     }
@@ -791,7 +792,7 @@ export async function handleExtensionRoute(req, res, { db, logger, requestId }) 
     // endpoint returns only counts. Admin team role required (ADR 0021), like
     // its add/update/remove siblings.
     { const d = authorizeAction(db, req.user?.id, 'install', { req }); if (!d.ok) { send(res, d.status, { error: { code: d.code, message: d.message } }); return; } }
-    const id = decodeURIComponent(url.split('?')[0].slice('/auth/me/llm-sources/'.length, -'/discovery'.length));
+    const id = decodeParam(url.split('?')[0].slice('/auth/me/llm-sources/'.length, -'/discovery'.length));
     if (!/^[a-z][a-z0-9-]{1,40}$/.test(id)) {
       send(res, 400, { error: { code: 'VALIDATION_FAILED', message: 'Invalid source id' } }); return;
     }
@@ -1087,7 +1088,6 @@ export async function handleExtensionRoute(req, res, { db, logger, requestId }) 
       return;
     }
 
-    // resync
     if (!(plugin.source === 'claude' || plugin.source === 'codex') || !plugin.sourceName) {
       fail(400, 'NOT_MANAGED', 'this server has no Claude Code / Codex source to re-sync from'); return;
     }
@@ -1111,7 +1111,7 @@ export async function handleExtensionRoute(req, res, { db, logger, requestId }) 
 
   if (method === 'DELETE' && url.startsWith('/auth/me/mcp-plugins/')) {
     { const d = authorizeAction(db, req.user?.id, 'install', { req }); if (!d.ok) { send(res, d.status, { error: { code: d.code, message: d.message } }); return; } }
-    const id = decodeURIComponent(url.slice('/auth/me/mcp-plugins/'.length).split('?')[0]);
+    const id = decodeParam(url.slice('/auth/me/mcp-plugins/'.length).split('?')[0]);
     if (!/^[a-z][a-z0-9-]{1,40}$/.test(id)) {
       send(res, 400, { error: { code: 'VALIDATION_FAILED', message: 'Invalid id' } }); return;
     }

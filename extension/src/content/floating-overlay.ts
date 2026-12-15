@@ -149,6 +149,4 @@ window.addEventListener('llmide:recording-stop', () => {
   hideBar();
 });
 
-// ── Init ──────────────────────────────────────────────────────────────
-
 buildBar();

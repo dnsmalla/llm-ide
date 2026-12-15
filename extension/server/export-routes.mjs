@@ -123,7 +123,6 @@ function buildMeetingDocx({ Document, Paragraph, HeadingLevel, TextRun }, noteDa
 }
 
 export async function handleExportRoutes(req, res) {
-  // Generate DOCX file
   if (req.method === 'POST' && req.url === '/generate-docx') {
     const body = parseJSON(await readBody(req, 8 * 1024 * 1024));
     if (!body?.transcript) {

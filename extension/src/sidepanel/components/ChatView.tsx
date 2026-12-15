@@ -50,7 +50,6 @@ export default function ChatView({
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isLoading]);
 
-  // Reset the send guard when the loading state clears.
   useEffect(() => {
     if (!isLoading) sendingRef.current = false;
   }, [isLoading]);

@@ -202,7 +202,6 @@ export default function QuestionsView({
     return `${ppl} · ${ts}`;
   })();
 
-  // Simple parser to extract list-item questions from markdown
   const parsedQuestions = useMemo(() => {
     if (!questions) return [];
     return questions

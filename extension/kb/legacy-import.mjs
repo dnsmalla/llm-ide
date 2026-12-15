@@ -418,7 +418,6 @@ export function runLegacyImport(opts = {}) {
   }
 }
 
-// ---------------------------------------------------------------------------
 // Inspection
 
 function emptySide() {
@@ -502,7 +501,6 @@ function migrationOf(db, names) {
   return row?.v ?? 0;
 }
 
-// ---------------------------------------------------------------------------
 // Snapshots and verification
 
 // Refuse while another process has a write transaction on `file`. The writer connection
@@ -638,7 +636,6 @@ function verifyCommitted({ targetDir, targetDb, targetAgent, dataFp, agentFp, se
   return fp;
 }
 
-// ---------------------------------------------------------------------------
 // Rollback
 
 function rollbackTarget({ targetDir, replacedDir, staging, movedAside, committed, journalWritten }) {
@@ -673,7 +670,6 @@ function rollbackTarget({ targetDir, replacedDir, staging, movedAside, committed
   return { ok, notes };
 }
 
-// ---------------------------------------------------------------------------
 // Locks, markers and small helpers
 
 function acquireLock(targetDir) {
@@ -795,7 +791,6 @@ function writePrivate(file, body, mode = 0o600) {
   writeAtomic(file, body, { mode, mkdir: true, fsync: true });
 }
 
-// ---------------------------------------------------------------------------
 // CLI (the desktop host runs this same file from the staged core)
 
 export function parseArgs(argv) {

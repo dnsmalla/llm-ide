@@ -180,13 +180,13 @@ const ENTRIES = [
     name: 'task-create',
     kind: 'act',
     gate: autoGate,
-    execute: (args, ctx) => tasks.createTask(ctx.userId, ctx.sessionId, args.title),
+    execute: (args = {}, ctx) => tasks.createTask(ctx.userId, ctx.sessionId, args.title),
   },
   {
     name: 'task-update',
     kind: 'act',
     gate: autoGate,
-    execute: (args, ctx) => tasks.updateTask(ctx.userId, ctx.sessionId, args.taskId, { status: args.status, title: args.title }),
+    execute: (args = {}, ctx) => tasks.updateTask(ctx.userId, ctx.sessionId, args.taskId, { status: args.status, title: args.title }),
   },
   {
     name: 'run-bash',

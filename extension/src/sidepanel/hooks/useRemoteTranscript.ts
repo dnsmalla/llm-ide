@@ -28,7 +28,8 @@ export function useRemoteTranscript({ sessionId, isMirroring }: { sessionId: str
       try {
         const url = await getServerUrl();
         const r = await authFetch(`${url}/kb/live/${encodeURIComponent(sessionId)}/stream?since=${sinceRef.current}`);
-        if (!r.ok || !r.body || cancelledRef.current) return;
+        if (cancelledRef.current) return;
+        if (!r.ok || !r.body) throw new Error(`stream ${r.status}`); // back off + re-arm like a network failure
 
         reader = r.body.getReader();
         const decoder = new TextDecoder();

@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from '../core/config.mjs';
+import { decodeParam } from '../core/utils.mjs';
 import { errAuth, errInternal, errNotFound, errValidation } from '../core/errors.mjs';
 import { resetRateLimit, tryConsume, tryPeek } from './rate-limit.mjs';
 import {
@@ -1182,7 +1183,7 @@ export async function handleAuth(req, res, { db, logger, requestId }) {
   }
 
   if (method === 'DELETE' && url.startsWith('/auth/me/connectors/')) {
-    const id = decodeURIComponent(url.slice('/auth/me/connectors/'.length).split('?')[0]);
+    const id = decodeParam(url.slice('/auth/me/connectors/'.length).split('?')[0]);
     if (!/^[a-z][a-z0-9-]{1,20}$/.test(id)) {
       send(res, 400, { error: { code: 'VALIDATION_FAILED', message: 'Invalid id' } }); return;
     }

@@ -72,7 +72,8 @@ function validatePassword(pw) {
 
 function validateEmail(email) {
   const e = normalizeEmail(email);
-  if (!EMAIL_RE.test(e)) throw errValidation('Invalid email');
+  // Length cap first: EMAIL_RE backtracks quadratically on long dotted input (254 = RFC 5321 limit).
+  if (e.length > 254 || !EMAIL_RE.test(e)) throw errValidation('Invalid email');
   return e;
 }
 
@@ -448,9 +449,7 @@ export function changePassword(db, userId, { currentPassword, newPassword }) {
   logoutAll(db, userId);
 }
 
-// ---------------------------------------------------------------------------
 // Password reset flow
-// ---------------------------------------------------------------------------
 //
 // This is a local-first / self-hosted app — there is no built-in email
 // delivery.  The flow stores a time-limited single-use token in the DB and

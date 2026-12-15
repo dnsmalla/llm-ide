@@ -46,6 +46,28 @@ const FETCH_DEADLINE_MS = 90_000;
 // and only download the source for messages under this bound.
 const MAX_SOURCE_BYTES = 2_000_000;
 
+// Linear stand-ins for /<name[\s\S]*?<\/name>/gi and /<[^>]+>/g: each opener is matched against one forward search, never rescanned.
+function dropBlocks(s, name) {
+  const open = new RegExp(`<${name}`, 'gi'); const close = new RegExp(`</${name}>`, 'gi');
+  let out = ''; let i = 0;
+  for (;;) {
+    open.lastIndex = i; const o = open.exec(s); if (!o) break;
+    close.lastIndex = o.index + name.length + 1; const c = close.exec(s); if (!c) break;
+    out += s.slice(i, o.index); i = c.index + c[0].length;
+  }
+  return out + s.slice(i);
+}
+function dropTags(s) {
+  let out = ''; let i = 0;
+  for (;;) {
+    const lt = s.indexOf('<', i); if (lt < 0) break;
+    const gt = s.indexOf('>', lt + 1); if (gt < 0) break;
+    if (gt === lt + 1) { out += s.slice(i, gt); i = gt; continue; } // `<>` is not a tag
+    out += s.slice(i, lt); i = gt + 1;
+  }
+  return out + s.slice(i);
+}
+
 // HTML→plaintext for messages that ship only an HTML body. This is a
 // deliberately small, dependency-free pass — not a full HTML parser. It
 // drops script/style content entirely, turns the common block breaks into
@@ -54,17 +76,13 @@ const MAX_SOURCE_BYTES = 2_000_000;
 // in isolation.
 export function stripHtml(html) {
   if (!html) return '';
-  return String(html)
-    // Remove <script>/<style> blocks wholesale — their contents are never
-    // human-readable text and would otherwise leak JS/CSS into the body.
-    .replace(/<script[\s\S]*?<\/script>/gi, '')
-    .replace(/<style[\s\S]*?<\/style>/gi, '')
-    // Preserve visual line breaks: <br>, end of paragraph, end of div.
+  // Remove <script>/<style> blocks wholesale — their contents are never
+  // human-readable text and would otherwise leak JS/CSS into the body.
+  // Then preserve visual line breaks (<br>, end of paragraph/div) and strip every remaining tag.
+  return dropTags(dropBlocks(dropBlocks(String(html), 'script'), 'style')
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/p>/gi, '\n')
-    .replace(/<\/div>/gi, '\n')
-    // Strip every remaining tag.
-    .replace(/<[^>]+>/g, '')
+    .replace(/<\/div>/gi, '\n'))
     // Decode the entities common in real email bodies. Order matters:
     // decode &amp; last so an already-decoded "&lt;" isn't double-touched,
     // but since these are distinct tokens the order is only cosmetic here.

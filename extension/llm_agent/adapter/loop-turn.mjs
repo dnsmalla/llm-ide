@@ -53,6 +53,7 @@ const GREP_REGEX_TIMEOUT_MS = 500;
 const WALK_DEADLINE_MS = 10_000;
 const SKIP_DIRS = new Set(['node_modules', '.git']);
 const DENIED_LIMIT = 50;
+const GLOB_TEST_SCRIPT = new vm.Script('re.test(s)');
 // Compiled once; the regex is the vm context's `re`, so vm's timeout can interrupt it.
 const GREP_LINES_SCRIPT = new vm.Script(`(() => {
   const found = [];
@@ -86,9 +87,16 @@ export function globToRegExp(glob) {
 
 // A glob with no `/` also matches the file's basename anywhere below the search root.
 function globMatcher(glob) {
-  const re = globToRegExp(glob);
+  const ctx = vm.createContext({ re: globToRegExp(glob), s: '' });
   const bare = !glob.includes('/');
-  return (rel) => re.test(rel) || (bare && re.test(path.posix.basename(rel)));
+  let dead = false;
+  // Stacked `*x` segments backtrack badly: the vm timeout (as for Grep's regex) cuts it off, and the glob then matches nothing.
+  const test = (s) => {
+    if (dead) return false;
+    ctx.s = s;
+    try { return GLOB_TEST_SCRIPT.runInContext(ctx, { timeout: GREP_REGEX_TIMEOUT_MS }); } catch { dead = true; return false; }
+  };
+  return (rel) => test(rel) || (bare && test(path.posix.basename(rel)));
 }
 
 function walkBudget(deadlineMs) {

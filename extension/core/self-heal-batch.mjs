@@ -30,9 +30,12 @@ export const NOTES_MAX = 256 * 1024;
 export const NOTES_PER_BATCH = 5;
 const NOTES_HEADER = '# Self-Heal notes\n\n_What Self-Heal learned in this repository: fixes that were applied and errors that needed a person. Written by the app; quoted to the fix agent as data._\n';
 
+// An invalid date must not throw (RangeError) and lose the whole note.
+const isoDay = (at) => { const d = new Date(at); return Number.isNaN(d.getTime()) ? 'unknown-date' : d.toISOString().slice(0, 10); };
+
 /** One note section. `outcome` is "fixed" or "needs a person"; text is already redacted by the incident store. */
 export function renderNote({ at, outcome, incident }) {
-  const date = new Date(at).toISOString().slice(0, 10);
+  const date = isoDay(at);
   const first = oneLine(String(incident.message ?? '').split('\n')[0]).slice(0, 300);
   let out = `\n## ${date} · ${outcome} · ${oneLine(incident.category).slice(0, 200)}\n\n- error: ${first}\n`;
   if (incident.note) out += `- ${outcome === 'fixed' ? 'fix' : 'last answer'}: ${oneLine(incident.note).slice(0, 500)}\n`;
@@ -90,7 +93,7 @@ export function renderBatch(incidents, { notes = [] } = {}) {
     if (history.length > 0) {
       out += `\nThis is attempt ${(Number(i.attempts) || 0) + 1} of ${MAX_ATTEMPTS}. Earlier attempts did not hold: do not repeat them; `
         + 'find what they missed and take a different approach.\n\n'
-        + fenced(history.map((h) => `${new Date(h.at).toISOString().slice(0, 10)} ${h.text}`).join('\n\n'));
+        + fenced(history.map((h) => `${isoDay(h.at)} ${h.text}`).join('\n\n'));
     }
   }
   if (notes.length > 0) {

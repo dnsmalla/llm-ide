@@ -151,9 +151,8 @@ export async function handleLiveRoutes(req, res, ctx) {
     return true;
   }
 
-  // POST /kb/live/:sessionId/append
   if (req.method === 'POST' && url.endsWith('/append')) {
-    const sessionId = decodeURIComponent(url.slice('/kb/live/'.length, -'/append'.length));
+    const sessionId = decodeParam(url.slice('/kb/live/'.length, -'/append'.length));
     // Rate-limit: cap caption-append bursts per user to prevent a
     // runaway producer from flooding the in-memory ring buffer.
     const rl = tryConsume('liveAppend', userId);
@@ -172,9 +171,8 @@ export async function handleLiveRoutes(req, res, ctx) {
     return true;
   }
 
-  // POST /kb/live/:sessionId/finalize
   if (req.method === 'POST' && url.endsWith('/finalize')) {
-    const sessionId = decodeURIComponent(url.slice('/kb/live/'.length, -'/finalize'.length));
+    const sessionId = decodeParam(url.slice('/kb/live/'.length, -'/finalize'.length));
     // Optional body (additive): { captions, meetingTitle, startedAt, language,
     // durationSec }. With `captions` the client sends its COMPLETE transcript and
     // the server holds exactly that (lossless, empties dropped) for the ack to verify.
@@ -230,7 +228,7 @@ export async function handleLiveRoutes(req, res, ctx) {
   // Match on the path: the side panel always sends ?since=N, which a plain url.endsWith('/stream') never matched.
   if (req.method === 'GET' && url.split('?')[0].endsWith('/stream')) {
     const u = new URL(url, 'http://127.0.0.1');
-    const sessionId = decodeURIComponent(u.pathname.slice('/kb/live/'.length, -'/stream'.length));
+    const sessionId = decodeParam(u.pathname.slice('/kb/live/'.length, -'/stream'.length));
 
     const userStreams = sseStreams.get(userId) || 0;
     if (userStreams >= MAX_SSE_PER_USER) {
@@ -329,7 +327,7 @@ export async function handleLiveRoutes(req, res, ctx) {
   // GET /kb/live/:sessionId?since=N — caller polls for new captions.
   if (req.method === 'GET' && url.startsWith('/kb/live/')) {
     const u = new URL(url, 'http://127.0.0.1');
-    const sessionId = decodeURIComponent(u.pathname.slice('/kb/live/'.length));
+    const sessionId = decodeParam(u.pathname.slice('/kb/live/'.length));
     const since = Number(u.searchParams.get('since') || 0);
     const result = getCaptionsSince(userId, sessionId, since);
     sendJSON(res, 200, result);

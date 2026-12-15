@@ -172,8 +172,16 @@ export function importPlugin(opts) {
     const { manifest: vendorManifest, version: vendorVersion } = vendor;
     rmSync(targetDir, { recursive: true, force: true });
     let copied;
-    try { copied = copyPluginTree(sourceDir, targetDir); }
-    catch (err) {
+    try {
+      copied = copyPluginTree(sourceDir, targetDir);
+      writeFileSync(join(targetDir, vendorRel), JSON.stringify({
+        ...vendorManifest,
+        name: mnName,
+        version: vendorVersion,
+        llmideOrigin: 'codex',
+        llmideSourcePlugin: name,
+      }, null, 2), 'utf8');
+    } catch (err) {
       rmSync(targetDir, { recursive: true, force: true });
       return { ok: false, error: `plugin tree not copied: ${err.message}` };
     }
@@ -184,13 +192,6 @@ export function importPlugin(opts) {
     // import and silently overwritten by a same-named marketplace package.
     // Everything else in the manifest is preserved verbatim (the loader
     // ignores fields it does not know), so this is not a lossy regeneration.
-    writeFileSync(join(targetDir, vendorRel), JSON.stringify({
-      ...vendorManifest,
-      name: mnName,
-      version: vendorVersion,
-      llmideOrigin: 'codex',
-      llmideSourcePlugin: name,
-    }, null, 2), 'utf8');
     return {
       ok: true,
       warnings: copied.skipped.length > 0 ? copied.skipped : undefined,

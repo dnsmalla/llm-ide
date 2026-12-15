@@ -36,14 +36,14 @@ const IPV4_RE = /^\d{1,3}(\.\d{1,3}){3}$/;
 
 // Hosts that point at this machine or a private network are refused: the Mac
 // hands these URLs to git, so they must not become an SSRF/local-access door.
-function publicHostName(rawHost) {
+export function publicHostName(rawHost) {
   const host = rawHost.toLowerCase().replace(/\.$/, '');
   if (!host || host.startsWith('[') || IPV4_RE.test(host)) return false;
-  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) return false;
+  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) return false;
   return true;
 }
 
-function validScpUrl(url) {
+export function validScpUrl(url) {
   const match = SCP_PARTS_RE.exec(url);
   if (!match) return false;
   const [, host, repoPath] = match;

@@ -266,9 +266,7 @@ function trimRunOfBlankLines(arr) {
   }
 }
 
-// ---------------------------------------------------------------------------
 // Commands (DocCommand)
-// ---------------------------------------------------------------------------
 
 /** `DocCommand.isTitleLine`: the first line whose trimmed form starts `# `. */
 function isCommandTitleLine(line) {

@@ -16,7 +16,7 @@
 // Writes are NOT offered here — they keep going through the attach + confirm
 // flow. This module never throws into the caller; failures return {error}.
 
-import { readFileSync, readdirSync, statSync, realpathSync } from 'node:fs';
+import { openSync, readSync, closeSync, readdirSync, statSync, realpathSync } from 'node:fs';
 import { join, isAbsolute, resolve, sep, basename } from 'node:path';
 import { expandTilde } from '../../../graphkit/memory.mjs';
 import { getDb } from '../../../kb/db.mjs';
@@ -207,8 +207,16 @@ export function handleReadFile(args, { roots } = {}) {
   if (!real) {
     return { error: `Not allowed or not found: ${args.path}. Readable scope is the open workspace and your indexed repos (no secrets, no traversal).` };
   }
-  let buf;
-  try { buf = readFileSync(real); } catch (e) { return { error: `Couldn't read ${args.path}: ${e.message}` }; }
+  let buf; let size;
+  try {
+    size = statSync(real).size;
+    // Read at most one byte past the cap: enough to know it was truncated, without buffering a huge file.
+    const fd = openSync(real, 'r');
+    try {
+      buf = Buffer.alloc(Math.min(size, MAX_READ_BYTES + 1));
+      buf = buf.subarray(0, readSync(fd, buf, 0, buf.length, 0));
+    } finally { closeSync(fd); }
+  } catch (e) { return { error: `Couldn't read ${args.path}: ${e.message}` }; }
   // Binary guard: ≥1% NUL in the first 4K.
   const probe = buf.subarray(0, 4096);
   let nul = 0;
@@ -216,6 +224,6 @@ export function handleReadFile(args, { roots } = {}) {
   if (probe.length && nul * 100 >= probe.length) return { error: `${args.path} looks binary — not returned.` };
   let content = buf.toString('utf8');
   let truncated = false;
-  if (buf.length > MAX_READ_BYTES) { content = content.slice(0, MAX_READ_BYTES); truncated = true; }
-  return { path: args.path, content, truncated, bytes: buf.length };
+  if (size > MAX_READ_BYTES) { content = buf.subarray(0, MAX_READ_BYTES).toString('utf8'); truncated = true; }
+  return { path: args.path, content, truncated, bytes: size };
 }

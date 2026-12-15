@@ -23,11 +23,9 @@ import { getMember } from './members.mjs';
 import { logger } from '../core/logger.mjs';
 import { clampStr } from '../core/values.mjs';
 
-// ---------------------------------------------------------------------------
 // Built-in fallback chains. Order = default priority (lower index tried first).
 // Same-provider only by design — we never auto-switch providers. `custom` has
 // no built-ins; its models come from the user's own config.
-// ---------------------------------------------------------------------------
 // `fast: true` marks the provider's fast/cheap tier for background utility
 // calls (mode classify, memory extraction) — an EXPLICIT flag, not a chain
 // position: priority order and "fastest" don't coincide (openai's tail is
@@ -96,11 +94,9 @@ const VALID_SOURCES = new Set(['api', 'cli', 'auto-task', 'bus']);
 // user sets a real number.
 const DEFAULT_LIMIT = { enabled: 1, limit_value: 0, unit: 'runs', window_kind: 'daily', threshold_pct: 90 };
 
-// ---------------------------------------------------------------------------
 // Window math (pure). Boundaries are in the SERVER'S LOCAL TIMEZONE so they
 // line up with usage_ledger.ts (stored via datetime('now','localtime')). The
 // `ts >= windowStart` comparison is then apples-to-apples local strings.
-// ---------------------------------------------------------------------------
 export function windowStart(windowKind, now = new Date()) {
   const d = new Date(now);
   d.setHours(0, 0, 0, 0);                 // local midnight today
@@ -123,9 +119,7 @@ export function toSqliteLocal(d) {
          `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
 
-// ---------------------------------------------------------------------------
 // Small coercion helpers (defensive — inputs come off HTTP bodies).
-// ---------------------------------------------------------------------------
 function intOrNull(v) {
   const n = Number(v);
   return Number.isFinite(n) ? Math.trunc(n) : null;
@@ -148,9 +142,7 @@ function clampInt(v, lo, hi, dflt) {
   if (!Number.isFinite(n)) return dflt;
   return Math.max(lo, Math.min(hi, Math.trunc(n)));
 }
-// ---------------------------------------------------------------------------
 // Reads / aggregation
-// ---------------------------------------------------------------------------
 
 // Usage for one model in its current window, in its own unit. Returns a number
 // (runs or summed tokens). A limit_value of 0 still computes usage so the
@@ -293,9 +285,7 @@ export function getLimits(db, userId, { provider } = {}) {
   return { chains };
 }
 
-// ---------------------------------------------------------------------------
 // Writes (best-effort)
-// ---------------------------------------------------------------------------
 
 // Append one usage event. provider+model+userId required; everything else
 // optional. CLI/subscription callers pass no tokens (they can't report them) —
@@ -602,9 +592,7 @@ function costOrNull(v) {
   return Number.isFinite(n) && n >= 0 ? Math.round(n * 1e6) / 1e6 : null;
 }
 
-// ---------------------------------------------------------------------------
 // Cost estimate for a turn that never reported one (R-013#1)
-// ---------------------------------------------------------------------------
 //
 // A successful turn carries the engine's own `costUsd`. A turn the user stops, or one that fails after
 // real work, has its tokens (the engine's usage event / partial totals) but no cost. Charging it the
@@ -728,9 +716,7 @@ export function usdCapForModel(db, userId, provider, model) {
   }
 }
 
-// ---------------------------------------------------------------------------
 // Resolution — the auto-switch brain.
-// ---------------------------------------------------------------------------
 
 // Pure chain-walker, separated for testing. `annotated` is the enabled chain
 // with per-model {used, limit, pct, quota, exhausted, overThreshold} computed.
@@ -834,7 +820,6 @@ export function usageSummary(db, userId, { provider, now = new Date() } = {}) {
   return { providers: out };
 }
 
-// ---------------------------------------------------------------------------
 // API rate-limit snapshot (in-memory; latest per user).
 //
 // Anthropic returns `anthropic-ratelimit-*` headers on every Messages
@@ -843,7 +828,6 @@ export function usageSummary(db, userId, { provider, now = new Date() } = {}) {
 // latest snapshot per user; it repopulates on the next API call and resets on
 // server restart, so no persistence is needed for a live gauge. CLI/
 // subscription dispatch returns no such headers, so the snapshot stays null.
-// ---------------------------------------------------------------------------
 const _rateLimits = new Map();   // `${userId}::${provider}` → snapshot
 function rlKey(userId, provider) { return `${userId}::${provider || 'anthropic'}`; }
 
@@ -901,7 +885,6 @@ export function getRateLimits(userId, provider) {
   return _rateLimits.get(rlKey(userId, provider)) || null;
 }
 
-// ---------------------------------------------------------------------------
 // Claude subscription limit signal (in-memory; latest per user).
 //
 // The Agent SDK's `rate_limit_event` is the one REAL signal for subscription
@@ -912,7 +895,6 @@ export function getRateLimits(userId, provider) {
 //
 // Fail closed: an unrecognised status is stored as 'unknown', never as
 // 'allowed', and a malformed event stores nothing.
-// ---------------------------------------------------------------------------
 const _subscriptionLimit = new Map();   // userId → latest signal
 const SUBSCRIPTION_STATUSES = new Set(['allowed', 'allowed_warning', 'rejected']);
 

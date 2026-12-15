@@ -310,22 +310,40 @@ export async function fetchUrl(urlString, { timeoutMs = DEFAULT_TIMEOUT_MS, maxR
   }
 }
 
-// Extract <title> from HTML.
 function extractTitle(html) {
-  const match = html.match(/<title[^>]*>([^<]+)<\/title>/i);
+  const match = html.match(/<title[^<>]*>([^<]+)<\/title>/i);
   return match ? match[1].trim() : '';
+}
+
+// Drop `<tag …>…</tag>` blocks in one linear pass. A lazy `[\s\S]*?` regex rescans to the end of the page
+// for every unterminated opener, which blocks the event loop on a crafted page.
+function stripElements(s, tag) {
+  const openRe = new RegExp(`<${tag}`, 'gi');
+  const closeRe = new RegExp(`</${tag}`, 'gi');
+  let out = '';
+  let i = 0;
+  for (;;) {
+    openRe.lastIndex = i;
+    const a = openRe.exec(s);
+    if (!a) break;
+    closeRe.lastIndex = a.index + a[0].length;
+    const b = closeRe.exec(s);
+    if (!b) break;
+    const gt = s.indexOf('>', b.index);
+    if (gt < 0) break;
+    out += s.slice(i, a.index);
+    i = gt + 1;
+  }
+  return out + s.slice(i);
 }
 
 // Extract readable text from HTML, stripping tags and normalizing whitespace.
 function extractTextContent(html) {
-  // Remove script, style tags
-  let text = html.replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '');
-  text = text.replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '');
-  // Remove HTML tags
-  text = text.replace(/<[^>]+>/g, ' ');
-  // Decode entities
+  let text = stripElements(html, 'script');
+  text = stripElements(text, 'style');
+  // Remove HTML tags (`[^<>]` stops at the next `<`, so the scan stays linear)
+  text = text.replace(/<[^<>]*>/g, ' ');
   text = text.replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
-  // Normalize whitespace
   text = text.split('\n').map(line => line.trim()).filter(Boolean).join('\n');
   return text.slice(0, 8000); // Cap at 8KB
 }

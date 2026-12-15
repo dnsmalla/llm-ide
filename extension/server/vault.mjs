@@ -412,7 +412,6 @@ export function migrateLegacySecrets(db, userId) {
 
       if (!isLegacy) continue; // Already uses current format.
 
-      // Re-encrypt with AAD and overwrite the row.
       const newBlob = encrypt(userId, plaintext);
       db.prepare(`
         UPDATE user_secrets SET ciphertext = ?, updated_at = datetime('now')

@@ -74,12 +74,15 @@ export default function AgentPersonaSettings(): JSX.Element {
     setBusy(true);
     try {
       const url = await getServerUrl();
-      await authFetch(`${url}/kb/agent/persona`, {
+      const r = await authFetch(`${url}/kb/agent/persona`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: '{}',
       });
+      if (!r.ok) throw new Error(`PUT failed: ${r.status}`);
       setStatus('Reset to defaults.');
+    } catch (err) {
+      setStatus(err instanceof Error ? err.message : 'Reset failed.');
     } finally {
       setBusy(false);
     }

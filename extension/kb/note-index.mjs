@@ -19,7 +19,6 @@ export const NOTE_KEY_MAX = 512;
 export const PROJECT_ID_MAX = 200;
 export const MAX_BATCH = 50;                // notes per POST /kb/index/notes (DoS bound)
 export const MAX_NOTE_BODY_BYTES = 512 * 1024; // raw body per note, before redaction
-export const MAX_MANIFEST = 20000;
 const PARTICIPANTS_MAX = 200;
 const META_MAX_CHARS = 4096;
 // 'meeting' is the Mac's meeting notes; the rest let the Library index its other sources (the column is free text,
@@ -377,7 +376,6 @@ export function searchNotes(userId, { q, limit = SEARCH_LIMIT_DEFAULT, projectId
   return out;
 }
 
-// ---------------------------------------------------------------------------
 // Chunked scan (live-then-archive Phase 2, plan 3.8). A library too large for one reconcile is
 // sent as chunks of one scan. Chunks classify (missing, stale) and record the keys and the entry
 // count they carried. The FINAL chunk (complete: true) declares totalEntries and may carry `keep`
@@ -385,7 +383,6 @@ export function searchNotes(userId, { q, limit = SEARCH_LIMIT_DEFAULT, projectId
 // counts with totalEntries (409 SCAN_TOTAL_MISMATCH otherwise), refuses an all-empty scan with
 // prune unless allowEmpty (409 EMPTY_SCAN_REFUSED), and prunes only the rows that the chunks and
 // `keep` did not name. Scan state is in memory with an idle TTL: a restart or an expiry is a 409.
-// ---------------------------------------------------------------------------
 
 export const MAX_SCAN_CHUNKS = 100;          // 100 chunks x 500 notes = 50 000 notes per scan
 export const MAX_SCAN_CHUNK_ENTRIES = 500;

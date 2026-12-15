@@ -16,6 +16,7 @@ STEP() { echo -e "\n${BOLD}${BLUE}[$1]${NC} $2"; }
 FAIL() { echo -e "${RED}  ✗  $*${NC}" >&2; exit 1; }
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$SCRIPT_DIR"
 
 echo -e ""
 echo -e "${BOLD}${BLUE}╔══════════════════════════════════════╗${NC}"
@@ -57,5 +58,4 @@ echo -e "${GREEN}${BOLD}✓ LLM-IDE is running.${NC}"
 echo -e "  Dashboard:  ${BLUE}http://127.0.0.1:3456${NC}"
 echo -e "  Press ${BOLD}Ctrl-C${NC} to stop.\n"
 
-# Wait for process to exit
 wait "$SERVER_PID"

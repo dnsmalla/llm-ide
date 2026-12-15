@@ -23,7 +23,6 @@ export default function LoginView({ onLogin, onPair, onRegister, busy, error, re
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [showHelp, setShowHelp] = useState(false);
 
-  // Abort an in-flight pairing request when the view goes away.
   useEffect(() => () => pairAbort.current?.abort(), []);
 
   const submitPair = async (e: React.FormEvent) => {

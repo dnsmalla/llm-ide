@@ -117,7 +117,6 @@ export default function ExportMenu({
     }
   };
 
-  // Split formats by source for grouped rendering.
   const noteFormats = formats.filter((f) => f.source === 'notes');
   const transcriptFormats = formats.filter((f) => f.source === 'transcript');
 

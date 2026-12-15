@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { scrubbedChildEnv } from '../core/child-env.mjs';
+import { publicHostName, validScpUrl } from './source-store.mjs';
 
 const run = promisify(execFile);
 const MAX_ZIP_BYTES = 5 * 1024 * 1024;
@@ -20,18 +21,12 @@ const REF = /^[A-Za-z0-9._/-]{1,128}$/;
 /** Public HTTPS or scp-style git URL, no credentials/query/fragment and no local/private host. */
 export function validGitPluginUrl(raw) {
   if (typeof raw !== 'string' || raw.length === 0 || raw.length > 512 || /[\s\u0000-\u001f\u007f]/.test(raw)) return false;
-  if (SCP.test(raw)) {
-    const host = raw.slice(4, raw.indexOf(':'));
-    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host === 'localhost' || host.endsWith('.local')) return false;
-    return !raw.includes('..');
-  }
+  if (SCP.test(raw)) return validScpUrl(raw);
   if (raw.includes('?') || raw.includes('#')) return false;
   try {
     const u = new URL(raw);
     if (u.protocol !== 'https:' || !u.hostname || u.username || u.password) return false;
-    if (u.hostname === 'localhost' || u.hostname.endsWith('.local')) return false;
-    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(u.hostname)) return false;
-    return true;
+    return publicHostName(u.hostname);
   } catch { return false; }
 }
 

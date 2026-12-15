@@ -5,7 +5,6 @@
 //   loader.mjs   — parse + validate skill markdown files
 //   registry.mjs — core/plugin skill state, per-user views, catalog
 
-export { loadSkills } from './loader.mjs';
 export {
   globalSkills,
   internalSkills,

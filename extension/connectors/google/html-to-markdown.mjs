@@ -13,6 +13,8 @@
 
 const DROP_WITH_CONTENT = new Set(['script', 'style', 'iframe', 'object', 'embed', 'form', 'head', 'svg', 'math', 'template', 'noscript', 'title', 'textarea', 'select', 'button', 'applet', 'frameset', 'frame', 'audio', 'video', 'canvas']);
 const RAW_TEXT = new Set(['script', 'style', 'textarea', 'title', 'noscript', 'iframe']);
+// Global regexes searched from an index, so each raw-text tag costs only its own length (no copy of the rest of the input).
+const RAW_TEXT_CLOSE = new Map([...RAW_TEXT].map((t) => [t, new RegExp(`</${t}`, 'gi')]));
 const VOID = new Set(['br', 'hr', 'img', 'input', 'meta', 'link', 'area', 'base', 'col', 'embed', 'source', 'track', 'wbr']);
 const BLOCK = new Set(['p', 'div', 'section', 'article', 'header', 'footer', 'nav', 'aside', 'main', 'address', 'figure', 'figcaption', 'dl', 'dt', 'dd', 'ul', 'ol', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'center', 'details', 'summary', 'fieldset']);
 const MAX_DEPTH = 200;
@@ -54,8 +56,8 @@ export function escapeMarkdownText(s) {
   return String(s)
     .replace(/[\\`*[\]<>|]/g, (c) => `\\${c}`)
     .replace(/(?<![A-Za-z0-9])_|_(?![A-Za-z0-9])/g, '\\_')
-    .replace(/^(\s*)([#>+-]|\d+[.)])(\s)/gm, '$1\\$2$3')
-    .replace(/^(\s*)(={3,}|-{3,})\s*$/gm, '$1\\$2');
+    .replace(/^([ \t]*)([#>+-]|\d+[.)])(\s)/gm, '$1\\$2$3')
+    .replace(/^([ \t]*)(={3,}|-{3,})[ \t]*$/gm, '$1\\$2');
 }
 
 const SAFE_SCHEMES = new Set(['http:', 'https:', 'mailto:']);
@@ -162,9 +164,9 @@ export function htmlToMarkdown(html, { maxChars = 200_000 } = {}) {
     }
     if (RAW_TEXT.has(name) && !closing) {
       // content is not markup: skip to the matching end tag (case-insensitive), dropped
-      const low = src.slice(i).toLowerCase();
-      const e = low.indexOf(`</${name}`);
-      if (e === -1) { i = n; } else { const g = src.indexOf('>', i + e); i = g === -1 ? n : g + 1; }
+      const re = RAW_TEXT_CLOSE.get(name); re.lastIndex = i;
+      const m = re.exec(src);
+      if (!m) { i = n; } else { const g = src.indexOf('>', m.index); i = g === -1 ? n : g + 1; }
       continue;
     }
     if (DROP_WITH_CONTENT.has(name)) {
@@ -211,7 +213,7 @@ export function htmlToMarkdown(html, { maxChars = 200_000 } = {}) {
         if (b) {
           // inside pre the text was escaped; undo that, it goes inside a fence where it is literal
           const body = b.out.join('').replace(/\\([\\`*_[\]<>|#+-])/g, '$1').replace(/\s+$/, '');
-          const run = Math.max(2, ...(body.match(/`+/g) || ['']).map((r) => r.length)) + 1;
+          const run = (body.match(/`+/g) || []).reduce((m, r) => Math.max(m, r.length), 2) + 1;
           const fence = '`'.repeat(run);
           emit(`${fence}\n${body}\n${fence}\n\n`);
         }

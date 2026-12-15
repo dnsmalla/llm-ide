@@ -40,7 +40,6 @@ function getBucket(name, capacity, refillRate) {
     buckets.set(name, b);
     return b;
   }
-  // Refill based on time since last access.
   const elapsedSec = (now - b.lastRefill) / 1000;
   if (elapsedSec > 0) {
     b.tokens = Math.min(b.capacity, b.tokens + elapsedSec * b.refillRate);
@@ -253,7 +252,6 @@ export function saveBuckets(db) {
 export function loadBuckets(db) {
   if (!db) return;
   const cutoff = Date.now() - STALE_MS;
-  // Prune stale rows first.
   try {
     db.prepare('DELETE FROM rate_limit_buckets WHERE saved_at < ?').run(cutoff);
   } catch { /* table may not exist yet on very first boot — migration handles it */ }

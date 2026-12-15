@@ -796,7 +796,6 @@ export async function runClaudeStream(prompt, { userId, model, maxTokens, cacheT
     }
 
     if (response.ok) {
-      // Success — read the SSE stream.
       return _readAnthropicStream(response, onChunk, signal, (u) => meterUsage({
         userId, provider: 'anthropic', model: resolvedModel, source: 'api', ...u,
       }));
@@ -810,7 +809,6 @@ export async function runClaudeStream(prompt, { userId, model, maxTokens, cacheT
       continue;
     }
 
-    // Non-transient or second failure.
     let detail = '';
     try { detail = redactKey((await response.text()).slice(0, 300), apiKey); } catch { /* */ }
     // Context overflow: the buffered path can recover (runClaude retries
@@ -1074,9 +1072,15 @@ const LANGUAGE_NAMES = {
   ms: 'Malay', tl: 'Filipino',
 };
 
+const langName = (code) => {
+  const base = code.split('-')[0];
+  if (Object.hasOwn(LANGUAGE_NAMES, code)) return LANGUAGE_NAMES[code];
+  return Object.hasOwn(LANGUAGE_NAMES, base) ? LANGUAGE_NAMES[base] : null;
+};
+
 export function languageDirective(code) {
   if (typeof code !== 'string') return { name: null, line: '' };
-  const name = LANGUAGE_NAMES[code] || LANGUAGE_NAMES[code.split('-')[0]] || null;
+  const name = langName(code);
   if (!name) return { name: null, line: '' };
   return {
     name,
@@ -1092,7 +1096,7 @@ export function resolveLanguage(raw) {
   if (typeof raw !== 'string') return { name: null, directive: '' };
   const code = raw.trim();
   if (!code) return { name: null, directive: '' };
-  const name = LANGUAGE_NAMES[code] || LANGUAGE_NAMES[code.split('-')[0]] || null;
+  const name = langName(code);
   if (!name) return { name: null, directive: '' };
   return {
     name,

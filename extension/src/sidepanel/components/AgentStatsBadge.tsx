@@ -47,9 +47,9 @@ export default function AgentStatsBadge(): JSX.Element | null {
 
   const rate = stats.usefulRate != null ? `${Math.round(stats.usefulRate * 100)}% useful` : '—';
   const tooltip = [
-    `${stats.byVerdict.useful} useful, ${stats.byVerdict.noise} noise, ${stats.byVerdict.later} later`,
-    stats.avgScore.useful != null ? `avg score (useful): ${stats.avgScore.useful.toFixed(2)}` : null,
-    stats.avgScore.noise != null ? `avg score (noise): ${stats.avgScore.noise.toFixed(2)}` : null,
+    `${stats.byVerdict?.useful ?? 0} useful, ${stats.byVerdict?.noise ?? 0} noise, ${stats.byVerdict?.later ?? 0} later`,
+    stats.avgScore?.useful != null ? `avg score (useful): ${stats.avgScore.useful.toFixed(2)}` : null,
+    stats.avgScore?.noise != null ? `avg score (noise): ${stats.avgScore.noise.toFixed(2)}` : null,
     `last ${stats.sinceDays} days`,
   ]
     .filter(Boolean)

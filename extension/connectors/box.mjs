@@ -93,8 +93,8 @@ async function readCapped(res, max) {
 }
 export async function readJson(res) {
   const t = await readCapped(res, MAX_JSON_BYTES);
-  if (t === null) return res.json().catch(() => ({}));
-  try { return JSON.parse(t); } catch { return {}; }
+  if (t === null) return res.json().then((j) => j ?? {}, () => ({}));
+  try { return JSON.parse(t) ?? {}; } catch { return {}; } // a literal `null` body must not reach `json.message`
 }
 async function readText(res) {
   const t = await readCapped(res, MAX_TEXT_BYTES);

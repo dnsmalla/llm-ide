@@ -37,7 +37,7 @@ export function scanInstalled(rootOverride) {
     index = JSON.parse(readFileSync(indexPath, 'utf8'));
   } catch { return []; }
 
-  if (!index || typeof index.plugins !== 'object') return [];
+  if (!index || !index.plugins || typeof index.plugins !== 'object') return [];
 
   const results = [];
   for (const [key, entries] of Object.entries(index.plugins)) {
@@ -47,6 +47,7 @@ export function scanInstalled(rootOverride) {
     const marketplace = atIdx > 0 ? key.slice(atIdx + 1) : 'unknown';
 
     const entry = entries[entries.length - 1];
+    if (!entry || typeof entry !== 'object') continue;
     const installPath = entry.installPath;
     if (!installPath || !existsSync(installPath)) continue;
 

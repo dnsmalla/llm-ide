@@ -550,9 +550,6 @@ export {
 // Per-turn tool accounting (migration 0035).
 export { recordToolEvents, summarizeToolEvents, summarizeToolEventsOn } from './tool-events.mjs';
 
-// LLM progress per user (migration 0081): detected models and SDK releases kept as updates.
-export { recordScan as recordLlmScan, listUpdates as listLlmUpdates, getUpdate as getLlmUpdate, setStatus as setLlmUpdateStatus, decideUpdate as decideLlmUpdate } from './llm-updates.mjs';
-
 // Model facts (migration 0082): each model's context window and max output tokens, from the Agent SDK.
 export { recordModelFacts, getModelFacts, listModelFacts } from './model-facts.mjs';
 
@@ -841,10 +838,8 @@ export function markEmailSeen(userId, messageIds) {
   tx(ids);
 }
 
-// ---------------------------------------------------------------------------
 // Slack state helpers (twin of email helpers above).
 // High-water is per-channel because Slack `ts` ordering is per-conversation.
-// ---------------------------------------------------------------------------
 
 // The forward-only fetch lower bound for this user+channel, or null if never
 // fetched.
@@ -893,11 +888,9 @@ export function markSlackSeen(userId, tsList) {
   tx(ids);
 }
 
-// ---------------------------------------------------------------------------
 // MCP connector state helpers (migration 0031).
 //
 // Seen-set only — see the migration for why there is no high-water twin.
-// ---------------------------------------------------------------------------
 
 const MCP_SEEN_MAX_PER_CALL = 500;
 

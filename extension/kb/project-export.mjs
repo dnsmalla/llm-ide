@@ -37,7 +37,7 @@ export function exportProject(userId, projectId) {
 
   // ── 1. Meetings ───────────────────────────────────────────────────────────
   const meetingRows = db.prepare(`
-    SELECT id, title, date, duration_sec, language, participants, transcript, meta
+    SELECT id, title, date, duration_sec, language, participants, transcript, meta, created_at
     FROM   meetings
     WHERE  user_id = ?
       AND  json_extract(meta, '$.projectId') = ?

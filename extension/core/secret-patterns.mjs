@@ -36,7 +36,7 @@ export const SECRET_SHAPES = Object.freeze([
   // A Slack incoming-webhook URL is a credential in its own right (anyone holding it may post as the app).
   { name: 'Slack webhook URL', re: /https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9/_-]{10,}/ },
   // scheme://user:password@host — a connection string with inline credentials.
-  { name: 'URL with credentials', re: /\b[a-z][a-z0-9+.-]*:\/\/[^\s:@/]+:[^\s@/]+@[^\s/]+/i },
+  { name: 'URL with credentials', re: /(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*:\/\/[^\s:@/]+:[^\s@/]+@[^\s/]+/i },
   // PEM private key block, whole; a block cut short (truncated log, tool output limit) is redacted to the end of the text.
   { name: 'Private key', re: /-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----|$)/ },
   // ssh key material on one line (authorized_keys / id_*.pub shape, and what a private key's public half leaks).

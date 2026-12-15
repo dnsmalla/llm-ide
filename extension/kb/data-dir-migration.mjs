@@ -385,7 +385,6 @@ export function completeGraceAfterHealthyBoot(report) {
   return { removed, kept };
 }
 
-// ---------------------------------------------------------------------------
 // Lock
 
 function acquireLock(dataDir, waitMs) {
@@ -407,8 +406,12 @@ function acquireLock(dataDir, waitMs) {
     const owner = readJson(path.join(lockDir, 'owner.json'));
     if (owner === null) {
       // Being written by another process, or left by a crash before the owner was written.
-      const age = Date.now() - fs.statSync(lockDir).mtimeMs;
-      if (age > 5000) removeQuietly(lockDir, true);
+      let mtimeMs;
+      try { mtimeMs = fs.statSync(lockDir).mtimeMs; } catch (err) {
+        if (err.code !== 'ENOENT') throw err;
+        continue; // released between mkdir and stat: retry the acquire
+      }
+      if (Date.now() - mtimeMs > 5000) removeQuietly(lockDir, true);
     } else if (!pidAlive(owner.pid)) {
       removeQuietly(lockDir, true); // stale: its process is gone
     }
@@ -422,7 +425,6 @@ function pidAlive(pid) {
   try { process.kill(pid, 0); return true; } catch (err) { return err.code === 'EPERM'; }
 }
 
-// ---------------------------------------------------------------------------
 // Legacy and new DBs
 
 // Exclusive lock on a legacy DB, held open. Fails while any other connection has it open.
@@ -556,7 +558,6 @@ function stageSecrets({ legacyFile, dataDir, staging, env, report }) {
   return { raw, staged: true };
 }
 
-// ---------------------------------------------------------------------------
 // Small helpers
 
 // true: the legacy data.db exists again after the move (MOVED notice present).

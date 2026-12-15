@@ -14,7 +14,6 @@ import { projectIdForFolder, filteredRepoAllowlist } from '../kb/projects.mjs';
 // applyCodegen + openPullRequest moved into routes/review.mjs.
 import { notifySlack } from '../agents/slack.mjs';
 import { refreshAllOutcomes } from '../agents/outcome-watcher.mjs';
-// live-sessions imports moved into routes/live.mjs.
 import { handleAgentRoutes } from './agent.mjs';
 import { handleCloneGrant } from './clone-credential.mjs';
 import { handleAgentV2Routes } from './agent-v2.mjs';
@@ -41,7 +40,6 @@ import { handleCompleteRoutes } from './complete.mjs';
 // imported here: routes/feature-routes.mjs loads only the enabled ones.
 import { loadFeatureRoutes, featureDisabledFor, sendFeatureDisabled } from './feature-routes.mjs';
 import { config } from '../core/config.mjs';
-// runGuardrails moved into routes/review.mjs.
 import { summarizeTranscript } from '../agents/summarize.mjs';
 import { classifyEmail } from '../agents/email-classify.mjs';
 import { runClaude } from '../providers/runtime.mjs';
@@ -64,7 +62,7 @@ import { mcpConnectorDef } from '../connectors/mcp-connector-defs.mjs';
 import { classifyConnectorItem } from '../agents/connector-classify.mjs';
 import { logger } from '../core/logger.mjs';
 import { redactSecrets, redactWithKey } from '../core/redact-secrets.mjs';
-import { sendJSON, readBody, parseJSON } from '../core/utils.mjs';
+import { sendJSON, readBody, parseJSON, decodeParam } from '../core/utils.mjs';
 import { recordActivity, listActivity, unreadCount, markSeen, ACTIVITY_KINDS } from '../kb/activity.mjs';
 import { getLimits, setLimits, usageSummary, resolveModel, getRateLimits, PROVIDERS as USAGE_PROVIDERS } from '../kb/usage.mjs';
 import { turnCompositionRecent } from '../kb/turn-composition.mjs';
@@ -458,7 +456,7 @@ export async function handleKB(req, res) {
     // to persist all meetings + plans to the local folder tree.
     if (req.method === 'GET' && url.startsWith('/kb/project/') && url.endsWith('/export')) {
       const inner = url.slice('/kb/project/'.length, -'/export'.length);
-      const projectId = decodeURIComponent(inner.split('?')[0]);
+      const projectId = decodeParam(inner.split('?')[0]);
 
       // Reject empty, overlong, or non-safe IDs so a crafted ID like
       // `../../etc` or `%2F..%2F` can never reach exportProject().
@@ -770,7 +768,6 @@ export async function handleKB(req, res) {
         return true;
       }
 
-      // url === '/kb/slack/fetch'
       const channelId = typeof body.channelId === 'string' ? body.channelId.trim() : '';
       if (!channelId) {
         sendJSON(res, 400, { error: { code: 'VALIDATION_FAILED', message: 'channelId is required' } });
@@ -871,7 +868,6 @@ export async function handleKB(req, res) {
         }
         return true;
       }
-      // url === '/kb/connect-box'
       const started = Date.now();
       try {
         const { indexed, files, skipped, truncated } = await indexBoxFolder(userId, creds);

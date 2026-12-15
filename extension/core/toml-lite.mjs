@@ -15,6 +15,8 @@
 // else): multi-line/literal strings, numbers, dates, nested arrays/tables,
 // array-of-tables (`[[x]]`), escaped quotes inside strings. None of these
 // appear in the config.toml sections this repo actually reads.
+const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 export function parseTomlLite(text) {
   const root = {};
   let current = root;
@@ -31,6 +33,7 @@ export function parseTomlLite(text) {
     const kv = line.match(/^([A-Za-z0-9_-]+)\s*=\s*(.+)$/);
     if (!kv) continue; // unsupported line shape — skip rather than guess
     const [, key, rawValue] = kv;
+    if (UNSAFE_KEYS.has(key)) continue;
     current[key] = parseValue(rawValue.trim());
   }
   return root;
@@ -64,6 +67,7 @@ function splitSectionPath(s) {
 function navigateSection(root, pathStr) {
   let node = root;
   for (const part of splitSectionPath(pathStr)) {
+    if (UNSAFE_KEYS.has(part)) return {}; // detached sink: keys under a prototype name are dropped
     if (!node[part] || typeof node[part] !== 'object') node[part] = {};
     node = node[part];
   }
