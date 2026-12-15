@@ -133,8 +133,6 @@ function build() {
       ],
     },
   };
-  const manifestState = (validUntil, now) => (validUntil + devicePolicy.manifest.staleAfterMs < now ? 'stale_manifest' : now > validUntil ? 'withheld' : 'fresh');
-  const tokenState = (pairedAt, now) => (now - pairedAt > devicePolicy.deviceToken.maxLifetimeMs ? 'expired' : 'live');
 
   return {
     v: 1, ids, epoch, rootHex: hex(root),
@@ -156,6 +154,7 @@ if (write) {
   writeFileSync(FILE, JSON.stringify(next, null, 2) + '\n');
   console.log('wrote', FILE.pathname);
 } else {
+  if (!current?.devicePolicy) { console.error('sync v1 vectors out of date: run node scripts/sync-vectors.mjs --write'); process.exit(1); }
   const strip = (v) => JSON.stringify(v, (k, x) => (k === 'sig' ? '<sig>' : x));
   const same = strip(next) === strip(current);
   const sigOk = ['snapshot', 'manifest', 'syncwrap'].every((n) => {

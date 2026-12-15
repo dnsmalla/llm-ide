@@ -604,10 +604,6 @@ export function buildInventoryModel() {
   return build();
 }
 
-export function renderInventory(model) {
-  return render(model);
-}
-
 function main() {
   const mode = process.argv.includes('--coverage')
     ? 'coverage'

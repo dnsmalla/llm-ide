@@ -64,6 +64,7 @@ if (isMain) {
     if (!line.trim()) return;
     let msg;
     try { msg = JSON.parse(line); } catch { return; }
+    if (msg === null || typeof msg !== 'object') return;
     const out = handleMessage(msg);
     if (out) process.stdout.write(`${JSON.stringify(out)}\n`);
   });

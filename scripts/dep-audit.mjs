@@ -47,7 +47,9 @@ function audit(dir) {
     return JSON.parse(execFileSync('npm', ['audit', '--package-lock-only', '--omit=dev', '--json'], { cwd: join(ROOT, dir), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }));
   } catch (err) {
     // npm exits 1 when it found something; the report is still on stdout. Anything else is a failed audit.
-    if (err?.stdout) return JSON.parse(err.stdout);
+    if (err?.stdout) {
+      try { return JSON.parse(err.stdout); } catch { throw new Error(`npm audit failed in ${dir}: ${String(err.stderr || err.stdout).trim().slice(0, 500)}`); }
+    }
     throw err;
   }
 }

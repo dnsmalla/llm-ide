@@ -16,7 +16,6 @@
 // validator would vanish on an unrelated dependency upgrade.
 
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
 
 // ---------------------------------------------------------------- files
 

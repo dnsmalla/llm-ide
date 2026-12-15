@@ -13,7 +13,7 @@ import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validate } from '../extension/routes/bus/schema-validate.mjs';
-import { REGISTRY, decideReceipt, mayApprove, classInfo } from '../extension/routes/bus/registry.mjs';
+import { decideReceipt, mayApprove, classInfo } from '../extension/routes/bus/registry.mjs';
 import { checkSequence } from '../extension/routes/bus/sequence.mjs';
 import { ERROR_CODES } from '../extension/kb/bus-store.mjs';
 import { redactSecrets } from '../extension/core/redact-secrets.mjs';

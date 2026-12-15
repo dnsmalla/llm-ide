@@ -35,7 +35,7 @@ const sortObject = (obj) => Object.fromEntries(Object.entries(obj).sort(([a], [b
 
 /** JSON that is safe inside a JS/TS module (U+2028/U+2029 are line terminators in old parsers). */
 export function safeJson(value) {
-  return JSON.stringify(value, null, 2).split(String.fromCharCode(0x2028)).join('\u2028').split(String.fromCharCode(0x2029)).join('\u2029');
+  return JSON.stringify(value, null, 2).split(String.fromCharCode(0x2028)).join('\\u2028').split(String.fromCharCode(0x2029)).join('\\u2029');
 }
 
 /** Read the registry, its prompts and its templates. Throws on a missing prompt or malformed file. */

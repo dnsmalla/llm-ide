@@ -478,7 +478,7 @@ const { text, operationCount, schemaCount } = build();
 
 if (CHECK) {
   const current = existsSync(OUT_FILE) ? readFileSync(OUT_FILE, 'utf8') : '';
-  if (current !== text) {
+  if (current.replace(/\r\n/g, '\n') !== text.replace(/\r\n/g, '\n')) {
     console.error(`openapi: ${relative(ROOT, OUT_FILE)} is stale; run node scripts/gen-openapi.mjs`);
     process.exit(1);
   }

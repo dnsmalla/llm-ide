@@ -9,9 +9,8 @@
 // template stage still runs the removed Mac app. This is part of make contract-gates.
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { buildRegistry, OUTPUTS, PROMPTS_DIR, promptHash, renderAll, ROOT } from './gen-task-registry.mjs';
+import { join } from 'node:path';
+import { buildRegistry, PROMPTS_DIR, promptHash, renderAll, ROOT } from './gen-task-registry.mjs';
 import { TASK_CLASS } from '../extension/agents/task-classes.mjs';
 
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));

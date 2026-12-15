@@ -264,7 +264,8 @@ export async function serverChecks(row) {
     const advertised = health.endpoints ?? [];
     // Self-Heal routes are advertised only when LLMIDE_SELF_HEAL=1 (debug desktop). The matrix
     // rows do not enable it, so they are not missing endpoints.
-    const selfHealOn = row.env?.LLMIDE_SELF_HEAL === '1';
+    // Read from the env the server actually boots with (serverEnv strips every inherited LLMIDE_*), so it is off.
+    const selfHealOn = serverEnv(row, '', 0).LLMIDE_SELF_HEAL === '1';
     const expectAdvertised = routes.filter((r) => !disabledRoutes.has(r) && (selfHealOn || !r.startsWith('/kb/self-heal/')));
     if (JSON.stringify(advertised) !== JSON.stringify(expectAdvertised)) {
       const extra = advertised.filter((r) => disabledRoutes.has(r));

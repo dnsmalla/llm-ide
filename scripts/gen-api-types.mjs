@@ -353,7 +353,7 @@ const generatedNames = new Set(exportedNames(text));
 if (CHECK) {
   const current = existsSync(OUT_FILE) ? readFileSync(OUT_FILE, 'utf8') : '';
   const problems = [];
-  if (current !== text) {
+  if (current.replace(/\r\n/g, '\n') !== text.replace(/\r\n/g, '\n')) {
     problems.push(`${relative(ROOT, OUT_FILE)} is stale; run node scripts/gen-api-types.mjs`);
   }
   for (const key of handDuplicates(generatedNames)) {
