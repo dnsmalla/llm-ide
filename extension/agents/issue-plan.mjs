@@ -221,6 +221,58 @@ export function buildIssuePlan({ planText, areaTexts = [], planPath = "llm-doc/l
   };
 }
 
+/** Render a meeting plan task as an issue body without importing the dispatcher's provider-specific helpers. */
+function meetingPlanBody(plan, task) {
+  const lines = [`# ${task.title}`, "", task.description ? String(task.description) : "", "", `**Plan:** ${plan.title}`];
+  if (task.owner) lines.push(`**Owner:** ${task.owner}`);
+  if (task.risk) lines.push(`**Risk:** ${task.risk}${task.riskReason ? ` — ${task.riskReason}` : ""}`);
+  if (Array.isArray(task.files) && task.files.length) lines.push(`**Files:** ${task.files.join(", ")}`);
+  if (Array.isArray(task.symbols) && task.symbols.length) lines.push(`**Symbols:** ${task.symbols.join(", ")}`);
+  if (Array.isArray(task.dependsOn) && task.dependsOn.length) lines.push(`**Depends on:** ${task.dependsOn.join(", ")}`);
+  return lines.filter((line) => line !== null).join("\n").trim() + "\n";
+}
+
+/**
+ * Build the same issue-plan contract from a meeting plan's stored tasks. One task is one issue; the legacy
+ * dispatcher already had that shape, and this path adds the shared validation, evidence, mapping and provider
+ * hierarchy support. Completed/cancelled tasks are not filed.
+ */
+export function buildIssuePlanFromPlanTasks({ plan, tasks = [], planPath = `meeting-plan:${plan?.id ?? ""}`, provider = "github", repo = "", now = new Date().toISOString() } = {}) {
+  const groups = [];
+  const skipped = [];
+  const sourceTasks = [];
+  for (const task of tasks) {
+    if (task.status === "done" || task.status === "cancelled") {
+      sourceTasks.push({ id: task.id, state: task.status === "done" ? "done" : "skipped", reason: task.status });
+      skipped.push({ kind: "task", id: task.id, title: task.title, reason: `status: ${task.status}` });
+      continue;
+    }
+    const file = Array.isArray(task.files) && task.files.length ? String(task.files[0]) : "(unspecified)";
+    const fn = Array.isArray(task.symbols) && task.symbols.length ? String(task.symbols[0]) : "";
+    const doneWhen = String(task.description || "").trim() || "The plan task is complete.";
+    const id = `issue:task:${encodeURIComponent(task.id)}`;
+    const t = { id: task.id, fn, change: task.description || task.title, doneWhen, file };
+    sourceTasks.push({ id: task.id, state: "open" });
+    const g = {
+      id, parent: null, children: [], kind: "single", areaId: plan.id, areaName: plan.title, fileId: file, file,
+      title: task.title, decision: "create", reason: "", tasks: [t],
+      provider, repo, planPath, dedupeKey: `${provider}:${repo}:${plan.id}:${task.id}`,
+      body: meetingPlanBody(plan, task),
+    };
+    groups.push(g);
+  }
+  return {
+    version: ISSUE_PLAN_VERSION, source: "meeting-plan", planPath, provider, repo, generatedAt: now,
+    groups: groups.map((g) => ({ ...g, body: g.body.trim() + "\n" })), skipped, sourceTasks,
+    summary: {
+      areas: 1, groups: groups.length, children: 0,
+      openTasks: sourceTasks.filter((t) => t.state === "open").length,
+      doneTasks: sourceTasks.filter((t) => t.state === "done").length,
+      skippedTasks: sourceTasks.filter((t) => t.state === "skipped").length,
+    },
+  };
+}
+
 /** Validate a plan before any provider call. Returns human-readable failures; empty means safe to publish. */
 export function validateIssuePlan(plan) {
   const failures = [];

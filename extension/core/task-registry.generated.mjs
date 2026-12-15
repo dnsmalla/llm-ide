@@ -338,7 +338,7 @@ export const TASKS = Object.freeze([
     "id": "issues.generate",
     "label": "Plan → Issues",
     "group": "Pipeline",
-    "description": "Turn accepted Plan Director groups into GitHub/GitLab issues, including parent/child hierarchy, with durable task-to-issue mapping.",
+    "description": "Turn accepted Plan Director groups or a meeting plan's tasks into GitHub/GitLab issues, including parent/child hierarchy, with durable task-to-issue mapping.",
     "aliases": [],
     "runner": {
       "kind": "core-route",
@@ -358,6 +358,14 @@ export const TASKS = Object.freeze([
         "mode": {
           "type": "string",
           "maxLength": 16
+        },
+        "source": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "planId": {
+          "type": "string",
+          "maxLength": 200
         }
       },
       "timeoutSeconds": 1800

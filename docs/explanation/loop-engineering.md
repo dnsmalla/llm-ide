@@ -338,7 +338,9 @@ The **Issue Generation** starter is Plan MGMT's plan stages followed by a native
 passes Plan Check before anything is written. After the stages pass, a **pre-record after-run gate** calls the core
 task `issues.generate` with the saved repository linked to the run's project (or the loop's explicit Issue
 repository option). A missing repository, invalid issue plan, provider refusal or failed hierarchy readback marks
-the Loop record failed; it cannot pass while issue generation failed. The task reads
+the Loop record failed; it cannot pass while issue generation failed. The same native issue-plan engine also accepts `source: plan-tasks` with a meeting `planId`: it maps the stored
+plan tasks through the same validation, mapping and publisher (with each task as an issue) while the legacy
+`/kb/dispatch` route remains for its preview and guardrail-reviewed Backlog/Linear path. For Plan Director it reads
 `llm-doc/loop/plan/PLAN.md` and `areas/*.md`, writes `llm-doc/loop/issues/ISSUE-PLAN.json` and `ISSUE-PLAN.md`,
 refuses invalid plans before the provider call, files one issue per accepted area/file group, splits large
 single-file areas by function, links multi-file and large-area children through GitHub sub-issues or GitLab

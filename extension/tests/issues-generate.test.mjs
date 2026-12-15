@@ -28,6 +28,7 @@ function harness({ board = true, linkFails = false, linkUnsupported = false, pla
   const keyOf = (k) => `${k.sourceRef}\0${k.textHash}`;
   const d = {
     readPlan: async () => plan,
+    readMeetingPlan: async () => ({ id: 'plan1', title: 'Meeting plan', tasks: [{ id: 't1', title: 'Build API', description: 'Add the endpoint', status: 'planned', files: ['src/api.js'], symbols: ['build()'] }] }),
     writePlan: async () => {},
     isOnBoard: async () => board,
     getToken: async () => 't',
@@ -124,7 +125,7 @@ test('a link failure leaves the create mapped so the next run retries the link i
     return 'claimed';
   };
   second.d.completeLink = (_u, k, v) => { first.mapping.set(`${k.sourceRef}\0${k.textHash}`, { status: 'filed', createdAt: 'x', ...v }); };
-  second.d.updateIssue = async (w) => ({ status: 200, body: { ok: true } });
+  second.d.updateIssue = async () => ({ status: 200, body: { ok: true } });
   const again = await runIssuesGenerate({ userId: 'u', projectId: 'p', projectRoot: '/tmp/p', args: { provider: 'github', repo: 'o/r' }, deps: second.d });
   assert.equal(again.ok, true, JSON.stringify(again));
   assert.equal(again.created, 1, 'only the child the first run never reached is created');
@@ -146,7 +147,7 @@ test('the registry task reaches the issue generation adapter', async () => {
 });
 
 test('a missing provider relationship fails the verify pass after creating issues', async () => {
-  const { d, created } = harness();
+  const { d } = harness();
   d.verifyLink = async () => ({ status: 409, body: { error: { code: 'LINK_MISSING', message: 'The parent link is missing.' } } });
   const out = await runIssuesGenerate({ userId: 'u', projectId: 'p', projectRoot: '/tmp/p', args: { provider: 'github', repo: 'o/r' }, deps: d });
   assert.equal(out.ok, false);
@@ -192,4 +193,14 @@ test('a GitLab without work-item hierarchy keeps the local mapping and succeeds'
   assert.equal(out.fallback, 2);
   assert.equal(out.verified, 0);
   assert.equal(created.length, 4);
+});
+
+test('meeting plan tasks can use the same publisher and mapping engine', async () => {
+  const { d, created, mapping } = harness();
+  const out = await runIssuesGenerate({ userId: 'u', projectId: 'p', projectRoot: '/tmp/p', args: { provider: 'github', repo: 'o/r', source: 'plan-tasks', planId: 'plan1' }, deps: d });
+  assert.equal(out.ok, true, JSON.stringify(out));
+  assert.equal(out.created, 1);
+  assert.equal(created[0].title, 'Build API');
+  assert.ok([...mapping.keys()].some((k) => k.includes('#task:t1')), 'the meeting task is durably mapped');
+  assert.ok([...mapping.keys()].some((k) => k.includes('meeting-plan:plan1#issue:task:t1')), 'the meeting group has its own plan namespace');
 });

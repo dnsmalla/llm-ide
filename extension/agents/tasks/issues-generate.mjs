@@ -13,7 +13,7 @@ import path from 'node:path';
 import * as kb from '../../kb/db.mjs';
 import { getSecret } from '../../server/vault.mjs';
 import { findIssueLink, claimIssueLink, completeIssueLink, releaseIssueLink } from '../../kb/issue-source-links.mjs';
-import { buildIssuePlan, renderIssuePlan, validateIssuePlan } from '../issue-plan.mjs';
+import { buildIssuePlan, buildIssuePlanFromPlanTasks, renderIssuePlan, validateIssuePlan } from '../issue-plan.mjs';
 import { annotateCodeEvidence } from '../issue-evidence.mjs';
 import { createIssue, linkIssue, verifyIssueLink, updateIssue, repoOnBoard, parseIssueWrite, IDEM_TTL_MS, NAME } from '../issue-writer.mjs';
 import { sha256Hex } from '../../core/values.mjs';
@@ -25,6 +25,7 @@ const refused = (code, summary, extra = {}) => ({ ok: false, code, summary, crea
 
 const DEFAULT_DEPS = Object.freeze({
   readPlan: (root) => readFile(path.join(root, PLAN_PATH), 'utf8'),
+  readMeetingPlan: (userId, planId) => kb.getPlan(userId, planId),
   readAreaTexts: async (root) => {
     const dir = path.join(root, 'llm-doc/loop/plan/areas');
     let names;
@@ -54,24 +55,24 @@ const DEFAULT_DEPS = Object.freeze({
   releaseLink: releaseIssueLink,
 });
 
-function taskKeyFor(provider, repo, taskId) {
+function taskKeyFor(provider, repo, taskId, planPath = PLAN_PATH) {
   // A function task points at the issue that carries its acceptance checklist; the group row remains the
   // idempotency key for creation.
   return {
     provider, repo,
-    sourceRef: `plan:${PLAN_PATH}#task:${taskId}`,
-    textHash: sha256Hex(['plan-director-task', PLAN_PATH, taskId].join('\0')),
+    sourceRef: `plan:${planPath}#task:${taskId}`,
+    textHash: sha256Hex([planPath === PLAN_PATH ? 'plan-director-task' : 'meeting-plan-task', planPath, taskId].join('\0')),
   };
 }
 
-function keyFor(provider, repo, group) {
+function keyFor(provider, repo, group, planPath = PLAN_PATH) {
   // The group id is the stable identity across plan edits. The source ref carries the plan path, so two plans in one
   // repository cannot collide. The second key field is a fixed fingerprint, not a content hash: editing a group's
   // wording must not silently create a second issue for the same group.
   return {
     provider, repo,
-    sourceRef: `plan:${PLAN_PATH}#${group.id}`,
-    textHash: sha256Hex(['plan-director-issue', PLAN_PATH, group.id].join('\0')),
+    sourceRef: `plan:${planPath}#${group.id}`,
+    textHash: sha256Hex([planPath === PLAN_PATH ? 'plan-director-issue' : 'meeting-plan-issue', planPath, group.id].join('\0')),
   };
 }
 
@@ -81,7 +82,7 @@ function keyFor(provider, repo, group) {
  */
 export async function runIssuesGenerate({ userId, projectId = null, projectRoot = null, args = {}, signal, deps = {} }) {
   const d = { ...DEFAULT_DEPS, ...deps };
-  const { provider, repo, mode = 'publish' } = args;
+  const { provider, repo, mode = 'publish', source = 'plan-director', planId = null } = args;
   const preview = mode === 'preview';
   const probe = parseIssueWrite('create', { provider, repo, title: 'probe', idem: '0'.repeat(16) });
   if (probe.error) return refused('TASK_BAD_ARG', `provider or repo is not valid (${probe.error.details?.field ?? 'input'}).`);
@@ -90,12 +91,26 @@ export async function runIssuesGenerate({ userId, projectId = null, projectRoot 
   if (!preview && !(await d.isOnBoard(userId, provider, repo))) {
     return refused('REPO_NOT_ALLOWED', 'Only repositories on your Issues board can get new issues. Import this repository first.');
   }
-  let text;
-  try { text = await d.readPlan(projectRoot); } catch {
-    return refused('PLAN_NOT_FOUND', `No Plan Director plan was found at ${PLAN_PATH}. Run Plan MGMT first.`);
+  let planPath = PLAN_PATH;
+  let plan;
+  if (source === 'plan-tasks' || source === 'meeting-plan') {
+    if (!planId) return refused('PLAN_REQUIRED', 'A meeting plan id is required for this issue source.');
+    let meetingPlan;
+    try { meetingPlan = await d.readMeetingPlan(userId, String(planId)); } catch { meetingPlan = null; }
+    if (!meetingPlan) return refused('PLAN_NOT_FOUND', 'That meeting plan was not found.');
+    if (projectId && meetingPlan.projectId && meetingPlan.projectId !== projectId) {
+      return refused('PLAN_PROJECT_MISMATCH', 'That meeting plan belongs to another project.');
+    }
+    planPath = `meeting-plan:${meetingPlan.id}`;
+    plan = buildIssuePlanFromPlanTasks({ plan: meetingPlan, tasks: meetingPlan.tasks, planPath, provider, repo });
+  } else {
+    let text;
+    try { text = await d.readPlan(projectRoot); } catch {
+      return refused('PLAN_NOT_FOUND', `No Plan Director plan was found at ${PLAN_PATH}. Run Plan MGMT first.`);
+    }
+    const areaTexts = await d.readAreaTexts(projectRoot).catch(() => []);
+    plan = buildIssuePlan({ planText: text, areaTexts, planPath: planPath, provider, repo });
   }
-  const areaTexts = await d.readAreaTexts(projectRoot).catch(() => []);
-  const plan = buildIssuePlan({ planText: text, areaTexts, planPath: PLAN_PATH, provider, repo });
   await d.annotateEvidence(plan, projectRoot);
   const planFailures = validateIssuePlan(plan);
   if (planFailures.length) {
@@ -135,7 +150,7 @@ export async function runIssuesGenerate({ userId, projectId = null, projectRoot 
   const ordered = [...plan.groups].sort((a, b) => (a.parent ? 1 : 0) - (b.parent ? 1 : 0));
   for (const g of ordered) {
     if (signal?.aborted) { failure = { code: 'cancelled', message: 'The run was cancelled.' }; break; }
-    const key = keyFor(provider, repo, g);
+    const key = keyFor(provider, repo, g, planPath);
     const contentHash = sha256Hex([g.title, g.body].join('\0'));
     let number = null;
     const found = d.findLink(userId, key);
@@ -164,7 +179,7 @@ export async function runIssuesGenerate({ userId, projectId = null, projectRoot 
       if (created >= MAX_CREATES_PER_RUN) { deferred += 1; continue; }
       const claim = d.claimLink(userId, key, { now: now().toISOString(), staleBefore: staleBefore(), contentHash });
       if (claim !== 'claimed') { skipped += 1; continue; }
-      const idem = sha256Hex(['issues.generate.v1', provider, repo, PLAN_PATH, g.dedupeKey].join('\0')).slice(0, 32);
+      const idem = sha256Hex(['issues.generate.v1', provider, repo, planPath, g.dedupeKey].join('\0')).slice(0, 32);
       const res = await d.createIssue({ userId, provider, repo, title: g.title, body: g.body, idem, token });
       if (res.status !== 200) {
         d.releaseLink(userId, key);
@@ -184,7 +199,7 @@ export async function runIssuesGenerate({ userId, projectId = null, projectRoot 
     if (number === null) { failure = { code: 'MAPPING_MISSING', message: `${g.id} was already filed without an issue number.` }; break; }
     numbers.set(g.id, number);
     for (const t of g.tasks ?? []) {
-      const tk = taskKeyFor(provider, repo, t.id);
+      const tk = taskKeyFor(provider, repo, t.id, planPath);
       if (!d.findLink(userId, tk)) {
         const claimed = d.claimLink(userId, tk, { now: now().toISOString(), staleBefore: staleBefore() });
         if (claimed === 'claimed' || claimed === 'filed') d.completeLink(userId, tk, { issueNumber: number, issueUrl: null });

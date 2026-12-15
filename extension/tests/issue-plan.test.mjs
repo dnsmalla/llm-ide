@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildIssuePlan, parsePlanDirector, renderIssuePlan, validateIssuePlan } from '../agents/issue-plan.mjs';
+import { buildIssuePlan, buildIssuePlanFromPlanTasks, parsePlanDirector, renderIssuePlan, validateIssuePlan } from '../agents/issue-plan.mjs';
 
 const PLAN = `---
 updated: 2026-12-15
@@ -113,5 +113,25 @@ test('a single large file is split by function (and chunked) into parent/childre
   assert.equal(p.groups[0].kind, 'parent');
   assert.equal(p.groups[0].children.length, 2);
   assert.equal(p.groups.filter((g) => g.kind === 'child').length, 2);
+  assert.deepEqual(validateIssuePlan(p), []);
+});
+
+test('meeting plan tasks reuse the issue-plan contract and skip completed work', () => {
+  const p = buildIssuePlanFromPlanTasks({
+    plan: { id: 'plan1', title: 'Q3 plan' },
+    tasks: [
+      { id: 't1', title: 'Build API', description: 'Add the endpoint', owner: 'Alice', risk: 'high', files: ['src/api.js'], symbols: ['build()'], status: 'planned' },
+      { id: 't2', title: 'Finished', status: 'done' },
+    ],
+    repo: 'o/r',
+  });
+  assert.equal(p.groups.length, 1);
+  assert.equal(p.groups[0].id, 'issue:task:t1');
+  assert.equal(p.groups[0].decision, 'create');
+  assert.deepEqual(p.groups[0].tasks[0], { id: 't1', fn: 'build()', change: 'Add the endpoint', doneWhen: 'Add the endpoint', file: 'src/api.js' });
+  assert.match(p.groups[0].body, /Alice/);
+  assert.match(p.groups[0].body, /Risk:\*\* high/);
+  assert.deepEqual(p.sourceTasks.map((t) => [t.id, t.state]), [['t1', 'open'], ['t2', 'done']]);
+  assert.equal(p.summary.doneTasks, 1);
   assert.deepEqual(validateIssuePlan(p), []);
 });
