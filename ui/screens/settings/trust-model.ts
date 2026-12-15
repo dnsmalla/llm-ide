@@ -129,7 +129,8 @@ export class TrustListModel extends Store<TrustListState> {
       const item = decodeWorkspaceTrustSet(await call(this.#c, "PUT", "/auth/me/workspace-trust", { path: approval?.path ?? path, trusted }, undefined, headers));
       const items = this.getState().items.slice();
       const i = items.findIndex((x) => x.path === path);
-      if (i >= 0) items[i] = item;
+      if (item.removed) { if (i >= 0) items.splice(i, 1); }
+      else if (i >= 0) items[i] = item;
       else items.unshift(item);
       this.set({ items, error: null });
     } catch (e) {

@@ -13,7 +13,7 @@ import { isTooBroadTrustRoot } from '../core/broad-root.mjs';
 import { send, readJson, clientIp, safeAudit } from '../server/route-http.mjs';
 import { normalizeWorkspaceRoot } from '../llm_agent/adapter/tool-bridge.mjs';
 import { workspaceTrustEnabled } from '../llm_agent/extensions/flags.mjs';
-import { listWorkspaceTrust, setWorkspaceTrust, realFolder } from '../kb/workspace-trust.mjs';
+import { listWorkspaceTrust, removeWorkspaceTrust, setWorkspaceTrust, realFolder } from '../kb/workspace-trust.mjs';
 import { hostApprovalEnabled, verifyRequestApproval, trustPurpose } from '../core/host-approval.mjs';
 
 export function isWorkspaceTrustRoute(url) {
@@ -37,7 +37,16 @@ export async function handleWorkspaceTrustRoute(req, res, { db, requestId }) {
     let abs;
     try { abs = normalizeWorkspaceRoot(body.path.trim()); } catch (e) { bad(res, 400, 'VALIDATION_FAILED', e.message); return; }
     const real = realFolder(abs);
-    if (!real) { bad(res, 404, 'NOT_FOUND', 'that folder does not exist'); return; }
+    if (!real) {
+      // A deleted folder: "Stop trusting" removes its stored record (by the exact stored path); trusting one stays 404.
+      if (body.trusted === false && (removeWorkspaceTrust(userId, body.path.trim()) || removeWorkspaceTrust(userId, abs))) {
+        safeAudit(db, { userId, requestId, ip: clientIp(req), userAgent: req.headers['user-agent'] || '', action: 'workspace.trust', resource: abs, outcome: 'success', detail: { trusted: false, removed: true } });
+        send(res, 200, { ok: true, item: { path: body.path.trim(), trusted: false, updatedAt: new Date().toISOString(), missing: true, removed: true } });
+        return;
+      }
+      bad(res, 404, 'NOT_FOUND', 'that folder does not exist');
+      return;
+    }
     if (isTooBroadTrustRoot(real)) { bad(res, 400, 'INVALID_PATH', 'that folder is too broad to trust as one project'); return; }
     if (body.trusted === true && hostApprovalEnabled() && !verifyRequestApproval(req, { purpose: trustPurpose(body.path.trim()) })) {
       safeAudit(db, { userId, requestId, ip: clientIp(req), userAgent: req.headers['user-agent'] || '', action: 'workspace.trust', resource: real, outcome: 'denied', detail: { trusted: true, reason: 'host_approval' } });

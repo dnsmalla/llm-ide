@@ -194,3 +194,17 @@ test("trust list: a failed native dialog shows its sentence and sends nothing; a
   assert.equal(m.getState().error, "The folder confirmation could not be shown. Try again.");
   assert.equal(client.calls.filter((c) => c.method === "PUT").length, 0, "no PUT for a failed dialog");
 });
+
+test("a deleted folder is listed as missing; Remove drops its row instead of failing", async () => {
+  const gone = "/Users/x/Desktop/gone";
+  const client = fakeClient({
+    "GET /auth/me/workspace-trust": () => ({ status: 200, body: { enforced: true, items: [{ path: gone, trusted: true, updatedAt: "2026-12-15T00:00:00Z", missing: true }] } }),
+    "PUT /auth/me/workspace-trust": () => ({ status: 200, body: { ok: true, item: { path: gone, trusted: false, updatedAt: "2026-12-15T00:00:01Z", missing: true, removed: true } } }),
+  });
+  const m = new TrustListModel(client);
+  await m.load();
+  assert.equal(m.getState().items[0].missing, true);
+  await m.requestChange(m.getState().items[0], false);
+  assert.deepEqual(m.getState().items, []);
+  assert.equal(m.getState().error, null);
+});

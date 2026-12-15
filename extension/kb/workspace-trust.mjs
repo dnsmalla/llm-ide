@@ -18,7 +18,18 @@ export function realFolder(p) {
 export function listWorkspaceTrust(userId) {
   requireUser(userId);
   return getDb().prepare('SELECT path, trusted, updated_at FROM workspace_trust WHERE user_id = ? ORDER BY path')
-    .all(userId).map((r) => ({ path: r.path, trusted: r.trusted === 1, updatedAt: r.updated_at }));
+    .all(userId).map((r) => ({ path: r.path, trusted: r.trusted === 1, updatedAt: r.updated_at, missing: realFolder(r.path) === null }));
+}
+
+/**
+ * Deletes the record stored for exactly `path` (a folder that no longer exists cannot be resolved to a realpath, so
+ * "Stop trusting" removes its row by the stored path). A re-created folder at that path then starts untrusted.
+ * @returns {boolean} true when a row was removed.
+ */
+export function removeWorkspaceTrust(userId, path) {
+  requireUser(userId);
+  if (typeof path !== 'string' || !path) return false;
+  return getDb().prepare('DELETE FROM workspace_trust WHERE user_id = ? AND path = ?').run(userId, path).changes > 0;
 }
 
 /** @returns {boolean} true only when the user explicitly trusted this exact real path. */

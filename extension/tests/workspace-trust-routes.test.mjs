@@ -205,3 +205,19 @@ test('host approval: without the key the route behaves as before', async () => {
   }
 });
 
+
+test('workspace trust: a deleted folder is listed as missing, and Stop trusting removes its record (no 404)', async () => {
+  const gone = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'wt-routes-gone-')));
+  assert.equal((await call('PUT', '/auth/me/workspace-trust', { path: gone, trusted: true }, { id: U2 })).status, 200);
+  fs.rmSync(gone, { recursive: true, force: true });
+  const listed = (await call('GET', '/auth/me/workspace-trust', undefined, { id: U2 })).body.items.find((i) => i.path === gone);
+  assert.equal(listed.missing, true);
+  assert.equal(listed.trusted, true);
+  const removed = await call('PUT', '/auth/me/workspace-trust', { path: gone, trusted: false }, { id: U2 });
+  assert.equal(removed.status, 200);
+  assert.equal(removed.body.item.removed, true);
+  assert.equal((await call('GET', '/auth/me/workspace-trust', undefined, { id: U2 })).body.items.some((i) => i.path === gone), false);
+  // Trusting a missing folder (or removing one never recorded) is still a 404.
+  assert.equal((await call('PUT', '/auth/me/workspace-trust', { path: gone, trusted: true }, { id: U2 })).status, 404);
+  assert.equal((await call('PUT', '/auth/me/workspace-trust', { path: gone, trusted: false }, { id: U2 })).status, 404);
+});

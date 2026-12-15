@@ -419,6 +419,10 @@ export interface WorkspaceTrustItem {
   path: string;
   trusted: boolean;
   updatedAt: string;
+  /** The folder no longer exists on the core's machine. */
+  missing?: boolean;
+  /** A PUT removed this deleted folder's record: drop the row. */
+  removed?: boolean;
 }
 export interface WorkspaceTrustList {
   enforced: boolean;
@@ -426,7 +430,8 @@ export interface WorkspaceTrustList {
 }
 function decodeTrustItem(v: unknown, at: string): WorkspaceTrustItem {
   const x = rec(v, at);
-  return { path: str(x.path, `${at}.path`), trusted: bool(x.trusted, `${at}.trusted`), updatedAt: str(x.updatedAt, `${at}.updatedAt`) };
+  // missing / removed: core API 186 (absent on an older core = false).
+  return { path: str(x.path, `${at}.path`), trusted: bool(x.trusted, `${at}.trusted`), updatedAt: str(x.updatedAt, `${at}.updatedAt`), missing: x.missing === true, removed: x.removed === true };
 }
 export function decodeWorkspaceTrustList(v: unknown): WorkspaceTrustList {
   const r = rec(v, "workspace-trust");

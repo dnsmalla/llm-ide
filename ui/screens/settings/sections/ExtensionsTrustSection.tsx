@@ -43,8 +43,18 @@ export function TrustedFolders() {
         {s.items.map((i) => (
           <li key={i.path} className="st-row">
             <span className="st-grow" title={i.path}>{i.path}</span>
-            <span className="st-status" data-tone={i.trusted ? "ok" : "warning"}>{i.trusted ? "Trusted" : "Not trusted"}</span>
-            <Button label={`${i.trusted ? "Stop trusting" : "Trust"} ${i.path}`} disabled={s.busy.has(i.path)} onClick={() => void m.requestChange(i, !i.trusted)}>{i.trusted ? "Stop trusting" : "Trust..."}</Button>
+            {i.missing ? (
+              <>
+                {/* A deleted folder: its record can only be removed (a folder re-created there must start untrusted). */}
+                <span className="st-status" data-tone="warning">Folder deleted</span>
+                <Button label={`Remove ${i.path}`} disabled={s.busy.has(i.path)} onClick={() => void m.requestChange(i, false)}>Remove</Button>
+              </>
+            ) : (
+              <>
+                <span className="st-status" data-tone={i.trusted ? "ok" : "warning"}>{i.trusted ? "Trusted" : "Not trusted"}</span>
+                <Button label={`${i.trusted ? "Stop trusting" : "Trust"} ${i.path}`} disabled={s.busy.has(i.path)} onClick={() => void m.requestChange(i, !i.trusted)}>{i.trusted ? "Stop trusting" : "Trust..."}</Button>
+              </>
+            )}
           </li>
         ))}
       </ul>

@@ -598,7 +598,10 @@ const isSelfHealRoute = (url) => { const p = String(url || '').split('?')[0]; re
 //          gitlabBaseUrl? } (class install; 403 CLI_SETUP_UNAVAILABLE on a shared core) runs `brew install <tool>` on a Mac
 //          when it is missing, then signs it in with the saved vault token (stdin only) and answers { status, install,
 //          cliLogin }. An older server answers 404 and the Settings button stays hidden.
-const SERVER_API_VERSION = 185;
+//   v186 — additive: GET /auth/me/workspace-trust items carry `missing` (the folder no longer exists); PUT with
+//          trusted:false on a deleted folder removes its stored record and answers 200 { item: { …, missing, removed:
+//          true } } (was 404 NOT_FOUND, so the row could never be cleared). Trusting a missing folder is still 404.
+const SERVER_API_VERSION = 186;
 // Every endpoint this server can serve. ENDPOINTS (below) is what /health
 // advertises: this list minus the paths of features LLMIDE_FEATURES disabled.
 const ALL_ENDPOINTS = [
