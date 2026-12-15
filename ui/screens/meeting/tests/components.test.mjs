@@ -75,6 +75,13 @@ test("the setup shows the project, each agent with Remove, the model with its sh
   assert.doesNotMatch(out, /Stop voice/, "nobody is speaking");
 });
 
+test("the setup offers agent-to-agent style when the core runner is available", () => {
+  const out = screen({ deps: deps({ runAgents: async () => ({ replies: [], filed: "saved" }) }) });
+  assert.match(out, /aria-label="Meeting style"/);
+  assert.match(out, />Agent-to-agent</);
+  assert.match(out, /Start agent-to-agent meeting/);
+});
+
 test("a folder agent is listed with its folder; the last agent cannot be removed", () => {
   const only = { agents: [{ id: "custom-tests", name: "Tests", source: "folder", folder: "extension/tests", skillId: "skills/meeting-folder", template: "" }] };
   const out = screen({ deps: deps({ readAgents: () => only }) });

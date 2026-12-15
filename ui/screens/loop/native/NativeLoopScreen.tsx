@@ -38,7 +38,7 @@ import { runStatusCode, type RunnerDeps } from "./runner.ts";
 import { runLoopWithDriver, stepDriverOf, withBaselineFor } from "./loop-drivers.ts";
 import { shellBus } from "../../shell/bus";
 import { loopIdFromAnchor } from "./loop-anchor.ts";
-import { approvalStatus, approveLoop, approveStage, type LoopApprovalStatus } from "./approvals-host.ts";
+import { approvalStatus, approveLoop, approveStage, revokeApprovals, type LoopApprovalStatus } from "./approvals-host.ts";
 import { archiveRoot, writeRunArchive } from "./summary.ts";
 import { takeLegacyQueue } from "./queue.ts";
 import { decodePrefsView, type LoopDefaults } from "../../shell/host-prefs.ts";
@@ -63,6 +63,7 @@ import { shipTarget, type WorktreeDiff } from "./ship-model.ts";
 import { stageIdForLogLine } from "./stage-follow.ts";
 import { runSummaryBody, stepCommentBody, summarizeSteps, trailForRun, type TrailDeps } from "./issue-trail.ts";
 import { readRepoConfig } from "../../settings/repo-config";
+import { repoSlug } from "../../issues/issues-model";
 import { appendRunLog, capRunLog } from "./run-log.ts";
 import { createStartGate } from "./start-gate.ts";
 import { unsavedWork } from "../../shell/unsaved-work.ts";
@@ -187,7 +188,7 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
   const runningStageRef = useRef(false);
   runningStageRef.current = runningStage;
   /** Host-side approval state for the selected loop; null when the host cannot answer (browser fallback). */
-  const [, setApprovalState] = useState<LoopApprovalStatus | null>(null);
+  const [approvalState, setApprovalState] = useState<LoopApprovalStatus | null>(null);
   const runningRef = useRef(false);
   const cancelledRef = useRef(false);
   /** Aborts the active run's in-flight agent call (skill or repair stage); Stop and leaving the screen both use it. */
@@ -1169,6 +1170,7 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
               <button type="button" className="loop-stage-row" data-on={s.id === stage?.id || undefined} onClick={() => openStep(s.id)} aria-label={`Step ${i + 1}: ${s.name}${s.enabled ? "" : " (off)"}`}>
                 <span className="loop-step-num" aria-hidden="true">{i + 1}</span>
                 <span className="loop-step-text"><span className="loop-stage-name">{s.name}</span><span className="loop-step-kind">{s.enabled ? stageKindLabel[s.kind] ?? s.kind : "Off"}</span></span>
+                {s.enabled && s.kind === "shellCommand" && s.command && approvalState && !approvalState.approved ? <span className="loop-unapproved" title="The host has no valid approval for this loop's exact commands">needs host approval</span> : null}
                 {s.isDefault ? <span className="loop-lock" title="Default stage">🔒</span> : null}
               </button>
             </li>
@@ -1331,6 +1333,8 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
             <label className="loop-check"><input type="checkbox" disabled={isCheckOnlyLoop(loop) || !loopRunsInWorktree(loop, isFactoryLoop(loop))} checked={opensMergeRequest(loop)} title={isCheckOnlyLoop(loop) ? CHECK_ONLY_REASON : !loopRunsInWorktree(loop, isFactoryLoop(loop)) ? "This loop runs in your working tree, so it never opens a merge request." : undefined} onChange={(e) => patchLoop((l) => { l.config.openMergeRequest = e.target.checked; })} /> Open a draft merge request automatically after a passed run</label>
             {isCheckOnlyLoop(loop) ? <p className="loop-native-hint">{CHECK_ONLY_REASON}</p> : null}
             <label className="loop-check"><input type="checkbox" checked={loop.config.issueTrail === true} onChange={(e) => patchLoop((l) => { l.config.issueTrail = e.target.checked; })} /> Open an issue per run and comment each step on it</label>
+            {loop.defaultKey === "issue-generation" ? <label className="loop-check"><input type="checkbox" checked={loop.config.issuePreview === true} onChange={(e) => patchLoop((l) => { l.config.issuePreview = e.target.checked; })} /> Preview the issue plan only; publish later with Plan → Issues</label> : null}
+            {loop.defaultKey === "issue-generation" ? <label className="loop-field"><span>Issue repository</span><select value={loop.config.issueTarget ?? ""} onChange={(e) => patchLoop((l) => { l.config.issueTarget = e.target.value || undefined; })}><option value="">Project's active repository</option>{[...readRepoConfig().saved.github.map((r) => ({ provider: "github", repo: repoSlug(r.url) })), ...readRepoConfig().saved.gitlab.map((r) => ({ provider: "gitlab", repo: repoSlug(r.url) }))].filter((r) => r.repo).map((r) => <option key={`${r.provider}:${r.repo}`} value={`${r.provider}:${r.repo}`}>{r.provider}:{r.repo}</option>)}</select></label> : null}
             <label className="loop-check"><input type="checkbox" checked={loop.config.writeSummaryNote} onChange={(e) => patchLoop((l) => { l.config.writeSummaryNote = e.target.checked; })} /> Write a run-summary note into the Library</label>
           </section>
           <section className="loop-card" aria-label="Safety">
@@ -1339,6 +1343,7 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
             <p className={loop.config.protectedPathPolicy === "off" ? "loop-warn" : "loop-native-hint"}>{protectedPolicyCopy(loop.config.protectedPathPolicy)}</p>
             <label className="loop-field"><span>Extra protected globs (comma separated)</span><input value={loop.config.extraProtectedGlobs.join(", ")} onChange={(e) => patchLoop((l) => { l.config.extraProtectedGlobs = e.target.value.split(",").map((x) => x.trim()).filter(Boolean); })} /></label>
             <label className="loop-field"><span>Repair model (empty = app default)</span><input value={loop.config.repairModel ?? ""} placeholder="model id" onChange={(e) => patchLoop((l) => { l.config.repairModel = e.target.value || null; })} /></label>
+            <div className="loop-inline"><button type="button" className="loop-btn" onClick={() => { void revokeApprovals().then(() => { setApprovalState(null); if (loop) void refreshApproval(loop.id); setNotice("Revoked every host Loop command approval."); }).catch((e: unknown) => setNotice(e instanceof Error ? e.message : "The approvals could not be revoked.")); }}>Revoke command approvals</button></div>
             <p className="loop-native-hint">Not ported to the desktop yet: incident-triage execution, isolated worktrees for concurrent runs, and closed-window scheduling. A step that needs them is refused rather than faked.</p>
           </section>
         </div> : null}

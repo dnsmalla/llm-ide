@@ -117,6 +117,7 @@ export default function PathsSection({ initial }: { initial?: ProjectPaths | nul
   const sync = notes ? syncProviderFor(notes) : null;
   const notesInProject = Boolean(data && notes && notes.startsWith(`${data.root.replace(/\/+$/, "")}/`));
   const notesRel = data && notesInProject && notes ? notes.slice(data.root.replace(/\/+$/, "").length + 1) : null;
+  const missingFolders = data?.folders.filter((f) => !f.exists).map((f) => f.name) ?? [];
 
   return (
     <div className="st-stack">
@@ -159,7 +160,7 @@ export default function PathsSection({ initial }: { initial?: ProjectPaths | nul
           {host.rebuildProjectFolders ? (
             <div className="st-row">
               <Button disabled={rebuilding} onClick={() => void rebuild()}>{rebuilding ? "Rebuilding…" : "Rebuild missing folders"}</Button>
-              <span className="st-hint">Re-creates missing canonical folders and seed files; never overwrites existing ones.</span>
+              <span className="st-hint" role="status">{missingFolders.length ? `Will create: ${missingFolders.join(", ")}.` : "All canonical folders are present."} This never overwrites existing files.</span>
             </div>
           ) : null}
           {host.installProjectSkills ? (

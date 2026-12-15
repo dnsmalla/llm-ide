@@ -348,9 +348,10 @@ the server. Loop does not read or write this computer's project files in SSH mod
   while that folder is open.
 - **Schedules.** Auto Tasks are the only scheduled work. Their scheduler runs only while the app is open; a scheduled
   task that fires while the link is down cannot reach the server, so it does not run there. Loops have no cron.
-- **No approval dialog.** A shell stage runs without asking (since 2026-12-14). This Mac still reads each command
-  from the server itself and ties the run to that exact command, to the server (`user@host:port`) and to its host
-  key, so a grant made for a local project is never used for a server, or the other way round.
+- **Approvals.** Before a shell stage runs, you approve its command in a native dialog on this Mac. The dialog names
+  the server (`user@host:port`) as well as the work path. The approval is bound to the server and to its host key.
+  A new host key, or another server, asks again, so after a host key change you approve again. Approvals you gave for
+  a local project do not carry over to a server, and approvals for a server do not apply locally.
 - **Environment setup.** If a Loop keeps an environment cache, its setup command runs only when the cache has to
   be filled. A cache hit runs no command.
 - **Edited commands.** If a stage's command changes between the moment a run is prepared and the moment the stage
@@ -373,8 +374,8 @@ the server. Loop does not read or write this computer's project files in SSH mod
   that folder again to continue it; from another server folder, the run cannot be reached.
 - **Factory runs the same way.** The Factory board runs on the server through the same Loop backend, with the same
   approvals and link-loss behaviour as Loop. Its folder picker is hidden in SSH mode, so type the input path.
-- **Still local only.** Online meeting capture stays on this computer: in SSH mode the Live section shows only the
-  Agent meeting, which runs on the server (its dictation mic is hidden; spoken answers still play on this Mac). Graph,
+- **Still local only.** Online meeting capture stays on this computer: in SSH mode the Duet section shows Agent meeting
+  and Hub Agent, while Meeting capture stays local. Agent meeting runs on the server (its dictation mic is hidden; spoken answers still play on this Mac). Graph,
   Auto Tasks, Doc Gen and Visual also run on the server; see their sections below.
 
 ### Auto Tasks on the server
@@ -593,7 +594,7 @@ What the phone can reach, in plain terms:
   A development build that can find the repository still shows the command that builds the bundle.
 - **Sections.** In SSH server mode the app shows Home, Issues, Gantt, Library, Chat, Settings, Explorer, Loop, Factory,
   Auto Tasks, Graph, Doc Gen and Visual. Explorer's files, search, Changes (git), watching and terminal run on the
-  server, and so do the others, each in its own section above. Live is the only screen that stays on this computer.
+  server, and so do the others, each in its own section above. Meeting capture is the only part that stays on this computer; the rest of Duet runs on the server.
 - **Explorer on the server.** Deletes go to the server's Trash, and nothing is deleted permanently. Opening a
   PDF in this computer's viewer is refused. Local project create and clone are refused too: in SSH mode use New
   project and the clone on the server instead. Explorer has no `git init`.

@@ -5,6 +5,7 @@ import { config } from '../core/config.mjs';
 import { ALIASES, TASK_BY_ID } from '../core/task-registry.generated.mjs';
 import { runPlanStatus } from './tasks/plan-status.mjs';
 import { runIssuesFromNotes } from './tasks/issues-from-notes.mjs';
+import { runIssuesGenerate } from './tasks/issues-generate.mjs';
 import { runStatusMeeting } from './tasks/status-meeting.mjs';
 
 export class TaskCoreError extends Error {
@@ -90,6 +91,19 @@ export async function runCoreTask({ taskId, userId, projectRoot, projectId = nul
     } catch (err) {
       const code = typeof err?.code === 'string' ? err.code : 'TASK_FAILED';
       return { taskId: task.id, runner: 'core-route', ok: false, summary: 'The issues could not be filed.', output: '', warnings: [], code };
+    }
+  }
+  if (runner.route === 'issues-generate') {
+    // Native Plan Director -> hosted issues. The shared writer owns provider calls; this adapter owns no prompt,
+    // token or host. A refusal leaves the durable source-link record of anything already filed.
+    if (signal?.aborted) return { taskId: task.id, runner: 'core-route', ok: false, summary: 'cancelled', output: '', warnings: [], code: 'cancelled' };
+    emit?.('progress', { step: 'filing plan issues' });
+    try {
+      const r = await (deps.runIssuesGenerate ?? runIssuesGenerate)({ userId, projectId, projectRoot, args, signal, deps });
+      return { taskId: task.id, runner: 'core-route', ok: r.ok, summary: r.summary, output: r.summary, warnings: [], ...(r.code ? { code: r.code } : {}), result: { created: r.created, updated: r.updated, skipped: r.skipped, deferred: r.deferred, linked: r.linked, verified: r.verified, fallback: r.fallback, issues: r.issues, ...(r.preview ? { preview: true } : {}) } };
+    } catch (err) {
+      const code = typeof err?.code === 'string' ? err.code : 'TASK_FAILED';
+      return { taskId: task.id, runner: 'core-route', ok: false, summary: 'The plan issues could not be filed.', output: '', warnings: [], code };
     }
   }
   if (runner.route === 'plan-status') {

@@ -419,6 +419,7 @@ export async function handleKB(req, res) {
         limit,
         offset,
       });
+      const hierarchy = kb.planHierarchy(userId, { provider, repo: repo || null });
       const issues = page.rows.map(({ id, ref, title, body, meta: m }) => ({
         id: String(id),
         title,
@@ -438,6 +439,8 @@ export async function handleKB(req, res) {
           ? { title: m.milestone.title, dueOn: typeof m.milestone.dueOn === 'string' ? m.milestone.dueOn : null }
           : null,
         assignees: Array.isArray(m.assignees) ? m.assignees.filter((a) => typeof a === 'string') : [],
+        parentNumber: Number.isSafeInteger(m.number) && hierarchy.parentOf.has(`${m.repo}\0${m.number}`) ? hierarchy.parentOf.get(`${m.repo}\0${m.number}`) : null,
+        children: Number.isSafeInteger(m.number) && hierarchy.childrenOf.has(`${m.repo}\0${m.number}`) ? hierarchy.childrenOf.get(`${m.repo}\0${m.number}`) : [],
         // GitLab's own due date (YYYY-MM-DD); null for GitHub, whose only date is the milestone's.
         dueDate: typeof m.dueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(m.dueDate) ? m.dueDate : null,
       }));

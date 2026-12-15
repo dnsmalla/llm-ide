@@ -15,6 +15,10 @@ export interface SectionDef<C> {
   load: Loader<C>;
   /** Header glyph (kit Lucide set). Optional so a test registry can omit it. */
   icon?: IconName;
+  /** Where the section applies (this computer, server core, project), shown on the group header. */
+  scope?: string;
+  /** One short line under the title. */
+  description?: string;
   /** "app" (default) always shows; "project" only while a project is open, like the Mac's Project block. */
   band?: "app" | "project";
 }

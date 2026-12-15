@@ -662,6 +662,15 @@ test('chat.send: an image attachment is invalid_payload and no turn starts', asy
   await t.g.receive(s, req('c-1', 'chat.send', { text: 'hi', attachments: [{ name: 'p.png', text: '[binary:image/png]\nAAAA' }] }));
   assert.equal(t.lastError(), 'invalid_payload'); assert.equal(t.turns.length, 0);
 });
+test('Duet is its own surface and marks the turn as the Hub Agent', async () => {
+  const t = harness({ compose: true }); const s = {}; await t.paired(s);
+  await t.g.receive(s, req('c-0', 'chat.send', { text: 'brief me', surface: 'duet' })); await flush();
+  await t.g.receive(s, req('c-1', 'chat.send', { text: 'normal' })); await flush();
+  assert.equal(t.turns[0].hubAgent, true);
+  assert.equal(t.turns[1].hubAgent, false);
+  assert.notEqual(t.turns[0].chatSessionId, t.turns[1].chatSessionId);
+});
+
 test('chat.new: starts a fresh phone chat; the next send goes there; audited', async () => {
   const t = harness({ compose: true, read: true }); const s = {}; await t.paired(s);
   await t.g.receive(s, req('c-0', 'chat.send', { text: 'first' })); await flush(); assert.equal(t.turns[0].chatSessionId, 'chat-1');

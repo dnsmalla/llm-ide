@@ -5,11 +5,12 @@ import { HOME_CHOICES, readHome, SECTIONS, storeHome } from "@llmide/screens/she
 import { shellBus } from "../../shell/bus";
 import { useEnv } from "../context.tsx";
 import type { SettingsHost } from "../host.ts";
-import { Button, NeedsHost, Switch } from "../ui.tsx";
+import { Button, ErrorText, NeedsHost, Switch } from "../ui.tsx";
 
 export function WorkspaceSection() {
   const { host } = useEnv();
   const [home, setHome] = useState(() => readHome());
+  const [homeSaved, setHomeSaved] = useState(false);
   const project = host.activeProjectPath?.() ?? null;
   return (
     <div className="st-stack">
@@ -29,13 +30,14 @@ export function WorkspaceSection() {
             const next = id as (typeof HOME_CHOICES)[number];
             setHome(next);
             storeHome(next);
+            setHomeSaved(true);
           }}
         >
           {SECTIONS.filter((s) => (HOME_CHOICES as readonly string[]).includes(s.id)).map((s) => (
             <option key={s.id} value={s.id}>{s.label}</option>
           ))}
         </select>
-        <span className="st-hint">Applies at once.</span>
+        <span className="st-hint" role="status">{homeSaved ? "Home page saved." : "Applies at once."}</span>
       </label>
     </div>
   );
@@ -44,6 +46,7 @@ export function WorkspaceSection() {
 export function TerminalToggle({ host }: { host: SettingsHost }) {
   const { getExtraPrefs, setExtraPrefs } = host;
   const [on, setOn] = useState<boolean | null>(null);
+  const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
     void getExtraPrefs?.().then((p) => { if (live) setOn(p.terminal); });
@@ -51,5 +54,5 @@ export function TerminalToggle({ host }: { host: SettingsHost }) {
   }, [getExtraPrefs]);
   if (!getExtraPrefs || !setExtraPrefs) return <NeedsHost what="The Terminal switch" />;
   if (on === null) return null;
-  return <Switch label="Terminal" checked={on} hint="Opens a shell inside the app after a native confirmation. Applies next launch." onChange={(v) => { setOn(v); void setExtraPrefs({ terminal: v }); }} />;
+  return <><Switch label="Terminal" checked={on} hint="Opens a shell inside the app after a native confirmation. Applies next launch." onChange={(v) => { setOn(v); setError(null); void setExtraPrefs({ terminal: v }).catch(() => { setOn(!v); setError("The host could not change the Terminal switch."); }); }} /><ErrorText text={error} /></>;
 }

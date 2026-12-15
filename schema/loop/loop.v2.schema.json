@@ -153,6 +153,12 @@
         "issueTrail": {
           "type": "boolean"
         },
+        "issuePreview": {
+          "type": "boolean"
+        },
+        "issueTarget": {
+          "type": "string"
+        },
         "stageDelaySeconds": {
           "type": "number"
         },

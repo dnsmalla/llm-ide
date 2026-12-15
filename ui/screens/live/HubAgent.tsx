@@ -1,0 +1,167 @@
+// Duet → Hub Agent: the always-on Hub Agent surface. It is a separate chat runtime ("hub") so its ongoing conversation never
+// mixes with Chat or the Explorer dock, and it adds the Hub Agent system instructions to every turn. The banner reuses
+// the app's real schedule and Library instead of inventing a second scheduler. Meeting capture and Agent meeting are
+// first-class Duet tabs, so the Hub panel does not repeat buttons for them.
+import "@llmide/ui-kit/styles.css";
+import "../chat/chat.css";
+import "../chat/approvals/approvals.css";
+import "../chat/slash/compose.css";
+import "./hub.css";
+import { lazy, Suspense, useEffect, useState } from "react";
+import { ChatScreen, useChatSurface } from "../chat/index.tsx";
+import { shellBus } from "../shell/bus";
+import { core as shellCore } from "@llmide/screens/shell";
+import { NoProjectCard } from "../shell/NoProjectCard";
+
+export const HUB_PROMPTS = [
+  { label: "Morning brief", prompt: "Give me a concise morning brief for this project. Cover what changed since yesterday, the open risks, today's priorities, and any follow-up I should prepare for. Use the project, Library and available tools; do not invent facts." },
+  { label: "Plan my day", prompt: "Turn my open work into a realistic plan for today. Separate what must happen now from what can wait, and propose the first concrete step." },
+  { label: "What changed?", prompt: "Summarize what changed in this project since yesterday, including relevant meetings, sources and code. Call out anything that needs my decision." },
+  { label: "Prep next meeting", prompt: "Find the next meeting or event relevant to this project. Prepare a short agenda, the decisions to make, likely questions and the follow-ups to confirm." },
+  { label: "Find follow-ups", prompt: "Search the Library for commitments and follow-ups that are due or at risk. Show the owner and the next action for each, and say when the record is unclear." },
+] as const;
+
+declare const __FEATURE_AUTO_TASKS__: boolean | undefined;
+// Auto Tasks lives in loop-kit. A base build that ships neither must still compile Hub Agent; the inline form is then
+// left out of the build and the schedule action is never offered.
+const HubSchedule = typeof __FEATURE_AUTO_TASKS__ === "undefined" || __FEATURE_AUTO_TASKS__ ? lazy(() => import("./HubSchedule.tsx")) : null;
+
+export interface HubAgentProps {
+  active: boolean;
+  projectRoot: string | null;
+  /** Auto Tasks is enabled in this build/host. */
+  canSchedule: boolean;
+  /** Auto Tasks can create a local custom task (local desktop mode). */
+  canInlineSchedule: boolean;
+}
+
+export default function HubAgent({ active, projectRoot, canSchedule, canInlineSchedule }: HubAgentProps) {
+  const { rt, host, approvals, banner: chatBanner } = useChatSurface(projectRoot, active, null, "hub");
+  const hubBanner = (
+    <HubBanner
+      projectRoot={projectRoot}
+      canSchedule={canSchedule}
+      canInlineSchedule={canInlineSchedule}
+    />
+  );
+  const banner = (state: Parameters<typeof chatBanner>[0]) => <>{hubBanner}{chatBanner(state)}</>;
+  if (projectRoot === null) {
+    return (
+      <div className="hub-agent">
+        {hubBanner}
+        <NoProjectCard what="use the Hub Agent" hint="Open or create a project to give the Hub Agent a workspace, meetings and tasks to work with." />
+      </div>
+    );
+  }
+  return (
+    <div className="hub-agent">
+      <ChatScreen
+        controller={rt.controller}
+        store={rt.store}
+        core={rt.transport}
+        host={host}
+        approvals={approvals}
+        banner={banner}
+        shared={rt.ui}
+        active={active}
+        surface="hub"
+        quickPrompts={HUB_PROMPTS}
+      />
+    </div>
+  );
+}
+
+interface CalendarEvent { title: string; start: string; end: string; where: string; source: string; }
+
+/** The Library already indexes Google Calendar and iCal events as doc sources. Show the next week's events without
+ * asking the model to invent a calendar; source setup stays in Library. */
+function HubCalendar() {
+  const [events, setEvents] = useState<CalendarEvent[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let live = true;
+    void shellCore.request<{ results?: unknown }>("/kb/search?kind=doc&limit=100").then(
+      (body) => {
+        if (!live) return;
+        const now = Date.now();
+        const until = now + 7 * 86_400_000;
+        const rows = Array.isArray(body?.results) ? body.results : [];
+        const out: CalendarEvent[] = [];
+        for (const row of rows as Array<{ title?: unknown; meta?: Record<string, unknown> | null }>) {
+          const meta = row?.meta;
+          const start = typeof meta?.start === "string" ? meta.start : "";
+          const end = typeof meta?.end === "string" ? meta.end : "";
+          const ms = Date.parse(start);
+          if (!start || !Number.isFinite(ms) || ms < now || ms > until) continue;
+          if (meta?.source !== "gcal" && meta?.source !== "ical") continue;
+          out.push({
+            title: typeof row.title === "string" ? row.title : "(no title)",
+            start, end,
+            where: typeof meta?.location === "string" ? meta.location : "",
+            source: meta.source === "gcal" ? "Google Calendar" : typeof meta?.sourceName === "string" ? meta.sourceName : "Calendar",
+          });
+        }
+        out.sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+        setEvents(out.slice(0, 5)); setError(null);
+      },
+      (e) => { if (live) { setEvents(null); setError(e instanceof Error ? e.message : "The calendar could not be read."); } },
+    );
+    return () => { live = false; };
+  }, [tick]);
+  const when = (raw: string) => {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+      const ms = Date.parse(`${raw}T00:00:00Z`);
+      return Number.isFinite(ms) ? new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }).format(ms) : raw;
+    }
+    const ms = Date.parse(raw);
+    return Number.isFinite(ms) ? new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(ms) : raw;
+  };
+  return (
+    <section className="hub-calendar" aria-label="Upcoming calendar">
+      <div className="hub-calendar-head">
+        <strong>Next 7 days</strong>
+        <span className="hub-calendar-actions">
+          <button type="button" className="chat-link-btn" onClick={() => setTick((n) => n + 1)}>Refresh</button>
+        </span>
+      </div>
+      {error ? <p className="hub-notice" role="alert">{error}</p> : events === null ? <p className="hub-notice" role="status">Reading the calendar…</p> : events.length === 0 ? <p className="hub-notice">No events in the next 7 days. Connect Google Calendar or an iCal feed in Library → Sources.</p> : (
+        <ul className="hub-calendar-list" aria-label="Upcoming events">
+          {events.map((e) => <li key={`${e.start}|${e.title}`}><span className="hub-calendar-time">{when(e.start)}</span><span className="hub-calendar-title">{e.title}</span><span className="hub-calendar-source">{e.source}{e.where ? ` · ${e.where}` : ""}</span></li>)}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function HubBanner({ projectRoot, canSchedule, canInlineSchedule }: {
+  projectRoot: string | null;
+  canSchedule: boolean;
+  canInlineSchedule: boolean;
+}) {
+  const [scheduleOpen, setScheduleOpen] = useState(false);
+
+  return (
+    <section className="hub-agent-banner" aria-label="Hub Agent controls">
+      <div className="hub-agent-head">
+        <span className="hub-agent-mark" aria-hidden="true">H</span>
+        <div>
+          <span className="hub-agent-kicker">Hub Agent</span>
+          <strong>Your always-on partner</strong>
+          <p>Ask across meetings, sources and code, or hand it an objective.</p>
+        </div>
+      </div>
+      <div className="hub-agent-actions" role="group" aria-label="Hub actions">
+        {projectRoot && canSchedule && canInlineSchedule ? <button type="button" className="chat-btn hub-action-primary" aria-expanded={scheduleOpen} onClick={() => setScheduleOpen((v) => !v)}>{scheduleOpen ? "Close scheduler" : "Schedule review"}</button> : null}
+        {projectRoot && canSchedule && !canInlineSchedule ? <button type="button" className="chat-btn" onClick={() => shellBus.publish({ type: "goto-section", section: "task" })}>Scheduled tasks</button> : null}
+        <button type="button" className="chat-btn" onClick={() => shellBus.publish({ type: "goto-section", section: "library" })}>Library</button>
+      </div>
+      <HubCalendar />
+      {scheduleOpen && canInlineSchedule && projectRoot && HubSchedule ? (
+        <Suspense fallback={<p className="hub-notice" role="status">Loading the scheduler…</p>}>
+          <HubSchedule projectRoot={projectRoot} onClose={() => setScheduleOpen(false)} />
+        </Suspense>
+      ) : null}
+    </section>
+  );
+}

@@ -2,7 +2,7 @@
 // hand there: a project memory fact (through the core, which refuses secrets) and a Loop regression check (a file in
 // `regressions/` whose `verify` command the Regression stage runs on every sweep). Pure apart from the fs it is given.
 import type { FsApi } from "../explorer/fs.ts";
-import { REGRESSIONS_DIR, listRegressionChecks, type RegressionCheck } from "#loop-core/regression.ts";
+import { REGRESSIONS_DIR, listRegressionChecks, parseCheck, type RegressionCheck } from "#loop-core/regression.ts";
 import { SELF_IMPROVEMENT_DIR, createSelfImprovementFolder } from "#loop-core/lessons.ts";
 
 export type SiFs = Pick<FsApi, "list" | "read" | "write" | "create">;
@@ -54,6 +54,25 @@ export async function syncRegressionIndex(fs: Pick<SiFs, "read" | "write">, chec
   } catch {
     try { await fs.write(REGRESSION_INDEX, wanted, { expected_hash: null, encoding: "utf-8", bom: false }); } catch { /* read-only project */ }
   }
+}
+
+/** Read an existing check into the add/edit form, preserving its explanation body. */
+export async function readCheckDraft(fs: Pick<SiFs, "read">, path: string): Promise<CheckDraft> {
+  const r = await fs.read(path, 2_000_000);
+  if (r.status !== "ok" || typeof r.text !== "string") throw new Error("The check file could not be read.");
+  const parsed = parseCheck(r.text);
+  const end = r.text.indexOf("\n---", 3);
+  const body = end >= 0 ? r.text.slice(end + 4).replace(/^\s*\n/, "").trim() : "";
+  return { title: parsed?.prompt ?? "", verify: parsed?.verify ?? "", why: body };
+}
+
+/** Update one check, refusing a file that changed since it was read. */
+export async function updateRegressionCheck(fs: Pick<SiFs, "read" | "write">, path: string, d: CheckDraft, now = new Date()): Promise<void> {
+  const problem = checkProblem(d);
+  if (problem) throw new Error(problem);
+  const current = await fs.read(path, 2_000_000);
+  if (current.status !== "ok" || typeof current.text !== "string" || current.hash === null) throw new Error("The check file changed; reload and try again.");
+  await fs.write(path, checkFileText(d, now), { expected_hash: current.hash, encoding: "utf-8", bom: false });
 }
 
 export async function loadFolder(fs: Pick<FsApi, "list" | "read" | "write">): Promise<SiFolder> {

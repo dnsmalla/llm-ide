@@ -36,6 +36,28 @@ export async function askAgent(deps: MeetingRunDeps, projectRoot: string, questi
   return decodeReply(await runTask(deps, projectRoot, { ...attendees, ask: question, ...(to ? { to } : {}) }, signal));
 }
 
+/** One agent-to-agent meeting from the full status meeting task: the agents' turns, then the filed message. */
+export async function runAgentMeeting(deps: MeetingRunDeps, projectRoot: string, args: MeetingArgs, signal?: AbortSignal): Promise<{ replies: AgentReply[]; filed: string }> {
+  const answer = await runTask(deps, projectRoot, { ...args }, signal);
+  if (!isRecord(answer) || answer.ok !== true) throw new Error((isRecord(answer) && strClip(answer.summary, 2000)) || "The agents' meeting could not run.");
+  const result = isRecord(answer.result) ? answer.result : {};
+  const rawTurns = Array.isArray(result.turns) ? result.turns
+    // Older cores return the filed transcript but no turns array: parse its "[Speaker] text" lines.
+    : typeof answer.output === "string"
+      ? answer.output.split(/\r?\n/).map((line) => { const m = /^\[([^\]]+)\]\s+(.+)$/.exec(line); return m ? { speaker: m[1], text: m[2] } : null; }).filter(Boolean)
+      : [];
+  const warnings = (Array.isArray(answer.warnings) ? answer.warnings : []).filter((w): w is string => typeof w === "string");
+  const replies: AgentReply[] = [];
+  for (const raw of rawTurns) {
+    if (!isRecord(raw)) continue;
+    const speaker = strClip(raw.speaker, 80);
+    const text = strClip(raw.text, 4000);
+    if (speaker && text) replies.push({ speaker, status: null, facts: [], text, model: null, note: warnings[0]?.slice(0, 400) ?? null });
+  }
+  if (replies.length === 0) throw new Error("The agents' meeting returned no discussion.");
+  return { replies, filed: strClip(answer.summary, 400) || "The agents' meeting is filed in the Library." };
+}
+
 /** Saves the chat the user ended as a meeting in the Library. Resolves the core's one-line confirmation. */
 export async function saveChat(deps: MeetingRunDeps, projectRoot: string, lines: string[], signal?: AbortSignal): Promise<string> {
   const answer = await runTask(deps, projectRoot, { file: lines }, signal);

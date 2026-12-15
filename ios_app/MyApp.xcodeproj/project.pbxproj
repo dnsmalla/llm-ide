@@ -61,6 +61,7 @@
 		7A1C0000000000000000B00A /* TalkHistoryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1C0000000000000000F00A /* TalkHistoryView.swift */; };
 		7A1C0000000000000000B009 /* TalkSentenceSplitter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1C0000000000000000F009 /* TalkSentenceSplitter.swift */; };
 		7A1C0000000000000000B006 /* SpokenTextTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1C0000000000000000F006 /* SpokenTextTests.swift */; };
+		ABCDEF000000000000000001 /* DuetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABCDEF000000000000000002 /* DuetView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -129,6 +130,7 @@
 		7A1C0000000000000000F00A /* TalkHistoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TalkHistoryView.swift; sourceTree = "<group>"; };
 		7A1C0000000000000000F009 /* TalkSentenceSplitter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TalkSentenceSplitter.swift; sourceTree = "<group>"; };
 		7A1C0000000000000000F006 /* SpokenTextTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpokenTextTests.swift; sourceTree = "<group>"; };
+		ABCDEF000000000000000002 /* DuetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuetView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -226,6 +228,7 @@
 			isa = PBXGroup;
 			children = (
 				782EA44C3EE33D5F098B18A0 /* Chat */,
+				ABCDEF000000000000000003 /* Duet */,
 				0DD9867FAAB12D1204F378E4 /* Execute */,
 				2C6B23BCC3481F95570A5D96 /* History */,
 				37FFCB4FA892202384E80152 /* Loop */,
@@ -252,6 +255,14 @@
 				B7B42519A1A96C933AE2D988 /* ToolApprovalCard.swift */,
 			);
 			path = Chat;
+			sourceTree = "<group>";
+		};
+		ABCDEF000000000000000003 /* Duet */ = {
+			isa = PBXGroup;
+			children = (
+				ABCDEF000000000000000002 /* DuetView.swift */,
+			);
+			path = Duet;
 			sourceTree = "<group>";
 		};
 		0DD9867FAAB12D1204F378E4 /* Execute */ = {
@@ -490,6 +501,7 @@
 				3741B7A6E5AE86E4C6B70668 /* HostScreenChrome.swift in Sources */,
 				C42B122F4C5426FC64DC48E1 /* AppModel.swift in Sources */,
 				B7C8D9E0F1A203040B7C8D01 /* QRScannerView.swift in Sources */,
+				ABCDEF000000000000000001 /* DuetView.swift in Sources */,
 				C0DE10A2B3C4D5E6F7081902 /* LlmIdeControlView.swift in Sources */,
 				A351D57F1B94C3E6FBB89A9B /* SettingsView.swift in Sources */,
 				F0A1B2C3D4E5F607180A0002 /* ChatBubble.swift in Sources */,

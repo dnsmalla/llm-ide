@@ -102,6 +102,13 @@ test("an empty picker says why (the core's reason) next to Connect a provider", 
   assert.doesNotMatch(out, /Add a model key/);
 });
 
+test("providerNeedsTools: catalog adapter providers need Allow tools for an agent step", () => {
+  assert.equal(c.providerNeedsTools("custom:cat-deepseek"), true);
+  assert.equal(c.providerNeedsTools("custom:cat-"), true);
+  assert.equal(c.providerNeedsTools("anthropic"), false);
+  assert.equal(c.providerNeedsTools("custom:my-claude-gateway"), false);
+});
+
 test("roleRoute: the provider and model of a usable agent role, else null (the Controller's agent steps, ADR 0026)", () => {
   const cfg = {
     tiers: { standard: { provider: "custom:cat-deepseek", model: "deepseek-flash" }, cheap: { provider: "openai", model: "gpt-5" } },

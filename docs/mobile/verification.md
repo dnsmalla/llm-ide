@@ -45,14 +45,14 @@ paired before it must re-pair to get `read`).
 
 | # | Check | Expected |
 |---|---|---|
-| F19 | Pair to a desktop serving `read` | Tabs: Chat, History, Settings. History lists the desktop's chats newest first; the phone chat row says "Live chat · on the Chat tab" and does not open |
-| F20 | Same desktop without `LLMIDE_HOST_API_READ`, or a device paired before it was on | No History tab (unless offline sync is on); Settings has no "Usage & limits"; nothing calls `chat.sessions`, `chat.history` or `usage.get` (host log) |
+| F19 | Pair to a desktop serving `read` | Settings → Desktop chats lists the desktop's chats newest first; the phone chat row says "Live chat · on the Talk tab" and does not open |
+| F20 | Same desktop without `LLMIDE_HOST_API_READ`, or a device paired before it was on | No "Desktop chats" link (unless offline sync is on); Settings has no "Usage & limits"; nothing calls `chat.sessions`, `chat.history` or `usage.get` (host log) |
 | F22 | More than 50 chats: tap More chats repeatedly and quickly | Each tap adds one page with no duplicate rows; the button disappears at the end or at 500 chats |
 | F23 | Open a long chat, tap Show older until it goes away | Older messages appear above; the view keeps at most the newest 2,000; there is no composer, no Stop, no Clear |
 | F24 | Open chat A and immediately go back and open chat B | Only B's messages show; no error from A appears on B or on the list |
 | F25 | After reading chat B, send a message from the Chat tab | It goes to the phone chat (visible on the desktop's phone chat), never to B |
 | F26 | Usage strip and Settings → Usage & limits | Up to 3 meters on the strip, all on the full screen; numbers match the web client's Usage |
-| F27 | Turn `read` off on the desktop (restart without the switch) while History is open; also lose the network | History content clears and the app returns to Chat; on reconnect without `read` the tab stays hidden |
+| F27 | Turn `read` off on the desktop (restart without the switch) while Desktop chats is open; also lose the network | Desktop chats content clears and the app returns to Talk; on reconnect without `read` the link stays hidden |
 | F28 | VoiceOver on: History list, usage strip, a chat; then Settings → Accessibility → Larger Text at the largest size | Each row is read as one element (title + time, meter name + detail, "You:" / "Assistant:" + text, "title, read-only"); message text grows and wraps with no clipping; chat titles may truncate (2 lines in the list, 1 in the header) |
 
 ## Offline sync and direct reads (user-run)

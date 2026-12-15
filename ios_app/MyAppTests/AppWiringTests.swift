@@ -40,10 +40,13 @@ final class AppWiringTests: XCTestCase {
         let model = AppModel()
         model.llmIdeStore.llmIdeMessages = [ChatMessage(role: .user, text: "ask")]
         model.executeStore.llmIdeMessages = [ChatMessage(role: .user, text: "run")]
+        model.duetStore.llmIdeMessages = [ChatMessage(role: .user, text: "brief")]
         model.connection.resetStoresForNewDevice()
         XCTAssertTrue(model.llmIdeStore.llmIdeMessages.isEmpty, "the Ask chat is registered as a sink")
         XCTAssertTrue(model.executeStore.llmIdeMessages.isEmpty, "the Execute chat is registered as a sink")
+        XCTAssertTrue(model.duetStore.llmIdeMessages.isEmpty, "the Duet chat is registered as a sink")
         XCTAssertEqual(model.executeStore.surface, "execute")
+        XCTAssertEqual(model.duetStore.surface, "duet")
         XCTAssertEqual(model.llmIdeStore.surface, "ask")
     }
 

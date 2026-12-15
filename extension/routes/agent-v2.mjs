@@ -1091,6 +1091,8 @@ async function runV2Stream(io, userId, chatSessionId, agentContext, mode, reques
         planWrite: body.planWrite === true,
         // The Controller's talk: an assist_plan turn that ends in a goal brief for the Controller (plan-pipeline.mjs).
         planIntake: body.planIntake === true,
+        // The Live → Hub tab: adds the stable Hub Agent system instructions for this surface.
+        hubAgent: body.hubAgent === true,
         // The chat's own permission chip (Manual / Bypass), forwarded per turn
         // so the agent follows the setting the user is looking at. Anything
         // else — including absent, which is what an older client sends — means
@@ -1400,7 +1402,7 @@ export const HOST_TURN_MODES = Object.freeze(['auto', 'ask', 'plan', 'assist_pla
  * refusal the route answers with 409/503/402 (TURN_IN_PROGRESS, SDK_UPDATING, PLUGIN_UPDATING, SESSION_TOKEN_LIMIT,
  * ROUTE_UNAVAILABLE) rejects with an Error carrying that `code`.
  */
-export async function startHostTurn({ userId, chatSessionId, message, files = [], mode = 'auto', model = null, projectId = null, onEvent, deps = {}, allowExecute = false }) {
+export async function startHostTurn({ userId, chatSessionId, message, files = [], mode = 'auto', model = null, projectId = null, onEvent, deps = {}, allowExecute = false, hubAgent = false }) {
   // One scratch folder per member (R-034 #4): two people's phone/browser chats must not share a
   // workspace, and the folder is server-owned so it can never name another project's files.
   const agentContext = { chatSessionId, workspaceRoot: extensionChatWorkspace(config.dataDir, userId), surface: 'host-api' };
@@ -1411,6 +1413,7 @@ export async function startHostTurn({ userId, chatSessionId, message, files = []
     message, mode: hostMode, agentContext, attachments: files,
     ...(typeof model === 'string' && model ? { model } : {}),
     ...(typeof projectId === 'string' && projectId ? { projectId } : {}),
+    ...(hubAgent ? { hubAgent: true } : {}),
   };
   // A non-Bypass turn ends the chat's Bypass grant, as gateBypassRequest does on HTTP.
   if (hostApprovalEnabled()) bypassGrants.revoke(userId, chatSessionId);

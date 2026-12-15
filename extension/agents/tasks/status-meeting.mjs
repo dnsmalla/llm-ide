@@ -415,6 +415,7 @@ export async function runStatusMeeting({ userId, projectRoot, args = {}, signal,
     summary: [verdict, note, archived ? 'The meeting is being filed in the Library.' : ''].filter(Boolean).join(' '),
     output: transcript,
     warnings,
-    result: { sessionId, repo, overall, model, reports, summary: minutes.summary, conflicts: minutes.conflicts, actions: minutes.actions },
+    // Additive: the desktop Agent tab shows the agent-to-agent discussion, not only the filed transcript text.
+    result: { sessionId, repo, overall, model, reports, summary: minutes.summary, conflicts: minutes.conflicts, actions: minutes.actions, turns: said },
   };
 }

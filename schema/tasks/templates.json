@@ -288,6 +288,101 @@
       }
     },
     {
+      "name": "Issue Generation",
+      "isPrimary": false,
+      "goal": "Turn the accepted Plan Director work into tracked GitHub/GitLab issues: one issue per issue-sized area/file group, with parent and child hierarchy for multi-file areas.",
+      "acceptanceCriteria": "The Plan Director plan is current and passes Plan Check. Then every accepted open plan group is filed once, completed and proposed work stays out, and multi-file children are linked to their parent issue.",
+      "scopeGlobs": [],
+      "defaultKey": "issue-generation",
+      "runsOnSchedule": false,
+      "config": {
+        "stages": [
+          {
+            "allowsRepair": false,
+            "defaultKey": "plan-structure-index",
+            "defaultRevision": 3,
+            "enabled": true,
+            "id": "67DCF24C-AE34-44C6-BDF4-E7B60D858FA8",
+            "isDefault": true,
+            "kind": "skill",
+            "name": "Structure Index",
+            "order": 0,
+            "outputPath": "llm-doc/loop/plan/INDEX.md",
+            "promptTask": "loop.plan_structure_index",
+            "severity": "blocking",
+            "skillId": "skills/plan-structure-index",
+            "targetPath": "llm-doc/plans"
+          },
+          {
+            "allowsRepair": false,
+            "defaultKey": "plan-director",
+            "defaultRevision": 3,
+            "enabled": true,
+            "id": "C347BC2B-D03E-4283-9C44-A4177CB68107",
+            "isDefault": true,
+            "kind": "skill",
+            "name": "Plan Director",
+            "order": 1,
+            "outputPath": "llm-doc/loop/plan/PLAN.md",
+            "promptTask": "loop.plan_director",
+            "severity": "blocking",
+            "skillId": "skills/plan-director",
+            "targetPath": "llm-doc/plans"
+          },
+          {
+            "check": {
+              "citationGlobs": [],
+              "lineLimits": [],
+              "outputRules": [
+                {
+                  "citations": false,
+                  "excludeStages": [],
+                  "maxLines": 300,
+                  "shape": "file",
+                  "skillId": "skills/plan-structure-index",
+                  "stage": "plan-structure-index"
+                },
+                {
+                  "citations": false,
+                  "excludeStages": [],
+                  "maxLines": 250,
+                  "shape": "file",
+                  "skillId": "skills/plan-director",
+                  "stage": "plan-director",
+                  "subGlob": "areas/**/*.md"
+                }
+              ],
+              "projectRootFallback": true,
+              "requiredPaths": []
+            },
+            "defaultKey": "plan-check",
+            "defaultRevision": 1,
+            "enabled": true,
+            "id": "plan/plan-check",
+            "isDefault": true,
+            "kind": "artifactCheck",
+            "name": "Plan Check",
+            "order": 2,
+            "severity": "blocking"
+          }
+        ],
+        "maxIterations": 3,
+        "consecutiveFailureStop": 2,
+        "wallClockBudgetSeconds": null,
+        "pauseTimeoutSeconds": 1800,
+        "maxRepairsPerStage": 3,
+        "repairModel": null,
+        "protectedPathPolicy": "revert",
+        "writeSummaryNote": false,
+        "extraProtectedGlobs": [],
+        "useWorktreesForConcurrentRuns": false,
+        "alwaysUseWorktree": false,
+        "openMergeRequest": true,
+        "refactorBatchesPerRun": null,
+        "maxCostUsd": 10
+      }
+    },
+    {
       "name": "Main Loop",
       "isPrimary": false,
       "goal": "General work on this project, step by step.",

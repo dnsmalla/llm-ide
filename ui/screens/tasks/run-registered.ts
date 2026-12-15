@@ -106,10 +106,10 @@ export async function runRegisteredTask(id: string, input: RegisteredRunInput): 
     if (!approvalToken) return refuse("Regression needs its fault commands approved once in Loop.", "NEEDS_APPROVAL");
   }
   // Sources -> Issue files into the active saved repository; the core refuses a repository that is not on the board.
-  const tracked = task.runner.kind === "core-route" && task.runner.route === "issues-from-notes";
-  const tracker = tracked ? issuesFromNotesArgs(readRepoConfig()) : null;
+  const tracked = task.runner.kind === "core-route" && (task.runner.route === "issues-from-notes" || task.runner.route === "issues-generate");
+  const tracker = tracked ? issuesFromNotesArgs(readRepoConfig(), task.runner.route === "issues-generate" ? { root: projectRoot, ssh: inSshMode() } : undefined) : null;
   if (tracked && !tracker) return refuse("Make a saved repository active in Settings → Repositories first.", "NO_REPOSITORY");
-  // The status meeting runs with the attendee list the Live → Agent tab keeps for this project.
+  // The status meeting runs with the attendee list the Duet → Agent meeting tab keeps for this project.
   const meeting = task.runner.kind === "core-route" && task.runner.route === "status-meeting" ? meetingArgs(readAgents(projectRoot)) : null;
   const isAgent = task.runner.kind === "agent";
   const focusOverride = isAgent && input.promptOverride && input.promptOverride.trim() !== (taskFocus(id) ?? "").trim() ? input.promptOverride : undefined;

@@ -17,7 +17,7 @@ Caption text from Zoom (`us.zoom.xos`) and new Teams (`com.microsoft.teams2`) wi
 - No microphone, camera or screen-capture keys or entitlements exist; `desktop/scripts/check-capture-privacy.test.mjs` enforces this.
 - The hardened runtime does not block AX client calls. The App Sandbox must stay off: a sandboxed app cannot be an AX client.
 - TCC stores the grant against the app's code-signing identity and bundle id `com.llmide.desktop`. Ad-hoc builds get a new identity on rebuild, so remove the old entry and allow again. Developer ID builds keep the grant across updates while identity and bundle id stay the same.
-- A build started from Terminal, VS Code or `npm run tauri dev` is attributed to that launcher. Grant Accessibility to the launcher, or start the `.app` from Finder. Debug builds say this on the Live screen.
+- A build started from Terminal, VS Code or `npm run tauri dev` is attributed to that launcher. Grant Accessibility to the launcher, or start the `.app` from Finder. Debug builds say this on Duet → Meeting capture.
 - The OS prompt appears only after **Allow Accessibility…** is clicked.
 
 These attribution statements are assumptions until the manual checklist confirms them.

@@ -76,7 +76,7 @@ struct TalkView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(DesignSystem.Colors.background)
-        // Every time the tab shows: the current conversation may have been deleted on the History tab meanwhile.
+        // Every time the tab shows: the current conversation may have been deleted in Settings → Talk history meanwhile.
         .task { await reloadCurrent() }
         .onChange(of: controller.state) { _ in
             UIImpactFeedbackGenerator(style: .light).impactOccurred()

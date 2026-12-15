@@ -11,6 +11,7 @@ export const SSH_PROOF_TASKS: ReadonlySet<string> = new Set([
   "plan.status",
   "sources.update",
   "issues.from_notes",
+  "issues.generate",
   "review.code",
   "review.conflicts",
   "review.doc",

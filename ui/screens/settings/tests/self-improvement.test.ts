@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { REGRESSION_OUTPUT, addRegressionCheck, checkProblem, checkSlug, loadFolder, regressionIndexText, type SiFs } from "../self-improvement-model.ts";
+import { REGRESSION_OUTPUT, addRegressionCheck, checkProblem, checkSlug, loadFolder, readCheckDraft, regressionIndexText, updateRegressionCheck, type SiFs } from "../self-improvement-model.ts";
 import { parseCheck } from "#loop-core/regression.ts";
 import { archiveRoot } from "#loop-core/summary.ts";
 
@@ -64,6 +64,16 @@ test("adding a check creates the folder with a manifest, claims it, never overwr
   });
   assert.deepEqual(index.files.map((f: { name: string }) => f.name), ["login-works-2.md", "login-works.md"]);
   assert.deepEqual(folder.files.map((f) => [f.name, f.exists]), [["memory.md", false], ["lessons.json", false], ["changes.jsonl", false], ["self-heal.md", false], ["regressions", true]]);
+});
+
+test("a check can be edited without losing its explanation", async () => {
+  const fs = memFs();
+  const path = await addRegressionCheck(fs, { title: "Login works", verify: "npm test", why: "Broke twice." }, async () => undefined);
+  const draft = await readCheckDraft(fs, path);
+  assert.deepEqual(draft, { title: "Login works", verify: "npm test", why: "Broke twice." });
+  await updateRegressionCheck(fs, path, { ...draft, title: "Login still works", verify: "npm test -- login" });
+  assert.deepEqual(parseCheck(fs.files[path]), { prompt: "Login still works", response: "", verify: "npm test -- login" });
+  assert.match(fs.files[path], /Broke twice\./);
 });
 
 test("a refused check writes nothing", async () => {

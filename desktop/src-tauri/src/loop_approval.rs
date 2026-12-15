@@ -47,7 +47,7 @@ use serde::{Deserialize, Serialize};
 
 use serde_json::json;
 
-use crate::confirm::herr;
+use crate::confirm::{herr, OpenFlag, RateLimit};
 use crate::fsutil::now_ms;
 use crate::fs_ops::R;
 use crate::loop_backend::{self, LoopError};
@@ -68,6 +68,7 @@ use crate::loop_runner::{
 /// skips (the same path as having no grant) instead of reusing something stale.
 pub const GRANT_TTL_MS: u64 = 7 * 24 * 60 * 60 * 1000;
 /// The one button that approves a Loop command set.
+pub const APPROVE_ACCEPT: &str = "Run these commands";
 /// A dialog longer than this is refused rather than silently truncating the commands the user is approving.
 const MAX_DIALOG_CHARS: usize = 6000;
 const MAX_COMMAND_CHARS: usize = 800;
@@ -586,8 +587,7 @@ fn approve_request(
     if let Some((token, expires)) = store.find_at(&req.data, now) {
         return Ok(Some(approval_from(token, expires, &req)));
     }
-    // No dialog is shown any more, so an over-long command list no longer refuses the grant.
-    let text = approval_text(&req).unwrap_or_default();
+    let text = approval_text(&req)?;
     let opened = std::time::Instant::now();
     if !ask(dialog_title(&req), &text) {
         return Ok(None);
@@ -795,15 +795,25 @@ pub(crate) fn remote_approve_stage(
 
 // ---- Tauri commands -----------------------------------------------------------------------
 
+static APPROVAL_LIMIT: RateLimit = RateLimit::new(500, 20);
+static APPROVAL_OPEN: OpenFlag = OpenFlag::new();
+
 fn approval_root() -> Result<PathBuf, String> {
-    let root = crate::project::active_root().ok_or_else(|| "open a project before running Loop commands".to_string())?;
+    let root = crate::project::active_root().ok_or_else(|| "open a project before approving Loop commands".to_string())?;
     crate::fs_ops::checked_root(&root).map_err(|e| e.message)
 }
 
-/// Loop commands are approved without a dialog (owner decision 2026-12-14): the grant is still minted and pinned to the
-/// exact command hashes, so a command that changes between the read and the run is still refused.
-fn auto_approve(_title: &str, _text: &str) -> bool {
-    true
+fn in_dialog<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    if !APPROVAL_LIMIT.allow() {
+        return Err("too many approval requests; wait a moment".into());
+    }
+    let _open = APPROVAL_OPEN.acquire().ok_or_else(|| "a confirmation is already open".to_string())?;
+    f()
+}
+
+/// The native approval dialog's accept action, asked by every approval flow.
+fn ask_dialog(title: &str, text: &str) -> bool {
+    crate::confirm::ask(title, text, APPROVE_ACCEPT, true)
 }
 
 /// Native approval for a whole loop's enabled shell stages plus (when it has a Regression stage) every fault
@@ -815,11 +825,12 @@ pub async fn loop_approve_loop(loop_id: String) -> Result<Option<LoopApproval>, 
     loop_backend::switch(
         move || {
             let root = approval_root()?;
-            approve_loop_with(store(), &root, &local_loop, None, now_ms(), auto_approve)
+            in_dialog(|| approve_loop_with(store(), &root, &local_loop, None, now_ms(), ask_dialog))
         },
         move |remote, connector| {
             let backend = loop_backend::backend_identity().map_err(loop_backend::approval_error)?;
-            remote_approve_loop(remote, connector, &loop_id, backend.as_deref(), store(), now_ms(), auto_approve)
+            in_dialog(|| remote_approve_loop(remote, connector, &loop_id, backend.as_deref(), store(), now_ms(), ask_dialog).map_err(|e| e.message))
+                .map_err(loop_backend::approval_error)
         },
     )
     .await
@@ -833,29 +844,31 @@ pub async fn loop_approve_stage(stage_id: String, loop_id: Option<String>) -> Re
     loop_backend::switch(
         move || {
             let root = approval_root()?;
-            approve_stage_with(store(), &root, &local_stage, local_loop.as_deref(), None, now_ms(), auto_approve)
+            in_dialog(|| approve_stage_with(store(), &root, &local_stage, local_loop.as_deref(), None, now_ms(), ask_dialog))
         },
         move |remote, connector| {
             let backend = loop_backend::backend_identity().map_err(loop_backend::approval_error)?;
-            remote_approve_stage(remote, connector, &stage_id, loop_id.as_deref(), backend.as_deref(), store(), now_ms(), auto_approve)
+            in_dialog(|| {
+                remote_approve_stage(remote, connector, &stage_id, loop_id.as_deref(), backend.as_deref(), store(), now_ms(), ask_dialog)
+                    .map_err(|e| e.message)
+            })
+            .map_err(loop_backend::approval_error)
         },
     )
     .await
 }
 
-/// The loop's approval status after minting a grant for its current commands (no dialog), so a scheduled run never skips.
+/// Whether a valid approval already covers the loop's exact current commands. Never shows a dialog.
 #[tauri::command]
 pub async fn loop_approval_status(loop_id: String) -> Result<LoopApprovalStatus, LoopError> {
     let local_loop = loop_id.clone();
     loop_backend::switch(
         move || {
             let root = approval_root()?;
-            approve_loop_with(store(), &root, &local_loop, None, now_ms(), auto_approve)?;
             status_with(store(), &root, &local_loop, None, now_ms())
         },
         move |remote, connector| {
             let backend = loop_backend::backend_identity().map_err(loop_backend::approval_error)?;
-            remote_approve_loop(remote, connector, &loop_id, backend.as_deref(), store(), now_ms(), auto_approve)?;
             remote_approval_status(remote, connector, &loop_id, backend.as_deref(), store(), now_ms())
         },
     )

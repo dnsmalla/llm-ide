@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MEETING_TIMEOUT_MS, allowProjectFolder, askAgent, meetingModelLabel, needsFolderAllowed, saveChat } from "../meeting-model.ts";
+import { MEETING_TIMEOUT_MS, allowProjectFolder, askAgent, meetingModelLabel, needsFolderAllowed, runAgentMeeting, saveChat } from "../meeting-model.ts";
 
 const replyAnswer = {
   taskId: "meeting.repo_status", runner: "core-route", ok: true, summary: "Code agent: Warning.", output: "[Code agent] Warning. Three files wait.", warnings: [],
@@ -66,4 +66,16 @@ test("saving and the model label pass the caller's AbortSignal to the request, s
   assert.equal(label.calls[0].init.signal, ac.signal);
   await meetingModelLabel(label.core);
   assert.equal("signal" in label.calls[1].init, false, "no signal given: none is passed");
+});
+
+
+test("an agent-to-agent meeting sends the attendee list without a question and decodes the discussion", async () => {
+  const r = recording({
+    taskId: "meeting.repo_status", runner: "core-route", ok: true, summary: "Overall status: OK. The meeting is being filed in the Library.", warnings: [],
+    result: { turns: [{ speaker: "Moderator", text: "Status meeting for demo." }, { speaker: "Code agent", text: "Code is clean." }] },
+  });
+  const out = await runAgentMeeting({ core: r.core, projectId: async () => "p" }, "/p", { profiles: ['{"name":"Code agent","source":"code","folder":"","skillId":"skills/meeting-code","template":""}'] });
+  assert.deepEqual(r.calls[0].init.body.args, { profiles: ['{"name":"Code agent","source":"code","folder":"","skillId":"skills/meeting-code","template":""}'] });
+  assert.equal(out.filed, "Overall status: OK. The meeting is being filed in the Library.");
+  assert.deepEqual(out.replies.map((x) => [x.speaker, x.text]), [["Moderator", "Status meeting for demo."], ["Code agent", "Code is clean."]]);
 });

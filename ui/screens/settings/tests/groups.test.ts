@@ -100,4 +100,7 @@ test("search finds merged cards by their old names", () => {
   assert.equal(settingsMatch("Optional components", "mermaid rtk token saving", "token saving"), true, "optional");
   assert.equal(settingsMatch("Model routing", "image video limits", "video"), true, "routing");
   assert.equal(settingsMatch("Workspace", "project build", "loop defaults"), false, "workspace");
+  assert.equal(settingsMatch("Model routing", "model routing image video decision limits tiers roles fallback tools egress allow tools strong standard cheap loop plan review auto tasks", "allow tools"), true, "fields are searchable");
+  assert.equal(settingsMatch("Storage & history", "history storage retention clear compact archive cache disk size logs lta chat archiving clear raw history", "retention"), true, "retention");
+  assert.equal(settingsMatch("General", "theme dark light system appearance language tray menu bar keep running account terminal developer voices speaker sound meeting preview tabs native plugins", "preview tabs"), true, "preview tabs");
 });

@@ -29,6 +29,9 @@ export interface Issue {
   assignees: string[];
   /** GitLab's own due date (YYYY-MM-DD); null when there is none, and always null for GitHub. */
   dueDate?: string | null;
+  /** Locally known plan relation: parent issue number and child issue numbers. */
+  parentNumber?: number | null;
+  children?: number[];
 }
 
 export interface IssueFilters {
@@ -104,6 +107,8 @@ export function decodeIssues(body: unknown, base = 0): Issue[] {
     const assignees = Array.isArray(row.assignees)
       ? row.assignees.filter((a): a is string => typeof a === "string" && a.trim() !== "").map((a) => a.slice(0, 120)).slice(0, MAX_ASSIGNEES)
       : [];
+    const parent = typeof row.parentNumber === 'number' && Number.isSafeInteger(row.parentNumber) && row.parentNumber > 0 ? row.parentNumber : null;
+    const children = Array.isArray(row.children) ? row.children.filter((n): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n > 0).slice(0, 100) : [];
     out.push({
       id: text(row.id, 200) || String(row.number ?? `row-${base + out.length}`),
       title,
@@ -121,6 +126,8 @@ export function decodeIssues(body: unknown, base = 0): Issue[] {
       milestone: ms ? { title: ms, dueOn: isRecord(row.milestone) ? validDate(row.milestone.dueOn) : null } : null,
       assignees,
       dueDate: validDay(row.dueDate),
+      parentNumber: parent,
+      children,
     });
     if (out.length >= MAX_ISSUES) break;
   }

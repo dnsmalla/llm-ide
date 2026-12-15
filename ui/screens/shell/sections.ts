@@ -31,7 +31,7 @@ export const SECTIONS: readonly SectionDef[] = [
 
   { id: "docgen", label: "Doc Gen", enabled: true },
   { id: "library", label: "Library", enabled: true, shortcut: 3 },
-  { id: "live", label: "Live", enabled: true },
+  { id: "live", label: "Duet", enabled: true },
   { id: "chat", label: "Chat", enabled: true, shortcut: 1 },
   { id: "settings", label: "Settings", enabled: true, shortcut: 4 },
 ];
@@ -126,8 +126,8 @@ export const REMOTE_SECTIONS: readonly SectionId[] = ["welcome", "work", "librar
  * (host.ts admits them in ssh mode only), and Loop runs its stages there too. Factory is the Loop board for the work
  * items, so it runs on the same server backend. Auto Tasks runs its agent tasks through the server core and its revert
  * guard on the server folder. Graph is generated there by the helper. Doc Gen and its Visual page generate with the server's core
- * and save into a server folder. Live is listed for its Agent tab only (the status meeting runs on the server core);
- * its Online capture needs this Mac and stays out. The other local-only screens stay out. Its own list, so the two
+ * and save into a server folder. Duet is listed for its Agent meeting and Hub Agent tabs (both run on the server core);
+ * its Meeting capture needs this Mac and stays out. The other local-only screens stay out. Its own list, so the two
  * can diverge later.
  */
 export const SSH_SECTIONS: readonly SectionId[] = [...REMOTE_SECTIONS, "explorer", "task", "work", "loop", "conflicts", "graph", "docgen", "live"];

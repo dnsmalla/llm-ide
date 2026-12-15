@@ -38,8 +38,7 @@ keep working.
 - **Web**: the History list (`chat.sessions`) and one chat (`chat.history`) send the picker's selected
   project. Switching projects clears the previous project's list and open chat, drops any reply still in
   flight for it, then loads the new project's chats.
-- **iOS**: the History tab follows the same `projectsStore.selectedId`; switching projects clears the
-  previous list and open chat before reloading.
+- **iOS**: the History screen (Settings → Talk history) follows the same `projectsStore.selectedId`; switching projects clears the previous list and open chat before reloading.
 - **Desktop**: no UI change. The local chat store is not segmented by this feature.
 
 ## HTTP

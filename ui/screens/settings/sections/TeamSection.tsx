@@ -202,6 +202,16 @@ export default function TeamSection() {
         <Button onClick={() => void load()} disabled={busy}>Refresh</Button>
       </div>
       <ErrorText text={actionError} />
+      <details className="st-stack">
+        <summary className="st-label">What each team role can do</summary>
+        <ul className="st-stack">
+          <li><strong>Owner</strong> — every team control, including other owners and admins.</li>
+          <li><strong>Admin</strong> — manage members below owner, invite members and viewers, and change team settings; only an owner can change an owner or invite an admin.</li>
+          <li><strong>Member</strong> — use the project access granted on each project; no team management.</li>
+          <li><strong>Viewer</strong> — read-only project access where granted; no team management.</li>
+        </ul>
+        <p className="st-hint">Project access is separate: an owner can grant a member access to a project below.</p>
+      </details>
       {listError ? (
         <div className="st-stack">
           <ErrorText text={listError} />

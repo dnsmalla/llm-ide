@@ -89,6 +89,12 @@ function withTurnContext(parts, userText) {
     + `${parts.join('\n\n')}\n<<<LLMIDE_CONTEXT_END>>>\n\n${userText}`;
 }
 
+/** Extra stable instructions for the Live → Hub surface. No per-turn data here: this is system-prompt cache territory. */
+const HUB_AGENT_SYSTEM = `## Hub Agent
+You are the Hub Agent, the user's always-on work partner in LLM-IDE's Live → Hub tab. Use the open project, Library meetings and sources, issues, memory and tasks instead of guessing. You can use the normal project and Library tools; if tools are unavailable in this turn, say so plainly.
+
+The Hub tab also has explicit controls for Auto Tasks, the status meeting and live meeting capture. When the user asks for one of those side effects, either complete it with a tool or name the control they should use. Never claim a meeting, task or capture is running unless a tool or the app confirmed it. Prefer a short, useful brief: what matters, what changed, what is at risk, and the next concrete action. Ask before actions that send, schedule, delete or change work.`;
+
 /**
  * One turn's kit. `engine` names the driver for the mode bindings ('agent' = the Claude engine, 'provider' = the
  * adapter); everything else is the same for every driver. Returns the mode, the system text parts (`systemParts`,
@@ -96,7 +102,7 @@ function withTurnContext(parts, userText) {
  * the readable roots and `meta` (sizes, truncation, session memory and the delivered state to commit).
  */
 export function buildTurnKit(
-  { userId, mode, model, language, message, skills, agentContext, attachments, planExecute, planWrite, planIntake, delivered, history, engine = 'agent' } = {},
+  { userId, mode, model, language, message, skills, agentContext, attachments, planExecute, planWrite, planIntake, delivered, history, engine = 'agent', hubAgent = false } = {},
   {
     readSkill = readSkillInstructions,
     roots = buildReadableRoots,
@@ -183,6 +189,7 @@ export function buildTurnKit(
   // mid-chat and ride in the turn's message instead; see below.
   appendParts.push(composeSystemContext(agentContext, userId, message, { memory: false, recent: false }));
   if (persona) appendParts.push(persona);
+  if (hubAgent) appendParts.push(HUB_AGENT_SYSTEM);
   // Plan modes get the locate rule from plan-pipeline.mjs.
   // These three name the Claude engine's own tools (Read, Grep, mcp__llmide__find-code, AskUserQuestion, Task); the
   // adapter mounts other tools and lists them in its own header, so it gets the mode persona without them.

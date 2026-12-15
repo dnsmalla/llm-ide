@@ -9,6 +9,8 @@ export interface SettingsGroupProps {
   id: string;
   title: string;
   icon: IconName | undefined;
+  scope?: string;
+  description?: string;
   open: boolean;
   /** The body exists in the DOM. False for a group never opened by the user (and not shown by a search). */
   mounted: boolean;
@@ -16,7 +18,7 @@ export interface SettingsGroupProps {
   children: ReactNode;
 }
 
-export function SettingsGroup({ id, title, icon, open, mounted, onToggle, children }: SettingsGroupProps) {
+export function SettingsGroup({ id, title, icon, scope, description, open, mounted, onToggle, children }: SettingsGroupProps) {
   const headerId = `st-group-h-${id}`;
   const bodyId = `st-group-b-${id}`;
   return (
@@ -24,7 +26,11 @@ export function SettingsGroup({ id, title, icon, open, mounted, onToggle, childr
       <h2 className="st-group-h" id={headerId}>
         <button type="button" className="ui-settings-header st-group-btn" aria-expanded={open} aria-controls={bodyId} title={open ? `Collapse ${title}` : `Expand ${title}`} onClick={onToggle}>
           <span className="ui-settings-icon" aria-hidden="true">{icon ? <Icon name={icon} size={13} /> : null}</span>
-          <span className="ui-settings-title">{title}</span>
+          <span className="st-group-text">
+            <span className="ui-settings-title">{title}</span>
+            {description ? <span className="st-group-desc">{description}</span> : null}
+          </span>
+          {scope ? <span className="st-scope">{scope}</span> : null}
           <span className="ui-settings-spacer" />
           <span className="ui-settings-chevron" data-open={open} aria-hidden="true"><ChevronIcon /></span>
         </button>

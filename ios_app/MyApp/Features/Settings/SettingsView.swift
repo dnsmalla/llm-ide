@@ -5,6 +5,7 @@ struct SettingsView: View {
     @EnvironmentObject var connectionStore: ConnectionStore
     @EnvironmentObject var connection: ConnectionService
     @EnvironmentObject var syncStore: SyncStore
+    @EnvironmentObject var talk: TalkService
 
     var body: some View {
         ScrollView {
@@ -103,6 +104,9 @@ struct SettingsView: View {
                 SyncSettingsCard()
 
                 SourceReadSettingsCard()
+
+                // Talk history was the History tab; it lives here now, next to the desktop chat archive.
+                linkRow("clock.arrow.circlepath", "Talk history") { TalkHistoryView(talk: talk) }
 
                 // The desktop's chats (live read or offline sync), formerly the History tab.
                 if connection.servesV1Read || syncStore.phase != .off {

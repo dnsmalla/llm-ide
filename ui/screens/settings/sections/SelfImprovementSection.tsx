@@ -4,12 +4,37 @@ import { formatBytes } from "../../../kit/src/format.ts";
 import { AddFact } from "../../explorer/memory/ProjectMemoryView.tsx";
 import { saveProjectFact } from "../../explorer/memory/memory-model.ts";
 import { call } from "../core-api.ts";
+import { loadLoops } from "#loop-core/store.ts";
+import { shellBus } from "../../shell/bus";
 import { fileManagerLabel, projectError } from "../project-model.ts";
 import { useEnv, useRefreshOnFocus } from "../context.tsx";
 import { inSshMode } from "../../shell/host.ts";
 import { COPY_SERVER_PATH_LABEL, fileManagerActionFor } from "../../shell/server-path.ts";
 import { Button, ErrorText, Field, Form, NeedsHost } from "../ui.tsx";
-import { MAX_CHECK_COMMAND, MAX_CHECK_TITLE, addRegressionCheck, checkProblem, loadFolder, type CheckDraft, type SiFolder } from "../self-improvement-model.ts";
+import { MAX_CHECK_COMMAND, MAX_CHECK_TITLE, addRegressionCheck, checkProblem, loadFolder, readCheckDraft, updateRegressionCheck, type CheckDraft, type SiFolder } from "../self-improvement-model.ts";
+
+/** The newest Regression report under llm-doc/regression, if any, with its frontmatter status. */
+async function latestReportFor(fs: ReturnType<typeof createHostFs>): Promise<{ path: string; status: string } | null> {
+  const found: string[] = [];
+  const walk = async (dir: string, depth: number): Promise<void> => {
+    if (depth > 3) return;
+    let entries: Awaited<ReturnType<typeof fs.list>>["entries"] = [];
+    try { entries = (await fs.list(dir)).entries; } catch { return; }
+    for (const e of entries) {
+      if (e.kind === "dir") await walk(e.path, depth + 1);
+      else if (e.name === "run.md") found.push(e.path);
+    }
+  };
+  await walk("llm-doc/regression", 0);
+  const path = found.sort().at(-1);
+  if (!path) return null;
+  let status = "";
+  try {
+    const r = await fs.read(path, 200_000);
+    status = r.status === "ok" && typeof r.text === "string" ? /^status:\s*(.+)$/m.exec(r.text)?.[1]?.trim() ?? "" : "";
+  } catch { /* the report path is still useful */ }
+  return { path, status };
+}
 
 const EMPTY_DRAFT: CheckDraft = { title: "", verify: "", why: "" };
 
@@ -26,10 +51,18 @@ export default function SelfImprovementSection() {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<CheckDraft>(EMPTY_DRAFT);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [removeCheck, setRemoveCheck] = useState<string | null>(null);
+  const [latestReport, setLatestReport] = useState<{ path: string; status: string } | null>(null);
 
   const load = useCallback(() => {
     host.projectMemory?.().then(
-      async (m) => { setRoot(m.root); setData(await loadFolder(fs)); setError(null); },
+      async (m) => {
+        setRoot(m.root);
+        setData(await loadFolder(fs));
+        setLatestReport(await latestReportFor(fs).catch(() => null));
+        setError(null);
+      },
       (e) => { setData(null); setError(projectError(e)); },
     );
   }, [host, fs]);
@@ -52,10 +85,38 @@ export default function SelfImprovementSection() {
     return "Saved to project memory.";
   });
   const claim = () => (root ? call(client, "POST", "/kb/agent/self-improvement/claim", { workspaceRoot: root }) : Promise.resolve());
-  const addCheck = () => void run(async () => {
+  const saveCheck = () => void run(async () => {
+    if (editing) {
+      await updateRegressionCheck(fs, editing, draft);
+      const path = editing;
+      setEditing(null);
+      setDraft(EMPTY_DRAFT);
+      return `Updated ${path}. The next Regression run reads the new command.`;
+    }
     const path = await addRegressionCheck(fs, draft, claim);
     setDraft(EMPTY_DRAFT);
     return `Added ${path}. The Loop asks you to approve its command before the next Regression step runs it.`;
+  });
+  const editCheck = (path: string) => void run(async () => {
+    setDraft(await readCheckDraft(fs, path));
+    setEditing(path);
+    setRemoveCheck(null);
+    return null;
+  });
+  const removeCheckNow = (path: string) => void run(async () => {
+    await fs.remove(path);
+    if (editing === path) { setEditing(null); setDraft(EMPTY_DRAFT); }
+    setRemoveCheck(null);
+    return `Moved ${path} to the Trash.`;
+  });
+  const runRegression = () => void run(async () => {
+    const loaded = await loadLoops(fs);
+    if (loaded.kind !== "ok") throw new Error("The loop file could not be read.");
+    const target = loaded.store.loops.find((l) => l.defaultKey === "regression")
+      ?? loaded.store.loops.find((l) => l.config.stages.some((s) => s.kind === "regressionSweep"));
+    if (!target) throw new Error("No Regression loop exists in this project. Create one on the Loop page first.");
+    shellBus.publish({ type: "run-loop", loopId: target.id });
+    return `Started “${target.name}”. Approve its command when the native dialog appears.`;
   });
   const reveal = (rel: string) => void run(async () => { await action?.run(rel); return null; });
   const problem = draft.title || draft.verify ? checkProblem(draft) : null;
@@ -80,19 +141,32 @@ export default function SelfImprovementSection() {
             ))}
           </ul>
           <AddFact busy={busy || !root} onAdd={addFact} />
-          <div className="st-stack" role="group" aria-label="Add a regression check">
-            <span className="st-label">Regression checks</span>
+          <div className="st-stack" role="group" aria-label={editing ? "Edit a regression check" : "Add a regression check"}>
+            <div className="st-row">
+              <span className="st-label st-grow">Regression checks</span>
+              <Button disabled={busy} onClick={runRegression}>{busy ? "Starting…" : "Run Regression"}</Button>
+              <Button onClick={() => shellBus.publish({ type: "goto-section", section: "loop" })}>Open Loop</Button>
+            </div>
+            {latestReport ? (
+              <p className="st-note">Latest Regression report: {latestReport.status || "report"} · <Button onClick={() => shellBus.publish({ type: "open-file", path: latestReport.path })}>Open report</Button></p>
+            ) : <p className="st-hint">No Regression run report yet. Open Loop and run the Regression loop to check every saved file.</p>}
             {data.checks.length > 0 ? (
               <ul className="st-stack" aria-label="Regression checks">
                 {data.checks.map((c) => (
                   <li key={c.path} className="st-row">
                     <span className="st-grow">{c.title}<br /><span className="st-pre st-hint">{c.verify}</span></span>
                     {action ? <Button disabled={busy} onClick={() => reveal(c.path)}>{revealLabel}</Button> : null}
+                    <Button disabled={busy} onClick={() => editCheck(c.path)}>Edit</Button>
+                    {removeCheck === c.path ? <>
+                      <Button tone="danger" disabled={busy} onClick={() => removeCheckNow(c.path)}>Move to Trash</Button>
+                      <Button disabled={busy} onClick={() => setRemoveCheck(null)}>Cancel</Button>
+                    </> : <Button tone="danger" disabled={busy} onClick={() => setRemoveCheck(c.path)}>Remove</Button>}
                   </li>
                 ))}
               </ul>
             ) : <p className="st-hint">None yet. Add one when you fix something that must stay fixed.</p>}
-            <Form onSubmit={addCheck}>
+            {editing ? <p className="st-note">Editing <span className="st-pre">{editing}</span>. Saving replaces the command in this file.</p> : null}
+            <Form onSubmit={saveCheck}>
               <Field label="Check name">
                 <input className="st-input" value={draft.title} maxLength={MAX_CHECK_TITLE} placeholder="e.g. Login keeps the session after a restart"
                   onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
@@ -105,7 +179,8 @@ export default function SelfImprovementSection() {
                 <input className="st-input" value={draft.why} maxLength={500} onChange={(e) => setDraft({ ...draft, why: e.target.value })} />
               </Field>
               <div className="st-row">
-                <Button type="submit" tone="primary" disabled={busy || !draft.title || !draft.verify || problem !== null}>Add regression check</Button>
+                <Button type="submit" tone="primary" disabled={busy || !draft.title || !draft.verify || problem !== null}>{editing ? "Save check" : "Add regression check"}</Button>
+                {editing ? <Button disabled={busy} onClick={() => { setEditing(null); setDraft(EMPTY_DRAFT); }}>Cancel</Button> : null}
               </div>
             </Form>
           </div>

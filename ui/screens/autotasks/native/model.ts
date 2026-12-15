@@ -3,6 +3,7 @@ import { TASKS as REGISTRY_TASKS, taskAvailability, taskById, taskFocus } from "
 import type { TaskDef, TaskEnv } from "../../tasks/types.ts";
 import type { TaskConfig } from "../../tasks/store.ts";
 import { repoSlug } from "../../issues/issues-model.ts";
+import { linkedFolderOf } from "../../../kit/src/repo.ts";
 import type { RepoConfig } from "../../settings/repo-config.ts";
 
 export { taskById };
@@ -12,7 +13,8 @@ export type AutoTaskId =
   | "sourceUpdate" | "issues.from_notes" | "issues.implement" | "review.merge"
   | "review.code" | "review.doc" | "review.conflicts"
   | "updatePlanStatus" | "generateDoc" | "regression" | "generateKnowledge"
-  | "loop.regression" | "sources.update" | "plan.status" | "meeting.repo_status";
+  | "loop.regression" | "sources.update" | "plan.status" | "meeting.repo_status"
+  | "issues.generate";
 
 export type AutoTaskGroup = "Pipeline" | "Review" | "Automation" | "Maintenance";
 export interface AutoTaskDef { id: AutoTaskId; label: string; group: AutoTaskGroup; prompt: string; readOnlyOutput?: boolean }
@@ -88,11 +90,13 @@ export function isSchedulable(id: string): boolean {
 }
 
 /** The provider and repo a Sources -> Issue run files into: the active saved repository, named as the Issues board names it. */
-export function issuesFromNotesArgs(c: RepoConfig): { provider: "github" | "gitlab"; repo: string } | null {
+export function issuesFromNotesArgs(c: RepoConfig, project?: { root: string | null; ssh: boolean }): { provider: "github" | "gitlab"; repo: string } | null {
   const github = c.saved.github.map((r) => ({ ...r, provider: "github" as const }));
   const gitlab = c.saved.gitlab.map((r) => ({ ...r, provider: "gitlab" as const }));
-  // The primary provider's active repository wins when both providers have one.
-  const active = (c.primary === "gitlab" ? [...gitlab, ...github] : [...github, ...gitlab]).find((r) => r.active);
+  // The primary provider's active repository wins when both providers have one. A Loop's issue target is scoped to
+  // that run's project, so a background finish can never file into the repository active in another project.
+  const ordered = c.primary === "gitlab" ? [...gitlab, ...github] : [...github, ...gitlab];
+  const active = ordered.find((r) => r.active && (!project || (project.root !== null && linkedFolderOf(r, project.ssh, project.root) !== null)));
   const repo = active ? repoSlug(active.url) : "";
   return active && repo ? { provider: active.provider, repo } : null;
 }

@@ -62,14 +62,16 @@ struct ChatStoreTests {
             default: return enc(HostApiChatHistoryClearResult(cleared: true))
             }
         }
-        let e = exec(), a = ask()
+        let e = exec(), a = ask(), d = DuetChatStore(context: ctx)
         _ = await e.sendLlmideChat("run it", mode: "execute")
         _ = await a.sendLlmideChat("question")
+        _ = await d.sendLlmideChat("brief me")
         await settle()
         let sends = ctx.scripted.calls(.chatSend)
         #expect(ctx.scripted.payload(sends[0], as: HostApiChatSendRequest.self).surface == "execute")
         #expect(ctx.scripted.payload(sends[0], as: HostApiChatSendRequest.self).mode == "execute")
         #expect(ctx.scripted.payload(sends[1], as: HostApiChatSendRequest.self).surface == nil)
+        #expect(ctx.scripted.payload(sends[2], as: HostApiChatSendRequest.self).surface == "duet")
     }
 
     @Test("a streamed reply lands in the transcript; a foreign turn's delta is ignored")

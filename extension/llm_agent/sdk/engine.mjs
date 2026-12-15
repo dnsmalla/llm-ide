@@ -512,7 +512,7 @@ export function resolveTurnEffort({ requested, mode, message, modelLevels, env =
  *                                     the client's memory footnote)
  */
 export function buildEngineOptions(
-  { userId, mode, model, language, message, skills, agentContext, attachments, planExecute, planWrite, planIntake, delivered, history, effort } = {},
+  { userId, mode, model, language, message, skills, agentContext, attachments, planExecute, planWrite, planIntake, delivered, history, effort, hubAgent = false } = {},
   {
     readSkill = readSkillInstructions,
     roots = buildReadableRoots,
@@ -531,7 +531,7 @@ export function buildEngineOptions(
   } = {},
 ) {
   const kit = buildTurnKit(
-    { userId, mode, model, language, message, skills, agentContext, attachments, planExecute, planWrite, planIntake, delivered, history, engine: 'agent' },
+    { userId, mode, model, language, message, skills, agentContext, attachments, planExecute, planWrite, planIntake, delivered, history, engine: 'agent', hubAgent },
     { readSkill, roots, sessionMemory, renderMemory, projectFacts, getPersona, getSubagents },
   );
   const { resolvedMode, planLike, persona, workspaceRoot, additionalDirectories, systemParts: appendParts } = kit;
@@ -981,6 +981,8 @@ export async function runAgentV2Turn(
     planWrite,
     // The Controller's talk (an assist_plan turn that ends in a goal brief).
     planIntake,
+    // The Live → Hub surface: adds a stable Hub Agent instruction block (no per-turn data).
+    hubAgent = false,
     // Provider id the client resolved for this turn: absent/`anthropic` for
     // first-party Claude, or an Anthropic-compatible `custom:<uuid>`. Anything
     // else is refused by resolveAgentEngineAuth before the SDK spawns.
@@ -1343,7 +1345,7 @@ export async function runAgentV2Turn(
 
   const { queryOptions, prompt, images, meta } = buildEngineOptions(
     {
-      userId, mode, model, language, message, skills, agentContext, attachments, planExecute, planWrite, planIntake, effort,
+      userId, mode, model, language, message, skills, agentContext, attachments, planExecute, planWrite, planIntake, effort, hubAgent,
       // Only meaningful without a resume — buildEngineOptions ignores it when
       // the session already holds turns (`delivered` non-null).
       history: resume ? [] : history,

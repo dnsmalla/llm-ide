@@ -19,6 +19,7 @@ import { recordActivity } from '../kb/activity.mjs';
 import { withAgentRun } from '../kb/agent-runs.mjs';
 import { randomUUID } from 'node:crypto';
 import { makeTrackerFetch } from '../server/tracker-fetch.mjs';
+import { findMeetingPlanIssue, recordMeetingPlanIssue, claimMeetingPlanGroup, releaseMeetingPlanGroup } from '../kb/issue-source-links.mjs';
 
 const log = logger.child({ component: 'dispatcher' });
 
@@ -94,9 +95,25 @@ async function dispatchGithub(userId, { plan, tasks, repo, token, labels = [] })
   };
 
   return pMap(tasks, async (task) => {
-    // Atomic claim — only one of N concurrent attempts on this task wins.
+    // Atomic claim — only one of N concurrent attempts on this task wins. Take it before reusing a shared mapping
+    // so a repeat dispatch is reported as skipped and cannot rewrite a prior dispatch's marker or activity.
     if (!claimTaskForDispatch(userId, task.id, DISPATCH_SENTINEL)) {
       return { taskId: task.id, status: 'skipped', reason: 'already dispatched' };
+    }
+    // The shared Issue Generation engine may already have filed this meeting task. Reuse its issue and finish the
+    // legacy marker so the plan UI and the new engine agree; never create a second provider issue.
+    const existing = findMeetingPlanIssue(userId, 'github', repo, plan.id, task.id);
+    if (existing) {
+      return finishDispatch(userId, task, {
+        provider: 'github', url: existing.issueUrl, number: existing.issueNumber, state: 'open',
+        dispatchedAt: new Date().toISOString(),
+      });
+    }
+    // Cross-path claim: an Issue Generation run in flight must not be duplicated by a legacy dispatch.
+    const sharedClaim = claimMeetingPlanGroup(userId, 'github', repo, plan.id, task.id);
+    if (sharedClaim !== 'claimed') {
+      releaseTaskDispatchClaim(userId, task.id, DISPATCH_SENTINEL);
+      return { taskId: task.id, status: 'skipped', reason: sharedClaim === 'filed' ? 'already filed by Issue Generation' : 'issue generation is in progress' };
     }
     try {
       // NOTE: no `assignees`. `task.owner` is a meeting participant's
@@ -113,6 +130,7 @@ async function dispatchGithub(userId, { plan, tasks, repo, token, labels = [] })
       if (!r.ok) {
         const err = redactErrorBody(await r.text());
         releaseTaskDispatchClaim(userId, task.id, DISPATCH_SENTINEL);
+        releaseMeetingPlanGroup(userId, 'github', repo, plan.id, task.id);
         return { taskId: task.id, status: 'error', code: r.status, error: err };
       }
       const issue = await r.json();
@@ -123,10 +141,13 @@ async function dispatchGithub(userId, { plan, tasks, repo, token, labels = [] })
         state: issue.state,
         dispatchedAt: new Date().toISOString(),
       };
+      try { recordMeetingPlanIssue(userId, 'github', repo, plan.id, task.id, issue.number, issue.html_url); }
+      catch (mappingErr) { log.warn('dispatch_issue_mapping_failed', { taskId: task.id, error: mappingErr?.message }); }
       return finishDispatch(userId, task, dispatched);
     } catch (err) {
-      // Network error / timeout — free the claim so a retry can re-dispatch.
+      // Network error / timeout — free both claims so a retry can re-dispatch.
       releaseTaskDispatchClaim(userId, task.id, DISPATCH_SENTINEL);
+      releaseMeetingPlanGroup(userId, 'github', repo, plan.id, task.id);
       return { taskId: task.id, status: 'error', error: String(err?.message || err).slice(0, 300) };
     }
   });

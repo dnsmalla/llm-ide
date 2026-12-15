@@ -46,7 +46,7 @@ final class ConnectionService: ObservableObject {
     /// Host API v1 `read` (chat list + one chat, read-only).
     @Published private(set) var readState = HostApiReadState()
     private(set) lazy var reads: HostApiReadController = {
-        // The History tab follows the Chat tab's project (API 128): the same selectedId the picker persists.
+        // The History screen (Settings → Talk history) follows the Chat tab's project (API 128): the same selectedId the picker persists.
         let r = HostApiReadController(host: { [weak self] in self?.v1Client },
                                       projectId: { [weak self] in self?.projectsStore?.selectedId },
                                       surface: { [weak self] in self?.readSurface })

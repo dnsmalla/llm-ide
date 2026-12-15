@@ -15,6 +15,14 @@ struct LlmIdeControlView: View {
     @Environment(\.dismiss) private var dismiss
     /// True when hosted by the tab shell (no own stack, no "Done").
     var embedded: Bool = false
+    /// Surface-specific copy. The defaults are the Chat/Type surface.
+    var screenTitle: String = "Chat"
+    var emptyIcon: String = "bubble.left.and.text.bubble.right"
+    var emptyTitle: String = "Ask llm-agent anything"
+    var emptySubtitle: String = "Type or tap the mic to dictate."
+    var placeholder: String = "Message llm-agent"
+    /// Optional Hub-style short prompts shown above the composer.
+    var quickPrompts: [(label: String, prompt: String)] = []
 
     @StateObject private var speech = SpeechRecognizer()
     @State private var inputText: String = ""
@@ -64,7 +72,7 @@ struct LlmIdeControlView: View {
             .background(DesignSystem.Colors.background.ignoresSafeArea())
             .animation(.easeInOut(duration: 0.2), value: isConnected)
             .animation(.easeInOut(duration: 0.2), value: connection.errorMessage)
-            .navigationTitle("Chat")
+            .navigationTitle(screenTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if !embedded {
@@ -145,9 +153,9 @@ struct LlmIdeControlView: View {
                 LazyVStack(spacing: 0) {
                     if llmIdeStore.llmIdeMessages.isEmpty {
                         EmptyChatState(
-                            icon: "bubble.left.and.text.bubble.right",
-                            title: "Ask llm-agent anything",
-                            subtitle: "Type or tap the mic to dictate."
+                            icon: emptyIcon,
+                            title: emptyTitle,
+                            subtitle: emptySubtitle
                         )
                     }
                     messageRows
@@ -268,15 +276,41 @@ struct LlmIdeControlView: View {
 
     // MARK: — Input bar
 
+    /// Hub-style quick prompts. They are shown on every surface that supplies them, even after a conversation starts.
+    private var quickPromptRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: DesignSystem.Spacing.sm) {
+                ForEach(Array(quickPrompts.enumerated()), id: \.offset) { _, item in
+                    Button {
+                        sendPrompt(item.prompt)
+                    } label: {
+                        Text(item.label)
+                            .font(DesignSystem.Typography.footnoteFont.weight(.medium))
+                            .foregroundColor(DesignSystem.Colors.textPrimary)
+                            .padding(.horizontal, DesignSystem.Spacing.md)
+                            .padding(.vertical, 7)
+                            .background(DesignSystem.Colors.surfaceSecondary, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!isConnected || !connection.supports(HostApiCommand.chatSend.capability)
+                                || llmIdeStore.isStreaming || executeStore.isStreaming)
+                }
+            }
+            .padding(.horizontal, DesignSystem.Spacing.md)
+            .padding(.vertical, DesignSystem.Spacing.xs)
+        }
+    }
+
     private var inputBar: some View {
         VStack(spacing: 0) {
             Divider()
             if !pendingFiles.isEmpty {
                 attachmentChips
             }
+            if !quickPrompts.isEmpty { quickPromptRow }
             ChatInputBar(
                 text: $inputText,
-                placeholder: speech.isListening ? "Listening…" : "Message llm-agent",
+                placeholder: speech.isListening ? "Listening…" : placeholder,
                 canSend: canSend,
                 isFocused: $isInputFocused,
                 onSend: send
@@ -361,11 +395,21 @@ struct LlmIdeControlView: View {
 
     // MARK: — Actions
 
-    private func send() {
-        guard canSend else { return }
-        let text = inputText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let files = pendingFiles
-        guard !text.isEmpty || !files.isEmpty else { return }
+    private func send() { submit(text: inputText, files: pendingFiles) }
+
+    /// A quick prompt sends its own text and leaves nothing half-typed in the composer on success.
+    private func sendPrompt(_ prompt: String) {
+        guard !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        submit(text: prompt, files: [])
+    }
+
+    private func submit(text raw: String, files: [ChatFileText]) {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty || !files.isEmpty,
+              isConnected,
+              connection.supports(HostApiCommand.chatSend.capability),
+              !llmIdeStore.isStreaming,
+              !executeStore.isStreaming else { return }
         dictating = false   // a late final transcript must not repopulate the composer after send
         if speech.isListening { speech.finish() }
         // Refused by the host's limits (a too-large file): keep the composer so the user can remove it.
