@@ -2,6 +2,7 @@
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { bundleDir } from "../../../../desktop/scripts/test-outdir.mjs";
@@ -35,4 +36,10 @@ test("sessions show empty, loading and error notes", () => {
   assert.match(html(h(M.DuetSessionsView, base)), /No sessions yet/);
   assert.match(html(h(M.DuetSessionsView, { ...base, loading: true })), /Loading sessions/);
   assert.match(html(h(M.DuetSessionsView, { ...base, error: "core offline" })), /core offline/);
+});
+
+test("the narrow workspace keeps sessions reachable instead of hiding them", () => {
+  const css = readFileSync(join(HERE, "../live.css"), "utf8");
+  assert.doesNotMatch(css, /\.lv-sessions\{display:none\}/);
+  assert.match(css, /\.lv-shell\{[^}]*grid-template-rows:minmax\(0,1fr\)/);
 });

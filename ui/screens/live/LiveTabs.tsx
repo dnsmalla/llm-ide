@@ -72,7 +72,6 @@ export function LiveTabs({ online, agent, hub, sessions, onCaptureRequest, initi
         <div className="lv-sidebar-brand">
           <span className="lv-duet-mark" aria-hidden="true">D</span>
           <div>
-            <p className="lv-duet-eyebrow">Duet workspace</p>
             <h1 className="lv-duet-title">Duet</h1>
             <p className="lv-duet-subtitle">Meetings &amp; agents</p>
           </div>

@@ -56,6 +56,7 @@ export * from "../plan/PlanSwitchNotice";
 export * from "../badges/Badges";
 export * from "../badges/subagents";
 export * from "../ui-state";
+export * from "../session-list";
 export * from "../DockHeader";
 export * from "../usage";
 

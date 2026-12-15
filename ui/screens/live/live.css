@@ -8,7 +8,7 @@
 .lv-loading{margin:16px;color:var(--tok-color-text-muted)}
 
 /* Duet workspace: the Claude-Duet-style sidebar next to the main window. Tokens only, so both themes stay legible. */
-.lv-shell{display:grid;grid-template-columns:clamp(240px,19vw,300px) minmax(0,1fr);flex:1;min-height:0;min-width:0;background:var(--tok-color-surface)}
+.lv-shell{display:grid;grid-template-columns:clamp(240px,19vw,300px) minmax(0,1fr);grid-template-rows:minmax(0,1fr);flex:1;min-height:0;min-width:0;background:var(--tok-color-surface)}
 .lv-sidebar{display:flex;flex-direction:column;gap:16px;min-height:0;min-width:0;padding:18px 12px 14px;border-right:1px solid var(--tok-color-border);background:color-mix(in srgb,var(--tok-color-surface2) 80%,var(--tok-color-accent4) 7%);overflow:hidden}
 .lv-sidebar-brand{display:flex;align-items:center;gap:11px;min-width:0;padding:0 8px}
 .lv-duet-mark{width:36px;height:36px;border-radius:11px;background:linear-gradient(135deg,var(--tok-color-accent4),color-mix(in srgb,var(--tok-color-accent4) 55%,var(--tok-color-accent2)));color:var(--tok-color-body);font-size:17px;box-shadow:0 6px 14px color-mix(in srgb,var(--tok-color-accent4) 22%,transparent)}
@@ -24,7 +24,7 @@
 .lv-tab[aria-selected="true"] .lv-tab-icon{opacity:1;color:var(--tok-color-accent4)}
 .lv-sessions{display:flex;flex-direction:column;gap:10px;min-height:0;flex:1 1 auto;overflow:hidden}
 .lv-sessions-head{display:flex;align-items:center;justify-content:space-between;padding:0 6px}
-.lv-sessions-title{font-size:10px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--tok-color-text-muted)}
+.lv-sessions-title{font-size:11px;font-weight:600;color:var(--tok-color-text-muted)}
 .lv-session-new{display:grid;place-items:center;width:24px;height:24px;border:0;border-radius:7px;background:transparent;color:var(--tok-color-text-muted);cursor:pointer}
 .lv-session-new:hover{background:color-mix(in srgb,var(--tok-color-surface) 64%,transparent);color:var(--tok-color-text)}
 .lv-session-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:3px;min-height:0;overflow-y:auto}
@@ -40,4 +40,4 @@
 .lv-panel{flex:1;min-height:0;min-width:0;overflow:auto;background:var(--tok-color-surface)}
 .lv-main .chat-screen{background:var(--tok-color-surface)}
 @media (max-width:1000px){.lv-shell{grid-template-columns:minmax(220px,236px) minmax(0,1fr)}.lv-sidebar{padding:14px 10px 12px;gap:12px}.lv-duet-title{font-size:18px}}
-@media (max-width:780px){.lv-shell{grid-template-columns:minmax(200px,216px) minmax(0,1fr)}.lv-sessions{display:none}.lv-duet-tagline{display:none}}
+@media (max-width:780px){.lv-shell{grid-template-columns:minmax(200px,216px) minmax(0,1fr)}.lv-duet-tagline{display:none}}

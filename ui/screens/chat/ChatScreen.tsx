@@ -44,11 +44,12 @@ import type { ChatState } from "./state";
 import { createChatUiStore, type ChatPrefs, type ChatUiStore } from "./ui-state";
 import { DockHeader } from "./DockHeader";
 import { chatTotalLabel } from "./usage";
-import type { ChatStore, SessionSummary } from "./store";
+import type { ChatStore } from "./store";
 import type { FileRefs } from "./MessageView";
 import { describeError, type CoreTransport } from "./transport";
 import { isDeclined, isPendingCorrupt, PENDING_CORRUPT_NOTICE } from "./tauri-store";
-import { claimSession, sessionVisible } from "./surface-sessions";
+import { claimSession } from "./surface-sessions";
+import { useSessionList } from "./session-list";
 import { coreStatusStore } from "../shell/runtime";
 import { allowedModes, chatBlockReason, permissionsFromMe } from "../shell/permissions";
 import { projectIdFor } from "../docgen/docs-api";
@@ -114,12 +115,10 @@ export interface ChatScreenProps {
   quickPrompts?: ReadonlyArray<{ label: string; prompt: string }>;
 }
 
-const SESSION_PAGE = 100;
 
 const EDIT_REPLACED = "Edit replaced the text you had not sent yet.";
 
 export function ChatScreen({ controller, store, core, host, initialSessionId = null, approvals, banner, noProject = false, shared, active = false, dock = false, onCollapse, surface = "chat", readOnly = false, fixedMode, onReply, quickPrompts }: ChatScreenProps) {
-  const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [listError, setListError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   /** What Edit replaced in the composer, so it can be put back (one level, cleared on restore or close). */
@@ -154,10 +153,12 @@ export function ChatScreen({ controller, store, core, host, initialSessionId = n
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const ui = useMemo(() => shared ?? createChatUiStore(initialSessionId, host.bypass ? "bypass" : "ask"), [shared]);
   const uiState = useSyncExternalStore(ui.subscribe, ui.getSnapshot, ui.getSnapshot);
+  const sessionList = useSessionList(ui, store, surface);
+  const { sessions, error: sessionListError } = sessionList;
+  const sessionsStore = sessionList.list;
   const { activeId, prefs, permission } = uiState;
   const { setActiveId, setPrefs, setPermission } = ui;
-  const skipRev = useRef<number | null>(null);
-  const bumpSessions = useCallback(() => { ui.bumpSessions(); skipRev.current = ui.getSnapshot().sessionsRev; }, [ui]);
+  const bumpSessions = useCallback(() => { ui.bumpSessions(); }, [ui]);
   const [listedGroups, setListedGroups] = useState<ModelGroup[]>([]);
   // The ids the user added ("Add model…"), kept per connection in this browser and joined onto the listed groups.
   const [userModels, setUserModels] = useState<UserModels>(loadUserModels);
@@ -217,17 +218,6 @@ export function ChatScreen({ controller, store, core, host, initialSessionId = n
     };
   }, [attachmentRegistry]);
   const controllerVersion = useControllerVersion(controller); // re-render when any chat's busy flag changes
-
-  // Sessions: first page now, more on demand.
-  const sessionsRev = uiState.sessionsRev;
-  useEffect(() => {
-    if (skipRev.current === sessionsRev) return undefined; // our own change: the list is already up to date here
-    const ac = new AbortController();
-    store.listSessions({ limit: SESSION_PAGE, offset: 0 }, ac.signal)
-      .then((list) => setSessions(list.filter((x) => sessionVisible(surface, x.id))))
-      .catch((e) => { if (!ac.signal.aborted) setListError(describeError(e).message); });
-    return () => ac.abort();
-  }, [store, sessionsRev, coreRestarts, surface]);
 
   // No session column: open the most recent chat when none is open yet, as the Mac does.
   useEffect(() => {
@@ -384,11 +374,11 @@ export function ChatScreen({ controller, store, core, host, initialSessionId = n
   const newChat = useCallback(async () => {
     try {
       const s = await store.createSession({ projectId: remoteProjectId() ?? undefined }); claimSession(surface, s.id);
-      setSessions((cur) => [s, ...cur]);
+      sessionsStore.setSessions((cur) => [s, ...cur]);
       setActiveId(s.id);
       bumpSessions();
     } catch (e) { reportStoreError(e); }
-  }, [store, reportStoreError, bumpSessions]);
+  }, [store, reportStoreError, bumpSessions, sessionsStore]);
 
   /** Start a new chat with a short local recap of this one: no model call and much less context than re-sending it. */
   const continueWithRecap = useCallback(async () => {
@@ -401,12 +391,12 @@ export function ChatScreen({ controller, store, core, host, initialSessionId = n
     try {
       const s = await store.createSession({ projectId: remoteProjectId() ?? undefined });
       claimSession(surface, s.id);
-      setSessions((cur) => [s, ...cur]);
+      sessionsStore.setSessions((cur) => [s, ...cur]);
       setActiveId(s.id);
       controller.setView(s.id, { draft: recap });
       bumpSessions();
     } catch (e) { reportStoreError(e); }
-  }, [state.messages, store, controller, bumpSessions, reportStoreError]);
+  }, [state.messages, store, controller, bumpSessions, reportStoreError, sessionsStore]);
   // The side popup starts its own chat instead of opening the latest one the main Chat tab has open; the Explorer
   // and other docks keep restoring their own latest chat.
   const dockNewRef = useRef(false);
@@ -546,14 +536,14 @@ export function ChatScreen({ controller, store, core, host, initialSessionId = n
   }, [bypassReminderKey]);
 
   const renameSession = (id: string, title: string) => {
-    setSessions((cur) => cur.map((s) => (s.id === id ? { ...s, title } : s)));
+    sessionsStore.setSessions((cur) => cur.map((s) => (s.id === id ? { ...s, title } : s)));
     store.renameSession(id, title).then(bumpSessions).catch(reportStoreError);
   };
   const deleteSession = (id: string) => {
     // The header disables Delete for a running chat; this is the same rule for any other caller. A deleted chat's
     // turn would keep running on the core (editing files, spending tokens) with no Stop button left to reach it.
     if (controller.busyIds().includes(id) || controller.isRemoteBusy(id)) return;
-    store.deleteSession(id).then(() => { controller.forget(id); setSessions((cur) => cur.filter((s) => s.id !== id)); if (activeId === id) setActiveId(null); bumpSessions(); })
+    store.deleteSession(id).then(() => { controller.forget(id); sessionsStore.setSessions((cur) => cur.filter((s) => s.id !== id)); if (activeId === id) setActiveId(null); bumpSessions(); })
       .catch(reportStoreError);
   };
 
@@ -609,7 +599,7 @@ export function ChatScreen({ controller, store, core, host, initialSessionId = n
           onDelete={() => activeId && deleteSession(activeId)} hasMessages={state.messages.length > 0}
           onSetLimit={async (limit) => { if (!activeId) return; const r = await putRoute(core, activeId, { tokenLimit: limit }); setRoute(r); return r; }}
         />
-        {listError && <StatusBanner severity="error" message={listError} onDismiss={() => setListError(null)} />}
+        {(listError ?? sessionListError) && <StatusBanner severity="error" message={listError ?? sessionListError ?? ""} onDismiss={() => { setListError(null); sessionsStore.clearError(); }} />}
         {persistFailure && <StatusBanner severity="error" message={persistFailure} onDismiss={() => controller.dismissPersistFailure()} />}
         {typeof banner === "function" ? banner(state) : banner}
         {quickPrompts?.length ? (
@@ -695,7 +685,7 @@ export function ChatScreen({ controller, store, core, host, initialSessionId = n
   );
 
   function touchSession(id: string) {
-    setSessions((cur) => { const i = cur.findIndex((s) => s.id === id); if (i <= 0) return cur; const s = { ...cur[i], updatedAt: Date.now() / 1000 }; return [s, ...cur.slice(0, i), ...cur.slice(i + 1)]; });
+    sessionsStore.touch(id);
   }
 }
 
