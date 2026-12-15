@@ -28,7 +28,7 @@ test("the chat screen passes the pickers to the composer and keeps only the noti
   for (const picker of ["<ModePicker", "<ModelPicker", "<EffortPicker", "<PermissionChip"]) assert.ok(controls.includes(picker), `${picker} is in the composer bar`);
   // Notices about the next message sit in the strip on top of the prompt box, not in the transcript.
   assert.match(screen, /notices=\{<PromptNotices items=\{promptNotices\} onClose=\{closeNotice\} \/>\}/);
-  for (const id of ['"mode"', '"budget"', '"tools"', '"pending"', '"notice"']) assert.ok(screen.includes(`id: ${id}`), `${id} notice is in the prompt strip`);
+  for (const id of ['"budget"', '"tools"', '"pending"', '"notice"']) assert.ok(screen.includes(`id: ${id}`), `${id} notice is in the prompt strip`);
   assert.doesNotMatch(screen, /<ModeBanner|className="chat-budget-warning"|<StatusBanner severity="info" message=\{notice\}/);
 });
 

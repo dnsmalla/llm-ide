@@ -23,9 +23,8 @@ import { enableProviderTools, modelNotices, TOOLS_NOTICE } from "./model-notices
 import { noticeKey, PromptNotices, visibleNotices, type PromptNotice } from "./PromptNotices";
 import { Floating } from "../shell/Floating";
 import { addTargetGroup, addUserModel, afterRefusedPin, forgetUserModel, loadUserModels, saveUserModels, withUserModels, type UserModels } from "./custom-models";
-import { MODE_EXPLANATION } from "./approvals/ModeBanner";
 import { remoteProjectId, subscribeRemoteProject } from "../shell/remote-selection";
-import { BYPASS_NEEDS_APPROVAL_NOTICE, bypassModeNotice, bypassSummary, type BypassGate } from "./bypass";
+import { BYPASS_NEEDS_APPROVAL_NOTICE, bypassSummary, type BypassGate } from "./bypass";
 import type { ChatController } from "./controller";
 import { useChatState, useControllerVersion } from "./hooks";
 import { chatApprovalStore } from "../shell/chat-approvals";
@@ -71,8 +70,6 @@ export interface ChatHost {
    * is the controller's `bypass` dep, so the token the dialog returns reaches only that chat's next turn.
    */
   bypass?: BypassGate;
-  /** True while the host-owned "Don't ask before Bypass" switch is on (reads the host pref); absent = the dialog is asked. */
-  bypassSkipsConfirm?: () => Promise<boolean>;
   /** The open project folder (named in the dialog's summary). */
   projectRoot?: () => string | null;
   /** A compact summary of the project graph, or null when there is no graph. */
@@ -471,18 +468,6 @@ export function ChatScreen({ controller, store, core, host, initialSessionId = n
     const t = setTimeout(() => bumpGate((n) => n + 1), msLeft + 50);
     return () => clearTimeout(t);
   }, [msLeft, activeId]);
-  const bypassLive = !!(gate && activeId && gate.live(activeId));
-  // Read the host switch whenever Bypass is picked, so the notice never claims an approval the host will not ask for.
-  const [bypassSkips, setBypassSkips] = useState(false);
-  useEffect(() => {
-    if (permission !== "bypass" || !host.bypassSkipsConfirm) return;
-    let live = true;
-    const read = () => { host.bypassSkipsConfirm?.().then((v) => { if (live) setBypassSkips(v); }, () => { if (live) setBypassSkips(false); }); };
-    read();
-    // Settings is another screen of this window: re-read when focus returns so a chat already in Bypass stays accurate.
-    window.addEventListener("focus", read);
-    return () => { live = false; window.removeEventListener("focus", read); };
-  }, [permission, host]);
   const changePermission = async (m: PermissionMode) => {
     if (m !== "bypass") {
       if (activeId) gate?.end(activeId);
@@ -511,10 +496,6 @@ export function ChatScreen({ controller, store, core, host, initialSessionId = n
   const promptNotices = visibleNotices([
     modelNotice ? { id: "model-error", tone: "danger", text: modelNotice } : null,
     groupsLoaded && providerCannotChat(current.provider, groups) ? { id: "provider", tone: "warn", text: PROVIDER_BLOCKED_NOTE } : null,
-    // A live, visible notice while Bypass is active: the dialog is shown once, this stays on screen.
-    permission === "bypass" && gate
-      ? { id: "mode", ...bypassModeNotice(bypassLive, bypassSkips) }
-      : permission === "accept-edits" ? { id: "mode", tone: "info", text: MODE_EXPLANATION["accept-edits"] } : null,
     budgetWarns && state.budget ? { id: "budget", tone: "warn", text: `You've used ${budgetPercent(state.budget)}% of this chat's token budget · ${state.budget.remaining.toLocaleString("en-US")} left${state.budget.level === "exceeded" ? " · this chat is at its limit" : ""}`, action: { label: "Start a fresh chat", run: () => void newChat() } } : null,
     ...modelNotices({ plainChat: plain }).map((): PromptNotice => (
       { id: "tools", tone: "info", text: TOOLS_NOTICE.text, action: { label: TOOLS_NOTICE.label, run: () => void allowProviderTools() } })),
@@ -527,16 +508,6 @@ export function ChatScreen({ controller, store, core, host, initialSessionId = n
     } } } : null,
   ], closedNotices);
   const closeNotice = (n: PromptNotice) => { n.onClose?.(); setClosedNotices((c) => new Set(c).add(noticeKey(n))); };
-  // Before the host approves Bypass, the strip is only a reminder that the next send asks; show it for one second.
-  // The live warning stays while Bypass is on, and the native approval itself is unchanged.
-  const bypassReminderKey = permission === "bypass" && gate && !bypassLive
-    ? noticeKey({ id: "mode", text: bypassModeNotice(false, bypassSkips).text })
-    : null;
-  useEffect(() => {
-    if (bypassReminderKey === null) return undefined;
-    const t = setTimeout(() => setClosedNotices((c) => (c.has(bypassReminderKey) ? c : new Set(c).add(bypassReminderKey))), 1000);
-    return () => clearTimeout(t);
-  }, [bypassReminderKey]);
 
   const renameSession = (id: string, title: string) => {
     sessionsStore.setSessions((cur) => cur.map((s) => (s.id === id ? { ...s, title } : s)));

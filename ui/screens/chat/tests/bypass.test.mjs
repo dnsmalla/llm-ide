@@ -214,16 +214,10 @@ test("the host is asked to sign for THIS chat (the token is chat-bound), and a l
   assert.deepEqual(asked, ["chat-a", "chat-b"]);
 });
 
-test("the Bypass prompt notice says 'approve' only while the host still asks", () => {
-  assert.match(c.bypassModeNotice(false, false).text, /you approve it once for this chat/);
-  const skip = c.bypassModeNotice(false, true);
-  assert.doesNotMatch(skip.text, /approve/i);
-  assert.match(skip.text, /30 minutes/);
-  for (const s of [false, true]) {
-    const live = c.bypassModeNotice(true, s);
-    assert.equal(live.tone, "danger");
-    assert.equal(live.text, "Bypass is on: tools run without asking, including commands that change or delete files.");
-  }
+test("no Bypass banner: the prompt box shows no permission-mode notice (the permission chip shows the mode)", () => {
+  const screen = readFileSync(join(CHAT, "ChatScreen.tsx"), "utf8");
+  assert.doesNotMatch(screen, /id: "mode"/);
+  assert.equal(c.bypassModeNotice, undefined);
 });
 
 test("a read-only chat (the Controller's talk) never sends Bypass and shows no permission chip", () => {
