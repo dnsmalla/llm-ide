@@ -81,6 +81,7 @@ export function listDevices(userId) {
 const surfaceKey = (pid, surface) => {
   if (surface === 'execute') return `~execute:${pid}`;
   if (surface === 'talk') return `~talk:${pid}`;
+  if (surface === 'duet') return `~duet:${pid}`;
   return pid;
 };
 

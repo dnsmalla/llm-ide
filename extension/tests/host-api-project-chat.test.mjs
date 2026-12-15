@@ -234,3 +234,14 @@ test('the execute surface has its own current chat per project, valid only for t
   assert.equal(getQuickChatId(u, null, 'execute'), x);
   assert.equal(getQuickChatId(u, 'p1', 'execute'), null);
 });
+
+test('the duet surface has its own current chat, separate from Ask', () => {
+  const u = user();
+  const a = chats.createChatSession(u, { title: 'Phone chat', surface: 'any', mode: 'agent', projectId: null }).id;
+  setQuickChatId(u, a, null);
+  assert.equal(getQuickChatId(u, null, 'duet'), null, 'Duet never picks up the Ask chat');
+  const d = chats.createChatSession(u, { title: 'Duet', surface: 'any', mode: 'agent', projectId: null }).id;
+  setQuickChatId(u, d, null, 'duet');
+  assert.equal(getQuickChatId(u, null, 'duet'), d);
+  assert.equal(getQuickChatId(u, null), a, 'a new Duet chat leaves the Ask pointer alone');
+});
