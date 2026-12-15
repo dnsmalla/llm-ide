@@ -1,12 +1,28 @@
 // Small presentational pieces shared by the sections. Text goes in as React children
 // (escaped); nothing here renders raw HTML or builds a URL from content.
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Button, ErrorText, Field, Form } from "@llmide/ui-kit";
 import type { SecretField } from "./secret-field.ts";
 import { windowRange } from "../../kit/src/windowing.ts";
 
 // Button, Field, ErrorText and Form live in the kit; re-exported so the settings sections keep one import.
 export { Button, ErrorText, Field, Form };
+
+/** Side-by-side cards of one group: as many columns as fit (one on a narrow window), each sized to its content. */
+export function Panels({ children }: { children: ReactNode }) {
+  return <div className="st-panels">{children}</div>;
+}
+
+/** One card of a group. `wide` spans every column (a table or a long form that needs the room). */
+export function Panel({ title, wide = false, children }: { title: string; wide?: boolean; children: ReactNode }) {
+  const titleId = useId();
+  return (
+    <section className={wide ? "st-panel st-panel-wide" : "st-panel"} aria-labelledby={titleId}>
+      <h3 className="st-panel-title" id={titleId}>{title}</h3>
+      {children}
+    </section>
+  );
+}
 
 export function Switch({ label, checked, onChange, disabled, hint }: { label: string; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; hint?: string }) {
   return (

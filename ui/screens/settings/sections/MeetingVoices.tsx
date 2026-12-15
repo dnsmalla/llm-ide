@@ -43,7 +43,6 @@ export function MeetingVoices({ deps: given }: { deps?: MeetingVoicesDeps }) {
 
   return (
     <div className="st-stack">
-      <span className="st-label">Meeting voices</span>
       {!deps.voice.available ? (
         <p className="st-hint">This window has no voice, so the agent meeting is shown as text only.</p>
       ) : (

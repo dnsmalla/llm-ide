@@ -494,7 +494,7 @@ test("General: Meeting voices lists every speaker of the agent meeting with this
   const voice = { available: true, voices: () => [{ name: "Samantha", lang: "en-US" }, { name: "Kyoko", lang: "ja-JP" }], onVoicesChanged: () => () => {}, voiceCount: () => 1, unlock() {}, cancel() {}, speak: async () => {} };
   const deps = { voice, read: () => ({ "Docs agent": "Samantha", "Code agent": "Gone" }), write() {}, volume: () => 80 };
   const out = html(h(m.voices.MeetingVoices, { deps }));
-  assert.match(out, /<span class="st-label">Meeting voices<\/span>/);
+  assert.doesNotMatch(out, /Meeting voices<\/span>/, "the General panel titles it; the block does not repeat the heading");
   for (const speaker of ["Moderator", "Docs agent", "Code agent", "Graph agent", "Self-Heal agent", "Other agents"]) {
     assert.match(out, new RegExp(`<select[^>]*aria-label="Voice of ${speaker}"`));
     assert.match(out, new RegExp(`<button[^>]*aria-label="Test the voice of ${speaker}"[^>]*>Test</button>`));

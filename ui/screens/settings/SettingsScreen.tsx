@@ -1,7 +1,7 @@
 import { Component, Suspense, lazy, useEffect, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
 import "@llmide/ui-kit/styles.css";
 import "./settings.css";
-import { SettingsSectionCard } from "@llmide/ui-kit";
+import { Panel } from "./ui.tsx";
 import type { SettingsRegistry, Loader } from "./registry.ts";
 import { settingsRegistry, type SectionComponent } from "./registry-default.ts";
 import { SettingsEnvProvider } from "./context.tsx";
@@ -155,14 +155,15 @@ export function SettingsScreen({ env, registry = settingsRegistry, initialSectio
         <SettingsGroup id={s.id} title={s.title} icon={s.icon} scope={s.scope} description={s.description} open={open} mounted={mounted} onToggle={() => toggle(s.id)}>
           <Boundary>
             <Suspense fallback={<p className="st-hint" role="status">Loading...</p>}>
-              <div className="st-stack">
+              {/* One grid for the group: a body built of panels joins it, and the other screens' cards sit beside them. */}
+              <div className="st-group-body">
                 <Body />
                 {cards.map((c) => {
                   const Card = lazyOf(c.load);
                   return (
-                    <SettingsSectionCard key={c.id} icon={null} title={c.title} defaultExpanded>
+                    <Panel key={c.id} title={c.title}>
                       <Suspense fallback={<p className="st-hint" role="status">Loading...</p>}><Card /></Suspense>
-                    </SettingsSectionCard>
+                    </Panel>
                   );
                 })}
               </div>

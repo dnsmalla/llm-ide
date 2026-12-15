@@ -113,7 +113,7 @@ export default function RoutingSection() {
         </>
       ) : null}
 
-      <h3 className="st-label">Fallback and limits</h3>
+      <h4 className="st-label">Fallback and limits</h4>
       {!p.catalog && p.error ? (
         <div className="st-row">
           <ErrorText text={`Couldn't load the provider settings: ${p.error}`} />

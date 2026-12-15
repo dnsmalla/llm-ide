@@ -53,17 +53,17 @@
 
 /* Page */
 .st-page { flex: 1; min-width: 0; overflow-y: auto; box-sizing: border-box; padding: 18px 22px 32px; }
-.st-page > * { max-width: 1040px; margin-inline: auto; }
+.st-page > * { max-width: 1180px; margin-inline: auto; }
 .st-page > .st-h1, .st-band-wrap > .st-h1 { color: var(--tok-color-text-muted); }
 .st-band-wrap { margin-top: var(--st-gap-5); padding-top: var(--st-gap-3); border-top: 1px solid var(--tok-color-border); }
-.st-page-head { display: flex; align-items: center; justify-content: space-between; gap: var(--st-gap-4); max-width: 1040px; margin: 0 auto 2px; }
+.st-page-head { display: flex; align-items: center; justify-content: space-between; gap: var(--st-gap-4); max-width: 1180px; margin: 0 auto 2px; }
 .st-h1 { margin: 0 0 var(--st-gap-1); font-size: var(--st-fs-page); font-weight: var(--tok-type-title-weight); letter-spacing: -.03em; color: var(--tok-color-text); }
 .st-help-toggle { height: 30px; padding: 0 var(--st-gap-3); border: 1px solid var(--tok-color-border); border-radius: var(--st-r); background: transparent; color: var(--tok-color-text-muted); font: inherit; font-size: var(--st-fs-ui); font-weight: 600; cursor: pointer; }
 .st-help-toggle:hover { border-color: var(--tok-color-accent); color: var(--tok-color-text); }
 @media (max-width: 720px) { .st-page { padding: 18px 14px 36px; } .st-h1 { font-size: 20px; } }
 
 /* Search */
-.st-search { position: relative; margin: var(--st-gap-3) auto var(--st-gap-1); max-width: 1040px; }
+.st-search { position: relative; margin: var(--st-gap-3) auto var(--st-gap-1); max-width: 1180px; }
 .st-search input { width: 100%; height: 42px; box-sizing: border-box; padding: 0 78px 0 38px; border: 1px solid var(--tok-color-border); border-radius: var(--st-r); background: color-mix(in srgb, var(--tok-color-surface) 86%, transparent); color: var(--tok-color-text); font: inherit; outline: none; box-shadow: 0 10px 28px color-mix(in srgb, #000 14%, transparent); }
 .st-search input:focus { border-color: var(--tok-color-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--tok-color-accent) 16%, transparent); }
 .st-search::before { content: ""; position: absolute; left: 14px; top: 50%; width: 12px; height: 12px; transform: translateY(-60%) rotate(-45deg); border: 2px solid var(--tok-color-text-muted); border-radius: 50%; pointer-events: none; }
@@ -73,13 +73,13 @@
 .st-group-text { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
 .st-group-desc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tok-color-text-muted); font-size: var(--st-fs-small); font-weight: 400; letter-spacing: 0; line-height: 1.25; text-transform: none; }
 .st-scope { flex: 0 0 auto; padding: 2px 7px; border: 1px solid var(--tok-color-border); border-radius: 999px; color: var(--tok-color-text-muted); font-size: 11px; font-weight: 600; letter-spacing: .01em; }
-.st-search-meta { display: flex; align-items: baseline; gap: var(--st-gap-2); flex-wrap: wrap; max-width: 1040px; margin: 0 auto var(--st-gap-2); }
+.st-search-meta { display: flex; align-items: baseline; gap: var(--st-gap-2); flex-wrap: wrap; max-width: 1180px; margin: 0 auto var(--st-gap-2); }
 .st-search-count { margin: 0; color: var(--tok-color-text-muted); font-size: var(--st-fs-small); }
 .st-search-jump { border: 0; padding: 0; background: transparent; color: var(--tok-color-accent); font: inherit; font-size: var(--st-fs-small); font-weight: 600; cursor: pointer; }
 .st-search-jump:hover { text-decoration: underline; }
 .st-search-hit { outline: 2px solid var(--tok-color-accent); outline-offset: 3px; border-radius: var(--st-r); }
 
-.st-note { margin: var(--st-gap-2) auto; max-width: 1040px; padding: var(--st-gap-2) var(--st-gap-3); border: 1px solid var(--tok-color-border); border-radius: var(--st-r); background: color-mix(in srgb, var(--tok-color-surface2) 80%, transparent); color: var(--tok-color-text-muted); font-size: var(--st-fs-small); line-height: 1.45; }
+.st-note { margin: var(--st-gap-2) auto; max-width: 1180px; padding: var(--st-gap-2) var(--st-gap-3); border: 1px solid var(--tok-color-border); border-radius: var(--st-r); background: color-mix(in srgb, var(--tok-color-surface2) 80%, transparent); color: var(--tok-color-text-muted); font-size: var(--st-fs-small); line-height: 1.45; }
 .st-hide-help .st-note { display: block; }
 
 /* Groups: one card per group, one open at a time, its body scrolls inside the card */
@@ -214,3 +214,16 @@ textarea.st-input { padding: var(--st-gap-2) var(--st-gap-3); }
 .atn-limits-embed .atn-icon { border: 0; background: none; color: inherit; cursor: pointer; }
 
 .st-btn[data-tone="primary"]:disabled { background: var(--tok-color-surface2); border-color: var(--tok-color-border); color: var(--tok-color-text-muted); box-shadow: none; opacity: 1; }
+
+/* Group body: cards side by side when the width allows (as many 380 px+ columns as fit), one column otherwise.
+ * A body made of panels (<Panels>) joins this grid, so another screen's card fills the free space beside them. */
+.st-group-body, .st-panels { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: var(--st-gap-3); align-items: stretch; }
+.st-group-body > .st-panels { display: contents; }
+.st-group-body > :not(.st-panels, .st-panel), .st-panel-wide { grid-column: 1 / -1; }
+.st-panel { display: flex; flex-direction: column; gap: var(--st-stack-gap); min-width: 0; padding: var(--st-gap-3) var(--st-gap-4) var(--st-gap-4); border: 1px solid var(--tok-color-border); border-radius: var(--st-r); background: color-mix(in srgb, var(--tok-color-surface2) 55%, transparent); }
+.st-panel > :is(.st-btn, .atn-btn) { align-self: flex-start; }
+.st-panel-title { margin: 0 0 2px; font-size: var(--st-fs-small); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--tok-color-text-muted); }
+/* A field in a wide panel does not run the full page width: past ~560 px a text box only adds empty space. */
+.st-panel-wide :is(.st-input, .st-select):not([type="number"]) { max-width: 560px; }
+/* A card whose content rendered nothing (a host-only control in a build without it) is not shown as an empty box. */
+.st-panel:has(> .st-panel-title:only-child) { display: none; }

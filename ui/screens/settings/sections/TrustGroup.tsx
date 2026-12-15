@@ -1,3 +1,4 @@
+import { Panel, Panels } from "../ui.tsx";
 import BypassSkipSwitch from "./BypassSkipSwitch.tsx";
 import ToolPermissionsSection from "./ToolPermissionsSection.tsx";
 import { Allowlist, TrustedFolders } from "./ExtensionsTrustSection.tsx";
@@ -9,13 +10,13 @@ export default function TrustGroup() {
   // Folder trust and Bypass are backed by this computer's host, so a remote or SSH server hides them.
   const remote = serverMode === "remote" || serverMode === "ssh";
   return (
-    <div className="st-stack">
-      <div className="st-stack"><span className="st-label">Tools</span><ToolPermissionsSection /></div>
-      {remote ? <p className="st-note">Bypass and folder trust are local-computer controls and are hidden in this server mode.</p> : <>
-        <BypassSkipSwitch />
-        <div className="st-stack"><span className="st-label">Folder trust</span><TrustedFolders /></div>
+    <Panels>
+      <Panel title="Tools"><ToolPermissionsSection /></Panel>
+      {remote ? <Panel title="Bypass and folder trust"><p className="st-note">Bypass and folder trust are local-computer controls and are hidden in this server mode.</p></Panel> : <>
+        <Panel title="Bypass"><BypassSkipSwitch /></Panel>
+        <Panel title="Folder trust"><TrustedFolders /></Panel>
       </>}
-      <div className="st-stack"><span className="st-label">Extension sources</span><Allowlist /></div>
-    </div>
+      <Panel title="Extension sources"><Allowlist /></Panel>
+    </Panels>
   );
 }
