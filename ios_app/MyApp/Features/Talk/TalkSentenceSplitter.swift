@@ -41,7 +41,7 @@ struct TalkSentenceSplitter {
         while index < range.upperBound {
             let character = buffer[index]
             let after = buffer.index(after: index)
-            if character == "\n" { return (index, after) }
+            if character.isNewline { return (index, after) }
             if "。！？".contains(character) {
                 // A closing quote or bracket belongs to the sentence it ends, never to the next one.
                 var end = after

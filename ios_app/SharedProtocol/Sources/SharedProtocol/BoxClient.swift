@@ -123,6 +123,7 @@ public final class BoxClient: SyncRemoteStore {
         try await t.value
     }
     private func items(_ id: String) async throws -> [[String: Any]]? {
+        guard BoxReadClient.validId(id) else { throw Failure.badResponse }
         let (data, resp) = try await send { URLRequest(url: URL(string: "\(Self.api)/folders/\(id)/items?fields=id,name,type,size&limit=1000")!) }
         if resp.statusCode == 404 { return nil }
         guard resp.statusCode == 200, let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw Failure.http(resp.statusCode) }
@@ -168,6 +169,7 @@ public final class BoxClient: SyncRemoteStore {
         guard let dir = try await walk(Array(segs.dropLast()), createFrom: .max), let kids = try await items(dir) else { return nil }
         guard let f = kids.first(where: { $0["type"] as? String == "file" && $0["name"] as? String == segs.last }), let fid = f["id"] as? String else { return nil }
         if (f["size"] as? Int ?? 0) > SyncPath.maxFileBytes { throw Failure.tooLarge }
+        guard BoxReadClient.validId(fid) else { throw Failure.badResponse }
         let (data, resp) = try await send { URLRequest(url: URL(string: "\(Self.api)/files/\(fid)/content")!) }
         if resp.statusCode == 404 { return nil }
         guard resp.statusCode == 200 else { throw Failure.http(resp.statusCode) }

@@ -174,6 +174,11 @@ final class SpeechRecognizer: ObservableObject {
 
             let input = engine.inputNode
             let format = input.outputFormat(forBus: 0)
+            // installTap raises an uncatchable Objective-C exception on a zero-rate format (no mic route).
+            guard format.sampleRate > 0, format.channelCount > 0 else {
+                throw NSError(domain: "SpeechRecognizer", code: 1,
+                              userInfo: [NSLocalizedDescriptionKey: "No microphone input is available"])
+            }
             input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
                 request.append(buffer)
             }

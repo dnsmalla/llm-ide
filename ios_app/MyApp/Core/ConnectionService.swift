@@ -107,7 +107,6 @@ final class ConnectionService: ObservableObject {
 
     func connect(ip: String, pin: String) {
         userClosed = false
-        // Already live against this exact host: nothing to do.
         if connectionStatus == .connected, directIP == ip { return }
         // Re-pointing at a DIFFERENT host: the stores still hold the previous one's transcript and usage.
         // An address this pairing lists is the same desktop (a failover moves `lastConnectedIP` between them).

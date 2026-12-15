@@ -49,6 +49,8 @@ final class SpeechTalkListener: TalkListening {
     func finish() async -> String {
         guard speech.isListening else { return speech.transcript }
         return await withCheckedContinuation { continuation in
+            // A second finish() must not orphan the first continuation: release it with what was heard so far.
+            completeFinish()
             pendingFinish = continuation
             // Safety net: a session with no recognition task never tears down, so resume after 5 s regardless.
             finishTimeout = Task { @MainActor [weak self] in

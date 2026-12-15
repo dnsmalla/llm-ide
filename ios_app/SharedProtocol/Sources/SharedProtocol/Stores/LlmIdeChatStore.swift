@@ -244,10 +244,12 @@ public class LlmIdeChatStore: ObservableObject {
     /// error is dropped (see `handle`).
     private func sendCancel(_ id: String) {
         cancelledCommandIds.insert(id)
+        // Read now: the timeout path clears currentCommandId before this task runs, and the cancel must still name the turn's project.
+        let projectId = answerProjectId
         Task { [weak self] in
             var result: HostApiChatCancelResult?
             do {
-                let request = HostApiChatCancelRequest(projectId: self?.answerProjectId)
+                let request = HostApiChatCancelRequest(projectId: projectId)
                 result = try await self?.context?.host.send(.chatCancel, request, as: HostApiChatCancelResult.self)
             } catch {
                 // Stop still ends the local turn even when the host refuses the project.
@@ -564,8 +566,9 @@ public class LlmIdeChatStore: ObservableObject {
             guard self.llmIdeCommandIds.contains(commandId) else { return }
             self.context?.errorMessage =
                 "Timed out waiting for the desktop — check that LLM-IDE is running there."
-            self.handleChatError(commandId: commandId)
+            // Cancel first so the turn's project is still known; handleChatError clears currentCommandId.
             self.sendCancel(commandId)
+            self.handleChatError(commandId: commandId)
         }
     }
 }

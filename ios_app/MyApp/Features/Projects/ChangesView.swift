@@ -137,12 +137,15 @@ struct ChangesView: View {
     }
 
     private func diff(projectId: String, path: String) async {
+        loadTicket += 1
+        let mine = loadTicket
         loading = true; error = nil
+        defer { if loadTicket == mine { loading = false } }
         do {
             let data = try await connection.host.send(.gitDiff, payload: JSONEncoder().encode(HostApiGitDiffRequest(path: path, projectId: projectId, staged: false)), id: nil)
             let r = try JSONDecoder().decode(HostApiGitDiffResult.self, from: data)
+            guard loadTicket == mine else { return }   // a newer file's diff or a reload superseded this reply
             patch = r.patch; truncated = r.truncated
-        } catch { self.error = error.localizedDescription }
-        loading = false
+        } catch { if loadTicket == mine { self.error = error.localizedDescription } }
     }
 }

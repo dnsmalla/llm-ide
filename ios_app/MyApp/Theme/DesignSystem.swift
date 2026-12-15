@@ -63,19 +63,7 @@ public struct DesignSystem {
     /// only, never on `Font.system`. The `CGFloat`s stay for the few places
     /// that need a bare number (icon sizing).
     public struct Typography {
-        public static let largeTitle: CGFloat = 34
-        public static let title: CGFloat = 28
-        public static let title2: CGFloat = 22
-        public static let title3: CGFloat = 20
-        public static let headline: CGFloat = 17
-        public static let body: CGFloat = 16
-        public static let callout: CGFloat = 15
-        public static let subheadline: CGFloat = 14
-        public static let footnote: CGFloat = 12
-        public static let caption: CGFloat = 12
-
         public static let titleFont = Font.system(.title)
-        public static let title2Font = Font.system(.title2)
         public static let headlineFont = Font.system(.headline)
         public static let bodyFont = Font.system(.body)
         public static let calloutFont = Font.system(.callout)

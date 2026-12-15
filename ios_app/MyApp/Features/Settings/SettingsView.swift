@@ -11,7 +11,6 @@ struct SettingsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: DesignSystem.Spacing.lg) {
 
-                // Connection card
                 VStack(alignment: .leading, spacing: DesignSystem.Spacing.sm) {
                     Text("CONNECTION")
                         .font(DesignSystem.Typography.footnoteFont.weight(.semibold))
@@ -117,10 +116,8 @@ struct SettingsView: View {
                     linkRow("gauge.with.dots.needle.67percent", "Usage & limits") { UsageView() }
                 }
 
-                // Help
                 linkRow("questionmark.circle.fill", "Help & FAQ") { HelpView() }
 
-                // About
                 VStack(spacing: 0) {
                     HStack(spacing: DesignSystem.Spacing.md) {
                         Image(systemName: "info.circle.fill")
