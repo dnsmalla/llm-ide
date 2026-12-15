@@ -5,8 +5,6 @@ import { toMonacoColor } from "./colors";
 
 export const THEME_NAME = "llmide";
 
-export { toMonacoColor };
-
 /** `#rrggbb` with an extra alpha byte, for selection and highlight overlays. */
 function withAlpha(hex: string, alpha: string): string {
   return `${hex.slice(0, 7)}${alpha}`;

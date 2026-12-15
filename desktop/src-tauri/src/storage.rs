@@ -196,7 +196,6 @@ fn should_clean(bytes: u64, cap_gb: u32) -> bool {
     cap_gb > 0 && bytes > u64::from(cap_gb) * (1 << 30)
 }
 
-/// At app start: clear the checkout's Rust debug build output when it passes the `buildCleanGb` pref. Local files only.
 /// True while a Cargo build holds `<target profile dir>/.cargo-lock` (Cargo locks it for the whole build). Clearing then
 /// would delete a running build's files, so it is skipped or refused.
 /// Clears a build folder while holding the build tool's own lock file (cargo's `.cargo-lock`, SwiftPM's `.lock`), so a
@@ -215,6 +214,7 @@ fn clear_build_dir(dir: &Path, lock_name: &str) -> Result<Option<u64>, String> {
     Ok(Some(freed))
 }
 
+/// At app start: clear the checkout's Rust debug build output when it passes the `buildCleanGb` pref. Local files only.
 pub fn auto_clean_build_output() {
     // A release build still carries its build machine's checkout path; only a developer's own debug build cleans it.
     if !cfg!(debug_assertions) { return; }

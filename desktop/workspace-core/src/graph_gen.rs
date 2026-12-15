@@ -192,11 +192,12 @@ fn cli_command(tools: &GraphTools, script: &Path, args: &[String]) -> Command {
 /// tree is killed) and the run returns [`CANCELLED`]. The CLI's stdout is discarded: the helper's stdout is its
 /// protocol channel.
 pub fn run_cli(tools: &GraphTools, script: &Path, args: &[String], timeout: Duration, cancel: &AtomicBool) -> Result<(), String> {
-    let spawned = cli_command(tools, script, args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn();
+    let mut cmd = cli_command(tools, script, args);
+    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+    // Its own process group, so the cancel/timeout kill reaches the generator's descendants too.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+    let spawned = cmd.spawn();
     let result = match spawned {
         Ok(mut child) => {
             let limits = Limits { timeout, cancel: Some(cancel), stdout_cap: None, stderr_keep: STDERR_KEPT, stop_on_stdout_end: false };

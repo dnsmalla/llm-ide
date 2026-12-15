@@ -145,7 +145,7 @@ pub fn safe_name(raw: &str) -> R<String> {
     if !out.to_ascii_lowercase().ends_with(".md") {
         out.push_str(".md");
     }
-    let stem = out.trim_end_matches(".md").to_ascii_lowercase();
+    let stem = out[..out.len() - 3].to_ascii_lowercase();
     if is_reserved_windows_stem(&stem) {
         out = format!("_{out}");
     }

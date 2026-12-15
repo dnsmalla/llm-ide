@@ -280,7 +280,9 @@ pub async fn remote_tls_probe(hub_url: String) -> Result<TlsInfo, FsError> {
         let cfg = ClientConfig::builder().with_root_certificates(roots()).with_no_client_auth();
         let name = ServerName::try_from(host.clone()).map_err(|_| herr("invalid_hub_url", "the hub host is not a valid DNS name"))?;
         let mut conn = ClientConnection::new(Arc::new(cfg), name).map_err(|e| herr("tls_failed", format!("TLS setup failed: {e}")))?;
-        let mut sock = TcpStream::connect((host.as_str(), port)).map_err(|e| herr("tls_unreachable", format!("cannot reach {host}:{port}: {e}")))?;
+        let unreachable = |e: std::io::Error| herr("tls_unreachable", format!("cannot reach {host}:{port}: {e}"));
+        let addr = std::net::ToSocketAddrs::to_socket_addrs(&(host.as_str(), port)).map_err(unreachable)?.next().ok_or_else(|| herr("tls_unreachable", format!("cannot resolve {host}")))?;
+        let mut sock = TcpStream::connect_timeout(&addr, Duration::from_secs(10)).map_err(|e| herr("tls_unreachable", format!("cannot reach {host}:{port}: {e}")))?;
         sock.set_read_timeout(Some(Duration::from_secs(10))).ok();
         sock.set_write_timeout(Some(Duration::from_secs(10))).ok();
         while conn.is_handshaking() {

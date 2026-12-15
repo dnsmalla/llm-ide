@@ -11,23 +11,10 @@ import TsWorker from "monaco-editor/language/typescript/ts.worker.js?worker";
 
 type MonacoGlobal = { MonacoEnvironment?: { getWorker(id: string, label: string): Worker } };
 
-// Worker bookkeeping for the bench: created count and uncaught worker errors (a worker
-// that needs a blocked capability, e.g. eval under this CSP, fails through onerror).
-const workers = { created: 0, errors: 0 };
-
 (self as unknown as MonacoGlobal).MonacoEnvironment = {
   getWorker(_id, label) {
-    workers.created += 1;
-    const worker = label === "typescript" || label === "javascript" ? new TsWorker() : new EditorWorker();
-    worker.onerror = () => {
-      workers.errors += 1;
-    };
-    return worker;
+    return label === "typescript" || label === "javascript" ? new TsWorker() : new EditorWorker();
   },
 };
-
-export function workerStats(): { created: number; errors: number } {
-  return { ...workers };
-}
 
 export { monaco };

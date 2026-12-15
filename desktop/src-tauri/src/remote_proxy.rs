@@ -184,6 +184,11 @@ fn handle(mut stream: TcpStream, agent: &ureq::Agent, hub: &str, token: &str) {
             let status = resp.status();
             let content_type = resp.header("content-type").unwrap_or("application/json").to_string();
             let cors = origin.as_deref().map(|o| format!("Access-Control-Allow-Origin: {o}\r\nVary: Origin\r\n")).unwrap_or_default();
+            if status < 200 || status == 204 || status == 304 {
+                // These statuses forbid a body, so no chunked framing either.
+                let _ = write!(stream, "HTTP/1.1 {status} OK\r\nContent-Type: {content_type}\r\n{cors}Cache-Control: no-store\r\nConnection: close\r\n\r\n");
+                return;
+            }
             let _ = write!(stream, "HTTP/1.1 {status} OK\r\nContent-Type: {content_type}\r\n{cors}Transfer-Encoding: chunked\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n");
             let mut reader = resp.into_reader();
             let mut buf = [0u8; 16 * 1024];

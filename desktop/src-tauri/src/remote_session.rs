@@ -55,6 +55,7 @@ pub fn store(b: &dyn SecretBackend, hub: &str, pin: &str, refresh: &str) -> Resu
 /// the entry: it must never be replayed to a different (or re-keyed) host.
 pub fn load(b: &dyn SecretBackend, hub: &str, pin: &str) -> Result<Option<String>, FsError> {
     let Some(raw) = b.get(ACCOUNT_HUB_SESSION).map_err(|e| herr("keychain_unavailable", e.to_string()))? else { return Ok(None); };
+    if raw.is_empty() { return Ok(None); } // what `clear` leaves behind
     let parsed: StoredSession = match serde_json::from_str(&raw) { Ok(v) => v, Err(_) => { clear(b)?; return Ok(None); } };
     if parsed.v != 1 || parsed.hub != hub || parsed.pin != pin || !valid_refresh(&parsed.refresh) {
         clear(b)?;

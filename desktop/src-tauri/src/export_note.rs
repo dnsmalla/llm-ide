@@ -19,10 +19,10 @@ pub fn export_file_name(raw: &str) -> String {
     if out.is_empty() {
         out = "note.md".into();
     }
-    if !out.to_ascii_lowercase().ends_with(".md") {
-        out.push_str(".md");
-    }
-    out.chars().take(120).collect()
+    let ext = if out.to_ascii_lowercase().ends_with(".md") { out.split_off(out.len() - 3) } else { ".md".to_string() };
+    let mut name: String = out.chars().take(120 - 3).collect();
+    name.push_str(&ext);
+    name
 }
 
 /// Writes the chosen export file. Kept separate from the dialog so it is testable.

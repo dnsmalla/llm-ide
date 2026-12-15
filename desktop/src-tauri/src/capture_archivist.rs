@@ -96,7 +96,7 @@ pub fn archive_one(remote: &dyn CaptureRemote, root: &Path, id: &str) -> Outcome
         id,
         title: &title,
         started_at_ms: cap.started_at,
-        ended_at_ms: cap.started_at + cap.duration_sec.max(0) * 1000,
+        ended_at_ms: cap.started_at.saturating_add(cap.duration_sec.max(0).saturating_mul(1000)),
         platform: PLATFORM,
         language: &cap.language,
     };

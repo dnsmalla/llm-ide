@@ -475,15 +475,18 @@ const HEALTH_ATTEMPTS: usize = 2;
 #[cfg(not(test))]
 const HEALTH_ATTEMPTS: usize = 30;
 
-fn wait_healthy<H: HealthProbe>(health: &H, url: &str) -> bool {
+/// The API version of the first healthy answer, or None when the hub never became healthy.
+fn wait_healthy<H: HealthProbe>(health: &H, url: &str) -> Option<u32> {
     for i in 0..HEALTH_ATTEMPTS {
-        if health.check(url).map(|h| h.db_ok && h.hub && h.api_version >= 128).unwrap_or(false) { return true; }
+        if let Ok(h) = health.check(url) {
+            if h.db_ok && h.hub && h.api_version >= 128 { return Some(h.api_version); }
+        }
         if i + 1 < HEALTH_ATTEMPTS {
             #[cfg(not(test))]
             std::thread::sleep(std::time::Duration::from_secs(2));
         }
     }
-    false
+    None
 }
 
 pub fn deploy_run<R: DeployRunner, H: HealthProbe>(
@@ -502,6 +505,7 @@ pub fn deploy_run<R: DeployRunner, H: HealthProbe>(
     let mut owner_window_open = false;
     let mut rolled_back = false;
     let mut failed_stage = None;
+    let mut hub_api_version: Option<u32> = None;
 
     let rollback = |runner: &R| -> bool {
         runner.run(target, &stage_command("rollback").unwrap(), None).map(|o| o.code == Some(0)).unwrap_or(false)
@@ -567,8 +571,10 @@ pub fn deploy_run<R: DeployRunner, H: HealthProbe>(
                 match runner.run(target, &cmd, None) {
                     Ok(o) if o.code == Some(0) => {
                         let url = format!("https://{}/health", plan.domain);
-                        let healthy = wait_healthy(health, &url);
-                        if healthy { Ok(o) } else { Err(herr("health_timeout", "the hub did not become healthy within the check window")) }
+                        match wait_healthy(health, &url) {
+                            Some(v) => { hub_api_version = Some(v); Ok(o) }
+                            None => Err(herr("health_timeout", "the hub did not become healthy within the check window")),
+                        }
                     }
                     other => other,
                 }
@@ -588,7 +594,7 @@ pub fn deploy_run<R: DeployRunner, H: HealthProbe>(
     Ok(DeployReport {
         version: plan.version.clone(),
         url: format!("https://{}", plan.domain),
-        api_version: 128,
+        api_version: hub_api_version.unwrap_or(0),
         hub: true,
         owner_window_open,
         setup_url,
@@ -664,7 +670,6 @@ pub async fn remote_logs(target: SshTarget, lines: u16) -> Result<String, String
     }).await.map_err(|e| format!("the log read did not finish: {e}"))?
 }
 
-/// Removes the service and vhost; keeps `/var/lib/llmide` unless `purge` and the exact hostname are given.
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct RemoteDiagnostics {
@@ -753,7 +758,7 @@ pub async fn remote_update(target: SshTarget, version: String, confirmation: Str
             return Err(herr("update_refused", "the hub refused the update; nothing was switched"));
         }
         let host = crate::remote_tls::split_hub(hub_url.trim()).map(|(h, _)| h).unwrap_or_else(|_| target.host.clone());
-        if !wait_healthy(&SystemHealth, &format!("https://{host}/health")) {
+        if wait_healthy(&SystemHealth, &format!("https://{host}/health")).is_none() {
             let _ = SystemDeploy.run(&prepared, &stage_command("rollback").unwrap(), None);
             return Err(herr("update_unhealthy", "the updated hub did not become healthy; the previous release was restored"));
         }
@@ -761,6 +766,7 @@ pub async fn remote_update(target: SshTarget, version: String, confirmation: Str
     }).await.map_err(|e| herr("internal", format!("the update did not finish: {e}")))?
 }
 
+/// Removes the service and vhost; keeps `/var/lib/llmide` unless `purge` and the exact hostname are given.
 #[tauri::command]
 pub async fn remote_uninstall(target: SshTarget, confirmation: String, purge: bool) -> Result<(), FsError> {
     tauri::async_runtime::spawn_blocking(move || {

@@ -85,6 +85,22 @@ pub fn version_line(raw: &str) -> Option<String> {
     }
 }
 
+/// Reads a pipe to EOF, keeping only the first MAX_OUTPUT bytes.
+fn drain_capped(mut p: impl Read) -> String {
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 4096];
+    loop {
+        match p.read(&mut chunk) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => {
+                let keep = (MAX_OUTPUT - buf.len().min(MAX_OUTPUT)).min(n);
+                buf.extend_from_slice(&chunk[..keep]);
+            }
+        }
+    }
+    String::from_utf8_lossy(&buf).into_owned()
+}
+
 /// Runs a short command with a timeout, capturing stdout+stderr (bounded). Killing on timeout is deliberate:
 /// a hung binary must not freeze the detection.
 pub fn run_bounded(program: &Path, args: &[&str], timeout: Duration) -> Result<(bool, String), String> {
@@ -99,20 +115,9 @@ pub fn run_bounded(program: &Path, args: &[&str], timeout: Duration) -> Result<(
     let mut err_pipe = child.stderr.take();
     // Drain stdout on its own thread and stderr on another: a child that fills the pipe we are not reading
     // would otherwise block until the timeout (Homebrew does this on a slow download).
-    let out_thread = out.map(|p| {
-        std::thread::spawn(move || {
-            let mut buf = Vec::new();
-            let _ = p.take(MAX_OUTPUT as u64).read_to_end(&mut buf);
-            String::from_utf8_lossy(&buf).into_owned()
-        })
-    });
-    let err_thread = err_pipe.take().map(|p| {
-        std::thread::spawn(move || {
-            let mut buf = Vec::new();
-            let _ = p.take(MAX_OUTPUT as u64).read_to_end(&mut buf);
-            String::from_utf8_lossy(&buf).into_owned()
-        })
-    });
+    // Keep reading to EOF past the cap: closing the pipe early would SIGPIPE the child mid-install.
+    let out_thread = out.map(|p| std::thread::spawn(move || drain_capped(p)));
+    let err_thread = err_pipe.take().map(|p| std::thread::spawn(move || drain_capped(p)));
     let deadline = Instant::now() + timeout;
     loop {
         match child.try_wait().map_err(|e| format!("cannot wait for {}: {e}", program.display()))? {

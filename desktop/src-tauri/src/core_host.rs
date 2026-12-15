@@ -1549,7 +1549,11 @@ fn fit_log_body(msg: &str, body: &str, max: usize) -> String {
     if let Some(nl) = body[start..].find('\n').filter(|&i| i < 512) {
         start += nl + 1;
     }
-    let head: String = msg.chars().take(max / 4).collect();
+    let mut cut = msg.len().min(max / 4);
+    while !msg.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    let head = &msg[..cut];
     format!("{head}{marker}{}", &body[start..])
 }
 
@@ -2178,7 +2182,7 @@ pub(crate) fn runtime_for(p: &crate::prefs::Prefs) -> Result<Runtime, String> {
         let root = repo_root().or_else(|_| crate::feature_rebuild::source_root().ok_or_else(|| "source checkout not found (set the project folder)".to_string()))?;
         root.join("extension")
     };
-    let (extension, root) = if dir.join("server.mjs").is_file() {
+    let (_, root) = if dir.join("server.mjs").is_file() {
         let root = dir.parent().ok_or_else(|| "the project folder has no parent".to_string())?.to_path_buf();
         (dir, root)
     } else if dir.join("extension").join("server.mjs").is_file() {
@@ -2190,7 +2194,6 @@ pub(crate) fn runtime_for(p: &crate::prefs::Prefs) -> Result<Runtime, String> {
     if node.is_absolute() && !node.is_file() {
         return Err(format!("node binary not found: {}", node.display()));
     }
-    let _ = extension;
     Ok(Runtime { mode: "source", node, root })
 }
 

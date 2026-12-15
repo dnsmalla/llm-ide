@@ -338,13 +338,9 @@ pub fn auth_config(provider: &str, token: Option<&str>) -> (String, String) {
     let scope = if provider == "gitlab" { "https://gitlab.com" } else { "https://github.com" };
     let username = provider_username(provider).unwrap_or(GITHUB_USERNAME);
     let key = format!("http.{scope}.extraHeader");
-    let value = if provider == "gitlab" {
-        // GitLab's git endpoint ignores `PRIVATE-TOKEN` (that header is for its REST API): a private repository then
-        // fails with "could not read Username". It honours HTTP Basic with the literal user `oauth2` and the token.
-        format!("Authorization: Basic {}", base64(format!("{username}:{token}").as_bytes()))
-    } else {
-        format!("Authorization: Basic {}", base64(format!("{username}:{token}").as_bytes()))
-    };
+    // GitLab's git endpoint ignores `PRIVATE-TOKEN` (that header is for its REST API): a private repository then
+    // fails with "could not read Username". It honours HTTP Basic with the literal user `oauth2` and the token.
+    let value = format!("Authorization: Basic {}", base64(format!("{username}:{token}").as_bytes()));
     (key, value)
 }
 

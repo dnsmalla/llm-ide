@@ -24,10 +24,6 @@ export function verifyCompatModule(bytes, expectedSha256) {
 // The one instruction every missing-file message gives, so the fix is the same wherever the failure shows.
 export const COMPAT_HINT = 'Download the sqlite-linux-compat artifact from the GitHub workflow and put both files in desktop/hub-dist/compat/.';
 
-// Where the staged bundle looks for the module when --compat-sqlite is not given. Kept under the hub output
-// folder, which is gitignored, so a module downloaded for a build is never committed.
-export const COMPAT_FOLDER = 'hub-dist/compat';
-
 // NOTE: The file name carries the version so a module built for another better-sqlite3 release cannot be
 // picked up for the locked one by mistake.
 export function compatModuleName(version) {

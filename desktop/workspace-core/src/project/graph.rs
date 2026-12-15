@@ -41,7 +41,7 @@ fn read_within_limited(root: &Path, path: &str, max: u64) -> Result<String, Stri
     let mut body = String::new();
     // `take` bounds the read even if the file grows after fstat.
     let file = file;
-    file.take(max + 1).read_to_string(&mut body).map_err(|e| format!("read failed: {e}"))?;
+    file.take(max.saturating_add(1)).read_to_string(&mut body).map_err(|e| format!("read failed: {e}"))?;
     if body.len() as u64 > max {
         return Err(GRAPH_TOO_LARGE.into());
     }

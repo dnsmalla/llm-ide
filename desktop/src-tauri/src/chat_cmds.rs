@@ -41,8 +41,6 @@ struct Bound {
 struct Svc {
     bound: Mutex<Option<Bound>>,
     swept: Mutex<HashSet<String>>,
-    last_sweep: Mutex<Option<ArchiveReport>>,
-    last_quit: Mutex<Option<ArchiveReport>>,
     quit_started: AtomicBool,
     /// A page cannot wipe the store: one delete every 1.5 s, 10 a minute, one native dialog at a time.
     delete_limit: RateLimit,
@@ -60,8 +58,6 @@ impl Default for Svc {
         Self {
             bound: Mutex::new(None),
             swept: Mutex::new(HashSet::new()),
-            last_sweep: Mutex::new(None),
-            last_quit: Mutex::new(None),
             quit_started: AtomicBool::new(false),
             delete_limit: RateLimit::new(1_500, 10),
             delete_open: AtomicBool::new(false),
@@ -136,8 +132,7 @@ impl ChatService {
                     // Re-resolved now (not captured at bind): a restarted core may be on another port.
                     if let Some(remote) = core().and_then(|url| HttpRemote::new(&url, &tok).ok()) {
                         let jp = lock(&svc.0.bound).as_ref().map(|b| b.journal_path.clone());
-                        let report = Archiver::new(store, remote, jp).with_policy(crate::prefs::archive_policy()).sweep(SWEEP_CAP);
-                        *lock(&svc.0.last_sweep) = Some(report);
+                        Archiver::new(store, remote, jp).with_policy(crate::prefs::archive_policy()).sweep(SWEEP_CAP);
                     }
                 }
             });
@@ -168,7 +163,6 @@ impl ChatService {
         };
         let remote = HttpRemote::new(&core()?, &tok).ok()?;
         let report = Archiver::new(store, remote, Some(jp)).with_policy(crate::prefs::archive_policy()).quit(cap);
-        *lock(&self.0.last_quit) = Some(report.clone());
         Some(report)
     }
 

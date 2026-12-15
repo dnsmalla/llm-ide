@@ -470,7 +470,6 @@ macro_rules! app_handler {
     };
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 /// Same order as `updater::update_install`: `restart()` may skip `RunEvent::ExitRequested`/`Exit` (it does on the main thread), so the core,
 /// PTYs, graph generation and chat archive must be stopped here, or the new process finds port 3456 busy.
 #[tauri::command]
@@ -516,6 +515,7 @@ fn keep_webview_running_when_hidden() {
     }
 }
 
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // First statement on purpose: when ssh runs this exe as its askpass helper, it must answer and
     // exit before any plugin, window or core spawn happens.

@@ -665,7 +665,7 @@ pub(crate) fn parse_status(raw: &[u8]) -> GitStatus {
                     st.entries.push(StatusEntry { path: f[10].into(), orig_path: None, index: i, worktree: w, kind: "unmerged", submodule: f[2].starts_with('S') });
                 }
             }
-            b'?' => st.entries.push(StatusEntry { path: rec[2..].into(), orig_path: None, index: '.', worktree: '?', kind: "untracked", submodule: false }),
+            b'?' => st.entries.push(StatusEntry { path: rec.get(2..).unwrap_or("").into(), orig_path: None, index: '.', worktree: '?', kind: "untracked", submodule: false }),
             _ => {}
         }
     }

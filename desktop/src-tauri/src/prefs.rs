@@ -43,8 +43,6 @@ pub(crate) const FEATURE_KEYS: [&str; 8] = [
     "agent_chat", "file_explorer", "code_graph_3d", "gantt_issues", "terminal", "doc_gen", "mobile_sync", "auto_tasks",
 ];
 
-/// True for a key the server knows (`FEATURE_KEYS`).
-
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum LtaMode {
@@ -1192,7 +1190,6 @@ pub fn set_remote_hub(hub_url: String, tls_pin: String, mode: ServerMode) -> Res
 /// before any ssh runs, so a bad block is refused here instead of at connect time. The hub URL and TLS pin belong to
 /// the hub and are kept as they are. The same write puts the server at the front of the recent list, because the
 /// callers reach it only after a successful connect or key install.
-///
 #[cfg(test)]
 pub fn set_remote_ssh(host: String, port: u16, user: String, key_path: String, ssh_auth: SshAuthKind, mode: ServerMode) -> Result<PrefsView, FsError> {
     set_remote_ssh_collect(host, port, user, key_path, ssh_auth, mode).map(|(view, _)| view)
