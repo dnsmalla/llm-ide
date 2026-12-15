@@ -35,7 +35,10 @@ export default function ProvidersSection() {
         <Button tone="primary" onClick={() => setAdding(!adding)}><PlusIcon /> Add from catalog</Button>
         <Button disabled={s.phase !== "ready" || testingAll || s.rows.length === 0} onClick={() => {
           setTestingAll(true);
-          void Promise.all(s.rows.filter((r) => !r.readOnly).map((r) => model.test(r))).finally(() => setTestingAll(false));
+          // At most 4 tests at once, so many connections never burst one provider's rate limit.
+          const queue = s.rows.filter((r) => !r.readOnly);
+          const worker = async (): Promise<void> => { for (let r = queue.shift(); r; r = queue.shift()) await model.test(r); };
+          void Promise.all(Array.from({ length: 4 }, worker)).finally(() => setTestingAll(false));
         }}>{testingAll ? "Testing…" : "Test all"}</Button>
       </div>
       {s.phase === "ready" && s.rows.length > 0 ? (
