@@ -6,7 +6,7 @@ import { LTA_MODES, LTA_TEXT, isLtaMode, ltaRestartText, needsOffConfirm, type L
 import { describeError } from "../errors.ts";
 import { useEnv, useModel, useRefreshOnFocus, useStore } from "../context.tsx";
 import type { ClearScope } from "../decoders.ts";
-import { Button, ErrorText, Field, Form, NeedsHost, TypedConfirm } from "../ui.tsx";
+import { Button, ErrorText, Field, Form, NeedsHost, Panel, Panels, TypedConfirm } from "../ui.tsx";
 import { KIND_LABEL, confirmText, offersClear } from "../storage-model.ts";
 import type { StorageDiskReport } from "../host.ts";
 
@@ -22,10 +22,10 @@ export default function AgentHistorySection() {
   const [textError, setTextError] = useState<string | null>(null);
 
   return (
-    <div className="st-stack">
-      <DiskUsage />
-      <LtaControl />
-      <h3 className="st-label">Storage</h3>
+    <Panels>
+      <Panel title="Disk usage"><DiskUsage /></Panel>
+      <Panel title="Chat archiving"><LtaControl /></Panel>
+      <Panel title="Agent history" wide>
       <ErrorText text={s.loadError} />
       {s.report ? (
         <p className="st-hint">
@@ -63,7 +63,8 @@ export default function AgentHistorySection() {
       </div>
       {s.compactMessage ? <p className={s.compactMessage.isError ? "st-error" : "st-ok"} role="status">{s.compactMessage.text}</p> : null}
       <ClearSheet model={m} />
-    </div>
+      </Panel>
+    </Panels>
   );
 }
 
@@ -130,8 +131,7 @@ function LtaControl() {
     void host.setLtaMode!(m);
   };
   return (
-    <div className="st-stack" role="group" aria-label="Chat archiving">
-      <h3 className="st-label">Chat archiving</h3>
+    <div className="st-stack">
       <div className="st-row" role="radiogroup" aria-label="Chat archiving mode">
         {LTA_MODES.map((m) => (
           <label key={m} className="st-row"><input type="radio" name="lta" checked={selected === m} onChange={() => choose(m)} />{LTA_TEXT.title(m)}</label>
@@ -177,8 +177,7 @@ function DiskUsage() {
     host.clearStorage!(id).then((n) => { setFreed(`Freed ${formatBytes(n)}.`); setConfirming(null); load(); }, (e) => setError(describeError(e))).finally(() => setBusy(false));
   };
   return (
-    <div className="st-stack" role="group" aria-label="Disk usage">
-      <h3 className="st-label">Disk usage</h3>
+    <div className="st-stack">
       {report ? <p className="st-hint">{`This app uses ${formatBytes(report.totalBytes)} on this computer.`}</p> : loading ? <p className="st-hint" role="status">Measuring disk use...</p> : null}
       <ErrorText text={error} />
       {freed ? <p className="st-ok" role="status">{freed}</p> : null}

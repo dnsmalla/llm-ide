@@ -6,7 +6,7 @@ import { keyStatusLabel } from "../secret-field.ts";
 import { describeError } from "../errors.ts";
 import { filterBy } from "../filter.ts";
 import type { ModelList } from "../decoders.ts";
-import { Button, ErrorText, Field, Form, SecretInput, Switch, VirtualList } from "../ui.tsx";
+import { Button, ErrorText, Field, Form, Panels, SecretInput, Switch, VirtualList } from "../ui.tsx";
 import { BuiltinProviders } from "./BuiltinProviders.tsx";
 import { BuiltinKeys } from "./BuiltinKeys.tsx";
 import { MIGRATION_TEXT } from "../routing-model.ts";
@@ -27,8 +27,10 @@ export default function ProvidersSection() {
 
   return (
     <div className="st-stack">
-      <BuiltinProviders />
-      <BuiltinKeys />
+      <Panels>
+        <BuiltinProviders />
+        <BuiltinKeys />
+      </Panels>
       <div className="st-row">
         <input className="st-input st-grow" type="search" aria-label="Filter connections" placeholder="Filter connections" value={query} onChange={(e) => setQuery(e.target.value)} />
         <Button label="Reload connections" onClick={() => void model.load()} disabled={s.phase === "loading"}><RefreshIcon /> Reload</Button>

@@ -227,3 +227,7 @@ textarea.st-input { padding: var(--st-gap-2) var(--st-gap-3); }
 .st-panel-wide :is(.st-input, .st-select):not([type="number"]) { max-width: 560px; }
 /* A card whose content rendered nothing (a host-only control in a build without it) is not shown as an empty box. */
 .st-panel:has(> .st-panel-title:only-child) { display: none; }
+/* A group whose body is one form (Providers, Team, Repositories…) gets the same card frame as the split groups. */
+.st-group-body > :not(.st-panels, .st-panel, .st-error) { padding: var(--st-gap-4); border: 1px solid var(--tok-color-border); border-radius: var(--st-r); background: color-mix(in srgb, var(--tok-color-surface2) 55%, transparent); }
+/* Inside a group a note is a block of the form, not a page banner: full width, no auto-centring. */
+.st-group .st-note { margin: 0; max-width: none; }

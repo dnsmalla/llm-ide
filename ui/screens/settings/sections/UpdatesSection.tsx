@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import AboutSection from "./AboutSection.tsx";
 import { useEnv } from "../context.tsx";
-import { Button, Switch, ErrorText } from "../ui.tsx";
+import { Button, Switch, ErrorText, Panel, Panels } from "../ui.tsx";
 import { updateErrorText, updateSummary, type UpdateStatusView } from "../updates-model.ts";
 
 /** The Mac's "Updates & About" group: the signed-update switch, Check now and Install, then version and diagnostics. */
@@ -23,9 +23,9 @@ export default function UpdatesSection() {
   };
   const usable = status?.configured === true && status.installKind === "self";
   return (
-    <div className="st-stack">
+    <Panels>
       {host.updateStatus ? (
-        <div className="st-stack">
+        <Panel title="Updates">
           <p className="st-hint" role="status">{updateSummary(status)}</p>
           {host.getUpdateChecks && host.setUpdateChecks && on !== null && status?.configured ? (
             <Switch label="Check for updates automatically" hint="Once a day. Only signed LLM-IDE releases are offered, and installing always asks first."
@@ -41,9 +41,9 @@ export default function UpdatesSection() {
           ) : null}
           {status?.available?.notes ? <pre className="st-hint">{status.available.notes}</pre> : null}
           {err ? <ErrorText text={err} /> : null}
-        </div>
+        </Panel>
       ) : null}
-      <AboutSection />
-    </div>
+      <Panel title="About"><AboutSection /></Panel>
+    </Panels>
   );
 }

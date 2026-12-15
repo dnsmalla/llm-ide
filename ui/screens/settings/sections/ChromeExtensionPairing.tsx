@@ -32,8 +32,7 @@ export function ChromeExtensionView({ pair, now, busy, error, copied, onMint, on
 }): ReactNode {
   const live = pair && pair.expiresAt > now ? pair : null;
   return (
-    <div className="st-stack" role="group" aria-label="Chrome extension">
-      <span className="st-label">Chrome extension</span>
+    <div className="st-stack">
       {live ? (
         <div className="st-stack" role="status">
           <p className="st-pre" aria-label="Extension pairing code"><strong style={{ fontSize: "2rem", letterSpacing: "0.1em" }}>{live.code}</strong></p>

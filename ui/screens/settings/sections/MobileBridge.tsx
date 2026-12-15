@@ -2,12 +2,12 @@
 //   Online  — live pairing with this desktop (Host API PIN and QR, paired devices, revoke); the desktop must be on.
 //   Offline — encrypted sync storage the phone and web app read while the desktop is off.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { inSshMode, invokeHost } from "../../shell/host.ts";
+import { inRemoteMode, inSshMode, invokeHost } from "../../shell/host.ts";
 import { useEnv } from "../context.tsx";
 import { describeError } from "../errors.ts";
 import { sshPairingClient } from "../ssh-pairing-client.ts";
-import { ErrorText, Switch } from "../ui.tsx";
-import ChromeExtensionPairing from "./ChromeExtensionPairing.tsx";
+import { ErrorText, Panel, Panels, Switch } from "../ui.tsx";
+import ChromeExtensionPairing, { chromeCardVisible } from "./ChromeExtensionPairing.tsx";
 import HostApiPairing from "./HostApiPairing.tsx";
 import SyncSection from "./SyncSection.tsx";
 
@@ -77,7 +77,8 @@ function LocalMobile(): ReactNode {
   const [tab, setTab] = useState<Tab>("online");
   const current = TABS.find((t) => t.id === tab)!;
   return (
-    <div className="st-stack">
+    <Panels>
+      <Panel title="Phone and browser">
       <div className="st-tabs" role="tablist" aria-label="Phone and browser connection">
         {TABS.map((t) => (
           <button key={t.id} type="button" role="tab" id={`mobile-tab-${t.id}`} aria-selected={tab === t.id} aria-controls={`mobile-pane-${t.id}`} className="st-tab" onClick={() => setTab(t.id)}>
@@ -85,12 +86,13 @@ function LocalMobile(): ReactNode {
           </button>
         ))}
       </div>
-      <ChromeExtensionPairing />
       <div role="tabpanel" id={`mobile-pane-${tab}`} aria-labelledby={`mobile-tab-${tab}`} className="st-stack">
         <p className="st-hint">{current.hint}</p>
         {tab === "online" ? <HostApiPairing /> : <SyncSection />}
       </div>
-    </div>
+      </Panel>
+      {chromeCardVisible(inSshMode(), inRemoteMode()) ? <Panel title="Chrome extension"><ChromeExtensionPairing /></Panel> : null}
+    </Panels>
   );
 }
 

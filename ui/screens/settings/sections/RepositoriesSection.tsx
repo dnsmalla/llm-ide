@@ -38,7 +38,7 @@ import { REPOS_TEXT, sourcesError } from "../sources-model.ts";
 import { repoKeyOf } from "../../../kit/src/repo.ts";
 import { cliLoginNoteOf, type CliLoginNote } from "../cli-login-note.ts";
 import { forgetFacts, sshServerName, tokenPageUrl, type TokenFacts } from "../repo-token-help.ts";
-import { Button, ErrorText, Form } from "../ui.tsx";
+import { Button, ErrorText, Form, Panels } from "../ui.tsx";
 import { SshTokenNote, TokenCheckResult, TokenPermissionsBox } from "./TokenHelp.tsx";
 import { plural } from "../../../kit/src/format.ts";
 
@@ -392,6 +392,9 @@ export default function RepositoriesSection() {
       </div>
 
       <div role="tabpanel" id={`repos-pane-${tab}`} aria-labelledby={`repos-tab-${tab}`} className="st-stack">
+        {/* Credentials beside the operations they allow: two columns when the group is wide enough. */}
+        <Panels>
+        <div className="st-stack">
         <span className="st-label">Connection &amp; credentials</span>
         {both ? (
           <div className="st-note">
@@ -468,6 +471,7 @@ export default function RepositoriesSection() {
         {connected && facts[provider.id] ? <TokenCheckResult provider={provider.id} facts={facts[provider.id]!} /> : null}
         <TokenPermissionsBox provider={provider.id} />
         {cloneNotice ? <p className="st-ok" role="status">{cloneNotice} <Button onClick={() => shellBus.publish({ type: "goto-section", section: "library" })}>Open Library</Button></p> : null}
+        </div>
 
         <div className="st-stack">
           <span className="st-label">Automation &amp; actions</span>
@@ -488,6 +492,7 @@ export default function RepositoriesSection() {
             </fieldset>
           ))}
         </div>
+        </Panels>
 
         <div className="st-stack">
           <div className="st-row">
