@@ -553,6 +553,17 @@ test('reads: the phone chat is flagged', async () => {
   assert.equal(t.last().result.sessions[1].phoneChat, undefined);
 });
 
+test('reads: the Duet list flags the Duet chat, not the Ask chat', async () => {
+  const t = harness({ read: true });
+  const s = {};
+  await t.paired(s);
+  await t.g.receive(s, req('c-0', 'chat.send', { text: 'hi' })); // Ask phone chat 'chat-1'
+  await t.g.receive(s, req('c-d', 'chat.send', { text: 'hi', surface: 'duet' })); // Duet chat 'chat-2'
+  await t.g.receive(s, req('c-1', 'chat.sessions', { surface: 'duet' }));
+  const flagged = t.last().result.sessions.filter((x) => x.phoneChat).map((x) => x.id);
+  assert.deepEqual(flagged, ['chat-2']);
+});
+
 test('reads: a token paired before read was served is denied with a re-pair hint', async () => {
   const t = harness();
   await t.paired({ n: 1 });

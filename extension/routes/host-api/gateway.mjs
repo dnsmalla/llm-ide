@@ -1210,7 +1210,7 @@ export function createGateway(overrides) {
         // The phone's Talk list and its normal Chat list are disjoint: each filter runs in SQL, before the page.
         const talk = p.surface === 'talk';
         const rows = await deps.read.sessions(userId, { limit: limit + 1, offset, projectId, talk: talk ? 'only' : 'exclude' });
-        return respond(s, id, command, sessionsOf(rows, limit, offset, deps.quickChat.get(userId, projectId, talk ? 'talk' : 'ask')));
+        return respond(s, id, command, sessionsOf(rows, limit, offset, deps.quickChat.get(userId, projectId, p.surface ?? 'ask')));
       }
       case 'chat.history': {
         if (readRefused(s, entry, id)) return;
