@@ -212,7 +212,9 @@ export async function runIssuesGenerate({ userId, projectId = null, projectRoot 
     numbers.set(g.id, number);
     for (const t of g.tasks ?? []) {
       const tk = taskKeyFor(provider, repo, t.id, planPath);
-      if (!d.findLink(userId, tk)) {
+      const taskLink = d.findLink(userId, tk);
+      // A stale pending row (a crashed claim) is taken over too, or the task would never get its issue number.
+      if (!taskLink || (taskLink.status === 'pending' && taskLink.createdAt <= staleBefore())) {
         const claimed = d.claimLink(userId, tk, { now: now().toISOString(), staleBefore: staleBefore() });
         if (claimed === 'claimed' || claimed === 'filed') d.completeLink(userId, tk, { issueNumber: number, issueUrl: null });
       }

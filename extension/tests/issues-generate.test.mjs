@@ -215,3 +215,13 @@ test('a meeting-plan preview does not seed legacy issue links', async () => {
   assert.equal(out.preview, true, JSON.stringify(out));
   assert.equal(seeded, 0);
 });
+
+test('a stale pending task row from a crashed claim gets its issue number', async () => {
+  const { d, mapping } = harness();
+  await runIssuesGenerate({ userId: 'u', projectId: 'p', projectRoot: '/tmp/p', args: { provider: 'github', repo: 'o/r' }, deps: d });
+  const taskKey = [...mapping.keys()].find((k) => k.includes('#task:A1.F1.1'));
+  mapping.set(taskKey, { status: 'pending', createdAt: '2000-01-01T00:00:00.000Z', issueNumber: null, issueUrl: null, contentHash: null });
+  await runIssuesGenerate({ userId: 'u', projectId: 'p', projectRoot: '/tmp/p', args: { provider: 'github', repo: 'o/r' }, deps: d });
+  assert.equal(mapping.get(taskKey).status, 'filed');
+  assert.equal(mapping.get(taskKey).issueNumber, 1);
+});
