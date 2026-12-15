@@ -39,10 +39,8 @@ const make = (name: IconName, defaultSize: number) =>
   };
 
 export const GraphIcon = make("network", 14);
-export const EditorIcon = make("file-code", 14);
 export const TerminalIcon = make("terminal", 14);
 export const ChatIcon = make("message-square", 14);
-export const BenchIcon = make("gauge", 14);
 export const ChevronIcon = make("chevron-right", 10);
 export const XIcon = make("x", 9);
 export const AlertIcon = make("triangle-alert", 14);

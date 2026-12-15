@@ -103,7 +103,7 @@ function duration(sec: number | null): string {
 
 export function meetingMarkdown(m: ExportMeeting, projectId: string): string {
   const participants = m.participants.map((p) => `  - ${yaml(p)}`).join("\n");
-  let md = `---\nid: ${yaml(m.id)}\ntitle: ${yaml(m.title)}\ndate: ${m.date ?? "unknown"}\nduration: ${duration(m.durationSec)}\nlanguage: ${m.language}\nprojectId: ${yaml(projectId)}\nparticipants:\n${participants || "  []"}\n---\n\n# ${m.title}\n\n`;
+  let md = `---\nid: ${yaml(m.id)}\ntitle: ${yaml(m.title)}\ndate: ${yaml(m.date ?? "unknown")}\nduration: ${duration(m.durationSec)}\nlanguage: ${yaml(m.language)}\nprojectId: ${yaml(projectId)}\nparticipants:\n${participants || "  []"}\n---\n\n# ${m.title}\n\n`;
   const actions = m.entities.filter((e) => e.kind === "action");
   const decisions = m.entities.filter((e) => e.kind === "decision");
   const blockers = m.entities.filter((e) => e.kind === "blocker");

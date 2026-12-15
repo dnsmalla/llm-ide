@@ -129,7 +129,7 @@ class Builder {
       return;
     }
     let k = kind;
-    if (!(k in EDGE_BASE_WEIGHT)) {
+    if (!Object.hasOwn(EDGE_BASE_WEIGHT, k)) {
       this.unknownEdgeKinds++;
       k = "relatedTo";
     }

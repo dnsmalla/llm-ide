@@ -57,7 +57,7 @@ export function confidenceMultiplier(c: number): number {
 }
 
 export function edgeWeight(kind: string, confidence: number): number {
-  return (EDGE_BASE_WEIGHT[kind] ?? EDGE_BASE_WEIGHT.relatedTo) * confidenceMultiplier(confidence);
+  return (Object.hasOwn(EDGE_BASE_WEIGHT, kind) ? EDGE_BASE_WEIGHT[kind]! : EDGE_BASE_WEIGHT.relatedTo!) * confidenceMultiplier(confidence);
 }
 
 export function parseConfidence(v: unknown): Confidence {

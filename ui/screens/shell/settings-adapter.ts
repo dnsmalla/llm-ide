@@ -44,6 +44,7 @@ export const LOOP_BUSY_RESTART = "A Loop run is in progress; it would be stopped
 import { createSshServerIo } from "../settings/ssh-server-model";
 import { decodePickedChoice, decodePickedFolder, decodePrefsView, type HostPrefsPatch, type HostPrefsView } from "./host-prefs";
 import type { CoreStatus } from "./host";
+import { noteExplicitSignOut } from "./local-session.ts";
 import { clearSavedLoginRejected, setSavedLoginNote } from "./saved-login-state.ts";
 
 export interface SettingsAdapterDeps {
@@ -421,6 +422,7 @@ export function createSettingsEnv(d: SettingsAdapterDeps): SettingsEnv {
       await d.core.login(email, password);
     },
     async signOut() {
+      noteExplicitSignOut();
       await d.core.logout();
       // A new sign-in starts with a clean slate: a refused-password notice from an earlier attempt must not outlive it.
       clearSavedLoginRejected();

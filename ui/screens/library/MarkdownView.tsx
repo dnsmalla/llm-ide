@@ -2,7 +2,7 @@
 // through callbacks. A long document renders in sections that grow as the reader scrolls, so a 1 MB
 // note opens instantly and its DOM stays small until read.
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { inlineText, parseMarkdown, type Block, type Inline, type LinkTarget } from "./markdown.ts";
+import { parseMarkdown, type Block, type Inline, type LinkTarget } from "./markdown.ts";
 import { sectionRanges } from "./windowing.ts";
 
 export interface LinkHandlers {
@@ -215,4 +215,3 @@ export function MarkdownView({ text, baseRel, onOpenExternal, onOpenNote, render
   );
 }
 
-export { inlineText };

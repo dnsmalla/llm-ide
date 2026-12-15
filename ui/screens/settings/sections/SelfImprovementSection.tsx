@@ -56,15 +56,12 @@ export default function SelfImprovementSection() {
   const [latestReport, setLatestReport] = useState<{ path: string; status: string } | null>(null);
 
   const load = useCallback(() => {
-    host.projectMemory?.().then(
-      async (m) => {
-        setRoot(m.root);
-        setData(await loadFolder(fs));
-        setLatestReport(await latestReportFor(fs).catch(() => null));
-        setError(null);
-      },
-      (e) => { setData(null); setError(projectError(e)); },
-    );
+    host.projectMemory?.().then(async (m) => {
+      setRoot(m.root);
+      setData(await loadFolder(fs));
+      setLatestReport(await latestReportFor(fs).catch(() => null));
+      setError(null);
+    }).catch((e) => { setData(null); setError(projectError(e)); }); // also a throw from loadFolder, not only projectMemory
   }, [host, fs]);
   useRefreshOnFocus(load);
 

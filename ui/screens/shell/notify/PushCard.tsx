@@ -43,6 +43,7 @@ export function PushBody({ status, error, onSave, onRemove }: { status: PushStat
   const [key, setKey] = useState("");
   const [keyId, setKeyId] = useState("");
   const [teamId, setTeamId] = useState(DEFAULT_APNS_TEAM_ID);
+  const [fileError, setFileError] = useState<string | null>(null);
   if (!status) return <p className="st-hint">Push needs this computer's Host API (Settings → Mobile) on a backend started with LLMIDE_HOST_API_PUSH=1.</p>;
   const ready = key.includes("BEGIN PRIVATE KEY") && ID_RE.test(keyId) && ID_RE.test(teamId);
   return (
@@ -60,7 +61,7 @@ export function PushBody({ status, error, onSave, onRemove }: { status: PushStat
       ) : (
         <>
           <Field label="Apple Push key (.p8)" hint="From developer.apple.com → Keys, with Apple Push Notifications service enabled. Stored in this computer's vault and never shown again.">
-            <input type="file" accept=".p8" aria-label="Apple Push key file" onChange={(e) => { const f = e.currentTarget.files?.[0]; if (f) void f.text().then(setKey); }} />
+            <input type="file" accept=".p8" aria-label="Apple Push key file" onChange={(e) => { const f = e.currentTarget.files?.[0]; setFileError(null); if (!f) return; if (f.size > 64 * 1024) { setFileError("That key file is too large."); return; } f.text().then(setKey).catch(() => setFileError("The key file could not be read.")); }} />
           </Field>
           <Form onSubmit={() => { onSave({ key, keyId, teamId }); setKey(""); }}>
             <Field label="Key ID"><input value={keyId} maxLength={10} aria-label="Key ID" onChange={(e) => setKeyId(e.currentTarget.value.trim().toUpperCase())} /></Field>
@@ -69,7 +70,7 @@ export function PushBody({ status, error, onSave, onRemove }: { status: PushStat
           </Form>
         </>
       )}
-      {error ? <ErrorText text={error} /> : null}
+      {error || fileError ? <ErrorText text={error ?? fileError ?? ""} /> : null}
     </div>
   );
 }

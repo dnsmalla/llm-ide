@@ -79,7 +79,7 @@ export function classifyHref(href: string, baseRel: string | null): LinkTarget {
 /** Loopback and the app's own origins: a note must not be able to point a click at this computer's services. */
 function isLocalHost(hostname: string): boolean {
   const h = hostname.toLowerCase().replace(/^\[|\]$/g, "");
-  return h === "localhost" || h.endsWith(".localhost") || h === "::1" || h === "::" || h === "0.0.0.0" || /^127\.\d+\.\d+\.\d+$/.test(h) || h.startsWith("::ffff:127.");
+  return h === "localhost" || h.endsWith(".localhost") || h === "::1" || h === "::" || h === "0.0.0.0" || /^127\.\d+\.\d+\.\d+$/.test(h) || h.startsWith("::ffff:127.") || /^::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}$/.test(h);
 }
 
 /** Resolves a relative link against the note at `baseRel`; null when it leaves the notes folder or is not a note file. */
@@ -105,8 +105,29 @@ export function resolveNoteLink(baseRel: string, href: string): { kind: "note"; 
 
 // ---- block parser -----------------------------------------------------------------------
 
-const FENCE = /^( {0,3})(`{3,}|~{3,})[ \t]*([^`\s]*)[^`]*$/;
-const HEADING = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/;
+// FENCE and HEADING are matched linearly: the marker run is made maximal by a lookahead, and the info string /
+// closing `#`s are split off in code (`fenceLang`, `headingText`), because lazy/optional groups here backtrack quadratically.
+const FENCE = /^( {0,3})(`{3,}(?!`)|~{3,}(?!~))([^`]*)$/;
+const HEADING = /^ {0,3}(#{1,6})(?:[ \t]+([^\n]*))?$/;
+
+function fenceLang(info: string): string {
+  return /^[ \t]*([^`\s]*)/.exec(info)![1]!;
+}
+
+/** The heading text from what follows the `#`s: drops the blanks around it and one closing run of `#`s. */
+function headingText(t: string): string {
+  let s0 = 0;
+  while (s0 < t.length && (t[s0] === " " || t[s0] === "\t")) s0++;
+  let e = t.length;
+  while (e > s0 && (t[e - 1] === " " || t[e - 1] === "\t")) e--;
+  let h = e;
+  while (h > s0 && t[h - 1] === "#") h--;
+  if (h < e && (h === s0 ? s0 >= 2 : t[h - 1] === " " || t[h - 1] === "\t")) {
+    e = h;
+    while (e > s0 && (t[e - 1] === " " || t[e - 1] === "\t")) e--;
+  }
+  return t.slice(s0, e);
+}
 const HR = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 const BULLET = /^( {0,3})([-*+])([ \t]+|$)/;
 const ORDERED = /^( {0,3})(\d{1,9})([.)])([ \t]+|$)/;
@@ -152,12 +173,12 @@ function parseBlocks(lines: string[], depth: number, ctx: Ctx): Block[] {
       }
       if (i >= lines.length && body.length > 0 && body[body.length - 1] === "") body.pop(); // unclosed: drop the split's last empty line
       i += 1; // closing fence, or the end of the text
-      blocks.push({ t: "code", lang: fence[3]!.slice(0, 32), text: body.join("\n") });
+      blocks.push({ t: "code", lang: fenceLang(fence[3]!).slice(0, 32), text: body.join("\n") });
       continue;
     }
     const heading = HEADING.exec(line);
     if (heading) {
-      const raw = heading[2] ?? "";
+      const raw = headingText(heading[2] ?? "");
       blocks.push({ t: "heading", level: heading[1]!.length, children: parseInline(raw, ctx, 0), id: slugFor(raw, ctx) });
       i += 1;
       continue;

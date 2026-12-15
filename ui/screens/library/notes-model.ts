@@ -163,8 +163,11 @@ export function applyHead(rec: NoteRecord, head: string): NoteRecord {
 }
 
 function firstHeading(body: string): string | null {
-  const m = /^#{1,3}[ \t]+(.+?)[ \t]*#*[ \t]*$/m.exec(body.slice(0, 2000));
-  const t = m?.[1]?.trim();
+  const m = /^#{1,3}[ \t]+([^\n\r\u2028\u2029]+)$/m.exec(body.slice(0, 2000));
+  // Trim trailing closing `#`s and blanks by hand: a regex for it backtracks cubically.
+  let e = m?.[1]?.length ?? 0;
+  while (e > 0 && " \t#".includes(m![1]![e - 1]!)) e--;
+  const t = m?.[1]?.slice(0, e).trim();
   return t ? t.slice(0, 200) : null;
 }
 

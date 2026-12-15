@@ -286,7 +286,8 @@ export function fmDateMs(data: FmData, key: string): number | null {
   }
   if (/^\d+(\.\d+)?$/.test(v)) {
     const sec = Number(v);
-    return Number.isFinite(sec) ? Math.round(sec * 1000) : null;
+    const ms = Math.round(sec * 1000);
+    return Math.abs(ms) <= 8.64e15 ? ms : null; // beyond this `new Date(ms).toISOString()` throws RangeError
   }
   return null;
 }

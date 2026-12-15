@@ -61,7 +61,6 @@ export function InstalledList({ model, state, initialHeight }: { model: Extensio
   const w = visibleRows(offsets, scrollTop, height);
   const selected = state.selectedId;
 
-  // Keep a keyboard selection in view.
   useEffect(() => {
     const el = ref.current;
     const i = rowIndexOf(rows, selected);

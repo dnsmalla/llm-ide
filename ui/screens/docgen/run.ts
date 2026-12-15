@@ -199,7 +199,7 @@ export class GenerationRun {
       this.set({ phase: "done", revising: false, startedAt: null, doc: current, editError: describeFailure(e).message });
       return false;
     } finally {
-      this.preRevision = null;
+      if (my === this.token) this.preRevision = null; // a newer run owns the snapshot now
       if (this.ctl === ctl) this.ctl = null;
     }
   }

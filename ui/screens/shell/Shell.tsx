@@ -322,7 +322,7 @@ export function Shell({ initialSection, themeOverride }: ShellProps) {
     let stop: (() => void) | undefined;
     void import("../tasks/scheduler-host.ts").then((m) => {
       if (live) stop = m.startDesktopScheduler(autoTasksRoot, sshScheduler);
-    });
+    }).catch(() => undefined);
     return () => { live = false; stop?.(); };
   }, [autoTasksRoot, sshScheduler, session.signedIn, gate, features.usable]);
   // Factory runs and the phone-command poller start with the app, not only when the Factory/Issues screen is opened.
@@ -331,7 +331,7 @@ export function Shell({ initialSection, themeOverride }: ShellProps) {
   useEffect(() => {
     if (!factoryRoot || !session.signedIn || gate !== "open" || !features.usable || !isSectionEnabled("conflicts", features.usable)) return undefined;
     if (typeof __FEATURE_AUTO_TASKS__ === "boolean" && !__FEATURE_AUTO_TASKS__) return undefined;
-    void import("#loop-core/run-manager-host.ts").then((m) => m.installRunManagerHost());
+    void import("#loop-core/run-manager-host.ts").then((m) => m.installRunManagerHost()).catch(() => undefined);
     return undefined;
   }, [factoryRoot, session.signedIn, gate, features.usable]);
   // The Master Controller's host wiring (Start, Stop, the open project's runs). Installed once; it starts nothing by itself.
@@ -349,7 +349,7 @@ export function Shell({ initialSection, themeOverride }: ShellProps) {
     let stop: (() => void) | undefined;
     void import("./approvals/scheduler").then((m) => {
       if (live) stop = m.startBusScheduler();
-    });
+    }).catch(() => undefined);
     return () => { live = false; stop?.(); };
   }, [session.signedIn, gate]);
   // Settings → Repositories "Push" is enforced by the core: on each sign-in (a restarted, ssh or remote core) merge this

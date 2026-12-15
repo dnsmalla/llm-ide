@@ -85,6 +85,21 @@ function readCollapsed(): Set<string> {
   } catch { return new Set(DEFAULT_COLLAPSED); }
 }
 
+interface GroupHeadProps { id: string; icon: ReactNode; label: string; count?: number | null; onAdd?: () => void; addLabel?: string; open: boolean; onToggle: (id: string) => void }
+
+/** At module scope: a component declared inside LibraryNav is a new type every render and remounts (loses focus). */
+function GroupHead({ id, icon, label, count, onAdd, addLabel, open, onToggle }: GroupHeadProps): ReactNode {
+  return (
+    <h3 className="lib-nav-group" data-accent={id}>
+      <button type="button" className="lib-nav-group-btn" aria-expanded={open} onClick={() => onToggle(id)}>
+        <span className="lib-nav-chevron" aria-hidden="true">{open ? "▾" : "▸"}</span>{icon} <span className="lib-nav-label">{label}</span>{count !== null && count !== undefined ? <span className="lib-count">{count.toLocaleString()}</span> : null}
+      </button>
+      {onAdd ? <button type="button" className="lib-plus" aria-label={addLabel ?? `Add ${label}`} title={addLabel ?? `Add ${label}`} onClick={onAdd}>＋</button> : null}
+      {open ? <button type="button" className="lib-nav-close" aria-label={`Close ${label}`} title={`Close ${label}`} onClick={() => onToggle(id)}>×</button> : null}
+    </h3>
+  );
+}
+
 export function LibraryNav(p: LibraryNavProps): ReactNode {
   const { state } = p;
   const [collapsed, setCollapsed] = useState<Set<string>>(readCollapsed);
@@ -95,15 +110,6 @@ export function LibraryNav(p: LibraryNavProps): ReactNode {
     return next;
   });
   const open = (id: string) => !collapsed.has(id);
-  const GroupHead = ({ id, icon, label, count, onAdd, addLabel }: { id: string; icon: ReactNode; label: string; count?: number | null; onAdd?: () => void; addLabel?: string }) => (
-    <h3 className="lib-nav-group" data-accent={id}>
-      <button type="button" className="lib-nav-group-btn" aria-expanded={open(id)} onClick={() => toggle(id)}>
-        <span className="lib-nav-chevron" aria-hidden="true">{open(id) ? "▾" : "▸"}</span>{icon} <span className="lib-nav-label">{label}</span>{count !== null && count !== undefined ? <span className="lib-count">{count.toLocaleString()}</span> : null}
-      </button>
-      {onAdd ? <button type="button" className="lib-plus" aria-label={addLabel ?? `Add ${label}`} title={addLabel ?? `Add ${label}`} onClick={onAdd}>＋</button> : null}
-      {open(id) ? <button type="button" className="lib-nav-close" aria-label={`Close ${label}`} title={`Close ${label}`} onClick={() => toggle(id)}>×</button> : null}
-    </h3>
-  );
   const root: NotesRoot | null = state.root;
   const sources = state.sections.filter((s) => s.group === "sources");
   const isSelected = (id: string) => p.extensionId === null && state.sectionId === id;
@@ -125,7 +131,7 @@ export function LibraryNav(p: LibraryNavProps): ReactNode {
           <RefreshIcon />
         </button>
       </div>
-      <GroupHead id="sources" icon={<WaveIcon />} label="Sources" count={sources.reduce((n, s) => n + (state.counts.get(s.id) ?? 0), 0)} onAdd={() => p.onExtension(CONNECTOR_CATALOG_ID)} addLabel="Add a connector" />
+      <GroupHead open={open("sources")} onToggle={toggle} id="sources" icon={<WaveIcon />} label="Sources" count={sources.reduce((n, s) => n + (state.counts.get(s.id) ?? 0), 0)} onAdd={() => p.onExtension(CONNECTOR_CATALOG_ID)} addLabel="Add a connector" />
       {open("sources") ? (
         <ul className="lib-nav-list">
           {sectionRows(sources)}
@@ -155,7 +161,7 @@ export function LibraryNav(p: LibraryNavProps): ReactNode {
       ))}
       {connectionRows.length > 0 && (
         <>
-          <GroupHead id="connectors" icon={<WaveIcon />} label="Connectors" count={connectionRows.length} onAdd={() => p.onExtension(CONNECTOR_CATALOG_ID)} addLabel="Add a connector" />
+          <GroupHead open={open("connectors")} onToggle={toggle} id="connectors" icon={<WaveIcon />} label="Connectors" count={connectionRows.length} onAdd={() => p.onExtension(CONNECTOR_CATALOG_ID)} addLabel="Add a connector" />
           {open("connectors") ? <ul className="lib-nav-list">
             {connectionRows.map((x) => {
               const sel = p.extensionId === x.id;

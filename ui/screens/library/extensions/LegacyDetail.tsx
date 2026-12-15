@@ -11,7 +11,6 @@ import type { DiscoveryItem, LegacyKind, LegacyRow, LegacyState, LlmSourceRow, M
 import type { LegacyModel } from "./legacy.ts";
 import { componentRowText, hookTrustState, hooksHeading, installSourceText, mcpSourceLabel, outdatedTrustText, type LocationReveal } from "./legacy-labels.ts";
 
-export { mcpSourceBadge, mcpSourceLabel } from "./legacy-labels.ts";
 
 export const NOT_FOUND: Record<LegacyKind, string> = {
   plugins: "Plugin not found — it may have been removed.",

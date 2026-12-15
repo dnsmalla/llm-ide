@@ -257,14 +257,14 @@ function BackendForm({ host, onSaved }: { host: SettingsHost; onSaved: () => voi
             <span className="st-label">Node binary</span>
             <div className="st-row">
               <input className="st-input st-grow" value={cfg.node} placeholder="Auto-detect" spellCheck={false} readOnly />
-              {host.pickNode ? <Button onClick={() => void host.pickNode!().then((p) => p && load())}>Browse…</Button> : null}
+              {host.pickNode ? <Button onClick={() => void host.pickNode!().then((p) => p && load(), (e) => setError(describeError(e)))}>Browse…</Button> : null}
             </div>
           </label>
           <label className="st-field">
             <span className="st-label">Project folder (extension)</span>
             <div className="st-row">
               <input className="st-input st-grow" value={cfg.dir} placeholder="Auto-detect: <checkout>/extension" spellCheck={false} readOnly />
-              {host.pickBackendDir ? <Button onClick={() => void host.pickBackendDir!().then((p) => p && load())}>Browse…</Button> : null}
+              {host.pickBackendDir ? <Button onClick={() => void host.pickBackendDir!().then((p) => p && load(), (e) => setError(describeError(e)))}>Browse…</Button> : null}
             </div>
           </label>
           <label className="st-field">

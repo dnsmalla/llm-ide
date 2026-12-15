@@ -61,7 +61,12 @@ export default function RoutingSection() {
     void getRoutePrefs?.call(host).then((x) => { if (live) setRouteLocal(x); }, (e) => { if (live) setPrefsError(describeError(e)); });
     return () => { live = false; };
   }, [host, getRoutePrefs]);
-  const saveRoutePrefs = (next: { router: boolean; cap: boolean }) => { setRouteLocal(next); void setRoutePrefs?.call(host, next); };
+  const saveRoutePrefs = (next: { router: boolean; cap: boolean }) => {
+    const prev = routePrefs;
+    setRouteLocal(next);
+    setPrefsError(null);
+    void setRoutePrefs?.call(host, next)?.catch((e) => { setRouteLocal(prev); setPrefsError(describeError(e)); });
+  };
   const settings = p.catalog?.settings;
 
   return (
@@ -269,6 +274,7 @@ function ExtraPrefs({ host, router }: { host: SettingsHost; router: boolean }) {
   const { getExtraPrefs, setExtraPrefs } = host;
   const [prefs, setLocal] = useState<{ compress: boolean; learn: boolean; terminal: boolean; continueSummary: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
     void getExtraPrefs?.().then((p) => { if (live) setLocal(p); }, (e) => { if (live) setError(describeError(e)); });
@@ -277,12 +283,17 @@ function ExtraPrefs({ host, router }: { host: SettingsHost; router: boolean }) {
   if (!getExtraPrefs || !setExtraPrefs) return null; // the router block above already shows the host placeholder
   if (error) return <ErrorText text={`Couldn't load the extra switches: ${error}`} />;
   if (!prefs) return null;
-  const save = (patch: Partial<typeof prefs>) => { setLocal({ ...prefs, ...patch }); void setExtraPrefs(patch); };
+  const save = (patch: Partial<typeof prefs>) => {
+    setLocal({ ...prefs, ...patch });
+    setSaveError(null);
+    setExtraPrefs(patch).catch((e) => { setLocal(prefs); setSaveError(describeError(e)); });
+  };
   return (
     <>
       {router ? <Switch label="Shorten long prompts (beta)" checked={prefs.compress} hint={SWITCH_TEXT.compress} onChange={(v) => save({ compress: v })} /> : null}
       <Switch label="Learn provider limits (beta)" checked={prefs.learn} hint={SWITCH_TEXT.learn} onChange={(v) => save({ learn: v })} />
       <Switch label="Continue ended chats from a summary (beta)" checked={prefs.continueSummary} hint={SWITCH_TEXT.continueSummary} onChange={(v) => save({ continueSummary: v })} />
+      <ErrorText text={saveError} />
     </>
   );
 }

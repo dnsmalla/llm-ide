@@ -56,7 +56,7 @@ const KNOWN: Record<string, [string, string, StepIcon]> = {
 export function stepSummary(name: string, rawArgs: string, state: StepState): StepSummary {
   const a = argsOf(rawArgs);
   const live = state === "running";
-  const known = KNOWN[name];
+  const known = Object.hasOwn(KNOWN, name) ? KNOWN[name] : undefined;
   if (known) {
     const [runVerb, doneVerb, icon] = known;
     const target = icon === "file-code" ? shortPath(pick(a, "file_path", "notebook_path", "path"))

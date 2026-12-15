@@ -123,6 +123,17 @@ const OPAQUE_RAW: ReadonlyArray<[RegExp, string]> = [
 ];
 
 /** Everything recognisable as dangerous or opaque. Best effort: an empty result means nothing recognised, not safe. */
+const FETCH_WORD = /\b(?:curl|wget|fetch)\b/;
+const PIPE_TO_INTERPRETER = /\|\s*(?:[^|;&\n ]*\/)?(?:sudo\s+(?:-\S+\s+)*)?(?:[bzdk]?a?sh|csh|tcsh|fish|python[0-9.]*|perl|ruby|node|php|deno|bun|source|eval|xargs)\b/;
+/** A fetch word, later in the same `;`/`&`/newline segment, then a pipe into an interpreter. Linear: only the first fetch word per segment matters. */
+function downloadPipedToInterpreter(text: string): boolean {
+  for (const seg of text.split(/[;&\n]/)) {
+    const m = FETCH_WORD.exec(seg);
+    if (m && PIPE_TO_INTERPRETER.test(seg.slice(m.index + m[0].length))) return true;
+  }
+  return false;
+}
+
 export function analyzeCommand(raw: string): CommandAnalysis {
   const reasons: string[] = [];
   const add = (r: string) => { if (!reasons.includes(r)) reasons.push(r); };
@@ -138,7 +149,7 @@ export function analyzeCommand(raw: string): CommandAnalysis {
   if (/\bbase64\b/.test(text)) { opaque = true; add("decodes or encodes data with base64, which can hide what runs"); }
 
   // A download piped into an interpreter, in any spelling.
-  if (/\b(?:curl|wget|fetch)\b[^;&\n]*\|\s*(?:[^|;&\n ]*\/)?(?:sudo\s+(?:-\S+\s+)*)?(?:[bzdk]?a?sh|csh|tcsh|fish|python[0-9.]*|perl|ruby|node|php|deno|bun|source|eval|xargs)\b/.test(text)
+  if (downloadPipedToInterpreter(text)
     || /<\(\s*(?:curl|wget)\b/.test(text)) add("pipes a download into a shell or interpreter");
   // Redirection that writes a file (not `2>&1`, not into /dev/null).
   const redirect = text.replace(/\d*[<>]&\d*-?/g, " ").replace(/\d*>>?\s*\/dev\/null\b/g, " ");

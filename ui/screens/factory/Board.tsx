@@ -132,8 +132,9 @@ export default function Board({ active, projectRoot, focus, serverFiles = false 
     if (!projectRoot || !active) return;
     let live = true;
     const factoryLoop = async () => (await loadLoops(fs).then((r) => (r.kind === "ok" ? r.store.loops.find(isFactoryLoop) ?? null : null), () => null));
-    void processHasIntake(fs, factoryLoop).then((v) => { if (live) setHasIntake(v); });
-    void processSteps(fs, factoryLoop).then((v) => { if (live) setSteps(v); });
+    // The loop-kit-absent stub returns undefined, so wrap it: a TypeError here must keep the null fallback.
+    void Promise.resolve().then(() => processHasIntake(fs, factoryLoop)).then((v) => { if (live) setHasIntake(v); }).catch(() => undefined);
+    void Promise.resolve().then(() => processSteps(fs, factoryLoop)).then((v) => { if (live) setSteps(v); }).catch(() => undefined);
     return () => { live = false; };
   }, [fs, projectRoot, active]);
   const [notice, setNotice] = useState<string | null>(null);

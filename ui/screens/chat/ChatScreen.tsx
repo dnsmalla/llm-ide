@@ -438,8 +438,6 @@ export function ChatScreen({ controller, store, core, host, initialSessionId = n
   // Bypass: a native host dialog per chat (a live grant is not asked again). A decline leaves the mode as it was,
   // silently; the core refusing a turn drops the picker to Ask (no prompt-box notice) and never retries on its own.
   const gate = host.bypass;
-  const [, bumpGate] = useState(0);
-  useEffect(() => gate?.subscribe(() => bumpGate((n) => n + 1)), [gate]);
   useEffect(() => {
     const handler = () => { setPermission("ask"); }; // back to Ask without a prompt-box notice (owner decision 2026-12-15)
     controller.onBypassRejected = handler;

@@ -341,6 +341,7 @@ export function GanttScreen({ active, projectRoot, deps }: SectionProps & { deps
       </div>
       {nestedNote ? <p className="gnt-hint">{GANTT_NESTED_HINT}</p> : null}
       {pageNote ? <p className="gnt-hint" role="status">{pageNote}</p> : null}
+      {range.clamped ? <p className="gnt-hint" role="status">The timeline shows the first five years; bars dated later are cut off.</p> : null}
 
       {error ? <StatusBanner severity="error" message={error} /> : null}
       {notice ? <StatusBanner severity="info" message={notice} /> : null}

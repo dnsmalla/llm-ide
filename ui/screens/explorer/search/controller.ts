@@ -3,7 +3,7 @@
 import { toFsError } from "../fs";
 import type { SearchApi, SearchRequest } from "./host";
 import {
-  DEFAULT_OPTIONS, decodeDone, decodeFiles, flattenRows, hitKey, initialSearch, moveSelection, normalizedQuery, splitGlobs,
+  decodeDone, decodeFiles, flattenRows, hitKey, initialSearch, moveSelection, normalizedQuery, splitGlobs,
   visibleFiles, type Hit, type Row, type SearchOptions, type SearchState, type WireEvent,
 } from "./model";
 
@@ -73,10 +73,6 @@ export class SearchController {
   setOptions(p: Partial<SearchOptions>): void {
     this.set({ opts: { ...this.snap.opts, ...p } });
     this.schedule();
-  }
-
-  resetOptions(): void {
-    this.setOptions(DEFAULT_OPTIONS);
   }
 
   private schedule(): void {

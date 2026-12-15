@@ -43,7 +43,6 @@ export type TabsAction =
 const touch = (mru: string[], id: string) => [id, ...mru.filter((m) => m !== id)];
 
 function normalise(tabs: Tab[]): Tab[] {
-  // Pinned first, otherwise stable.
   return [...tabs.filter((t) => t.pinned), ...tabs.filter((t) => !t.pinned)];
 }
 

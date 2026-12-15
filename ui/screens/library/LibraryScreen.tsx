@@ -123,7 +123,6 @@ export function LibraryScreen({ openPane = null, store, host, write = null, conn
     document.addEventListener("keydown", key);
     return () => { document.removeEventListener("pointerdown", close, true); document.removeEventListener("keydown", key); };
   }, [noteMenu]);
-  // ---- write side
   const queue = useMemo(() => new WriteQueue(), []);
   const [dirty, setDirty] = useState(false);
   const [pendingNav, setPendingNav] = useState<{ proceed: () => void } | null>(null);

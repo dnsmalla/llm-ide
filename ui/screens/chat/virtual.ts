@@ -80,13 +80,6 @@ export const HISTORY_PAGE = 100;
 
 // --- grouped session list -------------------------------------------------------------------
 
-export type SessionRowModel<T> =
-  | { kind: "header"; key: string; label: string }
-  | { kind: "item"; key: string; item: T };
-
-export const HEADER_HEIGHT = 28;
-export const ITEM_HEIGHT = 44;
-
 const DAY = 86_400_000;
 
 /** Group label for a timestamp (ms): Today, Yesterday, Previous 7 days, Previous 30 days, then month. */

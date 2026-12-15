@@ -21,10 +21,11 @@ const BY_NAME: Record<string, string> = {
 
 export function languageFor(path: string): string {
   const name = (path.includes("/") ? path.slice(path.lastIndexOf("/") + 1) : path).toLowerCase();
-  const byName = BY_NAME[name];
+  const byName = Object.hasOwn(BY_NAME, name) ? BY_NAME[name] : undefined;
   if (byName) return byName;
   if (name.startsWith("dockerfile.")) return "dockerfile";
   const dot = name.lastIndexOf(".");
   if (dot <= 0) return "plaintext";
-  return BY_EXT[name.slice(dot + 1)] ?? "plaintext";
+  const ext = name.slice(dot + 1);
+  return (Object.hasOwn(BY_EXT, ext) ? BY_EXT[ext] : undefined) ?? "plaintext";
 }

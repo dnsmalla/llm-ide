@@ -74,7 +74,7 @@ export const KNOWN_ERROR_CODES: readonly string[] = Object.keys(BY_CODE);
 
 /** Plain sentence for a server code (and status as the fallback for unknown codes). */
 export function messageForCode(code: string, status = 0, ctx?: ErrorContext): string {
-  const f = BY_CODE[code];
+  const f = Object.hasOwn(BY_CODE, code) ? BY_CODE[code] : undefined;
   return f ? f(ctx) : BY_STATUS(status);
 }
 

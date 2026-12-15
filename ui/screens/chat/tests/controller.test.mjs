@@ -18,7 +18,7 @@ function make(core, extra = {}) {
   const ctl = new c.ChatController({ core, store, workspaceRoot: () => "/proj", newId: () => `t${++n}`, sleep: () => tick(1), abortGraceMs: 30, onPersistError: (id, e) => persistErrors.push([id, e]), ...extra });
   return { ctl, store, persistErrors };
 }
-const liveGate = () => ({ prepare: (_id, m) => ({ permissionMode: m }), live: () => true, rejected() {}, end() {}, endAll() {}, msLeft: () => null, subscribe: () => () => {}, request: async () => "approved" });
+const liveGate = () => ({ prepare: (_id, m) => ({ permissionMode: m }), live: () => true, rejected() {}, end() {}, endAll() {}, subscribe: () => () => {}, request: async () => "approved" });
 const msgs = async (store, id) => (await store.loadMessages(id, { limit: 100 })).messages;
 
 test("a turn streams to completion, sends the right body, and persists both sides", async () => {

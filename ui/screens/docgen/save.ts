@@ -27,7 +27,10 @@ const MAX_SUFFIX = 200;
 
 /** Documents are plain UTF-8, LF, one trailing newline. */
 export function normalizeDocument(text: string): string {
-  return text.replace(/\r\n?/g, "\n").replace(/\n*$/, "\n");
+  const t = text.replace(/\r\n?/g, "\n");
+  let e = t.length;
+  while (e > 0 && t[e - 1] === "\n") e--; // a regex `\n*$` is quadratic on newline runs mid-document
+  return `${t.slice(0, e)}\n`;
 }
 
 /** Creates `<dir>/<stem>.md`, or the first free `<stem>-N.md`. Never overwrites. */

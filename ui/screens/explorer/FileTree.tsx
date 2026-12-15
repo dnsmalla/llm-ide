@@ -39,7 +39,6 @@ export function FileTree({ controller, snap, active, onContextMenu, onDropMove, 
   const win = useMemo(() => windowRange(layout.count, scrollTop, viewport), [layout.count, scrollTop, viewport]);
   const rows = useMemo(() => rowsInRange(layout, win.start, win.end, tree), [layout, tree, win.start, win.end]);
 
-  // Viewport height.
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;

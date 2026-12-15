@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { HOME_CHOICES, readHome, SECTIONS, storeHome } from "@llmide/screens/shell";
 import { shellBus } from "../../shell/bus";
+import { describeError } from "../errors.ts";
 import { useEnv } from "../context.tsx";
 import type { SettingsHost } from "../host.ts";
 import { Button, ErrorText, NeedsHost, Switch } from "../ui.tsx";
@@ -50,10 +51,10 @@ export function TerminalToggle({ host }: { host: SettingsHost }) {
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
-    void getExtraPrefs?.().then((p) => { if (live) setOn(p.terminal); });
+    void getExtraPrefs?.().then((p) => { if (live) setOn(p.terminal); }, (e) => { if (live) setError(describeError(e)); });
     return () => { live = false; };
   }, [getExtraPrefs]);
   if (!getExtraPrefs || !setExtraPrefs) return <NeedsHost what="The Terminal switch" />;
-  if (on === null) return null;
+  if (on === null) return error ? <ErrorText text={error} /> : null;
   return <><Switch label="Terminal" checked={on} hint="Opens a shell inside the app after a native confirmation. Applies next launch." onChange={(v) => { setOn(v); setError(null); void setExtraPrefs({ terminal: v }).catch(() => { setOn(!v); setError("The host could not change the Terminal switch."); }); }} /><ErrorText text={error} /></>;
 }

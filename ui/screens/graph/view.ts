@@ -114,6 +114,7 @@ export class GraphView {
   static async create(o: ViewOptions): Promise<GraphView | null> {
     const v = new GraphView(o);
     const ok = await v.build();
+    if (!ok) v.dispose(); // stops the reveal timer the constructor may have started
     return ok ? v : null;
   }
 

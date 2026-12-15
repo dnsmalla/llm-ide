@@ -25,8 +25,6 @@ export interface BypassGate {
   rejected(chatId: string): void;
   end(chatId: string): void;
   endAll(): void;
-  /** Milliseconds until the chat's grant is believed to end (null when none), so the UI can re-render at that time. */
-  msLeft(chatId: string): number | null;
   subscribe(listener: () => void): () => void;
 }
 
@@ -79,7 +77,6 @@ export function createBypassGate(o: { confirmSigned: SignedConfirm; now?: () => 
     rejected(chatId) { if (entries.delete(chatId)) fire(); },
     end(chatId) { if (entries.delete(chatId)) fire(); },
     endAll() { if (entries.size > 0) { entries.clear(); fire(); } },
-    msLeft(chatId) { const e = liveEntry(chatId); return e && e.until !== null ? Math.max(0, e.until - now()) : null; },
     subscribe(l) { listeners.add(l); return () => listeners.delete(l); },
   };
 }

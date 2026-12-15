@@ -17,7 +17,7 @@ export default function RemoteDeployCard({ config }: { config: RemoteServerConfi
     bootstrap: (t) => host.remoteDeployBootstrap!(t),
     run: (t, id, c) => host.remoteDeployRun!(t, id, c),
     lock: (t) => host.remoteDeployLock!(t),
-    rollback: (t) => host.remoteDeployRollback!(t),
+    rollback: (t, f) => host.remoteDeployRollback!(t, f),
   } as DeployIo, () => config));
   const s = useStore(m);
   const [version, setVersion] = useState("");

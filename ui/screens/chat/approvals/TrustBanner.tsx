@@ -33,7 +33,11 @@ export function TrustBanner({ trust, core, onTrusted, nativeConfirm }: TrustBann
 
   // The notice moved to another folder while the dialog was open: what the user read no longer applies.
   useEffect(() => { if (dialogPath !== null && trust?.path !== dialogPath) { setDialogPath(null); setError(null); } }, [trust?.path, dialogPath]);
-  useEffect(() => { if (dialogPath !== null) cancel.current?.focus(); else opener.current?.focus(); }, [dialogPath]);
+  const prevDialog = useRef<string | null>(null);
+  useEffect(() => {
+    if (dialogPath !== null) cancel.current?.focus(); else if (prevDialog.current !== null) opener.current?.focus();
+    prevDialog.current = dialogPath;
+  }, [dialogPath]);
   if (!trust || shownTrustNotice(trust, dismissed) === null) return null;
   const held = withheld(trust);
   const conf = confirmationText(trust);

@@ -3,7 +3,6 @@
 // The add and import dialogs are exported so the screen's Add tab opens the same ones.
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { isImeKey, StatusBanner } from "@llmide/ui-kit";
-import type { ExtCore } from "./api.ts";
 import { healthKey, rowBadge } from "./health-model.ts";
 import { createLegacyApi, filterRows, HEALTH_KIND, LegacyModel, RELOAD_BUSY, type ClaudePluginRow, type LegacyKind, type LegacyRow, type LegacyState, type LlmSourceRow, type McpCatalogRow, type McpRow, type PluginRow } from "./legacy.ts";
 import { LegacyDetail } from "./LegacyDetail.tsx";
@@ -468,7 +467,6 @@ export function LegacyView({ model, initialHeight, revealer }: { model: LegacyMo
 }
 
 export { createLegacyApi };
-export type { ExtCore };
 
 /** Above the list: the filter, "select all shown", and the bulk switch for the ticked rows. */
 function LegacySelectionBar({ model, state, shown }: { model: LegacyModel; state: LegacyState; shown: readonly LegacyRow[] }): ReactNode {

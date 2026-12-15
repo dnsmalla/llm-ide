@@ -3,7 +3,7 @@
 // the rendered diff is capped in lines. Pure.
 
 export const SPLIT = /\r\n|\r|\n/;
-/** DP cells allowed for an exact diff (about 8 MB as Uint16 rows). */
+/** DP cells allowed for an exact diff (about 16 MB as Uint32 rows). */
 export const MAX_DP_CELLS = 4_000_000;
 export const PREVIEW_LINES = 3;
 export const MAX_DIFF_ROWS = 400;

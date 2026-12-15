@@ -16,6 +16,8 @@ export interface DirState {
   pages: Map<number, Entry[]>;
   loading: Set<number>;
   error: string | null;
+  /** Pages whose load failed: not asked for again (that would loop) until the folder is invalidated (Retry). */
+  failed?: Set<number>;
 }
 
 export interface TreeState {
@@ -75,6 +77,10 @@ export function buildLayout(state: TreeState, base = ""): Layout {
     const pageCount = Math.ceil(d.total / state.pageSize);
     for (let p = 0; p < pageCount; p++) {
       const page = d.pages.get(p);
+      if (!page && d.failed?.has(p)) {
+        push({ kind: "status", dir, depth, text: "error", message: d.error ?? undefined }, 1);
+        continue;
+      }
       if (!page) {
         push({ kind: "gap", dir, page: p, depth, count: Math.min(state.pageSize, d.total - p * state.pageSize) }, Math.min(state.pageSize, d.total - p * state.pageSize));
         continue;
@@ -158,7 +164,7 @@ export function pagesNeeded(rows: Row[], state: TreeState): { dir: string; page:
   for (const r of rows) {
     if (r.kind !== "gap") continue;
     const d = state.dirs.get(r.dir);
-    if (d?.loading.has(r.page)) continue;
+    if (d?.loading.has(r.page) || d?.failed?.has(r.page)) continue;
     const key = `${r.dir}\0${r.page}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -304,7 +310,9 @@ export function withPage(s: TreeState, dir: string, page: number, entries: Entry
   const loading = new Set(old.loading);
   loading.delete(page);
   const dirs = new Map(s.dirs);
-  dirs.set(dir, { total, pages, loading, error: null });
+  const failed = new Set(old.failed);
+  failed.delete(page);
+  dirs.set(dir, { total, pages, loading, error: null, failed });
   return { ...s, dirs };
 }
 
@@ -321,7 +329,7 @@ export function withError(s: TreeState, dir: string, page: number, message: stri
   const loading = new Set(old.loading);
   loading.delete(page);
   const dirs = new Map(s.dirs);
-  dirs.set(dir, { ...old, loading, error: message });
+  dirs.set(dir, { ...old, loading, error: message, failed: new Set(old.failed).add(page) });
   return { ...s, dirs };
 }
 

@@ -114,6 +114,7 @@ function LtaControl() {
   const [selected, setSelected] = useState<LtaMode | null>(null);
   const [pendingOff, setPendingOff] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
     void host.getLtaMode?.().then((m) => { if (live && isLtaMode(m)) setSelected(m); }, (e) => { if (live) setLoadError(describeError(e)); });
@@ -128,7 +129,8 @@ function LtaControl() {
     if (needsOffConfirm(selected, launch, m)) { setPendingOff(true); return; }
     setPendingOff(false);
     setSelected(m);
-    void host.setLtaMode!(m);
+    setSaveError(null);
+    host.setLtaMode!(m).catch((e) => { setSelected(selected); setSaveError(describeError(e)); });
   };
   return (
     <div className="st-stack">
@@ -139,12 +141,13 @@ function LtaControl() {
       </div>
       <p className="st-hint">{LTA_TEXT.explanation(selected)}</p>
       <p className="st-hint">{ltaRestartText(selected, launch)}</p>
+      <ErrorText text={saveError} />
       {pendingOff ? (
         <div className="st-dialog" role="alertdialog" aria-label={LTA_TEXT.offConfirmTitle}>
           <strong>{LTA_TEXT.offConfirmTitle}</strong>
           <p>{LTA_TEXT.offConfirmMessage}</p>
           <div className="st-row">
-            <Button tone="danger" onClick={() => { setPendingOff(false); setSelected("off"); void host.setLtaMode!("off"); }}>Turn off</Button>
+            <Button tone="danger" onClick={() => { setPendingOff(false); setSelected("off"); setSaveError(null); host.setLtaMode!("off").catch((e) => { setSelected(selected); setSaveError(describeError(e)); }); }}>Turn off</Button>
             <Button onClick={() => setPendingOff(false)}>Cancel</Button>
           </div>
         </div>

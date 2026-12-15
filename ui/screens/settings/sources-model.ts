@@ -2,7 +2,6 @@ import { hostErrorCode, hostErrorMessage } from "../../kit/src/host-error.ts";
 // Pure parts of the "Repositories" group: its fixed texts, and error codes turned into plain sentences.
 
 export const REPOS_TEXT = {
-  removeConfirm: "Remove this folder from the allow-list? Its files and history are untouched.",
   saveOnly:
     "Check token verifies the saved token against the provider without storing or showing it again.",
   cloneGap:

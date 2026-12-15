@@ -97,7 +97,6 @@ export function SearchPanel({ controller, focusSignal = 0, initialViewport = DEF
     return () => ro.disconnect();
   }, []);
 
-  // Keep the keyboard selection visible.
   useEffect(() => {
     const el = list.current;
     if (!el) return;

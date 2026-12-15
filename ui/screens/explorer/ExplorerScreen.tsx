@@ -302,6 +302,10 @@ export function ExplorerScreen({ active, projectRoot, mode, onOpenServerFolder, 
     void controller.refreshGit();
   };
   useEffect(() => shellBus.subscribe("project-changed", () => { void refreshAll(); }), [snap.tree]);
+  // Stable identity: ScmPanel rebuilds its controller (and loses the commit message / hunk selection) when this changes.
+  const refreshAllRef = useRef(refreshAll);
+  refreshAllRef.current = refreshAll;
+  const onScmFilesChanged = useCallback(() => void refreshAllRef.current(), []);
 
   /** Replace All: only the listed matches, each file checked against its listed positions (see replaceListedInFiles). */
   const replaceAllInSearch = useCallback(async (query: string, opts: SearchOptions, targets: ReplaceTarget[], replacement: string, preserveCase: boolean) => {
@@ -479,7 +483,7 @@ export function ExplorerScreen({ active, projectRoot, mode, onOpenServerFolder, 
                 projectRoot={projectRoot}
                 onOpenFile={(p) => void controller.openFile(p, false)}
                 onOpenDiff={(p) => void openDiff(p)}
-                onFilesChanged={() => void refreshAll()}
+                onFilesChanged={onScmFilesChanged}
                 serverFiles={serverFiles}
               />
             </Suspense>

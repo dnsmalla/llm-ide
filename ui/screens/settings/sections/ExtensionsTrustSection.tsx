@@ -2,6 +2,7 @@ import { useState } from "react";
 import { StatusBanner } from "@llmide/ui-kit";
 import { AllowlistModel, IGNORED_REASON, TRUST_CONSENT, TrustListModel, ceilingText } from "../trust-model.ts";
 import type { TrustApproval } from "../decoders.ts";
+import { describeError } from "../errors.ts";
 import { useEnv, useModel, useRefreshOnFocus, useStore } from "../context.tsx";
 import { Button, ErrorText, Field, NeedsHost } from "../ui.tsx";
 
@@ -10,6 +11,7 @@ export function TrustedFolders() {
   const { client, host } = useEnv();
   const m = useModel(() => new TrustListModel(client));
   const s = useStore(m);
+  const [pickError, setPickError] = useState<string | null>(null);
   useRefreshOnFocus(() => void m.load());
   // With a desktop host the final yes is a native dialog (fixed text naming the folder, default Cancel); a refusal keeps the folder untrusted.
   const confirmTrust = async (path: string) => {
@@ -25,9 +27,10 @@ export function TrustedFolders() {
       <p className="st-hint">Chats in a trusted folder start the MCP servers its .mcp.json defines. Each change is a click here; nothing is trusted automatically.</p>
       {!s.enforced ? <StatusBanner severity="warning" message="The operator turned the trust check off on this server, so every folder behaves as trusted." /> : null}
       <ErrorText text={s.error} />
+      <ErrorText text={pickError} />
       <div className="st-row">
         <Button label="Reload trusted folders" onClick={() => void m.load()} disabled={s.loading}>Reload</Button>
-        {host.pickFolder ? <Button onClick={() => void host.pickFolder!("Choose a folder to trust").then((p) => { if (p) m.addFolder(p); })}>Add folder...</Button> : <NeedsHost what="Choosing a folder" />}
+        {host.pickFolder ? <Button onClick={() => void host.pickFolder!("Choose a folder to trust").then((p) => { if (p) m.addFolder(p); }, (e) => setPickError(describeError(e)))}>Add folder...</Button> : <NeedsHost what="Choosing a folder" />}
       </div>
       {s.pendingTrust ? (
         <div className="st-dialog" role="alertdialog" aria-label={`Trust ${s.pendingTrust.path}`}>

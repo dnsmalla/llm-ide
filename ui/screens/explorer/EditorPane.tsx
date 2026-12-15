@@ -83,7 +83,6 @@ export function EditorPane({ controller, snap, loadEditor, editorRef, onCloseTab
     );
   }, [hasTabs, loadEditor, controller, editorRef, loadTry]);
 
-  // Dispose with the screen.
   useEffect(
     () => () => {
       editorRef.current?.dispose();
@@ -92,7 +91,6 @@ export function EditorPane({ controller, snap, loadEditor, editorRef, onCloseTab
     [editorRef],
   );
 
-  // Re-theme when the app theme changes.
   useEffect(() => {
     if (typeof MutationObserver === "undefined") return;
     const mo = new MutationObserver(() => editorRef.current?.retheme());

@@ -203,24 +203,30 @@ export function createVoice(synth: SynthLike | undefined = browserSpeech().synth
         const next = (i: number) => {
           const part = parts[i];
           if (mine !== token || part === undefined) { done(); return; }
+          let settled = false;
+          let timer: ReturnType<typeof setTimeout> | undefined;
           try {
             const u = new Utterance(part);
             if (chosen) u.voice = chosen;
             u.lang = chosen?.lang || "en-US";
             u.volume = Math.max(0, Math.min(1, volume / 100));
             // The engine's end or error moves on, and so does the watchdog: whichever comes first, once.
-            let settled = false;
             const advance = () => {
               if (settled) return;
               settled = true;
               clearTimeout(timer);
               next(i + 1);
             };
-            const timer = setTimeout(advance, PIECE_GRACE_MS + part.length * PIECE_PER_CHAR_MS);
+            timer = setTimeout(advance, PIECE_GRACE_MS + part.length * PIECE_PER_CHAR_MS);
             u.onend = advance;
             u.onerror = advance;
             synth.speak(u);
-          } catch { done(); }
+          } catch {
+            // speak() threw: the watchdog must not go on to speak the remaining pieces after the failure.
+            settled = true;
+            clearTimeout(timer);
+            done();
+          }
         };
         if (replacing) {
           // Cancelled after `settle` is set, so the old piece's end (some engines report it on cancel) cannot end this speak.

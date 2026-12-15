@@ -235,7 +235,12 @@ export function span(s: Schedule | null): { start: number | null; end: number | 
 export interface TimelineRange {
   start: number;
   days: number;
+  /** True when the far end was cut at MAX_TIMELINE_DAYS (the chart draws one node per day). */
+  clamped?: boolean;
 }
+
+/** About five years: a date typed far in the future must not mount a DOM node for every day up to it. */
+export const MAX_TIMELINE_DAYS = 1900;
 
 /** The visible range: every dated bar, padded, at least three weeks; today-centred when nothing is dated. */
 export function timelineRange(rows: readonly GanttRow[], today = localToday()): TimelineRange {
@@ -249,7 +254,8 @@ export function timelineRange(rows: readonly GanttRow[], today = localToday()): 
   if (!Number.isFinite(min) || !Number.isFinite(max)) return { start: today - 14, days: 45 }; // the Mac's empty range: 14 days back, 30 ahead
   const start = Math.min(min, today) - 3;
   const end = Math.max(max, today) + 3;
-  return { start, days: Math.max(21, end - start + 1) };
+  const days = Math.max(21, end - start + 1);
+  return days > MAX_TIMELINE_DAYS ? { start, days: MAX_TIMELINE_DAYS, clamped: true } : { start, days };
 }
 
 /** True for Saturday/Sunday (UTC day numbers; the chart's tint only). */
@@ -407,7 +413,7 @@ export function dependencyLines(rows: readonly GanttRow[], range: TimelineRange,
 /** The Mac draws at least a viewport of days (GanttView displayDays), so the grid never stops short of the right edge. */
 export function fillRange(range: TimelineRange, viewportWidth: number, dayWidth: number): TimelineRange {
   const days = Math.max(range.days, Math.ceil(viewportWidth / dayWidth));
-  return days === range.days ? range : { start: range.start, days };
+  return days === range.days ? range : { ...range, days };
 }
 
 /** The scrollLeft that puts today about a third in from the left of the viewport. */

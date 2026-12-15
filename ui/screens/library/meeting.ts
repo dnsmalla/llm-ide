@@ -75,17 +75,18 @@ function extractLists(summary: string): { rest: string; lists: Record<"actions" 
   let inFence = false;
   for (const line of lines) {
     if (/^\s*(```|~~~)/.test(line)) inFence = !inFence;
-    const h = !inFence ? /^##[ \t]+(.+?)[ \t]*$/.exec(line) : null;
+    const h = !inFence ? /^##[ \t]+([^\n]+)$/.exec(line) : null;
     if (h) {
-      const title = h[1]!;
+      const title = h[1]!.trimEnd();
       into = (Object.keys(LIST_HEADINGS) as (keyof typeof lists)[]).find((k) => LIST_HEADINGS[k].some((t) => t.toLowerCase() === title.toLowerCase())) ?? null;
       if (into) continue; // the heading moves to its own card
     } else if (!inFence && /^#{1,6}[ \t]/.test(line)) {
       into = null;
     }
     if (into) {
-      const b = /^[ \t]*[-*+][ \t]+(?:\[([ xX])\][ \t]+)?(.*\S)[ \t]*$/.exec(line);
-      if (b && lists[into].length < 1000) lists[into].push({ text: b[2]!, done: b[1] === undefined ? null : b[1] !== " " });
+      const b = /^[ \t]*[-*+][ \t]+(?:\[([ xX])\][ \t]+)?([^\n]*)$/.exec(line);
+      const bt = b?.[2]?.trimEnd();
+      if (b && bt && lists[into].length < 1000) lists[into].push({ text: bt, done: b[1] === undefined ? null : b[1] !== " " });
       continue; // non-bullet lines inside a list section are dropped with the section
     }
     kept.push(line);

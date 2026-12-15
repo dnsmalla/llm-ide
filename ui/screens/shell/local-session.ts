@@ -179,8 +179,11 @@ export async function forgetSavedLocalLogin(): Promise<void> {
  * refuses the forget, the sign-out still completes, and the failure is kept in `savedLoginForgetFailed` so the
  * Settings "Saved login" row shows it; the user can then forget the login there.
  */
+/** Marks an explicit sign-out made elsewhere (Settings), so a binder mid-restore does not sign the user back in. */
+export function noteExplicitSignOut(): void { signOutCount++; }
+
 export async function signOutExplicitly(): Promise<void> {
-  signOutCount++;
+  noteExplicitSignOut();
   await core.logout();
   clearSavedLoginRejected();
   setSavedLoginNote(null);

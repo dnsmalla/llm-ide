@@ -19,7 +19,7 @@ import type { ExtensionsApi } from "./api.ts";
 import { autoChecksOnOpen, healthKey, itemHasMcp, linkedSignal, withKey, withoutKey } from "./health-model.ts";
 import type { ActiveSummary, CatalogEntry, CatalogPage, CatalogSource, HealthResult, InstalledItem, ItemResult, UpdatePreview } from "./decoders.ts";
 import { ExtApiError, errorText, isRetryable } from "./errors.ts";
-import { consentLines, catalogNeverFetched, hasUpdate, orderKinds, outcomeText, refreshSummary, repairText, repoName, validateInstallPath, validateInstallUrl, type ConsentLine } from "./presentation.ts";
+import { consentLines, orderKinds, outcomeText, refreshSummary, repairText, repoName, validateInstallPath, validateInstallUrl, type ConsentLine } from "./presentation.ts";
 import { plural } from "../../../kit/src/format.ts";
 
 export type Tab = "installed" | "browse" | "install";
@@ -303,9 +303,6 @@ export class ExtensionsModel {
 
   item(id: string): InstalledItem | undefined {
     return this.state.items.find((i) => i.id === id);
-  }
-  get updateCount(): number {
-    return this.state.items.filter(hasUpdate).length;
   }
 
   private replace(item: InstalledItem): void {
@@ -893,9 +890,5 @@ export class ExtensionsModel {
       this.setBrowse({ refreshing: false });
       this.fail(e, { kind: "refresh" });
     }
-  }
-
-  get neverFetched(): boolean {
-    return catalogNeverFetched(this.state.browse.sources);
   }
 }

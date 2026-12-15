@@ -15,7 +15,20 @@ export function isMermaidLang(lang: string): boolean {
 }
 
 const FRONT_MATTER = /^\s*---[ \t]*\n[\s\S]*?\n---[ \t]*(?:\n|$)/;
-const DIRECTIVE = /%%\{[\s\S]*?\}%%/g;
+
+/** Removes every `%%{ ... }%%`. Scans with indexOf: a lazy regex rescans to the end for each unclosed opener (quadratic). */
+function stripDirectives(s: string, removed: string[]): string {
+  let out = "";
+  let i = 0;
+  for (;;) {
+    const a = s.indexOf("%%{", i);
+    const b = a < 0 ? -1 : s.indexOf("}%%", a + 3);
+    if (b < 0) return out + s.slice(i); // no closer after this opener means none after any later one
+    out += s.slice(i, a);
+    removed.push("directive");
+    i = b + 3;
+  }
+}
 const CLICK_LINE = /(^|;)[ \t]*(?:click|callback)[ \t][^\n;]*/gim;
 
 export function prefilterMermaid(raw: unknown): PrefilterResult {
@@ -32,10 +45,7 @@ export function prefilterMermaid(raw: unknown): PrefilterResult {
   // Fixpoint: removing one directive can splice the pieces of another together (`%%{in%%{x}%%it...}%%`).
   for (let i = 0; i < 20 && s.includes("%%{"); i += 1) {
     const before = s;
-    s = s.replace(DIRECTIVE, () => {
-      removed.push("directive");
-      return "";
-    });
+    s = stripDirectives(s, removed);
     if (s === before) {
       // Unterminated `%%{`: drop to the end of that line.
       s = s.replace(/%%\{[^\n]*/g, () => {
