@@ -17,7 +17,7 @@ process.env.LLMIDE_DB_PATH = tmpDb;
 const db = await import('../kb/db.mjs');
 const users = await import('../server/users.mjs');
 const { dispatchPlan } = await import('../agents/dispatcher.mjs');
-const { findMeetingPlanIssue, recordMeetingPlanIssue } = await import('../kb/issue-source-links.mjs');
+const { findMeetingPlanIssue, recordMeetingPlanIssue, claimMeetingPlanGroup } = await import('../kb/issue-source-links.mjs');
 const { runIssuesGenerate } = await import('../agents/tasks/issues-generate.mjs');
 let U;
 function reset() {
@@ -87,4 +87,18 @@ test('the new engine reuses an issue filed by the legacy dispatcher', async () =
   assert.equal(out.ok, true, JSON.stringify(out));
   assert.equal(creates, 0, 'the new engine must not create a second issue');
   assert.equal(updates, 1);
+});
+
+test('an in-flight Issue Generation claim blocks a legacy duplicate', async () => {
+  seed();
+  assert.equal(claimMeetingPlanGroup(U, 'github', 'octo/repo', 'plan1', 't1'), 'claimed');
+  const orig = globalThis.fetch;
+  let posts = 0;
+  globalThis.fetch = async () => { posts += 1; throw new Error('no provider call expected'); };
+  try {
+    const res = await dispatchPlan(U, { planId: 'plan1', target: 'github', taskIds: ['t1'], config: { repo: 'octo/repo', token: 't' } });
+    assert.equal(posts, 0);
+    assert.equal(res.results[0].status, 'skipped');
+    assert.match(res.results[0].reason, /in progress/);
+  } finally { globalThis.fetch = orig; }
 });

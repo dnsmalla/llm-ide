@@ -121,6 +121,21 @@ export function findMeetingPlanIssue(userId, provider, repo, planId, taskId) {
   return null;
 }
 
+/** Claim the shared meeting-plan group before a legacy provider call; returns 'claimed' | 'filed' | 'inflight'. */
+export function claimMeetingPlanGroup(userId, provider, repo, planId, taskId) {
+  const key = meetingPlanIssueKeys(provider, repo, planId, taskId).group;
+  return claimIssueLink(userId, key, {
+    now: new Date().toISOString(),
+    staleBefore: new Date(Date.now() - 5 * 60_000).toISOString(),
+    contentHash: null,
+  });
+}
+
+/** Release a legacy claim after a provider failure so either path can retry. */
+export function releaseMeetingPlanGroup(userId, provider, repo, planId, taskId) {
+  releaseIssueLink(userId, meetingPlanIssueKeys(provider, repo, planId, taskId).group);
+}
+
 /** Record a provider issue created by the legacy dispatcher so the shared engine cannot create it again. */
 export function recordMeetingPlanIssue(userId, provider, repo, planId, taskId, issueNumber, issueUrl) {
   const keys = meetingPlanIssueKeys(provider, repo, planId, taskId);
@@ -129,9 +144,8 @@ export function recordMeetingPlanIssue(userId, provider, repo, planId, taskId, i
   for (const key of [keys.task, keys.group]) {
     const row = findIssueLink(userId, key);
     if (row?.status === 'filed') continue;
-    if (row?.status === 'pending' && row.createdAt > staleBefore) continue;
-    if (row?.status === 'pending') claimIssueLink(userId, key, { now, staleBefore, contentHash: null });
-    else claimIssueLink(userId, key, { now, staleBefore, contentHash: null });
+    if (!row) claimIssueLink(userId, key, { now, staleBefore, contentHash: null });
+    else if (row.status === 'pending' && row.createdAt <= staleBefore) claimIssueLink(userId, key, { now, staleBefore, contentHash: null });
     completeIssueLink(userId, key, { issueNumber, issueUrl, contentHash: null });
   }
 }
