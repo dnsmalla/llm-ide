@@ -7,18 +7,37 @@
 .lv-panel{flex:1;min-height:0;min-width:0;overflow:auto}
 .lv-loading{margin:16px;color:var(--tok-color-text-muted)}
 
-/* Duet workspace header and premium tab strip. */
-.lv-duet-head{flex:none;display:flex;align-items:center;justify-content:space-between;gap:20px;padding:18px 20px 14px;background:radial-gradient(circle at 0 0,color-mix(in srgb,var(--tok-color-accent) 12%,transparent),transparent 42%),linear-gradient(180deg,color-mix(in srgb,var(--tok-color-surface2) 78%,transparent),transparent)}
-.lv-duet-brand{display:flex;align-items:center;gap:12px;min-width:0}
-.lv-duet-mark{flex:none;display:grid;place-items:center;width:38px;height:38px;border-radius:12px;background:linear-gradient(135deg,var(--tok-color-accent),color-mix(in srgb,var(--tok-color-accent) 55%,var(--tok-color-accent2)));color:var(--tok-color-body);font-size:18px;font-weight:800;letter-spacing:-.04em;box-shadow:0 8px 18px color-mix(in srgb,var(--tok-color-accent) 24%,transparent)}
-.lv-duet-eyebrow{margin:0 0 2px;color:var(--tok-color-accent);font-size:10px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
-.lv-duet-title{margin:0;color:var(--tok-color-text);font-size:20px;font-weight:720;letter-spacing:-.03em;line-height:1.15}
-.lv-duet-subtitle{margin:4px 0 0;color:var(--tok-color-text-muted);font-size:var(--st-fs-small);line-height:1.4}
-.lv-duet-tagline{flex:none;padding:6px 11px;border:1px solid var(--tok-color-border);border-radius:999px;color:var(--tok-color-text-muted);font-size:10px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
-.lv-tabs{gap:4px;padding:8px 16px;background:transparent}
-.lv-tab{display:inline-flex;align-items:center;gap:7px;min-height:32px;padding:0 14px;border:1px solid transparent;border-radius:999px;color:var(--tok-color-text-muted);font-weight:600}
-.lv-tab:hover{background:color-mix(in srgb,var(--tok-color-surface2) 80%,transparent);color:var(--tok-color-text)}
-.lv-tab[aria-selected="true"]{border-color:color-mix(in srgb,var(--tok-color-accent) 30%,var(--tok-color-border));background:var(--tok-color-surface);color:var(--tok-color-text);box-shadow:0 2px 8px color-mix(in srgb,var(--tok-color-text) 16%,transparent)}
-.lv-tab-icon{flex:none;opacity:.78}
-.lv-tab[aria-selected="true"] .lv-tab-icon{opacity:1;color:var(--tok-color-accent)}
-@media (max-width:900px){.lv-duet-tagline{display:none}.lv-duet-head{padding:14px 16px 10px}.lv-duet-title{font-size:18px}}
+/* Duet workspace: the Claude-Duet-style sidebar next to the main window. Tokens only, so both themes stay legible. */
+.lv-shell{display:grid;grid-template-columns:clamp(240px,19vw,300px) minmax(0,1fr);flex:1;min-height:0;min-width:0;background:var(--tok-color-surface)}
+.lv-sidebar{display:flex;flex-direction:column;gap:16px;min-height:0;min-width:0;padding:18px 12px 14px;border-right:1px solid var(--tok-color-border);background:color-mix(in srgb,var(--tok-color-surface2) 80%,var(--tok-color-accent4) 7%);overflow:hidden}
+.lv-sidebar-brand{display:flex;align-items:center;gap:11px;min-width:0;padding:0 8px}
+.lv-duet-mark{width:36px;height:36px;border-radius:11px;background:linear-gradient(135deg,var(--tok-color-accent4),color-mix(in srgb,var(--tok-color-accent4) 55%,var(--tok-color-accent2)));color:var(--tok-color-body);font-size:17px;box-shadow:0 6px 14px color-mix(in srgb,var(--tok-color-accent4) 22%,transparent)}
+.lv-duet-eyebrow{margin:0 0 2px;color:var(--tok-color-accent4);font-size:10px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
+.lv-duet-title{margin:0;color:var(--tok-color-text);font-size:20px;font-weight:720;letter-spacing:-.03em;line-height:1.1}
+.lv-duet-subtitle{margin:2px 0 0;color:var(--tok-color-text-muted);font-size:var(--st-fs-small);line-height:1.4}
+.lv-side-nav{display:flex;flex-direction:column;min-width:0}
+.lv-tabs{flex:none;display:flex;flex-direction:column;align-items:stretch;gap:2px;padding:0;border:0;background:transparent}
+.lv-tab{display:flex;align-items:center;justify-content:flex-start;gap:10px;width:100%;min-height:36px;padding:0 10px;border:1px solid transparent;border-radius:10px;background:none;color:var(--tok-color-text-muted);font:inherit;font-weight:600;text-align:left;cursor:pointer}
+.lv-tab:hover{background:color-mix(in srgb,var(--tok-color-surface) 62%,transparent);color:var(--tok-color-text)}
+.lv-tab[aria-selected="true"]{border-color:color-mix(in srgb,var(--tok-color-accent4) 28%,var(--tok-color-border));background:var(--tok-color-surface);color:var(--tok-color-text);box-shadow:0 1px 5px color-mix(in srgb,var(--tok-color-text) 12%,transparent)}
+.lv-tab-icon{flex:none;width:16px;height:16px;opacity:.78}
+.lv-tab[aria-selected="true"] .lv-tab-icon{opacity:1;color:var(--tok-color-accent4)}
+.lv-sessions{display:flex;flex-direction:column;gap:10px;min-height:0;flex:1 1 auto;overflow:hidden}
+.lv-sessions-head{display:flex;align-items:center;justify-content:space-between;padding:0 6px}
+.lv-sessions-title{font-size:10px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--tok-color-text-muted)}
+.lv-session-new{display:grid;place-items:center;width:24px;height:24px;border:0;border-radius:7px;background:transparent;color:var(--tok-color-text-muted);cursor:pointer}
+.lv-session-new:hover{background:color-mix(in srgb,var(--tok-color-surface) 64%,transparent);color:var(--tok-color-text)}
+.lv-session-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:3px;min-height:0;overflow-y:auto}
+.lv-session{display:flex;flex-direction:column;gap:2px;width:100%;padding:8px 10px;border:1px solid transparent;border-radius:10px;background:none;color:var(--tok-color-text);font:inherit;text-align:left;cursor:pointer}
+.lv-session:hover{background:color-mix(in srgb,var(--tok-color-surface) 62%,transparent)}
+.lv-session[aria-current="true"]{border-color:color-mix(in srgb,var(--tok-color-accent4) 24%,var(--tok-color-border));background:var(--tok-color-surface);box-shadow:0 1px 5px color-mix(in srgb,var(--tok-color-text) 12%,transparent)}
+.lv-session-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:600}
+.lv-session-meta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--tok-color-text-muted);font-size:10px}
+.lv-session-note{margin:0;padding:2px 6px;color:var(--tok-color-text-muted);font-size:11px;line-height:1.45}
+.lv-side-foot{margin-top:auto;padding:0 8px 2px}
+.lv-duet-tagline{display:block;padding:0;border:0;background:none;color:var(--tok-color-text-muted);font-size:10px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;white-space:nowrap}
+.lv-main{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--tok-color-surface)}
+.lv-panel{flex:1;min-height:0;min-width:0;overflow:auto;background:var(--tok-color-surface)}
+.lv-main .chat-screen{background:var(--tok-color-surface)}
+@media (max-width:1000px){.lv-shell{grid-template-columns:minmax(220px,236px) minmax(0,1fr)}.lv-sidebar{padding:14px 10px 12px;gap:12px}.lv-duet-title{font-size:18px}}
+@media (max-width:780px){.lv-shell{grid-template-columns:minmax(200px,216px) minmax(0,1fr)}.lv-sessions{display:none}.lv-duet-tagline{display:none}}

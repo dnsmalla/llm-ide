@@ -10,6 +10,7 @@ declare const __FEATURE_AUTO_TASKS__: boolean | undefined;
 // compiled without the auto_tasks feature: the status meeting runs through that feature's task route.
 const AgentMeeting = typeof __FEATURE_AUTO_TASKS__ === "undefined" || __FEATURE_AUTO_TASKS__ ? lazy(() => import("../meeting/index.tsx")) : null;
 const HubAgent = lazy(() => import("./HubAgent.tsx"));
+const HubSessions = lazy(() => import("./DuetSessions.tsx"));
 export default function Live({ active, projectRoot, mode }: SectionProps) {
   const deps = useMemo<LiveDeps>(() => ({ capture: createCaptureHost(), language: () => (globalThis.navigator?.language ?? "en").split("-")[0]!.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 35) || "en", openLibrary: () => shellBus.publish({ type: "goto-section", section: "library" }), onRecordingChange: setLiveRecording,
     onToggleRequest: (run) => {
@@ -40,16 +41,22 @@ export default function Live({ active, projectRoot, mode }: SectionProps) {
       />
     </Suspense>
   );
+  const sessionPanel = (openHub: () => void) => (
+    <Suspense fallback={<p className="lv-session-note" role="status">Loading sessions…</p>}>
+      <HubSessions onOpenHub={openHub} />
+    </Suspense>
+  );
   // NOTE: over SSH, Duet offers Agent meeting and Hub Agent. Meeting capture reads this Mac's meeting apps and writes
   // notes locally, which has no server counterpart (capture_* stay local-only in ssh_parity.rs).
   if (mode === "ssh") {
-    return <LiveTabs online={undefined} agent={agentOn ? agentPanel : null} hub={hubPanel} />;
+    return <LiveTabs online={undefined} agent={agentOn ? agentPanel : null} hub={hubPanel} sessions={sessionPanel} />;
   }
   return (
     <LiveTabs
       online={<LiveScreen active={active} deps={deps} />}
       agent={agentOn ? agentPanel : null}
       hub={hubPanel}
+      sessions={sessionPanel}
       onCaptureRequest={onCaptureRequest}
     />
   );

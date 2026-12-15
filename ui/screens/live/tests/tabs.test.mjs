@@ -70,3 +70,23 @@ test("without the agent meeting there is no Agent tab and Online is shown", () =
   assert.doesNotMatch(out, /id="lv-panel-online"[^>]*hidden/);
   assert.match(out, /capture screen/);
 });
+
+test("the Duet workspace uses a vertical sidebar with the mode tabs", () => {
+  const out = html(h(M.LiveTabs, {
+    online: online(),
+    agent: () => h("p", null, "agent body"),
+    hub: () => h("p", null, "hub body"),
+    sessions: () => h("p", { className: "session-test" }, "recent session"),
+  }));
+  assert.match(out, /class="lv-section lv-shell"/);
+  assert.match(out, /class="lv-sidebar"/);
+  assert.match(out, /aria-orientation="vertical"/);
+  assert.match(out, /class="lv-duet-title">Duet</);
+  assert.match(out, /class="session-test">recent session/);
+  assert.doesNotMatch(out, /class="lv-duet-head"/, "the old masthead is gone");
+});
+
+test("the sessions slot is only shown when Hub Agent is available", () => {
+  const out = html(h(M.LiveTabs, { online: online(), sessions: () => h("p", null, "recent session") }));
+  assert.doesNotMatch(out, /recent session/);
+});
