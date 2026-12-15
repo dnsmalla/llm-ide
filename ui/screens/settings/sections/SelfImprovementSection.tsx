@@ -116,7 +116,7 @@ export default function SelfImprovementSection() {
       ?? loaded.store.loops.find((l) => l.config.stages.some((s) => s.kind === "regressionSweep"));
     if (!target) throw new Error("No Regression loop exists in this project. Create one on the Loop page first.");
     shellBus.publish({ type: "run-loop", loopId: target.id });
-    return `Started “${target.name}”. Approve its command when the native dialog appears.`;
+    return `Started “${target.name}”. Its progress shows on the Loop page.`;
   });
   const reveal = (rel: string) => void run(async () => { await action?.run(rel); return null; });
   const problem = draft.title || draft.verify ? checkProblem(draft) : null;
