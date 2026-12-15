@@ -30,7 +30,8 @@ export function WorkspaceSection() {
             const next = id as (typeof HOME_CHOICES)[number];
             setHome(next);
             storeHome(next);
-            setHomeSaved(true);
+            // storeHome swallows a storage failure; say "saved" only when the choice reads back.
+            setHomeSaved(readHome() === next);
           }}
         >
           {SECTIONS.filter((s) => (HOME_CHOICES as readonly string[]).includes(s.id)).map((s) => (
