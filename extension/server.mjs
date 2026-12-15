@@ -593,7 +593,12 @@ const isSelfHealRoute = (url) => { const p = String(url || '').split('?')[0]; re
 //          path when the desktop spawned the core (403 HOST_APPROVAL_REQUIRED otherwise). Other cores and untrust are unchanged.
 //   v183 — additive (no new route). POST /kb/project/install-skills answers 404 { error: { code: 'PYTHON_MISSING', message } } when the kit's installer cannot run because python3 is not installed where the core runs (it was a 500 INSTALL_FAILED with the shell's text). The Settings client words it; nothing else changes.
 //   v184 — additive: POST /kb/loop/agent-run accepts `provider: "custom:cat-<id>"` (a provider-catalog connection). The Loop or Factory step runs through the multi-provider adapter (llm_agent/adapter/loop-turn.mjs) on that connection, metered under it. An older server answers 400 PROVIDER_NOT_AGENT_CAPABLE for it. No route is added.
-const SERVER_API_VERSION = 184;
+//   v185 — additive: GET /auth/me/cli-status?provider=gitlab|github[&gitlabBaseUrl=] answers { tool, host, installed, signedIn,
+//          canInstall, installHint, available } for glab/gh where the core runs; POST /auth/me/cli-setup { provider,
+//          gitlabBaseUrl? } (class install; 403 CLI_SETUP_UNAVAILABLE on a shared core) runs `brew install <tool>` on a Mac
+//          when it is missing, then signs it in with the saved vault token (stdin only) and answers { status, install,
+//          cliLogin }. An older server answers 404 and the Settings button stays hidden.
+const SERVER_API_VERSION = 185;
 // Every endpoint this server can serve. ENDPOINTS (below) is what /health
 // advertises: this list minus the paths of features LLMIDE_FEATURES disabled.
 const ALL_ENDPOINTS = [

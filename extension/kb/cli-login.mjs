@@ -49,3 +49,28 @@ export function setCliLoginMarker(userId, marker) {
 export function countAccounts() {
   return getDb().prepare("SELECT COUNT(*) AS n FROM users WHERE id != 'legacy'").get().n;
 }
+
+const TOKEN_HOST_FLAG = 'cli.gitlab-token-host';
+
+/**
+ * The GitLab host the saved `gitlab.token` belongs to, recorded when the token is saved. The Settings "Set up glab"
+ * button signs glab in for THIS host only, never for a host a later request names (it would carry the vault token there).
+ * @param {string} userId
+ * @returns {string | null}
+ */
+export function getGitlabTokenHost(userId) {
+  requireUser(userId);
+  const row = getDb().prepare('SELECT value FROM user_flags WHERE user_id = ? AND flag = ?').get(userId, TOKEN_HOST_FLAG);
+  return typeof row?.value === 'string' && row.value ? row.value : null;
+}
+
+/** Records (or with null, forgets) the host of the saved GitLab token. */
+export function setGitlabTokenHost(userId, host) {
+  requireUser(userId);
+  const db = getDb();
+  if (!host) { db.prepare('DELETE FROM user_flags WHERE user_id = ? AND flag = ?').run(userId, TOKEN_HOST_FLAG); return; }
+  db.prepare(`
+    INSERT INTO user_flags (user_id, flag, value) VALUES (?, ?, ?)
+    ON CONFLICT(user_id, flag) DO UPDATE SET value = excluded.value, set_at = datetime('now')
+  `).run(userId, TOKEN_HOST_FLAG, String(host));
+}

@@ -13,7 +13,7 @@ import {
   changePassword, findUserById, hostSession, login, sessionForUserId, logout, logoutAll, refreshSession, registerUser,
   createPasswordResetToken, consumePasswordResetToken, selfRegistrationOpen,
 } from './users.mjs';
-import { listSecretKeys, setSecret, VAULT_KEYS, isVaultError, isUserSettableVaultKey } from './vault.mjs';
+import { getSecret, listSecretKeys, setSecret, VAULT_KEYS, isVaultError, isUserSettableVaultKey } from './vault.mjs';
 import {
   pkcePair, buildAuthUrl, exchangeCode, fetchEmailAddress,
   putState, getState, completeState, takeStatus,
@@ -36,7 +36,7 @@ import { assertDeletable, consumeInvite, getMember, peekInvite, permittedClasses
 import { persistTeamYaml } from '../kb/team-yaml.mjs';
 import { listProjectsForUser, repoRootRefusal } from '../kb/projects.mjs';
 import { enforceRouteAuthority } from './route-authority.mjs';
-import { signInCli, signOutCli } from './cli-login.mjs';
+import { cliSetupMode, cliStatus, installCli, rememberGitlabTokenHost, savedTokenBase, signInCli, signOutCli } from './cli-login.mjs';
 import { verifyBusHostProof } from '../core/host-approval.mjs';
 import { currentCloneRedeemKey, isCloneRedeemServerMode, isLocalCoreRequest, redeemKeyMatches } from './clone-redeem-key.mjs';
 import { issuePairCode, redeemPairCode } from './pair-codes.mjs';
@@ -52,6 +52,7 @@ const CLI_PROVIDER_BY_KEY = Object.freeze({ 'gitlab.token': 'gitlab', 'github.to
 async function cliLoginForTokenSave(userId, body, value) {
   const provider = CLI_PROVIDER_BY_KEY[body.key];
   if (!provider) return null;
+  if (provider === 'gitlab') rememberGitlabTokenHost(userId, body.gitlabBaseUrl, Boolean(value));
   try {
     return value
       ? await signInCli({ userId, provider, token: value, gitlabBaseUrl: body.gitlabBaseUrl })
@@ -101,6 +102,8 @@ export function isAuthRoute(url) {
       || path === '/auth/me/delete'
       || path === '/auth/me/password'
       || path === '/auth/me/secrets'
+      || path === '/auth/me/cli-status'
+      || path === '/auth/me/cli-setup'
       || path === '/auth/me/audit'
       || path === '/auth/me/repos'
       || path === '/auth/me/prefs'
@@ -935,6 +938,54 @@ export async function handleAuth(req, res, { db, logger, requestId }) {
       safeAudit(db, { userId: req.user.id, requestId, ip, userAgent: ua, action: 'auth.password_change', outcome: 'failure', detail: { error: err.code } });
       send(res, err.status || 400, { error: { code: err.code || 'VALIDATION_FAILED', message: err.message } });
     }
+    return;
+  }
+
+  // Settings → Repositories: is glab / gh installed and signed in where this core runs, and set it up (server/cli-login.mjs).
+  if (method === 'GET' && url.split('?')[0] === '/auth/me/cli-status') {
+    const q = new URL(url, 'http://127.0.0.1').searchParams;
+    const provider = q.get('provider');
+    if (provider !== 'gitlab' && provider !== 'github') { send(res, 400, { error: { code: 'VALIDATION_FAILED', message: 'provider must be gitlab or github' } }); return; }
+    // The saved token's host, never one from the request (see savedTokenBase); unknown → gitlab.com for the status only.
+    const status = await cliStatus({ provider, gitlabBaseUrl: savedTokenBase(req.user.id, provider) ?? '' });
+    send(res, 200, { ...status, available: cliSetupMode() === 'on' });
+    return;
+  }
+
+  if (method === 'POST' && url === '/auth/me/cli-setup') {
+    let body;
+    try { body = await readJson(req, bodyLimit); }
+    catch (err) { send(res, 400, { error: { code: 'VALIDATION_FAILED', message: err.message } }); return; }
+    const provider = body?.provider;
+    if (provider !== 'gitlab' && provider !== 'github') { send(res, 400, { error: { code: 'VALIDATION_FAILED', message: 'provider must be gitlab or github' } }); return; }
+    // A shared core never installs or signs in a CLI: one OS login would carry one member's token for everyone.
+    if (cliSetupMode() !== 'on') {
+      send(res, 403, { error: { code: 'CLI_SETUP_UNAVAILABLE', message: 'Signing in gh/glab is turned off on this core, or the core is shared. Set it up by hand where the core runs.' } });
+      return;
+    }
+    // Only the host the saved token was saved for: a host named by the request would receive the vault token.
+    // null = unknown (token saved by an older build): status for gitlab.com, install allowed, sign-in refused.
+    const savedBase = savedTokenBase(req.user.id, provider);
+    const gitlabBaseUrl = savedBase ?? '';
+    let status = await cliStatus({ provider, gitlabBaseUrl });
+    let install = null;
+    if (!status.installed) {
+      install = await installCli({ provider });
+      safeAudit(db, { userId: req.user.id, requestId, ip, userAgent: ua, action: 'auth.cli_install', resource: status.tool, outcome: install.ok ? 'success' : 'failure', detail: {} });
+      status = await cliStatus({ provider, gitlabBaseUrl });
+    }
+    let cliLogin = null;
+    if (status.installed && !status.signedIn && savedBase === null) {
+      cliLogin = { provider, status: 'failed', message: 'Save the GitLab token again so the app knows which GitLab it belongs to, then press the button.' };
+    } else if (status.installed && !status.signedIn) {
+      let token = null;
+      try { token = getSecret(db, req.user.id, provider === 'gitlab' ? 'gitlab.token' : 'github.token'); } catch { token = null; }
+      cliLogin = token
+        ? await signInCli({ userId: req.user.id, provider, token, gitlabBaseUrl })
+        : { provider, status: 'failed', message: `Save a ${provider === 'gitlab' ? 'GitLab' : 'GitHub'} token first, then press the button again.` };
+      status = await cliStatus({ provider, gitlabBaseUrl });
+    }
+    send(res, 200, { status: { ...status, available: true }, install, cliLogin });
     return;
   }
 

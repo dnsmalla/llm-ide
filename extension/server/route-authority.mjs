@@ -204,6 +204,7 @@ export const ROUTE_POLICY = Object.freeze([
     '/auth/me/mcp-plugins',
     '/auth/me/mcp-plugins/catalog',
     '/auth/me/plugins',
+    '/auth/me/cli-status',
     '/auth/me/prefs',
     '/auth/me/repos',
     '/auth/me/secrets',
@@ -463,6 +464,7 @@ export const ROUTE_POLICY = Object.freeze([
   ]),
   ...rules('install', 'POST', [
     '/auth/me/claude-plugins/import',
+    '/auth/me/cli-setup',
     '/auth/me/claude-plugins/update',
     '/auth/me/codex-plugins/import',
     '/auth/me/extensions/catalog/refresh',

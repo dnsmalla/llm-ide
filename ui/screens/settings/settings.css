@@ -231,3 +231,8 @@ textarea.st-input { padding: var(--st-gap-2) var(--st-gap-3); }
 .st-group-body > :not(.st-panels, .st-panel, .st-error) { padding: var(--st-gap-4); border: 1px solid var(--tok-color-border); border-radius: var(--st-r); background: color-mix(in srgb, var(--tok-color-surface2) 55%, transparent); }
 /* Inside a group a note is a block of the form, not a page banner: full width, no auto-centring. */
 .st-group .st-note { margin: 0; max-width: none; }
+/* An inline text link inside a sentence (e.g. "No token yet? Create a token"). */
+.st-link { padding: 0; border: 0; background: none; color: var(--tok-color-accent); font: inherit; text-decoration: underline; cursor: pointer; }
+.st-link:focus-visible { outline: 2px solid var(--tok-color-accent); outline-offset: 2px; border-radius: 2px; }
+/* Small muted text that is NOT help (it stays when help is hidden): e.g. the "Create a token" link line. */
+.st-aside { color: var(--tok-color-text-muted); font-size: var(--st-fs-small); }

@@ -39,6 +39,7 @@ import { repoKeyOf } from "../../../kit/src/repo.ts";
 import { cliLoginNoteOf, type CliLoginNote } from "../cli-login-note.ts";
 import { forgetFacts, sshServerName, tokenPageUrl, type TokenFacts } from "../repo-token-help.ts";
 import { Button, ErrorText, Form, Panels } from "../ui.tsx";
+import { CliSetupRow } from "./CliSetupRow.tsx";
 import { SshTokenNote, TokenCheckResult, TokenPermissionsBox } from "./TokenHelp.tsx";
 import { plural } from "../../../kit/src/format.ts";
 
@@ -67,6 +68,8 @@ export default function RepositoriesSection() {
   const [status, setStatus] = useState<string | null>(null);
   // What the core did with the command-line tool on the last Save / Clear token (null: nothing to say).
   const [cliNote, setCliNote] = useState<CliLoginNote | null>(null);
+  // Bumped after a token save or clear: the glab / gh row reads its status again.
+  const [cliRefresh, setCliRefresh] = useState(0);
   const [draft, setDraft] = useState("");
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -197,6 +200,7 @@ export default function RepositoriesSection() {
       setDraft("");
       setVisible(false);
       setCliNote(cliLoginNoteOf(body));
+      setCliRefresh((n) => n + 1);
       setStatus(gitCredentialStatus(true, await storeGitCredential(value), provider.id, tokenHost));
       // Kept on this Mac too, so the next core this app connects to (local or SSH) gets it without pasting again.
       // A failure is shown: a stale keychain copy would later be restored into a fresh core.
@@ -248,6 +252,7 @@ export default function RepositoriesSection() {
       setFacts((f) => forgetFacts(f, provider.id));
       setDraft("");
       setCliNote(cliLoginNoteOf(body));
+      setCliRefresh((n) => n + 1);
       setStatus(gitCredentialStatus("cleared", await eraseGitCredential(), provider.id, tokenHost));
     } catch (e) {
       setError(sourcesError(e));
@@ -457,11 +462,13 @@ export default function RepositoriesSection() {
               {connected ? <Button tone="danger" disabled={busy || checking} onClick={() => void clearToken()}>Clear token</Button> : null}
             </div>
             {connected && !checkSupported ? <span className="st-hint">{CHECK_URL_HINT}</span> : null}
-            {tokenUrl ? <Button onClick={() => void openTokenPage()}>Create a token</Button> : null}
+            <CliSetupRow provider={provider.id} hasToken={connected} refreshKey={cliRefresh} />
             {ssh ? <SshTokenNote server={sshServer} /> : null}
             <span className="st-hint">
               Stored write-only in the core vault; the saved value is never shown again. {REPOS_TEXT.saveOnly}
             </span>
+            {/* Owner decision 2026-12-15: the glab button took this button's place; the token page stays one click away. */}
+            {tokenUrl ? <span className="st-aside">No token yet? <button type="button" className="st-link" onClick={() => void openTokenPage()}>Create a token</button></span> : null}
           </label>
         </Form>
         {secretsError ? <p className="st-error" role="alert">{secretsError}</p> : null}

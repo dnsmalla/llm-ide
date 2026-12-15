@@ -11,9 +11,10 @@
 //   - A shared core (remote, hub, or a local core with two or more accounts: one OS login for the CLI) never signs
 //     in, unless the operator sets LLMIDE_CLI_LOGIN=1; otherwise one member's token would reach every member's agent.
 //   - A failure is a short note for the UI, never an error: saving the token must not fail because of the CLI.
+import fs from 'node:fs';
 import { runGrouped, sanitizedEnv } from '../core/process-group.mjs';
 import { config as serverConfig } from '../core/config.mjs';
-import { countAccounts, getCliLoginMarker, setCliLoginMarker } from '../kb/cli-login.mjs';
+import { countAccounts, getCliLoginMarker, getGitlabTokenHost, setCliLoginMarker, setGitlabTokenHost } from '../kb/cli-login.mjs';
 
 // Limit for one CLI call.
 export const CLI_TIMEOUT_MS = 15_000;
@@ -266,4 +267,93 @@ export async function signOutCli({ userId, provider }, deps = {}) {
   if (out.ok && out.gone) return null;
   if (out.ok) return note(provider, 'signed_out', `Also signed out of ${plan.label} for ${host}.`);
   return note(provider, 'failed', `Could not sign out of ${plan.label} for ${host}: ${out.reason}.`);
+}
+
+// ---- Settings → Repositories "Set up glab / gh" ------------------------------------------------------------------
+// The button shows whether the CLI exists and is signed in where the core runs, installs it with Homebrew on a Mac
+// (owner decision 2026-12-15: Homebrew only; elsewhere the user gets the install command), then signs it in with the
+// token already saved in the vault through signInCli above (stdin only, same rules).
+
+// A cold `brew install` (formula download, dependencies) can take minutes.
+export const INSTALL_TIMEOUT_MS = 10 * 60_000;
+const BREW_PATHS = ['/opt/homebrew/bin/brew', '/usr/local/bin/brew'];
+const INSTALL_DOCS = { glab: 'https://gitlab.com/gitlab-org/cli#installation', gh: 'https://cli.github.com' };
+
+/** Homebrew's absolute path on a Mac, else null (no other installer is run). */
+export function brewPath({ platform = process.platform, exists = fs.existsSync } = {}) {
+  if (platform !== 'darwin') return null;
+  return BREW_PATHS.find((p) => exists(p)) ?? null;
+}
+
+/**
+ * Whether the CLI for `provider` is installed and signed in for its host, where the core runs. Never throws.
+ * @returns {Promise<{ tool: string, host: string | null, installed: boolean, signedIn: boolean, canInstall: boolean, installHint: string } | null>}
+ */
+export async function cliStatus({ provider, gitlabBaseUrl }, deps = {}) {
+  const plan = planFor(provider, gitlabBaseUrl);
+  if (!plan) return null;
+  const run = deps.run ?? runGrouped;
+  const env = cliChildEnv(deps.processEnv ?? process.env);
+  const timeoutMs = deps.timeoutMs ?? CLI_TIMEOUT_MS;
+  const canInstall = brewPath(deps.brew) !== null;
+  const installHint = canInstall
+    ? `brew install ${plan.tool}`
+    : `Install ${plan.label} where the core runs (${INSTALL_DOCS[plan.tool]}), then press the button again.`;
+  const base = { tool: plan.label, host: plan.host, canInstall, installHint };
+  const version = await runCli(run, plan.tool, ['--version'], { timeoutMs, env });
+  const installed = !version.error && !version.result.aborted && version.result.code === 0;
+  if (!installed || !plan.host) return { ...base, installed, signedIn: false };
+  const status = await runCli(run, plan.tool, plan.statusArgs(plan.host), { timeoutMs, env });
+  return { ...base, installed, signedIn: !status.error && !status.result.aborted && status.result.code === 0 };
+}
+
+/**
+ * `brew install <tool>` on a Mac. Never throws.
+ * @returns {Promise<{ ok: boolean, message: string }>}
+ */
+// One install per tool at a time: a double click or a retried request waits for the running brew instead of starting
+// a second one against Homebrew's lock.
+const installing = new Map();
+
+export function installCli({ provider }, deps = {}) {
+  const plan = planFor(provider, undefined);
+  if (!plan) return Promise.resolve({ ok: false, message: 'Unknown provider.' });
+  const running = installing.get(plan.tool);
+  if (running) return running;
+  const job = runInstall(plan, deps).finally(() => installing.delete(plan.tool));
+  installing.set(plan.tool, job);
+  return job;
+}
+
+async function runInstall(plan, deps) {
+  const brew = brewPath(deps.brew);
+  if (!brew) return { ok: false, message: `Homebrew was not found, so ${plan.label} was not installed. Install it from ${INSTALL_DOCS[plan.tool]}.` };
+  const run = deps.run ?? runGrouped;
+  // No auto-update: installing one formula must not upgrade every other package of the user's Homebrew.
+  const env = { ...cliChildEnv(deps.processEnv ?? process.env), HOMEBREW_NO_AUTO_UPDATE: '1', HOMEBREW_NO_INSTALL_UPGRADE: '1' };
+  const out = await runCli(run, brew, ['install', plan.tool], { timeoutMs: deps.installTimeoutMs ?? INSTALL_TIMEOUT_MS, env });
+  if (out.error) return { ok: false, message: `Could not start Homebrew to install ${plan.label}.` };
+  if (out.result.aborted) return { ok: false, message: `Installing ${plan.label} took longer than ${Math.round((deps.installTimeoutMs ?? INSTALL_TIMEOUT_MS) / 60_000)} minutes and was stopped.` };
+  if (out.result.code !== 0) return { ok: false, message: `brew install ${plan.tool} failed (exit ${out.result.code}).` };
+  return { ok: true, message: `Installed ${plan.label} with Homebrew.` };
+}
+
+/** The sign-in mode of this core for the Settings button: only 'on' may install or sign in. */
+export function cliSetupMode(env = process.env) {
+  return cliLoginMode(env, { ...serverConfig, accounts: countAccounts() });
+}
+
+/**
+ * The GitLab base the saved token belongs to, for the Settings button: recorded at token save, else the host the app
+ * already signed glab in for. null: unknown (a token saved by an older build), and the button must not guess.
+ * GitHub is always github.com.
+ */
+export function savedTokenBase(userId, provider, store = { getHost: getGitlabTokenHost, getMarker: getCliLoginMarker }) {
+  if (provider === 'github') return '';
+  try { return store.getHost(userId) ?? store.getMarker(userId).glab ?? null; } catch { return null; }
+}
+
+/** Records the token's GitLab host on save, forgets it on clear. Never throws (the save must not fail on it). */
+export function rememberGitlabTokenHost(userId, gitlabBaseUrl, saved) {
+  try { setGitlabTokenHost(userId, saved ? gitlabHostOf(gitlabBaseUrl) : null); } catch { /* best effort */ }
 }

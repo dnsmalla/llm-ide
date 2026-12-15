@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runGrouped } from '../core/process-group.mjs';
-import { cliLoginMode, gitlabHostOf, signInCli, signOutCli } from '../server/cli-login.mjs';
+import { brewPath, cliLoginMode, cliStatus, gitlabHostOf, installCli, signInCli, signOutCli } from '../server/cli-login.mjs';
 
 // This file injects its own runner, so the step is explicitly on here (the shared test setup sets it off by default).
 process.env.LLMIDE_CLI_LOGIN = '1';
@@ -449,4 +449,78 @@ test('empty config-folder variables are not copied', async () => {
   for (const call of calls) {
     for (const key of CONFIG_KEYS) assert.ok(!(key in call.opts.env), `${key} must be absent`);
   }
+});
+
+// ---- Settings → Repositories "Set up glab" (cliStatus / installCli / brewPath) ----
+
+/** A runner answering by argv: `--version` and `auth status` from the given codes; ENOENT when not installed. */
+function cliRunner({ installed = true, signedIn = false, brewCode = 0 } = {}) {
+  const calls = [];
+  const run = async (tool, args, opts) => {
+    calls.push({ tool, args, env: opts.env });
+    if (tool.endsWith('/brew')) return { code: brewCode, signal: null, stdout: '', stderr: '', aborted: false };
+    if (!installed) throw Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' });
+    if (args[0] === '--version') return { code: 0, signal: null, stdout: 'glab 1.0', stderr: '', aborted: false };
+    if (args[0] === 'auth' && args[1] === 'status') return { code: signedIn ? 0 : 1, signal: null, stdout: '', stderr: '', aborted: false };
+    return { code: 0, signal: null, stdout: '', stderr: '', aborted: false };
+  };
+  return { run, calls };
+}
+const MAC_BREW = { platform: 'darwin', exists: (p) => p === '/opt/homebrew/bin/brew' };
+const LINUX = { platform: 'linux', exists: () => true };
+
+test('brewPath: Homebrew only on a Mac, never another installer', () => {
+  assert.equal(brewPath(MAC_BREW), '/opt/homebrew/bin/brew');
+  assert.equal(brewPath(LINUX), null);
+  assert.equal(brewPath({ platform: 'darwin', exists: () => false }), null);
+});
+
+test('cliStatus: missing, installed but signed out, signed in for the GitLab host', async () => {
+  const missing = await cliStatus({ provider: 'gitlab', gitlabBaseUrl: '' }, { run: cliRunner({ installed: false }).run, brew: MAC_BREW });
+  assert.deepEqual({ i: missing.installed, s: missing.signedIn, c: missing.canInstall, h: missing.installHint }, { i: false, s: false, c: true, h: 'brew install glab' });
+  const out = cliRunner({ signedIn: false });
+  const signedOut = await cliStatus({ provider: 'gitlab', gitlabBaseUrl: 'https://git.example.com' }, { run: out.run, brew: LINUX });
+  assert.equal(signedOut.installed, true);
+  assert.equal(signedOut.signedIn, false);
+  assert.equal(signedOut.canInstall, false);
+  assert.match(signedOut.installHint, /gitlab\.com\/gitlab-org\/cli/);
+  assert.deepEqual(out.calls[1].args, ['auth', 'status', '--hostname', 'git.example.com']);
+  const inn = await cliStatus({ provider: 'github' }, { run: cliRunner({ signedIn: true }).run, brew: LINUX });
+  assert.equal(inn.tool, 'gh');
+  assert.equal(inn.signedIn, true);
+});
+
+test('installCli: brew install <tool> without auto-update, never on Linux, failure is a note', async () => {
+  const ok = cliRunner();
+  assert.deepEqual(await installCli({ provider: 'gitlab' }, { run: ok.run, brew: MAC_BREW }), { ok: true, message: 'Installed glab with Homebrew.' });
+  assert.equal(ok.calls[0].tool, '/opt/homebrew/bin/brew');
+  assert.deepEqual(ok.calls[0].args, ['install', 'glab']);
+  assert.equal(ok.calls[0].env.HOMEBREW_NO_AUTO_UPDATE, '1');
+  const linux = cliRunner();
+  const refused = await installCli({ provider: 'gitlab' }, { run: linux.run, brew: LINUX });
+  assert.equal(refused.ok, false);
+  assert.equal(linux.calls.length, 0);
+  const failed = await installCli({ provider: 'github' }, { run: cliRunner({ brewCode: 1 }).run, brew: MAC_BREW });
+  assert.deepEqual(failed, { ok: false, message: 'brew install gh failed (exit 1).' });
+});
+
+test('savedTokenBase: the host recorded with the token, else the app-made login, else unknown; GitHub needs none', async () => {
+  const { savedTokenBase } = await import('../server/cli-login.mjs');
+  const store = (host, marker = {}) => ({ getHost: () => host, getMarker: () => marker });
+  assert.equal(savedTokenBase('u', 'gitlab', store('git.example.com', { glab: 'gitlab.com' })), 'git.example.com');
+  assert.equal(savedTokenBase('u', 'gitlab', store(null, { glab: 'gitlab.com' })), 'gitlab.com');
+  assert.equal(savedTokenBase('u', 'gitlab', store(null)), null);
+  assert.equal(savedTokenBase('u', 'github', store(null)), '');
+});
+
+test('installCli: a second request for the same tool waits for the running install instead of starting brew again', async () => {
+  let release;
+  const calls = [];
+  const run = (tool, args) => { calls.push(args); return new Promise((r) => { release = () => r({ code: 0, signal: null, stdout: '', stderr: '', aborted: false }); }); };
+  const first = installCli({ provider: 'gitlab' }, { run, brew: { platform: 'darwin', exists: (p) => p === '/opt/homebrew/bin/brew' } });
+  const second = installCli({ provider: 'gitlab' }, { run, brew: { platform: 'darwin', exists: (p) => p === '/opt/homebrew/bin/brew' } });
+  await new Promise((r) => setImmediate(r));
+  release();
+  assert.deepEqual(await first, await second);
+  assert.equal(calls.length, 1);
 });
