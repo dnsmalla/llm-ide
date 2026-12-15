@@ -31,7 +31,10 @@ function fmtDate(s: string | null | undefined): string {
 
 export default function UserAccountSettings(): JSX.Element {
   // Not useSession(): its boot effect refreshes (rotates) the token on every mount.
-  const logout = async () => { await apiLogout(false); clearSession(); };
+  const logout = async () => {
+    await apiLogout(false);
+    clearSession();
+  };
   const [me, setMe] = useState<GetAuthMeResponse200 | null>(null);
   const [error, setError] = useState<string | null>(null);
 

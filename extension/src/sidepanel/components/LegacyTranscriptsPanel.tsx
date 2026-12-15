@@ -97,7 +97,8 @@ export default function LegacyTranscriptsPanel() {
                   onChange={() => toggle(t.id)}
                   aria-label={`Select ${t.meetingTitle || 'Untitled meeting'}`}
                 />{' '}
-                {t.meetingTitle || 'Untitled meeting'} · {(typeof t.date === 'string' ? t.date : '').split('T')[0]} · {lines} lines
+                {t.meetingTitle || 'Untitled meeting'} · {(typeof t.date === 'string' ? t.date : '').split('T')[0]} ·{' '}
+                {lines} lines
               </label>
             </li>
           );
