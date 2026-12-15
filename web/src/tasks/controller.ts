@@ -135,7 +135,6 @@ export function createTasksController(link: HostLink, opts: TasksControllerOptio
   return {
     getState: () => state,
     subscribe: (fn: () => void) => { subs.add(fn); return () => { subs.delete(fn); }; },
-    isPolling: () => timer !== null,
 
     async load(): Promise<void> {
       const mine = ++loadSeq;
@@ -199,4 +198,3 @@ export function createTasksController(link: HostLink, opts: TasksControllerOptio
     pollOnce,
   };
 }
-export type TasksController = ReturnType<typeof createTasksController>;

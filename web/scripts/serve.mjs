@@ -67,7 +67,15 @@ export function createWebServer({ distDir = resolve(fileURLToPath(new URL("../di
       res.end("Method Not Allowed\n");
       return;
     }
-    const url = new URL(req.url || "/", "http://127.0.0.1");
+    let url;
+    try {
+      url = new URL(req.url || "/", "http://127.0.0.1");
+    } catch {
+      // A malformed request target (e.g. "//:99999999/x") throws here; an uncaught throw would kill the server.
+      res.writeHead(400, { ...securityHeaders(tls), "Content-Type": "text/plain; charset=utf-8" });
+      res.end("Bad Request\n");
+      return;
+    }
     const requested = safePath(distDir, url.pathname);
     if (requested === null) {
       res.writeHead(400, { ...securityHeaders(tls), "Content-Type": "text/plain; charset=utf-8" });

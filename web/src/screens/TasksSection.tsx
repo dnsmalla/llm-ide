@@ -17,7 +17,7 @@ const SCOPE_LABEL = { project: "Project", repo: "Repository", global: "Global" }
 
 export function groupTasks(tasks: readonly TaskDef[]): { group: string; tasks: TaskDef[] }[] {
   const by = new Map<string, TaskDef[]>();
-  for (const t of tasks) { const g = t.group.trim() || "Other"; by.set(g, [...(by.get(g) ?? []), t]); }
+  for (const t of tasks) { const g = (t.group ?? "").trim() || "Other"; by.set(g, [...(by.get(g) ?? []), t]); }
   return [...by].map(([group, list]) => ({ group, tasks: list }));
 }
 

@@ -8,7 +8,6 @@ import { CERT_HINT, ORIGIN_HINT, UNOPENED_LIMIT, originText, trustUrl, type Conn
 import type { HostApiCapability } from "../host-api/types.generated.ts";
 import type { ChatState, WebMessage } from "../chat/store.ts";
 import { MAX_SEND_CHARS } from "../chat/controller.ts";
-import type { ProjectsState } from "../projects/controller.ts";
 import { Banner, Button, EmptyState, Sheet, UiIcon, growTextarea } from "../ui/index.ts";
 import { ToolApprovalCard } from "./ToolApprovalCard.tsx";
 import { ChangeAddress } from "./ChangeAddress.tsx";
@@ -37,8 +36,6 @@ export interface WebChatProps {
   onNewChat?: () => void;
   /** Offline sync is linked: the reconnecting banner offers a way back to the offline copy. */
   onOpenOffline?: () => void;
-  /** The shell's header shows the desktop and the project picker; kept so callers need not change. */
-  hostName?: string;
   /** The host address (wss://h:p/host-api/v1): the banner links its https:// twin to trust the certificate. */
   hostUrl?: string;
   /** This page's origin, shown so the user can add it on the desktop; defaults to the browser's. */
@@ -46,8 +43,6 @@ export interface WebChatProps {
   connection: ConnectionState;
   capabilities: ReadonlySet<HostApiCapability>;
   state: ChatState;
-  projects?: ProjectsState;
-  onSelectProject?: (id: string) => void;
   onSend: (text: string) => void | Promise<boolean>;
   onStop: () => void;
   onClear: () => void;

@@ -13,7 +13,7 @@ export const APPROVE_NOTICE = "Started. Approve this run on the desktop to begin
 const STATE_TONE: Record<LoopRunState, Tone> = {
   awaiting_approval: "warning", queued: "info", running: "info", succeeded: "success", failed: "danger", cancelled: "neutral", interrupted: "warning", denied: "danger", expired: "neutral",
 };
-export const stateLabel = (s: string) => s.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+export const stateLabel = (s: string) => String(s ?? "").replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 
 function RunRow({ run, onCancel }: { run: LoopRun; onCancel: (id: string) => void }) {
   const bits = [friendlyDate(run.createdAt), run.step, run.state === "awaiting_approval" ? "approve on the desktop" : null].filter(Boolean);

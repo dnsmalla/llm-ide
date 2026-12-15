@@ -1,5 +1,5 @@
 // Read-only git changes for the selected host project.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { HostLink } from "../host-api/connection.ts";
 import { commitFiles, gitDiff, gitStatus, pushBranch } from "./api.ts";
 import { commitReady, pushReady, statusLabel } from "./model.ts";
@@ -16,6 +16,7 @@ export function Changes({ link, projectId, onOpen, onClose }: { link: HostLink; 
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
   const [checked, setChecked] = useState<Set<string>>(new Set());
+  const knownPaths = useRef<Set<string>>(new Set());
   const [message, setMessage] = useState("");
   const [committing, setCommitting] = useState(false);
   const [committed, setCommitted] = useState<string | null>(null);
@@ -28,9 +29,16 @@ export function Changes({ link, projectId, onOpen, onClose }: { link: HostLink; 
     void gitStatus(link, projectId).then((s) => {
       if (!live) return;
       setStatus(s);
-      setChecked(new Set(s.entries.map((e) => e.path)));
+      // Keep the user's unticks for files still listed; files new to this list start ticked.
+      setChecked((cur) => {
+        const known = knownPaths.current;
+        const next = new Set<string>();
+        for (const e of s.entries) if (cur.has(e.path) || !known.has(e.path)) next.add(e.path);
+        knownPaths.current = new Set(s.entries.map((e) => e.path));
+        return next;
+      });
       setSelected((cur) => cur && s.entries.some((e) => e.path === cur) ? cur : s.entries[0]?.path ?? null);
-    }, (e) => { if (live) setError(e instanceof Error ? e.message : String(e)); });
+    }).catch((e) => { if (live) setError(e instanceof Error ? e.message : String(e)); });
     return () => { live = false; };
   }, [link, projectId, tick]);
 

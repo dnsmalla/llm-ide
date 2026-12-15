@@ -19,7 +19,7 @@ type Model = NonNullable<ReadState["usage"]>[number]["models"][number];
 const meter = (m: Model) =>
   `${m.label ?? m.model}: ${m.limit > 0 ? `${m.used} of ${m.limit}` : m.used} ${m.unit} · ${m.window}${m.limit > 0 ? "" : ", no cap"}`;
 
-const pctOf = (m: Model) => (m.limit > 0 ? Math.min(100, Math.round((m.used / m.limit) * 100)) : null);
+const pctOf = (m: Model) => (typeof m.limit === "number" && m.limit > 0 ? Math.min(100, Math.round((m.used / m.limit) * 100)) : null);
 
 export function ReadPanel(p: ReadPanelProps) {
   if (!p.capabilities.has("read")) return null;
@@ -51,7 +51,7 @@ export function ReadPanel(p: ReadPanelProps) {
         <Card as="section" title="Usage" aria-label="Usage" headingLevel="h2">
           {state.usage.map((prov) => (
             <ul key={prov.provider} className="web-read-usage">
-              {prov.models.map((m) => {
+              {(prov.models ?? []).map((m) => {
                 const pct = pctOf(m);
                 return (
                   <li key={m.model} data-state={m.state}>
@@ -87,8 +87,8 @@ export function ReadPanel(p: ReadPanelProps) {
                 <li key={m.id}>
                   <details>
                     <summary>{m.title || "Meeting"}{m.date ? ` · ${m.date}` : ""}</summary>
-                    {m.participants.length > 0 && <p>With {m.participants.join(", ")}</p>}
-                    <ul>{m.notes.map((n, i) => <li key={i}><strong>{n.kind}:</strong> {n.text}</li>)}</ul>
+                    {(m.participants ?? []).length > 0 && <p>With {(m.participants ?? []).join(", ")}</p>}
+                    <ul>{(m.notes ?? []).map((n, i) => <li key={i}><strong>{n.kind}:</strong> {n.text}</li>)}</ul>
                   </details>
                 </li>
               ))}
@@ -105,7 +105,7 @@ export function ReadPanel(p: ReadPanelProps) {
                   <details>
                     <summary>{p.title || "Plan"}</summary>
                     {p.goal && <p>{p.goal}</p>}
-                    <ul>{p.tasks.map((t, i) => <li key={i}>{t.title} — {t.status}{t.owner ? `, ${t.owner}` : ""}{t.due ? `, due ${t.due}` : ""}</li>)}</ul>
+                    <ul>{(p.tasks ?? []).map((t, i) => <li key={i}>{t.title} — {t.status}{t.owner ? `, ${t.owner}` : ""}{t.due ? `, due ${t.due}` : ""}</li>)}</ul>
                   </details>
                 </li>
               ))}

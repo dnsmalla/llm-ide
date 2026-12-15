@@ -28,7 +28,7 @@ export function ExecuteSection({ ctx }: SectionProps) {
   const x = ex.actions;
   const askBusy = ctx.chat.turn !== null;
   return (
-    <WebChat variant="execute" hostName={ctx.hostName} hostUrl={ctx.hostUrl} pageOrigin={ctx.pageOrigin} connection={conn} capabilities={caps} state={ex.chat}
+    <WebChat variant="execute" hostUrl={ctx.hostUrl} pageOrigin={ctx.pageOrigin} connection={conn} capabilities={caps} state={ex.chat}
       onSend={x.send} onStop={x.stop} onClear={x.deleteChat} onForget={ctx.actions.forget} onChangeAddress={ctx.actions.changeAddress} onOpenOffline={ctx.actions.openOffline}
       onAnswer={x.answerQuestion} onDecline={x.declineQuestion} onTool={x.answerTool} onNewChat={x.newChat}
       compose={(

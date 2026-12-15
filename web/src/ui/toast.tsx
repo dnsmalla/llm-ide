@@ -13,6 +13,7 @@ const timers = new Map<number, ReturnType<typeof setTimeout>>();
 export const toast = {
   show(message: string, tone: ToastItem["tone"] = "info", ms = tone === "error" ? 7000 : 4000): number {
     const id = next++;
+    for (const d of items.slice(0, -3)) { clearTimeout(timers.get(d.id)); timers.delete(d.id); }
     items = [...items.slice(-3), { id, message, tone }];
     emit();
     timers.set(id, setTimeout(() => toast.dismiss(id), ms));

@@ -23,7 +23,7 @@ const STEPS = [
 type Try = "waiting" | "trying" | "failed";
 interface ScanRun { offer: PairingOffer; urls: string[]; i: number; started: boolean; tries: Try[]; done: boolean }
 // A wrong or throttled PIN is final for the whole code; anything else (unreachable, closed) moves on to the next address.
-const isFinal = (e: string) => /PIN|Too many attempts/i.test(e);
+const isFinal = (e: string) => /\bPIN\b|Too many attempts/i.test(e);
 
 /** The first screen of the web client: what this browser is connecting to, where the PIN comes from, and one clear form. */
 export function PairingScreen({ initialUrl, busy, error, revokedNotice, onSubmit, footer }: PairingProps) {

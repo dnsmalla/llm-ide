@@ -14,7 +14,7 @@ function AskSection({ ctx }: SectionProps) {
   const canCompose = caps.has("compose");
   const execBusy = ctx.execute?.chat.turn != null && chat.turn === null;
   return (
-    <WebChat hostName={ctx.hostName} hostUrl={ctx.hostUrl} pageOrigin={ctx.pageOrigin} connection={conn} capabilities={caps} state={chat}
+    <WebChat hostUrl={ctx.hostUrl} pageOrigin={ctx.pageOrigin} connection={conn} capabilities={caps} state={chat}
       onSend={a.send} onStop={a.stop} onClear={a.clearHistory} onForget={a.forget} onChangeAddress={a.changeAddress} onOpenOffline={a.openOffline}
       onAnswer={a.answerQuestion} onDecline={a.declineQuestion} onTool={a.answerTool} onNewChat={canCompose ? a.newChat : undefined}
       compose={caps.has("chat") ? (

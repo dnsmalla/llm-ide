@@ -9,6 +9,11 @@ const MAX_CONTENT = 100_000;
 
 export type MessageStatus = "done" | "streaming" | "error" | "cancelled" | "interrupted";
 export interface WebMessage { key: string; role: "user" | "assistant"; text: string; status: MessageStatus; error: string | null; truncated?: boolean }
+// QuestionCard reads question (string) and options[].label; drop anything else so a bad item cannot throw in render.
+const wellFormedQuestion = (q: unknown): q is Questions[number] => {
+  const x = q as { question?: unknown; options?: unknown } | null;
+  return !!x && typeof x.question === "string" && Array.isArray(x.options) && x.options.every((o) => !!o && typeof (o as { label?: unknown }).label === "string");
+};
 type Questions = HostApiEventMap["approval.request"]["questions"];
 interface CardState { requestId: string; commandId: string; submitting: boolean; error: string | null }
 export type WebApproval =
@@ -129,7 +134,7 @@ function onEvent(s: ChatState, e: HostEvent): ChatState {
       const p = e.payload;
       if (s.capabilities && !s.capabilities.has("approvals")) return s;
       if (p.commandId !== s.turn || !Array.isArray(p.questions) || s.approvals.some((x) => x.requestId === p.requestId)) return s;
-      return { ...s, approvals: [...s.approvals, { kind: "question", requestId: p.requestId, commandId: p.commandId, questions: p.questions, submitting: false, error: null }] };
+      return { ...s, approvals: [...s.approvals, { kind: "question", requestId: p.requestId, commandId: p.commandId, questions: p.questions.filter(wellFormedQuestion), submitting: false, error: null }] };
     }
     case "toolApproval.request": {
       const p = e.payload;

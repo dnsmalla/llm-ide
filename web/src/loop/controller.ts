@@ -91,7 +91,6 @@ export function createLoopController(link: HostLink, opts: LoopControllerOptions
   return {
     getState: () => state,
     subscribe: (fn: () => void) => { subs.add(fn); return () => { subs.delete(fn); }; },
-    isPolling: () => timer !== null,
 
     /** Select the project (resets everything project-scoped) and load its runs and the desktop history. */
     async setProject(projectId: string | null): Promise<void> {
@@ -151,4 +150,3 @@ export function createLoopController(link: HostLink, opts: LoopControllerOptions
     dispose(): void { active = false; seq++; stopTimer(); },
   };
 }
-export type LoopController = ReturnType<typeof createLoopController>;

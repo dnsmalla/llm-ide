@@ -128,14 +128,16 @@ export async function openBoxStore({ clientId, clientSecret, folder }: { clientI
       const r = await api(`${API}/folders/${encodeURIComponent(id)}/items?fields=id,name,type,size&limit=1000&offset=${offset}`);
       if (r.status === 404) return null;
       if (!r.ok) throw new SyncStoreError("SYNC_IO");
-      const e = ((await json(r)) as { entries?: Entry[] }).entries ?? [];
+      const body = (await json(r)) as { entries?: Entry[] } | null;
+      if (!body || typeof body !== "object") throw new SyncStoreError("SYNC_IO");
+      const e = body.entries ?? [];
       out.push(...e);
       if (e.length < 1000) return out;
     }
   }
   async function mkdir(parent: string, name: string): Promise<string> {
     const r = await api(`${API}/folders`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, parent: { id: parent } }) });
-    const j = await json(r) as { id?: string; context_info?: { conflicts?: { id?: string } | Array<{ id?: string }> } };
+    const j = (await json(r) ?? {}) as { id?: string; context_info?: { conflicts?: { id?: string } | Array<{ id?: string }> } };
     if (r.ok && j.id) return String(j.id);
     const c = j.context_info?.conflicts;
     const id = Array.isArray(c) ? c[0]?.id : c?.id;
