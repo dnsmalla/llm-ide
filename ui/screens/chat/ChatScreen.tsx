@@ -156,7 +156,10 @@ export function ChatScreen({ controller, store, core, host, initialSessionId = n
   const sessionList = useSessionList(ui, store, surface);
   const { sessions, error: sessionListError } = sessionList;
   const sessionsStore = sessionList.list;
-  const { activeId, prefs, permission } = uiState;
+  const { activeId, prefs } = uiState;
+  // A read-only chat (the Controller's talk, the side popup) cannot edit, and the core drops Bypass for the Controller's
+  // talk and ends the chat's grant: sending Bypass there only earned a native dialog, then a 403 on the next message.
+  const permission: PermissionMode = readOnly ? "ask" : uiState.permission;
   const { setActiveId, setPrefs, setPermission } = ui;
   const bumpSessions = useCallback(() => { ui.bumpSessions(); }, [ui]);
   const [listedGroups, setListedGroups] = useState<ModelGroup[]>([]);
@@ -666,7 +669,7 @@ export function ChatScreen({ controller, store, core, host, initialSessionId = n
                   onChange={pickModel} addGroup={addTargetGroup(groups, current.provider)} onAdd={addModel}
                   userModels={userModels} onRemove={removeModel} />
                 <EffortPicker levels={effortLevels} value={effectiveEffort(effortPick, effortLevels)} onChange={effortStore.set} />
-                {fixedMode ? null : <PermissionChip value={permission} onChange={(m) => void changePermission(m)} />}
+                {fixedMode || readOnly ? null : <PermissionChip value={permission} onChange={(m) => void changePermission(m)} />}
               </>}
               memory={<>
                 <button ref={memoryChip} type="button" className="chat-icon-btn" aria-label={state.memory ? `Session memory ${state.memory.approxTokens} tokens` : "Memory"} aria-haspopup="dialog" aria-expanded={memoryOpen} title="Session memory" onClick={() => setMemoryOpen((v) => !v)}>

@@ -1,6 +1,8 @@
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
-import { loadChat, fakeCore, sse, until, tick, fixtures, h, renderToStaticMarkup as html } from "./helpers.mjs";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { loadChat, fakeCore, sse, until, tick, fixtures, h, renderToStaticMarkup as html, CHAT } from "./helpers.mjs";
 
 let c;
 before(async () => { c = await loadChat("bypass"); });
@@ -222,4 +224,10 @@ test("the Bypass prompt notice says 'approve' only while the host still asks", (
     assert.equal(live.tone, "danger");
     assert.equal(live.text, "Bypass is on: tools run without asking, including commands that change or delete files.");
   }
+});
+
+test("a read-only chat (the Controller's talk) never sends Bypass and shows no permission chip", () => {
+  const screen = readFileSync(join(CHAT, "ChatScreen.tsx"), "utf8");
+  assert.match(screen, /const permission: PermissionMode = readOnly \? "ask" : uiState\.permission;/);
+  assert.match(screen, /\{fixedMode \|\| readOnly \? null : <PermissionChip/);
 });
