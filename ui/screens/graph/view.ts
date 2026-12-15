@@ -287,6 +287,13 @@ export class GraphView {
     this.sigma.refresh({ skipIndexation: true });
   }
 
+  /** The container changed size (a panel was resized or opened): sigma only listens to the window itself. */
+  resize(): void {
+    if (this.disposed || !this.sigma) return;
+    this.sigma.resize();
+    this.sigma.refresh({ skipIndexation: true });
+  }
+
   /** Filters or selection changed. */
   setLabels(on: boolean): void {
     if (this.showLabels === on) return;

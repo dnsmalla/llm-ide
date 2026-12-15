@@ -225,3 +225,22 @@ test("review: a Tauri rejection ({ code, message }) is decoded; not_found reads 
   assert.equal(G.readFailure(new Error("boom")), "boom");
   assert.equal(G.readFailure(undefined), "The file could not be read.");
 });
+
+test("panel widths: a stored width is clamped; missing, blocked or junk storage gives the default", () => {
+  const store = (v) => ({ getItem: () => v });
+  assert.equal(G.readPanelWidth("k", 300, 220, 560, store("410")), 410);
+  assert.equal(G.readPanelWidth("k", 300, 220, 560, store("9999")), 560);
+  assert.equal(G.readPanelWidth("k", 300, 220, 560, store("10")), 220);
+  assert.equal(G.readPanelWidth("k", 300, 220, 560, store("abc")), 300);
+  assert.equal(G.readPanelWidth("k", 300, 220, 560, store(null)), 300);
+  assert.equal(G.readPanelWidth("k", 300, 220, 560, { getItem() { throw new Error("blocked"); } }), 300);
+  assert.equal(G.readPanelWidth("k", 300, 220, 560, null), 300);
+});
+
+test("the Graph screen's files and details panels are resizable and the details title owns its row", () => {
+  const src = readFileSync(new URL("../GraphScreen.tsx", import.meta.url), "utf8");
+  assert.match(src, /<ResizableDivider width=\{sideW\}/);
+  assert.match(src, /<ResizableDivider width=\{detailsW\}[^>]*invert/);
+  const details = readFileSync(new URL("../Details.tsx", import.meta.url), "utf8");
+  assert.match(details, /className="gr-details-actions"/);
+});

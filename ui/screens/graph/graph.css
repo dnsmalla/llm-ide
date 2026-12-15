@@ -72,7 +72,7 @@
 .gr-panel[hidden] { display: none; }
 
 /* Left panel: look around (search, files); the rest is under Advanced */
-.gr-side { flex: none; width: 300px; display: flex; flex-direction: column; gap: var(--gr-gap-3); padding: var(--gr-gap-3); overflow: auto; background: var(--gr-panel); border-right: var(--gr-hairline); }
+.gr-side { flex: none; box-sizing: border-box; width: min(var(--gr-side-w, 300px), 32vw); min-width: 220px; display: flex; flex-direction: column; gap: var(--gr-gap-3); padding: var(--gr-gap-3); overflow: auto; background: var(--gr-panel); }
 .gr-find { display: flex; flex-direction: column; gap: var(--gr-gap-2); }
 .gr-search input[type="search"] { width: 100%; padding-left: 34px; background: var(--tok-color-body) url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23999' stroke-width='2.4' stroke-linecap='round'><circle cx='11' cy='11' r='7'/><path d='m20 20-3.5-3.5'/></svg>") no-repeat 12px center; }
 .gr-results .gr-list { height: 240px; flex: none; }
@@ -89,10 +89,10 @@
 .gr-quick-repo[data-on="true"] { border-color: var(--tok-color-accent); }
 
 /* Files tree */
-.gr-tree { display: flex; flex-direction: column; gap: var(--gr-gap-2); min-height: 0; }
+.gr-tree { display: flex; flex-direction: column; gap: var(--gr-gap-2); min-height: 0; flex: 1 1 auto; }
 .gr-tree-head { display: flex; align-items: baseline; gap: var(--gr-gap-2); }
 .gr-tree-title { font-size: var(--gr-fs-small); font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--tok-color-text-muted); }
-.gr-tree-body { max-height: 320px; overflow: auto; display: flex; flex-direction: column; gap: 1px; }
+.gr-tree-body { flex: 1 1 auto; min-height: 120px; overflow: auto; display: flex; flex-direction: column; gap: 1px; }
 .gr-dir { }
 .gr-dir-summary { cursor: pointer; font-size: var(--tok-type-filename-size); color: var(--tok-color-text-muted); padding: 2px 0; display: flex; align-items: center; gap: var(--gr-gap-1); }
 .gr-file { border: 0; background: none; color: var(--tok-color-text); font: inherit; font-size: var(--tok-type-filename-size); text-align: left; padding: 2px 0 2px var(--gr-gap-1); cursor: pointer; border-radius: var(--gr-r-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; align-items: center; gap: var(--gr-gap-1); }
@@ -139,9 +139,12 @@
 .gr-empty-row { padding: var(--gr-gap-3); color: var(--tok-color-text-muted); }
 
 /* Details panel */
-.gr-details { flex: none; width: 320px; overflow: auto; padding: var(--gr-gap-3) var(--gr-gap-4); background: var(--gr-panel); border-left: var(--gr-hairline); display: flex; flex-direction: column; gap: var(--gr-gap-2); }
-.gr-details-head { display: flex; align-items: center; gap: var(--gr-gap-2); flex-wrap: wrap; }
-.gr-details-title { margin: 0; flex: 1; min-width: 0; font-size: var(--tok-type-body-strong-size); font-weight: 600; overflow-wrap: anywhere; }
+.gr-details { flex: none; box-sizing: border-box; width: min(var(--gr-details-w, 380px), 42vw); min-width: 280px; overflow: auto; padding: var(--gr-gap-3) var(--gr-gap-4); background: var(--gr-panel); display: flex; flex-direction: column; gap: var(--gr-gap-2); }
+.gr-details-head { display: flex; align-items: flex-start; gap: var(--gr-gap-2); }
+/* The title owns its row (a long name wraps at word or path boundaries, never one letter per line beside buttons). */
+.gr-details-title { margin: 0; flex: 1 1 auto; min-width: 0; font-size: var(--tok-type-body-strong-size); font-weight: 600; line-height: 1.35; overflow-wrap: break-word; word-break: break-word; }
+.gr-details-head .gr-icon-btn { flex: none; }
+.gr-details-actions { display: flex; align-items: center; gap: var(--gr-gap-2); flex-wrap: wrap; padding-bottom: var(--gr-gap-2); border-bottom: var(--gr-hairline); }
 .gr-dl { display: grid; grid-template-columns: auto 1fr; gap: 4px var(--gr-gap-3); margin: 0; font-size: var(--gr-fs-small); }
 .gr-dl dt { color: var(--tok-color-text-muted); }
 .gr-dl dd { margin: 0; overflow-wrap: anywhere; }
@@ -188,3 +191,17 @@
 /* A disabled primary button is neutral, not a washed-out accent. */
 .gr-btn-primary:disabled { background: var(--tok-color-surface2); border-color: var(--tok-color-border); color: var(--tok-color-text-muted); opacity: 1; }
 .gr-check { display: flex; align-items: center; gap: var(--gr-gap-2); padding: 2px 0; }
+
+/* Resizable panels (kit ResizableDivider): the handle sits on the panel border. */
+.gr-body > .ui-divider { flex: none; }
+/* Narrow windows: the details panel floats over the canvas instead of squeezing it to nothing; the side panel shrinks. */
+@media (max-width: 1100px) {
+  .gr-body { position: relative; }
+  .gr-details { position: absolute; top: 0; right: 0; bottom: 0; z-index: 3; width: min(var(--gr-details-w, 380px), 86vw); box-shadow: -12px 0 32px color-mix(in srgb, #000 22%, transparent); }
+  .gr-body > .ui-divider:has(+ .gr-details) { display: none; }
+  .gr-details { border-left: var(--gr-hairline); }
+}
+@media (max-width: 760px) {
+  .gr-side { display: none; }
+  .gr-side + .ui-divider { display: none; }
+}

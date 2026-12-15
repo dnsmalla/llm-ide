@@ -1,5 +1,5 @@
 // Bundled by the component tests (esbuild): everything they render, in one module.
-export { GraphScreen } from "../GraphScreen.tsx";
+export { GraphScreen, readPanelWidth } from "../GraphScreen.tsx";
 export { NodeList } from "../NodeList.tsx";
 export { NodeDetails, isMissingFile, readFailure } from "../Details.tsx";
 export { Controls } from "../Controls.tsx";

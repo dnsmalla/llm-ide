@@ -78,7 +78,10 @@ export function NodeDetails({ model, layout, adj, node, base = "", onSelect, onO
   return (
     <aside className="gr-details" aria-label={`Details for ${model.titles[node]}`}>
       <div className="gr-details-head">
-        <h3 className="gr-details-title">{model.titles[node]}</h3>
+        <h3 className="gr-details-title" title={model.titles[node]}>{model.titles[node]}</h3>
+        <button type="button" className="gr-btn gr-icon-btn" onClick={onClose} aria-label="Close details" title="Close details">✕</button>
+      </div>
+      <div className="gr-details-actions">
         {path !== null && <span className="gr-file-kind">{path.split(".").pop()?.toUpperCase() ?? "FILE"}{preview ? ` · ${formatBytes(preview.size)}` : ""}</span>}
         <span className="gr-spacer" />
         {path !== null && onOpenFile && <button type="button" className="gr-btn" onClick={() => onOpenFile(path)}>Open</button>}
@@ -87,7 +90,6 @@ export function NodeDetails({ model, layout, adj, node, base = "", onSelect, onO
           shellBus.publish({ type: "goto-section", section: "chat" });
           shellBus.publish({ type: "ask-chat", prompt });
         }}>Ask in Chat</button>
-        <button type="button" className="gr-btn" onClick={onClose} aria-label="Close details">Close</button>
       </div>
       <dl className="gr-dl">
         <dt>Kind</dt><dd>{model.nodeKinds[model.kindOf[node]]}</dd>

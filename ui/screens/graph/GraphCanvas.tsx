@@ -63,7 +63,7 @@ export function GraphCanvas(p: GraphCanvasProps) {
           setBuilding(true);
           setRecover((n) => n + 1);
         } else {
-          p.onFatal("The graphics context was lost twice. Reopen the graph to draw it again; the Nodes tab still works.");
+          p.onFatal("The graphics context was lost twice. Reopen the graph to draw it again.");
         }
       },
       shouldAbort: () => cancelled,
@@ -86,6 +86,20 @@ export function GraphCanvas(p: GraphCanvasProps) {
     // The view is rebuilt only when it appears or the graph changes; filters and selection update it in place.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.active, p.model, p.layout, recover]);
+
+  // A resized or opened side panel changes the canvas box without a window resize; sigma must be told, or the drawing
+  // is stretched and clicks land on the wrong node. One frame per burst of drag events.
+  useEffect(() => {
+    const el = box.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let frame = 0;
+    const ro = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => view.current?.resize?.());
+    });
+    ro.observe(el);
+    return () => { cancelAnimationFrame(frame); ro.disconnect(); };
+  }, []);
 
   const stepRef = useRef<{ origin: number; k: number; current: number } | null>(null);
   const prevSel = useRef(-1);

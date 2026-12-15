@@ -1,7 +1,7 @@
 // The Code Graph screen: toolbar, search, filters, canvas or node list, details. Everything here reads a
 // `GraphStore`; the section entry (index.tsx) wires the real host, worker and shell bus, tests wire fakes.
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { StatusBanner } from "@llmide/ui-kit";
+import { ResizableDivider, StatusBanner } from "@llmide/ui-kit";
 import { invokeHost } from "../shell/host";
 import { lastSegment } from "../../kit/src/paths.ts";
 import { Controls } from "./Controls.tsx";
@@ -34,7 +34,30 @@ export interface GraphScreenProps {
 
 const num = (n: number) => n.toLocaleString("en-US");
 
+// The files and details panels are resizable like Explorer's (kit ResizableDivider); widths are kept in this webview.
+const SIDE_MIN = 220, SIDE_MAX = 560, SIDE_DEFAULT = 300;
+const DETAILS_MIN = 280, DETAILS_MAX = 720, DETAILS_DEFAULT = 380;
+const SIDE_KEY = "graph.sideWidth", DETAILS_KEY = "graph.detailsWidth";
+
+/** A stored width, clamped; the default when storage is missing, blocked or holds anything else. */
+export function readPanelWidth(key: string, fallback: number, min: number, max: number, storage: Pick<Storage, "getItem"> | null = typeof localStorage === "undefined" ? null : localStorage): number {
+  let n = NaN;
+  try { n = Number(storage?.getItem(key)); } catch { /* storage blocked: default */ }
+  return Number.isFinite(n) && n > 0 ? Math.min(max, Math.max(min, Math.round(n))) : fallback;
+}
+
+function usePanelWidth(key: string, fallback: number, min: number, max: number): [number, (w: number) => void] {
+  const [w, setW] = useState(() => readPanelWidth(key, fallback, min, max));
+  const set = useCallback((next: number) => {
+    setW(next);
+    try { localStorage.setItem(key, String(Math.round(next))); } catch { /* not kept: this session only */ }
+  }, [key]);
+  return [w, set];
+}
+
 export function GraphScreen({ store, active, projectRoot, openFile, createView, onGenerate, onCancel }: GraphScreenProps) {
+  const [sideW, setSideW] = usePanelWidth(SIDE_KEY, SIDE_DEFAULT, SIDE_MIN, SIDE_MAX);
+  const [detailsW, setDetailsW] = usePanelWidth(DETAILS_KEY, DETAILS_DEFAULT, DETAILS_MIN, DETAILS_MAX);
   const s = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
   const loadedFor = useRef<string | null | undefined>(undefined);
   const staleWhileHidden = useRef(false);
@@ -270,8 +293,8 @@ export function GraphScreen({ store, active, projectRoot, openFile, createView, 
       )}
       {s.refining && <StatusBanner severity="info" message="Showing a quick approximate layout while the full layout is computed. The picture will settle in a few seconds." />}
       {!s.refining && s.error && <StatusBanner severity="warning" message={s.error} />}
-      {fatal && <StatusBanner severity="error" message={`${fatal} The Nodes tab still works.`} />}
-      <div className="gr-body">
+      {fatal && <StatusBanner severity="error" message={/nodes tab still works/i.test(fatal) ? fatal : `${fatal} The Nodes tab still works.`} />}
+      <div className="gr-body" style={{ "--gr-side-w": `${sideW}px`, "--gr-details-w": `${detailsW}px` } as React.CSSProperties}>
         <div className="gr-side">
           <div className="gr-find">
             <label className="gr-field gr-search">
@@ -303,6 +326,7 @@ export function GraphScreen({ store, active, projectRoot, openFile, createView, 
             </div>
           </details>
         </div>
+        <ResizableDivider width={sideW} min={SIDE_MIN} max={SIDE_MAX} label="Resize the files panel" onWidthChange={setSideW} />
         <main className="gr-main">
           <div id="gr-panel-graph" role="tabpanel" aria-labelledby="gr-tab-graph" hidden={s.tab !== "graph"} className="gr-panel">
             <GraphCanvas
@@ -328,6 +352,9 @@ export function GraphScreen({ store, active, projectRoot, openFile, createView, 
             )}
           </div>
         </main>
+        {sel >= 0 && (
+          <ResizableDivider width={detailsW} min={DETAILS_MIN} max={DETAILS_MAX} invert label="Resize the details panel" onWidthChange={setDetailsW} />
+        )}
         {sel >= 0 && (
           <NodeDetails model={model} layout={layout} adj={adj} node={sel} base={base} onSelect={(i) => store.select(i)} onOpenFile={model.paths[sel] !== null ? openFile : null} onRegenerate={canGenerate ? () => runGeneration(generateTarget) : null} onClose={() => store.select(-1)} />
         )}
