@@ -5,10 +5,11 @@
 import * as kb from "../kb/db.mjs";
 import { makePinnedFetch } from "../server/pinned-fetch.mjs";
 import { sha256Hex } from "../core/values.mjs";
+import { ISSUE_CLAIM_STALE_MS } from "../kb/issue-source-links.mjs";
 
 
 export const ISSUE_LIMITS = Object.freeze({ title: 255, body: 20_000, repo: 200 });
-export const IDEM_TTL_MS = 10 * 60_000;
+export const IDEM_TTL_MS = ISSUE_CLAIM_STALE_MS;
 const IDEM_MAX = 500;
 const API_BASE = Object.freeze({ github: 'https://api.github.com', gitlab: 'https://gitlab.com/api/v4' });
 const API_GRAPHQL = 'https://gitlab.com/api/graphql';

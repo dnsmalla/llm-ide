@@ -4,6 +4,9 @@
 import { getDb } from './db.mjs';
 import { sha256Hex } from '../core/values.mjs';
 
+/** A pending claim older than this is abandoned; the legacy dispatcher and Issue Generation share it, so neither takes over a live claim. */
+export const ISSUE_CLAIM_STALE_MS = 10 * 60_000;
+
 const WHERE = 'user_id = ? AND provider = ? AND repo = ? AND source_ref = ? AND text_hash = ?';
 const args = (userId, k) => [userId, k.provider, k.repo, k.sourceRef, k.textHash];
 
@@ -126,7 +129,7 @@ export function claimMeetingPlanGroup(userId, provider, repo, planId, taskId) {
   const key = meetingPlanIssueKeys(provider, repo, planId, taskId).group;
   return claimIssueLink(userId, key, {
     now: new Date().toISOString(),
-    staleBefore: new Date(Date.now() - 5 * 60_000).toISOString(),
+    staleBefore: new Date(Date.now() - ISSUE_CLAIM_STALE_MS).toISOString(),
     contentHash: null,
   });
 }
@@ -140,7 +143,7 @@ export function releaseMeetingPlanGroup(userId, provider, repo, planId, taskId) 
 export function recordMeetingPlanIssue(userId, provider, repo, planId, taskId, issueNumber, issueUrl) {
   const keys = meetingPlanIssueKeys(provider, repo, planId, taskId);
   const now = new Date().toISOString();
-  const staleBefore = new Date(Date.now() - 5 * 60_000).toISOString();
+  const staleBefore = new Date(Date.now() - ISSUE_CLAIM_STALE_MS).toISOString();
   for (const key of [keys.task, keys.group]) {
     const row = findIssueLink(userId, key);
     if (row?.status === 'filed') continue;
