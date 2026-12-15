@@ -26,7 +26,10 @@ const SECRET_PATTERNS: readonly RegExp[] = [
 const KEY_BLOCK = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]{0,4096}?-----END [A-Z ]*PRIVATE KEY-----/g;
 /** A BEGIN marker with no END: only the marker and the pure base64 lines right after it (no command text) are replaced. */
 const UNTERMINATED_KEY = /-----BEGIN [A-Z ]*PRIVATE KEY-----(?:[ \t]*\r?\n[A-Za-z0-9+/=]{16,}[ \t]*){0,64}/g;
-const ASSIGNMENT = /\b([A-Za-z0-9_]*(?:PASSWORD|PASSWD|SECRET|TOKEN|API[_-]?KEY|CREDENTIAL)[A-Za-z0-9_]*)=("[^"]*"|'[^']*'|\S+)/gi;
+// The name is either one word-run that contains a keyword (found by a lookahead, so the run is split exactly one way)
+// or a run around `API-KEY` (the only keyword with a dash). A single expression with `[A-Za-z0-9_]*KW[A-Za-z0-9_]*`
+// can split a run of repeated keywords many ways and backtracks quadratically.
+const ASSIGNMENT = /\b((?=[A-Za-z0-9_]*(?:PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|CREDENTIAL))[A-Za-z0-9_]+|[A-Za-z0-9_]*API-KEY[A-Za-z0-9_]*)=("[^"]*"|'[^']*'|\S+)/gi;
 
 export const REDACTION_MARKER = "[REDACTED]";
 
