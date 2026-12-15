@@ -342,7 +342,7 @@ the Loop record failed; it cannot pass while issue generation failed. The same n
 plan tasks through the same validation, mapping and publisher (with each task as an issue). The legacy
 `/kb/dispatch` route remains for its preview and guardrail-reviewed Backlog/Linear path; for GitHub it records the
 same meeting-plan mapping and reuses an issue already filed by this engine, so the two paths cannot file the same
-task twice. For Plan Director it reads
+task twice; a legacy issue body is preserved when the first new-engine run adopts it. For Plan Director it reads
 `llm-doc/loop/plan/PLAN.md` and `areas/*.md`, writes `llm-doc/loop/issues/ISSUE-PLAN.json` and `ISSUE-PLAN.md`,
 refuses invalid plans before the provider call, files one issue per accepted area/file group, splits large
 single-file areas by function, links multi-file and large-area children through GitHub sub-issues or GitLab

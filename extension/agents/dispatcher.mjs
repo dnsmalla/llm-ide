@@ -95,7 +95,12 @@ async function dispatchGithub(userId, { plan, tasks, repo, token, labels = [] })
   };
 
   return pMap(tasks, async (task) => {
-    // The shared Issue Generation engine may already have filed this meeting task. Reuse its issue and claim the
+    // Atomic claim — only one of N concurrent attempts on this task wins. Take it before reusing a shared mapping
+    // so a repeat dispatch is reported as skipped and cannot rewrite a prior dispatch's marker or activity.
+    if (!claimTaskForDispatch(userId, task.id, DISPATCH_SENTINEL)) {
+      return { taskId: task.id, status: 'skipped', reason: 'already dispatched' };
+    }
+    // The shared Issue Generation engine may already have filed this meeting task. Reuse its issue and finish the
     // legacy marker so the plan UI and the new engine agree; never create a second provider issue.
     const existing = findMeetingPlanIssue(userId, 'github', repo, plan.id, task.id);
     if (existing) {
@@ -103,10 +108,6 @@ async function dispatchGithub(userId, { plan, tasks, repo, token, labels = [] })
         provider: 'github', url: existing.issueUrl, number: existing.issueNumber, state: 'open',
         dispatchedAt: new Date().toISOString(),
       });
-    }
-    // Atomic claim — only one of N concurrent attempts on this task wins.
-    if (!claimTaskForDispatch(userId, task.id, DISPATCH_SENTINEL)) {
-      return { taskId: task.id, status: 'skipped', reason: 'already dispatched' };
     }
     // Cross-path claim: an Issue Generation run in flight must not be duplicated by a legacy dispatch.
     const sharedClaim = claimMeetingPlanGroup(userId, 'github', repo, plan.id, task.id);

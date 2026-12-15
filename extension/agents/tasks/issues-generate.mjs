@@ -12,7 +12,7 @@ import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import * as kb from '../../kb/db.mjs';
 import { getSecret } from '../../server/vault.mjs';
-import { findIssueLink, claimIssueLink, completeIssueLink, releaseIssueLink } from '../../kb/issue-source-links.mjs';
+import { findIssueLink, claimIssueLink, completeIssueLink, releaseIssueLink, recordMeetingPlanIssue } from '../../kb/issue-source-links.mjs';
 import { buildIssuePlan, buildIssuePlanFromPlanTasks, renderIssuePlan, validateIssuePlan } from '../issue-plan.mjs';
 import { annotateCodeEvidence } from '../issue-evidence.mjs';
 import { createIssue, linkIssue, verifyIssueLink, updateIssue, repoOnBoard, parseIssueWrite, IDEM_TTL_MS, NAME } from '../issue-writer.mjs';
@@ -26,6 +26,7 @@ const refused = (code, summary, extra = {}) => ({ ok: false, code, summary, crea
 const DEFAULT_DEPS = Object.freeze({
   readPlan: (root) => readFile(path.join(root, PLAN_PATH), 'utf8'),
   readMeetingPlan: (userId, planId) => kb.getPlan(userId, planId),
+  recordLegacyMeetingIssue: recordMeetingPlanIssue,
   readAreaTexts: async (root) => {
     const dir = path.join(root, 'llm-doc/loop/plan/areas');
     let names;
@@ -103,6 +104,16 @@ export async function runIssuesGenerate({ userId, projectId = null, projectRoot 
     }
     planPath = `meeting-plan:${meetingPlan.id}`;
     plan = buildIssuePlanFromPlanTasks({ plan: meetingPlan, tasks: meetingPlan.tasks, planPath, provider, repo });
+    // Existing installs may have dispatched meeting tasks through the legacy path before the shared mapping existed.
+    // Seed that mapping from meta.dispatched (only for the same provider/repository) so the first new-engine run
+    // reuses the issue instead of filing a second one.
+    for (const task of meetingPlan.tasks ?? []) {
+      const dispatched = task.meta?.dispatched;
+      if (!dispatched || dispatched.provider !== provider || !Number.isSafeInteger(dispatched.number) || dispatched.number <= 0) continue;
+      const issueUrl = typeof dispatched.url === 'string' ? dispatched.url : '';
+      if (!issueUrl || !issueUrl.includes(`/${repo}/`)) continue;
+      try { await d.recordLegacyMeetingIssue(userId, provider, repo, meetingPlan.id, task.id, dispatched.number, issueUrl); } catch { /* best-effort migration */ }
+    }
   } else {
     let text;
     try { text = await d.readPlan(projectRoot); } catch {
@@ -156,7 +167,8 @@ export async function runIssuesGenerate({ userId, projectId = null, projectRoot 
     const found = d.findLink(userId, key);
     if (found?.status === 'filed' && Number.isSafeInteger(found.issueNumber) && found.issueNumber > 0) {
       number = found.issueNumber;
-      if (found.contentHash !== contentHash) {
+      const legacyMeetingBody = (source === 'plan-tasks' || source === 'meeting-plan') && found.contentHash === null;
+      if (found.contentHash !== contentHash && !legacyMeetingBody) {
         const up = await d.updateIssue({ provider, repo, number, title: g.title, body: g.body }, token);
         if (up.status !== 200) {
           failure = { code: up.body?.error?.code ?? 'UPDATE_FAILED', message: up.body?.error?.message ?? 'The issue could not be updated.' };

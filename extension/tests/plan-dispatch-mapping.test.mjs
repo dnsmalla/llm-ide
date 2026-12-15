@@ -86,7 +86,7 @@ test('the new engine reuses an issue filed by the legacy dispatcher', async () =
   });
   assert.equal(out.ok, true, JSON.stringify(out));
   assert.equal(creates, 0, 'the new engine must not create a second issue');
-  assert.equal(updates, 1);
+  assert.equal(updates, 0, 'a legacy bridge row must preserve the guardrail-reviewed body');
 });
 
 test('an in-flight Issue Generation claim blocks a legacy duplicate', async () => {
@@ -101,4 +101,42 @@ test('an in-flight Issue Generation claim blocks a legacy duplicate', async () =
     assert.equal(res.results[0].status, 'skipped');
     assert.match(res.results[0].reason, /in progress/);
   } finally { globalThis.fetch = orig; }
+});
+
+test('existing legacy meta.dispatched backfills the shared mapping', async () => {
+  seed();
+  const fetchStub = stubGithub();
+  try {
+    await dispatchPlan(U, { planId: 'plan1', target: 'github', taskIds: ['t1'], config: { repo: 'octo/repo', token: 't' } });
+  } finally { fetchStub.restore(); }
+  db.getDb().prepare("DELETE FROM issue_source_links WHERE user_id = ? AND provider = 'github' AND repo = 'octo/repo'").run(U);
+  assert.equal(findMeetingPlanIssue(U, 'github', 'octo/repo', 'plan1', 't1'), null);
+  let creates = 0;
+  const out = await runIssuesGenerate({
+    userId: U, projectId: 'p', projectRoot: '/tmp/p', args: { provider: 'github', repo: 'octo/repo', source: 'plan-tasks', planId: 'plan1' },
+    deps: {
+      isOnBoard: async () => true,
+      getToken: async () => 't',
+      writePlan: async () => {},
+      createIssue: async () => { creates += 1; return { status: 200, number: 99, body: { url: 'https://example.test/99', deduped: false } }; },
+      updateIssue: async () => ({ status: 200, body: { ok: true } }),
+    },
+  });
+  assert.equal(out.ok, true, JSON.stringify(out));
+  assert.equal(creates, 0, 'the old dispatched issue must be reused');
+  assert.deepEqual(findMeetingPlanIssue(U, 'github', 'octo/repo', 'plan1', 't1'), { issueNumber: 7, issueUrl: 'https://github.com/octo/repo/issues/7' });
+});
+
+test('a repeat legacy dispatch is skipped and does not rewrite meta.dispatched', async () => {
+  seed();
+  const fetchStub = stubGithub();
+  try {
+    const first = await dispatchPlan(U, { planId: 'plan1', target: 'github', taskIds: ['t1'], config: { repo: 'octo/repo', token: 't' } });
+    const at = db.getTaskById(U, 't1').meta.dispatched.dispatchedAt;
+    const second = await dispatchPlan(U, { planId: 'plan1', target: 'github', taskIds: ['t1'], config: { repo: 'octo/repo', token: 't' } });
+    assert.equal(first.results[0].status, 'ok');
+    assert.equal(second.results[0].status, 'skipped');
+    assert.equal(fetchStub.state.posts, 1);
+    assert.equal(db.getTaskById(U, 't1').meta.dispatched.dispatchedAt, at);
+  } finally { fetchStub.restore(); }
 });

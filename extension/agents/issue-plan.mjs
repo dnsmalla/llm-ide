@@ -221,13 +221,29 @@ export function buildIssuePlan({ planText, areaTexts = [], planPath = "llm-doc/l
   };
 }
 
+/** Plan tasks store file refs and symbols as objects (or plain strings in older data). */
+function planFileRef(value) {
+  if (typeof value === "string") return value;
+  if (value && typeof value === "object") return String(value.ref ?? value.path ?? value.title ?? "");
+  return "";
+}
+function planSymbolName(value) {
+  if (typeof value === "string") return value;
+  if (value && typeof value === "object") return String(value.title ?? value.name ?? value.symbol_id ?? "");
+  return "";
+}
+function planFileRefs(task) { return (Array.isArray(task.files) ? task.files : []).map(planFileRef).filter(Boolean); }
+function planSymbolNames(task) { return (Array.isArray(task.symbols) ? task.symbols : []).map(planSymbolName).filter(Boolean); }
+
 /** Render a meeting plan task as an issue body without importing the dispatcher's provider-specific helpers. */
 function meetingPlanBody(plan, task) {
   const lines = [`# ${task.title}`, "", task.description ? String(task.description) : "", "", `**Plan:** ${plan.title}`];
   if (task.owner) lines.push(`**Owner:** ${task.owner}`);
   if (task.risk) lines.push(`**Risk:** ${task.risk}${task.riskReason ? ` — ${task.riskReason}` : ""}`);
-  if (Array.isArray(task.files) && task.files.length) lines.push(`**Files:** ${task.files.join(", ")}`);
-  if (Array.isArray(task.symbols) && task.symbols.length) lines.push(`**Symbols:** ${task.symbols.join(", ")}`);
+  const files = planFileRefs(task);
+  const symbols = planSymbolNames(task);
+  if (files.length) lines.push(`**Files:** ${files.join(", ")}`);
+  if (symbols.length) lines.push(`**Symbols:** ${symbols.join(", ")}`);
   if (Array.isArray(task.dependsOn) && task.dependsOn.length) lines.push(`**Depends on:** ${task.dependsOn.join(", ")}`);
   return lines.filter((line) => line !== null).join("\n").trim() + "\n";
 }
@@ -247,8 +263,10 @@ export function buildIssuePlanFromPlanTasks({ plan, tasks = [], planPath = `meet
       skipped.push({ kind: "task", id: task.id, title: task.title, reason: `status: ${task.status}` });
       continue;
     }
-    const file = Array.isArray(task.files) && task.files.length ? String(task.files[0]) : "(unspecified)";
-    const fn = Array.isArray(task.symbols) && task.symbols.length ? String(task.symbols[0]) : "";
+    const files = planFileRefs(task);
+    const symbols = planSymbolNames(task);
+    const file = files[0] ?? "(unspecified)";
+    const fn = symbols[0] ?? "";
     const doneWhen = String(task.description || "").trim() || "The plan task is complete.";
     const id = `issue:task:${encodeURIComponent(task.id)}`;
     const t = { id: task.id, fn, change: task.description || task.title, doneWhen, file };

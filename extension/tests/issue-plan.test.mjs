@@ -120,7 +120,7 @@ test('meeting plan tasks reuse the issue-plan contract and skip completed work',
   const p = buildIssuePlanFromPlanTasks({
     plan: { id: 'plan1', title: 'Q3 plan' },
     tasks: [
-      { id: 't1', title: 'Build API', description: 'Add the endpoint', owner: 'Alice', risk: 'high', files: ['src/api.js'], symbols: ['build()'], status: 'planned' },
+      { id: 't1', title: 'Build API', description: 'Add the endpoint', owner: 'Alice', risk: 'high', files: [{ ref: 'src/api.js', title: 'api.js' }], symbols: [{ symbol_id: 's', title: 'build', kind: 'function', source_file: 'src/api.js', line: 1 }], status: 'planned' },
       { id: 't2', title: 'Finished', status: 'done' },
     ],
     repo: 'o/r',
@@ -128,9 +128,11 @@ test('meeting plan tasks reuse the issue-plan contract and skip completed work',
   assert.equal(p.groups.length, 1);
   assert.equal(p.groups[0].id, 'issue:task:t1');
   assert.equal(p.groups[0].decision, 'create');
-  assert.deepEqual(p.groups[0].tasks[0], { id: 't1', fn: 'build()', change: 'Add the endpoint', doneWhen: 'Add the endpoint', file: 'src/api.js' });
+  assert.deepEqual(p.groups[0].tasks[0], { id: 't1', fn: 'build', change: 'Add the endpoint', doneWhen: 'Add the endpoint', file: 'src/api.js' });
   assert.match(p.groups[0].body, /Alice/);
   assert.match(p.groups[0].body, /Risk:\*\* high/);
+  assert.match(p.groups[0].body, /\*\*Files:\*\* src\/api\.js/);
+  assert.match(p.groups[0].body, /\*\*Symbols:\*\* build/);
   assert.deepEqual(p.sourceTasks.map((t) => [t.id, t.state]), [['t1', 'open'], ['t2', 'done']]);
   assert.equal(p.summary.doneTasks, 1);
   assert.deepEqual(validateIssuePlan(p), []);
