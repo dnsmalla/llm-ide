@@ -47,7 +47,8 @@ const COVERAGE_TARGET = 0.569;
 const EXPECT_DISABLED = process.env.CONTRACT_EXPECT_DISABLED === '1';
 const CONTRACT_FEATURES = process.env.CONTRACT_FEATURES;
 const BOOT_TIMEOUT_MS = 20_000;
-const REQUEST_TIMEOUT_MS = 10_000;
+// Generous: the pre-push gate runs this under heavy parallel load, where a 10 s cap timed out real answers.
+const REQUEST_TIMEOUT_MS = 30_000;
 const PASSWORD = 'example-password';
 
 // ---------------------------------------------------------------- schemas and fixtures
