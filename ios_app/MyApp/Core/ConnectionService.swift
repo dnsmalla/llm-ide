@@ -303,7 +303,31 @@ final class ConnectionService: ObservableObject {
         hostCapabilities = nil
     }
 
+    /// Best-effort, before "Forget": ask the desktop to drop this phone's push target and device token so
+    /// neither outlives the pairing. Offline or slow (3 s cap) just means the host keeps them until it expires.
+    func revokeOnHost(token: String) async {
+        guard connectionStatus == .connected, !token.isEmpty else { return }
+        let h = host
+        let pushOn = HostApiPush.isOn(capabilities: hostCapabilities)
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { @MainActor in
+                if pushOn { _ = try? await h.send(.pushUnregister, HostApiPushUnregisterRequest(), as: HostApiPushUnregisterResult.self) }
+                _ = try? await h.send(.hostAuthRevoke, HostApiHostAuthRevokeRequest(token: token), as: HostApiHostAuthRevokeResult.self)
+            }
+            // Cancelling a pending send does nothing, so the timer closes the client to unblock it.
+            group.addTask { @MainActor in
+                guard (try? await Task.sleep(nanoseconds: 3_000_000_000)) != nil else { return }
+                h.close()
+            }
+            _ = await group.next()
+            group.cancelAll()
+        }
+    }
+
     func disconnect() {
+        // An explicit Forget must not land on the "pairing removed" screen the host's revoke close can raise.
+        requiresRepair = false
+        errorMessage = nil
         stopPathMonitor()
         disconnect(clearDirect: true)
     }

@@ -78,9 +78,13 @@ struct SettingsView: View {
                             Divider().padding(.horizontal, DesignSystem.Spacing.md)
 
                             Button(role: .destructive) {
-                                connection.disconnect()
-                                connectionStore.clear()
-                                connection.resetStoresForNewDevice()
+                                let token = connectionStore.hostApiToken
+                                Task {
+                                    await connection.revokeOnHost(token: token)
+                                    connection.disconnect()
+                                    connectionStore.clear()
+                                    connection.resetStoresForNewDevice()
+                                }
                             } label: {
                                 HStack {
                                     Image(systemName: "xmark.circle")
