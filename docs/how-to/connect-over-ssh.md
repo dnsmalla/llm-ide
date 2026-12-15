@@ -348,10 +348,9 @@ the server. Loop does not read or write this computer's project files in SSH mod
   while that folder is open.
 - **Schedules.** Auto Tasks are the only scheduled work. Their scheduler runs only while the app is open; a scheduled
   task that fires while the link is down cannot reach the server, so it does not run there. Loops have no cron.
-- **Approvals.** Before a shell stage runs, you approve its command in a native dialog on this Mac. The dialog names
-  the server (`user@host:port`) as well as the work path. The approval is bound to the server and to its host key.
-  A new host key, or another server, asks again, so after a host key change you approve again. Approvals you gave for
-  a local project do not carry over to a server, and approvals for a server do not apply locally.
+- **No approval dialog.** A shell stage runs without asking (since 2026-12-14). This Mac still reads each command
+  from the server itself and ties the run to that exact command, to the server (`user@host:port`) and to its host
+  key, so a grant made for a local project is never used for a server, or the other way round.
 - **Environment setup.** If a Loop keeps an environment cache, its setup command runs only when the cache has to
   be filled. A cache hit runs no command.
 - **Edited commands.** If a stage's command changes between the moment a run is prepared and the moment the stage
