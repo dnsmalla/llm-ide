@@ -141,6 +141,12 @@ public class LlmIdeChatStore: ObservableObject {
             if local { context?.disconnect() }
             return
         }
+        // A desktop older than the Duet surface refuses the frame's "duet" value as an invalid payload.
+        if surface == "duet", !local, r?.code == "invalid_payload" {
+            context?.errorMessage = "Duet needs a newer desktop app. Update LLM-IDE on your computer, then try again."
+            handleChatError(commandId: id)
+            return
+        }
         context?.errorMessage = r?.message ?? (local ? "Failed to encode chat message: \(error.localizedDescription)"
                                                          : "The desktop sent a reply this app could not read.")
         handleChatError(commandId: id)
