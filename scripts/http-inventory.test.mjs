@@ -150,3 +150,15 @@ test('a freshly generated snapshot passes the full drift check', () => {
     assert.equal(full.status, 0, full.stderr);
   });
 });
+
+// The real repo's feature attribution: auto_tasks has a multi-line `load:` arrow
+// function, which the group parser once skipped, leaving its /kb/loop and /kb/tasks
+// routes labelled core in the inventory.
+test('the real roster attributes the auto_tasks group (multi-line load)', async () => {
+  const { buildInventoryModel } = await import('./http-inventory.mjs');
+  const model = buildInventoryModel();
+  const owned = model.rows.filter((r) => r.feature === 'auto_tasks').map((r) => r.path);
+  assert.ok(owned.includes('/kb/loop/agent-run'), `auto_tasks rows: ${owned.join(', ')}`);
+  assert.ok(owned.includes('/kb/tasks'));
+  assert.ok(model.groups.some((g) => g.key === 'auto_tasks'));
+});

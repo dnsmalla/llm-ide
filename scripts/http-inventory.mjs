@@ -137,7 +137,7 @@ function stringLiterals(code) {
 function parseFeatureGroups(src) {
   const m = /FEATURE_ROUTE_GROUPS = Object\.freeze\(\{([\s\S]*?)\n\}\);/.exec(src);
   if (!m) throw new Error(`FEATURE_ROUTE_GROUPS not found in ${FEATURE_ROUTES_REL}`);
-  return [...m[1].matchAll(/^\s{2}(\w+): Object\.freeze\(\{\s*prefixes: Object\.freeze\(\[([^\]]*)\]\),\s*load:[^\n]*import\('\.\/([^']+)'\)/gm)].map((x) => ({
+  return [...m[1].matchAll(/^\s{2}(\w+): Object\.freeze\(\{\s*prefixes: Object\.freeze\(\[([^\]]*)\]\),\s*load:[\s\S]*?import\('\.\/([^']+)'\)/gm)].map((x) => ({
     key: x[1],
     prefixes: [...x[2].matchAll(/'([^']+)'/g)].map((p) => p[1]),
     module: `extension/routes/${x[3]}`,
@@ -417,7 +417,7 @@ function build() {
       // methods are the ones checked against this entry's sub-segment (chat.mjs).
       best = consts[0];
       methods = [...subMethods[best.file][shape0.tail ? shape0.tail.slice(1) : ''] ].sort();
-    } else if (group0 && group0.module) {
+    } else if (group0 && group0.module && !Object.hasOwn(ALLOWLIST.noHandler, e) && (!hits.length || hits.some((h) => h.file === group0.module))) {
       // Feature group whose module dispatches on the path itself (issue-schedule.mjs).
       const ml = methodLinesIn(group0.module);
       best = ml.length ? { file: group0.module, line: ml[0].n } : undefined;
