@@ -19,12 +19,11 @@ import { EmptyChat } from "./EmptyChat";
 import { PlanSwitchNotice } from "./plan/PlanSwitchNotice";
 import { EffortPicker, ModePicker, ModelPicker, PermissionChip } from "./Pickers";
 import { effectiveEffort, effortLevelsFor, effortStore, turnEffort } from "./effort";
-import { enableProviderTools, modelNotices, TOOLS_NOTICE } from "./model-notices";
 import { noticeKey, PromptNotices, visibleNotices, type PromptNotice } from "./PromptNotices";
 import { Floating } from "../shell/Floating";
 import { addTargetGroup, addUserModel, afterRefusedPin, forgetUserModel, loadUserModels, saveUserModels, withUserModels, type UserModels } from "./custom-models";
 import { remoteProjectId, subscribeRemoteProject } from "../shell/remote-selection";
-import { BYPASS_NEEDS_APPROVAL_NOTICE, bypassSummary, type BypassGate } from "./bypass";
+import { bypassSummary, type BypassGate } from "./bypass";
 import type { ChatController } from "./controller";
 import { useChatState, useControllerVersion } from "./hooks";
 import { chatApprovalStore } from "../shell/chat-approvals";
@@ -432,49 +431,28 @@ export function ChatScreen({ controller, store, core, host, initialSessionId = n
   const effortLevels = effortLevelsFor(groups, current.provider, current.model);
   const remoteBusy = activeId ? controller.isRemoteBusy(activeId) : false;
   const sendBlock = chatBlockReason(perms) ?? (isEndedChat(sessions.find((s) => s.id === activeId)) ? ENDED_REASON : noProject ? "Open a project to send messages." : null);
-  const allowProviderTools = useCallback(async () => {
-    setModelNotice(null);
-    try {
-      await enableProviderTools(core);
-      const r = await loadModelGroups(core);
-      setListedGroups(r.groups);
-      setToolsEnabled(r.toolsEnabled);
-    } catch (e) {
-      setModelNotice(describeError(e).message);
-    }
-  }, [core]);
-
   const onLoadOlder = useCallback(() => (activeId ? controller.loadOlder(activeId) : Promise.resolve(0)), [activeId, controller]);
   const onFullHistoryNext = useCallback(() => { if (activeId) controller.fullHistoryNext(activeId); }, [activeId, controller]);
   const onScrollState = useCallback((scrollTop: number, stick: boolean) => { if (activeId) controller.setView(activeId, { scrollTop, stickToBottom: stick }); }, [activeId, controller]);
 
   // Bypass: a native host dialog per chat (a live grant is not asked again). A decline leaves the mode as it was,
-  // silently; the core refusing a turn drops the picker to Ask with a plain notice and never retries on its own.
+  // silently; the core refusing a turn drops the picker to Ask (no prompt-box notice) and never retries on its own.
   const gate = host.bypass;
   const [, bumpGate] = useState(0);
   useEffect(() => gate?.subscribe(() => bumpGate((n) => n + 1)), [gate]);
   useEffect(() => {
-    const handler = (id: string) => { setPermission("ask"); if (id === activeIdRef.current) setNotice(BYPASS_NEEDS_APPROVAL_NOTICE); };
+    const handler = () => { setPermission("ask"); }; // back to Ask without a prompt-box notice (owner decision 2026-12-15)
     controller.onBypassRejected = handler;
     // Two chat surfaces can share a controller: only the one that still owns the hook clears it.
     return () => { if (controller.onBypassRejected === handler) controller.onBypassRejected = null; };
   }, [controller]);
-  const activeIdRef = useRef<string | null>(activeId);
-  activeIdRef.current = activeId;
-  // Re-render when the believed grant runs out so the banner turns to "needs approval" on time.
-  const msLeft = gate && activeId ? gate.msLeft(activeId) : null;
-  useEffect(() => {
-    if (msLeft === null) return;
-    const t = setTimeout(() => bumpGate((n) => n + 1), msLeft + 50);
-    return () => clearTimeout(t);
-  }, [msLeft, activeId]);
   const changePermission = async (m: PermissionMode) => {
     if (m !== "bypass") {
       if (activeId) gate?.end(activeId);
       setPermission(m);
       return;
     }
-    if (!gate) { setNotice("Bypass is only available in the desktop app."); return; } // fail closed without the host
+    if (!gate) return; // fail closed without the host
     if (!activeId) return;
     const title = sessions.find((s) => s.id === activeId)?.title;
     const r = await gate.request(activeId, bypassSummary(title, host.projectRoot?.() ?? null));
@@ -486,8 +464,7 @@ export function ChatScreen({ controller, store, core, host, initialSessionId = n
   const ensureBypass = async (): Promise<void> => {
     if (permission !== "bypass" || !gate || !activeId || gate.live(activeId)) return;
     const title = sessions.find((s) => s.id === activeId)?.title;
-    const r = await gate.request(activeId, bypassSummary(title, host.projectRoot?.() ?? null));
-    if (r !== "approved") setNotice("Bypass was not approved, so this message was sent as Ask.");
+    await gate.request(activeId, bypassSummary(title, host.projectRoot?.() ?? null));
   };
 
   // Notices about the next message, attached to the top of the prompt box (closable; a closed one returns when its text changes).
@@ -497,8 +474,6 @@ export function ChatScreen({ controller, store, core, host, initialSessionId = n
     modelNotice ? { id: "model-error", tone: "danger", text: modelNotice } : null,
     groupsLoaded && providerCannotChat(current.provider, groups) ? { id: "provider", tone: "warn", text: PROVIDER_BLOCKED_NOTE } : null,
     budgetWarns && state.budget ? { id: "budget", tone: "warn", text: `You've used ${budgetPercent(state.budget)}% of this chat's token budget · ${state.budget.remaining.toLocaleString("en-US")} left${state.budget.level === "exceeded" ? " · this chat is at its limit" : ""}`, action: { label: "Start a fresh chat", run: () => void newChat() } } : null,
-    ...modelNotices({ plainChat: plain }).map((): PromptNotice => (
-      { id: "tools", tone: "info", text: TOOLS_NOTICE.text, action: { label: TOOLS_NOTICE.label, run: () => void allowProviderTools() } })),
     route?.pending ? { id: "pending", tone: "info", text: `Applies to your next message: ${route.pending.model || "Not pinned"}` } : null,
     notice ? { id: "notice", tone: "info", text: notice, onClose: () => setNotice(null) } : null,
     editUndo && editUndo.chatId === activeId ? { id: "edit-undo", tone: "info", text: EDIT_REPLACED, onClose: () => setEditUndo(null), action: { label: "Restore it", run: () => {

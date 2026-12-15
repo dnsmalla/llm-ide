@@ -19,7 +19,6 @@ export * from "../ContextMeter";
 export * from "../EmptyChat";
 export * from "../effort";
 export * from "../custom-models";
-export * from "../model-notices";
 export * from "../ChatScreen";
 export * from "../memory-client";
 export * as approvals from "../approvals";
