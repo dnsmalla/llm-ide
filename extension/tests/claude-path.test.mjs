@@ -119,3 +119,15 @@ test('formatCliSpawnError names the install step and never echoes a resolved pat
   assert.match(msg, /Install Claude Code/);
   assert.doesNotMatch(msg, /secret/);
 });
+
+test('a binary that already answered is not spawned again until it changes', { skip: process.platform === 'win32' }, () => {
+  const marker = path.join(tmp, 'runs');
+  const f = fake(path.join(tmp, 'count'), { body: `echo x >> "${marker}"; echo "2.0.0 (Claude Code)"`, warm: false });
+  const runs = () => (fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8').split('\n').filter(Boolean).length : 0);
+  assert.equal(validateClaudeExecutable(f), true);
+  assert.equal(validateClaudeExecutable(f), true);
+  assert.equal(runs(), 1);
+  fs.appendFileSync(f, '# updated\n'); // size changes: an update is re-checked
+  assert.equal(validateClaudeExecutable(f), true);
+  assert.equal(runs(), 2);
+});

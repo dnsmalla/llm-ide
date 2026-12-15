@@ -51,8 +51,9 @@ const FAIL_TTL_MS = 15_000;
 const VERSION_TIMEOUT_MS = 15_000;
 
 const memo = new Map(); // key -> { at, result }
+const verified = new Set(); // `${realpath}\0${size}\0${mtimeMs}` of binaries whose --version exited 0
 
-export function invalidateClaudePath() { memo.clear(); }
+export function invalidateClaudePath() { memo.clear(); verified.clear(); }
 
 function exeNames() { return IS_WIN ? ['claude.exe'] : ['claude']; }
 
@@ -80,10 +81,16 @@ export function validateClaudeExecutable(file) {
     // The directory the user's PATH entry lives in AND the one the real file
     // sits in must not be writable by everyone.
     if (worldWritableDir(path.dirname(file)) || worldWritableDir(path.dirname(real))) return false;
+    // The same binary (path, size, mtime) already answered: skip the spawn, so only a new or updated binary ever
+    // pays the slow first run, and a later hang cannot stall the event loop on every re-check.
+    const stamp = `${real}\0${st.size}\0${st.mtimeMs}`;
+    if (verified.has(stamp)) return true;
     const r = spawnSync(file, ['--version'], {
       env: versionEnv(), timeout: VERSION_TIMEOUT_MS, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], shell: false,
     });
-    return r.status === 0;
+    if (r.status !== 0) return false;
+    verified.add(stamp);
+    return true;
   } catch {
     return false;
   }
