@@ -137,8 +137,9 @@ export function LibraryScreen({ openPane = null, store, host, write = null, conn
   const [delRels, setDelRels] = useState<string[]>([]);
   const [delProgress, setDelProgress] = useState<BulkProgress | null>(null);
   const delAbort = useRef<AbortController | null>(null);
-  // `state` changes with every list change, so the order and the pruned selection stay current.
-  const noteOrder = useMemo(() => store.rows().flatMap((r) => (r.kind === "note" ? [r.rec.rel] : [])), [store, state]);
+  // rows() is cached per list version, so the array only changes when the list does.
+  const listRows = store.rows();
+  const noteOrder = useMemo(() => listRows.flatMap((r) => (r.kind === "note" ? [r.rec.rel] : [])), [listRows]);
   const chosen = useMemo(() => prune(sel, noteOrder), [sel, noteOrder]);
   const doBulkDelete = useCallback(async () => {
     if (!write) return;
