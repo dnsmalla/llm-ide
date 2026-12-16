@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { MsgType, isMessage } from '../../lib/messages';
 import { debug } from '../../lib/config';
 import { isValidCaption } from '../../content/caption-validation';
+import { releaseMic } from './mic-release';
 import { saveTranscriptDraft, listDrafts, stopCapture, DRAFT_STALE_MS } from '../../lib/capture-store';
 import { chromeArea, httpLiveApi, PANEL_ID } from '../../lib/capture-live';
 import { purgeLegacyMeetingKeys } from '../../lib/ui-prefs';
@@ -102,6 +103,7 @@ export function useTranscript() {
   const startTimeRef = useRef(0);
   const audioContextRef = useRef<AudioContext | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
+  const micSourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const activeSpeakerRef = useRef<string | null>(null);
   const currentSpeakerNumRef = useRef(1);
   const lastSpeechEndRef = useRef(0);
@@ -438,46 +440,63 @@ export function useTranscript() {
 
   // ─── Mic setup ──────────────────────────────────────────────────────
 
-  const setupMic = useCallback(async (deviceId?: string, volume?: number) => {
-    try {
-      const constraints: MediaStreamConstraints = {
-        audio: deviceId && deviceId !== 'default' ? { deviceId: { exact: deviceId } } : true,
-      };
-      const stream = await navigator.mediaDevices.getUserMedia(constraints);
-      mediaStreamRef.current = stream;
-
-      if (volume && volume !== 100) {
-        const ctx = new AudioContext();
-        const source = ctx.createMediaStreamSource(stream);
-        const gainNode = ctx.createGain();
-        gainNode.gain.value = volume / 100;
-        const dest = ctx.createMediaStreamDestination();
-        source.connect(gainNode);
-        gainNode.connect(dest);
-        audioContextRef.current = ctx;
-        // Route the gain-adjusted stream to SpeechRecognition instead of the raw stream.
-        mediaStreamRef.current = dest.stream;
-      }
-      return true;
-    } catch (err: unknown) {
-      const e = err as DOMException;
-      if (e.name === 'NotAllowedError') {
-        setError('Microphone access denied. Please allow microphone permission.');
-      } else if (e.name === 'NotFoundError') {
-        setError('Selected microphone not found. Check Settings.');
-      } else {
-        setError(`Microphone error: ${e.message || 'Unknown error'}`);
-      }
-      return false;
-    }
-  }, []);
-
+  // Bumped by every cleanup and setup: a getUserMedia that resolves after a Stop (or a newer Start) is stale and its stream is stopped at once.
+  const micGenRef = useRef(0);
   const cleanupMic = useCallback(() => {
-    mediaStreamRef.current?.getTracks().forEach((t) => t.stop());
+    micGenRef.current += 1;
+    releaseMic({ stream: mediaStreamRef.current, source: micSourceRef.current, ctx: audioContextRef.current });
     mediaStreamRef.current = null;
-    audioContextRef.current?.close().catch(() => {});
+    micSourceRef.current = null;
     audioContextRef.current = null;
   }, []);
+
+  // Unmount (or a panel close mid-recording) must not leave the mic track live.
+  useEffect(() => () => cleanupMic(), [cleanupMic]);
+
+  const setupMic = useCallback(
+    async (deviceId?: string, volume?: number) => {
+      // A Start without a Stop (or a retry) must not stack a second capture.
+      cleanupMic();
+      const gen = micGenRef.current;
+      try {
+        const constraints: MediaStreamConstraints = {
+          audio: deviceId && deviceId !== 'default' ? { deviceId: { exact: deviceId } } : true,
+        };
+        // Keep the RAW stream in mediaStreamRef: cleanup stops its tracks.
+        const stream = await navigator.mediaDevices.getUserMedia(constraints);
+        if (gen !== micGenRef.current) {
+          for (const t of stream.getTracks()) t.stop();
+          return false;
+        }
+        mediaStreamRef.current = stream;
+
+        if (volume && volume !== 100) {
+          const ctx = new AudioContext();
+          audioContextRef.current = ctx;
+          const source = ctx.createMediaStreamSource(stream);
+          micSourceRef.current = source;
+          const gainNode = ctx.createGain();
+          gainNode.gain.value = volume / 100;
+          // No consumer reads this graph (see M1b: SpeechRecognition uses its own input).
+          source.connect(gainNode);
+          gainNode.connect(ctx.createMediaStreamDestination());
+        }
+        return true;
+      } catch (err: unknown) {
+        cleanupMic();
+        const e = err as DOMException;
+        if (e.name === 'NotAllowedError') {
+          setError('Microphone access denied. Please allow microphone permission.');
+        } else if (e.name === 'NotFoundError') {
+          setError('Selected microphone not found. Check Settings.');
+        } else {
+          setError(`Microphone error: ${e.message || 'Unknown error'}`);
+        }
+        return false;
+      }
+    },
+    [cleanupMic],
+  );
 
   // ─── Speaker detection ──────────────────────────────────────────────
 

@@ -12,6 +12,7 @@ import { MsgType, isMessage, type Message } from '../lib/messages';
 import { debug } from '../lib/config';
 import { makeSessionId } from '../lib/capture-target';
 import { detectPlatformFromUrl, type PlatformId } from '../lib/platforms';
+import { isCcLabel, ccToggleState, shouldClickCc, ccAttemptKey } from './cc-toggle';
 import {
   GROUP_ICON_RE,
   isActiveMeetingPage as checkActiveMeetingPage,
@@ -595,53 +596,55 @@ function scrape(): void {
 
 // ─── Caption enable (platform-specific) ───────────────────────────────
 
+// The CC toggle may be clicked at most once per platform per meeting page.
+// Repeated STARTs (0/2/5 s) would otherwise click it again and switch it off.
+let ccClickedKey: string | null = null;
+
+function clickCcOnce(btn: HTMLElement): boolean {
+  const key = ccAttemptKey(platform ?? '', window.location.pathname);
+  if (ccClickedKey === key) return false;
+  ccClickedKey = key;
+  btn.click();
+  return true;
+}
+
+// Returns true when CC is known ON (or was just switched on); false when unknown.
+function enableToggleCC(buttons: Iterable<Element>, matches: (btn: Element) => boolean): boolean {
+  for (const btn of buttons) {
+    if (!matches(btn)) continue;
+    const state = ccToggleState(btn.getAttribute('aria-pressed'), btn.getAttribute('aria-checked'));
+    if (state === 'on') return true;
+    if (shouldClickCc(state) && clickCcOnce(btn as HTMLElement)) return true;
+  }
+  return false;
+}
+
 function enableMeetCC(): boolean {
   const buttons = document.querySelectorAll('button[aria-label]');
   for (const btn of buttons) {
     const label = btn.getAttribute('aria-label')?.toLowerCase() || '';
     if (label.includes('caption') || label.includes('subtitle') || label.includes('cc')) {
       const pressed = btn.getAttribute('aria-pressed');
-      if (pressed === 'false') {
-        (btn as HTMLButtonElement).click();
-        return true;
-      }
+      if (pressed === 'false') return clickCcOnce(btn as HTMLElement);
       if (pressed === 'true') return true;
     }
   }
-  for (const btn of document.querySelectorAll('button')) {
-    const t = (btn.getAttribute('data-tooltip') || btn.getAttribute('title') || '').toLowerCase();
-    if (t.includes('caption') || t.includes('subtitle')) {
-      (btn as HTMLButtonElement).click();
-      return true;
-    }
-  }
+  // No tooltip fallback: those buttons carry no state, so clicking them could toggle CC off.
   return false;
 }
 
 function enableTeamsCC(): boolean {
-  for (const btn of document.querySelectorAll('button[aria-label], button[data-tid]')) {
-    const label = (btn.getAttribute('aria-label') || '').toLowerCase();
-    const tid = (btn.getAttribute('data-tid') || '').toLowerCase();
-    if (label.includes('caption') || label.includes('subtitle') || tid.includes('caption') || tid.includes('cc')) {
-      if (btn.getAttribute('aria-pressed') === 'true') return true;
-      (btn as HTMLButtonElement).click();
-      return true;
-    }
-  }
-  return false;
+  return enableToggleCC(
+    document.querySelectorAll('button[aria-label], button[data-tid]'),
+    (btn) => isCcLabel(btn.getAttribute('aria-label') || '') || isCcLabel(btn.getAttribute('data-tid') || ''),
+  );
 }
 
 function enableZoomCC(): boolean {
-  for (const btn of document.querySelectorAll('button')) {
-    const label = (btn.getAttribute('aria-label') || '').toLowerCase();
-    const text = (btn.textContent || '').toLowerCase();
-    if (label.includes('caption') || label.includes('transcript') || text.includes('cc') || text.includes('caption')) {
-      if (btn.getAttribute('aria-pressed') === 'true') return true;
-      (btn as HTMLButtonElement).click();
-      return true;
-    }
-  }
-  return false;
+  return enableToggleCC(
+    document.querySelectorAll('button'),
+    (btn) => isCcLabel(btn.getAttribute('aria-label') || '') || isCcLabel(btn.textContent || ''),
+  );
 }
 
 function enableCC(): boolean {
@@ -842,6 +845,8 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
     if (!wasAlreadyCapturing) {
       speakerState.clear();
       sessionCounter = 0;
+      // A new recording on the same page (Stop then Start, a Meet rejoin) may switch captions on once more.
+      ccClickedKey = null;
       window.dispatchEvent(new CustomEvent('llmide:recording-start'));
     }
     debug(`Starting caption scraping on ${platform}`);

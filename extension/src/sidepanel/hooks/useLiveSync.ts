@@ -2,8 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { authFetch, getServerUrl } from '../../lib/config';
 import { isValidCaption } from '../../content/caption-validation';
 import type { TranscriptSegment } from './useTranscript';
+import { collectPushes, flushDelay, markPushed } from './live-sync-queue';
 
 const PUSH_DEBOUNCE_MS = 800;
+// Under continuous speech the trailing debounce never fires; flush at least this often.
+const PUSH_MAX_WAIT_MS = 3000;
 const FAILURE_THRESHOLD = 3;
 const RETRY_BASE_MS = 2000;
 const RETRY_MAX_MS = 30000;
@@ -24,10 +27,11 @@ export interface LiveSyncResult {
 }
 
 export function useLiveSync({ isRecording, sessionId, meetingTitle, segments }: LiveSyncState): LiveSyncResult {
-  const lastPushedIndex = useRef(0);
-  // Text last pushed for each segment index, so an in-place edit to ANY
+  // Text last pushed for each segment object, so an in-place edit to ANY
   // segment (not just the trailing one) is detected and re-pushed.
-  const lastPushedTexts = useRef<string[]>([]);
+  const pushedText = useRef(new WeakMap<object, string>());
+  // When the first not-yet-flushed change arrived (drives the max-wait flush).
+  const firstChangeAt = useRef<number | null>(null);
   const lastSessionId = useRef('');
   const debounceHandle = useRef<number | null>(null);
   const retryHandle = useRef<number | null>(null);
@@ -75,7 +79,7 @@ export function useLiveSync({ isRecording, sessionId, meetingTitle, segments }: 
       const segs = segmentsRef.current;
       const title = meetingTitleRef.current;
       if (!sid || segs.length === 0) return;
-      pushPendingSegments(sid, segs, title, lastPushedIndex, lastPushedTexts)
+      pushPendingSegments(sid, segs, title, pushedText)
         .then(markSuccess)
         .catch(() => {
           markFailure();
@@ -95,7 +99,7 @@ export function useLiveSync({ isRecording, sessionId, meetingTitle, segments }: 
       const segs = segmentsRef.current;
       const title = meetingTitleRef.current;
       if (sid && segs.length > 0) {
-        pushPendingSegments(sid, segs, title, lastPushedIndex, lastPushedTexts)
+        pushPendingSegments(sid, segs, title, pushedText)
           .then(markSuccess)
           .catch(() => {
             markFailure();
@@ -108,8 +112,8 @@ export function useLiveSync({ isRecording, sessionId, meetingTitle, segments }: 
   useEffect(() => {
     if (sessionId !== lastSessionId.current) {
       lastSessionId.current = sessionId;
-      lastPushedIndex.current = 0;
-      lastPushedTexts.current = [];
+      pushedText.current = new WeakMap();
+      firstChangeAt.current = null;
       failureCount.current = 0;
       setConsecutiveFailures(0);
       setSyncStatus('idle');
@@ -118,18 +122,24 @@ export function useLiveSync({ isRecording, sessionId, meetingTitle, segments }: 
   }, [sessionId, clearRetry]);
 
   useEffect(() => {
-    if (!isRecording) return;
+    if (!isRecording) {
+      firstChangeAt.current = null;
+      return;
+    }
+    if (firstChangeAt.current === null) firstChangeAt.current = Date.now();
     if (debounceHandle.current) {
       window.clearTimeout(debounceHandle.current);
     }
+    const delay = flushDelay(Date.now() - firstChangeAt.current, PUSH_DEBOUNCE_MS, PUSH_MAX_WAIT_MS);
     debounceHandle.current = window.setTimeout(() => {
-      pushPendingSegments(sessionId, segments, meetingTitle, lastPushedIndex, lastPushedTexts)
+      firstChangeAt.current = null;
+      pushPendingSegments(sessionId, segments, meetingTitle, pushedText)
         .then(markSuccess)
         .catch(() => {
           markFailure();
           scheduleRetry();
         });
-    }, PUSH_DEBOUNCE_MS);
+    }, delay);
     return () => {
       if (debounceHandle.current) {
         window.clearTimeout(debounceHandle.current);
@@ -148,7 +158,7 @@ export function useLiveSync({ isRecording, sessionId, meetingTitle, segments }: 
       setSyncStatus('idle');
       return;
     }
-    pushPendingSegments(sessionId, segments, meetingTitle, lastPushedIndex, lastPushedTexts)
+    pushPendingSegments(sessionId, segments, meetingTitle, pushedText)
       .catch(() => {})
       .finally(async () => {
         // Finalize is owned by useTranscript.persistSession -> stopCapture: it sends
@@ -168,35 +178,14 @@ async function pushPendingSegments(
   sessionId: string,
   segments: TranscriptSegment[],
   meetingTitle: string | undefined,
-  lastPushedIndex: { current: number },
-  lastPushedTexts: { current: string[] },
+  pushedText: { current: WeakMap<object, string> },
 ) {
   if (!sessionId || segments.length === 0) return;
 
-  // Push every segment that is NEW (index >= lastPushedIndex) OR whose text
-  // changed in place since we last pushed it. In-place growth of a non-last
-  // segment happens whenever speakers interleave — useTranscript merges a
-  // caption back into an earlier segment by sessionId (see useTranscript.ts),
-  // so checking only the trailing segment (the old behaviour) silently dropped
-  // those edits, leaving the mirrored/persisted transcript truncated. The
-  // server dedupes by (speaker, text) within a window, so re-sending an
-  // unchanged segment is a no-op; we only send real changes.
-  const toPush: Array<{ speaker: string; text: string; ts: number; source: string }> = [];
-  for (let i = 0; i < segments.length; i += 1) {
-    const s = segments[i];
-    if (!s.speaker || !s.text) continue;
-    if (!isValidCaption(s.speaker, s.text)) continue;
-    const isNew = i >= lastPushedIndex.current;
-    const changed = s.text !== lastPushedTexts.current[i];
-    if (isNew || changed) {
-      toPush.push({
-        speaker: s.speaker,
-        text: s.text,
-        ts: s.timestamp,
-        source: 'extension-cc',
-      });
-    }
-  }
+  // Only NEW or in-place-edited segments are sent; the server dedupes by
+  // (speaker, text) within a window anyway. useTranscript merges a caption back
+  // into an earlier segment by sessionId, so edits are not only at the tail.
+  const toPush = collectPushes(segments, pushedText.current, isValidCaption);
   if (toPush.length === 0) return;
 
   const serverUrl = await getServerUrl();
@@ -216,7 +205,6 @@ async function pushPendingSegments(
     throw new Error(`live append failed (${res.status})`);
   }
 
-  lastPushedIndex.current = segments.length;
-  // Snapshot current text per index so the next push only re-sends real edits.
-  lastPushedTexts.current = segments.map((s) => s.text || '');
+  // Record every segment as pushed only after the server accepted the batch.
+  markPushed(segments, pushedText.current);
 }
