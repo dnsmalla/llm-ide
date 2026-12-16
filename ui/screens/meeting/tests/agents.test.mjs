@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  DEFAULT_AGENTS, MAX_AGENTS, addAgent, addFolderAgent, attendees, defaultSkillFor, editAgent, meetingArgs,
+  DEFAULT_AGENTS, MAX_AGENTS, addAgent, attendees, defaultSkillFor, editAgent, meetingArgs,
   normalizeFolder, readAgents, readModerator, removeAgent, removedBuiltins, restoreBuiltin, writeAgents, writeModerator,
 } from "../agents.ts";
 
@@ -54,7 +54,7 @@ test("a new agent can use any source, a skill and a template", () => {
   assert.match(attendees(added.agents).at(-1).detail, /Git evidence · code-review/);
   assert.deepEqual(profiles(added.agents).at(-1), { name: "Security", source: "code", folder: "", skillId: "skills/code-review", template: "Name one risky file." });
 
-  const folder = addFolderAgent(DEFAULT_AGENTS, "Tests", "./extension/tests/");
+  const folder = addAgent(DEFAULT_AGENTS, { name: "Tests", source: "folder", folder: "./extension/tests/", skillId: defaultSkillFor("folder"), template: "" });
   assert.equal(folder.ok, true);
   assert.deepEqual(profiles(folder.agents).at(-1), { name: "Tests", source: "folder", folder: "extension/tests", skillId: "skills/meeting-folder", template: "" });
 

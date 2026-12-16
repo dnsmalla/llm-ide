@@ -7,7 +7,7 @@ import { Button, Chip, ErrorText, Field, Form, StatusBanner, useDialogFocus } fr
 import { needsFolderAllowed, type AskArgs } from "./meeting-model.ts";
 import { useDictation } from "./use-dictation.ts";
 import type { DictationHost } from "./dictation.ts";
-import { DEFAULT_AGENTS, addAgent, defaultSkillFor, editAgent, attendees, meetingArgs, removeAgent, type AgentInput, type AgentSource, type MeetingAgent, type MeetingAgents } from "./agents.ts";
+import { DEFAULT_AGENTS, MAX_AGENTS, addAgent, defaultSkillFor, editAgent, attendees, meetingArgs, removeAgent, removedBuiltins, restoreBuiltin, type AgentInput, type AgentSource, type MeetingAgent, type MeetingAgents } from "./agents.ts";
 import { EMPTY_CHAT, MAX_SAVED_LINES, MODERATOR, STATUS_LABEL, USER, chatReducer, forEveryone, historyLines, initials, spokenText, transcriptLines, worthSaving, type AgentReply, type ChatAction, type ChatMessage, type ChatState, type ModeratorKind } from "./chat.ts";
 import { createMeetingFlow, type FlowIo } from "./flow.ts";
 import { chosenVoice, voiceIndexFor, voiceOrder, type SoundPrefs, type Voice, type VoiceChoices } from "./speech.ts";
@@ -166,8 +166,15 @@ function AgentsPanel({ agents, toneOf, disabled, onChange, skills, initialAdding
           </li>
         ))}
       </ul>
+      {editing === undefined && removedBuiltins(agents).length > 0 && (
+        <div className="mt-actions">
+          {removedBuiltins(agents).map((b) => (
+            <Button key={b.id} onClick={() => onChange(restoreBuiltin(agents, b.id))} disabled={disabled || agents.agents.length >= MAX_AGENTS} label={`Add back ${b.label}`}>Add back {b.label}</Button>
+          ))}
+        </div>
+      )}
       {editing === undefined
-        ? <div className="mt-actions"><Button onClick={() => setEditing(null)} disabled={disabled || agents.agents.length >= 8}>New agent</Button></div>
+        ? <div className="mt-actions"><Button onClick={() => setEditing(null)} disabled={disabled || agents.agents.length >= MAX_AGENTS}>New agent</Button></div>
         : <AgentDialog agents={agents} agent={editing} skills={skills} disabled={disabled}
             onSaved={(next) => { onChange(next); setEditing(undefined); }} onClose={() => setEditing(undefined)} />}
     </>

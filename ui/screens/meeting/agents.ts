@@ -133,20 +133,15 @@ export function attendees(a: MeetingAgents): Attendee[] {
   }));
 }
 
-/** Built-in agents the user removed; offered by the old add-back row. */
+/** Built-in agents the user removed; offered by the add-back row in the agent list. */
 export function removedBuiltins(a: MeetingAgents): BuiltinAgent[] {
   return BUILTIN_AGENTS.filter((b) => !a.agents.some((x) => x.id === b.id));
 }
 
 export function restoreBuiltin(a: MeetingAgents, id: string): MeetingAgents {
   const b = BUILTIN_AGENTS.find((x) => x.id === id);
-  if (!b || a.agents.some((x) => x.id === id) || a.agents.length >= MAX_AGENTS) return a;
+  if (!b || a.agents.some((x) => x.id === id || x.name.toLowerCase() === b.label.toLowerCase()) || a.agents.length >= MAX_AGENTS) return a;
   return { agents: [...a.agents, defaultAgent(b)] };
-}
-
-/** Back-compat wrapper for the old folder-only add form. */
-export function addFolderAgent(a: MeetingAgents, name: string, folder: string): AgentResult {
-  return addAgent(a, { name, source: "folder", folder, skillId: defaultSkillFor("folder"), template: "" });
 }
 
 /** The task args: one JSON string per agent, because the task route accepts strings only. */
