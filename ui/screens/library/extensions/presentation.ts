@@ -3,6 +3,10 @@
 import type { ActiveSummary } from "./decoders.ts";
 import type { CatalogEntry, CatalogSource, InstalledItem, Member, Permission, RefreshResult, RepairResult, UpdateSummary } from "./decoders.ts";
 import { shortCommit } from "./sanitize.ts";
+import type { ExtView } from "./anchors.ts";
+import type { LegacyKind, LegacyRow, LegacyState, PluginRow } from "./legacy.ts";
+import type { ExtensionsState } from "./model.ts";
+import { countProblems } from "./problems.ts";
 
 export const KIND_ORDER = ["skill", "plugin", "mcp", "llm-source"] as const;
 
@@ -246,4 +250,36 @@ export function activeScopeNote(a: ActiveSummary): string | null {
   if (!a.turns.claude) parts.push("Claude chats do not use these switches yet: they load what you switched on under Plugins, MCP servers and Skill kits, and no item from the catalog.");
   if (!a.turns.providers) parts.push("Provider-model chats do not load MCP servers from here (turned off on this computer).");
   return parts.length ? parts.join(" ") : null;
+}
+
+// ---- Installed overview: one card per kind -------------------------------------------------------
+/** The four Installed views in order: what each kind is, what managing it means, and how it applies in chats. */
+export const VIEW_INFO: readonly { id: ExtView; title: string; blurb: string; how: string }[] = [
+  { id: "catalog", title: "Catalog", blurb: "Items you installed from the catalog or GitHub. Switch them on or off, update, roll back or remove.", how: "Installs start switched off. Switching on an item that can run code asks for your consent first." },
+  { id: "plugins", title: "Plugins", blurb: "Plugins you added from Git, Claude Code or Codex. Switch them on or off, and review their hooks.", how: "Hooks need their own trust before they run. Switching a plugin on never grants that by itself." },
+  { id: "mcp-plugins", title: "MCP servers", blurb: "Tool servers the assistant can call. Each one needs your consent before it runs.", how: "A server runs only after you consent to it and switch it on." },
+  { id: "llm-sources", title: "Skill kits", blurb: "Folders of skills, agents and commands. Switch single items on or off, and update a kit from its source.", how: "Updating a kit brings it to its remote version; a kit with unsaved changes is refused. New items it brings in are switched on." },
+];
+
+/** What a card counts: `rows` are the items (each with `enabled`); problems and updates come from the health and update caches. */
+export interface OverviewSource { loaded: boolean; rows: readonly { enabled: boolean }[]; problems: number; updates: number; /** The list could not be read. */ failed?: boolean }
+export interface OverviewCard { id: ExtView; title: string; blurb: string; how: string; loaded: boolean; failed: boolean; installed: number; on: number; problems: number; updates: number }
+
+/** One card per view that has a source, in VIEW_INFO order. A list not read yet shows no counts (not zeros). */
+export function overviewCards(sources: Partial<Record<ExtView, OverviewSource>>): OverviewCard[] {
+  return VIEW_INFO.flatMap((v) => {
+    const s = sources[v.id];
+    if (!s) return [];
+    return [{ ...v, loaded: s.loaded, failed: !s.loaded && s.failed === true, installed: s.loaded ? s.rows.length : 0, on: s.loaded ? s.rows.filter((r) => r.enabled).length : 0, problems: s.loaded ? s.problems : 0, updates: s.loaded ? s.updates : 0 }];
+  });
+}
+
+export const catalogSource = (s: Pick<ExtensionsState, "loaded" | "items" | "health">): OverviewSource => ({ loaded: s.loaded, rows: s.items, problems: countProblems(s.health), updates: s.items.filter(hasUpdate).length });
+
+export function legacySource(kind: LegacyKind, s: LegacyState): OverviewSource {
+  const hasNew = (r: LegacyRow): boolean =>
+    kind === "plugins" ? !!s.pluginUpdates[(r as PluginRow).name] : kind === "mcp-plugins" ? s.mcpVersions[r.id]?.status === "update-available" : s.sourceUpdates[r.id]?.status === "update-available";
+  // "On" means what the sidebar badge counts (counts.ts): an MCP server runs only when switched on, consented and effective.
+  const rows = kind === "mcp-plugins" ? s.rows.map((r) => { const m = r as LegacyRow & { consented?: boolean; effective?: boolean }; return { enabled: r.enabled && m.consented === true && m.effective !== false }; }) : s.rows;
+  return { loaded: s.loaded, failed: !!s.error, rows, problems: countProblems(s.health), updates: s.rows.filter(hasNew).length };
 }

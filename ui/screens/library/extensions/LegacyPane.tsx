@@ -12,10 +12,12 @@ import { consentRuns, consentTitle } from "./presentation.ts";
 import { Badge, Modal } from "./ui.tsx";
 import { useScroller } from "../use-library.ts";
 
-const TITLES: Record<LegacyKind, { title: string; empty: string; intro: string }> = {
-  plugins: { title: "Plugins", empty: "No plugins are installed.", intro: "Plugins you have added. Hooks need their own trust before they run." },
-  "llm-sources": { title: "Skill kits", empty: "No skill kits are added.", intro: "Folders of skills, agents and commands the assistant can use." },
-  "mcp-plugins": { title: "MCP servers", empty: "No MCP servers are added.", intro: "A server runs only after you consent to it and switch it on." },
+// The explanation of each kind is on its overview card and under the tabs (presentation.ts VIEW_INFO); here only the
+// empty state, with the same action the header offers.
+const TITLES: Record<LegacyKind, { title: string; empty: string; hint: string; action: string }> = {
+  plugins: { title: "Plugins", empty: "No plugins are installed.", hint: "Import one from Claude Code or Codex, or add a plugin from a Git address.", action: "Import from Claude Code…" },
+  "llm-sources": { title: "Skill kits", empty: "No skill kits are added.", hint: "A kit is a folder of skills, agents and commands the assistant can use.", action: "Add skill kit" },
+  "mcp-plugins": { title: "MCP servers", empty: "No MCP servers are added.", hint: "Add a server, then consent to it and switch it on.", action: "Add MCP server" },
 };
 
 function rowMeta(kind: LegacyKind, r: LegacyRow): string {
@@ -414,7 +416,6 @@ export function LegacyView({ model, initialHeight, revealer }: { model: LegacyMo
           </button>
         )}
       </header>
-      <p className="lib-muted">{t.intro}</p>
       {adding ? <AddMcpDialog model={model} onClose={() => setAdding(false)} /> : null}
       {addingSource ? <AddSourceDialog model={model} onClose={() => setAddingSource(false)} /> : null}
       {importingClaude ? <ImportClaudeDialog model={model} onClose={() => setImportingClaude(false)} /> : null}
@@ -431,9 +432,13 @@ export function LegacyView({ model, initialHeight, revealer }: { model: LegacyMo
           Loading…
         </p>
       ) : state.loaded && state.rows.length === 0 && !detail ? (
-        <p className="lib-empty" role="status">
-          {t.empty}
-        </p>
+        <div className="lib-empty">
+          <p className="lib-empty-title" role="status">{t.empty}</p>
+          <p className="lib-muted">{t.hint}</p>
+          <button type="button" className="lib-btn" onClick={() => (model.kind === "plugins" ? setImportingClaude(true) : model.kind === "mcp-plugins" ? setAdding(true) : setAddingSource(true))}>
+            {t.action}
+          </button>
+        </div>
       ) : state.loaded && state.rows.length === 0 ? (
         // The open row vanished: its pane says so instead of closing silently.
         <div className="ext-split">

@@ -50,7 +50,8 @@ test("Installed has four views; the Catalog is the default and each deep-linked 
   const { model, legacy } = await screenModels();
   const out = html(h(X.ExtensionsView, { model, legacy }));
   assert.match(out, /role="tablist" aria-label="Kind of extension"/);
-  for (const l of ["Catalog", "Plugins", "MCP servers", "Skill kits"]) assert.match(out, new RegExp(`role="tab"[^>]*>${l}</button>`));
+  // Each view is an overview card (role=tab): its title, then what the kind is, then its counts.
+  for (const l of ["Catalog", "Plugins", "MCP servers", "Skill kits"]) assert.match(out, new RegExp(`role="tab"[^>]*>(?:(?!</button>)[\\s\\S])*?<span id="ext-card-title-[a-z-]+" class="ext-card-title">${l}</span>`));
   assert.match(out, /Nothing installed yet/, "the catalog list");
   for (const [anchor, label] of [["plugins", "Plugins"], ["mcp-plugins", "MCP servers"], ["llm-sources", "Skill kits"]]) {
     const v = html(h(X.ExtensionsView, { model, legacy, request: { id: anchor, n: 1 } }));

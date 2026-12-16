@@ -8,12 +8,13 @@ import { BrowseTab } from "./BrowseTab.tsx";
 import { AddTab } from "./AddTab.tsx";
 import { targetFor, type ExtView } from "./anchors.ts";
 import { LegacyView } from "./LegacyPane.tsx";
-import { LegacyModel, type LegacyApi, type LegacyKind } from "./legacy.ts";
+import { LegacyModel, type LegacyApi, type LegacyKind, type LegacyState } from "./legacy.ts";
 import type { LocationReveal } from "./legacy-labels.ts";
 import { countProblems, problemStore } from "./problems.ts";
 import { InstalledTab } from "./InstalledTab.tsx";
 import { ExtensionsModel, type ExtensionsState, type Tab } from "./model.ts";
-import { activeScopeNote, hasUpdate } from "./presentation.ts";
+import { activeScopeNote, catalogSource, hasUpdate, legacySource, overviewCards, type OverviewSource } from "./presentation.ts";
+import { Badge } from "./ui.tsx";
 import { ConfirmSheet, ConsentSheet, PreviewSheet } from "./Sheets.tsx";
 
 const TABS: { id: Tab; label: string }[] = [
@@ -22,12 +23,13 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "install", label: "Add" },
 ];
 
-const VIEWS: { id: ExtView; label: string }[] = [
-  { id: "catalog", label: "Catalog" },
-  { id: "plugins", label: "Plugins" },
-  { id: "mcp-plugins", label: "MCP servers" },
-  { id: "llm-sources", label: "Skill kits" },
-];
+const LEGACY_KINDS = ["plugins", "mcp-plugins", "llm-sources"] as const;
+const noSubscribe = (): (() => void) => () => {};
+const noState = (): undefined => undefined;
+/** A legacy list's state, subscribed here too, so each overview card counts its list while another view is open. */
+function useLegacyState(m: LegacyModel | undefined): LegacyState | undefined {
+  return useSyncExternalStore(m?.subscribe ?? noSubscribe, m?.getSnapshot ?? noState, m?.getSnapshot ?? noState);
+}
 
 export type LegacyModels = Partial<Record<LegacyKind, LegacyModel>>;
 /** A deep-link request: `id` is the anchor, `n` tells a repeat of the same link apart. */
@@ -62,15 +64,22 @@ export function ExtensionsView({ model, initialHeight, openRepository, legacy, r
   useEffect(() => {
     if (view !== "catalog") void legacy?.[view]?.ensureLoaded();
   }, [view, legacy]);
-  const views = VIEWS.filter((v) => v.id === "catalog" || legacy?.[v.id]);
+  const legacyStates = { plugins: useLegacyState(legacy?.plugins), "mcp-plugins": useLegacyState(legacy?.["mcp-plugins"]), "llm-sources": useLegacyState(legacy?.["llm-sources"]) };
+  const sources: Partial<Record<ExtView, OverviewSource>> = { catalog: catalogSource(state) };
+  for (const k of LEGACY_KINDS) {
+    const s = legacyStates[k];
+    if (s) sources[k] = legacySource(k, s);
+  }
+  const cards = overviewCards(sources);
+  const views = cards.map((c) => c.id);
   const legacyModel = view === "catalog" ? undefined : legacy?.[view];
   const onViewKey = (e: KeyboardEvent): void => {
-    const i = views.findIndex((v) => v.id === view);
+    const i = views.indexOf(view);
     const next = e.key === "ArrowRight" ? (i + 1) % views.length : e.key === "ArrowLeft" ? (i + views.length - 1) % views.length : -1;
     if (next < 0) return;
     e.preventDefault();
-    setView(views[next]!.id);
-    document.getElementById(`ext-view-${views[next]!.id}`)?.focus();
+    setView(views[next]!);
+    document.getElementById(`ext-view-${views[next]!}`)?.focus();
   };
   const updates = state.items.filter(hasUpdate).length;
   const onTabKey = (e: KeyboardEvent): void => {
@@ -87,7 +96,7 @@ export function ExtensionsView({ model, initialHeight, openRepository, legacy, r
         <h2 className="ext-title">Extensions</h2>
         <div role="tablist" aria-label="Extensions" className="ext-tabs" onKeyDown={onTabKey}>
           {TABS.map((t) => (
-            <button key={t.id} id={`ext-tab-${t.id}`} type="button" role="tab" aria-selected={state.tab === t.id} aria-controls="ext-panel" tabIndex={state.tab === t.id ? 0 : -1} className="ext-tab" data-selected={state.tab === t.id} onClick={() => void model.showTab(t.id)}>
+            <button key={t.id} id={`ext-tab-${t.id}`} type="button" role="tab" aria-selected={state.tab === t.id} aria-controls="ext-panel" tabIndex={state.tab === t.id ? 0 : -1} className={t.id === "install" ? "ext-tab ext-tab-add" : "ext-tab"} data-selected={state.tab === t.id} onClick={() => void model.showTab(t.id)}>
               {t.label}
               {t.id === "installed" && state.loaded ? <span className="lib-count"> {state.items.length.toLocaleString()}</span> : null}
               {t.id === "installed" && updates > 0 ? <span className="ext-dot" aria-label={`${updates} updates available`} /> : null}
@@ -116,14 +125,26 @@ export function ExtensionsView({ model, initialHeight, openRepository, legacy, r
       {state.active?.failClosed && <StatusBanner severity="warning" message="The active set could not be computed, so no installed extension is loaded into chats right now." />}
 
       <div id="ext-panel" role="tabpanel" aria-labelledby={`ext-tab-${state.tab}`} className="ext-panel">
-        {state.tab === "installed" && views.length > 1 && (
-          <div role="tablist" aria-label="Kind of extension" className="ext-tabs ext-views" onKeyDown={onViewKey}>
-            {views.map((v) => (
-              <button key={v.id} id={`ext-view-${v.id}`} type="button" role="tab" aria-selected={view === v.id} aria-controls="ext-panel" tabIndex={view === v.id ? 0 : -1} className="ext-tab" data-selected={view === v.id} onClick={() => setView(v.id)}>
-                {v.label}
-              </button>
-            ))}
-          </div>
+        {state.tab === "installed" && cards.length > 1 && (
+          <>
+            <p className="lib-muted ext-overview-title">Overview</p>
+            <div role="tablist" aria-label="Kind of extension" className="ext-overview" onKeyDown={onViewKey}>
+              {cards.map((c) => (
+                <button key={c.id} id={`ext-view-${c.id}`} type="button" role="tab" aria-selected={view === c.id} aria-controls="ext-panel" tabIndex={view === c.id ? 0 : -1} className="ext-card" data-selected={view === c.id} aria-labelledby={`ext-card-title-${c.id} ext-card-counts-${c.id}`} aria-describedby={`ext-card-blurb-${c.id}`} onClick={() => setView(c.id)}>
+                  <span id={`ext-card-title-${c.id}`} className="ext-card-title">{c.title}</span>
+                  <span id={`ext-card-blurb-${c.id}`} className="ext-card-blurb">{c.blurb}</span>
+                  <span id={`ext-card-counts-${c.id}`} className="ext-card-counts">{c.loaded ? `${c.installed.toLocaleString()} installed · ${c.on.toLocaleString()} switched on` : <span className="lib-muted">{c.failed ? "Could not load" : "Not loaded yet"}</span>}</span>
+                  {(c.problems > 0 || c.updates > 0) && (
+                    <span className="ext-card-flags">
+                      {c.problems > 0 && <Badge tone="warn">{c.problems.toLocaleString()} {c.problems === 1 ? "problem" : "problems"}</Badge>}
+                      {c.updates > 0 && <Badge tone="accent">{c.updates.toLocaleString()} {c.updates === 1 ? "update" : "updates"}</Badge>}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+            <p className="lib-muted ext-how">{cards.find((c) => c.id === view)?.how}</p>
+          </>
         )}
         {state.tab === "installed" && !legacyModel && <InstalledTab model={model} state={state} initialHeight={initialHeight} />}
         {state.tab === "installed" && legacyModel && <LegacyView key={legacyModel.kind} model={legacyModel} initialHeight={initialHeight} revealer={legacyModel.kind === "llm-sources" ? revealer : undefined} />}
@@ -131,7 +152,7 @@ export function ExtensionsView({ model, initialHeight, openRepository, legacy, r
         {state.tab === "install" && <AddTab model={model} state={state} legacy={legacy} />}
       </div>
       {state.tab === "installed" && state.active && (
-        <>
+        <div className="ext-status">
           <p className="lib-muted ext-active" role="status">
             In chats now: {state.active.skills.toLocaleString()} skills, {state.active.mcpServers.toLocaleString()} MCP servers, {state.active.sdkPlugins.toLocaleString()} plugins.
           </p>
@@ -146,7 +167,7 @@ export function ExtensionsView({ model, initialHeight, openRepository, legacy, r
             </details>
           ) : null}
           <p className="lib-muted ext-active" role="note">Plugins and MCP servers are used by chats in Execute and Auto. Ask, Plan, Review and Document chats, and Loop and Factory runs, use skills only.</p>
-        </>
+        </div>
       )}
       <Sheets model={model} state={state} initialHeight={initialHeight} />
     </div>
