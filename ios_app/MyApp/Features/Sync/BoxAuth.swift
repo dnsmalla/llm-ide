@@ -14,7 +14,12 @@ enum BoxAuth {
         }
     }
     private static let anchor = Anchor()
+    /// Retained while the sheet is up: a session nothing holds can be released and never call back (signIn would hang).
+    private static var authSession: ASWebAuthenticationSession?
     static func signIn(app: BoxClient.App, redirectURI: String = BoxClient.redirectURI) async throws -> BoxClient.Tokens {
+        // A second tap while the sheet is up must not replace (and so release) the first session.
+        guard authSession == nil else { throw SourceOAuthError.failed }
+        defer { authSession = nil }
         let (verifier, challenge) = BoxClient.pkce()
         let state = "i." + SourceOAuth.randomString(bytes: 16)
         let url = BoxClient.authorizeURL(app: app, state: state, challenge: challenge, redirectURI: redirectURI)
@@ -25,6 +30,7 @@ enum BoxAuth {
             }
             s.presentationContextProvider = anchor
             s.prefersEphemeralWebBrowserSession = true
+            authSession = s
             if !s.start() { cont.resume(throwing: SourceOAuthError.failed) }
         }
         let code = try SourceOAuth.code(fromCallback: callback, state: state)
