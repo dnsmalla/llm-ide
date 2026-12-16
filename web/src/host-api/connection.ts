@@ -315,7 +315,7 @@ export class HostConnection implements HostLink {
     this.#pin = null;
     this.#setState({ kind: "ready" });
     this.#resolve("ready");
-    for (const fn of this.#onResync) fn();
+    this.#each(this.#onResync);
   }
 
   #fail(err: HostApiError) {
@@ -409,8 +409,8 @@ export class HostConnection implements HostLink {
     this.#rev = Math.max(this.#rev, rev);
     if (f.command === "host.capabilities" && Array.isArray(f.payload.capabilities)) this.#caps = this.#known(f.payload.capabilities);
     const ev = { command: f.command, payload: f.payload, rev, replyTo } as HostEvent;
-    for (const fn of this.#onEvent) fn(ev);
-    if (gap) for (const fn of this.#onResync) fn();
+    this.#each(this.#onEvent, ev);
+    if (gap) this.#each(this.#onResync);
   }
 
   #known(list: readonly unknown[]): Set<HostApiCapability> {
@@ -426,5 +426,11 @@ export class HostConnection implements HostLink {
   #reject(e: HostApiError) { const s = this.#settle; this.#settle = null; s?.reject(e); }
   #clearPing() { if (this.#pingTimer !== null) { this.#o.clearTimer(this.#pingTimer); this.#pingTimer = null; } }
   #clearRetry() { if (this.#retryTimer !== null) { this.#o.clearTimer(this.#retryTimer); this.#retryTimer = null; } }
-  #setState(s: ConnectionState) { this.#state = s; for (const fn of this.#onState) fn(s); }
+  // One throwing listener must not stop the later ones or the rev-gap resync: each failure is reported and the loop goes on.
+  #each<T extends unknown[]>(set: Set<(...a: T) => void>, ...args: T) {
+    for (const fn of set) {
+      try { fn(...args); } catch (err) { console.error("[host-api] a listener failed:", err); }
+    }
+  }
+  #setState(s: ConnectionState) { this.#state = s; this.#each(this.#onState, s); }
 }

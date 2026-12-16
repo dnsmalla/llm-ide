@@ -1,6 +1,6 @@
 // Doc Gen and Visual: one screen, two surfaces (the surface only picks which templates and commands are offered,
 // the title and the wording; both generate through the same core route, like the Mac app).
-import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { formatBytes, plural } from "../../kit/src/format.ts";
 import { isImeKey, StatusBanner } from "@llmide/ui-kit";
 import { chooseServerFolder } from "../remote-folder/chooser.ts";
@@ -83,7 +83,7 @@ export function DocGenScreen(p: DocGenScreenProps): ReactNode {
   const [view, setView] = useState<"result" | "history">(p.initialView ?? "result");
   const [manage, setManage] = useState(p.showManager ?? false);
   const [manageCommands, setManageCommands] = useState(false);
-  const pref = (suffix: string): string => `llmide.docgen.${store.surface}.${suffix}`;
+  const pref = useCallback((suffix: string): string => `llmide.docgen.${store.surface}.${suffix}`, [store.surface]);
   const [showChat, setShowChat] = useState(() => { try { return localStorage.getItem(pref("chat")) !== "0"; } catch { return true; } });
   const [showSources, setShowSources] = useState(() => { try { return localStorage.getItem(pref("sources")) !== "0"; } catch { return true; } });
   useEffect(() => {

@@ -310,3 +310,29 @@ test("consecutive attempts whose socket never opened are counted and reset by an
   await h.tick();
   assert.equal(h.conn.state.unopened, 0);
 });
+
+test("a throwing event listener is reported and the later listeners and the rev-gap resync still run", async () => {
+  const h = harness({ token: "k".repeat(40) });
+  const seen = [];
+  let resyncs = 0;
+  const errors = [];
+  const realError = console.error;
+  console.error = (...a) => errors.push(a);
+  try {
+    h.conn.onEvent(() => { throw new Error("boom"); });
+    h.conn.onEvent((e) => seen.push(e.rev));
+    h.conn.onResync(() => { resyncs++; throw new Error("boom again"); });
+    h.conn.onResync(() => resyncs++);
+    await h.conn.connect();
+    const base = resyncs;
+    h.event(h.sockets[0], "chat.delta", { text: "a" }, 1);
+    await h.tick();
+    h.event(h.sockets[0], "chat.delta", { text: "a" }, 5);
+    await h.tick();
+    assert.deepEqual(seen, [1, 5], "the second event listener ran after the first threw");
+    assert.equal(resyncs - base, 2, "the gap resync reached the second listener after the first threw");
+    assert.equal(errors.length, 4, "each failing listener call is reported: handshake resync, two events, gap resync");
+  } finally {
+    console.error = realError;
+  }
+});

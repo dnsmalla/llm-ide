@@ -51,3 +51,29 @@ export class SectionErrorBoundary extends Component<Props, State> {
     return <div key={this.state.attempt} className="sh-fill">{this.props.children}</div>;
   }
 }
+
+/** Last line of defence: a render throw outside every section (header, banners, docks) would unmount the whole window. */
+export class RootErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state: { error: Error | null } = { error: null };
+
+  static getDerivedStateFromError(error: unknown): { error: Error } {
+    return { error: error instanceof Error ? error : new Error(String(error)) };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo): void {
+    console.error("[shell] the app crashed:", error, info.componentStack);
+    reportAppError("root", error, info.componentStack ?? undefined);
+  }
+
+  render(): ReactNode {
+    if (!this.state.error) return this.props.children;
+    return (
+      <div className="sh-panel" role="alert">
+        <h2 className="sh-panel-title">LLM-IDE stopped working</h2>
+        <p className="sh-panel-text">{describeError(this.state.error)}</p>
+        <p className="sh-panel-text sh-muted">Reloading restarts the window. Unsaved work in open sections is lost.</p>
+        <button type="button" className="sh-button sh-button-primary" onClick={() => window.location.reload()}>Reload</button>
+      </div>
+    );
+  }
+}

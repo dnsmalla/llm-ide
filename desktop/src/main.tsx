@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
 import { setHostBridge } from "@llmide/screens/shell/host";
 import { seedThemeFromHost } from "@llmide/screens/shell";
+import { RootErrorBoundary } from "@llmide/screens/shell/ErrorBoundary";
 import { hydrateRepoConfig } from "@llmide/screens/settings/repo-config";
 import { App } from "./App";
 import "@llmide/ui-kit/styles.css";
@@ -22,7 +23,9 @@ if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
 const renderApp = () => {
   ReactDOM.createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
-      <App />
+      <RootErrorBoundary>
+        <App />
+      </RootErrorBoundary>
     </React.StrictMode>,
   );
 };

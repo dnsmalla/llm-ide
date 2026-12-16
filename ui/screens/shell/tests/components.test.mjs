@@ -6,7 +6,7 @@ const h = React.createElement;
 
 const { Shell } = await load("Shell.tsx");
 const { CoreDownPanel, LoginPanel } = await load("Panels.tsx");
-const { SectionErrorBoundary, describeError } = await load("ErrorBoundary.tsx");
+const { SectionErrorBoundary, RootErrorBoundary, describeError } = await load("ErrorBoundary.tsx");
 const { MenuButton } = await load("MenuButton.tsx");
 const { computeGate, shouldMountSections, isInert } = await load("gate.ts");
 const { deriveStatusView } = await load("status-view.ts");
@@ -87,6 +87,34 @@ test("SectionErrorBoundary: contains a crash and renders text-only recovery UI",
   assert.match(out, /Reload Chat/);
   const ok = new SectionErrorBoundary({ name: "Chat", children: h("p", null, "fine") });
   assert.match(html(ok.render()), /<p>fine<\/p>/);
+});
+
+test("RootErrorBoundary: a render throw outside the sections shows a recoverable alert with Reload, never a blank root", () => {
+  assert.equal(RootErrorBoundary.getDerivedStateFromError(new Error("header")).error.message, "header");
+  const ok = new RootErrorBoundary({ children: h("p", null, "fine") });
+  assert.match(html(ok.render()), /<p>fine<\/p>/);
+  const inst = new RootErrorBoundary({ children: null });
+  inst.state = { error: new Error("<img src=x onerror=1>") };
+  const out = html(inst.render());
+  assert.match(out, /role="alert"/);
+  assert.match(out, /LLM-IDE stopped working/);
+  assert.ok(!out.includes("<img"), "the message is text, never markup");
+  assert.match(out, /<button[^>]*type="button"[^>]*>Reload<\/button>/);
+  // The Reload button calls location.reload: check the handler on the element tree (SSR drops onClick).
+  let reloaded = false;
+  globalThis.window = { location: { reload: () => { reloaded = true; } } };
+  try {
+    const find = (node) => {
+      if (!node || typeof node !== "object") return null;
+      if (node.type === "button") return node;
+      for (const c of [].concat(node.props?.children ?? [])) { const f = find(c); if (f) return f; }
+      return null;
+    };
+    find(inst.render()).props.onClick();
+    assert.equal(reloaded, true);
+  } finally {
+    delete globalThis.window;
+  }
 });
 
 test("MenuButton: collapsed menu exposes aria-haspopup/expanded", () => {
