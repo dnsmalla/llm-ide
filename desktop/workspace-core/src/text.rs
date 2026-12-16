@@ -44,6 +44,16 @@ pub fn sanitize_line(s: &str, max: usize) -> String {
     out.chars().take(max).collect()
 }
 
+/// The longest prefix of `s` that is at most `max` BYTES and ends on a character boundary. File names are limited in
+/// bytes (255 on Linux), so a count of characters is not a length: CJK characters are three bytes each.
+pub fn prefix_bytes(s: &str, max: usize) -> &str {
+    let mut end = max.min(s.len());
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    &s[..end]
+}
+
 /// `secs` since the epoch as `YYYY-MM-DDTHH:MM:SSZ` (proleptic Gregorian, UTC, no dependency). Negative times are
 /// before 1970. This is the one date formatter of the desktop, the helper and the project marker.
 pub fn format_rfc3339_utc(secs: i64) -> String {

@@ -434,6 +434,15 @@ pub fn run_git_opts(root: &Path, args: &[&str], cap: usize, opts: &Opts) -> R<Ou
     run_git_with(&git, root, args, cap, opts)
 }
 
+/// Whether the subcommand only reads the repository. Only these may be stopped at the output cap; anything not listed
+/// is treated as a write (it runs to the end, and its capped output is never a success on a non-zero exit).
+fn is_read_only(args: &[&str]) -> bool {
+    matches!(
+        subcommand(args),
+        "status" | "diff" | "show" | "log" | "ls-files" | "rev-parse" | "cat-file" | "for-each-ref" | "check-ignore" | "check-ref-format" | "merge-base"
+    )
+}
+
 /// The spawn-and-capture step every call goes through. `run_git_opts` adds the repository checks in front of it;
 /// the one caller that runs before a repository exists (`init_project_repo`) comes here directly, so there is still
 /// only one runner.
@@ -506,14 +515,16 @@ fn run_git_with(git: &Path, root: &Path, args: &[&str], cap: usize, opts: &Opts)
             let _ = si.write_all(&data);
         });
     }
+    let read_only = is_read_only(args);
     let limits = Limits {
         timeout: opts.timeout.unwrap_or_else(|| default_timeout(args)),
         cancel: None,
         stdout_cap: Some(cap),
         // Eight KiB of stderr is enough for git's message; the rest is drained so the child never blocks.
         stderr_keep: 8192,
-        // Output cap reached: stop the child instead of waiting for it to fill the disk.
-        stop_on_stdout_end: true,
+        // Output cap reached: a read-only command is stopped instead of running on. A write is never stopped, because
+        // a killed write leaves the repository half-changed.
+        stop_on_stdout_end: read_only,
     };
     let ran = run_capped(&mut child, &limits, |_| Ok(()));
     let (stdout, truncated, stderr) = (ran.stdout, ran.stdout_truncated, ran.stderr);
@@ -525,7 +536,7 @@ fn run_git_with(git: &Path, root: &Path, args: &[&str], cap: usize, opts: &Opts)
         // Nothing is cleaned up here: an `index.lock` left by the killed process may remain. Removing it blindly could
         // break a git running elsewhere, so the user decides.
         None => gerr("git_timeout", "git took too long and was stopped. A stale .git/index.lock may remain; close other git tools, delete it if no git is running, and try again"),
-        Some(s) if s.success() || truncated => Ok(Out { stdout, truncated }),
+        Some(s) if s.success() || (read_only && truncated) => Ok(Out { stdout, truncated }),
         Some(_) => {
             let msg = String::from_utf8_lossy(&stderr).trim().to_string();
             let code = if msg.contains("not a git repository") { "not_a_repo" } else { "git_failed" };

@@ -824,7 +824,7 @@ pub fn checkout(root: &Path, name: &str, confirm: &dyn Fn(&str) -> bool) -> R<()
     }
     // `switch` only ever resolves a BRANCH: a tag or path with the same name cannot be picked instead
     // (`checkout <name>` is ambiguous), and `--no-guess` never creates a branch from a remote one.
-    run_git(root, &["switch", "--no-guess", name], 64 * 1024).map(|_| ()).map_err(map_checkout_error)
+    run_git(root, &["switch", "-q", "--no-guess", name], 64 * 1024).map(|_| ()).map_err(map_checkout_error)
 }
 
 pub(crate) fn create_branch(root: &Path, name: &str) -> R<()> {
@@ -1267,7 +1267,7 @@ fn refuse_unmerged(root: &Path) -> R<()> {
 pub(crate) fn stash_apply(root: &Path, index: usize, hash: &str) -> R<()> {
     refuse_unmerged(root)?;
     let (spec, _) = stash_entry(root, index, hash)?;
-    run_git(root, &["stash", "apply", &spec], 64 * 1024).map(|_| ()).map_err(|e| map_stash_error(root, e))
+    run_git(root, &["stash", "apply", "-q", &spec], 64 * 1024).map(|_| ()).map_err(|e| map_stash_error(root, e))
 }
 
 pub(crate) fn stash_pop(root: &Path, index: usize, hash: &str, confirm: &dyn Fn(&str) -> bool) -> R<()> {
@@ -1281,7 +1281,7 @@ pub(crate) fn stash_pop(root: &Path, index: usize, hash: &str, confirm: &dyn Fn(
     }
     // Checked again: the list can change while the dialog is open.
     let (spec, _) = stash_entry(root, index, hash)?;
-    run_git(root, &["stash", "pop", &spec], 64 * 1024).map(|_| ()).map_err(|e| map_stash_error(root, e))
+    run_git(root, &["stash", "pop", "-q", &spec], 64 * 1024).map(|_| ()).map_err(|e| map_stash_error(root, e))
 }
 
 pub(crate) fn stash_drop(root: &Path, index: usize, hash: &str, confirm: &dyn Fn(&str) -> bool) -> R<()> {

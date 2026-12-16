@@ -32,7 +32,7 @@ pub const NOTE_COMMANDS: [&str; 9] = [
 
 /// Every code a note error can carry. A code outside this list is not rebuilt, so it could not be shown as the
 /// same text; [`from_text`] reports such a text as `io` with its whole message.
-pub const NOTE_CODES: [&str; 23] = [
+pub const NOTE_CODES: [&str; 24] = [
     "no_root",
     "invalid_root",
     "outside_root",
@@ -58,6 +58,8 @@ pub const NOTE_CODES: [&str; 23] = [
     // Why: the host turns an older server part's `unsupported` answer into this code, so the Library shows the
     // "server part is older" text instead of the generic read failure.
     "server_outdated",
+    // Why: a note write answered while another change holds the repository; the UI says to try again.
+    "busy",
     // NOTE: "unsupported" is not a note code. The SSH client rewrites that code to "the server part is older", so a
     // note error carrying it would be misreported as a version mismatch.
 ];
@@ -212,6 +214,13 @@ mod tests {
         let outdated = FsError { code: "server_outdated", message: "The server part is older.".into() };
         assert_eq!(wire_text(&outdated), "server_outdated: The server part is older.");
         assert_eq!(from_text::<()>(Err(wire_text(&outdated))).unwrap_err().code, "server_outdated");
+    }
+
+    #[test]
+    fn a_busy_answer_keeps_its_code_so_the_ui_can_say_try_again() {
+        let busy = FsError { code: "busy", message: "Another change is running.".into() };
+        assert_eq!(wire_text(&busy), "busy: Another change is running.");
+        assert_eq!(from_text::<()>(Err("busy: Another change is running.".into())).unwrap_err().code, "busy");
     }
 
     #[test]

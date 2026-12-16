@@ -18,9 +18,10 @@ export type WriteErrorCode =
   | "hardlink"
   | "not_regular"
   | "trash_unavailable"
-  | "permission_denied";
+  | "permission_denied"
+  | "busy";
 
-const WRITE_CODES: readonly string[] = ["not_note", "not_utf8", "conflict", "exists", "hardlink", "not_regular", "trash_unavailable", "permission_denied"];
+const WRITE_CODES: readonly string[] = ["not_note", "not_utf8", "conflict", "exists", "hardlink", "not_regular", "trash_unavailable", "permission_denied", "busy"];
 
 export class WriteError extends Error {
   readonly code: WriteErrorCode;
@@ -61,6 +62,8 @@ export function writeErrorText(code: WriteErrorCode): string {
       return "The Trash is not available on this volume, so nothing was deleted. Notes are never deleted permanently.";
     case "permission_denied":
       return "The operating system refused access to this note.";
+    case "busy":
+      return "The server is finishing another change to this folder. Nothing was saved; try again in a moment.";
     case "outside_root":
     case "invalid_path":
       return "That is not a valid path inside the notes folder.";

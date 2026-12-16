@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 
+use crate::text::prefix_bytes;
 use crate::{FsError, R};
 
 /// The largest document a save accepts. It equals the wire's line limit, so the JSON envelope around a document this
@@ -103,7 +104,7 @@ pub fn write_one(dir: &Path, name: &str, text: &str, expected_hash: Option<&str>
     } else {
         // Revision: a unique hidden temp file, then re-check the hash immediately before the rename installs it.
         let seq = TMP.fetch_add(1, Ordering::Relaxed);
-        let partial = dir.join(format!(".{}.llmide-{}-{seq}.tmp", name.chars().take(100).collect::<String>(), std::process::id()));
+        let partial = dir.join(format!(".{}.llmide-{}-{seq}.tmp", prefix_bytes(&name, 200), std::process::id()));
         let mut f = open_new(&partial).map_err(fail)?;
         if let Err(e) = f.write_all(text.as_bytes()).and_then(|_| f.sync_all()) {
             let _ = std::fs::remove_file(&partial);
@@ -141,7 +142,8 @@ pub fn safe_name(raw: &str) -> R<String> {
     if out.is_empty() {
         out = "document".into();
     }
-    out = out.chars().take(150).collect();
+    // Bytes, not characters: 150 CJK characters would be 450 bytes, over the 255-byte file name limit.
+    out = prefix_bytes(&out, 150).to_string();
     if !out.to_ascii_lowercase().ends_with(".md") {
         out.push_str(".md");
     }
@@ -195,6 +197,24 @@ mod tests {
         assert_eq!(safe_name("..").unwrap(), "document.md");
         assert_eq!(safe_name("plan.MD").unwrap(), "plan.MD");
         assert_eq!(safe_name("con").unwrap(), "_con.md");
+    }
+
+    #[test]
+    fn long_cjk_names_fit_the_byte_limit_on_create_and_revision() {
+        // 100 CJK characters are 300 bytes; the 255-byte name limit (Linux) must still hold for the file and its temp.
+        let cjk: String = "漢".repeat(100);
+        let name = safe_name(&format!("{cjk}.md")).unwrap();
+        assert!(name.len() <= 153 && name.ends_with(".md"), "{} bytes", name.len());
+        let dir = tmp();
+        let saved = write_one(&dir, &cjk, "one", None).unwrap();
+        assert_eq!(saved.name.len(), name.len());
+        let saved2 = write_one(&dir, &cjk, "two", Some(&saved.hash)).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join(&saved2.name)).unwrap(), "two");
+        // 78 CJK characters plus `.md` is the first size that used to overflow a 255-byte name in the temp file.
+        let edge: String = "字".repeat(78);
+        let saved3 = write_one(&dir, &edge, "three", None).unwrap();
+        write_one(&dir, &edge, "four", Some(&saved3.hash)).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join(&saved3.name)).unwrap(), "four");
     }
 
     #[test]

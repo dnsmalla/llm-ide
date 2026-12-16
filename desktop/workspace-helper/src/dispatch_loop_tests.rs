@@ -138,9 +138,10 @@ fn notes_reads_run_in_background_but_a_delete_stays_on_the_reader() {
 }
 
 #[test]
-fn a_note_write_waits_for_the_mutation_guard_a_doc_gen_write_holds() {
+fn a_note_write_is_answered_busy_while_a_doc_gen_write_holds_the_guard() {
     // Why: a Doc Gen revision runs on its own thread and renames inside the same llm-doc folder a note write touches.
-    // Both take the mutation guard, so a note write waits while another mutating command holds it. The guard is held
+    // Both take the mutation guard, so a note write must not wait for it (a Loop git step can hold it for 30 minutes and
+    // this worker serves every file read): it is answered `busy` at once, as the git writes are. The guard is held
     // here by a thread the test controls, because the session's trasher is not Send and cannot move to a thread.
     let mut f = Fixture::new("note-write-guard");
     f.open_project();
@@ -154,8 +155,8 @@ fn a_note_write_waits_for_the_mutation_guard_a_doc_gen_write_holds() {
     held_rx.recv().unwrap();
     let started = std::time::Instant::now();
     let reply = f.call(&json!({"id": 21, "cmd": "notes_delete_many", "args": {"rels": []}}).to_string());
-    assert!(reply.get("ok").is_some(), "{reply}");
-    assert!(started.elapsed() >= std::time::Duration::from_millis(300), "the note write waited for the guard");
+    assert_eq!(reply["err"]["code"], "busy", "{reply}");
+    assert!(started.elapsed() < std::time::Duration::from_millis(300), "the note write did not wait for the guard");
     holder.join().unwrap();
 }
 

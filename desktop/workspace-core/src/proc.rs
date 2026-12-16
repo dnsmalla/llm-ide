@@ -31,8 +31,8 @@ pub struct Limits<'a> {
     pub stdout_cap: Option<usize>,
     /// Bytes of stderr kept. The rest is read and thrown away, so the child never blocks on a full pipe.
     pub stderr_keep: usize,
-    /// Kill the child as soon as stdout is done (full or closed). The git runner uses this so a command that fills
-    /// the cap is stopped instead of running on.
+    /// Kill the child as soon as stdout is done (full or closed). Only for output that is safe to cut short (a
+    /// read-only command): a killed child may have stopped half-way through a write.
     pub stop_on_stdout_end: bool,
 }
 
@@ -76,6 +76,8 @@ fn drain_stdout(stream: Option<impl Read + Send + 'static>, cap: Option<usize>) 
         buf.truncate(cap);
         flag.store(true, Ordering::SeqCst);
         let _ = tx.send((buf, over));
+        // Past the cap the rest is read and thrown away, so the child is never blocked on a full pipe.
+        let _ = io::copy(&mut stream, &mut io::sink());
     });
     Some(StdoutDrain { rx, ended })
 }
@@ -184,6 +186,15 @@ mod tests {
 
     fn limits(timeout_ms: u64) -> Limits<'static> {
         Limits { timeout: Duration::from_millis(timeout_ms), cancel: None, stdout_cap: Some(1024), stderr_keep: 16, stop_on_stdout_end: false }
+    }
+
+    #[test]
+    fn output_past_the_cap_without_stop_lets_the_child_finish() {
+        // Far more than a pipe buffer: the child only finishes if the rest of stdout is drained after the cap.
+        let mut child = shell("head -c 1000000 /dev/zero; echo done >&2; exit 0");
+        let ran = run_capped(&mut child, &limits(5000), |_| Ok(()));
+        assert!(matches!(ran.ending, Ending::Exited(s) if s.success()), "{:?}", ran.ending);
+        assert!(ran.stdout_truncated && ran.stdout.len() == 1024);
     }
 
     #[test]

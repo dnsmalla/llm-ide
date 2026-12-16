@@ -151,3 +151,31 @@ fn log_lists_commits_newest_first() {
     assert_eq!(subjects, ["second", "first"]);
     assert!(!page.has_more);
 }
+
+/// Stash pop prints the restored status on stdout when it is not quiet. With enough dirty files that is past the
+/// 64 KiB output cap; the pop must run to the end and drop the stash, never be stopped half-way and reported as done.
+#[test]
+fn stash_pop_with_many_dirty_files_finishes_and_drops_the_stash() {
+    use crate::scm::{stash_list, stash_pop, stash_push};
+    let dir = scratch("stash-many");
+    let root = repo(&dir);
+    let names: Vec<String> = (0..2000).map(|i| format!("file-{i:05}-with-a-long-enough-name.txt")).collect();
+    for n in &names {
+        fs::write(root.join(n), "base\n").unwrap();
+    }
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-qm", "many"]);
+    for n in &names {
+        fs::write(root.join(n), "changed\n").unwrap();
+    }
+    stash_push(&root, "many", false, &owner_home(&dir)).unwrap();
+    assert!(status(&root).unwrap().entries.is_empty(), "stash push cleaned the tree");
+
+    let list = stash_list(&root).unwrap();
+    let hash = list.stashes[0].hash.clone();
+    stash_pop(&root, 0, &hash, &always_confirm).unwrap();
+
+    assert!(stash_list(&root).unwrap().stashes.is_empty(), "the stash is dropped after the pop");
+    let changed = status(&root).unwrap().entries.iter().filter(|e| e.worktree == 'M').count();
+    assert_eq!(changed, names.len(), "every file came back");
+}

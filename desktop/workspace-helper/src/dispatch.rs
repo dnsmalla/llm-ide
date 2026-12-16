@@ -169,8 +169,17 @@ fn run_command(session: &mut Session, req: &Request) -> R<Value> {
             }
             // Why: a note write runs here on the worker, while a Doc Gen revision can run on its own thread in the same
             // llm-doc folder. Both take the mutation guard, so one cannot rename between the other's steps. The delete
-            // takes it here too, because the session's trasher cannot move to a thread.
-            let _serial = loop_jobs::is_mutating(cmd).then(|| session.jobs.mutation_guard());
+            // takes it here too, because the session's trasher cannot move to a thread. The guard is tried, not waited
+            // for: a Loop git step can hold it for up to 30 minutes and this worker serves every file read, so a busy
+            // folder is answered at once, as the git writes are.
+            let _serial = if loop_jobs::is_mutating(cmd) {
+                match session.jobs.try_mutation_guard() {
+                    Some(guard) => Some(guard),
+                    None => return err(BUSY_CODE, REPO_BUSY_MESSAGE),
+                }
+            } else {
+                None
+            };
             notes_table::run(project.as_deref(), cmd, args, session.trasher())
         }
         _ if is_fs_command(cmd) || is_git_command(cmd) => table_command(session, req),

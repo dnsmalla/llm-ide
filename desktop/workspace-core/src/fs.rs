@@ -30,6 +30,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 
+use crate::text::prefix_bytes;
 use crate::{err, io_err, FsError, R};
 
 pub(crate) const MAX_PATH_LEN: usize = 4096;
@@ -781,7 +782,8 @@ static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 fn tmp_path(dir: &Path, name: &str) -> PathBuf {
     let n = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
     // Hidden, same directory (same filesystem, so rename is atomic), unique per process+call.
-    dir.join(format!(".{}.llmide-{}-{n}.tmp", name.chars().take(100).collect::<String>(), std::process::id()))
+    // Byte cap: 200 + the dot, `.llmide-`, pid, counter and `.tmp` stays under the 255-byte name limit.
+    dir.join(format!(".{}.llmide-{}-{n}.tmp", prefix_bytes(name, 200), std::process::id()))
 }
 
 fn sync_dir(dir: &Path) {
@@ -1191,6 +1193,16 @@ mod tests {
     fn scratch(name: &str) -> TempDirGuard {
         TempDirGuard::scratch("llmide-fs", name)
     }
+    #[test]
+    fn temp_names_stay_under_the_byte_limit_for_cjk_names() {
+        // 250 CJK characters are 750 bytes: the cap counts bytes, so the temp name is at most 255 bytes.
+        let long: String = "漢".repeat(250);
+        let t = tmp_path(Path::new("/x"), &format!("{long}.md"));
+        let file = t.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(file.len() <= 255, "{} bytes", file.len());
+        assert!(file.ends_with(".tmp") && file.starts_with('.'));
+    }
+
     #[test]
     fn image_preview_is_root_confined_and_extension_checked() {
         let root = scratch("image");
