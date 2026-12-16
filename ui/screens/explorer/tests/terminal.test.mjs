@@ -6,7 +6,7 @@ import { makeFs, makeEditor, settle } from "./fakes.mjs";
 const h = React.createElement;
 const text = await load("terminal/text.ts");
 const mgr = await load("terminal/manager.ts");
-const { TerminalDock, clampDock, DOCK_MIN, DOCK_MAX } = await load("terminal/TerminalDock.tsx");
+const { TerminalDock, clampDock, dockCeiling, DOCK_MIN, DOCK_MAX } = await load("terminal/TerminalDock.tsx");
 const { ExplorerController } = await load("controller.ts");
 const { ExplorerScreen } = await load("ExplorerScreen.tsx");
 
@@ -317,11 +317,29 @@ test("dock: tabs render with labelled close buttons; hidden dock stays in the DO
   assert.match(out, /id="tm-pane-2"[^>]*aria-labelledby="tm-tab-2"[^>]*(?!hidden)/);
 });
 
+test("dock: maximize button, and a saved height taller than the window renders clamped", async () => {
+  const host = fakeHost({ consent: "granted" });
+  const m = new mgr.TerminalManager(host);
+  await m.refresh();
+  m.openTab();
+  const normal = dock(m);
+  assert.match(normal, /aria-label="Maximize terminal"/);
+  assert.doesNotMatch(normal, /aria-pressed/, "a label that changes must not also carry aria-pressed");
+  assert.match(normal, /class="tm-dock"[^>]*style="height:260px"/);
+  // No window in the test runtime: the 1000px default viewport allows 840, so 5000 renders as 840 and reads as maximized.
+  const big = dock(m, { height: 5000 });
+  assert.match(big, /style="height:840px"/);
+  assert.match(big, /aria-label="Restore terminal size"/);
+  assert.match(big, /aria-valuemax="840"/);
+});
+
 test("dock: height clamps to bounds and non-finite input", () => {
   assert.equal(clampDock(10), DOCK_MIN);
   assert.equal(clampDock(5000, 5000), DOCK_MAX);
   assert.equal(clampDock(Number.NaN), 260);
-  assert.equal(clampDock(500, 500), 300, "never taller than the window minus 200");
+  assert.equal(clampDock(500, 500), 340, "never taller than the window minus 160");
+  assert.equal(clampDock(900, 800), 640, "a height saved on a bigger screen shrinks to this window, it does not stay stuck");
+  assert.equal(dockCeiling(588), 428);
 });
 
 test("screen: explorer renders the panel switcher and search; the terminal is owned by the shell status bar", async () => {

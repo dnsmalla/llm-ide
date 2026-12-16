@@ -9,12 +9,32 @@ import type { TermView, TerminalRuntime } from "./runtime-types";
 import { AckBatcher, DEFAULT_SCROLLBACK, findUrls, isOpenableLink, needsPasteConfirm, sanitizePaste } from "./text";
 
 export const DOCK_MIN = 120;
-export const DOCK_MAX = 720;
+export const DOCK_MAX = 1600;
 export const DOCK_DEFAULT = 260;
+/** Window height always left to the editor and the Explorer's own bars above the dock. */
+export const DOCK_KEEP = 160;
+
+/** The tallest the dock may be in a window `viewport` px high. */
+export function dockCeiling(viewport = 1000): number {
+  return Math.max(DOCK_MIN, Math.min(DOCK_MAX, viewport - DOCK_KEEP));
+}
 
 export function clampDock(h: number, viewport = 1000): number {
   if (!Number.isFinite(h)) return DOCK_DEFAULT;
-  return Math.round(Math.min(Math.max(h, DOCK_MIN), Math.max(DOCK_MIN, Math.min(DOCK_MAX, viewport - 200))));
+  return Math.round(Math.min(Math.max(h, DOCK_MIN), dockCeiling(viewport)));
+}
+
+/** The height to go back to from Maximize. One per window, so the Explorer's dock and the shell's dock agree. */
+let heightBeforeMax = DOCK_DEFAULT;
+
+function useViewportHeight(): number {
+  const [h, setH] = useState(() => (typeof window === "undefined" ? 1000 : window.innerHeight));
+  useEffect(() => {
+    const on = () => setH(window.innerHeight);
+    window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, []);
+  return h;
 }
 
 export interface DockProps {
@@ -36,7 +56,19 @@ interface PasteAsk {
 
 const isMac = () => typeof navigator !== "undefined" && /Mac/i.test(navigator.platform || navigator.userAgent || "");
 
-export function TerminalDock({ manager, runtime, projectRoot, projectName, open, height, onHeightChange, onClose, scrollback = DEFAULT_SCROLLBACK }: DockProps) {
+export function TerminalDock({ manager, runtime, projectRoot, projectName, open, height: savedHeight, onHeightChange, onClose, scrollback = DEFAULT_SCROLLBACK }: DockProps) {
+  // A height saved on a bigger screen must not outgrow this window: show the clamped one, and drag from what is shown.
+  const viewport = useViewportHeight();
+  const height = clampDock(savedHeight, viewport);
+  const ceiling = dockCeiling(viewport);
+  const maximized = height >= ceiling;
+    const toggleMax = () => {
+    if (maximized) onHeightChange(clampDock(heightBeforeMax < ceiling ? heightBeforeMax : DOCK_DEFAULT, viewport));
+    else {
+      heightBeforeMax = height;
+      onHeightChange(ceiling);
+    }
+  };
   const snap = useSyncExternalStore(manager.subscribe, manager.getSnapshot, manager.getSnapshot);
   const [paste, setPaste] = useState<PasteAsk | null>(null);
   const resize = useRef<{ y: number; h: number } | null>(null);
@@ -71,7 +103,7 @@ export function TerminalDock({ manager, runtime, projectRoot, projectName, open,
         aria-orientation="horizontal"
         aria-label="Resize terminal"
         aria-valuemin={DOCK_MIN}
-        aria-valuemax={DOCK_MAX}
+        aria-valuemax={ceiling}
         aria-valuenow={height}
         tabIndex={0}
         onPointerDown={(e) => {
@@ -81,15 +113,18 @@ export function TerminalDock({ manager, runtime, projectRoot, projectName, open,
         }}
         onPointerMove={(e) => {
           const r = resize.current;
-          if (r) onHeightChange(clampDock(r.h + (r.y - e.clientY), typeof window === "undefined" ? 1000 : window.innerHeight));
+          if (r && e.buttons === 0) resize.current = null;
+          else if (r) onHeightChange(clampDock(r.h + (r.y - e.clientY), viewport));
         }}
+        onDoubleClick={toggleMax}
         onPointerUp={() => (resize.current = null)}
         onPointerCancel={() => (resize.current = null)}
+        onLostPointerCapture={() => (resize.current = null)}
         onKeyDown={(e) => {
           const step = e.key === "ArrowUp" ? 24 : e.key === "ArrowDown" ? -24 : e.key === "Home" ? DOCK_MAX : e.key === "End" ? -DOCK_MAX : 0;
           if (step === 0) return;
           e.preventDefault();
-          onHeightChange(clampDock(height + step, typeof window === "undefined" ? 1000 : window.innerHeight));
+          onHeightChange(clampDock(height + step, viewport));
         }}
       />
       <div className="tm-head">
@@ -106,6 +141,7 @@ export function TerminalDock({ manager, runtime, projectRoot, projectName, open,
         </div>
         <button type="button" className="ui-icon-button" aria-label="New terminal" title={snap.tabs.length >= MAX_TABS ? `At most ${MAX_TABS} terminals` : "New terminal"} disabled={!projectRoot || snap.tabs.length >= MAX_TABS || snap.phase === "disabled" || snap.phase === "denied"} onClick={newTab}>+</button>
         <span className="ex-spacer" />
+        <button type="button" className="ui-icon-button" aria-label={maximized ? "Restore terminal size" : "Maximize terminal"} title={maximized ? "Restore terminal size (double-click the edge)" : "Make the terminal as tall as the window allows (double-click the edge)"} onClick={toggleMax}>{maximized ? "⌄" : "⌃"}</button>
         <button type="button" className="ui-icon-button" aria-label="Hide terminal panel" title="Hide terminal (Ctrl+`). Shells keep running." onClick={onClose}>▾</button>
       </div>
       {snap.error && snap.tabs.length > 0 && <p className="tm-note" role="alert">{snap.error}</p>}
