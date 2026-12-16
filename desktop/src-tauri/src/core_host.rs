@@ -289,6 +289,13 @@ pub struct LaunchCtx<'a> {
 
 pub type Launcher = Arc<dyn for<'a> Fn(&LaunchCtx<'a>) -> Result<Launch, String> + Send + Sync>;
 pub type ClaudeProbe = Arc<dyn Fn(&Path, &crate::prefs::Prefs) -> ClaudeInfo + Send + Sync>;
+/// Clears `Inner::claude_in_flight` on drop, so a probe thread that unwinds still lets later refreshes run.
+struct ClaudeFlagReset(Arc<Inner>);
+impl Drop for ClaudeFlagReset {
+    fn drop(&mut self) {
+        self.0.claude_in_flight.store(false, Ordering::SeqCst);
+    }
+}
 /// Where a user-initiated start reads the CURRENT stored preferences (tests inject their own).
 pub type PrefsSource = Arc<dyn Fn() -> crate::prefs::Prefs + Send + Sync>;
 /// Builds the forward for SSH mode from the saved server settings. Injected so `CoreHost` never holds a bundle,
@@ -1408,9 +1415,10 @@ impl CoreHost {
         };
         let host = self.clone();
         thread::spawn(move || {
+            // Declared first, so it drops last: the status is set before the flag clears, and a panicking probe clears it too.
+            let _in_flight = ClaudeFlagReset(host.inner.clone());
             let info = (host.inner.claude_probe)(&data_dir, &host.run_prefs());
             lock(&host.inner.status).claude = info;
-            host.inner.claude_in_flight.store(false, Ordering::SeqCst);
         });
     }
 

@@ -227,7 +227,11 @@ pub fn graph_cancel() -> bool {
         // Set the flag before reading the key: a run that publishes its key after this read sees the flag and stops.
         let key = REMOTE_KEY.lock().unwrap_or_else(|p| p.into_inner()).clone();
         if let Some(key) = key {
-            loop_backend::cancel_remote_key(Some(workspace_backend::remote()), &key);
+            // This command runs on the main thread, and the send can wait out the link's whole call timeout: the local
+            // flag above is already set, so the send goes on its own thread.
+            std::thread::spawn(move || {
+                loop_backend::cancel_remote_key(Some(workspace_backend::remote()), &key);
+            });
         }
     }
     true
@@ -251,6 +255,28 @@ mod tests {
     fn cancel_with_no_run_in_flight_reports_nothing_to_stop() {
         let _run = RUN_LOCK.lock().unwrap_or_else(|p| p.into_inner());
         assert!(!graph_cancel());
+    }
+
+    /// SSH Stop: the local flag is set and the command returns at once, even though the remote send has no live link
+    /// to wait on here. The send itself runs on its own thread, so it cannot hold the main thread.
+    #[test]
+    fn cancel_in_ssh_mode_sets_the_local_flag_and_returns_at_once() {
+        let _run = RUN_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        let _mode = crate::core_host::process_mode_guard();
+        crate::core_host::set_process_mode(2);
+        RUNNING.store(true, Ordering::SeqCst);
+        *REMOTE_KEY.lock().unwrap_or_else(|p| p.into_inner()) = Some("graph-cancel-test".into());
+        let started = Instant::now();
+        let stopped = graph_cancel();
+        let elapsed = started.elapsed();
+        let local_flag = CANCEL.load(Ordering::SeqCst);
+        RUNNING.store(false, Ordering::SeqCst);
+        CANCEL.store(false, Ordering::SeqCst);
+        *REMOTE_KEY.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        crate::core_host::set_process_mode(0);
+        assert!(stopped);
+        assert!(local_flag, "the local stop is set before the remote send");
+        assert!(elapsed < Duration::from_secs(5), "the command returned in {elapsed:?}");
     }
 
     #[test]

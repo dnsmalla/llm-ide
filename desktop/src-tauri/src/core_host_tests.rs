@@ -1365,6 +1365,33 @@ fn restarting_serialises_lowercase() {
 }
 
 #[test]
+fn a_panicking_claude_probe_does_not_block_later_refreshes() {
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let seen = calls.clone();
+    let probe: ClaudeProbe = Arc::new(move |_, _| {
+        if seen.fetch_add(1, Ordering::SeqCst) == 0 {
+            panic!("probe failed");
+        }
+        ClaudeInfo::unknown()
+    });
+    let host = CoreHost::with(tuning_fast(vec![1]), never_launcher(), probe);
+    let dir = std::env::temp_dir().join(format!("llmide-claude-probe-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    *lock(&host.inner.data_dir) = Some(fsutil::private_dir(&dir).unwrap());
+    let end = Instant::now() + Duration::from_secs(10);
+    host.refresh_claude();
+    while calls.load(Ordering::SeqCst) < 1 || host.inner.claude_in_flight.load(Ordering::SeqCst) {
+        assert!(Instant::now() < end, "the first probe never finished");
+        thread::sleep(Duration::from_millis(10));
+    }
+    host.refresh_claude();
+    while calls.load(Ordering::SeqCst) < 2 {
+        assert!(Instant::now() < end, "a refresh after a panicking probe never ran the probe again");
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
 fn claude_probe_output_is_parsed_strictly() {
     let found = "noise\nLLMIDE_CLAUDE_PROBE {\"found\":true,\"source\":\"installed\",\"message\":\"m\"}\n";
     let i = parse_claude_probe(found).unwrap();

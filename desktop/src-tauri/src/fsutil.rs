@@ -186,6 +186,10 @@ fn data_root_available_for(dir: &Path, explicit: bool) -> Result<(), String> {
 #[derive(Debug)]
 pub struct InstanceLock(#[allow(dead_code)] std::fs::File);
 
+/// The lock error for a second instance. Setup exits 0 on it: an `Err` from setup becomes a panic, which the crash hook
+/// would record as a crash.
+pub const ALREADY_RUNNING: &str = "LLM-IDE is already running";
+
 /// Takes an exclusive, non-blocking lock on `<dir>/instance.lock`. `Err` means another
 /// instance of the app is running with the same data dir: two first-run instances would
 /// otherwise race to create (and overwrite) the keychain secrets and the DB.
@@ -205,7 +209,7 @@ pub fn acquire_instance_lock(dir: &Path) -> Result<InstanceLock, String> {
     }
     let f = opts.open(&path).map_err(|e| {
         if cfg!(windows) {
-            "LLM-IDE is already running".to_string()
+            ALREADY_RUNNING.to_string()
         } else {
             format!("cannot open {}: {e}", path.display())
         }
@@ -215,7 +219,7 @@ pub fn acquire_instance_lock(dir: &Path) -> Result<InstanceLock, String> {
         use std::os::fd::AsRawFd;
         // SAFETY: flock on a descriptor we own; the lock dies with the descriptor.
         if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-            return Err("LLM-IDE is already running".into());
+            return Err(ALREADY_RUNNING.into());
         }
     }
     Ok(InstanceLock(f))
@@ -305,7 +309,7 @@ mod tests {
         let root = scratch("lock");
         let d = private_dir(&root).unwrap();
         let first = acquire_instance_lock(&d).unwrap();
-        assert!(acquire_instance_lock(&d).unwrap_err().contains("already running"));
+        assert_eq!(acquire_instance_lock(&d).unwrap_err(), ALREADY_RUNNING);
         drop(first);
         // A concurrently running test may be between fork and exec and briefly hold a copy
         // of the descriptor; the lock frees as soon as that exec closes it.

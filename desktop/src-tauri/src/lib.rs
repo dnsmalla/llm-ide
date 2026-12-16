@@ -564,18 +564,6 @@ pub fn run() {
     // The updater exists only in a release build whose overlay carries a valid key and the fixed channel URL.
     let builder = if update_problem.is_none() { builder.plugin(tauri_plugin_updater::Builder::new().build()) } else { builder };
     let app = builder
-        .setup(|app| {
-            use tauri_plugin_deep_link::DeepLinkExt;
-            #[cfg(any(target_os = "linux", all(debug_assertions, windows)))]
-            app.deep_link().register_all()?;
-            let handle = app.handle().clone();
-            app.deep_link().on_open_url(move |event| {
-                for url in event.urls() {
-                    let _ = tauri::Emitter::emit(&handle, "deep-link", url.to_string());
-                }
-            });
-            Ok(())
-        })
         // A reload drops the webview's terminal state; its shells must not outlive it.
         .on_page_load(|_webview, payload| {
             if payload.event() == tauri::webview::PageLoadEvent::Started {
@@ -605,7 +593,21 @@ pub fn run() {
                 pty::reset_consent();
             }
         })
+        // One setup closure only: Builder::setup replaces the previous closure, so a second call would drop the
+        // deep-link wiring below.
         .setup(move |app| {
+            use tauri_plugin_deep_link::DeepLinkExt;
+            #[cfg(any(target_os = "linux", all(debug_assertions, windows)))]
+            // Not fatal: on Linux this needs xdg-mime and a writable home; without them only llmide:// links are lost.
+            if let Err(e) = app.deep_link().register_all() {
+                eprintln!("deep links not registered: {e}");
+            }
+            let handle = app.handle().clone();
+            app.deep_link().on_open_url(move |event| {
+                for url in event.urls() {
+                    let _ = tauri::Emitter::emit(&handle, "deep-link", url.to_string());
+                }
+            });
             // One instance per data dir: two first-run instances would race on the
             // keychain secrets and the DB.
             if let Ok(dir) = fsutil::desktop_data_dir() {
@@ -621,6 +623,12 @@ pub fn run() {
                 match fsutil::acquire_instance_lock(&dir) {
                     Ok(lock) => {
                         let _ = INSTANCE_LOCK.set(lock);
+                    }
+                    // The first instance is already up: this one exits quietly. An Err here would panic, and the
+                    // panic hook would write a crash record that the next launch reports.
+                    Err(e) if e == fsutil::ALREADY_RUNNING => {
+                        eprintln!("{e}; exiting");
+                        std::process::exit(0);
                     }
                     Err(e) => {
                         eprintln!("{e}; exiting");

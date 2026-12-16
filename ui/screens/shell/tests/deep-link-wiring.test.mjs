@@ -12,6 +12,8 @@ test("the app registers llmide:// and forwards the URL to the webview", () => {
   assert.match(lib, /tauri_plugin_deep_link::init\(\)/);
   assert.match(lib, /on_open_url/);
   assert.match(lib, /"deep-link"/);
+  // Builder::setup replaces the previous closure, so a second call silently drops the deep-link wiring.
+  assert.equal(lib.match(/\.setup\(/g)?.length, 1, "exactly one builder .setup( call");
 });
 
 test("Chrome still hands off through the local server redirect", () => {
