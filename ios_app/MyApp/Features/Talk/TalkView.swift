@@ -183,8 +183,12 @@ struct TalkView: View {
     /// Forgets the Talk pairing only: the desktop's keys and connection are a separate store and connection.
     private func unpair() {
         controller.stop()
-        talk.connection.disconnect()
-        talk.store.clear()
+        let token = talk.store.hostApiToken
+        Task {
+            await talk.connection.revokeOnHost(token: token)
+            talk.connection.disconnect()
+            talk.store.clear()
+        }
     }
 
     private var languageName: String { TalkLanguages.name(for: talk.language) }
