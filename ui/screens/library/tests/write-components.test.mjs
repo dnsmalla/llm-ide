@@ -110,11 +110,14 @@ test("screen: read-only without write props; with them the list has labelled act
   const { host, store, write } = await mkStore();
   store.select("source/meetings/2026/10/n1.md");
   const ro = html(h(L.LibraryScreen, { store, host }));
-  assert.ok(!ro.includes("New note") && !ro.includes("Select notes") && !ro.includes('aria-label="Note actions"'));
+  assert.ok(!ro.includes("New note") && !ro.includes("Select notes") && !ro.includes('aria-label="Note actions"'), "read-only: no write UI, no selection toolbar");
   const rw = html(h(L.LibraryScreen, { store, host, write: { host: write, summarize: null } }));
   assert.ok(!rw.includes("Library actions"), "the Mac list has no top action row");
   assert.ok(!rw.includes("New note"));
-  assert.ok(!rw.includes("Select notes"));
+  // Multi-select is a mode: the toolbar offers only "Select" until it is turned on.
+  assert.match(rw, /role="toolbar" aria-label="Select notes"/);
+  assert.match(rw, />Select<\/button>/);
+  assert.ok(!rw.includes("Select all") && !rw.includes("selected</span>"), "the selection actions appear only in select mode");
   assert.match(rw, /role="toolbar" aria-label="Note actions"/);
   for (const label of ["Edit", "Rename…", "Delete…"]) assert.match(rw, new RegExp(`>${label}</button>`));
   assert.ok(!rw.includes("Re-summarise"), "hidden without a core summariser");

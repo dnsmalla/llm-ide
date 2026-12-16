@@ -16,7 +16,9 @@ import { ProjectFilesNav, ProjectFileView, type ProjectFilesDeps } from "./Proje
 import { LLM_DOC_ROOTS, MEETINGS_REVEAL_PATHS, revealFirst } from "./project-files.ts";
 import { NoteViewer } from "./NoteViewer";
 import { NoteMenuItems } from "./NoteMenuItems";
-import { DiscardDialog } from "./write/WriteDialogs";
+import { DeleteDialog, DiscardDialog } from "./write/WriteDialogs";
+import { bulkDelete, type BulkProgress } from "./write/bulk.ts";
+import { NO_SELECTION, prune, selectAll, toggleRow, type BulkSelection } from "./bulk-select.ts";
 import { NoteWorkspace } from "./write/NoteWorkspace";
 import type { SummarizeCore } from "./write/resummarize.ts";
 import type { WriteHost } from "./write/write-host.ts";
@@ -127,6 +129,26 @@ export function LibraryScreen({ openPane = null, store, host, write = null, conn
   const [dirty, setDirty] = useState(false);
   const [pendingNav, setPendingNav] = useState<{ proceed: () => void } | null>(null);
   const [writeKey, setWriteKey] = useState(0);
+  // Multi-select (write side): a mode with its own toolbar; a click toggles the row (and still moves the cursor).
+  const [selecting, setSelecting] = useState(false);
+  const [sel, setSel] = useState<BulkSelection>(NO_SELECTION);
+  const [delOpen, setDelOpen] = useState(false);
+  // Frozen when Delete… is clicked: the live selection shrinks as chunks are trashed, and the dialog must not.
+  const [delRels, setDelRels] = useState<string[]>([]);
+  const [delProgress, setDelProgress] = useState<BulkProgress | null>(null);
+  const delAbort = useRef<AbortController | null>(null);
+  // `state` changes with every list change, so the order and the pruned selection stay current.
+  const noteOrder = useMemo(() => store.rows().flatMap((r) => (r.kind === "note" ? [r.rec.rel] : [])), [store, state]);
+  const chosen = useMemo(() => prune(sel, noteOrder), [sel, noteOrder]);
+  const doBulkDelete = useCallback(async () => {
+    if (!write) return;
+    const ac = new AbortController();
+    delAbort.current = ac;
+    const out = await bulkDelete(delRels, { host: write.host, signal: ac.signal, onProgress: setDelProgress, onDeleted: (r) => store.noteRemoved(r) });
+    delAbort.current = null;
+    setDelProgress(out);
+  }, [write, delRels, store]);
+  const endBulk = (): void => { setSelecting(false); setSel(NO_SELECTION); setDelOpen(false); setDelProgress(null); };
   const dirtyRef = useRef(false);
   dirtyRef.current = dirty;
 
@@ -239,9 +261,24 @@ export function LibraryScreen({ openPane = null, store, host, write = null, conn
           {state.refusal && <StatusBanner severity="error" message={notesErrorText(state.refusal.code, state.refusal.detail)} onDismiss={() => store.clearRefusal()} />}
           {state.error && state.records.length > 0 && <StatusBanner severity="warning" message="Some notes could not be listed. The list may be incomplete." />}
             {linkNotice && <StatusBanner severity="info" message={linkNotice} onDismiss={() => setLinkNotice(null)} />}
+        {write && (
+          <div className="lib-bulkbar" role="toolbar" aria-label="Select notes">
+            {selecting ? (
+              <>
+                <span className="lib-bulkbar-count" aria-live="polite">{chosen.selected.size.toLocaleString()} selected</span>
+                <button type="button" className="lib-btn" onClick={() => setSel(selectAll(noteOrder))} disabled={noteOrder.length === 0}>Select all</button>
+                <button type="button" className="lib-btn" onClick={() => { setDelRels([...chosen.selected]); setDelOpen(true); }} disabled={chosen.selected.size === 0 || dirty} title={dirty ? "Save or discard your open edit first" : undefined}>Delete…</button>
+                <button type="button" className="lib-btn" onClick={endBulk}>Done</button>
+              </>
+            ) : (
+              <button type="button" className="lib-btn" onClick={() => setSelecting(true)} disabled={noteOrder.length === 0 || dirty} title={dirty ? "Save or discard your open edit first" : undefined}>Select</button>
+            )}
+          </div>
+        )}
         <NoteList
             store={store}
             state={state}
+            bulk={selecting ? { selected: chosen.selected, onToggle: (rel, shift) => setSel(toggleRow(chosen, rel, shift, noteOrder)), onSelectAll: () => setSel(selectAll(noteOrder)) } : null}
             initialHeight={initialHeight}
             active={active}
             onRefresh={refresh}
@@ -355,6 +392,16 @@ export function LibraryScreen({ openPane = null, store, host, write = null, conn
             </div>
           )}
         </main>
+      )}
+      {delOpen && (
+        <DeleteDialog
+          rels={delRels}
+          titles={new Map(delRels.map((r) => [r, store.record(r)?.title ?? r]))}
+          progress={delProgress}
+          onConfirm={() => void doBulkDelete()}
+          onCancelRun={() => delAbort.current?.abort()}
+          onClose={() => { setDelOpen(false); if (delProgress && delProgress.phase !== "running") { setDelProgress(null); } }}
+        />
       )}
       {noteMenu ? (
         <Floating anchor={{ x: noteMenu.x, y: noteMenu.y }} onDismiss={() => setNoteMenu(null)} className="lib-context" role="menu" data-lib-menu onMouseLeave={() => setNoteMenu(null)}>

@@ -198,3 +198,7 @@
 .lib-controls .lib-link-btn { padding: 4px 8px; border: 1px solid var(--tok-color-border); border-radius: 999px; text-decoration: none; font-size: 11px; color: var(--tok-color-text-muted); }
 .lib-controls .lib-link-btn[aria-pressed="true"] { color: var(--tok-color-accent); border-color: color-mix(in srgb, var(--tok-color-accent) 45%, var(--tok-color-border)); background: color-mix(in srgb, var(--tok-color-accent) 10%, transparent); }
 .lib-empty-hint { margin: 24px 14px; color: var(--tok-color-text-muted); font-size: var(--tok-type-caption-size); text-align: center; }
+
+/* Multi-select toolbar above the note list (write side). */
+.lib-bulkbar { display: flex; align-items: center; gap: var(--tok-space-sm); padding: var(--tok-space-sm) var(--tok-space-md); border-bottom: 1px solid var(--tok-color-border); }
+.lib-bulkbar-count { margin-right: auto; font-size: var(--tok-type-body-size); }
