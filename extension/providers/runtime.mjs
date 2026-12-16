@@ -725,7 +725,7 @@ async function runClaudeDirect(prompt, { userId, model, maxTokens, cacheTranscri
  */
 export async function runClaudeStream(prompt, { userId, model, maxTokens, cacheTranscript, onChunk, signal, provider: explicitProvider, routeFallback } = {}) {
   if (typeof onChunk !== 'function') {
-    return runClaude(prompt, { userId, model, maxTokens, cacheTranscript, provider: explicitProvider, routeFallback });
+    return runClaude(prompt, { userId, model, maxTokens, cacheTranscript, provider: explicitProvider, routeFallback, signal });
   }
   if (typeof prompt !== 'string') throw new Error('runClaudeStream: prompt must be a string');
   if (prompt.length > MAX_PROMPT_CHARS) throw new Error(`runClaudeStream: prompt too long`);
@@ -736,11 +736,13 @@ export async function runClaudeStream(prompt, { userId, model, maxTokens, cacheT
   const { provider: streamProvider, userScopedKey, apiKey, resolvedModel } = resolveClaudeCall({ userId, model, provider: explicitProvider });
 
   // Helper: buffered fallback via runClaude. Delivers the entire result
-  // as a single chunk so the caller still gets onChunk() called.
+  // as a single chunk so the caller still gets onChunk() called. `signal`
+  // reaches the CLI spawn so a cancelled turn kills the child, and no chunk
+  // is delivered once the caller has aborted.
   const fallbackBuffered = async () => {
     // A routed call keeps its one retry on the caller's default (routeFallback), as on the buffered path.
-    const result = await runClaude(prompt, { userId, model, maxTokens, cacheTranscript, provider: explicitProvider, routeFallback });
-    onChunk(result);
+    const result = await runClaude(prompt, { userId, model, maxTokens, cacheTranscript, provider: explicitProvider, routeFallback, signal });
+    if (!signal?.aborted) onChunk(result);
     return result;
   };
 
@@ -769,6 +771,7 @@ export async function runClaudeStream(prompt, { userId, model, maxTokens, cacheT
 
   // Retry once on transient 529/503, then fall back to buffered.
   for (let attempt = 0; attempt < 2; attempt++) {
+    if (signal?.aborted) throw new Error('runClaudeStream: aborted');
     let response;
     try {
       response = await fixedHostFetch('https://api.anthropic.com/v1/messages', {
@@ -789,7 +792,8 @@ export async function runClaudeStream(prompt, { userId, model, maxTokens, cacheT
         signal: signal || AbortSignal.timeout(SOCKET_HANG_BREAKER_MS),
       }, { hosts: ANTHROPIC_HOSTS, maxBytes: ANTHROPIC_MAX_BYTES });
     } catch (err) {
-      // Network error or abort — fall back to buffered.
+      // Network error or abort — fall back to buffered, unless the caller cancelled.
+      if (signal?.aborted) throw err;
       if (userScopedKey) throw err;
       log.warn('runClaudeStream fetch threw, falling back to buffered', { error: err?.message });
       return fallbackBuffered();
@@ -955,6 +959,7 @@ async function _readAnthropicStream(response, onChunk, signal, onUsage) {
       buffer = events.pop() || '';
 
       for (const event of events) {
+        if (signal?.aborted) break;
         if (!event.trim()) continue;
         const dataLine = event.split('\n').find(l => l.startsWith('data: '));
         if (!dataLine) continue;

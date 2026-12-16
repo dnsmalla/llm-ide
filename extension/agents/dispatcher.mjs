@@ -115,6 +115,7 @@ async function dispatchGithub(userId, { plan, tasks, repo, token, labels = [] })
       releaseTaskDispatchClaim(userId, task.id, DISPATCH_SENTINEL);
       return { taskId: task.id, status: 'skipped', reason: sharedClaim === 'filed' ? 'already filed by Issue Generation' : 'issue generation is in progress' };
     }
+    let posted = false;
     try {
       // NOTE: no `assignees`. `task.owner` is a meeting participant's
       // DISPLAY NAME (planner.mjs picks from `meeting.participants`), not a
@@ -133,7 +134,9 @@ async function dispatchGithub(userId, { plan, tasks, repo, token, labels = [] })
         releaseMeetingPlanGroup(userId, 'github', repo, plan.id, task.id);
         return { taskId: task.id, status: 'error', code: r.status, error: err };
       }
-      const issue = await r.json();
+      // The issue exists from here on: a local failure below must keep the claims (a retry would file a duplicate).
+      posted = true;
+      const issue = await r.json().catch(() => ({}));
       const dispatched = {
         provider: 'github',
         url: issue.html_url,
@@ -145,6 +148,10 @@ async function dispatchGithub(userId, { plan, tasks, repo, token, labels = [] })
       catch (mappingErr) { log.warn('dispatch_issue_mapping_failed', { taskId: task.id, error: mappingErr?.message }); }
       return finishDispatch(userId, task, dispatched);
     } catch (err) {
+      if (posted) {
+        log.error('dispatch_posted_local_failure', { taskId: task.id, error: String(err?.message || err).slice(0, 200) });
+        return { taskId: task.id, status: 'error', error: 'GitHub issue was created but could not be recorded locally; not re-dispatched' };
+      }
       // Network error / timeout — free both claims so a retry can re-dispatch.
       releaseTaskDispatchClaim(userId, task.id, DISPATCH_SENTINEL);
       releaseMeetingPlanGroup(userId, 'github', repo, plan.id, task.id);

@@ -210,6 +210,9 @@ const OUTCOME_POLL_INTERVAL_MS = (() => {
 // A fallback interval for the self-rescheduling poll below; 60 min is the ceiling when nothing changes.
 const OUTCOME_POLL_MAX_MS = 60 * 60_000;
 let _bgTimer = null;
+// True while pollAndReschedule runs; a nudge then marks _nudged instead of arming a second chain.
+let _polling = false;
+let _nudged = false;
 let _bgIntervalMs = OUTCOME_POLL_INTERVAL_MS;
 
 /** Next wake-up: back to the base interval after a cycle that changed something, else double up to the ceiling. */
@@ -269,13 +272,18 @@ async function runBackgroundPoll() {
  */
 async function pollAndReschedule() {
   let changed = false;
+  _polling = true;
   try {
     changed = (await runBackgroundPoll()) === true;
   } catch (err) {
     log.error('outcome_bg_poll_failed', { error: redactTokens(err?.message || 'poll failed') });
   } finally {
+    _polling = false;
     if (_bgTimer !== null) {
-      _bgIntervalMs = nextPollDelayMs(_bgIntervalMs, changed);
+      // Clear first: a nudge or start during the poll may have armed its own timer; exactly one chain survives.
+      clearTimeout(_bgTimer);
+      _bgIntervalMs = _nudged ? OUTCOME_POLL_INTERVAL_MS : nextPollDelayMs(_bgIntervalMs, changed);
+      _nudged = false;
       _bgTimer = setTimeout(() => { void pollAndReschedule(); }, _bgIntervalMs);
       if (typeof _bgTimer.unref === 'function') _bgTimer.unref(); // don't block shutdown
       log.info('outcome_bg_poll_next', { intervalMs: _bgIntervalMs, changed });
@@ -290,6 +298,7 @@ async function pollAndReschedule() {
 export function nudgeOutcomePoller() {
   _bgIntervalMs = OUTCOME_POLL_INTERVAL_MS;
   if (_bgTimer === null) return;
+  if (_polling) { _nudged = true; return; } // the in-flight poll re-arms at the base interval
   clearTimeout(_bgTimer);
   _bgTimer = setTimeout(() => { void pollAndReschedule(); }, _bgIntervalMs);
   if (typeof _bgTimer.unref === 'function') _bgTimer.unref();

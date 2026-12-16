@@ -40,6 +40,8 @@ export function _tickForTests(sessionId) { const run = runs.get(sessionId); retu
 // Held in module scope so tests can override.  Design notes:
 // docs/explanation/meeting-agent.md.
 const TICK_MS                = 1500;     // how often we re-evaluate
+// Consecutive ticks with the live session gone before the run ends (~60 s); keeps anyMeetingRunInFlight honest.
+const NO_SESSION_TICK_LIMIT = 40;
 const QUESTION_COOLDOWN_MS   = 90_000;   // min gap between asked questions
 const MIN_SILENCE_MS         = 2500;     // wait after the last word
 const TRANSCRIPT_WINDOW_MS   = 90_000;   // how far back to feed the LLM
@@ -426,8 +428,19 @@ async function tickRun(run) {
   const fresh = getCaptionsSince(run.userId, run.sessionId, run.lastSeenSeq);
   if (!fresh?.exists) {
     recordDecision(run, 'no-session');
+    run.noSessionTicks = (run.noSessionTicks || 0) + 1;
+    if (run.noSessionTicks >= NO_SESSION_TICK_LIMIT) {
+      // The capture session was evicted and will not come back: end the run instead of ticking forever.
+      run.finalizing = true;
+      recordDecision(run, 'session-evicted');
+      stopQuestionLoop(run);
+      runs.delete(run.sessionId);
+      run.agentRun?.finish({ status: 'ok' });
+      emitOsEvent(run.userId, 'agent-run');
+    }
     return;
   }
+  run.noSessionTicks = 0;
 
   // Did the underlying capture session finalize?  If so, the user
   // stopped recording; clean up our loop.  Mark finalizing FIRST

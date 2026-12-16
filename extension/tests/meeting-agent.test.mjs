@@ -243,6 +243,31 @@ test('a tick refuses to draft a question once the member may no longer run the m
   reset();
 });
 
+// ── An evicted live session ends the run (no 'no-session' forever) ──
+test('a run whose live session was evicted ends after a bounded number of ticks', async () => {
+  reset();
+  meetingAgent._setTickDepsForTests({
+    draftQuestion: async () => { throw new Error('must not draft without a session'); },
+    getPlan: () => ({ id: 'plan-1', tasks: [] }),
+  });
+  liveSessions.appendCaptions('user-e', 'sess-E', [{ speaker: 'Alice', text: 'hi', ts: Date.now(), source: 'extension-cc' }]);
+  await meetingAgent.dispatchAgent({ userId: 'user-e', sessionId: 'sess-E', planId: 'plan-1' });
+  const run = meetingAgent.getRunBySessionId('sess-E');
+  liveSessions._resetForTests(); // the capture session is gone
+  try {
+    await meetingAgent._tickForTests('sess-E');
+    assert.equal(run.lastDecision.reason, 'no-session');
+    assert.equal(meetingAgent.anyMeetingRunInFlight(), true, 'still attached before the bound');
+    for (let i = 1; i < 40; i += 1) await meetingAgent._tickForTests('sess-E');
+    assert.equal(meetingAgent.getRunBySessionId('sess-E'), null, 'run ended');
+    assert.equal(meetingAgent.anyMeetingRunInFlight(), false, 'no longer counts as in flight');
+  } finally {
+    meetingAgent._setTickDepsForTests();
+    await meetingAgent.stopAgent({ userId: 'user-e', sessionId: 'sess-E' });
+    reset();
+  }
+});
+
 // ── One draft per new speech (LLM usage review 2026-11-19) ──────────
 test('a quiet room is drafted on once: the same transcript is never sent to the model again', async () => {
   reset();

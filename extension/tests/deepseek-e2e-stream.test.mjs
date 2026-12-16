@@ -3,6 +3,7 @@
 // No model call is made; the stand-in speaks the OpenAI-compatible wire a DeepSeek endpoint speaks.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -11,8 +12,8 @@ process.env.LLMIDE_JWT_SECRET = 'a'.repeat(48);
 process.env.LLMIDE_VAULT_KEY = 'b'.repeat(48);
 process.env.NODE_ENV = 'test';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const WS = path.join(__dirname, '_deepseek-e2e-ws');
-fs.mkdirSync(WS, { recursive: true });
+// A fresh temp workspace: the checkout's own files (e.g. a repo-root .mcp.json) must not leak into the turn.
+const WS = fs.mkdtempSync(path.join(os.tmpdir(), 'llmide-deepseek-ws-'));
 const tmpDb = path.join(__dirname, '_deepseek-e2e-test.db');
 process.env.LLMIDE_DB_PATH = tmpDb;
 for (const s of ['', '-wal', '-shm']) { try { fs.unlinkSync(tmpDb + s); } catch { /* ok */ } }

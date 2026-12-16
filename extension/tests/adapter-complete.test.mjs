@@ -136,7 +136,7 @@ test('streaming notes follow Model routing like the buffered path (ADR 0026)', a
   assert.match(stream, /\.\.\.routeOpts\(req\.user\?\.id, 'internal'\)/, 'the streaming call carries the internal route');
   const runtime = (await import('node:fs')).readFileSync(new URL('../providers/runtime.mjs', import.meta.url), 'utf8');
   const fn = runtime.slice(runtime.indexOf('export async function runClaudeStream'), runtime.indexOf('export async function runClaudeStream') + 1600);
-  assert.equal((fn.match(/routeFallback \}\)/g) || []).length, 2, 'both buffered fallbacks keep the route\'s one retry on the default');
+  assert.equal((fn.match(/routeFallback(?:, signal)? \}\)/g) || []).length, 2, 'both buffered fallbacks keep the route\'s one retry on the default');
 });
 
 test('a catalog connection can run the Loop, Plan and Review roles (ADR 0026 phase 5)', async () => {

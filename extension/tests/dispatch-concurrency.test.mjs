@@ -149,3 +149,18 @@ test('dispatchPlan: a failed dispatch releases the claim so a retry can re-dispa
     ok.restore();
   }
 });
+
+test('dispatchPlan: an issue POSTed with an unreadable reply is not released, so a retry does not file it again', async () => {
+  seedPlan();
+  const orig = globalThis.fetch;
+  let posts = 0;
+  // 201 Created, but the body is not JSON: the issue exists on GitHub.
+  globalThis.fetch = async () => { posts += 1; return new Response('<html>oops</html>', { status: 201 }); };
+  try {
+    await dispatchPlan(U, { planId: 'plan1', target: 'github', taskIds: ['t1'], config: GH_CONFIG });
+    await dispatchPlan(U, { planId: 'plan1', target: 'github', taskIds: ['t1'], config: GH_CONFIG });
+    assert.equal(posts, 1, 'a retry must not POST a second issue');
+  } finally {
+    globalThis.fetch = orig;
+  }
+});

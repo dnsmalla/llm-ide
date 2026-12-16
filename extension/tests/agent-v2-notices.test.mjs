@@ -3,6 +3,7 @@
 // recorded-shape fixtures; no model call.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -164,10 +165,12 @@ function run(messages, extra = {}) {
   const events = [];
   const queryFactory = () => (async function* () { for (const m of messages) yield m; })();
   return runAgentV2Turn({
-    message: 'hi', userId: 'u-notice', mode: 'execute', agentContext: { workspaceRoot: process.cwd() },
+    message: 'hi', userId: 'u-notice', mode: 'execute', agentContext: { workspaceRoot: NOTICE_WS },
     allowAmbientAuth: true, onEvent: (e) => events.push(e), queryFactory, ...extra,
   }, extra.deps ?? deps).then((r) => ({ ...r, events }));
 }
+// A fresh temp workspace: the checkout's own files (e.g. a repo-root .mcp.json) must not raise a workspace_trust notice.
+const NOTICE_WS = fs.mkdtempSync(path.join(os.tmpdir(), 'llmide-notice-ws-'));
 const INIT = { type: 'system', subtype: 'init', session_id: 'sdk-n', tools: [], capabilities: [] };
 const RESULT = { type: 'result', subtype: 'success', session_id: 'sdk-n' };
 const TH = (d) => ({ type: 'system', subtype: 'thinking_tokens', estimated_tokens: d, estimated_tokens_delta: d, uuid: 'u', session_id: 'sdk-n' });
@@ -240,20 +243,20 @@ test('engine: a failed user MCP server surfaces one notice after the result; no 
     return it;
   };
   const events = [];
-  await runAgentV2Turn({ message: 'hi', userId: 'u-mcp', mode: 'execute', agentContext: { workspaceRoot: process.cwd() },
+  await runAgentV2Turn({ message: 'hi', userId: 'u-mcp', mode: 'execute', agentContext: { workspaceRoot: NOTICE_WS },
     allowAmbientAuth: true, onEvent: (e) => events.push(e), queryFactory: mk([{ name: 'llmide', status: 'connected' }, { name: 'user-x', status: 'pending' }]) }, deps);
   assert.equal(calls, 1);
   assert.equal(events.filter((e) => e.type === 'notice' && e.kind === 'mcp_status').length, 1);
 
   calls = 0;
   const ev2 = [];
-  await runAgentV2Turn({ message: 'hi', userId: 'u-mcp', mode: 'execute', agentContext: { workspaceRoot: process.cwd() },
+  await runAgentV2Turn({ message: 'hi', userId: 'u-mcp', mode: 'execute', agentContext: { workspaceRoot: NOTICE_WS },
     allowAmbientAuth: true, onEvent: (e) => ev2.push(e), queryFactory: mk([{ name: 'llmide', status: 'connected' }]) }, deps);
   assert.equal(calls, 0, 'only our own server mounted: nothing to ask');
 
   calls = 0;
   const ev3 = [];
-  await withEnvAsync('LLMIDE_V2_ADOPT_MCP_STATUS', '0', () => runAgentV2Turn({ message: 'hi', userId: 'u-mcp', mode: 'execute', agentContext: { workspaceRoot: process.cwd() },
+  await withEnvAsync('LLMIDE_V2_ADOPT_MCP_STATUS', '0', () => runAgentV2Turn({ message: 'hi', userId: 'u-mcp', mode: 'execute', agentContext: { workspaceRoot: NOTICE_WS },
     allowAmbientAuth: true, onEvent: (e) => ev3.push(e), queryFactory: mk([{ name: 'user-x', status: 'pending' }]) }, deps));
   assert.equal(calls, 0, 'kill switch');
   assert.ok(!ev3.some((e) => e.type === 'notice'));
