@@ -242,6 +242,8 @@ pub fn is_mutating(cmd: &str) -> bool {
             | "loop_worktree_remove_if_empty"
             | "loop_worktree_checkpoint"
             | "loop_worktree_restore"
+            // Copies state out into the main repo's system/loop and llm-doc/loop/test folders, next to the llm-doc folder the notes writes change.
+            | "loop_worktree_state_sync"
             | "loop_revert_paths"
             | "loop_clear_factory_output"
             // A revision compares the hash of the saved file and then renames over it, so a second revision must not
@@ -533,6 +535,7 @@ mod tests {
             "loop_worktree_remove_if_empty",
             "loop_worktree_checkpoint",
             "loop_worktree_restore",
+            "loop_worktree_state_sync",
             "loop_revert_paths",
             "loop_clear_factory_output",
             "docgen_write",
