@@ -21,6 +21,16 @@ final class SpeechRecognizer: ObservableObject {
     var onTranscriptUpdate: ((String) -> Void)?
     /// Runs once when a session is fully torn down (final result, error, watchdog or cancel).
     var onEnded: (() -> Void)?
+    /// Normalised microphone level (0...1) of each captured buffer, for Talk's level meter.
+    var onLevel: ((Float) -> Void)?
+    /// Talk's barge-in: the session is the shared play-and-record one (`TalkAudioSession`) instead of `.record`.
+    var voiceSession = false
+    /// Adds punctuation to the transcript (Talk only; Ask-tab dictation keeps the recognizer's default).
+    private let addsPunctuation: Bool
+    /// How this session took the audio session, recorded at begin so teardown undoes exactly that, whatever
+    /// `voiceSession` says by then.
+    enum SessionHold { case none, shared, exclusive }
+    private(set) var hold: SessionHold = .none
 
     private var recognizer: SFSpeechRecognizer?
     private var audioEngine: AVAudioEngine?
@@ -47,8 +57,9 @@ final class SpeechRecognizer: ObservableObject {
 
     /// `locale` pins the recognition language (Talk practises English whatever the phone's language is);
     /// nil follows the system.
-    init(locale: Locale? = nil) {
+    init(locale: Locale? = nil, addsPunctuation: Bool = false) {
         recognizer = locale.flatMap { SFSpeechRecognizer(locale: $0) } ?? SFSpeechRecognizer()
+        self.addsPunctuation = addsPunctuation
     }
 
     /// Switches the recognition language; takes effect from the next `start()` (Talk stops the turn first).
@@ -61,6 +72,8 @@ final class SpeechRecognizer: ObservableObject {
     func start() {
         guard !isStarting, !isListening else { return }
         isStarting = true
+        // A shared hold of the previous recognition (its final result not yet in) would leak its reference.
+        if hold == .shared { releaseHeld() }
         startGeneration &+= 1
         let generation = startGeneration
         // A watchdog armed by the PREVIOUS finish() must not fire into this
@@ -156,14 +169,20 @@ final class SpeechRecognizer: ObservableObject {
             return
         }
         do {
-            let session = AVAudioSession.sharedInstance()
-            // Keep the first capture: a session still winding down from finish() is in `.record`,
-            // and capturing that would make teardown restore `.record` instead of the app's category.
-            if previousCategory == nil { previousCategory = session.category }
-            // No `.duckOthers`: it is a playback/mixing option and has no
-            // meaning for a `.record` category.
-            try session.setCategory(.record, mode: .measurement)
-            try session.setActive(true, options: .notifyOthersOnDeactivation)
+            if voiceSession {
+                TalkAudioSession.acquire()
+                hold = .shared
+            } else {
+                let session = AVAudioSession.sharedInstance()
+                // Keep the first capture: a session still winding down from finish() is in `.record`,
+                // and capturing that would make teardown restore `.record` instead of the app's category.
+                if previousCategory == nil { previousCategory = session.category }
+                hold = .exclusive
+                // No `.duckOthers`: it is a playback/mixing option and has no
+                // meaning for a `.record` category.
+                try session.setCategory(.record, mode: .measurement)
+                try session.setActive(true, options: .notifyOthersOnDeactivation)
+            }
 
             let engine = AVAudioEngine()
             let request = SFSpeechAudioBufferRecognitionRequest()
@@ -171,16 +190,25 @@ final class SpeechRecognizer: ObservableObject {
             if recognizer.supportsOnDeviceRecognition {
                 request.requiresOnDeviceRecognition = true
             }
+            if addsPunctuation { request.addsPunctuation = true }
 
             let input = engine.inputNode
+            // Echo cancellation for the barge-in mic: the voice's own output is removed from the input. Failure is
+            // ignored; the mic still works without it.
+            if voiceSession { try? input.setVoiceProcessingEnabled(true) }
             let format = input.outputFormat(forBus: 0)
             // installTap raises an uncatchable Objective-C exception on a zero-rate format (no mic route).
             guard format.sampleRate > 0, format.channelCount > 0 else {
                 throw NSError(domain: "SpeechRecognizer", code: 1,
                               userInfo: [NSLocalizedDescriptionKey: "No microphone input is available"])
             }
-            input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
+            // Levels are computed only when someone listens (Ask-tab dictation has no meter).
+            let wantsLevel = onLevel != nil
+            input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
                 request.append(buffer)
+                guard wantsLevel else { return }
+                let level = Self.level(of: buffer)
+                Task { @MainActor in self?.onLevel?(level) }
             }
             engine.prepare()
             try engine.start()
@@ -239,6 +267,39 @@ final class SpeechRecognizer: ObservableObject {
         audioEngine = nil
     }
 
+    /// RMS of the buffer's first channel in dB, mapped from -50...-10 dB to 0...1.
+    nonisolated static func level(of buffer: AVAudioPCMBuffer) -> Float {
+        guard let samples = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return 0 }
+        var sum: Float = 0
+        for i in 0..<Int(buffer.frameLength) { sum += samples[i] * samples[i] }
+        let rms = (sum / Float(buffer.frameLength)).squareRoot()
+        let db = 20 * log10(max(rms, 1e-6))
+        return min(max((db + 50) / 40, 0), 1)
+    }
+
+    /// Undoes how this recognizer took the session. An exclusive session is deactivated only when nobody else
+    /// (the voice, in barge-in) holds the shared one.
+    private func releaseHeld() {
+        let taken = hold
+        hold = .none
+        switch taken {
+        case .none:
+            return
+        case .shared:
+            TalkAudioSession.release()
+        case .exclusive:
+            guard TalkAudioSession.users == 0 else { previousCategory = nil; return }
+            let session = AVAudioSession.sharedInstance()
+            try? session.setActive(false, options: .notifyOthersOnDeactivation)
+            // Restore whatever category the app had before recording.
+            if let previousCategory { try? session.setCategory(previousCategory) }
+            previousCategory = nil
+        }
+    }
+
+    /// Test seam: sets the recorded hold without starting a microphone, to check teardown after a flag change.
+    func setHoldForTesting(_ hold: SessionHold) { self.hold = hold }
+
     /// The recognizer's "No speech detected" end (kAFAssistantErrorDomain 1110), reported after a silent wait.
     nonisolated static func isNoSpeech(_ error: Error) -> Bool {
         let e = error as NSError
@@ -257,13 +318,39 @@ final class SpeechRecognizer: ObservableObject {
         request = nil
         isListening = false
         isStarting = false
+        releaseHeld()
+        onEnded?()
+    }
+}
+
+/// The one play-and-record session shared by Talk's microphone and voice while barge-in is on: echo cancellation
+/// (`.voiceChat`) needs both directions in one session. Reference-counted: the first user sets it up, and the last
+/// one to let go gives it back with the app's category restored.
+@MainActor
+enum TalkAudioSession {
+    /// Holders of the session right now (read by tests).
+    private(set) static var users = 0
+    private static var savedCategory: AVAudioSession.Category?
+
+    static func acquire() {
+        users += 1
+        guard users == 1 else { return }
+        let session = AVAudioSession.sharedInstance()
+        savedCategory = session.category
+        try? session.setCategory(.playAndRecord, mode: .voiceChat,
+                                 options: [.defaultToSpeaker, .allowBluetooth, .allowBluetoothA2DP])
+        // Haptics from the Talk UI are felt while the mic is on.
+        try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
+        try? session.setActive(true)
+    }
+
+    static func release() {
+        guard users > 0 else { return }
+        users -= 1
+        guard users == 0 else { return }
         let session = AVAudioSession.sharedInstance()
         try? session.setActive(false, options: .notifyOthersOnDeactivation)
-        // Restore whatever category the app had before recording.
-        if let previousCategory {
-            try? session.setCategory(previousCategory)
-            self.previousCategory = nil
-        }
-        onEnded?()
+        if let savedCategory { try? session.setCategory(savedCategory) }
+        savedCategory = nil
     }
 }

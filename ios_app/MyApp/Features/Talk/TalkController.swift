@@ -34,6 +34,10 @@ protocol TalkListening: AnyObject {
     var onFailure: ((String) -> Void)? { get set }
     /// Called when recognition ends by itself without an error (silence, final result), not from `finish()`/`cancel()`.
     var onEnded: (() -> Void)? { get set }
+    /// Called with the normalised microphone level (0...1) of each captured buffer while listening.
+    var onLevel: ((Float) -> Void)? { get set }
+    /// Barge-in: the session is shared with the voice (play-and-record). Set from `interruptBySpeaking`.
+    var voiceSession: Bool { get set }
     func start()
     /// Stops capture and returns the final transcript. The microphone is off when this returns.
     func finish() async -> String
@@ -64,7 +68,14 @@ protocol TalkSpeaking: AnyObject {
     func waitUntilFinished() async
     /// Stops the voice and clears the queue.
     func stop()
+    /// Barge-in: the session is shared with the microphone (play-and-record). Set from `interruptBySpeaking`.
+    var voiceSession: Bool { get set }
+    /// Called when an utterance actually starts playing.
+    var onUtteranceStarted: (() -> Void)? { get set }
 }
+
+/// Haptic and other UI hooks. The controller only reports these; it does not know about haptics.
+enum TalkEvent: Equatable { case startedListening, endedTurn, startedSpeaking, interrupted }
 
 /// One line of the on-screen conversation.
 struct TalkMessage: Identifiable, Equatable {
@@ -81,14 +92,25 @@ protocol TalkTimer: AnyObject {
     func cancel()
 }
 
-/// The hands-free loop: listen → 1.5 s without a new partial → send → speak the reply sentence by sentence while
-/// it streams → listen, until Stop.
+/// The hands-free loop: listen → silence (adaptive, see `TalkEndpointing`) → send → speak the reply sentence by
+/// sentence while it streams → listen, until Stop. With `interruptBySpeaking`, the mic stays open while the reply
+/// plays and the user can speak over it.
 @MainActor
 final class TalkController: ObservableObject {
-    /// Silence that ends a turn.
-    static let silenceSeconds: TimeInterval = 1.5
+    /// Silence that ends a turn when the transcript says nothing about it (see `TalkEndpointing`).
+    static let silenceSeconds: TimeInterval = TalkEndpointing.defaultSeconds
+    /// Recognizer output ignored right after each utterance starts: the voice's own echo.
+    static let echoGuardSeconds: TimeInterval = 0.4
+    /// Barge-in restarts of the mic within one reply; a recognizer that keeps failing to start must not loop.
+    private static let maxMonitorRestarts = 5
 
-    @Published private(set) var state: TalkState = .idle
+    @Published private(set) var state: TalkState = .idle {
+        didSet { if state != .listening, level != 0 { level = 0 } }
+    }
+    /// Smoothed microphone level (0...1) while listening, 0 otherwise.
+    @Published private(set) var level: Float = 0
+    /// Muted: the mic is off and nothing is heard or sent. The turn and the state stay.
+    @Published private(set) var isMuted = false
     @Published private(set) var transcript = ""
     @Published private(set) var errorMessage: String?
     /// The conversation on screen, oldest first. The partner's last line grows while its reply streams.
@@ -115,15 +137,43 @@ final class TalkController: ObservableObject {
     private var streamed = ""
     /// Whether any sentence of this turn was queued for the voice.
     private var hasQueuedSpeech = false
+    /// Barge-in: the mic is open while the reply plays.
+    private var monitoring = false
+    private var monitorRestarts = 0
+    /// The recognizer output is the voice's echo until this clock time (set when an utterance starts).
+    private var echoGuardUntil: TimeInterval = 0
+    /// The voice's words for this reply, flattened, and the index in them where each queued utterance starts.
+    private var spokenWords: [String] = []
+    private var utteranceStarts: [Int] = []
+    /// Index into `spokenWords` where the mic last (re)opened during this reply: echo is matched from there on.
+    private var monitorOpenAt = 0
+    /// Normalised words of the recognizer's transcript that were the voice's echo at a barge-in; dropped from later partials.
+    private var echoKeys: [String] = []
+    private let clock: () -> TimeInterval
 
-    init(listener: TalkListening, sender: TalkSending, speaker: TalkSpeaking, timer: TalkTimer) {
+    /// Speak over the reply to stop it (the mic stays open while the reply plays). Persisted by the UI.
+    var interruptBySpeaking = false {
+        didSet {
+            listener.voiceSession = interruptBySpeaking
+            speaker.voiceSession = interruptBySpeaking
+            if !interruptBySpeaking { stopMonitoring() }
+        }
+    }
+    /// Turn events for the UI (haptics).
+    var onEvent: ((TalkEvent) -> Void)?
+
+    init(listener: TalkListening, sender: TalkSending, speaker: TalkSpeaking, timer: TalkTimer,
+         clock: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
         self.listener = listener
         self.sender = sender
         self.speaker = speaker
         self.timer = timer
+        self.clock = clock
         listener.onTranscript = { [weak self] text in self?.heard(text) }
         listener.onFailure = { [weak self] message in self?.listeningFailed(message) }
         listener.onEnded = { [weak self] in self?.listenerEnded() }
+        listener.onLevel = { [weak self] raw in self?.heardLevel(raw) }
+        speaker.onUtteranceStarted = { [weak self] in self?.utteranceStarted() }
     }
 
     /// Switches the practice language: stops any running turn (the next tap listens in the new language) and keeps
@@ -147,10 +197,13 @@ final class TalkController: ObservableObject {
             emptyEndings = 0
             startListening()
         case .listening:
+            guard !isMuted else { return }
             endTurn()
         case .speaking:
             // The reply may still be streaming: give up the turn on the host as well as the voice.
+            onEvent?(.interrupted)
             abandonStream()
+            stopMonitoring()
             speaker.stop()
             startListening()
         case .sending:
@@ -170,8 +223,36 @@ final class TalkController: ObservableObject {
         sendTask?.cancel()
         sendTask = nil
         removeEmptyPartnerLine()
+        monitoring = false
         listener.cancel()
         speaker.stop()
+    }
+
+    /// Stop and forget the mute (the end of the Talk session).
+    func end() {
+        stop()
+        isMuted = false
+    }
+
+    /// Mutes or unmutes the mic. Muted: nothing is heard or sent, the turn stays open (its words so far are dropped).
+    /// Unmuted during a listening turn: listening resumes fresh. Muting while the reply plays only stops barge-in.
+    func toggleMute() {
+        isMuted.toggle()
+        timer.cancel()
+        if isMuted {
+            if state == .listening {
+                transcript = ""
+                listener.cancel()
+            } else {
+                stopMonitoring()
+            }
+        } else {
+            switch state {
+            case .listening: startListening()
+            case .speaking: if interruptBySpeaking { startMonitoring() }
+            case .idle, .sending: break
+            }
+        }
     }
 
     /// Starts a fresh conversation on screen (the host's new Talk session is created by the caller).
@@ -205,21 +286,54 @@ final class TalkController: ObservableObject {
         if let last = messages.last, last.role == .partner, last.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { messages.removeLast() }
     }
 
-    /// Listens without a silence timer: the window opens only once speech has been heard.
+    /// Listens without a silence timer: the window opens only once speech has been heard. Muted: no mic.
     private func startListening() {
         epoch += 1
         state = .listening
         transcript = ""
+        echoKeys = []
         timer.cancel()
+        guard !isMuted else { return }
+        onEvent?(.startedListening)
         listener.start()
+    }
+
+    /// Barge-in: the mic runs while the reply plays. Its output is ignored for a moment after each utterance starts.
+    private func startMonitoring() {
+        guard !monitoring, !isMuted else { return }
+        monitoring = true
+        monitorOpenAt = spokenWords.count
+        listener.start()
+    }
+
+    private func stopMonitoring() {
+        guard monitoring else { return }
+        monitoring = false
+        listener.cancel()
     }
 
     /// A new partial restarts the silence window. A blank partial is not speech and does not arm it.
     private func heard(_ text: String) {
-        guard state == .listening, !ending, text != transcript else { return }
-        transcript = text
-        guard hasSpeech(text) else { return }
-        timer.schedule(after: Self.silenceSeconds) { [weak self] in self?.endTurn() }
+        guard !isMuted, !ending else { return }
+        switch state {
+        case .listening:
+            let partial = withoutEcho(text)
+            guard partial != transcript else { return }
+            transcript = partial
+            guard hasSpeech(partial) else { return }
+            armSilence(partial)
+        case .speaking:
+            guard monitoring, clock() >= echoGuardUntil else { return }
+            let (echo, rest) = leadingEcho(text)
+            guard !rest.isEmpty, !isEcho(rest), isInterruption(rest) else { return }
+            bargeIn(echo: echo, rest: rest)
+        case .idle, .sending:
+            return
+        }
+    }
+
+    private func armSilence(_ text: String) {
+        timer.schedule(after: TalkEndpointing.silenceWindow(for: text)) { [weak self] in self?.endTurn() }
     }
 
     private func hasSpeech(_ text: String) -> Bool {
@@ -232,8 +346,132 @@ final class TalkController: ObservableObject {
         stop()
     }
 
-    /// The recognizer ended by itself. With speech heard, the turn closes now; without, it is a no-speech turn.
+    /// The user spoke over the reply: the voice stops, the reply is given up, and the words after the echo start the turn.
+    private func bargeIn(echo: [String], rest: String) {
+        epoch += 1
+        monitoring = false
+        onEvent?(.interrupted)
+        abandonStream()
+        speaker.stop()
+        state = .listening
+        emptyEndings = 0
+        echoKeys = echo
+        transcript = rest
+        if hasSpeech(rest) { armSilence(rest) }
+    }
+
+    /// Starts the echo guard: the recognizer output is the voice's own for a moment after each utterance starts.
+    /// The restart budget is per utterance, so a config change during one utterance can restart the mic once.
+    private func utteranceStarted() {
+        echoGuardUntil = clock() + Self.echoGuardSeconds
+        monitorRestarts = 0
+    }
+
+    /// Throttled: the meter publishes only a visible step, and 0 once (not on every buffer).
+    private func heardLevel(_ raw: Float) {
+        guard state == .listening, !isMuted else {
+            if level != 0 { level = 0 }
+            return
+        }
+        let next = level + (raw - level) * (raw > level ? 0.6 : 0.2)
+        if abs(next - level) > 0.02 { level = next }
+    }
+
+    /// Recognizer output made only of the voice's own words is not the user.
+    private func isEcho(_ text: String) -> Bool {
+        let keys = Self.tokens(text).map(\.key)
+        return keys.isEmpty || isVoiceEcho(keys)
+    }
+
+    /// True when `keys` are the voice's own words since the mic last opened: a run that starts at that point or at
+    /// an utterance start after it, and ends inside the utterance playing now. A user answer that repeats a phrase
+    /// from earlier in the reply does not match.
+    private func isVoiceEcho(_ keys: [String]) -> Bool {
+        guard !keys.isEmpty else { return false }
+        let currentStart = utteranceStarts.last ?? 0
+        let starts = Set([monitorOpenAt] + utteranceStarts.filter { $0 >= monitorOpenAt })
+        return starts.contains { start in
+            let end = start + keys.count
+            return end <= spokenWords.count && end > currentStart && Array(spokenWords[start..<end]) == keys
+        }
+    }
+
+    /// Two words, or four Japanese characters: enough to be a deliberate interruption, not a cough or "uh".
+    private func isInterruption(_ text: String) -> Bool {
+        Self.isLongEnough(Self.tokens(text).map(\.key))
+    }
+
+    /// The longest leading run of whole words that the voice has said (at least two words, or four Japanese
+    /// characters), and the user's words after it. The echo is removed from the leading words only.
+    private func leadingEcho(_ text: String) -> (echo: [String], rest: String) {
+        let tokens = Self.tokens(text)
+        guard tokens.count >= 2 else { return ([], text.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        for count in stride(from: tokens.count - 1, through: 1, by: -1) {
+            let keys = tokens[0..<count].map(\.key)
+            if Self.isLongEnough(keys), isVoiceEcho(keys) {
+                return (keys, Self.remainder(of: text, after: tokens[count - 1].end))
+            }
+        }
+        return ([], text.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    /// The text after the echo words, if `text` starts with them. Compared on normalised words, because the
+    /// recognizer rewrites earlier words (case, punctuation) as the partial grows.
+    private func withoutEcho(_ text: String) -> String {
+        guard !echoKeys.isEmpty else { return text }
+        let tokens = Self.tokens(text)
+        guard tokens.count >= echoKeys.count, tokens.prefix(echoKeys.count).map(\.key) == echoKeys else { return text }
+        return Self.remainder(of: text, after: tokens[echoKeys.count - 1].end)
+    }
+
+    /// The words after the one that ends at `end`, past the separators (spaces, the "." or "," that follows it).
+    static func remainder(of text: String, after end: String.Index) -> String {
+        var index = end
+        while index < text.endIndex, !(text[index].isLetter || text[index].isNumber) {
+            index = text.index(after: index)
+        }
+        return String(text[index...]).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// A word for matching: a run of letters or digits, lower-cased. Anything else separates words.
+    struct Token {
+        let key: String
+        /// The index just after the word in the text.
+        let end: String.Index
+    }
+
+    static func tokens(_ text: String) -> [Token] {
+        var result: [Token] = []
+        var current = ""
+        var index = text.startIndex
+        while index < text.endIndex {
+            let character = text[index]
+            if character.isLetter || character.isNumber {
+                current.append(contentsOf: character.lowercased())
+            } else if !current.isEmpty {
+                result.append(Token(key: current, end: index))
+                current = ""
+            }
+            index = text.index(after: index)
+        }
+        if !current.isEmpty { result.append(Token(key: current, end: text.endIndex)) }
+        return result
+    }
+
+    static func isLongEnough(_ keys: [String]) -> Bool {
+        let cjk = keys.joined().unicodeScalars.filter { (0x3040...0x30FF).contains($0.value) || (0x4E00...0x9FFF).contains($0.value) }.count
+        return keys.count >= 2 || cjk >= 4
+    }
+
     private func listenerEnded() {
+        guard !isMuted else { return }
+        // The barge-in mic ended by itself mid-reply (a final result, a watchdog): open it again.
+        if state == .speaking, monitoring, monitorRestarts < Self.maxMonitorRestarts {
+            monitorRestarts += 1
+            monitorOpenAt = spokenWords.count
+            listener.start()
+            return
+        }
         guard state == .listening, !ending else { return }
         if hasSpeech(transcript) { endTurn() } else { noSpeech() }
     }
@@ -255,11 +493,13 @@ final class TalkController: ObservableObject {
         defer { ending = false }
         timer.cancel()
         let my = epoch
-        let heard = (await listener.finish()).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard my == epoch, state == .listening else { return }
+        // After a barge-in the recognizer's text still starts with the voice's echo: drop it before sending.
+        let heard = withoutEcho(await listener.finish()).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard my == epoch, state == .listening, !isMuted else { return }
         guard !heard.isEmpty else { noSpeech(); return }
         emptyEndings = 0
         transcript = heard
+        onEvent?(.endedTurn)
         send(heard)
     }
 
@@ -272,6 +512,10 @@ final class TalkController: ObservableObject {
         splitter = TalkSentenceSplitter()
         streamed = ""
         hasQueuedSpeech = false
+        spokenWords = []
+        utteranceStarts = []
+        monitorOpenAt = 0
+        monitorRestarts = 0
         streaming = true
         sendTask = Task { await run(text, epoch: my) }
     }
@@ -287,6 +531,7 @@ final class TalkController: ObservableObject {
             guard my == epoch else { return }
             streaming = false
             removeEmptyPartnerLine()
+            stopMonitoring()
             speaker.stop()
             errorMessage = error.localizedDescription
             state = .idle
@@ -342,8 +587,14 @@ final class TalkController: ObservableObject {
         for sentence in sentences {
             let spoken = SpokenText.plain(sentence)
             guard !spoken.isEmpty else { continue }
-            if state == .sending { state = .speaking }
+            if state == .sending {
+                state = .speaking
+                onEvent?(.startedSpeaking)
+                if interruptBySpeaking { startMonitoring() }
+            }
             hasQueuedSpeech = true
+            utteranceStarts.append(spokenWords.count)
+            spokenWords += Self.tokens(spoken).map(\.key)
             speaker.enqueue(spoken)
         }
     }
@@ -352,6 +603,8 @@ final class TalkController: ObservableObject {
     private func finishSpeaking(epoch my: Int) async {
         if hasQueuedSpeech { await speaker.waitUntilFinished() }
         guard my == epoch, state == .speaking || !hasQueuedSpeech else { return }
+        // The barge-in mic heard the voice itself: its transcript is discarded, and the turn listens afresh.
+        stopMonitoring()
         startListening()
     }
 }

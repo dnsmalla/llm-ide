@@ -1,4 +1,5 @@
 import XCTest
+import Combine
 @testable import MyApp
 
 @MainActor
@@ -7,6 +8,8 @@ private final class FakeListener: TalkListening {
     var onTranscript: ((String) -> Void)?
     var onFailure: ((String) -> Void)?
     var onEnded: (() -> Void)?
+    var onLevel: ((Float) -> Void)?
+    var voiceSession = false
     private(set) var isActive = false
     private(set) var starts = 0
     private(set) var cancels = 0
@@ -22,6 +25,8 @@ private final class FakeListener: TalkListening {
     func fail(_ message: String) { onFailure?(message) }
     /// The recognizer ends by itself (silence or a final result), without `finish()`.
     func end() { isActive = false; onEnded?() }
+    /// The microphone reports a buffer's level.
+    func level(_ value: Float) { onLevel?(value) }
 }
 
 @MainActor
@@ -50,6 +55,10 @@ private final class FakeSpeaker: TalkSpeaking {
 
     /// Stop clears the queue and frees the waiter.
     func stop() { stops += 1; finishSpeaking() }
+    var voiceSession = false
+    var onUtteranceStarted: (() -> Void)?
+    /// The voice starts the utterance it was given (the real speaker reports this a moment after enqueue).
+    func utteranceStarts() { onUtteranceStarted?() }
 
     /// The queue has played to its end.
     func finishSpeaking() { isPlaying = false; continuation?.resume(); continuation = nil }
@@ -129,10 +138,13 @@ final class TalkControllerTests: XCTestCase {
     private let sender = FakeSender()
     private let speaker = FakeSpeaker()
     private let timer = FakeTimer()
+    /// The controller's clock, moved by the barge-in tests.
+    private var now: TimeInterval = 0
 
     private func makeTalk() -> TalkController {
         speaker.listener = listener
-        return TalkController(listener: listener, sender: sender, speaker: speaker, timer: timer)
+        return TalkController(listener: listener, sender: sender, speaker: speaker, timer: timer,
+                              clock: { [unowned self] in self.now })
     }
 
     /// Lets queued turn tasks run until `condition` holds (bounded, so a bug fails instead of hanging).
@@ -562,5 +574,454 @@ final class TalkControllerTests: XCTestCase {
         gate.settle(false)
         let result = await withCheckedContinuation { gate.begin($0) }
         XCTAssertFalse(result, "Stop pressed before the wait began still ends it")
+    }
+
+    // MARK: Adaptive end of turn
+
+    func testEndpointingWindowFollowsTheEndOfTheTranscript() {
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "What is Rust?"), 0.9)
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "I like it."), 0.9)
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "He said \"hi.\""), 0.9, "a closing quote after the sentence end")
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "Really!"), 0.9)
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "I'm done so."), 0.9, "a full stop after 'so' ends the sentence")
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "こんにちは。"), 0.9)
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "元気ですか？"), 0.9)
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "「おはよう」！"), 0.9)
+
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "I went to the store and"), 2.4)
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "I was thinking, but"), 2.4)
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "So, um"), 2.4)
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "Well,"), 2.4)
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "I would like"), 1.5, "'like' can end a complete utterance")
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "count to 10"), 1.5, "'to' ends complete utterances")
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "I like that"), 1.5)
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "えっと"), 2.4)
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "会社に行って、"), 2.4)
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "駅まで行くけど"), 1.5, "けど ends many complete sentences")
+
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "What is Rust"), 1.5)
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "tell me about the weather"), 1.5)
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "   "), 1.5)
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: ""), 1.5)
+    }
+
+    func testEveryWindowIsClamped() {
+        for text in ["", "x", "What?", "and", "a b c d e f g", "こんにちは"] {
+            let window = TalkEndpointing.silenceWindow(for: text)
+            XCTAssertTrue((TalkEndpointing.minSeconds...TalkEndpointing.maxSeconds).contains(window), text)
+        }
+    }
+
+    func testControllerArmsTheSilenceWindowFromTheTranscript() {
+        let talk = makeTalk()
+        talk.tap()
+        listener.partial("What is Rust?")
+        XCTAssertEqual(timer.scheduled.last, 0.9)
+        listener.partial("What is Rust? I went to the store and")
+        XCTAssertEqual(timer.scheduled.last, 2.4)
+        XCTAssertEqual(talk.state, .listening)
+    }
+
+    func testEventsReportTheTurnForHaptics() async {
+        sender.sendResults = [.success("Hi.")]
+        let talk = makeTalk()
+        var events: [TalkEvent] = []
+        talk.onEvent = { events.append($0) }
+        talk.tap()
+        listener.partial("hello")
+        timer.fire()
+        await settle(speaker.spoken == ["Hi."])
+        XCTAssertEqual(events, [.startedListening, .endedTurn, .startedSpeaking])
+    }
+
+    // MARK: Level meter
+
+    func testLevelIsSmoothedWhileListeningAndZeroOtherwise() {
+        let talk = makeTalk()
+        talk.tap()
+        XCTAssertEqual(talk.level, 0)
+        for _ in 0..<20 { listener.level(0.8) }
+        XCTAssertGreaterThan(talk.level, 0.7)
+        XCTAssertLessThanOrEqual(talk.level, 1)
+
+        talk.stop()
+        XCTAssertEqual(talk.level, 0, "the meter drops when listening ends")
+        listener.level(0.8)
+        XCTAssertEqual(talk.level, 0, "late levels after the turn are ignored")
+    }
+
+    // MARK: Mute
+
+    func testMuteStopsListeningAndDropsTheWordsSoFar() async {
+        sender.sendResults = [.success("ok")]
+        let talk = makeTalk()
+        talk.tap()
+        listener.partial("hello there")
+        talk.toggleMute()
+
+        XCTAssertTrue(talk.isMuted)
+        XCTAssertEqual(talk.state, .listening, "the turn stays open")
+        XCTAssertEqual(talk.transcript, "")
+        XCTAssertFalse(listener.isActive, "the microphone is off while muted")
+        XCTAssertFalse(timer.isArmed)
+
+        listener.partial("more words")
+        talk.tap()
+        timer.fire()
+        await flush()
+        XCTAssertTrue(sender.sent.isEmpty, "nothing is sent while muted")
+        XCTAssertEqual(talk.state, .listening)
+    }
+
+    func testUnmuteResumesListeningInTheSameTurn() {
+        let talk = makeTalk()
+        talk.tap()
+        let starts = listener.starts
+        talk.toggleMute()
+        talk.toggleMute()
+
+        XCTAssertFalse(talk.isMuted)
+        XCTAssertEqual(talk.state, .listening)
+        XCTAssertTrue(listener.isActive)
+        XCTAssertEqual(listener.starts, starts + 1)
+    }
+
+    func testMutingWhileIdleOnlyFlipsTheFlag() {
+        let talk = makeTalk()
+        talk.toggleMute()
+        XCTAssertTrue(talk.isMuted)
+        XCTAssertEqual(talk.state, .idle)
+        XCTAssertEqual(listener.starts, 0)
+        talk.end()
+        XCTAssertFalse(talk.isMuted, "end() also resets the mute")
+    }
+
+    // MARK: Barge-in
+
+    /// Starts a turn and streams the first sentence of its reply, so the voice is speaking.
+    private func startSpokenReply(_ talk: TalkController, reply: String = "First sentence here. ") async {
+        sender.holdSend = true
+        talk.tap()
+        listener.partial("tell me a story")
+        timer.fire()
+        await settle(sender.hook != nil)
+        sender.hook?(reply)
+    }
+
+    func testBargeInStopsTheVoiceAndStartsTheNewTurnWithTheWordsHeard() async {
+        let talk = makeTalk()
+        talk.interruptBySpeaking = true
+        await startSpokenReply(talk)
+        XCTAssertEqual(talk.state, .speaking)
+        XCTAssertTrue(listener.isActive, "the mic stays open while the reply plays")
+        XCTAssertTrue(listener.voiceSession)
+        XCTAssertTrue(speaker.voiceSession)
+
+        now = 10
+        speaker.utteranceStarts()
+        now = 11
+        listener.partial("wait I want to ask")
+
+        XCTAssertEqual(talk.state, .listening)
+        XCTAssertEqual(speaker.stops, 1)
+        XCTAssertEqual(sender.cancels, 1, "the reply still streaming is cancelled on the host")
+        XCTAssertEqual(talk.transcript, "wait I want to ask")
+        XCTAssertTrue(timer.isArmed)
+        XCTAssertEqual(talk.messages.map(\.role), [.learner, .partner], "the cut-off reply stays on screen")
+    }
+
+    func testBargeInIgnoresTheVoicesOwnEcho() async {
+        let talk = makeTalk()
+        talk.interruptBySpeaking = true
+        await startSpokenReply(talk)
+        now = 10
+        speaker.utteranceStarts()
+        now = 11
+        listener.partial("First sentence")
+        listener.partial("first, sentence here.")
+
+        XCTAssertEqual(talk.state, .speaking, "output that is the voice's own words is not the user")
+        XCTAssertEqual(speaker.stops, 0)
+    }
+
+    func testBargeInNeedsTwoWordsOrFourJapaneseCharacters() async {
+        let talk = makeTalk()
+        talk.interruptBySpeaking = true
+        await startSpokenReply(talk)
+        now = 10
+        speaker.utteranceStarts()
+        now = 11
+        listener.partial("okay")
+        XCTAssertEqual(talk.state, .speaking, "one word is not an interruption")
+        listener.partial("ねえ")
+        XCTAssertEqual(talk.state, .speaking, "two Japanese characters are not an interruption")
+        listener.partial("ちょっと待って")
+        XCTAssertEqual(talk.state, .listening, "four Japanese characters are")
+    }
+
+    func testBargeInEchoGuardIgnoresTheFirstMoment() async {
+        let talk = makeTalk()
+        talk.interruptBySpeaking = true
+        await startSpokenReply(talk)
+        now = 10
+        speaker.utteranceStarts()
+        now = 10.2
+        listener.partial("wait I want")
+        XCTAssertEqual(talk.state, .speaking, "inside the 400 ms guard")
+        now = 10.5
+        listener.partial("wait I want to")
+        XCTAssertEqual(talk.state, .listening, "after the guard")
+    }
+
+    func testBargeInDroppedEchoPrefixIsNotPartOfTheTurn() async {
+        let talk = makeTalk()
+        talk.interruptBySpeaking = true
+        await startSpokenReply(talk)
+        now = 10
+        speaker.utteranceStarts()
+        now = 11
+        listener.partial("First sentence here. Wait I want")
+        XCTAssertEqual(talk.state, .listening)
+        XCTAssertEqual(talk.transcript, "Wait I want")
+
+        // The recognizer's text still starts with the echo when the turn closes: the sent text must not.
+        listener.partial("First sentence here. Wait I want to go")
+        XCTAssertEqual(talk.transcript, "Wait I want to go")
+        timer.fire()
+        await settle(sender.sent.count == 2)
+        XCTAssertEqual(sender.sent.last, "Wait I want to go", "the echo is removed from the sent text (H1)")
+    }
+
+    func testEchoIsMatchedOnWholeWordsNotCharacterPrefixes() async {
+        let talk = makeTalk()
+        talk.interruptBySpeaking = true
+        await startSpokenReply(talk, reply: "Sentence with water. ")
+        now = 10
+        speaker.utteranceStarts()
+        now = 11
+        listener.partial("Wait stop please")
+        XCTAssertEqual(talk.state, .listening, "'wa' of 'water' is not an echo of 'Wait'")
+        XCTAssertEqual(talk.transcript, "Wait stop please")
+    }
+
+    func testEchoNeedsAtLeastTwoWordsBeforeItIsRemoved() async {
+        let talk = makeTalk()
+        talk.interruptBySpeaking = true
+        await startSpokenReply(talk, reply: "Sentence with water. ")
+        now = 10
+        speaker.utteranceStarts()
+        now = 11
+        listener.partial("Sentence with")
+        XCTAssertEqual(talk.state, .speaking, "an echo-only partial does not interrupt")
+        listener.partial("Sentence with wait")
+        XCTAssertEqual(talk.state, .speaking, "one user word after the echo is below the threshold")
+        listener.partial("Sentence with wait stop")
+        XCTAssertEqual(talk.state, .listening)
+        XCTAssertEqual(talk.transcript, "wait stop")
+    }
+
+    func testEchoIsDroppedWhateverPunctuationAndCaseTheRecognizerUses() async {
+        let talk = makeTalk()
+        talk.interruptBySpeaking = true
+        await startSpokenReply(talk)
+        now = 10
+        speaker.utteranceStarts()
+        now = 11
+        listener.partial("First sentence here. Wait I want")
+        listener.partial("first sentence here, Wait I want to go")
+        XCTAssertEqual(talk.transcript, "Wait I want to go", "matched on normalised words (M2)")
+    }
+
+    func testRemainderAfterTheEchoDecidesTheBargeIn() async {
+        let talk = makeTalk()
+        talk.interruptBySpeaking = true
+        await startSpokenReply(talk)
+        now = 10
+        speaker.utteranceStarts()
+        now = 11
+        listener.partial("First sentence here. Wait")
+        XCTAssertEqual(talk.state, .speaking, "one user word after the echo is below the threshold")
+        XCTAssertEqual(speaker.stops, 0)
+        listener.partial("First sentence here. Wait a moment")
+        XCTAssertEqual(talk.state, .listening)
+    }
+
+    func testTurningTheFlagOffMidReplyStopsTheMicAtOnce() async {
+        let talk = makeTalk()
+        talk.interruptBySpeaking = true
+        await startSpokenReply(talk)
+        XCTAssertTrue(listener.isActive)
+        talk.interruptBySpeaking = false
+        XCTAssertFalse(listener.isActive, "the monitoring mic is off as soon as barge-in is turned off (L4)")
+        XCTAssertEqual(talk.state, .speaking, "the reply itself keeps playing")
+        now = 11
+        listener.partial("wait I want to ask")
+        XCTAssertEqual(speaker.stops, 0)
+    }
+
+    func testMonitoringRestartsAreCappedPerUtterance() async {
+        let talk = makeTalk()
+        talk.interruptBySpeaking = true
+        await startSpokenReply(talk)
+        let starts = listener.starts
+        for _ in 0..<7 { listener.end() }
+        XCTAssertEqual(listener.starts - starts, 5, "five restarts for one utterance, then the mic stays off")
+        speaker.utteranceStarts()
+        listener.end()
+        XCTAssertEqual(listener.starts - starts, 6, "a new utterance gets a new budget")
+    }
+
+    func testLevelIsPublishedOnlyOnVisibleSteps() {
+        let talk = makeTalk()
+        talk.tap()
+        var emissions = 0
+        let subscription = talk.$level.dropFirst().sink { _ in emissions += 1 }
+        for _ in 0..<50 { listener.level(0.5) }
+        let settled = emissions
+        XCTAssertLessThan(settled, 20, "the meter does not publish every buffer")
+        for _ in 0..<50 { listener.level(0.5) }
+        XCTAssertEqual(emissions, settled, "no publish once the level has settled")
+        subscription.cancel()
+    }
+
+    func testSharedSessionIsBalancedWhenTheFlagFlipsMidReply() {
+        let before = TalkAudioSession.users
+        let speaker = SpeechTalkSpeaker()
+        speaker.voiceSession = true
+        speaker.enqueue("Hello there.")
+        XCTAssertEqual(TalkAudioSession.users, before + 1)
+        speaker.voiceSession = false
+        speaker.stop()
+        XCTAssertEqual(TalkAudioSession.users, before, "released the way it was acquired (M3)")
+    }
+
+    func testIdleRecognizerCancelDoesNotTakeTheSharedSessionAway() {
+        TalkAudioSession.acquire()
+        let held = TalkAudioSession.users
+        let recognizer = SpeechRecognizer()
+        recognizer.voiceSession = true
+        recognizer.cancel()
+        XCTAssertEqual(TalkAudioSession.users, held, "a cancel that holds nothing releases nothing (L2)")
+        TalkAudioSession.release()
+    }
+
+    func testWithTheFlagOffTheMicIsOffWhileSpeakingAndOutputIsIgnored() async {
+        let talk = makeTalk()
+        XCTAssertFalse(talk.interruptBySpeaking)
+        await startSpokenReply(talk)
+        XCTAssertFalse(listener.isActive)
+        now = 10
+        speaker.utteranceStarts()
+        now = 11
+        listener.partial("wait I want to ask")
+        XCTAssertEqual(talk.state, .speaking)
+        XCTAssertEqual(speaker.stops, 0)
+        XCTAssertEqual(listener.starts, 1, "only the first turn listened")
+    }
+
+    func testMutingWhileSpeakingStopsBargeInUntilUnmuted() async {
+        let talk = makeTalk()
+        talk.interruptBySpeaking = true
+        await startSpokenReply(talk)
+        talk.toggleMute()
+        XCTAssertFalse(listener.isActive)
+
+        now = 11
+        listener.partial("wait I want to ask")
+        XCTAssertEqual(talk.state, .speaking, "muted: no barge-in")
+
+        talk.toggleMute()
+        XCTAssertTrue(listener.isActive, "unmuted while the reply plays: barge-in is armed again")
+    }
+
+    func testTapWhileSpeakingWithBargeInOnStopsTheMonitoringMicFirst() async {
+        let talk = makeTalk()
+        talk.interruptBySpeaking = true
+        await startSpokenReply(talk)
+        talk.tap()
+        await flush()
+        XCTAssertEqual(talk.state, .listening)
+        XCTAssertEqual(listener.starts, 3, "the reply's mic was restarted once for the new turn")
+        XCTAssertTrue(listener.isActive)
+    }
+
+    // MARK: Echo anchored to the mic's window (M-A)
+
+    func testUserAnswerThatRepeatsAPhraseFromTheReplyIsNotEcho() async {
+        let talk = makeTalk()
+        talk.interruptBySpeaking = true
+        await startSpokenReply(talk, reply: "I think we should wait. ")
+        now = 10
+        speaker.utteranceStarts()
+        now = 11
+        listener.partial("we should not wait")
+
+        XCTAssertEqual(talk.state, .listening, "'we should' repeats the reply's words but is not the voice's echo")
+        XCTAssertEqual(talk.transcript, "we should not wait")
+        timer.fire()
+        await settle(sender.sent.count == 2)
+        XCTAssertEqual(sender.sent.last, "we should not wait", "the user's words are sent whole")
+    }
+
+    func testEchoStartingAtALaterSentenceIsRemoved() async {
+        let talk = makeTalk()
+        talk.interruptBySpeaking = true
+        await startSpokenReply(talk)
+        sender.hook?("Second part follows. ")
+        now = 10
+        speaker.utteranceStarts()
+        now = 11
+        listener.partial("Second part follows and I want")
+
+        XCTAssertEqual(talk.state, .listening)
+        XCTAssertEqual(talk.transcript, "and I want", "the echo of the second sentence starts at its boundary")
+    }
+
+    // MARK: Teardown by the recorded hold (L-E)
+
+    func testFlippingTheFlagDuringAListenStillUndoesTheSharedHold() {
+        let before = TalkAudioSession.users
+        TalkAudioSession.acquire()   // the voice's hold
+        TalkAudioSession.acquire()   // the recognizer's hold
+        let recognizer = SpeechRecognizer()
+        recognizer.setHoldForTesting(.shared)
+        recognizer.voiceSession = false
+        recognizer.cancel()
+
+        XCTAssertEqual(recognizer.hold, .none)
+        XCTAssertEqual(TalkAudioSession.users, before + 1, "the recognizer's shared hold is released, the voice keeps its own")
+        TalkAudioSession.release()
+        XCTAssertEqual(TalkAudioSession.users, before)
+    }
+
+    func testFlippingTheFlagDuringAnExclusiveListenLeavesTheVoicesSessionAlone() {
+        let before = TalkAudioSession.users
+        TalkAudioSession.acquire()   // the voice holds the shared session
+        let recognizer = SpeechRecognizer()
+        recognizer.setHoldForTesting(.exclusive)
+        recognizer.voiceSession = true
+        recognizer.cancel()
+
+        XCTAssertEqual(recognizer.hold, .none)
+        XCTAssertEqual(TalkAudioSession.users, before + 1, "an exclusive teardown does not take the voice's session away")
+        TalkAudioSession.release()
+        XCTAssertEqual(TalkAudioSession.users, before)
+    }
+
+    // MARK: Events that drive the VoiceOver announcement (L-F)
+
+    func testBargeInReportsAnInterruptionWithoutAStartedListeningEvent() async {
+        let talk = makeTalk()
+        talk.interruptBySpeaking = true
+        var events: [TalkEvent] = []
+        talk.onEvent = { events.append($0) }
+        await startSpokenReply(talk)
+        now = 10
+        speaker.utteranceStarts()
+        now = 11
+        listener.partial("wait I want to ask")
+
+        XCTAssertEqual(events, [.startedListening, .endedTurn, .startedSpeaking, .interrupted],
+                       "the view announces only after a reply that finished, so no start event follows the barge-in")
     }
 }

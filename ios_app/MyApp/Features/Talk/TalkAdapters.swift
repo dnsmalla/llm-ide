@@ -22,17 +22,23 @@ final class SpeechTalkListener: TalkListening {
     var onTranscript: ((String) -> Void)?
     var onFailure: ((String) -> Void)?
     var onEnded: (() -> Void)?
+    var onLevel: ((Float) -> Void)?
+    /// Barge-in: share the play-and-record session with the voice (set by the controller from interruptBySpeaking).
+    var voiceSession = false {
+        didSet { speech.voiceSession = voiceSession }
+    }
     /// Recognise the practice language whatever the phone's language is.
     var language = "en-US" {
         didSet { speech.setLocale(Locale(identifier: language)) }
     }
-    private let speech = SpeechRecognizer(locale: Locale(identifier: "en-US"))
+    private let speech = SpeechRecognizer(locale: Locale(identifier: "en-US"), addsPunctuation: true)
     private var pendingFinish: CheckedContinuation<String, Never>?
     private var finishTimeout: Task<Void, Never>?
     private var failures: AnyCancellable?
 
     init() {
         speech.onTranscriptUpdate = { [weak self] text in self?.onTranscript?(text) }
+        speech.onLevel = { [weak self] level in self?.onLevel?(level) }
         speech.onEnded = { [weak self] in
             guard let self else { return }
             if self.pendingFinish != nil { self.completeFinish() } else { self.onEnded?() }
@@ -87,10 +93,18 @@ final class SpeechTalkSpeaker: NSObject, TalkSpeaking, AVSpeechSynthesizerDelega
         didSet { voice = SpeechTalkSpeaker.bestVoice(for: language) }
     }
     private var voice = SpeechTalkSpeaker.bestVoice(for: "en-US")
+    /// Barge-in: hold the shared play-and-record session (`TalkAudioSession`) instead of switching the category.
+    var voiceSession = false
+    /// Called when an utterance actually starts playing (the barge-in echo guard starts here).
+    var onUtteranceStarted: (() -> Void)?
     /// Utterances queued or playing. Holding them keeps their object identity unique for the delegate callbacks.
     private var outstanding: [ObjectIdentifier: AVSpeechUtterance] = [:]
     private var waiters: [CheckedContinuation<Void, Never>] = []
     private var savedCategory: AVAudioSession.Category?
+    /// True while the speech holds the audio session.
+    private var sessionHeld = false
+    /// How the session was held, fixed at hold time, so a flip of `voiceSession` cannot unbalance the release.
+    private var heldShared = false
 
     override init() {
         super.init()
@@ -116,14 +130,11 @@ final class SpeechTalkSpeaker: NSObject, TalkSpeaking, AVSpeechSynthesizerDelega
 
     func enqueue(_ text: String) {
         guard !text.isEmpty else { return }
-        if outstanding.isEmpty {
-            let session = AVAudioSession.sharedInstance()
-            if savedCategory == nil { savedCategory = session.category }
-            try? session.setCategory(.playback, mode: .spokenAudio)
-            try? session.setActive(true)
-        }
+        if outstanding.isEmpty { holdSession() }
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = voice
+        // The Settings sheet's speed is a multiplier of the system's default speaking rate.
+        utterance.rate = min(max(AVSpeechUtteranceDefaultSpeechRate * TalkPrefs.speechRate, AVSpeechUtteranceMinimumSpeechRate), AVSpeechUtteranceMaximumSpeechRate)
         outstanding[ObjectIdentifier(utterance)] = utterance
         synthesizer.speak(utterance)
     }
@@ -137,7 +148,7 @@ final class SpeechTalkSpeaker: NSObject, TalkSpeaking, AVSpeechSynthesizerDelega
     /// Drops everything queued. Does nothing unless speech is queued, so it never releases a session the
     /// microphone is using.
     func stop() {
-        guard !outstanding.isEmpty || savedCategory != nil else { return }
+        guard !outstanding.isEmpty || sessionHeld else { return }
         // Cleared first: the cancel callbacks of the dropped utterances then find nothing and are ignored.
         outstanding.removeAll()
         synthesizer.stopSpeaking(at: .immediate)
@@ -151,15 +162,38 @@ final class SpeechTalkSpeaker: NSObject, TalkSpeaking, AVSpeechSynthesizerDelega
         releaseSession()
     }
 
-    /// Gives the audio session back and restores the category; a no-op while it is not held.
+    private func holdSession() {
+        guard !sessionHeld else { return }
+        sessionHeld = true
+        heldShared = voiceSession
+        if heldShared {
+            TalkAudioSession.acquire()
+            return
+        }
+        let session = AVAudioSession.sharedInstance()
+        savedCategory = session.category
+        try? session.setCategory(.playback, mode: .spokenAudio)
+        try? session.setActive(true)
+    }
+
+    /// Gives the audio session back (restoring the category when it was not shared); a no-op while it is not held.
     private func releaseSession() {
-        guard savedCategory != nil else { return }
+        guard sessionHeld else { return }
+        sessionHeld = false
+        if heldShared {
+            TalkAudioSession.release()
+            return
+        }
         let session = AVAudioSession.sharedInstance()
         try? session.setActive(false, options: .notifyOthersOnDeactivation)
         if let savedCategory {
             try? session.setCategory(savedCategory)
             self.savedCategory = nil
         }
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
+        Task { @MainActor in self.onUtteranceStarted?() }
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
