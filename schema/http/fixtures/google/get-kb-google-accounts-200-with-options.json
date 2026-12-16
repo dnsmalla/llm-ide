@@ -30,7 +30,8 @@
               ],
               "windowDays": 365,
               "includePromotions": false,
-              "includeSocial": false
+              "includeSocial": false,
+              "enabled": true
             }
           },
           "gdrive": {
@@ -41,7 +42,8 @@
               "folderIds": [
                 "folderTick1"
               ],
-              "includeSharedDrives": true
+              "includeSharedDrives": true,
+              "enabled": true
             }
           }
         }

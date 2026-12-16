@@ -19,7 +19,8 @@
       "folderIds": [
         "folderTick1"
       ],
-      "includeSharedDrives": true
+      "includeSharedDrives": true,
+      "enabled": true
     },
     "contentGranted": false
   }

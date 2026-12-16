@@ -1,0 +1,16 @@
+{
+  "endpoint": "POST /kb/google/sync",
+  "status": 409,
+  "request": {
+    "body": {
+      "accountId": "0123456789ab",
+      "product": "gcal"
+    }
+  },
+  "response": {
+    "error": {
+      "code": "GOOGLE_PRODUCT_DISABLED",
+      "message": "This product is turned off for the account. Turn it on in the Google connector settings first."
+    }
+  }
+}

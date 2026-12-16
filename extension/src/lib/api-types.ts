@@ -842,7 +842,7 @@ export type ConnectorStatus = {
   lastRunAt?: string | null;
   /** a stable code or fixed text, never a response body */
   lastError?: string | null;
-  /** the connector's normalised options; the keys differ by product (gmail: labels, windowDays, includePromotions, includeSocial; gcal: calendarIds, daysBack, daysAhead; gdrive: folderIds, includeSharedDrives), so the object is open */
+  /** the connector's normalised options; the keys differ by product (gmail: labels, windowDays, includePromotions, includeSocial; gcal: calendarIds, daysBack, daysAhead; gdrive: folderIds, includeSharedDrives), so the object is open. `enabled` (boolean, always present, true for data stored before the switch existed): false turns the product off, and its fetch/sync answer 409 GOOGLE_PRODUCT_DISABLED (contract v187); indexed notes are kept */
   options?: Record<string, unknown>;
 };
 
@@ -4397,14 +4397,14 @@ export type PostKbGoogleOptionsRequest = {
   body: {
     accountId?: string;
     product?: string;
-    /** per-product options, validated and clamped by the server; keys as in ConnectorStatus.options */
+    /** per-product options, validated and clamped by the server; keys as in ConnectorStatus.options. `enabled` (boolean) defaults to true when absent, and only an explicit false turns the product off (contract v187) */
     options?: Record<string, unknown>;
   };
 };
 
 export type PostKbGoogleOptionsResponse200 = {
   ok?: boolean;
-  /** the normalised options as stored */
+  /** the normalised options as stored, including `enabled` */
   options?: Record<string, unknown>;
   contentGranted?: boolean;
 };

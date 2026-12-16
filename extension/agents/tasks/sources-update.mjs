@@ -13,7 +13,7 @@ import { getSecret, setSecret } from '../../server/vault.mjs';
 
 const REFUSED = new Set(['GOOGLE_NOT_FOUND', 'GOOGLE_PRODUCT_NOT_GRANTED', 'ICAL_NOT_FOUND', 'BOX_NOT_FOUND']);
 // Not an error: the per-user Box interval has not elapsed, so this run deliberately does nothing.
-const SKIPPED = new Set(['BOX_TOO_SOON']);
+const SKIPPED = new Set(['BOX_TOO_SOON', 'GOOGLE_PRODUCT_DISABLED']);
 const ID_RE = /^(gcal|gdrive|ical):([a-f0-9]{12})$|^box:default$/;
 // Per-user cost/rate policy for the scheduled Box re-index: one full folder walk at most every 6 hours (a standing
 // approval can fire hourly), and the connector's own MAX_FILES/MAX_DEPTH caps bound one run. A manual

@@ -27,7 +27,8 @@
                 "primary"
               ],
               "daysBack": 30,
-              "daysAhead": 90
+              "daysAhead": 90,
+              "enabled": true
             }
           }
         }

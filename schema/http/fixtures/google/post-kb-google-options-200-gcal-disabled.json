@@ -1,0 +1,25 @@
+{
+  "endpoint": "POST /kb/google/options",
+  "status": 200,
+  "request": {
+    "body": {
+      "accountId": "0123456789ab",
+      "product": "gcal",
+      "options": {
+        "daysBack": 7,
+        "enabled": false
+      }
+    }
+  },
+  "response": {
+    "ok": true,
+    "options": {
+      "calendarIds": [
+        "primary"
+      ],
+      "daysBack": 7,
+      "daysAhead": 90,
+      "enabled": false
+    }
+  }
+}

@@ -601,7 +601,11 @@ const isSelfHealRoute = (url) => { const p = String(url || '').split('?')[0]; re
 //   v186 — additive: GET /auth/me/workspace-trust items carry `missing` (the folder no longer exists); PUT with
 //          trusted:false on a deleted folder removes its stored record and answers 200 { item: { …, missing, removed:
 //          true } } (was 404 NOT_FOUND, so the row could never be cleared). Trusting a missing folder is still 404.
-const SERVER_API_VERSION = 186;
+//   v187 — additive: each Google product's options carry `enabled` (boolean, default true) in GET /kb/google/accounts and
+//          POST /kb/google/options (accepted and echoed; only an explicit false turns it off). While off, /kb/google/gmail/fetch
+//          and /kb/google/sync (and the scheduled sources.update run, which skips it) answer 409 GOOGLE_PRODUCT_DISABLED.
+//          Indexed notes are kept. No route is added.
+const SERVER_API_VERSION = 187;
 // Every endpoint this server can serve. ENDPOINTS (below) is what /health
 // advertises: this list minus the paths of features LLMIDE_FEATURES disabled.
 const ALL_ENDPOINTS = [

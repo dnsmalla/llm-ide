@@ -14,6 +14,9 @@
 //   POST /kb/google/gmail/seen    { accountId, batchId } commit the cursor AFTER the client wrote the notes
 //   POST /kb/google/sync          { accountId, product: gcal|gdrive } Pattern A index run
 //
+// Per-product `enabled` (default true): options.enabled === false turns the product's fetch and sync off (409
+// GOOGLE_PRODUCT_DISABLED, also for the scheduled sources.update run, which skips it); indexed notes are kept.
+//
 // Tiers (command bus spec): connect, disconnect and options are desktop-only decisions; a phone-originated "sync now" is
 // a T1 enqueue handled by the bus (G7), not here. No route returns a token, a client secret or a raw Google response body.
 import crypto from 'node:crypto';
@@ -42,8 +45,11 @@ const BODY_LIMIT = 64 * 1024;
 
 const STATUS_FOR_CODE = {
   GOOGLE_BAD_REQUEST: 400, GOOGLE_NOT_FOUND: 404, GOOGLE_RECONNECT_NEEDED: 409, GOOGLE_BUSY: 429, GOOGLE_RATE_LIMITED: 429,
-  GOOGLE_PRODUCT_NOT_GRANTED: 409, GOOGLE_SYNC_RUNNING: 409, GOOGLE_BATCH_UNKNOWN: 409,
+  GOOGLE_PRODUCT_NOT_GRANTED: 409, GOOGLE_PRODUCT_DISABLED: 409, GOOGLE_SYNC_RUNNING: 409, GOOGLE_BATCH_UNKNOWN: 409,
 };
+const PRODUCT_DISABLED = 'This product is turned off for the account. Turn it on in the Google connector settings first.';
+// Absent or anything but an explicit false means enabled (the default); stored inside the product's options JSON.
+const isEnabled = (options) => options?.enabled !== false;
 
 
 function googleFail(res, e, where) {
@@ -81,7 +87,7 @@ function publicAccount(acct, userId) {
   for (const p of acct.products) {
     const s = states[p] || { status: 'idle', options: {}, lastError: null, lastRunAt: null };
     const normalize = p === 'gmail' ? normalizeGmailOptions : p === 'gcal' ? normalizeCalendarOptions : normalizeDriveOptions;
-    connectors[p] = { status: acct.status === 'reconnect_needed' ? 'reconnect_needed' : s.status, lastRunAt: s.lastRunAt, lastError: s.lastError, options: normalize(s.options) };
+    connectors[p] = { status: acct.status === 'reconnect_needed' ? 'reconnect_needed' : s.status, lastRunAt: s.lastRunAt, lastError: s.lastError, options: { ...normalize(s.options), enabled: isEnabled(s.options) } };
   }
   return { accountId: acct.accountId, email: acct.email, status: acct.status, products: acct.products, driveContent: acct.driveContent, scopes: acct.scopes, connectors };
 }
@@ -111,11 +117,12 @@ export async function runGoogleSync(userId, accountId, product) {
   if (!acct.products.includes(product) || !productsEnabledBy(acct.scopes).includes(product)) {
     throw new GoogleApiError('GOOGLE_PRODUCT_NOT_GRANTED', 'This product was not granted for the account. Connect it again with that product ticked.');
   }
+  const state = getSyncState(userId, product, accountId);
+  if (!isEnabled(state.options)) throw new GoogleApiError('GOOGLE_PRODUCT_DISABLED', PRODUCT_DISABLED);
   const k = key(userId, product, accountId);
   if (running.has(k)) throw new GoogleApiError('GOOGLE_SYNC_RUNNING', 'A sync for this account is already running');
   running.add(k);
   try {
-    const state = getSyncState(userId, product, accountId);
     const session = googleSession(db, userId, accountId);
     if (product === 'gcal') {
       const r = await syncCalendars({ session, userId, accountId, cursor: state.cursor, options: state.options });
@@ -182,11 +189,12 @@ export async function handleGoogleRoutes(req, res, { userId, url }) {
     if (b.options == null || typeof b.options !== 'object' || Array.isArray(b.options)) return fail(res, 400, 'VALIDATION_FAILED', 'options must be an object');
     const acct = account(res, userId, b.accountId, b.product); if (!acct) return true;
     const norm = b.product === 'gmail' ? normalizeGmailOptions(b.options) : b.product === 'gcal' ? normalizeCalendarOptions(b.options) : normalizeDriveOptions(b.options);
+    const enabled = b.options.enabled !== false;
     const cur = getSyncState(userId, b.product, b.accountId);
     // A changed selection restarts that connector's cursor: a new label set or calendar list is a new query.
     const changed = JSON.stringify(norm) !== JSON.stringify(b.product === 'gmail' ? normalizeGmailOptions(cur.options) : b.product === 'gcal' ? normalizeCalendarOptions(cur.options) : normalizeDriveOptions(cur.options));
-    patchSyncState(userId, b.product, b.accountId, { options: norm, ...(changed && b.product === 'gmail' ? { cursor: null, pendingCursor: null } : {}) });
-    sendJSON(res, 200, { ok: true, options: norm, ...(b.product === 'gdrive' ? { contentGranted: driveContentGranted(acct.scopes) } : {}) });
+    patchSyncState(userId, b.product, b.accountId, { options: { ...norm, enabled }, ...(changed && b.product === 'gmail' ? { cursor: null, pendingCursor: null } : {}) });
+    sendJSON(res, 200, { ok: true, options: { ...norm, enabled }, ...(b.product === 'gdrive' ? { contentGranted: driveContentGranted(acct.scopes) } : {}) });
     return true;
   }
 
@@ -205,8 +213,9 @@ export async function handleGoogleRoutes(req, res, { userId, url }) {
   if (req.method === 'POST' && path === '/kb/google/gmail/fetch') {
     const b = await body(req, res); if (!b) return true;
     const acct = account(res, userId, b.accountId, 'gmail'); if (!acct) return true;
+    const state = getSyncState(userId, 'gmail', acct.accountId);
+    if (!isEnabled(state.options)) return fail(res, 409, 'GOOGLE_PRODUCT_DISABLED', PRODUCT_DISABLED);
     return guarded(res, userId, 'gmail', acct.accountId, async () => {
-      const state = getSyncState(userId, 'gmail', acct.accountId);
       try {
         const r = await fetchGmail({ session: googleSession(db, userId, acct.accountId), accountId: acct.accountId, accountEmail: acct.email, cursor: state.cursor, options: state.options });
         const batchId = crypto.randomBytes(12).toString('hex');

@@ -30,7 +30,8 @@
               ],
               "windowDays": 30,
               "includePromotions": false,
-              "includeSocial": false
+              "includeSocial": false,
+              "enabled": true
             }
           },
           "gcal": {
@@ -42,7 +43,8 @@
                 "primary"
               ],
               "daysBack": 30,
-              "daysAhead": 90
+              "daysAhead": 90,
+              "enabled": true
             }
           }
         }

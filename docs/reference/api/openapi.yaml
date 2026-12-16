@@ -9,7 +9,7 @@ info:
   description: "Multi-user, self-hostable backend for the LLM-IDE conversation-driven\nproject system.  Every state-mutating endpoint requires a JWT access\ntoken; data is scoped per user (tenant) at the SQL layer.\n"
   license:
     name: "MIT"
-  x-api-version: 186
+  x-api-version: 187
 servers:
   - url: "https://{host}"
     variables:
@@ -9865,7 +9865,7 @@ paths:
                 options:
                   type: "object"
                   additionalProperties: true
-                  description: "per-product options, validated and clamped by the server; keys as in ConnectorStatus.options"
+                  description: "per-product options, validated and clamped by the server; keys as in ConnectorStatus.options. `enabled` (boolean) defaults to true when absent, and only an explicit false turns the product off (contract v187)"
       responses:
         "200":
           description: "Stored options"
@@ -9879,7 +9879,7 @@ paths:
                   options:
                     type: "object"
                     additionalProperties: true
-                    description: "the normalised options as stored"
+                    description: "the normalised options as stored, including `enabled`"
                   contentGranted:
                     type: "boolean"
         "400":
@@ -19259,7 +19259,7 @@ components:
         options:
           type: "object"
           additionalProperties: true
-          description: "the connector's normalised options; the keys differ by product (gmail: labels, windowDays, includePromotions, includeSocial; gcal: calendarIds, daysBack, daysAhead; gdrive: folderIds, includeSharedDrives), so the object is open"
+          description: "the connector's normalised options; the keys differ by product (gmail: labels, windowDays, includePromotions, includeSocial; gcal: calendarIds, daysBack, daysAhead; gdrive: folderIds, includeSharedDrives), so the object is open. `enabled` (boolean, always present, true for data stored before the switch existed): false turns the product off, and its fetch/sync answer 409 GOOGLE_PRODUCT_DISABLED (contract v187); indexed notes are kept"
     DeleteResult:
       type: "object"
       required:

@@ -149,7 +149,7 @@ test('connect through the routes: start, loopback, status; accounts shows no sec
   assert.equal(acc.status, 200); scan(acc.json);
   const a = acc.json.accounts[0];
   assert.equal(a.accountId, accountId); assert.deepEqual(a.products.sort(), ['gcal', 'gmail']); assert.equal(a.email, 'me@example.com');
-  assert.deepEqual(a.connectors.gmail.options, { labels: ['INBOX'], windowDays: 30, includePromotions: false, includeSocial: false });
+  assert.deepEqual(a.connectors.gmail.options, { labels: ['INBOX'], windowDays: 30, includePromotions: false, includeSocial: false, enabled: true });
   assert.equal(acc.json.legacyMailToken, false);
 });
 
@@ -172,7 +172,7 @@ test('accounts: per-user isolation; options: validation, normalisation, product 
   assert.equal((await call(u2, 'GET', '/kb/google/accounts', undefined, { record: false })).json.accounts.length, 0);
   assert.equal((await call(u2, 'POST', '/kb/google/options', { accountId, product: 'gmail', options: {} }, { label: 'unknown-account' })).status, 404);
   let r = await call(u1, 'POST', '/kb/google/options', { accountId, product: 'gmail', options: { labels: ['INBOX', 'Label_1', 'bad label!'], windowDays: 9999 } });
-  assert.equal(r.status, 200); assert.deepEqual(r.json.options, { labels: ['INBOX', 'Label_1'], windowDays: 365, includePromotions: false, includeSocial: false });
+  assert.equal(r.status, 200); assert.deepEqual(r.json.options, { labels: ['INBOX', 'Label_1'], windowDays: 365, includePromotions: false, includeSocial: false, enabled: true });
   r = await call(u1, 'POST', '/kb/google/options', { accountId, product: 'gdrive', options: { folderIds: ['folderTick1'], includeSharedDrives: true } }, { label: 'drive' });
   assert.equal(r.status, 200); assert.equal(r.json.contentGranted, false); assert.deepEqual(r.json.options.folderIds, ['folderTick1']);
   r = await call(u1, 'POST', '/kb/google/options', { accountId, product: 'gcal', options: {} }, { label: 'not-granted' });
@@ -341,6 +341,46 @@ test('disconnect: revoke, credentials and cursors gone, accounts empty; unknown 
   c2.transport.routes.unshift({ match: (x) => x.pathname === '/revoke', reply: () => { throw new TypeError('fetch failed'); } });
   const r2 = await call(u, 'POST', '/kb/google/disconnect', { accountId: c2.accountId }, { label: 'offline' });
   assert.equal(r2.json.revoked, false);
+});
+
+test('per-product enabled: default true; off refuses fetch, sync and the scheduled run before any Google call; cursor kept; back on resumes', async () => {
+  const u = mkUser();
+  const t = makeTransport();
+  const { accountId } = await connect(u, ['gmail', 'gcal'], { t });
+  t.on('/calendar/v3/users/me/calendarList', () => jsonResponse(200, fixture('gcal/calendar_list.json')));
+  t.on((x) => x.pathname.endsWith('/events'), (x) => jsonResponse(200, x.searchParams.get('pageToken') === 'PG2' ? fixture('gcal/events_full_2.json') : fixture('gcal/events_full_1.json')));
+  const acc0 = (await call(u, 'GET', '/kb/google/accounts', undefined, { record: false })).json.accounts[0];
+  assert.equal(acc0.connectors.gcal.options.enabled, true);
+  assert.equal(acc0.connectors.gmail.options.enabled, true);
+
+  store.patchSyncState(u, 'gcal', accountId, { cursor: '{"cals":{"primary":{"syncToken":"KEEP"}}}' });
+  const off = await call(u, 'POST', '/kb/google/options', { accountId, product: 'gcal', options: { daysBack: 7, enabled: false } }, { label: 'gcal-disabled' });
+  assert.equal(off.status, 200); assert.equal(off.json.options.enabled, false); assert.equal(off.json.options.daysBack, 7);
+  const junk = await call(u, 'POST', '/kb/google/options', { accountId, product: 'gmail', options: { enabled: 'no' } }, { record: false });
+  assert.equal(junk.json.options.enabled, true, 'anything but an explicit false is enabled');
+
+  const sync = await call(u, 'POST', '/kb/google/sync', { accountId, product: 'gcal' }, { label: 'gcal-disabled-sync' });
+  assert.equal(sync.status, 409); assert.equal(sync.json.error.code, 'GOOGLE_PRODUCT_DISABLED');
+  const { runSourcesUpdate } = await import('../agents/tasks/sources-update.mjs');
+  const { runGoogleSync } = await import('../routes/google-connectors.mjs');
+  const scheduled = await runSourcesUpdate({ userId: u, args: { sourceIds: [`gcal:${accountId}`] }, deps: { runGoogleSync, runIcalSync: async () => ({}) } });
+  assert.equal(scheduled.skipped, 1); assert.equal(scheduled.results[0].code, 'GOOGLE_PRODUCT_DISABLED');
+  assert.equal(t.callsTo('/calendar/v3').length, 0, 'a disabled product makes no Google call');
+  assert.equal(store.getSyncState(u, 'gcal', accountId).cursor, '{"cals":{"primary":{"syncToken":"KEEP"}}}', 'cursor kept');
+
+  const gOff = await call(u, 'POST', '/kb/google/options', { accountId, product: 'gmail', options: { enabled: false } }, { record: false });
+  assert.equal(gOff.json.options.enabled, false);
+  const fetchOff = await call(u, 'POST', '/kb/google/gmail/fetch', { accountId }, { label: 'gmail-disabled' });
+  assert.equal(fetchOff.status, 409); assert.equal(fetchOff.json.error.code, 'GOOGLE_PRODUCT_DISABLED');
+  assert.equal(t.callsTo('/gmail/v1').length, 0);
+
+  const list = (await call(u, 'GET', '/kb/google/accounts', undefined, { record: false })).json.accounts[0];
+  assert.equal(list.connectors.gmail.options.enabled, false); assert.equal(list.connectors.gcal.options.enabled, false);
+
+  const on = await call(u, 'POST', '/kb/google/options', { accountId, product: 'gcal', options: { enabled: true } }, { record: false });
+  assert.equal(on.json.options.enabled, true); assert.equal(on.json.options.daysBack, 30, 'a partial update resets the other keys to their defaults');
+  const resumed = await call(u, 'POST', '/kb/google/sync', { accountId, product: 'gcal' }, { record: false });
+  assert.equal(resumed.status, 200, JSON.stringify(resumed.json));
 });
 
 test('deleting the user removes accounts, cursors and vault rows (no orphan per-user rows)', async () => {

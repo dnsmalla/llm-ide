@@ -80,7 +80,7 @@ Every request goes through `googleOnce` and `googleCall` (`google-fetch.mjs`), w
 
 ## 6 Routes
 
-Ten routes under `/kb/google/`, contract in `schema/http/google.schema.json`. Errors use the `{ error: { code, message } }` envelope; upstream failures are 502 (429 for a rate limit after retries), `GOOGLE_RECONNECT_NEEDED` is 409, a product not granted is 409 `GOOGLE_PRODUCT_NOT_GRANTED`, a second run for the same account is 409 `GOOGLE_SYNC_RUNNING`, an unknown account (or another user's) is 404. Rate-limit buckets: fetch, sync, pickers `dispatch`; start, options, disconnect, seen `kbWrite`.
+Ten routes under `/kb/google/`, contract in `schema/http/google.schema.json`. Errors use the `{ error: { code, message } }` envelope; upstream failures are 502 (429 for a rate limit after retries), `GOOGLE_RECONNECT_NEEDED` is 409, a product not granted is 409 `GOOGLE_PRODUCT_NOT_GRANTED`, a product turned off is 409 `GOOGLE_PRODUCT_DISABLED`, a second run for the same account is 409 `GOOGLE_SYNC_RUNNING`, an unknown account (or another user's) is 404. Rate-limit buckets: fetch, sync, pickers `dispatch`; start, options, disconnect, seen `kbWrite`.
 
 | Route | Purpose |
 |---|---|
@@ -88,12 +88,14 @@ Ten routes under `/kb/google/`, contract in `schema/http/google.schema.json`. Er
 | `GET /kb/google/status?state=` | `pending`, `unknown`, `error {message}` or `complete {accountId, email, products, grantedScopes, missingScopes, driveContent}`; a terminal result is read once; another user's flow is 403 |
 | `GET /kb/google/accounts` | accounts with per-connector `status`, `lastRunAt`, `lastError`, `options`; `legacyMailToken` |
 | `POST /kb/google/disconnect` | `{ accountId }` -> `{ ok, revoked, purgedSources }` |
-| `POST /kb/google/options` | `{ accountId, product, options }` validated and clamped; a changed Gmail selection resets its cursor |
+| `POST /kb/google/options` | `{ accountId, product, options }` validated and clamped; `options.enabled` (boolean, default true when absent) is stored and echoed; a changed Gmail selection resets its cursor |
 | `GET /kb/google/calendars?accountId=` | calendars for the picker |
 | `GET /kb/google/drive/folders?accountId=&parent=` | folders under a parent (`root` unless `parent` is a valid id) |
-| `POST /kb/google/gmail/fetch` | `{ accountId }` -> `{ batchId, mode, pending, stats, tombstones[], notes[] }` |
+| `POST /kb/google/gmail/fetch` | `{ accountId }` -> `{ batchId, mode, pending, stats, tombstones[], notes[] }`; 409 `GOOGLE_PRODUCT_DISABLED` while Gmail is off |
 | `POST /kb/google/gmail/seen` | `{ accountId, batchId }` commits the cursor |
-| `POST /kb/google/sync` | `{ accountId, product: gcal or gdrive }` one capped run |
+| `POST /kb/google/sync` | `{ accountId, product: gcal or gdrive }` one capped run; 409 `GOOGLE_PRODUCT_DISABLED` while the product is off |
+
+**Per-product switch (`enabled`, contract v187)**: each product's `options` carries `enabled` (boolean). It is stored inside the product's `connector_sync_state.options` JSON, so no column or migration is involved; a row without the key, or any value other than `false`, reads as enabled. `GET /kb/google/accounts` returns it for every product, and `POST /kb/google/options` accepts it. While it is off, `gmail/fetch` and `sync` (and the scheduled `sources.update` run, which skips the product as `skipped`, not `error`) refuse with 409 `GOOGLE_PRODUCT_DISABLED` before any Google call or sync-state write. Turning it off deletes nothing: indexed Calendar and Drive rows and Gmail notes stay in the Library, and the cursor is kept, so turning it back on resumes from it. Pinned by `tests/google-routes.test.mjs` (including the scheduled `runSourcesUpdate` skip).
 
 **Command bus tiers** ([command bus](command-bus.md) section on tiers): connect, disconnect and options are desktop-only decisions; a phone-originated sync is a T1 enqueue handled by the bus job kind `sources.update` (slice G7, not built). No route returns a token, a client secret or a raw Google body to any caller.
 
