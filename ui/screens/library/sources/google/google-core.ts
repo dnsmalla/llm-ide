@@ -52,6 +52,7 @@ export type GoogleErrorCode =
   | "timeout"
   | "unavailable"
   | "feature_disabled"
+  | "product_disabled"
   | "cancelled"
   | "failed";
 
@@ -81,6 +82,7 @@ const SERVER_CODES: Readonly<Record<string, GoogleErrorCode>> = {
   GOOGLE_NOT_FOUND: "not_found",
   FORBIDDEN: "forbidden",
   GOOGLE_PRODUCT_NOT_GRANTED: "not_granted",
+  GOOGLE_PRODUCT_DISABLED: "product_disabled",
   GOOGLE_BATCH_UNKNOWN: "batch_unknown",
   GOOGLE_RECONNECT_NEEDED: "reconnect_needed",
   GOOGLE_INVALID_GRANT: "reconnect_needed",
@@ -182,6 +184,8 @@ export function googleErrorText(code: GoogleErrorCode): string {
       return "The core is not reachable. Nothing was changed.";
     case "feature_disabled":
       return "This feature is switched off in this build of the core.";
+    case "product_disabled":
+      return "This product is turned off for the account. Tick it again under Permissions first.";
     case "cancelled":
       return "Stopped. Anything already saved is kept; nothing is half-written.";
     default:

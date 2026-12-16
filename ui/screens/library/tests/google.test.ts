@@ -14,11 +14,11 @@ import {
 } from "../sources/google/google-core.ts";
 import { validateAuthUrl } from "../sources/google/auth-url.ts";
 import {
-  chosenProducts, describeOutcome, EMPTY_FORM, FLOW_MAX_MS, POLL_FIRST_MS, POLL_MAX_FAILURES, POLL_MAX_MS, reduceConnect, runConnect, setupState, validateConnectForm, type ConnectForm, type ConnectPhase,
+  chosenProducts, describeOutcome, EMPTY_FORM, reconnectForm, FLOW_MAX_MS, POLL_FIRST_MS, POLL_MAX_FAILURES, POLL_MAX_MS, reduceConnect, runConnect, setupState, validateConnectForm, type ConnectForm, type ConnectPhase,
 } from "../sources/google/connect-flow.ts";
 import { applyTombstone, checkNote, gmailMessage, IDLE_GMAIL, MAX_FAILED_SHOWN, NOTE_FILE_RE, runGmailSync, writeThread, type GmailProgress } from "../sources/google/gmail-sync.ts";
 import { addPass, cooldownUntil, idleSync, runProductSync, syncMessage, type SyncProgress } from "../sources/google/product-sync.ts";
-import { driveContentNote, optionsPayload, parseLabelList, readCalendarOptions, readDriveOptions, readGmailOptions, validateCalendarOptions, validateDriveOptions, validateGmailOptions } from "../sources/google/options.ts";
+import { driveContentNote, optionsPayload, parseLabelList, permissionChecked, permissionPayload, productEnabled, readCalendarOptions, readDriveOptions, readGmailOptions, validateCalendarOptions, validateDriveOptions, validateGmailOptions } from "../sources/google/options.ts";
 import { SCOPE_GROUPS } from "../sources/google/guide.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -44,8 +44,8 @@ const ACCT = "0123456789ab";
 
 // ---- fixtures -------------------------------------------------------------------------------------
 
-test("fixtures: the directory is the one this suite expects (40 recorded answers)", () => {
-  assert.equal(fixtures.length, 40);
+test("fixtures: the directory is the one this suite expects (43 recorded answers)", () => {
+  assert.equal(fixtures.length, 43);
 });
 
 test("fixtures: EVERY recorded answer decodes with its typed decoder, and every error maps to a non-generic code with words", () => {
@@ -119,8 +119,12 @@ test("fixtures: EVERY recorded answer decodes with its typed decoder, and every 
         const d = decodeOptionsResult(r);
         assert.equal(d.ok, true);
         if (name.includes("drive")) {
-          assert.deepEqual(readDriveOptions(d.options), { folderIds: ["folderTick1"], includeSharedDrives: true });
+          assert.deepEqual(readDriveOptions(d.options), { enabled: true, folderIds: ["folderTick1"], includeSharedDrives: true });
           assert.equal(d.contentGranted, false);
+        } else if (name.includes("gcal")) {
+          // Switched off in the app: `enabled` comes back false and the other keys are kept.
+          assert.equal(readCalendarOptions(d.options).enabled, false);
+          assert.equal(readCalendarOptions(d.options).daysBack, 7);
         } else {
           // The server dropped the bad label and clamped 9999 to 365; reading it back through ours agrees.
           assert.deepEqual(readGmailOptions(d.options).labels, ["INBOX", "Label_1"]);
@@ -316,6 +320,14 @@ test("auth url: hostile addresses never reach the opener", () => {
 
 const GOOD_ID = "123456789012-abcdefghijklmnop.apps.googleusercontent.com";
 const form = (patch: Partial<ConnectForm> = {}): ConnectForm => ({ ...EMPTY_FORM, clientId: GOOD_ID, clientSecret: "GOCSPX-example_secret_value", ...patch });
+
+test("reconnect form: granted products plus the one a Permissions box adds", () => {
+  const acct = { accountId: ACCT, products: ["gmail" as const], driveContent: false };
+  assert.deepEqual(reconnectForm(acct, "gdrive").products, { gmail: true, gcal: false, gdrive: true });
+  assert.equal(reconnectForm(acct, "gdrive").accountId, ACCT);
+  assert.deepEqual(reconnectForm({ ...acct, products: [] }).products, { gmail: true, gcal: false, gdrive: false });
+  assert.equal(reconnectForm(acct).products.gcal, false);
+});
 
 test("connect form: validation, reconnect reuse, products", () => {
   assert.deepEqual(validateConnectForm(form()), {});
@@ -552,27 +564,39 @@ test("connect outcome: scope mismatch (unticked product OFF), extra-scope notes,
 // ---- options --------------------------------------------------------------------------------------
 
 test("options: validators mirror the server clamps; payloads are refused when invalid; reads fall back to defaults", () => {
-  assert.deepEqual(validateGmailOptions({ labels: ["INBOX"], windowDays: 30, includePromotions: false, includeSocial: false }), {});
-  assert.ok(validateGmailOptions({ labels: [], windowDays: 30, includePromotions: false, includeSocial: false }).labels);
-  assert.ok(validateGmailOptions({ labels: ["bad label!"], windowDays: 30, includePromotions: false, includeSocial: false }).labels);
-  assert.ok(validateGmailOptions({ labels: Array.from({ length: 21 }, (_, i) => `L${i}`), windowDays: 30, includePromotions: false, includeSocial: false }).labels);
-  for (const bad of [0, 366, 1.5, Number.NaN, -1]) assert.ok(validateGmailOptions({ labels: ["INBOX"], windowDays: bad, includePromotions: false, includeSocial: false }).windowDays, String(bad));
-  assert.deepEqual(validateCalendarOptions({ calendarIds: ["primary"], daysBack: 0, daysAhead: 730 }), {});
-  assert.ok(validateCalendarOptions({ calendarIds: [], daysBack: 0, daysAhead: 0 }).calendarIds);
-  assert.ok(validateCalendarOptions({ calendarIds: ["primary"], daysBack: 366, daysAhead: 0 }).daysBack);
-  assert.ok(validateCalendarOptions({ calendarIds: ["primary"], daysBack: 0, daysAhead: 731 }).daysAhead);
-  assert.deepEqual(validateDriveOptions({ folderIds: ["folderTick1"], includeSharedDrives: true }), {});
-  assert.ok(validateDriveOptions({ folderIds: ["x"], includeSharedDrives: false }).folderIds);
-  assert.ok(validateDriveOptions({ folderIds: ["../../etc/passwd"], includeSharedDrives: false }).folderIds);
-  assert.ok(validateDriveOptions({ folderIds: Array.from({ length: 51 }, (_, i) => `folder${i}xx`), includeSharedDrives: false }).folderIds);
-  const bad = optionsPayload("gmail", { labels: [], windowDays: 30, includePromotions: false, includeSocial: false });
+  assert.deepEqual(validateGmailOptions({ enabled: true, labels: ["INBOX"], windowDays: 30, includePromotions: false, includeSocial: false }), {});
+  assert.ok(validateGmailOptions({ enabled: true, labels: [], windowDays: 30, includePromotions: false, includeSocial: false }).labels);
+  assert.ok(validateGmailOptions({ enabled: true, labels: ["bad label!"], windowDays: 30, includePromotions: false, includeSocial: false }).labels);
+  assert.ok(validateGmailOptions({ enabled: true, labels: Array.from({ length: 21 }, (_, i) => `L${i}`), windowDays: 30, includePromotions: false, includeSocial: false }).labels);
+  for (const bad of [0, 366, 1.5, Number.NaN, -1]) assert.ok(validateGmailOptions({ enabled: true, labels: ["INBOX"], windowDays: bad, includePromotions: false, includeSocial: false }).windowDays, String(bad));
+  assert.deepEqual(validateCalendarOptions({ enabled: true, calendarIds: ["primary"], daysBack: 0, daysAhead: 730 }), {});
+  assert.ok(validateCalendarOptions({ enabled: true, calendarIds: [], daysBack: 0, daysAhead: 0 }).calendarIds);
+  assert.ok(validateCalendarOptions({ enabled: true, calendarIds: ["primary"], daysBack: 366, daysAhead: 0 }).daysBack);
+  assert.ok(validateCalendarOptions({ enabled: true, calendarIds: ["primary"], daysBack: 0, daysAhead: 731 }).daysAhead);
+  assert.deepEqual(validateDriveOptions({ enabled: true, folderIds: ["folderTick1"], includeSharedDrives: true }), {});
+  assert.ok(validateDriveOptions({ enabled: true, folderIds: ["x"], includeSharedDrives: false }).folderIds);
+  assert.ok(validateDriveOptions({ enabled: true, folderIds: ["../../etc/passwd"], includeSharedDrives: false }).folderIds);
+  assert.ok(validateDriveOptions({ enabled: true, folderIds: Array.from({ length: 51 }, (_, i) => `folder${i}xx`), includeSharedDrives: false }).folderIds);
+  const bad = optionsPayload("gmail", { enabled: true, labels: [], windowDays: 30, includePromotions: false, includeSocial: false });
   assert.equal(bad.ok, false);
-  const good = optionsPayload("gdrive", { folderIds: ["folderTick1"], includeSharedDrives: true });
-  assert.deepEqual(good, { ok: true, options: { folderIds: ["folderTick1"], includeSharedDrives: true } });
-  assert.deepEqual(readGmailOptions({}), { labels: ["INBOX"], windowDays: 30, includePromotions: false, includeSocial: false });
-  assert.deepEqual(readGmailOptions({ labels: ["INBOX", "x y!", 4], windowDays: 9999, includeSocial: true }), { labels: ["INBOX"], windowDays: 30, includePromotions: false, includeSocial: true });
-  assert.deepEqual(readCalendarOptions({ calendarIds: ["a@b.c", "a@b.c"], daysBack: 5, daysAhead: 800 }), { calendarIds: ["a@b.c"], daysBack: 5, daysAhead: 90 });
-  assert.deepEqual(readDriveOptions({ folderIds: ["folderTick1", "bad id", "folderTick1"], includeSharedDrives: "yes" }), { folderIds: ["folderTick1"], includeSharedDrives: false });
+  const good = optionsPayload("gdrive", { enabled: true, folderIds: ["folderTick1"], includeSharedDrives: true });
+  assert.deepEqual(good, { ok: true, options: { enabled: true, folderIds: ["folderTick1"], includeSharedDrives: true } });
+  assert.deepEqual(readGmailOptions({}), { enabled: true, labels: ["INBOX"], windowDays: 30, includePromotions: false, includeSocial: false });
+  assert.deepEqual(readGmailOptions({ labels: ["INBOX", "x y!", 4], windowDays: 9999, includeSocial: true }), { enabled: true, labels: ["INBOX"], windowDays: 30, includePromotions: false, includeSocial: true });
+  assert.deepEqual(readCalendarOptions({ calendarIds: ["a@b.c", "a@b.c"], daysBack: 5, daysAhead: 800 }), { enabled: true, calendarIds: ["a@b.c"], daysBack: 5, daysAhead: 90 });
+  assert.deepEqual(readDriveOptions({ folderIds: ["folderTick1", "bad id", "folderTick1"], includeSharedDrives: "yes" }), { enabled: true, folderIds: ["folderTick1"], includeSharedDrives: false });
+  // `enabled` round-trips: only an explicit false switches a product off; anything else (missing, wrong type) is on.
+  assert.equal(readGmailOptions({ enabled: false }).enabled, false);
+  assert.equal(readCalendarOptions({ enabled: "no" }).enabled, true);
+  assert.equal(productEnabled(undefined), true);
+  assert.equal(productEnabled({ enabled: false, daysBack: 3 }), false);
+  assert.equal(permissionChecked(true, { enabled: false }), false);
+  assert.equal(permissionChecked(true, {}), true);
+  assert.equal(permissionChecked(false, {}), false);
+  // Unticking keeps the other stored keys; ticking back on keeps them too.
+  const off = permissionPayload("gmail", { labels: ["INBOX", "Label_1"], windowDays: 14, includeSocial: true }, false);
+  assert.deepEqual(off, { ok: true, options: { enabled: false, labels: ["INBOX", "Label_1"], windowDays: 14, includePromotions: false, includeSocial: true } });
+  assert.deepEqual(permissionPayload("gdrive", { enabled: false, folderIds: ["folderTick1"] }, true), { ok: true, options: { enabled: true, folderIds: ["folderTick1"], includeSharedDrives: false } });
   assert.deepEqual(parseLabelList(" INBOX, Label_1\nLabel_1 ,, "), ["INBOX", "Label_1"]);
   assert.equal(parseLabelList(Array.from({ length: 100 }, (_, i) => `L${i}`).join(",")).length, 21, "bounded so a paste cannot grow without limit");
   assert.equal(driveContentNote(0, false), null);

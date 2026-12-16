@@ -24,6 +24,17 @@ export interface ConnectForm {
 
 export const EMPTY_FORM: ConnectForm = { clientId: "", clientSecret: "", products: { gmail: true, gcal: false, gdrive: false }, driveContent: false, accountId: null };
 
+/** The form for "Reconnect or add access" on an account: its granted products ticked, plus `add` (a Permissions box ticked for a product Google had not granted). */
+export function reconnectForm(a: { accountId: string; products: readonly Product[]; driveContent: boolean }, add?: Product): ConnectForm {
+  const granted = (p: Product): boolean => a.products.includes(p) || add === p;
+  return {
+    ...EMPTY_FORM,
+    accountId: a.accountId,
+    products: { gmail: granted("gmail") || a.products.length === 0, gcal: granted("gcal"), gdrive: granted("gdrive") },
+    driveContent: a.driveContent,
+  };
+}
+
 export type FormProblems = Partial<Record<"clientId" | "clientSecret" | "products" | "accountId", string>>;
 
 export const CLIENT_ID_RE = /^[A-Za-z0-9._-]{10,200}$/;

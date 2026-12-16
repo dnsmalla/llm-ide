@@ -28,6 +28,7 @@ import * as T from "./source-text.ts";
 import { GooglePane } from "./google/GooglePane";
 import { GuideCard } from "./google/GuideCard";
 import { Field } from "./google/shared";
+import { shellBus } from "../../shell/bus";
 import * as EZ from "./google/easy.ts";
 
 export interface PaneEnv {
@@ -198,7 +199,8 @@ function PersistNote({ persisted }: { persisted: boolean }): ReactNode {
 
 // ---- Email -----------------------------------------------------------------------------------
 
-export function EmailPane({ env }: { env: PaneEnv }): ReactNode {
+/** `googleAdded` false: the Google pane is not in the sidebar yet, so the suggestion opens "Add a connector" instead. */
+export function EmailPane({ env, googleAdded = true }: { env: PaneEnv; googleAdded?: boolean }): ReactNode {
   const { configs, update, persisted } = usePersisted(env);
   const vault = useVaultKeys(env);
   const legacyGoogle = configs.email?.authMethod === "google";
@@ -208,6 +210,8 @@ export function EmailPane({ env }: { env: PaneEnv }): ReactNode {
   const [info, setInfo] = useState<string | null>(null);
   const [progress, setProgress] = useState<FetchProgress>(IDLE_FETCH);
   const [disconnect, setDisconnect] = useState(false);
+  // Set by a successful Test connection; shows the "Also connect Calendar and Drive?" card until dismissed.
+  const [connectedNow, setConnectedNow] = useState(false);
   const task = useTask();
   const problems = validateEmail(cfg);
   const valid = Object.keys(problems).length === 0;
@@ -296,6 +300,7 @@ export function EmailPane({ env }: { env: PaneEnv }): ReactNode {
               void task.run(async (signal) => {
                 const r = await testEmail(env.core, cfg, null, signal);
                 setInfo(`Connected to ${r.mailbox || "the mailbox"}: ${r.total.toLocaleString()} messages, ${r.recent.toLocaleString()} recent.`);
+                setConnectedNow(true);
               })
             }
           >
@@ -330,6 +335,21 @@ export function EmailPane({ env }: { env: PaneEnv }): ReactNode {
       {info && <StatusBanner severity="info" message={info} onDismiss={() => setInfo(null)} />}
       <ErrorLine task={task} what="the mailbox" />
       {vault.failed && <StatusBanner severity="warning" message="The saved-credential status could not be read from the core." />}
+      {connectedNow && (
+        <section className="lib-pane-section" aria-label="Also connect Google">
+          <p>
+            <strong>Also connect Calendar and Drive?</strong>
+          </p>
+          <div className="lib-editor-bar">
+            <button type="button" className="lib-btn" onClick={() => shellBus.publish({ type: "goto-section", section: "library", anchor: googleAdded ? "src-google" : CONNECTOR_CATALOG_ID })}>
+              {googleAdded ? "Open the Google pane" : "Add Google"}
+            </button>
+            <button type="button" className="lib-link-btn" onClick={() => setConnectedNow(false)} aria-label="Dismiss the Google suggestion">
+              Not now
+            </button>
+          </div>
+        </section>
+      )}
       {configs.email !== null && (
         <div>
           <button type="button" className="lib-btn lib-btn-danger" onClick={() => setDisconnect(true)}>
@@ -1151,7 +1171,7 @@ export function sourceConnections(env: PaneEnv, added: ReadonlySet<string> | nul
     </>
   );
   return [
-    { id: "src-email", label: "Email", render: () => <EmailPane env={env} /> },
+    { id: "src-email", label: "Email", render: () => <EmailPane env={env} googleAdded={has("gdrive", "gcal")} /> },
     ...(has("gdrive", "gcal") ? [{ id: "src-google", label: "Google", render: () => removable(<GooglePane env={env} gmailCard={<GmailEasyCard env={env} />} />, ["gdrive", "gcal"], "Google") }] : []),
     ...(has("slack") ? [{ id: "src-slack", label: "Slack", render: () => removable(<SlackPane env={env} />, ["slack"], "Slack") }] : []),
     ...(has("box") ? [{ id: "src-box", label: "Box", render: () => removable(<BoxPane env={env} />, ["box"], "Box") }] : []),

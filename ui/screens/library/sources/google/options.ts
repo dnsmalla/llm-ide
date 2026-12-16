@@ -14,25 +14,31 @@ export const MAX_LABELS = 20;
 export const MAX_CALENDARS = 20;
 export const MAX_FOLDERS = 50;
 
+// `enabled` is the Permissions switch: false stops reading and indexing for this product (default true).
 export interface GmailOptions {
+  enabled: boolean;
   labels: string[];
   windowDays: number;
   includePromotions: boolean;
   includeSocial: boolean;
 }
 export interface CalendarOptions {
+  enabled: boolean;
   calendarIds: string[];
   daysBack: number;
   daysAhead: number;
 }
 export interface DriveOptions {
+  enabled: boolean;
   folderIds: string[];
   includeSharedDrives: boolean;
 }
 
-export const DEFAULT_GMAIL: GmailOptions = { labels: ["INBOX"], windowDays: 30, includePromotions: false, includeSocial: false };
-export const DEFAULT_CALENDAR: CalendarOptions = { calendarIds: ["primary"], daysBack: 30, daysAhead: 90 };
-export const DEFAULT_DRIVE: DriveOptions = { folderIds: [], includeSharedDrives: false };
+export type ProductOptions = GmailOptions | CalendarOptions | DriveOptions;
+
+export const DEFAULT_GMAIL: GmailOptions = { enabled: true, labels: ["INBOX"], windowDays: 30, includePromotions: false, includeSocial: false };
+export const DEFAULT_CALENDAR: CalendarOptions = { enabled: true, calendarIds: ["primary"], daysBack: 30, daysAhead: 90 };
+export const DEFAULT_DRIVE: DriveOptions = { enabled: true, folderIds: [], includeSharedDrives: false };
 
 const intIn = (n: unknown, lo: number, hi: number): n is number => typeof n === "number" && Number.isInteger(n) && n >= lo && n <= hi;
 const strs = (v: unknown, max: number): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, max) : []);
@@ -42,6 +48,7 @@ export function readGmailOptions(o: unknown): GmailOptions {
   const r = isRecord(o) ? o : {};
   const labels = dedupe(strs(r.labels, MAX_LABELS).filter((l) => LABEL_RE.test(l)));
   return {
+    enabled: r.enabled !== false,
     labels: labels.length ? labels : DEFAULT_GMAIL.labels,
     windowDays: intIn(r.windowDays, 1, 365) ? r.windowDays : DEFAULT_GMAIL.windowDays,
     includePromotions: r.includePromotions === true,
@@ -53,6 +60,7 @@ export function readCalendarOptions(o: unknown): CalendarOptions {
   const r = isRecord(o) ? o : {};
   const ids = dedupe(strs(r.calendarIds, MAX_CALENDARS).filter((c) => c !== "" && c.length <= 300 && !CONTROL.test(c)));
   return {
+    enabled: r.enabled !== false,
     calendarIds: ids.length ? ids : DEFAULT_CALENDAR.calendarIds,
     daysBack: intIn(r.daysBack, 0, 365) ? r.daysBack : DEFAULT_CALENDAR.daysBack,
     daysAhead: intIn(r.daysAhead, 0, 730) ? r.daysAhead : DEFAULT_CALENDAR.daysAhead,
@@ -61,7 +69,26 @@ export function readCalendarOptions(o: unknown): CalendarOptions {
 
 export function readDriveOptions(o: unknown): DriveOptions {
   const r = isRecord(o) ? o : {};
-  return { folderIds: dedupe(strs(r.folderIds, MAX_FOLDERS).filter((f) => FOLDER_ID_RE.test(f))), includeSharedDrives: r.includeSharedDrives === true };
+  return { enabled: r.enabled !== false, folderIds: dedupe(strs(r.folderIds, MAX_FOLDERS).filter((f) => FOLDER_ID_RE.test(f))), includeSharedDrives: r.includeSharedDrives === true };
+}
+
+export function readProductOptions(product: Product, o: unknown): ProductOptions {
+  return product === "gmail" ? readGmailOptions(o) : product === "gcal" ? readCalendarOptions(o) : readDriveOptions(o);
+}
+
+/** Whether the app may read a product, from its stored options (a missing `enabled` means yes). */
+export function productEnabled(o: unknown): boolean {
+  return !(isRecord(o) && o.enabled === false);
+}
+
+/** The Permissions box: ticked only when Google granted the product AND the app has not switched it off. */
+export function permissionChecked(granted: boolean, stored: unknown): boolean {
+  return granted && productEnabled(stored);
+}
+
+/** The options to send when a Permissions box changes: the stored options with `enabled` set; the other keys are kept. */
+export function permissionPayload(product: Product, stored: unknown, enabled: boolean): ReturnType<typeof optionsPayload> {
+  return optionsPayload(product, { ...readProductOptions(product, stored), enabled });
 }
 
 export type Problems = Record<string, string>;

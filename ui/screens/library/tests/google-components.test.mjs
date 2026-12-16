@@ -99,8 +99,14 @@ test("account card: address as text, products ON/OFF, health, actions, options, 
   const a = account(0);
   const out = html(h(L.AccountCard, { env: mkEnv(), account: a, onChanged() {}, onReconnect() {}, onDisconnect() {} }));
   assert.match(out, /aria-label="Google account me@example\.com"/);
-  assert.match(out, /Gmail: <strong>ON<\/strong>/);
-  assert.match(out, /Google Drive: <strong>OFF<\/strong> \(not allowed; reconnect with it ticked\)/);
+  assert.match(out, /<input type="checkbox" checked=""\/> Gmail<\/label>/);
+  assert.match(out, /<input type="checkbox"\/> Google Drive \(not granted by Google: tick to reconnect with it\)<\/label>/);
+  assert.match(out, /Ticked means the app may read and index this\./);
+  assert.match(out, /Read-only\. Unticking stops reading and indexing; notes already in the Library stay\./);
+  // Granted but switched off in the app: the box is empty while Google's grant stays listed.
+  const off = { ...a, connectors: { ...a.connectors, gcal: { ...a.connectors.gcal, options: { enabled: false } } } };
+  const offOut = html(h(L.AccountCard, { env: mkEnv(), account: off, onChanged() {}, onReconnect() {}, onDisconnect() {} }));
+  assert.match(offOut, /<input type="checkbox"\/> Google Calendar<\/label>/);
   assert.match(out, /Fetch new mail<\/button>/);
   assert.equal(count(out, />Sync now<\/button>/g), 1, "Calendar only (Drive is off)");
   assert.match(out, /Healthy/);
@@ -130,8 +136,8 @@ test("account card with drive: names/dates only vs contents; options panel entry
   const a = account(1);
   assert.deepEqual(a.products, ["gmail", "gdrive"]);
   const out = html(h(L.AccountCard, { env: mkEnv(), account: a, onChanged() {}, onReconnect() {}, onDisconnect() {} }));
-  assert.match(out, /Google Drive: <strong>ON<\/strong> \(names, types and dates only\)/);
-  assert.match(out, /Google Calendar: <strong>OFF<\/strong>/);
+  assert.match(out, /<input type="checkbox" checked=""\/> Google Drive \(names, types and dates only\)<\/label>/);
+  assert.match(out, /<input type="checkbox"\/> Google Calendar \(not granted by Google: tick to reconnect with it\)<\/label>/);
   assert.equal(count(out, />Options<\/button>/g), 2);
 });
 

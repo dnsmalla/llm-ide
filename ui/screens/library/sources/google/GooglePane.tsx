@@ -20,11 +20,11 @@ import {
   ACCOUNT_ID_RE, googleAccounts, googleCalendars, googleDisconnect, googleDriveFolders, googleErrorText, googleSetOptions, lastErrorText, mapGoogleThrown, PRODUCT_LABEL, PRODUCTS,
   type AccountsResult, type CalendarEntry, type DisconnectResult, type FolderEntry, type GoogleAccount, type GoogleError, type Product, type ScopeInfo,
 } from "./google-core.ts";
-import { chosenProducts, EMPTY_FORM, runConnect, setupState, validateConnectForm, type ConnectForm, type ConnectOutcome, type ConnectPhase, type ConnectResult } from "./connect-flow.ts";
+import { chosenProducts, EMPTY_FORM, reconnectForm, runConnect, setupState, validateConnectForm, type ConnectForm, type ConnectOutcome, type ConnectPhase, type ConnectResult } from "./connect-flow.ts";
 import { gmailMessage, IDLE_GMAIL, runGmailSync, type GmailProgress } from "./gmail-sync.ts";
 import { cooldownUntil, runProductSync, syncMessage, type SyncProgress } from "./product-sync.ts";
 import {
-  DEFAULT_CALENDAR, DEFAULT_DRIVE, DEFAULT_GMAIL, driveContentNote, optionsPayload, parseLabelList, readCalendarOptions, readDriveOptions, readGmailOptions, validateCalendarOptions, validateGmailOptions,
+  DEFAULT_CALENDAR, DEFAULT_DRIVE, DEFAULT_GMAIL, driveContentNote, optionsPayload, parseLabelList, permissionChecked, permissionPayload, productEnabled, readCalendarOptions, readDriveOptions, readGmailOptions, validateCalendarOptions, validateGmailOptions,
   type CalendarOptions, type DriveOptions, type GmailOptions,
 } from "./options.ts";
 import * as G from "./guide.ts";
@@ -433,7 +433,8 @@ export interface AccountCardProps {
   env: PaneEnv;
   account: GoogleAccount;
   onChanged: () => void;
-  onReconnect: (account: GoogleAccount) => void;
+  /** `add`: a Permissions box ticked for a product Google had not granted; the form opens with it ticked. */
+  onReconnect: (account: GoogleAccount, add?: Product) => void;
   onDisconnect: (account: GoogleAccount) => void;
 }
 
@@ -458,14 +459,26 @@ export function AccountCard({ env, account, onChanged, onReconnect, onDisconnect
   const id = account.accountId;
   const driveContentGranted = account.driveContent;
 
-  const saveOptions = (product: Product, value: GmailOptions | CalendarOptions | DriveOptions): void => {
-    const p = optionsPayload(product, value);
-    if (!p.ok) return;
+  const send = (product: Product, options: Record<string, unknown>, done: string): void => {
     void task.run(async (signal) => {
-      const r = await googleSetOptions(env.core, id, product, p.options, signal);
-      setSaved(r.ok ? `${PRODUCT_LABEL[product]} options saved.` : "The core did not confirm the options.");
+      const r = await googleSetOptions(env.core, id, product, options, signal);
+      setSaved(r.ok ? done : "The core did not confirm the change.");
       onChanged();
     });
+  };
+  // `enabled` comes from the stored options, not from the open editor: an editor opened before a Permissions change must not undo it.
+  const saveOptions = (product: Product, value: GmailOptions | CalendarOptions | DriveOptions): void => {
+    const p = optionsPayload(product, { ...value, enabled: productEnabled(account.connectors[product]?.options) });
+    if (!p.ok) return;
+    send(product, p.options, `${PRODUCT_LABEL[product]} options saved.`);
+  };
+  const setPermission = (product: Product, on: boolean): void => {
+    if (!account.products.includes(product)) {
+      if (on) onReconnect(account, product);
+      return;
+    }
+    const p = permissionPayload(product, account.connectors[product]?.options, on);
+    if (p.ok) send(product, p.options, `${PRODUCT_LABEL[product]} is ${on ? "on" : "off"}.`);
   };
   const fetchGmail = (): void => {
     void task.run(async (signal) => {
@@ -505,15 +518,21 @@ export function AccountCard({ env, account, onChanged, onReconnect, onDisconnect
       {needsReconnect && (
         <StatusBanner severity="warning" message={`${googleErrorText("reconnect_needed")}`} />
       )}
-      <ul aria-label="Products">
-        {PRODUCTS.map((p) => (
-          <li key={p}>
-            {PRODUCT_LABEL[p]}: <strong>{account.products.includes(p) ? "ON" : "OFF"}</strong>
-            {p === "gdrive" && account.products.includes("gdrive") ? (account.driveContent ? " (file contents allowed)" : " (names, types and dates only)") : ""}
-            {!account.products.includes(p) ? " (not allowed; reconnect with it ticked)" : ""}
-          </li>
-        ))}
-      </ul>
+      <fieldset className="lib-field" aria-label="Permissions">
+        <legend>Permissions</legend>
+        <p className="lib-muted">Ticked means the app may read and index this.</p>
+        {PRODUCTS.map((p) => {
+          const granted = account.products.includes(p);
+          const detail = !granted ? " (not granted by Google: tick to reconnect with it)" : p !== "gdrive" ? "" : account.driveContent ? " (file contents allowed)" : " (names, types and dates only)";
+          return (
+            <Check key={p} checked={permissionChecked(granted, account.connectors[p]?.options)} onChange={(v) => setPermission(p, v)} disabled={task.busy}>
+              {PRODUCT_LABEL[p]}
+              {detail}
+            </Check>
+          );
+        })}
+        <p className="lib-muted">Read-only. Unticking stops reading and indexing; notes already in the Library stay.</p>
+      </fieldset>
       <details>
         <summary>Access Google granted ({account.scopes.length})</summary>
         <ul>
@@ -538,7 +557,7 @@ export function AccountCard({ env, account, onChanged, onReconnect, onDisconnect
           <h4>Gmail</h4>
           <ConnectorHealth product="gmail" account={account} />
           <div className="lib-editor-bar">
-            <button type="button" className="lib-btn lib-btn-primary" onClick={fetchGmail} disabled={task.busy || needsReconnect || cooling}>
+            <button type="button" className="lib-btn lib-btn-primary" onClick={fetchGmail} disabled={task.busy || needsReconnect || cooling || !productEnabled(account.connectors.gmail?.options)}>
               Fetch new mail
             </button>
             {task.busy && (
@@ -577,7 +596,7 @@ export function AccountCard({ env, account, onChanged, onReconnect, onDisconnect
             <h4>{PRODUCT_LABEL[p]}</h4>
             <ConnectorHealth product={p} account={account} />
             <div className="lib-editor-bar">
-              <button type="button" className="lib-btn lib-btn-primary" onClick={() => syncProduct(p)} disabled={task.busy || needsReconnect || cooling}>
+              <button type="button" className="lib-btn lib-btn-primary" onClick={() => syncProduct(p)} disabled={task.busy || needsReconnect || cooling || !productEnabled(account.connectors[p]?.options)}>
                 Sync now
               </button>
               {task.busy && syncs[p]?.phase === "running" && (
@@ -794,8 +813,8 @@ export function GooglePane({ env, gmailCard = null, ical }: { env: PaneEnv; gmai
           env={env}
           account={a}
           onChanged={refresh}
-          onReconnect={(acct) => {
-            setFormState({ ...EMPTY_FORM, accountId: acct.accountId, products: { gmail: acct.products.includes("gmail") || acct.products.length === 0, gcal: acct.products.includes("gcal"), gdrive: acct.products.includes("gdrive") }, driveContent: acct.driveContent });
+          onReconnect={(acct, add) => {
+            setFormState(reconnectForm(acct, add));
             setResult(null);
           }}
           onDisconnect={(acct) => {
