@@ -18,8 +18,10 @@ private final class FakeListener: TalkListening {
     private var lastPartial = ""
 
     func start() { starts += 1; isActive = true; lastPartial = ""; log.append("start") }
+    /// Set to simulate the recognizer's final result when it differs from the last partial (e.g. blank after a reset).
+    var finalOverride: String?
     /// Returns what was heard so far, as the real recognizer's final result would.
-    func finish() async -> String { isActive = false; return lastPartial }
+    func finish() async -> String { isActive = false; return finalOverride ?? lastPartial }
     /// Like the real recognizer, a cancel reports the end synchronously.
     func cancel() { cancels += 1; isActive = false; log.append("cancel"); onEnded?() }
 
@@ -177,7 +179,7 @@ final class TalkControllerTests: XCTestCase {
         XCTAssertEqual(timer.scheduled.count, 1, "the first non-empty partial arms the silence window")
         listener.partial("what is rust?")
         XCTAssertEqual(timer.scheduled.count, 2, "each new partial restarts the silence window")
-        XCTAssertEqual(TalkController.silenceSeconds, 1.5)
+        XCTAssertEqual(TalkController.silenceSeconds, 1.0)
 
         timer.fire()
         await settle(talk.state == .speaking && !speaker.spoken.isEmpty)
@@ -583,39 +585,39 @@ final class TalkControllerTests: XCTestCase {
     // MARK: Adaptive end of turn
 
     func testEndpointingWindowFollowsTheEndOfTheTranscript() {
-        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "What is Rust?"), 1.3)
-        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "I like it."), 1.3)
-        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "He said \"hi.\""), 1.3, "a closing quote after the sentence end")
-        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "Really!"), 1.3)
-        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "I'm done so."), 1.3, "a full stop after 'so' ends the sentence")
-        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "こんにちは。"), 1.3)
-        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "元気ですか？"), 1.3)
-        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "「おはよう」！"), 1.3)
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "What is Rust?"), 1.0)
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "I like it."), 1.0)
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "He said \"hi.\""), 1.0, "a closing quote after the sentence end")
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "Really!"), 1.0)
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "I'm done so."), 1.0, "a full stop after 'so' ends the sentence")
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "こんにちは。"), 1.0)
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "元気ですか？"), 1.0)
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "「おはよう」！"), 1.0)
 
-        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "I went to the store and"), 2.4)
-        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "I was thinking, but"), 2.4)
-        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "So, um"), 2.4)
-        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "Well,"), 2.4)
-        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "I would like"), 1.5, "'like' can end a complete utterance")
-        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "count to 10"), 1.5, "'to' ends complete utterances")
-        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "I like that"), 1.5)
-        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "えっと"), 2.4)
-        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "会社に行って、"), 2.4)
-        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "駅まで行くけど"), 1.5, "けど ends many complete sentences")
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "I went to the store and"), 1.8)
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "I was thinking, but"), 1.8)
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "So, um"), 1.8)
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "Well,"), 1.8)
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "I would like"), 1.0, "'like' can end a complete utterance")
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "count to 10"), 1.0, "'to' ends complete utterances")
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "I like that"), 1.0)
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "えっと"), 1.8)
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "会社に行って、"), 1.8)
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "駅まで行くけど"), 1.0, "けど ends many complete sentences")
 
-        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "What is Rust"), 1.5)
-        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "between 5 and 10"), 1.5, "the last word is a digit, not a filler")
-        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "it costs 5 dollars and"), 2.4)
-        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "Wait..."), 2.4, "a trailing ellipsis is mid-thought")
-        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "Hmm…"), 2.4, "a Unicode ellipsis too")
-        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "あのー"), 2.4)
-        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "まあ"), 2.4)
-        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "まあまあ"), 1.5, "a repeated まあまあ is a complete answer")
-        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "ええと"), 2.4)
-        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "Done؟"), 1.3, "Arabic question mark ends a sentence")
-        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "tell me about the weather"), 1.5)
-        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "   "), 1.5)
-        XCTAssertEqual(TalkEndpointing.silenceWindow(for: ""), 1.5)
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "What is Rust"), 1.0)
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "between 5 and 10"), 1.0, "the last word is a digit, not a filler")
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "it costs 5 dollars and"), 1.8)
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "Wait..."), 1.8, "a trailing ellipsis is mid-thought")
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "Hmm…"), 1.8, "a Unicode ellipsis too")
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "あのー"), 1.8)
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "まあ"), 1.8)
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "まあまあ"), 1.0, "a repeated まあまあ is a complete answer")
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "ええと"), 1.8)
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "Done؟"), 1.0, "Arabic question mark ends a sentence")
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "tell me about the weather"), 1.0)
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: "   "), 1.0)
+        XCTAssertEqual(TalkEndpointing.silenceWindow(for: ""), 1.0)
     }
 
     func testEveryWindowIsClamped() {
@@ -629,9 +631,9 @@ final class TalkControllerTests: XCTestCase {
         let talk = makeTalk()
         talk.tap()
         listener.partial("What is Rust?")
-        XCTAssertEqual(timer.scheduled.last, 1.3)
+        XCTAssertEqual(timer.scheduled.last, 1.0)
         listener.partial("What is Rust? I went to the store and")
-        XCTAssertEqual(timer.scheduled.last, 2.4)
+        XCTAssertEqual(timer.scheduled.last, 1.8)
         XCTAssertEqual(talk.state, .listening)
     }
 
@@ -1273,5 +1275,343 @@ final class TalkControllerTests: XCTestCase {
 
         XCTAssertEqual(talk.state, .speaking, "sentence 0's echo matches and counts as already said")
         XCTAssertEqual(speaker.stops, 0)
+    }
+
+    // MARK: Turn text survives recognizer resets (the reported bug)
+
+    func testFreshSegmentAfterAPauseSendsBothParts() async {
+        sender.sendResults = [.success("ok")]
+        let talk = makeTalk()
+        talk.tap()
+        listener.partial("I went to the store")
+        now += 1.2
+        listener.partial("and bought milk")   // after a pause the recognizer starts over with a fresh transcript
+
+        XCTAssertEqual(talk.transcript, "I went to the store and bought milk")
+        timer.fire()
+        await settle(sender.sent.count == 1)
+        XCTAssertEqual(sender.sent, ["I went to the store and bought milk"])
+    }
+
+    func testFirstFreshWordAfterAPauseStillKeepsTheEarlierText() async {
+        sender.sendResults = [.success("ok")]
+        let talk = makeTalk()
+        talk.tap()
+        listener.partial("I went to the store")
+        now += 1.2
+        listener.partial("and")
+
+        timer.fire()
+        await settle(sender.sent.count == 1)
+        XCTAssertEqual(sender.sent, ["I went to the store and"])
+    }
+
+    func testBlankFinalResultSendsTheCollectedText() async {
+        sender.sendResults = [.success("ok")]
+        let talk = makeTalk()
+        talk.tap()
+        listener.partial("I went to the store and bought milk")
+        listener.finalOverride = ""
+
+        timer.fire()
+        await settle(sender.sent.count == 1)
+        XCTAssertEqual(sender.sent, ["I went to the store and bought milk"])
+    }
+
+    func testRecognizerEndingWithABlankResultSendsTheCollectedText() async {
+        sender.sendResults = [.success("ok")]
+        let talk = makeTalk()
+        talk.tap()
+        listener.partial("I went to the store")
+        listener.finalOverride = ""
+        listener.end()
+
+        await settle(sender.sent.count == 1)
+        XCTAssertEqual(sender.sent, ["I went to the store"], "an ended recognizer with speech sends it, it does not restart")
+        XCTAssertEqual(listener.starts, 1)
+    }
+
+    func testWhitespaceOnlyChangeDoesNotRearmTheWindow() {
+        let talk = makeTalk()
+        talk.tap()
+        listener.partial("I went to the store")
+        let armed = timer.scheduled.count
+
+        listener.partial("I  went to the store")
+
+        XCTAssertEqual(timer.scheduled.count, armed, "the cleaned text is the same, so the window is not re-armed")
+    }
+
+    func testBlankPartialDoesNotEraseOrRearmTheWindow() {
+        let talk = makeTalk()
+        talk.tap()
+        listener.partial("I went to the store")
+        let armed = timer.scheduled.count
+
+        listener.partial("   ")
+
+        XCTAssertEqual(talk.transcript, "I went to the store", "a blank partial erases nothing")
+        XCTAssertTrue(timer.isArmed, "the window from the earlier words is still running")
+        XCTAssertEqual(timer.scheduled.count, armed, "and is not re-armed by the blank")
+    }
+
+    func testRevisionIsReplacedNotDuplicated() async {
+        sender.sendResults = [.success("ok")]
+        let talk = makeTalk()
+        talk.tap()
+        listener.partial("recognise speech")
+        listener.partial("wreck a nice beach")
+
+        XCTAssertEqual(talk.transcript, "wreck a nice beach")
+        timer.fire()
+        await settle(sender.sent.count == 1)
+        XCTAssertEqual(sender.sent, ["wreck a nice beach"])
+    }
+    func testShortFirstSegmentAfterAPauseIsKept() async {
+        sender.sendResults = [.success("ok")]
+        let talk = makeTalk()
+        talk.tap()
+        listener.partial("Yesterday I")
+        now += 1.2
+        listener.partial("went to the park")
+
+        timer.fire()
+        await settle(sender.sent.count == 1)
+        XCTAssertEqual(sender.sent, ["Yesterday I went to the park"])
+    }
+
+    func testReportedSequenceWithAShortFreshWordKeepsBothParts() async {
+        sender.sendResults = [.success("ok")]
+        let talk = makeTalk()
+        talk.tap()
+        listener.partial("I went to the store")
+        now += 1.2
+        listener.partial("and")
+        listener.partial("and bought")
+        listener.partial("and bought milk")
+
+        timer.fire()
+        await settle(sender.sent.count == 1)
+        XCTAssertEqual(sender.sent, ["I went to the store and bought milk"])
+    }
+
+    func testKanaToKanjiRevisionWithinAShortTimeIsReplaced() async {
+        sender.sendResults = [.success("ok")]
+        let talk = makeTalk()
+        talk.tap()
+        listener.partial("きょうはいい天気ですね")
+        now += 0.3
+        listener.partial("今日はいい天気")
+
+        XCTAssertEqual(talk.transcript, "今日はいい天気", "a revision is replaced, not appended")
+        timer.fire()
+        await settle(sender.sent.count == 1)
+        XCTAssertEqual(sender.sent, ["今日はいい天気"])
+    }
+
+    func testFinalTextThatRevisesTheSentenceSendsItOnce() async {
+        sender.sendResults = [.success("ok")]
+        let talk = makeTalk()
+        talk.tap()
+        listener.partial("its a long sentence")
+        listener.finalOverride = "It's a long sentence."
+
+        timer.fire()
+        await settle(sender.sent.count == 1)
+        XCTAssertEqual(sender.sent, ["It's a long sentence."])
+    }
+
+    func testFinalRepeatingTheWholeTextAfterAResetSendsOnce() async {
+        sender.sendResults = [.success("ok")]
+        let talk = makeTalk()
+        talk.tap()
+        listener.partial("I went to the store")
+        now += 1.2
+        listener.partial("and bought milk")
+        listener.finalOverride = "I went to the store, and bought milk."
+
+        timer.fire()
+        await settle(sender.sent.count == 1)
+        XCTAssertEqual(sender.sent, ["I went to the store, and bought milk."], "the whole text once, not both segments")
+    }
+
+    // MARK: Final re-check: no data loss on fresh segments after a pause
+
+    func testFreshSegmentStartingWithTheSameWordKeepsTheEarlierText() async {
+        sender.sendResults = [.success("ok")]
+        let talk = makeTalk()
+        talk.tap()
+        listener.partial("I went to the store")
+        now += 1.4
+        listener.partial("I")
+        listener.partial("I bought milk")
+
+        timer.fire()
+        await settle(sender.sent.count == 1)
+        XCTAssertEqual(sender.sent, ["I went to the store I bought milk"])
+    }
+
+    func testFreshSentenceWithTheSameOpeningIsKept() async {
+        sender.sendResults = [.success("ok")]
+        let talk = makeTalk()
+        talk.tap()
+        listener.partial("I went to the store")
+        now += 1.4
+        listener.partial("I went to the park")
+
+        timer.fire()
+        await settle(sender.sent.count == 1)
+        XCTAssertEqual(sender.sent, ["I went to the store I went to the park"])
+    }
+
+    func testJapaneseFreshSentenceWithTheSameOpeningIsKept() async {
+        sender.sendResults = [.success("ok")]
+        let talk = makeTalk()
+        talk.tap()
+        listener.partial("私は学生です")
+        now += 1.4
+        listener.partial("私の名前は")
+
+        timer.fire()
+        await settle(sender.sent.count == 1)
+        XCTAssertEqual(sender.sent, ["私は学生です私の名前は"])
+    }
+
+    func testRevisionAfterAShortPauseIsReplacedNotDuplicated() async {
+        sender.sendResults = [.success("ok")]
+        let talk = makeTalk()
+        talk.tap()
+        listener.partial("its a long sentence")
+        now += 0.9
+        listener.partial("It's a long sentence")
+
+        timer.fire()
+        await settle(sender.sent.count == 1)
+        XCTAssertEqual(sender.sent, ["It's a long sentence"])
+    }
+
+    func testShortFillerSegmentsAreNotMistakenForARepeat() async {
+        sender.sendResults = [.success("ok")]
+        let talk = makeTalk()
+        talk.tap()
+        listener.partial("OK")
+        now += 1.4
+        listener.partial("so what")
+        now += 1.4
+        listener.partial("OK let's go")
+
+        timer.fire()
+        await settle(sender.sent.count == 1)
+        XCTAssertEqual(sender.sent, ["OK so what OK let's go"])
+    }
+
+    func testAFullResendAfterAPauseIsNotDuplicated() async {
+        sender.sendResults = [.success("ok")]
+        let talk = makeTalk()
+        talk.tap()
+        listener.partial("I went to the store")
+        now += 1.4
+        listener.partial("and bought milk")
+        now += 1.4
+        listener.partial("I went to the store and bought milk")
+
+        timer.fire()
+        await settle(sender.sent.count == 1)
+        XCTAssertEqual(sender.sent, ["I went to the store and bought milk"])
+    }
+
+    func testBargeInSeedIsNotTreatedAsAFreshSegment() async {
+        let talk = makeTalk()
+        talk.interruptBySpeaking = true
+        await startSpokenReply(talk)
+        now = 10
+        speaker.utteranceStarts()
+        now = 11
+        listener.partial("I want to stop")
+        XCTAssertEqual(talk.state, .listening)
+
+        now += 0.3
+        listener.partial("Hi there")
+
+        XCTAssertEqual(talk.transcript, "Hi there", "a partial 0.3 s after the seed revises it")
+    }
+}
+
+
+final class TalkTurnTextTests: XCTestCase {
+    func testRevisionReplacesTheCurrentSegment() {
+        var turn = TalkTurnText()
+        turn.update("recognise speech", afterPause: false)
+        turn.update("wreck a nice beach", afterPause: false)
+        XCTAssertEqual(turn.full, "wreck a nice beach")
+    }
+
+    func testFreshSegmentIsAppendedAfterAReset() {
+        var turn = TalkTurnText()
+        turn.update("I went to the store", afterPause: false)
+        turn.update("and bought milk", afterPause: true)
+        XCTAssertEqual(turn.full, "I went to the store and bought milk")
+    }
+
+    func testBlankPartialNeverErases() {
+        var turn = TalkTurnText()
+        turn.update("hello there", afterPause: false)
+        turn.update("", afterPause: false)
+        turn.update("   ", afterPause: false)
+        XCTAssertEqual(turn.full, "hello there")
+    }
+
+    func testBlankFinishKeepsWhatWasCollected() {
+        var turn = TalkTurnText()
+        turn.update("I went to the store", afterPause: false)
+        turn.update("and bought milk", afterPause: true)
+        XCTAssertEqual(turn.finish(""), "I went to the store and bought milk")
+    }
+
+    func testFinishThatContinuesTheSegmentReplacesIt() {
+        var turn = TalkTurnText()
+        turn.update("I want to", afterPause: false)
+        XCTAssertEqual(turn.finish("I want to learn Rust"), "I want to learn Rust")
+    }
+
+    func testJapaneseSegmentsAreJoinedWithoutASpace() {
+        var turn = TalkTurnText()
+        turn.update("今日はいい天気ですね公園を散歩", afterPause: false)
+        turn.update("はい", afterPause: true)
+        XCTAssertEqual(turn.full, "今日はいい天気ですね公園を散歩はい")
+    }
+
+    func testSeedStartsTheTurnWithKnownText() {
+        var turn = TalkTurnText()
+        turn.seed("wait I want")
+        turn.update("wait I want to go", afterPause: false)
+        XCTAssertEqual(turn.full, "wait I want to go")
+    }
+
+    func testWithoutAPauseAFreshStartIsARevisionNotAReset() {
+        var turn = TalkTurnText()
+        turn.update("Yesterday I", afterPause: false)
+        turn.update("went to the park", afterPause: false)
+        XCTAssertEqual(turn.full, "went to the park", "no silence before the result: it replaces the segment")
+    }
+
+    func testAFinalRepeatingTheWholeTextIsNotDuplicated() {
+        var turn = TalkTurnText()
+        turn.update("I went to the store", afterPause: false)
+        turn.update("and bought milk", afterPause: true)
+        XCTAssertEqual(turn.finish("I went to the store, and bought milk."), "I went to the store, and bought milk.")
+    }
+
+
+}
+
+final class TalkTurnTextJoinTests: XCTestCase {
+    func testNoSpaceAfterJapanesePunctuationBeforeJapanese() {
+        XCTAssertEqual(TalkTurnText.join("ありがとう。", "元気です"), "ありがとう。元気です")
+        XCTAssertEqual(TalkTurnText.join("「はい」", "そうです"), "「はい」そうです")
+    }
+
+    func testSpaceBetweenLatinWords() {
+        XCTAssertEqual(TalkTurnText.join("I went", "to the park"), "I went to the park")
     }
 }

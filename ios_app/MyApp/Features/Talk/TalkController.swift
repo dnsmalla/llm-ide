@@ -103,6 +103,8 @@ final class TalkController: ObservableObject {
     static let silenceSeconds: TimeInterval = TalkEndpointing.defaultSeconds
     /// Recognizer output ignored right after each utterance starts: the voice's own echo.
     static let echoGuardSeconds: TimeInterval = 0.4
+    /// Silence before a recognizer result that counts as a new segment (see `TalkTurnText`).
+    static let segmentPauseSeconds: TimeInterval = 0.8
     /// Barge-in restarts of the mic within one reply; a recognizer that keeps failing to start must not loop.
     private static let maxMonitorRestarts = 5
 
@@ -114,6 +116,10 @@ final class TalkController: ObservableObject {
     /// Muted: the mic is off and nothing is heard or sent. The turn and the state stay.
     @Published private(set) var isMuted = false
     @Published private(set) var transcript = ""
+    /// The words of this turn, collected across recognizer results (see `TalkTurnText`).
+    private var turn = TalkTurnText()
+    /// When the last recognizer partial arrived, on the controller's clock.
+    private var lastPartialAt: TimeInterval = 0
     @Published private(set) var errorMessage: String?
     /// The conversation on screen, oldest first. The partner's last line grows while its reply streams.
     @Published private(set) var messages: [TalkMessage] = []
@@ -223,6 +229,8 @@ final class TalkController: ObservableObject {
     /// Stop from any state: ends the turn, cancels a send in flight and stops the voice.
     func stop() {
         // Idle first: the listener's cancel can report an end synchronously, and that must not restart listening.
+        turn.reset()
+        transcript = ""
         let wasStreaming = streaming
         streaming = false
         epoch += 1
@@ -252,6 +260,7 @@ final class TalkController: ObservableObject {
         if isMuted {
             level = 0
             if state == .listening {
+                turn.reset()
                 transcript = ""
                 listener.cancel()
             } else {
@@ -301,6 +310,7 @@ final class TalkController: ObservableObject {
     private func startListening() {
         epoch += 1
         state = .listening
+        turn.reset()
         transcript = ""
         echoKeys = []
         timer.cancel()
@@ -338,11 +348,17 @@ final class TalkController: ObservableObject {
         guard !isMuted, !ending else { return }
         switch state {
         case .listening:
+            // A blank partial is not speech: it neither erases the turn nor re-arms the silence window.
             let partial = withoutEcho(text)
-            guard partial != transcript else { return }
-            transcript = partial
             guard hasSpeech(partial) else { return }
-            armSilence(partial)
+            let now = clock()
+            let afterPause = now - lastPartialAt >= Self.segmentPauseSeconds
+            lastPartialAt = now
+            // Compared cleaned to cleaned, so a whitespace-only change does not re-arm the window.
+            guard TalkTurnText.clean(partial) != turn.current else { return }
+            turn.update(partial, afterPause: afterPause)
+            transcript = turn.full
+            armSilence(turn.full)
         case .speaking:
             guard monitoring, clock() >= echoGuardUntil else { return }
             let (echo, rest) = leadingEcho(text)
@@ -382,7 +398,10 @@ final class TalkController: ObservableObject {
         state = .listening
         emptyEndings = 0
         echoKeys = echo
-        transcript = rest
+        turn.seed(rest)
+        // The seed is the latest text: a partial right after it is a revision, not a fresh segment after a pause.
+        lastPartialAt = clock()
+        transcript = turn.full
         if hasSpeech(rest) { armSilence(rest) }
     }
 
@@ -528,7 +547,7 @@ final class TalkController: ObservableObject {
 
     /// Latin-script words are runs of letters and digits, lower-cased. Each kana or kanji is a word of its own, so
     /// spacing and punctuation in Japanese do not matter.
-    static func tokens(_ text: String) -> [Token] {
+    nonisolated static func tokens(_ text: String) -> [Token] {
         var result: [Token] = []
         var current = ""
         var index = text.startIndex
@@ -553,11 +572,11 @@ final class TalkController: ObservableObject {
         return result
     }
 
-    static func isCJKScalar(_ scalar: Unicode.Scalar) -> Bool {
+    nonisolated static func isCJKScalar(_ scalar: Unicode.Scalar) -> Bool {
         (0x3040...0x30FF).contains(scalar.value) || (0x4E00...0x9FFF).contains(scalar.value)
     }
 
-    static func isCJKKey(_ key: String) -> Bool {
+    nonisolated static func isCJKKey(_ key: String) -> Bool {
         key.unicodeScalars.first.map(isCJKScalar) ?? false
     }
 
@@ -583,7 +602,8 @@ final class TalkController: ObservableObject {
             return
         }
         guard state == .listening, !ending else { return }
-        if hasSpeech(transcript) { endTurn() } else { noSpeech() }
+        // Decided by what was collected, not by the last partial: a blank result after speech must still send it.
+        if hasSpeech(turn.full) { endTurn() } else { noSpeech() }
     }
 
     /// Listens once more after a turn with no speech. A second such turn in a row goes idle without an error.
@@ -604,7 +624,8 @@ final class TalkController: ObservableObject {
         timer.cancel()
         let my = epoch
         // After a barge-in the recognizer's text still starts with the voice's echo: drop it before sending.
-        let heard = withoutEcho(await listener.finish()).trimmingCharacters(in: .whitespacesAndNewlines)
+        let raw = await listener.finish()
+        let heard = turn.finish(withoutEcho(raw)).trimmingCharacters(in: .whitespacesAndNewlines)
         guard my == epoch, state == .listening, !isMuted else { return }
         guard !heard.isEmpty else { noSpeech(); return }
         emptyEndings = 0

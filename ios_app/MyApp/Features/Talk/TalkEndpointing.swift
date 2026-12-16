@@ -3,9 +3,9 @@ import Foundation
 /// How long the microphone waits in silence before a turn closes, from the transcript so far. Speech that ends a
 /// sentence closes soon; speech that trails off mid-thought (a conjunction, a filler, a comma) waits longer.
 enum TalkEndpointing {
-    static let sentenceSeconds: TimeInterval = 1.3
-    static let defaultSeconds: TimeInterval = 1.5
-    static let midThoughtSeconds: TimeInterval = 2.4
+    static let sentenceSeconds: TimeInterval = 1.0
+    static let defaultSeconds: TimeInterval = 1.0
+    static let midThoughtSeconds: TimeInterval = 1.8
     static let minSeconds: TimeInterval = 0.5
     static let maxSeconds: TimeInterval = 3.0
 
