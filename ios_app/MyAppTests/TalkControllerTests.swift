@@ -1395,6 +1395,39 @@ final class TalkControllerTests: XCTestCase {
         XCTAssertEqual(sender.sent, ["I went to the store and bought milk"])
     }
 
+    /// The recognizer adds a "." (or re-sends the same text) during the silence. That is not new speech, so it must not
+    /// move the pause clock: the fresh segment that follows still counts as after a pause and keeps the earlier text.
+    func testPunctuationUpdateDuringTheSilenceDoesNotMakeTheNextSegmentARevision() async {
+        sender.sendResults = [.success("ok")]
+        let talk = makeTalk()
+        talk.tap()
+        listener.partial("I went to the store")
+        now += 0.6
+        listener.partial("I went to the store.")
+        now += 0.6
+        listener.partial("and")
+
+        timer.fire()
+        await settle(sender.sent.count == 1)
+        XCTAssertEqual(sender.sent, ["I went to the store. and"], "the earlier sentence is kept, not replaced by 'and'")
+    }
+
+    func testIdenticalResendDuringTheSilenceDoesNotMoveThePauseClock() async {
+        sender.sendResults = [.success("ok")]
+        let talk = makeTalk()
+        talk.tap()
+        listener.partial("I went to the store")
+        now += 0.6
+        listener.partial("I went to the store")
+        now += 0.6
+        listener.partial("and")
+        listener.partial("and bought milk")
+
+        timer.fire()
+        await settle(sender.sent.count == 1)
+        XCTAssertEqual(sender.sent, ["I went to the store and bought milk"])
+    }
+
     func testKanaToKanjiRevisionWithinAShortTimeIsReplaced() async {
         sender.sendResults = [.success("ok")]
         let talk = makeTalk()

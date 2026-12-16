@@ -353,7 +353,9 @@ final class TalkController: ObservableObject {
             guard hasSpeech(partial) else { return }
             let now = clock()
             let afterPause = now - lastPartialAt >= Self.segmentPauseSeconds
-            lastPartialAt = now
+            // The pause clock moves only when the WORDS change: a punctuation-only or repeated partial during the
+            // silence must not make the next fresh segment look like a revision of the earlier text.
+            if TalkTurnText.keys(partial) != TalkTurnText.keys(turn.current) { lastPartialAt = now }
             // Compared cleaned to cleaned, so a whitespace-only change does not re-arm the window.
             guard TalkTurnText.clean(partial) != turn.current else { return }
             turn.update(partial, afterPause: afterPause)
