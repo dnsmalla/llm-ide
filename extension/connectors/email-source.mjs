@@ -177,7 +177,7 @@ async function makeClient({ host, port, secure, user, password, accessToken }) {
     throw new Error('Invalid IMAP port');
   }
   const { connectHost, servername } = await resolveSafeHost(host);
-  return new ImapFlow({
+  const client = new ImapFlow({
     host: connectHost,
     port: portNum,
     secure: !!secure,
@@ -187,6 +187,17 @@ async function makeClient({ host, port, secure, user, password, accessToken }) {
     greetingTimeout: 10000,
     tls: servername ? { servername } : undefined,
   });
+  // ImapFlow emits 'error' for socket drops (ECONNRESET, timeouts) after connect.
+  // With no listener that is an uncaught exception, which exits the core. Record
+  // it instead; callers rethrow it at their checkpoints (see throwIfDropped).
+  client.on('error', (err) => { client.transportErr ??= err; });
+  return client;
+}
+
+// A dropped socket ends an ImapFlow iterator quietly, so a fetch can look
+// successful with no rows. Call this after each IMAP step to surface the drop.
+function throwIfDropped(client) {
+  if (client.transportErr) throw client.transportErr;
 }
 
 // Resolve a fresh Google OAuth access token for IMAP XOAUTH2 from the stored
@@ -250,6 +261,11 @@ export function friendlyError(err) {
   return err?.message || 'IMAP connection failed';
 }
 
+// Log out, falling back to a hard close when the socket is already gone.
+async function closeClient(client) {
+  try { await client.logout(); } catch { try { client.close(); } catch { /* already closed */ } }
+}
+
 // Connect, open the mailbox, read its size, and disconnect. Used by the
 // client's "Test connection" button before it commits to a full fetch.
 // Returns a small status object; throws a clean Error on any failure.
@@ -264,6 +280,7 @@ export async function testConnection({ host, port, secure, user, password, mailb
     killer = setTimeout(() => { timedOut = true; try { client.close(); } catch { /* */ } }, TEST_DEADLINE_MS);
     await client.connect();
     lock = await client.getMailboxLock(box);
+    throwIfDropped(client);
     const status = client.mailbox || {};
     return { ok: true, mailbox: box, total: status.exists ?? 0, recent: 0 };
   } catch (err) {
@@ -274,7 +291,7 @@ export async function testConnection({ host, port, secure, user, password, mailb
     // mask the real error we're trying to surface.
     if (killer) clearTimeout(killer);
     if (lock) { try { lock.release(); } catch { /* already released */ } }
-    if (client) { try { await client.logout(); } catch { /* socket gone */ } }
+    if (client) await closeClient(client);
   }
 }
 
@@ -354,6 +371,7 @@ export async function fetchRecentEmails({
       const when = msg.envelope?.date || msg.internalDate || null;
       meta.push({ uid: msg.uid, size: msg.size ?? 0, date: when ? new Date(when) : new Date(0) });
     }
+    throwIfDropped(client);
     if (meta.length === 0) return { messages: [], skipped };
 
     // Newest first; keep those under the size bound; cap the count. Count what
@@ -372,6 +390,7 @@ export async function fetchRecentEmails({
       const parsed = await simpleParser(msg.source);
       messages.push(normalizeParsed(parsed, msg.uid));
     }
+    throwIfDropped(client);
     messages.sort((a, b) => new Date(b.date) - new Date(a.date));
 
     // Best-effort: mark the fetched messages as read (\Seen) so the user can
@@ -388,6 +407,6 @@ export async function fetchRecentEmails({
   } finally {
     if (killer) clearTimeout(killer);
     if (lock) { try { lock.release(); } catch { /* already released */ } }
-    if (client) { try { await client.logout(); } catch { /* socket gone */ } }
+    if (client) await closeClient(client);
   }
 }

@@ -93,7 +93,14 @@ export function makePinnedFetch({ allowPrivate = false, resolver = systemResolve
         }
         const noBody = [101, 204, 205, 304].includes(res.statusCode);
         if (noBody) res.resume();
-        resolve(new Response(noBody ? null : Readable.toWeb(res), { status: res.statusCode, statusText: res.statusMessage, headers: h }));
+        // Response accepts only 200-599 (101 and 600+ throw RangeError here). Reject instead of throwing
+        // inside the http callback, which would be an uncaught exception that exits the core.
+        try {
+          resolve(new Response(noBody ? null : Readable.toWeb(res), { status: res.statusCode, statusText: res.statusMessage, headers: h }));
+        } catch (err) {
+          res.destroy();
+          reject(new TypeError('fetch failed', { cause: err }));
+        }
       });
       req.on('error', (err) => reject(blocked || err));
       let body = init.body;

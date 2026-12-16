@@ -13,6 +13,7 @@ let hits = 0;
 const server = http.createServer((req, res) => {
   hits += 1;
   if (req.url === '/redirect') { res.writeHead(302, { location: 'http://127.0.0.1/x' }); res.end(); return; }
+  if (req.url.startsWith('/status/')) { res.writeHead(Number(req.url.slice(8))); res.end('x'); return; }
   if (req.url === '/sse') { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.write('data: 1\n\n'); res.end('data: 2\n\n'); return; }
   let body = '';
   req.on('data', (c) => { body += c; });
@@ -81,6 +82,14 @@ test('IP-literal hosts are classified before any socket, in every spelling', asy
 test('redirects are refused (the key rides in Authorization)', async () => {
   const f = makePinnedFetch({ allowPrivate: true, resolver: resolverTo(['127.0.0.1']), gate: open });
   await assert.rejects(f(`http://gateway.local:${port}/redirect`), /fetch failed/);
+});
+
+// Response accepts only 200-599; a server answering 600 used to throw RangeError inside the
+// http callback (an uncaught exception that exits the core). It must reject like any failed fetch.
+test('an out-of-range status from the server rejects the fetch instead of crashing', async () => {
+  const f = makePinnedFetch({ allowPrivate: true, resolver: resolverTo(['127.0.0.1']), gate: open });
+  await assert.rejects(f(`http://gateway.local:${port}/status/600`), /fetch failed/);
+  await assert.rejects(f(`http://gateway.local:${port}/status/999`), /fetch failed/);
 });
 
 test('a streamed body arrives incrementally and an abort stops it', async () => {

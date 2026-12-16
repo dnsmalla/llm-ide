@@ -10,6 +10,7 @@
 import fs from 'fs';
 import path from 'node:path';
 import { fork } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { backupTo } from './db.mjs';
 import { backupAgentTo, agentDbFile } from './agent-db.mjs';
@@ -62,8 +63,11 @@ export function backupDatabasesInWorker(targetPath, { agentDbPath = agentDbFile(
   const agentTarget = agentBackupPath(targetPath);
   const dir = path.dirname(targetPath);
   const stagingDir = path.join(dir, INFLIGHT_DIR);
-  const stagedData = path.join(stagingDir, path.basename(targetPath));
-  const stagedAgent = path.join(stagingDir, path.basename(agentTarget));
+  // Unique per run: two backups in the same second share targetPath, and a shared staging name made one
+  // run's VACUUM INTO fail and its cleanup delete the other's partial file.
+  const nonce = randomBytes(6).toString('hex');
+  const stagedData = path.join(stagingDir, `${nonce}-${path.basename(targetPath)}`);
+  const stagedAgent = path.join(stagingDir, `${nonce}-${path.basename(agentTarget)}`);
   const args = [dataDbPath, stagedData, includeAgent ? agentDbPath : '', includeAgent ? stagedAgent : ''];
   return new Promise((resolve, reject) => {
     const cleanupStaging = () => {

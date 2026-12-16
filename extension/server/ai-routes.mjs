@@ -78,7 +78,8 @@ export async function handleAIRoutes(req, res) {
           userId: req.user?.id,
           maxTokens: 2048,
           cacheTranscript: true,
-          signal: ac.signal,
+          // No `signal`: a client that leaves must not kill the model call, because the notes are still ingested below
+          // ("even if client disconnected"). The abort only stops writing to the closed response.
           // Model routing, as the buffered path below (ADR 0026): notes follow the user's `internal` tier.
           ...routeOpts(req.user?.id, 'internal'),
           onChunk: (chunk) => {

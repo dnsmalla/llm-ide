@@ -382,5 +382,5 @@ test("core adapters: requests go through the shell client with method, body, sig
   await summarizeCoreFrom(client).summarize({ transcript: "t" }, never);
   assert.equal(seen[2]!.path, "/kb/summarize");
   assert.equal(seen[2]!.opts.timeoutMs, SUMMARIZE_TIMEOUT_MS);
-  assert.ok(SUMMARIZE_TIMEOUT_MS > 180_000, "longer than the server's 3 minute ceiling");
+  assert.ok(SUMMARIZE_TIMEOUT_MS >= 1_800_000, "only a hang breaker: the server has no deadline on summarising");
 });

@@ -138,10 +138,12 @@ test('a killed backup leaves no snapshot, no staging file, and the old backup su
   const { backupDatabasesInWorker, killBackupWorkers, INFLIGHT_DIR } = await import('../kb/backup-databases.mjs');
   const run = backupDatabasesInWorker(path.join(backups, 'data-2.db'), { dataDbPath: dataDb, agentDbPath: path.join(dir, 'none.db'), includeAgent: false });
   // Wait until the VACUUM has begun creating the staging file, then stop it mid-copy.
-  const staged = path.join(backups, INFLIGHT_DIR, 'data-2.db');
+  // The staging name carries a per-run prefix, so match on the suffix.
+  const stagingDir = path.join(backups, INFLIGHT_DIR);
+  const stagedName = () => (fs.existsSync(stagingDir) ? fs.readdirSync(stagingDir).find((f) => f.endsWith('data-2.db')) : undefined);
   const deadline = Date.now() + 5000;
-  while (!fs.existsSync(staged) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 1));
-  assert.ok(fs.existsSync(staged), 'the worker started writing into .inflight');
+  while (!stagedName() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 1));
+  assert.ok(stagedName(), 'the worker started writing into .inflight');
   killBackupWorkers();
   await assert.rejects(run);
   assert.deepEqual(fs.readdirSync(backups).filter((f) => /^data-\d+\.db$/.test(f)), ['data-1.db'], 'no partial snapshot appeared');

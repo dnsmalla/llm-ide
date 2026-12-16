@@ -1113,41 +1113,21 @@ export async function handleKB(req, res) {
         });
         return true;
       }
-      // Hard 3-minute ceiling on the summarize call.  The Mac client's
-      // URLSession disconnects at 240 s and its Swift task group cancels
-      // at 300 s.  Without this the server keeps running a 6-minute CLI
-      // call long after the client has given up, wasting CPU and leaking
-      // the request socket.  A 504 lets the Mac app show a clear timeout
-      // message rather than hanging until its own deadline fires.
-      const SUMMARIZE_ROUTE_TIMEOUT_MS = 3 * 60 * 1000; // 3 minutes
-      let timeoutHandle;
-      const timeoutPromise = new Promise((_, reject) => {
-        timeoutHandle = setTimeout(() => {
-          const err = new Error('summarize timed out after 3 minutes');
-          err.code = 'SUMMARIZE_TIMEOUT';
-          reject(err);
-        }, SUMMARIZE_ROUTE_TIMEOUT_MS);
-      });
+      // No wall-clock deadline here (docs/explanation/invariants.md, "Do NOT reintroduce a wall-clock
+      // deadline on agent work"): a long transcript summary runs until it finishes or fails.
       try {
-        const out = await Promise.race([
-          summarizeTranscript({
-            userId,
-            transcript: body.transcript,
-            title: body.title || '',
-            language: body.language || 'en',
-            started_at: body.started_at || null,
-            duration_seconds: body.duration_seconds || null,
-            participants: Array.isArray(body.participants) ? body.participants : [],
-          }),
-          timeoutPromise,
-        ]);
-        clearTimeout(timeoutHandle);
+        const out = await summarizeTranscript({
+          userId,
+          transcript: body.transcript,
+          title: body.title || '',
+          language: body.language || 'en',
+          started_at: body.started_at || null,
+          duration_seconds: body.duration_seconds || null,
+          participants: Array.isArray(body.participants) ? body.participants : [],
+        });
         sendJSON(res, 200, out);
       } catch (err) {
-        clearTimeout(timeoutHandle);
-        if (err.code === 'SUMMARIZE_TIMEOUT') {
-          sendJSON(res, 504, { error: { code: 'SUMMARIZE_TIMEOUT', message: 'Summarization timed out. The transcript may be too long or the AI service is slow.' } });
-        } else if (err.code === 'SUMMARIZE_FAILED') {
+        if (err.code === 'SUMMARIZE_FAILED') {
           sendJSON(res, 502, { error: { code: 'SUMMARIZE_FAILED', message: err.message } });
         } else {
           sendJSON(res, 500, { error: { code: 'UPSTREAM_ERROR', message: err.message || 'summarize failed' } });

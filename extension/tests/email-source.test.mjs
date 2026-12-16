@@ -6,7 +6,7 @@ process.env.LLMIDE_VAULT_KEY  = 'b'.repeat(48);
 process.env.NODE_ENV = 'test';
 
 // Pure helpers only — we never open a real IMAP connection here.
-const { normalizeParsed, stripHtml, resolveSince, isPrivateAddress, friendlyError, buildAuthConfig } = await import('../connectors/email-source.mjs');
+const { normalizeParsed, stripHtml, resolveSince, isPrivateAddress, friendlyError, buildAuthConfig, fetchRecentEmails, testConnection } = await import('../connectors/email-source.mjs');
 
 test('buildAuthConfig uses XOAUTH2 when an access token is present', () => {
   assert.deepEqual(buildAuthConfig({ user: 'a@b', accessToken: 'AT' }), { user: 'a@b', accessToken: 'AT' });
@@ -130,4 +130,50 @@ test('isPrivateAddress catches hex IPv4-mapped and NAT64 spellings of loopback a
     assert.equal(isPrivateAddress(ip), true, ip);
   }
   assert.equal(isPrivateAddress('8.8.8.8'), false);
+});
+
+// Regression: an IMAP socket reset after LOGIN used to emit 'error' with no
+// listener on the ImapFlow client, which is an uncaught exception (the core
+// exits). The call must now fail with a clean Error and the process must live.
+async function fakeImapResetting(resetOn, t) {
+  const net = await import('node:net');
+  const srv = net.createServer((s) => {
+    s.on('error', () => {});
+    s.write('* OK [CAPABILITY IMAP4rev1 AUTH=PLAIN] ready\r\n');
+    let buf = '';
+    s.on('data', (d) => {
+      buf += d;
+      let i;
+      while ((i = buf.indexOf('\r\n')) >= 0) {
+        const line = buf.slice(0, i); buf = buf.slice(i + 2);
+        const [tag, cmd = ''] = line.split(' ');
+        const c = cmd.toUpperCase();
+        if (resetOn.includes(c)) s.resetAndDestroy();
+        else if (c === 'CAPABILITY') s.write(`* CAPABILITY IMAP4rev1 AUTH=PLAIN\r\n${tag} OK done\r\n`);
+        else if (c === 'LOGIN' || c === 'AUTHENTICATE') s.write(`${tag} OK logged in\r\n`);
+        else if (c === 'SELECT' || c === 'EXAMINE') s.write(`* 3 EXISTS\r\n* OK [UIDVALIDITY 1]\r\n${tag} OK [READ-WRITE] selected\r\n`);
+        else if (c === 'UID' || c === 'FETCH' || c === 'SEARCH') s.resetAndDestroy();
+        else s.write(`${tag} OK\r\n`);
+      }
+    });
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  t.after(() => new Promise((r) => srv.close(r)));
+  return { host: '127.0.0.1', port: srv.address().port, secure: false, user: 'u', password: 'p' };
+}
+
+test('fetchRecentEmails rejects cleanly when the IMAP socket resets mid-fetch', async (t) => {
+  const prev = process.env.LLMIDE_EMAIL_ALLOW_PRIVATE;
+  process.env.LLMIDE_EMAIL_ALLOW_PRIVATE = '1';
+  t.after(() => { if (prev === undefined) delete process.env.LLMIDE_EMAIL_ALLOW_PRIVATE; else process.env.LLMIDE_EMAIL_ALLOW_PRIVATE = prev; });
+  const base = await fakeImapResetting(['SEARCH', 'UID', 'FETCH'], t);
+  await assert.rejects(() => fetchRecentEmails({ ...base, lookbackDays: 7 }), (err) => err instanceof Error);
+});
+
+test('testConnection rejects cleanly when the IMAP socket resets on SELECT', async (t) => {
+  const prev = process.env.LLMIDE_EMAIL_ALLOW_PRIVATE;
+  process.env.LLMIDE_EMAIL_ALLOW_PRIVATE = '1';
+  t.after(() => { if (prev === undefined) delete process.env.LLMIDE_EMAIL_ALLOW_PRIVATE; else process.env.LLMIDE_EMAIL_ALLOW_PRIVATE = prev; });
+  const base = await fakeImapResetting(['SELECT', 'EXAMINE'], t);
+  await assert.rejects(() => testConnection({ ...base, mailbox: 'INBOX' }), (err) => err instanceof Error);
 });

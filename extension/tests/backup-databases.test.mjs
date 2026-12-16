@@ -51,3 +51,18 @@ test('writes data.db and agent.db as a pair, with the agent history in the secon
   assert.match(path.basename(made.agentPath), /^data-\d+\.agent\.db$/);
   void db;
 });
+
+// Regression: two worker backups to the same target in the same second used to share one staging
+// file, so one VACUUM INTO failed and its cleanup removed the other run's partial file.
+test('two concurrent worker backups to the same target both succeed', async () => {
+  const { backupDatabasesInWorker } = await import('../kb/backup-databases.mjs');
+  const target = path.join(dir, 'backups', 'data-collide.db');
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const results = await Promise.allSettled([
+    backupDatabasesInWorker(target, { dataDbPath: dbPath }),
+    backupDatabasesInWorker(target, { dataDbPath: dbPath }),
+  ]);
+  for (const r of results) assert.equal(r.status, 'fulfilled', r.reason?.message);
+  const copy = new Database(target, { readonly: true });
+  try { assert.equal(copy.pragma('integrity_check', { simple: true }), 'ok'); } finally { copy.close(); }
+});

@@ -10,8 +10,9 @@ export function sourcesCoreFrom(client: Pick<CoreClient, "requestRaw">): Sources
   };
 }
 
-/** Summarising can take minutes: the server's own ceiling is 3 minutes, so wait a little longer than that. */
-export const SUMMARIZE_TIMEOUT_MS = 200_000;
+/** Summarising can take many minutes and the server has no deadline of its own (invariants: no wall-clock deadline on
+ *  agent work), so this is only the hang breaker, the same 30 minutes as the claude CLI's. */
+export const SUMMARIZE_TIMEOUT_MS = 1_800_000;
 
 export function summarizeCoreFrom(client: Pick<CoreClient, "requestRaw">): SummarizeCore {
   return { summarize: (body, signal) => client.requestRaw("/kb/summarize", { method: "POST", body, signal, timeoutMs: SUMMARIZE_TIMEOUT_MS }) };
