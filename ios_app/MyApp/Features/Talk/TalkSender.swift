@@ -158,6 +158,9 @@ final class HostTalkSender: TalkSending, HostEventSink {
     private let store: ConnectionStore
     private let connection: ConnectionService
     private var current: Turn?
+    /// True while a turn is dialing (before it exists as `current`): a cancel then is remembered, not lost.
+    private var dialing = false
+    private var cancelWhileDialing = false
     /// The last turn started by `send`, kept after it ends so `resume` knows how much of it the caller already got.
     private var lastSent: Turn?
 
@@ -172,6 +175,9 @@ final class HostTalkSender: TalkSending, HostEventSink {
 
     func send(_ text: String, onDelta: @escaping @MainActor (String) -> Void) async throws -> String {
         guard !store.hostApiToken.isEmpty else { throw TalkError.notPaired }
+        cancelWhileDialing = false
+        dialing = true
+        defer { dialing = false }
         try await connectIfNeeded()
         // Stop during the dial must not send chat.send afterwards.
         try Task.checkCancellation()
@@ -180,6 +186,7 @@ final class HostTalkSender: TalkSending, HostEventSink {
         turn.onDelta = onDelta
         current = turn
         lastSent = turn
+        if cancelWhileDialing { return try await cancelDialedTurn(turn) }
         Task { @MainActor in
             do {
                 // Surface "talk": the host answers with its fast conversation profile and needs no compose grant.
@@ -203,6 +210,9 @@ final class HostTalkSender: TalkSending, HostEventSink {
     /// reply is awaited from the events. Any other state, or a failure, is no answer.
     func resume(requestId: String, onDelta: @escaping @MainActor (String) -> Void) async throws -> String {
         guard !store.hostApiToken.isEmpty else { throw TalkError.notPaired }
+        cancelWhileDialing = false
+        dialing = true
+        defer { dialing = false }
         try await connectIfNeeded()
         // Stop during the dial must not send chat.resume afterwards.
         try Task.checkCancellation()
@@ -210,6 +220,7 @@ final class HostTalkSender: TalkSending, HostEventSink {
         turn.onDelta = onDelta
         turn.delivered = lastSent?.id == requestId ? lastSent?.delivered ?? 0 : 0
         current = turn
+        if cancelWhileDialing { return try await cancelDialedTurn(turn) }
         do {
             let result = try await connection.host.send(
                 .chatResume, HostApiChatResumeRequest(requestId: requestId), as: HostApiChatResumeResult.self)
@@ -232,9 +243,21 @@ final class HostTalkSender: TalkSending, HostEventSink {
     /// Stop: frees the caller at once and asks the host to cancel the turn. The host's answering error arrives
     /// with no open turn and is dropped.
     func cancel() {
-        guard let turn = current else { return }
+        guard let turn = current else {
+            // Stop while the turn is still dialing: it is cancelled as soon as it exists, so the host never runs it.
+            if dialing { cancelWhileDialing = true }
+            return
+        }
         finish(turn, .failure(CancellationError()))
         sendCancel()
+    }
+
+    /// A turn cancelled during its dial: the caller is freed at once and the host is told to stop.
+    private func cancelDialedTurn(_ turn: Turn) async throws -> String {
+        cancelWhileDialing = false
+        finish(turn, .failure(CancellationError()))
+        sendCancel()
+        return try await wait(turn)
     }
 
     // MARK: — HostEventSink (routed by ConnectionService)

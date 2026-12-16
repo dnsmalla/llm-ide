@@ -17,8 +17,6 @@ struct TalkView: View {
     @State private var showLanguages = false
     @State private var showSettings = false
     @State private var showTranscript = false
-    /// True from the start of a reply until it is cut off or the conversation goes idle: the reply is announced once.
-    @State private var replyPending = false
 
     init(talk: TalkService) {
         _talk = ObservedObject(wrappedValue: talk)
@@ -58,18 +56,12 @@ struct TalkView: View {
         .sheet(isPresented: $showLanguages) { TalkLanguageView(talk: talk) }
         .sheet(isPresented: $showSettings) { TalkSettingsView() }
         .sheet(isPresented: $showTranscript) { transcriptSheet }
-        // The controller's turn events drive the haptics and the VoiceOver announcement.
+        // The controller's turn events drive the haptics. The reply is not announced: the voice already speaks it.
         .onAppear {
             controller.interruptBySpeaking = interruptBySpeaking
-            controller.onEvent = { event in
-                TalkView.haptic(event)
-                announceAfter(event)
-            }
+            controller.onEvent = { TalkView.haptic($0) }
         }
         .onChange(of: interruptBySpeaking) { value in controller.interruptBySpeaking = value }
-        .onChange(of: controller.state) { state in
-            if state == .idle { replyPending = false }
-        }
         // The mic and the voice must not outlive the tab, the app going to the background, or an audio interruption.
         .onDisappear {
             controller.onEvent = nil
@@ -84,30 +76,16 @@ struct TalkView: View {
         }
     }
 
-    /// VoiceOver hears the partner's full reply once, when a finished reply hands back to listening. Not after the
-    /// first tap from idle, and not when the reply was cut off by a barge-in.
-    private func announceAfter(_ event: TalkEvent) {
-        switch event {
-        case .startedSpeaking:
-            replyPending = true
-        case .interrupted:
-            replyPending = false
-        case .startedListening:
-            guard replyPending else { return }
-            replyPending = false
-            guard let reply = controller.messages.last(where: { $0.role == .partner })?.text,
-                  !reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-            UIAccessibility.post(notification: .announcement, argument: reply)
-        case .endedTurn:
-            break
-        }
-    }
-
+    /// Everything scrolls, so at the largest text sizes on a small phone the orb and the controls stay reachable.
+    /// The captions take the space the orb and controls leave, so the orb and controls stay low on the screen. The
+    /// content only scrolls when it is taller than the visible area.
     private var talkContent: some View {
+        GeometryReader { proxy in
+        ScrollView {
         VStack(spacing: DesignSystem.Spacing.sm) {
             languageBar
             captions
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(maxWidth: .infinity, minHeight: 120, maxHeight: .infinity)
                 .padding(.horizontal, DesignSystem.Layout.marginMobile)
             if let error = controller.errorMessage {
                 Text(error)
@@ -131,7 +109,9 @@ struct TalkView: View {
             controlsRow
         }
         .padding(.bottom, DesignSystem.Spacing.md)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, minHeight: proxy.size.height)
+        }
+        }
         .background(DesignSystem.Colors.background)
         // Every time the tab shows: the current conversation may have been deleted in Settings → Talk history meanwhile.
         .task { await reloadCurrent() }
@@ -170,6 +150,8 @@ struct TalkView: View {
     @ViewBuilder private var captions: some View {
         if controller.state == .listening {
             Text(controller.transcript.isEmpty ? "Start speaking…" : controller.transcript)
+                .lineLimit(4)
+                .truncationMode(.head)
                 .font(DesignSystem.Typography.titleFont)
                 .foregroundColor(controller.transcript.isEmpty ? DesignSystem.Colors.textTertiary : DesignSystem.Colors.textPrimary)
                 .multilineTextAlignment(.center)
@@ -184,6 +166,8 @@ struct TalkView: View {
                 ForEach(Array(recentLines.enumerated()), id: \.element.id) { index, line in
                     let age = recentLines.count - 1 - index
                     Text(line.text)
+                        .lineLimit(age == 0 ? 6 : 2)
+                        .truncationMode(age == 0 ? .head : .tail)
                         .font(age == 0 ? DesignSystem.Typography.headlineFont : DesignSystem.Typography.calloutFont)
                         .foregroundColor(line.role == .learner ? DesignSystem.Colors.textSecondary : DesignSystem.Colors.textPrimary)
                         .multilineTextAlignment(.center)
@@ -221,12 +205,16 @@ struct TalkView: View {
             .accessibilityLabel(controller.isMuted ? "Unmute microphone" : "Mute microphone")
             .accessibilityAddTraits(controller.isMuted ? .isSelected : [])
             controlButton("Transcript", systemImage: "text.bubble") { showTranscript = true }
-            controlButton("Settings", systemImage: "gearshape") { showSettings = true }
+            controlButton("Settings", systemImage: "gearshape") {
+                // The mic must not stay on behind the sheet.
+                controller.stop()
+                showSettings = true
+            }
             controlButton("End", systemImage: "stop.circle.fill") { controller.end() }
                 .foregroundColor(DesignSystem.Colors.danger)
                 .disabled(controller.state == .idle)
                 .accessibilityLabel("End conversation")
-                .accessibilityHint("Stops listening and speaking and turns the microphone back on")
+                .accessibilityHint("Stops the conversation and clears Mute")
         }
         .padding(.horizontal, DesignSystem.Layout.marginMobile)
         // The four controls need their width: cap the text size so the row is not squeezed at the largest sizes.
@@ -491,7 +479,7 @@ struct TalkOrb: View {
     /// The inner disc's scale for the current state.
     private var coreScale: CGFloat {
         switch state {
-        case .idle: return reduceMotion ? 1 : (breathe ? 1.04 : 0.97)
+        case .idle: return 1
         case .listening: return reduceMotion ? 1.06 : 1 + 0.25 * level
         case .sending: return 0.96
         case .speaking: return reduceMotion ? 1.04 : (breathe ? 1.08 : 1)
@@ -527,6 +515,8 @@ struct TalkOrb: View {
         }
         .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.6), value: level)
         .frame(width: size * 1.45, height: size * 1.45)
+        // The halo is clipped to the orb's frame, so it cannot cover the labels around it.
+        .clipped()
         .onAppear { restartAnimation() }
         .onChange(of: state) { _ in restartAnimation() }
         .onChange(of: reduceMotion) { _ in restartAnimation() }
@@ -551,7 +541,8 @@ struct TalkOrb: View {
         DispatchQueue.main.async {
             switch state {
             case .idle:
-                withAnimation(.easeInOut(duration: 3.2).repeatForever(autoreverses: true)) { breathe = true }
+                // Still at rest: no repeating animation runs behind the sheets and the transcript.
+                break
             case .speaking:
                 withAnimation(.easeInOut(duration: 0.6).repeatForever(autoreverses: true)) { breathe = true }
             case .sending:

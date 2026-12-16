@@ -170,7 +170,7 @@ final class SpeechRecognizer: ObservableObject {
         }
         do {
             if voiceSession {
-                TalkAudioSession.acquire()
+                try TalkAudioSession.acquire()
                 hold = .shared
             } else {
                 let session = AVAudioSession.sharedInstance()
@@ -195,7 +195,14 @@ final class SpeechRecognizer: ObservableObject {
             let input = engine.inputNode
             // Echo cancellation for the barge-in mic: the voice's own output is removed from the input. Failure is
             // ignored; the mic still works without it.
-            if voiceSession { try? input.setVoiceProcessingEnabled(true) }
+            if voiceSession {
+                try? input.setVoiceProcessingEnabled(true)
+                // Other audio (the voice's playback) is only lowered slightly while the mic is on, so the reply stays loud.
+                if #available(iOS 17.0, *) {
+                    input.voiceProcessingOtherAudioDuckingConfiguration = AVAudioVoiceProcessingOtherAudioDuckingConfiguration(
+                        enableAdvancedDucking: false, duckingLevel: .min)
+                }
+            }
             let format = input.outputFormat(forBus: 0)
             // installTap raises an uncatchable Objective-C exception on a zero-rate format (no mic route).
             guard format.sampleRate > 0, format.channelCount > 0 else {
@@ -332,16 +339,24 @@ enum TalkAudioSession {
     private(set) static var users = 0
     private static var savedCategory: AVAudioSession.Category?
 
-    static func acquire() {
+    /// Throws the real setup error. The count is only kept when the session is up, so a failed acquire leaves it balanced.
+    static func acquire() throws {
         users += 1
         guard users == 1 else { return }
         let session = AVAudioSession.sharedInstance()
         savedCategory = session.category
-        try? session.setCategory(.playAndRecord, mode: .voiceChat,
-                                 options: [.defaultToSpeaker, .allowBluetooth, .allowBluetoothA2DP])
-        // Haptics from the Talk UI are felt while the mic is on.
-        try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
-        try? session.setActive(true)
+        do {
+            try session.setCategory(.playAndRecord, mode: .voiceChat,
+                                    options: [.defaultToSpeaker, .allowBluetooth, .allowBluetoothA2DP])
+            // Haptics from the Talk UI are felt while the mic is on.
+            try session.setAllowHapticsAndSystemSoundsDuringRecording(true)
+            try session.setActive(true)
+        } catch {
+            users -= 1
+            if let savedCategory { try? session.setCategory(savedCategory) }
+            self.savedCategory = nil
+            throw error
+        }
     }
 
     static func release() {

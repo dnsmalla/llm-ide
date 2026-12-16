@@ -72,6 +72,8 @@ protocol TalkSpeaking: AnyObject {
     var voiceSession: Bool { get set }
     /// Called when an utterance actually starts playing.
     var onUtteranceStarted: (() -> Void)? { get set }
+    /// Called (asynchronously) when the voice cannot play, e.g. the audio session could not be set up.
+    var onFailure: ((String) -> Void)? { get set }
 }
 
 /// Haptic and other UI hooks. The controller only reports these; it does not know about haptics.
@@ -147,6 +149,12 @@ final class TalkController: ObservableObject {
     private var utteranceStarts: [Int] = []
     /// Index into `spokenWords` where the mic last (re)opened during this reply: echo is matched from there on.
     private var monitorOpenAt = 0
+    /// The sentence being spoken now (index into `utteranceStarts`), -1 before the first one starts.
+    private var playingIndex = -1
+    /// True when the mic (re)opened mid-sentence: its echo may start anywhere in the sentence being spoken.
+    private var monitorFreeStart = false
+    /// The barge-in mic gave up (restart budget used up or failed); it is retried at the next sentence.
+    private var monitorMicDown = false
     /// Normalised words of the recognizer's transcript that were the voice's echo at a barge-in; dropped from later partials.
     private var echoKeys: [String] = []
     private let clock: () -> TimeInterval
@@ -174,6 +182,7 @@ final class TalkController: ObservableObject {
         listener.onEnded = { [weak self] in self?.listenerEnded() }
         listener.onLevel = { [weak self] raw in self?.heardLevel(raw) }
         speaker.onUtteranceStarted = { [weak self] in self?.utteranceStarted() }
+        speaker.onFailure = { [weak self] message in self?.speakingFailed(message) }
     }
 
     /// Switches the practice language: stops any running turn (the next tap listens in the new language) and keeps
@@ -224,6 +233,7 @@ final class TalkController: ObservableObject {
         sendTask = nil
         removeEmptyPartnerLine()
         monitoring = false
+        monitorMicDown = false
         listener.cancel()
         speaker.stop()
     }
@@ -240,6 +250,7 @@ final class TalkController: ObservableObject {
         isMuted.toggle()
         timer.cancel()
         if isMuted {
+            level = 0
             if state == .listening {
                 transcript = ""
                 listener.cancel()
@@ -302,14 +313,24 @@ final class TalkController: ObservableObject {
     private func startMonitoring() {
         guard !monitoring, !isMuted else { return }
         monitoring = true
-        monitorOpenAt = spokenWords.count
+        monitorMicDown = false
+        openMonitorWindow()
         listener.start()
     }
 
     private func stopMonitoring() {
         guard monitoring else { return }
         monitoring = false
+        monitorMicDown = false
         listener.cancel()
+    }
+
+    /// The echo window of a (re)opened mic: from the sentence being spoken, or from the words queued so far if none is.
+    private func openMonitorWindow() {
+        let playing = playingIndex >= 0 && playingIndex < utteranceStarts.count
+        // Nothing played yet in this reply: the window starts at sentence 0, so its echo still counts as the voice's.
+        monitorOpenAt = playing ? utteranceStarts[playingIndex] : 0
+        monitorFreeStart = playing
     }
 
     /// A new partial restarts the silence window. A blank partial is not speech and does not arm it.
@@ -341,6 +362,11 @@ final class TalkController: ObservableObject {
     }
 
     private func listeningFailed(_ message: String) {
+        // The barge-in mic failing mid-reply is not fatal: it is tried again at the next sentence.
+        if state == .speaking, monitoring {
+            monitorMicDown = true
+            return
+        }
         guard state == .listening else { return }
         errorMessage = message
         stop()
@@ -363,8 +389,25 @@ final class TalkController: ObservableObject {
     /// Starts the echo guard: the recognizer output is the voice's own for a moment after each utterance starts.
     /// The restart budget is per utterance, so a config change during one utterance can restart the mic once.
     private func utteranceStarted() {
+        let next = playingIndex + 1
+        guard next < utteranceStarts.count else { return }
+        playingIndex = next
         echoGuardUntil = clock() + Self.echoGuardSeconds
         monitorRestarts = 0
+        monitorFreeStart = false
+        guard monitoring else { return }
+        if monitorMicDown {
+            // One fresh try per sentence once the mic gave up: the reply must not go on without barge-in for good.
+            monitorMicDown = false
+            monitorOpenAt = utteranceStarts[next]
+            listener.start()
+        }
+    }
+
+    /// The voice cannot play: the failure is shown and the turn ends.
+    private func speakingFailed(_ message: String) {
+        errorMessage = message
+        stop()
     }
 
     /// Throttled: the meter publishes only a visible step, and 0 once (not on every buffer).
@@ -374,7 +417,12 @@ final class TalkController: ObservableObject {
             return
         }
         let next = level + (raw - level) * (raw > level ? 0.6 : 0.2)
-        if abs(next - level) > 0.02 { level = next }
+        // Silence (raw 0) keeps publishing the decay, so the meter reaches exactly 0 instead of stalling just above it.
+        if next < 0.02 {
+            if level != 0 { level = 0 }
+        } else if abs(next - level) > 0.02 || raw == 0 {
+            level = next
+        }
     }
 
     /// Recognizer output made only of the voice's own words is not the user.
@@ -383,22 +431,56 @@ final class TalkController: ObservableObject {
         return keys.isEmpty || isVoiceEcho(keys)
     }
 
-    /// True when `keys` are the voice's own words since the mic last opened: a run that starts at that point or at
-    /// an utterance start after it, and ends inside the utterance playing now. A user answer that repeats a phrase
-    /// from earlier in the reply does not match.
+    /// True when `keys` are the voice's own words that the sentence being spoken now contains: a run that lies in the
+    /// playing sentence (it may reach into the words before it, from the point the mic opened). Matching starts at
+    /// the mic's open point or at a sentence start after it, so a user answer that repeats an earlier phrase is not echo.
     private func isVoiceEcho(_ keys: [String]) -> Bool {
-        guard !keys.isEmpty else { return false }
-        let currentStart = utteranceStarts.last ?? 0
-        let starts = Set([monitorOpenAt] + utteranceStarts.filter { $0 >= monitorOpenAt })
+        guard !keys.isEmpty, playingIndex >= 0, playingIndex < utteranceStarts.count else { return false }
+        let playStart = utteranceStarts[playingIndex]
+        let playEnd = playingIndex + 1 < utteranceStarts.count ? utteranceStarts[playingIndex + 1] : spokenWords.count
+        let starts: [Int] = monitorFreeStart
+            ? Array(playStart..<max(playStart, playEnd))
+            : Array(Set([monitorOpenAt] + utteranceStarts.filter { $0 >= monitorOpenAt }))
         return starts.contains { start in
             let end = start + keys.count
-            return end <= spokenWords.count && end > currentStart && Array(spokenWords[start..<end]) == keys
+            return end <= playEnd && end > playStart && Array(spokenWords[start..<end]) == keys
         }
     }
 
-    /// Two words, or four Japanese characters: enough to be a deliberate interruption, not a cough or "uh".
+    /// Enough new words for a deliberate interruption: two words, or four Japanese characters. Words the voice has
+    /// already said do not count, so a recognizer mistake on the echo ("should" heard as "shoot") cannot interrupt.
     private func isInterruption(_ text: String) -> Bool {
-        Self.isLongEnough(Self.tokens(text).map(\.key))
+        let window = Array(spokenWords[min(monitorOpenAt, spokenWords.count)...])
+        let keys = Self.tokens(text).map(\.key)
+        let heardBefore = Set(window)
+        let alreadySaid = Self.cjkSaid(keys, in: window)
+        let fresh = keys.indices.filter { index in
+            Self.isCJKKey(keys[index]) ? !alreadySaid.contains(index) : !heardBefore.contains(keys[index])
+        }.map { keys[$0] }
+        return Self.isLongEnough(fresh)
+    }
+
+    /// The Japanese characters (by index in `keys`) that lie inside a run of three or more, in order, that the voice
+    /// has already said. A single character or a short common particle is not enough to count as said.
+    static func cjkSaid(_ keys: [String], in window: [String]) -> Set<Int> {
+        var said = Set<Int>()
+        for start in keys.indices where isCJKKey(keys[start]) {
+            var end = start
+            while end < keys.count, isCJKKey(keys[end]) { end += 1 }
+            for stop in stride(from: start + 3, through: end, by: 1) where containsRun(Array(keys[start..<stop]), in: window) {
+                said.formUnion(start..<stop)
+            }
+        }
+        return said
+    }
+
+    /// True when `run` occurs as one contiguous piece of `words`.
+    static func containsRun(_ run: [String], in words: [String]) -> Bool {
+        guard !run.isEmpty, words.count >= run.count else { return false }
+        for start in 0...(words.count - run.count) where Array(words[start..<(start + run.count)]) == run {
+            return true
+        }
+        return false
     }
 
     /// The longest leading run of whole words that the voice has said (at least two words, or four Japanese
@@ -420,7 +502,11 @@ final class TalkController: ObservableObject {
     private func withoutEcho(_ text: String) -> String {
         guard !echoKeys.isEmpty else { return text }
         let tokens = Self.tokens(text)
-        guard tokens.count >= echoKeys.count, tokens.prefix(echoKeys.count).map(\.key) == echoKeys else { return text }
+        guard tokens.count >= echoKeys.count else { return text }
+        // The recognizer may revise one word of the echo as the partial grows; that must not leak into the turn.
+        let head = tokens.prefix(echoKeys.count).map(\.key)
+        let mismatches = zip(head, echoKeys).filter { $0 != $1 }.count
+        guard mismatches <= (echoKeys.count >= 3 ? 1 : 0) else { return text }
         return Self.remainder(of: text, after: tokens[echoKeys.count - 1].end)
     }
 
@@ -440,36 +526,60 @@ final class TalkController: ObservableObject {
         let end: String.Index
     }
 
+    /// Latin-script words are runs of letters and digits, lower-cased. Each kana or kanji is a word of its own, so
+    /// spacing and punctuation in Japanese do not matter.
     static func tokens(_ text: String) -> [Token] {
         var result: [Token] = []
         var current = ""
         var index = text.startIndex
         while index < text.endIndex {
             let character = text[index]
-            if character.isLetter || character.isNumber {
+            let next = text.index(after: index)
+            if let first = character.unicodeScalars.first, isCJKScalar(first) {
+                if !current.isEmpty {
+                    result.append(Token(key: current, end: index))
+                    current = ""
+                }
+                result.append(Token(key: String(character), end: next))
+            } else if character.isLetter || character.isNumber {
                 current.append(contentsOf: character.lowercased())
             } else if !current.isEmpty {
                 result.append(Token(key: current, end: index))
                 current = ""
             }
-            index = text.index(after: index)
+            index = next
         }
         if !current.isEmpty { result.append(Token(key: current, end: text.endIndex)) }
         return result
     }
 
+    static func isCJKScalar(_ scalar: Unicode.Scalar) -> Bool {
+        (0x3040...0x30FF).contains(scalar.value) || (0x4E00...0x9FFF).contains(scalar.value)
+    }
+
+    static func isCJKKey(_ key: String) -> Bool {
+        key.unicodeScalars.first.map(isCJKScalar) ?? false
+    }
+
+    /// Two Latin words, or four Japanese characters.
     static func isLongEnough(_ keys: [String]) -> Bool {
-        let cjk = keys.joined().unicodeScalars.filter { (0x3040...0x30FF).contains($0.value) || (0x4E00...0x9FFF).contains($0.value) }.count
-        return keys.count >= 2 || cjk >= 4
+        let cjk = keys.filter(isCJKKey).count
+        return keys.count - cjk >= 2 || cjk >= 4
     }
 
     private func listenerEnded() {
         guard !isMuted else { return }
         // The barge-in mic ended by itself mid-reply (a final result, a watchdog): open it again.
-        if state == .speaking, monitoring, monitorRestarts < Self.maxMonitorRestarts {
-            monitorRestarts += 1
-            monitorOpenAt = spokenWords.count
-            listener.start()
+        if state == .speaking, monitoring {
+            if monitorRestarts < Self.maxMonitorRestarts {
+                monitorRestarts += 1
+                monitorMicDown = false
+                openMonitorWindow()
+                listener.start()
+            } else {
+                // Out of restarts for this sentence: the mic waits for the next one (see utteranceStarted).
+                monitorMicDown = true
+            }
             return
         }
         guard state == .listening, !ending else { return }
@@ -515,6 +625,9 @@ final class TalkController: ObservableObject {
         spokenWords = []
         utteranceStarts = []
         monitorOpenAt = 0
+        playingIndex = -1
+        monitorFreeStart = false
+        monitorMicDown = false
         monitorRestarts = 0
         streaming = true
         sendTask = Task { await run(text, epoch: my) }
