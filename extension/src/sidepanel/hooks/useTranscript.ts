@@ -483,6 +483,8 @@ export function useTranscript() {
         }
         return true;
       } catch (err: unknown) {
+        // A request that was superseded (Stop, or a newer Start) must not release the newer mic or show its error.
+        if (gen !== micGenRef.current) return false;
         cleanupMic();
         const e = err as DOMException;
         if (e.name === 'NotAllowedError') {

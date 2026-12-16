@@ -67,8 +67,8 @@ export async function handleAIRoutes(req, res) {
 
       // Abort signal — fires when the client disconnects (navigates
       // away, closes the side panel, or the browser kills the tab).
-      // Without this, the Anthropic API call continues consuming
-      // tokens for a result nobody will see.
+      // It only stops writes to the closed response: the model call is
+      // deliberately NOT cancelled, so the notes still reach the KB below.
       const ac = new AbortController();
       onClientDisconnect(req, res, () => ac.abort());
 
