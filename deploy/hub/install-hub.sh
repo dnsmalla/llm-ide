@@ -152,9 +152,12 @@ if [ -z "$MODEL_KEY" ]; then
   [ -t 0 ] || die "set ANTHROPIC_API_KEY in the environment (stdin is not a terminal for a hidden prompt)"
   printf 'Anthropic API key (input hidden): ' >&2
   saved=$(stty -g)
+  # Ctrl-C at the hidden prompt must not leave the terminal with echo off.
+  trap 'stty "$saved"; exit 130' INT TERM
   stty -echo
   IFS= read -r MODEL_KEY || true
   stty "$saved"
+  trap - INT TERM
   printf '\n' >&2
 fi
 case "$MODEL_KEY" in
