@@ -44,3 +44,32 @@ test("a stage whose approval outlived the start of another run does not touch th
   assert.notEqual(guard, -1);
   assert.ok(guard < stageBody.indexOf("cancelledRef.current = false"), "the run-in-progress guard must come before the cancel reset");
 });
+
+const factoryBody = bodyBetween("const executeFactoryGated = async", "\n  const executeLoop = ");
+const executeBody = bodyBetween("const executeLoop = async", "\n  /** Hands a non-Factory loop");
+const stopBody = bodyBetween("const stopRun = () => {", "\n  // Pause holds");
+
+test("Stop is offered while a Factory run is being prepared", () => {
+  assert.ok(source.includes("busy || starting || queued > 0 ? <button type=\"button\" className=\"loop-btn\" onClick={stopRun}>"));
+});
+
+test("Stop during preparation keeps the run from beginning", () => {
+  const check = factoryBody.indexOf("if (stopStartRef.current)");
+  const begin = factoryBody.indexOf("runningRef.current = true");
+  assert.notEqual(check, -1, "missing the stop check");
+  assert.notEqual(begin, -1, "missing runningRef.current = true");
+  assert.ok(check < begin, "the stop check must come before the run is marked running");
+  assert.ok(!factoryBody.slice(check, begin).includes("await"), "no await may sit between the stop check and runningRef.current = true");
+  assert.ok(factoryBody.indexOf("RUN.json") > begin, "the marker write must come after runningRef.current = true");
+});
+
+test("stopRun marks a run that is still being prepared", () => {
+  assert.ok(stopBody.includes("startGateRef.current.held && !runningRef.current"));
+  assert.ok(stopBody.includes("stopStartRef.current = true"));
+});
+
+test("a new start forgets an earlier Stop", () => {
+  const reset = executeBody.indexOf("stopStartRef.current = false");
+  assert.notEqual(reset, -1);
+  assert.ok(reset < executeBody.indexOf("await executeFactoryGated("), "the reset must come before the start");
+});

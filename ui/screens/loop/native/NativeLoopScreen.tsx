@@ -197,6 +197,8 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
   const activeRunRef = useRef<RunInfo | null>(null);
   /** True while a run is being set up (approval done, worktree being prepared); blocks a double start. */
   const startingRef = useRef(false);
+  // Stop pressed while a Factory run was still being prepared: there is nothing to cancel yet, so the run is told not to begin.
+  const stopStartRef = useRef(false);
   const startGateRef = useRef(createStartGate());
   const dirtyRef = useRef(false);
   dirtyRef.current = dirty;
@@ -731,8 +733,11 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
   const stopRun = () => {
     // Stop ends the queue too: otherwise the manager would start the next queued loop right after the user stopped.
     for (const r of liveRuns()) if (r.projectRoot === projectRoot && isLoopRun(r)) cancelRun(r.runId);
+    // A start still being prepared has no run to cancel yet; it is told not to begin (checked in executeFactoryGated).
+    const preparing = startGateRef.current.held && !runningRef.current;
+    if (preparing) stopStartRef.current = true;
     if (runningRef.current || runningStageRef.current) cancelActiveRun();
-    setNotice("Stopping the current stage; the loop will end after it returns. Queued runs were cleared.");
+    setNotice(preparing && !runningStageRef.current ? "Stopping: the run being prepared will not start. Queued runs were cleared." : "Stopping the current stage; the loop will end after it returns. Queued runs were cleared.");
   };
 
   // Pause holds the loop at the next stage boundary (the Mac's between-stages hold, not a mid-stage suspend).
@@ -810,10 +815,8 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
       const problem = factoryVerifyProblem(configFor("full", runConfig));
       if (problem) { setNotice(`${problem} The run did not start.`); startingRef.current = false; return; }
     }
-    const marker = activeRun ? `${repoPrefixFor(projectRoot ?? "", activeRun.worktree)}/.factory/RUN.json` : null;
-    if (activeRun && marker) {
-      try { await fs.write(marker, JSON.stringify({ runId: activeRun.runId, mode: "full", startedAt: new Date().toISOString(), itemKey: start.item.id ?? start.item.title }), { expected_hash: null }); } catch { /* Resume marker only */ }
-    }
+    // Stop pressed while the run was being prepared: nothing has begun, so it ends here. The worktree is kept, as on every other refusal above.
+    if (stopStartRef.current) { startingRef.current = false; setNotice("Stopped before the run began. Its worktree was kept."); return; }
     activeRunRef.current = activeRun;
     runningRef.current = true;
     startingRef.current = false;
@@ -828,6 +831,11 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
     setShipRun(null);
     setRunningStage(true);
     setRunLog((l) => [...l, ...result.logLines]);
+    // Written once the run counts as running, so a Stop during this write reaches the run instead of being lost.
+    const marker = activeRun ? `${repoPrefixFor(projectRoot ?? "", activeRun.worktree)}/.factory/RUN.json` : null;
+    if (activeRun && marker) {
+      try { await fs.write(marker, JSON.stringify({ runId: activeRun.runId, mode: "full", startedAt: new Date().toISOString(), itemKey: start.item.id ?? start.item.title }), { expected_hash: null }); } catch { /* Resume marker only */ }
+    }
     const started = Date.now();
     let summaryPath: string | null = null;
     const archiveLog: string[] = [];
@@ -962,6 +970,7 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
   const executeLoop = async (target: LoopDefinition, start: { repoRel: string; task: string; item: WorkItem }) => {
     if (!startGateRef.current.tryAcquire()) { setNotice("Another run is starting; start this item again when it has begun."); return; }
     setStarting(true);
+    stopStartRef.current = false;
     try {
       await executeFactoryGated(target, start);
     } finally {
@@ -1200,7 +1209,7 @@ export function NativeLoopScreen({ projectRoot, active, mode }: SectionProps): R
               </div>
               <p className="loop-head-desc">{loop.goal ?? "No description yet. Add one in Overview."}</p>
             </div>
-            <div className="loop-actionbar">{queued > 0 && loop && managedQueued.some((r) => loopIdOfRun(r) === loop.id) ? <button type="button" className="loop-btn" onClick={leaveQueue}>Leave queue</button> : null}{queued > 0 ? <button type="button" className="loop-btn" onClick={clearQueued}>Clear queue</button> : null}{loopRunning || managedActive ? <button type="button" className="loop-btn" title={pausedNow ? "Continue with the next stage" : "Hold the loop once the current stage finishes"} onClick={() => (pausedNow ? resumeRun() : pauseRun())}>{pausedNow ? "Resume" : "Pause"}</button> : null}{busy || queued > 0 ? <button type="button" className="loop-btn" onClick={stopRun}>■ Stop</button> : null}{dirty ? <button type="button" className="loop-btn loop-save-btn" data-dirty="true" disabled={saving} title="Save the Loop changes" onClick={() => void save()}>{saving ? "Saving…" : "● Save changes"}</button> : null}<button type="button" className="loop-btn loop-btn-primary loop-run-btn" disabled={dirty || needsTask || loopHasManaged} title={dirty ? "Save the Loop first" : needsTask ? "Type what this run should do first" : loopHasManaged ? "This loop already has a run in progress or queued" : busy ? "Queue this loop behind the running one" : "Run the loop"} onClick={() => runLoop()}>{loopHasManaged ? (managedActive && loopIdOfRun(managedActive) === loop.id ? "Running…" : "Queued") : busy ? "▶ Queue" : "▶ Run"}</button></div>
+            <div className="loop-actionbar">{queued > 0 && loop && managedQueued.some((r) => loopIdOfRun(r) === loop.id) ? <button type="button" className="loop-btn" onClick={leaveQueue}>Leave queue</button> : null}{queued > 0 ? <button type="button" className="loop-btn" onClick={clearQueued}>Clear queue</button> : null}{loopRunning || managedActive ? <button type="button" className="loop-btn" title={pausedNow ? "Continue with the next stage" : "Hold the loop once the current stage finishes"} onClick={() => (pausedNow ? resumeRun() : pauseRun())}>{pausedNow ? "Resume" : "Pause"}</button> : null}{busy || starting || queued > 0 ? <button type="button" className="loop-btn" onClick={stopRun}>■ Stop</button> : null}{dirty ? <button type="button" className="loop-btn loop-save-btn" data-dirty="true" disabled={saving} title="Save the Loop changes" onClick={() => void save()}>{saving ? "Saving…" : "● Save changes"}</button> : null}<button type="button" className="loop-btn loop-btn-primary loop-run-btn" disabled={dirty || needsTask || loopHasManaged} title={dirty ? "Save the Loop first" : needsTask ? "Type what this run should do first" : loopHasManaged ? "This loop already has a run in progress or queued" : busy ? "Queue this loop behind the running one" : "Run the loop"} onClick={() => runLoop()}>{loopHasManaged ? (managedActive && loopIdOfRun(managedActive) === loop.id ? "Running…" : "Queued") : busy ? "▶ Queue" : "▶ Run"}</button></div>
           </div>
           {needsTask && tab !== "input" ? <button type="button" className="loop-link" onClick={() => setTab("input")}>Name this run's item in Input before ▶ Run →</button> : null}
           <div className="loop-tabs" role="tablist" aria-label="Loop sections">
