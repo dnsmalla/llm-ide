@@ -245,7 +245,9 @@ function checkCodegenApply(payload) {
       findings.push(check('blocking', 'codegen.path', 'File entry is missing a path.'));
       continue;
     }
-    if (path.startsWith('/') || path.includes('..') || path.includes('\\')) {
+    // A `.git` segment is refused too: it would write the repository's hooks or config.
+    if (path.startsWith('/') || path.includes('..') || path.includes('\\')
+      || path.split('/').some((seg) => seg.toLowerCase() === '.git')) {
       findings.push(check('blocking', 'codegen.path-escape',
         `Path "${path}" attempts to escape the repo root.`));
     }

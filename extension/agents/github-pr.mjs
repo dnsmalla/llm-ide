@@ -25,6 +25,7 @@ import { fixedHostFetch } from '../server/fixed-host-fetch.mjs';
 // same semantics the old local sanitizeSummary provided.
 import { sanitizeLine as sanitizeSummary } from '../core/utils.mjs';
 import { readOriginPin } from '../core/git-https-pin.mjs';
+import { safeTaskDirName } from './codegen-apply.mjs';
 
 function execGit(repoPath, args, env = {}) {
   return new Promise((resolve, reject) => {
@@ -259,7 +260,8 @@ export async function openPullRequest({
   // The apply step writes under `.llmide-auto/<task>/`; that's all
   // that should be staged.  We don't want to capture unrelated working-
   // tree changes the user may have lying around.
-  const safeTask = String(taskId).replace(/[^A-Za-z0-9_.-]+/g, '_').slice(0, 80);
+  // Same name as applyCodegen writes: `git add` of a `..` folder would stage the whole repository.
+  const safeTask = safeTaskDirName(taskId);
   const stagePath = path.join('.llmide-auto', safeTask);
   await execGit(repoPath, ['add', '--', stagePath]);
 

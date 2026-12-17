@@ -95,6 +95,15 @@ test('codegen-apply — path with .. is blocked', () => {
   }, 'codegen.path-escape');
 });
 
+test('codegen-apply — a path inside .git is blocked', () => {
+  blocking('codegen-apply', {
+    repoPath: '/tmp/repo',
+    allowedRepos: ['/tmp/repo'],
+    files: [{ path: '.git/hooks/pre-commit', content: 'x' }],
+    tests: [],
+  }, 'codegen.path-escape');
+});
+
 test('codegen-apply — absolute path is blocked', () => {
   blocking('codegen-apply', {
     repoPath: '/tmp/repo',

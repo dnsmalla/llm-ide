@@ -43,6 +43,24 @@ test('normal write still works', () => {
   assert.equal(fs.readFileSync(path.join(repo, '.llmide-auto/t1/a/b.txt'), 'utf8'), 'hi');
 });
 
+test('a task id of two dots is refused and nothing is written', () => {
+  const { repo } = setup();
+  assert.throws(() => applyCodegen({
+    repoPath: repo, taskId: '..', allowedRepos: [repo],
+    files: [{ path: '.git/hooks/pre-commit', content: 'x' }],
+  }), /Invalid task id/);
+  assert.equal(fs.existsSync(path.join(repo, '.git', 'hooks', 'pre-commit')), false);
+});
+
+test('a path inside .git is refused', () => {
+  const { repo } = setup();
+  assert.throws(() => applyCodegen({
+    repoPath: repo, taskId: 't1', allowedRepos: [repo],
+    files: [{ path: '.git/config', content: 'x' }],
+  }), /inside \.git/);
+  assert.equal(fs.existsSync(path.join(repo, '.llmide-auto')), false, 'no folder created');
+});
+
 test('a repoPath through a symlink inside an allowed repo is refused when it points outside', () => {
   const { repo, outside } = setup();
   fs.symlinkSync(outside, path.join(repo, 'vendor-link'));

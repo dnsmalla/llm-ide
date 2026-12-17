@@ -71,6 +71,13 @@ function assertNoSymlinkEscape(baseDir, target) {
   }
 }
 
+/** The folder name under .llmide-auto for a task. Throws on a name that could leave that folder (".", "..", a leading dot). */
+export function safeTaskDirName(taskId) {
+  const name = String(taskId || 'unknown').replace(/[^A-Za-z0-9_.-]+/g, '_').slice(0, 80);
+  if (!/^[A-Za-z0-9_-]/.test(name) || name.includes('..')) throw new Error('Invalid task id');
+  return name;
+}
+
 export function applyCodegen({ repoPath, taskId, files, tests, allowedRepos }) {
   if (!repoPath) throw new Error('repoPath required');
   const all = [...(files || []), ...(tests || [])];
@@ -83,8 +90,11 @@ export function applyCodegen({ repoPath, taskId, files, tests, allowedRepos }) {
     throw new Error('Repo path is not in the user\'s allow-list');
   }
   const repo = realOrResolved(repoPath);
-  const safeTask = String(taskId || 'unknown').replace(/[^A-Za-z0-9_.-]+/g, '_').slice(0, 80);
-  const baseDir = path.join(repo, SUBDIR, safeTask);
+  const baseDir = path.join(repo, SUBDIR, safeTaskDirName(taskId));
+  // Refused before any write: a `.git` segment would reach the hooks and config of the repository itself.
+  for (const f of all) {
+    if (String(f.path).split(/[\\/]/).some((seg) => seg.toLowerCase() === '.git')) throw new Error('Refusing write: path inside .git');
+  }
   // Check BEFORE creating anything: a planted symlink at .llmide-auto or
   // .llmide-auto/<task> would make mkdir create directories outside the repo.
   assertNoSymlinkEscape(repo, baseDir);
