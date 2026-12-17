@@ -718,6 +718,7 @@ async function isAncestor(cwd, a, b) {
   catch { return false; }
 }
 function isGitCheckout(dir) { return !!dir && existsSync(join(dir, '.git')); }
+const stashRef = (dir) => gitOut(dir, ['rev-parse', '-q', '--verify', 'refs/stash']).catch(() => '');
 async function isDirty(dir) { return (await gitOut(dir, ['status', '--porcelain'])).length > 0; }
 
 // Where a source's files live right now. Builtin re-resolves every time (the
@@ -818,14 +819,25 @@ async function syncCheckoutAfterKitUpdate(kitDir) {
 /**
  * Pull a source to its latest upstream and repair what depends on it.
  *
- * Never discards local work: uncommitted edits refuse (409), and Central
- * Skills only fast-forwards (a clone with its own commits refuses, 409).
+ * Never discards local work: uncommitted edits refuse (409), except in Central
+ * Skills, where they go to a git stash and the answer's `warnings` says so. It
+ * only fast-forwards (a clone with its own commits refuses, 409).
  * A managed git clone is moved with `reset --hard FETCH_HEAD` — the old
  * `fetch --depth 1` + `checkout <ref>` left a shallow clone's branch on its
  * previous commit. Returns the item diff (for the Mac summary and the New
  * badge), records it as `lastUpdate`, and prunes unchecks of vanished items.
  */
-export async function updateSource(id) {
+export function updateSource(id) {
+  // One update per source at a time: the app-open repair and the Library button can ask together.
+  const running = _updating.get(id);
+  if (running) return running;
+  const run = updateSourceOnce(id).finally(() => _updating.delete(id));
+  _updating.set(id, run);
+  return run;
+}
+const _updating = new Map();
+
+async function updateSourceOnce(id) {
   const src = getSource(id);
   if (!src) return { error: 'source not found', status: 404 };
   const loc = sourceLocation(src);
@@ -846,7 +858,9 @@ export async function updateSource(id) {
   if (isGitCheckout(loc) && src.origin !== 'local') {
     try {
       fromRev = await gitOut(loc, ['rev-parse', 'HEAD']);
-      if (await isDirty(loc)) {
+      const dirty = await isDirty(loc);
+      // Central Skills sets local edits aside below; any other kit is reset to its remote, so it refuses.
+      if (dirty && src.origin !== 'builtin') {
         return { error: `${src.name} has uncommitted changes in ${loc}; commit or discard them first`, status: 409, code: 'SOURCE_DIRTY' };
       }
       if (src.origin === 'builtin') {
@@ -855,7 +869,24 @@ export async function updateSource(id) {
         if (remote !== fromRev && !(await isAncestor(loc, fromRev, remote))) {
           return { error: `Central Skills has commits that are not on origin/${BUILTIN_REMOTE_REF}; update it with git`, status: 409, code: 'SOURCE_DIVERGED' };
         }
-        await _runGit('git', ['merge', '--ff-only', '--quiet', 'FETCH_HEAD'], { cwd: loc, env: GIT_ENV(), timeout: 60_000 });
+        // Tracked edits only: the user's own untracked skills stay in place and in use. One that collides with an
+        // incoming file makes the merge fail, which puts everything back.
+        let aside = false;
+        if (dirty && remote !== fromRev) {
+          const before = await stashRef(loc);
+          // An identity is passed because a stash is a commit, and git refuses one without user.name/email.
+          await _runGit('git', ['-c', 'user.name=LLM-IDE', '-c', 'user.email=llm-ide@localhost', 'stash', 'push', '--quiet', '-m', 'LLM-IDE: edits set aside by a Central Skills update'], { cwd: loc, env: GIT_ENV(), timeout: 60_000 });
+          // With nothing tracked to save, git makes no stash: an older one of the user's must never be popped.
+          aside = (await stashRef(loc)) !== before;
+        }
+        try {
+          await _runGit('git', ['merge', '--ff-only', '--quiet', 'FETCH_HEAD'], { cwd: loc, env: GIT_ENV(), timeout: 60_000 });
+        } catch (err) {
+          // A failed pop keeps the stash; the merge's own error is the one to report.
+          if (aside) await _runGit('git', ['stash', 'pop', '--index', '--quiet'], { cwd: loc, env: GIT_ENV(), timeout: 60_000 }).catch(() => undefined);
+          throw err;
+        }
+        if (aside) warnings.push('Your own edits in the Central Skills folder were set aside, not deleted. To bring them back, run "git stash pop" in that folder.');
       } else {
         const ref = src.ref || 'main';
         if (!isValidRef(ref)) return { error: 'invalid ref', status: 400 };

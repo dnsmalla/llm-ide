@@ -4,8 +4,8 @@
 // Guards: (1) detection says update-available / up-to-date / diverged / local
 // / unknown correctly; (2) an update of a shallow clone really moves it (the
 // old fetch + `checkout <ref>` left a shallow clone on its old commit); (3) an
-// update never throws away local work — uncommitted edits refuse, and Central
-// Skills only fast-forwards; (4) the item diff is reported, recorded for the
+// update never throws away local work — uncommitted edits refuse (Central
+// Skills stashes them), and Central Skills only fast-forwards; (4) the item diff is reported, recorded for the
 // New badge, and stale unchecks are pruned; (5) Central Skills as this
 // checkout's .skills submodule re-runs the sync script (lock + tool defs).
 
@@ -131,13 +131,48 @@ test('updating a shallow git source really moves it and reports the item diff', 
   assert.equal((await checkSourceUpdate(getSource('team'))).status, 'up-to-date');
 });
 
-test('Central Skills fast-forwards and re-runs the sync script when it is the .skills submodule', async () => {
+test('Central Skills fast-forwards past local edits (kept in a stash) and re-runs the sync script when it is the .skills submodule', async () => {
+  fs.appendFileSync(path.join(kit, 'skills', 'alpha', 'SKILL.md'), '\nlocal edit\n');
+  fs.writeFileSync(path.join(kit, 'my-notes.txt'), 'mine\n');
   const r = await updateSource(BUILTIN_ID);
   assert.equal(r.ok, true, r.error);
+  assert.ok(r.warnings.some((w) => /set aside.*git stash pop/.test(w)), r.warnings.join());
+  assert.match(git(kit, 'stash', 'show', '-p'), /local edit/);
+  assert.ok(fs.existsSync(path.join(kit, 'my-notes.txt')), 'untracked files stay in place');
+  fs.rmSync(path.join(kit, 'my-notes.txt'));
+  git(kit, 'stash', 'drop');
   assert.equal(git(kit, 'rev-parse', 'HEAD'), git(work, 'rev-parse', 'HEAD'));
   assert.equal(fs.readFileSync(path.join(repoRoot, '.skills-lock'), 'utf8').trim(), r.toRev, 'lock written');
   assert.ok(r.corrected.some((c) => /skills-lock/.test(c)), `corrected lists the lock: ${r.corrected}`);
-  assert.deepEqual(r.warnings, [], 'a successful sync reports no warnings');
+  assert.equal(r.warnings.length, 1, 'only the set-aside note: a successful sync adds no warning');
+});
+
+test('a Central Skills update whose merge fails puts the edits back and leaves an older stash alone', async () => {
+  const alpha = path.join(kit, 'skills', 'alpha', 'SKILL.md');
+  const stash = () => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'stash', 'push', '-qm', 'mine'], { cwd: kit });
+  fs.appendFileSync(alpha, '\nolder\n');
+  stash();
+  const older = git(kit, 'rev-parse', 'refs/stash');
+  skill(work, 'collides');
+  git(work, 'add', '-A');
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'collides'], { cwd: work });
+  git(work, 'push', '-q', 'origin', 'main');
+  const mine = path.join(kit, 'skills', 'collides', 'SKILL.md');
+  fs.mkdirSync(path.dirname(mine), { recursive: true });
+  fs.writeFileSync(mine, 'my own\n');
+  for (const edit of ['', '\nnewer edit\n']) { // only untracked files, then a tracked edit too
+    fs.appendFileSync(alpha, edit);
+    const [r, same] = await Promise.all([updateSource(BUILTIN_ID), updateSource(BUILTIN_ID)]);
+    assert.equal(r, same, 'a second request joins the running update');
+    assert.equal(r.code, 'GIT_FAILED');
+    assert.equal(git(kit, 'rev-parse', 'refs/stash'), older);
+    assert.equal(fs.readFileSync(mine, 'utf8'), 'my own\n');
+    assert.ok(fs.readFileSync(alpha, 'utf8').endsWith(edit));
+  }
+  fs.rmSync(path.dirname(mine), { recursive: true });
+  git(kit, 'checkout', '--', '.');
+  git(kit, 'stash', 'drop');
+  assert.equal((await updateSource(BUILTIN_ID)).ok, true);
 });
 
 test('Central Skills with a local-only commit is diverged, and update refuses instead of dropping it', async () => {

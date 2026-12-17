@@ -258,7 +258,7 @@ export const VIEW_INFO: readonly { id: ExtView; title: string; blurb: string; ho
   { id: "catalog", title: "Catalog", blurb: "Items you installed from the catalog or GitHub. Switch them on or off, update, roll back or remove.", how: "Installs start switched off. Switching on an item that can run code asks for your consent first." },
   { id: "plugins", title: "Plugins", blurb: "Plugins you added from Git, Claude Code or Codex. Switch them on or off, and review their hooks.", how: "Hooks need their own trust before they run. Switching a plugin on never grants that by itself." },
   { id: "mcp-plugins", title: "MCP servers", blurb: "Tool servers the assistant can call. Each one needs your consent before it runs.", how: "A server runs only after you consent to it and switch it on." },
-  { id: "llm-sources", title: "Skill kits", blurb: "Folders of skills, agents and commands. Switch single items on or off, and update a kit from its source.", how: "Updating a kit brings it to its remote version; a kit with unsaved changes is refused. New items it brings in are switched on." },
+  { id: "llm-sources", title: "Skill kits", blurb: "Folders of skills, agents and commands. Switch single items on or off, and update a kit from its source.", how: "Updating a kit brings it to its remote version; a kit you added is refused if it has unsaved changes, and Central Skills sets them aside in a git stash. New items it brings in are switched on." },
 ];
 
 /** What a card counts: `rows` are the items (each with `enabled`); problems and updates come from the health and update caches. */

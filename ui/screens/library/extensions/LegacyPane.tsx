@@ -113,7 +113,7 @@ function LegacySheetView({ model, state }: { model: LegacyModel; state: LegacySt
       <Modal titleId="ext-leg-title" title={`Update ${sh.label}?`} onClose={() => model.dismissSheet()} footer={footer("Update")}>
         {sh.builtin ? (
           <>
-            <p>Central Skills moves to the latest version of the kit on its remote branch. Nothing is discarded: the update is refused, and nothing changes, if its folder has unsaved changes or versions that are not on the remote.</p>
+            <p>Central Skills moves to the latest version of the kit on its remote branch. Nothing is discarded: your own unsaved edits in its folder are set aside in a git stash. The update is refused, and nothing changes, if its folder has versions that are not on the remote.</p>
             <p>When the kit moved, its skill list and agent tool definitions are then synced for you.</p>
           </>
         ) : (
