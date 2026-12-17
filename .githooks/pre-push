@@ -179,11 +179,11 @@ if [ "$docs_changed" -eq 1 ]; then
     if command -v markdownlint-cli2 >/dev/null 2>&1; then
         mdlint=(markdownlint-cli2)
     else
-        mdlint=(npx --yes markdownlint-cli2)
+        mdlint=(npx --yes markdownlint-cli2@0.24.2)
     fi
     if ! "${mdlint[@]}" "docs/**/*.md" "!docs/superpowers/**"; then
         echo "pre-push: markdown lint FAILED — push aborted (docs-ci would fail the same way)." >&2
-        echo "          Auto-fix most findings: npx markdownlint-cli2 --fix 'docs/**/*.md' '!docs/superpowers/**'" >&2
+        echo "          Auto-fix most findings: npx markdownlint-cli2@0.24.2 --fix 'docs/**/*.md' '!docs/superpowers/**'" >&2
         echo "          or bypass with: git push --no-verify" >&2
         exit 1
     fi

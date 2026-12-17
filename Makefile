@@ -351,7 +351,7 @@ docs-build:
 	$(MKDOCS) build --strict
 
 docs-lint:
-	@command -v markdownlint-cli2 >/dev/null || { echo "Install: npm i -g markdownlint-cli2"; exit 1; }
+	@command -v markdownlint-cli2 >/dev/null || { echo "Install: npm i -g markdownlint-cli2@0.24.2"; exit 1; }
 	@command -v lychee            >/dev/null || { echo "Install: brew install lychee or cargo install lychee"; exit 1; }
 	markdownlint-cli2 "docs/**/*.md" "!docs/superpowers/**"
 	lychee --no-progress --max-retries 3 --retry-wait-time 2 \
