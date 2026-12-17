@@ -380,10 +380,12 @@ export async function commitAndPush({ worktree, branch, message, author = null, 
     }
   }
   const names = await runGit(worktree, ['diff', '--cached', '--name-only', '--no-renames', '-z', '--', '.', ...STAGED_PATCH_EXCLUDES]);
+  // Scan what the push adds (base..index), not only what is new since HEAD: an earlier commit on this branch (the lint fix) is unscanned otherwise.
+  const scanNames = await runGit(worktree, ['diff', '--cached', '--name-only', '--no-renames', '-z', base, '--', '.', ...STAGED_PATCH_EXCLUDES]);
   // --text: a binary file's bytes are scanned as text too, so a token inside one is not skipped. --no-textconv: a
   // repo-configured textconv driver must not rewrite (and hide) what the scan sees.
-  const diff = await runGit(worktree, ['diff', '--cached', '--text', '--no-textconv', '--unified=0', '--no-color', '--no-ext-diff', '--', '.', ...STAGED_PATCH_EXCLUDES]);
-  if (names.code !== 0 || diff.code !== 0) {
+  const diff = await runGit(worktree, ['diff', '--cached', '--text', '--no-textconv', '--unified=0', '--no-color', '--no-ext-diff', base, '--', '.', ...STAGED_PATCH_EXCLUDES]);
+  if (names.code !== 0 || scanNames.code !== 0 || diff.code !== 0) {
     // Fail closed: a diff that cannot be read cannot be scanned.
     await runGit(worktree, ['reset', '-q']);
     throw shipError('commit_failed', 'The changes could not be scanned for secrets.');
@@ -394,11 +396,12 @@ export async function commitAndPush({ worktree, branch, message, author = null, 
     || p === 'system/loop' || p.startsWith('system/loop/')
     || p === 'llm-doc/loop/test' || p.startsWith('llm-doc/loop/test/');
   const paths = names.stdout.split('\0').filter((p) => p && !isExcludedPath(p));
+  const scanPaths = scanNames.stdout.split('\0').filter((p) => p && !isExcludedPath(p));
   let secretOverride = null;
-  if (paths.length > 0) {
+  {
     const found = scanForSecretsHits(diff.stdout, 20);
     // A secret-looking file NAME ships no matter how its content scans (not gitignored, so it reached the index).
-    const nameHit = paths.find((p) => SECRET_FILE_NAME_RE.test(p.split('/').pop()));
+    const nameHit = scanPaths.find((p) => SECRET_FILE_NAME_RE.test(p.split('/').pop()));
     if (nameHit && found.hits.length === 0) { found.hits.push({ rule: 'secret-file-name', file: nameHit, line: 0 }); found.total = 1; }
     const hit = found.hits[0] ?? null;
     if (hit && !allowSecret) {
@@ -409,6 +412,8 @@ export async function commitAndPush({ worktree, branch, message, author = null, 
       throw err;
     }
     if (hit) secretOverride = { rule: hit.rule, file: hit.file, line: hit.line, hits: found.hits, total: found.total };
+  }
+  if (paths.length > 0) {
     const signing = await runGit(worktree, ['config', '--bool', '--get', 'commit.gpgsign']);
     const signArgs = signing.stdout.trim() === 'true' ? [] : ['-c', 'commit.gpgsign=false'];
     const env = author?.name && author?.email

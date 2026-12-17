@@ -35,7 +35,7 @@ const { grant } = await import('./helpers/grant.mjs');
 const { setSecret } = await import('../server/vault.mjs');
 const { _setPinnedFetchForTests } = await import('../server/pinned-fetch.mjs');
 const { busHostProof } = await import('../core/host-approval.mjs');
-const { commitAndPush, createDraftMr, findOpenRequest, originMatchesRepo, neutraliseMentions, STAGED_PATCH_EXCLUDES, stagedAddArgs, stageWorktree, stagedDiffArgs, stagedPatchId, tokenPushUrlsOk } = await import('../agents/factory-ship.mjs');
+const { commitAndPush, commitLintFix, createDraftMr, findOpenRequest, originMatchesRepo, neutraliseMentions, STAGED_PATCH_EXCLUDES, stagedAddArgs, stageWorktree, stagedDiffArgs, stagedPatchId, tokenPushUrlsOk } = await import('../agents/factory-ship.mjs');
 const { handleLoopAgentRoutes } = await import('../routes/loop-agent.mjs');
 
 function git(args, cwd) {
@@ -218,6 +218,28 @@ test('ship refuses a file NAMED like a secret store even when its content scans 
   } finally {
     _setPinnedFetchForTests(null);
     fs.rmSync(path.join(WT, 'src', 'deploy.pem'));
+  }
+});
+
+test('a secret that an earlier lint commit holds still stops the ship', async () => {
+  // Built at run time so this file itself holds no token-shaped literal.
+  const fake = `ghp_${'Ab1'.repeat(12)}`;
+  const before = git(['rev-parse', 'HEAD'], WT);
+  // The branch may not be on origin yet when this test runs alone: a missing ref reads as ''.
+  const remoteBranch = () => { try { return remoteHead(`refs/heads/${BRANCH}`); } catch { return ''; } };
+  const remoteBefore = remoteBranch();
+  fs.writeFileSync(path.join(WT, 'src', 'lint.txt'), `token = "${fake}"\n`);
+  try {
+    assert.equal((await commitLintFix(WT, 'Lint fix', ['src/lint.txt'])).committed, true);
+    const patchId = await stagedPatchId(WT, BASE);
+    await assert.rejects(
+      commitAndPush({ worktree: WT, branch: BRANCH, message: 'Ship', patchId }),
+      (err) => err.code === 'secret_detected',
+    );
+    assert.equal(remoteBranch(), remoteBefore, 'nothing pushed');
+  } finally {
+    // Drop the lint commit so the later tests ship from the same base as before.
+    git(['reset', '-q', '--hard', before], WT);
   }
 });
 
