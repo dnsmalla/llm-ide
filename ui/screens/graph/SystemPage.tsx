@@ -33,6 +33,8 @@ export default function SystemPage({ active, projectRoot, onOpenCodeGraph }: Sys
   const view = useRef<OsViewHandle | null>(null);
   const rootRef = useRef(projectRoot);
   rootRef.current = projectRoot;
+  // The root the view was last configured with (starts at the mount root, so the first configure is unchanged).
+  const lastRootRef = useRef(projectRoot);
   const openCodeRef = useRef(onOpenCodeGraph);
   openCodeRef.current = onOpenCodeGraph;
 
@@ -130,7 +132,13 @@ export default function SystemPage({ active, projectRoot, onOpenCodeGraph }: Sys
   }, [active]);
 
   useEffect(() => {
-    view.current?.configure({ projectName: projectRoot ? lastSegment(projectRoot) : null });
+    const name = projectRoot ? lastSegment(projectRoot) : null;
+    // The view reloads only when its project name changes, so two folders with one name need a null step in between.
+    if (lastRootRef.current && projectRoot !== lastRootRef.current && name === lastSegment(lastRootRef.current)) {
+      view.current?.configure({ projectName: null });
+    }
+    lastRootRef.current = projectRoot;
+    view.current?.configure({ projectName: name });
   }, [projectRoot]);
 
   return <div className="gr-system" ref={hostEl} data-page="system" data-active={active} />;
