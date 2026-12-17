@@ -242,7 +242,14 @@ test('the owner filter applies before LIMIT: a user with few matches is not star
   assert.ok(hits.every((h) => h.meetingId.startsWith('q')));
 });
 
-const settle = () => new Promise((resolve) => setImmediate(() => setImmediate(resolve)));
+// The job yields between time slices, so a busy machine needs more event-loop turns: wait for the outcome, not for turns.
+async function waitFor(done, what) {
+  const deadline = Date.now() + 10_000;
+  while (!done()) {
+    assert.ok(Date.now() < deadline, `timed out waiting for ${what}`);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
 
 test('a slice that throws writes no day key and backs off; the retry succeeds and resets the failures', async () => {
   seed(newUser());
@@ -252,7 +259,7 @@ test('a slice that throws writes no day key and backs off; the retry succeeds an
     empty: false, result: null, step() { throw new Error('boom'); },
   }));
   jobs.runDailyNoteIndexShadow(agentDb, NOW, null);
-  await settle();
+  await waitFor(() => jobs.noteShadowFailureState().failures > 0, 'the failed run');
   assert.equal(jobs.noteShadowFailureState().failures, 1);
   assert.equal(agent.readMeta(agentDb, 'last_daily_note_index_shadow_day'), null, 'no day key after a throw');
   assert.equal(jobs.noteShadowRetryDue(NOW), false, 'the first retry waits a minute');
@@ -260,7 +267,7 @@ test('a slice that throws writes no day key and backs off; the retry succeeds an
 
   jobs.setNoteShadowRunFactory(null);
   jobs.runDailyNoteIndexShadow(agentDb, new Date(NOW.getTime() + 61_000), null);
-  await settle();
+  await waitFor(() => agent.readMeta(agentDb, 'last_daily_note_index_shadow_day') !== null, 'the retry to finish');
   assert.equal(jobs.noteShadowFailureState().failures, 0);
   assert.equal(agent.readMeta(agentDb, 'last_daily_note_index_shadow_day'), agent.localDay(new Date(NOW.getTime() + 61_000)));
   jobs.resetNoteShadowFailureState();
