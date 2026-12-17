@@ -306,6 +306,10 @@ fi
 rm -rf "$APP/Contents/Resources/hub"
 for hub_name in "llmide-core-$HUB_VERSION-linux-x64-compat.tar.gz" "llmide-core-$HUB_VERSION-linux-x64.tar.gz"; do
   if [ -f "$DESKTOP/hub-dist/$hub_name" ]; then
+    # Not rebuilt in this run: the copy may come from older core code, so say so where the copy happens.
+    if [ "$SERVER_BUILT" != 1 ]; then
+      echo "warning: shipping a server bundle built earlier ($hub_name, $(date -r "$DESKTOP/hub-dist/$hub_name" '+%Y-%m-%d %H:%M')). Rebuild it by running this script without --no-server-bundle." >&2
+    fi
     mkdir -p "$APP/Contents/Resources/hub"
     cp "$DESKTOP/hub-dist/$hub_name" "$APP/Contents/Resources/hub/"
   fi
