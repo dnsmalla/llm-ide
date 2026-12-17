@@ -63,7 +63,7 @@ import { verifyBusHostProof } from '../core/host-approval.mjs';
 import { getSecret, makeSecretReader } from '../server/vault.mjs';
 import { createDraftPr, assertSafeBaseBranch } from '../agents/github-pr.mjs';
 import {
-  commitAndPush, commitLintFix, createDraftMr, currentBranch, findOpenRequest, lintStyleNote, neutraliseMentions, parseLintCommitBody, parseShipBody, parseSyncBody, scanShipText, isFactoryWorktree, isProviderWebUrl, originMatchesRepo, mergedHeadOf, fetchBase,
+  commitAndPush, commitLintFix, createDraftMr, currentBranch, findOpenRequest, lintStyleNote, neutraliseMentions, neutraliseShipText, parseLintCommitBody, parseShipBody, parseSyncBody, scanShipText, isFactoryWorktree, isProviderWebUrl, originMatchesRepo, mergedHeadOf, fetchBase,
 } from '../agents/factory-ship.mjs';
 import { pollRequest, MAX_SHIP_STATUS_REQUESTS } from '../agents/factory-status.mjs';
 
@@ -642,10 +642,11 @@ async function handleLoopShip(req, res, { userId } = {}, deps = {}) {
   const v = parseShipBody(parseJSON(await readBody(req, SHIP_BODY_LIMIT)));
   if (v.error) return shipFail(res, 400, 'VALIDATION_FAILED', v.error);
   // The title and body go to a third party: a secret in them is refused (the rule name only, never the text), and
-  // @ mentions are defused so the request cannot ping people.
+  // @ mentions are defused so the request cannot ping people, and a line starting with "/" cannot run as a GitLab
+  // quick action (the description is model-written review text).
   if (scanShipText(v.title, v.body)) return shipFail(res, 400, 'secret_detected', 'The title or description appears to contain a secret. Remove it, then Ship again.');
   v.title = neutraliseMentions(v.title);
-  v.body = neutraliseMentions(v.body);
+  v.body = neutraliseShipText(v.body);
   const projectId = projectIdForFolder(getDb(), v.worktree);
   const hubRefusal = hubFolderRefusal(v.worktree, projectId);
   if (hubRefusal) return shipFail(res, hubRefusal.status, hubRefusal.code, hubRefusal.message);

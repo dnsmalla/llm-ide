@@ -35,7 +35,7 @@ const { grant } = await import('./helpers/grant.mjs');
 const { setSecret } = await import('../server/vault.mjs');
 const { _setPinnedFetchForTests } = await import('../server/pinned-fetch.mjs');
 const { busHostProof } = await import('../core/host-approval.mjs');
-const { commitAndPush, commitLintFix, createDraftMr, findOpenRequest, originMatchesRepo, neutraliseMentions, STAGED_PATCH_EXCLUDES, stagedAddArgs, stageWorktree, stagedDiffArgs, stagedPatchId, tokenPushUrlsOk } = await import('../agents/factory-ship.mjs');
+const { commitAndPush, commitLintFix, createDraftMr, findOpenRequest, originMatchesRepo, neutraliseMentions, neutraliseShipText, STAGED_PATCH_EXCLUDES, stagedAddArgs, stageWorktree, stagedDiffArgs, stagedPatchId, tokenPushUrlsOk } = await import('../agents/factory-ship.mjs');
 const { handleLoopAgentRoutes } = await import('../routes/loop-agent.mjs');
 
 function git(args, cwd) {
@@ -578,6 +578,28 @@ test('ship refuses a secret in the PR title or body (400 secret_detected, never 
   const out = neutraliseMentions('thanks @octocat and @org/team');
   assert.equal(out.includes('@octocat'), false);
   assert.equal(out.replaceAll('\u200b', ''), 'thanks @octocat and @org/team', 'only a zero-width space is inserted');
+});
+
+test('neutraliseShipText defuses @mentions and line-start quick actions, and leaves paths and URLs alone', () => {
+  const zw = '\u200b';
+  assert.equal(neutraliseShipText('ping @alice'), `ping @${zw}alice`);
+  assert.equal(neutraliseShipText('/merge'), `${zw}/merge`);
+  assert.equal(neutraliseShipText('done\n  /assign @bob'), `done\n  ${zw}/assign @${zw}bob`);
+  assert.equal(neutraliseShipText('see src/a.js'), 'see src/a.js');
+  assert.equal(neutraliseShipText('docs https://x/y here'), 'docs https://x/y here');
+});
+
+test('the request the provider receives has no live mention and no line GitLab would run as a quick action', async () => {
+  fs.writeFileSync(path.join(WT, 'src', 'quick-action.txt'), 'q\n');
+  const seen = fakeProvider((url, init) => (init.method === 'GET'
+    ? json(200, [])
+    : json(201, { html_url: 'https://github.com/o/r/pull/6', number: 6, draft: true })));
+  try {
+    const r = await ship(shipBody({ body: 'Reviewed by @alice, see src/a.js\n/merge\n  /assign @bob' }));
+    assert.equal(r.status, 200, r.raw);
+    const sent = seen.find((s) => s.method === 'POST').body.body;
+    assert.equal(sent, 'Reviewed by @\u200balice, see src/a.js\n\u200b/merge\n  \u200b/assign @\u200bbob');
+  } finally { _setPinnedFetchForTests(null); }
 });
 
 test('ship never lets a textconv driver rewrite what the secret scan sees', async () => {

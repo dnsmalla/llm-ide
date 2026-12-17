@@ -277,6 +277,14 @@ export function neutraliseMentions(text) {
 }
 
 /**
+ * Model-written ship text as the provider should see it: no live @mention, and no line that GitLab would run as a
+ * quick action (a line starting with "/", such as /merge or /assign).
+ */
+export function neutraliseShipText(text) {
+  return neutraliseMentions(text).replace(/^([ \t]*)\//gm, '$1\u200b/');
+}
+
+/**
  * The commit a run started from: the oldest reflog entry of its branch ("branch: Created from <base>"), exactly as
  * the host's loop_worktree::base_of does. A later Ship commit does not move it. Falls back to HEAD when reflogs are off.
  */
