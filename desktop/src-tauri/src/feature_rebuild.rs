@@ -87,6 +87,8 @@ const LOOP_BUSY: &str = "A Loop step is running; rebuild when it finishes.";
 /// One rebuild confirmation at a time, and a few per minute, so a page cannot stack the dialog.
 #[cfg(target_os = "macos")]
 static REBUILD_CONFIRM: crate::confirm::DialogGuard = crate::confirm::DialogGuard::new(1_000, 6);
+#[cfg(target_os = "macos")]
+static REBUILD_DECLINES: crate::confirm::DeclinePause = crate::confirm::DeclinePause::new();
 
 /// The rebuild this app started. Kept only so a second request can see it is still running; dropping a `Child` does not
 /// kill the build, which is in its own process group.
@@ -134,10 +136,15 @@ fn confirm_and_start(root: &std::path::Path, script: &std::path::Path, list: &[S
     if rebuild_already_running() {
         return Ok(RebuildStarted { started: false, message: "A rebuild is already running.".into() });
     }
+    if let Err(e) = REBUILD_DECLINES.check() {
+        return Err(e.message);
+    }
     // The script runs with this app's environment, so the user approves it in a native dialog first. A webview cannot
     // draw this window or press its button.
     let text = confirm_text(script, list);
-    if !crate::confirm::ask("Rebuild and restart LLM-IDE?", &text, "Rebuild", true) {
+    let accepted = crate::confirm::ask("Rebuild and restart LLM-IDE?", &text, "Rebuild", true);
+    REBUILD_DECLINES.record(accepted);
+    if !accepted {
         return Ok(RebuildStarted { started: false, message: "The rebuild was cancelled.".into() });
     }
     // A Loop step can start while the dialog is open, so the check repeats after the user approves.

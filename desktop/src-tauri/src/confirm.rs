@@ -134,6 +134,61 @@ impl DialogGuard {
     }
 }
 
+/// How many dialogs in a row a user may decline before the host pauses that dialog.
+pub(crate) const DECLINE_PAUSE_AFTER: u32 = 5;
+/// A pause, not "until restart": declining is a normal answer, and a user who later wants the dialog must not be stranded.
+pub(crate) const DECLINE_PAUSE_MS: u64 = 10 * 60_000;
+
+/// Pauses one dialog after `DECLINE_PAUSE_AFTER` declines in a row, so a page that keeps reopening it gets a few
+/// dialogs per pause instead of a few per minute. An accepted dialog clears the count, and so does a quiet
+/// `DECLINE_PAUSE_MS` since the last decline.
+pub(crate) struct DeclinePause {
+    /// (declines in a row, time of the last decline in ms, paused until this time in ms)
+    state: Mutex<(u32, u64, u64)>,
+}
+
+impl DeclinePause {
+    pub(crate) const fn new() -> Self {
+        Self { state: Mutex::new((0, 0, 0)) }
+    }
+
+    /// Refuses with `declined_too_many` while the pause runs. Call it before the dialog is built.
+    pub(crate) fn check(&self) -> Result<(), FsError> {
+        self.check_at(now_ms())
+    }
+
+    pub(crate) fn check_at(&self, now: u64) -> Result<(), FsError> {
+        let (_, _, paused_until) = *self.state.lock().unwrap_or_else(|p| p.into_inner());
+        if now < paused_until {
+            return Err(herr("declined_too_many", "Declined several times; LLM-IDE will ask again in 10 minutes."));
+        }
+        Ok(())
+    }
+
+    /// Records the answer of a dialog that was really shown: an accept clears the count, the fifth decline in a row starts the pause.
+    pub(crate) fn record(&self, accepted: bool) {
+        self.record_at(now_ms(), accepted)
+    }
+
+    pub(crate) fn record_at(&self, now: u64, accepted: bool) {
+        let mut s = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        if accepted {
+            s.0 = 0;
+            return;
+        }
+        // Declines far apart are a person saying no now and then, not a page reopening the dialog.
+        if now.saturating_sub(s.1) >= DECLINE_PAUSE_MS {
+            s.0 = 0;
+        }
+        s.0 += 1;
+        s.1 = now;
+        // Restarting the count with the pause means the first decline after it does not pause again at once.
+        if s.0 >= DECLINE_PAUSE_AFTER {
+            *s = (0, now, now + DECLINE_PAUSE_MS);
+        }
+    }
+}
+
 // Shared with the core crate (llmide_workspace_core::text); the rule is documented there.
 pub(crate) use llmide_workspace_core::text::sanitize_line;
 
@@ -179,6 +234,7 @@ pub(crate) fn accepted(result: &rfd::MessageDialogResult, accept: &str) -> bool 
 pub const SUMMARY_MAX_CHARS: usize = 120;
 static BYPASS_LIMIT: RateLimit = RateLimit::new(1_000, 6);
 static BYPASS_OPEN: OpenFlag = OpenFlag::new();
+static BYPASS_DECLINES: DeclinePause = DeclinePause::new();
 
 /// The dialog text for a summary. The template is fixed; only the quoted detail varies.
 pub(crate) fn bypass_text(summary: &str) -> String {
@@ -193,13 +249,17 @@ pub(crate) fn bypass_text(summary: &str) -> String {
 }
 
 async fn bypass_dialog(summary: Option<String>) -> Result<bool, FsError> {
+    // First, so a paused call does not use up a rate-limit slot.
+    BYPASS_DECLINES.check()?;
     if !BYPASS_LIMIT.allow() {
         return Err(herr("rate_limited", "too many confirmation requests"));
     }
     let _open = BYPASS_OPEN.acquire().ok_or_else(|| herr("busy", "a confirmation is already open"))?;
     let text = bypass_text(summary.as_deref().unwrap_or(""));
     let out = tauri::async_runtime::spawn_blocking(move || ask("Turn on Bypass permissions?", &text, "Turn on Bypass", true)).await;
-    out.map_err(|e| herr("io", format!("task failed: {e}")))
+    let accepted = out.map_err(|e| herr("io", format!("task failed: {e}")))?;
+    BYPASS_DECLINES.record(accepted);
+    Ok(accepted)
 }
 
 /// The signed variant, as a pure step after the dialog: validates the chat id and mints the chat-bound token.
@@ -308,6 +368,7 @@ pub async fn bypass_skip_confirm_set(enabled: bool) -> Result<bool, FsError> {
 pub const TRUST_PATH_MAX_CHARS: usize = 300;
 static TRUST_LIMIT: RateLimit = RateLimit::new(1_000, 10);
 static TRUST_OPEN: OpenFlag = OpenFlag::new();
+static TRUST_DECLINES: DeclinePause = DeclinePause::new();
 
 /// A folder path the dialog may name: absolute (unix `/...`, Windows `C:\...` or `\\server\...`), no NUL.
 pub(crate) fn valid_trust_path(path: &str) -> bool {
@@ -400,6 +461,7 @@ where
     } else {
         Some(std::fs::canonicalize(&path).ok().filter(|p| p.is_dir()).ok_or_else(|| herr("invalid", "not an existing folder"))?)
     };
+    TRUST_DECLINES.check()?;
     if !TRUST_LIMIT.allow() {
         return Err(herr("rate_limited", "too many confirmation requests"));
     }
@@ -421,7 +483,9 @@ where
     let purpose = crate::host_approval::trust_purpose(&shown);
     // The keychain read for the SSH key can block, so the token is minted on the blocking thread with the dialog.
     tauri::async_runtime::spawn_blocking(move || -> Result<Option<TrustApproval>, FsError> {
-        if !ask("Trust this folder?", &text, "Trust folder", true) {
+        let accepted = ask("Trust this folder?", &text, "Trust folder", true);
+        TRUST_DECLINES.record(accepted);
+        if !accepted {
             return Ok(None);
         }
         let token = crate::host_approval::mint_for(ssh, &purpose).map_err(|e| herr("io", e))?;
@@ -611,6 +675,53 @@ mod tests {
         assert!(BYPASS_SKIP_TEXT.contains("change or delete files"));
         assert!(BYPASS_SKIP_TEXT.ends_with("until you turn it off in Settings > Security."));
         assert_eq!(button_labels("Stop asking").0, "Cancel");
+    }
+
+    #[test]
+    fn five_declines_in_a_row_pause_the_dialog_for_ten_minutes() {
+        let pause = DeclinePause::new();
+        let now = 1_000_000;
+        for _ in 0..4 {
+            pause.record_at(now, false);
+        }
+        assert!(pause.check_at(now).is_ok(), "four declines do not pause");
+        pause.record_at(now, false);
+        assert_eq!(pause.check_at(now).unwrap_err().code, "declined_too_many");
+        assert!(pause.check_at(now + DECLINE_PAUSE_MS - 1).is_err(), "still paused just before the end");
+        assert!(pause.check_at(now + DECLINE_PAUSE_MS).is_ok(), "the pause ends after ten minutes");
+        pause.record_at(now + DECLINE_PAUSE_MS, false);
+        assert!(pause.check_at(now + DECLINE_PAUSE_MS).is_ok(), "the count restarted: one decline does not pause again");
+    }
+
+    #[test]
+    fn an_accepted_dialog_clears_the_declines() {
+        let pause = DeclinePause::new();
+        let now = 2_000_000;
+        for _ in 0..4 {
+            pause.record_at(now, false);
+        }
+        pause.record_at(now, true);
+        for _ in 0..4 {
+            pause.record_at(now, false);
+        }
+        assert!(pause.check_at(now).is_ok(), "the accept reset the count, so eight declines in all do not pause");
+    }
+
+    #[test]
+    fn declines_far_apart_never_pause() {
+        let pause = DeclinePause::new();
+        let mut now = 3_000_000;
+        for _ in 0..20 {
+            pause.record_at(now, false);
+            assert!(pause.check_at(now).is_ok(), "a decline every ten minutes is a person, not a page");
+            now += DECLINE_PAUSE_MS;
+        }
+        // Just inside the window they still add up.
+        let pause = DeclinePause::new();
+        for i in 0..5 {
+            pause.record_at(3_000_000 + i * (DECLINE_PAUSE_MS - 1), false);
+        }
+        assert!(pause.check_at(3_000_000 + 4 * (DECLINE_PAUSE_MS - 1)).is_err(), "five declines, each within the window of the last, pause");
     }
 
     #[test]

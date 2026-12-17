@@ -995,7 +995,15 @@ fn set_prefs_now(patch: PrefsPatch) -> Result<PrefsView, FsError> {
     // Only a save that will ask takes the guard, so ordinary saves never touch its rate limit. The guard is held across
     // every dialog of this call: one patch cannot queue several, and a page cannot stack them.
     if prefs_would_ask(&cur, &patch) {
-        PREFS_CONFIRM.run(|| confirm_gates(&cur, &patch))?;
+        PREFS_DECLINES.check()?;
+        let asked = PREFS_CONFIRM.run(|| confirm_gates(&cur, &patch));
+        // Only an answered dialog counts: a busy or rate-limited refusal showed nothing.
+        match &asked {
+            Ok(()) => PREFS_DECLINES.record(true),
+            Err(e) if e.code == "cancelled" => PREFS_DECLINES.record(false),
+            Err(_) => {}
+        }
+        asked?;
     }
     apply(patch)
 }
@@ -1003,6 +1011,8 @@ fn set_prefs_now(patch: PrefsPatch) -> Result<PrefsView, FsError> {
 /// One open confirmation for the privilege switches at a time, and at most a few per minute. Busy or rate-limited
 /// refusals are returned before anything is applied.
 static PREFS_CONFIRM: DialogGuard = DialogGuard::new(1_000, 6);
+/// Its own pause: declines are counted per dialog kind, so declining another dialog never pauses this one.
+static PREFS_DECLINES: crate::confirm::DeclinePause = crate::confirm::DeclinePause::new();
 
 /// Whether saving `patch` over `cur` would show at least one dialog. Shares its decisions with the gates, so the
 /// guard is taken exactly when a gate asks.
