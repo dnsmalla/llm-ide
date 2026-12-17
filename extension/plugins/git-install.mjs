@@ -45,8 +45,10 @@ export async function clonePluginZip({ url, ref, runCommand = run } = {}) {
   const repo = join(root, 'repo');
   const zipPath = join(root, 'plugin.zip');
   try {
-    const args = ['clone', '--depth', '1', ...(ref ? ['--branch', ref] : []), '--', url, repo];
-    await runCommand('git', args, { timeout: GIT_TIMEOUT_MS, maxBuffer: 1024 * 1024, env: scrubbedChildEnv({ GIT_TERMINAL_PROMPT: '0' }) });
+    // A plugin never needs LFS content, and .lfsconfig in the repository could point the download at any address.
+    const args = ['-c', 'filter.lfs.smudge=', '-c', 'filter.lfs.process=', '-c', 'filter.lfs.required=false',
+      'clone', '--depth', '1', ...(ref ? ['--branch', ref] : []), '--', url, repo];
+    await runCommand('git', args, { timeout: GIT_TIMEOUT_MS, maxBuffer: 1024 * 1024, env: scrubbedChildEnv({ GIT_TERMINAL_PROMPT: '0', GIT_LFS_SKIP_SMUDGE: '1' }) });
     const head = await runCommand('git', ['rev-parse', 'HEAD'], { cwd: repo, timeout: 30_000, maxBuffer: 1024 * 1024 });
     const commit = String(head.stdout || '').trim();
     if (!/^[0-9a-f]{40}$/.test(commit)) throw Object.assign(new Error('could not read the cloned commit'), { code: 'GIT_FAILED', status: 502 });

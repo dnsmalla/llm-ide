@@ -28,12 +28,29 @@ test('the clone never sees the core\'s secrets', async () => {
   process.env.LLMIDE_JWT_SECRET = 'jwt-secret-value';
   process.env.LLMIDE_VAULT_KEY = 'vault-key-value';
   let seen = null;
-  const runCommand = async (cmd, args, opts) => { if (cmd === 'git' && args[0] === 'clone') { seen = opts.env; throw new Error('stop after the clone call'); } return { stdout: '' }; };
+  const runCommand = async (cmd, args, opts) => { if (cmd === 'git' && args.includes('clone')) { seen = opts.env; throw new Error('stop after the clone call'); } return { stdout: '' }; };
   await assert.rejects(clonePluginZip({ url: 'https://github.com/owner/repo', ref: null, runCommand }));
   assert.ok(seen, 'the clone was attempted');
   assert.equal(seen.GIT_TERMINAL_PROMPT, '0');
   assert.ok(!Object.keys(seen).some((k) => k.startsWith('LLMIDE_')), 'no LLMIDE_* variable reaches git');
   assert.ok(seen.PATH, 'git still gets PATH');
+});
+
+test('the clone never runs git-lfs for the plugin repository', async () => {
+  const { clonePluginZip } = await import('../plugins/git-install.mjs');
+  let cloneCall = null;
+  const runCommand = async (cmd, args, opts) => {
+    if (cmd === 'git' && args.includes('clone')) { cloneCall = { args, env: opts.env }; throw new Error('stop after the clone call'); }
+    return { stdout: '' };
+  };
+  await assert.rejects(clonePluginZip({ url: 'https://github.com/owner/repo', ref: null, runCommand }));
+  assert.ok(cloneCall, 'the clone was attempted');
+  const cloneAt = cloneCall.args.indexOf('clone');
+  const before = cloneCall.args.slice(0, cloneAt);
+  for (const opt of ['filter.lfs.smudge=', 'filter.lfs.process=', 'filter.lfs.required=false']) {
+    assert.ok(before.includes(`${opt}`), `${opt} comes before clone: ${cloneCall.args.join(' ')}`);
+  }
+  assert.equal(cloneCall.env.GIT_LFS_SKIP_SMUDGE, '1');
 });
 
 test('the clone is zipped with -y so a symbolic link is never followed', async () => {
