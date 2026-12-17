@@ -20,6 +20,8 @@ export const ACK_WAIT_MS = 150_000;
 export const WRAP_WAIT_MS = 300_000;
 export const MAX_PENDING = 5;
 export const MAX_ANSWERED = 50;
+/** A retry reuses the failed attempt's id only this soon after it: later, the same text is a new request. */
+const RETRY_REUSE_MS = 120_000;
 // A queued prompt the desktop still has not answered after its acceptance window (7 days) plus its clock-skew
 // allowance (10 min) and the longest turn (10 min) can never run: show it as expired. The margin keeps a prompt
 // accepted at 6 d 23 h 55 m from being marked expired while its answer is still being written (R-020 B#9).
@@ -143,6 +145,7 @@ export function createSyncController(deps: Partial<SyncDeps> = {}) {
   let offNet: (() => void) | null = null;
   const texts = new Map<string, string>();
   const cache: BlobCache = new Map();
+  let lastFailed: { text: string; projectId: string | null; requestId: string; now: number; failedAt: number } | null = null;
 
   const kindNow = () => storeKindOf(pair?.st ?? device?.st ?? "mega:x");
   const t = (e: unknown) => textOf(e, kindNow());
@@ -156,6 +159,18 @@ export function createSyncController(deps: Partial<SyncDeps> = {}) {
   const save = async () => {
     if (!device) return;
     try { await d.keystore.save(device); } catch { d.keystore = memoryKeyStore(); await d.keystore.save(device); set({ notice: NOT_REMEMBERED }); }
+  };
+  // One tab at a time changes the stored record, and each change starts from what is stored: another tab may have saved since this one loaded.
+  const withRecord = async <T>(fn: () => Promise<T>): Promise<T> => {
+    const run = async (): Promise<T> => {
+      try {
+        const stored = await d.keystore.load();
+        if (stored && device && stored.deviceId === device.deviceId) device = stored;
+      } catch { /* keep this tab's copy when the stored one cannot be read */ }
+      return fn();
+    };
+    const locks = (globalThis as { navigator?: { locks?: { request<R>(name: string, cb: () => Promise<R>): Promise<R> } } }).navigator?.locks;
+    return locks ? locks.request("llmide-sync-device", run) : run();
   };
 
   async function waitFor<T>(run: number, probe: () => Promise<T | null>, ms: number): Promise<T> {
@@ -231,65 +246,85 @@ export function createSyncController(deps: Partial<SyncDeps> = {}) {
   }
 
   async function refresh() {
-    const s = store; const dev = device;
-    if (!s || !dev || paused || disposed || refreshing || !state.online || state.phase !== "ready") return;
+    if (!store || !device || paused || disposed || refreshing || !state.online || state.phase !== "ready") return;
     refreshing = true; clearTimer(); set({ busy: true });
     try {
-      let snap: Snapshot | null;
-      try { snap = await readSnapshot(s, dev, d.now(), cache); }
-      catch (e) { if (hostErrorCode(e) !== "updating") throw e; snap = await readSnapshot(s, dev, d.now(), cache); }
-      const answered: Answered[] = [];
-      let problem: unknown = null;
-      let replyNotice: string | null = null;
-      for (const p of [...dev.pending]) {
-        const text = texts.get(p.requestId) ?? null;
+      await withRecord(async () => {
+        const s = store; const dev = device;
+        if (!s || !dev) { set({ busy: false }); return; } // closed while waiting for the record lock
         try {
-          const r = await readReply(s, dev, p.requestId, d.now());
-          if (r && !r.ok && r.code === "refused" && p.projectId && text !== null) {
-            // An older desktop refuses every v2 request: resend once as v1 (no projectId, so this cannot repeat).
-            texts.delete(p.requestId);
-            texts.set(await sendRequest(s, dev, text, d.now()), text);
-            replyNotice = OLDER_DESKTOP_NOTICE;
-          } else if (r) {
-            if (!r.ok && r.code === "project_unavailable") replyNotice = PROJECT_UNAVAILABLE_NOTICE;
-            texts.delete(p.requestId); answered.push({ ...p, text, ok: r.ok, reply: r.ok ? r.text : null, code: r.ok ? null : r.code });
-          } else if (d.now() - p.issuedAt > PENDING_EXPIRY_MS) {
-            dev.pending = dev.pending.filter((x) => x.requestId !== p.requestId);
-            answered.push({ ...p, text, ok: false, reply: null, code: "expired" });
+          let snap: Snapshot | null;
+          try { snap = await readSnapshot(s, dev, d.now(), cache); }
+          catch (e) { if (hostErrorCode(e) !== "updating") throw e; snap = await readSnapshot(s, dev, d.now(), cache); }
+          const answered: Answered[] = [];
+          let problem: unknown = null;
+          let replyNotice: string | null = null;
+          for (const p of [...dev.pending]) {
+            const text = texts.get(p.requestId) ?? null;
+            try {
+              const r = await readReply(s, dev, p.requestId, d.now());
+              if (r && !r.ok && r.code === "refused" && p.projectId && text !== null) {
+                // An older desktop refuses every v2 request: resend once as v1 (no projectId, so this cannot repeat).
+                texts.delete(p.requestId);
+                texts.set(await sendRequest(s, dev, text, d.now()), text);
+                replyNotice = OLDER_DESKTOP_NOTICE;
+              } else if (r) {
+                if (!r.ok && r.code === "project_unavailable") replyNotice = PROJECT_UNAVAILABLE_NOTICE;
+                texts.delete(p.requestId); answered.push({ ...p, text, ok: r.ok, reply: r.ok ? r.text : null, code: r.ok ? null : r.code });
+              } else if (d.now() - p.issuedAt > PENDING_EXPIRY_MS) {
+                dev.pending = dev.pending.filter((x) => x.requestId !== p.requestId);
+                answered.push({ ...p, text, ok: false, reply: null, code: "expired" });
+              }
+            } catch (e) { problem ??= e; }
           }
-        } catch (e) { problem ??= e; }
-      }
-      await save();
-      backoff = POLL_MS;
-      const shown = snap ?? state.snapshot;
-      set({ busy: false, snapshot: shown, stale: !!shown && d.now() > shown.validUntil, checkedAt: d.now(), error: problem ? t(problem) : null,
-        notice: replyNotice ?? (shown ? null : "Waiting for the desktop's first snapshot."), pending: pendingView(), answered: [...answered, ...state.answered].slice(0, MAX_ANSWERED) });
-    } catch (e) {
-      const code = hostErrorCode(e);
-      await save();
-      if (code === "removed") { await closeStore(); set({ busy: false, phase: "removed", snapshot: null, error: null }); return; }
-      if (code === "SYNC_SESSION_EXPIRED" || code === "SYNC_AUTH_FAILED") {
-        await closeStore(); set({ busy: false, phase: "locked", snapshot: null, error: t({ code: "SYNC_SESSION_EXPIRED" }) }); return;
-      }
-      if (code.startsWith("SYNC_")) backoff = Math.min(backoff * 2, MAX_BACKOFF_MS);
-      set({ busy: false, error: t(e), checkedAt: d.now(), pending: pendingView() });
+          await save();
+          backoff = POLL_MS;
+          const shown = snap ?? state.snapshot;
+          set({ busy: false, snapshot: shown, stale: !!shown && d.now() > shown.validUntil, checkedAt: d.now(), error: problem ? t(problem) : null,
+            notice: replyNotice ?? (shown ? null : "Waiting for the desktop's first snapshot."), pending: pendingView(), answered: [...answered, ...state.answered].slice(0, MAX_ANSWERED) });
+        } catch (e) {
+          const code = hostErrorCode(e);
+          await save();
+          if (code === "removed") { await closeStore(); set({ busy: false, phase: "removed", snapshot: null, error: null }); return; }
+          if (code === "SYNC_SESSION_EXPIRED" || code === "SYNC_AUTH_FAILED") {
+            await closeStore(); set({ busy: false, phase: "locked", snapshot: null, error: t({ code: "SYNC_SESSION_EXPIRED" }) }); return;
+          }
+          if (code.startsWith("SYNC_")) backoff = Math.min(backoff * 2, MAX_BACKOFF_MS);
+          set({ busy: false, error: t(e), checkedAt: d.now(), pending: pendingView() });
+        }
+      });
     } finally { refreshing = false; schedule(); }
   }
 
   async function send(text: string, projectId: string | null = null): Promise<boolean> {
-    const s = store; const dev = device;
     // One send at a time: a double-click would otherwise queue the prompt twice (two model turns on the desktop)
     // and both calls would pass the MAX_PENDING check before either await finished.
-    if (!s || !dev || state.phase !== "ready" || sending) return false;
-    if (dev.pending.length >= MAX_PENDING) { set({ error: `${MAX_PENDING} prompts are already waiting for the desktop.` }); return false; }
+    if (!store || !device || state.phase !== "ready" || sending) return false;
     sending = true;
     try {
-      const id = await sendRequest(s, dev, text, d.now(), projectId);
-      texts.set(id, text);
-      await save();
-      set({ pending: pendingView(), error: null, notice: "Queued. It runs when the desktop is back." });
-      return true;
-    } catch (e) { set({ error: t(e) }); return false; } finally { sending = false; }
+      return await withRecord(async () => {
+        const s = store; const dev = device;
+        if (!s || !dev) return false;
+        if (dev.pending.length >= MAX_PENDING) { set({ error: `${MAX_PENDING} prompts are already waiting for the desktop.` }); return false; }
+        if (lastFailed && d.now() - lastFailed.failedAt > RETRY_REUSE_MS) lastFailed = null;
+        const retry = lastFailed && lastFailed.text === text && lastFailed.projectId === projectId ? lastFailed : null;
+        try {
+          // A retry after a lost response reuses the id: the desktop runs one request id once.
+          const id = await sendRequest(s, dev, text, d.now(), projectId, retry ? { requestId: retry.requestId, now: retry.now } : undefined);
+          lastFailed = null;
+          texts.set(id, text);
+          await save();
+          set({ pending: pendingView(), error: null, notice: "Queued. It runs when the desktop is back." });
+          return true;
+        } catch (e) {
+          const attempt = e as { requestId?: unknown; issuedAt?: unknown } | null;
+          if (attempt && typeof attempt.requestId === "string" && typeof attempt.issuedAt === "number") {
+            lastFailed = { text, projectId, requestId: attempt.requestId, now: attempt.issuedAt, failedAt: d.now() };
+          }
+          set({ error: t(e) }); return false;
+        }
+      });
+    } finally { sending = false; }
   }
 
   return {
@@ -311,12 +346,12 @@ export function createSyncController(deps: Partial<SyncDeps> = {}) {
     refresh,
     send,
     async lock() {
-      pairRun += 1; await closeStore(); texts.clear();
+      pairRun += 1; await closeStore(); texts.clear(); lastFailed = null;
       set({ phase: device ? "locked" : "none", snapshot: null, answered: [], pending: pendingView(), error: null, notice: null, stale: false, busy: false, login: device ? needsLogin(device.st) : true });
     },
     async forget() {
       if (!d.confirm(FORGET_SYNC_CONFIRM)) return;
-      pairRun += 1; await closeStore(); device = null; pair = null; claim = null; texts.clear();
+      pairRun += 1; await closeStore(); device = null; pair = null; claim = null; texts.clear(); lastFailed = null;
       try { await d.keystore.clear(); } catch { /* nothing kept */ }
       set({ phase: "none", snapshot: null, answered: [], pending: [], error: null, notice: null, stale: false, email: "", busy: false, login: true });
     },

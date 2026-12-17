@@ -143,15 +143,24 @@ export async function readSnapshot(store: DeviceStore, d: LinkedDevice, now: num
 /** Design 4.4: the only class a device may queue (read-only ceiling, design 6). */
 export const PROJECT_ID = /^[A-Za-z0-9_-]{1,128}$/;
 /** v1 (global phone chat) without a project, v2 (that project's phone chat) with one; exact key sets either way. */
-export async function sendRequest(store: DeviceStore, d: LinkedDevice, text: string, now: number, projectId: string | null = null): Promise<string> {
+export async function sendRequest(store: DeviceStore, d: LinkedDevice, text: string, now: number, projectId: string | null = null,
+  reuse?: { requestId: string; now: number }): Promise<string> {
   if (typeof text !== "string" || text.length < 1 || text.length > MAX_TEXT) fail("bad_text");
   if (projectId !== null && !PROJECT_ID.test(projectId)) fail("bad_project");
-  const requestId = newId22();
-  const env = await seal({ header: { purpose: "request", userId: d.userId, desktopId: d.sid, from: d.deviceId, to: d.sid, epoch: d.epoch, session: "", seq: d.reqSeq + 1, issuedAt: now, tier: "" },
+  // A retry after a lost response must keep the first attempt's id and time: the file name and issuedAt come from them.
+  const at = reuse?.now ?? now;
+  const requestId = reuse?.requestId ?? newId22();
+  const env = await seal({ header: { purpose: "request", userId: d.userId, desktopId: d.sid, from: d.deviceId, to: d.sid, epoch: d.epoch, session: "", seq: d.reqSeq + 1, issuedAt: at, tier: "" },
     key: d.keys.request, plaintext: utf8(JSON.stringify(projectId === null ? { v: 1, requestId, class: "chat.send", text } : { v: 2, requestId, class: "chat.send", projectId, text })), signingKey: d.signingPrivate });
-  await store.put(`${base(d)}/in/${String(now).padStart(13, "0")}-${requestId}.bin`, utf8(JSON.stringify(env)), 3);
+  try {
+    await store.put(`${base(d)}/in/${String(at).padStart(13, "0")}-${requestId}.bin`, utf8(JSON.stringify(env)), 3);
+  } catch (e) {
+    // The upload may have landed though the answer was lost: hand the id back so the caller can retry with it.
+    if (e && typeof e === "object") Object.assign(e, { requestId, issuedAt: at });
+    throw e;
+  }
   d.reqSeq += 1;
-  d.pending.push(projectId === null ? { requestId, issuedAt: now } : { requestId, issuedAt: now, projectId });
+  d.pending.push(projectId === null ? { requestId, issuedAt: at } : { requestId, issuedAt: at, projectId });
   return requestId;
 }
 

@@ -14,10 +14,17 @@ const EMAIL = 'sync@example.com';
 const flush = () => new Promise((r) => setImmediate(r));
 const kinds = (tag = 'a') => ({ chats: { items: [{ id: 'c1', title: `Chat ${tag}`, updatedAt: T, messages: [] }] }, usage: { items: [{ providers: [] }] } });
 
-function rig(st = 'mega:llmide-sync', box = {}) {
+// A store that copies on save and load, as IndexedDB does: two tabs never share one record object.
+function copyingKeyStore() {
+  let rec = null;
+  const copy = (d) => ({ ...d, pending: d.pending.map((p) => ({ ...p })) });
+  return { load: async () => (rec ? copy(rec) : null), save: async (d) => { rec = copy(d); }, clear: async () => { rec = null; } };
+}
+
+function rig(st = 'mega:llmide-sync', box = {}, keystore = memoryKeyStore()) {
   const store = createTamperStore();
   const desk = createFakeDesktop({ store, st, bi: box.clientId, bs: box.clientSecret });
-  const r = { store, desk, st, clock: T, timers: [], net: [], keystore: memoryKeyStore(), link: null, gets: 0, closed: 0, failOpen: null, dev: null, sasSeen: null, boxOpened: [] };
+  const r = { store, desk, st, clock: T, timers: [], net: [], keystore, link: null, gets: 0, closed: 0, failOpen: null, dev: null, sasSeen: null, boxOpened: [] };
   r.c = createSyncController({
     keystore: r.keystore, now: () => r.clock,
     sleep: async (ms) => { r.clock += ms; if (!r.desk.lastSas) await r.desk.take(r.clock); else if (!r.dev) r.dev = await r.desk.confirm(r.clock); },
@@ -377,4 +384,63 @@ test('project_unavailable shows a notice and is not resent', async () => {
   assert.deepEqual(s.pending, []);
   assert.equal(s.answered[0].code, 'project_unavailable');
   assert.deepEqual(await r.desk.drain(r.dev, undefined, r.clock), []);
+});
+
+test('a second tab does not drop a prompt the first tab queued', async () => {
+  const keystore = copyingKeyStore();
+  const r = rig('mega:llmide-sync', {}, keystore);
+  r.link = await r.desk.open(T);
+  await r.c.start();
+  await r.c.pair({ email: EMAIL, password: PW, name: 'Laptop browser' });
+  assert.equal(r.c.getState().phase, 'ready', r.c.getState().error ?? '');
+  r.link = null;
+  // Tab B loads the record now, before tab A queues anything: its copy goes stale.
+  const tabB = createSyncController({ keystore, now: () => r.clock, sleep: async () => {}, setTimer: () => null, clearTimer: () => {},
+    confirm: () => true, online: () => true, onNetwork: () => () => {}, takePairLink: () => null,
+    openStore: async () => ({ get: (p) => r.store.get(p), put: (p, b, m) => r.store.put(p, b, m), close: async () => {} }) });
+  await tabB.start();
+  await tabB.unlock({ email: EMAIL, password: PW });
+  assert.equal(tabB.getState().phase, 'ready', tabB.getState().error ?? '');
+  assert.equal(await r.c.send('queued in tab A'), true);
+  const queued = r.c.getState().pending[0].requestId;
+  await tabB.refresh();
+  const rec = await keystore.load();
+  assert.deepEqual(rec.pending.map((p) => p.requestId), [queued]);
+  assert.equal(rec.reqSeq, 1, 'the request counter did not go back');
+});
+
+test('a retry after a failed upload reuses the request id', async () => {
+  const r = await ready();
+  const paths = [];
+  const put = r.store.put.bind(r.store);
+  let failOnce = true;
+  r.store.put = async (p, b, m) => {
+    if (!p.includes('/in/')) return put(p, b, m);
+    paths.push(p);
+    await put(p, b, m); // the upload lands ...
+    if (failOnce) { failOnce = false; throw new SyncStoreError('SYNC_UNREACHABLE'); } // ... but the answer is lost
+  };
+  assert.equal(await r.c.send('same text'), false);
+  assert.equal(await r.c.send('same text'), true);
+  assert.equal(paths.length, 2);
+  assert.equal(paths[1], paths[0], 'the retry writes the same file name');
+  assert.equal(r.c.getState().pending.length, 1);
+});
+
+test('the same text sent again long after a failed upload is a new request', async () => {
+  const r = await ready();
+  const paths = [];
+  const put = r.store.put.bind(r.store);
+  let failOnce = true;
+  r.store.put = async (p, b, m) => {
+    if (!p.includes('/in/')) return put(p, b, m);
+    paths.push(p);
+    await put(p, b, m); // the upload lands ...
+    if (failOnce) { failOnce = false; throw new SyncStoreError('SYNC_UNREACHABLE'); } // ... but the answer is lost
+  };
+  assert.equal(await r.c.send('same text'), false);
+  r.clock += 121_000; // past the retry window: the desktop already ran the old id
+  assert.equal(await r.c.send('same text'), true);
+  assert.equal(paths.length, 2);
+  assert.notEqual(paths[1], paths[0], 'a send long after the failure gets a new request id');
 });
