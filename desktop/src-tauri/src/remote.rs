@@ -442,12 +442,17 @@ pub async fn remote_ssh_confirm(target: SshTarget, host_key_type: String, finger
         let prepared = prepare(&target)?;
         // Check against what Test SSH observed BEFORE bothering the user with a dialog about a value that cannot be accepted.
         confirm_host_key_with(&prepared, &host_key_type, &fingerprint, |host, key_type, fp| {
-            crate::confirm::ask(
-                "Trust this SSH host key?",
-                &format!("Trust {key_type} key {fp} for {host}? Deploys to this server will refuse any other key."),
-                "Trust host key",
-                true,
-            )
+            // Shares the SSH dialog guard so a page cannot reopen this trust dialog after a Cancel.
+            crate::ssh_cmds::SSH_DIALOG
+                .run(|| {
+                    Ok(crate::confirm::ask(
+                        "Trust this SSH host key?",
+                        &format!("Trust {key_type} key {fp} for {host}? Deploys to this server will refuse any other key."),
+                        "Trust host key",
+                        true,
+                    ))
+                })
+                .unwrap_or(false)
         })
     })
     .await

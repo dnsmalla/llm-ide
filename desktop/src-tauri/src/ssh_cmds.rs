@@ -9,7 +9,7 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::confirm::herr;
+use crate::confirm::{herr, DialogGuard};
 use crate::core_host::{self, CoreHost, SshConnector};
 use crate::fs_ops::FsError;
 use crate::fsutil;
@@ -25,6 +25,11 @@ use crate::ssh_transport::{SshEndpoint, SystemSshExec};
 /// The native dialog that asks before a new host key is pinned. The text is fixed; only the key facts vary.
 const ASK_TITLE: &str = "Trust this SSH host key?";
 const ASK_ACCEPT: &str = "Trust host key";
+const UNINSTALL_TITLE: &str = "Uninstall the LLM-IDE server?";
+const UNINSTALL_ACCEPT: &str = "Uninstall";
+
+/// Shared by every SSH trust and uninstall dialog (here and in `remote.rs`), so a page cannot reopen one after a Cancel.
+pub(crate) static SSH_DIALOG: DialogGuard = DialogGuard::new(1_000, 6);
 /// The `/health` nonce check on the forwarded port, matching the local core's probe budget.
 const HEALTH_TIMEOUT: Duration = Duration::from_millis(800);
 const SESSION_FILE: &str = "ssh-session.json";
@@ -304,10 +309,14 @@ pub async fn remote_ssh_server_uninstall(
 ) -> Result<SshServerStatus, FsError> {
     let host = host.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let deps = production_deps()?;
         // The server the uninstall acts on is the saved one; its account database is deleted, so the login saved
         // for it names an account that no longer exists.
         let saved = prefs::stored().remote_server;
+        // Asked before production_deps and the service, so a declined or refused uninstall touches nothing.
+        confirm_uninstall(&saved.host, |shown| {
+            crate::confirm::ask(UNINSTALL_TITLE, &uninstall_dialog_text(shown), UNINSTALL_ACCEPT, true)
+        })?;
+        let deps = production_deps()?;
         let status = ssh_service::uninstall(&deps, &host, password.as_deref(), &confirm_host, force.unwrap_or(false))?;
         forget_saved_login(&saved.host, saved.port, &saved.user);
         Ok(status)
@@ -437,7 +446,27 @@ pub(crate) fn host_key_dialog_text(shown: &str, key_type: &str, fingerprint: &st
 }
 
 fn ask_host_key(shown: &str, key_type: &str, fingerprint: &str) -> bool {
-    crate::confirm::ask(ASK_TITLE, &host_key_dialog_text(shown, key_type, fingerprint), ASK_ACCEPT, true)
+    // A refused slot counts as not trusted, so a page cannot keep reopening the dialog after a Cancel.
+    SSH_DIALOG
+        .run(|| Ok(crate::confirm::ask(ASK_TITLE, &host_key_dialog_text(shown, key_type, fingerprint), ASK_ACCEPT, true)))
+        .unwrap_or(false)
+}
+
+/// The uninstall dialog text. It names the saved server, the one the uninstall stops.
+fn uninstall_dialog_text(host: &str) -> String {
+    format!(
+        "Uninstall the LLM-IDE server part on {host}? The server core stops and its installed releases are removed. Your data on the server is kept."
+    )
+}
+
+/// Asks before an uninstall stops anything. A refused guard slot and a Cancel both mean declined, and nothing runs.
+fn confirm_uninstall(saved_host: &str, ask: impl FnOnce(&str) -> bool) -> Result<(), FsError> {
+    let accepted = SSH_DIALOG.run(|| Ok(ask(saved_host))).unwrap_or(false);
+    if accepted {
+        Ok(())
+    } else {
+        Err(herr("declined", "The SSH server was not uninstalled."))
+    }
 }
 
 /// The Linux server bundle: the compat build first (older servers), then the plain one, both from the app's
@@ -484,6 +513,18 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     const VERSION: &str = "9.8.7";
+
+    #[test]
+    fn a_declined_uninstall_is_refused_and_names_the_saved_server() {
+        let asked = std::cell::Cell::new(false);
+        let err = confirm_uninstall("example.com", |shown| {
+            asked.set(shown == "example.com");
+            false
+        })
+        .unwrap_err();
+        assert_eq!(err.code, "declined");
+        assert!(asked.get(), "the dialog names the saved server");
+    }
 
     #[test]
     fn a_changed_host_key_forgets_the_saved_login() {
