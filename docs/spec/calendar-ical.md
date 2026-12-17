@@ -1,6 +1,6 @@
 ---
 title: iCal feed connector (Google Calendar secret address) — spec
-status: draft
+status: stable
 ---
 
 This page records the iCal feed connector as built on 2026-10-31 (API 104, migration 0060). It reads a calendar through its **iCal feed URL**, read-only, with **no OAuth and no Google Cloud project**. For Google Calendar the user pastes the calendar's "Secret address in iCal format". Everything cites code. What was never run against a real Google calendar is listed in section 12 and is **unverified**.

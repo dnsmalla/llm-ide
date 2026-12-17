@@ -48,7 +48,7 @@ For unattended backups, cron the equivalent. See
 
    ```bash
    kill -TERM $(lsof -ti :3456)
-   # OR Mac: Settings → Backend → Stop
+   # OR desktop: Settings → Server & Backend → Stop backend
    ```
 
 2. **Move the broken DB aside.** Don't delete — you may need to

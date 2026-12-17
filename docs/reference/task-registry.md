@@ -1,3 +1,7 @@
+---
+title: "Task registry"
+---
+
 # Task registry
 
 `schema/tasks/registry.json` is the one place a task's id, label, prompt reference, runner, read-only policy,

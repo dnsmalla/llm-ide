@@ -1,3 +1,8 @@
+---
+title: "Maintain the changelog"
+applies_to: docs
+---
+
 # Maintain the changelog
 
 `CHANGELOG.md` follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and is written from the

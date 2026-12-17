@@ -1,3 +1,8 @@
+---
+title: "Run a remote project host"
+applies_to: server
+---
+
 # Run a remote project host
 
 Phase 1 of remote projects lets a browser open, edit and save a text file in a project that lives on a server. The

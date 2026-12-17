@@ -171,7 +171,7 @@ sequenceDiagram
 - A POSIX login shell (bash, dash, zsh or ksh) and the `sha256sum`, `tar` and `setsid` commands
 - glibc 2.34 or later (Ubuntu 22.04+, Debian 12+, RHEL 9+) for the standard bundle; older servers
   need the compat bundle (put the module and its `.sha256` in `desktop/hub-dist/compat/` and build
-  again; see [desktop/PACKAGING.md](desktop/PACKAGING.md))
+  again; see [desktop/PACKAGING.md](../desktop/PACKAGING.md))
 - Optional: the Claude CLI installed on the server and signed in, for AI features
 
 **Connect:** choose **Connect to SSH server** on the Welcome screen, or open
@@ -310,7 +310,7 @@ npm run tauri build
 
 These builds do not include the SSH server bundle; SSH mode then works only when the app runs from
 the source checkout. Packaging, signing and platform notes:
-[desktop/PACKAGING.md](desktop/PACKAGING.md) and [desktop/RUN-ON-MAC.md](desktop/RUN-ON-MAC.md).
+[desktop/PACKAGING.md](../desktop/PACKAGING.md) and [desktop/RUN-ON-MAC.md](../desktop/RUN-ON-MAC.md).
 
 ## Troubleshooting
 
@@ -331,11 +331,11 @@ the source checkout. Packaging, signing and platform notes:
 | Topic | Document |
 |:--|:--|
 | Installing from a DMG (testers) | [INSTALL.md](INSTALL.md) |
-| Desktop development | [desktop/README.md](desktop/README.md) |
-| Packaging and releases | [desktop/PACKAGING.md](desktop/PACKAGING.md) |
-| Building on macOS | [desktop/RUN-ON-MAC.md](desktop/RUN-ON-MAC.md) |
-| Core internals, sync and invariants | [extension/CLAUDE.md](extension/CLAUDE.md) |
+| Desktop development | [desktop/README.md](../desktop/README.md) |
+| Packaging and releases | [desktop/PACKAGING.md](../desktop/PACKAGING.md) |
+| Building on macOS | [desktop/RUN-ON-MAC.md](../desktop/RUN-ON-MAC.md) |
+| Core internals, sync and invariants | [extension/CLAUDE.md](../extension/CLAUDE.md) |
 
 ## License
 
-Released under the [MIT License](LICENSE).
+Released under the [MIT License](../LICENSE).

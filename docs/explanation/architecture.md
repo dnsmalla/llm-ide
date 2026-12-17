@@ -35,7 +35,7 @@ flowchart TB
 
 ## Data flow — meeting to outcome
 
-1. **Capture.** The content script in `extension/src/content/caption-scraper.ts` reads platform CC every 800 ms, applies content filters, and emits `CAPTION_FINAL { sessionId, speaker, text, lang }` messages. On macOS, the Swift app uses the Accessibility API for the same purpose.
+1. **Capture.** The content script in `extension/src/content/caption-scraper.ts` reads platform CC every 800 ms, applies content filters, and emits `CAPTION_FINAL { sessionId, speaker, text, lang }` messages.
 2. **Live ingest.** Each finalised utterance POSTs to `/kb/live/<id>/append`. The server writes to `meetings` + `entities` and refreshes the FTS5 index.
 3. **Notes & extraction.** When the meeting ends, the client calls `/generate-notes`, `/extract-entities`, and (on request) `/generate-questions`. The server wraps user content in `<<<BEGIN>>>…<<<END>>>` fences and shells out to `claude -p`.
 4. **Planning.** `/kb/generate-plan` grounds the planner in KB search results. `/kb/analyze-risks` and `/kb/code-sync` (FTS5 against indexed code) annotate each task.

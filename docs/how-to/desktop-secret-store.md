@@ -1,3 +1,8 @@
+---
+title: "Desktop secret store (Tauri host)"
+applies_to: desktop
+---
+
 # Desktop secret store (Tauri host)
 
 The desktop host keeps the two secrets the Node core needs in the operating
@@ -124,10 +129,8 @@ uses the trait directly with the memory backend and never touches a real keychai
 
 ## Data from the retired Mac app
 
-The desktop app uses its own service and accounts and never reads the old Mac
-app's keychain items. To bring old data and its vault over, follow
-[Import the old Mac app's data](import-old-mac-data.md), which includes setting
-the two keychain items by hand.
+The desktop app never reads the old Mac app's keychain items. To bring old data and its vault over, follow
+[Import the old Mac app's data](import-old-mac-data.md).
 
 ## Not yet verified
 

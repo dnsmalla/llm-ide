@@ -162,8 +162,9 @@ The summary reports the share of `ALL_ENDPOINTS` with a specified 2xx response,
 and the number of `x-unspecified` responses.
 
 `--require-all` also fails when an endpoint has no specified 2xx response, or when
-an `ALL_ENDPOINTS` path has no endpoint at all. It is off until the route-group
-specifications land (P3–P10). P16 makes it the default.
+an `ALL_ENDPOINTS` path has no endpoint at all. It is opt-in: `make contract-gates`
+runs the script without it, so an `x-unspecified` response is reported in the
+summary but does not fail the gate.
 
 ## Malformed JSON bodies
 

@@ -45,7 +45,7 @@ Three layers. Only the bottom one knows about a vendor.
    memory, project facts, session memory, recent work, git state, attachments, images), the extensions (MCP servers,
    plugin skills, subagents, trusted hooks), the tool policy for the mode, the approval gate and the budget. Both
    drivers consume the same kit, so a feature added to the system layer reaches every provider.
-2. **Provider registry (one entry per provider).** `schema/providers/providers.json` describes each provider once:
+2. **Provider registry (one entry per provider).** `extension/providers/providers.mjs` (`PROVIDERS`, with model data in `provider-models.mjs`) describes each provider once:
    its doors (an Anthropic Messages URL, an OpenAI-compatible URL, a CLI), key name, models endpoint, model patterns,
    tool support, cache lifetime, price source. Every list in the code is derived from it. A new provider is one
    entry, plus a key in Settings.

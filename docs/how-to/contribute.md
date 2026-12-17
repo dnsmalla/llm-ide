@@ -28,7 +28,7 @@ Land a change that's reviewable, doesn't regress invariants, and keeps the docs 
 ### 3. Security ground rules (non-negotiable)
 
 - No wildcard CORS. ([ADR 0005](../decisions/0005-strict-cors-allowlist.md))
-- No API key inputs; LLM calls go through `claude -p`. ([ADR 0001](../decisions/0001-claude-cli-not-api-key.md))
+- The Claude CLI (`claude -p`) is the default; per-user provider API keys live only in the encrypted vault, never in code, config or logs. ([ADR 0015](../decisions/0015-multi-provider-vaulted-api-keys.md))
 - No new vault key without updating the allowlist in `extension/server/vault.mjs`.
 - User content is always wrapped in `<<<BEGIN>>>…<<<END>>>` fences and sanitised first.
 - No new dispatch path that bypasses the review queue.
@@ -52,11 +52,7 @@ If you add an endpoint → update [`docs/reference/api/overview.md`](../referenc
 
 ### 7. Releasing
 
-1. Bump `extension/package.json` version.
-2. Bump `SERVER_API_VERSION` if endpoints changed.
-3. Update README badges if major.
-4. Tag `vX.Y.Z`.
-5. Tag `desktop-vX.Y.Z` if shipping a paired desktop release ([desktop-release.md](desktop-release.md)).
+Follow [release.md](release.md); for a paired desktop release also see [desktop-release.md](desktop-release.md).
 
 ## Verification
 

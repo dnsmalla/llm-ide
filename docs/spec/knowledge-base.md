@@ -1,6 +1,6 @@
 ---
 title: Knowledge base — spec
-status: draft
+status: stable
 ---
 
 # Knowledge base — spec

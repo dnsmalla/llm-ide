@@ -1,6 +1,6 @@
 ---
 title: API & server — spec
-status: draft
+status: stable
 ---
 
 # API & server — spec

@@ -1,65 +1,14 @@
-# Packaging the Node core (Phase 0 measurements, T6 production sidecar)
-
-Measured 2026-10-26 on macOS arm64, Node 22.23.1, release build
-(`npm run tauri build -- --bundles app,dmg`).
-
-## Result
+# Packaging the Node core
 
 The core ships as Tauri resources: an official, stripped, ad-hoc-signed `node`
 binary plus a pruned copy of `extension/` (`scripts/stage-core.mjs` →
 `resources/core`, mapped to `Contents/Resources/core`). `core_host.rs`
 (`resolve_runtime`) uses it when running from a `.app` or with
-`LLMIDE_POC_BUNDLED=1`, otherwise the repo checkout.
+`LLMIDE_POC_BUNDLED=1`, otherwise the repo checkout. `LLMIDE_POC_FORCE_SPAWN=1`
+makes a release build spawn its own core instead of adopting a running one.
 
-Verified with the release `.app` launched through Launch Services and
-`LLMIDE_POC_FORCE_SPAWN=1`: the bundled server answered `/health` on :3457 in
-**604 ms** (`core_ms_to_healthy`, `adopted:false`) and was gone after the app
-quit.
-
-## Sizes
-
-| Build | `.app` | `.dmg` (UDZO) |
-|---|---|---|
-| Self-contained (bundled node + server + the Agent SDK's `claude` binary) | 386 MB | **160 MB** |
-| Same, without the SDK's bundled `claude` binary | 147 MB | **67 MB** |
-| Retired Swift app (`LlmIdeMac.app`, no node/server inside; removed 2026-11-06) | 37 MB | — |
-
-Breakdown of the self-contained `.app`: `@anthropic-ai/claude-agent-sdk-darwin-arm64`
-(the bundled `claude` CLI) 239 MB, `node` 86 MB, rest of `node_modules`
-~45 MB (better-sqlite3 27 MB with all-platform prebuilds, @anthropic-ai/sdk
-10 MB, @modelcontextprotocol/sdk 8 MB, …), server code 2.7 MB, Rust binary
-12 MB, frontend assets included in the binary.
-
-Plan §6 target is ≤ 150 MB per installer: the self-contained build misses it
-(160 MB); the build that uses the user's installed `claude` meets it (67 MB).
-
-## Node single-executable (SEA) — works, small win
-
-An earlier spike (script removed; see git history) bundled `server.mjs` to one
-CommonJS file with esbuild, injected it into the official node binary with
-`postject`, ad-hoc signed. The server answered `/health` and prewarmed the
-engine. Blockers worked around:
-
-- SEA accepts CommonJS only; ESM entry rejected.
-- Top-level `await` (server.mjs:1118 and three handler self-test guards) must
-  be rewritten in the build copy.
-- `zod` must stay external (bundled copy fails: "Class2 is not a constructor").
-- `better-sqlite3` (native addon), the Agent SDK and `zod` load from disk via
-  `createRequire` on the runtime root.
-- Homebrew `node` cannot be used (links `libnode.dylib`); use the official
-  tarball.
-
-The bundle is 6.4 MB, but node (86 MB) and the SDK's `claude` binary still
-ship, so SEA saves little. Not recommended for Phase 1.
-
-## Recommendation for Phase 1
-
-1. Ship node + pruned server as resources (this PoC's approach).
-2. Do not bundle the SDK's platform `claude` binary; point the Agent SDK at
-   the user's installed CLI (`pathToClaudeCodeExecutable`), which users have
-   anyway for `claude login`. Fall back to downloading it on first run if
-   missing. Installer ≈ 67 MB.
-3. Prune `better-sqlite3` prebuilds to the target platform at staging time.
+The SDK's platform `claude` binary is not bundled (see "Enforcement" below); the
+installer stays small because the core uses the user's own Claude Code.
 
 ## Risks
 
@@ -68,12 +17,12 @@ ship, so SEA saves little. Not recommended for Phase 1.
   entitlements for node (JIT).
 - Per-arch builds (arm64 / x64) and a universal build double the size.
 - Windows/Linux: same layout with `node.exe` / ELF node (staging and the Job Object / process-group code exist, see below); no measurements and no real packaged run yet.
-- The `.skills` submodule is not staged; skill files the server reads at
-  runtime must be added to `stage-core.mjs`.
+- The `.skills` submodule (central skills) is staged at the commit this repo pins
+  (`stage-core.mjs` step 1c; the core finds it as `<root>/.skills`).
 - Updating the core means shipping a new app (no separate core updater yet).
 - The `node_modules` prune in `stage-core.mjs` deletes docs/tests/`.md`/`.ts`
-  files by name; only `/health` was smoke-tested here. T7 runs a real chat
-  stream against the bundled core; Phase 1 should prune by allowlist.
+  files by name; a real chat stream against the bundled core
+  is covered by the smoke scripts only up to `/health`; pruning by allowlist is still open.
 
 ## Enforcement of "do not bundle the SDK `claude` binary"
 
@@ -126,12 +75,12 @@ file exists only after a failure). A consumer that switches on `state` must hand
 **Data dir.** `llm-ide-desktop` under `~/Library/Application Support` (macOS),
 `%LOCALAPPDATA%` (Windows) or `$XDG_DATA_HOME`/`~/.local/share` (Linux); override with an
 absolute `LLMIDE_DESKTOP_DATA_DIR`. It deliberately does not follow the bundle identifier
-(`app_data_dir()` would move when the PoC identifier changes) and does not collide with the Mac
-app's `llm-ide/system`. The core runs with `LLMIDE_DATA_DIR` and `LLMIDE_DB_PATH` both set to
+(`app_data_dir()` would move if the identifier changed) and does not collide with the legacy
+Mac app's `llm-ide/system`. The core runs with `LLMIDE_DATA_DIR` and `LLMIDE_DB_PATH` both set to
 `<data>/core` / `<data>/core/data.db`; the explicit DB path makes the server's repo-kb to
 data-dir boot migration a no-op, so a run from a checkout can never MOVE the live `kb/data.db`.
 See [docs/how-to/desktop-core-lifecycle.md](../docs/how-to/desktop-core-lifecycle.md) for the
-import path from the Mac app.
+one-time import from the legacy Mac app's data.
 
 **Environment.** The child gets `env_clear()` plus an allowlist (`core_env.rs`: HOME/USER,
 locale, temp dirs, Windows profile vars, proxy and CA variables, `LLMIDE_CLAUDE_PATH`,
@@ -190,7 +139,7 @@ folder, and refused if too broad: a Rust mirror of `isTooBroadRoot` +
 volumes, other users' homes, temp dirs, Documents/Desktop/Downloads themselves,
 Windows drive/Users/Windows/Program Files, UNC share roots). Keep the two lists in
 step. The accepted root is the one `read_graph_file` uses (`graph_file::project_root`
-prefers it over the `LLMIDE_POC_*` env fallbacks). The Node sidecar is spawned without a
+prefers it over the `LLMIDE_POC_*` env fallbacks (debug builds only)). The Node sidecar is spawned without a
 workspace env today, so it does not yet follow the active root; `project::active_root()`
 is the hook for that. Recent projects: at most 10 paths in
 `<app data dir>/recent-projects.json` (no secrets), re-validated on every load.
@@ -244,7 +193,7 @@ spawned); a change applies at the NEXT start and `restartNeeded` says so. What e
   environment cannot turn them on; an adopted core keeps its own.
 - `terminal` off removes `terminal` from the host's Terminal gate and from the `LLMIDE_FEATURES` the core gets
   (the explicit list of every other feature; `FEATURE_KEYS` in `prefs.rs` is pinned to `config.mjs` by a test).
-- `ltaMode` is not read by the core (in the Mac app it is a UserDefaults key too): the host's chat archive uses it
+- `ltaMode` is not read by the core: the host's chat archive uses it
   (`ArchivePolicy`): off = no quit archive and the start sweep only forwards pending deletes; shadow = verify and
   record receipts, never purge; on = the full verify, receipt, purge.
 - `theme` is mirrored from the webview and used at boot only if the webview's own storage lost the choice.
@@ -268,16 +217,15 @@ fires once, so a tab reads "(exited)" at once.
 
 ## macOS app build (`scripts/build-desktop-mac.sh`)
 
-`scripts/build-desktop-mac.sh [--dmg] [--skip-checks] [--no-smoke] [--verbose] [--rebuild]` builds `LLM-IDE.app` for this Mac. Steps, each
+`scripts/build-desktop-mac.sh [--dmg] [--skip-checks] [--no-smoke] [--verbose] [--rebuild] [--no-server-bundle] [--install]` builds `LLM-IDE.app` for this Mac. Steps, each
 idempotent: `npm ci` in `ui/kit`, `desktop` and `graph-kit/web` when their lockfile is newer; `stage-core.mjs --target <host>` with
 `LLMIDE_STAGE_RELEASE=1` (pinned, hash-checked official Node, production deps, no SDK `claude` binary, staged-tree
 verifier); `check:security`; `tauri build --bundles app` (runs `npm run build` itself); ad-hoc `codesign --force
 --deep --sign -` then `codesign --verify --deep --strict`; `scripts/verify-bundle.mjs` (layout, node present and
 executable, `server.mjs`, no `claude` executable or SDK package, no `.db` / `.pre-move` / secret files via the
-staged-tree verifier run on the bundle's own copy, Info.plist: `CFBundleIdentifier` `com.llmide.desktop`
-(distinct from the Swift app's `com.llmide.macapp`), `CFBundleName` `LLM-IDE`, the three folder usage
+staged-tree verifier run on the bundle's own copy, Info.plist: `CFBundleIdentifier` `com.llmide.desktop`, `CFBundleName` `LLM-IDE`, the three folder usage
 descriptions); `smoke-core.mjs` against the core inside the app (`LLMIDE_CORE_DIR`); optional `.dmg` with
-`hdiutil` (no Finder scripting, so it works headless). Output:
+`hdiutil` (no Finder scripting, so it works headless). `--no-server-bundle` skips the Linux SSH server bundle step (also `LLMIDE_SKIP_SERVER_BUNDLE`, see the script header); `--install` replaces `/Applications/LLM-IDE.app` after a successful build and refuses while that app is running. Output:
 `desktop/src-tauri/target/release/bundle/macos/LLM-IDE.app`. It never launches the app.
 
 Output and log: each step prints one line (plus up to 5 `warning` lines the step logged); the full output goes to
@@ -318,10 +266,10 @@ Five small host commands, each with its own `allow-*` grant (no opener, dialog, 
   - `git_stash_push(message, include_untracked)` (`allow-git-stash-push`): no paths; `-u` never `--all` (ignored files stay); the only call that turns off `GIT_LITERAL_PATHSPECS` (`Opts.glob_pathspecs`), because `-u` silently skips untracked files under it.
   - `git_stash_apply(index, hash)` / `git_stash_pop(index, hash)` / `git_stash_drop(index, hash)` (`allow-git-stash-apply` / `-pop` / `-drop`): the entry must still be at `index` with that commit, checked before and after the dialog (`changed` otherwise); pop and drop ask natively; conflicts are left in git's state and reported plainly.
 - **Source Control: merge, amend, discard all** (`git_scm.rs`, local only, same runner and native dialog guard as above):
-  - `git_merge(req: {name, mode?})` (`allow-git-merge`): merges a local branch into the current one. `mode` is `ff` (default: fast-forward when git can, as the Mac's plain merge) or `no_ff`. Refuses `dirty` (any uncommitted or untracked entry, with the count), an operation in progress (`in_progress`), a detached HEAD, the current branch, a branch already contained (`up_to_date`), a missing identity (`identity_missing`, before the dialog). The dialog names both branches and whether it fast-forwards or creates a merge commit; both tips are re-checked after it (`changed`). Returns `{status:'merged', hash, fast_forward}` or `{status:'conflicts', paths, truncated}` (200 paths); on conflicts git's merge state stays in place. Hooks never run, signing is off, the identity comes from the user's git config.
+  - `git_merge(req: {name, mode?})` (`allow-git-merge`): merges a local branch into the current one. `mode` is `ff` (default: fast-forward when git can) or `no_ff`. Refuses `dirty` (any uncommitted or untracked entry, with the count), an operation in progress (`in_progress`), a detached HEAD, the current branch, a branch already contained (`up_to_date`), a missing identity (`identity_missing`, before the dialog). The dialog names both branches and whether it fast-forwards or creates a merge commit; both tips are re-checked after it (`changed`). Returns `{status:'merged', hash, fast_forward}` or `{status:'conflicts', paths, truncated}` (200 paths); on conflicts git's merge state stays in place. Hooks never run, signing is off, the identity comes from the user's git config.
   - `git_merge_abort()` (`allow-git-merge-abort`): only when `MERGE_HEAD` exists (`not_in_progress` otherwise); native confirm, because the files go back to their pre-merge state.
   - `git_commit_amend(req: {message?, force})` (`allow-git-commit-amend`): amends HEAD with the staged changes and an optional message (64 KB, blank keeps the old one; `nothing_to_amend` when neither). `no_commits`, `in_progress`, unmerged files refused. A commit reachable from a remote-tracking ref returns `already_pushed` unless `force` is sent; that second call shows a native dialog that says the commit is on a remote and a later push needs a force push. The author is kept, the committer is the user, nothing is signed. The dialog names the commit (short hash and subject); the HEAD and staged list are re-checked after it (`changed`).
-  - `git_discard_all(req: {include_untracked})` (`allow-git-discard-all`): resets tracked paths to HEAD, staged and unstaged, as two `git restore` calls (unstage first, so a staged new file is left on disk as untracked, never deleted by git). With `include_untracked` the untracked FILES (listed one by one with `ls-files --others --exclude-standard`, so an ignored file inside an untracked folder and a nested repository at any depth stay; folders themselves stay) and staged new, renamed or intent-to-add files, once unstaged, go to the Trash through `delete_with`/`OsTrash`, never `git clean`, never ignored files (a force-added ignored file stays, as on the Mac). Only the repository's own ignore rules apply: the runner does not read the user's global excludes file. Refuses `no_commits`, `in_progress`, `conflict`, `nothing_to_discard`, `too_many` (more than 2,000 items, checked before the dialog), and a submodule with changes. Symlinks, nested repositories and names with control characters are left in place and counted in `skipped`; a refusing Trash does the same. The dialog states the counts and the Trash choice; the plan and every affected file's fingerprint are checked again after it (`changed_since_confirm`).
+  - `git_discard_all(req: {include_untracked})` (`allow-git-discard-all`): resets tracked paths to HEAD, staged and unstaged, as two `git restore` calls (unstage first, so a staged new file is left on disk as untracked, never deleted by git). With `include_untracked` the untracked FILES (listed one by one with `ls-files --others --exclude-standard`, so an ignored file inside an untracked folder and a nested repository at any depth stay; folders themselves stay) and staged new, renamed or intent-to-add files, once unstaged, go to the Trash through `delete_with`/`OsTrash`, never `git clean`, never ignored files (a force-added ignored file stays). Only the repository's own ignore rules apply: the runner does not read the user's global excludes file. Refuses `no_commits`, `in_progress`, `conflict`, `nothing_to_discard`, `too_many` (more than 2,000 items, checked before the dialog), and a submodule with changes. Symlinks, nested repositories and names with control characters are left in place and counted in `skipped`; a refusing Trash does the same. The dialog states the counts and the Trash choice; the plan and every affected file's fingerprint are checked again after it (`changed_since_confirm`).
 - **No clipboard command.** `navigator.clipboard` works in the Tauri webview; adding `arboard` would add a native dependency for no gain.
 
 Not verified: any of the dialogs in a real window (macOS, Windows or Linux), the Windows and Linux opener invocations (unit-tested as argument lists only), Windows `seek_read` and the `\\?\` stripping, and that Return/Esc pick Cancel on every rfd backend (macOS NSAlert default is the first button; GTK/portal and Windows not run).
@@ -330,10 +278,10 @@ Not verified: any of the dialogs in a real window (macOS, Windows or Linux), the
 
 An independent review of the Tauri host drove these changes (all covered by tests; none of the GUI paths was run in a window here).
 
-- **Terminal is gated in the host** (`pty.rs`). `pty_spawn`/`pty_write` need (1) the Terminal feature enabled in the host's own `LLMIDE_FEATURES` (unset/empty = all, same rule as the Mac app and server; the key is `terminal`), and (2) the user's approval in a native confirm dialog (`rfd`, run by the host, default deny) once per page load. A "No" is remembered until the page reloads; a reload or window close revokes consent and kills every shell. The shell runs with a scrubbed environment (no `LLMIDE_*`, `MEETNOTES_*`, `ANTHROPIC_*`, provider keys, or any variable named like a secret) and starts in the active project root (else `$HOME`; the repo root only in debug builds).
+- **Terminal is gated in the host** (`pty.rs`). `pty_spawn`/`pty_write` need (1) the Terminal feature enabled in the host's own `LLMIDE_FEATURES` (unset/empty = all, same rule as the server; the key is `terminal`), and (2) the user's approval in a native confirm dialog (`rfd`, run by the host, default deny) once per page load. A "No" is remembered until the page reloads; a reload or window close revokes consent and kills every shell. The shell runs with a scrubbed environment (no `LLMIDE_*`, `MEETNOTES_*`, `ANTHROPIC_*`, provider keys, or any variable named like a secret) and starts in the active project root (else `$HOME`; the repo root only in debug builds).
 - **Core identity** (`core_host.rs`). A spawned server gets a per-launch random nonce (`LLMIDE_CORE_NONCE`, 32 bytes hex) and echoes it as the `x-llmide-nonce` header on `/health` (additive; the JSON body and schema are unchanged, no API version bump). The host never trusts a /health that lacks the nonce (a squatter on the port is rejected), tries ports 3456..3459, skips busy ones, and never follows HTTP redirects. A foreign `:3456` server is not adopted (the release CSP `connect-src` allows 3456-3459 and the trust gate refuses credentials to unverified cores, so adopting it made every request fail as "Cannot reach the core."); the host reports it additively as `core_status.foreign_core {port, detected, pid?, command?, notice}` (best-effort `/usr/sbin/lsof -nP -iTCP:3456 -sTCP:LISTEN -Fpc`, scrubbed env, 2 s budget, never any signal), and if all of 3456..3459 are busy the state is `failed` with `error_code: "ports_busy"` and `ports_tried`. The shell shows plain-language hints with a text-only command to copy and decorates NETWORK errors with the core status (`describeCoreError` in `ui/screens/shell/index.ts`). An **adopted** `:3456` server (opt-in) cannot be verified (nothing shares a secret with it): `core_status` reports `trust: "adopted_unverified"` plus a `notice`, the status bar shows "adopted (unverified)", and the host sends it nothing credential-bearing. A same-user proof (a nonce file written by a server the host did not spawn) would need a server-side writer and is not built.
-- **Command-bus host proof** (`host_approval.rs`, `host_bus_proof`; review finding H1). The `/health` nonce above is identity only: it is served unauthenticated, so it is never a credential. The desktop class on the command bus is proven by a SEPARATE secret, `proof = hex(HMAC-SHA256(approval_key, "bus-host-proof/v1"))`, derived from the per-launch `LLMIDE_HOST_APPROVAL_KEY`. The host command `host_bus_proof()` returns it to the main window only (label check, one capability entry `allow-host-bus-proof`) and only while the core is `ready` and `spawned` (else `null`). The shell (`ui/screens/shell/bus-proof.ts`) keeps it in memory, and the core client (`core.ts`, option `hostProof`) adds `x-llmide-client: desktop-ui` and `x-llmide-host-nonce: <proof>` to authenticated requests of a trusted core only (never `auth: false` routes, never an adopted core). It is a bearer secret equal in power to the Bypass key for bus approvals (approve, deny, list approval nonces, enable kinds): treat like a password. With `LLMIDE_HOST_APPROVAL_KEY` unset the core lets nobody prove host. The Swift host must compute the same HMAC (spec: `docs/spec/command-bus.md` section 1.4).
-- **Private state.** The spawned core's DB lives in `<app data dir>/core/poc.db` (dir created 0700, symlink and foreign-owner refused), not under the temp dir. `recent-projects.json`, `tray-settings.json` and `repo-config.json` (the saved repository list, no tokens) are bounded, written atomically with mode 0600. A lock file (`instance.lock`, `flock`) allows one app instance per data dir so two first-run instances cannot overwrite the keychain secrets.
+- **Command-bus host proof** (`host_approval.rs`, `host_bus_proof`; review finding H1). The `/health` nonce above is identity only: it is served unauthenticated, so it is never a credential. The desktop class on the command bus is proven by a SEPARATE secret, `proof = hex(HMAC-SHA256(approval_key, "bus-host-proof/v1"))`, derived from the per-launch `LLMIDE_HOST_APPROVAL_KEY`. The host command `host_bus_proof()` returns it to the main window only (label check, one capability entry `allow-host-bus-proof`) and only while the core is `ready` and `spawned` (else `null`). The shell (`ui/screens/shell/bus-proof.ts`) keeps it in memory, and the core client (`core.ts`, option `hostProof`) adds `x-llmide-client: desktop-ui` and `x-llmide-host-nonce: <proof>` to authenticated requests of a trusted core only (never `auth: false` routes, never an adopted core). It is a bearer secret equal in power to the Bypass key for bus approvals (approve, deny, list approval nonces, enable kinds): treat like a password. With `LLMIDE_HOST_APPROVAL_KEY` unset the core lets nobody prove host. Spec: `docs/spec/command-bus.md` section 1.4.
+- **Private state.** The spawned core's DB lives in `<app data dir>/core/data.db` (dir created 0700, symlink and foreign-owner refused), not under the temp dir. `recent-projects.json`, `tray-settings.json` and `repo-config.json` (the saved repository list, no tokens) are bounded, written atomically with mode 0600. A lock file (`instance.lock`, `flock`) allows one app instance per data dir so two first-run instances cannot overwrite the keychain secrets.
 - **Errors.** `core_status.error` is a fixed message; the last core output, with secrets and long opaque tokens redacted, goes to `<app data dir>/core.log` (0600) only.
 - **Graph read.** `read_graph_file` opens the file once (`O_NOFOLLOW`), checks the real path from the descriptor (`F_GETPATH` / `/proc/self/fd`) is still `<root>/**/graph.json`, `fstat`s that descriptor and reads from it (32 MB cap); the root is re-checked against the too-broad list every call. Release builds have no env/default root fallback: nothing is readable until a project is opened.
 - **Webview.** CSP adds `base-uri/form-action/object-src/frame-ancestors 'none'`, `freezePrototype` is on, and the dev server origins moved to `devCsp` (the release CSP's only `127.0.0.1` entries are the core's ports 3456-3459 in `connect-src`, which `scripts/check-csp.test.mjs` pins; it has no dev-server origin). A navigation guard plugin blocks any navigation off the app's own origin. `freezePrototype` can break a library that mutates built-in prototypes; if a GUI run shows that, fix the library, do not drop the flag. **Monaco does exactly that** (it assigns `toString` on plain namespace objects in `keyCodes.js`, `severity.js`, `markers.js`, `instantiation.js` and `InlineSuggestAlternativeAction.js`, which throws under a frozen `Object.prototype` and left the Explorer with "The editor could not load"). The fix is `desktop/scripts/monaco-freeze-patch.ts`, applied by a Vite/esbuild transform in `vite.config.ts`: those five assignments become `Object.defineProperty(...)`. `scripts/monaco-freeze-patch.test.mjs` reads the installed Monaco files and fails if an upgrade adds another assignment.
@@ -350,8 +298,7 @@ Threat model: a compromised webview (XSS through model output) that holds the `m
 - **Git config is an allowlist, not a denylist (F1).** `git_config.rs` refuses the repo config unless every byte is understood: no BOM, valid UTF-8, no NUL / bare CR, no line continuation, no dotted sections, only `core` (plain data keys), `extensions.objectformat`, `user.name/email`, `remote.*` (url/pushurl/fetch/push/tagopt/prune), `branch.*`, `submodule.*` (url/active only), and a few `pull`/`push`/`fetch`/`init`/`commit.gpgsign` keys. So `filter.*`, `diff.*`, `merge.*`, `credential.*`, `alias.*`, `include*`, `url.*`, `http.*`, `gpg.*`, `protocol.*`, `core.fsmonitor/hooksPath/sshCommand/pager/editor/gitProxy/worktree`, `extensions.worktreeConfig` all make the repo `untrusted_repo_config`. `config.worktree` is scanned too. A `.git` FILE must point inside the project, or be a real linked worktree (its `gitdir` back-pointer names this folder; the common dir config is scanned), or a submodule git dir whose `core.worktree` is exactly this folder. The runner adds `-c submodule.recurse=false -c protocol.allow=never -c status.submoduleSummary=false -c maintenance.auto=false -c gc.auto=0 -c core.attributesFile=/dev/null -c diff.ignoreSubmodules=dirty` and `--ignore-submodules=dirty` on status, so git never starts a `status` inside a submodule (which would read the submodule's own config). User-visible: a repo whose local config has an alias/credential/http/etc. section is now shown as untrusted until reviewed outside the app (previously only program-running keys).
 - **Terminal consent (F2).** The native dialog is Cancel-first (`confirm::ask`, button order covered by a test) instead of rfd Yes/No (Return used to grant). The approval expires after 30 minutes (then the next spawn asks again, and typing into an already open terminal is refused until a new approval), and an answer to a dialog opened for an older page load is discarded.
 - **Host-signed approvals for Bypass (F3), host half only.** `bypass_confirm` stays a bool and stays advisory. New `bypass_confirm_signed(chatId, summary?) -> string | null` (review finding M2: format v2, bound to the chat) runs the same Cancel-first dialog and, on accept, returns a 60 s single-use token `v2.<expiry_ms>.<nonce>.<mac>`, `mac = HMAC-SHA256(key, "llmide-host-approval/v2|bypass:<chatId>|<expiry_ms>|<nonce>")`; an invalid chat id (`[A-Za-z0-9_.:-]{1,128}`) is refused before the dialog. The core also requires `x-llmide-client: desktop-ui` plus the bus host proof on the Bypass path (an absent client header no longer passes), and accepts the old v1 token only with `LLMIDE_HOST_APPROVAL_COMPAT=1` (default off) (`host_approval.rs`; HMAC checked against the RFC 4231 vectors). `key` is a per-launch random 32 bytes held in host memory and passed ONLY to the core this app spawns as `LLMIDE_HOST_APPROVAL_KEY` (hex; never to an adopted core or a terminal, redacted from the core log). **Enforced by the core (API 101).** When `LLMIDE_HOST_APPROVAL_KEY` is set, `POST /agent/v2/stream` with `permissionMode: "bypass"` and no valid `x-llmide-host-approval` header is `403 HOST_APPROVAL_REQUIRED` (constant-time MAC, `now < expiry <= now + 60 s + 5 s` skew, nonce remembered until expiry so a token works once; phone/extension/remote origins are capped at Ask regardless; an approved turn is audited `approvedBy: host`; `docs/spec/api-server.md` section 7g). So Bypass is enforced end to end now that the chat screen (`ui/screens/chat/bypass.ts`) sends a FRESH token from `bypass_confirm_signed` with the first Bypass turn after the user enables Bypass for a chat (the header `x-llmide-host-approval`). A valid token opens a per-chat grant in the core (30 minutes, keyed by user and chat, ended early by any turn of that chat that asks for another mode), so later messages need no new token; after expiry or a switch away and back the UI must mint another. The shell core client forwards only that header (allowlist plus the host token shape) and only to a trusted core. Not verified: the dialog and the real-core round trip in a real window. The token itself has no user or core-nonce binding (the key is per launch and per core); the user binding is in the core's grant.
-- **The Phase 0 spike/bench prototype is deleted (2026-12-08).** The `spike` cargo feature, `capabilities/spike.json`, the bench/override/replay/probe host commands, `LLMIDE_POC_AUTOBENCH` and `LLMIDE_INCLUDE_SPIKE` no longer exist; there is one handler list and one capability file, and `check-capabilities.mjs --product` runs the same checks (in `npm run build`, `npm run check:security:product` and `scripts/build-desktop-mac.sh`).
-- **Chat store (F4, F11, F14).** Deleting a chat asks in a native Cancel-first dialog (per chat; rate limited) and moves the file to `<sessions>/.deleted/<UUID>.<ts>.json` (private folder, 30 days, at most 500 copies) instead of removing it; the UI sees the error code `declined` when the user says no. `chat_save` in replace mode refuses a drop of more than half the messages of a chat with more than 4 messages (`truncation_needs_confirm`) unless it carries the one-time, 60 s, chat-bound token returned by `chat_confirm_truncate` after a native dialog. The archive purge now compares the FILE's mtime with the server's `updatedAt` (no tolerance; the header's `lastUsedAt` is page-writable and ignored) and refuses a file with fewer messages than the store has seen (`fewerMessagesThanSeen`); the digest format is unchanged (shared with the server and the Mac; it already length-prefixes role and content of every message and the count is sent with it). In the Mac app's shared folder an unparseable file is reported (`unreadable`) and never moved; in the app's own folder quarantine is capped at 200 files. A corrupt or oversized `pending-deletes.json` is left in place, a copy is set aside once, and saves/deletes fail with `pending_corrupt` until it is fixed. Chat files are opened `O_NONBLOCK|O_NOFOLLOW` and must be regular (a FIFO cannot hang the reader); a lock whose owner has no readable start time is honoured for 10 minutes; tombstone attempts stop counting at 1000. User ids may not end in `.` or be Windows device names, per-user folders differing only by case are refused, and chat files with no `ownerUserId` are visible only to the first user who opened the store (`unowned-claim.json`; the Mac instead shows them to whoever is signed in until its explicit "Claim" action).
+- **Chat store (F4, F11, F14).** Deleting a chat asks in a native Cancel-first dialog (per chat; rate limited) and moves the file to `<sessions>/.deleted/<UUID>.<ts>.json` (private folder, 30 days, at most 500 copies) instead of removing it; the UI sees the error code `declined` when the user says no. `chat_save` in replace mode refuses a drop of more than half the messages of a chat with more than 4 messages (`truncation_needs_confirm`) unless it carries the one-time, 60 s, chat-bound token returned by `chat_confirm_truncate` after a native dialog. The archive purge now compares the FILE's mtime with the server's `updatedAt` (no tolerance; the header's `lastUsedAt` is page-writable and ignored) and refuses a file with fewer messages than the store has seen (`fewerMessagesThanSeen`); the digest format is unchanged (shared with the server; it already length-prefixes role and content of every message and the count is sent with it). An unparseable file in a shared legacy folder is reported (`unreadable`) and never moved; in the app's own folder quarantine is capped at 200 files. A corrupt or oversized `pending-deletes.json` is left in place, a copy is set aside once, and saves/deletes fail with `pending_corrupt` until it is fixed. Chat files are opened `O_NONBLOCK|O_NOFOLLOW` and must be regular (a FIFO cannot hang the reader); a lock whose owner has no readable start time is honoured for 10 minutes; tombstone attempts stop counting at 1000. User ids may not end in `.` or be Windows device names, per-user folders differing only by case are refused, and chat files with no `ownerUserId` are visible only to the first user who opened the store (`unowned-claim.json`).
 - **Chat token and core identity (F5).** `chat_bind_session` and the sweep/quit runs send the bearer token only to `CoreHost::verified_url()`: phase Ready, trust `spawned` (never `adopted_unverified`) and `/health` still echoing this launch's nonce, re-resolved at every use (a restarted core on another port is followed, a squatter is not).
 - **Origins (F6).** Navigation guard and the spawned core's CORS list are per OS: macOS/Linux `tauri://localhost` only, Windows `http(s)://tauri.localhost` only, never a port; the dev server only in debug builds.
 - **Removal (F9).** Every removal goes through `trash_guard::Trasher`: NSFileManager on macOS, a fixed-drive check on Windows (a drive without a Recycle Bin would make `FOF_ALLOWUNDO` delete permanently, so it is refused with `trash_unavailable`), and no permanent-delete fallback anywhere (tests inject a refusing trash). Not compiled or run on Windows here.
@@ -361,7 +308,7 @@ Threat model: a compromised webview (XSS through model output) that holds the `m
 ## Mermaid diagram renderer (optional, install on demand)
 
 Doc Gen and Visual show a ` ```mermaid ` fence as source text. The renderer (mermaid.min.js, 3.4 MB, MIT) is NOT shipped;
-the user can install it once from the fence itself. Same release and SHA-256 as the Mac app's pin.
+the user can install it once from the fence itself. Pinned release and SHA-256 below.
 
 Pin: `src-tauri/resources/mermaid.pin.json` (embedded with `include_str!`; the webview can not change it).
 Version `11.17.2`, `https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.min.js`, 3,572,661 bytes, SHA-256
@@ -395,7 +342,7 @@ image, style with `url()` other than `#id`, `href` other than `#fragment`, `on*`
 CSP (`tauri.conf.json`, release and dev): `script-src` gains exactly two hashes (the pinned runtime and the fixed boot
 script, `BOOT_JS` in `mermaid/frame.ts`), plus `frame-src about:` for srcdoc frames. A srcdoc frame inherits the app's CSP,
 so both policies must admit the scripts; neither allows `unsafe-inline`. `check-csp.test.mjs` pins both hashes (the boot hash
-is recomputed from the source) and that the pin matches the Mac app's. Bumping Mermaid means changing the pin
+is recomputed from the source) and the pin. Bumping Mermaid means changing the pin
 (`url`, `sha256`, `sha256_base64`, `bytes`) and the runtime hash in both CSP strings together; the test fails otherwise.
 
 Verified without a window: pre-filter, SVG sanitiser (many hostile fixtures), message protocol, srcdoc builder, the boot
@@ -450,7 +397,7 @@ Verification status: the connect path was run end to end against one Ubuntu 20.0
 
 ### Where the Linux bundle comes from
 
-- **Build:** `scripts/build-desktop-mac.sh` runs it as the step `Build the SSH server bundle` on every build (`--no-server-bundle` skips it). Run it alone with `node desktop/scripts/stage-hub-core.mjs [--out <absolute dir>] [--version <x.y.z>]` writes `llmide-core-<version>-linux-x64.tar.gz`, its `.sha256`, `VERSION` and `SHA256SUMS` to `desktop/hub-dist/` by default. It is not `desktop/dist/`, because that is Vite's output folder and every web build empties it. The bundle is the pinned Node 22 runtime plus the staged core, so the server needs neither Node nor a compiler.
+- **Build:** `scripts/build-desktop-mac.sh` runs it as the step `Build the SSH server bundle` on every build (`--no-server-bundle` skips it). Run alone, `node desktop/scripts/stage-hub-core.mjs [--out <absolute dir>] [--version <x.y.z>]` writes `llmide-core-<version>-linux-x64.tar.gz`, its `.sha256`, `VERSION` and `SHA256SUMS` to `desktop/hub-dist/` by default. It is not `desktop/dist/`, because that is Vite's output folder and every web build empties it. The bundle is the pinned Node 22 runtime plus the staged core, so the server needs neither Node nor a compiler.
 - **Compat build:** PROBE reports the server's glibc version (`__LLMIDE_GLIBC__`, from `getconf GNU_LIBC_VERSION`). The app refuses to upload the standard bundle to a server with an older glibc. The standard bundle's `better-sqlite3` prebuild needs glibc 2.34. Ubuntu 20.04 has glibc 2.31, so such servers need `llmide-core-<version>-linux-x64-compat.tar.gz`. It is built by the manual workflow `.github/workflows/sqlite-linux-compat.yml` (a `manylinux_2_28` container, glibc 2.28), downloaded, and committed under `desktop/compat/` as `better-sqlite3-<locked version>-linux-x64-glibc2.28.node` with its `.sha256` (a developer can instead stage a download in the ignored `desktop/hub-dist/compat/`). The staging finds the release copy first, then the hub-dist copy, only when its version matches the lockfile. `--compat-sqlite <absolute file>` still names any other place. The module is accepted only when its SHA-256 matches the published `.sha256` (`desktop/scripts/sqlite-compat.mjs`).
 - **Lookup:** `ssh_cmds::bundle_in` looks in the app's resource folder, `hub/`, for the compat name first and then the plain name. Then `ssh_session::bundle_for` honours `LLMIDE_HUB_BUNDLE` (an existing file wins over any search) and searches the repository root (`core_host::repo_root()`, env `LLMIDE_REPO_ROOT`), so the answer does not depend on the working directory. The folders are `desktop/resources/hub/`, `desktop/hub-dist/` and, for one release, the old `desktop/dist/hub/`. The compat name is tried first in every folder. The hub deploy (`remote_deploy::bundle_path`) uses the same folders with the plain name only.
 - **In the app:** `desktop/src-tauri/tauri.conf.json` ships only `../resources/core` as a resource, but `scripts/build-desktop-mac.sh` copies this version's bundles from `desktop/hub-dist/` into `Contents/Resources/hub/` before signing (its summary line names the bundle, its size and whether it has the Ubuntu 20.04 module), so an app copied to `/Applications` can use SSH mode. A Tauri build without that script (Windows, Linux, `npm run tauri build`) has no bundle inside, and the app does not download one; it is then found only in a development checkout. Shipping it in the installer or downloading it is a later decision, to be made once the bundle size is measured. A build without the bundle refuses Connect with `This build has no Linux server bundle.`

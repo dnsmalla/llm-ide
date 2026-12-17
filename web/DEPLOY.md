@@ -25,9 +25,7 @@ do not open plaintext `http://0.0.0.0` to a network.
 
 Keep the Node server on loopback and let Caddy own DNS, certificates and HTTPS.
 The bundle is static, so any static host works; the CSP header below must be
-sent by the proxy or the server. The two MEGA hosts in `connect-src` are for offline sync; MEGA's
-transfer hosts (`*.userstorage.mega.co.nz`) are not yet confirmed to allow browser
-(CORS) access — see README "Offline sync" before relying on the browser tier. `https://api.box.com https://upload.box.com https://*.boxcloud.com` are for the Box sync store, and the PWA origin must be listed in the Box app's CORS domains. The four Box/GitLab hosts are for reading documents and code at the source. `https://llm-ide.com` is the own sync server (`/sync/`, deploy/vps/sync-sftp.md); if you run your sync server on another host, put that host here instead, in all three places.
+sent by the proxy or the server. The allowed `connect-src` hosts (MEGA and Box sync, Box/GitLab reads, the own sync server) are defined in `web/vite.config.ts` (`CSP`). Copy that value into the header below, and if you run your sync server on another host, change it there too. The MEGA transfer hosts are not yet confirmed to allow browser (CORS) access (see README "Offline sync"), and the PWA origin must be listed in the Box app's CORS domains.
 
 ```caddyfile
 web.example.com {
@@ -59,7 +57,7 @@ Then:
    The Host API TLS listener uses a self-signed identity; the browser must trust
    it once. Chromium may also apply Private Network Access rules when the page
    is public HTTPS and the host is on the LAN/loopback.
-3. Open the domain and pair with the PIN from **Settings → Host API pairing**.
+3. Open the domain and pair with the PIN from **Settings → Phone and browser → Live Chat pairing**.
 
 ## Direct TLS without a proxy
 

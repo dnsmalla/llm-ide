@@ -1,10 +1,13 @@
 ---
 title: "0011. Use a fenced TOOL_CALL convention over the Claude CLI, not native tool_use"
-status: accepted
+status: superseded
 date: 2026-05-19
 ---
 
 # 0011. Use a fenced TOOL_CALL convention over the Claude CLI
+
+
+> **Superseded:** the text-fence loop this ADR describes (`runtime/loop.mjs`, `fence.mjs`) and `POST /code-assist` were removed; chat runs on the Agent SDK engine or the provider adapter (see `schema/agent-v2/SCHEMA.md`).
 
 ## Context
 

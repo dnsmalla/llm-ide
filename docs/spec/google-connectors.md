@@ -1,6 +1,6 @@
 ---
 title: Google connectors (Gmail, Calendar, Drive) — spec
-status: draft
+status: stable
 ---
 
 This page records the Google connectors as built on 2026-10-31 (API 103, migration 0059): slices G0 to G3 of the Google connectors plan (no longer in the repo). Everything cites code. What was never run against a real Google account is listed in section 12 and is **unverified**.

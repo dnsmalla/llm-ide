@@ -24,7 +24,7 @@ scheme.
 
 | # | Check | Expected |
 |---|---|---|
-| H1 | Fresh pair by QR scan (desktop Settings → Mobile Control → Pair a phone or web client) | Status Live; Keychain holds `host-api-token` and the pinned `h1fp`; the PIN is gone; the desktop lists the phone under Paired devices |
+| H1 | Fresh pair by QR scan (desktop Settings → Phone and browser → Pair a phone or web client) | Status Live; Keychain holds `host-api-token` and the pinned `h1fp`; the PIN is gone; the desktop lists the phone under Paired devices |
 | H2 | Send, Stop, clear history, answer a question, Allow once or Deny a tool prompt | Each works; the reply streams into the Chat tab; no status lines during the turn |
 | H3 | Quit the desktop, then start it again | The phone shows "Couldn't reach the desktop. Retrying…", backs off, and reconnects by token |
 | H4 | Background the app for 1 minute, then return | It reconnects by token and the transcript reloads |

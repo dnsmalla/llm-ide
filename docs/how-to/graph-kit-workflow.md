@@ -1,3 +1,8 @@
+---
+title: "Change graph-kit and ship it to llm-ide"
+applies_to: desktop
+---
+
 # Change graph-kit and ship it to llm-ide
 
 graph-kit is a separate repository, `github.com/dnsmalla/graph-kit`. It is the
@@ -5,16 +10,14 @@ graph system (GraphCore, GraphKit, the TypeScript CLI, the Rust OS core and the
 System page's web package), and llm-ide is only one consumer. The user
 decided on 2026-10-28 that it stays separate, so that other consumers can reuse
 it. The cost is that a graph-kit change is two commits, one in each repository.
-This page is the procedure. The reasoning behind the pins is in
-[`docs/kits/graph-kit.md`](../kits/graph-kit.md) §4.
+This page is the procedure.
 
 ## The pin
 
 llm-ide uses one graph-kit commit: the submodule gitlink of `graph-kit/` in the
 llm-ide index. The desktop build (a Vite alias to `graph-kit/web`), the core
 staging (`graph-kit/bin/graph-kit.js`), the vendored layout WASM, the graph gates
-and the CI checkouts all read that checkout. (The Swift Mac app's
-`Package.swift`/`Package.resolved` pins were removed with the Mac app.)
+and the CI checkouts all read that checkout.
 
 `make graphkit-pin-check` verifies that the gitlink exists and warns when the
 checkout is at another commit. It runs offline inside `make regression`. With
@@ -31,7 +34,7 @@ passes locally and fails on every other machine and in CI.
 ## Iterate without pushing
 
 1. Edit `graph-kit`. Run its own gates there, for example
-   `swift run -c release graph-layout-lab` and `node scripts/conformance-memory.mjs`
+   `swift run -c release graph-layout-lab` and `node scripts/conformance-memory.mjs` (both from `graph-kit/`)
    (`make graph-gates` runs them).
 2. The desktop builds from the checkout directly, so `cd desktop && npm run dev`
    picks up a `graph-kit/web` change. A Rust layout-kernel change needs the WASM

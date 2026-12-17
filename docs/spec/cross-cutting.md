@@ -1,6 +1,6 @@
 ---
 title: Cross-cutting — spec
-status: draft
+status: stable
 ---
 
 # Cross-cutting — spec

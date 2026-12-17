@@ -74,23 +74,7 @@ Xcode is optional: it is needed for the iPhone app (a physical device), `make te
 ./setup.sh
 ```
 
-This ensures:
-
-- ✅ Node dependencies installed (`npm ci` in extension/)
-- ✅ Native modules rebuilt (better-sqlite3, etc.)
-- ✅ Claude CLI verified
-- ✅ Git hooks enabled
-- ✅ Submodules updated (graph-kit, loop-kit, .skills)
-- ✅ Desktop, ui/kit and graph-kit/web dependencies installed, and the desktop core staged
-
----
-
-## Why `npm ci` is needed
-
-- `node_modules/` is in `.gitignore` (correct practice)
-- Only `package-lock.json` is committed
-- `package-lock.json` tells `npm ci` what exact versions to download
-- Without running `npm ci`, you get: **"module not found"** errors
+It installs the Node dependencies, rebuilds native modules (better-sqlite3), verifies the Claude CLI, enables the git hooks, updates the submodules (graph-kit, loop-kit, .skills), installs the desktop, ui/kit and graph-kit/web dependencies and stages the desktop core.
 
 ---
 
@@ -173,6 +157,6 @@ chop (same job as rtk, little adoption).
 | Chrome extension not updating | `cd extension && npm run build`, refresh at `chrome://extensions`, then hard-reload the meeting tab (Cmd+Shift+R) |
 | "Load unpacked" fails: no `dist` folder | `extension/dist/` is gitignored: `cd extension && npm run build` first |
 | iPhone: Execute, Auto Tasks or Loop tabs missing | Restart the desktop core, then pair the phone again (a device paired earlier keeps its old grants) |
-| Settings or data lost after a pull | Your data is safe, a pull only changes code. Meetings and the KB live in the app data directory; user settings in `~/.llmide/` |
+| Settings or data lost after a pull | Your data is safe, a pull only changes code. Meetings and the KB live in the app data directory; user settings in the app data directory |
 
 If `./setup.sh` itself fails, read the ❌ lines it prints (each names the missing prerequisite), fix those, and run it again. It is safe to repeat.

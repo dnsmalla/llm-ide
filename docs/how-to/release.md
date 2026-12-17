@@ -1,8 +1,13 @@
+---
+title: "Cut a release"
+applies_to: all
+---
+
 # Cut a release
 
 How to ship a new llm-ide version. The extension zip is built and published
 automatically by CI on a `v*` tag push. The desktop app has its own release
-train (§3). (The Swift Mac app and its `mac-v*` train were removed 2026-11-06.)
+train (§3).
 
 ## 1. Prepare the version
 

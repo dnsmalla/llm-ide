@@ -20,9 +20,12 @@ different prompts and handler sets. Shared mechanism lives beside it:
 - `plan/` — the plan pipeline and execute guidance.
 - `tasks/` — session-task prompt injection and skill routing.
 - `skills/` — skill loader, registry and library.
+- `turn/` — per-turn kit: approval policy, tool roots, turn budget.
+- `extensions/` — installed extension (plugin) model: install, scan, gate, update.
 
-Mechanism is the folders above. Markdown never lives there; content is
-in `global/` and `internal/`. Code never lives there.
+Mechanism is the folders above. Prompt and tool-description Markdown lives in
+`global/` and `internal/` (the latter also holds the context-rendering code in
+`internal/context/`); the mechanism folders hold code, not prompts.
 
 Architecture explanation: [`docs/explanation/agent-tools.md`](../../docs/explanation/agent-tools.md)
 How to add a skill: [`docs/how-to/add-an-agent-skill.md`](../../docs/how-to/add-an-agent-skill.md)

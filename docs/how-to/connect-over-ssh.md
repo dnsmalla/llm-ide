@@ -312,7 +312,6 @@ reads and writes files, searches, watches for changes and shows **Changes** (git
 opens your login shell on the server, in the open folder. Each terminal tab is its own SSH session, so a
 tab keeps running while the file commands reconnect. The terminal closes when you disconnect, stop the server,
 uninstall, or switch to another server (see [Disconnect, stop and uninstall](#disconnect-stop-and-uninstall)).
-The terminal has not yet been run against a live server; see [Limits](#limits).
 
 When no approval is active, opening a terminal asks **Allow terminal access?**. Press **Allow terminal**. That
 approval lets new terminals open for 30 minutes. A terminal is a real shell with your server user's permissions.
@@ -555,14 +554,11 @@ What the phone can reach, in plain terms:
 
 ## Limits
 
-- **Verification.** Live against one Ubuntu 20.04 server: the connect path (password login, install, start,
-  forward, sign-up and sign-in, disconnect and reconnect), the Explorer's files, git status, search, watching,
-  and the recent-server list. Stop and uninstall were run through the Rust live harness. Not yet verified: the
-  server terminal, a full click-through of the app window, registering a project from the app window (the
-  folder picker's **Open** calls the server core's project registration), key install on a real account, and
-  Windows desktops. The live harness has not run yet against a server, so the project steps (New project, Paths,
-  Memory, Rebuild, register and install-skills, and a clone of `octocat/Hello-World` with no token) are not yet
-  verified on a live server. Loop on the server has not yet been run against a live server either.
+- **Verification.** The live check (`ssh_live::live_end_to_end`, 23 of 26 steps; details in `desktop/PACKAGING.md`)
+  passed on 2026-12-14 against an Ubuntu 24.04 container with key login: install, start, forward, owner sign-in,
+  reconnect, files, git, search, watch, new project, skills install, a public clone, stop and uninstall. Not
+  verified: the server terminal, Loop on the server, key install on a real account, a full click-through of the app
+  window, and Windows desktops.
 - **Non-empty folders are set up only on request.** Opening an empty server folder sets it up as a project. A folder
   that already has files is not written on open. It becomes a project only when you press Rebuild missing folders.
   A clone into it adds only `code/<name>`.
@@ -614,7 +610,7 @@ What the phone can reach, in plain terms:
   server has no network interface, so the listener does not start.
 - **Phone Talk after a server reboot.** The server core is down until the desktop connects again.
 - **Phone Talk on the iPhone.** Talk works only while the Talk tab is open. It does not work in the background or
-  on the lock screen. It has not yet been checked on a real iPhone with this computer shut down.
+  on the lock screen.
 
 The owner of the server core is created by the first connect (or is the first account registered). After that, further sign-ups are refused
 without an invite, and the sign-in screen stops offering sign-up. An invite from the owner still lets a

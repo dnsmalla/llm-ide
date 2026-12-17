@@ -1,6 +1,6 @@
 ---
 title: How to add an agent skill
-applies_to: server, extension, mac
+applies_to: server, extension
 ---
 
 # How to add an agent skill

@@ -1,3 +1,8 @@
+---
+title: "Assign team roles per project"
+applies_to: server
+---
+
 # Assign team roles per project
 
 Team Hub roles (`owner > admin > member > viewer`) can be scoped to a project. The decision and

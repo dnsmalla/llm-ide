@@ -1,3 +1,8 @@
+---
+title: "Configure GitHub & GitLab"
+applies_to: desktop, server
+---
+
 # Configure GitHub & GitLab
 
 LLM-IDE supports both GitHub and GitLab. Each provider has its own access token, and both can be saved at once. When both are saved, one is chosen as the **primary provider**, which Issues, Gantt and code workflows use.
@@ -290,7 +295,7 @@ The GitHub tab has no server field: it always uses `github.com`.
 - **Use fine-grained tokens** (GitHub) — Grant only needed permissions
 - **Revoke old tokens immediately** — Don't leave stale tokens active
 - **Use strong, unique tokens** — Don't reuse across tools
-- **Store tokens securely** — LLM-IDE keeps them in macOS Keychain
+- **Store tokens securely** — LLM-IDE keeps them in the operating system's credential store (see [desktop-secret-store.md](desktop-secret-store.md))
 - **Monitor token usage** — Check GitHub/GitLab logs for suspicious access
 
 ### ✗ Don't Do This

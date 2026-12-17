@@ -1,3 +1,8 @@
+---
+title: "Box sync setup"
+applies_to: server
+---
+
 # Box sync setup
 
 1. **What it does.** With the desktop off, the phone and web app read the last encrypted snapshot and queue chat prompts. Box holds ciphertext only.

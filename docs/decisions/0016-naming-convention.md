@@ -1,7 +1,10 @@
-# ADR 0016: Product naming convention
+---
+title: "ADR 0016: Product naming convention"
+status: accepted
+date: 2026-07-25
+---
 
-**Status:** Accepted  
-**Date:** 2026-07-25
+# ADR 0016: Product naming convention
 
 ## Context
 

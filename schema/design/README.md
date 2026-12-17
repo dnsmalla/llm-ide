@@ -15,10 +15,12 @@ Edit `tokens.json`, then run `make design-tokens`. `make contract-gates` runs
 `node scripts/gen-design-tokens.mjs --check` and fails while an output is stale.
 
 Colour values are `{"rgb":[r,g,b]}` (sRGB, 0..1) or `{"white":a}` / `{"black":a}`
-(`Color.white` / `Color.black` at opacity `a`).
+(white or black at opacity `a`). The generator turns them into the `--tok-*`
+custom properties that the extension, desktop and web UIs read.
 
-`textStyle` entries (`callout`, `caption`) follow the platform's text style, so
-they carry no fixed size in CSS; only their weight is emitted.
+`textStyle` entries (`callout`, `caption`) are mapped to a fixed pixel size by the
+generator (`TEXT_STYLE_PX`) in the kit CSS and carry no size in the extension CSS;
+only their weight is emitted there.
 
 Status, diff and gutter colours are not stored here: they map to the colour
 roles in code (for example `success` is `accent3`), so changing a role updates

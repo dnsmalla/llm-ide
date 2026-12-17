@@ -1,3 +1,8 @@
+---
+title: "Release the desktop app"
+applies_to: desktop
+---
+
 # Release the desktop app
 
 How to cut, check, publish and roll back a release of the Tauri desktop app (`desktop/`). It has its own
@@ -5,7 +10,7 @@ tag train, `desktop-vX.Y.Z`, separate from the extension (`v*`). The pipeline is
 `.github/workflows/desktop-release.yml`; the update channel is moved by `.github/workflows/desktop-promote.yml`.
 Decisions behind it: [desktop-signing-decisions.md](desktop-signing-decisions.md).
 
-Nothing here has run against real secrets yet. The first run is your first signed dry run (section 3).
+Tag releases `desktop-v0.1.0` to `desktop-v1.0.0` have been cut with this pipeline. Use a signed dry run (section 3) to check changes to it before tagging.
 
 ## 1. What ships
 

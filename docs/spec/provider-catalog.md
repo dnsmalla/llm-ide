@@ -1,6 +1,6 @@
 ---
 title: Provider catalog and multi-provider adapter — spec
-status: draft
+status: stable
 ---
 
 This is the contract for connecting non-Anthropic model providers (agent-kit K1 Phase 6, first half): the built-in catalog, per-user connections and keys, model listing with capability flags, tool-capable chat through a maintained library adapter, and opt-in cross-provider fallback. Server API version 90.

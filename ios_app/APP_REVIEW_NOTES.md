@@ -8,12 +8,12 @@ it short and keep it current when the app changes.
 
 ## What this app is
 
-LLM-IDE is a companion for the LLM-IDE desktop app. The iPhone app connects to *the user's own computer* over their local network and lets them chat with the coding agent
+LLM-IDE is a companion for the LLM-IDE desktop app. The iPhone app connects to *the user's own computer* (over their local network or their own Tailscale network) or to a server of their own that runs the LLM-IDE core (an SSH server, reached over Tailscale) and lets them chat with the coding agent
 running there, answer its questions, approve or deny its tool requests, and
 read their chat history and usage.
 
 There is no account, no sign-up, and no server operated by us. The phone talks
-only to the user's own computer and, if the user turns them on, to their own
+only to the user's own computer or their own server and, if the user turns them on, to their own
 sync storage and their own Box / GitLab accounts.
 
 ## Optional: sync with the desktop off
@@ -36,7 +36,7 @@ review desktop before submitting.
 
 | Permission | Why |
 |---|---|
-| Local Network | Connect to the desktop the user paired with, on their Wi‑Fi. |
+| Local Network | Connect to the desktop the user paired with, on their Wi‑Fi (a Tailscale address needs no local-network access). |
 | Camera | Scan the pairing and sync QR codes shown on the desktop. |
 | Microphone + Speech Recognition | Dictating a chat message instead of typing. Optional; transcription is on-device. |
 
@@ -59,7 +59,7 @@ relaxes ATS for internet hosts.
 ## Privacy
 
 No data is collected. Chat messages travel only between the phone and the
-user's own computer or their own sync storage; we operate no server and
+user's own computer, their own server or their own sync storage; we operate no server and
 receive nothing. The pairing token is stored in the Keychain; the desktop's
 address is stored in `UserDefaults`. This matches the bundled privacy manifest
 (`PrivacyInfo.xcprivacy`), which declares no tracking and no collected data

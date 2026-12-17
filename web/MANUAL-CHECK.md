@@ -11,8 +11,8 @@ LLMIDE_HOST_API_WEB_ORIGINS=http://127.0.0.1:5180 \
 npm --prefix desktop run tauri dev
 ```
 
-In the desktop app: **Settings → Host API pairing → Show pairing PIN**. Keep
-the six digits, port and fingerprint/URL on screen.
+In the desktop app: **Settings → Phone and browser → Live Chat pairing → Show pairing PIN**. Keep
+the six digits and the `ws://` URL on screen.
 
 ## 2. Build and serve the web client
 
@@ -47,14 +47,13 @@ Open <http://127.0.0.1:5180>.
 
 Run at a laptop width (at least 1100px) and again on an iPhone installed to the home screen (or a 390px-wide window).
 
-- [ ] At 900px or wider there is a left sidebar (Ask, Execute, Auto Tasks, Loop, History, Settings); below 900px it becomes a bottom tab bar
+- [ ] At 900px or wider there is a left sidebar (Ask, Execute, Workspace, Auto Tasks, Loop, History, Settings; the phone tab bar caps at five and moves the rest under More); below 900px it becomes a bottom tab bar
       that clears the home indicator. No horizontal scroll at 360px.
 - [ ] The active section is highlighted and read as the current page by a screen reader (aria-current). Tab reaches the nav, header and
       content in that order; **Skip to content** appears on the first Tab.
 - [ ] The URL hash follows the section (`#/ask`, `#/history`, `#/settings/sources`). Reload on each: you land on the same screen. Back and
       Forward move between sections. An unknown hash falls back to Ask.
-- [ ] Execute, Auto Tasks and Loop show their "coming next" page. Against a host without `read` (or without `tool_approvals`) those
-      sections are absent from the nav. Against a hub, nothing offline-sync shows in Settings.
+- [ ] Against a host without `read` (or without `chat`/`compose` for Execute) those sections are absent from the nav. Against a hub, nothing offline-sync shows in Settings.
 - [ ] The header shows the desktop name, the project picker and one pill: **Live**; **Reconnecting…** (stop the desktop); **Waiting for the desktop**
       (stop it mid-reply); the pill is announced when it changes. The offline copy page shows **Offline copy**.
 - [ ] Settings → Appearance: System, Dark, Light, Midnight each repaint at once. Reload: the choice is kept. System follows the device

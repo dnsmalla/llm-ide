@@ -67,7 +67,7 @@ published snapshot and queue requests that run when the desktop is back** (resea
    Revoking a device deletes its folder. Rotation needs no server.
 4. **Envelope crypto is the relay v1 format that passed review.** It is canonical encoding,
    AES-256-GCM, HKDF, ECDSA P1363, padding buckets and the signed ECDH wrap
-   (`schema/relay/v1`, `desktop/src-tauri/src/relay/crypto.rs`, `web/src/relay/crypto.ts`). It adds
+   (`schema/relay/v1`, `scripts/relay-reference.mjs`; the Rust and WebCrypto twins were removed with the relay). It adds
    three purposes: `snapshot`, `manifest` and `syncwrap` (`schema/sync/v1`).
 5. **Queued requests run at the relay design's fixed read-only ceiling.** That ceiling is relay D2 and
    section 5.2: `auto_read_only`, never Bypass, Ask resolves as deny, at-most-once delivery. In v1 the
@@ -75,10 +75,9 @@ published snapshot and queue requests that run when the desktop is back** (resea
 6. **Documents stay in Box and code in GitLab, and they are read at the source.** Phones and browsers
    call the Box and GitLab APIs directly with the user's own login. They are not copied into the sync.
    gitlab.com answers CORS for `api/v4` (checked 2026-11-05), so no proxy is needed for gitlab.com.
-7. **Public accounts are retired from the product path. The relay is parked.** `account-service/`
-   (passkeys, email links, desktop OAuth, device linking v1), `desktop/src-tauri/src/account_oauth.rs`
-   and the relay hub stay in the repository, off by default and not deployed as a product path. The
-   relay keeps its code and stays off. Host API v1 (PIN/QR pairing, pinned TLS) stays as the
+7. **Public accounts are retired from the product path. The relay is retired.** `account-service/`
+   (passkeys, email links, desktop OAuth, device linking v1), `account_oauth.rs` and the relay hub were
+   removed (see the 2026-11-06 update below; git history keeps them). Only the relay v1 byte format stays. Host API v1 (PIN/QR pairing, pinned TLS) stays as the
    "desktop on" path, and the only path that gives the phone live AI.
 
 ### Ruling: the own-server adapter comes before Box
@@ -109,7 +108,7 @@ design keep the approved name.
 
 | Earlier text | Change |
 |---|---|
-| ADR 0019 decision 1 (public accounts at `account-service/`) | Withdrawn from the product path; code kept, service off. |
+| ADR 0019 decision 1 (public accounts at `account-service/`) | Withdrawn; the code was later removed. |
 | ADR 0019 decision 4 (email + passkey sign-in) | Withdrawn; nobody signs in anywhere except to their own storage. |
 | ADR 0019 decision 5 (pending device + commitment SAS + relay wrap) | Replaced by the pairing QR carrying the desktop signing-key fingerprint and a one-time enrollment secret; the signed `syncwrap` lands in the device's own folder. |
 | ADR 0019 decision 6 (desktop OAuth sign-in, one outbound relay connection) | Withdrawn: the desktop has no login. It does a one-time storage setup: an SSH key, the Box connector, or a MEGA session. |

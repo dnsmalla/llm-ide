@@ -20,8 +20,9 @@ read-only OAuth scopes; that path never touches the desktop.
 
 ## Prerequisites
 
-- The LLM-IDE desktop app running, with Host API TLS on: start it with `LLMIDE_HOST_API_TLS=1` (off by
-  default until the product-stage decision, UN-108).
+- The LLM-IDE desktop app running, with the pairing listener on: **Settings → Phone and browser → Host API → Serve the
+  pairing listener (TLS)**. It is off by default and applies at the next core start (`host_api_tls` in
+  `desktop/src-tauri/src/prefs.rs`).
 - iPhone on the same Wi-Fi as the desktop, or Tailscale on both.
 - iOS app built from `ios_app/` (Xcode → run on device).
 - iPhone permissions: **Camera** (scan the QR codes), **Local Network** (reach the desktop on your Wi-Fi; iOS
@@ -29,7 +30,7 @@ read-only OAuth scopes; that path never touches the desktop.
 
 ## Pair with the desktop
 
-1. On the desktop: **Settings → Mobile Control → Pair a phone or web client → Show pairing PIN**. The card
+1. On the desktop: **Settings → Phone and browser → Live Chat pairing → Show pairing PIN**. The card
    shows a one-use PIN (10 minutes), the endpoint, the certificate fingerprint and a QR code.
 2. On the iPhone: **Scan QR Code** on the first screen. The QR is
    `llmide://pair?ip=…&pin=…&h1port=…&h1fp=…&api=1`; `ip` is the desktop's best address (Tailscale first,
@@ -64,7 +65,7 @@ QR, because it pins only from a QR scan.
 
 ## Offline sync (desktop off)
 
-1. On the desktop: **Settings → Mobile Control → Phone and web sync**: choose the storage (MEGA with a
+1. On the desktop: **Settings → Phone and browser → Phone and web sync**: choose the storage (MEGA with a
    dedicated account, your own HTTPS server, or Box), test it, turn sync on, then **Add a phone or browser**.
    It shows an enrollment QR and a 6-digit code.
 2. On the iPhone: scan it, from the first screen or **Settings → Sync → Scan a sync code**.

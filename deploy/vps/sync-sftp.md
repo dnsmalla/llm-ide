@@ -59,7 +59,7 @@ To test the web app's dev server (`http://127.0.0.1:5180`) against this VPS, unc
 
 ```bash
 deploy/vps/check-sync.sh server                                   # on the VPS, as root
-deploy/vps/check-sync.sh remote llm-ide.com 72.62.76.92           # from your computer
+deploy/vps/check-sync.sh remote llm-ide.com <VPS_IP>           # from your computer
 ```
 
 Both must end without a `FAIL` line.
@@ -75,6 +75,6 @@ Both must end without a `FAIL` line.
 - **Space.** A folder holder can upload 64 KiB files at 2 per second. The desktop deletes every inbox file it cannot
   verify on each 30 s drain, so a flood stays around 60 files. No fixed per-device cap is enforced. A full disk would
   also hit the other sites on this VPS.
-- **Same host as the PWA.** The web app is only as trustworthy as the server that serves it (relay design §7.2).
+- **Same host as the PWA.** The web app is only as trustworthy as the server that serves it (ADR 0020).
 - **Switching storage** (MEGA ↔ own server) in Settings unlinks every device. The old storage's files stay. Delete
   them by hand (`rm -rf /srv/llmide-sync/data/*` here, or the MEGA folder).

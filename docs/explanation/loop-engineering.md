@@ -350,7 +350,7 @@ work-item hierarchy, verifies the links, and records every filed group and Plan 
 `issue_source_links`. A changed group updates its existing issue; a rerun does not create it again. If an older
 GitLab lacks the work-item hierarchy API, the flow keeps the mapping and Issues-board hierarchy instead of failing.
 Completed `[x]` tasks, `status: proposed` areas and tasks without a `Done when:` check are not filed. Each submitted
-task also carries deterministic code evidence in the artifact: a real function, a TODO-backed existing file, a
+task also carries deterministic code evidence in the artifact: a real function, a todo-marked existing file, a
 file-only match with a warning, or a new file. The Issues board joins the durable mapping to show parent and
 sub-issue counts.
 

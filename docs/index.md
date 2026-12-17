@@ -1,6 +1,5 @@
 ---
 title: LLM-IDE — Engineering Documentation
-maintainer: TBD
 ---
 
 # LLM-IDE — Engineering Documentation
@@ -13,7 +12,6 @@ Internal engineering documentation. End-user docs and customer/admin docs live e
 - Looking for the API? → [API overview](reference/api/overview.md)
 - About to change a hot path? → [Engineering invariants](explanation/invariants.md)
 - Wondering why X is the way it is? → [Decisions](decisions/)
-- Migrating a capability kit by kit? → [Kits](kits/README.md) (docs-kit K0 map: [docs-kit](kits/docs-kit.md))
 
 ## How this site is organised
 
@@ -35,4 +33,4 @@ If you write a new page, copy a template from `docs/_templates/` and place it in
 - **Explanation** (`explanation/`) — understand, navigate, port, and safely change the system.
 - **Spec** (`spec/`) — rebuild-grade contracts. Read these when reproducing a subsystem exactly.
 
-The `spec/` set covers the knowledge base, API & server, agent runtime, Chrome extension and cross-cutting concerns (the macOS app spec went with the Swift app on 2026-11-06).
+The `spec/` set (13 pages) is indexed in [spec/index.md](spec/index.md).

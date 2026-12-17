@@ -1,3 +1,8 @@
+---
+title: "Run the feature matrix"
+applies_to: server
+---
+
 # Run the feature matrix
 
 The feature matrix checks that every removable feature (`LLMIDE_FEATURES`, which
@@ -11,7 +16,7 @@ plus the closure row and three reduced selections.
 |---|---|---|
 | `code_graph_3d`, `gantt_issues`, `terminal`, `doc_gen`, `mobile_sync`, `auto_tasks` | that key | — |
 | `closure:file_explorer` | `file_explorer` | `code_graph_3d`, `gantt_issues`, `doc_gen` |
-| `lite`, `min`, `mobile-only` | the reduced selections the retired Swift app built | as the closure requires |
+| `lite`, `min`, `mobile-only` | reduced selections for the lite, min and mobile-only builds | as the closure requires |
 
 `file_explorer` cannot be switched off alone without its three dependents, so
 `closure:file_explorer` is its row. `agent_chat` is always on.

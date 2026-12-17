@@ -72,7 +72,7 @@ dispatch shell, with route families lifted out under `routes/`:
 | Route module               | URL prefix             |
 |----------------------------|------------------------|
 | `routes/agent.mjs`      | `/kb/agent/*`          |
-| `routes/planning.mjs`   | `/kb/generate-plan`, `/kb/analyze-risks`, `/kb/code-sync`, `/kb/plan/*`, `/kb/plan-task/update`, `/kb/dispatch`, `/kb/generate-code` |
+| `routes/planning.mjs`   | `/kb/generate-plan`, `/kb/analyze-risks`, `/kb/code-sync`, `/kb/plan/*`, `/kb/dispatch`, `/kb/generate-code` |
 | `routes/live.mjs`       | `/kb/live/*` (incl. SSE stream + per-user concurrency cap) |
 | `routes/review.mjs`     | `/kb/review/*`         |
 

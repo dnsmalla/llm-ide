@@ -1,6 +1,6 @@
 ---
 title: Extensions catalog (phases P0 to P5 server half and installed-item loading) — spec
-status: draft
+status: stable
 ---
 
 This is the contract for the first five phases of the extensions catalog (the plan is no longer in the repo): one item model over plugins, MCP servers and LLM sources, a computed active set, consumers that honour it behind a flag, and extensions on provider-adapter turns. P4 adds four HTTP routes (API version 93, §9); the server half of P5 adds updates, rollback, repair, catalog indexes with search and the active view (API version 94, §9b). There is no new SSE event and no Mac UI yet: the Mac Extensions screen and the allowlist setting are the next step.

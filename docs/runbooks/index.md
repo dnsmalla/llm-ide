@@ -37,8 +37,7 @@ machine running `node server.mjs` and read access to the data dir's `data.db` (t
 
 ## What is NOT covered here
 
-- **Application-level bug reports** — those go through the in-app
-  Report a bug flow (`CodeAssistantPanel` → ReportBugSheet).
+- **Application-level bug reports** — file those in the project's issue tracker.
 - **Per-user "I forgot my password"** — there is no email-based reset
   today. The admin can clear `users.password_hash` and instruct the
   user to re-register, or use `verifyPassword` + manual hash set.

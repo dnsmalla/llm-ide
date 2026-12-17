@@ -1,3 +1,8 @@
+---
+title: "Read Box documents and GitLab code on the iPhone and the web app"
+applies_to: desktop, server
+---
+
 # Read Box documents and GitLab code on the iPhone and the web app
 
 With the desktop off, the LLM-IDE iPhone app and web app can read your documents in Box and your code on gitlab.com

@@ -1,9 +1,13 @@
+---
+title: "Desktop chat store: one copy, live then archive"
+applies_to: desktop
+---
+
 # Desktop chat store: one copy, live then archive
 
-The desktop app keeps each chat as one file in the retired Mac app's own format (`sessions/<UUID>.json`), so
-there is one stored copy of a chat whichever app wrote it. Code: `desktop/src-tauri/src/chat_store.rs`
+The desktop app keeps each chat as one JSON file (`sessions/<UUID>.json`), so there is one stored copy of a chat. Code: `desktop/src-tauri/src/chat_store.rs`
 (files), `chat_archive.rs` (quit hook and recovery sweep), `chat_cmds.rs` (Tauri commands).
-Decision record: the Phase 3 plan, section 4 (the plan file is no longer in the repo; see [ADR 0018](../decisions/0018-tauri-desktop-node-core-relay.md)).
+Decision record: [ADR 0018](../decisions/0018-tauri-desktop-node-core-relay.md).
 
 ## Where the files are
 
@@ -14,22 +18,22 @@ Decision record: the Phase 3 plan, section 4 (the plan file is no longer in the 
 | Linux | `$XDG_DATA_HOME` or `~/.local/share` + `/llm-ide-desktop/chats/<userId>/sessions/` |
 
 `LLMIDE_CHAT_STORE_DIR` (absolute) overrides the base for tests and operators. Beside `sessions/`:
-`pending-deletes.json` (the Mac's tombstone file, same format) and `chat-store.lock`. The listing
+`pending-deletes.json` (the tombstone file) and `chat-store.lock`. The listing
 index and the archive journal are Tauri-private and live under `<desktop data dir>/chat-store/<userId>/`.
 
 ## File format
 
 One JSON object per chat, written like Swift's default `JSONEncoder`: `storeVersion` (2), `id` (upper-case
 UUID, equal to the file name), `scope` (`explorer|conflicts|visual|docGen|quick`), `title`, `createdAt` and
-`lastUsedAt` (Double seconds since 2001-01-01 UTC), `messages` (the Mac `ChatMessage` objects, kept verbatim),
+`lastUsedAt` (Double seconds since 2001-01-01 UTC), `messages` (`ChatMessage` objects, kept verbatim),
 optional `engine`, `projectId`, `meetingId`, `ownerUserId`, `origin`, `archive {hash,count}`, `route`.
 Unknown keys survive a rewrite. Swift-written fixtures are in `schema/chat-session/`; the Rust tests
 read them, list them, page them and write them back without loss. A v1 file (`history`) or a newer
 `storeVersion` is left alone and counted as unsupported.
 
-Messages cannot be read in chunks (one JSON object, as on the Mac), so `chat_load` makes one streaming
+Messages cannot be read in chunks (one JSON object), so `chat_load` makes one streaming
 pass that keeps only the requested page in memory (the newest N, or the N before `before`); a chat file
-over 256 MiB is refused, over 64 MiB is read-only. The Mac itself caps a chat at 500 messages.
+over 256 MiB is refused, over 64 MiB is read-only.
 
 ## Rules the code enforces
 
@@ -39,15 +43,13 @@ over 256 MiB is refused, over 64 MiB is read-only. The Mac itself caps a chat at
   by `chat_unbind_session`.
 - Chat ids must be UUIDs, user ids one `[A-Za-z0-9._-]` segment: no traversal.
 - A file stamped with another `ownerUserId` is invisible and never overwritten; unowned older files
-  are visible, as on the Mac. Saves stamp the owner.
-- Overwrites are compare-and-swap on a revision (mtime ns, size, inode) under the lock; the retired Mac app
-  did not take our lock file, so against the Mac the revision check is the protection (a concurrent Mac write
-  is a `conflict`, never lost). The lock file records pid and process start time; a dead owner or a
+  are visible. Saves stamp the owner.
+- Overwrites are compare-and-swap on a revision (mtime ns, size, inode) under the lock (a concurrent write by another process is a `conflict`, never lost). The lock file records pid and process start time; a dead owner or a
   recycled pid is recovered. Writes are temp file, fsync, rename, directory fsync.
 - Delete writes a tombstone to `pending-deletes.json` first, then removes the file, then asks the core
   (`POST /kb/session-purges`). A tombstoned id is hidden, unreadable and unsavable; a resurrected file is
-  removed by the sweep. The Mac replays the same entries and vice versa.
-- A file that cannot be parsed is renamed `<UUID>.corrupt-<unix ts>` (the Mac's convention), never deleted.
+  removed by the sweep.
+- A file that cannot be parsed is renamed `<UUID>.corrupt-<unix ts>`, never deleted.
 - Chat content is never logged and never appears in an error.
 
 ## Quit hook and recovery (live-then-archive)
@@ -71,7 +73,7 @@ to be correct, the journal only makes an interrupted run visible on disk.
 
 So Windows and Linux are weaker: there is no hook for an OS shutdown, and the sweep carries it. The
 extension's server-held chats (`/kb/chat/sessions`, archive begin/commit) are NOT archived by the desktop
-app yet; the retired Mac app did that, and without it those rows stay on the server.
+app; those rows stay on the server.
 Orphaned working state (file gone, no tombstone) is reported as `fileMissing` and not purged here.
 
 ## Retry and interrupted replies
@@ -89,8 +91,7 @@ The half reply is not kept beside the retry's answer:
   one-row repair, not a truncation: the "fewer than half" confirmation does not apply (and cannot trigger),
   a repeated call is a no-op (`dropped: false`), and an older interrupted partial the user kept is history
   and stays. Nothing else in the file changes; header fields this build does not model are preserved.
-- **Why no marker/tombstone** — a marker inside the Mac-format file would be a shape the retired Mac app did not
-  read, and this row is the failed turn's partial (replaced by the retry's answer), not history. The same
+- **Why no marker/tombstone** — a marker inside the chat file would add a shape no reader expects, and this row is the failed turn's partial (replaced by the retry's answer), not history. The same
   reasoning applies to the core's server-held chats: `DELETE /kb/chat/sessions/:id/messages/:seq` (API 127,
   `kb/chat-sessions.mjs` `deleteChatMessage`) hard-deletes the newest interrupted assistant row, scoped by
   the session's `user_id`; a complete reply is refused (`409 MESSAGE_NOT_INTERRUPTED`), an older

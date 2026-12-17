@@ -1,6 +1,6 @@
 ---
 title: Chrome extension — spec
-status: draft
+status: stable
 ---
 
 Rebuild-grade contract for the browser surface: every decision here is source-verified and citable so an engineer with no prior context can reimplement the extension to spec.

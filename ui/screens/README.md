@@ -1,17 +1,8 @@
 # ui/screens
 
-Screen code for the Tauri desktop app (Phase 3), consumed from source by `desktop/` through the
+Screen code for the Tauri desktop app, consumed from source by `desktop/` through the
 alias `@llmide/screens/<name>` (Vite alias + tsconfig `paths`). One folder per screen, one owner per
-folder (the Phase 3 plan's section 8, no longer in the repo):
-
-| Folder | Slice |
-|---|---|
-| `shell/` | S-A shell and navigation |
-| `chat/` (`chat/approvals/` for S-G) | S-B chat core |
-| `explorer/` | S-C Explorer, tree, tabs, Monaco |
-| `library/` | S-E, S-I, S-J |
-| `settings/` | S-F |
-| `docgen/` | P5-D Doc Gen and Visual (`index.tsx` = Doc Gen, `visual.tsx` = Visual) |
+folder; list this directory for the current set (overview: [docs/reference/project-structure.md](../../docs/reference/project-structure.md)).
 
 Rules:
 

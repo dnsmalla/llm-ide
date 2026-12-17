@@ -1,3 +1,8 @@
+---
+title: "Run the token bench"
+applies_to: server
+---
+
 # Run the token bench
 
 The token bench (`scripts/token-bench.mjs`, Phase 1 P17) measures what a fixed set

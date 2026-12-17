@@ -1,9 +1,14 @@
+---
+title: "Desktop signing and update decisions"
+applies_to: desktop
+---
+
 # Desktop signing and update decisions
 
 The release pipeline (`.github/workflows/desktop-release.yml`) signs and notarizes macOS on a tag release and
 writes signed updater files for every OS. Windows is **not signed**, by decision (2026-11-05, no paid certificate);
 Windows signing exists only behind an opt-in dispatch input. The runbook is [desktop-release.md](desktop-release.md).
-Nothing has run against real certificates or secrets yet (UN-071, UN-115).
+Tag releases `desktop-v0.1.0` to `desktop-v1.0.0` exist, and the root `CHANGELOG.md` records the macOS build as Developer ID signed and notarized.
 
 ## What is unsigned without the pipeline's secrets
 
@@ -18,11 +23,10 @@ Nothing has run against real certificates or secrets yet (UN-071, UN-115).
 ### 1. macOS signing and notarisation
 
 - Needs an Apple Developer Program membership and a **Developer ID Application** certificate.
-- Notarisation needs an app-specific password or an App Store Connect API key.
+- Notarisation uses an App Store Connect API key (`MAC_NOTARY_API_KEY_P8_BASE64`, `MAC_NOTARY_API_KEY_ID`, `MAC_NOTARY_API_ISSUER`); no Apple ID password is used.
 - The retired Mac app had its own `sign.sh` and `notarize.sh` (removed with it; in git history); the Tauri bundle needs the same entitlements
   (hardened runtime, the bundled node binary signed with the same identity).
-- **Decided:** the pipeline reuses the seven `MAC_*` secrets the retired Mac app used (Developer ID, Apple ID, app-specific password).
-  Moving both trains to an App Store Connect API key is a later option.
+- **Decided:** the pipeline signs with a Developer ID certificate (`MAC_CERT_*`, `MAC_SIGN_IDENTITY`) and notarises with the App Store Connect API key above. The secret list is in [desktop-release.md](desktop-release.md).
 
 ### 2. Windows signing
 
@@ -72,7 +76,7 @@ from OS code signing.
 3. The Linux format choice above.
 4. The updater key pair, plus the hosting choice for update manifests.
 5. Done: `com.llmide.desktop` and `LLM-IDE` are the production identifier and name (they keep the app separate
-   from the retired Swift app's `com.llmide.macapp`).
+   from the old macOS bundle id `com.llmide.macapp`).
 
 ## After you decide
 

@@ -62,7 +62,7 @@ Strongly recommended for any deployment that's not your laptop:
 
 | Var | Effect | Default |
 |---|---|---|
-| `LLMIDE_PORT` | Listen port. Mac client + extension are hard-coded to 3456; changing requires coordinated client updates. | `3456` |
+| `LLMIDE_PORT` | Listen port. The desktop app and the extension default to 3456; changing requires coordinated client updates. | `3456` |
 | `LLMIDE_BODY_LIMIT_MB` | Cap on JSON request bodies. `/auth/me/plugins/install` has its own 5 MB cap independent of this. | `8` |
 | `LLMIDE_JWT_ISSUER` | `iss` claim in minted JWTs. Cosmetic unless verifying tokens externally. | `llmide` |
 
@@ -93,8 +93,7 @@ python3 docs/_scripts/extract_env_vars.py
 | `LLMIDE_DATA_DIR` | str | _(unset: repo `kb/`)_. Base for `data.db`, `agent.db`, `.dev-secrets.json`, `backups/`, `agent-sdk/`, `server.log`. On first boot the legacy kb data is MOVED here (originals kept as `.pre-move` for one boot, then deleted; `kb/backups/` untouched). Individual vars still win; an explicit `LLMIDE_DB_PATH` puts the companions beside it. Ignored under the test runner. See the how-to on data location. |
 | `LLMIDE_BACKUP_KEEP` | int | `2` (minimum 1). Newest `data-<unix>.db` backups kept; older ones deleted. |
 | `LLMIDE_ALLOW_EMPTY_LEGACY` | `1` | Lets the server start on the repo kb after its data was moved (it would create an empty DB there). Off by default: see the tripwire in the data-location how-to. |
-| `LLMIDE_USE_REPO_KB` | `1` | Keep the repo `kb/` as the data location (development); no data dir is used. |
-| `LLMIDE_LIVE_ACK` | `1` | Finalize keeps an extension capture until the Mac app acks it (`POST /kb/live/:id/ack`); unset, the capture is released at finalize. Set by the Mac-managed server. |
+| `LLMIDE_LIVE_ACK` | `1` | Finalize keeps an extension capture until the desktop app acks it (`POST /kb/live/:id/ack`); unset, the capture is released at finalize. Set by the desktop host on the core it spawns (`desktop/src-tauri/src/core_host.rs`). |
 | `LLMIDE_DB_PATH` | str | `<repo>/kb/data.db` |
 | `LLMIDE_DISABLE_REGISTRATION` | bool | `false` |
 | `LLMIDE_HOST` | str | `127.0.0.1` |
@@ -149,11 +148,10 @@ LLMIDE_JWT_SECRET=<48-char output of `openssl rand -base64 48`>
 LLMIDE_VAULT_KEY=<48-char output of `openssl rand -base64 48`>
 ```
 
-### Mac launchd plist
+### launchd (macOS)
 
-Similar shape. Put the two secrets in `EnvironmentVariables`, set
-`NODE_ENV=production`, and rely on Keychain Access for storage of the
-plist itself (don't world-read it).
+Similar shape. Put the two secrets in the job plist's `EnvironmentVariables`, set
+`NODE_ENV=production`, and keep the plist itself not world-readable.
 
 ### Local dev
 

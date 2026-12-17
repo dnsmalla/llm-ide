@@ -1,3 +1,8 @@
+---
+title: "Desktop core: data location, lifecycle, claude discovery"
+applies_to: desktop
+---
+
 # Desktop core: data location, lifecycle, `claude` discovery
 
 How the Tauri desktop app runs the Node core on a user's machine. Design and test status:
@@ -16,14 +21,11 @@ Inside: `core/data.db` (+ `agent.db`, `backups/`), `core.log` (redacted failure 
 `recent-projects.json`, `tray-settings.json`, `instance.lock`. Secrets are not here: they are in
 the OS credential store ([desktop-secret-store.md](desktop-secret-store.md)).
 
-This is **not** the Mac app's `~/Library/Application Support/llm-ide/system`, on purpose: two apps
-must not open the same SQLite file or share vault keys (the vault is encrypted with the key in each
-app's own credential entry). A new desktop install therefore starts with an empty KB until the
-import below is run.
+A new desktop install starts with an empty KB. Data from the retired Mac app is brought over only by an explicit import.
 
 ### Import path from the Mac app
 
-The import exists and is explicit. It runs from `extension/` with `npm run import:legacy-data`; see
+The import is explicit. It runs from `extension/` with `npm run import:legacy-data`; see
 [Import the old Mac app's data](import-old-mac-data.md) for the steps and the rollback. It copies,
 never moves: the old folder is not changed, `data.db` and `agent.db` are snapshotted with SQLite
 `VACUUM INTO` into `core/`, and `.dev-secrets.json` (the vault key) is copied with them. Do not copy

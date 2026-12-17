@@ -1,6 +1,6 @@
 # Golden evals
 
-Purpose: tell whether a model, prompt or SDK change makes a feature better or worse (P4 of `docs/superpowers/plans/2026-12-03-llm-skeleton.md`). Cases are replayed through a feature with a chosen model, scored by deterministic checks, and two runs are compared.
+Purpose: tell whether a model, prompt or SDK change makes a feature better or worse. Cases are replayed through a feature with a chosen model, scored by deterministic checks, and two runs are compared.
 
 Files: `checks.mjs` (scoring), `cases.mjs` (loading and validation), `run.mjs` (`runEval`, `compareEvalRuns`).
 

@@ -41,11 +41,19 @@ Leave this terminal running. Verify in another:
 curl -s http://127.0.0.1:3456/health | jq .
 ```
 
-### 3. Load the extension
+### 3. Build and load the extension
 
-1. Open `chrome://extensions`, enable **Developer mode**.
-2. Click **Load unpacked**, select `extension/dist/`.
-3. Pin the extension.
+1. Build it (`./setup.sh` installs the dependencies; the build produces `extension/dist/`):
+
+   ```bash
+   cd extension
+   npm install
+   npm run build
+   ```
+
+2. Open `chrome://extensions`, enable **Developer mode**.
+3. Click **Load unpacked**, select `extension/dist/`.
+4. Pin the extension.
 
 ### 4. Sign in
 

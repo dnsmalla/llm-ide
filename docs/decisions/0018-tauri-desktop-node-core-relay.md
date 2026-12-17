@@ -1,12 +1,12 @@
 ---
 title: "0018. Tauri desktop shell over the Node core, with a relay for phone and extension"
-status: accepted (conditional, Phase 3 start)
+status: accepted (conditional, Phase 3 start); partly superseded by 0020
 date: 2026-10-24
 ---
 
 # ADR 0018: Tauri desktop shell over the Node core, with a relay for phone and extension
 
-**Status:** Accepted for the Phase 3 start, conditional (decided by the user,
+**Status:** Partly superseded by [ADR 0020](0020-box-encrypted-sync.md) (the relay is retired; phone and browser use encrypted sync). Accepted for the Phase 3 start, conditional (decided by the user,
 2026-10-31). It was Proposed (future direction) from 2026-10-24. The condition: the
 open Phase 0 measurements (a user-run autobench with the window frontmost; one Windows
 run with graph >= 30 fps, sidecar start/quit and installer size; an Accessibility grant

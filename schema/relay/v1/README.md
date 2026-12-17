@@ -1,7 +1,6 @@
-# Relay v1 wire and crypto (live envelopes, slice R1/R2)
+# Relay v1 envelope format (used by sync v1)
 
-Design: [ADR 0018](../../../docs/decisions/0018-tauri-desktop-node-core-relay.md) (the relay design and plan are no longer in the repo).
-Frozen for the external review (G-EXT). Any change bumps `v` and the vectors.
+The relay server and account service are retired ([ADR 0020](../../../docs/decisions/0020-box-encrypted-sync.md)); this byte format survives as the envelope format of sync v1 ([schema/sync/v1](../../sync/v1/README.md)). Origin: [ADR 0018](../../../docs/decisions/0018-tauri-desktop-node-core-relay.md). Any change bumps `v` and the vectors (`make relay-check`).
 
 ## Canonical encoding `enc(fields)`
 Concatenation over fields of `u32be(len(b)) || b`. A field is an unsigned integer (encoded as 8-byte
@@ -11,7 +10,7 @@ big-endian u64, so `len = 8`), a UTF-8 string, or raw bytes. No other encoding i
 Field order: `1 (version) | purpose | userId | desktopId | from | to | epoch | session | seq | issuedAt | tier`.
 - purpose: `open` `opened` `request` `reply` `wrap` `keyconfirm`. Up (device→desktop): open, request, keyconfirm.
   Down (desktop→device): opened, reply, wrap.
-- ids: account-service ids (`[A-Za-z0-9_-]{1,64}`). `from` is the sender's device id (the desktop's own `devices.id`).
+- ids: ids (`[A-Za-z0-9_-]{1,64}`). `from` is the sender's device id (the desktop's own `devices.id`).
 - epoch, seq, issuedAt (ms): u64. session: 22-char base64url (16 bytes) or "" for open/wrap/keyconfirm.
 - tier: `web` or `ios` on a wrap, "" otherwise.
 
@@ -34,7 +33,7 @@ end, and any non-zero pad byte.
 JSON: header fields by name, `v: 1`, `nonce`, `ct`, `sig` (base64url, no padding), `eph` on a wrap only.
 Receivers verify the signature first, then decrypt, then unpad. Any failure drops the envelope. Unknown `v` fails closed.
 
-## Wrap (desktop → device, signed, relay design 4.4)
+## Wrap (desktop → device, signed)
 - `eph` = fresh P-256 key pair; `Z` = ECDH(eph, device ECDH public) x-coordinate (32 bytes).
 - `wrapKey = HKDF-SHA-256(Z, salt = SHA-256(enc([ephSPKI, deviceEcdhSPKI])), info = enc(["llmide/wrap/v1",
   epoch, deviceId, SHA-256(deviceEcdhSPKI), SHA-256(desktopSigningSPKI), tier]), 32)`.
@@ -48,7 +47,7 @@ Device sends `open` (plaintext: 16 random bytes `nD`). Desktop answers `opened` 
 `nD`. Within a session `seq` starts at 1 and strictly increases per direction; a receiver drops anything else.
 `issuedAt` outside ±10 minutes of the receiver's clock is dropped and surfaced.
 
-## Connection (WebSocket, JSON text)
+## Connection (WebSocket, JSON text; retired relay, kept because `vectors/v1.json` `auth` pins the proof message)
 relay → client: `{t:"challenge",nonce}` `{t:"ready",role,userId,deviceId,desktopId}` `{t:"peer",id,online}`
 `{t:"err",code,ref?}` `{t:"ping"}` `{t:"env",env}`.
 client → relay: `{t:"auth",token,proof}` `{t:"pong"}` `{t:"env",env}`.

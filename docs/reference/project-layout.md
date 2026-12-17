@@ -1,6 +1,6 @@
 ---
 title: Project folder layout
-source: docs/reference/project-structure.md and the repository tree
+source: desktop/workspace-core/src/project/scaffold.rs and docs/reference/project-structure.md
 ---
 
 # Project folder layout
@@ -8,13 +8,13 @@ source: docs/reference/project-structure.md and the repository tree
 > The canonical tree LLM-IDE creates inside every project, with a focus on
 > `llm-doc/` — where generated notes land.
 
-When a folder is opened as a project, `ProjectScaffolder.scaffold(at:project:)`
-(Mac app) creates the tree below **idempotently on every open** — re-opening an
-existing project only fills in whatever is newly missing. `ProjectLayout` is the
-single source of truth for the folder-name literals; `ProjectPaths` routes
-imported files into the right one. A folder is accepted as a project only when
-it already contains `system/project.json` or is completely empty
-(`ProjectScaffolder.validate`).
+When a folder is opened as a project, `scaffold` / `ensure_scaffold`
+(`desktop/workspace-core/src/project/scaffold.rs`) create the tree below
+**idempotently on every open** — re-opening an existing project only fills in
+whatever is newly missing. `desktop/workspace-core/src/project/layout.rs` lists
+the canonical folders (`LAYOUT`). A folder is scaffolded only when it has no
+`system/project.json` and is completely empty; a folder with `system/project.json`
+is a project already.
 
 ## Placement rule
 
@@ -27,8 +27,8 @@ Two homes, decided 2026-10-28 (D4/D5):
   fault reports, Q&A, search indexes, and databases. Agents and the app read
   these; a person rarely opens them, and most are git-ignored.
 
-`ProjectLayout` (`Core/Project/ProjectLayout.swift`) is the single source of
-truth for these paths; its header comment states the same rule.
+The folder lists in `desktop/workspace-core/src/project/scaffold.rs` and `layout.rs` are the single source of
+truth for these paths.
 
 ## Canonical tree
 
@@ -53,7 +53,7 @@ truth for these paths; its header comment states the same rule.
 ├── .self-heal/      Self-Heal proposal batch (BATCH.md), relative to the repo root;
 │                    created on demand
 ├── system/          machine-consumed state (mostly git-ignored)
-│   ├── project.json     project marker + settings (written by ProjectStore)
+│   ├── project.json     project marker + settings (written by the scaffold)
 │   ├── loop.json        Loop contract — committed, so a fresh clone reloads it
 │   ├── loop/<key>/      Loop machine data: test/ledger.json, test/TEST-MAP.json,
 │   │                    test/TEST-STRUCTURE.json, refactor/graph/{before,after}.json
@@ -71,8 +71,8 @@ truth for these paths; its header comment states the same rule.
 │   │                    manifest.json names the project it belongs to; a folder
 │   │                    copied from another project is moved to inbox/<name>/
 │   │                    and each item waits for Adopt or Dismiss.
-│   ├── q&a/             Q&A store (MemoryStore)
-│   ├── faults/          fault log entries (MemoryStore)
+│   ├── q&a/             Q&A store
+│   ├── faults/          fault log entries
 │   ├── repo.md          no longer written; the code summary is graph/index.md
 │   ├── graph/           knowledge graph + code notes (git-ignored)
 │   ├── cache/           runtime cache (git-ignored); notes-index.json = the note index
@@ -106,31 +106,31 @@ truth for these paths; its header comment states the same rule.
 | `source/` | raw inputs — per-type: `meetings/`, `emails/`, `documents/`, `<connector>/` | yes | capture / import |
 | `code/` | code files, cloned repos (`code/<repo>` child git repos) | yes | user / import |
 | `data/` | user-added documents, data, images | yes | import |
-| `llm-doc/` | generated notes (AI output) | yes (`.gitkeep`) | `NoteService` + meeting/email/connector writers |
-| `llm-doc/plans/` | KB plans as Markdown | yes | `ProjectExporter.writePlans` |
+| `llm-doc/` | generated notes (AI output) | yes (`.gitkeep`) | meeting/email/connector note writers |
+| `llm-doc/plans/` | KB plans as Markdown | yes | project export |
 | `llm-doc/loop/<key>/` | Loop outputs, human-readable (`.md`: plan, refactor, test map, …) | yes | Loop stages |
-| `system/loop/<key>/` | Loop machine data (test ledger, test map/structure JSON, refactor graph snapshots) | yes | Loop stages (`LoopDataMigration` moves pre-D6 copies) |
+| `system/loop/<key>/` | Loop machine data (test ledger, test map/structure JSON, refactor graph snapshots) | yes | Loop stages |
 
 `system/loop/` sits beside `llm-doc/loop/` under the **same root**: the Loop writes both at
 its main checkout root (`gitRoot`, the same root `llm-doc/loop` used), not necessarily at the
 LLM-IDE project folder. When the repo is cloned under `code/`, both are under that repo.
-| `system/cache/notes-index.json` | unified note index (rebuildable) | **no** | `NoteService` |
+| `system/cache/notes-index.json` | unified note index (rebuildable) | **no** | note service |
 | `llm-doc/generated/` | Doc Gen markdown exports (default folder) | yes | Doc Gen export |
-| `templates/` | Doc Gen templates (`<slug>/template.md`) | yes | `DocTemplateStore`, `ProjectDocTemplatesSeeder` |
-| `commands/` | Doc Gen commands (`<slug>/command.md`) | yes | `DocCommandStore`, `ProjectDocCommandsSeeder` |
-| `.self-heal/` | Self-Heal proposal batch (`BATCH.md`) | yes | `SelfHealBatch` |
-| `system/project.json` | project marker + metadata | yes | `ProjectStore` |
+| `templates/` | Doc Gen templates (`<slug>/template.md`) | yes | scaffold seed, Doc Gen |
+| `commands/` | Doc Gen commands (`<slug>/command.md`) | yes | scaffold seed, Doc Gen |
+| `.self-heal/` | Self-Heal proposal batch (`BATCH.md`) | yes | Self-Heal |
+| `system/project.json` | project marker + metadata | yes | scaffold |
 | `system/loop.json` | Loop contract | yes | Loop engine config store |
 | `system/loop-runs/` | Loop run journal | **no** | Loop engine |
-| `system/loop-worktrees/` | Loop git worktrees | **no** | `LoopWorktreeManager` |
-| `system/memory/` | agent memory artifacts | **no** | `KnowledgeGraphService.writeMemoryArtifact` |
-| `system/q&a/`, `system/faults/` | Q&A store, fault log entries | yes | `MemoryStore` |
+| `system/loop-worktrees/` | Loop git worktrees | **no** | Loop engine |
+| `system/memory/` | agent memory artifacts | **no** | graph memory writer |
+| `system/q&a/`, `system/faults/` | Q&A store, fault log entries | yes | memory writers |
 | `system/self-improvement/` | project memory, lessons, accepted changes, Self-Heal notes and `regressions/`; `manifest.json` names the project; `regressions/index.json` maps the input and `llm-doc/regression` output to each check file | yes | project scaffold, Loop and Settings |
-| `system/graph/` (`system/graph/<repo>/` with 2+ code repos) | knowledge graph + code notes | **no** | `GraphAutoUpdater`, `CodeNoteGenerator` |
+| `system/graph/` (`system/graph/<repo>/` with 2+ code repos) | knowledge graph + code notes | **no** | graph build |
 | `system/cache/` | runtime cache | **no** | various services |
 | `system/index.sqlite` | full-text search index | **no** | indexer |
 | `system/sync.json` | last export info | **no** | export pipeline |
-| `.claude/` | agent config + symlinked skills kit (`skills/`, `rules/` git-ignored) | partial | `ProjectScaffolder`, `ProjectSkillsInstaller` |
+| `.claude/` | agent config + symlinked skills kit (`skills/`, `rules/` git-ignored) | partial | scaffold, skills installer |
 
 The git-ignored entries are written as a managed block in the project-root
 `.gitignore` (between the `llmide:auto` markers); user rules above the block are
@@ -140,8 +140,7 @@ never touched.
 
 `llm-doc/` is the single home for **AI-generated notes** derived from raw
 sources. Raw data stays in `source/`; generated output goes here.
-`ProjectPaths.subfolder(for: .notes)` routes the `.notes` Library category here,
-and the Library UI labels the section "LLM Doc".
+The Library UI labels the section "LLM Doc".
 
 ### Structure
 
@@ -165,7 +164,7 @@ until it is moved.
   new Source Connector uses its `noteType` raw value as the directory name
   (e.g. `slack/`).
 - Notes are bucketed by month: `<type>/<YYYY>/<MM>/`.
-- `system/cache/notes-index.json` is the unified index maintained by `NoteService`
+- `system/cache/notes-index.json` is the unified index maintained by the note service
   (`version`, `updated`, `notes[]`). It is rebuildable from the note files.
 
 ### NoteType → directory
@@ -179,35 +178,27 @@ until it is moved.
 
 ### What writes here
 
-| Writer | Produces | Input |
-|---|---|---|
-| `MeetingNoteWriter` + `IngestTemplateRenderer` | meeting `.md` from `templates/meeting-note/template.md` | same summary (parallel output) |
-| `EmailNoteWriter` + `IngestTemplateRenderer` | email `.md` from `templates/email-note/template.md` | classified email |
-| `SourceConnectorNoteWriter` | connector notes (e.g. `slack/`) | fetched + classified source items |
-| `NoteService.saveNote` | any note + `system/cache/notes-index.json` update | all of the above route through this |
+Meeting capture, email and connector ingest write the notes (templates come from `templates/meeting-note/template.md` and `templates/email-note/template.md`). Non-meeting sources go through `extension/kb/sources.mjs`; the note index is updated on every save.
 
 ### Not here
 
 - Doc Gen markdown exports (`POST /generate-doc`) default to
-  `<project>/llm-doc/generated/` (`ProjectLayout.generatedDocsDir`). This moved
+  `<project>/llm-doc/generated/` . This moved
   from `data/` on 2026-10-28. A folder saved before then keeps working, since a
   stored path always wins (no migration). The folder is configurable per project
-  in Doc Gen's Setup section (`DocGenOutputStore`).
+  in Doc Gen's Setup section.
 - Code notes live under `system/graph/`, not `llm-doc/`.
 - Raw transcripts live under `source/`.
 
 ### History
 
-The folder was renamed `notes/` → `llm-doc/` (one-time, idempotent
-`NotesToLlmDocMigration` at launch). Do not reintroduce a `notes/` literal for
+The folder was renamed `notes/` → `llm-doc/` (a one-time, idempotent migration). Do not reintroduce a `notes/` literal for
 generated notes.
 
 ## source/ — raw inputs
 
 `source/` is the single home for **raw** inputs, one child folder per source type
-(mirroring `llm-doc/` for processed output). `ProjectStore.openFolder` binds the
-notes folder to `<project>/source/`, so `MeetingFileStore`, the email/connector
-writers, and the Library scanner all resolve here.
+(mirroring `llm-doc/` for processed output). The Library scanner and the meeting, email and connector writers resolve here.
 
 ### Structure
 
@@ -219,7 +210,7 @@ writers, and the Library scanner all resolve here.
 └── <noteType>/  YYYY/MM/…             connectors, e.g. slack/ (on-demand)
 ```
 
-A one-time `SourceFolderMigration` (run at launch) moves legacy raw locations
+A one-time migration moves legacy raw locations
 (`source/EmailInbox/`, `<inboxFolder>/`, flat `source/<year>/`) into this layout.
 `data/` remains for user-added misc files and images.
 

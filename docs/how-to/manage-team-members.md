@@ -1,3 +1,8 @@
+---
+title: "Manage team members and invites (Settings → Team)"
+applies_to: server
+---
+
 # Manage team members and invites (Settings → Team)
 
 Settings → Team is the hub's member console (ADR 0021, API 123). It shows only while the signed-in user's

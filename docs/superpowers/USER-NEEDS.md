@@ -121,7 +121,7 @@ Each has a recommendation and what waiting costs. Reply "go with your recommenda
 - [x] **UN-039** Relay D6: hosting (small VPS first behind a storage interface, in your preferred region, hardware-key MFA, PWA host as a separate account) versus Cloudflare Workers and R2; plus a company domain and a named account owner.
   - Source: relay design section 8. Decide at the start of R2. Recommended: VPS first. If you wait: nothing until R2. Status: answered 2026-11-04 — a VPS with your own domain, later; the web app runs on localhost until then. The domain, VPS and account owner are set up at R2.
 - [ ] **UN-040** Knowledge-kit open questions: Q2 (agent search of meetings by default), Q5 (retire or fill entities), Q6 (keep ReviewConflicts a section), Q7, Q9 (kit boundaries), Q10, Q11 (notes in a cloud-sync folder), Q12 (N-1 window), Q13 (keyless kit), Q14 (single user). Q1, Q3, Q4, Q8 are answered.
-  - Source: [knowledge-kit section 7](../kits/knowledge-kit.md). Recommended: the Leaning column. If you wait: K1 stays unstarted.
+  - Source: knowledge-kit section 7. Recommended: the Leaning column. If you wait: K1 stays unstarted.
 - [ ] **UN-041** Q19 (notes without `platform` are invisible in Library) and Q16 (search latency at 50k notes).
   - Source: MASTER-PLAN line "Decisions Q19, Q16". Recommended: show platform-less notes under "Other"; test at 50k notes before deciding. Needs a real-corpus look (UN-004 helps).
 - [ ] **UN-042** Ledger step B go or no-go: move budget readers to `usage_calls` after 7 days of zero mismatches, fail closed.
@@ -135,9 +135,9 @@ Each has a recommendation and what waiting costs. Reply "go with your recommenda
 - [x] **UN-046** Status audit decisions: write the missing connector-catalog spec and schedule catalog phase 3 and a real Miro run; close the 51 private-wrapper decode-lab skips before more Mac routes switch. Status: retired 2026-11-06 — the Swift Mac app was removed from the repo.
   - Source: status audit. Recommended: yes to both, in that order.
 - [ ] **UN-047** Automation-kit A5 and capture-kit C2: may a repair outside a loop's scope be approved from the phone (recommended: desktop only), and retire `/extract-entities` after UN-040 Q5.
-  - Source: [automation-kit section 7](../kits/automation-kit.md), [capture-kit section 7](../kits/capture-kit.md).
+  - Source: automation-kit section 7, capture-kit section 7.
 - [ ] **UN-048** Docs-kit open items 10 and 11: comment drift fix and whether other kits may name docs-kit data types.
-  - Source: [docs-kit section 7](../kits/docs-kit.md). Recommended: data types yes, seams for services.
+  - Source: docs-kit section 7. Recommended: data types yes, seams for services.
 - [ ] **UN-049** Remaining numbered kit decisions in the ui-kit, work-kit, workspace-kit, os-kit and agent-kit maps that no one has answered.
   - Source: the "Decisions needed" and "Open questions" sections of each kit map in `docs/kits/` (ui-kit U1 to U6 are delegated and provisional, see C). Recommended: go through each file once, answer in one message. Effort: 20 minutes.
 - [x] **UN-050** Swift feature freeze: define the trigger and scope (status audit item d); the inferred freeze is in force until you confirm. Status: retired 2026-11-06 — the Swift Mac app was removed from the repo.
@@ -154,7 +154,7 @@ You said "do the best, secure, usable for big projects" and agents decided. Each
 - [x] **UN-107** Desktop audit decisions (2026-11-05, you: "do as per security based"): (1) keep the desktop Doc Gen names `<slug>-YYYYMMDD.md`, which never overwrite an earlier document (the Mac's `<template>-doc.md` does); (2) keep refusing refactor batches until the desktop has a rollback, so a bad multi-file edit can always be undone. The Loop missing-default decision is implemented (write on load). DELEGATED: revisit if wrong.
 - [x] **UN-060** Relay design D1 to D5, D7 to D9: tiered clients (PWA read-only plus low-risk queue), fixed read-only ceiling for remote turns, no recovery code in v1, printed revoke code, fixed-schedule heartbeat with 72-hour IP retention, upload-only extension scope, per-user sharing, external review before public exposure. DELEGATED: revisit if wrong. Source: relay design section 13.
 - [x] **UN-061** No third-party analytics in the relay or PWA. DELEGATED: revisit if wrong.
-- [x] **UN-062** Sync-kit S1 to S6: keep the native iOS app permanently; freeze new phone surfaces while the relay is unbuilt; extension keeps local-core mode; relay carries a read-and-request subset first; delete PIN pairing at R9; each user enrolls their own devices. DELEGATED: revisit if wrong. Source: [sync-kit section 7](../kits/sync-kit.md).
+- [x] **UN-062** Sync-kit S1 to S6: keep the native iOS app permanently; freeze new phone surfaces while the relay is unbuilt; extension keeps local-core mode; relay carries a read-and-request subset first; delete PIN pairing at R9; each user enrolls their own devices. DELEGATED: revisit if wrong. Source: sync-kit section 7.
 - [x] **UN-063** ui-kit U1 to U6 (provisional): `tokens.json` the only token source, per-surface generated CSS, component kit at `ui/kit/` at K3, pixel-tolerance parity, graph-kit keeps its own theme with a conformance check, per-platform icons. DELEGATED: revisit if wrong.
 - [x] **UN-064** Phase 7 provisional defaults D1 to D10 (one trusted Rust process, local-presence proof, no communicating apps, tree-only to cloud models, audit deletion by approval, optional browser tier deferred, stop-only from native iOS, first-party mount, global budgets, accept OS capture picker). DELEGATED: revisit if wrong. Source: Phase 7 design section 12.1.
 - [x] **UN-065** Issues provider tokens move into the core vault with a one-way Keychain migration (W2). DELEGATED: revisit if wrong.

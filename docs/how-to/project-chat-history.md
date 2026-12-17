@@ -1,3 +1,8 @@
+---
+title: "Chat history per project"
+applies_to: server, desktop
+---
+
 # Chat history per project
 
 Host API v1 clients (the iPhone app and the web app) keep a separate chat history for each project. The

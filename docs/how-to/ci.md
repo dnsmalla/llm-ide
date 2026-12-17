@@ -1,3 +1,8 @@
+---
+title: "Continuous integration"
+applies_to: all
+---
+
 # Continuous integration
 
 Every workflow runs on a push to `main` (and relevant pull requests). The push

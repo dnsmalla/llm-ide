@@ -1,3 +1,8 @@
+---
+title: "Use the Controller"
+applies_to: desktop
+---
+
 # Use the Controller
 
 This page is for people who use the desktop app. It explains what the Controller does, how to start a run, and how to undo its changes.

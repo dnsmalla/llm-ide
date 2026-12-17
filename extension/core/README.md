@@ -7,18 +7,16 @@ layer.
 
 ## What lives here
 
-- `config.mjs` — env-driven configuration, loaded once at boot.
-- `utils.mjs` — HTTP helpers (`sendJSON`, `readBody`, `parseJSON`)
-  and input sanitizers (`sanitizeLine`, `sanitizeForPrompt`).
-- `errors.mjs` — `AppError` + `sendError` and the typed error
-  factories (`errAuth`, `errValidation`, `errRateLimit`, …).
-- `logger.mjs` — request-scoped structured logger and request-id
-  generator.
+Env-driven config, HTTP and error helpers, the logger, crypto and sync
+envelope primitives, and other framework-free modules; list the folder for the
+current set. The import allow-table in `extension/eslint.config.mjs` is the
+source of truth for who may import whom.
 
 ## Layering rule
 
 ```
-core  ←  kb  ←  server  ←  agents / llm_agent / connectors / guardrails
+core  ←  kb  ←  server  ←  providers  ←  agents / llm_agent / connectors / graphkit / guardrails / plugins
+                                         routes/  (may import any layer; nothing imports routes)
 ```
 
 Arrows are "imports". A module on the left **must not** import from
@@ -27,9 +25,11 @@ anything on the right. Concretely:
 - `core/` imports only Node built-ins and 3rd-party libs.
 - `kb/` may import from `core/`.
 - `server/` may import from `core/` and `kb/`.
-- `agents/`, `llm_agent/`, `connectors/`, `guardrails/` may import
-  from `core/` and `kb/`. They generally should not reach into
-  `server/` internals — request-pipeline concerns are server-only.
+- `providers/` may import from `core/`, `kb/` and `server/`.
+- The higher layers (`agents/`, `llm_agent/`, `connectors/`, `graphkit/`,
+  `guardrails/`, `plugins/`) each have their own allow-list in the ESLint
+  table; they generally should not reach into `server/` internals,
+  since request-pipeline concerns are server-only.
 
 When a piece of `server/` looks like it wants to be shared, promote
 it down into `core/` rather than letting a lower layer reach up.

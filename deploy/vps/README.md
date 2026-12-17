@@ -1,10 +1,12 @@
 # `llm-ide.com` VPS deployment
 
+Current as of ADR 0020: the account service and relay are retired (removed in commit `7724aa79`); what remains is the static PWA, own-server sync and the disabled historical core.
+
 For the always-online hub mode (remote server), see [run-a-hub](../../docs/how-to/run-a-hub.md). The
 `llmide-core` unit below is the historical loopback service; the hub deploy installs its own
 `/opt/llmide` release behind nginx.
 
-This is the layout running on `root@72.62.76.92` (Ubuntu 24.04). It is additive: the existing
+This is the layout running on `<user>@<VPS_IP>` (Ubuntu 24.04). It is additive: the existing
 `sites-enabled/*` apps and PM2 services are untouched.
 
 ## What runs where
@@ -15,7 +17,6 @@ This is the layout running on `root@72.62.76.92` (Ubuntu 24.04). It is additive:
 | Public core API | **closed** 2026-11-05: `https://llm-ide.com/api/*` answers 404 (see Known limits) |
 | Host API WebSocket | **retired** 2026-11-05; `/host-api/*` answers 404 (ADR 0019) |
 | Core service | `llmide-core.service`, user `llmide`, data `/var/lib/llmide`; **disabled** 2026-11-05 |
-| Account service + relay | **retired** 2026-11-06 (ADR 0020) and removed from the repo; see [Retire the account service](#retire-the-account-service-adr-0020-sync-sp8-run-once) |
 | Own-server sync | SFTP user `llmidesync` (chroot `/srv/llmide-sync`), nginx `https://llm-ide.com/sync/`; setup [sync-sftp.md](sync-sftp.md) |
 | Core runtime | `/opt/node22/bin/node` (the system Node remains 20 for the existing apps) |
 
@@ -50,8 +51,8 @@ For hub mode on a non-loopback bind (`LLMIDE_HUB=1` with `LLMIDE_HOST=0.0.0.0`),
 The loopback bind above needs no declaration.
 
 The first account was created with registration temporarily open, then `LLMIDE_DISABLE_REGISTRATION=1`
-was restored and the service restarted. The credentials are root-owned at `/root/llm-ide-admin.txt`
-(mode `0600`) — move them into a password manager and remove that file.
+was restored and the service restarted. The credentials were saved to `<admin-credentials-file>`
+(mode `0600`): move them into a password manager and remove that file.
 
 ## Backups
 
@@ -84,26 +85,12 @@ certbot certonly --webroot -w /var/www/llm-ide-web \
 `/host-api/` was a temporary SSH-tunnel path; it now answers 404. Phones and browsers reach the
 desktop's data through encrypted sync (ADR 0020).
 
-## Retire the account service (ADR 0020, sync SP8) — run once
-
-The account service and relay are removed from the repo (their code, units and vhost stay in git history,
-last at commit `7724aa79`). If the VPS still runs them, run this once:
-
-```bash
-systemctl disable --now llmide-accounts
-rm -f /etc/systemd/system/llmide-accounts.service /etc/logrotate.d/llmide-accounts && systemctl daemon-reload
-# Either keep the 410 vhost (git show 7724aa79:deploy/vps/accounts.llm-ide.com.nginx) until the
-# certificate lapses, or drop the site:
-rm -f /etc/nginx/sites-enabled/accounts.llm-ide.com && nginx -t && systemctl reload nginx
-# Keep /var/lib/llmide-accounts until you decide to delete it (it holds the account rows and audit log).
-```
-
 ## Verify
 
 ```bash
-curl --resolve llm-ide.com:443:72.62.76.92 -o /dev/null -w '%{http_code}\n' https://llm-ide.com/api/health   # 404
-curl --resolve llm-ide.com:443:72.62.76.92 -o /dev/null -w '%{http_code}\n' https://llm-ide.com/host-api/v1  # 404
-curl --resolve llm-ide.com:443:72.62.76.92 https://llm-ide.com/
+curl --resolve llm-ide.com:443:<VPS_IP> -o /dev/null -w '%{http_code}\n' https://llm-ide.com/api/health   # 404
+curl --resolve llm-ide.com:443:<VPS_IP> -o /dev/null -w '%{http_code}\n' https://llm-ide.com/host-api/v1  # 404
+curl --resolve llm-ide.com:443:<VPS_IP> https://llm-ide.com/
 ```
 
 ## Known limits
@@ -115,10 +102,10 @@ curl --resolve llm-ide.com:443:72.62.76.92 https://llm-ide.com/
   reachable server still lets any peer become a member, and a member with `execute` runs agents and plugin work
   if granted. Reopening it needs hub mode (`LLMIDE_HUB=1`, invite-only, behind TLS) rather than the old public
   sign-up. Phones and browsers use encrypted sync (ADR 0020). Keep the admin credentials in a password manager,
-  not in `/root/llm-ide-admin.txt`.
+  not in `<admin-credentials-file>`.
 - DNS was moved from Squarespace; old resolvers may serve the old A records until the 30-minute TTL
   expires. Flush the Mac cache with `sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder`.
 
 ## Own-server sync
 
-`sync-sftp.md` sets up the chrooted `llmidesync` account, sshd `Match` block and nginx `/sync/` locations. Files: `50-llmidesync.conf`, the sync blocks in `llm-ide.com.nginx`, and `check-sync.sh`. Run the read-only checks after any change.
+`sync-sftp.md` sets up the chrooted `llmidesync` account, sshd `Match` block and nginx `/sync/` locations. Files: `check-sync.sh` here; `50-llmidesync.conf` and `llm-ide.com.nginx` (with the sync blocks) in `extension/tests/fixtures/vps/`. Run the read-only checks after any change.

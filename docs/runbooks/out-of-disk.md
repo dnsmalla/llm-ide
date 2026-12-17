@@ -9,8 +9,8 @@ applies_to: server
 
 - Writes fail with `SqliteError: disk I/O error` or `ENOSPC` in logs.
 - `/admin/backup` returns 500 even though the live DB is healthy.
-- Meeting recording stops mid-session; Mac app surfaces "Backend log:
-  ENOSPC" through the BackendManager status bar.
+- Meeting recording stops mid-session; the core log in the desktop app
+  (Settings → Server & Backend) shows `ENOSPC`.
 
 ## Triage
 

@@ -9,9 +9,9 @@ applies_to: server
 
 - `node server.mjs` exits before logging `server_started`, or exits
   with non-zero immediately after.
-- Mac app's BackendManager status: `.crashed(exitCode: N)`. The auto-
-  restart loop exhausts its 3-attempt budget and surfaces "Click
-  Start in Settings to retry" in the log.
+- The desktop app (Settings → Server & Backend) shows the core as failed after
+  its bounded automatic restarts (5 crashes within 5 minutes) are used up; press
+  Start there to retry.
 - `curl http://127.0.0.1:3456/health` → connection refused.
 
 ## Triage
@@ -20,7 +20,7 @@ Read the LAST log line before exit. The server's startup is structured
 and each failure mode produces a distinct message.
 
 ```bash
-# Mac: tail the BackendManager log in Settings → Backend.
+# Desktop: read the core log in Settings → Server & Backend.
 # CLI: re-run with logs visible
 cd $ROOT/extension && node server.mjs 2>&1 | head -40
 ```

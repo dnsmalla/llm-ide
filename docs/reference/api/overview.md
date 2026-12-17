@@ -12,7 +12,7 @@ Human-readable summary of the LLM-IDE server API. For the machine-readable spec 
 - **Auth** — `Authorization: Bearer <access_token>` for everything except the public routes below
 - **Versioning** — `SERVER_API_VERSION` reported by `GET /health`; the client compares against its `REQUIRED_ENDPOINTS` allowlist and surfaces a "restart server" banner on mismatch. The bump rule is in `schema/http/SCHEMA.md`.
 - **Error envelope** — `{ "error": { "code": "...", "message": "...", "details": {} } }`
-- **Feature set** — `LLMIDE_FEATURES` (comma-separated enabled feature keys, the retired Mac app's build features; unset/empty = all) prunes feature-owned route groups. See [Feature-pruned routes](#feature-pruned-routes)
+- **Feature set** — `LLMIDE_FEATURES` (comma-separated enabled feature keys, set by the desktop host from the user's enabled features; unset/empty = all) prunes feature-owned route groups. See [Feature-pruned routes](#feature-pruned-routes)
 
 ## Error codes
 
@@ -32,7 +32,7 @@ Human-readable summary of the LLM-IDE server API. For the machine-readable spec 
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/health` | Status, schema version, uptime, endpoint list, enabled `features`. When the server was started with `LLMIDE_CORE_NONCE` (the desktop host does this) it also echoes it as the `x-llmide-nonce` response header, so the host can tell its own server from another process on the port. Header only; the body is unchanged |
-| `GET` | `/launch-app` | Deep link into the macOS app |
+| `GET` | `/launch-app` | Deep link (`llmide://`) into the desktop app |
 | `POST` | `/auth/register` | Create an account |
 | `POST` | `/auth/login` | Exchange password for access + refresh tokens |
 | `POST` | `/auth/refresh` | Rotate refresh token, mint new access token |

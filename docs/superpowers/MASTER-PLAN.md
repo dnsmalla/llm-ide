@@ -206,7 +206,7 @@ Time-gated: real usage or data must accumulate first.
                                                                       SQLite data.db + agent.db (live) ──archive at quit──► Mac files
 ```
 
-One-copy rule ([data-lifecycle](../kits/data-lifecycle.md)): a session is **live in the server DB**, then **archived once into the Mac app's files** and the server rows deleted; the **extension stores nothing** and calls the Mac app live; the **phone reads through the Mac** (relay later); the **web and external services are ingest connectors only**. Metadata (run history, usage) is outside that rule.
+One-copy rule (data-lifecycle): a session is **live in the server DB**, then **archived once into the Mac app's files** and the server rows deleted; the **extension stores nothing** and calls the Mac app live; the **phone reads through the Mac** (relay later); the **web and external services are ingest connectors only**. Metadata (run history, usage) is outside that rule.
 
 ## Dependencies and critical path
 
@@ -232,7 +232,7 @@ The original analysis is kept below for the record.
 **The repo has no web app plan.** Searched: `docs/superpowers/plans/*`, `docs/decisions/*`, `docs/kits/*`, ROADMAP, `desktop/`, `extension/`. The nearest existing things are:
 
 - the **relay + phone PWA** in the sync-kit row and ADR 0018 (phase 4 of the Tauri plan): an always-on service holding E2E-encrypted snapshots, a phone PWA served by it, extension read/queue while the desktop is off. **No code exists**; hosting is undecided (small VPS or Cloudflare Workers + R2);
-- the **"the web is a connector" rule** ([data-lifecycle](../kits/data-lifecycle.md) rule 3): the web and external services are ingest sources only;
+- the **"the web is a connector" rule** (data-lifecycle rule 3): the web and external services are ingest sources only;
 - the **React web bundles** that already run inside the Mac app (`graph-kit/web/`, the System/OS view, commits `b31133e0`, `641fa2fd`): not a hosted web app;
 - the Chrome extension, which is the only browser-resident surface.
 
@@ -502,7 +502,7 @@ Recommendation was **A**, built last (sync-kit), after Tauri K3 provides the sha
 ## S7. Data and storage
 
 **Complete means:** one stored copy per kind of data, live in the server DB then archived to Mac files, nothing deleted without a verified copy, every migration N-1 readable with a tested rollback.
-**Connection:** [data-lifecycle](../kits/data-lifecycle.md); plans agent-store, live-then-archive.
+**Connection:** data-lifecycle; plans agent-store, live-then-archive.
 
 - [x] `data.db`, `agent.db`, secrets moved to Application Support, keep-2 backups, moved-kb tripwire (ROADMAP Done; `data-location-and-rollback.md`) (me)
 - [x] DB data in `<project>/system/`, notes in `llm-doc/` (ROADMAP Done) (me)

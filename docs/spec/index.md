@@ -1,6 +1,6 @@
 ---
 title: Spec (rebuild-grade)
-status: draft
+status: stable
 ---
 
 # Spec — rebuild-grade contracts

@@ -1,3 +1,8 @@
+---
+title: "Add a model provider"
+applies_to: server
+---
+
 # Add a model provider
 
 A provider is one entry in the provider catalog. Everything else (chat, tools, skills, plugin skills and subagents,

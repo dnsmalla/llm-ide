@@ -1,11 +1,11 @@
 ---
 title: Connector catalog, phase 1 — spec
-status: draft
+status: stable
 ---
 
 This page records the connector catalog as it is **shipped and readable in code** on 2026-10-31: the curated list, the per-user selection, the MCP-backed ingestion path (Miro today), the Mac Library section and the selection-gated Settings cards. It was written after the fact (the status audit found no spec file), so every claim cites the code. Section 8 separates what is shipped from what is unverified or not built.
 
-Not covered: Box, Slack, Email and Git ingestion internals (see [knowledge-base](knowledge-base.md) and the knowledge-kit map `docs/kits/knowledge-kit.md`); the user-added MCP servers of the extensions catalog (see [extensions-catalog](extensions-catalog.md)), which are a different mechanism.
+Not covered: Box, Slack, Email and Git ingestion internals (see [knowledge-base](knowledge-base.md)); the user-added MCP servers of the extensions catalog (see [extensions-catalog](extensions-catalog.md)), which are a different mechanism.
 
 ---
 

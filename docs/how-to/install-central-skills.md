@@ -1,6 +1,6 @@
 ---
 title: Install central skills for all agents
-applies_to: docs, extension, mac
+applies_to: docs, extension
 ---
 
 # Install central skills for all agents

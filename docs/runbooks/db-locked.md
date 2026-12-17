@@ -11,7 +11,7 @@ applies_to: server
   `SqliteError: database is locked`.
 - `/health` may stay `ok` (read paths don't block) but `/kb/ingest`,
   `/auth/me/secrets`, etc. fail.
-- The Mac app's status bar shows the backend as `.running` but every
+- The desktop app's Settings → Server & Backend shows the core as running but every
   user action errors.
 
 ## Triage
@@ -33,8 +33,8 @@ ls -la "$(dirname "$DB")"/*.db-journal 2>/dev/null
 
 Typical culprits:
 
-- A second `node server.mjs` instance accidentally spawned (BackendManager
-  auto-restart races on Mac before the prior PID released).
+- A second `node server.mjs` instance accidentally spawned (the desktop host's
+  automatic restart racing a core whose prior PID has not yet released the DB).
 - `sqlite3 $DB` opened by the operator in another terminal that's
   sitting at a transaction prompt.
 - An external backup process holding a read lock + the server trying to
@@ -69,7 +69,7 @@ endpoint). The simplest path:
 
 ```bash
 # Stop the server (drains in-flight requests for up to 10s).
-# Mac: Settings → Backend → Stop.  CLI:
+# Desktop: Settings → Server & Backend → Stop backend.  CLI:
 kill -TERM $(lsof -ti :3456)
 
 # Force-checkpoint the WAL into the main DB and truncate it.
@@ -96,10 +96,9 @@ sqlite3 "$DB" "PRAGMA integrity_check;" | head -20
 
 - Capture `pragma quick_check;` output for the bug report.
 - Record the WAL size at the time of the incident.
-- If Case A, audit `BackendManager` logs for repeated `--- Server started ---`
+- If Case A, audit the core log (Settings → Server & Backend) for repeated `--- Server started ---`
   lines without intervening `--- Server exited ---` — that's the
-  fingerprint of the race the auto-restart fix from `cd75ed5` was meant
-  to prevent. File a bug if you see it.
+  fingerprint of a restart race. File a bug if you see it.
 
 ## Prevention
 

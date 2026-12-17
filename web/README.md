@@ -12,7 +12,7 @@ LLMIDE_HOST_API_DEV=1 LLMIDE_HOST_API_WEB_ORIGINS=http://127.0.0.1:5180 \
 # 2. the web app (dev server)
 cd web && npm ci && npm run dev
 
-# 3. desktop Settings > Host API pairing > Show pairing PIN, then open
+# 3. desktop Settings > Phone and browser > Live Chat pairing > Show pairing PIN, then open
 #    http://127.0.0.1:5180 and enter ws://127.0.0.1:<port shown>/host-api/v1
 #    and the PIN.
 ```
@@ -25,8 +25,8 @@ direct HTTPS. See [DEPLOY.md](DEPLOY.md) for local and domain setup.
 ## Moving to your domain
 
 The web client already accepts `wss://` and the CSP allows it. The host side
-(TLS listener, certificate fingerprint, exact-origin allowlist) is in Host API
-Plan 6.
+(TLS listener, exact-origin allowlist) is set with `LLMIDE_HOST_API_TLS` and
+`LLMIDE_HOST_API_WEB_ORIGINS` (see [DEPLOY.md](DEPLOY.md)).
 
 - Build with `VITE_HOST_API_URL=wss://<host>:<port>/host-api/v1`.
 - Serve `web/dist` over HTTPS, with the same CSP sent as a header.
@@ -52,7 +52,7 @@ run, read-only, when the desktop is back (design: [ADR 0020](../docs/decisions/0
   separate from Safari and cannot receive an opened link, so paste the link into its Pairing screen instead.
 - The MEGA password is asked once per session and never stored. Device keys are non-extractable WebCrypto keys in
   IndexedDB (`llmide-sync`). Snapshots and replies stay in memory only.
-- The CSP adds exactly `https://g.api.mega.co.nz https://*.userstorage.mega.co.nz` to `connect-src`.
+- MEGA hosts are allowed through `connect-src`, which is defined in `vite.config.ts` (`CSP`).
 - Known risk, unverified: only `g.api.mega.co.nz` was checked to answer cross-origin (CORS) requests. If MEGA's file
   transfer hosts (`*.userstorage.mega.co.nz`) send no CORS headers, the browser can sign in but cannot download or upload
   sync files. MANUAL-CHECK.md step 3 checks this; the fallback is a credential-free download proxy on the VPS.
@@ -69,8 +69,8 @@ the desktop (design §9). Nothing passes through sync, and nothing read is store
   IndexedDB `llmide-sources`). Tokens live in memory only, so each browser session signs in again.
 - Redirect URI: `<site>/oauth-callback.html` (for example `https://llm-ide.com/app/oauth-callback.html`; in
   development `http://127.0.0.1:5180/oauth-callback.html`). Box also needs the site origin in its CORS Domains.
-- The CSP adds exactly `https://gitlab.com https://api.box.com https://dl.boxcloud.com https://public.boxcloud.com` to
-  `connect-src`. gitlab.com only; self-hosted GitLab is not supported yet.
+- The GitLab and Box hosts are allowed through `connect-src` in `vite.config.ts` (`CSP`). gitlab.com only; self-hosted
+  GitLab is not supported yet.
 - Code and text show as plain text (1 MiB cap), Markdown without HTML or images, PDFs as "Save PDF" only, Office files
   as Box's extracted text. Setup: docs/how-to/read-box-gitlab-on-phone-and-web.md.
 - Code: `src/sources/`. Tests: `tests/sources-*.test.mjs` (fake APIs); live: `npm run test:live` (opt-in).
@@ -93,5 +93,3 @@ Install needs HTTPS, except on `localhost`/`127.0.0.1`, where browsers allow it 
 
 - `npm test`: unit and server-render tests.
 - `npm run test:e2e`: starts the real core and binds local ports (run it unsandboxed).
-
-The CSP adds exactly `https://g.api.mega.co.nz https://*.userstorage.mega.co.nz` (MEGA) and `https://api.box.com https://upload.box.com https://*.boxcloud.com` (Box) to `connect-src`.

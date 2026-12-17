@@ -1,6 +1,6 @@
 # GraphKit
 
-The graph + memory module. Five files, all in production use:
+The graph + memory module. Nine files, all in production use:
 
 | File | Role |
 |------|------|
@@ -9,6 +9,9 @@ The graph + memory module. Five files, all in production use:
 | `memory.mjs` | Renders a repo's memory into the agent's system prompt (READ half) |
 | `memory-writer.mjs` | Persists LLM-curated facts to `system/self-improvement/memory.md` (WRITE half) |
 | `memory-check.mjs` | Checks facts against the code, no model call: a fact whose cited files are ALL gone is ranked last and labelled in the prompt, and flagged (`stale`) for the memory viewer. Never removes a fact. |
+| `structure-graph.mjs` | Ingests the desktop-generated structure graph (`system/graph/graph-code.json`) into the `code_graph_*` tables that find-code, the planner and code-sync read |
+| `self-improvement-folder.mjs` | Folder identity: a `system/self-improvement/` copied from another project is moved to its inbox before anything reads it |
+| `self-improvement-inbox.mjs` | Lists and adopts or dismisses learned memory facts and Self-Heal notes waiting in that inbox |
 | `index.mjs` | Public surface — agents and context renderers import from here |
 
 ## On-disk layout (canonical)
@@ -27,14 +30,14 @@ system/repo.md                 hand-authored project facts
 system/faults/  system/q&a/    archived fault reports + saved Q&A
 ```
 
-The graph half is written by the Mac app (`KnowledgeGraphService`,
-`CodeNoteGenerator`); project memory (`self-improvement/memory.md`) is written here. The reader and the writer
+The graph half is written by the desktop host (graph-kit, see
+`extension/graph_generation/README.md`); project memory (`self-improvement/memory.md`) is written here. The reader and the writer
 find it through one ordered list, `chatMemoryReadPaths`. Both read through
 `paths.mjs` — do not re-derive these paths anywhere else.
 
 `graphify-out/` is **not** ours: it belongs to the separate `/graphify` skill.
 Memory used to be written into it, so `paths.mjs` still reads that location as a
-fallback and the Mac app moves leftovers out of it once.
+fallback.
 
 ## Running tests
 
@@ -45,21 +48,3 @@ cd extension && npm test
 Memory and graph coverage lives in `extension/tests/` — `project-memory`,
 `memory-relevance`, `graphify-memory-*`, `graphkit-rollup`,
 `structure-graph-ingest`, `code-sync-expand`.
-
-## History
-
-A Phase 1/2 TypeScript scaffold (`storage/`, `services/`, `types/`, and a
-`storage/migrate.ts`) once sat alongside these files, implementing a parallel
-memory + graph stack under a `.llm-ide/` root. It was never wired to the server
-and was removed in favour of the layout above.
-
-That scaffold's headline goal — one canonical directory, replacing the three
-competing conventions — is what the `system/` layout above delivers. Its other
-goals (auto-capture, contradiction detection, stale-fact cleanup) are covered by
-`memory-extract.mjs` + `memory-writer.mjs`, which ship and are tested.
-
-One idea from the scaffold has **not** been reimplemented, and is worth
-revisiting: `MemoryService.validateFact` verified that file paths cited by a
-remembered fact still exist, flagging `file_not_found` when a fact had gone
-stale. Nothing here does that today. It needs facts to carry their file
-references, which `memory-extract.mjs` does not currently emit.

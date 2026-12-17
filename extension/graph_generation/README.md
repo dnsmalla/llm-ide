@@ -15,7 +15,3 @@ How LLM-IDE gets its graphs.
 
 graph-kit is a separate repository; changing it is a commit there plus a pin bump here
 ([`docs/how-to/graph-kit-workflow.md`](../../docs/how-to/graph-kit-workflow.md)).
-
-The pluggable Swift `GraphEngine` contract (engine plugins with a `graph-engine.json`, the `// UNPLUG:`
-lines in the Mac app's `Package.swift`) went with the Swift Mac app on 2026-11-06; it is in git history
-before that date.

@@ -1,3 +1,8 @@
+---
+title: "Desktop live caption capture"
+applies_to: desktop, extension
+---
+
 # Desktop live caption capture
 
 ## What it reads

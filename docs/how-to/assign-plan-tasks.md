@@ -1,3 +1,8 @@
+---
+title: "Assign plan tasks to project members"
+applies_to: server, extension
+---
+
 # Assign plan tasks to project members
 
 Plan tasks can be assigned to a member of the task's project, with an **Assigned to me** list in the
@@ -78,7 +83,7 @@ curl -sX POST http://127.0.0.1:3456/kb/plan-task/unassign \
 # -> { unassigned: true, taskId }
 ```
 
-`GET /kb/plan/:id` and `PATCH /kb/plan-task/update` now carry `projectId` on the plan and `assignee`
+`GET /kb/plan/:id` carries `projectId` on the plan and `assignee`
 (`{ userId, displayName, email, assignedAt }` or `null`) on each task. `owner` is unchanged.
 
 ## Audit and re-planning

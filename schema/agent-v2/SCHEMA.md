@@ -10,13 +10,12 @@ variant, transcribed from the emitters rather than invented.
 ## Why this exists
 
 `docs/explanation/claude-linker.md` used to state that this vocabulary is defined
-by `extension/llm_agent/sdk/events.mjs`. **It is not — that file produces 8 of the
-15 variants.** The rest come from three files outside the designated linker, and
-nothing enforced the claim. That doc now points here instead.
+by `extension/llm_agent/sdk/events.mjs`. **It is not — that file produces 11 of the
+19 schema entries** (`approval_request` counts as two). The rest come from
+`engine.mjs` and from files outside the designated linker, and nothing enforced
+the claim. That doc now points here instead.
 
 The runner checks fixture validity, schema coverage, and an emitter roster (below).
-(Until 2026-11-06 it also diffed the fields the Swift Mac app decoded; that check
-went with the Mac app.)
 
 ## Who emits what
 
@@ -24,11 +23,12 @@ went with the Mac app.)
 |---|---|---|
 | `init` `delta` `thinking` `tool_use_start` `tool_args_delta` `tool_result` `usage` `result` `sdk` `notice` | `llm_agent/sdk/events.mjs` (`mapSdkMessage`, `mapNotice`) | yes |
 | `approval_request` (both kinds), `approval_resolved` | `llm_agent/sdk/engine.mjs` (`awaitToolApproval`, `canUseTool`'s AskUserQuestion branch) | yes |
+| `memory` | `llm_agent/sdk/engine.mjs` (before the query starts) | yes |
 | `mode_set` `tasks` `error` | `routes/agent-v2.mjs` (`send(...)` in the stream handler) | **no** |
 | `context_usage` | `llm_agent/sdk/events.mjs` (`mapContextUsage`), emitted by `llm_agent/sdk/engine.mjs` after `result` | yes |
 | `tasks_progress` | `llm_agent/tasks/task-session-context.mjs` (`emitTaskProgress`) | **no** |
 
-The four out-of-linker emissions are the drift risk this contract exists to
+The four out-of-linker variants are the drift risk this contract exists to
 bound. Moving them inside is tracked separately. **They are not carried by an
 ESLint rule** — no such rule exists for event names; the roster check in
 `scripts/conformance-agent-v2.mjs` is what notices a new one, by scanning for
@@ -63,7 +63,7 @@ SDK field addition fails this gate rather than the user's turn.
 
 ## Not covered by this schema
 
-The removed legacy `/code-assist` SSE stream (`server/ai-routes.mjs`; the route now answers 404) emitted an event
+The removed legacy `/code-assist` SSE stream (`server/ai-routes.mjs`; the route is deleted since API version 162 and answers 404 like any unknown route) emitted an event
 that also called itself `error`, but with a different shape — `{type:'error',
 error: "…"}` rather than `{code, message, retryable}`. Do not add that shape to this
 schema; it would make `error` ambiguous.

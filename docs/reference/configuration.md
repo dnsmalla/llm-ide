@@ -1,76 +1,12 @@
 ---
 title: Configuration reference
-applies_to: server, mac, extension
+applies_to: server, extension
 ---
 
 # Configuration reference
 
-Every configurable setting in LLM-IDE, mapped to the store that owns
-it. If you're adding a new setting, use the [decision tree](#where-does-this-go)
-at the bottom to pick where it lives.
-
-## UI preferences (macOS)
-
-Owned by the core (`extension/core/config.mjs`) and the desktop host (`desktop/src-tauri/src/`) and
-written through `UserDefaults`. `@Published` for SwiftUI binding.
-
-| Setting | Store | Default | Notes |
-|---|---|---|---|
-| `serverURL` | UserDefaults | `http://127.0.0.1:3456` | Loopback-only (`isSafeServerURL` rejects non-localhost). |
-| `themeID` | UserDefaults | `Theme.dark.id` | One of the registered themes in `Theme.swift`. |
-| `autoCaptureOnMeeting` | UserDefaults | `false` | Auto-arm when Zoom/Teams becomes frontmost. |
-| `pollIntervalMs` | UserDefaults | `250` | AX caption poll cadence in ms. |
-| `LLMIDE_CURRENT_CHAT_SESSION_ID` | `@AppStorage` | `""` | Last-opened Code Assistant chat. `CodeAssistantPanel.swift`. |
-| `LLMIDE_CHAT_PANEL_WIDTH` | `@AppStorage` | `200` | Persisted splitter width. `ReviewView.swift`. |
-| `LLMIDE_LEGACY_PROMPT_SUPPRESSED` | `@AppStorage` | `false` | Whether the legacy-data prompt was dismissed. `AppShell.swift`. |
-
-## GitLab integration (macOS)
-
-| Setting | Store | Default | Notes |
-|---|---|---|---|
-| `gitLabBaseURL` | UserDefaults | `https://gitlab.com` | Switching the host re-keys the Keychain entry. |
-| `gitLabToken` | **Keychain** (`gitlab::<host>::token`) | empty | PAT with `api` scope. |
-| `gitLabLastProjectId` | UserDefaults | `""` | Last-opened project numeric id. |
-| `gitLabSavedProjects` | UserDefaults (JSON-encoded `[SavedGitLabProject]`) | `[]` | Per-project clones; corrupt blobs are stashed not erased. |
-
-## Auth / secrets (macOS)
-
-Owned by `KeychainStore.swift`. Service identifier: `com.llmide.macapp`.
-
-| Setting | Store | Default | Notes |
-|---|---|---|---|
-| JWT refresh token | Keychain `<host>::refresh_token` | n/a | Set by `SessionStore` after login. Wiped on logout. |
-| GitLab PAT | Keychain `gitlab::<host>::token` | n/a | See above. |
-
-All entries use `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`.
-`KeychainStore.logout()` nukes every item with our service id.
-
-## Auto Code Update (macOS)
-
-`AppConfig` again; all UserDefaults.
-
-| Setting | Store | Default | Notes |
-|---|---|---|---|
-| `autoCodeUpdateEnabled` | UserDefaults | `false` | Master switch for the auto pipeline. |
-| `autoCodeUpdateLookbackCount` | UserDefaults | `5` | Number of recent notes to scan. |
-| `autoCodeRunReviewCode` | UserDefaults | `true` | Include review-code tasks. |
-| `autoCodeRunReviewDoc` | UserDefaults | `true` | Include review-doc tasks. |
-| `autoCodeRunReviewConflicts` | UserDefaults | `false` | Include resolve-conflicts tasks. |
-| `autoCodeRunRegression` | UserDefaults | `false` | Include the regression sweep (structural — no prompt template). |
-| `autoCodeRunGenerateKnowledge` | UserDefaults | `true` | Include the read-only **Knowledge** review row (reports the auto-generated code graph + agent memory state; structural — no prompt template). |
-| `autoTaskTemplateReviewCode` | UserDefaults | see `defaultTemplateReviewCode` | Prompt template. |
-| `autoTaskTemplateReviewDoc` | UserDefaults | see `defaultTemplateReviewDoc` | Prompt template. |
-| `autoTaskTemplateReviewConflicts` | UserDefaults | see `defaultTemplateReviewConflicts` | Prompt template. |
-| `activeCLI` | UserDefaults | `claudeCode` | Raw value of `AICliTool`. |
-| `defaultModelId` | UserDefaults | per-CLI default | Model id for the active CLI. |
-
-## Backend supervisor (macOS)
-
-| Setting | Store | Default | Notes |
-|---|---|---|---|
-| `backendNodePath` | UserDefaults | empty | Absolute path to `node`; user picks or auto-detects. |
-| `backendWorkingDir` | UserDefaults | empty | Directory containing `server.mjs`. |
-| `backendAutoStart` | UserDefaults | `false` | Launch backend at app start. |
+Every configurable server setting in LLM-IDE. The desktop and extension
+settings live in their own UIs and are not listed here.
 
 ## Server (`extension/core/config.mjs`)
 
@@ -86,7 +22,7 @@ two starred entries are required in production.
 | `LLMIDE_PORT` | `3456` | |
 | `LLMIDE_BODY_LIMIT_MB` | `2` | Per-request body cap. |
 | `LLMIDE_TRUST_PROXY` | `false` | Enable only behind a trusted reverse proxy. |
-| `LLMIDE_DATA_DIR` | *(unset)* | Global per-install data dir (`data.db`, `agent.db`, `backups/`, `agent-sdk/`, `server.log`). The desktop app sets it to `~/Library/Application Support/llm-ide-desktop/core` (Windows/Linux: the same `llm-ide-desktop/core` under LOCALAPPDATA / XDG_DATA_HOME). See [data location](../how-to/data-location-and-rollback.md). |
+| `LLMIDE_DATA_DIR` | *(unset)* | Global per-install data dir (`data.db`, `agent.db`, `backups/`, `agent-sdk/`, `server.log`). The desktop app sets it to `~/Library/Application Support/llm-ide-desktop/core` (Windows/Linux: the same `llm-ide-desktop/core` under LOCALAPPDATA / XDG_DATA_HOME). See [data location](../how-to/maintain-and-restore-database.md). |
 | `LLMIDE_DB_PATH` | `<repo>/kb/data.db` | SQLite path (wins over `LLMIDE_DATA_DIR`). |
 | `LLMIDE_JWT_ISSUER` | `llmide` | `iss` claim. |
 | `LLMIDE_ACCESS_TTL_SEC` | `900` (15 m) | |
@@ -107,45 +43,24 @@ two starred entries are required in production.
 
 ## Agent skills
 
-Each markdown skill under `extension/agents/` and the meeting-agent
-prompts under `extension/llm_agent/` carries a YAML frontmatter block.
-The agent dispatcher reads it; nothing about a skill is configured in
-JS code.
-
-| Key | Notes |
-|---|---|
-| `name` | Slug, used in `/agents/<name>` paths. |
-| `description` | One-line trigger description; surfaced to the planner. |
-| `tools` | Tools the skill is allowed to call. |
-| `applies_to` | Surfaces that may dispatch this skill. |
-
-## Build (macOS)
-
-| Setting | Store | Default | Notes |
-|---|---|---|---|
-| `LLMIDE_SIGN_IDENTITY` | shell env | `-` (ad-hoc) | Passed to `codesign -s`. Use a Developer ID for distribution. |
-| `LLMIDE_SIGN_TIMESTAMP` | shell env | `0` | `1` makes `sign.sh` request a secure timestamp (needed for notarization). Automatic for a `Developer ID Application:` identity; `release.sh` always sets it. Off for ad-hoc and local dev certs. |
-| `LLMIDE_NOTARY_PROFILE` | shell env | unset | Keychain profile name for `xcrun notarytool`. Notarize step skips if unset. |
-
-See `scripts/` for the per-phase build scripts.
+Skill markdown lives under `extension/llm_agent/global/` (tools) and
+`extension/llm_agent/internal/skills/` (internal skills). Each file has a
+YAML frontmatter block that the agent dispatcher reads; a skill is not
+configured in JS code. See `extension/llm_agent/README.md`.
 
 ## Where does this go?
 
 ```text
-new setting
-├── User-tweakable + non-secret + macOS UI
-│       → AppConfig (@Published + UserDefaults)
-│         …unless the value is purely view-local: @AppStorage("LLMIDE_*")
-│
-├── Secret (token, password, API key)
-│       → KeychainStore (Mac) / per-user vault (server)
-│
-├── Server-side, deploy-time
+new server setting
+├── Deploy-time value
 │       → envStr/envInt/envBool in extension/core/config.mjs
 │         + a line in extension/.env.example
 │
+├── Secret (token, password, API key)
+│       → per-user vault (server/vault.mjs, ALLOWED_KEYS)
+│
 └── Agent behavior (prompt, allowed tools, dispatch rules)
-        → skill markdown frontmatter under extension/agents/
+        → skill markdown frontmatter under extension/llm_agent/
 ```
 
 A setting that doesn't fit any branch is usually a mistake — either it

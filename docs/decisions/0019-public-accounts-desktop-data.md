@@ -8,7 +8,7 @@ amends: "0018 (decisions 3 and 5; the relay's one-organisation scope)"
 
 # ADR 0019: Public accounts in the cloud, user data on the user's desktop
 
-**Status:** Superseded by [ADR 0020](0020-box-encrypted-sync.md) on 2026-11-05 (retired in sync SP8, 2026-11-06). The desktop needs no account; phones and browsers reach desktop data through encrypted sync in the user's own storage. The account service and relay code stay in the repository as parked code and refuse to start in production.
+**Status:** Superseded by [ADR 0020](0020-box-encrypted-sync.md) on 2026-11-05 (retired in sync SP8, 2026-11-06). The desktop needs no account; phones and browsers reach desktop data through encrypted sync in the user's own storage. The account service and relay code were removed from the repository (git history keeps them); only the relay v1 byte format (`schema/relay/v1`, `scripts/relay-*.mjs`) remains, as sync's envelope format.
 
 _Originally:_ Proposed (design approved by the user in brainstorming, 2026-11-05).
 **Date:** 2026-11-05

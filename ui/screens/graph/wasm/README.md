@@ -7,7 +7,7 @@ Code Graph screen runs it inside a Web Worker (`../worker/graph.worker.ts`) thro
 
 | | |
 |---|---|
-| graph-kit commit | `6de363ff6789c223da4b0d3cad164c0abad1ff32` (`git -C graph-kit rev-parse HEAD`) |
+| built from graph-kit commit | `6de363ff6789c223da4b0d3cad164c0abad1ff32` (`git -C graph-kit rev-parse HEAD`) |
 | compiler | rustc 1.99.1 (58cf8f9c3 2026-10-13), target wasm32-unknown-unknown, release |
 | build command | `cd graph-kit && CARGO_TARGET_DIR=<tmp> scripts/build-layout-wasm.sh <tmp-out>` |
 | size | 106,575 bytes (40,114 gzip) |
@@ -16,10 +16,10 @@ Code Graph screen runs it inside a Web Worker (`../worker/graph.worker.ts`) thro
 `MANIFEST.json` is the machine-readable form of this table. Two builds with the same compiler gave the same
 bytes (checked when vendoring).
 
-The commit above is the pinned graph-kit commit (the submodule pointer of `graph-kit/`, bumped by
-`make graphkit-bump` in `263aff4e`) and is on graph-kit's
-`origin/main`, so the file can be rebuilt and checked from public sources. Re-vendor after every bump that
-touches `rust/graph-layout`.
+The commit above is the graph-kit commit this file was built from, not necessarily the current pin (the
+submodule pointer of `graph-kit/`, moved by `make graphkit-bump`; check it with `git ls-files -s graph-kit`).
+The pin may be newer as long as no bump since then touched `rust/graph-layout`; re-vendor after every bump that
+does. The commit is on graph-kit's `origin/main`, so the file can be rebuilt and checked from public sources.
 
 ## Re-vendor and verify
 

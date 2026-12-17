@@ -1,6 +1,6 @@
 ---
 title: Core job runner — spec
-status: draft
+status: stable
 ---
 
 This is the contract for the Node-side job runner, the prerequisite for moving Loop and Auto Tasks (automation-kit) off the Mac app. It is a library. Since API 100 the command bus ([command-bus](command-bus.md)) creates one runner after listen, calls `stop()` at shutdown and exposes it through `/bus/*`; the library itself is unchanged apart from two additive hooks: `enqueueJob` accepts an optional caller-chosen `id` (the bus gives a job its command's id) and `createJobRunner` accepts an optional `onSettled({ job, state, result, error })` callback that runs after the job row is settled (the bus appends its terminal event there; a throw in it never fails the settle).
